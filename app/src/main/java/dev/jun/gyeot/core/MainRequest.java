@@ -164,6 +164,20 @@ public record MainRequest(String instructions, String input, Consumer<String> on
         for (Option option : options) names.append(names.length() == 0 ? "" : ", ").append(option.label);
         return names.toString();
     }
+    /**
+     * What this engine can carry of the request, to send: an extra it cannot carry (the usage report, a thinking summary, web
+     * search, page reading) is left out and the question is answered without it. The main chat asked for the usage report on
+     * every turn, and Antigravity and Groq take none, so every question there was refused ("메인 대화의 Antigravity 연결에서는
+     * 쓸 수 없어요: 사용량 집계"; 준: "또 어떤 쓸데없는 제약을 걸은건지", "제약덩어리 앱"). Only a photo or PDF the user attached
+     * that the engine cannot read is still refused, saying so, since answering without it would answer another question.
+     */
+    public MainRequest fitting(String engine) {
+        String refused = filesRefused(engine);
+        if (!refused.isEmpty()) throw new IllegalArgumentException(refused);
+        if (unsupported(engine).contains(Option.FILES))
+            throw new IllegalArgumentException(WorkBook.author(WorkBook.engine(engine)) + " 연결은 첨부한 사진·PDF를 읽지 못해요. 모델 줄에서 다른 AI를 골라 다시 보내 주세요.");
+        return forEngine(engine);
+    }
     /** A copy without the options this engine cannot carry, for a caller that answers without them rather than not at all. */
     public MainRequest forEngine(String engine) {
         Set<Option> left = unsupported(engine);

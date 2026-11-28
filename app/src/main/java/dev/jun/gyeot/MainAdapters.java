@@ -64,7 +64,8 @@ final class MainAdapters {
      */
     static Reply send(AppStore app, JSONObject selection, MainRequest request, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         ScopedModels s = ScopedModels.frozen(app, selection); String engine = s.engine(), model = s.model(engine), effort = s.effectiveEffort(engine, model);
-        request.check(engine);
+        // An extra this connection cannot carry is left out, not the question refused (MainRequest.fitting).
+        request = request.fitting(engine);
         guard.run();
         // The connection this request goes out on: its limits are kept under it, never under one that replaced it meanwhile.
         String identity = app.usageIdentity(engine), route = app.usageRoute(engine);
