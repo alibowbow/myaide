@@ -61,8 +61,8 @@ public class BrowserMenuTests {
 
     /**
      * The phone plays its own going-home transition anyway (0.4.675's video: the wallpaper, then 홈 fading in): 홈's picture is
-     * laid over every window meanwhile and lifted once 홈 is in front and that has run; never left up; nothing without a window
-     * over other apps.
+     * laid over every window meanwhile and lifted once 홈 is in front and that has run (a set wait: 홈's word that its entering
+     * had finished came before the end in 0.4.678's video); never left up; nothing without a window over other apps.
      */
     @Test public void homesPictureCoversThePhonesTransition() {
         Activity a = Robolectric.buildActivity(Activity.class).setup().get();
@@ -81,11 +81,8 @@ public class BrowserMenuTests {
         assertTrue("up while the phone's transition runs", HomeCurtain.covering());
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));
         assertFalse("lifted after it", HomeCurtain.covering());
-        // 홈 says its entering has finished: lifted at once, also when its resume comes after.
-        assertTrue(HomeCurtain.cover(a, picture, at));
-        HomeCurtain.homeDrawn(); HomeCurtain.homeShown();
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(HomeCurtain.AFTER_DRAWN_MS + 200));
-        assertFalse("lifted when 홈's entering ended", HomeCurtain.covering());
+        // The phone's transition runs about 1.2 seconds after 홈 is in front (0.4.677's video): not lifted before it.
+        assertTrue("the wait covers it", HomeCurtain.AFTER_HOME_MS >= 1400);
         // 홈 never says it is in front: lifted anyway.
         assertTrue(HomeCurtain.cover(a, picture, at));
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(HomeCurtain.MOST_MS + 400));

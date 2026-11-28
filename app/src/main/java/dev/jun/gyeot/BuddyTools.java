@@ -311,11 +311,15 @@ final class BuddyTools {
      * big models alike dropped what the words said plainly): a condition said ("회사에서 나가면 집으로 길 안내해 줘") makes it a
      * 조건 알림 (when_event) rather than doing it now; the way of going said ("걸어서", "버스로") is the navigation's mode; and an
      * app with a thing to do in it ("쿠팡 장바구니에 휴지 담아 줘", "카톡 단톡방 공지 읽어 줘") is a phone_job, not only opening the
-     * app. A message to send stays the brain's (share asks the user whom). The same act when nothing applies.
+     * app. A message to send stays the brain's (share asks the user whom). Null when the words only ask whether a sound is
+     * heard. The same act when nothing applies.
      */
     static JSONObject refine(String said, JSONObject act) {
         if (act == null || said == null || said.isBlank()) return act;
         String tool = act.optString("tool"), words = said.strip();
+        // Asked whether a sound is heard ("음악 소리 들려", 퍼레 자동 점검 with Gemini, 2026-11-28: the voice brain played music):
+        // a question, nothing to do, unless the words also ask it played.
+        if (tool.equals("media") && HEARS.matcher(words).find() && !PLAYS.matcher(words).find() && !AGAIN.matcher(words).find()) return null;
         try {
             String when = condition(words);
             // A 조건 알림 chosen with its condition left out ("차 타면 매번 네이버 지도 켜 줘" → when_event with only command=make):
@@ -390,6 +394,8 @@ final class BuddyTools {
         if (!said.isBlank()) return said;
         return switch (act.optString("tool")) { case "when_event" -> "그때 하도록 걸어 둘게!"; case "day_recall" -> "기록에서 찾아볼게!"; default -> "바로 할게!"; };
     }
+    private static final java.util.regex.Pattern HEARS = java.util.regex.Pattern.compile("들려(?:\\s*[?？]|\\s*$)|들리(?:니|나|냐|지|는지|세요|시나요|어)"),
+        AGAIN = java.util.regex.Pattern.compile("다시|계속|켜|꺼|멈춰|다음|이전|크게|작게");
     private static final java.util.regex.Pattern TELLS = java.util.regex.Pattern.compile("알려|말해|알림"), EVERY = java.util.regex.Pattern.compile("매번|마다|항상|늘");
     private static final java.util.regex.Pattern MESSAGE = java.util.regex.Pattern.compile("(문자|카톡|메시지|메세지|톡)\\S*\\s*.*(보내|전해)|보내\\s*줘"),
         NAVIGATE = java.util.regex.Pattern.compile("길\\s*안내|안내해|데려다|가는\\s*길"), PLAYS = java.util.regex.Pattern.compile("틀어|재생"), OPENS = java.util.regex.Pattern.compile("열어|켜\\s*줘"),

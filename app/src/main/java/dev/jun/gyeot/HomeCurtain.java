@@ -29,15 +29,13 @@ final class HomeCurtain {
     /** Never left over the screen longer than this, whatever happens to 홈. */
     static final long MOST_MS = 2600;
     /**
-     * After 홈 is resumed, when 홈 never says its entering has finished: the phone's transition (its wallpaper, then 홈 fading in)
-     * ran about 1.2 seconds in 0.4.677's video, and lifting at 0.65 showed its end through the picture.
+     * After 홈 is resumed: the phone's transition (its wallpaper, then 홈 fading in) ran about 1.2 seconds in 0.4.677's video, and
+     * lifting at 0.65 showed its end through the picture. 홈's own word that its entering had finished (onEnterAnimationComplete)
+     * came before that end in 0.4.678's video (the wallpaper showed again: "아직 홈화면 갈때 전환 애니메이션이 이중이야"), so it is
+     * not waited for: this wait only.
      */
-    static final long AFTER_HOME_MS = 1400;
-    /** After 홈's entering has finished (onEnterAnimationComplete): a frame for 홈 to be drawn as it is. */
-    static final long AFTER_DRAWN_MS = 40;
+    static final long AFTER_HOME_MS = 1500;
     private static View shown;
-    /** 홈's entering has finished for the picture now up (then 홈's resume, if it comes after, does not hold it longer). */
-    private static boolean drawn;
     private static WindowManager manager;
     private static final Runnable lift = HomeCurtain::lift;
 
@@ -52,7 +50,7 @@ final class HomeCurtain {
         if (picture == null || at == null || at.isEmpty()) return false;
         RecordBubble.Host host = RecordBubble.host(context.getApplicationContext());
         if (host == null) return false;
-        remove(); drawn = false;
+        remove();
         try {
             WindowManager wm = host.context().getSystemService(WindowManager.class);
             Rect place = new Rect(at);
@@ -84,14 +82,8 @@ final class HomeCurtain {
     }
     /** 홈 is in front: lifted once the phone's own transition has run under it. */
     static void homeShown() {
-        if (shown == null || drawn) return;
-        MAIN.removeCallbacks(lift); MAIN.postDelayed(lift, AFTER_HOME_MS);
-    }
-    /** 홈's entering has finished: lifted at once (the picture and 홈 are the same but for what moved, so no long fade over it). */
-    static void homeDrawn() {
         if (shown == null) return;
-        drawn = true;
-        MAIN.removeCallbacks(lift); MAIN.postDelayed(lift, AFTER_DRAWN_MS);
+        MAIN.removeCallbacks(lift); MAIN.postDelayed(lift, AFTER_HOME_MS);
     }
     /** A very short fade: 홈 as it is now (퍼레 may have moved since the picture) takes its place without a ghost of either. */
     private static void lift() {

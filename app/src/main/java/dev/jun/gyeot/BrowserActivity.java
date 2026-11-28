@@ -542,7 +542,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onStart() { super.onStart(); slideReset(); coverWithShot(); }
     /** Gone behind 홈 after the swipe: put back in place and opaque while unseen, so it comes back as it was, with no see-through open. */
-    @Override protected void onStop() { super.onStop(); if (seeThrough || slid != null) slideReset(); }
+    @Override protected void onStop() { super.onStop(); if (slid != null) slideReset(); }
     @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
     @Override protected void onPause() {
         // Left by the phone's home button or a swipe home: the left page shows this screen as it was (keepShot).
@@ -706,46 +706,15 @@ public final class BrowserActivity extends Activity {
         homeCover.animate().cancel(); homeCover.setImageBitmap(home); homeCover.setAlpha(1f);
         if (homeCover.getParent() == null) content.addView(homeCover, new FrameLayout.LayoutParams(-1, -1));
         homeCover.setTranslationX(content.getWidth()); homeEdge.handle.setVisibility(View.INVISIBLE);
-        seeThrough(true);
         return true;
     }
-    // ── see-through while swiped away (준: "LP턴테이블에서 홈으로 오는건 자연스러운데 왜 ai브라우저에서 홈으로 가면 요동을 치는거야?") ──
     /**
-     * The LP page is a page of the home screen itself, so going from it to 홈 is the home screen's own scroll; this screen is
-     * another app window, and going from it to 홈 made the phone play its going-home transition whatever the app asked (its
-     * wallpaper alone, then 홈 fading and shrinking in), on top of the swipe. So while it is swiped away this screen is made
-     * see-through (Activity.setTranslucent): the home screen behind it is drawn again, as it is, under this one; and leaving only
-     * moves this screen back (moveTaskToBack) with 홈 already on the screen, so there is no going-home for the phone to play.
-     * Opaque again when the swipe springs back or this screen comes again (slideReset).
+     * The swipe has come all the way: 홈 is opened, its picture laid over the phone's going-home transition (HomeCurtain). Not
+     * a see-through screen over the home screen (Activity.setTranslucent, 0.4.678): it did not take on the phone, and waiting for
+     * it held the swipe still for a moment before the transition all the same.
      */
-    private boolean seeThrough;
-    private android.graphics.drawable.Drawable windowBackground;
-    private void seeThrough(boolean on) {
-        if (on == seeThrough) return;
-        if (on) {
-            boolean done; try { done = setTranslucent(true); } catch (RuntimeException refused) { done = false; }
-            if (!done) return;
-            seeThrough = true;
-            windowBackground = getWindow().getDecorView().getBackground();
-            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-        } else {
-            seeThrough = false;
-            try { setTranslucent(false); } catch (RuntimeException ignored) { /* stays as it is */ }
-            if (windowBackground != null) getWindow().setBackgroundDrawable(windowBackground);
-        }
-    }
-    /**
-     * The swipe has come all the way: with the home screen drawn behind (it came up behind this see-through screen, a moment
-     * after the swipe began; waited for a little), 홈's picture fades to 홈 as it is and this screen steps back; else 홈 is opened
-     * as before, its picture laid over the phone's transition (HomeCurtain).
-     */
-    private void leaveToHome(android.widget.ImageView cover, int tries) {
+    private void leaveToHome() {
         if (isFinishing() || isDestroyed()) return;
-        if (seeThrough && HomeActivity.visible) {
-            cover.animate().alpha(0f).setDuration(90).withEndAction(() -> { if (!isFinishing()) moveTaskToBack(true); }).start();
-            return;
-        }
-        if (seeThrough && tries < 20) { progressUiHandler.postDelayed(() -> leaveToHome(cover, tries + 1), 16); return; }
         HomeCurtain.cover(this, HomeActivity.homeShot, HomeActivity.homeShotAt);
         try { startActivity(homeIntent(this, true)); overridePendingTransition(0, 0); }
         catch (RuntimeException none) { HomeCurtain.remove(); moveTaskToBack(true); }
@@ -765,7 +734,7 @@ public final class BrowserActivity extends Activity {
             page.animate().translationX(-width).setDuration(ms).setInterpolator(ease).start();
             cover.animate().translationX(0).setDuration(ms).setInterpolator(ease).withEndAction(() -> {
                 saveDraft(); if (dictation != null) dictation.cancel();
-                leaveToHome(cover, 0);
+                leaveToHome();
             }).start();
         } else {
             page.animate().translationX(0).setDuration(ms).setInterpolator(ease).start();
@@ -789,7 +758,7 @@ public final class BrowserActivity extends Activity {
         if (slid != null) { slid.animate().cancel(); slid.setTranslationX(0); }
         if (homeCover != null) { homeCover.animate().cancel(); android.view.ViewParent p = homeCover.getParent(); if (p instanceof android.view.ViewGroup g) g.removeView(homeCover); }
         if (homeEdge != null && homeEdge.on()) homeEdge.handle.setVisibility(View.VISIBLE);
-        slid = null; seeThrough(false);
+        slid = null;
     }
     /** Touches go to the right edge's swipe first, when this screen came from the home screen (HomeEdge). */
     @Override public boolean dispatchTouchEvent(MotionEvent e) {

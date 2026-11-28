@@ -139,6 +139,14 @@ public class BuddyBrainTests {
         // The 할일 line said again with the refined act.
         String said = BuddyPrompt.withAct("안내할게!\n할일: {\"tool\":\"navigate\",\"destination\":\"강남역\"}", walk);
         assertEquals("walk", BuddyPrompt.act(said).optString("mode"));
+        // Asked whether a sound is heard (Gemini's voice brain played music for "음악 소리 들려"): nothing to do, the 할일 line out.
+        JSONObject play = new JSONObject("{\"tool\":\"media\",\"command\":\"play\"}");
+        assertNull(BuddyTools.refine("음악 소리 들려", play));
+        assertNull(BuddyTools.refine("지금 노래 소리 들리니?", play));
+        assertSame("asked to be played: played", play, BuddyTools.refine("음악 다시 틀어 줘", play));
+        assertSame(play, BuddyTools.refine("음악 계속 들려 줘", play));
+        assertEquals("들려! 🎵", BuddyPrompt.withAct("들려! 🎵\n할일: {\"tool\":\"media\",\"command\":\"play\"}", null));
+        assertEquals("", BuddyPrompt.withAct("할일: {\"tool\":\"media\"}", null));
     }
 
     @Test public void chitchatGoesLight() {

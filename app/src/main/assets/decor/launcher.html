@@ -854,10 +854,12 @@ function dotsAt(i) { Array.from(el("dots").children).forEach((d, k) => d.classLi
   told where the first page is (the scroll in pages: 0 shown, 1 a page away), whether the swipe has ended and whether Launchpad
   covers the pages; only while the left page is in reach, and once on settling. 오늘 is not shown meanwhile (화면 꾸미기 brings it back).
 */
-let CLAUDE = !!G.claude, leftSent = "", leftAt = 1, leftSettled = true, leftCovered = false, leftTimer = 0, leftShotAt = 0;
+let CLAUDE = !!G.claude, leftSent = "", leftAt = 1, leftSettled = true, leftCovered = false, leftTimer = 0, leftShotAt = 0, backUntil = 0;
 function leftPage() { el("claudePage").hidden = !CLAUDE; el("todayPage").hidden = CLAUDE; }
 function tellLeft(settled) {
   if (!B || !CLAUDE) return;
+  // Just sent back to 홈 from a light pull (leftPull): a fling the phone had already begun is not a way to the left page.
+  if (Date.now() < backUntil) { if (settled && pagesBox.scrollLeft < pagesBox.getBoundingClientRect().width * 0.9) toPage(1, true); return; }
   const f = Math.round(pagesBox.scrollLeft / Math.max(1, pagesBox.clientWidth) * 1000) / 1000, covered = document.body.classList.contains("covered");
   if (!settled && f >= 1 && leftAt >= 1) return; // far from it, and staying so
   const key = f + "/" + !!settled + "/" + covered; if (key === leftSent) return;
@@ -884,21 +886,37 @@ el("claudeOpen").addEventListener("click", () => B && B.open("claude"));
   page is turned here on lifting. Not while an icon is carried or a folder held.
 */
 (function swipes() {
-  let x0 = null, y0 = 0, t0 = 0, left0 = 0;
+  let x0 = null, y0 = 0, t0 = 0, left0 = 0, pullX = null, pullFrom = 0;
   pagesBox.addEventListener("touchstart", e => {
+    pullX = e.touches.length === 1 && CLAUDE ? e.touches[0].clientX : null; pullFrom = pagesBox.scrollLeft;
     if (e.touches.length !== 1 || e.target.closest(".chips,.page.custom,.buddy,.care")) { x0 = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); left0 = pagesBox.scrollLeft;
   }, {passive: true});
   pagesBox.addEventListener("touchend", e => {
-    if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+    const t = e.changedTouches[0];
+    if (pullX != null) { const to = leftPull(pullFrom, pagesBox.scrollLeft, t.clientX - pullX); pullX = null; if (to != null) { x0 = null; if (to === 1) { backUntil = Date.now() + 500; setTimeout(() => tellLeft(true), 520); } toPage(to, true); return; } }
+    if (x0 == null) return; const dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
     if (dragging || holding || document.body.classList.contains("covered")) return;
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.6 || Date.now() - t0 > 900) return;
     if (Math.abs(pagesBox.scrollLeft - left0) > 6) return; // the phone turned it already
     const to = Math.max(0, Math.min(1 + PAGES.length, pageAt + (dx < 0 ? 1 : -1)));
     if (to !== pageAt) toPage(to, true);
   }, {passive: true});
-  pagesBox.addEventListener("touchcancel", () => { x0 = null; }, {passive: true});
+  pagesBox.addEventListener("touchcancel", () => { x0 = null; pullX = null; }, {passive: true});
 })();
+/*
+  The left page opens the AI 브라우저, so a light touch must not carry the pages there (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도
+  왼쪽으로 휙 넘어가져"): the phone's snap flings a short flick a whole page. From 홈, toward the left page: the page goes there only when
+  the finger has pulled it LEFT_PULL of the way, else back to 홈 at once (before the fling reaches EARLY, where the browser opens). The
+  page to turn to, or null when it is not such a pull (another page, the other way, the pages did not move).
+*/
+const LEFT_PULL = 0.4;
+function leftPull(from, now, dx) {
+  if (!CLAUDE || dragging || holding || document.body.classList.contains("covered")) return null;
+  const w = pagesBox.getBoundingClientRect().width; if (!w || Math.round(from / w) !== 1) return null;
+  if (from - now <= 6 || dx <= 0) return null;
+  return dx >= LEFT_PULL * w ? 0 : 1;
+}
 /*
   The user's own pages to the right of 홈 (준: "들퍼레 홈 화면 우측 페이지들을 커스터마이징 할 수 있게"): a piece or one of their
   pages in a sandboxed frame, full screen under the dock. A thin strip at each edge always swipes the pages (a page that takes

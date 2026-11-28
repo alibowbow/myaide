@@ -372,11 +372,6 @@ public final class HomeActivity extends Activity {
         if (ready && web != null) web.evaluateJavascript("launcher.hidden&&launcher.hidden()", null);
         super.onPause();
     }
-    /**
-     * 홈's own entering (the phone's going-home transition, wallpaper then 홈) has finished: the browser's picture of 홈 over
-     * it is lifted now, exactly when it ends (HomeCurtain).
-     */
-    @Override public void onEnterAnimationComplete() { super.onEnterAnimationComplete(); HomeCurtain.homeDrawn(); }
     @Override protected void onStop() {
         if (toHomeWhenCovered) { toHomeWhenCovered = false; if (web != null) web.evaluateJavascript("launcher.toHome&&launcher.toHome()", null); }
         // 이번만 on a page here lasts while the home screen is in front.

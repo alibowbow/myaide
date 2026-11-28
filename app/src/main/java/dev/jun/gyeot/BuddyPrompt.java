@@ -404,16 +404,19 @@ final class BuddyPrompt {
     static final String DONT_ASK = "- 방금 너는 할 일을 하지 않고 되묻거나 못 한다고 했어. 되묻지 말고 지금 할일 줄로 해: 보내는 글은 share(받는 사람은 "
         + "사용자가 공유 창에서 골라), 웹에서 받기·올리기·신청은 web_job, 코드·앱·문서 만들기는 work_job, 앱 안에서 하는 일은 phone_job, 지난 일·앱을 "
         + "얼마나 썼는지는 day_recall. 모르는 건 그 도구가 찾아. 정말 할 수 없는 일(결제·송금 같은)만 할 수 없다고 말해.\n";
-    /** The answer with its 할일 line said again as act (BuddyTools.refine); the same text when it has no 할일 line. */
+    /**
+     * The answer with its 할일 line said again as act (BuddyTools.refine), or left out when act is null (nothing to do after
+     * all); the same text when it has no 할일 line.
+     */
     static String withAct(String text, JSONObject act) {
-        if (text == null || act == null) return text;
+        if (text == null) return text;
         String[] lines = text.split("\n", -1); StringBuilder out = new StringBuilder(); boolean done = false;
         for (String line : lines) {
-            if (!done && line.strip().matches("할\\s*일\\s*[:：].*")) { out.append("할일: ").append(act); done = true; }
-            else out.append(line);
+            if (!done && line.strip().matches("할\\s*일\\s*[:：].*")) { if (act != null) out.append("할일: ").append(act).append('\n'); done = true; continue; }
+            out.append(line);
             out.append('\n');
         }
-        return done ? out.substring(0, out.length() - 1) : text;
+        return done ? out.substring(0, Math.max(0, out.length() - 1)) : text;
     }
 
     // ── a thing done, said back in 퍼레's own words (BuddyTalk.toolAnswer) ──

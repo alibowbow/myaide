@@ -928,6 +928,35 @@ async function open(browser, at, bridge, pages, scale, config) {
     const gap = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width, pageAt]);
     assert(Math.abs(gap[0] - gap[1]) <= 1 && gap[2] === 1, 'at 홈 exactly again: ' + JSON.stringify(gap));
     await p.evaluate(() => { pagesBox.style.scrollSnapType = ''; });
+    // A light pull from 홈 toward the left page goes back to 홈 (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도 왼쪽으로 휙 넘어가져");
+    // only a pull of LEFT_PULL of the width goes there.
+    const pull = (frac) => p.evaluate(async (frac) => {
+      toPage(1, false); pagesBox.style.scrollSnapType = 'none';
+      const w = pagesBox.getBoundingClientRect().width, x = 60;
+      const touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
+      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(x)], changedTouches: [touch(x)], bubbles: true }));
+      pagesBox.scrollLeft = w - frac * w;
+      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(x + frac * w + 10)], bubbles: true }));
+    }, frac).then(settle).then(() => p.waitForTimeout(500)).then(() => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100));
+    assert.strictEqual(await pull(0.15), 1, 'a light pull: back to 홈 exactly');
+    assert.strictEqual(await pull(0.3), 1, 'a third of the way: back to 홈');
+    await until(async () => { const l = await last(); return l && l[0] === 1 && l[1] === true; }, 'the app told: 홈, settled');
+    // The phone's fling had begun anyway and carried the pages to the left page: back to 홈, the app not told of it.
+    await p.evaluate(() => { window._calls.length = 0; toPage(1, false); window._calls.length = 0; });
+    await p.evaluate(() => {
+      const w = pagesBox.getBoundingClientRect().width, touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
+      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(60)], changedTouches: [touch(60)], bubbles: true }));
+      pagesBox.scrollLeft = w * 0.85;
+      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(60 + w * 0.15)], bubbles: true }));
+      pagesBox.scrollTo({ left: 0, behavior: 'instant' }); pagesBox.dispatchEvent(new Event('scrollend'));
+    });
+    await settle();
+    const flung = await reports();
+    assert(!flung.some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(flung));
+    await until(async () => await p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100) === 1, 'back on 홈');
+    assert(!(await reports()).some(r => r[0] <= 0.25), 'never told it neared the left page');
+    assert.strictEqual(await pull(0.45), 0, 'most of the way: the left page');
+    await p.evaluate(() => { toPage(1, false); pagesBox.style.scrollSnapType = ''; }); await settle();
     // 퍼레와 대화's model, chosen right in the talk (준: "대화모델 설정가능하게 해줘", "대화창에서", "모델선택을 왜 거기에둬? 안하던 행동을
     // 하네"): as 메인 대화 has it, a line under the box, the model in bold and its thinking level quiet beside it.
     await p.evaluate(() => openChat()); await settle();
