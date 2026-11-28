@@ -29,6 +29,7 @@ public final class BuddyPromises {
         + "|깨울게|챙길게|알려\\s*줄\\s*게|잊지\\s*않고\\s*(?:알려|말해|챙겨)|기억했다가|기억해\\s*뒀다가|리마인드\\s*할게|알림\\s*(?:줄게|보낼게|띄울게|드릴게)|다시\\s*물어볼게"
         + "|\\bI(?:'ll| will)\\s+(?:remind|tell|let you know|wake|ping)\\b", Pattern.CASE_INSENSITIVE);
     /** The weather as a condition ("비 오면", "눈 내리면", "미세먼지 나쁘면"). */
+    public static boolean weather(String words) { return words != null && WEATHER.matcher(words).find(); }
     private static final Pattern WEATHER = Pattern.compile("(?:비|눈|소나기|미세\\s*먼지|초미세\\s*먼지|황사|태풍|장마|날씨)\\s*(?:가|이)?\\s*(?:오면|오거든|올\\s*때|내리면|나쁘면|좋으면|그치면|많으면|심하면|오는\\s*날)");
     /** An event the phone can hear: arriving, leaving, getting in the car, a charge, a delivery, a price. */
     private static final Pattern EVENT = Pattern.compile("(?:[가-힣A-Za-z0-9]+\\s*)?(?:도착하면|도착해서|출발하면|나가면|나서면|떠나면|들어가면|들어오면|타면|내리면|연결되면|충전\\s*(?:이\\s*)?다\\s*되면|충전되면|꽂으면|뽑으면|배터리[가-힣\\s\\d%]*?(?:되면|떨어지면)|배달[가-힣\\s]*?(?:오면|출발하면|도착하면)|택배[가-힣\\s]*?(?:오면|도착하면)|넘으면|떨어지면|오르면|오면|가면)");

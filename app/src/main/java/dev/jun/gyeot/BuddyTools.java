@@ -413,7 +413,9 @@ final class BuddyTools {
     static String condition(String words) {
         java.util.regex.Matcher m = WHEN.matcher(words);
         if (!m.find()) return null;
-        return words.substring(0, m.end()).strip();
+        String when = words.substring(0, m.end()).strip();
+        // The weather ("비 오면"): no 조건 알림 watches it, so it is no condition to make one of (BuddyPromises says what can be done).
+        return dev.jun.gyeot.core.BuddyPromises.weather(when) ? null : when;
     }
     private static final java.util.regex.Pattern WHEN = java.util.regex.Pattern.compile("(나가|나오|도착하|타|내리|끝나|들어가|들어오|출발하|떠나|퇴근하|출근하|일어나|연결되|끊기|켜지|꺼지|울리|떨어지|넘으|오르|충전되|다 되|오)면(?=\\s|$)");
 

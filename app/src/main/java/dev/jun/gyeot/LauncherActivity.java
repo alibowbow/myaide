@@ -18,15 +18,14 @@ public final class LauncherActivity extends Activity {
         super.onCreate(state);
         ActivityManager manager = getSystemService(ActivityManager.class);
         ComponentName main = new ComponentName(this, MainActivity.class);
-        ComponentName home = new ComponentName(this, HomeActivity.class);
         if (manager != null && !voiceFirst()) {
             for (ActivityManager.AppTask task : manager.getAppTasks()) {
                 try {
                     ActivityManager.RecentTaskInfo info = task.getTaskInfo();
-                    // This trampoline's own task, and tasks with nothing left in them, are not the app. Nor is 들퍼레 홈 화면's
-                    // own task (HomeActivity): bringing it forward from itself showed nothing (준: "들퍼레 앱 실행이 안돼").
+                    // This trampoline's own task, and tasks with nothing left in them, are not the app; nor 홈's own task or the
+                    // left page's browser (theApp).
                     if (info == null || info.taskId == getTaskId() || info.topActivity == null || info.numActivities <= 0) continue;
-                    if (home.equals(info.topActivity) || home.equals(info.baseActivity)) continue;
+                    if (!theApp(this, info.baseActivity, info.topActivity)) continue;
                     if (main.equals(info.topActivity)) break;
                     task.moveToFront();
                     finish();
@@ -40,6 +39,16 @@ public final class LauncherActivity extends Activity {
                 .setClass(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
         finish();
+    }
+    /**
+     * Whether a task of the app's is the app as the user left it, to bring forward. Not 들퍼레 홈 화면's own task (HomeActivity):
+     * bringing it forward from itself showed nothing (준: "들퍼레 앱 실행이 안돼"). Nor the AI 브라우저 opened as the home screen's
+     * left page, a task of its own since 0.4.679: the icon brought that forward instead of the app (준: "들퍼레앱이 메인으로
+     * 안가져", "왼쪽 ai브라우저 상태로 넘어가"). The browser opened inside the app is in the app's task and comes with it.
+     */
+    static boolean theApp(android.content.Context c, ComponentName base, ComponentName top) {
+        ComponentName home = new ComponentName(c, HomeActivity.class), browser = new ComponentName(c, BrowserActivity.class);
+        return !home.equals(top) && !home.equals(base) && !browser.equals(base);
     }
     /** 열면 바로 음성 is on and no call is going: the icon opens the voice screen and starts one, as it always did. */
     private boolean voiceFirst() {

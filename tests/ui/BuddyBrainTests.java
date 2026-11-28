@@ -139,6 +139,9 @@ public class BuddyBrainTests {
         // The 할일 line said again with the refined act.
         String said = BuddyPrompt.withAct("안내할게!\n할일: {\"tool\":\"navigate\",\"destination\":\"강남역\"}", walk);
         assertEquals("walk", BuddyPrompt.act(said).optString("mode"));
+        // The weather is no condition a 조건 알림 watches: none made from the words (BuddyPromises says what can be done).
+        assertNull(BuddyTools.fromWords("비 오면 알려 줘"));
+        assertEquals("집에 오면", BuddyTools.condition("집에 오면 알려 줘"));
         // Asked whether a sound is heard (Gemini's voice brain played music for "음악 소리 들려"): nothing to do, the 할일 line out.
         JSONObject play = new JSONObject("{\"tool\":\"media\",\"command\":\"play\"}");
         assertNull(BuddyTools.refine("음악 소리 들려", play));

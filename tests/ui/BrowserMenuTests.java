@@ -47,6 +47,14 @@ public class BrowserMenuTests {
         android.content.pm.ActivityInfo info = a.getPackageManager().getActivityInfo(new android.content.ComponentName(a, BrowserActivity.class), 0);
         assertEquals("dev.jun.gyeot.browser", info.taskAffinity);
         assertNotEquals("not the main screen's task", a.getPackageManager().getActivityInfo(new android.content.ComponentName(a, MainActivity.class), 0).taskAffinity, info.taskAffinity);
+        // So the 들퍼레 icon does not bring that task forward as the app (준: "들퍼레앱이 메인으로 안가져", "왼쪽 ai브라우저 상태로 넘어가"),
+        // nor 홈's; the app's own task does, with whatever is on top of it (the browser opened inside the app too).
+        android.content.ComponentName browser = new android.content.ComponentName(a, BrowserActivity.class), home = new android.content.ComponentName(a, HomeActivity.class),
+            main = new android.content.ComponentName(a, MainActivity.class), lab = new android.content.ComponentName(a, LabActivity.class);
+        assertFalse("the left page's browser", LauncherActivity.theApp(a, browser, browser));
+        assertFalse("홈", LauncherActivity.theApp(a, home, home));
+        assertTrue(LauncherActivity.theApp(a, main, lab));
+        assertTrue("the browser opened inside the app", LauncherActivity.theApp(a, main, browser));
     }
 
     @Test public void theSlideHandsOverWithoutThePhonesOwnTransition() {
