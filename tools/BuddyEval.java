@@ -35,11 +35,16 @@ import org.json.JSONObject;
 public final class BuddyEval {
     private BuddyEval() {}
     static final String NIM = "https://integrate.api.nvidia.com/v1/chat/completions";
+    /** Gemini's OpenAI-shaped endpoint (준, 2026-11-29: "제미니 써봐"): the same requests, the key from GEMINI_API_KEYS. */
+    static final String GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+    /** --provider gemini: Gemini instead of NVIDIA NIM (its 429 stops the run at once, never retried: a paid key). */
+    static boolean gemini;
+    static String provider() { return gemini ? "Gemini" : "NVIDIA NIM"; }
     /** --raw: each brain answer's words and tool calls as they came. */
     static boolean raw;
 
     public static void main(String[] args) throws Exception {
-        String file = "app/src/main/assets/buddy/scenarios.json", path = "voice", only = null, out = null, model = BuddyPrompt.NIM_MODEL;
+        String file = "app/src/main/assets/buddy/scenarios.json", path = "voice", only = null, out = null, model = null, chatModel = null;
         boolean wordsOnly = false, verbose = false;
         for (int i = 0; i < args.length; i++) switch (args[i]) {
             case "--scenarios" -> file = args[++i];
@@ -47,6 +52,8 @@ public final class BuddyEval {
             case "--only" -> only = args[++i];
             case "--json" -> out = args[++i];
             case "--model" -> model = args[++i];
+            case "--chat-model" -> chatModel = args[++i];
+            case "--provider" -> gemini = args[++i].equalsIgnoreCase("gemini");
             case "--words-only" -> wordsOnly = true;
             case "--verbose" -> verbose = true;
             case "--raw" -> raw = true;
@@ -66,9 +73,11 @@ public final class BuddyEval {
         if (!wordsOnly) {
             List<String> paths = path.equals("all") ? List.of("voice", "chat") : List.of(path);
             for (String p : paths) {
-                String m = p.equals("chat") && model.equals(BuddyPrompt.NIM_MODEL) ? dev.jun.gyeot.core.NimProtocol.MODEL : model;
-                System.out.println("\n[두뇌 · " + (p.equals("chat") ? "글(퍼레와 대화)" : "음성 대화") + "] NVIDIA NIM · " + m);
-                used.add((p.equals("chat") ? "글 " : "음성 ") + "NVIDIA NIM · " + m);
+                // As 퍼레 does: a quick model for the voice talk, a big one for the written talk.
+                String voiceModel = model != null ? model : gemini ? "gemini-3.5-flash-lite" : BuddyPrompt.NIM_MODEL;
+                String m = p.equals("chat") ? (chatModel != null ? chatModel : model != null ? model : gemini ? "gemini-3.8-flash" : dev.jun.gyeot.core.NimProtocol.MODEL) : voiceModel;
+                System.out.println("\n[두뇌 · " + (p.equals("chat") ? "글(퍼레와 대화)" : "음성 대화") + "] " + provider() + " · " + m);
+                used.add((p.equals("chat") ? "글 " : "음성 ") + provider() + " · " + m);
                 stopped = brain(all, results, p, m, only);
                 if (!stopped.isEmpty()) { System.out.println("멈춤: " + stopped); break; }
             }
@@ -98,17 +107,19 @@ public final class BuddyEval {
 
     /** The brain's scenarios on one path, one request at a time; "" when all were asked, else why it stopped. */
     private static String brain(List<BuddyCheck.Scenario> all, List<BuddyCheck.Result> results, String path, String model, String only) throws Exception {
-        String key = firstNonBlank(System.getenv("NIM_API_KEY"), System.getenv("NVIDIA_API_KEY"), "proxy-injected");
+        String key = gemini ? firstNonBlank(String.valueOf(System.getenv("GEMINI_API_KEYS")).split(",")[0].strip(), "") : firstNonBlank(System.getenv("NIM_API_KEY"), System.getenv("NVIDIA_API_KEY"), "proxy-injected");
+        if (gemini && (key.isEmpty() || key.equals("null"))) return "Gemini 키(GEMINI_API_KEYS)가 없어요";
         int asked = 0, unreachable = 0;
         for (BuddyCheck.Scenario s : all) {
             if (!s.toBrain() || only != null && !s.said().contains(only)) continue;
             Answer a;
             try { a = path.equals("chat") ? chat(s, key, model) : voice(s, key, model); }
             catch (Refused refused) {
-                if (asked == 0 || refused.status == 401 || refused.status == 403) return "NVIDIA NIM이 받지 않았어요 (HTTP " + refused.status + (refused.status == 401 || refused.status == 403 ? ": 키가 없거나 맞지 않아요" : "") + ")";
+                if (gemini && refused.status == 429) return "Gemini 한도에 걸려 멈췄어요 (HTTP 429, 다시 보내지 않음)";
+                if (asked == 0 || refused.status == 401 || refused.status == 403) return provider() + "이 받지 않았어요 (HTTP " + refused.status + (refused.status == 401 || refused.status == 403 ? ": 키가 없거나 맞지 않아요" : "") + ")";
                 a = new Answer(null, "", "HTTP " + refused.status, 0, 0);
             } catch (java.io.IOException offline) {
-                if (asked == 0 || ++unreachable >= 2) return "NVIDIA NIM에 닿지 않아요 (" + offline.getClass().getSimpleName() + (offline.getMessage() == null ? "" : ": " + offline.getMessage()) + ")";
+                if (asked == 0 || ++unreachable >= 2) return provider() + "에 닿지 않아요 (" + offline.getClass().getSimpleName() + (offline.getMessage() == null ? "" : ": " + offline.getMessage()) + ")";
                 a = new Answer(null, "", "연결 끊김", 0, 0);
             }
             if (a.failed == null) unreachable = 0;
@@ -161,14 +172,14 @@ public final class BuddyEval {
         String now = new SimpleDateFormat("yyyy년 M월 d일 EEEE a h:mm", Locale.KOREA).format(new Date());
         String instructions = BuddyPrompt.chatRules(persona(), now) + BuddyPrompt.ACTS + BuddyPrompt.CHAT_PHONE + "휴대폰 상태: 배터리 80%. 와이파이 연결.\n" + world();
         JSONArray messages = new JSONArray().put(new JSONObject().put("role", "user").put("content", BuddyPrompt.chatInput("[]", s.said())));
-        JSONObject body = dev.jun.gyeot.core.NimProtocol.request(model, instructions, messages, null);
+        JSONObject body = request(model, instructions, messages);
         long begun = System.nanoTime(); long[] first = {0};
         ChatStream.Turn t = send(key, body, piece -> { if (first[0] == 0 && !piece.isBlank()) first[0] = System.nanoTime(); });
         String text = t.text().replaceAll("(?s)<think>.*?</think>", "").strip();
         // As BuddyTalk.chatText: only promised, or asked back for a thing a tool does: asked once more (DO_IT_NOW / DONT_ASK).
         boolean back = BuddyPrompt.act(text) == null && dev.jun.gyeot.core.BuddyChat.asksBack(s.said(), text);
         if (BuddyPrompt.act(text) == null && (dev.jun.gyeot.core.BuddyChat.promised(text) || back)) {
-            JSONObject again = dev.jun.gyeot.core.NimProtocol.request(model, instructions + (back ? BuddyPrompt.DONT_ASK : BuddyPrompt.DO_IT_NOW), messages, null);
+            JSONObject again = request(model, instructions + (back ? BuddyPrompt.DONT_ASK : BuddyPrompt.DO_IT_NOW), messages);
             String retry = send(key, again, null).text().replaceAll("(?s)<think>.*?</think>", "").strip();
             if (raw) System.out.println("    ↳ 다시(" + (back ? "되묻지 말기" : "지금 하기") + "): " + retry.replace("\n", " "));
             if (BuddyPrompt.act(retry) != null || !retry.isBlank() && !dev.jun.gyeot.core.BuddyChat.promised(retry) && !dev.jun.gyeot.core.BuddyChat.asksBack(s.said(), retry)) text = retry;
@@ -183,17 +194,23 @@ public final class BuddyEval {
         long end = System.nanoTime();
         return new Answer(act, text.replaceAll("(?m)^\\s*할\\s*일\\s*[:：].*$", "").strip(), text.isEmpty() ? "빈 답" : null, ms(begun, end), first[0] == 0 ? 0 : ms(begun, first[0]));
     }
+    /** The written talk's request: NIM's as the app sends it, or the same turns to Gemini (its thinking kept low). */
+    private static JSONObject request(String model, String instructions, JSONArray messages) throws Exception {
+        if (!gemini) return dev.jun.gyeot.core.NimProtocol.request(model, instructions, messages, null);
+        return ChatStream.body(model, instructions, messages, null, 0.7, null, null).put("reasoning_effort", "low");
+    }
     private static long ms(long from, long to) { return Math.max(1, (to - from) / 1_000_000); }
 
     /** One streamed request to NIM; 429 and 502 waited out twice, as the app's NIM client does once (its Retry-After, else a few seconds). */
     private static ChatStream.Turn send(String key, JSONObject body, java.util.function.Consumer<String> onText) throws Exception {
         for (int attempt = 0; ; attempt++) {
-            HttpURLConnection c = (HttpURLConnection) URI.create(NIM).toURL().openConnection();
+            if (gemini && !body.has("reasoning_effort")) body.put("reasoning_effort", "low");
+            HttpURLConnection c = (HttpURLConnection) URI.create(gemini ? GEMINI : NIM).toURL().openConnection();
             c.setRequestMethod("POST"); c.setDoOutput(true); c.setConnectTimeout(10_000); c.setReadTimeout(30_000);
             c.setRequestProperty("Authorization", "Bearer " + key); c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Accept", "text/event-stream");
             try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
             int status = c.getResponseCode();
-            if (dev.jun.gyeot.core.NimProtocol.retries(status) && attempt < 2) { long wait = 3; try { wait = Math.max(1, Math.min(30, Long.parseLong(c.getHeaderField("Retry-After")))); } catch (Exception none) {} drain(c.getErrorStream()); Thread.sleep(wait * 1000); continue; }
+            if (!gemini && dev.jun.gyeot.core.NimProtocol.retries(status) && attempt < 2) { long wait = 3; try { wait = Math.max(1, Math.min(30, Long.parseLong(c.getHeaderField("Retry-After")))); } catch (Exception none) {} drain(c.getErrorStream()); Thread.sleep(wait * 1000); continue; }
             if (status != 200) { drain(c.getErrorStream()); throw new Refused(status); }
             try (BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) { return ChatStream.read(in, onText); }
             finally { c.disconnect(); }

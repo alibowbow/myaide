@@ -46,7 +46,9 @@ def main():
     parser.add_argument('--words-only', action='store_true')
     parser.add_argument('--verbose', action='store_true', help='every words-layer row, not only the failures')
     parser.add_argument('--raw', action='store_true', help='each brain answer as it came (its words and tool calls)')
-    parser.add_argument('--model', help='another NIM model id (default: the app\'s, BuddyPrompt.NIM_MODEL)')
+    parser.add_argument('--model', help='another model id (default: the app\'s, BuddyPrompt.NIM_MODEL; with --provider gemini, gemini-3.5-flash-lite)')
+    parser.add_argument('--chat-model', help='the written talk\'s model (default: NIM\'s big model; with --provider gemini, gemini-3.8-flash)')
+    parser.add_argument('--provider', choices=['nim', 'gemini'], default='nim', help='gemini: Google\'s, the key from GEMINI_API_KEYS (paid: a 429 stops the run)')
     parser.add_argument('--scenarios', type=Path, default=ROOT / 'app/src/main/assets/buddy/scenarios.json')
     parser.add_argument('--json', type=Path, default=ROOT / 'build/buddy-eval/result.json')
     args = parser.parse_args()
@@ -77,6 +79,9 @@ def main():
         command.append('--raw')
     if args.model:
         command += ['--model', args.model]
+    if args.chat_model:
+        command += ['--chat-model', args.chat_model]
+    command += ['--provider', args.provider]
     result = subprocess.run(command, cwd=ROOT)
     print(f'\n결과 파일: {args.json.relative_to(ROOT) if args.json.is_relative_to(ROOT) else args.json}', flush=True)
     raise SystemExit(result.returncode)
