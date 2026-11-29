@@ -108,7 +108,7 @@ final class DriveFiles {
             if (in == null) throw new IOException("파일을 열지 못했어요.");
             byte[] buffer = new byte[64 * 1024]; long total = 0; int n;
             while ((n = in.read(buffer)) > 0) {
-                total += n; if (total > GoogleDrive.MEDIA_LIMIT) throw new IllegalStateException("파일이 너무 커요 (" + (GoogleDrive.MEDIA_LIMIT >> 20) + "MB까지).");
+                total += n; if (total > GoogleDrive.MEDIA_LIMIT) throw new IllegalStateException("Google Drive는 한 파일을 " + DriveWorkTools.size(GoogleDrive.MEDIA_LIMIT) + "까지 받아요.");
                 out.write(buffer, 0, n);
             }
         } catch (Exception e) { if (!temporary.delete()) temporary.deleteOnExit(); throw e; }

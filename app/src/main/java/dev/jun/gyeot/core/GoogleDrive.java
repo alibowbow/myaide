@@ -29,8 +29,6 @@ public final class GoogleDrive {
     public static final int READ_LIMIT = 60_000, LIST_LIMIT = 200, NAME_LIMIT = 200, TEXT_LIMIT = 1_000_000;
     /** Characters of one document drive_read gives the AI browser (a job's instructions can be long; it keeps what it read). */
     public static final int BROWSER_READ_LIMIT = 400_000;
-    /** Changes to existing files in one Work turn, a guard against a runaway loop. */
-    public static final int CHANGE_LIMIT = 200;
     /**
      * Downloads to the phone: any kind of file up to 4GB (pictures, video and audio stream to the media folders, other files
      * to the 들퍼레 folder, all through a file, never whole in memory).
@@ -48,8 +46,11 @@ public final class GoogleDrive {
     public static final int READ_BYTES = READ_LIMIT * 4;
     /** The same for the AI browser's drive_read (BROWSER_READ_LIMIT). */
     public static int readBytes(int limit) { return limit * 4; }
-    /** The largest picture, video or audio file sent to Drive at once. */
-    public static final long MEDIA_LIMIT = 300L * 1024 * 1024;
+    /**
+     * The largest file sent to Drive at once: Drive's own limit for one file (5,120GB). The upload is resumable and streams
+     * from a file, never whole in memory, so the app sets no smaller one (it used to stop at 300MB).
+     */
+    public static final long MEDIA_LIMIT = 5120L << 30;
     public static final String DOCUMENT = "application/vnd.google-apps.document", SHEET = "application/vnd.google-apps.spreadsheet";
     static final String FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,parents,sha256Checksum)", FILE_FIELDS = "id,name,mimeType,size,modifiedTime,webViewLink,parents,trashed,sha256Checksum";
     /** Files never saved to the phone from Drive: installers and scripts the phone could run. */

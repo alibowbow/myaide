@@ -17,8 +17,10 @@ public final class WorkRoomPool {
 
     public WorkRoomPool(int workers, int waiting) {
         AtomicInteger names = new AtomicInteger();
+        // A large waiting room (the browser's, which takes a batch of any size) is a linked queue: nothing is reserved up front.
+        java.util.concurrent.BlockingQueue<Runnable> queue = waiting > 1024 ? new java.util.concurrent.LinkedBlockingQueue<>(waiting) : new ArrayBlockingQueue<>(waiting);
         executor = new ThreadPoolExecutor(workers, workers, 0L, TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<Runnable>(waiting), runnable -> {
+                queue, runnable -> {
                     Thread thread = new Thread(runnable, "work-room-" + names.incrementAndGet());
                     thread.setDaemon(true);
                     return thread;

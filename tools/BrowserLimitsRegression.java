@@ -281,16 +281,37 @@ final class BrowserLimitsRegression {
     }
 
     private static void work() throws Exception {
+        // No cap on how many subtasks one call runs or how many files one subtask receives (it was 10 and 50, and files past
+        // the 50th were silently not kept): 40 subtasks of 50,000 characters, 500 files each, are all taken.
         JSONArray tasks = new JSONArray();
-        for (int i = 0; i < BrowserWorkJobs.BATCH; i++) tasks.put(new JSONObject().put("request", "다".repeat(BrowserWorkJobs.REQUEST)).put("url", "https://example.com/").put("expected_downloads", BrowserWorkJobs.DOWNLOADS));
-        same(10, BrowserWorkJobs.requests(new JSONObject().put("tasks", tasks)).length(), "ten tasks of 50,000 characters, fifty files each");
-        tasks.put(new JSONObject().put("request", "x").put("url", "https://example.com/").put("expected_downloads", 0));
-        try { BrowserWorkJobs.requests(new JSONObject().put("tasks", tasks)); check(false, "eleven"); }
-        catch (IllegalArgumentException many) { check(many.getMessage().contains("1~10"), "says how many: " + many.getMessage()); }
+        for (int i = 0; i < 40; i++) tasks.put(new JSONObject().put("request", "다".repeat(BrowserWorkJobs.REQUEST)).put("url", "https://example.com/").put("expected_downloads", 500));
+        JSONArray taken = BrowserWorkJobs.requests(new JSONObject().put("tasks", tasks));
+        same(40, taken.length(), "forty tasks in one call");
+        same(500, taken.getJSONObject(39).getInt("expected_downloads"), "five hundred files for one task");
+        try { BrowserWorkJobs.requests(new JSONObject().put("tasks", new JSONArray().put(new JSONObject().put("request", "x").put("url", "https://example.com/").put("expected_downloads", -1)))); check(false, "negative"); }
+        catch (IllegalArgumentException wrong) { check(wrong.getMessage().contains("0 이상"), "a negative count is still a mistake: " + wrong.getMessage()); }
+        try { BrowserWorkJobs.requests(new JSONObject().put("tasks", new JSONArray())); check(false, "none"); }
+        catch (IllegalArgumentException none) { check(none.getMessage().contains("하나 이상"), "no task at all is still a mistake"); }
+        String declared = BrowserWorkJobs.declarations().toString();
+        check(!declared.contains("maxItems") && !declared.contains("\"maximum\""), "the tool tells the model no count cap: " + declared);
+        check(!declared.contains("1-10"), "nor a 1-10 range");
+        for (java.lang.reflect.Field field : BrowserWorkJobs.class.getFields())
+            check(!field.getName().equals("BATCH") && !field.getName().equals("DOWNLOADS"), "no BATCH or DOWNLOADS cap left: " + field.getName());
         BrowserWorkJobs receipts = new BrowserWorkJobs("room", "run");
         JSONObject last = null;
-        for (int i = 0; i < 150; i++) last = receipts.add(new JSONObject().put("request", "r").put("url", "https://example.com/").put("expected_downloads", 0));
-        same("queued", receipts.status(last.getString("job_id")).optString("state"), "150 queued receipts are kept (was 30)");
+        for (int i = 0; i < 1500; i++) last = receipts.add(new JSONObject().put("request", "r").put("url", "https://example.com/").put("expected_downloads", 0));
+        same("queued", receipts.status(last.getString("job_id")).optString("state"), "1,500 queued receipts are kept (was 200)");
+        // The device pool lets a large batch wait its turn instead of refusing it (it took 100 waiting).
+        WorkRoomPool pool = new WorkRoomPool(1, Integer.MAX_VALUE);
+        java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1);
+        check(pool.execute("first", () -> { try { hold.await(); } catch (InterruptedException ignored) { } }), "the first runs");
+        boolean all = true;
+        for (int i = 0; i < 300; i++) all &= pool.execute("t" + i, () -> {});
+        hold.countDown();
+        check(all, "300 more wait their turn");
+        // Drive: Drive's own 5,120GB for one file (was 300MB), and no count of changed files per run (was 200).
+        same(5120L << 30, GoogleDrive.MEDIA_LIMIT, "a file to Drive up to Drive's own limit");
+        for (java.lang.reflect.Field field : GoogleDrive.class.getFields()) check(!field.getName().equals("CHANGE_LIMIT"), "no CHANGE_LIMIT left");
         BrowserArtifactPolicy.Info pdf = BrowserArtifactPolicy.classify("https://example.com/a.pdf", Map.of("Content-Type", "application/pdf"));
         BrowserArtifactPolicy.Info picture = BrowserArtifactPolicy.classify("https://example.com/a.png", Map.of("Content-Type", "image/png"));
         same(4L << 30, pdf.limit(), "a PDF up to 4GB");
