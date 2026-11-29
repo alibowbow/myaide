@@ -48,7 +48,10 @@ final class BuddyTools {
         .put(fn("volume", "미디어 소리 크기를 바꾼다.", props("direction", new String[]{"up", "down", "mute", "unmute"}, "올리기·내리기·음소거·음소거 풀기", "level", "integer", "0~100으로 정할 때")))
         .put(fn("brightness", "화면 밝기를 바꾼다(밝게 해 줘, 어둡게 해 줘: 묻지 말고 바로).", props("direction", new String[]{"up", "down"}, "밝게·어둡게", "level", "integer", "0~100으로 정할 때")))
         .put(fn("show_alarms", "맞춰 둔 알람 목록을 보여 준다.", null))
-        .put(fn("settings", "설정 화면을 연다(방해 금지, 절전, 화면 꺼짐 시간, 알림 …). 바꾸는 건 사용자가 한다.", props("panel", dev.jun.gyeot.core.DeviceActions.PANEL_NAMES.toArray(new String[0]),
+        .put(fn("phone_setting", "빠른 설정을 바로 켜거나 끈다(다크 모드, 절전 모드, 블루투스 …, 묻지 말고 바로).",
+            props("setting", dev.jun.gyeot.core.QuickToggles.ids().toArray(new String[0]), "eye_comfort=블루라이트, dnd=방해 금지",
+                "on", "boolean", "켜기 true, 끄기 false, 말 안 했으면 빼기"), "setting"))
+        .put(fn("settings", "설정 화면을 연다(화면 꺼짐 시간, 알림, 앱 목록 …). 켜고 끄기만 하면 되는 건 phone_setting으로 바로 한다.", props("panel", dev.jun.gyeot.core.DeviceActions.PANEL_NAMES.toArray(new String[0]),
             "어느 설정: dnd=방해 금지, battery=절전 모드, timeout=화면 꺼짐 시간, night=블루라이트, notifications=알림, apps=앱 목록, rotate=자동 회전, data=데이터 사용, cast=화면 공유"), "panel"))
         .put(fn("search", "인터넷에서 검색한다.", props("query", "string", "검색어"), "query"))
         // 앱이 열어 둔 공식 길 (준: "4번")
@@ -444,6 +447,7 @@ final class BuddyTools {
             case "brightness" -> "밝기 바꿀게!";
             case "show_alarms" -> "알람 보여 줄게!";
             case "settings" -> "설정 열게!";
+            case "phone_setting" -> { dev.jun.gyeot.core.QuickToggles.Toggle t = dev.jun.gyeot.core.QuickToggles.of(a.optString("setting")); String n = t == null ? "설정" : t.name(); yield !a.has("on") ? n + " 바꿀게!" : a.optBoolean("on") ? n + " 켤게!" : n + " 끌게!"; }
             case "search", "map_search" -> a.optString("query").isBlank() ? "찾아볼게!" : "‘" + a.optString("query").strip() + "’ 찾아볼게!";
             case "share" -> (a.optString("app").isBlank() ? "" : a.optString("app").strip() + "으로 ") + "보낼 준비 할게!";
             case "message" -> "문자 써 둘게!";

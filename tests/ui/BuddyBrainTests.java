@@ -152,6 +152,30 @@ public class BuddyBrainTests {
         assertEquals("", BuddyPrompt.withAct("할일: {\"tool\":\"media\"}", null));
     }
 
+    /** Quick settings switched by 퍼레 (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게"). */
+    @Test public void quickSettingsAreSwitched() throws Exception {
+        dev.jun.gyeot.core.QuickToggles.Toggle dark = dev.jun.gyeot.core.QuickToggles.of("dark"), saver = dev.jun.gyeot.core.QuickToggles.of("battery_saver");
+        assertTrue(dev.jun.gyeot.core.QuickToggles.names(dark, "다크 모드, 꺼짐")); assertTrue(dev.jun.gyeot.core.QuickToggles.names(dark, "Dark mode"));
+        assertTrue(dev.jun.gyeot.core.QuickToggles.names(saver, "절전 모드")); assertFalse(dev.jun.gyeot.core.QuickToggles.names(saver, "다크 모드"));
+        assertEquals(Boolean.FALSE, dev.jun.gyeot.core.QuickToggles.state("다크 모드, 꺼짐")); assertEquals(Boolean.TRUE, dev.jun.gyeot.core.QuickToggles.state("절전 모드, 켜짐"));
+        assertEquals(Boolean.TRUE, dev.jun.gyeot.core.QuickToggles.state("Bluetooth, On")); assertNull(dev.jun.gyeot.core.QuickToggles.state("Location"));
+        assertTrue(BuddyTools.TOOLS.toString().contains("phone_setting")); assertTrue(BuddyTools.PHONE.toString().contains("phone_setting"));
+        assertEquals("다크 모드 켤게!", BuddyTools.say(new JSONObject("{\"tool\":\"phone_setting\",\"setting\":\"dark\",\"on\":true}")));
+        assertEquals("절전 모드 바꿀게!", BuddyTools.say(new JSONObject("{\"tool\":\"phone_setting\",\"setting\":\"battery_saver\"}")));
+        // The voice assistant switches them the same way (DeviceActions.QUICK), and the phone answers the plain ones itself.
+        dev.jun.gyeot.core.DeviceActions.Action quick = dev.jun.gyeot.core.DeviceActions.parse(dev.jun.gyeot.core.DeviceActions.QUICK, new JSONObject().put("setting", "dark").put("on", false), "", java.time.ZonedDateTime.now());
+        assertEquals("dark", dev.jun.gyeot.core.DeviceActions.toggle(quick).id()); assertEquals(Boolean.FALSE, dev.jun.gyeot.core.DeviceActions.wantedOn(quick));
+        assertNull(dev.jun.gyeot.core.DeviceActions.wantedOn(dev.jun.gyeot.core.DeviceActions.quick("battery_saver", null)));
+        assertTrue(dev.jun.gyeot.core.DeviceActions.declarations().toString().contains(dev.jun.gyeot.core.DeviceActions.QUICK));
+        assertEquals("다크 모드를 끌게요.", dev.jun.gyeot.core.DeviceActions.result(quick, null, "accessibility").getString("say"));
+        assertEquals("phone_setting", dev.jun.gyeot.core.LocalAnswers.of("절전 모드 켜 줘", java.time.ZonedDateTime.now(), null).act().getString("tool"));
+        assertEquals(false, dev.jun.gyeot.core.LocalAnswers.of("블루투스 꺼", java.time.ZonedDateTime.now(), null).act().getBoolean("on"));
+        assertEquals(dark, dev.jun.gyeot.core.QuickToggles.find("휴대폰 다크모드"));
+        // 안내 시작 itself, not a button that only contains it.
+        assertTrue(PhoneService.startButton("안내 시작", "안내 시작")); assertTrue(PhoneService.startButton("안내 시작하기", "안내 시작"));
+        assertFalse(PhoneService.startButton("모의 안내 시작", "안내 시작"));
+    }
+
     @Test public void chitchatGoesLight() {
         assertTrue("one line, not the whole list (" + BuddyPrompt.ACTS_LITE.length() + " vs " + BuddyPrompt.ACTS.length() + ")", BuddyPrompt.ACTS_LITE.length() * 10 < BuddyPrompt.ACTS.length());
         assertTrue(BuddyPrompt.wantsMore("할일: {\"tool\":\"more\"}"));
@@ -279,7 +303,7 @@ public class BuddyBrainTests {
         assertEquals("navigate", home.optString("tool")); assertEquals("walk", home.optString("mode")); assertEquals("집으로 안내할게!", BuddyTools.say(home));
         assertEquals("show_alarms", BuddyTools.act(new org.json.JSONArray().put(new org.json.JSONObject().put("name", "show_alarms").put("arguments", "{}"))).optString("tool"));
         assertNull(BuddyTools.act(new org.json.JSONArray()));
-        assertEquals(56, BuddyTools.TOOLS.length());
+        assertEquals(57, BuddyTools.TOOLS.length());
         // Every tool once, with its Korean description (준: "시킬 수 있는 목록 … 아직 부족").
         java.util.Set<String> names = new java.util.HashSet<>();
         for (int i = 0; i < BuddyTools.TOOLS.length(); i++) {
@@ -327,14 +351,14 @@ public class BuddyBrainTests {
         for (int i = 0; i < BuddyTools.PHONE.length(); i++) phone.add(BuddyTools.PHONE.getJSONObject(i).getJSONObject("function").getString("name"));
         for (int i = 0; i < BuddyTools.SELF.length(); i++) own.add(BuddyTools.SELF.getJSONObject(i).getJSONObject("function").getString("name"));
         assertEquals(java.util.Set.of("buddy_toy", "buddy_outfit", "buddy_move", "buddy_wish", "remember", "forget", "call_me", "quiet"), own);
-        assertEquals("each tool in one set", 56, phone.size() + own.size());
+        assertEquals("each tool in one set", 57, phone.size() + own.size());
         java.util.Set<String> both = new java.util.HashSet<>(phone); both.retainAll(own); assertTrue(both.isEmpty());
         for (String answer : new String[]{"coin", "dice", "pick", "calculator", "world_time", "count_days", "stopwatch", "day_recall"}) assertTrue("an answer that needs no app goes every turn: " + answer, phone.contains(answer));
         org.json.JSONArray light = BuddyTools.forTurn("손전등 켜 줘");
-        assertEquals(48, light.length());
+        assertEquals(49, light.length());
         // 퍼레's eight carry its long lists of names (toys, clothes, plays): about a seventh of all the tools' words (every phone tool
         // added, such as when_event, makes that share smaller; the eight still stay out of a turn not about 퍼레).
-        assertTrue("lighter: " + light.toString().length() + " of " + BuddyTools.TOOLS.toString().length(), light.toString().length() < 0.86 * BuddyTools.TOOLS.toString().length());
+        assertTrue("lighter: " + light.toString().length() + " of " + BuddyTools.TOOLS.toString().length(), light.toString().length() < 0.87 * BuddyTools.TOOLS.toString().length());
         assertFalse(BuddyTools.rule(false).contains("buddy_toy")); assertTrue(BuddyTools.rule(true).contains("buddy_toy")); assertEquals(BuddyTools.RULE, BuddyTools.rule(true));
         for (String about : new String[]{"고양이 귀 해 봐", "춤춰 봐", "퍼레야, 주사위 꺼내 봐", "나 내일 시험이야 기억해 줘", "이제 형이라고 불러", "한 시간만 조용히 해 줘", "비눗방울 불어 줘"})
             assertTrue("about 퍼레: " + about, BuddyTools.self(about));
@@ -344,8 +368,8 @@ public class BuddyBrainTests {
         org.json.JSONArray nothing = new org.json.JSONArray().put(new org.json.JSONObject().put("name", "nothing").put("arguments", "{}"));
         assertNull("nothing is no act", BuddyTools.act(nothing)); assertTrue(BuddyTools.nothing(nothing)); assertFalse(BuddyTools.nothing(new org.json.JSONArray()));
         org.json.JSONArray retry = BuddyTools.orNothing();
-        assertEquals(57, retry.length()); assertEquals("nothing", retry.getJSONObject(56).getJSONObject("function").getString("name"));
-        assertEquals("the full list stays as it was", 56, BuddyTools.TOOLS.length());
+        assertEquals(58, retry.length()); assertEquals("nothing", retry.getJSONObject(57).getJSONObject("function").getString("name"));
+        assertEquals("the full list stays as it was", 57, BuddyTools.TOOLS.length());
         // 준: "3번" — each sentence said as soon as it is written; a word or two waits for the next; no act text, digits kept.
         java.util.List<String> said = new java.util.ArrayList<>();
         BuddyTalk.Sentences s = new BuddyTalk.Sentences(said::add);

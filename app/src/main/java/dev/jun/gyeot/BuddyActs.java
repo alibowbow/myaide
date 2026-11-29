@@ -155,6 +155,7 @@ final class BuddyActs {
                 case "calendar_add" -> { return calendarAdd(context, act, overlay); }
                 case "open_url" -> { return openUrl(context, act, overlay); }
                 case "map_search" -> { String q = act.optString("query").strip(); if (q.isEmpty()) return fail("뭘 찾을지 알려 줘.", ""); JSONObject r = DeviceActionRunner.run(context, DeviceActions.search(q, true), overlay); return r.optBoolean("ok") ? new BuddyVoice.Outcome("", DeviceActionRunner.started(r.optString("route")), null) : fail(r.optString("say", "지도를 못 열었어."), ""); }
+                case "phone_setting" -> { return phoneSetting(context, act, overlay); }
                 case "volume" -> { return volume(context, act); }
                 case "brightness" -> { return brightness(context, act, overlay); }
                 case "show_timers" -> { return timers(context, overlay); }
@@ -304,10 +305,28 @@ final class BuddyActs {
         DayLogs.placeHint(place);
         JSONObject r = DeviceActionRunner.run(context, action, overlay);
         if (!r.optBoolean("ok")) return fail(r.optString("say", "지도를 못 열었어."), "");
-        if ("navigation".equals(r.optString("outcome")) && "네이버 지도".equals(r.optString("app")) && store.phoneControl() && store.pressNavigationStart() && PhoneService.connected())
-            PhoneService.pressWhenShown("com.nhn.android.nmap", java.util.List.of("안내 시작", "안내시작", "길안내 시작", "경로 안내 시작"), 15_000, label -> store.phoneLog("  · 퍼레 · 네이버 지도 ‘" + label + "’ 눌렀어요"));
+        // 안내 시작 pressed by itself (준: "길안내 요청시 안내시작을 바로 안 눌러줘"): looked for in every window for 30 seconds (a slow map
+        // still coming up, 퍼레's own window on top); said when 폰 조작 is not on to do it.
+        boolean naver = "네이버 지도".equals(r.optString("app")), guided = "navigation".equals(r.optString("outcome")) || "route".equals(r.optString("outcome")) && !"public".equals(mode);
+        if (naver && guided && store.pressNavigationStart()) {
+            if (store.phoneControl() && PhoneService.connected())
+                PhoneService.pressWhenShown("com.nhn.android.nmap", PhoneService.NAVER_START, 30_000, label -> store.phoneLog("  · 퍼레 · 네이버 지도 ‘" + label + "’ 눌렀어요"));
+            else if (!"notification".equals(r.optString("outcome"))) return new BuddyVoice.Outcome("‘들퍼레 폰 조작’을 켜 두면 안내 시작도 내가 눌러 줄게.", DeviceActionRunner.started(r.optString("route")), null);
+        }
         if ("notification".equals(r.optString("outcome"))) return new BuddyVoice.Outcome(r.optString("say"), false, null);
         return new BuddyVoice.Outcome("", DeviceActionRunner.started(r.optString("route")), null);
+    }
+    /**
+     * A quick setting switched (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게"): from the phone's
+     * quick panel with 들퍼레 폰 조작 (PhoneService.quickToggle); without it, or when the tile is not found, its settings screen.
+     */
+    private static BuddyVoice.Outcome phoneSetting(Context context, JSONObject act, boolean overlay) {
+        DeviceActions.Action action;
+        try { action = DeviceActions.quick(act.optString("setting"), act.has("on") ? act.optBoolean("on") : null); }
+        catch (IllegalArgumentException unknown) { return fail("어떤 설정인지 모르겠어.", ""); }
+        JSONObject r = DeviceActionRunner.quick(context, action, overlay, "퍼레 · ");
+        if (!r.optBoolean("ok")) return fail("‘들퍼레 폰 조작’을 켜 두면 " + DeviceActions.toggle(action).name() + "도 내가 바로 바꿔 줄게." + (r.optString("say").contains("설정 화면을 열었") ? " 지금은 설정 화면을 열었어." : ""), "phone");
+        return new BuddyVoice.Outcome("", false, null);
     }
     // ── apps their own way (준: "4번" — 앱이 열어 둔 공식 길로): share, a text, the dialer, the camera, a new event, a page ──
     private static final String[][] SENDERS = {{"com.kakao.talk", "카카오톡", "카톡", "kakaotalk", "kakao"}, {"jp.naver.line.android", "라인", "line"},

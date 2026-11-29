@@ -47,6 +47,7 @@ final class DeviceActionRunner {
         if (SecurityWatch.paused(context)) return dev.jun.gyeot.core.Jsons.obj("ok",false,"error",SecurityWatch.PAUSE_MESSAGE);
         if (DeviceActions.TORCH.equals(action.tool)) return torch(context, action);
         if (DeviceActions.ROTATION.equals(action.tool)) return rotation(context, action, overlayVisible);
+        if (DeviceActions.QUICK.equals(action.tool)) return quick(context, action, overlayVisible, "");
         if (DeviceActions.MEDIA.equals(action.tool)) return media(context, action);
         PackageManager packages = context.getPackageManager();
         DeviceActions.Launch chosen = null; Intent intent = null;
@@ -179,6 +180,33 @@ final class DeviceActionRunner {
             android.provider.Settings.System.putInt(settings, android.provider.Settings.System.USER_ROTATION, "landscape".equals(mode) ? android.view.Surface.ROTATION_90 : android.view.Surface.ROTATION_0);
             return DeviceActions.result(DeviceActions.rotation(mode), null, "direct");
         } catch (RuntimeException refused) { return DeviceActions.failed(action, "화면 방향을 바꾸지 못했어요."); }
+    }
+    /**
+     * A quick setting switched (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게"; 퍼레 and the voice
+     * assistant alike): from the phone's quick panel with 들퍼레 폰 조작 (PhoneService.quickToggle, after this returns; a tile
+     * not found is said in a toast and the phone log); without it, its settings screen opened and the way to have it done said.
+     * who names the asker in the phone log ("퍼레 · ").
+     */
+    static JSONObject quick(Context context, DeviceActions.Action action, boolean overlayVisible, String who) {
+        dev.jun.gyeot.core.QuickToggles.Toggle toggle = DeviceActions.toggle(action);
+        Boolean on = DeviceActions.wantedOn(action);
+        String name = toggle.name(), object = dev.jun.gyeot.core.Brand.josa(name, "을", "를");
+        AppStore store = context.getApplicationContext() instanceof GyeotApp app ? app.store() : null;
+        if (!PhoneService.connected()) {
+            boolean opened = false;
+            try { opened = run(context, DeviceActions.parse(DeviceActions.SETTINGS, dev.jun.gyeot.core.Jsons.obj("panel", DeviceActions.panelFor(toggle)), "", java.time.ZonedDateTime.now()), overlayVisible).optBoolean("ok"); }
+            catch (RuntimeException none) { /* said below */ }
+            return dev.jun.gyeot.core.Jsons.obj("ok", false, "tool", action.tool, "outcome", "settings", "error", "phone_control_off",
+                "say", "접근성의 ‘" + Brand.NAME + " 폰 조작’을 켜 두면 " + object + " 바로 바꿔 줄 수 있어요." + (opened ? " 지금은 설정 화면을 열었어요." : ""));
+        }
+        Context shown = context.getApplicationContext();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> PhoneService.quickToggle(toggle, on, after -> {
+            if (after == null) {
+                if (store != null) store.phoneLog("  · " + who + "빠른 설정에서 ‘" + name + "’" + object.substring(name.length()) + " 찾지 못했어요");
+                android.widget.Toast.makeText(shown, "빠른 설정에서 ‘" + name + "’" + object.substring(name.length()) + " 찾지 못했어요. 빠른 설정 편집에서 그 타일을 넣어 주세요.", android.widget.Toast.LENGTH_LONG).show();
+            } else if (store != null) store.phoneLog("  · " + who + name + (after ? " 켰어요" : " 껐어요"));
+        }));
+        return DeviceActions.result(action, null, "accessibility");
     }
     private static JSONObject torch(Context context, DeviceActions.Action action) {
         CameraManager cameras = context.getSystemService(CameraManager.class);

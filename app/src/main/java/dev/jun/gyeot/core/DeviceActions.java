@@ -26,8 +26,25 @@ import static dev.jun.gyeot.core.Jsons.*;
  */
 public final class DeviceActions {
     public static final String ALARM = "device_alarm", TIMER = "device_timer", SHOW_ALARMS = "show_alarms", NAVIGATE = "navigate",
-        MEDIA = "media", TORCH = "torch", SETTINGS = "settings_panel", ROTATION = "screen_rotation";
-    public static final Set<String> NAMES = Set.of(ALARM, TIMER, SHOW_ALARMS, NAVIGATE, MEDIA, TORCH, SETTINGS, ROTATION);
+        MEDIA = "media", TORCH = "torch", SETTINGS = "settings_panel", ROTATION = "screen_rotation", QUICK = "quick_setting";
+    public static final Set<String> NAMES = Set.of(ALARM, TIMER, SHOW_ALARMS, NAVIGATE, MEDIA, TORCH, SETTINGS, ROTATION, QUICK);
+    /**
+     * A quick setting switched from the quick panel (QuickToggles; 준: "다크모드 절전모드 이런 것 가능하게"): readback is the
+     * toggle's id, then "|on", "|off" or "|" (switched).
+     */
+    public static Action quick(String id, Boolean on) {
+        if (QuickToggles.of(id) == null) throw new IllegalArgumentException("바꿀 수 있는 빠른 설정은 " + String.join(", ", QuickToggles.ids()) + "예요.");
+        return new Action(QUICK, id + "|" + (on == null ? "" : on ? "on" : "off"), List.of(), false, false, Boolean.TRUE.equals(on), 0);
+    }
+    /** The toggle of a QUICK action. */
+    public static QuickToggles.Toggle toggle(Action action) { return QuickToggles.of(action.readback.split("\\|", -1)[0]); }
+    /** The state a QUICK action asks for, or null to switch it. */
+    public static Boolean wantedOn(Action action) { String w = action.readback.contains("|") ? action.readback.substring(action.readback.indexOf('|') + 1) : ""; return w.isEmpty() ? null : "on".equals(w); }
+    /** The settings screen for a toggle when it cannot be switched from here, or "" when there is none. */
+    public static String panelFor(QuickToggles.Toggle toggle) {
+        return switch (toggle.id()) { case "battery_saver" -> "battery"; case "dnd" -> "dnd"; case "eye_comfort" -> "night"; case "rotate" -> "rotate"; case "data" -> "data"; case "airplane" -> "airplane";
+            case "wifi" -> "wifi"; case "bluetooth" -> "bluetooth"; case "nfc" -> "nfc"; case "location" -> "location"; case "hotspot" -> "data"; default -> "display"; };
+    }
     /** A screen rotation action as done (a toggle resolved to the way it went). */
     public static Action rotation(String mode) { return new Action(ROTATION, mode, List.of(), false, false, false, 0); }
     /** 화면 방향: portrait (세로), landscape (가로), the other of the two (바꿔), or auto (자동 회전). */
@@ -137,6 +154,7 @@ public final class DeviceActions {
                 yield new Action(ROTATION, mode, List.of(), false, false, false, 0);
             }
             case SETTINGS -> settings(values);
+            case QUICK -> quick(values.optString("setting").strip(), values.has("on") ? values.optBoolean("on") : null);
             default -> throw new IllegalArgumentException("지원하지 않는 시스템 동작이에요.");
         };
     }
@@ -310,6 +328,7 @@ public final class DeviceActions {
     private static String said(Action action, Launch launch) {
         // Alarms and timers reach here only after a heard yes (needsConfirmation).
         return switch (action.tool) {
+            case QUICK -> { Boolean on = wantedOn(action); yield Brand.josa(toggle(action).name(), "을", "를") + (on == null ? " 바꿀게요." : on ? " 켤게요." : " 끌게요."); }
             case ALARM -> "알람을 맞췄어요: " + action.readback + ".";
             case TIMER -> action.readback + " 타이머를 시작했어요.";
             case SHOW_ALARMS -> "시계 앱의 알람 목록을 열었어요.";
@@ -511,6 +530,7 @@ public final class DeviceActions {
         JSONArray days = arr(); for (String day : List.of("mon", "tue", "wed", "thu", "fri", "sat", "sun")) days.put(day);
         JSONArray panels = arr(); for (String name : PANEL_NAMES) panels.put(name);
         JSONArray commands = arr(); for (String command : MEDIA_COMMANDS) commands.put(command);
+        JSONArray quicks = arr(); for (String id : QuickToggles.ids()) quicks.put(id);
         JSONObject confirmed = obj("type", "BOOLEAN", "description", "true only after the user's yes to the read-back");
         return arr(
             function(ALARM, "Set an alarm in the clock app; resolve 내일 7시 or 30분 뒤 to a 24-hour time." + confirm,
@@ -529,7 +549,9 @@ public final class DeviceActions {
             function(TORCH, "Turn the flashlight on or off.", obj("on", obj("type", "BOOLEAN")), "on"),
             function(ROTATION, "Turn the phone's screen to portrait (세로) or landscape (가로), the other of the two (toggle: 화면 돌려 줘, 가로세로 바꿔 줘), or back to auto-rotate.",
                 obj("mode", obj("type", "STRING", "enum", arr("portrait", "landscape", "toggle", "auto"))), "mode"),
-            function(SETTINGS, "Open a phone settings screen for the user to change.", obj("panel", obj("type", "STRING", "enum", panels)), "panel"));
+            function(QUICK, "Switch a quick setting right away, no asking: dark mode, power saving (절전 모드), Wi-Fi, Bluetooth, airplane, do not disturb, auto rotate, location, blue light filter, hotspot, NFC, mobile data.",
+                obj("setting", obj("type", "STRING", "enum", quicks), "on", obj("type", "BOOLEAN", "description", "Leave out to switch it")), "setting"),
+            function(SETTINGS, "Open a phone settings screen for the user to change (what quick_setting cannot switch).", obj("panel", obj("type", "STRING", "enum", panels)), "panel"));
     }
     private static JSONObject function(String name, String description, JSONObject props, String... required) {
         JSONObject value = obj("name", name, "description", description);

@@ -40,6 +40,8 @@ public final class LocalAnswers {
     private static final Pattern TIMER_AFTER = Pattern.compile("^타이머\\s*(?:를|을)?\\s*" + SPAN + "\\s*(?:으로|로)?" + SET + "$");
     private static final Pattern COIN = Pattern.compile("^(?:동전\\s*(?:을|좀)?\\s*(?:던져|던져" + PLEASE + "|던지기)|동전\\s*던지기\\s*해" + PLEASE + "|코인\\s*토스(?:\\s*해" + PLEASE + ")?)(?:요)?$");
     private static final Pattern DICE = Pattern.compile("^주사위\\s*(?:를|좀)?\\s*(?:굴려|굴려" + PLEASE + "|던져|던져" + PLEASE + ")(?:요)?$");
+    /** A quick setting switched: "다크 모드 켜 줘", "절전 모드로 바꿔 줘", "블루투스 꺼" (QuickToggles; never an app called 다크 모드). */
+    private static final Pattern QUICK = Pattern.compile("^(.+?)\\s*(?:을|를|좀|으로|로)?\\s*(켜|꺼|바꿔|전환해|전환|해|켜기|끄기)" + PLEASE + "(?:요)?$");
     private static final Pattern TORCH = Pattern.compile("^(?:손전등|플래시|후레시|플래쉬)\\s*(?:을|를|좀)?\\s*(켜|꺼)" + PLEASE + "(?:요)?$");
     private static final Pattern WEATHER = Pattern.compile("^(?:오늘|지금|현재|여기)?\\s*(?:날씨|기온|온도)\\s*(?:는|가|은)?\\s*(?:어때|어때요|어떠니|어떄|어떻게\\s*돼|알려" + PLEASE + "|몇\\s*도(?:야|예요)?)?$");
     private static final Pattern LATER = Pattern.compile("\\S면\\s|(?:할|갈|올|탈|볼|잘|먹을|나갈|들어갈|일어날)\\s*때|마다|매번|매일|평일|주말|(?:뒤|후|전)에\\s|있다가|이따");
@@ -61,6 +63,14 @@ public final class LocalAnswers {
         if (DICE.matcher(t).matches()) return new Answer("dice", "", act("dice"));
         Matcher torch = TORCH.matcher(t);
         if (torch.matches()) return new Answer("torch", "", Jsons.obj("tool", "torch", "on", "켜".equals(torch.group(1))));
+        Matcher quick = QUICK.matcher(t);
+        if (quick.matches()) {
+            QuickToggles.Toggle toggle = QuickToggles.find(quick.group(1));
+            if (toggle != null) {
+                String how = quick.group(2);
+                return new Answer("phone_setting", "", Jsons.obj("tool", "phone_setting", "setting", toggle.id(), "on", !(how.equals("꺼") || how.equals("끄기"))));
+            }
+        }
         if (WEATHER.matcher(t).matches()) {
             if (sky == null || sky.ageMs() < 0 || sky.ageMs() > WEATHER_FRESH_MS) return null;
             String where = sky.place() == null || sky.place().isBlank() ? "" : sky.place().strip() + " ";
