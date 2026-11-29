@@ -540,9 +540,12 @@ public final class BrowserActivity extends Activity {
         try { view.capturePixels().accept(bitmap -> done.accept(bitmap, at), failure -> done.accept(null, null)); }
         catch (RuntimeException failed) { done.accept(null, null); }
     }
+    /**
+     * Back in front: put back in place (after a swipe to 홈 it was left swiped away) before it is drawn. Not on leaving (onStop):
+     * the phone still showed this window until the home screen had drawn, and the swiped-away browser came back into sight for a
+     * moment after the swipe had ended (준: video 14:54, after 0.4.686).
+     */
     @Override protected void onStart() { super.onStart(); slideReset(); coverWithShot(); }
-    /** Gone behind 홈 after the swipe: put back in place and opaque while unseen, so it comes back as it was, with no see-through open. */
-    @Override protected void onStop() { super.onStop(); if (slid != null) slideReset(); }
     @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
     @Override protected void onPause() {
         // The left page shows this screen as it was in its last picture (freshShot): one taken now would be black (the page lets go).
