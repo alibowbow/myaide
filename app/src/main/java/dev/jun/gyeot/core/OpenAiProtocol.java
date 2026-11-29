@@ -23,6 +23,8 @@ import static dev.jun.gyeot.core.Jsons.*;
 public final class OpenAiProtocol {
     public static final String ISSUER = "https://auth.openai.com", RESOURCE = "https://api.openai.com/v1";
     public static final String RESPONSES = RESOURCE + "/responses", MODELS = RESOURCE + "/models";
+    /** What an answer cut at its output limit says under it, for every engine (as Claude's and Gemini's 작업창 answers do). */
+    public static final String CUT = "답이 길어 중간에 끊겼어요. ‘이어서 써 줘’라고 보내면 계속해요.";
     public static final String SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
     /** Granted only when the user lets this app use their ChatGPT plan; without it the token cannot run models. */
     public static final String PLAN_SCOPE = "chatgpt.tokens.use.direct";
@@ -364,6 +366,8 @@ public final class OpenAiProtocol {
         private final ResponseItems items = new ResponseItems();
         private JSONArray output = arr();
         private boolean completed, searched, paragraph, refused;
+        /** The response ended at its output limit (response.incomplete, max_output_tokens): completed, its text the answer so far. */
+        private boolean cut;
         /** Where the text went on after a tool call or in a new message, for WorkBook.split. */
         private final List<Integer> cuts = new ArrayList<>();
         private String failure;
@@ -443,51 +447,61 @@ public final class OpenAiProtocol {
                     if (failure == null && item != null && type.equals("response.output_item.done"))
                         return messageText(item, event.optInt("output_index", 0));
                 }
-                case "response.completed" -> {
-                    completed = true;
-                    // The final response repeats every citation; it also covers streams that skip the annotation events.
-                    JSONObject response = event.optJSONObject("response");
-                    serviceTier = response == null ? "" : response.optString("service_tier", "");
-                    usage = Usage.responses(response == null ? null : response.optJSONObject("usage"));
-                    if (response != null && !response.isNull("id")) responseId = response.optString("id");
-                    JSONArray output = response == null ? null : response.optJSONArray("output");
-                    // An explicit final [] is authoritative. Reconstruct only an absent/null final output.
-                    try { this.output = output != null ? output : items.completed(); }
-                    catch (Exception unfinished) { failure = "GPT 도구 응답이 완성되지 않아 실행하지 않았어요."; return null; }
-                    output = this.output;
-                    StringBuilder delta = new StringBuilder();
-                    if (output != null) for (int i = 0; i < output.length(); i++) {
-                        JSONObject item = output.optJSONObject(i);
-                        if (item == null) continue;
-                        if ("web_search_call".equals(item.optString("type"))) searched = true;
-                        if ("code_interpreter_call".equals(item.optString("type")) && WorkBook.safeId(item.optString("container_id"))) container = item.optString("container_id");
-                        picture(item); searchedPages(item);
-                        // A summary part only the final response carries (or its missing end) is kept like a late text suffix.
-                        JSONArray summary = "reasoning".equals(item.optString("type")) ? item.optJSONArray("summary") : null;
-                        for (int s = 0; summary != null && s < summary.length(); s++) {
-                            JSONObject part = summary.optJSONObject(s);
-                            if (part != null && "summary_text".equals(part.optString("type"))) thought(obj("output_index", i, "summary_index", s), part.optString("text"), true);
-                        }
-                        String addedText = messageText(item, i); if (addedText != null) delta.append(addedText);
-                    }
-                    // xAI lists every page its search went through beside the response (Grok's citations field).
-                    JSONArray all = response == null ? null : response.optJSONArray("citations");
-                    for (int i = 0; all != null && i < all.length(); i++) {
-                        Object page = all.opt(i);
-                        if (page instanceof String url) found(url, "");
-                        else if (page instanceof JSONObject entry) found(entry.optString("url"), entry.optString("title"));
-                    }
-                    return delta.length() == 0 ? null : delta.toString();
-                }
+                case "response.completed" -> { return finished(event); }
                 case "response.failed" -> failure = message(event.optJSONObject("response") == null ? event : event.optJSONObject("response"), "ChatGPT가 응답을 만들지 못했어요.");
                 case "error" -> failure = message(event, "ChatGPT 오류가 발생했어요.");
                 case "response.incomplete" -> {
                     JSONObject details = event.optJSONObject("response") == null ? null : event.optJSONObject("response").optJSONObject("incomplete_details");
-                    failure = "ChatGPT 응답이 중간에 멈췄어요" + (details == null ? "." : " (" + details.optString("reason") + ").");
+                    String reason = details == null ? "" : details.optString("reason");
+                    // Cut at its length: the answer so far is the answer, and the caller says how to go on (CUT) and runs no
+                    // call it may have cut short (cut()). Any other stop (a content filter) stays a failure.
+                    if (reason.equals("max_output_tokens") || reason.equals("max_tokens")) { cut = true; return finished(event); }
+                    failure = "ChatGPT 응답이 중간에 멈췄어요" + (details == null ? "." : " (" + reason + ").");
                 }
                 default -> {}
             }
             return null;
+        }
+        /**
+         * The response has ended (response.completed, or response.incomplete cut at its length): its final output, usage,
+         * citations and any text only the final response carries. A cut response's output is taken as it came, never
+         * rebuilt from the items streamed so far (a call in it may be unfinished; cut() keeps it from running).
+         */
+        private String finished(JSONObject event) {
+            completed = true;
+            // The final response repeats every citation; it also covers streams that skip the annotation events.
+            JSONObject response = event.optJSONObject("response");
+            serviceTier = response == null ? "" : response.optString("service_tier", "");
+            usage = Usage.responses(response == null ? null : response.optJSONObject("usage"));
+            if (response != null && !response.isNull("id")) responseId = response.optString("id");
+            JSONArray output = response == null ? null : response.optJSONArray("output");
+            // An explicit final [] is authoritative. Reconstruct only an absent/null final output.
+            try { this.output = output != null ? output : cut ? arr() : items.completed(); }
+            catch (Exception unfinished) { failure = "GPT 도구 응답이 완성되지 않아 실행하지 않았어요."; return null; }
+            output = this.output;
+            StringBuilder delta = new StringBuilder();
+            if (output != null) for (int i = 0; i < output.length(); i++) {
+                JSONObject item = output.optJSONObject(i);
+                if (item == null) continue;
+                if ("web_search_call".equals(item.optString("type"))) searched = true;
+                if ("code_interpreter_call".equals(item.optString("type")) && WorkBook.safeId(item.optString("container_id"))) container = item.optString("container_id");
+                picture(item); searchedPages(item);
+                // A summary part only the final response carries (or its missing end) is kept like a late text suffix.
+                JSONArray summary = "reasoning".equals(item.optString("type")) ? item.optJSONArray("summary") : null;
+                for (int s = 0; summary != null && s < summary.length(); s++) {
+                    JSONObject part = summary.optJSONObject(s);
+                    if (part != null && "summary_text".equals(part.optString("type"))) thought(obj("output_index", i, "summary_index", s), part.optString("text"), true);
+                }
+                String addedText = messageText(item, i); if (addedText != null) delta.append(addedText);
+            }
+            // xAI lists every page its search went through beside the response (Grok's citations field).
+            JSONArray all = response == null ? null : response.optJSONArray("citations");
+            for (int i = 0; all != null && i < all.length(); i++) {
+                Object page = all.opt(i);
+                if (page instanceof String url) found(url, "");
+                else if (page instanceof JSONObject entry) found(entry.optString("url"), entry.optString("title"));
+            }
+            return delta.length() == 0 ? null : delta.toString();
         }
         private String part(JSONObject event, String value, boolean full) {
             String key = event.has("output_index") ? "index:" + event.optInt("output_index") : event.has("item_id") ? "id:" + event.optString("item_id") : "legacy";
@@ -580,6 +594,8 @@ public final class OpenAiProtocol {
             sources.putIfAbsent(url, name.isEmpty() ? url : name);
         }
         public boolean completed() { return completed; }
+        /** Ended at its output limit: the text is the answer so far, and no function call of it is run (CUT says how to go on). */
+        public boolean cut() { return cut; }
         public boolean refused() { return refused; }
         public String failure() { return failure; }
         public String text() { return text.toString(); }

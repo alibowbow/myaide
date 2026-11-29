@@ -155,9 +155,17 @@ final class GrokWorkClient {
             used = Usage.sum(used, stream.usage());
             guard.run(); account.check(expectedAccount);
             String text = stream.text(); JSONArray output = stream.output(); externalWork |= WorkClient.hasHostedAction(output);
+            // Cut at its output limit: what it wrote is the answer so far, with how to go on; a call it may have cut short never runs.
+            if (stream.cut()) {
+                if (text.isBlank() && written.length() == 0) throw new IllegalStateException("Grok이 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. ‘이어서 써 줘’라고 보내 주세요.");
+                if (!notes.contains(OpenAiProtocol.CUT)) notes.add(OpenAiProtocol.CUT);
+                JSONArray kept = arr();
+                for (int i = 0; i < output.length(); i++) { JSONObject item = output.optJSONObject(i); if (item == null || !"function_call".equals(item.optString("type"))) kept.put(output.opt(i)); }
+                output = kept;
+            }
             boolean hasCalls = false;
             for (int i = 0; i < output.length(); i++) if (output.optJSONObject(i) != null && "function_call".equals(output.optJSONObject(i).optString("type"))) hasCalls = true;
-            if (!plans && !mutated && functions.length() > 0 && !stream.refused() && !hasCalls
+            if (!plans && !mutated && functions.length() > 0 && !stream.refused() && !stream.cut() && !hasCalls
                 && !WorkClient.hasHostedAction(output) && (text.isBlank() || required != null)) {
                 plans = true; onStage.accept("Grok 연결에 맞는 작업 방식으로 전환하는 중"); continue;
             }

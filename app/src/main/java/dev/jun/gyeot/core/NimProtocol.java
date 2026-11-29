@@ -196,9 +196,17 @@ public final class NimProtocol {
         private static void append(JSONObject target, JSONObject part, String key) {
             if (!part.isNull(key)) put(target, key, target.optString(key) + part.optString(key));
         }
+        /**
+         * The answer reached its output limit (finish_reason "length"): its text is the answer so far, which the caller keeps
+         * and says how to go on (OpenAiProtocol.CUT); a call it may have cut short is never run (calls() is empty).
+         */
+        public boolean cut() { return "length".equals(finish); }
         public void verify() {
             if (!done || finish.isEmpty()) throw new IllegalStateException("NIM 답변이 완료되기 전에 연결이 끊겼어요. 표시된 내용은 일부일 수 있어요.");
-            if (finish.equals("length")) throw new IllegalStateException("NIM 답변이 출력 한도에 도달해 중간에 멈췄어요. 요청을 나눠서 보내 주세요.");
+            if (cut()) {
+                if (text.length() == 0) throw new IllegalStateException("NIM 답변이 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. ‘이어서 써 줘’라고 보내 주세요.");
+                return;
+            }
             if (!finish.equals(calls.isEmpty() ? "stop" : "tool_calls")) throw new IllegalStateException("NIM 응답을 정상 완료로 확인하지 못했어요.");
             Set<String> ids = new HashSet<>();
             for (JSONObject call : calls.values()) {
@@ -209,6 +217,7 @@ public final class NimProtocol {
         }
         public JSONArray calls() {
             JSONArray result = arr();
+            if (cut()) return result;
             for (JSONObject call : calls.values()) {
                 JSONObject f = call.optJSONObject("function");
                 result.put(obj("id", call.optString("id"), "type", "function", "function", obj("name", f.optString("name"), "arguments", f.optString("arguments"))));
@@ -218,7 +227,7 @@ public final class NimProtocol {
         public JSONObject assistant() {
             JSONObject value = obj("role", "assistant", "content", text.length() == 0 ? JSONObject.NULL : text.toString());
             if (reasoning.length() > 0) put(value, "reasoning_content", reasoning.toString());
-            if (!calls.isEmpty()) put(value, "tool_calls", calls());
+            JSONArray made = calls(); if (made.length() > 0) put(value, "tool_calls", made);
             return value;
         }
     }

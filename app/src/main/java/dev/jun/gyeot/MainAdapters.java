@@ -21,9 +21,9 @@ import org.json.JSONObject;
 import static dev.jun.gyeot.core.Jsons.*;
 
 /**
- * The main chat's five engines behind one request value (core/MainRequest). Replies, summaries and memory passes all
- * leave through send(): it takes the model, level and speed of the selection the request was bound to, refuses an option
- * that engine cannot carry before anything is sent, and hands the text and options to that engine's own client, whose
+ * The main chat's engines behind one request value (core/MainRequest). Replies, summaries and memory passes all
+ * leave through send(): it takes the model, level and speed of the selection the request was bound to, leaves out an
+ * option that engine cannot carry (MainRequest.fitting), and hands the text and options to that engine's own client, whose
  * request builder, transport and stream parser do the rest. The answer streams back through the request's onText, the
  * thinking summary through its onThinking, what it used to its onUsage once it has come, and the limits the provider's
  * response headers reported go to the usage ledger. A hosted web search or page reading an account and model refused
@@ -152,7 +152,8 @@ final class MainAdapters {
     /** ChatGPT, Responses API: web_search when asked (required for 항상), reasoning.summary on a model sent a reasoning level, the selection's speed, prompt_cache_key when cached. */
     private static Reply chatgpt(OpenAiAccount account, String model, String effort, String speed, MainRequest request, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         OpenAiClient.Result result = OpenAiClient.complete(account, model, web -> request.instructions(), request.input(), request.search(), request.always(), request.onThinking(), effort, speed, guard, cancel, request.onText(), request.cacheKey(), tools, request.parts());
-        return new Reply(result.text, result.sources, result.searchRefusal == null ? "" : result.searchRefusal, "", request.search() && result.searchRefusal != null, false, result.usage, result.limits);
+        // The note says what the answer went without (a level, Fast) or how it ended (cut); a refused search shows as unsearched.
+        return new Reply(result.text, result.sources, result.note, "", request.search() && result.searchRefusal != null, false, result.usage, result.limits);
     }
     /**
      * Claude, Messages API: the one model chosen (never a server-side fallback), web_search (at most ClaudeClient.MAIN_SEARCHES
@@ -161,12 +162,14 @@ final class MainAdapters {
      */
     private static Reply claude(ClaudeAccount account, String model, String effort, MainRequest request, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         OpenAiClient.Result result = ClaudeClient.completeStrict(account, model, request.instructions(), request.input(), request.search(), request.fetch(), request.code(), request.onThinking(), request.cacheKey() != null, effort, tools, guard, cancel, request.onText(), request.parts());
-        return new Reply(result.text, result.sources, result.searchRefusal == null ? "" : result.searchRefusal, "", request.search() && result.searchRefusal != null, request.fetch() && result.fetchRefused, result.usage, result.limits);
+        return new Reply(result.text, result.sources, result.note, "", request.search() && result.searchRefusal != null, request.fetch() && result.fetchRefused, result.usage, result.limits);
     }
     /** Grok 4.7, xAI Responses API on the signed-in account: web_search when asked, without inline citations in the answer (the strip shows them). */
     private static Reply grok(GrokAccount account, String model, String effort, MainRequest request, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         WorkClient.Result result = GrokWorkClient.complete(account, model, web -> request.instructions(), request.input(), request.search(), request.code(), effort, tools, guard, cancel, request.onText(), false, request.parts());
-        return new Reply(result.text, result.sources, result.note, "", request.search() && result.note.contains(GrokWorkClient.SEARCH_REFUSED), false, result.usage, result.limits);
+        boolean unsearched = request.search() && result.note.contains(GrokWorkClient.SEARCH_REFUSED);
+        // A refused search shows as unsearched under the answer, so its words leave the note.
+        return new Reply(result.text, result.sources, result.note.replace(GrokWorkClient.SEARCH_REFUSED, "").strip(), "", unsearched, false, result.usage, result.limits);
     }
     /** NVIDIA NIM, Chat Completions: text only; stream_options.include_usage when usage is counted. */
     /** Antigravity (agy in the app's Linux): one answer to the whole request, text only, shown when it comes. */
@@ -181,13 +184,16 @@ final class MainAdapters {
         return new Reply(result.text, result.sources, result.note, result.usage, result.limits);
     }
     /**
-     * Gemini on the API key (GeminiWorkClient.stream): no code, Google Search and page reading as asked (page reading alone
-     * too), thought summaries when asked, and the app's own functions when tools is given. Nothing is sent again here: a
-     * request refused for its thought summaries or its web tools goes back to send(), which sends it again without the
-     * summary, or with one tool fewer (only before any function ran, so nothing runs twice). A response that calls functions
-     * goes back as it came (thought signatures included) with each result, round after round, at most
-     * OpenAiClient.MAIN_ROUNDS before the model must answer; an answer that is not finished plain text is refused. Google's
-     * search suggestions come back with a grounded answer.
+     * Gemini on the API key (GeminiWorkClient.stream): Google Search and page reading as asked (page reading alone too), its
+     * code execution when asked, thought summaries when asked, and the app's own functions when tools is given. A request
+     * refused for its thought summaries or its web tools goes back to send(), which sends it again without the summary, or
+     * with one tool fewer (only before any function ran, so nothing runs twice). One refused for its thinking level or its
+     * code execution, or for a reason that names nothing, is sent again here without that part, one per try (the level
+     * first), said in the reply's note, as 작업창 does (GeminiWorkClient.work). A response that calls functions goes back as it
+     * came (thought signatures included) with each result, round after round, with no fixed count: only a stuck loop or a
+     * run of failing calls (WorkBudget), or the tools' own ceiling, makes the model answer. An answer cut at its output limit
+     * is kept with how to go on (OpenAiProtocol.CUT); one stopped for safety is refused. Google's search suggestions come
+     * back with a grounded answer.
      */
     private static Reply completeGeminiText(String key, String model, String effort, MainRequest r, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         if (key == null || key.isBlank() || model == null || model.isBlank()) throw new IllegalStateException("메인 대화의 Gemini 연결과 모델을 먼저 선택해 주세요.");
@@ -195,19 +201,29 @@ final class MainAdapters {
         JSONArray contents = r.parts() == null ? arr(obj("role", "user", "parts", arr(obj("text", r.input())))) : GeminiWork.contents(MainAttachments.turn(r.input(), r.parts()));
         String instructions = r.instructions() + (tools == null ? "" : tools.instructions());
         JSONArray found = new JSONArray(); String suggestions = ""; Usage used = null; int rounds = 0;
+        // What this request still asks for (a refused level or code execution goes, one per try) and what the reply says of it.
+        String level = effort; boolean code = r.code(); java.util.List<String> notes = new java.util.ArrayList<>();
+        dev.jun.gyeot.core.WorkBudget budget = new dev.jun.gyeot.core.WorkBudget(); int ceiling = tools != null && tools.rounds() > 0 ? tools.rounds() : 0;
         while (true) {
-            JSONObject request = GeminiWork.request(model, instructions, contents, r.search(), r.fetch(), r.code(), tools == null ? null : tools.gemini(), effort, r.thinkingSummary(), true);
-            if (tools != null && rounds >= (tools.rounds() > 0 ? tools.rounds() : OpenAiClient.MAIN_ROUNDS)) request.put("toolConfig", obj("functionCallingConfig", obj("mode", "NONE")));
+            JSONObject request = GeminiWork.request(model, instructions, contents, r.search(), r.fetch(), code, tools == null ? null : tools.gemini(), level, r.thinkingSummary() && level != null, true);
+            if (tools != null && (ceiling > 0 && rounds >= ceiling || budget.stuck())) request.put("toolConfig", obj("functionCallingConfig", obj("mode", "NONE")));
             guard.run();
             GeminiWork.Stream stream = new GeminiWork.Stream();
             try (OpenAiAccount.Http.Exchange response = GeminiWorkClient.stream(key, model, request, 120_000, cancel)) {
                 if (response.status >= 300) {
                     // The provider's reason (e.g. a context-window limit) lets the caller react; it is never shown raw beyond a short excerpt.
                     String detail = ""; try { detail = OpenAiProtocol.message(new JSONObject(OpenAiAccount.Http.read(response.body, 16 * 1024)), ""); } catch (Exception ignored) {}
-                    if (rounds == 0 && r.thinkingSummary() && GeminiWork.thoughtsRefused(response.status, detail)) throw new MainRequest.SummaryRefused();
+                    if (rounds == 0 && r.thinkingSummary() && level != null && GeminiWork.thoughtsRefused(response.status, detail)) throw new MainRequest.SummaryRefused();
                     String tool = rounds == 0 && (r.search() || r.fetch()) ? GeminiWork.refusedTool(response.status, detail) : "";
                     if (!tool.isEmpty()) throw new MainRequest.ToolsRefused(tool.equals("url_context") ? MainRequest.Option.FETCH : tool.equals("google_search") ? MainRequest.Option.SEARCH : null);
-                    throw new IOException("Gemini 요청 오류 HTTP " + response.status + (detail.isBlank() ? "" : " (" + MainChatContext.clip(detail, 240) + ")") + ". 도구·모델은 바꾸지 않았어요.");
+                    // Refused before any work for an optional part: once more without it, said under the answer. The level goes
+                    // first when the refusal names thinking or names nothing it has; code execution when it names code.
+                    String lower = detail.toLowerCase(java.util.Locale.ROOT); boolean named = lower.contains("think") || lower.matches("(?s).*code.?execution.*");
+                    if (response.status == 400 && rounds == 0 && !dev.jun.gyeot.core.ContextWindow.overflow(detail) && !lower.contains("api key")) {
+                        if (level != null && (lower.contains("think") || !named)) { level = null; notes.add(dev.jun.gyeot.core.Reasoning.DEFAULT); continue; }
+                        if (code && (lower.matches("(?s).*code.?execution.*") || !named)) { code = false; notes.add("이 모델이 코드 실행을 받지 않아 코드 없이 답했어요."); continue; }
+                    }
+                    throw new IOException("Gemini 요청 오류 HTTP " + response.status + (detail.isBlank() ? "" : " (" + MainChatContext.clip(detail, 240) + ")") + ".");
                 }
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.body, StandardCharsets.UTF_8))) {
                     String line; long total = 0;
@@ -233,6 +249,7 @@ final class MainAdapters {
                     guard.run();
                     JSONObject result = tools.supports(name) ? tools.run(name, call.optJSONObject("args")) : GitHubFunctions.failure("이 대화에 없는 도구예요: " + name);
                     guard.run();
+                    budget.result(name, String.valueOf(call.optJSONObject("args")), result.toString(), result.has("ok") && !result.optBoolean("ok"));
                     // Gemini takes the result as an object; one too long goes as clipped text inside one.
                     JSONObject answer = obj("name", name, "response", result.toString().length() <= GitHubFunctions.RESULT_CHARS ? result : obj("result", GitHubFunctions.clip(result.toString())));
                     if (!call.optString("id").isBlank()) answer.put("id", call.optString("id"));
@@ -243,9 +260,12 @@ final class MainAdapters {
                 if (!stream.text().isBlank()) r.onText().accept("\n\n");
                 continue;
             }
-            if (!stream.finished() || stream.calls().length() != 0 || !stream.note().isEmpty()) throw new IOException("완전한 텍스트 답변을 확인하지 못했어요.");
+            // Cut at its output limit: the answer so far, with how to go on (as Claude's, ClaudeClient). A stop for safety stays refused.
+            if (stream.cut() && !stream.text().isBlank()) notes.add(OpenAiProtocol.CUT);
+            else if (!stream.finished() || stream.calls().length() != 0 || !stream.note().isEmpty())
+                throw new IOException(stream.note().isEmpty() ? "Gemini의 답이 끝까지 오지 않았어요. 다시 보내 주세요." : stream.note());
             // Google sends no limit headers.
-            return new Reply(stream.text(), found, "", suggestions, false, false, used, Limits.NONE);
+            return new Reply(stream.text(), found, String.join(" ", notes), suggestions, false, false, used, Limits.NONE);
         }
     }
 }

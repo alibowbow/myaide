@@ -93,7 +93,10 @@ final class TeamModels {
             WorkTools tools, String container, String cacheKey, WorkClient.Painter painter, Consumer<String> text, Consumer<String> stage,
             Runnable activity, GenerationPool.Control control, WorkSteering steering) throws Exception {
         String engine = profile.optString("engine"), model = profile.optString("model"), effort = profile.optString("effort");
-        Runnable guard = () -> { control.check(); check(engine); GptSpeed.requireConsent(profile, store.openai.speedEpoch()); activity.run(); };
+        // Fast chosen under another GPT connection than this one: the turn goes at standard speed and says so, never stopped.
+        String speed = profile.optString("speed", "standard"), slower = "";
+        if (!GptSpeed.consented(profile, store.openai.speedEpoch())) { speed = "standard"; slower = GptSpeed.STANDARD; }
+        Runnable guard = () -> { control.check(); check(engine); activity.run(); };
         guard.run();
         // The connection this turn goes out on, and the time to its first piece of answer (the answer's foot shows it).
         String identity = store.usageIdentity(engine), route = store.usageRoute(engine);
@@ -108,7 +111,7 @@ final class TeamModels {
                 case WorkBook.NIM -> NimClient.work(store.nim, nimGeneration, model, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.ANTIGRAVITY -> antigravity(model, effort, day, turns, context, tools, pieces, stage, guard, control.request);
                 case WorkBook.GROQ -> groq(model, effort, day, turns, context, pieces, stage, guard, control.request);
-                default -> WorkClient.run(store.openai, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, profile.optString("speed", "standard"));
+                default -> WorkClient.run(store.openai, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, speed).noted(slower);
             };
         } catch (dev.jun.gyeot.core.ModelLimit refused) {
             // A used-up limit is kept like an answer's (설정 → 사용량 shows it reached), but the refused turn is no usage row.

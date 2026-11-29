@@ -70,13 +70,17 @@ final class WorkClient {
         Result counted(Usage usage, Limits limits) { return new Result(text, sources, files, container, note, images, steps, served, suggestions, usage, limits, first); }
         /** This result with the time its first piece of answer took. */
         Result first(long first) { return new Result(text, sources, files, container, note, images, steps, served, suggestions, usage, limits, first); }
+        /** This result with more said in its note, first (how the turn was sent: GptSpeed.STANDARD). */
+        Result noted(String more) { return more == null || more.isBlank() ? this : new Result(text, sources, files, container, Usage.joinNotes(more, note), images, steps, served, suggestions, usage, limits, first); }
     }
 
     /**
      * One turn of a work thread: turns as WorkBook.input gives them (attached files with their data), context as
      * WorkBook.context adds to the instructions. A refused optional feature is dropped and the turn sent again, with a note
      * for the user: an expired container first gets a fresh one, then image generation, attached files, code execution,
-     * then web search; a refusal that names nothing drops them one by one. A rejected reasoning level is reported.
+     * then web search; a refusal that names nothing drops them one by one. A refused reasoning level or Fast speed is dropped
+     * the same way (the model's default, standard speed), with a note; an answer cut at its output limit comes as it is,
+     * its note saying how to go on.
      * github, when given, offers the app's github_ functions (core/GitHubFunctions), run on the phone; painter, when given,
      * draws for a connection without the hosted image tool through the app's draw_picture. A turn with function calls goes
      * in rounds: each round's calls are run and answered before it goes on (no fixed tool-round cap; at most DRAW_ROUNDS pictures).
@@ -97,6 +101,8 @@ final class WorkClient {
             && !(painter != null && painter.codex()) && !account.refused("image_generation");
         String codeMode = code && !account.refused("code_interpreter") ? (WorkBook.safeId(container) ? container : "auto") : null, level = account.reasoningProfile(model).resolve(effort);
         List<String> notes = new ArrayList<>();
+        // Fast where this connection and model are not known to take it goes at standard speed, said in the turn's note.
+        if (!GptSpeed.usable(account.describe().optString("mode"), model, account.models(), speed).equals(GptSpeed.normalize(speed))) { speed = "standard"; notes.add(GptSpeed.STANDARD); }
         JSONArray input = OpenAiProtocol.conversation(turns);
         // What each round wrote, joined, and what it found and drew.
         StringBuilder written = new StringBuilder(); List<Integer> cuts = new ArrayList<>(); JSONArray sources = new JSONArray(), pictures = new JSONArray();
@@ -163,11 +169,13 @@ final class WorkClient {
                     String detail = OpenAiAccount.Http.read(response.body, 64 * 1024);
                     JSONObject json; try { json = new JSONObject(detail); } catch (Exception e) { json = new JSONObject(); }
                     String message = OpenAiProtocol.failure(json, detail), lower = message.toLowerCase(Locale.ROOT);
-                    if (GptSpeed.rejected(response.status, json)) throw new IllegalStateException("선택한 GPT 속도가 이 연결에서 거부됐어요. 속도를 Standard로 바꾸거나 연결의 지원 여부를 확인해 주세요.");
+                    // Fast refused before any work: once more at standard speed, said in the note (the saved choice stays).
+                    if (!"standard".equals(speed) && GptSpeed.rejected(response.status, json)) { speed = "standard"; notes.add(GptSpeed.STANDARD); continue; }
                     // The error may point at the tool it refuses ("param": "tools[2]"); that names it even when the wording does not.
                     String tool = OpenAiProtocol.refusedTool(json.optJSONObject("error"), request);
                     if (!tool.isEmpty()) lower += " " + tool;
-                    if (!level.isEmpty() && Reasoning.rejected(response.status, json)) throw new IllegalStateException(Reasoning.rejection(model, level));
+                    // The level refused before any work: once more at the model's own default, said in the note.
+                    if (!level.isEmpty() && Reasoning.rejected(response.status, json)) { level = ""; notes.add(Reasoning.DEFAULT); continue; }
                     // A tool the connection does not support at all is dropped quietly and remembered; any other refusal is noted.
                     boolean unsupported = OpenAiProtocol.unsupported(message);
                     if (!plans && !mutationAttempted && functions.length() > 0 && (response.status == 400 || response.status == 422)
@@ -221,9 +229,17 @@ final class WorkClient {
             onActivity.run();
             if (generation != account.workFormatGeneration()) throw new java.util.concurrent.CancellationException("ChatGPT 연결이 바뀌어 이전 작업을 멈췄어요.");
             JSONArray output = stream.output(); externalWork |= hasHostedAction(output); String roundText = stream.text(); List<Integer> roundCuts = stream.cuts();
+            // Cut at its output limit: what it wrote is the answer so far, with how to go on; a call it may have cut short never runs.
+            if (stream.cut()) {
+                if (roundText.isBlank() && written.length() == 0) throw new IllegalStateException("ChatGPT가 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. 생각 깊이를 낮추거나 ‘이어서 써 줘’라고 보내 주세요.");
+                if (!notes.contains(OpenAiProtocol.CUT)) notes.add(OpenAiProtocol.CUT);
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < output.length(); i++) { JSONObject item = output.optJSONObject(i); if (item == null || !"function_call".equals(item.optString("type"))) kept.put(output.opt(i)); }
+                output = kept;
+            }
             boolean hasCalls = false;
             for (int i = 0; i < output.length(); i++) { JSONObject item = output.optJSONObject(i); if (item != null && "function_call".equals(item.optString("type"))) hasCalls = true; }
-            if (!plans && !mutationAttempted && functions.length() > 0 && !stream.refused() && !hasCalls && stream.images().length() == 0 && stream.files().length() == 0
+            if (!plans && !mutationAttempted && functions.length() > 0 && !stream.refused() && !stream.cut() && !hasCalls && stream.images().length() == 0 && stream.files().length() == 0
                 && !hasHostedAction(output) && (roundText.isBlank() || required != null)) {
                 plans = true; formatDiagnostic = stream.diagnostic();
                 onStage.accept("연결에 맞는 작업 방식으로 전환하는 중"); continue;
@@ -270,7 +286,7 @@ final class WorkClient {
             if (calls.length() == 0) {
                 if (inspectMerge && github.mergeNeedsAction() && !stream.refused())
                     throw new IllegalStateException("GitHub 병합 결과를 받기 전에 작업이 멈췄어요. 병합은 완료되지 않았습니다. PR 상태를 확인한 뒤 다시 요청해 주세요.");
-                if (calls.length() == 0 && roundText.isBlank() && pictures.length() == 0 && stream.files().length() == 0) {
+                if (calls.length() == 0 && roundText.isBlank() && pictures.length() == 0 && stream.files().length() == 0 && !stream.cut()) {
                     if (!mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
                     // Only a successfully completed empty response is eligible. Never replay a mutation or interrupted stream.
                     if (!plans && !stream.refused() && !retriedEmpty && !mutationAttempted) {

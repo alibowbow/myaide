@@ -100,7 +100,9 @@ final class ClaudeClient {
         Turn turn = run(account, model, (web, coding) -> instructions, asked, null, search, fetch, code, "", tools, effort, tools == null && !code ? MAIN_TOKENS : ANSWER_TOKENS, false,
             onText, stage -> {}, onActivity, cancel, false, new JSONArray(), WorkSteering.NONE, false, onThinking, cacheSystem, true);
         String text = tools == null ? turn.text : WorkBook.split(turn.text, turn.cuts)[0];
-        return new OpenAiClient.Result(text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.fetchDropped, turn.usage(), turn.limits);
+        // What the answer went without or how it ended (a level, thinking, files, code refused; cut at its length), for the line under it.
+        List<String> said = new ArrayList<>(); for (String note : turn.notes) if (!note.contains("웹 검색")) said.add(note);
+        return new OpenAiClient.Result(text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.fetchDropped, turn.usage(), turn.limits).noted(String.join(" ", said));
     }
     /**
      * One turn of a 작업창 thread, streamed, with the files its code left for the user: turns as WorkBook.input gives them
@@ -129,6 +131,8 @@ final class ClaudeClient {
 
     private static final class Turn {
         String text = "", container = "", note = "", receipt = ""; JSONArray sources = new JSONArray(), files = new JSONArray(); boolean searchDropped, fetchDropped;
+        /** The notes note joins, one by one (the main chat shows those that are not about web search, which its foot says itself). */
+        List<String> notes = List.of();
         List<Integer> cuts = List.of(); boolean inspectMerge;
         /** Every finished response's usage summed (the rounds of a continued turn too), and the latest limit headers. */
         Usage used; Limits limits = Limits.NONE;
@@ -217,6 +221,13 @@ final class ClaudeClient {
                     if (part.equals("fallback") && fallback) { fallback = false; continue; }
                     if (contextEdits != null && response.status == 400 && message.toLowerCase(java.util.Locale.ROOT).matches("(?s).*context[_ -]management.*")) { contextEdits = null; continue; }
                     if (part.equals("container") && WorkBook.safeId(box)) { box = ""; continue; }
+                    // The effort level or adaptive thinking refused before any work: once more at the model's own default, said
+                    // in the note, rather than no answer for an optional setting.
+                    if (part.equals("effort") && effort != null && !effort.isBlank()) { effort = ""; notes.add(dev.jun.gyeot.core.Reasoning.DEFAULT); continue; }
+                    if (part.equals("thinking") && info.optBoolean("adaptive")) {
+                        info = dev.jun.gyeot.core.Jsons.copy(info); dev.jun.gyeot.core.Jsons.put(info, "adaptive", false); summary = false;
+                        notes.add("이 모델이 생각 설정을 받지 않아 모델 기본값으로 답했어요."); continue;
+                    }
                     if (part.equals("file") && withoutFiles != null) {
                         messages = withoutFiles; sending = withoutFiles; withoutFiles = null;
                         notes.add("이 모델에서는 첨부 파일이 거부돼 파일 없이 답했어요" + (message.isBlank() ? "." : " (" + message + ")."));
@@ -302,7 +313,7 @@ final class ClaudeClient {
                     if (!turn.receipt.isBlank()) break;
                 }
                 if (!turn.receipt.isBlank()) {
-                    turn.text = turn.receipt; turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes);
+                    turn.text = turn.receipt; turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes); turn.notes = List.copyOf(notes);
                     return turn;
                 }
                 if (results.length() > 0) {
@@ -337,7 +348,7 @@ final class ClaudeClient {
             if ("max_tokens".equals(stream.stopReason())) notes.add("답이 길어 중간에 끊겼어요. ‘이어서 써 줘’라고 보내면 계속해요.");
             if ("pause_turn".equals(stream.stopReason())) notes.add("작업이 길어 중간에 멈췄어요. ‘계속해 줘’라고 보내면 이어서 해요.");
             if ((inspectMerge ? roundText : stream.text()).isBlank() && stream.files().length() == 0) throw new IllegalStateException("Claude가 답을 보내지 않았어요.");
-            turn.text = inspectMerge ? roundText : stream.text().substring(answerFrom); turn.cuts = inspectMerge || answerFrom > 0 ? List.of() : stream.cuts(); turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes);
+            turn.text = inspectMerge ? roundText : stream.text().substring(answerFrom); turn.cuts = inspectMerge || answerFrom > 0 ? List.of() : stream.cuts(); turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes); turn.notes = List.copyOf(notes);
             return turn;
         }
     }

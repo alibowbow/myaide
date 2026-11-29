@@ -152,15 +152,18 @@ public final class Reasoning {
         }
         public String serialize() { return values.toString(); }
     }
-    /** Reject an unsupported selected effort explicitly, rather than silently retrying at a different level. */
+    /** What an answer says when the model refused the level chosen and answered at its own. */
+    public static final String DEFAULT = "이 모델이 고른 생각 깊이를 받지 않아 모델 기본값으로 답했어요.";
+    /**
+     * The provider refused the selected effort (a level the model or connection does not take) before doing any work. The
+     * caller sends the request once more without the level, at the model's own default, and says so under the answer
+     * (DEFAULT), rather than failing the answer for an optional setting (준: "제약덩어리 앱"); the saved choice is not changed.
+     */
     public static boolean rejected(int status, JSONObject body) {
         if (status != 400 && status != 422) return false;
         JSONObject error = body.optJSONObject("error"); if (error == null) error = body;
         String param = error.optString("param"), message = OpenAiProtocol.message(body, "").toLowerCase(Locale.ROOT);
         return param.equals("reasoning.effort") || param.equals("reasoning_effort") || param.equals("reasoning")
             || message.contains("reasoning_effort") || message.contains("reasoning.effort") || (message.contains("reasoning") && message.contains("effort"));
-    }
-    public static String rejection(String model, String effort) {
-        return "이 연결에서 " + model + "의 " + label(effort) + " 추론 설정을 거부했어요. 설정 → ChatGPT에서 모델 새로고침을 누르거나 추론 레벨을 모델 기본값으로 바꿔 주세요.";
     }
 }

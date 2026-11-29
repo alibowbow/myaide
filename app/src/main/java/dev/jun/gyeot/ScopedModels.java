@@ -275,10 +275,9 @@ final class ScopedModels {
     String speed(String model) {
         JSONObject saved = snapshot(); JSONObject speeds = saved.optJSONObject("speeds");
         String value = GptSpeed.normalize(speeds == null ? "standard" : speeds.optString(model, "standard"));
-        if ("fast".equals(value) && !store.openai.speedEpoch().equals(saved.optString("speedConsentEpoch"))) {
-            if (frozen != null) throw new IllegalStateException("GPT 연결이 바뀌어 저장된 Fast 요청을 멈췄어요. 속도를 다시 선택해 주세요.");
-            return "standard";
-        }
+        // Fast chosen under another GPT connection goes at standard speed, for a turn already sent too: never stopped for it
+        // (준: "제약덩어리 앱"). The client says when an answer went at standard speed though Fast was chosen.
+        if ("fast".equals(value) && !store.openai.speedEpoch().equals(saved.optString("speedConsentEpoch"))) return "standard";
         return value;
     }
     void speed(String model, String value) {

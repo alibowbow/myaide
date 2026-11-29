@@ -10,7 +10,7 @@ abstract class WorkTools {
     abstract JSONArray declarations();
     abstract JSONObject run(String name, Object arguments);
     String instructions() { return ""; }
-    /** The function rounds a main-chat reply may take with these tools; 0 for the usual (OpenAiClient.MAIN_ROUNDS). */
+    /** A ceiling of function rounds these tools set for a main-chat reply; 0 for none (only a stuck loop ends one: WorkBudget.stuck). */
     int rounds() { return 0; }
     boolean write() { return false; }
     boolean inspectMerge(JSONArray turns) { return false; }

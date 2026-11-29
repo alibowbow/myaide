@@ -151,6 +151,20 @@ public record Usage(Long input, Long cacheRead, Long cacheWrite, Long output, Lo
         if (saved == null || saved.isBlank()) return "";
         try { return via(new JSONObject(saved)); } catch (Exception broken) { return ""; }
     }
+    /**
+     * The short line a kept 메인 대화 answer says about how it came, shown under it: what was left out or done instead ("모델
+     * 기본값으로 답했어요", "표준 속도로 답했어요", an answer cut at its length and how to go on), "" when nothing.
+     */
+    public static String note(String saved) {
+        if (saved == null || saved.isBlank()) return "";
+        try { return new JSONObject(saved).optString("note").strip(); } catch (Exception broken) { return ""; }
+    }
+    /** Notes joined by a space, blank ones and repeats left out. */
+    public static String joinNotes(String... notes) {
+        java.util.LinkedHashSet<String> kept = new java.util.LinkedHashSet<>();
+        for (String note : notes) if (note != null && !note.isBlank()) kept.add(note.strip());
+        return String.join(" ", kept);
+    }
     /** "첫 글자 1.1초 · 12.4k 토큰 · 캐시 78%": only the parts that are known; "" when none is. first is in milliseconds, 0 unknown. */
     public static String foot(long first, Usage usage) {
         StringBuilder line = new StringBuilder();
