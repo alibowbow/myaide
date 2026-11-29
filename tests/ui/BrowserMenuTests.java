@@ -46,6 +46,9 @@ public class BrowserMenuTests {
         Activity a = Robolectric.buildActivity(Activity.class).setup().get();
         android.content.pm.ActivityInfo info = a.getPackageManager().getActivityInfo(new android.content.ComponentName(a, BrowserActivity.class), 0);
         assertEquals("dev.jun.gyeot.browser", info.taskAffinity);
+        // Opened from inside the app too it goes there, never on top of the main screen (준: "들퍼레앱 메인으로 못가는 오류": opened
+        // from the menu it sat on the app's task, and the 들퍼레 icon brought it back instead of the main screen).
+        assertEquals("one browser, in its own task", android.content.pm.ActivityInfo.LAUNCH_SINGLE_TASK, info.launchMode);
         assertNotEquals("not the main screen's task", a.getPackageManager().getActivityInfo(new android.content.ComponentName(a, MainActivity.class), 0).taskAffinity, info.taskAffinity);
         // Its window can become see-through only when it was made translucent from the start (0.4.678's setTranslucent did
         // nothing on an opaque window: the phone's going-home transition played on, 준: "왜 엘피에서 홈 넘어오는건되고 브라우저에서
