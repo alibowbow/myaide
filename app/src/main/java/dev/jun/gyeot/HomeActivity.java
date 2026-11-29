@@ -320,6 +320,32 @@ public final class HomeActivity extends Activity {
         recordShown = now;
         js("launcher.record&&launcher.record(" + now + ")");
     }
+    // ── 에이전트 바로가기 (AgentPresets, AgentRunner): its satellite's presets, a tap running one as 퍼레's job, 편집 here ──
+    /** The presets' names to the page (launcher.agents), read off the main thread. */
+    private void pushAgents() {
+        try { io.execute(() -> js("launcher.agents&&launcher.agents(" + dev.jun.gyeot.core.AgentPresets.page(AgentRunner.presets(this)) + ")")); }
+        catch (java.util.concurrent.RejectedExecutionException closed) { /* the home screen is going */ }
+    }
+    /**
+     * A preset tapped (on io): it runs as a job, whose line and passing word come by jobsChanged (one whose AI is not connected
+     * ends at once, its tap that connection's page); what to say at once otherwise ("벌써 찾고 있어") as a passing word.
+     */
+    private void agent(String id) {
+        String say = AgentRunner.start(this, id);
+        if (!say.isEmpty()) js("launcher.jobDone&&launcher.jobDone(" + Jsons.obj("id", "agent", "text", say, "go", "") + ")");
+        pushAgents();
+    }
+    /** 편집: the presets' sheet over the home screen; a changed list is kept off the main thread, then the page shows it. */
+    private void editAgents(List<dev.jun.gyeot.core.AgentPresets.Preset> list) {
+        if (isFinishing() || isDestroyed()) return;
+        if (bridgeUi == null) bridgeUi = new Ui(this);
+        agentSheet = AgentActivity.presets(this, bridgeUi, list, next -> {
+            try { io.execute(() -> { AgentRunner.save(this, next); pushAgents(); }); } catch (java.util.concurrent.RejectedExecutionException closed) { /* going */ }
+        });
+        agentSheet.show();
+    }
+    /** The presets' sheet last shown (tests). */
+    android.app.Dialog agentSheet;
     /**
      * 퍼레's routine suggestion (BuddyHabits, core/Habits): looked for at most once a day, off the main thread; the one found is
      * said once in passing with two small choices (board.js boardRoutine), and the page says back whether it was shown and
@@ -729,6 +755,9 @@ public final class HomeActivity extends Activity {
                 case "open" -> b.open(a.optString(0, ""));
                 // The 녹화·녹음 shortcut's satellite: 녹화하기, 녹음하기 and their 정지 (RecordControl, the one controller).
                 case "record" -> { String what = a.optString(0, ""); main.post(() -> RecordControl.act(HomeActivity.this, what)); }
+                // 에이전트 바로가기's satellite: a preset run (AgentRunner, off the main thread), and 편집 (the presets' sheet here).
+                case "agent" -> { String id = a.optString(0, ""); try { io.execute(() -> agent(id)); } catch (RuntimeException closing) { /* the home screen is going */ } }
+                case "agentEdit" -> { try { io.execute(() -> { List<dev.jun.gyeot.core.AgentPresets.Preset> list = AgentRunner.presets(HomeActivity.this); main.post(() -> editAgents(list)); }); } catch (RuntimeException closing) { /* going */ } }
                 // 중지 on a job's line (BuddyJobs.stop: the engine's own stop, the same as the voice pill's).
                 case "jobStop" -> { String id = a.optString(0, ""); try { io.execute(() -> dev.jun.gyeot.core.BuddyJobs.stop(id)); } catch (RuntimeException ignored) {} }
                 case "ask" -> b.ask(a.optString(0, null));
@@ -768,7 +797,7 @@ public final class HomeActivity extends Activity {
                 pushApps(); main.removeCallbacks(refresh); if (shown) refresh.run(); else pushBoard();
                 if (shown) pushJobs(true);
                 if (shown) habits();
-                recordShown = ""; pushRecord(); pushLeftShot();
+                recordShown = ""; pushRecord(); pushLeftShot(); pushAgents();
                 if (pendingShow != null) { showPad(pendingShow); pendingShow = null; }
                 if (pendingPage != null) { goPage(pendingPage); pendingPage = null; }
                 // 퍼레 itself, asked by voice or in the talk (BuddyBoard): now that the page can hear it.

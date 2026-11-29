@@ -246,6 +246,9 @@
         <service android:name=".ScreenRecordService" android:exported="false" android:foregroundServiceType="mediaProjection|microphone|shortService" />
         <activity android:name=".ScreenRecordActivity" android:exported="false" android:theme="@style/QuickTheme" android:taskAffinity=""
             android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- 에이전트 바로가기: a preset's result (증시 뉴스) over whatever shows, from its notification or its line on the home screen. -->
+        <activity android:name=".AgentActivity" android:exported="false" android:theme="@style/QuickTheme" android:taskAffinity=""
+            android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <!-- 내 음악 on the LP page: Android's own file picker for music files or a folder, over the page; closes by itself. -->
         <activity android:name=".MusicPickActivity" android:exported="false" android:theme="@style/QuickTheme" android:taskAffinity=""
             android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />

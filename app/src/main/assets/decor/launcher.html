@@ -103,7 +103,9 @@ body.launcher{position:fixed;inset:0}
    "앱내 아이콘처럼 축약된 것 말고 좀더 홈 아이콘처럼"): a rounded tile like an app's. */
 /* Small and without names (준: "마이튜브 아이콘이 너무 커", "둘다 이름은 적지말고 아이콘으로만"): 42 px tiles, their names only for
    the screen reader. */
-.shorts{display:flex;justify-content:center;gap:16px;padding:6px 22px 6px}
+.shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;padding:6px 22px 6px}
+/* Six of them on a narrow phone (360 px): a little closer, never past the screen. */
+@media (max-width:390px){.shorts{gap:11px;padding:6px 12px 6px}}
 .shorts:empty{display:none}
 .shorts .app{width:42px}
 .shorts .app .ic{width:42px;height:42px}
@@ -127,22 +129,26 @@ body.launcher{position:fixed;inset:0}
 /* 나의학교 (준: "나의 학교 바로가기 아이콘 만들어줘"): a graduation cap with its tassel on amber, beside the others' violet, blue, teal and coral. */
 .own-ic.school{background:linear-gradient(155deg,#ffe29a 0%,#f7b23b 50%,#d9820f 100%)}
 .own-ic.school svg{width:64%;height:64%}
+/* 에이전트 (준: "홈에 에이전트 실행 바로가기 버튼 만들어줘", "정해둔 기능 버튼이 위성 팝업 버튼으로"): a sparkle with two small moons
+   on green, beside the others' violet, blue, teal, coral and amber; a tap springs out the presets the user set (증시 뉴스 …). */
+.own-ic.agent{background:linear-gradient(155deg,#b4f5a8 0%,#3cc46e 50%,#13804a 100%)}
+.own-ic.agent svg{width:64%;height:64%}
 .shorts .app .dot.live{animation:recPulse 1.6s ease-in-out infinite}
 @keyframes recPulse{50%{box-shadow:0 0 0 2px rgba(20,16,40,.55),0 0 0 5px rgba(255,77,79,.28)}}
 .shorts .app.short.open .ic{transform:scale(.92)}
-/* Its satellite: two small round icons spring out around it in an arc, each with a tiny name; a tap outside (or on the
-   shortcut again) folds them back. Near a screen edge the arc slides in so both stay on screen. */
+/* Its satellite: small round icons spring out around it in an arc, each with a tiny name; a tap outside (or on the
+   shortcut again) folds them back. Near a screen edge the arc slides in so all stay on screen. More of them (에이전트's
+   presets) take a wider arc, then a second one. */
 .sat{position:fixed;inset:0;z-index:30;display:none;touch-action:none}
 .sat.on{display:block}
 .sat-veil{position:absolute;inset:0;background:rgba(8,10,24,.26);opacity:0;transition:opacity .2s ease}
 .sat.shown .sat-veil{opacity:1}
-.sat-b{position:absolute;width:56px;margin:-20px 0 0 -28px;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:none;padding:0;font:inherit;color:#1c1c1e;
+.sat-b{position:absolute;width:64px;margin:-20px 0 0 -32px;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:none;padding:0;font:inherit;color:#1c1c1e;
   transform:translate(var(--fx),var(--fy)) scale(.3);opacity:0;transition:transform .42s var(--spring),opacity .16s ease}
 .sat.shown .sat-b{transform:none;opacity:1}
-.sat.shown .sat-b:nth-of-type(2){transition-delay:.04s}
 .sat-b .o{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.95);box-shadow:0 4px 14px rgba(10,14,40,.3)}
 .sat-b .o svg{width:20px;height:20px;display:block}
-.sat-b .l{font-size:10.5px;font-weight:750;letter-spacing:-.3px;line-height:1.15;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);white-space:nowrap}
+.sat-b .l{font-size:10.5px;font-weight:750;letter-spacing:-.3px;line-height:1.15;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);white-space:nowrap;max-width:64px;overflow:hidden;text-overflow:ellipsis}
 .sat-b.stop .o{background:#ff4d4f;color:#fff}
 .sat-b:disabled{opacity:.6}
 .sat-b:active .o{transform:scale(.92)}
@@ -1073,6 +1079,10 @@ const SHORTS = [{id: "mytube", label: "마이튜브",
   {id: "rec", label: "녹화·녹음", sat: true,
   icon: '<svg viewBox="0 0 24 24"><rect x="2.6" y="6.4" width="13.6" height="11.2" rx="3" fill="#fff"/><path d="M17.2 10.6 21 8.3c.4-.24.9.05.9.5v6.4c0 .45-.5.74-.9.5l-3.8-2.3z" fill="#fff"/>'
     + '<circle cx="9.4" cy="12" r="2.9" fill="#ef3a50"/></svg>'},
+  // 에이전트 (준: "홈에 에이전트 실행 바로가기 버튼 만들어줘. 그 버튼을 누르면 정해둔 기능 버튼이 위성 팝업 버튼으로 뜨고"): its presets in its satellite.
+  {id: "agent", label: "에이전트", sat: true,
+  icon: '<svg viewBox="0 0 24 24"><path d="M10.6 4.2c.55 3.9 3.1 6.45 7 7-3.9.55-6.45 3.1-7 7-.55-3.9-3.1-6.45-7-7 3.9-.55 6.45-3.1 7-7z" fill="#fff"/>'
+    + '<circle cx="18.7" cy="5.3" r="1.75" fill="#fff"/><circle cx="18.4" cy="18.6" r="1.15" fill="#fff" opacity=".85"/></svg>'},
   // 나의학교 (준: "나의 학교 바로가기 아이콘 만들어줘"): its teachers and lessons in one tap.
   {id: "school", label: "나의학교",
   icon: '<svg viewBox="0 0 24 24"><path d="M12 4.2 2.4 8.9 12 13.6l9.6-4.7z" fill="#fff"/>'
@@ -1089,58 +1099,84 @@ function shortName(x) {
 }
 function drawShorts() {
   const box = el("shorts"); if (!box) return;
-  box.innerHTML = SHORTS.map(x => '<button class="app short' + (x.sat && satOpen() ? ' open' : '') + '" data-short="' + x.id + '" aria-label="' + esc(shortName(x)) + '"' + (x.sat ? ' aria-haspopup="menu" aria-expanded="' + satOpen() + '"' : '') + '><span class="ic"><span class="own-ic ' + x.id + '">' + x.icon + '</span>'
+  const open = x => x.sat && satOpen() && satFor === x.id;
+  box.innerHTML = SHORTS.map(x => '<button class="app short' + (open(x) ? ' open' : '') + '" data-short="' + x.id + '" aria-label="' + esc(shortName(x)) + '"' + (x.sat ? ' aria-haspopup="menu" aria-expanded="' + open(x) + '"' : '') + '><span class="ic"><span class="own-ic ' + x.id + '">' + x.icon + '</span>'
     + (x.id === "update" && newBuild ? '<i class="dot"></i>' : '') + (x.id === "rec" && recOn() ? '<i class="dot live"></i>' : '') + '</span></button>').join("");
 }
 el("shorts").addEventListener("click", e => {
   const b = e.target.closest("[data-short]"); if (!b) return;
   const x = SHORTS.find(s => s.id === b.dataset.short); if (!x) return;
-  if (x.sat) { if (satOpen()) closeSat(); else openSat(b); return; }
+  if (x.sat) { if (satOpen() && satFor === x.id) closeSat(); else { closeSat(true); openSat(b, x.id); } return; }
   if (!B) return;
   if (x.settings) B.settings(x.id); else B.open(x.id);
 });
 /*
-  The satellite: 녹화하기 (화면 녹화: the start sheet, then Android's consent once) and 녹음하기, in an arc above the shortcut; while
-  one is on its icon turns into 정지 for it. A tap on one folds the satellite at once and asks the app (B.record).
+  The satellites. 녹화·녹음's: 녹화하기 (화면 녹화: the start sheet, then Android's consent once) and 녹음하기; while one is on its
+  icon turns into 정지 for it (B.record). 에이전트's: the presets the user set (증시 뉴스 …, the app's launcher.agents), each a tap
+  that runs it (B.agent: Grok searching the web and X, its line under the search while it runs), and 편집 last (B.agentEdit:
+  the presets' sheet). A tap on one folds the satellite at once and asks the app.
 */
 const SAT_ICON = {
   screen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6.5" y="2.6" width="11" height="18.8" rx="2.8"/><circle cx="12" cy="12" r="3" fill="#ef3a50" stroke="none"/></svg>',
   audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="11.4" rx="3" fill="#ef3a50" stroke="none"/><path d="M5.6 11a6.4 6.4 0 0 0 12.8 0M12 17.6v3.6"/></svg>',
-  stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/></svg>'
+  stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4v16.5H20.5"/><path d="M7 15.5l3.6-4.2 3 2.6L19 7.6" stroke="#13a35a"/><path d="M15.4 7.4H19v3.6" stroke="#13a35a"/></svg>',
+  news: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11.5v14a2 2 0 0 0 2 2H6.5A2.5 2.5 0 0 1 4 18V5.5a1 1 0 0 1 1-1z"/><path d="M16.5 9h2.5v9.5a2 2 0 0 1-2 2"/><path d="M7.5 8.5h5.5M7.5 12h5.5M7.5 15.5h3.5"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 3.6c.6 4.2 3.4 7 7.6 7.6-4.2.6-7 3.4-7.6 7.6-.6-4.2-3.4-7-7.6-7.6 4.2-.6 7-3.4 7.6-7.6z" fill="#13a35a"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></svg>'
 };
+/** 에이전트's presets as the app last told them ({id, name}); before it does, the first one there is. */
+let AGENTS = [{id: "stocknews", name: "증시 뉴스"}];
+const agentIcon = name => /증시|주식|코인|환율|시장|종목|나스닥|코스피/.test(name) ? SAT_ICON.chart : /뉴스|소식|기사/.test(name) ? SAT_ICON.news : SAT_ICON.spark;
 function satItems() {
+  if (satFor === "agent") return AGENTS.map(a => ({act: "run", id: a.id, label: a.name, icon: agentIcon(a.name)})).concat([{act: "edit", label: "편집", icon: SAT_ICON.edit}]);
   const s = REC.screen, a = REC.audio;
   return [
     s === "saving" ? {act: "", label: "저장 중", icon: SAT_ICON.screen} : s ? {act: "screenStop", label: "녹화 정지", icon: SAT_ICON.stop, stop: true} : {act: "screen", label: "녹화하기", icon: SAT_ICON.screen},
     a ? {act: "audioStop", label: "녹음 정지", icon: SAT_ICON.stop, stop: true} : {act: "audio", label: "녹음하기", icon: SAT_ICON.audio}];
 }
 const satOpen = () => el("sat").classList.contains("on");
-let satAt = null;
+let satAt = null, satFor = "";
 /**
-  Where they go: on an arc of 96px above the shortcut's middle (two at 118° and 62°), each icon with its name clear of the row
-  (an arc turned further would bring one down among the other icons). Near a screen edge the whole arc slides in until every
-  icon with its name is on screen; they still spring out of the shortcut.
+  Where they go: on an arc above the shortcut's middle, two at 118° and 62° of a 96px circle, each icon with its name clear of
+  the row (an arc turned further would bring one down among the other icons). More of them take a wider circle, as far as the
+  screen is wide (66px apart), then the rest a second circle around the first. Near a screen edge the whole of it slides in
+  until every icon with its name is on screen; they still spring out of the shortcut.
 */
-function satPlaces(cx, cy) {
-  const R = 96, half = 30, W = innerWidth, edge = 8, top = (INSETS.top || 0) + 8;
-  const best = [118, 62].map(a => { const r = a * Math.PI / 180; return {x: cx + R * Math.cos(r), y: cy - R * Math.sin(r)}; });
-  const minX = Math.min(...best.map(p => p.x - half)), maxX = Math.max(...best.map(p => p.x + half)), minY = Math.min(...best.map(p => p.y - 20));
+function satPlaces(n, cx, cy) {
+  const half = 34, W = innerWidth, edge = 8, top = (INSETS.top || 0) + 8, GAP = 66, CLEAR = 66, deg = Math.PI / 180;
+  const ring = R => {
+    const wide = (W - 2 * edge - 2 * half) / 2;
+    const lo = Math.max(Math.asin(Math.min(1, CLEAR / R)), R > wide ? Math.acos(wide / R) : 0) / deg, step = 2 * Math.asin(Math.min(1, GAP / 2 / R)) / deg;
+    return {R, lo, cap: lo >= 90 ? 1 : Math.floor((180 - 2 * lo) / step + 1e-6) + 1};
+  };
+  let rings = null;
+  for (let R = 96; R <= 200 && !rings; R += 4) { const r = ring(R); if (r.cap >= n) rings = [{...r, k: n}]; }
+  if (!rings) { rings = []; for (let left = n, R = 96; left > 0; R += 64) { const r = ring(R), k = Math.min(left, r.cap); rings.push({...r, k}); left -= k; } }
+  const out = [];
+  for (const r of rings) {
+    const spread = r.k > 1 ? Math.min(56, (180 - 2 * r.lo) / (r.k - 1)) : 0;
+    for (let i = 0; i < r.k; i++) { const a = (90 + spread * ((r.k - 1) / 2 - i)) * deg; out.push({x: cx + r.R * Math.cos(a), y: cy - r.R * Math.sin(a)}); }
+  }
+  const minX = Math.min(...out.map(p => p.x - half)), maxX = Math.max(...out.map(p => p.x + half)), minY = Math.min(...out.map(p => p.y - 20));
   const dx = minX < edge ? edge - minX : maxX > W - edge ? W - edge - maxX : 0, dy = minY < top ? top - minY : 0;
-  return best.map(p => ({x: p.x + dx, y: p.y + dy}));
+  return out.map(p => ({x: p.x + dx, y: p.y + dy}));
 }
 function drawSat() {
   const box = el("sat"); if (!satAt) return;
-  const items = satItems(), ps = satPlaces(satAt.x, satAt.y);
+  const items = satItems(), ps = satPlaces(items.length, satAt.x, satAt.y);
   box.querySelectorAll(".sat-b").forEach(b => b.remove());
-  box.insertAdjacentHTML("beforeend", items.map((x, i) => '<button class="sat-b' + (x.stop ? ' stop' : '') + '" role="menuitem" data-act="' + x.act + '"' + (x.act ? '' : ' disabled')
-    + ' style="left:' + ps[i].x.toFixed(1) + 'px;top:' + ps[i].y.toFixed(1) + 'px;--fx:' + (satAt.x - ps[i].x).toFixed(1) + 'px;--fy:' + (satAt.y - ps[i].y).toFixed(1) + 'px">'
+  box.insertAdjacentHTML("beforeend", items.map((x, i) => '<button class="sat-b' + (x.stop ? ' stop' : '') + '" role="menuitem" data-act="' + x.act + '"' + (x.id ? ' data-id="' + esc(x.id) + '"' : '') + (x.act ? '' : ' disabled')
+    + ' aria-label="' + esc(x.label) + (x.act === "run" ? ' 실행' : '') + '"'
+    + ' style="left:' + ps[i].x.toFixed(1) + 'px;top:' + ps[i].y.toFixed(1) + 'px;--fx:' + (satAt.x - ps[i].x).toFixed(1) + 'px;--fy:' + (satAt.y - ps[i].y).toFixed(1) + 'px;transition-delay:' + (i * .035).toFixed(3) + 's">'
     + '<span class="o">' + x.icon + '</span><span class="l">' + esc(x.label) + '</span></button>').join(""));
 }
-function openSat(b) {
+function openSat(b, of) {
   closeMenu(); closeFan(); closeIdeas();
   const r = b.querySelector(".ic").getBoundingClientRect();
-  satAt = {x: r.left + r.width / 2, y: r.top + r.height / 2};
-  const box = el("sat");
+  satAt = {x: r.left + r.width / 2, y: r.top + r.height / 2}; satFor = of || "rec";
+  const box = el("sat"), x = SHORTS.find(s => s.id === satFor);
+  box.setAttribute("aria-label", x ? x.label : "");
   box.classList.add("on"); drawSat(); drawShorts();
   requestAnimationFrame(() => requestAnimationFrame(() => { if (satOpen()) box.classList.add("shown"); }));
 }
@@ -1148,16 +1184,18 @@ let satTimer = 0;
 function closeSat(now) {
   const box = el("sat"); if (!satOpen()) return;
   box.classList.remove("shown"); clearTimeout(satTimer);
-  const gone = () => { box.classList.remove("on"); box.querySelectorAll(".sat-b").forEach(b => b.remove()); satAt = null; drawShorts(); };
+  const gone = () => { box.classList.remove("on"); box.querySelectorAll(".sat-b").forEach(b => b.remove()); satAt = null; satFor = ""; drawShorts(); };
   if (now) gone(); else satTimer = setTimeout(gone, 200);
 }
 el("satVeil").addEventListener("click", () => closeSat());
 el("sat").addEventListener("click", e => {
   const b = e.target.closest(".sat-b"); if (!b || b.disabled) return;
-  const act = b.dataset.act;
-  // Folded at once, before Android's consent or the microphone question comes up over it.
+  const act = b.dataset.act, id = b.dataset.id || "", of = satFor;
+  // Folded at once, before Android's consent, the microphone question or the presets' sheet comes up over it.
   closeSat(true);
-  if (B && act) B.record(act);
+  if (!B || !act) return;
+  if (of === "agent") { if (act === "edit") B.agentEdit(); else if (id) B.agent(id); }
+  else B.record(act);
 });
 drawShorts();
 /*
@@ -2027,7 +2065,13 @@ window.launcher = {
   record(k) {
     const next = {screen: String((k && k.screen) || ""), audio: String((k && k.audio) || "")};
     if (next.screen === REC.screen && next.audio === REC.audio) return;
-    REC = next; drawShorts(); if (satOpen()) drawSat();
+    REC = next; drawShorts(); if (satOpen() && satFor === "rec") drawSat();
+  },
+  /** 에이전트's presets (AgentPresets.page: [{id, name}]): its satellite shows them, at once when it is open. */
+  agents(list) {
+    AGENTS = (Array.isArray(list) ? list : []).filter(a => a && typeof a.id === "string" && a.id && typeof a.name === "string" && a.name)
+      .map(a => ({id: a.id, name: a.name}));
+    if (satOpen() && satFor === "agent") drawSat();
   },
   insets(top, bottom, kb) {
     document.documentElement.style.setProperty("--top", top + "px"); document.documentElement.style.setProperty("--bottom", bottom + "px");

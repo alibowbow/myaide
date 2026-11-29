@@ -402,13 +402,20 @@ async function open(browser, at, bridge, pages, scale, config) {
       const ic = b.querySelector('.ic').getBoundingClientRect(), dots = el('dots').getBoundingClientRect(), lib = el('stacks').getBoundingClientRect();
       return { id: b.dataset.short, w: ic.width, h: ic.height, text: b.textContent.trim(), name: b.getAttribute('aria-label'), bottom: b.getBoundingClientRect().bottom, dots: dots.top, below: ic.top >= lib.bottom - 1 };
     }));
-    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'school']);
+    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'agent', 'school']);
     for (const x of s) {
       assert(x.w <= 44 && x.h <= 44 && x.w >= 36, 'small, smaller than an app icon: ' + JSON.stringify(x));
       assert.strictEqual(x.text, '', 'no name under it');
-      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|나의학교/.test(x.name), 'its name for the screen reader: ' + x.name);
+      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|에이전트|나의학교/.test(x.name), 'its name for the screen reader: ' + x.name);
       assert(x.below && x.bottom <= x.dots, 'under App Library, above the dots: ' + JSON.stringify(x));
     }
+    // In one row, inside the screen, also on a narrow phone (six of them now).
+    const row = await p.evaluate(() => { const r = [...document.querySelectorAll('#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, left: Math.min(...r.map(x => x.left)), right: Math.max(...r.map(x => x.right)) }; });
+    assert(row.tops === 1 && row.left >= 0 && row.right <= 412, 'one row on screen: ' + JSON.stringify(row));
+    await p.setViewportSize({ width: 360, height: 800 });
+    const narrow = await p.evaluate(() => { const r = [...document.querySelectorAll('#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, left: Math.min(...r.map(x => x.left)), right: Math.max(...r.map(x => x.right)), wide: document.documentElement.scrollWidth }; });
+    assert(narrow.tops === 1 && narrow.left >= 0 && narrow.right <= 360 && narrow.wide <= 360, 'one row on a 360 px phone too: ' + JSON.stringify(narrow));
+    await p.setViewportSize({ width: 412, height: 900 });
     await p.evaluate(() => { window._calls.length = 0; ['mytube', 'update', 'decor', 'school'].forEach(id => document.querySelector('#shorts [data-short="' + id + '"]').click()); });
     assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'settings').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['open:mytube', 'open:update', 'settings:decor', 'open:school']);
     // 업데이트 (준: "업데이트 바로가기 버튼"): a red dot when the app found a newer build, gone when there is none.
@@ -514,6 +521,116 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.strictEqual(await p.evaluate(() => document.querySelectorAll('#shorts .dot').length), 0, 'gone when nothing records');
     assert.deepStrictEqual(satPage.errors, []);
     await satPage.ctx.close();
+  });
+  // 준, 2026-11-29: "홈에 에이전트 실행 바로가기 버튼 만들어줘. 그 버튼을 누르면 정해둔 기능 버튼이 위성 팝업 버튼으로 뜨고, 그 중 하나는
+  // grok으로 x포함해서 최신 증시 관련 뉴스만 알려주기. 최신일수록 좋고 12시간 이내 뉴스로만."
+  const agentPage = await open(browser, '2026-11-29T15:04:00+09:00', true, null, 2.625);
+  await check('에이전트: a tap springs out the presets the user set (증시 뉴스) and 편집 in an arc inside the screen; a tap outside folds them; a preset asks the app with its id, 편집 for the sheet; more presets take a wider arc, still on screen and clear of the row; its run shows as a job line', async () => {
+    const p = agentPage.page, SHOTS = '/tmp/claude-0/-home-user/138b3987-18a5-5339-9471-114de8ffce30/scratchpad/agent';
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const at = () => p.evaluate(() => { const b = document.querySelector('#shorts [data-short="agent"]'), r = b.querySelector('.ic').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, w: r.width, h: r.height, name: b.getAttribute('aria-label') }; });
+    const sat = () => p.evaluate(() => [...document.querySelectorAll('#sat .sat-b')].map(b => {
+      const r = b.getBoundingClientRect(), o = b.querySelector('.o').getBoundingClientRect(), l = b.querySelector('.l').getBoundingClientRect();
+      return { act: b.dataset.act, id: b.dataset.id || '', label: b.querySelector('.l').textContent, left: Math.min(r.left, l.left), right: Math.max(r.right, l.right), top: o.top, bottom: l.bottom, lw: l.width, d: o.width, x: o.left + o.width / 2, y: o.top + o.height / 2 };
+    }));
+    const isOpen = () => p.evaluate(() => el('sat').classList.contains('on'));
+    const tap = async () => { const r = await at(); await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(400); };
+    const inside = (items, why) => { for (const x of items) assert(x.left >= 0 && x.right <= 412 && x.top >= 0, why + ': ' + JSON.stringify(x)); };
+    const clear = (items, r, why) => { for (const x of items) assert(x.bottom <= r.top - 6, why + ', names clear of the row: ' + JSON.stringify(x)); };
+    // On one circle around it (slid in from the screen's edge as a whole: around the point above it, then).
+    const round = (items, r) => { const cx = (Math.min(...items.map(x => x.x)) + Math.max(...items.map(x => x.x))) / 2, d = items.map(x => Math.round(Math.hypot(x.x - cx, x.y - r.y)));
+      assert(Math.abs(cx - r.x) <= 60 && d.every(v => Math.abs(v - d[0]) <= 2), 'on one circle around it: ' + d + ' (' + Math.round(cx - r.x) + ' px aside)'); };
+    const r = await at();
+    assert(r.w <= 44 && r.w >= 36 && r.h <= 44, 'as small as the other home buttons: ' + JSON.stringify(r));
+    assert.strictEqual(r.name, '에이전트 열기');
+    await tap();
+    assert(await isOpen(), 'a tap opens its satellite');
+    assert.strictEqual(await p.evaluate(() => el('sat').getAttribute('aria-label')), '에이전트');
+    let items = await sat();
+    assert.deepStrictEqual(items.map(x => x.label), ['증시 뉴스', '편집'], 'the preset there is first (before the app says its list), then 편집');
+    assert.deepStrictEqual(items.map(x => x.act), ['run', 'edit']);
+    for (const x of items) assert(x.d >= 36 && x.d <= 42, 'small round icons: ' + x.d);
+    clear(items, r, 'above the shortcut');
+    assert(Math.abs(items[0].y - items[1].y) < 1 && items[0].x < r.x && items[1].x > r.x, 'an arc above it, one on each side: ' + JSON.stringify(items));
+    round(items, r);
+    inside(items, 'inside the screen');
+    assert.strictEqual(await p.evaluate(() => getComputedStyle(el('satVeil')).opacity), '1', 'the rest of the screen dims under it');
+    await p.screenshot({ path: SHOTS + '/agent_open.png' });
+    // A tap outside folds them; back does too.
+    await p.touchscreen.tap(40, 260); await p.clock.runFor(400);
+    assert(!(await isOpen()), 'a tap outside folds them');
+    await tap(); assert.strictEqual(await p.evaluate(() => launcher.back()), true); await p.clock.runFor(400); assert(!(await isOpen()), 'back folds them');
+    // 증시 뉴스: the app is asked with its id, the satellite folded at once; 편집 asks for the presets' sheet.
+    await tap();
+    await p.evaluate(() => { window._calls.length = 0; });
+    let b = (await sat()).find(x => x.label === '증시 뉴스');
+    await p.touchscreen.tap(b.x, b.y);
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'agent').map(c => JSON.parse(c[1]))), [['stocknews']], 'the preset\'s id');
+    assert(!(await isOpen()), 'folded at once');
+    await tap();
+    await p.evaluate(() => { window._calls.length = 0; });
+    b = (await sat()).find(x => x.act === 'edit');
+    await p.touchscreen.tap(b.x, b.y);
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'agentEdit' || c[0] === 'agent').map(c => c[0])), ['agentEdit']);
+    assert(!(await isOpen()));
+    // The app's list: three presets (one with a long name) and 편집, on one wider arc, apart, clear of the row and on screen.
+    await p.evaluate(() => launcher.agents([{ id: 'stocknews', name: '증시 뉴스' }, { id: 'a1b2', name: '코인 시세' }, { id: 'a3c4', name: '오늘 서울 날씨와 미세먼지 알려줘' }, { id: '', name: 'no id' }, null]));
+    await tap();
+    items = await sat();
+    assert.deepStrictEqual(items.map(x => x.label), ['증시 뉴스', '코인 시세', '오늘 서울 날씨와 미세먼지 알려줘', '편집'], 'the app\'s presets, the broken ones left out');
+    assert.deepStrictEqual(items.map(x => x.id), ['stocknews', 'a1b2', 'a3c4', '']);
+    clear(items, r, 'four above the shortcut'); inside(items, 'four inside the screen'); round(items, r);
+    for (let i = 1; i < items.length; i++) assert(Math.hypot(items[i].x - items[i - 1].x, items[i].y - items[i - 1].y) >= 62, 'apart: ' + JSON.stringify([items[i - 1], items[i]]));
+    assert(items.every(x => x.lw <= 64.5), 'a long name cut to its icon\'s width: ' + items.map(x => x.lw));
+    await p.screenshot({ path: SHOTS + '/agent_many.png' });
+    await p.evaluate(() => { window._calls.length = 0; });
+    b = items.find(x => x.id === 'a1b2'); await p.touchscreen.tap(b.x, b.y);
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'agent').map(c => JSON.parse(c[1])[0])), ['a1b2']);
+    // Nine presets: more circles around the first, everything still on screen, above the row, none on another.
+    await p.evaluate(() => launcher.agents([1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ id: 'a' + i, name: '할 일 ' + i }))));
+    await tap();
+    items = await sat();
+    assert.strictEqual(items.length, 10);
+    clear(items, r, 'ten above the shortcut'); inside(items, 'ten inside the screen');
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) assert(Math.hypot(items[i].x - items[j].x, items[i].y - items[j].y) >= 56, 'none on another: ' + JSON.stringify([items[i], items[j]]));
+    await p.screenshot({ path: SHOTS + '/agent_ten.png' });
+    await tap();
+    // At the row's edges the arc slides in.
+    await p.evaluate(() => launcher.agents([{ id: 'stocknews', name: '증시 뉴스' }]));
+    for (const side of ['flex-end', 'flex-start']) {
+      await p.evaluate(s => { const box = el('shorts'), b = box.querySelector('[data-short="agent"]'); box.style.justifyContent = s; box.style.padding = '6px 2px';
+        if (s === 'flex-start') box.prepend(b); else box.append(b); }, side);
+      await tap();
+      items = await sat();
+      inside(items, 'at the ' + side + ' edge'); clear(items, await at(), 'at the ' + side + ' edge');
+      await tap();
+    }
+    await p.evaluate(() => { el('shorts').style.cssText = ''; drawShorts(); });
+    // Open, a recording's word changes nothing in it; 녹화·녹음's satellite still has its own two.
+    await tap();
+    await p.evaluate(() => launcher.record({ screen: 'on', audio: '' }));
+    assert.deepStrictEqual((await sat()).map(x => x.label), ['증시 뉴스', '편집']);
+    await tap();
+    await p.evaluate(() => { const r = document.querySelector('#shorts [data-short="rec"] .ic').getBoundingClientRect(); window._rec = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const rec = await p.evaluate(() => window._rec); await p.touchscreen.tap(rec.x, rec.y); await p.clock.runFor(400);
+    assert.deepStrictEqual((await sat()).map(x => x.label), ['녹화 정지', '녹음하기']);
+    await p.touchscreen.tap(40, 260); await p.clock.runFor(400);
+    await p.evaluate(() => launcher.record({ screen: '', audio: '' }));
+    // Its run is one of 퍼레's jobs: "● 증시 뉴스 찾는 중" with 중지 under the search, then a word a tap opens (AgentRunner, BuddyJobs.AGENT).
+    await p.clock.runFor(60000);
+    await p.evaluate(() => launcher.jobs([{ id: 'j9', kind: 'agent', line: '증시 뉴스 찾는 중', state: 'running', stop: true, open: false }]));
+    const line = await p.evaluate(() => { const l = document.querySelector('#jobs .job-line'), r = l.getBoundingClientRect(); return { text: l.textContent.replace(/\s+/g, ' ').trim(), h: r.height, right: r.right }; });
+    assert(line.text === '증시 뉴스 찾는 중중지' && line.h <= 34 && line.right <= 412 - 16, 'its line: ' + JSON.stringify(line));
+    await p.screenshot({ path: SHOTS + '/agent_running.png' });
+    await p.evaluate(() => { launcher.jobs([{ id: 'j9', kind: 'agent', line: '증시 뉴스 · 끝났어', state: 'done', stop: false, open: true }]); launcher.jobDone({ id: 'j9', text: '증시 뉴스 찾았어! 눌러 봐', go: 'job:j9' }); });
+    await p.clock.runFor(300);
+    assert((await p.evaluate(() => document.querySelector('.bubble').textContent)).startsWith('증시 뉴스 찾았어! 눌러 봐'));
+    await p.evaluate(() => { window._calls.length = 0; document.querySelector('.bubble').click(); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open').map(c => JSON.parse(c[1])[0])), ['job:j9'], 'the word opens its result');
+    await p.evaluate(() => { window._calls.length = 0; document.querySelector('#jobs .job').click(); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open').map(c => JSON.parse(c[1])[0])), ['job:j9'], 'so does its line');
+    assert.deepStrictEqual(agentPage.errors, []);
+    await agentPage.ctx.close();
   });
   // 준, 2026-11-27: "배민에서 배달한걸 못알아채네" (the status bar said 조리완료, 퍼레 said "휴, 땀 났다").
   const food = await open(browser, '2026-11-27T17:55:00+09:00', true);
