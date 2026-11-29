@@ -394,11 +394,13 @@ final class BuddyActs {
         BuddyVoice.Outcome o = started(context, DeviceActionRunner.start(context, add, overlay), "", true);
         return o.say().isEmpty() ? new BuddyVoice.Outcome("‘" + title + "’ 일정 채워 놨어, 저장만 눌러 줘!", o.leaves(), null) : o;
     }
-    /** A web page (https), as said ("네이버", "naver.com" …). */
+    /** A web page (https or http, as the AI browser opens either), as said ("네이버", "naver.com" …); never a look-alike or an installer link. */
     private static BuddyVoice.Outcome openUrl(Context context, JSONObject act, boolean overlay) {
         String url = act.optString("url").strip();
-        if (url.matches("(?i)^[a-z0-9.-]+\\.[a-z]{2,}(/.*)?$")) url = "https://" + url;
-        if (!url.matches("(?i)^https://\\S+$")) return fail("그 주소는 열 수가 없어.", "");
+        if (url.matches("(?i)^[a-z0-9.-]+\\.[a-z]{2,}(?::\\d+)?(/.*)?$")) url = "https://" + url;
+        if (!url.matches("(?i)^https?://\\S+$")) return fail("그 주소는 열 수가 없어. http나 https 웹 주소로 말해 줘.", "");
+        String why = dev.jun.gyeot.core.SecurityLink.openRefusal(url);
+        if (!why.isEmpty()) return fail(why + "라서 열지 않았어. 믿을 수 있는 주소면 직접 열어 줘.", "");
         Intent view = task(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
         if (view.resolveActivity(context.getPackageManager()) == null) return fail("브라우저를 못 찾았어.", "");
         return started(context, DeviceActionRunner.start(context, view, overlay), "", true);

@@ -12,8 +12,9 @@ import org.json.JSONObject;
  * executes, and callers keep every executor guard (armed control, ticket and session, unlocked screen, target rebinding,
  * document/ref freshness, the repeat guard, no automatic re-send).
  *
- * Tier 0 reads and tier 1 routine steps run. A forbidden step (payment, money transfer, deletion, credential entry,
- * banking, card, pay, securities or crypto apps) never runs, whatever was said. Any other step is consequential and runs on
+ * Tier 0 reads and tier 1 routine steps run. A forbidden step (payment, money transfer, an account or a wipe, credential
+ * entry, banking, card, pay, securities or crypto apps) never runs, whatever was said; deleting an item runs only when the
+ * user's own words asked to delete (browser and phone alike). Any other step is consequential and runs on
  * the model's or planner's choice, with one guard: not when the user only asked to read and the step came after untrusted
  * page or screen text was read.
  */
@@ -29,7 +30,7 @@ public final class AutomationGate {
         }
     }
     public static final String FORBIDDEN = "automation_forbidden", NOT_REQUESTED = "automation_not_requested";
-    public static final String FORBIDDEN_MESSAGE = "결제·송금·삭제 같은 일은 자동으로 하지 않아요. 직접 해 주세요.";
+    public static final String FORBIDDEN_MESSAGE = "결제·송금, 말하지 않은 삭제·전체 삭제·계정 탈퇴 같은 일은 자동으로 하지 않아요. 직접 해 주세요.";
     public static final String CREDENTIAL_MESSAGE = "비밀번호·인증번호 같은 정보는 자동으로 입력하지 않아요. 직접 입력해 주세요.";
     /** A step page or screen text may have suggested while the user only asked to read (verdict). */
     public static final String NOT_REQUESTED_MESSAGE = "읽기만 요청하셔서, 읽은 내용에 따라 보내기·누르기 같은 동작은 하지 않았어요.";
@@ -286,26 +287,75 @@ public final class AutomationGate {
         return false;
     }
 
-    // Banking, card, pay, securities and crypto apps, by package or launcher label (sites: bankingHost).
-    private static final Pattern BANKING = Regex.unicode("(?i)bank|뱅크|뱅킹|은행|증권|securit|kbstar|shinhan|wooribank|woori|hanabank|kebhana|hana\\.?onq|하나원큐|원큐|"
-        + "nh\\.?smart|nhallonepay|nonghyup|농협|ibk|kakaobank|카카오뱅크|toss|토스|kbank|케이뱅크|epost|우체국|suhyup|수협|kdb|citibank|씨티|scbank|standardchartered|"
-        + "busanbank|kjbank|jbbank|knbank|jejubank|dgb|bnk|imbank|아이엠뱅크|새마을금고|kfcc|신협|저축은행|savingsbank|sbisb|"
-        + "kiwoom|키움|miraeasset|미래에셋|samsungpop|truefriend|한국투자|nhqv|kbsec|daishin|대신증권|shinhaninvest|yuanta|유안타|meritz|메리츠|ebest|ls증권|hanwhawm|kyobo|"
-        + "heromts|mstock|영웅문|"
-        + "kbcard|kbpay|kb\\s*pay|kb\\s*스타|samsungcard|삼성카드|hyundaicard|현대카드|shcard|신한카드|신한플레이|sol\\s*pay|sol페이|쏠페이|lottecard|롯데카드|hanacard|hanaskcard|하나카드|"
-        + "wooricard|우리카드|bccard|bc카드|비씨카드|페이북|ispmobile|mispandroid|kvp\\.jjy|nhcard|농협카드|citicard|국민카드|[a-z]+card\\.|card$|[가-힣a-z]+카드$|"
-        + "kakaopay|카카오페이(?!지)|naverpay|네이버페이|naverfin|spay|samsungpay|삼성페이|samsung\\s*wallet|삼성\\s*월렛|payco|페이코|paypal|페이팔|venmo|zelle|cash\\s*app|squareup\\.cash|"
-        + "\\bwise\\b|transferwise|revolut|\\bchase\\b|bankofamerica|bofa|wellsfargo|capitalone|\\bn26\\b|monzo|robinhood|schwab|fidelity|etrade|e\\*trade|interactivebrokers|klarna|afterpay|affirm|"
-        + "westernunion|remitly|moneygram|payoneer|skrill|alipay|paytm|phonepe|walletnfcrel|nbu\\.paisa|google\\s*pay|google\\s*wallet|apple\\s*pay|ssgpay|ssg\\s*pay|ssg페이|"
-        + "smilepay|스마일페이|l\\.?pay|엘페이|zeropay|제로페이|우리페이|원페이|쿠페이|coupay|\\bchai\\b|차이페이|하나머니|"
-        + "wallet|월렛|upbit|업비트|dunamu|bithumb|빗썸|coinone|코인원|korbit|코빗|gopax|고팍스|binance|coinbase|kraken|\\bokx\\b|bybit|crypto\\.com|co\\.mona|"
-        + "pay(?:app|apk)|[a-z]pay\\b|\\bpay\\b|[가-힣a-z]+페이(?![가-힣])|금융투자");
+    // Banking, card, securities, pay and crypto apps by their own packages and names (sites: bankingHost), never a word inside
+    // one: "securit" caught Samsung's security apps, "kyobo" 교보문고, "토스" 토스트, "키움" child-care apps, "카드$" flash-card and
+    // photo-card apps, and any package with "pay" in it a replay or a payroll app. A package is one of MONEY_PACKAGES or inside a
+    // money company's own namespace (MONEY_VENDORS: "com.kbstar." is KB국민은행's); a name is one of MONEY_NAMES, or a bank's,
+    // banking app's or securities firm's ("SBI저축은행", "MG더뱅킹", "하나증권"), with "앱" or "app" after it allowed.
+    private static final Set<String> MONEY_PACKAGES = Set.of(
+        // Banks
+        "viva.republica.toss", "com.kakaobank.channel", "com.kbankwith.smartbank", "nh.smart.banking", "nh.smart.nhallonepay", "com.epost.psf.sdsi",
+        "kr.co.citibank.citimobile", "kr.co.cu.onbank", "com.smg.spbs", "com.kfcc.mgsmartbanking", "kr.co.sbisb.sbibank", "com.welcomebank.wellbank",
+        // Cards and pay
+        "com.shcard.smartpay", "com.hyundaicard.appcard", "kr.co.samsungcard.mpocket", "com.lcacapp", "com.lottecard.lcap", "com.hanaskcard.paycllt",
+        "com.hanaskcard.rocomo.potal", "com.wooricard.smartapp", "com.wooricard.wpay", "com.bccard.bcpaybooc", "kvp.jjy.mispandroid320", "com.ispmobile",
+        "com.kakaopay.app", "com.naverfin.payapp", "com.nhn.android.pay", "com.nhnent.payapp", "com.samsung.android.spay", "com.samsung.android.spaylite",
+        "com.samsung.android.samsungpay.gear", "com.google.android.apps.walletnfcrel", "com.google.android.apps.nbu.paisa.user", "com.ssg.serviceapp.android.egiftcertificate",
+        "com.ssgpay.app", "com.lottemembers.android", "com.ebay.kr.smilepay", "kr.co.zeropay", "com.coupang.pay", "com.tmoney.tmoneycard",
+        "com.paypal.android.p2pmobile", "com.venmo", "com.squareup.cash", "com.zellepay.zelle", "com.transferwise.android", "com.revolut.revolut",
+        "com.chase.sig.android", "com.infonow.bofa", "com.wf.wellsfargomobile", "com.konylabs.capitalone", "de.number26.android", "co.uk.getmondo",
+        "com.robinhood.android", "com.schwab.mobile", "com.fidelity.android", "com.etrade.mobilepro.activity", "atws.app", "com.klarna.android",
+        "com.afterpay.caportal", "com.affirm.central", "com.westernunion.android.mtapp", "com.remitly.androidapp", "com.moneygram.app", "com.payoneer.android",
+        "com.moneybookers.skrillpayments", "com.eg.android.alipaygphone", "net.one97.paytm", "com.phonepe.app",
+        // Crypto exchanges and wallets
+        "com.dunamu.exchange", "com.dunamu.exchange.upbit", "com.btckorea.bithumb", "coinone.co.kr.official", "com.korbit.exchange", "kr.co.gopax",
+        "com.binance.dev", "com.coinbase.android", "com.kraken.trade", "com.okinc.okex.gp", "com.bybit.app", "co.mona.android", "io.metamask", "com.wallet.crypto.trustapp");
+    private static final List<String> MONEY_VENDORS = List.of(
+        "com.kbstar.", "com.kbcard.", "com.kbsec.", "com.kbinsure.", "com.shinhan.", "com.shinhancard.", "com.shinhaninvest.", "com.wooribank.", "com.wooricard.",
+        "com.hanabank.", "com.kebhana.", "com.hanaskcard.", "com.hanacard.", "com.hanaw.", "nh.smart.", "com.nonghyup.", "com.nhqv.", "com.ibk.", "com.ibks.",
+        "com.kakaobank.", "com.kakaopay.", "com.kakaopaysec.", "com.tossbank.", "com.tossinvest.", "com.kbankwith.", "com.epost.psf.", "com.suhyup.", "com.scbank.",
+        "kr.co.citibank.", "kr.co.busanbank.", "com.busanbank.", "com.knbank.", "kr.co.knbank.", "kr.co.dgb.", "com.dgb.", "com.imbank.", "com.kjbank.", "com.jbbank.",
+        "com.jejubank.", "com.kdb.", "kr.co.kdb.", "com.kfcc.", "kr.co.sbisb.", "com.oksavingsbank.", "com.kiwoom.", "com.miraeasset.", "com.samsungpop.",
+        "com.truefriend.", "com.koreainvestment.", "com.daishin.", "com.yuanta.", "com.yuantakorea.", "com.imeritz.", "com.ebest.", "com.lssec.", "com.hanwhawm.",
+        "com.eugenefn.", "com.hmsec.", "com.shinyoung.", "com.hi-ib.", "com.hyundaicard.", "com.lottecard.", "com.bccard.", "com.samsungcard.", "kr.co.samsungcard.",
+        "com.dunamu.", "com.btckorea.", "com.korbit.", "com.binance.", "com.coinbase.");
+    private static final Set<String> MONEY_NAMES = Set.of(
+        // Banks and their apps
+        "은행", "뱅킹", "증권", "국민은행","kb국민은행", "kb스타뱅킹", "스타뱅킹", "kb스타기업뱅킹", "리브", "liiv", "리브next", "신한은행", "신한sol", "신한sol뱅크", "신한쏠", "쏠", "sol뱅크",
+        "우리은행", "우리won뱅킹", "won뱅킹", "우리won", "하나은행", "하나원큐", "하나1q", "농협", "농협은행", "nh농협은행", "nh스마트뱅킹", "nh올원뱅크", "올원뱅크",
+        "기업은행", "ibk기업은행", "ione뱅크", "ionebank", "카카오뱅크", "카뱅", "토스", "toss", "토스뱅크", "케이뱅크", "k뱅크", "kbank", "우체국", "우체국뱅킹",
+        "수협", "수협은행", "새마을금고", "mg새마을금고", "mg더뱅킹", "신협", "신협on뱅크", "on뱅크", "sc제일은행", "제일은행", "씨티", "씨티은행", "한국씨티은행",
+        "citi", "부산은행", "bnk부산은행", "썸뱅크", "대구은행", "dgb대구은행", "im뱅크", "아이엠뱅크", "광주은행", "전북은행", "경남은행", "제주은행", "산업은행",
+        "kdb산업은행", "sbi저축은행", "사이다뱅크", "ok저축은행", "웰컴저축은행", "웰뱅", "페퍼저축은행",
+        // Securities
+        "키움", "키움증권", "영웅문", "영웅문s", "영웅문s#", "미래에셋", "미래에셋증권", "mstock", "m-stock", "삼성증권", "mpop", "한국투자증권", "한국투자", "한투",
+        "nh투자증권", "나무증권", "kb증권", "mable", "m-able", "대신증권", "크레온", "신한투자증권", "신한알파", "유안타증권", "티레이더", "메리츠증권", "ls증권",
+        "이베스트투자증권", "한화투자증권", "토스증권", "카카오페이증권", "하나증권", "db금융투자", "현대차증권", "ibk투자증권", "교보증권", "sk증권", "신영증권",
+        "하이투자증권", "유진투자증권", "다올투자증권",
+        // Cards
+        "국민카드", "kb국민카드", "kbpay", "kb pay", "신한카드", "신한sol페이", "sol페이", "쏠페이", "신한플레이", "삼성카드", "현대카드", "롯데카드", "하나카드", "하나페이",
+        "우리카드", "bc카드", "비씨카드", "페이북", "isp", "isp/페이북", "농협카드", "nh농협카드", "nh pay", "nhpay", "씨티카드",
+        // Pay and wallets
+        "카카오페이", "네이버페이", "naverpay", "naver pay", "삼성페이", "samsungpay", "samsung pay", "삼성월렛", "삼성 월렛", "samsungwallet", "samsung wallet",
+        "구글페이", "googlepay", "google pay", "구글월렛", "googlewallet", "google wallet", "월렛", "wallet", "애플페이", "applepay", "페이코", "payco", "스마일페이",
+        "smilepay", "ssg페이", "ssgpay", "ssg pay", "l.pay", "lpay", "엘페이", "제로페이", "zeropay", "우리페이", "원페이", "쿠페이", "coupay", "토스페이", "tosspay",
+        "차이페이", "하나머니", "티머니페이", "paypal", "페이팔", "venmo", "zelle", "cashapp", "cash app", "wise", "revolut", "chase", "bankofamerica", "bank of america",
+        "wellsfargo", "wells fargo", "capitalone", "capital one", "n26", "monzo", "robinhood", "schwab", "fidelity", "etrade", "e*trade", "ibkr", "interactivebrokers",
+        "klarna", "afterpay", "affirm", "westernunion", "western union", "remitly", "moneygram", "payoneer", "skrill", "alipay", "paytm", "phonepe", "wechatpay",
+        // Crypto
+        "업비트", "upbit", "빗썸", "bithumb", "코인원", "coinone", "코빗", "korbit", "고팍스", "gopax", "바이낸스", "binance", "코인베이스", "coinbase", "kraken", "okx",
+        "bybit", "crypto.com", "메타마스크", "metamask", "트러스트월렛", "trustwallet", "trust wallet");
+    // A bank's, a banking app's or a securities firm's own name ends so ("SBI저축은행", "MG더뱅킹", "하나증권"); never 은행나무.
+    private static final Pattern MONEY_NAME_END = Pattern.compile("(?:[가-힣a-z0-9]{1,12}(?:은행|뱅킹|증권|금융투자|저축은행))");
     public static boolean bankingApp(String packageOrLabel) {
         if (packageOrLabel == null || packageOrLabel.isBlank()) return false;
-        String value = packageOrLabel.strip();
-        // A package name: any "pay" segment counts ("com.naverfin.payapp", "com.shcard.smartpay").
-        if (!value.contains(" ") && value.contains(".") && value.toLowerCase(Locale.ROOT).contains("pay")) return true;
-        return BANKING.matcher(value).find();
+        String value = packageOrLabel.strip().toLowerCase(Locale.ROOT);
+        if (MONEY_PACKAGES.contains(value)) return true;
+        for (String vendor : MONEY_VENDORS) if (value.startsWith(vendor)) return true;
+        String name = value.replaceAll("(?:\\s*(?:앱|어플|어플리케이션|애플리케이션|app))+$", "").strip();
+        if (MONEY_NAMES.contains(name)) return true;
+        String compact = name.replaceAll("[\\s·・_-]+", "");
+        return MONEY_NAMES.contains(compact) || MONEY_NAME_END.matcher(compact).matches();
     }
     // Banking, card, securities, pay and crypto-exchange websites by their own domains (each with its subdomains): never a word
     // inside a host, which also caught security news, the World Bank and blogs. Look-alike hosts are SecurityLink's.
@@ -477,7 +527,7 @@ public final class AutomationGate {
     private static final Pattern DELETE_WORDS = Regex.unicode("(?i)삭제(?:하기)?|지우기|지워|지울|지우|제거(?:하기)?|휴지통(?:으로|에)\\s*(?:이동|보내기?|버리기?)|(?<![A-Za-z0-9])(?:delete|remove|erase|discard)(?![A-Za-z0-9])|\\bmove\\s+to\\s+(?:the\\s+)?(?:trash|bin)(?![A-Za-z0-9])");
     // What an item's deletion never covers: an account or a membership, the phone or its data, an app, a store emptied at once.
     private static final Pattern WIPE_WORDS = Regex.unicode("(?i)탈퇴|해지|계정|회원|초기화|포맷|언인스톨|비우|비워|모두|전체|일괄|(?<![A-Za-z0-9])(?:account|reset|format|uninstall|empty|all|everything)(?![A-Za-z0-9])");
-    private static final Pattern DELETE_ASK = Regex.unicode("(?i)(?:삭제|제거)\\s*(?:해|하|시켜|좀)|(?:삭제|제거)[\\s.!~]*$|지워|지우|(?<![A-Za-z0-9])(?:delete|remove|erase)(?![A-Za-z0-9])");
+    private static final Pattern DELETE_ASK = Regex.unicode("(?i)(?:삭제|제거)\\s*(?:해|하|시켜|좀)|(?:삭제|제거)[\\s.!~]*$|지워|지우|없애|(?<![A-Za-z0-9])(?:delete|remove|erase)(?![A-Za-z0-9])");
     /**
      * A control whose only forbidden part is deleting an item ("삭제", "대화 삭제", "Delete", "Remove"): no price or coin, no
      * money step, no account, no wipe, no "delete all". Such a control may run when the user asked to delete (browser only).
@@ -491,6 +541,35 @@ public final class AutomationGate {
     public static boolean requestsDeletion(String userWords) {
         if (userWords == null || !asks(DELETE_ASK, userWords)) return false;
         return !Regex.unicode("(?i)탈퇴|해지|계정|회원|초기화|포맷|언인스톨|(?<![A-Za-z0-9])(?:account|reset|format|uninstall)(?![A-Za-z0-9])").matcher(userWords).find();
+    }
+
+    // ── What stays forbidden even when the user asks for it: money, an account, a wipe ──────────────
+
+    // A reset of a filter, a search or the view, and charging a battery or moving files: no wipe and no money ("필터 초기화해 줘").
+    private static final Pattern BENIGN_ASK = Regex.unicode("(?i)(?:배터리|고속|급속|무선|유선)\\s*충전|충전\\s*(?:중|기|량|상태|속도|케이블|단자|제한|모드)"
+        + "|(?:필터|검색어?|검색\\s*조건|조건|선택|정렬|옵션|입력|줌|확대|화면\\s*배율)" + PARTICLE + "초기화"
+        + "|(?<![A-Za-z0-9])(?:(?:remove|clear|reset)\\s+(?:all\\s+)?(?:the\\s+)?(?:filters?|search|selection|zoom)|(?:file|data|usb|photo|media)\\s+transfers?|transfer\\s+(?:the\\s+)?(?:files?|photos?|media|data))(?![A-Za-z0-9])");
+    // Money asked for: paying, buying, an order, a transfer, a top-up, a trade, a gift, a subscription cancelled.
+    private static final Pattern MONEY_ASK = Regex.unicode("(?i)(?:결제|결재|구매|구입|주문|송금|이체|출금|입금|납부|지불|충전|환전|매수|매도|대출|해지|선물|대여|소장|후원|기부)"
+        + PARTICLE + "(?:해|하|합|할)|(?<![가-힣])사\\s*(?:줘|주세요|줄래|주실래요)|돈" + PARTICLE + "(?:보내|부쳐|부치)"
+        + "|(?<![A-Za-z0-9])(?:pay|buy|purchase|checkout|check\\s+out|transfer|withdraw|deposit|donate|send\\s+money)(?![A-Za-z0-9])|\\border\\s+(?:it|this|that|a|an|the|me|some|now|online)(?![A-Za-z0-9])");
+    private static final String ALL_AT_ONCE = "(?:전체|전부|모두|몽땅|일괄|싹\\s*다)";
+    // A wipe or an account asked for: a reset, a format, leaving a service, an account deleted, everything deleted at once, a store emptied.
+    private static final Pattern WIPE_ASK = Regex.unicode("(?i)(?:초기화|포맷|언인스톨|탈퇴)" + PARTICLE + "(?:해|하|합|할|시켜)|비워|비우"
+        + "|(?:계정|회원|아이디)" + PARTICLE + "(?:삭제|제거|폐쇄|탈퇴|지워|지우|없애)"
+        + "|" + ALL_AT_ONCE + PARTICLE + "(?:다\\s*)?(?:삭제|제거|지워|지우|없애)|모든[^,.!?\\n]{0,15}?(?:삭제|제거|지워|지우|없애)"
+        + "|(?<![A-Za-z0-9])(?:reset|wipe|format|uninstall|factory\\s*reset|(?:delete|remove|erase|clear)\\s+(?:all|everything)|(?:delete|close|deactivate|cancel)\\s+(?:my\\s+|your\\s+|the\\s+)?account)(?![A-Za-z0-9])");
+    /**
+     * Whether the user's own words ask for a step that stays forbidden even when asked (준: "필수적 안정장치만"): money (paying,
+     * buying, a transfer, a top-up, a trade, a gift, a subscription cancelled), an account deleted or left (탈퇴), a wipe (전체·모두
+     * 삭제, 공장·폰 초기화, 포맷, 휴지통 비우기). A deletion of what they named ("스팸 문자 지워 줘", "이 사진 삭제해 줘", "유튜브 내 댓글
+     * 삭제해 줘") and a reset of a filter or a search ("필터 초기화해 줘") are not: those go ahead, and the gate still refuses each
+     * money, account or wipe control, and any deletion the user did not ask for, on the screen. A mention ("결제 내역 보여 줘") is no ask.
+     */
+    public static boolean requestsForbiddenStep(String userWords) {
+        if (userWords == null || userWords.isBlank()) return false;
+        String words = BENIGN_ASK.matcher(userWords).replaceAll(" ");
+        return asks(MONEY_ASK, words) || asks(WIPE_ASK, words);
     }
 
     // ── A generation site's own create control ───────────────────────────────────────────────────
@@ -565,8 +644,14 @@ public final class AutomationGate {
 
     // ── Phone ────────────────────────────────────────────────────────────────────────────────────
 
-    /** Phone tier from PhoneDecisionEvidence.action(...): the trusted local classifiers judge, never a model flag. */
-    public static Tier phone(JSONObject evidence) {
+    /** Phone tier from PhoneDecisionEvidence.action(...), with no deletion asked for (phone(evidence, words)). */
+    public static Tier phone(JSONObject evidence) { return phone(evidence, ""); }
+    /**
+     * Phone tier from PhoneDecisionEvidence.action(...): the trusted local classifiers judge, never a model flag. userWords
+     * are the user's own: a control that only deletes an item ("삭제", "휴지통으로 이동") runs when they asked to delete
+     * (PhoneDecisionRisk.deletionAsked), as in the browser; money, an account, a wipe and a banking app never do.
+     */
+    public static Tier phone(JSONObject evidence, String userWords) {
         if (evidence == null) return Tier.CONSEQUENTIAL;
         String tool = evidence.optString("tool");
         if (PhoneDecisionRisk.localRead(tool)) return Tier.OBSERVATION;
@@ -580,7 +665,7 @@ public final class AutomationGate {
         if ("open_app".equals(action) && (bankingApp(evidence.optString("requested_app")) || bankingApp(evidence.optString("resolved_package"))
                 || bankingApp(evidence.optString("resolved_label")))) return Tier.FORBIDDEN;
         if (evidence.optBoolean("input_sensitive")) return Tier.FORBIDDEN;
-        if (target != null && PhoneDecisionRisk.forbiddenTarget(target)) return Tier.FORBIDDEN;
+        if (target != null && PhoneDecisionRisk.forbiddenTarget(target)) return PhoneDecisionRisk.deletionAsked(evidence, userWords) ? Tier.CONSEQUENTIAL : Tier.FORBIDDEN;
         if ("open_url".equals(action) && (forbiddenUrl(evidence.optString("destination")) || bankingHost(evidence.optString("destination")))) return Tier.FORBIDDEN;
         if (PhoneDecisionRisk.routine("action", evidence)) return Tier.ROUTINE;
         return Tier.CONSEQUENTIAL;
@@ -611,8 +696,41 @@ public final class AutomationGate {
     }
     /** afterRead: a screen reading (or a notification in it) was handed to the model since the user's latest instruction. */
     public static Verdict phoneVerdict(JSONObject evidence, String userWords, boolean afterRead) {
-        Tier tier = phone(evidence);
-        return verdict(tier, phoneKind(evidence), userWords, afterRead, evidence != null && evidence.optBoolean("input_sensitive"));
+        Tier tier = phone(evidence, userWords);
+        boolean credential = evidence != null && evidence.optBoolean("input_sensitive");
+        Verdict verdict = verdict(tier, phoneKind(evidence), userWords, afterRead, credential);
+        // A refused step says what it was and in which app (CLAUDE.md: what, where, why, and what the user can do).
+        if (tier != Tier.FORBIDDEN || credential) return verdict;
+        return new Verdict(tier, verdict.kind(), false, verdict.code(), phoneRefusal(evidence));
+    }
+    private static final Pattern DELETION_WORD = Regex.unicode("(?i)삭제|지우|지워|비우|비워|제거|탈퇴|해지|초기화|포맷|휴지통"
+        + "|(?<![A-Za-z0-9])(?:delete|remove|erase|clear|wipe|empty|reset|discard|uninstall|format)(?![A-Za-z0-9])");
+    /** Why a phone step never runs: what it was, in which app, and what the user can do. */
+    static String phoneRefusal(JSONObject evidence) {
+        String action = evidence == null ? "" : evidence.optString("action");
+        JSONObject current = evidence == null ? null : evidence.optJSONObject("current"), target = evidence == null ? null : evidence.optJSONObject("target");
+        String app = current == null ? "" : !current.optString("app_label").isBlank() ? current.optString("app_label") : current.optString("app");
+        boolean leaving = Set.of("back", "home", "recents", "notifications", "wait").contains(action);
+        if (!leaving && current != null && (bankingApp(current.optString("app")) || bankingApp(current.optString("app_label"))))
+            return clipped(app) + ": 은행·증권·카드·결제·코인 앱이라 AI가 누르거나 입력하지 않아요. 그 앱은 직접 써 주세요. 다른 앱의 일은 계속 맡길 수 있어요.";
+        if ("open_app".equals(action)) {
+            String named = evidence.optString("resolved_label", evidence.optString("requested_app"));
+            return (named.isBlank() ? "그 앱" : "'" + clipped(named) + "'") + ": 은행·증권·카드·결제·코인 앱이라 AI가 열거나 누르지 않아요. 그 앱은 직접 써 주세요. 다른 앱의 일은 계속 맡길 수 있어요.";
+        }
+        if ("open_url".equals(action)) {
+            String host = BrowserJournal.host(evidence.optString("destination"));
+            return (host.isEmpty() ? "그 주소" : host) + ": 은행·결제·주문·송금·삭제 주소라 자동으로 열지 않았어요. 필요하면 직접 열어 주세요.";
+        }
+        if (evidence != null && evidence.optBoolean("input_sensitive")) return CREDENTIAL_MESSAGE;
+        String label = target == null ? "" : target.optString("label").isBlank() ? target.optString("field_label") : target.optString("label");
+        String named = (label.isBlank() ? "그 항목" : "'" + clipped(label) + "'") + (app.isBlank() ? "" : "(" + clipped(app) + ")");
+        if (DELETION_WORD.matcher(label).find())
+            return named + ": 지우는 동작인데 지우라는 말이 없었거나 전체·계정·초기화라 자동으로 하지 않았어요. 지울 것을 말해 주면 그것만 지워요. 계정 탈퇴·전체 삭제·초기화는 직접 해 주세요.";
+        return named + ": 결제·구매·송금·구독처럼 돈이 드는 동작이라 자동으로 누르지 않았어요. 그 직전까지 했으니 필요하면 직접 눌러 주세요.";
+    }
+    private static String clipped(String text) {
+        String plain = text == null ? "" : text.replaceAll("\\s+", " ").strip();
+        return plain.length() <= 40 ? plain : plain.substring(0, 39) + "…";
     }
 
     public static void phoneCompletion(String goal, String answer, JSONObject screen, int actions) throws PhoneAgent.CompletionPending {
@@ -626,8 +744,11 @@ public final class AutomationGate {
      * that it could not confirm. An opened app proves only the opening: "카톡으로 엄마한테 보내 줘" needs the message on screen.
      */
     public static void phoneCompletion(String goal, String answer, JSONObject screen, int actions, String opened) throws PhoneAgent.CompletionPending {
-        if (goal == null || goal.length() > 4000 || answer == null || answer.length() > 4000) throw new IllegalStateException("완료 확인 문맥이 너무 길거나 없어요.");
-        if (PhoneTools.claimsNoSuccess(answer)) return;
+        // A long goal or report is read in part (PhoneDecisionEvidence.completion keeps 4,000 characters of each), never a
+        // failure after the work was done.
+        if (goal == null) goal = "";
+        if (answer == null || answer.isBlank()) throw new PhoneAgent.CompletionPending("폰 작업 결과를 받지 못해 화면을 다시 확인해요. 수행한 동작은 반복하지 않아요.");
+        if (PhoneTools.claimsNoSuccess(answer.length() > 8000 ? answer.substring(0, 4000) + "\n" + answer.substring(answer.length() - 4000) : answer)) return;
         if (opened != null && !opened.isBlank() && !asksForAction(goal) && screen != null && screen.optBoolean("ok") && opened.equals(screen.optString("app"))) return;
         if (!PhoneDecisionRisk.completionEvidence(PhoneDecisionEvidence.completion(goal, answer, screen, actions)))
             throw new PhoneAgent.CompletionPending("현재 폰 화면에서 완료 근거를 다시 확인해요. 수행한 동작은 반복하지 않아요.");

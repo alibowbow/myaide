@@ -776,7 +776,8 @@ public final class Triggers {
         // A send is never done by itself: it becomes a draft the user sends.
         a = safe(a, words);
         if (a == null) return new Draft(c, null, ONCE, "그때 뭘 할지 못 알아들었어. ‘알려 줘’, ‘지도 열어 줘’처럼 말해 줘.");
-        if (JOB.equals(a.kind()) && (AutomationGate.requestsForbidden(a.target()) || AutomationGate.requestsForbidden(words))) return new Draft(c, a, ONCE, "결제·송금·삭제 같은 일은 걸어 둘 수 없어. 그건 직접 해 줘.");
+        // Money, an account or a wipe is never set; a deletion of what the words name ("스팸 문자 오면 지워 줘") is, and the gate judges each control when it runs.
+        if (JOB.equals(a.kind()) && (AutomationGate.requestsForbiddenStep(a.target()) || AutomationGate.requestsForbiddenStep(words))) return new Draft(c, a, ONCE, "결제·송금, 계정 탈퇴·전체 삭제·초기화 같은 일은 걸어 둘 수 없어. 그건 직접 해 줘.");
         if (JOB.equals(a.kind()) && "phone_job".equals(a.tool()) && !a.app().isEmpty() && AutomationGate.bankingApp(a.app())) return new Draft(c, a, ONCE, "은행·카드·증권 앱은 내가 조작하지 않아. 그건 직접 해 줘.");
         String mode = !words.isEmpty() || every == null ? mode(words + " " + s(when)) : every ? EVERY : ONCE;
         return new Draft(c, a, mode, "");

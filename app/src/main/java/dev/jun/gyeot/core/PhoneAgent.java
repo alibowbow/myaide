@@ -8,7 +8,17 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /** Sequential, cancellable Responses tool loop. Screen/tool context exists only inside one run, never on disk. */
 public final class PhoneAgent {
-    public static final int MAX_STEPS = 32, MAX_CONTEXT = 400_000;
+    /**
+     * No cap on steps or time (준: "쓸데 없는 제한이 너무 많아"): PhoneProgress stops a job that goes round in place or reaches no new
+     * screen for a long stretch, and says where and why. MAX_CONTEXT is the model input's budget: past it the older screens are
+     * shrunk (compact), never the job stopped. A longer request than MAX_REQUEST is cut, never refused.
+     */
+    public static final int MAX_CONTEXT = 400_000, MAX_REQUEST = 100_000;
+    /** The request as the phone agent takes it: cut to MAX_REQUEST characters, never refused for its length. */
+    public static String clip(String request) {
+        String text = request == null ? "" : request;
+        return text.length() <= MAX_REQUEST ? text : text.substring(0, MAX_REQUEST);
+    }
     @FunctionalInterface public interface Model extends AutoCloseable {
         Reply respond(JSONArray input) throws Exception;
         default boolean prefetchScreen() { return false; }
@@ -158,23 +168,26 @@ public final class PhoneAgent {
         return run(request, model, tools, guard, observeFirst, (goal, answer, screen, actions) -> {});
     }
     public String run(String request, Model model, Tools tools, Runnable guard, boolean observeFirst, Completion completion) throws Exception {
-        if (request == null || request.isBlank() || request.length() > 4000) throw new IllegalArgumentException("폰 조작 요청을 4,000자 이내로 적어 주세요.");
+        if (request == null || request.isBlank()) throw new IllegalArgumentException("폰 조작 요청이 비어 있어요. 할 일을 말해 주세요.");
+        request = clip(request);
         JSONArray input = new JSONArray(conversation.toString());
         input.put(obj("role", "user", "content", request));
         Set<String> executed = new HashSet<>(), acceptedEffects = new HashSet<>();
         boolean needsScreen = false, completionObservationOnly = false;
         JSONObject latestScreen = null; int acceptedActions = 0, completionReads = 0;
+        PhoneProgress progress = new PhoneProgress();
         try {
             if (observeFirst) {
                 guard.run(); JSONObject screen = tools.run("phone_screen", obj()); guard.run();
                 if (!validScreen(screen)) throw new IllegalStateException("최초 폰 화면을 확인하지 못했어요. 앱을 연 뒤 다시 요청해 주세요.");
                 latestScreen = new JSONObject(screen.toString());
                 input.put(obj("type", OBSERVATION, "screen", latestScreen));
+                progress.look(latestScreen);
             }
-            for (int step = 0; step < MAX_STEPS; step++) {
+            while (true) {
                 guard.run();
                 PhoneVisualEvidence.trim(input);
-                if (PhoneVisualEvidence.textSize(input) > MAX_CONTEXT) throw new IllegalStateException("폰 화면 정보가 너무 많아 멈췄어요. 남은 작업을 짧게 다시 요청해 주세요.");
+                compact(input, MAX_CONTEXT);
                 Reply reply = model.respond(input);
                 guard.run();
                 JSONArray calls = arr();
@@ -219,6 +232,7 @@ public final class PhoneAgent {
                     input.put(obj("type", "function_call_output", "call_id", id, "output", obj("ok", false, "action_executed", false,
                         "execution_status", "not_dispatched", "retryable", false,
                         "error", "이미 실행한 동작이라 반복하지 않았어요. 현재 화면으로 결과를 확인하고 새 단계만 진행하세요.").toString()));
+                    if (progress.step(args.optString("action"), effect, null, true) == PhoneProgress.Verdict.STOP) throw new IllegalStateException(progress.stopped());
                     continue;
                 }
                 guard.run();
@@ -239,13 +253,54 @@ public final class PhoneAgent {
                 if ("phone_action".equals(name) && validScreen(screenAfter)) { needsScreen = false; latestScreen = screenAfter; }
                 if ("phone_screen".equals(name) && validScreen(result)) { needsScreen = false; latestScreen = result; }
                 input.put(obj("type", "function_call_output", "call_id", id, "output", result.toString()));
+                // Going round in place: told once to change course, then stopped with where and why (never a step count).
+                PhoneProgress.Verdict verdict = "phone_action".equals(name)
+                    ? progress.step(args.optString("action"), effect != null ? effect : args.optString("action") + "|" + args.optString("element"),
+                        validScreen(screenAfter) ? screenAfter : null, !result.optBoolean("ok"))
+                    : progress.read("phone_screen".equals(name) && validScreen(result) ? result : null);
+                if (verdict == PhoneProgress.Verdict.STOP) throw new IllegalStateException(progress.stopped());
+                if (verdict == PhoneProgress.Verdict.WARN) input.put(obj("role", "user", "content", progress.nudge()));
             }
-            throw new IllegalStateException("폰 조작이 32단계를 넘어 멈췄어요. 화면을 확인하고 남은 작업을 다시 요청해 주세요.");
         } catch (Exception failure) {
             // Never continue an interrupted, ambiguous or cancelled action automatically.
             while (conversation.length() > 0) conversation.remove(0);
             throw failure;
         }
+    }
+    /** Screens kept whole however long a job runs: the newest ones; older ones are shrunk when the input outgrows its budget. */
+    static final int WHOLE_SCREENS = 4;
+    /**
+     * A long job's older screens shrunk to their outcome (ok, error, app), newest WHOLE_SCREENS kept whole, so the model's input
+     * stays within budget however many steps it takes, instead of stopping the job (the AI browser lets its old steps go too).
+     * Every call keeps its output, so the conversation stays well formed.
+     */
+    static void compact(JSONArray input, int budget) {
+        if (PhoneVisualEvidence.textSize(input) <= budget) return;
+        for (int whole = WHOLE_SCREENS; whole >= 1; whole--) {
+            int kept = 0;
+            for (int i = input.length() - 1; i >= 0; i--) {
+                JSONObject item = input.optJSONObject(i);
+                if (item == null) continue;
+                boolean local = OBSERVATION.equals(item.optString("type")), output = "function_call_output".equals(item.optString("type"));
+                if (!local && !output) continue;
+                JSONObject result = local ? item.optJSONObject("screen") : PhoneVisualEvidence.parseOutput(item);
+                if (result == null || result.optBoolean("trimmed")) continue;
+                boolean screen = result.has("elements") || result.optJSONObject("screen_after") != null;
+                if (!screen) continue;
+                if (kept++ < whole) continue;
+                JSONObject brief = brief(result);
+                if (local) put(item, "screen", brief); else put(item, "output", brief.toString());
+            }
+            if (PhoneVisualEvidence.textSize(input) <= budget) return;
+        }
+    }
+    private static JSONObject brief(JSONObject result) {
+        JSONObject out = obj("trimmed", true, "note", "오래된 화면이라 줄였어요. 지금 화면은 최근 관찰을 보세요.");
+        for (String key : new String[]{"ok", "error", "error_code", "action_executed", "execution_status", "retryable", "snapshot_id", "app", "app_label"})
+            if (result.has(key)) put(out, key, result.opt(key));
+        JSONObject after = result.optJSONObject("screen_after");
+        if (after != null) put(out, "screen_after", brief(after));
+        return out;
     }
     /** Identity of a device effect for replay refusal: action, app and the observed control label, never a snapshot id. */
     static String effectKey(JSONObject args, JSONObject screen) {

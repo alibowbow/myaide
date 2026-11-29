@@ -13,7 +13,9 @@ public final class WorkRoomPool {
     private final ThreadPoolExecutor executor;
     private final IdentityHashMap<Object, Task> tasks = new IdentityHashMap<>();
 
-    public WorkRoomPool() { this(3, 9); }
+    /** Three rooms at once; the rest wait their turn. WAITING is only a memory ceiling, far past ordinary use (it was 9: a twelfth request was refused). */
+    public static final int WORKERS = 3, WAITING = 200, CEILING = WORKERS + WAITING;
+    public WorkRoomPool() { this(WORKERS, WAITING); }
 
     public WorkRoomPool(int workers, int waiting) {
         AtomicInteger names = new AtomicInteger();

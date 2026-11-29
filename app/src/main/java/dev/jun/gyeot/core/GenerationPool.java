@@ -5,7 +5,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Bounded shared capacity for independent image/video requests. Ordinary chat has its own executor. */
 public final class GenerationPool extends ThreadPoolExecutor {
-    public static final int PARALLEL = 3, WAITING = 9;
+    /** Three at once; the rest wait their turn. WAITING is only a memory ceiling, far past ordinary use (it was 9: a twelfth request was refused). */
+    public static final int PARALLEL = 3, WAITING = 200, CEILING = PARALLEL + WAITING;
     public GenerationPool() {
         super(PARALLEL, PARALLEL, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(WAITING), r -> {
             Thread thread = new Thread(r, "gyeot-generation"); thread.setDaemon(true); return thread;

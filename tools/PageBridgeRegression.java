@@ -205,13 +205,23 @@ final class PageBridgeRegression {
         check(PageBridge.toolRefusal("navigate", new JSONObject().put("destination", "집")) == null, "a route");
         check(PageBridge.toolRefusal("play", new JSONObject().put("query", "아이유 좋은날")) == null, "a song");
         check(PageBridge.toolRefusal("weather", new JSONObject()) == null, "the weather");
-        check(PageBridge.toolRefusal("open_url", new JSONObject().put("url", "http://x.com")).contains("https"), "only https");
+        // http opens like https (the AI browser opens both); a script address, a look-alike or an installer link does not.
+        check(PageBridge.toolRefusal("open_url", new JSONObject().put("url", "http://x.com")) == null, "an http page opens");
+        check(PageBridge.toolRefusal("open_url", new JSONObject().put("url", "https://x.com/news")) == null, "an https page opens");
         check(PageBridge.toolRefusal("open_url", new JSONObject().put("url", "javascript:alert(1)")) != null, "no script address");
+        check(PageBridge.toolRefusal("open_url", new JSONObject().put("url", "https://upbit.com.offer.example/")).contains("사칭"), "no look-alike");
+        check(PageBridge.toolRefusal("open_url", new JSONObject().put("url", "http://example.org/app.apk")).contains("설치 파일"), "no installer link");
         check(PageBridge.toolRefusal("message", new JSONObject().put("who", "엄마").put("text", "곧 도착")) == null, "a text written ready (a draft)");
-        // Never words for money, a purchase or a deletion in any argument; plain values only.
-        check(PageBridge.toolRefusal("message", new JSONObject().put("text", "엄마한테 10만원 송금해")).contains("결제"), "a draft that asks for a transfer");
-        check(PageBridge.toolRefusal("search", new JSONObject().put("query", "쿠팡에서 휴지 주문해")) != null, "an order");
-        check(PageBridge.toolRefusal("memo", new JSONObject().put("text", "내 비밀번호 0000")) != null, "a password in a memo");
+        // A draft the user sends themselves and a read only mention what their words say: never a reason to refuse them.
+        check(PageBridge.toolRefusal("message", new JSONObject().put("text", "엄마한테 10만원 송금해 놨어")) == null, "a draft that mentions a transfer");
+        check(PageBridge.toolRefusal("email", new JSONObject().put("to", "a@example.com").put("text", "결제 영수증 보내 드려요")) == null, "a mail that mentions a payment");
+        check(PageBridge.toolRefusal("memo", new JSONObject().put("text", "공유기 비밀번호 바꾸기, 사진 삭제해 둘 것")) == null, "a memo that mentions a password and a deletion");
+        check(PageBridge.toolRefusal("share", new JSONObject().put("text", "이체 내역 정리했어요")) == null, "a share draft");
+        check(PageBridge.toolRefusal("search", new JSONObject().put("query", "쿠팡에서 휴지 주문해")) == null, "a search only searches");
+        // What acts later by itself (a schedule, a trigger) never takes words for money, a purchase or a deletion: a page is not the user.
+        check(PageBridge.toolRefusal("schedule_job", new JSONObject().put("request", "매일 엄마한테 1만원 송금해").put("time", "07:30")).contains("결제"), "a schedule that pays");
+        check(PageBridge.toolRefusal("schedule_job", new JSONObject().put("request", "매일 스팸 문자 지워").put("time", "07:30")) != null, "a schedule that deletes for a page");
+        check(PageBridge.toolRefusal("when_event", new JSONObject().put("when", "집에 도착하면").put("then", "tell").put("what", "쿠팡에서 결제해")) != null, "a trigger that pays");
         check(PageBridge.toolRefusal("open_app", new JSONObject().put("app", new JSONObject().put("x", 1))).contains("글자"), "nested values");
         check(PageBridge.toolRefusal("memo", new JSONObject().put("text", "가".repeat(3000))).contains("길어요"), "args too long");
         // when_event: only made, and only a tell, an app, a route, a song or a draft when it fires.

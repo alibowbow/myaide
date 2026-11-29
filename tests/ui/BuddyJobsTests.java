@@ -99,7 +99,12 @@ public class BuddyJobsTests {
     @Test public void theGuardsComeFirstAndARefusalSaysTheWayThrough() throws Exception {
         // A payment the user asked for, a banking app: never handed to the phone agent (AutomationGate's own lines).
         BuddyVoice.Outcome pay = BuddyActs.run(app, act("{\"tool\":\"phone_job\",\"request\":\"쿠팡에서 결제하기\",\"app\":\"쿠팡\"}"), "쿠팡에서 결제해 줘", false);
-        assertTrue(pay.missed()); assertTrue(pay.say(), pay.say().contains("결제·송금·삭제"));
+        assertTrue(pay.missed()); assertTrue(pay.say(), pay.say().contains("결제·송금"));
+        // Everything at once, an account or a reset: never handed over, as money is not.
+        for (String[] wipe : new String[][]{{"문자 전체 삭제", "문자 전체 삭제해 줘"}, {"카카오톡 탈퇴", "카톡 탈퇴해 줘"}, {"공장 초기화", "폰 공장 초기화해 줘"}}) {
+            BuddyVoice.Outcome o = BuddyActs.run(app, act("{\"tool\":\"phone_job\",\"request\":\"" + wipe[0] + "\",\"app\":\"메시지\"}"), wipe[1], false);
+            assertTrue(wipe[1], o.missed()); assertTrue(o.say(), o.say().contains("전체 삭제"));
+        }
         BuddyVoice.Outcome bank = BuddyActs.run(app, act("{\"tool\":\"phone_job\",\"request\":\"잔액 보기\",\"app\":\"KB국민은행\"}"), "국민은행 앱에서 잔액 봐 줘", false);
         assertTrue(bank.missed()); assertTrue(bank.say(), bank.say().contains("은행"));
         BuddyVoice.Outcome bankSite = BuddyActs.run(app, act("{\"tool\":\"web_job\",\"request\":\"잔액 조회\",\"url\":\"obank.kbstar.com\"}"), "국민은행 사이트에서 잔액 조회해 줘", false);
@@ -107,10 +112,31 @@ public class BuddyJobsTests {
         assertTrue("nothing was handed over", engines.calls.isEmpty());
         assertTrue("and nothing shows", BuddyJobs.shown(System.currentTimeMillis()).isEmpty());
 
-        // One phone job at a time (one screen): the second is told what runs and how to stop it.
+        // A deletion the user asked for is handed over (the gate lets only its delete controls run), on the phone and the web.
+        assertFalse(BuddyActs.run(app, act("{\"tool\":\"phone_job\",\"request\":\"스팸 문자 삭제\",\"app\":\"메시지\"}"), "스팸 문자 지워 줘", false).missed());
+        assertEquals("phone|스팸 문자 삭제|메시지|스팸 문자 지워 줘", engines.calls.get(0));
+        assertFalse(BuddyActs.run(app, act("{\"tool\":\"web_job\",\"request\":\"내 댓글 삭제\",\"url\":\"youtube.com\"}"), "유튜브 내 댓글 삭제해 줘", false).missed());
+        assertFalse("필터 초기화 is no wipe", BuddyActs.run(app, act("{\"tool\":\"web_job\",\"request\":\"필터 초기화\",\"url\":\"coupang.com\"}"), "필터 초기화해 줘", false).missed());
+        engines.calls.clear(); BuddyJobs.clear();
+
+        // One phone job at a time (one screen): the second waits its turn, is told so, and starts by itself when the first ends.
         assertFalse(BuddyActs.run(app, act("{\"tool\":\"phone_job\",\"request\":\"지난번 메뉴 다시 담기\",\"app\":\"배민\"}"), "배민에서 지난번 메뉴 다시 담아 줘", false).missed());
+        BuddyJobs.Job first = BuddyJobs.latestRunning();
         BuddyVoice.Outcome second = BuddyActs.run(app, act("{\"tool\":\"phone_job\",\"request\":\"공지 읽기\",\"app\":\"카카오톡\"}"), "카톡 공지 읽어 줘", false);
-        assertTrue(second.missed()); assertTrue(second.say(), second.say().contains("‘배민 담는 중’") && second.say().contains("하던 거 멈춰"));
+        assertFalse("waits, not refused", second.missed()); assertTrue(second.say(), second.say().contains("‘배민 담는 중’") && second.say().contains("끝나면"));
+        assertEquals("only the first is on the screen", 1, engines.calls.size());
+        BuddyJobs.Job waiting = BuddyJobs.latestRunning();
+        assertNotSame(first, waiting); assertTrue(waiting.stoppable()); assertTrue(waiting.last(), waiting.last().contains("기다리"));
+        BuddyJobs.end(first, BuddyJobs.State.DONE, "담았어요", System.currentTimeMillis());
+        for (long until = System.currentTimeMillis() + 5000; engines.calls.size() < 2 && System.currentTimeMillis() < until; ) Thread.sleep(20);
+        assertEquals("the second starts when the first ends", "phone|공지 읽기|카카오톡|카톡 공지 읽어 줘", engines.calls.get(1));
+        // A waiting job can be stopped from its line: it leaves the line and never starts.
+        BuddyActs.run(app, act("{\"tool\":\"phone_job\",\"request\":\"사진 정리\",\"app\":\"갤러리\"}"), "갤러리 사진 정리해 줘", false);
+        BuddyJobs.Job third = BuddyJobs.latestRunning();
+        assertTrue(BuddyJobs.stop(third.id)); assertEquals(BuddyJobs.State.STOPPED, third.state());
+        BuddyJobs.end(waiting, BuddyJobs.State.DONE, "읽었어요", System.currentTimeMillis());
+        Thread.sleep(300);
+        assertEquals("a stopped waiting job never starts", 2, engines.calls.size());
 
         // An engine that would not take it: no job left on the line, why said, its one tap kept (퍼레가 못 한 일).
         BuddyJobs.clear();

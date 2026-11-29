@@ -144,6 +144,13 @@ final class TriggersRegression {
         same(Triggers.JOB, cart.then().kind(), "a job"); same("phone_job", cart.then().tool(), "on the phone"); same("배민", cart.then().app(), "in 배민");
         Triggers.Draft pay = read("집에 도착하면 쿠팡에서 결제해 줘");
         check(!pay.why().isEmpty() && pay.why().contains("결제"), "a payment is never set: " + pay.why());
+        // A deletion the words name is set (the gate judges each control when it runs); everything at once, an account or a reset is not.
+        Triggers.Draft spam = Triggers.read("스팸 문자 오면", "phone_job", "스팸 문자 삭제", "", "", null, "스팸 문자 오면 지워 줘");
+        check(spam.why().isEmpty() && spam.then() != null && Triggers.JOB.equals(spam.then().kind()), "a requested deletion is set: " + spam.why());
+        Triggers.Draft wipe = Triggers.read("집에 도착하면", "phone_job", "문자 전체 삭제", "", "", null, "집에 도착하면 문자 전체 삭제해 줘");
+        check(!wipe.why().isEmpty() && wipe.why().contains("전체 삭제"), "everything at once is never set: " + wipe.why());
+        Triggers.Draft leave = Triggers.read("퇴근하면", "phone_job", "카톡 탈퇴", "", "", null, "퇴근하면 카톡 탈퇴해 줘");
+        check(!leave.why().isEmpty(), "leaving a service is never set: " + leave.why());
         Triggers.Draft bank = Triggers.read("집에 도착하면", "phone_job", "잔액 확인", "", "", null, "집에 도착하면 국민은행 앱에서 잔액 확인해 줘");
         check(bank.why().isEmpty() || bank.why().contains("은행"), "a bank app's job: " + bank.why());
         Triggers.Draft bankApp = Triggers.read("집에 도착하면", "phone_job", "국민은행에서 잔액 보기", "", "", null, "");

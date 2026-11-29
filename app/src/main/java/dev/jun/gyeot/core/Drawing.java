@@ -97,6 +97,14 @@ public final class Drawing {
         return result;
     }
 
+    // What a photo shows as words or data, which an edit changes as text: a table and its cells, text, numbers, a document, code.
+    private static final Pattern CONTENT = Pattern.compile("(?is).*(표|내용|텍스트|글자|글씨|문구|문장|글을|글\\s|숫자|수치|데이터|코드|문서|엑셀|스프레드\\s*시트|시트|오타|맞춤법|번역|계산|칸|항목|목록|일정|답안?|풀이|해설|공식|수식|영수증|명세|text|table|numbers?|typos?|spreadsheet|document|code|data).*");
+    // How the picture itself looks: its light, colors, background, a face, a style, a crop.
+    private static final Pattern LOOK = Pattern.compile("(?is).*(밝게|어둡게|밝기|색감|색깔|색상|색을|색\\s|배경|톤|보정|필터|스타일|화풍|그림체|얼굴|머리|눈|옷|하늘|크기를|자르|크롭|흐리게|선명|노이즈|워터마크|합성|누끼|지워|지우|없애|빼\\s*줘|brighter|darker|background|colou?rs?|style|face|crop|blur|sharpen|remove|erase).*");
+    /** A request to change what a photo says (a table's contents, its text), not how it looks: a text task, never a picture edit. */
+    static boolean contentEdit(String command) {
+        return command != null && CONTENT.matcher(command).matches() && !LOOK.matcher(command).matches();
+    }
     /**
      * Clear image commands bypass the text model, so a stale capability refusal cannot prevent rendering. Other requests
      * keep their normal AI/tools path. Messages and attachments are the stored conversation BEFORE the new user turn.
@@ -143,6 +151,9 @@ public final class Drawing {
         boolean recentImage = previousPicture || earlierPhoto;
         String previous = formPrompt("", messages);
         boolean continuation = continuation(latest), again = retrying && (recentImage || imageCommand(previous));
+        // "이 사진 속 표 내용 고쳐서 넣어 줘", "사진에 있는 글 오타 고쳐 줘": the words of a photo's contents (a table, its text, numbers,
+        // a document) edited as text, not the picture. Only a look of the picture itself (밝게, 배경, 색, 얼굴 …) is a picture edit.
+        if (!draw && !again && contentEdit(command)) return null;
         if (!draw && !again && !((reference || recentImage) && editing)) return null;
         boolean edit = reference || recentImage && (editing || continuation || command.matches("(?is).*(이\\s*(그림|사진|이미지)|방금|직전|이전|same|this|that).*"));
         String prompt = latest;

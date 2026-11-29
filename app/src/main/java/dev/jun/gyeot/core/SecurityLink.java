@@ -27,6 +27,18 @@ public final class SecurityLink {
         return match.find() ? match.group().replaceAll("[)\\]}>.,]+$", "") : "";
     }
 
+    /**
+     * Why a web address is not opened on the user's behalf (퍼레's open_url, a page's tool), as the thing it is ("사칭이 의심되는
+     * 주소(…)", "앱 설치 파일 링크"), or "" when it may be. Only the essential guards: a look-alike or hidden destination
+     * (BLOCK) and an app installer. http is opened like https, as the AI browser opens it.
+     */
+    public static String openRefusal(String url) {
+        Result r = inspect(url == null ? "" : url.strip(), "");
+        if (r.verdict() == Verdict.INVALID) return "형식을 알 수 없는 주소";
+        if (r.block()) return "사칭이 의심되는 주소(" + (r.host().isEmpty() ? "" : r.host() + ": ") + r.reason().replaceAll("[.。]$", "") + ")";
+        try { if (PhoneRisk.installer(new URI(url.strip()).getPath())) return "앱 설치 파일 링크"; } catch (Exception unreadable) { return "형식을 알 수 없는 주소"; }
+        return "";
+    }
     public static Result inspect(String raw, String context) {
         try {
             URI uri = new URI(raw);
