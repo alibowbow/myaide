@@ -25,6 +25,10 @@ import static dev.jun.gyeot.core.Jsons.*;
  * transfer, deletion, password or banking app). Here, on top: a step on a payment or deletion control is kept as a stop
  * ("‘결제하기’는 직접 눌러 주세요"), a banking app's steps are not kept at all, and a run nobody is watching (a 조건 알림, a
  * 예약 작업) asks before it sends, posts or calls (asks).
+ *
+ * <p>Routes: a voice phone task that was seen to work is kept as a learned macro (generalize), its typed text a blank when
+ * the user said it with the app's name ("네이버 지도에서 근처 … 찾아 줘"), and the same kind of words find it again (route)
+ * with their own words in the blank (fill), so the next one goes with no AI turn. A recorded macro is never replaced by one.
  */
 public final class Macros {
     private Macros() {}
@@ -36,6 +40,8 @@ public final class Macros {
     static final Set<String> TARGETED = Set.of(TAP, LONG, TYPE);
     /** The voice assistant's function, and 퍼레's tool. */
     public static final String FUNCTION = "run_macro", TOOL = "macro";
+    /** A learned route's kind; the blank its words fill (in a step's text, a phrase, a slot target's text); a slot target's pick. */
+    public static final String LEARNED = "learned", BLANK = "{q}", SLOT = "slot";
     /** A name as shown (longer ones are cut). */
     public static final int NAME = 30;
 
@@ -44,12 +50,17 @@ public final class Macros {
      * siblings, bounds and the screen's size then, whether it is a field, and host: the clickable row that took the click when
      * what was recorded is the label inside it (null when the control is itself labeled).
      */
-    public record Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host) {
+    public record Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host, String pick) {
         public Target {
-            vid = s(vid); text = clip(text, 120); desc = clip(desc, 120); hint = clip(hint, 120); cls = s(cls); role = s(role);
+            vid = s(vid); text = clip(text, 120); desc = clip(desc, 120); hint = clip(hint, 120); cls = s(cls); role = s(role); pick = s(pick);
             box = box == null || box.length != 4 ? new int[4] : box; screen = screen == null || screen.length != 2 ? new int[2] : screen;
             if (edit) text = "";
         }
+        public Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host) {
+            this(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, "");
+        }
+        /** A learned route's result row: the item whose words hold its blank's (SLOT; its text is the blank, or the words that fill it). */
+        public boolean slot() { return SLOT.equals(pick); }
         /** What a person calls it: its text, description or hint, else its host's ("" for an unlabeled one). */
         public String label() {
             for (String v : new String[]{text, desc, hint}) if (!v.isEmpty() && !v.equals("[비밀번호]")) return v;
@@ -63,12 +74,13 @@ public final class Macros {
             if (idx >= 0) put(o, "idx", idx);
             if (edit) put(o, "edit", true);
             if (host != null) put(o, "host", host.json());
+            if (!pick.isEmpty()) put(o, "pick", pick);
             return o;
         }
         public static Target of(JSONObject o) {
             if (o == null) return null;
             return new Target(o.optString("vid"), o.optString("text"), o.optString("desc"), o.optString("hint"), o.optString("cls"), o.optString("role"),
-                o.optInt("idx", -1), ints(o.optJSONArray("box"), 4), ints(o.optJSONArray("screen"), 2), o.optBoolean("edit"), of(o.optJSONObject("host")));
+                o.optInt("idx", -1), ints(o.optJSONArray("box"), 4), ints(o.optJSONArray("screen"), 2), o.optBoolean("edit"), of(o.optJSONObject("host")), o.optString("pick"));
         }
     }
     /**
@@ -103,18 +115,34 @@ public final class Macros {
             return step;
         }
     }
-    /** A macro: the user's name for it, its steps, when it was made and last ran, how many runs, and how the last run went. */
-    public record Macro(String id, String name, List<Step> steps, long made, long ran, int runs, String last) {
-        public Macro { id = s(id).isEmpty() ? "m" + UUID.randomUUID().toString().replace("-", "").substring(0, 10) : s(id); name = clip(name, NAME); steps = List.copyOf(steps); last = s(last); }
-        public Macro named(String to) { return new Macro(id, to, steps, made, ran, runs, last); }
-        public Macro ranAt(long at, String how) { return new Macro(id, name, steps, made, at, runs + 1, how); }
-        public Macro withSteps(List<Step> to) { return new Macro(id, name, to, made, ran, runs, last); }
+    /**
+     * A macro: the user's name for it, its steps, when it was made and last ran, how many runs, and how the last run went.
+     * kind: "" recorded by the user (or saved from 퍼레's offer), LEARNED from a voice phone task that was seen to work; a
+     * learned one is found by its phrase (the words it was asked with, in key form, BLANK where the words that fill it went)
+     * and runs in app (the package it opens).
+     */
+    public record Macro(String id, String name, List<Step> steps, long made, long ran, int runs, String last, String kind, String phrase, String app) {
+        public Macro { id = s(id).isEmpty() ? "m" + UUID.randomUUID().toString().replace("-", "").substring(0, 10) : s(id); name = clip(name, NAME); steps = List.copyOf(steps); last = s(last); kind = s(kind); phrase = s(phrase); app = s(app); }
+        public Macro(String id, String name, List<Step> steps, long made, long ran, int runs, String last) { this(id, name, steps, made, ran, runs, last, "", "", ""); }
+        public Macro named(String to) { return new Macro(id, to, steps, made, ran, runs, last, kind, phrase, app); }
+        public Macro ranAt(long at, String how) { return new Macro(id, name, steps, made, at, runs + 1, how, kind, phrase, app); }
+        public Macro withSteps(List<Step> to) { return new Macro(id, name, to, made, ran, runs, last, kind, phrase, app); }
+        /** Learned from a voice phone task (kind LEARNED), not recorded by the user. */
+        public boolean learned() { return LEARNED.equals(kind); }
+        /** Has a blank the words that run it fill (a song, a place): it never runs without them. */
+        public boolean slotted() {
+            for (Step step : steps) if (step.text.contains(BLANK) || step.target != null && BLANK.equals(step.target.text)) return true;
+            return false;
+        }
         public JSONObject json() {
             JSONArray list = arr(); for (Step step : steps) list.put(step.json());
             JSONObject o = obj("id", id, "name", name, "steps", list, "made", made);
             if (ran > 0) put(o, "ran", ran);
             if (runs > 0) put(o, "runs", runs);
             if (!last.isEmpty()) put(o, "last", last);
+            if (!kind.isEmpty()) put(o, "kind", kind);
+            if (!phrase.isEmpty()) put(o, "phrase", phrase);
+            if (!app.isEmpty()) put(o, "app", app);
             return o;
         }
         public static Macro of(JSONObject o) {
@@ -122,7 +150,8 @@ public final class Macros {
             List<Step> steps = new ArrayList<>(); JSONArray list = o.optJSONArray("steps");
             for (int i = 0; list != null && i < list.length(); i++) { Step step = Step.of(list.optJSONObject(i)); if (step != null) steps.add(step); }
             if (steps.isEmpty()) return null;
-            return new Macro(o.optString("id"), o.optString("name"), steps, o.optLong("made"), o.optLong("ran"), o.optInt("runs"), o.optString("last"));
+            return new Macro(o.optString("id"), o.optString("name"), steps, o.optLong("made"), o.optLong("ran"), o.optInt("runs"), o.optString("last"),
+                o.optString("kind"), o.optString("phrase"), o.optString("app"));
         }
         /** The apps it opens, by the names they were recorded with ("카카오T"). */
         public List<String> apps() {
@@ -370,6 +399,7 @@ public final class Macros {
      * name). When the label inside a row is gone, the row itself (host) is looked for.
      */
     public static Match find(Target want, JSONArray elements, int[] screen) {
+        if (want != null && want.slot()) return slot(want.text, elements);
         Match best = best(want, elements, screen, false);
         if (best == null && want != null && want.host != null) {
             Match row = best(want.host, elements, screen, true);
@@ -387,6 +417,32 @@ public final class Macros {
             int[] scored = score(want, e, screen);
             if (scored == null) continue;
             if (best == null || scored[0] > best.score) best = new Match(e.optString("id"), scored[0], scored[1] == 2 ? "same" : scored[1] == 1 ? "similar" : "place", ints(e.optJSONArray("bounds"), 4));
+        }
+        return best;
+    }
+    /**
+     * A learned route's result row for the words that fill its blank: the pressable element (not a field) whose text and
+     * description hold the most of those words, at least half of them, the topmost of equals; one marked as an ad
+     * (광고, Sponsored, 스폰서) never. One that shows the words and nothing else (the search box's own line) only when there
+     * is no other. Null while the words are no blank's filling yet.
+     */
+    static Match slot(String filled, JSONArray elements) {
+        if (elements == null || filled == null || filled.isBlank() || filled.contains(BLANK)) return null;
+        List<String> words = new ArrayList<>();
+        for (String w : filled.split("\\s+")) { String k = norm(w); if (!k.isEmpty()) words.add(k); }
+        if (words.isEmpty()) return null;
+        Match best = null; int bestCount = 0, bestTop = Integer.MAX_VALUE; boolean bestBare = true;
+        for (int i = 0; i < elements.length(); i++) {
+            JSONObject e = elements.optJSONObject(i);
+            if (e == null || !e.optString("flags").contains("click") || e.optString("flags").contains("edit") || "input".equals(e.optString("role"))) continue;
+            String label = norm(e.optString("text") + " " + e.optString("desc"));
+            if (label.isEmpty() || label.contains("광고") || label.contains("sponsored") || label.contains("스폰서")) continue;
+            int count = 0; for (String w : words) if (label.contains(w)) count++;
+            if (count == 0 || count * 2 < words.size()) continue;
+            int[] box = ints(e.optJSONArray("bounds"), 4);
+            boolean bare = label.equals(norm(filled));
+            boolean better = best == null || count > bestCount || count == bestCount && (bestBare && !bare || bare == bestBare && box[1] < bestTop);
+            if (better) { best = new Match(e.optString("id"), 40 + count * 10, "slot", box); bestCount = count; bestTop = box[1]; bestBare = bare; }
         }
         return best;
     }
@@ -461,6 +517,13 @@ public final class Macros {
     // ── a run ──
     /** The words the gate reads as the user's for step index (each step its own, so a second tap on "+" is no repeat). */
     public static String goal(Macro m, int index) { return "‘" + m.name + "’ 매크로를 실행해 줘. 녹화한 대로 차례로 눌러 줘 (" + (index + 1) + "단계)"; }
+    /**
+     * The same, when the user's own words just asked for it (a voice phone task a route does): the gate reads those words, as
+     * it reads them when the phone agent does the same steps, with the step's number so a second tap on "+" is no repeat.
+     */
+    public static String goal(Macro m, int index, String words) {
+        return words == null || words.isBlank() ? goal(m, index) : words.strip() + " (‘" + m.name + "’ " + (index + 1) + "단계)";
+    }
     /** How long a step's control is waited for: as long as it took when recorded and a margin, 8 to 45 seconds. */
     public static long patience(Step step) { return Math.min(45_000, Math.max(8_000, step.gap * 3 / 2 + 4_000)); }
     /**
@@ -540,13 +603,15 @@ public final class Macros {
     // ── the words ──
     /** A step in a few words: "‘카카오T’ 열기", "‘주차 정산’ 누르기", "‘차량번호’ 칸에 ‘12가3456’ 입력", "아래로 넘기기". */
     public static String what(Step step) {
+        if (step.target != null && step.target.slot()) return BLANK.equals(step.target.text) ? "빈칸 말에 맞는 항목 누르기" : "‘" + cut(step.target.text, 20) + "’에 맞는 항목 누르기";
         String label = step.target == null ? "" : cut(step.target.label(), 20);
         String named = label.isEmpty() ? "이름 없는 버튼" : "‘" + label + "’";
         return switch (step.kind) {
             case OPEN -> "‘" + (step.text.isEmpty() ? step.app : cut(step.text, 20)) + "’ 열기";
             case TAP -> named + (step.stop ? " 앞에서 멈춤" : " 누르기");
             case LONG -> named + (step.stop ? " 앞에서 멈춤" : " 길게 누르기");
-            case TYPE -> step.secret ? (label.isEmpty() ? "비밀번호 칸" : named + " 칸") + " · 직접 입력" : (label.isEmpty() ? "글" : named + " 칸에") + " ‘" + cut(step.text, 16) + "’ 입력";
+            case TYPE -> step.secret ? (label.isEmpty() ? "비밀번호 칸" : named + " 칸") + " · 직접 입력"
+                : (label.isEmpty() ? "글" : named + " 칸에") + (BLANK.equals(step.text) ? " 빈칸 말" : " ‘" + cut(step.text, 16) + "’") + " 입력";
             case SCROLL -> "up".equals(step.dir) ? "위로 넘기기" : "아래로 넘기기";
             case BACK -> "뒤로";
             case HOME -> "홈으로";
@@ -579,7 +644,7 @@ public final class Macros {
     }
     /** "6단계 · 카카오T · 3번 실행" for a row. */
     public static String summary(Macro m) {
-        StringBuilder out = new StringBuilder(m.steps.size() + "단계");
+        StringBuilder out = new StringBuilder((m.learned() ? "배움 · " : "") + m.steps.size() + "단계");
         List<String> apps = m.apps();
         if (!apps.isEmpty()) out.append(" · ").append(String.join(", ", apps.subList(0, Math.min(2, apps.size())))).append(apps.size() > 2 ? " 외" : "");
         if (m.runs > 0) out.append(" · ").append(m.runs).append("번 실행");
@@ -605,8 +670,10 @@ public final class Macros {
      * arguments, the reading it named its element in, and what it answered) made a step. Null when it holds a step a macro
      * does not do the same way (a web address, a coordinate tap, a wait alone is skipped), or fewer than two steps.
      */
-    public static List<Step> learned(List<JSONObject[]> done) {
-        List<Step> out = new ArrayList<>();
+    public static List<Step> learned(List<JSONObject[]> done) { return learned(List.of(), done); }
+    /** As above, after steps a route already did in the same task (its filled steps up to where it handed over). */
+    public static List<Step> learned(List<Step> already, List<JSONObject[]> done) {
+        List<Step> out = new ArrayList<>(already == null ? List.of() : already);
         for (JSONObject[] d : done) {
             JSONObject args = d[0], before = d.length > 1 ? d[1] : null, value = d.length > 2 ? d[2] : null;
             if (args == null) return null;
@@ -647,8 +714,146 @@ public final class Macros {
 
     // ── the voice assistant's function ──
     public static JSONObject declaration() {
-        return obj("name", FUNCTION, "description", "Run one of the user's saved phone macros (steps they recorded by hand, 매크로) by its name, e.g. 출근 체크. It replays them through phone control with no AI; payments, transfers, deletion and passwords are never done. Omit name to list them.",
-            "parameters", obj("type", "OBJECT", "properties", obj("name", obj("type", "STRING", "description", "The macro's name as the user said it"))));
+        return obj("name", FUNCTION, "description", "Run one of the user's saved phone macros (steps they recorded by hand, 매크로, or routes learned from earlier phone tasks) by its name, e.g. 출근 체크. "
+            + "It replays them through phone control with no AI and answers when the run ends, with how it went; payments, transfers, deletion and passwords are never done. Omit name to list them.",
+            "parameters", obj("type", "OBJECT", "properties", obj("name", obj("type", "STRING", "description", "The macro's name as the user said it"),
+                "text", obj("type", "STRING", "description", "Only for a macro with a blank: the words that fill it (a song, a place, a search), as the user said them"))));
+    }
+
+    // ── learned routes: the same kind of words done again in one go ──
+    /** A macro the words ask for, and the words that fill its blank ("" when it has none). */
+    public record Route(Macro macro, String q) {}
+    /**
+     * The saved macro or learned route a voice phone task's words ask for, or null. A macro by its name first (named, one
+     * with no blank). Then a learned route whose phrase the words are, with the words in its blank's place as its filling:
+     * text (the exact text to type, from the voice's call) when it is those words, else the words as said. The longest
+     * phrase wins. A route named for another app (app: the call's app, a package or a player's name) is not one; nor is a
+     * blank with nothing in it.
+     */
+    public static Route route(List<Macro> list, String said, String text, String app) {
+        if (list == null || list.isEmpty() || said == null || said.isBlank()) return null;
+        Macro named = named(list, said);
+        if (named != null && !named.slotted()) return new Route(named, "");
+        String full = key(said); int call = called(full); String asked = full.substring(call);
+        Route best = null; int longest = -1;
+        for (Macro m : list) {
+            if (!m.learned() || m.phrase.isEmpty() || !sameApp(app, m.app)) continue;
+            int hole = m.phrase.indexOf(BLANK);
+            String q;
+            if (hole < 0) { if (!m.phrase.equals(asked)) continue; q = ""; }
+            else {
+                String pre = m.phrase.substring(0, hole), post = m.phrase.substring(hole + BLANK.length());
+                if (asked.length() <= pre.length() + post.length() || !asked.startsWith(pre) || !asked.endsWith(post)) continue;
+                String filling = asked.substring(pre.length(), asked.length() - post.length());
+                q = !s(text).isEmpty() && key(text).equals(filling) ? s(text) : original(said, call + pre.length(), call + asked.length() - post.length());
+                if (q.isEmpty()) continue;
+            }
+            if (m.phrase.length() > longest) { best = new Route(m, q); longest = m.phrase.length(); }
+        }
+        return best;
+    }
+    /** The macro with its blank filled by q (typed where it was typed, the result row looked for by its words); null without q. */
+    public static Macro fill(Macro m, String q) {
+        if (m == null || !m.slotted()) return m;
+        String with = s(q);
+        if (with.isEmpty()) return null;
+        List<Step> out = new ArrayList<>();
+        for (Step step : m.steps) {
+            Target t = step.target;
+            if (t != null && BLANK.equals(t.text)) t = new Target(t.vid, with, t.desc, t.hint, t.cls, t.role, t.idx, t.box, t.screen, t.edit, t.host, t.pick);
+            out.add(new Step(step.kind, step.app, step.screen, t, step.text.replace(BLANK, with), step.dir, step.gap, step.secret, step.stop));
+        }
+        return m.withSteps(out);
+    }
+    /** What a learned route came to: its steps (BLANK where the words that fill it go), its phrase, and the words of its blank then ("" none). */
+    public record Learnt(List<Step> steps, String phrase, String blank) {}
+    /**
+     * A voice phone task that was seen to work, as a route the same kind of words can do again (generalize). words: what the
+     * user asked; typing: the call's exact text to type; appNames: what the app it ran in is called (its label, a player's
+     * words). The text typed that the user said becomes the blank (the call's text first), but only when the words also name
+     * the app: "네이버 지도에서 근처 주유소 찾아 줘" learns "네이버 지도에서 근처 … 찾아 줘", while "주유소 검색해 줘" learns only
+     * itself (its blank would catch every search). The wandering between two typings of the blank is left out (typed, went
+     * back, typed again), and the tap that chose a result after it is that result's words now (pick SLOT). Null for steps
+     * that stop for the user (a payment, a password), a banking app's, or words too short to be a request.
+     */
+    public static Learnt generalize(List<Step> steps, String words, String typing, List<String> appNames) {
+        if (steps == null || steps.isEmpty() || words == null || words.isBlank()) return null;
+        for (Step step : steps) if (step.stop || step.secret || AutomationGate.bankingApp(step.app)) return null;
+        String full = key(words), asked = full.substring(called(full));
+        if (asked.length() < 2) return null;
+        String blank = "", typed = s(typing);
+        if (key(typed).length() >= 2 && asked.contains(key(typed))) for (Step step : steps) if (TYPE.equals(step.kind) && key(step.text).equals(key(typed))) { blank = step.text; break; }
+        if (blank.isEmpty()) for (Step step : steps) if (TYPE.equals(step.kind) && key(step.text).length() >= 2 && asked.contains(key(step.text)) && key(step.text).length() > key(blank).length()) blank = step.text;
+        String phrase = asked;
+        if (!blank.isEmpty()) {
+            String around = asked.replaceFirst(Pattern.quote(key(blank)), "");
+            boolean appNamed = false;
+            for (String name : appNames == null ? List.<String>of() : appNames) if (key(name).length() >= 2 && around.contains(key(name))) appNamed = true;
+            if (!appNamed || around.length() < 3) blank = "";
+        }
+        List<Step> out = new ArrayList<>(steps);
+        if (!blank.isEmpty()) {
+            String k = key(blank);
+            for (int i = 0; i < out.size(); i++) { Step step = out.get(i); if (TYPE.equals(step.kind) && key(step.text).equals(k)) out.set(i, step.with(BLANK, step.gap)); }
+            int first = -1, last = -1;
+            for (int i = 0; i < out.size(); i++) if (TYPE.equals(out.get(i).kind) && BLANK.equals(out.get(i).text)) { if (first < 0) first = i; last = i; }
+            if (first >= 0 && last > first) {
+                int from = first > 0 && TAP.equals(out.get(first - 1).kind) ? first - 1 : first, to = last > 0 && TAP.equals(out.get(last - 1).kind) ? last - 1 : last;
+                if (to > from) { out.subList(from, to).clear(); last -= to - from; }
+            }
+            int next = last + 1;
+            if (next < out.size() && ENTER.equals(out.get(next).kind)) next++;
+            if (next < out.size() && TAP.equals(out.get(next).kind) && out.get(next).target != null && holds(out.get(next).target, blank)) {
+                Step tap = out.get(next); Target t = tap.target;
+                out.set(next, new Step(TAP, tap.app, tap.screen, new Target("", BLANK, "", "", t.cls, t.role, -1, t.box, t.screen, false, null, SLOT), "", "", tap.gap, false, false));
+            }
+            phrase = asked.replaceFirst(Pattern.quote(k), Matcher.quoteReplacement(BLANK));
+        }
+        return new Learnt(out, phrase, blank);
+    }
+    /** Whether a control's words hold at least half of the blank's words (the result row that was chosen for it). */
+    private static boolean holds(Target t, String blank) {
+        String label = norm(t.text + " " + t.desc + " " + (t.host == null ? "" : t.host.label()));
+        int count = 0, all = 0;
+        for (String w : blank.split("\\s+")) { String k = norm(w); if (k.isEmpty()) continue; all++; if (label.contains(k)) count++; }
+        return all > 0 && count * 2 >= all;
+    }
+    /** How a learned route is named: the words with "…" for its blank ("네이버 지도에서 근처 … 찾아 줘"). */
+    public static String routeName(String words, String blank) {
+        String w = s(words).replaceFirst("^(?:들)?퍼레(?:야|아)?\\s*,?\\s*", "");
+        if (blank != null && !blank.isBlank()) { int at = w.indexOf(blank.strip()); if (at >= 0) w = w.substring(0, at) + "…" + w.substring(at + blank.strip().length()); }
+        return clip(w, NAME);
+    }
+    /** What the phone agent is told when a route handed over: what it did, step by step, and to go on from the screen as it is. */
+    public static String handOff(Macro m, int done, String why) {
+        StringBuilder steps = new StringBuilder();
+        for (int i = 0; i < done && i < m.steps.size(); i++) steps.append(i == 0 ? "" : ", ").append(i + 1).append(". ").append(what(m.steps.get(i)));
+        return "(저장된 경로 ‘" + m.name + "’가 " + (done == 0 ? "아무것도 하지 못했어요" : done + "단계까지 했어요: " + steps) + (why == null || why.isBlank() ? "" : " · 멈춘 까닭: " + why)
+            + ". 지금 화면에서 이어서 하고, 이미 한 동작은 되풀이하지 마세요.)";
+    }
+    /** The length (in key form) of a call to 퍼레 at the front of the words ("퍼레야"), 0 for none. */
+    private static int called(String keyed) { Matcher m = CALLED.matcher(keyed); return m.find() ? m.end() : 0; }
+    private static final Pattern CALLED = Pattern.compile("^(?:들)?퍼레(?:야|아)?");
+    /** The words as said for a stretch of their key form [from, to): their spaces back ("아이유 밤편지", not "아이유밤편지"). */
+    static String original(String said, int from, int to) {
+        if (said == null || from >= to) return "";
+        int seen = 0, start = -1, end = -1;
+        for (int i = 0; i < said.length(); i++) {
+            int n = key(String.valueOf(said.charAt(i))).length();
+            if (n == 0) continue;
+            if (seen == from && start < 0) start = i;
+            seen += n;
+            if (seen == to) { end = i + 1; break; }
+        }
+        return start < 0 || end < 0 ? "" : said.substring(start, end).strip();
+    }
+    /** Whether a call's app (a package, a player's words, or a label this code cannot tell) may be the route's. */
+    private static boolean sameApp(String asked, String routeApp) {
+        String a = s(asked);
+        if (a.isEmpty() || s(routeApp).isEmpty()) return true;
+        if (a.contains(".")) return a.equals(routeApp);
+        String player = NowPlaying.player(a);
+        return player.isEmpty() || player.equals(routeApp);
     }
 
     // ── helpers ──

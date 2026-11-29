@@ -3,6 +3,7 @@ package dev.jun.gyeot;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import dev.jun.gyeot.core.DeviceActions;
 import dev.jun.gyeot.core.GeminiProtocol;
 import dev.jun.gyeot.core.LiveDelegations;
 import dev.jun.gyeot.core.LiveHeard;
@@ -29,7 +30,8 @@ import org.json.JSONObject;
  * becomes the app's input only once it acts on it (core/LiveHeard): a hand-off, or an answer. While a song or a video
  * plays, a hand-off that nothing marks as said to the assistant goes to the hands to be checked (core/VoiceAddress); they
  * do it as usual, or pass it over, and then its words never become an input and the voice's answer to that is not played.
- * The voice's events are taken on the main thread, in order.
+ * A plain media key ("다음 곡") or a song to play ("한로로 입춘 틀어줘") that needs no checking is done by the app at once
+ * (direct), with no turn of the hands. The voice's events are taken on the main thread, in order.
  */
 final class GptLiveSession implements LiveVoiceSession {
     private static final long CONNECT_MS = 20_000, QUIET_MS = 1_500;
@@ -286,11 +288,38 @@ final class GptLiveSession implements LiveVoiceSession {
         VoiceAddress.Lane lane = VoiceAddress.lane(heard, request, scene, taken.afterQuestion(), options.assistantName);
         boolean checking = lane == VoiceAddress.Lane.CHECK;
         if (checking) turns.hold(); else if (!heard.isEmpty()) take(heard, taken.interim());
+        if (!checking && direct(id, heard, request, scene)) return;
         if (handsDead) { turns.appSpeaks(); for (JSONObject piece : RealtimeVoice.liveResult(id, "지금은 앱 기능을 쓸 수 없어요.")) send(piece); return; }
         store.phoneLog("→ GPT 최신 음성이 맡긴 일 · " + (checking ? "소리 나는 중이라 확인 · " + (scene.app().isEmpty() ? "" : scene.app() + " · ") : "") + clip(request, 80));
         delegations.add(id, heard, request, checking, scene.app());
         String message = VoiceAddress.handOff(heard, request, lane, scene, strict);
         withHands(() -> { RealtimeSession h = hands; if (h != null) h.text(message); });
+    }
+    /**
+     * A plain media key ("다음 곡", "재생만 시켜 줘") or a song to play ("한로로 입춘 틀어줘"), done by the app at once
+     * (PlayRequest.direct): the hands' turn is skipped (the drive's "다음 곡" took 8 s with a preface, a hands' turn and the
+     * result), and the hand-off is answered with the one sentence its result says. The hands are told what was done, so the
+     * talk stays theirs. Never for words still to be checked (a song may be playing them). False: the hands do it.
+     */
+    private boolean direct(String id, String heard, String request, VoiceAddress.Scene scene) {
+        JSONObject quick = dev.jun.gyeot.core.PlayRequest.direct(heard, request, scene.media());
+        if (quick == null) return false;
+        String function = quick.optString("name"); JSONObject args = quick.optJSONObject("args");
+        boolean[] answered = {false};
+        boolean taken = listener.direct(function, args, result -> main.post(() -> {
+            if (answered[0]) return;
+            answered[0] = true;
+            if (stopped) return;
+            String say = result == null ? "" : result.optString("say", result.optString("error"));
+            if (say.isBlank()) say = result != null && result.optBoolean("ok") ? "했어요." : "하지 못했어요.";
+            turns.appSpeaks();
+            for (JSONObject piece : RealtimeVoice.liveResult(id, say)) send(piece);
+            String words = heard.isEmpty() ? request : heard, done = say;
+            withHands(() -> { RealtimeSession h = hands; if (h != null) h.note("[앱이 바로 함] 사용자: " + words + "\n결과: " + done); });
+        }));
+        if (!taken) return false;
+        store.phoneLog("→ GPT 최신 음성이 맡긴 일 · 앱이 바로 함 · " + (DeviceActions.MEDIA.equals(function) ? DeviceActions.mediaLabel(args.optString("command")) : "틀기") + " · " + clip(request, 80));
+        return true;
     }
     private static String clip(String text, int most) { String t = text == null ? "" : text.strip(); return t.length() > most ? t.substring(0, most) + "…" : t; }
     private void send(JSONObject message) { LiveCall c = call; if (c != null && !stopped) c.send(message.toString()); }

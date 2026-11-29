@@ -47,6 +47,12 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         default void heardBefore(String text) { transcriptLanguage(text, "", false); }
         /** What sounds around the user now (a song or a video playing, and in which app), for GPT-Live's hand-offs. Any thread; never blocks. */
         default dev.jun.gyeot.core.VoiceAddress.Scene scene() { return dev.jun.gyeot.core.VoiceAddress.Scene.QUIET; }
+        /**
+         * A hand-off the app does itself at once, with no turn of the hands (GPT-Live: a plain media key, a song to play):
+         * function is DeviceActions.MEDIA or PlayRequest.FUNCTION with its arguments, and done gets its result once (any
+         * thread). Main thread; false when it is not taken (the hands do it then).
+         */
+        default boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) { return false; }
         default void outputText(String text) {}
         default void generationComplete() {}
         /** One spoken utterance ended; Extended Thinking can still be processing the request. */

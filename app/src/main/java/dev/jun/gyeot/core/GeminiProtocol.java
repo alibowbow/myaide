@@ -275,6 +275,8 @@ public final class GeminiProtocol {
         for (int i = 0; i < device.length(); i++) functions.put(device.optJSONObject(i));
         // 지금 재생: what the player behind the app in front plays, for the voices and the GPT-Live hands alike.
         functions.put(NowPlaying.declaration());
+        // 찾아 틀기: a song or a video by its name, opened and checked in one go (never a phone task of taps).
+        functions.put(PlayRequest.declaration());
         functions.put(Notices.declaration());
         functions.put(Bgm.declaration());
         // 매크로: the user's recorded phone steps, by name (a 한마디 루틴 can name one too).

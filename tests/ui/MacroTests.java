@@ -233,11 +233,116 @@ public class MacroTests {
         assertTrue(BuddyActs.run(app, save, "매크로로 저장해 줘", false).say().contains("‘배민 재주문’"));
         assertNotNull(Macros.find(MacroBook.list(app), "배민 재주문"));
         // The voice assistant's run_macro: the names when none is given.
-        JSONObject names = MacroActs.voice(app, new JSONObject());
+        JSONObject names = voice(new JSONObject());
         assertTrue(names.optBoolean("ok")); assertEquals(2, names.optJSONArray("macros").length());
     }
 
+    // ── the voice assistant, and the routes its phone tasks leave ──
+    /** run_macro waits for the run (it answered "started" and a stop went to a notification the voice never heard). */
+    @Test public void voiceRunMacroAnswersWhenTheRunEnds() throws Exception {
+        MacroBook.change(app, all -> Macros.save(all, parking()));
+        JSONObject done = voice(new JSONObject().put("name", "주차 정산"));
+        assertTrue(done.toString(), done.optBoolean("ok"));
+        assertEquals("‘주차 정산’ 다 했어요 · 3단계", done.optString("say"));
+        assertEquals(List.of("open_app", "tap", "set_text"), actions());
+        // A stop is told the same way, with where and why.
+        phone.acts.clear(); phone.opened = false; phone.field = false;
+        JSONObject stopped = voice(new JSONObject().put("name", "주차 정산"));
+        assertFalse(stopped.optBoolean("ok"));
+        assertEquals("‘주차 정산’ 3단계: ‘차량번호’ 칸을 찾지 못했어요 · 화면이 바뀌었어요", stopped.optString("say"));
+    }
+    /** A learned route's blank: filled by run_macro's text, refused without it (never typed as it is). */
+    @Test public void aRouteWithABlankRunsOnlyWithItsWords() throws Exception {
+        MacroBook.change(app, all -> Macros.save(all, route()));
+        JSONObject without = voice(new JSONObject().put("name", "카카오T에서 … 주차 정산해 줘"));
+        assertFalse(without.optBoolean("ok")); assertEquals("blank", without.optString("error_code"));
+        assertTrue("nothing done", phone.acts.isEmpty());
+        JSONObject with = voice(new JSONObject().put("name", "카카오T에서 … 주차 정산해 줘").put("text", "34나5678"));
+        assertTrue(with.toString(), with.optBoolean("ok"));
+        assertEquals("34나5678", phone.acts.get(2).optString("text"));
+        BuddyHands.Started raw = MacroRunner.start(app, route(), false, "", null);
+        assertFalse("a run with its blank unfilled is refused", raw.ok());
+    }
+    /** Inside a voice phone task: done on the task's control with the user's words; where a step does not match, handed over at once. */
+    @Test public void aRouteInAVoiceTaskUsesTheUsersWordsAndHandsOverAtOnce() throws Exception {
+        String words = "카카오T에서 34나5678 주차 정산해 줘";
+        Macros.Route found = Macros.route(List.of(route()), words, "", "");
+        assertNotNull("the same kind of words find it", found);
+        assertEquals("34나5678", found.q());
+        phone.arm();
+        PhoneGate.Task control = phone.task();
+        MacroRunner.Ran ran = MacroRunner.runHere(app, Macros.fill(found.macro(), found.q()), control, words);
+        assertTrue(ran.line(), ran.done());
+        assertEquals(List.of("open_app", "tap", "set_text"), actions());
+        assertEquals("34나5678", phone.acts.get(2).optString("text"));
+        assertTrue("the gate reads the user's words: " + phone.goals, phone.goals.get(1).startsWith(words) && phone.goals.get(1).contains("2단계"));
+        // The field is gone: not the step's whole patience and no AI mending, the task's agent goes on from there.
+        phone.acts.clear(); phone.goals.clear(); phone.opened = false; phone.field = false;
+        phone.mend = button("차량번호", "plate2", 40, 600, 1040, 740);
+        MacroRunner.Ran missed = MacroRunner.runHere(app, Macros.fill(found.macro(), found.q()), control, words);
+        assertFalse(missed.done());
+        assertEquals(2, missed.at());
+        assertTrue(missed.line(), missed.line().contains("3단계") && missed.line().contains("차량번호"));
+        assertTrue("no AI mending inside a voice task", phone.repaired.isEmpty());
+        assertTrue(Macros.handOff(found.macro(), missed.at(), missed.line()).contains("2단계까지 했어요"));
+    }
+    /** A task seen to work is kept as a route; the newest success replaces its own route, never a macro the user recorded. */
+    @Test public void aLearnedRouteNeverReplacesARecordedMacro() throws Exception {
+        Macros.Macro recorded = parking().named("카카오T에서 … 주차 정산해 줘");
+        MacroBook.change(app, all -> Macros.save(all, recorded));
+        Macros.Learnt learnt = Macros.generalize(parking().steps(), "카카오T에서 12가3456 주차 정산해 줘", "12가3456", List.of("카카오T"));
+        assertEquals("카카오t에서" + Macros.BLANK + "주차정산해줘", learnt.phrase());
+        Macros.Macro first = MacroBook.learn(app, learnt, "카카오T에서 12가3456 주차 정산해 줘", KAKAO_T, 1);
+        Macros.Macro again = MacroBook.learn(app, learnt, "카카오T에서 34나5678 주차 정산해 줘", KAKAO_T, 2);
+        assertEquals("the same route, kept once", first.id(), again.id());
+        List<Macros.Macro> all = MacroBook.list(app);
+        assertEquals(2, all.size());
+        Macros.Macro kept = Macros.byId(all, recorded.id());
+        assertFalse("the recorded one stays as it was", kept.learned());
+        assertEquals(recorded.steps().size(), kept.steps().size());
+        assertNotEquals("its name is not taken", recorded.name(), first.name());
+        assertTrue(first.learned() && first.slotted());
+    }
+    @Test @Config(qualifiers = "w411dp-h891dp") public void aLearnedRouteShowsWithItsMarkAndCanBeRemoved() throws Exception {
+        MacroBook.change(app, all -> Macros.save(Macros.save(all, parking()), route()));
+        Activity a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "routines")).setup().get();
+        settle(a);
+        View decor = a.getWindow().getDecorView();
+        View mark = text(decor, "배움 · 3단계");
+        assertNotNull("its row says 배움", mark);
+        View row = clickable(mark), recorded = clickable(text(decor, "주차 정산"));
+        float d = a.getResources().getDisplayMetrics().density;
+        assertTrue("a list row: " + row.getHeight() / d, row.getHeight() <= Math.round(72 * d));
+        assertEquals("as tall as a recorded one", recorded.getHeight(), row.getHeight());
+        assertNull("a route with a blank has no 실행 of its own", find(row, v -> v instanceof Button b && "실행".contentEquals(b.getText())));
+        shot(a, "macros_learned");
+        assertTrue(row.performClick()); shadowOf(Looper.getMainLooper()).idle();
+        View sheet = ShadowDialog.getLatestDialog().getWindow().getDecorView(); settle(sheet);
+        assertNull("no 지금 실행 without its words", text(sheet, "지금 실행"));
+        Button delete = (Button) find(sheet, v -> v instanceof Button b && "지우기".contentEquals(b.getText()));
+        assertNotNull(delete);
+        assertTrue(delete.performClick()); shadowOf(Looper.getMainLooper()).idle();
+        View confirm = ShadowDialog.getLatestDialog().getWindow().getDecorView(); settle(confirm);
+        Button yes = (Button) find(confirm, v -> v instanceof Button b && "지우기".contentEquals(b.getText()) && b != delete);
+        assertTrue(yes.performClick()); shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("removed; the recorded one stays", List.of("주차 정산"), MacroBook.list(app).stream().map(Macros.Macro::name).toList());
+    }
+
     // ── helpers ──
+    /** run_macro as the voice assistant calls it (off the main thread), its one answer. */
+    private JSONObject voice(JSONObject args) throws Exception {
+        java.util.concurrent.CompletableFuture<JSONObject> got = new java.util.concurrent.CompletableFuture<>();
+        Thread t = new Thread(() -> MacroActs.voice(app, args, "", got::complete)); t.start();
+        return got.get(10, java.util.concurrent.TimeUnit.SECONDS);
+    }
+    /** A route learned from "카카오T에서 12가3456 주차 정산해 줘": the plate typed is its blank. */
+    static Macros.Macro route() {
+        Macros.Macro m = parking();
+        java.util.List<Macros.Step> steps = new java.util.ArrayList<>(m.steps());
+        Macros.Step type = steps.get(2);
+        steps.set(2, new Macros.Step(Macros.TYPE, type.app(), type.screen(), type.target(), Macros.BLANK, "", type.gap(), false, false));
+        return new Macros.Macro("", "카카오T에서 … 주차 정산해 줘", steps, 0, 0, 0, "", Macros.LEARNED, "카카오t에서" + Macros.BLANK + "주차정산해줘", KAKAO_T);
+    }
     static Macros.Target button(String text, String vid, int l, int t, int r, int b) { return new Macros.Target(vid, text, "", "", "android.widget.Button", "button", 0, new int[]{l, t, r, b}, PHONE, false, null); }
     static Macros.Macro parking() {
         return new Macros.Macro("", "주차 정산", List.of(Macros.Step.open(KAKAO_T, "카카오T", 0),

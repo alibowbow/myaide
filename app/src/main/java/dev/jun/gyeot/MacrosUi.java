@@ -42,10 +42,14 @@ final class MacrosUi {
         ui.addRow(group, ui.listRow(R.drawable.ic_record, RED, recording ? "녹화 중 · " + MacroRecorder.count() + "단계" : "매크로 녹화",
             recording ? "다 하면 화면 위의 ‘끝’을 눌러 주세요" : "한 번 직접 하면 다음엔 그대로 해요", recording ? null : ui.chevron(), recording ? null : this::record), true);
         List<Macros.Macro> all = MacroBook.list(activity);
+        // A route learned from a voice phone task shows 배움 in its line (and the sparkle); one with a blank (…) runs when the
+        // words that fill it are said, so its row has no 실행 of its own.
         for (Macros.Macro m : all)
-            ui.addRow(group, ui.listRow(R.drawable.ic_play, MINT, m.name(), Macros.summary(m), ui.smallChip("실행", () -> run(m)), () -> sheet(m)), true);
+            ui.addRow(group, ui.listRow(m.learned() ? R.drawable.ic_sparkle : R.drawable.ic_play, MINT, m.name(), Macros.summary(m),
+                m.slotted() ? ui.chevron() : ui.smallChip("실행", () -> run(m)), () -> sheet(m)), true);
         ui.add(page, group, 0);
         page.addView(ui.footer("퍼레에게 ‘출근 체크 해 줘’처럼 이름을 말하거나, 조건 알림(‘차 타면 출근 체크 매크로 실행해 줘’)·예약 작업에 걸어 두면 AI 없이 그대로 해요. "
+            + "음성 비서로 잘 된 폰 작업은 ‘배움’으로 남아 같은 종류의 말을 다음엔 한 번에 해요(…은 그때 말한 것으로 채워요). "
             + "결제·송금·삭제 버튼 앞에서는 멈추고, 비밀번호·은행 앱은 녹화하지도 실행하지도 않아요."));
         String asked = activity.getIntent() == null ? null : activity.getIntent().getStringExtra(OPEN);
         if (asked != null && !asked.isEmpty()) {
@@ -91,9 +95,10 @@ final class MacrosUi {
         }
         LinearLayout actions = ui.row();
         Button now = ui.smallChip("지금 실행", () -> { sheet.dismiss(); run(m); });
-        Button delete = ui.smallChip("지우기", () -> ui.confirm("‘" + m.name() + "’ 매크로를 지울까요?", "지우기", () -> { MacroBook.change(activity, all -> Macros.remove(all, m.id())); sheet.dismiss(); redraw.run(); }).show());
+        Button delete = ui.smallChip("지우기", () -> ui.confirm("‘" + m.name() + "’ " + (m.learned() ? "배운 경로" : "매크로") + "를 지울까요?", "지우기", () -> { MacroBook.change(activity, all -> Macros.remove(all, m.id())); sheet.dismiss(); redraw.run(); }).show());
         delete.setTextColor(RED);
-        actions.addView(now); actions.addView(delete);
+        if (!m.slotted()) actions.addView(now);
+        actions.addView(delete);
         LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2); row.leftMargin = row.rightMargin = ui.dp(12); row.bottomMargin = ui.dp(8);
         sheet.body.addView(actions, row);
         sheet.primary.setText("저장");

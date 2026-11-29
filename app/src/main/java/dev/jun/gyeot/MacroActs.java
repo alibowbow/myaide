@@ -73,21 +73,40 @@ final class MacroActs {
         }
     }
 
-    /** The voice assistant's run_macro: one by its name (started, not waited for), or the names when none is given. */
-    static JSONObject voice(Context c, JSONObject args) {
+    /**
+     * The voice assistant's run_macro, off the main thread (the list is read from storage): the names when none is given, or
+     * the macro run, its blank filled by text when it has one, answered once when the run ends with how it went (it used to
+     * answer "started" and leave a stop to a notification the voice never heard). heard: the user's words for the run.
+     */
+    static void voice(Context c, JSONObject args, String heard, java.util.function.Consumer<JSONObject> done) {
         Context app = c.getApplicationContext();
-        String name = args == null ? "" : args.optString("name").strip();
-        List<Macros.Macro> all = MacroBook.list(app);
+        String name = args == null || args.isNull("name") ? "" : args.optString("name").strip(), text = args == null || args.isNull("text") ? "" : args.optString("text").strip();
+        List<Macros.Macro> all;
+        try { all = MacroBook.list(app); } catch (RuntimeException unreadable) { done.accept(obj("ok", false, "error", "매크로 목록을 읽지 못했어요.")); return; }
+        JSONArray names = arr(); for (Macros.Macro x : all) names.put(x.name());
         if (name.isEmpty()) {
-            JSONArray names = arr(); for (Macros.Macro m : all) names.put(m.name());
-            return obj("ok", true, "macros", names, "note", all.isEmpty() ? "No macros yet: the user records one in 설정 → 한마디 루틴 → 매크로 녹화, or by telling 퍼레 매크로 녹화 시작." : "");
+            done.accept(obj("ok", true, "macros", names, "note", all.isEmpty() ? "No macros yet: the user records one in 설정 → 한마디 루틴 → 매크로 녹화, or by telling 퍼레 매크로 녹화 시작." : ""));
+            return;
         }
         Macros.Macro m = MacroBook.named(app, name);
         if (m == null) m = MacroBook.named(app, name + " 매크로");
-        if (m == null) { JSONArray names = arr(); for (Macros.Macro x : all) names.put(x.name()); return obj("ok", false, "error", "그런 매크로가 없어요.", "macros", names); }
-        BuddyHands.Started s = MacroRunner.start(app, m, false, name, null);
-        return s.ok() ? obj("ok", true, "started", true, "macro", m.name(), "steps", m.steps().size(), "say", s.say(), "next", "It runs by itself now; do not operate the phone meanwhile. Its result shows as a notification if it stops.")
-            : obj("ok", false, "error", s.say());
+        if (m == null) { done.accept(obj("ok", false, "error", "그런 매크로가 없어요.", "macros", names)); return; }
+        if (m.slotted()) {
+            if (text.isEmpty()) { done.accept(obj("ok", false, "error_code", "blank", "macro", m.name(), "error", "‘" + m.name() + "’에는 빈칸(…)이 있어요. 넣을 말을 text로 같이 주세요.")); return; }
+            m = Macros.fill(m, text);
+        }
+        Macros.Macro running = m;
+        boolean[] told = {false};
+        BuddyHands.Started s = MacroRunner.start(app, running, false, heard == null || heard.isBlank() ? name : heard, job -> {
+            if (told[0]) return;
+            told[0] = true;
+            boolean ok = job.state() == dev.jun.gyeot.core.BuddyJobs.State.DONE;
+            JSONObject result = obj("ok", ok, "macro", running.name(), "steps", running.steps().size(), "state", job.state().name().toLowerCase(java.util.Locale.ROOT),
+                "say", job.result(), "result", job.result());
+            if (job.state() == dev.jun.gyeot.core.BuddyJobs.State.WAITING) put(result, "user_step", true);
+            done.accept(result);
+        });
+        if (!s.ok() && !told[0]) { told[0] = true; done.accept(obj("ok", false, "error", s.say(), "say", s.say())); }
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());

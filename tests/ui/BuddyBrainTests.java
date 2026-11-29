@@ -226,9 +226,18 @@ public class BuddyBrainTests {
         assertNotNull("navigation opened", home);
         assertTrue(String.valueOf(home.getData()), String.valueOf(home.getData()).startsWith("nmap://") && String.valueOf(home.getData()).contains("35.15"));
 
-        // "유튜브에서 아이유 신곡 틀어 줘": YouTube's own search for it.
-        BuddyActs.run(app, BuddyTalk.loose("{\"tool\":\"play\",\"query\":\"아이유 신곡\",\"app\":\"유튜브\"}"), "유튜브에서 아이유 신곡 틀어 줘", false);
-        android.content.Intent played = shadow.getNextStartedActivity();
+        // "유튜브에서 아이유 신곡 틀어 줘": played the voice assistant's way (MediaPlay, off this thread). With no results to
+        // read (no network here) and no video page in this YouTube, its own search for it; the first video: PlayMediaTests.
+        MediaPlay.Parts parts = MediaPlay.parts;
+        MediaPlay.parts = offline();
+        android.content.Intent played = null;
+        try {
+            BuddyActs.run(app, BuddyTalk.loose("{\"tool\":\"play\",\"query\":\"아이유 신곡\",\"app\":\"유튜브\"}"), "유튜브에서 아이유 신곡 틀어 줘", false);
+            for (long until = System.currentTimeMillis() + 10_000; played == null && System.currentTimeMillis() < until; ) { shadowOf(Looper.getMainLooper()).idle(); played = shadow.getNextStartedActivity(); Thread.sleep(5); }
+            // Its check (none without 알림 접근) is over before the next act.
+            for (long until = System.currentTimeMillis() + 10_000; !app.store().phoneLogText().contains("재생 확인 못 함") && System.currentTimeMillis() < until; ) Thread.sleep(5);
+            Thread.sleep(50);
+        } finally { MediaPlay.parts = parts; }
         assertNotNull("YouTube opened", played);
         assertEquals("com.google.android.youtube", played.getPackage()); assertEquals("아이유 신곡", played.getStringExtra(android.app.SearchManager.QUERY));
 
@@ -247,6 +256,14 @@ public class BuddyBrainTests {
         assertEquals("엄마한테 만 원 보내 줘", misses.get(0).said());
         assertEquals("store:없는앱", misses.get(1).fix()); assertEquals("앱 찾기", BuddyMisses.fixLabel(misses.get(1).fix()));
         assertEquals("place:회사", misses.get(2).fix()); assertNotNull(BuddyMisses.fixIntent(app, misses.get(2).fix()));
+    }
+    /** 퍼레's play with no network and no 알림 접근 here: YouTube's own search for it, nothing checked (the first video: PlayMediaTests). */
+    static MediaPlay.Parts offline() {
+        return new MediaPlay.Parts() {
+            @Override java.util.List<dev.jun.gyeot.core.MyTube.Video> search(String query) throws java.io.IOException { throw new java.io.IOException("시험: 네트워크 없음"); }
+            @Override MediaPlay.Look look(android.content.Context c, String hint) { return new MediaPlay.Look(false, null); }
+            @Override String front() { return ""; }
+        };
     }
     /** 준: "4번" — apps their own way: KakaoTalk's share, a text, the dialer (never a call by itself), the camera, a new event, a page. */
     @Test public void usesAppsTheirOwnWay() throws Exception {
@@ -1853,6 +1870,7 @@ public class BuddyBrainTests {
         java.util.List<String> shown = new java.util.concurrent.CopyOnWriteArrayList<>();
         boolean[] comesUp = {true};
         SpeechInput.Ears before = BuddyVoice.ears; java.util.function.BiConsumer<android.content.Context, BuddyTalk.Ask> was = BuddyVoice.brain; BuddyActs.Watch watched = BuddyActs.watch;
+        MediaPlay.Parts playing = MediaPlay.parts; MediaPlay.parts = offline();
         BuddyVoice.ears = fakeEars(ears); BuddyVoice.brain = (c, ask) -> asks.add(ask);
         // 폰 조작 on: the app is looked for in front for 4 s (PhoneService.whenShown), here it comes up or not as the test says.
         android.os.Handler main = new android.os.Handler(Looper.getMainLooper());
@@ -1989,7 +2007,7 @@ public class BuddyBrainTests {
             assertNotEquals(0, field(talk, "awaited"));
             talk.stop(); talk.start();
             assertEquals("a new talk awaits nothing", 0, field(talk, "awaited"));
-        } finally { talk.stop(); BuddyVoice.ears = before; BuddyVoice.brain = was; BuddyActs.watch = watched; }
+        } finally { talk.stop(); BuddyVoice.ears = before; BuddyVoice.brain = was; BuddyActs.watch = watched; MediaPlay.parts = playing; }
     }
 
     /**

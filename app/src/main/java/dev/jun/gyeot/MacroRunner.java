@@ -32,7 +32,8 @@ import static dev.jun.gyeot.core.Jsons.*;
  * watches asks before it sends, posts or calls (a heads-up notification with 누르기·멈추기). It never runs on a locked phone:
  * a run that finds it locked leaves a notification that runs it once tapped after unlocking. While it runs, its line and
  * 중지 are 퍼레's (BuddyJobs) and an ongoing notification's; when it stops, the reason says which step, what was not found
- * and why ("‘주차 정산’ 3단계: ‘차량번호’ 칸을 찾지 못했어요 · 화면이 바뀌었어요").
+ * and why ("‘주차 정산’ 3단계: ‘차량번호’ 칸을 찾지 못했어요 · 화면이 바뀌었어요"). Inside a voice phone task (runHere) a
+ * saved macro or a learned route runs on the task's own control and hands a step that does not match to the task's agent.
  */
 final class MacroRunner {
     private MacroRunner() {}
@@ -85,6 +86,8 @@ final class MacroRunner {
         Context app = c.getApplicationContext();
         AppStore store = ((GyeotApp) app).store();
         if (m == null) return no("그런 매크로가 없어. 한마디 루틴 화면에서 매크로를 녹화해 줘.", "settings:routines");
+        // A learned route's blank is never typed as it is: the words that fill it come with the ask (MacroActs.voice's text).
+        if (m.slotted()) return no("‘" + m.name() + "’에는 빈칸(…)이 있어서 넣을 말이 필요해. 예: ‘" + m.name().replace("…", "아이유") + "’처럼 말해 줘.", "");
         if (!phone.ready()) return no("매크로를 실행하려면 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 줘.", "accessibility");
         if (!store.phoneControl()) return no("‘음성 비서의 폰 조작 허용’이 꺼져 있어. 켜 주면 ‘" + m.name() + "’ 매크로를 할게.", "settings:phone");
         if (MacroRecorder.recording()) return no("매크로를 녹화하는 중이야. 녹화를 끝낸 뒤에 실행해 줘.", "");
@@ -106,34 +109,66 @@ final class MacroRunner {
     }
     private static BuddyHands.Started no(String why, String fix) { return new BuddyHands.Started(false, why, fix, null); }
 
+    /**
+     * How a run goes where it is asked from. A voice phone task's route (Here) runs on the task's own control, with the
+     * user's words for the gate, and hands over at once instead of waiting a step's whole patience or asking an AI to mend
+     * it: the task's own phone agent goes on from that screen. Null: a run of its own (its job line, notification, repair).
+     */
+    record Here(String words) {}
+    /** Each step of m in turn, at[0] the step at; throws Stop where it stops. job: its line (null for a voice route's). */
+    private static void steps(Context c, AppStore store, Macros.Macro m, BuddyJobs.Job job, PhoneGate.Task control, boolean unattended, Here here, int[] at) throws Exception {
+        String after = ""; Macros.Step scroll = null;
+        for (int i = 0; i < m.steps().size(); i++) {
+            at[0] = i;
+            Macros.Step step = m.steps().get(i);
+            control.check();
+            if (job != null) { BuddyJobs.progress(job, i + 1, appName(c, step.app()), Macros.what(step)); ongoing(c, m, i, job); }
+            if (step.stop() || step.secret()) throw new Stop(BuddyJobs.State.WAITING, Macros.line(m, i, Macros.stopped(step)));
+            String goal = here == null ? Macros.goal(m, i) : Macros.goal(m, i, here.words());
+            switch (step.kind()) {
+                // Looked for only when the next control is not on the screen yet (a fling is no fixed distance).
+                case Macros.SCROLL -> { scroll = step; continue; }
+                case Macros.OPEN -> open(c, m, i, step, control, goal);
+                case Macros.TAP, Macros.LONG, Macros.TYPE -> targeted(c, m, i, step, scroll, after, control, unattended, here, goal);
+                default -> {
+                    if (Macros.asks(step, Macros.SEND.equals(step.kind()) ? "보내기" : "", unattended) && !ask(c, m, i, Macros.what(step), control))
+                        throw new Stop(BuddyJobs.State.FAILED, Macros.line(m, i, "‘" + Macros.what(step) + "’ 전에 답이 없어서 멈췄어요"));
+                    JSONObject value = phone.act(control, Macros.action(step), goal);
+                    if (!value.optBoolean("ok")) throw new Stop(BuddyJobs.State.FAILED, Macros.line(m, i, Macros.what(step) + " · " + value.optString("error", "되지 않았어요")));
+                }
+            }
+            scroll = null; after = step.kind();
+            store.phoneLog("  · " + (i + 1) + ". " + Macros.what(step));
+        }
+        at[0] = m.steps().size();
+    }
+    /** How a voice route went: done, its line, and how many steps it did (at: where it stopped). */
+    record Ran(boolean done, String line, int at) {}
+    /**
+     * A saved macro or learned route done inside a voice phone task (its blank already filled), on the task's own control
+     * and thread: each step through PhoneService and its gate with the user's words, as the task's agent would. When a step
+     * does not match the screen it stops at once and says where, so the task's agent goes on from there in the same task. A
+     * stop by the user (the control stopped) is thrown, never turned into a hand-over.
+     */
+    static Ran runHere(Context c, Macros.Macro m, PhoneGate.Task control, String words) throws Exception {
+        AppStore store = ((GyeotApp) c.getApplicationContext()).store();
+        store.phoneLog("● " + (m.learned() ? "배운 경로" : "매크로") + " ‘" + m.name() + "’ · " + m.steps().size() + "단계");
+        int[] at = {0};
+        boolean done; String line;
+        try { steps(c, store, m, null, control, false, new Here(words == null ? "" : words), at); done = true; line = "‘" + m.name() + "’ 다 했어요 · " + m.steps().size() + "단계"; }
+        catch (Stop stop) { done = false; line = stop.getMessage(); }
+        catch (Exception error) { if (control.stopped() != null) throw error; done = false; line = Macros.line(m, at[0], message(error)); }
+        store.phoneLog((done ? "✓ " : "· 넘겨줌 · ") + line);
+        MacroBook.ran(c, m.id(), System.currentTimeMillis(), (done ? "✓ " : "") + line);
+        return new Ran(done, line, at[0]);
+    }
+
     private static void run(Context c, AppStore store, Macros.Macro m, BuddyJobs.Job job, PhoneGate.Task control, boolean unattended, boolean armedHere, Consumer<BuddyJobs.Job> ended) {
         store.phoneLog("● 매크로 ‘" + m.name() + "’ · " + m.steps().size() + "단계" + (unattended ? " · 자동 실행" : ""));
         int[] at = {0};
         BuddyJobs.State how; String line;
         try (AutoCloseable watch = phone.watch(control)) {
-            String after = ""; Macros.Step scroll = null;
-            for (int i = 0; i < m.steps().size(); i++) {
-                at[0] = i;
-                Macros.Step step = m.steps().get(i);
-                control.check();
-                BuddyJobs.progress(job, i + 1, appName(c, step.app()), Macros.what(step));
-                ongoing(c, m, i, job);
-                if (step.stop() || step.secret()) throw new Stop(BuddyJobs.State.WAITING, Macros.line(m, i, Macros.stopped(step)));
-                switch (step.kind()) {
-                    // Looked for only when the next control is not on the screen yet (a fling is no fixed distance).
-                    case Macros.SCROLL -> { scroll = step; continue; }
-                    case Macros.OPEN -> open(c, m, i, step, control);
-                    case Macros.TAP, Macros.LONG, Macros.TYPE -> targeted(c, m, i, step, scroll, after, control, unattended);
-                    default -> {
-                        if (Macros.asks(step, Macros.SEND.equals(step.kind()) ? "보내기" : "", unattended) && !ask(c, m, i, Macros.what(step), control))
-                            throw new Stop(BuddyJobs.State.FAILED, Macros.line(m, i, "‘" + Macros.what(step) + "’ 전에 답이 없어서 멈췄어요"));
-                        JSONObject value = phone.act(control, Macros.action(step), Macros.goal(m, i));
-                        if (!value.optBoolean("ok")) throw new Stop(BuddyJobs.State.FAILED, Macros.line(m, i, Macros.what(step) + " · " + value.optString("error", "되지 않았어요")));
-                    }
-                }
-                scroll = null; after = step.kind();
-                store.phoneLog("  · " + (i + 1) + ". " + Macros.what(step));
-            }
+            steps(c, store, m, job, control, unattended, null, at);
             how = BuddyJobs.State.DONE; line = "‘" + m.name() + "’ 다 했어요 · " + m.steps().size() + "단계";
         } catch (Stop stop) { how = stop.how; line = stop.getMessage(); }
         catch (Exception error) {
@@ -154,8 +189,8 @@ final class MacroRunner {
     }
 
     // ── one step ──
-    private static void open(Context c, Macros.Macro m, int i, Macros.Step step, PhoneGate.Task control) throws Exception {
-        JSONObject value = phone.act(control, Macros.action(step), Macros.goal(m, i));
+    private static void open(Context c, Macros.Macro m, int i, Macros.Step step, PhoneGate.Task control, String goal) throws Exception {
+        JSONObject value = phone.act(control, Macros.action(step), goal);
         if (!value.optBoolean("ok")) throw new Stop(BuddyJobs.State.FAILED, Macros.line(m, i, AutomationGate.refused(value) ? value.optString("error") : Macros.missing(step) + " · " + value.optString("error", "")));
         long until = System.currentTimeMillis() + ms(10_000);
         String seen = "";
@@ -170,14 +205,15 @@ final class MacroRunner {
     }
     /** A control found where it is now, in that reading. */
     private record Found(JSONObject screen, Macros.Match match) {}
-    private static void targeted(Context c, Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, PhoneGate.Task control, boolean unattended) throws Exception {
+    private static void targeted(Context c, Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, PhoneGate.Task control, boolean unattended, Here here, String goal) throws Exception {
         long until = System.currentTimeMillis() + ms(Macros.patience(step));
         boolean asked = false;
         while (true) {
             Found found;
-            try { found = locate(m, i, step, scroll, after, control, until); }
+            try { found = locate(m, i, step, scroll, after, control, until, here != null, goal); }
             catch (Stop gone) {
-                if (!gone.missing) throw gone;
+                // A voice route hands the step to its task's own agent instead of asking another AI to mend it.
+                if (!gone.missing || here != null) throw gone;
                 // Its control is gone (an update moved or renamed it): 퍼레's phone agent does this one step, once, and the macro
                 // keeps the control it used, so the next run needs no AI again.
                 Repair r = phone.repair(c, control, m, i, step, unattended);
@@ -194,7 +230,7 @@ final class MacroRunner {
             }
             JSONObject args = Macros.action(step);
             put(args, "element", found.match.id()); put(args, "snapshot_id", found.screen.optString("snapshot_id"));
-            JSONObject value = phone.act(control, args, Macros.goal(m, i));
+            JSONObject value = phone.act(control, args, goal);
             if (value.optBoolean("ok")) return;
             if (AutomationGate.refused(value)) throw new Stop(BuddyJobs.State.FAILED, Macros.line(m, i, value.optString("error")));
             // Known not to have run (the screen moved between the reading and the tap): found again and tried again. A step that
@@ -208,11 +244,12 @@ final class MacroRunner {
      * is not there and the screen is still: a scroll recorded before it scrolls that way until it shows or the list ends;
      * after typing, Enter is pressed once (a search the keyboard's key ran); right after an app opened, the app is opened once
      * more from its first screen (it came up where it was left; on its first screen already, nothing is lost). Otherwise the
-     * run stops, saying what was not found and what shows.
+     * run stops, saying what was not found and what shows. quick (a voice route): never that fresh start (it would end the
+     * navigation the map shows), and once the step's app holds still with nothing left to try, it stops there at once.
      */
-    private static Found locate(Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, PhoneGate.Task control, long until) throws Exception {
-        int[] held = null; String still = ""; boolean scrollEnd = scroll == null, entered = !Macros.TYPE.equals(after), restarted = !Macros.OPEN.equals(after);
-        long since = System.currentTimeMillis(); String other = "", error = "";
+    private static Found locate(Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, PhoneGate.Task control, long until, boolean quick, String goal) throws Exception {
+        int[] held = null; String still = ""; boolean scrollEnd = scroll == null, entered = !Macros.TYPE.equals(after), restarted = quick || !Macros.OPEN.equals(after);
+        long since = System.currentTimeMillis(); String other = "", error = ""; int calmFor = 0;
         while (System.currentTimeMillis() < until) {
             control.check();
             JSONObject screen = phone.read(control);
@@ -234,24 +271,27 @@ final class MacroRunner {
             }
             held = null;
             String sign = signature(screen); boolean calm = sign.equals(still); still = sign;
+            calmFor = calm ? calmFor + 1 : 0;
             if (calm) {
                 if (!scrollEnd) {
                     Macros.Match list = scroll.target() == null ? null : Macros.find(scroll.target(), screen.optJSONArray("elements"), Macros.size(screen));
                     JSONObject args = Macros.action(scroll);
                     if (list != null) { put(args, "element", list.id()); put(args, "snapshot_id", screen.optString("snapshot_id")); }
-                    JSONObject value = phone.act(control, args, Macros.goal(m, i));
+                    JSONObject value = phone.act(control, args, goal);
                     if (!value.optBoolean("ok")) scrollEnd = true;
                     // Scrolled and nothing new came: the list's end.
                     JSONObject next = phone.read(control);
                     if (!next.optBoolean("ok") || signature(next).equals(sign)) scrollEnd = true;
                     still = ""; continue;
                 }
-                if (!entered) { entered = true; phone.act(control, obj("action", "press_enter"), Macros.goal(m, i)); still = ""; continue; }
+                if (!entered) { entered = true; phone.act(control, obj("action", "press_enter"), goal); still = ""; calmFor = 0; continue; }
                 if (!restarted && System.currentTimeMillis() - since > ms(2500)) {
                     restarted = true;
                     JSONObject fresh = Macros.action(Macros.Step.open(step.app(), "", 0)); put(fresh, "fresh", true);
-                    phone.act(control, fresh, Macros.goal(m, i)); still = ""; continue;
+                    phone.act(control, fresh, goal); still = ""; continue;
                 }
+                // Held still twice over with nothing left to try: the task's agent takes it from this screen.
+                if (quick && calmFor >= 2) throw new Stop(BuddyJobs.State.FAILED, Macros.line(m, i, Macros.missing(step) + " · 화면이 달라요"), true);
             }
             Thread.sleep(ms(400));
         }

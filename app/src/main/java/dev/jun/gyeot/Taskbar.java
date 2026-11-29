@@ -654,20 +654,31 @@ final class Taskbar implements AutoCloseable {
             try { launcher.startMainActivity(info.getComponentName(), info.getUser(), null, null); } catch (RuntimeException ignored) {}
             return "다른 프로필(전체 화면)";
         }
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(info.getComponentName());
+        return besideStart(intent, pkg, front, service::startActivity);
+    }
+    /**
+     * Starts intent (of app pkg) beside front, as launchBeside does, from 들퍼레's home screen activity when it is alive, else
+     * through fallback (the bound service's own start). Also the voice assistant's play beside the map (MediaPlay), with any
+     * intent of the player's, such as a video's page. Main thread. Says how, as launchBeside.
+     */
+    static String besideStart(Intent intent, String pkg, String front, Consumer<Intent> fallback) {
         int flags = splitFlags(pkg, front);
         String extra = (flags & Intent.FLAG_ACTIVITY_MULTIPLE_TASK) != 0 ? "+새 창" : "";
-        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(info.getComponentName()).addFlags(flags);
+        intent.addFlags(flags);
         Activity home = HomeActivity.alive();
-        String fallback = home == null ? "홈 없음" : "홈 거절";
+        String why = home == null ? "홈 없음" : "홈 거절";
         if (home != null) {
             try { home.startActivity(intent); return "adjacent(홈에서)" + extra; }
             catch (RuntimeException refused) { /* the service then */ }
         }
         try {
-            service.startActivity(intent);
-            return "adjacent(서비스, " + fallback + (Build.VERSION.SDK_INT >= 34 ? ": Android 14+는 무시해요" : "") + ")" + extra;
+            fallback.accept(intent);
+            return "adjacent(서비스, " + why + (Build.VERSION.SDK_INT >= 34 ? ": Android 14+는 무시해요" : "") + ")" + extra;
         } catch (RuntimeException refused) { return "실행 거절(" + refused.getClass().getSimpleName() + ")"; }
     }
+    /** Whether the screen is split now, by the windows' places alone (main thread). */
+    boolean split() { return splitNow(); }
     /**
      * Looks every 200 ms, up to ms, until the screen is split: by the windows' places alone (two app windows sharing the
      * screen, or a divider). needApp: also pkg's own window event since the try began (the screen was split already, so the

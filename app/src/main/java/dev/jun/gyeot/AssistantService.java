@@ -648,6 +648,13 @@ public final class AssistantService extends Service {
                 });
             }
             @Override public dev.jun.gyeot.core.VoiceAddress.Scene scene() { return mediaScene; }
+            // GPT-Live's plain media key or play request, done at once with no turn of the hands (main thread).
+            @Override public boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) {
+                if (!live(epoch, self[0]) || !ASSISTANT.equals(store.voiceMode)) return false;
+                if (DeviceActions.MEDIA.equals(function)) { touch(); media(args, done); return true; }
+                if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(function) && phoneRun == null) { touch(); play(dev.jun.gyeot.core.PlayRequest.of(args), done); return true; }
+                return false;
+            }
             /** The user's words: interim or final; earlier: said before the answer now playing (heardBefore), which they do not cut. */
             private void words(String text, boolean interim, boolean earlier) {
                 if (!live(epoch, self[0])) return;
@@ -2400,7 +2407,9 @@ public final class AssistantService extends Service {
     private long answeredInput = -1;
     private void answered() { if (committedPhoneInput == browserVoiceInput) answeredInput = browserVoiceInput; }
     /** The user said something: their words lead now, and a new request gets a fresh nudge budget. */
-    private void userSpoke() { phoneNudges = 0; phoneJob = false; phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; }
+    private void userSpoke() { phoneNudges = 0; phoneJob = false; phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; directDone.clear(); }
+    /** The voice's own phone_actions that went right for the current words (main thread), for a learned route once the job is seen done. */
+    private final java.util.List<JSONObject[]> directDone = new java.util.ArrayList<>();
     private void verifyNativePhoneReport(long epoch, LiveVoiceSession session, String proposed,
             dev.jun.gyeot.core.PhoneReportAudio audio) {
         final long version = phoneReport.beginCheck();
@@ -2408,6 +2417,7 @@ public final class AssistantService extends Service {
         final java.util.List<byte[]> heldAudio = audio.take();
         final String goal = nativePhoneGoal, opened = nativePhoneOpened;
         final int actions = nativePhoneActions, refused = nativePhoneRefused, gated = nativePhoneBlocked;
+        final java.util.List<JSONObject[]> stepsDone = new java.util.ArrayList<>(directDone);
         final long ticket;
         try { ticket = PhoneService.gate.ticket(); }
         catch (RuntimeException stopped) { store.phoneLog("✗ 폰 완료 보고 취소 · 폰 조작이 꺼짐"); endPhoneReport(); return; }
@@ -2458,6 +2468,8 @@ public final class AssistantService extends Service {
             final String error = failure;
             final boolean resumable = unverified;
             final long took = SystemClock.uptimeMillis() - started;
+            // Seen done, each step as asked: the same kind of words go in one go next time (a learned route).
+            if (error == null && !stepsDone.isEmpty()) learnRoute(java.util.List.of(), stepsDone, goal, "");
             main.post(() -> {
                 store.phoneLog("  · 완료 확인 · " + took + "ms · " + (error == null ? "확인됨" : "미확인"));
                 finishNativePhoneReport(epoch, session, version, proposed, heldAudio, guard, error, resumable, PhoneTools.unverifiedReport(proposed, actions));
@@ -4005,9 +4017,10 @@ public final class AssistantService extends Service {
             if (AppNavigation.FUNCTION.equals(name)) { if ("mytube".equals(args.optString("screen"))) MyTubeActivity.ask(args.optString("play")); openAppScreen(session, id, name, args.optString("screen")); continue; }
             if (dev.jun.gyeot.core.VoiceBoard.FUNCTION.equals(name)) { boardExplain(session, id, name, args); continue; }
             if (dev.jun.gyeot.core.Bgm.FUNCTION.equals(name)) { touch(); session.tool(id, name, backgroundMusic(args)); continue; }
-            if (dev.jun.gyeot.core.Macros.FUNCTION.equals(name)) { touch(); session.tool(id, name, MacroActs.voice(this, args)); continue; }
+            if (dev.jun.gyeot.core.Macros.FUNCTION.equals(name)) { runMacro(session, id, name, args, handedWords(session, id)); continue; }
             if (dev.jun.gyeot.core.Notices.FUNCTION.equals(name)) { touch(); session.tool(id, name, dev.jun.gyeot.core.Notices.answer(NoticeListener.on(this) && NoticeListener.allowed(this), NoticeListener.list(this), System.currentTimeMillis(), args.optDouble("hours", 6))); continue; }
             if (dev.jun.gyeot.core.NowPlaying.FUNCTION.equals(name)) { mediaStatus(session, id); continue; }
+            if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(name)) { playMedia(session, id, name, dev.jun.gyeot.core.PlayRequest.of(args)); continue; }
             if (DeviceActions.NAMES.contains(name)) { deviceAction(session, id, name, args); continue; }
             if (dev.jun.gyeot.core.CalendarQuery.VOICE.contains(name)) { calendarFor(session, id, name, args); continue; }
             if (VoiceWork.NAMES.contains(name)) {
@@ -4035,6 +4048,12 @@ public final class AssistantService extends Service {
             }
             if (!ownScreen.isEmpty()) { openAppScreen(session, id, name, ownScreen); continue; }
             if (PhoneTools.TASK.equals(name)) {
+                // A phone task that is plainly "X 틀어 줘" is played in one go (play_media), never tapped through: the drive's two
+                // play requests took 50 and 70 seconds of taps. Its words are the hand-off's, or this input's own while it is
+                // open, else the voice's request: never words heard after it (a lyric).
+                String said = handed != null ? handed : currentWordsHeard() ? browserOriginal.original(browserVoiceInput) : "";
+                dev.jun.gyeot.core.PlayRequest play = phoneRun == null ? dev.jun.gyeot.core.PlayRequest.fromTask(args, said) : null;
+                if (play != null) { store.phoneLog("  · 노래·영상 틀기라 폰 작업 대신 바로 틀어요"); playMedia(session, id, name, play); continue; }
                 if (!PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider) && !voiceOptions.phoneDecisions) session.tool(id, name, obj("ok", false, "error", "폰 조작 담당이 Gemini로 설정되어 있어요."));
                 // The task runs the user's own words. With the input closed or no words in yet they may be the previous
                 // request's (Live often sends the call before the transcript), and running those again would send twice: it
@@ -4102,6 +4121,7 @@ public final class AssistantService extends Service {
                         pending.input = phoneVoiceInput; nativePhoneGoal = handed != null ? handed : appNavigation.heardText();
                         if ("phone_action".equals(name)) { phoneJob = true; phoneReport.acting(); }
                     }
+                    JSONObject readBefore = lastScreen;
                     PhoneService.run(name, stepArgs, pending.control.ticket, pending::check, goalWords.get(), reply[0] = value -> main.post(() -> {
                         // Refused as only a read on words that may not be its own: the step never ran, so it is judged once more
                         // on the new input's words if they come within WORDS_WAIT_MS. No re-send: nothing was dispatched. Words
@@ -4140,6 +4160,8 @@ public final class AssistantService extends Service {
                         }
                         if (value.optJSONObject("screen_after") != null) lastScreen = value.optJSONObject("screen_after");
                         if ("phone_action".equals(name)) { if (value.optBoolean("ok")) nativePhoneActions++; else nativePhoneRefused++; if (dev.jun.gyeot.core.AutomationGate.refused(value)) nativePhoneBlocked++; }
+                        // The voice's own steps, each with the reading it named its element in: a job seen done is kept as a route.
+                        if ("phone_action".equals(name) && value.optBoolean("ok")) directDone.add(new JSONObject[]{copy(stepArgs), readBefore, value});
                         // Only an open_app that was the last step attempted proves an opening (AutomationGate.phoneCompletion).
                         if ("phone_action".equals(name)) nativePhoneOpened = value.optBoolean("ok") && "open_app".equals(stepArgs.optString("action")) ? value.optString("opened") : "";
                         if (step != null) phoneStep(step + (value.optBoolean("ok") ? " ✓" : " ✗ " + value.optString("error")));
@@ -4383,16 +4405,62 @@ public final class AssistantService extends Service {
      * (whether it did is not in the log). app: a player the user named, or none. Sessions are read off the main thread.
      */
     private void mediaCommand(LiveVoiceSession session, String id, JSONObject args) {
+        long epoch = voiceEpoch;
+        media(args, result -> { if (!live(epoch, session) || cancelledAppCalls.contains(id)) return; touch(); session.tool(id, DeviceActions.MEDIA, result); });
+    }
+    /** The media command itself, for a call and for GPT-Live's own hand-off alike (direct): answer gets it once, on the main thread. */
+    private void media(JSONObject args, java.util.function.Consumer<JSONObject> answer) {
         String command;
         try { command = DeviceActions.mediaCommand(DeviceActions.parse(DeviceActions.MEDIA, args, "", ZonedDateTime.now())); }
-        catch (IllegalArgumentException invalid) { touch(); session.tool(id, DeviceActions.MEDIA, obj("ok", false, "tool", DeviceActions.MEDIA, "outcome", "invalid", "error", invalid.getMessage())); return; }
-        if (SecurityWatch.paused(this)) { touch(); session.tool(id, DeviceActions.MEDIA, obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE)); return; }
-        long epoch = voiceEpoch; mediaCommandAt = SystemClock.elapsedRealtime(); mediaNote = null;
+        catch (IllegalArgumentException invalid) { answer.accept(obj("ok", false, "tool", DeviceActions.MEDIA, "outcome", "invalid", "error", invalid.getMessage(), "say", invalid.getMessage())); return; }
+        if (SecurityWatch.paused(this)) { answer.accept(obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
+        mediaCommandAt = SystemClock.elapsedRealtime(); mediaNote = null;
         String app = args.isNull("app") ? "" : args.optString("app").strip();
         MediaNow.command(this, command, app, MediaNow.handler(), MediaNow.WAIT_MS, result -> main.post(() -> {
             mediaCommandAt = SystemClock.elapsedRealtime();
+            answer.accept(result);
+        }));
+    }
+    /**
+     * play_media, and a phone_task that is plainly a play request (name: the call's own): the item opened, its playing
+     * checked and the map brought back in one go (MediaPlay), with no phone job, no held report and no nudges. Answered once.
+     */
+    private void playMedia(LiveVoiceSession session, String id, String name, dev.jun.gyeot.core.PlayRequest request) {
+        long epoch = voiceEpoch;
+        play(request, result -> {
             if (!live(epoch, session) || cancelledAppCalls.contains(id)) return;
-            touch(); session.tool(id, DeviceActions.MEDIA, result);
+            if (PhoneTools.TASK.equals(name)) put(result, "result", result.optString("say"));
+            touch(); session.tool(id, name, result);
+        });
+    }
+    /**
+     * run_macro: the list, or the macro run (its blank filled by the call's text), read and started off the main thread and
+     * answered once when the run ends. A run whose call can no longer be answered (the connection was replaced) is told
+     * once on the call's current connection, as a detached phone task is.
+     */
+    private void runMacro(LiveVoiceSession session, String id, String name, JSONObject args, String handed) {
+        imageViewWait = null; videoViewWait = null; phoneJob = false;
+        long epoch = voiceEpoch;
+        if (phoneRun != null) { touch(); session.tool(id, name, obj("ok", false, "error", "지금 폰 작업이 진행 중이라 매크로를 시작하지 않았어요. 끝난 뒤 다시 말해 주세요.")); return; }
+        String heard = handed != null ? handed : currentWordsHeard() ? browserOriginal.original(browserVoiceInput) : "";
+        touch();
+        Thread start = new Thread(() -> MacroActs.voice(this, args, heard, result -> main.post(() -> {
+            if (live(epoch, session) && !cancelledAppCalls.contains(id)) { touch(); session.tool(id, name, result); }
+            else if (epoch == voiceEpoch && store.voiceActive && result.has("state")) reportDetachedPhoneTask(epoch, "매크로", result, 0);
+        })), "gyeot-voice-macro");
+        start.setDaemon(true); start.start();
+    }
+    /** The play itself (MediaPlay off the main thread): answer gets play_media's result once, on the main thread. */
+    private void play(dev.jun.gyeot.core.PlayRequest request, java.util.function.Consumer<JSONObject> answer) {
+        imageViewWait = null; videoViewWait = null; phoneJob = false;
+        if (request == null) { answer.accept(obj("ok", false, "tool", dev.jun.gyeot.core.PlayRequest.FUNCTION, "error_code", "no_query", "say", "무엇을 틀지 알려 주세요. 가수나 곡 이름이면 돼요.")); return; }
+        if (SecurityWatch.paused(this)) { answer.accept(obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
+        if (phoneRun != null) { String busy = "지금 폰 작업이 진행 중이라 틀지 않았어요. 끝나거나 " + Brand.NAME + " 버튼 위 멈춤 버튼으로 멈춘 뒤 다시 말해 주세요."; answer.accept(obj("ok", false, "error", busy, "say", busy)); return; }
+        // A change this play makes is not told again as 방금 바뀌었어요 (mediaChanged).
+        mediaCommandAt = SystemClock.elapsedRealtime(); mediaNote = null;
+        MediaPlay.run(this, request, bubble != null && bubble.visible(), "", result -> main.post(() -> {
+            mediaCommandAt = SystemClock.elapsedRealtime();
+            answer.accept(result);
         }));
     }
     /**
@@ -4950,22 +5018,50 @@ public final class AssistantService extends Service {
                         : OpenAiClient.phoneModel(store.openai, model, clock, effort, this::touch, run.request, run::check, false, store::phoneLog)) {
                 run.check();
                 long routed = latency.start();
-                PhoneAgent.Reply opening;
+                PhoneAgent.Reply opening = null;
+                // A saved macro or a route learned from an earlier task for these words goes first, with no AI turn; where a
+                // step does not match the screen, the agent goes on from there in this same task (told what was done).
+                String routeAnswer = null, agentTask = task;
+                java.util.List<dev.jun.gyeot.core.Macros.Step> routeDone = java.util.List.of();
                 try {
-                    opening = localOpenApp(request, run.ticket, run::check);
+                    dev.jun.gyeot.core.Macros.Route route = MacroBook.route(this, routeWords(userWords), typing, app);
+                    dev.jun.gyeot.core.Macros.Macro routeMacro = route == null ? null : dev.jun.gyeot.core.Macros.fill(route.macro(), route.q());
+                    if (routeMacro != null) {
+                        store.phoneLog("→ " + (routeMacro.learned() ? "배운 경로" : "매크로") + " · ‘" + routeMacro.name() + "’" + (route.q().isEmpty() ? "" : " · 빈칸 글 " + route.q().length() + "자") + " · " + routeMacro.steps().size() + "단계");
+                        run.phase = "매크로 경로";
+                        MacroRunner.Ran ran = MacroRunner.runHere(this, routeMacro, run.control, userWords);
+                        run.check();
+                        routeDone = routeMacro.steps().subList(0, Math.min(ran.at(), routeMacro.steps().size()));
+                        String unconfirmed = null;
+                        if (ran.done()) {
+                            // Done step by step is not done: the screen must show it, as for the agent's own answer.
+                            CompletableFuture<JSONObject> seen = new CompletableFuture<>();
+                            JSONObject read = obj("after_action", true);
+                            PhoneService.run("phone_screen", read, run.ticket, run::check, userWords, seen::complete);
+                            JSONObject screen = PhoneTools.awaitResult("phone_screen", read, seen, run::check);
+                            try { dev.jun.gyeot.core.AutomationGate.phoneCompletion(userWords, ran.line(), screen, routeMacro.steps().size()); routeAnswer = "저장된 경로로 했어요: " + ran.line(); }
+                            catch (PhoneAgent.CompletionPending pending) { unconfirmed = "경로를 끝까지 했지만 화면에서 완료를 확인하지 못했어요"; }
+                        }
+                        if (routeAnswer == null) agentTask = PhoneAgent.clip(task + "\n" + dev.jun.gyeot.core.Macros.handOff(routeMacro, ran.at(), unconfirmed != null ? unconfirmed : ran.line()));
+                    }
+                    if (routeMacro == null) opening = localOpenApp(request, run.ticket, run::check);
                     // The app the voice model named opens first, unless the user's words already named one exactly.
-                    if (opening == null && decisions && !app.isEmpty()) opening = new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "decision_open_" + java.util.UUID.randomUUID(),
+                    if (routeMacro == null && opening == null && decisions && !app.isEmpty()) opening = new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "decision_open_" + java.util.UUID.randomUUID(),
                         "name", "phone_action", "arguments", obj("action", "open_app", "app", app).toString())), "");
                 }
                 finally { latency.finish(PhoneLatency.Stage.ROUTER, routed); }
                 final PhoneAgent.Reply initial = opening;
+                // What each phone_action that went right was done on (its arguments, the reading before it, its answer), so a
+                // task seen to work is kept as a route (Macros.generalize) and the same kind of words go in one go next time.
+                java.util.List<JSONObject[]> learning = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+                JSONObject[] lastRead = {null};
                 java.util.concurrent.atomic.AtomicBoolean firstReply = new java.util.concurrent.atomic.AtomicBoolean(true);
                 // phone_action calls that did not run, those the local gate refused, and the forbidden ones among them.
                 java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger(),
                     blocked = new java.util.concurrent.atomic.AtomicInteger(), forbidden = new java.util.concurrent.atomic.AtomicInteger();
                 // What the gate said of the last step it refused (what, in which app, why): told with the result.
                 String[] lastRefusal = {""};
-                String answer = agent.run(task,
+                String answer = routeAnswer != null ? routeAnswer : agent.run(agentTask,
                     input -> {
                         if (firstReply.getAndSet(false) && initial != null) {
                             run.check();
@@ -4991,6 +5087,9 @@ public final class AssistantService extends Service {
                             if (action) latency.markFirstActionDispatch();
                             PhoneService.run(name, args, run.ticket, run::check, userWords, response::complete);
                             JSONObject value = PhoneTools.awaitResult(name, args, response, run::check);
+                            if ("phone_action".equals(name) && value.optBoolean("ok")) learning.add(new JSONObject[]{copy(args), lastRead[0], value});
+                            JSONObject read = "phone_screen".equals(name) ? value : value.optJSONObject("screen_after");
+                            if (read != null && read.optBoolean("ok")) lastRead[0] = read;
                             String steps = dev.jun.gyeot.core.VoiceToolLog.steps(PhoneService.takeTiming(value));
                             if (!steps.isEmpty()) store.phoneLog("  · 폰 단계 · " + steps);
                             if (action && value.optBoolean("ok")) latency.markFirstActionAccepted();
@@ -5014,7 +5113,9 @@ public final class AssistantService extends Service {
                     throw new IllegalStateException(dev.jun.gyeot.core.AutomationGate.FORBIDDEN_MESSAGE);
                 // A refused or failed phone_action did not (certainly) run; the answer says so.
                 if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
-                result = obj("ok", true, "provider", decisions ? "gemini_decision" : PhoneTools.CHATGPT, "result", answer);
+                // Seen to work (the agent's answer passed the completion check), every step done as asked: kept as a route.
+                else if (routeAnswer == null && !learning.isEmpty() && !PhoneTools.claimsNoSuccess(answer)) learnRoute(routeDone, new java.util.ArrayList<>(learning), userWords, typing);
+                result = obj("ok", true, "provider", routeAnswer != null ? "macro" : decisions ? "gemini_decision" : PhoneTools.CHATGPT, "result", answer);
                 store.phoneLog("✓ " + who + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
             } catch (Exception error) {
                 String reason = run.control.stopped();
@@ -5045,6 +5146,35 @@ public final class AssistantService extends Service {
                 }
             });
         });
+    }
+    /**
+     * A voice phone task (or the voice's own steps) seen to work, kept as a learned route (Macros.generalize, MacroBook.learn):
+     * shown under 설정 → 한마디 루틴 → 매크로 with 배움, and done in one go the next time the same kind of words come (phoneTask).
+     * before: a route's steps done before the agent took over. Never replaces a recorded macro. Not on the main thread.
+     */
+    private void learnRoute(java.util.List<dev.jun.gyeot.core.Macros.Step> before, java.util.List<JSONObject[]> done, String words, String typing) {
+        try {
+            java.util.List<dev.jun.gyeot.core.Macros.Step> steps = dev.jun.gyeot.core.Macros.learned(before, done);
+            if (steps == null) return;
+            String pkg = "";
+            for (dev.jun.gyeot.core.Macros.Step step : steps) if (dev.jun.gyeot.core.Macros.OPEN.equals(step.kind())) { pkg = step.app(); break; }
+            java.util.List<String> names = new java.util.ArrayList<>();
+            if (!pkg.isEmpty()) { names.add(MacroRecorder.label(this, pkg)); for (String[] p : dev.jun.gyeot.core.NowPlaying.PLAYERS) if (p[0].equals(pkg)) names.addAll(java.util.Arrays.asList(p).subList(1, p.length)); }
+            String said = routeWords(words);
+            dev.jun.gyeot.core.Macros.Learnt learnt = dev.jun.gyeot.core.Macros.generalize(steps, said, typing, names);
+            if (learnt == null) return;
+            dev.jun.gyeot.core.Macros.Macro kept = MacroBook.learn(this, learnt, said, pkg, System.currentTimeMillis());
+            store.phoneLog("  · 배운 경로로 저장 · ‘" + kept.name() + "’ · " + kept.steps().size() + "단계" + (learnt.blank().isEmpty() ? "" : " · 빈칸 있음"));
+        } catch (RuntimeException failed) { store.phoneLog("  · 배운 경로 저장 못 함 · " + message(failed, "")); }
+    }
+    /**
+     * The words a route is learned from and found by: what the user said. A GPT-Live hand-off's words can be what was heard
+     * and, on the next line, the voice's own wording of it (LiveDelegations.Open.words); the heard line is the user's.
+     */
+    private static String routeWords(String words) {
+        String w = words == null ? "" : words.strip();
+        int line = w.indexOf('\n');
+        return line < 0 ? w : w.substring(0, line).strip();
     }
     /** The voice call for this task was dropped without new user words: deliver its actual final result once. */
     /**

@@ -12,8 +12,8 @@ import static dev.jun.gyeot.core.Jsons.*;
  * typing in a field one step, a password never kept, a banking app's steps left out, a payment button a stop), how a step's
  * control is found again on a changed screen (words and view id first, a changed count or spacing still matches, its place
  * only as a last resort, a field only a field), the words that start, end and run one, what a run nobody watches asks
- * first, the plain line a run that stopped says, the steps of a phone job learned, and how they are kept. Run by
- * tools/build.py.
+ * first, the plain line a run that stopped says, the steps of a phone job learned, and how they are kept; and the routes a
+ * voice phone task that worked leaves (a blank its words fill, found again by the same kind of words). Run by tools/build.py.
  */
 final class MacrosRegression {
     private static int checked;
@@ -35,6 +35,7 @@ final class MacrosRegression {
         learned();
         repair();
         everywhere();
+        routes();
         System.out.println("Macros regression checks passed: " + checked);
     }
 
@@ -337,5 +338,93 @@ final class MacrosRegression {
         same("", WorkSchedules.macro(WorkSchedules.normalize(obj("goal", "새 공고 찾기", "repeat", WorkSchedules.DAILY, "time", "07:00"), now, java.time.ZoneId.of("Asia/Seoul"))), "an AI schedule has none");
         // The voice assistant's function.
         same(Macros.FUNCTION, Macros.declaration().optString("name"), "declared");
+    }
+
+    static final String NMAP = "com.nhn.android.nmap";
+    static JSONObject screen(JSONObject... elements) { return obj("app", NMAP, "screen", arr(1080, 2340), "elements", arr((Object[]) elements)); }
+    /** 근처 주유소 on 네이버 지도, as the voice drove it: open, the search, typed, back, the search again, typed again, Enter, a result. */
+    static List<JSONObject[]> mapSearch(String what) {
+        JSONObject home = screen(e("e0", "검색", "", "click", "button", 40, 120, 1040, 240));
+        JSONObject field = screen(obj("id", "e1", "role", "input", "hint", "장소, 버스, 지하철, 주소 검색", "flags", "edit,click", "bounds", arr(40, 120, 1040, 240), "cls", "android.widget.EditText"));
+        JSONObject found = screen(e("e3", what, "", "click", "button", 120, 120, 900, 240), e("e4", "광고 · " + what + " 할인 쿠폰", "", "click", "button", 0, 300, 1080, 460),
+            e("e5", "알뜰" + what + " 강남점 · " + what + " · 1.2km", "", "click", "button", 0, 480, 1080, 640));
+        List<JSONObject[]> done = new ArrayList<>();
+        done.add(new JSONObject[]{obj("action", "open_app", "app", "네이버 지도"), null, obj("ok", true, "opened", NMAP)});
+        done.add(new JSONObject[]{obj("action", "tap", "element", "e0"), home, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "set_text", "element", "e1", "text", what), field, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "back"), field, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "tap", "element", "e0"), home, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "set_text", "element", "e1", "text", what), field, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "press_enter", "element", "e1"), field, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "tap", "element", "e5"), found, obj("ok", true)});
+        return done;
+    }
+    static void routes() {
+        List<String> names = List.of("네이버 지도", "NAVER Map");
+        List<Macros.Step> steps = Macros.learned(mapSearch("주유소"));
+        check(steps != null, "the voice's steps become steps");
+        Macros.Learnt l = Macros.generalize(steps, "퍼레야 네이버 지도에서 근처 주유소 찾아줘", "주유소", names);
+        check(l != null, "a task seen to work is a route");
+        same("네이버지도에서근처" + Macros.BLANK + "찾아줘", l.phrase(), "its words, the typed text a blank, the call to 퍼레 left out");
+        same("주유소", l.blank(), "its blank's words then");
+        same(List.of(Macros.OPEN, Macros.TAP, Macros.TYPE, Macros.ENTER, Macros.TAP), kinds(l.steps()), "the wandering (typed, back, typed again) left out");
+        same(Macros.BLANK, l.steps().get(2).text(), "what is typed is the blank");
+        check(l.steps().get(4).target().slot() && Macros.BLANK.equals(l.steps().get(4).target().text()), "the result chosen is the result for the blank's words");
+        same("네이버 지도에서 근처 … 찾아줘", Macros.routeName("퍼레야 네이버 지도에서 근처 주유소 찾아줘", "주유소"), "its name");
+        // No app named: only those very words (a blank would catch every search).
+        Macros.Learnt plain = Macros.generalize(steps, "근처 주유소 찾아줘", "주유소", names);
+        same("근처주유소찾아줘", plain.phrase(), "no blank without the app's name"); same("주유소", plain.steps().get(2).text(), "the text stays");
+        check(Macros.generalize(List.of(Macros.Step.open(BANK, "KB스타뱅킹", 0), new Macros.Step(Macros.TAP, BANK, "", t("이체", "", 0, 0, 10, 10), "", "", 0, false, false)), "국민은행에서 이체해 줘", "", List.of("KB스타뱅킹")) == null, "never a banking app's");
+        check(Macros.generalize(List.of(Macros.Step.open(KAKAO_T, "카카오T", 0), new Macros.Step(Macros.TAP, KAKAO_T, "", t("결제하기", "", 0, 0, 10, 10), "", "", 0, false, true)), "카카오T에서 결제해 줘", "", List.of("카카오T")) == null, "never one that stops for the user");
+
+        // Kept, and found again by the same kind of words.
+        Macros.Macro route = new Macros.Macro("", Macros.routeName("네이버 지도에서 근처 주유소 찾아줘", "주유소"), l.steps(), 1, 0, 0, "", Macros.LEARNED, l.phrase(), NMAP);
+        List<Macros.Macro> list = Macros.save(Macros.save(new ArrayList<>(), sample("출근 체크")), route);
+        List<Macros.Macro> back = Macros.parse(Macros.json(list));
+        Macros.Macro kept = Macros.byId(back, route.id());
+        check(kept.learned() && kept.slotted(), "kept as a learned route with a blank");
+        same(l.phrase(), kept.phrase(), "its phrase kept"); same(NMAP, kept.app(), "its app kept");
+        check(kept.steps().get(4).target().slot(), "its result step kept");
+        check(!back.get(0).learned() && back.get(0).kind().isEmpty(), "a recorded one stays recorded");
+        same(1, Macros.parse("[" + sample("주차 정산").json() + "]").size(), "an old list reads as before");
+        check(Macros.summary(kept).startsWith("배움 · "), "its row says 배움: " + Macros.summary(kept));
+        check(Macros.steps(kept).contains("빈칸 말 입력") && Macros.steps(kept).contains("빈칸 말에 맞는 항목 누르기"), "its steps in words: " + Macros.steps(kept));
+        Macros.Route r = Macros.route(back, "네이버 지도에서 근처 편의점 찾아줘", "", "");
+        check(r != null && r.macro().id().equals(route.id()), "the same kind of words find it");
+        same("편의점", r.q(), "their blank");
+        same("편의점 24시", Macros.route(back, "네이버 지도에서 근처 편의점 24시 찾아줘", "", "").q(), "the words as said, spaces and all");
+        same("편의점 24시", Macros.route(back, "네이버 지도에서 근처 편의점24시 찾아줘", "편의점 24시", "네이버 지도").q(), "the call's text when it is those words");
+        check(Macros.route(back, "네이버 지도에서 근처 찾아줘", "", "") == null, "an empty blank is no ask");
+        check(Macros.route(back, "네이버 지도에서 근처 편의점 찾아줘", "", "com.kakao.taxi") == null, "the call names another app: not this route");
+        check(Macros.route(back, "네이버 지도에서 근처 편의점 찾아줘", "", "유튜브") == null, "a player named: not this route");
+        check(Macros.route(back, "카카오맵에서 근처 편의점 찾아줘", "", "") == null, "other words: no route");
+        same("출근 체크", Macros.route(back, "출근 체크 해 줘", "", "").macro().name(), "a macro by its name");
+        check(Macros.route(back, "출근 체크하고 메일도 봐 줘", "", "") == null, "a name inside other words is no ask");
+        // Filled: typed and looked for with those words; never without them.
+        Macros.Macro filled = Macros.fill(kept, "편의점");
+        check(!filled.slotted(), "filled, no blank left");
+        same("편의점", filled.steps().get(2).text(), "typed"); same("편의점", filled.steps().get(4).target().text(), "looked for");
+        check(Macros.fill(kept, " ") == null, "never run with an empty blank");
+        Macros.Macro parking = sample("주차 정산");
+        check(Macros.fill(parking, "") == parking, "a macro with no blank as it is");
+        JSONArray results = arr(
+            e("e1", "편의점", "", "click", "button", 120, 100, 900, 220),
+            obj("id", "e2", "role", "input", "text", "편의점", "flags", "edit,click", "bounds", arr(40, 100, 1040, 220)),
+            e("e3", "광고 · 편의점 할인", "", "click", "button", 0, 300, 1080, 440),
+            e("e4", "CU 편의점 역삼점 · 편의점 · 300m", "", "click", "button", 0, 700, 1080, 860),
+            e("e5", "GS25 편의점 강남점 · 편의점 · 120m", "", "click", "button", 0, 480, 1080, 640),
+            e("e6", "주유소 · 2km", "", "click", "button", 0, 900, 1080, 1040));
+        same("e5", Macros.find(filled.steps().get(4).target(), results, PHONE).id(), "the topmost result for the words, past the ad, the field and the search box's own line");
+        same("e1", Macros.find(filled.steps().get(4).target(), arr(results.optJSONObject(0), results.optJSONObject(5)), PHONE).id(), "the search box's line only when nothing else holds them");
+        check(Macros.find(kept.steps().get(4).target(), results, PHONE) == null, "an unfilled blank finds nothing");
+        // After a route's steps, the agent's: one route of both.
+        List<Macros.Step> both = Macros.learned(filled.steps().subList(0, 3), mapSearch("편의점").subList(6, 8));
+        same(List.of(Macros.OPEN, Macros.TAP, Macros.TYPE, Macros.ENTER, Macros.TAP), kinds(both), "the route's steps, then the agent's");
+        same("네이버지도에서근처" + Macros.BLANK + "찾아줘", Macros.generalize(both, "네이버 지도에서 근처 편의점 찾아줘", "", names).phrase(), "learned again as the same route");
+        // What the task's agent is told where a route handed over, and the words the gate reads for each step.
+        String told = Macros.handOff(filled, 2, "‘검색’ 버튼을 찾지 못했어요");
+        check(told.contains("2단계까지 했어요") && told.contains("1. ‘네이버 지도’ 열기") && told.contains("되풀이하지 마세요"), "the agent is told what was done: " + told);
+        check(Macros.goal(filled, 1, "네이버 지도에서 근처 편의점 찾아줘").startsWith("네이버 지도에서 근처 편의점 찾아줘") && Macros.goal(filled, 1, "x").contains("2단계"), "the gate reads the user's words, step by step");
+        check(Macros.declaration().optJSONObject("parameters").optJSONObject("properties").has("text"), "run_macro takes the words for a blank");
     }
 }

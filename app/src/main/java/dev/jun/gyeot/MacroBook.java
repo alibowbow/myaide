@@ -49,6 +49,28 @@ final class MacroBook {
         try { change(c, all -> { Macros.Macro m = Macros.byId(all, id); return m == null ? all : Macros.save(all, m.ranAt(at, how)); }); }
         catch (RuntimeException gone) { /* deleted meanwhile */ }
     }
+    /** The saved macro or learned route a voice phone task's words ask for (Macros.route), or null. Not on the main thread. */
+    static Macros.Route route(Context c, String said, String text, String app) {
+        try { return Macros.route(list(c), said, text, app); } catch (RuntimeException unreadable) { return null; }
+    }
+    /**
+     * A route learned from a voice phone task that was seen to work (Macros.generalize), kept: in place of the learned one
+     * for the same phrase and app (the newest success is the route), else as a new one named by its words. A macro the
+     * user recorded is never replaced, nor its name taken (freeName). Not on the main thread. Returns what was kept.
+     */
+    static Macros.Macro learn(Context c, Macros.Learnt l, String words, String app, long now) {
+        Macros.Macro[] kept = {null};
+        change(c, all -> {
+            for (Macros.Macro x : all)
+                if (x.learned() && x.phrase().equals(l.phrase()) && x.app().equals(app)) {
+                    kept[0] = new Macros.Macro(x.id(), x.name(), l.steps(), x.made(), x.ran(), x.runs(), "", Macros.LEARNED, l.phrase(), app);
+                    return Macros.save(all, kept[0]);
+                }
+            kept[0] = new Macros.Macro("", Macros.freeName(all, Macros.routeName(words, l.blank())), l.steps(), now, 0, 0, "", Macros.LEARNED, l.phrase(), app);
+            return Macros.save(all, kept[0]);
+        });
+        return kept[0];
+    }
     /** For the tests: forget what was read. */
     static void forget() { synchronized (LOCK) { raw = null; parsed = List.of(); } }
 

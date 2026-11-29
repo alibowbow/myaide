@@ -448,6 +448,12 @@ if __name__ == '__main__':
     media.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', media, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MediaRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (media, jars[-1]))), 'dev.jun.gyeot.core.MediaRegression'])
+    # 찾아 틀기 (core/PlayRequest): "X 틀어 줘" played in one go (never a phone task of taps), resume/next kept as media keys, the
+    # video picked from YouTube's results, whether it plays what was asked, the map back, and the one sentence said.
+    play = BUILD / 'play-media-checks'
+    play.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', play, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PlayMediaRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (play, jars[-1]))), 'dev.jun.gyeot.core.PlayMediaRegression'])
     # 들린 말과 지시 (core/LiveHeard, VoiceAddress, LiveDelegations): on GPT-Live only words the voice acted on are an input, a
     # hand-off over music that nothing marks as said to the assistant is checked by its hands (two lanes, never a drop), and
     # a hands' call runs on its hand-off's words without waiting for words that never come.

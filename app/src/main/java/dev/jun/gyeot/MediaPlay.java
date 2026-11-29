@@ -1,0 +1,220 @@
+package dev.jun.gyeot;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import dev.jun.gyeot.core.MyTube;
+import dev.jun.gyeot.core.NowPlaying;
+import dev.jun.gyeot.core.PlayRequest;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.json.JSONObject;
+import static dev.jun.gyeot.core.Jsons.*;
+
+/**
+ * "X 틀어 줘" done on the phone, the one place both the voice assistant's play_media and 퍼레's play go through: the player
+ * (core/PlayRequest.app), on YouTube the first real video its own search finds (MyTubeClient.search, no key) opened as its
+ * watch page in the YouTube app, which starts it by itself; in a music app its play-from-search. Then the player's own
+ * session (MediaNow) says whether it plays, one play signal goes if it opened paused, and the navigation app that was in
+ * front comes back (on a wide screen with this app's taskbar the player opens beside it instead, so the map never goes).
+ * The answer is one sentence (PlayRequest.result) that says what plays, or what did not and why; nothing is claimed that
+ * the session did not show. Search, the session reads and the waits run on this class's own thread; only the starts go to
+ * the main thread. Each step goes to 폰 조작 기록 (no title of what plays: that is the user's).
+ */
+final class MediaPlay {
+    private MediaPlay() {}
+    /** How often the player's session is looked at while it starts. */
+    static final long LOOK_MS = 300;
+    /** After the map came back: the moment given to the player before it is looked at again (it may pause in the background). */
+    static final long SETTLE_MS = 1000;
+    /** Times are multiplied by this (tests make it small). */
+    static volatile double pace = 1;
+    private static long ms(long value) { return Math.max(1, Math.round(value * pace)); }
+    private static final ExecutorService RUN = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-play"); t.setDaemon(true); return t; });
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** What plays: whether 알림 접근 lets it be read at all, and the session MediaNow picks (the one named first), null for none. */
+    record Look(boolean access, NowPlaying.Snapshot playing) {}
+    /** The phone as a play uses it (tests put their own). */
+    static class Parts {
+        /** YouTube's own results for the words (videos only). Blocking. */
+        List<MyTube.Video> search(String query) throws IOException { return MyTubeClient.search(query, new java.util.concurrent.atomic.AtomicReference<>()); }
+        Look look(Context c, String hint) { MediaNow.Reading r = MediaNow.read(c, hint, false); return new Look(r.access(), r.playing()); }
+        String front() { return PhoneService.frontApp(); }
+        boolean installed(Context c, String pkg) {
+            PackageManager pm = c.getPackageManager();
+            try { pm.getApplicationInfo(pkg, 0); return true; } catch (PackageManager.NameNotFoundException | RuntimeException none) { /* below */ }
+            return pm.getLaunchIntentForPackage(pkg) != null;
+        }
+        /** An intent started the way Android allows now (DeviceActionRunner.start), on the main thread: its route. */
+        String start(Context c, Intent intent, boolean overlay) { return onMain(() -> DeviceActionRunner.start(c, intent, overlay), "notification"); }
+        /** Whether the player can open beside the app in front: this app's taskbar is up on a wide screen. */
+        boolean wide(Context c) {
+            AppStore store = ((GyeotApp) c.getApplicationContext()).store();
+            return store.taskbar() && Taskbar.applies(c) && PhoneService.taskbarHidden() != null;
+        }
+        /** Starts the intent beside the app in front (Taskbar.besideStart): how it went. */
+        String beside(Context c, Intent intent, String front) {
+            return onMain(() -> Taskbar.besideStart(intent, intent.getPackage(), front, i -> { if (!PhoneService.launch(i)) throw new IllegalStateException("접근성 꺼짐"); }), "실행 거절");
+        }
+        /** Whether the screen is split now (null: unknown). */
+        Boolean split() { return onMain(PhoneService::screenSplit, null); }
+        void sleep(long millis) throws InterruptedException { Thread.sleep(millis); }
+    }
+    static Parts parts = new Parts();
+    private static <T> T onMain(java.util.concurrent.Callable<T> what, T otherwise) {
+        if (Looper.myLooper() == Looper.getMainLooper()) { try { return what.call(); } catch (Exception e) { return otherwise; } }
+        CompletableFuture<T> done = new CompletableFuture<>();
+        MAIN.post(() -> { try { done.complete(what.call()); } catch (Exception e) { done.complete(otherwise); } });
+        try { return done.get(10, TimeUnit.SECONDS); } catch (Exception gone) { return otherwise; }
+    }
+
+    /**
+     * Plays the request; done gets play_media's answer once, on this class's thread. who: the phone log's prefix ("퍼레 · ").
+     * overlay: 퍼레's or the assistant's window is over another app (starts from behind are allowed then).
+     */
+    static void run(Context c, PlayRequest request, boolean overlay, String who, Consumer<JSONObject> done) {
+        Context app = c.getApplicationContext();
+        RUN.execute(() -> {
+            JSONObject result;
+            try { result = play(app, request, overlay, who == null ? "" : who); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); result = obj("ok", false, "tool", PlayRequest.FUNCTION, "say", "재생을 멈췄어요."); }
+            catch (RuntimeException failed) {
+                String why = failed.getMessage() == null ? "알 수 없는 문제" : failed.getMessage();
+                log(app, "  ✗ " + who + "재생 · " + why);
+                result = obj("ok", false, "tool", PlayRequest.FUNCTION, "error", why, "say", "틀지 못했어요: " + why);
+            }
+            try { done.accept(result); } catch (RuntimeException ignored) { /* the caller's */ }
+        });
+    }
+
+    static JSONObject play(Context c, PlayRequest r, boolean overlay, String who) throws InterruptedException {
+        if (r == null || r.query.isEmpty()) return obj("ok", false, "tool", PlayRequest.FUNCTION, "error_code", "no_query", "say", "무엇을 틀지 알려 주세요. 가수나 곡 이름이면 돼요.");
+        long began = now();
+        String front = parts.front(), own = c.getPackageName();
+        Look before = parts.look(c, "");
+        String pkg = PlayRequest.app(r.app, before.playing() == null ? "" : before.playing().pkg(), p -> parts.installed(c, p));
+        if (pkg.isEmpty()) return obj("ok", false, "tool", PlayRequest.FUNCTION, "error_code", "no_player", "say", "노래나 영상을 틀 앱(유튜브, 멜론 …)이 이 폰에 없어요.");
+        String label = MediaNow.label(c, pkg);
+        log(c, "→ " + who + "재생 · " + label + " · ‘" + r.query + "’");
+        // YouTube: the first real video its own search finds (no ads, no Shorts), so the watch page starts it.
+        String id = "", searchError = "";
+        if (PlayRequest.YOUTUBE.equals(pkg)) {
+            long asked = now();
+            try {
+                id = PlayRequest.pick(parts.search(r.query), r.query);
+                if (id.isEmpty()) searchError = "틀 만한 영상이 없었어요";
+                log(c, "  · 유튜브 검색 " + seconds(asked) + (id.isEmpty() ? " · 틀 영상 없음" : " · 첫 영상"));
+            } catch (IOException | RuntimeException unread) {
+                searchError = unread.getMessage() == null || unread.getMessage().isBlank() ? "검색 결과를 읽지 못했어요" : unread.getMessage();
+                log(c, "  · 유튜브 검색 실패 " + seconds(asked) + " · " + searchError);
+            }
+        }
+        PackageManager pm = c.getPackageManager();
+        boolean wide = PlayRequest.returnTo(front, pkg, own) && parts.wide(c);
+        String kind = "", route = "", how = "";
+        Intent opened = null;
+        for (Intent t : intents(pkg, r.query, id)) {
+            if (t.resolveActivity(pm) == null) continue;
+            kind = t.getStringExtra(KIND); t.removeExtra(KIND); opened = t;
+            if (wide) { how = parts.beside(c, t, front); if (how != null && how.startsWith("adjacent")) { route = "beside"; break; } }
+            route = parts.start(c, t, overlay);
+            break;
+        }
+        if (opened == null) {
+            log(c, "  ✗ " + who + label + "에서 찾아 틀 방법이 없어요");
+            return obj("ok", false, "tool", PlayRequest.FUNCTION, "error_code", "no_way", "app", label, "say", label + "에서 찾아 틀 수가 없어요. 앱이 최신인지 봐 주세요.");
+        }
+        boolean beside = "beside".equals(route), started = beside || DeviceActionRunner.started(route);
+        log(c, "  · " + label + " 열기 · " + kindWords(kind) + " · " + (beside ? "옆에 " + how : route));
+        if (!started) {
+            // Locked, or Android let no start through: a tap-to-open notification, which the user's own tap may open.
+            boolean notified = DeviceActionRunner.post(c, opened, label + "에서 ‘" + r.query + "’ 틀기 · 탭해서 열기");
+            return PlayRequest.result(new PlayRequest.Ran(label, r.query, kind, false, notified, searchError, before.access(), null, false, "", false, false));
+        }
+        // Whether it plays, from the player's own session.
+        Look after = await(c, pkg, before, r.query);
+        boolean played = after.access() && PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
+        if (after.access() && !played && after.playing() != null && pkg.equals(after.playing().pkg()) && !after.playing().moving()) {
+            // Opened, paused (it came up where it was left): one play signal to its own session.
+            MediaNow.send(c, "play", pkg);
+            log(c, "  · 열렸지만 멈춰 있어서 재생 신호");
+            after = await(c, pkg, before, r.query);
+            played = PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
+        }
+        log(c, "  · " + (!after.access() ? "재생 확인 못 함 · 알림 접근 꺼짐" : played ? "재생 확인 " + seconds(began) : "재생 확인 안 됨 · " + seconds(began)));
+        // Back to the map: beside it on a wide screen (the screen split), else the navigation app to the front again.
+        String back = ""; boolean pausedBack = false;
+        if (beside && Boolean.FALSE.equals(parts.split())) { beside = false; log(c, "  · 화면이 나뉘지 않았어요"); }
+        if (PlayRequest.returnTo(front, pkg, own)) {
+            String map = MediaNow.label(c, front);
+            if (beside) back = map;
+            else {
+                Intent nav = pm.getLaunchIntentForPackage(front);
+                // The map's own task, as its icon brings it back: the navigation running there stays as it was.
+                if (nav != null && DeviceActionRunner.started(parts.start(c, nav.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED), overlay))) {
+                    back = map; log(c, "  · " + map + "로 돌아옴");
+                    if (played) {
+                        parts.sleep(ms(SETTLE_MS));
+                        Look later = parts.look(c, pkg);
+                        if (later.playing() != null && pkg.equals(later.playing().pkg()) && !later.playing().moving()) {
+                            MediaNow.send(c, "play", pkg);
+                            parts.sleep(ms(SETTLE_MS));
+                            later = parts.look(c, pkg);
+                            pausedBack = later.playing() == null || !later.playing().moving();
+                            log(c, "  · " + map + "로 돌아오니 " + label + "가 멈춰서 재생 신호 · " + (pausedBack ? "그래도 멈춤" : "다시 재생"));
+                        }
+                    }
+                } else log(c, "  · " + map + "로 돌아가지 못했어요");
+            }
+        }
+        if (!after.access()) DeviceActionRunner.post(c, BuddyMisses.fixIntent(c, "notices"), "탭해서 열기 · 알림 접근 허용 (틀었는지 확인)");
+        return PlayRequest.result(new PlayRequest.Ran(label, r.query, kind, true, false, searchError, after.access(), after.playing(), played, back, beside, pausedBack));
+    }
+    /** The player's session until it plays what was asked, for BuddyActs.PLAYING_MS at most; at once without 알림 접근. */
+    private static Look await(Context c, String pkg, Look before, String query) throws InterruptedException {
+        // The wall clock: this thread's wait is real time (a test's paused main looper does not move SystemClock).
+        long until = System.nanoTime() + ms(BuddyActs.PLAYING_MS) * 1_000_000;
+        Look now = parts.look(c, pkg);
+        while (now.access() && !PlayRequest.playing(before.playing(), now.playing(), pkg, query) && System.nanoTime() - until < 0) {
+            parts.sleep(ms(LOOK_MS));
+            now = parts.look(c, pkg);
+        }
+        return now;
+    }
+
+    private static final String KIND = "gyeot.play.kind";
+    /**
+     * The intents to try, in order, each marked with how it plays: YouTube's watch page for the video found (the app starts
+     * it), else its results page and its own search; YouTube Music and the other players their play-from-search (what the
+     * phone's assistant uses), then their own search.
+     */
+    static List<Intent> intents(String pkg, String query, String videoId) {
+        List<Intent> out = new ArrayList<>();
+        if (PlayRequest.YOUTUBE.equals(pkg)) {
+            if (videoId != null && !videoId.isEmpty()) out.add(mark(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + Uri.encode(videoId))).setPackage(pkg), "watch"));
+            out.add(mark(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))).setPackage(pkg), "results"));
+        } else {
+            out.add(mark(new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg).putExtra(android.app.SearchManager.QUERY, query)
+                .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*"), "search"));
+        }
+        out.add(mark(new Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(android.app.SearchManager.QUERY, query).putExtra("query", query), "app"));
+        return out;
+    }
+    private static Intent mark(Intent i, String kind) { return i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(KIND, kind); }
+    private static String kindWords(String kind) {
+        return switch (kind == null ? "" : kind) { case "watch" -> "첫 영상"; case "results" -> "검색 결과"; case "search" -> "찾아 틀기"; default -> "앱 검색"; };
+    }
+    private static String seconds(long since) { return String.format(java.util.Locale.ROOT, "%.1f초", (now() - since) / 1000.0); }
+    private static long now() { return System.nanoTime() / 1_000_000; }
+    private static void log(Context c, String line) { try { ((GyeotApp) c.getApplicationContext()).store().phoneLog(line); } catch (RuntimeException noStore) { /* tests */ } }
+}

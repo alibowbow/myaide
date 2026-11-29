@@ -138,6 +138,12 @@ public final class PhoneService extends AccessibilityService {
         return bar == null ? null : bar.hidden();
     }
 
+    /** Whether the screen is split into two apps now (the taskbar's own look at the windows), null when the taskbar is not running. Main thread. */
+    static Boolean screenSplit() {
+        PhoneService service = instance; Taskbar bar = service == null ? null : service.taskbar;
+        return bar == null ? null : bar.split();
+    }
+
     static boolean connected() { return instance != null; }
     /** The home screen, as the home button (준: "유튜브 꺼줘"): false when the service is not on. */
     static boolean home() { PhoneService s = instance; return s != null && s.performGlobalAction(GLOBAL_ACTION_HOME); }

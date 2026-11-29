@@ -743,9 +743,10 @@ final class BuddyActs {
         return said(BuddyTricks.clock(java.time.ZonedDateTime.now().plusSeconds(ms / 1000)) + "까지는 먼저 말 안 걸게. 부르면 바로 대답할게!");
     }
     /**
-     * 유튜브·음악 앱에서 찾아 틀기 (준: "유튜브 열고 최신곡 틀게!"라고만 하고 안 틀었다): the app said (YouTube when none), asked to
-     * play what was asked (MEDIA_PLAY_FROM_SEARCH, what the phone's assistant uses), else its search for it; YouTube itself
-     * shows its results for it.
+     * 유튜브·음악 앱에서 찾아 틀기 (준: "유튜브 열고 최신곡 틀게!"라고만 하고 안 틀었다): the app said (YouTube when none), and what
+     * was asked really started, the voice assistant's way (MediaPlay): on YouTube the first real video its own search finds
+     * (its results page only showed the list before), in a music app its play-from-search, then checked by the player's own
+     * session. One that did not play is kept in 퍼레가 못 한 일 with why, and the phone log says each step.
      */
     private static BuddyVoice.Outcome play(Context context, JSONObject act, boolean overlay) {
         String q = act.optString("query").strip(), named = appKey(act.optString("app"));
@@ -754,49 +755,22 @@ final class BuddyActs {
         String pkg = dev.jun.gyeot.core.NowPlaying.player(named);
         if (pkg.isEmpty()) pkg = null;
         if (pkg == null && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
-        if (pkg == null) pkg = "com.google.android.youtube";
+        if (pkg == null) pkg = dev.jun.gyeot.core.PlayRequest.YOUTUBE;
         if (q.isEmpty()) {
             Intent launch = pm.getLaunchIntentForPackage(pkg);
             if (launch == null) return fail("그 앱이 이 휴대폰에 없어.", "store:" + act.optString("app"));
             return started(context, DeviceActionRunner.start(context, launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), overlay), "", true);
         }
-        java.util.List<Intent> tries = new java.util.ArrayList<>();
-        if (!pkg.equals("com.google.android.youtube"))
-            tries.add(new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg).putExtra(android.app.SearchManager.QUERY, q).putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*"));
-        tries.add(new Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(android.app.SearchManager.QUERY, q).putExtra("query", q));
-        if (pkg.equals("com.google.android.youtube"))
-            tries.add(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + android.net.Uri.encode(q))).setPackage(pkg));
-        for (Intent t : tries) {
-            t.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (t.resolveActivity(pm) == null) continue;
-            String route = DeviceActionRunner.start(context, t, overlay);
-            ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 퍼레 · " + pkg + " · ‘" + q + "’ " + (t.getAction() != null && t.getAction().contains("PLAY_FROM_SEARCH") ? "찾아 틀기" : "검색") + " · " + route);
-            if (DeviceActionRunner.started(route)) {
-                verify(context, pkg, "play " + q, null);
-                if (t.getAction() != null && t.getAction().contains("PLAY_FROM_SEARCH")) playing(context, pkg, q);
-            }
-            return started(context, route, "", true);
-        }
-        return fail("거기서 찾아 틀 수가 없어. 그 앱이 깔려 있는지 봐 줘.", act.optString("app").isBlank() ? "" : "store:" + act.optString("app"));
+        String heard = HEARD.get(), player = pkg;
+        MediaPlay.run(context, new dev.jun.gyeot.core.PlayRequest(pkg, q), overlay, "퍼레 · ", result -> {
+            if (result.optBoolean("playing") || result.optBoolean("ok") && !result.optBoolean("checked", true)) return;
+            BuddyMisses.add(context, heard, "play " + q + " · " + player, result.optString("say", "찾아 틀라고 했는데 음악이 안 나와요"),
+                result.optBoolean("checked", true) ? "" : "notices", BuddyMisses.NOT_PLAYING);
+        });
+        return new BuddyVoice.Outcome("", true, null);
     }
-    /** Checks made a few seconds after an act (off the main thread). */
-    private static final java.util.concurrent.ScheduledExecutorService LATER = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "gyeot-buddy-acts-later"); t.setDaemon(true); return t; });
-    /** How long a music app is given to start playing what it was asked to find. */
+    /** How long a player is given to start playing what it was asked to find (MediaPlay waits this long for its session). */
     static final long PLAYING_MS = 6000;
-    /**
-     * A music app asked to find and play (Melon, Spotify …): whether music plays PLAYING_MS later (its media session); when
-     * it does not, it is kept in 퍼레가 못 한 일 and the log, and nothing is said (the app's own screen shows what it found).
-     */
-    private static void playing(Context context, String pkg, String q) {
-        String heard = HEARD.get();
-        try {
-            LATER.schedule(() -> {
-                if (!Boolean.FALSE.equals(BuddyTalk.musicPlaying(context))) return;
-                BuddyMisses.add(context, heard, "play " + q + " · " + pkg, "찾아 틀라고 했는데 음악이 안 나와요", "", BuddyMisses.NOT_PLAYING);
-                ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 퍼레 · " + pkg + " · ‘" + q + "’ 틀라고 했는데 안 나와요");
-            }, PLAYING_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
-        } catch (RuntimeException stopped) { /* not checked */ }
-    }
     /** The media volume: up or down a few steps, a level (0–100), muted or back (the phone shows its volume bar). */
     private static BuddyVoice.Outcome volume(Context context, JSONObject act) {
         android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);

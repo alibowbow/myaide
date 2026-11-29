@@ -29,6 +29,8 @@ public class GptLiveInputTests {
     static final String LYRIC = "약을 빼니까, 지속 40일 후가 약을 빼고 9월입니다.그때 전후 5회 전이다라고 날짜 알림이 날짜 순서대로 정리 좀 해줘.";
     AppStore store; GptLiveSession session; final List<String> heard = new ArrayList<>();
     VoiceAddress.Scene scene = VoiceAddress.Scene.QUIET;
+    /** Whether the app takes a plain media key or a play itself (the assistant's listener does), what it did and says. */
+    boolean taking; final List<String> directs = new ArrayList<>(); String answer = "";
 
     @Before public void setUp() {
         Context app = RuntimeEnvironment.getApplication();
@@ -41,6 +43,12 @@ public class GptLiveInputTests {
             @Override public void outputText(String text) { heard.add("says:" + text); }
             @Override public void tools(JSONArray calls) { heard.add("tools:" + calls.length()); }
             @Override public VoiceAddress.Scene scene() { return scene; }
+            @Override public boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) {
+                if (!taking) return false;
+                directs.add(function + " " + args);
+                done.accept(new JSONObject(java.util.Map.of("ok", true, "say", answer)));
+                return true;
+            }
         });
     }
     private void userSays(String piece) { session.event(json("type", "session.input_transcript.delta", "delta", piece)); }
@@ -134,5 +142,45 @@ public class GptLiveInputTests {
         voiceSays("유튜브에서 입춘을 틀었어요"); voiceDone();
         assertEquals("the held report's turn is not taken for an answer to the lyric", List.of("input:한로로 입춘 틀어줘"), inputs());
         assertTrue(heard.contains("says:유튜브에서 입춘을 틀었어요"));
+    }
+
+    /** The drive's "다음 곡": done by the app at once, answered with its result; the hands never get it. */
+    @Test public void aPlainMediaKeyIsDoneAtOnceWithoutTheHands() {
+        taking = true; answer = "다음 곡으로 넘겼어요: 한로로 ‘입춘’ (YouTube).";
+        scene = new VoiceAddress.Scene(true, "YouTube");
+        userDone("잠깐만, 그게 다음 곡 재생해줘");
+        handOff("d1", "다음 곡 재생해줘");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(List.of("media {\"command\":\"next\"}"), directs);
+        assertEquals("its words are the input", List.of("input:잠깐만, 그게 다음 곡 재생해줘"), inputs());
+        assertTrue(store.phoneLogText(), store.phoneLogText().contains("→ GPT 최신 음성이 맡긴 일 · 앱이 바로 함 · 다음 곡"));
+        assertNull("no hand-off waits for the hands", session.handedOff("c1"));
+        // The hands' next answer is the app's own words, not this hand-off's.
+        session.handsCalled(new JSONArray().put(new JSONObject(java.util.Map.of("id", "c1", "name", "media"))));
+        assertNull(session.handedOff("c1"));
+    }
+    /** "한로로 입춘 틀어줘" said to the assistant: played at once (play_media), its words the hand-off's own. */
+    @Test public void aPlayRequestIsPlayedAtOnce() throws Exception {
+        taking = true; answer = "YouTube에서 ‘한로로 (HANRORO) - 입춘’ 틀었어요.";
+        userDone("한로로 입춘 틀어줘");
+        handOff("d1", "한로로 입춘 틀어줘");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1, directs.size());
+        assertTrue(directs.get(0), directs.get(0).startsWith(dev.jun.gyeot.core.PlayRequest.FUNCTION + " ") && new JSONObject(directs.get(0).substring(directs.get(0).indexOf('{'))).optString("query").equals("한로로 입춘"));
+        assertEquals(List.of("input:한로로 입춘 틀어줘"), inputs());
+    }
+    /** Over music a play nothing marks as said to the assistant may be the song's line: checked by the hands, never done at once. */
+    @Test public void wordsStillToBeCheckedAreNeverDoneAtOnce() {
+        taking = true;
+        scene = new VoiceAddress.Scene(true, "YouTube");
+        userDone("한로로 입춘 틀어줘");
+        handOff("d1", "한로로 입춘 틀어줘");
+        assertTrue("the app did nothing itself: " + directs, directs.isEmpty());
+        assertTrue(store.phoneLogText().contains("소리 나는 중이라 확인"));
+        // A question about what comes next is the hands' (media_status), whatever plays.
+        scene = VoiceAddress.Scene.QUIET;
+        userDone("그 다음 있나");
+        handOff("d2", "그 다음 있나");
+        assertTrue(directs.isEmpty());
     }
 }

@@ -106,7 +106,8 @@ public final class DeviceActions {
     /** The voice model's one sentence about these tools; their declarations say the rest, briefly. */
     public static final String PHONE_RULE = " For alarms, timers, maps, play/pause/next on the music or video playing, the flashlight and settings screens use device_alarm, device_timer, show_alarms, navigate, media, torch or settings_panel instead of screen automation, and say their result's say sentence."
         // The player is usually behind the app in front (the map, while driving): its screen says nothing of what plays.
-        + " For what plays now, whether it still plays, or what comes next, call " + NowPlaying.FUNCTION + ", never phone_screen. After media, say its result as it is: it names what plays now, or says that nothing changed.";
+        + " For what plays now, whether it still plays, or what comes next, call " + NowPlaying.FUNCTION + ", never phone_screen. After media, say its result as it is: it names what plays now, or says that nothing changed."
+        + PlayRequest.RULE;
     private DeviceActions() {}
 
     /** One intent to try, as plain data. Extras hold Integer, Boolean, String or a List of Integer. */
