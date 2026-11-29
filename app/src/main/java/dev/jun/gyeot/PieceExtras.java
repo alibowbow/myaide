@@ -34,8 +34,9 @@ import java.util.function.Consumer;
  * PieceMusicStore. Every request of a piece on the creator's site goes on to HtmlWallpaper.tuned (the fixed pieces).
  *
  *   /__gyeot/lib/three.module.js            three.js 0.170.0 (assets/piece, MIT)
- *   /__gyeot/addon/vinyl.css|vinyl.js|deck3d.js|tape.js|tape3d.js   the add-on (assets/piece): the list and 내 음악, the
- *                                           three.js turntable, the cassette deck beside it and its three.js picture
+ *   /__gyeot/addon/vinyl.css|vinyl.js|deck3d.js|tape.js|tape3d.js|kit3d.js   the add-on (assets/piece): the list and 내 음악,
+ *                                           the three.js turntable, the cassette deck beside it, its three.js picture and
+ *                                           the three.js kit it is made with
  *   /__gyeot/addon/walnut-col|nor|rgh.jpg  the 3D deck's walnut (a Poly Haven scan, CC0, graded to walnut)
  *   /__gyeot/music/list.json?k=             the list: titles and lengths, never a file's address ({locked} while locked)
  *   /__gyeot/music/pick?k=&kind=files|folder  Android's picker (MusicPickActivity), answered at once {pending, rev, via}
@@ -120,7 +121,7 @@ final class PieceExtras {
     /** The add-on's own files (none of the user's): three.js, the add-on, the walnut. */
     private static WebResourceResponse addon(Context c, String path) {
         if (path.equals("lib/three.module.js")) return asset(c, "piece/three-0.170.0.module.min.js", "text/javascript");
-        if (path.matches("addon/(vinyl\\.css|vinyl\\.js|deck3d\\.js|tape\\.js|tape3d\\.js)")) {
+        if (path.matches("addon/(vinyl\\.css|vinyl\\.js|deck3d\\.js|tape\\.js|tape3d\\.js|kit3d\\.js)")) {
             String name = path.substring(6);
             return asset(c, "piece/" + name, name.endsWith(".css") ? "text/css" : "text/javascript");
         }

@@ -25,7 +25,8 @@
   saying hidden), at most 30 a second and only what changed; nothing while stopped, a lamp's blink while paused; out of sight
   the winds go on from vinyl.js's timer (tick) and the tape's swaps and turns are done at once. The drawing is SVG in layers
   (the deck, the cassette, its door, the counter), so a turning reel repaints little; the cassette and its door move as layers
-  of their own. tape3d.js may draw the same machine in three.js over it, from the same table (LAY).
+  of their own. tape3d.js draws the same machine in three.js over it, from the same table (LAY), and this drawing is the
+  deck again whenever it cannot (no WebGL, too slow); while it draws, only the keys' states and the amber window's words change here.
 
   window.__gyTape: on, state(), press(k), command(c), sideEnd(), tick(dt), label(), math, searching, LAY, and for checks
   draws, anims, sound().
@@ -59,7 +60,7 @@
     hubs: [[266, 262], [534, 262]],                      // 42 mm apart
     window: [216, 200, 368, 122],
     label: [116, 80, 568, 316],
-    head: [370, 468, 60, 24], capstan: [600, 482, 5], pinch: [628, 482, 15],
+    head: [370, 466, 60, 22], capstan: [600, 478, 5], pinch: [626, 476, 12],   // (inside the well: the 3D deck draws the roller over its bake)
     counter: [776, 58, 176, 66], reset: [936, 144, 11],
     display: [772, 166, 184, 152],
     leds: { play: [796, 344], pause: [874, 344] },
@@ -763,24 +764,28 @@
     ang.sl = clamp(tl, -25, 25); ang.sr = clamp(tr, -25, 25);
     ang.l = (ang.l + ang.sl) % 360; ang.r = (ang.r + ang.sr) % 360;
     let n = 0;
-    n += put(el.packL, 'r', (pk.sup * MM).toFixed(1)) + put(el.packR, 'r', (pk.take * MM).toFixed(1));
-    const lead = u < 0.01 || u > 0.99;
-    n += put(el.lead, 'style', lead ? '' : 'display:none');
-    if (lead) { const [hx, hz] = LAY.hubs[u < 0.5 ? 0 : 1]; n += put(el.lead, 'cx', String(hx)) + put(el.lead, 'cy', String(hz)) + put(el.lead, 'r', ((u < 0.5 ? pk.sup : pk.take) * MM - 2).toFixed(1)); }
-    n += put(el.hubL, 'transform', 'rotate(' + (-ang.l).toFixed(1) + ')') + put(el.hubR, 'transform', 'rotate(' + (-ang.r).toFixed(1) + ')');
-    const sm = s => clamp((Math.abs(s) - 15) / 10, 0, 0.85).toFixed(2);
-    n += put(el.smearL, 'opacity', sm(ang.sl)) + put(el.smearR, 'opacity', sm(ang.sr));
-    // the counter: units roll on, tens and hundreds as an odometer's
-    const c = counterNow(), units = c % 10, uf = units - Math.floor(units);
-    const roll = [Math.floor(c / 100) % 10 + (Math.floor(c / 10) % 10 === 9 && Math.floor(units) === 9 ? uf : 0), Math.floor(c / 10) % 10 + (Math.floor(units) === 9 ? uf : 0), units];
-    roll.forEach((v, i) => { const d = Math.floor(v) % 10, f = v - Math.floor(v), g = el.drums[i];
-      n += put(g, 'transform', 'translate(0 ' + (-f * 44).toFixed(1) + ')');
-      if (g.firstChild.textContent !== String(d)) { g.firstChild.textContent = String(d); g.lastChild.textContent = String((d + 1) % 10); n++; } });
-    // the lamps: PLAY steady, PAUSE blinking once a second
     const keys = keysOf(m), playLit = keys.includes('play'), pauseLit = m === 'pause' && Math.floor(now / 500) % 2 === 0;
-    n += put(el.ledP, 'fill', playLit ? '#ffb04a' : '#4a2a0c') + put(el.ledPg, 'opacity', playLit ? '1' : '0') + put(el.ledU, 'fill', pauseLit ? '#ffb04a' : '#4a2a0c') + put(el.ledUg, 'opacity', pauseLit ? '1' : '0');
-    // the pinch roller in against the capstan while the tape plays
-    n += put(el.pinch, 'transform', playLit && m !== 'search' ? 'translate(-4 -3)' : '');
+    // (the 3D deck over it draws the reels, the counter, the lamps and the roller: the SVG's are left as they are)
+    const flat = !box.classList.contains('gy3d');
+    if (flat) {
+      n += put(el.packL, 'r', (pk.sup * MM).toFixed(1)) + put(el.packR, 'r', (pk.take * MM).toFixed(1));
+      const lead = u < 0.01 || u > 0.99;
+      n += put(el.lead, 'style', lead ? '' : 'display:none');
+      if (lead) { const [hx, hz] = LAY.hubs[u < 0.5 ? 0 : 1]; n += put(el.lead, 'cx', String(hx)) + put(el.lead, 'cy', String(hz)) + put(el.lead, 'r', ((u < 0.5 ? pk.sup : pk.take) * MM - 2).toFixed(1)); }
+      n += put(el.hubL, 'transform', 'rotate(' + (-ang.l).toFixed(1) + ')') + put(el.hubR, 'transform', 'rotate(' + (-ang.r).toFixed(1) + ')');
+      const sm = s => clamp((Math.abs(s) - 15) / 10, 0, 0.85).toFixed(2);
+      n += put(el.smearL, 'opacity', sm(ang.sl)) + put(el.smearR, 'opacity', sm(ang.sr));
+      // the counter: units roll on, tens and hundreds as an odometer's
+      const c = counterNow(), units = c % 10, uf = units - Math.floor(units);
+      const roll = [Math.floor(c / 100) % 10 + (Math.floor(c / 10) % 10 === 9 && Math.floor(units) === 9 ? uf : 0), Math.floor(c / 10) % 10 + (Math.floor(units) === 9 ? uf : 0), units];
+      roll.forEach((v, i) => { const d = Math.floor(v) % 10, f = v - Math.floor(v), g = el.drums[i];
+        n += put(g, 'transform', 'translate(0 ' + (-f * 44).toFixed(1) + ')');
+        if (g.firstChild.textContent !== String(d)) { g.firstChild.textContent = String(d); g.lastChild.textContent = String((d + 1) % 10); n++; } });
+      // the lamps: PLAY steady, PAUSE blinking once a second
+      n += put(el.ledP, 'fill', playLit ? '#ffb04a' : '#4a2a0c') + put(el.ledPg, 'opacity', playLit ? '1' : '0') + put(el.ledU, 'fill', pauseLit ? '#ffb04a' : '#4a2a0c') + put(el.ledUg, 'opacity', pauseLit ? '1' : '0');
+      // the pinch roller in against the capstan while the tape plays
+      n += put(el.pinch, 'transform', playLit && m !== 'search' ? 'translate(-4 -3)' : '');
+    }
     for (const k in el.keys) n += put(el.keys[k], 'aria-pressed', String(keys.includes(k)));
     // the amber window: its words when they change, the time when its second does
     const w = wordOf(m), [f, t] = lines(m);
@@ -840,6 +845,8 @@
         anim: phase, dir: wind ? wind.dir : 0, v: wind ? wind.v || 0 : 0 };
     },
     press: k => press(String(k)), command: c => command(String(c)), sideEnd, tick: dt => step(+dt || 0), label,
+    /** Drawn again on its next frame (the 3D deck over it gone: its own drawing catches up). */
+    redraw: () => { dirty = true; },
     get searching() { return !!(wind && wind.kind === 'search' && wind.play) || landing; },
     /** For checks: pictures drawn, the cassette's moves seen (out/in), the sound's levels. */
     get draws() { return draws; }, get anims() { return anims.slice(); },

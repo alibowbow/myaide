@@ -238,6 +238,10 @@ public class LpPieceTests {
             assertEquals(at, 200, tape.getStatusCode()); assertEquals("text/javascript", tape.getMimeType()); assertTrue(text(tape).contains("window.__gyTape = {"));
             WebResourceResponse tape3d = serve(req("GET", at + "/__gyeot/addon/tape3d.js", Map.of()));
             assertEquals(at, 200, tape3d.getStatusCode()); assertEquals("text/javascript", tape3d.getMimeType());
+            WebResourceResponse kit3d = serve(req("GET", at + "/__gyeot/addon/kit3d.js", Map.of()));
+            assertEquals(at, 200, kit3d.getStatusCode()); assertEquals("text/javascript", kit3d.getMimeType());
+            assertTrue("the three.js kit the 3D cassette is made with", text(kit3d).contains("export function kit(THREE)"));
+            assertTrue("the 3D cassette draws (not a stub)", text(tape3d).contains("import('./kit3d.js')"));
             WebResourceResponse three = serve(req("GET", at + "/__gyeot/lib/three.module.js", Map.of()));
             assertEquals(200, three.getStatusCode()); assertTrue(new String(read(three), 0, 120, StandardCharsets.UTF_8).contains("Three.js Authors"));
             assertEquals("only the add-on's own names", 404, serve(req("GET", at + "/__gyeot/addon/other.js", Map.of())).getStatusCode());

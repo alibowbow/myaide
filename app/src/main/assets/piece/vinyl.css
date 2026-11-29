@@ -228,3 +228,11 @@ html:not(.gy-tabbed)[data-gy-view="tape"] .deck{display:none}
 .gy-tape .gy-tw{font-size:2.45cqw;letter-spacing:.02em}
 .gy-tape .gy-tf,.gy-tape .gy-tt{font-size:2.05cqw;font-variant-numeric:tabular-nums;color:#f6a83c;opacity:.92}
 @media (prefers-reduced-motion:reduce){.gy-tape>.gy-tkey,.gy-tape>.gy-tcas{transition:none}}
+/* The three.js cassette deck (tape3d.js): one canvas over the 2D deck's body, under the keys and the amber window's words; once
+   it has drawn, the 2D deck's drawing hides (the cassette's own moves keep running: the 3D cassette follows them) and the keys
+   are see-through boxes over their 3D caps. Without it, nothing here applies. */
+.gy-tape>canvas.gy-tape3d{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;border-radius:2.8%/3.6%;visibility:hidden}
+.gy-tape.gy3d>canvas.gy-tape3d{visibility:visible}
+.gy-tape.gy3d>svg.gy-tbody,.gy-tape.gy3d>.gy-tcas,.gy-tape.gy3d>svg.gy-tfront,.gy-tape.gy3d>.gy-tdoor,.gy-tape.gy3d>svg.gy-tpanel{visibility:hidden}
+.gy-tape.gy3d>.gy-tkey,.gy-tape.gy3d>.gy-tkey:active,.gy-tape.gy3d>.gy-tkey[aria-pressed="true"]{background:none;border-color:transparent;box-shadow:none;color:transparent;transform:none}
+.gy-tape.gy3d>.gy-tkey:focus-visible{box-shadow:0 0 0 2px var(--brass-lt,#ecd27a)}
