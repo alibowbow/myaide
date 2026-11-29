@@ -3,11 +3,11 @@
   things (심심함 bored, 졸림 sleepy, 궁금함 curious, 보고 싶음 fond, 놀고 싶음 playful), 0 to 1; what 퍼레 does by itself is chosen
   by how much it would answer them (a utility score, still by chance among the good ones), and doing it eases them. A slow mood
   follows from them. A director keeps it quiet when the user does not answer what it says (two lines in a row with no touch:
-  ten minutes of quiet) and lets it come close when they have time. Until then its acts were picked at random, the one need
+  ten minutes of quiet, the third line not said) and lets it come close when they have time. Until then its acts were picked at random, the one need
   being its heart.
 
-  board.js asks: LIFE.choose(options) for its next act, LIFE.wantsPlay(), LIFE.quiet(); tells: LIFE.felt(kind), LIFE.touched(),
-  LIFE.spoke(). talk.js reads LIFE.needs() for its need- tags. The page reports LIFE.needs() and LIFE.mood() to the app now and
+  board.js asks: LIFE.choose(options) for its next act, LIFE.wantsPlay(), LIFE.quiet(), LIFE.spoke() (may it say a line by
+  itself now); tells: LIFE.felt(kind), LIFE.touched(). talk.js reads LIFE.needs() for its need- tags. The page reports LIFE.needs() and LIFE.mood() to the app now and
   then (상황판, so the talking brain knows how 퍼레 is). Pure: no page, no timers of its own; kept in localStorage.
 */
 const LIFE = (() => {
@@ -67,8 +67,16 @@ const LIFE = (() => {
   function felt(kind) { tick(); ease(kind); save(); }
   /** The user touched or talked to it: missing them eases, and the quiet the director kept ends. */
   function touched() { tick(); ease("seek"); s.bored = Math.max(0, s.bored - .2); s.ignored = 0; s.quietUntil = 0; s.touchedAt = Date.now(); save(); }
-  /** It said something by itself; unanswered (no touch within 20 seconds) twice in a row, it keeps quiet ten minutes. */
-  function spoke() { const t = Date.now(); if (s.spokeAt && t - s.spokeAt > 20000 && s.touchedAt < s.spokeAt) s.ignored++; else if (s.touchedAt >= s.spokeAt) s.ignored = 0; if (s.ignored >= 2) { s.quietUntil = t + 600000; s.ignored = 0; } s.spokeAt = t; save(); }
+  /**
+    It is about to say something by itself: true when it may. The line before, left untouched (no touch since, 20 seconds
+    on), counts as unanswered; two in a row and it keeps quiet ten minutes, this one too (false).
+  */
+  function spoke() {
+    const t = Date.now();
+    if (s.spokeAt && t - s.spokeAt > 20000 && s.touchedAt < s.spokeAt) s.ignored++; else if (s.touchedAt >= s.spokeAt) s.ignored = 0;
+    if (s.ignored >= 2) { s.quietUntil = t + 600000; s.ignored = 0; s.spokeAt = 0; save(); return false; }
+    s.spokeAt = t; save(); return true;
+  }
   function quiet() { return Date.now() < s.quietUntil; }
   /** The needs now (0–1), for talk.js tags and the app's 상황판. */
   function needs() { tick(); const o = {}; KEYS.forEach(k => { o[k] = Math.round(s[k] * 100) / 100; }); return o; }

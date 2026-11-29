@@ -30,6 +30,7 @@ final class GrokWorkClient {
     private GrokWorkClient() {}
     /** The note when xAI refused web search before any work and the answer came without it (the main chat reads it too). */
     static final String SEARCH_REFUSED = "Grok 연결이 웹 검색을 거절해 검색 없이 답했어요.";
+    static final String X_DATE_REFUSED = "Grok 연결이 X 검색의 날짜 거르기를 받지 않아 날짜 없이 X를 찾았어요.";
     static WorkClient.Result work(Session account, String expectedAccount, String model, String clock, JSONArray turns, String context,
             boolean search, boolean code, WorkTools github, String effort, String cacheKey,
             Consumer<String> onText, Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
@@ -146,8 +147,8 @@ final class GrokWorkClient {
                         if (request.has("include") && GrokWork.citationsRefused(OpenAiProtocol.message(error, ""))) { inline = true; continue; }
                         // xAI names the tool in param, or only in its error text.
                         // X search's date first (only the date is left out, X search stays), then X search itself.
-                        if (x && !xFrom.isEmpty() && ("x_search".equals(refused) || GrokWork.xDateRefused(OpenAiProtocol.message(error, "")))) { xFrom = ""; notes.add("Grok 연결이 X 검색의 날짜 거르기를 받지 않아 날짜 없이 X를 찾았어요."); continue; }
-                        if (x && ("x_search".equals(refused) || GrokWork.xSearchRefused(OpenAiProtocol.message(error, "")))) { x = false; notes.add("Grok 연결이 X 검색을 거절해 웹 검색으로만 찾았어요."); continue; }
+                        if (x && !xFrom.isEmpty() && ("x_search".equals(refused) || GrokWork.xDateRefused(OpenAiProtocol.message(error, "")))) { xFrom = ""; notes.add(X_DATE_REFUSED); continue; }
+                        if (x && ("x_search".equals(refused) || GrokWork.xSearchRefused(OpenAiProtocol.message(error, "")))) { x = false; notes.remove(X_DATE_REFUSED); notes.add("Grok 연결이 X 검색을 거절해 웹 검색으로만 찾았어요."); continue; }
                         if (search && ("web_search".equals(refused) || GrokWork.searchRefused(OpenAiProtocol.message(error, "")))) { search = false; notes.add(SEARCH_REFUSED); continue; }
                         if (code && "code_interpreter".equals(refused)) { code = false; notes.add("Grok 연결이 코드 실행을 거절해 실행 없이 답했어요."); continue; }
                     }

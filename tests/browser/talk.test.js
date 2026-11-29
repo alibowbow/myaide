@@ -40,8 +40,12 @@ check('its needs fill with time and its acts follow them', () => {
   assert(wants < 90, 'not bored or playful: few plays (' + wants + '/200)');
 });
 check('the director: two lines unanswered and it keeps quiet; a touch ends it', () => {
-  LIFE.set('spokeAt', Date.now() - 60000); LIFE.set('touchedAt', 0); LIFE.set('ignored', 1); LIFE.set('quietUntil', 0);
-  LIFE.spoke();
+  LIFE.set('spokeAt', 0); LIFE.set('touchedAt', 0); LIFE.set('ignored', 0); LIFE.set('quietUntil', 0);
+  assert.strictEqual(LIFE.spoke(), true, 'the first line is said');
+  LIFE.set('spokeAt', Date.now() - 60000);
+  assert.strictEqual(LIFE.spoke(), true, 'the second is said (the first was not answered)');
+  LIFE.set('spokeAt', Date.now() - 60000);
+  assert.strictEqual(LIFE.spoke(), false, 'two unanswered: the third is not said');
   assert(LIFE.quiet(), 'quiet after the second unanswered line');
   LIFE.touched(); assert(!LIFE.quiet(), 'a touch ends the quiet');
 });

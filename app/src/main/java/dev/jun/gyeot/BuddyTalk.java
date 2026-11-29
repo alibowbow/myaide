@@ -380,13 +380,14 @@ final class BuddyTalk {
             if (here.act() == null || act != null) {
                 chatBy = "기기 안 · " + here.rule(); localAsked = question.strip(); CHAT_BRAIN.set(LOCAL);
                 store.usage.local(UsageLedger.BUDDY, here.rule());
+                if (!DRY.get()) { BuddyBlackboard.heard(c, question); if (!here.say().isEmpty()) BuddyBlackboard.said(c, here.say()); }
                 return act == null ? here.say() : (here.say().isEmpty() ? "" : here.say() + "\n") + "할일: " + act;
             }
         }
         // The world now, from the web (준's list): said with where it came from, not a Google page opened. "…검색해 줘" opens one.
         if (dev.jun.gyeot.core.BuddyChat.asksNow(question)) {
             String web = webAnswer(c, question, history, "", cancel);
-            if (web != null) return web;
+            if (web != null) { if (!DRY.get()) BuddyBlackboard.heard(c, question); return web; }
             if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
         }
         // 기억 2.0: a correction taken in before the answer (the memory changed now, a lesson kept), and for a question about what
@@ -397,7 +398,7 @@ final class BuddyTalk {
             String answer = chatAnswered(c, store, question, history, conversation, cancel, current, dev.jun.gyeot.core.AnswerCheck.asks(question) ? null : onDelta, custom, qwen);
             // 상황판: the user's words (퍼레's question, if any, now answered), then 퍼레's (a new question waits) — after the answer
             // was written, so it still saw the question the user may have been answering.
-            if (!DRY.get()) { BuddyBlackboard.heard(c, question); String words = BuddyPrompt.spoken(answer); if (words != null) BuddyBlackboard.said(c, words); }
+            if (!DRY.get()) { BuddyBlackboard.heard(c, question); String words = answerWords(answer); if (!words.isEmpty()) BuddyBlackboard.said(c, words); }
             return answer;
         }
         finally { CHAT_EXTRA.remove(); }
@@ -428,28 +429,49 @@ final class BuddyTalk {
         try { return chatAnsweredIn(c, store, question, history, conversation, cancel, current, onDelta, custom, qwen, talk, full); }
         finally { EVERY.remove(); BEFORE.remove(); }
     }
+    /** An answer's words for 상황판, whole (its question is often last): no thinking, no "할일" lines. */
+    static String answerWords(String answer) {
+        return answer == null ? "" : answer.replaceAll("(?s)<think>.*?</think>", "").replaceAll("(?m)^\\s*할\\s*일.*$", "").replaceAll("\\s+", " ").strip();
+    }
+    /**
+     * Streamed words with the "할일 …" lines held back (the page shows what 퍼레 says, never the line for the app; the whole
+     * answer replaces the bubble at the end): each line passes once its first letters show it is not one.
+     */
+    static Consumer<String> wordsOnly(Consumer<String> onDelta) {
+        if (onDelta == null) return null;
+        StringBuilder line = new StringBuilder(); boolean[] state = {false, false}; // passing this line, dropping this line
+        return piece -> {
+            for (int i = 0; i < piece.length(); i++) {
+                char ch = piece.charAt(i);
+                if (state[0]) { onDelta.accept(String.valueOf(ch)); if (ch == '\n') state[0] = false; continue; }
+                if (state[1]) { if (ch == '\n') state[1] = false; continue; }
+                line.append(ch);
+                String t = line.toString().stripLeading();
+                boolean act = t.startsWith("할일") || t.startsWith("{");
+                if (ch == '\n' || t.length() >= 3) {
+                    if (act) state[1] = ch != '\n'; else { onDelta.accept(line.toString()); state[0] = ch != '\n'; }
+                    line.setLength(0);
+                }
+            }
+        };
+    }
     private static String chatAnsweredIn(Context c, AppStore store, String question, String history, String conversation, AtomicReference<Runnable> cancel,
             java.util.function.BooleanSupplier current, Consumer<String> onDelta, boolean custom, boolean qwen, Talk talk, boolean full) throws Exception {
         String said = null;
         if (!full) {
-            StringBuilder held = new StringBuilder(); boolean[] passing = {false}, decided = {false};
-            // Streamed words: held until they are not the "할일: more" line, so the page never shows it.
-            Consumer<String> guarded = onDelta == null ? null : piece -> {
-                if (passing[0]) { onDelta.accept(piece); return; }
-                held.append(piece); String t = held.toString().stripLeading();
-                if (decided[0] || t.length() < 3) return;
-                decided[0] = true; passing[0] = !t.startsWith("할일") && !t.startsWith("{");
-                if (passing[0]) onDelta.accept(held.toString());
-            };
-            said = chatBrain(c, store, question, talk, cancel, current, guarded, custom, qwen, false, "");
-            if (BuddyPrompt.wantsMore(said)) { said = null; if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException(); }
+            said = chatBrain(c, store, question, talk, cancel, current, wordsOnly(onDelta), custom, qwen, false, "");
+            // The lite list's "more": the cheap step already missed a thing to do, so the full request goes with every example
+            // (not the groups read from the same words, which would ask for more again: three requests).
+            if (BuddyPrompt.wantsMore(said)) { said = null; EVERY.set(true); if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException(); }
         }
-        if (said == null) said = chatBrain(c, store, question, talk, cancel, current, onDelta, custom, qwen, true, "");
-        // The thing asked is not among the groups sent: asked again with every example (BuddyPrompt.acts' last line).
-        if (BuddyPrompt.wantsMore(said)) {
+        boolean streamed = said == null;
+        if (said == null) said = chatBrain(c, store, question, talk, cancel, current, wordsOnly(onDelta), custom, qwen, true, "");
+        // The thing asked is not among the groups sent: asked again with every example (BuddyPrompt.acts' last line), not streamed
+        // (the bubble keeps the first answer's words until the whole one replaces them, not both run together).
+        if (streamed && BuddyPrompt.wantsMore(said) && !Boolean.TRUE.equals(EVERY.get())) {
             if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
             EVERY.set(true);
-            said = chatBrain(c, store, question, talk, cancel, current, onDelta, custom, qwen, true, "");
+            said = chatBrain(c, store, question, talk, cancel, current, null, custom, qwen, true, "");
         }
         // Said it would ("찾아볼게!", "알아볼게", "열어 줄게") and wrote no 할일 line: asked once more, the whole list and "now" (the
         // voice talk's retry, BuddyTools.promised, for the written talk). Its answer stands only when it did a thing or stopped
@@ -883,6 +905,7 @@ final class BuddyTalk {
             try { act = loose(new JSONObject().put("tool", "close_app").put("app", closing).toString()); } catch (org.json.JSONException e) { act = null; }
             if (act == null) { withBrain(c, ask); return; }
             ask.doIt().accept(act);
+            if (!ask.dry()) BuddyBlackboard.heard(c, ask.said());
             ask.done().accept(BuddyTools.say(act));
         }, "gyeot-buddy-close").start();
     }
@@ -916,7 +939,10 @@ final class BuddyTalk {
             answeredBy = "기기 안 · " + a.rule(); toolsSent = 0;
             if (!ask.dry()) ((GyeotApp) c.getApplicationContext()).store().usage.local(UsageLedger.BUDDY, a.rule());
             if (act != null) ask.doIt().accept(act);
-            ask.done().accept(act != null && a.say().isEmpty() ? BuddyTools.say(act) : a.say());
+            String line = act != null && a.say().isEmpty() ? BuddyTools.say(act) : a.say();
+            // 상황판 hears it too (an answer on the phone still answers 퍼레's question), not 퍼레 자동 점검's dry run.
+            if (!ask.dry()) { BuddyBlackboard.heard(c, ask.said()); if (line != null && !line.isBlank()) BuddyBlackboard.said(c, line); }
+            ask.done().accept(line);
         }, "gyeot-buddy-local").start();
     }
     private static void withBrain(Context c, Ask ask) {
@@ -988,7 +1014,9 @@ final class BuddyTalk {
                 // were said already; the first words stand when the second has none.
                 if (doIt != null && BuddyTools.more(t.calls()) && tools.length() < BuddyTools.TOOLS.length() + 1) {
                     try {
-                        boolean spoke = !sentences.said().isEmpty();
+                        // The first answer's last sentence waits in the buffer until the stream ends: said now, so the retry is quiet
+                        // after it (not glued onto it: "잠깐만!세로로 돌릴게!").
+                        sentences.end(); boolean spoke = !sentences.said().isEmpty();
                         GroqWork.Turn all = GroqWork.stream(used[0], used[1], used[2], instructions + BuddyTools.rule(true) + places(store), messages, used[3], 0.7, BuddyTools.TOOLS, "auto", 9_000, spoke ? null : sentences::add, null);
                         t = new GroqWork.Turn(all.text() == null || all.text().isBlank() ? t.text() : spoke ? t.text() : all.text(), all.calls());
                         toolsSent += BuddyTools.TOOLS.length();

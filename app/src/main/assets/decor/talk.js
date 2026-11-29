@@ -385,6 +385,8 @@ const TALK = (() => {
     const parts = String(made || "").split("|"); if (parts.length !== 3) return false;
     const [pool, tags, text] = parts.map(x => x.trim());
     if (!MADE_FOR.includes(pool) || !text || text.length > 40 || never(text, pool)) return false;
+    // Coming back, 퍼레 says its own thing; it does not quiz the user (the same rule launcher.test.js holds the built-in pools to).
+    if (pool === "back" && /\?\s*[~!]*$/.test(text)) return false;
     const line = (tags ? tags + "|" : "") + text;
     P[pool] = P[pool] || []; if (P[pool].some(l => parse(l).text === text)) return false;
     P[pool].push(line); return true;

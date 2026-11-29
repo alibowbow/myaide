@@ -8,7 +8,7 @@ import org.json.JSONArray;
 /**
  * 대사 공장's lines on the phone (core/LineFactory): made at most every two days by Groq's free day as spare work (SpareWork,
  * while the phone charges), those that keep 퍼레's rules kept ("pool|tags|text", the newest 300), and given to the home
- * screen (HtmlWallpaper's data, "lines"), where talk.js adds them to its pools after its own check (TALK.add).
+ * screen (HtmlWallpaper's data, "madeLines": not "lines", which board.js' older paths say as finished words), where talk.js adds them to its pools after its own check (TALK.add).
  */
 final class BuddyLines {
     private BuddyLines() {}
@@ -27,15 +27,15 @@ final class BuddyLines {
         prefs(c).edit().putLong(AT, now).putString(KEY, LineFactory.merged(lines(c), fresh).toString()).apply();
         return fresh.size();
     }
-    /** The texts 퍼레 already has: its preset lines (talk.js, read as text) and those made before. */
-    private static java.util.Set<String> have(Context c) {
+    /** The texts 퍼레 already has: those made before, then its preset lines (talk.js, read as text, {t} lines too). */
+    static java.util.Set<String> have(Context c) {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        JSONArray made = lines(c);
+        for (int i = made.length() - 1; i >= 0; i--) { String[] p = made.optString(i).split("\\|", 3); if (p.length == 3) out.add(p[2]); }
         try (java.io.InputStream in = c.getAssets().open("decor/talk.js")) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"(?:[a-z0-9:,#-]+\\|)?([^\"|{}]{3,40})\"").matcher(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"(?:[a-z0-9:,#-]+\\|)?([^\"|]{3,40})\"").matcher(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
             while (m.find()) out.add(m.group(1).strip());
         } catch (Exception unreadable) { /* the made ones alone */ }
-        JSONArray made = lines(c);
-        for (int i = 0; i < made.length(); i++) { String[] p = made.optString(i).split("\\|", 3); if (p.length == 3) out.add(p[2]); }
         return out;
     }
 }

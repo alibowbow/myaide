@@ -1175,6 +1175,22 @@ async function open(browser, at, bridge, pages, scale, config) {
   });
   await lp.ctx.close();
 
+  // 대사 공장's lines come as "pool|tags|text" under their own key (madeLines): talk.js takes them into its pools, and the older
+  // paths that say k.lines as finished words (a tap, the greeting) never show the record itself.
+  const made = await open(browser, '2026-11-26T14:00:00+09:00');
+  await check('lines the app made go into talk.js pools, never shown as their raw record', async () => {
+    const p = made.page;
+    await p.evaluate(() => launcher.board({ weather: { code: 2, temp: 12, day: false }, env: { battery: 80 }, life: { heart: 60 },
+      madeLines: ['tap||손끝이 간질간질해', 'back||돌아왔네, 뭐 하고 왔어?', 'tap|night|밤이라 눈이 감겨'] }));
+    const r = await p.evaluate(() => ({ tap: TALK.lines('tap'), back: TALK.lines('back'), said: [0, 1, 2, 3, 4, 5].map(() => say(boards[0])) }));
+    assert(r.tap.includes('손끝이 간질간질해'), 'a made tap line');
+    assert(r.tap.includes('밤이라 눈이 감겨'), 'a made line with a condition');
+    assert(!r.back.includes('돌아왔네, 뭐 하고 왔어?'), 'no questions when the user comes back');
+    assert.deepStrictEqual(r.said.filter(t => /\|/.test(String(t || ''))), [], 'raw records said');
+    assert.deepStrictEqual(made.errors, []);
+  });
+  await made.ctx.close();
+
   await browser.close();
   console.log(failed ? failed + ' failed' : 'all passed');
   process.exit(failed ? 1 : 0);

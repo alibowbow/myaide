@@ -2172,6 +2172,29 @@ public class BuddyBrainTests {
     }
 
     /** Korean that reads (준: "가끔 한국어를 못알아듣게 말해"): a line cut at its start or in another script is not said. */
+    /** 상황판's words for a thing done: the song (not the app it played in), a timer's real length. */
+    @Test public void tellsTheBoardWhatWasDone() throws Exception {
+        String[] play = BuddyBlackboard.describe(new JSONObject().put("tool", "play").put("query", "좋은날").put("app", "멜론"));
+        assertEquals("틀어 줌: 좋은날", play[0]); assertEquals("좋은날", play[1]);
+        assertEquals("앱 열어 줌: 카카오톡", BuddyBlackboard.describe(new JSONObject().put("tool", "open_app").put("app", "카카오톡"))[0]);
+        assertEquals("타이머 1분 30초 시작", BuddyBlackboard.describe(new JSONObject().put("tool", "timer").put("seconds", 90))[0]);
+        assertEquals("타이머 45초 시작", BuddyBlackboard.describe(new JSONObject().put("tool", "timer").put("seconds", 45))[0]);
+        assertEquals("타이머 5분 시작", BuddyBlackboard.describe(new JSONObject().put("tool", "timer").put("seconds", 300))[0]);
+    }
+    /** 퍼레와 대화's streamed words never show the "할일" line (a "more" answer is asked again; the bubble keeps only words). */
+    @Test public void streamsOnlyWords() {
+        StringBuilder shown = new StringBuilder();
+        java.util.function.Consumer<String> words = BuddyTalk.wordsOnly(shown::append);
+        for (String piece : new String[]{"확인해 ", "볼게!\n할", "일: {\"tool\":", "\"more\"}"}) words.accept(piece);
+        assertEquals("확인해 볼게!\n", shown.toString());
+        shown.setLength(0); words = BuddyTalk.wordsOnly(shown::append);
+        for (String piece : new String[]{"할", "일: {\"tool\":\"more\"}"}) words.accept(piece);
+        assertEquals("", shown.toString());
+        shown.setLength(0); words = BuddyTalk.wordsOnly(shown::append);
+        for (String piece : new String[]{"응", "! 좋", "아\n그럼 ", "놀자"}) words.accept(piece);
+        assertEquals("응! 좋아\n그럼 놀자", shown.toString());
+        assertNull(BuddyTalk.wordsOnly(null));
+    }
     @Test public void saysReadableKorean() {
         for (String bad : new String[]{"도 구름 낀 사천, 배터리도 살포시 충전 중이네요.", "는 오늘 기분이 좋아요", "今天 날씨 좋네요", "Battery is full today, yay"})
             assertFalse(bad, dev.jun.gyeot.core.BuddyMind.readable(bad));

@@ -74,12 +74,18 @@ public final class Blackboard {
         String w = clip(words, 60); if (w.isEmpty()) return;
         JSONObject talk = part("talk"); Jsons.put(talk, "topic", w); Jsons.put(talk, "topicAt", now); talk.remove("open"); talk.remove("openAt");
     }
-    /** 퍼레 said this (its last few lines kept); a question waits for its answer (open) until the user speaks. */
+    /**
+     * 퍼레 said this (its last few lines kept); a question waits for its answer (open) until the user speaks: the whole line is
+     * read for it (a question comes last, past where a long answer is cut), and its last sentence kept.
+     */
     public void said(String line, long now) {
-        String l = clip(line, 80); if (l.isEmpty()) return;
+        String full = line == null ? "" : line.replaceAll("\\s+", " ").strip(); if (full.isEmpty()) return;
         JSONObject buddy = part("buddy"); JSONArray lines = buddy.optJSONArray("said"); if (lines == null) { lines = new JSONArray(); Jsons.put(buddy, "said", lines); }
-        lines.put(l); while (lines.length() > 5) lines.remove(0);
-        if (ASKS.matcher(l).find()) { Jsons.put(part("talk"), "open", l); Jsons.put(part("talk"), "openAt", now); }
+        lines.put(clip(full, 80)); while (lines.length() > 5) lines.remove(0);
+        if (ASKS.matcher(full).find()) {
+            String question = full.replaceAll("^.*[.!。…~]\\s+(?=\\S)", "");
+            Jsons.put(part("talk"), "open", clip(question, 80)); Jsons.put(part("talk"), "openAt", now);
+        }
     }
     /** 퍼레's needs (0–1: bored, sleepy, curious, fond, playful) and mood, from the home screen's life (board.js). */
     public void buddy(JSONObject needs, String mood, long now) {
@@ -125,7 +131,7 @@ public final class Blackboard {
     /** What the user's memories say about them, as tags for 퍼레's own lines (talk.js "you-cat"): never the words themselves. */
     public static List<String> you(List<String> memories) {
         List<String> out = new ArrayList<>(); String all = String.join("\n", memories == null ? List.of() : memories).toLowerCase(Locale.ROOT);
-        String[][] by = {{"cat", "고양이|냥이|집사"}, {"dog", "강아지|반려견|댕댕"}, {"coffee", "커피|아메리카노|라떼"}, {"workout", "운동|헬스|러닝|달리기|필라테스|요가"},
+        String[][] by = {{"cat", "고양이|냥이|집사(?!람)"}, {"dog", "강아지|반려견|댕댕"}, {"coffee", "커피|아메리카노|라떼"}, {"workout", "운동|헬스|러닝|달리기|필라테스|요가"},
             {"student", "학생|학교|시험|수업|과제"}, {"worker", "회사|출근|퇴근|직장|업무"}, {"gamer", "게임"}, {"music", "음악|노래|플레이리스트|콘서트"}, {"cook", "요리|레시피|베이킹"}};
         for (String[] b : by) if (Pattern.compile(b[1]).matcher(all).find()) out.add(b[0]);
         return out;

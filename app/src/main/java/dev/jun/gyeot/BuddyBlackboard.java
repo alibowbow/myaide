@@ -28,11 +28,11 @@ final class BuddyBlackboard {
     static String[] describe(JSONObject act) {
         if (act == null) return new String[]{"", ""};
         String tool = act.optString("tool"), target = "";
-        for (String k : new String[]{"app", "destination", "query", "who", "what", "setting", "panel", "name", "request", "question"}) { String v = act.optString(k).strip(); if (!v.isEmpty()) { target = v; break; } }
+        for (String k : new String[]{"query", "destination", "request", "question", "who", "what", "setting", "panel", "name", "app"}) { String v = act.optString(k).strip(); if (!v.isEmpty()) { target = v; break; } }
         String what = switch (tool) {
             case "coin", "dice", "pick", "calculator", "world_time", "count_days", "stopwatch", "remember", "forget", "call_me", "quiet", "more", "nothing", "" -> "";
             case "alarm" -> "알람 " + act.optInt("hour") + ":" + String.format(java.util.Locale.ROOT, "%02d", act.optInt("minute")) + " 맞춤";
-            case "timer" -> "타이머 " + Math.max(1, act.optInt("seconds") / 60) + "분 시작";
+            case "timer" -> "타이머 " + length(act.optInt("seconds")) + " 시작";
             case "open_app" -> "앱 열어 줌: " + target;
             case "close_app" -> "앱 꺼 줌" + (target.isEmpty() ? "" : ": " + target);
             case "navigate" -> "길안내: " + target;
@@ -46,6 +46,11 @@ final class BuddyBlackboard {
             default -> BuddyTools.say(act).replaceAll("[!~.]+$", "");
         };
         return new String[]{what == null ? "" : what.strip(), target};
+    }
+    /** A timer's length as said: 90 → "1분 30초", 45 → "45초", 300 → "5분". */
+    static String length(int seconds) {
+        int s = Math.max(0, seconds);
+        return s < 60 ? s + "초" : (s / 60) + "분" + (s % 60 == 0 ? "" : " " + (s % 60) + "초");
     }
     /** A thing 퍼레 did for the user ("알람 7:00 맞춤"): what happened, and what "그거" points to now. */
     static void did(Context c, String what, String target) {

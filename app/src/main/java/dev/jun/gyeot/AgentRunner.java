@@ -165,7 +165,7 @@ final class AgentRunner {
         String title = p.name() + " · " + when + (ok ? "" : " · 막힘");
         String line = ok ? AgentPresets.headline(run.optString("text")) : run.optString("error");
         if (line.isEmpty()) line = ok ? "찾았어요. 눌러서 출처와 함께 보기" : "찾지 못했어요. 눌러서 까닭 보기";
-        int id = 0x4a70 + (p.id().hashCode() & 0xff);
+        int id = ("agent:" + p.id()).hashCode(); // its own slot and tap for each preset (256 buckets let two share one)
         PendingIntent open = PendingIntent.getActivity(c, id, AgentActivity.result(c, p.id()), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(c, DeviceActionRunner.CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title).setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line))

@@ -343,7 +343,7 @@ public final class HtmlWallpaper extends WallpaperService {
     /** One of the board's shared files (assets/decor/board.css · board.js), for this wallpaper and the home screen app. */
     static WebResourceResponse asset(Context c, String path) {
         String name = path.substring(path.lastIndexOf('/') + 1);
-        if (!name.matches("board\\.(css|js)|launcher\\.(css|js)|talk\\.js")) return missing();
+        if (!name.matches("board\\.(css|js)|launcher\\.(css|js)|talk\\.js|life\\.js")) return missing();
         try { return new WebResourceResponse(name.endsWith(".css") ? "text/css" : "text/javascript", "utf-8", c.getAssets().open("decor/" + name)); }
         catch (Exception gone) { return missing(); }
     }
@@ -455,7 +455,7 @@ public final class HtmlWallpaper extends WallpaperService {
         // 상황판 for 퍼레's life there: what happened lately, its open question, and the user as tags (never their words).
         if (!locked) try { Jsons.put(out, "board", BuddyBlackboard.forBoard(c)); } catch (RuntimeException ignored) {}
         // 대사 공장's lines (BuddyLines), added to talk.js' pools there after its own check.
-        try { JSONArray made = BuddyLines.lines(c); if (made.length() > 0) Jsons.put(out, "lines", made); } catch (RuntimeException ignored) {}
+        try { JSONArray made = BuddyLines.lines(c); if (made.length() > 0) Jsons.put(out, "madeLines", made); } catch (RuntimeException ignored) {}
         return out;
     }
 

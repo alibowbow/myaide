@@ -282,7 +282,9 @@ public class UsageCostTests {
         assertEquals(1, dev.jun.gyeot.core.TypecastCycle.daysLeft(java.time.LocalDate.of(2026, 12, 25)));
         assertTrue(dev.jun.gyeot.core.TypecastCycle.current("2026-11-26", java.time.LocalDate.of(2026, 12, 25)));
         assertFalse("filled again on the 26th", dev.jun.gyeot.core.TypecastCycle.current("2026-11-26", java.time.LocalDate.of(2026, 12, 26)));
-        assertTrue("a count kept by calendar month before stays", dev.jun.gyeot.core.TypecastCycle.current("2026-11", nov29));
+        assertFalse("a count kept from the 1st holds what was spoken before the 26th filled it again", dev.jun.gyeot.core.TypecastCycle.current("2026-11", nov29));
+        assertTrue("before the 26th, all of a calendar month's count is inside the running one", dev.jun.gyeot.core.TypecastCycle.current("2026-12", java.time.LocalDate.of(2026, 12, 10)));
+        assertFalse("last month's, from its 1st", dev.jun.gyeot.core.TypecastCycle.current("2026-11", java.time.LocalDate.of(2026, 12, 10)));
         assertFalse(dev.jun.gyeot.core.TypecastCycle.current("2026-10", nov29));
         GyeotApp app = (GyeotApp) org.robolectric.RuntimeEnvironment.getApplication();
         AppStore store = app.store();

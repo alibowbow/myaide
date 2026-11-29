@@ -75,6 +75,10 @@ final class BrainRegression {
         same(Blackboard.KEEP, new JSONObject(b.save()).getJSONArray("events").length(), "the newest 40 kept");
         same(List.of("cat", "coffee", "worker"), Blackboard.you(List.of("사용자는 고양이 보리를 키운대", "아메리카노를 좋아해", "회사까지 지하철로 출근해")), "the user as tags, never their words");
         same("", Blackboard.read("{broken").words(t0), "a broken board says nothing");
+        Blackboard q = Blackboard.read("");
+        q.said("오늘 산책 다녀왔는데 날씨가 정말 좋더라. 바람도 시원하고 하늘도 맑아서 기분이 너무 좋았어. 너는 오늘 뭐 할 거야?", t0);
+        check(q.words(t0).contains("답을 못 들은 것: 너는 오늘 뭐 할 거야?"), "a question at the end of a long answer, its own sentence: " + q.words(t0));
+        same(List.of(), Blackboard.you(List.of("집사람이랑 저녁 먹었어")), "집사람 is not a cat's 집사");
         lineFactory();
     }
     // ── 대사 공장 (퍼레 두뇌 2.0 3단계): only lines that keep 퍼레's rules are kept ──
@@ -95,6 +99,11 @@ final class BrainRegression {
         JSONArray merged = LineFactory.merged(new JSONArray().put("solo||a"), kept);
         same(3, merged.length(), "added after the old ones");
         check(LineFactory.input(List.of("놀자 놀자!"), 99).contains("새 대사 24개"), "at most 24 at once");
+        same("돌아올 때 질문", LineFactory.refused("back", "", "돌아왔네, 뭐 하고 왔어?", have), "no questions when the user comes back");
+        same("", LineFactory.refused("solo", "", "구름은 어디로 가는 걸까?", have), "a question to itself is fine");
+        List<String> many = new java.util.ArrayList<>(); for (int i = 0; i < 300; i++) many.add("대사 " + i);
+        String sample = LineFactory.input(many, 24);
+        check(sample.contains("- 대사 0\n") && sample.contains("- 대사 295\n") && sample.split("\n- ").length <= 61, "60 lines taken evenly from all 퍼레 has");
         check(LineFactory.kept("not json", have).isEmpty(), "an unreadable answer keeps nothing");
     }
 
@@ -267,6 +276,8 @@ final class BrainRegression {
         same("selfie", at("셀카 찍을래").act().optString("mode"), "the camera, for a selfie");
         same("video", at("동영상 찍어 줘").act().optString("mode"), "the camera, for a video");
         same("내일", at("내일 일정 보여 줘").act().optString("date"), "the calendar on the day said");
+        same("오늘", at("이번 주 일정 보여 줘").act().optString("date"), "this week: today");
+        check(at("다음 주 일정 보여 줘").act().optString("date").matches("\\d{4}-\\d{2}-\\d{2}"), "next week: a date the calendar reads");
         LocalAnswers.Sky fresh = new LocalAnswers.Sky("사천읍", 12, "맑음", 15, 3, 5 * 60_000L);
         same("지금 사천읍 12도, 맑음이야. 오늘은 최고 15도, 최저 3도야.", LocalAnswers.of("오늘 날씨 어때", NOW, fresh).say(), "the weather kept");
         // Not these: the brain answers them.

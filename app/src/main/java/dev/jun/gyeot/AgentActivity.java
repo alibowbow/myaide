@@ -37,10 +37,13 @@ public final class AgentActivity extends Activity {
     /** The sheet while it shows (tests). */
     Dialog sheet;
 
-    /** A preset's last result over whatever shows. */
+    /**
+     * A preset's last result over whatever shows, always afresh: an older sheet left behind (a source opened, Home pressed)
+     * is cleared, not brought back with its old result (it reads its preset once, in onCreate).
+     */
     static Intent result(Context c, String preset) {
         return new Intent(c, AgentActivity.class).putExtra(PRESET, preset == null ? "" : preset)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
     }
 
     @Override protected void onCreate(Bundle state) {
@@ -66,6 +69,10 @@ public final class AgentActivity extends Activity {
         }, "gyeot-agent-again").start();
     }
     @Override public void finish() { super.finish(); overridePendingTransition(0, 0); }
+    @Override protected void onDestroy() {
+        if (sheet != null) { sheet.setOnDismissListener(null); if (sheet.isShowing()) sheet.dismiss(); }
+        super.onDestroy();
+    }
 
     // ── the result ──────────────────────────────────────────────
     /** "11월 29일 15:04". */

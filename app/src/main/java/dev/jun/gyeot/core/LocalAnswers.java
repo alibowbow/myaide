@@ -91,7 +91,16 @@ public final class LocalAnswers {
         Matcher camera = CAMERA.matcher(t);
         if (camera.matches()) { String what = camera.group(1); return new Answer("camera", "", Jsons.obj("tool", "camera", "mode", what.startsWith("셀") ? "selfie" : what.contains("영상") ? "video" : "photo")); }
         Matcher agenda = AGENDA.matcher(t);
-        if (agenda.matches()) return new Answer("calendar_view", "", Jsons.obj("tool", "calendar_view", "date", agenda.group(1) == null ? "오늘" : agenda.group(1).replaceAll("\\s+", " ")));
+        if (agenda.matches()) {
+            // 이번 주 and 다음 주 as days the calendar knows (BuddyTricks.day reads 오늘 · 내일 · 모레 and dates, not weeks): today, next Monday.
+            String day = agenda.group(1) == null ? "오늘" : agenda.group(1).replaceAll("\\s+", "");
+            day = switch (day) {
+                case "이번주" -> "오늘";
+                case "다음주" -> now.toLocalDate().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY)).toString();
+                default -> day;
+            };
+            return new Answer("calendar_view", "", Jsons.obj("tool", "calendar_view", "date", day));
+        }
         Matcher screen = SETTING_SCREEN.matcher(t);
         if (screen.matches()) {
             String panel = PANEL_WORDS.get(screen.group(1).replaceAll("\\s+", "").replaceAll("(?:을|를|의)$", "").toLowerCase(java.util.Locale.ROOT));

@@ -21,13 +21,15 @@ public final class TypecastCycle {
     public static String key(LocalDate day) { return start(day).toString(); }
     /**
      * Whether a count kept under this key belongs to the one running on this day. A count kept before the 26th mattered, by
-     * calendar month ("2026-11"), counts when it is the month this one began in or the month it is now: kept rather than
-     * dropped, so the free characters are never thought more than they are.
+     * calendar month ("2026-11", counted from the 1st), counts only while all of it is inside this one: this month, before the
+     * 26th. From the 26th on it holds what was spoken before the characters filled again, and kept it would stop Typecast for a
+     * whole month (BuddyVoice checks fits() before each sentence); a few days left uncounted are safe, since a real refusal
+     * falls back to the phone's voice.
      */
     public static boolean current(String kept, LocalDate day) {
         if (kept == null || kept.isBlank()) return false;
         if (kept.equals(key(day))) return true;
-        return kept.length() == 7 && (kept.equals(YearMonth.from(start(day)).toString()) || kept.equals(YearMonth.from(day).toString()));
+        return kept.length() == 7 && day.getDayOfMonth() < RENEWS_ON && kept.equals(YearMonth.from(day).toString());
     }
     /** "12월 26일" for the day the characters fill again. */
     public static String renewsWords(LocalDate day) { LocalDate r = renews(day); return r.getMonthValue() + "월 " + r.getDayOfMonth() + "일"; }

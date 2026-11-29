@@ -1127,8 +1127,8 @@ function sendNeeds() {
 /** The app's data for every board drawn. */
 function setBoardData(k) {
   sendNeeds();
-  // 대사 공장's lines (BuddyLines), once each.
-  if (k && Array.isArray(k.lines) && typeof TALK !== "undefined" && TALK.add) k.lines.forEach(l => { if (!madeAdded.has(l)) { madeAdded.add(l); TALK.add(l); } });
+  // 대사 공장's lines (BuddyLines, "pool|tags|text"), once each; under their own key, since say() and nextLine() speak k.lines as they are.
+  if (k && Array.isArray(k.madeLines) && typeof TALK !== "undefined" && TALK.add) k.madeLines.forEach(l => { if (!madeAdded.has(l)) { madeAdded.add(l); TALK.add(l); } });
   const prev = info, first = !prev; info = k || {}; lockedNow = !!info.locked;
   boards.forEach(show); boards.forEach(b => { moodOf(b, info); envOf(b, info); if (b._careOn) drawCare(b); });
   // While it may not speak yet, the older picture is kept, so the news is still news when it may.
@@ -1646,7 +1646,7 @@ function roam(b) {
       // The AI, now and then: something of its own about this play and the moment.
       const ai = window.boardThink && !quietNow() && !(typeof LIFE !== "undefined" && LIFE.quiet()) && Date.now() - soloAiAt > 480000 && Date.now() - (b._spoke || 0) > 60000 && Date.now() - thinkAt > 12000;
       // Its own thought, said to the user unasked: two in a row they did not answer, and the director keeps it quiet a while.
-      if (ai && Math.random() < .12) { soloAiAt = Date.now(); thinkAt = Date.now(); window._soloAsk = Date.now(); saidInPlay = 2; if (typeof LIFE !== "undefined") LIFE.spoke(); window.boardThink("solo:" + kind); return; }
+      if (ai && Math.random() < .12 && (typeof LIFE === "undefined" || LIFE.spoke())) { soloAiAt = Date.now(); thinkAt = Date.now(); window._soloAsk = Date.now(); saidInPlay = 2; window.boardThink("solo:" + kind); return; }
       // Mostly its words for the play, else a sound.
       setTimeout(() => { if (Math.random() < .6) blurt("play:" + kind, 2200); else if (Math.random() < .5) blurt("solo", 1700); }, 450);
     };

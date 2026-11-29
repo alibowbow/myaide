@@ -56,6 +56,25 @@ public class HomeScreenTests {
         assertEquals("no short word inside another", "etc", of("com.example.workflow", "Workflow"));
         assertEquals("game", AppStacks.of("com.example.puzzle", "Puzzle", AppStacks.GAME, false, false));
     }
+    /**
+     * Every script and stylesheet the two home pages load is served (0.4.695's 생명 두뇌, life.js, was in the pages and the path
+     * checks but not in HtmlWallpaper.asset's list, so it came back 404 and LIFE never ran).
+     */
+    @Test public void homePagesGetEveryFileTheyLoad() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        for (String page : new String[]{"decor/home.html", "decor/launcher.html"}) {
+            String html; try (java.io.InputStream in = c.getAssets().open(page)) { html = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:src|href)=\"(/[a-z]+\\.(?:js|css))\"").matcher(html);
+            int n = 0;
+            while (m.find()) {
+                n++;
+                android.webkit.WebResourceResponse r = HtmlWallpaper.asset(c, m.group(1));
+                assertEquals(page + " loads " + m.group(1), 200, r.getStatusCode() == 0 ? 200 : r.getStatusCode());
+                assertNotNull(page + " loads " + m.group(1), r.getData());
+            }
+            assertTrue(page + " loads its scripts", n >= 3);
+        }
+    }
     @Test public void findsByInitials() {
         assertEquals("ㅋㅋㅇㅌ", AppStacks.initials("카카오톡"));
         assertTrue(AppStacks.score("ㅋㅋㅇ", "카카오톡", "com.kakao.talk") > 0);

@@ -222,6 +222,28 @@ public class AgentShortcutTests {
         assertTrue(run.getString("note"), run.getString("note").contains("날짜 거르기"));
     }
 
+    /** X search refused outright after the date was dropped: one note, that it was searched on the web only (not that X was). */
+    @Test public void xSearchRefusedOutrightLeavesOnlyTheWebNote() throws Exception {
+        String refused = Jsons.obj("error", Jsons.obj("message", "x_search is not available for this account", "param", "tools[1]")).toString();
+        FakeGrok grok = new FakeGrok("acct-1").answer(400, refused).answer(400, refused).answer(200, stream(ANSWER));
+        AgentRunner.grok = grok;
+        CountDownLatch done = new CountDownLatch(1);
+        AgentRunner.start(app, AgentPresets.STOCKS, done::countDown);
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
+        assertTrue(run.toString(), run.getBoolean("ok"));
+        assertFalse(run.getString("note"), run.getString("note").contains("날짜 없이 X를 찾았어요"));
+        assertTrue(run.getString("note"), run.getString("note").contains("웹 검색으로만"));
+        assertFalse("\"update\" is not a date", GrokWork.xDateRefused("x_search: update your plan to use it"));
+        assertTrue(GrokWork.xDateRefused("x_search does not accept a date range"));
+    }
+    /** A result opened afresh every time (an older sheet left behind is cleared, not brought back with its old result). */
+    @Test public void aResultOpensAfresh() {
+        int flags = AgentActivity.result(app, AgentPresets.STOCKS).getFlags();
+        assertTrue((flags & Intent.FLAG_ACTIVITY_CLEAR_TASK) != 0);
+        assertTrue((flags & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+    }
+
     @Test public void grokNotConnectedSaysSoWithItsSettingsPageOneTapAway() throws Exception {
         FakeGrok grok = new FakeGrok("");
         AgentRunner.grok = grok;

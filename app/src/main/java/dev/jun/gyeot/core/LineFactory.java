@@ -36,10 +36,14 @@ public final class LineFactory {
         이미 있는 대사와 비슷한 말은 쓰지 마. 조건에 딱 맞는, 그 상황에서만 나올 말이면 더 좋아.
         JSON만 답해: {"lines":[{"pool":"solo","tags":"need-bored,rain","text":"빗소리 세면서 노는 중"}]}""";
 
-    /** The request: how many to write, and lines 퍼레 has (a sample per moment) so new ones are not the same. */
+    /**
+     * The request: how many to write, and lines 퍼레 has so new ones are not the same: 60 taken evenly from all of them (the
+     * first 60 were only talk.js' opening lines and never one made before).
+     */
     public static String input(List<String> have, int count) {
         StringBuilder out = new StringBuilder("새 대사 ").append(Math.max(1, Math.min(AT_ONCE, count))).append("개를 써 줘. 순간마다 고르게, 조건 있는 대사를 절반 넘게.\n이미 있는 대사(이것과 비슷한 말 금지):\n");
-        int n = 0; for (String h : have) { if (n++ >= 60) break; out.append("- ").append(h).append('\n'); }
+        int step = Math.max(1, (have.size() + 59) / 60);
+        for (int i = 0, n = 0; i < have.size() && n < 60; i += step, n++) out.append("- ").append(have.get(i)).append('\n');
         return out.toString();
     }
 
@@ -64,6 +68,7 @@ public final class LineFactory {
         if (UNKNOWABLE.matcher(t).find()) return "알 수 없는 걸 물음";
         if (MADE_UP.matcher(t).find()) return "지어낸 일";
         if (FAKE_MEMORY.matcher(t).find()) return "기억 약속";
+        if (pool.equals("back") && t.matches("(?s).*[?？]\\s*[~!]*$")) return "돌아올 때 질문";
         String plain = t.replaceAll("[\\s.,!?~…]", "");
         for (String h : have) if (h.replaceAll("[\\s.,!?~…]", "").equals(plain)) return "이미 있음";
         return "";

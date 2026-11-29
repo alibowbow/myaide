@@ -83,7 +83,7 @@ public final class GrokWork {
     /** A 400 or 422 about X search's date: refused before any work, so it goes once more with X search but no date. */
     public static boolean xDateRefused(String message) {
         String lower = message == null ? "" : message.toLowerCase(java.util.Locale.ROOT);
-        return lower.contains("from_date") || lower.contains("x_search") && lower.contains("date");
+        return lower.contains("from_date") || lower.contains("x_search") && java.util.regex.Pattern.compile("\\bdates?\\b").matcher(lower).find();
     }
     /** A 400 or 422 whose text names X search: refused before any work, so the request goes once more without it. */
     public static boolean xSearchRefused(String message) {
