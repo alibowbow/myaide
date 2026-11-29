@@ -1743,20 +1743,8 @@ final class BuddyTalk {
      * headphones on, the phone silenced, no network, its heat, power saving, do-not-disturb, airplane mode. Nothing private;
      * asked each time. Not the storage: 퍼레 kept telling the user to tidy files (준: "자꾸 파일 정리하라는 엉뚱한 이야기를 하는데").
      */
-    /** Whether another app's media session is playing (with notification access), or null when that cannot be read. */
-    static Boolean musicPlaying(Context c) {
-        try {
-            android.media.session.MediaSessionManager m = c.getSystemService(android.media.session.MediaSessionManager.class);
-            if (m == null) return null;
-            for (android.media.session.MediaController s : m.getActiveSessions(new android.content.ComponentName(c, NoticeListener.class))) {
-                if (c.getPackageName().equals(s.getPackageName())) continue;
-                android.media.session.PlaybackState p = s.getPlaybackState();
-                if (p != null && p.getState() == android.media.session.PlaybackState.STATE_PLAYING) return true;
-            }
-            return false;
-        } catch (SecurityException noAccess) { return null; }
-        catch (RuntimeException unknown) { return null; }
-    }
+    /** Whether another app's media session is playing (with notification access), or null when that cannot be read (MediaNow). */
+    static Boolean musicPlaying(Context c) { return MediaNow.othersPlaying(c); }
     static JSONObject env(Context c) {
         JSONObject e = new JSONObject();
         try {

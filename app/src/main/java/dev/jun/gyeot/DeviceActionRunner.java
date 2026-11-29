@@ -13,13 +13,10 @@ import android.content.pm.ResolveInfo;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
-import android.view.KeyEvent;
 import dev.jun.gyeot.core.Brand;
 import dev.jun.gyeot.core.DeviceActions;
 import java.util.ArrayList;
@@ -30,7 +27,7 @@ import java.util.Set;
 import org.json.JSONObject;
 
 /**
- * Fires a DeviceActions description. The torch and media keys need no activity and run at once. An
+ * Fires a DeviceActions description. The torch and media commands need no activity and run at once. An
  * activity starts only where Android allows it from the background: from a visible app window, from the bound accessibility
  * service, or with a visible overlay; otherwise a tap-to-open notification carries the same intent. Never from AssistantService.
  * AppNavigator starts this app's own screens through the same routes and notification.
@@ -242,13 +239,16 @@ final class DeviceActionRunner {
             return DeviceActions.failed(action, "카메라를 쓰는 중이라 손전등을 " + (action.torchOn ? "켤" : "끌") + " 수 없어요.");
         }
     }
-    /** A media button press (down, then up), as a headset sends it, to whichever app the system routes media keys to. */
+    /**
+     * Play, pause, next or previous to the session that plays (MediaNow.send: that app's own transport controls), else as a
+     * media key to whichever session Android routes keys to. Not checked afterwards: that is the voice assistant's way
+     * (MediaNow.command), which says what plays then.
+     */
     private static JSONObject media(Context context, DeviceActions.Action action) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
-        if (audio == null) return DeviceActions.failed(action, "미디어 신호를 보낼 수 없어요.");
-        long now = SystemClock.uptimeMillis();
-        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, action.mediaKey, 0));
-        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, action.mediaKey, 0));
-        return DeviceActions.result(action, null, "direct");
+        MediaNow.Sent sent = MediaNow.send(context, DeviceActions.mediaCommand(action), "");
+        if (sent == null) return DeviceActions.failed(action, "미디어 신호를 보낼 수 없어요.");
+        JSONObject result = DeviceActions.result(action, null, sent.route());
+        if (sent.before() != null) dev.jun.gyeot.core.Jsons.put(result, "app", sent.before().app());
+        return result;
     }
 }

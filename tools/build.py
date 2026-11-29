@@ -442,6 +442,12 @@ if __name__ == '__main__':
     daylog.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', daylog, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DayLogRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (daylog, jars[-1]))), 'dev.jun.gyeot.core.DayLogRegression'])
+    # 지금 재생 (core/NowPlaying): which app's session is told of or commanded, what comes next only as the app shares it,
+    # a media command's answer that says what plays after it (an unchanged 다음 곡 never says it worked), the voice's note.
+    media = BUILD / 'media-checks'
+    media.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', media, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MediaRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (media, jars[-1]))), 'dev.jun.gyeot.core.MediaRegression'])
     # 사건 트리거 (core/Triggers): what is said read into a condition and an action, each kind of event matched once.
     triggers = BUILD / 'trigger-checks'
     triggers.mkdir(parents=True, exist_ok=True)

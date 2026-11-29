@@ -69,7 +69,7 @@ public final class VoiceToolLog {
     /** The tools this app built itself: phone_*, browser_*, app_*, the system actions, the phone-log clear and the screen look. */
     static boolean own(String tool) {
         return tool.startsWith("phone_") || tool.startsWith("browser_") || tool.startsWith("app_") || DeviceActions.NAMES.contains(tool)
-            || PhoneLogActions.FUNCTION.equals(tool) || ScreenView.FUNCTION.equals(tool);
+            || PhoneLogActions.FUNCTION.equals(tool) || ScreenView.FUNCTION.equals(tool) || NowPlaying.FUNCTION.equals(tool);
     }
     private static String detail(String tool, JSONObject r) {
         // A screen of this app opened for the call, whichever tool asked (app_open_screen, a misrouted browser_task, a picture).
@@ -99,6 +99,13 @@ public final class VoiceToolLog {
                 if (r.optBoolean("duplicate_request")) return "같은 요청";
                 if (r.optBoolean("accepted")) return "접수";
                 return "";
+            }
+            // What plays, by its app and state ("YouTube · 재생 중"): never its title, which goes only to the model.
+            case "media", NowPlaying.FUNCTION -> {
+                String app = clip(r.optString("app"), SHORT), state = switch (r.optString("state")) {
+                    case NowPlaying.PLAYING -> "재생 중"; case NowPlaying.BUFFERING -> "불러오는 중"; case NowPlaying.PAUSED -> "일시정지"; case NowPlaying.STOPPED -> "멈춤"; case NowPlaying.NONE -> "재생 없음"; default -> ""; };
+                String route = r.optString("route").matches("[a-z_]{1,24}") ? r.optString("route") : "";
+                return String.join(" · ", java.util.stream.Stream.of(app, state, "session".equals(route) ? "" : route).filter(part -> !part.isEmpty()).toList());
             }
             default -> { return DeviceActions.NAMES.contains(tool) && r.optString("route").matches("[a-z_]{1,24}") ? r.optString("route") : ""; }
         }

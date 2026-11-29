@@ -20,7 +20,7 @@ import org.json.JSONObject;
 import static dev.jun.gyeot.core.Jsons.*;
 
 /**
- * 시스템 동작 1부: alarms, timers, directions, media keys, the flashlight and settings screens through
+ * 시스템 동작 1부: alarms, timers, directions, play and pause, the flashlight and settings screens through
  * Android's own public intents, with no permission prompt or phone control. This validates the model's arguments
  * and describes the intents to try, in order; DeviceActionRunner resolves and fires them. Results say honestly what happened.
  */
@@ -65,6 +65,13 @@ public final class DeviceActions {
     private static final List<String> MEDIA_LABELS = List.of("재생", "일시정지", "다음 곡", "이전 곡");
     /** android.view.KeyEvent MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, MEDIA_PREVIOUS, in MEDIA_COMMANDS order. */
     private static final int[] MEDIA_KEYS = {126, 127, 87, 88};
+    /** A media action's command (play, pause, next, previous), which goes to the playing app's own session (MediaNow). */
+    public static String mediaCommand(Action action) {
+        for (int i = 0; i < MEDIA_KEYS.length; i++) if (MEDIA_KEYS[i] == action.mediaKey) return MEDIA_COMMANDS.get(i);
+        throw new IllegalArgumentException("미디어 명령이 아니에요.");
+    }
+    /** 재생, 일시정지, 다음 곡, 이전 곡 for a command. */
+    public static String mediaLabel(String command) { int i = MEDIA_COMMANDS.indexOf(command); return i < 0 ? "미디어" : MEDIA_LABELS.get(i); }
     /**
      * Settings screens the assistant may open: plain system screens the user changes themselves, never security, accounts or
      * app permissions. Name → label, Settings.Panel action ("" when there is none), the matching Settings action.
@@ -97,7 +104,9 @@ public final class DeviceActions {
     public static final Set<String> PANEL_NAMES = Collections.unmodifiableSet(PANELS.keySet());
     /** Added to the phone-control instructions: these tools come before screen automation whenever they fit. */
     /** The voice model's one sentence about these tools; their declarations say the rest, briefly. */
-    public static final String PHONE_RULE = " For alarms, timers, maps, media keys, the flashlight and settings screens use device_alarm, device_timer, show_alarms, navigate, media, torch or settings_panel instead of screen automation, and say their result's say sentence.";
+    public static final String PHONE_RULE = " For alarms, timers, maps, play/pause/next on the music or video playing, the flashlight and settings screens use device_alarm, device_timer, show_alarms, navigate, media, torch or settings_panel instead of screen automation, and say their result's say sentence."
+        // The player is usually behind the app in front (the map, while driving): its screen says nothing of what plays.
+        + " For what plays now, whether it still plays, or what comes next, call " + NowPlaying.FUNCTION + ", never phone_screen. After media, say its result as it is: it names what plays now, or says that nothing changed.";
     private DeviceActions() {}
 
     /** One intent to try, as plain data. Extras hold Integer, Boolean, String or a List of Integer. */
@@ -281,7 +290,7 @@ public final class DeviceActions {
         return "notification";
     }
 
-    /** Started, or sent for torch and media: the honest result for the model to say. */
+    /** Started, or done for torch and sent for media (퍼레's media; the assistant's checks what plays, NowPlaying.result): the honest result. */
     public static JSONObject result(Action action, Launch launch, String route) {
         JSONObject value = obj("ok", true, "tool", action.tool, "outcome", launch != null ? launch.outcome : MEDIA.equals(action.tool) ? "sent" : "done", "readback", action.readback, "route", route,
             "say", said(action, launch));
@@ -338,7 +347,8 @@ public final class DeviceActions {
                 case "place" -> launch.app + "에서 ‘" + action.readback + "’ 위치를 열었어요. 길안내는 지도 앱에서 시작해 주세요.";
                 default -> launch.app + "에서 ‘" + action.readback + "’ 검색 화면을 열었어요. 길안내는 아직 시작하지 않았으니 장소를 골라 길찾기를 눌러 주세요.";
             };
-            case MEDIA -> "‘" + action.readback + "’ 신호를 보냈어요. " + (action.mediaKey == MEDIA_KEYS[0] ? "마지막으로 재생하던 앱이 받아요." : "재생 중인 앱이 받아요.");
+            // Sent without a look at what plays (퍼레's path; the voice assistant answers with NowPlaying.result after a check).
+            case MEDIA -> "‘" + action.readback + "’ 신호를 보냈어요.";
             case TORCH -> action.torchOn ? "손전등을 켰어요." : "손전등을 껐어요.";
             case ROTATION -> "auto".equals(action.readback) ? "화면 자동 회전을 켰어요." : "화면을 " + ("landscape".equals(action.readback) ? "가로" : "세로") + "로 고정했어요.";
             default -> "settings_home".equals(launch.outcome) ? action.readback + " 화면은 바로 열 수 없어서 설정 앱을 열었어요."
@@ -545,7 +555,8 @@ public final class DeviceActions {
                 obj("destination", obj("type", "STRING", "description", "As the user said it"), "mode", obj("type", "STRING", "enum", arr("car", "public", "walk", "bicycle"), "description", "Only when the user names a way of travel; leave it out otherwise (the user's default is used); never ask"),
                     "nearby", obj("type", "BOOLEAN", "description", "근처/가까운"), "pick", obj("type", "INTEGER"),
                     "via", obj("type", "ARRAY", "items", obj("type", "STRING"), "description", "경유지 in order, as said (\"회사 들렀다가 집으로\": via [회사], destination 집); at most 5")), "destination"),
-            function(MEDIA, "Send a media key to the app playing music or video.", obj("command", obj("type", "STRING", "enum", commands)), "command"),
+            function(MEDIA, "Play, pause, next or previous on the app playing music or video (it may be behind another app). The result says what plays after it, or that nothing changed.",
+                obj("command", obj("type", "STRING", "enum", commands), "app", obj("type", "STRING", "description", "Only when the user names the player (유튜브, 멜론); leave it out otherwise")), "command"),
             function(TORCH, "Turn the flashlight on or off.", obj("on", obj("type", "BOOLEAN")), "on"),
             function(ROTATION, "Turn the phone's screen to portrait (세로) or landscape (가로), the other of the two (toggle: 화면 돌려 줘, 가로세로 바꿔 줘), or back to auto-rotate.",
                 obj("mode", obj("type", "STRING", "enum", arr("portrait", "landscape", "toggle", "auto"))), "mode"),

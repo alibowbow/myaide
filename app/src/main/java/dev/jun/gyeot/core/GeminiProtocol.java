@@ -273,6 +273,8 @@ public final class GeminiProtocol {
         // System actions need no phone control.
         JSONArray device = DeviceActions.declarations();
         for (int i = 0; i < device.length(); i++) functions.put(device.optJSONObject(i));
+        // 지금 재생: what the player behind the app in front plays, for the voices and the GPT-Live hands alike.
+        functions.put(NowPlaying.declaration());
         functions.put(Notices.declaration());
         functions.put(Bgm.declaration());
         // 매크로: the user's recorded phone steps, by name (a 한마디 루틴 can name one too).

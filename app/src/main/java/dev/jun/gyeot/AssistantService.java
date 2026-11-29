@@ -301,6 +301,16 @@ public final class AssistantService extends Service {
     /** The default-network callback while a voice session runs, and the default network it last reported. */
     private ConnectivityManager.NetworkCallback networkWatch;
     private Network defaultNetwork;
+    /**
+     * 지금 재생 while an assistant call runs (MediaNow.watch, main thread): whether what plays is known yet (the first report),
+     * the note waiting for an idle moment (flushMediaNote), and when this call last sent a media command (elapsedRealtime).
+     */
+    private AutoCloseable mediaWatch;
+    private boolean mediaKnown;
+    private String mediaNote;
+    private long mediaCommandAt = -MEDIA_OWN_MS;
+    /** A change this soon after this call's own media command is that command's, which its answer said already. */
+    private static final long MEDIA_OWN_MS = 4000;
 
     @Override public void onCreate() {
         super.onCreate(); store = ((GyeotApp) getApplication()).store(); store.serviceActive = true;
@@ -425,6 +435,7 @@ public final class AssistantService extends Service {
         if (!foregroundHas(MICROPHONE)) throw new IllegalStateException("Android가 백그라운드 마이크 사용을 허용하지 않았어요. 앱 화면에서 다시 시작해 주세요.");
         ensureSpeaker(); holdWake();
         long epoch = ++voiceEpoch;
+        watchMedia(epoch);
         voiceStartupAt=SystemClock.elapsedRealtime();firstVoiceInputAt=0;firstVoiceAudio=false;firstVoiceProgress=false;voiceAskedAt=0;voiceDroppedAt=0;
         callLatency = INTERPRETER.equals(mode) ? null : DiagnosticsExport.voiceLatency(this).begin(dictation ? "dictation" : "live", dictation ? GeminiProtocol.TRANSCRIBE : connectedModel());
         // 켤 때 인사하기: no loading for the assistant. It listens from the first moment, since the microphone's pre-roll keeps
@@ -3252,7 +3263,7 @@ public final class AssistantService extends Service {
         dev.jun.gyeot.core.VoiceStartupAudio held = firstWords; firstWords = null; if (held != null) held.clear();
         refusedSettings.clear();
         if (bubble != null) { bubble.close(); bubble = null; }
-        unwatchNetwork();
+        unwatchNetwork(); unwatchMedia();
         // The user's own stop (the stop button, the notification, or saying so): the wake word then keeps quiet for a while.
         store.lastCallStopped = "음성을 종료했어요".equals(status);
         PhoneService.userStopped = null; PhoneService.userArmed = null; PhoneService.stop(); JSONObject finished = store.endSession(); nameSession(finished); learnFrom(finished);
@@ -3713,6 +3724,8 @@ public final class AssistantService extends Service {
         session.browserTool(id, name, reply, speak);
     }
     private void drainBrowserReports() {
+        // The 지금 재생 note that waited for this idle moment goes first: it asks for no answer.
+        flushMediaNote();
         LiveVoiceSession session = voice;
         if (!browserVoiceIdle || browserPendingReports.isEmpty() || destroying || !store.voiceActive
             || !ASSISTANT.equals(store.voiceMode) || session == null || !session.ready()) return;
@@ -3967,6 +3980,7 @@ public final class AssistantService extends Service {
             if (dev.jun.gyeot.core.Bgm.FUNCTION.equals(name)) { touch(); session.tool(id, name, backgroundMusic(args)); continue; }
             if (dev.jun.gyeot.core.Macros.FUNCTION.equals(name)) { touch(); session.tool(id, name, MacroActs.voice(this, args)); continue; }
             if (dev.jun.gyeot.core.Notices.FUNCTION.equals(name)) { touch(); session.tool(id, name, dev.jun.gyeot.core.Notices.answer(NoticeListener.on(this) && NoticeListener.allowed(this), NoticeListener.list(this), System.currentTimeMillis(), args.optDouble("hours", 6))); continue; }
+            if (dev.jun.gyeot.core.NowPlaying.FUNCTION.equals(name)) { mediaStatus(session, id); continue; }
             if (DeviceActions.NAMES.contains(name)) { deviceAction(session, id, name, args); continue; }
             if (dev.jun.gyeot.core.CalendarQuery.VOICE.contains(name)) { calendarFor(session, id, name, args); continue; }
             if (VoiceWork.NAMES.contains(name)) {
@@ -4311,6 +4325,7 @@ public final class AssistantService extends Service {
     }
     private void runDeviceAction(LiveVoiceSession session, String id, String name, JSONObject args) {
         if (DeviceActions.NAVIGATE.equals(name) && NaverPlacesClient.connected(store)) { navigateToPlace(session, id, args); return; }
+        if (DeviceActions.MEDIA.equals(name)) { mediaCommand(session, id, args); return; }
         JSONObject result;
         // Only the current input's words can confirm: an earlier yes, with no transcript yet for these words, never does.
         String heard = !browserInputTurnReady && committedPhoneInput == browserVoiceInput ? appNavigation.heardText() : "";
@@ -4319,6 +4334,75 @@ public final class AssistantService extends Service {
             result = DeviceActionRunner.run(this, action, bubble != null && bubble.visible());
         } catch (IllegalArgumentException invalid) { result = obj("ok", false, "tool", name, "outcome", "invalid", "error", invalid.getMessage()); }
         touch(); session.tool(id, name, result);
+    }
+    /**
+     * media: play, pause, next or previous to the playing app's own session (MediaNow.command), answered once with what plays
+     * after it, or that nothing changed (NowPlaying.result), as soon as the session shows it or after MediaNow.WAIT_MS. The
+     * earlier media key was answered "신호를 보냈어요" unchecked, so "다음 곡" that may not have worked was never said
+     * (whether it did is not in the log). app: a player the user named, or none. Sessions are read off the main thread.
+     */
+    private void mediaCommand(LiveVoiceSession session, String id, JSONObject args) {
+        String command;
+        try { command = DeviceActions.mediaCommand(DeviceActions.parse(DeviceActions.MEDIA, args, "", ZonedDateTime.now())); }
+        catch (IllegalArgumentException invalid) { touch(); session.tool(id, DeviceActions.MEDIA, obj("ok", false, "tool", DeviceActions.MEDIA, "outcome", "invalid", "error", invalid.getMessage())); return; }
+        if (SecurityWatch.paused(this)) { touch(); session.tool(id, DeviceActions.MEDIA, obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE)); return; }
+        long epoch = voiceEpoch; mediaCommandAt = SystemClock.elapsedRealtime(); mediaNote = null;
+        String app = args.isNull("app") ? "" : args.optString("app").strip();
+        MediaNow.command(this, command, app, MediaNow.handler(), MediaNow.WAIT_MS, result -> main.post(() -> {
+            mediaCommandAt = SystemClock.elapsedRealtime();
+            if (!live(epoch, session) || cancelledAppCalls.contains(id)) return;
+            touch(); session.tool(id, DeviceActions.MEDIA, result);
+        }));
+    }
+    /**
+     * media_status: what plays now and what comes next, from the player's own session (the map in front says nothing of it).
+     * Without 알림 접근 the answer says so, and a tap-to-open notification opens that setting (BuddyMisses' "notices").
+     */
+    private void mediaStatus(LiveVoiceSession session, String id) {
+        long epoch = voiceEpoch;
+        MediaNow.handler().post(() -> {
+            MediaNow.Reading now = MediaNow.read(this, "", true);
+            JSONObject result = now.access() ? dev.jun.gyeot.core.NowPlaying.json(now.playing())
+                : dev.jun.gyeot.core.NowPlaying.accessOff(DeviceActionRunner.post(this, BuddyMisses.fixIntent(this, "notices"), "탭해서 열기 · 알림 접근 허용 (지금 나오는 곡 알기)"));
+            main.post(() -> { if (!live(epoch, session) || cancelledAppCalls.contains(id)) return; touch(); session.tool(id, dev.jun.gyeot.core.NowPlaying.FUNCTION, result); });
+        });
+    }
+    /** Watches what plays for this assistant call (registering is binder work: on MediaNow's thread); null without 알림 접근. */
+    private void watchMedia(long epoch) {
+        unwatchMedia();
+        mediaKnown = false; mediaCommandAt = -MEDIA_OWN_MS;
+        if (!ASSISTANT.equals(store.voiceMode)) return;
+        Handler media = MediaNow.handler();
+        media.post(() -> {
+            AutoCloseable watch = MediaNow.watch(this, media, now -> main.post(() -> mediaChanged(epoch, now)));
+            main.post(() -> { if (epoch == voiceEpoch && store.voiceActive) mediaWatch = watch; else closeMediaWatch(watch); });
+        });
+    }
+    private void unwatchMedia() { AutoCloseable watch = mediaWatch; mediaWatch = null; mediaNote = null; closeMediaWatch(watch); }
+    private static void closeMediaWatch(AutoCloseable watch) {
+        if (watch != null) MediaNow.handler().post(() -> { try { watch.close(); } catch (Exception gone) { /* nothing left to stop */ } });
+    }
+    /**
+     * What plays changed (or is first known): a note for the voice, so "지금 뭐 나와" and "내가 직접 다음 눌렀는데" are known
+     * without a look. As the call starts: what plays, if anything. Later: only a change this call's own command did not make.
+     */
+    private void mediaChanged(long epoch, dev.jun.gyeot.core.NowPlaying.Snapshot now) {
+        if (epoch != voiceEpoch || !store.voiceActive) return;
+        boolean first = !mediaKnown; mediaKnown = true;
+        if (first) { if (now == null) return; mediaNote = dev.jun.gyeot.core.NowPlaying.line(now, false); }
+        else if (SystemClock.elapsedRealtime() - mediaCommandAt < MEDIA_OWN_MS) { mediaNote = null; return; }
+        else mediaNote = dev.jun.gyeot.core.NowPlaying.line(now, true);
+        flushMediaNote();
+    }
+    /**
+     * The 지금 재생 note, once the voice is between turns (no answer playing or held for a check): a note in the middle of an
+     * answer can disturb it. Before the user's first words it waits too: a note then would drop Gemini's first-turn primer.
+     */
+    private void flushMediaNote() {
+        LiveVoiceSession session = voice; String note = mediaNote;
+        if (note == null || session == null || !session.ready() || !browserVoiceIdle || destroying || !store.voiceActive
+            || !ASSISTANT.equals(store.voiceMode) || phoneReport.holding() || firstVoiceInputAt == 0) return;
+        mediaNote = null; session.note(note);
     }
     /** 배경음악 (Lyria): play (or change the mood), pause, resume, stop; the answer says how it went. */
     private JSONObject backgroundMusic(JSONObject args) {

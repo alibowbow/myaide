@@ -742,14 +742,6 @@ final class BuddyActs {
         BuddyTalk.hush(context, ms);
         return said(BuddyTricks.clock(java.time.ZonedDateTime.now().plusSeconds(ms / 1000)) + "까지는 먼저 말 안 걸게. 부르면 바로 대답할게!");
     }
-    /** The apps a song or a video is found and played in, by the words for them. */
-    private static final String[][] PLAYERS = {
-        {"com.google.android.apps.youtube.music", "유튜브뮤직", "youtubemusic", "ytmusic", "유튜브음악"},
-        {"com.google.android.youtube", "유튜브", "youtube"},
-        {"com.iloen.melon", "멜론", "melon"},
-        {"com.spotify.music", "스포티파이", "spotify"},
-        {"com.ktmusic.geniemusic", "지니", "지니뮤직", "genie"},
-        {"com.sec.android.app.music", "삼성뮤직", "samsungmusic"}};
     /**
      * 유튜브·음악 앱에서 찾아 틀기 (준: "유튜브 열고 최신곡 틀게!"라고만 하고 안 틀었다): the app said (YouTube when none), asked to
      * play what was asked (MEDIA_PLAY_FROM_SEARCH, what the phone's assistant uses), else its search for it; YouTube itself
@@ -758,10 +750,9 @@ final class BuddyActs {
     private static BuddyVoice.Outcome play(Context context, JSONObject act, boolean overlay) {
         String q = act.optString("query").strip(), named = appKey(act.optString("app"));
         android.content.pm.PackageManager pm = context.getPackageManager();
-        String pkg = null;
-        // The name as said first (유튜브뮤직 is not 유튜브), then one inside the words (유튜브에서).
-        for (String[] p : PLAYERS) for (int i = 1; i < p.length && pkg == null; i++) if (named.equals(p[i])) pkg = p[0];
-        for (String[] p : PLAYERS) for (int i = 1; i < p.length && pkg == null; i++) if (!named.isEmpty() && named.contains(p[i])) pkg = p[0];
+        // The players by the words for them (NowPlaying.PLAYERS, the voice assistant's too).
+        String pkg = dev.jun.gyeot.core.NowPlaying.player(named);
+        if (pkg.isEmpty()) pkg = null;
         if (pkg == null && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
         if (pkg == null) pkg = "com.google.android.youtube";
         if (q.isEmpty()) {
