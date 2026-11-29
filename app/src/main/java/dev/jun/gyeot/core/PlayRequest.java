@@ -25,9 +25,8 @@ import static dev.jun.gyeot.core.Jsons.*;
 public final class PlayRequest {
     public static final String FUNCTION = "play_media";
     public static final String YOUTUBE = "com.google.android.youtube", YOUTUBE_MUSIC = "com.google.android.apps.youtube.music";
-    /** Navigation apps: when one was in front, it comes back after the player started (the map stays the screen while driving). */
-    public static final Set<String> NAV_APPS = Set.of("com.nhn.android.nmap", "com.skt.tmap.ku", "com.skt.skaf.l001mtm091", "com.locnall.KimGiSa",
-        "com.kakaomobility.navi", "net.daum.android.map", "com.google.android.apps.maps", "com.waze");
+    /** Navigation apps (core/Driving's list): when one was in front, it comes back after the player started (the map stays the screen while driving). */
+    public static final Set<String> NAV_APPS = Driving.NAV.keySet();
     /** The rule the voice gets (DeviceActions.PHONE_RULE adds it to every assistant's instructions). */
     public static final String RULE = " To play a song or a video by its name (X 틀어 줘, X 재생해 줘, X 들려 줘), call " + FUNCTION
         + " with what to search and the app when named; never phone_task, phone_screen or phone_action for it. media is only for play, pause, next or previous of what already plays.";

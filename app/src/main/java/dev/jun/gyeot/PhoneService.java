@@ -1157,7 +1157,13 @@ public final class PhoneService extends AccessibilityService {
         if (action.equals("open_app")) {
             if (dev.jun.gyeot.core.AppNavigation.ownApp(args.optString("app"))) {
                 AppNavigator.open(this, "assistant", false, () -> { try { gate.check(ticket); taskGuard.run(); return true; } catch (IllegalStateException stopped) { return false; } }, once::done);
-            } else { String opened = openApp(args.optString("app"), args.optString("resolved_package"), args.optBoolean("fresh")); once.done(obj("ok", true, "action", action, "opened", opened, "next", "phone_screen로 결과를 확인하세요")); }
+            } else {
+                String[] how = {""};
+                String opened = openApp(args.optString("app"), args.optString("resolved_package"), args.optBoolean("fresh"), args.optString("beside"), how);
+                JSONObject done = obj("ok", true, "action", action, "opened", opened, "next", "phone_screen로 결과를 확인하세요");
+                if (!how[0].isEmpty()) put(done, "beside", how[0]);
+                once.done(done);
+            }
             return;
         }
         if (action.equals("open_url")) { String opened = openUrl(args.optString("url"), args.optString("app")); once.done(obj("ok", true, "action", action, "url", opened, "next", "페이지가 열리도록 2~3초 wait 한 뒤 phone_screen로 확인하세요")); return; }
@@ -1668,9 +1674,13 @@ public final class PhoneService extends AccessibilityService {
         }
         return chosen;
     }
-    /** Starts the app and returns the package it started. */
-    /** fresh: from its first screen, its earlier screens closed (a macro whose app came up where it was left). */
-    private String openApp(String app, String resolved, boolean fresh) {
+    /**
+     * Starts the app and returns the package it started. fresh: from its first screen, its earlier screens closed (a macro
+     * whose app came up where it was left). beside: the navigation app in front while driving on a wide screen (NavBack.beside,
+     * set by the voice assistant): the app opens beside it (Taskbar.besideStart), so the map never leaves the screen; how[0]
+     * says how, "" when it opened as usual.
+     */
+    private String openApp(String app, String resolved, boolean fresh, String beside, String[] how) {
         String wanted = app == null ? "" : app.strip();
         if (wanted.isEmpty() && (resolved == null || resolved.isBlank())) throw new IllegalArgumentException("열 앱 이름이나 패키지를 알려 주세요.");
         PackageManager packages = getPackageManager();
@@ -1682,7 +1692,13 @@ public final class PhoneService extends AccessibilityService {
         if (AutomationGate.bankingApp(chosen) || AutomationGate.bankingApp(found[1])) throw new IllegalStateException(AutomationGate.FORBIDDEN_MESSAGE);
         Intent launch = packages.getLaunchIntentForPackage(chosen);
         if (launch == null) throw new IllegalArgumentException("이 앱은 실행할 수 없어요.");
-        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | (fresh ? Intent.FLAG_ACTIVITY_CLEAR_TASK : 0))); invalidate();
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | (fresh ? Intent.FLAG_ACTIVITY_CLEAR_TASK : 0));
+        if (beside != null && !beside.isBlank() && !beside.equals(chosen) && taskbar != null && Taskbar.applies(this)) {
+            String started = Taskbar.besideStart(launch, chosen, beside, this::startActivity);
+            if (started.startsWith("adjacent")) { how[0] = started; invalidate(); return chosen; }
+            launch.removeFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        }
+        startActivity(launch); invalidate();
         return chosen;
     }
     private static float coordinate(JSONObject args, String name, int limit, float fallback) {

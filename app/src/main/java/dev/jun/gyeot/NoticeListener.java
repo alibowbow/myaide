@@ -50,9 +50,17 @@ public final class NoticeListener extends NotificationListenerService {
     private static volatile NoticeListener live;
     /** Told when the phone's notifications change, while the home screen is shown. */
     static volatile Runnable changed;
-    @Override public void onListenerConnected() { super.onListenerConnected(); live = this; tell(); }
-    @Override public void onListenerDisconnected() { if (live == this) live = null; super.onListenerDisconnected(); }
-    @Override public void onNotificationRemoved(StatusBarNotification removed) { tell(); }
+    @Override public void onListenerConnected() {
+        super.onListenerConnected(); live = this; tell();
+        // The navigation notices already up (a drive that began before 알림 접근 connected), off the main thread.
+        try { ACT_IO.execute(this::readNavigation); } catch (RuntimeException stopped) { /* none */ }
+    }
+    @Override public void onListenerDisconnected() {
+        if (live == this) live = null;
+        if (!NAVIGATING.isEmpty()) { NAVIGATING.clear(); navigationTold(); }
+        super.onListenerDisconnected();
+    }
+    @Override public void onNotificationRemoved(StatusBarNotification removed) { seeNavigation(removed, true); tell(); }
     private static void tell() { Runnable r = changed; if (r != null) try { r.run(); } catch (RuntimeException ignored) {} }
     /**
      * The notifications showing now, counted per app (only counts: no words are read): what a home screen puts on its icons.
@@ -71,6 +79,47 @@ public final class NoticeListener extends NotificationListenerService {
         } catch (RuntimeException unavailable) { out.clear(); }
         return out;
     }
+
+    // ── navigation running (core/Driving): the voice assistant knows the user drives ──
+    // Only which app keeps which kind of notice up (no words are read), by the notice's key; the assistant's DriveWatch is
+    // told when a navigation notice comes or goes.
+    private static final java.util.Map<String, dev.jun.gyeot.core.Driving.Notice> NAVIGATING = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Told (on the listener's thread) when a navigation notice came or went, while a voice assistant call runs. */
+    static volatile Runnable navigationChanged;
+    /** The navigation notices showing now (core/Driving.navigates); empty without 알림 접근. No binder call: kept as they come. */
+    static List<dev.jun.gyeot.core.Driving.Notice> navigation() { return new java.util.ArrayList<>(NAVIGATING.values()); }
+    /** A notification as core/Driving reads it, or null. */
+    static dev.jun.gyeot.core.Driving.Notice driveNotice(StatusBarNotification n) {
+        Notification note = n == null ? null : n.getNotification();
+        if (note == null) return null;
+        return new dev.jun.gyeot.core.Driving.Notice(n.getPackageName(), note.category, n.isOngoing(), (note.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0);
+    }
+    /** A notice posted (or gone: removed): kept when it says navigation runs, and the change told. */
+    private void seeNavigation(StatusBarNotification n, boolean removed) {
+        if (n == null || n.getKey() == null) return;
+        dev.jun.gyeot.core.Driving.Notice d = removed || getPackageName().equals(n.getPackageName()) ? null : driveNotice(n);
+        boolean navigating = dev.jun.gyeot.core.Driving.navigates(d);
+        boolean was = navigating ? NAVIGATING.put(n.getKey(), d) != null : NAVIGATING.remove(n.getKey()) != null;
+        if (was != navigating) navigationTold();
+    }
+    /** All the navigation notices up now, read once as the listener connects. */
+    private void readNavigation() {
+        java.util.Map<String, dev.jun.gyeot.core.Driving.Notice> found = new java.util.HashMap<>();
+        try {
+            StatusBarNotification[] all = getActiveNotifications();
+            for (StatusBarNotification n : all == null ? new StatusBarNotification[0] : all) {
+                if (n == null || n.getKey() == null || getPackageName().equals(n.getPackageName())) continue;
+                dev.jun.gyeot.core.Driving.Notice d = driveNotice(n);
+                if (dev.jun.gyeot.core.Driving.navigates(d)) found.put(n.getKey(), d);
+            }
+        } catch (RuntimeException unavailable) { return; }
+        if (found.keySet().equals(NAVIGATING.keySet())) return;
+        NAVIGATING.keySet().retainAll(found.keySet()); NAVIGATING.putAll(found);
+        navigationTold();
+    }
+    private static void navigationTold() { Runnable r = navigationChanged; if (r != null) try { r.run(); } catch (RuntimeException ignored) {} }
+    /** For tests: no navigation notice kept. */
+    static void forgetNavigation() { NAVIGATING.clear(); }
 
     // ── food on its way (core/Deliveries; 준: "배민에서 배달한걸 못알아채네") ──
     // 배민's tracker is an ongoing live notification (the status bar chip "조리완료"), left out of the notices below: read here
@@ -278,6 +327,7 @@ public final class NoticeListener extends NotificationListenerService {
     static boolean canReply(Context c, NoticeActions.Act a) { Live l = live(c, a); return l != null && l.reply() != null; }
 
     @Override public void onNotificationPosted(StatusBarNotification posted) {
+        try { seeNavigation(posted, false); } catch (RuntimeException unreadable) { /* not a navigation notice */ }
         try { readDelivery(posted); } catch (RuntimeException unreadable) { /* not an order after all */ }
         // Off the main thread: the words read, the acts kept (preferences) and the app's name looked up.
         try { ACT_IO.execute(() -> { try { readAct(posted); } catch (RuntimeException unreadable) { /* not an act after all */ } }); } catch (RuntimeException stopped) { /* none */ }

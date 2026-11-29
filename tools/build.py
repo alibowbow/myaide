@@ -461,6 +461,13 @@ if __name__ == '__main__':
     live_input.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', live_input, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LiveInputRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (live_input, jars[-1]))), 'dev.jun.gyeot.core.LiveInputRegression'])
+    # 운전 중 (core/Driving): driving known from the navigation notice or the car (never a map merely open, never earphones),
+    # one silent note as it starts and ends, the fixed rule (short answers, the direct tools, no reading the map), and the
+    # map back after the app's own job left another app over it, never when the user moved on or asked to see that app.
+    driving = BUILD / 'driving-checks'
+    driving.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', driving, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DrivingRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (driving, jars[-1]))), 'dev.jun.gyeot.core.DrivingRegression'])
     # 사건 트리거 (core/Triggers): what is said read into a condition and an action, each kind of event matched once.
     triggers = BUILD / 'trigger-checks'
     triggers.mkdir(parents=True, exist_ok=True)

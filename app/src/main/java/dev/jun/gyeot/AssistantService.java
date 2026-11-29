@@ -303,7 +303,7 @@ public final class AssistantService extends Service {
     private Network defaultNetwork;
     /**
      * 지금 재생 while an assistant call runs (MediaNow.watch, main thread): whether what plays is known yet (the first report),
-     * the note waiting for an idle moment (flushMediaNote), and when this call last sent a media command (elapsedRealtime).
+     * the note waiting for an idle moment (flushNotes), and when this call last sent a media command (elapsedRealtime).
      */
     private AutoCloseable mediaWatch;
     private boolean mediaKnown;
@@ -316,6 +316,21 @@ public final class AssistantService extends Service {
     private long mediaCommandAt = -MEDIA_OWN_MS;
     /** A change this soon after this call's own media command is that command's, which its answer said already. */
     private static final long MEDIA_OWN_MS = 4000;
+    /**
+     * 운전 중 while an assistant call runs (DriveWatch, main thread): whether the user drives, as last told (read by the phone
+     * job's own threads too), and its note waiting for an idle moment (flushNotes). carOut: a car among the outputs.
+     */
+    private DriveWatch driveWatch;
+    private volatile dev.jun.gyeot.core.Driving.State drive = dev.jun.gyeot.core.Driving.State.NONE;
+    private String driveNote;
+    private boolean carOut;
+    /**
+     * Until when (uptime ms) the navigation voice is in the microphone: while it speaks (GUIDANCE_MS at most) and its echo
+     * after, the call does not hear it as the user (sink). navVoiceSince: when it began, 0 while it is quiet.
+     */
+    private volatile long navVoiceUntil, navVoiceSince;
+    /** The navigation app in front as this input's phone job began, while driving ("" none, null: not looked at yet); main thread. */
+    private String jobNav;
 
     @Override public void onCreate() {
         super.onCreate(); store = ((GyeotApp) getApplication()).store(); store.serviceActive = true;
@@ -440,7 +455,7 @@ public final class AssistantService extends Service {
         if (!foregroundHas(MICROPHONE)) throw new IllegalStateException("Android가 백그라운드 마이크 사용을 허용하지 않았어요. 앱 화면에서 다시 시작해 주세요.");
         ensureSpeaker(); holdWake();
         long epoch = ++voiceEpoch;
-        watchMedia(epoch);
+        watchMedia(epoch); watchDrive(epoch);
         voiceStartupAt=SystemClock.elapsedRealtime();firstVoiceInputAt=0;firstVoiceAudio=false;firstVoiceProgress=false;voiceAskedAt=0;voiceDroppedAt=0;
         callLatency = INTERPRETER.equals(mode) ? null : DiagnosticsExport.voiceLatency(this).begin(dictation ? "dictation" : "live", dictation ? GeminiProtocol.TRANSCRIBE : connectedModel());
         // 켤 때 인사하기: no loading for the assistant. It listens from the first moment, since the microphone's pre-roll keeps
@@ -457,7 +472,7 @@ public final class AssistantService extends Service {
         if (callGreets) { greet(epoch); main.postDelayed(() -> slowSetup(epoch), VoiceNetwork.SLOW_MS); }
         // Phone control is armed only for an assistant call the user allowed it for, and disarmed when the call ends.
         if (ASSISTANT.equals(mode) && store.phoneControl() && !PhoneService.connected()) store.phoneLog("✗ 대화 시작 · 접근성 서비스가 연결되지 않아 폰 조작을 못 켬");
-        phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; nativePhoneGoal = "";
+        phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; nativePhoneGoal = ""; jobNav = null;
         phoneJob = false; endedOnCall = false; phonePending = 0; phoneNudges = 0; phoneSteps.clear(); lastScreen = null; screenConversation.nextTurn();
         if (ASSISTANT.equals(mode) && store.phoneControl() && PhoneService.connected()) {
             try { PhoneService.arm(); store.phoneLog("● 대화 시작 · 폰 조작 켬"); } catch (Exception e) { store.transcript("안내", "폰 조작을 켜지 못했어요: " + message(e, "")); store.phoneLog("✗ 폰 조작을 켜지 못함: " + message(e, "")); }
@@ -597,9 +612,11 @@ public final class AssistantService extends Service {
                     for (String refused : refusedSettings.confirmed(askedModel, askedVoice, askedAsync, askedQuick)) store.rememberLiveRefusal(refused);
                     // The call's first words went out with this setup; later reconnects keep their own pre-roll.
                     firstWords = null;
+                    // A connection after the first (a drop, another model, 지금 적용) is told again that the user drives.
+                    if (voiceEverReady && drive.driving()) driveNote = dev.jun.gyeot.core.Driving.note(dev.jun.gyeot.core.Driving.State.NONE, drive);
                     voiceEverReady = true; voiceReady(epoch);
-                    // What plays as the call starts reaches GPT-Live now, so it knows a song is not the user (flushMediaNote).
-                    flushMediaNote();
+                    // What plays and whether the user drives, as the call starts, reach GPT-Live now: a song is not the user (flushNotes).
+                    flushNotes();
                     // After 지금 적용: one short line in the new voice and style, so the change is heard at once.
                     // A phone task asked on the connection this one replaced still runs: say so before anything else, so the model
                     // waits for its result instead of asking for it again.
@@ -2407,7 +2424,24 @@ public final class AssistantService extends Service {
     private long answeredInput = -1;
     private void answered() { if (committedPhoneInput == browserVoiceInput) answeredInput = browserVoiceInput; }
     /** The user said something: their words lead now, and a new request gets a fresh nudge budget. */
-    private void userSpoke() { phoneNudges = 0; phoneJob = false; phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; directDone.clear(); }
+    private void userSpoke() { phoneNudges = 0; phoneJob = false; phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; directDone.clear(); jobNav = null; }
+    /**
+     * The navigation app in front as this input's phone job begins, while driving (core/Driving.navIn): looked at once per
+     * input, so a later step on the app the job opened does not take that app for the map. Main thread.
+     */
+    private String jobNav() {
+        if (jobNav == null) jobNav = drive.driving() ? dev.jun.gyeot.core.Driving.navIn(PhoneService.frontApp(), drive) : "";
+        return jobNav;
+    }
+    /**
+     * After the voice's own phone steps were seen done and told: the map that was in front as they began comes back when they
+     * left another app over it (brought: the app the last step opened or saw), off the main thread (NavBack).
+     */
+    private void mapBack(String words, String answer, String brought) {
+        String nav = jobNav; dev.jun.gyeot.core.Driving.State now = drive;
+        if (nav == null || nav.isEmpty() || !now.driving() || brought == null || brought.isEmpty()) return;
+        NavBack.later(this, now, nav, brought, words, answer, bubble != null && bubble.visible());
+    }
     /** The voice's own phone_actions that went right for the current words (main thread), for a learned route once the job is seen done. */
     private final java.util.List<JSONObject[]> directDone = new java.util.ArrayList<>();
     private void verifyNativePhoneReport(long epoch, LiveVoiceSession session, String proposed,
@@ -2514,6 +2548,7 @@ public final class AssistantService extends Service {
             if (error != null) store.phoneLog("  · 완료 미확인 안내는 이미 했어요 · 보고를 그대로 들려줘요");
             commitAnswer(new StringBuilder(proposed), false);
             playHeld(session, heldAudio);
+            if (error == null) mapBack(nativePhoneGoal, proposed, !nativePhoneOpened.isEmpty() ? nativePhoneOpened : lastScreen == null ? "" : lastScreen.optString("app"));
         } else {
             store.transcript("안내", error); store.phoneLog("✗ phone completion · blocked");
             // Never go silent: the held claim is not played, but the user hears what ran and that it is unconfirmed.
@@ -2937,9 +2972,13 @@ public final class AssistantService extends Service {
                 if (epoch != voiceEpoch) return;
                 if (!store.muted) micRing.add(SystemClock.uptimeMillis(), pcm);
                 Speaker output = speaker;
+                // The navigation app's turn-by-turn voice through the car or the phone's speaker is not the user (DriveWatch).
+                boolean guidance = SystemClock.uptimeMillis() < navVoiceUntil;
                 // Through the phone speaker the model would hear itself and cut its own answer short.
-                if (echoGuard && !privateOutput && output != null && output.isAudible()) {
+                if (echoGuard && !privateOutput && (guidance || output != null && output.isAudible())) {
                     TranslationSession current = interpreter; if (current != null) { current.send(GeminiProtocol.audioStreamEnd()); return; }
+                    // Another app's voice plays (the answer paused for it): heard, it is that voice, never a barge-in.
+                    if (guidance || output == null || output.yielded()) return;
                     if (!bargedIn(epoch, output, pcm)) return;
                 } else synchronized (bargeRoll) { if (!bargeRoll.isEmpty()) bargeRoll.clear(); }
                 // The floating button's bars show what the call hears.
@@ -3302,7 +3341,7 @@ public final class AssistantService extends Service {
         dev.jun.gyeot.core.VoiceStartupAudio held = firstWords; firstWords = null; if (held != null) held.clear();
         refusedSettings.clear();
         if (bubble != null) { bubble.close(); bubble = null; }
-        unwatchNetwork(); unwatchMedia();
+        unwatchNetwork(); unwatchMedia(); unwatchDrive();
         // The user's own stop (the stop button, the notification, or saying so): the wake word then keeps quiet for a while.
         store.lastCallStopped = "음성을 종료했어요".equals(status);
         PhoneService.userStopped = null; PhoneService.userArmed = null; PhoneService.stop(); JSONObject finished = store.endSession(); nameSession(finished); learnFrom(finished);
@@ -3763,8 +3802,8 @@ public final class AssistantService extends Service {
         session.browserTool(id, name, reply, speak);
     }
     private void drainBrowserReports() {
-        // The 지금 재생 note that waited for this idle moment goes first: it asks for no answer.
-        flushMediaNote();
+        // The 운전 중 and 지금 재생 notes that waited for this idle moment go first: they ask for no answer.
+        flushNotes();
         LiveVoiceSession session = voice;
         if (!browserVoiceIdle || browserPendingReports.isEmpty() || destroying || !store.voiceActive
             || !ASSISTANT.equals(store.voiceMode) || session == null || !session.ready()) return;
@@ -4095,6 +4134,11 @@ public final class AssistantService extends Service {
                 }
                 if ("phone_status".equals(name)) { session.tool(id, name, PhoneService.status()); continue; }
                 if (directPhoneCalls.containsKey(id)) continue;
+                // While driving: the map in front as the job begins comes back when it is done, and an app it opens goes
+                // beside the map on a wide screen (NavBack).
+                String nav = jobNav();
+                final JSONObject runArgs = "phone_action".equals(name) && "open_app".equals(args.optString("action")) && NavBack.beside(this, drive, nav) ? copy(args) : args;
+                if (runArgs != args) put(runArgs, "beside", nav);
                 DirectPhone pending;
                 try { pending = new DirectPhone(session, id, name); }
                 catch (IllegalStateException stopped) { session.tool(id, name, obj("ok", false, "error", stopped.getMessage())); continue; }
@@ -4122,7 +4166,7 @@ public final class AssistantService extends Service {
                         if ("phone_action".equals(name)) { phoneJob = true; phoneReport.acting(); }
                     }
                     JSONObject readBefore = lastScreen;
-                    PhoneService.run(name, stepArgs, pending.control.ticket, pending::check, goalWords.get(), reply[0] = value -> main.post(() -> {
+                    PhoneService.run(name, runArgs, pending.control.ticket, pending::check, goalWords.get(), reply[0] = value -> main.post(() -> {
                         // Refused as only a read on words that may not be its own: the step never ran, so it is judged once more
                         // on the new input's words if they come within WORDS_WAIT_MS. No re-send: nothing was dispatched. Words
                         // that are only a read again, or none, keep the refusal. The usual path (its words in) never waits.
@@ -4502,18 +4546,56 @@ public final class AssistantService extends Service {
         if (first) { if (now == null) return; mediaNote = dev.jun.gyeot.core.NowPlaying.line(now, false); }
         else if (SystemClock.elapsedRealtime() - mediaCommandAt < MEDIA_OWN_MS) { mediaNote = null; return; }
         else mediaNote = dev.jun.gyeot.core.NowPlaying.line(now, true);
-        flushMediaNote();
+        flushNotes();
     }
     /**
-     * The 지금 재생 note, once the voice is between turns (no answer playing or held for a check): a note in the middle of an
-     * answer can disturb it. Before the user's first words it waits too: a note then would drop Gemini's first-turn primer.
-     * GPT-Live has no primer and hears the car from its first moment (a song's lines are no first words): it gets it at once.
+     * The 운전 중 and 지금 재생 notes, once the voice is between turns (no answer playing or held for a check): a note in the
+     * middle of an answer can disturb it. Before the user's first words they wait too: a note then would drop Gemini's
+     * first-turn primer. GPT-Live has no primer and hears the car from its first moment (a song's lines are no first words):
+     * it gets them at once.
      */
-    private void flushMediaNote() {
-        LiveVoiceSession session = voice; String note = mediaNote;
-        if (note == null || session == null || !session.ready() || !browserVoiceIdle || destroying || !store.voiceActive
+    private void flushNotes() {
+        LiveVoiceSession session = voice; String note = mediaNote, drove = driveNote;
+        if (note == null && drove == null || session == null || !session.ready() || !browserVoiceIdle || destroying || !store.voiceActive
             || !ASSISTANT.equals(store.voiceMode) || phoneReport.holding() || firstVoiceInputAt == 0 && !(session instanceof GptLiveSession)) return;
-        mediaNote = null; session.note(note);
+        mediaNote = null; driveNote = null;
+        if (drove != null) session.note(drove);
+        if (note != null) session.note(note);
+    }
+    /**
+     * Watches whether the user drives for this assistant call (DriveWatch): the voice hears it once as it starts and ends
+     * (core/Driving.note), and the navigation voice is given way to (guidance).
+     */
+    private void watchDrive(long epoch) {
+        unwatchDrive();
+        if (!ASSISTANT.equals(store.voiceMode)) return;
+        driveWatch = new DriveWatch(this, main, carOut, (before, now) -> driveChanged(epoch, before, now), speaking -> guidance(epoch, speaking));
+    }
+    private void unwatchDrive() {
+        DriveWatch watching = driveWatch; driveWatch = null; if (watching != null) watching.close();
+        drive = dev.jun.gyeot.core.Driving.State.NONE; driveNote = null; navVoiceUntil = 0; navVoiceSince = 0;
+        Speaker output = speaker; if (output != null) output.yieldTo(false);
+    }
+    private void driveChanged(long epoch, dev.jun.gyeot.core.Driving.State before, dev.jun.gyeot.core.Driving.State now) {
+        if (epoch != voiceEpoch || !store.voiceActive) return;
+        drive = now;
+        String note = dev.jun.gyeot.core.Driving.note(before, now);
+        if (note == null) return;
+        store.phoneLog(now.driving() ? "● 운전 중 · " + dev.jun.gyeot.core.Driving.words(now) + " · 짧게 답하고, 앞으로 가져온 앱은 일을 마치면 길안내로 되돌려요" : "● 운전 끝");
+        driveNote = note; flushNotes();
+    }
+    /**
+     * The navigation app speaks (its turn-by-turn prompt) or stopped: the answer pauses for it (Speaker.yieldTo), and through
+     * the car or the phone's speaker the microphone does not give it to the call as the user's words, until its echo is gone.
+     */
+    private void guidance(long epoch, boolean speaking) {
+        if (epoch != voiceEpoch || !store.voiceActive) return;
+        long now = SystemClock.uptimeMillis();
+        Speaker output = speaker; if (output != null) output.yieldTo(speaking);
+        if (speaking) { navVoiceSince = now; navVoiceUntil = now + Speaker.GUIDANCE_MS; return; }
+        long since = navVoiceSince; navVoiceSince = 0; navVoiceUntil = now + echoTailMs;
+        if (since > 0) store.phoneLog(String.format(java.util.Locale.ROOT, "  · 길안내 음성 %.1f초", (now - since) / 1000.0)
+            + (echoGuard && !privateOutput ? " · 그동안 마이크는 쉬고 대답은 기다렸어요" : " · 그동안 대답은 기다렸어요"));
     }
     /** 배경음악 (Lyria): play (or change the mood), pause, resume, stop; the answer says how it went. */
     private JSONObject backgroundMusic(JSONObject args) {
@@ -5008,6 +5090,11 @@ public final class AssistantService extends Service {
             : "  · GPT " + model + " · 추론 " + (effort.isBlank() ? "기본값" : effort));
         store.status(who + "로 폰 조작 중… · " + Brand.NAME + " 버튼 위 멈춤 버튼으로 바로 멈출 수 있어요"); touch();
         monitorPhone(run);
+        // While driving: the map in front as the task begins comes back when it is done (NavBack.after below), and an app it
+        // opens goes beside the map on a wide screen. brought: the app its last step opened or saw.
+        final String navBefore = jobNav();
+        final boolean besideMap = NavBack.beside(this, drive, navBefore), overlay = bubble != null && bubble.visible();
+        final String[] brought = {""};
         phones.execute(() -> {
             latency.startExecution();
             JSONObject result;
@@ -5039,6 +5126,7 @@ public final class AssistantService extends Service {
                             JSONObject read = obj("after_action", true);
                             PhoneService.run("phone_screen", read, run.ticket, run::check, userWords, seen::complete);
                             JSONObject screen = PhoneTools.awaitResult("phone_screen", read, seen, run::check);
+                            if (screen.optBoolean("ok")) brought[0] = screen.optString("app");
                             try { dev.jun.gyeot.core.AutomationGate.phoneCompletion(userWords, ran.line(), screen, routeMacro.steps().size()); routeAnswer = "저장된 경로로 했어요: " + ran.line(); }
                             catch (PhoneAgent.CompletionPending pending) { unconfirmed = "경로를 끝까지 했지만 화면에서 완료를 확인하지 못했어요"; }
                         }
@@ -5085,11 +5173,14 @@ public final class AssistantService extends Service {
                             CompletableFuture<JSONObject> response = new CompletableFuture<>();
                             boolean action = PhoneLatency.isAction(name, args);
                             if (action) latency.markFirstActionDispatch();
-                            PhoneService.run(name, args, run.ticket, run::check, userWords, response::complete);
+                            JSONObject runArgs = args;
+                            if (besideMap && "phone_action".equals(name) && "open_app".equals(args.optString("action"))) { runArgs = copy(args); put(runArgs, "beside", navBefore); }
+                            PhoneService.run(name, runArgs, run.ticket, run::check, userWords, response::complete);
                             JSONObject value = PhoneTools.awaitResult(name, args, response, run::check);
                             if ("phone_action".equals(name) && value.optBoolean("ok")) learning.add(new JSONObject[]{copy(args), lastRead[0], value});
                             JSONObject read = "phone_screen".equals(name) ? value : value.optJSONObject("screen_after");
-                            if (read != null && read.optBoolean("ok")) lastRead[0] = read;
+                            if (read != null && read.optBoolean("ok")) { lastRead[0] = read; brought[0] = read.optString("app"); }
+                            else if ("phone_action".equals(name) && value.optBoolean("ok") && "open_app".equals(args.optString("action"))) brought[0] = value.optString("opened");
                             String steps = dev.jun.gyeot.core.VoiceToolLog.steps(PhoneService.takeTiming(value));
                             if (!steps.isEmpty()) store.phoneLog("  · 폰 단계 · " + steps);
                             if (action && value.optBoolean("ok")) latency.markFirstActionAccepted();
@@ -5117,6 +5208,9 @@ public final class AssistantService extends Service {
                 else if (routeAnswer == null && !learning.isEmpty() && !PhoneTools.claimsNoSuccess(answer)) learnRoute(routeDone, new java.util.ArrayList<>(learning), userWords, typing);
                 result = obj("ok", true, "provider", routeAnswer != null ? "macro" : decisions ? "gemini_decision" : PhoneTools.CHATGPT, "result", answer);
                 store.phoneLog("✓ " + who + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
+                // Done over the map while driving (no step left undone): the map back in front, and the answer says so.
+                if (refused.get() == 0) try { String back = NavBack.after(this, drive, navBefore, brought[0], userWords, answer, overlay); if (!back.isEmpty()) put(result, "returned_to", back); }
+                catch (RuntimeException failed) { store.phoneLog("  ✗ 길안내로 돌아가지 못했어요 · " + failed.getClass().getSimpleName()); }
             } catch (Exception error) {
                 String reason = run.control.stopped();
                 if (reason == null) reason = message(error, "폰 조작 결과를 확인하지 못했어요. 화면을 직접 확인해 주세요.");
@@ -5276,7 +5370,7 @@ public final class AssistantService extends Service {
 
     // ── Service plumbing ───────────────────────────────────────────────────
 
-    private void ensureSpeaker() { if (speaker == null) { speaker = new Speaker(this); speaker.echoTail(echoTailMs); } }
+    private void ensureSpeaker() { if (speaker == null) { speaker = new Speaker(this); speaker.echoTail(echoTailMs); speaker.told(store::phoneLog); } }
     private void persist() { try { store.persistTasks(); } catch (Exception e) { store.error("작업 기록 저장에 실패했어요."); } store.changed(); }
     private void reportError(String message) { store.error(message); store.status("확인이 필요해요"); notifyStatus(Brand.NAME + " · 확인이 필요해요", message); }
     /** Keeps the CPU awake only while audio or a task is live; tick() renews the timeout as a safety net. */
@@ -5308,6 +5402,8 @@ public final class AssistantService extends Service {
         boolean was = privateOutput; long tail = dev.jun.gyeot.core.VoiceRoute.echoTailMs(outputs);
         privateOutput = dev.jun.gyeot.core.VoiceRoute.privateOutput(outputs); echoTailMs = tail;
         Speaker current = speaker; if (current != null) current.echoTail(tail);
+        carOut = dev.jun.gyeot.core.Driving.car(outputs);
+        DriveWatch watching = driveWatch; if (watching != null) watching.car(carOut);
         if (store != null && store.voiceActive && was != privateOutput) store.phoneLog("  · 소리 나가는 곳 바뀜 · " + (privateOutput ? "이어폰(말 끼어들기 됨)" : "스피커·차(대답하는 동안 마이크 쉼)"));
     }
     private volatile long echoTailMs = dev.jun.gyeot.core.VoiceRoute.ROOM_TAIL_MS;
