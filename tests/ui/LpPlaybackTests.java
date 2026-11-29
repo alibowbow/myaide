@@ -90,6 +90,36 @@ public class LpPlaybackTests {
         assertFalse(LpPlayback.serviceWanted(LpPlayback.State.NONE, 2000, false));
         assertTrue(LpPlayback.command("pause")); assertFalse(LpPlayback.command("rm -rf"));
         assertEquals("clipped and plain", 120, new LpPlayback.State(true, "x".repeat(300) + "\n", "", "", false, 0).title().length());
+        // the cassette deck beside the turntable (준: "옛날 카세트 플레이어"): the same words, its own name
+        LpPlayback.State tape = new LpPlayback.State(true, "좋은 날", "아이유", "내 음악 · A면", false, 1000, "tape");
+        assertEquals("카세트 · 좋은 날", LpPlayback.title(tape)); assertTrue(tape.tape());
+        assertEquals("a word from before the cassette: the turntable", "LP · 좋은 날", LpPlayback.title(s)); assertEquals("lp", s.deck());
+        assertEquals("only lp or tape", "lp", new LpPlayback.State(true, "a", "", "", false, 0, "../x").deck());
+        assertEquals("카세트", LpPlayback.title(new LpPlayback.State(true, "", "", "", false, 0, "tape")));
+        assertFalse("내 음악 on the cassette: still the web view's focus", LpPlayback.takesFocus(tape));
+        assertTrue(LpPlayback.takesFocus(new LpPlayback.State(true, "x", "", "Tidewater Hours", false, 1, "tape")));
+        assertTrue(LpPlayback.command("stop")); assertFalse("no rewind from outside the page", LpPlayback.command("rew"));
+    }
+
+    /** The page's cassette deck playing: the notification says 카세트 (changed in place when the deck changes), the rest as before. */
+    @Test public void theCassetteNamesTheNotification() throws Exception {
+        say("playing=1&title=%EC%A2%8B%EC%9D%80%20%EB%82%A0&artist=b&album=%EB%82%B4%20%EC%9D%8C%EC%95%85&hidden=0&deck=tape");
+        assertEquals("tape", LpMedia.state().deck());
+        Intent show = nextService(); assertNotNull(show);
+        LpService svc = Robolectric.buildService(LpService.class, show).create().startCommand(0, 1).get();
+        Notification n = shadowOf(svc).getLastForegroundNotification();
+        assertEquals("카세트 · 좋은 날", n.extras.getString(Notification.EXTRA_TITLE));
+        assertEquals("카세트", n.publicVersion.extras.getString(Notification.EXTRA_TITLE));
+        assertFalse("내 음악: the web view's focus, on the cassette too", LpMedia.holdsFocus());
+        draw(Notification.Builder.recoverBuilder(app, n).createContentView(), "tape_notification.png");
+        // the turntable chosen while it plays: the same song, the notification brought up to date in place
+        say("playing=1&title=%EC%A2%8B%EC%9D%80%20%EB%82%A0&artist=b&album=%EB%82%B4%20%EC%9D%8C%EC%95%85&hidden=0&deck=lp");
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertNull("in place, no start from behind other apps", nextService());
+        assertEquals("LP · 좋은 날", shadowOf(svc).getLastForegroundNotification().extras.getString(Notification.EXTRA_TITLE));
+        say("playing=1&title=%EC%A2%8B%EC%9D%80%20%EB%82%A0&artist=b&album=%EB%82%B4%20%EC%9D%8C%EC%95%85&hidden=0&deck=tape");
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals("and back", "카세트 · 좋은 날", shadowOf(svc).getLastForegroundNotification().extras.getString(Notification.EXTRA_TITLE));
     }
 
     @Test public void playingStartsTheNotificationAndTheFocusAndIsMusicForThePerre() throws Exception {

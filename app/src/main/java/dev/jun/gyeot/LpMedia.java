@@ -61,8 +61,8 @@ final class LpMedia {
             if (!was) { resumeLater = false; pausedOutside = false; }
             // 내 음악: the web view holds the focus for its file itself; taking it here silenced the file (LpPlayback.takesFocus).
             if (LpPlayback.takesFocus(s)) take(app); else drop(app);
-            // (said every 2 s while it plays: the notification only when it starts or the track changes)
-            if (!was || !LpService.running() || !prev.title().equals(s.title()) || !prev.album().equals(s.album())) LpService.show(app);
+            // (said every 2 s while it plays: the notification only when it starts, the track changes or the deck does)
+            if (!was || !LpService.running() || !prev.title().equals(s.title()) || !prev.album().equals(s.album()) || !prev.deck().equals(s.deck())) LpService.show(app);
         } else if (was || LpService.running()) {
             if (resumeLater) LpService.show(app);            // a call holds it paused: the notification stays up for it
             else { drop(app); LpService.hide(app, pausedOutside); }

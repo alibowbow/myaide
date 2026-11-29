@@ -48,9 +48,15 @@
   SVG group and a key that changes when it looks different), grooves() (the tracks' radii), report(stats), shown (whether
   the home screen says the page is in sight; null where nobody says).
 
-  A file goes on to the next one out of the launcher's sight too (no frames there: its end starts the next here), stops when
-  the page is hidden (another app, the screen off: it has no notification or audio focus of its own), and a page opened while
-  the phone is locked asks for 내 음악 again once it is shown unlocked.
+  A file goes on to the next one out of the launcher's sight too (no frames there: its end starts the next here), plays on
+  while the page is hidden (another app, the screen off: the app's media notification and audio focus, LpMedia), and a page
+  opened while the phone is locked asks for 내 음악 again once it is shown unlocked.
+
+  And a cassette deck beside the turntable (준: "옛날 카세트 플레이어를 설계하고 구현해줘. 턴테이블 탭 옆에 메뉴를 넣고 바로 전환 가능하게
+  해줘", "lp와 같은 재생목록을 공유"): 턴테이블 · 카세트, two small pills at the end of the brand row on a tall phone (the first two
+  tabs on a wide screen), the choice kept. Both are machines over the piece's one transport (one playlist, one position, one
+  sound): the cassette (tape.js) has the piece's own steps run as a tape deck's (H1 tape), and a file through a tape's sound
+  in place of the LP's. The deck chosen goes to the app with what plays (the notification reads 카세트 · <곡>).
 */
 (() => {
   'use strict';
@@ -102,8 +108,16 @@
   /* ── 내 음악 ── */
   // How 내 음악 sounds: 'lp' (the vinyl chain below, the surface a little louder) or 'clean' (the file as it is).
   let sound = kept.get('gy.lp.sound', 'lp') === 'clean' ? 'clean' : 'lp';
+  // Which machine plays (the turntable 'lp' or the cassette 'tape', the pills in the brand row), kept; the cassette only where
+  // tape.js came and the piece has its hooks (H1 tape).
+  let machine = kept.get('gy.lp.deck', 'lp') === 'tape' ? 'tape' : 'lp';
+  const tapeHere = () => !!(window.__gyTape && L.tape && L.tape.hooks);
+  const shownMachine = () => machine === 'tape' && tapeHere() ? 'tape' : 'lp';
   const LINER = { lp: '휴대폰에서 고른 음악을 이 턴테이블에 올렸어요. LP로 들어요: 살짝 흔들리는 회전, 따뜻한 음색, 레코드 표면 소리.',
     clean: '휴대폰에서 고른 음악을 이 턴테이블에 올렸어요. 소리는 원곡 그대로이고, 레코드 표면 소리만 살짝 깔려요.' };
+  const LINER_TAPE = { lp: '휴대폰에서 고른 음악을 카세트에 담았어요. 테이프로 들어요: 살짝 흔들리는 테이프, 따뜻한 음색, 은은한 테이프 소리.',
+    clean: '휴대폰에서 고른 음악을 카세트에 담았어요. 소리는 원곡 그대로이고, 테이프 소리만 살짝 깔려요.' };
+  const linerNow = () => (shownMachine() === 'tape' ? LINER_TAPE : LINER)[sound];
   const CRACKLE = { lp: 0.75, clean: 0.5 };
   const MINE = { id: 3, title: '내 음악', artist: '휴대폰의 음악', cat: 'MY MUSIC', liner: LINER[sound],
     bpm: 60, beats: 4, wow: 0, crackle: CRACKLE[sound], rain: 0, scale: [], vu: VU, mine: null, tracks: [], starts: [], total: 1,
@@ -150,20 +164,26 @@
    * 0.04 %) as a short delay whose length is swung; a softer top (12.5 kHz) and a touch of low-mid warmth; a light tape-like
    * saturation (unity for quiet sound, rounding only the loudest); the stereo a little narrower (90 % width). The piece's own
    * surface noise sits on the master after it. Made once, on the piece's own audio context.
+   * The cassette's (the same chain, other numbers): a capstan's slower wow (0.9 Hz, 0.1 %) and its flutter (7.8 Hz, 0.05 %),
+   * a tape's low bump (+1.5 dB at 90 Hz), its top rolled off sooner (11 kHz), the tape a little more saturated (tanh 1.3),
+   * 85 % width; its hiss is tape.js's, on the master.
    */
-  function vinylChain(ctx) {
+  const CHAIN = {
+    lp: { wow: [100 / 180, 0.0012], flutter: [7.3, 0.0004], body: [240, 0.8, 1.6], top: [12500, 0.5], sat: 1.1, width: 0.8, out: 0.97 },
+    tape: { wow: [0.9, 0.001], flutter: [7.8, 0.0005], body: [90, 0.9, 1.5], top: [11000, 0.6], sat: 1.3, width: 0.85, out: 0.97 } };
+  function chainOf(ctx, P) {
     const inp = ctx.createGain(); inp.channelCount = 2; inp.channelCountMode = 'explicit'; inp.channelInterpretation = 'speakers'; // a mono file to both sides
     const dl = ctx.createDelay(0.05); dl.delayTime.value = 0.006;
-    for (const [f, a] of [[100 / 180, 0.0012 / (2 * Math.PI * (100 / 180))], [7.3, 0.0004 / (2 * Math.PI * 7.3)]]) {
+    for (const [f, a] of [[P.wow[0], P.wow[1] / (2 * Math.PI * P.wow[0])], [P.flutter[0], P.flutter[1] / (2 * Math.PI * P.flutter[0])]]) {
       const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g); g.connect(dl.delayTime); o.start();
     }
-    const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 240; body.Q.value = 0.8; body.gain.value = 1.6;
-    const top = ctx.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = 12500; top.Q.value = 0.5;
+    const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = P.body[0]; body.Q.value = P.body[1]; body.gain.value = P.body[2];
+    const top = ctx.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = P.top[0]; top.Q.value = P.top[1];
     const sat = ctx.createWaveShaper(), n = 2048, cv = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; cv[i] = Math.tanh(1.1 * x) / 1.1; }
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; cv[i] = Math.tanh(P.sat * x) / P.sat; }
     sat.curve = cv; sat.oversample = '2x';
-    const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2), out = ctx.createGain(); out.gain.value = 0.97;
-    const W = 0.8, same = (1 + W) / 2, cross = (1 - W) / 2;
+    const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2), out = ctx.createGain(); out.gain.value = P.out;
+    const W = P.width, same = (1 + W) / 2, cross = (1 - W) / 2;
     for (const [from, to, k] of [[0, 0, same], [1, 0, cross], [1, 1, same], [0, 1, cross]]) { const g = ctx.createGain(); g.gain.value = k; split.connect(g, from); g.connect(merge, 0, to); }
     inp.connect(dl); dl.connect(body); body.connect(top); top.connect(sat); sat.connect(split); merge.connect(out);
     return { inp, out, nodes: [inp, dl, body, top, sat, split, merge, out] };
@@ -173,25 +193,28 @@
     const au = new Audio(); au.preload = 'auto';
     // The pitch fader bends a file's speed and pitch together, as a turntable does (not a time stretch).
     au.preservesPitch = false; au.mozPreservesPitch = false; au.webkitPreservesPitch = false;
-    let node = null, trim = null, lp = null, routed = '', swapping = false, want = false, at = -1, badRun = 0, unlocked = false, unlocking = false, handG = 1;
+    let node = null, trim = null, routed = '', swapping = false, want = false, at = -1, badRun = 0, unlocked = false, unlocking = false, handG = 1;
+    const chains = {};
     function wire() {
       if (node || !L.actx || !L.master) return;
       try { node = L.actx.createMediaElementSource(au); trim = L.actx.createGain(); trim.gain.value = TRIM; node.connect(trim); route(); }
       catch (e) { node = null; }
     }
-    /** The file to the master through the LP chain or straight; switched while playing, a 35 ms dip so it never clicks. */
+    /** Where the file goes: 원음 straight, else the chosen machine's sound (the LP's or the tape's). */
+    const target = () => sound === 'clean' ? 'clean' : shownMachine() === 'tape' ? 'tape' : 'lp';
+    /** The file to the master through the LP or the tape chain or straight; switched while playing, a 35 ms dip so it never clicks. */
     function route() {
-      if (!trim || swapping || routed === sound) return;
+      if (!trim || swapping || routed === target()) return;
       const ctx = L.actx;
       const swap = () => {
-        const to = sound;
+        const to = target();
         try { trim.disconnect(); } catch (e) {}
-        if (to === 'lp') { if (!lp) { lp = vinylChain(ctx); lp.out.connect(L.master); } trim.connect(lp.inp); } else trim.connect(L.master);
+        if (to !== 'clean') { if (!chains[to]) { chains[to] = chainOf(ctx, CHAIN[to]); chains[to].out.connect(L.master); } trim.connect(chains[to].inp); } else trim.connect(L.master);
         routed = to;
       };
       if (!routed || au.paused) { swap(); return; }
       swapping = true; trim.gain.setTargetAtTime(0, ctx.currentTime, 0.006);
-      setTimeout(() => { swap(); swapping = false; trim.gain.setTargetAtTime(TRIM * handG, ctx.currentTime, 0.01); if (routed !== sound) route(); }, 35);
+      setTimeout(() => { swap(); swapping = false; trim.gain.setTargetAtTime(TRIM * handG, ctx.currentTime, 0.01); if (routed !== target()) route(); }, 35);
     }
     function rate(r) { try { au.defaultPlaybackRate = r; au.playbackRate = r; } catch (e) {} }
     /** A hand on the record: the file quieter as it slows (an element plays no slower than 1/16, and never backwards). */
@@ -252,8 +275,8 @@
         await idle(); if (mineOn() && current() && current().id === id) L.gotoTrack(L.trackIdx + 1);
       });
     });
-    /** The nodes from the file to the piece's master, in order (for checks: the LP chain or the plain one). */
-    const chain = () => !node ? [] : [node, trim].concat(routed === 'lp' && lp ? lp.nodes : []).map(n => n.constructor.name);
+    /** The nodes from the file to the piece's master, in order (for checks: the LP or the tape chain, or the plain one). */
+    const chain = () => !node ? [] : [node, trim].concat(routed !== 'clean' && chains[routed] ? chains[routed].nodes : []).map(n => n.constructor.name);
     return { au, start, stop, pos, unlock, route, rate, hand, chain, get want() { return want; }, get routed() { return routed; }, get handGain() { return handG; } };
   })();
   MINE.mine = player;
@@ -276,10 +299,10 @@
     if (Date.now() - toldAsleep > 20000) { toldAsleep = Date.now(); say('소리가 잠들었어요 · 화면을 한 번 눌러 주세요', 4000); }
   }, 1500);
 
-  /** 원음 or LP for 내 음악: the chain, the surface's level, the liner notes; kept for next time. */
+  /** 원음 or LP (테이프 on the cassette) for 내 음악: the chain, the surface's level, the liner notes; kept for next time. */
   function setSound(s) {
     sound = s === 'clean' ? 'clean' : 'lp'; kept.set('gy.lp.sound', sound);
-    MINE.crackle = CRACKLE[sound]; MINE.liner = LINER[sound];
+    MINE.crackle = CRACKLE[sound]; MINE.liner = linerNow();
     player.route();
     if (mineOn()) { const ln = $('liner'); if (ln) ln.textContent = MINE.liner; if (L.playing && L.setSurface) L.setSurface(true); }
     drawSheet(false);
@@ -467,26 +490,62 @@
   }
   frameFns.add(frame);
 
-  /* ── one part at a time on a screen wide for its height (the unfolded Fold): 턴테이블 · 앰프 · 곡목록 ── */
-  const TABS = [['deck', '턴테이블'], ['amp', '앰프'], ['list', '곡목록']];
+  /* ── one part at a time on a screen wide for its height (the unfolded Fold): 턴테이블 · 카세트 · 앰프 · 곡목록; on a tall phone
+     only 턴테이블 · 카세트, at the end of the brand row (the long page keeps the amplifier and the list under the deck) ── */
+  const TABS = [['deck', '턴테이블'], ['tape', '카세트'], ['amp', '앰프'], ['list', '곡목록']];
   let tab = kept.get('gy.lp.tab', 'deck');
   if (!TABS.some(t => t[0] === tab)) tab = 'deck';
-  const brand = document.querySelector('.brand');
+  const brand = document.querySelector('.brand'), logo = brand && brand.querySelector('.logo');
   const tabsEl = document.createElement('div'); tabsEl.className = 'gy-tabs'; tabsEl.setAttribute('role', 'tablist'); tabsEl.setAttribute('aria-label', 'LP 화면');
   tabsEl.innerHTML = TABS.map(([k, w]) => '<button type="button" role="tab" data-tab="' + k + '">' + w + '</button>').join('');
   if (brand) brand.appendChild(tabsEl);
   const tabbed = () => !!brand && innerWidth >= 560 && innerHeight < 1.45 * innerWidth;
+  /** The pills a viewer can use now: all four on a wide screen, the two machines on a tall one (턴테이블 alone without the cassette). */
+  const pills = () => [...tabsEl.children].filter(b => getComputedStyle(b).display !== 'none');
+  let laid = null;
   function layout() {
-    root.classList.toggle('gy-tabbed', tabbed());
+    const wide = tabbed(), m = shownMachine();
+    root.classList.toggle('gy-tabbed', wide);
+    root.classList.toggle('gy-notape', !tapeHere());
+    // the deck's tab is the machine chosen (one choice, kept apart from the tab: folding or unfolding keeps it)
+    if (tab === 'deck' || tab === 'tape') tab = m === 'tape' ? 'tape' : 'deck';
     root.dataset.gyTab = tab;
-    for (const b of tabsEl.children) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
+    root.dataset.gyView = m;
+    const home = wide ? brand : logo || brand;
+    if (home && tabsEl.parentNode !== home) home.appendChild(tabsEl);
+    const sel = wide ? tab : m === 'tape' ? 'tape' : 'deck';
+    for (const b of tabsEl.children) { const on = b.dataset.tab === sel; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
+    if (L.tape) L.tape.set(m === 'tape');
+    player.route();
+    if (m !== laid) {
+      const was = laid; laid = m;
+      MINE.liner = linerNow();
+      if (was) { if (mineOn()) { const ln = $('liner'); if (ln) ln.textContent = MINE.liner; } drawSheet(false); }
+      dispatchEvent(new CustomEvent('gy:deck', { detail: m }));
+    }
   }
-  function showTab(k) { if (!TABS.some(t => t[0] === k)) return; tab = k; kept.set('gy.lp.tab', k); layout(); }
-  tabsEl.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+  /** The machine: the turntable or the cassette (the same record, track and place, the music going on as it was). */
+  function useDeck(k) {
+    k = k === 'tape' ? 'tape' : 'lp';
+    if (k === 'tape' && !tapeHere()) return;
+    machine = k; kept.set('gy.lp.deck', k);
+    if (tab === 'deck' || tab === 'tape') { tab = k === 'tape' ? 'tape' : 'deck'; kept.set('gy.lp.tab', tab); }
+    layout();
+  }
+  function showTab(k) {
+    if (!TABS.some(t => t[0] === k)) return;
+    if (k === 'tape' && !tapeHere()) return;
+    if (k === 'deck' || k === 'tape') { machine = k === 'tape' ? 'tape' : 'lp'; kept.set('gy.lp.deck', machine); }
+    tab = k; kept.set('gy.lp.tab', k); layout();
+  }
+  tabsEl.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; if (tabbed()) showTab(b.dataset.tab); else useDeck(b.dataset.tab === 'tape' ? 'tape' : 'lp'); });
   tabsEl.addEventListener('keydown', e => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
     e.preventDefault(); e.stopPropagation();
-    const i = (TABS.findIndex(t => t[0] === tab) + d + TABS.length) % TABS.length; showTab(TABS[i][0]); tabsEl.children[i].focus();
+    const shown = pills(), at = shown.findIndex(b => b.getAttribute('aria-selected') === 'true'), b = shown[(at + d + shown.length) % shown.length];
+    if (!b) return;
+    if (tabbed()) showTab(b.dataset.tab); else useDeck(b.dataset.tab === 'tape' ? 'tape' : 'lp');
+    b.focus();
   });
   addEventListener('resize', layout);
   layout();
@@ -685,7 +744,8 @@
   };
   /** The music as loud as a record turning that fast sounds (near still or backwards: nothing), its surface noise with it. */
   function quiet(g) {
-    if (Math.abs(g - qg) < 0.005) return;
+    // (within 0.005 of where it is nothing changes, but silence is silence: a level of 0.004 stayed up when the hand turned back)
+    if (Math.abs(g - qg) < 0.005 && !(g === 0 && qg !== 0) && !(g === 1 && qg !== 1)) return;
     qg = g;
     const ctx = L.actx; if (!ctx) return;
     const t = ctx.currentTime;
@@ -735,6 +795,8 @@
   }
   const blur = document.querySelector('#armBlur feGaussianBlur');
   frameFns.add(() => {
+    // (the cassette moves the hidden arm at once: no stylus lands there)
+    if (L.tape && L.tape.on) { lastLift = L.arm.lift; up = lastLift > 0.3; return; }
     const l = L.arm.lift;
     if (l === lastLift) return;
     if (l > 0.3) up = true;
@@ -801,7 +863,7 @@
       aboutEl.textContent = MINE.all.length ? MINE.all.length + '곡' + (MINE.sides.length > 1 ? ' · ' + MINE.sides.length + '면' : '') + ' · ' + fmt(MINE.all.reduce((t, T) => t + T.dur, 0)) : '휴대폰의 음악';
       // 원음 / LP: how 내 음악 sounds (LP by default)
       const s = document.createElement('span'); s.className = 'gy-sound'; s.setAttribute('role', 'radiogroup'); s.setAttribute('aria-label', '내 음악 소리');
-      s.innerHTML = [['clean', '원음'], ['lp', 'LP']].map(([k, w]) => '<button type="button" role="radio" data-s="' + k + '" aria-checked="' + (sound === k) + '">' + w + '</button>').join('');
+      s.innerHTML = [['clean', '원음'], ['lp', shownMachine() === 'tape' ? '테이프' : 'LP']].map(([k, w]) => '<button type="button" role="radio" data-s="' + k + '" aria-checked="' + (sound === k) + '">' + w + '</button>').join('');
       headEl.appendChild(s);
       addsEl.innerHTML = ADDS.map(([kind, words, busy]) => '<button type="button" class="gy-add" data-kind="' + kind + '">' + (waiting && waiting.kind === kind ? busy : words) + '</button>').join('');
     } else { aboutEl.textContent = A.artist + ' · ' + A.tracks.length + '곡 · ' + fmt(A.total); addsEl.innerHTML = ''; }
@@ -908,7 +970,7 @@
       await idle();
       const s = sideOf(g), i = g - MINE.sides[s].from;
       if (L.albumIdx !== 3) { if (L.playing) await L.pause(); setSide(s); await L.changeAlbum(3); await idle(); }
-      else if (s !== MINE.side) { await L.turnOver(() => setSide(s), i, document.hidden || !framing()); await idle(); }
+      else if (s !== MINE.side) { await turn(s, i, document.hidden || !framing()); await idle(); }
       if (i !== L.trackIdx) {
         if (L.playing) { await L.gotoTrack(i); return; }
         L.setTrack(i); L.refreshTrackUI();
@@ -917,19 +979,27 @@
     } finally { picking = false; }
   }
   // The end of a side: the record turned over to the next side (the piece's own flight; at once out of sight); ⏮ ⏭ past a
-  // side's ends: the side before or after (H26, H27).
+  // side's ends: the side before or after (H26, H27). On the cassette the same turn is its flip or a tape swapped (tape.js:
+  // turning says to which side, so it knows which), and the end of the last side its own stop (__gyTape.sideEnd).
   const quickly = () => document.hidden || !framing();
-  window.__gySideEnd = () => {
+  let turning = -1;
+  function turn(s, k, quick) {
+    turning = s;
+    const p = L.turnOver(() => setSide(s), k, quick);
+    Promise.resolve(p).then(() => { turning = -1; }, () => { turning = -1; });
+    return p;
+  }
+  function nextSide() {
     if (!mineOn() || L.busy || MINE.side + 1 >= MINE.sides.length) return false;
-    const s = MINE.side + 1;
-    L.turnOver(() => setSide(s), 0, quickly());
+    turn(MINE.side + 1, 0, quickly());
     return true;
-  };
+  }
+  window.__gySideEnd = () => (window.__gyTape && window.__gyTape.on) ? window.__gyTape.sideEnd() : nextSide();
   window.__gyCross = i => {
     if (!mineOn() || L.busy) return false;
     const fwd = i >= MINE.tracks.length, s = MINE.side + (fwd ? 1 : -1);
     if (s < 0 || s >= MINE.sides.length) return false;
-    L.turnOver(() => setSide(s), fwd ? 0 : MINE.sides[s].to - MINE.sides[s].from - 1, quickly());
+    turn(s, fwd ? 0 : MINE.sides[s].to - MINE.sides[s].from - 1, quickly());
     return true;
   };
 
@@ -1050,14 +1120,16 @@
   setInterval(() => {
     const now = performance.now(), dt = (now - tickAt) / 1000; tickAt = now;
     if (!framing() && L.tick && (L.playing || L.busy || L.runout || L.tweening || L.omega > 0)) L.tick(dt);
+    if (!framing() && window.__gyTape && window.__gyTape.on) try { window.__gyTape.tick(dt); } catch (e) {}   // (the cassette's winds)
     report(false);
   }, 200);
-  /** What the media notification and the home screen are told. */
+  /** What the media notification and the home screen are told (a cassette's search between songs still plays: 'winding'). */
   function nowState() {
-    const A = ALBUMS[L.albumIdx], T = current();
-    return { playing: !!L.playing, title: T ? T.title : '', artist: T ? T.artist || (A === MINE ? '' : A.artist) : '',
+    const A = ALBUMS[L.albumIdx], T = current(), m = shownMachine(), winding = m === 'tape' && !!window.__gyTape && window.__gyTape.searching;
+    return { playing: !!L.playing || winding, title: T ? T.title : '', artist: T ? T.artist || (A === MINE ? '' : A.artist) : '',
       album: A === MINE ? '내 음악' + (MINE.sides.length > 1 ? ' · ' + MINE.sideName + '면' : '') : A.title, hidden: !!document.hidden || inSight === false,
-      audio: L.actx ? L.actx.state : 'none', file: A === MINE ? (player.au.error ? 'error ' + player.au.error.code : player.au.paused ? 'paused' : 'playing') : '' };
+      audio: L.actx ? L.actx.state : 'none', file: winding ? 'winding' : A === MINE ? (player.au.error ? 'error ' + player.au.error.code : player.au.paused ? 'paused' : 'playing') : '',
+      deck: m };
   }
   let told = '', toldAt = 0, toldOn = null, toldTitle = '', pausedAt = 0;
   function report(force) {
@@ -1071,7 +1143,7 @@
     // on a change, and every 2 s while it plays (or a while after: the notification's buttons are asked for then too)
     if (!force && key === told && !((st.playing || now - pausedAt < 600000) && now - toldAt > 2000)) return;
     told = key; toldAt = now;
-    const p = new URLSearchParams({ playing: st.playing ? '1' : '0', title: st.title, artist: st.artist, album: st.album, hidden: st.hidden ? '1' : '0', audio: st.audio, file: st.file });
+    const p = new URLSearchParams({ playing: st.playing ? '1' : '0', title: st.title, artist: st.artist, album: st.album, hidden: st.hidden ? '1' : '0', audio: st.audio, file: st.file, deck: st.deck });
     fetch(q('/__gyeot/lp/state?' + p.toString()), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.cmd) command(j.cmd); }, () => {});
   }
   // a page going away (the frame unloaded) is no longer playing
@@ -1079,6 +1151,13 @@
   /** The media notification's buttons (and the audio focus): play, pause, stop (the arm to its rest, the motor off). */
   // (after the arm's move under way, so a call's pause is not lost to it)
   function command(c) {
+    // on the cassette its own keys do it (play at the tape's end rewinds first; stop never opens its door)
+    const tape = window.__gyTape;
+    if (tape && tape.on) {
+      Promise.resolve().then(() => tape.command(c)).catch(() => {}).then(() => report(true));
+      setTimeout(() => report(true), 50);
+      return;
+    }
     (async () => {
       await idle();
       if (c === 'play') { if (!L.playing) await L.play(); }
@@ -1116,11 +1195,13 @@
     },
     /** The deck's frame times, and why the CSS deck took over if it did: each sent once to the app's diagnostic report (when the app is there). */
     report(s) {
-      const kind = s && s.css ? 'css' : 'stats';
+      // (each deck its own: the turntable's and the cassette's, d=tape)
+      const kind = (s && s.deck === 'tape' ? 'tape:' : 'lp:') + (s && s.css ? 'css' : 'stats');
       if (!s || reported[kind]) return;
       if (!host) { toReport[kind] = toReport[kind] || s; return; }
       reported[kind] = true;
       const p = new URLSearchParams();
+      if (s.deck === 'tape') p.set('d', 'tape');
       for (const k of ['avg', 'p95', 'fps', 'pr', 'w', 'h', 'dc', 'tri', 'gpu']) if (s[k] != null && isFinite(s[k])) p.set(k, String(Math.round(s[k] * 100) / 100));
       if (s.css) p.set('css', String(s.css).toLowerCase().replace(/[^a-z0-9 _-]/g, '').slice(0, 40));
       fetch(q('/__gyeot/deck/stats?' + p.toString()), { cache: 'no-store' }).catch(() => {});
@@ -1132,6 +1213,10 @@
     audio: player.au,
     get frames() { return frameCount; },
     get tab() { return root.classList.contains('gy-tabbed') ? tab : null; },
+    /** The machine shown: 'lp' (the turntable) or 'tape' (the cassette); useDeck chooses it as its pill does. */
+    get view() { return shownMachine(); },
+    useDeck: k => useDeck(k),
+    get routed() { return player.routed; },
     get sound() { return sound; },
     chain: () => player.chain(),
     get pitch() { return pitch; },
@@ -1145,7 +1230,10 @@
     /** For checks: what the app and the home screen are told, and 내 음악's sides ([from, to) of the whole list) and the one on the platter. */
     state: () => nowState(),
     get sides() { return MINE.sides.map(sd => [sd.from, sd.to]); },
-    get side() { return MINE.side; }
+    get side() { return MINE.side; },
+    /** For the cassette (tape.js): the add-on's own pieces it works with. */
+    kit: { say, kept, idle, framing, quickly, openSheet, closeSheet, sheetOpen: () => !sheet.hidden, current, mineOn, MINE, sideOf, sideName, q, fmt, clip,
+      host: () => host, report: f => report(f), turn, nextSide, get turning() { return turning; }, relayout: () => layout() }
   };
   trackFns.add(() => { drawBar(); label(); marks(); });
 

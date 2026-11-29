@@ -18,7 +18,8 @@ import android.os.Looper;
 import dev.jun.gyeot.core.LpPlayback;
 
 /**
- * The LP page's media notification while it plays behind other apps (LpMedia): "LP · <track>", the record, 일시 정지 / 재생
+ * The LP page's media notification while it plays behind other apps (LpMedia): "LP · <track>" ("카세트 · <track>" when the
+ * page's cassette deck plays it), the record, 일시 정지 / 재생
  * and 끄기, with a media session so Android 13+ shows it in its media controls and headphones' buttons reach it; a tap opens
  * the home screen at the LP page. Up only while the LP plays (or a call holds it paused); after a pause from the notification
  * the notification stays, no longer ongoing and with nothing running, so play is a tap away; gone when the page pauses it.
@@ -83,7 +84,7 @@ public final class LpService extends Service {
     }
     private void up(boolean playing) {
         LpPlayback.State s = LpMedia.state();
-        session.setMetadata(named = new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, s.title().isEmpty() ? "LP" : s.title())
+        session.setMetadata(named = new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, s.title().isEmpty() ? LpPlayback.machine(s) : s.title())
             .putString(MediaMetadata.METADATA_KEY_ARTIST, s.artist()).putString(MediaMetadata.METADATA_KEY_ALBUM, s.album()).build());
         // (Android 13+ draws its media controls from this: play · pause, and 끄기 as the session's own action)
         session.setPlaybackState(said = new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP)
@@ -104,7 +105,7 @@ public final class LpService extends Service {
         Notification.Builder b = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(LpPlayback.title(s)).setContentText(LpPlayback.text(s)).setOnlyAlertOnce(true).setOngoing(playing)
             .setContentIntent(open).setCategory(Notification.CATEGORY_TRANSPORT).setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("LP").build())
+            .setPublicVersion(new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(LpPlayback.machine(s)).build())
             .addAction(new Notification.Action.Builder(Icon.createWithResource(c, playing ? R.drawable.ic_pause : R.drawable.ic_play), playing ? "일시 정지" : "재생", action(c, playing ? PAUSE : PLAY, 1)).build())
             .addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_close), "끄기", action(c, STOP, 2)).build());
         Notification.MediaStyle style = new Notification.MediaStyle().setShowActionsInCompactView(0, 1);
