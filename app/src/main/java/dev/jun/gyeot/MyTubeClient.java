@@ -206,12 +206,12 @@ final class MyTubeClient {
     static String askScoped(AppStore store, ScopedModels scope, String instructions, String input, AtomicReference<Runnable> cancel, java.util.function.Consumer<String> by) throws Exception {
         Ai ai = Ai.of(store, scope);
         if (ai == null) throw new IOException("물어보려면 아래에서 AI와 모델을 골라 주세요.");
-        if (by != null) by.accept(ai.name + " · " + new TeamRoster(store, scope).label(ai.engine, ai.model));
+        if (by != null) by.accept(ai.label());
         return ai.ask(instructions, input, cancel);
     }
     /** The name and model 마이튜브 AI talks with, for its model chip ("" when none is connected). */
     static String myTubeModel(AppStore store) {
-        try { Ai ai = Ai.of(store, ScopedModels.mytube(store)); return ai == null ? "" : ai.name + " · " + new TeamRoster(store).label(ai.engine, ai.model); }
+        try { Ai ai = Ai.of(store, ScopedModels.mytube(store)); return ai == null ? "" : ai.label(); }
         catch (Exception unavailable) { return ""; }
     }
     /** What to search when no AI chose: the feed's description, or its name. */
@@ -222,20 +222,25 @@ final class MyTubeClient {
     }
 
     /** The main chat's AI (its engine and model), asked once with no tools; null when it has no connection. */
-    private record Ai(AppStore store, String engine, String model, String effort, String name) {
+    private record Ai(AppStore store, String engine, String model, String effort, String name, boolean standIn) {
         static Ai of(AppStore store) { return of(store, null); }
-        /** With scope, that screen's own choice (마이튜브 AI's), else the main chat's. */
+        /**
+         * With scope, that screen's own choice (마이튜브 AI's), else the main chat's; when that AI was disconnected, the main
+         * chat's or any connected one stands in (ScopedModels.answering) and the labels say so.
+         */
         static Ai of(AppStore store, ScopedModels scope) {
             try {
-                ScopedModels models = scope != null ? scope : ScopedModels.main(store); String engine = models.engine();
-                if (engine == null || engine.isBlank() || !store.ready(engine)) return null;
-                String model = models.model(engine);
-                // A screen's own choice keeps its 생각 깊이; the main chat's is asked lightly.
-                String chosen = scope == null ? "" : scope.effort(engine, model);
+                ScopedModels.Answer by = (scope != null ? scope : ScopedModels.main(store)).answering();
+                if (by == null) return null;
+                String engine = by.engine(), model = by.model();
+                // A screen's own choice keeps its 생각 깊이; the main chat's (or a stand-in) is asked lightly.
+                String chosen = scope == null || by.fallback() ? "" : by.effort();
                 String effort = new TeamRoster(store).profile(engine, model).normalize(chosen == null || chosen.isBlank() ? "low" : chosen);
-                return new Ai(store, engine, model, effort, dev.jun.gyeot.core.WorkBook.author(engine));
+                return new Ai(store, engine, model, effort, dev.jun.gyeot.core.WorkBook.author(engine), scope != null && by.fallback());
             } catch (Exception unavailable) { return null; }
         }
+        /** "Claude · Opus 4.7", with "대신 답함" when it stands in for the screen's own choice. */
+        String label() { return name + " · " + new TeamRoster(store).label(engine, model) + (standIn ? " · 대신 답함" : ""); }
         String ask(String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
             return FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort, instructions, input, () -> {}, cancel);
         }

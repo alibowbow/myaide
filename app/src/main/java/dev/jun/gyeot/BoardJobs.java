@@ -14,7 +14,12 @@ import static dev.jun.gyeot.core.Jsons.*;
 /** Owns submitted lessons for the lifetime of the app. The original board is committed before any UI plays it. */
 final class BoardJobs {
     record Payload(String text, List<MainRequest.Attachment> files) {}
-    record Result(String boardId, String lessonId, String title, BoardStore.Doc doc, String error) {}
+    /** A finished lesson; from is the board it was asked on, which differs from boardId when that one was full and it went on to a new one. */
+    record Result(String boardId, String lessonId, String title, BoardStore.Doc doc, String error, String from) {
+        Result(String boardId, String lessonId, String title, BoardStore.Doc doc, String error) { this(boardId, lessonId, title, doc, error, boardId); }
+    }
+    /** The lesson does not fit on the rest of this board. */
+    static final class Full extends IllegalArgumentException { Full() { super("이 판이 가득 찼어요."); } }
     interface Listener { void finished(Result result); default void changed() {} }
     private static final class Job {
         final AtomicReference<Runnable> abort = new AtomicReference<>();
@@ -68,14 +73,23 @@ final class BoardJobs {
                             BoardStore.Entry entry = boards.entry(id);
                             if (entry != null && !job.cancelled) {
                                 String lessonId = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-                                BoardStore.Doc doc = compose(boards.load(id), plan, lessonId, ruler, scale, hand);
-                                String title = entry.title().isBlank() ? plan.title() : entry.title();
+                                String title = entry.title().isBlank() ? plan.title() : entry.title(), target = id;
+                                BoardStore.Doc base = boards.load(id), doc;
+                                try { doc = compose(base, plan, lessonId, ruler, scale, hand); }
+                                catch (Full full) {
+                                    // A full board goes on to a new one by itself (it used to stop: "새 판에서 계속해 주세요"):
+                                    // the lesson is laid out on a fresh board named after this one, with the same classroom.
+                                    if (job.cancelled) return;
+                                    doc = compose(new BoardStore.Doc(arr(), arr(), base.classroom()), plan, lessonId, ruler, scale, hand);
+                                    title = (title.isBlank() ? plan.title() : title) + " · 이어서";
+                                    target = boards.create(title, System.currentTimeMillis()).id();
+                                }
                                 synchronized (job) {
                                     if (job.cancelled) return;
-                                    boards.save(id, doc.items(), doc.lessons(), doc.classroom(), title, System.currentTimeMillis());
+                                    boards.save(target, doc.items(), doc.lessons(), doc.classroom(), title, System.currentTimeMillis());
                                     job.committed = true;
                                 }
-                                result = new Result(id, lessonId, title, doc, "");
+                                result = new Result(target, lessonId, title, doc, "", id);
                             }
                         }
                         complete(id, job, result);
@@ -87,7 +101,8 @@ final class BoardJobs {
     }
 
     private void fail(String id, Job job, Exception failed) {
-        String why = failed.getMessage();
+        // Full even on a fresh board: the lesson alone is longer than one board can hold.
+        String why = failed instanceof Full ? "이 수업은 판 하나에 다 들어가지 않을 만큼 길어요. 나눠서 물어봐 주세요." : failed.getMessage();
         complete(id, job, new Result(id, "", "", null,
                 why == null || why.isBlank() ? "판서를 준비하지 못했어요." : why));
     }
@@ -122,14 +137,14 @@ final class BoardJobs {
                     BoardReplay.remember(record, BoardReplay.find(items, op.optString("_target")), i);
             }
             if (flow.y() > Board.DEEPEST - 2000 && step.draw().stream().anyMatch(op -> !"update".equals(op.optString("op"))))
-                throw new IllegalArgumentException("이 판이 가득 찼어요. 새 판에서 계속해 주세요.");
+                throw new Full();
             for (JSONObject item : flow.place(step)) {
                 if (items.length() >= Board.ITEMS || Board.bounds(item, ruler)[3] > Board.DEEPEST)
-                    throw new IllegalArgumentException("이 판이 가득 찼어요. 새 판에서 계속해 주세요.");
+                    throw new Full();
                 items.put(Board.inLesson(item, id, i)); BoardReplay.remember(record, item, i);
             }
         }
-        if (Board.bottom(items, ruler) > Board.DEEPEST) throw new IllegalArgumentException("판의 높이를 넘어요.");
+        if (Board.bottom(items, ruler) > Board.DEEPEST) throw new Full();
         base.lessons().put(record);
         return new BoardStore.Doc(items, BoardStore.lessons(base.lessons()), base.classroom());
     }

@@ -401,8 +401,10 @@ public final class ProjectActivity extends Activity implements ProjectMaker.List
         if (symbol.isEmpty()) throw new IllegalArgumentException("종목을 알 수 없어요.");
         dev.jun.gyeot.core.TradingData.Style style = dev.jun.gyeot.core.TradingData.style(field(m, "style", 20));
         String custom = "custom".equals(style.id()) ? field(m, "custom", 300) : "";
-        ScopedModels scope = ScopedModels.trading(store); String engine = scope.engine();
-        if (engine == null || engine.isBlank() || !store.ready(engine)) throw new IllegalStateException("분석할 AI가 연결되지 않았어요. 위의 모델 이름을 눌러 골라 주세요.");
+        // 트레이딩 AI, or when it was disconnected the main chat's (or any connected one), named in the answer.
+        ScopedModels.Answer who = ScopedModels.trading(store).answering();
+        if (who == null) throw new IllegalStateException(ScopedModels.NO_AI);
+        String engine = who.engine();
         progress(ask, "바이낸스에서 주봉부터 15분봉까지 시세를 받는 중");
         String[] got = numbers(symbol, name, interval, guard); String numbers = got[0], from = got[1];
         boolean sees = dev.jun.gyeot.core.MainRequest.supported(engine).contains(dev.jun.gyeot.core.MainRequest.Option.FILES);
@@ -423,10 +425,10 @@ public final class ProjectActivity extends Activity implements ProjectMaker.List
         dev.jun.gyeot.core.MainRequest request = dev.jun.gyeot.core.MainRequest.of(dev.jun.gyeot.core.TradingData.analyst(style), input);
         boolean picture = !pictures.isEmpty();
         if (picture) request = request.files(pictures);
-        String label = tradingModelLabel();
+        String label = who.fallback() ? who.label(store) : tradingModelLabel();
         progress(ask, label + " · 차트를 보는 중");
         guard.run();
-        String text = MainAdapters.send(store, scope.snapshot(), request, guard, cancel).text();
+        String text = MainAdapters.send(store, who.selection(), request, guard, cancel).text();
         if (text == null || text.isBlank()) throw new IllegalStateException("AI가 빈 답을 보냈어요. 다시 해 주세요.");
         toPage(dev.jun.gyeot.core.Jsons.obj("type", "result", "id", ask, "ok", true, "text", text, "model", label,
             "source", (picture ? "차트 화면" : "") + (picture && !from.isEmpty() ? " + " : "") + from, "at", System.currentTimeMillis()));
@@ -511,8 +513,9 @@ public final class ProjectActivity extends Activity implements ProjectMaker.List
             toPage(dev.jun.gyeot.core.Jsons.obj("type", "result", "id", ask, "ok", true, "text", answer.text, "model", "Grok · 웹·X 검색", "at", System.currentTimeMillis()));
             return;
         }
-        ScopedModels scope = ScopedModels.trading(store); String engine = scope.engine();
-        if (engine == null || engine.isBlank() || !store.ready(engine)) throw new IllegalStateException("답할 AI가 연결되지 않았어요. 위의 모델 이름을 눌러 골라 주세요.");
+        ScopedModels.Answer who = ScopedModels.trading(store).answering();
+        if (who == null) throw new IllegalStateException(ScopedModels.NO_AI);
+        String engine = who.engine();
         // The market now: Binance's numbers again, and the short charts (the style's shortest, else 1시간·15분봉) taken again.
         String interval = field(m, "interval", 4);
         progress(ask, "바이낸스에서 지금 시세를 다시 받는 중");
@@ -530,9 +533,9 @@ public final class ProjectActivity extends Activity implements ProjectMaker.List
             + (pictures.isEmpty() ? (sees ? "\n차트 그림은 찍지 못했어요." : "") : "\n방금 찍은 차트 그림: " + named + " (트레이딩뷰, 아래에 RSI와 MACD).");
         dev.jun.gyeot.core.MainRequest request = dev.jun.gyeot.core.MainRequest.of(dev.jun.gyeot.core.TradingData.FOLLOW_UP, input);
         if (!pictures.isEmpty()) request = request.files(pictures);
-        String label = tradingModelLabel();
+        String label = who.fallback() ? who.label(store) : tradingModelLabel();
         progress(ask, label + " · 답을 쓰는 중");
-        String text = MainAdapters.send(store, scope.snapshot(), request, guard, cancel).text();
+        String text = MainAdapters.send(store, who.selection(), request, guard, cancel).text();
         if (text == null || text.isBlank()) throw new IllegalStateException("AI가 빈 답을 보냈어요. 다시 해 주세요.");
         toPage(dev.jun.gyeot.core.Jsons.obj("type", "result", "id", ask, "ok", true, "text", text, "model", label, "at", System.currentTimeMillis()));
     }

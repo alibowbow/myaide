@@ -31,6 +31,8 @@ final class UnblockRegression {
         savedItems();
         modelIds();
         documents();
+        sameNames();
+        browserReads();
         System.out.println("Unblock regression checks passed: " + checked);
     }
 
@@ -80,6 +82,33 @@ final class UnblockRegression {
         same(GrokWork.MODEL, GrokWork.model(""), "a blank Grok id is the default");
         same("grok-5", GrokWork.request("grok-5", "x", new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi")), false, false, null, "", "").optString("model"), "and the request carries it");
         System.out.println("Unlisted model ids sent: ok");
+    }
+
+    /** A save beside a file of the same name goes as "name (2)", never over it and never refused. */
+    static void sameNames() {
+        same("곡.mp3", FileOrganizationPlan.freeName("곡.mp3", Set.of("다른.mp3")), "a free name stays");
+        same("곡 (2).mp3", FileOrganizationPlan.freeName("곡.mp3", Set.of("곡.mp3")), "a taken one gets (2)");
+        same("곡 (4).mp3", FileOrganizationPlan.freeName("곡.mp3", Set.of("곡.mp3", "곡 (2).mp3", "곡 (3).mp3")), "and the next free number");
+        same("메모 (2)", FileOrganizationPlan.freeName("메모", Set.of("메모")), "without an extension too");
+        String longName = "가".repeat(198) + ".md", free = FileOrganizationPlan.freeName(longName, Set.of(longName));
+        check(free.endsWith(" (2).md") && FileOrganizationPlan.safeName(free).length() <= 200, "a long name still fits: " + free.length());
+        System.out.println("Same names saved beside: ok");
+    }
+
+    /** A browser read whose proof did not show again keeps its answer; a page that was changed keeps its gate. */
+    static void browserReads() throws Exception {
+        JSONObject candidate = new JSONObject().put("ok", true).put("outcome", "completed").put("answer", "오늘 주요 뉴스는 세 가지예요.");
+        JSONObject read = BrowserCompletionEvidence.unverifiedRead(candidate, false, "이 페이지 요약해 줘", "read");
+        check(read != null && read.optBoolean("ok"), "a read's answer is given (it was dropped as unverified)");
+        check(read.optString("answer").startsWith("오늘 주요 뉴스는 세 가지예요.") && read.optString("answer").contains(BrowserCompletionEvidence.UNVERIFIED_READ), "with the line that the screen did not confirm it");
+        same("unverified_read", read.optString("completion_verification"), "and marked so");
+        check(BrowserCompletionEvidence.unverifiedRead(candidate, true, "댓글 달아 줘", "state") == null, "a page that may have been changed keeps its gate");
+        check(BrowserCompletionEvidence.unverifiedRead(candidate, false, "간단한 게임 앱 만들어 줘", "") == null, "a goal that makes something still needs its output seen");
+        check(BrowserCompletionEvidence.unverifiedRead(new JSONObject().put("ok", true), false, "요약해 줘", "read") == null, "no answer, nothing to give");
+        JSONObject notRun = BrowserCompletionEvidence.actionNotRun(candidate);
+        check(!notRun.optBoolean("ok") && "requested_action_not_run".equals(notRun.optString("error_code")), "an asked-for action that did not run is not done");
+        check(notRun.optString("error").contains("오늘 주요 뉴스는 세 가지예요.") && notRun.optString("error").startsWith(BrowserCompletionEvidence.ACTION_NOT_RUN), "but what was read is still given");
+        System.out.println("Browser read answers kept: ok");
     }
 
     // ── documents ─────────────────────────────────────────────────────────────

@@ -317,4 +317,35 @@ final class ScopedModels {
         change(s -> put(s, "team", value));
     }
 
+    // ── 고른 AI가 끊겼을 때 대신 답하기 ─────────────────────────────────────────────
+
+    /** Who answers for a screen: the AI and model, the choice they come from, and whether they stand in for the screen's own. */
+    record Answer(String engine, String model, ScopedModels source, boolean fallback) {
+        String effort() { return source.effort(engine, model); }
+        String effectiveEffort() { return source.effectiveEffort(engine, model); }
+        /** The selection to send with (MainAdapters): the source's, with this AI and model chosen. */
+        JSONObject selection() {
+            JSONObject selected = source.snapshot(); put(selected, "engine", engine);
+            JSONObject models = selected.optJSONObject("models"); if (models == null) { models = obj(); put(selected, "models", models); }
+            put(models, engine, model); return selected;
+        }
+        /** "Claude · Opus 4.7", and when it stands in, that it does. */
+        String label(AppStore store) { return WorkBook.author(engine) + " · " + new TeamRoster(store, source).label(engine, model) + (fallback ? " · 대신 답함" : ""); }
+    }
+    /**
+     * This screen's own pick while its AI is connected; else the main chat's, else the first connected AI. A screen's choice
+     * is copied from the main chat's once, so after that AI was disconnected 판서, 마이튜브, 연구실, 트레이딩 and 퍼레 refused
+     * ("판서에 쓸 AI를 먼저 골라 주세요"); now they answer and say who did (Answer.label). null only when no AI is connected.
+     */
+    Answer answering() {
+        String own = engine();
+        if (!own.isBlank() && store.ready(own) && !model(own).isBlank()) return new Answer(own, model(own), this, false);
+        ScopedModels chat = "mainChatModels".equals(setting) && frozen == null ? this : main(store);
+        String chosen = chat.engine();
+        if (chat != this && !chosen.isBlank() && store.ready(chosen) && !chat.model(chosen).isBlank()) return new Answer(chosen, chat.model(chosen), chat, true);
+        for (String engine : TeamPlan.ENGINES) if (store.ready(engine) && !chat.model(engine).isBlank()) return new Answer(engine, chat.model(engine), chat, true);
+        return null;
+    }
+    static final String NO_AI = "연결된 AI가 없어요. 설정 → 연결에서 AI를 하나 연결해 주세요.";
+
 }

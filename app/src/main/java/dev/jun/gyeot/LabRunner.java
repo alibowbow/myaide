@@ -188,11 +188,11 @@ final class LabRunner {
         check(j);
         LabBook.Project p = project(j.project); if (p == null) throw new IllegalStateException("이 연구를 찾지 못했어요.");
         LabBook.Role role = LabBook.role(roleId); AppStore store = store();
-        ScopedModels scope = ScopedModels.lab(store, p.id(), roleId);
-        String engine = scope.engine();
-        if (engine == null || engine.isBlank() || !store.ready(engine)) throw new IllegalStateException(role.name() + "의 AI가 연결되지 않았어요. 연구원 탭에서 모델을 골라 주세요.");
-        String model = scope.model(engine), effort = scope.effectiveEffort(engine, model);
-        String by = WorkBook.author(engine) + " · " + new TeamRoster(store, scope).label(engine, model);
+        // The researcher's own AI, or when it was disconnected the main chat's (or any connected one), named in by.
+        ScopedModels.Answer who = ScopedModels.lab(store, p.id(), roleId).answering();
+        if (who == null) throw new IllegalStateException(ScopedModels.NO_AI);
+        String engine = who.engine(), model = who.model(), effort = who.effectiveEffort();
+        String by = who.label(store);
         AtomicReference<Runnable> cancel = new AtomicReference<>(); j.cancels.add(cancel);
         j.speaking.add(roleId); changed(p.id());
         try {
