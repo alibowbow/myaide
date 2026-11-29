@@ -61,13 +61,55 @@ final class GroqModels {
     }
     String effort(String model) { return profile(model).normalize(settings.getString("groqEffort", "")); }
 
-    /** One answer: the instructions and the input, on the model at the level chosen. Blocking. */
+    /** Tokens kept for the answer (and GPT OSS's reasoning) within a minute's allowance. */
+    static final int ANSWER = 2000;
+    /**
+     * About how many tokens text takes, on the high side: a Hangul syllable (or any other non-Latin letter) one, anything else
+     * a third (English runs about four characters a token). Groq counts the minute's tokens before it answers.
+     */
+    static int tokens(String text) {
+        if (text == null || text.isEmpty()) return 0;
+        long wide = 0;
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) >= 0x0300) wide++;
+        return (int) Math.min(Integer.MAX_VALUE, wide + (text.length() - wide + 2) / 3);
+    }
+    /** The model's free tier tokens a minute (core/GeminiQuota.free: GPT OSS 8,000, Llama 12,000), 0 when not known. */
+    static int perMinute(String model) { dev.jun.gyeot.core.GeminiQuota.Free free = dev.jun.gyeot.core.GeminiQuota.free(model); return free == null ? 0 : free.tokensPerMinute(); }
+    /**
+     * Characters of input a request may carry on this model beside instructions and still fit one minute's allowance, counted
+     * as Korean (a character a token), 2,000 at least; Integer.MAX_VALUE when the model has no known per-minute limit. The main
+     * chat sizes Groq's request to it (MainChatEngine.budget), as 작업창 does with its newest few thousand characters: Groq's
+     * 131k window is never the limit on the free tier (준: Groq "한도(분당 토큰)를 기다리는 중" on every longer conversation).
+     */
+    static int room(String model, String instructions) {
+        int minute = perMinute(model == null || model.isBlank() ? DEFAULT : model);
+        return minute <= 0 ? Integer.MAX_VALUE : Math.max(2000, minute - ANSWER - tokens(instructions));
+    }
+    /**
+     * The input as one minute's allowance takes it: whole when it fits, else its end (the newest of a conversation and the
+     * question) after a note that its start was left out. Only a request too big for any minute is shortened; one that fits
+     * a fresh minute goes whole.
+     */
+    static String fit(String model, String instructions, String input) {
+        String text = input == null ? "" : input; int room = room(model, instructions);
+        if (room == Integer.MAX_VALUE || tokens(text) <= room) return text;
+        String note = "…(Groq 무료 한도(분당 토큰)에 맞춰 앞부분을 줄였어요)\n";
+        return note + dev.jun.gyeot.core.MainChatContext.clipStart(text, Math.max(0, room - note.length()));
+    }
+
+    /**
+     * One answer: the instructions and the input, on the model at the level chosen. Blocking. An input too big for the
+     * model's minute is shortened to fit (fit); a minute already spent is a limit like any provider's (ModelLimit, worded as
+     * core/Fallback reads one), so the main chat hands the turn to the next model rather than waiting forever.
+     */
     String ask(String model, String effort, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
         String m = model == null || model.isBlank() ? DEFAULT : model;
-        int tokens = ((instructions == null ? 0 : instructions.length()) + (input == null ? 0 : input.length())) * 2 / 3 + 2000;
-        if (!GroqWork.ready(m, tokens)) throw new IllegalStateException("Groq 한도(분당 토큰)를 기다리는 중이에요. 잠시 뒤 다시 보내거나, 대화가 길면 다른 AI를 골라 주세요.");
+        String sent = fit(m, instructions, input);
+        int tokens = tokens(instructions) + tokens(sent) + ANSWER;
+        if (!GroqWork.ready(m, tokens))
+            throw new dev.jun.gyeot.core.ModelLimit(429, "Groq 사용 한도(분당 토큰)에 걸렸어요. 1분쯤 뒤에 다시 보내거나 다른 AI를 골라 주세요.", dev.jun.gyeot.core.Limits.NONE);
         String level = profile(m).resolve(effort == null ? "" : effort);
-        JSONArray turns = new JSONArray().put(new JSONObject().put("role", "user").put("content", input == null ? "" : input));
+        JSONArray turns = new JSONArray().put(new JSONObject().put("role", "user").put("content", sent));
         return GroqWork.converse(m, instructions == null ? "" : instructions, turns, level.isEmpty() ? null : level, 0.5, 120_000, cancel);
     }
 }

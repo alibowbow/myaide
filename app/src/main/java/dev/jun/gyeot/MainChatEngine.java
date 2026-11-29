@@ -95,7 +95,7 @@ final class MainChatEngine implements AutoCloseable {
     /** Moves on with every context change and close; a reply's gate holds the stamp it started with. */
     private final AtomicLong epoch=new AtomicLong();
     private final AtomicBoolean summarizing=new AtomicBoolean(); private final AtomicReference<Runnable> summaryCancel=new AtomicReference<>(); private final Handler main=new Handler(Looper.getMainLooper());
-    private final Runnable observer=this::settingsAndReconcile; private volatile boolean closed; private volatile String connectionSeen="",memorySeen="";
+    private final Runnable observer=this::settingsAndReconcile; private volatile boolean closed; private volatile String memorySeen="";
     /**
      * The chat screen draws Markdown, runs visual blocks and shows suggested next requests as buttons (MainChatPage/RichAnswer),
      * so the model may answer with structure and visuals instead of plain text. The words are RichBlocks.FORMAT, shared with 작업창.
@@ -169,6 +169,13 @@ final class MainChatEngine implements AutoCloseable {
         /** Under the monitor: the gate is open and no context change or close came after the reply started. */
         private boolean valid(){return open&&stamp==epoch.get();}
         synchronized void start(MainChatStore.Turn turn,Runnable guard){this.turn=turn;this.guard=guard;}
+        /** The turn this reply answers once it started, else null. */
+        synchronized MainChatStore.Turn bound(){return turn;}
+        /** Why this one reply was stopped (its own connection went away), shown in its place; null when it was not. */
+        private volatile String reason;
+        String reason(){return reason;}
+        /** Stops this reply alone, saying why: its gate shuts as close() does. */
+        void stop(String why){reason=why;close();}
         void text(String delta){
             if(delta==null||delta.isEmpty())return;
             long now=SystemClock.uptimeMillis(),due;String save=null;boolean handed=listener!=null;
@@ -224,27 +231,42 @@ final class MainChatEngine implements AutoCloseable {
         final AtomicReference<Runnable> abort=new AtomicReference<>();final AtomicReference<String> stop=new AtomicReference<>();
         Drawing(long reply,String run,long generation,int index,int count,String token,JSONObject ask,String request,String key){this.reply=reply;this.run=run;this.generation=generation;this.index=index;this.count=count;this.token=token;this.ask=ask;this.request=request;this.key=key;}
     }
-    private String connectionPolicy(){JSONObject selection=ScopedModels.main(app).snapshot();return inUse(selection)+"|"+app.workConnectionFingerprint(selection.optString("engine"));}
-    /**
-     * The part of a main selection a reply actually uses: the engine, its model, that model's level and speed. Changing
-     * another provider's model, another model's level or team settings does not stop replies that are being prepared.
-     */
-    static String inUse(JSONObject selection){String engine=selection.optString("engine");JSONObject models=selection.optJSONObject("models"),efforts=selection.optJSONObject("efforts"),speeds=selection.optJSONObject("speeds");String model=models==null?"":models.optString(engine);
-        return engine+"\n"+model+"\n"+(efforts==null?"":efforts.optString(engine+":"+model))+"\n"+(speeds==null?"":speeds.optString(model))+"\n"+selection.optString("speedConsentEpoch");}
     private String memoryPolicy(){return memory()+"|"+app.settings.getBoolean("mainSummaryOn",true);}
-    private void seen(){try{connectionSeen=connectionPolicy();memorySeen=memoryPolicy();}catch(Exception ignored){}}
+    private void seen(){try{memorySeen=memoryPolicy();}catch(Exception ignored){}}
     /**
-     * A memory switch change resets derived context as before. A model or account change only stops replies already
-     * bound to the old selection: the summary describes the conversation, so it is kept for the next model.
+     * After any settings change. Each turn carries its own copy of the selection (model, level, speed) and of its
+     * connection's fingerprint (MainChatStore.Turn), so a change in the picker applies to the next message and never stops a
+     * reply being written or one waiting its turn (준: "제약덩어리 앱"); the memory or summary switch only resets the summary
+     * (the next pass builds it again) and stops a summary pass in flight. A reply stops only when its own connection went
+     * away or is another account now (stopStale).
      */
-    private void settingsAndReconcile(){try{String connection=connectionPolicy(),memory=memoryPolicy();boolean memoryChanged=!memory.equals(memorySeen),connectionChanged=!connection.equals(connectionSeen);if(memoryChanged||connectionChanged){connectionSeen=connection;memorySeen=memory;if(history.available()){if(memoryChanged)history.invalidateContext();else history.interrupt();}contextChanged();}}catch(Exception ignored){}reconcile();}
+    private void settingsAndReconcile(){try{String memory=memoryPolicy();if(!memory.equals(memorySeen)){memorySeen=memory;if(history.available())history.resetSummary();abort(summaryCancel);}stopStale();}catch(Exception ignored){}reconcile();}
+    /** Shuts the gate of each started reply whose own connection is gone or changed (stale), and aborts its request. */
+    private void stopStale(){
+        if(streams.isEmpty())return;Map<String,String> current=new HashMap<>();
+        for(Deltas deltas:streams.values()){
+            MainChatStore.Turn turn=deltas.bound();if(turn==null)continue;String engine=turn.selection().optString("engine");
+            if(!stale(turn.fingerprint(),current.computeIfAbsent(engine,e->app.ready(e)?app.workConnectionFingerprint(e):"")))continue;
+            deltas.stop(STALE);abort(cancellations.get(deltas.reply));
+        }
+    }
+    /** What a reply whose own connection went away or changed says in its place. */
+    static final String STALE="이 답변의 AI 연결이 끊기거나 다른 계정으로 바뀌어 멈췄어요.";
+    /** A reply bound to fingerprint stops only when its engine's connection is now none or another one ("" when none). */
+    static boolean stale(String fingerprint,String current){return fingerprint==null||fingerprint.isBlank()||!fingerprint.equals(current);}
     private boolean memory(){return app.memoryOn()&&app.settings.getBoolean("mainMemoryOn",true);}
     /** Automatic memory for the main chat: long-term memory, its automatic learning, main memory and the main switch all on. */
     boolean autoMemory(){return memory()&&app.autoMemory()&&app.settings.getBoolean("mainAutoMemory",true);}
     static String model(JSONObject selection){JSONObject models=selection.optJSONObject("models");return models==null?"":models.optString(selection.optString("engine"));}
     static String limitKey(String engine,String model){return "mainContextLimit."+engine+"."+model;}
     /** Characters one request may carry for this selection: the model's whole window, a smaller one a provider stated, or saver mode. */
-    static int budget(AppStore app,JSONObject selection){String engine=selection.optString("engine"),model=model(selection);int value=Math.min(ContextWindow.chars(engine,model),app.settings.getInt(limitKey(engine,model),Integer.MAX_VALUE));return "saver".equals(app.settings.getString("mainContext","max"))?Math.min(value,SAVER):value;}
+    static int budget(AppStore app,JSONObject selection){return budget(app,selection,"");}
+    /**
+     * As above, beside these instructions. Groq on its free tier is held by its tokens a minute, not by its window: its request
+     * is sized to one minute's allowance (GroqModels.room), so a long conversation is answered from its newest part instead of
+     * waiting for a minute that never comes.
+     */
+    static int budget(AppStore app,JSONObject selection,String instructions){String engine=selection.optString("engine"),model=model(selection);int value=Math.min(ContextWindow.chars(engine,model),app.settings.getInt(limitKey(engine,model),Integer.MAX_VALUE));if(WorkBook.GROQ.equals(engine))value=Math.min(value,GroqModels.room(model,instructions));return "saver".equals(app.settings.getString("mainContext","max"))?Math.min(value,SAVER):value;}
     long enqueue(String text){return enqueue(text,(Listener)null);}
     /** As enqueue(text); listener, when given, hears this reply's text as it streams in and its end. A typed message: 메인 대화 in the usage ledger. */
     long enqueue(String text,Listener listener){return enqueue(text,UsageLedger.MAIN,listener);}
@@ -279,7 +301,8 @@ final class MainChatEngine implements AutoCloseable {
     private String label(String engine,String model){try{return new TeamRoster(app,ScopedModels.main(app)).label(engine,model);}catch(Exception unknown){return model;}}
     /** One request that answered, in the usage ledger: metadata only, counted unknown when the provider told nothing. */
     private void counted(String surface,JSONObject selection,String identity,Usage used){String engine=selection.optString("engine");app.usage.record(new UsageLedger.Row(System.currentTimeMillis(),surface,engine,model(selection),app.usageRoute(engine),identity,used==null?Usage.UNKNOWN:used));}
-    private void connection(JSONObject selection,String fingerprint){String engine=selection.optString("engine");if(closed||!app.ready(engine)||fingerprint.isBlank()||!fingerprint.equals(app.workConnectionFingerprint(engine))||!inUse(selection).equals(inUse(ScopedModels.main(app).snapshot())))throw new CancellationException("메인 AI 연결이나 모델 선택이 바뀌어 이전 요청을 중단했어요.");}
+    /** Stops a request only when the engine was closed or its own connection went away or changed; the picker never stops it. */
+    private void connection(JSONObject selection,String fingerprint){String engine=selection.optString("engine");if(closed||!app.ready(engine)||stale(fingerprint,app.workConnectionFingerprint(engine)))throw new CancellationException(STALE);}
     private void answer(MainChatStore.Turn turn,AtomicReference<Runnable> abort,Deltas deltas,String surface) {
         boolean local=false,answered=false;String query="",shown="";
         try {
@@ -289,8 +312,9 @@ final class MainChatEngine implements AutoCloseable {
             query=current==null?"":current.optString("text");
             local=taskStatusRequest(query);
             if(!history.start(turn))return;
+            // The memory switch as it was when this reply started: turning it over later applies to the next message.
             app.changed();boolean memoryAtStart=memory();
-            Runnable guard=()->{connection(turn.selection(),turn.fingerprint());if(memory()!=memoryAtStart||!history.live(turn))throw new CancellationException();};
+            Runnable guard=()->{connection(turn.selection(),turn.fingerprint());if(!history.live(turn))throw new CancellationException();};
             guard.run();deltas.start(turn,guard);
             // What the reply took, for its foot: first-character time and tokens (core/Usage).
             JSONObject[] spent={null};
@@ -304,7 +328,9 @@ final class MainChatEngine implements AutoCloseable {
             answered=history.complete(turn,text,local?"":deltas.thought(),spent[0],local?"":MainSearch.record(got.sources(),got.suggestions(),got.unsearched()));
             if(answered)shown=text;
         } catch(Exception e) {
-            history.fail(turn,e instanceof CancellationException?"연결·기억·대화 상태가 바뀌어 답변을 중단했어요. 새 메시지로 다시 요청해 주세요.":"답변을 받지 못했어요. "+MainChatContext.clip(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage(),700));
+            // A reply stopped on its own (its connection went away) says so, even when the abort ended its read first.
+            String why=deltas.reason()!=null?deltas.reason():e instanceof CancellationException&&e.getMessage()!=null&&!e.getMessage().isBlank()?e.getMessage():null;
+            history.fail(turn,why!=null?why+" ‘다시 보내기’로 다시 물을 수 있어요.":e instanceof CancellationException?"대화가 고쳐지거나 지워져 답변을 멈췄어요. ‘다시 보내기’로 다시 물을 수 있어요.":"답변을 받지 못했어요. "+MainChatContext.clip(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage(),700));
         } finally {
             deltas.close();cancellations.remove(turn.reply());streams.remove(turn.reply());app.changed();
             if(deltas.listener!=null)try{deltas.listener.ended();}catch(RuntimeException ignored){}
@@ -443,7 +469,7 @@ final class MainChatEngine implements AutoCloseable {
         MainBrowsing browsing=browserWork?new MainBrowsing(context,app,turn.run(),browsingWords,browsingWords,()->{try{guard.run();return false;}catch(RuntimeException stopped){return true;}},deltas::status):null;
         WorkTools tools=counted(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),python),browsing==null?null:browsing.tools()),ran);
         String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"");
-        boolean summary=memory&&app.settings.getBoolean("mainSummaryOn",true);int budget=budget(app,selection);
+        boolean summary=memory&&app.settings.getBoolean("mainSummaryOn",true);int budget=budget(app,selection,instructions);
         // The notes related to this question first, within 2% of the window; the chosen ones are marked used.
         String longTerm=memory?app.recallMemory(query,Memory.budget(budget)):"";
         // 관련 기록 (뜻으로 찾기): the app's own records closest in meaning to this question, this request only.
@@ -459,6 +485,9 @@ final class MainChatEngine implements AutoCloseable {
         // The photos and PDFs attached to the question go with it as the provider's file parts, every time it is answered;
         // a text file's text is in the input already.
         List<MainRequest.Attachment> attached=attachments(turn);
+        // A video or a recording attached to it: Gemini watches or hears it once (as 작업창 does) and its notes go in as text,
+        // so every engine answers about it; one it could not is said under the answer.
+        String prepared=media(turn,question,guard,abort,deltas);guard.run();
         // 막히면 다음 모델로 (두뇌 배분, core/Fallback): who answers this turn, at first the model chosen. Once, before a word or a
         // function of it reached the user, a failure of that model or its account (no key, refused, limit, server, timeout, gone,
         // never a stop or a content refusal) hands the turn to the next connected big model (handoff, BrainRoutes.WORK_FALLBACK);
@@ -477,6 +506,9 @@ final class MainChatEngine implements AutoCloseable {
             if(!via.isEmpty())request=request.forEngine(usingEngine);
             if(provider.carries(usingEngine).contains(MainRequest.Option.THINKING_SUMMARY))request=request.thinkingSummary(deltas::thinking);
             try{MainAdapters.Reply got=tools==null?provider.reply(using,request,guard,abort):provider.reply(using,request,tools,guard,abort);counted(surface,using,usingIdentity,used[0]);spent[0]=(used[0]==null?Usage.UNKNOWN:used[0]).json(first[0]);if(!via.isEmpty())Jsons.put(spent[0],"via",via);
+                // What the answer came without, or how it came (a level or speed the model refused, an answer cut at its
+                // length, a video Gemini could not watch): one short line under it (Usage.note).
+                String said=Usage.joinNotes(prepared,got.note());if(!said.isEmpty())Jsons.put(spent[0],"note",said);
                 return mode!=MainSearch.Mode.OFF&&(usingWeb.unsearched()||got.unsearched())?got.withoutSearch():new MainAdapters.Reply(got.text(),got.sources(),got.note(),got.suggestions(),false,got.unread(),got.usage(),got.limits());}
             catch(CancellationException stopped){throw stopped;}
             catch(Exception failed){
@@ -487,8 +519,8 @@ final class MainChatEngine implements AutoCloseable {
                     String to=next.optString("engine"),toModel=model(next),label=label(to,toModel);Fallback.Why why=Fallback.why(failed);
                     via=Fallback.note(why,WorkBook.author(usingEngine),label);gaveUp=WorkBook.author(usingEngine)+" "+why.label+" → "+label+"도 답하지 못했어요. ";
                     using=next;usingEngine=to;usingModel=toModel;usingIdentity=app.usageIdentity(to);usingWeb=MainSearch.tools(mode,to,provider.carries(to),query);
-                    // The history is cut to what the model taking over can read.
-                    int window=budget(app,next);if(window<budget){budget=window;if(memory)longTerm=app.recallMemory(query,Memory.budget(budget));}
+                    // The history is sized to what the model taking over can read: less for a smaller one, more after Groq's minute.
+                    int window=budget(app,next,instructions);if(window!=budget){budget=window;if(memory)longTerm=app.recallMemory(query,Memory.budget(budget));}
                     deltas.restart();deltas.status(via.replace("답했어요","답하는 중이에요"));
                     attempt=-1;continue;
                 }
@@ -558,6 +590,34 @@ final class MainChatEngine implements AutoCloseable {
         catch(RuntimeException unreadable){/* the question alone */}
         return words.toString();
     }
+    /**
+     * Each video and recording attached to the turn's question that Gemini has not watched or heard yet: watched (a long one
+     * at low resolution) or heard with the Gemini key (GeminiAudioClient, as 작업창 does), and what it found kept on the file
+     * (MainChatStore.described), its copy then deleted. Returns a short note for the answer about each one it could not; ""
+     * when there was none. Without a Gemini key the reply goes on without it and says so.
+     */
+    private String media(MainChatStore.Turn turn,String question,Runnable guard,AtomicReference<Runnable> abort,Deltas deltas){
+        JSONArray files=MainAttachments.of(history.message(turn.user()));List<String> notes=new ArrayList<>();
+        for(int i=0;i<files.length();i++){
+            JSONObject file=files.optJSONObject(i);if(!MainAttachments.media(file)||MainAttachments.described(file))continue;
+            boolean video=WorkBook.VIDEO.equals(file.optString("kind"));String id=file.optString("id"),text="",error="";
+            deltas.status(video?"Gemini가 영상 보는 중":"Gemini가 음성 듣는 중");
+            java.io.File local=app.mainAttachmentFile(id);
+            try{
+                String key=app.secrets.workKey();
+                if(key==null||key.isBlank())throw new IllegalStateException("Gemini API 키가 없어 "+(video?"영상을 볼":"음성을 들을")+" 수 없어요. 설정 → Gemini에서 키를 넣어 주세요.");
+                text=video?GeminiAudioClient.describe(key,local,file.optString("mime"),question,file.optLong("durationMs")>GeminiMedia.LOW_RESOLUTION_MS,guard,abort)
+                    :GeminiAudioClient.transcribe(key,local,file.optString("mime"),guard,abort);
+            }catch(CancellationException stopped){throw stopped;}
+            catch(Exception e){error=e instanceof java.io.IOException?Net.explain(e):e.getMessage()==null?"내용을 얻지 못했어요.":e.getMessage();}
+            guard.run();
+            boolean gone=!text.isBlank()&&local.delete();
+            history.described(turn.user(),id,text,error,gone);
+            if(text.isBlank())notes.add("‘"+file.optString("name")+"’ "+(video?"영상은 Gemini가 보지":"음성은 Gemini가 듣지")+" 못해 내용 없이 답했어요"+(error.isBlank()?".":": "+MainChatContext.clip(error,160)));
+        }
+        if(!notes.isEmpty()||files.length()>0)deltas.status("");
+        return String.join(" ",notes);
+    }
     /** The photos and PDFs of the turn's question with their bytes (AppStore.mainAttachmentFile); one that is gone stops the reply with its name. */
     private List<MainRequest.Attachment> attachments(MainChatStore.Turn turn)throws java.io.IOException{
         JSONArray files=MainAttachments.of(history.message(turn.user()));List<MainRequest.Attachment> out=new ArrayList<>();
@@ -626,8 +686,10 @@ final class MainChatEngine implements AutoCloseable {
      */
     void cancel(long reply){Deltas deltas=streams.get(reply);try{history.cancel(reply);}finally{if(deltas!=null)deltas.close();abort(cancellations.get(reply));app.changed();}}
     private static void abort(AtomicReference<Runnable> reference){if(reference!=null){Runnable r=reference.getAndSet(null);if(r!=null){Thread thread=new Thread(()->{try{r.run();}catch(Exception ignored){}},"main-abort");thread.setDaemon(true);thread.start();}}}
+    /** After the memory or summary switch reset the summary (MainChatStore.resetSummary): only a summary pass in flight stops; replies go on. */
+    void summaryReset(){seen();abort(summaryCancel);app.changed();}
     /**
-     * Called after durable edit/delete/memory/model invalidation; never stops Work. Every reply's gate shuts first (the
+     * Called after a durable edit or deletion (of a message or a pinned note); never stops Work. Every reply's gate shuts first (the
      * stamp moves on), so nothing more of an old reply is drawn, heard or saved. Pictures stop too: every card still
      * waiting, the one being drawn and those queued after it, says so at once, and a drawing that still ends fills nothing.
      * On close the cards are left waiting, so the next start says the app closed on them.

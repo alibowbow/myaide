@@ -11,7 +11,11 @@ import org.json.*;
  * nothing falls between the two; keyword-retrieved excerpts cover what neither holds.
  */
 public final class MainChatContext {
-    /** One user message, one saved answer, and the device-side ceiling for a whole request. */
+    /**
+     * The room a smaller window keeps for a usual question (ContextWindow.shrink never goes below it), one saved answer, and
+     * the device-side ceiling for a whole request. No message is refused or cut for its length when it is kept: a question
+     * longer than the model's window is shortened only in the request, with a note saying so (question()).
+     */
     public static final int INPUT = 12000, OUTPUT = 32000, MAX = ContextWindow.MAX_CHARS;
     /**
      * Section ceilings: explicit notes, long-term memory (the related notes within 2% of the window, Memory.budget),
@@ -82,7 +86,7 @@ public final class MainChatContext {
     public static int overhead() { return assembleRaw(new Sections("", "", "", "", "", "", "", "")).length(); }
     /** Room left for recent and retrieved history once the bounded sections and the mandatory question are placed. */
     public static int room(Sections fixed, int budget) {
-        return Math.max(0, budget - overhead() - clip(fixed.current(), INPUT).length() - clockLine(fixed.clock()).length() - calendarLine(fixed.calendar()).length() - attachedLine(fixed.attached()).length() - clip(fixed.notes(), NOTES).length() - clip(fixed.memory(), LONG_TERM).length()
+        return Math.max(0, budget - overhead() - question(fixed.current(), questionRoom(fixed.clock(), budget)).length() - clockLine(fixed.clock()).length() - calendarLine(fixed.calendar()).length() - attachedLine(fixed.attached()).length() - clip(fixed.notes(), NOTES).length() - clip(fixed.memory(), LONG_TERM).length()
             - clip(fixed.summary(), SUMMARY).length() - clip(fixed.tasks(), TASKS).length() - clip(fixed.pending(), PENDING).length());
     }
     /**
@@ -91,11 +95,34 @@ public final class MainChatContext {
      */
     public static String assemble(Sections s, int budget) {
         int limit = Math.min(budget, MAX);
-        Sections bounded = squeeze(new Sections(clip(s.current(), INPUT), "", clip(s.notes(), NOTES), clip(s.memory(), LONG_TERM), clip(s.summary(), SUMMARY), "", clip(s.tasks(), TASKS), clip(s.pending(), PENDING), s.clock(), clip(s.calendar(), CALENDAR), attachedText(s.attached(), limit - clip(s.current(), INPUT).length())), limit);
+        String current = question(s.current(), questionRoom(s.clock(), limit));
+        Sections bounded = squeeze(new Sections(current, "", clip(s.notes(), NOTES), clip(s.memory(), LONG_TERM), clip(s.summary(), SUMMARY), "", clip(s.tasks(), TASKS), clip(s.pending(), PENDING), s.clock(), clip(s.calendar(), CALENDAR), attachedText(s.attached(), limit - current.length())), limit);
         int left = room(bounded, limit);
         String recent = clipStart(s.recent(), left);
         String retrieved = clip(s.retrieved(), Math.min(RETRIEVED, left - recent.length()));
         return assembleRaw(new Sections(bounded.current(), recent, bounded.notes(), bounded.memory(), bounded.summary(), retrieved, bounded.tasks(), bounded.pending(), bounded.clock(), bounded.calendar(), bounded.attached()));
+    }
+    /** What a window of limit characters leaves the question: all of it but the header, the tags and the clock; 2,000 at least. */
+    static int questionRoom(String clock, int limit) { return Math.max(2000, Math.min(limit, MAX) - overhead() - clockLine(clock).length()); }
+    /**
+     * The question as a window of room characters carries it: whole when it fits (a long pasted text too; 준: "제약덩어리 앱"),
+     * else its start and its end with a note between them saying how much this request left out, so the words before a long
+     * paste and the ask after it both go. The message itself is kept whole; only the request is shortened.
+     */
+    public static String question(String current, int room) {
+        if (current == null) return "";
+        if (current.length() <= room) return current;
+        String note = "\n\n…(이 모델이 한 번에 읽을 수 있는 양보다 길어 가운데 " + String.format(Locale.ROOT, "%,d", current.length() - room) + "자쯤을 빼고 보냈어요 · 전체 "
+            + String.format(Locale.ROOT, "%,d", current.length()) + "자)…\n\n";
+        int keep = Math.max(0, room - note.length()), head = keep * 2 / 3;
+        return clip(current, head) + note + last(current, keep - head);
+    }
+    /** The last n characters, never starting inside a surrogate pair. */
+    private static String last(String value, int n) {
+        if (n <= 0) return "";
+        int start = Math.max(0, value.length() - n);
+        if (start > 0 && Character.isLowSurrogate(value.charAt(start))) start++;
+        return value.substring(start);
     }
     /** When even the bounded sections exceed a small window, shorten them least-needed first; the question is never cut. */
     private static Sections squeeze(Sections b, int limit) {

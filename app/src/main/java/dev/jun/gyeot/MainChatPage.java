@@ -136,8 +136,9 @@ final class MainChatPage implements AutoCloseable {
         input = new EditText(activity); input.setTextSize(16); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setHint("메시지 보내기");
         input.setBackground(null); input.setPadding(ui.dp(2), ui.dp(13), ui.dp(8), ui.dp(13)); input.setMinLines(1); input.setMaxLines(5); input.setMinimumHeight(ui.dp(48));
         input.setOnFocusChangeListener((v, has) -> composer.setBackground(has ? focused : resting));
+        // No length filter: a long paste goes whole (a filter cut it at 12,000 without a word); the request fits it to the
+        // model's window and says so (MainChatContext.question).
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12000)});
         composer.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         mic = ui.bareIcon(R.drawable.ic_mic, TEXT, MIC, this::dictate); holdToTalk(mic);
         composer.addView(mic, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
@@ -706,6 +707,10 @@ final class MainChatPage implements AutoCloseable {
                 answers.put(entry, suggestions);
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.topMargin = ui.dp(6); wrap.addView(suggestions, sp);
             }
+            // How the answer came when not quite as asked (a level or speed the model refused, an answer cut at its length and
+            // how to go on, a video Gemini could not watch): one small gray line under it, never part of its text.
+            String said = Usage.note(m.optString("usage"));
+            if (!said.isEmpty()) { TextView note = ui.text(said, 12, 450, MUTED); note.setPadding(ui.dp(2), ui.dp(4), 0, 0); wrap.addView(note, new LinearLayout.LayoutParams(-1, -2)); }
         } else if (cut) {
             // The app closed while this answer was being written: what had arrived, and a new request to carry on from it.
             String key = "cut:" + id + ":" + partial.hashCode() + ":" + partial.length() + ":" + DARK;
@@ -1057,13 +1062,13 @@ final class MainChatPage implements AutoCloseable {
     private static List<String> ids(JSONArray files) { List<String> ids = new ArrayList<>(); for (int i = 0; i < files.length(); i++) ids.add(files.optJSONObject(i).optString("id")); return ids; }
     private EditText field(String text) { EditText e = new EditText(activity); e.setText(text); e.setTextSize(16); e.setMinLines(2); e.setMaxLines(8); e.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(12)); return e; }
     private void editMessage(JSONObject m) {
-        EditText edit = field(m.optString("text")); edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12000)});
+        EditText edit = field(m.optString("text"));
         dialog().setTitle("메시지 수정").setMessage("연결 기억과 요약을 지우고 이전 답변을 자동 문맥에서 제외해요. 이전 답변 원문과 작업창 지시는 별도로 관리해 주세요.").setView(edit).setNegativeButton("취소", null).setPositiveButton("수정", (d,w) -> {
             try { store.mainChat.edit(m.optLong("id"), edit.getText().toString()); store.mainAssistant.contextChanged(); rendered = ""; refresh(); } catch (Exception e) { error(e); }
         }).show();
     }
     private void confirmJob(long source, String request) {
-        if (!historyReady()) return; EditText edit = field(request); edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12000)});
+        if (!historyReady()) return; EditText edit = field(request);
         dialog().setTitle("작업창에 맡기기").setMessage("아래 요청과 메인 모델 선택만 새 작업창에 전달해요. 전체 대화·기억·프로필 사진·기존 첨부는 보내지 않아요. 필요한 조건은 요청에 적어 주세요. 파일 내용 읽기·쓰기는 지정한 들퍼레 안으로 제한돼요. 메인에서 이미지 생성·편집을 맡기는 기능은 아직 지원하지 않아요.").setView(edit).setNegativeButton("취소", null).setPositiveButton("작업 보내기", (d,w) -> {
             try { store.mainAssistant.delegate(source, edit.getText().toString()); latest(); } catch (Exception e) { error(e); }
         }).show();
@@ -1088,11 +1093,14 @@ final class MainChatPage implements AutoCloseable {
         TextView detail = ((Ui.ListRow) row).parts.subtitle(); if (detail != null) { detail.setSingleLine(false); detail.setMaxLines(2); }
         ui.addRow(group, row, true);
     }
-    /** Memory and summary switches reset derived context as before; the automatic-memory switch only affects later passes. */
+    /**
+     * Memory and summary switches reset the summary; replies running or waiting go on as they were sent (the switch applies
+     * to the next message). The automatic-memory switch only affects later passes.
+     */
     private boolean setSwitch(String key, boolean value, boolean resets) {
         try {
             if (!store.settings.edit().putBoolean(key, value).commit()) throw new IllegalStateException("설정을 저장하지 못했어요.");
-            if (resets && store.mainChat.available()) { store.mainChat.invalidateContext(); store.mainAssistant.contextChanged(); }
+            if (resets && store.mainChat.available()) { store.mainChat.resetSummary(); store.mainAssistant.summaryReset(); }
             return true;
         } catch (Exception e) { error(e); return false; }
     }
@@ -1175,7 +1183,7 @@ final class MainChatPage implements AutoCloseable {
         Ui.Sheet sheet = menuSheet("대화 도구", "이 대화에서 쓸 기능이에요");
         LinearLayout first = ui.group(); boolean draft = !input.getText().toString().isBlank();
         int picked = store.mainFiles.length();
-        item(first, sheet, R.drawable.ic_file, BLUE, "사진·파일 첨부", picked > 0 ? "첨부 " + picked + "개 · 최대 " + MainAttachments.COUNT + "개까지 함께 보내요" : "사진·PDF·글 파일을 골라 이 메시지와 함께 보내요", false, activity::pickMainFiles);
+        item(first, sheet, R.drawable.ic_file, BLUE, "사진·파일 첨부", picked > 0 ? "첨부 " + picked + "개 · 이 메시지와 함께 보내요" : "사진·PDF·글·영상·음성을 골라 이 메시지와 함께 보내요", false, activity::pickMainFiles);
         item(first, sheet, R.drawable.ic_gallery, PINK, "이미지 만들기", "그릴 내용을 적어 보내면 GPT 이미지로 그려요", false, this::startPicture);
         item(first, sheet, R.drawable.ic_layers, ACCENT, "입력한 내용을 작업으로 보내기", draft ? "확인한 요청만 새 작업창에 전달해요" : "입력창에 요청을 적은 뒤 눌러요", false, () -> confirmJob(0, input.getText().toString()));
         sheet.body.addView(first);

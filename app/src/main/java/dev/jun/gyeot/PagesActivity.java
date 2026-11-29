@@ -260,7 +260,7 @@ public final class PagesActivity extends Activity {
     /** 새 프로젝트: what to make (the AI writes it), or a ready one to start from; the AI that makes it under the field. */
     private void newProject() {
         Ui.Sheet sheet = ui.selectionSheet("새 프로젝트", "AI가 HTML 웹 앱 하나로 만들어요");
-        EditText what = ui.input("무엇을 만들까요? · 예: 달러·엔 환율 계산기, 운동 기록장, 코인 김치 프리미엄 표", 4, 2000);
+        EditText what = ui.input("무엇을 만들까요? · 예: 달러·엔 환율 계산기, 운동 기록장, 코인 김치 프리미엄 표", 4);
         sheet.body.addView(what);
         EditText name = ui.input("이름 · 비우면 AI가 정해요", 1, 60);
         LinearLayout.LayoutParams na = new LinearLayout.LayoutParams(-1, -2); na.topMargin = ui.dp(10); sheet.body.addView(name, na);

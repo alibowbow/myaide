@@ -383,11 +383,16 @@ final class Ui {
         if (profile.efforts.isEmpty()) list.addView(footer("이 모델 연결은 생각 깊이 조절을 제공하지 않아 모델 기본값으로 실행해요."));
         return list;
     }
-    /** A filled, borderless text field. */
+    /**
+     * A filled, borderless text field for what the user asks an AI: no length filter, so a long paste goes whole (a filter
+     * cut it without a word). The request fits it to the model where it must.
+     */
+    EditText input(String hint, int minLines) { return input(hint, minLines, 0); }
+    /** A filled, borderless text field; maxLength 0 or less sets no length filter. */
     EditText input(String hint, int minLines, int maxLength) {
         EditText input = new EditText(context); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setTextSize(BODY); input.setHint(hint);
         input.setBackground(field()); input.setPadding(dp(16), dp(13), dp(16), dp(13)); input.setTypeface(weight(420));
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
+        if (maxLength > 0) input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
         if (minLines > 1) { input.setMinLines(minLines); input.setGravity(Gravity.TOP); input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); }
         else input.setSingleLine(true);
         return input;

@@ -194,7 +194,6 @@ public final class ProjectActivity extends Activity implements ProjectMaker.List
         outer.addView(box, new LinearLayout.LayoutParams(-1, -2));
         input = new EditText(this); input.setBackground(null); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setTextSize(16); input.setMaxLines(5);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4000)});
         input.setPadding(ui.dp(14), ui.dp(10), ui.dp(12), ui.dp(2));
         box.addView(input, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout bar = ui.row(); bar.setGravity(Gravity.CENTER_VERTICAL);

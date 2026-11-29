@@ -167,7 +167,6 @@ final class VideoAskPanel {
         input = new EditText(activity); input.setBackground(null); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setTextSize(16);
         input.setHint("질문하기…"); input.setMaxLines(4);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2000)});
         input.setPadding(ui.dp(14), ui.dp(10), ui.dp(12), ui.dp(2)); input.setImeOptions(EditorInfo.IME_ACTION_SEND);
         input.setOnEditorActionListener((v, id, event) -> { if (id == EditorInfo.IME_ACTION_SEND) { submit(); return true; } return false; });
         box.addView(input, new LinearLayout.LayoutParams(-1, -2));

@@ -83,7 +83,8 @@ public final class LabBook {
      */
     public record Project(String id, String title, String question, String field, long made, long touched, int budget, boolean approve, List<String> debaters, int rounds, String judge) {
         public Project {
-            title = clean(title, 60); question = clean(question, 1200); field = LabBook.field(field).id();
+            // The question as the user wrote it, whole: its field no longer cuts it at 1,200 characters either.
+            title = clean(title, 60); question = clean(question, Integer.MAX_VALUE); field = LabBook.field(field).id();
             budget = Math.max(6, Math.min(200, budget)); rounds = Math.max(1, Math.min(3, rounds));
             List<String> kept = new ArrayList<>(); if (debaters != null) for (String d : debaters) if (known(d) && !kept.contains(d)) kept.add(d);
             debaters = List.copyOf(kept); judge = known(judge) ? judge : PI.id();

@@ -806,7 +806,6 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         input = new EditText(this); input.setBackground(null); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setTextSize(16);
         input.setMaxLines(5);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4000)});
         input.setPadding(ui.dp(14), ui.dp(10), ui.dp(12), ui.dp(2));
         box.addView(input, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout bar = ui.row(); bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -1416,7 +1415,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
     }
     private void edit(LabBook.Project p) {
         Ui.Sheet sheet = ui.selectionSheet(p == null ? "새 연구" : "연구 정보", "이 휴대폰에만 저장돼요");
-        EditText title = ui.input("연구 제목 · 예: 제타 영점 간격 탐구", 1, 60), question = ui.input("연구 질문 · 무엇을 알아내고 싶나요?", 3, 1200);
+        EditText title = ui.input("연구 제목 · 예: 제타 영점 간격 탐구", 1, 60), question = ui.input("연구 질문 · 무엇을 알아내고 싶나요?", 3);
         String[] field = {p == null ? "general" : p.field()};
         if (p != null) { title.setText(p.title()); question.setText(p.question()); }
         sheet.body.addView(title);

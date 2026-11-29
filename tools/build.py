@@ -489,6 +489,12 @@ if __name__ == '__main__':
     browser_safety.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', browser_safety, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserSafetyRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_safety, jars[-1]))), 'dev.jun.gyeot.BrowserSafetyRegression'])
+    # 메인 대화와 AI 연결의 제약 풀기 (core/MainChatContext, MainAttachments, GptSpeed, Reasoning, the protocols' cut answers,
+    # WorkBudget): a long question and many files go, an optional setting a connection refuses is left out with a note.
+    main_chat = BUILD / 'main-chat-checks'
+    main_chat.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', main_chat, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MainChatRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (main_chat, jars[-1]))), 'dev.jun.gyeot.core.MainChatRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

@@ -755,7 +755,7 @@ public final class MainActivity extends Activity {
         stage.addView(said, new LinearLayout.LayoutParams(-1, -2));
         // Typing instead of speaking: one slim line under the words, opened from the call's own row of controls.
         sayRow = ui.row(); sayRow.setPadding(0, ui.dp(8), 0, 0); sayRow.setVisibility(View.GONE);
-        EditText say = ui.input("글로 말하기", 1, 4000); sayInput = say; say.setImeOptions(EditorInfo.IME_ACTION_SEND); say.setBackground(ui.shape(FILL, 99)); say.setTextSize(Ui.SUBHEAD); say.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+        EditText say = ui.input("글로 말하기", 1); sayInput = say; say.setImeOptions(EditorInfo.IME_ACTION_SEND); say.setBackground(ui.shape(FILL, 99)); say.setTextSize(Ui.SUBHEAD); say.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
         say.setContentDescription("글로 말하기 (소리 내기 어려울 때)");
         Runnable sendSay = () -> { String text = say.getText().toString().trim(); if (!text.isEmpty()) { say.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); send(AssistantService.SAY, "text", text); say.setText(""); } };
         say.setOnEditorActionListener((v, actionId, event) -> { if (actionId == EditorInfo.IME_ACTION_SEND) { sendSay.run(); return true; } return false; });
@@ -3369,20 +3369,20 @@ public final class MainActivity extends Activity {
         }, "gyeot-attach").start();
     }
     /**
-     * Opens the system file picker for the main chat's next message: photos, PDFs and text files, several at once, read from
-     * the 들퍼레 folder as 작업창's are.
+     * Opens the system file picker for the main chat's next message: photos, PDFs, text files, video and audio, as many as
+     * the user picks at once, read from the 들퍼레 folder as 작업창's are.
      */
     void pickMainFiles() {
-        if (store.mainFiles.length() >= MainAttachments.COUNT) { store.error("한 번에 " + MainAttachments.COUNT + "개까지 첨부할 수 있어요."); return; }
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/*", "application/json", "application/xml"})
+            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/*", "application/json", "application/xml", "video/*", "audio/*"})
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try { startActivityForResult(pick, PICK_MAIN_FILES); } catch (Exception e) { store.error("파일을 고를 앱을 열지 못했어요."); }
     }
     /**
      * Imports the picked files off the main thread with 작업창's import (WorkFiles.add: photos made smaller, a PDF as it is, a
-     * text file's text read), then keeps a photo's or a PDF's copy apart from 작업창's (AppStore.mainAttachmentFile). Each joins
-     * the main chat's next message when ready; one the chat cannot send is refused with the reason.
+     * text file's text read, a video's or a recording's length checked), then keeps the copy of a photo, a PDF, a video or a
+     * recording apart from 작업창's (AppStore.mainAttachmentFile). Each joins the main chat's next message when ready; one the
+     * chat cannot send is refused with the reason. Gemini watches a video or hears a recording when the message is answered.
      */
     private void addMainPicked(Intent data) {
         List<Uri> uris = new ArrayList<>();
@@ -3393,12 +3393,9 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             for (Uri uri : uris) {
                 try {
-                    // Video and audio stay 작업창's: refused before anything is copied.
-                    String type = getContentResolver().getType(uri);
-                    if (type != null && (type.startsWith("video/") || type.startsWith("audio/"))) throw new IllegalArgumentException(MainAttachments.refusal(null, null));
                     JSONObject file = WorkFiles.addPicked(this, store, uri); String id = file.optString("id");
                     if (!MainAttachments.KINDS.contains(file.optString("kind"))) { store.attachmentFile(id).delete(); throw new IllegalArgumentException(MainAttachments.refusal(null, file)); }
-                    if (MainAttachments.binary(file)) java.nio.file.Files.move(store.attachmentFile(id).toPath(), store.mainAttachmentFile(id).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    if (MainAttachments.binary(file) || MainAttachments.media(file)) java.nio.file.Files.move(store.attachmentFile(id).toPath(), store.mainAttachmentFile(id).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     runOnUiThread(() -> {
                         String refused = MainAttachments.refusal(store.mainFiles, file);
                         if (refused.isEmpty()) store.mainFiles.put(file); else { store.mainAttachmentFile(id).delete(); store.error(refused); }
@@ -3911,7 +3908,7 @@ public final class MainActivity extends Activity {
     /** 질문해 보기: one question to Antigravity, its answer under it. */
     private void askAntigravity() {
         Ui.Sheet sheet = ui.selectionSheet("Antigravity에게 물어보기", "구독 한도로 답해요");
-        EditText q = ui.input("물어볼 것", 2, 2000); sheet.body.addView(q);
+        EditText q = ui.input("물어볼 것", 2); sheet.body.addView(q);
         TextView answer = ui.text("", 14, 420, TEXT); answer.setTextIsSelectable(true); answer.setPadding(ui.dp(4), ui.dp(12), ui.dp(4), 0); sheet.body.addView(answer);
         sheet.primary.setText("묻기");
         sheet.primary.setOnClickListener(v -> {
