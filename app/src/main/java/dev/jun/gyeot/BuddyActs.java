@@ -83,6 +83,8 @@ final class BuddyActs {
         }
         // 하루 기록: what 퍼레 did when asked, done or not (DayLog.buddy: none for a torch, a coin, a route or the asking itself).
         DayLogs.buddyAct(act, o, m != null);
+        // 상황판: what was just done, and what "그거" points to now (not a dry run's, not one that failed).
+        if (m == null && o != null && !o.missed()) { String[] d = BuddyBlackboard.describe(act); if (!d[0].isEmpty()) BuddyBlackboard.did(context, d[0], d[1]); }
         return o;
     }
     /**

@@ -1378,12 +1378,17 @@ public class BuddyBrainTests {
         assertNull("none made yet", VoicePresets.pick(app, app.store(), "think"));
         java.io.File dir = VoicePresets.dir(app, "tc_test"); dir.mkdirs();
         for (int i = 0; i < VoicePresets.LINES.length; i++) java.nio.file.Files.write(new java.io.File(dir, i + ".mp3").toPath(), new byte[]{1});
-        assertArrayEquals(new int[]{100, 100}, VoicePresets.ready(app, app.store()));
+        // 퍼레 두뇌 2.0 3단계 짧은 음성 정리: before an answer only a neutral sound ("음~", "잠깐만!"), never one that judges it.
+        int used = 0; for (int i = 0; i < VoicePresets.LINES.length; i++) if (VoicePresets.used(i)) used++;
+        assertArrayEquals(new int[]{used, used}, VoicePresets.ready(app, app.store()));
+        assertTrue("the judging ones are left out: " + used, used < 100 && used >= 80);
         java.util.List<String> heard = new java.util.ArrayList<>();
         for (int k = 0; k < 6; k++) {
             java.io.File f = VoicePresets.pick(app, app.store(), "think"); assertNotNull(f);
             String w = VoicePresets.words(f); assertFalse("no repeat: " + heard + " " + w, heard.contains(w)); heard.add(w);
+            assertTrue("neutral: " + w, VoicePresets.NEUTRAL.contains(w));
         }
+        for (String judging : new String[]{"오, 좋아!", "좋은 질문!", "에이~", "어머나!"}) assertFalse(judging, VoicePresets.NEUTRAL.contains(judging));
         for (int k = 0; k < 4; k++) { String w = VoicePresets.words(VoicePresets.pick(app, app.store(), "bye")); assertTrue(w, java.util.Arrays.stream(VoicePresets.LINES).anyMatch(l -> l[0].equals("bye") && l[1].equals(w))); }
     }
 

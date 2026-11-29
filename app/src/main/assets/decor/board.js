@@ -508,6 +508,7 @@ function touchBuddy(b) {
   // Circled round twice with the finger that touched it: dizzy (the finger may leave it, the touch stays its own).
   const spin = circler(() => { const r = buddy.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; }, () => { if (down) { down.petted = true; quiet = Date.now(); clearTimeout(b._longT); } dizzy(b); });
   buddy.addEventListener("pointerdown", e => {
+    if (typeof LIFE !== "undefined") LIFE.touched();
     try { buddy.setPointerCapture(e.pointerId); } catch (x) {}
     spin.down(e);
     down = {lx: e.clientX, dir: 0, turns: 0, path: 0, petted: false, minX: e.clientX, maxX: e.clientX, minY: e.clientY, maxY: e.clientY};
@@ -1023,7 +1024,17 @@ function alive(b) {
       if (e.heart >= 80) opts.push("spin", "joy");
       if (e.heart != null && e.heart < 35) opts.push("sulk", "sulk");
       if (h >= 22 || h < 7) opts.push("yawn", "yawn");
-      const kind = opts[Math.floor(Math.random() * opts.length)];
+      // 생명 두뇌 (life.js): what it wants weighs what it does: missing the user, it comes to say hello; curious, it looks
+      // about; sleepy, it yawns. The home's own reasons above stay among the choices.
+      let kind;
+      if (typeof LIFE !== "undefined") {
+        const n = LIFE.needs();
+        if (n.fond >= .7 && seenNow) opts.push("seek", "seek");
+        if (n.curious >= .7) opts.push("around", "puzzled");
+        if (n.sleepy >= .75) opts.push("yawn", "stretch");
+        kind = LIFE.choose(opts);
+        LIFE.felt(kind);
+      } else kind = opts[Math.floor(Math.random() * opts.length)];
       if (kind === "face") { const f = IDLE_FACES[Math.floor(Math.random() * IDLE_FACES.length)]; b._feel(f[0], 1800); if (f[1]) move(b, f[1], 1400); if (f[2]) gaze(f[2][0], f[2][1], 400); }
       else if (kind === "motion") { const m = MOTIONS[Math.floor(Math.random() * MOTIONS.length)]; move(b, m[0], m[1]); if (m[2]) b._feel(m[2], m[1]); }
       else if (kind === "around") { gaze(-6.5, 0, 380); setTimeout(() => gaze(6.5, 0, 520), 700); setTimeout(() => gaze(0, 0, 400), 1500); }
@@ -1038,6 +1049,8 @@ function alive(b) {
       else if (kind === "joy") { move(b, "hop", 760); setTimeout(() => move(b, "hop", 760), 800); b._feel("happy", 1700); }
       else if (kind === "sulk") { gaze(-6, 2.5, 600); b._feel("sad", 2600); setTimeout(() => gaze(0, 0, 700), 2600); }
       else if (kind === "yawn") { move(b, "stretch", 1300); b._feel("yawn", 1700); }
+      // It misses the user: it looks out at them, waves and hops (seek, the director's "가까이").
+      else if (kind === "seek") { gaze(0, 1, 400); move(b, "wave", 1400); b._feel("lovey", 1800); setTimeout(() => move(b, "hop", 760), 1500); }
       else move(b, kind, 1300);
     }
     setTimeout(act, rnd(7000, 13000));
@@ -1104,8 +1117,18 @@ function moodOf(b, k) {
   if (more && b._feel && !(sleepHours() && !awake(b))) b._feel("surprised", 1400);
   b._mood(!k.locked && ((k.working || 0) > 0 || k.lab) ? "thinking" : sleepHours() && !awake(b) ? "sleepy" : "");
 }
+const madeAdded = new Set();
+/** 퍼레's needs and mood to the app's 상황판 (life.js), at most every two minutes, while the screen is seen. */
+let needsSentAt = 0;
+function sendNeeds() {
+  if (typeof LIFE === "undefined" || !window.boardNeeds || !seenNow || Date.now() - needsSentAt < 120000) return;
+  needsSentAt = Date.now(); window.boardNeeds(JSON.stringify(LIFE.needs()), LIFE.mood());
+}
 /** The app's data for every board drawn. */
 function setBoardData(k) {
+  sendNeeds();
+  // 대사 공장's lines (BuddyLines), once each.
+  if (k && Array.isArray(k.lines) && typeof TALK !== "undefined" && TALK.add) k.lines.forEach(l => { if (!madeAdded.has(l)) { madeAdded.add(l); TALK.add(l); } });
   const prev = info, first = !prev; info = k || {}; lockedNow = !!info.locked;
   boards.forEach(show); boards.forEach(b => { moodOf(b, info); envOf(b, info); if (b._careOn) drawCare(b); });
   // While it may not speak yet, the older picture is kept, so the news is still news when it may.
@@ -1422,6 +1445,8 @@ function roam(b) {
   const quietNow = () => $(b, ".bubble").classList.contains("on") || (b._env && b._env.dnd) || lockedNow || document.hidden || voiceOn || b._careOn;
   const blurt = (moment, ms) => {
     if (quietNow() || saidInPlay >= 2 || Date.now() - saidAt < 2200) return false;
+    // The director (life.js): while the user has not answered what it said, its chatter mostly waits (news never does: talk).
+    if (typeof LIFE !== "undefined" && LIFE.quiet() && Math.random() < .75) return false;
     const w = preset(moment); if (!w) return false;
     saidInPlay++; saidAt = Date.now();
     const before = b._spoke; speak(b, {text: w, sfx: true}, ms || 2000); b._spoke = before;
@@ -1594,6 +1619,7 @@ function roam(b) {
     if (playing || busy()) return;
     const h = new Date().getHours(), e = b._env || {}, kinds = Object.keys(PLAYS).filter(k => k !== "nap");
     if (h >= 21 || h < 1 || e.save) kinds.push("nap", "nap");
+    if (typeof LIFE !== "undefined" && LIFE.needs().sleepy >= .75) kinds.push("nap", "nap", "nap");
     const drop = k => { const i = kinds.indexOf(k); if (i >= 0) kinds.splice(i, 1); };
     if (e.rain) ["butterfly", "kite", "paperplane", "cloudwatch", "flutter", "meteors"].forEach(drop);
     const dark = h >= 19 || h < 5;
@@ -1614,11 +1640,13 @@ function roam(b) {
       const ended = () => {
         playing = false; inPlay = false; undress(); if (Math.random() < .22) { saidInPlay = Math.min(saidInPlay, 1); setTimeout(() => blurt("done", 1800), 200); }
         const joy = Math.random() * 1.6 - .2; lived("play", kind, joy); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], joy);
+        if (typeof LIFE !== "undefined") LIFE.felt(kind === "nap" ? "nap" : "play");
       };
       try { PLAYS[kind](ended); } catch (err) { playing = false; inPlay = false; undress(); }
       // The AI, now and then: something of its own about this play and the moment.
-      const ai = window.boardThink && !quietNow() && Date.now() - soloAiAt > 480000 && Date.now() - (b._spoke || 0) > 60000 && Date.now() - thinkAt > 12000;
-      if (ai && Math.random() < .12) { soloAiAt = Date.now(); thinkAt = Date.now(); window._soloAsk = Date.now(); saidInPlay = 2; window.boardThink("solo:" + kind); return; }
+      const ai = window.boardThink && !quietNow() && !(typeof LIFE !== "undefined" && LIFE.quiet()) && Date.now() - soloAiAt > 480000 && Date.now() - (b._spoke || 0) > 60000 && Date.now() - thinkAt > 12000;
+      // Its own thought, said to the user unasked: two in a row they did not answer, and the director keeps it quiet a while.
+      if (ai && Math.random() < .12) { soloAiAt = Date.now(); thinkAt = Date.now(); window._soloAsk = Date.now(); saidInPlay = 2; if (typeof LIFE !== "undefined") LIFE.spoke(); window.boardThink("solo:" + kind); return; }
       // Mostly its words for the play, else a sound.
       setTimeout(() => { if (Math.random() < .6) blurt("play:" + kind, 2200); else if (Math.random() < .5) blurt("solo", 1700); }, 450);
     };
@@ -1626,7 +1654,8 @@ function roam(b) {
     if (Math.random() < .85 && !["peek", "clock", "airplane", "ninja", "skipping", "rolling", "cartwheel"].includes(kind)) { const t = spot(); walk(t.x, t.y, here); } else here();
     setTimeout(() => { playing = false; inPlay = false; undress(); }, 16000);
   };
-  const tick = () => { play(); setTimeout(tick, rnd(9000, 17000)); };
+  // A play when it feels like one (life.js: bored or playful enough); otherwise it strolls and looks about.
+  const tick = () => { if (typeof LIFE === "undefined" || LIFE.wantsPlay()) play(); setTimeout(tick, rnd(9000, 17000)); };
   setTimeout(tick, rnd(5000, 9000));
   // Out of its corner soon after the screen opens, and now and then a stroll between plays.
   setTimeout(() => { if (!busy() && !playing) { const t = spot(); walk(t.x, t.y); } }, 2200);

@@ -107,7 +107,7 @@ const TALK = (() => {
     "app:ai": ["다른 AI 친구 만나고 왔구나", "나도 똑똑해지고 싶다", "AI 마을 다녀왔네", "그 친구보다 내가 더 귀여운 건 비밀", "AI 친구들은 다 바빠 보이더라", "나는 똑똑함보다 귀여움 담당이야", "그 친구한테 내 안부도 전해 줘"],
     "app:web": ["궁금한 건 바로 찾아봐야지", "검색 탐험 다녀왔구나", "인터넷 바다에서 헤엄치고 왔구나", "인터넷 바다는 끝이 없어", "찾다 보면 엉뚱한 데로 가기도 하지", "나도 검색창에 내 이름 쳐 보고 싶다", "정보 탐험대 귀환!", "파도처럼 글자가 넘실넘실하더라"],
     "app:google": ["구글 마을 다녀왔구나", "척척박사 마을이지", "그 마을엔 모르는 게 없대", "검색창은 마법 상자 같아", "나도 거기서 귀여운 거 찾아보고 싶다", "척척박사한테 다녀오니까 든든하지"],
-    "app:game": ["게임 마을 다녀왔구나!", "나도 끼워 줘!", "응원하고 있었어, 파이팅!", "게임할 땐 시간이 순식간이야", "나는 구경 담당, 박수 담당!", "다음 판엔 나도 옆에서 볼래", "이기든 지든 재밌으면 된 거야"],
+    "app:game": ["게임 마을 다녀왔구나!", "나도 끼워 줘!", "게임하는 거 옆에서 구경했어", "게임할 땐 시간이 순식간이야", "나는 구경 담당, 박수 담당!", "다음 판엔 나도 옆에서 볼래", "이기든 지든 재밌으면 된 거야"],
     "app:tools": ["도구 마을 다녀왔구나", "척척 해결했네", "만능 도구 상자 같아", "도구 마을 사람들은 다 부지런해", "뚝딱뚝딱, 잘 고치고 왔구나", "필요할 때 딱 있는 게 도구지"],
     "app:etc": ["새로운 마을 탐험이구나", "다녀왔구나, 반가워", "어디든 다녀오면 이야기가 생겨", "돌아오니까 반갑다", "그 마을은 처음 보는 곳이네", "나는 여기서 기다리고 있었어"],
 
@@ -263,11 +263,15 @@ const TALK = (() => {
       "꿈에서 너 봤어", "부스스… 나 깼어!", "dawn|이 시간에 깼구나, 나도 깼어", "morning|좋은 아침! 하아암~", "졸려… 그래도 반가워", "기지개 쭈욱~ 이제 일어났어", "에취… 아니 하아암~"],
 
     // ── a choice picked under its question, when no AI answers ──
-    answer: ["헤헤, 그렇구나!", "알려 줘서 고마워!", "오, 기억해 둘게!", "역시 그럴 줄 알았어", "히히, 좋은 대답이야", "그 대답 마음에 들어!", "오호~ 그렇단 말이지", "응응, 알겠어!",
+    answer: ["헤헤, 그렇구나!", "알려 줘서 고마워!", "오, 그랬구나!", "역시 그럴 줄 알았어", "히히, 좋은 대답이야", "그 대답 마음에 들어!", "오호~ 그렇단 말이지", "응응, 알겠어!",
       "우와, 신기하다!", "다음에 또 물어볼게!", "흐흥, 메모 메모~", "그럼 나도 그렇게 생각할래"],
 
     // ── a sound now and then while it plays, any play ──
-    solo: ["얍!", "으쌰!", "호잇!", "룰루~", "헤헤", "히힛", "오예!", "뿅!", "쨘!", "둠칫!", "후훗", "랄라~", "얏호!", "에헤헤", "좋아!", "신난다~",
+    solo: ["need-bored|심심해서 데굴데굴 굴러다니는 중", "need-bored|뭐 재밌는 거 없나~", "need-playful|놀자 놀자!", "need-playful|몸이 근질근질해!",
+      "need-sleepy|눈꺼풀이 무거워…", "need-sleepy|조금만 졸아도 될까…", "need-curious|저건 뭘까? 궁금하다", "need-curious|오늘은 어디를 탐험해 볼까",
+      "need-fond|{t} 보고 싶었어!", "need-fond|{t} 오나 기다리는 중", "you-cat,#pet|고양이 털 날리는 계절이야", "you-dog,#pet|산책 냄새가 나는 것 같아",
+      "you-coffee,#drink|어디서 커피 향 나는 것 같아", "you-workout,#body|나도 같이 스트레칭할래, 쭉~", "you-music,#music|흥얼흥얼, 노래 한 곡 듣고 싶다", "you-cook,#food|맛있는 냄새 상상 중…",
+      "얍!", "으쌰!", "호잇!", "룰루~", "헤헤", "히힛", "오예!", "뿅!", "쨘!", "둠칫!", "후훗", "랄라~", "얏호!", "에헤헤", "좋아!", "신난다~",
       "night|살금살금…", "night|쉿, 조용히 놀기", "rain|토독토독~", "music|둠칫둠칫!", "cold|으슬으슬~", "hot|헥헥…", "snow|눈이다~", "morning|으라차차!", "fond|헤헤헷"],
     // ── when a play ends ──
     done: ["재밌었다!", "후~ 신났다", "한 판 더 할까?", "휴, 땀 났다", "다음엔 뭐 하지?", "오늘도 잘 놀았다", "히히, 만족!", "또 해야지~", "짱 재밌어!", "night|이제 살살 놀아야지"],
@@ -297,8 +301,21 @@ const TALK = (() => {
     ["rain", "snow", "cold", "hot", "charging", "music", "dnd", "save", "offline", "airplane", "hungry"].forEach(k => { if (e[k]) t.add(k); });
     if (w.code != null && !e.rain && !e.snow) t.add(w.code <= 1 ? "clear" : w.code <= 3 || w.code === 45 || w.code === 48 ? "cloudy" : "");
     if (e.heart != null) { if (e.heart >= 80) t.add("fond"); else if (e.heart < 35) t.add("bored"); }
+    // 생명 두뇌 (life.js): a need that is strong now ("need-bored", "need-sleepy" …); 상황판: what the user's memories say of
+    // them, as tags only ("you-cat", "you-coffee": BuddyBlackboard.forBoard, never their words).
+    if (typeof LIFE !== "undefined") { const n = LIFE.needs(); for (const k in n) if (n[k] >= .7) t.add("need-" + k); }
+    ((info && info.board && info.board.you) || []).forEach(x => t.add("you-" + x));
     t.delete("");
     return t;
+  }
+  // ── topics rest (Valve's way: a line tagged "#food" waits two hours after another "#food" line) ──
+  let topics = {};
+  try { topics = JSON.parse(localStorage.getItem("gyeotTopics") || "{}") || {}; } catch (e) { topics = {}; }
+  const TOPIC_REST = 2 * 3600000;
+  function rested(tag) { return !tag.startsWith("#") || Date.now() - (topics[tag] || 0) > TOPIC_REST; }
+  function said(line) {
+    let changed = false; line.tags.forEach(t => { if (t.startsWith("#")) { topics[t] = Date.now(); changed = true; } });
+    if (changed) try { localStorage.setItem("gyeotTopics", JSON.stringify(topics)); } catch (e) {}
   }
 
   // ── lines said lately (this screen), so the same one waits its turn ──
@@ -317,13 +334,14 @@ const TALK = (() => {
   function pick(moment, env, info, fitting) {
     const now = tags(env, info), pool = P[moment] || [], title = (info && info.title) || "대장님";
     // fitting: only a line made for this moment (tagged, every tag holding now), not everyday chatter.
-    const fit = pool.map(parse).filter(l => l.tags.every(t => now.has(t)) && (!fitting || l.tags.length > 0));
+    // A topic tag ("#food") holds while its topic has rested; it does not count toward fitting more of now.
+    const fit = pool.map(parse).filter(l => l.tags.every(t => t.startsWith("#") ? rested(t) : now.has(t)) && (!fitting || l.tags.some(t => !t.startsWith("#"))));
     if (!fit.length) return "";
     let fresh = fit.filter(l => !recent.includes(l.text)); if (!fresh.length) fresh = fit;
-    let total = 0; const weights = fresh.map(l => { const w = 1 + 4 * l.tags.length; total += w; return w; });
+    let total = 0; const weights = fresh.map(l => { const w = 1 + 4 * l.tags.filter(t => !t.startsWith("#")).length; total += w; return w; });
     let r = Math.random() * total, chosen = fresh[0];
     for (let i = 0; i < fresh.length; i++) { r -= weights[i]; if (r <= 0) { chosen = fresh[i]; break; } }
-    keep(chosen.text);
+    keep(chosen.text); said(chosen);
     return chosen.text.replaceAll("{t}", title);
   }
 
@@ -339,5 +357,37 @@ const TALK = (() => {
     return Math.random() < share ? "ai" : "preset";
   }
   function size() { let n = 0; for (const k in P) n += P[k].length; return n; }
-  return {pick, mix, tags, size, pools: () => Object.keys(P), lines: k => (P[k] || []).map(l => parse(l).text)};
+  /*
+    What 퍼레 never says by itself (퍼레 두뇌 2.0 3단계 프리셋 정리; BuddyMind's CHORES, MONEY and NAG): money and prices, chores,
+    cheering or telling the user to rest unasked (a play of cheering is a play), asking what 퍼레 cannot know (what they ate,
+    did, found), and "기억해 둘게" from a line that remembers nothing. talk.test.js holds every pool to it, and the lines the
+    line factory makes (board.js) pass it before they are said.
+  */
+  const NEVER = [
+    ["money", /코인|주식|시세|월급|용돈|투자|가격|(?:^|\s)돈(?:\s|이|을|은|$)/],
+    ["chores", /청소해|삭제해|백업|용량|저장\s*공간|업데이트|파일/],
+    ["nag", /힘\s*내|화이팅|파이팅|쉬어|푹\s*쉬|무리\s*하지/],
+    ["unknowable", /(?:뭐\s*먹었|뭐\s*했어|어디\s*갔었|뭐\s*찾았|오늘\s*어땠)[^?]*\?/],
+    ["fakeMemory", /기억해\s*둘게|기억할게|기억해\s*놓을게|잊지\s*않을게/],
+  ];
+  /** Why a line may not be said by itself in this pool ("" when it may). */
+  function never(text, pool) {
+    const t = String(text || "");
+    for (const [why, re] of NEVER) if (re.test(t) && !(why === "nag" && String(pool || "").startsWith("play:"))) return why;
+    return "";
+  }
+  /**
+    A line 대사 공장 made (BuddyLines: "pool|tags|text"), added to its pool when it keeps the rules here too and is not there
+    yet; false otherwise. Only 퍼레's own moments take them.
+  */
+  const MADE_FOR = ["solo", "tap", "back", "roam", "done"];
+  function add(made) {
+    const parts = String(made || "").split("|"); if (parts.length !== 3) return false;
+    const [pool, tags, text] = parts.map(x => x.trim());
+    if (!MADE_FOR.includes(pool) || !text || text.length > 40 || never(text, pool)) return false;
+    const line = (tags ? tags + "|" : "") + text;
+    P[pool] = P[pool] || []; if (P[pool].some(l => parse(l).text === text)) return false;
+    P[pool].push(line); return true;
+  }
+  return {pick, mix, tags, size, never, add, pools: () => Object.keys(P), lines: k => (P[k] || []).map(l => parse(l).text)};
 })();

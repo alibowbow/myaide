@@ -342,7 +342,7 @@ final class BuddyTalk {
         String acts = !full ? BuddyPrompt.ACTS_LITE : (Boolean.TRUE.equals(EVERY.get()) ? ACTS : BuddyPrompt.acts(BuddyTools.groups(question, BEFORE.get()))) + places(store);
         return BuddyPrompt.chatRules(persona(c), now, dev.jun.gyeot.core.BuddyChat.wantsLong(question)) + corrected(c, question) + acts
             + BuddyPrompt.CHAT_PHONE
-            + "휴대폰 상태: " + facts(c) + "\n" + todayWords(c) + deliveryWords(c) + noticeWords(c) + dev.jun.gyeot.core.BuddyJobs.report(System.currentTimeMillis()) + memoryWords(c, question, true, BuddyMeaning.CHAT_MS)
+            + "휴대폰 상태: " + facts(c) + "\n" + todayWords(c) + deliveryWords(c) + noticeWords(c) + dev.jun.gyeot.core.BuddyJobs.report(System.currentTimeMillis()) + BuddyBlackboard.words(c) + memoryWords(c, question, true, BuddyMeaning.CHAT_MS)
             + CHAT_EXTRA.get() + worldWords(c)
             + (about.isBlank() ? "" : "참고(비서 노트, 먼저 꺼내지 마):\n" + about);
     }
@@ -393,7 +393,13 @@ final class BuddyTalk {
         // was said before, the turns found in every talk kept (BuddyTalks), as data for the answer.
         if (!DRY.get()) correctNow(c, question, lastAnswered(history));
         CHAT_EXTRA.set(talkWords(c, question));
-        try { return chatAnswered(c, store, question, history, conversation, cancel, current, dev.jun.gyeot.core.AnswerCheck.asks(question) ? null : onDelta, custom, qwen); }
+        try {
+            String answer = chatAnswered(c, store, question, history, conversation, cancel, current, dev.jun.gyeot.core.AnswerCheck.asks(question) ? null : onDelta, custom, qwen);
+            // 상황판: the user's words (퍼레's question, if any, now answered), then 퍼레's (a new question waits) — after the answer
+            // was written, so it still saw the question the user may have been answering.
+            if (!DRY.get()) { BuddyBlackboard.heard(c, question); String words = BuddyPrompt.spoken(answer); if (words != null) BuddyBlackboard.said(c, words); }
+            return answer;
+        }
         finally { CHAT_EXTRA.remove(); }
     }
     /** What goes with this thread's answer beyond its rules: the turns of past talks found for it ("" none). */
@@ -919,7 +925,12 @@ final class BuddyTalk {
         boolean guest = ask.guest(), learn = ask.learnNow() && !guest;
         // A guest's words never do a thing on the phone.
         Consumer<JSONObject> doIt = guest ? null : ask.doIt();
-        Consumer<String> done = ask.done(), failed = ask.failed();
+        Consumer<String> answered = ask.done(), failed = ask.failed();
+        // 상황판: the user's words, then 퍼레's, once the answer is there (not a guest's, not 퍼레 자동 점검's dry run).
+        Consumer<String> done = line -> {
+            if (!guest && !ask.dry()) { BuddyBlackboard.heard(c, said); if (line != null && !line.isBlank()) BuddyBlackboard.said(c, line); }
+            answered.accept(line);
+        };
         // The user setting right what 퍼레 knew (not a thing just done: "아니 멜론으로" is about that, Ask.recent), taken in at once
         // (기억 2.0: the memory changed now, a lesson kept); 퍼레 자동 점검's dry run changes nothing.
         boolean fixes = !guest && (ask.recent() == null || ask.recent().isBlank());
@@ -1038,7 +1049,7 @@ final class BuddyTalk {
         if (!guest) try { String all = Briefing.profile(store); note = dev.jun.gyeot.core.BuddyMind.asksWork(said) ? all : dev.jun.gyeot.core.BuddyMind.everyday(all); } catch (RuntimeException ignored) {}
         String house = said.matches("(?s).*(배터리|충전|밥|음악|노래|와이파이|인터넷|데이터|절전|뜨거|방해|비행기 모드|무음).*") ? home(c) : "";
         String context = "지금: " + when + "\n" + (house.isEmpty() ? "" : "휴대폰(너의 집): " + house + "\n") + lifeWords(c) + "\n"
-            + (guest ? "" : "휴대폰 상태(물을 때만 알려 줄 것): " + facts(c) + "\n" + todayWords(c) + deliveryWords(c) + noticeWords(c) + dev.jun.gyeot.core.BuddyJobs.report(now) + memoryWords(c, said, true, BuddyMeaning.VOICE_MS)
+            + (guest ? "" : "휴대폰 상태(물을 때만 알려 줄 것): " + facts(c) + "\n" + todayWords(c) + deliveryWords(c) + noticeWords(c) + dev.jun.gyeot.core.BuddyJobs.report(now) + BuddyBlackboard.words(c) + memoryWords(c, said, true, BuddyMeaning.VOICE_MS)
                 + (note.isBlank() ? "" : "참고(비서 노트, 먼저 꺼내지 마):\n" + note + "\n")) + "\n";
         // The talk so far, its last lines each cut short: a long talk does not grow every request (Groq's free tier counts tokens a minute).
         return context + BuddyPrompt.voiceTail(recent, turns, guest, said);

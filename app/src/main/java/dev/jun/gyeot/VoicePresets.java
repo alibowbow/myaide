@@ -48,8 +48,9 @@ final class VoicePresets {
     /** How many of the hundred this voice has, of how many. */
     static int[] ready(Context c, AppStore store) {
         String id = store.typecast.voice().optString("id"); int n = 0;
-        if (!id.isBlank()) for (int i = 0; i < LINES.length; i++) if (file(c, id, i).isFile()) n++;
-        return new int[]{n, LINES.length};
+        int all = 0; for (int i = 0; i < LINES.length; i++) if (used(i)) all++;
+        if (!id.isBlank()) for (int i = 0; i < LINES.length; i++) if (used(i) && file(c, id, i).isFile()) n++;
+        return new int[]{n, all};
     }
 
     /** Makes the missing ones for the chosen voice, in the background, once at a time; stops at the first refusal or the month's end. */
@@ -61,7 +62,10 @@ final class VoicePresets {
             try {
                 dir(c, id).mkdirs();
                 for (int i = 0; i < LINES.length; i++) {
-                    File out = file(c, id, i); if (out.isFile()) continue;
+                    File out = file(c, id, i);
+                    // No longer said: not made, and deleted when it was.
+                    if (!used(i)) { if (out.isFile()) out.delete(); continue; }
+                    if (out.isFile()) continue;
                     String words = LINES[i][1]; if (!t.fits(words.length())) return;
                     File made;
                     try { made = BuddyVoice.synth(c, t, voice, words); } catch (Exception refused) { return; }
@@ -92,14 +96,23 @@ final class VoicePresets {
      * "나 오늘 너무 속상해". Words already made, so no Typecast letters are spent on them.
      */
     static final java.util.Set<String> CALM = java.util.Set.of("음~", "흐음…", "어디 보자~", "음, 그러니까~", "그거 말이지~", "흠흠.", "잠깐만!");
+    /**
+     * The "think" words said before an answer (퍼레 두뇌 2.0 3단계 짧은 음성 정리, "답이 나오기 전에는 '음~', '잠깐만' 같은
+     * 중립적인 소리만"): none that judges the answer before it comes ("오, 좋아!", "좋은 질문!", "에이~", "어머나!"). The others are
+     * not made (no Typecast letters spent) and, made before, deleted.
+     */
+    static final java.util.Set<String> NEUTRAL = java.util.Set.of("음~", "흐음…", "어디 보자~", "음, 그러니까~", "그거 말이지~", "흠흠.", "잠깐만!",
+        "음음!", "생각 중!", "음, 보자보자.", "어디 한번 볼까?", "두구두구…", "알았어, 잠깐만!");
+    /** Whether this line is still said (a "think" one only when it is neutral). */
+    static boolean used(int i) { return !LINES[i][0].equals("think") || NEUTRAL.contains(LINES[i][1]); }
     /** One of this kind in the chosen voice, not one of the last few played; null when none is made yet. */
     static synchronized File pick(Context c, AppStore store, String kind) { return pick(c, store, kind, false); }
     /** The same, only a calm one (CALM) when calm. */
     static synchronized File pick(Context c, AppStore store, String kind, boolean calm) {
         String id = store.typecast.voice().optString("id"); if (id.isBlank()) return null;
         List<Integer> have = new ArrayList<>();
-        for (int i = 0; i < LINES.length; i++) if (LINES[i][0].equals(kind) && (!calm || CALM.contains(LINES[i][1])) && file(c, id, i).isFile() && !recent.contains(i)) have.add(i);
-        if (have.isEmpty()) for (int i = 0; i < LINES.length; i++) if (LINES[i][0].equals(kind) && (!calm || CALM.contains(LINES[i][1])) && file(c, id, i).isFile()) have.add(i);
+        for (int i = 0; i < LINES.length; i++) if (LINES[i][0].equals(kind) && used(i) && (!calm || CALM.contains(LINES[i][1])) && file(c, id, i).isFile() && !recent.contains(i)) have.add(i);
+        if (have.isEmpty()) for (int i = 0; i < LINES.length; i++) if (LINES[i][0].equals(kind) && used(i) && (!calm || CALM.contains(LINES[i][1])) && file(c, id, i).isFile()) have.add(i);
         if (have.isEmpty()) return null;
         int i = have.get(RANDOM.nextInt(have.size()));
         recent.addLast(i); while (recent.size() > 6) recent.removeFirst();

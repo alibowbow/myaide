@@ -45,7 +45,57 @@ final class BrainRegression {
         chatWords(file);
         prices();
         foot();
+        blackboard();
         System.out.println("Brain routing regression checks passed: " + checked);
+    }
+
+    // ── 상황판 (퍼레 두뇌 2.0 3단계): what happened lately, what "그거" points to, 퍼레's open question and its needs ──
+    static void blackboard() {
+        long t0 = NOW.toInstant().toEpochMilli(), min = 60_000L;
+        Blackboard b = Blackboard.read("");
+        b.event("앱 열기: 카카오톡", "app", 1, t0 - 40 * min);
+        b.event("알람 7:00 맞춤", "act", 2, t0 - 40 * min);
+        b.event("알람 7:00 맞춤", "act", 2, t0 - 39 * min);
+        check(Math.abs(Blackboard.salience(new Blackboard.Event("x", "act", t0 - 60 * min, 2), t0) - 1.0) < 1e-9, "a thing done halves in an hour");
+        check(Math.abs(Blackboard.salience(new Blackboard.Event("x", "app", t0 - 15 * min, 1), t0) - 0.5) < 1e-9, "an app opened halves in 15 minutes");
+        List<Blackboard.Event> recent = b.recent(t0, 6);
+        same(1, recent.size(), "the same thing twice within two minutes is kept once, and an app 40 minutes ago has faded: " + recent);
+        same("알람 7:00 맞춤", recent.get(0).what(), "the alarm still matters");
+        b.refers("카카오톡", t0); b.said("오늘 점심 뭐 먹을 거야?", t0);
+        String words = Blackboard.read(b.save()).words(t0);
+        check(words.contains("알람 7:00 맞춤 (40분 전)") && words.contains("가리킬 만한 것: 카카오톡") && words.contains("답을 못 들은 것: 오늘 점심 뭐 먹을 거야?"), "the brains read it: " + words);
+        b.heard("김밥 먹을래", t0 + min);
+        check(!b.words(t0 + min).contains("답을 못 들은 것"), "the user spoke: the question is answered");
+        same("김밥 먹을래", b.forBoard(t0 + min).optString("topic"), "the talk's topic for the home screen");
+        b.buddy(new JSONObject().put("bored", 0.9).put("sleepy", 0.2).put("fond", 1.7), "심심", t0);
+        String now = b.words(t0);
+        check(now.contains("심심함") && now.contains("사용자가 보고 싶음") && !now.contains("졸림") && now.contains("기분 심심"), "its high needs, clamped: " + now);
+        check(!b.words(t0 + 31 * min).contains("퍼레(너)의 지금"), "its needs, half an hour old, are not told");
+        for (int i = 0; i < 50; i++) b.event("일 " + i, "act", 1, t0 + i * 3 * min);
+        same(Blackboard.KEEP, new JSONObject(b.save()).getJSONArray("events").length(), "the newest 40 kept");
+        same(List.of("cat", "coffee", "worker"), Blackboard.you(List.of("사용자는 고양이 보리를 키운대", "아메리카노를 좋아해", "회사까지 지하철로 출근해")), "the user as tags, never their words");
+        same("", Blackboard.read("{broken").words(t0), "a broken board says nothing");
+        lineFactory();
+    }
+    // ── 대사 공장 (퍼레 두뇌 2.0 3단계): only lines that keep 퍼레's rules are kept ──
+    static void lineFactory() {
+        java.util.Set<String> have = java.util.Set.of("놀자 놀자!");
+        String answer = "좋아요! {\"lines\":[{\"pool\":\"solo\",\"tags\":\"need-bored, rain\",\"text\":\"빗소리 세면서 노는 중\"},"
+            + "{\"pool\":\"solo\",\"tags\":\"\",\"text\":\"비트코인 또 올랐대\"},{\"pool\":\"tap\",\"tags\":\"\",\"text\":\"오늘 점심 뭐 먹었어?\"},"
+            + "{\"pool\":\"back\",\"tags\":\"\",\"text\":\"어제 우리 같이 산책했잖아\"},{\"pool\":\"tap\",\"tags\":\"\",\"text\":\"화이팅! 힘내!\"},"
+            + "{\"pool\":\"tap\",\"tags\":\"moonlight\",\"text\":\"달빛이 예쁘다\"},{\"pool\":\"menu\",\"tags\":\"\",\"text\":\"메뉴 열게\"},"
+            + "{\"pool\":\"solo\",\"tags\":\"\",\"text\":\"놀자 놀자!\"},{\"pool\":\"tap\",\"tags\":\"you-cat\",\"text\":\"{t}네 고양이도 이렇게 꾹꾹이 해?\"},"
+            + "{\"pool\":\"roam\",\"tags\":\"\",\"text\":\"사진 파일 정리하자\"},{\"pool\":\"done\",\"tags\":\"\",\"text\":\"이건 정말 너무너무 재미있었던 놀이였는데 또 하고 싶어서 참을 수가 없다\"}]}";
+        List<String> kept = LineFactory.kept(answer, have);
+        same(List.of("solo|need-bored,rain|빗소리 세면서 노는 중", "tap|you-cat|{t}네 고양이도 이렇게 꾹꾹이 해?"), kept, "only the lines that keep the rules");
+        same("돈", LineFactory.refused("solo", "", "비트코인 또 올랐대", have), "money");
+        same("지어낸 일", LineFactory.refused("back", "", "어제 우리 같이 산책했잖아", have), "a made-up event");
+        same("모르는 조건: moonlight", LineFactory.refused("tap", "moonlight", "달빛이 예쁘다", have), "a tag talk.js does not know");
+        same("이미 있음", LineFactory.refused("solo", "", "놀자, 놀자!", have), "one it has");
+        JSONArray merged = LineFactory.merged(new JSONArray().put("solo||a"), kept);
+        same(3, merged.length(), "added after the old ones");
+        check(LineFactory.input(List.of("놀자 놀자!"), 99).contains("새 대사 24개"), "at most 24 at once");
+        check(LineFactory.kept("not json", have).isEmpty(), "an unreadable answer keeps nothing");
     }
 
     // ── which failures another model may take over ──

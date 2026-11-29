@@ -26,7 +26,7 @@ final class SpareWork {
     private SpareWork() {}
     static final int JOB = 4301;
     static final String LOG = "spareLog", TIDY = "spareTidy", PLANNED = "spareJobAt", RAN = "spareRanDay";
-    static final String TITLES = "titles", MEMORY = "memory", PROFILE = "profile", QUESTIONS = "questions";
+    static final String TITLES = "titles", MEMORY = "memory", PROFILE = "profile", QUESTIONS = "questions", LINES = "lines";
     /** Voice talks titled in one run at most, and how far back one is looked for. */
     static final int TITLES_AT_ONCE = 5;
     static final long TITLES_BACK = 30L * 24 * 3_600_000L;
@@ -84,7 +84,7 @@ final class SpareWork {
     interface Job { String run() throws Exception; }
     /** A job's key and the tokens it is guessed at before anything is sent (the budget must hold them). */
     record Step(String key, int tokens) {}
-    static final List<Step> STEPS = List.of(new Step(TITLES, 1_500), new Step(MEMORY, BIG), new Step(PROFILE, BIG), new Step(QUESTIONS, 3_000));
+    static final List<Step> STEPS = List.of(new Step(TITLES, 1_500), new Step(MEMORY, BIG), new Step(PROFILE, BIG), new Step(QUESTIONS, 3_000), new Step(LINES, 4_000));
 
     /** How a run ended: it got through this window (THROUGH), it is to be tried again in it (AGAIN), or it was not in one (OUTSIDE). */
     enum Outcome { THROUGH, AGAIN, OUTSIDE }
@@ -125,6 +125,8 @@ final class SpareWork {
                 if (!Briefing.on(store) || System.currentTimeMillis() - Briefing.noteAt(store) < dev.jun.gyeot.core.Proactive.PROFILE_EVERY - PROFILE_SOON) return null;
                 return Chores.spare(() -> Briefing.remake(c, store, false)).isBlank() ? null : "나에 대한 이해 정리";
             };
+            // 대사 공장 (퍼레 두뇌 2.0 3단계): new lines for 퍼레, those that keep its rules kept (BuddyLines).
+            case LINES -> () -> { int made = BuddyLines.make(c, store); return made <= 0 ? null : "퍼레 새 대사 " + made + "개"; };
             default -> () -> {
                 if (!Briefing.questionsDue(store)) return null;
                 List<String> made = Chores.spare(() -> Briefing.makeQuestions(store));

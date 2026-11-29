@@ -605,7 +605,7 @@ public final class HomeActivity extends Activity {
     private WebResourceResponse own(String path) {
         try {
             if (path.equals("/launcher.html") || path.equals("/")) return HtmlWallpaper.html(page());
-            if (path.equals("/board.css") || path.equals("/board.js") || path.equals("/talk.js")) return HtmlWallpaper.asset(this, path);
+            if (path.equals("/board.css") || path.equals("/board.js") || path.equals("/talk.js") || path.equals("/life.js")) return HtmlWallpaper.asset(this, path);
             if (path.startsWith("/appicon/")) return HtmlWallpaper.appIcon(this, path);
             if (path.equals("/pad-paper.webp")) return new WebResourceResponse("image/webp", null, getAssets().open("decor/pad-paper.webp"));
             if (path.equals("/mascot.png")) { File f = HtmlWallpaper.mascot(this); return f.isFile() ? new WebResourceResponse("image/png", null, new java.io.FileInputStream(f)) : HtmlWallpaper.missing(); }
@@ -740,6 +740,8 @@ public final class HomeActivity extends Activity {
                 case "voice" -> { String seed = a.optString(0, "[]"); main.post(() -> voice(seed)); }
                 case "voiceStop" -> main.post(() -> { BuddyVoice talk = BuddyVoice.current(); if (talk != null) talk.stop(); });
                 case "lived" -> { String kind = a.optString(0, ""), key = a.optString(1, ""), why = a.optString(3, ""); double joy = a.optDouble(2, 0); try { io.execute(() -> BuddyTalk.lived(HomeActivity.this, kind, key, joy, why)); } catch (RuntimeException ignored) {} }
+                // 퍼레's needs and mood from its life on the page (board.js NEEDS), for 상황판.
+                case "needs" -> { JSONObject needs; try { needs = new JSONObject(a.optString(0, "{}")); } catch (Exception bad) { needs = new JSONObject(); } String mood = a.optString(1, ""); JSONObject n = needs; try { io.execute(() -> BuddyBlackboard.buddy(HomeActivity.this, n, mood)); } catch (RuntimeException ignored) {} }
                 case "care" -> { String kind = a.optString(0, ""); try { io.execute(() -> js("launcher.life(" + BuddyTalk.care(HomeActivity.this, kind) + ")")); } catch (RuntimeException ignored) {} }
                 case "home" -> { try { io.execute(() -> js("launcher.env(" + BuddyTalk.env(HomeActivity.this) + ")")); } catch (RuntimeException ignored) {} }
                 // 퍼레's routine suggestion: shown, or the choice tapped under it ("yes", "no"); a yes is said back in one line.
@@ -787,6 +789,8 @@ public final class HomeActivity extends Activity {
                 Bundle opts = web == null ? null : ActivityOptions.makeScaleUpAnimation(web, from.left, from.top, from.width(), from.height()).toBundle();
                 try { launcher.startMainActivity(info.getComponentName(), info.getUser(), from, opts); }
                 catch (RuntimeException gone) { Toast.makeText(HomeActivity.this, "이 앱을 열지 못했어요.", Toast.LENGTH_SHORT).show(); pushApps(); return; }
+                // 상황판: an app opened from the home screen is what "그거" may point to for a while.
+                String opened = String.valueOf(info.getLabel()); try { io.execute(() -> BuddyBlackboard.opened(HomeActivity.this, opened)); } catch (RuntimeException ignored) {}
                 JSONArray names = new JSONArray(); names.put(String.valueOf(info.getLabel()));
                 try { JSONArray was = new JSONArray(prefs.getString("recentLabels", "[]")); for (int i = 0; i < was.length() && names.length() < 6; i++) if (!names.optString(0).equals(was.optString(i))) names.put(was.optString(i)); } catch (Exception ignored) {}
                 prefs.edit().putString("recentLabels", names.toString()).apply();

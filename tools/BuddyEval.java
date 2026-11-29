@@ -141,11 +141,11 @@ public final class BuddyEval {
         String when = new SimpleDateFormat("yyyy년 M월 d일 EEEE a h:mm", Locale.KOREA).format(new Date(now));
         return "지금: " + when + "\n" + BuddyLife.words(BuddyLife.read("", now), now) + "\n" + "휴대폰 상태(물을 때만 알려 줄 것): 배터리 80%. 와이파이 연결.\n\n";
     }
-    private static String world() {
+    static String world() {
         BuddyWorld.know(BuddyBoard.CLOTHES, BuddyBoard.PLAYS);
         return BuddyWorld.words(new JSONObject(), System.currentTimeMillis());
     }
-    private static String persona() { return BuddyMind.persona("퍼레", BuddyMind.TITLE); }
+    static String persona() { return BuddyMind.persona("퍼레", BuddyMind.TITLE); }
 
     /** The voice talk's turn (BuddyTalk.reply with no talk before it): tools streamed, the thing to do read back, a retry with one required when it only promised. */
     private static Answer voice(BuddyCheck.Scenario s, String key, String model) throws Exception {
@@ -206,14 +206,14 @@ public final class BuddyEval {
         return new Answer(act, text.replaceAll("(?m)^\\s*할\\s*일\\s*[:：].*$", "").strip(), text.isEmpty() ? "빈 답" : null, ms(begun, end), first[0] == 0 ? 0 : ms(begun, first[0]));
     }
     /** The written talk's request: NIM's as the app sends it, or the same turns to Gemini (its thinking kept low). */
-    private static JSONObject request(String model, String instructions, JSONArray messages) throws Exception {
+    static JSONObject request(String model, String instructions, JSONArray messages) throws Exception {
         if (!gemini) return dev.jun.gyeot.core.NimProtocol.request(model, instructions, messages, null);
         return ChatStream.body(model, instructions, messages, null, 0.7, null, null).put("reasoning_effort", "low");
     }
     private static long ms(long from, long to) { return Math.max(1, (to - from) / 1_000_000); }
 
     /** One streamed request to NIM; 429 and 502 waited out twice, as the app's NIM client does once (its Retry-After, else a few seconds). */
-    private static ChatStream.Turn send(String key, JSONObject body, java.util.function.Consumer<String> onText) throws Exception {
+    static ChatStream.Turn send(String key, JSONObject body, java.util.function.Consumer<String> onText) throws Exception {
         for (int attempt = 0; ; attempt++) {
             if (gemini && !body.has("reasoning_effort")) body.put("reasoning_effort", "low");
             HttpURLConnection c = (HttpURLConnection) URI.create(gemini ? GEMINI : NIM).toURL().openConnection();

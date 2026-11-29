@@ -304,7 +304,7 @@ public final class HtmlWallpaper extends WallpaperService {
             try {
                 switch (path) {
                     case "/", "/index.html": return html(index());
-                    case "/board.css", "/board.js", "/talk.js": return asset(HtmlWallpaper.this, path);
+                    case "/board.css", "/board.js", "/talk.js", "/life.js": return asset(HtmlWallpaper.this, path);
                     case "/photo.jpg": { File f = photo(HtmlWallpaper.this); return f.isFile() ? new WebResourceResponse("image/jpeg", null, new FileInputStream(f)) : missing(); }
                     case "/mascot.png": { File f = mascot(HtmlWallpaper.this); return f.isFile() ? new WebResourceResponse("image/png", null, new FileInputStream(f)) : missing(); }
                     default: return path.startsWith("/appicon/") ? appIcon(HtmlWallpaper.this, path) : missing();
@@ -452,6 +452,10 @@ public final class HtmlWallpaper extends WallpaperService {
         if (!locked) try { Jsons.put(out, "recent", new JSONArray(c.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).getString("recentLabels", "[]"))); } catch (Exception ignored) {}
         // 퍼레's home and life (a Tamagotchi on the phone): the battery, music, the network; how close it feels, the days together.
         try { Jsons.put(out, "env", BuddyTalk.env(c)); Jsons.put(out, "life", BuddyTalk.life(c)); Jsons.put(out, "title", BuddyTalk.title(c)); } catch (RuntimeException ignored) {}
+        // 상황판 for 퍼레's life there: what happened lately, its open question, and the user as tags (never their words).
+        if (!locked) try { Jsons.put(out, "board", BuddyBlackboard.forBoard(c)); } catch (RuntimeException ignored) {}
+        // 대사 공장's lines (BuddyLines), added to talk.js' pools there after its own check.
+        try { JSONArray made = BuddyLines.lines(c); if (made.length() > 0) Jsons.put(out, "lines", made); } catch (RuntimeException ignored) {}
         return out;
     }
 

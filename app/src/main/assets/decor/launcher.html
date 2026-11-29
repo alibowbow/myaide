@@ -610,6 +610,7 @@ body.liquid .bubble{right:4px;bottom:auto;top:calc(100% - 4px);border-radius:18p
 <div class="aurora-bg"><i></i><i></i><i></i></div>
 
 <script>/*GYEOT*/</script>
+<script src="/life.js"></script>
 <script src="/talk.js"></script>
 <script src="/board.js"></script>
 <div id="pages">
@@ -1726,6 +1727,7 @@ window.boardRoutineHeard = (key, what) => { if (B) B.routine(key, what); };
 // is asked every quarter minute while the home screen is seen, so a charger or a song is noticed soon.
 window.boardCare = kind => { if (B && B.care) B.care(kind); };
 window.boardLived = (kind, key, joy, why) => { if (B) B.lived(kind, key, joy, why); };
+window.boardNeeds = (needs, mood) => { if (B) B.needs(needs, mood); };
 window.boardMemory = () => { if (B) B.settings("memory"); };
 // 퍼레's voice talk (held 퍼레): the app listens, answers and speaks in 퍼레's Typecast voice (BuddyVoice); seed: the typed talk
 // it goes on from (JSON [[role, text] …]), none when 퍼레 itself was held.
