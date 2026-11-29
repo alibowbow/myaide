@@ -795,15 +795,16 @@
   }
   const blur = document.querySelector('#armBlur feGaussianBlur');
   frameFns.add(() => {
-    // (the cassette moves the hidden arm at once: no stylus lands there)
-    if (L.tape && L.tape.on) { lastLift = L.arm.lift; up = lastLift > 0.3; return; }
     const l = L.arm.lift;
+    // the CSS deck's arm shadow: farther (the piece's own) and softer the higher the arm (kept with the arm while the cassette
+    // moves it, so the turntable shown again has the shadow of where its arm is)
+    if (blur && Math.abs(l - blurAt) > 0.02) { blurAt = l; blur.setAttribute('stdDeviation', (5 + l * 6).toFixed(1)); }
+    // (the cassette moves the hidden arm at once: no stylus lands there)
+    if (L.tape && L.tape.on) { lastLift = l; up = l > 0.3; return; }
     if (l === lastLift) return;
     if (l > 0.3) up = true;
     else if (l === 0 && up) { up = false; if (stylusR(L.arm.angle) <= 300) needleDown(); }   // down from up: on the record, it lands
     lastLift = l;
-    // the CSS deck's arm shadow: farther (the piece's own) and softer the higher the arm
-    if (blur && Math.abs(l - blurAt) > 0.02) { blurAt = l; blur.setAttribute('stdDeviation', (5 + l * 6).toFixed(1)); }
   });
 
   // The gaps between the tracks (the CSS deck; the 3D deck has them in its vinyl): lighter, smoother lands where each track starts.

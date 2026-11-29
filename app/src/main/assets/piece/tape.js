@@ -61,10 +61,13 @@
     window: [216, 200, 368, 122],
     label: [116, 80, 568, 316],
     head: [370, 466, 60, 22], capstan: [600, 478, 5], pinch: [626, 476, 12],   // (inside the well: the 3D deck draws the roller over its bake)
-    counter: [776, 58, 176, 66], reset: [936, 144, 11],
-    display: [772, 166, 184, 152],
-    leds: { play: [796, 344], pause: [874, 344] },
-    pen: [[820, 392], [946, 708], 34],
+    pinchIn: [-10, -6.5],                                // the roller's travel onto the capstan while the tape plays (12 units)
+    counter: [764, 58, 196, 66], reset: [940, 144, 11],
+    display: [764, 166, 196, 152],                       // (as wide as the column takes: its words at a size a phone reads)
+    leds: { play: [796, 344], pause: [884, 344] },
+    // a hexagonal pencil (the one every tape was wound back with), worn down to a stub: its point, its eraser's end, its width
+    // (7 mm across, 56 mm long: a real pencil's width; a whole one would not fit the plate)
+    pen: [[786, 418], [950, 728], 44],
     nameplate: [600, 753, 300, 22],
     keys: [['rew', 56], ['play', 197], ['ff', 338], ['stop', 479], ['pause', 620]].map(([k, x]) => ({ k, x, z: 560, w: 124, d: 140 }))
   };
@@ -123,7 +126,8 @@
   const keysOf = m => m === 'play' ? ['play'] : m === 'pause' ? ['play', 'pause'] : m === 'rew' ? ['rew'] : m === 'ff' ? ['ff']
     : m === 'search' ? (wind && wind.play ? ['play'] : []).concat(wind && wind.dir < 0 ? 'rew' : 'ff') : [];
   const WORDS = { play: '▶ 재생', pause: '❚❚ 일시 정지', stop: '■ 정지', rew: '◀◀ 되감기', ff: '▶▶ 빨리 감기', end: '테이프 끝', open: '⏏ 열림' };
-  const wordOf = m => m === 'search' ? (wind && wind.dir < 0 ? '◀◀ 앞 곡 찾기' : '▶▶ 다음 곡 찾기') : WORDS[m];
+  // (a search: the deck's music search, its way shown by the arrows; short enough for the window on the narrowest cover)
+  const wordOf = m => m === 'search' ? (wind && wind.dir < 0 ? '◀◀ 곡 찾기' : '▶▶ 곡 찾기') : WORDS[m];
   const uNow = () => { const A = album(); return A.total > 0 ? clamp(L.albumPos() / A.total, 0, 1) : 0; };
   const counterRaw = () => math.counter(uNow(), album().total);
   const counterNow = () => (((counterRaw() - zero) % 1000) + 1000) % 1000;
@@ -263,7 +267,7 @@
   function startWind(dir, then) {
     if (wind) endWind();
     const A = album();
-    wind = { kind: dir < 0 ? 'rew' : 'ff', dir, to: dir < 0 ? 0 : A.total, x: L.albumPos(), t: 0, v: 0, then };
+    wind = { kind: dir < 0 ? 'rew' : 'ff', dir, to: dir < 0 ? 0 : A.total, x: L.albumPos(), t: 0, v: 0, then, face: faceKey(), k0: L.trackIdx, at: L.albumPos() };
     whir(true);
   }
   /** A search: to the start of track k of this face, then on from there (playing if it was). */
@@ -278,9 +282,12 @@
     if (wind) endWind();
     const x = L.albumPos(), play = !!(L.playing || landing);
     let done; const p = new Promise(r => { done = r; });
-    wind = { kind: 'search', dir, k, x, from: x, to, t: 0, dur: math.searchTime(to - x), play, go, done, p };
+    wind = { kind: 'search', dir, k, x, from: x, to, t: 0, dur: math.searchTime(to - x), play, go, done, p, face: faceKey(), k0: L.trackIdx, at: x };
     whir(true);
-    if (L.playing) L.pause();                          // (at once on the cassette; the hidden turntable's arm hovers)
+    if (L.playing) {
+      L.pause();                                       // (at once on the cassette; the hidden turntable's arm hovers)
+      wind.x = wind.from = wind.at = L.albumPos();     // (the place the pause left: the search's own, from there)
+    }
     return p;
   }
   /** A wind ended where it is (stop, the turntable chosen): no landing, no clunk. */
@@ -290,26 +297,35 @@
     if (w.done) w.done();
     return w;
   }
+  /**
+   * Whether something else moved the transport since the wind's last step: another record or side, a row picked in the list,
+   * the progress line dragged, a record's sleeve (then the wind ends there, never laying its old place over the new one).
+   */
+  const movedElsewhere = w => faceKey() !== w.face || L.trackIdx !== w.k0 || Math.abs(L.albumPos() - w.at) > 0.25;
+  /** A step applied: where the wind left the transport (to tell another's move from its own next time). */
+  const applied = (w, x) => { apply(x); w.k0 = L.trackIdx; w.at = L.albumPos(); };
   function windStep(dt) {
     const w = wind, A = album();
     if (!w) return;
     if (w.kind === 'search') {
       if (L.playing && !landing) { endWind(); return; }          // played from elsewhere (the bar): on from where it is
+      if (movedElsewhere(w)) { endWind(); return; }               // (a pick, another record: theirs, not the search's)
       w.t += dt;
       const u = Math.min(1, w.t / w.dur);
       w.x = w.from + (w.to - w.from) * ease(u);
-      apply(w.x); whirAt(0.6 * Math.sin(Math.PI * u) + 0.2);
+      applied(w, w.x); whirAt(0.6 * Math.sin(Math.PI * u) + 0.2);
       if (u >= 1) land(w);
       return;
     }
-    if (L.playing) { endWind(); return; }
+    // (anyone else's move ends a plain wind where it is: ▶ from the bar, a pick, another record, a drag)
+    if (L.playing || L.busy || movedElsewhere(w)) { endWind(); return; }
     const W = math.windRate(A.total), d = Math.abs(w.to - w.x);
     w.t += dt;
     w.v = W * Math.min(1, 0.08 + w.t / 0.6) * clamp(d / (0.02 * A.total), 0.12, 1);
     whirAt(w.v / W);
     const step = w.v * dt;
-    if (step >= d) { w.x = w.to; apply(w.x); arrive(w); return; }
-    w.x += w.dir * step; apply(w.x);
+    if (step >= d) { w.x = w.to; applied(w, w.x); arrive(w); return; }
+    w.x += w.dir * step; applied(w, w.x);
   }
   /** A search landed: the track (the piece's own skip when it came from one), a breath before a record's song, playing. */
   async function land(w) {
@@ -400,26 +416,37 @@
       }
       case 'reset': zero = counterRaw(); sound('tick'); dirty = true; return;
       case 'door': if (door.open) { sound('door'); await shut(); } else if (!running()) { sound('door'); eject(); } return;
+      // (the notification's and the focus's: decided once the piece is idle, as the turntable's are, so a call's pause is not
+      // lost to a tape being swapped or turned over, or to ▶'s moment before the sound)
+      case 'cmd:play': case 'cmd:pause': case 'cmd:stop': case 'cmd:toggle': {
+        await K.idle(3000);
+        let c = k.slice(4);
+        const searching = !!(wind && wind.kind === 'search' && wind.play) || landing;
+        if (c === 'toggle') c = L.playing || searching ? 'pause' : 'play';
+        if (c === 'play') { if (!L.playing && !searching) await act('play', true); return; }
+        if (c === 'pause') { if (L.playing) await act('pause', true); return; }
+        if (running()) await act('stop', true);
+        return;
+      }
       default: return;
     }
   }
   /** The media notification's buttons and the audio focus (vinyl.js command): the same keys, never the door. */
   async function command(c) {
-    const searching = !!(wind && wind.kind === 'search' && wind.play) || landing;
-    if (c === 'toggle') c = L.playing || searching ? 'pause' : 'play';
-    if (c === 'play') { if (!L.playing && !searching) await press('play', true); return; }
-    if (c === 'pause') {
-      if (wind && wind.kind === 'search') { const w = endWind(); try { if (w.go) await w.go(w.k); else { L.setTrack(w.k); L.refreshTrackUI(); } } catch (e) {} return; }
-      if (L.playing) await press('pause', true);
+    // a search between songs (the piece not busy, nothing queued to wait for): ❚❚ lands it where it was going, not playing
+    if (wind && wind.kind === 'search' && (c === 'pause' || (c === 'toggle' && wind.play))) {
+      const w = endWind(); try { if (w.go) await w.go(w.k); else { L.setTrack(w.k); L.refreshTrackUI(); } } catch (e) {}
       return;
     }
-    if (c === 'stop') { if (running()) { await press('stop', true); } }
+    if (c === 'play' || c === 'pause' || c === 'stop' || c === 'toggle') await press('cmd:' + c, true);
   }
 
   /** The end of a face (the piece's endOfSide, H26): 내 음악's next side turned or swapped in; else the tape's end. */
   function sideEnd() {
-    if (K.nextSide()) return true;
+    // (▶ on a face already at its end, from the keys, the bar or the notification alike: this face from its start again;
+    // only a face that has just played to its end goes on to the next side)
     const again = !!endAt && endAt === faceKey();
+    if (!again && K.nextSide()) return true;
     L.tape.end();
     if (again) { startWind(-1, 'play'); K.say('되감고 재생', 2200); }    // (▶ at the end: from the start again)
     else { key('clunk'); K.say('테이프 끝', 2200); }
@@ -452,14 +479,18 @@
     const [[ax, az], [bx, bz], pw2] = LAY.pen, ang = Math.atan2(bz - az, bx - ax) * 180 / Math.PI, len = Math.hypot(bx - ax, bz - az);
     return '<svg class="gy-tbody" viewBox="0 0 1000 780" preserveAspectRatio="none" aria-hidden="true"><defs>'
       + '<clipPath id="gyT-clip"><rect width="1000" height="780" rx="28"/></clipPath>'
-      + '<linearGradient id="gyT-alu" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#e3e4e2"/><stop offset=".45" stop-color="#c3c6c9"/><stop offset="1" stop-color="#979ca2"/></linearGradient>'
+      + '<linearGradient id="gyT-alu" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#d2cbbe"/><stop offset=".45" stop-color="#b4ac9e"/><stop offset="1" stop-color="#8b8477"/></linearGradient>'
       + '<linearGradient id="gyT-lamp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd9a8" stop-opacity=".26"/><stop offset=".45" stop-color="#ffd9a8" stop-opacity="0"/><stop offset=".75" stop-color="#000" stop-opacity=".06"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>'
       + '<pattern id="gyT-brush" width="9" height="3" patternUnits="userSpaceOnUse"><rect width="9" height="1" fill="#fff" opacity=".16"/><rect y="2" width="5" height=".6" fill="#000" opacity=".05"/></pattern>'
       + '<linearGradient id="gyT-well" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0908"/><stop offset=".12" stop-color="#171312"/><stop offset=".9" stop-color="#1a1615"/><stop offset="1" stop-color="#262120"/></linearGradient>'
       + '<linearGradient id="gyT-chrome" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f5f6"/><stop offset=".5" stop-color="#a9aeb4"/><stop offset="1" stop-color="#e1e3e6"/></linearGradient>'
       + '<linearGradient id="gyT-brass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8a6d12"/><stop offset=".3" stop-color="#f0d77e"/><stop offset=".55" stop-color="#c9a227"/><stop offset="1" stop-color="#7d620f"/></linearGradient>'
       + '<radialGradient id="gyT-amber" cx=".5" cy=".55" r=".75"><stop offset="0" stop-color="#4a2706"/><stop offset=".7" stop-color="#241104"/><stop offset="1" stop-color="#120802"/></radialGradient>'
-      + '<linearGradient id="gyT-pen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".3" stop-color="#f4f2ec"/><stop offset=".34" stop-color="#dcd9d1"/><stop offset=".66" stop-color="#e9e6df"/><stop offset=".7" stop-color="#c9c5bc"/><stop offset="1" stop-color="#aaa59b"/></linearGradient>'
+      // (the pencil across its width: a side face, the top face catching the lamp, the other side face; its wood, its ferrule, its eraser)
+      + '<linearGradient id="gyT-pen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9c7012"/><stop offset=".3" stop-color="#c7951d"/><stop offset=".31" stop-color="#eab941"/><stop offset=".67" stop-color="#d9a62c"/><stop offset=".68" stop-color="#b17f17"/><stop offset="1" stop-color="#7f5a0d"/></linearGradient>'
+      + '<linearGradient id="gyT-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b48c5c"/><stop offset=".4" stop-color="#e2c394"/><stop offset="1" stop-color="#a27d50"/></linearGradient>'
+      + '<linearGradient id="gyT-ferrule" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f8a78"/><stop offset=".35" stop-color="#f1ecdc"/><stop offset=".6" stop-color="#c6bea4"/><stop offset="1" stop-color="#7a7461"/></linearGradient>'
+      + '<linearGradient id="gyT-eraser" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b56b60"/><stop offset=".4" stop-color="#e39a8c"/><stop offset="1" stop-color="#a35d53"/></linearGradient>'
       + '</defs><g clip-path="url(#gyT-clip)">'
       + '<rect width="1000" height="780" fill="#5c3d2e"/>'
       + '<image href="/__gyeot/addon/walnut-col.jpg" x="-12" y="-10" width="1030" height="804" preserveAspectRatio="xMidYMid slice"/>'
@@ -480,12 +511,13 @@
       // the keys' slot
       + '<rect x="48" y="550" width="704" height="160" rx="10" fill="#191a1c"/><rect x="48" y="550" width="704" height="160" rx="10" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/>'
       // printing: black enamel, small caps
-      + '<g font-family="Palatino Linotype, P052, Georgia, serif" fill="#1b1c1f" font-size="15" letter-spacing="2.6">'
+      // (the legends a phone can read: 18 units is 7 px on a 412 px screen)
+      + '<g font-family="Palatino Linotype, P052, Georgia, serif" fill="#1b1c1f" font-size="16" letter-spacing="2.4">'
       + '<text x="60" y="530">STEREO CASSETTE DECK</text><text x="744" y="530" text-anchor="end">AUTO STOP · 4.76 cm/s</text>'
-      + '<text x="' + cx + '" y="' + (cz - 8) + '" font-size="12.5" letter-spacing="2">TAPE COUNTER</text>'
-      + '<text x="' + (LAY.reset[0] - 18) + '" y="' + (LAY.reset[1] + 5) + '" font-size="11.5" letter-spacing="1.6" text-anchor="end">RESET</text>'
-      + '<text x="' + (LAY.leds.play[0] + 14) + '" y="' + (LAY.leds.play[1] + 5) + '" font-size="12.5" letter-spacing="1.6">PLAY</text>'
-      + '<text x="' + (LAY.leds.pause[0] + 14) + '" y="' + (LAY.leds.pause[1] + 5) + '" font-size="12.5" letter-spacing="1.6">PAUSE</text></g>'
+      + '<text x="' + cx + '" y="' + (cz - 9) + '" font-size="18" letter-spacing="1.8">TAPE COUNTER</text>'
+      + '<text x="' + (LAY.reset[0] - 17) + '" y="' + (LAY.reset[1] + 6) + '" font-size="18" letter-spacing="1.4" text-anchor="end">RESET</text>'
+      + '<text x="' + (LAY.leds.play[0] + 14) + '" y="' + (LAY.leds.play[1] + 6) + '" font-size="18" letter-spacing="1.4">PLAY</text>'
+      + '<text x="' + (LAY.leds.pause[0] + 14) + '" y="' + (LAY.leds.pause[1] + 6) + '" font-size="18" letter-spacing="1.4">PAUSE</text></g>'
       // the counter's bezel and the amber window's
       + '<rect x="' + (cx - 3) + '" y="' + (cz - 3) + '" width="' + (cw + 6) + '" height="' + (cd + 6) + '" rx="9" fill="url(#gyT-chrome)"/>'
       + '<rect x="' + cx + '" y="' + cz + '" width="' + cw + '" height="' + cd + '" rx="6" fill="#0d0d0e"/>'
@@ -494,18 +526,30 @@
       + '<rect x="' + dx + '" y="' + dz + '" width="' + dw + '" height="' + dd + '" rx="7" fill="url(#gyT-amber)"/>'
       + '<path d="' + rr(dx + 4, dz + 4, dw - 8, 26, 6) + '" fill="#fff" opacity=".06"/>'
       + '<circle cx="' + LAY.leds.play[0] + '" cy="' + LAY.leds.play[1] + '" r="9" fill="url(#gyT-chrome)"/><circle cx="' + LAY.leds.pause[0] + '" cy="' + LAY.leds.pause[1] + '" r="9" fill="url(#gyT-chrome)"/>'
-      // a white ballpoint left on the plate (the pen every tape was wound back with)
-      + '<g transform="translate(' + ax + ' ' + az + ') rotate(' + ang.toFixed(2) + ')">'
-      + '<rect x="6" y="' + (-pw2 / 2 + 7) + '" width="' + len + '" height="' + pw2 + '" rx="6" fill="#000" opacity=".22"/>'
-      + '<path d="M0 0L' + (len * 0.08) + ' ' + (-pw2 / 2) + 'H' + (len * 0.86) + 'V' + (pw2 / 2) + 'H' + (len * 0.08) + 'Z" fill="url(#gyT-pen)" stroke="#9b968c" stroke-width=".8"/>'
-      + '<rect x="' + (len * 0.84) + '" y="' + (-pw2 / 2 - 1) + '" width="' + (len * 0.16) + '" height="' + (pw2 + 2) + '" rx="5" fill="#1c1c1f"/>'
-      + '<rect x="' + (len * 0.86) + '" y="' + (-pw2 / 2 - 3) + '" width="' + (len * 0.11) + '" height="6" rx="3" fill="#2b2b30"/>'
-      + '<circle cx="1.5" cy="0" r="2.4" fill="#6f7277"/></g>'
+      // a hexagonal pencil left on the plate, worn down (the one every tape was wound back with)
+      + pencilSvg(ax, az, ang, len, pw2)
       // the nameplate on the lip
       + '<g transform="translate(' + LAY.nameplate[0] + ' ' + LAY.nameplate[1] + ')"><rect width="' + LAY.nameplate[2] + '" height="' + LAY.nameplate[3] + '" rx="3" fill="url(#gyT-brass)" stroke="#5a4508"/>'
       + '<text x="' + (LAY.nameplate[2] / 2) + '" y="15.5" text-anchor="middle" font-family="Didot, Bodoni 72, Palatino Linotype, P052, Georgia, serif" font-size="11.5" letter-spacing="2.6" fill="#3b2c06">HI-FI WALNUT · C-7 STEREO</text></g>'
       + '<g fill="#fff">' + dust + '</g>'
       + '</g></svg>';
+  }
+  /** The pencil, its point at (x, z) and lying at ang degrees: graphite, the sharpened wood, the painted hexagon, the ferrule, the eraser. */
+  function pencilSvg(x, z, ang, P, D) {
+    const h = D / 2, x0 = P * 0.2, x1 = P * 0.82, x2 = P * 0.9, n = v => v.toFixed(1);
+    // (where the cone cut the paint: scalloped, the faces' middles reaching further toward the point than their edges)
+    const edge = 'M' + n(x0 + 7) + ' ' + n(-h) + 'Q' + n(x0 - 4) + ' ' + n(-0.62 * h) + ' ' + n(x0 + 5) + ' ' + n(-0.31 * h) + 'Q' + n(x0 - 7) + ' 0 ' + n(x0 + 5) + ' ' + n(0.31 * h)
+      + 'Q' + n(x0 - 4) + ' ' + n(0.62 * h) + ' ' + n(x0 + 7) + ' ' + n(h);
+    return '<g transform="translate(' + x + ' ' + z + ') rotate(' + ang.toFixed(2) + ')">'
+      + '<path d="M8 9L' + n(x0 + 8) + ' ' + n(9 - h) + 'H' + n(P - h + 8) + 'A' + n(h) + ' ' + n(h) + ' 0 0 1 ' + n(P - h + 8) + ' ' + n(9 + h) + 'H' + n(x0 + 8) + 'Z" fill="#000" opacity=".24"/>'
+      + '<path d="M' + n(P * 0.05) + ' ' + n(-0.3 * h) + 'L' + n(x0 + 6) + ' ' + n(-h) + 'V' + n(h) + 'L' + n(P * 0.05) + ' ' + n(0.3 * h) + 'Z" fill="url(#gyT-wood)"/>'
+      + '<path d="M0 0L' + n(P * 0.05) + ' ' + n(-0.3 * h) + 'V' + n(0.3 * h) + 'Z" fill="#2a2a2e"/><path d="M1.5 -.6L' + n(P * 0.045) + ' ' + n(-0.2 * h) + '" stroke="#8a8c92" stroke-width="1"/>'
+      + '<path d="' + edge + 'L' + n(x1) + ' ' + n(h) + 'V' + n(-h) + 'Z" fill="url(#gyT-pen)"/>'
+      + '<path d="M' + n(x0 + 20) + ' ' + n(-0.31 * h) + 'H' + n(x1) + 'M' + n(x0 + 20) + ' ' + n(0.31 * h) + 'H' + n(x1) + '" stroke="#000" stroke-opacity=".12" stroke-width="1"/>'
+      + '<rect x="' + n(x1) + '" y="' + n(-h - 1) + '" width="' + n(x2 - x1) + '" height="' + n(D + 2) + '" fill="url(#gyT-ferrule)"/>'
+      + '<path d="M' + n(x1 + 6) + ' ' + n(-h - 1) + 'V' + n(h + 1) + 'M' + n(x1 + 11) + ' ' + n(-h - 1) + 'V' + n(h + 1) + 'M' + n(x2 - 6) + ' ' + n(-h - 1) + 'V' + n(h + 1) + '" stroke="#6d6855" stroke-opacity=".6" stroke-width="1.2"/>'
+      + '<path d="M' + n(x2) + ' ' + n(-0.94 * h) + 'H' + n(P - h * 0.55) + 'Q' + n(P) + ' ' + n(-0.94 * h) + ' ' + n(P) + ' 0Q' + n(P) + ' ' + n(0.94 * h) + ' ' + n(P - h * 0.55) + ' ' + n(0.94 * h) + 'H' + n(x2) + 'Z" fill="url(#gyT-eraser)"/>'
+      + '</g>';
   }
   /** Through the cassette's window: the two packs of tape and the white hubs (they turn), drawn under the shell. */
   function reelsSvg() {
@@ -580,21 +624,23 @@
     return '<svg class="gy-tfront" viewBox="0 0 1000 780" preserveAspectRatio="none" aria-hidden="true">'
       + '<rect x="' + hx + '" y="' + hz + '" width="' + hw + '" height="' + hd + '" rx="5" fill="url(#gyT-chrome)" stroke="#5b5f66"/><rect x="' + (hx + 24) + '" y="' + hz + '" width="12" height="5" fill="#3c4046"/>'
       + '<circle cx="' + cx + '" cy="' + cz + '" r="' + (cr + 2) + '" fill="url(#gyT-chrome)" stroke="#5b5f66"/>'
-      + '<g id="gyTpinch"><circle cx="' + qx + '" cy="' + qz + '" r="' + qr + '" fill="#141414" stroke="#3b3b3e" stroke-width="1.5"/><circle cx="' + (qx - 4) + '" cy="' + (qz - 5) + '" r="5" fill="#fff" opacity=".12"/></g>'
+      // (the roller on its satin arm, so the black rubber shows against metal, not the well's black)
+      + '<g id="gyTpinch"><rect x="' + (qx - 3) + '" y="' + (qz - 7) + '" width="40" height="14" rx="7" fill="url(#gyT-chrome)" stroke="#5b5f66" stroke-width="1"/>'
+      + '<circle cx="' + qx + '" cy="' + qz + '" r="' + (qr + 3.5) + '" fill="url(#gyT-chrome)" stroke="#5b5f66" stroke-width="1"/>'
+      + '<circle cx="' + qx + '" cy="' + qz + '" r="' + qr + '" fill="#141414" stroke="#3b3b3e" stroke-width="1.5"/><circle cx="' + (qx - 4) + '" cy="' + (qz - 5) + '" r="5" fill="#fff" opacity=".12"/></g>'
       + '</svg>';
   }
   /** The smoked acrylic door over the well, hinged at its back: a crisp reflection of the room across it, a little dust. */
   function doorSvg() {
     const [x, z, w, d] = LAY.door, r = seeded(5153);
     let dust = ''; for (let i = 0; i < 22; i++) dust += '<circle cx="' + (x + 12 + r() * (w - 24)).toFixed(1) + '" cy="' + (z + 10 + r() * (d - 60)).toFixed(1) + '" r="' + (0.7 + r() * 1.1).toFixed(2) + '" opacity="' + (0.18 + r() * 0.3).toFixed(2) + '"/>';
-    const cut = 'M' + (x + 300) + ' ' + (z + d) + 'V' + (z + d - 30) + 'H' + (x + 600) + 'V' + (z + d) + 'Z';
     return '<svg viewBox="0 0 1000 780" preserveAspectRatio="none" aria-hidden="true"><defs>'
       + '<linearGradient id="gyT-smoke" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1d14" stop-opacity=".42"/><stop offset="1" stop-color="#1b120c" stop-opacity=".3"/></linearGradient>'
       + '<linearGradient id="gyT-panel" x1="0" y1="0" x2="1" y2=".3"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".18" stop-color="#fff" stop-opacity="0"/><stop offset=".2" stop-color="#fff" stop-opacity=".13"/>'
       + '<stop offset=".31" stop-color="#fff" stop-opacity=".13"/><stop offset=".315" stop-color="#fff" stop-opacity=".02"/><stop offset=".335" stop-color="#fff" stop-opacity=".02"/><stop offset=".34" stop-color="#fff" stop-opacity=".12"/><stop offset=".46" stop-color="#fff" stop-opacity=".1"/><stop offset=".47" stop-color="#fff" stop-opacity="0"/></linearGradient>'
-      + '</defs><path fill-rule="evenodd" d="' + rr(x, z, w, d, 11) + cut + '" fill="url(#gyT-smoke)"/>'
-      + '<path fill-rule="evenodd" d="' + rr(x, z, w, d, 11) + cut + '" fill="url(#gyT-panel)"/>'
-      + '<path fill-rule="evenodd" d="' + rr(x, z, w, d, 11) + cut + '" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="2"/>'
+      + '</defs><path d="' + rr(x, z, w, d, 11) + '" fill="url(#gyT-smoke)"/>'
+      + '<path d="' + rr(x, z, w, d, 11) + '" fill="url(#gyT-panel)"/>'
+      + '<path d="' + rr(x, z, w, d, 11) + '" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="2"/>'
       + '<rect x="' + (x + 24) + '" y="' + (z + 4) + '" width="' + (w - 48) + '" height="3" rx="1.5" fill="#fff" opacity=".28"/>'
       + '<ellipse cx="' + (x + w - 120) + '" cy="' + (z + d - 70) + '" rx="22" ry="15" fill="#fff" opacity=".035"/>'
       + '<g fill="#fff">' + dust + '</g></svg>';
@@ -657,9 +703,11 @@
     inkKey = lab.key;
     const [lx, lz, lw] = LAY.label, [, wz, , wd] = LAY.window, r = seeded([...lab.key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
     const font = "'Nanum Pen Script','Gamja Flower','Segoe Print','Bradley Hand','Comic Sans MS',cursive";
+    // (each letter a little off its line in a hand's script; a letter in the phone's own print, 한글 here, kept on it: its
+    // print shaken letter by letter reads as a jitter, not as a hand; the whole line still askew)
     const line = (text, x, z, f, w) => {
-      const t = fit(text, f, w), tilt = (r() * 1.2 - 0.6).toFixed(2), dys = []; let acc = 0;
-      for (const ch of t) { const v = (r() * 2 - 1) * 1.2 - acc * 0.5; acc += v; dys.push(v.toFixed(2)); }
+      const t = fit(text, f, w), tilt = (r() * 1.2 - 0.6).toFixed(2), dys = []; let acc = 0, at = 0;
+      for (const ch of t) { const v = (r() * 2 - 1) * 1.2 - acc * 0.5; acc += v; const to = wide(ch) ? 0 : +acc.toFixed(2); dys.push((to - at).toFixed(2)); at = to; }
       const one = (ox, oz, o) => '<text x="' + (x + ox) + '" y="' + (z + oz) + '" dy="' + dys.join(' ') + '" font-size="' + f + '" opacity="' + o + '">' + esc(t) + '</text>';
       return '<g transform="rotate(' + tilt + ' ' + x + ' ' + z + ')">' + one(0, 0, 1) + one(0.8, 0.5, 0.5) + '</g>';
     };
@@ -702,7 +750,17 @@
   const sameTape = (a, b) => Math.floor(a / 2) === Math.floor(b / 2);
   /** The piece's record flight (changeAlbum, turnOver) on the cassette: out (up and away, or up and turning over), then in. */
   window.__gyTapeAnim = ph => {
-    if (!seen() || !el.cas || !K.framing()) { if (ph === 'in') inkFor(label()); return null; }
+    if (!seen() || !el.cas || !K.framing()) {
+      // (at once: out of sight, or a frame long in coming. An 'in' at once is home at once: the 'out' before it, seen, had
+      // lifted the cassette and opened the door; left so, the deck would stand open with its new tape)
+      if (ph === 'in') {
+        inkFor(label());
+        if (outAnim) { try { outAnim.cancel(); } catch (e) {} outAnim = null; }
+        if (phase) { phase = ''; dirty = true; }
+        if (door.open) setDoor(false, false);
+      }
+      return null;
+    }
     const flip = ph === 'out' ? (mine() && K.turning >= 0 && K.turning !== MINE.side && sameTape(MINE.side, K.turning)) : outKind === 'flip';
     anims.push(ph + ':' + (flip ? 'flip' : 'swap')); if (anims.length > 40) anims.shift();
     phase = ph + ':' + (flip ? 'flip' : 'swap'); dirty = true;
@@ -715,12 +773,12 @@
       setDoor(true, true);
       if (reduce) { frames = [{ opacity: 1 }, { opacity: 0 }]; ms = 250; }
       else if (flip) { frames = [{ transform: base }, { transform: PERS + 'translateX(0) translateY(-1%) scale(1.045) rotateX(0deg)', offset: 0.35 }, { transform: PERS + 'translateX(0) translateY(-1%) scale(1.045) rotateX(90deg)' }]; ms = 500; }
-      else { frames = [{ transform: base, opacity: 1 }, { transform: PERS + 'translateX(0) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 1, offset: 0.3 }, { transform: PERS + 'translateX(62%) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 0 }]; ms = 450; }
+      else { frames = [{ transform: base, opacity: 1 }, { transform: PERS + 'translateX(0) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 1, offset: 0.3 }, { transform: PERS + 'translateX(-62%) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 0 }]; ms = 450; }
     } else {
       inkFor(label());
       if (reduce) { frames = [{ opacity: 0 }, { opacity: 1 }]; ms = 250; }
       else if (outKind === 'flip') { frames = [{ transform: PERS + 'translateX(0) translateY(-1%) scale(1.045) rotateX(-90deg)' }, { transform: PERS + 'translateX(0) translateY(-1%) scale(1.045) rotateX(0deg)', offset: 0.65 }, { transform: base }]; ms = 500; }
-      else { frames = [{ transform: PERS + 'translateX(62%) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 0 }, { transform: PERS + 'translateX(0) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 1, offset: 0.7 }, { transform: base, opacity: 1 }]; ms = 550; }
+      else { frames = [{ transform: PERS + 'translateX(-62%) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 0 }, { transform: PERS + 'translateX(0) translateY(-1%) scale(1.04) rotateX(0deg)', opacity: 1, offset: 0.7 }, { transform: base, opacity: 1 }]; ms = 550; }
     }
     return new Promise(res => {
       pending.push(res);
@@ -740,7 +798,7 @@
   };
 
   /* ── each frame: the state, then (seen) the drawing ── */
-  let lastMode = 'stop', dirty = true, lastDraw = 0, draws = 0, angKey = '', lastX = 0;
+  let lastMode = 'stop', dirty = true, lastDraw = 0, draws = 0, angKey = '', lastX = 0, shownK = -1;
   const ang = { l: 0, r: 0, sl: 0, sr: 0 };
   const shown = {};
   function step(dt) {
@@ -752,11 +810,14 @@
     if (m !== lastMode) { lastMode = m; dirty = true; }
   }
   const put = (node, attr, v) => { if (node && node.getAttribute(attr) !== v) { node.setAttribute(attr, v); return 1; } return 0; };
+  /** A word of the amber window a little smaller where the phone's font sets it wider than the glass (looked at only when it changes). */
+  function fits(span) { span.classList.remove('gy-fit'); if (span.scrollWidth > span.clientWidth + 0.5) span.classList.add('gy-fit'); }
   function draw(force) {
     if (!built || !seen()) return;
     const now = performance.now();
     if (!force && now - lastDraw < 30) return;
     const A = album(), m = mode(), x = L.albumPos(), u = uNow(), pk = math.packs(u, A.total), fk = faceKey();
+    shownK = L.trackIdx;
     // the hubs: turned by the tape that went past them since the last picture (at most 25° a picture, so 6 teeth never read backwards)
     if (fk !== angKey) { angKey = fk; lastX = x; }
     const dl = x - lastX; lastX = x;
@@ -784,19 +845,21 @@
       // the lamps: PLAY steady, PAUSE blinking once a second
       n += put(el.ledP, 'fill', playLit ? '#ffb04a' : '#4a2a0c') + put(el.ledPg, 'opacity', playLit ? '1' : '0') + put(el.ledU, 'fill', pauseLit ? '#ffb04a' : '#4a2a0c') + put(el.ledUg, 'opacity', pauseLit ? '1' : '0');
       // the pinch roller in against the capstan while the tape plays
-      n += put(el.pinch, 'transform', playLit && m !== 'search' ? 'translate(-4 -3)' : '');
+      n += put(el.pinch, 'transform', playLit && m !== 'search' ? 'translate(' + LAY.pinchIn.join(' ') + ')' : '');
     }
     for (const k in el.keys) n += put(el.keys[k], 'aria-pressed', String(keys.includes(k)));
     // the amber window: its words when they change, the time when its second does
     const w = wordOf(m), [f, t] = lines(m);
-    if (shown.w !== w) { shown.w = w; el.w.textContent = w; n++; }
-    if (shown.f !== f) { shown.f = f; el.f.textContent = f; n++; }
-    if (shown.t !== t) { shown.t = t; el.t.textContent = t; n++; }
+    if (shown.w !== w) { shown.w = w; el.w.textContent = w; fits(el.w); n++; }
+    if (shown.f !== f) { shown.f = f; el.f.textContent = f; fits(el.f); n++; }
+    if (shown.t !== t) { shown.t = t; el.t.textContent = t; n++; }                 // (its widest, 59:59 / 59:59, fits the narrowest cover)
     if (dirty) inkFor(label());
     if (n) { draws++; lastDraw = now; }
     dirty = false;
   }
-  G.onFrame(dt => { step(dt); if (built && (dirty || wind || L.playing || lastMode === 'pause' || phase || Math.abs(ang.sl) > 0.01)) draw(false); });
+  // (drawn when anything shown changed: the place too, moved while stopped by the progress line or ←/→)
+  const moved = () => Math.abs(L.albumPos() - lastX) > 0.004 || L.trackIdx !== shownK || faceKey() !== angKey;
+  G.onFrame(dt => { step(dt); if (built && (dirty || wind || L.playing || lastMode === 'pause' || phase || Math.abs(ang.sl) > 0.01 || moved())) draw(false); });
   G.onTrack(() => { dirty = true; panelWords(); if (built && !phase) inkFor(label()); });
 
   /* ── the panel's words for the machine (the piece's own, back for the turntable) ── */

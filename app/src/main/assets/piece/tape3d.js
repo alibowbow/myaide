@@ -9,10 +9,10 @@
        over this machine lit softly, so its flat brushed plate and satin keys show they are metal (a flat plate seen from straight
        above mirrors only what is right over it); tone mapping the turntable's softened Neutral;
     ② parts that meet: the walnut case around a brushed aluminium top plate; the cassette's well cut into it (black flock, its
-       walls catching the lamp); the smoked acrylic door over the well, hinged at its back (two chrome barrels), with a notch at
-       its front where the deck's chrome head, its capstan and the black rubber pinch roller reach the tape; five piano keys
+       walls catching the lamp); the smoked acrylic door over the whole well, hinged at its back (two chrome barrels), the
+       deck's chrome head, its capstan and the black rubber pinch roller on its satin arm under it at the tape; five piano keys
        standing up through their slot, pivoting at their back; a three-drum counter in a chrome bezel; the amber display behind
-       glass; the PLAY and PAUSE lamps; a brass nameplate on the walnut lip; a white hexagonal ballpoint lying on the plate;
+       glass; the PLAY and PAUSE lamps; a brass nameplate on the walnut lip; a hexagonal pencil worn down, lying on the plate;
     ③ surfaces: the walnut scan under lacquer, the plate brushed along its length, satin aluminium keys with black enamel signs,
        the cassette's ivory shell (a little yellowed, lighter where hands wore it, its parting line, its window, five Phillips
        screws, one tarnished, the write-protect tabs broken out), its cream paper label with the face's songs in blue ballpoint
@@ -34,9 +34,12 @@
       door, the counter, a lamp): nothing while stopped, two a second while paused (the PAUSE lamp's blink), at most 30 while the
       tape moves; at most 2 device pixels per CSS pixel (fewer, then the 2D deck, when the phone cannot keep up);
     - nothing is drawn while the cassette is not seen (the turntable chosen, another tab, scrolled away, the page hidden or out of
-      the launcher's sight), and after 30 s unseen everything it holds on the GPU is let go (the context too); seen again, it is
-      made again;
-    - when it gives up (no WebGL2, too slow, an error), the 2D deck under it is the deck again, and the app hears why once (d=tape).
+      the launcher's sight), and after 30 s unseen everything it holds on the GPU is let go (the context too), on the launcher's
+      next page as well, where no frames come at all (a timer of its own looks); seen again, it is made again;
+    - when it gives up (no WebGL2, too slow, an error), the 2D deck under it is the deck again, and the app hears why once (d=tape);
+      too slow is judged only from pictures of something moving (a paused tape's lamp blinks twice a second on purpose);
+    - not yet: the 3D turntable (deck3d.js) once made keeps its own context and bakes while the cassette is chosen (it lets go
+      only when it gives up); giving it the same sleep is a step of its own, behind its own checks.
 
   The hubs turn at the speed the tape gives them (4.76 cm/s on the radius of their pack), counter-clockwise seen from above while
   it plays or winds on, clockwise while it winds back, at most 25° a picture (six teeth never read backwards; past 15° a
@@ -48,9 +51,11 @@
   that makes y = 0 fill it exactly.
 */
 const G = window.__gy, L = G && G.lp, TP = window.__gyTape, box = document.getElementById('gyTape');
-// (test: checks' handles — probe, bench, pose, off, lost — and noRender, slow, releaseMs, which only a check uses)
+// (test: checks' handles — probe, bench, pose, off, lost — and noRender, slow, releaseMs, adaptEvery, which only a check uses)
 const OPT = Object.assign({ adapt: true, fps: 30, slow: [55, 80], releaseMs: 30000 }, window.__GY_TAPE || {});
-if (!OPT.test) { delete OPT.noRender; OPT.slow = [55, 80]; OPT.releaseMs = 30000; }
+if (!OPT.test) { delete OPT.noRender; delete OPT.adaptEvery; OPT.slow = [55, 80]; OPT.releaseMs = 30000; }
+/** How many pictures in a row of moving parts before the frame times are looked at (a check makes it shorter). */
+const EVERY = OPT.adaptEvery > 0 ? Math.round(OPT.adaptEvery) : 60;
 const D2R = Math.PI / 180, CAM_H = 3000, ASSET = '/__gyeot/addon/';
 const stats = { css: null, prep: {}, frames: 0, work: [], gaps: [], pr: 0, w: 0, h: 0, calls: 0, triangles: 0, programs: 0, reported: false, releases: 0 };
 const api = window.__gyTapeDeck = { ready: false, started: false, css: null, draws: 0, bakes: 0, opt: OPT, stats: () => summary() };
@@ -59,9 +64,11 @@ export default api;
 let THREE = null, K = null;
 /** Heights (y): the walnut's top, the plate's, the cassette's top and bottom, the well's floor, the keys' tops, the door's. */
 const Y = { wood: 6, plate: 0, casTop: -6, casBot: -82, casMid: -44, floor: -88, slot: -32, key: 22, door: 6.5, drum: -5, packs: -46, hubs: -41 };
-const MOVE = { lift: 54, eject: 34, slide: 640, doorOpen: 24 };
+// (a swapped tape slides out to the left, over the walnut and away: never under the amber window's words or the keys)
+const MOVE = { lift: 54, eject: 34, slide: -640, doorOpen: 24 };
 /** How bright the ceiling over the machine is (kit3d room's o.over): enough to show the plate is metal, not so much the lamp's pool goes. */
-const OVER = OPT.test && OPT.over != null ? OPT.over : 0.32;
+// (under the turntable's own lamp in its own dim room: low, the plate a satin metal there, not a bright product shot)
+const OVER = OPT.test && OPT.over != null ? OPT.over : 0.12;
 
 function summary() {
   const s = stats, w = s.work.slice().sort((a, b) => a - b), g = s.gaps.slice().sort((a, b) => a - b);
@@ -75,11 +82,13 @@ function summary() {
 
 const SERIF = '"Iowan Old Style","Palatino Linotype",Palatino,P052,"Book Antiqua",Georgia,serif';
 const HAND = '"Nanum Pen Script","Gamja Flower","Segoe Print","Bradley Hand","Dancing Script","Comic Sans MS",cursive,"Noto Sans CJK KR","Noto Sans KR",sans-serif';
+/** Letters a phone writes in its own print, not a script (Korean, Japanese, Chinese, full width). */
+const WIDE = /[ᄀ-ᇿ　-鿿가-힯＀-￯]/;
 
 /** Brushed aluminium along x: its colour (fine streaks a shade lighter or darker) and roughness (G), one picture each. */
 function brushed(W, H, seed) {
   const [c, g] = K.canvas2d(W, H), [m, h] = K.canvas2d(W, H), rnd = K.seeded(seed);
-  g.fillStyle = '#d4d6d9'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#a49d90'; g.fillRect(0, 0, W, H);                             // (a warm satin aluminium, a shade toward champagne)
   h.fillStyle = 'rgb(0,84,255)'; h.fillRect(0, 0, W, H);                       // G roughness 0.33, B metal 1
   for (let i = 0; i < H * 1.6; i++) {
     const y = rnd() * H, x = rnd() * W * 0.6 - W * 0.2, len = W * (0.3 + rnd() * 0.9), lt = rnd() < 0.5, a = 0.02 + rnd() * 0.07;
@@ -95,15 +104,16 @@ function printLayer(W, LAY) {
   g.scale(k, k);
   const say = (t, x, y, size, ls, align) => { g.font = size + 'px ' + SERIF; g.textAlign = align || 'left'; g.textBaseline = 'alphabetic'; if ('letterSpacing' in g) g.letterSpacing = (ls || 0) + 'px'; g.fillText(t, x, y); };
   g.fillStyle = '#0e0e10';
-  say('STEREO CASSETTE DECK', 60, 532, 15, 2.6); say('AUTO STOP · 4.76 cm/s', 744, 532, 15, 2.6, 'right');
+  // (the legends at sizes a phone can read: 18 units is 7 px on a 412 px screen)
+  say('STEREO CASSETTE DECK', 60, 532, 16, 2.4); say('AUTO STOP · 4.76 cm/s', 744, 532, 16, 2.4, 'right');
   const [cx, cz] = LAY.counter;
-  say('TAPE COUNTER', cx, cz - 10, 12.5, 2);
-  say('RESET', LAY.reset[0] - 19, LAY.reset[1] + 5, 11.5, 1.6, 'right');
-  say('PLAY', LAY.leds.play[0] + 15, LAY.leds.play[1] + 5, 12.5, 1.6); say('PAUSE', LAY.leds.pause[0] + 15, LAY.leds.pause[1] + 5, 12.5, 1.6);
+  say('TAPE COUNTER', cx, cz - 10, 18, 1.8);
+  say('RESET', LAY.reset[0] - 18, LAY.reset[1] + 6, 18, 1.4, 'right');
+  say('PLAY', LAY.leds.play[0] + 15, LAY.leds.play[1] + 6, 18, 1.4); say('PAUSE', LAY.leds.pause[0] + 15, LAY.leds.pause[1] + 6, 18, 1.4);
   // thin printed rules: under the well and round the keys' slot
   g.strokeStyle = 'rgba(22,22,25,.55)'; g.lineWidth = 1.1;
   g.beginPath(); g.moveTo(60, 512); g.lineTo(744, 512); g.stroke();
-  g.beginPath(); g.moveTo(776, 400); g.lineTo(952, 400); g.stroke();
+  g.beginPath(); g.moveTo(LAY.display[0], 400); g.lineTo(LAY.display[0] + LAY.display[2], 400); g.stroke();
   return K.tex(c);
 }
 /** Soft dark where the room's light cannot reach: into the well, round the slot and the bezels, under the walnut's lip. */
@@ -130,7 +140,7 @@ function keyFaces(keys) {
   h.fillStyle = 'rgb(0,82,255)'; h.fillRect(0, 0, W, CH);                         // satin aluminium: rough 0.32, metal
   keys.forEach((key, i) => {
     const x0 = i * CW;
-    const gr = g.createLinearGradient(0, 0, 0, CH); gr.addColorStop(0, '#d6d9dc'); gr.addColorStop(0.55, '#b9bdc2'); gr.addColorStop(1, '#949aa2');
+    const gr = g.createLinearGradient(0, 0, 0, CH); gr.addColorStop(0, '#b8bbbf'); gr.addColorStop(0.55, '#9b9fa5'); gr.addColorStop(1, '#7b8189');
     g.fillStyle = gr; g.fillRect(x0, 0, CW, CH);
     for (let x = 0; x < CW; x += 1.5) { g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,' + (0.04 + rnd() * 0.07) + ')' : 'rgba(0,0,0,' + (0.02 + rnd() * 0.04) + ')'; g.fillRect(x0 + x, 0, 1, CH); }
     // the sign (a 24 × 16 drawing) and the word, black enamel (not metal: they stay black whatever the room shows in the key)
@@ -177,7 +187,7 @@ function hubFace() {
 /** The cassette's shell, seen from above: ivory, a little yellowed, lighter where hands wore its corners, its parting line, a few marks. */
 function shellFace(LAY) {
   const [x, z, w, d] = LAY.tape, s = 2, W = w * s, H = d * s, [c, g] = K.canvas2d(W, H), rnd = K.seeded(901);
-  const gr = g.createLinearGradient(0, 0, W * 0.3, H); gr.addColorStop(0, '#efe7d2'); gr.addColorStop(0.55, '#e6dcc2'); gr.addColorStop(1, '#d9cdaf');
+  const gr = g.createLinearGradient(0, 0, W * 0.3, H); gr.addColorStop(0, '#e7dec7'); gr.addColorStop(0.55, '#dcd1b6'); gr.addColorStop(1, '#cdc0a0');
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
   // the yellowing, deeper toward the middle of the long edges (where the sun through the case fell), the worn corners lighter
   g.globalCompositeOperation = 'multiply';
@@ -214,7 +224,7 @@ function labelCanvas(lab, LAY, old) {
   const [c, g] = old && old.width === W ? [old, old.getContext('2d')] : K.canvas2d(W, H);
   const rnd = K.seeded([...String(lab.key)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 2147483646, 7) + 1);
   g.setTransform(k, 0, 0, k, 0, 0);
-  const pg = g.createLinearGradient(0, 0, 0, ld); pg.addColorStop(0, '#f7efdc'); pg.addColorStop(1, '#ece1c8');
+  const pg = g.createLinearGradient(0, 0, 0, ld); pg.addColorStop(0, '#efe5cf'); pg.addColorStop(1, '#e2d5b8');
   g.fillStyle = pg; g.fillRect(0, 0, lw, ld);
   // the paper's age: a warmer edge, a fibre
   const eg = g.createRadialGradient(lw / 2, ld / 2, ld * 0.35, lw / 2, ld / 2, lw * 0.62); eg.addColorStop(0, 'rgba(200,170,110,0)'); eg.addColorStop(1, 'rgba(200,165,100,.22)');
@@ -240,11 +250,16 @@ function labelCanvas(lab, LAY, old) {
     g.save(); g.translate(x, z); g.rotate(tilt);
     g.font = size + 'px ' + HAND; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     let cx = 0, wander = 0;
-    const glyphs = [...t].map(ch => { wander = Math.max(-0.6, Math.min(0.6, wander + (rnd() * 2 - 1) * 0.35)); const gl = { ch, x: cx, dz: wander, rot: (rnd() * 2 - 1) * 2.2 * D2R, a: 0.8 + rnd() * 0.18 };
-      cx += g.measureText(ch).width * (0.96 + rnd() * 0.06); return gl; });
+    // (a letter in a hand's script wanders off its line and turns a little; one in the phone's own print, 한글 here, stays on
+    // it, upright and evenly spaced: print shaken letter by letter reads as a jitter, not as a hand; the line is still askew)
+    const glyphs = [...t].map(ch => {
+      const print = WIDE.test(ch);
+      wander = Math.max(-0.6, Math.min(0.6, wander + (rnd() * 2 - 1) * 0.35));
+      const gl = { ch, x: cx, dz: print ? 0 : wander, rot: print ? 0 : (rnd() * 2 - 1) * 2.2 * D2R, a: 0.8 + rnd() * 0.18, shear: print ? 0 : /[a-zA-Z0-9.]/.test(ch) ? -0.16 : -0.05 };
+      cx += g.measureText(ch).width * (print ? 1 : 0.96 + rnd() * 0.06); return gl; });
     for (const [ox, oz, al] of [[0, 0, 1], [0.4, 0.25, 0.45]]) {
       for (const q of glyphs) {
-        g.save(); g.translate(q.x + ox, q.dz + oz); g.rotate(q.rot); g.transform(1, 0, /[a-zA-Z0-9.]/.test(q.ch) ? -0.16 : -0.05, 1, 0, 0);
+        g.save(); g.translate(q.x + ox, q.dz + oz); g.rotate(q.rot); g.transform(1, 0, q.shear, 1, 0, 0);
         g.fillStyle = 'rgba(30,48,140,' + (q.a * al).toFixed(3) + ')'; g.fillText(q.ch, 0, 0); g.restore();
       }
     }
@@ -281,7 +296,7 @@ function windowFace(LAY) {
   for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.1 + rnd() * 0.2) + ')'; g.beginPath(); g.arc(rnd() * W, rnd() * H, (0.4 + rnd() * 0.8) * s, 0, Math.PI * 2); g.fill(); }
   return K.tex(c);
 }
-/** The door's smoke has the room on it: the panel as a broad slanting band with its bar, a thumb's smudge, dust; the notch clear. */
+/** The door's smoke has the room on it: the panel as a broad slanting band with its bar, a thumb's smudge, dust. */
 function doorFace(LAY) {
   const [x, z, w, d] = LAY.door, s = 1.5, W = Math.round(w * s), H = Math.round(d * s), [c, g] = K.canvas2d(W, H), rnd = K.seeded(5153);
   g.save(); g.translate(W * 0.3, H * 0.45); g.rotate(-0.42);
@@ -340,13 +355,17 @@ function materials(T) {
     chrome: chrome(), chromeS: chrome({ roughness: 0.3 }),
     brass: P({ map: T.plateC, metalnessMap: T.plateMR, roughnessMap: T.plateMR, metalness: 1, roughness: 1, anisotropy: 0.45 }),
     amber: P({ color: 0x0b0502, emissive: 0xffffff, emissiveMap: T.amber, emissiveIntensity: 1.15, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03 }),
-    penW: P({ color: 0xf4f1ea, roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.2, flatShading: true }),
-    penK: P({ color: 0x18181b, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
+    // the pencil: mustard paint on its six faces, the sharpened cedar, the graphite, the crimped ferrule, a worn eraser
+    paint: P({ color: 0xd9a62c, roughness: 0.38, clearcoat: 0.55, clearcoatRoughness: 0.25, flatShading: true }),
+    cedar: P({ color: 0xd8b98c, roughness: 0.78 }),
+    lead: P({ color: 0x2c2c30, metalness: 0.35, roughness: 0.38 }),
+    ferrule: P({ color: 0xd6ceb2, metalness: 1, roughness: 0.32 }),
+    eraser: P({ color: 0xd88a7d, roughness: 0.9 }),
     ghost: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
-    head: chrome({ roughness: 0.2 }),
+    head: chrome({ roughness: 0.22 }),
     rubber: P({ color: 0x151516, roughness: 0.82, sheen: 0.45, sheenRoughness: 0.55, sheenColor: 0x484848 }),
     spindle: P({ color: 0x2b2d31, roughness: 0.45, clearcoat: 0.3 }),
-    keys: P({ map: T.keys, metalnessMap: T.keysMR, roughnessMap: T.keysMR, metalness: 1, roughness: 1, anisotropy: 0.4, anisotropyRotation: Math.PI / 2, envMapIntensity: 1 }),
+    keys: P({ map: T.keys, metalnessMap: T.keysMR, roughnessMap: T.keysMR, metalness: 1, roughness: 1, anisotropy: 0.4, anisotropyRotation: Math.PI / 2, envMapIntensity: 0.65 }),
     drums: [0, 1, 2].map(() => new THREE.MeshStandardMaterial({ map: T.drum.clone(), roughness: 0.5, vertexColors: true })),
     led: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     glow: new THREE.MeshBasicMaterial({ map: K.spot(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
@@ -443,19 +462,22 @@ function build(M, LAY, T) {
   /* the nameplate on the walnut lip */
   const [nx, nz, nw, nd] = LAY.nameplate;
   const np = slab(nx + nw / 2, nz + nd / 2, nw, nd, Y.wood, Y.wood + 2.6, 3, 1.1); planar(np, nx, nz, nw, nd); add(A, np, M.brass);
-  /* the ballpoint lying on the plate: a white hexagonal barrel, its black cap and clip, its tip */
+  /* a hexagonal pencil lying on the plate, worn down: its point, the sharpened wood, six painted faces, the ferrule, the eraser */
   {
-    const [[ax, az], [bx, bz], dia] = LAY.pen, len = Math.hypot(bx - ax, bz - az), r = dia / 2, ang = Math.atan2(bz - az, bx - ax);
-    const pen = new THREE.Group(); pen.position.set(ax, r * Math.cos(Math.PI / 6), az); pen.rotation.y = -ang; A.add(pen);
-    const along = g => { g.rotateZ(-Math.PI / 2); return g; };          // a cylinder (along y) laid along the pen (x)
-    const barrel = along(new THREE.CylinderGeometry(r, r, len * 0.74, 6, 1)); barrel.rotateX(Math.PI / 6); barrel.translate(len * 0.1 + len * 0.37, 0, 0);
-    add(pen, barrel, M.penW);
-    const cone = along(new THREE.CylinderGeometry(r * 0.96, r * 0.34, len * 0.1, 24, 1)); cone.translate(len * 0.05, 0, 0); add(pen, cone, M.penW);
-    const tip = along(new THREE.CylinderGeometry(r * 0.3, r * 0.08, len * 0.035, 12, 1)); tip.translate(-len * 0.012, 0, 0); add(pen, tip, M.chrome);
-    const cap = along(new THREE.CylinderGeometry(r * 1.06, r * 1.06, len * 0.18, 28, 1)); cap.translate(len * 0.9, 0, 0);
-    const end = along(new THREE.SphereGeometry(r * 1.06, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)); end.translate(len * 0.99, 0, 0);
-    const clip = slab(len * 0.86, 0, len * 0.2, 5, r * 1.02, r * 1.4, 2, 0.8);
-    add(pen, merge([cap, end]), M.penK); add(pen, clip, M.penK);
+    const [[ax, az], [bx, bz], dia] = LAY.pen, len = Math.hypot(bx - ax, bz - az), r = dia / 2, ang = Math.atan2(bz - az, bx - ax), flat = r * Math.cos(Math.PI / 6);
+    const pen = new THREE.Group(); pen.position.set(ax, flat, az); pen.rotation.y = -ang; A.add(pen);
+    const along = g => { g.rotateZ(-Math.PI / 2); return g; };          // a cylinder (along y) laid along the pencil (x)
+    const tip = along(new THREE.CylinderGeometry(r * 0.3, r * 0.03, len * 0.05, 16, 1)); tip.translate(len * 0.025, 0, 0); add(pen, tip, M.lead);
+    // (the cone cut round: the hexagon's corners stand past it where it meets the paint, their ends bare wood)
+    const cone = along(new THREE.CylinderGeometry(flat * 0.995, r * 0.3, len * 0.15, 32, 1)); cone.translate(len * 0.125, 0, 0); add(pen, cone, M.cedar);
+    const body = along(new THREE.CylinderGeometry(r, r, len * 0.62, 6, 1)); body.rotateX(Math.PI / 6); body.translate(len * 0.51, 0, 0);
+    { const m = new THREE.Mesh(body, [M.paint, M.cedar, M.cedar]); m.castShadow = m.receiveShadow = true; pen.add(m); }
+    const ferrule = along(new THREE.CylinderGeometry(r * 1.03, r * 1.03, len * 0.08, 32, 1)); ferrule.translate(len * 0.86, 0, 0);
+    const ribs = [0.835, 0.885].map(at => { const g = along(new THREE.CylinderGeometry(r * 1.075, r * 1.075, len * 0.012, 32, 1)); g.translate(len * at, 0, 0); return g; });
+    add(pen, merge([ferrule, ...ribs]), M.ferrule);
+    const rub = along(new THREE.CylinderGeometry(r * 0.98, r * 0.98, len * 0.06, 32, 1)); rub.translate(len * 0.93, 0, 0);
+    const dome = along(new THREE.SphereGeometry(r * 0.98, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2)); dome.scale(0.42, 1, 1); dome.translate(len * 0.96, 0, 0);
+    add(pen, merge([rub, dome]), M.eraser);
   }
 
   /* ── the cassette: a group about its middle (it rises, slides away, turns over on its short axis) ── */
@@ -510,13 +532,16 @@ function build(M, LAY, T) {
   const [kx, kz, kr] = LAY.pinch;
   const pinch = new THREE.Group(); pinch.position.set(kx, 0, kz); deckLive.add(pinch);
   add(pinch, ring([[0, -13.4], [3.6, -13.6], [4.2, -14.6], [4.2, -14.6], [kr * 0.82, -15.2], [kr * 0.97, -16.3], [kr, -18], [kr, -64]], 48, { R: kr }), M.rubber);
+  // (its satin arm and the collar it turns in: the black rubber seen against metal, not lost on the well's black flock)
+  add(pinch, ring([[kr - 1, -20.4], [kr + 3.4, -20.6], [kr + 4, -21.6], [kr + 4, -26]], 40, { R: kr + 4 }), M.chromeS);
+  add(pinch, slab(19, 0, 40, 14, -27, -21.2, 7, 1), M.chromeS);
 
-  /* ── the door: smoked acrylic hinged at its back, a notch at its front for the head and the pinch roller ── */
-  const [ox, oz, ow, od] = LAY.door, NOTCH = [ox + 300, ox + 600, 28];
+  /* ── the door: smoked acrylic over the whole well, hinged at its back (as a top-loader's lid: the head and the roller under it;
+     a notch cut in its front showed the cassette's edge unsmoked, a bright strip off its middle) ── */
+  const [ox, oz, ow, od] = LAY.door;
   const door = new THREE.Group(); door.position.set(0, Y.door, oz);
   const dshape = new THREE.Shape(), r = 11, x1 = ox + 2, z1 = oz + 2, x2 = ox + ow - 2, z2 = oz + od - 2;
   dshape.moveTo(x1 + r, z1); dshape.lineTo(x2 - r, z1); dshape.quadraticCurveTo(x2, z1, x2, z1 + r); dshape.lineTo(x2, z2 - r); dshape.quadraticCurveTo(x2, z2, x2 - r, z2);
-  dshape.lineTo(NOTCH[1], z2); dshape.lineTo(NOTCH[1], z2 - NOTCH[2]); dshape.lineTo(NOTCH[0], z2 - NOTCH[2]); dshape.lineTo(NOTCH[0], z2);
   dshape.lineTo(x1 + r, z2); dshape.quadraticCurveTo(x1, z2, x1, z2 - r); dshape.lineTo(x1, z1 + r); dshape.quadraticCurveTo(x1, z1, x1 + r, z1);
   const dg = lift(dshape, -4.6, 0, 1.2, 8); dg.translate(0, 0, -oz); add(door, dg, M.door, { order: 9, cast: false, recv: false });
   const dv = new THREE.ShapeGeometry(dshape, 8); dv.rotateX(Math.PI / 2); planar(dv, ox, oz, ow, od); dv.translate(0, 0.25, -oz);
@@ -740,6 +765,7 @@ async function main() {
     }
     /* what changes with time: each key's travel, the door, the cassette on its springs, the pinch roller (from when it last changed) */
     const tw = {};
+    let tweening = false;                                         // (whether a key, the door, the cassette or the roller is on its way)
     function tween(id, target, now, durUp, durDown, shape) {
       let s = tw[id];
       if (!s) s = tw[id] = { from: target, to: target, at: -1e9 };
@@ -749,11 +775,14 @@ async function main() {
     tween.value = (s, now, durUp, durDown, shape) => {
       const down = s.to > s.from, dur = (down ? durDown : durUp) * 1000, u = cl((now - s.at) / dur);
       if (u >= 1) return s.to;
+      tweening = true;
       return s.from + (s.to - s.from) * (shape ? shape(u, down) : easeIO(u));
     };
     const keyCurve = (u, down) => down ? 1 - Math.pow(1 - u, 3) + 0.14 * Math.sin(Math.PI * u) * (1 - u) : easeOut(u);
     const doorCurve = (u, opening) => opening ? 1 - Math.exp(-6 * u) * Math.cos(u * 7.2) * (1 - u) - Math.exp(-6) * u : u * u;
     const held = {};
+    // (declared before the keys' listeners: a key pressed while the deck is still being built marks it to draw, nothing more)
+    let drawn = null, dirty = true, lastDraw = 0, lastFrameAt = 0, cont = 0, wasMoving = false, seenAt = performance.now(), resizedAt = 0;
     const keyEl = k => box.querySelector('.gy-tkey[data-k="' + k + '"]');
     const press = e => { const b = e.target.closest && e.target.closest('.gy-tkey'); if (b) { held[b.dataset.k] = e.type === 'pointerdown'; dirty = true; } };
     const unpress = () => { for (const k in held) held[k] = false; dirty = true; };
@@ -764,6 +793,7 @@ async function main() {
     let held3d = null;
     const MM = LAY.mm, V = 47.6;
     function sample(now) {
+      tweening = false;
       const st = TP.state(), A = L.ALBUMS[L.albumIdx], face = L.albumIdx + ':' + st.face + ':' + st.tape;
       const x = st.x, pk = st.packs;
       let dl = reel.x == null || reel.face !== face ? 0 : x - reel.x;
@@ -779,6 +809,8 @@ async function main() {
       const c = st.counter, units = c % 10, uf = units - Math.floor(units);
       const roll = [Math.floor(c / 100) % 10 + (Math.floor(c / 10) % 10 === 9 && Math.floor(units) === 9 ? uf : 0), Math.floor(c / 10) % 10 + (Math.floor(units) === 9 ? uf : 0), units];
       const s = { st, x, face, dl, pk, angL: reel.l + sl, angR: reel.r + sr, sl, sr, cas, doorDeg, keyDeg, playLit, pauseLit, pinchIn, roll, lab: TP.label(), total: A.total };
+      // (something drawn moving picture after picture: the reels, a wind, the cassette, the door, a key; not a lamp's blink)
+      s.moving = st.mode === 'play' || st.mode === 'ff' || st.mode === 'rew' || st.mode === 'search' || !!st.anim || tweening;
       if (held3d) {                                               // (test only: a preview's frame)
         const h = held3d;
         if (h.angL != null) { s.angL = h.angL; s.angR = h.angR; s.sl = h.sl || 0; s.sr = h.sr || 0; }
@@ -809,6 +841,9 @@ async function main() {
         const f = Math.max(0, Math.min(0.85, (Math.abs(i ? s.sr : s.sl) - 15) / 10)); sm.material.opacity = f * s.cas.o; sm.visible = f > 0.01;
       });
       B.packs.instanceMatrix.needsUpdate = B.hubs.instanceMatrix.needsUpdate = B.spindles.instanceMatrix.needsUpdate = true;
+      // (while it turns over, its face sweeps lower than the spindles' tops and the roller: they would show through it; seen
+      // from above they are dark on the black flock, not missed for that second)
+      B.spindles.visible = B.pinch.visible = !s.cas.rot;
       poseCassette(s.cas); poseDoor(s.doorDeg);
       // baked O while the cassette is home, its door shut and its label the one baked; else drawn as it is
       const rest = !s.cas.x && !s.cas.lift && !s.cas.rot && s.cas.o === 1 && !s.doorDeg;
@@ -816,7 +851,7 @@ async function main() {
       oq.visible = !!useO; B.shellG.visible = B.door.visible = B.shadow.visible = !useO;
       if (useO) oM.uniforms.map.value = rtO.texture;
       bgM.uniforms.map.value = rtA && rtA.texture;
-      B.pinch.position.set(LAY.pinch[0] - 4 * s.pinchIn, 0, LAY.pinch[1] - 3 * s.pinchIn);
+      B.pinch.position.set(LAY.pinch[0] + LAY.pinchIn[0] * s.pinchIn, 0, LAY.pinch[1] + LAY.pinchIn[1] * s.pinchIn);
       // the keys about their backs, the drums, the lamps (PLAY steady, PAUSE blinking)
       B.keys.forEach((k, i) => { k.rotation.x = s.keyDeg[i] * D2R; });
       s.roll.forEach((v, i) => { B.drums[i].material.map.offset.y = (v + 0.5) / 10; });
@@ -847,7 +882,7 @@ async function main() {
     bakeA(); bakeO();
     mark('bake');
 
-    let drawn = null, dirty = true, lastDraw = 0, lastFrameAt = 0, cont = 0, seenAt = performance.now(), resizedAt = 0;
+    seenAt = performance.now();
     const vis = { inView: true };
     const seen = () => performance.now() - seenAt < 250;
     function draw(s, now) {
@@ -858,11 +893,14 @@ async function main() {
       const w1 = performance.now();
       stats.frames++; api.draws++; drawn = s.key; dirty = false;
       stats.calls = R.info.render.calls; stats.triangles = R.info.render.triangles; stats.programs = R.info.programs ? R.info.programs.length : 0;
+      // (the frame times measured only while something keeps moving: a paused tape's lamp blinks twice a second on purpose,
+      // and those far-apart pictures are not a phone too slow to keep up)
       const gap = now - lastDraw; lastDraw = now;
-      if (gap < 600) { cont++; stats.work.push(w1 - w0); stats.gaps.push(gap); if (stats.work.length > 240) { stats.work.shift(); stats.gaps.shift(); } }
+      if (s.moving && wasMoving && gap < 600) { cont++; stats.work.push(w1 - w0); stats.gaps.push(gap); if (stats.work.length > 240) { stats.work.shift(); stats.gaps.shift(); } }
       else cont = 0;
+      wasMoving = s.moving;
       if (cont === 150 && !stats.reported) { stats.reported = true; const r = summary(); G.report({ deck: 'tape', avg: r.avg, p95: r.p95, fps: r.fps, pr: r.pr, w: r.w, h: r.h, dc: r.calls, tri: r.triangles }); }
-      if (OPT.adapt && cont > 0 && cont % 60 === 0) adapt();
+      if (OPT.adapt && cont > 0 && cont % EVERY === 0) adapt();
       // home and still with a label not yet baked: baked when the page is idle (only while seen)
       if (rest && (!oValid || oKey !== labKey) && !bakeSoon) bakeSoon = (window.requestIdleCallback || setTimeout)(() => {
         bakeSoon = 0; if (stopped || lost || !seen()) return;
@@ -872,13 +910,13 @@ async function main() {
     }
     function adapt() {
       // frames far apart while the reels turn: fewer pixels, then the 2D deck
-      const g = stats.gaps.slice(-60).sort((a, b) => a - b), p = g[Math.floor(g.length * 0.95)];
+      const g = stats.gaps.slice(-EVERY).sort((a, b) => a - b), p = g[Math.floor(g.length * 0.95)];
       if (p <= OPT.slow[0]) return;
       if (pr > 1.35) { pr = pr > 1.75 ? 1.6 : 1.3; size(); bakeA(); stats.work.length = stats.gaps.length = 0; dirty = true; return; }
       if (p > OPT.slow[1]) off('slow ' + Math.round(p) + 'ms');
     }
     function stop() {
-      stopped = true; unFrame(); unTrack(); clearTimeout(hideTimer); clearTimeout(bakeSoon);
+      stopped = true; unFrame(); unTrack(); clearTimeout(hideTimer); clearTimeout(bakeSoon); clearInterval(unseen);
       if (bakeSoon && window.cancelIdleCallback) cancelIdleCallback(bakeSoon);
       document.removeEventListener('visibilitychange', onVis);
       box.removeEventListener('pointerdown', press); box.removeEventListener('pointerup', press); box.removeEventListener('pointercancel', unpress); box.removeEventListener('pointerleave', unpress);
@@ -886,7 +924,8 @@ async function main() {
     function off(why) { if (stopped) return; stop(); fallback(why, own); }
     /** Unseen for a while (the turntable chosen, the page away): everything let go; seen again, made again. */
     function sleep() {
-      if (stopped || isVisible(vis)) { hideTimer = 0; return; }
+      // (seen: in view, shown, and the piece's frames coming; on the launcher's next page none come, though nothing says hidden)
+      if (stopped || (isVisible(vis) && G.kit.framing())) { hideTimer = 0; return; }
       stop(); K.release(own); box.classList.remove('gy3d'); TP.redraw();
       for (const k of ['probe', 'bench', 'pose', 'bakeMs', 'state', 'off', '_']) delete api[k];
       api.lost = () => gl.isContextLost();
@@ -896,6 +935,15 @@ async function main() {
     function armSleep() { if (!hideTimer && !stopped) hideTimer = setTimeout(sleep, OPT.releaseMs); }
     const onVis = () => { if (document.hidden) armSleep(); else dirty = true; };
     document.addEventListener('visibilitychange', onVis);
+    // (unseen with no frames at all, the launcher's next page: nothing else would ever let go, so a timer of its own looks; it
+    // lets go only when two looks in a row find nothing seen since, so a long task that held the frames back is not taken for it)
+    let quiet = -1;
+    const unseen = setInterval(() => {
+      if (stopped) return;
+      const stale = performance.now() - seenAt > OPT.releaseMs;
+      if (stale && quiet === seenAt) sleep();
+      quiet = stale ? seenAt : -1;
+    }, Math.max(250, Math.min(5000, OPT.releaseMs / 3)));
     function frame() {
       if (stopped || lost) return;
       if (!isVisible(vis)) { armSleep(); return; }
