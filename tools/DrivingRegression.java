@@ -116,6 +116,26 @@ final class DrivingRegression {
         check(!Driving.comeBack(nav, NMAP, OWN, OWN, OWN, null, words, said), "this app's own screen: not taken for an app brought");
         check(!Driving.comeBack(nav, NMAP, "com.android.systemui", "com.android.systemui", OWN, null, words, said), "the system's shade: not an app brought");
         check(!Driving.comeBack(nav, NMAP, YT, "", OWN, null, words, said), "nothing known in front now: nothing done");
+        // A courtesy offer after the result, or a question it quotes, is no question of the job's: it is done.
+        check(Driving.comeBack(nav, NMAP, KAKAO, KAKAO, OWN, null, "엄마한테 곧 도착이라고 카톡 보내 줘", "엄마한테 '곧 도착'이라고 보냈어요. 더 필요한 거 있으세요?"), "a courtesy offer after the send");
+        check(Driving.comeBack(nav, NMAP, KAKAO, KAKAO, OWN, null, "카톡 보내 줘", "보냈어요. 또 도와드릴까요?"), "or another offer");
+        check(Driving.comeBack(nav, NMAP, KAKAO, KAKAO, OWN, null, "카톡 온 거 읽어 줘", "엄마: 언제 와?"), "a message read out that ends in '?'");
+        check(Driving.comeBack(nav, NMAP, KAKAO, KAKAO, OWN, null, "카톡 온 거 읽어 줘", "엄마가 ‘언제 와?’라고 보냈어요."), "a question quoted");
+        check(Driving.waits("카톡을 열었어요. 뭐라고 보낼까요?") && Driving.waits("엄마한테 뭐라고 보낼까요?") && !Driving.waits("보냈어요. 더 필요한 거 있으세요?"), "what waits for the user");
+        // The map a job left covered, kept across turns: the job asked, the user's answer is a new input over the app it opened.
+        Driving.Covered covered = new Driving.Covered();
+        same(NMAP, covered.start(NMAP, nav), "the map in front as the job begins");
+        covered.left(NMAP, KAKAO);
+        same(NMAP, covered.start(KAKAO, nav), "the answer's job, over the app the last one left on the map: that map");
+        same(NMAP, covered.start(KAKAO, nav), "and again for a retry");
+        same("", covered.start(YT, nav), "the user went to another app: no map to bring back");
+        same("", covered.start(KAKAO, nav), "and it is forgotten");
+        covered.start(NMAP, nav); covered.left(NMAP, KAKAO);
+        same(NMAP, covered.start(NMAP, nav), "the map in front again");
+        same("", covered.start(KAKAO, nav), "a later job that left nothing over it has none");
+        covered.start(NMAP, nav); covered.left(NMAP, KAKAO);
+        same("", covered.start(KAKAO, Driving.State.NONE), "the drive ended");
+        same("", covered.start(KAKAO, nav), "forgotten with it");
 
         check(Driving.showOnly("유튜브 열어줘") && Driving.showOnly("카톡 보여 줘.") && Driving.showOnly("사진 띄워 줘요"), "the asks to see an app");
         check(Driving.showOnly("유튜브 열어 줘\n(정리: 유튜브 앱 열기)"), "a hand-off's heard line decides");

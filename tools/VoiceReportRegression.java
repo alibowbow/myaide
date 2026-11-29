@@ -114,7 +114,10 @@ final class VoiceReportRegression {
 
     /** What the voice and its hands are told. */
     static void rules() {
-        check(RealtimeVoice.LIVE_HANDS.contains("one short sentence"), "GPT-Live says the app's result in one short sentence");
+        // GPT-Live says the app's result as it is, never squeezed to one sentence: a schedule, a summary or messages read out
+        // keep their items (the one sentence is the phone report's while driving: HANDS and PhoneTools.spoken).
+        check(RealtimeVoice.LIVE_HANDS.contains("as it is") && !RealtimeVoice.LIVE_HANDS.contains("one short sentence"), "GPT-Live says the app's result as it is, whole");
+        check(RealtimeVoice.LIVE_HANDS.contains("add no offers"), "with nothing of its own added");
         check(RealtimeVoice.HANDS.contains("one short sentence of the result"), "the hands answer after phone steps with one sentence");
         check(RealtimeVoice.LIVE_SUPERSEDED.contains("앞의 건 멈췄어요"), "a replaced request is said so in a word");
         check(PhoneTools.NOT_RUN_AGAIN.contains(PhoneTools.NOT_RUN_SAID), "the short refused line is one sentence the app can also say itself");

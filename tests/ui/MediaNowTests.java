@@ -136,6 +136,63 @@ public class MediaNowTests {
         assertFalse(r.getString("say").contains("넘겼어요"));
     }
 
+    /**
+     * The drive's "다음 곡" on a player that says the position went to 0 before it says the next item (ExoPlayer/Media3 do):
+     * the first callback holds the old title at 0, which used to end the command as "다음 곡으로 넘겼어요: 한로로 ‘입춘’".
+     */
+    @Test public void nextWaitsForTheNewTitleWhenThePositionResetComesFirst() throws Exception {
+        MediaController yt = session(YT, "입춘", "한로로", PlaybackState.STATE_PLAYING, 72_000, PlaybackState.ACTION_SKIP_TO_NEXT);
+        List<JSONObject> answers = new ArrayList<>();
+        MediaNow.command(app, "next", "", main, MediaNow.WAIT_MS, answers::add);
+        idle();
+        shadowOf(yt).executeOnPlaybackStateChanged(new PlaybackState.Builder().setState(PlaybackState.STATE_BUFFERING, 0, 1f).setActions(PlaybackState.ACTION_SKIP_TO_NEXT).build()); idle();
+        assertTrue("the old title at 0 is no answer: " + answers, answers.isEmpty());
+        shadowOf(yt).executeOnMetadataChanged(metadata("사랑하게 될 거야", "한로로")); idle();
+        assertEquals(1, answers.size());
+        assertEquals("다음 곡으로 넘겼어요: 한로로 ‘사랑하게 될 거야’ (YouTube).", answers.get(0).getString("say"));
+    }
+
+    /** "다음 곡" timed out as unchanged and the next title came a moment later: that change is not the answer's, so it is told. */
+    @Test public void aChangeAfterAnUnchangedAnswerIsNotTakenForIt() throws Exception {
+        MediaController yt = session(YT, "입춘", "한로로", PlaybackState.STATE_PLAYING, 72_000, PlaybackState.ACTION_SKIP_TO_NEXT);
+        List<JSONObject> answers = new ArrayList<>();
+        List<NowPlaying.Snapshot> told = new ArrayList<>();
+        AutoCloseable watch = MediaNow.watch(app, main, told::add);
+        idle();
+        MediaNow.command(app, "next", "", main, MediaNow.WAIT_MS, answers::add);
+        idle();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(MediaNow.WAIT_MS + 100));
+        assertEquals("unchanged", answers.get(0).getString("outcome"));
+        assertTrue("what it said is its own", NowPlaying.told(answers.get(0), told.get(told.size() - 1)));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500));
+        shadowOf(yt).executeOnMetadataChanged(metadata("사랑하게 될 거야", "한로로")); idle();
+        NowPlaying.Snapshot now = told.get(told.size() - 1);
+        assertEquals("사랑하게 될 거야", now.title());
+        assertFalse("the new title is news, not the answer's", NowPlaying.told(answers.get(0), now));
+        watch.close(); idle();
+    }
+
+    /** "지금 정지된 유튜브 재생시켜줘" with YouTube's session gone: Melon, paused behind it, is not started in its place. */
+    @Test public void aNamedPlayerWithNoSessionIsNotReplacedByAnother() throws Exception {
+        MediaController melon = session("com.iloen.melon", "밤양갱", "비비", PlaybackState.STATE_PAUSED, 10_000, PlaybackState.ACTION_PLAY);
+        List<JSONObject> answers = new ArrayList<>();
+        MediaNow.command(app, "play", "유튜브", main, MediaNow.WAIT_MS, answers::add);
+        idle();
+        assertEquals("Melon got nothing", 0, controls(melon).getLastPerformedAction());
+        assertEquals(1, answers.size());
+        JSONObject r = answers.get(0);
+        assertEquals(r.toString(), "not_found", r.getString("outcome")); assertFalse(r.getBoolean("ok"));
+        assertFalse(r.getString("say").contains("재생했어요"));
+    }
+
+    /** A media call cancelled while the next video loaded was carried out all the same: its result reaches the voice as a note. */
+    @Test public void aCancelledMediaCallIsToldAsANote() throws Exception {
+        JSONObject result = NowPlaying.result("next", NowPlaying.picked(List.of(new NowPlaying.Snapshot(YT, "YouTube", "입춘", "한로로", NowPlaying.PLAYING, 72_000, -1, true, false, false, "")), ""),
+            new NowPlaying.Snapshot(YT, "YouTube", "사랑하게 될 거야", "한로로", NowPlaying.PLAYING, 0, -1, true, false, false, ""), "session", true);
+        String note = AssistantService.lateMedia(DeviceActions.MEDIA, result);
+        assertTrue(note, note.contains("다음 곡으로 넘겼어요: 한로로 ‘사랑하게 될 거야’") && note.contains("다시 부르지 말고"));
+    }
+
     @Test public void playOnPausedYoutubeAndPlayOnPlaying() throws Exception {
         MediaController yt = session(YT, "입춘", "한로로", PlaybackState.STATE_PAUSED, 72_000, PlaybackState.ACTION_PLAY);
         List<JSONObject> answers = new ArrayList<>();

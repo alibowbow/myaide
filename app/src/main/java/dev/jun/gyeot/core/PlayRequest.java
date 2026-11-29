@@ -54,6 +54,13 @@ public final class PlayRequest {
     private static final Set<String> GENERIC = Set.of("노래", "음악", "영상", "동영상", "뮤비", "곡", "아무거나", "아무노래", "음악좀", "노래좀", "유튜브", "그거", "이거", "저거", "플레이리스트");
     // This app's own 마이튜브 is an in-app screen (AppNavigation), not YouTube.
     private static final Pattern OWN_SCREEN = Pattern.compile("마이\\s*튜브|my\\s*tube", Pattern.CASE_INSENSITIVE);
+    // Another app named first ("플로에서", "스마트싱스에서", "티빙 앱으로"): what it plays there is that app's, not a YouTube search.
+    private static final Pattern OTHER_APP = Pattern.compile("^\\S+?\\s*(?:앱|어플)?\\s*에서(?:\\s|$)|^\\S+\\s*(?:앱|어플)\\s*(?:으로|로)?(?:\\s|$)");
+    // Things that are turned on ("틀어 줘" in Korean) but are no song or video: the air conditioner, the heater, the water,
+    // the TV, and the apps that play their own shows. "에어컨 틀어 줘" in the car became a YouTube search for 에어컨.
+    private static final Set<String> NOT_MEDIA = Set.of("에어컨", "히터", "난방", "난방기", "온풍기", "선풍기", "보일러", "물", "수돗물", "샤워", "tv", "티비", "텔레비전", "테레비",
+        "라디오", "넷플릭스", "netflix", "티빙", "tving", "웨이브", "wavve", "디즈니", "디즈니플러스", "쿠팡플레이", "왓챠", "플로", "flo", "벅스", "bugs", "바이브", "vibe",
+        "가습기", "제습기", "공기청정기", "열선", "와이퍼", "환풍기", "조명", "불");
 
     /**
      * The play request the words are, or null. Only a request that is purely to play or listen to a thing by its name: it ends
@@ -79,6 +86,7 @@ public final class PlayRequest {
             last = named.end();
         }
         out.append(rest.substring(last));
+        if (OTHER_APP.matcher(out.toString().strip()).find()) return null;
         String q = SEARCHING.matcher(out.toString().strip()).replaceAll("");
         for (int i = 0; i < 3; i++) { String next = FILLER.matcher(" " + q + " ").replaceAll(" ").strip(); if (next.equals(q)) break; q = next; }
         q = q.replaceAll("^(?:에서|으로|로)\\s+", "").replaceAll("\\s*(?:을|를)$", "").replaceAll("\\s+", " ").strip();
@@ -86,6 +94,7 @@ public final class PlayRequest {
         // "켜 줘" is a play only with the player named ("유튜브에서 아이유 켜 줘"): else it is a light, the Wi-Fi …
         if (w.matches(".*켜\\s*(?:줘|주세요)\\s*(?:요)?[.!~…]*$") && app.isEmpty()) return null;
         if (q.isEmpty() || GENERIC.contains(key(q))) return null;
+        for (String word : q.split("\\s+")) if (NOT_MEDIA.contains(key(word))) return null;
         return new PlayRequest(app, q);
     }
     /** A phrase said twice in a row once ("한로로 노래 한로로 노래" → "한로로 노래"); the words otherwise. */
@@ -117,11 +126,16 @@ public final class PlayRequest {
      * is the search when it is in what was said, and its app the player when the words name none. Null otherwise.
      */
     public static PlayRequest fromTask(JSONObject args, String words) {
-        String said = words == null || words.isBlank() ? args == null ? "" : args.optString("request") : words;
-        PlayRequest heard = of(said);
-        if (heard == null) return null;
+        String asked = args == null || args.isNull("request") ? "" : args.optString("request").strip();
+        // The task itself must be a play: after a play that did not start, the voice's "재생 버튼 누르기" is a tap to make.
+        if (!asked.isEmpty() && of(asked) == null) return null;
         String text = args == null || args.isNull("text") ? "" : args.optString("text").strip();
         String named = args == null || args.isNull("app") ? "" : args.optString("app").strip();
+        // An app named that is no player (SmartThings, a TV app): its own task, never a YouTube search.
+        if (!named.isEmpty() && !player(named) && NowPlaying.player(named).isEmpty()) return null;
+        String said = words == null || words.isBlank() ? asked : words;
+        PlayRequest heard = of(said);
+        if (heard == null) return null;
         String app = !heard.app.isEmpty() ? heard.app : named.contains(".") ? named : NowPlaying.player(named);
         String q = !text.isEmpty() && key(said).contains(key(text)) && !GENERIC.contains(key(text)) ? text : heard.query;
         return new PlayRequest(app, q);
@@ -136,7 +150,8 @@ public final class PlayRequest {
         String w = words.strip();
         if (w.isEmpty() || w.contains("?") || w.contains("？")) return "";
         String t = VoiceTurns.bare(CALLED.matcher(w).replaceAll(""));
-        t = t.replaceAll("^(?:잠깐만?|아니|아냐|그게|그거|저기|음|어|지금|그럼|그냥)+", "");
+        // The filler 음 is not the start of 음악 ("음악 정지" was no command).
+        t = t.replaceAll("^(?:잠깐만?|아니|아냐|그게|그거|저기|음(?!악)|어|지금|그럼|그냥)+", "");
         t = t.replaceAll("(?:유튜브뮤직|유튜브|멜론|스포티파이|지니)(?:에서|도|를|을)?", "").replaceAll("(?:노래|음악|영상|곡)(?:을|를|도)?(?=멈춰|정지|일시정지|꺼|그만)", "");
         if (t.isEmpty() || t.codePointCount(0, t.length()) > 18 || t.matches(".*(?:뭐|뭔|무슨|제목|있어|있나|있니|알려|중이|나와|나오).*")) return "";
         if (t.matches("(?:다음|다음꺼|다음거)(?:곡|노래|영상|꺼|거)?(?:으로|로)?(?:넘겨|넘어가|틀어|재생|재생해|가|가줘|해)?(?:줘|주세요|해줘|시켜줘)?(?:요)?")) return "next";
@@ -149,20 +164,28 @@ public final class PlayRequest {
     /**
      * What GPT-Live's hand-off is when the app can do it at once, with no turn of the hands: {"name": "media", "args":
      * {"command": …}} for a media key, {"name": "play_media", "args": {"query": …, "app": …}} for a play request, or null.
-     * The words heard decide first, then the voice's request. playing: something plays now (a pause only then: "그만" with
-     * nothing playing may mean the talk).
+     * Only when the words heard and the voice's request say the same thing (either alone when the other is empty): a short
+     * answer heard ("다음", "그거 꺼") read alone as a key skipped the song or paused the music while the voice asked for the
+     * next notice or the flashlight. The heard words' search is played. playing: something plays now (a pause only then:
+     * "그만" with nothing playing may mean the talk).
      */
     public static JSONObject direct(String heard, String request, boolean playing) {
-        for (String words : new String[]{heard, request}) {
-            String key = mediaKey(words);
-            if ("pause".equals(key) && !playing) continue;
-            if (!key.isEmpty()) return obj("name", DeviceActions.MEDIA, "args", obj("command", key));
-        }
-        for (String words : new String[]{heard, request}) {
-            PlayRequest p = of(words);
-            if (p != null) { JSONObject args = obj("query", p.query); if (!p.app.isEmpty()) put(args, "app", p.app); return obj("name", FUNCTION, "args", args); }
-        }
-        return null;
+        boolean h = heard != null && !heard.isBlank(), r = request != null && !request.isBlank();
+        String keyHeard = mediaKey(heard), keyAsked = mediaKey(request);
+        String key = h && r ? (keyHeard.equals(keyAsked) ? keyAsked : "") : h ? keyHeard : keyAsked;
+        if (!key.isEmpty()) return "pause".equals(key) && !playing ? null : obj("name", DeviceActions.MEDIA, "args", obj("command", key));
+        if (!keyHeard.isEmpty() || !keyAsked.isEmpty()) return null;
+        PlayRequest fromHeard = h ? of(heard) : null, fromAsked = r ? of(request) : null;
+        PlayRequest p = h && r ? (fromHeard != null && fromAsked != null && agree(fromHeard, fromAsked) ? fromHeard : null) : h ? fromHeard : fromAsked;
+        if (p == null) return null;
+        JSONObject args = obj("query", p.query); if (!p.app.isEmpty()) put(args, "app", p.app);
+        return obj("name", FUNCTION, "args", args);
+    }
+    /** Two plays ask for the same thing: the same player (or one names none) and one search holds the other's words. */
+    private static boolean agree(PlayRequest a, PlayRequest b) {
+        if (!a.app.isEmpty() && !b.app.isEmpty() && !a.app.equals(b.app)) return false;
+        String ka = key(a.query), kb = key(b.query);
+        return ka.contains(kb) || kb.contains(ka) || words(a.query).stream().allMatch(kb::contains) || words(b.query).stream().allMatch(ka::contains);
     }
 
     /**
@@ -199,14 +222,26 @@ public final class PlayRequest {
         return out;
     }
     /**
-     * Whether the player plays what was asked: its session (pkg) plays, and it is not just the same track that played before
-     * (a new title, or a title that holds a word of the query, or it was not playing before). An ad before the video plays
-     * under the right app: that counts, its title is said as the app gives it.
+     * Whether the player plays what was asked: its session (pkg) plays, and it is not just the same track that was there
+     * before, playing or paused (a new title, or a title that holds a word of the query, or that app had no session before).
+     * An ad before the video plays under the right app: that counts, its title is said as the app gives it.
      */
     public static boolean playing(NowPlaying.Snapshot before, NowPlaying.Snapshot after, String pkg, String query) {
         if (after == null || !after.pkg().equals(pkg) || !after.moving()) return false;
-        if (before == null || !before.pkg().equals(pkg) || !before.moving()) return true;
+        // Paused before is no proof: the old track resumed (YouTube's results page after a refused search, a music app that
+        // opened on its last song) was called "틀었어요".
+        if (before == null || !before.pkg().equals(pkg)) return true;
         if (!after.title().equals(before.title())) return true;
+        for (String w : words(query)) if (key(after.title()).contains(w)) return true;
+        return false;
+    }
+    /**
+     * Whether a paused session is the item asked for, opened paused, so one play signal may start it: a title other than the
+     * one there before, or one that holds a word of the query. The old track left paused is never resumed in its place.
+     */
+    public static boolean opened(NowPlaying.Snapshot before, NowPlaying.Snapshot after, String pkg, String query) {
+        if (after == null || !after.pkg().equals(pkg)) return false;
+        if (before == null || !before.pkg().equals(pkg) || !after.title().equals(before.title())) return true;
         for (String w : words(query)) if (key(after.title()).contains(w)) return true;
         return false;
     }

@@ -135,6 +135,20 @@ public class PlayMediaTests {
         assertTrue(result.optString("say"), result.optString("say").contains("요청이 많다고 거절했어요") && !result.optString("say").contains("틀었어요"));
         assertTrue(app.store().phoneLogText().contains("유튜브 검색 실패"));
     }
+    /**
+     * YouTube paused on '검정치마 - Everything' (the drive at 01:38) and its search refused: the results page opens and the
+     * old song comes back on. That is not the song asked for: no play signal for it, and never "틀었어요" or ok.
+     */
+    @Test public void aPausedOldSongIsNeverTakenForTheRequest() throws Exception {
+        parts.refused = new IOException("유튜브가 지금은 요청이 많다고 거절했어요.");
+        parts.looks.add(youtube("검정치마 - Everything", NowPlaying.PAUSED));
+        parts.looks.add(youtube("검정치마 - Everything", NowPlaying.PLAYING));
+        JSONObject result = play(PlayRequest.of("한로로 입춘 틀어줘"));
+        assertFalse(result.toString(), result.optBoolean("ok"));
+        assertFalse(result.optBoolean("playing"));
+        assertTrue(result.optString("say"), result.optString("say").contains("첫 영상은 아직 누르지 않았어요") && !result.optString("say").contains("Everything"));
+        assertFalse("no play signal for the old song", app.store().phoneLogText().contains("재생 신호"));
+    }
     @Test public void withoutNotificationAccessItSaysItOpenedAndLeavesTheSetting() throws Exception {
         parts.access = false;
         parts.looks.add(null);
@@ -152,6 +166,7 @@ public class PlayMediaTests {
     }
     @Test public void openedButPausedGetsOnePlaySignalAndSaysWhatItSees() throws Exception {
         parts.looks.add(youtube("검정치마 - Everything", NowPlaying.PAUSED));
+        parts.looks.add(youtube("한로로 (HANRORO) - 입춘 Official MV", NowPlaying.PAUSED));
         JSONObject result = play(PlayRequest.of("한로로 입춘 틀어줘"));
         assertFalse(result.optBoolean("ok"));
         assertTrue(result.optString("say"), result.optString("say").contains("아직 재생되지 않았어요") && result.optString("say").contains("일시정지"));
@@ -168,6 +183,15 @@ public class PlayMediaTests {
         assertEquals("https://www.youtube.com/watch?v=hanroro001", String.valueOf(parts.besides.get(0).getData()));
         assertTrue(result.optString("say"), result.optString("say").endsWith("네이버 지도 옆에 열었어요."));
         assertEquals("네이버 지도", result.optString("beside"));
+    }
+    /** 퍼레's play with the phone locked in the car mount: 퍼레 says why nothing opens, as it did before the play went to MediaPlay. */
+    @Test public void 퍼레sPlayOnALockedScreenSaysWhy() throws Exception {
+        shadowOf(app.getSystemService(android.app.KeyguardManager.class)).setKeyguardLocked(true);
+        try {
+            BuddyVoice.Outcome o = BuddyActs.run(app, BuddyTalk.loose("{\"tool\":\"play\",\"query\":\"아이유 신곡\",\"app\":\"유튜브\"}"), "유튜브에서 아이유 신곡 틀어 줘", false);
+            assertTrue(String.valueOf(o.say()), o.say() != null && o.say().contains("잠겨"));
+            assertTrue("nothing searched", parts.searched.isEmpty());
+        } finally { shadowOf(app.getSystemService(android.app.KeyguardManager.class)).setKeyguardLocked(false); }
     }
     @Test public void 퍼레sPlayStartsTheVideoToo() throws Exception {
         parts.front = "";

@@ -70,10 +70,7 @@ final class DeviceActionRunner {
      * notification instead. System intents and this app's own screens (AppNavigator) start only here.
      */
     static String start(Context context, Intent intent, boolean overlayVisible) {
-        GyeotApp app = context.getApplicationContext() instanceof GyeotApp own ? own : null;
-        KeyguardManager keyguard = context.getSystemService(KeyguardManager.class);
-        String route = DeviceActions.route(keyguard != null && keyguard.isKeyguardLocked(), app != null && (app.store().appVisible || app.activityVisible()),
-            PhoneService.connected(), Settings.canDrawOverlays(context), overlayVisible, Build.VERSION.SDK_INT);
+        String route = route(context, overlayVisible);
         try {
             if ("accessibility".equals(route) && PhoneService.launch(intent)) return route;
             if ("app".equals(route) || "overlay".equals(route)) {
@@ -85,6 +82,16 @@ final class DeviceActionRunner {
         return "locked".equals(route) ? route : "notification";
     }
     static boolean started(String route) { return "app".equals(route) || "accessibility".equals(route) || "overlay".equals(route); }
+    /**
+     * The way start() would take now, without starting anything: "locked" or "notification" when Android lets no start
+     * through (퍼레's play says so at once, before its work goes to another thread).
+     */
+    static String route(Context context, boolean overlayVisible) {
+        GyeotApp app = context.getApplicationContext() instanceof GyeotApp own ? own : null;
+        KeyguardManager keyguard = context.getSystemService(KeyguardManager.class);
+        return DeviceActions.route(keyguard != null && keyguard.isKeyguardLocked(), app != null && (app.store().appVisible || app.activityVisible()),
+            PhoneService.connected(), Settings.canDrawOverlays(context), overlayVisible, Build.VERSION.SDK_INT);
+    }
 
     /** The intent a launch describes. Only the fixed actions, URIs and extras DeviceActions builds; never parsed from text. */
     static Intent intent(DeviceActions.Launch launch) {

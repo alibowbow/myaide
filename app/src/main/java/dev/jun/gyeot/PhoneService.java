@@ -453,7 +453,7 @@ public final class PhoneService extends AccessibilityService {
     static void run(String tool, JSONObject args, Result result) {
         if (tool.equals("phone_status")) { result.done(status()); return; }
         try { run(tool, args, gate.ticket(), result); }
-        catch (IllegalStateException off) { result.done(error(off.getMessage())); }
+        catch (IllegalStateException off) { result.done(off instanceof UserOnly ? userOnly(off.getMessage()) : error(off.getMessage())); }
     }
     /** GPT tasks keep the same ticket for their entire run, including requests queued over a stop and re-arm. */
     static void run(String tool, JSONObject args, long ticket, Result result) {
@@ -504,7 +504,8 @@ public final class PhoneService extends AccessibilityService {
                     put(failed, "screen_after", reader.observeLocal());
                     // A step that did not run is gone on with from that screen at once: "or ask the user" made the voice speak and
                     // end its turn on the drive. The gate's refusals (a forbidden or unrequested step) and requires_user stay the user's.
-                    if (!ran && !failed.optBoolean("requires_user") && !AutomationGate.refused(failed))
+                    // Only a step the screen moved under: a password, a protected screen or a lock is the user's to do (UserOnly).
+                    if (!ran && !failed.optBoolean("requires_user") && !AutomationGate.refused(failed) && moved(failed))
                         put(failed, "next", "이 동작은 실행되지 않았어요. screen_after가 지금 화면이에요. 사용자에게 말하지 말고 그 snapshot_id로 근거 있는 다음 동작을 바로 하세요(같은 동작을 그대로 되풀이하지 말고).");
                 }
                 catch (RuntimeException unavailable) { /* Report the failure without a screen. */ }
@@ -571,7 +572,7 @@ public final class PhoneService extends AccessibilityService {
                     if (rebound != null) { put(became, "reread", true); put(became, "rebound", rebound.json()); }
                     if (!parameters.optString("element").isEmpty()) {
                         AccessibilityNodeInfo target = current.node(parameters.optString("element"));
-                        if (target.isPassword()) throw new IllegalStateException("비밀번호 입력란은 조작하지 않아요.");
+                        if (target.isPassword()) throw new UserOnly("비밀번호 입력란은 조작하지 않아요. 비밀번호는 직접 입력해 주세요.");
                     }
                     observed = current.json;
                 }
@@ -619,7 +620,7 @@ public final class PhoneService extends AccessibilityService {
                 put(evidence, "repeat_without_visible_change", unchangedRetry);
                 AccessibilityNodeInfo focused = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
                 if (("send".equals(parameters.optString("action")) || "press_enter".equals(parameters.optString("action")))
-                    && focused != null && focused.isPassword()) throw new IllegalStateException("비밀번호 입력란은 제출하지 않아요.");
+                    && focused != null && focused.isPassword()) throw new UserOnly("비밀번호 입력란은 제출하지 않아요. 비밀번호는 직접 입력해 주세요.");
                 // No automatic re-send: the same effect runs again only when it is known not to have run, or once
                 // more for a routine navigation control whose first tap showed no change.
                 if (repeated && !knownNotExecuted && !unchangedRetry) {
@@ -683,8 +684,24 @@ public final class PhoneService extends AccessibilityService {
                     if (mutation) service.dispatchedMutations.remove(operationKey);
                     throw preEffect;
                 }
-            } catch (Exception failure) { once.done(error(failure.getMessage())); }
+            } catch (Exception failure) { once.done(failure instanceof UserOnly ? userOnly(failure.getMessage()) : error(failure.getMessage())); }
         });
+    }
+    /**
+     * An essential guard's refusal that only the user can get past (a password field, a protected screen, the lock): it says
+     * so, and the voice tells the user what to do themselves instead of going on round it.
+     */
+    static final class UserOnly extends IllegalStateException { UserOnly(String message) { super(message); } }
+    private static JSONObject userOnly(String message) {
+        return obj("ok", false, "error", message, "error_code", "user_only", "requires_user", true,
+            "next", "이건 사용자가 직접 해야 해요. 이 동작을 되풀이하거나 돌아가지 말고, 무엇을 직접 해 달라는지 사용자에게 짧게 말하세요.");
+    }
+    // The failures of a step the screen moved under (it is gone on with from the screen of now, unasked).
+    private static final java.util.Set<String> MOVED = java.util.Set.of("target_gone", "no_field", "input_changed", "repeat_refused");
+    private static final java.util.regex.Pattern MOVED_WORDS = java.util.regex.Pattern.compile("바뀌었어요|바뀌어|달라요|더 이상 화면에 없어요|다시 읽어 주세요|오래된");
+    /** Whether a step failed because the screen moved under it (an element gone or changed, a stale reading), not a guard. */
+    static boolean moved(JSONObject failed) {
+        return MOVED.contains(failed.optString("error_code")) || failed.optString("error_code").isEmpty() && MOVED_WORDS.matcher(failed.optString("error")).find();
     }
     private static JSONObject error(String message) { return obj("ok", false, "error", message); }
     /** Where run() puts its stage times on the result; callers that hand the result to a model take it off first (takeTiming). */
@@ -819,7 +836,7 @@ public final class PhoneService extends AccessibilityService {
     private void forget() { readings.clear(); lastEdited = null; lastDecisionOperation = ""; lastDecisionOperationAt = 0; lastDecisionKnownNotExecuted = false; lastDecisionEffectKind = ""; lastDecisionRepeats = 0; dispatchedMutations.clear(); contentRead = false; }
     private void requireUnlocked() {
         KeyguardManager lock = getSystemService(KeyguardManager.class); PowerManager power = getSystemService(PowerManager.class);
-        if ((lock != null && lock.isDeviceLocked()) || (power != null && !power.isInteractive())) throw new IllegalStateException("폰 잠금을 직접 풀고 화면을 켜 주세요. " + Brand.EUN + " 잠금을 풀지 않아요.");
+        if ((lock != null && lock.isDeviceLocked()) || (power != null && !power.isInteractive())) throw new UserOnly("폰 잠금을 직접 풀고 화면을 켜 주세요. " + Brand.EUN + " 잠금을 풀지 않아요.");
     }
     @SuppressWarnings("deprecation")
     private Point screen() {
@@ -1265,7 +1282,7 @@ public final class PhoneService extends AccessibilityService {
                 try {
                     gate.check(ticket); taskGuard.run(); invalidate();
                     once.done(obj("ok", true, "action", action, "waited_seconds", Math.round((SystemClock.uptimeMillis() - started) / 1000.0), "screen_changed", changed, "next", "phone_screen로 결과를 확인하세요"));
-                } catch (IllegalStateException off) { once.done(error(off.getMessage())); }
+                } catch (IllegalStateException off) { once.done(off instanceof UserOnly ? userOnly(off.getMessage()) : error(off.getMessage())); }
             };
             main.postDelayed(() -> finish.accept(false), millis);
             if (args.optBoolean("until_change")) {
@@ -1310,7 +1327,7 @@ public final class PhoneService extends AccessibilityService {
             }
             case "set_text" -> {
                 if (!node.isEditable()) throw new IllegalArgumentException("입력할 수 있는 요소가 아니에요.");
-                if (node.isPassword()) throw new IllegalArgumentException("비밀번호는 " + Brand.I + " 입력하지 않아요. 직접 입력해 주세요.");
+                if (node.isPassword()) throw new UserOnly("비밀번호는 " + Brand.I + " 입력하지 않아요. 직접 입력해 주세요.");
                 String text = args.optString("text");
                 if (text.length() > 5000) throw new IllegalArgumentException("입력할 글이 너무 길어요.");
                 Bundle arguments = new Bundle(); arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
@@ -1735,10 +1752,10 @@ public final class PhoneService extends AccessibilityService {
     /** Installer and security/permission settings: never operated, and not read either. */
     private void guardProtected(Snapshot current) {
         String app = current.packageName;
-        if (app.contains("packageinstaller")) throw new IllegalStateException("앱 설치·삭제 화면은 사용자가 직접 확인해 주세요.");
+        if (app.contains("packageinstaller")) throw new UserOnly("앱 설치·삭제 화면은 사용자가 직접 확인해 주세요.");
         if (app.equals("com.android.settings") || app.endsWith(".settings")) {
             for (String sensitive : new String[]{"접근성", "accessibility", "기기 관리", "device admin", "알 수 없는 앱", "unknown apps", "개발자 옵션", "developer options", "보안", "security", "비밀번호", "password"}) {
-                if (current.screenText.contains(sensitive)) throw new IllegalStateException("보안·권한 관련 설정은 사용자가 직접 바꿔 주세요.");
+                if (current.screenText.contains(sensitive)) throw new UserOnly("보안·권한 관련 설정은 사용자가 직접 바꿔 주세요.");
             }
         }
     }

@@ -314,7 +314,13 @@ public final class AssistantService extends Service {
     private volatile dev.jun.gyeot.core.VoiceAddress.Scene mediaScene = dev.jun.gyeot.core.VoiceAddress.Scene.QUIET;
     private String mediaNote;
     private long mediaCommandAt = -MEDIA_OWN_MS;
-    /** A change this soon after this call's own media command is that command's, which its answer said already. */
+    /**
+     * This call's own media command or play is still out (its answer will say what plays), and the answer it gave last: a
+     * change soon after that answer is its own only when it is what the answer said (NowPlaying.told); anything else is told.
+     */
+    private int mediaOut;
+    private JSONObject mediaTold;
+    /** A change this soon after this call's own media answer, and what that answer said, is the answer's own. */
     private static final long MEDIA_OWN_MS = 4000;
     /**
      * 운전 중 while an assistant call runs (DriveWatch, main thread): whether the user drives, as last told (read by the phone
@@ -331,6 +337,8 @@ public final class AssistantService extends Service {
     private volatile long navVoiceUntil, navVoiceSince;
     /** The navigation app in front as this input's phone job began, while driving ("" none, null: not looked at yet); main thread. */
     private String jobNav;
+    /** The map a job left covered, across inputs (an answer to the job's question is a new one); main thread. */
+    private final dev.jun.gyeot.core.Driving.Covered covered = new dev.jun.gyeot.core.Driving.Covered();
 
     @Override public void onCreate() {
         super.onCreate(); store = ((GyeotApp) getApplication()).store(); store.serviceActive = true;
@@ -661,7 +669,8 @@ public final class AssistantService extends Service {
                     userSpoke();
                 });
             }
-            @Override public void heardBefore(String text) { main.post(() -> words(text, false, true)); }
+            // Words GPT-Live acted on (a hand-off, an answer): said before its answer, which they do not cut.
+            @Override public void heardBefore(String text, boolean interim) { main.post(() -> words(text, interim, true)); }
             // GPT-Live's words it has not acted on: shown while it decides, never an input, and no activity for 자동 종료.
             @Override public void heardPartial(String text) {
                 main.post(() -> { if (live(epoch, self[0]) && !captionsOn) { store.interim = GeminiProtocol.cleanCaption(text); store.changed(); } });
@@ -2506,7 +2515,8 @@ public final class AssistantService extends Service {
      * input, so a later step on the app the job opened does not take that app for the map. Main thread.
      */
     private String jobNav() {
-        if (jobNav == null) jobNav = drive.driving() ? dev.jun.gyeot.core.Driving.navIn(PhoneService.frontApp(), drive) : "";
+        // Over an app the last job left on the map (it asked something, and this is the answer): that map (Driving.Covered).
+        if (jobNav == null) jobNav = covered.start(drive.driving() ? PhoneService.frontApp() : "", drive);
         return jobNav;
     }
     /**
@@ -2516,25 +2526,32 @@ public final class AssistantService extends Service {
     private void mapBack(String words, String answer, String brought) {
         String nav = jobNav; dev.jun.gyeot.core.Driving.State now = drive;
         if (nav == null || nav.isEmpty() || !now.driving() || brought == null || brought.isEmpty()) return;
+        covered.left(nav, brought);
         NavBack.later(this, now, nav, brought, words, answer, bubble != null && bubble.visible());
     }
     /** The voice's own phone_actions that went right for the current words (main thread), for a learned route once the job is seen done. */
     private final java.util.List<JSONObject[]> directDone = new java.util.ArrayList<>();
     /**
      * The local completion check of a phone report: the voice's held sound (audio), or GPT-Live's hands' answer, said through
-     * said once it is known (null for a voice whose sound is held). A check that takes longer than a moment has GPT-Live say
-     * a short word meanwhile (CHECK_WORD_MS), so the user never waits for it in silence.
+     * said once it is known (null for a voice whose sound is held). When no result has gone out a moment after the hands'
+     * first checked answer (CHECK_WORD_MS), GPT-Live says a short word meanwhile, once per request, so the user never waits
+     * in silence: through the check, and through the turns that go on with an unconfirmed report and check it again (a
+     * single read took 80–376 ms on the drive, while a continuation took 3–7 s with nothing said).
      */
     private void verifyNativePhoneReport(long epoch, LiveVoiceSession session, String proposed,
             dev.jun.gyeot.core.PhoneReportAudio audio, GeminiSession.Said said) {
         final long version = phoneReport.beginCheck();
         if (version < 0) { store.phoneLog("  · 완료 확인이 이미 진행 중 · 두 번째 확인은 하지 않음"); return; }
         final java.util.List<byte[]> heldAudio = audio == null ? java.util.List.of() : audio.take();
-        if (said != null) main.postDelayed(() -> {
-            if (!live(epoch, session) || !phoneReport.current(version)) return;
-            store.phoneLog("  · 완료 확인이 길어져 먼저 한마디 해요");
-            said.meanwhile(PhoneTools.CHECKING_SAID);
-        }, CHECK_WORD_MS);
+        if (said != null && checkWordInput != phoneVoiceInput) {
+            final long input = checkWordInput = phoneVoiceInput;
+            main.postDelayed(() -> {
+                // Still this request's report, held for a check or for the turns that go on with it: nothing said yet.
+                if (!live(epoch, session) || phoneVoiceInput != input || !phoneReport.holding()) return;
+                store.phoneLog("  · 완료 확인이 길어져 먼저 한마디 해요");
+                said.meanwhile(PhoneTools.CHECKING_SAID);
+            }, CHECK_WORD_MS);
+        }
         final String goal = nativePhoneGoal, opened = nativePhoneOpened;
         final int actions = nativePhoneActions, refused = nativePhoneRefused, gated = nativePhoneBlocked;
         final java.util.List<JSONObject[]> stepsDone = new java.util.ArrayList<>(directDone);
@@ -2656,12 +2673,18 @@ public final class AssistantService extends Service {
                 if (said != null) said.result(PhoneTools.NOT_RUN_SAID);
             }
         }
+        // Not seen done: the app it left over the map is still the map's to come back to after the user's next words.
+        if (error != null && jobNav != null && !jobNav.isEmpty()) covered.left(jobNav, !nativePhoneOpened.isEmpty() ? nativePhoneOpened : lastScreen == null ? "" : lastScreen.optString("app"));
         store.outputDraft = ""; screenConversation.complete(); store.changed(); drainBrowserReports();
         runAfterCheck();
         if (endAfterTurn) endByVoice(epoch);
     }
     /** How long a check of GPT-Live's hands' answer runs before the voice says a short word meanwhile (checks took 80–376 ms on the drive). */
     private static final long CHECK_WORD_MS = 1000;
+    /** The hand-off (or input number) a phone_task was played for instead (PlayRequest.fromTask): one play each. */
+    private Object playedFor;
+    /** The input whose short word meanwhile is scheduled: one per request, however many checks and turns its report takes. */
+    private long checkWordInput = -1;
     /** Plays a phone report held for the completion check: the turn it belongs to has ended, so a browser receipt's
      * silence (LiveVoiceSession.browserQuietOutput) is not its own. */
     private void playHeld(LiveVoiceSession session, java.util.List<byte[]> heldAudio) {
@@ -3382,7 +3405,7 @@ public final class AssistantService extends Service {
     private void calendarFor(LiveVoiceSession session, String id, String name, JSONObject args) {
         long epoch = voiceEpoch;
         if (calendarVoice == null) calendarVoice = new CalendarVoice(this, store);
-        String handed = handedWords(session, id);
+        String handed = handedHeard(session, id);
         if (dev.jun.gyeot.core.CalendarQuery.ADD.equals(name) && handed == null) {
             afterWords(session, id, this::currentWordsHeard, "말", () -> runCalendar(session, id, name, args, epoch, null));
             return;
@@ -4160,7 +4183,7 @@ public final class AssistantService extends Service {
             if (AppNavigation.FUNCTION.equals(name)) { if ("mytube".equals(args.optString("screen"))) MyTubeActivity.ask(args.optString("play")); openAppScreen(session, id, name, args.optString("screen")); continue; }
             if (dev.jun.gyeot.core.VoiceBoard.FUNCTION.equals(name)) { boardExplain(session, id, name, args); continue; }
             if (dev.jun.gyeot.core.Bgm.FUNCTION.equals(name)) { touch(); session.tool(id, name, backgroundMusic(args)); continue; }
-            if (dev.jun.gyeot.core.Macros.FUNCTION.equals(name)) { runMacro(session, id, name, args, handedWords(session, id)); continue; }
+            if (dev.jun.gyeot.core.Macros.FUNCTION.equals(name)) { runMacro(session, id, name, args, handedHeard(session, id)); continue; }
             if (dev.jun.gyeot.core.Notices.FUNCTION.equals(name)) { touch(); session.tool(id, name, dev.jun.gyeot.core.Notices.answer(NoticeListener.on(this) && NoticeListener.allowed(this), NoticeListener.list(this), System.currentTimeMillis(), args.optDouble("hours", 6))); continue; }
             if (dev.jun.gyeot.core.NowPlaying.FUNCTION.equals(name)) { mediaStatus(session, id); continue; }
             if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(name)) { playMedia(session, id, name, dev.jun.gyeot.core.PlayRequest.of(args)); continue; }
@@ -4177,7 +4200,7 @@ public final class AssistantService extends Service {
             // of this app or it is the phone's home or back, the usual stand-ins for 'go back to 들퍼레'. Without them it runs as chosen.
             // A call made for a hand-off (GPT-Live's hands) has its words already: GPT-Live's preface closed the input before it
             // came, so a wait could only end without them (it did, before every phone_task and back on the drive).
-            String handed = handedWords(session, id);
+            String handed = handedWords(session, id), handedHeard = handed == null ? null : handedHeard(session, id);
             boolean waited = wordsWaited.remove(id);
             if (handed == null && !waited && !currentWordsHeard() && !phoneJob && (PhoneTools.TASK.equals(name) || PhoneTools.NAMES.contains(name) && !"phone_status".equals(name))
                     && (!appNavigation.pending().isEmpty() || "phone_action".equals(name) && Set.of("home", "back").contains(args.optString("action")))) {
@@ -4194,16 +4217,20 @@ public final class AssistantService extends Service {
                 // A phone task that is plainly "X 틀어 줘" is played in one go (play_media), never tapped through: the drive's two
                 // play requests took 50 and 70 seconds of taps. Its words are the hand-off's, or this input's own while it is
                 // open, else the voice's request: never words heard after it (a lyric).
-                String said = handed != null ? handed : currentWordsHeard() ? browserOriginal.original(browserVoiceInput) : "";
-                dev.jun.gyeot.core.PlayRequest play = phoneRun == null ? dev.jun.gyeot.core.PlayRequest.fromTask(args, said) : null;
-                if (play != null) { store.phoneLog("  · 노래·영상 틀기라 폰 작업 대신 바로 틀어요"); playMedia(session, id, name, play); continue; }
+                // Once per hand-off or input: after a play that did not start, the voice's next phone_task finishes it by taps.
+                // The user's words decide: a hand-off's heard words (none heard: the voice's request), never its paraphrase.
+                dev.jun.gyeot.core.LiveDelegations.Open handOff = session.handedOff(id);
+                String said = handOff != null ? handOff.heard() : currentWordsHeard() ? browserOriginal.original(browserVoiceInput) : "";
+                Object playFor = handOff != null ? handOff : (Object) browserVoiceInput;
+                dev.jun.gyeot.core.PlayRequest play = phoneRun == null && !playFor.equals(playedFor) ? dev.jun.gyeot.core.PlayRequest.fromTask(args, said) : null;
+                if (play != null) { playedFor = playFor; store.phoneLog("  · 노래·영상 틀기라 폰 작업 대신 바로 틀어요"); playMedia(session, id, name, play); continue; }
                 if (!PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider) && !voiceOptions.phoneDecisions) session.tool(id, name, obj("ok", false, "error", "폰 조작 담당이 Gemini로 설정되어 있어요."));
                 // The task runs the user's own words. With the input closed or no words in yet they may be the previous
                 // request's (Live often sends the call before the transcript), and running those again would send twice: it
                 // waits for new words, at most WORDS_WAIT_MS. The usual path, an open input with its words, never waits; nor a
                 // task made for a hand-off, which runs on that hand-off's words (a send it already made stays guarded by
                 // PhoneService's repeat guard).
-                else if (handed != null) phoneTask(session, id, false, args, handed);
+                else if (handed != null) phoneTask(session, id, false, args, handed, handedHeard);
                 else if (!browserInputTurnReady && !browserOriginal.original(browserVoiceInput).isBlank()) phoneTask(session, id, false, args);
                 else {
                     long callInput = browserVoiceInput; boolean closed = browserInputTurnReady; JSONObject taskCall = args;
@@ -4254,7 +4281,8 @@ public final class AssistantService extends Service {
                 // The call came while its input was closed or had no words yet: Live often sends the call before the transcript of
                 // new words, so the words the gate reads may still be the previous request's (judged once more below).
                 final boolean early = handed == null && (browserInputTurnReady || browserOriginal.recent(browserVoiceInput).isBlank());
-                final java.util.function.Supplier<String> goalWords = () -> handed != null ? handed : browserOriginal.recent(browserVoiceInput);
+                // The gate reads the user's own words: the hand-off's heard words, never GPT-Live's request.
+                final java.util.function.Supplier<String> goalWords = () -> handedHeard != null ? handedHeard : browserOriginal.recent(browserVoiceInput);
                 final long callInput = browserVoiceInput;
                 final boolean[] rejudged = {false};
                 final Runnable[] dispatch = new Runnable[1];
@@ -4489,7 +4517,7 @@ public final class AssistantService extends Service {
         // Live often sends the input transcript after the call. A confirmed alarm or timer whose current words are not in yet
         // waits for them (afterWords), then judges the yes; with no words by then it asks again, as with none at all. Either way
         // it is answered once.
-        String handed = handedWords(session, id);
+        String handed = handedHeard(session, id);
         if (handed == null && awaitsYes(name, args)) { afterWords(session, id, this::currentWordsHeard, "확인 대답", () -> runDeviceAction(session, id, name, args, null)); return; }
         runDeviceAction(session, id, name, args, handed);
     }
@@ -4523,10 +4551,25 @@ public final class AssistantService extends Service {
     private boolean currentWordsHeard() { return !browserInputTurnReady && committedPhoneInput == browserVoiceInput; }
     /** The current input's words are in, whether or not its turn is still open. */
     private boolean currentWordsIn() { return committedPhoneInput == browserVoiceInput; }
-    /** The words of the hand-off a call was made for (GPT-Live's hands: LiveVoiceSession.handedOff), or null when there is none. */
+    /**
+     * The words of the hand-off a call was made for (GPT-Live's hands: LiveVoiceSession.handedOff), or null when there is
+     * none: what was heard and GPT-Live's request, for the goal that steers a phone task. Never for what reads the user's own
+     * words (handedHeard): the request is the voice's wording.
+     */
     private static String handedWords(LiveVoiceSession session, String id) {
         dev.jun.gyeot.core.LiveDelegations.Open d = session == null ? null : session.handedOff(id);
         return d == null ? null : d.words();
+    }
+    /**
+     * The user's own words for the hand-off a call was made for, as GPT-Live heard them (the input's words when it heard
+     * none), or null when there is none: for the gate (a deletion asked for, a read only), a spoken yes and a calendar add.
+     * GPT-Live's request is its own wording: "스팸 문자 정리해 줘" handed off as "스팸 문자 삭제해 줘" let a 삭제 tap pass as a
+     * deletion the user asked for, and "응" handed off as "응, 7시 알람 맞춰 줘" was no bare yes, so the alarm never went.
+     */
+    private String handedHeard(LiveVoiceSession session, String id) {
+        dev.jun.gyeot.core.LiveDelegations.Open d = session == null ? null : session.handedOff(id);
+        if (d == null) return null;
+        return d.heard().isEmpty() ? browserOriginal.recent(browserVoiceInput) : d.heard();
     }
     /** A valid alarm or timer the model says the user confirmed, which a heard yes would send to the clock app. */
     private static boolean awaitsYes(String name, JSONObject args) {
@@ -4554,7 +4597,23 @@ public final class AssistantService extends Service {
      */
     private void mediaCommand(LiveVoiceSession session, String id, JSONObject args) {
         long epoch = voiceEpoch;
-        media(args, result -> { if (!live(epoch, session) || cancelledAppCalls.contains(id)) return; touch(); session.tool(id, DeviceActions.MEDIA, result); });
+        media(args, result -> { if (live(epoch, session)) answerMedia(session, id, DeviceActions.MEDIA, result); });
+    }
+    /**
+     * A media or play call's result: its reply, or, for a call cancelled meanwhile (the user went on talking while the next
+     * video loaded), a note the voice answers from. The command was sent all the same, so dropping its result left the voice
+     * thinking nothing happened, and a second "다음 곡" skipped another song (as answerNavigation does for navigate).
+     */
+    private void answerMedia(LiveVoiceSession session, String id, String name, JSONObject result) {
+        touch();
+        if (!cancelledAppCalls.contains(id)) { session.tool(id, name, result); return; }
+        store.phoneLog("  · 취소된 " + (DeviceActions.MEDIA.equals(name) ? "미디어" : "재생") + " 요청 · 결과를 따로 알림");
+        session.text(lateMedia(name, result));
+    }
+    /** The note for a cancelled media or play call that the app carried out: what came of it, and not to call it again. */
+    static String lateMedia(String name, JSONObject result) {
+        return "[" + Brand.NAME + "] (자동 안내) 방금 취소된 " + name + " 요청은 앱이 이미 처리했어요. 같은 요청으로 " + name
+            + "를 다시 부르지 말고, 이 결과를 사용자에게 짧게 전하고 이어 가세요: " + obj("ok", result.optBoolean("ok"), "say", result.optString("say", result.optString("error")));
     }
     /** The media command itself, for a call and for GPT-Live's own hand-off alike (direct): answer gets it once, on the main thread. */
     private void media(JSONObject args, java.util.function.Consumer<JSONObject> answer) {
@@ -4562,10 +4621,11 @@ public final class AssistantService extends Service {
         try { command = DeviceActions.mediaCommand(DeviceActions.parse(DeviceActions.MEDIA, args, "", ZonedDateTime.now())); }
         catch (IllegalArgumentException invalid) { answer.accept(obj("ok", false, "tool", DeviceActions.MEDIA, "outcome", "invalid", "error", invalid.getMessage(), "say", invalid.getMessage())); return; }
         if (SecurityWatch.paused(this)) { answer.accept(obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
-        mediaCommandAt = SystemClock.elapsedRealtime(); mediaNote = null;
+        long epoch = voiceEpoch;
+        mediaOut++; mediaNote = null;
         String app = args.isNull("app") ? "" : args.optString("app").strip();
         MediaNow.command(this, command, app, MediaNow.handler(), MediaNow.WAIT_MS, result -> main.post(() -> {
-            mediaCommandAt = SystemClock.elapsedRealtime();
+            mediaAnswered(epoch, result);
             answer.accept(result);
         }));
     }
@@ -4576,9 +4636,9 @@ public final class AssistantService extends Service {
     private void playMedia(LiveVoiceSession session, String id, String name, dev.jun.gyeot.core.PlayRequest request) {
         long epoch = voiceEpoch;
         play(request, result -> {
-            if (!live(epoch, session) || cancelledAppCalls.contains(id)) return;
+            if (!live(epoch, session)) return;
             if (PhoneTools.TASK.equals(name)) put(result, "result", result.optString("say"));
-            touch(); session.tool(id, name, result);
+            answerMedia(session, id, name, result);
         });
     }
     /**
@@ -4605,11 +4665,17 @@ public final class AssistantService extends Service {
         if (SecurityWatch.paused(this)) { answer.accept(obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
         if (phoneRun != null) { String busy = "지금 폰 작업이 진행 중이라 틀지 않았어요. 끝나거나 " + Brand.NAME + " 버튼 위 멈춤 버튼으로 멈춘 뒤 다시 말해 주세요."; answer.accept(obj("ok", false, "error", busy, "say", busy)); return; }
         // A change this play makes is not told again as 방금 바뀌었어요 (mediaChanged).
-        mediaCommandAt = SystemClock.elapsedRealtime(); mediaNote = null;
+        long epoch = voiceEpoch;
+        mediaOut++; mediaNote = null;
         MediaPlay.run(this, request, bubble != null && bubble.visible(), "", result -> main.post(() -> {
-            mediaCommandAt = SystemClock.elapsedRealtime();
+            mediaAnswered(epoch, result);
             answer.accept(result);
         }));
+    }
+    /** This call's media command or play answered: what it said is what a change soon after must match to be its own. */
+    private void mediaAnswered(long epoch, JSONObject result) {
+        if (epoch != voiceEpoch) return;
+        mediaOut = Math.max(0, mediaOut - 1); mediaCommandAt = SystemClock.elapsedRealtime(); mediaTold = result;
     }
     /**
      * media_status: what plays now and what comes next, from the player's own session (the map in front says nothing of it).
@@ -4627,7 +4693,7 @@ public final class AssistantService extends Service {
     /** Watches what plays for this assistant call (registering is binder work: on MediaNow's thread); null without 알림 접근. */
     private void watchMedia(long epoch) {
         unwatchMedia();
-        mediaKnown = false; mediaCommandAt = -MEDIA_OWN_MS; mediaScene = dev.jun.gyeot.core.VoiceAddress.Scene.QUIET;
+        mediaKnown = false; mediaCommandAt = -MEDIA_OWN_MS; mediaOut = 0; mediaTold = null; mediaScene = dev.jun.gyeot.core.VoiceAddress.Scene.QUIET;
         if (!ASSISTANT.equals(store.voiceMode)) return;
         Handler media = MediaNow.handler();
         media.post(() -> {
@@ -4641,14 +4707,15 @@ public final class AssistantService extends Service {
     }
     /**
      * What plays changed (or is first known): a note for the voice, so "지금 뭐 나와" and "내가 직접 다음 눌렀는데" are known
-     * without a look. As the call starts: what plays, if anything. Later: only a change this call's own command did not make.
+     * without a look. As the call starts: what plays, if anything. Later: every change but one this call's own command is
+     * still making (its answer will say it) or one its answer just said (NowPlaying.told).
      */
     private void mediaChanged(long epoch, dev.jun.gyeot.core.NowPlaying.Snapshot now) {
         if (epoch != voiceEpoch || !store.voiceActive) return;
         mediaScene = now != null && now.moving() ? new dev.jun.gyeot.core.VoiceAddress.Scene(true, now.app()) : dev.jun.gyeot.core.VoiceAddress.Scene.QUIET;
         boolean first = !mediaKnown; mediaKnown = true;
         if (first) { if (now == null) return; mediaNote = dev.jun.gyeot.core.NowPlaying.line(now, false); }
-        else if (SystemClock.elapsedRealtime() - mediaCommandAt < MEDIA_OWN_MS) { mediaNote = null; return; }
+        else if (mediaOut > 0 || SystemClock.elapsedRealtime() - mediaCommandAt < MEDIA_OWN_MS && dev.jun.gyeot.core.NowPlaying.told(mediaTold, now)) { mediaNote = null; return; }
         else mediaNote = dev.jun.gyeot.core.NowPlaying.line(now, true);
         flushNotes();
     }
@@ -4686,6 +4753,7 @@ public final class AssistantService extends Service {
         String note = dev.jun.gyeot.core.Driving.note(before, now);
         if (note == null) return;
         store.phoneLog(now.driving() ? "● 운전 중 · " + dev.jun.gyeot.core.Driving.words(now) + " · 짧게 답하고, 앞으로 가져온 앱은 일을 마치면 길안내로 되돌려요" : "● 운전 끝");
+        if (!now.driving()) covered.clear();
         driveNote = note; flushNotes();
     }
     /**
@@ -5154,9 +5222,12 @@ public final class AssistantService extends Service {
      * the voice model's call: with Gemini Decision (voiceOptions.phoneDecisions) its goal, app and
      * text to type steer the task, and Decision picks each step; otherwise GPT runs it.
      */
-    private void phoneTask(LiveVoiceSession session, String id, boolean stale, JSONObject voiceCall) { phoneTask(session, id, stale, voiceCall, null); }
-    /** handed: the words of the hand-off this call was made for (GPT-Live's hands), which it runs on; null for the input's own. */
-    private void phoneTask(LiveVoiceSession session, String id, boolean stale, JSONObject voiceCall, String handed) {
+    private void phoneTask(LiveVoiceSession session, String id, boolean stale, JSONObject voiceCall) { phoneTask(session, id, stale, voiceCall, null, null); }
+    /**
+     * handed: the words of the hand-off this call was made for (GPT-Live's hands), which it runs on; null for the input's
+     * own. heard: the user's own words of that hand-off, which the gate reads (handedHeard).
+     */
+    private void phoneTask(LiveVoiceSession session, String id, boolean stale, JSONObject voiceCall, String handed, String heard) {
         boolean decisions = voiceOptions.phoneDecisions && !PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider);
         String who = decisions ? "디시전" : "GPT";
         PhoneLatency latency = beginPhoneLatency();
@@ -5165,7 +5236,7 @@ public final class AssistantService extends Service {
         final String request, userWords;
         try {
             request = handed != null && !handed.isBlank() ? PhoneAgent.clip(handed) : browserOriginal.phoneInstruction(browserVoiceInput);
-            userWords = handed != null && !handed.isBlank() ? handed : browserOriginal.recent(browserVoiceInput);
+            userWords = heard != null && !heard.isBlank() ? heard : browserOriginal.recent(browserVoiceInput);
             if (phoneRun != null) throw new IllegalStateException(who + "가 폰을 조작 중이에요. 결과를 기다리거나 " + Brand.NAME + " 버튼 위 작은 멈춤 버튼을 눌러 주세요.");
             // Words a GPT task already ran for are never run again without new words: that would repeat a send or a post.
             if (stale && phoneTaskInput == browserVoiceInput) throw new IllegalStateException("이 지시는 이미 " + who + " 폰 작업으로 실행했어요. 다시 하려면 새로 말씀해 주세요.");
@@ -5217,7 +5288,7 @@ public final class AssistantService extends Service {
                     dev.jun.gyeot.core.DecisionPhone.Model decision = decisions
                         ? new dev.jun.gyeot.core.DecisionPhone.Model(GeminiDecisions.client(store.secrets.get(), run.request), task, typing, line -> store.phoneLog("  · " + line)) : null;
                     PhoneAgent.Model controller = decisions
-                        ? new dev.jun.gyeot.core.DecisionPhone.Takeover(decision, takeover, store::phoneLog)
+                        ? new dev.jun.gyeot.core.DecisionPhone.Takeover(decision, takeover, store::phoneLog, run::check)
                         : OpenAiClient.phoneModel(store.openai, model, clock, effort, this::touch, run.request, run::check, false, store::phoneLog)) {
                 run.check();
                 long routed = latency.start();
@@ -5285,7 +5356,9 @@ public final class AssistantService extends Service {
                     },
                     PhoneAgent.observingTools((name, args) -> {
                         run.check();
-                        run.phase = name; store.phoneLog("→ " + who + " " + name + ("phone_action".equals(name) ? " · " + args.optString("action") : ""));
+                        // After a takeover the steps are GPT's: the log and an error say so, never Decision's.
+                        String by = controller instanceof dev.jun.gyeot.core.DecisionPhone.Takeover going && going.taken() ? "GPT" : who;
+                        run.phase = by.equals(who) ? name : by + " " + name; store.phoneLog("→ " + by + " " + name + ("phone_action".equals(name) ? " · " + args.optString("action") : ""));
                         long toolStarted = latency.start();
                         try {
                             CompletableFuture<JSONObject> response = new CompletableFuture<>();
@@ -5337,8 +5410,10 @@ public final class AssistantService extends Service {
                     else if (routeAnswer == null && !learning.isEmpty() && !PhoneTools.claimsNoSuccess(answer)) learnRoute(routeDone, new java.util.ArrayList<>(learning), userWords, typing);
                     result = obj("ok", true, "provider", routeAnswer != null ? "macro" : decisions ? "gemini_decision" : PhoneTools.CHATGPT, "result", answer);
                     if (tookOver) put(result, "continued_by", PhoneTools.CHATGPT);
-                    store.phoneLog("✓ " + who + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
+                    store.phoneLog("✓ " + (tookOver ? "GPT" : who) + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
                     // Done over the map while driving (no step left undone): the map back in front, and the answer says so.
+                    String left = brought[0];
+                    main.post(() -> covered.left(navBefore, left));
                     if (refused.get() == 0) try { String back = NavBack.after(this, drive, navBefore, brought[0], userWords, answer, overlay); if (!back.isEmpty()) put(result, "returned_to", back); }
                     catch (RuntimeException failed) { store.phoneLog("  ✗ 길안내로 돌아가지 못했어요 · " + failed.getClass().getSimpleName()); }
                 }

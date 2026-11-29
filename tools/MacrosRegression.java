@@ -426,5 +426,25 @@ final class MacrosRegression {
         check(told.contains("2단계까지 했어요") && told.contains("1. ‘네이버 지도’ 열기") && told.contains("되풀이하지 마세요"), "the agent is told what was done: " + told);
         check(Macros.goal(filled, 1, "네이버 지도에서 근처 편의점 찾아줘").startsWith("네이버 지도에서 근처 편의점 찾아줘") && Macros.goal(filled, 1, "x").contains("2단계"), "the gate reads the user's words, step by step");
         check(Macros.declaration().optJSONObject("parameters").optJSONObject("properties").has("text"), "run_macro takes the words for a blank");
+        check(Macros.route(back, "네이버 지도에서 근처 편의점 그리고 주유소 찾아줘", "", "") == null, "a blank that asks for more is no route");
+        // A learned send: its blank is the message. Bare words are never typed and sent from it (a route that sends), and
+        // the call's text is the message only when it is the words in the blank.
+        List<Macros.Step> sendSteps = List.of(Macros.Step.open(KAKAO, "카카오톡", 0), Macros.Step.of(Macros.TAP, KAKAO, t("엄마", "", 0, 500, 1080, 650), 0),
+            new Macros.Step(Macros.TYPE, KAKAO, "", null, Macros.BLANK, "", 0, false, false), Macros.Step.of(Macros.TAP, KAKAO, t("전송", "send", 900, 2200, 1080, 2340), 0));
+        Macros.Macro sendRoute = new Macros.Macro("", "카카오톡으로 엄마한테 … 보내줘", sendSteps, 1, 0, 0, "", Macros.LEARNED, "카카오톡으로엄마한테" + Macros.BLANK + "보내줘", KAKAO);
+        List<Macros.Macro> sends = List.of(sendRoute);
+        check(Macros.sends(sendRoute) && !Macros.sends(kept), "a route that sends, and one that does not");
+        check(Macros.route(sends, "카카오톡으로 엄마한테 곧 도착 그리고 아빠한테도 보내 줘", "", "") == null, "'곧 도착 그리고 아빠한테도' was sent to 엄마 alone");
+        check(Macros.route(sends, "카카오톡으로 엄마한테 늦는다고 보내 줘", "늦어요", "") == null, "the voice's text '늦어요' is not the blank's '늦는다고': the agent does it");
+        check(Macros.route(sends, "카카오톡으로 엄마한테 곧 도착 보내 줘", "", "") == null, "bare words are never typed and sent");
+        same("곧 도착", Macros.route(sends, "카카오톡으로 엄마한테 곧 도착 보내 줘", "곧 도착", "").q(), "the call's text that is those words");
+        // 퍼레 runs by name only what the user recorded, never a learned route (it may end in a send or a call).
+        List<Macros.Step> callSteps = List.of(Macros.Step.open("com.samsung.android.dialer", "전화", 0), Macros.Step.of(Macros.TAP, "com.samsung.android.dialer", t("엄마", "", 0, 500, 1080, 650), 0),
+            Macros.Step.of(Macros.TAP, "com.samsung.android.dialer", t("통화", "call", 400, 2000, 680, 2200), 0));
+        Macros.Macro callRoute = new Macros.Macro("", "엄마한테 전화 걸어 줘", callSteps, 1, 0, 0, "", Macros.LEARNED, "엄마한테전화걸어줘", "com.samsung.android.dialer");
+        check(Macros.local(List.of(callRoute), "엄마한테 전화 걸어 줘", false, false) == null, "퍼레's words do not run a learned route by its name");
+        same("run", Macros.local(List.of(callRoute.named("출근 체크"), sample("출근 체크")), "출근 체크 해 줘", false, false).optString("command"), "a recorded one still runs");
+        same(List.of(sample("x").kind()), Macros.recorded(List.of(callRoute, sample("x"))).stream().map(Macros.Macro::kind).toList(), "recorded only");
+        same("엄마한테 전화 걸어 줘", Macros.route(List.of(callRoute), "엄마한테 전화 걸어 줘", "", "").macro().name(), "the voice assistant's own phone task still finds it");
     }
 }

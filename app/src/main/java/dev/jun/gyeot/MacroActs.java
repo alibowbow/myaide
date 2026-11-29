@@ -58,8 +58,9 @@ final class MacroActs {
                     return new Said(true, "‘" + m.name() + "’ 매크로로 저장했어. 다음엔 AI 없이 그대로 할게.", "", false);
                 }
                 default -> {
-                    Macros.Macro m = MacroBook.named(app, name.isEmpty() ? heard : name);
-                    if (m == null && !name.isEmpty()) m = MacroBook.named(app, name + " 매크로");
+                    // 퍼레 runs the user's recorded macros only (Macros.recorded), never a learned route.
+                    Macros.Macro m = MacroBook.recorded(app, name.isEmpty() ? heard : name);
+                    if (m == null && !name.isEmpty()) m = MacroBook.recorded(app, name + " 매크로");
                     if (m == null) {
                         List<Macros.Macro> all = MacroBook.list(app);
                         return new Said(false, all.isEmpty() ? "아직 매크로가 없어. ‘매크로 녹화 시작’이라고 하면 같이 만들 수 있어." : "그런 매크로는 없어. 있는 건 " + Macros.names(all) + "이야.", "", false);

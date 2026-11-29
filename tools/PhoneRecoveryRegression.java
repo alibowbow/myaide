@@ -69,12 +69,24 @@ final class PhoneRecoveryRegression {
             e("e7", "item", "한로로 입춘 노래방", "", "click", box(720), ""), e("e8", "button", "", "", "click", fill(720), FILL));
     }
 
+    /** The page a moment later with its rows as they were: the field's text grew and one more row came in below. */
+    private static JSONObject grown() {
+        return screen("s4", e("e0", "input", "한로로 입", "", "click,edit,focused", new int[]{0, 100, 1080, 220}, FIELD_ID),
+            e("e1", "item", "한로로", "", "click", box(300), ""), e("e2", "button", "", "", "click", fill(300), FILL),
+            e("e3", "item", "한로로 입춘", "", "click", box(440), ""), e("e4", "button", "", "", "click", fill(440), FILL),
+            e("e5", "item", "한로로 사랑하게 될 거야", "", "click", box(580), ""), e("e6", "button", "", "", "click", fill(580), FILL),
+            e("e7", "item", "한로로 입춘 노래방", "", "click", box(720), ""), e("e8", "button", "", "", "click", fill(720), FILL));
+    }
     static void foundAgain() {
         JSONObject before = typed(), after = filled();
         // The drive's failure: the unlabeled ↖ on a page whose rows changed. The strict match refuses it (no label, page changed).
         same(null, ScreenMatch.find(before.getJSONArray("elements"), "e4", after.getJSONArray("elements"), 1080, 2340), "the strict match alone refuses the unlabeled ↖");
-        ScreenMatch.Rebind bound = ScreenMatch.resolve(before, "e4", after, "e4");
-        check(bound != null && "e4".equals(bound.to()) && "same_node".equals(bound.how()), "the very view is found again by its node: " + bound);
+        // The very view, but its row now holds '한로로 입춘 가사' (the suggestions filled in and its view was reused): the ↖
+        // the model chose was '한로로 입춘''s, so it is not taken for it (it filled the box with the wrong words).
+        same(null, ScreenMatch.resolve(before, "e4", after, "e4"), "the ↖ of a row that changed is not the ↖ chosen");
+        // Its row as it was (only the field's text grew, and a row came in below): the very view is it.
+        ScreenMatch.Rebind bound = ScreenMatch.resolve(before, "e4", grown(), "e4");
+        check(bound != null && "e4".equals(bound.to()) && "same_node".equals(bound.how()), "the very view in an unchanged row is found again by its node: " + bound);
         // Four ↖ with the same view id: without the node nothing tells them apart (no guess at a neighbour).
         same(null, ScreenMatch.resolve(before, "e4", after, null), "alike unlabeled buttons are never told apart by place or id");
         // A row recycled for another item: the same view now shows other words, so it is not the row the model chose.
@@ -106,12 +118,15 @@ final class PhoneRecoveryRegression {
     }
 
     static void guardAtDispatch() {
-        JSONObject before = typed(), after = filled();
+        JSONObject before = typed(), after = grown();
         JSONObject tap = new JSONObject().put("action", "tap").put("element", "e4").put("snapshot_id", "s1");
         // A routine tap is not refused because the search box completed a word, and finds its ↖ again by the node.
         JSONObject bound = PhoneDispatchGuard.rebind(tap, before, after, true, false, "e4", false);
         same("e4", bound.optString("element"), "the routine tap is bound to the same view");
-        same("s2", bound.optString("snapshot_id"), "on the reading of now");
+        same("s4", bound.optString("snapshot_id"), "on the reading of now");
+        // Its row reused for another suggestion: refused, whatever the node says.
+        try { PhoneDispatchGuard.rebind(tap, before, filled(), true, false, "e4", false); check(false, "the ↖ of a changed row is refused"); }
+        catch (IllegalStateException refused) { check(true, "refused"); }
         // A mutation (a submit, a send) still never runs on an input changed since it was judged.
         try { PhoneDispatchGuard.rebind(tap, before, after, true, false, "e4", true); check(false, "a mutation over a changed input is refused"); }
         catch (IllegalStateException refused) { check(refused.getMessage().contains("입력 내용이나 입력칸이 바뀌었어요"), "says the input changed: " + refused.getMessage()); }
@@ -119,7 +134,7 @@ final class PhoneRecoveryRegression {
         try { PhoneDispatchGuard.rebind(tap, before, after, true, false); check(false, "the old entry point stays strict"); }
         catch (IllegalStateException refused) { check(true, "strict"); }
         // A target that became disabled or a password field is refused as before, the node notwithstanding.
-        JSONObject off = filled(); off.getJSONArray("elements").getJSONObject(4).put("flags", "click,disabled");
+        JSONObject off = grown(); off.getJSONArray("elements").getJSONObject(4).put("flags", "click,disabled");
         try { PhoneDispatchGuard.rebind(tap, before, off, true, false, "e4", false); check(false, "a disabled target is refused"); }
         catch (IllegalStateException refused) { check(refused.getMessage().contains("판단한 대상과 현재 요소가 달라요"), "refused as a different element"); }
         // Another window: refused whatever the node.
@@ -263,6 +278,21 @@ final class PhoneRecoveryRegression {
         DecisionPhone.Takeover none = new DecisionPhone.Takeover(alone, () -> null, line -> {});
         String back = new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(none), phone(new ArrayList<>()), () -> {}, false);
         check(back.startsWith(DecisionPhone.HANDED_BACK) && !none.taken() && alone.handedBack() != null, "no controller: handed back as before");
+
+        // The GPT controller fails on its first call (the plan's limit, the car's connection dropped): Decision's hand-back
+        // stands, with its screen, never a bare error blamed on Decision.
+        List<String> told = new ArrayList<>();
+        PhoneAgent.Model limited = input -> { throw new java.io.IOException("사용량 한도에 닿았어요 (429)"); };
+        DecisionPhone.Model gaveUp = new DecisionPhone.Model(body -> answer("stuck", 0.52), "유튜브에서 한로로 입춘 틀어 줘", "", line -> {});
+        DecisionPhone.Takeover failed = new DecisionPhone.Takeover(gaveUp, () -> limited, told::add, () -> {});
+        String handed = new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(failed), phone(new ArrayList<>()), () -> {}, false);
+        check(handed.startsWith(DecisionPhone.HANDED_BACK) && !failed.taken() && gaveUp.handedBack() != null, "GPT could not take over: handed back with its screen");
+        check(told.size() == 2 && told.get(1).contains("GPT가 이어 받지 못함") && told.get(1).contains("429"), "one line says GPT could not, and why: " + told);
+        // A stop meanwhile still ends the run as one.
+        DecisionPhone.Takeover stopping = new DecisionPhone.Takeover(new DecisionPhone.Model(body -> answer("stuck", 0.52), "유튜브", "", line -> {}), () -> limited, line -> {},
+            () -> { throw new IllegalStateException("새 음성 지시로 이전 폰 작업을 멈췄어요."); });
+        try { new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(stopping), phone(new ArrayList<>()), () -> {}, false); check(false, "a stop is no hand-back"); }
+        catch (IllegalStateException stop) { check(stop.getMessage().contains("멈췄어요"), "the stop: " + stop.getMessage()); }
 
         // A sure Decision never hands over.
         int[] made = {0};

@@ -90,6 +90,8 @@ public final class NowPlaying {
      * The session to tell about or to command, as an index into sessions (Android's order: the one that would get a media key
      * first), -1 for none. An app named (its package, or words for it, or its label) wins whatever it is doing; then the first
      * one playing; then the first paused one with a title; then any with a title (stopped). Sessions that say nothing are left.
+     * A player named (named()) that has no session is -1: "정지된 유튜브 재생시켜줘" with YouTube's session gone started Melon
+     * paused behind it, and the answer called that done.
      */
     public static int pick(List<Snapshot> sessions, String hint) {
         if (sessions == null || sessions.isEmpty()) return -1;
@@ -97,6 +99,7 @@ public final class NowPlaying {
         if (!wanted.isEmpty()) {
             for (int i = 0; i < sessions.size(); i++) if (sessions.get(i).pkg().equals(wanted) || sessions.get(i).pkg().equals(named)) return i;
             for (int i = 0; i < sessions.size(); i++) { String label = key(sessions.get(i).app()); if (!label.isEmpty() && !words.isEmpty() && (label.contains(words) || words.contains(label))) return i; }
+            if (named(wanted)) return -1;
         }
         for (int i = 0; i < sessions.size(); i++) if (sessions.get(i).moving()) return i;
         for (int i = 0; i < sessions.size(); i++) if (PAUSED.equals(sessions.get(i).state()) && sessions.get(i).titled()) return i;
@@ -104,6 +107,17 @@ public final class NowPlaying {
         return -1;
     }
     public static Snapshot picked(List<Snapshot> sessions, String hint) { int i = pick(sessions, hint); return i < 0 ? null : sessions.get(i); }
+    /** Whether the hint names a player: one of PLAYERS by its words, or an app's package. */
+    public static boolean named(String hint) { String h = hint == null ? "" : hint.strip(); return !player(h).isEmpty() || h.matches("[a-zA-Z][\\w]*(?:\\.[\\w]+)+"); }
+    /**
+     * The media tool's answer when the app the user named shows no playback: nothing was sent to another app, and the way
+     * on is to open it (play_media) or play there.
+     */
+    public static JSONObject notFound(String command, String app) {
+        String say = "‘" + app + "’에서 재생하던 게 보이지 않아요(그 앱이 재생 정보를 알려 주지 않아요). 다른 앱에는 ‘" + DeviceActions.mediaLabel(command) + "’ 신호를 보내지 않았어요.";
+        return obj("ok", false, "tool", DeviceActions.MEDIA, "outcome", "not_found", "readback", DeviceActions.mediaLabel(command), "app", app, "say", say,
+            "next", "To play something there, call play_media with that app and what to play.");
+    }
 
     /** media_status's answer: what plays (or that nothing does), say for it, and up_next for "다음 곡 있어?". */
     public static JSONObject json(Snapshot s) {
@@ -148,14 +162,22 @@ public final class NowPlaying {
     /**
      * Whether a command took effect, comparing the session before and after: 다음·이전 when the title changed (or the same track
      * started over), 재생 when it plays (or is loading to), 일시정지 when it does not. A session gone after 일시정지 counts.
+     * As the final answer (the wait is over), a track that started over counts; see done(…, settled) while still watching.
      */
-    public static boolean done(String command, Snapshot before, Snapshot after) {
+    public static boolean done(String command, Snapshot before, Snapshot after) { return done(command, before, after, true); }
+    /**
+     * done while the command is still watched. settled: the app said its item since the command (a metadata callback), or
+     * the wait is over. Until then the same title back at its start is not 다음·이전 yet: many players (ExoPlayer/Media3
+     * among them) say the position went to 0 before they say the next item, so the first callback after 다음 holds the old
+     * title at 0, and the answer named the song that had just ended ("다음 곡으로 넘겼어요: 한로로 ‘입춘’").
+     */
+    public static boolean done(String command, Snapshot before, Snapshot after, boolean settled) {
         if (after == null) return "pause".equals(command);
         return switch (command == null ? "" : command) {
             case "play" -> after.moving();
             case "pause" -> !after.moving();
             case "next", "previous" -> before != null && after.pkg().equals(before.pkg())
-                && (after.titled() && !after.title().equals(before.title()) || restarted(before, after));
+                && (after.titled() && !after.title().equals(before.title()) || settled && restarted(before, after));
             default -> false;
         };
     }
@@ -221,6 +243,22 @@ public final class NowPlaying {
         if (s == null) return head + (changed ? "재생이 끝났어요(재생하던 앱이 닫혔어요)." : "재생 중인 음악이나 영상이 없어요.");
         return head + s.app() + " · " + (s.titled() ? what(s) : "제목 없음") + " · " + stateWord(s)
             + (changed ? " · 방금 바뀌었어요" : "");
+    }
+    /**
+     * Whether a media or play answer already told what plays now (its app, title and playing or not), so a change the watch
+     * reports soon after it is that answer's, and no note follows. Anything else is told as a change: the drive's "다음 곡"
+     * on weak data answered "곡이 그대로예요" at the wait's end, the next title came half a second later, and the note that
+     * would have said so was dropped as the command's own, so the user asked again and skipped the song they wanted; a 재생
+     * answered at BUFFERING that paused again a moment later was never told either. answer null: nothing was told.
+     */
+    public static boolean told(JSONObject answer, Snapshot now) {
+        if (answer == null) return false;
+        // Gone: what it said when nothing plays, or a pause that took effect (its session went with it).
+        if (now == null) return NONE.equals(answer.optString("state")) || answer.optBoolean("ok") && DeviceActions.mediaLabel("pause").equals(answer.optString("readback"));
+        if (!now.app().equals(answer.optString("app")) || !now.title().equals(answer.optString("title"))) return false;
+        String state = answer.optString("state");
+        boolean moving = state.isEmpty() ? answer.optBoolean("playing") : PLAYING.equals(state) || BUFFERING.equals(state);
+        return moving == now.moving();
     }
     /** Two snapshots tell the same thing (app, title, playing or not): a position that moves on makes no note. */
     public static boolean same(Snapshot a, Snapshot b) {

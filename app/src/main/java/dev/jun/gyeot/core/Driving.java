@@ -124,15 +124,60 @@ public final class Driving {
      * left another app in front (brought: the app its last step saw, not this app or the system's) and that app is still
      * in front (the user did not move on by themselves); the screen is not split (opened beside the map, the map shows);
      * the user did not ask to see that app (showOnly); and the job's answer says it is done: one that asks the user
-     * something waits for them there, one that says what could not be done or hands the rest back (DecisionPhone.HANDED_BACK)
-     * may go on from that screen. split: null when not known.
+     * something the job still needs waits for them there (waits), one that says what could not be done or hands the rest back
+     * (DecisionPhone.HANDED_BACK) may go on from that screen. split: null when not known.
      */
     public static boolean comeBack(State s, String navBefore, String brought, String frontNow, String own, Boolean split, String words, String answer) {
         if (s == null || !s.driving() || blank(navBefore) || blank(brought) || blank(frontNow)) return false;
         if (brought.equals(navBefore) || brought.equals(own) || brought.startsWith("com.android.systemui")) return false;
         if (!brought.equals(frontNow) || Boolean.TRUE.equals(split)) return false;
-        if (showOnly(words) || VoiceAddress.asks(answer) || PhoneTools.claimsNoSuccess(answer)) return false;
+        String own_ = ownWords(answer);
+        if (showOnly(words) || waits(answer) || PhoneTools.claimsNoSuccess(own_)) return false;
         return answer == null || !answer.strip().startsWith(DecisionPhone.HANDED_BACK);
+    }
+    // What a report quotes (a message sent, a message read out: ‘곧 도착’, "엄마: 언제 와?") is no question of the job's own.
+    private static final Pattern QUOTED = Pattern.compile("[‘'\"“「『][^’'\"”」』]*[’'\"”」』]");
+    private static final Pattern READ_LINE = Pattern.compile("(?m)^\\s*[^\\s:：]{1,12}\\s*[:：].*$");
+    // A courtesy offer at the end ("더 필요한 거 있으세요?", "또 도와드릴까요?") asks for nothing the job needs.
+    private static final Pattern OFFER = Pattern.compile("(?:^|[.!?？。…\\s])\\s*(?:더|또|다른|그\\s*밖에|그밖에|추가로|혹시\\s*더)[^.!?？。]{0,24}(?:까요|있으세요|있으신가요|있을까요|필요하세요|필요하신가요|말씀해\\s*주세요|말해\\s*주세요)[\\s.!?？~…]*$");
+    /** A report without what it quotes: what the job itself says. */
+    static String ownWords(String answer) {
+        if (answer == null) return "";
+        return READ_LINE.matcher(QUOTED.matcher(answer).replaceAll("“”")).replaceAll("").strip();
+    }
+    /**
+     * Whether a job's answer waits for the user there: its own words (not a message it quotes) end in a question, other
+     * than a courtesy offer after the result ("보냈어요. 더 필요한 거 있으세요?" is done; "카톡을 열었어요. 뭐라고 보낼까요?" waits).
+     */
+    public static boolean waits(String answer) {
+        String own = ownWords(answer);
+        String asked = OFFER.matcher(own).replaceAll("").strip();
+        return VoiceAddress.asks(asked);
+    }
+
+    /**
+     * The map a job left covered, kept across the user's turns: a job that asks something stays in the app it opened, and
+     * the answer is a new input, by when the app in front is that app, not the map (준's "엄마한테 카톡 보내 줘" → "뭐라고
+     * 보낼까요?" → "곧 도착한다고": the map never came back). It holds until the map is in front again, the user goes to
+     * another app, or the drive ends. Main thread.
+     */
+    public static final class Covered {
+        private String nav = "", by = "";
+        /** The navigation app for a job beginning now (front: the app in front): the map in front, or the map the last job left under it. */
+        public String start(String front, State s) {
+            if (s == null || !s.driving()) { clear(); return ""; }
+            String map = navIn(front, s);
+            if (!map.isEmpty()) { nav = map; by = ""; return map; }
+            if (!nav.isEmpty() && !by.isEmpty() && by.equals(front)) return nav;
+            clear();
+            return "";
+        }
+        /** A job that began over navBefore ended with brought in front (whether or not the map came back). */
+        public void left(String navBefore, String brought) {
+            if (blank(navBefore) || blank(brought) || brought.equals(navBefore)) return;
+            nav = navBefore; by = brought;
+        }
+        public void clear() { nav = ""; by = ""; }
     }
     /** Whether an app the job opens goes beside the map instead (a wide screen with this app's taskbar, while driving). */
     public static boolean beside(State s, String navBefore, boolean wide) { return wide && s != null && s.driving() && !blank(navBefore); }

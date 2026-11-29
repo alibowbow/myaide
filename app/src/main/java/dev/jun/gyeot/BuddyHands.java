@@ -73,8 +73,9 @@ final class BuddyHands {
                     if (AutomationGate.requestsForbiddenStep(words) || AutomationGate.requestsForbiddenStep(request)) throw new Refused(FORBIDDEN, "");
                     if (!app.isEmpty() && AutomationGate.bankingApp(app)) throw new Refused("은행·카드·증권·결제 앱은 내가 조작하지 않아. 그건 직접 해 줘.", "");
                     // A macro named ("출근 체크 해 줘", a 조건 알림's "출근 체크 매크로"): its recorded steps, with no AI (MacroRunner).
-                    dev.jun.gyeot.core.Macros.Macro macro = MacroBook.named(c, act.optString("macro").isBlank() ? request : act.optString("macro"));
-                    if (macro == null && !words.equals(request)) macro = MacroBook.named(c, words);
+                    // Only the user's own recorded ones: a learned route of the voice assistant's may end in a send or a call.
+                    dev.jun.gyeot.core.Macros.Macro macro = MacroBook.recorded(c, act.optString("macro").isBlank() ? request : act.optString("macro"));
+                    if (macro == null && !words.equals(request)) macro = MacroBook.recorded(c, words);
                     if (macro != null) return MacroRunner.start(c, macro, act.optBoolean("unattended"), words, null);
                     job = BuddyJobs.start(BuddyJobs.PHONE, app, request, now);
                     // One screen: a job while another is on it waits its turn and starts by itself when that one ends (준: "끝나면 할게" is kept).
@@ -101,8 +102,8 @@ final class BuddyHands {
                 case "schedule_job" -> {
                     JSONObject input = scheduleInput(act, words, request, LocalDate.now(ZoneId.systemDefault()));
                     // A macro at set times ("평일 8시 50분에 출근 체크 매크로 실행해 줘"): it runs with no AI and no 작업창 room.
-                    dev.jun.gyeot.core.Macros.Macro macro = MacroBook.named(c, request);
-                    if (macro == null) macro = MacroBook.named(c, words);
+                    dev.jun.gyeot.core.Macros.Macro macro = MacroBook.recorded(c, request);
+                    if (macro == null) macro = MacroBook.recorded(c, words);
                     if (macro != null) { put(input, "macro", obj("name", macro.name())); put(input, "goal", "‘" + macro.name() + "’ 매크로 실행"); }
                     JSONObject saved = engines.schedule(c, input);
                     return new Started(true, scheduled(saved, now), "", null);

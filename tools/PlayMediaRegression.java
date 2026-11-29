@@ -52,6 +52,13 @@ final class PlayMediaRegression {
         check(PlayRequest.of("한 번 다시 조작해봐") == null, "no play");
         check(PlayRequest.of("마이튜브에서 노래 틀어 줘") == null, "this app's own 마이튜브 is a screen of its own");
         check(PlayRequest.of("한로로 입춘 틀어줄까?") == null, "a question is no request");
+        // "틀어 줘" for what is no song or video: the car's air conditioner, the heater, the water, the TV, a show app, or
+        // another app named first. These became YouTube searches for 에어컨, 스마트싱스에서 에어컨, 플로에서 아이유 밤편지.
+        for (String said : List.of("에어컨 틀어 줘", "히터 좀 틀어줘", "선풍기 틀어", "TV 틀어 줘", "물 틀어 줘", "넷플릭스 틀어 줘", "라디오 틀어 줘",
+                "스마트싱스에서 에어컨 틀어 줘", "플로에서 아이유 밤편지 틀어줘", "벅스에서 아이유 밤편지 틀어 줘", "바이브에서 뉴진스 틀어 줘", "티빙에서 환승연애 틀어 줘", "에어컨 세게 틀어 줘"))
+            check(PlayRequest.of(said) == null, "no play: " + said);
+        same("한로로 입춘", PlayRequest.of("한로로 입춘 틀어줘").query, "a name ending in 로 is no app (한로로)");
+        same("아이유 콘서트에서 부른 밤편지", PlayRequest.of("아이유 콘서트에서 부른 밤편지 틀어 줘").query, "에서 later in the words is part of the search");
         same("한로로 노래", PlayRequest.once("한로로 노래 한로로 노래"), "a phrase said twice, once");
         same("검정치마 Everything 검정치마", PlayRequest.once("검정치마 Everything 검정치마"), "once keeps what is not a phrase said twice in a row");
     }
@@ -82,6 +89,10 @@ final class PlayMediaRegression {
         check(PlayRequest.fromTask(obj("request", "유튜브에서 한로로 입춘 틀기", "text", "입춘"), "카톡으로 엄마한테 곧 간다고 보내줘") == null, "the user's words decide, not the voice's request");
         same("한로로 입춘", PlayRequest.fromTask(obj("request", "유튜브에서 한로로 입춘 틀기"), "").query, "no words yet: the voice's request");
         check(PlayRequest.fromTask(obj("request", "유튜브에서 한로로 검색해서 댓글 달기"), "") == null, "a task that is more stays a task");
+        check(PlayRequest.fromTask(obj("request", "SmartThings에서 에어컨 켜기", "app", "SmartThings"), "스마트싱스에서 에어컨 틀어 줘") == null, "an app that is no player keeps its task");
+        check(PlayRequest.fromTask(obj("request", "에어컨 틀기", "app", "com.samsung.android.oneconnect"), "") == null, "nor by its package");
+        // After a play that did not start, the voice's taps to finish it are no second play of the same words.
+        check(PlayRequest.fromTask(obj("request", "YouTube 화면에서 재생 버튼 누르기", "app", "YouTube"), "한로로 입춘 틀어줘") == null, "a tap to press play is a task");
         PlayRequest own = PlayRequest.of(obj("query", "한로로 입춘", "app", "유튜브"));
         same(YT, own.app, "play_media's app words"); same("한로로 입춘", own.query, "play_media's query");
         check(PlayRequest.of(obj("app", "유튜브")) == null, "play_media with nothing to play");
@@ -112,6 +123,11 @@ final class PlayMediaRegression {
         check(!PlayRequest.playing(old, s(YT, "한로로 (HANRORO) - 입춘", NowPlaying.PAUSED), YT, "한로로 입춘"), "paused is not playing");
         check(!PlayRequest.playing(null, s(MELON, "입춘", NowPlaying.PLAYING), YT, "한로로 입춘"), "another app plays: not this one");
         check(PlayRequest.playing(null, s(YT, "광고", NowPlaying.PLAYING), YT, "한로로 입춘"), "nothing played before: it plays (an ad first is YouTube's)");
+        // Paused before, the same track playing after (it resumed): not what was asked.
+        check(!PlayRequest.playing(s(YT, "검정치마 - Everything", NowPlaying.PAUSED), old, YT, "한로로 입춘"), "the old paused track resumed is no play of the request");
+        check(PlayRequest.playing(s(YT, "한로로 - 입춘", NowPlaying.PAUSED), s(YT, "한로로 - 입춘", NowPlaying.PLAYING), YT, "한로로 입춘"), "the paused request itself started is");
+        check(!PlayRequest.opened(s(YT, "검정치마 - Everything", NowPlaying.PAUSED), s(YT, "검정치마 - Everything", NowPlaying.PAUSED), YT, "한로로 입춘"), "the old track left paused is not the item opened");
+        check(PlayRequest.opened(s(YT, "검정치마 - Everything", NowPlaying.PAUSED), s(YT, "한로로 (HANRORO) - 입춘", NowPlaying.PAUSED), YT, "한로로 입춘"), "a new title opened paused is");
         NowPlaying.Snapshot same = s(YT, "한로로 - 입춘", NowPlaying.PLAYING);
         check(PlayRequest.playing(same, same, YT, "한로로 입춘"), "asked for what already plays: it plays");
         check(PlayRequest.returnTo(NMAP, YT, OWN), "네이버 지도 comes back");
@@ -133,6 +149,14 @@ final class PlayMediaRegression {
         same(YT, PlayRequest.direct("", "유튜브에서 한로로 입춘 틀어줘", false).optJSONObject("args").optString("app"), "the voice's request when nothing was heard");
         check(PlayRequest.direct("내가 플레이어에서 직접 '다음' 버튼 눌렀는데, 그 다음 있나", "그 다음 있나", true) == null, "a question about the next song: the hands (media_status)");
         check(PlayRequest.direct("카톡으로 엄마한테 곧 간다고 보내줘", "카톡 보내기", false) == null, "anything else: the hands");
+        // A short answer heard is no key when the voice asked for something else: the request must say the same.
+        check(PlayRequest.direct("다음", "다음 알림 읽어 줘", true) == null, "'다음' to '다음 걸 읽어 드릴까요?' reads the next notice");
+        check(PlayRequest.direct("그거 꺼", "손전등 꺼 줘", true) == null, "'그거 꺼' for the flashlight leaves the music");
+        check(PlayRequest.direct("다음 거", "두 번째 검색 결과 열어 줘", true) == null, "nor the next search result");
+        same("next", PlayRequest.direct("다음", "다음 곡으로 넘겨 줘", true).optJSONObject("args").optString("command"), "said the same: at once");
+        check(PlayRequest.direct("에어컨 틀어 줘", "에어컨 틀어 줘", false) == null, "no play of a device");
+        check(PlayRequest.direct("한로로 입춘 틀어줘", "카톡 보내 줘", false) == null, "a play heard but another ask handed off: the hands");
+        same("pause", PlayRequest.mediaKey("음악 정지"), "음악 is not the filler 음");
     }
     static void answers() {
         NowPlaying.Snapshot now = new NowPlaying.Snapshot(YT, "YouTube", "한로로 (HANRORO) - 입춘", "한로로", NowPlaying.PLAYING, 1000, 230000, true, true, false, "");

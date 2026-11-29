@@ -105,7 +105,11 @@ final class LiveInputRegression {
         t = h.said(LYRIC_2);
         same(null, t.commit(), "a final lyric alone is no input"); same(LYRIC_2, t.shown(), "shown");
         t = h.partial("다음");
-        same(LYRIC_2, t.ignored(), "the lyric was let pass when the next turn started"); same(null, t.commit(), "and never went in");
+        same(null, t.ignored(), "kept while the voice may still act on it"); same(null, t.commit(), "and not in");
+        same(LYRIC_2, h.done(null).ignored(), "let pass once the voice's turn ended without it");
+        h = new LiveHeard();
+        h.said(LYRIC_1); h.partial("약을"); h.said("약을 빼니까");
+        same(LYRIC_1, h.partial("9월").ignored(), "or once two turns came after it with no act of the voice's");
         // A request the voice hands off: its words go with the hand-off.
         h = new LiveHeard();
         h.partial("한로로 입춘"); h.said("한로로 입춘 틀어줘");
@@ -137,6 +141,43 @@ final class LiveInputRegression {
         // The next turn starts over.
         t = h.partial("또");
         same(null, t.ignored(), "nothing pending was let pass"); same("또", t.shown(), "a new turn");
+        // The next line of a song began before the voice acted: the request, not the line, is what it acted on (the
+        // car's microphone is open between the user's words and the answer).
+        h = new LiveHeard();
+        h.said("한로로 입춘 틀어줘"); h.partial("약을");
+        taken = h.handedOff("한로로 입춘 틀어줘");
+        same("한로로 입춘 틀어줘", taken.words(), "the hand-off takes the ended request, not the line now coming"); check(!taken.interim(), "final");
+        same(null, h.said("약을 빼니까").commit(), "the line's words do not go in with it");
+        h = new LiveHeard();
+        h.said("지금 몇 시야"); h.partial("약을 빼니까");
+        t = h.answered("지금은 두 시예요");
+        same("지금 몇 시야", t.commit(), "the answer takes in the question, not the line"); same(null, t.ignored(), "nothing let pass");
+        same(LiveHeard.Told.NOTHING, h.answered(" 그리고"), "one turn per answer: the line is not taken in after it");
+        same(null, h.said("약을 빼니까 9월입니다").commit(), "nor at its end");
+        // ... unless the voice's request reads as the words still coming (the user went on talking).
+        h = new LiveHeard();
+        h.said("음"); h.partial("다음 곡 틀어");
+        taken = h.handedOff("다음 곡 틀어줘");
+        same("다음 곡 틀어", taken.words(), "the request matches the words coming"); check(taken.interim(), "still coming");
+        // A line that began while the voice was answering is not that answer's words; the voice's next turn may answer it.
+        h = new LiveHeard();
+        h.said("지금 몇 시야"); h.answered("지금은");
+        h.partial("you약 할 때"); 
+        same(LiveHeard.Told.NOTHING, h.answered(" 두 시예요"), "sung over the answer: not taken in by it");
+        h.said(LYRIC_1);
+        same(LiveHeard.Told.NOTHING, h.answered(" 오후요"), "nor once it ended");
+        h.done(null);
+        same(LYRIC_1, h.answered("그건 노래 같아요").commit(), "the voice's next turn answers it");
+        // Said over the voice's answer, then the next line began: kept through that answer's end for the voice's next turn.
+        h = new LiveHeard();
+        h.said("한로로 입춘 틀어줘"); h.handedOff(); h.appSpeaks(); h.answered("유튜브에서 틀었어요");
+        h.said("다음 곡도 틀어줘"); h.partial("약을");
+        same(null, h.done(null).ignored(), "words said over the voice's turn are not let pass at its end");
+        same("다음 곡도 틀어줘", h.handedOff("다음 곡도 틀어줘").words(), "its next act takes them");
+        h = new LiveHeard();
+        h.said("지금 몇 시야"); h.answered("지금은");
+        h.partial("잠깐만"); h.interrupted();
+        same("잠깐만", h.answered(" 두").commit(), "said over the answer to stop it: its next words answer them");
         // The turn after the voice asked answers it, once.
         h = new LiveHeard();
         h.said("노래 틀어줘"); h.handedOff();
@@ -156,7 +197,8 @@ final class LiveInputRegression {
         h.appSpeaks();
         same(LiveHeard.Told.NOTHING, h.answered("유튜브에서 입춘을 틀었어요"), "the result's speech answers no lyric");
         same(LiveHeard.Told.NOTHING, h.done("유튜브에서 입춘을 틀었어요"), "nor its end");
-        same(LYRIC_1, h.partial("다음").ignored(), "the lyric was let pass");
+        same(null, h.partial("다음").ignored(), "kept one turn");
+        same(LYRIC_1, h.done(null).ignored(), "the lyric was let pass");
         // The result came while the voice still said its preface: the preface's end does not end the result's turn.
         h = new LiveHeard();
         h.said("다음 곡 틀어줘"); h.handedOff();
@@ -186,6 +228,20 @@ final class LiveInputRegression {
         h.done(null); check(!h.hushed(), "one turn of the voice");
         h.passed(); h.appSpeaks(); check(!h.hushed(), "the app's own words end it");
         h.passed(); h.said("퍼레야 다음 곡"); h.handedOff(); check(!h.hushed(), "a new hand-off ends it");
+        // Told to stay silent, the voice may never answer the pass: its next answer of its own is not lost.
+        h = new LiveHeard();
+        h.said(LYRIC_2); h.handedOff(); h.hold(); h.done(null);
+        h.passed();
+        h.said("퍼레야 지금 몇 시야");
+        check(!h.hushed(), "words said to the assistant end it");
+        same("퍼레야 지금 몇 시야", h.answered("두 시예요").commit(), "and its answer takes them in");
+        h = new LiveHeard();
+        h.said(LYRIC_2); h.handedOff(); h.hold(); h.done(null);
+        h.passed();
+        h.partial("지금"); h.said("지금 몇 시야");
+        check(h.hushed(), "a turn without the name keeps it while the voice may still answer the pass");
+        same("지금 몇 시야", h.answered("두 시예요").commit(), "a turn of the voice after a whole new turn of the user's is an answer to it");
+        check(!h.hushed(), "so it is played");
     }
 
     static void delegations() {
@@ -214,6 +270,40 @@ final class LiveInputRegression {
         same("다음 곡", new LiveDelegations().add("x", "", "다음 곡", false, "").words(), "only the request");
         same(1, d.clear().size(), "clear gives what was open");
         check(d.isEmpty(), "and nothing is left");
+        // A request said over music while a job is open (to be checked): the hands' calls and answer that read as it are its.
+        d = new LiveDelegations();
+        LiveDelegations.Open job = d.add("d1", "퍼레야 유튜브에서 한로로 노래 틀어줘", "유튜브에서 한로로 노래 틀어줘", false, "");
+        d.appTurn();
+        same(job, d.called("c0", ""), "after the app's own nudge a call is the job's");
+        LiveDelegations.Open kakao = d.add("d2", "엄마한테 곧 도착한다고 카톡 보내 줘", "엄마한테 곧 도착한다고 카톡 보내 줘", true, "YouTube");
+        same(kakao, d.called("c1", "엄마에게 곧 도착한다고 카카오톡 보내기 카카오톡"), "a call that reads as the newer request is its");
+        same(job, d.called("c2", "tap e4"), "a step with no words of its own stays the job's");
+        same(kakao, d.answering("엄마에게 곧 도착이라고 보냈어요"), "so is an answer that reads as it");
+        same(List.of(job), d.older(kakao), "acted on after all, it closes the job before it");
+        check(!d.isOpen(job) && d.isOpen(kakao), "the newer one stays");
+        same(null, d.of("c0"), "the job's calls go with it");
+        // A lyric checked while a job's steps go on: the job keeps its steps and its result.
+        d = new LiveDelegations();
+        job = d.add("d1", "퍼레야 한로로 입춘 틀어줘", "한로로 입춘 틀어줘", false, "");
+        LiveDelegations.Open lyric = d.add("d2", LYRIC_2, LYRIC_2, true, "YouTube");
+        same(job, d.called("c1", "한로로 입춘"), "the job's search is the job's");
+        same(job, d.answering("유튜브에서 한로로 ‘입춘’을 틀었어요"), "and so is its result");
+        same(lyric, d.answering(VoiceAddress.MARK), "the mark is the lyric's");
+        same(lyric, d.answering("저한테 하신 말씀이에요?"), "and so is a short question right after it");
+        same(lyric, d.answering(""), "and silence");
+        d.appTurn();
+        same(job, d.called("c3", ""), "the app's own nudge is for the job, never the lyric");
+        same(job, d.answering("저한테 하신 말씀이에요?"), "after the app's own words the lyric is not the last message");
+        d = new LiveDelegations();
+        d.add("d1", LYRIC_2, LYRIC_2, true, "YouTube");
+        d.appTurn();
+        same(null, d.called("c1", ""), "the app's own words with no job: a call for none");
+        // What reads the user's own words takes what was heard, never the voice's wording of it.
+        LiveDelegations.Open spam = new LiveDelegations().add("x", "스팸 문자 정리해 줘", "스팸 문자 삭제해 줘", false, "");
+        check(AutomationGate.requestsDeletion(spam.words()) && !AutomationGate.requestsDeletion(spam.heard()),
+            "the voice's '삭제해' is not a deletion the user asked for: the gate reads heard()");
+        LiveDelegations.Open yes = new LiveDelegations().add("x", "응", "응, 7시 알람 맞춰 줘", false, "");
+        check(DeviceActions.affirmative(yes.heard()) && !DeviceActions.affirmative(yes.words()), "a spoken yes is heard(), the bare word");
     }
 
     static void rules() {

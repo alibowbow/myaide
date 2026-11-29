@@ -170,10 +170,14 @@ final class MediaNow {
             Reading now = read(c, hint, false);
             MediaController target = now.controller();
             NowPlaying.Snapshot before = now.playing();
+            // The app the user named shows no playback: no key either, which would go to the session Android picks (another app's).
+            if (target == null && now.access() && NowPlaying.named(hint)) { answer.accept(NowPlaying.notFound(command, label(c, playerOf(hint)))); return; }
             if (target == null) { answer.accept(key(c, command) ? NowPlaying.result(command, null, null, "key", now.access()) : failed(command)); return; }
             String pkg = target.getPackageName();
             boolean[] finished = {false};
             PlaybackState[] state = {null}; MediaMetadata[] meta = {null};
+            // Whether the app said its item since the command: only then is the same title from its start a 다음·이전 (NowPlaying.done).
+            boolean[] itemSaid = {false};
             try { state[0] = target.getPlaybackState(); meta[0] = target.getMetadata(); } catch (RuntimeException gone) { /* from the callbacks */ }
             MediaController.Callback[] watch = new MediaController.Callback[1];
             Consumer<NowPlaying.Snapshot> finish = after -> {
@@ -185,11 +189,11 @@ final class MediaNow {
             Runnable look = () -> {
                 if (finished[0]) return;
                 NowPlaying.Snapshot after = snapshot(c, pkg, state[0], meta[0], null);
-                if (NowPlaying.done(command, before, after)) finish.accept(after);
+                if (NowPlaying.done(command, before, after, itemSaid[0])) finish.accept(after);
             };
             watch[0] = new MediaController.Callback() {
                 @Override public void onPlaybackStateChanged(PlaybackState s) { state[0] = s; look.run(); }
-                @Override public void onMetadataChanged(MediaMetadata m) { meta[0] = m; look.run(); }
+                @Override public void onMetadataChanged(MediaMetadata m) { meta[0] = m; itemSaid[0] = true; look.run(); }
                 @Override public void onSessionDestroyed() { finish.accept(null); }
             };
             try { target.registerCallback(watch[0], on); } catch (RuntimeException refused) { /* answered at the time below */ }
@@ -206,6 +210,8 @@ final class MediaNow {
             on.postDelayed(() -> { if (!finished[0]) finish.accept(snapshot(c, target, false)); }, waitMs);
         });
     }
+    /** The package a hint names: itself when it is one, else the player its words name. */
+    private static String playerOf(String hint) { String h = hint.strip(); return NowPlaying.player(h).isEmpty() ? h : NowPlaying.player(h); }
     private static JSONObject failed(String command) {
         String error = "미디어 신호를 보낼 수 없어요.";
         return dev.jun.gyeot.core.Jsons.obj("ok", false, "tool", dev.jun.gyeot.core.DeviceActions.MEDIA, "outcome", "failed",

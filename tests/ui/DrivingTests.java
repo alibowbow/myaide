@@ -143,6 +143,53 @@ public class DrivingTests {
         } finally { speaker.close(); }
     }
 
+    /**
+     * A navigation player already started as the call begins (one kept open between beeps) is no prompt: the call's start is
+     * not deaf for 12 s, and a prompt that starts later is still seen. One that plays on past a prompt's longest is counted out.
+     */
+    @Test public void aNavigationPlayerPlayingAsTheCallBeginsIsNoPrompt() {
+        ShadowAudioManager am = shadowOf(app.getSystemService(AudioManager.class));
+        am.setActivePlaybackConfigurationsFor(List.of(used(AudioAttributes.USAGE_MEDIA), used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)), false);
+        List<Boolean> voice = new ArrayList<>();
+        DriveWatch watch = new DriveWatch(app, new Handler(Looper.getMainLooper()), false, (before, now) -> {}, voice::add);
+        try {
+            idle();
+            assertTrue("the beep player kept open is no prompt: " + voice, voice.isEmpty());
+            am.setActivePlaybackConfigurationsFor(List.of(used(AudioAttributes.USAGE_MEDIA), used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE), used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)), true); idle();
+            assertEquals("a prompt that starts now is", List.of(true), voice);
+            am.setActivePlaybackConfigurationsFor(List.of(used(AudioAttributes.USAGE_MEDIA), used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)), true); idle();
+            assertEquals(List.of(true, false), voice);
+            am.setActivePlaybackConfigurationsFor(List.of(used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE), used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)), true); idle();
+            assertEquals(List.of(true, false, true), voice);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(Speaker.GUIDANCE_MS + 100));
+            assertEquals("playing on past a prompt's longest: no prompt", List.of(true, false, true, false), voice);
+            am.setActivePlaybackConfigurationsFor(List.of(used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE), used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE), used(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)), true); idle();
+            assertEquals("and the next prompt is seen", List.of(true, false, true, false, true), voice);
+        } finally { watch.close(); }
+    }
+
+    /**
+     * Another assistant or a ring that holds the focus longer than a prompt: the paused answer is dropped, never resumed over
+     * it by taking the focus back (it was, at 12 s).
+     */
+    @Test public void aFocusKeptPastAPromptsLongestDropsTheAnswer() throws Exception {
+        Speaker speaker = new Speaker(app);
+        List<String> told = new ArrayList<>(); speaker.told(line -> { synchronized (told) { told.add(line); } });
+        try {
+            ShadowAudioManager am = shadowOf(app.getSystemService(AudioManager.class));
+            assertTrue(speaker.play(new byte[96000]));
+            await(() -> am.getLastAudioFocusRequest() != null, "the answer took the focus");
+            java.lang.reflect.Method m = android.media.AudioFocusRequest.class.getDeclaredMethod("getOnAudioFocusChangeListener"); m.setAccessible(true);
+            AudioManager.OnAudioFocusChangeListener focus = (AudioManager.OnAudioFocusChangeListener) m.invoke(am.getLastAudioFocusRequest().audioFocusRequest);
+            focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+            await(speaker::yielded, "paused for the other app");
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(Speaker.GUIDANCE_MS + 100));
+            await(() -> !speaker.yielded(), "the wait is over");
+            await(() -> !speaker.isPlaying(), "dropped, not resumed over the app that holds the focus");
+            synchronized (told) { assertTrue(told.toString(), told.stream().anyMatch(l -> l.contains("돌려주지 않아 대답을 멈춤"))); }
+        } finally { speaker.close(); }
+    }
+
     /** The phone as the map's return sees it: what is in front, whether the screen is split, what was started. */
     static final class Fake extends NavBack.Parts {
         volatile String front = YT; volatile Boolean split; volatile boolean wide;
@@ -151,6 +198,11 @@ public class DrivingTests {
         @Override Boolean split() { return split; }
         @Override String start(Context c, Intent intent, boolean overlay) { started.add(intent); return "accessibility"; }
         @Override boolean wide(Context c) { return wide; }
+        /** The brought app's session at each look (the last one staying; none when empty), and the play signals sent. */
+        final List<dev.jun.gyeot.core.NowPlaying.Snapshot> sessions = new ArrayList<>(); int looked, plays;
+        @Override dev.jun.gyeot.core.NowPlaying.Snapshot playing(Context c, String pkg) { return sessions.isEmpty() ? null : sessions.get(Math.min(looked++, sessions.size() - 1)); }
+        @Override void play(Context c, String pkg) { plays++; }
+        @Override void sleep(long millis) {}
     }
     private void installMap() {
         ShadowPackageManager pm = shadowOf(app.getPackageManager());
@@ -163,6 +215,21 @@ public class DrivingTests {
         pm.addIntentFilterForActivity(map, launcher);
     }
 
+    /** The hands tapped the video, the map came back, and YouTube paused in the background: one play signal, and the log says so. */
+    @Test public void aPlayerTheJobLeftPlayingKeepsPlayingBehindTheMap() {
+        installMap();
+        Driving.State nav = new Driving.State(true, false, NMAP);
+        parts.sessions.add(new dev.jun.gyeot.core.NowPlaying.Snapshot(YT, "YouTube", "입춘", "한로로", dev.jun.gyeot.core.NowPlaying.PLAYING, 0, -1, true, false, false, ""));
+        parts.sessions.add(new dev.jun.gyeot.core.NowPlaying.Snapshot(YT, "YouTube", "입춘", "한로로", dev.jun.gyeot.core.NowPlaying.PAUSED, 0, -1, true, false, false, ""));
+        assertEquals("네이버 지도", NavBack.after(app, nav, NMAP, YT, "한로로 입춘 틀어줘", "한로로 ‘입춘’ 틀었어요.", false));
+        assertEquals("one play signal", 1, parts.plays);
+        assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("네이버 지도로 돌아오니 YouTube가 멈춰서 재생 신호 · 그래도 멈춤"));
+        // Paused before the return (the user paused it): left as it is.
+        parts.sessions.clear(); parts.looked = 0; parts.plays = 0;
+        parts.sessions.add(new dev.jun.gyeot.core.NowPlaying.Snapshot(YT, "YouTube", "입춘", "한로로", dev.jun.gyeot.core.NowPlaying.PAUSED, 0, -1, true, false, false, ""));
+        NavBack.after(app, nav, NMAP, YT, "한로로 입춘 틀어줘", "틀었어요.", false);
+        assertEquals("nothing played that was not playing", 0, parts.plays);
+    }
     @Test public void theMapComesBackAfterTheJobThatCoveredIt() {
         installMap();
         Driving.State nav = new Driving.State(true, false, NMAP);

@@ -66,6 +66,15 @@ final class MediaRegression {
         same(YT, NowPlaying.player("유튜브에서"), "유튜브 inside the words");
         same("com.google.android.apps.youtube.music", NowPlaying.player("유튜브 뮤직"), "유튜브뮤직 is not 유튜브");
         same("", NowPlaying.player("카카오톡"), "not a player");
+        // The log's 01:38:22 "지금 정지된 유튜브 재생시켜줘" with YouTube's session gone: Melon, paused behind it, is not the one named.
+        same(-1, NowPlaying.pick(List.of(melonPaused), "유튜브"), "a player named with no session is none, not another app's");
+        same(-1, NowPlaying.pick(List.of(melonPaused, ytPlaying), "스포티파이"), "nor the one playing");
+        same(-1, NowPlaying.pick(List.of(melonPaused), YT), "nor by its package");
+        same(0, NowPlaying.pick(List.of(melonPaused), "음악 앱"), "words that name no player choose as without a hint");
+        check(NowPlaying.named("유튜브") && NowPlaying.named(YT) && !NowPlaying.named("음악 앱") && !NowPlaying.named(""), "which hints name a player");
+        JSONObject missing = NowPlaying.notFound("play", "유튜브");
+        check(!missing.optBoolean("ok") && "not_found".equals(missing.optString("outcome")) && missing.optString("say").contains("‘유튜브’") && !missing.optString("say").contains("재생했어요"),
+            "said so, nothing claimed: " + missing);
         NowPlaying.Snapshot lp = new NowPlaying.Snapshot(OWN, Brand.NAME + " LP", "좋은 날", "아이유", NowPlaying.PLAYING, 1_000, -1, false, false, false, "");
         same(lp, NowPlaying.picked(List.of(melonPaused, lp), ""), "this app's own LP page counts");
     }
@@ -105,8 +114,14 @@ final class MediaRegression {
         NowPlaying.Snapshot before = yt("입춘", NowPlaying.PLAYING, 72_000);
         check(NowPlaying.done("next", before, yt("사랑하게 될 거야", NowPlaying.BUFFERING, 0)), "next: a new title");
         check(!NowPlaying.done("next", before, yt("입춘", NowPlaying.PLAYING, 75_000)), "next: the same track playing on");
-        check(NowPlaying.done("next", before, yt("입춘", NowPlaying.PLAYING, 500)), "next: the same track from its start (a repeated one)");
+        check(NowPlaying.done("next", before, yt("입춘", NowPlaying.PLAYING, 500)), "next: the same track from its start (a repeated one), as the final answer");
         check(NowPlaying.done("previous", before, yt("입춘", NowPlaying.PLAYING, 200)), "previous: most players start the track over first");
+        // While still watched: many players say the position went to 0 before they say the next item. That first callback
+        // holds the old title at 0, and it answered "다음 곡으로 넘겼어요: 한로로 ‘입춘’", the song that had just ended.
+        check(!NowPlaying.done("next", before, yt("입춘", NowPlaying.BUFFERING, 0), false), "next: the old title at 0 before the app said its item is not done yet");
+        check(NowPlaying.done("next", before, yt("입춘", NowPlaying.PLAYING, 300), true), "next: the same title from its start once the app said its item (a repeated one)");
+        check(NowPlaying.done("next", before, yt("사랑하게 될 거야", NowPlaying.BUFFERING, 0), false), "next: a new title is done at once");
+        check(!NowPlaying.done("previous", before, yt("입춘", NowPlaying.BUFFERING, 0), false), "previous: '처음부터 다시' only once the app said its item, or at the wait's end");
         check(!NowPlaying.done("next", before, new NowPlaying.Snapshot(MELON, "멜론", "밤양갱", "", NowPlaying.PLAYING, 0, -1, true, true, false, "")),
             "another app's song is not this one's next");
         check(NowPlaying.done("play", yt("입춘", NowPlaying.PAUSED, 72_000), before), "play: playing");
@@ -164,6 +179,18 @@ final class MediaRegression {
         check(start.contains("YouTube") && start.contains("‘입춘’") && start.contains("재생 중") && start.contains("대답하지 마세요"), "the note: " + start);
         check(!start.contains("바뀌었어요") && moved.contains("방금 바뀌었어요"), "a change is marked: " + moved);
         check(NowPlaying.line(null, true).contains("끝났어요"), "it stopped");
+        // A change soon after the media answer is that answer's only when it is what the answer said. On weak data "다음 곡"
+        // timed out as unchanged and the next title came half a second later: that change is told.
+        JSONObject unchanged = NowPlaying.result("next", a, yt("입춘", NowPlaying.PLAYING, 75_000), "session", true);
+        check(!NowPlaying.told(unchanged, yt("사랑하게 될 거야", NowPlaying.BUFFERING, 0)), "a new title after '그대로예요' is news");
+        check(NowPlaying.told(unchanged, yt("입춘", NowPlaying.PLAYING, 78_000)), "the same track playing on is what it said");
+        JSONObject loading = NowPlaying.result("play", yt("입춘", NowPlaying.PAUSED, 72_000), yt("입춘", NowPlaying.BUFFERING, 72_000), "session", true);
+        check(NowPlaying.told(loading, yt("입춘", NowPlaying.PLAYING, 72_500)), "재생했어요 at loading, then playing: said");
+        check(!NowPlaying.told(loading, yt("입춘", NowPlaying.PAUSED, 72_500)), "재생했어요, then paused again a moment later: told");
+        check(!NowPlaying.told(NowPlaying.result("next", null, null, "key", true), a), "a key told nothing of what plays");
+        check(NowPlaying.told(NowPlaying.result("pause", a, null, "session", true), null) && !NowPlaying.told(null, a), "gone after a pause is what it said; no answer said nothing");
+        JSONObject play = new JSONObject().put("ok", true).put("app", "YouTube").put("title", "입춘").put("playing", true);
+        check(NowPlaying.told(play, a) && !NowPlaying.told(play, yt("입춘", NowPlaying.PAUSED, 72_000)), "a play_media answer, by its playing");
     }
 
     static void rules() {

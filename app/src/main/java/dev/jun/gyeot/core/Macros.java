@@ -256,8 +256,18 @@ public final class Macros {
             String name = s(r.group(1)).replaceAll("^(?:새로운|새|내)\\s*", "").replaceAll("\\s*(?:이라는|라는|이란|란)$", "");
             return recording ? obj("tool", TOOL, "command", "record") : obj("tool", TOOL, "command", "record", "name", name);
         }
-        Macro m = named(list, w);
+        Macro m = named(recorded(list), w);
         return m == null ? null : obj("tool", TOOL, "command", "run", "name", m.name);
+    }
+    /**
+     * The macros the user recorded (or saved from 퍼레's offer), without the routes learned from the voice assistant's phone
+     * tasks: 퍼레 runs only these by name. A learned route is named after the whole sentence it did ("엄마한테 전화 걸어 줘")
+     * and may end in a send or a call, which 퍼레 leaves to the user's own tap (the share sheet, the dialer).
+     */
+    public static List<Macro> recorded(List<Macro> list) {
+        List<Macro> out = new ArrayList<>();
+        if (list != null) for (Macro m : list) if (!m.learned()) out.add(m);
+        return out;
     }
 
     // ── a recording ──
@@ -726,9 +736,11 @@ public final class Macros {
     /**
      * The saved macro or learned route a voice phone task's words ask for, or null. A macro by its name first (named, one
      * with no blank). Then a learned route whose phrase the words are, with the words in its blank's place as its filling:
-     * text (the exact text to type, from the voice's call) when it is those words, else the words as said. The longest
-     * phrase wins. A route named for another app (app: the call's app, a package or a player's name) is not one; nor is a
-     * blank with nothing in it.
+     * text (the exact text to type, from the voice's call) when it is those words; with a text that is not them, the route is
+     * not taken (the agent does it). With no text, the words as said, but never words that ask for more (그리고, a second
+     * person: "곧 도착 그리고 아빠한테도" was typed and sent to 엄마 alone) and never into a route that sends, posts or calls.
+     * The longest phrase wins. A route named for another app (app: the call's app, a package or a player's name) is not one;
+     * nor is a blank with nothing in it.
      */
     public static Route route(List<Macro> list, String said, String text, String app) {
         if (list == null || list.isEmpty() || said == null || said.isBlank()) return null;
@@ -745,12 +757,30 @@ public final class Macros {
                 String pre = m.phrase.substring(0, hole), post = m.phrase.substring(hole + BLANK.length());
                 if (asked.length() <= pre.length() + post.length() || !asked.startsWith(pre) || !asked.endsWith(post)) continue;
                 String filling = asked.substring(pre.length(), asked.length() - post.length());
-                q = !s(text).isEmpty() && key(text).equals(filling) ? s(text) : original(said, call + pre.length(), call + asked.length() - post.length());
+                if (!s(text).isEmpty()) {
+                    if (!key(text).equals(filling)) continue;
+                    q = s(text);
+                } else {
+                    q = original(said, call + pre.length(), call + asked.length() - post.length());
+                    if (q.isEmpty() || MORE_ASKED.matcher(q).find() || sends(m)) continue;
+                }
                 if (q.isEmpty()) continue;
             }
             if (m.phrase.length() > longest) { best = new Route(m, q); longest = m.phrase.length(); }
         }
         return best;
+    }
+    /** Words in a blank that ask for more than its filling: a second thing, a second person. */
+    private static final Pattern MORE_ASKED = Pattern.compile("(?:^|\\s)(?:그리고|그리구|하고|또|및)(?:\\s|$)|\\S(?:한테|에게)(?:도|는)?(?:\\s|$)");
+    /** Whether a route sends, posts or calls (a send step, or a tap the gate reads as one): its blank is never filled from bare words. */
+    static boolean sends(Macro m) {
+        for (Step step : m.steps) {
+            if (SEND.equals(step.kind)) return true;
+            if (!Set.of(TAP, LONG, ENTER).contains(step.kind) || step.target == null) continue;
+            AutomationGate.Kind kind = AutomationGate.kind((s(step.target.text) + " " + s(step.target.desc)).strip());
+            if (kind == AutomationGate.Kind.SEND || kind == AutomationGate.Kind.POST || kind == AutomationGate.Kind.CALL) return true;
+        }
+        return false;
     }
     /** The macro with its blank filled by q (typed where it was typed, the result row looked for by its words); null without q. */
     public static Macro fill(Macro m, String q) {

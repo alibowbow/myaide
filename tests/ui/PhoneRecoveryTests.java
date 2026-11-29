@@ -79,16 +79,18 @@ public class PhoneRecoveryTests {
     @Test public void aTapOnAPageThatFilledInIsFoundAgainAndRun() throws Exception {
         AccessibilityNodeInfo field = node("android.widget.EditText", "한로로", null, new Rect(0, 100, 1080, 220), true, true);
         AccessibilityNodeInfo arrow = node("android.widget.ImageView", null, null, fill(440), true, false);
+        AccessibilityNodeInfo chosen = node("android.view.ViewGroup", "한로로 입춘", null, row(440), true, false);
         show(root(field, node("android.view.ViewGroup", "한로로", null, row(300), true, false), node("android.widget.ImageView", null, null, fill(300), true, false),
-            node("android.view.ViewGroup", "한로로 입춘", null, row(440), true, false), arrow,
+            chosen, arrow,
             node("android.view.ViewGroup", "한로로 사랑하게 될 거야", null, row(580), true, false), node("android.widget.ImageView", null, null, fill(580), true, false)));
         JSONObject read = run(new JSONObject());
         assertTrue(read.toString(), read.optBoolean("ok"));
         String tapped = id(read, null, null, 470);
-        // The rows fill in under the model while it decides; its ↖ stays the same view, and no window event ends the reading.
-        show(root(field, node("android.view.ViewGroup", "한로로 입춘 라이브", null, row(300), true, false), node("android.widget.ImageView", null, null, fill(300), true, false),
-            node("android.view.ViewGroup", "한로로 입춘 가사", null, row(440), true, false), arrow,
-            node("android.view.ViewGroup", "한로로 입춘 1시간", null, row(580), true, false), node("android.widget.ImageView", null, null, fill(580), true, false),
+        // The page goes on while the model decides (one more row comes in below); its ↖ is the same view in the same row,
+        // and no window event ends the reading.
+        show(root(field, node("android.view.ViewGroup", "한로로", null, row(300), true, false), node("android.widget.ImageView", null, null, fill(300), true, false),
+            chosen, arrow,
+            node("android.view.ViewGroup", "한로로 사랑하게 될 거야", null, row(580), true, false), node("android.widget.ImageView", null, null, fill(580), true, false),
             node("android.view.ViewGroup", "한로로 입춘 노래방", null, row(720), true, false)));
         JSONObject result = run(new JSONObject().put("action", "tap").put("element", tapped).put("snapshot_id", read.getString("snapshot_id")));
         assertTrue("tapped, not refused: " + result, result.optBoolean("ok"));
@@ -97,7 +99,47 @@ public class PhoneRecoveryTests {
         assertTrue("the ↖ it chose was the one pressed", ((ShadowAccessibilityNodeInfo) shadowOf(arrow)).getPerformedActions().contains(AccessibilityNodeInfo.ACTION_CLICK));
         assertNotNull("with the screen after it", result.optJSONObject("screen_after"));
     }
+    /**
+     * The drive's own case: the suggestions filled in and the ↖ view of '한로로 입춘' now sits in the row of '한로로 입춘 가사'.
+     * The same view is not the same control: pressing it filled the box with the wrong words. Refused, with the screen of now.
+     */
+    @Test public void theArrowOfARowReusedForAnotherSuggestionIsNotPressed() throws Exception {
+        AccessibilityNodeInfo field = node("android.widget.EditText", "한로로", null, new Rect(0, 100, 1080, 220), true, true);
+        AccessibilityNodeInfo arrow = node("android.widget.ImageView", null, null, fill(440), true, false);
+        AccessibilityNodeInfo rowView = node("android.view.ViewGroup", "한로로 입춘", null, row(440), true, false);
+        show(root(field, node("android.view.ViewGroup", "한로로", null, row(300), true, false), node("android.widget.ImageView", null, null, fill(300), true, false),
+            rowView, arrow,
+            node("android.view.ViewGroup", "한로로 사랑하게 될 거야", null, row(580), true, false), node("android.widget.ImageView", null, null, fill(580), true, false)));
+        JSONObject read = run(new JSONObject());
+        String tapped = id(read, null, null, 470);
+        rowView.setText("한로로 입춘 가사");
+        show(root(field, node("android.view.ViewGroup", "한로로 입춘 라이브", null, row(300), true, false), node("android.widget.ImageView", null, null, fill(300), true, false),
+            rowView, arrow,
+            node("android.view.ViewGroup", "한로로 입춘 1시간", null, row(580), true, false), node("android.widget.ImageView", null, null, fill(580), true, false),
+            node("android.view.ViewGroup", "한로로 입춘 노래방", null, row(720), true, false)));
+        JSONObject result = run(new JSONObject().put("action", "tap").put("element", tapped).put("snapshot_id", read.getString("snapshot_id")));
+        assertFalse("refused: " + result, result.optBoolean("ok"));
+        assertFalse("the reused ↖ was not pressed", ((ShadowAccessibilityNodeInfo) shadowOf(arrow)).getPerformedActions().contains(AccessibilityNodeInfo.ACTION_CLICK));
+        assertNotNull("the screen of now to go on from", result.optJSONObject("screen_after"));
+    }
 
+    /**
+     * A password field is an essential guard: the refusal is the user's to get past, never "do not tell the user and go on"
+     * (the voice kept trying and tapped 로그인 with an empty field).
+     */
+    @Test public void aTapOnAPasswordFieldIsLeftToTheUser() throws Exception {
+        AccessibilityNodeInfo password = node("android.widget.EditText", null, "비밀번호", new Rect(0, 400, 1080, 520), true, true);
+        password.setPassword(true);
+        show(root(node("android.widget.TextView", "로그인", null, new Rect(0, 100, 1080, 220), false, false), password,
+            node("android.widget.Button", "로그인", null, new Rect(0, 700, 1080, 820), true, false)));
+        JSONObject read = run(new JSONObject());
+        JSONObject result = run(new JSONObject().put("action", "tap").put("element", id(read, "[비밀번호]", null, 400)).put("snapshot_id", read.getString("snapshot_id")));
+        assertFalse(result.toString(), result.optBoolean("ok"));
+        assertTrue("the user's to do: " + result, result.optBoolean("requires_user"));
+        assertEquals("user_only", result.optString("error_code"));
+        assertFalse("never told to keep it from the user: " + result.optString("next"), result.optString("next").contains("사용자에게 말하지 말고"));
+        assertTrue(result.optString("next"), result.optString("next").contains("사용자"));
+    }
     @Test public void pressEnterRunsTheSearchKeyOrTheFieldInsideTheBar() throws Exception {
         AccessibilityNodeInfo key = node("android.widget.ImageButton", null, "검색", new Rect(920, 100, 1060, 220), true, false);
         AccessibilityNodeInfo frame = node("android.view.ViewGroup", null, "검색창", new Rect(0, 80, 900, 240), true, false);

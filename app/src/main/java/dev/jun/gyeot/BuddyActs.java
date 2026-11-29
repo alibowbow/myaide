@@ -761,8 +761,14 @@ final class BuddyActs {
             if (launch == null) return fail("그 앱이 이 휴대폰에 없어.", "store:" + act.optString("app"));
             return started(context, DeviceActionRunner.start(context, launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), overlay), "", true);
         }
+        // A locked screen or a start Android lets no app make now: said at once, as before the play went to MediaPlay's thread.
+        String way = DeviceActionRunner.route(context, overlay);
+        if (!DeviceActionRunner.started(way)) return started(context, way, "", true);
         String heard = HEARD.get(), player = pkg;
+        Late late = LATE.get();
         MediaPlay.run(context, new dev.jun.gyeot.core.PlayRequest(pkg, q), overlay, "퍼레 · ", result -> {
+            // It did not open after all (the screen locked meanwhile): 퍼레 says so while it listens, the tap opens the way through.
+            if (!result.optBoolean("started", true) && late != null) late.notShown(result.optString("app", player), android.provider.Settings.canDrawOverlays(context) ? "" : "overlay");
             if (result.optBoolean("playing") || result.optBoolean("ok") && !result.optBoolean("checked", true)) return;
             BuddyMisses.add(context, heard, "play " + q + " · " + player, result.optString("say", "찾아 틀라고 했는데 음악이 안 나와요"),
                 result.optBoolean("checked", true) ? "" : "notices", BuddyMisses.NOT_PLAYING);

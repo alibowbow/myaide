@@ -151,13 +151,17 @@ public final class DecisionPhone {
      * on, with every screen, step and result so far in its input, so nothing is done twice and the voice is not handed a half
      * job. next is made only then (the GPT phone controller, on a call whose voice is GPT's own and on the user's ChatGPT
      * subscription, never an API key: AssistantService decides), and null keeps the hand-back. notice hears the one line saying
-     * who took over and why.
+     * who took over and why. When the other controller cannot take over (its plan's limit, a dropped connection, a reply it
+     * cannot use), Decision's hand-back stands, with its screen: the task used to end as a bare error blamed on Decision, and
+     * the voice had to read the screen again. guard: the run's own check, so a stop or a cancel still ends it as one.
      */
     public static final class Takeover implements PhoneAgent.Model {
         private final Model decision; private final java.util.function.Supplier<PhoneAgent.Model> next; private final java.util.function.Consumer<String> notice;
+        private final Runnable guard;
         private PhoneAgent.Model taken;
-        public Takeover(Model decision, java.util.function.Supplier<PhoneAgent.Model> next, java.util.function.Consumer<String> notice) {
-            this.decision = decision; this.next = next; this.notice = notice == null ? line -> {} : notice;
+        public Takeover(Model decision, java.util.function.Supplier<PhoneAgent.Model> next, java.util.function.Consumer<String> notice) { this(decision, next, notice, null); }
+        public Takeover(Model decision, java.util.function.Supplier<PhoneAgent.Model> next, java.util.function.Consumer<String> notice, Runnable guard) {
+            this.decision = decision; this.next = next; this.notice = notice == null ? line -> {} : notice; this.guard = guard == null ? () -> {} : guard;
         }
         /** Whether the other controller runs the task now. */
         public boolean taken() { return taken != null; }
@@ -171,7 +175,18 @@ public final class DecisionPhone {
             if (other == null) return reply;
             taken = other;
             notice.accept("↻ 디시전 " + (back.option().isEmpty() ? "" : back.option() + " ") + Math.round(back.confidence() * 100) + "% · GPT가 이어서");
-            return taken.respond(input);
+            try { return taken.respond(input); }
+            catch (InterruptedException stop) { throw stop; }
+            catch (Exception failed) {
+                // A stop or a cancel meanwhile is the run's to end; anything else leaves Decision's hand-back as it was.
+                guard.run();
+                if (Thread.currentThread().isInterrupted()) throw failed;
+                String why = failed.getMessage() == null || failed.getMessage().isBlank() ? failed.getClass().getSimpleName() : failed.getMessage();
+                notice.accept("↻ GPT가 이어 받지 못함 · " + (why.length() > 80 ? why.substring(0, 80) + "…" : why));
+                PhoneAgent.Model gone = taken; taken = null;
+                try { gone.close(); } catch (Exception ignored) { /* nothing more to do with it */ }
+                return reply;
+            }
         }
         @Override public void close() {
             try { decision.close(); } finally { if (taken != null) taken.close(); }

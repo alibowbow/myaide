@@ -44,6 +44,15 @@ final class MacroBook {
         Macros.Macro exact = Macros.find(all, said);
         return exact != null ? exact : Macros.named(all, said);
     }
+    /**
+     * The same among the macros the user recorded (Macros.recorded): 퍼레's jobs and acts, which never run a route learned
+     * from the voice assistant's phone tasks (it may end in a send or a call 퍼레 leaves to the user's tap).
+     */
+    static Macros.Macro recorded(Context c, String said) {
+        List<Macros.Macro> all = Macros.recorded(list(c));
+        Macros.Macro exact = Macros.find(all, said);
+        return exact != null ? exact : Macros.named(all, said);
+    }
     /** A run's end, kept on the macro: when, and its line ("✓ …" done). */
     static void ran(Context c, String id, long at, String how) {
         try { change(c, all -> { Macros.Macro m = Macros.byId(all, id); return m == null ? all : Macros.save(all, m.ranAt(at, how)); }); }

@@ -64,9 +64,10 @@ final class Speaker implements AutoCloseable {
      */
     private volatile long focusSince, otherSince, pausedSince;
     /**
-     * The longest a turn-by-turn prompt is given way to (a long one with two turns in it takes about 8 s): a player kept open
-     * longer is no prompt, so the answer goes on; a focus still away then is taken back, or the answer dropped when Android
-     * refuses it (a phone call), as before.
+     * The longest a turn-by-turn prompt is given way to (a long one with two turns in it takes about 8 s): a navigation player
+     * kept open longer is no prompt, so the answer goes on. A focus still away then is never taken back: another assistant, a
+     * call that is not Android's own (a 보이스톡 ring), an alarm or a recording holds it, and the answer resumed over them; it is
+     * dropped, as a moment's loss always dropped it before.
      */
     static final long GUIDANCE_MS = 12000;
     /** Where a pause to give way is told (the phone log), or null. */
@@ -246,8 +247,8 @@ final class Speaker implements AutoCloseable {
     /**
      * Writer thread: holds the answer while another app's voice has the turn (yielding), the track paused with what it
      * holds (started: it was sounding) and the rest queued, then goes on where it was, its timing moved by the pause. False
-     * when it was flushed meanwhile, or when a focus another app took is still away after GUIDANCE_MS and Android will not
-     * give it back (a phone call): then the answer is dropped, as such a loss always dropped it.
+     * when it was flushed meanwhile, or when a focus another app took is still away after GUIDANCE_MS: then the answer is
+     * dropped (and logged), as such a loss always dropped it, never played over the app that holds the focus.
      */
     private boolean giveWay(int packetEpoch, boolean started) throws InterruptedException {
         long from = SystemClock.uptimeMillis();
@@ -260,10 +261,7 @@ final class Speaker implements AutoCloseable {
         } finally { pausedSince = 0; }
         if (!running || packetEpoch != epoch.get()) return false;
         long now = SystemClock.uptimeMillis();
-        if (focusSince != 0) {
-            if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { tell("  · 다른 앱이 소리를 돌려주지 않아 대답을 멈춤 (" + why + ")"); flush(); return false; }
-            focusSince = 0;
-        }
+        if (focusSince != 0) { tell(String.format(java.util.Locale.ROOT, "  · 다른 앱이 %.0f초 넘게 소리를 돌려주지 않아 대답을 멈춤 (%s)", GUIDANCE_MS / 1000.0, why)); flush(); return false; }
         if (audibleUntil > from) audibleUntil += now - from;
         // The echo of what still plays is measured as it will sound, after the pause (core/BargeIn).
         if (loud > 0 && audibleUntil > now) levels.add(now, audibleUntil, loud);

@@ -154,7 +154,7 @@ public final class RealtimeVoice {
     public static final String LIVE_HANDS = "\n\nOn this voice you cannot call the functions described above yourself. Whenever the instructions say to call a function "
         + "or to use the phone, apps, search, calendar, memory, notes, tasks, the browser, the camera or the screen, hand the request to the app instead (delegation), "
         + "in the user's words with what they want done; the app does it and gives you the result to tell. Text the app gives you to say comes from the app, not the user. "
-        + "Say the result the app gives you as it is, in one short sentence: add no offers, explanations or questions of your own.";
+        + "Say the result the app gives you as it is, all of what it says (a list, a summary, the messages read out) and nothing more: add no offers, explanations or questions of your own.";
     /**
      * A hand-off's result when a new request went to the app before it was done (LiveDelegations.supersede): it is answered
      * with that one. When the user's new words replaced it, the voice says so in a word; otherwise nothing now.

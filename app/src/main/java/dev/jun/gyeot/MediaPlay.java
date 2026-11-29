@@ -144,8 +144,10 @@ final class MediaPlay {
         // Whether it plays, from the player's own session.
         Look after = await(c, pkg, before, r.query);
         boolean played = after.access() && PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
-        if (after.access() && !played && after.playing() != null && pkg.equals(after.playing().pkg()) && !after.playing().moving()) {
-            // Opened, paused (it came up where it was left): one play signal to its own session.
+        if (after.access() && !played && "watch".equals(kind) && after.playing() != null && !after.playing().moving()
+                && PlayRequest.opened(before.playing(), after.playing(), pkg, r.query)) {
+            // The video's own page opened it paused: one play signal to its own session. Never to the old track left paused
+            // (a results page, a search, an app that opened on its last song): that resumed it and was called "틀었어요".
             MediaNow.send(c, "play", pkg);
             log(c, "  · 열렸지만 멈춰 있어서 재생 신호");
             after = await(c, pkg, before, r.query);

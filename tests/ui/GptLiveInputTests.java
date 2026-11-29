@@ -34,6 +34,8 @@ public class GptLiveInputTests {
     /** Whether the app looks at the hands' answers itself (the assistant's listener does), what it got, and what goes to GPT-Live. */
     boolean checking; final List<String> handsAnswers = new ArrayList<>(); final List<GeminiSession.Said> pending = new ArrayList<>();
     final List<JSONObject> sent = new ArrayList<>(); int jobs;
+    /** Words taken in as said before the answer playing, so they do not cut it (heardBefore). */
+    final List<String> kept = new ArrayList<>();
 
     @Before public void setUp() {
         Context app = RuntimeEnvironment.getApplication();
@@ -41,6 +43,7 @@ public class GptLiveInputTests {
         session = new GptLiveSession(app, store, "hanul", new GeminiProtocol.Options(), new GeminiSession.Listener() {
             @Override public void transcript(String text, boolean interim) { heard.add((interim ? "interim:" : "input:") + text); }
             @Override public void heardBefore(String text) { heard.add("earlier:" + text); }
+            @Override public void heardBefore(String text, boolean interim) { kept.add(text); transcript(text, interim); }
             @Override public void heardPartial(String text) { heard.add("shown:" + text); }
             @Override public void heardIgnored(String text) { heard.add("ignored:" + text); }
             @Override public void outputText(String text) { heard.add("says:" + text); }
@@ -91,8 +94,30 @@ public class GptLiveInputTests {
         assertTrue("nothing went in: " + heard, inputs().isEmpty());
         assertTrue("it is shown while the voice decides: " + heard, heard.contains("shown:" + LYRIC));
         userSays("다음");
-        assertTrue("let pass when the next turn started: " + heard, heard.contains("ignored:" + LYRIC));
+        assertFalse("kept while the voice may still act on it: " + heard, heard.contains("ignored:" + LYRIC));
+        voiceDone();
+        assertTrue("let pass once the voice's turn ended without it: " + heard, heard.contains("ignored:" + LYRIC));
         assertTrue("and never an input: " + heard, inputs().isEmpty());
+    }
+
+    /** The next line of a song began before the voice handed the request off: the request is what goes in. */
+    @Test public void aLyricsFirstPieceBeforeTheHandOffDoesNotTakeTheRequestsPlace() {
+        userDone("한로로 입춘 틀어줘");
+        userSays("약을");
+        handOff("d1", "한로로 입춘 틀어줘");
+        assertEquals(List.of("input:한로로 입춘 틀어줘"), inputs());
+        assertFalse(heard.toString(), heard.contains("ignored:한로로 입춘 틀어줘"));
+        userDone("약을 빼니까");
+        assertEquals("the line does not go in with it", List.of("input:한로로 입춘 틀어줘"), inputs());
+    }
+    /** Words the voice answers itself go in as said before that answer, so its first sound, queued before them, plays on. */
+    @Test public void answeredWordsDoNotCutTheAnswer() {
+        userDone("지금 몇 시야");
+        voiceSays("지금은 두 시예요");
+        assertEquals(List.of("지금 몇 시야"), kept);
+        userDone("한로로 입춘 틀어줘");
+        handOff("d1", "한로로 입춘 틀어줘");
+        assertEquals("handed-off words too", List.of("지금 몇 시야", "한로로 입춘 틀어줘"), kept);
     }
 
     @Test public void handedOffWordsGoInWithTheHandOffBeforeThePreface() {
@@ -143,6 +168,64 @@ public class GptLiveInputTests {
         voiceSays("넘길게요");
         assertEquals(List.of("input:퍼레야 다음 곡"), inputs());
         assertTrue(heard.contains("says:넘길게요"));
+    }
+
+    /** Told to stay silent, GPT-Live may never answer the pass: its next answer of its own is played and its words go in. */
+    @Test public void afterASilentPassTheVoicesNextAnswerIsHeard() {
+        scene = new VoiceAddress.Scene(true, "YouTube");
+        userDone(LYRIC);
+        handOff("d1", LYRIC);
+        voiceDone();
+        session.handsAnswered(VoiceAddress.MARK);
+        userDone("퍼레야 지금 몇 시야");
+        voiceSays("두 시예요");
+        assertTrue("played: " + heard, heard.contains("says:두 시예요"));
+        assertEquals(List.of("input:퍼레야 지금 몇 시야"), inputs());
+    }
+    /** The hands, unsure, ask about a checked line: the question is said, and the line is no input (the held report stays). */
+    @Test public void aQuestionAboutACheckedLineLeavesItOut() {
+        scene = new VoiceAddress.Scene(true, "YouTube");
+        userDone(LYRIC);
+        handOff("d1", LYRIC);
+        session.handsAnswered("저한테 하신 말씀이에요?");
+        idle();
+        assertTrue("not an input: " + heard, inputs().isEmpty());
+        assertEquals(List.of("d1: 저한테 하신 말씀이에요?"), toVoice());
+    }
+    /** Silence for a checked line is a pass, never "(끝났어요)" said about a lyric. */
+    @Test public void silenceForACheckedLineIsAPass() {
+        scene = new VoiceAddress.Scene(true, "YouTube");
+        userDone(LYRIC);
+        handOff("d1", LYRIC);
+        session.handsAnswered("");
+        assertTrue(inputs().isEmpty());
+        assertEquals(List.of("d1: " + VoiceAddress.PASSED), toVoice());
+    }
+    /**
+     * A real request said over music while a job is still open: its calls and answer are its own, its words go in, and the
+     * job before it is closed with a word. Before, they were paired with the job: the request never went in and waited.
+     */
+    @Test public void aCheckedRequestTheHandsActOnTakesTheJobsPlace() {
+        checking = true;
+        userDone("퍼레야 유튜브에서 한로로 노래 틀어줘");
+        handOff("d1", "유튜브에서 한로로 노래 틀어줘");
+        session.handsCalled(new JSONArray().put(new JSONObject(java.util.Map.of("id", "c1", "name", "phone_action"))));
+        session.handsAnswered("검색할게요.");
+        session.text(dev.jun.gyeot.core.PhoneTools.NUDGE); idle();
+        scene = new VoiceAddress.Scene(true, "YouTube");
+        voiceDone();
+        userDone("엄마한테 곧 도착한다고 카톡 보내 줘");
+        handOff("d2", "엄마한테 곧 도착한다고 카톡 보내 줘");
+        int before = jobs;
+        JSONObject args = new JSONObject(java.util.Map.of("request", "엄마에게 곧 도착한다고 카카오톡 보내기", "app", "카카오톡"));
+        session.handsCalled(new JSONArray().put(new JSONObject(java.util.Map.of("id", "c2", "name", "phone_task", "args", args))));
+        assertEquals("its calls are its own", "엄마한테 곧 도착한다고 카톡 보내 줘", session.handedOff("c2").words());
+        assertTrue("its words went in: " + heard, inputs().contains("earlier:엄마한테 곧 도착한다고 카톡 보내 줘"));
+        assertEquals("the job before it ended", before + 1, jobs);
+        assertTrue(toVoice().toString(), toVoice().contains("d1: " + dev.jun.gyeot.core.RealtimeVoice.LIVE_SUPERSEDED));
+        session.handsAnswered("엄마에게 ‘곧 도착’이라고 보냈어요.");
+        pending.get(pending.size() - 1).result("엄마에게 ‘곧 도착’이라고 보냈어요.");
+        assertTrue(toVoice().toString(), toVoice().contains("d2: 엄마에게 ‘곧 도착’이라고 보냈어요."));
     }
 
     @Test public void theNameOverMusicGoesInAtOnce() {
