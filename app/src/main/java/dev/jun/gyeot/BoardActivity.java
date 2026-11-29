@@ -923,8 +923,14 @@ public final class BoardActivity extends Activity {
         if (attached.size() >= FILES) { toast("자료는 " + FILES + "개까지 붙일 수 있어요."); return; }
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/*"}), PICK);
+                .putExtra(Intent.EXTRA_MIME_TYPES, boardTypes()), PICK);
         } catch (RuntimeException none) { toast("파일을 고를 앱이 없어요."); }
+    }
+    /** Pictures, PDFs, text files and the documents whose text the app takes out (Word, Excel, 한글, zip …: DocumentText). */
+    private static String[] boardTypes() {
+        java.util.LinkedHashSet<String> types = new java.util.LinkedHashSet<>(List.of("image/*", "application/pdf", "text/*"));
+        types.addAll(java.util.Arrays.asList(dev.jun.gyeot.core.DocumentText.pickerTypes()));
+        return types.toArray(new String[0]);
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -935,7 +941,7 @@ public final class BoardActivity extends Activity {
             try {
                 file = WorkFiles.addPicked(getApplicationContext(), store, uri);
                 String kind = file.optString("kind");
-                if (!(WorkBook.IMAGE.equals(kind) || WorkBook.PDF.equals(kind) || "text".equals(kind))) { store.attachmentFile(file.optString("id")).delete(); file = null; problem = "사진, PDF, 글 파일을 붙일 수 있어요."; }
+                if (!(WorkBook.IMAGE.equals(kind) || WorkBook.PDF.equals(kind) || "text".equals(kind))) { store.attachmentFile(file.optString("id")).delete(); file = null; problem = "사진, PDF, 글 파일, 문서(워드·엑셀·한글·압축)를 붙일 수 있어요."; }
             } catch (Exception failed) { problem = failed.getMessage() == null || failed.getMessage().isBlank() ? "파일을 읽지 못했어요." : failed.getMessage(); }
             // A picture or a document goes onto the board itself, to be written on; a text file rides with the question.
             List<float[]> sizes = new ArrayList<>(); List<String> names = new ArrayList<>(); String note = null;
