@@ -82,8 +82,8 @@ final class SharedWorkFiles {
         if (names.contains(name)) {
             int dot=name.lastIndexOf('.'); String suffix="-"+id.substring(0,8);
             name=dot>0?name.substring(0,dot)+suffix+name.substring(dot):name+suffix;
-            FileOrganizationPlan.safeName(name);
-            if (names.contains(name)) throw new IOException("같은 이름이 있어 덮어쓰지 않았어요.");
+            // Taken too: "name (2)" and on, never a refusal.
+            name=FileOrganizationPlan.safeName(FileOrganizationPlan.freeName(name,names));
         }
         FileExplorerRepository.check(cancelled); SharedOutputFolder.requireContentAccess(context, target.document(target.root));
         state.put("state", "creating").put("targetTree", tree.toString()).put("outputName", name); write(record, state);

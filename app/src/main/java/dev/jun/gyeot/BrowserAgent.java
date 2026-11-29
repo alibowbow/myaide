@@ -40,6 +40,9 @@ final class BrowserAgent {
     private JSONObject completionCandidateResult, lastReadNavigation, lastRoutineClick;
     // Mutations other than routine navigation clicks (tabs, menus, filters).
     private boolean riskyMutationDispatched;
+    // A step that may have changed something on a site: not a read, a routine click, a quiet key or a search typed and run.
+    // Without one, a read's answer is given even when its proof does not show again (BrowserCompletionEvidence.unverifiedRead).
+    private boolean siteChanged;
     // Bounds the recovery wait so an unverifiable completion ends with a clear status instead of waiting forever.
     private int completionChecks, completionIdleReads;
     private static final int MAX_COMPLETION_CHECKS = 9, MAX_COMPLETION_IDLE_READS = 6;
@@ -892,8 +895,7 @@ final class BrowserAgent {
         // The user asked for a page action, yet only reads ran: that cannot be reported as done. A creation goal
         // is proven instead by new generated output (BrowserCompletionEvidence's artifact baseline).
         if (dispatchedSteps == 0 && "state".equals(kind) && AutomationGate.asksForAction(userWords())) {
-            complete(withRefusals(obj("ok", false, "requires_user", true, "outcome", "needs_user", "error_code", "requested_action_not_run",
-                "action_executed", false, "retryable", false, "error", "요청한 동작을 실행하지 않아 완료로 표시하지 않았어요. 화면을 확인하고 필요하면 다시 지시해 주세요.")), false); return;
+            complete(withRefusals(BrowserCompletionEvidence.actionNotRun(value)), false); return;
         }
         JSONObject plan = completionPlan == null ? obj("done", true, "outcome", "completed") : completionPlan;
         BrowserCompletionEvidence.Assessment proof = BrowserCompletionEvidence.evaluate(completionRequest(), kind,
@@ -958,6 +960,9 @@ final class BrowserAgent {
     /** End an unverifiable completion with an honest needs-user status instead of waiting indefinitely.
      * Nothing is replayed and no success is claimed; a new instruction starts fresh. */
     private void completionUnverified() {
+        // Nothing on the page was changed (a read, a summary): its answer goes, saying the screen check did not confirm it.
+        JSONObject read = BrowserCompletionEvidence.unverifiedRead(completionCandidateResult, siteChanged || uncertainThisRun || completionBlockedByMutation(), completionRequest(), goalKind());
+        if (read != null) { engine.record(lease, "읽은 답 · 화면에서 근거를 다시 찾지 못해 그렇다고 적어 보냄"); complete(withRefusals(read), false); return; }
         complete(obj("ok",false,"requires_user",true,"outcome","needs_user","error_code","completion_unverified","retryable",false,
             "error","요청한 결과를 화면에서 끝내 확인하지 못해 작업을 마쳤어요. 이미 한 동작은 반복하지 않았어요. 화면을 확인하고 필요하면 이어서 지시해 주세요."),false);
     }
@@ -996,7 +1001,7 @@ final class BrowserAgent {
             boolean notExecuted = Boolean.FALSE.equals(value.opt("action_executed")) || value.optBoolean("stale_observation");
             boolean verifiedReadNavigation = value.optBoolean("ok") && value.optBoolean("public_get_navigation_verified")
                 && !value.optBoolean("action_may_have_run");
-            if (possibleMutation && !notExecuted && !verifiedReadNavigation) { mutationDispatched = true; if (!routineClick) riskyMutationDispatched = true; }
+            if (possibleMutation && !notExecuted && !verifiedReadNavigation) { mutationDispatched = true; if (!routineClick) riskyMutationDispatched = true; if (!leavesSite(action, page, routineClick)) siteChanged = true; }
             if (!java.util.Set.of("read", "tabs").contains(action.optString("action")) && !notExecuted && !"stale_plan".equals(value.optString("error_code"))) dispatchedSteps++;
             if (value.optBoolean("action_may_have_run")) uncertainThisRun = true;
             activePage = null;
@@ -1225,6 +1230,21 @@ final class BrowserAgent {
         return (site == null || site.isBlank() ? "이 탭" : site) + "에서 한 '" + step + "' 동작이 실제로 됐는지 페이지가 알려 주지 않아 완료로 표시하지 않았어요. "
             + (work ? "그 사이트에서 결과를 확인하고 브라우저 메뉴 → 확인 필요한 작업에서 확인을 누르면 이 작업도 다시 맡길 수 있어요. 다른 작업은 그대로 해요."
                 : "그 탭에서 결과를 확인해 주세요. 이 탭에 새로 지시하면 페이지를 먼저 읽고 그 동작은 되풀이하지 않고 이어 가요.");
+    }
+    /** A step that leaves the site as it was: a routine click (a link, a tab, a filter), a quiet key or Enter in a search box, or a search typed. */
+    private boolean leavesSite(JSONObject action, JSONObject page, boolean routineClick) {
+        if (routineClick) return true;
+        String kind = action.optString("action");
+        if (!"press".equals(kind) && !"type".equals(kind) || page == null || !BrowserDecisionEvidence.routineAction(action, page, userWords())) return false;
+        if ("press".equals(kind)) return true;
+        JSONArray elements = page.optJSONArray("elements");
+        for (int i = 0; elements != null && i < elements.length(); i++) {
+            JSONObject item = elements.optJSONObject(i);
+            if (item == null || !action.optString("ref").equals(item.optString("ref"))) continue;
+            String field = (item.optString("role") + " " + item.optString("type") + " " + item.optString("label") + " " + item.optString("placeholder")).toLowerCase(java.util.Locale.ROOT);
+            return field.contains("search") || field.contains("검색") || field.contains("찾기");
+        }
+        return false;
     }
     private boolean completionBlockedByMutation() {
         return engine.mutationUnresolved(lease) && !independentReadDespiteFence();

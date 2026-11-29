@@ -122,7 +122,8 @@ public final class BoardActivity extends Activity {
             @Override public void changed() { saveSoon(); paintHistory(); }
             @Override public void textAt(float x, float y) { writeText(x, y); }
             @Override public void tapped(int index, float x, float y) { tappedItem(index); }
-            @Override public void full() { toast("이 판이 가득 찼어요. 새 판에서 계속해 주세요."); }
+            // A full board opens a new one by itself (it used to stop: "새 판에서 계속해 주세요").
+            @Override public void full() { if (preparing || jobs.running(boardId)) { toast("이 판이 가득 찼어요. 수업이 끝나면 새 판에서 이어서 써 주세요."); return; } newBoard(); toast("판이 가득 차서 새 판을 열었어요. 여기서 이어서 써 주세요."); }
         });
         board.pictures(this::picture); board.textScale = textScale(); look();
         narration = new BoardVoice(this, store, voices);
@@ -922,8 +923,14 @@ public final class BoardActivity extends Activity {
         if (attached.size() >= FILES) { toast("자료는 " + FILES + "개까지 붙일 수 있어요."); return; }
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/*"}), PICK);
+                .putExtra(Intent.EXTRA_MIME_TYPES, boardTypes()), PICK);
         } catch (RuntimeException none) { toast("파일을 고를 앱이 없어요."); }
+    }
+    /** Pictures, PDFs, text files and the documents whose text the app takes out (Word, Excel, 한글, zip …: DocumentText). */
+    private static String[] boardTypes() {
+        java.util.LinkedHashSet<String> types = new java.util.LinkedHashSet<>(List.of("image/*", "application/pdf", "text/*"));
+        types.addAll(java.util.Arrays.asList(dev.jun.gyeot.core.DocumentText.pickerTypes()));
+        return types.toArray(new String[0]);
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -934,7 +941,7 @@ public final class BoardActivity extends Activity {
             try {
                 file = WorkFiles.addPicked(getApplicationContext(), store, uri);
                 String kind = file.optString("kind");
-                if (!(WorkBook.IMAGE.equals(kind) || WorkBook.PDF.equals(kind) || "text".equals(kind))) { store.attachmentFile(file.optString("id")).delete(); file = null; problem = "사진, PDF, 글 파일을 붙일 수 있어요."; }
+                if (!(WorkBook.IMAGE.equals(kind) || WorkBook.PDF.equals(kind) || "text".equals(kind))) { store.attachmentFile(file.optString("id")).delete(); file = null; problem = "사진, PDF, 글 파일, 문서(워드·엑셀·한글·압축)를 붙일 수 있어요."; }
             } catch (Exception failed) { problem = failed.getMessage() == null || failed.getMessage().isBlank() ? "파일을 읽지 못했어요." : failed.getMessage(); }
             // A picture or a document goes onto the board itself, to be written on; a text file rides with the question.
             List<float[]> sizes = new ArrayList<>(); List<String> names = new ArrayList<>(); String note = null;
@@ -1091,7 +1098,7 @@ public final class BoardActivity extends Activity {
         // The board's pictures (the newest few) go with every question, in the order the model numbers them.
         List<String> shownPictures = new ArrayList<>(); for (JSONObject picture : dev.jun.gyeot.core.BoardScript.shown(board.items())) shownPictures.add(picture.optString("id"));
         if (words.isEmpty() && attached.isEmpty() && shownPictures.isEmpty()) { toast("풀 문제나 배우고 싶은 것을 적어 주세요."); return; }
-        if (brain == null && ScopedModels.board(store).readyEngine().isBlank()) { toast("판서에 쓸 AI를 먼저 골라 주세요. 더 보기 → 두뇌"); return; }
+        if (!boardBrainReady()) return;
         List<JSONObject> sending = new ArrayList<>(attached);
         String lessonContext=BoardClassroom.instruction(classroom);
         main.removeCallbacks(save); saveNow();
@@ -1155,7 +1162,13 @@ public final class BoardActivity extends Activity {
     }
 
     private void jobFinished(BoardJobs.Result result) {
-        if (destroyed || !boardId.equals(result.boardId())) return;
+        if (destroyed) return;
+        if (!boardId.equals(result.boardId())) {
+            // Asked here, laid out on a new board because this one was full: go to it and play the lesson there.
+            if (!boardId.equals(result.from()) || result.doc() == null) return;
+            main.removeCallbacks(save); open(result.boardId());
+            toast("판이 가득 차서 새 판 ‘" + result.title() + "’에서 이어서 해요.");
+        }
         preparing = false;
         if (result.doc() == null) {
             lesson(BoardTeacher.IDLE, 0, 0, "");
@@ -1281,7 +1294,7 @@ public final class BoardActivity extends Activity {
         if (preparing || examBusy) return;
         // A new question ends the lesson being read.
         if (teacher.busy()) teacher.stop();
-        if (brain == null && ScopedModels.board(store).readyEngine().isBlank()) { toast("판서에 쓸 AI를 먼저 골라 주세요. 더 보기 → 두뇌"); return; }
+        if (!boardBrainReady()) return;
         BoardExams.Shelf shelf = BoardExams.shelf(this); int run = ++examRun; examBusy = true;
         java.util.concurrent.atomic.AtomicReference<Runnable> cancel = new java.util.concurrent.atomic.AtomicReference<>(); examStop.set(() -> { Runnable stop = cancel.get(); if (stop != null) stop.run(); });
         lesson(BoardTeacher.THINKING, 0, 0, ""); progress.setText(BoardExams.cached(getApplicationContext(), entry.file()) == null ? "문제지를 읽는 중…" : "문제를 자르는 중…");
@@ -1358,10 +1371,21 @@ public final class BoardActivity extends Activity {
         sendNow();
     }
 
+    /**
+     * Whether a lesson can be asked for: 판서's own AI, or when it was disconnected the main chat's (or any connected one),
+     * said once in a toast. Only with no AI connected at all is it refused.
+     */
+    private boolean boardBrainReady() {
+        if (brain != null) return true;
+        ScopedModels.Answer by = ScopedModels.board(store).answering();
+        if (by == null) { toast(ScopedModels.NO_AI); return false; }
+        if (by.fallback()) toast("판서에 고른 AI가 연결되지 않아 " + by.label(store) + "(으)로 답해요. 더 보기 → 두뇌에서 바꿀 수 있어요.");
+        return true;
+    }
     private String askModel(String instructions, String request, List<MainRequest.Attachment> with, java.util.concurrent.atomic.AtomicReference<Runnable> cancel) throws Exception {
-        ScopedModels models = ScopedModels.board(store);
-        if (models.readyEngine().isBlank()) throw new IllegalStateException("판서에 쓸 AI를 먼저 골라 주세요. 더 보기 → 두뇌");
-        return MainAdapters.send(store, models.snapshot(), MainRequest.of(instructions, request).files(with), () -> {}, cancel).text();
+        ScopedModels.Answer by = ScopedModels.board(store).answering();
+        if (by == null) throw new IllegalStateException(ScopedModels.NO_AI);
+        return MainAdapters.send(store, by.selection(), MainRequest.of(instructions, request).files(with), () -> {}, cancel).text();
     }
 
     /** Full-board export. Short notes fit in a PNG; PDF pages continue through the last line. */

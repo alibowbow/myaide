@@ -5,7 +5,6 @@ import dev.jun.gyeot.core.GoogleDrive;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,7 +29,6 @@ final class DriveWorkTools extends WorkTools {
         default void remember(String fileId, String version, JSONObject kept) {}
     }
     private final GoogleDriveAccount drive; private final boolean changes; private final Phone phone; private final BooleanSupplier stopped;
-    private final AtomicInteger changed = new AtomicInteger();
     /** Characters of a document drive_read gives back: GoogleDrive.READ_LIMIT for Work models, more for the AI browser. */
     private final int readLimit;
     DriveWorkTools(GoogleDriveAccount drive, boolean changes, Phone phone, BooleanSupplier stopped) { this(drive, changes, phone, stopped, GoogleDrive.READ_LIMIT); }
@@ -46,19 +44,17 @@ final class DriveWorkTools extends WorkTools {
         try { args = arguments instanceof JSONObject given ? given : new JSONObject(String.valueOf(arguments)); }
         catch (Exception e) { return GitHubFunctions.failure("도구의 인수를 확인해 주세요."); }
         try {
-            if (GoogleDrive.CHANGES.contains(name)) {
-                if (!changes) return GitHubFunctions.failure("Drive 파일을 바꾸려면 사용자가 설정 → 커넥터 → Google Drive에서 ‘Drive 파일 수정·정리 허용’을 켜야 해요.");
-                if (changed.get() >= GoogleDrive.CHANGE_LIMIT) return GitHubFunctions.failure("한 번에 바꿀 수 있는 파일 수(" + GoogleDrive.CHANGE_LIMIT + "개)를 넘었어요. 나눠서 요청해 주세요.");
-            }
+            // However many files the request names: no count per run (it used to stop at 200).
+            if (GoogleDrive.CHANGES.contains(name) && !changes) return GitHubFunctions.failure("Drive 파일을 바꾸려면 사용자가 설정 → 커넥터 → Google Drive에서 ‘Drive 파일 수정·정리 허용’을 켜야 해요.");
             return switch (name) {
                 case GoogleDrive.SEARCH -> search(args);
                 case GoogleDrive.READ -> read(args);
                 case GoogleDrive.SAVE -> save(args);
                 case GoogleDrive.DOWNLOAD -> download(args);
                 case GoogleDrive.FOLDER -> folder(args);
-                case GoogleDrive.UPDATE -> counted(update(args));
-                case GoogleDrive.MOVE -> counted(move(args));
-                case GoogleDrive.TRASH -> counted(trash(args));
+                case GoogleDrive.UPDATE -> update(args);
+                case GoogleDrive.MOVE -> move(args);
+                case GoogleDrive.TRASH -> trash(args);
                 default -> GitHubFunctions.failure("허용하지 않은 도구예요.");
             };
         } catch (CancellationException stop) { throw stop; }
@@ -68,7 +64,6 @@ final class DriveWorkTools extends WorkTools {
         }
     }
     private void stop() { if (stopped.getAsBoolean()) throw new CancellationException("작업을 멈췄어요."); }
-    private JSONObject counted(JSONObject result) { if (result.optBoolean("ok")) changed.incrementAndGet(); return result; }
     private JSONObject meta(String id) throws Exception {
         JSONObject raw = new JSONObject(drive.get(GoogleDrive.metadataUrl(id), 64 * 1024));
         if (GoogleDrive.file(raw) == null) throw new IllegalStateException("Drive에서 그 파일을 찾지 못했어요.");
@@ -112,7 +107,7 @@ final class DriveWorkTools extends WorkTools {
     }
     private Payload open(String reference) throws Exception {
         Payload payload = phone.open(reference);
-        if (payload.file().length() > GoogleDrive.MEDIA_LIMIT) { discard(payload); throw new IllegalStateException("파일이 너무 커요 (" + (GoogleDrive.MEDIA_LIMIT >> 20) + "MB까지)."); }
+        if (payload.file().length() > GoogleDrive.MEDIA_LIMIT) { discard(payload); throw new IllegalStateException("Google Drive는 한 파일을 " + size(GoogleDrive.MEDIA_LIMIT) + "까지 받아요."); }
         if (payload.mime() == null || payload.mime().isBlank()) payload = new Payload("application/octet-stream", payload.file(), payload.temporary());
         try { stop(); } catch (CancellationException e) { discard(payload); throw e; }
         return payload;

@@ -35,8 +35,9 @@ final class BrowserMusicDownloads {
                 String length = MusicDownload.header(response.headers, "Content-Length");
                 String encoding = MusicDownload.header(response.headers, "Content-Encoding");
                 if (encoding.isBlank() || encoding.equalsIgnoreCase("identity")) try { expected = Long.parseLong(length); } catch (NumberFormatException ignored) { }
-                MusicDownload.save(body, info, expected, new FolderDestination(app, tree));
-                result = "저장 완료: 내장 저장공간/들퍼레/음악/" + info.name();
+                FolderDestination destination = new FolderDestination(app, tree);
+                MusicDownload.save(body, info, expected, destination);
+                result = "저장 완료: 내장 저장공간/들퍼레/음악/" + destination.saved + (destination.saved.equals(info.name()) ? "" : " (같은 이름이 있어 새 이름으로)");
             } catch (SecurityException error) { result = "저장 폴더 권한이 없어요. 음악 저장 폴더를 다시 선택해 주세요."; }
             catch (Exception error) {
                 result = error instanceof IOException && error.getMessage() != null ? error.getMessage() : "음악을 저장하지 못했어요. 저장 공간과 폴더 권한을 확인하고 다시 다운로드해 주세요.";
@@ -48,6 +49,8 @@ final class BrowserMusicDownloads {
     }
     private static final class FolderDestination implements MusicDownload.Destination {
         final Context context; final ContentResolver resolver; final Uri tree; Uri file; boolean ownsFile;
+        /** The name the file was saved under: its own, or "name (2)" when the 음악 folder already has one (never over it). */
+        String saved = "";
         FolderDestination(Context context, Uri tree) { this.context = context; this.resolver = context.getContentResolver(); this.tree = tree; }
         private void check(Uri document) throws IOException {
             if (!tree.equals(SharedOutputFolder.selectedTree(context))) throw new IOException("저장 폴더가 변경되어 중단했어요.");
@@ -69,20 +72,18 @@ final class BrowserMusicDownloads {
             if (folder == null) throw new IOException("음악 폴더를 만들지 못했어요.");
             check(folder);
             if (!(rootId + "/음악").equals(DocumentsContract.getDocumentId(folder))) throw new IOException("음악 폴더 위치를 확인하지 못했어요.");
-            java.util.Set<String> existing = new java.util.HashSet<>();
+            java.util.Set<String> existing = new java.util.HashSet<>(), names = new java.util.HashSet<>();
             try (Cursor cursor = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(folder)),
                 new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
                 if (cursor == null) throw new IOException("음악 폴더를 읽지 못했어요.");
-                while (cursor.moveToNext()) {
-                    existing.add(cursor.getString(0));
-                    if (info.name().equals(cursor.getString(1))) throw new IOException("같은 이름이 있어 덮어쓰지 않았어요.");
-                }
+                while (cursor.moveToNext()) { existing.add(cursor.getString(0)); names.add(cursor.getString(1)); }
             }
+            saved = dev.jun.gyeot.core.FileOrganizationPlan.safeName(dev.jun.gyeot.core.FileOrganizationPlan.freeName(info.name(), names));
             check(folder);
-            file = DocumentsContract.createDocument(resolver, folder, info.mime(), info.name());
+            file = DocumentsContract.createDocument(resolver, folder, info.mime(), saved);
             if (file == null) throw new IOException("음악 파일을 만들지 못했어요.");
             check(file);
-            if (!(DocumentsContract.getDocumentId(folder) + "/" + info.name()).equals(DocumentsContract.getDocumentId(file))
+            if (!(DocumentsContract.getDocumentId(folder) + "/" + saved).equals(DocumentsContract.getDocumentId(file))
                 || existing.contains(DocumentsContract.getDocumentId(file)) || file.equals(folder)) throw new IOException("새 파일 위치를 확인하지 못해 쓰기를 중단했어요.");
             ownsFile = true;
             check(file);

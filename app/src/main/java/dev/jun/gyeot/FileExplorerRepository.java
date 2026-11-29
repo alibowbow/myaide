@@ -76,6 +76,11 @@ final class FileExplorerRepository {
         SharedOutputFolder.requireContentAccess(context,uri);
     }
     Uri document(String id) { return publicSource!=null?publicSource.document(id):DocumentsContract.buildDocumentUriUsingTree(tree, id); }
+    /**
+     * Every entry of one folder, however many: saving (작업창 exports, the file AI, copies) lists a folder to check names, so a
+     * cap here held every save once the 들퍼레 folder passed 2,000 items ("폴더에 2,000개가 넘어요"). Searches and scans keep
+     * their own bounds (FileExplorerSearch, the storage scan).
+     */
     List<Entry> list(String parent, BooleanSupplier cancelled) throws Exception {
         if (!root.equals(parent) && (!known.containsKey(parent) || !known.get(parent).directory())) throw new IOException("선택한 폴더 밖에는 접근하지 않아요.");
         if(publicSource!=null){List<Entry> entries=publicSource.list(parent,cancelled);for(Entry entry:entries)known.put(entry.id(),entry);return entries;}
@@ -85,7 +90,7 @@ final class FileExplorerRepository {
         try (Cursor c = resolver.query(children, columns, null, null, null)) {
             if (c == null) throw new IOException("폴더 목록을 읽지 못했어요.");
             while (c.moveToNext()) {
-                check(cancelled); if (result.size() >= 2000) throw new IOException("폴더에 2,000개가 넘어요. 더 작은 폴더를 선택해 주세요.");
+                check(cancelled);
                 Entry e=readEntry(c,parent);String id=e.id();
                 known.put(id,e); result.add(e);
             }
@@ -106,7 +111,7 @@ final class FileExplorerRepository {
     }
     record Page(List<Entry> entries,boolean more){}
     static Comparator<Entry> browseOrder(int sort){Comparator<Entry> order=switch(sort){case 1->Comparator.comparingLong(Entry::modified).reversed();case 2->Comparator.comparingLong(Entry::size).reversed();case 3->Comparator.comparing(Entry::mime);case 4->Comparator.comparingLong(e->e.modified()>0?e.modified():Long.MAX_VALUE);default->Comparator.comparing(Entry::name,String.CASE_INSENSITIVE_ORDER);};return Comparator.comparing((Entry e)->!e.directory()).thenComparing(order).thenComparing(Entry::name,String.CASE_INSENSITIVE_ORDER).thenComparing(Entry::id);}
-    /** Browse only: bounded keyset page, independent of the 2,000-item AI/search scan cap.
+    /** Browse only: bounded keyset page, independent of the search scan's bounds.
      * Providers may ignore sort arguments, so scan metadata and retain only the smallest page+1
      * keys after the prior anchor. Memory and rendered Views stay bounded; no content is opened. */
     Page browsePage(String parent,Entry after,int limit,int sort,BooleanSupplier cancelled)throws Exception{
@@ -172,19 +177,18 @@ final class FileExplorerRepository {
                 for (Entry e : target.list(target.root,cancelled)) if (e.uri().equals(made) || e.id().equals(DocumentsContract.getDocumentId(made))) destination=e;
                 if (destination == null || !destination.directory() || !destination.name().equals(folder)) throw new IOException("폴더 생성 결과를 확인하지 못했어요.");
             }
-            Set<String> existingIds=new HashSet<>();
-            for (Entry e : target.list(destination.id(),cancelled)) {
-                existingIds.add(e.id());
-                if (e.name().equals(expected.name())) throw new IOException("덮어쓰지 않고 건너뜀: "+expected.name());
-            }
-            check(cancelled); target.requireContentAccess(destination.uri()); output = DocumentsContract.createDocument(target.resolver,destination.uri(),expected.mime(),expected.name());
+            // A file of the same name already there: the copy goes beside it as "name (2)" (it used to be skipped).
+            Set<String> existingIds=new HashSet<>(),names=new HashSet<>();
+            for (Entry e : target.list(destination.id(),cancelled)) { existingIds.add(e.id()); names.add(e.name()); }
+            String name=FileOrganizationPlan.safeName(FileOrganizationPlan.freeName(expected.name(),names));
+            check(cancelled); target.requireContentAccess(destination.uri()); output = DocumentsContract.createDocument(target.resolver,destination.uri(),expected.mime(),name);
             if (output == null) throw new IOException("복사본을 만들지 못했어요.");
             journal(new JSONObject().put("operation",operation).put("output",output.toString()).put("state","created"));
             String outputId=DocumentsContract.getDocumentId(output);
-            if("com.android.externalstorage.documents".equals(target.tree.getAuthority())&&!outputId.equals(destination.id()+"/"+expected.name()))throw new IOException("복사본이 요청한 위치를 가리키지 않아 쓰기를 중단했어요.");
+            if("com.android.externalstorage.documents".equals(target.tree.getAuthority())&&!outputId.equals(destination.id()+"/"+name))throw new IOException("복사본이 요청한 위치를 가리키지 않아 쓰기를 중단했어요.");
             if(existingIds.contains(outputId)||(outputId.equals(expected.id())&&Objects.equals(output.getAuthority(),expected.uri().getAuthority())))throw new IOException("기존 파일을 가리키는 응답이라 쓰기를 중단했어요.");
             boolean exactOutput=false;
-            for(Entry e:target.list(destination.id(),cancelled))if(e.id().equals(outputId)&&e.name().equals(expected.name())&&!e.directory())exactOutput=true;
+            for(Entry e:target.list(destination.id(),cancelled))if(e.id().equals(outputId)&&e.name().equals(name)&&!e.directory())exactOutput=true;
             if(!exactOutput)throw new IOException("복사본 이름 또는 위치를 확인하지 못했어요. 쓰기를 중단했어요.");
             requireContentAccess(expected.uri()); target.requireContentAccess(output);
             MessageDigest digest=MessageDigest.getInstance("SHA-256"); long count=0;
@@ -214,7 +218,7 @@ final class FileExplorerRepository {
             requireContentAccess(expected.uri());target.requireContentAccess(output);check(cancelled);
             journal(new JSONObject().put("operation",operation).put("output",output.toString()).put("bytes",count).put("state","verified_source_retained"));
             requireContentAccess(expected.uri());target.requireContentAccess(output);check(cancelled);
-            return expected.name()+" → "+folder+" · 검증 완료 (원본 보존)";
+            return expected.name()+" → "+folder+(name.equals(expected.name())?"":"/"+name+" (같은 이름이 있어 새 이름으로)")+" · 검증 완료 (원본 보존)";
         } catch(Exception e) {
             journal(new JSONObject().put("operation",operation).put("state","failed_or_cancelled").put("output",output==null?"":output.toString()).put("message",String.valueOf(e.getMessage()))); throw e;
         }
@@ -250,10 +254,12 @@ final class FileExplorerRepository {
         requireContentAccess(uri);check(cancelled);
         return hex(digest.digest());
     }
-    void rename(Entry expected,String name,BooleanSupplier cancelled) throws Exception {
+    /** Renames to name, or to "name (2)" when another file already has it (never over it): returns the name it now has. */
+    String rename(Entry expected,String wanted,BooleanSupplier cancelled) throws Exception {
         requireContentAccess(expected.uri());
-        FileOrganizationPlan.safeName(name); fresh(expected,cancelled);
-        for(Entry e:list(expected.parent(),cancelled))if(e.name().equals(name))throw new IOException("같은 이름이 있어요. 덮어쓰지 않아요.");
+        FileOrganizationPlan.safeName(wanted); fresh(expected,cancelled);
+        Set<String> names=new HashSet<>();for(Entry e:list(expected.parent(),cancelled))if(!e.id().equals(expected.id()))names.add(e.name());
+        String name=FileOrganizationPlan.safeName(FileOrganizationPlan.freeName(wanted,names));
         String operation=UUID.randomUUID().toString();journal(new JSONObject().put("operation",operation).put("state","rename_started").put("source",expected.uri()).put("name",name));
         check(cancelled);
         requireContentAccess(expected.uri());
@@ -263,5 +269,6 @@ final class FileExplorerRepository {
         for(Entry e:list(expected.parent(),cancelled))if(e.id().equals(DocumentsContract.getDocumentId(renamed)) && e.name().equals(name) && e.directory()==expected.directory() && (expected.directory() || e.size()==expected.size()))verified=true;
         journal(new JSONObject().put("operation",operation).put("state",verified?"rename_verified":"rename_uncertain").put("output",renamed));
         if(!verified)throw new IOException("이름 변경 결과가 불확실해요. 다시 실행하지 말고 새로고침으로 확인해 주세요.");
+        return name;
     }
 }

@@ -1458,10 +1458,11 @@ public final class BrowserActivity extends Activity {
     private void speak() {
         if (engine.historyRestorePending()) { toast("탭을 불러온 뒤 음성을 입력해 주세요."); return; }
         if (engine.store.voiceActive || engine.store.recording || engine.store.voiceChat != null) { toast("음성 대화나 녹음을 종료한 뒤 음성을 입력해 주세요."); return; }
-        if (!engine.store.secrets.hasWorkKey()) { toast("Gemini 음성 입력에 사용할 API 키가 없어요. 설정에서 Gemini를 연결해 주세요."); return; }
+        ComposerDictation.Choice ears = ComposerDictation.recognizer(this, engine.store);
+        if (ears == null) { toast(ComposerDictation.NO_RECOGNIZER); return; }
         engine.store.stopReading(null);
         if (dictation == null) dictation = new ComposerDictation(this, request, this::dictationScope, this::toast);
-        dictation.begin(() -> new GeminiComposerSession(engine.store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(ears.factory(), ears.label(), ears.words());
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);

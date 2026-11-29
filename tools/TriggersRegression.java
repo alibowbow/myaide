@@ -422,6 +422,7 @@ final class TriggersRegression {
         same(2, Triggers.remove(all, car.id()).size(), "removed");
         List<Triggers.Trigger> many = new java.util.ArrayList<>();
         for (int i = 0; i < Triggers.MOST; i++) many = Triggers.add(many, Triggers.make(c("충전 다 되면"), Triggers.Action.tell(""), Triggers.ONCE, "", AT));
+        check(Triggers.MOST >= 1000 && many.size() == Triggers.MOST, "far more live alarms than everyday use are kept (it was 30): " + many.size());
         try { Triggers.add(many, car); check(false, "full"); } catch (IllegalStateException full) { check(full.getMessage().contains(Triggers.MOST + "개"), "says how many"); }
         many = Triggers.replace(many, see(List.of(many.get(0)), Triggers.Event.power("", true, 100, true, AT + MIN)).list().get(0));
         same(Triggers.MOST, Triggers.add(many, car).size(), "a finished one makes room");

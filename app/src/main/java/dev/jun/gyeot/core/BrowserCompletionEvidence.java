@@ -106,6 +106,32 @@ public final class BrowserCompletionEvidence {
         return grounded;
     }
 
+    /** The line under a read's answer whose proof the screen did not give again. */
+    public static final String UNVERIFIED_READ = "화면에서 이 답의 근거를 다시 확인하지는 못했어요. 페이지는 바꾸지 않았으니, 중요한 내용은 화면에서 한 번 더 봐 주세요.";
+    public static final String ACTION_NOT_RUN = "요청한 동작은 실행하지 않았어요. 화면을 확인하고 필요하면 다시 지시해 주세요.";
+    /**
+     * A goal that changed nothing on the page (a read, a summary, a search) whose answer the planner gave but whose proof the
+     * screen did not show again: the answer is given with UNVERIFIED_READ under it (it used to be dropped: "요청한 결과를 화면에서
+     * 끝내 확인하지 못해 작업을 마쳤어요"). null when the page may have been changed, the goal makes something, or there is no
+     * answer: those keep their gate.
+     */
+    public static JSONObject unverifiedRead(JSONObject candidate, boolean pageChanged, String request, String goalKind) {
+        if (candidate == null || pageChanged || requiresArtifact(request, goalKind) || !candidate.optBoolean("ok", true)) return null;
+        String answer = candidate.optString("answer").strip();
+        if (answer.isEmpty()) return null;
+        JSONObject value = Jsons.copy(candidate);
+        Jsons.put(value, "ok", true); Jsons.put(value, "outcome", "completed"); Jsons.put(value, "completion_verification", "unverified_read");
+        Jsons.put(value, "answer", answer + "\n\n(" + UNVERIFIED_READ + ")");
+        return value;
+    }
+    /** An asked-for action that never ran, with what the task did read (it used to replace the answer with only the refusal). */
+    public static JSONObject actionNotRun(JSONObject candidate) {
+        String answer = candidate == null ? "" : candidate.optString("answer").strip();
+        String said = answer.isEmpty() ? ACTION_NOT_RUN : ACTION_NOT_RUN + "\n\n읽은 내용:\n" + answer;
+        return Jsons.obj("ok", false, "requires_user", true, "outcome", "needs_user", "error_code", "requested_action_not_run",
+            "action_executed", false, "retryable", false, "error", said, "answer", said);
+    }
+
     private static final String CHANGE_WORDS = "(?s).*(삭제|구매|결제|송금|등록|댓글|전송|수정|저장|delete|purchase|payment|submit|send|write|create|build).*";
     private static final String READ_WORDS = "(?s).*(읽|탐색|검색|뉴스|요약|확인|read|search|find|news|summar|inspect).*";
     /** Words only: a goal that reads and neither changes nor creates anything. Not permission; callers keep their own guards. */

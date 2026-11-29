@@ -165,16 +165,19 @@ final class BuddyTalk {
     static final String BRAIN = "brain", QWEN = "qwen", NIM = "nim", BOTH = "both", CUSTOM = "custom";
     /** Which brain 퍼레 thinks with: Groq's Qwen (the default, quick), NVIDIA NIM, both at once, or any of the app's AIs (CUSTOM, ScopedModels.buddy). */
     static String brain(Context c) { String b = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(BRAIN, QWEN); return NIM.equals(b) || BOTH.equals(b) || CUSTOM.equals(b) ? b : QWEN; }
-    /** The AI chosen for 퍼레 (CUSTOM) as "engine · model", or "" when none is connected. */
+    /** The AI that answers for 퍼레 (CUSTOM) as "engine · model" (with "대신 답함" when it stands in), or "" when none is connected. */
     static String customLabel(AppStore store) {
-        try { ScopedModels m = ScopedModels.buddy(store); String engine = m.engine(); if (engine == null || engine.isBlank() || !store.ready(engine)) return ""; return dev.jun.gyeot.core.WorkBook.author(engine) + " · " + new TeamRoster(store, m).label(engine, m.model(engine)); }
+        try { ScopedModels.Answer by = ScopedModels.buddy(store).answering(); return by == null ? "" : by.label(store); }
         catch (Exception unavailable) { return ""; }
     }
-    /** One answer from the AI chosen for 퍼레 (CUSTOM): its engine, model and depth, no tools. Throws when it is not connected. */
+    /**
+     * One answer from the AI chosen for 퍼레 (CUSTOM): its engine, model and depth, no tools. When that AI was disconnected the
+     * main chat's (or any connected one) answers instead of refusing (ScopedModels.answering); only with none connected it throws.
+     */
     static String askCustom(AppStore store, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
-        ScopedModels m = ScopedModels.buddy(store); String engine = m.engine();
-        if (engine == null || engine.isBlank() || !store.ready(engine)) throw new IllegalStateException("퍼레 두뇌로 고른 AI가 연결되지 않았어요.");
-        String model = m.model(engine), effort = m.effort(engine, model);
+        ScopedModels.Answer by = ScopedModels.buddy(store).answering();
+        if (by == null) throw new IllegalStateException(ScopedModels.NO_AI);
+        String engine = by.engine(), model = by.model(), effort = by.effort();
         String said = FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort, instructions, input, () -> {}, cancel);
         // Counted as 퍼레's, under the AI chosen for it (its client tells no tokens here: 모름 in 예상 비용).
         UsageLedger.count(store, UsageLedger.BUDDY, engine, model, dev.jun.gyeot.core.Usage.UNKNOWN);

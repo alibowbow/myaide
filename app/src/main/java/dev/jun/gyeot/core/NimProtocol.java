@@ -44,12 +44,18 @@ public final class NimProtocol {
      * never reached NVIDIA when it was the brain.
      */
     public static final Set<String> QUICK = Set.of("nvidia/nemotron-3.5-bolt-e4b");
-    /** The id a request sends: the model itself, or MODEL for a retired id saved earlier. */
+    /**
+     * The id a request sends: the model itself, MODEL for a retired or blank id saved earlier. An id NVIDIA has not listed to
+     * this app yet (a newer model, the list not fetched since) is sent as it is, and NVIDIA answers or says why; it used to be
+     * refused here before it left ("NVIDIA NIM에서는 Nemotron Ultra를 사용해요").
+     */
     public static String model(String model) {
-        if (QUICK.contains(model)) return model;
-        if (!supported(model)) throw new IllegalArgumentException("NVIDIA NIM에서는 " + LABEL + "를 사용해요.");
-        return listed(model) ? model : MODEL;
+        if (QUICK.contains(model) || listed(model)) return model;
+        if (model == null || model.isBlank() || RETIRED.contains(model) || !sendable(model)) return MODEL;
+        return model;
     }
+    /** A model id that can go in a request as it is: NVIDIA's own form (org/name), no spaces or controls. */
+    static boolean sendable(String model) { return model.length() <= 160 && model.matches("[A-Za-z0-9._:/-]+"); }
     public static String label(String model) { JSONObject item = found(model); return item == null || MODEL.equals(model) ? LABEL : item.optString("name", LABEL); }
     /** Nemotron Ultra and the newer Nemotron chat models NVIDIA has listed since, newest first. */
     public static JSONArray models() {

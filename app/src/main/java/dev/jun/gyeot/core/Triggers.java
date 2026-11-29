@@ -40,7 +40,8 @@ public final class Triggers {
     // ── what to do then ───────────────────────────────────────────
     public static final String TELL = "tell", OPEN_APP = "open_app", NAVIGATE = "navigate", PLAY = "play", DRAFT = "draft", JOB = "job";
     public static final String ONCE = "once", EVERY = "every";
-    public static final int MOST = 30;
+    /** Condition alarms kept: far past everyday use (it was 30); past it the oldest finished ones still make room first. */
+    public static final int MOST = 1_000;
     /** A place's circle (m) when none is given, and how far past it counts as out (so a fix at the edge does not flip it). */
     public static final int RADIUS = 150, MARGIN = 100;
     /** Right after a place trigger is made, a first fix only says where the phone is (it is not an arrival). */

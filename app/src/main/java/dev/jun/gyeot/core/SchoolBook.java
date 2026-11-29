@@ -75,7 +75,8 @@ public final class SchoolBook {
         static Line of(JSONObject o) { return new Line(o.optString("role"), o.optString("text"), o.optLong("at"), o.optString("by")); }
         public boolean mine() { return "user".equals(role); }
     }
-    public static final int LINES = 400, TEACHERS = 60;
+    /** Lines kept per class, and teachers (far past everyday use; it was 60). */
+    public static final int LINES = 400, TEACHERS = 1_000;
     private final File root;
     public SchoolBook(File root) { this.root = root; }
 

@@ -102,7 +102,7 @@ final class SharedMediaOutput {
         if(folder==null)throw new IOException("미디어 폴더를 만들지 못했어요.");check(context,tree,folder,guard);
         if(!folderId.equals(DocumentsContract.getDocumentId(folder)))throw new IOException("다른 위치에 만들어져 미디어 쓰기를 중단했어요.");
         Set<String> names=new HashSet<>(),ids=new HashSet<>();for(Row row:list(context,tree,folderId,guard)){names.add(row.name());ids.add(row.id());}
-        String name=state.getString("name");if(names.contains(name)){int dot=name.lastIndexOf('.');String suffix="-"+state.getString("id").substring(0,12);name=dot>0?name.substring(0,dot)+suffix+name.substring(dot):name+suffix;if(names.contains(name))throw new IOException("같은 이름의 파일이 있어 덮어쓰지 않았어요.");}
+        String name=state.getString("name");if(names.contains(name)){int dot=name.lastIndexOf('.');String suffix="-"+state.getString("id").substring(0,12);name=dot>0?name.substring(0,dot)+suffix+name.substring(dot):name+suffix;name=FileOrganizationPlan.freeName(name,names);}
         FileOrganizationPlan.safeName(name);check(context,tree,folder,guard);
         state.put("state","creating").put("tree",tree.toString()).put("outputName",name);write(record,state);check(context,tree,folder,guard);
         Uri output=DocumentsContract.createDocument(context.getContentResolver(),folder,state.getString("mime"),name);

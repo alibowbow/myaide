@@ -496,6 +496,12 @@ if __name__ == '__main__':
     main_chat.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', main_chat, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MainChatRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (main_chat, jars[-1]))), 'dev.jun.gyeot.core.MainChatRegression'])
+    # 제약 풀기 (준: "제약덩어리 앱"): saved items past their old counts, unlisted model ids sent, Office/한글/zip read as text,
+    # a browser read's answer given when the screen check fails. Installers and changed pages keep their guards.
+    unblock = BUILD / 'unblock-checks'
+    unblock.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', unblock, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UnblockRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (unblock, jars[-1]))), 'dev.jun.gyeot.core.UnblockRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

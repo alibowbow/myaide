@@ -35,6 +35,21 @@ final class ComposerDictation {
         static final Words SERVICE = new Words("휴대폰 음성 인식을 준비하고 있어요… 오디오는 휴대폰의 음성 인식 서비스(보통 Google)로 전송될 수 있고 초안에만 입력돼요.",
             DEVICE.ready(), "", "휴대폰 음성 인식을 시작하지 못했어요. 마이크 사용 여부를 확인해 주세요.");
     }
+    /** The recognizer a composer mic starts with: its factory, its name in the dialog, and what the dialog says. */
+    record Choice(Factory factory, String label, Words words) {}
+    /**
+     * Gemini when its key is saved, else the phone's own recognizer (the main chat's mic's order, MainChatPage.recognizer), so
+     * 작업창's and the AI browser's mics work without a Gemini key too (they used to refuse: "Gemini 음성 입력에 사용할 API
+     * 키가 없어요"). null only when the phone has no recognizer either.
+     */
+    static Choice recognizer(Activity activity, AppStore store) {
+        if (store.secrets.hasWorkKey()) return new Choice(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live", Words.GEMINI);
+        SpeechInput.Ears ears = store.talk().ears();
+        if (!ears.available(activity)) return null;
+        boolean local = ears.onDevice(activity);
+        return new Choice(() -> new SpeechInput.Dictation(activity, ears), local ? "기기 음성 인식" : "휴대폰 음성 인식", local ? Words.DEVICE : Words.SERVICE);
+    }
+    static final String NO_RECOGNIZER = "Gemini 음성 입력에 쓸 API 키가 없고, 이 기기에는 쓸 수 있는 음성 인식도 없어요. 설정에서 Gemini를 연결해 주세요.";
     /** Every composer mic in the process (weakly held), so spoken output can stay quiet while one listens. Main thread only. */
     private static final java.util.Set<ComposerDictation> ALL = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     private final Activity activity;

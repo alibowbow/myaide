@@ -146,7 +146,8 @@ public final class LabBook {
         public String line() { return "[" + key + "] " + title + (year.isEmpty() ? "" : " (" + year + ")") + (authors.isEmpty() ? "" : " — " + authors) + (venue.isEmpty() ? "" : " · " + venue); }
     }
 
-    public static final int NOTES = 3000, PROJECTS = 80;
+    /** Notes kept per project, and projects (far past everyday use; it was 80). */
+    public static final int NOTES = 3000, PROJECTS = 2_000;
     private final File root;
     public LabBook(File root) { this.root = root; }
     public File root() { return root; }

@@ -21,7 +21,8 @@ import static dev.jun.gyeot.core.Jsons.*;
  * most MOST boards are kept; making one more removes the oldest that is empty, or refuses.
  */
 final class BoardStore {
-    static final int MOST = 60, TITLE = 40, LESSONS = 40;
+    /** Boards kept (far past everyday use; it was 60, and a full board now goes on to a new one by itself), title, lessons. */
+    static final int MOST = 2_000, TITLE = 40, LESSONS = 40;
     /** A board as it is kept: what is on it, and its lessons [{id, title, says: [..]}]. */
     record Doc(JSONArray items, JSONArray lessons, JSONObject classroom) {
         Doc(JSONArray items,JSONArray lessons){this(items,lessons,obj());}
