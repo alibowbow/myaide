@@ -928,6 +928,17 @@ async function open(browser, at, bridge, pages, scale, config) {
     const gap = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width, pageAt]);
     assert(Math.abs(gap[0] - gap[1]) <= 1 && gap[2] === 1, 'at 홈 exactly again: ' + JSON.stringify(gap));
     await p.evaluate(() => { pagesBox.style.scrollSnapType = ''; });
+    // The pages' own width changing (the window a little narrower while the AI 브라우저 was in front; 준: "전환할때 애니메는 없는데
+    // 한번 덜컹거리는건 왜지?"): at 홈 exactly again in the next frame, with no window resize event to wait for.
+    await p.evaluate(() => { toPage(1, false); pagesBox.style.scrollSnapType = 'none'; pagesBox.style.width = (innerWidth - 24) + 'px'; });
+    await p.waitForTimeout(120);
+    const narrow = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width]);
+    assert(Math.abs(narrow[0] - narrow[1]) <= 1, 'at 홈 exactly in the narrower pages: ' + JSON.stringify(narrow));
+    await p.evaluate(() => { pagesBox.style.width = ''; });
+    await p.waitForTimeout(120);
+    const wide = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width]);
+    assert(Math.abs(wide[0] - wide[1]) <= 1, 'and again at the full width: ' + JSON.stringify(wide));
+    await p.evaluate(() => { pagesBox.style.scrollSnapType = ''; });
     // A light pull from 홈 toward the left page goes back to 홈 (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도 왼쪽으로 휙 넘어가져");
     // only a pull of LEFT_PULL of the width goes there.
     const pull = (frac) => p.evaluate(async (frac) => {

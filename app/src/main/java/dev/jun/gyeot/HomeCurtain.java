@@ -47,7 +47,7 @@ final class HomeCurtain {
      * other apps can be had.
      */
     static boolean cover(Context context, Bitmap picture, Rect at) {
-        if (picture == null || at == null || at.isEmpty()) return false;
+        if (picture == null || at == null || at.isEmpty() || !phoneAnimates(context)) return false;
         RecordBubble.Host host = RecordBubble.host(context.getApplicationContext());
         if (host == null) return false;
         remove();
@@ -79,6 +79,14 @@ final class HomeCurtain {
         } catch (RuntimeException refused) { remove(); return false; }
         MAIN.removeCallbacks(lift); MAIN.postDelayed(lift, MOST_MS);
         return true;
+    }
+    /**
+     * Whether the phone plays its going-home transition at all: none with 개발자 옵션's 전환 애니메이션 배율 off (준 turned it off,
+     * "오 그 설정이 있었네"), and then the picture would only hold 홈 still for a moment.
+     */
+    static boolean phoneAnimates(Context context) {
+        try { return android.provider.Settings.Global.getFloat(context.getContentResolver(), android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) > 0f; }
+        catch (RuntimeException unreadable) { return true; }
     }
     /** 홈 is in front: lifted once the phone's own transition has run under it. */
     static void homeShown() {

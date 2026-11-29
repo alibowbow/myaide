@@ -988,6 +988,13 @@ addEventListener("message", e => {
   B.bridge(p.src, p.title || "", e.data.message);
 });
 addEventListener("resize", () => toPage(pageAt, false));
+/*
+  The pages' own width changing (the window a little narrower or wider while the AI 브라우저 was in front: the taskbar, the
+  bars) leaves the scroll a few pixels off a page, and coming back showed that for a moment, the left page's edge as a strip,
+  then a snap into place (준: "전환할때 애니메는 없는데 한번 덜컹거리는건 왜지?"). Put right in the same frame as the change: a
+  ResizeObserver runs before that frame is painted (the window's resize event can come a frame later).
+*/
+if (window.ResizeObserver) { let seen = 0; new ResizeObserver(() => { if (seen++ && !dragging && !holding) settlePages(); }).observe(pagesBox); }
 requestAnimationFrame(() => toPage(1, false));
 drawPages(G.pages || []);
 /** 오늘: the day in one place (notices, 퍼레's ideas, the schedule, a question for 퍼레). */

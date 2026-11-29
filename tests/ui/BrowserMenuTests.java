@@ -99,6 +99,11 @@ public class BrowserMenuTests {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(HomeCurtain.MOST_MS + 400));
         assertFalse("never left over the screen", HomeCurtain.covering());
         assertFalse("no picture: nothing", HomeCurtain.cover(a, null, at));
+        // 전환 애니메이션 배율 off (개발자 옵션): the phone plays no transition, so 홈 is not held still under a picture.
+        android.provider.Settings.Global.putFloat(a.getContentResolver(), android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 0f);
+        assertFalse("nothing to cover", HomeCurtain.cover(a, picture, at));
+        assertFalse(HomeCurtain.covering());
+        android.provider.Settings.Global.putFloat(a.getContentResolver(), android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
     }
 
     @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void theMenuIsCompact() throws Exception {
