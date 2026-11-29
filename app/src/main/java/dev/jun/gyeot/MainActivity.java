@@ -3040,11 +3040,12 @@ public final class MainActivity extends Activity {
     private void speakInComposer() {
         if (tab != 3) return;
         if (store.voiceActive || store.recording || store.voiceChat != null) { store.error("음성 대화나 녹음을 종료한 뒤 음성을 입력해 주세요."); return; }
-        if (!store.secrets.hasWorkKey()) { store.error("Gemini 음성 입력에 사용할 API 키가 없어요. 설정에서 Gemini를 연결해 주세요."); return; }
+        ComposerDictation.Choice ears = ComposerDictation.recognizer(this, store);
+        if (ears == null) { store.error(ComposerDictation.NO_RECOGNIZER); return; }
         store.stopReading(null);
         if (composerDictation == null) composerDictation = new ComposerDictation(this, composerInput,
             () -> "work:" + tab + ":" + workId, message -> android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show());
-        composerDictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        composerDictation.begin(ears.factory(), ears.label(), ears.words());
     }
     /** The engine row: a capsule each for ChatGPT, Claude and Gemini (the filled one answers the next message) and the model chip. */
     private void refreshEngines() {
@@ -3339,11 +3340,22 @@ public final class MainActivity extends Activity {
      * on screen. Without it a refused pick looks as if nothing had happened.
      */
     private void attachFailed(String reason) { store.error(reason); android.widget.Toast.makeText(this, reason, android.widget.Toast.LENGTH_LONG).show(); }
-    /** Opens the system file picker for pictures, PDFs, text files, video and audio. */
+    /** The types the pickers offer: the given ones, and the documents whose text the app takes out (DocumentText). */
+    private static String[] pickable(String... types) {
+        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>(java.util.Arrays.asList(types));
+        all.addAll(java.util.Arrays.asList(dev.jun.gyeot.core.DocumentText.pickerTypes()));
+        return all.toArray(new String[0]);
+    }
+    /** A note the import made about a file (a document's pictures left out, a long video's first hour), shown once. */
+    private void attachNote(JSONObject file) {
+        String note = file.optString("note");
+        if (!note.isBlank()) android.widget.Toast.makeText(this, "‘" + file.optString("name") + "’ · " + note, android.widget.Toast.LENGTH_LONG).show();
+    }
+    /** Opens the system file picker for pictures, PDFs, text files, documents (Office, 한글, zip), video and audio. */
     private void pickFiles() {
         if (store.workFiles.length() >= WorkBook.ATTACHMENTS) { store.error("한 번에 " + WorkBook.ATTACHMENTS + "개까지 첨부할 수 있어요."); return; }
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/*", "video/*", "audio/*", "application/json", "application/xml"})
+            .putExtra(Intent.EXTRA_MIME_TYPES, pickable("image/*", "application/pdf", "text/*", "video/*", "audio/*", "application/json", "application/xml"))
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try { startActivityForResult(pick, PICK_FILES); } catch (Exception e) { store.error("파일을 고를 앱을 열지 못했어요."); }
     }
@@ -3359,7 +3371,7 @@ public final class MainActivity extends Activity {
                 try {
                     JSONObject file = WorkFiles.addPicked(this, store, uri);
                     runOnUiThread(() -> {
-                        if (store.workFiles.length() < WorkBook.ATTACHMENTS) store.workFiles.put(file);
+                        if (store.workFiles.length() < WorkBook.ATTACHMENTS) { store.workFiles.put(file); attachNote(file); }
                         else { store.attachmentFile(file.optString("id")).delete(); store.error("한 번에 " + WorkBook.ATTACHMENTS + "개까지 첨부할 수 있어요."); }
                         refreshFiles();
                     });
@@ -3375,7 +3387,7 @@ public final class MainActivity extends Activity {
     void pickMainFiles() {
         if (store.mainFiles.length() >= MainAttachments.COUNT) { store.error("한 번에 " + MainAttachments.COUNT + "개까지 첨부할 수 있어요."); return; }
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf", "text/*", "application/json", "application/xml"})
+            .putExtra(Intent.EXTRA_MIME_TYPES, pickable("image/*", "application/pdf", "text/*", "application/json", "application/xml"))
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try { startActivityForResult(pick, PICK_MAIN_FILES); } catch (Exception e) { store.error("파일을 고를 앱을 열지 못했어요."); }
     }
@@ -3401,7 +3413,7 @@ public final class MainActivity extends Activity {
                     if (MainAttachments.binary(file)) java.nio.file.Files.move(store.attachmentFile(id).toPath(), store.mainAttachmentFile(id).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     runOnUiThread(() -> {
                         String refused = MainAttachments.refusal(store.mainFiles, file);
-                        if (refused.isEmpty()) store.mainFiles.put(file); else { store.mainAttachmentFile(id).delete(); store.error(refused); }
+                        if (refused.isEmpty()) { store.mainFiles.put(file); attachNote(file); } else { store.mainAttachmentFile(id).delete(); store.error(refused); }
                         if (mainChat != null) mainChat.filesChanged();
                     });
                 } catch (Exception e) { String reason = e.getMessage() == null ? "파일을 첨부하지 못했어요." : e.getMessage(); runOnUiThread(() -> attachFailed(reason)); }

@@ -54,23 +54,23 @@ final class FileAiOperationsUi {
                 for (var e : repo.list(directory, cancelled::get)) if (!e.directory() && FileAiOperations.supported(e.name())) eligible.add(e);
                 return eligible;
             }, items -> {
-                if (items.isEmpty()) { finish("지원하는 텍스트가 없어요", "현재 폴더에는 .txt, .md, .csv, .json, .log 파일이 없어요. 탐색기에서 원하는 폴더로 들어간 뒤 다시 열어 주세요. PDF·사진·음악·Office 파일 편집은 지원하지 않아요."); return; }
+                if (items.isEmpty()) { finish("읽을 글 파일이 없어요", "현재 폴더에는 글 파일(.txt·.md·.csv·.json·코드 …)이나 문서(워드·엑셀·파워포인트·한글·압축)가 없어요. 탐색기에서 원하는 폴더로 들어간 뒤 다시 열어 주세요."); return; }
                 String[] names = items.stream().map(e -> e.name() + " · " + FileExplorerActivity.size(e.size())).toArray(String[]::new);
                 show(new AlertDialog.Builder(activity).setTitle("이 폴더에서 파일 선택").setItems(names, (d,w) -> localRead(mode, items.get(w))).setNegativeButton("취소", (d,w) -> close()));
             });
         }
         void localRead(FileAiOperations.Mode mode, FileExplorerRepository.Entry entry) {
-            show(new AlertDialog.Builder(activity).setTitle("휴대폰에서 파일 읽기").setMessage(entry.name() + "\n\nUTF-8 텍스트 최대 128KB를 이 화면에서 읽어요. 아직 어떤 AI에도 보내지 않아요. 다음 화면에서 원문을 보고 별도로 전송에 동의할 수 있어요.")
+            show(new AlertDialog.Builder(activity).setTitle("휴대폰에서 파일 읽기").setMessage(entry.name() + "\n\n이 휴대폰에서 글을 읽어요(문서는 앱이 글만 꺼내요. 아주 긴 파일은 앞 " + String.format(java.util.Locale.ROOT, "%,d", FileAiOperations.TEXT_LIMIT) + "자까지). 아직 어떤 AI에도 보내지 않아요. 다음 화면에서 원문을 보고 별도로 전송에 동의할 수 있어요.")
                 .setNegativeButton("취소", (d,w) -> close()).setPositiveButton("기기에서 읽기", (d,w) -> run("텍스트 읽는 중…", () -> operations.read(entry, cancelled::get), source -> compose(mode, source))));
         }
         void compose(FileAiOperations.Mode mode, FileAiOperations.Snapshot source) {
             LinearLayout column = ui.column(); column.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(12));
             ui.add(column, ui.label(mode == FileAiOperations.Mode.CREATE ? "새 파일 작성 · 현재 폴더에 저장" : "선택한 파일: " + source.entry().name(), 14, Ui.TEXT), 8);
-            ui.add(column, ui.label(".txt · .md · .csv · .json · .log / UTF-8 128KB 이하\n기존 파일을 덮어쓰지 않아요. 수정은 새 파일로 저장해요.", 12, Ui.MUTED), 10);
+            ui.add(column, ui.label("글 파일과 문서(워드·엑셀·파워포인트·한글·압축)를 읽고, 새 글 파일로 저장해요.\n기존 파일을 덮어쓰지 않아요. 같은 이름이 있으면 ‘이름 (2)’로 저장해요.", 12, Ui.MUTED), 10);
             if (source != null) {
                 Button original = ui.chip("읽은 원문 보기 · 외부 전송 없음", () -> textDialog("휴대폰에서 읽은 원문", source.text(), null, null, false)); ui.add(column, original, 10);
             }
-            EditText instruction = ui.input(mode == FileAiOperations.Mode.ASK ? "예: 이 메모를 세 줄로 요약해 줘" : mode == FileAiOperations.Mode.REVISE ? "예: 맞춤법을 고쳐 수정본으로 저장해 줘" : "예: 내일 준비할 체크리스트를 만들어 줘", 4, 4000); instruction.setText(initialInstruction); ui.add(column, instruction, 8);
+            EditText instruction = ui.input(mode == FileAiOperations.Mode.ASK ? "예: 이 메모를 세 줄로 요약해 줘" : mode == FileAiOperations.Mode.REVISE ? "예: 맞춤법을 고쳐 수정본으로 저장해 줘" : "예: 내일 준비할 체크리스트를 만들어 줘", 4, FileAiOperations.INSTRUCTION_LIMIT); instruction.setText(initialInstruction); ui.add(column, instruction, 8);
             show(new AlertDialog.Builder(activity).setTitle(mode == FileAiOperations.Mode.ASK ? "읽은 파일에 질문" : "AI 텍스트 작성").setView(column).setNegativeButton("취소", (d,w) -> close()).setPositiveButton("AI 선택·전송 확인", (d,w) -> {
                 String request = instruction.getText().toString().trim();
                 if (request.isEmpty()) { finish("지시가 비어 있어요", "아무 내용도 전송하거나 저장하지 않았어요. 지시를 입력해서 다시 시작해 주세요."); return; }
@@ -96,9 +96,9 @@ final class FileAiOperationsUi {
         }
         void preview(FileAiOperations.Proposal proposal, FileAiOperations.Snapshot source) {
             if (proposal.mode() == FileAiOperations.Mode.ASK) { finish("AI 답변 · 파일 변경 없음", proposal.text()); return; }
-            String text = "새 파일: " + proposal.name() + "\n위치: 현재 들퍼레 하위 폴더\n" + (source == null ? "새 텍스트를 만들어요." : "원본 " + source.entry().name() + "은 그대로 두고 새 수정본을 만들어요.") + "\n아직 저장하지 않았어요. 같은 이름은 덮어쓰지 않아요. 저장 중 중단되면 미완성 새 파일이 남을 수 있어요.\n\n저장할 내용:\n" + proposal.text();
+            String text = "새 파일: " + proposal.name() + "\n위치: 현재 들퍼레 하위 폴더\n" + (source == null ? "새 텍스트를 만들어요." : "원본 " + source.entry().name() + "은 그대로 두고 새 수정본을 만들어요.") + "\n아직 저장하지 않았어요. 같은 이름이 있으면 덮어쓰지 않고 ‘이름 (2)’로 저장해요. 저장 중 중단되면 미완성 새 파일이 남을 수 있어요.\n\n저장할 내용:\n" + proposal.text();
             textDialog("저장 전 미리보기", text, "새 파일 저장", () -> { saving = true; run("새 파일 저장·검증 중…", () -> operations.save(directory, proposal, source, cancelled::get), receipt -> {
-                saving = false; changed.run(); finish("저장 검증 완료 · 원본 보존", receipt.name() + "\n" + receipt.bytes() + " bytes\nURI: " + receipt.uri() + "\nSHA-256: " + receipt.sha256());
+                saving = false; changed.run(); finish("저장 검증 완료 · 원본 보존", receipt.name() + (receipt.name().equals(proposal.name()) ? "" : "\n(같은 이름이 있어 이 이름으로 저장했어요)") + "\n" + receipt.bytes() + " bytes\nURI: " + receipt.uri() + "\nSHA-256: " + receipt.sha256());
             }); }, true);
         }
         <T> void run(String label, Task<T> task, java.util.function.Consumer<T> success) {
@@ -172,7 +172,7 @@ final class FileAiOperationsUi {
             ClaudeProtocol.Stream stream=new ClaudeProtocol.Stream();
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(response.body,StandardCharsets.UTF_8))) {
                 String line;long total=0;
-                while((line=reader.readLine())!=null) { guard.run();total+=line.length();if(total>FileAiOperations.MAX_BYTES*16L)throw new IOException("AI 응답 한도를 넘었어요.");stream.line(line);if(stream.failure()!=null)throw new IOException(stream.failure());if(stream.completed())break; }
+                while((line=reader.readLine())!=null) { guard.run();total+=line.length();if(total>FileAiOperations.RESPONSE_LIMIT*2)throw new IOException("AI 응답 한도를 넘었어요.");stream.line(line);if(stream.failure()!=null)throw new IOException(stream.failure());if(stream.completed())break; }
             }
             guard.run();if(!stream.completed()||!"end_turn".equals(stream.stopReason())||stream.toolCalls(0).length()!=0||stream.files().length()!=0)throw new IOException("완전한 텍스트 응답이 아니에요. 저장하지 않았어요.");return stream.text();
         } finally { cancel.set(null); }
@@ -190,7 +190,7 @@ final class FileAiOperationsUi {
             GeminiWork.Stream stream = new GeminiWork.Stream();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.body, StandardCharsets.UTF_8))) {
                 String line; long total = 0;
-                while ((line = reader.readLine()) != null) { guard.run(); total += line.length(); if (total > FileAiOperations.MAX_BYTES * 16L) throw new IOException("AI 응답 한도를 넘었어요."); stream.line(line); if (stream.failure() != null) throw new IOException(stream.failure()); }
+                while ((line = reader.readLine()) != null) { guard.run(); total += line.length(); if (total > FileAiOperations.RESPONSE_LIMIT * 2) throw new IOException("AI 응답 한도를 넘었어요."); stream.line(line); if (stream.failure() != null) throw new IOException(stream.failure()); }
             }
             guard.run(); if (!stream.finished() || stream.calls().length() != 0 || !stream.note().isEmpty()) throw new IOException("완전한 텍스트 응답이 아니에요. 저장하지 않았어요."); return stream.text();
         } finally { cancel.set(null); }

@@ -37,8 +37,9 @@ public final class BrowserArtifactPolicy {
         String mime = MusicDownload.header(headers, "Content-Type").split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
         if (!mime.matches("[a-z0-9.+-]{1,60}/[a-z0-9.+-]{1,80}")) mime = "application/octet-stream";
         if (mime.matches(".*(executable|x-msdownload|android.package|java-archive|x-sh|x-shellscript).*")) throw new IOException("실행 파일은 저장하지 않아요.");
-        // Do not infer a supported model format from an untrusted extension against an explicit MIME.
-        String kind = mime.equals("application/octet-stream") ? "" : WorkBook.kind(mime, "");
+        // Do not infer a supported model format from an untrusted extension against an explicit MIME. A document sent as
+        // octet-stream is the one exception: its text is only taken out (DocumentText), nothing in it runs or is sent as a file.
+        String kind = mime.equals("application/octet-stream") ? (DocumentText.handles("", name) ? WorkBook.TEXT : "") : WorkBook.kind(mime, "");
         return new Info(name, mime, kind, LIMIT);
     }
     public static long expected(Map<String,String> headers) throws IOException {

@@ -51,6 +51,8 @@ public final class WorkBook {
     /** Plain-text formats that are not text/*: data, markup, code, subtitles. */
     private static final Pattern TEXT_TYPES = Pattern.compile("application/(json|xml|x-yaml|yaml|toml|sql|javascript|x-javascript|typescript|x-python|rtf|csv|x-subrip)|image/svg\\+xml");
     private static final Pattern TEXT_NAMES = Pattern.compile("(?i).*\\.(txt|md|markdown|csv|tsv|json|xml|ya?ml|toml|ini|log|html?|css|js|ts|py|java|kt|c|cc|cpp|h|cs|go|rs|rb|php|swift|sql|srt|vtt|tex)$");
+    /** A plain-text file by its name (.txt, .md, .csv, .json, code, subtitles …): read and written as UTF-8 text as it is. */
+    public static boolean textName(String name) { return name != null && TEXT_NAMES.matcher(name.strip()).matches(); }
     private WorkBook() {}
 
     /** A new thread for this first request, newest first; the oldest idle, unpinned thread goes when there are too many. */
@@ -349,7 +351,8 @@ public final class WorkBook {
                 if (kind.equals(TEXT)) attached.append("[첨부 파일: ").append(name).append("]\n").append(file.optString("text")).append("\n\n");
                 else if (kind.equals(VIDEO) || kind.equals(AUDIO)) {
                     String seen = file.optString("text"), what = kind.equals(VIDEO) ? "영상" : "음성";
-                    if (!seen.isBlank()) attached.append("[").append(what).append(": ").append(name).append(" · Gemini가 ").append(kind.equals(VIDEO) ? "보고" : "듣고").append(" 정리한 내용]\n").append(seen).append("\n\n");
+                    String left = file.optString("note").isBlank() ? "" : " · " + file.optString("note");
+                    if (!seen.isBlank()) attached.append("[").append(what).append(": ").append(name).append(" · Gemini가 ").append(kind.equals(VIDEO) ? "보고" : "듣고").append(" 정리한 내용").append(left).append("]\n").append(seen).append("\n\n");
                     else attached.append("[").append(what).append(": ").append(name).append(" — ").append(file.optString("error").isBlank() ? "내용을 아직 보지 못했어요" : "내용을 보지 못했어요: " + file.optString("error")).append("]\n\n");
                 } else {
                     long size = Math.max(0, file.optLong("size"));
@@ -467,11 +470,16 @@ public final class WorkBook {
 
     // ── Attachments ─────────────────────────────────────────────────────────
 
-    /** The kind of a file the user picked, from its type or name, or "" for one that cannot be sent. */
+    /**
+     * The kind of a file the user picked, from its type or name, or "" for one that cannot be sent. Office, 한글, OpenDocument,
+     * EPUB and zip files are TEXT: the app takes their text out (DocumentText) and sends that, where they used to be refused.
+     * Installers and scripts are never anything.
+     */
     public static String kind(String mime, String name) {
         String type = mime == null ? "" : mime.toLowerCase(Locale.ROOT).strip(), lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
         if (BLOCKED.matcher(lower).matches()) return "";
         if (type.equals("application/pdf") || lower.endsWith(".pdf")) return PDF;
+        if (DocumentText.handles(type, lower)) return TEXT;
         if (type.startsWith("text/") || TEXT_TYPES.matcher(type).matches() || TEXT_NAMES.matcher(lower).matches()) return TEXT;
         if (type.startsWith("image/")) return IMAGE;
         if (type.startsWith("video/")) return VIDEO;
@@ -488,6 +496,9 @@ public final class WorkBook {
             JSONObject clean = obj("id", id, "name", name, "kind", kind, "mime", mime.matches("[a-z0-9.+-]{1,60}/[a-z0-9.+-]{1,80}") ? mime : "application/octet-stream", "size", Math.max(0, file.optLong("size")));
             if (kind.equals(TEXT)) { String text = file.optString("text"); put(clean, "text", text.length() > FILE_TEXT ? text.substring(0, FILE_TEXT) : text); }
             if (file.optLong("durationMs") > 0) put(clean, "durationMs", file.optLong("durationMs"));
+            // What the app left out of the file (the first hour of a long video, a document's pictures), for the model's line.
+            String note = file.optString("note").strip().replaceAll("[\\p{Cntrl}]", " ");
+            if (!note.isEmpty()) put(clean, "note", note.length() > 300 ? note.substring(0, 300) : note);
             // A gallery drawing attached to be edited: the new picture continues its line of versions.
             if (safeId(file.optString("source"))) put(clean, "source", file.optString("source"));
             result.put(clean);

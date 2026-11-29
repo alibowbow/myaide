@@ -25,8 +25,14 @@ public final class GrokWork {
         for (int i = 0; i < found.length(); i++) { JSONObject item = found.optJSONObject(i); if (item != null && item.optString("id").equals(model)) return true; }
         return false;
     }
+    /**
+     * The id a request sends: an id xAI has not listed to this app yet (a newer Grok, the list not fetched since) goes as it
+     * is and xAI answers or says why (it used to be refused here: "작업창에서 Grok 모델을 다시 선택해 주세요"); a blank or
+     * malformed one is the default.
+     */
     public static String model(String model) {
-        if (!listed(model)) throw new IllegalArgumentException("작업창에서 Grok 모델을 다시 선택해 주세요.");
+        if (listed(model)) return model;
+        if (model == null || model.isBlank() || model.length() > 120 || !model.matches("[A-Za-z0-9._:-]+")) return MODEL;
         return model;
     }
     public static JSONObject request(String model, String instructions, JSONArray input, boolean search, boolean code,

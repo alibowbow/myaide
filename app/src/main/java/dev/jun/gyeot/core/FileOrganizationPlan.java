@@ -31,5 +31,19 @@ public final class FileOrganizationPlan {
             throw new IllegalArgumentException("파일 이름에 경로나 제어 문자를 사용할 수 없어요.");
         return value;
     }
+    /**
+     * name itself when no file in the folder has it, else "name (2).ext", "name (3).ext" …: the first one free. A save never
+     * overwrites a file and is never refused for a name already used (it used to be: "같은 이름이 있어 덮어쓰지 않았어요").
+     */
+    public static String freeName(String name, Set<String> taken) {
+        if (taken == null || !taken.contains(name)) return name;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, extension = dot > 0 ? name.substring(dot) : "";
+        for (int n = 2; ; n++) {
+            String suffix = " (" + n + ")", stem = base.length() + suffix.length() + extension.length() > 200 ? base.substring(0, Math.max(1, 200 - suffix.length() - extension.length())) : base;
+            String next = stem + suffix + extension;
+            if (!taken.contains(next)) return next;
+        }
+    }
     private FileOrganizationPlan() {}
 }
