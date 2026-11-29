@@ -543,11 +543,10 @@ public final class BrowserActivity extends Activity {
     @Override protected void onStart() { super.onStart(); slideReset(); coverWithShot(); }
     /** Gone behind 홈 after the swipe: put back in place and opaque while unseen, so it comes back as it was, with no see-through open. */
     @Override protected void onStop() { super.onStop(); if (slid != null) slideReset(); }
-    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
+    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
     @Override protected void onPause() {
-        // Left by the phone's home button or a swipe home: the left page shows this screen as it was (keepShot).
-        // Not once the swipe back has begun: this screen shows 홈's picture then, and the left page would show 홈 (0.4.677's video).
-        if (homeSide && !leaving && slid == null && !isFinishing()) keepShot(null);
+        // The left page shows this screen as it was in its last picture (freshShot): one taken now would be black (the page lets go).
+        progressUiHandler.removeCallbacks(freshShot);
         if (voice != null) voice.detach();
         recoveryViewSequence++;
         navigationResumed = false; AppNavigator.browserInFront(false); stopProgressUiClock(); detailRefresh = null; progressDetails = null;
@@ -657,12 +656,19 @@ public final class BrowserActivity extends Activity {
         if (w <= 0 || h <= 0 || !decor.isAttachedToWindow()) { if (then != null) then.run(); return; }
         boolean[] done = {false};
         Runnable go = () -> { if (done[0]) return; done[0] = true; if (then != null) then.run(); };
+        float scale = .6f;
         android.graphics.Bitmap shot;
-        try { shot = android.graphics.Bitmap.createBitmap(Math.max(1, Math.round(w * .6f)), Math.max(1, Math.round(h * .6f)), android.graphics.Bitmap.Config.ARGB_8888); }
+        try { shot = android.graphics.Bitmap.createBitmap(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), android.graphics.Bitmap.Config.ARGB_8888); }
         catch (RuntimeException | OutOfMemoryError none) { go.run(); return; }
         try {
             android.view.PixelCopy.request(getWindow(), shot, result -> {
-                if (result == android.view.PixelCopy.SUCCESS) {
+                if (result != android.view.PixelCopy.SUCCESS) { go.run(); return; }
+                // The window's copy leaves the page out (GeckoView draws on a surface of its own: the left page showed the toolbar over
+                // black, 준: "덜컹거려", "심각한데"); the page's own pixels are drawn in where it sits. No page: no picture is kept.
+                pagePixels((page, at) -> {
+                    if (page == null || at == null) { go.run(); return; }
+                    android.graphics.Canvas canvas = new android.graphics.Canvas(shot);
+                    canvas.drawBitmap(page, null, new android.graphics.RectF(at[0] * scale, at[1] * scale, (at[0] + page.getWidth()) * scale, (at[1] + page.getHeight()) * scale), new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
                     shotInMemory = shot; java.io.File file = leftShot(getApplicationContext());
                     new Thread(() -> {
                         java.io.File part = new java.io.File(file.getPath() + ".part");
@@ -670,13 +676,25 @@ public final class BrowserActivity extends Activity {
                         catch (Exception unwritten) { return; }
                         if (!part.renameTo(file)) part.delete();
                     }, "gyeot-left-shot").start();
-                }
-                go.run();
+                    go.run();
+                });
             }, progressUiHandler);
         } catch (RuntimeException refused) { go.run(); return; }
         // Never held back long by it.
-        progressUiHandler.postDelayed(go, 180);
+        progressUiHandler.postDelayed(go, 240);
     }
+    /**
+     * The left page's picture kept fresh while this screen is in front from the home screen: taken now and then (and as a finger
+     * comes to the edge), not as it leaves, when the page has already let go of its surface and the picture came out black.
+     */
+    private final Runnable freshShot = new Runnable() {
+        @Override public void run() {
+            if (!homeSide || !navigationResumed || isFinishing() || slid != null) return;
+            keepShot(null);
+            progressUiHandler.postDelayed(this, 4000);
+        }
+    };
+
     /** The last picture over this screen while Gecko draws again, then faded away. */
     private void coverWithShot() {
         android.graphics.Bitmap shot = shotInMemory;

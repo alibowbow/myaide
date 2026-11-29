@@ -938,6 +938,15 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.waitForTimeout(120);
     const wide = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width]);
     assert(Math.abs(wide[0] - wide[1]) <= 1, 'and again at the full width: ' + JSON.stringify(wide));
+    // Shrunk to nothing while hidden, its scroll falling to 0 (the left page), then its width again (준: "심각한데": 0.4.685 came
+    // back on the left page and turned to 홈 in sight): on 홈 at once, the app never told of the left page.
+    await p.evaluate(() => { toPage(1, false); window._calls.length = 0; pagesBox.style.width = '0px'; });
+    await p.waitForTimeout(120);
+    await p.evaluate(() => { pagesBox.style.width = ''; });
+    await p.waitForTimeout(120);
+    const back = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width, pageAt]);
+    assert(Math.abs(back[0] - back[1]) <= 1 && back[2] === 1, 'on 홈 again, not the left page: ' + JSON.stringify(back));
+    assert(!(await reports()).some(r => r[0] < 0.9), 'the app never told of the left page: ' + JSON.stringify(await reports()));
     await p.evaluate(() => { pagesBox.style.scrollSnapType = ''; });
     // A light pull from 홈 toward the left page goes back to 홈 (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도 왼쪽으로 휙 넘어가져");
     // only a pull of LEFT_PULL of the width goes there.
@@ -961,6 +970,7 @@ async function open(browser, at, bridge, pages, scale, config) {
       pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(60 + w * 0.15)], bubbles: true }));
       pagesBox.scrollTo({ left: 0, behavior: 'instant' }); pagesBox.dispatchEvent(new Event('scrollend'));
     });
+    await p.waitForTimeout(500); // the way back to 홈 runs on real time; the page's clock is held meanwhile
     await settle();
     const flung = await reports();
     assert(!flung.some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(flung));

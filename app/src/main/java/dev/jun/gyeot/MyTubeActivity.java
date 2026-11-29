@@ -370,6 +370,10 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         sideToggle = roundIcon(R.drawable.ic_layers, "나란히 보기 · 왼쪽 영상, 오른쪽 목록", () -> setView("side".equals(viewMode) ? "wide" : "side"));
         views.addView(sideToggle, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         views.addView(roundIcon(R.drawable.ic_expand, "전체화면 · 영상만", () -> setView("full")), new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+        // 공유 (준: "마이튜브 재생시 그 유튜브 주소를 복사할 수가 없어", "공유아이콘 추가하고 유튜브주소 복사할 수 있게 해줘").
+        ImageView share = roundIcon(R.drawable.ic_share, "공유 · 유튜브 주소 복사", null);
+        share.setOnClickListener(this::shareMenu); shareButton = share;
+        views.addView(share, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         LinearLayout.LayoutParams viewsAt = new LinearLayout.LayoutParams(-2, -2); viewsAt.leftMargin = ui.dp(6); controls.addView(views, viewsAt);
         // On a YouTube page (a channel, Shorts, the sign-in): YouTube's own controls play it; this goes back to the list.
         backChip = withIcon(ui.smallChip("목록으로", () -> player.stop()), R.drawable.ic_back); backChip.setContentDescription("유튜브 화면 닫고 마이튜브 목록으로");
@@ -444,6 +448,34 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         content.addView(playerCard, 0);
     }
     /** A round icon button for the controls capsule. */
+    /** The share icon by the player's view buttons (for the screen tests). */
+    ImageView shareButton;
+    /** The video playing on YouTube: its own address (a Short plays at it too). Null with none. */
+    static String link(MyTube.Video video) {
+        return video == null || video.id() == null || video.id().isBlank() ? null : "https://www.youtube.com/watch?v=" + video.id();
+    }
+    /** 공유: a small menu from the icon, the address copied or handed to another app. */
+    private void shareMenu(View anchor) {
+        MyTube.Video video = player == null ? null : player.current(); String url = link(video);
+        if (url == null) { toast("지금 재생 중인 영상이 없어요."); return; }
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 0, "유튜브 주소 복사"); menu.getMenu().add(0, 2, 1, "공유하기");
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) copyLink(this, url);
+            else {
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url);
+                if (video.title() != null && !video.title().isBlank()) send.putExtra(android.content.Intent.EXTRA_SUBJECT, video.title());
+                try { startActivity(android.content.Intent.createChooser(send, "유튜브 주소 공유")); } catch (RuntimeException none) { copyLink(this, url); }
+            }
+            return true;
+        });
+        menu.show();
+    }
+    /** The address on the clipboard (the phone says so itself). */
+    static void copyLink(android.content.Context c, String url) {
+        android.content.ClipboardManager clip = c.getSystemService(android.content.ClipboardManager.class);
+        if (clip != null) clip.setPrimaryClip(android.content.ClipData.newPlainText("유튜브 주소", url));
+    }
     private ImageView roundIcon(int icon, String name, Runnable action) {
         ImageView b = ui.quietIcon(icon, name, action); b.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)); b.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT)); return b;
     }

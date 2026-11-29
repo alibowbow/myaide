@@ -841,7 +841,7 @@ let pageAt = 1;
   (shown) and after toHome; a page's width is the box's real one (clientWidth is rounded).
 */
 function settlePages() {
-  const w = pagesBox.getBoundingClientRect().width; if (!w) return;
+  const w = pagesBox.getBoundingClientRect().width; if (w < 50) return;
   const at = pagesBox.scrollLeft, i = Math.round(at / w), left = i * w;
   if (Math.abs(at - left) > 0.5) { pagesBox.scrollTo({left, behavior: "instant"}); if (i !== pageAt) { pageAt = i; dotsAt(i); } }
 }
@@ -857,7 +857,7 @@ function dotsAt(i) { Array.from(el("dots").children).forEach((d, k) => d.classLi
 let CLAUDE = !!G.claude, leftSent = "", leftAt = 1, leftSettled = true, leftCovered = false, leftTimer = 0, leftShotAt = 0, backUntil = 0;
 function leftPage() { el("claudePage").hidden = !CLAUDE; el("todayPage").hidden = CLAUDE; }
 function tellLeft(settled) {
-  if (!B || !CLAUDE) return;
+  if (!B || !CLAUDE || pagesBox.clientWidth < 50) return;
   // Just sent back to 홈 from a light pull (leftPull): a fling the phone had already begun is not a way to the left page.
   if (Date.now() < backUntil) { if (settled && pagesBox.scrollLeft < pagesBox.getBoundingClientRect().width * 0.9) toPage(1, true); return; }
   const f = Math.round(pagesBox.scrollLeft / Math.max(1, pagesBox.clientWidth) * 1000) / 1000, covered = document.body.classList.contains("covered");
@@ -868,6 +868,8 @@ function tellLeft(settled) {
 }
 leftPage();
 pagesBox.addEventListener("scroll", () => {
+  // Shrunk to nothing while hidden: its scroll says nothing about the page it is on.
+  if (pagesBox.clientWidth < 50) return;
   const i = Math.round(pagesBox.scrollLeft / Math.max(1, pagesBox.clientWidth)); if (i !== pageAt) { pageAt = i; dotsAt(i); frames(); }
   tellLeft(false); clearTimeout(leftTimer); leftTimer = setTimeout(() => tellLeft(true), 300);
 }, {passive: true});
@@ -987,14 +989,19 @@ addEventListener("message", e => {
   if (!p || !p.src.startsWith("page:")) return;
   B.bridge(p.src, p.title || "", e.data.message);
 });
-addEventListener("resize", () => toPage(pageAt, false));
+addEventListener("resize", () => { if (pagesBox.clientWidth >= 50) toPage(pageAt, false); });
 /*
   The pages' own width changing (the window a little narrower or wider while the AI 브라우저 was in front: the taskbar, the
   bars) leaves the scroll a few pixels off a page, and coming back showed that for a moment, the left page's edge as a strip,
   then a snap into place (준: "전환할때 애니메는 없는데 한번 덜컹거리는건 왜지?"). Put right in the same frame as the change: a
   ResizeObserver runs before that frame is painted (the window's resize event can come a frame later).
 */
-if (window.ResizeObserver) { let seen = 0; new ResizeObserver(() => { if (seen++ && !dragging && !holding) settlePages(); }).observe(pagesBox); }
+if (window.ResizeObserver) new ResizeObserver(() => {
+  // The page it is on, not the nearest to a scroll the change left behind: hidden, the pages can shrink to nothing and their
+  // scroll falls to 0 (the left page), and 0.4.685 came back there before turning to 홈 (준: "심각한데").
+  const w = pagesBox.getBoundingClientRect().width; if (w < 50 || dragging || holding) return;
+  if (Math.abs(pagesBox.scrollLeft - pageAt * w) > 0.5) pagesBox.scrollTo({left: pageAt * w, behavior: "instant"});
+}).observe(pagesBox);
 requestAnimationFrame(() => toPage(1, false));
 drawPages(G.pages || []);
 /** 오늘: the day in one place (notices, 퍼레's ideas, the schedule, a question for 퍼레). */
