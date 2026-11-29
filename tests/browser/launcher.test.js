@@ -960,7 +960,8 @@ async function open(browser, at, bridge, pages, scale, config) {
     }, frac).then(settle).then(() => p.waitForTimeout(500)).then(() => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100));
     assert.strictEqual(await pull(0.15), 1, 'a light pull: back to 홈 exactly');
     assert.strictEqual(await pull(0.3), 1, 'a third of the way: back to 홈');
-    await until(async () => { const l = await last(); return l && l[0] === 1 && l[1] === true; }, 'the app told: 홈, settled');
+    try { await until(async () => { const l = await last(); return l && l[0] === 1 && l[1] === true; }, 'the app told: 홈, settled'); }
+    catch (e) { throw new Error(e.message + ' ' + JSON.stringify((await reports()).slice(-8)) + ' ' + JSON.stringify(await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.clientWidth, pagesBox.getBoundingClientRect().width, pageAt, leftSent]))); }
     // The phone's fling had begun anyway and carried the pages to the left page: back to 홈, the app not told of it.
     await p.evaluate(() => { window._calls.length = 0; toPage(1, false); window._calls.length = 0; });
     await p.evaluate(() => {
