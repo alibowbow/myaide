@@ -307,6 +307,11 @@ public final class AssistantService extends Service {
      */
     private AutoCloseable mediaWatch;
     private boolean mediaKnown;
+    /**
+     * Whether a song or a video plays now, and in which app, as the watch last told (VoiceAddress.Scene): GPT-Live's hand-offs
+     * read it on their own thread. QUIET without 알림 접근: then nothing is checked, as before.
+     */
+    private volatile dev.jun.gyeot.core.VoiceAddress.Scene mediaScene = dev.jun.gyeot.core.VoiceAddress.Scene.QUIET;
     private String mediaNote;
     private long mediaCommandAt = -MEDIA_OWN_MS;
     /** A change this soon after this call's own media command is that command's, which its answer said already. */
@@ -593,6 +598,8 @@ public final class AssistantService extends Service {
                     // The call's first words went out with this setup; later reconnects keep their own pre-roll.
                     firstWords = null;
                     voiceEverReady = true; voiceReady(epoch);
+                    // What plays as the call starts reaches GPT-Live now, so it knows a song is not the user (flushMediaNote).
+                    flushMediaNote();
                     // After 지금 적용: one short line in the new voice and style, so the change is heard at once.
                     // A phone task asked on the connection this one replaced still runs: say so before anything else, so the model
                     // waits for its result instead of asking for it again.
@@ -626,48 +633,65 @@ public final class AssistantService extends Service {
                 dev.jun.gyeot.core.VoiceLatency.Call measured = callLatency;
                 if (measured != null && millis >= 0) measured.tool(name, millis);
             }
-            @Override public void transcript(String text, boolean interim) {
+            @Override public void transcript(String text, boolean interim) { main.post(() -> words(text, interim, false)); }
+            @Override public void heardBefore(String text) { main.post(() -> words(text, false, true)); }
+            // GPT-Live's words it has not acted on: shown while it decides, never an input, and no activity for 자동 종료.
+            @Override public void heardPartial(String text) {
+                main.post(() -> { if (live(epoch, self[0]) && !captionsOn) { store.interim = GeminiProtocol.cleanCaption(text); store.changed(); } });
+            }
+            @Override public void heardIgnored(String text) {
                 main.post(() -> {
                     if (!live(epoch, self[0])) return;
-                    if (!text.isBlank() && userSpeechAt == 0) userSpeechAt = SystemClock.uptimeMillis();
-                    if (!interim && !text.isBlank()) wordsSinceNavigate.append(' ').append(text);
-                    if(!text.isBlank() && firstVoiceInputAt==0) {
-                        firstVoiceInputAt=SystemClock.elapsedRealtime();
-                        store.phoneLog("  · 첫 음성 인식 · 시작 후 "+(firstVoiceInputAt-voiceStartupAt)+"ms");
-                        main.postDelayed(()->{
-                            if(live(epoch,self[0]) && !firstVoiceProgress && !firstVoiceAudio && phonePending==0 && !self[0].browserQuietOutput())
-                                store.status("음성 입력은 전달됐어요 · 첫 응답을 기다리는 중…");
-                        },8000);
-                    }
-                    long before = browserVoiceInput;
-                    // Words that come after this input's words were committed and answered (a tool reply, the model's speech or
-                    // the end of its turn) are new words, even while a NON_BLOCKING phone call keeps the turn open: they open a
-                    // new input, so the job, its held report and its nudges are theirs (userSpoke, PhoneService.newInstruction).
-                    if (!text.isBlank() && !browserInputTurnReady && committedPhoneInput == browserVoiceInput && answeredInput == browserVoiceInput) browserInputTurnReady = true;
-                    browserUserInput(text);
-                    // Only words that open a new input are new speech: they lead now and drop a held report. More (often late)
-                    // pieces of the words that started this phone step leave its report and counts alone; a barge-in also
-                    // arrives as interrupted.
-                    boolean fresh = !text.isBlank() && browserVoiceInput != before;
-                    if (fresh) { phoneReportAudio.clear(); if (phoneReport.holding()) answer.setLength(0); }
-                    if (!text.isBlank() && heardInput[0] != browserVoiceInput) {
-                        heard.setLength(0); heardInput[0] = browserVoiceInput;
-                    }
-                    // The main Live stream supplies command identity even when a separate
-                    // caption stream is displayed. Late captions cannot authorize a retry.
-                    // A confirmed alarm or timer waiting for these words (deviceAction) takes the final transcript at once.
-                    if (captionsOn) {
-                        if (!interim && !translating) heard.append(text); if (fresh) userSpoke(); touch();
-                        if (!interim && !translating && !awaitingWords.isEmpty()) commitHeard(heard, heardInput[0]);
-                        return;
-                    }
-                    if (!interim) heard.append(text);
-                    store.interim = GeminiProtocol.cleanCaption(interim ? text : heard.toString()); if (fresh) userSpoke(); touch(); store.changed();
-                    // Do not wait for a stalled phone-tool turn to finish before honoring an explicit screen handoff, or the yes a
-                    // confirmed alarm or timer waits for.
-                    if (!interim && !translating && (!awaitingWords.isEmpty() || ScreenView.requested(GeminiProtocol.cleanCaption(heard.toString())))) commitHeard(heard, heardInput[0]);
-                    if (translating) scheduleTranslationCaptions(heard, answer);
+                    String said = GeminiProtocol.cleanCaption(text);
+                    store.phoneLog("  · 들린 말 · 대답 안 함 · ‘" + (said.length() > 20 ? said.substring(0, 20) + "…" : said) + "’");
+                    if (!captionsOn) { store.interim = ""; store.changed(); }
                 });
+            }
+            @Override public dev.jun.gyeot.core.VoiceAddress.Scene scene() { return mediaScene; }
+            /** The user's words: interim or final; earlier: said before the answer now playing (heardBefore), which they do not cut. */
+            private void words(String text, boolean interim, boolean earlier) {
+                if (!live(epoch, self[0])) return;
+                if (!text.isBlank() && userSpeechAt == 0) userSpeechAt = SystemClock.uptimeMillis();
+                if (!interim && !text.isBlank()) wordsSinceNavigate.append(' ').append(text);
+                if(!text.isBlank() && firstVoiceInputAt==0) {
+                    firstVoiceInputAt=SystemClock.elapsedRealtime();
+                    store.phoneLog("  · 첫 음성 인식 · 시작 후 "+(firstVoiceInputAt-voiceStartupAt)+"ms");
+                    main.postDelayed(()->{
+                        if(live(epoch,self[0]) && !firstVoiceProgress && !firstVoiceAudio && phonePending==0 && !self[0].browserQuietOutput())
+                            store.status("음성 입력은 전달됐어요 · 첫 응답을 기다리는 중…");
+                    },8000);
+                }
+                long before = browserVoiceInput;
+                // Words that come after this input's words were committed and answered (a tool reply, the model's speech or
+                // the end of its turn) are new words, even while a NON_BLOCKING phone call keeps the turn open: they open a
+                // new input, so the job, its held report and its nudges are theirs (userSpoke, PhoneService.newInstruction).
+                if (!text.isBlank() && !browserInputTurnReady && committedPhoneInput == browserVoiceInput && answeredInput == browserVoiceInput) browserInputTurnReady = true;
+                browserUserInput(text, earlier);
+                // Only words that open a new input are new speech: they lead now and drop a held report. More (often late)
+                // pieces of the words that started this phone step leave its report and counts alone; a barge-in also
+                // arrives as interrupted. A dropped report is logged, so one never goes unheard without a trace.
+                boolean fresh = !text.isBlank() && browserVoiceInput != before;
+                if (fresh) {
+                    if (phoneReportAudio.spoke()) store.phoneLog("  · 보류한 보고 버림 · " + seconds(phoneReportAudio.bytes()) + " · 까닭: 새 지시");
+                    phoneReportAudio.clear(); if (phoneReport.holding()) answer.setLength(0);
+                }
+                if (!text.isBlank() && heardInput[0] != browserVoiceInput) {
+                    heard.setLength(0); heardInput[0] = browserVoiceInput;
+                }
+                // The main Live stream supplies command identity even when a separate
+                // caption stream is displayed. Late captions cannot authorize a retry.
+                // A confirmed alarm or timer waiting for these words (deviceAction) takes the final transcript at once.
+                if (captionsOn) {
+                    if (!interim && !translating) heard.append(text); if (fresh) userSpoke(); touch();
+                    if (!interim && !translating && !awaitingWords.isEmpty()) commitHeard(heard, heardInput[0]);
+                    return;
+                }
+                if (!interim) heard.append(text);
+                store.interim = GeminiProtocol.cleanCaption(interim ? text : heard.toString()); if (fresh) userSpoke(); touch(); store.changed();
+                // Do not wait for a stalled phone-tool turn to finish before honoring an explicit screen handoff, or the yes a
+                // confirmed alarm or timer waits for.
+                if (!interim && !translating && (!awaitingWords.isEmpty() || ScreenView.requested(GeminiProtocol.cleanCaption(heard.toString())))) commitHeard(heard, heardInput[0]);
+                if (translating) scheduleTranslationCaptions(heard, answer);
             }
             @Override public void outputText(String text) {
                 main.post(() -> {
@@ -2524,7 +2548,9 @@ public final class AssistantService extends Service {
         store.phoneLog("  · 첫 응답 음성 · 시작 후 "+(SystemClock.elapsedRealtime()-voiceStartupAt)+"ms"
             +(firstVoiceInputAt==0?"":" · 입력 인식 후 "+(SystemClock.elapsedRealtime()-firstVoiceInputAt)+"ms"));
     }
-    private void browserUserInput(String text) {
+    private void browserUserInput(String text) { browserUserInput(text, false); }
+    /** keepAnswer: the words were said before the answer playing now (GPT-Live's checked hand-off), so it plays on. */
+    private void browserUserInput(String text, boolean keepAnswer) {
         if (text == null || text.isBlank() || !browserInputTurnReady) return;
         phoneLogActions.interrupt();
         browserInputTurnReady = false; rejectedBrowserActions.clear(); browserRequests.clear();
@@ -2535,7 +2561,7 @@ public final class AssistantService extends Service {
         if (!earlyCaption.isEmpty() && SystemClock.elapsedRealtime() - earlyCaptionAt < EARLY_CAPTION_MS) captionWords.append(earlyCaption);
         earlyCaption = "";
         voiceAskedAt = SystemClock.elapsedRealtime();
-        Speaker output = speaker; if (output != null) output.flush();
+        Speaker output = speaker; if (output != null && !keepAnswer) output.flush();
     }
     /** Actual user words (or a voice reset) start a new phone request and supersede a detached GPT phone task. A send or
      * submit the phone already ran for the last request may be asked for again (PhoneService's repeat guard). */
@@ -3202,14 +3228,15 @@ public final class AssistantService extends Service {
     private void calendarFor(LiveVoiceSession session, String id, String name, JSONObject args) {
         long epoch = voiceEpoch;
         if (calendarVoice == null) calendarVoice = new CalendarVoice(this, store);
-        if (dev.jun.gyeot.core.CalendarQuery.ADD.equals(name)) {
-            afterWords(session, id, this::currentWordsHeard, "말", () -> runCalendar(session, id, name, args, epoch));
+        String handed = handedWords(session, id);
+        if (dev.jun.gyeot.core.CalendarQuery.ADD.equals(name) && handed == null) {
+            afterWords(session, id, this::currentWordsHeard, "말", () -> runCalendar(session, id, name, args, epoch, null));
             return;
         }
-        runCalendar(session, id, name, args, epoch);
+        runCalendar(session, id, name, args, epoch, handed);
     }
-    private void runCalendar(LiveVoiceSession session, String id, String name, JSONObject args, long epoch) {
-        String heard = currentWordsHeard() ? appNavigation.heardText() : "";
+    private void runCalendar(LiveVoiceSession session, String id, String name, JSONObject args, long epoch, String handed) {
+        String heard = handed != null ? handed : currentWordsHeard() ? appNavigation.heardText() : "";
         calendarVoice.call(name, args, epoch, heard, answer -> main.post(() -> {
             // The record keeps what was added while the call goes on, even on a new connection (GoAway); the reply goes only to the session that asked.
             if (epoch == voiceEpoch && !answer.notice().isEmpty()) store.transcript("안내", answer.notice());
@@ -3992,14 +4019,17 @@ public final class AssistantService extends Service {
             // A phone tool can be a misrouted screen open, judged on the current input's words. One that comes before them (Live
             // often sends the transcript after the call) waits for them, at most WORDS_WAIT_MS, when earlier words named a screen
             // of this app or it is the phone's home or back, the usual stand-ins for 'go back to 들퍼레'. Without them it runs as chosen.
+            // A call made for a hand-off (GPT-Live's hands) has its words already: GPT-Live's preface closed the input before it
+            // came, so a wait could only end without them (it did, before every phone_task and back on the drive).
+            String handed = handedWords(session, id);
             boolean waited = wordsWaited.remove(id);
-            if (!waited && !currentWordsHeard() && !phoneJob && (PhoneTools.TASK.equals(name) || PhoneTools.NAMES.contains(name) && !"phone_status".equals(name))
+            if (handed == null && !waited && !currentWordsHeard() && !phoneJob && (PhoneTools.TASK.equals(name) || PhoneTools.NAMES.contains(name) && !"phone_status".equals(name))
                     && (!appNavigation.pending().isEmpty() || "phone_action".equals(name) && Set.of("home", "back").contains(args.optString("action")))) {
                 wordsWaited.add(id); JSONArray later = arr(call);
                 afterWords(session, id, this::currentWordsHeard, "말", () -> handleTools(session, later, false));
                 continue;
             }
-            String ownScreen = currentWordsHeard() ? appNavigation.redirect(name, args, AppNavigator.browserInFront()) : waited ? "" : appNavigation.redirect(name, args);
+            String ownScreen = currentWordsHeard() || handed != null ? appNavigation.redirect(name, args, AppNavigator.browserInFront()) : waited ? "" : appNavigation.redirect(name, args);
             if (ownScreen.isEmpty() && PhoneTools.TASK.equals(name)) {
                 AppNavigation.Conversation delegated = new AppNavigation.Conversation(); delegated.heard(args.optString("request")); ownScreen = delegated.pending();
             }
@@ -4008,7 +4038,10 @@ public final class AssistantService extends Service {
                 if (!PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider) && !voiceOptions.phoneDecisions) session.tool(id, name, obj("ok", false, "error", "폰 조작 담당이 Gemini로 설정되어 있어요."));
                 // The task runs the user's own words. With the input closed or no words in yet they may be the previous
                 // request's (Live often sends the call before the transcript), and running those again would send twice: it
-                // waits for new words, at most WORDS_WAIT_MS. The usual path, an open input with its words, never waits.
+                // waits for new words, at most WORDS_WAIT_MS. The usual path, an open input with its words, never waits; nor a
+                // task made for a hand-off, which runs on that hand-off's words (a send it already made stays guarded by
+                // PhoneService's repeat guard).
+                else if (handed != null) phoneTask(session, id, false, args, handed);
                 else if (!browserInputTurnReady && !browserOriginal.original(browserVoiceInput).isBlank()) phoneTask(session, id, false, args);
                 else {
                     long callInput = browserVoiceInput; boolean closed = browserInputTurnReady; JSONObject taskCall = args;
@@ -4048,12 +4081,13 @@ public final class AssistantService extends Service {
                 catch (IllegalStateException stopped) { session.tool(id, name, obj("ok", false, "error", stopped.getMessage())); continue; }
                 // Only a step that may change something makes the report wait for the completion check.
                 if ("phone_action".equals(name)) phoneReport.acting();
-                nativePhoneGoal = appNavigation.heardText();
+                nativePhoneGoal = handed != null ? handed : appNavigation.heardText();
                 directPhoneCalls.put(id, pending); phonePending = directPhoneCalls.size();
                 JSONObject stepArgs = args;
                 // The call came while its input was closed or had no words yet: Live often sends the call before the transcript of
                 // new words, so the words the gate reads may still be the previous request's (judged once more below).
-                final boolean early = browserInputTurnReady || browserOriginal.recent(browserVoiceInput).isBlank();
+                final boolean early = handed == null && (browserInputTurnReady || browserOriginal.recent(browserVoiceInput).isBlank());
+                final java.util.function.Supplier<String> goalWords = () -> handed != null ? handed : browserOriginal.recent(browserVoiceInput);
                 final long callInput = browserVoiceInput;
                 final boolean[] rejudged = {false};
                 final Runnable[] dispatch = new Runnable[1];
@@ -4065,10 +4099,10 @@ public final class AssistantService extends Service {
                     if (directPhoneCalls.get(id) != pending || cancelledAppCalls.contains(id) || !live(pending.epoch, session)) return;
                     // Its late words opened a new input meanwhile: they are this step's own, so it belongs to that input.
                     if (pending.input != phoneVoiceInput) {
-                        pending.input = phoneVoiceInput; nativePhoneGoal = appNavigation.heardText();
+                        pending.input = phoneVoiceInput; nativePhoneGoal = handed != null ? handed : appNavigation.heardText();
                         if ("phone_action".equals(name)) { phoneJob = true; phoneReport.acting(); }
                     }
-                    PhoneService.run(name, stepArgs, pending.control.ticket, pending::check, browserOriginal.recent(browserVoiceInput), reply[0] = value -> main.post(() -> {
+                    PhoneService.run(name, stepArgs, pending.control.ticket, pending::check, goalWords.get(), reply[0] = value -> main.post(() -> {
                         // Refused as only a read on words that may not be its own: the step never ran, so it is judged once more
                         // on the new input's words if they come within WORDS_WAIT_MS. No re-send: nothing was dispatched. Words
                         // that are only a read again, or none, keep the refusal. The usual path (its words in) never waits.
@@ -4117,7 +4151,7 @@ public final class AssistantService extends Service {
                         touch(); session.tool(id, name, value);
                     }));
                 };
-                if ("phone_action".equals(name) && PhoneTools.mayChange(stepArgs) && browserOriginal.recent(browserVoiceInput).isBlank())
+                if ("phone_action".equals(name) && PhoneTools.mayChange(stepArgs) && goalWords.get().isBlank())
                     afterWords(session, id, () -> !browserOriginal.recent(browserVoiceInput).isBlank(), "말", dispatch[0]);
                 else dispatch[0].run();
                 continue;
@@ -4285,8 +4319,9 @@ public final class AssistantService extends Service {
         // Live often sends the input transcript after the call. A confirmed alarm or timer whose current words are not in yet
         // waits for them (afterWords), then judges the yes; with no words by then it asks again, as with none at all. Either way
         // it is answered once.
-        if (awaitsYes(name, args)) { afterWords(session, id, this::currentWordsHeard, "확인 대답", () -> runDeviceAction(session, id, name, args)); return; }
-        runDeviceAction(session, id, name, args);
+        String handed = handedWords(session, id);
+        if (handed == null && awaitsYes(name, args)) { afterWords(session, id, this::currentWordsHeard, "확인 대답", () -> runDeviceAction(session, id, name, args, null)); return; }
+        runDeviceAction(session, id, name, args, handed);
     }
     /** Longest wait for the current input's words (Live often sends the transcript after the call), and how often it looks. */
     private static final long WORDS_WAIT_MS = 1500, WORDS_POLL_MS = 100;
@@ -4318,17 +4353,23 @@ public final class AssistantService extends Service {
     private boolean currentWordsHeard() { return !browserInputTurnReady && committedPhoneInput == browserVoiceInput; }
     /** The current input's words are in, whether or not its turn is still open. */
     private boolean currentWordsIn() { return committedPhoneInput == browserVoiceInput; }
+    /** The words of the hand-off a call was made for (GPT-Live's hands: LiveVoiceSession.handedOff), or null when there is none. */
+    private static String handedWords(LiveVoiceSession session, String id) {
+        dev.jun.gyeot.core.LiveDelegations.Open d = session == null ? null : session.handedOff(id);
+        return d == null ? null : d.words();
+    }
     /** A valid alarm or timer the model says the user confirmed, which a heard yes would send to the clock app. */
     private static boolean awaitsYes(String name, JSONObject args) {
         try { DeviceActions.Action action = DeviceActions.parse(name, args, "", ZonedDateTime.now()); return action.confirmRequested && action.needsConfirmation(); }
         catch (IllegalArgumentException invalid) { return false; }
     }
-    private void runDeviceAction(LiveVoiceSession session, String id, String name, JSONObject args) {
+    private void runDeviceAction(LiveVoiceSession session, String id, String name, JSONObject args, String handed) {
         if (DeviceActions.NAVIGATE.equals(name) && NaverPlacesClient.connected(store)) { navigateToPlace(session, id, args); return; }
         if (DeviceActions.MEDIA.equals(name)) { mediaCommand(session, id, args); return; }
         JSONObject result;
-        // Only the current input's words can confirm: an earlier yes, with no transcript yet for these words, never does.
-        String heard = !browserInputTurnReady && committedPhoneInput == browserVoiceInput ? appNavigation.heardText() : "";
+        // Only the current input's words can confirm: an earlier yes, with no transcript yet for these words, never does. A
+        // call made for a hand-off is confirmed by that hand-off's words.
+        String heard = handed != null ? handed : !browserInputTurnReady && committedPhoneInput == browserVoiceInput ? appNavigation.heardText() : "";
         try {
             DeviceActions.Action action = DeviceActions.parse(name, args, heard, ZonedDateTime.now());
             result = DeviceActionRunner.run(this, action, bubble != null && bubble.visible());
@@ -4370,7 +4411,7 @@ public final class AssistantService extends Service {
     /** Watches what plays for this assistant call (registering is binder work: on MediaNow's thread); null without 알림 접근. */
     private void watchMedia(long epoch) {
         unwatchMedia();
-        mediaKnown = false; mediaCommandAt = -MEDIA_OWN_MS;
+        mediaKnown = false; mediaCommandAt = -MEDIA_OWN_MS; mediaScene = dev.jun.gyeot.core.VoiceAddress.Scene.QUIET;
         if (!ASSISTANT.equals(store.voiceMode)) return;
         Handler media = MediaNow.handler();
         media.post(() -> {
@@ -4378,7 +4419,7 @@ public final class AssistantService extends Service {
             main.post(() -> { if (epoch == voiceEpoch && store.voiceActive) mediaWatch = watch; else closeMediaWatch(watch); });
         });
     }
-    private void unwatchMedia() { AutoCloseable watch = mediaWatch; mediaWatch = null; mediaNote = null; closeMediaWatch(watch); }
+    private void unwatchMedia() { AutoCloseable watch = mediaWatch; mediaWatch = null; mediaNote = null; mediaScene = dev.jun.gyeot.core.VoiceAddress.Scene.QUIET; closeMediaWatch(watch); }
     private static void closeMediaWatch(AutoCloseable watch) {
         if (watch != null) MediaNow.handler().post(() -> { try { watch.close(); } catch (Exception gone) { /* nothing left to stop */ } });
     }
@@ -4388,6 +4429,7 @@ public final class AssistantService extends Service {
      */
     private void mediaChanged(long epoch, dev.jun.gyeot.core.NowPlaying.Snapshot now) {
         if (epoch != voiceEpoch || !store.voiceActive) return;
+        mediaScene = now != null && now.moving() ? new dev.jun.gyeot.core.VoiceAddress.Scene(true, now.app()) : dev.jun.gyeot.core.VoiceAddress.Scene.QUIET;
         boolean first = !mediaKnown; mediaKnown = true;
         if (first) { if (now == null) return; mediaNote = dev.jun.gyeot.core.NowPlaying.line(now, false); }
         else if (SystemClock.elapsedRealtime() - mediaCommandAt < MEDIA_OWN_MS) { mediaNote = null; return; }
@@ -4397,11 +4439,12 @@ public final class AssistantService extends Service {
     /**
      * The 지금 재생 note, once the voice is between turns (no answer playing or held for a check): a note in the middle of an
      * answer can disturb it. Before the user's first words it waits too: a note then would drop Gemini's first-turn primer.
+     * GPT-Live has no primer and hears the car from its first moment (a song's lines are no first words): it gets it at once.
      */
     private void flushMediaNote() {
         LiveVoiceSession session = voice; String note = mediaNote;
         if (note == null || session == null || !session.ready() || !browserVoiceIdle || destroying || !store.voiceActive
-            || !ASSISTANT.equals(store.voiceMode) || phoneReport.holding() || firstVoiceInputAt == 0) return;
+            || !ASSISTANT.equals(store.voiceMode) || phoneReport.holding() || firstVoiceInputAt == 0 && !(session instanceof GptLiveSession)) return;
         mediaNote = null; session.note(note);
     }
     /** 배경음악 (Lyria): play (or change the mood), pause, resume, stop; the answer says how it went. */
@@ -4857,7 +4900,9 @@ public final class AssistantService extends Service {
      * the voice model's call: with Gemini Decision (voiceOptions.phoneDecisions) its goal, app and
      * text to type steer the task, and Decision picks each step; otherwise GPT runs it.
      */
-    private void phoneTask(LiveVoiceSession session, String id, boolean stale, JSONObject voiceCall) {
+    private void phoneTask(LiveVoiceSession session, String id, boolean stale, JSONObject voiceCall) { phoneTask(session, id, stale, voiceCall, null); }
+    /** handed: the words of the hand-off this call was made for (GPT-Live's hands), which it runs on; null for the input's own. */
+    private void phoneTask(LiveVoiceSession session, String id, boolean stale, JSONObject voiceCall, String handed) {
         boolean decisions = voiceOptions.phoneDecisions && !PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider);
         String who = decisions ? "디시전" : "GPT";
         PhoneLatency latency = beginPhoneLatency();
@@ -4865,8 +4910,8 @@ public final class AssistantService extends Service {
         PhoneRun run;
         final String request, userWords;
         try {
-            request = browserOriginal.phoneInstruction(browserVoiceInput);
-            userWords = browserOriginal.recent(browserVoiceInput);
+            request = handed != null && !handed.isBlank() ? PhoneAgent.clip(handed) : browserOriginal.phoneInstruction(browserVoiceInput);
+            userWords = handed != null && !handed.isBlank() ? handed : browserOriginal.recent(browserVoiceInput);
             if (phoneRun != null) throw new IllegalStateException(who + "가 폰을 조작 중이에요. 결과를 기다리거나 " + Brand.NAME + " 버튼 위 작은 멈춤 버튼을 눌러 주세요.");
             // Words a GPT task already ran for are never run again without new words: that would repeat a send or a post.
             if (stale && phoneTaskInput == browserVoiceInput) throw new IllegalStateException("이 지시는 이미 " + who + " 폰 작업으로 실행했어요. 다시 하려면 새로 말씀해 주세요.");

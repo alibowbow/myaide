@@ -48,8 +48,9 @@ public final class RealtimeVoice {
     public static JSONObject session(Kind kind, String instructions, String voice, org.json.JSONArray tools) { return session(kind, instructions, voice, tools, true); }
     /**
      * tuned: turn-taking that waits for the whole sentence (a pause of ~0.7s, not the first breath, ends a turn; a little
-     * noise does not start one) and the stronger transcription; false is the servers' plain defaults, for a server that
-     * refuses the tuned fields.
+     * noise does not start one), the stronger transcription and, on GPT, noise reduction for the phone's own microphone at
+     * arm's length or on a car's dashboard (far_field), so a song or a car around the user is less of a voice; false is the
+     * servers' plain defaults, for a server that refuses the tuned fields.
      */
     public static JSONObject session(Kind kind, String instructions, String voice, org.json.JSONArray tools, boolean tuned) {
         JSONObject format = obj("type", "audio/pcm", "rate", RATE);
@@ -58,9 +59,11 @@ public final class RealtimeVoice {
         if (kind == Kind.GPT) {
             session = obj("type", "realtime", "instructions", instructions, "output_modalities", arr("audio"),
                 "audio", obj(
-                    "input", obj("format", format, "transcription", obj("model", tuned ? "gpt-4o-transcribe" : "gpt-4o-mini-transcribe", "language", "ko", "prompt", TRANSCRIBE_HINT),
-                        "turn_detection", tuned ? obj("type", "semantic_vad", "eagerness", "low", "create_response", true, "interrupt_response", true)
-                            : obj("type", "semantic_vad", "create_response", true, "interrupt_response", true)),
+                    "input", tuned ? obj("format", format, "transcription", obj("model", "gpt-4o-transcribe", "language", "ko", "prompt", TRANSCRIBE_HINT),
+                            "turn_detection", obj("type", "semantic_vad", "eagerness", "low", "create_response", true, "interrupt_response", true),
+                            "noise_reduction", obj("type", "far_field"))
+                        : obj("format", format, "transcription", obj("model", "gpt-4o-mini-transcribe", "language", "ko", "prompt", TRANSCRIBE_HINT),
+                            "turn_detection", obj("type", "semantic_vad", "create_response", true, "interrupt_response", true)),
                     "output", obj("format", obj("type", "audio/pcm", "rate", RATE), "voice", chosen)));
         } else {
             session = obj("instructions", instructions, "voice", chosen,
@@ -142,7 +145,7 @@ public final class RealtimeVoice {
     public static final String HANDS = "\n\nIn this call another voice model (GPT-Live) talks with the user aloud and hands you what needs doing, in the user's words, "
         + "as a text message that begins with [맡긴 일]. You do not speak to the user yourself: do what is asked with your functions, exactly as the instructions above say, "
         + "then answer in brief plain Korean text (no markdown) with the result or what the user should know; the voice says it. "
-        + "Messages that begin with [대화] are what was said in the call, for context; do not answer them.";
+        + "Messages that begin with [대화] are what was said in the call, for context; do not answer them." + VoiceAddress.HANDS_RULE;
     /** What a GPT-Live reading voice (판서) is told: what the app gives it is the script to read, nothing to answer. */
     public static final String LIVE_READ = "\n\nThe script comes from the app as text for you to say. Say each one aloud exactly as written, word for word, and then stop. "
         + "There is no one to talk with: never answer, greet or add anything, and stay silent between scripts.";
@@ -206,7 +209,12 @@ public final class RealtimeVoice {
         for (String[] v : LIVE_VOICES) if (v[0].equals(voice)) return v[1];
         return voice == null ? "" : voice;
     }
-    /** A GPT-Live call's session: the model, instructions, the voice, and the app doing the handed-off work (client delegation). */
+    /**
+     * A GPT-Live call's session: the model, instructions, the voice, and the app doing the handed-off work (client delegation).
+     * Nothing about input (turn detection, noise reduction): GPT-Live takes its turns itself, its protocol is the Codex apps'
+     * and documents no such field, and a refused session ends the call (GptLiveSession.fallBack). Sound around the user is
+     * handled after the words instead (core/LiveHeard, core/VoiceAddress).
+     */
     public static JSONObject liveSession(String instructions, String voice) {
         return obj("model", LIVE_MODEL, "instructions", instructions, "audio", obj("output", obj("voice", voice)), "delegation", obj("type", "client"));
     }

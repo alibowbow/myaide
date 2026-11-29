@@ -55,6 +55,12 @@ public interface LiveVoiceSession {
     boolean browserQuietOutput();
     /** Function calls received and neither answered nor cancelled. */
     int unanswered();
+    /**
+     * The request a function call was made for, when the connection knows it: GPT-Live's hands work on a request the
+     * voice handed off, whose words the app has before the call comes, though GPT-Live's spoken preface closed the input
+     * by then. Null where the call is the model's own answer to the words just heard (Gemini Live, GPT Realtime, Grok).
+     */
+    default LiveDelegations.Open handedOff(String callId) { return null; }
     /** Whether this call is still waiting for its reply. */
     boolean waiting(String id);
 

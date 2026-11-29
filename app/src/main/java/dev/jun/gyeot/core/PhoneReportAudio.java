@@ -14,6 +14,8 @@ public final class PhoneReportAudio {
         chunks.add(pcm.clone()); bytes += pcm.length;
     }
     public List<byte[]> take() { List<byte[]> value = new ArrayList<>(chunks); clear(); return value; }
+    /** The bytes held now (16-bit 24 kHz mono), for how long a dropped report was. */
+    public int bytes() { return bytes; }
     /** Whether any audio came since the last take or clear, even audio dropped for being too long. */
     public boolean spoke() { return spoke; }
     public void clear() { chunks.clear(); bytes = 0; overflow = false; spoke = false; }

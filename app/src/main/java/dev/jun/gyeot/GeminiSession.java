@@ -36,6 +36,17 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         default void audio(byte[] pcm) {}
         default void transcript(String text, boolean interim) {}
         default void transcriptLanguage(String text, String language, boolean interim) { transcript(text, interim); }
+        /** The user's words the voice has not acted on yet (GPT-Live): to show, not an input. */
+        default void heardPartial(String text) {}
+        /** A turn of words the voice let pass (GPT-Live): heard, never an input; no activity for 자동 종료. */
+        default void heardIgnored(String text) {}
+        /**
+         * Final words said before the answer now playing, taken in late (GPT-Live's hand-off once its hands acted on it): an
+         * input of their own that does not cut what plays, since they came first.
+         */
+        default void heardBefore(String text) { transcriptLanguage(text, "", false); }
+        /** What sounds around the user now (a song or a video playing, and in which app), for GPT-Live's hand-offs. Any thread; never blocks. */
+        default dev.jun.gyeot.core.VoiceAddress.Scene scene() { return dev.jun.gyeot.core.VoiceAddress.Scene.QUIET; }
         default void outputText(String text) {}
         default void generationComplete() {}
         /** One spoken utterance ended; Extended Thinking can still be processing the request. */

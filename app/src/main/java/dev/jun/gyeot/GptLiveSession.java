@@ -4,8 +4,11 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import dev.jun.gyeot.core.GeminiProtocol;
+import dev.jun.gyeot.core.LiveDelegations;
+import dev.jun.gyeot.core.LiveHeard;
 import dev.jun.gyeot.core.LiveVoiceSession;
 import dev.jun.gyeot.core.RealtimeVoice;
+import dev.jun.gyeot.core.VoiceAddress;
 import dev.jun.gyeot.core.VoiceLatency;
 import dev.jun.gyeot.core.VoiceStartupAudio;
 import java.util.ArrayDeque;
@@ -21,6 +24,12 @@ import org.json.JSONObject;
  * runs them and answers through tool()), and their answer goes back into the delegation for the voice to say. What the
  * app itself asks to be said or answered goes to the hands too, and their answer is said. When GPT-Live does not open,
  * the call ends with the reason; no other voice takes its place.
+ *
+ * <p>GPT-Live writes down everything the microphone hears, a car's song and navigation voice too, so what it writes down
+ * becomes the app's input only once it acts on it (core/LiveHeard): a hand-off, or an answer. While a song or a video
+ * plays, a hand-off that nothing marks as said to the assistant goes to the hands to be checked (core/VoiceAddress); they
+ * do it as usual, or pass it over, and then its words never become an input and the voice's answer to that is not played.
+ * The voice's events are taken on the main thread, in order.
  */
 final class GptLiveSession implements LiveVoiceSession {
     private static final long CONNECT_MS = 20_000, QUIET_MS = 1_500;
@@ -31,11 +40,15 @@ final class GptLiveSession implements LiveVoiceSession {
     private volatile boolean ready, stopped, handsReady, handsDead, refreshed;
     private volatile VoiceLatency.Call latency;
     private volatile VoiceStartupAudio startupAudio = new VoiceStartupAudio(); private volatile boolean sharedStartup;
-    /** Requests the voice handed off, oldest first (their delegation ids): each is answered by the hands' next answer. */
-    private final ArrayDeque<String> delegations = new ArrayDeque<>();
+    /** Requests the voice handed off, oldest first: each is answered by the hands' next answer (main thread). */
+    private final LiveDelegations delegations = new LiveDelegations();
+    /** The user's turns and the voice's, for when heard words become an input (main thread; hushed() from any). */
+    private final LiveHeard turns = new LiveHeard();
+    /** The user said the assistant took the song for them: hand-offs are checked more strictly until the song stops. */
+    private boolean strict;
     /** What waits for the hands to be ready. */
     private final ArrayDeque<Runnable> handsWaiting = new ArrayDeque<>();
-    private final StringBuilder handsWords = new StringBuilder(), heard = new StringBuilder();
+    private final StringBuilder handsWords = new StringBuilder();
     /** After the user spoke over the answer: its late sound is not played until their words come, or a moment passes. */
     private volatile long quietUntil;
     private int handsTries;
@@ -70,11 +83,11 @@ final class GptLiveSession implements LiveVoiceSession {
         LiveCall[] made = new LiveCall[1];
         LiveCall c = made[0] = new LiveCall(context, new LiveCall.Listener() {
             @Override public void opened() { main.post(() -> { if (call == made[0]) becomeReady(); }); }
-            @Override public void message(String json) { if (call == made[0]) event(json); }
+            @Override public void message(String json) { if (call == made[0]) main.post(() -> { if (call == made[0] && !stopped) event(json); }); }
             @Override public void failed(String why, int status) { main.post(() -> callFailed(made[0], token, account, why, status)); }
             @Override public void stage(String text) { if (call == made[0]) { lastStage = text; store.phoneLog("  · GPT 최신 음성 · " + text); } }
             @Override public void audio(byte[] pcm) {
-                if (call != made[0] || stopped || System.nanoTime() / 1_000_000 < quietUntil) return;
+                if (call != made[0] || stopped || System.nanoTime() / 1_000_000 < quietUntil || turns.hushed()) return;
                 VoiceLatency.Call measured = latency; if (measured != null) measured.output();
                 listener.audio(pcm);
             }
@@ -141,7 +154,7 @@ final class GptLiveSession implements LiveVoiceSession {
                 handsReady = true; handsDead = false;
                 while (!handsWaiting.isEmpty()) handsWaiting.removeFirst().run();
             }); }
-            @Override public void tools(JSONArray calls) { if (hands == made[0]) listener.tools(calls); }
+            @Override public void tools(JSONArray calls) { main.post(() -> { if (hands == made[0] && !stopped) handsCalled(calls); }); }
             @Override public void replied(String id, String name, JSONObject result, long millis, String scheduling) { listener.replied(id, name, result, millis, scheduling); }
             @Override public void outputText(String text) { if (hands == made[0] && text != null) synchronized (handsWords) { handsWords.append(text); } }
             @Override public void turnComplete() { main.post(() -> { if (hands == made[0]) handsAnswered(); }); }
@@ -157,7 +170,7 @@ final class GptLiveSession implements LiveVoiceSession {
         if (retryable && handsTries++ < 3) { main.postDelayed(this::startHands, 1500); return; }
         handsDead = true;
         // What waits for the hands is answered now, so the voice is not left waiting.
-        String id; while ((id = delegations.poll()) != null) for (JSONObject piece : RealtimeVoice.liveResult(id, "지금은 앱 기능을 쓸 수 없어요" + (reason == null || reason.isBlank() ? "." : ": " + reason))) send(piece);
+        for (LiveDelegations.Open d : delegations.clear()) for (JSONObject piece : RealtimeVoice.liveResult(d.id, "지금은 앱 기능을 쓸 수 없어요" + (reason == null || reason.isBlank() ? "." : ": " + reason))) send(piece);
         handsWaiting.clear();
     }
     /** Runs a step on the hands once they are ready (main thread). */
@@ -168,58 +181,118 @@ final class GptLiveSession implements LiveVoiceSession {
     /** The hands answered: their words go into the oldest delegation, or are said as the app's own words. Main thread. */
     private void handsAnswered() {
         String text; synchronized (handsWords) { text = handsWords.toString().strip(); handsWords.setLength(0); }
-        String id = delegations.poll();
-        if (id != null) { for (JSONObject piece : RealtimeVoice.liveResult(id, text.isEmpty() ? "(끝났어요)" : text)) send(piece); return; }
-        if (!text.isEmpty()) for (JSONObject piece : RealtimeVoice.liveSays(text)) send(piece);
+        handsAnswered(text);
     }
+    void handsAnswered(String text) {
+        LiveDelegations.Open d = delegations.answered();
+        if (d != null && VoiceAddress.passedOver(text)) { passOver(d); return; }
+        if (d != null) {
+            settle(d); turns.appSpeaks();
+            for (JSONObject piece : RealtimeVoice.liveResult(d.id, text.isEmpty() ? "(끝났어요)" : text)) send(piece);
+            return;
+        }
+        if (!text.isEmpty() && !VoiceAddress.passedOver(text)) { turns.appSpeaks(); for (JSONObject piece : RealtimeVoice.liveSays(text)) send(piece); }
+    }
+    /**
+     * The hands found a hand-off to be background sound: nothing was done, its words never become an input, the voice is
+     * told to say nothing and its answer to that is not played. The phone log says what was passed over, while what played.
+     */
+    private void passOver(LiveDelegations.Open d) {
+        String words = d.heard().isEmpty() ? d.request : d.heard();
+        store.phoneLog("  · 주변 소리로 보고 넘김" + (d.app.isEmpty() ? "" : " · " + d.app + " 재생 중") + " · ‘" + clip(words, 30) + "’");
+        if (d.checking()) store.status(VoiceAddress.passedStatus(options.assistantName));
+        listener.heardPartial("");
+        turns.passed();
+        for (JSONObject piece : RealtimeVoice.liveResult(d.id, VoiceAddress.PASSED)) send(piece);
+    }
+    /** The hands called functions: for the hand-off they work on, whose words go in first when it was being checked. Main thread. */
+    void handsCalled(JSONArray calls) {
+        LiveDelegations.Open d = delegations.head();
+        if (d != null) {
+            for (int i = 0; i < calls.length(); i++) { JSONObject c = calls.optJSONObject(i); if (c != null) delegations.called(c.optString("id")); }
+            settle(d);
+        }
+        listener.tools(calls);
+    }
+    /** A hand-off being checked that its hands acted on or answered: its words are the user's after all, and go in now. */
+    private void settle(LiveDelegations.Open d) {
+        String words = delegations.settle(d);
+        if (words != null && !words.isEmpty()) listener.heardBefore(words);
+    }
+    @Override public LiveDelegations.Open handedOff(String callId) { return delegations.of(callId); }
 
     // ── what comes from the voice ────────────────────────────────────────────
-    private void event(String json) {
+    /** One event of the voice, on the main thread in the order it came. */
+    void event(String json) {
         RealtimeVoice.Event e = RealtimeVoice.parseLive(json);
         switch (e.type()) {
             // READY alone is not a call that is up: LiveCall's opened() is (SDP applied, connected, READY).
             case READY -> {}
             case USER_PARTIAL -> {
                 quietUntil = 0;
-                String so; synchronized (heard) { heard.append(e.text()); so = heard.toString(); }
                 VoiceLatency.Call measured = latency; if (measured != null) measured.input();
-                if (!so.isBlank()) listener.transcriptLanguage(so, "", true);
+                tell(turns.partial(e.text()));
             }
-            case USER_TEXT -> {
-                quietUntil = 0;
-                String said; synchronized (heard) { said = e.text().isBlank() ? heard.toString() : e.text(); heard.setLength(0); }
-                if (said.isBlank()) return;
-                listener.transcriptLanguage(said, "", false);
-                // The hands keep up with what was said, without answering it.
-                main.post(() -> withHands(() -> { RealtimeSession h = hands; if (h != null) h.note("[대화] 사용자: " + said); }));
+            case USER_TEXT -> { quietUntil = 0; tell(turns.said(e.text())); }
+            case ANSWER_PARTIAL -> {
+                if (turns.hushed()) { turns.answered(e.text()); return; }
+                tell(turns.answered(e.text()));
+                listener.outputText(e.text());
             }
-            case ANSWER_PARTIAL -> listener.outputText(e.text());
             case DONE -> {
+                tell(turns.done(e.text()));
                 VoiceLatency.Call measured = latency; if (measured != null) measured.turnComplete();
                 listener.utteranceComplete(); listener.turnComplete();
             }
             case FUNCTION_CALL -> {
                 String request = "";
                 try { request = new JSONObject(e.text()).optString("request"); } catch (Exception plain) {}
-                String id = e.item(), asked = request;
-                main.post(() -> handOff(id, asked));
+                handOff(e.item(), request);
             }
             case ERROR -> {
                 if (RealtimeVoice.harmless(e)) return;
-                if (!ready) main.post(() -> fallBack("서버 오류 · " + RealtimeVoice.masked(e.text())));
+                if (!ready) fallBack("서버 오류 · " + RealtimeVoice.masked(e.text()));
                 else store.phoneLog("  · GPT 최신 음성 오류 · " + e.text());
             }
             default -> {}
         }
     }
-    /** A request the voice handed off: to the hands, whose answer goes back into it. Main thread. */
+    /** What LiveHeard says the app is told of the user's words. */
+    private void tell(LiveHeard.Told told) {
+        if (told.ignored() != null) listener.heardIgnored(told.ignored());
+        if (told.held() != null) delegations.heard(told.held());
+        if (told.commit() != null) take(told.commit(), told.interim());
+        else if (told.shown() != null) listener.heardPartial(told.shown());
+    }
+    /** The user's words the voice acted on: an input of the app's, and what the hands keep up with (without answering it). */
+    private void take(String words, boolean interim) {
+        listener.transcriptLanguage(words, "", interim);
+        if (!interim) withHands(() -> { RealtimeSession h = hands; if (h != null) h.note("[대화] 사용자: " + words); });
+    }
+    /**
+     * A request the voice handed off: to the hands, whose answer goes back into it. The words it came from go in with it,
+     * unless a song or a video plays and nothing marks them as said to the assistant: then the hands check them first, with
+     * what plays (VoiceAddress.Lane.CHECK). Main thread.
+     */
     private void handOff(String id, String request) {
         if (stopped || id == null || id.isBlank()) return;
-        if (handsDead) { for (JSONObject piece : RealtimeVoice.liveResult(id, "지금은 앱 기능을 쓸 수 없어요.")) send(piece); return; }
-        store.phoneLog("→ GPT 최신 음성이 맡긴 일 · " + (request.length() > 80 ? request.substring(0, 80) + "…" : request));
-        delegations.addLast(id);
-        withHands(() -> { RealtimeSession h = hands; if (h != null) h.text("[맡긴 일] " + request); });
+        LiveHeard.Taken taken = turns.handedOff();
+        String heard = taken.words();
+        VoiceAddress.Scene scene = handsDead ? VoiceAddress.Scene.QUIET : listener.scene();
+        if (!scene.media()) strict = false;
+        else if (!strict && (VoiceAddress.complaint(heard) || VoiceAddress.complaint(request))) {
+            strict = true; store.phoneLog("  · 사용자: 주변 소리를 지시로 받았다고 함 · 노래가 멈출 때까지 더 엄격하게 확인해요");
+        }
+        VoiceAddress.Lane lane = VoiceAddress.lane(heard, request, scene, taken.afterQuestion(), options.assistantName);
+        boolean checking = lane == VoiceAddress.Lane.CHECK;
+        if (checking) turns.hold(); else if (!heard.isEmpty()) take(heard, taken.interim());
+        if (handsDead) { turns.appSpeaks(); for (JSONObject piece : RealtimeVoice.liveResult(id, "지금은 앱 기능을 쓸 수 없어요.")) send(piece); return; }
+        store.phoneLog("→ GPT 최신 음성이 맡긴 일 · " + (checking ? "소리 나는 중이라 확인 · " + (scene.app().isEmpty() ? "" : scene.app() + " · ") : "") + clip(request, 80));
+        delegations.add(id, heard, request, checking, scene.app());
+        String message = VoiceAddress.handOff(heard, request, lane, scene, strict);
+        withHands(() -> { RealtimeSession h = hands; if (h != null) h.text(message); });
     }
+    private static String clip(String text, int most) { String t = text == null ? "" : text.strip(); return t.length() > most ? t.substring(0, most) + "…" : t; }
     private void send(JSONObject message) { LiveCall c = call; if (c != null && !stopped) c.send(message.toString()); }
 
     // ── state ────────────────────────────────────────────────────────────────

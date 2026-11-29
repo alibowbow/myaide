@@ -603,7 +603,7 @@ final class RealtimeSession implements LiveVoiceSession {
         if (RealtimeVoice.harmless(e)) return;
         String detail = brief((e.status() + " " + e.text()).strip(), "error");
         // A server that does not take the tuned turn-taking: the plain session once, before giving up.
-        if (!ready && !plainTurns && !hands && detail.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(turn_detection|silence_duration|prefix_padding|threshold|eagerness|transcri|unknown|unrecognized|invalid).*")) {
+        if (!ready && !plainTurns && !hands && detail.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(turn_detection|silence_duration|prefix_padding|threshold|eagerness|transcri|noise|unknown|unrecognized|invalid).*")) {
             plainTurns = true; update = null; store.phoneLog("  · " + kind.label + " 실시간 음성: 세밀한 말 끊김 설정을 받지 않아 기본 설정으로 다시 보내요");
             WebSocketClient now = socket; if (now != null) try { now.send(setupText()); return; } catch (Exception lost) { /* falls through */ }
         }

@@ -448,6 +448,13 @@ if __name__ == '__main__':
     media.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', media, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MediaRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (media, jars[-1]))), 'dev.jun.gyeot.core.MediaRegression'])
+    # 들린 말과 지시 (core/LiveHeard, VoiceAddress, LiveDelegations): on GPT-Live only words the voice acted on are an input, a
+    # hand-off over music that nothing marks as said to the assistant is checked by its hands (two lanes, never a drop), and
+    # a hands' call runs on its hand-off's words without waiting for words that never come.
+    live_input = BUILD / 'live-input-checks'
+    live_input.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', live_input, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LiveInputRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (live_input, jars[-1]))), 'dev.jun.gyeot.core.LiveInputRegression'])
     # 사건 트리거 (core/Triggers): what is said read into a condition and an action, each kind of event matched once.
     triggers = BUILD / 'trigger-checks'
     triggers.mkdir(parents=True, exist_ok=True)
