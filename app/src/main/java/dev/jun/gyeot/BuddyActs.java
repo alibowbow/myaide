@@ -305,14 +305,10 @@ final class BuddyActs {
         DayLogs.placeHint(place);
         JSONObject r = DeviceActionRunner.run(context, action, overlay);
         if (!r.optBoolean("ok")) return fail(r.optString("say", "지도를 못 열었어."), "");
-        // 안내 시작 pressed by itself (준: "길안내 요청시 안내시작을 바로 안 눌러줘"): looked for in every window for 30 seconds (a slow map
-        // still coming up, 퍼레's own window on top); said when 폰 조작 is not on to do it.
+        // 안내 시작 is pressed by the runner (DeviceActionRunner.pressStart); said when 폰 조작 is not on to do it.
         boolean naver = "네이버 지도".equals(r.optString("app")), guided = "navigation".equals(r.optString("outcome")) || "route".equals(r.optString("outcome")) && !"public".equals(mode);
-        if (naver && guided && store.pressNavigationStart()) {
-            if (store.phoneControl() && PhoneService.connected())
-                PhoneService.pressWhenShown("com.nhn.android.nmap", PhoneService.NAVER_START, 30_000, label -> store.phoneLog("  · 퍼레 · 네이버 지도 ‘" + label + "’ 눌렀어요"));
-            else if (!"notification".equals(r.optString("outcome"))) return new BuddyVoice.Outcome("‘들퍼레 폰 조작’을 켜 두면 안내 시작도 내가 눌러 줄게.", DeviceActionRunner.started(r.optString("route")), null);
-        }
+        if (naver && guided && store.pressNavigationStart() && !PhoneService.connected() && !"notification".equals(r.optString("outcome")))
+            return new BuddyVoice.Outcome("‘들퍼레 폰 조작’을 켜 두면 안내 시작도 내가 눌러 줄게.", DeviceActionRunner.started(r.optString("route")), null);
         if ("notification".equals(r.optString("outcome"))) return new BuddyVoice.Outcome(r.optString("say"), false, null);
         return new BuddyVoice.Outcome("", DeviceActionRunner.started(r.optString("route")), null);
     }

@@ -63,7 +63,7 @@ final class DeviceActionRunner {
         try { route = start(context, intent, overlayVisible); }
         catch (ActivityNotFoundException gone) { return DeviceActions.noApp(action); }
         // 하루 기록: a route, a place or a map search that opened (퍼레's and the voice assistant's alike).
-        if (started(route) && DeviceActions.NAVIGATE.equals(action.tool)) DayLogs.navigated(action, chosen);
+        if (started(route) && DeviceActions.NAVIGATE.equals(action.tool)) { DayLogs.navigated(action, chosen); pressStart(context, chosen); }
         return started(route) ? DeviceActions.result(action, chosen, route) : notify(context, action, chosen, route);
     }
     /**
@@ -180,6 +180,24 @@ final class DeviceActionRunner {
             android.provider.Settings.System.putInt(settings, android.provider.Settings.System.USER_ROTATION, "landscape".equals(mode) ? android.view.Surface.ROTATION_90 : android.view.Surface.ROTATION_0);
             return DeviceActions.result(DeviceActions.rotation(mode), null, "direct");
         } catch (RuntimeException refused) { return DeviceActions.failed(action, "화면 방향을 바꾸지 못했어요."); }
+    }
+    /** Whether this opened Naver Map on a screen with its 안내 시작 (navigation, or a route by car, on foot or by bicycle). */
+    static boolean naverStart(DeviceActions.Launch launch) {
+        return launch != null && "네이버 지도".equals(launch.app) && ("navigation".equals(launch.outcome) || "route".equals(launch.outcome) && !launch.data.startsWith("nmap://route/public"));
+    }
+    /**
+     * Naver Map's 안내시작 pressed as soon as it shows (준: "길안내 요청시 안내시작을 바로 안 눌러줘", "안내시작을 바로 안 눌러"), for
+     * every way a route is opened (퍼레, the voice assistant, …), while 길안내 설정's "안내 시작 버튼 대신 누르기" is on and 들퍼레 폰
+     * 조작 is switched on in accessibility. Pressed or not, the phone log says so (and what the map showed instead).
+     */
+    static void pressStart(Context context, DeviceActions.Launch launch) {
+        if (!naverStart(launch) || !(context.getApplicationContext() instanceof GyeotApp app)) return;
+        AppStore store = app.store();
+        if (!store.pressNavigationStart()) return;
+        if (!PhoneService.connected()) { store.phoneLog("  · 네이버 지도 ‘안내 시작’ 못 누름: 접근성의 ‘" + Brand.NAME + " 폰 조작’이 꺼져 있어요"); return; }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> PhoneService.pressWhenShown("com.nhn.android.nmap", PhoneService.NAVER_START, 30_000,
+            label -> store.phoneLog("  · 네이버 지도 ‘" + label + "’ 눌렀어요"),
+            why -> store.phoneLog("  · 네이버 지도 ‘안내 시작’ 못 누름: " + why)));
     }
     /**
      * A quick setting switched (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게"; 퍼레 and the voice

@@ -4479,9 +4479,7 @@ public final class AssistantService extends Service {
         try { result = DeviceActionRunner.run(this, action, bubble != null && bubble.visible()); }
         catch (RuntimeException refused) { result = DeviceActions.failed(action, "지도 앱을 열지 못했어요."); }
         if (place != null) put(result, "place", obj("name", place.name(), "address", place.address()));
-        // Naver Map's navigation opened: its 안내 시작 is pressed too, when 폰 조작 is on and the user left that on.
-        if (("navigation".equals(result.optString("outcome")) || via != null && !via.isEmpty() && "route".equals(result.optString("outcome"))) && "네이버 지도".equals(result.optString("app")) && store.phoneControl() && store.pressNavigationStart() && PhoneService.connected())
-            PhoneService.pressWhenShown("com.nhn.android.nmap", PhoneService.NAVER_START, 30_000, label -> store.phoneLog("  · 네이버 지도 ‘" + label + "’ 눌렀어요"));
+        // Naver Map's 안내 시작 is pressed by the runner (DeviceActionRunner.pressStart).
         if (!note.isEmpty()) { put(result, "note", note); put(result, "say", note + " 대신 " + result.optString("say")); }
         if (via != null && !via.isEmpty()) {
             org.json.JSONArray stops = new org.json.JSONArray(); for (dev.jun.gyeot.core.NaverPlaces.Place stop : via) stops.put(stop.name());

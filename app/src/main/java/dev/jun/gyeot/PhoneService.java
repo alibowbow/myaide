@@ -164,36 +164,129 @@ public final class PhoneService extends AccessibilityService {
     }
     /** Naver Map's 안내 시작 button, however it is worded (driving, walking, cycling). */
     static final java.util.List<String> NAVER_START = java.util.List.of("안내 시작", "안내시작", "길안내 시작", "경로 안내 시작", "도보 안내 시작", "자전거 안내 시작");
-    static void pressWhenShown(String pkg, java.util.List<String> labels, long withinMs, java.util.function.Consumer<String> pressed) {
-        if (instance == null) return;
+    /** pressWhenShown without a word when it could not press. */
+    static void pressWhenShown(String pkg, java.util.List<String> labels, long withinMs, java.util.function.Consumer<String> pressed) { pressWhenShown(pkg, labels, withinMs, pressed, null); }
+    /**
+     * Presses an app's button as soon as it shows (Naver Map's 안내시작, 준: "길안내 요청시 안내시작을 바로 안 눌러줘", and again after
+     * 0.4.690: "안내시작을 바로 안 눌러" — the button counts down "안내시작 ③" by itself). Looked for in every window (퍼레's own may be
+     * the active one), every node of the app's window, the ones marked unimportant for accessibility too (included while it
+     * waits), by its text or description beginning with a label. Pressed by the button's click; when the button is still there
+     * after that, tapped where it is (unless 들퍼레's own window covers it). pressed hears the label once the button is gone;
+     * missed hears, after withinMs, what was seen instead (the app's words on screen) so a phone that words it otherwise can be
+     * told from the log.
+     */
+    static void pressWhenShown(String pkg, java.util.List<String> labels, long withinMs, java.util.function.Consumer<String> pressed, java.util.function.Consumer<String> missed) {
+        PhoneService first = instance; if (first == null) return;
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         long until = SystemClock.uptimeMillis() + withinMs;
+        first.includeHidden(true);
+        int[] presses = {0}; String[] label = {""}; String[] seen = {""}; boolean[] done = {false};
         Runnable[] tick = new Runnable[1];
+        java.util.function.Consumer<String> finish = why -> {
+            if (done[0]) return; done[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            if (why == null) { if (pressed != null) pressed.accept(label[0]); }
+            else if (missed != null) missed.accept(why);
+        };
         tick[0] = () -> {
-            PhoneService service = instance; if (service == null || SystemClock.uptimeMillis() > until) return;
+            PhoneService service = instance; if (service == null || done[0]) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            StartButton found = null; boolean appSeen = false;
             try {
-                // Every window, not only the active one (준: "길안내 요청시 안내시작을 바로 안 눌러줘": 퍼레's own window over the map
-                // was the active one, and the map's button was never looked for).
+                java.util.List<String> words = new java.util.ArrayList<>();
                 for (AccessibilityNodeInfo root : service.roots()) {
                     if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) continue;
-                    for (String label : labels) for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(label)) {
-                        CharSequence text = node.getText() != null ? node.getText() : node.getContentDescription();
-                        if (text == null || !startButton(text.toString(), label)) continue;
-                        AccessibilityNodeInfo target = node; while (target != null && !target.isClickable()) target = target.getParent();
-                        if (target != null && target.isEnabled() && target.isVisibleToUser() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                            if (pressed != null) pressed.accept(label); return;
-                        }
-                    }
+                    appSeen = true;
+                    StartButton b = startIn(root, labels, words);
+                    if (b != null && (found == null || b.better(found))) found = b;
                 }
-            } catch (RuntimeException gone) { /* The window changed under it: try again. */ }
-            main.postDelayed(tick[0], 400);
+                if (appSeen && !words.isEmpty()) seen[0] = String.join(" / ", words);
+            } catch (RuntimeException gone) { /* the window changed under it: looked at again */ }
+            if (found == null) {
+                // Pressed once and gone now: navigation started.
+                if (presses[0] > 0 && appSeen) { finish.accept(null); return; }
+                if (SystemClock.uptimeMillis() > until) {
+                    finish.accept(presses[0] > 0 ? "눌렀지만 화면이 그대로였어요" : !appSeen ? "그 앱 화면이 " + withinMs / 1000 + "초 안에 안 떴어요" : "‘" + labels.get(0) + "’ 버튼을 못 찾았어요 · 보인 글자: " + (seen[0].isEmpty() ? "없음" : seen[0]));
+                    return;
+                }
+                main.postDelayed(tick[0], 300); return;
+            }
+            if (SystemClock.uptimeMillis() > until || presses[0] >= 4) { finish.accept("‘" + found.label + "’을 " + presses[0] + "번 눌렀지만 그대로였어요"); return; }
+            label[0] = found.label;
+            boolean ok = false;
+            if (presses[0] == 0) {
+                AccessibilityNodeInfo target = found.node; while (target != null && !target.isClickable()) target = target.getParent();
+                ok = target != null && target.isEnabled() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+            // The click did not take (or there was nothing clickable): a tap where the button is, as a finger would.
+            if (!ok) ok = service.tapFree(found.bounds.exactCenterX(), found.bounds.exactCenterY());
+            presses[0]++;
+            main.postDelayed(tick[0], ok ? 700 : 300);
         };
-        main.postDelayed(tick[0], 700);
+        main.postDelayed(tick[0], 400);
     }
-    /** A button with this label ("안내 시작", "안내 시작하기"), not another that only contains it ("모의 안내 시작"). */
-    static boolean startButton(String text, String label) {
-        String t = text.replaceAll("\\s+", ""), l = label.replaceAll("\\s+", "");
-        return t.equals(l) || t.startsWith(l) && t.length() <= l.length() + 3 && !t.contains("모의");
+    /** A button found: its node, the label it matched, where it is on screen, and how closely (its words begin with the label: 0). */
+    private record StartButton(AccessibilityNodeInfo node, String label, Rect bounds, int how) {
+        boolean better(StartButton other) { return how != other.how ? how < other.how : bounds.bottom > other.bounds.bottom; }
+    }
+    /** The start button in this window: the visible node whose words begin with (else contain) one of the labels; the words seen on the way go into words. */
+    private static StartButton startIn(AccessibilityNodeInfo root, java.util.List<String> labels, java.util.List<String> words) {
+        StartButton best = null;
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+        int looked = 0;
+        while (!queue.isEmpty() && looked++ < 3000) {
+            AccessibilityNodeInfo n = queue.poll();
+            for (CharSequence said : new CharSequence[]{n.getText(), n.getContentDescription()}) {
+                if (said == null || said.length() == 0) continue;
+                String text = said.toString();
+                if (words.size() < 14 && text.length() <= 24 && !words.contains(text.strip())) words.add(text.strip());
+                int how = startButton(text, labels);
+                if (how < 0 || !n.isVisibleToUser()) continue;
+                Rect at = new Rect(); n.getBoundsInScreen(at);
+                if (at.isEmpty()) continue;
+                StartButton b = new StartButton(n, text.strip(), at, how);
+                if (best == null || b.better(best)) best = b;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+        }
+        return best;
+    }
+    /** How these words name a start button: 0 they begin with a label ("안내시작", "안내시작 3", "안내 시작하기"), 1 they contain one, -1 not (and never "모의 안내"). */
+    static int startButton(String text, java.util.List<String> labels) {
+        String t = text.replaceAll("[\\s\\u00a0]+", "");
+        if (t.isEmpty() || t.contains("모의") || t.length() > 40) return -1;
+        int how = -1;
+        for (String label : labels) {
+            String l = label.replaceAll("\\s+", "");
+            if (t.startsWith(l)) return 0;
+            if (t.contains(l) && t.length() <= l.length() + 12) how = 1;
+        }
+        return how;
+    }
+    /** Whether these words are a start button for this one label (startButton with one label). */
+    static boolean startButton(String text, String label) { return startButton(text, java.util.List.of(label)) >= 0; }
+    /** How many waits want the views marked unimportant for accessibility too (pressWhenShown); the flag is on while any does. */
+    private int hiddenWanted;
+    private void includeHidden(boolean on) {
+        hiddenWanted = Math.max(0, hiddenWanted + (on ? 1 : -1));
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo(); if (info == null) return;
+            int flag = android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+            int flags = hiddenWanted > 0 ? info.flags | flag : info.flags & ~flag;
+            if (flags != info.flags) { info.flags = flags; setServiceInfo(info); }
+        } catch (RuntimeException refused) { /* the important views only */ }
+    }
+    /** A short tap at (x, y) on the screen, unless one of 들퍼레's own windows (퍼레, a bubble) is there to take it instead. */
+    private boolean tapFree(float x, float y) {
+        if (SecurityWatch.paused(this)) return false;
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot(); if (r == null || r.getPackageName() == null || !getPackageName().contentEquals(r.getPackageName())) continue;
+                Rect at = new Rect(); w.getBoundsInScreen(at);
+                if (at.contains((int) x, (int) y)) return false;
+            }
+        } catch (RuntimeException unreadable) { /* tapped all the same */ }
+        Path stroke = new Path(); stroke.moveTo(x, y);
+        return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(stroke, 0, 60)).build(), null, null);
     }
     /** The roots of every window on the screen (the active one first), for a button that is in another window than the active one. */
     private java.util.List<AccessibilityNodeInfo> roots() {

@@ -174,6 +174,16 @@ public class BuddyBrainTests {
         // 안내 시작 itself, not a button that only contains it.
         assertTrue(PhoneService.startButton("안내 시작", "안내 시작")); assertTrue(PhoneService.startButton("안내 시작하기", "안내 시작"));
         assertFalse(PhoneService.startButton("모의 안내 시작", "안내 시작"));
+        // Naver Map's own button counts down beside its words (준's screenshot: "안내시작 ③"), however its description says so.
+        for (String shown : new String[]{"안내시작", "안내시작 3", "안내 시작, 3초 후 자동으로 안내를 시작합니다", "도보 안내 시작"})
+            assertEquals(shown, 0, PhoneService.startButton(shown, PhoneService.NAVER_START));
+        for (String other : new String[]{"모의 안내 시작", "음성 안내", "출발지", "평균 비슷하게 소요"}) assertEquals(other, -1, PhoneService.startButton(other, PhoneService.NAVER_START));
+        // Every way a route opens presses it (the runner does it), the car's navigation and a walk, never public transit.
+        dev.jun.gyeot.core.NaverPlaces.Place home = new dev.jun.gyeot.core.NaverPlaces.Place("집", "서울", 37.5, 127.0);
+        assertTrue(DeviceActionRunner.naverStart(dev.jun.gyeot.core.DeviceActions.navigateTo(home, "car").launches.get(0)));
+        assertTrue(DeviceActionRunner.naverStart(dev.jun.gyeot.core.DeviceActions.navigateTo(home, "walk").launches.get(0)));
+        assertFalse(DeviceActionRunner.naverStart(dev.jun.gyeot.core.DeviceActions.navigateTo(home, "public").launches.get(0)));
+        assertFalse(DeviceActionRunner.naverStart(dev.jun.gyeot.core.DeviceActions.navigateTo(home, "car").launches.get(1)));
     }
 
     @Test public void chitchatGoesLight() {

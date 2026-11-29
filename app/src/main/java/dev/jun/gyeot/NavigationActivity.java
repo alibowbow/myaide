@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import dev.jun.gyeot.core.Brand;
 import dev.jun.gyeot.core.NaverPlaces;
 import dev.jun.gyeot.core.SavedPlaces;
 import java.util.ArrayList;
@@ -78,8 +79,8 @@ public final class NavigationActivity extends Activity {
         String[] labels = {"자동차", "대중교통", "도보", "자전거"};
         ui.addRow(guide, ui.choiceRow("기본 이동 수단", "기본 이동 수단", "말로 이동 수단을 정하지 않았을 때 써요", labels, NaverPlaces.MODES.indexOf(store.navigationMode()),
             i -> { store.settings.edit().putString("navigationMode", NaverPlaces.MODES.get(i)).apply(); draw(); }), true);
-        boolean phone = store.phoneControl() && PhoneService.connected();
-        ui.addRow(guide, ui.switchRow("안내 시작 버튼 대신 누르기", phone ? "네이버 지도가 열리면 ‘안내 시작’까지 눌러요" : "설정 → 폰 조작을 켜야 동작해요", store.pressNavigationStart(),
+        boolean phone = PhoneService.connected();
+        ui.addRow(guide, ui.switchRow("안내 시작 버튼 대신 누르기", phone ? "네이버 지도가 열리면 ‘안내 시작’까지 눌러요" : "접근성의 ‘" + Brand.NAME + " 폰 조작’을 켜야 동작해요", store.pressNavigationStart(),
             value -> store.settings.edit().putBoolean("pressNavigationStart", value).apply()), true);
         ui.addRow(guide, new NaverNavigationUi(this, ui, store, this::draw).row(), false);
         body.addView(guide);
