@@ -85,7 +85,13 @@ public final class VoiceToolLog {
             case "phone_apps" -> { JSONArray apps = r.optJSONArray("apps"); return apps == null ? "" : "앱 " + apps.length() + "개"; }
             case "phone_action" -> {
                 StringBuilder out = new StringBuilder();
-                if (r.optBoolean("reread")) out.append("다시 읽고 실행");
+                // Found again on a fresh read (how: same_node, same, similar), or Enter run as a tap on the search key.
+                JSONObject rebound = r.optJSONObject("rebound");
+                String how = rebound == null ? "" : rebound.optString("how");
+                if (how.matches("[a-z_]{1,16}")) out.append("다시 찾아 실행 · ").append(how);
+                else if (r.optBoolean("reread")) out.append("다시 읽고 실행");
+                if ("press_enter".equals(r.optString("as"))) out.append(out.length() > 0 ? " · " : "").append("엔터 대신 검색 버튼");
+                else if ("search_key".equals(r.optString("pressed"))) out.append(out.length() > 0 ? " · " : "").append("엔터를 안 받아 검색 버튼");
                 JSONObject after = r.optJSONObject("screen_after");
                 if (after != null && after.optBoolean("ok", after.optJSONArray("elements") != null)) {
                     if (out.length() > 0) out.append(" · ");

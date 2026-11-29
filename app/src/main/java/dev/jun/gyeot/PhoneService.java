@@ -37,6 +37,7 @@ import dev.jun.gyeot.core.Brand;
 import dev.jun.gyeot.core.PhoneGate;
 import dev.jun.gyeot.core.AutomationGate;
 import dev.jun.gyeot.core.PhoneDecisionEvidence;
+import dev.jun.gyeot.core.PhoneEnter;
 import dev.jun.gyeot.core.PhoneSend;
 import dev.jun.gyeot.core.PhoneTools;
 import dev.jun.gyeot.core.ScreenMatch;
@@ -472,9 +473,15 @@ public final class PhoneService extends AccessibilityService {
         // Milliseconds per stage of this call, for the phone log only (takeTiming): queue, read, judge, act, observe, visual, total.
         long received = SystemClock.uptimeMillis();
         JSONObject timing = new JSONObject();
+        // What the step became on the fresh read, told with its result: where its element was found again (rebound), or
+        // press_enter run as a tap on the search key (as).
+        JSONObject became = new JSONObject();
         Result deliver = value -> {
             if (!finished.compareAndSet(false, true)) return;
-            if (value != null) { put(timing, "total", SystemClock.uptimeMillis() - received); put(value, TIMING, timing); }
+            if (value != null) {
+                put(timing, "total", SystemClock.uptimeMillis() - received); put(value, TIMING, timing);
+                for (java.util.Iterator<String> keys = became.keys(); keys.hasNext(); ) { String key = keys.next(); put(value, key, became.opt(key)); }
+            }
             result.done(value);
         };
         // A failed phone_action still reports whether it ran and the current screen, so the planner can
@@ -495,6 +502,10 @@ public final class PhoneService extends AccessibilityService {
                 try {
                     gate.check(ticket); taskGuard.run(); reader.requireUnlocked();
                     put(failed, "screen_after", reader.observeLocal());
+                    // A step that did not run is gone on with from that screen at once: "or ask the user" made the voice speak and
+                    // end its turn on the drive. The gate's refusals (a forbidden or unrequested step) and requires_user stay the user's.
+                    if (!ran && !failed.optBoolean("requires_user") && !AutomationGate.refused(failed))
+                        put(failed, "next", "이 동작은 실행되지 않았어요. screen_after가 지금 화면이에요. 사용자에게 말하지 말고 그 snapshot_id로 근거 있는 다음 동작을 바로 하세요(같은 동작을 그대로 되풀이하지 말고).");
                 }
                 catch (RuntimeException unavailable) { /* Report the failure without a screen. */ }
                 deliver.done(failed);
@@ -532,15 +543,50 @@ public final class PhoneService extends AccessibilityService {
                 AccessibilityNodeInfo root = service.getRootInActiveWindow(); Point size = service.screen();
                 Snapshot current = root == null ? null : new Snapshot(root, service.revision, size.x, size.y);
                 JSONObject observed = current == null ? null : current.json;
+                // The model's own reading, when the step is judged on a fresher one (its inputs are compared for a mutation below).
+                Snapshot modelRead = null;
                 if (PhoneTools.TARGETED.contains(parameters.optString("action"))
                         || "press_enter".equals(parameters.optString("action")) && !parameters.optString("element").isEmpty()) {
-                    Snapshot requested = service.reading(parameters, new boolean[1]);
+                    ScreenMatch.Rebind[] carried = new ScreenMatch.Rebind[1];
+                    Snapshot requested = service.reading(parameters, carried);
+                    ScreenMatch.Rebind rebound = carried[0];
+                    String element = parameters.optString("element");
+                    // A page redraws while the model decides, and a reading stays current through content changes (only window
+                    // changes end it): YouTube's search page filled in its rows under a tap on the drive, and the step was refused
+                    // after it was judged. So it is judged and run on the fresh read, its element found there again
+                    // (the same view, else the same label, ScreenMatch.resolve); only one that is gone is refused.
+                    if (!element.isEmpty() && current != null && !requested.json.optJSONArray("elements").toString().equals(current.json.optJSONArray("elements").toString())) {
+                        ScreenMatch.Rebind moved = ScreenMatch.resolve(requested.enriched(), element, current.enriched(), current.keyOf(requested.nodes.get(element)));
+                        if (moved == null) {
+                            once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "target_gone",
+                                "error", "고른 요소(" + element + ")가 지금 화면에 없어요. 화면이 바뀌었어요.")); return;
+                        }
+                        put(parameters, "element", moved.to()); put(parameters, "snapshot_id", current.id);
+                        // The same app (fresh() checked it): its name stays on the reading the gate judges (a banking app's label).
+                        if (requested.json.has("app_label")) put(current.json, "app_label", requested.json.optString("app_label"));
+                        service.snapshot = current; service.readings.put(current.id, current);
+                        modelRead = requested;
+                        rebound = rebound == null ? moved : new ScreenMatch.Rebind(rebound.from(), moved.to(), moved.how());
+                    } else current = requested;
+                    if (rebound != null) { put(became, "reread", true); put(became, "rebound", rebound.json()); }
                     if (!parameters.optString("element").isEmpty()) {
-                        AccessibilityNodeInfo target = requested.node(parameters.optString("element"));
+                        AccessibilityNodeInfo target = current.node(parameters.optString("element"));
                         if (target.isPassword()) throw new IllegalStateException("비밀번호 입력란은 조작하지 않아요.");
                     }
-                    observed = requested.json;
-                    current = requested;
+                    observed = current.json;
+                }
+                // press_enter as meant (PhoneEnter), before it is judged, so the gate judges the step that runs: Enter in the field
+                // inside or beside the element, a tap on a search key, or nothing with what is there instead.
+                if ("press_enter".equals(parameters.optString("action")) && !parameters.optString("element").isEmpty() && current != null) {
+                    AccessibilityNodeInfo focusNow = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                    AccessibilityNodeInfo edited = service.lastEdited != null && service.lastEdited.refresh() && service.lastEdited.isVisibleToUser() ? service.lastEdited : null;
+                    PhoneEnter.Enter enter = PhoneEnter.target(current.enriched(), parameters.optString("element"), current.keyOf(focusNow), current.keyOf(edited));
+                    if (enter.kind() == PhoneEnter.Kind.NONE) {
+                        once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "no_field", "error", enter.why())); return;
+                    }
+                    if (!enter.id().equals(parameters.optString("element"))) put(became, "entered", enter.id());
+                    put(parameters, "element", enter.id());
+                    if (enter.kind() == PhoneEnter.Kind.BUTTON) { put(parameters, "action", "tap"); put(became, "as", "press_enter"); }
                 }
                 // What the step will actually reach (H2): the clickable ancestor of a tapped element or of the element under a
                 // coordinate tap, with every text it shows; the field Enter goes to; the send button phone_action send presses.
@@ -585,12 +631,19 @@ public final class PhoneService extends AccessibilityService {
                 AutomationGate.Verdict verdict = AutomationGate.phoneVerdict(evidence, goal, service.contentRead);
                 if (!verdict.allowed()) { once.done(verdict.refusal()); return; }
                 boolean mutation = effect && verdict.tier() == AutomationGate.Tier.CONSEQUENTIAL;
+                // A mutation chosen on the model's reading never submits an input changed since then (the step was judged on a fresher one).
+                if (mutation && modelRead != null && dev.jun.gyeot.core.PhoneDispatchGuard.inputsChanged(modelRead.json, decisionScreen.json)) {
+                    once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "input_changed",
+                        "error", "입력 내용이나 입력칸이 바뀌었어요. 제출 전에 현재 화면을 다시 확인해 주세요.")); return;
+                }
                 // send presses only a button of the kind the gate judged (a 제출 button is a submit, not a send).
                 if ("send".equals(act)) put(parameters, "approved_send_kind", verdict.kind().name());
+                // A field that takes no Enter gets the search key beside it, only one the gate lets a tap press without asking.
+                if ("press_enter".equals(act)) put(parameters, "approved_enter_key", service.enterKey(decisionScreen, parameters, root, goal));
                 // A coordinate tap reaches a heads-up notification only if it is the very control the gate judged there.
                 put(parameters, "approved_heads_up", receiver != null && receiver.optBoolean("heads_up") ? receiver.optString("label") : "");
                 live.run(); service.requireUnlocked();
-                JSONObject bound = service.bindDecisionTarget(parameters, decisionScreen, signature);
+                JSONObject bound = service.bindDecisionTarget(parameters, decisionScreen, signature, mutation);
                 long acting = SystemClock.uptimeMillis();
                 put(timing, "judge", acting - started);
                 Result verify = value -> {
@@ -643,14 +696,18 @@ public final class PhoneService extends AccessibilityService {
         value.remove(TIMING);
         return timing;
     }
-    private JSONObject bindDecisionTarget(JSONObject args, Snapshot before, String signature) {
+    private JSONObject bindDecisionTarget(JSONObject args, Snapshot before, String signature, boolean mutation) {
         if (dev.jun.gyeot.core.PhoneDispatchGuard.independent(args.optString("action"))) return args;
         AccessibilityNodeInfo root = getRootInActiveWindow(); Point size = screen();
         Snapshot now = root == null ? null : new Snapshot(root, revision, size.x, size.y);
         boolean sameWindow = before != null && now != null && before.windowId == now.windowId
             && before.packageName.equals(now.packageName) && before.width == now.width && before.height == now.height;
-        JSONObject bound = dev.jun.gyeot.core.PhoneDispatchGuard.rebind(args, before == null ? null : before.json,
-            now == null ? null : now.json, sameWindow, signature.equals(signature()));
+        // Found again by the very view first; the enriched readings (view ids) only when the page changed in between.
+        String element = args.optString("element");
+        boolean same = before != null && now != null && before.json.optJSONArray("elements").toString().equals(now.json.optJSONArray("elements").toString());
+        String sameNode = before == null || now == null || element.isEmpty() ? null : now.keyOf(before.nodes.get(element));
+        JSONObject bound = dev.jun.gyeot.core.PhoneDispatchGuard.rebind(args, before == null ? null : same ? before.json : before.enriched(),
+            now == null ? null : same ? now.json : now.enriched(), sameWindow, signature.equals(signature()), sameNode, mutation);
         if (!bound.optString("element").isEmpty() && now != null) { snapshot = now; readings.put(now.id, now); }
         return bound;
     }
@@ -858,17 +915,9 @@ public final class PhoneService extends AccessibilityService {
         service.main.post(() -> {
             try {
                 gate.check(ticket); guard.run(); service.requireUnlocked();
-                JSONObject screen = copy(service.observeLocal());
+                JSONObject screen = service.observeLocal();
                 Snapshot read = service.snapshot;
-                JSONArray elements = screen.optJSONArray("elements");
-                for (int i = 0; read != null && elements != null && i < elements.length(); i++) {
-                    JSONObject e = elements.optJSONObject(i); String[] x = e == null ? null : read.extras.get(e.optString("id"));
-                    if (x == null) continue;
-                    if (!x[0].isEmpty()) put(e, "vid", x[0]);
-                    if (!x[1].isEmpty()) put(e, "cls", x[1]);
-                    put(e, "idx", Integer.parseInt(x[2]));
-                }
-                result.done(screen);
+                result.done(read != null ? read.enriched() : copy(screen));
             } catch (Exception failure) { result.done(error(failure.getMessage() == null ? "화면을 읽지 못했어요." : failure.getMessage())); }
         });
     }
@@ -1135,6 +1184,32 @@ public final class PhoneService extends AccessibilityService {
             }
             return best;
         }
+        /**
+         * The key of the very view behind a node of an earlier reading, or null. Android's nodes are equal when they stand for the
+         * same view in the same window, so an action is not refused because the page redrew around the control the model chose.
+         */
+        String keyOf(AccessibilityNodeInfo wanted) {
+            if (wanted == null) return null;
+            for (Map.Entry<String, AccessibilityNodeInfo> entry : nodes.entrySet()) {
+                try { if (wanted.equals(entry.getValue())) return entry.getKey(); }
+                catch (RuntimeException unknown) { return null; }
+            }
+            return null;
+        }
+        /** This reading with each element's view id (vid), class (cls) and place among its siblings (idx): for finding a
+         * control again (ScreenMatch.resolve, PhoneEnter, a macro), never handed to a model. */
+        JSONObject enriched() {
+            JSONObject screen = copy(json);
+            JSONArray elements = screen.optJSONArray("elements");
+            for (int i = 0; elements != null && i < elements.length(); i++) {
+                JSONObject e = elements.optJSONObject(i); String[] x = e == null ? null : extras.get(e.optString("id"));
+                if (x == null) continue;
+                if (!x[0].isEmpty()) put(e, "vid", x[0]);
+                if (!x[1].isEmpty()) put(e, "cls", x[1]);
+                put(e, "idx", Integer.parseInt(x[2]));
+            }
+            return screen;
+        }
         AccessibilityNodeInfo node(String key) {
             AccessibilityNodeInfo node = nodes.get(key);
             if (node == null || !node.refresh() || !node.isVisibleToUser() || !node.isEnabled()) throw new IllegalStateException("그 요소가 더 이상 화면에 없어요. phone_screen으로 다시 읽어 주세요.");
@@ -1178,7 +1253,7 @@ public final class PhoneService extends AccessibilityService {
             if ((focused == null || !focused.isEditable()) && lastEdited != null && lastEdited.refresh() && lastEdited.isVisibleToUser() && lastEdited.isEditable()) focused = lastEdited;
             if (focused == null || !focused.isEditable()) throw new IllegalArgumentException("입력 중인 칸이 없어요. 보내기·제출 버튼이 보이면 그 버튼을 tap 해 주세요.");
             if (!focused.isFocused()) focused.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-            once.done(enter(focused, action)); return;
+            once.done(enter(focused, action, args.optString("approved_enter_key"))); return;
         }
         if (action.equals("wait")) {
             long millis = PhoneTools.waitMillis(args), started = SystemClock.uptimeMillis();
@@ -1208,14 +1283,14 @@ public final class PhoneService extends AccessibilityService {
             }
             return;
         }
-        boolean[] carried = {false};
+        ScreenMatch.Rebind[] carried = new ScreenMatch.Rebind[1];
         Snapshot current = reading(args, carried);
         // The system UI is never operated, except a tap on a notification or a quick-settings tile, which the gate has judged.
         if (systemUiTap(current, args)) guardProtected(current); else guard(current);
         String element = args.optString("element");
         // Tell the model its reading was refreshed for it. It keeps naming its own reading (its element ids belong to that
         // one); each later action is carried over again, never mixed with ids it has not seen.
-        Result reported = !carried[0] ? once : value -> { try { value.put("reread", true); } catch (Exception ignored) {} once.done(value); };
+        Result reported = carried[0] == null ? once : value -> { try { value.put("reread", true); } catch (Exception ignored) {} once.done(value); };
         if (!element.isEmpty()) { actOnElement(current, element, action, args, ticket, reported); return; }
         if (action.equals("set_text")) throw new IllegalArgumentException("set_text에는 element가 필요해요.");
         float x = coordinate(args, "x", current.width, action.startsWith("scroll") ? current.width / 2f : -1), y = coordinate(args, "y", current.height, action.startsWith("scroll") ? current.height * 0.65f : -1);
@@ -1228,9 +1303,10 @@ public final class PhoneService extends AccessibilityService {
         AccessibilityNodeInfo node = current.node(key);
         switch (action) {
             case "press_enter" -> {
+                // run() made press_enter on anything else Enter in its field or a tap on its search key (PhoneEnter).
                 if (!node.isEditable()) throw new IllegalArgumentException("입력칸이 아니에요. 보내기 버튼이 있으면 그 버튼을 눌러 주세요.");
                 if (!node.isFocused()) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-                once.done(enter(node, action));
+                once.done(enter(node, action, args.optString("approved_enter_key")));
             }
             case "set_text" -> {
                 if (!node.isEditable()) throw new IllegalArgumentException("입력할 수 있는 요소가 아니에요.");
@@ -1286,6 +1362,12 @@ public final class PhoneService extends AccessibilityService {
     private record SendButton(AccessibilityNodeInfo node, String label) {}
     private SendButton findSend(AccessibilityNodeInfo root) {
         AccessibilityNodeInfo field = lastEdited != null && lastEdited.refresh() && lastEdited.isVisibleToUser() ? lastEdited : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        return nearest(root, field, PhoneSend::sends, "보내기");
+    }
+    /** Which buttons a walk looks for, by their text, description and view id (PhoneSend.sends, PhoneEnter.key). */
+    private interface Wanted { boolean is(String text, String description, String viewId); }
+    /** The wanted button on the live screen that best fits field (in its row and to its right first, PhoneSend.rank), or null. */
+    private static SendButton nearest(AccessibilityNodeInfo root, AccessibilityNodeInfo field, Wanted wanted, String unnamed) {
         int[] fieldBox = null;
         if (field != null) { Rect box = new Rect(); field.getBoundsInScreen(box); fieldBox = new int[]{box.left, box.top, box.right, box.bottom}; }
         AccessibilityNodeInfo best = null; long bestRank = Long.MAX_VALUE; String label = "";
@@ -1295,13 +1377,26 @@ public final class PhoneService extends AccessibilityService {
             for (int i = 0; i < node.getChildCount(); i++) { AccessibilityNodeInfo child = node.getChild(i); if (child != null) queue.add(child); }
             if (!node.isVisibleToUser() || !node.isEnabled() || node.isEditable()) continue;
             String text = Snapshot.text(node.getText()), said = Snapshot.text(node.getContentDescription());
-            if (!PhoneSend.sends(text, said, node.getViewIdResourceName())) continue;
+            if (!wanted.is(text, said, node.getViewIdResourceName())) continue;
             Rect box = new Rect(); node.getBoundsInScreen(box);
             if (box.isEmpty()) continue;
             long rank = PhoneSend.rank(new int[]{box.left, box.top, box.right, box.bottom}, fieldBox);
-            if (rank < bestRank) { bestRank = rank; best = node; label = !said.isEmpty() ? said : !text.isEmpty() ? text : "보내기"; }
+            if (rank < bestRank) { bestRank = rank; best = node; label = !said.isEmpty() ? said : !text.isEmpty() ? text : unnamed; }
         }
         return best == null ? null : new SendButton(best, label);
+    }
+    /**
+     * For press_enter, judged with the step: the label of the search key beside the field Enter goes to, when the gate lets a
+     * tap on it run without asking (a routine search key), so enter() presses it if the field takes no Enter; "" otherwise.
+     */
+    private String enterKey(Snapshot current, JSONObject args, AccessibilityNodeInfo root, String goal) {
+        AccessibilityNodeInfo field = enterNode(current, args, root);
+        SendButton key = field == null || root == null ? null : nearest(root, field, PhoneEnter::key, "검색");
+        if (key == null) return "";
+        AccessibilityNodeInfo target = ancestor(key.node(), AccessibilityNodeInfo::isClickable);
+        JSONObject evidence = PhoneDecisionEvidence.action(goal, "phone_action", obj("action", "tap"), current == null ? null : current.json, describe(target == null ? key.node() : target, current));
+        AutomationGate.Verdict verdict = AutomationGate.phoneVerdict(evidence, goal, contentRead);
+        return verdict.allowed() && verdict.tier() == AutomationGate.Tier.ROUTINE ? key.label() : "";
     }
     /** What a send button does, as the gate judges it: a 제출 or submit button submits; any other send button sends. */
     private static AutomationGate.Kind sendKind(String label) {
@@ -1315,13 +1410,18 @@ public final class PhoneService extends AccessibilityService {
     }
     /** For the gate: the field press_enter types Enter into (the element, the focused field, or the one just written to). */
     private JSONObject enterField(Snapshot current, JSONObject args, AccessibilityNodeInfo root) {
+        AccessibilityNodeInfo field = enterNode(current, args, root);
+        return field == null ? obj("missing", true) : describe(field, current);
+    }
+    /** The field press_enter types Enter into: the element, the focused field, or the one just written to; null for none. */
+    private AccessibilityNodeInfo enterNode(Snapshot current, JSONObject args, AccessibilityNodeInfo root) {
         AccessibilityNodeInfo field;
         if (!args.optString("element").isEmpty() && current != null) field = current.node(args.optString("element"));
         else {
             field = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
             if ((field == null || !field.isEditable()) && lastEdited != null && lastEdited.refresh() && lastEdited.isVisibleToUser() && lastEdited.isEditable()) field = lastEdited;
         }
-        return field == null || !field.isEditable() ? obj("missing", true) : describe(field, current);
+        return field == null || !field.isEditable() ? null : field;
     }
     /**
      * For the gate: the control a tap actually reaches (H2). A tapped element that is not clickable passes the click to its
@@ -1421,17 +1521,30 @@ public final class PhoneService extends AccessibilityService {
         for (int depth = 0; current != null && depth < 6; depth++, current = current.getParent()) if (wanted.test(current) && current.isEnabled()) return current;
         return null;
     }
-    /** Enter on a field; when the page takes no Enter, the model is pointed at the button instead. */
-    private JSONObject enter(AccessibilityNodeInfo field, String action) {
+    /**
+     * Enter on a field. A field that takes no Enter (many search boxes) gets its search key pressed instead, when the step was
+     * judged with one (key: its label, enterKey) and the key beside the field still has that label; else the model is pointed
+     * at the button.
+     */
+    private JSONObject enter(AccessibilityNodeInfo field, String action, String key) {
         boolean accepted = field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()); invalidate();
-        return obj("ok", accepted, "action", action, "next", accepted ? "phone_screen로 결과를 확인하세요" : "이 입력칸은 엔터를 받지 않아요. 보내기·제출 버튼을 tap 하세요.");
+        if (accepted) return obj("ok", true, "action", action, "next", "phone_screen로 결과를 확인하세요");
+        AccessibilityNodeInfo root = key == null || key.isEmpty() ? null : getRootInActiveWindow();
+        SendButton found = root == null ? null : nearest(root, field, PhoneEnter::key, "검색");
+        AccessibilityNodeInfo target = found == null || !key.equals(found.label()) ? null : ancestor(found.node(), AccessibilityNodeInfo::isClickable);
+        if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            invalidate();
+            return obj("ok", true, "action", action, "pressed", "search_key", "next", "입력칸이 엔터를 받지 않아 옆의 검색 버튼을 눌렀어요. phone_screen로 결과를 확인하세요");
+        }
+        return obj("ok", false, "action", action, "next", "이 입력칸은 엔터를 받지 않아요. 보내기·제출 버튼을 tap 하세요.");
     }
     /**
      * The reading an action targets: the one it names while it is current. After the page redrew (an action of ours, a web
-     * page settling), the screen is read again and the named element carried over when it is plainly still there
-     * (ScreenMatch); otherwise the model is asked to read the screen itself.
+     * page settling), the screen is read again and the named element carried over when it is plainly still there (the
+     * same view showing the same words, else the same label: ScreenMatch.resolve); carried says where it went. Otherwise
+     * the model is asked to read the screen itself.
      */
-    private Snapshot reading(JSONObject args, boolean[] carried) {
+    private Snapshot reading(JSONObject args, ScreenMatch.Rebind[] carried) {
         String id = args.optString("snapshot_id"), element = args.optString("element");
         try { return fresh(id); }
         catch (IllegalStateException stale) {
@@ -1441,12 +1554,12 @@ public final class PhoneService extends AccessibilityService {
             if (root == null || root.getWindowId() != old.windowId || !Snapshot.text(root.getPackageName()).equals(old.packageName) || size.x != old.width || size.y != old.height) throw stale;
             invalidate();
             Snapshot now = new Snapshot(root, revision, size.x, size.y);
-            String key = ScreenMatch.find(old.json.optJSONArray("elements"), element, now.json.optJSONArray("elements"), size.x, size.y);
-            if (key == null) throw stale;
+            ScreenMatch.Rebind found = ScreenMatch.resolve(old.enriched(), element, now.enriched(), now.keyOf(old.nodes.get(element)));
+            if (found == null) throw stale;
             snapshot = now;
             readings.put(now.id, now);
-            try { args.put("element", key).put("snapshot_id", now.id); } catch (Exception e) { throw stale; }
-            carried[0] = true;
+            try { args.put("element", found.to()).put("snapshot_id", now.id); } catch (Exception e) { throw stale; }
+            carried[0] = found;
             return now;
         }
     }

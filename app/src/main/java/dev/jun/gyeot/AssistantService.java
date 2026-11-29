@@ -5199,13 +5199,25 @@ public final class AssistantService extends Service {
         final String navBefore = jobNav();
         final boolean besideMap = NavBack.beside(this, drive, navBefore), overlay = bubble != null && bubble.visible();
         final String[] brought = {""};
+        // Decision picks each step; from a step it is not sure of (stuck, back 28% on YouTube's player on the drive) the GPT phone
+        // controller goes on in this same task, only while the call's voice is GPT's own (the screen already goes to OpenAI, so no
+        // other provider sees it) and on the user's ChatGPT subscription (never an API key: a takeover runs on what is already
+        // paid for). Otherwise the voice gets the task back unfinished, with what blocked it and the screen to go on from.
+        final boolean gptVoice = voiceEngine == RealtimeVoice.Kind.GPT;
         phones.execute(() -> {
             latency.startExecution();
             JSONObject result;
             long started = SystemClock.elapsedRealtime();
+            java.util.function.Supplier<PhoneAgent.Model> takeover = () -> {
+                if (!gptVoice || !store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;
+                String gpt = store.openai.model();
+                return OpenAiClient.phoneModel(store.openai, gpt, clock, store.openai.effectiveReasoningEffort(gpt), this::touch, run.request, run::check, false, store::phoneLog);
+            };
             try (AutoCloseable watch = PhoneService.gate.watch(run.ticket, () -> run.cancel("폰 조작이 중지되어 이전 요청을 취소했어요."));
+                    dev.jun.gyeot.core.DecisionPhone.Model decision = decisions
+                        ? new dev.jun.gyeot.core.DecisionPhone.Model(GeminiDecisions.client(store.secrets.get(), run.request), task, typing, line -> store.phoneLog("  · " + line)) : null;
                     PhoneAgent.Model controller = decisions
-                        ? new dev.jun.gyeot.core.DecisionPhone.Model(GeminiDecisions.client(store.secrets.get(), run.request), task, typing, line -> store.phoneLog("  · " + line))
+                        ? new dev.jun.gyeot.core.DecisionPhone.Takeover(decision, takeover, store::phoneLog)
                         : OpenAiClient.phoneModel(store.openai, model, clock, effort, this::touch, run.request, run::check, false, store::phoneLog)) {
                 run.check();
                 long routed = latency.start();
@@ -5260,11 +5272,13 @@ public final class AssistantService extends Service {
                             store.phoneLog("→ 빠른 경로 · 설치된 앱 이름과 정확히 같아 바로 열기 · 실행 후 화면 확인");
                             return initial;
                         }
-                        run.phase = who + " 응답"; store.phoneLog("→ " + who + " 요청 · " + model);
+                        boolean gptOn = controller instanceof dev.jun.gyeot.core.DecisionPhone.Takeover going && going.taken();
+                        String asking = gptOn ? "GPT" : who;
+                        run.phase = asking + " 응답"; store.phoneLog("→ " + asking + " 요청 · " + (gptOn ? store.openai.model() : model));
                         long asked = latency.start();
                         try {
                             PhoneAgent.Reply reply = controller.respond(input);
-                            store.phoneLog("  ✓ " + who + " 응답 · " + ((latency.start() - asked) / 1_000_000_000.0) + "초");
+                            store.phoneLog("  ✓ " + (controller instanceof dev.jun.gyeot.core.DecisionPhone.Takeover now && now.taken() ? "GPT" : who) + " 응답 · " + ((latency.start() - asked) / 1_000_000_000.0) + "초");
                             return reply;
                         }
                         finally { latency.finish(PhoneLatency.Stage.MODEL, asked); }
@@ -5306,15 +5320,28 @@ public final class AssistantService extends Service {
                 // The user's own goal was a step this app never does, so the task is not done.
                 if (forbidden.get() > 0 && dev.jun.gyeot.core.AutomationGate.requestsForbiddenStep(userWords))
                     throw new IllegalStateException(dev.jun.gyeot.core.AutomationGate.FORBIDDEN_MESSAGE);
-                // A refused or failed phone_action did not (certainly) run; the answer says so.
-                if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
-                // Seen to work (the agent's answer passed the completion check), every step done as asked: kept as a route.
-                else if (routeAnswer == null && !learning.isEmpty() && !PhoneTools.claimsNoSuccess(answer)) learnRoute(routeDone, new java.util.ArrayList<>(learning), userWords, typing);
-                result = obj("ok", true, "provider", routeAnswer != null ? "macro" : decisions ? "gemini_decision" : PhoneTools.CHATGPT, "result", answer);
-                store.phoneLog("✓ " + who + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
-                // Done over the map while driving (no step left undone): the map back in front, and the answer says so.
-                if (refused.get() == 0) try { String back = NavBack.after(this, drive, navBefore, brought[0], userWords, answer, overlay); if (!back.isEmpty()) put(result, "returned_to", back); }
-                catch (RuntimeException failed) { store.phoneLog("  ✗ 길안내로 돌아가지 못했어요 · " + failed.getClass().getSimpleName()); }
+                // Handed back (nobody took over): not done, never an ok the voice reads as done. It says what ran, what blocked it
+                // there and the screen to go on from, so the voice goes on with its next step instead of reading the screen again.
+                boolean tookOver = controller instanceof dev.jun.gyeot.core.DecisionPhone.Takeover going && going.taken();
+                dev.jun.gyeot.core.DecisionPhone.HandBack handedBack = routeAnswer == null && decision != null && !tookOver
+                    && answer.startsWith(dev.jun.gyeot.core.DecisionPhone.HANDED_BACK) ? decision.handedBack() : null;
+                if (handedBack != null) {
+                    result = dev.jun.gyeot.core.DecisionPhone.handedBackResult(handedBack);
+                    put(result, "provider", "gemini_decision");
+                    if (refused.get() > 0) put(result, "not_done", lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : lastRefusal[0]);
+                    store.phoneLog("↩ " + who + " 멈춤 · 이어 할 화면과 함께 돌려줌 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
+                } else {
+                    // A refused or failed phone_action did not (certainly) run; the answer says so.
+                    if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
+                    // Seen to work (the agent's answer passed the completion check), every step done as asked: kept as a route.
+                    else if (routeAnswer == null && !learning.isEmpty() && !PhoneTools.claimsNoSuccess(answer)) learnRoute(routeDone, new java.util.ArrayList<>(learning), userWords, typing);
+                    result = obj("ok", true, "provider", routeAnswer != null ? "macro" : decisions ? "gemini_decision" : PhoneTools.CHATGPT, "result", answer);
+                    if (tookOver) put(result, "continued_by", PhoneTools.CHATGPT);
+                    store.phoneLog("✓ " + who + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
+                    // Done over the map while driving (no step left undone): the map back in front, and the answer says so.
+                    if (refused.get() == 0) try { String back = NavBack.after(this, drive, navBefore, brought[0], userWords, answer, overlay); if (!back.isEmpty()) put(result, "returned_to", back); }
+                    catch (RuntimeException failed) { store.phoneLog("  ✗ 길안내로 돌아가지 못했어요 · " + failed.getClass().getSimpleName()); }
+                }
             } catch (Exception error) {
                 String reason = run.control.stopped();
                 if (reason == null) reason = message(error, "폰 조작 결과를 확인하지 못했어요. 화면을 직접 확인해 주세요.");
@@ -5331,15 +5358,19 @@ public final class AssistantService extends Service {
                 + " / 명시 대기 " + measured.optLong("explicit_wait_ms") + " · 음성 인식/발화 종료/음성 전달: 측정 안 됨");
             run.finished = true;
             JSONObject completed = result;
+            // A task handed back is the voice's to go on with, not a failure for the status line.
+            boolean failed = !completed.optBoolean("ok") && !"handed_back".equals(completed.optString("outcome"));
             main.post(() -> {
                 if (phoneRun == run) phoneRun = null;
                 if (run.epoch != voiceEpoch || !store.voiceActive) return;
                 touch(); if (store.voiceLink.listening()) store.status(listeningStatus());
+                // The screen the voice goes on from labels its next steps (Memory.step), as its own reads do.
+                if (completed.optJSONObject("screen_after") != null) lastScreen = completed.optJSONObject("screen_after");
                 if (live(run.epoch, session) && !run.callCancelled && !run.detached) {
-                    if (!completed.optBoolean("ok")) store.error(who + " 폰 조작: " + completed.optString("error", "결과를 확인하지 못했어요. 화면을 확인해 주세요."));
+                    if (failed) store.error(who + " 폰 조작: " + completed.optString("error", "결과를 확인하지 못했어요. 화면을 확인해 주세요."));
                     session.tool(id, PhoneTools.TASK, completed);
                 } else if (run.detached && run.control.stopped() == null && run.input == phoneVoiceInput) {
-                    if (!completed.optBoolean("ok")) store.error(who + " 폰 조작: " + completed.optString("error", "결과를 확인하지 못했어요. 화면을 확인해 주세요."));
+                    if (failed) store.error(who + " 폰 조작: " + completed.optString("error", "결과를 확인하지 못했어요. 화면을 확인해 주세요."));
                     reportDetachedPhoneTask(run.epoch, who, completed, 0);
                 }
             });

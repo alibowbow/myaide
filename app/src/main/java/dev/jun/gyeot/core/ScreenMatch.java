@@ -41,6 +41,50 @@ public final class ScreenMatch {
         }
         return matches == 1 ? found : null;
     }
+    /** Where an element went in a fresher reading: from its id in the reading the model named, to its id now, and how it was known. */
+    public record Rebind(String from, String to, String how) {
+        public JSONObject json() { return Jsons.obj("from", from, "to", to, "how", how); }
+    }
+    /**
+     * The element id in before, found again in after, or null. Pages redraw while the model decides (YouTube's search page fills
+     * in its suggestions under a tap on its ↖ button), and each refusal cost the voice a spoken round trip on the drive. In order:
+     * - same_node: sameNode is the key in after of the very view behind it (PhoneService compares the live nodes). It counts
+     *   only while it shows what it showed then (role, text and description; a field by its description, its typed text may
+     *   change): a list row recycled for another item shows other words, and is not it.
+     * - same: the strict match (find): the page mostly the same, one element of that kind and label about where it was.
+     * - similar: one element, and only one, that a recorded macro would take for it by its words or view id (Macros.score's
+     *   "same" identity) with the very same text and description. An unlabeled control goes by its view id there; two alike
+     *   are never told apart this way.
+     * before and after are readings with their screen size, and the view id, class and place each element has (PhoneService's
+     * enriched reading, never a model's). A disabled or password element is left to the caller, which refuses it as before.
+     */
+    public static Rebind resolve(JSONObject before, String id, JSONObject after, String sameNode) {
+        JSONArray was = before == null ? null : before.optJSONArray("elements"), now = after == null ? null : after.optJSONArray("elements");
+        JSONObject wanted = element(was, id);
+        if (wanted == null || now == null) return null;
+        if (sameNode != null && !sameNode.isEmpty()) {
+            JSONObject node = element(now, sameNode);
+            if (node != null && sameWords(wanted, node)) return new Rebind(id, sameNode, "same_node");
+        }
+        int[] size = Macros.ints(after.optJSONArray("screen"), 2);
+        String strict = find(was, id, now, size[0], size[1]);
+        if (strict != null) return new Rebind(id, strict, "same");
+        Macros.Target want = Macros.element(before, id);
+        if (want == null || !want.named()) return null;
+        String found = null; int alike = 0;
+        for (int i = 0; i < now.length(); i++) {
+            JSONObject candidate = now.optJSONObject(i); if (candidate == null) continue;
+            int[] scored = Macros.score(want, candidate, size);
+            if (scored == null || scored[1] != 2 || !sameWords(wanted, candidate)) continue;
+            alike++; found = candidate.optString("id");
+        }
+        return alike == 1 ? new Rebind(id, found, "similar") : null;
+    }
+    /** The same role and words: text and description, a field by its description only (its text is what was typed). */
+    private static boolean sameWords(JSONObject a, JSONObject b) {
+        if (!a.optString("role").equals(b.optString("role")) || !a.optString("desc").equals(b.optString("desc"))) return false;
+        return "input".equals(a.optString("role")) || a.optString("text").equals(b.optString("text"));
+    }
     static JSONObject element(JSONArray elements, String id) {
         for (int i = 0; elements != null && i < elements.length(); i++) { JSONObject element = elements.optJSONObject(i); if (element != null && id.equals(element.optString("id"))) return element; }
         return null;

@@ -13,8 +13,9 @@ import static dev.jun.gyeot.core.Jsons.*;
  * Gemini Decision as the phone controller of a voice call: the voice model hands a task over with
  * phone_task (the goal, the app, the text to type), and at each step this picks the next move on the current screen from a
  * closed set (tap an element, type the given text into a field, send or Enter after typing, scroll, back, done, stuck) with
- * one Gemini Decisions request instead of a model turn. A move it is not sure of, or none that fits, hands the task back
- * to the voice model, which goes on with its own phone_screen and phone_action. Every move runs through PhoneAgent and the
+ * one Gemini Decisions request instead of a model turn. A move it is not sure of, or none that fits, hands the task back: to
+ * the GPT phone controller in the same run on a GPT voice call with the user's ChatGPT subscription (Takeover), else to the
+ * voice model as an unfinished result with the screen to go on from (handedBackResult). Every move runs through PhoneAgent and the
  * same executor and local gate as any other phone step; Decision never writes text and never decides what is allowed.
  */
 public final class DecisionPhone {
@@ -101,12 +102,12 @@ public final class DecisionPhone {
         String option = answer == null ? "" : answer.optString("choice");
         double confidence = answer == null ? 0 : answer.optDouble("confidence", 0);
         if (!options.containsKey(option)) return new Move(option, confidence, null, handBack("Decision의 답을 읽지 못했어요"));
-        if (confidence < CONFIDENT) return new Move(option, confidence, null, handBack("다음 동작을 확신하지 못했어요(" + Math.round(confidence * 100) + "%)"));
+        if (confidence < CONFIDENT) return new Move(option, confidence, null, handBack("다음 동작을 확신하지 못했어요 · 가장 가까운 동작 ‘" + clip(options.get(option), 80) + "’ " + Math.round(confidence * 100) + "%"));
         String snapshot = screen == null ? "" : screen.optString("snapshot_id");
         return switch (option) {
             // The goal's own words stay out of the report: a goal that ends in a request ("…보내 주세요") would read as a question.
             case "done" -> new Move(option, confidence, null, "요청한 작업을 마쳤어요. 결과는 지금 화면에 있어요.");
-            case "stuck" -> new Move(option, confidence, null, handBack("이 화면에서 다음 동작을 찾지 못했어요"));
+            case "stuck" -> new Move(option, confidence, null, handBack("이 화면에 목표로 가는 동작이 없다고 봤어요(다른 앱이 필요하거나, 받지 않은 글이 필요하거나, 사용자에게 물을 게 있어요) " + Math.round(confidence * 100) + "%"));
             case "send", "press_enter", "back" -> new Move(option, confidence, obj("action", option), null);
             case "scroll_down", "scroll_up" -> new Move(option, confidence, obj("action", option, "snapshot_id", snapshot), null);
             default -> option.startsWith("type_")
@@ -117,6 +118,64 @@ public final class DecisionPhone {
     /** A report that hands the task back; it says what did not happen, so it is never taken for a claim of success. */
     static String handBack(String why) {
         return HANDED_BACK + " " + why + ". 여기서부터는 phone_screen과 phone_action으로 직접 이어가 주세요. 지금까지 한 동작은 반복하지 마세요.";
+    }
+
+    /**
+     * Where a task was handed back: why (with the move Decision leaned to and its share), that option, its confidence and the
+     * screen it was looking at (a reading PhoneService still holds, so its snapshot_id serves the next phone_action).
+     */
+    public record HandBack(String why, String option, double confidence, JSONObject screen, List<String> done) {}
+    /** What the voice is told to do with a handed-back task: go on from its screen at once. */
+    public static final String GO_ON = "아직 끝나지 않았어요. screen_after가 지금 화면이에요. phone_screen 없이 그 snapshot_id로 phone_action을 바로 이어 하고, "
+        + "끝났다고 말하지 마세요. done에 있는 동작은 반복하지 마세요.";
+    /**
+     * phone_task's answer for a task Decision handed back, instead of an ok that the voice read as done (on the drive it then
+     * read the screen again, tapped by hand and spoke between the steps): not finished, what ran, what blocked it there, and the
+     * screen to go on from. The screen goes without its picture (the voice reads its elements).
+     */
+    public static JSONObject handedBackResult(HandBack back) {
+        List<String> done = back.done();
+        JSONObject screen = back.screen() == null ? null : copy(back.screen());
+        if (screen != null) screen.remove("visual");
+        String app = screen == null ? "" : !screen.optString("app_label").isBlank() ? screen.optString("app_label") : screen.optString("app");
+        String why = back.why().startsWith(HANDED_BACK) ? back.why().substring(HANDED_BACK.length()).strip() : back.why();
+        int cut = why.indexOf(". 여기서부터는");
+        if (cut > 0) why = why.substring(0, cut);
+        JSONObject out = obj("ok", false, "outcome", "handed_back", "finished", false, "done", new JSONArray(done == null ? List.of() : done),
+            "blocked", (app.isBlank() ? "" : app + ": ") + why, "next", GO_ON);
+        if (screen != null) put(out, "screen_after", screen);
+        return out;
+    }
+    /**
+     * Decision while it is sure, and another controller from the move it is not (unsure, stuck, going round): the same run goes
+     * on, with every screen, step and result so far in its input, so nothing is done twice and the voice is not handed a half
+     * job. next is made only then (the GPT phone controller, on a call whose voice is GPT's own and on the user's ChatGPT
+     * subscription, never an API key: AssistantService decides), and null keeps the hand-back. notice hears the one line saying
+     * who took over and why.
+     */
+    public static final class Takeover implements PhoneAgent.Model {
+        private final Model decision; private final java.util.function.Supplier<PhoneAgent.Model> next; private final java.util.function.Consumer<String> notice;
+        private PhoneAgent.Model taken;
+        public Takeover(Model decision, java.util.function.Supplier<PhoneAgent.Model> next, java.util.function.Consumer<String> notice) {
+            this.decision = decision; this.next = next; this.notice = notice == null ? line -> {} : notice;
+        }
+        /** Whether the other controller runs the task now. */
+        public boolean taken() { return taken != null; }
+        @Override public boolean prefetchScreen() { return decision.prefetchScreen(); }
+        @Override public PhoneAgent.Reply respond(JSONArray input) throws Exception {
+            if (taken != null) return taken.respond(input);
+            PhoneAgent.Reply reply = decision.respond(input);
+            HandBack back = decision.handedBack();
+            if (reply.output.length() > 0 || back == null || reply.text == null || !reply.text.startsWith(HANDED_BACK)) return reply;
+            PhoneAgent.Model other = next == null ? null : next.get();
+            if (other == null) return reply;
+            taken = other;
+            notice.accept("↻ 디시전 " + (back.option().isEmpty() ? "" : back.option() + " ") + Math.round(back.confidence() * 100) + "% · GPT가 이어서");
+            return taken.respond(input);
+        }
+        @Override public void close() {
+            try { decision.close(); } finally { if (taken != null) taken.close(); }
+        }
     }
 
     /** The newest screen in a PhoneAgent run's input: the first observation, a phone_screen result or an action's screen_after. */
@@ -142,9 +201,9 @@ public final class DecisionPhone {
         private final Client client; private final String goal, text; private final java.util.function.Consumer<String> log;
         /** The moves this run asked for, by call id: what each was, for the next request's history. */
         private final Map<String, String> asked = new HashMap<>();
-        private final List<String> order = new ArrayList<>();
         private String last = ""; private int repeats;
         private boolean typed;
+        private HandBack handedBack;
         public Model(Client client, String goal, String text, java.util.function.Consumer<String> log) {
             this.client = client; this.goal = goal == null ? "" : goal.strip(); this.text = text == null ? "" : text; this.log = log == null ? line -> {} : log;
         }
@@ -159,30 +218,71 @@ public final class DecisionPhone {
             JSONObject response = client.decide(request(goal, text, steps, screen, options));
             Move move = move(response, screen, text, options, goal);
             log.accept("디시전 · " + (move.option().isEmpty() ? "?" : move.option()) + " · " + Math.round(move.confidence() * 100) + "% · " + (System.nanoTime() - started) / 1_000_000 + "ms");
-            if (move.finished()) return new PhoneAgent.Reply(arr(), move.report());
+            if (move.finished()) {
+                if (move.report().startsWith(HANDED_BACK)) handedBack = new HandBack(move.report(), move.option(), move.confidence(), screen, ran(steps));
+                return new PhoneAgent.Reply(arr(), move.report());
+            }
             repeats = move.option().equals(last) ? repeats + 1 : 1; last = move.option();
-            if (repeats >= REPEATS) return new PhoneAgent.Reply(arr(), handBack("같은 동작을 " + REPEATS + "번 골라 진행이 없어요"));
+            if (repeats >= REPEATS) {
+                String report = handBack("같은 동작을 " + REPEATS + "번 골라 진행이 없어요");
+                handedBack = new HandBack(report, move.option(), move.confidence(), screen, ran(steps));
+                return new PhoneAgent.Reply(arr(), report);
+            }
             if (move.option().startsWith("type_")) typed = true;
             if (move.option().equals("send") || move.option().equals("press_enter")) typed = false;
             return call(obj("name", "phone_action"), options.get(move.option()), move.action());
         }
+        /** Where this run was handed back, or null while it was not. */
+        public HandBack handedBack() { return handedBack; }
+        /** The moves that ran, oldest first ("Open the app … → done"), for the voice's handed-back answer. */
+        private static List<String> ran(List<String> steps) {
+            List<String> out = new ArrayList<>();
+            for (String step : steps) if (step.endsWith("→ done")) out.add(step.substring(0, step.length() - "→ done".length()).strip());
+            return out;
+        }
         private PhoneAgent.Reply call(JSONObject named, String what, JSONObject args) {
             String id = "decision_" + UUID.randomUUID();
-            asked.put(id, what); order.add(id);
+            asked.put(id, what);
             return new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", id, "name", named.optString("name"), "arguments", args.toString())), "");
         }
-        /** The moves so far with how each ended, from this run's calls and their outputs in input. */
+        /**
+         * The moves so far with how each ended, from the calls and their outputs in input, in the order they ran. A call this
+         * model did not ask for (the app the caller opened first, a saved route's step) is told from its arguments: without it
+         * Decision saw "(none)" on YouTube's player after the opening open_app and answered stuck.
+         */
         private List<String> history(JSONArray input) {
             Map<String, String> ended = new HashMap<>();
+            List<String[]> calls = new ArrayList<>();
             for (int i = 0; i < input.length(); i++) {
                 JSONObject item = input.optJSONObject(i);
-                if (item == null || !"function_call_output".equals(item.optString("type"))) continue;
+                if (item == null) continue;
+                if ("function_call".equals(item.optString("type"))) {
+                    String id = item.optString("call_id");
+                    String what = asked.containsKey(id) ? asked.get(id) : foreign(item);
+                    if (!what.isEmpty() && !what.equals("read the screen")) calls.add(new String[]{id, what});
+                    continue;
+                }
+                if (!"function_call_output".equals(item.optString("type"))) continue;
                 JSONObject output; try { output = new JSONObject(item.optString("output")); } catch (Exception notJson) { output = obj(); }
                 ended.put(item.optString("call_id"), output.optBoolean("ok") ? "done" : "not done (" + clip(output.optString("error", "refused"), 120) + ")");
             }
             List<String> steps = new ArrayList<>();
-            for (String id : order) if (!asked.get(id).equals("read the screen")) steps.add(asked.get(id) + " → " + ended.getOrDefault(id, "pending"));
+            for (String[] call : calls) steps.add(call[1] + " → " + ended.getOrDefault(call[0], "pending"));
             return steps;
+        }
+        /** A move another part of the app made in this run, as a line like the options' (never screen text): "" for a read. */
+        private static String foreign(JSONObject call) {
+            if (!"phone_action".equals(call.optString("name"))) return "";
+            JSONObject args; try { args = new JSONObject(call.optString("arguments")); } catch (Exception notJson) { return ""; }
+            String action = args.optString("action");
+            return switch (action) {
+                case "open_app" -> "Open the app " + clip(args.optString("app"), 80);
+                case "open_url" -> "Open the address " + clip(args.optString("url"), 160);
+                case "set_text" -> "Type the given text into " + args.optString("element");
+                case "tap", "long_press" -> (action.equals("tap") ? "Tap " : "Long-press ") + args.optString("element");
+                case "" -> "";
+                default -> action.replace('_', ' ');
+            };
         }
     }
     static String clip(String value, int limit) { String text = value == null ? "" : value; return text.length() <= limit ? text : text.substring(0, limit) + "…"; }

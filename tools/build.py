@@ -468,6 +468,13 @@ if __name__ == '__main__':
     voice_report.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', voice_report, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceReportRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_report, jars[-1]))), 'dev.jun.gyeot.core.VoiceReportRegression'])
+    # 막히면 되살리기 (core/ScreenMatch.resolve, PhoneDispatchGuard, PhoneEnter, DecisionPhone.Takeover): a step whose page redrew is
+    # found again on the fresh read (the same view first) and run, a routine tap is not refused for a completed search word,
+    # press_enter becomes what was meant, and a task Decision hands back goes on with GPT or comes back unfinished with its screen.
+    phone_recovery = BUILD / 'phone-recovery-checks'
+    phone_recovery.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_recovery, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneRecoveryRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_recovery, jars[-1]))), 'dev.jun.gyeot.core.PhoneRecoveryRegression'])
     # 운전 중 (core/Driving): driving known from the navigation notice or the car (never a map merely open, never earphones),
     # one silent note as it starts and ends, the fixed rule (short answers, the direct tools, no reading the map), and the
     # map back after the app's own job left another app over it, never when the user moved on or asked to see that app.
