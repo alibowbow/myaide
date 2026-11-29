@@ -34,7 +34,9 @@ import java.util.function.Consumer;
  * PieceMusicStore. Every request of a piece on the creator's site goes on to HtmlWallpaper.tuned (the fixed pieces).
  *
  *   /__gyeot/lib/three.module.js            three.js 0.170.0 (assets/piece, MIT)
- *   /__gyeot/addon/vinyl.css|vinyl.js|deck3d.js   the add-on (assets/piece)
+ *   /__gyeot/addon/vinyl.css|vinyl.js|deck3d.js|tape.js|tape3d.js|kit3d.js   the add-on (assets/piece): the list and 내 음악,
+ *                                           the three.js turntable, the cassette deck beside it, its three.js picture and
+ *                                           the three.js kit it is made with
  *   /__gyeot/addon/walnut-col|nor|rgh.jpg  the 3D deck's walnut (a Poly Haven scan, CC0, graded to walnut)
  *   /__gyeot/music/list.json?k=             the list: titles and lengths, never a file's address ({locked} while locked)
  *   /__gyeot/music/pick?k=&kind=files|folder  Android's picker (MusicPickActivity), answered at once {pending, rev, via}
@@ -46,8 +48,10 @@ import java.util.function.Consumer;
  *   /__gyeot/music/<id>?k=                  the file's bytes, with Range (seeking)
  *   /__gyeot/music/<id>/art?k=              the picture found in it
  *   DELETE /__gyeot/music/<id>?k=           off the list (also GET …/<id>/remove)
- *   /__gyeot/deck/stats?k=&avg=…            the 3D deck's frame times, noted once a run in the diagnostic report
- *   /__gyeot/lp/state?k=&playing=&title=&artist=&album=&hidden=  what the LP page plays (LpMedia: its media notification and the
+ *   /__gyeot/deck/stats?k=&avg=…            the 3D deck's frame times, noted once a run in the diagnostic report (d=tape: the
+ *                                           cassette's, noted once on their own)
+ *   /__gyeot/lp/state?k=&playing=&title=&artist=&album=&hidden=&deck=  what the LP page plays, on which deck (lp | tape)
+ *                                           (LpMedia: its media notification and the
  *                                           audio focus while it plays, 퍼레 hearing it), answered with a command for it {cmd}
  *
  * The music answers only at the app's own address, with this run's key, which is only in the page served there. On the
@@ -64,7 +68,7 @@ final class PieceExtras {
     static final String LP_HOST = "lp.gyeot.local";
     static final String LP = "/Claude-Opus-5.5-100-HTML-Files/057-vinyl-listening-room.html";
     private static final String KEY = newKey();
-    private static volatile boolean statsNoted, cssNoted;
+    private static volatile boolean statsNoted, cssNoted, tapeStatsNoted, tapeCssNoted;
 
     private static String newKey() {
         byte[] b = new byte[16]; new SecureRandom().nextBytes(b);
@@ -117,7 +121,7 @@ final class PieceExtras {
     /** The add-on's own files (none of the user's): three.js, the add-on, the walnut. */
     private static WebResourceResponse addon(Context c, String path) {
         if (path.equals("lib/three.module.js")) return asset(c, "piece/three-0.170.0.module.min.js", "text/javascript");
-        if (path.matches("addon/(vinyl\\.css|vinyl\\.js|deck3d\\.js)")) {
+        if (path.matches("addon/(vinyl\\.css|vinyl\\.js|deck3d\\.js|tape\\.js|tape3d\\.js|kit3d\\.js)")) {
             String name = path.substring(6);
             return asset(c, "piece/" + name, name.endsWith(".css") ? "text/css" : "text/javascript");
         }
@@ -175,7 +179,7 @@ final class PieceExtras {
                 // What the page plays (LpMedia: the media notification and the audio focus while it plays, 퍼레 hearing it), and
                 // what the notification's buttons asked of it since (said on the lock screen too: nothing of the user's comes back)
                 dev.jun.gyeot.core.LpPlayback.State s = new dev.jun.gyeot.core.LpPlayback.State("1".equals(u.getQueryParameter("playing")), u.getQueryParameter("title"),
-                    u.getQueryParameter("artist"), u.getQueryParameter("album"), "1".equals(u.getQueryParameter("hidden")), System.currentTimeMillis());
+                    u.getQueryParameter("artist"), u.getQueryParameter("album"), "1".equals(u.getQueryParameter("hidden")), System.currentTimeMillis(), u.getQueryParameter("deck"));
                 // Playing but silent (its audio asleep, or 내 음악's file not playing): written to 오류 진단 at most once a minute.
                 String audio = u.getQueryParameter("audio"), own = u.getQueryParameter("file");
                 if (s.playing() && ((audio != null && !audio.isEmpty() && !"running".equals(audio)) || (own != null && (own.startsWith("error") || "paused".equals(own))))) {
@@ -308,18 +312,23 @@ final class PieceExtras {
         @Override public void close() throws IOException { in.close(); }
     }
 
-    /** The deck's frame times from the phone, and why the CSS deck took over if it did: each noted once a run (statsLine). */
+    /**
+     * The deck's frame times from the phone, and why the CSS deck took over if it did: each noted once a run (statsLine), the
+     * turntable's and the cassette's (d=tape) each on their own.
+     */
     private static WebResourceResponse stats(Context c, Uri u) {
-        boolean css = u.getQueryParameter("css") != null;
-        if (css ? !cssNoted : !statsNoted) {
-            if (css) cssNoted = true; else statsNoted = true;
+        boolean css = u.getQueryParameter("css") != null, tape = "tape".equals(u.getQueryParameter("d"));
+        boolean noted = tape ? (css ? tapeCssNoted : tapeStatsNoted) : (css ? cssNoted : statsNoted);
+        if (!noted) {
+            if (tape) { if (css) tapeCssNoted = true; else tapeStatsNoted = true; }
+            else if (css) cssNoted = true; else statsNoted = true;
             DiagnosticsExport.record(c, "other", statsLine(u));
         }
         return new WebResourceResponse("text/plain", "utf-8", 204, "No Content", Map.of(), new ByteArrayInputStream(new byte[0]));
     }
-    /** "LP 3D 평균 9.8ms p95 14ms 30fps ×2 768×600 그리기 16번 삼각형 17880개", and why the CSS deck took over when it did. */
+    /** "LP 3D 평균 9.8ms p95 14ms 30fps ×2 768×600 그리기 16번 삼각형 17880개" (카세트 3D … for d=tape), and why the CSS deck took over when it did. */
     static String statsLine(Uri u) {
-        String line = "LP 3D 평균 " + num(u, "avg") + "ms p95 " + num(u, "p95") + "ms " + num(u, "fps") + "fps ×" + num(u, "pr") + " " + num(u, "w") + "×" + num(u, "h");
+        String line = ("tape".equals(u.getQueryParameter("d")) ? "카세트 3D" : "LP 3D") + " 평균 " + num(u, "avg") + "ms p95 " + num(u, "p95") + "ms " + num(u, "fps") + "fps ×" + num(u, "pr") + " " + num(u, "w") + "×" + num(u, "h");
         if (u.getQueryParameter("dc") != null) line += " 그리기 " + num(u, "dc") + "번 삼각형 " + num(u, "tri") + "개";
         if (u.getQueryParameter("gpu") != null) line += " GPU " + num(u, "gpu") + "ms";
         String why = u.getQueryParameter("css");

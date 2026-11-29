@@ -121,6 +121,9 @@ public class LpPieceTests {
         assertNotNull("every fix matched once", tuned);
         assertTrue("the piece's state for the add-on", tuned.contains("window.__lp = {"));
         assertTrue("the add-on's files from the app", tuned.contains("/__gyeot/addon/vinyl.js") && tuned.contains("\"three\":\"/__gyeot/lib/three.module.js\""));
+        assertTrue("the cassette deck after vinyl.js, its 3D picture after the turntable's", tuned.indexOf("/__gyeot/addon/tape.js") > tuned.indexOf("/__gyeot/addon/vinyl.js")
+            && tuned.indexOf("/__gyeot/addon/tape3d.js") > tuned.indexOf("/__gyeot/addon/deck3d.js") && tuned.indexOf("/__gyeot/addon/vinyl.js") > 0);
+        assertTrue("the piece's hooks for the cassette", tuned.contains("tape: {") && tuned.contains("window.__gyTapeGo"));
         String keyed = PieceExtras.keyed(tuned);
         assertFalse(keyed.contains(PieceExtras.PLACE)); assertTrue(keyed.contains(PieceExtras.key()));
         assertTrue("a run's own key: " + PieceExtras.key(), PieceExtras.key().matches("[0-9a-f]{32}"));
@@ -230,6 +233,15 @@ public class LpPieceTests {
             assertTrue(text(js).contains("window.__gy = {"));
             assertEquals("text/css", serve(req("GET", at + "/__gyeot/addon/vinyl.css", Map.of())).getMimeType());
             assertEquals(200, serve(req("GET", at + "/__gyeot/addon/deck3d.js", Map.of())).getStatusCode());
+            // the cassette deck beside the turntable, and its three.js picture
+            WebResourceResponse tape = serve(req("GET", at + "/__gyeot/addon/tape.js", Map.of()));
+            assertEquals(at, 200, tape.getStatusCode()); assertEquals("text/javascript", tape.getMimeType()); assertTrue(text(tape).contains("window.__gyTape = {"));
+            WebResourceResponse tape3d = serve(req("GET", at + "/__gyeot/addon/tape3d.js", Map.of()));
+            assertEquals(at, 200, tape3d.getStatusCode()); assertEquals("text/javascript", tape3d.getMimeType());
+            WebResourceResponse kit3d = serve(req("GET", at + "/__gyeot/addon/kit3d.js", Map.of()));
+            assertEquals(at, 200, kit3d.getStatusCode()); assertEquals("text/javascript", kit3d.getMimeType());
+            assertTrue("the three.js kit the 3D cassette is made with", text(kit3d).contains("export function kit(THREE)"));
+            assertTrue("the 3D cassette draws (not a stub)", text(tape3d).contains("import('./kit3d.js')"));
             WebResourceResponse three = serve(req("GET", at + "/__gyeot/lib/three.module.js", Map.of()));
             assertEquals(200, three.getStatusCode()); assertTrue(new String(read(three), 0, 120, StandardCharsets.UTF_8).contains("Three.js Authors"));
             assertEquals("only the add-on's own names", 404, serve(req("GET", at + "/__gyeot/addon/other.js", Map.of())).getStatusCode());
@@ -258,6 +270,10 @@ public class LpPieceTests {
         assertEquals("LP 3D 평균 9.8ms p95 14ms 30fps ×2 768×600 그리기 16번 삼각형 17880개",
             PieceExtras.statsLine(Uri.parse("https://miaai-lab.github.io/__gyeot/deck/stats?avg=9.8&p95=14&fps=30&pr=2&w=768&h=600&dc=16&tri=17880")));
         assertEquals("LP 3D 평균 ?ms p95 ?ms ?fps ×? ?×? · CSS 덱으로: no webgl2", PieceExtras.statsLine(Uri.parse("https://miaai-lab.github.io/__gyeot/deck/stats?css=no%20webgl2")));
+        // the cassette's own (d=tape), noted apart from the turntable's
+        assertEquals("카세트 3D 평균 7.5ms p95 12ms 30fps ×2 768×600 그리기 15번 삼각형 12000개",
+            PieceExtras.statsLine(Uri.parse("https://miaai-lab.github.io/__gyeot/deck/stats?d=tape&avg=7.5&p95=12&fps=30&pr=2&w=768&h=600&dc=15&tri=12000")));
+        assertEquals(204, serve(get(k("deck/stats?d=tape&avg=7.5&p95=12&fps=30&pr=2&w=768&h=600"))).getStatusCode());
         // Locked: nothing of the user's music on the lock screen's wallpaper, and no picker; the page hears it is locked (and
         // asks again when shown unlocked) rather than that there is no app.
         PieceMusicStore.of(app).add(List.of(doc("Night_Drive.mp3")), null);

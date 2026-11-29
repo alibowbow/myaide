@@ -10,12 +10,20 @@ package dev.jun.gyeot.core;
 public final class LpPlayback {
     private LpPlayback() {}
 
-    /** What the page said: playing or not, the track, its artist and record (or 내 음악's side), whether it is out of sight, when. */
-    public record State(boolean playing, String title, String artist, String album, boolean hidden, long at) {
+    /**
+     * What the page said: playing or not, the track, its artist and record (or 내 음악's side), whether it is out of sight, when,
+     * and the machine it plays on: "lp" (the turntable) or "tape" (the cassette deck beside it, 준: "옛날 카세트 플레이어").
+     */
+    public record State(boolean playing, String title, String artist, String album, boolean hidden, long at, String deck) {
         public static final State NONE = new State(false, "", "", "", false, 0);
         public State {
             title = clip(title, 120); artist = clip(artist, 120); album = clip(album, 120);
+            deck = "tape".equals(deck) ? "tape" : "lp";
         }
+        /** A word from the turntable (a page from before the cassette says no deck). */
+        public State(boolean playing, String title, String artist, String album, boolean hidden, long at) { this(playing, title, artist, album, hidden, at, "lp"); }
+        /** Whether the cassette deck plays it. */
+        public boolean tape() { return "tape".equals(deck); }
     }
     /** A page that stopped saying it plays for this long (closed, its renderer gone) is taken as stopped. */
     public static final long STALE_MS = 45_000;
@@ -23,8 +31,13 @@ public final class LpPlayback {
     /** Whether it plays now: as last said, and said lately enough. */
     public static boolean playing(State s, long now) { return s != null && s.playing() && now - s.at() <= STALE_MS; }
 
-    /** The notification's title and text: "LP · <track>", the record (and the artist). */
-    public static String title(State s) { return s == null || s.title().isEmpty() ? "LP" : "LP · " + s.title(); }
+    /** The notification's title and text: "LP · <track>" ("카세트 · <track>" on the cassette), the record (and the artist). */
+    public static String title(State s) {
+        String deck = machine(s);
+        return s == null || s.title().isEmpty() ? deck : deck + " · " + s.title();
+    }
+    /** The machine's name: LP, or 카세트. */
+    public static String machine(State s) { return s != null && s.tape() ? "카세트" : "LP"; }
     public static String text(State s) {
         if (s == null) return "";
         return s.artist().isEmpty() ? s.album() : s.album().isEmpty() ? s.artist() : s.artist() + " · " + s.album();
