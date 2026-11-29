@@ -78,6 +78,38 @@ public final class PhoneDecisionRisk {
         }
         return AutomationGate.forbiddenLabel(target.optString("label")) || AutomationGate.forbiddenLabel(target.optString("field_label"));
     }
+    // What a deletion the user asked for never reaches on the phone, beyond AutomationGate.deletionOnly's account, wipe and
+    // "delete all": an app's data or storage, the phone or a memory card ("데이터 삭제" in an app's info clears all it has).
+    private static final Pattern PHONE_WIPE = Regex.unicode("(?i)데이터|저장\\s*공간|기기|디바이스|휴대폰|핸드폰|스마트폰|(?<![가-힣])폰(?![가-힣])|sd\\s*카드|메모리"
+        + "|(?<![A-Za-z0-9])(?:data|storage|device|phone|sd|memory)(?![A-Za-z0-9])");
+    /**
+     * A tap on a control that only deletes an item ("삭제", "대화 삭제", "휴지통으로 이동", "Delete", "Remove") when the user's own
+     * words ask to delete (AutomationGate.requestsDeletion) and ask for no money, account or wipe (requestsForbiddenStep), as
+     * the browser lets one run (BrowserDecisionEvidence.deletionAsked): "스팸 문자 지워 줘", "이 사진 삭제해 줘". Never a banking
+     * app's notification or a quick-settings tile, never a row that also shows a price or another forbidden part, never "모두
+     * 삭제", an account, a reset, an app's data or the phone's storage. A deletion nobody asked for stays forbidden.
+     */
+    public static boolean deletionAsked(JSONObject evidence, String userWords) {
+        if (evidence == null || !"tap".equals(evidence.optString("action")) || !AutomationGate.requestsDeletion(userWords) || AutomationGate.requestsForbiddenStep(userWords)) return false;
+        JSONObject target = evidence.optJSONObject("target");
+        if (target == null || target.optBoolean("editable") || target.optBoolean("password") || target.optBoolean("missing")) return false;
+        if ("tile".equals(target.optString("system_ui")) || AutomationGate.bankingApp(target.optString("notification_app"))) return false;
+        JSONArray parts = target.optJSONArray("parts");
+        if (target.optBoolean("list_item") && parts != null && parts.length() > 1) {
+            boolean deletes = false;
+            for (int i = 0; i < parts.length(); i++) {
+                String part = parts.optString(i);
+                if (!AutomationGate.forbiddenRowPart(part)) continue;
+                if (!deletesOnly(part)) return false;
+                deletes = true;
+            }
+            return deletes;
+        }
+        String label = target.optString("label"), field = target.optString("field_label");
+        if (!field.isBlank() && AutomationGate.forbiddenLabel(field) && !deletesOnly(field)) return false;
+        return label.isBlank() ? deletesOnly(field) : !AutomationGate.forbiddenLabel(label) || deletesOnly(label);
+    }
+    private static boolean deletesOnly(String label) { return AutomationGate.deletionOnly(label) && !PHONE_WIPE.matcher(label).find(); }
     /** A tab (PhoneService: a tab view, a bottom navigation or tab-layout item, a node whose role description is a tab). */
     private static boolean tab(JSONObject target) { return target.optBoolean("tab") || "tab".equals(target.optString("role")); }
     /** A tab, or a read-navigation label, whose label names a forbidden step only through section names (선물하기, 충전, 대여, 소장,

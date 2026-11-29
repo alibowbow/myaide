@@ -21,6 +21,8 @@ public final class TaskBook {
         tasks = next; version++;
     }
     public static final String GEMINI = "gemini", CHATGPT = "chatgpt", RECORDING = "recording";
+    /** The longest request kept (cut past it), and the most tasks waiting or running at once (a memory ceiling only). */
+    public static final int REQUEST = 100_000, WAITING = 200;
     public synchronized JSONObject enqueue(String request) { return enqueue(request, GEMINI); }
     public synchronized JSONObject enqueue(String request, String engine) { return enqueue(request, engine, null); }
     /**
@@ -31,11 +33,14 @@ public final class TaskBook {
         if (request == null || request.isBlank()) throw new IllegalArgumentException("작업 내용을 입력해 주세요.");
         if (!GEMINI.equals(engine) && !CHATGPT.equals(engine) && !RECORDING.equals(engine)) throw new IllegalArgumentException("알 수 없는 작업 엔진이에요.");
         if (RECORDING.equals(engine) && (extra == null || extra.optString("recording").isBlank())) throw new IllegalArgumentException("요약할 녹음을 찾지 못했어요.");
-        if (request.length() > 12000) throw new IllegalArgumentException("요청은 12,000자 이하로 입력해 주세요.");
+        // A long request is cut, never refused; tasks wait their turn (claim runs one at a time), up to a memory ceiling far past
+        // ordinary use (it refused a 12,001-character request and a thirteenth waiting task).
+        String text = request.trim();
+        if (text.length() > REQUEST) text = text.substring(0, REQUEST);
         int waiting = 0;
         for (int i = 0; i < tasks.length(); i++) if (tasks.optJSONObject(i).optString("state").matches("queued|running")) waiting++;
-        if (waiting >= 12) throw new IllegalStateException("진행 중인 작업이 많아요. 완료 후 다시 요청해 주세요.");
-        JSONObject task = obj("id", UUID.randomUUID().toString(), "request", request.trim(), "engine", engine, "state", "queued", "createdAt", System.currentTimeMillis());
+        if (waiting >= WAITING) throw new IllegalStateException("기다리는 작업이 " + WAITING + "개 넘게 쌓였어요. 일부가 끝난 뒤 다시 요청해 주세요.");
+        JSONObject task = obj("id", UUID.randomUUID().toString(), "request", text, "engine", engine, "state", "queued", "createdAt", System.currentTimeMillis());
         if (extra != null) for (java.util.Iterator<String> keys = extra.keys(); keys.hasNext(); ) {
             String key = keys.next();
             if (!task.has(key)) { try { task.put(key, extra.get(key)); } catch (Exception e) { throw new IllegalStateException(e); } }

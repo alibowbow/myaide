@@ -264,6 +264,8 @@ public final class PageBridge {
     public static String toolLabel(String name) { String l = TOOL_LABELS.get(name == null ? "" : name); return l != null ? l : clean(name, 30); }
     /** What a trigger made by a page may do when it fires: tell, open an app, a route, a song, a text written ready. */
     private static final Set<String> TRIGGER_THEN = Set.of("", "tell", "open_app", "navigate", "play", "message");
+    /** The tools that act later by themselves (when the time or the event comes), with nobody looking at the page then. */
+    private static final Set<String> ACTS_LATER = Set.of("schedule_job", "when_event");
     private static final Pattern JOBS = Pattern.compile("phone_job|web_job|work_job|research_job"), DELETING = Pattern.compile("forget|delete|remove|erase|clear|uninstall|wipe");
     private static final Pattern MONEY = Pattern.compile("pay|transfer|purchase|buy|order|bank|card|wallet|send_money|remit");
     /** Why the page may not use this tool with these arguments, or null when it may. args are left as given. */
@@ -283,18 +285,27 @@ public final class PageBridge {
         // A trigger is only made here: listing, turning off or deleting reaches the triggers the user made elsewhere.
         if (n.equals("when_event") && !a.optString("command").isBlank() && !a.optString("command").strip().equalsIgnoreCase("make"))
             return "페이지에서는 조건 알림을 새로 만들기만 할 수 있어요(목록·끄기·지우기는 퍼레에게 말해 주세요).";
-        // Plain values only, and never words that ask for money, a purchase or a deletion.
+        // Plain values only. A tool that acts later by itself (a schedule, a trigger) never takes words that ask for money, a
+        // purchase or a deletion: a page is not the user. A draft (memo, message, mail, share) the user sends themselves, and a
+        // read (search, map, translate …) pays and deletes nothing, so what their words mention is no reason to refuse them.
+        boolean acts = ACTS_LATER.contains(n);
         for (Iterator<String> keys = a.keys(); keys.hasNext(); ) {
             Object v = a.opt(keys.next());
             if (v instanceof JSONObject || v instanceof JSONArray) return "도구 인자는 글자·숫자·참거짓만 돼요.";
-            if (v instanceof String s && (AutomationGate.requestsForbidden(s) || Pattern.compile("(?i)송금|이체|결제|비밀\\s?번호|패스워드|password").matcher(s).find())) return "결제·송금·삭제·비밀번호 같은 일은 페이지에서 할 수 없어요. 그건 직접 해 주세요.";
+            if (acts && v instanceof String s && (AutomationGate.requestsForbidden(s) || Pattern.compile("(?i)송금|이체|결제|비밀\\s?번호|패스워드|password").matcher(s).find()))
+                return "결제·송금·삭제·비밀번호가 걸린 일은 페이지가 예약하거나 걸어 둘 수 없어요. 그건 직접 해 주세요.";
         }
         switch (n) {
             case "open_app" -> { if (a.optString("app").isBlank()) return "열 앱 이름(app)을 넣어 주세요."; }
             case "navigate" -> { if (a.optString("destination").isBlank()) return "목적지(destination)를 넣어 주세요."; }
             case "play" -> { if (a.optString("query").isBlank()) return "틀 노래(query)를 넣어 주세요."; }
             case "search", "map_search" -> { if (a.optString("query").isBlank()) return "찾을 말(query)을 넣어 주세요."; }
-            case "open_url" -> { if (!a.optString("url").strip().matches("(?i)^https://\\S+$")) return "https:// 로 시작하는 주소만 열 수 있어요."; }
+            case "open_url" -> {
+                String url = a.optString("url").strip();
+                if (!url.matches("(?i)^https?://\\S+$")) return "http:// 또는 https:// 로 시작하는 웹 주소만 열 수 있어요.";
+                String why = SecurityLink.openRefusal(url);
+                if (!why.isEmpty()) return why + "라서 열지 않았어요.";
+            }
             case "alarm" -> {
                 if (!(a.opt("hour") instanceof Number h) || !(h.doubleValue() >= 0 && h.doubleValue() <= 23 && h.doubleValue() == Math.rint(h.doubleValue()))) return "알람의 시(hour, 0–23)를 숫자로 넣어 주세요.";
                 Object m = a.opt("minute"); if (m != null && !(m instanceof Number mm && mm.intValue() >= 0 && mm.intValue() <= 59)) return "알람의 분(minute, 0–59)을 숫자로 넣어 주세요.";

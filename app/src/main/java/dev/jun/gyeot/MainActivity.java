@@ -3687,7 +3687,7 @@ public final class MainActivity extends Activity {
             } catch (Exception e) { input.setError(e.getMessage()); return; }
         }
         if (!composerCreatesMedia() && dev.jun.gyeot.core.WorkQueue.size(thread) >= dev.jun.gyeot.core.WorkQueue.LIMIT) {
-            input.setError("대기 지시가 8개예요. 일부가 끝난 뒤 보내 주세요."); return;
+            input.setError("대기 지시가 " + dev.jun.gyeot.core.WorkQueue.LIMIT + "개 넘게 쌓였어요. 일부가 끝난 뒤 보내 주세요."); return;
         }
         if (!composerCreatesMedia() && thread != null && (WorkBook.RUNNING.equals(thread.optString("state")) || dev.jun.gyeot.core.WorkQueue.size(thread) > 0)) {
             try {

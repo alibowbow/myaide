@@ -95,7 +95,7 @@ public final class PhonePlans {
             JSONObject rawArgs = plan.getJSONObject("args");
             if (required != null && !("none".equals(required) ? tool.equals("finish") : tool.equals(required))) throw new IllegalArgumentException();
             if (tool.equals("finish")) {
-                if (rawArgs.length() != 0 || message.isBlank() || message.length() > 4000) throw new IllegalArgumentException();
+                if (rawArgs.length() != 0 || message.isBlank()) throw new IllegalArgumentException();
                 return new PhoneAgent.Reply(arr(obj("type", "message", "role", "assistant", "content", arr(obj("type", "output_text", "text", message)))), message);
             }
             if (!PhoneTools.NAMES.contains(tool) || !message.isEmpty()) throw new IllegalArgumentException();

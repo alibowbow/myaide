@@ -234,9 +234,7 @@ final class WorkSchedulesUi {
             try {
                 if (!store.ready(engine)) throw new IllegalStateException(WorkBook.author(engine) + "를 먼저 연결해 주세요.");
                 String request = goal.getText().toString().strip();
-                boolean codex = store.codexImages.connected() || !store.openai.connected() || store.openai.usesPlan();
-                if (!request.isEmpty() && dev.jun.gyeot.core.Drawing.chatArguments(request, null, new JSONArray(), codex) != null)
-                    throw new IllegalArgumentException("그림 그리기 요청은 아직 예약할 수 없어요. 조사·정리 같은 할 일로 적어 주세요.");
+                // A drawing in it is no refusal: each run is a 작업창 turn, whose AI draws with its own image tool when it has one.
                 String connection = store.workConnectionFingerprint(engine);
                 if (connection.isBlank()) throw new IllegalStateException("AI 연결을 확인하지 못했어요. 설정에서 다시 연결해 주세요.");
                 JSONObject input = copy(draft); put(input, "goal", request); put(input, "enabled", true); put(input, "memory", remember[0]);

@@ -156,7 +156,8 @@ public final class AssistantService extends Service {
         final LiveVoiceSession session;
         final String callId;
         final PhoneGate.Task control = PhoneService.gate.task();
-        final long epoch = voiceEpoch, ticket = control.ticket, deadline = SystemClock.elapsedRealtime() + TASK_LIMIT_MS;
+        // No time cap (it stopped long jobs at six minutes): PhoneAgent's PhoneProgress stops one that goes round in place.
+        final long epoch = voiceEpoch, ticket = control.ticket;
         // The user's words it runs for; a reconnect moves it on (phoneUserInput(false)), so only words after that supersede it.
         volatile long input = phoneVoiceInput;
         final AtomicReference<Runnable> request = new AtomicReference<>();
@@ -178,7 +179,6 @@ public final class AssistantService extends Service {
             if (gpt && accountGeneration != store.openai.phoneFormatGeneration()) throw new IllegalStateException("GPT 연결이 바뀌어 이전 폰 요청을 취소했어요.");
             // The same call, on whichever connection it has now: a reconnect does not end the task, the end of the call does.
             if (epoch != voiceEpoch || !store.voiceActive || !provider.equals(store.phoneProvider())) throw new IllegalStateException("음성 대화가 끝났거나 폰 조작 담당이 바뀌어 이전 요청을 취소했어요.");
-            if (SystemClock.elapsedRealtime() > deadline) throw new IllegalStateException("GPT 폰 조작 시간이 6분을 넘어 멈췄어요. 화면을 확인해 주세요.");
         }
         void cancel(String reason) {
             control.cancel(reason);
@@ -1220,14 +1220,18 @@ public final class AssistantService extends Service {
         JSONObject existing = WorkBook.find(store.works(), threadId == null ? "" : threadId);
         // Ordinary "그려줘" is an image action too. Pin the renderer when queued, just as the optional image form does.
         boolean codex = store.codexImages.connected() || !store.openai.connected() || store.openai.usesPlan();
-        JSONObject directPicture;
-        try { directPicture = pictureJson == null ? dev.jun.gyeot.core.Drawing.chatArguments(text, existing == null ? null : existing.optJSONArray("messages"), files, codex)
+        JSONObject asked;
+        try { asked = pictureJson == null ? dev.jun.gyeot.core.Drawing.chatArguments(text, existing == null ? null : existing.optJSONArray("messages"), files, codex)
             : dev.jun.gyeot.core.Drawing.directArguments(pictureJson); }
         catch (Exception e) { store.error(message(e, "그림 요청을 확인해 주세요.")); idle(); return ""; }
         boolean mainScoped = !mainOrigin.isBlank() || (existing != null && !existing.optString("mainOrigin").isBlank());
-        if (schedule != null && directPicture != null) { store.error("예약 작업에서는 그림 생성·편집을 아직 지원하지 않아요. 그림 없이 할 일로 예약해 주세요."); idle(); return ""; }
-        if (mainScoped && directPicture != null) { store.error("메인에서 맡긴 작업의 이미지 생성·편집은 아직 지원하지 않아요. 들퍼레 폴더 경계를 넓히지 않았어요."); idle(); return ""; }
-        if (voiceStart != null && directPicture != null) { store.error("음성으로 맡긴 작업에서는 그림을 그리지 않아요. 그림은 그려 달라고 따로 말해 주세요."); idle(); return ""; }
+        // A picture asked for in a scheduled, a voice-started or a main-chat job is no refusal of the whole task: it runs as a
+        // 작업창 turn. A scheduled or voice-started one keeps the room's own image tool (its AI draws with it when it has one);
+        // a room the main chat made stays within its folder and has none, so it answers in words. The status says which.
+        boolean asText = asked != null && (schedule != null || mainScoped || voiceStart != null);
+        final JSONObject directPicture = asText ? null : asked;
+        if (asText) store.status(mainScoped ? "메인에서 맡긴 작업이라 그림은 그리지 않고 글로 진행해요. 그림은 작업창에서 바로 요청해 주세요."
+            : "그림 요청도 작업창 AI에게 그대로 맡겨요. 그 AI에 그림 도구가 없으면 글로 답해요.");
         if (directPicture == null && requested != null && !requested.isBlank() && !store.ready(requested)) {
             store.error(WorkBook.author(requested) + " 연결이 해제됐어요. 설정에서 연결한 뒤 다시 보내 주세요."); idle(); return "";
         }
@@ -1241,10 +1245,12 @@ public final class AssistantService extends Service {
         String selectedModel = queuedSelection != null ? queuedSelection.optString("model") : selectionSnapshot.optJSONObject("models").optString(engine);
         String selectedEffort = queuedSelection != null ? profile(engine, selectedModel).resolve(queuedSelection.optString("effort")) : profile(engine, selectedModel).resolve(selectionSnapshot.optJSONObject("efforts").optString(engine + ":" + selectedModel));
         if (engine.isEmpty()) { store.error("작업창은 ChatGPT, Claude, Gemini, Grok, NVIDIA NIM 중 하나의 연결이 필요해요. 설정에서 연결해 주세요."); idle(); return ""; }
-        if (directPicture != null && !generations.hasRoom()) { store.error("이미지·영상 요청이 12개 진행·대기 중이에요. 일부가 끝난 뒤 추가해 주세요."); return ""; }
-        boolean parallelPicture = directPicture != null && existing != null && WorkBook.RUNNING.equals(existing.optString("state"));
-        if (parallelPicture && directPicture.optBoolean("edit")) { store.error("현재 이미지가 완성된 뒤 편집할 수 있어요. 새 이미지 생성은 동시에 요청할 수 있어요."); return ""; }
-        if (!queued && directPicture == null && existing != null &&
+        // Only past the pool's large safety ceiling (GenerationPool.WAITING): ordinary use waits its turn, never refused.
+        if (directPicture != null && !generations.hasRoom()) { store.error("이미지·영상 요청이 " + GenerationPool.CEILING + "개 넘게 쌓였어요. 일부가 끝난 뒤 추가해 주세요."); return ""; }
+        // An edit while the room still runs waits behind it, as any added instruction does: it edits the picture once that is done.
+        boolean editLater = !queued && directPicture != null && directPicture.optBoolean("edit") && existing != null && WorkBook.RUNNING.equals(existing.optString("state"));
+        boolean parallelPicture = directPicture != null && !editLater && existing != null && WorkBook.RUNNING.equals(existing.optString("state"));
+        if (!queued && (directPicture == null || editLater) && existing != null &&
                 (WorkBook.RUNNING.equals(existing.optString("state")) || dev.jun.gyeot.core.WorkQueue.size(existing) > 0)) {
             try {
                 store.changeWorks(list -> {
@@ -1260,11 +1266,12 @@ public final class AssistantService extends Service {
                 boolean idleRoom = !WorkBook.RUNNING.equals(existing.optString("state")) && !dev.jun.gyeot.core.WorkCheckpoint.PAUSED.equals(existing.optString("state"))
                     && (held == null || !held.optBoolean("readOnly"));
                 if (idleRoom) { store.status("멈춰 있던 대기 지시부터 순서대로 실행해요."); store.changed(); main.post(() -> nextWork(threadId)); return threadId; }
-                store.status("추가 지시를 저장했어요. 같은 AI의 작업은 현재 처리 뒤 다음 단계에 반영해요.");
+                store.status(editLater ? "지금 하는 일이 끝나면 그림을 이어서 고칠게요." : "추가 지시를 저장했어요. 같은 AI의 작업은 현재 처리 뒤 다음 단계에 반영해요.");
                 store.changed(); return threadId;
             } catch (Exception e) { store.error(message(e, "추가 지시를 보관하지 못했어요.")); return ""; }
         }
-        if (directPicture == null && !works.hasRoom()) { store.error("작업창 요청이 12개 진행·대기 중이에요. 일부가 끝난 뒤 추가해 주세요."); return ""; }
+        // Only past the pool's large safety ceiling (WorkRoomPool.WAITING): ordinary use waits its turn, never refused.
+        if (directPicture == null && !works.hasRoom()) { store.error("작업창 요청이 " + dev.jun.gyeot.core.WorkRoomPool.CEILING + "개 넘게 쌓였어요. 일부가 끝난 뒤 추가해 주세요."); return ""; }
         ScopedModels submittedModels = ScopedModels.frozen(store, selectionSnapshot);
         JSONArray teamProfiles;
         try {
@@ -1358,7 +1365,7 @@ public final class AssistantService extends Service {
         store.changed(); idle();
     }
     private JSONObject startVideo(String imageId, String prompt, int seconds, String resolution, String aspect, String resume, String threadId, boolean inWork) throws Exception {
-        if (!generations.hasRoom()) throw new IllegalStateException("이미지·영상 요청이 12개 진행·대기 중이에요. 일부가 끝난 뒤 추가해 주세요.");
+        if (!generations.hasRoom()) throw new IllegalStateException("이미지·영상 요청이 " + GenerationPool.CEILING + "개 넘게 쌓였어요. 일부가 끝난 뒤 추가해 주세요.");
         JSONObject job;
         if (resume != null && !resume.isBlank()) {
             if (videoRuns.containsKey(resume)) return dev.jun.gyeot.core.VideoJobs.find(store.videos(), resume);
@@ -4517,14 +4524,14 @@ public final class AssistantService extends Service {
         long now = SystemClock.elapsedRealtime();
         VoiceWork.Start same = voiceStarts.already(request);
         if (same != null) return VoiceWork.waiting(same, now);
-        if (dev.jun.gyeot.core.Drawing.chatArguments(request, null, new JSONArray(), true) != null) throw new IllegalArgumentException("그림은 작업창 대신 그림 그리기 도구로 요청해 주세요.");
+        // A picture in it is no refusal: the room's AI draws with its own image tool when it has one (sendWork).
         // Pinned now, as a main-chat delegation pins its journal: the 작업창 default AI and model, and the connection they use.
         JSONObject selection = new ScopedModels(store, "").snapshot();
         String engine = selection.optString("engine");
         if (!store.ready(engine)) throw new IllegalStateException("작업창 기본 AI가 연결되어 있지 않아요. 설정에서 연결해 주세요.");
         String connection = store.workConnectionFingerprint(engine);
         if (connection.isBlank()) throw new IllegalStateException(WorkBook.author(engine) + " 연결을 확인하지 못했어요.");
-        if (!works.hasRoom()) throw new IllegalStateException("작업창 요청이 12개 진행·대기 중이에요. 일부가 끝난 뒤 맡겨 주세요.");
+        if (!works.hasRoom()) throw new IllegalStateException("작업창 요청이 " + dev.jun.gyeot.core.WorkRoomPool.CEILING + "개 넘게 쌓였어요. 일부가 끝난 뒤 맡겨 주세요.");
         // The words the app heard that led to this start; the model's request text never authorizes its automation.
         VoiceWork.Start start = voiceStarts.open(request, title, selection.toString(), engine, connection, now, browserOriginal.recent(browserVoiceInput));
         workQueued++; holdWake(); foreground(); store.changed();
@@ -4797,7 +4804,7 @@ public final class AssistantService extends Service {
         String model = decisions ? dev.jun.gyeot.core.DecisionPhone.MODEL : store.openai.model(), effort = decisions ? "" : store.openai.effectiveReasoningEffort(model), clock = GeminiProtocol.clock(ZonedDateTime.now());
         // Decision's goal is the user's own words, with the voice model's summary of them; the text to type and the app come from its call.
         String phoneGoal = !decisions ? request : (request + (voiceCall == null || voiceCall.optString("request").isBlank() ? "" : "\n(정리: " + voiceCall.optString("request").strip() + ")"));
-        if (phoneGoal.length() > 4000) phoneGoal = phoneGoal.substring(0, 4000);
+        phoneGoal = PhoneAgent.clip(phoneGoal);
         final String task = phoneGoal, typing = voiceCall == null ? "" : voiceCall.optString("text"), app = voiceCall == null ? "" : voiceCall.optString("app").strip();
         if (store.error.startsWith(who + " 폰 조작: ")) store.error = "";
         store.phoneLog(decisions ? "  · Gemini 디시전 " + model + (app.isEmpty() ? "" : " · 앱 " + app) + (typing.isEmpty() ? "" : " · 입력할 글 " + typing.length() + "자")
@@ -4827,6 +4834,8 @@ public final class AssistantService extends Service {
                 // phone_action calls that did not run, those the local gate refused, and the forbidden ones among them.
                 java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger(),
                     blocked = new java.util.concurrent.atomic.AtomicInteger(), forbidden = new java.util.concurrent.atomic.AtomicInteger();
+                // What the gate said of the last step it refused (what, in which app, why): told with the result.
+                String[] lastRefusal = {""};
                 String answer = agent.run(task,
                     input -> {
                         if (firstReply.getAndSet(false) && initial != null) {
@@ -4858,7 +4867,7 @@ public final class AssistantService extends Service {
                             if (action && value.optBoolean("ok")) latency.markFirstActionAccepted();
                             if ("phone_action".equals(name) && !value.optBoolean("ok")) refused.incrementAndGet();
                             if (dev.jun.gyeot.core.AutomationGate.refused(value)) {
-                                blocked.incrementAndGet();
+                                blocked.incrementAndGet(); lastRefusal[0] = value.optString("error");
                                 if (dev.jun.gyeot.core.AutomationGate.FORBIDDEN.equals(value.optString("error_code"))) forbidden.incrementAndGet();
                             }
                             store.phoneLog("  ← " + who + " " + dev.jun.gyeot.core.VoiceToolLog.reply(name, value, -1, null).substring(2));
@@ -4872,10 +4881,10 @@ public final class AssistantService extends Service {
                         dev.jun.gyeot.core.AutomationGate.phoneCompletion(goal, answerText, observed, actions);
                     });
                 // The user's own goal was a step this app never does, so the task is not done.
-                if (forbidden.get() > 0 && dev.jun.gyeot.core.AutomationGate.requestsForbidden(userWords))
+                if (forbidden.get() > 0 && dev.jun.gyeot.core.AutomationGate.requestsForbiddenStep(userWords))
                     throw new IllegalStateException(dev.jun.gyeot.core.AutomationGate.FORBIDDEN_MESSAGE);
                 // A refused or failed phone_action did not (certainly) run; the answer says so.
-                if (refused.get() > 0) answer = answer + "\n" + PhoneTools.NOT_RUN;
+                if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
                 result = obj("ok", true, "provider", decisions ? "gemini_decision" : PhoneTools.CHATGPT, "result", answer);
                 store.phoneLog("✓ " + who + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
             } catch (Exception error) {

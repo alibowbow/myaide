@@ -6,7 +6,8 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /** Persisted instructions: steer the active provider at a boundary, or remain queued for a later run. */
 public final class WorkQueue {
-    public static final int LIMIT = 8;
+    /** Only a memory ceiling, far past ordinary use: instructions sent while a room runs wait their turn (it was 8: the ninth was refused). */
+    public static final int LIMIT = 200;
     private WorkQueue() {}
     public static int size(JSONObject thread) {
         JSONArray queue = thread == null ? null : thread.optJSONArray("pendingInstructions");
@@ -21,7 +22,7 @@ public final class WorkQueue {
         if (clean.length() > WorkBook.TEXT_LIMIT) throw new IllegalArgumentException("추가 지시가 너무 길어요.");
         JSONArray files = WorkBook.attachments(rawFiles);
         if (clean.isEmpty() && files.length() == 0) throw new IllegalArgumentException("보낼 내용을 적어 주세요.");
-        if (size(thread) >= LIMIT) throw new IllegalStateException("대기 지시가 8개예요. 일부가 끝난 뒤 보내 주세요.");
+        if (size(thread) >= LIMIT) throw new IllegalStateException("대기 지시가 " + LIMIT + "개 넘게 쌓였어요. 일부가 끝난 뒤 보내 주세요.");
         JSONArray queue = thread.optJSONArray("pendingInstructions");
         if (queue == null) { queue = new JSONArray(); put(thread, "pendingInstructions", queue); }
         queue.put(obj("text", clean, "attachments", files, "engine", WorkBook.engine(engine), "at", now));

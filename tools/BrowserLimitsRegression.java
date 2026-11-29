@@ -61,7 +61,128 @@ final class BrowserLimitsRegression {
         folders();
         work();
         voice();
+        phoneSteps();
+        phoneSizes();
+        handedOff();
         System.out.println("Browser limits regression checks passed: " + checked);
+    }
+
+    // ── 폰 조작 (PhoneAgent, PhoneProgress): no 32-step or 6-minute stop; a job going round in place stops and says where ──
+
+    private static JSONObject phoneScreen(String id, String... texts) {
+        JSONArray elements = new JSONArray();
+        for (int i = 0; i < texts.length; i++) elements.put(new JSONObject().put("id", "e" + i).put("role", "button").put("flags", "click").put("text", texts[i]));
+        return new JSONObject().put("ok", true).put("snapshot_id", id).put("app", "com.example.notes").put("app_label", "메모장").put("elements", elements);
+    }
+    /** A phone model that calls one phone_action per turn (made by step from the turn number) until finish, then reports. */
+    private static PhoneAgent.Model phoneModel(int finish, java.util.function.IntFunction<JSONObject> step) {
+        int[] turn = {0};
+        return input -> {
+            int n = turn[0]++;
+            if (n >= finish) return new PhoneAgent.Reply(new JSONArray(), "다 했어요.");
+            return new PhoneAgent.Reply(new JSONArray().put(new JSONObject().put("type", "function_call").put("call_id", "c" + n).put("name", "phone_action")
+                .put("arguments", step.apply(n).toString())), "");
+        };
+    }
+    private static String run(PhoneAgent.Model model, PhoneAgent.Tools tools, String request, JSONArray seen) throws Exception {
+        PhoneAgent.Model watched = input -> { if (seen != null) { seen.clear(); for (int i = 0; i < input.length(); i++) seen.put(input.get(i)); } return model.respond(input); };
+        return new PhoneAgent().run(request, watched, tools, () -> {}, false);
+    }
+
+    private static void phoneSteps() throws Exception {
+        // 300 steps, each opening a screen not seen before (a long list read item by item): far past the old 32, never stopped.
+        int[] screens = {0};
+        PhoneAgent.Tools fresh = (name, args) -> new JSONObject().put("ok", true).put("screen_after", phoneScreen("s" + ++screens[0], "항목 " + screens[0], "다음"));
+        same("다 했어요.", run(phoneModel(300, n -> new JSONObject().put("action", "tap").put("element", "e1")), fresh, "메모 300개를 하나씩 열어 제목을 적어 줘", null), "300 steps on new screens run to the end");
+        same(300, screens[0], "every step ran");
+
+        // A feed scrolled forever: a new screen every step, but scrolls reach no new place. It stops at the checkpoint and says why.
+        int[] scrolled = {0};
+        PhoneAgent.Tools feed = (name, args) -> new JSONObject().put("ok", true).put("screen_after", phoneScreen("f" + ++scrolled[0], "글 " + scrolled[0]));
+        try { run(phoneModel(10_000, n -> new JSONObject().put("action", "scroll_down")), feed, "피드 끝까지 봐 줘", null); check(false, "an endless scroll stops"); }
+        catch (IllegalStateException stopped) {
+            same(PhoneProgress.CHECKPOINT, scrolled[0], "at the first checkpoint, not before and not never");
+            check(stopped.getMessage().contains("메모장") && stopped.getMessage().contains(PhoneProgress.CHECKPOINT + "단계 동안 새 화면으로 가지 않았고"), "says where and why: " + stopped.getMessage());
+        }
+
+        // The same tap on a screen that never changes: told once to change course, then stopped with where and why.
+        JSONObject still = phoneScreen("x", "다음");
+        PhoneAgent.Tools stuck = (name, args) -> new JSONObject().put("ok", true).put("screen_after", still);
+        JSONArray seen = new JSONArray();
+        try { run(phoneModel(1000, n -> new JSONObject().put("action", "tap").put("element", "e" + (n % 2))), stuck, "다음 눌러서 끝까지 가 줘", seen); check(false, "a circle stops"); }
+        catch (IllegalStateException stopped) {
+            check(stopped.getMessage().contains("메모장") && stopped.getMessage().contains("화면이"), "the stop says where and that nothing changed: " + stopped.getMessage());
+            check(seen.toString().contains("Progress check by the app"), "the model was told to change course first");
+            check(seen.length() < 80, "and it stopped soon after: " + seen.length() + " input items");
+        }
+        // Failure after failure (the gate refusing a payment button again and again) stops too, saying so.
+        PhoneAgent.Tools refusing = (name, args) -> new JSONObject().put("ok", false).put("action_executed", false).put("execution_status", "not_dispatched").put("error", "결제 버튼");
+        try { run(phoneModel(1000, n -> new JSONObject().put("action", "tap").put("element", "e" + n)), refusing, "주문해 줘", null); check(false, "failures stop"); }
+        catch (IllegalStateException stopped) { check(stopped.getMessage().contains("연달아 실행되지 않았어요"), "says the steps did not run: " + stopped.getMessage()); }
+
+        // Reads only look: a few in a row are a nudge, never a stop.
+        PhoneProgress reads = new PhoneProgress();
+        boolean stoppedByReads = false;
+        for (int n = 0; n < 40; n++) stoppedByReads |= reads.read(still) == PhoneProgress.Verdict.STOP;
+        check(!stoppedByReads, "reads are never stopped by the circle guards");
+
+        // A long job's older screens shrink instead of the job stopping for its size.
+        JSONArray input = new JSONArray().put(new JSONObject().put("role", "user").put("content", "x"));
+        for (int n = 0; n < 40; n++) {
+            input.put(new JSONObject().put("type", "function_call").put("call_id", "c" + n).put("name", "phone_action").put("arguments", "{}"));
+            input.put(new JSONObject().put("type", "function_call_output").put("call_id", "c" + n).put("output", new JSONObject().put("ok", true).put("screen_after", phoneScreen("s" + n, "가".repeat(20_000))).toString()));
+        }
+        check(PhoneVisualEvidence.textSize(input) > PhoneAgent.MAX_CONTEXT, "the test input is over budget");
+        PhoneAgent.compact(input, PhoneAgent.MAX_CONTEXT);
+        check(PhoneVisualEvidence.textSize(input) <= PhoneAgent.MAX_CONTEXT, "compacted within budget: " + PhoneVisualEvidence.textSize(input));
+        same(81, input.length(), "every call keeps its output");
+        check(input.getJSONObject(80).getString("output").contains("가".repeat(20_000)), "the newest screen is kept whole");
+        check(input.getJSONObject(2).getString("output").contains("trimmed"), "an old one is shrunk");
+    }
+
+    private static void phoneSizes() throws Exception {
+        // A long request is cut, never refused (was "폰 조작 요청을 4,000자 이내로…").
+        String asked = "다".repeat(6000);
+        JSONArray seen = new JSONArray();
+        same("다 했어요.", run(phoneModel(0, n -> new JSONObject()), (name, args) -> new JSONObject().put("ok", true), asked, seen), "a 6,000-character phone request runs");
+        check(seen.toString().contains(asked), "and the model gets all of it");
+        run(phoneModel(0, n -> new JSONObject()), (name, args) -> new JSONObject().put("ok", true), "다".repeat(PhoneAgent.MAX_REQUEST + 50), seen);
+        check(!seen.toString().contains("다".repeat(PhoneAgent.MAX_REQUEST + 1)), "past MAX_REQUEST it is cut");
+        same(PhoneAgent.MAX_REQUEST, PhoneAgent.clip("가".repeat(PhoneAgent.MAX_REQUEST + 9)).length(), "clip cuts to MAX_REQUEST");
+        // The completion check reads a long goal and report in part, never failing a job after the work was done.
+        try { AutomationGate.phoneCompletion("가".repeat(5000), "못 했어요. " + "나".repeat(5000), new JSONObject().put("ok", true), 1); checked++; }
+        catch (IllegalStateException tooLong) { check(false, "a 5,000-character goal or report no longer fails the job: " + tooLong.getMessage()); }
+        try { AutomationGate.phoneCompletion("메모 앱에서 " + "가".repeat(5000), "메모를 저장했어요." + "나".repeat(5000), new JSONObject().put("ok", true), 1); check(false, "pending"); }
+        catch (PhoneAgent.CompletionPending pending) { checked++; }
+        catch (IllegalStateException tooLong) { check(false, "a long report is checked on the screen, not refused: " + tooLong.getMessage()); }
+        // The voice assistant's spoken phone instruction is taken whole.
+        VoiceBrowserRequest words = new VoiceBrowserRequest();
+        words.finalized(3, "카".repeat(5000));
+        same(5000, words.phoneInstruction(3).length(), "a 5,000-character spoken phone instruction");
+        // A finish report longer than 4,000 characters is a report, not a broken plan.
+        same("가".repeat(5000), PhonePlans.reply(new JSONObject().put("tool", "finish").put("args", new JSONObject()).put("message", "가".repeat(5000)).toString(), null).text, "a long finish report");
+    }
+
+    // ── Handed-off work: queues wait instead of refusing; a picture word does not refuse a text task ──
+    private static void handedOff() throws Exception {
+        JSONObject room = new JSONObject().put("id", "w1");
+        for (int i = 0; i < 40; i++) WorkQueue.add(room, "지시 " + i, new JSONArray(), WorkBook.CHATGPT, AT + i);
+        same(40, WorkQueue.size(room), "40 instructions wait their turn (was 8)");
+        TaskBook tasks = new TaskBook();
+        for (int i = 0; i < 30; i++) tasks.enqueue("조사 " + i);
+        same(30, tasks.pendingCount(), "30 tasks wait (was 12)");
+        JSONObject longTask = tasks.enqueue("라".repeat(20_000));
+        same(20_000, longTask.getString("request").length(), "a 20,000-character task is taken (was refused past 12,000)");
+        same(TaskBook.REQUEST, tasks.enqueue("마".repeat(TaskBook.REQUEST + 10)).getString("request").length(), "past REQUEST it is cut, not refused");
+        check(WorkRoomPool.CEILING >= 100 && GenerationPool.CEILING >= 100, "work rooms and pictures wait far past twelve");
+        check(new WorkRoomPool().hasRoom() && new GenerationPool().hasRoom(), "with room");
+        // "이 사진 속 표 내용 고쳐서 넣어 줘" with a photo is a text task about the photo, not a picture edit.
+        JSONArray photo = new JSONArray().put(new JSONObject().put("id", "a1").put("kind", WorkBook.IMAGE).put("name", "표.jpg"));
+        same(null, Drawing.chatArguments("이 사진 속 표 내용 고쳐서 넣어 줘", new JSONArray(), photo, true), "a table in a photo edited as text");
+        same(null, Drawing.chatArguments("사진에 있는 글 오타 고쳐서 정리해 줘", new JSONArray(), photo, true), "a photo's text corrected");
+        JSONObject brighter = Drawing.chatArguments("이 사진 배경 밝게 바꿔 줘", new JSONArray(), photo, true);
+        check(brighter != null && brighter.optBoolean("edit"), "the photo's look changed is still a picture edit: " + brighter);
+        check(Drawing.chatArguments("고양이 그림 그려 줘", new JSONArray(), new JSONArray(), true) != null, "a drawing is still a drawing");
     }
 
     /** One scroll on a feed whose screen changes every time (a new page key) while the address stays the same. */

@@ -47,8 +47,8 @@ public final class VoiceBrowserRequest {
     public String phoneInstruction(long input) {
         String raw = original(input);
         if (raw.isBlank()) throw new IllegalStateException("확정된 사용자 음성 지시가 없어요. 다시 말씀해 주세요.");
-        if (raw.length() > 4000) throw new IllegalArgumentException("폰 조작 지시는 4,000자 이내로 말씀해 주세요.");
-        return raw;
+        // A long instruction is taken as far as the phone agent reads (PhoneAgent.clip), never refused for its length.
+        return PhoneAgent.clip(raw);
     }
     public String instruction(long input, String modelRequest, String tab) {
         String raw = original(input);

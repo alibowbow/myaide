@@ -425,8 +425,9 @@ if __name__ == '__main__':
     core = ROOT / 'app/src/main/java/dev/jun/gyeot/core'
     security = BUILD / 'security-checks'
     security.mkdir(parents=True, exist_ok=True)
-    javac(['-encoding', 'UTF-8', '-d', security, core / 'PhoneRisk.java', core / 'SecurityLink.java', ROOT / 'tools/SecurityRegression.java'])
-    run(['java', '-ea', '-cp', security, 'dev.jun.gyeot.core.SecurityRegression'])
+    # Also the phone's banking-app list (AutomationGate.bankingApp), so it compiles against the app's sources.
+    javac(['-encoding', 'UTF-8', '-d', security, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', core / 'PhoneRisk.java', core / 'SecurityLink.java', ROOT / 'tools/SecurityRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (security, jars[-1]))), 'dev.jun.gyeot.core.SecurityRegression'])
     trading = BUILD / 'tradingview-checks'
     trading.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', trading, core / 'TradingViewLink.java', ROOT / 'tools/TradingViewRegression.java'])

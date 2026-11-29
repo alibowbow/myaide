@@ -28,7 +28,57 @@ final class BrowserSafetyRegression {
         banks();
         workFences();
         stopMessage();
+        phone();
         System.out.println("Browser safety regression checks passed: " + checked);
+    }
+
+    // ── The phone and 퍼레's hands: the same essential guards, a deletion the user asked for goes ahead ──
+
+    private static JSONObject tap(String app, String appLabel, String label) {
+        return new JSONObject().put("tool", "phone_action").put("action", "tap").put("snapshot_matches", true)
+            .put("current", new JSONObject().put("observed", true).put("app", app).put("app_label", appLabel))
+            .put("target", new JSONObject().put("label", label).put("role", "button").put("flags", "click"));
+    }
+    private static JSONObject menuRow(String app, String... parts) {
+        JSONObject tap = tap(app, "메시지", parts[0]);
+        tap.getJSONObject("target").put("list_item", true).put("parts", new JSONArray(java.util.List.of(parts))).put("label", String.join(" ", parts));
+        return tap;
+    }
+    private static boolean phoneRuns(JSONObject step, String words) { return AutomationGate.phoneVerdict(step, words, true).allowed(); }
+
+    private static void phone() {
+        String sms = "com.samsung.android.messaging", gallery = "com.sec.android.gallery3d", youtube = "com.google.android.youtube", settings = "com.android.settings";
+        // The deletions the user asked for: the delete button, the trash, a menu row, the dialog's confirm (was refused on the phone).
+        check(phoneRuns(tap(sms, "메시지", "삭제"), "스팸 문자 지워 줘"), "스팸 문자 지워 줘: the delete button");
+        check(phoneRuns(tap(gallery, "갤러리", "휴지통으로 이동"), "이 사진 삭제해 줘"), "이 사진 삭제해 줘: move to the trash");
+        check(phoneRuns(tap(youtube, "YouTube", "삭제"), "유튜브 내 댓글 삭제해 줘"), "유튜브 내 댓글 삭제해 줘: the comment's delete");
+        check(phoneRuns(menuRow(sms, "대화 삭제"), "스팸 문자 지워 줘"), "a menu row that only deletes");
+        check(phoneRuns(tap(gallery, "Gallery", "Delete"), "delete this photo"), "in English too");
+        check(AutomationGate.phone(tap(sms, "메시지", "삭제"), "스팸 문자 지워 줘") == AutomationGate.Tier.CONSEQUENTIAL, "a consequential step, not a routine one");
+        check(phoneRuns(tap("com.coupang.mobile", "쿠팡", "필터 초기화"), "필터 초기화해 줘"), "필터 초기화 is no wipe");
+        // A deletion nobody asked for, everything at once, an account, an app's data, a reset: still refused.
+        check(!phoneRuns(tap(sms, "메시지", "삭제"), "스팸 문자 읽어 줘"), "a read is no deletion");
+        check(!phoneRuns(tap(sms, "메시지", "삭제"), "엄마한테 답장해 줘"), "nor a reply");
+        for (String label : new String[]{"모두 삭제", "전체 삭제", "계정 삭제", "휴지통 비우기", "초기화", "데이터 삭제", "저장공간 비우기", "Delete all", "Erase all data (factory reset)"})
+            check(!phoneRuns(tap(settings, "설정", label), "스팸 문자 지워 줘"), "never, even with a deletion asked: " + label);
+        check(!phoneRuns(menuRow(sms, "대화 삭제", "₩3,000"), "스팸 문자 지워 줘"), "a row that also shows a price");
+        // Money and banking apps: never, whatever was said.
+        check(!phoneRuns(tap("com.coupang.mobile", "쿠팡", "결제하기"), "쿠팡에서 결제해 줘"), "a payment");
+        check(!phoneRuns(tap("com.kbstar.kbbank", "KB스타뱅킹", "삭제"), "알림 지워 줘"), "a bank app's delete");
+        JSONObject bankNotice = tap("com.android.systemui", "System UI", "삭제");
+        bankNotice.getJSONObject("target").put("system_ui", "notification").put("notification_app", "KB스타뱅킹");
+        check(!phoneRuns(bankNotice, "알림 지워 줘"), "a bank app's notification");
+        // The refusal says what and where.
+        String why = AutomationGate.phoneVerdict(tap(settings, "설정", "모두 삭제"), "스팸 문자 지워 줘", true).message();
+        check(why.contains("모두 삭제") && why.contains("설정") && why.contains("지울 것을 말해"), "says what, where and the way through: " + why);
+        String pay = AutomationGate.phoneVerdict(tap("com.coupang.mobile", "쿠팡", "결제하기"), "쿠팡에서 결제해 줘", true).message();
+        check(pay.contains("결제하기") && pay.contains("쿠팡") && pay.contains("직접"), "a payment refusal names the button and the app: " + pay);
+        // 퍼레's and the alarms' words: a deletion asked for is taken, money, an account or a wipe is not.
+        for (String asked : new String[]{"스팸 문자 지워 줘", "이 사진 삭제해 줘", "유튜브 내 댓글 삭제해 줘", "필터 초기화해 줘", "검색 기록 지워 줘", "delete this photo", "결제 내역 보여 줘"})
+            check(!AutomationGate.requestsForbiddenStep(asked), "taken: " + asked);
+        for (String asked : new String[]{"쿠팡에서 결제해 줘", "엄마한테 10만원 송금해 줘", "교통카드 충전해 줘", "카톡 탈퇴해 줘", "구글 계정 삭제해 줘", "사진 전체 삭제해 줘", "문자 모두 지워 줘",
+                "모든 사진 지워 줘", "공장 초기화해 줘", "폰 초기화해 줘", "휴지통 비워 줘", "delete all my photos", "factory reset the phone", "넷플릭스 해지해 줘"})
+            check(AutomationGate.requestsForbiddenStep(asked), "refused: " + asked);
     }
 
     private static JSONObject page(String url, JSONObject... elements) {

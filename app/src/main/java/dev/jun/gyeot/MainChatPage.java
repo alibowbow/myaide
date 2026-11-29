@@ -1069,7 +1069,7 @@ final class MainChatPage implements AutoCloseable {
     }
     private void confirmJob(long source, String request) {
         if (!historyReady()) return; EditText edit = field(request);
-        dialog().setTitle("작업창에 맡기기").setMessage("아래 요청과 메인 모델 선택만 새 작업창에 전달해요. 전체 대화·기억·프로필 사진·기존 첨부는 보내지 않아요. 필요한 조건은 요청에 적어 주세요. 파일 내용 읽기·쓰기는 지정한 들퍼레 안으로 제한돼요. 메인에서 이미지 생성·편집을 맡기는 기능은 아직 지원하지 않아요.").setView(edit).setNegativeButton("취소", null).setPositiveButton("작업 보내기", (d,w) -> {
+        dialog().setTitle("작업창에 맡기기").setMessage("아래 요청과 메인 모델 선택만 새 작업창에 전달해요. 전체 대화·기억·프로필 사진·기존 첨부는 보내지 않아요. 필요한 조건은 요청에 적어 주세요. 파일 내용 읽기·쓰기는 지정한 들퍼레 안으로 제한돼요. 그림을 그려 달라는 요청은 그림 없이 글로 진행해요.").setView(edit).setNegativeButton("취소", null).setPositiveButton("작업 보내기", (d,w) -> {
             try { store.mainAssistant.delegate(source, edit.getText().toString()); latest(); } catch (Exception e) { error(e); }
         }).show();
     }

@@ -34,6 +34,38 @@ public final class SecurityRegression {
         check(PhoneRisk.assess(external).level()==PhoneRisk.Level.DANGER, "external installation with enabled accessibility");
         var device = new PhoneRisk.Device(true,"",0,false,false,false,-1,"");
         check(PhoneRisk.device(device).stream().anyMatch(f->f.level()==PhoneRisk.Level.INFO && f.action().contains("DEVELOPMENT_SETTINGS")), "ADB unavailable");
+        bankingApps();
+        links();
         System.out.println("Phone security regression checks passed");
+    }
+
+    /**
+     * Banking, card, securities, pay and crypto apps by their own packages and names (AutomationGate.bankingApp), never a word
+     * inside one: "securit" hit Samsung's security apps, "kyobo" 교보문고, "토스" 토스트, "키움" child-care apps, "카드$" flash-card
+     * and photo-card apps, any package with "pay" in it a payroll or a paywall reader.
+     */
+    private static void bankingApps() {
+        for (String app : new String[]{"com.kbstar.kbbank", "com.kbstar.liivbank", "viva.republica.toss", "com.kakaobank.channel", "com.shinhan.sbanking", "com.wooribank.smart.npib",
+                "nh.smart.banking", "com.ibk.neobanking", "com.kbankwith.smartbank", "com.dunamu.exchange.upbit", "com.btckorea.bithumb", "com.kiwoom.heromts", "com.miraeasset.trade",
+                "com.samsungpop.android.mpop", "com.kakaopay.app", "com.naverfin.payapp", "com.shcard.smartpay", "com.hyundaicard.appcard", "kr.co.samsungcard.mpocket",
+                "com.samsung.android.spay", "com.google.android.apps.walletnfcrel", "com.paypal.android.p2pmobile", "com.binance.dev", "com.coinbase.android",
+                "KB국민은행", "국민은행 앱", "KB스타뱅킹", "토스", "토스뱅크", "카카오뱅크", "케이뱅크", "신한 SOL뱅크", "우리WON뱅킹", "하나원큐", "NH스마트뱅킹", "i-ONE Bank", "MG더뱅킹",
+                "SBI저축은행", "키움증권", "영웅문S#", "한국투자증권", "하나증권", "업비트", "빗썸", "카카오페이", "네이버페이", "삼성 월렛", "Samsung Wallet", "Google Wallet", "페이북",
+                "신한카드", "현대카드", "PayPal", "Coinbase"})
+            check(AutomationGate.bankingApp(app), "a money app: " + app);
+        for (String app : new String[]{"com.samsung.android.securitylogagent", "com.samsung.knox.securefolder", "com.sec.android.app.securitysettings", "kr.co.kyobobook.mobile",
+                "com.example.flashcard", "kr.example.photocard", "com.example.repaymentcalc", "com.example.paywallreader", "com.example.replay", "com.kakao.talk",
+                "교보문고", "토스트", "토스트 굽기", "아이키움", "키움센터", "포토카드", "플래시카드", "Anki 플래시카드", "보안 폴더", "Secure Folder", "삼성 보안", "은행나무 도감", "카카오톡",
+                "쿠팡", "배민"})
+            check(!AutomationGate.bankingApp(app), "no money app: " + app);
+    }
+
+    /** 퍼레's open_url and a page's: http opens like https (the AI browser opens both); a look-alike or an installer link does not. */
+    private static void links() {
+        check(SecurityLink.openRefusal("http://example.net/notice").isEmpty(), "an http page opens");
+        check(SecurityLink.openRefusal("https://www.naver.com/").isEmpty(), "an https page opens");
+        check(SecurityLink.openRefusal("https://upbit.com.offer.example/").contains("사칭"), "a look-alike is refused, saying so");
+        check(SecurityLink.openRefusal("https://upbit.com@offer.example/").contains("사칭"), "a hidden destination is refused");
+        check(SecurityLink.openRefusal("https://example.org/app.apk").contains("설치 파일"), "an installer link is refused");
     }
 }
