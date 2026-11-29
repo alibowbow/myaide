@@ -60,6 +60,17 @@ public class BrowserMenuTests {
         assertTrue("the browser opened inside the app", LauncherActivity.theApp(a, main, browser));
     }
 
+    /**
+     * Who takes a browser task over when its AI reaches a limit (준: "저절로 넘겨받는 작업은 무료나 구독우선으로", "Nim Gpt grok
+     * 안티그래비티": a task handed over had run on the Claude API key, about 15 dollars of Sonnet in a day): NIM, GPT, Grok,
+     * Antigravity; never the Claude API key or Gemini, which decide only when the user chooses them.
+     */
+    @Test public void aTaskIsTakenOverByFreeAndSubscriptionAIsOnly() {
+        assertArrayEquals(new String[]{"nim", "gpt", "grok", "antigravity"}, BrowserAgent.FALLBACK);
+        assertFalse(java.util.Arrays.asList(BrowserAgent.FALLBACK).contains("claude"));
+        assertFalse(java.util.Arrays.asList(BrowserAgent.FALLBACK).contains("gemini"));
+    }
+
     @Test public void theSlideHandsOverWithoutThePhonesOwnTransition() {
         Activity a = Robolectric.buildActivity(Activity.class).setup().get();
         Intent seamless = BrowserActivity.homeIntent(a, true), plain = BrowserActivity.homeIntent(a, false);

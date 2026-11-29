@@ -331,6 +331,8 @@ final class BrowserAgent {
                         checkAttempt(attempt);
                     }, attempt.network); spent[0] = r.usage; yield r.text; }
                     case "gemini" -> { var r = GeminiWorkClient.complete(store.gemini.connected() ? store.gemini.key() : store.secrets.get(), model, web -> plannerPrompt(), input, false, stepEffort, () -> checkAttempt(attempt), attempt.network); spent[0] = r.usage; yield r.text; }
+                    // Antigravity (the user's subscription, agy on this phone): the step decided from the page's words.
+                    case "antigravity" -> { String r = AntigravityCli.ask(engine.context, model, plannerPrompt(), input, 180_000, attempt.network); checkAttempt(attempt); spent[0] = dev.jun.gyeot.core.Usage.UNKNOWN; yield r; }
                     default -> throw new IllegalStateException("선택한 두뇌를 사용할 수 없어요.");
                 };
                 UsageLedger.count(store, UsageLedger.BROWSER, dev.jun.gyeot.core.WorkBook.engine(decided), decidedModel, spent[0]);
@@ -1150,13 +1152,16 @@ final class BrowserAgent {
     }
     /**
      * The AIs a browser task may go on with, in order, when the one deciding reached its limit or its server keeps failing:
-     * GPT (the ChatGPT plan), Grok, NIM, then Claude. Gemini is not among them (the user's choice: its free key is busy and
-     * kept for other work); it decides only when the user chose it.
+     * NIM (free), GPT (the ChatGPT plan), Grok, Antigravity (준: "저절로 넘겨받는 작업은 무료나 구독우선으로", "Nim Gpt grok
+     * 안티그래비티": a task handed over from GPT had run on the Claude API key, about 15 dollars of Sonnet in a day). Claude's
+     * API key and Gemini are not among them: each decides only when the user chose it. A paid key among these (Grok on an API
+     * key) goes after the free and subscription ones (SpareQuotas.browser).
      */
-    static final String[] FALLBACK = {"gpt", "grok", "nim", "claude"};
+    static final String[] FALLBACK = {"nim", "gpt", "grok", "antigravity"};
     /**
      * Goes on with the next connected AI that has not reached its limit in this task, in order (FALLBACK as SpareQuotas.browser
-     * put it: one that reported itself nearly spent goes last, a paid key keeps its place); false when there is none.
+     * put it: free tiers and subscriptions first, one that reported itself nearly spent after the others, paid keys last); false
+     * when there is none.
      */
     private boolean switchBrain(java.util.List<String> order) {
         limited.add(brain);
@@ -1181,6 +1186,7 @@ final class BrowserAgent {
             case "grok" -> store.grok.connectionEpoch();
             case "nim" -> Long.toString(store.nim.generation());
             case "claude" -> engine.context.getSharedPreferences("secret", 0).getString("claude", "");
+            case "antigravity" -> store.antigravity.connected() + ":" + store.antigravity.model();
             case "gemini" -> {
                 String own = engine.context.getSharedPreferences("secret", 0).getString("geminiWork", "");
                 yield own.isBlank() ? engine.context.getSharedPreferences("secret", 0).getString("gemini", "") : own;

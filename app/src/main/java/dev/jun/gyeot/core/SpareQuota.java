@@ -192,17 +192,17 @@ public final class SpareQuota {
     public static final double LOW = 0.1, PLENTY = 0.5;
     /**
      * The hand-over order (BrowserAgent.FALLBACK) with what each one reported left (shares: its tightest window's share, absent
-     * when it reported nothing): among those not paid, one with plenty or no report keeps its place first, one with some left
-     * next, one nearly spent last; each group in the chain's own order. A paid one keeps its place, so nothing here makes a paid
-     * key answer sooner.
+     * when it reported nothing): the free tiers and subscriptions first (준: "저절로 넘겨받는 작업은 무료나 구독우선으로": a task
+     * handed over from GPT ran on the Claude API key, about 15 dollars of Sonnet in a day), one with plenty or no report first,
+     * one with some left next, one nearly spent last; then the paid keys (money per request), last of all. Each group in the
+     * chain's own order.
      */
     public static List<String> order(List<String> chain, Map<String, Double> shares, Collection<String> paid) {
-        List<String> free = new ArrayList<>();
-        for (String c : chain) if (paid == null || !paid.contains(c)) free.add(c);
+        List<String> free = new ArrayList<>(), costs = new ArrayList<>();
+        for (String c : chain) (paid != null && paid.contains(c) ? costs : free).add(c);
         // List.sort is stable: each group keeps the chain's order.
         free.sort(Comparator.comparingInt(c -> group(shares == null ? null : shares.get(c))));
-        List<String> out = new ArrayList<>(); int next = 0;
-        for (String c : chain) out.add(paid != null && paid.contains(c) ? c : free.get(next++));
+        List<String> out = new ArrayList<>(free); out.addAll(costs);
         return out;
     }
     private static int group(Double share) { return share == null || share >= PLENTY ? 0 : share >= LOW ? 1 : 2; }

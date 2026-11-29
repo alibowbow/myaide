@@ -71,8 +71,8 @@ final class SpareQuotas {
 
     /**
      * The browser's next AIs (BrowserAgent.FALLBACK: gpt, grok, nim, claude) in the order to try them: a subscription or free
-     * tier whose tightest window it last reported nearly spent goes after the others (core/SpareQuota.order); a paid key keeps
-     * its place. Off the main thread.
+     * tier whose tightest window it last reported nearly spent goes after the others, and a paid key (money per request) after all
+     * of them (core/SpareQuota.order). Off the main thread.
      */
     static List<String> browser(AppStore store, String[] chain) {
         List<String> order = new ArrayList<>(List.of(chain));

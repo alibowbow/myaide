@@ -222,14 +222,15 @@ final class SpareQuotaRegression {
         same(GeminiQuota.resetAt(reset + 1) - SpareQuota.WINDOW, SpareQuota.windowStart(reset - 5 * MINUTE), "its last minutes: tomorrow's");
     }
 
-    // ── the browser's next AI: one that reported itself nearly spent goes after the others; a paid key keeps its place ──
+    // ── the browser's next AI: free tiers and subscriptions first (one nearly spent after the others), paid keys last ──
     static void order() {
         List<String> chain = List.of("gpt", "grok", "nim", "claude"); Set<String> paid = Set.of("claude");
         same(chain, SpareQuota.order(chain, Map.of(), paid), "nothing reported: as it was");
         same(List.of("grok", "nim", "gpt", "claude"), SpareQuota.order(chain, Map.of("gpt", 0.05), paid), "GPT's 5시간 nearly spent: after the others");
         same(List.of("grok", "nim", "gpt", "claude"), SpareQuota.order(chain, Map.of("gpt", 0.3, "grok", 0.9), paid), "some left after plenty");
         same(chain, SpareQuota.order(chain, Map.of("gpt", 0.6, "grok", 0.95), paid), "both plenty: the order kept");
-        same(List.of("gpt", "nim", "grok", "claude"), SpareQuota.order(chain, Map.of("grok", 0.02), Set.of("gpt", "claude")), "ChatGPT on a paid key keeps its place");
+        same(List.of("nim", "grok", "gpt", "claude"), SpareQuota.order(chain, Map.of("grok", 0.02), Set.of("gpt", "claude")), "paid keys after every free tier and subscription, even one nearly spent");
+        same(List.of("gpt", "nim", "grok", "claude"), SpareQuota.order(List.of("grok", "gpt", "claude", "nim"), Map.of(), Set.of("grok", "claude")), "준: 무료나 구독 우선: the paid ones (Grok and Claude keys) last, in the chain's order");
         same(List.of("grok", "gpt", "nim", "claude"), SpareQuota.order(chain, Map.of("gpt", 0.2, "nim", 0.01), paid), "each group in the chain's order");
     }
 

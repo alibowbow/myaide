@@ -13,13 +13,14 @@ final class BrowserModels {
         return switch (brain) {
             case "gpt" -> store.openai.models(); case "claude" -> store.claude.models();
             case "gemini" -> store.gemini.models(); case "grok" -> store.grok.models(); case "nim" -> store.nim.models();
+            case "antigravity" -> store.antigravity.models();
             default -> liveModels();
         };
     }
     String model(String brain) {
         String fallback = switch (brain) {
             case "gpt" -> store.openai.model(); case "claude" -> store.claude.model(); case "gemini" -> store.gemini.model();
-            case "grok" -> store.grok.model(); case "nim" -> store.nim.model(); default -> store.liveModel();
+            case "grok" -> store.grok.model(); case "nim" -> store.nim.model(); case "antigravity" -> store.antigravity.model(); default -> store.liveModel();
         };
         // A replaced model saved here is read as its successor (core/ModelIds); brain names match WorkBook's engines.
         String selected = ModelIds.current(brain, store.settings.getString("browserModel." + brain, ""));
@@ -37,6 +38,7 @@ final class BrowserModels {
         return switch (brain) {
             case "gpt" -> store.openai.reasoningProfile(model); case "claude" -> store.claude.profile(model);
             case "gemini" -> store.gemini.profile(model); case "grok" -> store.grok.profile(model); case "nim" -> store.nim.profile(model);
+            case "antigravity" -> Reasoning.Profile.of(List.of(), "");
             default -> Reasoning.Profile.of(GeminiProtocol.extended(model) ? List.of("low", "medium", "high") : List.of(), "medium");
         };
     }
