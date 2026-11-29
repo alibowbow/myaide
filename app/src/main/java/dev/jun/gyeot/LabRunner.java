@@ -106,6 +106,7 @@ final class LabRunner {
     }
     boolean debate(String project, String topic) { return start(project, "토론", j -> debate(j, topic)); }
     boolean search(String project, String focus) { return start(project, "문헌 조사", j -> search(j, focus)); }
+    boolean web(String project, String focus) { return start(project, "웹 조사", j -> web(j, focus)); }
     boolean experiment(String project, String goal) { return start(project, "실험", j -> experiment(j, goal)); }
     boolean critique(String project) { return start(project, "비평", this::critique); }
     boolean report(String project) { return start(project, "보고서", this::report); }
@@ -196,7 +197,7 @@ final class LabRunner {
         AtomicReference<Runnable> cancel = new AtomicReference<>(); j.cancels.add(cancel);
         j.speaking.add(roleId); changed(p.id());
         try {
-            java.util.concurrent.Callable<String> call = () -> FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort, LabBook.brief(p, role), input,
+            java.util.concurrent.Callable<String> call = () -> FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort, LabBook.brief(p, role, kind(p.id()), java.time.LocalDate.now()), input,
                 () -> { if (j.stopped) throw new CancellationException(); }, cancel);
             String text;
             if (WorkBook.GROQ.equals(engine) || WorkBook.ANTIGRAVITY.equals(engine)) { synchronized (serial.computeIfAbsent(engine, k -> new Object())) { check(j); text = call.call(); } }
@@ -210,6 +211,8 @@ final class LabRunner {
         finally { j.speaking.remove(roleId); j.cancels.remove(cancel); changed(p.id()); }
     }
     private String digest(String project, int budget) { return LabBook.digest(book.notes(project), budget); }
+    /** The project's kind of question (LabBook.kind): 현황·시장 are looked into on the web, 학술 in papers and experiments. */
+    private String kind(String project) { return LabBook.kind(project(project), book.state(project)); }
     private void what(Job j, String value) { j.what = value; changed(j.project); }
     private static JSONObject obj(Object... pairs) {
         JSONObject o = new JSONObject();
@@ -302,6 +305,58 @@ final class LabRunner {
         book.note(id, "search", LabBook.SCOUT.id(), LabBook.prose(s[0]), s[1], obj("focus", focus, "queries", new JSONArray(queries), "sources", keys, "failed", new JSONArray(failed)));
         book.stage(id, "literature", "done");
     }
+    /**
+     * 웹 조사 (현황·시장; 준: "연구 주제와 맞지 않는 방법으로 조사를해"): 문헌조사원's AI searches the web itself (MainAdapters,
+     * search on) for real, recent data on the focus; the addresses it names become the project's sources and its [S#]. When that
+     * AI cannot search, the main chat's, then ChatGPT's or Grok's (subscription or free; never a paid key the user did not choose
+     * for this) does. With none that can, the note says so and which to connect.
+     */
+    private void web(Job j, String focus) throws Exception {
+        LabBook.Project p = project(j.project); String id = p.id();
+        String aim = focus == null || focus.isBlank() ? (p.question().isBlank() ? p.title() : p.question()) : focus.strip();
+        book.stage(id, "literature", "doing");
+        ScopedModels.Answer who = searcher(id);
+        if (who == null) {
+            book.note(id, "web", LabBook.SCOUT.id(), "웹 검색을 할 수 있는 AI가 연결돼 있지 않아 웹 조사를 못 했어요. 설정 → 연결에서 ChatGPT·Grok·Claude·Gemini 가운데 하나를 연결하면 최신 자료를 찾아요. 지금은 연구 기록만으로 이어 가요.", "", obj("focus", aim, "sources", new JSONArray()));
+            book.stage(id, "literature", "done"); return;
+        }
+        what(j, "문헌조사원이 웹에서 자료를 찾는 중 · " + LabBook.clip(aim, 40));
+        AppStore store = store(); String kind = kind(id);
+        AtomicReference<Runnable> cancel = new AtomicReference<>(); j.cancels.add(cancel);
+        j.speaking.add(LabBook.SCOUT.id()); changed(id);
+        MainAdapters.Reply reply;
+        try {
+            dev.jun.gyeot.core.MainRequest request = dev.jun.gyeot.core.MainRequest.of(LabBook.brief(p, LabBook.SCOUT, kind, java.time.LocalDate.now()),
+                LabBook.webPrompt(kind, aim, digest(id, 2500), java.time.LocalDate.now())).tools(true, true).searchAlways(true);
+            reply = MainAdapters.send(store, who.selection(), request, () -> { if (j.stopped) throw new CancellationException(); }, cancel);
+            book.spend(id, 1);
+        } catch (CancellationException e) { throw new Stopped(); }
+        catch (Exception e) { if (j.stopped) throw new Stopped(); throw new IOException(LabBook.SCOUT.name() + " (" + who.label(store) + "): " + (e.getMessage() == null ? "웹 조사를 하지 못했어요." : e.getMessage()), e); }
+        finally { j.speaking.remove(LabBook.SCOUT.id()); j.cancels.remove(cancel); changed(id); }
+        check(j);
+        String text = reply.text() == null ? "" : reply.text().strip();
+        if (text.isEmpty()) throw new IOException(LabBook.SCOUT.name() + "의 웹 조사 답이 비어 있어요.");
+        List<LabBook.Source> keyed = book.sources(id, LabBook.webSources(text, reply.sources()));
+        String cited = LabBook.citeUrls(text, keyed);
+        book.claims(id, LabBook.claims(cited, LabBook.SCOUT.name()));
+        JSONArray keys = new JSONArray(); for (LabBook.Source k : keyed) keys.put(k.key());
+        String by = who.label(store) + (reply.unsearched() ? " · 웹 검색 없이 답함" : "");
+        book.note(id, "web", LabBook.SCOUT.id(), LabBook.prose(cited), by, obj("focus", aim, "sources", keys, "searched", !reply.unsearched()));
+        book.stage(id, "literature", "done");
+    }
+    /** Who searches the web for this project: 문헌조사원's AI, the main chat's, then ChatGPT or Grok; one that can search, or null. */
+    private ScopedModels.Answer searcher(String project) {
+        AppStore store = store();
+        ScopedModels.Answer own = ScopedModels.lab(store, project, LabBook.SCOUT.id()).answering();
+        if (own != null && searches(own.engine())) return own;
+        ScopedModels.Answer chat = ScopedModels.main(store).answering();
+        if (chat != null && searches(chat.engine())) return chat;
+        ScopedModels main = ScopedModels.main(store);
+        for (String engine : new String[]{WorkBook.CHATGPT, WorkBook.GROK})
+            if (store.ready(engine) && !main.model(engine).isBlank()) return new ScopedModels.Answer(engine, main.model(engine), main, true);
+        return null;
+    }
+    private static boolean searches(String engine) { return dev.jun.gyeot.core.MainRequest.supported(engine).contains(dev.jun.gyeot.core.MainRequest.Option.SEARCH); }
     private List<LabBook.Source> fetch(Job j, String source, String query) throws Exception {
         String body = get(j, LabSources.url(source, query));
         return switch (source) {
@@ -377,7 +432,7 @@ final class LabRunner {
     private void report(Job j, boolean mid) throws Exception {
         String id = j.project; if (!mid) book.stage(id, "report", "doing");
         what(j, mid ? "기록원이 중간 보고서를 쓰는 중" : "기록원이 보고서를 쓰는 중");
-        String[] a = ask(j, LabBook.SCRIBE.id(), LabBook.report(digest(id, 9000), LabBook.ledger(book.claims(id)), LabBook.sourceList(book.sources(id), false)));
+        String[] a = ask(j, LabBook.SCRIBE.id(), LabBook.report(digest(id, 9000), LabBook.ledger(book.claims(id)), LabBook.sourceList(book.sources(id), false), kind(id)));
         String text = LabBook.prose(a[0]);
         book.report(id, text);
         book.note(id, "report", LabBook.SCRIBE.id(), text, a[1], mid ? obj("mid", true) : null);
@@ -386,8 +441,11 @@ final class LabRunner {
     private void plan(Job j) throws Exception {
         String id = j.project; book.stage(id, "plan", "doing");
         what(j, "책임연구원이 계획을 세우는 중");
-        String[] a = ask(j, LabBook.PI.id(), LabBook.plan(digest(id, 2500)));
-        book.note(id, "plan", LabBook.PI.id(), LabBook.prose(a[0]), a[1], null);
+        String[] a = ask(j, LabBook.PI.id(), LabBook.plan(digest(id, 2500), kind(id)));
+        // The kind the plan names decides how the rest is looked into (web for 현황·시장).
+        String named = LabBook.plannedKind(a[0]);
+        if (!named.isEmpty()) { JSONObject s = book.state(id); s.put("kind", named); book.state(id, s); }
+        book.note(id, "plan", LabBook.PI.id(), LabBook.prose(a[0]), a[1], named.isEmpty() ? null : obj("kind", named));
         book.stage(id, "plan", "done");
     }
     private void direct(Job j, LabBook.Role to, String message) throws Exception {
@@ -645,8 +703,12 @@ final class LabRunner {
             what(j, "책임연구원이 다음 단계를 정하는 중");
             boolean python = LabPython.ready(app), asked = book.state(id).optBoolean("asked");
             String chosen = idea(id);
-            String[] a = ask(j, LabBook.PI.id(), LabBook.next(digest(id, 6000) + (chosen.isBlank() ? "" : "\n\n지금 연구하는 새 아이디어:\n" + chosen), LabBook.stages(book.state(id)), left - 1, python, asked));
+            String kind = kind(id);
+            String[] a = ask(j, LabBook.PI.id(), LabBook.next(digest(id, 6000) + (chosen.isBlank() ? "" : "\n\n지금 연구하는 새 아이디어:\n" + chosen), LabBook.stages(book.state(id)), left - 1, python, asked, kind));
             LabBook.Step step = LabBook.step(a[0]);
+            // 현황·시장: papers and new research ideas are not how these are answered; the web is, and the end is the report.
+            if (LabBook.onTheWeb(kind) && List.of("search", "ideate").contains(step.action())) step = new LabBook.Step("web", step.focus(), step.why(), step.learned());
+            if (LabBook.onTheWeb(kind) && "paper".equals(step.action())) step = new LabBook.Step("report", step.focus(), step.why(), step.learned());
             if ("experiment".equals(step.action()) && !python) step = new LabBook.Step("critique", step.focus(), "계산 환경이 없어 실험 대신 검토해요.");
             if ("ask".equals(step.action()) && asked) step = new LabBook.Step("critique", step.focus(), step.why());
             // What is known so far, in a few lines, before the next step (책임연구원 says it with its choice: no extra answer).
@@ -655,6 +717,7 @@ final class LabRunner {
             changed(id);
             switch (step.action()) {
                 case "search" -> search(j, step.focus());
+                case "web" -> web(j, step.focus());
                 case "debate" -> debate(j, step.focus().isBlank() ? (p.question().isBlank() ? p.title() : p.question()) : step.focus());
                 case "experiment" -> {
                     if (p.approve()) { hold(id, "experiment", step, "이 실험을 리눅스에서 돌려도 될까요?\n\n" + step.focus() + (step.why().isBlank() ? "" : "\n\n이유: " + step.why())); return; }

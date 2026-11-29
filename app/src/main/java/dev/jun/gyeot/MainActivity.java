@@ -380,10 +380,15 @@ public final class MainActivity extends Activity {
         // page, work room or main chat). singleTask finished the browser or 내 휴대폰 above it, so that screen opens again.
         if(isLauncher(intent)&&!pendingLaunchVoice)reopenLeftScreen();
     }
+    /**
+     * The screen left above the app comes back with the icon. Not the AI 브라우저: it is a task of its own since 0.4.679 and stays
+     * as it was, so reopening it here only put it over the app the icon asked for (준: "들퍼레 앱을 누르면 자꾸 브라우저 클로드가
+     * 켜져" — left from 홈's left page, it came back with every tap of the icon).
+     */
     private void reopenLeftScreen(){
         String left=AppNavigator.leftAbove();
-        if(left.equals("browser"))openBrowser();
-        else if(left.equals("pages")){Intent pages=new Intent(this,PagesActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        if(left.equals("browser"))return;
+        if(left.equals("pages")){Intent pages=new Intent(this,PagesActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_NO_ANIMATION);
             // The page that was open comes back too (the search text and the category filter do not).
             if(AppNavigator.pageLeft!=null)pages.putExtra(PagesActivity.OPEN,AppNavigator.pageLeft);
             // A project left open over the list (트레이딩 …) comes back on top of it.

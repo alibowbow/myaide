@@ -95,6 +95,53 @@ public class LabScreenTests {
         LabBook.Project q = book.create("CRISPR 오프타깃 줄이기", "최신 방법 비교", "bio");
         return id;
     }
+    /**
+     * The way a question is looked into fits it (준: "연구 주제와 맞지 않는 방법으로 조사를해", "결론 없이 엉뚱한 연구만 하고 알맹이가
+     * 없어"): 현황 and 시장 are answered from the web's real, recent data with the conclusion first; 학술 keeps papers.
+     */
+    @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void questionsAreLookedIntoTheirOwnWay() throws Exception {
+        assertEquals(LabBook.FACTS, LabBook.kindOf("전남대학교 전자컴퓨터공학부 전자공학 졸업자 진로 취직 현황"));
+        assertEquals(LabBook.MARKET, LabBook.kindOf("다음상승테마 미증시와 국장의 다음 유력한 상승테마와 세부 종목은 무엇인가?"));
+        assertEquals(LabBook.SCIENCE, LabBook.kindOf("리만 제타 함수의 비자명 영점 간격 분포가 GUE를 따르는지 수치로 확인하기"));
+        assertEquals(LabBook.SCIENCE, LabBook.kindOf("도시 열섬 현상을 줄이는 가장 효과적인 방법은?"));
+        assertEquals(LabBook.MARKET, LabBook.plannedKind("**종류: 시장**\n## 답의 모양"));
+        assertEquals(LabBook.FACTS, LabBook.plannedKind("종류：현황 — 통계로"));
+        assertEquals("", LabBook.plannedKind("## 핵심 질문"));
+        // Its prompts: no papers, hypotheses or experiments; the answer first; tickers for a market.
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 29);
+        LabBook.Project market = new LabBook.Project("m", "다음상승테마", "미증시와 국장의 다음 유력한 상승테마와 세부 종목", "social", 0, 0, 30, false, List.of(), 2, "pi");
+        String brief = LabBook.brief(market, LabBook.THEORIST, LabBook.MARKET, today);
+        assertTrue(brief, brief.contains("가설 검정") && brief.contains("티커") && brief.contains("2026-11-29") && brief.contains("'알 수 없다'"));
+        String next = LabBook.next("", "", 10, true, false, LabBook.MARKET);
+        assertTrue(next, next.contains("- web:") && !next.contains("- ideate:") && !next.contains("- paper:"));
+        assertEquals("web", LabBook.step("{\"action\":\"web\",\"focus\":\"최근 한 달 주도 업종\"}").action());
+        String report = LabBook.report("", "", "", LabBook.MARKET);
+        assertTrue(report, report.indexOf("## 결론") >= 0 && report.indexOf("## 결론") < report.indexOf("## 근거") && report.contains("티커"));
+        assertTrue(LabBook.report("", "", "", LabBook.SCIENCE).contains("## 요약"));
+        // What the web gave: its addresses become sources, numbered, and the text cites their numbers.
+        String said = "전자공학과 졸업생 취업률 68.1%(2024년 12월 기준) (https://www.academyinfo.go.kr/x?id=1). 반도체 채용이 늘었다 (출처: https://news.example.com/a).";
+        List<LabBook.Source> web = LabBook.webSources(said, new JSONArray().put(new JSONObject().put("title", "대학알리미 공시").put("uri", "https://www.academyinfo.go.kr/x?id=1")));
+        assertEquals(2, web.size()); assertEquals("대학알리미 공시", web.get(0).title()); assertEquals("academyinfo.go.kr", web.get(0).venue()); assertEquals("web", web.get(0).from());
+        Application app = RuntimeEnvironment.getApplication(); fresh();
+        LabBook book = new LabBook(new File(app.getFilesDir(), "lab"));
+        String id = book.create("다음상승테마", "미증시와 국장의 다음 유력한 상승테마와 세부 종목은?", "social").id();
+        List<LabBook.Source> keyed = book.sources(id, web);
+        String cited = LabBook.citeUrls(said, keyed);
+        assertTrue(cited, cited.contains("68.1%(2024년 12월 기준) [S1]") && cited.contains("늘었다 [S2]") && !cited.contains("https://"));
+        // The screen: 진행판 says how it is looked into, with the switch to change it; the web's note is a card of its own.
+        JSONArray keys = new JSONArray(); for (LabBook.Source k : keyed) keys.put(k.key());
+        book.note(id, "web", "scout", LabBook.prose(cited), "ChatGPT · GPT-6.2", new JSONObject().put("focus", "최근 한 달 미국 증시 주도 업종").put("sources", keys));
+        Activity a = Robolectric.buildActivity(LabActivity.class, new Intent(app, LabActivity.class).putExtra(LabActivity.OPEN, id)).setup().get();
+        shadowOf(Looper.getMainLooper()).idle();
+        View decor = a.getWindow().getDecorView();
+        assertNotNull("the web's card", find(decor, v -> v instanceof TextView t && t.getText().toString().equals("웹 조사 · 자료 2곳")));
+        shot(a, "phone-web-research");
+        tap(a, "진행판");
+        assertNotNull("how it is looked into", find(decor, v -> v instanceof TextView t && t.getText().toString().equals("시장·동향 판단")));
+        shot(a, "phone-board-kind");
+        tap(a, "학술");
+        assertEquals(LabBook.SCIENCE, LabBook.kind(book.project(id), book.state(id)));
+    }
     @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void phoneScreens() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         String id = seed(app);

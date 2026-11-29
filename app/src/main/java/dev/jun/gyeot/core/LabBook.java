@@ -59,6 +59,48 @@ public final class LabBook {
         new Field("social", "사회·경제", "인과와 상관을 구분한다. 데이터의 출처·기간·표본을 밝히고, 다른 해석을 함께 적는다.", List.of("openalex", "semantic"), "기본소득 실험들은 노동 공급에 어떤 영향을 줬나?"));
     public static Field field(String id) { for (Field f : FIELDS) if (f.id().equals(id)) return f; return FIELDS.get(0); }
 
+    // ── 질문의 종류: 어떻게 조사할지 ──────────────────────────────────
+
+    /**
+     * What kind of question the research answers, which decides how it is looked into (준: "연구 주제와 맞지 않는 방법으로
+     * 조사를해", "결론 없이 엉뚱한 연구만 하고 알맹이가 없어"): 현황 (what is so now: 전남대 전자공학 졸업자 취업 현황) and 시장
+     * (markets, industries and trends now and next: 다음 상승 테마와 종목) are answered from real, recent data found on the web
+     * (공시, 통계, 기관 페이지, 기사, 실적), conclusion first; 학술 (원리, 가설, 새 연구) keeps papers, hypotheses and experiments.
+     * Until then every question went to arXiv, PubMed, OpenAlex and Semantic Scholar and was turned into hypotheses to test: the
+     * jobs question read Chinese and Australian papers and planned a survey, the market one Spanish 1993–2012 rates, 13 Indonesian
+     * miners and Canada 1979–1988, and ended "알 수 없다 (미검증)".
+     */
+    public static final String FACTS = "facts", MARKET = "market", SCIENCE = "science";
+    private static final Pattern SURELY_SCIENCE = Pattern.compile("논문|가설|증명|반증|메커니즘|기전");
+    private static final Pattern MARKET_WORDS = Pattern.compile("주식|증시|국장|미장|코스피|코스닥|나스닥|다우|S&P|종목|테마|코인|비트코인|암호\\s*화폐|주가|투자|매수|매도|ETF|상승|하락|수혜|섹터|업종|부동산|집값|환율|시장\\s*(전망|동향|규모|점유율)|트렌드|유망|실적\\s*전망", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SCIENCE_WORDS = Pattern.compile("원리|이론|시뮬레이션|모형|모델링|실험|수치\\s*해석|방정식|추측");
+    private static final Pattern FACT_WORDS = Pattern.compile("현황|통계|취업|취직|진로|졸업생|졸업자|합격|연봉|순위|몇\\s*명|가격|후기|리뷰|일정|규정|제도|자격|실태");
+    /** The kind the words of a question suggest (before 책임연구원's plan names one): science unless they are plainly another. */
+    public static String kindOf(String words) {
+        String w = words == null ? "" : words;
+        if (SURELY_SCIENCE.matcher(w).find()) return SCIENCE;
+        if (MARKET_WORDS.matcher(w).find()) return MARKET;
+        if (SCIENCE_WORDS.matcher(w).find()) return SCIENCE;
+        if (FACT_WORDS.matcher(w).find()) return FACTS;
+        return SCIENCE;
+    }
+    /** The project's kind: as 책임연구원's plan named it (state "kind"), else as its words suggest. */
+    public static String kind(Project p, JSONObject state) {
+        String named = state == null ? "" : state.optString("kind");
+        if (List.of(FACTS, MARKET, SCIENCE).contains(named)) return named;
+        return p == null ? SCIENCE : kindOf(p.title() + " " + p.question());
+    }
+    /** The kind a plan names on its first lines ("종류: 현황"), or "" when it names none. */
+    public static String plannedKind(String plan) {
+        Matcher m = Pattern.compile("종류\\s*[:：]\\s*\\**\\s*(현황|시장|학술)").matcher(plan == null ? "" : plan);
+        if (!m.find()) return "";
+        return switch (m.group(1)) { case "현황" -> FACTS; case "시장" -> MARKET; default -> SCIENCE; };
+    }
+    public static String kindName(Project p, JSONObject state) { return kindLabel(kind(p, state)); }
+    public static String kindLabel(String kind) { return FACTS.equals(kind) ? "현황 조사" : MARKET.equals(kind) ? "시장·동향 판단" : "학술 연구"; }
+    /** Answered from real, recent data on the web, conclusion first (현황, 시장). */
+    public static boolean onTheWeb(String kind) { return FACTS.equals(kind) || MARKET.equals(kind); }
+
     // ── the research steps shown on 진행판 ──────────────────────────────
 
     public record Stage(String id, String name, String about) {}
@@ -341,11 +383,24 @@ public final class LabBook {
     // ── what the researchers are told ───────────────────────────────
 
     /** The part every researcher hears first: who they are, the project, and how to answer. */
-    public static String brief(Project p, Role r) {
+    public static String brief(Project p, Role r) { return brief(p, r, SCIENCE, java.time.LocalDate.now()); }
+    /** As above, for a question of this kind (현황·시장: real, recent data and a plain answer, not papers and hypotheses). */
+    public static String brief(Project p, Role r, String kind, java.time.LocalDate today) {
         Field f = field(p.field());
-        return "너는 '들퍼레 연구실'의 " + r.name() + "이야. 역할: " + r.duty() + "\n"
+        String head = "너는 '들퍼레 연구실'의 " + r.name() + "이야. 역할: " + r.duty() + "\n"
             + "연구 프로젝트: " + p.title() + "\n"
-            + (p.question().isBlank() ? "" : "연구 질문: " + p.question() + "\n")
+            + (p.question().isBlank() ? "" : "연구 질문: " + p.question() + "\n");
+        if (onTheWeb(kind)) return head
+            + "질문의 종류: " + kindLabel(kind) + " · 오늘: " + today + "\n"
+            + """
+              원칙:
+              - 이 연구는 실제 최신 자료로 질문에 직접 답하는 조사야. 논문 검토, 가설 검정, 설문·새 실험 설계로 바꾸지 마. 네 역할은 관점일 뿐이고, 모두 웹 조사로 모은 자료([S1])로 답을 좁혀.
+              - '알 수 없다', '미검증'으로 끝내지 마. 자료로 말할 수 있는 만큼 구체적으로(숫자, 이름, 날짜, 기준 시점) 답하고 확신 정도(높음·보통·낮음)와 그 까닭을 붙여. 모자란 자료는 어디서 무엇을 더 찾으면 되는지 한 줄로.
+              - 출처가 없는 숫자를 지어내지 마. 연구 기록에 있는 근거 번호만 인용해. 오래된 자료는 언제 기준인지 밝혀.
+              - 한국어로 답해. 마크다운(소제목, 목록, 표, 굵게)을 써도 돼.
+              """
+            + (MARKET.equals(kind) ? "- 시장 질문은 오늘 기준 최근 뉴스·실적·가이던스·수급·정책으로 판단해. 후보마다 까닭(촉매), 대표 종목(미국은 회사명과 티커, 한국은 종목명과 코드), 위험, 지켜볼 지표를 적어. 투자 권유가 아니라 조사 결과로 쓰되, 결론(가장 유력한 것과 순서)은 분명히 말해.\n" : "");
+        return head
             + "분야: " + f.name() + " — " + f.guide() + "\n"
             + """
               원칙:
@@ -359,7 +414,7 @@ public final class LabBook {
     public static String debateFirst(String topic, String digest) {
         return (digest.isBlank() ? "" : "지금까지의 연구 기록(요약):\n" + digest + "\n\n")
             + "토론 주제: " + topic + "\n\n"
-            + "다른 연구원의 답을 보지 않은 상태야. 네 역할의 관점에서 답해: 핵심 주장 2~4개, 각 주장의 근거나 이유, 그 주장을 확인할 방법(문헌·실험·증명). 700자 안팎으로.";
+            + "다른 연구원의 답을 보지 않은 상태야. 네 역할의 관점에서 답해: 핵심 주장 2~4개, 각 주장의 근거나 이유, 그 주장을 확인할 방법(웹 자료·문헌·실험·증명 가운데 이 질문에 맞는 것). 700자 안팎으로.";
     }
     /** A later round: the others' latest answers, and this one's own. */
     public static String debateRebut(String topic, String others, String own, int round) {
@@ -379,8 +434,24 @@ public final class LabBook {
               {"claims":[{"text":"주장 한 문장","status":"agreed 또는 disputed 또는 check"}]}
               """;
     }
-    public static String plan(String digest) {
+    public static String plan(String digest) { return plan(digest, ""); }
+    /** guess: the kind the question's words suggest, for 책임연구원 to keep or correct on the plan's first line. */
+    public static String plan(String digest, String guess) {
         return (digest.isBlank() ? "" : "지금까지의 연구 기록(요약):\n" + digest + "\n\n")
+            + """
+              먼저 이 질문의 종류를 정해서 첫 줄에 써(짐작: %s, 틀리면 고쳐):
+              종류: 현황 — 지금 실제로 어떤지 묻는 질문(통계, 기관·학교·회사, 사람, 제품, 진로·취업, 제도). 공시·통계·공식 페이지·기사로 답해.
+              종류: 시장 — 시장·산업·투자·트렌드의 지금과 다음을 묻는 질문. 최근 뉴스·실적·수급·정책으로 답해.
+              종류: 학술 — 원리·가설·새 연구를 묻는 질문. 논문·실험·증명으로 답해.
+              현황·시장이면 논문 검토나 가설 검정, 새 설문·실험을 계획하지 마. 형식(현황·시장):
+              ## 답의 모양
+              (보고서 맨 앞 결론이 어떤 모양일지: 숫자 표, 순위가 있는 후보 목록 …)
+              ## 찾을 자료
+              (무엇을 어디서: 공시·통계·공식 페이지·기사·실적, 웹 조사 2~4번의 초점)
+              ## 판단 기준
+              (자료가 어떠면 무엇이라고 결론 낼지)
+              학술이면 아래 형식으로 계획을 세워.
+              """.formatted(guess == null || guess.isBlank() ? "없음" : kindLabel(guess).replace(" 조사", "").replace("·동향 판단", "").replace(" 연구", ""))
             + """
               이 연구의 계획을 세워. 형식:
               ## 핵심 질문
@@ -393,6 +464,51 @@ public final class LabBook {
               700자 안팎으로.
               """;
     }
+    /**
+     * 웹 조사 (현황·시장): the AI's own web search, for real, recent data on one focus; each fact ends with the address it came
+     * from, which LabRunner turns into the project's [S#] (citeUrls).
+     */
+    public static String webPrompt(String kind, String focus, String digest, java.time.LocalDate today) {
+        return (digest.isBlank() ? "" : "지금까지의 연구 기록(요약):\n" + digest + "\n\n")
+            + "조사할 초점: " + (focus == null || focus.isBlank() ? "연구 질문 전체" : focus) + "\n오늘: " + today + "\n\n"
+            + "웹 검색으로 이 초점의 실제 자료를 찾아 정리해.\n"
+            + "- 1차 자료를 먼저 찾아: 공시·통계(대학알리미, KOSIS, 고용노동부, DART, SEC, 거래소), 기관·학교·회사의 공식 페이지와 보도자료, 그다음 믿을 만한 언론·증권사 리포트. 블로그·커뮤니티는 다른 자료가 없을 때만 쓰고 그렇다고 밝혀.\n"
+            + "- 가장 최근 자료를 쓰고, 숫자마다 언제 기준인지 적어.\n"
+            + (MARKET.equals(kind) ? "- 최근 1~4주 뉴스, 최근 실적 발표·가이던스, 자금 흐름, 정책·규제, 주도 업종의 주가 흐름을 봐. 후보 테마와 대표 종목(미국은 티커, 한국은 종목명·코드)을 모아.\n" : "")
+            + "- 사실·숫자마다 문장 끝에 그 출처 주소를 괄호 안에 그대로 붙여: (https://...)\n"
+            + "- 찾지 못한 것은 찾지 못했다고, 어디를 봤는지와 함께 적어. 지어내지 마.\n"
+            + "형식:\n## 찾은 자료\n(숫자·사실 목록, 표도 좋아)\n## 이 자료로 말할 수 있는 것\n(연구 질문에 대한 잠정 답)\n## 아직 못 찾은 것\n"
+            + "마지막에 검증 장부에 올릴 주장을 ```json 블록으로 붙여(최대 6개, 출처가 있는 것만):\n{\"claims\":[{\"text\":\"주장 한 문장\",\"status\":\"verified\",\"evidence\":\"출처 주소\"}]}";
+    }
+    private static final Pattern URL = Pattern.compile("https?://[^\\s)\\]>\"'“”<]+");
+    /** The web addresses a 웹 조사 answer names and its search's own list ({title, uri|url}), as sources (from "web"), each once. */
+    public static List<Source> webSources(String text, JSONArray found) {
+        Map<String, Source> out = new LinkedHashMap<>();
+        for (int i = 0; found != null && i < found.length(); i++) {
+            JSONObject f = found.optJSONObject(i); if (f == null) continue;
+            String url = trimUrl(f.optString("uri", f.optString("url"))); if (url.isEmpty()) continue;
+            String title = f.optString("title").strip();
+            out.putIfAbsent(url, new Source("", title.isEmpty() || title.equals(url) ? host(url) : title, "", "", host(url), url, "", "web"));
+        }
+        Matcher m = URL.matcher(text == null ? "" : text);
+        while (m.find()) { String url = trimUrl(m.group()); if (!url.isEmpty()) out.putIfAbsent(url, new Source("", host(url), "", "", host(url), url, "", "web")); }
+        return new ArrayList<>(out.values());
+    }
+    /** The text with each address it names replaced by that source's number: "(https://a.kr/x)" → "[S3]". */
+    public static String citeUrls(String text, List<Source> keyed) {
+        if (text == null) return "";
+        Map<String, String> keys = new LinkedHashMap<>(); for (Source k : keyed) if (!k.url().isEmpty()) keys.put(k.url(), k.key());
+        Matcher m = Pattern.compile("\\(?\\s*(?:출처\\s*[:：]\\s*)?(" + URL.pattern() + ")\\s*\\)?").matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String key = keys.get(trimUrl(m.group(1)));
+            m.appendReplacement(out, Matcher.quoteReplacement(key == null ? m.group() : "[" + key + "]"));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+    private static String trimUrl(String url) { String u = url == null ? "" : url.strip().replaceAll("[.,;:!?。、]+$", ""); return u.startsWith("http") && u.length() <= 400 ? u : ""; }
+    private static String host(String url) { Matcher m = Pattern.compile("^https?://(?:www\\.)?([^/:?#]+)").matcher(url == null ? "" : url); return m.find() ? m.group(1) : ""; }
     public static String searchPrompt(String focus, String digest) {
         return (digest.isBlank() ? "" : "지금까지의 연구 기록(요약):\n" + digest + "\n\n")
             + "조사할 초점: " + (focus.isBlank() ? "연구 질문 전체" : focus) + "\n\n"
@@ -462,7 +578,31 @@ public final class LabBook {
               {"claims":[{"text":"주장 한 문장","status":"refuted 또는 disputed 또는 check","evidence":"근거 번호나 짧은 이유"}]}
               """;
     }
-    public static String report(String digest, String ledger, String sources) {
+    public static String report(String digest, String ledger, String sources) { return report(digest, ledger, sources, SCIENCE); }
+    /** 현황·시장: the answer first (numbers, or ranked candidates with their reasons), then what it rests on and how sure it is. */
+    public static String report(String digest, String ledger, String sources, String kind) {
+        if (onTheWeb(kind)) return "연구 기록(요약):\n" + digest + "\n\n검증 장부:\n" + (ledger.isBlank() ? "(비어 있음)" : ledger) + "\n\n참고 자료:\n" + (sources.isBlank() ? "(없음)" : sources) + "\n\n"
+            + """
+              지금까지 조사한 것으로 연구 질문에 답하는 보고서를 써. 질문에 대한 답이 맨 앞에 와야 해. 형식:
+              # (연구 제목)
+              ## 결론
+              """
+            + (MARKET.equals(kind)
+                ? "(질문에 대한 직접 답. 가장 유력한 테마 3~5개를 순서대로: 테마마다 한 줄 까닭(촉매), 대표 종목(미국은 회사명·티커, 한국은 종목명·코드), 확신 정도(높음·보통·낮음). 표로 써도 좋아.)\n"
+                : "(질문에 대한 직접 답: 숫자와 기준 시점, 표로 써도 좋아. 확신 정도(높음·보통·낮음)를 붙여.)\n")
+            + """
+              ## 근거
+              (결론의 각 항목을 받치는 자료, 문장마다 근거 번호 [S1])
+              """
+            + (MARKET.equals(kind) ? "## 위험과 반대 시나리오\n(무엇이 틀어지면 결론이 바뀌는지, 지켜볼 지표와 일정)\n" : "## 다르게 볼 점\n(자료가 엇갈리거나 오래된 곳)\n")
+            + """
+              ## 아직 모르는 것
+              (어디서 무엇을 더 찾으면 되는지, 짧게)
+              ## 참고 자료
+              (위 참고 자료 가운데 본문에 인용한 것만, 받은 그대로)
+              '알 수 없다', '미검증'으로 결론을 미루지 마: 자료로 말할 수 있는 만큼 답하고 확신 정도로 불확실함을 말해. 기록에 없는 숫자는 보태지 마.
+              """
+            + (MARKET.equals(kind) ? "마지막 줄: \"_AI 연구원들이 공개 자료로 정리한 조사 결과예요. 투자 판단은 직접 확인하고 내려 주세요._\"" : "마지막 줄: \"_AI 연구원들이 공개 자료로 정리한 조사 결과예요. 중요한 결정 전에는 원문으로 확인해 주세요._\"");
         return "연구 기록(요약):\n" + digest + "\n\n검증 장부:\n" + (ledger.isBlank() ? "(비어 있음)" : ledger) + "\n\n참고문헌:\n" + (sources.isBlank() ? "(없음)" : sources) + "\n\n"
             + """
               지금까지의 연구를 보고서로 써. 형식:
@@ -483,10 +623,24 @@ public final class LabBook {
               """;
     }
     /** 책임연구원's choice of the next step for 자율 연구. */
-    public static String next(String digest, String stages, int left, boolean python, boolean askedBefore) {
+    public static String next(String digest, String stages, int left, boolean python, boolean askedBefore) { return next(digest, stages, left, python, askedBefore, SCIENCE); }
+    /** 현황·시장: web research, a check, the report; no papers, ideas or hypotheses to test. */
+    public static String next(String digest, String stages, int left, boolean python, boolean askedBefore, String kind) {
+        if (onTheWeb(kind)) return "연구 기록(요약):\n" + digest + "\n\n진행판: " + stages + "\n이번 자율 연구에서 남은 AI 답: " + left + "번\n\n"
+            + "이 연구는 " + kindLabel(kind) + "이야: 실제 최신 자료로 답하는 조사. 다음에 할 일 하나를 골라. 가능한 일:\n"
+            + "- web: 웹 조사 (focus: 찾을 자료 하나를 구체적으로. 예: '전남대 전자공학과 졸업생 취업률 대학알리미 공시', '최근 한 달 미국 증시 주도 업종과 자금 흐름')\n"
+            + "- debate: 연구원 토론 (focus: 모은 자료로 결론이 갈리는 쟁점)\n"
+            + "- critique: 비평가의 검토 (자료가 쌓였을 때: 빠진 자료, 오래된 숫자, 과장)\n"
+            + (python ? "- experiment: 모은 숫자로 계산할 때만 (인터넷 없음)\n" : "")
+            + (askedBefore ? "" : "- ask: 사용자에게 질문 (focus: 질문, 정말 사용자만 정할 수 있을 때만)\n")
+            + "- report: 결론을 맨 앞에 쓴 보고서로 마치기\n"
+            + "규칙: 서로 다른 초점으로 웹 조사를 2~4번 하고, 비평 한 번, 그다음 보고서. 논문 조사·새 아이디어·논문 쓰기·가설 검정은 하지 마. 같은 초점을 되풀이하지 마. 남은 답이 4번 아래면 보고서.\n"
+            + "learned에는 지금까지 알게 된 것(질문에 대한 잠정 답)을 두세 줄로, 근거 번호([S1])와 함께 구체적으로 써.\n"
+            + "JSON만 답해: {\"learned\":\"지금까지 알게 된 것 두세 줄\",\"action\":\"web|debate|critique|experiment|ask|report\",\"focus\":\"...\",\"why\":\"한 문장\"}";
         return "연구 기록(요약):\n" + digest + "\n\n진행판: " + stages + "\n이번 자율 연구에서 남은 AI 답: " + left + "번\n\n"
             + "다음에 할 일 하나를 골라. 가능한 일:\n"
             + "- search: 문헌 조사 (focus: 무엇을 찾을지)\n"
+            + "- web: 웹 조사 (focus: 찾을 최신 자료, 통계·기관·기사로 확인할 사실이 필요할 때)\n"
             + "- debate: 연구원 토론 (focus: 토론 주제, 쟁점이 있을 때)\n"
             + (python ? "- experiment: 계산 실험 (focus: 확인할 것 한 가지, 계산으로 확인할 수 있을 때만)\n" : "- experiment: 지금은 못 써(앱 안 Python이 준비되지 않았어)\n")
             + "- ideate: 새 아이디어 찾기 (focus: 어느 방향으로) — 질문이 열려 있거나 새로운 연구를 하려는데 아직 '새 아이디어'를 고르지 않았을 때, 맨 처음에\n"
@@ -496,7 +650,7 @@ public final class LabBook {
             + "- report: 보고서를 쓰고 마치기 (실험 없이 정리만 할 때, 또는 남은 답이 5번 아래일 때)\n"
             + "같은 일을 같은 초점으로 되풀이하지 마. 문헌 조사 없이 결론 내지 마. 비평 없이 보고서로 가지 마.\n"
             + "learned에는 지금까지 알게 된 것(연구 질문에 대한 잠정 결론)을 두세 줄로, 근거 번호([S1], [E2])와 함께 써. 아직 모르는 건 모른다고.\n"
-            + "JSON만 답해: {\"learned\":\"지금까지 알게 된 것 두세 줄\",\"action\":\"ideate|search|debate|experiment|critique|ask|paper|report\",\"focus\":\"...\",\"why\":\"한 문장\"}";
+            + "JSON만 답해: {\"learned\":\"지금까지 알게 된 것 두세 줄\",\"action\":\"ideate|search|web|debate|experiment|critique|ask|paper|report\",\"focus\":\"...\",\"why\":\"한 문장\"}";
     }
     /** A researcher answering the user directly (@이름). */
     public static String direct(String message, String digest) {
@@ -777,12 +931,12 @@ public final class LabBook {
     public static Step step(String answer) {
         JSONObject o = json(answer);
         String a = o == null ? "" : o.optString("action").strip().toLowerCase(Locale.ROOT);
-        if (!List.of("ideate", "search", "debate", "experiment", "critique", "ask", "paper", "report").contains(a)) a = "report";
+        if (!List.of("ideate", "search", "web", "debate", "experiment", "critique", "ask", "paper", "report").contains(a)) a = "report";
         return new Step(a, o == null ? "" : clean(o.optString("focus"), 300), o == null ? "다음 단계를 읽지 못해 보고서로 마무리해요." : clean(o.optString("why"), 300), o == null ? "" : clean(o.optString("learned"), 900));
     }
     public static String actionName(String action) {
         return switch (action == null ? "" : action) {
-            case "search" -> "문헌 조사"; case "debate" -> "토론"; case "experiment" -> "실험"; case "critique" -> "비평"; case "ask" -> "질문"; case "report" -> "보고서"; case "plan" -> "계획";
+            case "search" -> "문헌 조사"; case "web" -> "웹 조사"; case "debate" -> "토론"; case "experiment" -> "실험"; case "critique" -> "비평"; case "ask" -> "질문"; case "report" -> "보고서"; case "plan" -> "계획";
             case "ideate" -> "새 아이디어"; case "paper" -> "논문"; case "prereg" -> "사전 등록"; case "verdict" -> "판정·결론";
             default -> "다음 단계";
         };
@@ -812,7 +966,7 @@ public final class LabBook {
     }
     public static String kindName(String kind) {
         return switch (kind == null ? "" : kind) {
-            case "user" -> "사용자"; case "say" -> "발언"; case "learned" -> "중간 정리"; case "judge" -> "토론 정리"; case "plan" -> "계획"; case "step" -> "결정"; case "search" -> "문헌 조사";
+            case "user" -> "사용자"; case "say" -> "발언"; case "learned" -> "중간 정리"; case "judge" -> "토론 정리"; case "plan" -> "계획"; case "step" -> "결정"; case "search" -> "문헌 조사"; case "web" -> "웹 조사";
             case "run" -> "실험"; case "analysis" -> "분석"; case "critique" -> "비평"; case "report" -> "보고서"; case "ask" -> "승인·질문"; case "error" -> "오류";
             case "ideas" -> "새 아이디어"; case "paper" -> "논문"; case "peer" -> "동료 심사"; case "prereg" -> "사전 등록"; case "verdict" -> "판정·결론"; case "data" -> "데이터"; case "sheets" -> "구글 시트";
             default -> "기록";

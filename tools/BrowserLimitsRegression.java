@@ -430,6 +430,21 @@ final class BrowserLimitsRegression {
         for (int i = 0; i < 300; i++) all &= pool.execute("t" + i, () -> {});
         hold.countDown();
         check(all, "300 more wait their turn");
+        // A stopped turn gives its place up at once (준: "실수로 정지버튼을 눌렀는데 그 후로 진행이 안돼"): with the only worker still
+        // winding a stopped turn down, the next one runs anyway; the extra worker goes when the stopped one ends.
+        WorkRoomPool rooms = new WorkRoomPool(1, 10);
+        java.util.concurrent.CountDownLatch stuck = new java.util.concurrent.CountDownLatch(1), began = new java.util.concurrent.CountDownLatch(1), next = new java.util.concurrent.CountDownLatch(1);
+        Object stopped = new Object();
+        check(rooms.execute(stopped, () -> { began.countDown(); try { stuck.await(); } catch (InterruptedException ignored) { } }), "a turn runs");
+        try { check(began.await(5, java.util.concurrent.TimeUnit.SECONDS), "it began"); } catch (InterruptedException e) { throw new AssertionError(e); }
+        check(rooms.execute("after", next::countDown), "the next one waits");
+        try { check(!next.await(300, java.util.concurrent.TimeUnit.MILLISECONDS), "behind the running one"); } catch (InterruptedException e) { throw new AssertionError(e); }
+        check(rooms.release(stopped), "the stopped one gives its place up");
+        try { check(next.await(5, java.util.concurrent.TimeUnit.SECONDS), "the next one runs while the stopped one winds down"); } catch (InterruptedException e) { throw new AssertionError(e); }
+        check(!rooms.release(stopped), "once");
+        stuck.countDown();
+        for (int i = 0; i < 50 && rooms.workers() > 1; i++) try { Thread.sleep(20); } catch (InterruptedException ignored) { }
+        same(1, rooms.workers(), "the extra worker goes when the stopped turn ends");
         // Drive: Drive's own 5,120GB for one file (was 300MB), and no count of changed files per run (was 200).
         same(5120L << 30, GoogleDrive.MEDIA_LIMIT, "a file to Drive up to Drive's own limit");
         for (java.lang.reflect.Field field : GoogleDrive.class.getFields()) check(!field.getName().equals("CHANGE_LIMIT"), "no CHANGE_LIMIT left");

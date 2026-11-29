@@ -467,7 +467,8 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         LinearLayout starts = ui.group();
         ui.addRow(starts, ui.listRow(R.drawable.ic_sparkle, ACCENT, "자율 연구", "책임연구원이 계획부터 보고서까지 알아서 진행해요", ui.chevron(), () -> autopilot(p)), true);
         ui.addRow(starts, ui.listRow(R.drawable.ic_team, roleHue("theorist"), "토론 시작", "연구 질문으로 연구원들이 주장하고 반박해요", ui.chevron(), () -> act(p, "debate")), true);
-        ui.addRow(starts, ui.listRow(R.drawable.ic_search, roleHue("scout"), "문헌 조사", "논문을 찾아 출처 번호와 함께 정리해요", ui.chevron(), () -> act(p, "search")), true);
+        if (LabBook.onTheWeb(LabBook.kind(p, book.state(p.id())))) ui.addRow(starts, ui.listRow(R.drawable.ic_search, roleHue("scout"), "웹 조사", "공시·통계·기사 같은 최신 자료를 찾아 출처와 함께 정리해요", ui.chevron(), () -> act(p, "web")), true);
+        else ui.addRow(starts, ui.listRow(R.drawable.ic_search, roleHue("scout"), "문헌 조사", "논문을 찾아 출처 번호와 함께 정리해요", ui.chevron(), () -> act(p, "search")), true);
         ui.addRow(starts, ui.listRow(R.drawable.ic_bulb, roleHue("pi"), "계획 세우기", "질문을 나누고 가설과 방법을 정해요", ui.chevron(), () -> act(p, "plan")), true);
         box.addView(starts, new LinearLayout.LayoutParams(-1, -2));
         TextView tip = ui.footer("아래 입력창에 적으면 연구원들이 그 주제로 토론해요. ‘@비평가’처럼 이름을 붙이면 그 연구원만 답해요.");
@@ -519,7 +520,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
             case "verdict" -> highlight(n, "판정 · " + LabBook.verdictName(n.data().optString("verdict")), R.drawable.ic_sparkle, "supported".equals(n.data().optString("verdict")) ? GREEN : "refuted".equals(n.data().optString("verdict")) ? RED : ORANGE);
             case "paper" -> highlight(n, "논문 v" + n.data().optInt("version", 1) + (n.data().optBoolean("revised") ? " · 심사 반영" : ""), R.drawable.ic_pages, roleHue("scribe"));
             case "data", "sheets" -> systemLine(n.text(), roleHue("experimenter") | 0xff000000);
-            case "search" -> searchCard(p, n);
+            case "search", "web" -> searchCard(p, n);
             case "run" -> runCard(p, n);
             case "ask" -> askCard(p, n);
             default -> said(n);
@@ -672,9 +673,11 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         LinearLayout top = ui.row();
         LinearLayout.LayoutParams fa = new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)); fa.rightMargin = ui.dp(10); top.addView(face(LabBook.SCOUT, 28), fa);
         LinearLayout words = ui.column();
-        words.addView(ui.text("문헌 조사 · 논문 " + count + "편", 15, 720, TEXT));
+        boolean web = "web".equals(n.kind());
+        words.addView(ui.text(web ? "웹 조사 · 자료 " + count + "곳" : "문헌 조사 · 논문 " + count + "편", 15, 720, TEXT));
         JSONArray q = n.data().optJSONArray("queries"); List<String> qs = new ArrayList<>(); if (q != null) for (int i = 0; i < q.length(); i++) qs.add(q.optString(i));
-        if (!qs.isEmpty()) { TextView qt = ui.text("검색어 · " + String.join(" / ", qs), 12, 480, MUTED); qt.setMaxLines(2); qt.setEllipsize(TextUtils.TruncateAt.END); words.addView(qt); }
+        if (web && !n.data().optString("focus").isBlank()) qs = List.of(n.data().optString("focus"));
+        if (!qs.isEmpty()) { TextView qt = ui.text((web ? "초점 · " : "검색어 · ") + String.join(" / ", qs), 12, 480, MUTED); qt.setMaxLines(2); qt.setEllipsize(TextUtils.TruncateAt.END); words.addView(qt); }
         top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(ui.text(clock.format(new Date(n.at())), 11.5f, 450, MUTED));
         card.addView(top);
@@ -687,7 +690,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
                 String key = keys.optString(i);
                 for (LabBook.Source s : all) if (s.key().equals(key)) { list.addView(sourceRow(s)); shown++; break; }
             }
-            if (count > 4) { TextView more = ui.text(expanded.contains(n.id() + ":src") ? "접기" : "논문 " + (count - 4) + "편 더 보기", 13, 650, ACCENT); more.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+            if (count > 4) { TextView more = ui.text(expanded.contains(n.id() + ":src") ? "접기" : (web ? "자료 " + (count - 4) + "곳 더 보기" : "논문 " + (count - 4) + "편 더 보기"), 13, 650, ACCENT); more.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
                 more.setOnClickListener(v -> { String k = n.id() + ":src"; if (!expanded.remove(k)) expanded.add(k); render(false); }); Ui.pressable(more, true); list.addView(more); }
             LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(-1, -2); la.topMargin = ui.dp(10); card.addView(list, la);
         }
@@ -852,8 +855,8 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
     }
     /** +: the research steps, each on what is typed (or the project's question when nothing is). */
     private void actions(View anchor, LabBook.Project p) {
-        String[] labels = {"가설→결론 (전 과정)", "새 아이디어 찾기", "토론 시작", "문헌 조사", "실험 (리눅스 Python)", "비평 받기", "계획 세우기", "보고서 쓰기", "논문 쓰기", "동료 심사·고치기", "구글 시트 데이터 가져오기", "결과 표를 구글 시트로"};
-        ui.miniMenu(anchor, labels, -1, i -> act(p, new String[]{"pipeline", "ideate", "debate", "search", "experiment", "critique", "plan", "report", "paper", "review", "sheetIn", "sheetOut"}[i]));
+        String[] labels = {"가설→결론 (전 과정)", "새 아이디어 찾기", "토론 시작", "웹 조사 (최신 자료)", "문헌 조사 (논문)", "실험 (리눅스 Python)", "비평 받기", "계획 세우기", "보고서 쓰기", "논문 쓰기", "동료 심사·고치기", "구글 시트 데이터 가져오기", "결과 표를 구글 시트로"};
+        ui.miniMenu(anchor, labels, -1, i -> act(p, new String[]{"pipeline", "ideate", "debate", "web", "search", "experiment", "critique", "plan", "report", "paper", "review", "sheetIn", "sheetOut"}[i]));
     }
     private void act(LabBook.Project p, String what) {
         if (runner.busy(p.id())) { Toast.makeText(this, "지금은 다른 작업이 진행 중이에요.", Toast.LENGTH_SHORT).show(); return; }
@@ -873,6 +876,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
                 case "paper" -> runner.paper(p.id(), typed);
                 case "review" -> runner.review(p.id());
                 case "search" -> runner.search(p.id(), typed);
+                case "web" -> runner.web(p.id(), typed);
                 case "experiment" -> runner.experiment(p.id(), focus);
                 case "critique" -> runner.critique(p.id());
                 case "plan" -> runner.plan(p.id());
@@ -943,7 +947,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
     private boolean shows(LabBook.Note n) {
         return switch (noteFilter) {
             case 1 -> List.of("say", "judge", "user").contains(n.kind());
-            case 2 -> "search".equals(n.kind());
+            case 2 -> List.of("search", "web").contains(n.kind());
             case 3 -> List.of("run", "analysis").contains(n.kind());
             case 4 -> List.of("critique", "step", "plan", "ask", "learned").contains(n.kind());
             case 5 -> "report".equals(n.kind());
@@ -1297,7 +1301,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         View d = dot(hue | 0xff000000); LinearLayout.LayoutParams da = new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)); da.rightMargin = ui.dp(10); top.addView(d, da);
         top.addView(ui.text(state, 19, 720, TEXT));
         hero.addView(top);
-        String detail = busy ? runner.activity(p.id()) : pending != null ? LabBook.actionName(pending.optString("action")) + " · " + pending.optString("focus") : "자율 연구를 켜면 책임연구원이 계획, 문헌 조사, 토론, 실험, 비평을 골라 진행하고 마지막에 보고서를 써요.";
+        String detail = busy ? runner.activity(p.id()) : pending != null ? LabBook.actionName(pending.optString("action")) + " · " + pending.optString("focus") : "자율 연구를 켜면 책임연구원이 계획, 조사, 토론, 실험, 비평을 골라 진행하고 마지막에 보고서를 써요.";
         TextView dt = ui.text(detail, 13.5f, 450, MUTED); dt.setPadding(0, ui.dp(6), 0, ui.dp(14)); dt.setLineSpacing(ui.dp(2), 1); hero.addView(dt);
         LinearLayout buttons = ui.row();
         if (busy) buttons.addView(ui.pill("멈추기", R.drawable.ic_stop, false, () -> runner.stop(p.id())), new LinearLayout.LayoutParams(-2, -2));
@@ -1328,6 +1332,20 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         budget.addView(meter(Math.min(1f, spent / (float) Math.max(1, p.budget())), spent >= p.budget() ? ORANGE : ACCENT));
         TextView bh = ui.text("자율 연구 한 번에 쓰는 AI 답 · 지금까지 전체 " + total + "번", 12, 450, MUTED); bh.setPadding(0, ui.dp(8), 0, 0); budget.addView(bh);
         content.addView(budget, new LinearLayout.LayoutParams(-1, -2));
+        // How it is looked into (준: "연구 주제와 맞지 않는 방법으로 조사를해"): the kind of question, as 책임연구원's plan named
+        // it or its words suggest, changed here with the small switch at the end of its line.
+        content.addView(heading("조사 방식", null, null));
+        LinearLayout way = ui.column(); way.setBackground(ui.glass(R_GROUP, false)); way.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(14));
+        String kind = LabBook.kind(p, book.state(p.id())); String[] kinds = {LabBook.FACTS, LabBook.MARKET, LabBook.SCIENCE};
+        LinearLayout wl = ui.row();
+        wl.addView(ui.text(LabBook.kindLabel(kind), 16, 650, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        wl.addView(ui.switcher(new String[]{"현황", "시장", "학술"}, List.of(kinds).indexOf(kind), i -> {
+            try { JSONObject st = book.state(p.id()); st.put("kind", kinds[i]); book.state(p.id(), st); } catch (Exception ignored) {}
+            render(false);
+        }), new LinearLayout.LayoutParams(-2, -2));
+        way.addView(wl);
+        TextView wh = ui.text(LabBook.onTheWeb(kind) ? "웹에서 공시·통계·기사·실적 같은 최신 자료를 찾아 결론부터 써요" : "논문을 찾고 가설·실험으로 확인해요", 12, 450, MUTED); wh.setPadding(0, ui.dp(6), 0, 0); way.addView(wh);
+        content.addView(way, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout approvals = ui.group();
         ui.addRow(approvals, ui.switchRow("실험 전에 승인 받기", "자율 연구가 리눅스에서 코드를 돌리기 전에 무엇을 확인할지 보여 주고 기다려요.", p.approve(), on -> { try { book.save(p.settings(p.budget(), on)); } catch (Exception ignored) {} }), false);
         LinearLayout.LayoutParams aa = new LinearLayout.LayoutParams(-1, -2); aa.topMargin = ui.dp(10); content.addView(approvals, aa);

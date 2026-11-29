@@ -61,6 +61,22 @@ public class BrowserMenuTests {
     }
 
     /**
+     * The 들퍼레 icon opens the app, never the AI 브라우저 again (준: "들퍼레 앱을 누르면 자꾸 브라우저 클로드가 켜져"): left last from
+     * 홈's left page, the browser was reopened by the main screen's "screen left above it" on every tap of the icon.
+     */
+    @Test public void theIconDoesNotReopenTheBrowser() {
+        org.robolectric.android.controller.ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        while (shadowOf(c.get()).getNextStartedActivity() != null) { /* what the start opened */ }
+        AppNavigator.inFront("browser");
+        c.newIntent(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(c.get(), MainActivity.class));
+        shadowOf(Looper.getMainLooper()).idle();
+        for (Intent next; (next = shadowOf(c.get()).getNextStartedActivity()) != null; )
+            assertNotEquals("the icon reopened the browser", BrowserActivity.class.getName(), next.getComponent() == null ? "" : next.getComponent().getClassName());
+        AppNavigator.inFront("");
+    }
+
+    /**
      * Who takes a browser task over when its AI reaches a limit (준: "저절로 넘겨받는 작업은 무료나 구독우선으로", "Nim Gpt grok
      * 안티그래비티": a task handed over had run on the Claude API key, about 15 dollars of Sonnet in a day): NIM, GPT, Grok,
      * Antigravity; never the Claude API key or Gemini, which decide only when the user chooses them.

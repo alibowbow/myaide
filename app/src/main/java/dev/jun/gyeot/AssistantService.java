@@ -2292,6 +2292,8 @@ public final class AssistantService extends Service {
         if (control != null) {
             synchronized (store) {
                 boolean queued = works.cancelQueued(control);
+                // A turn already running gives its place up now, not when its request finally closes (WorkRoomPool.release).
+                if (!queued) works.release(control);
                 stopWorkConnection(id, control);
                 dev.jun.gyeot.core.WorkRoomState.Snapshot live = store.workLive.get(id);
                 JSONObject current = WorkBook.find(store.works(), id);
