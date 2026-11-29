@@ -47,6 +47,11 @@ public class BrowserMenuTests {
         android.content.pm.ActivityInfo info = a.getPackageManager().getActivityInfo(new android.content.ComponentName(a, BrowserActivity.class), 0);
         assertEquals("dev.jun.gyeot.browser", info.taskAffinity);
         assertNotEquals("not the main screen's task", a.getPackageManager().getActivityInfo(new android.content.ComponentName(a, MainActivity.class), 0).taskAffinity, info.taskAffinity);
+        // Its window can become see-through only when it was made translucent from the start (0.4.678's setTranslucent did
+        // nothing on an opaque window: the phone's going-home transition played on, 준: "왜 엘피에서 홈 넘어오는건되고 브라우저에서
+        // 홈 넘어가는건 자연스러운 슬라이드가 안되는걸까"); turned opaque once created, see-through only while swiped back.
+        android.content.res.TypedArray look = a.getApplicationContext().obtainStyledAttributes(info.getThemeResource(), new int[]{android.R.attr.windowIsTranslucent});
+        try { assertTrue("translucent from the start", look.getBoolean(0, false)); } finally { look.recycle(); }
         // So the 들퍼레 icon does not bring that task forward as the app (준: "들퍼레앱이 메인으로 안가져", "왼쪽 ai브라우저 상태로 넘어가"),
         // nor 홈's; the app's own task does, with whatever is on top of it (the browser opened inside the app too).
         android.content.ComponentName browser = new android.content.ComponentName(a, BrowserActivity.class), home = new android.content.ComponentName(a, HomeActivity.class),

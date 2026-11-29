@@ -16,6 +16,15 @@
         <item name="android:alertDialogTheme">@style/SoftDialog</item>
     </style>
     <!-- HomeActivity (들퍼레 홈 화면): the user's own wallpaper behind it, the bars see-through over it. -->
+    <!-- The AI 브라우저: a window that can become see-through (BrowserActivity.seeThrough) only when it was made translucent from
+         the start; it is turned opaque as soon as it is created and see-through only while it is swiped back to 홈, so the real
+         home screen is behind it and stepping back plays no going-home transition (준: "왜 엘피에서 홈 넘어오는건되고 브라우저에서
+         홈 넘어가는건 자연스러운 슬라이드가 안되는걸까"). Activity.setTranslucent did nothing on a window made opaque (0.4.678). -->
+    <style name="BrowserTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Activity</item>
+    </style>
+
     <style name="HomeTheme" parent="android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar">
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
