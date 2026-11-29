@@ -145,6 +145,7 @@ public final class RealtimeVoice {
     public static final String HANDS = "\n\nIn this call another voice model (GPT-Live) talks with the user aloud and hands you what needs doing, in the user's words, "
         + "as a text message that begins with [맡긴 일]. You do not speak to the user yourself: do what is asked with your functions, exactly as the instructions above say, "
         + "then answer in brief plain Korean text (no markdown) with the result or what the user should know; the voice says it. "
+        + "After phone steps, answer with one short sentence of the result now on the phone, and only once it is done: the app checks it on the screen before it is said. "
         + "Messages that begin with [대화] are what was said in the call, for context; do not answer them." + VoiceAddress.HANDS_RULE;
     /** What a GPT-Live reading voice (판서) is told: what the app gives it is the script to read, nothing to answer. */
     public static final String LIVE_READ = "\n\nThe script comes from the app as text for you to say. Say each one aloud exactly as written, word for word, and then stop. "
@@ -152,7 +153,16 @@ public final class RealtimeVoice {
     /** What a GPT-Live voice in front of the hands is told: it cannot call the functions itself. */
     public static final String LIVE_HANDS = "\n\nOn this voice you cannot call the functions described above yourself. Whenever the instructions say to call a function "
         + "or to use the phone, apps, search, calendar, memory, notes, tasks, the browser, the camera or the screen, hand the request to the app instead (delegation), "
-        + "in the user's words with what they want done; the app does it and gives you the result to tell. Text the app gives you to say comes from the app, not the user.";
+        + "in the user's words with what they want done; the app does it and gives you the result to tell. Text the app gives you to say comes from the app, not the user. "
+        + "Say the result the app gives you as it is, in one short sentence: add no offers, explanations or questions of your own.";
+    /**
+     * A hand-off's result when a new request went to the app before it was done (LiveDelegations.supersede): it is answered
+     * with that one. When the user's new words replaced it, the voice says so in a word; otherwise nothing now.
+     */
+    public static final String LIVE_SUPERSEDED = "(This request is answered together with the one after it, which the app works on now. "
+        + "Say nothing more about this one now; only when the user's new words replaced it, a few words such as 앞의 건 멈췄어요 are enough.)";
+    /** The result for a hand-off still being checked as possible background sound when a new request came: nothing to say. */
+    public static final String LIVE_DROPPED = "(Replaced by the user's next request before it was judged; nothing was done. Say nothing about it.)";
     /**
      * The voices a picker offers for a kind ({id, label}): GPT's newest (GPT-Live) first, then its Realtime voices; Grok's
      * as they are.

@@ -461,6 +461,13 @@ if __name__ == '__main__':
     live_input.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', live_input, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LiveInputRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (live_input, jars[-1]))), 'dev.jun.gyeot.core.LiveInputRegression'])
+    # 보고는 알게 되는 대로 (core/NativePhoneReport, PhoneTools.settled·spoken, LiveDelegations): GPT-Live's hands' answer is
+    # checked before the voice says it and its sound is never held, a state report is a result, a progress line has the
+    # hands go on unheard, one sentence while driving, a new hand-off closes the one it replaces, and no check stays stuck.
+    voice_report = BUILD / 'voice-report-checks'
+    voice_report.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', voice_report, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceReportRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_report, jars[-1]))), 'dev.jun.gyeot.core.VoiceReportRegression'])
     # 운전 중 (core/Driving): driving known from the navigation notice or the car (never a map merely open, never earphones),
     # one silent note as it starts and ends, the fixed rule (short answers, the direct tools, no reading the map), and the
     # map back after the app's own job left another app over it, never when the user moved on or asked to see that app.

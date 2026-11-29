@@ -31,6 +31,9 @@ public class GptLiveInputTests {
     VoiceAddress.Scene scene = VoiceAddress.Scene.QUIET;
     /** Whether the app takes a plain media key or a play itself (the assistant's listener does), what it did and says. */
     boolean taking; final List<String> directs = new ArrayList<>(); String answer = "";
+    /** Whether the app looks at the hands' answers itself (the assistant's listener does), what it got, and what goes to GPT-Live. */
+    boolean checking; final List<String> handsAnswers = new ArrayList<>(); final List<GeminiSession.Said> pending = new ArrayList<>();
+    final List<JSONObject> sent = new ArrayList<>(); int jobs;
 
     @Before public void setUp() {
         Context app = RuntimeEnvironment.getApplication();
@@ -43,6 +46,11 @@ public class GptLiveInputTests {
             @Override public void outputText(String text) { heard.add("says:" + text); }
             @Override public void tools(JSONArray calls) { heard.add("tools:" + calls.length()); }
             @Override public VoiceAddress.Scene scene() { return scene; }
+            @Override public void handsAnswer(String text, GeminiSession.Said said) {
+                if (!checking) { said.result(text); return; }
+                handsAnswers.add(text); pending.add(said);
+            }
+            @Override public void handsJob() { jobs++; }
             @Override public boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) {
                 if (!taking) return false;
                 directs.add(function + " " + args);
@@ -50,6 +58,18 @@ public class GptLiveInputTests {
                 return true;
             }
         });
+        session.sent = sent::add;
+    }
+    private void idle() { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); }
+    /** What went to GPT-Live as a hand-off's result ("d1: …") or as the app's own words ("say: …"), in order. */
+    private List<String> toVoice() {
+        List<String> out = new ArrayList<>();
+        for (JSONObject m : sent) {
+            String text = m.optJSONArray("content") == null ? "" : m.optJSONArray("content").optJSONObject(0).optString("text");
+            if ("delegation.context.append".equals(m.optString("type"))) out.add(m.optString("delegation_item_id") + ": " + text);
+            else if ("speakable".equals(m.optString("channel"))) out.add("say: " + text);
+        }
+        return out;
     }
     private void userSays(String piece) { session.event(json("type", "session.input_transcript.delta", "delta", piece)); }
     private void userDone(String words) { session.event(json("type", "turn.done", "turn", new JSONObject(java.util.Map.of("role", "user", "transcript", words)))); }
@@ -182,5 +202,83 @@ public class GptLiveInputTests {
         userDone("그 다음 있나");
         handOff("d2", "그 다음 있나");
         assertTrue(directs.isEmpty());
+    }
+
+    /**
+     * The drive's "유튜브 들어가서 한로로 노래 틀어줘": GPT-Live said the hands' answer at once and the app held all of its sound
+     * for the check (7.7 s, 7.5 s, 4.2 s, three reports of one job). Now the hands' answer reaches the app first and nothing
+     * goes to GPT-Live until the app says what to say; a progress line leaves the hand-off open for the hands' next answer.
+     */
+    @Test public void theHandsAnswerIsTheAppsBeforeTheVoiceSaysIt() {
+        checking = true;
+        userDone("유튜브 들어가서 한로로 노래 틀어줘");
+        handOff("d1", "유튜브 들어가서 한로로 노래 틀어줘");
+        session.handsCalled(new JSONArray().put(new JSONObject(java.util.Map.of("id", "c1", "name", "phone_action"))));
+        session.handsAnswered("유튜브에서 한로로 노래를 검색할게요.");
+        assertEquals(List.of("유튜브에서 한로로 노래를 검색할게요."), handsAnswers);
+        assertTrue("nothing went to the voice yet: " + toVoice(), toVoice().isEmpty());
+        assertNotNull("the hand-off stays open for the hands' next answer", session.handedOff("c1"));
+        // The app had the hands go on, unheard; their next answer is the same hand-off's.
+        session.handsAnswered("유튜브에서 한로로의 ‘입춘’을 틀었어요. 지금 재생 중이에요.");
+        assertEquals(2, handsAnswers.size());
+        pending.get(1).result("유튜브에서 한로로의 ‘입춘’을 틀었어요.");
+        assertEquals("one request, one spoken result", List.of("d1: 유튜브에서 한로로의 ‘입춘’을 틀었어요."), toVoice());
+        assertNull("done with it", session.handedOff("c1"));
+        pending.get(1).result("again");
+        idle();
+        assertEquals("a result goes once, and the progress line never", List.of("d1: 유튜브에서 한로로의 ‘입춘’을 틀었어요."), toVoice());
+    }
+    /** A check that takes a while: a short word meanwhile, the hand-off still open, then the result into it. */
+    @Test public void aShortWordWhileTheCheckTakesAWhile() {
+        checking = true;
+        userDone("카톡으로 엄마한테 곧 도착이라고 보내 줘");
+        handOff("d1", "카톡으로 엄마한테 곧 도착이라고 보내 줘");
+        session.handsAnswered("엄마에게 ‘곧 도착’이라고 보냈어요.");
+        pending.get(0).meanwhile(dev.jun.gyeot.core.PhoneTools.CHECKING_SAID);
+        idle();
+        pending.get(0).result("엄마에게 ‘곧 도착’이라고 보냈어요.");
+        idle();
+        assertEquals(List.of("say: " + dev.jun.gyeot.core.PhoneTools.CHECKING_SAID, "d1: 엄마에게 ‘곧 도착’이라고 보냈어요."), toVoice());
+        pending.get(0).meanwhile("late");
+        idle();
+        assertEquals("no word after the result", 2, toVoice().size());
+    }
+    /**
+     * A new request while the hands still owe the last one its answer: the old hand-off is closed with a word and the
+     * app's phone job behind it ends (handsJob), so the hands' next answer is the new request's. Before, the old one took
+     * it and the new one waited with no answer.
+     */
+    @Test public void aNewRequestClosesTheOneStillOpen() {
+        checking = true;
+        userDone("유튜브 들어가서 한로로 노래 틀어줘");
+        handOff("d1", "유튜브 들어가서 한로로 노래 틀어줘");
+        int before = jobs;
+        voiceDone();
+        userDone("아니 그거 말고 카톡 열어 줘");
+        handOff("d2", "카톡 열어 줘");
+        assertEquals("the new hand-off ends the job behind the old one", before + 1, jobs);
+        assertEquals(List.of("d1: " + dev.jun.gyeot.core.RealtimeVoice.LIVE_SUPERSEDED), toVoice());
+        assertTrue(store.phoneLogText(), store.phoneLogText().contains("앞의 맡긴 일은 새 요청과 함께 답해요 · ‘유튜브 들어가서 한로로 노래 틀어줘’"));
+        session.handsAnswered("카톡을 열었어요.");
+        pending.get(0).result("카톡을 열었어요.");
+        assertEquals(List.of("d1: " + dev.jun.gyeot.core.RealtimeVoice.LIVE_SUPERSEDED, "d2: 카톡을 열었어요."), toVoice());
+    }
+    /**
+     * A lyric handed off while the hands work on a job: their mark is the lyric's, never the job's, and the job they were
+     * cut off from is picked up again. Before, the mark passed over the job.
+     */
+    @Test public void aMarkWhileAJobIsOpenPassesOverTheLyricNotTheJob() {
+        checking = true;
+        userDone("퍼레야 한로로 입춘 틀어줘");
+        handOff("d1", "한로로 입춘 틀어줘");
+        scene = new VoiceAddress.Scene(true, "YouTube");
+        userDone(LYRIC);
+        handOff("d2", LYRIC);
+        assertEquals("a hand-off being checked closes nothing", 0, toVoice().size());
+        session.handsCalled(new JSONArray().put(new JSONObject(java.util.Map.of("id", "c1", "name", "phone_screen"))));
+        session.handsAnswered(VoiceAddress.MARK);
+        assertEquals(List.of("d2: " + VoiceAddress.PASSED), toVoice());
+        assertEquals("the job is still the hands'", "퍼레야 한로로 입춘 틀어줘", session.handedOff("c1").words());
+        assertTrue(handsAnswers.isEmpty());
     }
 }

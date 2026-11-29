@@ -13,7 +13,9 @@ import java.util.Map;
  * user's words" that never came (log: '말을 기다리는 중 · 최대 1.5초', back 2,071 ms for a 50 ms step), then ran on stale
  * words, and a song's line heard meanwhile could have become the task. A call now carries its hand-off's own words
  * (Open.words). A hand-off to be checked (VoiceAddress.Lane.CHECK) keeps its words until the hands act on it or answer it
- * (settle); passed over, they never become an input. Main thread (GptLiveSession). Pure Java.
+ * (settle); passed over, they never become an input. A hand-off stays open after its hands answer until the app releases
+ * it (release): their answer to a phone job is checked before the voice says it, and a progress line has them go on
+ * instead, so their next answer belongs to the same request. Main thread (GptLiveSession). Pure Java.
  */
 public final class LiveDelegations {
     /**
@@ -53,11 +55,35 @@ public final class LiveDelegations {
     /** The hand-off the hands work on now: the oldest not answered. */
     public Open head() { return open.peekFirst(); }
     public boolean isEmpty() { return open.isEmpty(); }
-    /** The hands answered: their answer is the oldest hand-off's, which is done with its calls. */
-    public Open answered() {
-        Open d = open.pollFirst();
-        if (d != null) calls.values().removeIf(c -> c == d);
-        return d;
+    /**
+     * The hand-off an answer of the hands is for, still open: one that passes words over (VoiceAddress.MARK) is for the
+     * newest hand-off being checked (a lyric handed off while the hands worked on a job), any other for the oldest. It stays
+     * open until the app releases it: the app checks a phone report before the voice says it, or has the hands go on with
+     * the job, and their next answer is then for the same hand-off (one request, one spoken result).
+     */
+    public Open answering(String answer) {
+        if (VoiceAddress.passedOver(answer)) {
+            java.util.Iterator<Open> newest = open.descendingIterator();
+            while (newest.hasNext()) { Open d = newest.next(); if (d.checking) return d; }
+        }
+        return open.peekFirst();
+    }
+    /** The hand-off is answered and done with its calls: true once, false when it was not open (closed already). */
+    public boolean release(Open d) {
+        if (d == null || !open.remove(d)) return false;
+        calls.values().removeIf(c -> c == d);
+        return true;
+    }
+    public boolean isOpen(Open d) { return d != null && open.contains(d); }
+    /**
+     * A new request goes to the hands: every hand-off still open is closed now, oldest first, and given back so the voice
+     * gets a word for each. The hands answer in one conversation, and the new message makes them answer it with what they
+     * were doing, so an older hand-off left open would take the new one's answer and the new one would wait for ever.
+     */
+    public java.util.List<Open> supersede() {
+        java.util.List<Open> closed = new ArrayList<>(open);
+        open.clear(); calls.clear();
+        return closed;
     }
     /** A function call of the hands: it is made for the hand-off they work on now. */
     public void called(String callId) {

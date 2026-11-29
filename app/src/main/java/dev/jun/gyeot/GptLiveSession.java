@@ -32,6 +32,12 @@ import org.json.JSONObject;
  * do it as usual, or pass it over, and then its words never become an input and the voice's answer to that is not played.
  * A plain media key ("다음 곡") or a song to play ("한로로 입춘 틀어줘") that needs no checking is done by the app at once
  * (direct), with no turn of the hands. The voice's events are taken on the main thread, in order.
+ *
+ * <p>The hands' answer reaches the app before GPT-Live says anything (listener.handsAnswer): a phone report is checked on
+ * the screen, then said, in one sentence while the user drives; a progress line has the hands go on unheard. GPT-Live's
+ * own sound is never held: it comes in real time, so holding it for a check held the whole report (the drive: 4 to 10 s of
+ * silence, then a second and a third long report of the same job). A new request for the hands closes the hand-offs still
+ * open with a word, so each answer stays with its request.
  */
 final class GptLiveSession implements LiveVoiceSession {
     private static final long CONNECT_MS = 20_000, QUIET_MS = 1_500;
@@ -44,6 +50,8 @@ final class GptLiveSession implements LiveVoiceSession {
     private volatile VoiceStartupAudio startupAudio = new VoiceStartupAudio(); private volatile boolean sharedStartup;
     /** Requests the voice handed off, oldest first: each is answered by the hands' next answer (main thread). */
     private final LiveDelegations delegations = new LiveDelegations();
+    /** Hand-offs whose hands' answer the app holds now (being checked): the hands owe them nothing until the app asks again. */
+    private final java.util.Set<LiveDelegations.Open> held = new java.util.HashSet<>();
     /** The user's turns and the voice's, for when heard words become an input (main thread; hushed() from any). */
     private final LiveHeard turns = new LiveHeard();
     /** The user said the assistant took the song for them: hand-offs are checked more strictly until the song stops. */
@@ -170,7 +178,7 @@ final class GptLiveSession implements LiveVoiceSession {
         handsReady = false; hands = null;
         store.phoneLog("  · GPT 최신 음성의 앱 기능 연결 끊김 · " + (reason == null ? "" : reason));
         if (retryable && handsTries++ < 3) { main.postDelayed(this::startHands, 1500); return; }
-        handsDead = true;
+        handsDead = true; held.clear();
         // What waits for the hands is answered now, so the voice is not left waiting.
         for (LiveDelegations.Open d : delegations.clear()) for (JSONObject piece : RealtimeVoice.liveResult(d.id, "지금은 앱 기능을 쓸 수 없어요" + (reason == null || reason.isBlank() ? "." : ": " + reason))) send(piece);
         handsWaiting.clear();
@@ -180,20 +188,66 @@ final class GptLiveSession implements LiveVoiceSession {
         if (stopped) return;
         if (handsReady && hands != null) step.run(); else if (!handsDead) handsWaiting.addLast(step);
     }
-    /** The hands answered: their words go into the oldest delegation, or are said as the app's own words. Main thread. */
+    /** The hands answered: their words go to the app first, then into their hand-off, or are said as the app's own words. Main thread. */
     private void handsAnswered() {
         String text; synchronized (handsWords) { text = handsWords.toString().strip(); handsWords.setLength(0); }
         handsAnswered(text);
     }
+    /**
+     * The hands' answer, for the oldest hand-off (or, passing words over, the newest one being checked). Nothing goes to
+     * GPT-Live until the app says what to say (listener.handsAnswer): a phone report is checked on the screen first, while
+     * GPT-Live's own sound plays as it comes; before, the voice said the answer at once and the app held all of that sound
+     * for the check, 4 to 10 s of silence on the drive. A progress line says nothing and has the hands go on, so the
+     * hand-off stays open for their next answer: one request, one spoken result.
+     */
     void handsAnswered(String text) {
-        LiveDelegations.Open d = delegations.answered();
-        if (d != null && VoiceAddress.passedOver(text)) { passOver(d); return; }
-        if (d != null) {
-            settle(d); turns.appSpeaks();
+        LiveDelegations.Open d = delegations.answering(text);
+        if (VoiceAddress.passedOver(text)) {
+            if (d != null && delegations.release(d)) { held.remove(d); passOver(d); goOn(); }
+            return;
+        }
+        if (d != null) { settle(d); held.add(d); }
+        listener.handsAnswer(text, said(d));
+    }
+    /** Where the app's word on an answer of the hands goes: into its hand-off once (or as the app's own words), a short word meanwhile. */
+    private GeminiSession.Said said(LiveDelegations.Open d) {
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        return new GeminiSession.Said() {
+            @Override public void result(String text) {
+                if (!done.compareAndSet(false, true)) return;
+                if (Looper.myLooper() == Looper.getMainLooper()) release(d, text); else main.post(() -> release(d, text));
+            }
+            @Override public void meanwhile(String text) {
+                main.post(() -> {
+                    if (done.get() || stopped || text == null || text.isBlank() || d != null && !delegations.isOpen(d)) return;
+                    turns.appSpeaks();
+                    for (JSONObject piece : RealtimeVoice.liveSays(text)) send(piece);
+                });
+            }
+        };
+    }
+    /** What the app says of an answer goes into its hand-off; one closed meanwhile has it said as the app's own words. Main thread. */
+    private void release(LiveDelegations.Open d, String said) {
+        if (stopped) return;
+        String text = said == null ? "" : said.strip();
+        if (d != null) held.remove(d);
+        if (d != null && delegations.release(d)) {
+            turns.appSpeaks();
             for (JSONObject piece : RealtimeVoice.liveResult(d.id, text.isEmpty() ? "(끝났어요)" : text)) send(piece);
             return;
         }
-        if (!text.isEmpty() && !VoiceAddress.passedOver(text)) { turns.appSpeaks(); for (JSONObject piece : RealtimeVoice.liveSays(text)) send(piece); }
+        if (!text.isEmpty()) { turns.appSpeaks(); for (JSONObject piece : RealtimeVoice.liveSays(text)) send(piece); }
+    }
+    /**
+     * After a hand-off was passed over as background sound: a job handed off before it, which the hands owe an answer and
+     * have no call out for, is picked up again. The lyric's message cut the hands' work on it short (their answer was only
+     * the mark), and nothing else would bring that job's answer.
+     */
+    private void goOn() {
+        LiveDelegations.Open job = delegations.head();
+        if (job == null || job.checking() || held.contains(job) || unanswered() > 0) return;
+        String resume = "[맡긴 일 · 이어서] " + job.request + "\n(방금 것은 주변 소리였어요. 이 일을 이어서 끝내고 결과만 짧게 답하세요. 이미 한 동작은 반복하지 마세요.)";
+        withHands(() -> { RealtimeSession h = hands; if (h != null) h.text(resume); });
     }
     /**
      * The hands found a hand-off to be background sound: nothing was done, its words never become an input, the voice is
@@ -290,6 +344,8 @@ final class GptLiveSession implements LiveVoiceSession {
         if (checking) turns.hold(); else if (!heard.isEmpty()) take(heard, taken.interim());
         if (!checking && direct(id, heard, request, scene)) return;
         if (handsDead) { turns.appSpeaks(); for (JSONObject piece : RealtimeVoice.liveResult(id, "지금은 앱 기능을 쓸 수 없어요.")) send(piece); return; }
+        // A new request for the hands takes the place of what is still open, and of the phone job behind it.
+        if (!checking) { closeOpen(); listener.handsJob(); }
         store.phoneLog("→ GPT 최신 음성이 맡긴 일 · " + (checking ? "소리 나는 중이라 확인 · " + (scene.app().isEmpty() ? "" : scene.app() + " · ") : "") + clip(request, 80));
         delegations.add(id, heard, request, checking, scene.app());
         String message = VoiceAddress.handOff(heard, request, lane, scene, strict);
@@ -321,8 +377,26 @@ final class GptLiveSession implements LiveVoiceSession {
         store.phoneLog("→ GPT 최신 음성이 맡긴 일 · 앱이 바로 함 · " + (DeviceActions.MEDIA.equals(function) ? DeviceActions.mediaLabel(args.optString("command")) : "틀기") + " · " + clip(request, 80));
         return true;
     }
+    /**
+     * Closes every hand-off still open as a new request goes to the hands, each with a word (LIVE_SUPERSEDED: said in a few
+     * words, or nothing when the new request covers it; one still being judged as background sound says nothing). Its answer
+     * comes with the new one's: the hands answer in one conversation. Logged, so no request goes unanswered without a trace.
+     */
+    private void closeOpen() {
+        for (LiveDelegations.Open old : delegations.supersede()) {
+            held.remove(old);
+            store.phoneLog("  · 앞의 맡긴 일은 새 요청과 함께 답해요 · ‘" + clip(old.request, 30) + "’");
+            for (JSONObject piece : RealtimeVoice.liveResult(old.id, old.checking() ? RealtimeVoice.LIVE_DROPPED : RealtimeVoice.LIVE_SUPERSEDED)) send(piece);
+        }
+        held.clear();
+    }
     private static String clip(String text, int most) { String t = text == null ? "" : text.strip(); return t.length() > most ? t.substring(0, most) + "…" : t; }
-    private void send(JSONObject message) { LiveCall c = call; if (c != null && !stopped) c.send(message.toString()); }
+    private void send(JSONObject message) {
+        java.util.function.Consumer<JSONObject> seen = sent; if (seen != null && !stopped) seen.accept(message);
+        LiveCall c = call; if (c != null && !stopped) c.send(message.toString());
+    }
+    /** Tests: what goes to GPT-Live, as it goes. */
+    java.util.function.Consumer<JSONObject> sent;
 
     // ── state ────────────────────────────────────────────────────────────────
     @Override public boolean ready() { return ready; }
@@ -335,6 +409,8 @@ final class GptLiveSession implements LiveVoiceSession {
     @Override public boolean waiting(String id) { RealtimeSession h = hands; return h != null && h.waiting(id); }
     /** The hands (GPT) take pictures: a look at the screen goes to them. */
     @Override public boolean sees() { return true; }
+    /** The hands' answer is checked before the voice says it; the voice's sound is never held. */
+    @Override public boolean checksHandsReport() { return true; }
 
     // ── the microphone ───────────────────────────────────────────────────────
     @Override public boolean audio(byte[] pcm) {
@@ -360,7 +436,7 @@ final class GptLiveSession implements LiveVoiceSession {
     // ── what goes to the model ──────────────────────────────────────────────
     /** The app's own turn that wants an answer: the hands answer it (with functions if need be) and the voice says it. */
     @Override public void text(String text) {
-        main.post(() -> withHands(() -> { RealtimeSession h = hands; if (h != null) h.text(text); }));
+        main.post(() -> { held.clear(); withHands(() -> { RealtimeSession h = hands; if (h != null) h.text(text); }); });
     }
     @Override public void browserReport(String text) { text(text); }
     /** Context without a reply: for the hands, and for the voice on its commentary channel. */

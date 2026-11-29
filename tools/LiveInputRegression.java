@@ -195,7 +195,8 @@ final class LiveInputRegression {
         same(first, d.of("c1"), "a hands' call while d1 is open is d1's");
         same("한로로 입춘 틀어줘", d.of("c1").words(), "its words");
         same(null, d.settle(first), "an ordinary hand-off has nothing to settle");
-        same(first, d.answered(), "the hands' answer is d1's");
+        same(first, d.answering("유튜브에서 입춘을 틀었어요"), "the hands' answer is d1's");
+        check(d.release(first), "released once the app says what to say");
         same(null, d.of("c1"), "its calls are done with it");
         d.called("c2");
         same(null, d.of("c2"), "a call made for no hand-off");

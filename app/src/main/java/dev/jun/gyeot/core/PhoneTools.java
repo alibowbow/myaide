@@ -210,7 +210,7 @@ public final class PhoneTools {
     /** A phone_action did not run: the local gate refused it, or it failed before running (user-facing, also the GPT task's note). */
     public static final String NOT_RUN = "폰 동작 중 실행하지 않은 것이 있어요. 결제·송금, 말하지 않은 삭제·전체 삭제 같은 일은 자동으로 하지 않아요.";
     /** A later report for the same words after a step that did not run: one short spoken line, never the held claim. */
-    public static final String NOT_RUN_AGAIN = "[" + Brand.NAME + "] (자동 안내) 도구를 부르지 마세요. \"그 동작은 실행하지 않았어요.\"라고 한 문장만 말하세요.";
+    public static final String NOT_RUN_AGAIN = "[" + Brand.NAME + "] (자동 안내) 도구를 부르지 마세요. \"" + PhoneTools.NOT_RUN_SAID + "\"라고 한 문장만 말하세요.";
     /** The held report follows a phone_action that did not run and may claim it ran. Say what ran and what did not. */
     public static String refusedReport(String proposed, int actions) {
         return "[" + Brand.NAME + "] (자동 안내) 방금 폰 작업에서 실행되지 않은 동작이 있어요" + (actions > 0 ? "(실행한 동작 " + actions + "개)" : "(실행한 동작 없음)") + ". 도구를 부르거나 동작을 반복하지 마세요. "
@@ -262,16 +262,52 @@ public final class PhoneTools {
     public static boolean stopWords(String words) { return words != null && STOP.matcher(words).find(); }
     /**
      * The assistant's words end the job for now: it asked the user something or reported a result. Only words that announce
-     * a next step it then did not take ("…입력할게요") — or silence — leave the job open for a nudge.
+     * a next step it then did not take ("…입력할게요"), a step still under way ("검색 중이에요", "여는 중입니다") — or silence —
+     * leave the job open for a nudge. A state the job left is a result: on the drive "한로로 노래를 재생 중이에요." and "네,
+     * 길안내 중이에요." were taken for steps still to come, played unchecked and nudged into a second and a third long report.
      */
     public static boolean settled(String said) {
         String text = said == null ? "" : said.strip();
         if (text.isEmpty()) return false;
         String tail = text.substring(Math.max(0, text.length() - 60));
         for (String ask : new String[]{"?", "까요", "할까", "주세요", "주시겠", "알려 주", "원하세요", "괜찮으세요", "맞나요", "필요해요", "필요합니다"}) if (tail.contains(ask)) return true;
-        for (String next : new String[]{"게요", "겠습니다", "겠어요", "중이에요", "중입니다", "보겠", "할게", "볼게"}) if (tail.contains(next)) return false;
-        return true;
+        for (String next : new String[]{"게요", "겠습니다", "겠어요", "보겠", "할게", "볼게"}) if (tail.contains(next)) return false;
+        return !UNDER_WAY.matcher(STATE.matcher(tail).replaceAll("")).find();
     }
+    // "재생 중", "길안내 중", "통화 중": what the phone is doing now that the job is done.
+    private static final java.util.regex.Pattern STATE = java.util.regex.Pattern.compile("(?:재생|안내|통화|실행|녹음|녹화|충전)(?:하는)?\\s?중");
+    // "검색 중이에요", "찾는 중이에요", "여는 중입니다", "불러오는 중이에요": a step of the job still under way.
+    private static final java.util.regex.Pattern UNDER_WAY = java.util.regex.Pattern.compile("\\S\\s?중(?:이에요|입니다|이예요|이야|예요)");
+
+    /**
+     * What GPT-Live is given to say of a phone report the app checked: as it is, or while the user drives, its first sentence
+     * that says something (a leading "네." is no answer), with the question it ends on. A report of what could not be done
+     * stays whole: what stopped it and what the user can do is the point. The drive's reports ran 4 to 9 s each through the
+     * car's speakers (Driving.RULE asks for one sentence; this keeps to it when the hands do not).
+     */
+    public static String spoken(String report, boolean driving) {
+        String text = report == null ? "" : report.strip();
+        if (!driving || text.isEmpty() || claimsNoSuccess(text)) return text;
+        java.util.List<String> sentences = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = WHOLE_SENTENCE.matcher(text);
+        while (m.find()) { String s = m.group().strip(); if (!s.isEmpty()) sentences.add(s); }
+        String first = null, question = null;
+        for (String s : sentences) {
+            if (first == null && !FILLER.matcher(s).matches()) first = s;
+            if (VoiceAddress.asks(s)) question = s;
+        }
+        if (first == null) return text;
+        return question == null || question.equals(first) ? first : first + " " + question;
+    }
+    // A sentence ends at . ! ? or … before a space or the end ("1.5초" and "v2.0" go on), or at a line break.
+    private static final java.util.regex.Pattern WHOLE_SENTENCE = java.util.regex.Pattern.compile("(?s).+?(?:[.!?。！？…~]+(?=\\s|$)|\\n|$)");
+    private static final java.util.regex.Pattern FILLER = java.util.regex.Pattern.compile("(?:네|예|넵|좋아요|알겠어요|알겠습니다|물론이죠|그럼요|네 알겠어요|네 알겠습니다)[,.!~\\s]*");
+    /** Said while a phone report is checked longer than a moment, so the user does not wait in silence. */
+    public static final String CHECKING_SAID = "잠깐만요, 화면에서 확인하고 있어요.";
+    /** Said when a step did not run and the hands were told so already: never the held claim. */
+    public static final String NOT_RUN_SAID = "그 동작은 실행하지 않았어요.";
+    /** Said when phone control was switched off while the report was checked: it was not confirmed, and nothing goes on. */
+    public static final String OFF_SAID = "폰 조작이 꺼져서 결과는 확인하지 못했어요.";
     /**
      * Given to the assistant as silent context (no reply asked) when the user taps the stop on screen, so it stops the job
      * with them instead of discovering it from failures, without announcing it aloud.

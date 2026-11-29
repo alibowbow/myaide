@@ -573,7 +573,7 @@ public final class AssistantService extends Service {
         Runnable commit = () -> {
             String said = GeminiProtocol.cleanCaption(answer.toString());
             if (!said.isEmpty()) lastSaid[0] = said;
-            commitHeard(heard, heardInput[0]); if (!phoneReport.holding()) commitAnswer(answer, false);
+            commitHeard(heard, heardInput[0]); if (!holdsVoice(voice)) commitAnswer(answer, false);
         };
         LiveVoiceSession[] self = new LiveVoiceSession[1];
         boolean[] ready = {false}; // this connection finished setup; read and written on the main thread
@@ -632,7 +632,7 @@ public final class AssistantService extends Service {
                     browserVoiceIdle = false; answered();
                     screenConversation.progress(SystemClock.elapsedRealtime());
                     touch();
-                    if (phoneReport.holding()) { phoneReportAudio.add(pcm); turnHeld += pcm.length; return; }
+                    if (holdsVoice(self[0])) { phoneReportAudio.add(pcm); turnHeld += pcm.length; return; }
                     Speaker output = speaker;
                     // The user spoke over this answer: the rest of it is not played while Live takes in their words.
                     if (SystemClock.uptimeMillis() < bargeHoldUntil) { turnQuiet += pcm.length; return; }
@@ -651,6 +651,16 @@ public final class AssistantService extends Service {
                 if (measured != null && millis >= 0) measured.tool(name, millis);
             }
             @Override public void transcript(String text, boolean interim) { main.post(() -> words(text, interim, false)); }
+            // GPT-Live's hands answered: checked before the voice says it, when it follows phone steps (handsReport).
+            @Override public void handsAnswer(String text, GeminiSession.Said said) { main.post(() -> handsReport(epoch, self[0], text, said)); }
+            // A new hand-off for GPT-Live's hands: the phone job and report waiting on them before are over.
+            @Override public void handsJob() {
+                main.post(() -> {
+                    if (!live(epoch, self[0])) return;
+                    if (phoneReport.holding()) store.phoneLog("  · 새로 맡긴 일 · 앞의 폰 작업 보고는 새 요청과 함께 답해요");
+                    userSpoke();
+                });
+            }
             @Override public void heardBefore(String text) { main.post(() -> words(text, false, true)); }
             // GPT-Live's words it has not acted on: shown while it decides, never an input, and no activity for 자동 종료.
             @Override public void heardPartial(String text) {
@@ -686,6 +696,7 @@ public final class AssistantService extends Service {
                     },8000);
                 }
                 long before = browserVoiceInput;
+                boolean holding = holdsVoice(self[0]);
                 // Words that come after this input's words were committed and answered (a tool reply, the model's speech or
                 // the end of its turn) are new words, even while a NON_BLOCKING phone call keeps the turn open: they open a
                 // new input, so the job, its held report and its nudges are theirs (userSpoke, PhoneService.newInstruction).
@@ -694,10 +705,14 @@ public final class AssistantService extends Service {
                 // Only words that open a new input are new speech: they lead now and drop a held report. More (often late)
                 // pieces of the words that started this phone step leave its report and counts alone; a barge-in also
                 // arrives as interrupted. A dropped report is logged, so one never goes unheard without a trace.
+                // On GPT-Live words alone never end the phone job its hands work on (keep): what the voice answered itself
+                // or a media key it handed to the app leave the job and its report, still checked and said; only a new
+                // hand-off for the hands takes their place (handsJob), and its older hand-off is closed with a word.
                 boolean fresh = !text.isBlank() && browserVoiceInput != before;
-                if (fresh) {
+                boolean keep = fresh && self[0].checksHandsReport() && phoneReport.holding();
+                if (fresh && !keep) {
                     if (phoneReportAudio.spoke()) store.phoneLog("  · 보류한 보고 버림 · " + seconds(phoneReportAudio.bytes()) + " · 까닭: 새 지시");
-                    phoneReportAudio.clear(); if (phoneReport.holding()) answer.setLength(0);
+                    phoneReportAudio.clear(); if (holding) answer.setLength(0);
                 }
                 if (!text.isBlank() && heardInput[0] != browserVoiceInput) {
                     heard.setLength(0); heardInput[0] = browserVoiceInput;
@@ -706,12 +721,12 @@ public final class AssistantService extends Service {
                 // caption stream is displayed. Late captions cannot authorize a retry.
                 // A confirmed alarm or timer waiting for these words (deviceAction) takes the final transcript at once.
                 if (captionsOn) {
-                    if (!interim && !translating) heard.append(text); if (fresh) userSpoke(); touch();
+                    if (!interim && !translating) heard.append(text); if (fresh && !keep) userSpoke(); touch();
                     if (!interim && !translating && !awaitingWords.isEmpty()) commitHeard(heard, heardInput[0]);
                     return;
                 }
                 if (!interim) heard.append(text);
-                store.interim = GeminiProtocol.cleanCaption(interim ? text : heard.toString()); if (fresh) userSpoke(); touch(); store.changed();
+                store.interim = GeminiProtocol.cleanCaption(interim ? text : heard.toString()); if (fresh && !keep) userSpoke(); touch(); store.changed();
                 // Do not wait for a stalled phone-tool turn to finish before honoring an explicit screen handoff, or the yes a
                 // confirmed alarm or timer waits for.
                 if (!interim && !translating && (!awaitingWords.isEmpty() || ScreenView.requested(GeminiProtocol.cleanCaption(heard.toString())))) commitHeard(heard, heardInput[0]);
@@ -724,7 +739,7 @@ public final class AssistantService extends Service {
                     answered();
                     browserVoiceIdle = false;
                     screenConversation.progress(SystemClock.elapsedRealtime());
-                    answer.append(text); store.outputDraft = phoneReport.holding() ? "" : GeminiProtocol.cleanCaption(answer.toString()); endedOnCall = false; modelActivity++; touch(); store.changed();
+                    answer.append(text); store.outputDraft = holdsVoice(self[0]) ? "" : GeminiProtocol.cleanCaption(answer.toString()); endedOnCall = false; modelActivity++; touch(); store.changed();
                     if(!text.isBlank())firstVoiceProgress=true;
                     if (translating) scheduleTranslationCaptions(heard, answer);
                 });
@@ -738,29 +753,35 @@ public final class AssistantService extends Service {
                     logTurn("턴 끝 (turnComplete)");
                     answered();
                     // While a check runs, its report is decided there: a further turn does not start a second check.
-                    if (phoneReport.phase() == dev.jun.gyeot.core.NativePhoneReport.Phase.CHECKING) { answer.setLength(0); store.phoneLog("  · 완료 확인 중 · 이 턴은 확인 결과를 기다려요"); return; }
-                    if (phoneReport.holding()) {
+                    // GPT-Live's sound is never held: its hands' answer is checked instead (handsReport), so its turns end here as any.
+                    boolean holds = holdsVoice(self[0]);
+                    if (holds && phoneReport.phase() == dev.jun.gyeot.core.NativePhoneReport.Phase.CHECKING) { answer.setLength(0); store.phoneLog("  · 완료 확인 중 · 이 턴은 확인 결과를 기다려요"); return; }
+                    if (holds) {
                         if (phonePending > 0) {
-                            // A progress line said with a phone call still running ("카톡 열게요") claims nothing: it plays now.
-                            // A completion claim waits for the call and the check after it.
+                            // A progress line said with a phone call still running ("카톡 열게요") claims nothing: it plays now,
+                            // once for the words it works on (progressOnce). A completion claim waits for the call and the check after it.
                             String progress = GeminiProtocol.cleanCaption(answer.toString());
-                            if (!progress.isBlank() && !PhoneTools.settled(progress)) { playHeld(self[0], phoneReportAudio.take()); commitAnswer(answer, false); }
+                            if (!progress.isBlank() && !PhoneTools.settled(progress)) {
+                                if (progressOnce(phoneReportAudio)) { playHeld(self[0], phoneReportAudio.take()); commitAnswer(answer, false); } else answer.setLength(0);
+                            }
                             return;
                         }
                         String proposed = GeminiProtocol.cleanCaption(answer.toString());
                         // Silence or a progress line ("…할게요") after a phone step is not a final report. A progress line
-                        // claims nothing, so it plays now; the job keeps moving with the bounded nudge. Audio with no words
-                        // goes through the check below, so it is never dropped unheard.
+                        // claims nothing, so it plays now, once for these words: after a nudge another one is not played, so
+                        // the job's nudges never make a second and a third long report of it. The job keeps moving with the
+                        // bounded nudge. Audio with no words goes through the check below, so it is never dropped unheard.
                         if (proposed.isBlank() ? !phoneReportAudio.spoke() : !PhoneTools.settled(proposed)) {
-                            playHeld(self[0], phoneReportAudio.take());
-                            if (proposed.isBlank()) answer.setLength(0); else commitAnswer(answer, false);
+                            boolean plays = proposed.isBlank() || progressOnce(phoneReportAudio);
+                            if (plays) playHeld(self[0], phoneReportAudio.take());
+                            if (proposed.isBlank() || !plays) answer.setLength(0); else commitAnswer(answer, false);
                             store.outputDraft = "";
                             browserInputTurnReady = true; browserVoiceIdle = true; drainBrowserReports();
                             if (endAfterTurn) endByVoice(epoch); else continuePhoneWork(epoch, self[0], proposed);
                             return;
                         }
                         answer.setLength(0);
-                        verifyNativePhoneReport(epoch, self[0], proposed, phoneReportAudio);
+                        verifyNativePhoneReport(epoch, self[0], proposed, phoneReportAudio, null);
                         return;
                     }
                     // A report held for a check that no longer applies (the phone job was reset meanwhile) still plays.
@@ -776,7 +797,17 @@ public final class AssistantService extends Service {
                 });
             }
             @Override public void interrupted() {
-                main.post(() -> { if (!live(epoch, self[0])) return; bargeHoldUntil = 0; logTurn("말 끊김 (interrupted)"); Speaker output = speaker; boolean playing = output != null && output.isPlaying(); if (output != null) output.flush(); if (callLatency != null) callLatency.silenced(playing); if (phoneReport.holding()) answer.setLength(0); phoneReportAudio.clear(); commitAnswer(answer, true); browserInputTurnReady = true; browserVoiceInterrupted(); userSpoke(); });
+                main.post(() -> {
+                    if (!live(epoch, self[0])) return;
+                    bargeHoldUntil = 0; logTurn("말 끊김 (interrupted)");
+                    Speaker output = speaker; boolean playing = output != null && output.isPlaying(); if (output != null) output.flush(); if (callLatency != null) callLatency.silenced(playing);
+                    // A held report the user spoke over goes unheard: said so in the phone log, as for new words.
+                    if (phoneReportAudio.spoke()) store.phoneLog("  · 보류한 보고 버림 · " + seconds(phoneReportAudio.bytes()) + " · 까닭: 말 끊김");
+                    if (holdsVoice(self[0])) answer.setLength(0);
+                    phoneReportAudio.clear(); commitAnswer(answer, true); browserInputTurnReady = true; browserVoiceInterrupted();
+                    // On GPT-Live the words that follow decide whether the hands' job goes on (keep, handsJob).
+                    if (!self[0].checksHandsReport()) userSpoke();
+                });
             }
             @Override public void tools(JSONArray calls) { main.post(() -> { if (live(epoch, self[0])) { commitHeard(heard, heardInput[0]); handleTools(self[0], calls); } }); }
             @Override public void toolsCancelled(JSONArray ids) {
@@ -2424,7 +2455,52 @@ public final class AssistantService extends Service {
     private long answeredInput = -1;
     private void answered() { if (committedPhoneInput == browserVoiceInput) answeredInput = browserVoiceInput; }
     /** The user said something: their words lead now, and a new request gets a fresh nudge budget. */
-    private void userSpoke() { phoneNudges = 0; phoneJob = false; phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; directDone.clear(); jobNav = null; }
+    private void userSpoke() { phoneNudges = 0; phoneJob = false; phoneReport.reset(); nativePhoneActions = 0; nativePhoneRefused = 0; nativePhoneBlocked = 0; nativePhoneOpened = ""; directDone.clear(); jobNav = null; runAfterCheck(); }
+    /**
+     * The voice's sound is held for a phone report's check: it called the phone steps itself (Gemini Live, GPT Realtime,
+     * Grok). Never on GPT-Live, whose sound comes in real time and whose hands' answer is checked instead (handsReport).
+     */
+    private boolean holdsVoice(LiveVoiceSession session) { return phoneReport.holding() && (session == null || !session.checksHandsReport()); }
+    /** The input whose progress line ("카톡 열게요") was played: one per words, so nudges never repeat it as a report. */
+    private long progressInput = -1;
+    /** Whether a held progress line plays now: the first for these words does; a later one is let go, with a line in the phone log. */
+    private boolean progressOnce(dev.jun.gyeot.core.PhoneReportAudio audio) {
+        if (progressInput != phoneVoiceInput) { progressInput = phoneVoiceInput; return true; }
+        if (audio.spoke()) store.phoneLog("  · 이어 하는 중의 진행 말은 다시 들려주지 않아요 · " + seconds(audio.bytes()));
+        audio.clear();
+        return false;
+    }
+    /** Function calls the voice or its hands made this call; a nudge of GPT-Live's hands after which they made none is not repeated. */
+    private int toolCalls, nudgedAt = -1;
+    /** Answers of GPT-Live's hands that came while a check ran: looked at once it ends (main thread). */
+    private final java.util.ArrayDeque<Runnable> afterCheck = new java.util.ArrayDeque<>();
+    private void runAfterCheck() { while (!afterCheck.isEmpty()) main.post(afterCheck.removeFirst()); }
+    /**
+     * An answer of GPT-Live's hands, before the voice says anything of it (NativePhoneReport.next). With no phone step before
+     * it, it is said as it is. After phone steps, silence or a progress line has the hands go on, unheard ("↻ 이어 하기 안내 ·
+     * 말하지 않고"), while a nudge may follow and the last one brought a step; a result is checked on the screen first, then said
+     * in one sentence while the user drives (PhoneTools.spoken). GPT-Live's own sound plays as it comes throughout: the drive
+     * held 4 to 10 s of it per report for checks of 80 to 376 ms, then nudged one job into three long reports. Main thread.
+     */
+    private void handsReport(long epoch, LiveVoiceSession session, String text, GeminiSession.Said said) {
+        if (!live(epoch, session)) { said.result(text); return; }
+        String proposed = GeminiProtocol.cleanCaption(text);
+        boolean nudge = phoneJob && phoneNudges < PhoneTools.MAX_NUDGES && nudgedAt != toolCalls && ASSISTANT.equals(store.voiceMode)
+            && PhoneService.gate.armed() && store.settings.getBoolean("phoneContinue", true) && !screenConversation.viewing() && !endAfterTurn
+            && !PhoneTools.stopWords(browserOriginal.original(browserVoiceInput));
+        switch (dev.jun.gyeot.core.NativePhoneReport.next(phoneReport.phase(), phonePending, proposed, nudge)) {
+            case SAY -> {
+                if (!phoneReport.holding()) { said.result(text); return; }
+                // A progress line no nudge may follow: said, and the job is over until a new step re-arms the report.
+                phoneReport.reset(); phoneJob = false;
+                said.result(PhoneTools.spoken(proposed, drive.driving()));
+            }
+            case WAIT -> store.phoneLog("  · 폰 동작이 아직 진행 중 · 손의 대답은 그 결과와 함께 해요");
+            case NUDGE -> { phoneNudges++; nudgedAt = toolCalls; touch(); store.phoneLog("↻ 이어 하기 안내 · 말하지 않고"); session.text(PhoneTools.NUDGE); }
+            case CHECK -> verifyNativePhoneReport(epoch, session, proposed, null, said);
+            case AFTER_CHECK -> afterCheck.addLast(() -> handsReport(epoch, session, text, said));
+        }
+    }
     /**
      * The navigation app in front as this input's phone job begins, while driving (core/Driving.navIn): looked at once per
      * input, so a later step on the app the job opened does not take that app for the map. Main thread.
@@ -2444,17 +2520,27 @@ public final class AssistantService extends Service {
     }
     /** The voice's own phone_actions that went right for the current words (main thread), for a learned route once the job is seen done. */
     private final java.util.List<JSONObject[]> directDone = new java.util.ArrayList<>();
+    /**
+     * The local completion check of a phone report: the voice's held sound (audio), or GPT-Live's hands' answer, said through
+     * said once it is known (null for a voice whose sound is held). A check that takes longer than a moment has GPT-Live say
+     * a short word meanwhile (CHECK_WORD_MS), so the user never waits for it in silence.
+     */
     private void verifyNativePhoneReport(long epoch, LiveVoiceSession session, String proposed,
-            dev.jun.gyeot.core.PhoneReportAudio audio) {
+            dev.jun.gyeot.core.PhoneReportAudio audio, GeminiSession.Said said) {
         final long version = phoneReport.beginCheck();
         if (version < 0) { store.phoneLog("  · 완료 확인이 이미 진행 중 · 두 번째 확인은 하지 않음"); return; }
-        final java.util.List<byte[]> heldAudio = audio.take();
+        final java.util.List<byte[]> heldAudio = audio == null ? java.util.List.of() : audio.take();
+        if (said != null) main.postDelayed(() -> {
+            if (!live(epoch, session) || !phoneReport.current(version)) return;
+            store.phoneLog("  · 완료 확인이 길어져 먼저 한마디 해요");
+            said.meanwhile(PhoneTools.CHECKING_SAID);
+        }, CHECK_WORD_MS);
         final String goal = nativePhoneGoal, opened = nativePhoneOpened;
         final int actions = nativePhoneActions, refused = nativePhoneRefused, gated = nativePhoneBlocked;
         final java.util.List<JSONObject[]> stepsDone = new java.util.ArrayList<>(directDone);
         final long ticket;
         try { ticket = PhoneService.gate.ticket(); }
-        catch (RuntimeException stopped) { store.phoneLog("✗ 폰 완료 보고 취소 · 폰 조작이 꺼짐"); endPhoneReport(); return; }
+        catch (RuntimeException stopped) { store.phoneLog("✗ 폰 완료 보고 취소 · 폰 조작이 꺼짐"); endPhoneReport(); if (said != null) said.result(PhoneTools.OFF_SAID); return; }
         Runnable guard = () -> {
             if (!live(epoch, session) || !phoneReport.current(version)) throw new IllegalStateException("새 지시로 이전 완료 보고를 취소했어요.");
             PhoneService.gate.check(ticket);
@@ -2462,19 +2548,19 @@ public final class AssistantService extends Service {
         // Only reads ran: nothing to verify.
         if (actions == 0 && refused == 0) {
             store.phoneLog("  · 읽기만 했으므로 완료 확인 없이 답해요");
-            finishNativePhoneReport(epoch, session, version, proposed, heldAudio, guard, null, false, null); return;
+            finishNativePhoneReport(epoch, session, version, proposed, heldAudio, said, guard, null, false, null); return;
         }
         // No phone_action ran, or the local gate refused one: the held claim may say it ran, so it is never played, even when
         // it ends with a question ("보냈어요. 더 도와드릴까요?"). A step that failed (a stale target, the repeat guard) and
         // was then done another way goes to the check below.
         if (actions == 0 || gated > 0) {
             store.phoneLog("  · 실행하지 않은 폰 동작이 있어 보고를 그대로 전하지 않아요 (실패 " + refused + "개, 그중 자동 실행 거절 " + gated + "개)");
-            finishNativePhoneReport(epoch, session, version, proposed, heldAudio, guard, PhoneTools.NOT_RUN, false, PhoneTools.refusedReport(proposed, actions)); return;
+            finishNativePhoneReport(epoch, session, version, proposed, heldAudio, said, guard, PhoneTools.NOT_RUN, false, PhoneTools.refusedReport(proposed, actions)); return;
         }
         // The report asks the user something or says what could not be done, and claims nothing done: nothing to verify.
         if (PhoneTools.claimsNoSuccess(proposed)) {
             store.phoneLog("  · 질문이나 못 한 일을 알리는 보고라 확인 없이 답해요");
-            finishNativePhoneReport(epoch, session, version, proposed, heldAudio, guard, null, false, null); return;
+            finishNativePhoneReport(epoch, session, version, proposed, heldAudio, said, guard, null, false, null); return;
         }
         // A fresh guarded observation prevents completion based on stale pre-action state; one reread if it is not there yet.
         final long started = SystemClock.uptimeMillis();
@@ -2506,7 +2592,7 @@ public final class AssistantService extends Service {
             if (error == null && !stepsDone.isEmpty()) learnRoute(java.util.List.of(), stepsDone, goal, "");
             main.post(() -> {
                 store.phoneLog("  · 완료 확인 · " + took + "ms · " + (error == null ? "확인됨" : "미확인"));
-                finishNativePhoneReport(epoch, session, version, proposed, heldAudio, guard, error, resumable, PhoneTools.unverifiedReport(proposed, actions));
+                finishNativePhoneReport(epoch, session, version, proposed, heldAudio, said, guard, error, resumable, PhoneTools.unverifiedReport(proposed, actions));
             });
         }));
     }
@@ -2515,39 +2601,47 @@ public final class AssistantService extends Service {
      * it, the connection changed): the call takes input again and queued browser reports go out.
      */
     private void endPhoneReport() {
-        phoneReport.reset(); phoneJob = false;
+        phoneReport.reset(); phoneJob = false; runAfterCheck();
         browserInputTurnReady = true; browserVoiceIdle = true; store.outputDraft = ""; store.changed(); drainBrowserReports();
     }
     private void finishNativePhoneReport(long epoch, LiveVoiceSession session, long version, String proposed, java.util.List<byte[]> heldAudio,
-            Runnable guard, String error, boolean resumable, String notice) {
+            GeminiSession.Said said, Runnable guard, String error, boolean resumable, String notice) {
         try { guard.run(); }
         catch (RuntimeException cancelled) {
             // Superseded (new words, a new step) is someone else's to finish; otherwise the phone was switched off during the
-            // check, and nothing else will end this report.
-            if (live(epoch, session) && phoneReport.current(version)) { store.phoneLog("✗ 폰 완료 보고 취소 · " + message(cancelled, "")); endPhoneReport(); }
+            // check, and nothing else will end this report. A step asked while it ran leaves the job working (checkEnded):
+            // its next report is held and checked as usual, never dropped as "확인 중".
+            if (live(epoch, session) && phoneReport.current(version)) {
+                store.phoneLog("✗ 폰 완료 보고 취소 · " + message(cancelled, "")); endPhoneReport();
+                if (said != null) said.result(PhoneTools.OFF_SAID);
+            } else phoneReport.checkEnded(version);
+            runAfterCheck();
             return;
         }
         // Missing proof is not a barrier: give the voice model a bounded chance to finish the remaining steps
-        // (or report only what is verified) instead of ending the job. Hard blocks still end it below.
+        // (or report only what is verified) instead of ending the job. Hard blocks still end it below. Not after the user
+        // said to stop. GPT-Live's hand-off stays open for the hands' next answer, and nothing is said meanwhile.
         if (error != null && resumable && nativePhoneContinuations < MAX_NATIVE_PHONE_CONTINUATIONS
                 && PhoneService.gate.armed() && store.settings.getBoolean("phoneContinue", true)
-                && !screenConversation.viewing() && live(epoch, session)) {
+                && !screenConversation.viewing() && live(epoch, session) && !PhoneTools.stopWords(browserOriginal.original(browserVoiceInput))) {
             nativePhoneContinuations++; phoneReport.keepWorking(version);
             browserInputTurnReady = true; browserVoiceIdle = true; store.outputDraft = ""; store.changed();
-            store.phoneLog("↻ 완료 미확인 · 남은 단계 이어 하기 안내 (" + nativePhoneContinuations + "/" + MAX_NATIVE_PHONE_CONTINUATIONS + ")");
+            store.phoneLog("↻ 완료 미확인 · 남은 단계 이어 하기 안내 (" + nativePhoneContinuations + "/" + MAX_NATIVE_PHONE_CONTINUATIONS + ")" + (said != null ? " · 말하지 않고" : ""));
             touch(); session.text(PhoneTools.UNVERIFIED_NUDGE);
+            runAfterCheck();
             return;
         }
         phoneReport.reset(); phoneJob = false;
         browserInputTurnReady = true; browserVoiceIdle = true;
         // A failed check speaks its notice once per user input. After that the held report plays as it is (the user has
         // heard it is unconfirmed), so a report never ends in silence; a report after a refused step still never plays, and the
-        // next one for the same words gets one short spoken line instead.
+        // next one for the same words gets one short spoken line instead. GPT-Live's hands' answer is said through said: as it
+        // is, or in one sentence while the user drives; the hands' answer to a notice comes back unheld and is said as it is.
         boolean noticed = nativePhoneNoticeInput == phoneVoiceInput, refusedStep = PhoneTools.NOT_RUN.equals(error);
         if (error == null || noticed && !refusedStep) {
             if (error != null) store.phoneLog("  · 완료 미확인 안내는 이미 했어요 · 보고를 그대로 들려줘요");
-            commitAnswer(new StringBuilder(proposed), false);
-            playHeld(session, heldAudio);
+            if (said != null) said.result(PhoneTools.spoken(proposed, drive.driving()));
+            else { commitAnswer(new StringBuilder(proposed), false); playHeld(session, heldAudio); }
             if (error == null) mapBack(nativePhoneGoal, proposed, !nativePhoneOpened.isEmpty() ? nativePhoneOpened : lastScreen == null ? "" : lastScreen.optString("app"));
         } else {
             store.transcript("안내", error); store.phoneLog("✗ phone completion · blocked");
@@ -2556,11 +2650,18 @@ public final class AssistantService extends Service {
             if (!endAfterTurn && !noticed) { nativePhoneNoticeInput = phoneVoiceInput; touch(); session.text(notice); }
             // A later refused report for the same words is not silent either: one short line, once, so it cannot loop.
             else if (!endAfterTurn && refusedStep && nativePhoneShortNoticeInput != phoneVoiceInput) { nativePhoneShortNoticeInput = phoneVoiceInput; touch(); session.text(PhoneTools.NOT_RUN_AGAIN); }
-            else if (!endAfterTurn) store.status(PhoneTools.NOT_RUN);
+            else {
+                if (!endAfterTurn) store.status(PhoneTools.NOT_RUN);
+                // GPT-Live's hand-off still waits for its result: the one short line, never the claim, never silence.
+                if (said != null) said.result(PhoneTools.NOT_RUN_SAID);
+            }
         }
         store.outputDraft = ""; screenConversation.complete(); store.changed(); drainBrowserReports();
+        runAfterCheck();
         if (endAfterTurn) endByVoice(epoch);
     }
+    /** How long a check of GPT-Live's hands' answer runs before the voice says a short word meanwhile (checks took 80–376 ms on the drive). */
+    private static final long CHECK_WORD_MS = 1000;
     /** Plays a phone report held for the completion check: the turn it belongs to has ended, so a browser receipt's
      * silence (LiveVoiceSession.browserQuietOutput) is not its own. */
     private void playHeld(LiveVoiceSession session, java.util.List<byte[]> heldAudio) {
@@ -2631,6 +2732,8 @@ public final class AssistantService extends Service {
      * asked the user nor said it was done gets a short nudge to take the next step, up to PhoneTools.MAX_NUDGES per request.
      */
     private void continuePhoneWork(long epoch, LiveVoiceSession session, String said) {
+        // GPT-Live's turn ends say nothing of the job: its hands' answers decide the nudges (handsReport).
+        if (session.checksHandsReport()) return;
         if (screenConversation.viewing() || !phoneJob || !store.settings.getBoolean("phoneContinue", true) || !ASSISTANT.equals(store.voiceMode) || PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider) || !PhoneService.gate.armed()) return;
         // A turn that ends on a tool call is waiting for the answer, and the answer continues it: a nudge now would cancel the
         // call or cut the model off. Only a turn that ended in speech, with nothing pending, may need one.
@@ -4021,6 +4124,7 @@ public final class AssistantService extends Service {
             JSONObject call = calls.optJSONObject(i);
             if (call != null && ScreenView.FUNCTION.equals(call.optString("name"))) lookAtScreen(session, call.optString("id"));
         }
+        if (fresh) toolCalls += calls.length();
         for (int i = 0; i < calls.length(); i++) {
             JSONObject call = calls.optJSONObject(i); if (call == null) continue;
             String name = call.optString("name"), id = call.optString("id");
@@ -4557,7 +4661,7 @@ public final class AssistantService extends Service {
     private void flushNotes() {
         LiveVoiceSession session = voice; String note = mediaNote, drove = driveNote;
         if (note == null && drove == null || session == null || !session.ready() || !browserVoiceIdle || destroying || !store.voiceActive
-            || !ASSISTANT.equals(store.voiceMode) || phoneReport.holding() || firstVoiceInputAt == 0 && !(session instanceof GptLiveSession)) return;
+            || !ASSISTANT.equals(store.voiceMode) || holdsVoice(session) || firstVoiceInputAt == 0 && !(session instanceof GptLiveSession)) return;
         mediaNote = null; driveNote = null;
         if (drove != null) session.note(drove);
         if (note != null) session.note(note);

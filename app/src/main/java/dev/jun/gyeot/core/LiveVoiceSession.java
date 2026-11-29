@@ -61,6 +61,12 @@ public interface LiveVoiceSession {
      * by then. Null where the call is the model's own answer to the words just heard (Gemini Live, GPT Realtime, Grok).
      */
     default LiveDelegations.Open handedOff(String callId) { return null; }
+    /**
+     * The app checks its hands' answer before the voice says it, and never holds the voice's sound (GPT-Live: its sound
+     * comes in real time, so holding it held the whole report). False where the voice calls the functions itself and its
+     * report's sound is held for the check (Gemini Live, GPT Realtime, Grok).
+     */
+    default boolean checksHandsReport() { return false; }
     /** Whether this call is still waiting for its reply. */
     boolean waiting(String id);
 

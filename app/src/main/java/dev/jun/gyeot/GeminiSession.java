@@ -22,6 +22,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
+    /** Where the app sends what GPT-Live is to say of its hands' answer (Listener.handsAnswer). Any thread. */
+    interface Said {
+        /** What the voice says for that answer, which closes its hand-off; later calls do nothing. */
+        void result(String text);
+        /** A short word said meanwhile, while the hand-off stays open (a check that takes a while). */
+        void meanwhile(String text);
+    }
     interface Listener {
         default void ready() {}
         /** The socket and its TLS handshake are open; the setup goes out next, and setupComplete (ready) follows. */
@@ -53,6 +60,19 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
          * thread). Main thread; false when it is not taken (the hands do it then).
          */
         default boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) { return false; }
+        /**
+         * An answer of GPT-Live's hands, before the voice says anything of it (GPT-Live speaks in real time, so its sound is
+         * never held for a check: the answer is). said.result gets what the voice is to say, once; said.meanwhile a short word
+         * while a check takes a while. Nothing at all when the hands are to go on (a progress line): their next answer comes
+         * here again, for the same hand-off. Main thread.
+         */
+        default void handsAnswer(String text, Said said) { said.result(text); }
+        /**
+         * A hand-off goes to GPT-Live's hands as a new job: the app's phone job and report waiting on them before are over
+         * (their hand-off was closed with a word). Words alone, a song's line or what the voice answered itself, never end it.
+         * Main thread, before the hand-off's words.
+         */
+        default void handsJob() {}
         default void outputText(String text) {}
         default void generationComplete() {}
         /** One spoken utterance ended; Extended Thinking can still be processing the request. */
