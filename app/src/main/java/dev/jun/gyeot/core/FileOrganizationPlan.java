@@ -8,13 +8,13 @@ public final class FileOrganizationPlan {
     public static final List<String> FOLDERS = List.of("음악", "사진", "영상", "문서", "기타");
     public record Item(String id, String folder) {}
     public static List<Item> parse(String json, Set<String> knownIds) throws Exception {
-        if (json == null || json.length() > 65536) throw new IllegalArgumentException("정리 제안이 너무 커요.");
+        // However many files a pass sorts (it stopped at 200); only a reply too large to be one is refused.
+        if (json == null || json.length() > 64 * 1024 * 1024) throw new IllegalArgumentException("정리 제안 응답이 올바르지 않아요.");
         JSONTokener token = new JSONTokener(json);
         JSONObject object = new JSONObject(token);
         if (token.nextClean() != 0) throw new IllegalArgumentException("정리 제안 뒤에 추가 데이터가 있어요.");
         if (object.length() != 1 || !object.has("copies")) throw new IllegalArgumentException("허용되지 않은 정리 제안이에요.");
         JSONArray copies = object.getJSONArray("copies");
-        if (copies.length() > 200) throw new IllegalArgumentException("한 번에 200개까지 정리해요.");
         Set<String> seen = new HashSet<>(); List<Item> result = new ArrayList<>();
         for (int i = 0; i < copies.length(); i++) {
             JSONObject item = copies.getJSONObject(i);

@@ -12,8 +12,8 @@ import static dev.jun.gyeot.core.Jsons.*;
  */
 public final class Routines {
     private Routines() {}
-    /** The most routines, and the longest word and description. */
-    public static final int MOST = 12, WORD = 20, DOES = 400;
+    /** The most routines (far past everyday use; it was 12), and the longest word and description. */
+    public static final int MOST = 500, WORD = 20, DOES = 400;
 
     /** The stored list; anything unreadable or incomplete is left out. */
     public static JSONArray parse(String stored) {

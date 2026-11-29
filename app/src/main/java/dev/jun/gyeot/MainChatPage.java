@@ -1425,7 +1425,7 @@ final class MainChatPage implements AutoCloseable {
         sheet.body.addView(group); sheet.show();
     }
     private void editNote(JSONObject existing, String text, long source) {
-        if(!historyReady())return;LinearLayout box=ui.column();String[] kinds={"제약","선호","사실"};Spinner kind=new Spinner(activity);kind.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,kinds));if(existing!=null)kind.setSelection(Math.max(0,Arrays.asList(kinds).indexOf(existing.optString("kind"))));box.addView(kind);EditText edit=field(text);edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(800)});box.addView(edit);
+        if(!historyReady())return;LinearLayout box=ui.column();String[] kinds={"제약","선호","사실"};Spinner kind=new Spinner(activity);kind.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,kinds));if(existing!=null)kind.setSelection(Math.max(0,Arrays.asList(kinds).indexOf(existing.optString("kind"))));box.addView(kind);EditText edit=field(text);edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MainChatStore.NOTE_CHARS)});box.addView(edit);
         dialog().setTitle("명시적 기억").setMessage("메인 AI에 별도 문맥으로, 음성 비서와 작업창에도 늘 함께 전달돼요. 비밀번호·인증키는 저장하지 마세요. 연결된 기억을 고치거나 잊으면 그 원문과 답변을 자동 문맥에서 제외하지만, 직접 보는 기록은 따로 삭제해야 해요.").setView(box).setNegativeButton("취소",null).setPositiveButton("저장",(d,w)->{try{if(existing==null)store.mainChat.addNote(kinds[kind.getSelectedItemPosition()],edit.getText().toString(),source);else store.mainChat.updateNote(existing.optLong("id"),kinds[kind.getSelectedItemPosition()],edit.getText().toString());store.mainAssistant.contextChanged();}catch(Exception e){error(e);}}).show();
     }
     private void clearHistory() {
