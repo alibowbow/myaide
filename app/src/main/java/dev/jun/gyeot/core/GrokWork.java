@@ -63,12 +63,27 @@ public final class GrokWork {
     /** As above; x also gives Grok xAI's X search (x_search: posts on X), beside web search (트레이딩's news briefing). */
     public static JSONObject request(String model, String instructions, JSONArray input, boolean search, boolean code,
             JSONArray functions, String effort, String cacheKey, boolean inline, boolean x) {
+        return request(model, instructions, input, search, code, functions, effort, cacheKey, inline, x, "");
+    }
+    /**
+     * As above; xFrom ("YYYY-MM-DD") has X search look only at posts from that date on (x_search's from_date: 에이전트 바로가기's
+     * 증시 뉴스, "12시간 이내 뉴스로만"). Anything but a date is left out.
+     */
+    public static JSONObject request(String model, String instructions, JSONArray input, boolean search, boolean code,
+            JSONArray functions, String effort, String cacheKey, boolean inline, boolean x, String xFrom) {
         JSONObject request = request(model, instructions, input, search, code, functions, effort, cacheKey, inline);
         if (x) {
             JSONArray tools = request.optJSONArray("tools"); if (tools == null) { tools = arr(); put(request, "tools", tools); put(request, "parallel_tool_calls", false); }
-            tools.put(obj("type", "x_search"));
+            JSONObject tool = obj("type", "x_search");
+            if (xFrom != null && xFrom.matches("\\d{4}-\\d{2}-\\d{2}")) put(tool, "from_date", xFrom);
+            tools.put(tool);
         }
         return request;
+    }
+    /** A 400 or 422 about X search's date: refused before any work, so it goes once more with X search but no date. */
+    public static boolean xDateRefused(String message) {
+        String lower = message == null ? "" : message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("from_date") || lower.contains("x_search") && lower.contains("date");
     }
     /** A 400 or 422 whose text names X search: refused before any work, so the request goes once more without it. */
     public static boolean xSearchRefused(String message) {

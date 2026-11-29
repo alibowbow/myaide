@@ -252,6 +252,9 @@ final class BuddyHands {
         else if (open.equals("browser")) i = new Intent(c, BrowserActivity.class);
         else if (open.startsWith("app:")) { i = c.getPackageManager().getLaunchIntentForPackage(open.substring(4)); if (i == null) i = new Intent(c, MainActivity.class).putExtra("tab", 2).putExtra(MainActivity.SETTINGS_PAGE, "phone"); }
         else if (open.equals("phone")) i = new Intent(c, MainActivity.class).putExtra("tab", 2).putExtra(MainActivity.SETTINGS_PAGE, "phone");
+        // 에이전트 바로가기: its result over whatever shows (AgentActivity), or the connection its AI needs (BuddyMisses: "settings:grok").
+        else if (open.startsWith("agent:")) i = AgentActivity.result(c, open.substring(6));
+        else if (open.startsWith("fix:")) { i = BuddyMisses.fixIntent(c, open.substring(4)); if (i == null) return null; }
         else return null;
         return i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     }

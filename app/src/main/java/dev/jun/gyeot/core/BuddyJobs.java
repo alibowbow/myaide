@@ -22,6 +22,8 @@ import org.json.JSONObject;
 public final class BuddyJobs {
     private BuddyJobs() {}
     public static final String PHONE = "phone", WEB = "web", WORK = "work", RESEARCH = "research";
+    /** A preset of 에이전트 바로가기 (AgentPresets: the home screen's 에이전트, "증시 뉴스"): who is its name, it finds things. */
+    public static final String AGENT = "agent";
     /** RUNNING while the engine works; then DONE, FAILED, STOPPED (the user stopped it) or WAITING (it needs the user: a login, an approval). */
     public enum State { RUNNING, WAITING, DONE, FAILED, STOPPED }
     /** How long an ended job still shows on its line, how long its passing word may still be said, and how long it is told when asked. */
@@ -151,7 +153,8 @@ public final class BuddyJobs {
                 : j.label + (j.step() > 0 ? " · " + j.step() + "단계" : "");
             case WAITING -> j.who + " · 확인 필요";
             case DONE -> j.who + " · 끝났어";
-            case FAILED -> j.who + " · 막혔어";
+            // A preset whose AI is not connected: what its tap opens is that connection (open "fix:…").
+            case FAILED -> j.who + (AGENT.equals(j.kind) && j.open().startsWith("fix:") ? " · 연결 필요" : " · 막혔어");
             case STOPPED -> j.who + " · 멈췄어";
         };
     }
@@ -163,6 +166,12 @@ public final class BuddyJobs {
     }
     /** The one word said in passing as it ends ("배민 일 끝났어!"); "" for one the user stopped. */
     public static String passing(Job j) {
+        // A preset (증시 뉴스): "증시 뉴스 찾았어! 눌러 봐", or why it could not, with what a tap does.
+        if (AGENT.equals(j.kind)) return switch (j.state()) {
+            case DONE -> j.who + " 찾았어!" + (j.open().isEmpty() ? "" : " 눌러 봐");
+            case FAILED -> Brand.josa(j.who, "은", "는") + " 막혔어. " + clip(j.result(), 80) + (j.open().isEmpty() || j.result().contains("눌러") ? "" : " 눌러서 봐 줘");
+            default -> "";
+        };
         String who = subject(j);
         return switch (j.state()) {
             case DONE -> who + " 끝났어!" + (j.open().isEmpty() ? "" : " 눌러 봐");
@@ -256,12 +265,14 @@ public final class BuddyJobs {
         return found;
     }
     private static String whoOf(String kind) {
-        return switch (kind == null ? "" : kind) { case WEB -> "브라우저"; case WORK -> "작업창"; case RESEARCH -> "연구실"; default -> "폰 작업"; };
+        return switch (kind == null ? "" : kind) { case WEB -> "브라우저"; case WORK -> "작업창"; case RESEARCH -> "연구실"; case AGENT -> "에이전트"; default -> "폰 작업"; };
     }
     private static String labelOf(String kind, String who, String request) {
         return switch (kind == null ? "" : kind) {
             case WORK -> "작업창에서 " + doing(request);
             case RESEARCH -> "연구실에서 연구 중";
+            // "증시 뉴스 찾는 중": a preset searches, whatever its words ask (they are the preset's, not a verb to read).
+            case AGENT -> who + " 찾는 중";
             default -> who + " " + doing(request);
         };
     }
