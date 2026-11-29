@@ -173,8 +173,78 @@ final class BuddyTools {
      * rather than make up a tool (준: "내일 일정 뭐야" was forced into one). Never an act.
      */
     static final JSONObject NOTHING = fn("nothing", "부탁받은 할 일이 없을 때(질문·잡담) 부른다.", null);
-    /** The tools for what was said: the phone's, and 퍼레's own too when the words are about 퍼레 (self). */
-    static JSONArray forTurn(String said) { return self(said) ? TOOLS : PHONE; }
+    /** The tools for what was said: its groups' (groups), with MORE for anything else. */
+    static JSONArray forTurn(String said) { return forTurn(said, ""); }
+
+    // ── 도구 묶음: the tools a turn is about ─────────────────────────
+
+    /**
+     * 도구 묶음 (퍼레 두뇌 2.0 1단계, "도구 55개를 8묶음 정도로 나누고, 매번 1~2묶음만"): the tools in ten groups by what they are
+     * for. A turn sends the groups its words (and the last exchange's) are about, read on the phone at once with no model (the
+     * understanding step: a model call before every answer would cost a second's wait), the answers that need no app every
+     * turn, and MORE: a missed word costs one more request with every tool, never a thing not done. Until then the voice talk
+     * sent all 49 phone tools, about 15,000 characters, with every turn, "안녕" too.
+     */
+    static final java.util.List<String> GROUPS = java.util.List.of("answer", "apps", "media", "time", "places", "talk", "plan", "device", "jobs", "self");
+    static final java.util.Map<String, String> GROUP = java.util.Map.ofEntries(
+        java.util.Map.entry("calculator", "answer"), java.util.Map.entry("coin", "answer"), java.util.Map.entry("dice", "answer"), java.util.Map.entry("pick", "answer"),
+        java.util.Map.entry("world_time", "answer"), java.util.Map.entry("count_days", "answer"), java.util.Map.entry("stopwatch", "answer"), java.util.Map.entry("day_recall", "answer"),
+        java.util.Map.entry("open_app", "apps"), java.util.Map.entry("close_app", "apps"), java.util.Map.entry("app_settings", "apps"), java.util.Map.entry("home_page", "apps"),
+        java.util.Map.entry("camera", "apps"), java.util.Map.entry("gallery", "apps"), java.util.Map.entry("downloads", "apps"), java.util.Map.entry("recorder", "apps"),
+        java.util.Map.entry("memo", "apps"), java.util.Map.entry("contacts", "apps"),
+        java.util.Map.entry("play", "media"), java.util.Map.entry("media", "media"), java.util.Map.entry("make_music", "media"),
+        java.util.Map.entry("alarm", "time"), java.util.Map.entry("timer", "time"), java.util.Map.entry("show_alarms", "time"), java.util.Map.entry("show_timers", "time"),
+        java.util.Map.entry("navigate", "places"), java.util.Map.entry("map_search", "places"),
+        java.util.Map.entry("call", "talk"), java.util.Map.entry("message", "talk"), java.util.Map.entry("share", "talk"), java.util.Map.entry("email", "talk"), java.util.Map.entry("translate", "talk"),
+        java.util.Map.entry("calendar_add", "plan"), java.util.Map.entry("calendar_view", "plan"), java.util.Map.entry("when_event", "plan"), java.util.Map.entry("schedule_job", "plan"),
+        java.util.Map.entry("torch", "device"), java.util.Map.entry("rotation", "device"), java.util.Map.entry("volume", "device"), java.util.Map.entry("brightness", "device"),
+        java.util.Map.entry("phone_setting", "device"), java.util.Map.entry("settings", "device"),
+        java.util.Map.entry("search", "jobs"), java.util.Map.entry("open_url", "jobs"), java.util.Map.entry("phone_job", "jobs"), java.util.Map.entry("web_job", "jobs"),
+        java.util.Map.entry("work_job", "jobs"), java.util.Map.entry("research_job", "jobs"), java.util.Map.entry("macro", "jobs"),
+        java.util.Map.entry("buddy_toy", "self"), java.util.Map.entry("buddy_outfit", "self"), java.util.Map.entry("buddy_move", "self"), java.util.Map.entry("buddy_wish", "self"),
+        java.util.Map.entry("remember", "self"), java.util.Map.entry("forget", "self"), java.util.Map.entry("call_me", "self"), java.util.Map.entry("quiet", "self"));
+    /** Each group's words, generous on purpose (a word too many sends a few tools more; a word too few, one more request). */
+    private static final java.util.Map<String, java.util.regex.Pattern> GROUP_WORDS = java.util.Map.of(
+        "apps", java.util.regex.Pattern.compile("열어|열기|열 ?래|켜 ?줘|실행|앱|어플|꺼 ?줘|닫아|종료|나가|카메라|사진|셀카|찍어|동영상|갤러리|앨범|사진첩|다운로드|받은 ?파일|녹음|메모|적어|연락처|번호|권한|알림 ?설정|앱 ?정보|홈 ?화면|페이지|넘겨|넘어가|LP|위젯|화면", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "media", java.util.regex.Pattern.compile("노래|음악|곡|틀어|틀자|재생|멈춰|그만|일시 ?정지|정지|다음|이전|볼륨|소리|유튜브|멜론|스포티파이|지니|벅스|영상|뮤비|플레이|들려|bgm|만들어|연주", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "time", java.util.regex.Pattern.compile("알람|깨워|타이머|\\d+ ?(분|초|시간) ?(뒤|후|동안|만)|스톱워치|몇 ?시|\\d+ ?시|맞춰|재 ?줘|재 ?봐|분만|초만"),
+        "places", java.util.regex.Pattern.compile("길|가는|가자|갈래|갈게|내비|네비|지도|어디|근처|맛집|카페|식당|병원|약국|주유소|편의점|도착|출발|경유|들렀|집으로|집에|회사로|회사에|역으로|공항|운전|걸어서|지하철|버스|자전거|택시|몇 ?분 ?걸"),
+        "talk", java.util.regex.Pattern.compile("전화|통화|문자|메시지|카톡|카카오톡|보내|공유|메일|이메일|답장|번역|영어로|일본어로|중국어로"),
+        "plan", java.util.regex.Pattern.compile("일정|캘린더|달력|약속|스케줄|예약|[가-힣]면(\\s|$|,)|마다|매번|매일|매주|매달|내일|모레|다음 ?주|주말|기념일|생일|회의|미팅|리마인드|잊지 ?않게|알려 ?줘|알림"),
+        "device", java.util.regex.Pattern.compile("손전등|플래시|가로|세로|회전|밝기|어둡|밝게|볼륨|소리|무음|진동|음소거|설정|와이파이|wifi|블루투스|다크|절전|비행기|방해 ?금지|핫스팟|nfc|데이터|위치|블루라이트|편안하게|켜|꺼|끄", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "jobs", java.util.regex.Pattern.compile("검색|찾아|알아봐|조사|연구|분석|보고서|정리하|정리해|문서|회의록|만들어|써 ?줘|작성|코드|코딩|프로그램|사이트|홈페이지|웹|주소|링크|url|업로드|올려|받아|pdf|파일|읽어|공지|단톡|배민|쿠팡|요기요|주문|담아|장바구니|매크로|녹화|스튜디오|자동으로|대신 ?해|해 ?놔|해 ?둬|여러 ?단계|인터넷", java.util.regex.Pattern.CASE_INSENSITIVE));
+    /** The groups said and the last exchange (before) are about: always the answers; 퍼레's own when the words are about 퍼레. */
+    static java.util.Set<String> groups(String said, String before) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>(); out.add("answer");
+        String now = said == null ? "" : said, then = before == null ? "" : before;
+        for (String g : GROUPS) {
+            java.util.regex.Pattern words = GROUP_WORDS.get(g);
+            if (words != null && (words.matcher(now).find() || words.matcher(then).find())) out.add(g);
+        }
+        if (self(now) || self(then)) out.add("self");
+        return out;
+    }
+    /**
+     * More of the tools than were sent (MORE): called when the thing asked is not among them. The talk asks again with every
+     * tool (BuddyTalk.withBrain); it is never an act itself.
+     */
+    static final JSONObject MORE = fn("more", "여기 없는 할 일 도구가 필요할 때만 부른다(다른 도구 목록을 다 받아 다시 고른다). 잡담·질문엔 부르지 마.", null);
+    /** The tools for what was said and the last exchange: its groups' (groups), with MORE unless every group goes. */
+    static JSONArray forTurn(String said, String before) {
+        java.util.Set<String> chosen = groups(said, before);
+        if (chosen.containsAll(GROUPS)) return TOOLS;
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < TOOLS.length(); i++) {
+            JSONObject t = TOOLS.optJSONObject(i);
+            if (chosen.contains(GROUP.getOrDefault(t.optJSONObject("function").optString("name"), "apps"))) out.put(t);
+        }
+        return out.put(MORE);
+    }
+    /** Whether the brain asked for more of the tools (MORE). */
+    static boolean more(JSONArray calls) {
+        for (int i = 0; calls != null && i < calls.length(); i++) { JSONObject c = calls.optJSONObject(i); if (c != null && "more".equals(c.optString("name").strip())) return true; }
+        return false;
+    }
     /** The tools for a retry that must call one: all of them, and NOTHING. */
     static JSONArray orNothing() {
         JSONArray out = new JSONArray();
@@ -237,7 +307,7 @@ final class BuddyTools {
         for (int i = 0; calls != null && i < calls.length(); i++) {
             JSONObject call = calls.optJSONObject(i); if (call == null) continue;
             String name = call.optString("name").strip(), args = call.optString("arguments").strip();
-            if (name.equals("nothing")) continue; // nothing to do (NOTHING): no act
+            if (name.equals("nothing") || name.equals("more")) continue; // nothing to do (NOTHING), or more tools asked for (MORE): no act
             JSONObject a = BuddyPrompt.loose("{\"tool\":" + JSONObject.quote(name) + (args.length() > 2 && args.startsWith("{") ? "," + args.substring(1) : "}"));
             if (a == null) { try { a = new JSONObject(args.isEmpty() ? "{}" : args).put("tool", name); a = BuddyPrompt.loose(a.toString()); } catch (Exception broken) { a = null; } }
             if (a != null) return a;

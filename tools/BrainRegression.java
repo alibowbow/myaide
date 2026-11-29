@@ -211,13 +211,19 @@ final class BrainRegression {
         same("(3+4)^2", at("(3+4)^2 얼마야").act().optString("expression"), "brackets");
         same("카카오톡", at("카카오톡 열어 줘").act().optString("app"), "an app by its name");
         same("유튜브", at("유튜브 꺼 줘").act().optString("app"), "an app closed by its name");
+        // What the quick brain kept answering in words (buddy_eval 2026-11-29): done on the phone.
+        same("dnd", at("방해 금지 설정 열어 줘").act().optString("panel"), "a settings screen by its words");
+        same("wifi", at("와이파이 설정 열어 줘").act().optString("panel"), "Wi-Fi's screen");
+        same("selfie", at("셀카 찍을래").act().optString("mode"), "the camera, for a selfie");
+        same("video", at("동영상 찍어 줘").act().optString("mode"), "the camera, for a video");
+        same("내일", at("내일 일정 보여 줘").act().optString("date"), "the calendar on the day said");
         LocalAnswers.Sky fresh = new LocalAnswers.Sky("사천읍", 12, "맑음", 15, 3, 5 * 60_000L);
         same("지금 사천읍 12도, 맑음이야. 오늘은 최고 15도, 최저 3도야.", LocalAnswers.of("오늘 날씨 어때", NOW, fresh).say(), "the weather kept");
         // Not these: the brain answers them.
         for (String talk : List.of("몇 시에 만날까?", "몇 시간 걸려?", "시간 있어?", "뉴욕은 지금 몇 시야", "크리스마스까지 며칠 남았어", "오늘 뭐 했지",
                 "3분 타이머 말고 5분", "타이머 꺼 줘", "타이머 화면 보여 줘", "주사위 꺼내 줘", "동전 어디 있어", "손전등 어디 있어",
                 "010-1234-5678", "2026-11-27", "3-2", "12시 30분", "1+1은 귀요미", "녹음 앱 켜 줘", "사진첩 열어 줘", "네이버 홈페이지 열어 줘",
-                "방해 금지 설정 열어 줘", "지금 켜진 앱 꺼 줘", "음악 꺼 줘", "불 켜 줘", "유튜브 열고 아이유 틀어 줘", "오늘 기분 어때", "심심해",
+                "카카오톡 알림 설정 열어 줘", "내일 일정 뭐야", "카메라 켜 줘", "지금 켜진 앱 꺼 줘", "음악 꺼 줘", "불 켜 줘", "유튜브 열고 아이유 틀어 줘", "오늘 기분 어때", "심심해",
                 "지금 몇 시야 그리고 날씨도 알려 줘", "내일 아침 7시 30분에 알람 맞춰 줘"))
             check(at(talk) == null, "goes to the brain: " + talk + " → " + (at(talk) == null ? "" : at(talk).rule()));
         check(LocalAnswers.of("오늘 날씨 어때", NOW, null) == null, "no weather kept: the brain");

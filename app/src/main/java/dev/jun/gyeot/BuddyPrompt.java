@@ -45,6 +45,23 @@ final class BuddyPrompt {
         + "{\"tool\":\"buddy_wish\",\"thing\":\"트램펄린\"}(갖고 싶은데 없는 것, 소원 목록에). "
         + "할 일이 분명하면 되묻지 말고 바로 할일 줄을 써: 말하지 않은 값은 빼면 앱이 정하거나 사용자가 채워. 부탁하지 않은 일은 하지 마(잡담·기분 이야기, '음악 소리 들려'처럼 묻는 말엔 할일 줄 없이 대답만 해). "
         + "결제·송금처럼 못 하는 일은 할일 줄 없이 아직 못 한다고 말해. 대답에 주소(URL)는 절대 쓰지 마.\n";
+    /**
+     * ACTS with only these groups' examples (도구 묶음, BuddyTools.groups): every rule kept, each example of another group's tool
+     * left out, and the way to the rest ("할일: {"tool":"more"}", then asked again with all of ACTS). Every group: ACTS itself.
+     */
+    static String acts(java.util.Set<String> groups) {
+        if (groups == null || groups.containsAll(BuddyTools.GROUPS)) return ACTS;
+        StringBuilder out = new StringBuilder();
+        for (String chunk : ACTS.split("(?<= · )|(?<=\\. )|(?<=·)(?=\\{)")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"tool\":\"([a-z_]+)\"").matcher(chunk);
+            boolean keep = true;
+            while (m.find()) if (!groups.contains(BuddyTools.GROUP.getOrDefault(m.group(1), "apps"))) { keep = false; break; }
+            if (keep) out.append(chunk);
+            else if (chunk.stripLeading().startsWith("형식:")) out.append("형식: ");
+        }
+        String kept = out.toString().replaceAll("( · )+", " · ").replace("형식:  · ", "형식: ").stripTrailing();
+        return kept + " 여기 없는 할 일을 부탁받으면 첫 줄 없이 할일: {\"tool\":\"more\"}만 써(전체 목록을 받아 다시 골라).\n";
+    }
     private static final java.util.regex.Pattern ACT_LINE = java.util.regex.Pattern.compile("(?m)^\\s*할\\s*일\\s*[:：]\\s*(\\{.*\\})\\s*$");
     /** An answer as it is spoken: no thinking, no marks, at most two lines joined, not too long. */
     static String spoken(String text) {
@@ -364,6 +381,11 @@ final class BuddyPrompt {
             + (talk.length() == 0 ? "" : "지금까지 대화:\n" + talk) + who + ": " + said + "\n퍼레:";
     }
     /** Whether 퍼레's own tools go with this turn: the words are about 퍼레, now or in the last exchange ("고양이 귀 써 볼까?" → "응"). */
+    /** The last exchange's words (the two latest turns), for what the words now may refer back to ("응", "아니 멜론으로"). */
+    static String before(List<String[]> turns) {
+        List<String[]> all = turns == null ? List.of() : turns;
+        return all.isEmpty() ? "" : all.get(all.size() - 1)[1] + (all.size() > 1 ? "\n" + all.get(all.size() - 2)[1] : "");
+    }
     static boolean self(String said, List<String[]> turns) {
         List<String[]> all = turns == null ? List.of() : turns;
         String last = all.isEmpty() ? "" : all.get(all.size() - 1)[1] + (all.size() > 1 ? "\n" + all.get(all.size() - 2)[1] : "");

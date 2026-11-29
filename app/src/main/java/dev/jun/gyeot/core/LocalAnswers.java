@@ -42,6 +42,23 @@ public final class LocalAnswers {
     private static final Pattern DICE = Pattern.compile("^주사위\\s*(?:를|좀)?\\s*(?:굴려|굴려" + PLEASE + "|던져|던져" + PLEASE + ")(?:요)?$");
     /** A quick setting switched: "다크 모드 켜 줘", "절전 모드로 바꿔 줘", "블루투스 꺼" (QuickToggles; never an app called 다크 모드). */
     private static final Pattern QUICK = Pattern.compile("^(.+?)\\s*(?:을|를|좀|으로|로)?\\s*(켜|꺼|바꿔|전환해|전환|해|켜기|끄기)" + PLEASE + "(?:요)?$");
+    /**
+     * Plain words the quick brain kept answering in words (buddy_eval, 2026-11-29: "셀카 찍을래" → "카메라 셀카 모드로 뿅" and no
+     * camera; "내일 일정 보여 줘" → "캘린더_view(date=내일)" written out; "방해 금지 설정 열어 줘" switched 방해 금지 on instead of
+     * opening its screen): done on the phone at once.
+     */
+    private static final Pattern CAMERA = Pattern.compile("^(셀카|셀피|사진|동영상|영상)\\s*(?:을|를|좀|하나)?\\s*(?:찍을래|찍자|찍을게|찍고\\s*싶어|찍어" + PLEASE + "|찍어|모드(?:로)?(?:\\s*켜" + PLEASE + ")?)(?:요)?$");
+    private static final Pattern AGENDA = Pattern.compile("^(오늘|내일|모레|이번\\s*주|다음\\s*주)?\\s*(?:의\\s*)?(?:일정|스케줄|캘린더)\\s*(?:을|를|좀)?\\s*(?:보여" + PLEASE + "|열어" + PLEASE + "|확인해" + PLEASE + "|볼래)(?:요)?$");
+    private static final Pattern SETTING_SCREEN = Pattern.compile("^(.+?)\\s*설정\\s*(?:화면)?\\s*(?:을|를|좀)?\\s*(?:열어" + PLEASE + "|보여" + PLEASE + "|들어가" + PLEASE + ")(?:요)?$");
+    /** The settings screens by their words (DeviceActions' panels); another name ("카카오톡 알림") is the brain's (app_settings). */
+    private static final java.util.Map<String, String> PANEL_WORDS = java.util.Map.ofEntries(
+        java.util.Map.entry("와이파이", "wifi"), java.util.Map.entry("wifi", "wifi"), java.util.Map.entry("블루투스", "bluetooth"), java.util.Map.entry("방해금지", "dnd"),
+        java.util.Map.entry("절전", "battery"), java.util.Map.entry("절전모드", "battery"), java.util.Map.entry("배터리", "battery"), java.util.Map.entry("소리", "sound"),
+        java.util.Map.entry("음량", "volume"), java.util.Map.entry("볼륨", "volume"), java.util.Map.entry("알림", "notifications"), java.util.Map.entry("디스플레이", "display"),
+        java.util.Map.entry("화면", "display"), java.util.Map.entry("밝기", "display"), java.util.Map.entry("위치", "location"), java.util.Map.entry("nfc", "nfc"),
+        java.util.Map.entry("데이터", "data"), java.util.Map.entry("모바일데이터", "data"), java.util.Map.entry("비행기모드", "airplane"), java.util.Map.entry("비행기", "airplane"),
+        java.util.Map.entry("블루라이트", "night"), java.util.Map.entry("자동회전", "rotate"), java.util.Map.entry("회전", "rotate"), java.util.Map.entry("앱", "apps"),
+        java.util.Map.entry("애플리케이션", "apps"), java.util.Map.entry("언어", "language"), java.util.Map.entry("키보드", "keyboard"), java.util.Map.entry("날짜", "date"), java.util.Map.entry("시간", "date"));
     private static final Pattern TORCH = Pattern.compile("^(?:손전등|플래시|후레시|플래쉬)\\s*(?:을|를|좀)?\\s*(켜|꺼)" + PLEASE + "(?:요)?$");
     private static final Pattern WEATHER = Pattern.compile("^(?:오늘|지금|현재|여기)?\\s*(?:날씨|기온|온도)\\s*(?:는|가|은)?\\s*(?:어때|어때요|어떠니|어떄|어떻게\\s*돼|알려" + PLEASE + "|몇\\s*도(?:야|예요)?)?$");
     private static final Pattern LATER = Pattern.compile("\\S면\\s|(?:할|갈|올|탈|볼|잘|먹을|나갈|들어갈|일어날)\\s*때|마다|매번|매일|평일|주말|(?:뒤|후|전)에\\s|있다가|이따");
@@ -70,6 +87,15 @@ public final class LocalAnswers {
                 String how = quick.group(2);
                 return new Answer("phone_setting", "", Jsons.obj("tool", "phone_setting", "setting", toggle.id(), "on", !(how.equals("꺼") || how.equals("끄기"))));
             }
+        }
+        Matcher camera = CAMERA.matcher(t);
+        if (camera.matches()) { String what = camera.group(1); return new Answer("camera", "", Jsons.obj("tool", "camera", "mode", what.startsWith("셀") ? "selfie" : what.contains("영상") ? "video" : "photo")); }
+        Matcher agenda = AGENDA.matcher(t);
+        if (agenda.matches()) return new Answer("calendar_view", "", Jsons.obj("tool", "calendar_view", "date", agenda.group(1) == null ? "오늘" : agenda.group(1).replaceAll("\\s+", " ")));
+        Matcher screen = SETTING_SCREEN.matcher(t);
+        if (screen.matches()) {
+            String panel = PANEL_WORDS.get(screen.group(1).replaceAll("\\s+", "").replaceAll("(?:을|를|의)$", "").toLowerCase(java.util.Locale.ROOT));
+            if (panel != null && DeviceActions.PANEL_NAMES.contains(panel)) return new Answer("settings", "", Jsons.obj("tool", "settings", "panel", panel));
         }
         if (WEATHER.matcher(t).matches()) {
             if (sky == null || sky.ageMs() < 0 || sky.ageMs() > WEATHER_FRESH_MS) return null;

@@ -42,6 +42,8 @@ public final class BuddyEval {
     static String provider() { return gemini ? "Gemini" : "NVIDIA NIM"; }
     /** --raw: each brain answer's words and tool calls as they came. */
     static boolean raw;
+    /** The tools' words sent on the voice path (도구 묶음), its turns and how many asked for MORE. */
+    static long sent; static int turns, mores;
 
     public static void main(String[] args) throws Exception {
         String file = "app/src/main/assets/buddy/scenarios.json", path = "voice", only = null, out = null, model = null, chatModel = null;
@@ -84,6 +86,7 @@ public final class BuddyEval {
         }
         String when = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA).format(new Date());
         System.out.println("\n" + BuddyCheck.report(results, String.join(" · ", used), when, stopped));
+        if (turns > 0) System.out.println("도구 묶음: 한 번에 보낸 도구 글 평균 " + (sent / turns) + "자 (모두 보내면 " + BuddyTools.TOOLS.toString().length() + "자) · 도구 더 달라고 한 것 " + mores + "번 / " + turns + "번");
         if (out != null) {
             JSONArray rows = new JSONArray();
             for (BuddyCheck.Result r : results) rows.put(new JSONObject().put("layer", r.layer()).put("path", r.path()).put("said", r.said()).put("pass", r.pass())
@@ -148,12 +151,20 @@ public final class BuddyEval {
     private static Answer voice(BuddyCheck.Scenario s, String key, String model) throws Exception {
         String said = BuddyCheck.heard(s.said());
         String instructions = BuddyPrompt.voiceRules(persona(), BuddyMind.TITLE, false) + world();
-        boolean self = BuddyPrompt.self(said, List.of());
-        JSONArray tools = self ? BuddyTools.TOOLS : BuddyTools.PHONE;
+        boolean self = BuddyTools.groups(said, "").contains("self");
+        JSONArray tools = BuddyTools.forTurn(said, "");
+        sent += tools.toString().length(); turns++;
         JSONArray messages = new JSONArray().put(new JSONObject().put("role", "user").put("content", context() + BuddyPrompt.voiceTail("", List.of(), false, said)));
         long begun = System.nanoTime(); long[] first = {0};
         ChatStream.Turn t = send(key, ChatStream.body(model, instructions + BuddyTools.rule(self), messages, null, 0.7, tools, "auto"), piece -> { if (first[0] == 0 && !piece.isBlank()) first[0] = System.nanoTime(); });
         if (raw) System.out.println("    ↳ 말: " + t.text().replace("\n", " ") + " · 도구: " + t.calls());
+        // Not among the groups sent (BuddyTools.MORE): asked again with every tool, as the app does.
+        if (BuddyTools.more(t.calls())) {
+            ChatStream.Turn all = send(key, ChatStream.body(model, instructions + BuddyTools.rule(true), messages, null, 0.7, BuddyTools.TOOLS, "auto"), null);
+            if (raw) System.out.println("    ↳ 도구 더(모두): " + all.calls());
+            sent += BuddyTools.TOOLS.toString().length(); mores++;
+            t = new ChatStream.Turn(all.text().isBlank() ? t.text() : all.text(), all.calls(), all.tokens());
+        }
         JSONObject act = BuddyTools.act(t.calls()); if (act == null) act = BuddyPrompt.act(t.text());
         if (act == null && BuddyTools.promised(said, t.text())) {
             ChatStream.Turn again = send(key, ChatStream.body(model, instructions + BuddyTools.rule(true), messages, null, 0.2, BuddyTools.orNothing(), "required"), null);

@@ -325,6 +325,10 @@ final class BuddyTalk {
      * it (BuddyMind.everyday), as a reference not to bring up first.
      */
     static String chatInstructions(Context c, AppStore store, String question) { return chatInstructions(c, store, question, true); }
+    /** This answer's request goes with every example of ACTS (asked again for more, or a retry that must do it). */
+    private static final ThreadLocal<Boolean> EVERY = new ThreadLocal<>();
+    /** The words before this answer's question (lastAsked), for its tool groups. */
+    private static final ThreadLocal<String> BEFORE = ThreadLocal.withInitial(() -> "");
     /**
      * full: the whole list of what 퍼레 can do (BuddyPrompt.ACTS, ~4,600 chars); otherwise its one line (ACTS_LITE: plain words
      * for chitchat, and "할일: {"tool":"more"}" when a thing to do turns out to be asked; chatText then asks again in full).
@@ -333,7 +337,10 @@ final class BuddyTalk {
         String about = "";
         try { String all = Briefing.profile(store); about = dev.jun.gyeot.core.BuddyMind.asksWork(question) ? all : dev.jun.gyeot.core.BuddyMind.everyday(all); } catch (RuntimeException ignored) {}
         String now = new SimpleDateFormat("yyyy년 M월 d일 EEEE a h:mm", Locale.KOREA).format(new Date());
-        return BuddyPrompt.chatRules(persona(c), now, dev.jun.gyeot.core.BuddyChat.wantsLong(question)) + corrected(c, question) + (full ? ACTS + places(store) : BuddyPrompt.ACTS_LITE)
+        // 도구 묶음: a thing to do goes with the examples of the groups the words are about (BuddyPrompt.acts), every one of them
+        // only when asked again (EVERY: "할일: more", a retry that must do it).
+        String acts = !full ? BuddyPrompt.ACTS_LITE : (Boolean.TRUE.equals(EVERY.get()) ? ACTS : BuddyPrompt.acts(BuddyTools.groups(question, BEFORE.get()))) + places(store);
+        return BuddyPrompt.chatRules(persona(c), now, dev.jun.gyeot.core.BuddyChat.wantsLong(question)) + corrected(c, question) + acts
             + BuddyPrompt.CHAT_PHONE
             + "휴대폰 상태: " + facts(c) + "\n" + todayWords(c) + deliveryWords(c) + noticeWords(c) + dev.jun.gyeot.core.BuddyJobs.report(System.currentTimeMillis()) + memoryWords(c, question, true, BuddyMeaning.CHAT_MS)
             + CHAT_EXTRA.get() + worldWords(c)
@@ -411,6 +418,12 @@ final class BuddyTalk {
         // filled Groq's 200,000 tokens a day); a thing to do with the whole list, and a talk taken for chitchat that asks for one
         // is asked again in full (BuddyPrompt.wantsMore).
         boolean full = dev.jun.gyeot.core.BuddyMind.mayAct(question) || dev.jun.gyeot.core.BuddyMind.mayAct(lastAsked(history));
+        BEFORE.set(lastAsked(history)); EVERY.remove();
+        try { return chatAnsweredIn(c, store, question, history, conversation, cancel, current, onDelta, custom, qwen, talk, full); }
+        finally { EVERY.remove(); BEFORE.remove(); }
+    }
+    private static String chatAnsweredIn(Context c, AppStore store, String question, String history, String conversation, AtomicReference<Runnable> cancel,
+            java.util.function.BooleanSupplier current, Consumer<String> onDelta, boolean custom, boolean qwen, Talk talk, boolean full) throws Exception {
         String said = null;
         if (!full) {
             StringBuilder held = new StringBuilder(); boolean[] passing = {false}, decided = {false};
@@ -426,6 +439,12 @@ final class BuddyTalk {
             if (BuddyPrompt.wantsMore(said)) { said = null; if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException(); }
         }
         if (said == null) said = chatBrain(c, store, question, talk, cancel, current, onDelta, custom, qwen, true, "");
+        // The thing asked is not among the groups sent: asked again with every example (BuddyPrompt.acts' last line).
+        if (BuddyPrompt.wantsMore(said)) {
+            if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
+            EVERY.set(true);
+            said = chatBrain(c, store, question, talk, cancel, current, onDelta, custom, qwen, true, "");
+        }
         // Said it would ("찾아볼게!", "알아볼게", "열어 줄게") and wrote no 할일 line: asked once more, the whole list and "now" (the
         // voice talk's retry, BuddyTools.promised, for the written talk). Its answer stands only when it did a thing or stopped
         // promising; otherwise the first one is shown.
@@ -435,6 +454,7 @@ final class BuddyTalk {
             if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
             String first = said, by = chatBy, who = CHAT_BRAIN.get();
             try {
+                EVERY.set(true);
                 String again = chatBrain(c, store, question, talk, cancel, current, null, custom, qwen, true, asksBack ? BuddyPrompt.DONT_ASK : BuddyPrompt.DO_IT_NOW);
                 if (act(again) != null || !again.isBlank() && !BuddyPrompt.wantsMore(again) && !dev.jun.gyeot.core.BuddyChat.promised(again) && !dev.jun.gyeot.core.BuddyChat.asksBack(question, again)) said = again;
                 else { chatBy = by; CHAT_BRAIN.set(who); }
@@ -908,9 +928,11 @@ final class BuddyTalk {
         String instructions = BuddyPrompt.voiceRules(persona(c), title(c), guest)
             + fixLine
             + worldWords(c);
-        // 퍼레's own tools only when the words are about 퍼레, now or in the last exchange ("고양이 귀 써 볼까?" → "응"): most turns weigh less.
-        boolean self = BuddyPrompt.self(said, turns);
-        JSONArray tools = doIt == null ? null : self ? BuddyTools.TOOLS : BuddyTools.PHONE;
+        // 도구 묶음: only the groups the words, now or in the last exchange ("고양이 귀 써 볼까?" → "응"), are about, with MORE for the
+        // rest (BuddyTools.forTurn): most turns weigh a fraction of every tool.
+        String before = BuddyPrompt.before(turns);
+        boolean self = BuddyTools.groups(said, before).contains("self");
+        JSONArray tools = doIt == null ? null : BuddyTools.forTurn(said, before);
         String withText = instructions + (doIt == null ? "" : ACTS + places(store)), withTools = doIt == null ? instructions : instructions + BuddyTools.rule(self) + places(store);
         String input = replyInput(c, said, turns, guest, ask.recent());
         AtomicReference<JSONObject> todo = new AtomicReference<>();
@@ -951,6 +973,16 @@ final class BuddyTalk {
                     catch (Exception next) { why = why(w[4], next, 9_000); if (!sentences.said().isEmpty()) break; }
                 }
                 if (t == null) throw new IllegalStateException(why);
+                // The thing asked is not among the groups sent (BuddyTools.MORE): asked again with every tool, quietly when words
+                // were said already; the first words stand when the second has none.
+                if (doIt != null && BuddyTools.more(t.calls()) && tools.length() < BuddyTools.TOOLS.length() + 1) {
+                    try {
+                        boolean spoke = !sentences.said().isEmpty();
+                        GroqWork.Turn all = GroqWork.stream(used[0], used[1], used[2], instructions + BuddyTools.rule(true) + places(store), messages, used[3], 0.7, BuddyTools.TOOLS, "auto", 9_000, spoke ? null : sentences::add, null);
+                        t = new GroqWork.Turn(all.text() == null || all.text().isBlank() ? t.text() : spoke ? t.text() : all.text(), all.calls());
+                        toolsSent += BuddyTools.TOOLS.length();
+                    } catch (Exception keep) { /* the first answer's words */ }
+                }
                 sentences.end();
                 JSONObject a = doIt == null ? null : BuddyTools.act(t.calls()); if (a == null && doIt != null) a = act(t.text());
                 // It said it would do a thing but called no tool ("3분 타이머 시작할게!"): asked once more, a tool this time, all of

@@ -364,11 +364,23 @@ public class BuddyBrainTests {
         assertEquals("each tool in one set", 57, phone.size() + own.size());
         java.util.Set<String> both = new java.util.HashSet<>(phone); both.retainAll(own); assertTrue(both.isEmpty());
         for (String answer : new String[]{"coin", "dice", "pick", "calculator", "world_time", "count_days", "stopwatch", "day_recall"}) assertTrue("an answer that needs no app goes every turn: " + answer, phone.contains(answer));
+        // 도구 묶음 (퍼레 두뇌 2.0 1단계): a turn sends the groups its words are about, the answers that need no app, and MORE.
         org.json.JSONArray light = BuddyTools.forTurn("손전등 켜 줘");
-        assertEquals(49, light.length());
-        // 퍼레's eight carry its long lists of names (toys, clothes, plays): about a seventh of all the tools' words (every phone tool
-        // added, such as when_event, makes that share smaller; the eight still stay out of a turn not about 퍼레).
-        assertTrue("lighter: " + light.toString().length() + " of " + BuddyTools.TOOLS.toString().length(), light.toString().length() < 0.87 * BuddyTools.TOOLS.toString().length());
+        String lightWords = light.toString();
+        assertTrue(lightWords.contains("\"torch\"") && lightWords.contains("\"coin\"") && lightWords.contains("\"more\""));
+        assertFalse("not the music's, nor 퍼레's own", lightWords.contains("\"play\"") || lightWords.contains("\"buddy_toy\""));
+        assertTrue("a fraction of every tool: " + lightWords.length() + " of " + BuddyTools.TOOLS.toString().length(), lightWords.length() < 0.5 * BuddyTools.TOOLS.toString().length());
+        for (int i = 0; i < BuddyTools.TOOLS.length(); i++) { String n = BuddyTools.TOOLS.getJSONObject(i).getJSONObject("function").getString("name"); assertTrue("every tool has a group: " + n, BuddyTools.GROUP.containsKey(n)); }
+        assertEquals("chitchat: the answers alone", java.util.Set.of("answer"), BuddyTools.groups("심심해", ""));
+        assertTrue("the last exchange counts (\"응\" after \"노래 틀어 줄까?\")", BuddyTools.groups("응", "노래 틀어 줄까?").contains("media"));
+        assertTrue(BuddyTools.more(new org.json.JSONArray().put(new org.json.JSONObject().put("name", "more"))));
+        assertNull("MORE is no act", BuddyTools.act(new org.json.JSONArray().put(new org.json.JSONObject().put("name", "more").put("arguments", "{}"))));
+        // 퍼레와 대화's text form the same way: only the groups' examples, every rule, and the way to the rest.
+        String acts = BuddyPrompt.acts(BuddyTools.groups("손전등 켜 줘", ""));
+        assertTrue(acts, acts.contains("\"tool\":\"torch\"") && !acts.contains("\"tool\":\"navigate\"") && acts.contains("결제·송금처럼") && acts.contains("\"tool\":\"more\"") && acts.contains("형식:"));
+        assertTrue("lighter: " + acts.length() + " of " + BuddyPrompt.ACTS.length(), acts.length() < 0.7 * BuddyPrompt.ACTS.length());
+        assertEquals(BuddyPrompt.ACTS, BuddyPrompt.acts(new java.util.HashSet<>(BuddyTools.GROUPS)));
+        assertTrue(BuddyPrompt.wantsMore("할일: {\"tool\":\"more\"}"));
         assertFalse(BuddyTools.rule(false).contains("buddy_toy")); assertTrue(BuddyTools.rule(true).contains("buddy_toy")); assertEquals(BuddyTools.RULE, BuddyTools.rule(true));
         for (String about : new String[]{"고양이 귀 해 봐", "춤춰 봐", "퍼레야, 주사위 꺼내 봐", "나 내일 시험이야 기억해 줘", "이제 형이라고 불러", "한 시간만 조용히 해 줘", "비눗방울 불어 줘"})
             assertTrue("about 퍼레: " + about, BuddyTools.self(about));
@@ -553,9 +565,9 @@ public class BuddyBrainTests {
         // "그건 틀렸어 지워": the one it is about, by its topic.
         said = BuddyActs.run(app, BuddyTalk.loose("{\"tool\":\"forget\",\"what\":\"부산 가는 거\"}"), "그건 틀렸어 지워", false).say();
         assertTrue(said, said.contains("부산"));
-        // The words send 퍼레's own tools (all 48), and the fingerprint comes first for a private one.
+        // The words send 퍼레's own tools (remember, forget …), and the fingerprint comes first for a private one.
         for (String w : new String[]{"그건 틀렸어 지워", "커피 얘기 잊어 줘", "이거 기억해 둬", "방금 거 되돌려 줘", "그거 까먹어"}) {
-            assertTrue(w, BuddyTools.self(w)); assertEquals(w, BuddyTools.TOOLS.length(), BuddyTools.forTurn(w).length());
+            assertTrue(w, BuddyTools.self(w)); String sent = BuddyTools.forTurn(w).toString(); assertTrue(w, sent.contains("\"remember\"") && sent.contains("\"forget\""));
         }
         BuddyActs.run(app, BuddyTalk.loose("{\"tool\":\"remember\",\"fact\":\"사용자는 요즘 이직 생각이 많대\",\"private\":true}"), "이거 비밀로 기억해 둬", false);
         dev.jun.gyeot.core.BuddyMemory.Entry kept = null; for (dev.jun.gyeot.core.BuddyMemory.Entry e : BuddyTalk.memories(app)) if (e.text().contains("이직")) kept = e;
