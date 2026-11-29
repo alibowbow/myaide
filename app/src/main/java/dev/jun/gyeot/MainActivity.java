@@ -4015,10 +4015,10 @@ public final class MainActivity extends Activity {
                 }
                 add(list, 0);
             }
-            add(ui.sectionHeader("이번 달 사용"), 0);
+            add(ui.sectionHeader("이번 달 사용 · 매달 26일 갱신"), 0);
             int used = t.used();
             LinearLayout usage = ui.group();
-            ui.addRow(usage, ui.listRow(0, 0, used + " / " + TypecastAccount.FREE + "자", used >= TypecastAccount.FREE ? "무료 글자를 다 썼어요 · 다음 달까지 휴대폰 기본 목소리로 말해요" : "남은 글자 " + (TypecastAccount.FREE - used) + "자 · 이 기기에서 센 값이에요", null, null), false);
+            ui.addRow(usage, ui.listRow(0, 0, used + " / " + TypecastAccount.FREE + "자", used >= TypecastAccount.FREE ? "무료 글자를 다 썼어요 · " + t.renews() + "까지 휴대폰 기본 목소리로 말해요" : "남은 글자 " + (TypecastAccount.FREE - used) + "자 · " + t.renews() + "에 다시 채워져요 · 이 기기에서 센 값이에요", null, null), false);
             add(usage, 0);
             LinearLayout off = ui.group();
             ui.addRow(off, ui.dangerRow("연결 해제", "이 기기의 타입캐스트 키를 지워요", () -> confirm("이 기기의 타입캐스트 API 키를 지울까요?", "해제", () -> { t.remove(); showTab(2); })), false);
@@ -4112,7 +4112,7 @@ public final class MainActivity extends Activity {
         settingsRow(connect, "grok", "Grok", store.grok.connected() ? "연결됨 · 구독 로그인" : "연결 안 됨", null);
         settingsRow(connect, "nim", "NVIDIA NIM", store.nim.connected() ? "연결됨 · " + NimProtocol.label(store.nim.model()) : "연결 안 됨", null);
         settingsRow(connect, "groq", "Groq", store.groq.connected() ? "연결됨 · 모델 " + store.groq.models().length() + "개 · 무료 한도" : "연결 안 됨", null);
-        settingsRow(connect, "typecast", "타입캐스트", store.typecast.connected() ? "연결됨 · 퍼레 목소리 " + store.typecast.voice().optString("name", "고르는 중") + " · 이번 달 " + store.typecast.used() + "/" + TypecastAccount.FREE + "자" : "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
+        settingsRow(connect, "typecast", "타입캐스트", store.typecast.connected() ? "연결됨 · 퍼레 목소리 " + store.typecast.voice().optString("name", "고르는 중") + " · " + store.typecast.used() + "/" + TypecastAccount.FREE + "자 · " + store.typecast.renews() + " 갱신" : "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
         settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
         ui.add(sections, connect, 0);
         ui.add(sections, ui.sectionHeader("AI 활용"), 0);

@@ -302,6 +302,12 @@ final class UsageUi {
             box.addView(ui.footer("Groq는 하루 요청 횟수와 하루 토큰(보내고 받은 글의 양)을 따로 세요. 둘 중 하나라도 차면 Groq가 막고, Groq가 알려 준 시간이 지나면 다시 써요. "
                 + "퍼레 대화는 한 번에 긴 글을 보내서 횟수보다 토큰이 먼저 찰 수 있어요. 한 모델이 차면 같은 급에서 한도가 남은 모델이 이어받아요."));
         }
+        // 타입캐스트 (퍼레 목소리; 준: "타입캐스트는 매달 26일이 갱신일이야 사용한도에 뜨게해줘"): its free characters and their 26th.
+        if (store.typecast.connected()) {
+            box.addView(ui.sectionHeader("타입캐스트 · 퍼레 목소리"));
+            box.addView(typecast(java.time.LocalDate.now()));
+            box.addView(ui.footer("한 달에 " + String.format(java.util.Locale.KOREA, "%,d", TypecastAccount.FREE) + "자 무료이고 매달 26일에 다시 채워져요. 이 폰에서 퍼레가 말한 글자를 센 거예요. 다 쓰면 갱신일까지 휴대폰 기본 목소리로 말해요."));
+        }
         box.addView(ui.sectionHeader("최근 7일"));
         LinearLayout recent = recent(page.totals());
         if (recent.getChildCount() == 0) box.addView(ui.footer("아직 기록이 없어요. 답을 받을 때마다 쌓여요."));
@@ -474,6 +480,16 @@ final class UsageUi {
      * requests against the free requests a day, who stopped it and until when when it is stopped, and a bar filled by what is
      * left. Gemini's say when Google fills them again (midnight Pacific); Groq's say today's tokens, which Groq counts apart.
      */
+    /** 타입캐스트's row: the characters spoken since the last 26th against the free ones, and when they fill again. */
+    LinearLayout typecast(java.time.LocalDate today) {
+        int used = store.typecast.used(), free = TypecastAccount.FREE;
+        long days = dev.jun.gyeot.core.TypecastCycle.daysLeft(today);
+        String when = dev.jun.gyeot.core.TypecastCycle.renewsWords(today) + " 갱신 · " + (days <= 1 ? "내일" : days + "일 뒤");
+        LinearLayout box = ui.group();
+        ui.addRow(box, ui.listRow(0, 0, String.format(java.util.Locale.KOREA, "%,d / %,d자", used, free),
+            (used >= free ? "다 썼어요 · " : "남은 글자 " + String.format(java.util.Locale.KOREA, "%,d", free - used) + "자 · ") + when, null, null), false);
+        return box;
+    }
     LinearLayout quota(String[] models, boolean groq, long now) {
         LinearLayout card = ui.column();
         android.graphics.drawable.GradientDrawable surface = ui.shape(Ui.CARD, 18); surface.setStroke(Math.max(1, ui.dp(.5f)), Ui.SEPARATOR);

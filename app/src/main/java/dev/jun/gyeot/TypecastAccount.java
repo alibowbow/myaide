@@ -3,7 +3,6 @@ package dev.jun.gyeot;
 import android.content.SharedPreferences;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.YearMonth;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -16,7 +15,7 @@ import org.json.JSONObject;
  * on the device (SecretStore.TYPECAST) and sent only to api.typecast.ai. A key is saved once Typecast's voice list answers to
  * it; then 퍼레's voice is chosen: the voices Typecast recommends for a cute, bright, young character are checked against its
  * list (a child or a teen first, for anime, games or conversation, with a happy emotion) and the best is taken, with the
- * next few kept to choose from on the settings page. The characters spoken are counted per month against the free 15,000;
+ * next few kept to choose from on the settings page. The characters spoken are counted against the free 15,000, which fill again on the 26th of every month (TypecastCycle);
  * past them 퍼레 speaks with the phone's own voice (TypecastVoice).
  */
 final class TypecastAccount {
@@ -37,13 +36,15 @@ final class TypecastAccount {
     /** The voices kept to choose from, best first. */
     JSONArray candidates() { try { return new JSONArray(settings.getString(VOICES, "[]")); } catch (Exception e) { return new JSONArray(); } }
     void choose(JSONObject voice) { if (voice != null && !voice.optString("id").isBlank()) { settings.edit().putString(VOICE, voice.toString()).apply(); changed.run(); } }
-    /** Characters spoken this month (the count starts again each month). */
-    int used() { return YearMonth.now().toString().equals(settings.getString(MONTH, "")) ? settings.getInt(USED, 0) : 0; }
+    /** Characters spoken since the last 26th (Typecast fills the free ones again on the 26th: core/TypecastCycle). */
+    int used() { return dev.jun.gyeot.core.TypecastCycle.current(settings.getString(MONTH, ""), java.time.LocalDate.now()) ? settings.getInt(USED, 0) : 0; }
     synchronized void count(int chars) {
-        String month = YearMonth.now().toString();
-        int before = month.equals(settings.getString(MONTH, "")) ? settings.getInt(USED, 0) : 0;
-        settings.edit().putString(MONTH, month).putInt(USED, before + Math.max(0, chars)).apply();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        int before = dev.jun.gyeot.core.TypecastCycle.current(settings.getString(MONTH, ""), today) ? settings.getInt(USED, 0) : 0;
+        settings.edit().putString(MONTH, dev.jun.gyeot.core.TypecastCycle.key(today)).putInt(USED, before + Math.max(0, chars)).apply();
     }
+    /** "12월 26일": when the free characters fill again. */
+    String renews() { return dev.jun.gyeot.core.TypecastCycle.renewsWords(java.time.LocalDate.now()); }
     /** Whether this many more characters still fit in the month's free allowance. */
     boolean fits(int chars) { return used() + chars <= FREE; }
 

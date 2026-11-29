@@ -271,6 +271,32 @@ public class UsageCostTests {
         return since < 40 * 60_000L ? now + 40 * 60_000L - since : now;
     }
     /** 준: "제미니 무료 api키랑 Groq 모델 한도 서로 분리해줘 헷갈려": two cards, each with its own models; Groq's rows say tokens. */
+    /** 준: "타입캐스트는 매달 26일이 갱신일이야 사용한도에 뜨게해줘": the count runs from one 26th to the next, and 사용 한도 shows it. */
+    @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void typecastFillsAgainOnThe26th() throws Exception {
+        java.time.LocalDate nov29 = java.time.LocalDate.of(2026, 11, 29), nov25 = java.time.LocalDate.of(2026, 11, 25), dec31 = java.time.LocalDate.of(2026, 12, 31);
+        assertEquals(java.time.LocalDate.of(2026, 11, 26), dev.jun.gyeot.core.TypecastCycle.start(nov29));
+        assertEquals(java.time.LocalDate.of(2026, 10, 26), dev.jun.gyeot.core.TypecastCycle.start(nov25));
+        assertEquals(java.time.LocalDate.of(2026, 12, 26), dev.jun.gyeot.core.TypecastCycle.renews(nov29));
+        assertEquals(java.time.LocalDate.of(2027, 1, 26), dev.jun.gyeot.core.TypecastCycle.renews(dec31));
+        assertEquals("12월 26일", dev.jun.gyeot.core.TypecastCycle.renewsWords(nov29));
+        assertEquals(1, dev.jun.gyeot.core.TypecastCycle.daysLeft(java.time.LocalDate.of(2026, 12, 25)));
+        assertTrue(dev.jun.gyeot.core.TypecastCycle.current("2026-11-26", java.time.LocalDate.of(2026, 12, 25)));
+        assertFalse("filled again on the 26th", dev.jun.gyeot.core.TypecastCycle.current("2026-11-26", java.time.LocalDate.of(2026, 12, 26)));
+        assertTrue("a count kept by calendar month before stays", dev.jun.gyeot.core.TypecastCycle.current("2026-11", nov29));
+        assertFalse(dev.jun.gyeot.core.TypecastCycle.current("2026-10", nov29));
+        GyeotApp app = (GyeotApp) org.robolectric.RuntimeEnvironment.getApplication();
+        AppStore store = app.store();
+        store.typecast.count(1234);
+        assertEquals(1234, store.typecast.used());
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        Ui ui = new Ui(a); UsageUi usage = new UsageUi(ui, store);
+        LinearLayout box = ui.column(); box.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24));
+        box.addView(ui.sectionHeader("타입캐스트 · 퍼레 목소리")); box.addView(usage.typecast(java.time.LocalDate.now()));
+        ScrollView scroll = new ScrollView(a); scroll.addView(box); a.setContentView(scroll); settle(a, box);
+        assertNotNull(text(box, "1,234 / 15,000자"));
+        assertTrue("when it fills again", shows(box, "26일 갱신"));
+        shot(box, "usage-typecast");
+    }
     @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void geminiAndGroqQuotasApart() throws Exception {
         GyeotApp app = (GyeotApp) org.robolectric.RuntimeEnvironment.getApplication();
         AppStore store = app.store(); long now = pastPacificMidnight(System.currentTimeMillis());
