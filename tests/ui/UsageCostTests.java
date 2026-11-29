@@ -261,10 +261,19 @@ public class UsageCostTests {
         assertEquals("Llama 3.3 70B: 100k tokens a day", 100_000, dev.jun.gyeot.core.GeminiQuota.rows(both, new String[]{}, now, true).get(0).tokensPerDay());
     }
 
+    /**
+     * A moment at least 40 minutes into its Pacific day: uses that go back 28 minutes all count on it (quota days are Pacific dates;
+     * CI at 08:23 UTC, 23 minutes after Pacific midnight, counted half of them as yesterday's).
+     */
+    private static long pastPacificMidnight(long now) {
+        java.time.ZoneId pacific = java.time.ZoneId.of("America/Los_Angeles");
+        long since = now - java.time.Instant.ofEpochMilli(now).atZone(pacific).toLocalDate().atStartOfDay(pacific).toInstant().toEpochMilli();
+        return since < 40 * 60_000L ? now + 40 * 60_000L - since : now;
+    }
     /** 준: "제미니 무료 api키랑 Groq 모델 한도 서로 분리해줘 헷갈려": two cards, each with its own models; Groq's rows say tokens. */
     @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void geminiAndGroqQuotasApart() throws Exception {
         GyeotApp app = (GyeotApp) org.robolectric.RuntimeEnvironment.getApplication();
-        AppStore store = app.store(); long now = System.currentTimeMillis();
+        AppStore store = app.store(); long now = pastPacificMidnight(System.currentTimeMillis());
         String qwen = BuddyTalk.qwen(store);
         store.changeGeminiQuota(state -> {
             for (int i = 0; i < 13; i++) dev.jun.gyeot.core.GeminiQuota.used(state, qwen, now - 60_000L * (13 - i), 15_000);
