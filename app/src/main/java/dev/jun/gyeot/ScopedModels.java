@@ -107,6 +107,24 @@ final class ScopedModels {
         return new ScopedModels(store, "", "videoChatModels");
     }
     /** 나의학교: one teacher's own choice of the app's AIs, copied from the main chat's the first time, independent after. */
+    /**
+     * The model that sets up a teacher in 나의학교 (선생님 모시기's AI 채우기; 준: "선택한 ai 모델로 세팅진행", "채우는 모델도 한정적이야"):
+     * starts from the main chat's choice and is chosen right in the form; a new teacher then answers with it (tutorFrom).
+     */
+    static ScopedModels schoolSetup(AppStore store) {
+        String key = "schoolSetupModels";
+        synchronized (store) {
+            if (!store.settings.contains(key)) {
+                JSONObject value = main(store).snapshot();
+                if (!store.settings.edit().putString(key, value.toString()).commit()) throw new IllegalStateException("선생님 세팅 모델을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", key);
+    }
+    /** A new teacher answers with the model that set them up. */
+    static void tutorFrom(AppStore store, String teacher, ScopedModels from) {
+        synchronized (store) { store.settings.edit().putString("tutorModels:" + teacher, from.snapshot().toString()).commit(); }
+    }
     static ScopedModels tutor(AppStore store, String teacher) {
         String key = "tutorModels:" + teacher;
         synchronized (store) {

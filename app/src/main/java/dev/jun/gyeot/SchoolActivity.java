@@ -104,7 +104,15 @@ public final class SchoolActivity extends Activity {
         String asked = intent.getStringExtra(OPEN); if (asked != null) { openId = asked; draw(); }
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("open", openId); }
-    @Override protected void onResume() { super.onResume(); AppNavigator.inFront("school"); }
+    @Override protected void onResume() {
+        super.onResume(); AppNavigator.inFront("school");
+        // A teacher made or changed elsewhere (메인 대화's school_teacher_make) while this screen was behind: shown now.
+        if (changedAt > seenAt) { seenAt = changedAt; draw(); }
+    }
+    private static volatile long changedAt;
+    private long seenAt = android.os.SystemClock.uptimeMillis();
+    /** The teachers changed outside this screen (SchoolWorkTools): it draws them again when it comes to the front. */
+    static void changed() { changedAt = android.os.SystemClock.uptimeMillis(); }
     @Override protected void onPause() { if (dictation != null) dictation.pause(); super.onPause(); }
     @Override protected void onDestroy() { destroyed = true; stop(); work.shutdownNow(); super.onDestroy(); }
     @Override public void onBackPressed() {
@@ -334,11 +342,38 @@ public final class SchoolActivity extends Activity {
         box.addView(chips);
         return box;
     }
+    /**
+     * A teacher's answer with a visual (```html, ```svg, ```mermaid: a chart, a simulation, a mind map), a table or code: drawn as
+     * 메인 대화 draws one (RichAnswer), the visuals as cards that open full screen.
+     */
+    private View richBubble(SchoolBook.Teacher t, SchoolBook.Line l) {
+        LinearLayout wrap = ui.column(); wrap.setPadding(0, ui.dp(4), 0, ui.dp(4));
+        LinearLayout row = ui.row(); row.setGravity(Gravity.TOP); row.setPadding(0, 0, ui.dp(8), 0);
+        LinearLayout.LayoutParams faceAt = new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)); faceAt.rightMargin = ui.dp(8); faceAt.topMargin = ui.dp(2);
+        row.addView(face(t, 28), faceAt);
+        RichAnswer.Host host = new RichAnswer.Host() {
+            @Override public void copy(String text) { SchoolActivity.this.copy(text); }
+            @Override public void open(String url) { try { BrowserActivity.open(SchoolActivity.this, url); } catch (RuntimeException notWeb) { Toast.makeText(SchoolActivity.this, "열 수 없는 주소예요.", Toast.LENGTH_SHORT).show(); } }
+            @Override public void expand(dev.jun.gyeot.core.RichBlocks.Block block) { RichAnswer.viewer(SchoolActivity.this, ui, block, this).show(); }
+            @Override public void menu() { SchoolActivity.this.copy(l.text()); }
+        };
+        LinearLayout content = RichAnswer.build(this, ui, l.text(), false, host);
+        content.setContentDescription(t.name() + " 선생님: " + dev.jun.gyeot.core.Markdown.plain(l.text()));
+        row.addView(content, new LinearLayout.LayoutParams(0, -2, 1));
+        wrap.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout foot = ui.row(); foot.setPadding(ui.dp(36), 0, 0, 0);
+        ImageView copy = ui.quietIcon(R.drawable.ic_copy, "답 복사", () -> copy(l.text()));
+        copy.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)); foot.addView(copy, new LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)));
+        if (l.by() != null && !l.by().isBlank()) { TextView by = ui.text(l.by(), 11.5f, 450, MUTED); by.setPadding(ui.dp(4), 0, 0, 0); foot.addView(by); }
+        wrap.addView(foot, new LinearLayout.LayoutParams(-2, -2));
+        return wrap;
+    }
     private View bubble(SchoolBook.Teacher t, SchoolBook.Line l) {
         boolean mine = l.mine();
         LinearLayout wrap = ui.column(); wrap.setGravity(mine ? Gravity.END : Gravity.START); wrap.setPadding(0, ui.dp(4), 0, ui.dp(4));
         LinearLayout row = ui.row(); row.setGravity(Gravity.TOP);
         TextView text = ui.text("", 15, mine ? 500 : 420, mine ? ON_ACCENT : TEXT); text.setLineSpacing(ui.dp(3), 1); text.setTextIsSelectable(true);
+        if (!mine && l.text().contains("```")) return richBubble(t, l);
         text.setText(mine ? l.text() : RichText.render(l.text()));
         text.setPadding(ui.dp(13), ui.dp(8), ui.dp(13), ui.dp(9));
         GradientDrawable shape = new GradientDrawable(); shape.setColor(mine ? ACCENT : FILL);
@@ -407,8 +442,12 @@ public final class SchoolActivity extends Activity {
     }
     /** {name, thinking level} of the teacher's app AI; "AI 연결·선택" when none is connected. */
     private String[] appParts(SchoolBook.Teacher t) {
+        try { return modelParts(ScopedModels.tutor(store, t.id())); } catch (Exception unavailable) { return new String[]{"AI 연결·선택", ""}; }
+    }
+    /** {name, thinking level} of a model choice; "AI 연결·선택" when none is connected. */
+    private String[] modelParts(ScopedModels selection) {
         try {
-            ScopedModels selection = ScopedModels.tutor(store, t.id()); String engine = selection.engine();
+            String engine = selection.engine();
             if (engine == null || engine.isBlank() || !store.ready(engine)) return new String[]{"AI 연결·선택", ""};
             String id = selection.model(engine); if (id.isBlank()) return new String[]{dev.jun.gyeot.core.WorkBook.author(engine) + " · 모델 고르기", ""};
             TeamRoster roster = new TeamRoster(store, selection);
@@ -422,9 +461,13 @@ public final class SchoolActivity extends Activity {
     private void chooseModel(SchoolBook.Teacher t) { appModels(t); }
     private void appModels(SchoolBook.Teacher t) {
         if (t == null || model == null) return;
-        ScopedModels selection; try { selection = ScopedModels.tutor(store, t.id()); } catch (Exception e) { store.error(e.getMessage()); return; }
         Runnable changed = () -> { SchoolBook.Teacher now = book.teacher(t.id()); if (now != null) modelLabel(now); };
-        Runnable all = () -> FileExplorerModelUi.show(this, store, () -> ScopedModels.tutor(store, t.id()), t.name() + " 선생님", "선생님에게 적용", () -> !isDestroyed(), dialog -> dialog.show(), changed);
+        models(model, () -> ScopedModels.tutor(store, t.id()), t.name() + " 선생님", "선생님에게 적용", changed);
+    }
+    /** The model menu for a choice (the teacher's, or the one that sets teachers up), from its chip. */
+    private void models(View anchor, java.util.function.Supplier<ScopedModels> scope, String title, String apply, Runnable changed) {
+        ScopedModels selection; try { selection = scope.get(); } catch (Exception e) { store.error(e.getMessage()); return; }
+        Runnable all = () -> FileExplorerModelUi.show(this, store, scope, title, apply, () -> !isDestroyed(), dialog -> dialog.show(), changed);
         String engine = selection.engine();
         if (engine == null || engine.isBlank() || !store.ready(engine)) { all.run(); return; }
         TeamRoster roster = new TeamRoster(store, selection);
@@ -439,8 +482,9 @@ public final class SchoolActivity extends Activity {
             try { selection.chooseEngine(e); } catch (Exception failed) { store.error(failed.getMessage()); return; }
             if (!store.ready(e)) Toast.makeText(this, dev.jun.gyeot.core.WorkBook.author(e) + "를 설정에서 먼저 연결해 주세요.", Toast.LENGTH_LONG).show();
             changed.run();
-        }, all, null, changed).show(model);
+        }, all, null, changed).show(anchor);
     }
+
 
     // ── asking ───────────────────────────────────────────────────────────
 
@@ -491,11 +535,23 @@ public final class SchoolActivity extends Activity {
         List<SchoolBook.Line> all = book.lines(t.id());
         String system = SchoolBook.tutor(t);
         ScopedModels scope = ScopedModels.tutor(store, t.id());
-        // Groq's free tier takes about 8,000 tokens a minute, the answer included: the lesson's newest 3,000 characters there.
-        int budget = dev.jun.gyeot.core.WorkBook.GROQ.equals(scope.engine()) ? 3000 : 16000;
-        String[] by = {""};
-        String text = MyTubeClient.askScoped(store, scope, system, SchoolBook.transcript(SchoolBook.history(all, budget)), cancel, b -> by[0] = b);
-        return new String[]{text, by[0]};
+        // Groq's free tier takes about 8,000 tokens a minute, the answer included: the lesson's newest 3,000 characters there,
+        // and words only.
+        boolean groq = dev.jun.gyeot.core.WorkBook.GROQ.equals(scope.engine());
+        String transcript = SchoolBook.transcript(SchoolBook.history(all, groq ? 3000 : 16000));
+        if (groq) {
+            String[] by = {""};
+            String text = MyTubeClient.askScoped(store, scope, system, transcript, cancel, b -> by[0] = b);
+            return new String[]{text, by[0]};
+        }
+        // A teacher that reaches for tools when they help (준: "툴을 자유자재로 다루는 선생님이 필요"): Python, the connectors, 마이튜브,
+        // and visuals drawn as cards (RichBlocks.FORMAT, the same as 메인 대화).
+        String id = t.id();
+        java.util.function.BooleanSupplier stopped = () -> !id.equals(thinkingFor);
+        Runnable guard = () -> { if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException("답을 멈췄어요."); };
+        WorkTools tools = TeacherTools.build(this, store, id, stopped);
+        MainAdapters.Reply reply = MainAdapters.send(store, scope.snapshot(), dev.jun.gyeot.core.MainRequest.of(system + TeacherTools.GUIDE + dev.jun.gyeot.core.RichBlocks.FORMAT, transcript), tools, guard, cancel);
+        return new String[]{reply.text(), appParts(t)[0]};
     }
     private boolean ticketStopped() { return thinkingFor == null; }
 
@@ -503,9 +559,11 @@ public final class SchoolActivity extends Activity {
 
     /** 판서: opens the board with the lesson's last question in its field, waiting for the user to send it. */
     private void board(SchoolBook.Teacher t) {
-        // Only the question field is filled: the board is prepared when the user sends it there.
-        String draft = SchoolBook.boardDraft(t, book.lines(t.id()));
-        Intent intent = new Intent(this, BoardActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // Only the question field is filled: the board is prepared when the user sends it there (0.4.447). On a board of its own
+        // (준: "예전 전혀다른 주제의 판서 켜져있던걸로 연결되니깐 새판서를 켜야하는데 그걸켜면 수업내용으로 판서를 진행할 수도 없어"),
+        // with the lesson's latest question and the teacher's answer to it.
+        String draft = SchoolBook.boardAsk(t, book.lines(t.id()));
+        Intent intent = new Intent(this, BoardActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(BoardActivity.FRESH, true);
         if (!draft.isBlank()) intent.putExtra(BoardActivity.DRAFT, draft);
         startActivity(intent);
     }
@@ -557,44 +615,72 @@ public final class SchoolActivity extends Activity {
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2); gap.leftMargin = ui.dp(8);
         faces.addView(ui.pill("사진 지우기", 0, false, () -> { picture[0] = null; cleared[0] = true; showFace.run(); }), gap);
         sheet.body.addView(faces);
-        // AI 자동 채우기: the empty fields filled to match the ones written (all of them when nothing is written).
+        // 요청대로 세팅 (준: "나의학교에서 선생님 세팅을 요청에 따라 자동 세팅할 수 있게 해줘", "AI채우기 마음에 안 들면 다시 채우기도 안되고 그걸
+        // 채우는 모델도 한정적이야", "선택한 ai 모델로 세팅진행"): one line of what is wanted, then the model chosen here fills every
+        // field and the way of talking; pressed again it fills anew what it filled (what the user wrote stays).
+        EditText request = ui.input("어떤 선생님이 필요해요? · 예: 세상의 모든 궁금증을 친절하게 알려 주는 선생님", 2);
+        TextView requestTitle = ui.text("원하는 선생님", FOOTNOTE, 620, MUTED); requestTitle.setPadding(ui.dp(4), ui.dp(10), 0, ui.dp(6));
+        sheet.body.addView(requestTitle); sheet.body.addView(request);
+        EditText[] fields = {name, subject, level, style};
+        String[] aiText = new String[fields.length];
+        int[] method = {Math.max(0, SchoolBook.METHODS.indexOf(SchoolBook.method(t == null ? "" : t.method())))};
+        View[] methodPills = {null}; TextView methodAbout = ui.footer(SchoolBook.METHODS.get(method[0]).name() + "\n" + SchoolBook.METHODS.get(method[0]).about());
+        boolean[] methodByUser = {false};
+        TextView setupModel = ModelLine.make(this, ui, v -> models(v, () -> ScopedModels.schoolSetup(store), "선생님 세팅", "세팅에 적용",
+            () -> { if (v instanceof TextView line) ModelLine.show(line, modelParts(ScopedModels.schoolSetup(store)), "세팅에 쓰는"); }));
+        try { ModelLine.show(setupModel, modelParts(ScopedModels.schoolSetup(store)), "세팅에 쓰는"); } catch (Exception unavailable) { ModelLine.show(setupModel, new String[]{"AI 연결·선택", ""}, "세팅에 쓰는"); }
         TextView[] filling = {null};
-        filling[0] = ui.pill("AI로 빈칸 채우기", R.drawable.ic_sparkle, false, () -> {
-            EditText[] fields = {name, subject, level, style};
-            boolean any = false; for (EditText f : fields) if (f.getText().toString().isBlank()) any = true;
-            if (!any) { Toast.makeText(this, "모든 칸이 채워져 있어요. 바꾸고 싶은 칸을 비우고 다시 눌러 주세요.", Toast.LENGTH_LONG).show(); return; }
-            String asked = SchoolBook.fillInput(name.getText().toString(), subject.getText().toString(), level.getText().toString(), style.getText().toString());
-            filling[0].setEnabled(false); filling[0].setText("채우는 중…");
+        Runnable[] redrawMethod = {null};
+        filling[0] = ui.pill("AI로 세팅", R.drawable.ic_sparkle, true, () -> {
+            boolean again = false; boolean any = false; boolean[] fill = new boolean[fields.length];
+            for (int i = 0; i < fields.length; i++) {
+                String now = fields[i].getText().toString();
+                fill[i] = now.isBlank() || (aiText[i] != null && aiText[i].equals(now));
+                if (fill[i]) any = true; if (aiText[i] != null && aiText[i].equals(now)) again = true;
+            }
+            if (!any) { Toast.makeText(this, "직접 적은 칸은 그대로 둬요. 바꾸고 싶은 칸을 비우고 다시 눌러 주세요.", Toast.LENGTH_LONG).show(); return; }
+            String asked = SchoolBook.fillInput(request.getText().toString(), fill[0] ? "" : name.getText().toString(), fill[1] ? "" : subject.getText().toString(),
+                fill[2] ? "" : level.getText().toString(), fill[3] ? "" : style.getText().toString(), again);
+            filling[0].setEnabled(false); filling[0].setText("세팅하는 중…");
             work.execute(() -> {
                 String[] got = null; String why = null;
-                try { got = SchoolBook.parseFill(Chores.run(store, SchoolBook.FILL, asked, true)); }
-                catch (Exception e) { why = e.getMessage() == null ? "채우지 못했어요." : e.getMessage(); }
+                try { got = SchoolBook.parseFill(MyTubeClient.askScoped(store, ScopedModels.schoolSetup(store), SchoolBook.FILL, asked, null, null)); }
+                catch (Exception e) { why = e.getMessage() == null ? "세팅하지 못했어요." : e.getMessage(); }
                 String[] filled = got; String failed = why;
                 main.post(() -> {
                     if (destroyed || !sheet.isShowing()) return;
-                    filling[0].setEnabled(true); filling[0].setText("AI로 빈칸 채우기");
-                    if (filled == null) { Toast.makeText(this, failed, Toast.LENGTH_LONG).show(); return; }
+                    filling[0].setEnabled(true);
+                    if (filled == null) { filling[0].setText("AI로 세팅"); Toast.makeText(this, failed, Toast.LENGTH_LONG).show(); return; }
                     int put = 0;
-                    for (int i = 0; i < fields.length; i++) if (fields[i].getText().toString().isBlank() && !filled[i].isBlank()) { fields[i].setText(filled[i]); put++; }
+                    for (int i = 0; i < fields.length; i++) if (fill[i] && !filled[i].isBlank()) { fields[i].setText(filled[i]); aiText[i] = filled[i]; put++; }
+                    // The way of talking too, unless the user picked one themselves in this form.
+                    if (put > 0 && !methodByUser[0]) { method[0] = Math.max(0, SchoolBook.METHODS.indexOf(SchoolBook.method(filled[4]))); redrawMethod[0].run(); }
+                    filling[0].setText(put == 0 ? "AI로 세팅" : "다시 채우기");
                     if (put == 0) Toast.makeText(this, "AI가 채울 내용을 보내지 않았어요. 다시 눌러 주세요.", Toast.LENGTH_LONG).show();
                 });
             });
         });
-        LinearLayout fillRow = ui.row(); fillRow.setGravity(Gravity.CENTER_HORIZONTAL); fillRow.setPadding(0, ui.dp(2), 0, 0);
+        LinearLayout fillRow = ui.row(); fillRow.setGravity(Gravity.CENTER_VERTICAL); fillRow.setPadding(0, ui.dp(6), 0, 0);
         fillRow.addView(filling[0], new LinearLayout.LayoutParams(-2, -2));
+        fillRow.addView(setupModel, new LinearLayout.LayoutParams(0, -2, 1));
         sheet.body.addView(fillRow);
         for (Object[] field : new Object[][]{{"이름", name}, {"과목·분야", subject}, {"내 수준", level}, {"성격·말투·가르치는 방식", style}}) {
             TextView title = ui.text((String) field[0], FOOTNOTE, 620, MUTED); title.setPadding(ui.dp(4), ui.dp(12), 0, ui.dp(6));
             sheet.body.addView(title); sheet.body.addView((View) field[1]);
         }
         // 지도법: a preset way of teaching (기본 과외, or 목표부터 거꾸로 · 페테르손식).
-        TextView methodTitle = ui.text("지도법", FOOTNOTE, 620, MUTED); methodTitle.setPadding(ui.dp(4), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(methodTitle);
-        int[] method = {Math.max(0, SchoolBook.METHODS.indexOf(SchoolBook.method(t == null ? "" : t.method())))};
+        TextView methodTitle = ui.text("대화 방식", FOOTNOTE, 620, MUTED); methodTitle.setPadding(ui.dp(4), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(methodTitle);
         String[] methodNames = new String[SchoolBook.METHODS.size()]; for (int i = 0; i < methodNames.length; i++) { String n = SchoolBook.METHODS.get(i).name(); methodNames[i] = n.contains(" · ") ? n.substring(n.lastIndexOf(" · ") + 3) : n; }
-        TextView methodAbout = ui.footer(SchoolBook.METHODS.get(method[0]).name() + "\n" + SchoolBook.METHODS.get(method[0]).about());
-        sheet.body.addView(ui.pills(methodNames, method[0], i -> { method[0] = i; methodAbout.setText(SchoolBook.METHODS.get(i).name() + "\n" + SchoolBook.METHODS.get(i).about()); }));
+        LinearLayout methodBox = ui.column(); sheet.body.addView(methodBox);
+        redrawMethod[0] = () -> {
+            methodBox.removeAllViews();
+            methodPills[0] = ui.pills(methodNames, method[0], i -> { method[0] = i; methodByUser[0] = true; methodAbout.setText(SchoolBook.METHODS.get(i).name() + "\n" + SchoolBook.METHODS.get(i).about()); });
+            methodBox.addView(methodPills[0]);
+            methodAbout.setText(SchoolBook.METHODS.get(method[0]).name() + "\n" + SchoolBook.METHODS.get(method[0]).about());
+        };
+        redrawMethod[0].run();
         sheet.body.addView(methodAbout);
-        sheet.body.addView(ui.footer("일부만 적고 ‘AI로 빈칸 채우기’를 누르면 나머지를 어울리게 채워 줘요(Groq 우선). 선생님은 정한 성격과 말투로 1:1 과외를 해요. Groq가 연결돼 있으면 Groq(GPT OSS 120B)가 답하고, 대화창 아래 모델 이름을 눌러 다른 AI로 바꿀 수 있어요."));
+        sheet.body.addView(ui.footer("원하는 선생님을 한 줄로 적고 ‘AI로 세팅’을 누르면 고른 모델이 이름·과목·말투·대화 방식까지 채워요. 마음에 안 들면 ‘다시 채우기’, 직접 적은 칸은 그대로 둬요. 새 선생님은 세팅한 모델로 답하고, 대화창 아래 모델 이름을 눌러 바꿀 수 있어요."));
         sheet.primary.setText(t == null ? "모시기" : "저장");
         sheet.primary.setOnClickListener(v -> {
             String n = name.getText().toString().strip();
@@ -603,8 +689,8 @@ public final class SchoolActivity extends Activity {
                 SchoolBook.Teacher saved;
                 if (t == null) {
                     saved = book.add(n, subject.getText().toString(), style.getText().toString(), level.getText().toString(), "app", SchoolBook.METHODS.get(method[0]).id());
-                    // A new teacher starts on Groq when it is connected (chosen in the model menu like any AI).
-                    if (store.groq.connected()) try { ScopedModels.tutor(store, saved.id()).chooseEngine(dev.jun.gyeot.core.WorkBook.GROQ); } catch (Exception ignored) {}
+                    // A new teacher answers with the model chosen to set them up (준: "선택한 ai 모델로").
+                    try { ScopedModels.tutorFrom(store, saved.id(), ScopedModels.schoolSetup(store)); } catch (Exception ignored) {}
                 } else { SchoolBook.Teacher now = book.teacher(t.id()); saved = (now == null ? t : now).with(n, subject.getText().toString(), style.getText().toString(), level.getText().toString(), SchoolBook.METHODS.get(method[0]).id()); book.save(saved); }
                 if (picture[0] != null) book.avatar(saved.id(), picture[0]); else if (cleared[0]) book.avatar(saved.id(), null);
                 forgetFace(saved.id());

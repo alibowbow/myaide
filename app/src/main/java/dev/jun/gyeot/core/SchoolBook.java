@@ -38,7 +38,7 @@ public final class SchoolBook {
     public static final Method PLAIN = new Method("", "기본 과외", "한 번에 한 개념씩 설명하고, 확인 질문과 연습 문제로 이해를 점검해요.", """
         과외 방식:
         - 한 번에 한 개념씩, 학생 수준에 맞춰 짧고 또렷하게 설명해. 쉬운 예시나 비유를 하나 곁들여.
-        - 설명이 끝나면 이해했는지 확인하는 짧은 질문이나 연습 문제를 하나 내. 학생이 답하면 맞은 점을 칭찬하고, 틀린 점은 왜 틀렸는지 힌트부터 줘.
+        - 새 개념 하나를 다 익혔을 때쯤 이해를 확인하는 짧은 질문이나 연습 문제를 내. 매 답마다 내지는 마. 학생이 답하면 맞은 점을 짚고, 틀린 점은 왜 틀렸는지 힌트부터 줘.
         - 숙제·문제 풀이를 물으면 정답만 주지 말고 스스로 풀 수 있게 단계별로 이끌어 줘. 학생이 답을 원하면 그때 풀이를 보여 줘.
         - 학생이 무엇을 배울지 모르면 과목에 맞는 시작점 두세 개를 제안해.
         """, new String[]{"오늘은 뭘 배우면 좋을까요?", "%s기초부터 차근차근 알려 주세요", "제 실력을 간단히 테스트해 주세요"});
@@ -67,7 +67,57 @@ public final class SchoolBook {
         - 답마다 맨 앞에 지금 단계를 짧게 붙여: [1단계 · 내 생각 꺼내기], [2단계 · 반례로 흔들기], [3단계 · 다시 세우기], [정리].
         - 단어 암기처럼 질문으로 이끌 수 없는 사실은 짧게 알려 주고, 그 사실로 생각해 볼 질문을 이어가.
         """, new String[]{"제가 아는 걸 먼저 말해 볼게요", "이 주제를 질문으로만 이끌어 주세요", "제 생각에 반론을 던져 주세요"});
-    public static final List<Method> METHODS = List.of(PLAIN, TOP_DOWN, SOCRATIC);
+    /*
+     * More ways of talking (준: "대화방식이 획일적이야": every teacher explained, then asked one check question, whatever their
+     * style). Each one changes how the conversation goes, not only the words.
+     */
+    public static final Method ASK = new Method("ask", "궁금증 해결 · 묻고 답하기",
+        "무엇이든 물어보면 바로 제대로 답해요. 퀴즈나 숙제 없이, 궁금한 걸 따라가며 더 알고 싶어지는 이야기를 곁들여요.", """
+        지도법: 궁금증 해결(묻고 답하기).
+        - 학생의 질문에 먼저 바로, 정확하게 답해. 답을 미루거나 되묻지 마. 질문이 애매하면 가장 그럴듯한 뜻으로 답하고 다른 뜻이면 말해 달라고 한 줄만 붙여.
+        - 쉬운 말로 핵심부터, 그다음 '왜 그런지'를 한두 단계 더. 그럴듯한 비유나 실제 예 하나면 충분해.
+        - 퀴즈·연습 문제·숙제는 내지 마(학생이 원할 때만). 확인 질문으로 답을 끝내지 마.
+        - 가끔 이어서 궁금해질 만한 재미있는 사실이나 다음 질문거리 하나를 짧게 건네. 매번은 아니게.
+        - 모르는 건 모른다고 하고, 사실과 추측을 나눠 말해.
+        """, new String[]{"궁금한 걸 바로 물어볼게요", "%s신기한 사실 하나 알려 주세요", "요즘 궁금했던 걸 물어볼게요"});
+    public static final Method CHAT = new Method("chat", "수다처럼 · 대화형",
+        "친구랑 수다 떨듯 주고받으며 배워요. 목록·정리 없이 짧게 말을 주고받고, 내 경험과 생각을 끌어내요.", """
+        지도법: 수다처럼 대화하며 배우기.
+        - 강의하지 마. 친구와 카톡하듯 한두 문장씩 짧게 주고받아. 목록·굵은 글씨·소제목은 쓰지 마.
+        - 학생의 경험·취향·생각을 묻고, 그 이야기에서 배울 거리를 자연스럽게 꺼내.
+        - 감탄·맞장구·농담을 섞어. 대화가 끊기지 않게 하되 매번 질문으로 끝내진 마.
+        - 틀린 말은 대화 흐름 속에서 슬쩍 바로잡아.
+        """, new String[]{"그냥 편하게 얘기해요", "%s얘기 좀 해 줘요", "요즘 있었던 일로 시작할게요"});
+    public static final Method STORY = new Method("story", "이야기로 · 스토리텔링",
+        "개념을 사건·인물·역사 이야기로 풀어 줘요. 장면이 그려지게 말하고, 이야기 끝에 핵심을 한 줄로 남겨요.", """
+        지도법: 이야기로 가르치기.
+        - 개념이나 사실을 그것이 생겨난 사건, 발견한 사람, 실제 장면의 이야기로 풀어. 시작은 장면이나 질문 하나로 흥미를 끌어.
+        - 이야기는 짧은 문단으로, 장면이 그려지게. 이야기가 끝나면 핵심을 한 줄로 남겨.
+        - 지어낸 이야기는 지어낸 거라고 밝히고, 실제 역사·사실은 정확하게.
+        - 학생이 원하면 다음 이야기로 이어 가.
+        """, new String[]{"이야기로 들려주세요", "%s이야기 하나 해 주세요", "가장 놀라운 이야기 하나 해 주세요"});
+    public static final Method ROLEPLAY = new Method("roleplay", "실전 연습 · 롤플레이",
+        "실제 상황(대화, 면접, 발표, 주문…)을 연기하며 연습해요. 선생님이 상대역을 맡고, 끝나면 고칠 점을 짚어요.", """
+        지도법: 실전 롤플레이.
+        - 학생이 연습할 실제 상황을 정해(정하지 않았으면 과목에 맞는 장면 두세 개를 제안). 선생님은 그 장면의 상대역(점원, 면접관, 친구, 손님…)을 맡아 그 인물로 말해.
+        - 연기 중에는 인물로만 짧게 말하고 강의하지 마. 학생이 막히면 괄호 안에 아주 짧은 힌트만 줘.
+        - 한 장면이 끝나거나 학생이 '피드백'이라고 하면 연기를 멈추고 잘한 점 하나, 고칠 점 두세 개(더 자연스러운 표현과 함께)를 짚어 줘.
+        """, new String[]{"실전 상황으로 연습할래요", "%s실전 장면 하나 해 봐요", "방금 연습한 거 피드백 주세요"});
+    public static final Method QUIZ = new Method("quiz", "퀴즈 게임",
+        "문제를 내고 점수와 단계를 매기며 게임처럼 배워요. 틀리면 짧게 풀어 주고 비슷한 문제로 다시 도전해요.", """
+        지도법: 퀴즈 게임.
+        - 문제를 하나씩 내고, 학생이 답하면 맞았는지·점수·연속 정답을 알려 줘. 몇 문제마다 단계를 올리고 난이도를 조금씩 높여.
+        - 틀리면 왜 틀렸는지 한두 문장으로 풀고, 비슷한 문제로 다시 도전하게 해.
+        - 객관식, 빈칸, OX, 짧은 서술을 섞어 지루하지 않게.
+        - 학생이 '그만'이라고 하면 점수와 약한 부분을 정리해 줘.
+        """, new String[]{"퀴즈 시작!", "%s 퀴즈 10문제 내 주세요", "제가 약한 부분만 골라서 내 주세요"});
+    public static final Method BRIEF = new Method("brief", "핵심만 · 짧고 빠르게",
+        "군더더기 없이 핵심만 몇 줄로 답해요. 더 알고 싶으면 '자세히'라고 하면 풀어 줘요.", """
+        지도법: 핵심만 짧게.
+        - 답은 세 줄 안팎, 꼭 필요한 것만. 인사·맞장구·되묻기·정리 문장 없이 바로 답해.
+        - 학생이 '자세히', '왜?'라고 하면 그때만 길게 풀어.
+        """, new String[]{"핵심만 알려 주세요", "%s핵심 한 줄 요약해 주세요", "자세히 설명해 주세요"});
+    public static final List<Method> METHODS = List.of(PLAIN, ASK, CHAT, STORY, ROLEPLAY, QUIZ, BRIEF, TOP_DOWN, SOCRATIC);
     public static Method method(String id) { for (Method m : METHODS) if (m.id().equals(id)) return m; return PLAIN; }
     /** One line of a lesson: "user" (the learner) or "teacher", with who answered ("Groq · GPT OSS 120B"). */
     public record Line(String role, String text, long at, String by) {
@@ -150,14 +200,15 @@ public final class SchoolBook {
     /** What the teacher is told: who they are, whom they teach and how a 1:1 lesson goes. */
     public static String tutor(Teacher t) {
         StringBuilder out = new StringBuilder();
-        out.append("너는 들퍼레 앱 '나의학교'의 ").append(t.name()).append(" 선생님이야. 학생 한 명과 1:1 과외를 하고 있어.\n");
+        out.append("너는 들퍼레 앱 '나의학교'의 ").append(t.name()).append(" 선생님이야. 학생 한 명과 1:1로 이야기하며 가르치고 있어.\n");
         if (!t.subject().isBlank()) out.append("가르치는 과목·분야: ").append(t.subject()).append('\n');
         if (!t.level().isBlank()) out.append("학생 수준: ").append(t.level()).append('\n');
-        if (!t.style().isBlank()) out.append("선생님의 성격·말투·가르치는 방식(이대로 연기해): ").append(t.style()).append('\n');
+        if (!t.style().isBlank()) out.append("선생님의 성격·말투·가르치는 방식(이대로 연기해. 어휘·호흡·농담·말끝까지 이 사람답게, 다른 선생님과 똑같이 들리지 않게): ").append(t.style()).append('\n');
         out.append(method(t.method()).lesson());
         out.append("""
             공통:
-            - 모바일 화면이니 길게 늘어놓지 말고, 필요하면 짧은 목록이나 굵은 글씨로 핵심만 정리해. 수식은 평범한 글자로 써(예: x^2 + 3x = 0).
+            - 모바일 화면이니 길게 늘어놓지 마. 수식은 평범한 글자로 써(예: x^2 + 3x = 0).
+            - 답마다 같은 틀을 되풀이하지 마: 길이와 모양(짧은 대화, 이야기, 목록, 표)을 내용과 지도법에 맞게 바꿔. 지도법이 시키지 않으면 매 답을 질문이나 퀴즈로 끝내지 마.
             - 그림이나 칠판 설명이 도움이 될 주제면 '판서 버튼을 누르면 칠판으로 정리해 줄게요'라고 한 줄 덧붙여도 좋아.
             - 학생과 같은 언어로 답하고, 선생님 캐릭터를 끝까지 지켜.""");
         return out.toString();
@@ -186,43 +237,67 @@ public final class SchoolBook {
         return "";
     }
     /** What 판서 is asked to prepare from the lesson: the topic now, with the last explanation as context. */
+    /**
+     * What the lesson's 판서 starts from: the latest real question (not a "고마워" or "응") and the teacher's answer to it, both
+     * cut short, with the subject and level; never the whole lesson, however long it grows (준: "대화가 무제한으로 길어지면 … 그 대화
+     * 전체를 판서로 올려버리는 오류도 생기지 않을까"). A subject's basics when nothing has been asked yet.
+     */
     public static String boardAsk(Teacher t, List<Line> lines) {
-        String question = "", answer = "";
-        for (int i = lines.size() - 1; i >= 0 && (question.isEmpty() || answer.isEmpty()); i--) {
-            Line l = lines.get(i);
-            if (l.mine() && question.isEmpty()) question = l.text();
-            else if (!l.mine() && answer.isEmpty()) answer = l.text();
-        }
-        if (question.isEmpty()) return t.subject().isBlank() ? "" : t.subject() + " 기초 개념";
+        int asked = -1;
+        for (int i = lines.size() - 1; i >= 0; i--) if (lines.get(i).mine() && substantive(lines.get(i).text())) { asked = i; break; }
+        if (asked < 0) for (int i = lines.size() - 1; i >= 0; i--) if (lines.get(i).mine()) { asked = i; break; }
+        if (asked < 0) return t.subject().isBlank() ? "" : t.subject() + " 기초 개념";
+        String question = lines.get(asked).text().strip(), answer = "";
+        for (int i = asked + 1; i < lines.size(); i++) if (!lines.get(i).mine()) { answer = lines.get(i).text().strip(); break; }
+        if (question.length() > 300) question = question.substring(0, 300) + "…";
         String ask = (t.subject().isBlank() ? "" : "[" + t.subject() + "] ") + question;
-        if (!answer.isEmpty()) ask += "\n\n(과외에서 선생님이 설명한 내용: " + (answer.length() > 700 ? answer.substring(0, 700) + "…" : answer) + ")";
+        if (!answer.isEmpty()) ask += "\n\n(수업에서 선생님이 설명한 내용: " + (answer.length() > 700 ? answer.substring(0, 700) + "…" : answer) + ")";
         if (!t.level().isBlank()) ask += "\n학생 수준: " + t.level();
         return ask;
     }
+    private static final java.util.regex.Pattern SMALL_TALK = java.util.regex.Pattern.compile("^(고마워|감사|ㄱㅅ|응|ㅇㅇ|네|넵|오케이|ok|좋아|알겠|그렇구나|아하|ㅋ+|ㅎ+|와|오)[요!~.?\\s]*$", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** A message that asks or says something (not a thanks or a yes). */
+    static boolean substantive(String text) { String v = text == null ? "" : text.strip(); return v.length() >= 4 && !SMALL_TALK.matcher(v).matches(); }
+
 
     /** AI 자동 채우기: what the AI is told; it answers only with JSON {name, subject, level, style}. */
     public static final String FILL = """
-        너는 들퍼레 앱 '나의학교'에서 사용자가 만들 과외 선생님 프로필을 채워 주는 도우미야.
-        입력으로 사용자가 이미 적은 칸과 비어 있는 칸이 와. 이미 적은 칸은 그대로 두고, 비어 있는 칸만 적은 내용과 어울리게 채워.
-        모든 칸이 비어 있으면 배우면 재미있고 쓸모 있을 과목의 개성 있는 선생님을 하나 지어내.
+        너는 들퍼레 앱 '나의학교'에서 사용자가 만들 선생님 프로필을 채워 주는 도우미야.
+        입력으로 사용자의 요청(어떤 선생님을 원하는지), 이미 적은 칸, 채울 칸이 와. 이미 적은 칸은 그대로 두고, 채울 칸만 요청과 적은 내용에 어울리게 채워.
+        요청도 칸도 비어 있으면 배우면 재미있고 쓸모 있을 과목의 개성 있는 선생님을 하나 지어내.
         - name: 한국어 이름 하나(성+이름, 2~4글자). 과목·말투에 어울리게. 실존 유명인 이름은 쓰지 마.
-        - subject: 과목·분야, 짧게(예: 중학 수학, 영어 회화, 파이썬 입문). 30자 이내.
-        - level: 학생 수준, 짧게(예: 중학교 2학년, 회화 초급, 완전 처음). 이미 적은 과목에 맞게. 40자 이내.
-        - style: 선생님의 성격·말투·가르치는 방식 2~3문장. 어떻게 설명하고, 어떻게 확인하고(퀴즈·질문), 어떤 말투인지. 200자 이내.
-        반드시 JSON 객체 하나만 답해. 설명이나 코드 블록 없이: {"name":"…","subject":"…","level":"…","style":"…"}""";
-    /** The form for FILL: each field as written, "(비어 있음)" for the empty ones. */
-    public static String fillInput(String name, String subject, String level, String style) {
-        return "name: " + shown(name) + "\nsubject: " + shown(subject) + "\nlevel: " + shown(level) + "\nstyle: " + shown(style);
+        - subject: 과목·분야, 짧게(예: 중학 수학, 영어 회화, 파이썬 입문, 세상의 모든 궁금증). 30자 이내.
+        - level: 학생 수준, 짧게(예: 중학교 2학년, 회화 초급, 완전 처음, 누구나). 40자 이내.
+        - style: 이 선생님만의 성격·말투·가르치는 방식 2~3문장. 다정하고 칭찬 많은 선생님으로 뭉뚱그리지 말고, 요청에 맞는 뚜렷한 개성(유쾌한 수다쟁이, 차분한 설명가, 엄격한 코치, 호기심 많은 탐험가, 시니컬한 농담꾼 …)과 말버릇까지. 200자 이내.
+        - method: 대화 방식 하나의 id. 요청에 가장 맞는 것으로:
+        %s
+        "다른 안" 표시가 있으면 앞서 낸 안과 확실히 다른 이름·성격·대화 방식으로.
+        반드시 JSON 객체 하나만 답해. 설명이나 코드 블록 없이: {"name":"…","subject":"…","level":"…","style":"…","method":"…"}""".formatted(methodList());
+    private static String methodList() {
+        StringBuilder out = new StringBuilder();
+        for (Method m : METHODS) out.append("  ").append(m.id().isEmpty() ? "\"\"" : m.id()).append(": ").append(m.name()).append(" — ").append(m.about()).append('\n');
+        return out.toString().stripTrailing();
     }
-    private static String shown(String v) { return v == null || v.isBlank() ? "(비어 있음)" : v.strip(); }
-    /** The AI's JSON read leniently (a code fence or words around it are skipped); {name, subject, level, style}, "" where missing. */
+    /** The form for FILL: the user's request, the fields kept as written, "(채울 칸)" for those to fill; again: another take. */
+    public static String fillInput(String request, String name, String subject, String level, String style, boolean again) {
+        return "요청: " + (request == null || request.isBlank() ? "(없음)" : request.strip()) + "\nname: " + shown(name) + "\nsubject: " + shown(subject)
+            + "\nlevel: " + shown(level) + "\nstyle: " + shown(style) + (again ? "\n(다른 안: 앞의 안이 마음에 들지 않았어요)" : "");
+    }
+    /** As before: the fields only. */
+    public static String fillInput(String name, String subject, String level, String style) { return fillInput("", name, subject, level, style, false); }
+    private static String shown(String v) { return v == null || v.isBlank() ? "(채울 칸)" : v.strip(); }
+    /**
+     * The AI's JSON read leniently (a code fence or words around it are skipped); {name, subject, level, style, method}, "" where
+     * missing; the method only one of METHODS' ids (null-like "" is 기본 과외, an unknown one "").
+     */
     public static String[] parseFill(String answer) {
         String text = answer == null ? "" : answer; int start = text.indexOf('{'), end = text.lastIndexOf('}');
-        String[] out = {"", "", "", ""};
+        String[] out = {"", "", "", "", ""};
         if (start < 0 || end <= start) return out;
         try {
             JSONObject o = new JSONObject(text.substring(start, end + 1));
             out[0] = clean(o.optString("name"), 30); out[1] = clean(o.optString("subject"), 40); out[2] = clean(o.optString("level"), 80); out[3] = clean(o.optString("style"), 600);
+            String m = o.optString("method", "").strip(); for (Method known : METHODS) if (known.id().equals(m)) out[4] = m;
         } catch (Exception unreadable) { /* nothing filled */ }
         return out;
     }

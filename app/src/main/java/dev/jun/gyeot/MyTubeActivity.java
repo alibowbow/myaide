@@ -46,6 +46,17 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     /** A feed a voice request asked to play (its name, or news / music), taken when the screen shows. */
     static volatile String requested;
     static void ask(String feedOrKind) { requested = feedOrKind == null || feedOrKind.isBlank() ? null : feedOrKind.strip(); }
+    /** Words to search YouTube for, the first video then played (a 나의학교 teacher's mytube_play). */
+    static volatile String searchAndPlay;
+    /** 나의학교's teacher (TeacherTools): 마이튜브 brought up, YouTube searched for the words and the first video played. */
+    static void play(android.content.Context c, String words) {
+        if (words == null || words.isBlank()) return;
+        searchAndPlay = words.strip();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try { c.startActivity(new Intent(c, MyTubeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); }
+            catch (RuntimeException none) { searchAndPlay = null; }
+        });
+    }
     /** The 마이튜브 screen in front, for 음성 대화's functions (VoiceTargets.mytube); null when none. */
     private static java.lang.ref.WeakReference<MyTubeActivity> front = new java.lang.ref.WeakReference<>(null);
     static MyTubeActivity front() { MyTubeActivity a = front.get(); return a == null || a.isDestroyed() ? null : a; }
@@ -1283,6 +1294,8 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
 
     /** A voice request named a feed (or news / music): it shows, and plays (choosing first when it has nothing yet). */
     private void takeRequest() {
+        String words = searchAndPlay; searchAndPlay = null;
+        if (words != null) { search(words, true, null); return; }
         String wanted = requested; requested = null;
         if (wanted == null) { refreshIfStale(); return; }
         MyTube.Feed match = null; String w = wanted.toLowerCase(java.util.Locale.ROOT);
