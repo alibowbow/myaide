@@ -51,6 +51,8 @@ final class MainChatEngine implements AutoCloseable {
         default WorkTools projects(JSONObject selection,boolean wanted,java.util.function.Supplier<String> words){return null;}
         /** 나의학교 (making and changing teachers) when the words are about it; null for a provider that takes only text. */
         default WorkTools school(JSONObject selection,boolean wanted){return null;}
+        /** 빠른 설정 (quick_setting: dark mode and the others switched on the phone) when the words ask to switch one; null for a provider that takes only text. */
+        default WorkTools quick(boolean wanted){return null;}
         /** python_run when wanted and Python is ready on this phone; null for a provider that takes only text. */
         default WorkTools python(JSONObject selection,boolean wanted,java.util.function.BooleanSupplier stopped){return null;}
         /** The reply with those tools; a provider without tools answers as reply() does. */
@@ -148,6 +150,7 @@ final class MainChatEngine implements AutoCloseable {
         @Override public WorkTools pages(JSONObject selection,boolean wanted,java.util.function.Supplier<String> words){return wanted?new PageWorkTools(PageStore.book(context),dev.jun.gyeot.core.PageBook.CHAT,AppStore.modelLabel(model(selection)),words,"main"):null;}
         @Override public WorkTools projects(JSONObject selection,boolean wanted,java.util.function.Supplier<String> words){return wanted?new ProjectWorkTools(context,words,"main"):null;}
         @Override public WorkTools school(JSONObject selection,boolean wanted){return wanted?new SchoolWorkTools(context):null;}
+        @Override public WorkTools quick(boolean wanted){return wanted?new QuickWorkTools(context):null;}
         @Override public WorkTools python(JSONObject selection,boolean wanted,java.util.function.BooleanSupplier stopped){return wanted?PythonWorkTools.offered(context,"main",stopped):null;}
         @Override public MainAdapters.Reply reply(JSONObject selection,MainRequest request,WorkTools tools,Runnable guard,AtomicReference<Runnable> cancel)throws Exception{return MainAdapters.send(app,selection,request,tools,guard,cancel);}
         @Override public Set<MainRequest.Option> carries(String engine){return MainRequest.supported(engine);}
@@ -455,6 +458,8 @@ final class MainChatEngine implements AutoCloseable {
         WorkTools projects=provider.projects(selection,connected!=null||dev.jun.gyeot.core.ProjectTools.wanted(pageWords(turn,question)),()->question);
         // 나의학교 (준: "나의학교에 … 선생님 세팅해줘" only searched for a project): its teachers made and changed by this reply's model.
         WorkTools school=provider.school(selection,SchoolWorkTools.wanted(pageWords(turn,question)));
+        // 빠른 설정 (준: "휴대폰 다크모드로 바꾸는게 안돼"): "다크 모드로 바꿔 줘" switched on the phone, not answered with where the setting is.
+        WorkTools quick=provider.quick(dev.jun.gyeot.core.QuickToggles.asks(question));
         // Python on this phone (once 연구실's 계산 환경 is ready): offered beside other tools, or when the words ask for numbers or a chart.
         // Numbers: the provider's own code execution where its client has one (Claude, Gemini, Grok: faster, more packages);
         // Python on this phone (once 연구실's 계산 환경 is ready) for the other engines, and for a chart the user should see.
@@ -473,8 +478,8 @@ final class MainChatEngine implements AutoCloseable {
         // now ("계정 전환으로 바꿀 수 없나?") does not turn the upload asked for a few messages ago into a read-only task.
         String browsingWords=userWords(turn,question,12);
         MainBrowsing browsing=browserWork?new MainBrowsing(context,app,turn.run(),browsingWords,browsingWords,()->{try{guard.run();return false;}catch(RuntimeException stopped){return true;}},deltas::status):null;
-        WorkTools tools=counted(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),school),python),browsing==null?null:browsing.tools()),ran);
-        String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"")+(school!=null?SCHOOL_TOOLS:"");
+        WorkTools tools=counted(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),school),quick),python),browsing==null?null:browsing.tools()),ran);
+        String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"")+(school!=null?SCHOOL_TOOLS:"")+(quick!=null?QuickWorkTools.INSTRUCTIONS:"");
         boolean summary=memory&&app.settings.getBoolean("mainSummaryOn",true);int budget=budget(app,selection,instructions);
         // The notes related to this question first, within 2% of the window; the chosen ones are marked used.
         String longTerm=memory?app.recallMemory(query,Memory.budget(budget)):"";

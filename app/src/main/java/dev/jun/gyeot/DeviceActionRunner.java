@@ -203,32 +203,60 @@ final class DeviceActionRunner {
             label -> store.phoneLog("  · 네이버 지도 ‘" + label + "’ 눌렀어요"),
             why -> store.phoneLog("  · 네이버 지도 ‘안내 시작’ 못 누름: " + why)));
     }
+    /** How long a caller off the main thread waits for a quick setting's checked result (QuickSwitch always ends well before). */
+    static final long QUICK_WAIT_MS = 30_000;
     /**
-     * A quick setting switched (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게"; 퍼레 and the voice
-     * assistant alike): from the phone's quick panel with 들퍼레 폰 조작 (PhoneService.quickToggle, after this returns; a tile
-     * not found is said in a toast and the phone log); without it, its settings screen opened and the way to have it done said.
-     * who names the asker in the phone log ("퍼레 · ").
+     * A quick setting switched (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게", "휴대폰 다크모드로
+     * 바꾸는게 안돼"; 퍼레 and the voice assistant alike), answered with the checked result: off the main thread it waits for it
+     * (the brains' threads), on the main thread it is started and said as being done. Before, "켤게요" came back at once,
+     * ok, and a tile not found was only a toast. who names the asker in the phone log ("퍼레 · ").
      */
     static JSONObject quick(Context context, DeviceActions.Action action, boolean overlayVisible, String who) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { quick(context, action, overlayVisible, who, result -> {}); return DeviceActions.quickStarted(action); }
+        java.util.concurrent.CompletableFuture<JSONObject> result = new java.util.concurrent.CompletableFuture<>();
+        quick(context, action, overlayVisible, who, result::complete);
+        try { return result.get(QUICK_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException slow) { return DeviceActions.quickStarted(action); }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return DeviceActions.quickStarted(action); }
+    }
+    /**
+     * The same, answered once on the main thread (the voice assistant answers its call then, as with media): from the phone's
+     * quick panel with 들퍼레 폰 조작 (PhoneService.quickToggle → QuickSwitch; dark mode with no tile from 디스플레이 settings);
+     * without it, its settings screen opened and the way to have it done said. Another toggle the panel could not switch
+     * opens its settings screen too. The phone log says what came of it.
+     */
+    static void quick(Context context, DeviceActions.Action action, boolean overlayVisible, String who, java.util.function.Consumer<JSONObject> answer) {
         dev.jun.gyeot.core.QuickToggles.Toggle toggle = DeviceActions.toggle(action);
         Boolean on = DeviceActions.wantedOn(action);
-        String name = toggle.name(), object = dev.jun.gyeot.core.Brand.josa(name, "을", "를");
         AppStore store = context.getApplicationContext() instanceof GyeotApp app ? app.store() : null;
-        if (!PhoneService.connected()) {
-            boolean opened = false;
-            try { opened = run(context, DeviceActions.parse(DeviceActions.SETTINGS, dev.jun.gyeot.core.Jsons.obj("panel", DeviceActions.panelFor(toggle)), "", java.time.ZonedDateTime.now()), overlayVisible).optBoolean("ok"); }
-            catch (RuntimeException none) { /* said below */ }
-            return dev.jun.gyeot.core.Jsons.obj("ok", false, "tool", action.tool, "outcome", "settings", "error", "phone_control_off",
-                "say", "접근성의 ‘" + Brand.NAME + " 폰 조작’을 켜 두면 " + object + " 바로 바꿔 줄 수 있어요." + (opened ? " 지금은 설정 화면을 열었어요." : ""));
-        }
-        Context shown = context.getApplicationContext();
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> PhoneService.quickToggle(toggle, on, after -> {
-            if (after == null) {
-                if (store != null) store.phoneLog("  · " + who + "빠른 설정에서 ‘" + name + "’" + object.substring(name.length()) + " 찾지 못했어요");
-                android.widget.Toast.makeText(shown, "빠른 설정에서 ‘" + name + "’" + object.substring(name.length()) + " 찾지 못했어요. 빠른 설정 편집에서 그 타일을 넣어 주세요.", android.widget.Toast.LENGTH_LONG).show();
-            } else if (store != null) store.phoneLog("  · " + who + name + (after ? " 켰어요" : " 껐어요"));
-        }));
-        return DeviceActions.result(action, null, "accessibility");
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        main.post(() -> {
+            if (!PhoneService.connected()) {
+                boolean opened = openPanel(context, toggle, overlayVisible);
+                // Off in accessibility, or on there while Android has not connected it (after an update): which, in plain words.
+                String why = PhoneService.diagnosis(context, true);
+                if (why.isEmpty()) why = "접근성의 ‘" + Brand.NAME + " 폰 조작’이 연결되어 있지 않아요.";
+                dev.jun.gyeot.core.QuickToggles.Done off = dev.jun.gyeot.core.QuickToggles.Done.failed(why + (opened ? " " + ("dark".equals(toggle.id()) ? "디스플레이" : toggle.name()) + " 설정 화면은 열어 뒀어요." : ""), "", dev.jun.gyeot.core.QuickToggles.FIX_ACCESSIBILITY);
+                if (store != null) store.phoneLog("  · " + who + toggle.name() + " 못 바꿈: " + why);
+                answer.accept(DeviceActions.quickResult(action, off));
+                return;
+            }
+            PhoneService.quickToggle(toggle, on, d -> {
+                dev.jun.gyeot.core.QuickToggles.Done told = d;
+                // The panel could not switch it and it has no screen of its own to pick in here: its settings screen, for the user.
+                if (!d.ok() && !"dark".equals(toggle.id()) && d.fix().isEmpty() && openPanel(context, toggle, overlayVisible))
+                    told = new dev.jun.gyeot.core.QuickToggles.Done(false, d.state(), d.route(), d.why() + ". " + toggle.name() + " 설정 화면은 열어 뒀어요", d.seen(), d.fix());
+                if (store != null) store.phoneLog("  · " + who + (told.ok() ? dev.jun.gyeot.core.QuickToggles.said(toggle, on, told, false) : toggle.name() + " 못 바꿈: " + told.why()));
+                answer.accept(DeviceActions.quickResult(action, told));
+            });
+        });
+    }
+    /** The toggle's own settings screen opened for the user (DeviceActions.panelFor); whether it opened (a tap-to-open notification is not). */
+    private static boolean openPanel(Context context, dev.jun.gyeot.core.QuickToggles.Toggle toggle, boolean overlayVisible) {
+        try {
+            JSONObject r = run(context, DeviceActions.parse(DeviceActions.SETTINGS, dev.jun.gyeot.core.Jsons.obj("panel", DeviceActions.panelFor(toggle)), "", java.time.ZonedDateTime.now()), overlayVisible);
+            return r.optBoolean("ok") && started(r.optString("route"));
+        } catch (RuntimeException none) { return false; }
     }
     private static JSONObject torch(Context context, DeviceActions.Action action) {
         CameraManager cameras = context.getSystemService(CameraManager.class);

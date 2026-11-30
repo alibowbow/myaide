@@ -299,6 +299,25 @@ public final class DeviceActions {
         if (action.confirmRequested) put(value, "confirmation_heard", action.confirmationHeard);
         return value;
     }
+    /**
+     * A QUICK action's checked result (QuickToggles.Done, 준: "휴대폰 다크모드로 바꾸는게 안돼"): ok only when the phone was seen
+     * as asked (before, "다크 모드를 켤게요." came back at once, ok, before anything was tried); say in the assistant's words,
+     * casual in 퍼레's; on failure the reason (error) and the one tap forward (fix: accessibility, display).
+     */
+    public static JSONObject quickResult(Action action, QuickToggles.Done d) {
+        QuickToggles.Toggle t = toggle(action); Boolean wanted = wantedOn(action);
+        JSONObject value = obj("ok", d.ok(), "tool", QUICK, "outcome", d.ok() ? d.route() : "failed", "readback", action.readback,
+            "say", QuickToggles.said(t, wanted, d, false), "casual", QuickToggles.said(t, wanted, d, true));
+        if (d.state() != null) put(value, "state", d.state() ? "on" : "off");
+        if (!d.ok()) { put(value, "error", d.why()); if (!d.fix().isEmpty()) put(value, "fix", d.fix()); }
+        return value;
+    }
+    /** A QUICK action started where it cannot be waited for (the main thread): said as being done, not as done. */
+    public static JSONObject quickStarted(Action action) {
+        String name = toggle(action).name();
+        return obj("ok", true, "tool", QUICK, "outcome", "started", "readback", action.readback,
+            "say", "‘" + name + "’" + Brand.josa(name, "을", "를").substring(name.length()) + " 바꾸는 중이에요. 결과는 폰 기록에 남겨요.", "casual", name + " 바꾸는 중이야.");
+    }
     /** No yes heard yet, so nothing was sent: the say sentence is the app's read-back, as the question to ask. */
     public static JSONObject ask(Action action) {
         String question = ALARM.equals(action.tool) ? action.readback + "에 알람을 맞출까요?" : action.readback + " 타이머를 시작할까요?";

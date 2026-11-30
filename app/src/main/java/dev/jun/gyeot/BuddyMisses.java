@@ -20,7 +20,7 @@ final class BuddyMisses {
     private static final String PREFS = "buddyTalk", KEY = "misses";
     static final int MOST = 30;
     /**
-     * fix: "overlay", "writeSettings", "place:<words>", "store:<app>", "contacts", "accessibility", "memory", "daylog", "settings:<page>", or "" for none.
+     * fix: "overlay", "writeSettings", "place:<words>", "store:<app>", "contacts", "accessibility", "display", "memory", "daylog", "settings:<page>", or "" for none.
      * kind: what went wrong (FAIL: it could not; NOT_SHOWN: the app it opened did not come up; NOT_PLAYING: the music app
      * it asked did not play; PROMISED: words said it would and no tool came; CORRECTED: the user said it was the wrong thing).
      */
@@ -58,6 +58,7 @@ final class BuddyMisses {
         if (fix.startsWith("store:")) return "앱 찾기";
         if (fix.equals("contacts")) return "연락처 허용";
         if (fix.equals("accessibility")) return "폰 조작 켜기";
+        if (fix.equals("display")) return "디스플레이 설정";
         if (fix.equals("memory")) return "퍼레의 기억 열기";
         if (fix.equals("daylog")) return "하루 기록 켜기";
         if (fix.startsWith("settings:")) return "설정 열기";
@@ -76,6 +77,8 @@ final class BuddyMisses {
         if (fix.startsWith("store:")) return new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(fix.substring(6))));
         if (fix.equals("contacts")) return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
         if (fix.equals("accessibility")) return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        // 빠른 설정 다크 모드 not switched (QuickSwitch): the screen with 라이트 | 다크 at its top.
+        if (fix.equals("display")) return new Intent(Settings.ACTION_DISPLAY_SETTINGS);
         // 퍼레의 기억 (opened after the fingerprint): where memories are wiped all at once or picked one by one.
         if (fix.equals("memory")) return new Intent(c, DecorActivity.class).putExtra(DecorActivity.MEMORY, true);
         // 하루 기록 turned off: its row's sheet, where it is turned on again.

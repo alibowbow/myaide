@@ -4224,6 +4224,13 @@ public final class AssistantService extends Service {
                 Object playFor = handOff != null ? handOff : (Object) browserVoiceInput;
                 dev.jun.gyeot.core.PlayRequest play = phoneRun == null && !playFor.equals(playedFor) ? dev.jun.gyeot.core.PlayRequest.fromTask(args, said) : null;
                 if (play != null) { playedFor = playFor; store.phoneLog("  · 노래·영상 틀기라 폰 작업 대신 바로 틀어요"); playMedia(session, id, name, play); continue; }
+                // A phone task that is plainly a quick setting ("다크 모드로 바꿔 줘") is switched in one go (quick_setting), never tapped through.
+                dev.jun.gyeot.core.LocalAnswers.Answer quick = phoneRun == null ? dev.jun.gyeot.core.LocalAnswers.of(said.isBlank() ? args.optString("request") : said, ZonedDateTime.now(), null) : null;
+                if (quick != null && "phone_setting".equals(quick.rule()) && quick.act() != null) {
+                    store.phoneLog("  · 빠른 설정이라 폰 작업 대신 바로 바꿔요");
+                    quickSetting(session, id, name, obj("setting", quick.act().optString("setting"), "on", quick.act().optBoolean("on")));
+                    continue;
+                }
                 if (!PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider) && !voiceOptions.phoneDecisions) session.tool(id, name, obj("ok", false, "error", "폰 조작 담당이 Gemini로 설정되어 있어요."));
                 // The task runs the user's own words. With the input closed or no words in yet they may be the previous
                 // request's (Live often sends the call before the transcript), and running those again would send twice: it
@@ -4579,6 +4586,7 @@ public final class AssistantService extends Service {
     private void runDeviceAction(LiveVoiceSession session, String id, String name, JSONObject args, String handed) {
         if (DeviceActions.NAVIGATE.equals(name) && NaverPlacesClient.connected(store)) { navigateToPlace(session, id, args); return; }
         if (DeviceActions.MEDIA.equals(name)) { mediaCommand(session, id, args); return; }
+        if (DeviceActions.QUICK.equals(name)) { quickSetting(session, id, name, args); return; }
         JSONObject result;
         // Only the current input's words can confirm: an earlier yes, with no transcript yet for these words, never does. A
         // call made for a hand-off is confirmed by that hand-off's words.
@@ -4588,6 +4596,26 @@ public final class AssistantService extends Service {
             result = DeviceActionRunner.run(this, action, bubble != null && bubble.visible());
         } catch (IllegalArgumentException invalid) { result = obj("ok", false, "tool", name, "outcome", "invalid", "error", invalid.getMessage()); }
         touch(); session.tool(id, name, result);
+    }
+    /**
+     * quick_setting (준: "휴대폰 다크모드로 바꾸는게 안돼"): switched from the quick panel (DeviceActionRunner.quick → QuickSwitch)
+     * and answered once with what the phone shows afterwards, not "켤게요" before anything was tried: the voice said it was
+     * done while the tile was never found. name: the call's own (quick_setting, or a phone_task that is plainly one).
+     */
+    private void quickSetting(LiveVoiceSession session, String id, String name, JSONObject args) {
+        DeviceActions.Action action;
+        try { action = DeviceActions.parse(DeviceActions.QUICK, args, "", ZonedDateTime.now()); }
+        catch (IllegalArgumentException invalid) { touch(); session.tool(id, name, obj("ok", false, "tool", name, "outcome", "invalid", "error", invalid.getMessage())); return; }
+        if (SecurityWatch.paused(this)) { touch(); session.tool(id, name, obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
+        long epoch = voiceEpoch;
+        DeviceActionRunner.quick(this, action, bubble != null && bubble.visible(), "음성 비서 · ", result -> {
+            if (!live(epoch, session)) return;
+            if (PhoneTools.TASK.equals(name)) put(result, "result", result.optString("say"));
+            touch();
+            if (!cancelledAppCalls.contains(id)) { session.tool(id, name, result); return; }
+            store.phoneLog("  · 취소된 빠른 설정 요청 · 결과를 따로 알림");
+            session.text(lateMedia(name, result));
+        });
     }
     /**
      * media: play, pause, next or previous to the playing app's own session (MediaNow.command), answered once with what plays
