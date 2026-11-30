@@ -145,6 +145,9 @@ const find = (read, label) => (read.elements || []).find(e => e.label === label)
       const unseen = await ask(p, { action: 'click', document: fresh.document, ref: (fresh.elements || []).find(e => e.tag === 'canvas').ref, x: 900, y: 800 });
       check(!unseen.ok && /look/.test(unseen.error || ''), 'chart: a point with no look picture to place it is refused: ' + JSON.stringify(unseen.error));
     } else check(false, 'chart: no canvas to press');
+    // A look paints over only what the words hide (sign-in, code, card fields): nothing on the chart page.
+    const looked = await ask(p, { action: 'read', masks: true });
+    check(looked.masks && looked.masks.width === 1280 && Array.isArray(looked.masks.boxes) && looked.masks.boxes.length === 0, 'chart: a look covers nothing of it: ' + JSON.stringify(looked.masks));
     await p.close();
   }
 

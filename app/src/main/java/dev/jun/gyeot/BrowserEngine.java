@@ -1952,13 +1952,19 @@ final class BrowserEngine {
      * look (BrowserLook): the page read as read does, then the tab as it is drawn now, as a picture the planner's next request
      * carries: a chart's candles and lines are drawn on a canvas no text holds (준: "트레이딩뷰 조작실패"). The picture is a
      * JPEG at most BrowserLook.LONG_SIDE on its long side, encoded off the main thread; a look that cannot take one still gives
-     * the read, saying why (look_failed).
+     * the read, saying why (look_failed). What the read keeps from the AI is painted over first (the read's masks, placed by
+     * BrowserLook.cover): the login, code and captcha boxes, card and account fields, payment and sign-in windows. A picture
+     * whose covers cannot be placed for sure is not sent.
      */
     private void look(long lease, boolean routine, JSONObject args, Consumer<JSONObject> callback) {
-        JSONObject read = copy(args); put(read, "action", "read");
+        JSONObject read = copy(args); put(read, "action", "read"); put(read, "masks", true);
         execute(read, lease, routine, value -> {
+            // Where the picture is painted over: the engine's own, never in what the planner reads.
+            // The app's own PDF view has no page form to cover.
+            JSONObject masks = value.optBoolean("pdf") ? obj("width", 1, "height", 1, "boxes", arr()) : value.optJSONObject("masks"); value.remove("masks");
             Tab tab = tab(value.optString("tab"));
             if (!value.optBoolean("ok") || value.optBoolean("requires_user") || value.optString("document").isBlank() || tab == null || !live(tab)) { callback.accept(value); return; }
+            if (masks == null) { put(value, "look_failed", "페이지에서 가릴 칸(로그인·인증·카드 입력)을 확인하지 못해 그림을 찍지 않았어요. 다시 look 하거나 글과 요소로 이어 가세요."); callback.accept(value); return; }
             GeckoResult<android.graphics.Bitmap> shot = null;
             try {
                 if (tab.display != null) shot = tab.display.capturePixels();
@@ -1969,20 +1975,38 @@ final class BrowserEngine {
             shot.accept(bitmap -> {
                 if (bitmap == null) { put(value, "look_failed", "탭의 그림을 받지 못했어요."); callback.accept(value); return; }
                 LOOK_IO.execute(() -> {
-                    String data = ""; int[] size = dev.jun.gyeot.core.BrowserLook.size(bitmap.getWidth(), bitmap.getHeight());
+                    String data = "", why = "탭의 그림을 만들지 못했어요."; int[] size = dev.jun.gyeot.core.BrowserLook.size(bitmap.getWidth(), bitmap.getHeight()); int covered = 0;
+                    android.graphics.Bitmap scaled = null, sent = null;
                     try {
-                        android.graphics.Bitmap sent = size[0] == bitmap.getWidth() && size[1] == bitmap.getHeight() ? bitmap : android.graphics.Bitmap.createScaledBitmap(bitmap, size[0], size[1], true);
-                        java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
-                        sent.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, jpeg);
-                        if (sent != bitmap) sent.recycle();
-                        data = android.util.Base64.encodeToString(jpeg.toByteArray(), android.util.Base64.NO_WRAP);
+                        int[][] boxes = dev.jun.gyeot.core.BrowserLook.cover(masks, size[0], size[1]);
+                        if (boxes == null) why = "그림이 화면과 모양이 달라 가릴 칸(로그인·인증·카드 입력)의 자리를 맞출 수 없어 보내지 않았어요. 글과 요소로 이어 가세요.";
+                        else {
+                            scaled = size[0] == bitmap.getWidth() && size[1] == bitmap.getHeight() ? bitmap : android.graphics.Bitmap.createScaledBitmap(bitmap, size[0], size[1], true);
+                            sent = boxes.length == 0 || scaled.isMutable() ? scaled : scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true);
+                            if (sent != null && boxes.length > 0) {
+                                android.graphics.Canvas canvas = new android.graphics.Canvas(sent);
+                                android.graphics.Paint grey = new android.graphics.Paint(); grey.setColor(0xFF6B6F76); grey.setStyle(android.graphics.Paint.Style.FILL);
+                                for (int[] box : boxes) canvas.drawRect(box[0], box[1], box[2], box[3], grey);
+                                covered = boxes.length;
+                            }
+                            if (sent != null) {
+                                java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
+                                sent.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, jpeg);
+                                data = android.util.Base64.encodeToString(jpeg.toByteArray(), android.util.Base64.NO_WRAP);
+                            }
+                        }
                     } catch (RuntimeException | OutOfMemoryError failed) { data = ""; }
-                    finally { bitmap.recycle(); }
-                    String picture = data;
+                    finally {
+                        if (sent != null && sent != scaled && sent != bitmap) sent.recycle();
+                        if (scaled != null && scaled != bitmap) scaled.recycle();
+                        bitmap.recycle();
+                    }
+                    String picture = data, failed = why; int hidden = covered;
                     main.post(() -> {
-                        if (picture.isEmpty()) { put(value, "look_failed", "탭의 그림을 만들지 못했어요."); callback.accept(value); return; }
+                        if (picture.isEmpty()) { put(value, "look_failed", failed); callback.accept(value); return; }
                         if (live(tab)) { tab.lookDocument = document; tab.lookWidth = size[0]; tab.lookHeight = size[1]; }
                         put(value, "picture_data", picture); put(value, "picture_mime", "image/jpeg"); put(value, "picture_width", size[0]); put(value, "picture_height", size[1]);
+                        if (hidden > 0) put(value, "picture_covered", hidden);
                         callback.accept(value);
                     });
                 });

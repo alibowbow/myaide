@@ -302,9 +302,10 @@ final class BrowserAgent {
             "steering_rule","Apply all additional user messages now; newest corrections supersede unexecuted plans. Keep observed actions; never replay an uncertain/completed mutation. Prior history is not permission.");
         if (materials.length() > 0) { put(task, "kept_for_this_task", materials); put(task, "kept_rule", "What app actions already brought in this job (documents read, files downloaded and their uri/size/sha256): use them as they are. Never read or download them again."); }
         // The picture the last look took goes with this request (and only this one): the planner reads the drawn page from it.
-        final JSONArray files = picture == null ? null : arr(picture);
-        if (files != null) put(task, "picture", "The image attached to this message is the tab as drawn at your last look (its observation's picture gives its size). "
-            + "Read what is drawn there (a chart's candles, indicator lines and levels) from it; a click's x and y are its pixels.");
+        // An AI that reads words only (Antigravity, after a usage limit moved the step to it) gets none, and is told so.
+        if (picture != null && !dev.jun.gyeot.core.BrowserLook.sees(brain)) { picture = null; history.put(obj("note", dev.jun.gyeot.core.BrowserLook.WORDS_ONLY)); }
+        final JSONArray files = dev.jun.gyeot.core.BrowserLook.files(picture, brain);
+        if (files != null) put(task, "picture", dev.jun.gyeot.core.BrowserLook.ATTACHED);
         String input = task.toString();
         // Gemini Decision may pick this step first; its request is made here, on the main thread, from this page.
         final JSONObject quickPage = quickPage(last);
@@ -471,11 +472,11 @@ final class BrowserAgent {
         if (taken == null) return;
         looked = true;
         if (dev.jun.gyeot.core.BrowserLook.sees(brain)) picture = taken;
-        else put(value, "picture_note", "This AI connection reads words only: the picture could not be given to it. Go on from the page's words, and say so if the drawn part matters.");
+        else { value.remove("picture"); put(value, "picture_note", dev.jun.gyeot.core.BrowserLook.WORDS_ONLY); }
     }
     /** Why a done answer goes back to the planner instead of ending the task (BrowserLook.LOOK_FIRST, DECIDE), or "" when it ends it. */
     private String sendBack(JSONObject done) {
-        String why = dev.jun.gyeot.core.BrowserLook.sendBack(done.optString("answer"), userWords(), brain, looked, blindSentBack, choiceSentBack);
+        String why = dev.jun.gyeot.core.BrowserLook.sendBack(done.optString("answer"), userWords(), brain, looked, dev.jun.gyeot.core.BrowserLook.drawnPage(latestObservation), blindSentBack, choiceSentBack);
         if (why.equals(dev.jun.gyeot.core.BrowserLook.LOOK_FIRST)) blindSentBack = true;
         if (why.equals(dev.jun.gyeot.core.BrowserLook.DECIDE)) choiceSentBack = true;
         return why;

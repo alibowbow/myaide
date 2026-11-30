@@ -151,6 +151,25 @@
     const auth = found.map(r => r.box);
     return [...commentRegions(), ...auth, ...all('[form]').filter(e => e.form && auth.some(box => e.form===box || composedContains(box, e.form)))];
   }
+  // A look's picture shows the screen as drawn, so what the words keep from the AI is painted over in it before it leaves the
+  // phone (BrowserEngine.look): the login, code and captcha boxes and anonymous comment forms (protectedRegions), every field
+  // for a password, a code, a card or an account number, and the frames for paying or signing in, whose insides this script
+  // never reads (a card number typed into a payment window showed in the picture while the read left it out).
+  const MASKED_FIELD = /cc-|card.?(?:no|num)|cvc|cvv|csc|expir|valid.?thru|account.?(?:no|num)|resident|ssn|jumin|주민|카드\s*번호|계좌\s*번호|유효\s*기간|보안\s*코드|인증\s*번호|비밀\s*번호/i;
+  const MASKED_FRAME = /pay|card|checkout|billing|stripe|toss|inicis|kcp|danal|adyen|braintree|3ds|acs|secure|captcha|challenge|oauth|auth|log.?in|sign.?in|verify|cert|otp|본인|인증|결제|로그인/i;
+  /** Those parts on the screen, as boxes in CSS pixels of what is shown (the visual viewport, the frame a look's picture has). */
+  function maskBoxes() {
+    const vv=window.visualViewport, ox=vv ? vv.offsetLeft : 0, oy=vv ? vv.offsetTop : 0, width=vv ? vv.width : innerWidth, height=vv ? vv.height : innerHeight, boxes=[];
+    const add = e => {
+      const r=e.getBoundingClientRect(), x=r.left-ox, y=r.top-oy;
+      if (r.width<=0 || r.height<=0 || x+r.width<=0 || y+r.height<=0 || x>=width || y>=height) return;
+      boxes.push({x:Math.floor(x), y:Math.floor(y), w:Math.ceil(r.width+x-Math.floor(x)), h:Math.ceil(r.height+y-Math.floor(y))});
+    };
+    for (const region of protectedRegions()) if (visible(region)) add(region);
+    for (const e of all('input,textarea,select,[contenteditable]')) if (visible(e) && (secret(e) || MASKED_FIELD.test([e.autocomplete, e.name, e.id, e.getAttribute('aria-label'), e.getAttribute('placeholder')].join(' ')))) add(e);
+    for (const f of all('iframe')) if (visible(f) && MASKED_FRAME.test([f.src, f.name, f.id, f.title, f.getAttribute('allow')].join(' '))) add(f);
+    return {width:Math.round(width*100)/100, height:Math.round(height*100)/100, boxes};
+  }
   // Read-only, coarse evidence for long-running work. These are page claims,
   // never authorization or proof that a generation has completed. A missing
   // indicator is UNKNOWN: Canvas can keep working without changing visible text.
@@ -658,7 +677,8 @@
       return {ok:true, filled:true}; // Never return credentials, and never submit automatically.
     }
     if (loginPage()) return snapshot();
-    if (a.action === 'read') return snapshot();
+    // look's read (masks): where its picture is painted over, measured with the page it read.
+    if (a.action === 'read') { const read=snapshot(); return a.masks && read.ok && !read.requires_user ? {...read, masks:maskBoxes()} : read; }
     if (a.action === 'put_file') return putFile(a);
     if (accountChooser() && !['click','scroll'].includes(a.action)) throw Error('계정 선택 화면에서는 로그인된 계정을 고르는 것만 할 수 있어요.');
     // Do not regenerate refs before validating the caller's existing reference.

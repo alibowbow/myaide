@@ -9,7 +9,10 @@ import org.json.JSONObject;
  * choice back ("어떤 지표를 추가할지 정해 주시거나"). Checked: the planner may look (a picture of the tab, BrowserLook) and click a
  * point of a drawing (x, y); the picture leaves the result and rides with the next request only, at a size the vision models
  * take; the planner is told to look rather than say it cannot see, to decide what the user left to it and to say what blocked it;
- * Gemini Live and voice are offered neither; and the two answers go back to the planner once each. Run by tools/build.py.
+ * Gemini Live and voice are offered neither; and the two answers go back to the planner once each, on a chart and never on a
+ * page of words, a courtesy at the end of an answer never read as handing the choice back. After a switch to an AI that reads
+ * words only, no picture is claimed. The picture is painted over where the read hides things (sign-in, code, card fields), and
+ * not sent when those cannot be placed. Run by tools/build.py.
  */
 final class BrowserLookRegression {
     private static int checked;
@@ -29,7 +32,9 @@ final class BrowserLookRegression {
         actions();
         prompts();
         picture();
+        covers();
         answers();
+        honest();
         System.out.println("BrowserLookRegression: " + checked + " checks passed");
     }
 
@@ -86,6 +91,13 @@ final class BrowserLookRegression {
         check(BrowserLook.take(unseen) == null && !unseen.has("picture"), "a look without a picture keeps its read and says why");
         for (String brain : new String[]{"claude", "gpt", "grok", "gemini", "nim"}) check(BrowserLook.sees(brain), brain + " takes the picture");
         check(!BrowserLook.sees("antigravity") && !BrowserLook.sees("none"), "Antigravity and Live direct do not");
+        check(BrowserLook.files(part, "claude") != null && BrowserLook.files(part, "claude").optJSONObject(0) == part && BrowserLook.files(null, "claude") == null, "the next request carries the picture");
+        check(BrowserLook.files(part, "antigravity") == null, "a step moved to Antigravity by a usage limit carries none (it got an 'attached image' it never had)");
+        check(BrowserLook.WORDS_ONLY.startsWith("No picture is attached") && BrowserLook.WORDS_ONLY.contains("never describe a drawn part") && BrowserLook.ATTACHED.startsWith("The image attached"),
+            "and is told no picture is attached, never that one is");
+        JSONObject covered = new JSONObject().put("ok", true).put("picture_data", data).put("picture_width", 800).put("picture_height", 600).put("picture_covered", 2);
+        BrowserLook.take(covered);
+        check(!covered.has("picture_covered") && covered.optJSONObject("picture").optString("note").contains("Grey boxes cover 2 parts hidden from you"), "a picture painted over says so: " + covered.optJSONObject("picture"));
         check(MainAttachments.turn("task", new JSONArray().put(part)).optJSONObject(0).optJSONArray("files").optJSONObject(0).optString("data").equals(data), "the request carries it as an attached image");
         JSONArray claude = ClaudeProtocol.conversation(MainAttachments.turn("{\"user_request\":\"분석\"}", new JSONArray().put(part)));
         Object content = claude.optJSONObject(0).opt("content");
@@ -105,13 +117,64 @@ final class BrowserLookRegression {
         check(BrowserLook.handsBack(ANSWERED), "the answer 준 got hands the choice back");
         check(BrowserLook.handsBack("더 정밀한 분석이 필요하면 지표 추가나 캔들 변경을 진행할지 알려주세요."), "and the one before it");
         check(!BrowserLook.handsBack(ANALYSED), "an answer with what it set and found does not");
-        same(BrowserLook.LOOK_FIRST, BrowserLook.sendBack(ANSWERED, ASKED, "claude", false, false, false), "first it is sent back to look");
-        same(BrowserLook.DECIDE, BrowserLook.sendBack(ANSWERED, ASKED, "claude", false, true, false), "then to decide what was left to it");
-        same("", BrowserLook.sendBack(ANSWERED, ASKED, "claude", false, true, true), "once each: the same answer then ends the task");
-        same(BrowserLook.DECIDE, BrowserLook.sendBack(ANSWERED, ASKED, "claude", true, false, false), "after a look, saying it could not see is its own reading");
-        same(BrowserLook.DECIDE, BrowserLook.sendBack(ANSWERED, ASKED, "antigravity", false, false, false), "an AI that cannot take a picture is not sent to look");
-        same("", BrowserLook.sendBack(ANALYSED, ASKED, "claude", false, false, false), "an answer with the analysis ends the task");
-        same("", BrowserLook.sendBack("어떤 지표를 원하시는지 알려주세요.", "RSI 분석해줘", "claude", true, false, false), "a question is fine when the user did not leave the choice to it");
+        same(BrowserLook.LOOK_FIRST, BrowserLook.sendBack(ANSWERED, ASKED, "claude", false, true, false, false), "first it is sent back to look");
+        same(BrowserLook.DECIDE, BrowserLook.sendBack(ANSWERED, ASKED, "claude", false, true, true, false), "then to decide what was left to it");
+        same("", BrowserLook.sendBack(ANSWERED, ASKED, "claude", false, true, true, true), "once each: the same answer then ends the task");
+        same(BrowserLook.DECIDE, BrowserLook.sendBack(ANSWERED, ASKED, "claude", true, true, false, false), "after a look, saying it could not see is its own reading");
+        same(BrowserLook.DECIDE, BrowserLook.sendBack(ANSWERED, ASKED, "antigravity", false, true, false, false), "an AI that cannot take a picture is not sent to look");
+        same("", BrowserLook.sendBack(ANALYSED, ASKED, "claude", false, true, false, false), "an answer with the analysis ends the task");
+        same("", BrowserLook.sendBack("어떤 지표를 원하시는지 알려주세요.", "RSI 분석해줘", "claude", true, true, false, false), "a question is fine when the user did not leave the choice to it");
         check(BrowserLook.LOOK_FIRST.contains("Use look") && BrowserLook.DECIDE.contains("Do not ask the user to choose") && BrowserLook.DECIDE.contains("what stopped it"), "what the planner is told");
+    }
+
+    /**
+     * Where look's picture is painted over (BrowserLook.cover): the read's masks (content.js: the login, code and captcha boxes,
+     * card and account fields, payment and sign-in windows) placed in the picture's pixels, a little wider; nothing when there is
+     * nothing; no picture at all when they cannot be placed for sure. The picture showed a typed card number or a text message's
+     * code while the read left them out.
+     */
+    static void covers() {
+        JSONObject masks = new JSONObject().put("width", 411).put("height", 900).put("boxes", new JSONArray()
+            .put(new JSONObject().put("x", 20).put("y", 300).put("w", 200).put("h", 40))
+            .put(new JSONObject().put("x", 400).put("y", 880).put("w", 50).put("h", 60)));
+        int[][] painted = BrowserLook.cover(masks, 822, 1800);
+        check(painted != null && painted.length == 2, "each mask is painted over");
+        check(painted[0][0] <= 40 && painted[0][1] <= 600 && painted[0][2] >= 440 && painted[0][3] >= 680, "in the picture's pixels (twice the page's), a little wider: " + java.util.Arrays.toString(painted[0]));
+        check(painted[0][0] >= 20 && painted[0][2] <= 460, "and not much wider: " + java.util.Arrays.toString(painted[0]));
+        check(painted[1][2] == 822 && painted[1][3] == 1800, "a box past the edge stops at the picture's edge: " + java.util.Arrays.toString(painted[1]));
+        check(BrowserLook.cover(new JSONObject().put("width", 1280).put("height", 900).put("boxes", new JSONArray()), 1280, 900).length == 0, "nothing to cover: the picture goes as it is (the chart page)");
+        check(BrowserLook.cover(null, 822, 1800) == null, "no masks from the read: no picture");
+        check(BrowserLook.cover(masks, 822, 1200) == null, "a picture not of the screen's shape: the covers cannot be placed, no picture");
+        check(BrowserLook.cover(new JSONObject().put("width", 0).put("height", 900).put("boxes", masks.optJSONArray("boxes")), 822, 1800) == null, "a screen with no size: no picture");
+        check(BrowserLook.cover(new JSONObject().put("width", 411).put("height", 900).put("boxes", new JSONArray().put(new JSONObject().put("x", "?"))), 822, 1800) == null, "a mask it cannot read: no picture");
+        check(BrowserLook.cover(masks, 823, 1801) != null, "a pixel off from rounding is still the screen's shape");
+    }
+
+    /**
+     * The honest answers stay as they are (review of the first fix): a blocked answer on a page of words is not "I could not see
+     * the chart", and a courtesy at the end of a finished answer is not handing the choice back, whatever the user said.
+     */
+    static void honest() {
+        JSONObject words = new JSONObject().put("ok", true).put("elements", new JSONArray().put(new JSONObject().put("tag", "a").put("label", "주문 내역")));
+        JSONObject chart = new JSONObject().put("ok", true).put("drawn", new JSONObject().put("share", 0.8)).put("elements", new JSONArray());
+        JSONObject widget = new JSONObject().put("ok", true).put("elements", new JSONArray().put(new JSONObject().put("tag", "canvas").put("drawing", true)));
+        check(!BrowserLook.drawnPage(words) && !BrowserLook.drawnPage(null) && BrowserLook.drawnPage(chart) && BrowserLook.drawnPage(widget), "a page that draws: drawn, or a drawing element on it");
+        String[] blocked = {"로그인 화면이 나와 주문 내역을 확인할 수 없어요.", "검색 결과에 해당 상품이 없어 가격을 알 수 없어요.", "쿠팡 검색 결과를 확인할 수 없었습니다.",
+            "The page requires login, so I cannot see the order timeline.", "정확한 발표 시각을 알 수 없어요.", "선택한 옵션의 재고를 확인할 수 없어요."};
+        for (String answer : blocked) {
+            check(!BrowserLook.blind(answer), "an honest blocked answer is not 'I could not see the drawing': " + answer);
+            same("", BrowserLook.sendBack(answer, "알아서 주문 내역 확인해줘", "claude", false, false, false, false), "it ends the task on a page of words: " + answer);
+        }
+        same(BrowserLook.DECIDE, BrowserLook.sendBack(ANSWERED, ASKED, "claude", false, false, false, false), "where nothing is drawn, even 준's answer is not sent to look (it still decides what was left to it)");
+        check(BrowserLook.blind("차트 캔들 모양은 직접 보지 못했습니다.") && BrowserLook.blind("I cannot see the chart's candles."), "on a chart, not seeing it is still caught");
+        String[] polite = {"오늘 뉴스 세 가지를 요약했어요. 더 궁금한 점이 있으면 알려 주세요.", "아이유의 밤편지를 재생했어요. 다른 곡을 원하시면 말씀해 주세요.",
+            "Done: I summarised the three stories. Let me know if you need anything else.", "분석을 마쳤어요. 원하시는 것이 있으면 말씀해 주세요.",
+            "20·60 이동평균과 볼린저밴드를 넣고 분석했어요. 다른 지표도 원하시면 알려주세요."};
+        for (String answer : polite) {
+            check(!BrowserLook.handsBack(answer), "a courtesy at the end is not handing the choice back: " + answer);
+            same("", BrowserLook.sendBack(answer, "알아서 최신 뉴스 요약해줘", "claude", false, false, false, false), "the finished task ends: " + answer);
+        }
+        String[] asking = {"원하시는 지표를 알려 주세요.", "어느 시간봉으로 볼까요?", "Which indicators would you like me to add?", "Please choose the timeframe.", "볼린저밴드를 추가할지 알려주세요."};
+        for (String answer : asking) check(BrowserLook.handsBack(answer), "asking the user to choose is still caught: " + answer);
     }
 }
