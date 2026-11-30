@@ -267,6 +267,111 @@ public class PopupMenuTests {
     @Test @Config(qualifiers = FOLD) public void mainChatOnAFold() throws Exception { mainChat("popup_main_chat_fold"); }
     @Test @Config(qualifiers = PHONE) public void mainChatOnAPhone() throws Exception { mainChat("popup_main_chat_phone"); }
 
+    /**
+     * Where the phone puts a window: Robolectric puts every window at its x and y and ignores its gravity, so a sheet across the
+     * bottom (Ui.Sheet) sits at the top of its screen. Placed where the phone shows it (bounds), the rows inside it are on the
+     * screen where the phone has them (getLocationOnScreen).
+     */
+    static void asThePhonePlaces(Activity a, Dialog d) {
+        Rect at = bounds(a, d); WindowManager.LayoutParams p = d.getWindow().getAttributes();
+        p.gravity = Gravity.TOP | Gravity.LEFT; p.x = at.left; p.y = at.top; d.getWindow().setAttributes(p); idle();
+        int[] on = new int[2]; d.getWindow().getDecorView().getLocationOnScreen(on);
+        assertEquals("the sheet where the phone shows it", at.top, on[1]);
+    }
+    /** The screen with each dialog over it where its window is (a sheet, then the card opened from it). */
+    static File shotAll(Activity a, String name, Dialog... dialogs) throws Exception {
+        View root = a.getWindow().getDecorView();
+        Bitmap b = Bitmap.createBitmap(Math.max(1, root.getWidth()), Math.max(1, root.getHeight()), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b); c.drawColor(Ui.BG); root.draw(c);
+        for (Dialog d : dialogs) { c.drawColor(0x33000000); Rect at = bounds(a, d); c.save(); c.translate(at.left, at.top); d.getWindow().getDecorView().draw(c); c.restore(); }
+        File dir = new File(System.getProperty("ui.output", "build/ui-verification")); dir.mkdirs();
+        File file = new File(dir, name + ".png");
+        try (FileOutputStream out = new FileOutputStream(file)) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        return file;
+    }
+
+    /**
+     * A choice row inside a sheet (음성 대화 → 목소리, a list with notes: ‘한울 · 한국어 · 최신’) opens its card at that row on the
+     * screen. The row's place was read in the sheet's own window, which sits at the bottom of the screen, so the card came out
+     * about 260dp above its row on a phone (검토: "choiceRow card opens far from its row when the row is inside a bottom sheet").
+     * The list is taller than the room on either side of the row: the card takes the side with more room and its rows scroll.
+     */
+    private void voiceRow(String name) throws Exception {
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainNavigation.TARGET, "chat")).setup().get(); idle();
+        AppStore store = ((GyeotApp) a.getApplication()).store();
+        store.settings.edit().putString("voiceChatKind", "GPT").apply();
+        VoiceBar bar = new VoiceBar(a, store, new Ui(a), "chat", () -> VoiceTargets.chat(store));
+        bar.settings(""); idle();
+        Dialog settings = ShadowDialog.getLatestDialog(); assertNotNull("음성 대화 settings", settings);
+        asThePhonePlaces(a, settings);
+        View voice = text(settings.getWindow().getDecorView(), "목소리"); assertNotNull("the 목소리 row", voice);
+        View row = voice; while (!(row instanceof Ui.ListRow) && row.getParent() instanceof View p) row = p;
+        assertTrue(row.performClick()); idle();
+        Dialog card = ShadowDialog.getLatestDialog(); assertNotSame("the voices' card", settings, card);
+        File picture = shotAll(a, name, settings, card);
+        assertNotNull("its voices", text(card.getWindow().getDecorView(), "한울"));
+        compactAt(a, card, row);
+        assertTrue(picture.length() > 0);
+    }
+    @Test @Config(qualifiers = PHONE) public void aChoiceInASheetOpensAtItsRowOnAPhone() throws Exception { voiceRow("popup_sheet_row_phone"); }
+    @Test @Config(qualifiers = FOLD) public void aChoiceInASheetOpensAtItsRowOnAFold() throws Exception { voiceRow("popup_sheet_row_fold"); }
+
+    /**
+     * 메인 대화 ⋯ → 저장된 기억·제약: the card keeps the sheet's own action at its foot (보관·전송 안내 opens how talks and
+     * memories are kept). Opened as a card, the whole foot was hidden with the unused 완료 button, and that action with it
+     * (검토: "'보관·전송 안내' button vanishes from the 기억·제약 sheet").
+     */
+    private void memories(String name) throws Exception {
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainNavigation.TARGET, "chat")).setup().get(); idle();
+        View decor = a.getWindow().getDecorView();
+        View more = described(decor, "대화 메뉴"); assertNotNull("the chat's ⋯", more);
+        assertTrue(more.performClick()); idle();
+        Dialog menu = ShadowDialog.getLatestDialog();
+        View kept = text(menu.getWindow().getDecorView(), "저장된 기억·제약"); assertNotNull("저장된 기억·제약", kept);
+        while (!kept.isClickable() && kept.getParent() instanceof View p) kept = p;
+        assertTrue(kept.performClick()); idle();
+        Dialog card = ShadowDialog.getLatestDialog(); assertNotSame("the 기억·제약 card", menu, card);
+        File picture = shot(a, card, name);
+        View privacy = text(card.getWindow().getDecorView(), "보관·전송 안내");
+        assertNotNull("보관·전송 안내 at the card's foot", privacy);
+        compactAt(a, card, more);
+        Ui.Sheet sheet = (Ui.Sheet) card;
+        assertEquals("no 완료 button: the foot holds the sheet's own action", View.GONE, sheet.primary.getVisibility());
+        assertTrue(privacy.performClick()); idle();
+        assertFalse("the card closed first", card.isShowing());
+        Dialog about = ShadowDialog.getLatestDialog(); assertNotSame(card, about);
+        assertNotNull("how talks and memories are kept", text(about.getWindow().getDecorView(), "한 대화, 이어지는 기억"));
+        assertTrue(picture.length() > 0);
+    }
+    @Test @Config(qualifiers = PHONE) public void memoriesKeepTheirFootOnAPhone() throws Exception { memories("popup_memories_phone"); }
+    @Test @Config(qualifiers = FOLD) public void memoriesKeepTheirFootOnAFold() throws Exception { memories("popup_memories_fold"); }
+
+    /**
+     * A card's x and y count from under the status bar (and beside the cutout and a navigation bar at the side), as Android lays
+     * out a dialog inside its window's bounds less the bars it fits (fitInsetsTypes, systemBars by default). Placed at its
+     * button's screen y as it was, the card came out a status bar lower than the button on the phone. Robolectric has no
+     * status bar, so the rule is checked here: BrowserPopup.origin.
+     */
+    @Test public void aCardCountsFromUnderTheStatusBar() throws Exception {
+        java.lang.reflect.Method origin;
+        try { origin = BrowserPopup.class.getDeclaredMethod("origin", Rect.class, android.graphics.Insets.class, int.class, android.graphics.Insets.class, boolean.class); }
+        catch (NoSuchMethodException none) { fail("the card is placed at screen coordinates as if a dialog counted from the top of the screen"); return; }
+        origin.setAccessible(true);
+        int all = android.view.WindowInsets.Side.all();
+        // Portrait: the status bar (84 px) over a cutout (80 px) at the top.
+        android.graphics.Point portrait = (android.graphics.Point) origin.invoke(null, new Rect(0, 0, 1080, 2400), android.graphics.Insets.of(0, 84, 0, 126), all, android.graphics.Insets.of(0, 80, 0, 0), false);
+        assertEquals(new android.graphics.Point(0, 84), portrait);
+        // Landscape: the cutout on the left, the navigation bar on the right.
+        android.graphics.Point landscape = (android.graphics.Point) origin.invoke(null, new Rect(0, 0, 2400, 1080), android.graphics.Insets.of(0, 63, 126, 0), all, android.graphics.Insets.of(80, 0, 0, 0), false);
+        assertEquals(new android.graphics.Point(80, 63), landscape);
+        // The lower app of a split screen: its own bounds on the screen, no status bar over it.
+        android.graphics.Point split = (android.graphics.Point) origin.invoke(null, new Rect(0, 1220, 1080, 2400), android.graphics.Insets.of(0, 0, 0, 126), all, android.graphics.Insets.NONE, false);
+        assertEquals(new android.graphics.Point(0, 1220), split);
+        // A window that fits no bars and may draw over the cutout counts from its bounds.
+        android.graphics.Point none = (android.graphics.Point) origin.invoke(null, new Rect(0, 0, 1080, 2400), android.graphics.Insets.of(0, 84, 0, 126), 0, android.graphics.Insets.of(0, 80, 0, 0), true);
+        assertEquals(new android.graphics.Point(0, 0), none);
+    }
+
     static void shotScreen(Activity a, String name) throws Exception {
         View root = a.getWindow().getDecorView();
         Bitmap b = Bitmap.createBitmap(Math.max(1, root.getWidth()), Math.max(1, root.getHeight()), Bitmap.Config.ARGB_8888);

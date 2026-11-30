@@ -500,10 +500,11 @@ final class Ui {
                 row[0].setContentDescription(title + ", " + labels[index] + ", 눌러서 바꾸기");
                 action.accept(index);
             };
-            // A few short options (no notes): a small menu at the row; longer lists or ones with notes a card at the row (popup).
+            // A few short options (no notes): a small menu at the row; longer lists or ones with notes a card at the row (popup),
+            // without 완료 as Menu.choices: a tap picks and closes, ✕ or a tap outside closes.
             boolean plain = labels.length <= 8; for (String label : labels) if (label.contains(" · ") || label.length() > 24) plain = false;
             if (plain) miniMenu(row[0], labels, chosen[0], index -> { if (index != chosen[0]) picked.accept(index); });
-            else popup(choices(sheetTitle, sheetSubtitle, labels, chosen[0], picked), row[0]);
+            else { Sheet card = choices(sheetTitle, sheetSubtitle, labels, chosen[0], picked); card.primary.setVisibility(View.GONE); popup(card, row[0]); }
         });
         RowParts parts = ((ListRow) row[0]).parts;
         if (parts.subtitle() != null) { parts.subtitle().setSingleLine(false); parts.subtitle().setMaxLines(2); }
@@ -946,9 +947,10 @@ final class Ui {
         window.setLayout(Math.round(width * density), ViewGroup.LayoutParams.WRAP_CONTENT);
     }
     /**
-     * A sheet of rows opened from a button (a ⋯, a +, a chip, a message held) shown as that button's menu: the compact card at it
-     * (BrowserPopup), not a sheet across the bottom. Its footer button shows only when the sheet uses it. With no anchor left
-     * on the screen it is the same small card at the bottom.
+     * A sheet of rows opened from a button (a ⋯, a +, a chip, a message held, a row inside another sheet) shown as that
+     * button's menu: the compact card at it on the screen (BrowserPopup), not a sheet across the bottom. Its foot shows what the
+     * sheet put there: the primary button when it is visible, and the sheet's own actions (기억·제약's 보관·전송 안내) either way.
+     * With no anchor left on the screen it is the same small card at the bottom.
      */
     Sheet popup(Sheet sheet, View anchor) { sheet.menu = true; sheet.anchor = anchor; sheet.show(); return sheet; }
     /** A menu titled title (see Menu); add its rows, then show(anchor). */
