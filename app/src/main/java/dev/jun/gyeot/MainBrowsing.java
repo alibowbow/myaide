@@ -28,6 +28,10 @@ final class MainBrowsing implements AutoCloseable {
 
     /** words: the user's words this browsing works under; recent: those with the user's last messages, where a browser AI they named may be. */
     MainBrowsing(Context context, AppStore store, String run, String words, String recent, BooleanSupplier stopped, Consumer<String> status) {
+        this(context, store, run, words, recent, stopped, status, null);
+    }
+    /** read: what the reply has read (core/LeakGuard), for the jobs' first addresses and the jobs themselves. */
+    MainBrowsing(Context context, AppStore store, String run, String words, String recent, BooleanSupplier stopped, Consumer<String> status, dev.jun.gyeot.core.LeakGuard.Ledger read) {
         this.context = context.getApplicationContext(); this.store = store;
         said = words == null ? "" : words.strip();
         this.recent = recent == null ? said : recent.strip();
@@ -36,7 +40,7 @@ final class MainBrowsing implements AutoCloseable {
             JSONObject artifact = value.optJSONObject("artifact"), attachment = value.optJSONObject("attachment");
             if (artifact != null && dev.jun.gyeot.core.WorkBook.safeId(artifact.optString("id"))) downloads.put(artifact.optString("id"), artifact);
             if (attachment != null && dev.jun.gyeot.core.WorkBook.safeId(attachment.optString("id"))) copies.add(attachment.optString("id"));
-        });
+        }, read);
         folders = new FolderWorkTools(this.context, () -> said, new FolderWorkTools.Downloads() {
             @Override public JSONObject find(String id) { return id == null ? null : downloads.get(id); }
             @Override public File bytes(String id) { return store.attachmentFile(id); }

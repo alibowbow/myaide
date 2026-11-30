@@ -286,7 +286,7 @@ final class AppStore {
             JSONObject connector = list.optJSONObject(i); JSONArray tools = connector == null ? null : connector.optJSONArray("tools");
             if (tools != null) for (int t = 0; t < tools.length(); t++) {
                 JSONObject tool = tools.optJSONObject(t);
-                if (tool != null && function.equals(tool.optString("function"))) return obj("id", connector.optString("id"), "name", connector.optString("name"), "tool", tool.optString("tool"));
+                if (tool != null && function.equals(tool.optString("function"))) return obj("id", connector.optString("id"), "name", connector.optString("name"), "tool", tool.optString("tool"), "readOnly", tool.optBoolean("readOnly"));
             }
         }
         return null;

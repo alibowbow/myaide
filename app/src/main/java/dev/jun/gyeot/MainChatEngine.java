@@ -438,6 +438,10 @@ final class MainChatEngine implements AutoCloseable {
      */
     private MainAdapters.Reply reply(MainChatStore.Turn turn,String query,boolean memory,Runnable guard,AtomicReference<Runnable> abort,Deltas deltas,String surface,JSONObject[] spent)throws Exception{
         JSONObject selection=turn.selection();String engine=selection.optString("engine"),model=model(selection);
+        // 데이터 탈취 방어 (core/LeakGuard): what this reply reads besides the user's words (memory, a linked page, mail, Drive,
+        // connectors, browser results): a browser job carrying it to a site the user did not choose is asked about first.
+        dev.jun.gyeot.core.LeakGuard.Ledger read=new dev.jun.gyeot.core.LeakGuard.Ledger();
+        java.util.function.BooleanSupplier halted=()->{try{guard.run();return false;}catch(RuntimeException stopped){return true;}};
         MainSearch.Mode mode=MainSearch.Mode.of(app.settings.getString(MainSearch.SETTING,""));
         MainSearch.Tools web=MainSearch.tools(mode,engine,provider.carries(engine),query);
         // The connected services, once for the reply; a stopped reply ends a running one.
@@ -449,7 +453,8 @@ final class MainChatEngine implements AutoCloseable {
         String question=query==null?"":query;
         // Gmail (설정 → 커넥터 → Gmail) beside the other connected services; whether a mail may go out is read from the user's own
         // last words (GmailWorkTools: sent only when they ask to send).
-        if(app.gmail.forWork())connected=WorkTools.combine(connected,new GmailWorkTools(app.gmail,()->userWords(turn,question,4),()->{try{guard.run();return false;}catch(RuntimeException stopped){return true;}}));
+        // A mail to an address the user never named (nor his contacts, nor the mail it answers) waits for his one tap (OwnerAsk).
+        if(app.gmail.forWork())connected=WorkTools.combine(connected,new GmailWorkTools(app.gmail,()->userWords(turn,question,4),halted,GmailWorkTools.asking(context,halted)));
         // The page this conversation was opened about (질문하기 on the page's screen): its tools are offered without the word
         // 페이지, and the request says which page the questions mean.
         dev.jun.gyeot.core.PageBook.Page subject=PageStore.subject(context,"main");
@@ -477,8 +482,10 @@ final class MainChatEngine implements AutoCloseable {
         // What the browser may do is read from the user's own recent words together, not from this message alone: a question
         // now ("계정 전환으로 바꿀 수 없나?") does not turn the upload asked for a few messages ago into a read-only task.
         String browsingWords=userWords(turn,question,12);
-        MainBrowsing browsing=browserWork?new MainBrowsing(context,app,turn.run(),browsingWords,browsingWords,()->{try{guard.run();return false;}catch(RuntimeException stopped){return true;}},deltas::status):null;
-        WorkTools tools=counted(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),school),quick),python),browsing==null?null:browsing.tools()),ran);
+        MainBrowsing browsing=browserWork?new MainBrowsing(context,app,turn.run(),browsingWords,browsingWords,halted,deltas::status,read):null;
+        // Every function result goes into read; a connector's write is asked about once per conversation and target (MainTools.watched).
+        WorkTools tools=counted(MainTools.watched(context,app,WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),school),quick),python),browsing==null?null:browsing.tools()),
+            read,"main:"+turn.generation(),()->userWords(turn,question,4),halted),ran);
         String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"")+(school!=null?SCHOOL_TOOLS:"")+(quick!=null?QuickWorkTools.INSTRUCTIONS:"");
         boolean summary=memory&&app.settings.getBoolean("mainSummaryOn",true);int budget=budget(app,selection,instructions);
         // The notes related to this question first, within 2% of the window; the chosen ones are marked used.
@@ -493,6 +500,9 @@ final class MainChatEngine implements AutoCloseable {
         String past=DayLogs.mainChat(context,query,asked);if(!past.isEmpty())events=events.isEmpty()?past:events+"\n\n"+past;
         // A YouTube address in the question: the video's transcript, read once, goes with this request only.
         String video=video(turn,query,guard,abort);guard.run();
+        // What the model reads besides the user's own words: none of it may ride a browser job to a site he did not choose.
+        read.read("memory",longTerm);read.read("memory",events);read.read("chat",answerWords(turn,4));
+        if(!video.isEmpty()){String linked=dev.jun.gyeot.core.YouTubeTranscript.id(question).isEmpty()&&dev.jun.gyeot.core.WebArticle.wanted(question)?dev.jun.gyeot.core.LeakGuard.site(dev.jun.gyeot.core.WebArticle.url(question)):"youtube.com";read.read(linked.isEmpty()?"link":linked,video);}
         // The photos and PDFs attached to the question go with it as the provider's file parts, every time it is answered;
         // a text file's text is in the input already.
         List<MainRequest.Attachment> attached=attachments(turn);

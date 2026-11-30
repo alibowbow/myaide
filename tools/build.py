@@ -613,6 +613,13 @@ if __name__ == '__main__':
     browser_safety.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', browser_safety, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserSafetyRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_safety, jars[-1]))), 'dev.jun.gyeot.BrowserSafetyRegression'])
+    # 데이터 탈취 방어 (core/LeakGuard, ConnectorConsent, Gmail, BrowserDecisionEvidence.leak, BrowserWorkJobs.firstAddress): what a
+    # task read goes to a site, a mail or a connector the user did not choose only after his one tap, never on a read-only request,
+    # and the user's own searches, mails and posts go on without a question.
+    leaks = BUILD / 'leak-checks'
+    leaks.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', leaks, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LeakRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (leaks, jars[-1]))), 'dev.jun.gyeot.LeakRegression'])
     # 메인 대화와 AI 연결의 제약 풀기 (core/MainChatContext, MainAttachments, GptSpeed, Reasoning, the protocols' cut answers,
     # WorkBudget): a long question and many files go, an optional setting a connection refuses is left out with a note.
     main_chat = BUILD / 'main-chat-checks'

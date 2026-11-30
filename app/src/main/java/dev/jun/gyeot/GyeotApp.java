@@ -32,7 +32,7 @@ public final class GyeotApp extends Application {
                 @Override public void onActivityStarted(Activity activity) { startedActivities++; }
                 @Override public void onActivityStopped(Activity activity) { if (startedActivities > 0) startedActivities--; }
                 @Override public void onActivityCreated(Activity activity, Bundle saved) {}
-                @Override public void onActivityResumed(Activity activity) { resumed = new java.lang.ref.WeakReference<>(activity); }
+                @Override public void onActivityResumed(Activity activity) { resumed = new java.lang.ref.WeakReference<>(activity); OwnerAsk.resumed(activity); }
                 @Override public void onActivityPaused(Activity activity) { if (resumed.get() == activity) resumed = new java.lang.ref.WeakReference<>(null); }
                 @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
                 @Override public void onActivityDestroyed(Activity activity) {}

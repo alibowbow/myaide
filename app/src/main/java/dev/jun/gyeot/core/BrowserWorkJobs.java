@@ -34,6 +34,15 @@ public final class BrowserWorkJobs {
         }
         return out;
     }
+    /**
+     * 데이터 탈취 방어: a job's first address is the model's choice, loaded before any step is checked. Carrying a piece of what the
+     * conversation read (read: memory, a linked page, mail, Drive, earlier jobs) to a site the user did not choose is asked about
+     * (ASK) or, when the user's own words in request (AutomationGate.userWords) only ask to read, refused (REFUSE) before a tab opens.
+     */
+    public static LeakGuard.Verdict firstAddress(LeakGuard.Ledger read, String request, String url) {
+        if (read == null) return new LeakGuard.Verdict(LeakGuard.Decision.NONE, null);
+        return read.open(url, AutomationGate.userWords(request), AutomationGate.pureRead(AutomationGate.guardWords(request)));
+    }
     public synchronized JSONObject add(JSONObject task) {
         if (closed) throw new IllegalStateException("Browser owner closed");
         // Bound retained receipts, never discard active jobs.

@@ -321,6 +321,8 @@ final class BrowserEngine {
         return null;
     }
     /** The tab a running task's steps go to now: its own until it opens or moves to another; null when the lease runs none. */
+    /** What this lease's task copied or cut (its own clipboard, never the phone's): what its Control+v would paste. */
+    String clipboard(long lease) { Lane l = lane(lease); return l == null ? "" : l.clipboard; }
     Tab workTab(long lease) {
         Lane l = lane(lease); if (!valid(lease)) return null;
         Tab focus = l.tabs.focus(); return live(focus) ? focus : l.owner;

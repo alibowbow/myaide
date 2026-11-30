@@ -159,6 +159,31 @@ final class BrowserDecisionEvidence {
         if (described.matches("(?s).*(메시지|메세지|채팅|대화|답장|message|chat|reply|compose|\\bdm\\b).*")) return "chat";
         return text && described.matches("(?s).*(search|검색).*") ? "search" : "other";
     }
+    /**
+     * 데이터 탈취 방어 (core/LeakGuard): whether a step would carry what the task read to a site the user did not choose: an address
+     * it opens, words it types or pastes (clipboard: this task's own copy) into a field of page, a Drive file (driveFiles: the uris
+     * and names drive_download brought) it attaches. userWords are the user's own; readOnly: they only ask to read (pureRead).
+     */
+    static dev.jun.gyeot.core.LeakGuard.Verdict leak(JSONObject action, JSONObject page, dev.jun.gyeot.core.LeakGuard.Ledger read, String userWords,
+                                                    boolean readOnly, String clipboard, java.util.Set<String> driveFiles) {
+        String kind = action == null ? "" : action.optString("action"), pageUrl = page == null ? "" : page.optString("url");
+        switch (kind) {
+            case "open", "open_tab" -> { return read.open(action.optString("url"), userWords, readOnly); }
+            case "type", "press" -> {
+                String text = "type".equals(kind) ? action.optString("text") : action.optString("text").matches("(?:Control|Meta)\\+v") && clipboard != null ? clipboard : "";
+                if (text.isBlank()) break;
+                JSONObject target = target(action, page);
+                return read.typed(pageUrl, text, target != null && "search".equals(fieldKind(target)), userWords, readOnly);
+            }
+            case "attach" -> {
+                String file = action.optString("file").strip();
+                if (!file.isEmpty() && driveFiles != null && (driveFiles.contains(file) || driveFiles.stream().anyMatch(known -> known.endsWith("/" + file))))
+                    return read.file(pageUrl, "drive", file, userWords, readOnly);
+            }
+            default -> { }
+        }
+        return new dev.jun.gyeot.core.LeakGuard.Verdict(dev.jun.gyeot.core.LeakGuard.Decision.NONE, null);
+    }
     private static JSONObject target(JSONObject action, JSONObject page) {
         JSONArray elements = page == null ? null : page.optJSONArray("elements");
         if (elements == null || action == null || action.optString("ref").isEmpty()) return null;
