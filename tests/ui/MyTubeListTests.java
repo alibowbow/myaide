@@ -231,6 +231,10 @@ public class MyTubeListTests {
         assertEquals("reordered", List.of("런지 기초 자세", "하루 10분 스쿼트"), titles(book().pinned(shelf.gym().id())));
         assertEquals("shown in that order", List.of("런지 기초 자세", "하루 10분 스쿼트"), titles(book().videos(shelf.gym().id())));
         assertFalse("the card redrawn: 런지 is first", PopupMenuTests.described(decorOf(card), "‘런지 기초 자세’ 위로").isEnabled());
+        // The screen drew its chips again (the chip it opened from is a new one in the same place): the card stays at the chip,
+        // about 300dp wide, instead of jumping to the bottom of the screen 360dp wide (검토).
+        PopupMenuTests.compactAt(a, card, chip(decor, "운동"));
+        PopupMenuTests.shotAll(a, name + "_card_after", card);
         // ⋯ → 다른 목록으로 옮기기 → 요리.
         View more = PopupMenuTests.described(decorOf(card), "‘하루 10분 스쿼트’ · 맨 위로, 다른 목록으로 옮기기, 빼기"); assertNotNull("⋯", more);
         tap(more);
@@ -245,6 +249,7 @@ public class MyTubeListTests {
         assertEquals("at the top of 요리", List.of("하루 10분 스쿼트", "김치찌개 끓이는 법"), titles(book().pinned(shelf.cook().id())));
         assertTrue("the card still open, redrawn", card.isShowing());
         assertNotNull(text(decorOf(card), "저장한 영상 1개"));
+        PopupMenuTests.compactAt(a, card, chip(decor, "운동"));
         // To a new list, named then and there.
         tap(PopupMenuTests.described(decorOf(card), "‘런지 기초 자세’ · 맨 위로, 다른 목록으로 옮기기, 빼기"));
         tapText(decorOf(latest()), "다른 목록으로 옮기기");
@@ -321,6 +326,162 @@ public class MyTubeListTests {
     }
     @Test @Config(qualifiers = PHONE) public void choosingTheListOnSaveOnAPhone() throws Exception { choosingTheListOnSave("mytube_list_save_phone"); }
     @Test @Config(qualifiers = FOLD) public void choosingTheListOnSaveOnAFold() throws Exception { choosingTheListOnSave("mytube_list_save_fold"); }
+
+    /**
+     * A 라이브만 보기 list shows only its channels' broadcasts on air, so a video saved or moved there is kept but not shown on it:
+     * the menus mark such a list and the toast says where the video is (검토: "says 저장했어요 but the video is hidden").
+     */
+    @Test @Config(qualifiers = PHONE) public void savingIntoALiveOnlyListSaysWhereItShows() throws Exception {
+        Shelf shelf = shelf(); MyTube.Feed live = book().makeList("코인 라이브", true); book().liveWatch(live.id(), true);
+        MyTubeActivity a = open(); View decor = a.getWindow().getDecorView();
+        MyTube.Video video = new MyTube.Video("ddddddddddd", "비트코인 정리", "코인채널", "", "9:00", "", "");
+        Button anchor = chip(decor, "목록 편집");
+        a.saveMenu(anchor, video); settle();
+        Dialog menu = latest(); PopupMenuTests.shot(a, menu, "mytube_list_live_save_phone");
+        assertNotNull("the 라이브만 보기 list marked", text(decorOf(menu), "코인 라이브 · 라이브만"));
+        assertNotNull("the others by name", text(decorOf(menu), "운동"));
+        tapText(decorOf(menu), "코인 라이브 · 라이브만");
+        assertEquals("kept there", List.of("비트코인 정리"), titles(book().pinned(live.id())));
+        assertEquals("‘코인 라이브’ 목록에 저장했어요 · 라이브만 보기 목록이라 ‘영상·채널 정리’에서 보여요", org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        // Moved there from another list's card: the same.
+        Dialog card = videosCard(a, chip(decor, "운동"), null);
+        tap(PopupMenuTests.described(decorOf(card), "‘하루 10분 스쿼트’ · 맨 위로, 다른 목록으로 옮기기, 빼기"));
+        tapText(decorOf(latest()), "다른 목록으로 옮기기");
+        Dialog lists = latest(); PopupMenuTests.shot(a, lists, "mytube_list_live_move_phone");
+        assertNotNull("marked here too", text(decorOf(lists), "코인 라이브 · 라이브만"));
+        tapText(decorOf(lists), "코인 라이브 · 라이브만");
+        assertEquals("moved there", "하루 10분 스쿼트", book().pinned(live.id()).get(0).title());
+        assertEquals("‘코인 라이브’(으)로 옮겼어요 · 라이브만 보기 목록이라 ‘영상·채널 정리’에서 보여요", org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        assertTrue("out of 운동", book().pinned(shelf.gym().id()).stream().noneMatch(v -> v.title().equals("하루 10분 스쿼트")));
+    }
+
+    /**
+     * Lists made or renamed with the old 마이튜브 carry no mark of whose they are (the old screen could not tell 준's names from the
+     * AI's): they count as his from the first opening on, so the AI asks before renaming one; 저장, the app's own, stays the AI's
+     * to rename, and a list the AI names later stays its own (검토: "Lists 준 named before this update are not marked mine").
+     */
+    @Test @Config(qualifiers = PHONE) public void listsFromBeforeAreJuns() throws Exception {
+        MyTubeBook book = book();
+        MyTube.Feed kept = book.makeList("저장", false);
+        MyTube.Feed coin = book.save(MyTube.savedList("코인 라이브")); book.liveWatch(coin.id(), true); // made with the old channel 저장 sheet
+        MyTubeActivity a = open();
+        String[] told = {null};
+        a.act(new JSONObject().put("do", "feed_edit").put("feed", "코인 라이브").put("name", "코인"), s -> told[0] = s); settle();
+        assertNull("not renamed at once: " + told[0], told[0]);
+        assertEquals("코인 라이브", book.feed(coin.id()).name());
+        Dialog ask = latest(); assertTrue("asked (Ui.dialog)", ask instanceof AlertDialog);
+        ((AlertDialog) ask).getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); settle();
+        assertEquals("‘코인 라이브’ 목록 이름은 그대로 뒀어요", told[0]);
+        assertEquals("‘저장’ 목록 이름을 ‘나중에 볼 영상’(으)로 바꿨어요", act(a, new JSONObject().put("do", "feed_edit").put("feed", "저장").put("name", "나중에 볼 영상")));
+        // Once: a list the AI names after that is not his, also when 마이튜브 opens again.
+        MyTube.Feed named = book.makeList("AI가 지은 목록", false);
+        a.finish(); settle();
+        open();
+        assertFalse("a list the AI named later is not 준's", book.mine(named.id()));
+        assertTrue("코인 라이브 is", book.mine(coin.id()));
+        assertFalse("저장 is the app's", book.mine(kept.id()));
+    }
+
+    /**
+     * A list keeps every video saved into it (it dropped the oldest past 200 without a word, and a 21st channel took the first
+     * one's place), and draws a page of them at a time, the rest with "N개 더 보기" (보이는 만큼만 그린다).
+     */
+    @Test @Config(qualifiers = PHONE) public void aLongListKeepsAllAndDrawsAPage() throws Exception {
+        Shelf shelf = shelf(); MyTubeBook book = book();
+        for (int i = 1; i <= 203; i++) book.keep(shelf.cook().id(), new MyTube.Video(String.format("v%010d", i), "요리 " + i, "집밥", "", "5:00", "", "직접 저장"));
+        for (int i = 1; i <= 22; i++) book.addSource(shelf.cook().id(), new MyTube.Channel("", "채널 " + i, "/@cook" + i, "@cook" + i, "", ""));
+        MyTubeActivity a = open(); View decor = a.getWindow().getDecorView();
+        tap(chip(decor, "요리"));
+        assertNotNull("the newest drawn", text(decor, "요리 203"));
+        assertNotNull("a page of 40", text(decor, "요리 164"));
+        assertNull("not all 204 at once", text(decor, "요리 163"));
+        Button more = chip(decor, "164개 더 보기"); assertNotNull("the rest on request", more);
+        tap(more);
+        assertNotNull("the next page", text(decor, "요리 124"));
+        assertNull(text(decor, "요리 123"));
+        Button rest = chip(decor, "124개 더 보기"); assertNotNull(rest);
+        View scroller = rest; while (!(scroller instanceof android.widget.ScrollView) && scroller.getParent() instanceof View p) scroller = p;
+        int[] at = new int[2], top = new int[2]; rest.getLocationInWindow(at); scroller.getLocationInWindow(top);
+        scroller.scrollBy(0, at[1] - top[1] - scroller.getHeight() / 2); idle();
+        shotScreen(a, "mytube_list_long_phone");
+        assertEquals("every video kept", 204, book.pinned(shelf.cook().id()).size());
+        assertEquals("the first saved still there", "김치찌개 끓이는 법", book.pinned(shelf.cook().id()).get(203).title());
+        assertEquals("every channel kept", 22, book.sources(shelf.cook().id()).size());
+        assertEquals("the first channel still there", "/@cook1", book.sources(shelf.cook().id()).get(0).path());
+    }
+
+    /**
+     * 라이브만 보기 turned off while the check it started is still running: the list shows its saved videos once that check ends,
+     * not the broadcasts that check found (검토: the off came while refreshing, so it was dropped, and the finished check wrote its
+     * broadcasts with a fresh time). YouTube is a stand-in here that holds the channel's page until it is let go.
+     */
+    @Test @Config(qualifiers = PHONE) public void liveOffDuringItsCheckShowsTheSavedVideos() throws Exception {
+        Shelf shelf = shelf();
+        try (HeldYouTube youtube = new HeldYouTube()) {
+            MyTubeActivity a = open(); View decor = a.getWindow().getDecorView();
+            youtube.hold = true;
+            assertTrue(chip(decor, "운동").performLongClick()); settle();
+            tapText(decorOf(latest()), "라이브만 보기 켜기 · 지금 꺼짐");
+            assertTrue("the check reached YouTube", until(() -> youtube.held.get() > 0));
+            assertTrue(chip(decor, "● 운동").performLongClick()); settle();
+            tapText(decorOf(latest()), "라이브만 보기 끄기 · 지금 켜짐");
+            assertFalse("off", book().liveWatch(shelf.gym().id()));
+            youtube.letGo();
+            assertTrue("the checks ended", until(() -> !checking(a)));
+            settle();
+            assertEquals("its saved videos shown", List.of("하루 10분 스쿼트", "런지 기초 자세"), titles(book().videos(shelf.gym().id())));
+            assertNotNull("on the screen", text(decor, "하루 10분 스쿼트"));
+            assertNull(text(decor, "비어 있어요 · 영상의 ‘저장’을 길게 누르면 이 목록을 골라 넣어요"));
+        }
+    }
+    /** Runs the main looper until it holds (or 10 seconds go by). */
+    static boolean until(java.util.function.BooleanSupplier done) {
+        for (int i = 0; i < 400; i++) { idle(); if (done.getAsBoolean()) return true; try { Thread.sleep(25); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; } }
+        return done.getAsBoolean();
+    }
+    @SuppressWarnings("unchecked")
+    static boolean checking(MyTubeActivity a) {
+        try { java.lang.reflect.Field jobs = MyTubeActivity.class.getDeclaredField("feedJobs"); jobs.setAccessible(true); return !((java.util.Map<String, ?>) jobs.get(a)).isEmpty(); }
+        catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+    /**
+     * A stand-in for the network while a test runs: every request goes through a proxy here. www.youtube.com's pages are held
+     * while hold is on, until letGo, then refused (502) like everything else, which is refused at once (thumbnails …).
+     */
+    static final class HeldYouTube implements AutoCloseable {
+        final java.net.ServerSocket server = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress());
+        final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger held = new java.util.concurrent.atomic.AtomicInteger();
+        final java.net.ProxySelector before = java.net.ProxySelector.getDefault();
+        volatile boolean hold;
+        HeldYouTube() throws Exception {
+            // A host remembered as unknown by an earlier test would skip the proxy (DirectHttps).
+            java.lang.reflect.Field direct = dev.jun.gyeot.core.DirectHttps.class.getDeclaredField("DIRECT"); direct.setAccessible(true);
+            ((java.util.Set<?>) direct.get(null)).clear();
+            Thread accept = new Thread(() -> {
+                while (!server.isClosed()) {
+                    try { java.net.Socket s = server.accept(); Thread t = new Thread(() -> serve(s)); t.setDaemon(true); t.start(); }
+                    catch (java.io.IOException closed) { return; }
+                }
+            }, "held-youtube"); accept.setDaemon(true); accept.start();
+            java.net.Proxy proxy = new java.net.Proxy(java.net.Proxy.Type.HTTP, new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), server.getLocalPort()));
+            java.net.ProxySelector.setDefault(new java.net.ProxySelector() {
+                @Override public List<java.net.Proxy> select(java.net.URI uri) { return List.of(proxy); }
+                @Override public void connectFailed(java.net.URI uri, java.net.SocketAddress at, java.io.IOException e) {}
+            });
+        }
+        private void serve(java.net.Socket s) {
+            try (s) {
+                java.io.InputStream in = s.getInputStream(); StringBuilder head = new StringBuilder(); int c;
+                while ((c = in.read()) >= 0) { head.append((char) c); if (head.toString().endsWith("\r\n\r\n")) break; }
+                if (hold && head.toString().startsWith("CONNECT www.youtube.com")) { held.incrementAndGet(); go.await(20, java.util.concurrent.TimeUnit.SECONDS); }
+                s.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                s.getOutputStream().flush();
+            } catch (Exception ignored) {}
+        }
+        void letGo() { go.countDown(); }
+        @Override public void close() throws Exception { go.countDown(); java.net.ProxySelector.setDefault(before); server.close(); }
+    }
 
     // ── 마이튜브 AI ─────────────────────────────────────────────────────────────
     static String act(MyTubeActivity a, JSONObject action) { String[] said = {null}; a.act(action, s -> said[0] = s); settle(); return said[0]; }

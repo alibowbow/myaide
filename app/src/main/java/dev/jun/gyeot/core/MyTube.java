@@ -559,6 +559,30 @@ public final class MyTube {
         for (Feed f : feeds) if (f.saved() && nameKey(f.name()).equals(key)) return f;
         return null;
     }
+    /** Words after a list's name, apart from it, that only say "a list" (운동 목록, 운동 플레이리스트; 버킷리스트 is a name). */
+    private static final java.util.regex.Pattern LIST_WORDS = java.util.regex.Pattern.compile(
+        "(?:\\s+(?:재생\\s*목록|플레이\\s*리스트|목록|리스트|playlist|list))+$", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** Those, joined to the name too, and the words that only say "videos" (운동영상 목록): only for finding a list that is there. */
+    private static final java.util.regex.Pattern LIST_OR_VIDEO_WORDS = java.util.regex.Pattern.compile(
+        "(?:\\s*(?:재생\\s*목록|플레이\\s*리스트|목록|리스트|동영상|영상들?)|\\s+(?:playlist|list|videos?))+$", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static String without(java.util.regex.Pattern words, String named) {
+        String clean = named == null ? "" : named.strip().replaceAll("\\s+", " ");
+        String bare = words.matcher(clean).replaceAll("").strip();
+        return bare.isEmpty() ? clean : bare;
+    }
+    /**
+     * The 저장 목록 a save by name goes into: named exactly, else by its name before 목록 · 리스트 · 영상 (‘운동 목록’, ‘운동 영상’
+     * are 운동); null when none. A save cannot lose anything, so it may look past those words (a rename or a delete may not).
+     */
+    public static Feed listToSave(List<Feed> feeds, String named) {
+        if (named == null || named.isBlank()) return null;
+        Feed there = listNamed(feeds, named);
+        if (there == null) there = listNamed(feeds, without(LIST_WORDS, named));
+        if (there == null) there = listNamed(feeds, without(LIST_OR_VIDEO_WORDS, named));
+        return there;
+    }
+    /** A new list's name from what was said: without the words that only say "a list" (홈트 목록 → 홈트; ‘나중에 볼 영상’ stays). */
+    public static String newListName(String named) { return without(LIST_WORDS, named); }
     /**
      * The feed the AI asked to change or delete: by its id or exact name; a near name (contains, contained) only among the 추천
      * feeds, so a guess never lands on one of the user's 저장 목록s.
@@ -591,7 +615,7 @@ public final class MyTube {
         + "{\"do\":\"feed_delete\",\"feed\":\"<id>\"} deletes a feed (the app asks the user first); {\"do\":\"organize_feeds\"} puts the feed list in a sensible order; "
         + "{\"do\":\"list_create\",\"name\":\"...\"} makes an empty 저장 목록 (the user's own list of videos and channels they keep, e.g. 운동); "
         + "{\"do\":\"control\",\"action\":\"pause|resume|next|previous|stop|like|skip\"}; {\"do\":\"save\"} saves what plays into the 저장 목록 it fits, "
-        + "{\"do\":\"save\",\"list\":\"name\"} into that 저장 목록 (made when there is none by that name: '이거 운동 목록에 저장해'); {\"do\":\"capture\"} saves the frame on screen; "
+        + "{\"do\":\"save\",\"list\":\"<a 저장 목록's id or its name as listed>\"} into that 저장 목록 ('이거 운동 목록에 저장해' → the list 운동; a name not listed makes that list); {\"do\":\"capture\"} saves the frame on screen; "
         + "{\"do\":\"summary\"} sums up what plays; {\"do\":\"quality\",\"value\":\"auto|max|hd1080|hd720|large|medium\"}; {\"do\":\"background\",\"on\":true} plays on with the screen off (YouTube Premium). "
         + "Use only these. A 저장 목록 (kind 저장 목록) holds only what the user saved: never feed_edit what it gathers; rename or delete one only when the user asks for exactly that. "
         + "Prefer doing over asking: a song or video named means play it; a topic to keep up with means a feed; a list to keep videos in means list_create; "

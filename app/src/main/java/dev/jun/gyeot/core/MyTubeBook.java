@@ -98,6 +98,32 @@ public final class MyTubeBook {
         if (mine && !mine(there.id())) mine(there.id(), true);
         return there;
     }
+    /**
+     * The 저장 목록 a video is saved into by name (the AI's {"do":"save","list":"운동 목록"}, said as 준 said it): the list of that
+     * name, else the one named before the words that only say "a list" (운동 목록, 운동 영상 → 운동), else a new list by the name
+     * without 목록 (홈트 목록 → 홈트), 준's. Saving into a list that is there leaves whose it is as it was. Saving cannot lose
+     * anything, so the name is read more loosely than a rename or a delete (MyTube.feedToChange), which never takes a near name.
+     */
+    public synchronized MyTube.Feed listToSave(String named) throws IOException {
+        MyTube.Feed there = MyTube.listToSave(lists(), named);
+        return there != null ? there : makeList(MyTube.newListName(named), true);
+    }
+    /**
+     * Lists from before 준 could make them by hand carry no mark of whose they are, though the old 마이튜브 made and renamed lists
+     * for him too (the channel 저장 sheet's 새 목록, 목록 편집's name): each becomes his, but 저장, the app's own. Done once
+     * (lists.json remembers it), as 마이튜브 first opens after the update: a list the AI names later stays the AI's. Returns how
+     * many it marked.
+     */
+    public synchronized int claimLists() throws IOException {
+        JSONObject done = read("lists.json"); if (done.optBoolean("claimed")) return 0;
+        int marked = 0;
+        for (MyTube.Feed f : lists()) {
+            if (MyTube.SAVED_FEED_NAME.equals(f.name()) || mine(f.id())) continue;
+            mine(f.id(), true); marked++;
+        }
+        put(done, "claimed", true); write("lists.json", done);
+        return marked;
+    }
     /** A 저장 목록's new name: its id, videos, channels and settings stay. Another list's name (spaces and case aside) is refused. */
     public synchronized MyTube.Feed renameList(String id, String name) throws IOException {
         String clean = name == null ? "" : name.strip().replaceAll("\\s+", " ");
@@ -241,8 +267,8 @@ public final class MyTubeBook {
             List<MyTube.Video> list = videos(feed); list.removeIf(v -> v.id().equals(video.id())); list.add(0, video);
             videos(feed, list, refreshedAt(feed));
         }
+        // Every one kept: it used to keep 200 and drop the oldest without a word (CLAUDE.md: no count limit on what is saved).
         List<MyTube.Video> pins = pinned(feed); pins.removeIf(v -> v.id().equals(video.id())); pins.add(0, video);
-        while (pins.size() > 200) pins.remove(pins.size() - 1);
         JSONArray out = new JSONArray(); for (MyTube.Video v : pins) out.put(v.json());
         JSONObject file = read("pins-" + feed + ".json"); put(file, "videos", out); write("pins-" + feed + ".json", file);
         mark(feed, video, true);
@@ -277,8 +303,8 @@ public final class MyTubeBook {
     }
     public synchronized void addSource(String feed, MyTube.Channel channel) throws IOException {
         if (channel == null || channel.path().isEmpty()) return;
+        // Every one kept (a 21st took the first one's place before).
         List<MyTube.Channel> all = sources(feed); all.removeIf(c -> c.path().equalsIgnoreCase(channel.path())); all.add(channel);
-        while (all.size() > 20) all.remove(0);
         JSONArray out = new JSONArray(); for (MyTube.Channel c : all) out.put(c.json());
         JSONObject file = read("pins-" + feed + ".json"); put(file, "channels", out); write("pins-" + feed + ".json", file);
     }

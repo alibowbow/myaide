@@ -30,6 +30,9 @@ final class MyTubeListsRegression {
             videos(new MyTubeBook(new File(dir, "videos")));
             deleting(new MyTubeBook(new File(dir, "deleting")));
             theAi(new MyTubeBook(new File(dir, "ai")));
+            keepsAll(new MyTubeBook(new File(dir, "all")));
+            savingByName(new MyTubeBook(new File(dir, "named")));
+            fromBefore(new MyTubeBook(new File(dir, "before")));
         } finally { delete(dir); }
         System.out.println("MyTube saved-list regression checks passed: " + checked);
     }
@@ -211,6 +214,70 @@ final class MyTubeListsRegression {
         JSONObject edit = new JSONObject().put("do", "feed_edit").put("feed", gym.id()).put("about", "스쿼트는 빼 줘").put("days", 1);
         MyTube.Feed edited = MyTube.feedEdited(gym, edit);
         same(gym, edited, "what it holds is not the AI's to rewrite");
+    }
+
+    /**
+     * No count limit on what 준 keeps (CLAUDE.md: 저장 개수 제한은 두지 않는다): a list kept 200 saved videos and dropped the
+     * oldest without a word past that, now also reached by moving videos; its channels stopped at 20 the same way (검토).
+     */
+    static void keepsAll(MyTubeBook book) throws Exception {
+        MyTube.Feed gym = book.makeList("운동", true), cook = book.makeList("요리", true);
+        for (int i = 1; i <= 230; i++) book.keep(gym.id(), video(String.format("v%010d", i), "영상 " + i));
+        same(230, book.pinned(gym.id()).size(), "every saved video kept");
+        same("영상 1", book.pinned(gym.id()).get(229).title(), "the oldest still there");
+        same(230, book.videos(gym.id()).size(), "and shown");
+        book.keep(cook.id(), video("zzzzzzzzzzz", "옮길 영상"));
+        book.moveVideo(cook.id(), gym.id(), "zzzzzzzzzzz");
+        same(231, book.pinned(gym.id()).size(), "a video moved in takes no other's place");
+        same("영상 1", book.pinned(gym.id()).get(230).title(), "the oldest still there after a move");
+        for (int i = 1; i <= 26; i++) book.addSource(gym.id(), new MyTube.Channel("", "채널 " + i, "/@c" + i, "@c" + i, "", ""));
+        same(26, book.sources(gym.id()).size(), "every channel kept");
+        same("/@c1", book.sources(gym.id()).get(0).path(), "the first channel still there");
+    }
+
+    /**
+     * The AI's save into a list by name, as 준 said it ("이거 운동 목록에 저장해" → {"do":"save","list":"운동 목록"}): into 운동, not a
+     * second list ‘운동 목록’ that would hold the video while 운동 does not (검토). A name not there makes that list, without 목록.
+     */
+    static void savingByName(MyTubeBook book) throws Exception {
+        MyTube.Feed kept = book.makeList("저장", false), gym = book.makeList("운동", true), later = book.makeList("나중에 볼 영상", true);
+        for (String said : new String[]{"운동", "운동 목록", "운동목록", "운동 영상", "운동 영상 목록", " 운동  리스트 ", "운동 재생목록", "운동 플레이리스트", "운동 videos", gym.id()})
+            same(gym.id(), book.listToSave(said).id(), "‘" + said + "’ is 운동");
+        same(later.id(), book.listToSave("나중에 볼 영상").id(), "a name with 영상 in it, as it is");
+        same(later.id(), book.listToSave("나중에 볼 영상 목록").id(), "and with 목록 after it");
+        same(kept.id(), book.listToSave("저장 목록").id(), "저장 목록 is the list 저장");
+        check(!book.mine(kept.id()), "saving into the AI's list leaves it the AI's");
+        same(3, book.lists().size(), "no list made for any of those");
+        MyTube.Feed made = book.listToSave("홈트 목록");
+        same("홈트", made.name(), "a new list without 목록");
+        check(book.mine(made.id()), "named by 준: his");
+        same("버킷리스트", book.listToSave("버킷리스트").name(), "a name that ends in 리스트 stays whole");
+        same("하체 운동", book.listToSave("하체 운동").name(), "another name is another list");
+        same(6, book.lists().size(), "three made");
+        same("운동", MyTube.newListName("운동 목록"), "the new name");
+        same("목록", MyTube.newListName("목록"), "only the word: kept");
+        check(MyTube.listToSave(book.lists(), "  ") == null, "no name: none");
+        // A rename or a delete still never takes a near name.
+        check(MyTube.feedToChange(book.feeds(), "운동 목록") == null, "a near name is not a list to rename or delete");
+    }
+
+    /**
+     * Lists from before carry no mark of whose they are: the old 마이튜브 made lists for 준 (the channel 저장 sheet's 새 목록) and
+     * renamed them (목록 편집), so each counts as his from the update on (the AI asks before renaming it); 저장 stays the app's.
+     */
+    static void fromBefore(MyTubeBook book) throws Exception {
+        MyTube.Feed kept = book.save(MyTube.savedList("저장")), coin = book.save(MyTube.savedList("코인 라이브")), named = book.save(MyTube.savedList("헬스"));
+        MyTube.Feed news = book.save(new MyTube.Feed("", "AI 뉴스", MyTube.Kind.NEWS, "AI", "", 3));
+        check(!book.mine(coin.id()), "no mark before");
+        same(2, book.claimLists(), "two lists marked");
+        check(book.mine(coin.id()) && book.mine(named.id()), "his");
+        check(!book.mine(kept.id()), "저장 is the app's");
+        check(!book.mine(news.id()), "a 추천 feed is no list");
+        MyTube.Feed later = book.makeList("AI가 지은 목록", false);
+        same(0, book.claimLists(), "once: nothing marked again");
+        check(!book.mine(later.id()), "a list the AI names later is not his");
+        same(0, new MyTubeBook(book.dir()).claimLists(), "also when 마이튜브 opens again");
+        check(!book.mine(later.id()), "still the AI's");
     }
 
     static void delete(File f) { File[] in = f.listFiles(); if (in != null) for (File c : in) delete(c); f.delete(); }

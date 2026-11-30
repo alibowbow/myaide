@@ -576,7 +576,8 @@ if __name__ == '__main__':
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (bridge, jars[-1]))), 'dev.jun.gyeot.core.PageBridgeRegression'])
     # 마이튜브 저장 목록 (core/MyTubeBook, MyTube): a list made by hand once per name at the end of the 저장 row, renamed with all
     # it holds, moved in its own row (it swapped with an unseen 추천 feed), videos moved between lists without loss and
-    # reordered, and the AI never landing on 준's list by a near name or rewriting it as a feed (준: "마이튜브 저장목록 편집이 안돼").
+    # reordered, and the AI never landing on 준's list by a near name or rewriting it as a feed (준: "마이튜브 저장목록 편집이 안돼");
+    # a save by name ("운동 목록") goes into 운동, lists from before are 준's, and a list keeps every video and channel (no 200 · 20).
     mytube_lists = BUILD / 'mytube-list-checks'
     mytube_lists.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', mytube_lists, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeListsRegression.java'])
