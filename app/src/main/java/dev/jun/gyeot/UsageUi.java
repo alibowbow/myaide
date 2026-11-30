@@ -95,6 +95,7 @@ final class UsageUi {
         StringBuilder seen = new StringBuilder();
         for (String engine : ENGINES) if (store.ready(engine)) seen.append(engine).append(':').append(store.usageRoute(engine)).append('|');
         seen.append(store.codexImages.connected()).append('|').append(CHECK_STATE.get()).append('|');
+        seen.append(store.typecast.connected()).append(':').append(store.typecast.version).append('|');
         return seen.append(store.usage.version()).append('|').append(now / 60_000).toString();
     }
     /** load, on the page's reader; then hears the page there (post it to draw it). Nothing is heard when it could not be read. */
@@ -221,6 +222,8 @@ final class UsageUi {
      * changed runs once the reads are done and kept, so the page draws them.
      */
     static void check(AppStore store, boolean force, Runnable changed) {
+        // 타입캐스트's month as Typecast counts it (its own thread, a minute apart unless forced; redrawn by its version).
+        store.typecast.refresh(force);
         long now = System.currentTimeMillis();
         boolean codex = store.codexImages.connected() && due(CODEX, force, now), grok = store.grok.connected() && due(GROK_PAGE, force, now);
         Long agyLast = CHECKED.get(AGY_PAGE);
@@ -280,7 +283,7 @@ final class UsageUi {
     void fill(LinearLayout box, Page page, Consumer<String> open, Runnable recheck) {
         spare(box, page, System.currentTimeMillis(), ZoneId.systemDefault());
         box.addView(ui.sectionHeader("남은 한도"));
-        if (recheck != null && (store.codexImages.connected() || store.grok.connected() || store.antigravity.connected())) {
+        if (recheck != null && (store.codexImages.connected() || store.grok.connected() || store.antigravity.connected() || store.typecast.connected())) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = ui.dp(6);
             box.addView(ui.actions(ui.chip("지금 다시 확인", recheck)), p);
         }
@@ -302,11 +305,13 @@ final class UsageUi {
             box.addView(ui.footer("Groq는 하루 요청 횟수와 하루 토큰(보내고 받은 글의 양)을 따로 세요. 둘 중 하나라도 차면 Groq가 막고, Groq가 알려 준 시간이 지나면 다시 써요. "
                 + "퍼레 대화는 한 번에 긴 글을 보내서 횟수보다 토큰이 먼저 찰 수 있어요. 한 모델이 차면 같은 급에서 한도가 남은 모델이 이어받아요."));
         }
-        // 타입캐스트 (퍼레 목소리; 준: "타입캐스트는 매달 26일이 갱신일이야 사용한도에 뜨게해줘"): its free characters and their 26th.
+        // 타입캐스트 (퍼레 목소리; 준: "타입캐스트는 매달 26일이 갱신일이야 사용한도에 뜨게해줘", "타입캐스트는 26일 기준으로
+        // 카운팅해야지"): the month's credits as Typecast's dashboard shows them, from the 26th.
         if (store.typecast.connected()) {
             box.addView(ui.sectionHeader("타입캐스트 · 퍼레 목소리"));
             box.addView(typecast(java.time.LocalDate.now()));
-            box.addView(ui.footer("한 달에 " + String.format(java.util.Locale.KOREA, "%,d", TypecastAccount.FREE) + "자 무료이고 매달 26일에 다시 채워져요. 이 폰에서 퍼레가 말한 글자를 센 거예요. 다 쓰면 갱신일까지 휴대폰 기본 목소리로 말해요."));
+            box.addView(ui.footer("타입캐스트 대시보드의 ‘월 정기 크레딧’이에요(한 글자 1크레딧). 이 화면을 열 때, 퍼레가 말하고 2분쯤 뒤에 타입캐스트에 물어요(1분에 한 번, 줄을 누르면 바로). "
+                + "그 사이 말한 건 이 폰이 더해 둬요. 묻지 못하면 이 폰에서 센 값이에요. 26일에 다시 채워지고, 다 쓰면 그때까지 휴대폰 기본 목소리로 말해요."));
         }
         box.addView(ui.sectionHeader("최근 7일"));
         LinearLayout recent = recent(page.totals());
@@ -480,14 +485,21 @@ final class UsageUi {
      * requests against the free requests a day, who stopped it and until when when it is stopped, and a bar filled by what is
      * left. Gemini's say when Google fills them again (midnight Pacific); Groq's say today's tokens, which Groq counts apart.
      */
-    /** 타입캐스트's row: the characters spoken since the last 26th against the free ones, and when they fill again. */
+    /**
+     * 타입캐스트's row (core/TypecastUsage): the month's credits as Typecast counts them ("4,179 / 15,000 크레딧"), then when
+     * they fill again (the 26th) and whose number it is: Typecast's, asked when (plus what was sent after), or the phone's own
+     * count since the 26th with why Typecast's is not there. A tap asks Typecast now.
+     */
     LinearLayout typecast(java.time.LocalDate today) {
-        int used = store.typecast.used(), free = TypecastAccount.FREE;
-        long days = dev.jun.gyeot.core.TypecastCycle.daysLeft(today);
-        String when = dev.jun.gyeot.core.TypecastCycle.renewsWords(today) + " 갱신 · " + (days <= 1 ? "내일" : days + "일 뒤");
+        TypecastAccount t = store.typecast;
+        dev.jun.gyeot.core.TypecastUsage.Shown shown = dev.jun.gyeot.core.TypecastUsage.shown(t.reading(), t.own(), today);
+        String amount = dev.jun.gyeot.core.TypecastUsage.amount(shown), detail = t.detail(today, System.currentTimeMillis());
         LinearLayout box = ui.group();
-        ui.addRow(box, ui.listRow(0, 0, String.format(java.util.Locale.KOREA, "%,d / %,d자", used, free),
-            (used >= free ? "다 썼어요 · " : "남은 글자 " + String.format(java.util.Locale.KOREA, "%,d", free - used) + "자 · ") + when, null, null), false);
+        LinearLayout row = ui.listRow(0, 0, amount, detail, null, () -> t.refresh(true));
+        TextView sub = ((Ui.ListRow) row).parts.subtitle();
+        if (sub != null) { sub.setSingleLine(false); sub.setMaxLines(3); if (shown.full() || !shown.typecasts() && !t.problem().isBlank()) sub.setTextColor(Ui.WARNING); }
+        row.setContentDescription(amount + ", " + detail + ", 누르면 타입캐스트에 다시 물어봐요");
+        ui.addRow(box, row, false);
         return box;
     }
     LinearLayout quota(String[] models, boolean groq, long now) {

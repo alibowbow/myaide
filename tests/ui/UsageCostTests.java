@@ -295,7 +295,9 @@ public class UsageCostTests {
         LinearLayout box = ui.column(); box.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24));
         box.addView(ui.sectionHeader("타입캐스트 · 퍼레 목소리")); box.addView(usage.typecast(java.time.LocalDate.now()));
         ScrollView scroll = new ScrollView(a); scroll.addView(box); a.setContentView(scroll); settle(a, box);
-        assertNotNull(text(box, "1,234 / 15,000자"));
+        // Typecast not asked (no key here): the phone's own count, in Typecast's credits, said to be the phone's (TypecastUsageTests).
+        assertNotNull(text(box, "1,234 / 15,000 크레딧"));
+        assertTrue("whose number", shows(box, "이 폰에서 센 값"));
         assertTrue("when it fills again", shows(box, "26일 갱신"));
         shot(box, "usage-typecast");
     }

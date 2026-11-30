@@ -589,6 +589,13 @@ if __name__ == '__main__':
     mytube_lists.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', mytube_lists, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeListsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_lists, jars[-1]))), 'dev.jun.gyeot.core.MyTubeListsRegression'])
+    # 타입캐스트 사용량 (core/TypecastUsage): Typecast's own count (GET /v1/users/me/subscription), as its dashboard shows it, from
+    # the 26th, checked before each sentence; the phone's own count only until Typecast answers, and said to be the phone's
+    # (준: "타입캐스트는 26일 기준으로 카운팅해야지": the app showed what it had counted since that version came, not 4,179).
+    typecast_usage = BUILD / 'typecast-usage-checks'
+    typecast_usage.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', typecast_usage, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TypecastUsageRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (typecast_usage, jars[-1]))), 'dev.jun.gyeot.core.TypecastUsageRegression'])
     check_composers()
     check_popups()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.

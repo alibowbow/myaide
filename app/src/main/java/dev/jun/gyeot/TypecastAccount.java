@@ -4,8 +4,10 @@ import android.content.SharedPreferences;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import dev.jun.gyeot.core.TypecastUsage;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -15,19 +17,36 @@ import org.json.JSONObject;
  * on the device (SecretStore.TYPECAST) and sent only to api.typecast.ai. A key is saved once Typecast's voice list answers to
  * it; then 퍼레's voice is chosen: the voices Typecast recommends for a cute, bright, young character are checked against its
  * list (a child or a teen first, for anime, games or conversation, with a happy emotion) and the best is taken, with the
- * next few kept to choose from on the settings page. The characters spoken are counted against the free 15,000, which fill again on the 26th of every month (TypecastCycle);
- * past them 퍼레 speaks with the phone's own voice (TypecastVoice).
+ * next few kept to choose from on the settings page. What 퍼레 says is checked against the month's credits as Typecast
+ * counts them (core/TypecastUsage: its own number, asked when 사용량 opens and after speaking, at most once a minute; one
+ * credit a character), which fill again on the 26th of every month (TypecastCycle); past them 퍼레 speaks with the phone's
+ * own voice. The app also counts what it sends, for what was sent after asking and for when Typecast cannot be asked.
  */
 final class TypecastAccount {
     static final String API = "https://api.typecast.ai", KEYS = "https://typecast.ai/developers/api";
-    static final int FREE = 15_000;
-    private static final String VOICES = "typecastVoices", VOICE = "typecastVoice", USED = "typecastUsed", MONTH = "typecastMonth";
+    /** The free plan's credits a month, until Typecast says what the key's plan has (core/TypecastUsage). */
+    static final int FREE = TypecastUsage.FREE;
+    private static final String VOICES = "typecastVoices", VOICE = "typecastVoice", USED = "typecastUsed", MONTH = "typecastMonth", READING = "typecastReading";
     /** What 퍼레 sounds like, for Typecast's recommendations. */
     static final String WANTED = "귀엽고 밝고 상냥한 어린 캐릭터 목소리, 한국어 대화, 애니메이션 마스코트";
     private final SecretStore secrets; private final SharedPreferences settings; private final Runnable changed;
-    private final ExecutorService network = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-typecast"); t.setDaemon(true); return t; });
+    private final ScheduledExecutorService network = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "gyeot-typecast"); t.setDaemon(true); return t; });
     volatile String notice = ""; volatile boolean busy;
+    /**
+     * Asking Typecast for the month's credits: when it was last asked, whether it is being asked, why the last ask failed
+     * (blank when it did not) and when; version changes whenever any of it does (UsageUi.fingerprint redraws on it).
+     */
+    private volatile long tried, lastSent, problemAt; private volatile boolean asking; private volatile String problem = ""; volatile int version;
+    /** Typecast's last answer (core/TypecastUsage.Reading), read from the settings once. */
+    private volatile TypecastUsage.Reading reading; private volatile boolean loaded;
+    /** The ask after speaking, once Typecast has counted the last sentence (TypecastUsage.settleAt). */
+    private java.util.concurrent.ScheduledFuture<?> settle;
+    /** What was sent in the last few minutes, {when, credits}: an ask right after may not see it yet (TypecastUsage.unsettled). */
+    private final java.util.ArrayDeque<long[]> recent = new java.util.ArrayDeque<>();
     TypecastAccount(SecretStore secrets, SharedPreferences settings, Runnable changed) { this.secrets = secrets; this.settings = settings; this.changed = changed; }
+    /** How Typecast is asked for this key's month (GET /v1/users/me/subscription, core/TypecastUsage); replaced in tests. */
+    interface Subscription { String read(String key) throws Exception; }
+    static volatile Subscription subscription = TypecastAccount::subscription;
 
     boolean connected() { return secrets.has(SecretStore.TYPECAST); }
     String key() { try { return secrets.get(SecretStore.TYPECAST); } catch (Exception e) { return ""; } }
@@ -36,17 +55,87 @@ final class TypecastAccount {
     /** The voices kept to choose from, best first. */
     JSONArray candidates() { try { return new JSONArray(settings.getString(VOICES, "[]")); } catch (Exception e) { return new JSONArray(); } }
     void choose(JSONObject voice) { if (voice != null && !voice.optString("id").isBlank()) { settings.edit().putString(VOICE, voice.toString()).apply(); changed.run(); } }
-    /** Characters spoken since the last 26th (Typecast fills the free ones again on the 26th: core/TypecastCycle). */
-    int used() { return dev.jun.gyeot.core.TypecastCycle.current(settings.getString(MONTH, ""), java.time.LocalDate.now()) ? settings.getInt(USED, 0) : 0; }
-    synchronized void count(int chars) {
-        java.time.LocalDate today = java.time.LocalDate.now();
-        int before = dev.jun.gyeot.core.TypecastCycle.current(settings.getString(MONTH, ""), today) ? settings.getInt(USED, 0) : 0;
-        settings.edit().putString(MONTH, dev.jun.gyeot.core.TypecastCycle.key(today)).putInt(USED, before + Math.max(0, chars)).apply();
+    /** Credits the app itself sent since the last 26th (Typecast fills them again on the 26th: core/TypecastCycle). */
+    int own() { return dev.jun.gyeot.core.TypecastCycle.current(settings.getString(MONTH, ""), java.time.LocalDate.now()) ? settings.getInt(USED, 0) : 0; }
+    /** Typecast's last answer, or null. */
+    TypecastUsage.Reading reading() {
+        if (!loaded) { reading = TypecastUsage.Reading.of(settings.getString(READING, "")); loaded = true; }
+        return reading;
     }
-    /** "12월 26일": when the free characters fill again. */
+    /** The month's credits as shown and checked: Typecast's number plus what was sent after asking, else the app's own count. */
+    TypecastUsage.Shown shown() { return TypecastUsage.shown(reading(), own(), java.time.LocalDate.now()); }
+    int used() { return shown().used(); }
+    /** "4,179 / 15,000 크레딧". */
+    String amount() { return TypecastUsage.amount(shown()); }
+    /** The row's line under it: when they fill again, whose number it is and since when, and why Typecast was not asked. */
+    String detail(java.time.LocalDate day, long now) { return TypecastUsage.detail(TypecastUsage.shown(reading(), own(), day), day, now, asking, problem, problemAt); }
+    /** Why the last ask failed, blank when it did not. */
+    String problem() { return problem; }
+    /** Credits sent to Typecast (its answer came: a 2xx), counted when they are spent; Typecast is asked once it has counted them. */
+    synchronized void count(int credits) {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        int before = own();
+        settings.edit().putString(MONTH, dev.jun.gyeot.core.TypecastCycle.key(today)).putInt(USED, before + Math.max(0, credits)).apply();
+        lastSent = System.currentTimeMillis(); version++;
+        recent.addLast(new long[]{lastSent, Math.max(0, credits)});
+        while (!recent.isEmpty() && recent.peekFirst()[0] <= lastSent - TypecastUsage.SETTLE_MS) recent.removeFirst();
+        settleLater(TypecastUsage.settleAt(lastSent, tried) - lastSent);
+    }
+    /** "12월 26일": when the credits fill again. */
     String renews() { return dev.jun.gyeot.core.TypecastCycle.renewsWords(java.time.LocalDate.now()); }
-    /** Whether this many more characters still fit in the month's free allowance. */
-    boolean fits(int chars) { return used() + chars <= FREE; }
+    /** Whether this many more credits still fit in the month's (Typecast's number); when not, Typecast is asked again (a minute apart). */
+    boolean fits(int credits) {
+        boolean fits = shown().fits(credits);
+        if (!fits) refresh(false);
+        return fits;
+    }
+    /** Typecast refused speech: 402 is its "not enough credits", so its own number is asked (a minute apart) and shown. */
+    void refused(int status) { if (status == 402) refresh(false); }
+    /**
+     * Asks Typecast for the month's credits on its own thread: unless forced (준 tapped the row or 지금 다시 확인), at most once
+     * a minute. What it says is kept with the app's own count at that moment, so what is sent after it is added to it.
+     */
+    void refresh(boolean force) {
+        if (!connected()) return;
+        long now = System.currentTimeMillis();
+        synchronized (this) {
+            if (asking || !TypecastUsage.due(tried, now, force)) return;
+            asking = true; tried = now;
+        }
+        version++;
+        try { network.execute(this::ask); } catch (java.util.concurrent.RejectedExecutionException stopped) { asking = false; }
+    }
+    private void ask() {
+        try {
+            String key = key(); long at = System.currentTimeMillis(); int base;
+            // What was sent just before may not be in Typecast's answer yet: it stays added until the ask after it settles.
+            synchronized (this) { base = own() - TypecastUsage.unsettled(recent, at); }
+            TypecastUsage.Reading r = TypecastUsage.parse(subscription.read(key), at, java.time.LocalDate.now(), base);
+            settings.edit().putString(READING, r.json().toString()).apply();
+            reading = r; loaded = true; problem = "";
+        } catch (java.io.IOException offline) { problem = "연결하지 못했어요"; problemAt = System.currentTimeMillis(); }
+        catch (Exception refused) { problem = refused.getMessage() == null || refused.getMessage().isBlank() ? "답을 받지 못했어요" : refused.getMessage(); problemAt = System.currentTimeMillis(); }
+        finally { asking = false; version++; changed.run(); }
+    }
+    /** The ask after speaking, delay from now; one at a time (a later sentence moves it later), never within a minute of the last. */
+    private synchronized void settleLater(long delay) {
+        if (settle != null) settle.cancel(false);
+        try {
+            settle = network.schedule(() -> {
+                long wait = TypecastUsage.settleAt(lastSent, tried) - System.currentTimeMillis();
+                if (wait > 1000) settleLater(wait); else refresh(false);
+            }, Math.max(0, delay), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException stopped) { settle = null; }
+    }
+    /** Typecast's answer for this key's month (sent only to api.typecast.ai); why not, in words, when it does not answer. */
+    static String subscription(String key) throws Exception {
+        if (key == null || key.isBlank()) throw new IllegalStateException("저장된 키를 읽지 못했어요");
+        try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("GET", API + TypecastUsage.PATH, Map.of("X-API-KEY", key, "Accept", "application/json"), null, 15_000, null)) {
+            String body = OpenAiAccount.Http.read(response.body, 64 * 1024);
+            if (response.status >= 300) throw new IllegalStateException(TypecastUsage.refused(response.status));
+            return body;
+        }
+    }
 
     /** Checks a pasted key with Typecast's voice list, then keeps it and chooses 퍼레's voice; says why when it does not. */
     void save(String value) {
@@ -54,7 +143,7 @@ final class TypecastAccount {
         if (key.isEmpty() || key.contains(" ") || key.length() < 16) { notice("키 형식을 확인해 주세요. 타입캐스트 API 콘솔의 키를 붙여 넣어요."); return; }
         busy = true; notice("키를 확인하고 퍼레 목소리를 고르는 중이에요…");
         network.execute(() -> {
-            try { JSONArray picked = pick(key); secrets.put(SecretStore.TYPECAST, key); keep(picked); notice(""); }
+            try { JSONArray picked = pick(key); secrets.put(SecretStore.TYPECAST, key); keep(picked); forgetReading(); notice(""); refresh(true); }
             catch (Exception e) { notice(e.getMessage() == null ? "키를 확인하지 못했어요." : e.getMessage()); }
             finally { busy = false; changed.run(); }
         });
@@ -71,8 +160,10 @@ final class TypecastAccount {
     }
     void remove() {
         try { secrets.put(SecretStore.TYPECAST, ""); } catch (Exception ignored) {}
-        settings.edit().remove(VOICES).remove(VOICE).apply(); notice("");
+        settings.edit().remove(VOICES).remove(VOICE).apply(); forgetReading(); notice("");
     }
+    /** Another key may be another account: its answer is asked again. */
+    private void forgetReading() { settings.edit().remove(READING).apply(); reading = null; loaded = true; problem = ""; tried = 0; version++; }
     /** The candidates kept; the chosen voice stays when it is still among them, else the best is taken. */
     private void keep(JSONArray picked) {
         String now = voice().optString("id"); JSONObject chosen = null;
