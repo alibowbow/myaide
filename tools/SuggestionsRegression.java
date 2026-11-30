@@ -7,6 +7,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * 오늘의 제안 never brings back a day already over (준, 2026-11-30: "제안에서 날짜 지난것들을 자꾸 제안해", "2주 지난
@@ -14,7 +15,10 @@ import org.json.JSONArray;
  * its date or without, with a follow-up word (정산, 정리), from the note or from "다음 주 토요일" said on the 12th; the
  * relative words in the material shown with the day they meant; the note's distances never piling up; a time today that has
  * passed; and a card put away (however many came after it, however it is worded) or taken that stays gone, while a card for
- * a day still ahead and an undated one keep coming. Run by tools/build.py.
+ * a day still ahead and an undated one keep coming. After review: a card's bare 오늘, 지난 토요일 or 어제 is no day ahead; a
+ * card's body (its reason) never hides other work; taken work keeps coming; a time of a habit, of yesterday or after an event
+ * ends nothing; a bare 토요일 said the day after is the one gone; a memory's 다음 주 토요일 counts from when it was said, not
+ * from its last update. Run by tools/build.py.
  */
 final class SuggestionsRegression {
     private static int checked;
@@ -37,6 +41,12 @@ final class SuggestionsRegression {
         timeToday();
         putAwayStaysAway();
         takenStaysGone();
+        noDayAheadByItsWords();
+        bodiesNameOtherWork();
+        takenWorkKeepsComing();
+        timesNotToday();
+        weekdaysGone();
+        memoriesCountFromWhenSaid();
         System.out.println("SuggestionsRegression: " + checked + " checks passed");
     }
 
@@ -136,5 +146,88 @@ final class SuggestionsRegression {
         check(Proactive.putAway(feedback, card("오늘 오후 3시 팀 회의 준비", "회의 자료를 챙겨요", "회의 자료 정리해 줘"), at(11, 30, 15, 30), SEOUL), "…until its time is gone");
         check(!Proactive.putAway(feedback, card("AI 모델 카탈로그 업데이트", "새 모델을 더해요", "카탈로그 업데이트해 줘"), NOW, SEOUL), "others come");
         same(LocalDate.of(2026, 11, 30), java.time.Instant.ofEpochMilli(NOW).atZone(SEOUL).toLocalDate(), "today");
+    }
+
+    /**
+     * A card's own words that name no day ahead (오늘, 지난 토요일, 어제 밤 10시) never let back the 모임 put away or taken: every
+     * card is for today, so the reworded card "오늘 회비 정산을 마무리해요" came back.
+     */
+    static void noDayAheadByItsWords() {
+        JSONArray put = Proactive.react(new JSONArray(), card("진주 통치모임 정산", "모임 비용 정산을 어떻게 할지 정해 볼까요?", "통치모임 정산 도와줘"), false, at(11, 20, 9, 0));
+        check(Proactive.putAway(put, card("통치모임 회비 정산", "오늘 회비 정산을 마무리해요", "회비 정산 도와줘"), NOW, SEOUL), "오늘 alone is no day ahead");
+        check(Proactive.putAway(put, card("통치모임 회비 정산", "지난 토요일 모임 회비 정산을 마무리해요", "회비 정산 도와줘"), NOW, SEOUL), "지난 토요일 is gone");
+        check(Proactive.putAway(put, card("통치모임 회비 정산", "어제 밤 10시에 말한 대로 회비를 나눠요", "회비 나눠 줘"), NOW, SEOUL), "어제 밤 10시 is gone");
+        check(Proactive.putAway(put, card("통치모임 회비 정산", "토요일 모임 회비 정산을 마무리해요", "회비 정산 도와줘"), NOW, SEOUL), "a follow-up's bare 토요일, two days on, is the one gone");
+        check(!Proactive.putAway(put, card("통치모임 회비 정산", "12/13 모임 전에 회비를 걷어요", "회비 걷어 줘"), NOW, SEOUL), "a day ahead still comes");
+        JSONArray taken = Proactive.react(new JSONArray(), card("진주 통치모임 장소 정하기", "모임 장소를 아직 못 정했어요", "모임 장소 찾아 줘"), true, at(11, 12, 9, 0));
+        check(Proactive.putAway(taken, card("진주 통치모임 장소 정하기", "오늘 모임 장소를 정해 볼까요?", "장소 찾아 줘"), NOW, SEOUL), "taken, then asked again for 오늘");
+        JSONArray earlier = Proactive.react(new JSONArray(), card("오늘 오후 3시 팀 회의 준비", "회의 자료를 챙겨요", "회의 자료 정리해 줘"), true, NOW - 3_600_000L);
+        check(Proactive.putAway(earlier, card("오늘 오후 3시 팀 회의 준비", "회의 자료를 챙겨요", "회의 자료 정리해 줘"), NOW, SEOUL), "taken an hour ago for the same 회의: answered");
+    }
+
+    /** A card's body gives its reason, which names the user's other work: putting it away hides the card, not that work. */
+    static void bodiesNameOtherWork() {
+        JSONArray put = Proactive.react(new JSONArray(), card("치과 세미나 자료 찾기", "임플란트 교과서 작업에 쓸 최신 논문을 모아요", "세미나 자료 찾아 줘"), false, at(11, 29, 9, 0));
+        check(!Proactive.putAway(put, card("임플란트 교과서 이어서 작성", "교과서 HTML을 이어 써요", "임플란트 교과서 이어서 써 줘"), NOW, SEOUL), "the main work its body named still comes");
+        check(Proactive.putAway(put, card("세미나 자료 치과 논문", "논문을 모아요", "논문 찾아 줘"), NOW, SEOUL), "the card itself in other words stays away");
+    }
+
+    /** Taken work (맡기기) is no question answered: its next step, and the same work again, keep coming. */
+    static void takenWorkKeepsComing() {
+        JSONArray taken = Proactive.react(new JSONArray(), card("석션덴쳐 교과서 3장 이어 쓰기", "3장을 이어 써요", "3장 이어 써 줘"), true, at(11, 29, 9, 0));
+        check(!Proactive.putAway(taken, card("석션덴쳐 교과서 4장 이어 쓰기", "4장을 이어 써요", "4장 이어 써 줘"), NOW, SEOUL), "the next step");
+        check(!Proactive.putAway(taken, card("석션덴쳐 교과서 3장 이어 쓰기", "3장을 마저 써요", "3장 마저 써 줘"), NOW, SEOUL), "the same work again");
+        JSONArray put = Proactive.react(new JSONArray(), card("석션덴쳐 교과서 3장 그림 넣기", "3장 그림을 넣어요", "그림 넣어 줘"), false, at(11, 29, 9, 0));
+        check(!Proactive.putAway(put, card("석션덴쳐 교과서 5장 표 정리", "5장 표를 다듬어요", "표 다듬어 줘"), NOW, SEOUL), "put away, another step of the work still comes");
+    }
+
+    /** A time of a habit, of another day, after an event or of what was being done ends no card (they were dropped at 07:30). */
+    static void timesNotToday() {
+        long morning = at(11, 30, 7, 30);
+        check(!Proactive.stale(card("임플란트 교과서 이어 쓰기", "어제 새벽 2시까지 쓰던 4장을 이어서 써요", "4장 이어 써 줘"), morning, SEOUL), "어제 새벽 2시");
+        check(!Proactive.stale(card("4장 이어 쓰기", "새벽 2시까지 쓰던 4장을 마저 써요", "4장 마저 써 줘"), morning, SEOUL), "새벽 2시까지 쓰던: what was being done");
+        check(!Proactive.stale(card("아침 7시 기상 루틴 만들기", "매일 아침 7시에 일어나는 루틴을 짜요", "기상 루틴 짜 줘"), morning, SEOUL), "매일 아침 7시: a habit");
+        check(!Proactive.stale(card("회의 할 일 챙기기", "어제 오후 3시 회의에서 나온 할 일을 챙겨요", "할 일 챙겨 줘"), at(11, 30, 15, 30), SEOUL), "어제 오후 3시 회의");
+        check(!Proactive.stale(card("회의 할 일 챙기기", "오늘 오전 10시 회의에서 나온 할 일을 챙겨요", "할 일 챙겨 줘"), at(11, 30, 11, 0), SEOUL), "after today's 회의: a follow-up");
+        check(Proactive.stale(card("치과 예약", "오늘 오후 3시 치과 예약 시간에 맞춰 나가요", "치과 길 찾아 줘"), at(11, 30, 15, 30), SEOUL), "today's own time still ends its card");
+    }
+
+    /** A bare 토요일 said the day or two after it in the past or for a follow-up is the one gone, never five days ahead. */
+    static void weekdaysGone() {
+        long sunday29 = at(11, 29, 20, 0), monday16 = at(11, 16, 20, 0);
+        same("토요일(11/28) 통치모임 정산 좀 해 줘", Proactive.resolved("토요일 통치모임 정산 좀 해 줘", sunday29, NOW, SEOUL), "정산 the day after");
+        same("토요일(11/14) 통치모임 재밌었어", Proactive.resolved("토요일 통치모임 재밌었어", monday16, NOW, SEOUL), "the past two days after");
+        same("주말(11/14~15) 모임 사진 보내 줘", Proactive.resolved("주말 모임 사진 보내 줘", monday16, NOW, SEOUL), "a weekend's 사진 the Monday after");
+        same("토요일(11/14) 모임 장소 예약했어", Proactive.resolved("토요일 모임 장소 예약했어", at(11, 12, 20, 0), NOW, SEOUL), "the past of getting ready: the coming one");
+        same("토요일 모임 재밌었어", Proactive.resolved("토요일 모임 재밌었어", at(11, 18, 20, 0), NOW, SEOUL), "four days on it cannot be told: left as said");
+        same("오늘(11/29) 모임에 늦지 않게 토요일(12/5) 회의 자료도", Proactive.resolved("오늘 모임에 늦지 않게 토요일 회의 자료도", at(11, 29, 9, 0), NOW, SEOUL), "오늘 is no habit (늘)");
+        String brief = Proactive.briefInput(NOW, SEOUL, "", "", "[어제] 나: " + Proactive.resolved("토요일 통치모임 정산 좀 해 줘", sunday29, NOW, SEOUL), List.of(), List.of(), new JSONArray(), "");
+        check(brief.contains("토요일(11/28(2일 전)) 통치모임 정산") && !brief.contains("일 뒤"), "the material: the 모임 two days gone, not ahead:\n" + brief);
+        same(LocalDate.of(2026, 11, 14), Proactive.soon("토요일 진주 통치모임 재밌었어", LocalDate.of(2026, 11, 16)), "soon: the Saturday gone");
+        same(LocalDate.of(2026, 11, 14), Proactive.soon("지난 토요일 모임 사진 보내 줘", LocalDate.of(2026, 11, 16)), "soon: 지난 토요일 is that day");
+        same(null, Proactive.soon("매주 토요일 독서 모임에 나가", LocalDate.of(2026, 11, 1)), "soon: a habit is no plan");
+        same(LocalDate.of(2026, 11, 22), Proactive.soon("다음 주 토요일 모임", LocalDate.of(2026, 11, 12)), "soon: 다음 주 토요일 as before");
+        Card settle = card("진주 통치모임 회비 정산", "회비를 나눠요", "정산해 줘");
+        check(Proactive.stale(settle, at(11, 20, 9, 0), SEOUL, List.of(new Said("토요일 진주 통치모임 재밌었어", monday16, true))), "six days after the 모임 its 정산 is over");
+        check(!Proactive.stale(card("독서 모임 책 고르기", "이번 독서 모임 책을 골라요", "책 골라 줘"), NOW, SEOUL, List.of(new Said("매주 토요일 독서 모임에 나가", at(11, 1, 10, 0), false))), "a weekly 모임 is never over");
+    }
+
+    /** A memory's 다음 주 토요일 counts from when it was said: an update that kept it (회비 added) moves nothing; one that says a new one does. */
+    static void memoriesCountFromWhenSaid() {
+        JSONArray list = new JSONArray(); long said = at(11, 12, 20, 0), updated = at(11, 27, 10, 0);
+        JSONObject note = Memory.add(list, Memory.ABOUT, "다음 주 토요일 진주 통치모임", null, said);
+        check(Memory.edit(list, note.optString("id"), "다음 주 토요일 진주 통치모임, 회비 3만 원", updated), "edited");
+        same(said, Memory.toldAt(note), "the update kept 다음 주 토요일: said on the 12th");
+        String line = Proactive.remembered(note.optString("text"), Memory.toldAt(note), NOW, SEOUL);
+        check(line.contains("다음 주 토요일(11/21)") && !line.contains("12/5"), "the material: " + line);
+        check(Proactive.stale(card("진주 통치모임 회비 정산", "회비를 나눠요", "정산해 줘"), NOW, SEOUL, List.of(new Said(note.optString("text"), Memory.toldAt(note), false))), "a card about it is over");
+        check(Memory.edit(list, note.optString("id"), "진주 통치모임이 다음 주 금요일로 바뀌었어", updated), "edited again");
+        same(updated, Memory.toldAt(note), "a new 다음 주 금요일: said then");
+        Memory.add(list, Memory.ABOUT, "진주 통치모임이 다음 주 금요일로 바뀌었어", null, at(11, 28, 9, 0));
+        same(updated, Memory.toldAt(note), "the same said again keeps when");
+        try {
+            JSONObject older = new JSONObject().put("text", "다음 주 토요일 모임").put("createdAt", said).put("updatedAt", updated);
+            same(said, Memory.toldAt(older), "a note changed before toldAt was kept: when it was written");
+        } catch (org.json.JSONException impossible) { throw new AssertionError(impossible); }
     }
 }

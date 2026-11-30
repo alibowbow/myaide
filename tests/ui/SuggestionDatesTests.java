@@ -102,6 +102,25 @@ public class SuggestionDatesTests {
         assertEquals("every reaction of the 30 days", 47, new JSONArray(store.settings.getString("briefFeedback", "[]")).length());
     }
 
+    /**
+     * The memories the morning reads (and the facts that date a card) count 다음 주 토요일 from when it was said, not from the
+     * update that added 회비 3만 원 two weeks on: that moved the 모임 gone into next week.
+     */
+    @Test public void memoriesCountFromWhenSaid() throws Exception {
+        AppStore store = ((GyeotApp) org.robolectric.RuntimeEnvironment.getApplication()).store();
+        ZoneId zone = ZoneId.systemDefault();
+        long now = System.currentTimeMillis(), day = 86_400_000L, said = now - 18 * day, updated = now - 3 * day;
+        String first = "다음 주 토요일 진주 통치모임", text = "다음 주 토요일 진주 통치모임, 회비 3만 원";
+        String id = store.changeMemory(list -> dev.jun.gyeot.core.Memory.add(list, dev.jun.gyeot.core.Memory.ABOUT, first, null, said)).optString("id");
+        assertTrue(store.changeMemory(list -> dev.jun.gyeot.core.Memory.edit(list, id, text, updated)));
+        String line = Proactive.remembered(text, said, now, zone);
+        assertTrue(Briefing.memories(store).toString(), Briefing.memories(store).contains(line));
+        assertFalse(line, line.equals(Proactive.remembered(text, updated, now, zone)));
+        boolean dated = false;
+        for (Said fact : Briefing.facts(store)) if (fact.text().equals(text)) { assertEquals("the fact is dated when it was said", said, fact.at()); dated = true; }
+        assertTrue(dated);
+    }
+
     /** What the model reads: every date with how far it is from now, chat lines with when they were said, the header as it was. */
     @Test public void materialShowsHowFarEachDateIs() throws Exception {
         assertEquals("진주 통치모임(11/14~15(15일 전)) 준비, 12월 5일(5일 뒤) 송년회, 11-30(오늘)", Proactive.dated("진주 통치모임(11/14~15) 준비, 12월 5일 송년회, 11-30", NOW, ZONE));

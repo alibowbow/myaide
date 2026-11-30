@@ -328,11 +328,12 @@ final class Briefing {
         return out;
     }
     private static JSONArray feedback(AppStore store) { try { return new JSONArray(store.settings.getString("briefFeedback", "[]")); } catch (Exception e) { return new JSONArray(); } }
-    private static List<String> memories(AppStore store) {
+    /** The memories as the material reads them: their 다음 주 토요일 … counted from when they were said (Memory.toldAt), not from their last update. */
+    static List<String> memories(AppStore store) {
         List<String> out = new ArrayList<>(); JSONArray list = store.memories(); long now = System.currentTimeMillis();
         for (int i = list.length() - 1; i >= 0 && out.size() < 80; i--) {
             JSONObject note = list.optJSONObject(i);
-            if (note != null && !dev.jun.gyeot.core.Memory.PHONE.equals(note.optString("kind"))) out.add(Proactive.remembered(note.optString("text"), Math.max(note.optLong("updatedAt"), note.optLong("createdAt")), now, ZoneId.systemDefault()));
+            if (note != null && !dev.jun.gyeot.core.Memory.PHONE.equals(note.optString("kind"))) out.add(Proactive.remembered(note.optString("text"), dev.jun.gyeot.core.Memory.toldAt(note), now, ZoneId.systemDefault()));
         }
         return out;
     }
@@ -396,12 +397,12 @@ final class Briefing {
         return out;
     }
     /** The facts kept about the user (나에 대한 이해 and the memories), which can date a plan but never say it is still on. */
-    private static List<Proactive.Said> facts(AppStore store) {
+    static List<Proactive.Said> facts(AppStore store) {
         List<Proactive.Said> out = new ArrayList<>(); out.add(new Proactive.Said(note(store), 0, false));
         JSONArray list = store.memories();
         for (int i = 0; i < list.length(); i++) {
             JSONObject m = list.optJSONObject(i);
-            if (m != null && !dev.jun.gyeot.core.Memory.PHONE.equals(m.optString("kind"))) out.add(new Proactive.Said(m.optString("text"), Math.max(m.optLong("updatedAt"), m.optLong("createdAt")), false));
+            if (m != null && !dev.jun.gyeot.core.Memory.PHONE.equals(m.optString("kind"))) out.add(new Proactive.Said(m.optString("text"), dev.jun.gyeot.core.Memory.toldAt(m), false));
         }
         return out;
     }

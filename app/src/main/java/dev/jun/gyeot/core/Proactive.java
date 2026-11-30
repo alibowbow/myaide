@@ -208,8 +208,38 @@ public final class Proactive {
         + "|(지난|저번|이번|다음|담)\\s*주(?=\\s|$|[에는도부까의엔,.!?)~])"
         // Not inside other words: 오늘날, 오늘의집 (an app), 그제서야, 내일배움카드.
         + "|(그저께|그제(?!서야|야)|어제|오늘(?!날|의\\s*집)|금일|내일(?!배움)|모레|글피)");
-    /** A weekday or a weekend that comes round (매주 토요일, 토요일마다, 주말엔 보통): a habit, not one day. */
-    private static final java.util.regex.Pattern EVERY = java.util.regex.Pattern.compile("매주|마다|보통|평소|항상|늘\\s|주로|매번");
+    /** A weekday, a weekend or a time that comes round (매주 토요일, 토요일마다, 주말엔 보통, 매일 아침 7시): a habit, not one day (늘 on its own: not 오늘). */
+    private static final java.util.regex.Pattern EVERY = java.util.regex.Pattern.compile("매주|매일|평일|마다|보통|평소|항상|(?<![가-힣])늘\\s|주로|매번");
+    /** What is done after a day (정산, 후기, 사진 …): with a bare 토요일 said a day or two after it, that Saturday is the one gone. */
+    private static final java.util.regex.Pattern FOLLOW = java.util.regex.Pattern.compile("후기|정산|회고|돌아보|사진|리뷰");
+    /** Words of getting ready for a day (예약했어, 준비, 할 거야 …): a bare 토요일 with them is the coming one, whatever the tense. */
+    private static final java.util.regex.Pattern PLANNED = java.util.regex.Pattern.compile("예약|예정|준비|미리|전에|까지|[할갈올볼]\\s*(?:거|게)|하자|보자|가자|만나자|잡았|잡아|정했|정해");
+    /**
+     * A sentence in the past: a verb with ㅆ under it (재밌었어, 갔어, 했다, 모였고; not 있다 or 겠다, which are not the past), or
+     * a 던 ending (쓰던, 하던).
+     */
+    static boolean pastTense(String sentence) {
+        String s = sentence == null ? "" : sentence;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0xAC00 || c > 0xD7A3) continue;
+            if ((c - 0xAC00) % 28 == 20 && c != '있' && c != '겠') return true;
+            if (c == '던' && i > 0 && Character.isLetter(s.charAt(i - 1)) && (i + 1 == s.length() || !Character.isLetter(s.charAt(i + 1)) || s.charAt(i + 1) == '데')) return true;
+        }
+        return false;
+    }
+    /**
+     * Whether a bare weekday (or 주말) in a sentence means the one gone (true) or the coming one (false), said `back` days after
+     * the last such day (0 on that day); null when it cannot be told. 준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐": "토요일
+     * 통치모임 정산 좀 해 줘" said on Sunday was read as the coming Saturday, and a 모임 already over showed as 5 days ahead.
+     * The past (재밌었어) or a follow-up (정산, 사진) one or two days after it is the one gone; further on it is unclear (one says
+     * 지난 토요일 by then, or the past is of getting ready: 토요일 모임 장소 예약했어), and words of getting ready mean the coming one.
+     */
+    static Boolean pastward(String sentence, int back) {
+        if (PLANNED.matcher(sentence).find()) return false;
+        if (!pastTense(sentence) && !FOLLOW.matcher(sentence).find()) return false;
+        return back <= 2 ? Boolean.TRUE : null;
+    }
     /**
      * The text with the day each relative word meant, counted from when it was said (at), after it: "다음 주 토요일 모임" said
      * on 11/12 is "다음 주 토요일(11/21) 모임", "내일 회의" said on 11/14 "내일(11/15) 회의" (준: "2주 지난 모임이야기를 자꾸
@@ -228,41 +258,74 @@ public final class Proactive {
             while (m.find()) {
                 // Already followed by its day (a line read again, or written so).
                 if (m.end() < sentence.length() && sentence.charAt(m.end()) == '(') continue;
-                String meant = meant(m, said, plan);
-                if (meant == null) continue;
+                LocalDate[] days = days(m, sentence, said, plan);
+                if (days == null) continue;
+                String meant = days[0].equals(days[1]) ? md(days[0]) : span(days[0], days[1]);
                 out.append(sentence, last, m.end()).append('(').append(meant).append(')'); last = m.end();
             }
             out.append(sentence.substring(last));
         }
         return out.toString();
     }
-    /** The day (or days) a relative word meant, said on a day: 11/21, 11/21~22, or ~12/6 for days across a month's end; null for a habit's weekday. */
-    private static String meant(java.util.regex.Matcher m, LocalDate said, boolean plan) {
+    /**
+     * The first and last day a relative word (a RELATIVE match in the sentence) meant, said on a day; null for a habit's weekday,
+     * a bare weekday or weekend outside a plan (plan), or one whose direction cannot be told (pastward).
+     */
+    private static LocalDate[] days(java.util.regex.Matcher m, String sentence, LocalDate said, boolean plan) {
         LocalDate monday = said.minusDays(said.getDayOfWeek().getValue() - 1);
         String found = m.group().strip();
+        int today = said.getDayOfWeek().getValue();
         if (m.group(2) != null) {
             int dow = "월화수목금토일".indexOf(m.group(2)) + 1;
             String w = m.group(1) == null ? "" : m.group(1).replaceAll("\\s+", "");
-            if (w.isEmpty() && !plan) return null;
-            LocalDate day = w.isEmpty() || w.equals("이번") ? said.plusDays((dow - said.getDayOfWeek().getValue() + 7) % 7)
-                : w.equals("지난") || w.equals("저번") ? said.minusDays((said.getDayOfWeek().getValue() - dow + 6) % 7 + 1)
+            LocalDate day;
+            if (w.isEmpty()) {
+                if (!plan) return null;
+                int back = (today - dow + 7) % 7; Boolean gone = pastward(sentence, back);
+                if (gone == null) return null;
+                day = gone ? said.minusDays(back) : said.plusDays((dow - today + 7) % 7);
+            } else day = w.equals("이번") ? said.plusDays((dow - today + 7) % 7)
+                : w.equals("지난") || w.equals("저번") ? said.minusDays((today - dow + 6) % 7 + 1)
                 : w.startsWith("지난") || w.startsWith("저번") ? monday.minusWeeks(1).plusDays(dow - 1)
                 : w.equals("이번주") || w.equals("금주") ? monday.plusDays(dow - 1) : monday.plusWeeks(1).plusDays(dow - 1);
-            return md(day);
+            return new LocalDate[]{day, day};
         }
         if (found.endsWith("주말")) {
-            if (m.group(3) == null && !plan) return null;
             String w = m.group(3) == null ? "" : m.group(3);
-            LocalDate saturday = monday.plusDays(5).plusWeeks(w.equals("지난") || w.equals("저번") ? -1 : w.equals("다음") || w.equals("담") ? 1 : 0);
-            return span(saturday, saturday.plusDays(1));
+            LocalDate saturday;
+            if (w.isEmpty()) {
+                if (!plan) return null;
+                int back = (today - 6 + 7) % 7; Boolean gone = pastward(sentence, back);
+                if (gone == null) return null;
+                saturday = gone ? said.minusDays(back) : monday.plusDays(5);
+            } else saturday = monday.plusDays(5).plusWeeks(w.equals("지난") || w.equals("저번") ? -1 : w.equals("다음") || w.equals("담") ? 1 : 0);
+            return new LocalDate[]{saturday, saturday.plusDays(1)};
         }
         if (m.group(4) != null) {
             String w = m.group(4);
             LocalDate first = monday.plusWeeks(w.equals("지난") || w.equals("저번") ? -1 : w.equals("다음") || w.equals("담") ? 1 : 0);
-            return span(first, first.plusDays(6));
+            return new LocalDate[]{first, first.plusDays(6)};
         }
         int shift = switch (m.group(5)) { case "그저께", "그제" -> -2; case "어제" -> -1; case "내일" -> 1; case "모레" -> 2; case "글피" -> 3; default -> 0; };
-        return md(said.plusDays(shift));
+        return new LocalDate[]{said.plusDays(shift), said.plusDays(shift)};
+    }
+    /** A relative word that looks back: 지난 토요일, 저번 주말, 지난주. */
+    private static boolean behind(java.util.regex.Matcher m) {
+        for (int g : new int[]{1, 3, 4}) { String w = m.group(g); if (w != null && (w.startsWith("지난") || w.startsWith("저번"))) return true; }
+        return false;
+    }
+    /**
+     * A text rewritten (a memory updated) says a relative word the text before it did not (모임이 다음 주 금요일로 바뀌었어):
+     * its words were said now, and the memory's toldAt moves (Memory.edit). Words it kept (다음 주 토요일 …, 회비 3만 원 added)
+     * were said when the text before was.
+     */
+    public static boolean newlyTold(String before, String after) {
+        java.util.Set<String> old = new java.util.HashSet<>();
+        java.util.regex.Matcher m = RELATIVE.matcher(before == null ? "" : before);
+        while (m.find()) old.add(m.group().replaceAll("\\s+", ""));
+        m = RELATIVE.matcher(after == null ? "" : after);
+        while (m.find()) if (!old.contains(m.group().replaceAll("\\s+", ""))) return true;
+        return false;
     }
     private static String md(LocalDate day) { return day.getMonthValue() + "/" + day.getDayOfMonth(); }
     /** Days from first to last as the material writes them (DATE reads both): 11/21~22, or ~12/6 across a month's end. */
@@ -311,16 +374,29 @@ public final class Proactive {
         }
         return out;
     }
-    /** The latest day a plan said on a day can mean (내일 the next day, 토요일 that week's or the next, 다음 주 the end of next week); null without such a word. */
+    /**
+     * The latest day a plan said on a day can mean (내일 the next day, 토요일 that week's or the next, 다음 주 the end of next
+     * week); null without such a word. One that looks back is that day (지난 토요일, and a bare 토요일 said in the past or for a
+     * follow-up a day or two after it: pastward); a habit (매주 토요일) and what happened (오늘, 어제) are no plan.
+     */
     public static LocalDate soon(String sentence, LocalDate said) {
-        java.util.regex.Matcher m = SOON.matcher(sentence); LocalDate latest = null;
+        java.util.regex.Matcher m = RELATIVE.matcher(sentence); LocalDate latest = null;
+        LocalDate sunday = said.plusDays(7 - said.getDayOfWeek().getValue());
+        boolean habit = EVERY.matcher(sentence).find();
         while (m.find()) {
-            String w = m.group().replaceAll("\\s+", "");
-            LocalDate sunday = said.plusDays(7 - said.getDayOfWeek().getValue());
-            // 다음 주 토요일 matches 다음 주 too, and the latest wins.
-            LocalDate day = w.equals("내일") ? said.plusDays(1) : w.equals("모레") ? said.plusDays(2) : w.equals("다음주") || w.equals("담주") ? sunday.plusDays(7)
-                : w.endsWith("요일") ? said.plusDays(7) : sunday;
-            if (latest == null || day.isAfter(latest)) latest = day;
+            String w = m.group().replaceAll("\\s+", ""); LocalDate day;
+            if (m.group(5) != null) day = switch (m.group(5)) { case "내일" -> said.plusDays(1); case "모레" -> said.plusDays(2); case "글피" -> said.plusDays(3); default -> null; };
+            else if (behind(m)) day = days(m, sentence, said, true)[1];
+            else if (m.group(4) != null) day = w.startsWith("다음") || w.startsWith("담") ? sunday.plusDays(7) : sunday;
+            else if (m.group(1) == null && m.group(3) == null) {
+                if (habit) continue;
+                boolean weekend = w.endsWith("주말");
+                int back = (said.getDayOfWeek().getValue() - (weekend ? 6 : "월화수목금토일".indexOf(m.group(2)) + 1) + 7) % 7;
+                day = Boolean.TRUE.equals(pastward(sentence, back)) ? said.minusDays(back).plusDays(weekend ? 1 : 0) : weekend ? sunday : said.plusDays(7);
+            }
+            // 다음 주 토요일: at the latest the end of next week; 이번 토요일, 이번 주 금요일: that week's or the next.
+            else day = w.startsWith("다음") || w.startsWith("담") || w.startsWith("차주") ? sunday.plusDays(7) : w.endsWith("주말") ? sunday : said.plusDays(7);
+            if (day != null && (latest == null || day.isAfter(latest))) latest = day;
         }
         return latest;
     }
@@ -352,7 +428,7 @@ public final class Proactive {
         LocalDate own = latest(all, today);
         if (own != null && over(own, today, after)) return true;
         // Today's time it names has gone (오후 3시 회의 준비, at 4 pm); a follow-up of it is just beginning.
-        if (!after && (own == null || own.equals(today)) && passedToday(all, now, zone)) return true;
+        if (!after && (own == null || own.equals(today)) && passedToday(card.title() + "\n" + card.body() + "\n" + card.ask(), now, zone)) return true;
         if (own != null) return false;
         if (material == null || material.isEmpty()) return false;
         String text = squash(all); LocalDate past = null;
@@ -369,23 +445,72 @@ public final class Proactive {
         }
         return over(past, today, after);
     }
-    /**
-     * The card names a time today (오후 3시, 15:00, 오늘 저녁 7시 반 …; a card's 오늘 is the day it was made, the only day it is
-     * shown) and it has passed: its end when it gives one (3시~5시), else its start.
-     */
+    /** The card names a time today and it has passed: its end when it gives one (3시~5시), else its start (todayTime). */
     static boolean passedToday(String text, long now, ZoneId zone) {
-        NoticeActions.Span when = NoticeActions.span(text, startOfDay(now, zone), zone, false);
-        if (when == null || !when.timed()) return false;
-        if (!Instant.ofEpochMilli(when.begin()).atZone(zone).toLocalDate().equals(Instant.ofEpochMilli(now).atZone(zone).toLocalDate())) return false;
-        return now > Math.max(when.begin(), when.end());
+        NoticeActions.Span when = todayTime(text, now, zone);
+        return when != null && now > Math.max(when.begin(), when.end());
     }
-    /** The card names a day that is still to come or today (12/13 모임, 내일, 토요일, 오늘), and not a time today already gone. */
-    static boolean ahead(Card card, long now, ZoneId zone) {
-        String all = card.title() + " " + card.body() + " " + card.ask();
-        LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), own = latest(all, today);
-        if (own != null) return !own.isBefore(today) && !passedToday(all, now, zone);
-        NoticeActions.Span when = NoticeActions.span(all, startOfDay(now, zone), zone, false);
-        return when != null && !Instant.ofEpochMilli(when.begin()).atZone(zone).toLocalDate().isBefore(today) && !passedToday(all, now, zone);
+    /** Today's own word (오늘 오후 3시, 이따 7시): a card's 오늘 is the day it was made, the only day it is shown. */
+    private static final java.util.regex.Pattern TODAY = java.util.regex.Pattern.compile("(?i)오늘(?!날|의\\s*집)|금일|이따|tonight|today");
+    /** A time that is not the one ahead: after an event (회의에서 나온, 끝나고, 모임 후에), or of what was being done (쓰던). */
+    private static final java.util.regex.Pattern BEHIND = java.util.regex.Pattern.compile("나온|끝난|끝나고|끝나면|마친|마치고|다녀온|다녀와서|뒤에|후에|이후|[가-힣]던(?:데|(?![가-힣]))");
+    /**
+     * The first time of an event today a card names (오늘 오후 3시 모임, 오후 3시~5시 세미나, 11/30 15:00 발표), or null. A time is
+     * today's only when its sentence says so (오늘, today's date), or names an event and no other day; never one of a habit
+     * (매일 아침 7시), of another day (어제 새벽 2시, 내일 오후 3시), or after an event or of what was being done (오후 3시 회의에서
+     * 나온 할 일, 새벽 2시까지 쓰던 4장): those cards were dropped once that hour had gone, some as they were made.
+     */
+    static NoticeActions.Span todayTime(String text, long now, ZoneId zone) {
+        LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        for (String sentence : sentences(text)) {
+            if (EVERY.matcher(sentence).find() || AFTER.matcher(sentence).find() || BEHIND.matcher(sentence).find()) continue;
+            NoticeActions.Span when = NoticeActions.span(sentence, startOfDay(now, zone), zone, false);
+            if (when == null || !when.timed() || !Instant.ofEpochMilli(when.begin()).atZone(zone).toLocalDate().equals(today)) continue;
+            if (otherDay(sentence)) continue;
+            LocalDate own = latest(sentence, today);
+            if (own != null ? !own.equals(today) : !TODAY.matcher(sentence).find() && !EVENT.matcher(sentence).find()) continue;
+            return when;
+        }
+        return null;
+    }
+    /** The sentence names a day other than today: 어제, 내일, 토요일, 지난주, 다음 주말 …. */
+    private static boolean otherDay(String sentence) {
+        java.util.regex.Matcher m = RELATIVE.matcher(sentence);
+        while (m.find()) if (m.group(5) == null || !(m.group(5).equals("오늘") || m.group(5).equals("금일"))) return true;
+        return false;
+    }
+    /**
+     * The latest day a card's words name, counted from the day it was made (at): a date (12/13), or a relative word read as
+     * the material's are (내일, 이번 주말, 지난 토요일, 토요일; a week by its first day); null when none.
+     */
+    static LocalDate named(String text, long at, ZoneId zone) {
+        LocalDate made = Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), best = latest(text, made);
+        for (String sentence : sentences(text)) {
+            java.util.regex.Matcher m = RELATIVE.matcher(sentence);
+            while (m.find()) {
+                LocalDate[] d = days(m, sentence, made, !EVERY.matcher(sentence).find());
+                if (d == null) continue;
+                LocalDate day = m.group(4) != null ? d[0] : d[1];
+                if (best == null || day.isAfter(best)) best = day;
+            }
+        }
+        return best;
+    }
+    /**
+     * The card is for a day still to come that is not the one of a card answered before (its words, made at `then`): 12/13 송년회
+     * after the 11/14 모임 was put away, today's 3 pm 회의 again a day after yesterday's was taken. A day gone (지난 토요일, 어제)
+     * is not; nor today by its 오늘 alone (오늘 회비 정산을 마무리해요: every card is for today, so the 모임 put away came back
+     * reworded), unless the earlier card named another day or a time today is still to come.
+     */
+    static boolean later(Card card, long now, ZoneId zone, String before, long then) {
+        String text = card.title() + "\n" + card.body() + "\n" + card.ask();
+        LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), day = named(text, now, zone);
+        if (day == null || day.isBefore(today)) return false;
+        LocalDate was = then > 0 ? named(before, then, zone) : null;
+        if (day.equals(was)) return false;
+        if (day.isAfter(today)) return true;
+        NoticeActions.Span time = todayTime(text, now, zone);
+        return time != null ? now <= Math.max(time.begin(), time.end()) : was != null;
     }
     /** The cards in an answer, at most MOST_CARDS, each with a title and something to ask; empty when none could be read. */
     public static List<Card> cards(String answer) {
@@ -468,32 +593,43 @@ public final class Proactive {
     public static boolean putAway(JSONArray feedback, Card card, long now) { return putAway(feedback, card, now, ZoneId.systemDefault()); }
     /**
      * Whether the card is one the user put away (✕) in the last 30 days, or like it: the same work room, a title close to it,
-     * or the same thing in other words (two of what its title is about in what was put away: 진주 통치모임 정산 put away keeps
-     * 통치모임 정산 어떻게 할까요? away) unless it names a day still ahead. The model is told not to repeat them, but it did, from the same old work rooms (준: "x를
-     * 눌러서 반복적으로 꺼도 또 같은 제안이 올라오는게 계속돼"), so the app leaves them out itself. One the user took (맡기기) is
-     * answered: the same card is not asked again (준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐"), unless it names a day
-     * still ahead (the next 모임, today's 회의).
+     * or the same thing in other words (same: 진주 통치모임 정산 put away keeps 통치모임 회비 정산 away) unless it is for another
+     * day still to come (later). The model is told not to repeat them, but it did, from the same old work rooms (준: "x를
+     * 눌러서 반복적으로 꺼도 또 같은 제안이 올라오는게 계속돼"), so the app leaves them out itself. One the user took (맡기기)
+     * about an event is answered: the same question is not asked again (준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐"),
+     * unless it is for another day still to come (the next 모임, today's 회의 a day after yesterday's). Taken work (석션덴쳐
+     * 교과서 3장 이어 쓰기) is no question answered: its next step, and the same work again, keep coming.
      */
     public static boolean putAway(JSONArray feedback, Card card, long now, ZoneId zone) {
-        Boolean ahead = null; java.util.Set<String> about = null;
         for (int i = 0; feedback != null && i < feedback.length(); i++) {
             JSONObject one = feedback.optJSONObject(i);
             if (one == null || now - one.optLong("at") > PUT_AWAY_FOR) continue;
+            String title = one.optString("title"), before = title + "\n" + one.optString("body");
             if (one.optBoolean("used")) {
-                if (!alike(card.title(), one.optString("title"))) continue;
-                if (ahead == null) ahead = ahead(card, now, zone);
-                if (!ahead) return true;
+                if (!EVENT.matcher(card.title() + " " + card.body() + " " + before).find() || !same(card.title(), title)) continue;
+                if (!later(card, now, zone, before, one.optLong("at"))) return true;
                 continue;
             }
             if (!card.work().isEmpty() && card.work().equals(one.optString("work"))) return true;
-            if (alike(card.title(), one.optString("title"))) return true;
-            // In other words, unless it is for a day still ahead (the next 모임, not the one put away).
-            if (about == null) about = topic(card.title());
-            if (!about(squash(one.optString("title") + " " + one.optString("body")), about)) continue;
-            if (ahead == null) ahead = ahead(card, now, zone);
-            if (!ahead) return true;
+            if (alike(card.title(), title)) return true;
+            if (same(card.title(), title) && !later(card, now, zone, before, one.optLong("at"))) return true;
         }
         return false;
+    }
+    /**
+     * Two titles about the same thing in other words: most of what each is about (topic, two words or more) in the other
+     * (통치모임 회비 정산 and 진주 통치모임 정산), and not another step of it (교과서 3장, 교과서 4장). Titles only: a card's body
+     * gives its reason, which names the user's other work (a 세미나 card put away hid every 임플란트 교과서 card).
+     */
+    static boolean same(String a, String b) {
+        String sa = squash(a), sb = squash(b);
+        if (sa.replaceAll("[^\\p{L}\\p{N}]", "").equals(sb.replaceAll("[^\\p{L}\\p{N}]", "")) && sa.length() >= 2) return true;
+        java.util.Set<String> x = topic(a), y = topic(b);
+        int inB = 0, inA = 0; boolean stepA = false, stepB = false;
+        for (String w : x) if (sb.contains(w)) inB++; else if (w.matches(".*\\d.*")) stepA = true;
+        for (String w : y) if (sa.contains(w)) inA++; else if (w.matches(".*\\d.*")) stepB = true;
+        if (stepA && stepB) return false;
+        return inB >= 2 && inA >= 2 && inB * 10 >= x.size() * 6 && inA * 10 >= y.size() * 6;
     }
     /** Words of a day's hour (오후, 3시, 30분) and of asking (할까요, 정하기 …): many cards share them, so they never tell two apart. */
     private static final java.util.regex.Pattern HOURLY = java.util.regex.Pattern.compile("오전|오후|아침|점심|저녁|밤|새벽|낮|\\d+시|\\d+분|\\d+시간");
