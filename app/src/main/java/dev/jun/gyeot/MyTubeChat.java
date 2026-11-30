@@ -243,7 +243,8 @@ final class MyTubeChat {
      * Blocking (the answer's thread).
      */
     private MyTube.Plan feedWish(String text, MyTube.Plan plan) {
-        for (JSONObject a : plan.actions()) if (a.optString("do").startsWith("feed_")) return plan;
+        // The answer changes a feed already, or saves into a list or makes one ("이거 운동 목록에 넣어 줘"): nothing to fix.
+        for (JSONObject a : plan.actions()) { String did = a.optString("do"); if (did.startsWith("feed_") || did.equals("save") || did.equals("list_create")) return plan; }
         if (!MyTube.wantsFeedChange(text)) return plan;
         MyTube.Feed feed = MyTube.feedMentioned(book.feeds(), text); if (feed == null) return plan;
         try {

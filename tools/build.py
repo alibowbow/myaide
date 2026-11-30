@@ -574,6 +574,13 @@ if __name__ == '__main__':
     bridge.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', bridge, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PageBridgeRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (bridge, jars[-1]))), 'dev.jun.gyeot.core.PageBridgeRegression'])
+    # 마이튜브 저장 목록 (core/MyTubeBook, MyTube): a list made by hand once per name at the end of the 저장 row, renamed with all
+    # it holds, moved in its own row (it swapped with an unseen 추천 feed), videos moved between lists without loss and
+    # reordered, and the AI never landing on 준's list by a near name or rewriting it as a feed (준: "마이튜브 저장목록 편집이 안돼").
+    mytube_lists = BUILD / 'mytube-list-checks'
+    mytube_lists.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', mytube_lists, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeListsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_lists, jars[-1]))), 'dev.jun.gyeot.core.MyTubeListsRegression'])
     check_composers()
     check_popups()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
