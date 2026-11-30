@@ -1,9 +1,11 @@
 package dev.jun.gyeot.core;
 
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import org.json.JSONObject;
 
 /**
  * The phone's quick settings 퍼레 can switch itself (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것
@@ -53,20 +55,62 @@ public final class QuickToggles {
         }
         return null;
     }
-    /** A verb that switches something ("켜 줘", "바꿔", "모드로", "해제"), for asks(). */
+    /** A verb that switches something ("켜 줘", "바꿔", "모드로", "해제"), anywhere in the words, for asks(). */
     private static final Pattern SWITCH_WORDS = Pattern.compile("켜|꺼|끄|켤|끌|바꿔|바꾸|바꿀|전환|해제|변경|모드로|테마로|turn\\s*(?:on|off)|switch", Pattern.CASE_INSENSITIVE);
     /**
-     * Whether these words ask to switch a quick setting somewhere in them ("휴대폰 다크모드로 바꿔 줄래?", "라이트 모드로 해 줘"):
-     * one's name and a switching verb. The main chat offers quick_setting then (QuickWorkTools); "다크 모드가 뭐야?" is not.
+     * Right after the name (spaces gone, a particle or 좀 between): 해 줘, 설정해, 적용해, on, off ("다크모드 해줘", "다크 모드 on").
+     * The review: these got the setting's whereabouts in 메인 대화 and nothing switched. Never "해로워", "설정 어디 있어".
+     */
+    private static final Pattern AFTER_NAME = Pattern.compile("^(?:을|를|좀|으로|로)*(?:해(?:줘|줄래|주세요|줘요|주라|둬|봐|$|[.!?])|설정해|적용|켜기|끄기|on(?![a-z])|off(?![a-z]))");
+    /**
+     * Whether these words ask to switch a quick setting somewhere in them ("휴대폰 다크모드로 바꿔 줄래?", "라이트 모드로 해 줘",
+     * "다크 모드 적용해 줘"): one's name and a switching verb. The main chat offers quick_setting then (QuickWorkTools); "다크
+     * 모드가 뭐야?" is not.
      */
     public static boolean asks(String words) {
-        if (words == null || words.isBlank() || !SWITCH_WORDS.matcher(words).find()) return false;
+        if (words == null || words.isBlank()) return false;
+        boolean verb = SWITCH_WORDS.matcher(words).find();
         String w = plain(words);
         for (Toggle t : ALL) {
-            for (String label : t.labels()) if (w.contains(plain(label))) return true;
-            for (String label : t.opposite()) if (w.contains(plain(label))) return true;
+            for (List<String> names : List.of(t.labels(), t.opposite())) for (String label : names) {
+                String l = plain(label);
+                for (int at = w.indexOf(l); at >= 0; at = w.indexOf(l, at + 1))
+                    if (verb || AFTER_NAME.matcher(w.substring(at + l.length())).find()) return true;
+            }
         }
         return false;
+    }
+    /**
+     * The voice's phone_task that is plainly a quick setting ("다크 모드로 바꿔 줘"), switched in one go (quick_setting) once per
+     * input or hand-off (the review: after a switch that did not take, the voice's phone_task to finish it by taps was pulled
+     * back into the switch each time, 10–25 s each, and the phone agent, which reads the real screen, never got a turn; the
+     * play interception beside it had this guard already). A phone_task while the switch for those words still runs joins it
+     * (QuickSwitch.run). The voice's own quick_setting counts as the switch for its input (began, ended). Main thread.
+     */
+    public static final class Tasks {
+        private Object input;
+        private int running;
+        /**
+         * The quick_setting arguments for a phone_task on these words (the user's, or the voice's request when none were
+         * heard), or null: not a quick setting, or the switch for this input already ran and ended (the phone agent's turn).
+         * A switch taken here has begun.
+         */
+        public synchronized JSONObject take(Object input, String said, String request, ZonedDateTime now) {
+            if (input == null) return null;
+            LocalAnswers.Answer a = LocalAnswers.of(said == null || said.isBlank() ? request : said, now, null);
+            if (a == null || !"phone_setting".equals(a.rule()) || a.act() == null) return null;
+            if (input.equals(this.input) && running == 0) return null;
+            began(input);
+            return Jsons.obj("setting", a.act().optString("setting"), "on", a.act().optBoolean("on"));
+        }
+        /** A switch for this input began (a quick_setting call, or a phone_task taken above). */
+        public synchronized void began(Object input) {
+            if (input == null) return;
+            if (!input.equals(this.input)) { this.input = input; running = 0; }
+            running++;
+        }
+        /** ...and answered. */
+        public synchronized void ended(Object input) { if (input != null && input.equals(this.input) && running > 0) running--; }
     }
     /** The toggle these words are exactly the name of ("다크모드", "절전 모드", "블루투스", or its other side "라이트 모드"), or null. */
     public static Toggle find(String words) { Wish w = wish(words, true); return w == null ? null : w.toggle(); }
@@ -102,10 +146,16 @@ public final class QuickToggles {
         for (String label : t.labels()) {
             String l = plain(label);
             if (first.equals(l)) return 0;
-            if (first.startsWith(l) && first.length() <= l.length() + 12) best = 1;
+            if (first.startsWith(l) && first.length() <= l.length() + 12 && !SENTENCE.matcher(first.substring(l.length())).find()) best = 1;
         }
         return best;
     }
+    /**
+     * What follows a name in a sentence, never in a tile's words: a particle right after it, or a sentence's ending
+     * ("모바일 핫스팟이 켜져 있습니다", "Wi-Fi가 꺼져 있어요", "블루투스를 켜시겠습니까?"). The review: a notification line that began
+     * with a tile's name was tapped as the tile (the hotspot stayed on, said as pressed).
+     */
+    private static final Pattern SENTENCE = Pattern.compile("^(?:이|가|을|를|은|는|의|에|와|과|도)|(?:다|요|까|니다)[.!?]*$|[.!?]");
     /**
      * What a tile's words say of it: true on, false off, null when they do not say. A part that is a state word ("꺼짐",
      * "Off"), or the first part ending in one ("다크 모드 꺼짐"); never a schedule after the name ("Dark theme, On at sunset",
@@ -158,8 +208,14 @@ public final class QuickToggles {
     public record Done(boolean ok, Boolean state, String route, String why, String seen, String fix) {
         public static Done failed(String why, String seen, String fix) { return new Done(false, null, NONE, why == null ? "" : why, seen == null ? "" : seen, fix == null ? "" : fix); }
     }
-    /** The setting as it is now: 다크 모드 / 라이트 모드 for dark, "블루투스 켜짐" for the others. */
-    private static String now(Toggle t, boolean on) { return "dark".equals(t.id()) ? (on ? "다크 모드" : "라이트 모드") : t.name() + (on ? " 켜짐" : " 꺼짐"); }
+    /**
+     * It is already so: "이미 다크 모드예요", "이미 블루투스가 켜져 있어요" (casual: 야, 있어). Before, the others read "이미 절전 모드
+     * 켜짐예요" (the review).
+     */
+    private static String already(Toggle t, boolean on, boolean casual) {
+        if ("dark".equals(t.id())) return "이미 " + (on ? "다크 모드" : "라이트 모드") + (casual ? "야." : "예요.");
+        return "이미 " + Brand.josa(t.name(), "이", "가") + (on ? " 켜져 있어" : " 꺼져 있어") + (casual ? "." : "요.");
+    }
     /**
      * What is said of it: casual is 퍼레's (반말), else the voice assistant's (요). Never "done" unless it was seen done: a tile
      * pressed whose state could not be read says so.
@@ -168,7 +224,7 @@ public final class QuickToggles {
         String name = t.name(), object = Brand.josa(name, "을", "를");
         if (d.ok()) {
             Boolean on = d.state() != null ? d.state() : wanted;
-            if (ALREADY.equals(d.route()) && on != null) return casual ? "이미 " + now(t, on) + "야." : "이미 " + now(t, on) + "예요.";
+            if (ALREADY.equals(d.route()) && on != null) return already(t, on, casual);
             if (on == null) return casual ? "빠른 설정에서 ‘" + name + "’ 눌렀어." : "빠른 설정에서 ‘" + name + "’ 타일을 눌렀어요.";
             String verb = "dark".equals(t.id()) ? (on ? "다크 모드로 바꿨" : "라이트 모드로 바꿨") : object + (on ? " 켰" : " 껐");
             if (SETTINGS.equals(d.route())) return casual ? "빠른 설정 대신 디스플레이 설정에서 " + verb + "어." : "빠른 설정 대신 디스플레이 설정에서 " + verb + "어요.";

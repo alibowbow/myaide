@@ -2683,6 +2683,8 @@ public final class AssistantService extends Service {
     private static final long CHECK_WORD_MS = 1000;
     /** The hand-off (or input number) a phone_task was played for instead (PlayRequest.fromTask): one play each. */
     private Object playedFor;
+    /** The hand-off (or input number) a quick setting was switched for, and whether it still runs: one switch each (QuickToggles.Tasks). */
+    private final dev.jun.gyeot.core.QuickToggles.Tasks quickTasks = new dev.jun.gyeot.core.QuickToggles.Tasks();
     /** The input whose short word meanwhile is scheduled: one per request, however many checks and turns its report takes. */
     private long checkWordInput = -1;
     /** Plays a phone report held for the completion check: the turn it belongs to has ended, so a browser receipt's
@@ -4224,11 +4226,13 @@ public final class AssistantService extends Service {
                 Object playFor = handOff != null ? handOff : (Object) browserVoiceInput;
                 dev.jun.gyeot.core.PlayRequest play = phoneRun == null && !playFor.equals(playedFor) ? dev.jun.gyeot.core.PlayRequest.fromTask(args, said) : null;
                 if (play != null) { playedFor = playFor; store.phoneLog("  · 노래·영상 틀기라 폰 작업 대신 바로 틀어요"); playMedia(session, id, name, play); continue; }
-                // A phone task that is plainly a quick setting ("다크 모드로 바꿔 줘") is switched in one go (quick_setting), never tapped through.
-                dev.jun.gyeot.core.LocalAnswers.Answer quick = phoneRun == null ? dev.jun.gyeot.core.LocalAnswers.of(said.isBlank() ? args.optString("request") : said, ZonedDateTime.now(), null) : null;
-                if (quick != null && "phone_setting".equals(quick.rule()) && quick.act() != null) {
+                // A phone task that is plainly a quick setting ("다크 모드로 바꿔 줘") is switched in one go (quick_setting), never tapped
+                // through. Once per hand-off or input (QuickToggles.Tasks): after a switch that did not take, the voice's next
+                // phone_task finishes it by taps; one while the switch still runs joins it.
+                JSONObject quick = phoneRun == null ? quickTasks.take(playFor, said, args.optString("request"), ZonedDateTime.now()) : null;
+                if (quick != null) {
                     store.phoneLog("  · 빠른 설정이라 폰 작업 대신 바로 바꿔요");
-                    quickSetting(session, id, name, obj("setting", quick.act().optString("setting"), "on", quick.act().optBoolean("on")));
+                    quickSetting(session, id, name, quick, playFor);
                     continue;
                 }
                 if (!PhoneTools.CHATGPT.equals(voiceOptions.phoneProvider) && !voiceOptions.phoneDecisions) session.tool(id, name, obj("ok", false, "error", "폰 조작 담당이 Gemini로 설정되어 있어요."));
@@ -4586,7 +4590,14 @@ public final class AssistantService extends Service {
     private void runDeviceAction(LiveVoiceSession session, String id, String name, JSONObject args, String handed) {
         if (DeviceActions.NAVIGATE.equals(name) && NaverPlacesClient.connected(store)) { navigateToPlace(session, id, args); return; }
         if (DeviceActions.MEDIA.equals(name)) { mediaCommand(session, id, args); return; }
-        if (DeviceActions.QUICK.equals(name)) { quickSetting(session, id, name, args); return; }
+        if (DeviceActions.QUICK.equals(name)) {
+            // The voice's own switch counts for its input: a phone_task after it that did not take is the voice finishing by taps.
+            dev.jun.gyeot.core.LiveDelegations.Open handOff = session.handedOff(id);
+            Object input = handOff != null ? handOff : (Object) browserVoiceInput;
+            quickTasks.began(input);
+            quickSetting(session, id, name, args, input);
+            return;
+        }
         JSONObject result;
         // Only the current input's words can confirm: an earlier yes, with no transcript yet for these words, never does. A
         // call made for a hand-off is confirmed by that hand-off's words.
@@ -4600,15 +4611,17 @@ public final class AssistantService extends Service {
     /**
      * quick_setting (준: "휴대폰 다크모드로 바꾸는게 안돼"): switched from the quick panel (DeviceActionRunner.quick → QuickSwitch)
      * and answered once with what the phone shows afterwards, not "켤게요" before anything was tried: the voice said it was
-     * done while the tile was never found. name: the call's own (quick_setting, or a phone_task that is plainly one).
+     * done while the tile was never found. name: the call's own (quick_setting, or a phone_task that is plainly one); input:
+     * the hand-off or input it began for (quickTasks), ended when it is answered.
      */
-    private void quickSetting(LiveVoiceSession session, String id, String name, JSONObject args) {
+    private void quickSetting(LiveVoiceSession session, String id, String name, JSONObject args, Object input) {
         DeviceActions.Action action;
         try { action = DeviceActions.parse(DeviceActions.QUICK, args, "", ZonedDateTime.now()); }
-        catch (IllegalArgumentException invalid) { touch(); session.tool(id, name, obj("ok", false, "tool", name, "outcome", "invalid", "error", invalid.getMessage())); return; }
-        if (SecurityWatch.paused(this)) { touch(); session.tool(id, name, obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
+        catch (IllegalArgumentException invalid) { quickTasks.ended(input); touch(); session.tool(id, name, obj("ok", false, "tool", name, "outcome", "invalid", "error", invalid.getMessage())); return; }
+        if (SecurityWatch.paused(this)) { quickTasks.ended(input); touch(); session.tool(id, name, obj("ok", false, "error", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
         long epoch = voiceEpoch;
         DeviceActionRunner.quick(this, action, bubble != null && bubble.visible(), "음성 비서 · ", result -> {
+            quickTasks.ended(input);
             if (!live(epoch, session)) return;
             if (PhoneTools.TASK.equals(name)) put(result, "result", result.optString("say"));
             touch();

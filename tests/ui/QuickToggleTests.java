@@ -46,7 +46,12 @@ public class QuickToggleTests {
         set("instance", phone);
         QuickSwitch.truth = (c, t) -> "dark".equals(t.id()) ? dark.get() : null;
     }
-    @After public void end() throws Exception { set("instance", null); QuickSwitch.truth = QuickSwitch::phoneTruth; }
+    @After public void end() throws Exception {
+        set("instance", null); QuickSwitch.truth = QuickSwitch::phoneTruth;
+        // One run at a time (QuickSwitch.running): a test that failed half way leaves none behind for the next.
+        Field running = QuickSwitch.class.getDeclaredField("running"); running.setAccessible(true); running.set(null, null);
+        Field waiting = QuickSwitch.class.getDeclaredField("waiting"); waiting.setAccessible(true); ((java.util.Collection<?>) waiting.get(null)).clear();
+    }
     private static void set(String name, Object value) throws Exception { Field f = PhoneService.class.getDeclaredField(name); f.setAccessible(true); f.set(null, value); }
 
     // ── trees ──
@@ -193,6 +198,75 @@ public class QuickToggleTests {
         assertFalse("still light", dark.get());
         assertEquals("the way forward is the display settings", "display", done.fix());
         assertFalse("with why", done.why().isBlank());
+    }
+    /**
+     * A tap that did not take, and the panel gone when it is looked at again (swiped away, or closed by another run): the
+     * "finger" tap never goes to where the tile was, into the app now in front (the review: it could press a button there).
+     */
+    @Test public void noSecondTapWhereTheTileWasOnceThePanelIsGone() {
+        AccessibilityNodeInfo darkTile = described(0, 2, "다크 모드", true);
+        AccessibilityNodeInfo chat = with(node("com.kakao.talk", "android.widget.FrameLayout", null, null, new Rect(0, 0, 1080, 2340), false, true),
+            node("com.kakao.talk", "android.widget.Button", "보내기", null, cell(0, 2), true, true));
+        ((ShadowAccessibilityNodeInfo) shadowOf(darkTile)).setOnPerformActionListener((action, args) -> { if (action == AccessibilityNodeInfo.ACTION_CLICK) show(chat); return true; });
+        show(panel(page(0, true, described(0, 0, "소리", true), described(0, 1, "자동 회전", true), darkTile)));
+        QuickToggles.Done done = toggle(true, null);
+        assertTrue("tapped", clicked(darkTile));
+        assertTrue("no tap where the tile was: " + shadowOf(phone).getGesturesDispatched().size(), shadowOf(phone).getGesturesDispatched().isEmpty());
+        assertFalse("not called done: " + done, done.ok());
+    }
+    /**
+     * The tap brought up a window over the panel (a confirmation): the tile is still there under it, but nothing more is
+     * tapped (it would land on the window or its scrim), and what came up is said.
+     */
+    @Test public void noSecondTapOverAWindowThatCameUp() {
+        AccessibilityNodeInfo darkTile = described(0, 2, "다크 모드", true);
+        AccessibilityNodeInfo again = panel(page(0, true, described(0, 0, "소리", true), described(0, 1, "자동 회전", true), described(0, 2, "다크 모드", true)),
+            with(node(UI, "android.widget.FrameLayout", null, null, new Rect(60, 400, 1020, 1300), false, true),
+                node(UI, "android.widget.TextView", "다크 모드를 켤까요?", null, new Rect(100, 450, 980, 520), false, true),
+                node(UI, "android.widget.Button", "취소", null, new Rect(100, 600, 500, 700), true, true), node(UI, "android.widget.Button", "켜기", null, new Rect(560, 600, 980, 700), true, true)));
+        ((ShadowAccessibilityNodeInfo) shadowOf(darkTile)).setOnPerformActionListener((action, args) -> { if (action == AccessibilityNodeInfo.ACTION_CLICK) show(again); return true; });
+        show(panel(page(0, true, described(0, 0, "소리", true), described(0, 1, "자동 회전", true), darkTile)));
+        QuickToggles.Done done = toggle(true, null);
+        assertTrue("no tap over the window: " + shadowOf(phone).getGesturesDispatched().size(), shadowOf(phone).getGesturesDispatched().isEmpty());
+        assertFalse("not called done: " + done, done.ok());
+        assertTrue("says what came up: " + done.why(), done.why().contains("다크 모드를 켤까요?"));
+    }
+    /** Two asks at once (the voice's call and its repeat, or 퍼레 and the voice): the tile is tapped once, both hear it done. */
+    @Test public void twoAsksAtOnceTapTheTileOnce() {
+        AccessibilityNodeInfo darkTile = described(0, 2, "다크 모드", true);
+        flips(darkTile);
+        show(panel(page(0, true, described(0, 0, "소리", true), described(0, 1, "자동 회전", true), darkTile)));
+        AtomicReference<QuickToggles.Done> first = new AtomicReference<>(), second = new AtomicReference<>();
+        PhoneService.quickToggle(DARK, true, first::set);
+        PhoneService.quickToggle(DARK, true, second::set);
+        for (int i = 0; i < 400 && (first.get() == null || second.get() == null); i++) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+        long taps = ((ShadowAccessibilityNodeInfo) shadowOf(darkTile)).getPerformedActions().stream().filter(a -> a == AccessibilityNodeInfo.ACTION_CLICK).count();
+        assertEquals("tapped once (twice turned it light again)", 1, taps);
+        assertTrue("dark", dark.get());
+        assertTrue("both done: " + first.get() + " / " + second.get(), first.get() != null && first.get().ok() && second.get() != null && second.get().ok());
+    }
+    /** On, then off at once: the second runs after the first, on what the phone is then (not "already light" while it turns dark). */
+    @Test public void aDifferentAskWaitsItsTurn() {
+        AccessibilityNodeInfo darkTile = described(0, 2, "다크 모드", true);
+        flips(darkTile);
+        show(panel(page(0, true, described(0, 0, "소리", true), described(0, 1, "자동 회전", true), darkTile)));
+        AtomicReference<QuickToggles.Done> on = new AtomicReference<>(), off = new AtomicReference<>();
+        PhoneService.quickToggle(DARK, true, on::set);
+        PhoneService.quickToggle(DARK, false, off::set);
+        for (int i = 0; i < 400 && (on.get() == null || off.get() == null); i++) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+        assertTrue("dark first: " + on.get(), on.get() != null && on.get().ok() && Boolean.TRUE.equals(on.get().state()));
+        assertTrue("then light: " + off.get(), off.get() != null && off.get().ok() && Boolean.FALSE.equals(off.get().state()) && "panel".equals(off.get().route()));
+        assertFalse("light at the end", dark.get());
+    }
+    /** The phone turned dark after the switch began (another path, the user): looked at again right before the tap, nothing tapped. */
+    @Test public void thePhoneIsLookedAtAgainRightBeforeTheTap() {
+        AccessibilityNodeInfo darkTile = described(0, 2, "다크 모드", true);
+        flips(darkTile);
+        show(panel(page(0, true, described(0, 0, "소리", true), described(0, 1, "자동 회전", true), darkTile)));
+        QuickToggles.Done done = toggle(true, () -> dark.set(true));
+        assertFalse("not tapped (it would have turned light)", clicked(darkTile));
+        assertTrue("still dark", dark.get());
+        assertTrue("already so: " + done, done.ok() && "already".equals(done.route()));
     }
     /** No tile anywhere in the panel: 디스플레이 settings opened, 다크 picked there (Samsung's 라이트 | 다크), and back again. */
     @Test public void withNoTileTheDisplaySettingsChoiceIsPicked() {

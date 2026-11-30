@@ -31,7 +31,9 @@ import java.util.function.Consumer;
  * not seen), tapped, the result seen from the phone itself (its own light or dark, or 절전 모드; else the tile's words), and
  * the panel put away. Dark mode with no tile in the panel is picked in 디스플레이 settings instead (Samsung's 라이트 | 다크, stock
  * Android's 어두운 테마 row), then back to where the user was. It always ends, with what was tried and what blocked it in the
- * phone log; never "done" unless it was seen done.
+ * phone log; never "done" unless it was seen done. One runs at a time: an ask while one runs joins it (the same wish) or
+ * waits its turn (two at once tapped the tile twice and turned dark back to light), and the phone is looked at again right
+ * before the tap. A second, finger-like tap goes only to the tile still shown, with nothing new come up over the panel.
  *
  * Not tried: UiModeManager.setNightMode needs MODIFY_DAY_NIGHT_MODE, a signature|privileged permission no app can be
  * granted (not by adb either: pm grant takes only runtime and development permissions), and without it the phone only logs
@@ -47,12 +49,22 @@ final class QuickSwitch {
     static final long OPEN_MS = 700, LOOK_MS = 550, POLL_MS = 250, SETTLE_MS = 3000, SCREEN_MS = 900, SCREEN_WAIT_MS = 4000;
     /** Looks in one run and turns of one pager each way: the run ends whatever the screen keeps showing (a clock, a song's time). */
     static final int LOOKS = 40, TURNS = 6;
-    /** Views read from one screen: the rest of a very long tree is not looked at. */
-    static final int VIEWS = 3000;
+    /** Views read from one screen: the rest of a very long tree is not looked at. Words compared before and after a tap. */
+    static final int VIEWS = 3000, WORDS = 400;
+    /**
+     * A run this old has lost its way (it ends within about a minute whatever the screen does): an ask no longer waits for
+     * it. Not a limit on the user's request, only on waiting behind a run that will not end.
+     */
+    static final long STALE_MS = 120_000;
+    /** The run going now, and the asks waiting for it to end (main thread). */
+    private static QuickSwitch running;
+    private static final ArrayDeque<Runnable> waiting = new ArrayDeque<>();
 
     private final QuickToggles.Toggle toggle;
     private Boolean want;
     private final Consumer<QuickToggles.Done> done;
+    /** Asks for the same while this ran: they hear what it heard. */
+    private final List<Consumer<QuickToggles.Done>> joined = new ArrayList<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     /** What was tried, in order, for the phone log. */
     private final List<String> tried = new ArrayList<>();
@@ -63,7 +75,9 @@ final class QuickSwitch {
     private int expand, looks, taps;
     private boolean finished, inSettings;
     private QuickPanel.Hit pressed;
-    private long until;
+    /** The words the panel showed when the tile was tapped: anything new after it is a window that came up over it. */
+    private List<String> before = List.of();
+    private long until, began;
 
     private QuickSwitch(QuickToggles.Toggle toggle, Boolean want, Consumer<QuickToggles.Done> done) { this.toggle = toggle; this.want = want; this.done = done; }
 
@@ -72,7 +86,19 @@ final class QuickSwitch {
         PhoneService s = PhoneService.current();
         if (s == null) { done.accept(QuickToggles.Done.failed("접근성의 ‘" + Brand.NAME + " 폰 조작’이 꺼져 있어요", "", QuickToggles.FIX_ACCESSIBILITY)); return; }
         if (SecurityWatch.paused(s)) { done.accept(QuickToggles.Done.failed(SecurityWatch.PAUSE_MESSAGE, "", "")); return; }
-        new QuickSwitch(toggle, on, done).start(s);
+        QuickSwitch going = running;
+        if (going != null && !going.finished && SystemClock.uptimeMillis() - going.began < STALE_MS) {
+            // The same ask (the voice's repeat, 퍼레 and the voice together): it hears that run's result. Another waits its turn,
+            // and then starts from what the phone is (on, then off at once: off is done after on, not said "already light").
+            if (going.toggle.id().equals(toggle.id()) && (on == null || on.equals(going.want))) { going.joined.add(done); going.tried.add("같은 요청 함께 기다림"); return; }
+            Runnable turn = () -> run(toggle, on, done);
+            waiting.add(turn);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> { if (waiting.remove(turn)) turn.run(); }, STALE_MS);
+            return;
+        }
+        QuickSwitch q = new QuickSwitch(toggle, on, done);
+        running = q; q.began = SystemClock.uptimeMillis();
+        q.start(s);
     }
     /** The phone's own light or dark (the whole phone's configuration, else the night mode set), 절전 모드; null for the others. */
     static Boolean phoneTruth(Context c, QuickToggles.Toggle t) {
@@ -121,7 +147,7 @@ final class QuickSwitch {
         // In the tree but not shown: the panel may be the compact row over the full one (opened fully first), or on another page.
         if (hit != null && !hit.visible() && expand == 0) { expand = 1; pull(s, "빠른 설정 펼치기"); later(this::look, OPEN_MS); return; }
         if (hit != null && !hit.visible() && hit.pager() != null && turn(hit.pager(), QuickPanel.toward(hit.pager(), hit.tap()), "‘" + toggle.name() + "’ 쪽으로 넘기기")) { later(this::look, LOOK_MS); return; }
-        if (hit != null) { press(s, hit); return; }
+        if (hit != null) { press(s, hit, panel); return; }
         // The first pull may show only the compact row: pulled again to open it fully (and, when nothing changed and nothing
         // scrolls, dragged down as a finger would), then every page of tiles turned.
         if (expand == 0) { expand = 1; pull(s, "빠른 설정 펼치기"); later(this::look, OPEN_MS); return; }
@@ -132,21 +158,21 @@ final class QuickSwitch {
         toSettings(s, "빠른 설정에 ‘" + toggle.name() + "’ 타일이 없어요");
     }
     /** A tile found and shown: tapped (unless the phone or its words say it already is as asked), then the result looked for. */
-    private void press(PhoneService s, QuickPanel.Hit hit) {
+    private void press(PhoneService s, QuickPanel.Hit hit, QuickPanel.Node panel) {
         if (hit.target() != null && !hit.target().enabled()) {
             // Greyed out (stock Android's 어두운 테마 while 절전 모드 is on): its own words say why.
             close(s);
             toSettings(s, "빠른 설정의 ‘" + toggle.name() + "’ 타일이 지금 눌리지 않아요(" + clip(String.join(", ", QuickPanel.shown(hit.target(), false, 4))) + ")");
             return;
         }
-        if (truth.apply(s, toggle) == null) {
-            Boolean now = hit.state();
-            if (want == null && now != null) want = !now;
-            if (now != null && now.equals(want)) { close(s); finish(new QuickToggles.Done(true, now, QuickToggles.ALREADY, "", seen, "")); return; }
-        }
+        // Looked at again right before the tap (the phone's own, else the tile's words): it may have become so since the run
+        // began (another path, the user), and a tap then turns it back.
+        Boolean phone = truth.apply(s, toggle), now = phone != null ? phone : hit.state();
+        if (want == null && now != null) want = !now;
+        if (now != null && now.equals(want)) { close(s); finish(new QuickToggles.Done(true, now, QuickToggles.ALREADY, "", seen, "")); return; }
         boolean ok = click(hit);
         if (!ok) ok = tapAt(s, hit.tap());
-        taps = 1; pressed = hit; until = SystemClock.uptimeMillis() + SETTLE_MS;
+        taps = 1; pressed = hit; before = QuickPanel.shown(panel, true, WORDS); until = SystemClock.uptimeMillis() + SETTLE_MS;
         tried.add("‘" + clip(hit.label().words()) + "’ " + (ok ? "누름" : "누르지 못함"));
         later(this::check, POLL_MS);
     }
@@ -166,17 +192,30 @@ final class QuickSwitch {
             close(s); finish(new QuickToggles.Done(true, null, QuickToggles.PANEL, "", seen, "")); return;
         }
         if (SystemClock.uptimeMillis() < until) { later(this::check, POLL_MS); return; }
+        String object = "‘" + toggle.name() + "’" + Brand.josa(toggle.name(), "을", "를").substring(toggle.name().length());
+        String reason = "빠른 설정의 " + object + " 눌렀지만 그대로예요";
         if (taps == 1 && pressed != null) {
             taps = 2; until = SystemClock.uptimeMillis() + SETTLE_MS;
             // The tile already says it is as asked (the phone is slow to show it): waited for, never tapped back.
             QuickPanel.Node panel = read(s, true); QuickPanel.Hit again = panel == null ? null : QuickPanel.find(toggle, panel);
             if (again != null && want != null && want.equals(again.state())) { tried.add("타일은 바뀜, 폰 화면 기다림"); later(this::check, POLL_MS); return; }
-            boolean ok = tapAt(s, pressed.tap());
-            tried.add("그 자리를 손가락처럼 탭" + (ok ? "" : " 못 함"));
-            if (ok) { later(this::check, POLL_MS); return; }
+            // Tapped again only where the tile shows now, with nothing new over the panel: never where it was once the panel
+            // is gone (the tap landed in the app in front), nor over a window the tap brought up (a confirmation, its scrim).
+            List<String> came = panel == null ? List.of() : QuickPanel.added(before, QuickPanel.shown(panel, true, WORDS), again == null ? List.of() : QuickPanel.shown(again.tap(), false, 8));
+            if (again != null && again.visible() && came.isEmpty()) {
+                boolean ok = tapAt(s, again.tap());
+                tried.add("그 자리를 손가락처럼 탭" + (ok ? "" : " 못 함"));
+                if (ok) { later(this::check, POLL_MS); return; }
+            } else if (!came.isEmpty()) {
+                tried.add("새 창이 떠서 다시 누르지 않음");
+                reason = "빠른 설정의 " + object + " 눌렀더니 새 창(" + clip(String.join(" / ", came.subList(0, Math.min(4, came.size())))) + ")이 떠서 더 누르지 않았어요";
+            } else {
+                tried.add("타일이 안 보여 다시 누르지 않음");
+                reason = "빠른 설정의 " + object + " 눌렀지만 그대로였고, 타일이 더 보이지 않아서 다시 누르지 않았어요";
+            }
         }
         close(s);
-        toSettings(s, "빠른 설정의 ‘" + toggle.name() + "’" + Brand.josa(toggle.name(), "을", "를").substring(toggle.name().length()) + " 눌렀지만 그대로예요");
+        toSettings(s, reason);
     }
 
     // ── 디스플레이 settings (dark mode only) ──
@@ -331,6 +370,11 @@ final class QuickSwitch {
             app.store().phoneLog("  · 빠른 설정 ‘" + toggle.name() + "’: " + String.join(" → ", tried));
             if (!d.ok() && !seen.isEmpty()) app.store().phoneLog("  · 보인 글자: " + seen);
         }
+        if (running == this) running = null;
         done.accept(d);
+        for (Consumer<QuickToggles.Done> c : joined) c.accept(d);
+        // The next ask in line, once the panel this one put away has gone (a back out of settings is half a second).
+        Runnable next = waiting.poll();
+        if (next != null) main.postDelayed(next, OPEN_MS);
     }
 }

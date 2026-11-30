@@ -38,9 +38,13 @@ public final class QuickPanel {
         public Node tap() { return target != null ? target : label; }
         /** It can be tapped now: a clickable box that is enabled. */
         public boolean usable() { return target != null && target.enabled(); }
+        /**
+         * The exact name before a looser one (wherever it is: its page is turned to), then the one shown. The review: a
+         * notification line shown that began with a tile's name beat the real tile on page 2, and was tapped.
+         */
         boolean better(Hit o) {
-            if (visible != o.visible) return visible;
             if (how != o.how) return how < o.how;
+            if (visible != o.visible) return visible;
             return target != null && o.target == null;
         }
     }
@@ -139,6 +143,15 @@ public final class QuickPanel {
         if (pager == null || view == null || pager.box() == null || view.box() == null) return 1;
         int[] p = pager.box(), v = view.box();
         return v[2] <= p[0] || v[3] <= p[1] ? -1 : 1;
+    }
+    /**
+     * The words shown now that were not before (a window that came up over the panel: "모바일 데이터를 끌까요?", 취소, 끄기),
+     * leaving out the tile's own (its state may change) and a clock's or a count's figures.
+     */
+    public static List<String> added(List<String> before, List<String> now, List<String> tile) {
+        List<String> out = new ArrayList<>();
+        for (String w : now) if (!before.contains(w) && !tile.contains(w) && !w.matches("[\\d\\s:.,%/·-]+") && !out.contains(w)) out.add(w);
+        return out;
     }
     /** The short words the screen shows (a tile's name, a button), each once, in order: for the phone log, and to see a page turn. */
     public static List<String> shown(Node root, boolean visibleOnly, int most) {

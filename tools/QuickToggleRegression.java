@@ -28,6 +28,7 @@ final class QuickToggleRegression {
         panel();
         settings();
         answers();
+        tasks();
         System.out.println("Quick toggle regression checks passed: " + checked);
     }
 
@@ -54,6 +55,10 @@ final class QuickToggleRegression {
         // The main chat offers quick_setting only when the words ask to switch one (QuickWorkTools).
         for (String ask : new String[]{"휴대폰 다크모드로 바꿔 줄래?", "라이트 모드로 해 줘", "다크 모드 좀 켜 주세요", "블루투스 꺼 줘"}) check(QuickToggles.asks(ask), "asks: " + ask);
         for (String talk : new String[]{"다크 모드가 뭐야?", "오늘 날씨 어때", "이 코드 바꿔 줘", ""}) check(!QuickToggles.asks(talk), "does not ask: " + talk);
+        // With 해 줘, 설정해, 적용해 or on/off right after the name too (the review: these got where the setting is, nothing switched).
+        for (String ask : new String[]{"다크모드 해줘", "폰 다크 모드 해 줘", "다크모드 설정해줘", "다크 모드 적용해 줘", "라이트 모드 해 줘", "다크 모드 on", "블루투스 off", "절전 모드 좀 해 줄래?"})
+            check(QuickToggles.asks(ask), "asks: " + ask);
+        for (String talk : new String[]{"다크 모드에 대해 알려 줘", "다크 모드 설정 어디 있어?", "다크 모드 해로워?", "라이트 하나 사 줘"}) check(!QuickToggles.asks(talk), "does not ask: " + talk);
         // The others still go as before.
         same(false, LocalAnswers.of("블루투스 꺼", NOW, null).act().optBoolean("on"), "블루투스 꺼");
         same("battery_saver", LocalAnswers.of("절전 모드 켜 줘", NOW, null).act().optString("setting"), "절전 모드");
@@ -131,6 +136,24 @@ final class QuickToggleRegression {
         check(pick != null && pick.target() == shownTile, "the shown tile first");
         // Nothing named it: none (the panel is turned, then 디스플레이 settings).
         check(QuickPanel.find(DARK, scroll(new int[]{0, 0, 1080, 2340}, tile("소리", null, true, 40), tile("편안하게 화면 보기", null, true, 290))) == null, "no dark tile");
+        // A notification line that begins with a tile's name ("모바일 핫스팟이 켜져 있습니다", shown) is not the tile: the real tile,
+        // on page 2, is what is found and its pager turned (the review: the notification row was tapped, the hotspot stayed on).
+        QuickToggles.Toggle hotspot = QuickToggles.of("hotspot");
+        QuickPanel.Node note = n(null, null, true, true, new int[]{0, 1500, 1080, 1700}, n("설정", null, false, true, new int[]{40, 1510, 200, 1550}),
+            n("모바일 핫스팟이 켜져 있습니다", null, false, true, new int[]{40, 1560, 1000, 1620}), n("탭하여 설정하세요.", null, false, true, new int[]{40, 1630, 1000, 1690}));
+        QuickPanel.Node hotTile = tile("모바일 핫스팟", null, false, 1080 + 290);
+        QuickPanel.Node hotPages = scroll(new int[]{0, 540, 1080, 1400}, n(null, null, false, true, new int[]{0, 540, 1080, 1400}, tile("소리", null, true, 40)),
+            n(null, null, false, false, new int[]{1080, 540, 2160, 1400}, hotTile));
+        QuickPanel.Hit hot = QuickPanel.find(hotspot, scroll(new int[]{0, 0, 1080, 2340}, hotPages, note));
+        check(hot != null && hot.target() == hotTile && hot.pager() == hotPages && !hot.visible(), "the tile on page 2, not the notification: " + (hot == null ? null : hot.label().words()));
+        check(QuickPanel.find(hotspot, scroll(new int[]{0, 0, 1080, 2340}, note)) == null, "a notification line alone is no tile");
+        for (String line : new String[]{"모바일 핫스팟이 켜져 있습니다", "Wi-Fi가 꺼져 있어요", "위치 정보를 사용하는 앱이 있습니다.", "블루투스를 켜시겠습니까?"})
+            check(QuickToggles.how(QuickToggles.of(line.startsWith("모") ? "hotspot" : line.startsWith("W") ? "wifi" : line.startsWith("위") ? "location" : "bluetooth"), line) < 0, "a sentence is not a tile's name: " + line);
+        same(1, QuickToggles.how(QuickToggles.of("wifi"), "Wi-Fi 6E"), "a label with a word more still is");
+        // An exact name off the page beats a looser one shown.
+        QuickPanel.Node looser = n("모바일 핫스팟 공유", null, true, true, new int[]{40, 1500, 1000, 1600});
+        QuickPanel.Hit exact = QuickPanel.find(hotspot, scroll(new int[]{0, 0, 1080, 2340}, hotPages, looser));
+        check(exact != null && exact.target() == hotTile, "the exact name first");
         List<String> words = QuickPanel.shown(outer, true, 14);
         check(words.contains("소리") && words.contains("12:30") && !words.contains("다크 모드"), "the words shown, for the log: " + words);
     }
@@ -150,6 +173,33 @@ final class QuickToggleRegression {
         check(QuickPanel.choice(true, stock).target() == row && QuickPanel.choice(false, stock).target() == row, "stock's switch row either way");
     }
 
+    /**
+     * The voice's phone_task that is plainly a quick setting is switched in one go, once per input or hand-off (the review:
+     * after a switch that did not take, the voice's phone_task to finish it by taps was pulled back into the switch each time,
+     * so the phone agent never got a turn). One while the switch for those words still runs joins it (QuickSwitch.run).
+     */
+    private static void tasks() {
+        QuickToggles.Tasks tasks = new QuickToggles.Tasks();
+        Object input = 7L;
+        JSONObject first = tasks.take(input, "다크 모드로 바꿔 줘", "다크 모드 켜기", NOW);
+        check(first != null && "dark".equals(first.optString("setting")) && first.optBoolean("on"), "the first phone_task switches it: " + first);
+        check(tasks.take(input, "다크 모드로 바꿔 줘", "다크 모드 켜기", NOW) != null, "while that switch runs, a repeat joins it");
+        tasks.ended(input); tasks.ended(input);
+        check(tasks.take(input, "다크 모드로 바꿔 줘", "디스플레이 설정에서 ‘다크’ 누르기", NOW) == null, "once it ended, the next phone_task for the same words is the phone agent's");
+        check(tasks.take(8L, "다크 모드로 바꿔 줘", "", NOW) != null, "new words switch again");
+        tasks.ended(8L);
+        // The voice's own quick_setting for these words counts too.
+        tasks.began(9L);
+        check(tasks.take(9L, "다크 모드 켜 줘", "다크 모드 켜기", NOW) != null, "while the voice's quick_setting runs, its phone_task joins it");
+        tasks.ended(9L); tasks.ended(9L);
+        check(tasks.take(9L, "다크 모드 켜 줘", "디스플레이 설정 열어서 다크 누르기", NOW) == null, "after the voice's quick_setting ended, its phone_task finishes by taps");
+        // A hand-off is its own input; the voice's request decides only when no words were heard.
+        Object handOff = new Object();
+        check(tasks.take(handOff, "", "라이트 모드로 바꿔 줘", NOW) != null && !tasks.take(handOff, "", "라이트 모드로 바꿔 줘", NOW).optBoolean("on"), "the request, with no words heard: off");
+        check(tasks.take(10L, "카톡으로 엄마한테 간다고 보내 줘", "다크 모드 켜기", NOW) == null, "the user's words decide, not the voice's request");
+        check(tasks.take(null, "다크 모드 켜 줘", "", NOW) == null, "no input, nothing taken");
+    }
+
     /** What is said: done only when seen; a failure says why and the way forward; already so says so. */
     private static void answers() throws Exception {
         DeviceActions.Action on = DeviceActions.quick("dark", true), off = DeviceActions.quick("dark", false);
@@ -160,6 +210,16 @@ final class QuickToggleRegression {
         same("on", done.optString("state"), "state");
         same("이미 라이트 모드예요.", DeviceActions.quickResult(off, new QuickToggles.Done(true, false, QuickToggles.ALREADY, "", "", "")).optString("say"), "already light");
         same("이미 다크 모드야.", DeviceActions.quickResult(on, new QuickToggles.Done(true, true, QuickToggles.ALREADY, "", "", "")).optString("casual"), "already dark");
+        // The others: a whole sentence, never "켜짐예요" (the review).
+        JSONObject saver = DeviceActions.quickResult(DeviceActions.quick("battery_saver", true), new QuickToggles.Done(true, true, QuickToggles.ALREADY, "", "", ""));
+        same("이미 절전 모드가 켜져 있어요.", saver.optString("say"), "already on, the assistant");
+        same("이미 절전 모드가 켜져 있어.", saver.optString("casual"), "already on, 퍼레");
+        same("이미 블루투스가 꺼져 있어요.", DeviceActions.quickResult(DeviceActions.quick("bluetooth", false), new QuickToggles.Done(true, false, QuickToggles.ALREADY, "", "", "")).optString("say"), "already off");
+        same("이미 자동 회전이 켜져 있어요.", DeviceActions.quickResult(DeviceActions.quick("rotate", true), new QuickToggles.Done(true, true, QuickToggles.ALREADY, "", "", "")).optString("say"), "이 after a final consonant");
+        for (QuickToggles.Toggle t : QuickToggles.ALL) for (boolean state : new boolean[]{true, false}) {
+            JSONObject r = DeviceActions.quickResult(DeviceActions.quick(t.id(), state), new QuickToggles.Done(true, state, QuickToggles.ALREADY, "", "", ""));
+            check(!r.optString("say").matches(".*[짐함]예요.*") && !r.optString("casual").matches(".*[짐함]야.*"), "no 켜짐예요: " + r.optString("say") + " / " + r.optString("casual"));
+        }
         String elsewhere = DeviceActions.quickResult(on, new QuickToggles.Done(true, true, QuickToggles.SETTINGS, "", "", "")).optString("say");
         check(elsewhere.contains("디스플레이 설정") && elsewhere.contains("다크 모드로 바꿨어요"), "done in 디스플레이 settings says where: " + elsewhere);
         JSONObject failed = DeviceActions.quickResult(on, QuickToggles.Done.failed("빠른 설정에 ‘다크 모드’ 타일이 없어요. 디스플레이 설정에서도 ‘다크’ 항목을 못 찾아서 그 화면을 열어 뒀어요", "소리 / 자동 회전", QuickToggles.FIX_DISPLAY));
