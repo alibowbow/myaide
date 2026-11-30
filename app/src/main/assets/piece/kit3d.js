@@ -208,14 +208,16 @@ export function kit(THREE) {
     return geoOf(pos, nor, uv, col);
   }
   /**
-   * The camera for a picture worked out elsewhere (tape.js frame(): a pinhole straight in front of the target, el degrees
-   * above it, d away, the picture shifted off px down): the same numbers, so the 3D lands where the page's table says.
+   * The camera for a picture worked out elsewhere (tape.js frame(): a pinhole in front of the target, el degrees above it and
+   * az degrees round to the right, d away, rolled by roll radians about its own axis, the picture shifted offX px left and
+   * off px down): the same numbers, so the 3D lands where the page's table says.
    */
   function fitCam(cam, f, cw, ch, target) {
-    const el = f.el * Math.PI / 180;
+    const el = f.el * Math.PI / 180, az = (f.az || 0) * Math.PI / 180;
     cam.fov = f.fov; cam.aspect = cw / ch;
-    cam.position.set(target.x, target.y + f.d * Math.sin(el), target.z + f.d * Math.cos(el)); cam.up.set(0, 1, 0); cam.lookAt(target);
-    cam.setViewOffset(cw, ch, 0, f.off, cw, ch);
+    cam.position.set(target.x + f.d * Math.sin(az) * Math.cos(el), target.y + f.d * Math.sin(el), target.z + f.d * Math.cos(az) * Math.cos(el)); cam.up.set(0, 1, 0); cam.lookAt(target);
+    if (f.roll) cam.rotateZ(f.roll);                                   // (rolled about its own axis: the face's level edges level)
+    cam.setViewOffset(cw, ch, f.offX || 0, f.off, cw, ch);
     cam.near = Math.max(1, f.d * 0.25); cam.far = f.d * 6;
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     return cam;

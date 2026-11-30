@@ -1,31 +1,38 @@
 /*
-  들퍼레's cassette for the LP page, beside the turntable (준: "옛날 카세트 플레이어를 설계하고 구현해줘. 턴테이블 탭 옆에 메뉴를 넣고
-  바로 전환 가능하게 해줘 … 오디오 재생·일시정지·정지·되감기와 재생 상태 표시", "lp와 같은 재생목록을 공유", and of a reference page, a flat
-  CSS "우리들의 카세트": "이런식으로 3d로 만들고 효과음도 넣고. 퀄리티는 이것보다 훨씬 높이자"). It comes after vinyl.js (window.__gy, its
-  kit) and works only on the piece's hooks for it (H1 tape: the piece's own play, pause, skips and record changes run as a tape
-  deck's while the cassette is chosen); without them, nothing.
+  들퍼레's cassette player for the LP page, beside the turntable (준: "옛날 카세트 플레이어를 설계하고 구현해줘. 턴테이블 탭 옆에 메뉴를
+  넣고 바로 전환 가능하게 해줘 … 오디오 재생·일시정지·정지·되감기와 재생 상태 표시", "lp와 같은 재생목록을 공유"; of a reference page,
+  a flat CSS "우리들의 카세트": "이런식으로 3d로 만들고 효과음도 넣고. 퀄리티는 이것보다 훨씬 높이자"; then "카세트플레이어는 어디있어?",
+  "가로로 길쭉하게 만들어야지", "내가 소스코드 줬자나. 그거처럼", "카세트플레이어 찾아봐 인터넷에서"). It comes after vinyl.js (window.__gy,
+  its kit) and works only on the piece's hooks for it (H1 tape: the piece's own play, pause, skips and record changes run as a
+  tape deck's while the cassette is chosen); without them, nothing.
 
-  The cassette itself is the hero: a warm C-60 alone on a walnut desk under one lamp, seen from in front and 58° above, as the
-  reference shows it (its label SUMMER MEMORIES, a SIDE box, the title in ballpoint), and under it on the same desk the
-  reference's controls: the state (a small LED, 재생 중 …), the place in the song (elapsed, a line to drag, its length) and a
-  short row of piano keys ◀◀ ▶/Ⅱ ■ ▶▶. tape3d.js draws the desk, the cassette and the keys in three.js over this page's own
-  flat drawing of the same picture (the 2D deck: the same place, the same table LAY), which is the deck again whenever 3D cannot be.
+  The player is a portable cassette player as the first ones with a window door were (the 1981 kind after the 1979 one with
+  its window on the front and its keys on top): a landscape body a little larger than the tape, in the reference's warm tan
+  (#e4d2b1 → #d8c4a1 → #c9b28e, its thin darker rails, a screw in each corner), its whole front a door with a big clear window
+  that shows the tape almost whole (the reference's paper label: SUMMER MEMORIES, the SIDE tag, the title in ballpoint; the two
+  hubs turning, the packs of tape), its keys along the top edge pressed down from above (◀◀ ▶/Ⅱ ■ ▶▶, ▶ in the reference's
+  terracotta), a knurled volume wheel at its right side and a headphone jack on top, standing on a warm floor under one lamp,
+  seen from in front and a little above. Under it, as the reference has them under its window, the status (an LED, 재생 중 …,
+  the track) and the timeline (elapsed, a line to drag, the length). tape3d.js draws the player in three.js over this page's
+  own flat drawing of the same view (the 2D player: the same camera, frame()), which is the player again whenever 3D cannot be;
+  the keys, the wheel and the window are this page's hit boxes laid where frame() puts them (one table, LAY).
 
   One machine more, not a second player: the piece's one transport (the record or 내 음악 on it, the track, the place, playing
   or not, one sound) is what the cassette shows and moves, so the list, the bar, the panel, the keyboard, the notification and
   the turntable all stay the same music, and switching never stops it. What a tape deck does that a turntable does not is done
   here as a tape does it:
-    - the keys on one latch bar: ▶ latches down (and shows Ⅱ: pressed again it pauses, the key at half travel, the LED blinking),
-      ■ pops every key, ■ on a stopped tape lets the cassette go (it rises on its springs and the list opens to pick a tape);
+    - the keys on one latch bar: ▶ latches down (and shows Ⅱ: pressed again it pauses, the key at half travel, the LED
+      blinking), ■ pops every key, ■ on a stopped tape opens the door (it swings down, the tape tips out with it) and the list
+      opens to pick a tape;
     - winding (the place moves, the motor's whir is heard): from a stop to the face's start or end in about ten seconds, the
       driven hub at a constant rate (the tape faster as its pack grows, the emptying hub spinning up sharply at the end), then
       the leader's tug and the auto-stop; while playing a short search to the song before or after (⏮ ⏭ and a picked track too);
     - the end of a face is the tape's end: 테이프 끝, and ▶ there rewinds first; 내 음악's next side is the other face of the
-      same tape (turned over: lifted, turned on its short axis, set down) or the next tape (swapped in); a tape with two faces
-      turns over on its A면/B면 chip or a double tap;
+      same tape (the door opens, the tape comes out, turns round, goes back) or the next tape (out to the left, the next in from
+      the right); a tape with two faces turns over on its A면/B면 chip or a double tap on the window;
     - the sounds of a deck, each at a level set against the music (LEVEL): keys, latches, the pinch roller, the motor, the
       whir, the leader's thunk, the hiss and the wow and flutter; two recordings (CC0, Spring Spring on OpenGameArt) for the
-      cassette let go and set down.
+      door let go and shut.
   Every record is a tape dubbed from it ("LP 녹음", its title in ballpoint), 내 음악's sides are mixtapes (side s is tape No.
   s/2+1, face A or B, "MIX No.n").
 
@@ -54,9 +61,12 @@
   const hash = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
 
   /*
-    The cassette in millimetres (IEC 60094: 100.4 × 63.8 × 12; x across, y up its face from its middle), and the box: a desk
-    1000 units wide and 600 deep over the box's width, the controls' strip under it (CSS px). One table for the 2D drawing,
-    the 3D picture (tape3d.js fits its camera to it) and the hit boxes.
+    The cassette in millimetres (IEC 60094: 100.4 × 63.8 × 12; x across, y up its face from its middle) and the player around it,
+    in millimetres too: a portable cassette player as the first ones with a window door were (a landscape body a little larger
+    than the tape, its whole front a door with a big clear window that shows the tape almost whole, the keys along its top edge
+    pressed down from above, a knurled volume wheel at its right side, a headphone jack on top), standing on a warm floor. The
+    player's world: y up from the floor, z toward the viewer, x across, its middle over the origin. One table for the 2D drawing,
+    the 3D picture (tape3d.js fits its camera to frame()) and the page's hit boxes laid over the player.
   */
   const CAS = {
     W: 100.4, H: 63.8, T: 12,
@@ -68,43 +78,64 @@
     OPEN: [[-29.2, -21.8], [-16.4, -12.2], [-5.6, 5.6], [12.2, 16.4], [21.8, 29.2]],
     SIDE: { x: 30.4, y: 27.4, w: 11.4, h: 4.8 }
   };
-  const EL = 58, FOV = 22, D2R = Math.PI / 180;               // the camera: straight in front, 58° above, a long lens
+  const BODY = { W: 120, H: 86, T: 30, R: 6.5, BEV: 2.4 };
+  // the door (its middle cy above the floor), its window (its middle), hinged along its bottom edge
+  const DOOR = { w: 112, h: 77, cy: 41.5, r: 4.6, t: 2.4, gap: 0.5, win: { w: 98, h: 59.5, r: 5.2, cy: 44 } };
+  // the cassette's middle in the player (upright behind the window, face A out, its open edge down)
+  const CASAT = [0, DOOR.win.cy, BODY.T / 2 + 0.3 - DOOR.t - 1.0 - CAS.T / 2];
+  // the keys along the top: from x0, each w wide with gap between, d deep round cz, up above the top at rest, travel down
+  const KEYS = { x0: -52, w: [19, 26, 19, 19], gap: 2.2, d: 13, cz: 1.5, up: 5.2, travel: 2.8 };
+  // (the wheel in the back half of the body, behind the tape's well)
+  const JACK = [46, 1.5], WHEEL = { x: 56.5, y: 64, r: 11, t: 5, z: -8 };
+  const EL = 24, AZ = 9, FOV = 15, D2R = Math.PI / 180;       // the camera: in front, 24° above, a little to the right, a long lens
   const LAY = {
-    w: 1000, d: 600, cas: [80, 42, 840, 0], edge: 0,          // the face: 84 % of the width, its top 7 % down (h, edge: frame())
-    strip: 112, stripWide: 128, wideAt: 600,                  // the controls' strip under the desk, CSS px (128 from a 600 px box)
-    rows: { status: 22, seek: 20, keys: 40 },
-    key: [52, 32, 6], keyWide: [60, 38, 6], hit: [56, 44],     // a key's visible top, the gap between, its hit box (CSS px)
+    w: 1000, h: 680,                                          // the stage: 0.68 as tall as the box is wide
+    bw: 0.8, top: 0.045,                                      // the player 80 % of the width, its key tops 4.5 % of the width down
+    strip: 62, stripWide: 72, wideAt: 600,                    // the strip under it (status, timeline), CSS px (72 from a 600 px box)
+    hit: [56, 44],                                            // a key's hit box at least (CSS px)
     keys: ['rew', 'play', 'stop', 'ff'],
-    CAS, EL, FOV
+    CAS, BODY, DOOR, CASAT, KEYS, JACK, WHEEL, EL, AZ, FOV
   };
+  /** A key's span across the top (mm): [x0, x1] for key i. */
+  const keyX = i => { let x = KEYS.x0; for (let j = 0; j < i; j++) x += KEYS.w[j] + KEYS.gap; return [x, x + KEYS.w[i]]; };
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); };
   /**
-   * The picture's geometry for a box of cw × ch CSS px: the camera (fov, pitch, distance in mm, its view offset in px) that
-   * puts the face's near corners 84 % of the width apart and its far edge 7 % of the desk down, and where the face, the near
-   * edge and the hubs land (px). The 2D drawing, the hit boxes and tape3d.js's camera all take it from here.
+   * The picture's geometry for a box of cw × ch CSS px: the camera (fov, pitch, turn, distance in mm, its view offsets in px)
+   * that puts the player 80 % of the width wide in the middle and its key tops 4.5 % of the width down, and P(x, y, z): where a
+   * world point lands (px from the box's top left). The 2D drawing, the page's hit boxes and tape3d.js's camera all take it.
    */
   function frame(cw, ch) {
-    const a = cw / ch, tv = Math.tan(FOV / 2 * D2R), th = tv * a, el = EL * D2R, se = Math.sin(el), ce = Math.cos(el);
-    // camera at distance d from the face's middle (0, T, 0), looking at it; y up, z toward the viewer
-    const proj = (d, x, y, z) => {
-      const py = y - CAS.T, pz = z;                            // relative to the target
-      const zc = -(d - (py * se + pz * ce)), yc = py * ce - pz * se;   // camera space (looking down −z)
-      return [x / (-zc) / th, yc / (-zc) / tv];
-    };
-    const want = LAY.cas[2] / 1000, top = LAY.cas[1] / 1000 * cw;
+    const a = cw / ch, tv = Math.tan(FOV / 2 * D2R), th = tv * a, el = EL * D2R, az = AZ * D2R;
+    const T = [0, BODY.H / 2, 0], dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+    const f = dir.map(v => -v), r0 = unit(cross(f, [0, 1, 0])), u0 = cross(r0, f);
+    // (the camera rolled a little about its own axis so the face's level edges stay level, as a product shot is: looking down
+    // and from the right at once tilts them by about 4°)
+    let r = r0, u = u0;
+    const rollTo = ph => { const c = Math.cos(ph), s = Math.sin(ph); r = r0.map((v, i) => v * c + u0[i] * s); u = u0.map((v, i) => -r0[i] * s + v * c); };
+    const proj = (d, x, y, z) => { const q = sub([x, y, z], [T[0] + dir[0] * d, T[1] + dir[1] * d, T[2] + dir[2] * d]), zc = dot(q, f); return [dot(q, r) / zc / th, dot(q, u) / zc / tv]; };
+    const tilt = d => { const [ua, va] = proj(d, -BODY.W / 2, BODY.H / 2, BODY.T / 2), [ub, vb] = proj(d, BODY.W / 2, BODY.H / 2, BODY.T / 2); return Math.atan2((vb - va) * ch, (ub - ua) * cw); };
+    const level = d => { rollTo(0); const a0 = tilt(d); rollTo(0.01); const a1 = tilt(d); const roll = -a0 * 0.01 / (a1 - a0); rollTo(roll); return roll; };
+    let roll = level(500);
+    const [k0, k1] = [keyX(0)[0], keyX(3)[1]], B = BODY;
+    const hull = [];
+    for (const x of [-B.W / 2, B.W / 2]) for (const y of [0, B.H]) for (const z of [-B.T / 2, B.T / 2]) hull.push([x, y, z]);
+    for (const x of [k0, k1]) for (const z of [KEYS.cz - KEYS.d / 2, KEYS.cz + KEYS.d / 2]) hull.push([x, B.H + KEYS.up, z]);
+    for (const z of [WHEEL.z - WHEEL.t / 2, WHEEL.z + WHEEL.t / 2]) hull.push([WHEEL.x + WHEEL.r, WHEEL.y, z], [B.W / 2, WHEEL.y + WHEEL.r, z], [B.W / 2, WHEEL.y - WHEEL.r, z]);
+    const span = d => { let x0 = 1e9, x1 = -1e9, y0 = 1e9; for (const p of hull) { const [uu, vv] = proj(d, ...p); x0 = Math.min(x0, uu); x1 = Math.max(x1, uu); y0 = Math.min(y0, (1 - vv) / 2 * ch); } return [(x1 - x0) / 2 * cw, (x0 + x1 + 2) / 4 * cw, y0]; };
     let lo = 50, hi = 5000;
-    for (let i = 0; i < 40; i++) { const d = (lo + hi) / 2, [u] = proj(d, CAS.W / 2, CAS.T, CAS.H / 2); if (u > want) lo = d; else hi = d; }
-    const d = (lo + hi) / 2;
-    const px = (x, y, z) => { const [u, v] = proj(d, x, y, z); return [(u + 1) / 2 * cw, (1 - v) / 2 * ch]; };
-    const off = px(0, CAS.T, -CAS.H / 2)[1] - top;             // the view offset: the far edge 7 % of the desk down
-    const P = (x, y, z) => { const p = px(x, y, z); return [p[0], p[1] - off]; };
-    const near = [P(-CAS.W / 2, CAS.T, CAS.H / 2), P(CAS.W / 2, CAS.T, CAS.H / 2)], far = [P(-CAS.W / 2, CAS.T, -CAS.H / 2), P(CAS.W / 2, CAS.T, -CAS.H / 2)];
-    const foot = P(0, 0, CAS.H / 2)[1];
-    return { d, off, fov: FOV, el: EL, near, far, foot, hubs: CAS.HUBX.map(x => P(x, CAS.T, -CAS.HUBY)), P,
-      cas: [near[0][0], far[0][1], near[1][0] - near[0][0], near[0][1] - far[0][1]], edge: foot - near[0][1] };
+    for (let i = 0; i < 44; i++) { const d = (lo + hi) / 2; if (span(d)[0] > LAY.bw * cw) lo = d; else hi = d; }
+    let d = (lo + hi) / 2;
+    roll = level(d);
+    const [, mid, top] = span(d);
+    const offX = mid - cw / 2, off = top - LAY.top * cw;
+    const P = (x, y, z) => { const [uu, vv] = proj(d, x, y, z); return [(uu + 1) / 2 * cw - offX, (1 - vv) / 2 * ch - off]; };
+    // px per mm on the door at its middle: across, and down (the door seen from 24° above: a little shorter than wide)
+    const zf = B.T / 2, kx = (P(1, DOOR.cy, zf)[0] - P(-1, DOOR.cy, zf)[0]) / 2, ky = (P(0, DOOR.cy - 1, zf)[1] - P(0, DOOR.cy + 1, zf)[1]) / 2;
+    return { d, off, offX, roll, fov: FOV, el: EL, az: AZ, P, kx, ky, cw, ch, foot: P(0, 0, B.T / 2)[1], top: LAY.top * cw };
   }
-  // (the table's face for the reference box, 384 px wide on a 412 px phone: the 2D drawing in desk units)
-  { const f = frame(384, 384 * 0.6 + 112), k = 1000 / 384; LAY.cas[3] = +(f.cas[3] * k).toFixed(1); LAY.edge = +(f.edge * k).toFixed(1); }
-  LAY.frame = frame;
+  LAY.frame = frame; LAY.keyX = keyX;
 
   /* ── the tape's physics (a C-type cassette) ── */
   const V = 47.6, RH = 11, TH = 0.018;                  // mm/s at 1⅞ ips; the hub's radius, mm; the tape's thickness, mm
@@ -171,13 +202,14 @@
   }
 
   /* ── state, derived from the piece each time ── */
-  let wind = null, landing = false, endAt = '', phase = '', drag = null;
+  let wind = null, landing = false, endAt = '', phase = '', drag = null, rewPlay = 0;
   const door = { open: false, at: 0, shutAt: -1e9 };          // ⏏: the cassette let go (at: when, ms), set back (shutAt)
   /** play · pause · stop · end · rew · ff · search · open */
   function mode() {
     if (door.open) return 'open';
     if (wind) return wind.kind;
-    if (L.playing || (L.busy && L.motorOn) || landing) return 'play';
+    // (rewound for ▶: the moment between the auto-stop and the roller closing is the play it is about to be)
+    if (L.playing || (L.busy && L.motorOn) || landing || rewPlay) return 'play';
     const A = album();
     if (A.tracks.length && L.albumPos() >= A.total - 0.6) return 'end';
     if (L.arm.lift > 0.5 && Math.abs(L.arm.angle - L.REST) > 0.01) return 'pause';
@@ -221,10 +253,11 @@
     thunk: -4,       // the leader tugging the hub at the end of a wind
     autoStop: -9,    // the auto-stop letting the key go
     tuk: -14,        // playing reaching the end of a face
-    eject: -6,       // the cassette let go (eject_open.ogg)
-    seat: -8,        // set down after a swap (door_close.ogg)
-    seatFlip: -10,   // set down after turning over
-    seatBack: -12,   // set back when the list closes without a pick
+    eject: -6,       // the door let go by ■ (eject_open.ogg)
+    doorOut: -13,    // the door let go for a tape to come out (the same recording from its latch)
+    seat: -8,        // the door shut on a new tape (door_close.ogg)
+    seatFlip: -10,   // shut on the tape turned round
+    seatBack: -12,   // shut when the list closes without a pick
     rattle: -22,     // the loose hubs as the cassette is picked up
     rattle2: -20,    // and falling to the other side at the turn's middle
     motorUp: -36,    // the capstan motor spinning up (RMS)
@@ -337,7 +370,8 @@
     const lv = o.level != null ? o.level : LEVEL[kind];
     g.gain.value = gainOf(lv + (r() * 2 - 1));
     const at = Math.max(ctx.currentTime, o.at != null ? o.at : ctx.currentTime + 0.003);
-    s.connect(g); g.connect(L.master); s.start(at, o.offset || 0);
+    // (an offset is into the recording: its short stand-in plays from its start)
+    s.connect(g); g.connect(L.master); s.start(at, rec ? (o.offset || 0) : 0);
     s.onended = () => { try { g.disconnect(); } catch (e) {} };
     snd.fired.push({ kind, at, level: lv, file: !!rec }); if (snd.fired.length > 60) snd.fired.shift();
   }
@@ -431,6 +465,11 @@
       w.out.gain.cancelScheduledValues(t); w.out.gain.setTargetAtTime(0, t, 0.04);
       setTimeout(() => { try { for (const x of [w.mo, w.mo2, w.bz, w.src]) x.stop(); w.out.disconnect(); } catch (e) {} }, 400);
     }
+  }
+  /** The whir heard or not, the wind going on (a drag held still): its output down or up in 40 ms. */
+  function whirOut(on) {
+    const w = snd.whir; if (!w || !ctxOk()) return;
+    const t = L.actx.currentTime; w.out.gain.cancelScheduledValues(t); w.out.gain.setTargetAtTime(on ? 1 : 0, t, 0.04); w.held = !on;
   }
   /**
    * The whir now: f the speed as a fraction of the wind's top (0 spinning up … 1), turns the emptying hub's turns a second,
@@ -554,7 +593,12 @@
     const t = ctxOk() ? L.actx.currentTime + 0.14 : 0;
     sfx('autoStop', { at: t }); setTimeout(() => motor(false, { long: true }), 140);
     travel.pop = performance.now() + 140; travel.popKey = w.dir < 0 ? 'rew' : 'ff';
-    if (w.then === 'play') { setTimeout(() => { L.play(); }, 260); return; }
+    if (w.then === 'play') {
+      // (the 260 ms before the roller closes is play already: ■ there stops it, a quiet pause keeps it from starting)
+      clearTimeout(rewPlay);
+      rewPlay = setTimeout(() => { rewPlay = 0; L.play(); }, 260);
+      return;
+    }
     if (w.then === 'end') {
       // at the very end (the piece's seek stops half a second short): ▶ there ends again at once and rewinds, no last bit heard
       const A = album(), n = A.tracks.length; if (n) L.setPos(L.trackDur(A, A.tracks[n - 1]));
@@ -564,15 +608,17 @@
   let tug = -1e9;
   const atEnd = () => { const A = album(); return A.tracks.length > 0 && L.albumPos() >= A.total - 0.6; };
 
+  /** The play waiting after a rewind called off (■, a pause, the turntable): it never starts. */
+  const unRewPlay = () => { if (!rewPlay) return false; clearTimeout(rewPlay); rewPlay = 0; return true; };
   /** The tape stopped where it is (the keys popped): paused, then the piece's arm home and its motor off, as its stop is. */
   async function halt() {
-    endWind();
+    endWind(); unRewPlay();
     await K.idle(3000);
     if (L.playing) await L.pause();
     await K.idle(3000);
     if (L.hold && L.hold()) await L.drop(null);
   }
-  const running = () => !!wind || L.playing || landing || (L.busy && L.motorOn) || mode() === 'pause';
+  const running = () => !!wind || !!rewPlay || L.playing || landing || (L.busy && L.motorOn) || mode() === 'pause';
 
   /* ── the keys ── */
   // each key's travel (0 up … 1 bottomed, 2.4 mm): a press dips it to the bottom, then it rests where its latch holds it
@@ -614,11 +660,12 @@
           return;
         }
         if (wind) { S('keyUp'); return; }
+        if (unRewPlay()) { S('key'); return; }
         await K.idle(3000);
         if (L.playing) {
           S('key'); S('pauseLatch', { at: ctxOk() ? L.actx.currentTime + 0.02 : undefined }); S('thock', { level: LEVEL.rollerUp, at: ctxOk() ? L.actx.currentTime + 0.07 : undefined });
           if (!quiet) { musicRamp(false); await new Promise(r => setTimeout(r, 110)); }
-          stopKind = 'pause'; await L.pause(); return;
+          setStop('pause'); await L.pause(); return;
         }
         if (mode() === 'pause') { S('key'); resumeKind = 'unpause'; await L.play(); return; }
         S('keyUp');
@@ -631,7 +678,7 @@
           S('key'); S('clunk', { at: ctxOk() ? L.actx.currentTime + 0.025 : undefined }); S('keysBack', { at: ctxOk() ? L.actx.currentTime + 0.05 : undefined });
           if (wasPlaying) { sfx('thock', { quiet, level: LEVEL.rollerUp }); motor(false, { quiet }); }
           if (wasPlaying && !quiet) { musicRamp(false); await new Promise(r => setTimeout(r, 120)); }
-          stopKind = 'stop';
+          setStop('stop');
           if (winding) motor(false, { quiet });
           await halt(); return;
         }
@@ -652,12 +699,12 @@
           S('key');
           if (dir < 0) search(-1, L.songPos > 4 ? L.trackIdx : L.trackIdx - 1);
           else if (L.trackIdx < A.tracks.length - 1) search(1, L.trackIdx + 1);
-          else { stopKind = 'quiet'; await halt(); S('latch'); startWind(1, 'end'); }
+          else { setStop('quiet'); await halt(); S('latch'); startWind(1, 'end'); }
           return;
         }
         if (dir > 0 && atEnd()) { S('keyUp'); return; }
         if (dir < 0 && L.albumPos() <= 0.05) { S('keyUp'); return; }
-        if (mode() === 'pause') { stopKind = 'quiet'; await halt(); }   // (▶ pops first)
+        if (mode() === 'pause') { setStop('quiet'); await halt(); }   // (▶ pops first)
         S('latch');
         startWind(dir, dir < 0 ? 'stop' : 'end');
         const left = Math.abs(wind.to - wind.x) / math.windRate(A.total);
@@ -673,9 +720,9 @@
         await K.idle(3000);
         let c = k.slice(4);
         const searching = !!(wind && wind.kind === 'search' && wind.play) || landing;
-        if (c === 'toggle') c = L.playing || searching ? 'pause' : 'play';
+        if (c === 'toggle') c = L.playing || searching || rewPlay ? 'pause' : 'play';
         if (c === 'play') { if (!L.playing && !searching) await act('play', true); return; }
-        if (c === 'pause') { if (L.playing) await act('pause', true); return; }
+        if (c === 'pause') { if (unRewPlay()) return; if (L.playing) await act('pause', true); return; }
         if (running()) await act('stop', true);
         return;
       }
@@ -697,7 +744,7 @@
     // (▶ on a face already at its end, from the keys, the bar or the notification alike: this face from its start again;
     // only a face that has just played to its end goes on to the next side)
     const again = !!endAt && endAt === faceKey();
-    if (!again) { sfx('tuk'); const t = ctxOk() ? L.actx.currentTime + 0.16 : 0; sfx('autoStop', { at: t }); setTimeout(() => motor(false), 160); travel.pop = performance.now() + 160; travel.popKey = 'play'; stopKind = 'quiet'; }
+    if (!again) { sfx('tuk'); const t = ctxOk() ? L.actx.currentTime + 0.16 : 0; sfx('autoStop', { at: t }); setTimeout(() => motor(false), 160); travel.pop = performance.now() + 160; travel.popKey = 'play'; setStop('quiet'); }
     if (!again && K.nextSide()) return true;
     L.tape.end();
     if (again) { startWind(-1, 'play'); K.say('되감고 재생', 2200); }    // (▶ at the end: from the start again)
@@ -722,51 +769,44 @@
     return search(dir, k, go);
   };
 
-  /* ── the cassette's own moves: the same numbers for the 2D drawing and the 3D picture ── */
+  /* ── the player's own moves: the same numbers for the 2D drawing and the 3D picture ── */
   /*
-    A pose in millimetres and degrees: x across, lift up, yaw (about the vertical), rot (turned over about the short axis, added
-    to the face up: 0 for A, 180 for B), lean (the back edge up, about the near edge: let go), roll (one end up: landing on one
-    edge), tiltX/tiltZ (a finger's lean), o (a cross-fade, reduced motion).
+    A pose in millimetres and degrees: door (the door swung down about its hinge, its top toward you), tip (the tape held in it,
+    swung with it), x across, lift up and z toward you (the tape out of the door, in the world's frame), rot (the tape turned
+    round its upright axis, added to the face out: 0 for A, 180 for B), tiltX/tiltZ (a finger's lean: the whole player about its
+    foot), o (a cross-fade, reduced motion).
   */
-  const REST = { x: 0, z: 0, lift: 0, yaw: 0, rot: 0, lean: 0, roll: 0, tiltX: 0, tiltZ: 0, o: 1 };
+  const REST = { x: 0, z: 0, lift: 0, rot: 0, door: 0, tip: 0, tiltX: 0, tiltZ: 0, o: 1 };
+  const OPEN = 30;                                             // the door open for a tape to come out or go in, degrees
   /** The milliseconds of each move (the 2D animation runs them, the 3D reads how far it has run). */
-  const MS = { swapOut: 600, swapIn: 550, flipOut: 550, flipIn: 550, fade: 150 };
-  /** Where a swap or a turn has the cassette, u (0 … 1) into its phase ('out:swap', 'in:flip' …). */
+  const MS = { swapOut: 700, swapIn: 650, flipOut: 600, flipIn: 600, fade: 150 };
+  /** Where a swap or a turn has the tape (and the door), u (0 … 1) into its phase ('out:swap', 'in:flip' …). */
   function casPose(ph, u) {
     const p = Object.assign({}, REST, { phase: ph || '' }); if (!ph) return p;
     const [kind, how] = ph.split(':');
     if (reduce) { p.o = kind === 'out' ? 1 - u : u; return p; }
-    if (how === 'flip') {
-      // (one turn of 1.1 s: up 34 mm .0–.35, over .2–.9, down .86–1.02 on one end, flat at 1.08)
-      const t = kind === 'out' ? u * 0.55 : 0.55 + u * 0.55;
-      p.lift = 34 * (t < 0.86 ? easeOut(cl(t / 0.35)) : 1 - easeIn(cl((t - 0.86) / 0.16)));
-      p.rot = 180 * ease(cl((t - 0.2) / 0.7));
-      p.roll = 3 * cl((t - 0.75) / 0.11) * (1 - cl((t - 1.02) / 0.06));
-      p.lift += 50.2 * Math.sin(p.roll * D2R);
-      // (on its end mid-turn it is 100 mm tall: high enough that it never dips into the desk, and brought a little toward you
-      // so it stays in the picture)
-      const s = Math.abs(Math.sin(p.rot * D2R)), c = Math.abs(Math.cos(p.rot * D2R));
-      p.lift = Math.max(p.lift, 50.2 * s + 6 * c - 6 + 1.5 * s);
-      p.z = 30 * Math.sin(Math.PI * cl(t / 1.1));
+    // (out of the door: up and toward you, as the world has it; turned round on its upright axis it comes far enough out for its
+    // ends to clear the door, and high enough to stay in the picture)
+    const flip = how === 'flip', far = flip ? 48 : 22, up = flip ? 24 : 12;
+    if (kind === 'out') {
+      // the door swings down (.0–.3), the tape comes up and out of it (.25–.6), then turns round or goes away to the left
+      p.door = p.tip = OPEN * easeOut(cl(u / 0.3));
+      const s = ease(cl((u - 0.25) / 0.35)); p.lift = up * s; p.z = far * s; p.tip = p.door * (1 - s);   // (upright again in the hand)
+      if (flip) p.rot = 90 * ease(cl((u - 0.55) / 0.45));
+      else p.x = -180 * easeIn(cl((u - 0.55) / 0.45));
       return p;
     }
-    if (kind === 'out') {                                      // up 20 mm (.18 s), then away to the left, turning a little (.42 s)
-      p.lift = 20 * easeOut(cl(u / 0.3));
-      const s = easeIn(cl((u - 0.3) / 0.7)); p.x = -150 * s; p.yaw = 10 * s;
-      return p;
-    }
-    // in from the right, lowered, one edge down first, then flat, a small bounce (.55 s)
-    const s = easeOut(cl(u / 0.6)); p.x = 150 * (1 - s); p.yaw = -10 * (1 - s);
-    p.lift = 20 * (1 - easeIn(cl((u - 0.2) / 0.56)));
-    p.roll = u < 0.76 ? 3.5 : 3.5 * (1 - cl((u - 0.76) / 0.1));
-    p.lift += 50.2 * Math.sin(p.roll * D2R);
-    if (u > 0.86) p.lift += 1.5 * Math.sin(Math.PI * cl((u - 0.86) / 0.14));
+    // the turn's other half, or the next tape in from the right (.0–.45); into the door (.4–.72); the door shut (.72–1)
+    if (flip) p.rot = 90 + 90 * ease(cl(u / 0.45));
+    else p.x = 180 * (1 - easeOut(cl(u / 0.45)));
+    const s = 1 - ease(cl((u - 0.4) / 0.32)); p.lift = up * s; p.z = far * s;
+    p.door = OPEN * (1 - easeIn(cl((u - 0.72) / 0.28))); p.tip = p.door * (1 - s);
     return p;
   }
-  /** Let go (⏏): nothing for 0.30 s (the latch), up to 4.6° by 0.42 s (its stop), settled at 4° by 0.74 s; set back in 0.25 s. */
-  function ejectLean(now) {
-    if (door.open) { const t = (now - door.at) / 1000; if (t < 0.3) return 0; if (t < 0.42) return 4.6 * easeOut((t - 0.3) / 0.12); return 4 + 0.6 * (1 - ease(cl((t - 0.42) / 0.32))); }
-    const t = (now - door.shutAt) / 1000; return t < 0.25 ? door.from * (1 - ease(cl(t / 0.25))) : 0;
+  /** The door let go (⏏): nothing for 0.25 s (the latch), down to 26° by 0.42 s (its stop), settled at 24° by 0.7 s; shut in 0.25 s. */
+  function doorAngle(now) {
+    if (door.open) { const t = (now - door.at) / 1000; if (t < 0.25) return 0; if (t < 0.42) return 26 * easeOut((t - 0.25) / 0.17); return 24 + 2 * (1 - ease(cl((t - 0.42) / 0.28))); }
+    const t = (now - door.shutAt) / 1000; return t < 0.25 ? door.from * (1 - easeIn(cl(t / 0.25))) : 0;
   }
   // the finger's lean: toward where it touches, at most 2.2°, back on release, critically damped (.25 s)
   const tilt = { x: 0, z: 0, vx: 0, vz: 0, tx: 0, tz: 0 };
@@ -778,13 +818,14 @@
       if (Math.abs(tilt[k] - tilt[t]) < 0.002 && Math.abs(tilt[v]) < 0.01) { tilt[k] = tilt[t]; tilt[v] = 0; }
     }
   }
-  /** The cassette's pose now (the 3D picture reads it each frame). */
+  /** The pose now (the 3D picture reads it each frame): a move's, else the door as the eject has it, the tape tipping out with it. */
   function poseNow(now = performance.now()) {
     const p = casPose(phase, phaseU());
-    p.lean = ejectLean(now); p.tiltX = tilt.x; p.tiltZ = tilt.z;
+    if (!phase) { const d = doorAngle(now); p.door = p.tip = d; p.lift = 3 * d / 24; }
+    p.tiltX = tilt.x; p.tiltZ = tilt.z;
     return p;
   }
-  /** How far the 2D move of the cassette has run (0 … 1): its animation's own time. */
+  /** How far the 2D move of the tape has run (0 … 1): its animation's own time. */
   function phaseU() {
     if (!phase) return 0;
     let u = phase.startsWith('out') ? 1 : 0;
@@ -792,98 +833,161 @@
     return u;
   }
 
-  /* ── the drawing: the desk's flat picture (2D; the 3D picture, when there, draws over it) and the controls' strip ── */
-  let box = null, built = false, inView = false, io = null;
+  /* ── the drawing: the player flat as the camera sees it (2D; the 3D picture, when there, draws over it), the strip under it ── */
+  let box = null, built = false, inView = false, io = null, fr = null;
   const seen = () => !!(L.tape.on && inView && !document.hidden && G.shown !== false);
   const ICON = {
     rew: '<path d="M11 3v10L4 8zM20 3v10l-7-5z"/>', play: '<path d="M8 3v10l9-5z"/>', pause: '<path d="M7.5 3h3.2v10H7.5zM13.3 3h3.2v10h-3.2z"/>',
     stop: '<path d="M7.5 3.5h9v9h-9z"/>', ff: '<path d="M4 3v10l7-5zM13 3v10l7-5z"/>' };
   const NAMES = { rew: '되감기', play: '재생/일시 정지', stop: '정지·꺼내기', ff: '빨리 감기' };
-  // the face in tenths of a millimetre from its top left (x right, y down), as the 2D drawing's viewBox
+  // the tape's face in tenths of a millimetre from its top left (x right, y down)
   const FX = x => +((x + CAS.W / 2) * 10).toFixed(2), FY = y => +((CAS.H / 2 - y) * 10).toFixed(2), FL = v => +(v * 10).toFixed(2);
   const rr = (x, y, w, h, r) => 'M' + (x + r) + ' ' + y + 'h' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + r + 'v' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 -' + r + ' ' + r + 'h-' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 -' + r + ' -' + r + 'v-' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' -' + r + 'z';
   const rrm = (cx, cy, w, h, r) => rr(FX(cx - w / 2), FY(cy + h / 2), FL(w), FL(h), FL(r));
   const HAND = "'Nanum Pen Script','Gamja Flower','Segoe Print','Bradley Hand',cursive";
   const INKC = '#23348a';
-
-  /** The cassette, flat: its face squashed as the lamp sees it, the near edge under it with the tape across its openings. */
-  function cassetteSvg() {
-    const W = 1004, H = 638, E = 120, r = seeded(77);
+  const n1 = v => +(+v).toFixed(1), n3 = v => +(+v).toFixed(4);
+  const ptsPath = P => 'M' + P.map(p => n1(p[0]) + ' ' + n1(p[1])).join('L') + 'Z';
+  /** The plane through o (mm) laid on the box: its x along ex, its y along ey (unit mm a unit), as an SVG matrix. */
+  const affine = (o, ex, ey, unit = 1) => {
+    const O = fr.P(...o), X = fr.P(o[0] + ex[0] * unit, o[1] + ex[1] * unit, o[2] + ex[2] * unit), Y = fr.P(o[0] + ey[0] * unit, o[1] + ey[1] * unit, o[2] + ey[2] * unit);
+    return 'matrix(' + [X[0] - O[0], X[1] - O[1], Y[0] - O[0], Y[1] - O[1]].map(n3).join(' ') + ' ' + n1(O[0]) + ' ' + n1(O[1]) + ')';
+  };
+  /** A rounded rectangle of the body seen from the front (middle cx, cy above the floor, w × h, corners r) at depth z: its outline. */
+  const rrAt = (cx, cy, w, h, r, z, seg = 6) => {
+    const P = [], x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2;
+    for (const [ax, ay, a0] of [[x1 - r, y0 + r, -90], [x1 - r, y1 - r, 0], [x0 + r, y1 - r, 90], [x0 + r, y0 + r, 180]])
+      for (let i = 0; i <= seg; i++) { const a = (a0 + i / seg * 90) * D2R; P.push(fr.P(ax + r * Math.cos(a), ay + r * Math.sin(a), z)); }
+    return ptsPath(P);
+  };
+  /** The tape flat (the 3D one's picture of it: its shell, the label's print and writing, the window with its packs and hubs). */
+  function tapeSvg() {
+    const W = 1004, H = 638, r = seeded(77);
     const lab = CAS.LABEL, hole = CAS.LHOLE, win = CAS.WIN;
     const screw = (x, y, a) => '<g transform="translate(' + FX(x) + ' ' + FY(y) + ') rotate(' + a + ')"><circle r="21" fill="#3a2d22" opacity=".55"/><circle r="17.5" fill="url(#gyT-zinc)"/>'
       + '<path d="M-10 0h20M0 -10v20" stroke="#2a221b" stroke-width="4.4" stroke-linecap="round"/></g>';
-    const opens = CAS.OPEN.map(([a, b]) => '<rect x="' + FX(a) + '" y="' + (H + 16) + '" width="' + FL(b - a) + '" height="' + (E - 34) + '" rx="6" fill="#1c140f"/>').join('');
     const thru = CAS.THRU.map(([x, y, rd]) => '<circle cx="' + FX(x) + '" cy="' + FY(y) + '" r="' + FL(rd) + '" fill="#1a130e"/>').join('');
     const trap = 'M' + CAS.TRAPV.map(([x, y]) => FX(x) + ' ' + FY(y)).join('L') + 'Z';
-    let corners = ''; for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]]) corners += '<circle cx="' + cx + '" cy="' + cy + '" r="95" fill="url(#gyT-wear)"/>';
     let dust = ''; for (let i = 0; i < 14; i++) dust += '<circle cx="' + (FX(win.x - win.w / 2) + 8 + r() * (FL(win.w) - 16)).toFixed(1) + '" cy="' + (FY(win.y + win.h / 2) + 6 + r() * (FL(win.h) - 12)).toFixed(1) + '" r="' + (0.8 + r() * 1.4).toFixed(2) + '" fill="#fff" opacity="' + (0.15 + r() * 0.3).toFixed(2) + '"/>';
+    // the hubs as the 3D ones: white nylon, six teeth round a dark spline hole, the leader clamp in the rim
     const hub = (id, i) => {
       let teeth = ''; for (let k = 0; k < 6; k++) teeth += '<rect x="-7" y="-46" width="14" height="13" rx="2.5" fill="#f3efe6" transform="rotate(' + (k * 60) + ')"/>';
       return '<g id="' + id + '" transform="translate(' + FX(CAS.HUBX[i]) + ' ' + FY(CAS.HUBY) + ')"><g class="r">'
         + '<circle r="109" fill="#f3efe6"/><circle r="109" fill="none" stroke="#cfc6b6" stroke-width="3"/><circle r="98" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2"/>'
-        + '<rect x="70" y="-11" width="30" height="22" rx="3" fill="#d9d2c4"/><rect x="74" y="-6" width="22" height="12" rx="2" fill="#b8ae9c"/>'
-        + '<circle r="46" fill="#2a221c"/>' + teeth + '<circle r="14" fill="#8c9096"/></g><circle class="s" r="40" fill="none" stroke="#eee7da" stroke-width="16" opacity="0"/></g>';
+        + '<rect x="70" y="-11" width="30" height="22" rx="3" fill="#d9d2c4"/><rect x="74" y="-4" width="22" height="8" rx="2" fill="#5a4c40"/>'
+        + '<circle r="46" fill="#1c1814"/>' + teeth + '</g><circle class="s" r="40" fill="none" stroke="#8f8980" stroke-width="16" opacity="0"/></g>';
     };
     const wx = FX(win.x - win.w / 2), wy = FY(win.y + win.h / 2), ww = FL(win.w), wh = FL(win.h);
-    return '<svg class="gy-tsvg" viewBox="0 0 ' + W + ' ' + (H + E) + '" preserveAspectRatio="none" aria-hidden="true"><defs>'
-      + '<linearGradient id="gyT-shell" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e4d2b1"/><stop offset=".5" stop-color="#d8c4a1"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
-      + '<linearGradient id="gyT-edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b59d78"/><stop offset="1" stop-color="#9a8464"/></linearGradient>'
-      + '<radialGradient id="gyT-wear"><stop offset="0" stop-color="#f7ecd4" stop-opacity=".55"/><stop offset="1" stop-color="#f7ecd4" stop-opacity="0"/></radialGradient>'
-      + '<radialGradient id="gyT-zinc" cx=".4" cy=".35"><stop offset="0" stop-color="#d6cfbd"/><stop offset=".8" stop-color="#ada389"/><stop offset="1" stop-color="#7f7563"/></radialGradient>'
-      + '<linearGradient id="gyT-win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3028"/><stop offset="1" stop-color="#5a4a3c"/></linearGradient>'
-      + '<radialGradient id="gyT-pack" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6b4428"/><stop offset=".8" stop-color="#5a3a22"/><stop offset=".95" stop-color="#6e4830"/><stop offset="1" stop-color="#3e2716"/></radialGradient>'
-      + '<linearGradient id="gyT-band" x1="0" y1="0" x2="1" y2=".4"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset=".45" stop-color="#fff2df" stop-opacity=".22"/><stop offset=".52" stop-color="#fff" stop-opacity=".04"/><stop offset=".58" stop-color="#fff2df" stop-opacity=".1"/><stop offset=".64" stop-color="#fff" stop-opacity="0"/></linearGradient>'
-      + '<clipPath id="gyT-fclip"><path d="' + rr(0, 0, W, H, 34) + '"/></clipPath>'
-      + '<clipPath id="gyT-wclip"><path d="' + rr(wx, wy, ww, wh, FL(win.r)) + '"/></clipPath>'
-      + '<clipPath id="gyT-lclip"><path clip-rule="evenodd" d="' + rrm(lab.x0 + lab.w / 2, lab.y0 + lab.h / 2, lab.w, lab.h, lab.r) + rrm(hole.x, hole.y, hole.w, hole.h, hole.r) + '"/></clipPath>'
-      + '</defs>'
-      // the near edge: shaded, its five openings with the tape across them, the parting line along its middle
-      + '<path d="M18 ' + (H - 30) + 'H' + (W - 18) + 'Q' + W + ' ' + (H - 30) + ' ' + W + ' ' + H + 'V' + (H + E - 24) + 'Q' + W + ' ' + (H + E) + ' ' + (W - 24) + ' ' + (H + E) + 'H24Q0 ' + (H + E) + ' 0 ' + (H + E - 24) + 'V' + H + 'Q0 ' + (H - 30) + ' 18 ' + (H - 30) + 'Z" fill="url(#gyT-edge)"/>'
-      + opens + '<rect x="' + FX(-31) + '" y="' + (H + 40) + '" width="' + FL(62) + '" height="22" fill="#4a2f1c"/>'
-      + '<rect x="' + FX(-2.6) + '" y="' + (H + 22) + '" width="' + FL(5.2) + '" height="16" fill="#cfc1a2"/>'
-      + '<path d="M10 ' + (H + E / 2) + 'H' + (W - 10) + '" stroke="#7c6a50" stroke-width="2.4" opacity=".8"/>'
-      // the face: ABS a little yellowed, worn lighter at the corners, its plateau and holes, five screws
-      + '<path d="' + rr(0, 0, W, H, 34) + '" fill="url(#gyT-shell)"/><g clip-path="url(#gyT-fclip)">' + corners + '</g>'
+    return '<path d="' + rr(0, 0, W, H, 34) + '" fill="url(#gyT-shell)"/>'
       + '<path d="' + rr(1.5, 1.5, W - 3, H - 3, 33) + '" fill="none" stroke="#fff4dc" stroke-opacity=".5" stroke-width="3"/>'
       + '<path d="' + trap + '" fill="#d3bf9a" stroke="#a8916c" stroke-width="3" stroke-linejoin="round"/>' + thru
-      // the window: smoked, the packs and hubs behind it (they turn), its minute scale, one light band, dust
       + '<path d="' + rr(wx - 10, wy - 10, ww + 20, wh + 20, FL(win.r) + 8) + '" fill="#a89270"/>'
-      + '<g clip-path="url(#gyT-wclip)"><rect x="' + wx + '" y="' + wy + '" width="' + ww + '" height="' + wh + '" fill="url(#gyT-win)"/>'
-      + '<rect x="' + wx + '" y="' + (FY(CAS.HUBY) - 3) + '" width="' + ww + '" height="6" fill="#c9c1b2" opacity=".25"/>'
+      + '<g clip-path="url(#gyT-tclip)"><rect x="' + wx + '" y="' + wy + '" width="' + ww + '" height="' + wh + '" fill="url(#gyT-win)"/>'
       + '<circle id="gyTpackL" cx="' + FX(CAS.HUBX[0]) + '" cy="' + FY(CAS.HUBY) + '" r="160" fill="url(#gyT-pack)"/>'
       + '<circle id="gyTpackR" cx="' + FX(CAS.HUBX[1]) + '" cy="' + FY(CAS.HUBY) + '" r="110" fill="url(#gyT-pack)"/>'
       + hub('gyThubL', 0) + hub('gyThubR', 1)
       + '<g fill="#efe6d6" opacity=".75">' + [...Array(13)].map((_, i) => '<rect x="' + (W / 2 + (i - 6) * 20 - 1) + '" y="' + (wy + wh - 21 - (i % 3 ? 8 : 14)) + '" width="2" height="' + (i % 3 ? 8 : 14) + '"/>').join('') + '</g>'
       + '<rect x="' + wx + '" y="' + wy + '" width="' + ww + '" height="' + wh + '" fill="url(#gyT-band)"/>' + dust + '</g>'
-      // the paper label (the same print as the 3D one: its picture), cut round the window, then the ballpoint
       + '<g clip-path="url(#gyT-lclip)"><svg x="' + FX(lab.x0) + '" y="' + FY(lab.y0 + lab.h) + '" width="' + FL(lab.w) + '" height="' + FL(lab.h) + '" viewBox="0 0 1024 546" preserveAspectRatio="none" class="gy-tlab">'
       + '<rect width="1024" height="546" fill="#f2e8d5"/><image href="' + ASSET + 'cassette/label-col.webp" width="1024" height="1092"/></svg></g>'
       + '<path clip-rule="evenodd" fill="none" stroke="#b9a37f" stroke-width="2" d="' + rrm(lab.x0 + lab.w / 2, lab.y0 + lab.h / 2, lab.w, lab.h, lab.r) + rrm(hole.x, hole.y, hole.w, hole.h, hole.r) + '"/>'
       + '<g id="gyTink"></g>'
-      + CAS.WELLS.map(([x, y], i) => screw(x, y, [12, 38, 71, 23][i])).join('') + screw(CAS.CWELL[0], CAS.CWELL[1], 55)
-      + '</svg>';
+      + CAS.WELLS.map(([x, y], i) => screw(x, y, [12, 38, 71, 23][i])).join('') + screw(CAS.CWELL[0], CAS.CWELL[1], 55);
+  }
+  /** px per mm downward at the top of the body (a key's travel), and the key's corners for key i at travel t (0 … 1). */
+  const keyQuads = (i, t) => {
+    const [x0, x1] = keyX(i), y1 = BODY.H + KEYS.up - t * KEYS.travel, y0 = BODY.H - 0.5, z0 = KEYS.cz - KEYS.d / 2, z1 = KEYS.cz + KEYS.d / 2, P = fr.P;
+    return { top: [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)], front: [P(x0, y1, z1), P(x1, y1, z1), P(x1, y0, z1), P(x0, y0, z1)], side: [P(x1, y1, z1), P(x1, y1, z0), P(x1, y0, z0), P(x1, y0, z1)], x0, x1, y1 };
+  };
+  /** A key flat: its side, front and top (the sign printed on the top), down by its travel. */
+  function keySvg(k, i, t, sign) {
+    const q = keyQuads(i, t), play = k === 'play', cs = play ? ['#914b35', '#a85a3e', '#c66f4f', '#f6ecdb'] : ['#b49e7d', '#d6c3a2', '#f1e5cf', '#493b32'];
+    const w = q.x1 - q.x0, s = Math.min(0.5 * w / 24, 0.62 * KEYS.d / 16), cx = (q.x0 + q.x1) / 2;
+    return '<path d="' + ptsPath(q.side) + '" fill="' + cs[0] + '"/><path d="' + ptsPath(q.front) + '" fill="' + cs[1] + '"/><path d="' + ptsPath(q.top) + '" fill="' + cs[2] + '" stroke="rgba(255,255,255,.35)" stroke-width=".6"/>'
+      + '<g transform="' + affine([cx - 12 * s, q.y1, KEYS.cz - 8 * s], [1, 0, 0], [0, 0, 1], s) + '" fill="' + cs[3] + '">' + ICON[sign] + '</g>';
+  }
+  /** The volume wheel's part outside the body (its knurls turned by a): the rim, its face, the ridges. */
+  function wheelSvg(a) {
+    const P = fr.P, Wl = WHEEL, x0 = BODY.W / 2, th = Math.acos(clamp((x0 - Wl.x) / Wl.r, -1, 1)), arc = (z, rr2) => { const o = []; for (let i = 0; i <= 18; i++) { const t = -th + 2 * th * i / 18; o.push(P(Wl.x + rr2 * Math.cos(t), Wl.y + rr2 * Math.sin(t), z)); } return o; };
+    const front = arc(Wl.z + Wl.t / 2, Wl.r), back = arc(Wl.z - Wl.t / 2, Wl.r);
+    let ridges = '';
+    for (let i = 0; i < 60; i++) { const t = ((i / 60) * 360 + a) % 360 * D2R, tt = t > Math.PI ? t - 2 * Math.PI : t; if (Math.abs(tt) > th) continue;
+      const p0 = P(Wl.x + Wl.r * Math.cos(tt), Wl.y + Wl.r * Math.sin(tt), Wl.z + Wl.t / 2), p1 = P(Wl.x + Wl.r * Math.cos(tt), Wl.y + Wl.r * Math.sin(tt), Wl.z - Wl.t / 2);
+      ridges += 'M' + n1(p0[0]) + ' ' + n1(p0[1]) + 'L' + n1(p1[0]) + ' ' + n1(p1[1]); }
+    return '<path d="' + ptsPath(front.concat(back.slice().reverse())) + '" fill="#9c845f"/><path d="' + ptsPath(front) + '" fill="#bfa47b"/><path d="' + ridges + '" stroke="#6e5a40" stroke-width=".9" opacity=".8"/>';
+  }
+  /**
+   * The player flat, as the camera sees it: its shadow, its back outline, its right side, its top with the keys' slots, the
+   * jack and the keys, the wheel, its front, the door (the reference's tan, its rails, its print, its screws) with the window
+   * and the tape behind it.
+   */
+  function playerSvg() {
+    const f = fr, P = f.P, B = BODY, D = DOOR, Z = B.T / 2, ZD = Z + 0.3, cw = f.cw, dh = Math.round(cw * LAY.h / LAY.w);
+    const foot = P(0, 0, 0), sx = (P(B.W / 2, 0, 0)[0] - P(-B.W / 2, 0, 0)[0]) / 2;
+    const slots = LAY.keys.map((k, i) => { const [x0, x1] = keyX(i), z0 = KEYS.cz - KEYS.d / 2 - 0.7, z1 = KEYS.cz + KEYS.d / 2 + 0.7; return '<path d="' + ptsPath([P(x0 - 0.7, B.H, z0), P(x1 + 0.7, B.H, z0), P(x1 + 0.7, B.H, z1), P(x0 - 0.7, B.H, z1)]) + '" fill="#3a2d22" opacity=".7"/>'; }).join('');
+    const legends = ['REW', 'PLAY / PAUSE', 'STOP / EJECT', 'FF'].map((t, i) => { const [x0, x1] = keyX(i); return '<text x="' + n1((x0 + x1) / 2) + '" y="0" text-anchor="middle">' + t + '</text>'; }).join('');
+    const jc = P(JACK[0], B.H, JACK[1]), jr = (P(JACK[0] + 3.4, B.H, JACK[1])[0] - jc[0]), jry = Math.abs(P(JACK[0], B.H, JACK[1] + 3.4)[1] - jc[1]);
+    const hinge = P(0, D.cy - D.h / 2, ZD)[1];
+    const lp = '<path d="' + rr(-D.w / 2 * 10, -D.h / 2 * 10, D.w * 10, D.h * 10, D.r * 10) + '"/>';
+    const wl = { x: -D.win.w / 2, y: -(D.win.cy - D.cy) - D.win.h / 2, w: D.win.w, h: D.win.h, r: D.win.r };
+    const wpath = rr(wl.x, wl.y, wl.w, wl.h, wl.r);
+    const screws = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b], i) => '<g transform="translate(' + n1(a * (D.w / 2 - 4.6)) + ' ' + n1(b * (D.h / 2 - 4.6)) + ') rotate(' + [20, 64, 11, 40][i] + ')"><circle r="2.5" fill="#8c7656" opacity=".6"/><circle r="1.95" fill="url(#gyT-zinc)"/><path d="M-1.1 0h2.2M0 -1.1v2.2" stroke="#3a2d22" stroke-width=".45" stroke-linecap="round"/></g>').join('');
+    return '<svg class="gy-tsvg" viewBox="0 0 ' + cw + ' ' + dh + '" aria-hidden="true"><defs>'
+      + '<linearGradient id="gyT-body" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e4d2b1"/><stop offset=".55" stop-color="#d8c4a1"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
+      + '<linearGradient id="gyT-door" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e8d7b7"/><stop offset=".55" stop-color="#dac6a3"/><stop offset="1" stop-color="#cab38f"/></linearGradient>'
+      + '<linearGradient id="gyT-side" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bca682"/><stop offset="1" stop-color="#9a8464"/></linearGradient>'
+      + '<linearGradient id="gyT-shell" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e4d2b1"/><stop offset=".5" stop-color="#d8c4a1"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
+      + '<radialGradient id="gyT-zinc" cx=".4" cy=".35"><stop offset="0" stop-color="#d6cfbd"/><stop offset=".8" stop-color="#ada389"/><stop offset="1" stop-color="#7f7563"/></radialGradient>'
+      + '<linearGradient id="gyT-win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d4e40"/><stop offset="1" stop-color="#3d3229"/></linearGradient>'
+      + '<radialGradient id="gyT-pack" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6b4428"/><stop offset=".8" stop-color="#5a3a22"/><stop offset=".95" stop-color="#7a5434"/><stop offset="1" stop-color="#3e2716"/></radialGradient>'
+      + '<linearGradient id="gyT-band" x1="0" y1="0" x2="1" y2=".4"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset=".45" stop-color="#fff2df" stop-opacity=".22"/><stop offset=".52" stop-color="#fff" stop-opacity=".04"/><stop offset=".58" stop-color="#fff2df" stop-opacity=".1"/><stop offset=".64" stop-color="#fff" stop-opacity="0"/></linearGradient>'
+      + '<linearGradient id="gyT-pane" x1="0" y1="0" x2="1" y2=".55"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".3" stop-color="#fff" stop-opacity=".05"/><stop offset=".34" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".1"/></linearGradient>'
+      + '<filter id="gyT-soft" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="' + n1(sx * 0.05) + '"/></filter>'
+      + '<clipPath id="gyT-wclip"><path d="' + wpath + '"/></clipPath>'
+      + '<clipPath id="gyT-tclip"><path d="' + rr(FX(CAS.WIN.x - CAS.WIN.w / 2), FY(CAS.WIN.y + CAS.WIN.h / 2), FL(CAS.WIN.w), FL(CAS.WIN.h), FL(CAS.WIN.r)) + '"/></clipPath>'
+      + '<clipPath id="gyT-lclip"><path clip-rule="evenodd" d="' + rrm(CAS.LABEL.x0 + CAS.LABEL.w / 2, CAS.LABEL.y0 + CAS.LABEL.h / 2, CAS.LABEL.w, CAS.LABEL.h, CAS.LABEL.r) + rrm(CAS.LHOLE.x, CAS.LHOLE.y, CAS.LHOLE.w, CAS.LHOLE.h, CAS.LHOLE.r) + '"/></clipPath>'
+      + '</defs><g class="gy-tplayer">'
+      + '<ellipse cx="' + n1(foot[0]) + '" cy="' + n1(foot[1] - sx * 0.02) + '" rx="' + n1(sx * 1.08) + '" ry="' + n1(sx * 0.16) + '" fill="#5a3f26" opacity=".42" filter="url(#gyT-soft)"/>'
+      + '<path d="' + rrAt(0, B.H / 2, B.W, B.H, B.R, -Z) + '" fill="#a88e6c"/>'
+      + '<path d="' + ptsPath([P(B.W / 2, B.R, Z), P(B.W / 2, B.R, -Z), P(B.W / 2, B.H - B.R, -Z), P(B.W / 2, B.H - B.R, Z)]) + '" fill="url(#gyT-side)"/>'
+      + '<g class="gy-twheel">' + wheelSvg(0) + '</g>'
+      + '<path d="' + ptsPath([P(-B.W / 2 + B.R, B.H, Z), P(B.W / 2 - B.R, B.H, Z), P(B.W / 2 - B.R, B.H, -Z), P(-B.W / 2 + B.R, B.H, -Z)]) + '" fill="#e9dabd"/>'
+      + slots
+      + '<g transform="' + affine([0, B.H, KEYS.cz - KEYS.d / 2 - 2.6], [1, 0, 0], [0, 0, 1]) + '" font-size="1.9" fill="#6f5d4d" font-family="ui-rounded,system-ui,sans-serif" letter-spacing=".25">' + legends
+      + '<text x="' + JACK[0] + '" y="-3.2" text-anchor="middle">PHONES</text></g>'
+      + '<ellipse cx="' + n1(jc[0]) + '" cy="' + n1(jc[1]) + '" rx="' + n1(jr) + '" ry="' + n1(jry) + '" fill="#cfc8bb"/><ellipse cx="' + n1(jc[0]) + '" cy="' + n1(jc[1]) + '" rx="' + n1(jr * 0.56) + '" ry="' + n1(jry * 0.56) + '" fill="#1c1612"/>'
+      + LAY.keys.map((k, i) => '<g class="gy-tk" data-k="' + k + '">' + keySvg(k, i, 0, k) + '</g>').join('')
+      + '<path d="' + rrAt(0, B.H / 2, B.W, B.H, B.R, Z) + '" fill="url(#gyT-body)"/>'
+      + '<g class="gy-tswing" data-hinge="' + n1(hinge) + '"><g transform="' + affine([0, D.cy, ZD], [1, 0, 0], [0, -1, 0]) + '">'
+      + '<path d="' + rr(-D.w / 2, -D.h / 2, D.w, D.h, D.r) + '" fill="url(#gyT-door)" stroke="#b49e7d" stroke-width=".4"/>'
+      + '<rect x="' + (-D.w / 2 + 6) + '" y="' + (-D.h / 2 + 2.2) + '" width="' + (D.w - 12) + '" height="1.1" rx=".55" fill="#9a8464" opacity=".5"/>'
+      + '<rect x="' + (-D.w / 2 + 6) + '" y="' + (D.h / 2 - 3.3) + '" width="' + (D.w - 12) + '" height="1.1" rx=".55" fill="#9a8464" opacity=".5"/>'
+      + '<g font-family="ui-rounded,system-ui,sans-serif"><text x="' + (-D.w / 2 + 7.5) + '" y="' + (D.h / 2 - 6.4) + '" font-size="3" font-weight="800" letter-spacing=".5" fill="#bd6849">DULPERE</text>'
+      + '<text x="' + (D.w / 2 - 7.5) + '" y="' + (D.h / 2 - 6.4) + '" font-size="1.9" letter-spacing=".3" fill="#6f5d4d" text-anchor="end">STEREO CASSETTE PLAYER  <tspan font-weight="800">DP-2</tspan></text></g>'
+      + '<g clip-path="url(#gyT-wclip)"><path d="' + wpath + '" fill="#2e261f"/>'
+      + '<g class="gy-tmove"><g transform="translate(' + n1(CASAT[0] - CAS.W / 2) + ' ' + n1(-(CASAT[1] + CAS.H / 2 - D.cy)) + ') scale(.1)">' + tapeSvg() + '</g></g>'
+      + '<path d="' + wpath + '" fill="url(#gyT-pane)"/></g>'
+      + '<path d="' + wpath + '" fill="none" stroke="#695948" stroke-width="1.5"/>'
+      + screws + '</g></g></g></svg>';
   }
   let el = {};
-  /** Built when the cassette is first chosen (nothing of it before): the desk, the cassette, the strip's status, line and keys. */
+  /** Built when the cassette is first chosen (nothing of it before): the player's stage and the strip of status and timeline. */
   function build() {
     if (built) return;
     built = true;
     if (!document.querySelector('link[href$="fonts/pen.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = ASSET + 'fonts/pen.css'; document.head.appendChild(l); }
     fetchOgg();
-    const keyBtn = k => '<button type="button" class="gy-tctl gy-tkey" data-k="' + k + '" aria-label="' + NAMES[k] + '" aria-pressed="false"><span class="gy-tcap"><svg viewBox="0 0 24 16" aria-hidden="true">' + ICON[k] + '</svg></span></button>';
-    box.innerHTML = '<div class="gy-tdesk"><div class="gy-tshadow"></div><div class="gy-tcas"><div class="gy-tlean">' + cassetteSvg() + '</div></div>'
-      + '<div class="gy-thit" aria-hidden="true"></div></div>'
+    const keyBtn = k => '<button type="button" class="gy-tctl gy-tkey" data-k="' + k + '" aria-label="' + NAMES[k] + '" aria-pressed="false"></button>';
+    box.innerHTML = '<div class="gy-tdesk"><div class="gy-tpic"></div><div class="gy-thit" aria-hidden="true"></div>'
+      + '<div class="gy-tkeys">' + LAY.keys.map(keyBtn).join('') + '</div>'
+      + '<div class="gy-tctl gy-tvol" role="slider" tabindex="0" aria-label="음량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70"></div></div>'
       + '<div class="gy-tstrip"><div class="gy-trow"><span class="gy-tst"><i class="gy-tled" data-m="stop"></i><span class="gy-tw" role="status" aria-live="polite">정지</span><span class="gy-tn"></span></span>'
       + '<button type="button" class="gy-tctl gy-tface" hidden aria-label="테이프 뒤집기">A면</button></div>'
       + '<div class="gy-tseekrow"><span class="gy-tel">0:00</span><div class="gy-tseek" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">'
-      + '<i class="gy-trail"><i class="gy-tfill"></i></i><i class="gy-tthumb"></i></div><span class="gy-tdu">0:00</span></div>'
-      + '<div class="gy-tkeys">' + LAY.keys.map(keyBtn).join('') + '</div></div>';
-    el = { desk: box.querySelector('.gy-tdesk'), cas: box.querySelector('.gy-tcas'), lean: box.querySelector('.gy-tlean'), shadow: box.querySelector('.gy-tshadow'), hit: box.querySelector('.gy-thit'),
-      packL: $('gyTpackL'), packR: $('gyTpackR'), hubL: box.querySelector('#gyThubL .r'), hubR: box.querySelector('#gyThubR .r'),
-      smearL: box.querySelector('#gyThubL .s'), smearR: box.querySelector('#gyThubR .s'), ink: $('gyTink'), lab: box.querySelector('.gy-tlab'),
+      + '<i class="gy-trail"><i class="gy-tfill"></i></i><i class="gy-tthumb"></i></div><span class="gy-tdu">0:00</span></div></div>';
+    el = { desk: box.querySelector('.gy-tdesk'), pic: box.querySelector('.gy-tpic'), hit: box.querySelector('.gy-thit'), vol: box.querySelector('.gy-tvol'),
       led: box.querySelector('.gy-tled'), w: box.querySelector('.gy-tw'), n: box.querySelector('.gy-tn'), face: box.querySelector('.gy-tface'),
-      el: box.querySelector('.gy-tel'), du: box.querySelector('.gy-tdu'), seek: box.querySelector('.gy-tseek'), fill: box.querySelector('.gy-tfill'), thumb: box.querySelector('.gy-tthumb'),
-      playIcon: box.querySelector('.gy-tkey[data-k="play"] svg'), keys: {} };
+      el: box.querySelector('.gy-tel'), du: box.querySelector('.gy-tdu'), seek: box.querySelector('.gy-tseek'), fill: box.querySelector('.gy-tfill'), thumb: box.querySelector('.gy-tthumb'), keys: {} };
     for (const b of box.querySelectorAll('.gy-tkey')) el.keys[b.dataset.k] = b;
     box.addEventListener('click', e => {
       const b = e.target.closest('.gy-tkey');
@@ -893,24 +997,41 @@
     // a key held: drawn down while the finger is on it (the 3D keys too)
     const held = e => { const b = e.target.closest && e.target.closest('.gy-tkey'); if (b) { if (e.type === 'pointerdown') dip(b.dataset.k); } };
     box.addEventListener('pointerdown', held);
-    wireSeek(); wireCassette();
+    wireSeek(); wireCassette(); wireVolume();
     io = new IntersectionObserver(es => { for (const e of es) inView = e.isIntersecting; dirty = true; });
     io.observe(box);
     placeDesk();
-    inkFor(label());
     dirty = true;
   }
-  /** The flat cassette where the 3D one is (frame(): its face and near edge), and its hit box. */
-  let placed = '';
+  /** The flat player drawn for the box's size (frame()), the hit boxes where frame() has the window, the keys and the wheel. */
+  let placed = '', drawnKeys = '', drawnWheel = -1;
   function placeDesk() {
-    if (!el.cas) return;
+    if (!el.pic) return;
     const r = box.getBoundingClientRect(); if (r.width < 2) return;
     const key = Math.round(r.width) + 'x' + Math.round(r.height); if (key === placed) return; placed = key;
-    const f = frame(r.width, r.height), [x, y, w, h] = f.cas, dh = el.desk.getBoundingClientRect().height || r.width * 0.6;
-    const pc = v => (v / r.width * 100).toFixed(3) + '%', ph = v => (v / dh * 100).toFixed(3) + '%';
-    Object.assign(el.cas.style, { left: pc(x), top: ph(y), width: pc(w), height: ph(h + f.edge) });
-    Object.assign(el.hit.style, { left: pc(x), top: ph(y), width: pc(w), height: ph(h + f.edge) });
-    Object.assign(el.shadow.style, { left: pc(x - w * 0.02), top: ph(y + h * 0.35), width: pc(w * 1.04), height: ph(h * 0.8 + f.edge) });
+    fr = frame(r.width, r.height);
+    el.pic.innerHTML = playerSvg();
+    Object.assign(el, { svg: el.pic.firstChild, packL: $('gyTpackL'), packR: $('gyTpackR'), hubL: box.querySelector('#gyThubL .r'), hubR: box.querySelector('#gyThubR .r'),
+      smearL: box.querySelector('#gyThubL .s'), smearR: box.querySelector('#gyThubR .s'), ink: $('gyTink'), lab: box.querySelector('.gy-tlab'),
+      mv: box.querySelector('.gy-tmove'), swing: box.querySelector('.gy-tswing'), player: box.querySelector('.gy-tplayer'), wheel: box.querySelector('.gy-twheel'), k2d: {} });
+    for (const g of box.querySelectorAll('.gy-tk')) el.k2d[g.dataset.k] = g;
+    drawnKeys = ''; drawnWheel = -1; inkKey = '';
+    const px = v => n1(v) + 'px', bb = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    // the window (a finger leans the player; two taps turn a two-faced tape over)
+    const D = DOOR, ZD = BODY.T / 2 + 0.3, wb = bb([fr.P(-D.win.w / 2, D.win.cy - D.win.h / 2, ZD), fr.P(D.win.w / 2, D.win.cy + D.win.h / 2, ZD), fr.P(D.win.w / 2, D.win.cy - D.win.h / 2, ZD), fr.P(-D.win.w / 2, D.win.cy + D.win.h / 2, ZD)]);
+    Object.assign(el.hit.style, { left: px(wb[0]), top: px(wb[1]), width: px(wb[2] - wb[0]), height: px(wb[3] - wb[1]) });
+    // the keys: each box over its key's top and front, at least 56 × 44, and never over the next key's middle
+    LAY.keys.forEach((k, i) => {
+      const q = keyQuads(i, 0), b = bb([...q.top, ...q.front]), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+      const w = Math.max(LAY.hit[0], b[2] - b[0] + 6), h = Math.max(LAY.hit[1], b[3] - b[1] + 10);
+      Object.assign(el.keys[k].style, { left: px(cx - w / 2), top: px(cy - h / 2), width: px(w), height: px(h) });
+    });
+    // the wheel: what sticks out of the side and a finger's width round it
+    const Wl = WHEEL, vb = bb([fr.P(BODY.W / 2, Wl.y - Wl.r, Wl.z + Wl.t / 2), fr.P(Wl.x + Wl.r, Wl.y, Wl.z - Wl.t / 2), fr.P(BODY.W / 2, Wl.y + Wl.r, Wl.z + Wl.t / 2)]);
+    const vw = Math.max(40, vb[2] - vb[0] + 16), vh = Math.max(56, vb[3] - vb[1] + 8), vx = (vb[0] + vb[2]) / 2, vy = (vb[1] + vb[3]) / 2;
+    Object.assign(el.vol.style, { left: px(Math.min(r.width - vw, vx - vw / 2)), top: px(vy - vh / 2), width: px(vw), height: px(vh) });
+    box.style.setProperty('--gyTkx', n3(fr.kx));
+    inkFor(label());
   }
 
   /* ── the label's handwriting (blue-black ballpoint: each letter a little off its line, the line a little askew) ── */
@@ -952,20 +1073,20 @@
     if (el.lab) el.lab.setAttribute('viewBox', lab.face === 'B' ? '0 546 1024 546' : '0 0 1024 546');
   }
 
-  /* ── the cassette's own moves (H1 tape: the piece's record flight is these): out and in, turned over; let go and set back ── */
+  /* ── the tape's own moves (H1 tape: the piece's record flight is these): out of the door and in, turned round; the door ── */
   const anims = [];
   let pending = [], moveAnim = null, outKind = 'swap';
   function finishAll() {
     for (const res of pending) res(); pending = [];
     if (moveAnim) try { moveAnim.cancel(); } catch (e) {}
     moveAnim = null; phase = '';
-    if (el.cas) try { el.cas.getAnimations().forEach(a => a.cancel()); el.shadow.getAnimations().forEach(a => a.cancel()); } catch (e) {}
+    if (el.mv) try { el.mv.getAnimations().forEach(a => a.cancel()); } catch (e) {}
   }
-  /** Let go: the cassette rises on its springs and leans toward the viewer; the list opens to pick a tape. */
+  /** Let go: the door swings down and the tape tips out with it; the list opens to pick a tape. */
   function eject(quiet) {
     if (door.open) return;
     door.open = true; door.at = performance.now(); dirty = true;
-    // (the recording's own moments: its key click with ■'s dip, the latch letting go at 0.30 s as the cassette starts up)
+    // (the recording's own moments: its key click with ■'s dip, the latch letting go at 0.30 s as the door starts down)
     sfx('eject', { quiet });
     box.classList.add('gy-open');
     K.openSheet(L.albumIdx);
@@ -973,7 +1094,7 @@
   /** Set back (■ again, ▶, the list closed without a pick); quietly when another tape is coming in (seat false). */
   function shut(seat) {
     if (!door.open) return;
-    door.from = ejectLean(performance.now()); door.open = false; door.shutAt = performance.now(); dirty = true;
+    door.from = doorAngle(performance.now()); door.open = false; door.shutAt = performance.now(); dirty = true;
     box.classList.remove('gy-open');
     if (seat) {
       const t = ctxOk() ? L.actx.currentTime + 0.2 : undefined; sfx('seat', { offset: 0.8, level: LEVEL.seatBack, at: t });
@@ -981,25 +1102,18 @@
     }
   }
   const sameTape = (a, b) => Math.floor(a / 2) === Math.floor(b / 2);
-  /** The 2D move from the pose's numbers (the 3D one reads the same pose): a few keyframes of it. */
+  /** The 2D move from the pose's numbers (the 3D one reads the same pose): a few keyframes of it (mm: the door's own plane). */
   function frames2d(ph, n = 12) {
     const out = [];
     for (let i = 0; i <= n; i++) {
-      const u = i / n, p = casPose(ph, u);
-      const tx = (p.x / CAS.W * 100).toFixed(2), ty = (-(p.lift / CAS.H) * 70).toFixed(2);
-      out.push({ offset: u, opacity: p.o, transform: 'perspective(900px) translate(' + tx + '%,' + ty + '%) rotateY(' + p.rot.toFixed(1) + 'deg) rotate(' + (p.yaw * 0.4 + p.roll).toFixed(2) + 'deg) scale(' + (1 + p.lift / 300).toFixed(4) + ')' });
+      const u = i / n, p = casPose(ph, u), k = 1 + p.z / 260;
+      out.push({ offset: u, opacity: p.o, transform: 'translate(' + p.x.toFixed(2) + 'px,' + (-p.lift - p.z * 0.25).toFixed(2) + 'px) scale(' + (k * Math.cos(p.rot * D2R)).toFixed(4) + ',' + k.toFixed(4) + ')' });
     }
     return out;
   }
-  /** Its soft shadow on the desk under it: fainter and smaller the higher it is, moving with it. */
-  function shadow2d(ph, n = 12) {
-    const out = [];
-    for (let i = 0; i <= n; i++) { const p = casPose(ph, i / n); out.push({ offset: i / n, opacity: p.o * (1 - Math.min(0.7, p.lift / 45)), transform: 'translateX(' + (p.x / CAS.W * 100).toFixed(2) + '%) scale(' + (1 - p.lift / 160).toFixed(3) + ')' }); }
-    return out;
-  }
-  /** The piece's record flight (changeAlbum, turnOver) on the cassette: out (up and away, or up and turning over), then in. */
+  /** The piece's record flight (changeAlbum, turnOver) on the cassette: the door down, the tape out (away, or turned round), then in. */
   window.__gyTapeAnim = ph => {
-    if (!seen() || !el.cas || !K.framing()) {
+    if (!seen() || !el.mv || !K.framing()) {
       // (at once: out of sight, or a frame long in coming; an 'in' at once is home at once)
       if (ph === 'in') {
         inkFor(label());
@@ -1017,28 +1131,27 @@
     if (ph === 'out') {
       outKind = how;
       if (door.open) { door.open = false; door.shutAt = -1e9; box.classList.remove('gy-open'); }
-      if (how === 'flip') { K.say((K.turning % 2 ? 'B' : 'A') + '면으로', 1800); sfx('rattle', { at: ctxOk() ? L.actx.currentTime + 0.05 : undefined }); }
+      // the door let go (the recording from its latch, 0.28 s in, as the door starts down); turned round: the loose hubs rattle
+      if (!reduce) sfx('eject', { offset: 0.28, level: LEVEL.doorOut });
+      if (how === 'flip') { K.say((K.turning % 2 ? 'B' : 'A') + '면으로', 1800); sfx('rattle', { at: ctxOk() ? L.actx.currentTime + 0.25 : undefined }); }
     } else {
       inkFor(label());
-      const t0 = ctxOk() ? L.actx.currentTime : 0;
-      // the recording's two clacks where it lands: one edge (0.835 s into it) then flat (0.895 s)
-      // (turned over: down on one end at 0.855 of the phase, the recording from 0.80 s so its first clack is that touch)
-      if (how === 'flip') { sfx('rattle2'); sfx('seat', reduce ? { offset: 0.8, level: LEVEL.seatFlip } : { offset: 0.8, level: LEVEL.seatFlip, at: t0 + 0.855 * ms / 1000 - 0.035 }); }
-      else sfx('seat', reduce ? { offset: 0.8 } : { offset: 0.835 - 0.76 * ms / 1000, at: t0 });
+      // the door shut where the move ends: the recording's first clack (0.835 s into it) at 0.98 of the phase
+      if (how === 'flip') sfx('rattle2');
+      sfx('seat', reduce ? { offset: 0.8, level: how === 'flip' ? LEVEL.seatFlip : LEVEL.seat } : { offset: Math.max(0, 0.835 - 0.98 * ms / 1000), level: how === 'flip' ? LEVEL.seatFlip : LEVEL.seat });
     }
     return new Promise(res => {
       pending.push(res);
       const done = () => { pending = pending.filter(r => r !== res); res(); };
       try {
         if (ph === 'in' && moveAnim) { moveAnim.cancel(); moveAnim = null; }
-        const a = el.cas.animate(frames2d(phase), { duration: ms, easing: 'linear', fill: ph === 'out' ? 'forwards' : 'none' });
-        el.shadow.animate(shadow2d(phase), { duration: ms, easing: 'linear', fill: ph === 'out' ? 'forwards' : 'none' });
+        const a = el.mv.animate(frames2d(phase), { duration: ms, easing: 'linear', fill: ph === 'out' ? 'forwards' : 'none' });
         moveAnim = a;
         a.finished.then(() => {
           if (ph === 'in') { phase = ''; moveAnim = null; dirty = true; done(); return; }
           done();
-          // (an 'out' with no 'in' after it: the cassette back where it was)
-          setTimeout(() => { if (moveAnim === a) { a.cancel(); try { el.shadow.getAnimations().forEach(x => x.cancel()); } catch (e) {} moveAnim = null; phase = ''; dirty = true; } }, 3000);
+          // (an 'out' with no 'in' after it: the tape back where it was)
+          setTimeout(() => { if (moveAnim === a) { a.cancel(); moveAnim = null; phase = ''; dirty = true; } }, 3000);
         }, done);
       } catch (e) { done(); }
     });
@@ -1055,8 +1168,9 @@
       L.seekTo(u);
       const dx = Math.abs(L.albumPos() - x0), dt = last ? Math.max(0.016, (now - last) / 1000) : 0.05; last = now;
       const rate = dx / dt;                                   // (times real time)
-      whir(true); whirAt(clamp(rate / Math.max(1, math.windRate(A.total)), 0, 1), rate * V / (2 * Math.PI * 14), false);
-      clearTimeout(drag.quiet); drag.quiet = setTimeout(() => { if (drag) whirAt(0, 0, false); }, 140);
+      whir(true); whirOut(true); whirAt(clamp(rate / Math.max(1, math.windRate(A.total)), 0, 1), rate * V / (2 * Math.PI * 14), false);
+      // (the finger held still: the reels stop, so does the whir)
+      clearTimeout(drag.quiet); drag.quiet = setTimeout(() => { if (drag) whirOut(false); }, 140);
       dirty = true;
     };
     s.addEventListener('pointerdown', e => {
@@ -1102,9 +1216,27 @@
     const off = () => { tilt.tx = 0; tilt.tz = 0; tilt.at = 0; dirty = true; };
     el.hit.addEventListener('pointerup', off); el.hit.addEventListener('pointercancel', off); el.hit.addEventListener('pointerleave', off);
   }
+  /* ── the volume wheel at the side: a thumb rolls it up or down (the amplifier's knob turns with it), ↑ ↓ on it too ── */
+  const setVolume = v => {
+    v = cl(v);
+    if (L.setVolume) L.setVolume(v);
+    else { const kn = $('knob'); if (kn) for (let i = 0; i < 40 && Math.abs(L.vol - v) > 0.026; i++) kn.dispatchEvent(new KeyboardEvent('keydown', { key: L.vol < v ? 'ArrowUp' : 'ArrowDown', bubbles: true })); }
+    dirty = true;
+  };
+  function wireVolume() {
+    const v = el.vol; let at = null;
+    v.addEventListener('pointerdown', e => { at = { y: e.clientY, v: L.vol }; try { v.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
+    // (a wheel's 270° under about 160 px of thumb)
+    v.addEventListener('pointermove', e => { if (at) setVolume(at.v + (at.y - e.clientY) / 160); });
+    const up = () => { at = null; };
+    v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up);
+    v.addEventListener('keydown', e => { const d = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05 }[e.key]; if (d == null) return; e.preventDefault(); e.stopPropagation(); setVolume(L.vol + d); });
+  }
 
   /* ── each frame: the state, then (seen) the drawing ── */
-  let lastMode = 'stop', dirty = true, lastDraw = 0, draws = 0, lastX = 0, shownK = -1, angKey = '', lastAt = performance.now(), stopKind = '', resumeKind = '';
+  let lastMode = 'stop', dirty = true, lastDraw = 0, draws = 0, lastX = 0, shownK = -1, angKey = '', lastAt = performance.now(), stopKind = '', stopAt = 0, resumeKind = '';
+  /** How the next stop is heard (its own sounds already made): kept for the change it leads to, never longer than 2 s. */
+  function setStop(k) { stopKind = k; stopAt = performance.now(); }
   const ang = { l: 0, r: 0, sl: 0, sr: 0 };
   const shown = {};
   let tipShown = false;
@@ -1143,10 +1275,12 @@
       }
       resumeKind = '';
     }
+    const kind = performance.now() - stopAt < 2000 ? stopKind : '';
     if (from === 'play' && to !== 'play' && to !== 'search') {
-      if (!quiet && stopKind === '' && to !== 'open') motor(false);
-      stopKind = '';
+      if (!quiet && kind === '' && to !== 'open') motor(false);
     }
+    // (any change spends it: a ■ on a paused tape or a wind leaves nothing for a later stop)
+    stopKind = '';
   }
   const put = (node, attr, v) => { if (node && node.getAttribute(attr) !== v) { node.setAttribute(attr, v); return 1; } return 0; };
   const text = (node, v) => { if (node && node.textContent !== v) { node.textContent = v; return 1; } return 0; };
@@ -1166,6 +1300,8 @@
     let n = 0;
     const keys = keysOf(m);
     // (the 3D deck over it draws the cassette: the flat one is left as it is)
+    // the ▶/Ⅱ key's sign: Ⅱ while it plays (pressed then it pauses)
+    const sign = (m === 'play' || (m === 'search' && wind && wind.play)) ? 'pause' : 'play';
     const flat = !box.classList.contains('gy3d');
     if (flat) {
       const k = 10;                                           // (mm to the drawing's tenths)
@@ -1174,13 +1310,20 @@
       const sm = s => clamp((Math.abs(s) - 15) / 10, 0, 0.85).toFixed(2);
       n += put(el.smearL, 'opacity', sm(ang.sl)) + put(el.smearR, 'opacity', sm(ang.sr));
       const p = poseNow(now);
-      const lean = 'perspective(700px) rotateX(' + (p.lean + p.tiltX).toFixed(2) + 'deg) rotateY(' + (-p.tiltZ).toFixed(2) + 'deg) translateY(' + (-p.lean * 0.35).toFixed(2) + '%)';
-      if (el.lean.style.transform !== lean) { el.lean.style.transform = lean; n++; }
+      // the door swung down about its hinge (seen from 24° above: shorter as it comes toward you); the finger's lean
+      const hy = +el.swing.dataset.hinge, ks = Math.cos((EL + p.door) * D2R) / Math.cos(EL * D2R);
+      n += put(el.swing, 'transform', p.door ? 'translate(0 ' + n1(hy) + ') scale(1 ' + n3(ks) + ') translate(0 ' + n1(-hy) + ')' : '');
+      const [fx, fy] = fr.P(0, 0, 0);
+      n += put(el.player, 'transform', p.tiltX || p.tiltZ ? 'rotate(' + n3(-p.tiltZ * 0.8) + ' ' + n1(fx) + ' ' + n1(fy) + ') translate(0 ' + n3(-p.tiltX * 0.6) + ')' : '');
+      // the keys down by their travel, the ▶ key's sign; the wheel's knurls turned with the volume
+      const kk = LAY.keys.map(k => travel[k].toFixed(3)).join() + sign;
+      if (kk !== drawnKeys) { drawnKeys = kk; LAY.keys.forEach((k, i) => { el.k2d[k].innerHTML = keySvg(k, i, travel[k], k === 'play' ? sign : k); }); n++; }
+      const wa = Math.round(L.vol * 270);
+      if (wa !== drawnWheel) { el.wheel.innerHTML = wheelSvg(-wa); n++; }
     }
+    drawnWheel = Math.round(L.vol * 270);
     for (const k in el.keys) n += put(el.keys[k], 'aria-pressed', keys.includes(k) ? (k === 'play' && m === 'pause' ? 'mixed' : 'true') : 'false');
-    // the ▶/Ⅱ key's sign: Ⅱ while it plays (pressed then it pauses)
-    const sign = (m === 'play' || (m === 'search' && wind && wind.play)) ? 'pause' : 'play';
-    if (el.playIcon.dataset.s !== sign) { el.playIcon.dataset.s = sign; el.playIcon.innerHTML = ICON[sign]; n++; }
+    n += put(el.vol, 'aria-valuenow', String(Math.round(L.vol * 100)));
     // the status: its LED, the word, the track or how long a wind runs; the chip for a tape with two faces
     const led = m === 'play' ? 'play' : m === 'pause' ? 'pause' : (m === 'rew' || m === 'ff' || m === 'search' || drag) ? 'wind' : 'stop';
     n += put(el.led, 'data-m', led);
@@ -1202,7 +1345,7 @@
   G.onFrame(dt => {
     lastAt = performance.now();
     step(dt);
-    if (built && (dirty || wind || L.playing || phase || drag || door.open || performance.now() - door.shutAt < 400 || Math.abs(ang.sl) > 0.01 || moved() || keysMoving())) draw(false);
+    if (built && (dirty || wind || L.playing || phase || drag || door.open || performance.now() - door.shutAt < 400 || Math.abs(ang.sl) > 0.01 || moved() || keysMoving() || Math.round(L.vol * 270) !== drawnWheel)) draw(false);
   });
   G.onTrack(() => { dirty = true; panelWords(); if (built && !phase) inkFor(label()); });
 
@@ -1220,7 +1363,8 @@
 
   /* ── the machine chosen (vinyl.js: the pills) ── */
   function chosen(m) {
-    if (m === 'tape') { build(); panelWords(); placed = ''; dirty = true; return; }
+    // (the music went on while the turntable was the deck: the cassette takes it up as it is, nothing heard for a change it did not make)
+    if (m === 'tape') { build(); lastMode = mode(); panelWords(); placed = ''; dirty = true; return; }
     // the turntable now: a search lands and plays there, a wind stops where it is, the tape's end is the side's start again
     const w = wind;
     finishAll();
@@ -1228,7 +1372,9 @@
       endWind();
       if (w.kind === 'search' && w.play) (async () => { try { if (w.go) await w.go(w.k); else { L.setTrack(w.k); L.refreshTrackUI(); } await K.idle(3000); if (!L.playing) await L.play(); } catch (e) {} })();
     }
-    if (drag) { clearTimeout(drag.quiet); drag = null; whir(false); }
+    // (a drag on the seek line cut short: its quiet lifted, and the music it paused on again, as letting go would have)
+    unRewPlay();
+    if (drag) { const was = drag.was; clearTimeout(drag.quiet); drag = null; whir(false); quietUntil = 0; if (was) (async () => { try { await K.idle(3000); if (!L.playing) await L.play(); } catch (e) {} })(); }
     if (endAt) { endAt = ''; if (!L.playing) { L.setTrack(0); L.refreshTrackUI(); } }
     if (door.open) { door.open = false; door.shutAt = -1e9; if (box) box.classList.remove('gy-open'); }
     landing = false;
@@ -1255,7 +1401,7 @@
         word: wordOf(m), line: wordOf(m) + (d ? ' · ' + d : ''), time: [te, td], anim: phase, phaseU: phaseU(), dir: wind ? wind.dir : 0, v: wind ? wind.v || 0 : 0,
         drag: !!drag, tug: (now - tug) / 1000,
         travel: { rew: travel.rew, play: travel.play, stop: travel.stop, ff: travel.ff }, sign: (m === 'play' || (m === 'search' && wind && wind.play)) ? 'pause' : 'play',
-        pose: p, lift: p.lift, lean: p.lean, tilt: { x: p.tiltX, z: p.tiltZ }, flip: phase.endsWith(':flip') ? p.rot : 0 };
+        pose: p, lift: p.lift, hinge: p.door, tilt: { x: p.tiltX, z: p.tiltZ }, flip: phase.endsWith(':flip') ? p.rot : 0, vol: L.vol };
     },
     press: k => press(String(k)), command: c => command(String(c)), sideEnd, tick: dt => step(+dt || 0), label,
     /** The label's writing in mm on its face (the 3D deck paints it on its picture of the label). */
@@ -1267,7 +1413,7 @@
     get searching() { return !!(wind && wind.kind === 'search' && wind.play) || landing; },
     /** For checks: pictures drawn, the cassette's moves seen (out/in), the sound: its levels, the recordings, the last one-shots. */
     get draws() { return draws; }, get anims() { return anims.slice(); },
-    sound: () => ({ hiss: snd.hissG ? snd.hissG.gain.value : 0, whir: snd.whir ? snd.whir.out.gain.value : 0, whirLevel: snd.whir ? snd.whir.level : null, buzz: snd.whir ? snd.whir.f : 0,
+    sound: () => ({ hiss: snd.hissG ? snd.hissG.gain.value : 0, whir: snd.whir && !snd.whir.held ? snd.whir.out.gain.value : 0, whirHeld: !!(snd.whir && snd.whir.held), whirLevel: snd.whir ? snd.whir.level : null, buzz: snd.whir ? snd.whir.f : 0,
       flutter: !!snd.flut, level: LEVEL, mIn: M_IN, files: { eject: !!snd.ogg.eject, seat: !!snd.ogg.seat }, last: snd.fired.slice() }),
     /** For checks: a line as the hand writes it (letters off their line; the phone's own print kept on it). */
     ink: (t, size = 7.4, seed = 7) => hand(t, size, seed)

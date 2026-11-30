@@ -1,45 +1,44 @@
 /*
-  들퍼레's cassette in three.js (준: "이런식으로 3d로 만들고 효과음도 넣고. 퀄리티는 이것보다 훨씬 높이자"), drawn over tape.js's flat
-  picture in the same box, from its table (window.__gyTape.LAY, frame()) and its state (__gyTape.state()): a C-60 alone on a
-  walnut desk under one warm lamp, seen straight from in front and 58° above with a long lens (fov 22°), the reference page's
-  controls under it on the same desk with a short bar of four 3D piano keys.
+  들퍼레's cassette player in three.js (준: "이런식으로 3d로 만들고 효과음도 넣고. 퀄리티는 이것보다 훨씬 높이자", "가로로 길쭉하게
+  만들어야지", "내가 소스코드 줬자나. 그거처럼", "카세트플레이어 찾아봐 인터넷에서"), drawn over tape.js's flat picture in the same box,
+  from its table (window.__gyTape.LAY, frame()) and its state (__gyTape.state()): a portable cassette player as the first ones
+  with a window door were (its keys on top, the tape seen whole through the door), in the reference page's warm tan, standing on
+  a warm floor under one lamp, seen from in front, 24° above and a little to the right with a long lens (fov 15°).
 
-  What is drawn (look3d of the design, in engine/story/engine3d/GRAPHICS.md's order):
-    ① light: one warm key lamp up and to the left (#ffd9a8, soft PCF shadows), a narrow rim from behind on the right that parts
-       the far edge from the dark desk, a soft front fill for the tape in the openings and the keys; the turntable's listening
-       room (kit3d.js room()) with a narrow tall strip light just off the mirror angle (one crisp band across the window, a soft
-       sheen on the plastic); the desk's lamp pool falling off to near black at the box's edges; the desk beyond the cassette
-       out of focus (its pictures read at a coarser level the farther they are from it); the turntable's softened Neutral;
-    ② parts that meet: the shell swept from its profile (rounded 0.85 mm edges, the V-groove where its halves meet, a raised
-       plateau round the head openings, capstan and pin holes right through), five zinc Phillips screws in their wells, the paper
-       label 0.12 mm proud of the face with its hole round the window, the smoked window with its printed minute scale, under it
-       the white nylon hubs (six teeth, the leader clamp) and the oxide-brown packs on the slip sheet, the five openings along the
-       near edge with the tape across them, the felt pad on its bronze leaf spring behind the shield;
-    ③ surfaces: the shell's yellowed ABS (assets/piece/cassette/*.webp, painted once offline: tools/cassette_maps), worn lighter
-       at the corners, grime in the parting line and the wells, the moulded micro-texture in its sheen; the label's foxed paper
-       with SUMMER MEMORIES, its stripes and small print, the title, face and date in blue-black ballpoint (painted here over its
-       picture, in Nanum Pen Script: tape.js's writing()); the packs' wound edges with a radial sheen; the glass's reflection
-       layer (a light band, dust, hairlines) over a multiply tint;
-    ④ nothing repeats; ⑥ no stair-steps: the bakes at twice the size (or 4× MSAA), mipmaps, anisotropic filtering.
+  What is drawn (in engine/story/engine3d/GRAPHICS.md's order):
+    ① light: one warm key lamp up and to the left (soft PCF shadows: the player's on the floor, the keys' on its top, the door
+       frame's on the tape), a soft front fill, a rim from behind; the turntable's listening room (kit3d.js room()) with a
+       panel in front that lays one soft band across the door's window; the floor's lamp pool falling off toward the edges;
+    ② parts that meet: the body swept from its profile (rounded edges, the parting line round its middle), the door in its
+       recess with its own rounded edges, the window cut through it and the clear pane inside, four screws; behind the window
+       the well (dark, the head and the pinch roller down in it) and the tape itself: the C-60 of before (its shell, its screws,
+       the paper label 0.12 mm proud of the face, its smoked window, the white nylon hubs with six teeth and the leader clamp,
+       the packs of tape); the keys standing up through slots in the top, the jack, the knurled wheel through the side;
+    ③ surfaces: the body's tan ABS (the reference's gradient, a little mottling, lighter worn edges, a satin coat), the door's
+       print painted here (its rails, DULPERE, STEREO CASSETTE PLAYER DP-2, the window's dark frame as the reference has it), the
+       top's print (the keys' names, PHONES); the tape's own pictures (assets/piece/cassette/*.webp, painted once offline:
+       tools/cassette_maps) and its writing in ballpoint (tape.js's writing(), in Nanum Pen Script);
+    ⑥ no stair-steps: the bakes at twice the size (or 4× MSAA), the live window and keys with 4× MSAA, the packs' rims real edges.
 
   What keeps it light on a phone (as deck3d.js):
-    - nothing is made before the cassette is seen: three.js and kit3d.js are read, the pictures loaded and the light baked once
-      the piece's frames have kept coming for 0.7 s with the cassette in view and the home screen not saying it is hidden;
-    - the light is baked: A, everything still (the desk, its pool and blur, the shadows, the cassette, the key bar at rest), and
-      G, the shell and the label round the window alone on a clear picture; again only for a new label, a new size or pixel ratio.
-      While the tape moves only the window is drawn live, in a scissor round it (about 9 % of the canvas): the slip sheet, the
-      packs, the hubs, the glass, then G over them (about 8 draws, no shadow pass); a key going down is drawn live in the key
-      bar's scissor; the whole scene is drawn live only while the cassette itself moves (let go, turned over, swapped, a
-      finger's lean: at most 1.2 s, its shadow map 1024);
+    - nothing is made before the player is seen: three.js and kit3d.js are read, the pictures loaded and the light baked once
+      the piece's frames have kept coming for 0.7 s with the player in view and the home screen not saying it is hidden;
+    - the light is baked: A, everything still but the keys and the wheel (the floor, its pool, the shadows, the body, the door,
+      the tape), and G, the tape's face up and the door's pane alone on a clear picture; again only for a new label, a new size
+      or pixel ratio. While the tape moves only its window is drawn live, in a scissor round it: the slip sheet, the packs, the
+      hubs and the well, then G over them; the keys and the wheel are drawn live in their own scissor along the top; the whole
+      scene is drawn live only while the door or the tape moves (eject, a swap, a turn, a finger's lean: about a second);
     - a frame is drawn only when something drawn changes (a hub by half a degree, a pack by a fiftieth of a millimetre, a key, the
-      cassette): nothing while stopped or paused (the LED blinks by CSS in the page), at most 30 a second while the tape moves;
-      at most 2 device pixels per CSS pixel (fewer, then the 2D deck, when the phone cannot keep up);
-    - nothing is drawn while the cassette is not seen, and after 30 s unseen everything it holds on the GPU is let go (the
+      wheel, the door): nothing while stopped or paused (the LED blinks by CSS in the page), at most 30 a second while it moves;
+      at most 2 device pixels per CSS pixel (fewer, then the 2D player, when the phone cannot keep up);
+    - nothing is drawn while the player is not seen, and after 30 s unseen everything it holds on the GPU is let go (the
       context too), on the launcher's next page as well (a timer of its own looks); seen again, it is made again;
-    - when it gives up (no WebGL2, too slow, an error), the 2D deck under it is the deck again, and the app hears why once (d=tape).
+    - when it gives up (no WebGL2, too slow, an error), the 2D player under it is the player again, and the app hears why once
+      (d=tape).
 
-  Coordinates: millimetres; the cassette lies on the desk (y = 0 … 12) with its face A up, its middle over the origin, its open
-  edge toward the viewer (+z); x across. The camera is tape.js's frame() for the box (kit3d fitCam).
+  Coordinates: millimetres; the player stands on the floor (y up from it), its middle over the origin, its door toward the
+  viewer (+z), x across. The tape inside keeps its own (x across, y up its face, z out of face A). The camera is tape.js's
+  frame() for the box (kit3d fitCam).
 */
 const G = window.__gy, L = G && G.lp, TP = window.__gyTape, box = document.getElementById('gyTape');
 // (test: checks' handles — probe, bench, pose, off, lost — and noRender, slow, releaseMs, adaptEvery, which only a check uses)
@@ -62,16 +61,15 @@ function summary() {
     prep: s.prep, releases: s.releases, bakes: api.bakes, passes: Object.assign({}, s.passes) };
 }
 
-/* ───────────────────────────── the cassette, in mm ───────────────────────────── */
+/* ───────────────────────────── the tape and the player, in mm ───────────────────────────── */
 
-const C = TP ? TP.CAS : null;
+const C = TP ? TP.CAS : null, LY = TP ? TP.LAY : null;
 const W = 100.4, H = 63.8, Z = 6, RC = 3.4, BEV = 0.85;
 const HUBX = [-21.3, 21.3], HUBY = 2.5, HUB_R = 10.9, TAPE = 3.81, RING = 25.8;
 const PLAT = 0.45, OZ = 4.1, ODEEP = 3.6;
 const SHELL = 0xd8c5a1;
 const HAND = '"Nanum Pen Script","Gamja Flower","Segoe Print","Bradley Hand",cursive,"Noto Sans KR",sans-serif', INK = '#23348a';
-// the key bar (mm): four keys 14.4 wide, 8.9 deep on top, 3 mm proud of the bar; their gaps as the page's (6 px of 52)
-const KEY = { w: 14.4, d: 8.9, h: 8.3, gap: 14.4 * 6 / 52, travel: 2.4 }, BAR = { w: 4 * 14.4 + 3 * 14.4 * 6 / 52 + 7, d: 13.8, h: 5.5 };
+const PRINT = 'ui-rounded,"Noto Sans KR","Noto Sans CJK KR",system-ui,sans-serif';
 
 /* ───────────────────────────── pictures ───────────────────────────── */
 
@@ -164,13 +162,62 @@ function splitGroups(g) {
   return out;
 }
 
+/** Letters spaced as CSS letter-spacing does (a canvas without its own letterSpacing). */
+function spaced(g, t, x, y, sp, align = 'left') {
+  const w = [...t].reduce((s, ch) => s + g.measureText(ch).width + sp, -sp);
+  let cx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  for (const ch of t) { g.fillText(ch, cx, y); cx += g.measureText(ch).width + sp; }
+}
+/**
+ * The door's face: the reference's .cassette background (linear-gradient 145deg #e4d2b1 → #d8c4a1 55% → #c9b28e), a little
+ * mottling and wear, its two darker rails, the window's dark frame (#695948, 1.6 mm), the print under the window, the screws'
+ * wells. S px a millimetre; its colour picture.
+ */
+function doorPic(S) {
+  const DR = LY.DOOR, w = Math.round(DR.w * S), h = Math.round(DR.h * S), [c, g] = K.canvas2d(w, h), r = K.seeded(4111);
+  const a = 145 * D2R, dx = Math.sin(a), dy = -Math.cos(a), half = (Math.abs(w * dx) + Math.abs(h * dy)) / 2;
+  const gr = g.createLinearGradient(w / 2 - dx * half, h / 2 - dy * half, w / 2 + dx * half, h / 2 + dy * half);
+  gr.addColorStop(0, '#e4d2b1'); gr.addColorStop(0.55, '#d8c4a1'); gr.addColorStop(1, '#c9b28e');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(' + (r() < 0.5 ? '255,250,240' : '120,95,60') + ',' + (0.025 + r() * 0.04) + ')'; g.beginPath(); g.arc(r() * w, r() * h, (0.6 + r() * 4) * S, 0, 7); g.fill(); }
+  const rail = y => { g.fillStyle = 'rgba(154,132,100,.55)'; g.beginPath(); g.roundRect(6 * S, y, w - 12 * S, 1.1 * S, 0.55 * S); g.fill(); g.fillStyle = 'rgba(255,248,232,.35)'; g.fillRect(6.4 * S, y + 1.1 * S, w - 12.8 * S, 0.25 * S); };
+  rail(2.2 * S); rail(h - 3.3 * S);
+  const wx = (DR.w - DR.win.w) / 2 * S, wy = (DR.h / 2 - (DR.win.cy - DR.cy) - DR.win.h / 2) * S;
+  g.save(); g.shadowColor = 'rgba(40,28,16,.35)'; g.shadowBlur = 1.2 * S; g.shadowOffsetY = 0.3 * S;
+  g.strokeStyle = '#695948'; g.lineWidth = 3.2 * S; g.beginPath(); g.roundRect(wx, wy, DR.win.w * S, DR.win.h * S, DR.win.r * S); g.stroke(); g.restore();
+  g.fillStyle = '#bd6849'; g.font = '800 ' + (3.0 * S) + 'px ' + PRINT; g.textBaseline = 'alphabetic';
+  spaced(g, 'DULPERE', 7.5 * S, h - 6.4 * S, 0.5 * S);
+  g.fillStyle = '#6f5d4d'; g.font = '600 ' + (1.9 * S) + 'px ' + PRINT;
+  const t2 = 'STEREO CASSETTE PLAYER', tw = [...t2].reduce((s, ch) => s + g.measureText(ch).width + 0.3 * S, -0.3 * S);
+  g.font = '800 ' + (1.9 * S) + 'px ' + PRINT; const mw = g.measureText('DP-2').width;
+  spaced(g, 'DP-2', w - 7.5 * S - mw, h - 6.4 * S, 0);
+  g.font = '600 ' + (1.9 * S) + 'px ' + PRINT; spaced(g, t2, w - 7.5 * S - mw - 1.6 * S - tw, h - 6.4 * S, 0.3 * S);
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const x = (DR.w / 2 + sx * (DR.w / 2 - 4.6)) * S, y = (DR.h / 2 + sy * (DR.h / 2 - 4.6)) * S, gg = g.createRadialGradient(x, y, 1.6 * S, x, y, 2.9 * S);
+    gg.addColorStop(0, 'rgba(60,44,28,.75)'); gg.addColorStop(1, 'rgba(60,44,28,0)'); g.fillStyle = gg; g.beginPath(); g.arc(x, y, 2.9 * S, 0, 7); g.fill();
+  }
+  return K.tex(c, { aniso: 8 });
+}
+/** The top's print: the keys' slots (dark, a little soft), their names behind them, PHONES by the jack. On clear, S px a mm. */
+function topPic(S, w, d) {
+  const BD = LY.BODY, KY = LY.KEYS, [c, g] = K.canvas2d(Math.round(w * S), Math.round(d * S));
+  const X = x => (x + w / 2) * S, Y = z => (d / 2 + z) * S;               // (the plane's back edge at the canvas's top)
+  g.filter = 'blur(' + (0.35 * S).toFixed(1) + 'px)'; g.fillStyle = 'rgba(46,34,24,.82)';
+  LY.keys.forEach((k, i) => { const [x0, x1] = LY.keyX(i); g.beginPath(); g.roundRect(X(x0 - 0.8), Y(KY.cz - KY.d / 2 - 0.8), (x1 - x0 + 1.6) * S, (KY.d + 1.6) * S, 2.2 * S); g.fill(); });
+  g.filter = 'none';
+  g.fillStyle = '#6f5d4d'; g.font = '600 ' + (1.9 * S) + 'px ' + PRINT; g.textBaseline = 'alphabetic';
+  ['REW', 'PLAY / PAUSE', 'STOP / EJECT', 'FF'].forEach((t, i) => { const [x0, x1] = LY.keyX(i); spaced(g, t, X((x0 + x1) / 2), Y(KY.cz - KY.d / 2 - 2.6), 0.25 * S, 'center'); });
+  spaced(g, 'PHONES', X(LY.JACK[0]), Y(LY.JACK[1] - 4.8), 0.25 * S, 'center');
+  return K.tex(c, { aniso: 8 });
+}
+
 function build(T) {
   const { cRR, cCirc, cPoly, cRow, fil, wall, cap, planarXY, mergeC, latheZ, geoOf } = K;
   const LB = C.LABEL, LH = C.LHOLE, WIN = C.WIN;
   const WINC = cRR(WIN.x, WIN.y, WIN.w, WIN.h, WIN.r, 8), CAV = cRR(0, 0, 96, 58, 4, 8);   // (the inside: as big as the sheets, no edge of it under the window)
   const WELLS = C.WELLS, CWELL = C.CWELL, THRU = C.THRU, OPEN = C.OPEN;
   // (the parts by what each picture needs: the face up and its glass are G, the inside and the face down are drawn live under it)
-  const parts = { desk: [], shell: [], A: [], B: [], gA: [], gB: [], inner: [], bar: [], keys: [] };
+  const parts = { floor: [], body: [], door: [], pane: [], well: [], shell: [], A: [], B: [], gA: [], gB: [], inner: [], keys: [], wheel: [] };
   const own = (list, m) => { list.push(m); return m; };
 
   /* ── materials ── */
@@ -197,16 +244,20 @@ function build(T) {
     sheen: 0.25, sheenRoughness: 0.8, sheenColor: new THREE.Color(0xfff6e6), envMapIntensity: 0.8 });
   M.paperEdge = new THREE.MeshPhysicalMaterial({ color: 0xf4ecdc, roughness: 0.9, specularIntensity: 0.4 });
   M.screw = new THREE.MeshPhysicalMaterial({ map: T.screwCol, roughnessMap: T.screwRgh, normalMap: T.screwNor, metalness: 0.8, roughness: 1, envMapIntensity: 3.0, vertexColors: false });
-  M.hub = new THREE.MeshPhysicalMaterial({ color: 0xfbf7ef, emissive: 0x16140f, roughness: 0.48, specularIntensity: 0.7, sheen: 0.3, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6, vertexColors: true });
+  M.hub = new THREE.MeshPhysicalMaterial({ color: 0xffffff, emissive: 0x1c1c1a, roughness: 0.48, specularIntensity: 0.7, sheen: 0.3, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6, vertexColors: true });
   const packM = () => patch(new THREE.MeshPhysicalMaterial({ map: T.packCol, roughnessMap: T.packRgh, roughness: 1, anisotropy: 0.7, specularIntensity: 0.85, envMapIntensity: 1.4 }), 'gyT-pack', sh => {
-    sh.uniforms.uR = { value: 18 }; OBJ_V(sh);
+    // (the pack's rim is the ring's own outer edge, moved to its radius here: a real edge, smoothed by the live window's MSAA,
+    // not a hard cut in the picture's pixels)
+    sh.uniforms.uR = { value: 18 };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying vec3 vObjN; uniform float uR;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float rr = length(transformed.xy); if (rr > ' + (HUB_R + 0.5).toFixed(2) + ') transformed.xy *= uR / rr; }\nvObj = transformed; vObjN = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying vec3 vObjN; uniform float uR;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat pr = length(vObj.xy); if (pr > uR) discard;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat pr = length(vObj.xy);')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1. - smoothstep(uR - 0.6, uR, pr) * 0.3;');
   });
   M.pack = [packM(), packM()];
   M.packSide = new THREE.MeshPhysicalMaterial({ color: 0x4b2f1e, roughness: 0.3, specularIntensity: 0.9 });
-  M.sheet = patch(new THREE.MeshPhysicalMaterial({ color: 0xcfcac0, roughness: 0.36, metalness: 0.35, specularIntensity: 0.7, envMapIntensity: 1.2 }), 'gyT-sheet', sh => {
+  M.sheet = patch(new THREE.MeshPhysicalMaterial({ color: 0x6f5d4a, roughness: 0.42, metalness: 0.2, specularIntensity: 0.8, envMapIntensity: 1.1 }), 'gyT-sheet', sh => {
     sh.uniforms.uRL = { value: 18 }; sh.uniforms.uRR = { value: 18 }; OBJ_V(sh);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying vec3 vObjN; uniform float uRL, uRR;')
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -345,10 +396,9 @@ function build(T) {
   for (const s of sheets) { s.receiveShadow = true; s.castShadow = false; }
   const smears = HUBX.map(x => { const m = own(parts.inner, new THREE.Mesh(new THREE.CircleGeometry(HUB_R, 48), M.smear.clone())); m.position.set(x, HUBY, TAPE / 2 + 0.25); m.renderOrder = 1; return m; });
 
-  /* ── assemble: cassette → its lean about the near edge → its body → inner (lying flat: its z the world's up) ── */
-  const cas = new THREE.Group(), leanG = new THREE.Group(), body = new THREE.Group(), inner = new THREE.Group();
-  cas.add(leanG); leanG.add(body); body.add(inner);
-  leanG.position.set(0, 0, H / 2); body.position.set(0, Z, -H / 2); inner.rotation.x = -Math.PI / 2;
+  /* ── assemble: the cassette (its moves) → inner (upright, its face A toward you, its open edge down; turned for face B) ── */
+  const cas = new THREE.Group(), inner = new THREE.Group();
+  cas.add(inner);
   const mesh = (list, g, m, o = {}) => { const x = new THREE.Mesh(g, m); x.castShadow = o.cast !== false; x.receiveShadow = true; if (o.order != null) x.renderOrder = o.order; inner.add(x); list.push(x); return x; };
   mesh(parts.shell, mergeC(edgeGeo), M.edge);
   for (const f of ['A', 'B']) { const o = sets[f]; mesh(parts[f], mergeC(o.face), M.face); mesh(parts[f], mergeC(o.edge), M.edge); mesh(parts[f], mergeC(o.labCap), M.label); mesh(parts[f], mergeC(o.labSide), M.paperEdge); }
@@ -374,62 +424,122 @@ function build(T) {
     }); }
   inner.add(screws);
 
-  /* ── the desk: walnut under lacquer, the lamp's pool, out of focus away from the cassette ── */
-  const deskM = patch(new THREE.MeshPhysicalMaterial({ map: T.wc, normalMap: T.wn, roughnessMap: T.wr, roughness: 0.9, normalScale: new THREE.Vector2(0.6, 0.6), color: 0xb99c80,
-    clearcoat: 0.6, clearcoatRoughness: 0.3, specularIntensity: 0.5, envMapIntensity: 0.12 }), 'gyT-desk', s2 => {
-    s2.uniforms.uFocus = { value: 300 }; s2.uniforms.uRange = { value: 40 }; s2.uniforms.uPool = { value: new THREE.Vector4(-6, 16, 124, 98) };
-    s2.vertexShader = s2.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorld;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    s2.fragmentShader = s2.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFocus, uRange; uniform vec4 uPool; varying vec3 vWorld;')
-      .replace('#include <opaque_fragment>', 'vec2 pd = (vWorld.xz - uPool.xy) / uPool.zw; outgoingLight *= mix(0.03, 1.0, exp(-dot(pd, pd)));\n#include <opaque_fragment>')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nfloat dof = clamp((abs(length(vViewPosition) - uFocus) - 8.) / uRange, 0., 1.) * 4.2;')
-      .replace('#include <map_fragment>', must(THREE.ShaderChunk.map_fragment, 'texture2D( map, vMapUv )', 'texture2D( map, vMapUv, dof )'))
-      .replace('#include <normal_fragment_maps>', must(THREE.ShaderChunk.normal_fragment_maps, 'texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv, dof )'))
-      .replace('#include <roughnessmap_fragment>', must(THREE.ShaderChunk.roughnessmap_fragment, 'texture2D( roughnessMap, vRoughnessMapUv )', 'texture2D( roughnessMap, vRoughnessMapUv, dof )'));
+  /* ── the player: its body, the door with its window and pane, the well behind it, the keys, the jack and the wheel ── */
+  const BD = LY.BODY, DR = LY.DOOR, KY = LY.KEYS, WH = LY.WHEEL, CA = LY.CASAT, TAU = Math.PI * 2;
+  const player = new THREE.Group();
+  const pmesh = (list, g, m, to, o = {}) => { const x = new THREE.Mesh(g, m); x.castShadow = o.cast !== false; x.receiveShadow = o.receive !== false; if (o.order != null) x.renderOrder = o.order; to.add(x); list.push(x); return x; };
+  // the body's tan ABS: the reference's gradient (lighter up and to the left), a little mottling, its edges worn lighter
+  M.body = patch(new THREE.MeshPhysicalMaterial({ color: 0xd8c4a1, roughness: 0.5, vertexColors: true, specularIntensity: 1.1, envMapIntensity: 1.2, clearcoat: 0.14, clearcoatRoughness: 0.42,
+    normalMap: T.micro, normalScale: new THREE.Vector2(0.13, 0.13) }), 'gyT-body', sh => {
+    OBJ_V(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj; varying vec3 vObjN;' + NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float mott = vn(vObj.xy * 0.13 + vObj.z * 0.21) * 0.06 - 0.03;
+        float lit = clamp(0.5 + vObj.y / ${BD.H.toFixed(1)} * 0.6 - vObj.x / ${(BD.W * 2).toFixed(1)} * 0.5, 0., 1.);
+        diffuseColor.rgb *= (1. + mott) * mix(vec3(0.9, 0.87, 0.82), vec3(1.05, 1.04, 1.02), lit);
+        float edge = 1. - max(max(abs(vObjN.x), abs(vObjN.y)), abs(vObjN.z));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.07 + vec3(0.025, 0.02, 0.012), smoothstep(0.08, 0.3, edge) * (0.5 + 0.5 * vn(vObj.xy * 0.8)));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor += (vn(vObj.xy * 1.7 + vObj.zx) - 0.5) * 0.08;`);
   });
-  const desk = own(parts.desk, new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), deskM)); desk.rotation.x = -Math.PI / 2; desk.receiveShadow = true;
-  const contactM = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: T.contact, transparent: true, depthWrite: false, opacity: 0.9 });
-  const contact = own(parts.desk, new THREE.Mesh(new THREE.PlaneGeometry(W + 28, H + 28), contactM)); contact.rotation.x = -Math.PI / 2; contact.position.y = 0.05; contact.renderOrder = 1;
-
-  /* ── the key bar: tan, satin, no print; four keys standing up through its slot ── */
-  const bar = new THREE.Group();
-  const barOut = cRR(0, 0, BAR.w, BAR.d, 3.0, 8), slotC = cRR(0, 0, BAR.w - 5.4, KEY.d + 1.3, 1.1, 6);
-  const barM = new THREE.MeshPhysicalMaterial({ color: 0xa9875f, roughness: 0.46, vertexColors: true, specularIntensity: 0.8, clearcoat: 0.15, clearcoatRoughness: 0.4, normalMap: T.micro, normalScale: new THREE.Vector2(0.1, 0.1) });
-  const barParts = [
-    wall(barOut, [[0, 0], ...fil(BAR.h, 1.3, 6, true)], { ao: (k, z) => z < 1 ? 0.72 : 1 }),
-    cap(cRow(barOut, 1.3), [cRow(slotC, 0.3, true)], BAR.h),
-    wall(slotC, [[1.6, 0], ...fil(BAR.h, 0.3, 3, true)], { hole: true, ao: (k, z) => 0.2 + 0.8 * Math.pow((z - 1.6) / (BAR.h - 1.6), 2) }),
-    cap(slotC.map(p => [p[0], p[1]]), [], 1.6, 0.12)];
-  const barMesh = own(parts.bar, new THREE.Mesh(mergeC(barParts), barM)); barMesh.castShadow = true; barMesh.receiveShadow = true; bar.add(barMesh);
+  const body = new THREE.Group(); body.position.y = BD.H / 2; player.add(body);
+  const OUTB = cRR(0, 0, BD.W, BD.H, BD.R, 10);
+  const bprof = [...fil(-BD.T / 2, BD.BEV, 6, false), [-3.4, 0], [-3.1, 0.3], [-2.6, 0.3], [-2.3, 0], ...fil(BD.T / 2, BD.BEV, 6, true)];
+  const dcy = DR.cy - BD.H / 2, HOLE = cRR(0, dcy, DR.w + 2 * DR.gap, DR.h + 2 * DR.gap, DR.r + DR.gap, 8), HOLEXY = HOLE.map(p => [p[0], p[1]]);
+  pmesh(parts.body, mergeC([
+    wall(OUTB, bprof, { ao: (k, z, x, y) => (y < -BD.H / 2 + 2 ? 0.6 : 1) * (z < -BD.T / 2 + 1.5 ? 0.85 : 1) }),
+    cap(cRow(OUTB, BD.BEV), [HOLEXY], BD.T / 2),
+    cap(cRow(OUTB, BD.BEV), [], -BD.T / 2, 0.8, true)]), M.body, body);
+  // the side's slot round the wheel, dark
+  pmesh(parts.body, new THREE.BoxGeometry(0.8, WH.r * 1.9, WH.t + 1.4).translate(BD.W / 2 - 0.3, WH.y - BD.H / 2, WH.z), new THREE.MeshStandardMaterial({ color: 0x2a221b, roughness: 0.8 }), body, { cast: false });
+  // the well behind the door: dark, the head and the pinch roller down in it (seen when the door is open)
+  M.well = new THREE.MeshStandardMaterial({ color: 0x40352b, roughness: 0.82, vertexColors: true });
+  const backZ = CA[2] - Z - 1.6;
+  pmesh(parts.well, mergeC([wall(HOLE, [[backZ, 0], [BD.T / 2, 0]], { hole: true, ao: (k, z) => 0.3 + 0.7 * Math.pow((z - backZ) / (BD.T / 2 - backZ), 2) }), cap(HOLEXY, [], backZ, 0.28)]), M.well, body, { cast: false });
+  const mech = [new THREE.BoxGeometry(9, 5, 5).translate(0, CA[1] - H / 2 - 4 - BD.H / 2, CA[2] - 1)];
+  pmesh(parts.well, mergeC(mech), M.metal, body, { cast: false });
+  pmesh(parts.well, new THREE.CylinderGeometry(2.3, 2.3, 4.5, 24).translate(15, CA[1] - H / 2 - 3.6 - BD.H / 2, CA[2] - 1), new THREE.MeshStandardMaterial({ color: 0x1d1a18, roughness: 0.6 }), body, { cast: false });
+  // the door: hinged along its bottom edge, its front painted (doorPic), its edges and the window's cut the body's plastic
+  const doorG = new THREE.Group(); doorG.position.set(0, DR.cy - DR.h / 2, BD.T / 2 + 0.3); player.add(doorG);
+  const doorIn = new THREE.Group(); doorIn.position.set(0, DR.h / 2, 0); doorG.add(doorIn);
+  const DC = cRR(0, 0, DR.w, DR.h, DR.r, 8), wcy = DR.win.cy - DR.cy, WC = cRR(0, wcy, DR.win.w, DR.win.h, DR.win.r, 10), WCXY = WC.map(p => [p[0], p[1]]);
+  const dFront = cap(cRow(DC, 0.7), [WCXY], 0); planarXY(dFront, -DR.w / 2, -DR.h / 2, DR.w, DR.h);
+  M.door = new THREE.MeshPhysicalMaterial({ map: T.door, roughness: 0.46, specularIntensity: 1.1, envMapIntensity: 1.2, clearcoat: 0.16, clearcoatRoughness: 0.4, normalMap: T.micro, normalScale: new THREE.Vector2(0.11, 0.11), vertexColors: true });
+  pmesh(parts.door, dFront, M.door, doorIn);
+  pmesh(parts.door, mergeC([wall(DC, [[-DR.t, 0], ...fil(0, 0.7, 5, true)], { ao: (k, z) => z < -DR.t + 0.6 ? 0.7 : 1 }),
+    wall(WC, [[-DR.t, 0], ...fil(0, 0.5, 4, true)], { hole: true, ao: (k, z) => 0.5 + 0.5 * (z + DR.t) / DR.t })]), M.body, doorIn);
+  const dScrews = new THREE.InstancedMesh(head, M.screw, 4); dScrews.castShadow = true; dScrews.receiveShadow = true;
+  { const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy], i) => { e.set(0, 0, [0.35, 1.1, 0.2, 0.7][i]); q.setFromEuler(e); mtx.compose(new THREE.Vector3(sx * (DR.w / 2 - 4.6), sy * (DR.h / 2 - 4.6), -0.25), q, new THREE.Vector3(1.05, 1.05, 1.05)); dScrews.setMatrixAt(i, mtx); }); }
+  doorIn.add(dScrews); parts.door.push(dScrews);
+  // the pane: a light warm smoke and a reflection layer over it (light added only: G keeps it see-through)
+  const paneG = cap(WCXY, [], -DR.t + 0.5); planarXY(paneG, -DR.win.w / 2, wcy - DR.win.h / 2, DR.win.w, DR.win.h);
+  M.ptint = new THREE.MeshBasicMaterial({ color: 0x3a342e, transparent: true, opacity: 0.06, depthWrite: false });
+  M.prefl = new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.05, metalness: 0, transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    emissive: new THREE.Color(0.3, 0.285, 0.26), emissiveMap: T.sheen, envMapIntensity: 1.1, specularIntensity: 1 });
+  pmesh(parts.pane, paneG, M.ptint, doorIn, { cast: false, receive: false, order: 5 });
+  pmesh(parts.pane, paneG.clone().translate(0, 0, 0.03), M.prefl, doorIn, { cast: false, receive: false, order: 6 });
+  // the tape: held in the door's carrier (swung with it), at its place behind the window
+  const carrier = new THREE.Group(); carrier.position.copy(doorG.position); player.add(carrier); carrier.add(cas);
+  const casRest = new THREE.Vector3(CA[0], CA[1] - doorG.position.y, CA[2] - doorG.position.z); cas.position.copy(casRest);
+  // the top: its print (the keys' slots and names, PHONES), the jack
+  const tw = BD.W - 2 * BD.R - 1, td = BD.T - 2 * BD.BEV - 0.4;
+  const topDec = new THREE.Mesh(new THREE.PlaneGeometry(tw, td).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: T.top, transparent: true, depthWrite: false, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }));
+  topDec.position.y = BD.H + 0.02; topDec.receiveShadow = true; topDec.renderOrder = 1; player.add(topDec); parts.body.push(topDec);
+  M.chrome = new THREE.MeshPhysicalMaterial({ color: 0xe3ddd2, metalness: 1, roughness: 0.2, envMapIntensity: 1.6 });
+  const jackG = latheZ([[1.95, -2.5], [1.95, 0.2], [2.25, 0.55], [3.2, 0.6], [3.5, 0.3], [3.55, 0]], 40, 3.6).rotateX(-Math.PI / 2);
+  pmesh(parts.body, jackG, M.chrome, player).position.set(LY.JACK[0], BD.H, LY.JACK[1]);
+  pmesh(parts.body, new THREE.CircleGeometry(2.0, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0d0a08 }), player, { cast: false }).position.set(LY.JACK[0], BD.H - 0.6, LY.JACK[1]);
+  // the keys: cream, ▶ terracotta, their signs on their tops (the offline atlas), standing up through their slots
   const keyMat = (map, color) => new THREE.MeshPhysicalMaterial({ map, color, normalMap: T.keysNor, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.45, specularIntensity: 0.9,
     clearcoat: 0.25, clearcoatRoughness: 0.32, vertexColors: true });
   const kM = keyMat(T.keysCream), pM = keyMat(T.keysTerra);
   const CELLS = 6, cw = 1 / CELLS;
-  const keyGeo = cell => {
-    const o = cRR(0, 0, KEY.w, KEY.d, 1.5, 6);
-    const wl = wall(o, [[0, 0], [KEY.h - 0.9, 0], ...fil(KEY.h, 0.9, 5, true)], { ao: (k, z) => 0.55 + 0.45 * Math.min(1, z / KEY.h) });
-    const tp = cap(cRow(o, 0.9), [], KEY.h); planarXY(tp, -KEY.w / 2, -KEY.d / 2, KEY.w, KEY.d);
-    { const uv = tp.attributes.uv, ar = KEY.d / KEY.w; for (let i = 0; i < uv.count; i++) uv.setXY(i, cell * cw + (uv.getX(i) * 0.86 + 0.07) * cw, 0.5 + (uv.getY(i) - 0.5) * ar * 0.86); }
+  const keyGeo = (w, cell) => {
+    const o = cRR(0, 0, w, KY.d, 1.7, 6);
+    const wl = wall(o, [[-2.6, 0], [KY.up - 1.0, 0], ...fil(KY.up, 1.0, 5, true)], { ao: (k, z) => 0.45 + 0.55 * Math.min(1, Math.max(0, z) / KY.up) });
+    const tp = cap(cRow(o, 1.0), [], KY.up); planarXY(tp, -w / 2, -KY.d / 2, w, KY.d);
+    { const uv = tp.attributes.uv, ar = KY.d / w; for (let i = 0; i < uv.count; i++) uv.setXY(i, cell * cw + (uv.getX(i) * 0.86 + 0.07) * cw, 0.5 + (uv.getY(i) - 0.5) * ar * 0.86); }
     { const uv = wl.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 5.5 * cw, 0.5); }
-    return mergeC([wl, tp]);
+    return mergeC([wl, tp]).rotateX(-Math.PI / 2);
   };
-  const keyCells = { rew: 0, play: 1, stop: 3, ff: 4 }, pauseGeo = keyGeo(2);
-  const pitch = KEY.w + KEY.gap;
-  const keys = TP.LAY.keys.map((k, i) => {
-    const m = own(parts.bar, new THREE.Mesh(keyGeo(keyCells[k]), k === 'play' ? pM : kM));
-    m.position.set((i - 1.5) * pitch, 0, BAR.h + 3.0 - KEY.h); m.castShadow = true; m.receiveShadow = true; m.userData.k = k; m.userData.z0 = m.position.z; bar.add(m); return m;
+  const keyCells = { rew: 0, play: 1, stop: 3, ff: 4 };
+  const keysG = new THREE.Group(); keysG.position.set(0, BD.H, KY.cz); player.add(keysG);
+  let playW = 0;
+  const keys = LY.keys.map((k, i) => {
+    const [x0, x1] = LY.keyX(i), w = x1 - x0; if (k === 'play') playW = w;
+    const m = pmesh(parts.keys, keyGeo(w, keyCells[k]), k === 'play' ? pM : kM, keysG);
+    m.position.x = (x0 + x1) / 2; m.userData.k = k; return m;
   });
-  const playGeo = keys[1].geometry;
-  bar.rotation.x = -Math.PI / 2;
-  const barShadowM = new THREE.MeshBasicMaterial({ color: 0, alphaMap: T.barContact, transparent: true, depthWrite: false, opacity: 0.85 });
-  const barShadow = own(parts.desk, new THREE.Mesh(new THREE.PlaneGeometry(BAR.w + 20, BAR.d + 20), barShadowM)); barShadow.rotation.x = -Math.PI / 2; barShadow.position.y = 0.05;
-  const barG = new THREE.Group(); barG.add(bar, barShadow);
+  const playGeo = keys[1].geometry, pauseGeo = keyGeo(playW, 2);
+  // the volume wheel: knurled, through its slot in the right side
+  const ws = new THREE.Shape(), NK = 64;
+  for (let i = 0; i < NK; i++) for (const [f, rr] of [[0.08, WH.r], [0.42, WH.r], [0.58, WH.r - 0.42], [0.92, WH.r - 0.42]]) {
+    const a = (i + f) / NK * TAU, x = rr * Math.cos(a), y = rr * Math.sin(a); if (i === 0 && f === 0.08) ws.moveTo(x, y); else ws.lineTo(x, y);
+  }
+  ws.closePath();
+  const wg = new THREE.ExtrudeGeometry(ws, { depth: WH.t - 0.5, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 2, curveSegments: 2 }); wg.translate(0, 0, -(WH.t - 0.5) / 2);
+  M.wheel = new THREE.MeshPhysicalMaterial({ color: 0xb39a74, roughness: 0.48, specularIntensity: 1, clearcoat: 0.1, clearcoatRoughness: 0.5 });
+  const wheel = pmesh(parts.wheel, wg, M.wheel, player); wheel.position.set(WH.x, WH.y, WH.z);
 
-  /* ── light: one warm key from up and to the left, a narrow rim from behind on the right, a soft front fill ── */
-  const key = new THREE.SpotLight(0xffd9a8, 1, 0, 26 * D2R, 0.6, 2);
+  /* ── the floor: warm, matt, the lamp's pool on it falling off to the box's edges; the player's soft contact shadow ── */
+  M.floor = patch(new THREE.MeshStandardMaterial({ color: 0xf0e2c8, roughness: 0.95 }), 'gyT-floor', s2 => {
+    s2.uniforms.uPool = { value: new THREE.Vector4(-10, 20, 300, 220) };
+    s2.vertexShader = s2.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorld;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s2.fragmentShader = s2.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uPool; varying vec3 vWorld;')
+      .replace('#include <opaque_fragment>', 'vec2 pd = (vWorld.xz - uPool.xy) / uPool.zw; outgoingLight = outgoingLight * mix(0.8, 1.05, exp(-dot(pd, pd))) + diffuseColor.rgb * 0.2;\n#include <opaque_fragment>');
+  });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), M.floor); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; parts.floor.push(floor);
+  const contactM = new THREE.MeshBasicMaterial({ color: 0x2a1a0c, alphaMap: T.contact, transparent: true, depthWrite: false, opacity: 0.75 });
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(BD.W + 32, BD.T + 32), contactM); contact.rotation.x = -Math.PI / 2; contact.position.y = 0.05; contact.renderOrder = 1; parts.floor.push(contact);
+
+  /* ── light: one warm key from up and to the left, a soft front fill, a rim from behind ── */
+  const key = new THREE.SpotLight(0xfff5ea, 1, 0, 40 * D2R, 0.85, 2);
   key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.camera.near = 150; key.shadow.camera.far = 1400; key.shadow.bias = -0.00012; key.shadow.normalBias = 0.02; key.shadow.radius = 4; key.shadow.blurSamples = 12;
-  key.shadow.focus = 0.42;      // (the shadow's map over the cassette and the keys only, not the lamp's whole pool: no stair-steps on the desk)
-  const fill = new THREE.SpotLight(0xffe0bc, 1, 0, 0.2, 1.0, 2), rim = new THREE.SpotLight(0xffe6c8, 1, 0, 0.14, 1.0, 2);
-  return { M, parts, cas, leanG, body, inner, packs, sheets, hubs, smears, keys, playGeo, pauseGeo, bar, barG, barShadow, contact, contactM, desk, deskM, key, fill, rim, screws };
+  key.shadow.focus = 0.5;
+  const fill = new THREE.SpotLight(0xf6f4f0, 1, 0, 0.3, 1.0, 2), rim = new THREE.SpotLight(0xffe6c8, 1, 0, 0.2, 1.0, 2);
+  return { M, parts, player, body, doorG, carrier, casRest, cas, inner, packs, sheets, hubs, smears, keys, keysG, playGeo, pauseGeo, wheel, contact, contactM, floor, key, fill, rim, screws };
 }
 
 /* ───────────────────────────── running it ───────────────────────────── */
@@ -480,41 +590,43 @@ async function main() {
   let R, rtA = null, rtG = null, rtW = null, tiny = null;
   const own = { gl, cv, R: null, env: null, scenes: [], textures: [], observers: [], targets: () => [rtA, rtG, rtW, tiny] };
   let stopped = false, lost = false, hideTimer = 0;
+  const BD = LY.BODY, KY = LY.KEYS, WH = LY.WHEEL, CA = LY.CASAT;
+  const ROOM = { panels: [[0.16, 2.4, 0xfff0dc, 9, -0.2, 2.6, -1.4, 0.4], [1.6, 0.5, 0xfff3e6, 2.4, -0.35, 0.55, 2.2, 0], [2.0, 1.6, 0xffe0b8, 1.6, -1.75, 2.6, -1.1, 0]] };
   try {
     R = own.R = new THREE.WebGLRenderer({ canvas: cv, context: gl, antialias: true, alpha: false });
-    R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = K.softNeutral(0.5); R.toneMappingExposure = 1.0;
-    // (PCF with a wide kernel: soft edges and no stair-steps on the desk; never VSM, which streaked in the window)
+    R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = K.softNeutral(0.5); R.toneMappingExposure = 1.06;
+    // (PCF with a wide kernel: soft edges and no stair-steps on the floor)
     R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = true;
-    R.setClearColor(0x0b0806, 1); R.autoClear = false; R.info.autoReset = false;
+    R.setClearColor(0xd9c6a4, 1); R.autoClear = false; R.info.autoReset = false;
     const desk = box.querySelector('.gy-tdesk');
     if (desk) desk.after(cv); else box.prepend(cv);
 
-    /* pictures: the shipped ones (painted offline), the label's handwriting painted here over its picture */
+    /* pictures: the shipped ones (painted offline), the label's handwriting and the player's print painted here */
     const lab0 = TP.label(), texts = TP.writing(lab0, 'A').concat(TP.writing(lab0, 'B')).map(w => w.text).join(' ');
     const fonts = Promise.race([document.fonts.load('40px "Nanum Pen Script"', texts).catch(() => null), new Promise(r => setTimeout(r, 3000))]);
     const P = n => ASSET + 'cassette/' + n + '.webp';
-    const [shellCol, shellRgh, shellNor, labelNor, screwCol, screwRgh, screwNor, marks, keysCream, keysTerra, keysNor, micro, packCol, packRgh, sheen, wc, wn, wr, labelBase] = await Promise.all([
+    const [shellCol, shellRgh, shellNor, labelNor, screwCol, screwRgh, screwNor, marks, keysCream, keysTerra, keysNor, micro, packCol, packRgh, sheen, labelBase] = await Promise.all([
       load(P('shell-col')), load(P('shell-rgh'), false), load(P('shell-nor'), false), load(P('label-nor'), false), load(P('screw-col')), load(P('screw-rgh'), false), load(P('screw-nor'), false),
       load(P('window')), load(P('keys-cream')), load(P('keys-terra')), load(P('keys-nor'), false), load(P('micro-nor'), false, { wrap: true, repeat: [6, 4] }),
       load(P('pack-col'), true, { aniso: 16 }), load(P('pack-rgh'), false, { aniso: 16 }), load(P('sheen')),
-      ...['walnut-col.jpg', 'walnut-nor.jpg', 'walnut-rgh.jpg'].map((n, i) => load(ASSET + n, i === 0, { wrap: true, repeat: [1600 / 340, 1600 / 266] })),
       new THREE.ImageLoader().loadAsync(P('label-col'))]);
     await fonts;
     mark('pictures');
     if (stopped) return;
     let lab = TP.label(), labC = labelCanvases(labelBase, lab, null);
-    const T = { shellCol, shellRgh, shellNor, labelNor, screwCol, screwRgh, screwNor, marks, keysCream, keysTerra, keysNor, micro, packCol, packRgh, sheen, wc, wn, wr,
-      label: K.tex(labC[0], { aniso: 8 }), labelRgh: K.tex(labC[1], { srgb: false }), contact: contactPic(W, H, 14, 4, RC, 1.6, 1), barContact: contactPic(BAR.w, BAR.d, 10, 4, 3, 1.4, 1) };
+    const T = { shellCol, shellRgh, shellNor, labelNor, screwCol, screwRgh, screwNor, marks, keysCream, keysTerra, keysNor, micro, packCol, packRgh, sheen,
+      label: K.tex(labC[0], { aniso: 8 }), labelRgh: K.tex(labC[1], { srgb: false }), contact: contactPic(BD.W, BD.T, 16, 4, 5, 2.6, 1),
+      door: doorPic(9), top: topPic(10, BD.W - 2 * BD.R - 1, BD.T - 2 * BD.BEV - 0.4) };
     T.micro.channel = 0;
     own.textures.push(...Object.values(T).filter(t => t && t.isTexture));
-    const env = own.env = K.room(R, { panels: [[0.12, 2.6, 0xfff0dc, 9, -0.16, 2.72, -1.68, 0.42], [2.0, 1.6, 0xffe0b8, 1.6, -1.75, 2.6, -1.1, 0]] });
+    const env = own.env = K.room(R, ROOM);
     mark('pmrem');
     const B = build(T), M = B.M;
-    const S = new THREE.Scene(); S.environment = env; S.environmentIntensity = 0.34;
-    S.add(B.parts.desk[0], B.contact, B.cas, B.barG, B.key, B.key.target, B.fill, B.fill.target, B.rim, B.rim.target);
-    const camera = new THREE.PerspectiveCamera(22, 1, 10, 5000);
+    const S = new THREE.Scene(); S.environment = env; S.environmentIntensity = 0.38;
+    S.add(B.floor, B.contact, B.player, B.key, B.key.target, B.fill, B.fill.target, B.rim, B.rim.target);
+    const camera = new THREE.PerspectiveCamera(15, 1, 10, 5000);
     const bgM = K.bgM(), downM = K.downM();
-    // G over the live reels, both linear (premultiplied: the glass adds its light and lets 94 % through, the shell covers)
+    // G over the live reels, both linear (premultiplied: the glass adds its light and lets most through, the shell covers)
     const oM = new THREE.ShaderMaterial({ uniforms: { map: { value: null } }, depthTest: false, depthWrite: false, transparent: true, toneMapped: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -525,7 +637,7 @@ async function main() {
     own.scenes.push(S, bgS, gS, downS);
     const ss = new THREE.Vector2();
     let pr = OPT.pr || Math.min(2, window.devicePixelRatio || 1), cssW = 0, cssH = 0, gValid = false, labKey = lab.key, fr = null;
-    const rect = { win: [0, 0, 1, 1], bar: [0, 0, 1, 1] };
+    const rect = { win: [0, 0, 1, 1], keys: [0, 0, 1, 1], wheel: [0, 0, 1, 1] };
     const v3 = new THREE.Vector3();
     /** CSS px of a world point (from the box's top left). */
     const toCss = (x, y, z) => { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * cssW, (1 - v3.y) / 2 * cssH]; };
@@ -536,31 +648,11 @@ async function main() {
       x0 = Math.max(0, Math.floor(x0 - 3)); y0 = Math.max(0, Math.floor(y0 - 3)); x1 = Math.min(cssW, Math.ceil(x1 + 3)); y1 = Math.min(cssH, Math.ceil(y1 + 3));
       return [x0, cssH - y1, Math.max(1, x1 - x0), Math.max(1, y1 - y0)];
     };
-    /** The key bar fitted under the page's key buttons: its keys' middle on theirs, their tops as wide (two rounds of fitting). */
-    function fitBar() {
-      const kb = [...box.querySelectorAll('.gy-tkey')].map(b => b.getBoundingClientRect()), br = box.getBoundingClientRect();
-      if (kb.length !== 4 || !kb[0].width) return;
-      const cy = (kb[0].top + kb[0].bottom) / 2 - br.top, cap = box.querySelector('.gy-tcap'), wantW = cap ? cap.getBoundingClientRect().width : 52;
-      const cxs = kb.map(r => (r.left + r.right) / 2 - br.left), wantPitch = (cxs[3] - cxs[0]) / 3;
-      let s = 1, z = 70;
-      for (let it = 0; it < 4; it++) {
-        // (the middle of a key's top, seen from the camera: z on the desk puts it at the buttons' middle)
-        let lo = 20, hi = 300;
-        for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2, [, y] = toCss(0, (BAR.h + 3) * s, m); if (y < cy) lo = m; else hi = m; }
-        z = (lo + hi) / 2;
-        const [xa] = toCss(-1.5 * (KEY.w + KEY.gap) * s, (BAR.h + 3) * s, z), [xb] = toCss(1.5 * (KEY.w + KEY.gap) * s, (BAR.h + 3) * s, z);
-        s *= wantPitch / ((xb - xa) / 3);
-      }
-      const cx = (cxs[0] + cxs[3]) / 2, [x0] = toCss(0, (BAR.h + 3) * s, z), xw = toCss(1, (BAR.h + 3) * s, z)[0] - x0;
-      B.barG.position.set((cx - x0) / xw, 0, z); B.barG.scale.setScalar(s);
-      B.barG.updateMatrixWorld(true);
-      stats.bar = { s: +s.toFixed(3), z: +z.toFixed(1), keyW: +(wantW).toFixed(1) };
-    }
+    const box3 = (xs, ys, zs) => { const o = []; for (const x of xs) for (const y of ys) for (const z of zs) o.push([x, y, z]); return o; };
     function lights() {
-      const kz = B.barG.position.z;
-      B.key.position.set(-250, 410, -170); B.key.target.position.set(0, 0, kz * 0.35); B.key.intensity = 2.3 * B.key.position.distanceToSquared(B.key.target.position);
-      B.fill.position.set(60, 330, 640); B.fill.target.position.set(0, 0, kz * 0.5); B.fill.intensity = 2.3 * 0.2 * B.fill.position.distanceToSquared(B.fill.target.position);
-      B.rim.position.set(330, 190, -420); B.rim.target.position.set(0, 6, 0); B.rim.intensity = 2.3 * 0.24 * B.rim.position.distanceToSquared(B.rim.target.position);
+      B.key.position.set(-300, 430, 330); B.key.target.position.set(0, 30, 0); B.key.intensity = 2.5 * B.key.position.distanceToSquared(B.key.target.position);
+      B.fill.position.set(260, 140, 600); B.fill.target.position.set(0, 40, 0); B.fill.intensity = 2.5 * 0.32 * B.fill.position.distanceToSquared(B.fill.target.position);
+      B.rim.position.set(-240, 300, -460); B.rim.target.position.set(0, 60, 0); B.rim.intensity = 2.5 * 0.35 * B.rim.position.distanceToSquared(B.rim.target.position);
       for (const l of [B.key, B.fill, B.rim]) l.target.updateMatrixWorld();
       R.shadowMap.needsUpdate = true;
     }
@@ -569,16 +661,17 @@ async function main() {
       R.setPixelRatio(pr); R.setSize(cssW, cssH, false);
       R.getDrawingBufferSize(ss); stats.pr = pr; stats.w = ss.x; stats.h = ss.y;
       fr = TP.frame(cssW, cssH);
-      K.fitCam(camera, fr, cssW, cssH, new THREE.Vector3(0, Z * 2, 0));
-      const sh = B.deskM.userData.shader; if (sh) sh.uniforms.uFocus.value = fr.d; else B.deskM.userData.focus = fr.d;
-      fitBar(); lights();
-      const w = C.WIN, zz = -0.2;
-      rect.win = scissorOf([[w.x - w.w / 2 - 3, Z * 2 + 0.2, -(w.y + w.h / 2 + 3)], [w.x + w.w / 2 + 3, Z * 2 + 0.2, -(w.y + w.h / 2 + 3)], [w.x - w.w / 2 - 3, Z * 2 + 0.2, -(w.y - w.h / 2 - 3) + zz], [w.x + w.w / 2 + 3, Z * 2 + 0.2, -(w.y - w.h / 2 - 3) + zz],
-        [w.x - w.w / 2 - 3, Z, -(w.y - w.h / 2 - 3)], [w.x + w.w / 2 + 3, Z, -(w.y - w.h / 2 - 3)]]);
-      const bg = B.barG, s = bg.scale.x, bz = bg.position.z, bxx = bg.position.x;
-      rect.bar = scissorOf([[bxx - BAR.w / 2 * s - 2, 0, bz - BAR.d / 2 * s - 2], [bxx + BAR.w / 2 * s + 2, 0, bz - BAR.d / 2 * s - 2], [bxx - BAR.w / 2 * s - 2, (BAR.h + 3.2) * s, bz - BAR.d / 2 * s - 2],
-        [bxx + BAR.w / 2 * s + 2, (BAR.h + 3.2) * s, bz - BAR.d / 2 * s - 2], [bxx - BAR.w / 2 * s - 2, 0, bz + BAR.d / 2 * s + 2], [bxx + BAR.w / 2 * s + 2, 0, bz + BAR.d / 2 * s + 2]]);
-      stats.scissor = { win: +(rect.win[2] * rect.win[3] / (cssW * cssH)).toFixed(3), bar: +(rect.bar[2] * rect.bar[3] / (cssW * cssH)).toFixed(3) };
+      K.fitCam(camera, fr, cssW, cssH, new THREE.Vector3(0, BD.H / 2, 0));
+      lights();
+      // the tape's window (with its packs as far as they reach) through the door's pane; the keys, the jack and the wheel along the top
+      const w = C.WIN;
+      rect.win = scissorOf(box3([CA[0] + w.x - w.w / 2 - 3, CA[0] + w.x + w.w / 2 + 3], [CA[1] + w.y - w.h / 2 - 3, CA[1] + w.y + w.h / 2 + 3], [CA[2] - Z, CA[2] + Z, BD.T / 2 + 0.4]));
+      // (each clear of the door: the keys above its top edge, the wheel only where it stands out of the side)
+      const [k0] = LY.keyX(0), [, k3] = LY.keyX(3);
+      rect.keys = scissorOf(box3([k0 - 2, k3 + 2], [BD.H + KY.up + 0.6, BD.H - 3], [-BD.T / 2, BD.T / 2]));
+      rect.wheel = scissorOf(box3([BD.W / 2 - 0.6, WH.x + WH.r + 0.5], [WH.y - WH.r - 0.5, WH.y + WH.r + 0.5], [WH.z - WH.t / 2 - 0.5, WH.z + WH.t / 2 + 0.5]));
+      const share = r => +(r[2] * r[3] / (cssW * cssH)).toFixed(3);
+      stats.scissor = { win: share(rect.win), keys: share(rect.keys), wheel: share(rect.wheel) };
     }
     const mk = () => new THREE.WebGLRenderTarget(ss.x, ss.y, { type: THREE.HalfFloatType, depthBuffer: false });
     /** A scene into a target: at twice the size and averaged down when that is not too many pixels, else with 4× MSAA. */
@@ -588,61 +681,59 @@ async function main() {
       R.setScissorTest(false);
       R.setClearColor(clear[0], clear[1]); R.setRenderTarget(tmp); R.clear(); R.render(scene, camera);
       downM.uniforms.map.value = tmp.texture; R.setRenderTarget(rt); R.clear(); R.render(downS, camera);
-      R.setRenderTarget(null); tmp.dispose(); R.setClearColor(0x0b0806, 1);
+      R.setRenderTarget(null); tmp.dispose(); R.setClearColor(0xd9c6a4, 1);
     }
-    const ALL = { desk: 1, shell: 1, A: 1, B: 1, gA: 1, gB: 1, inner: 1, bar: 1, keys: 1 };
-    /** Which parts a picture draws: o's keys, with top/bottom the face up and the face down (and their glass). */
+    const ALL = { floor: 1, body: 1, door: 1, pane: 1, well: 1, shell: 1, A: 1, B: 1, gA: 1, gB: 1, inner: 1, keys: 1, wheel: 1 };
+    const STILL = Object.assign({}, ALL, { keys: 0, wheel: 0 });
+    /** Which parts a picture draws: o's keys, with top/bottom the tape's face out and the face in (and their glass). */
     const show = (o) => {
       const up = restFace === 'B' ? 'B' : 'A', down = up === 'A' ? 'B' : 'A', want = Object.assign({}, o);
       if (o.top) { want[up] = 1; want['g' + up] = 1; } if (o.bottom) { want[down] = 1; want['g' + down] = 1; }
       for (const [k, list] of Object.entries(B.parts)) for (const m of list) m.visible = !!want[k];
-      B.barShadow.visible = !!want.desk;
     };
-    /** A: everything still (the desk, the shadows, the cassette, the keys at rest), with the lamp's 2048 shadow map. */
-    function bakeA() {
-      const t = performance.now();
-      if (!rtA || rtA.width !== ss.x || rtA.height !== ss.y) { if (rtA) rtA.dispose(); rtA = mk(); }
-      poseRest(); show(ALL);
-      shadowSize(2048); R.shadowMap.needsUpdate = true;
-      bakeInto(S, rtA, [0x0b0806, 1]);
-      api.bakes++; stats.prep.bakeA = Math.round(performance.now() - t);
-      bakeG();
-    }
-    /** G: the shell, the label round the window and the window's glass, alone on a clear picture (laid over the live reels). */
-    function bakeG() {
-      const t = performance.now();
-      if (!rtG || rtG.width !== ss.x || rtG.height !== ss.y) { if (rtG) rtG.dispose(); rtG = mk(); }
-      if (!rtW || rtW.width !== ss.x || rtW.height !== ss.y) { if (rtW) rtW.dispose(); rtW = new THREE.WebGLRenderTarget(ss.x, ss.y, { type: THREE.HalfFloatType, depthBuffer: true }); }
-      poseRest(); show({ top: 1 });
-      bakeInto(S, rtG, [0x000000, 0]);
-      show(ALL);
-      gValid = true; labKey = lab.key; api.bakes++; stats.prep.bakeG = Math.round(performance.now() - t);
-    }
-    /** The lamp's shadow map drawn again (2048) with everything shown: the window's and the keys' live passes read it. */
+    /** The lamp's shadow map drawn again (2048) with everything shown (the keys' and the wheel's shadows too). */
     function refreshShadow() {
       if (!tiny) tiny = new THREE.WebGLRenderTarget(1, 1);
       shadowSize(2048); show(ALL); R.shadowMap.needsUpdate = true;
       R.setRenderTarget(tiny); R.render(S, camera); R.setRenderTarget(null);
+    }
+    /** A: everything still but the keys and the wheel (drawn live over it), with the lamp's 2048 shadow map of everything. */
+    function bakeA() {
+      const t = performance.now();
+      if (!rtA || rtA.width !== ss.x || rtA.height !== ss.y) { if (rtA) rtA.dispose(); rtA = mk(); }
+      poseRest(); refreshShadow(); show(STILL);
+      bakeInto(S, rtA, [0xd9c6a4, 1]);
+      api.bakes++; stats.prep.bakeA = Math.round(performance.now() - t);
+      bakeG();
+    }
+    /** G: the tape's face out and the door's pane, alone on a clear picture (laid over the live reels). */
+    function bakeG() {
+      const t = performance.now();
+      if (!rtG || rtG.width !== ss.x || rtG.height !== ss.y) { if (rtG) rtG.dispose(); rtG = mk(); }
+      if (!rtW || rtW.width !== ss.x || rtW.height !== ss.y) { if (rtW) rtW.dispose(); rtW = new THREE.WebGLRenderTarget(ss.x, ss.y, { type: THREE.HalfFloatType, depthBuffer: true, samples: 4 }); }
+      poseRest(); show({ top: 1, pane: 1 });
+      bakeInto(S, rtG, [0x000000, 0]);
+      show(ALL);
+      gValid = true; labKey = lab.key; api.bakes++; stats.prep.bakeG = Math.round(performance.now() - t);
     }
     function shadowSize(n) {
       const sh = B.key.shadow; if (sh.mapSize.x === n) return;
       sh.mapSize.set(n, n); if (sh.map) { sh.map.dispose(); sh.map = null; } R.shadowMap.needsUpdate = true;
     }
 
-    /* the pose: the cassette (tape.js's numbers), the reels, the keys */
+    /* the pose: the door and the tape (tape.js's numbers), the reels, the keys, the wheel */
     let restFace = 'A';
-    function poseRest() { applyCas(Object.assign({}, TP.state().pose, { x: 0, lift: 0, yaw: 0, rot: 0, lean: 0, roll: 0, tiltX: 0, tiltZ: 0, o: 1 }), restFace, false); }
-    const e3 = new THREE.Euler();
-    /** The cassette at a pose: rot added to its face (0 A, 180 B; in a turn's second half it goes on from the face before). */
+    const v3c = new THREE.Vector3(), XAX = new THREE.Vector3(1, 0, 0);
+    function poseRest() { applyCas(Object.assign({}, TP.state().pose, { x: 0, z: 0, lift: 0, rot: 0, door: 0, tip: 0, tiltX: 0, tiltZ: 0, o: 1 }), restFace, false); }
+    /** The door and the tape at a pose: rot added to the tape's face (0 A, 180 B; in a turn's second half it goes on from the face before). */
     function applyCas(p, face, inFlip) {
       const base = (face === 'B' ? 180 : 0) - (inFlip ? 180 : 0) + (p.rot || 0);
-      B.inner.rotation.set(-Math.PI / 2, base * D2R, 0);
-      const tx = (p.tiltX || 0) * D2R, tz = (p.tiltZ || 0) * D2R;
-      e3.set(tx, (p.yaw || 0) * D2R, ((p.roll || 0)) * D2R + tz, 'YZX'); B.cas.rotation.copy(e3);
-      B.cas.position.set(p.x || 0, (p.lift || 0) + (Math.abs(Math.sin(tx)) * H / 2 + Math.abs(Math.sin(tz)) * W / 2) * 0.98, p.z || 0);
-      B.leanG.rotation.x = (p.lean || 0) * D2R;
-      const lifted = (p.lift || 0) + (p.lean || 0) * 0.6;
-      B.contact.position.x = p.x || 0; B.contact.position.z = p.z || 0; B.contact.scale.setScalar(1 + lifted / 90); B.contactM.opacity = 0.9 * Math.max(0, 1 - lifted / 22) * (p.o == null ? 1 : p.o);
+      B.inner.rotation.set(0, base * D2R, 0);
+      B.doorG.rotation.x = (p.door || 0) * D2R; B.carrier.rotation.x = (p.tip || 0) * D2R;
+      // (its way out of the door in the world's frame: up and toward you whatever the door's angle)
+      v3c.set(p.x || 0, p.lift || 0, p.z || 0).applyAxisAngle(XAX, -(p.tip || 0) * D2R);
+      B.cas.position.set(B.casRest.x + v3c.x, B.casRest.y + v3c.y, B.casRest.z + v3c.z);
+      B.player.rotation.set((p.tiltX || 0) * D2R, 0, (p.tiltZ || 0) * D2R);
       const o = p.o == null ? 1 : p.o;
       for (const list of [B.parts.shell, B.parts.A, B.parts.B, B.parts.inner]) for (const m of list) { const mm = m.material; if (mm && mm !== M.tint && mm !== M.refl && mm !== M.marks && !mm.isMeshBasicMaterial && !mm.userData.ownAlpha) { mm.transparent = o < 1; mm.opacity = o; } }
     }
@@ -655,23 +746,22 @@ async function main() {
       const inFlip = String(p.phase || '').startsWith('in:flip');
       const pk = h.packs || st.shown, angL = h.angL != null ? h.angL : st.angles.l, angR = h.angR != null ? h.angR : st.angles.r;
       const stepL = h.sl != null ? h.sl : st.angles.sl, stepR = h.sr != null ? h.sr : st.angles.sr;
-      const travel = Object.assign({}, st.travel, h.travel || {}), sign = h.sign || st.sign;
-      const moving = !!(p.x || p.z || p.lift || p.rot || p.lean || p.roll || p.tiltX || p.tiltZ || p.yaw || (p.o != null && p.o < 1));
+      const travel = Object.assign({}, st.travel, h.travel || {}), sign = h.sign || st.sign, vol = h.vol != null ? h.vol : st.vol;
+      const moving = !!(p.x || p.z || p.lift || p.rot || p.door || p.tip || p.tiltX || p.tiltZ || (p.o != null && p.o < 1));
       const tug = st.tug < 0.14 ? Math.sin(st.tug / 0.14 * Math.PI) * 4 * st.dir * -1 : 0;     // (the leader's tug: the hubs jerk back a little)
       const q = (v, k) => Math.round(v / k);
       const spin = h.spin != null ? h.spin : (st.mode === 'play' ? 1 : (st.mode === 'rew' || st.mode === 'ff' || st.mode === 'search') ? st.v : 0);
-      const s = { st, p, face, inFlip, pk, spin, angL: angL + tug, angR: angR + tug, stepL, stepR, travel, sign, moving, lab: TP.label(),
-        keysLive: TP.LAY.keys.some(k => travel[k] > 0.004) };
-      s.key = [q(s.angL, 0.5), q(s.angR, 0.5), q(pk.sup, 0.02), q(pk.take, 0.02), TP.LAY.keys.map(k => q(travel[k], 0.01)).join('.'), sign, face, +inFlip,
-        q(p.x, 0.05), q(p.z || 0, 0.05), q(p.lift, 0.05), q(p.rot, 0.05), q(p.lean, 0.02), q(p.roll, 0.02), q(p.tiltX, 0.01), q(p.tiltZ, 0.01), q(p.yaw, 0.05), q(p.o == null ? 1 : p.o, 0.01),
+      const s = { st, p, face, inFlip, pk, spin, angL: angL + tug, angR: angR + tug, stepL, stepR, travel, sign, vol, moving, lab: TP.label() };
+      s.key = [q(s.angL, 0.5), q(s.angR, 0.5), q(pk.sup, 0.02), q(pk.take, 0.02), LY.keys.map(k => q(travel[k], 0.01)).join('.'), sign, face, +inFlip, q(vol * 270, 0.5),
+        q(p.x, 0.05), q(p.z || 0, 0.05), q(p.lift, 0.05), q(p.rot, 0.05), q(p.door, 0.02), q(p.tip, 0.02), q(p.tiltX, 0.01), q(p.tiltZ, 0.01), q(p.o == null ? 1 : p.o, 0.01),
         q(Math.abs(stepL), 1), q(Math.abs(stepR), 1), s.lab.key].join();
       return s;
     }
     const o3 = new THREE.Object3D();
     function pose(s) {
-      // the reels: on face A the left hub is the supply; on face B (the cassette turned over) the other way round
+      // the reels: on face A the left hub is the supply; on face B (the tape turned round) the other way round
       const leftIsMinus = s.face !== 'B', sgn = s.face === 'B' ? -1 : 1;
-      const R0 = leftIsMinus ? [s.pk.sup, s.pk.take] : [s.pk.take, s.pk.sup], ang = leftIsMinus ? [s.angL, s.angR] : [s.angR, s.angL], stp = leftIsMinus ? [s.stepL, s.stepR] : [s.stepR, s.stepL];
+      const R0 = leftIsMinus ? [s.pk.sup, s.pk.take] : [s.pk.take, s.pk.sup], ang = leftIsMinus ? [s.angL, s.angR] : [s.angR, s.angL];
       HUBX.forEach((x, i) => {
         // (counter-clockwise seen from the label while the tape goes forward)
         o3.position.set(x, HUBY, 0); o3.rotation.set(0, 0, sgn * ang[i] * D2R); o3.updateMatrix(); B.hubs.setMatrixAt(i, o3.matrix);
@@ -684,12 +774,12 @@ async function main() {
       B.hubs.instanceMatrix.needsUpdate = true;
       const shs = M.sheet.userData.shader; if (shs) { shs.uniforms.uRL.value = R0[0]; shs.uniforms.uRR.value = R0[1]; }
       applyCas(s.p, s.face, s.inFlip);
-      B.keys.forEach(k => { k.position.z = k.userData.z0 - (s.travel[k.userData.k] || 0) * 2.4; });
+      B.keys.forEach(k => { k.position.y = -(s.travel[k.userData.k] || 0) * KY.travel; });
       const pg = s.sign === 'pause' ? B.pauseGeo : B.playGeo; if (B.keys[1].geometry !== pg) B.keys[1].geometry = pg;
+      B.wheel.rotation.z = -s.vol * 270 * D2R;
     }
     // (the packs' and the sheet's radii before their shaders exist: set as they compile)
     for (const m of [...M.pack, M.sheet]) { const was = m.onBeforeCompile; m.onBeforeCompile = sh => { was(sh); if (m.userData.r != null && sh.uniforms.uR) sh.uniforms.uR.value = m.userData.r; }; }
-    { const was = B.deskM.onBeforeCompile; B.deskM.onBeforeCompile = sh => { was(sh); if (B.deskM.userData.focus) sh.uniforms.uFocus.value = B.deskM.userData.focus; }; }
 
     /* the label: painted again only when the face or the tape changes */
     function labelCheck(lb) {
@@ -712,8 +802,7 @@ async function main() {
 
     let drawn = null, dirty = true, lastDraw = 0, lastFrameAt = 0, cont = 0, wasMoving = false, seenAt = performance.now(), resizedAt = 0, wasLive = false;
     const vis = { inView: true };
-    const seen = () => performance.now() - seenAt < 250;
-    /** One picture: A, then the window (and the key bar, if a key is down) live over it; or all of it live while the cassette moves. */
+    /** One picture: A, the window live over it, the keys and the wheel live along the top; or all of it live while the door or the tape moves. */
     function render(s) {
       R.setRenderTarget(null); R.setScissorTest(false);
       if (s.moving) {
@@ -725,28 +814,28 @@ async function main() {
       }
       bgM.uniforms.map.value = rtA.texture;
       if (!OPT.noRender) R.render(bgS, camera);
-      // the window: in a linear picture of its own (A's patch, the reels, then G over them), then shown as A is
+      // the window: in a linear picture of its own with 4× MSAA (A's patch, the reels and the well, then G over them), then shown as A is
       const [wx, wy, ww, wh] = rect.win;
       if (!OPT.noRender) {
         R.setRenderTarget(rtW); R.setScissorTest(true); R.setScissor(wx, wy, ww, wh);
         downM.uniforms.map.value = rtA.texture; R.render(downS, camera); R.clearDepth();
-        show({ inner: 1, bottom: 1 }); R.render(S, camera);
+        show({ inner: 1, bottom: 1, well: 1 }); R.render(S, camera);
         if (gValid) { oM.uniforms.map.value = rtG.texture; R.render(gS, camera); }
         R.setRenderTarget(null); R.setScissor(wx, wy, ww, wh);
         bgM.uniforms.map.value = rtW.texture; R.render(bgS, camera);
       }
       stats.passes.window = (stats.passes.window || 0) + 1;
-      let what = 'window';
-      if (s.keysLive || s.sign === 'pause') {
-        const [bx, by, bw, bh] = rect.bar;
-        R.setScissor(bx, by, bw, bh); R.clearDepth();
-        show({ bar: 1, keys: 1 });
+      // the keys, then the wheel (the body with each, for what it hides of them)
+      R.setScissorTest(true);
+      for (const [r, part] of [[rect.keys, 'keys'], [rect.wheel, 'wheel']]) {
+        R.setScissor(r[0], r[1], r[2], r[3]); R.clearDepth();
+        show({ body: 1, [part]: 1 });
         if (!OPT.noRender) R.render(S, camera);
-        stats.passes.keys = (stats.passes.keys || 0) + 1; what += '+keys';
       }
+      stats.passes.keys = (stats.passes.keys || 0) + 1;
       R.setScissorTest(false);
       show(ALL);
-      return what;
+      return 'window+keys';
     }
     let lastPass = '';
     function draw(s, now) {
@@ -833,11 +922,11 @@ async function main() {
     cv.addEventListener('webglcontextrestored', () => {
       if (stopped) return;
       lost = false; rtA = rtG = null;
-      try { S.environment = own.env = K.room(R, { panels: [[0.12, 2.6, 0xfff0dc, 9, -0.16, 2.72, -1.68, 0.42], [2.0, 1.6, 0xffe0b8, 1.6, -1.75, 2.6, -1.1, 0]] }); size(); bakeA(); dirty = true; draw(sample(performance.now()), performance.now()); box.classList.add('gy3d'); stats.css = null; }
+      try { S.environment = own.env = K.room(R, ROOM); size(); bakeA(); dirty = true; draw(sample(performance.now()), performance.now()); box.classList.add('gy3d'); stats.css = null; }
       catch (e) { off('restore failed'); }
     }, false);
 
-    /* the first picture, then the 3D deck in place of the 2D one */
+    /* the first picture, then the 3D player in place of the 2D one */
     draw(sample(performance.now()), performance.now());
     mark('first');
     box.classList.add('gy3d');
@@ -854,8 +943,8 @@ async function main() {
     };
     /** Where a point of the cassette or the desk lands (CSS px from the box's top left): mm in the world. */
     api.at = (x, y, z) => toCss(x, y, z);
-    api.state = () => ({ gValid, label: labKey, face: restFace, hubs: [reel.l, reel.r], draws: api.draws, size: [ss.x, ss.y], css: [cssW, cssH], pass: lastPass, scissor: rect, bar: stats.bar,
-      share: stats.scissor, fr: fr && { d: fr.d, off: fr.off, cas: fr.cas } });
+    api.state = () => ({ gValid, label: labKey, face: restFace, hubs: [reel.l, reel.r], draws: api.draws, size: [ss.x, ss.y], css: [cssW, cssH], pass: lastPass, scissor: rect,
+      share: stats.scissor, fr: fr && { d: fr.d, off: fr.off, offX: fr.offX } });
     api.pose = over => { held3d = over || null; dirty = true; draw(sample(performance.now()), performance.now()); return true; };
     api.bench = n => {
       const s = sample(performance.now()), px = new Uint8Array(4), ms = [];
