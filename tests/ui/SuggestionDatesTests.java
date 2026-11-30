@@ -226,4 +226,44 @@ public class SuggestionDatesTests {
         String brief = Proactive.briefInput(NOW, ZONE, "", "", chat, List.of(), List.of(), new JSONArray(), "");
         assertTrue(brief, brief.contains("[18일 전] 나: 다음 주 토요일(11/21(9일 전)) 진주 모임 장소 찾아 줘"));
     }
+
+    /**
+     * Today's list shown again later that day keeps a card for a plan months ahead (its date was read with the material when
+     * it was made): a 학회 발표 120 days on, read again on its own, went as this year's, gone. Its time today passing still
+     * takes a card off.
+     */
+    @Test public void todaysListKeepsAPlanMonthsAhead() throws Exception {
+        AppStore store = ((GyeotApp) org.robolectric.RuntimeEnvironment.getApplication()).store();
+        long now = System.currentTimeMillis(); ZoneId zone = ZoneId.systemDefault();
+        java.time.LocalDate talk = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(120);
+        String title = talk.getMonthValue() + "월 " + talk.getDayOfMonth() + "일 학회 발표 준비";
+        JSONArray today = new JSONArray().put(card(title, "발표 슬라이드 뼈대를 잡아요", "발표 준비 계획 세워 줘").json())
+            .put(card("새벽 회의 준비", "오늘 새벽 0시 1분 회의 자료를 챙겨요", "회의 자료 챙겨 줘").json());
+        store.settings.edit().putBoolean("proactive", true).putString("briefDay", Proactive.day(now, zone))
+            .putString("briefCards", today.toString()).putString("briefFeedback", "[]").commit();
+        List<Card> shown = Briefing.cards(store);
+        List<String> titles = new java.util.ArrayList<>(); for (Card c : shown) titles.add(c.title());
+        assertEquals("the plan ahead stays, today's 0:01 is gone", List.of(title), titles);
+    }
+
+    /**
+     * A memory whose date came in with a later change ("회사 송년회 준비 담당은 나" in May, 12월 5일 added five days ago) is dated
+     * from that change in the morning's facts and the note's material, so the party ahead is not read as last year's.
+     */
+    @Test public void memoryDatesFromWhenTheyCame() throws Exception {
+        AppStore store = ((GyeotApp) org.robolectric.RuntimeEnvironment.getApplication()).store();
+        ZoneId zone = ZoneId.systemDefault();
+        long now = System.currentTimeMillis(), day = 86_400_000L, written = now - 210 * day, added = now - 5 * day;
+        java.time.LocalDate party = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(5);
+        String first = "회사 송년회 준비 담당은 나", text = "회사 송년회 " + party.getMonthValue() + "월 " + party.getDayOfMonth() + "일, 준비 담당은 나";
+        String id = store.changeMemory(list -> dev.jun.gyeot.core.Memory.add(list, dev.jun.gyeot.core.Memory.ABOUT, first, null, written)).optString("id");
+        assertTrue(store.changeMemory(list -> dev.jun.gyeot.core.Memory.edit(list, id, text, added)));
+        boolean dated = false;
+        for (Said fact : Briefing.facts(store)) if (fact.text().equals(text)) { assertEquals("the fact is dated when its date came in", added, fact.at()); dated = true; }
+        assertTrue(dated);
+        String line = null; for (String m : Briefing.memories(store)) if (m.contains("회사 송년회")) line = Proactive.dated(m, now, zone);
+        assertTrue(line, line != null && line.contains("일(5일 뒤)"));
+        assertFalse(Proactive.stale(card("송년회 장소 예약", "회사 송년회 장소를 미리 잡아요", "송년회 장소 찾아 줘"), now, zone, Briefing.facts(store)));
+    }
 }
+

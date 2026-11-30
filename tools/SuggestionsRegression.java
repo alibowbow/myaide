@@ -21,7 +21,9 @@ import org.json.JSONObject;
  * from its last update. From the other review of the same fix (merged): a date's year from when it was said and never months
  * ahead for the note or a card, the 모임 named by one word, a later plan's date (예약한 날), a weekly 모임 and the next one
  * keeping a plan on, a range across a month's end, "이미 끝났어" not bringing it up again, and the material's marks counted in
- * its limit. Run by tools/build.py.
+ * its limit. After review of the merge: a memory's date read from when it came into it, a plan saved months ahead still
+ * ahead, one date read alike in a card, the note and the chat (and the note keeping the year the material gave it), another
+ * 모임 in the same place kept, and no stray (5일 뒤) kept in the note. Run by tools/build.py.
  */
 final class SuggestionsRegression {
     private static int checked;
@@ -57,6 +59,11 @@ final class SuggestionsRegression {
         rangesAcrossMonths();
         sayingItIsOver();
         marksNotKept();
+        memoryDatesFromWhenTheyCame();
+        plansSavedMonthsAhead();
+        oneDateReadAlike();
+        anotherMeetingInTheSamePlace();
+        strayMarksNotKept();
         System.out.println("SuggestionsRegression: " + checked + " checks passed");
     }
 
@@ -318,5 +325,104 @@ final class SuggestionsRegression {
         check(brief.contains("12/10(10일 뒤) FOMC") && brief.contains("진주 통치모임(11/14~15(15일 전))"), "brief dated:\n" + brief.substring(0, 400));
         String profile = Proactive.profileInput(NOW, SEOUL, NOTE, false, "", List.of(), chat.toString(), List.of(), List.of());
         check(profile.length() <= Proactive.MATERIAL_LIMIT, "profile " + profile.length());
+    }
+
+    /**
+     * A memory's dates are read from when they came into it: an update that brought 12월 5일 into "회사 송년회 준비 담당은 나"
+     * written in May read the party as last December's (360일 전) and dropped its card; one that kept 다음 주 토요일 stays.
+     */
+    static void memoryDatesFromWhenTheyCame() {
+        long may = at(5, 1, 9, 0), added = at(11, 25, 9, 0), twelfth = at(11, 12, 20, 0);
+        JSONArray list = new JSONArray();
+        JSONObject party = Memory.add(list, Memory.ABOUT, "회사 송년회 준비 담당은 나", null, may);
+        check(Memory.edit(list, party.optString("id"), "회사 송년회 12월 5일, 준비 담당은 나", added), "edited");
+        same(added, Memory.toldAt(party), "the date came in on the 25th");
+        String line = Proactive.dated(Proactive.remembered(party.optString("text"), Memory.toldAt(party), NOW, SEOUL), NOW, SEOUL);
+        check(line.contains("12월 5일(5일 뒤)"), "the material: " + line);
+        Card book = card("송년회 장소 예약", "회사 송년회 장소를 미리 잡아요", "송년회 장소 찾아 줘");
+        check(!Proactive.stale(book, NOW, SEOUL, List.of(new Said(party.optString("text"), Memory.toldAt(party), false))), "the party five days on is kept");
+        // Changed the same date again in other words: when stays.
+        check(Memory.edit(list, party.optString("id"), "회사 송년회 12/5, 준비 담당은 나와 민수", at(11, 28, 9, 0)), "edited again");
+        same(added, Memory.toldAt(party), "12/5 is the 12월 5일 already there");
+        // A date added beside a 다음 주 토요일 kept: the 다음 주 토요일 still counts from the 12th.
+        JSONArray other = new JSONArray();
+        JSONObject meeting = Memory.add(other, Memory.ABOUT, "다음 주 토요일 진주 통치모임", null, twelfth);
+        check(Memory.edit(other, meeting.optString("id"), "다음 주 토요일 진주 통치모임, 12/13 송년회도", added), "edited");
+        same(twelfth, Memory.toldAt(meeting), "다음 주 토요일 kept: said on the 12th");
+        // Kept before toldAt was: a date from its last change (where it may have come in), 다음 주 … from when it was written.
+        same(added, Memory.toldAt(Jsons.obj("text", "회사 송년회 12월 5일, 준비 담당은 나", "createdAt", may, "updatedAt", added)), "an older note with a date");
+        same(may, Memory.toldAt(Jsons.obj("text", "다음 주 토요일 진주 통치모임, 회비 3만 원", "createdAt", may, "updatedAt", added)), "an older note with 다음 주");
+    }
+
+    /**
+     * A plan saved months ahead is still ahead: "12월 5일 사촌 결혼식" saved in May read as the year nearest May, last December
+     * (360일 전), and the wedding five days on was dropped. What happened (재밌었어, 사진 정리) is read as before, the year nearest.
+     */
+    static void plansSavedMonthsAhead() {
+        long may = at(5, 20, 9, 0);
+        same("[194일 전] 12월 5일(5일 뒤) 사촌 결혼식", Proactive.dated(Proactive.remembered("12월 5일 사촌 결혼식", may, NOW, SEOUL), NOW, SEOUL), "saved in May");
+        check(!Proactive.stale(card("사촌 결혼식 준비", "축의금과 옷을 챙겨요", "결혼식 준비물 알려 줘"), NOW, SEOUL, List.of(new Said("12월 5일 사촌 결혼식", may, false))), "the wedding five days on is kept");
+        same("[어제] 나: 3월 14일(104일 뒤) 학회 발표 준비해야 해", Proactive.dated("[어제] 나: 3월 14일 학회 발표 준비해야 해", NOW, SEOUL), "a plan said yesterday");
+        // What happened is read as before, the year nearest the day said: not pushed a year ahead with the plans.
+        same("[어제] 나: 7월 3일(150일 전) 워크숍 재밌었어", Proactive.dated("[어제] 나: 7월 3일 워크숍 재밌었어", NOW, SEOUL), "the past said yesterday");
+        same("[어제] 나: 7월 3일(150일 전) 워크숍 사진 정리해 줘", Proactive.dated("[어제] 나: 7월 3일 워크숍 사진 정리해 줘", NOW, SEOUL), "a follow-up said yesterday");
+        same("[어제] 나: 3월 14일(104일 뒤) 학회 발표가 잡혔어", Proactive.dated("[어제] 나: 3월 14일 학회 발표가 잡혔어", NOW, SEOUL), "the past of getting a day ahead");
+        same("[10일 전] 나: 12/5(5일 뒤) 결혼식 청첩장 받았어", Proactive.dated("[10일 전] 나: 12/5 결혼식 청첩장 받았어", NOW, SEOUL), "the past of what is ahead");
+    }
+
+    /**
+     * One date is read alike in the chat, the card and the note: the chat said yesterday's "학회 발표가 3월 14일" was 104일 뒤,
+     * but the card made from it and the note read it as this March's (261일 전) and went. The note keeps the year the material
+     * gave it (2027/3/14), so it holds once the chat line is gone; and today's list shown again later keeps the card.
+     */
+    static void oneDateReadAlike() {
+        long yesterday = at(11, 29, 20, 0);
+        String said = "내 학회 발표가 3월 14일이야, 준비 계획 세워 줘";
+        List<Said> chat = List.of(new Said(NOTE, 0, false), new Said(said, yesterday, true));
+        Card talk = card("3월 14일 학회 발표 준비", "발표 슬라이드 뼈대를 잡아요", "발표 준비 계획 세워 줘");
+        check(!Proactive.stale(talk, NOW, SEOUL, chat), "the card's 3월 14일 is the chat's");
+        check(!Proactive.stale(card("4월 3일 일본 여행 항공권 예약", "항공권 값을 알아봐요", "항공권 찾아 줘"), NOW, SEOUL, List.of(new Said("4월 3일에 일본 여행 가", yesterday, true))), "4월 3일 is the chat's");
+        check(Proactive.stale(card("3월 14일 결혼식 준비", "", ""), NOW, SEOUL, List.of(new Said(NOTE, 0, false))), "nothing dates it: this March, as before");
+        String brief = Proactive.briefInput(NOW, SEOUL, "## 진행 중인 일\n- 학회 발표(3/14) 준비", "", "[어제] 나: " + said, List.of(), List.of(), new JSONArray(), "");
+        check(brief.contains("학회 발표(3/14(104일 뒤)) 준비") && brief.contains("3월 14일(104일 뒤)이야"), "the morning's material, alike:\n" + brief);
+        String input = Proactive.profileInput(NOW, SEOUL, "", false, "", List.of(), "[어제] 나: " + said, List.of(), List.of());
+        check(input.contains("3월 14일(104일 뒤)"), "the note's material:\n" + input);
+        String kept = Proactive.profile("## 진행 중인 일\n- 학회 발표(3/14) 준비\n- 진주 통치모임(11/14~15) 정산", input, NOW, SEOUL);
+        same("## 진행 중인 일\n- 학회 발표(2027/3/14) 준비\n- 진주 통치모임(11/14~15) 정산", kept, "the note keeps the year the material gave it, and only that");
+        check(Proactive.dated(kept, NOW, SEOUL).contains("2027/3/14(104일 뒤)"), Proactive.dated(kept, NOW, SEOUL));
+        check(!Proactive.stale(card("학회 발표 슬라이드", "발표 슬라이드를 다듬어요", "슬라이드 봐 줘"), NOW, SEOUL, List.of(new Said(kept, 0, false))), "the note alone, the chat gone");
+        String again = Proactive.profileInput(NOW, SEOUL, kept, false, "", List.of(), "", List.of(), List.of());
+        same("- 학회 발표(2027/3/14) 슬라이드", Proactive.profile("- 학회 발표(3/14) 슬라이드", again, NOW, SEOUL), "the model left the year out: the note before it had it");
+        same("- 학회 발표(2027년 3월 14일) 준비", Proactive.profile("- 학회 발표(3월 14일) 준비", input, NOW, SEOUL), "written as the note writes it");
+        same("- 학회 발표(3/14) 준비", Proactive.profile("- 학회 발표(3/14) 준비", Proactive.profileInput(NOW, SEOUL, "", false, "", List.of(), "", List.of(), List.of()), NOW, SEOUL), "nothing dated it: as written");
+        // Today's list shown again later that day: only a time today gone takes a card off, not its own dates read anew.
+        check(!Proactive.passed(talk, NOW, SEOUL), "the talk card shown again");
+        Card ready = card("진주 모임 준비", "오늘 오후 3시 모임 전에 장소를 다시 확인해요", "모임 장소 확인해 줘");
+        check(!Proactive.passed(ready, at(11, 30, 14, 0), SEOUL) && Proactive.passed(ready, at(11, 30, 16, 0), SEOUL), "today's 3 pm");
+        check(!Proactive.passed(card("회의 내용 정리", "오후 3시 회의 내용을 정리해요", "회의록 정리해 줘"), at(11, 30, 16, 0), SEOUL), "a follow-up of it");
+    }
+
+    /**
+     * Another 모임 in the same place is another 모임: the note's 진주 통치모임 two weeks gone took the 진주 동창 모임 and the 진주
+     * 독서 모임 cards with it (진주 and 모임 were its two words), and the user's 동창 모임 yesterday kept the 통치모임 on.
+     */
+    static void anotherMeetingInTheSamePlace() {
+        List<Said> note = List.of(new Said(NOTE, 0, false));
+        List<Said> asked = List.of(new Said(NOTE, 0, false), new Said("진주 동창 모임 장소 좀 찾아 줘", at(11, 27, 20, 0), true));
+        check(!Proactive.stale(card("진주 동창 모임 장소 고르기", "지난번에 찾던 동창 모임 장소를 골라요", "동창 모임 장소 골라 줘"), NOW, SEOUL, asked), "진주 동창 모임");
+        check(!Proactive.stale(card("진주 독서 모임 책 고르기", "다음 책을 골라요", "책 추천해 줘"), NOW, SEOUL, note), "진주 독서 모임");
+        check(!Proactive.stale(card("진주 동창모임 회비", "동창모임 회비를 걷어요", "회비 걷어 줘"), NOW, SEOUL, note), "진주 동창모임");
+        Card settle = card("진주 통치모임 정산", "모임 비용 정산을 어떻게 할지 정해 볼까요?", "통치모임 정산 도와줘");
+        check(Proactive.stale(settle, NOW, SEOUL, List.of(new Said(NOTE, 0, false), new Said("진주 동창 모임 장소 좀 찾아 줘", at(11, 29, 20, 0), true))), "the user's 동창 모임 yesterday is not the 통치모임");
+        check(Proactive.stale(card("지난 진주 모임 정산", "지난 모임 회비를 나눠요", "정산 도와줘"), NOW, SEOUL, note), "지난 모임 is the 통치모임");
+        check(Proactive.stale(card("통치 모임 사진 정리", "진주 모임 사진을 모아요", "사진 정리해 줘"), NOW, SEOUL, note), "통치 모임");
+        check(Proactive.stale(card("진주 모임 회비 정산", "지난번 모임 회비를 나눠요", "정산 도와줘"), NOW, SEOUL, note), "지난번 모임 is the 통치모임");
+        check(!Proactive.stale(card("진주 이웃 모임 장소", "이웃 모임 장소를 정해요", "장소 찾아 줘"), NOW, SEOUL, note), "진주 이웃 모임 is another");
+    }
+
+    /** No distance stays in the note, after a date or not (회사 송년회(5일 뒤) stood frozen every morning); a bracket of the user's own does. */
+    static void strayMarksNotKept() {
+        same("- 회사 송년회 장소 예약\n- 진주 통치모임 정산", Proactive.profile("- 회사 송년회(5일 뒤) 장소 예약\n- 진주 통치모임(15일 전) 정산"), "stray distances");
+        same("점심(오늘) 메뉴, 다음 주 토요일(11/21) 모임", Proactive.profile("점심(오늘) 메뉴, 다음 주 토요일(11/21(9일 전)) 모임"), "the user's own, and the day 다음 주 meant");
     }
 }

@@ -95,20 +95,24 @@ public final class Proactive {
     /** The note's material in one input, each part cut so the whole stays within MATERIAL_LIMIT. */
     public static String profileInput(long now, ZoneId zone, String current, boolean edited, String persona, List<String> memories, String chat, List<String> works, List<String> records) {
         ZonedDateTime at = Instant.ofEpochMilli(now).atZone(zone);
-        // Each part dated (11/14(16일 전)) before it is cut, so the marks are counted in MATERIAL_LIMIT.
+        // Each part dated (11/14(16일 전)) before it is cut, so the marks are counted in MATERIAL_LIMIT, and all alike: the note's
+        // 3/14 as the chat's line said yesterday reads it (hints).
+        LocalDate today = at.toLocalDate();
+        java.util.Map<Integer, LocalDate> hints = hints(String.join("\n", blank(current) ? "" : current, blank(persona) ? "" : persona, join(memories), join(works), join(records), blank(chat) ? "" : chat), today);
         StringBuilder out = new StringBuilder("지금: ").append(at.toLocalDate()).append(' ').append(at.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.KOREAN)).append("\n\n");
-        out.append("현재 노트").append(edited ? " (사용자가 직접 고친 부분이 있어요)" : "").append(":\n").append(blank(current) ? "(아직 없어요)" : cut(dated(current, now, zone), PROFILE_LIMIT));
-        if (!blank(persona)) out.append("\n\n사용자가 직접 쓴 ‘나에 대해’:\n").append(cut(dated(persona, now, zone), 1_000));
-        out.append("\n\n기억한 것:\n").append(lines(dated(memories, now, zone), 3_500));
-        out.append("\n\n최근 작업창:\n").append(lines(dated(works, now, zone), 1_500));
-        out.append("\n\n최근 기록(음성 대화·녹음):\n").append(lines(dated(records, now, zone), 1_200));
-        out.append("\n\n최근 메인 대화:\n").append(blank(chat) ? "(없어요)" : tail(dated(chat, now, zone), MATERIAL_LIMIT - out.length() - 200));
+        out.append("현재 노트").append(edited ? " (사용자가 직접 고친 부분이 있어요)" : "").append(":\n").append(blank(current) ? "(아직 없어요)" : cut(dated(current, today, hints), PROFILE_LIMIT));
+        if (!blank(persona)) out.append("\n\n사용자가 직접 쓴 ‘나에 대해’:\n").append(cut(dated(persona, today, hints), 1_000));
+        out.append("\n\n기억한 것:\n").append(lines(dated(memories, today, hints), 3_500));
+        out.append("\n\n최근 작업창:\n").append(lines(dated(works, today, hints), 1_500));
+        out.append("\n\n최근 기록(음성 대화·녹음):\n").append(lines(dated(records, today, hints), 1_200));
+        out.append("\n\n최근 메인 대화:\n").append(blank(chat) ? "(없어요)" : tail(dated(chat, today, hints), MATERIAL_LIMIT - out.length() - 200));
         return out.toString();
     }
-    /** Each item dated. */
-    private static List<String> dated(List<String> items, long now, ZoneId zone) {
-        List<String> out = new ArrayList<>(); if (items != null) for (String item : items) out.add(dated(item, now, zone)); return out;
+    /** Each item dated, read alike (hints). */
+    private static List<String> dated(List<String> items, LocalDate today, java.util.Map<Integer, LocalDate> hints) {
+        List<String> out = new ArrayList<>(); if (items != null) for (String item : items) out.add(dated(item, today, hints)); return out;
     }
+    private static String join(List<String> items) { return items == null ? "" : String.join("\n", items.stream().map(i -> i == null ? "" : i).toList()); }
     /** The most characters of yesterday's 하루 기록 (core/DayLog.digest) in the morning's material. */
     public static final int DAY_LIMIT = 900;
     /** The morning's material in one input. */
@@ -120,14 +124,16 @@ public final class Proactive {
         ZonedDateTime at = Instant.ofEpochMilli(now).atZone(zone);
         StringBuilder out = new StringBuilder("지금: ").append(at.toLocalDate()).append(' ').append(at.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.KOREAN))
             .append(' ').append(String.format(Locale.ROOT, "%02d:%02d", at.getHour(), at.getMinute()));
-        // Each part dated before it is cut, as in profileInput.
-        out.append("\n\n사용자에 대한 노트:\n").append(blank(profile) ? "(아직 없어요)" : cut(dated(profile, now, zone), PROFILE_LIMIT));
-        out.append("\n\n오늘 일정:\n").append(blank(schedule) ? "(없거나 캘린더를 쓰지 않아요)" : cut(dated(schedule, now, zone), 2_000));
-        out.append("\n\n전에 드린 제안에 대한 반응:\n").append(dated(feedback(feedback), now, zone));
-        out.append("\n\n최근 작업창 (id · 제목 · 마지막 요청):\n").append(lines(dated(works, now, zone), 2_500));
-        out.append("\n\n최근 기록:\n").append(lines(dated(records, now, zone), 1_200));
-        if (!blank(yesterday)) out.append("\n\n어제 하루 (휴대폰의 하루 기록):\n").append(cut(dated(yesterday, now, zone), DAY_LIMIT));
-        out.append("\n\n최근 메인 대화:\n").append(blank(chat) ? "(없어요)" : tail(dated(chat, now, zone), MATERIAL_LIMIT - out.length() - 200));
+        // Each part dated before it is cut, and all alike, as in profileInput.
+        LocalDate today = at.toLocalDate(); String reactions = feedback(feedback);
+        java.util.Map<Integer, LocalDate> hints = hints(String.join("\n", blank(profile) ? "" : profile, blank(schedule) ? "" : schedule, reactions, join(works), join(records), blank(yesterday) ? "" : yesterday, blank(chat) ? "" : chat), today);
+        out.append("\n\n사용자에 대한 노트:\n").append(blank(profile) ? "(아직 없어요)" : cut(dated(profile, today, hints), PROFILE_LIMIT));
+        out.append("\n\n오늘 일정:\n").append(blank(schedule) ? "(없거나 캘린더를 쓰지 않아요)" : cut(dated(schedule, today, hints), 2_000));
+        out.append("\n\n전에 드린 제안에 대한 반응:\n").append(dated(reactions, today, hints));
+        out.append("\n\n최근 작업창 (id · 제목 · 마지막 요청):\n").append(lines(dated(works, today, hints), 2_500));
+        out.append("\n\n최근 기록:\n").append(lines(dated(records, today, hints), 1_200));
+        if (!blank(yesterday)) out.append("\n\n어제 하루 (휴대폰의 하루 기록):\n").append(cut(dated(yesterday, today, hints), DAY_LIMIT));
+        out.append("\n\n최근 메인 대화:\n").append(blank(chat) ? "(없어요)" : tail(dated(chat, today, hints), MATERIAL_LIMIT - out.length() - 200));
         return out.toString();
     }
     /** The note as kept: the answer's text, fences and a heading line before it and the material's date marks left out, cut to the limit. */
@@ -136,8 +142,31 @@ public final class Proactive {
         if (text.startsWith("```")) { int first = text.indexOf('\n'); text = first < 0 ? "" : text.substring(first + 1); int end = text.lastIndexOf("```"); if (end >= 0) text = text.substring(0, end); }
         // The distances the material showed (11/14(15일 전), [16일 전]) are true only that day: the note keeps the plain dates, and
         // the material adds fresh ones each time (copied into the note, they piled up: 11/14~15(16일 전)(15일 전), froze: 12/5(5일
-        // 뒤) a week later, and went to the other AIs as they were). A bracket of the user's own (점심(오늘)) is not a distance.
-        text = STAMP.matcher(undated(text)).replaceAll("").strip();
+        // 뒤) a week later, and went to the other AIs as they were). One the model put after a name (회사 송년회(5일 뒤)) has no
+        // date left to date again, so it goes too. A bracket of the user's own (점심(오늘)) is not a distance.
+        text = STRAY.matcher(STAMP.matcher(undated(text)).replaceAll("")).replaceAll("").strip();
+        return text.length() <= PROFILE_LIMIT ? text : text.substring(0, PROFILE_LIMIT).strip();
+    }
+    /**
+     * The note as kept (profile) from the material it was made from: a date the material read in another year than the note
+     * read on its own would (3/14, 104일 뒤 from the chat's "학회 발표가 3월 14일이야" said yesterday, but this March's alone)
+     * keeps that year (2027/3/14), so it still holds once that chat line is gone. Other dates stay as written.
+     */
+    public static String profile(String answer, String material, long now, ZoneId zone) {
+        String text = profile(answer);
+        LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        java.util.Map<Integer, LocalDate> hints = hints(material, today);
+        if (hints.isEmpty()) return text;
+        List<Found> alone = found(text, today, false, NO_HINTS), read = found(text, today, false, hints);
+        StringBuilder out = new StringBuilder(); int last = 0;
+        for (int i = 0; i < alone.size() && i < read.size(); i++) {
+            Found f = alone.get(i); int year = read.get(i).first().getYear();
+            if (f.written() || f.first().getYear() == year) continue;
+            String date = text.substring(f.start(), f.end());
+            out.append(text, last, f.start()).append(year).append(date.contains("월") ? "년 " : date.contains("-") ? "-" : "/");
+            last = f.start();
+        }
+        text = out.append(text.substring(last)).toString();
         return text.length() <= PROFILE_LIMIT ? text : text.substring(0, PROFILE_LIMIT).strip();
     }
     /** A date (11월 14일, 11-14, 11/14) and a range after it to a day (~15) or a date (~12/2, ~12월 2일). */
@@ -160,12 +189,15 @@ public final class Proactive {
      * a fresh one instead of a second.
      */
     private static final java.util.regex.Pattern DISTANCE = java.util.regex.Pattern.compile("\\s*\\((?:오늘|어제|내일|모레|\\d+일\\s*(?:전|뒤))\\)"),
-        STAMP = java.util.regex.Pattern.compile("\\[(?:오늘|어제|내일|\\d+일\\s*(?:전|뒤))\\]\\s*");
+        STAMP = java.util.regex.Pattern.compile("\\[(?:오늘|어제|내일|\\d+일\\s*(?:전|뒤))\\]\\s*"),
+        STRAY = java.util.regex.Pattern.compile("\\s*\\(\\d+일\\s*(?:전|뒤)\\)");
     /**
      * A date whose day is not known (the note, a card) is never read as further ahead than this many months: in late November
-     * this spring's 3월 14일 결혼식 was read as next March (104일 뒤), and the model was told it was still ahead.
+     * this spring's 3월 14일 결혼식 was read as next March (104일 뒤), and the model was told it was still ahead. A date said on
+     * a known day as a plan is never read as further back than BEHIND_MONTHS: "12월 5일 사촌 결혼식" saved in May was read as
+     * the year nearest May, last December (360일 전), and the wedding five days on was dropped.
      */
-    private static final int AHEAD_MONTHS = 3;
+    private static final int AHEAD_MONTHS = 3, BEHIND_MONTHS = 3;
     private static final java.util.regex.Pattern AFTER = java.util.regex.Pattern.compile("후기|정리|돌아보|회고|사진|정산|감사|리뷰");
     /** Something in the material: its text, when it was said or written (0: not known, as the note's lines), and whether it is the user's own doing (what they said or asked, their schedule, what came in to them) rather than a fact kept about them. */
     public record Said(String text, long at, boolean user) {}
@@ -185,22 +217,27 @@ public final class Proactive {
     /** Words about time or the asking, too common to tell two things apart. */
     private static final java.util.Set<String> TIMELY = java.util.Set.of("일정", "예정", "지난", "다음", "이번", "담주", "주말", "내일", "모레", "어제", "그날", "당일", "최종", "체크", "검토", "어떻게", "할지", "있어", "있음", "있다", "있는", "했어", "했다", "해야", "하는", "해요", "좋겠어요", "기록된", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일");
 
-    /** A date found in a text: where it is, and the last day it means (a range's end). */
-    private record Found(int start, int end, LocalDate day) {}
+    /** A date found in a text: where it is, its first and last day (a range's start and end), and whether its year is written with it (2027/3/14). */
+    private record Found(int start, int end, LocalDate first, LocalDate day, boolean written) {}
+    /** No dates of the material to read a text's dates alike (see hints). */
+    private static final java.util.Map<Integer, LocalDate> NO_HINTS = java.util.Map.of();
     /**
      * The dates in a text and the days they mean, read from ref, the day it was said (known), or today (not known: the note, a
-     * card). A year written with it (2025-12-05), or 내년, 작년, 올해 before it, say its year, and 지난 or 다녀옴 put it on or before ref. Otherwise a date said on a
-     * known day is the one nearest that day (12월 5일 said in August is this December, 1월 5일 said last December last
-     * January), and one whose day is not known the latest no more than AHEAD_MONTHS after today (1월 5일 in late December is
-     * next year's; 3월 14일 in late November this year's).
+     * card). A year written with it (2025-12-05), or 내년, 작년, 올해 before it, say its year, and 지난 or 다녀옴 put it on or
+     * before ref. Otherwise a date said on a known day as what happened (재밌었어, 사진 정리) is the one nearest that day, and
+     * any other the first from BEHIND_MONTHS before it (12월 5일 saved in May or August is this December, 1월 5일 said last
+     * December last January); one whose day is not known is read as the material's dated lines read the same month and day
+     * (hints: the chat's "학회 발표가 3월 14일이야" said yesterday makes a card's and the note's 3월 14일 next March's), else
+     * the latest no more than AHEAD_MONTHS after today (1월 5일 in late December is next year's; 3월 14일 in late November
+     * this year's).
      */
-    private static List<Found> found(String text, LocalDate ref, boolean known) {
+    private static List<Found> found(String text, LocalDate ref, boolean known, java.util.Map<Integer, LocalDate> hints) {
         List<Found> out = new ArrayList<>(); String value = text == null ? "" : text;
         java.util.regex.Matcher m = DATE.matcher(value);
         while (m.find()) {
             String before = clauseBefore(value, m.start()), after = clauseAfter(value, m.end());
             int month = Integer.parseInt(m.group(1));
-            LocalDate start = resolve(month, Integer.parseInt(m.group(2)), ref, known, before, after);
+            LocalDate start = resolve(month, Integer.parseInt(m.group(2)), ref, known, before, after, hints);
             if (start == null) continue;
             LocalDate last = start;
             if (m.group(4) != null) {
@@ -211,7 +248,7 @@ public final class Proactive {
                     if (last.isBefore(start)) last = m.group(3) != null ? on(start.getYear() + 1, endMonth, endDay) : on(start.plusMonths(1).getYear(), start.plusMonths(1).getMonthValue(), endDay);
                 }
             }
-            out.add(new Found(m.start(), m.end(), last));
+            out.add(new Found(m.start(), m.end(), start, last, WRITTEN_YEAR.matcher(before).find()));
         }
         return out;
     }
@@ -219,29 +256,72 @@ public final class Proactive {
     private static String clauseAfter(String text, int at) { int to = at; while (to < text.length() && CLAUSE.indexOf(text.charAt(to)) < 0) to++; return text.substring(at, to); }
     private static LocalDate on(int year, int month, int day) { return LocalDate.of(year, month, Math.min(day, java.time.YearMonth.of(year, month).lengthOfMonth())); }
     /** The day a month and day said on ref mean (see found); null when it is not a day. */
-    private static LocalDate resolve(int month, int day, LocalDate ref, boolean known, String before, String after) {
+    private static LocalDate resolve(int month, int day, LocalDate ref, boolean known, String before, String after, java.util.Map<Integer, LocalDate> hints) {
         if (month < 1 || month > 12 || day < 1 || day > 31) return null;
         java.util.regex.Matcher written = WRITTEN_YEAR.matcher(before);
         if (written.find()) return on(Integer.parseInt(written.group(1)), month, day);
         java.util.regex.Matcher y = YEAR.matcher(before); String year = null;
         while (y.find()) year = y.group().replaceAll("\\s+", "");
         if (year != null) return on(ref.getYear() + (year.equals("내년") || year.equals("다음해") ? 1 : year.equals("작년") || year.equals("지난해") ? -1 : 0), month, day);
-        boolean gone = GONE_BEFORE.matcher(before).find() || GONE_AFTER.matcher(after).find();
-        LocalDate best = null;
-        for (int y2 = ref.getYear() - 1; y2 <= ref.getYear() + 1; y2++) {
-            LocalDate date = on(y2, month, day);
-            if (gone || !known) {
-                if (date.isAfter(gone ? ref : ref.plusMonths(AHEAD_MONTHS))) continue;
-                if (best == null || date.isAfter(best)) best = date;
-            } else if (best == null || Math.abs(date.toEpochDay() - ref.toEpochDay()) < Math.abs(best.toEpochDay() - ref.toEpochDay())) best = date;
+        if (GONE_BEFORE.matcher(before).find() || GONE_AFTER.matcher(after).find()) return lastBy(month, day, ref);
+        if (!known) {
+            LocalDate hint = hints.get(month * 100 + day);
+            return hint != null ? on(hint.getYear(), month, day) : lastBy(month, day, ref.plusMonths(AHEAD_MONTHS));
         }
-        return best;
+        String clause = before + " " + after;
+        if (!PLANNED.matcher(clause).find() && (pastTense(clause) || FOLLOW.matcher(clause).find())) {
+            LocalDate best = null;
+            for (int y2 = ref.getYear() - 1; y2 <= ref.getYear() + 1; y2++) {
+                LocalDate date = on(y2, month, day);
+                if (best == null || Math.abs(date.toEpochDay() - ref.toEpochDay()) < Math.abs(best.toEpochDay() - ref.toEpochDay())) best = date;
+            }
+            return best;
+        }
+        LocalDate from = ref.minusMonths(BEHIND_MONTHS);
+        for (int y2 = from.getYear(); ; y2++) { LocalDate date = on(y2, month, day); if (!date.isBefore(from)) return date; }
+    }
+    /** The latest day with this month and day on or before a day. */
+    private static LocalDate lastBy(int month, int day, LocalDate by) {
+        for (int y2 = by.getYear(); ; y2--) { LocalDate date = on(y2, month, day); if (!date.isAfter(by)) return date; }
     }
     /** The latest day a text names (11월 14일, 11-14~15, 11/14), read from ref (see found); null when none. */
-    static LocalDate latest(String text, LocalDate ref, boolean known) {
+    static LocalDate latest(String text, LocalDate ref, boolean known) { return latest(text, ref, known, NO_HINTS); }
+    private static LocalDate latest(String text, LocalDate ref, boolean known, java.util.Map<Integer, LocalDate> hints) {
         LocalDate latest = null;
-        for (Found f : found(text, ref, known)) if (latest == null || f.day().isAfter(latest)) latest = f.day();
+        for (Found f : found(text, ref, known, hints)) if (latest == null || f.day().isAfter(latest)) latest = f.day();
         return latest;
+    }
+    /**
+     * How the material's lines that say when they were said (a chat line, a work room, a record, a memory) read each month and
+     * day, and every date written with its year anywhere (the note's 2027/3/14), keyed month × 100 + day: a text whose day is
+     * not known (a card, the note) reads the same date the same way. The chat's "[어제] 나: 학회 발표가 3월 14일이야" was 104일
+     * 뒤 while the card made from it ("3월 14일 학회 발표 준비") and the note's 3/14 read as this March's, and both went.
+     * Where two lines differ, the later day: it keeps a plan.
+     */
+    static java.util.Map<Integer, LocalDate> hints(List<Said> material, LocalDate today, ZoneId zone) {
+        java.util.Map<Integer, LocalDate> out = new java.util.HashMap<>();
+        if (material != null) for (Said said : material) {
+            if (said == null) continue;
+            boolean known = said.at() > 0;
+            LocalDate ref = known ? Instant.ofEpochMilli(said.at()).atZone(zone).toLocalDate() : today;
+            if (ref.isAfter(today)) ref = today;
+            for (Found f : found(said.text(), ref, known, NO_HINTS)) if (known || f.written()) hint(out, f.first());
+        }
+        return out;
+    }
+    /** The same from a text's own lines (a morning's or a note's material): those led by when they were said ([어제] 나: …). */
+    static java.util.Map<Integer, LocalDate> hints(String text, LocalDate today) {
+        java.util.Map<Integer, LocalDate> out = new java.util.HashMap<>();
+        for (String line : (text == null ? "" : text).split("\n")) {
+            java.util.regex.Matcher lead = LEAD.matcher(line); boolean known = lead.find();
+            for (Found f : found(line, known ? leadDay(lead, today) : today, known, NO_HINTS)) if (known || f.written()) hint(out, f.first());
+        }
+        return out;
+    }
+    private static void hint(java.util.Map<Integer, LocalDate> hints, LocalDate day) { hints.merge(day.getMonthValue() * 100 + day.getDayOfMonth(), day, (a, b) -> a.isAfter(b) ? a : b); }
+    /** The day a line's lead ([16일 전], [어제], [오늘]) says it was said. */
+    private static LocalDate leadDay(java.util.regex.Matcher lead, LocalDate today) {
+        return lead.group(2) != null ? today.minusDays(Long.parseLong(lead.group(2))) : "어제".equals(lead.group(1)) ? today.minusDays(1) : today;
     }
     /** Where the distances right after a date end (11/14~15(16일 전)(15일 전): all of them), from `at`, the date's end. */
     private static int pastDistances(String text, int at) {
@@ -397,17 +477,30 @@ public final class Proactive {
         return false;
     }
     /**
-     * A text rewritten (a memory updated) says a relative word the text before it did not (모임이 다음 주 금요일로 바뀌었어):
-     * its words were said now, and the memory's toldAt moves (Memory.edit). Words it kept (다음 주 토요일 …, 회비 3만 원 added)
-     * were said when the text before was.
+     * A text rewritten (a memory updated) says a relative word the text before it did not (모임이 다음 주 금요일로 바뀌었어), or
+     * a date or month it did not (12월 5일 into "회사 송년회 준비 담당은 나" written in May: read from May, it was last December's):
+     * its words were said now, and the memory's toldAt moves (Memory.edit). Words it kept (다음 주 토요일 …, 회비 3만 원 added,
+     * 12월 5일 written 12/5) were said when the text before was, and a date added beside a relative word kept (다음 주 토요일
+     * 모임, 12/13 송년회도) moves nothing: the relative word would shift a week, the date reads the same months either way.
      */
     public static boolean newlyTold(String before, String after) {
         java.util.Set<String> old = new java.util.HashSet<>();
         java.util.regex.Matcher m = RELATIVE.matcher(before == null ? "" : before);
         while (m.find()) old.add(m.group().replaceAll("\\s+", ""));
-        m = RELATIVE.matcher(after == null ? "" : after);
-        while (m.find()) if (!old.contains(m.group().replaceAll("\\s+", ""))) return true;
-        return false;
+        m = RELATIVE.matcher(after == null ? "" : after); boolean relative = false;
+        while (m.find()) { if (!old.contains(m.group().replaceAll("\\s+", ""))) return true; relative = true; }
+        return !relative && !days(before).containsAll(days(after));
+    }
+    /** Whether a text names a day counted from when it was said (내일, 다음 주 토요일, 지난 금요일 …). */
+    public static boolean relative(String text) { return text != null && RELATIVE.matcher(text).find(); }
+    /** The months and days a text names (12월 5일 and 12/5 alike; a month alone as month × 100). */
+    private static java.util.Set<Integer> days(String text) {
+        java.util.Set<Integer> out = new java.util.HashSet<>(); String value = text == null ? "" : text;
+        java.util.regex.Matcher m = DATE.matcher(value);
+        while (m.find()) out.add(Integer.parseInt(m.group(1)) * 100 + Integer.parseInt(m.group(2)));
+        m = MONTH.matcher(value);
+        while (m.find()) out.add(Integer.parseInt(m.group(1)) * 100);
+        return out;
     }
     private static String md(LocalDate day) { return day.getMonthValue() + "/" + day.getDayOfMonth(); }
     /** Days from first to last as the material writes them (DATE reads both): 11/21~22, or ~12/6 across a month's end. */
@@ -418,16 +511,20 @@ public final class Proactive {
      * line led by when it was said ([345일 전] …) has its dates read from then; a mark already after a date is replaced.
      */
     public static String dated(String text, long now, ZoneId zone) {
-        if (text == null || text.isEmpty()) return text == null ? "" : text;
         LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        return dated(text, today, hints(text, today));
+    }
+    /** The same, the lines whose day is not known read as these hints say (see hints): the parts of one morning's material read alike. */
+    private static String dated(String text, LocalDate today, java.util.Map<Integer, LocalDate> hints) {
+        if (text == null || text.isEmpty()) return text == null ? "" : text;
         StringBuilder out = new StringBuilder();
         for (int pos = 0; pos < text.length(); ) {
             int newline = text.indexOf('\n', pos), to = newline < 0 ? text.length() : newline + 1;
             String line = text.substring(pos, to);
             java.util.regex.Matcher lead = LEAD.matcher(line); boolean known = lead.find();
-            LocalDate ref = !known ? today : lead.group(2) != null ? today.minusDays(Long.parseLong(lead.group(2))) : "어제".equals(lead.group(1)) ? today.minusDays(1) : today;
+            LocalDate ref = known ? leadDay(lead, today) : today;
             int last = 0;
-            for (Found f : found(line, ref, known)) {
+            for (Found f : found(line, ref, known, hints)) {
                 if (f.start() < last) continue;
                 // A distance already there (the note kept one, or a line was dated before) is replaced, never doubled.
                 String kept = line.substring(f.start(), f.end()).stripTrailing(); int at = pastDistances(line, f.start() + kept.length());
@@ -469,7 +566,8 @@ public final class Proactive {
      * The events a piece of the material dates: a sentence with an event word and a day, its latest of a date, a plan for 내일,
      * 다음 주 … counted from when it was said, and a month (12월, 다음 달: rough). An event that comes again (매주) is still on.
      */
-    static List<Mention> mentions(Said said, LocalDate today, ZoneId zone) {
+    static List<Mention> mentions(Said said, LocalDate today, ZoneId zone) { return mentions(said, today, zone, NO_HINTS); }
+    private static List<Mention> mentions(Said said, LocalDate today, ZoneId zone, java.util.Map<Integer, LocalDate> hints) {
         List<Mention> out = new ArrayList<>();
         if (said == null) return out;
         boolean known = said.at() > 0;
@@ -480,7 +578,7 @@ public final class Proactive {
             java.util.Set<String> about = named(sentence);
             if (about.isEmpty()) continue;
             if (REPEAT.matcher(sentence).find()) { out.add(new Mention(about, today, true)); continue; }
-            LocalDate day = latest(sentence, ref, known);
+            LocalDate day = latest(sentence, ref, known, hints);
             if (known) { LocalDate plan = soon(sentence, ref); if (plan != null && (day == null || plan.isAfter(day))) day = plan; }
             LocalDate month = month(sentence, ref, known);
             boolean rough = month != null && (day == null || month.isAfter(day));
@@ -493,7 +591,7 @@ public final class Proactive {
     static LocalDate month(String sentence, LocalDate ref, boolean known) {
         LocalDate latest = null; java.util.regex.Matcher m = MONTH.matcher(sentence);
         while (m.find()) {
-            LocalDate end = resolve(Integer.parseInt(m.group(1)), 31, ref, known, clauseBefore(sentence, m.start()), clauseAfter(sentence, m.end()));
+            LocalDate end = resolve(Integer.parseInt(m.group(1)), 31, ref, known, clauseBefore(sentence, m.start()), clauseAfter(sentence, m.end()), NO_HINTS);
             if (end != null && (latest == null || end.isAfter(latest))) latest = end;
         }
         if (known && THIS_MONTH.matcher(sentence).find()) { LocalDate end = ref.withDayOfMonth(ref.lengthOfMonth()); if (latest == null || end.isAfter(latest)) latest = end; }
@@ -534,6 +632,36 @@ public final class Proactive {
         return words.size() == 1 ? found == 1 && only.length() >= 3 : found >= 2;
     }
     private static String squash(String text) { return (text == null ? "" : text).toLowerCase(Locale.ROOT).replaceAll("\\s+", ""); }
+    /**
+     * A text (a card, what the user said) is about what an event's words name (about), its event word (모임) counted only where
+     * the text makes it this one: 진주 모임, 통치 모임 and 지난 모임 are the 진주 통치모임, but 진주 동창 모임, 진주 독서 모임 and
+     * 동창모임 are other 모임s in the same place (진주 and 모임 were two of the 통치모임's words, and they went with it), and the
+     * 통치모임 card is not what the user's 동창 모임 yesterday was about.
+     */
+    static boolean aboutEvent(String text, java.util.Set<String> words) {
+        java.util.Set<String> kept = new java.util.LinkedHashSet<>(words);
+        for (String w : words) if (EVENT.matcher(w).matches() && otherKind(text, w, words)) kept.remove(w);
+        return about(squash(text), kept);
+    }
+    /**
+     * The text names an event word (모임) only as another one of its kind: the word before it, or in front of it (동창 모임,
+     * 동창모임), is none of the words, of time (지난, 이번) or a number, wherever it names one (a bare 모임 says no kind).
+     */
+    private static boolean otherKind(String text, String event, java.util.Set<String> words) {
+        boolean other = false;
+        for (String line : (text == null ? "" : text.toLowerCase(Locale.ROOT)).split("\n")) {
+            String[] tokens = line.split("[^\\p{L}\\p{N}]+");
+            for (int i = 0; i < tokens.length; i++) {
+                int at = tokens[i].indexOf(event);
+                if (at < 0) continue;
+                String token = PARTICLE.matcher(tokens[i]).replaceAll(""), kind = at > 0 ? tokens[i].substring(0, at) : i > 0 ? PARTICLE.matcher(tokens[i - 1]).replaceAll("") : "";
+                if (!token.equals(event) && words.contains(token) || words.contains(kind)) return false;
+                for (String w : words) if (w.length() >= 2 && !w.equals(event) && kind.endsWith(w)) return false;
+                if (kind.length() >= 2 && !TIMELY.contains(kind) && !GENERIC.contains(kind) && !kind.matches(".*\\d.*") && !kind.matches("(지난|저번|이번|다음)번?|지지난|마지막")) other = true;
+            }
+        }
+        return other;
+    }
     /** A day is over: two days or more before today, or for an after-the-fact follow-up more than FOLLOW_UP_DAYS. */
     private static boolean over(LocalDate day, LocalDate today, boolean after) { return day.isBefore(today.minusDays(after ? FOLLOW_UP_DAYS : 1)); }
 
@@ -548,19 +676,20 @@ public final class Proactive {
      * An after-the-fact follow-up (후기, 정산, 사진 …) only for FOLLOW_UP_DAYS after the day.
      */
     public static boolean stale(Card card, long now, ZoneId zone, List<Said> material) {
-        String all = card.title() + " " + card.body() + " " + card.ask();
+        String all = card.title() + "\n" + card.body() + "\n" + card.ask();
         LocalDate today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
         boolean after = AFTER.matcher(all).find();
-        // A card's day is not known (it is made today from material of any age): its dates no more than AHEAD_MONTHS ahead.
-        LocalDate own = latest(all, today, false);
+        // A card's day is not known (it is made today from material of any age): its dates as the material's dated lines read
+        // them, else no more than AHEAD_MONTHS ahead. The note's lines the same.
+        java.util.Map<Integer, LocalDate> hints = hints(material, today, zone);
+        LocalDate own = latest(all, today, false, hints);
         if (own != null && over(own, today, after)) return true;
-        // Today's time it names has gone (오후 3시 회의 준비, at 4 pm); a follow-up of it is just beginning.
-        if (!after && (own == null || own.equals(today)) && passedToday(card.title() + "\n" + card.body() + "\n" + card.ask(), now, zone)) return true;
+        if (timeGone(card, own, after, now, zone)) return true;
         if (own != null) return false;
         if (material == null || material.isEmpty()) return false;
-        String text = squash(all); LocalDate past = null;
-        for (Said said : material) for (Mention m : mentions(said, today, zone)) {
-            if (!about(text, m.words())) continue;
+        LocalDate past = null;
+        for (Said said : material) for (Mention m : mentions(said, today, zone, hints)) {
+            if (!aboutEvent(all, m.words())) continue;
             if (!over(m.day(), today, false)) return false;
             if (m.rough()) continue;
             if (past == null || m.day().isAfter(past)) past = m.day();
@@ -571,10 +700,23 @@ public final class Proactive {
             if (said == null || !said.user() || said.at() < since) continue;
             for (String sentence : sentences(said.text())) {
                 if (ENDED.matcher(sentence).find() && !NOT_ENDED.matcher(sentence).find()) continue;
-                if (about(text, words(sentence))) return false;
+                if (aboutEvent(all, words(sentence))) return false;
             }
         }
         return over(past, today, after);
+    }
+    /**
+     * A card of today's list gone since it was made (Briefing.cards, the list shown again later that day): the time today it
+     * names has passed (오늘 오후 3시 회의 준비, at 4 pm). Not by its own dates: they were read with the material when it was
+     * made (stale), which this has no more (a 3월 14일 학회 발표 the chat dated next March read on its own as this March's and went).
+     */
+    public static boolean passed(Card card, long now, ZoneId zone) {
+        String all = card.title() + "\n" + card.body() + "\n" + card.ask();
+        return timeGone(card, latest(all, Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), false), AFTER.matcher(all).find(), now, zone);
+    }
+    /** Today's time a card names has gone (오후 3시 회의 준비, at 4 pm), the card naming no other day; a follow-up of it (after) is just beginning. */
+    private static boolean timeGone(Card card, LocalDate own, boolean after, long now, ZoneId zone) {
+        return !after && (own == null || own.equals(Instant.ofEpochMilli(now).atZone(zone).toLocalDate())) && passedToday(card.title() + "\n" + card.body() + "\n" + card.ask(), now, zone);
     }
     /** The card names a time today and it has passed: its end when it gives one (3시~5시), else its start (todayTime). */
     static boolean passedToday(String text, long now, ZoneId zone) {
@@ -773,11 +915,13 @@ public final class Proactive {
         return out;
     }
     private static final java.util.Set<String> GENERIC = java.util.Set.of("작성", "정리", "요약", "만들기", "만들어", "준비", "확인", "이어서", "계속", "마무리", "하기", "작업", "보기", "추가", "업데이트", "완성", "자료", "내용", "관련", "오늘", "다시");
+    /** A Korean particle at a word's end (모임에서, 동창들과). */
+    private static final java.util.regex.Pattern PARTICLE = java.util.regex.Pattern.compile("(으로|에서|에게|까지|부터|이랑|하고|처럼|의|을|를|이|가|은|는|에|로|와|과|도|만)$");
     /** The words a title is about (2 letters or more, Korean particles cut, lower case), the generic ones (작성, 정리 …) left out. */
     static java.util.Set<String> keywords(String text) {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
         for (String w : (text == null ? "" : text.toLowerCase(Locale.ROOT)).split("[^\\p{L}\\p{N}]+")) {
-            String k = w.replaceAll("(으로|에서|에게|까지|부터|이랑|하고|처럼|의|을|를|이|가|은|는|에|로|와|과|도|만)$", "");
+            String k = PARTICLE.matcher(w).replaceAll("");
             if (k.length() >= 2 && !GENERIC.contains(k)) out.add(k);
         }
         return out;

@@ -146,7 +146,8 @@ final class Briefing {
     static String remake(Context context, AppStore store, boolean waiting) throws Exception {
         long now = System.currentTimeMillis(); ZoneId zone = ZoneId.systemDefault();
         String input = Proactive.profileInput(now, zone, note(store), store.settings.getBoolean("aboutAiEdited", false), store.persona(), memories(store), chat(chatRows(store, 80), now, zone), works(store, 12, false), records(store));
-        String made = Proactive.profile(Chores.run(store, Proactive.PROFILE, input, waiting));
+        // A date the material read as another year than the note alone would (3/14 of a 학회 발표 the chat dated next March) keeps that year.
+        String made = Proactive.profile(Chores.run(store, Proactive.PROFILE, input, waiting), input, now, zone);
         if (made.isEmpty()) throw new IllegalStateException("노트를 만들지 못했어요.");
         store.settings.edit().putString("aboutAi", made).putLong("aboutAiAt", System.currentTimeMillis()).apply(); store.changed();
         return made;
@@ -193,8 +194,9 @@ final class Briefing {
             JSONArray saved = new JSONArray(store.settings.getString("briefCards", "[]"));
             JSONArray reacted = feedback(store); long now = System.currentTimeMillis();
             // A card put away (✕) stays away, also when a later list (or one being made while it was put away) brings it back.
+            // Its own dates were read with the material when it was made (Proactive.stale): again, only its time today gone takes it off.
             JSONArray works = store.works(); List<String> done = finished(works, null);
-            for (int i = 0; i < saved.length(); i++) { Card card = Card.of(saved.optJSONObject(i)); if (card != null && !card.title().isEmpty() && !Proactive.putAway(reacted, card, now, ZoneId.systemDefault()) && !Proactive.stale(card, now, ZoneId.systemDefault()) && !finishedWork(works, card) && !Proactive.done(card, done)) out.add(card); }
+            for (int i = 0; i < saved.length(); i++) { Card card = Card.of(saved.optJSONObject(i)); if (card != null && !card.title().isEmpty() && !Proactive.putAway(reacted, card, now, ZoneId.systemDefault()) && !Proactive.passed(card, now, ZoneId.systemDefault()) && !finishedWork(works, card) && !Proactive.done(card, done)) out.add(card); }
         } catch (Exception broken) { /* None. */ }
         return out;
     }

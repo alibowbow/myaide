@@ -111,18 +111,23 @@ public final class Memory {
         return false;
     }
     /**
-     * When the note's 내일, 다음 주 토요일 … were said, which they count from: when it was written, or the last change that
-     * brought a new one in (Proactive.newlyTold). Not updatedAt: an update that added 회비 3만 원 to "다음 주 토요일 진주
-     * 통치모임" two weeks on moved the 모임 into the next week (준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐"). A note
-     * changed before this was kept counts from when it was written.
+     * When the note's 내일, 다음 주 토요일 … and its dates were said, which they count from: when it was written, or the last
+     * change that brought a new one in (Proactive.newlyTold). Not updatedAt: an update that added 회비 3만 원 to "다음 주 토요일
+     * 진주 통치모임" two weeks on moved the 모임 into the next week (준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐"); nor
+     * createdAt alone: 12월 5일 added in November to "회사 송년회 준비 담당은 나" written in May was read from May, as last
+     * December's. A note changed before this was kept counts its 다음 주 … from when it was written, and a date from its last
+     * change (where it may have come in).
      */
     public static long toldAt(JSONObject note) {
         if (note == null) return 0;
         if (note.has("toldAt")) return note.optLong("toldAt");
         long created = note.optLong("createdAt");
-        return created > 0 ? created : note.optLong("updatedAt");
+        if (created > 0 && Proactive.relative(note.optString("text"))) return created;
+        return Math.max(created, note.optLong("updatedAt"));
     }
     private static void told(JSONObject note, String text, long now) {
+        // A note kept before toldAt was: pinned first, so this change's updatedAt does not become when its dates were said.
+        if (!note.has("toldAt")) put(note, "toldAt", toldAt(note));
         if (Proactive.newlyTold(note.optString("text"), text)) put(note, "toldAt", now);
     }
     /**
