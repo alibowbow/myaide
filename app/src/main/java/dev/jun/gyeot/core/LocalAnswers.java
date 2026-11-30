@@ -40,8 +40,13 @@ public final class LocalAnswers {
     private static final Pattern TIMER_AFTER = Pattern.compile("^타이머\\s*(?:를|을)?\\s*" + SPAN + "\\s*(?:으로|로)?" + SET + "$");
     private static final Pattern COIN = Pattern.compile("^(?:동전\\s*(?:을|좀)?\\s*(?:던져|던져" + PLEASE + "|던지기)|동전\\s*던지기\\s*해" + PLEASE + "|코인\\s*토스(?:\\s*해" + PLEASE + ")?)(?:요)?$");
     private static final Pattern DICE = Pattern.compile("^주사위\\s*(?:를|좀)?\\s*(?:굴려|굴려" + PLEASE + "|던져|던져" + PLEASE + ")(?:요)?$");
-    /** A quick setting switched: "다크 모드 켜 줘", "절전 모드로 바꿔 줘", "블루투스 꺼" (QuickToggles; never an app called 다크 모드). */
-    private static final Pattern QUICK = Pattern.compile("^(.+?)\\s*(?:을|를|좀|으로|로)?\\s*(켜|꺼|바꿔|전환해|전환|해|켜기|끄기)" + PLEASE + "(?:요)?$");
+    /**
+     * A quick setting switched: "다크 모드 켜 줘", "절전 모드로 바꿔 줘", "블루투스 꺼", "다크모드 해제해 줘", "라이트 모드로 바꿔 줘"
+     * (dark mode off: QuickToggles.wish; never an app called 다크 모드).
+     */
+    private static final Pattern QUICK = Pattern.compile("^(.+?)\\s*(?:을|를|좀|으로|로)?\\s*(?:좀\\s*)?(켜|꺼|바꿔|변경해|전환해|전환|해|켜기|끄기|해제해|해제|꺼\\s*둬|켜\\s*둬)" + PLEASE + "(?:요)?$");
+    /** The verbs that turn a quick setting off. */
+    private static final Pattern OFF = Pattern.compile("꺼|끄기|해제해|해제|꺼\\s*둬");
     /**
      * Plain words the quick brain kept answering in words (buddy_eval, 2026-11-29: "셀카 찍을래" → "카메라 셀카 모드로 뿅" and no
      * camera; "내일 일정 보여 줘" → "캘린더_view(date=내일)" written out; "방해 금지 설정 열어 줘" switched 방해 금지 on instead of
@@ -82,11 +87,8 @@ public final class LocalAnswers {
         if (torch.matches()) return new Answer("torch", "", Jsons.obj("tool", "torch", "on", "켜".equals(torch.group(1))));
         Matcher quick = QUICK.matcher(t);
         if (quick.matches()) {
-            QuickToggles.Toggle toggle = QuickToggles.find(quick.group(1));
-            if (toggle != null) {
-                String how = quick.group(2);
-                return new Answer("phone_setting", "", Jsons.obj("tool", "phone_setting", "setting", toggle.id(), "on", !(how.equals("꺼") || how.equals("끄기"))));
-            }
+            QuickToggles.Wish wish = QuickToggles.wish(quick.group(1), !OFF.matcher(quick.group(2)).matches());
+            if (wish != null) return new Answer("phone_setting", "", Jsons.obj("tool", "phone_setting", "setting", wish.toggle().id(), "on", wish.on()));
         }
         Matcher camera = CAMERA.matcher(t);
         if (camera.matches()) { String what = camera.group(1); return new Answer("camera", "", Jsons.obj("tool", "camera", "mode", what.startsWith("셀") ? "selfie" : what.contains("영상") ? "video" : "photo")); }

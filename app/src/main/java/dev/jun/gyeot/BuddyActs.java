@@ -316,16 +316,21 @@ final class BuddyActs {
         return new BuddyVoice.Outcome("", DeviceActionRunner.started(r.optString("route")), null);
     }
     /**
-     * A quick setting switched (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게"): from the phone's
-     * quick panel with 들퍼레 폰 조작 (PhoneService.quickToggle); without it, or when the tile is not found, its settings screen.
+     * A quick setting switched (준: "휴대폰 절전모드로 전환 같은거 수행을 못해", "다크모드 절전모드 이런 것 가능하게", "휴대폰 다크모드로
+     * 바꾸는게 안돼"): from the phone's quick panel with 들퍼레 폰 조작 (DeviceActionRunner.quick, waited for: the brains call this
+     * off the main thread), dark mode from 디스플레이 settings when the panel has no tile. 퍼레 already said "켤게!": done in the
+     * panel says nothing more, already so or done elsewhere says so, and not done says why with the one tap forward (접근성의
+     * 폰 조작, 디스플레이 settings).
      */
     private static BuddyVoice.Outcome phoneSetting(Context context, JSONObject act, boolean overlay) {
         DeviceActions.Action action;
         try { action = DeviceActions.quick(act.optString("setting"), act.has("on") ? act.optBoolean("on") : null); }
         catch (IllegalArgumentException unknown) { return fail("어떤 설정인지 모르겠어.", ""); }
         JSONObject r = DeviceActionRunner.quick(context, action, overlay, "퍼레 · ");
-        if (!r.optBoolean("ok")) return fail("‘들퍼레 폰 조작’을 켜 두면 " + DeviceActions.toggle(action).name() + "도 내가 바로 바꿔 줄게." + (r.optString("say").contains("설정 화면을 열었") ? " 지금은 설정 화면을 열었어." : ""), "phone");
-        return new BuddyVoice.Outcome("", false, null);
+        String said = r.optString("casual", r.optString("say"));
+        if (!r.optBoolean("ok")) return fail(said, r.optString("fix"));
+        String how = r.optString("outcome");
+        return new BuddyVoice.Outcome(dev.jun.gyeot.core.QuickToggles.PANEL.equals(how) && r.has("state") || "started".equals(how) ? "" : said, false, null);
     }
     // ── apps their own way (준: "4번" — 앱이 열어 둔 공식 길로): share, a text, the dialer, the camera, a new event, a page ──
     private static final String[][] SENDERS = {{"com.kakao.talk", "카카오톡", "카톡", "kakaotalk", "kakao"}, {"jp.naver.line.android", "라인", "line"},

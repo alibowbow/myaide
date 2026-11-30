@@ -563,6 +563,13 @@ if __name__ == '__main__':
     brains.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', brains, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrainRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (brains, jars[-1]))), 'dev.jun.gyeot.core.BrainRegression', ROOT / 'app/src/main/assets/buddy/scenarios.json'])
+    # 빠른 설정 다크 모드 (core/QuickToggles, QuickPanel; 준: "휴대폰 다크모드로 바꾸는게 안돼"): the words that ask for it (라이트 모드로 =
+    # off, never 라이트 켜 or 화면 어둡게), a tile's words with the state first or a schedule after, the label under a clickable box,
+    # the tile on page 2 behind the panel's scroll view, 디스플레이 settings' 다크 (never 다크 모드 설정), and never done unless seen.
+    quick = BUILD / 'quick-toggle-checks'
+    quick.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', quick, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/QuickToggleRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (quick, jars[-1]))), 'dev.jun.gyeot.core.QuickToggleRegression'])
     # 남는 한도 (core/SpareQuota): what each free model can still take, a talk or chore spread so one model is not used up
     # while others idle (the routing before must fail the same day), spare work's window and budget, the browser's next AI.
     spare = BUILD / 'spare-quota-checks'

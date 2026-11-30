@@ -273,7 +273,7 @@ public final class PhoneService extends AccessibilityService {
     static boolean startButton(String text, String label) { return startButton(text, java.util.List.of(label)) >= 0; }
     /** How many waits want the views marked unimportant for accessibility too (pressWhenShown); the flag is on while any does. */
     private int hiddenWanted;
-    private void includeHidden(boolean on) {
+    void includeHidden(boolean on) {
         hiddenWanted = Math.max(0, hiddenWanted + (on ? 1 : -1));
         try {
             android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo(); if (info == null) return;
@@ -283,7 +283,7 @@ public final class PhoneService extends AccessibilityService {
         } catch (RuntimeException refused) { /* the important views only */ }
     }
     /** A short tap at (x, y) on the screen, unless one of 들퍼레's own windows (퍼레, a bubble) is there to take it instead. */
-    private boolean tapFree(float x, float y) {
+    boolean tapFree(float x, float y) {
         if (SecurityWatch.paused(this)) return false;
         try {
             for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
@@ -296,7 +296,7 @@ public final class PhoneService extends AccessibilityService {
         return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(stroke, 0, 60)).build(), null, null);
     }
     /** The roots of every window on the screen (the active one first), for a button that is in another window than the active one. */
-    private java.util.List<AccessibilityNodeInfo> roots() {
+    java.util.List<AccessibilityNodeInfo> roots() {
         java.util.List<AccessibilityNodeInfo> out = new java.util.ArrayList<>();
         AccessibilityNodeInfo active = getRootInActiveWindow(); if (active != null) out.add(active);
         try { for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo r = w.getRoot(); if (r != null) out.add(r); } }
@@ -304,57 +304,22 @@ public final class PhoneService extends AccessibilityService {
         return out;
     }
     /**
-     * A quick setting switched from the phone's own quick panel (core/QuickToggles; 준: "다크모드 절전모드 이런 것 가능하게"): the
-     * panel pulled down, the tile found by its words (the next page of tiles looked at too), tapped unless it already is as asked
-     * (on null: switched), and the panel put away. done hears the state after (true on, false off), or null when the tile was
-     * not found. Main thread.
+     * A quick setting switched from the phone's own quick panel (core/QuickToggles; 준: "다크모드 절전모드 이런 것 가능하게",
+     * "휴대폰 다크모드로 바꾸는게 안돼"): QuickSwitch pulls the panel down (fully), finds the tile on any page, taps it, sees the
+     * result from the phone itself and puts the panel away; dark mode with no tile is picked in 디스플레이 settings. on null:
+     * switched over. done hears how it went (QuickToggles.Done), once. Main thread.
      */
-    static void quickToggle(dev.jun.gyeot.core.QuickToggles.Toggle toggle, Boolean on, java.util.function.Consumer<Boolean> done) {
-        PhoneService service = instance;
-        if (service == null) { done.accept(null); return; }
-        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-        service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
-        int[] pages = {0};
-        Runnable[] look = new Runnable[1];
-        look[0] = () -> {
-            PhoneService s = instance; if (s == null) { done.accept(null); return; }
-            AccessibilityNodeInfo tile = null, pager = null;
-            try {
-                for (AccessibilityNodeInfo root : s.roots()) {
-                    if (root.getPackageName() == null || !"com.android.systemui".contentEquals(root.getPackageName())) continue;
-                    java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
-                    while (!queue.isEmpty() && tile == null) {
-                        AccessibilityNodeInfo n = queue.poll();
-                        String words = (n.getContentDescription() != null ? n.getContentDescription().toString() : "") + "," + (n.getText() != null ? n.getText().toString() : "");
-                        if (n.isClickable() && n.isVisibleToUser() && (dev.jun.gyeot.core.QuickToggles.names(toggle, n.getContentDescription() == null ? "" : n.getContentDescription().toString())
-                            || dev.jun.gyeot.core.QuickToggles.names(toggle, n.getText() == null ? "" : n.getText().toString()) || dev.jun.gyeot.core.QuickToggles.names(toggle, words.replaceFirst("^,", "")))) { tile = n; break; }
-                        if (pager == null && n.isScrollable()) pager = n;
-                        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
-                    }
-                    if (tile != null) break;
-                }
-            } catch (RuntimeException changing) { /* looked at again below */ }
-            if (tile == null) {
-                if (pages[0]++ < 3) { if (pager != null) pager.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); main.postDelayed(look[0], 550); return; }
-                s.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE); done.accept(null); return;
-            }
-            Boolean now = state(tile);
-            if (on == null || now == null || now != on) tile.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-            AccessibilityNodeInfo tapped = tile;
-            main.postDelayed(() -> {
-                Boolean after; try { tapped.refresh(); after = state(tapped); } catch (RuntimeException gone) { after = null; }
-                PhoneService t = instance; if (t != null) t.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE);
-                done.accept(after != null ? after : on != null ? on : now == null ? Boolean.TRUE : !now);
-            }, 650);
-        };
-        main.postDelayed(look[0], 750);
+    static void quickToggle(dev.jun.gyeot.core.QuickToggles.Toggle toggle, Boolean on, java.util.function.Consumer<dev.jun.gyeot.core.QuickToggles.Done> done) {
+        QuickSwitch.run(toggle, on, done);
     }
-    private static Boolean state(AccessibilityNodeInfo tile) {
-        if (tile.isCheckable()) return tile.isChecked();
-        CharSequence said = tile.getStateDescription();
-        Boolean s = dev.jun.gyeot.core.QuickToggles.state(said == null ? "" : said.toString());
-        if (s != null) return s;
-        return dev.jun.gyeot.core.QuickToggles.state((tile.getContentDescription() == null ? "" : tile.getContentDescription()) + "," + (tile.getText() == null ? "" : tile.getText()));
+    /** The connected service, or null (QuickSwitch reads and taps through it). */
+    static PhoneService current() { return instance; }
+    /** A finger's drag from (x1, y1) to (x2, y2) over ms, unless the user's emergency pause is on. */
+    boolean swipe(float x1, float y1, float x2, float y2, long ms) {
+        if (SecurityWatch.paused(this)) return false;
+        Path stroke = new Path(); stroke.moveTo(x1, y1); stroke.lineTo(x2, y2);
+        try { return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(stroke, 0, ms)).build(), null, null); }
+        catch (RuntimeException refused) { return false; }
     }
 
     /**
