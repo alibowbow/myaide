@@ -96,6 +96,12 @@ final class BrowserLookRegression {
         check(!BrowserLook.sees("antigravity") && !BrowserLook.sees("none"), "Antigravity and Live direct do not");
         check(BrowserLook.files(part, "claude") != null && BrowserLook.files(part, "claude").optJSONObject(0) == part && BrowserLook.files(null, "claude") == null, "the next request carries the picture");
         check(BrowserLook.files(part, "antigravity") == null, "a step moved to Antigravity by a usage limit carries none (it got an 'attached image' it never had)");
+        check(!BrowserLook.sees("groq") && BrowserLook.files(part, "groq") == null, "Groq (words only) carries none either");
+        // Antigravity chosen in the browser (준: "Ai브라우저에 안티그래비티 모델 선택이 안돼"): its answer says once that the drawing was not seen.
+        String words = BrowserLook.wordsOnly("RSI는 55예요.", "Antigravity");
+        check(words.startsWith("RSI는 55예요.") && words.endsWith("Antigravity" + BrowserLook.WORDS_ONLY_SAID), "a words-only AI's answer says it read the page's words: " + words);
+        same(words, BrowserLook.wordsOnly(words, "Antigravity"), "said once");
+        same(ANSWERED.strip(), BrowserLook.wordsOnly(ANSWERED, "Antigravity"), "not when the answer says it could not see the drawing already");
         check(BrowserLook.WORDS_ONLY.startsWith("No picture is attached") && BrowserLook.WORDS_ONLY.contains("never describe a drawn part") && BrowserLook.ATTACHED.startsWith("The image attached"),
             "and is told no picture is attached, never that one is");
         JSONObject covered = new JSONObject().put("ok", true).put("picture_data", data).put("picture_width", 800).put("picture_height", 600).put("picture_covered", 2);

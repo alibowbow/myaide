@@ -104,7 +104,21 @@ final class GroqModels {
      */
     String ask(String model, String effort, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
         String m = model == null || model.isBlank() ? DEFAULT : model;
-        String sent = fit(m, instructions, input);
+        return answer(m, effort, instructions, fit(m, instructions, input), cancel);
+    }
+    /**
+     * One answer with the input whole: the AI 브라우저's step (its page, history and request are one JSON, which a cut start
+     * would break). A request bigger than the model's minute allowance is a limit like a spent minute (ModelLimit), so the
+     * browser goes on with the next AI it may use and says so on its status line, rather than sending it cut.
+     */
+    String askWhole(String model, String effort, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
+        String m = model == null || model.isBlank() ? DEFAULT : model;
+        int minute = perMinute(m), tokens = tokens(instructions) + tokens(input) + ANSWER;
+        if (minute > 0 && tokens > minute)
+            throw new dev.jun.gyeot.core.ModelLimit(429, String.format(Locale.ROOT, "이 페이지와 작업 기록(약 %,d토큰)이 Groq 무료 한도(분당 %,d토큰)보다 커요.", tokens, minute), dev.jun.gyeot.core.Limits.NONE);
+        return answer(m, effort, instructions, input, cancel);
+    }
+    private String answer(String m, String effort, String instructions, String sent, AtomicReference<Runnable> cancel) throws Exception {
         int tokens = tokens(instructions) + tokens(sent) + ANSWER;
         if (!GroqWork.ready(m, tokens))
             throw new dev.jun.gyeot.core.ModelLimit(429, "Groq 사용 한도(분당 토큰)에 걸렸어요. 1분쯤 뒤에 다시 보내거나 다른 AI를 골라 주세요.", dev.jun.gyeot.core.Limits.NONE);

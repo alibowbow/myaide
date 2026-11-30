@@ -320,17 +320,31 @@ def test(jars):
         subprocess.run(['sh', str(ROOT / 'tests' / suite / 'run.sh')], cwd=ROOT, env=dict(os.environ, JSON_JAR=str(json_jar)), check=True)
 
 
+def composer_violations(root=ROOT):
+    """Chat inputs without the one model line, or whose line opens a picker of the screen's own (see check_composers)."""
+    java = root / 'app/src/main/java/dev/jun/gyeot'
+    found = []
+    for f in sorted(java.glob('*.java')):
+        if f.name == 'Ui.java': continue
+        code = java_code(f.read_text(encoding='utf-8'))
+        if 'ui.sendButton(' not in code: continue
+        if 'ModelLine.' not in code: found.append(f'{f.name}: no model line under its input (ModelLine.make/row/show)')
+        elif 'new ModelPopover(' not in code: found.append(f'{f.name}: its model line opens a picker of its own, not the one model menu (new ModelPopover(...).show(line))')
+    launcher = (root / 'app/src/main/assets/decor/launcher.html').read_text(encoding='utf-8')
+    if 'id="chatModel"' not in launcher: found.append('launcher.html (퍼레와 대화 #chatModel)')
+    return found
+
+
 def check_composers():
     """Every chat's input has its model line under it, the one ModelLine (준: "새로 대화창 만들거나 입력창 만들면 같은문제가
-    반복돼"): a screen with a send button (Ui.sendButton) that does not use ModelLine fails here, before anything is built.
-    퍼레와 대화 is a web page (launcher.html): it keeps its own #chatModel line in the same look."""
-    java = ROOT / 'app/src/main/java/dev/jun/gyeot'
-    missing = [f.name for f in sorted(java.glob('*.java')) if f.name != 'Ui.java' and 'ui.sendButton(' in f.read_text(encoding='utf-8') and 'ModelLine.' not in f.read_text(encoding='utf-8')]
-    launcher = (ROOT / 'app/src/main/assets/decor/launcher.html').read_text(encoding='utf-8')
-    if 'id="chatModel"' not in launcher: missing.append('launcher.html (퍼레와 대화 #chatModel)')
-    if missing:
-        raise SystemExit('A chat input without its model line (use ModelLine.make/show under the field): ' + ', '.join(missing))
-    print('Model line under every chat input: ok')
+    반복돼"), and a tap on it opens the one model menu, ModelPopover (준: "Ai브라우저에 안티그래비티 모델 선택이 안돼 그리고 모델
+    선택 ui가 너무 불편해 다른 대화창이랑 똑같이 수정": the AI 브라우저's line opened a sheet of its own, BrowserModelUi, with six
+    AI pills and no Antigravity). A screen with a send button (Ui.sendButton) that does not use both fails here, before anything
+    is built. 퍼레와 대화 is a web page (launcher.html): it keeps its own #chatModel line in the same look."""
+    found = composer_violations()
+    if found:
+        raise SystemExit('A chat input without the one model line and menu (ModelLine under the field, ModelPopover on a tap): ' + '; '.join(found))
+    print('Model line and model menu under every chat input: ok')
 
 
 def java_code(text):

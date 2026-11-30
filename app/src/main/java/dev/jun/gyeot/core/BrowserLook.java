@@ -71,6 +71,18 @@ public final class BrowserLook {
     /** Said when the AI that decides the step reads words only: no picture goes to it. */
     public static final String WORDS_ONLY = "No picture is attached: this AI connection reads words only, so the picture from your look could not be given to it. "
         + "Go on from the page's words and elements; never describe a drawn part (a chart's candles, its lines) as if you had seen it, and say in your answer that it could not be looked at.";
+    /** Said once at the end of a task whose look's picture could not go to its AI, after that AI's name ("Antigravity"). */
+    public static final String WORDS_ONLY_SAID = "는 화면 그림을 받지 못해서, 그려진 부분(차트의 캔들·선 같은 것)은 보지 못하고 페이지 글로만 확인했어요.";
+    /**
+     * The answer of a task whose look's picture was withheld from its AI (one that reads words only: Antigravity, Groq), with
+     * that said once at its end, unless the answer says it could not see the drawing already (blind). The planner is told so
+     * too (WORDS_ONLY), but its answer may leave it out.
+     */
+    public static String wordsOnly(String answer, String ai) {
+        String said = answer == null ? "" : answer.strip();
+        if (ai == null || ai.isBlank() || blind(said)) return said;
+        return (said.isEmpty() ? "" : said + "\n\n") + ai + WORDS_ONLY_SAID;
+    }
     /**
      * Takes the picture out of a look's result (the engine's picture_data, picture_mime, picture_width, picture_height): the
      * planner's next request carries it as an image, and the result keeps only its size and what it is for. null when the

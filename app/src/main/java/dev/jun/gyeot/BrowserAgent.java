@@ -58,6 +58,8 @@ final class BrowserAgent {
     // whether its answer was sent back once for saying it could not see, or for handing back choices the user left to it.
     private JSONObject picture;
     private boolean looked, blindSentBack, choiceSentBack;
+    /** The AI a look's picture was withheld from (one that reads words only), "" for none: the answer says so once (BrowserLook.wordsOnly). */
+    private String withheld = "";
     // Gemini Decision picks clicks, scrolls and backs before the selected AI: the user's choice,
     // read once per task. quickOff: it failed in this task, so the rest goes to the selected AI alone. quickRun: steps it
     // picked in a row; quickBefore: the page it last picked on, so a step that changed nothing goes to the selected AI.
@@ -303,7 +305,7 @@ final class BrowserAgent {
         if (materials.length() > 0) { put(task, "kept_for_this_task", materials); put(task, "kept_rule", "What app actions already brought in this job (documents read, files downloaded and their uri/size/sha256): use them as they are. Never read or download them again."); }
         // The picture the last look took goes with this request (and only this one): the planner reads the drawn page from it.
         // An AI that reads words only (Antigravity, after a usage limit moved the step to it) gets none, and is told so.
-        if (picture != null && !dev.jun.gyeot.core.BrowserLook.sees(brain)) { picture = null; history.put(obj("note", dev.jun.gyeot.core.BrowserLook.WORDS_ONLY)); }
+        if (picture != null && !dev.jun.gyeot.core.BrowserLook.sees(brain)) { picture = null; withheld = brain; history.put(obj("note", dev.jun.gyeot.core.BrowserLook.WORDS_ONLY)); }
         final JSONArray files = dev.jun.gyeot.core.BrowserLook.files(picture, brain);
         if (files != null) put(task, "picture", dev.jun.gyeot.core.BrowserLook.ATTACHED);
         String input = task.toString();
@@ -357,8 +359,12 @@ final class BrowserAgent {
                         checkAttempt(attempt);
                     }, attempt.network, said -> {}, files); spent[0] = r.usage; yield r.text; }
                     case "gemini" -> { var r = GeminiWorkClient.complete(store.gemini.connected() ? store.gemini.key() : store.secrets.get(), model, web -> plannerPrompt(), input, false, stepEffort, () -> checkAttempt(attempt), attempt.network, files); spent[0] = r.usage; yield r.text; }
-                    // Antigravity (the user's subscription, agy on this phone): the step decided from the page's words.
-                    case "antigravity" -> { String r = AntigravityCli.ask(engine.context, model, plannerPrompt(), input, 180_000, attempt.network); checkAttempt(attempt); spent[0] = dev.jun.gyeot.core.Usage.UNKNOWN; yield r; }
+                    // Antigravity (the user's subscription, agy on this phone): the step decided from the page's words, on the model
+                    // and level chosen (its variant's slug and --effort: the model id alone went before, so a level never reached agy).
+                    case "antigravity" -> { String[] agy = antigravity(store, model, stepEffort); String r = AntigravityCli.ask(engine.context, agy[0], agy[1], plannerPrompt(), input, 180_000, attempt.network); checkAttempt(attempt); spent[0] = dev.jun.gyeot.core.Usage.UNKNOWN; yield r; }
+                    // Groq (the user's free key): from the page's words, the request whole; one bigger than its minute is a limit,
+                    // so the next AI the browser may use takes the step (GroqModels.askWhole).
+                    case "groq" -> { String r = store.groqModels.askWhole(model, stepEffort, plannerPrompt(), input, attempt.network); checkAttempt(attempt); spent[0] = dev.jun.gyeot.core.Usage.UNKNOWN; yield r; }
                     default -> throw new IllegalStateException("선택한 두뇌를 사용할 수 없어요.");
                 };
                 UsageLedger.count(store, UsageLedger.BROWSER, dev.jun.gyeot.core.WorkBook.engine(decided), decidedModel, spent[0]);
@@ -472,7 +478,7 @@ final class BrowserAgent {
         if (taken == null) return;
         looked = true;
         if (dev.jun.gyeot.core.BrowserLook.sees(brain)) picture = taken;
-        else { value.remove("picture"); put(value, "picture_note", dev.jun.gyeot.core.BrowserLook.WORDS_ONLY); }
+        else { value.remove("picture"); withheld = brain; put(value, "picture_note", dev.jun.gyeot.core.BrowserLook.WORDS_ONLY); }
     }
     /** Why a done answer goes back to the planner instead of ending the task (BrowserLook.LOOK_FIRST, DECIDE), or "" when it ends it. */
     private String sendBack(JSONObject done) {
@@ -1225,6 +1231,8 @@ final class BrowserAgent {
      * key) goes after the free and subscription ones (SpareQuotas.browser).
      */
     static final String[] FALLBACK = {"nim", "gpt", "grok", "antigravity"};
+    /** What agy is asked for when Antigravity decides a step: the model's slug at that level and its --effort (AntigravityAccount.slug, flag). */
+    static String[] antigravity(AppStore store, String model, String effort) { return new String[]{store.antigravity.slug(model, effort), store.antigravity.flag(model, effort)}; }
     /**
      * Goes on with the next connected AI that has not reached its limit in this task, in order (FALLBACK as SpareQuotas.browser
      * put it: free tiers and subscriptions first, one that reported itself nearly spent after the others, paid keys last); false
@@ -1254,6 +1262,7 @@ final class BrowserAgent {
             case "nim" -> Long.toString(store.nim.generation());
             case "claude" -> engine.context.getSharedPreferences("secret", 0).getString("claude", "");
             case "antigravity" -> store.antigravity.connected() + ":" + store.antigravity.model();
+            case "groq" -> engine.context.getSharedPreferences("secret", 0).getString(SecretStore.GROQ, "");
             case "gemini" -> {
                 String own = engine.context.getSharedPreferences("secret", 0).getString("geminiWork", "");
                 yield own.isBlank() ? engine.context.getSharedPreferences("secret", 0).getString("gemini", "") : own;
@@ -1338,6 +1347,9 @@ final class BrowserAgent {
             put(value,"answer",value.optString("answer") + "\n이전 변경의 불확실성은 그대로 남아 있어요. 이번 읽기 결과만 확인했어요.");
         }
         if (!value.optBoolean("ok") && !value.has("steps_done") && journal.count() > 0) put(value, "steps_done", new JSONArray(journal.lines(10)));
+        // A look's picture this task's AI could not take: said once in the answer (the planner may leave it out).
+        if (value.optBoolean("ok") && !withheld.isEmpty() && value.has("answer"))
+            put(value, "answer", dev.jun.gyeot.core.BrowserLook.wordsOnly(value.optString("answer"), dev.jun.gyeot.core.WorkBook.author(BrowserModels.engine(withheld))));
         journal.end(value.optBoolean("ok") ? "완료" : engineCancelled || value.optBoolean("cancelled") ? "중지됨" : "막힘 · " + clip(value.optString("error", value.optString("answer")), 80), System.currentTimeMillis());
         BrowserLongTaskPolicy.Assessment beforeStop = liveness.assess();
         if (engineCancelled || value.optBoolean("cancelled")) liveness.userStop();

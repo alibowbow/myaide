@@ -625,7 +625,7 @@ final class AppStore {
         options.search = searchWanted() && "gemini".equals(searchProvider()) && !searchBlocked(options.model);
         options.clock = GeminiProtocol.clock(ZonedDateTime.now()); options.inputTranscription = inputTranscription; options.chatgpt = !analyst().isEmpty(); options.chatgptSearch = webSearch(analyst()); options.analyst = analystName(); options.think = thinkWanted(); options.brain = brainName(); options.thinkAsync = !thinkAsyncRefused; options.quickAnswer = !quickAnswerRefused;
         options.searchDelegate = searchWanted() && !options.search;
-        options.browserDelegate = !"none".equals(settings.getString("browserBrain", brain()));
+        options.browserDelegate = !BrowserModels.LIVE.equals(BrowserModels.brain(this));
         options.phoneProvider = phoneProvider(); options.phoneDecisions = phoneDecisions();
         options.screenView = screenView();
         options.archive = archiveConnected(); options.connectorTools = connectorDeclarations();
