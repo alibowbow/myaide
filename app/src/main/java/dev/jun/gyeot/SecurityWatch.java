@@ -19,7 +19,8 @@ final class SecurityWatch {
     private static final int PERIODIC = 34710, EVENT = 34711, ALERT = 34712;
     /** Runs when the accessibility or notification-access list changes, even while the app is not running (a content-trigger job). */
     static final int TRIGGER = 34714;
-    private static final int URGENT = 34830;
+    /** The urgent alerts' notification id (each app's tagged by its package); SmishingAlert and WifiGuard have ids of their own. */
+    static final int URGENT = 34830;
     static final String CHANNEL = "phone-security", URGENT_CHANNEL = "phone-security-urgent";
     /** The baseline's version: 2 sees apps with no icon too (the manifest's queries); the first scan on it adds them without news. */
     private static final int VERSION = 2;
@@ -186,17 +187,20 @@ final class SecurityWatch {
         } catch (RuntimeException unsupported) { /* the observer and the periodic scan still run */ }
     }
     /**
-     * One notification per urgent change, at once (a few at most): the app, where it came from, what it can do, and the switch that
-     * turns it off in one tap (접근성, 기기 관리자, 알림 접근, or the app's own page), besides 좀비폰 점검.
+     * One notification per urgent change, at once (the three most urgent: ZombieCheck.telling; the rest go in the summary): the app,
+     * where it came from, what it can do, and the switch that turns it off in one tap (접근성, 기기 관리자, 알림 접근, or the app's own
+     * page), besides 좀비폰 점검. Each app's alert is its own notification (tagged by the app, beside the Wi-Fi and smishing ones,
+     * which have their own ids) and each tap its own PendingIntent (an identifier per app and button), so one never replaces another.
      */
     static void notifyUrgent(Context c, List<ZombieCheck.Alert> urgent) {
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         if (nm==null || !nm.areNotificationsEnabled() || urgent.isEmpty()) return;
         nm.createNotificationChannel(new NotificationChannel(URGENT_CHANNEL,"좀비폰 의심 알림",NotificationManager.IMPORTANCE_HIGH));
         Map<String,String> listeners=PhoneCheck.components(c,"enabled_notification_listeners");
-        for (ZombieCheck.Alert a : urgent.subList(0,Math.min(3,urgent.size()))) {
-            int id=URGENT+(a.id().hashCode() & 0xff);
-            PendingIntent look=PendingIntent.getActivity(c,id,new Intent(c,PhoneSecurityActivity.class).putExtra("page","zombie"),
+        for (ZombieCheck.Alert a : ZombieCheck.telling(urgent,urgent.size()).each()) {
+            int id=URGENT;
+            String tag="zombie:"+a.id();
+            PendingIntent look=PendingIntent.getActivity(c,id,unique(new Intent(c,PhoneSecurityActivity.class).putExtra("page","zombie"),tag),
                     PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             List<Intent> off=switch (a.kind()) {
                 case "접근성" -> SecurityPages.accessibility();
@@ -204,7 +208,7 @@ final class SecurityWatch {
                 case "알림 접근" -> SecurityPages.listener(listeners.get(a.id()));
                 default -> List.of(SecurityPages.appInfo(a.id()));
             };
-            Intent best=SecurityPages.best(c,off);
+            Intent best=unique(SecurityPages.best(c,off),tag+":off");
             String offLabel=switch (a.kind()) { case "접근성" -> "접근성 끄기"; case "기기 관리자" -> "관리자 해제"; case "알림 접근" -> "알림 접근 끄기"; default -> "앱 정보"; };
             String way=SecurityPages.path(a.kind());
             Notification.Builder note=new Notification.Builder(c,URGENT_CHANNEL).setSmallIcon(R.drawable.ic_lock).setContentTitle(a.title())
@@ -212,12 +216,22 @@ final class SecurityWatch {
                     .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(look).setAutoCancel(true);
             if (best!=null) note.addAction(new Notification.Action.Builder(null,offLabel,
                     PendingIntent.getActivity(c,id+1000,best,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
-            if (!"스토어 밖 설치".equals(a.kind())) note.addAction(new Notification.Action.Builder(null,"앱 정보",
-                    PendingIntent.getActivity(c,id+2000,SecurityPages.appInfo(a.id()),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            boolean appeared=List.of("스토어 밖 설치","원격 조종 설치","문자 읽기").contains(a.kind());
+            if (!appeared) note.addAction(new Notification.Action.Builder(null,"앱 정보",
+                    PendingIntent.getActivity(c,id+2000,unique(SecurityPages.appInfo(a.id()),tag+":info"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
             else note.addAction(new Notification.Action.Builder(null,"삭제",
-                    PendingIntent.getActivity(c,id+2000,SecurityPages.uninstall(a.id()),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
-            nm.notify(id,note.build());
+                    PendingIntent.getActivity(c,id+2000,unique(SecurityPages.uninstall(a.id()),tag+":remove"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            nm.notify(tag,id,note.build());
         }
+    }
+    /**
+     * The intent with an identifier of its own: PendingIntents are told apart by request code and Intent.filterEquals, which counts
+     * the identifier but not extras, so two alerts' taps sharing a code no longer overwrite each other's extras (FLAG_UPDATE_CURRENT).
+     * The identifier does not change which screen opens.
+     */
+    static Intent unique(Intent intent, String identifier) {
+        if (intent!=null) intent.setIdentifier(identifier);
+        return intent;
     }
     static void notifyChanges(Context c, int count) {
         NotificationManager nm=c.getSystemService(NotificationManager.class);

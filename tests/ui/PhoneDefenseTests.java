@@ -166,6 +166,37 @@ public class PhoneDefenseTests {
         assertNotNull("one tap to the accessibility settings", opened);
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, opened.getAction());
     }
+    /**
+     * The voice-phishing takeover (검토): AnyDesk installed from Play yesterday with accessibility on is a suspect that names itself
+     * a remote-control app, and its menu says what to do if a caller asked for it; a remote app used for a year is in its own
+     * section, never under "직접 켠 기능이면 그대로".
+     */
+    @Test @Config(qualifiers = PHONE) public void aRemoteControlAppFromACall() throws Exception {
+        PackageInfo any = install("com.anydesk.anydeskandroid", "AnyDesk", "com.android.vending", 10_130, "android.permission.SYSTEM_ALERT_WINDOW");
+        any.firstInstallTime = any.lastUpdateTime = System.currentTimeMillis() - 86_400_000L;
+        PackageInfo rust = install("com.carriez.flutter_hbb", "RustDesk", "com.android.vending", 10_131);
+        rust.firstInstallTime = rust.lastUpdateTime = System.currentTimeMillis() - 400 * 86_400_000L;
+        shadowOf(app.getPackageManager()).installPackage(any); shadowOf(app.getPackageManager()).installPackage(rust);
+        Settings.Secure.putString(app.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "com.anydesk.anydeskandroid/com.anydesk.anydeskandroid.Svc");
+        PhoneSecurityActivity a = Robolectric.buildActivity(PhoneSecurityActivity.class).setup().get();
+        tap(a.getWindow().getDecorView(), "좀비폰 점검");
+        awaitWord(a, "좀비폰 의심 앱 1개");
+        View root = a.getWindow().getDecorView();
+        View anydesk = word(root, "AnyDesk · 의심");
+        assertNotNull("AnyDesk installed yesterday: a suspect", anydesk);
+        assertNotNull("named a remote-control app", find(root, v -> v instanceof TextView t && t.getText().toString().startsWith("원격 조종 앱이라 다른 사람이")));
+        assertNotNull("RustDesk in its own section", word(root, "원격 조종 앱 · 전화로 설치하라고 했다면 사기"));
+        assertNotNull(word(root, "RustDesk"));
+        assertNull("no calm section for them", word(root, "확인 권장 · 직접 켠 기능이면 그대로"));
+        PopupMenuTests.shotScreen(a, "phone_defence_zombie_remote_phone");
+        assertTrue(clickable(anydesk).performClick()); idle();
+        Dialog menu = ShadowDialog.getLatestDialog();
+        assertTrue(menu instanceof Ui.Sheet && menu.isShowing());
+        View card = menu.getWindow().getDecorView();
+        assertNotNull("what to do after a caller's request", find(card, v -> v instanceof TextView t && t.getText().toString().contains("보이스피싱")));
+        assertNotNull(word(card, "접근성 끄기"));
+        PopupMenuTests.shot(a, menu, "phone_defence_zombie_remote_phone_menu");
+    }
     @Test @Config(qualifiers = PHONE) public void zombieCheckOnAPhone() throws Exception { zombie("phone_defence_zombie_phone"); }
     @Test @Config(qualifiers = FOLD) public void zombieCheckOnAFold() throws Exception { zombie("phone_defence_zombie_fold"); }
 
@@ -314,6 +345,35 @@ public class PhoneDefenseTests {
         android.net.wifi.WifiInfo.class.getMethod("setCurrentSecurityType", int.class).invoke(other, dev.jun.gyeot.core.WifiRisk.OPEN);
         WifiGuard.joined(app, org.robolectric.shadows.ShadowNetwork.newInstance(79), other);
         assertNull(warning("공개 Wi-Fi 주의 · Other_Free"));
+    }
+
+    /**
+     * A zombie alert, a Wi-Fi warning and a smishing warning at once each keep their own notification and their own tap (검토: they
+     * shared ids and request codes, so a café Wi-Fi warning could replace the trojan's alert or send its tap to the wrong page).
+     * The inputs are picked to land on the same number under the old scheme.
+     */
+    @Test public void threeKindsOfWarningKeepTheirOwn() throws Exception {
+        String pkg = null;
+        for (int i = 0; pkg == null; i++) if ((("com.trojan.app" + i).hashCode() & 0xff) == 20) pkg = "com.trojan.app" + i;   // 34830 + 20
+        String key = null;
+        for (int i = 0; key == null; i++) if ((("wifi-key-" + i).hashCode() & 0x3f) == 0) key = "wifi-key-" + i;               // 34850 + 0
+        var trojan = new dev.jun.gyeot.core.PhoneRisk.App(pkg, "보안 업데이트", false, "com.kakao.talk", true, true, false, false, java.util.Set.of(), false, true, false, false, 0, 0);
+        SecurityWatch.notifyUrgent(app, java.util.List.of(dev.jun.gyeot.core.ZombieCheck.alert(trojan, java.util.List.of("접근성"), false)));
+        WifiGuard.tell(app, new dev.jun.gyeot.core.WifiRisk.Notice(key, "공개 Wi-Fi 주의 · Cafe", "암호화 안 된 연결", "dns", "개인 DNS 켜기"));
+        SmishingAlert.post(app, "메시지", 30, dev.jun.gyeot.core.Smishing.check("com.samsung.android.messaging", "메시지", "",
+            "[Web발신] 고객님 택배가 주소지 불명으로 보관 중입니다. 주소 확인 바랍니다 han.gl/abc12"));                                   // 34820 + 30
+        Notification zombie = warning("좀비폰 의심 · 보안 업데이트에 접근성 권한"), wifi = warning("공개 Wi-Fi 주의 · Cafe"), sms = warning("사기 의심 · 메시지");
+        assertNotNull("the trojan's alert is still there", zombie);
+        assertNotNull("the Wi-Fi warning is there", wifi);
+        assertNotNull("the smishing warning is there", sms);
+        assertEquals("each tap opens its own page: zombie", "zombie", shadowOf(zombie.contentIntent).getSavedIntent().getStringExtra("page"));
+        assertEquals("each tap opens its own page: wifi", "wifi", shadowOf(wifi.contentIntent).getSavedIntent().getStringExtra("page"));
+        assertEquals("each tap opens its own page: the link", "https://han.gl/abc12", shadowOf(sms.contentIntent).getSavedIntent().getStringExtra("linkToInspect"));
+        // Two apps' alerts of one kind do not replace each other either.
+        var other = new dev.jun.gyeot.core.PhoneRisk.App("com.other.reader", "알림 읽기", false, "com.android.chrome", true, false, false, true, java.util.Set.of(), false, true, false, false, 0, 0);
+        SecurityWatch.notifyUrgent(app, java.util.List.of(dev.jun.gyeot.core.ZombieCheck.alert(other, java.util.List.of("알림 접근"), false)));
+        assertNotNull("the first app's alert stays", warning("좀비폰 의심 · 보안 업데이트에 접근성 권한"));
+        assertNotNull(warning("좀비폰 의심 · 알림 읽기에 알림 접근 권한"));
     }
 
     /** A new accessibility service from outside a store is told at once, with the switch that turns it off; a store app's is named calmly. */

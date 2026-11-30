@@ -21,8 +21,9 @@ public final class SecurityJob extends JobService {
                 var scan=SecurityWatch.refresh(this,()->cancelled.get() || !SecurityWatch.enabled(this));
                 if (scan!=null && !cancelled.get() && SecurityWatch.enabled(this)) {
                     // Each urgent change on its own notification; the rest as the one summary that opens 최근 변경.
-                    SecurityWatch.notifyUrgent(this,scan.urgent());
-                    if (scan.alerts()>scan.urgent().size()) SecurityWatch.notifyChanges(this,scan.alerts()-scan.urgent().size());
+                    var telling=dev.jun.gyeot.core.ZombieCheck.telling(scan.urgent(),scan.alerts());
+                    SecurityWatch.notifyUrgent(this,telling.each());
+                    if (telling.summary()>0) SecurityWatch.notifyChanges(this,telling.summary());
                 }
             } catch (Exception unavailable) { retry=true; }
             boolean reschedule=retry;

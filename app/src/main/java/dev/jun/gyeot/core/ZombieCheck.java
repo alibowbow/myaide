@@ -25,8 +25,24 @@ public final class ZombieCheck {
         Level(String word) { this.word = word; }
     }
     public record Suspect(PhoneRisk.App app, Level level, int score, List<String> reasons, String source, String guide) {}
-    /** A change worth telling at once: kind 접근성, 기기 관리자, 알림 접근 or 스토어 밖 설치. */
-    public record Alert(String id, String label, String kind, String title, String text) {}
+    /**
+     * A change worth telling at once: kind 접근성, 기기 관리자, 알림 접근, 문자 읽기, 원격 조종 설치 or 스토어 밖 설치. urgency: 0 a
+     * suspect or a remote-control app, 1 a device admin, 2 accessibility, 3 notification access, 4 an app appearing (most urgent first).
+     */
+    public record Alert(String id, String label, String kind, String title, String text, int urgency) {}
+    /** The alerts told one by one (the most urgent, at most three) and the count left for the one summary notification. */
+    public record Telling(List<Alert> each, int summary) {}
+    /**
+     * How a scan's changes are told: the most urgent alerts first, three of them each on its own notification, and every other
+     * change (urgent ones beyond three included: 검토, they were dropped in package order) counted in the summary. alerts: all the
+     * changes the scan recorded as worth telling (the urgent ones among them).
+     */
+    public static Telling telling(List<Alert> urgent, int alerts) {
+        List<Alert> sorted = new ArrayList<>(urgent);
+        sorted.sort(Comparator.comparingInt(Alert::urgency));
+        List<Alert> each = List.copyOf(sorted.subList(0, Math.min(3, sorted.size())));
+        return new Telling(each, Math.max(0, Math.max(alerts, urgent.size()) - each.size()));
+    }
     /** One app's data while not on screen (bytes), from NetworkStatsManager. */
     public record Traffic(String id, long sent, long received) {}
     /** An app's background data: flagged when it looks like something sending the phone's data out. */
@@ -74,6 +90,28 @@ public final class ZombieCheck {
     private static boolean sms(PhoneRisk.App app) { return has(app, "SEND_SMS", "READ_SMS", "RECEIVE_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH"); }
     private static boolean calls(PhoneRisk.App app) { return has(app, "READ_CALL_LOG", "PROCESS_OUTGOING_CALLS", "ANSWER_PHONE_CALLS", "CALL_PHONE"); }
     private static boolean hiddenBoot(PhoneRisk.App app) { return !app.launcher() && has(app, "RECEIVE_BOOT_COMPLETED"); }
+    private static boolean readsTexts(PhoneRisk.App app) { return has(app, "READ_SMS", "RECEIVE_SMS"); }
+    /** Installed by hand from a file someone handed over (a messenger, a browser, a file app): not a store, not a computer (adb). */
+    private static boolean handed(PhoneRisk.App app) {
+        String installer = app.installer() == null ? "" : app.installer();
+        return !trusted(app) && !installer.isBlank() && !installer.equals("com.android.shell");
+    }
+    /**
+     * Remote-support apps that let someone else see and control this phone (검토: the voice-phishing takeover, "검찰입니다 … AnyDesk를
+     * 설치하세요"): by their own packages, or their name. Apps that only control other computers (TeamViewer Remote Control, Chrome 원격
+     * 데스크톱) are not these. TeamViewer QuickSupport controls a Samsung phone through Samsung's own path, with no accessibility.
+     */
+    private static final List<String> REMOTE_IDS = List.of("com.anydesk.", "com.teamviewer.quicksupport", "com.teamviewer.host", "com.carriez.flutter_hbb",
+        "com.rsupport.rv", "com.rsupport.remotecall", "com.rsupport.rs.", "com.sand.airdroid", "com.sand.airmirror", "com.splashtop.streamer", "com.splashtop.sos",
+        "com.logmein.rescue", "com.zoho.assist.agent", "com.islonline.isllight", "com.remotepc.");
+    private static final java.util.regex.Pattern REMOTE_NAME = java.util.regex.Pattern.compile("(?i)anydesk|quick\\s*support|rustdesk|remote\\s*(?:view|call|support)|airdroid|애니데스크|팀뷰어\\s*퀵|원격\\s*(?:지원|제어|조종|상담)");
+    public static boolean remote(PhoneRisk.App app) {
+        if (app == null || app.system() || app.self()) return false;
+        for (String id : REMOTE_IDS) if (app.id().startsWith(id)) return true;
+        return REMOTE_NAME.matcher(app.label() == null ? "" : app.label()).find();
+    }
+    static final String REMOTE_WHY = "원격 조종 앱이라 다른 사람이 이 휴대폰 화면을 보고 대신 누를 수 있어요";
+    static final String REMOTE_GUIDE = "전화로 누가 설치·허용하라고 했다면 보이스피싱이에요: 전화를 끊고 앱을 지우세요. 직접 쓰는 앱이면 그대로 두세요.";
 
     /**
      * The apps that could control or watch the phone, most serious first (그 안에서 점수 순). Not system apps, not this app. A
@@ -107,14 +145,20 @@ public final class ZombieCheck {
         if (app.installs()) { score += 10; reasons.add("다른 앱을 설치할 수 있게 허용돼 있어요"); }
         if (hiddenBoot(app)) { score += 25; reasons.add("실행 아이콘 없이 휴대폰이 켜질 때 스스로 시작해요"); }
         else if (!app.launcher() && outside) { score += 5; reasons.add("실행 아이콘이 없어요"); }
-        boolean control = app.accessibility() || app.admin() || app.notifications() || sms(app) || calls(app);
+        boolean remote = remote(app);
+        if (remote) { score += 30; reasons.add(0, REMOTE_WHY); }
+        boolean control = app.accessibility() || app.admin() || app.notifications() || sms(app) || calls(app) || remote;
         if (outside) score += unknown ? 15 : 25;
-        if (outside && app.installed() > 0 && now - app.installed() < 7 * DAY) {
+        boolean lately = app.installed() > 0 && now - app.installed() < 7 * DAY;
+        if ((outside || remote) && lately) {
             long days = Math.max(0, (now - app.installed()) / DAY);
             score += 5; reasons.add(days == 0 ? "오늘 설치됐어요" : days + "일 전에 설치됐어요");
         }
         Level level;
-        if (outside && (app.accessibility() || app.admin() || (app.notifications() && sms(app)) || (control && hiddenBoot(app)))) level = Level.HIGH;
+        // 의심: from outside a store with a trojan's powers (a fake 택배 조회 app from a text link reading the codes included), or a
+        // remote-control app installed this week, from a store too: the voice-phishing caller has it installed from Play.
+        if (outside && (app.accessibility() || app.admin() || (app.notifications() && sms(app)) || (control && hiddenBoot(app)) || (handed(app) && readsTexts(app)))) level = Level.HIGH;
+        else if (remote && lately) level = Level.HIGH;
         else if (control || (outside && hiddenBoot(app))) level = Level.CHECK;
         else if (outside) level = Level.NOTE;
         else return null;
@@ -123,9 +167,12 @@ public final class ZombieCheck {
     }
     /** What to do, short enough for the two lines under a menu's title (the steps' order: an admin app cannot be removed first). */
     static String guide(PhoneRisk.App app, Level level) {
+        if (remote(app)) return REMOTE_GUIDE;
         if (level == Level.HIGH) {
             if (app.admin()) return "기기 관리자 해제 → " + (app.accessibility() ? "접근성 끄기 → " : "") + "앱 삭제 순서로 하세요.";
-            return app.accessibility() ? "기억에 없으면 접근성을 끄고 앱을 지우세요." : "기억에 없으면 알림 접근을 끄고 앱을 지우세요.";
+            if (app.accessibility()) return "기억에 없으면 접근성을 끄고 앱을 지우세요.";
+            if (app.notifications()) return "기억에 없으면 알림 접근을 끄고 앱을 지우세요.";
+            return "문자·링크로 받은 앱이면 바로 지우세요. 그동안 인터넷을 막아 둘 수 있어요.";
         }
         if (level == Level.CHECK)
             return trusted(app) ? "직접 켠 기능이면 그대로 두세요. 기억에 없으면 그 권한만 끄세요." : "직접 설치한 앱이 아니면 지우세요. 그동안 인터넷을 막아 둘 수 있어요.";
@@ -135,14 +182,20 @@ public final class ZombieCheck {
     public static final String AFTER = "지운 뒤 Play 프로텍트로 다시 검사하세요. 그 앱이 있을 때 은행 앱을 썼다면 다른 기기에서 비밀번호를 바꾸세요.";
 
     /**
-     * A change SecurityWatch saw that is told at once: an app given accessibility, device admin or notification access, or an app
-     * from outside a store appearing. gained: the powers it newly holds (SecurityWatch.powers' words); isNew: not in the last scan.
+     * A change SecurityWatch saw that is told at once: an app given accessibility, device admin or notification access, a
+     * remote-control app installed or switched on, an app from a file reading texts, or an app from outside a store appearing. gained: the powers it newly holds (SecurityWatch.powers' words); isNew: not in the last scan.
      * null for anything else, for system apps and for this app.
      */
     public static Alert alert(PhoneRisk.App app, List<String> gained, boolean isNew) {
         if (app == null || app.self() || app.system()) return null;
         boolean outside = !trusted(app);
         String name = app.label();
+        if (remote(app) && (gained.contains("접근성") || isNew)) {
+            boolean on = gained.contains("접근성");
+            return new Alert(app.id(), name, on ? "접근성" : "원격 조종 설치", "원격 조종 앱 · " + name + (on ? "에 접근성 권한" : " 설치"),
+                source(app) + " · 다른 사람이 이 휴대폰 화면을 보고 대신 누를 수 있어요. 전화로 누가 설치·허용하라고 했다면 보이스피싱이에요: 전화를 끊고 "
+                    + (on ? "접근성을 끈 뒤 앱을 지우세요." : "앱을 지우세요."), 0);
+        }
         for (String kind : List.of("접근성", "기기 관리자", "알림 접근")) {
             if (!gained.contains(kind)) continue;
             String what = switch (kind) {
@@ -156,10 +209,15 @@ public final class ZombieCheck {
                 default -> "직접 허용한 게 아니면 알림 접근을 끄세요.";
             };
             String title = outside ? "좀비폰 의심 · " + name + "에 " + kind + " 권한" : "새 " + (kind.equals("접근성") ? "접근성 서비스" : kind.equals("기기 관리자") ? "기기 관리자" : "알림 접근") + " · " + name;
-            return new Alert(app.id(), name, kind, title, source(app) + " · " + what + " " + off);
+            int urgency = outside ? 0 : kind.equals("기기 관리자") ? 1 : kind.equals("접근성") ? 2 : 3;
+            return new Alert(app.id(), name, kind, title, source(app) + " · " + what + " " + off, urgency);
         }
+        // An app from a text, a messenger or a browser that reads texts: the fake 택배·청첩장 app taking the codes.
+        if (handed(app) && readsTexts(app) && (isNew || gained.contains("READ_SMS") || gained.contains("RECEIVE_SMS")))
+            return new Alert(app.id(), name, "문자 읽기", "좀비폰 의심 · " + name + "에 문자 권한",
+                source(app) + " · 문자(인증번호 포함)를 읽고 보낼 수 있어요. 가짜 택배·청첩장 앱이 이렇게 들어와요. 직접 설치한 앱이 아니면 지우세요.", 0);
         if (isNew && outside)
-            return new Alert(app.id(), name, "스토어 밖 설치", "스토어 밖 앱 설치 · " + name, source(app) + ". 직접 설치한 앱이 아니면 지우세요. 앱 정보에서 권한을 볼 수 있어요.");
+            return new Alert(app.id(), name, "스토어 밖 설치", "스토어 밖 앱 설치 · " + name, source(app) + ". 직접 설치한 앱이 아니면 지우세요. 앱 정보에서 권한을 볼 수 있어요.", 4);
         return null;
     }
 

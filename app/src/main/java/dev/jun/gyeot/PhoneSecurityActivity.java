@@ -710,18 +710,21 @@ public final class PhoneSecurityActivity extends Activity {
         status(high>0?"좀비폰 의심 앱 "+high+"개":check>0?"조종·감시 권한이 있는 앱 "+check+"개":"조종·감시할 수 있는 앱 없음",
                 "보이는 앱의 접근성·기기 관리자·알림 접근·문자 권한·숨은 아이콘·설치 경로를 봤어요. 백신 검사는 아니에요.",
                 high>0?R.drawable.ic_eye:R.drawable.ic_info,high>0?Ui.ERROR:check>0?Ui.WARNING:Ui.MUTED);
-        suspects(d,ZombieCheck.Level.HIGH,"의심 · 먼저 확인");
-        suspects(d,ZombieCheck.Level.CHECK,"확인 권장 · 직접 켠 기능이면 그대로");
-        if(note>0) suspects(d,ZombieCheck.Level.NOTE,"참고 · 스토어 밖에서 설치한 앱");
+        suspects(d,ZombieCheck.Level.HIGH,"의심 · 먼저 확인",null);
+        // A remote-control app is never under "직접 켠 기능이면 그대로": that is what a voice-phishing caller has the victim do.
+        suspects(d,ZombieCheck.Level.CHECK,"원격 조종 앱 · 전화로 설치하라고 했다면 사기",true);
+        suspects(d,ZombieCheck.Level.CHECK,"확인 권장 · 직접 켠 기능이면 그대로",false);
+        if(note>0) suspects(d,ZombieCheck.Level.NOTE,"참고 · 스토어 밖에서 설치한 앱",null);
         LinearLayout manual=section(body,"시스템에서 직접 확인");
         row(manual,0,"접근성 · 설치된 앱","화면을 읽고 누르는 앱",()->system(SecurityPages.accessibility(),SecurityPages.path("접근성")));
         row(manual,0,"기기 관리자 앱","지우지 못하게 막는 앱",()->system(SecurityPages.admins(),SecurityPages.path("기기 관리자")));
         row(manual,0,"알림 접근","알림·인증번호를 읽는 앱",()->system(List.of(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)),SecurityPages.path("알림 접근")));
-        text("앱을 누르면 끄는 곳으로 바로 가요. 새 접근성·기기 관리자·알림 접근·스토어 밖 앱이 생기면 ‘변경 알림’이 바로 알려요.");
+        text("앱을 누르면 끄는 곳으로 바로 가요. 새 접근성·기기 관리자·알림 접근·원격 조종 앱·스토어 밖 앱이 생기면 ‘변경 알림’이 바로 알려요.");
     }
-    private void suspects(Defence d,ZombieCheck.Level level,String title) {
+    /** remote: only remote-control apps (true), only the others (false), or all (null). */
+    private void suspects(Defence d,ZombieCheck.Level level,String title,Boolean remote) {
         List<ZombieCheck.Suspect> shown=new ArrayList<>();
-        for(var s:d.suspects()) if(s.level()==level) shown.add(s);
+        for(var s:d.suspects()) if(s.level()==level && (remote==null || remote==ZombieCheck.remote(s.app()))) shown.add(s);
         if(shown.isEmpty()) return;
         LinearLayout group=section(body,title);
         int limit=level==ZombieCheck.Level.NOTE?12:shown.size();
@@ -814,7 +817,7 @@ public final class PhoneSecurityActivity extends Activity {
                 WifiRisk.Seen before=WifiGuard.observe(this,r.net(),r.handle());
                 List<PhoneRisk.Finding> findings=WifiRisk.findings(r.net(),before);
                 // Seen here: not told again as a notification.
-                WifiGuard.told(this,WifiRisk.notice(r.net(),before,r.handle()));
+                WifiGuard.told(this,WifiRisk.notice(r.net(),before,System.currentTimeMillis()));
                 runOnUiThread(()->{ if(current(token)) showWifi(r.net(),findings); });
             } catch(RuntimeException unreadable) {
                 runOnUiThread(()->{ if(current(token)) { screen("wifi","Wi-Fi 점검"); text("네트워크 정보를 읽지 못했어요."); action("다시 점검",this::wifi); } });

@@ -25,8 +25,8 @@ public final class SecurityLink {
     }
     /**
      * kind: what decided it, for the smishing warning (core/Smishing): invalid, hidden (a user@ or %-encoded address), official,
-     * lookalike, installer, short, ip, brand (a brand's name inside another domain), context (the words name a service the link is
-     * not), http, unknown.
+     * lookalike, installer, short, ip, brand (a brand's name inside another domain), abroad (a brand's own name under another
+     * country's ending: google.com.au), context (the words name a service the link is not), http, unknown.
      */
     public record Result(String host,String reason,String official,Verdict verdict,String kind) {
         public Result(String host,String reason,String official,Verdict verdict) { this(host,reason,official,verdict,verdict.name().toLowerCase(Locale.ROOT)); }
@@ -60,7 +60,9 @@ public final class SecurityLink {
         new Brand("배달의민족", "baemin", false, "", "baemin.com", "woowahan.com"),
         new Brand("당근", "daangn", false, "", "daangn.com", "karrotmarket.com"),
         new Brand("삼성", "samsung", false, "", "samsung.com", "samsungsvc.co.kr", "samsungcard.com", "samsungfire.com", "samsunglife.com", "samsungpop.com", "samsungsds.com", "samsungdisplay.com"),
-        new Brand("구글", "google", false, "", "google.com", "google.co.kr", "youtube.com", "youtu.be", "goo.gl", "gstatic.com", "googleusercontent.com", "android.com", "gmail.com"),
+        new Brand("구글", "google", false, "", "google.com", "google.co.kr", "youtube.com", "youtu.be", "goo.gl", "gstatic.com", "googleusercontent.com", "android.com", "gmail.com",
+            "google-analytics.com", "youtube-nocookie.com", "googleapis.com", "googlevideo.com", "ytimg.com", "ggpht.com", "googletagmanager.com", "googlesyndication.com",
+            "googleadservices.com", "doubleclick.net", "withgoogle.com", "blogger.com", "blogspot.com"),
         new Brand("KB국민은행", "kbstar", false, "국민은행|kb\\s*국민|kb스타", "kbstar.com", "kbfg.com", "kbsec.com", "kbinsure.co.kr"),
         new Brand("KB국민카드", "kbcard", false, "국민카드|kb카드", "kbcard.com"),
         new Brand("신한", "shinhan", false, "신한", "shinhan.com", "shinhancard.com", "shinhansec.com", "shinhanlife.co.kr"),
@@ -99,7 +101,18 @@ public final class SecurityLink {
         "t.co", "tny.im", "gg.gg", "x.gd", "shrtco.de", "linktr.ee", "qrco.de", "short.gy", "tiny.cc", "hoy.kr", "di.do", "bitly.ws", "cutt.us", "gooo.kr");
     /** Two-label endings: the name a site registered is the label before them (kbstar.co.kr → kbstar, not co). */
     private static final Set<String> SECOND = Set.of("co.kr", "or.kr", "go.kr", "ne.kr", "re.kr", "pe.kr", "ac.kr", "ms.kr", "hs.kr", "es.kr", "sc.kr", "kg.kr", "mil.kr",
-        "co.jp", "ne.jp", "or.jp", "com.cn", "net.cn", "org.cn", "co.uk", "org.uk", "com.au", "com.br", "com.tw", "com.hk", "com.sg", "co.in", "com.vn", "com.ph");
+        "co.jp", "ne.jp", "or.jp", "com.cn", "net.cn", "org.cn", "co.uk", "org.uk", "com.au", "com.br", "com.tw", "com.hk", "com.sg", "co.in", "com.vn", "com.ph",
+        "com.mx", "com.ar", "com.tr", "com.my", "com.sa", "com.eg", "com.pk", "com.ua", "com.pe", "com.co", "com.ng", "co.th", "co.id", "co.za", "co.nz", "co.il");
+    /**
+     * The words a phishing address adds to a service's name (kbstar-security, nid-naver, cjlogistics-kr, kakao-pay): with one of them,
+     * or on a cheap ending (ODD), the name-plus-word is a sure look-alike (BLOCK). Without one (android-x86, naver-cafe-tips) it may be
+     * any site about the service: named (REVIEW), still opened.
+     */
+    private static final Set<String> LURE = Set.of("login", "logon", "signin", "sign", "secure", "security", "safe", "safety", "verify", "verification", "auth", "cert",
+        "account", "accounts", "id", "nid", "member", "members", "user", "my", "update", "event", "events", "gift", "giftcard", "reward", "rewards", "prize", "coupon",
+        "point", "points", "refund", "help", "support", "service", "services", "center", "cs", "customer", "care", "kr", "korea", "official", "check", "confirm",
+        "notice", "alert", "info", "mobile", "m", "app", "web", "online", "pay", "bank", "banking", "card", "wallet", "delivery", "post", "parcel", "track", "tracking",
+        "fine", "tax", "gov", "now", "go", "open", "free");
     /** Endings cheap to register and common in phishing; a weak sign only, and only in a message (core/Smishing). */
     private static final Set<String> ODD = Set.of("xyz", "top", "icu", "click", "shop", "site", "online", "live", "vip", "cc", "cyou", "buzz", "sbs", "cfd", "bond",
         "monster", "rest", "lol", "quest", "mom", "work", "support", "help", "zip", "mov", "tk", "ml", "ga", "cf", "gq", "pw", "fun", "store", "space", "website", "club", "info", "su", "ru");
@@ -183,6 +196,8 @@ public final class SecurityLink {
                 if (brand.strict() && host.contains(brand.key()))
                     return new Result(host, "금융 서비스 이름을 사용하지만 공식 도메인과 달라요.", brand.domains().get(0), Verdict.BLOCK, "lookalike");
             }
+            Result abroad = abroad(host);
+            if (abroad != null) return abroad;
             Result fake = lookalike(host);
             if (fake != null) return fake;
             if (PhoneRisk.installer(uri.getPath()))
@@ -226,14 +241,15 @@ public final class SecurityLink {
      */
     private static Result lookalike(String host) {
         String dotted = "." + host + ".";
+        String name = registered(host);
         for (Brand brand : BRANDS) {
             if (brand.strict()) continue;
             for (String domain : brand.domains())
                 if (Pattern.compile("[.\\-]" + Pattern.quote(domain) + "[.\\-]").matcher(dotted).find())
                     return fake(host, brand, brand.name() + " 공식 주소(" + domain + ") 뒤에 다른 주소를 붙인 가짜예요.");
         }
-        String name = registered(host);
         List<String> parts = List.of(name.split("-"));
+        boolean lure = oddEnding(host) || parts.stream().anyMatch(LURE::contains);
         for (int i = 0; i + 1 < parts.size(); i++)
             if ((parts.get(i).equals("go") || parts.get(i).equals("gov")) && parts.get(i + 1).equals("kr"))
                 return fake(host, BRANDS.get(3), "정부 기관 주소(go.kr)를 흉내 낸 이름이에요.");
@@ -245,17 +261,43 @@ public final class SecurityLink {
             // An official site's own name with a word added (kakaopay-event, secure-shinhancard).
             if (parts.size() > 1 && !brand.suffix()) for (String domain : brand.domains()) {
                 String own = registered(domain);
-                if (own.length() >= 5 && parts.contains(own))
-                    return fake(host, brand, brand.name() + " 주소 이름(" + own + ")에 다른 말을 붙인 주소예요(공식: " + domain + ").");
+                if (own.length() < 5 || !parts.contains(own)) continue;
+                String why = brand.name() + " 주소 이름(" + own + ")에 다른 말을 붙인 주소예요(공식: " + domain + ").";
+                return lure ? fake(host, brand, why) : named(host, brand, why + " 그 서비스를 다루는 다른 사이트일 수 있어요.");
             }
             if (brand.key().length() < 4) continue;
-            if (parts.size() > 1 && parts.contains(brand.key()))
-                return fake(host, brand, brand.name() + " 이름에 다른 말을 붙인 주소예요(" + brand.name() + " 공식: " + brand.domains().get(0) + ").");
+            if (parts.size() > 1 && parts.contains(brand.key())) {
+                String why = brand.name() + " 이름에 다른 말을 붙인 주소예요(" + brand.name() + " 공식: " + brand.domains().get(0) + ").";
+                return lure ? fake(host, brand, why) : named(host, brand, why + " 그 서비스를 다루는 다른 사이트일 수 있어요.");
+            }
             String digits = digitsToLetters(name);
             if (!name.contains(brand.key()) && (digits.equals(brand.key()) || digits.contains(brand.key()) && brand.key().length() >= 5))
                 return fake(host, brand, brand.name() + " 이름의 글자를 숫자로 바꾼 주소예요.");
         }
         return null;
+    }
+    /**
+     * A service's own name registered under another country's ending (google.com.au, samsung.com.cn, google.de): most often that
+     * country's own site of the service, which this list does not hold. Named, not blocked; in a message it is no strong sign.
+     */
+    private static Result abroad(String host) {
+        String name = registered(host);
+        if (name.length() < 5) return null;
+        for (Brand brand : BRANDS) {
+            if (brand.strict() || brand.suffix()) continue;
+            for (String domain : brand.domains()) {
+                if (!registered(domain).equals(name)) continue;
+                String ending = host.substring(host.lastIndexOf(name + ".") + name.length() + 1);
+                // A Korean ending (kakaobank.kr) is not another country's site: it stays a brand name in another domain.
+                if (!ending.matches("(?:[a-z]{2,3}\\.)?[a-z]{2}") || ending.endsWith("kr") || ending.equals(domain.substring(name.length() + 1))) continue;
+                return new Result(host, brand.name() + " 이름의 다른 나라 주소예요(" + ending + "). 그 나라의 " + brand.name() + " 사이트일 수 있어요(공식: " + domain + ").",
+                    domain, Verdict.REVIEW, "abroad");
+            }
+        }
+        return null;
+    }
+    private static Result named(String host, Brand brand, String why) {
+        return new Result(host, why, brand.suffix() ? "" : brand.domains().get(0), Verdict.REVIEW, "brand");
     }
     private static Result fake(String host, Brand brand, String why) {
         return new Result(host, why, brand.suffix() ? "" : brand.domains().get(0), Verdict.BLOCK, "lookalike");

@@ -77,6 +77,22 @@ public final class SecurityRegression {
             check(!SecurityLink.inspect(real, "").block(), "a real site is not blocked: " + real + " → " + SecurityLink.inspect(real, "").reason());
             check(SecurityLink.openRefusal(real).isEmpty(), "퍼레 opens a real site: " + real);
         }
+        // Real sites the look-alike rules must not refuse (검토: a Google Maps link from Australia was refused as phishing): a brand's own
+        // name under another country's ending, the brand's own hyphenated domains, a project named after a platform. Opened, at most named.
+        for (String real : new String[]{"https://www.google.com.au/maps/place/x", "https://www.google.com.br/", "https://www.google.com.tw/search?q=x", "https://www.samsung.com.cn/",
+                "https://www.google.de/", "https://www.google.co.jp/", "https://www.google.com.mx/", "https://www.google-analytics.com/", "https://www.youtube-nocookie.com/embed/x",
+                "https://android-x86.org/", "https://www.samsung.co.uk/", "https://naver-cafe-tips.com/"}) {
+            var r = SecurityLink.inspect(real, "");
+            check(!r.block(), "a real site is not blocked: " + real + " → " + r.reason());
+            check(SecurityLink.openRefusal(real).isEmpty(), "퍼레 and the AI browser open a real site: " + real + " → " + SecurityLink.openRefusal(real));
+        }
+        check(SecurityLink.inspect("https://www.google-analytics.com/", "").verdict() == SecurityLink.Verdict.OFFICIAL, "Google's own hyphenated domain is official");
+        // … while the same shapes with a phishing word or a cheap ending stay blocked.
+        for (String fake : new String[]{"https://www.google.com.au.verify-login.com/", "https://samsung-account.com/", "https://google-login.site/", "https://kbstar-event.com/",
+                "https://naver.com.kr/"}) {
+            var r = SecurityLink.inspect(fake, "");
+            check(r.block(), "still blocked: " + fake + " → " + r.verdict() + " " + r.reason());
+        }
         check(SecurityLink.inspect("https://event.example/", "신한카드 결제 취소 https://event.example/").verdict() == SecurityLink.Verdict.REVIEW, "a card company named in the words, another domain in the link");
         check(SecurityLink.inspect("https://youtu.be/abc", "카카오톡으로 공유 https://youtu.be/abc").verdict() == SecurityLink.Verdict.OFFICIAL, "sharing from KakaoTalk is not a Kakao claim");
         check(SecurityLink.inspect("https://www.example.org/", "카카오톡으로 공유 https://www.example.org/").verdict() == SecurityLink.Verdict.UNKNOWN, "a portal named in a share is not a claim");

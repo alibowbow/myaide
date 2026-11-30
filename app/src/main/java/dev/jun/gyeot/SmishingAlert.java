@@ -61,7 +61,11 @@ final class SmishingAlert {
         Intent look = new Intent(c, PhoneSecurityActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("warned", r.level().word + " · " + app + " · " + r.why());
         if (!r.link().isEmpty()) look.putExtra("linkToInspect", r.link()); else look.putExtra("page", "recovery");
-        int code = BASE + (id & 0x3f);
+        // One id for every smishing warning, each its own notification by its tag and its own tap by the intent's identifier (검토:
+        // ids from a hash overlapped the zombie and Wi-Fi alerts', and a later warning could replace one of them or redirect its tap).
+        int code = BASE;
+        String tag = "sms:" + Integer.toHexString(id);
+        look.setIdentifier(tag);
         PendingIntent open = PendingIntent.getActivity(c, code, look, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String text = r.why() + (host == null || host.isEmpty() ? "" : " · 링크: " + host);
         String more = String.join("\n", r.reasons()) + (r.link().isEmpty() ? "\n돈·신분증·인증번호를 보내기 전에 그 사람에게 직접 전화해 확인하세요."
@@ -73,6 +77,6 @@ final class SmishingAlert {
             .setContentIntent(open).setAutoCancel(true)
             .addAction(new Notification.Action.Builder(null, r.link().isEmpty() ? "대응 안내" : "링크 검사", open).build())
             .build();
-        nm.notify(code, note);
+        nm.notify(tag, code, note);
     }
 }

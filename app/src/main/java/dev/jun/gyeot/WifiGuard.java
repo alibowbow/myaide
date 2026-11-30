@@ -115,7 +115,7 @@ final class WifiGuard {
         if (!on(c) || info == null) return;
         WifiRisk.Net net = snapshot(c, network, info);
         long handle = network.getNetworkHandle();
-        tell(c, WifiRisk.notice(net, observe(c, net, handle), handle));
+        tell(c, WifiRisk.notice(net, observe(c, net, handle), System.currentTimeMillis()));
     }
 
     /** The network now (off the main thread): the Wi-Fi Android shows this app, with its name when location is allowed. */
@@ -298,21 +298,24 @@ final class WifiGuard {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null || !nm.areNotificationsEnabled()) return;
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Wi-Fi 경고", NotificationManager.IMPORTANCE_HIGH));
-        int id = NOTE + (notice.key().hashCode() & 0x3f);
-        PendingIntent look = PendingIntent.getActivity(c, id, new Intent(c, PhoneSecurityActivity.class).putExtra("page", "wifi").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        // One id for the Wi-Fi warnings, each its own notification by its tag and each tap its own PendingIntent by its identifier
+        // (검토: a hash-picked id overlapped the zombie and smishing alerts' and could replace one of them).
+        int id = NOTE;
+        String tag = "wifi:" + notice.key();
+        PendingIntent look = PendingIntent.getActivity(c, id, SecurityWatch.unique(new Intent(c, PhoneSecurityActivity.class).putExtra("page", "wifi").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tag),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Intent fix = switch (notice.action()) {
+        Intent fix = SecurityWatch.unique(switch (notice.action()) {
             case "dns" -> new Intent(c, PhoneSecurityActivity.class).putExtra("page", "wifi").putExtra("fix", "dns").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             case "certs" -> SecurityPages.best(c, SecurityPages.certs());
             default -> SecurityPages.best(c, SecurityPages.wifi());
-        };
+        }, tag + ":fix");
         Notification.Builder note = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_lock)
             .setContentTitle(notice.title()).setContentText(notice.text()).setStyle(new Notification.BigTextStyle().bigText(notice.text()))
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(look).setAutoCancel(true);
         if (fix != null) note.addAction(new Notification.Action.Builder(null, notice.button(),
             PendingIntent.getActivity(c, id + 1000, fix, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         note.addAction(new Notification.Action.Builder(null, "Wi-Fi 점검", look).build());
-        nm.notify(id, note.build());
+        nm.notify(tag, id, note.build());
         try { ((GyeotApp) c.getApplicationContext()).store().phoneLog("● Wi-Fi 경고: " + notice.title().replaceAll(" · .*$", "")); }
         catch (RuntimeException noStore) { /* told */ }
     }

@@ -62,6 +62,16 @@ public final class WifiRisk {
         };
     }
     private static boolean locked(int security) { return security != OPEN && security != WEP && security != OWE && security != UNKNOWN; }
+    private static boolean enterprise(int security) { return security == EAP || security == EAP_192 || security == EAP_WPA3 || security == PASSPOINT || security == PASSPOINT_R3 || security == OSEN; }
+    /** A router's name as it came from the box (iptime, NETGEAR …): thousands of different networks share it, secured in one place and open in another. */
+    private static final java.util.regex.Pattern DEFAULT_NAME = java.util.regex.Pattern.compile("(?i)(?:iptime|netgear|linksys|dlink|d-link|tp-link|tplink|asus|tenda|default|wireless|wifi|wi-fi|setup)(?:[ _-]?(?:5g|2\\.?4g|2g))?");
+    /**
+     * A name one operator runs in many places on many makers' routers (통신사 T wifi zone·U+zone·KT WiFi, eduroam, 공공 와이파이):
+     * another maker's router under it is no sign of a twin (검토).
+     */
+    private static final java.util.regex.Pattern SHARED_NAME = java.util.regex.Pattern.compile("(?i)t\\s*wifi\\s*zone.*|u\\+\\s*zone.*|kt[ _]?(?:free[ _]?)?wi-?fi.*|kt_?wlan.*|olleh\\s*wi-?fi.*|eduroam|public\\s*wi-?fi.*|seoul[ _]?wi-?fi.*|.*free[ _]?wi-?fi.*|.*[ _-]guest|guest.*");
+    static boolean defaultName(String ssid) { return ssid != null && DEFAULT_NAME.matcher(ssid.strip()).matches(); }
+    static boolean sharedName(String ssid) { return ssid != null && (SHARED_NAME.matcher(ssid.strip()).matches() || defaultName(ssid)); }
     private static String name(Net n) { return n.nameKnown() ? n.ssid() : "이 Wi-Fi"; }
 
     /** The router maker part of an access point address (aa:bb:cc), "" for none or a made-up (locally administered) one. */
@@ -96,14 +106,16 @@ public final class WifiRisk {
     private static PhoneRisk.Finding twin(Net n, Seen seen) {
         if (!n.wifi() || !n.nameKnown() || seen == null || seen.times() == 0) return null;
         boolean everLocked = !seen.securities().isEmpty() && seen.securities().stream().allMatch(WifiRisk::locked);
-        if (everLocked && n.bare()) {
+        // 의심 needs a network the phone has really used with its password (joined twice or more), under a name of its own: a name
+        // seen once at a friend's, or a router's default name (iptime), is secured in one place and open in another (검토).
+        if (everLocked && n.bare() && seen.times() >= 2 && !defaultName(n.ssid())) {
             String was = seen.securities().stream().map(WifiRisk::kind).distinct().reduce((a, b) -> a + "·" + b).orElse("");
             return new PhoneRisk.Finding(PhoneRisk.Level.DANGER, "같은 이름의 가짜 Wi-Fi 의심 · " + n.ssid(),
                 "전에 이 이름은 암호가 있는 Wi-Fi(" + was + ")였는데 지금은 " + (n.security() == OPEN ? "암호 없이" : "옛 방식(WEP)으로") + " 연결됐어요. 근처에서 누가 같은 이름으로 만든 Wi-Fi일 수 있어요. "
                     + "공유기 설정을 바꾸지 않았다면 Wi-Fi를 끄고, 이 네트워크를 ‘삭제’한 뒤 암호를 다시 넣어 연결하세요.", "wifi");
         }
         String m = maker(n.bssid());
-        if (seen.times() >= 5 && seen.makers().size() == 1 && !m.isEmpty() && !seen.makers().contains(m))
+        if (seen.times() >= 5 && seen.makers().size() == 1 && !m.isEmpty() && !seen.makers().contains(m) && !enterprise(n.security()) && !sharedName(n.ssid()))
             return new PhoneRisk.Finding(PhoneRisk.Level.CAUTION, "처음 보는 공유기 · " + n.ssid(),
                 "이 이름으로 " + seen.times() + "번 같은 회사 공유기에 연결했는데 지금은 다른 회사 공유기예요. 공유기를 바꾸지 않았다면 같은 이름의 가짜 Wi-Fi일 수 있어요. "
                     + "은행·로그인은 모바일 데이터로 하세요.", "wifi");
@@ -166,11 +178,12 @@ public final class WifiRisk {
 
     /**
      * The one warning worth a notification for the network now, or null: a twin, a bare Wi-Fi, a proxy, or a certificate set not
-     * told before. The key says what was told about which network (the caller tells each key once). handle: Android's id of this
-     * connection, for a network whose name is not known.
+     * told before. The key says what was told about which network (the caller tells each key once). now: the time (ms); a network
+     * whose name Android keeps back (location allowed only while the app is open) is told once a day, not on every connection
+     * (검토: Android's id changes with each one, so the same bus Wi-Fi was told again at every rejoin).
      */
-    public static Notice notice(Net n, Seen seen, long handle) {
-        String id = n.nameKnown() ? key(n.ssid()) : "net" + handle;
+    public static Notice notice(Net n, Seen seen, long now) {
+        String id = n.nameKnown() ? key(n.ssid()) : "unnamed" + Math.floorDiv(now + 9 * 3_600_000L, 86_400_000L);
         PhoneRisk.Finding twin = twin(n, seen);
         if (twin != null && twin.level() != PhoneRisk.Level.INFO)
             return new Notice(id + ":twin:" + n.security() + ":" + maker(n.bssid()), twin.title(), twin.detail(), "wifi", "Wi-Fi 설정");

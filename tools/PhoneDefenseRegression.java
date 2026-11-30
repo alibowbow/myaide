@@ -76,6 +76,50 @@ public final class PhoneDefenseRegression {
         var overlayOnly = app("com.example.overlay", "필기", "com.sec.android.app.samsungapps", true, false, false, false, Set.of(), true, false, NOW - 100 * DAY);
         check(ZombieCheck.rank(List.of(overlayOnly), NOW).isEmpty(), "overlay alone from a store is nothing to rank");
         check(String.join(" ", t.reasons()).contains("덮"), "overlay with accessibility explained: " + t.reasons());
+        smishingApps();
+        remoteControl();
+    }
+
+    /**
+     * The usual Korean smishing app (검토): a fake 택배 조회 installed from a link in a text, reading and sending texts (the codes),
+     * keeping its icon, no accessibility. It came from outside a store and reads the codes: 의심, told at once when it appears.
+     */
+    private static void smishingApps() {
+        var fake = app("kr.cj.parcel", "CJ택배조회", "com.samsung.android.messaging", true, false, false, false,
+            Set.of("RECEIVE_SMS", "READ_SMS", "SEND_SMS", "READ_CONTACTS"), false, false, NOW - DAY);
+        var ranked = ZombieCheck.rank(List.of(fake), NOW);
+        check(ranked.size() == 1 && ranked.get(0).level() == ZombieCheck.Level.HIGH, "a sideloaded app reading texts is a suspect: " + ranked);
+        check(!ranked.get(0).guide().contains("그대로"), "never told to leave it: " + ranked.get(0).guide());
+        check(ranked.get(0).source().contains("문자로 받은"), "where it came from: " + ranked.get(0).source());
+        var told = ZombieCheck.alert(fake, List.of(), true);
+        check(told != null && told.title().contains("의심") && told.text().contains("문자"), "told as a suspect when it appears: " + told);
+        var later = ZombieCheck.alert(app("kr.x.viewer", "뷰어", "com.android.chrome", true, false, false, false, Set.of("READ_SMS"), false, false, NOW - 90 * DAY), List.of("READ_SMS"), false);
+        check(later != null && later.title().contains("의심"), "a sideloaded app newly reading texts is told: " + later);
+        // A developer's own app over adb with an SMS permission is to check, not a suspect.
+        var adb = app("org.example.smsdebug", "SMS 테스트", "com.android.shell", true, false, false, false, Set.of("READ_SMS"), false, false, NOW - DAY);
+        check(ZombieCheck.rank(List.of(adb), NOW).get(0).level() == ZombieCheck.Level.CHECK, "adb-installed SMS app: check");
+    }
+
+    /**
+     * The voice-phishing takeover (검토): a caller has the victim install a remote-support app from Play and switch it on. A remote
+     * app is named as one, listed even with no power this check reads (TeamViewer QuickSupport works through Samsung's own path),
+     * a suspect when installed lately, and never told "직접 켠 기능이면 그대로".
+     */
+    private static void remoteControl() {
+        var anydesk = app("com.anydesk.anydeskandroid", "AnyDesk", "com.android.vending", true, true, false, false, Set.of(), true, false, NOW - DAY);
+        var quick = app("com.teamviewer.quicksupport.market", "TeamViewer QuickSupport", "com.android.vending", true, false, false, false, Set.of(), false, false, NOW - 2 * DAY);
+        var old = app("com.carriez.flutter_hbb", "RustDesk", "com.android.vending", true, false, false, false, Set.of(), false, false, NOW - 400 * DAY);
+        var viewer = app("com.teamviewer.teamviewer.market.mobile", "TeamViewer Remote Control", "com.android.vending", true, false, false, false, Set.of(), false, false, NOW - DAY);
+        var ranked = ZombieCheck.rank(List.of(old, quick, anydesk, viewer), NOW);
+        check(level(ranked, anydesk) == ZombieCheck.Level.HIGH && String.join(" ", find(ranked, anydesk).reasons()).contains("원격"), "AnyDesk installed yesterday: " + find(ranked, anydesk));
+        check(level(ranked, quick) == ZombieCheck.Level.HIGH, "QuickSupport listed with no power read: " + ranked);
+        check(level(ranked, old) == ZombieCheck.Level.CHECK, "a remote app used for a year: check: " + find(ranked, old));
+        for (var s : ranked) check(!s.guide().contains("그대로 두세요. 기억에") && s.guide().contains("전화"), "the remote guide names the phone call: " + s.guide());
+        check(find(ranked, viewer) == null, "a client that controls other computers is not listed");
+        var a = ZombieCheck.alert(anydesk, List.of("접근성"), false);
+        check(a != null && a.title().contains("원격 조종") && a.text().contains("보이스피싱") && !a.text().contains("직접 켠 게 아니면"), "the alert tells the victim who did turn it on: " + a);
+        var installed = ZombieCheck.alert(quick, List.of(), true);
+        check(installed != null && installed.title().contains("원격 조종"), "a remote app installed from Play is told: " + installed);
     }
     private static ZombieCheck.Suspect find(List<ZombieCheck.Suspect> all, PhoneRisk.App app) {
         for (var s : all) if (s.app() == app) return s;
@@ -102,6 +146,16 @@ public final class PhoneDefenseRegression {
         check(ZombieCheck.alert(app("com.example.sms", "문자 앱", "com.android.vending", true, false, false, false, Set.of(), false, false, NOW), List.of("READ_SMS"), false) == null, "a store app's SMS permission is in the history only");
         var self = new PhoneRisk.App("dev.jun.gyeot", "들퍼레", false, "", true, true, false, true, Set.of(), true, true, true, true, NOW, NOW);
         check(ZombieCheck.alert(self, List.of("접근성"), false) == null, "never this app itself");
+        // Many changes at once (검토: a scan deferred during voice chat): the most serious told first, the rest counted in the summary.
+        var plugin = app("com.samsung.android.geargplugin", "Galaxy Watch Plugin", "com.samsung.android.app.watchmanager", false, false, false, true, Set.of(), false, false, NOW);
+        var dropper1 = app("a.dropper.one", "도우미1", "com.sec.android.app.myfiles", true, false, false, false, Set.of(), false, false, NOW);
+        var dropper2 = app("b.dropper.two", "도우미2", "com.sec.android.app.myfiles", true, false, false, false, Set.of(), false, false, NOW);
+        var payload = app("z.payload", "업데이트", "com.sec.android.app.myfiles", true, true, false, false, Set.of(), false, false, NOW);
+        var all = List.of(ZombieCheck.alert(dropper1, List.of(), true), ZombieCheck.alert(dropper2, List.of(), true), ZombieCheck.alert(plugin, List.of("알림 접근"), false),
+            ZombieCheck.alert(payload, List.of("접근성"), true));
+        var telling = ZombieCheck.telling(all, 5);
+        check(telling.each().size() == 3 && telling.each().get(0).id().equals("z.payload"), "the payload's accessibility told first: " + telling.each());
+        check(telling.summary() == 2, "the summary counts the urgent one not shown and the other change: " + telling.summary());
     }
 
     private static void dataTheft() {
@@ -133,7 +187,7 @@ public final class PhoneDefenseRegression {
         var home = new WifiRisk.Net(true, "우리집", "88:36:6c:11:22:33", WifiRisk.SAE, "", List.of(), false, false, List.of(), 1, "dns.google", 0);
         var calm = WifiRisk.findings(home, WifiRisk.Seen.NONE);
         check(calm.stream().allMatch(f -> f.level() == PhoneRisk.Level.OK), "a WPA3 home Wi-Fi is calm: " + calm);
-        check(WifiRisk.notice(home, WifiRisk.Seen.NONE, 1) == null, "nothing told on a home Wi-Fi");
+        check(WifiRisk.notice(home, WifiRisk.Seen.NONE, NOW) == null, "nothing told on a home Wi-Fi");
         // An open café Wi-Fi: what, why, what 퍼레 and the browser do, and one tap.
         var cafe = net("Free_Cafe_WiFi", "f4:f2:6d:00:00:01", WifiRisk.OPEN);
         var open = WifiRisk.findings(cafe, WifiRisk.Seen.NONE);
@@ -192,7 +246,24 @@ public final class PhoneDefenseRegression {
         // Without the name (no location): the twin cannot be told, and that is said with one tap to fix.
         var nameless = net("", "", WifiRisk.PSK);
         check(WifiRisk.findings(nameless, null).stream().anyMatch(f -> f.action().equals("location")), "the name needs location: " + WifiRisk.findings(nameless, null));
-        check(!WifiRisk.notice(net("", "", WifiRisk.OPEN), null, 11).key().equals(WifiRisk.notice(net("", "", WifiRisk.OPEN), null, 12).key()), "an unnamed open Wi-Fi: told per connection");
+        // Without the name (location not allowed in the background), rejoining the same open Wi-Fi is not told again and again (검토):
+        // once a day for any unnamed open Wi-Fi, whatever Android's id for the connection.
+        var first = WifiRisk.notice(net("", "", WifiRisk.OPEN), null, NOW);
+        var again = WifiRisk.notice(net("", "", WifiRisk.OPEN), null, NOW + 3 * 3_600_000L);
+        check(first != null && first.key().equals(again.key()), "an unnamed open Wi-Fi: once a day, not per connection: " + first.key() + " / " + again.key());
+        check(!first.key().equals(WifiRisk.notice(net("", "", WifiRisk.OPEN), null, NOW + DAY).key()), "told again the next day");
+        // Networks one name covers in many places (검토): a carrier's, a school's on many makers; a router's default name.
+        WifiRisk.Seen carrier = WifiRisk.Seen.NONE;
+        for (int i = 0; i < 5; i++) carrier = WifiRisk.remember(carrier, net("T wifi zone_secure", "88:36:6c:11:22:3" + i, WifiRisk.EAP));
+        check(WifiRisk.findings(net("T wifi zone_secure", "00:11:22:33:44:55", WifiRisk.EAP), carrier).stream().noneMatch(f -> f.title().contains("공유기")), "a carrier's enterprise Wi-Fi on another maker: no sign");
+        check(WifiRisk.notice(net("T wifi zone_secure", "00:11:22:33:44:55", WifiRisk.EAP), carrier, NOW) == null, "and nothing told");
+        WifiRisk.Seen uzone = WifiRisk.Seen.NONE;
+        for (int i = 0; i < 6; i++) uzone = WifiRisk.remember(uzone, net("U+zone", "88:36:6c:11:22:3" + i, WifiRisk.PSK));
+        check(WifiRisk.findings(net("U+zone", "00:11:22:33:44:55", WifiRisk.PSK), uzone).stream().noneMatch(f -> f.title().contains("공유기")), "a carrier's public name on another maker: no sign");
+        var friend = WifiRisk.remember(WifiRisk.Seen.NONE, net("iptime", "88:36:6c:11:22:33", WifiRisk.PSK));
+        check(WifiRisk.findings(net("iptime", "00:26:66:00:00:01", WifiRisk.OPEN), friend).stream().noneMatch(f -> f.level() == PhoneRisk.Level.DANGER), "a router's default name, open elsewhere: not a twin");
+        var once = WifiRisk.remember(WifiRisk.Seen.NONE, net("민수네", "88:36:6c:11:22:33", WifiRisk.PSK));
+        check(WifiRisk.findings(net("민수네", "aa:bb:cc:dd:ee:01", WifiRisk.OPEN), once).stream().noneMatch(f -> f.level() == PhoneRisk.Level.DANGER), "seen once with a password: not enough for 의심");
         check(WifiRisk.maker("8a:36:6c:11:22:33").isEmpty() && WifiRisk.maker("02:00:00:00:00:00").isEmpty() && WifiRisk.maker("88:36:6C:11:22:33").equals("88:36:6c"), "router maker");
         check(WifiRisk.BLIND.contains("볼 수 없어요"), "says what an app cannot see");
     }
@@ -245,6 +316,18 @@ public final class PhoneDefenseRegression {
         quiet(kakao, "카카오톡", "동창회", "부고 알림 장례식장 https://bugo.example/view/1");
         quiet(kakao, "카카오톡", "친구", "내 번호 바뀌었어 저장해줘");
         quiet(sms, "메시지", "", "[Web발신] 인증번호 [123456]를 입력해주세요");
+        // Ordinary order and delivery texts from stores and couriers on their own sites (검토: each was '사기 의심').
+        quiet(sms, "메시지", "11번가", "[11번가] 주문하신 상품 배송 중 · 부재 시 경비실 보관 https://m.11st.co.kr/o/1");
+        quiet(sms, "메시지", "무신사", "[무신사] 상품이 배송 시작되었습니다. 배송조회는 아래 링크에서 확인하세요 https://www.musinsa.com/order/1");
+        quiet(sms, "메시지", "오늘의집", "[오늘의집] 주문이 접수됐어요. 배송지 변경은 https://ohou.se/orders/123 에서 확인하세요");
+        quiet(sms, "메시지", "대신택배", "[대신택배] 고객님 물품이 영업소에 보관중입니다 https://www.ds3211.co.kr/freight/1");
+        quiet(sms, "메시지", "교보문고", "[교보문고] 주문 결제 완료. 취소요청은 https://m.kyobobook.co.kr/order");
+        quiet(sms, "메시지", "SSG", "[SSG] 해외직구 통관 고유부호 확인 요청 https://m.ssg.com/x");
+        quiet(sms, "메시지", "CJ대한통운", "[CJ대한통운] 해외직구 상품 통관 진행 중입니다 https://m.cjlogistics.com/x");
+        quiet(kakao, "카카오톡", "친구", "여기 가 봐 https://www.google.com.au/maps/place/x");
+        // The same words with the smishing request still warn.
+        warn(sms, "메시지", "", "[Web발신] 배송 주소지 오류로 반송 예정. 주소 수정 https://delivery-check.com/a", "택배", "delivery-check.com");
+        warn(sms, "메시지", "", "[해외직구] 관세 미납으로 통관 보류 https://customs-pay.com/a", "택배", "customs-pay.com");
         quiet("com.example.notes", "메모", "", "택배 주소 확인 han.gl/abc12");
         // A friend's https link with a lure word through a messenger is not a smishing text; the same by SMS from nowhere is.
         quiet(kakao, "카카오톡", "친구", "청첩장 보내 https://wedding.example/invite/1");
