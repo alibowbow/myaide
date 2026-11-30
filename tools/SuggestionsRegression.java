@@ -18,7 +18,10 @@ import org.json.JSONObject;
  * a day still ahead and an undated one keep coming. After review: a card's bare 오늘, 지난 토요일 or 어제 is no day ahead; a
  * card's body (its reason) never hides other work; taken work keeps coming; a time of a habit, of yesterday or after an event
  * ends nothing; a bare 토요일 said the day after is the one gone; a memory's 다음 주 토요일 counts from when it was said, not
- * from its last update. Run by tools/build.py.
+ * from its last update. From the other review of the same fix (merged): a date's year from when it was said and never months
+ * ahead for the note or a card, the 모임 named by one word, a later plan's date (예약한 날), a weekly 모임 and the next one
+ * keeping a plan on, a range across a month's end, "이미 끝났어" not bringing it up again, and the material's marks counted in
+ * its limit. Run by tools/build.py.
  */
 final class SuggestionsRegression {
     private static int checked;
@@ -28,6 +31,7 @@ final class SuggestionsRegression {
     }
     private static void same(Object want, Object got, String why) { check(java.util.Objects.equals(want, got), why + ": want <" + want + "> got <" + got + ">"); }
     static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    static long on(int year, int month, int day) { return ZonedDateTime.of(year, month, day, 9, 0, 0, 0, SEOUL).toInstant().toEpochMilli(); }
     static long at(int month, int day, int hour, int minute) { return ZonedDateTime.of(2026, month, day, hour, minute, 0, 0, SEOUL).toInstant().toEpochMilli(); }
     /** Monday 2026-11-30, 09:00 in Seoul: the 진주 통치모임 was on the 14th and 15th. */
     static final long NOW = at(11, 30, 9, 0);
@@ -47,6 +51,12 @@ final class SuggestionsRegression {
         timesNotToday();
         weekdaysGone();
         memoriesCountFromWhenSaid();
+        yearsFromWhenSaid();
+        meetingByOneWord();
+        otherDatesKeepAPlan();
+        rangesAcrossMonths();
+        sayingItIsOver();
+        marksNotKept();
         System.out.println("SuggestionsRegression: " + checked + " checks passed");
     }
 
@@ -229,5 +239,84 @@ final class SuggestionsRegression {
             JSONObject older = new JSONObject().put("text", "다음 주 토요일 모임").put("createdAt", said).put("updatedAt", updated);
             same(said, Memory.toldAt(older), "a note changed before toldAt was kept: when it was written");
         } catch (org.json.JSONException impossible) { throw new AssertionError(impossible); }
+    }
+
+    /**
+     * A date's year comes from when it was said, and a date in the note or a card is never read as months ahead: in late
+     * November this spring's 3월 14일 결혼식 was read as next March (104일 뒤), and a year-old line's 1월 5일 as this January.
+     */
+    static void yearsFromWhenSaid() {
+        same("3월 14일(261일 전) 결혼식 다녀옴, 5/2(212일 전) 세미나 발표", Proactive.dated("3월 14일 결혼식 다녀옴, 5/2 세미나 발표", NOW, SEOUL), "this spring's");
+        check(Proactive.stale(card("3월 14일 결혼식 준비", "", ""), NOW, SEOUL), "this March is over");
+        check(Proactive.stale(card("5/2 세미나 자료 검토", "", ""), NOW, SEOUL), "this May is over");
+        same("[345일 전] 나: 1월 5일(329일 전) 신년회 장소 정했어", Proactive.dated("[345일 전] 나: 1월 5일 신년회 장소 정했어", NOW, SEOUL), "a line said a year ago");
+        same("내년 3월 14일(104일 뒤) 학회 발표", Proactive.dated("내년 3월 14일 학회 발표", NOW, SEOUL), "내년 says which year");
+        same("2025-12-05(360일 전) 송년회, 2026년 12월 5일(5일 뒤) 송년회", Proactive.dated("2025-12-05 송년회, 2026년 12월 5일 송년회", NOW, SEOUL), "a year written with it");
+        String wedding = Proactive.remembered("12월 5일 사촌 결혼식", at(8, 20, 9, 0), NOW, SEOUL);
+        same("[102일 전] 12월 5일 사촌 결혼식", wedding, "a memory with a date: led by when it was said");
+        same("[102일 전] 12월 5일(5일 뒤) 사촌 결혼식", Proactive.dated(wedding, NOW, SEOUL), "…so its date is read from then");
+        check(!Proactive.stale(card("사촌 결혼식 준비", "축의금과 옷을 챙겨요", "결혼식 준비물 알려 줘"), NOW, SEOUL, List.of(new Said("12월 5일 사촌 결혼식", at(8, 20, 9, 0), false))), "the wedding ahead is kept");
+        check(Proactive.stale(card("신년회 장소 예약", "신년회 장소를 잡아요", "신년회 장소 찾아 줘"), NOW, SEOUL, List.of(new Said("1월 5일 신년회", on(2025, 12, 20), false))), "said last December about January: gone");
+        check(!Proactive.stale(card("신년회 준비", "1월 5일 신년회 장소를 정해요", "신년회 장소 찾아 줘"), on(2026, 12, 20), SEOUL), "1월 5일 in late December is ahead");
+        check(Proactive.stale(card("송년회 준비", "12월 30일 송년회 장소를 정해요", "송년회 장소 찾아 줘"), on(2027, 1, 5), SEOUL), "12월 30일 in early January is gone");
+    }
+
+    /** A card that names the 모임 by one word (통치모임) or by its place and kind (진주 모임) is about it too. */
+    static void meetingByOneWord() {
+        List<Said> note = List.of(new Said(NOTE, 0, false));
+        check(Proactive.stale(card("통치모임 정산 어떻게 할까요?", "지난 모임 비용 정산을 아직 안 하셨다면 같이 정리해요", "통치모임 정산 도와줘"), NOW, SEOUL, note), "통치모임 alone");
+        check(Proactive.stale(card("진주 모임 정산", "진주 모임 비용을 정리해요", "정산 도와줘"), NOW, SEOUL, note), "진주 모임");
+        check(Proactive.stale(card("통치 모임 후기", "후기를 남겨요", "후기 써 줘"), NOW, SEOUL, note), "통치 모임");
+        check(!Proactive.stale(card("독서 모임 책 고르기", "다음 책을 골라요", "책 추천해 줘"), NOW, SEOUL, note), "another kind of 모임");
+    }
+
+    /** A date beside a later plan (예약한 날), a weekly 모임 and the next one do not end the plan. */
+    static void otherDatesKeepAPlan() {
+        check(!Proactive.stale(card("제주 여행 준비물 체크", "다음 달 제주 여행 짐을 미리 챙겨요", "짐 목록 만들어 줘"), NOW, SEOUL,
+            List.of(new Said("11월 20일에 12월 제주 여행 항공권 예약함", at(11, 20, 9, 0), false))), "booked on the 20th for December");
+        check(!Proactive.stale(card("테니스 동호회 모임 준비", "라켓과 물을 챙겨요", "준비물 알려 줘"), at(11, 28, 9, 0), SEOUL,
+            List.of(new Said("매주 토요일 테니스 동호회 모임에 나간다", at(10, 1, 9, 0), false))), "every Saturday");
+        check(!Proactive.stale(card("진주 테니스 모임 준비", "라켓을 챙겨요", "준비물 알려 줘"), at(11, 28, 9, 0), SEOUL,
+            List.of(new Said("토요일마다 진주 테니스 모임에 나간다", at(10, 1, 9, 0), false))), "토요일마다");
+        check(!Proactive.stale(card("진주 통치모임 준비", "모임 장소를 정해요", "장소 찾아 줘"), NOW, SEOUL,
+            List.of(new Said(NOTE, 0, false), new Said("진주 통치모임은 매달 둘째 주 토요일 정기 모임", at(10, 1, 9, 0), false))), "정기 모임");
+        check(Proactive.stale(card("진주 통치모임 준비", "모임 장소를 정해요", "장소 찾아 줘"), NOW, SEOUL,
+            List.of(new Said(NOTE, 0, false), new Said("매일 아침 진주 통치모임 일정을 알려 드릴게요", at(11, 2, 9, 0), false))), "an answer's 매일 keeps nothing on");
+        check(!Proactive.stale(card("진주 통치모임 12월 장소 정하기", "다음 모임 장소를 골라요", "장소 찾아 줘"), NOW, SEOUL,
+            List.of(new Said(NOTE + "\n- 12월 통치모임 장소 미정", 0, false))), "the next 모임 in December");
+    }
+
+    /** A range across months (11/28~12/2) ends on 12/2: the trip is under way on the 30th. */
+    static void rangesAcrossMonths() {
+        String trip = "- 제주 여행(11/28~12/2) 렌터카·숙소 확인";
+        same("- 제주 여행(11/28~12/2(2일 뒤)) 렌터카·숙소 확인", Proactive.dated(trip, NOW, SEOUL), "dated by its end");
+        Card car = card("제주 여행 렌터카 반납 준비", "렌터카 반납 시간과 장소를 확인해요", "렌터카 반납 장소 알려 줘");
+        check(!Proactive.stale(car, NOW, SEOUL, List.of(new Said(trip, 0, false))), "during the trip");
+        check(Proactive.stale(car, at(12, 6, 9, 0), SEOUL, List.of(new Said(trip, 0, false))), "…not after it");
+        check(!Proactive.stale(card("제주 여행 일정 확인", "11월 28일~12월 2일 제주 여행", "일정 정리해 줘"), NOW, SEOUL), "its own range");
+        check(!Proactive.stale(card("여행 일정 확인", "12/28~1/3 여행", "일정 정리해 줘"), on(2027, 1, 2), SEOUL), "over the new year");
+    }
+
+    /** The user saying it is over (끝났어, 그만 물어봐) is not them bringing it up again. */
+    static void sayingItIsOver() {
+        Card settle = card("진주 통치모임 정산", "모임 비용 정산을 어떻게 할지 정해 볼까요?", "통치모임 정산 도와줘");
+        long evening = at(11, 29, 20, 0);
+        check(Proactive.stale(settle, NOW, SEOUL, List.of(new Said(NOTE, 0, false), new Said("진주 통치모임은 이미 끝났어, 그만 물어봐", evening, true))), "끝났어");
+        check(!Proactive.stale(settle, NOW, SEOUL, List.of(new Said(NOTE, 0, false), new Said("진주 통치모임 정산은 아직 안 끝났어", evening, true))), "아직 안 끝났어");
+    }
+
+    /** The note keeps none of the marks, an old mark is replaced, and the marks are counted in the material's limit (it came to 20,622 of 14,000). */
+    static void marksNotKept() {
+        same("## 진행 중인 일\n- 회사 송년회 12/5 장소 예약\n- 진주 모임 다음 주", Proactive.profile("## 진행 중인 일\n- 회사 송년회 12/5(5일 뒤) 장소 예약\n- [16일 전] 진주 모임 다음 주"), "the note without marks");
+        same("12/5(2일 전) 송년회", Proactive.dated("12/5(5일 뒤) 송년회", at(12, 7, 9, 0), SEOUL), "a mark replaced");
+        same("진주 통치모임(11/14~15) 정산", Proactive.profile("진주 통치모임(11/14~15(16일 전)(15일 전)) 정산"), "marks piled up go together");
+        check(Proactive.PROFILE.contains("never as 내일, 다음 주") && Proactive.PROFILE.contains("(5일 뒤)"), "the note's prompt asks for dates, without marks");
+        StringBuilder chat = new StringBuilder();
+        for (int i = 0; i < 400; i++) chat.append("[3일 전] 답: SOXL 11/27 종가, 12/3 실적, 12/10 FOMC\n");
+        String brief = Proactive.briefInput(NOW, SEOUL, NOTE, "", chat.toString(), List.of(), List.of(), new JSONArray(), "");
+        check(brief.length() <= Proactive.MATERIAL_LIMIT, "brief " + brief.length());
+        check(brief.contains("12/10(10일 뒤) FOMC") && brief.contains("진주 통치모임(11/14~15(15일 전))"), "brief dated:\n" + brief.substring(0, 400));
+        String profile = Proactive.profileInput(NOW, SEOUL, NOTE, false, "", List.of(), chat.toString(), List.of(), List.of());
+        check(profile.length() <= Proactive.MATERIAL_LIMIT, "profile " + profile.length());
     }
 }

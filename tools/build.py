@@ -498,7 +498,8 @@ if __name__ == '__main__':
     javac(['-encoding', 'UTF-8', '-d', habits, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/HabitsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (habits, jars[-1]))), 'dev.jun.gyeot.core.HabitsRegression'])
     # 오늘의 제안 (core/Proactive): a day already over never comes back (the 모임 two weeks gone, dated or not, 다음 주 토요일
-    # said back then), a time today gone ends its card, the note's distances never pile up, and what was put away or taken stays gone.
+    # said back then, named by one word), a date's year from when it was said, a time today gone ends its card, the note's distances
+    # never pile up, what was put away or taken stays gone, and a weekly 모임, the next one or a booked trip stays on.
     suggestions = BUILD / 'suggestion-checks'
     suggestions.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', suggestions, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/SuggestionsRegression.java'])
