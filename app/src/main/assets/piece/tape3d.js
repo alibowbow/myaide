@@ -53,6 +53,8 @@ const OPT = Object.assign({ adapt: true, fps: 30, slow: [55, 80], releaseMs: 300
 if (!OPT.test) { delete OPT.noRender; delete OPT.adaptEvery; OPT.slow = [55, 80]; OPT.releaseMs = 30000; }
 /** How many pictures in a row of moving parts before the frame times are looked at (a check makes it shorter). */
 const EVERY = OPT.adaptEvery > 0 ? Math.round(OPT.adaptEvery) : 60;
+/** The lamp's shadow blur, texels of its 2048 map (what a still picture has; shadowSize keeps its width in mm). */
+const SHADOW_R = 4;
 const D2R = Math.PI / 180, ASSET = '/__gyeot/addon/';
 const stats = { css: null, prep: {}, frames: 0, work: [], gaps: [], pr: 0, w: 0, h: 0, calls: 0, triangles: 0, programs: 0, reported: false, releases: 0, passes: {} };
 const api = window.__gyTapeDeck = { ready: false, started: false, css: null, draws: 0, bakes: 0, opt: OPT, stats: () => summary() };
@@ -223,7 +225,7 @@ function doorPic(S) {
   const y1 = h - 11 * S, y2 = h - 5.5 * S;
   g.fillStyle = TERRA; font(g, 3.2 * S, 800); spaced(g, 'DULPERE', 7 * S, y1, 0.5 * S);
   g.fillStyle = INKC; font(g, 2.2 * S, 700); spaced(g, '◁ AUTO STOP', w - 7 * S, y1, 0.3 * S, 'right');
-  g.fillStyle = SOFT; font(g, 1.9 * S, 600); spaced(g, 'FM / AM  2 BAND  STEREO RADIO CASSETTE RECORDER  DR-73', w / 2, y2, 0.35 * S, 'center');
+  g.fillStyle = SOFT; font(g, 1.9 * S, 600); spaced(g, LY.BANDS.join('  '), w / 2, y2, 0.35 * S, 'center');
   return K.tex(c, { aniso: 8 });
 }
 /** The dial's paper: FM (ink), AM (terracotta) and SW (soft ink) scales, the FM ticks, the pointer's grey rail, MHz and KHz. */
@@ -265,11 +267,12 @@ function grillePic(S) {
   return K.tex(c, { aniso: 16 });
 }
 /**
- * The keys' picture: one column a key (● ▶ ◀◀ ▶▶ ■▲ Ⅱ in LAY.keys' order), its front's sign over the top half (the part above
- * the top even when latched), its name along its top's front edge, a plain strip for its sides. S px a mm; [canvas, rows].
+ * The keys' picture: one column a key (● ▶ ◀◀ ▶▶ ■▲ Ⅱ in LAY.keys' order), its front as tall as the key's whole front (so the
+ * picture is never squeezed onto it) with its sign in the top 4 mm (what still shows of a latched key: 4.5 mm), its name along
+ * its top's front edge, a plain strip for its sides. S px a mm; [canvas, rows].
  */
 function keyAtlas(S) {
-  const KY = LY.KEYS, cw = Math.round(KY.w * S), fh = Math.round((KY.up + 1) * S), th = Math.round(KY.d * S), ph = Math.round(2 * S);
+  const KY = LY.KEYS, cw = Math.round(KY.w * S), fh = Math.round((KY.up + KY.travel + 3) * S), th = Math.round(KY.d * S), ph = Math.round(2 * S);
   const [c, g] = K.canvas2d(cw * LY.keys.length, th + fh + ph), r = K.seeded(91);
   const COL = { play: ['#b4593b', '#f8eedd'], rec: ['#efe3cc', '#c23b2a'] }, NAME = { rec: 'REC', play: 'PLAY', rew: 'REW', ff: 'F.FWD', stop: 'STOP/EJ', pause: 'PAUSE' };
   LY.keys.forEach((k, i) => {
@@ -278,8 +281,8 @@ function keyAtlas(S) {
     for (let n = 0; n < 160; n++) { g.fillStyle = 'rgba(' + (r() < 0.5 ? '255,255,255' : '0,0,0') + ',' + (0.02 + r() * 0.03) + ')'; g.fillRect(x0 + r() * cw, r() * c.height, 2, 2); }
     // the name, small along the top's front edge (the canvas's top row is the key's back)
     g.fillStyle = ink; g.globalAlpha = 0.85; font(g, 2.3 * S, 800); spaced(g, NAME[k], x0 + cw / 2, th - 2.2 * S, 0.2 * S, 'center'); g.globalAlpha = 1;
-    // the sign on the front, in its upper part (what shows of a latched key)
-    const s = 0.27 * S, ox = x0 + cw / 2 - 12 * s, oy = th + 0.8 * S;
+    // the sign on the front, 1.3 to 3.8 mm under its top edge (a latched key shows 4.5 mm of its front, its rounded edge the first 1.1)
+    const s = 0.25 * S, ox = x0 + cw / 2 - 12 * s, oy = th + 0.55 * S;
     g.save(); g.translate(ox, oy); g.scale(s, s); g.fillStyle = ink;
     const p = new Path2D({ rec: 'M16.2 8a4.2 4.2 0 1 1-8.4 0a4.2 4.2 0 1 1 8.4 0z', rew: 'M11 3v10L4 8zM20 3v10l-7-5z', play: 'M8 3v10l9-5z', ff: 'M4 3v10l7-5zM13 3v10l7-5z',
       stop: 'M2.5 4h7.5v8H2.5zM13 12h9l-4.5-8z', pause: 'M7.5 3h3.2v10H7.5zM13.3 3h3.2v10h-3.2z' }[k]);
@@ -563,8 +566,8 @@ function build(T) {
   M.paper = new THREE.MeshPhysicalMaterial({ map: T.dial, roughness: 0.78, specularIntensity: 0.5, sheen: 0.2, sheenRoughness: 0.8, sheenColor: new THREE.Color(0xfff6e6), vertexColors: true });
   pmesh(parts.dialbed, paperG, M.paper, body, { cast: false });
   M.ptr = new THREE.MeshStandardMaterial({ color: 0xd0402a, emissive: 0x4a0d06, roughness: 0.4 });
-  const ptr = pmesh(parts.ptr, new THREE.BoxGeometry(0.9, DI.h - 4.5, 0.5), M.ptr, body, { cast: false, receive: false });
-  ptr.position.set(DI.x0, DI.cy, ZF - DI.deep + 0.45);
+  const ptr = pmesh(parts.ptr, new THREE.BoxGeometry(1.2, DI.py[1] - DI.py[0], 0.5), M.ptr, body, { cast: false, receive: false });
+  ptr.position.set(DI.x0, DI.cy - (DI.py[0] + DI.py[1]) / 2, ZF - DI.deep + 0.45);
   M.dglass = new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.06, metalness: 0, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     emissive: new THREE.Color(0.16, 0.152, 0.14), emissiveMap: T.sheen, envMapIntensity: 1.0, specularIntensity: 1 });
@@ -697,7 +700,7 @@ function build(T) {
 
   /* ── light: one warm key from up and to the left, a soft front fill, a rim from behind ── */
   const key = new THREE.SpotLight(0xfff5ea, 1, 0, 48 * D2R, 0.9, 2);
-  key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.camera.near = 300; key.shadow.camera.far = 2200; key.shadow.bias = -0.00012; key.shadow.normalBias = 0.03; key.shadow.radius = 4; key.shadow.blurSamples = 12;
+  key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.camera.near = 300; key.shadow.camera.far = 2200; key.shadow.bias = -0.00012; key.shadow.normalBias = 0.03; key.shadow.radius = SHADOW_R; key.shadow.blurSamples = 12;
   key.shadow.focus = 0.5;
   const fill = new THREE.SpotLight(0xf6f4f0, 1, 0, 0.3, 1.0, 2), rim = new THREE.SpotLight(0xffe6c8, 1, 0, 0.2, 1.0, 2);
   return { M, parts, player, body, doorG, carrier, casRest, cas, inner, packs, sheets, hubs, smears, keys, keysG, knobs, ptr, contact, contactM, floor, key, fill, rim, screws };
@@ -881,9 +884,11 @@ async function main() {
       show(ALL);
       gValid = true; labKey = lab.key; api.bakes++; stats.prep.bakeG = Math.round(performance.now() - t);
     }
+    // (the blur's radius is in the map's texels: halved with the map, so a moving picture's shadows are as soft as a still
+    // one's; at 4 texels of the 1024 map they were twice as wide, in coarse steps across the face)
     function shadowSize(n) {
       const sh = B.key.shadow; if (sh.mapSize.x === n) return;
-      sh.mapSize.set(n, n); if (sh.map) { sh.map.dispose(); sh.map = null; } R.shadowMap.needsUpdate = true;
+      sh.mapSize.set(n, n); sh.radius = SHADOW_R * n / 2048; if (sh.map) { sh.map.dispose(); sh.map = null; } R.shadowMap.needsUpdate = true;
     }
 
     /* the pose: the door and the tape (tape.js's numbers), the reels, the keys, the knobs, the dial's pointer */

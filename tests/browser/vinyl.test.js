@@ -1011,6 +1011,11 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         console.log('     ⏏: the door down ' + s.hinge.toFixed(1) + '°, the recording ' + (snd.files.eject ? 'decoded' : 'NOT decoded') + ', its peak at M' + (pk - recDb).toFixed(1) + ' dB');
         assert.deepStrictEqual([s.mode, s.word, s.door, s.line], ['open', '꺼냄', 'open', '꺼냄 · 테이프를 고르세요']);
         assert(s.hinge > 22 && s.hinge < 26.5 && s.pose.tip === s.hinge && s.pose.lift > 2, 'the door down about 24°, the tape tipping out with it: ' + JSON.stringify(s.pose));
+        // (the flat drawing: over the swung door the dark well behind it, not the face's tan)
+        const well = await f.evaluate(() => { const w = document.querySelector('#gyTape .gy-tsvg path[fill="url(#gyT-well)"]'), d = document.querySelector('#gyTape .gy-tswing');
+          if (!w) return null; const a = w.getBoundingClientRect(), b = d.getBoundingClientRect(), stop = document.querySelector('#gyT-well stop');
+          return { over: +(b.top - a.top).toFixed(1), across: a.left <= b.left + 2 && a.right >= b.right - 8, under: !!(w.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING), top: stop && stop.getAttribute('stop-color') }; });
+        assert(well && well.over > 8 && well.across && well.under && /^#[0-3]/.test(well.top), 'the dark well shows over the swung door: ' + JSON.stringify(well));
         assert.deepStrictEqual([snd.files.eject, snd.files.seat, since(await fired(), n0).filter(x => x === 'eject').length, ej.file], [true, true, 1, true], 'the recordings decoded, the eject heard once');
         const pop = snd.last.filter(x => x.kind === 'doorPop').pop();
         assert(pop && since(await fired(), n0).filter(x => x === 'doorPop').length === 1 && Math.abs(pop.at - ej.at - 0.26) < 0.03 && pop.level === snd.level.doorPop, 'the door\'s pop once, as the latch lets go: ' + JSON.stringify([ej, pop]));
@@ -1204,6 +1209,33 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         assert(out.every(o => Math.abs(o.dial - o.u) < 1e-6 && Math.abs(o.x - o.want) < 0.01), 'the pointer at the place: ' + JSON.stringify(out));
         assert(out[0].u < 0.001 && out[2].u > 0.99 && out[0].px < out[1].px - 10 && out[1].px < out[2].px - 10, 'left to right with the place: ' + JSON.stringify(out));
         await at(0, 0);
+      });
+      await check('the dial reads clean: its pointer a marker across the rail that never covers a number (from the FM ticks to over the AM numbers), each scale\'s last number clear of its unit (2 mm or more)', async () => {
+        // (in the dial's own mm: the print's baselines and font size, the pointer's rect, each text's length)
+        const d = await f.evaluate(() => {
+          const p = document.querySelector('#gyTape .gy-tptr'), print = p.parentNode.querySelector('g[font-size]'), fs = +print.getAttribute('font-size'), r = p.querySelector('rect');
+          const rows = {};
+          for (const t of print.querySelectorAll('text')) { const y = +t.getAttribute('y'), x = +t.getAttribute('x'), len = t.getComputedTextLength(), a = t.getAttribute('text-anchor') || 'start';
+            (rows[y] = rows[y] || []).push({ text: t.textContent, x0: a === 'middle' ? x - len / 2 : a === 'end' ? x - len : x, x1: a === 'middle' ? x + len / 2 : a === 'end' ? x : x + len }); }
+          const ys = Object.keys(rows).map(Number).sort((a, b) => a - b);
+          return { fs, ptr: [+r.getAttribute('y'), +r.getAttribute('y') + +r.getAttribute('height')], fm: ys[0], am: ys[1],
+            gaps: ys.map(y => { const row = rows[y].sort((a, b) => a.x0 - b.x0); return +(row[row.length - 1].x0 - row[row.length - 2].x1).toFixed(2); }) };
+        });
+        assert(d.ptr[0] > d.fm + 0.2 && d.ptr[1] < d.am - 0.75 * d.fs, 'the pointer between the FM numbers\' foot and the AM numbers\' tops: ' + JSON.stringify(d));
+        assert(d.gaps.every(g => g >= 2), 'each last number clear of its unit: ' + JSON.stringify(d.gaps));
+      });
+      await check('the door\'s foot line names the bands the dial has (FM, AM, SW: 3 BAND; the one line the 3D print paints too); the knobs\' caps dark satin, as the 3D ones show', async () => {
+        const d = await f.evaluate(() => {
+          const print = document.querySelector('#gyTape .gy-tptr').parentNode.querySelector('g[font-size]');
+          const lum = c => { const n = parseInt(c.slice(1), 16); return Math.round(0.2126 * (n >> 16) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)); };
+          return { scales: [...print.querySelectorAll('text[font-weight="700"]')].map(t => t.textContent), lay: __gyTape.LAY.BANDS || [],
+            foot: ([...document.querySelectorAll('#gyTape .gy-tswing text')].map(t => t.textContent).find(t => /BAND/.test(t)) || '').replace(/\s+/g, ' '),
+            cap: [...document.querySelectorAll('#gyT-cap stop')].map(s => lum(s.getAttribute('stop-color'))) };
+        });
+        assert.deepStrictEqual(d.scales, ['FM', 'AM', 'SW'], 'the dial\'s scales: ' + JSON.stringify(d));
+        assert(d.scales.every(n => d.foot.includes(n)) && d.foot.includes(d.scales.length + ' BAND'), 'the door names each band and how many: ' + JSON.stringify(d));
+        assert.strictEqual(d.foot, d.lay.join(' ').replace(/\s+/g, ' '), 'the flat door\'s line is LAY.BANDS, the 3D print\'s');
+        assert(d.cap.length === 3 && Math.max(...d.cap) < 150 && d.cap[1] < 80, 'the caps dark (luminance of their stops): ' + JSON.stringify(d.cap));
       });
       await check('a finger on the cassette leans it toward the touch (at most 2.2°) and it springs back when let go; on a record two taps do not turn it over', async () => {
         const b = await f.locator('#gyTape .gy-thit').boundingBox();
@@ -1670,7 +1702,8 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await until(f, () => __gy.side === 1 && __gyTape.state().face === 'B' && !__gyTape.state().anim && __lp.playing && !__lp.busy, null, 20000, 'face B');
         const d = await f.evaluate(() => { _lu(); return { lift: _lift, rot: _rot, anims: __gyTape.anims, chip: document.querySelector('#gyTape .gy-tface').textContent, lab: __gyTape.label(), last: __gyTape.sound().last.map(x => x.kind) }; });
         assert.deepStrictEqual(d.anims.slice(a0), ['out:flip', 'in:flip']);
-        assert(d.lift > 15 && d.lift <= 30 && d.rot > 150, 'out of the door and turned round: ' + JSON.stringify([d.lift, d.rot]));
+        // (up the open door's slope and out over its top: about 65 mm up from where it sat)
+        assert(d.lift > 55 && d.lift <= 72 && d.rot > 150, 'out of the door and turned round: ' + JSON.stringify([d.lift, d.rot]));
         assert.deepStrictEqual([d.chip, d.lab.face, d.lab.head], ['B면', 'B', 'MIX No.1 · B']);
         const shots = d.last.slice(n0 - d.last.length < 0 ? n0 : 0);
         assert(['rattle', 'rattle2', 'seat'].every(k => shots.includes(k)), 'the rattles and the set-down: ' + shots);
@@ -1978,7 +2011,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       const ringR = (GR.ring + GR.cone) / 2 + 1.4;
       const [floor, body, door, paper, hub, pack, play, cream, side, handle, dial, ptr, grille, ring, knob] = await at7([[-80, 0, 70], [-BD.W / 2 + 5, BD.y0 + BD.H / 2, ZF], [DR.cx - DR.w / 2 + 4, DR.cy, ZF - 0.4],
         [CA[0] - 38, CA[1] - 5, tz], [CA[0] - 21.3 + 8.4, CA[1] + 2.5 - 4.2, hz], [CA[0] - 21.3 + 17, CA[1] + 2.5 - 4.3, hz], kc(1), kc(2), [BD.W / 2, BD.y0 + BD.H / 2, 0],
-        [0, TOP + HD.h - 1, HD.z + HD.d / 2], [DI.x0 + 30, DI.cy + 1.2, ZF - DI.deep], [DI.x0, DI.cy + 4.5, ZF - DI.deep + 0.7], [GR.cx + GR.w / 2 - 4, GR.cy + GR.h / 2 - 4, ZF - 2.2],
+        [0, TOP + HD.h - 1, HD.z + HD.d / 2], [DI.x0 + 30, DI.cy + 1.2, ZF - DI.deep], [DI.x0, DI.cy - (DI.py[0] + DI.py[1]) / 2, ZF - DI.deep + 0.7], [GR.cx + GR.w / 2 - 4, GR.cy + GR.h / 2 - 4, ZF - 2.2],
         [GR.cx + ringR * Math.cos(2.2), GR.cy + ringR * Math.sin(2.2), ZF - 2.2 + 3.55], [KN.vol[0] + KN.r - 0.6, KN.vol[1], ZF + 5]]);
       console.log('     probes: floor ' + floor + ', body ' + body + ', door ' + door + ', paper ' + paper + ', hub ' + hub + ', pack ' + pack + ', ▶ ' + play + ', key ' + cream + ', side ' + side
         + ', handle ' + handle + ', dial ' + dial + ', pointer ' + ptr + ', grille ' + grille + ', ring ' + ring + ', knob ' + knob);
@@ -2054,6 +2087,29 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       assert.strictEqual(b - a, 0, 'no pictures while paused');
       assert(lv.keys.play > 4.3 && lv.keys.pause > 4.3 && lv.keys.rew < 0.05, 'Ⅱ latched over ▶ (4.5 mm each): ' + JSON.stringify(lv.keys));
     });
+    await check('3D: a latched key still shows its whole sign: its front\'s picture laid 1:1 on the key (never squeezed onto it), each sign within the 4.5 mm of front a latched key shows', async () => {
+      const d = await f7.evaluate(() => {
+        const B = __gyTapeDeck._.B, KY = __gyTape.LAY.KEYS, keys = __gyTape.LAY.keys, cv = B.keys[0].material.map.image, AH = cv.height, S = cv.width / keys.length / KY.w;
+        const g = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, out = {};
+        B.keys.forEach((m, i) => {
+          // the front's vertices: their picture rows against their height on the key
+          const p = m.geometry.attributes.position, n = m.geometry.attributes.normal, uv = m.geometry.attributes.uv, fr = [];
+          for (let j = 0; j < p.count; j++) if (n.getZ(j) > 0.55 && Math.abs(n.getY(j)) < 0.3) fr.push([p.getY(j), (1 - uv.getY(j)) * AH]);
+          fr.sort((a, b) => b[0] - a[0]);
+          const [top, bot] = [fr[0], fr[fr.length - 1]], slope = (bot[1] - top[1]) / (top[0] - bot[0]), th = top[1] - (KY.up - top[0]) * S;
+          // the sign: the picture's rows in the front's part, the key's middle third, unlike the key's own colour
+          const col = Math.round((i + 0.5) * cv.width / keys.length), px = (x, y) => { const k = (y * cv.width + x) * 4; return [g[k], g[k + 1], g[k + 2]]; }, base = px(col - Math.round(KY.w * S * 0.42), Math.round(th + 6 * S));
+          let last = -1, first = -1;
+          for (let y = Math.ceil(th); y < Math.min(AH, th + (KY.up + KY.travel + 3) * S); y++) for (let x = col - Math.round(KY.w * S / 6); x <= col + Math.round(KY.w * S / 6); x++) {
+            const c = px(x, y); if (Math.abs(c[0] - base[0]) + Math.abs(c[1] - base[1]) + Math.abs(c[2] - base[2]) > 120) { if (first < 0) first = y; last = y; } }
+          out[keys[i]] = { slope: +(slope / S).toFixed(3), sign: [+((first - th) / S).toFixed(2), +((last - th) / S).toFixed(2)] };
+        });
+        return { out, shows: KY.up - KY.latch };
+      });
+      const keys = Object.entries(d.out);
+      assert(keys.every(([, k]) => Math.abs(k.slope - 1) < 0.02), 'the front\'s picture 1:1 on the key (a mm of picture a mm of key): ' + JSON.stringify(d));
+      assert(keys.every(([, k]) => k.sign[0] > 1.1 && k.sign[1] > k.sign[0] + 1.5 && k.sign[1] < d.shows - 0.3), 'each sign within the ' + d.shows + ' mm a latched key shows: ' + JSON.stringify(d));
+    });
     await check('3D, winding back from a stop: ◀◀ latched, the hubs turning the other way (clockwise), never more than 25° a picture; at the start it stops', async () => {
       await tap7('stop');
       await until(f7, () => __gyTape.state().mode === 'stop' && !__lp.busy, null, 15000, 'stopped');
@@ -2120,16 +2176,51 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       // (inner −21.3 is on the right with face B up: there the take-up of B, empty; the full supply now on the left)
       assert(lv.uR[0] < 12 && lv.uR[1] > 24, 'the packs mirrored: ' + JSON.stringify(lv.uR));
       // (software WebGL draws a whole live picture in most of a second: the turn's own numbers checked as poses, as for the swap)
-      const at = await f7.evaluate(() => { const B = __gyTapeDeck._.B, out = [];
+      // (where the tape's middle is in the world, against where it sits at rest)
+      const at = await f7.evaluate(() => { const B = __gyTapeDeck._.B, T = __gyTapeDeck._.THREE, out = [], w = () => B.inner.getWorldPosition(new T.Vector3());
+        __gyTapeDeck.pose({ pose: __gyTape.casPose('', 0) }); const rest = w();
         for (const [ph, u] of [['out:flip', 0.5], ['out:flip', 1], ['in:flip', 1]]) {
           __gyTapeDeck.pose({ pose: __gyTape.casPose(ph, u), face: ph.startsWith('in') ? 'B' : 'A' });
-          const low = new __gyTapeDeck._.THREE.Box3().setFromObject(B.inner, true).min.y;
-          out.push({ rot: Math.round(B.inner.rotation.y * 180 / Math.PI), y: +B.cas.position.y.toFixed(1), z: +B.cas.position.z.toFixed(1), low: +low.toFixed(1), pass: __gyTapeDeck.state().pass });
+          const low = new T.Box3().setFromObject(B.inner, true).min.y, p = w();
+          out.push({ rot: Math.round(B.inner.rotation.y * 180 / Math.PI), up: +(p.y - rest.y).toFixed(1), toward: +(p.z - rest.z).toFixed(1), low: +low.toFixed(1), pass: __gyTapeDeck.state().pass,
+            sh: B.key.shadow.mapSize.x + '/' + B.key.shadow.radius });
         }
         __gyTapeDeck.pose(null); return out; });
-      assert(at[1].rot === 90 && at[1].y > 55 && at[1].low > -0.5 && at[1].pass === 'live', 'edge-on mid-turn, out of the door, drawn live: ' + JSON.stringify(at));
-      assert(at.every(x => x.low > -0.5) && at[0].z > 20, 'never into the floor, brought toward you: ' + JSON.stringify(at));
+      assert(at[1].rot === 90 && at[1].up > 55 && at[1].low > -0.5 && at[1].pass === 'live', 'edge-on mid-turn, out of the door, drawn live: ' + JSON.stringify(at));
+      // (live, the lamp's map is 1024: its blur is 2 of its texels, the 4 of the still picture's 2048, the same width in mm)
+      assert(at.every(x => x.sh === '1024/2'), 'the moving picture\'s shadows as soft as a still one\'s (map / blur in texels): ' + JSON.stringify(at.map(x => x.sh)));
+      assert(at.every(x => x.low > -0.5) && at[0].toward > 20 && at[1].toward > 60, 'never into the floor, brought toward you: ' + JSON.stringify(at));
       assert.strictEqual(at[2].rot, 180, 'face B up at the end');
+      // (the whole of every move, 41 poses each: a 2 mm net over the tape's six faces, in the world, never inside the door (its
+      // plate and its pane: x across its middle, y up from its hinge, z out of its face, its back DOOR.t in) nor inside the
+      // body other than the well behind the door's opening)
+      const hits = await f7.evaluate(() => {
+        const D = __gyTapeDeck._, B = D.B, T = D.THREE, L = __gyTape.LAY, C = L.CAS, DR = L.DOOR, BD = L.BODY, CA = L.CASAT, ZF = L.ZF;
+        const g = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n), X = g(-C.W / 2, C.W / 2, 50), Y = g(-C.H / 2, C.H / 2, 32), Z = g(-C.T / 2, C.T / 2, 6), pts = [];
+        for (const x of X) for (const y of Y) for (const z of [-C.T / 2, C.T / 2]) pts.push([x, y, z]);
+        for (const x of X) for (const z of Z) for (const y of [-C.H / 2, C.H / 2]) pts.push([x, y, z]);
+        for (const y of Y) for (const z of Z) for (const x of [-C.W / 2, C.W / 2]) pts.push([x, y, z]);
+        const well = { x0: DR.cx - DR.w / 2 - DR.gap, x1: DR.cx + DR.w / 2 + DR.gap, y0: DR.cy - DR.h / 2 - DR.gap, y1: DR.cy + DR.h / 2 + DR.gap, z0: CA[2] - C.T / 2 - 1.6 };
+        const v = new T.Vector3(), inv = new T.Matrix4(), s0 = D.sample(performance.now()), out = [], e = 0.2;
+        for (const ph of ['out:flip', 'in:flip', 'out:swap', 'in:swap']) for (let i = 0; i <= 40; i++) {
+          const u = i / 40, s = Object.assign({}, s0, { p: Object.assign({}, s0.p, __gyTape.casPose(ph, u)), inFlip: ph === 'in:flip', face: ph === 'in:flip' ? 'B' : 'A' });
+          D.pose(s); B.player.updateMatrixWorld(true); inv.copy(B.doorG.matrixWorld).invert();
+          let door = 0, body = 0;
+          for (const q of pts) {
+            v.set(q[0], q[1], q[2]).applyMatrix4(B.inner.matrixWorld);
+            const inBody = Math.abs(v.x) < BD.W / 2 - e && v.y > BD.y0 + e && v.y < L.TOP - e && Math.abs(v.z) < ZF - e;
+            const inWell = v.x > well.x0 && v.x < well.x1 && v.y > well.y0 && v.y < well.y1 && v.z > well.z0 - e;
+            if (inBody && !inWell) body++;
+            v.applyMatrix4(inv);
+            if (Math.abs(v.x) < DR.w / 2 - e && v.y > e && v.y < DR.h - e && v.z > -DR.t + e && v.z < -e) door++;
+          }
+          if (door || body) out.push([ph, u, door, body]);
+        }
+        __gyTapeDeck.pose(null);
+        return out;
+      });
+      assert.deepStrictEqual(hits, [], 'the tape through nothing: up the open door\'s slope behind its frame, out over its top, turned clear of the face and the door ([move, u, points in the door, points in the body])');
+      assert.strictEqual(await f7.evaluate(() => { const sh = __gyTapeDeck._.B.key.shadow; return sh.mapSize.x + '/' + sh.radius; }), '2048/4', 'home again: the 2048 map, its blur 4 texels');
       await f7.evaluate(() => __lp.changeAlbum(0));
       await until(f7, () => __lp.albumIdx === 0 && !__lp.busy && !__gyTape.state().anim, null, 30000, 'a record again');
     });

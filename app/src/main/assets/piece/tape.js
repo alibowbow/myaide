@@ -89,8 +89,10 @@
   const DOOR = { cx: -37, w: 114, h: 80, cy: 52, r: 5, t: 3, gap: 0.6, win: { w: 94, h: 52, r: 6, cy: 56 } };
   // the cassette's middle in the player (upright behind the window, face A out, its open edge down)
   const CASAT = [DOOR.cx, DOOR.cy, ZF - 0.4 - DOOR.t - 1.2 - CAS.T / 2];
-  // the tuning dial across the face's upper left (its window; its pointer runs from x0 to x1: the place in the side)
-  const DIAL = { cx: -50, cy: 107, w: 136, h: 20, r: 4, x0: -104, x1: 6, deep: 3 };
+  // the tuning dial across the face's upper left (its window; its pointer runs from x0 to x1: the place in the side; py: the
+  // pointer from the FM ticks' top to over the AM numbers, in the print's mm, y down from the dial's middle: a marker across the
+  // rail, as the photos' radios have it, that never hides a number)
+  const DIAL = { cx: -50, cy: 107, w: 136, h: 20, r: 4, x0: -104, x1: 2, deep: 3, py: [-3.6, 2.2] };
   // the speaker: its grille's panel and the round speaker in it (the chrome ring's outer radius, the cone's)
   const GRILLE = { cx: 72.5, cy: 64.5, w: 93, h: 105, r: 6, ring: 42, cone: 37.5 };
   // the knobs at the face's left (radius r, h proud of the face, turned through sweep degrees from their minimum)
@@ -103,13 +105,15 @@
   // the tuning knob standing on the top's right (as the photos' radios have it; this deck tunes no station: it stays still)
   const TUNE = { x: 64, z: 10, r: 11, h: 8 };
   const EL = 17, AZ = 17, FOV = 15, D2R = Math.PI / 180;      // the camera: in front, 17° above, 17° to the right, a long lens
+  // the door's foot line, one for the flat and the 3D print: as many bands as the dial has scales (FM, AM, SW), the model in bold
+  const BANDS = ['FM / AM / SW  3 BAND  STEREO RADIO CASSETTE RECORDER', 'DR-73'];
   const LAY = {
     w: 1000, h: 680,                                          // the stage: 0.68 as tall as the box is wide
     bw: 0.92, top: 0.03,                                      // the player 92 % of the width, the handle's top 3 % of it down at least
     strip: 62, stripWide: 72, wideAt: 600,                    // the strip under it (status, timeline), CSS px (72 from a 600 px box)
     hit: 44,                                                  // a key's and a knob's hit box at least this tall (CSS px)
     keys: ['rec', 'play', 'rew', 'ff', 'stop', 'pause'],      // left to right; ● REC is printed, not pressed
-    CAS, BODY, TOP, ZF, DOOR, CASAT, DIAL, GRILLE, KNOBS, KEYS, HANDLE, TUNE, EL, AZ, FOV
+    CAS, BODY, TOP, ZF, DOOR, CASAT, DIAL, GRILLE, KNOBS, KEYS, HANDLE, TUNE, BANDS, EL, AZ, FOV
   };
   const KEYN = LAY.keys.length;
   /** A key's span across the top (mm): [x0, x1] for key i. */
@@ -834,27 +838,43 @@
   const OPEN = 30;                                             // the door open for a tape to come out or go in, degrees
   /** The milliseconds of each move (the 2D animation runs them, the 3D reads how far it has run). */
   const MS = { swapOut: 700, swapIn: 650, flipOut: 600, flipIn: 600, fade: 150 };
+  /*
+    The tape's way out of the open door, as a hand takes it: it rides in the door as the door swings down, slides up the door's
+    own slope (behind its window frame) until its bottom edge is over the door's top edge, then is turned upright about its own
+    middle and brought a little toward you, clear of the face and of the door, where it turns round (a turned tape's ends reach
+    50 mm toward and away from you) or goes away to the left. The door's hinge (its bottom edge, at its back) and the tape's
+    middle from it at rest, in the world's y (up) and z (toward you):
+  */
+  const HY = DOOR.cy - DOOR.h / 2, HZ = ZF - 0.4, RY = CASAT[1] - HY, RZ = CASAT[2] - HZ;
+  const SLIDE = DOOR.h - (RY - CAS.H / 2) + 3, FW = 8;            // up the door: its bottom 3 mm over the door's top edge; then 8 mm toward you
+  /** The tape's offsets (lift, z: the world's) with the door at door°, slid s of the way up it, turned upright by t, fw toward you. */
+  function outOf(p, door, s, t, fw) {
+    const a = door * D2R, ry = RY + SLIDE * s, tip = door * (1 - t), b = tip * D2R;
+    // (its middle: turned with the door about the hinge, slid along it; where the door's carrier alone would put it, turned by tip)
+    const cy = ry * Math.cos(a) - RZ * Math.sin(a), cz = ry * Math.sin(a) + RZ * Math.cos(a);
+    const by = RY * Math.cos(b) - RZ * Math.sin(b), bz = RY * Math.sin(b) + RZ * Math.cos(b);
+    p.door = door; p.tip = tip; p.lift = cy - by; p.z = cz + fw - bz;
+  }
   /** Where a swap or a turn has the tape (and the door), u (0 … 1) into its phase ('out:swap', 'in:flip' …). */
   function casPose(ph, u) {
     const p = Object.assign({}, REST, { phase: ph || '' }); if (!ph) return p;
     const [kind, how] = ph.split(':');
     if (reduce) { p.o = kind === 'out' ? 1 - u : u; return p; }
-    // (out of the door: up and toward you, as the world has it; turned round on its upright axis it comes far enough out for its
-    // ends to clear the door, and high enough to stay in the picture)
-    const flip = how === 'flip', far = flip ? 48 : 22, up = flip ? 24 : 12;
+    const flip = how === 'flip';
     if (kind === 'out') {
-      // the door swings down (.0–.3), the tape comes up and out of it (.25–.6), then turns round or goes away to the left
-      p.door = p.tip = OPEN * easeOut(cl(u / 0.3));
-      const s = ease(cl((u - 0.25) / 0.35)); p.lift = up * s; p.z = far * s; p.tip = p.door * (1 - s);   // (upright again in the hand)
-      if (flip) p.rot = 90 * ease(cl((u - 0.55) / 0.45));
-      else p.x = -180 * easeIn(cl((u - 0.55) / 0.45));
+      // the door swings down (.0–.3), the tape slides up it and out over its top (.2–.58), upright and toward you (.5–.7), then
+      // turns round or goes away to the left (.62–1)
+      const t = ease(cl((u - 0.5) / 0.2));
+      outOf(p, OPEN * easeOut(cl(u / 0.3)), ease(cl((u - 0.2) / 0.38)), t, FW * t);
+      if (flip) p.rot = 90 * ease(cl((u - 0.62) / 0.38));
+      else p.x = -180 * easeIn(cl((u - 0.62) / 0.38));
       return p;
     }
-    // the turn's other half, or the next tape in from the right (.0–.45); into the door (.4–.72); the door shut (.72–1)
-    if (flip) p.rot = 90 + 90 * ease(cl(u / 0.45));
-    else p.x = 180 * (1 - easeOut(cl(u / 0.45)));
-    const s = 1 - ease(cl((u - 0.4) / 0.32)); p.lift = up * s; p.z = far * s;
-    p.door = OPEN * (1 - easeIn(cl((u - 0.72) / 0.28))); p.tip = p.door * (1 - s);
+    // the turn's other half, or the next tape in from the right (.0–.4); tipped back and down the door (.35–.78); the door shut (.76–1)
+    if (flip) p.rot = 90 + 90 * ease(cl(u / 0.4));
+    else p.x = 180 * (1 - easeOut(cl(u / 0.4)));
+    const t = 1 - ease(cl((u - 0.35) / 0.18));
+    outOf(p, OPEN * (1 - easeIn(cl((u - 0.76) / 0.24))), 1 - ease(cl((u - 0.45) / 0.33)), t, FW * t);
     return p;
   }
   /** The door let go (⏏): nothing for 0.25 s (the latch), down to 26° by 0.42 s (its stop), settled at 24° by 0.7 s; shut in 0.25 s. */
@@ -1054,7 +1074,8 @@
       + '<linearGradient id="gyT-handle" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ead9b9"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
       + '<linearGradient id="gyT-shell" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e4d2b1"/><stop offset=".5" stop-color="#d8c4a1"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
       + '<radialGradient id="gyT-zinc" cx=".4" cy=".35"><stop offset="0" stop-color="#d6cfbd"/><stop offset=".8" stop-color="#ada389"/><stop offset="1" stop-color="#7f7563"/></radialGradient>'
-      + '<radialGradient id="gyT-cap" cx=".38" cy=".32"><stop offset="0" stop-color="#f4f1ea"/><stop offset=".55" stop-color="#bdb6aa"/><stop offset="1" stop-color="#7c756b"/></radialGradient>'
+      + '<radialGradient id="gyT-cap" cx=".38" cy=".32"><stop offset="0" stop-color="#8d8272"/><stop offset=".5" stop-color="#3f372f"/><stop offset="1" stop-color="#2b241e"/></radialGradient>'
+      + '<linearGradient id="gyT-well" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1712"/><stop offset=".7" stop-color="#2f251d"/><stop offset="1" stop-color="#4a3b2e"/></linearGradient>'
       + '<linearGradient id="gyT-win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d4e40"/><stop offset="1" stop-color="#3d3229"/></linearGradient>'
       + '<radialGradient id="gyT-pack" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6b4428"/><stop offset=".8" stop-color="#5a3a22"/><stop offset=".95" stop-color="#7a5434"/><stop offset="1" stop-color="#3e2716"/></radialGradient>'
       + '<linearGradient id="gyT-band" x1="0" y1="0" x2="1" y2=".4"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset=".45" stop-color="#fff2df" stop-opacity=".22"/><stop offset=".52" stop-color="#fff" stop-opacity=".04"/><stop offset=".58" stop-color="#fff2df" stop-opacity=".1"/><stop offset=".64" stop-color="#fff" stop-opacity="0"/></linearGradient>'
@@ -1083,7 +1104,7 @@
       + '<g transform="' + fa(DIAL.cx, DIAL.cy) + '">'
       + '<path d="' + rr(-DIAL.w / 2 - 1, -DIAL.h / 2 - 1, DIAL.w + 2, DIAL.h + 2, DIAL.r + 1) + '" fill="url(#gyT-chrome)"/>'
       + '<path d="' + rr(-DIAL.w / 2, -DIAL.h / 2, DIAL.w, DIAL.h, DIAL.r) + '" fill="#f2e8d5"/>' + dialPrint()
-      + '<g class="gy-tptr"><rect x="-0.45" y="' + n1(-DIAL.h / 2 + 2) + '" width=".9" height="' + n1(DIAL.h - 4) + '" rx=".3" fill="#c8402c"/></g>'
+      + '<g class="gy-tptr"><rect x="-0.6" y="' + n1(DIAL.py[0]) + '" width="1.2" height="' + n1(DIAL.py[1] - DIAL.py[0]) + '" rx=".3" fill="#c8402c"/></g>'
       + '<path d="' + rr(-DIAL.w / 2, -DIAL.h / 2, DIAL.w, DIAL.h, DIAL.r) + '" fill="url(#gyT-pane)"/></g>'
       + knobPrint('vol') + knobPrint('bass')
       + '<g class="gy-tknob" data-k="vol">' + knobSvg('vol', 0) + '</g><g class="gy-tknob" data-k="bass">' + knobSvg('bass', 0) + '</g>'
@@ -1093,6 +1114,9 @@
       + '<circle r="' + Gr.cone + '" fill="url(#gyT-cone)"/>'
       + '<rect x="' + (-Gr.w / 2) + '" y="' + (-Gr.h / 2) + '" width="' + Gr.w + '" height="' + Gr.h + '" fill="url(#gyT-holes)" opacity=".85"/></g>'
       + '<circle r="' + (Gr.ring - 1.6) + '" fill="none" stroke="url(#gyT-chrome)" stroke-width="3.2"/></g>'
+      // the well behind the door (dark, lighter toward the opening's foot): its seam round the shut door, and what shows over the
+      // door when it swings down
+      + '<path transform="' + fa(D.cx, D.cy) + '" d="' + rr(-D.w / 2 - D.gap, -D.h / 2 - D.gap, D.w + 2 * D.gap, D.h + 2 * D.gap, D.r + D.gap) + '" fill="url(#gyT-well)"/>'
       // the door: hinged along its bottom edge, its print, the window with the tape behind it
       + '<g class="gy-tswing" data-hinge="' + n1(P(D.cx, D.cy - D.h / 2, ZD)[1]) + '"><g transform="' + affine([D.cx, D.cy, ZD], [1, 0, 0], [0, -1, 0]) + '">'
       + '<path d="' + rr(-D.w / 2, -D.h / 2, D.w, D.h, D.r) + '" fill="url(#gyT-door)" stroke="#a88e6c" stroke-width=".5"/>'
@@ -1100,7 +1124,7 @@
       + '<text x="' + n1(-D.w / 2 + 8.6) + '" y="' + n1(-D.h / 2 + 9.6) + '" font-size="1.8" font-weight="800" text-anchor="middle" fill="#493b32">PUSH</text>'
       + '<text x="' + n1(-D.w / 2 + 7) + '" y="' + n1(D.h / 2 - 11) + '" font-size="3.2" font-weight="800" letter-spacing=".5" fill="#bd6849">DULPERE</text>'
       + '<text x="' + n1(D.w / 2 - 7) + '" y="' + n1(D.h / 2 - 11) + '" font-size="2.2" font-weight="700" letter-spacing=".3" fill="#493b32" text-anchor="end">◁ AUTO STOP</text>'
-      + '<text x="0" y="' + n1(D.h / 2 - 5.5) + '" font-size="1.9" letter-spacing=".35" fill="#6f5d4d" text-anchor="middle">FM / AM  2 BAND  STEREO RADIO CASSETTE RECORDER  <tspan font-weight="800">DR-73</tspan></text></g>'
+      + '<text x="0" y="' + n1(D.h / 2 - 5.5) + '" font-size="1.9" letter-spacing=".35" fill="#6f5d4d" text-anchor="middle">' + BANDS[0] + '  <tspan font-weight="800">' + BANDS[1] + '</tspan></text></g>'
       + '<g clip-path="url(#gyT-wclip)"><path d="' + wpath + '" fill="#2e261f"/>'
       + '<g class="gy-tmove"><g transform="translate(' + n1(CASAT[0] - D.cx - CAS.W / 2) + ' ' + n1(-(CASAT[1] + CAS.H / 2 - D.cy)) + ') scale(.1)">' + tapeSvg() + '</g></g>'
       + '<path d="' + wpath + '" fill="url(#gyT-pane)"/></g>'
@@ -1249,12 +1273,15 @@
     }
   }
   const sameTape = (a, b) => Math.floor(a / 2) === Math.floor(b / 2);
-  /** The 2D move from the pose's numbers (the 3D one reads the same pose): a few keyframes of it (mm: the door's own plane). */
+  /**
+   * The 2D move from the pose's numbers (the 3D one reads the same pose): a few keyframes of it (mm: the door's own plane). The
+   * flat tape stays inside the window, so it is taken up less far than the 3D one (which goes up the door and over its top).
+   */
   function frames2d(ph, n = 12) {
     const out = [];
     for (let i = 0; i <= n; i++) {
-      const u = i / n, p = casPose(ph, u), k = 1 + p.z / 260;
-      out.push({ offset: u, opacity: p.o, transform: 'translate(' + p.x.toFixed(2) + 'px,' + (-p.lift - p.z * 0.25).toFixed(2) + 'px) scale(' + (k * Math.cos(p.rot * D2R)).toFixed(4) + ',' + k.toFixed(4) + ')' });
+      const u = i / n, p = casPose(ph, u), k = 1 + p.z / 400;
+      out.push({ offset: u, opacity: p.o, transform: 'translate(' + p.x.toFixed(2) + 'px,' + (-p.lift * 0.45 - p.z * 0.1).toFixed(2) + 'px) scale(' + (k * Math.cos(p.rot * D2R)).toFixed(4) + ',' + k.toFixed(4) + ')' });
     }
     return out;
   }
