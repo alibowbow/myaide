@@ -170,7 +170,8 @@ final class BrowserDecisionEvidence {
     }
     /** Classification is derived from actual operation/observed target, never a model risk flag. */
     static boolean observationAction(JSONObject action) {
-        return action != null && java.util.Set.of("read","tabs").contains(action.optString("action"));
+        // look reads the page and takes its picture (BrowserLook): it changes nothing.
+        return action != null && java.util.Set.of("read","tabs",dev.jun.gyeot.core.BrowserLook.ACTION).contains(action.optString("action"));
     }
     static boolean routineAction(JSONObject action, JSONObject page) { return routineAction(action,page,""); }
     /** words: the user's own words (M4), so a voice envelope's handoff text or a 작업창 subtask cannot change a tier. */

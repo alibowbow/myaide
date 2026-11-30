@@ -525,6 +525,12 @@ if __name__ == '__main__':
     browser_features.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', browser_features, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserFeaturesRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_features, jars[-1]))), 'dev.jun.gyeot.core.BrowserFeaturesRegression'])
+    # AI 브라우저 on a chart (core/BrowserLook, BrowserTools): look (a picture of the tab with the next step) and a point click on a
+    # drawing; the picture never in the history; "I could not see it" and choices handed back go back to the planner once each.
+    browser_look = BUILD / 'browser-look-checks'
+    browser_look.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', browser_look, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserLookRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_look, jars[-1]))), 'dev.jun.gyeot.core.BrowserLookRegression'])
     # The AI 브라우저's essential guards without false positives (AutomationGate, BrowserDecisionEvidence, core/WorkFence).
     browser_safety = BUILD / 'browser-safety-checks'
     browser_safety.mkdir(parents=True, exist_ok=True)

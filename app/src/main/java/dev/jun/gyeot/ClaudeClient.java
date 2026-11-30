@@ -47,6 +47,17 @@ final class ClaudeClient {
         Turn turn = run(account, model, (web, code) -> instructions.apply(web), ClaudeProtocol.ask(input), null, search, search, false, "", null, effort, ANSWER_TOKENS, false, text -> {}, stage -> {}, onActivity, cancel, false, new JSONArray(), WorkSteering.NONE);
         return new OpenAiClient.Result(turn.text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.usage(), turn.limits);
     }
+    /**
+     * As complete, with files: the AI 브라우저's look picture (BrowserLook), as an image block before the text
+     * (ClaudeProtocol.conversation). A refusal of it fails the request (the browser asks again without it). Null or none sends
+     * the request above.
+     */
+    static OpenAiClient.Result complete(ClaudeAccount account, String model, Function<Boolean, String> instructions, String input, boolean search, String effort,
+            Runnable onActivity, AtomicReference<Runnable> cancel, JSONArray files) throws Exception {
+        if (files == null || files.length() == 0) return complete(account, model, instructions, input, search, effort, onActivity, cancel);
+        Turn turn = run(account, model, (web, code) -> instructions.apply(web), ClaudeProtocol.conversation(dev.jun.gyeot.core.MainAttachments.turn(input, files)), null, search, search, false, "", null, effort, ANSWER_TOKENS, false, text -> {}, stage -> {}, onActivity, cancel, false, new JSONArray(), WorkSteering.NONE);
+        return new OpenAiClient.Result(turn.text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.usage(), turn.limits);
+    }
     /** Main chat explicitly selected one model: never send a server-side fallback_model. */
     static OpenAiClient.Result completeStrict(ClaudeAccount account, String model, Function<Boolean, String> instructions, String input, String effort,
             Runnable onActivity, AtomicReference<Runnable> cancel) throws Exception {

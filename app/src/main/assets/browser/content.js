@@ -274,11 +274,78 @@
       text:'Google 계정 선택 화면이에요. 이미 로그인된 계정 중 하나를 누르기만 할 수 있어요. 비밀번호·인증 화면이 나오면 사용자가 직접 해야 해요.',
       elements, frames:0, activity:pageActivity()};
   }
-  // The dialog on top, when one is open (a modal form, a menu sheet): its controls are the ones that can be used.
+  // What the AI can press by what it is: a link, a button, a field, an element whose role says it is one.
+  const CONTROLS = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="combobox"],[role="searchbox"],[role="tab"],[role="switch"],[role="radio"],[role="textbox"],[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="option"],[role="checkbox"],[role="treeitem"],[contenteditable]:not([contenteditable="false"])';
+  const DIALOGS = 'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"],tp-yt-paper-dialog';
+  // A menu or list that floats over the page is on top as a dialog is: 트레이딩뷰's interval and chart-type menus are a
+  // role=treegrid drop-down put at the end of the page, past the hundred controls of its toolbars, where they were cut off.
+  const POPUPS = '[role="menu"],[role="listbox"],[role="tree"],[role="treegrid"],[role="grid"]';
+  const floating = e => { for (let n=e, i=0; n && n!==document.body && i<8; n=n.parentElement, i++) if (/^(?:fixed|absolute)$/.test(getComputedStyle(n).position)) return true; return false; };
+  const before = (a, b) => a===b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  // The dialog or drop-down on top, when one is open (a modal form, a menu sheet, a toolbar's menu): its controls are the ones
+  // that can be used. The one drawn last is on top; a drop-down inside a dialog belongs to that dialog.
   function topDialog() {
-    const open=all('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"],tp-yt-paper-dialog').filter(e=>visible(e) && inViewport(e));
-    return open.length ? open[open.length-1] : null;
+    const open=[...all(DIALOGS),...all(POPUPS).filter(e=>!e.matches(DIALOGS) && floating(e))].filter(e=>visible(e) && inViewport(e)).sort(before);
+    if (!open.length) return null;
+    const top=open[open.length-1];
+    return open.find(outer=>outer!==top && composedContains(outer,top)) || top;
   }
+  // Controls a page makes of plain elements and its own script handles: 트레이딩뷰's indicator dialog lists each indicator as
+  // a <div> row with a React onClick and no role, no tab stop and no pointer cursor, so the AI read the names and had nothing
+  // to press (준: "트레이딩뷰 조작실패"). Found by the handler the page's script put on the element (React's props, Vue's
+  // invokers, an onclick), a tab stop, or a pointer cursor where its parent has none.
+  const HANDLER = /^on(?:Click|MouseDown|MouseUp|PointerDown|PointerUp|TouchEnd)$/;
+  function scripted(e) {
+    if (e.hasAttribute('onclick') || e.hasAttribute('onmousedown')) return true;
+    // The page's own view of the element (past the extension's isolated world): where its script keeps these.
+    let page=e; try { page=e.wrappedJSObject || e; } catch (_) { }
+    try {
+      if (typeof page.onclick === 'function') return true;
+      for (const key of Object.keys(page)) {
+        if (!key.startsWith('__reactProps$') && !key.startsWith('__reactEventHandlers$') && key !== '_vei') continue;
+        const handlers=page[key];
+        if (handlers && typeof handlers === 'object' && Object.keys(handlers).some(name=>HANDLER.test(name) && handlers[name])) return true;
+      }
+    } catch (_) { }
+    return false;
+  }
+  const pointer = e => { try { return getComputedStyle(e).cursor === 'pointer' && !(e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer'); } catch (_) { return false; } };
+  const HTML = 'http://www.w3.org/1999/xhtml', PASSIVE = /^(?:HTML|HEAD|BODY|SCRIPT|STYLE|NOSCRIPT|TEMPLATE|LINK|META|BR|HR|IFRAME|CANVAS|VIDEO|AUDIO|SOURCE|LABEL)$/;
+  /** A page-made control's name: its aria-label, else its words, else its title (or a picture's alt). */
+  const madeLabel = e => [e.getAttribute('aria-label'), e.innerText, e.getAttribute('title'), e.getAttribute('alt')].map(v=>tidy(v)).find(Boolean) || '';
+  /**
+   * The page-made controls the AI may use, in page order: in the open dialog or drop-down (all of it, rows scrolled out of its
+   * list too) and on screen elsewhere. Not one inside a real control (that one is listed), not a part of the page (wider than
+   * two fifths of the screen, more than 150 characters of words, holding a field or three controls or more), not an icon
+   * inside a listed row (its row is what is pressed), and of a row and its part with the same words, the part (a click on it
+   * reaches the row too).
+   */
+  function pageControls(dialog, regions) {
+    const screen=innerWidth*innerHeight, found=[];
+    const scope=dialog ? [dialog,...dialog.querySelectorAll('*'),...roots().flatMap(root=>[...root.querySelectorAll('*')]).filter(e=>!composedContains(dialog,e))]
+      : roots().flatMap(root=>[...root.querySelectorAll('*')]);
+    for (const e of scope) {
+      if (e.namespaceURI!==HTML || PASSIVE.test(e.tagName)) continue;
+      const inside=dialog && composedContains(dialog,e);
+      if (!inside) { const r=e.getBoundingClientRect(); if (r.width<=0 || r.height<=0 || r.bottom<=0 || r.right<=0 || r.top>=innerHeight || r.left>=innerWidth) continue; }
+      if (!(scripted(e) || e.hasAttribute('tabindex') && e.tabIndex>=0 || pointer(e))) continue;
+      if (e.closest(CONTROLS) || !visible(e) || secret(e) || protectedComment(e,regions)) continue;
+      const r=e.getBoundingClientRect(), words=tidy(e.innerText,400);
+      if (r.width*r.height>screen*0.4 || words.length>150 || !madeLabel(e)) continue;
+      if (e.querySelector('input,textarea,select,[contenteditable]:not([contenteditable="false"])') || e.querySelectorAll(CONTROLS).length>=3) continue;
+      found.push(e);
+    }
+    const kept=new Set();
+    for (const e of found) {
+      let outer=null; for (let n=e.parentElement; n && !outer; n=n.parentElement) if (kept.has(n)) outer=n;
+      if (outer && !tidy(e.innerText)) continue;
+      if (outer && madeLabel(outer)===madeLabel(e)) kept.delete(outer);
+      kept.add(e);
+    }
+    return found.filter(e=>kept.has(e));
+  }
+  /** Pictures the page draws (a chart, a map, a game) big enough to matter: canvases a tenth of the screen or more, on screen. */
+  const drawings = () => all('canvas').filter(c=>{ const r=c.getBoundingClientRect(); return inViewport(c) && r.width*r.height>=innerWidth*innerHeight*0.1; });
   const scrollable = e => { if(!e || e===document.body || e===document.documentElement) return false; const s=getComputedStyle(e); return /(auto|scroll|overlay)/.test(s.overflowY) && e.scrollHeight>e.clientHeight+4; };
   const area = e => e.clientHeight*e.clientWidth;
   /** What a scroll moves: the scrollable part of an open dialog, else the page when it can move that way, else the largest scrollable part on screen. null is the page. */
@@ -306,15 +373,20 @@
     // Controls scrolled out of sight are listed too (offscreen:true): a form inside a dialog (YouTube Studio's upload
     // details) scrolls inside the dialog, so a page scroll never brings them up; click and type bring them into view
     // themselves. An open dialog's controls come first, then the rest of what is on screen, then a few more off it.
-    const dialog=topDialog(), rank=[[],[],[],[]];
+    // Rows and tabs a page makes of plain elements its script handles come with them (pageControls), and the pictures it
+    // draws (a chart's canvas) right after the dialog's, to be looked at and pressed at a point (look, click with x and y).
+    const dialog=topDialog(), rank=[[],[],[],[]], drawn=drawings();
     let seen=0;
-    for (const e of all('a[href],button,input,textarea,select,[role="button"],[role="link"],[role="combobox"],[role="searchbox"],[role="tab"],[role="switch"],[role="radio"],[role="textbox"],[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="option"],[role="checkbox"],[role="treeitem"],[contenteditable]:not([contenteditable="false"])')) {
-      if (++seen > 2000) break;
+    const listed=[];
+    for (const e of all(CONTROLS)) { if (++seen > 2000) break; listed.push(e); }
+    for (const e of [...listed,...pageControls(dialog,regions)]) {
       if (secret(e) || !visible(e) || protectedComment(e,regions)) continue;
       const near=inViewport(e), inside=dialog && composedContains(dialog,e);
       rank[inside ? (near ? 0 : 1) : (near ? 2 : 3)].push(e);
     }
-    const chosen=[...rank[0],...rank[1],...rank[2].slice(0,100),...rank[3].slice(0,40)].slice(0,150);
+    // In the dialog, page order: a row's own small buttons (트레이딩뷰's ☆ 즐겨찾기에 넣기) come right after the row they belong to.
+    rank[0].sort(before); rank[1].sort(before);
+    const chosen=[...rank[0],...rank[1],...drawn.filter(c=>!protectedComment(c,regions)).slice(0,4),...rank[2].slice(0,100),...rank[3].slice(0,40)].slice(0,150);
     for (const e of chosen) {
       const ref = revision + ':' + elements.length;
       refs.set(ref, {element:e, fingerprint:fingerprint(e)});
@@ -322,11 +394,13 @@
       const labelled = (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id=>safeLabel(document.getElementById(id))).join(' ').trim();
       // The first source with visible words: a link holding only an icon and a no-break space is named by its title or icon text.
       const label = [labelled, e.getAttribute('aria-label'), safeLabel(e.labels?.[0]), e.innerText, e.getAttribute('placeholder'), e.getAttribute('title'),
-        [...e.querySelectorAll('img[alt]')].map(i=>i.getAttribute('alt')).join(' ')].map(v=>tidy(v)).find(Boolean) || '';
+        [...e.querySelectorAll('img[alt]')].map(i=>i.getAttribute('alt')).join(' '), e.getAttribute('alt')].map(v=>tidy(v)).find(Boolean) || (e.tagName==='CANVAS' ? '그림 영역(canvas)' : '');
       const publicHref = e.tagName === 'A' && !e.hasAttribute('download') && sameTab(e) ? anchorReadUrl(e) : '';
       const navigationKind=e.tagName!=='A' ? '' : publicHref ? 'public_get' : /^javascript:/i.test(e.getAttribute('href') || '') ? 'scripted' : (e.getAttribute('href') || '').startsWith('#') ? 'fragment' : 'other';
       elements.push({...(publicHref ? {href:publicHref} : {}), ...(navigationKind ? {navigation_kind:navigationKind} : {}), ...(inViewport(e) ? {} : {offscreen:true}), ...(dialog && composedContains(dialog,e) ? {in_dialog:true} : {}),
         ref, tag:e.tagName.toLowerCase(), type:e.type || '', label, disabled:!!e.disabled, role:e.getAttribute('role') || '',
+        // Drawn by the page's script (a chart, a map): look at it, and click it with x and y to press a point on it.
+        ...(e.tagName==='CANVAS' ? {drawing:true} : {}),
         editable:e.matches('textarea,input:not([type]),input[type="text"],input[type="search"],input[type="email"],input[type="url"]') || editable(e), readonly:!!e.readOnly,
         selected:e.getAttribute('aria-selected')==='true' || e.tagName==='OPTION' && !!e.selected,
         current:['page','step','location','date','time','true'].includes(e.getAttribute('aria-current')),
@@ -351,8 +425,12 @@
     }
     // Preserve independently validated public read parameters (article id/filter/page).
     // Unknown queries, credentials and fragments still never enter observations.
+    // How much of the screen the biggest drawing covers: past a quarter, the page's content is a picture the text does not hold.
+    const share=drawn.reduce((most,c)=>{ const r=c.getBoundingClientRect(); return Math.max(most, Math.min(1, r.width*r.height/(innerWidth*innerHeight))); }, 0);
     return {ok:true, document:documentId, title:tidy(document.title), url:publicReadUrl(location.href) || location.origin+location.pathname,
       text:chunks.join('\n').slice(0,12000), elements, frames:document.querySelectorAll('iframe').length, activity:pageActivity(),
+      viewport:{width:innerWidth, height:innerHeight},
+      ...(share>=0.25 ? {drawn:{share:Math.round(share*100)/100, note:'Much of this page is a picture its script draws (a canvas: a chart, a map, a game). Its candles, lines, shapes and colors are not in the text or the elements: use look to see the page as a picture, then read them from it. To press a point on the drawing (a chart tool, a line\'s two ends), click the drawing element with x and y in that picture\'s pixels.'}} : {}),
       ...(auth.some(r => !r.quiet) ? {protected_form:{reason:auth.find(r => !r.quiet).reason, count:auth.filter(r => !r.quiet).length,
         note:'이 페이지의 로그인·인증 입력 영역은 AI에게 보이지 않고 누르거나 입력할 수 없어요. 나머지 내용은 그대로 읽고 쓸 수 있어요. 로그인이 꼭 필요하면 사용자에게 직접 해 달라고 하세요.'}} : {})};
   }
@@ -532,8 +610,45 @@
     e.dispatchEvent(new KeyboardEvent('keyup',init));
     return {accepted, effect:accepted ? effect : 'page_handled', copied, scroll};
   }
+  /** What is drawn on top at a point (inside the element's own shadow tree first). */
+  const hitAt = (e, x, y) => { const root=e.getRootNode(); return (root!==document && root.elementFromPoint ? root.elementFromPoint(x,y) : null) || document.elementFromPoint(x,y); };
+  /** A finger's press at a point, as the page's own pointer and mouse events: over, move, down, up, then the click. */
+  function pressAt(target, x, y) {
+    const at={bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,screenX:x,screenY:y,view:window,button:0,detail:1};
+    const Pointer=typeof PointerEvent==='function' ? PointerEvent : null;
+    const fire=(Type,type,down)=>target.dispatchEvent(new Type(type,{...at,...(Type===Pointer?{pointerId:1,pointerType:'mouse',isPrimary:true,width:1,height:1}:{}),buttons:down?1:0}));
+    if (Pointer) { fire(Pointer,'pointerover'); fire(Pointer,'pointermove'); }
+    fire(MouseEvent,'mouseover'); fire(MouseEvent,'mousemove');
+    // A page that takes the pointer's press itself (preventDefault) gets no mouse press after it, as in a browser.
+    const mouse=Pointer ? fire(Pointer,'pointerdown',true) : true;
+    if (mouse) fire(MouseEvent,'mousedown',true);
+    if (Pointer) fire(Pointer,'pointerup');
+    if (mouse) fire(MouseEvent,'mouseup');
+    fire(MouseEvent,'click');
+  }
+  /**
+   * click with x and y: a point on a drawing (a chart's canvas: a drawing tool's points, a candle), given in the pixels of the
+   * picture look took (picture_width × picture_height, the screen as it was), pressed there as a finger would. Only on the
+   * element named or a drawing stacked over it: a button or a link drawn there is pressed by its own ref, so the gate sees it.
+   */
+  function pointClick(e, a) {
+    const pw=Number(a.picture_width), ph=Number(a.picture_height), px=Number(a.x), py=Number(a.y), vv=window.visualViewport;
+    if (!(pw>0 && ph>0)) throw Error('누를 자리는 look으로 본 그림 위의 x, y로 주세요. 먼저 look으로 페이지를 보세요.');
+    if (!Number.isFinite(px) || !Number.isFinite(py)) throw Error('x와 y는 look 그림의 픽셀 숫자로 주세요.');
+    const x=(vv?vv.offsetLeft:0)+px*(vv?vv.width:innerWidth)/pw, y=(vv?vv.offsetTop:0)+py*(vv?vv.height:innerHeight)/ph;
+    const r=e.getBoundingClientRect();
+    if (x<r.left || x>r.right || y<r.top || y>r.bottom) throw stale('그 자리(' + Math.round(px) + ', ' + Math.round(py) + ')는 고른 요소 밖이에요. 다시 look으로 보고 그 자리에 있는 요소를 고르세요.');
+    const hit=hitAt(e,x,y);
+    const drawnOver=hit && hit.tagName==='CANVAS' && e.parentElement && composedContains(e.parentElement,hit);
+    if (!hit || !(hit===e || composedContains(e,hit) && !hit.closest(CONTROLS) || drawnOver)) {
+      const named=hit && (hit.closest(CONTROLS) || hit), name=named ? tidy(named.getAttribute('aria-label') || named.getAttribute('title') || named.innerText || named.tagName.toLowerCase(), 60) : '';
+      throw stale('그 자리에는 다른 것(' + (name || '빈 곳') + ')이 있어 누르지 않았어요. 페이지를 다시 읽고 그것을 누르려면 그 요소를 고르세요.');
+    }
+    pressAt(hit, x, y);
+    return {x:Math.round(x), y:Math.round(y), on:hit.tagName.toLowerCase()};
+  }
   async function perform(a, acknowledge=()=>{}) {
-    let input, target, scrolled=null, pressed=null;
+    let input, target, scrolled=null, pressed=null, pointed=null;
     if (a.action === 'vault_fill') {
       if (location.origin !== a.origin || !location.href.startsWith('https:')) throw Error('저장된 로그인 주소와 현재 사이트가 달라요.');
       const fields = [...document.querySelectorAll('input')].filter(visible), password = fields.find(e=>e.type==='password');
@@ -576,6 +691,14 @@
         const r=e.getBoundingClientRect(), vv=window.visualViewport, s=vv?vv.scale:1, d=window.devicePixelRatio||1;
         tap={x:Math.round((r.left+r.width/2-(vv?vv.offsetLeft:0))*s*d), y:Math.round((r.top+r.height/2-(vv?vv.offsetTop:0))*s*d)};
       }
+      else if (a.action==='click' && (a.x!==undefined || a.y!==undefined)) pointed=pointClick(e,a);
+      // A control the page made of a plain element gets a finger's whole press at its middle (its script may wait for the
+      // press, not only the click); a real control is clicked as before.
+      else if (a.action==='click' && !e.matches(CONTROLS)) {
+        e.scrollIntoView({block:'center'});
+        const r=e.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2, hit=hitAt(e,x,y);
+        pressAt(hit && composedContains(e,hit) ? hit : e, x, y);
+      }
       else if (a.action==='click') { e.scrollIntoView({block:'center'}); e.click(); }
       else if(a.action==='type') {
         if(!e.matches('input,textarea') && !editable(e)) throw Error('입력칸이 아니에요.');
@@ -603,6 +726,7 @@
     return {...snapshot(), action_accepted:true,settle:settled.info,
       action_effect:actionEffect(a.action,before,settled.state,settled.info,input),...(input?{input_verified:true,characters:input.text.length}:{}),
       ...(pressed?{key:a.text,key_effect:pressed.effect,...(pressed.copied!==undefined?{copied:pressed.copied}:{})}:{}),
+      ...(pointed?{point:pointed}:{}),
       ...(pressed?.scroll && !scrolled?{scroll:pressed.scroll.moved?pressed.scroll:{...pressed.scroll,note:'Nothing moved: there is no more to scroll this way.'}}:{}),
       ...(scrolled?{scroll:scrolled.moved?scrolled:{...scrolled,note:'Nothing moved: there is no more to scroll this way. Controls off screen are already listed with offscreen:true; click or type them directly.'}}:{})};
   }
