@@ -332,7 +332,7 @@ final class VoiceTargets {
                 String now = onMain(() -> { MyTubeActivity a = MyTubeActivity.front(); return a == null ? "" : a.input("", java.util.List.of()); });
                 return RealtimeVoice.instructions(dev.jun.gyeot.core.Brand.called(store.assistantName()),
                     "마이튜브, the user's own YouTube page in the app, which plays the videos they choose instead of YouTube's algorithm", store.persona(), store.pinnedNotes(), now)
-                    + "\n\nTo find, play or control videos, or to make, change (feed_edit: what it gathers or leaves out, its name, how recent), delete or order feeds, call mytube_do with the actions (the same ones the screen's AI uses: "
+                    + "\n\nTo find, play or control videos, to make, change (feed_edit: what it gathers or leaves out, its name, how recent), delete or order feeds, or to make a 저장 목록 (list_create) and save into one (save with list), call mytube_do with the actions (the same ones the screen's AI uses: "
                     + String.join(", ", dev.jun.gyeot.core.MyTube.ACTIONS) + "); then say in a few words what happened. Call mytube_screen to see the feeds, what plays and the videos shown."
                     + " A song or video named means play it; a topic to keep up with means a feed; a wish about what a feed shows means feed_edit, done at once. While a video plays, keep quiet unless asked.";
             }
@@ -341,10 +341,11 @@ final class VoiceTargets {
                     "do", obj("type", "string", "enum", new JSONArray(dev.jun.gyeot.core.MyTube.ACTIONS)),
                     "query", obj("type", "string", "description", "search / play: what to find"), "video", obj("type", "string", "description", "play: a listed video's id"),
                     "link", obj("type", "string", "description", "play: a YouTube link"), "channel", obj("type", "string", "description", "play_live: the channel's name or @handle"), "from", obj("type", "integer"), "feed", obj("type", "string", "description", "play_feed / refresh: the feed's id or name"),
-                    "name", obj("type", "string"), "kind", obj("type", "string", "enum", arr("VIDEOS", "NEWS", "MUSIC")), "about", obj("type", "string"), "channel", obj("type", "string"),
+                    "name", obj("type", "string", "description", "feed_create / feed_edit: the feed's name; list_create: the new 저장 목록's name"), "list", obj("type", "string", "description", "save: the 저장 목록 to save into, its name as listed (운동, not 운동 목록); a name not listed makes that list. Leave out to save where it fits"),
+                    "kind", obj("type", "string", "enum", arr("VIDEOS", "NEWS", "MUSIC")), "about", obj("type", "string"), "channel", obj("type", "string"),
                     "days", obj("type", "integer"), "play", obj("type", "boolean"), "action", obj("type", "string", "enum", arr("pause", "resume", "next", "previous", "stop", "like", "skip")),
                     "value", obj("type", "string", "enum", arr("auto", "max", "hd1080", "hd720", "large", "medium")), "on", obj("type", "boolean")));
-                return arr(obj("type", "function", "name", "mytube_do", "description", "Does 마이튜브 actions in order on the screen (search, play, play a feed, make a feed, order the feeds, control what plays, save, capture, sum up, quality, background play) and returns what each did.",
+                return arr(obj("type", "function", "name", "mytube_do", "description", "Does 마이튜브 actions in order on the screen (search, play, play a feed, make a feed, order the feeds, make a 저장 목록, control what plays, save into a list, capture, sum up, quality, background play) and returns what each did.",
                         "parameters", obj("type", "object", "required", arr("actions"), "properties", obj("actions", obj("type", "array", "items", action)))),
                     obj("type", "function", "name", "mytube_screen", "description", "The feeds, what plays now and the videos shown on 마이튜브.", "parameters", obj("type", "object", "properties", obj())));
             }

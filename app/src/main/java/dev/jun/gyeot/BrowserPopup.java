@@ -23,7 +23,10 @@ final class BrowserPopup {
         Window window=sheet.getWindow(); if(window==null)return;
         window.setBackgroundBlurRadius(0);
         boolean[] positioning={false};
-        Runnable place=()->{if(positioning[0])return;positioning[0]=true;try{position(ui,sheet,anchor,applyAction);}finally{positioning[0]=false;}};
+        // Where the button was last seen on the screen: a screen that draws its buttons again (마이튜브's 저장 row after each change
+        // in 영상·채널 정리) leaves the card's button detached, and the card stays where it was instead of going to the bottom.
+        Rect last=new Rect();
+        Runnable place=()->{if(positioning[0])return;positioning[0]=true;try{position(ui,sheet,anchor,applyAction,last);}finally{positioning[0]=false;}};
         ViewTreeObserver.OnGlobalLayoutListener layout=place::run;
         sheet.panel.getViewTreeObserver().addOnGlobalLayoutListener(layout);
         sheet.panel.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -172,13 +175,15 @@ final class BrowserPopup {
         return origin(metrics.getBounds(),fit,p.getFitInsetsSides(),insets.getInsets(WindowInsets.Type.displayCutout()),
             p.layoutInDisplayCutoutMode==WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS);
     }
-    private static void position(Ui ui,Ui.Sheet sheet,View anchor,boolean applyAction) {
+    private static void position(Ui ui,Ui.Sheet sheet,View anchor,boolean applyAction,Rect last) {
         Window window=sheet.getWindow();if(window==null||!sheet.isShowing())return;
         WindowMetrics metrics=window.getWindowManager().getCurrentWindowMetrics();Rect available=new Rect(metrics.getBounds());
         Insets bars=metrics.getWindowInsets().getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
         available.inset(bars.left,bars.top,bars.right,bars.bottom);
         boolean keyboard=metrics.getWindowInsets().isVisible(WindowInsets.Type.ime());
         Rect target=new Rect();boolean attached=anchor!=null&&anchor.isAttachedToWindow()&&onScreen(anchor,target);
+        // Its button drawn again since (detached, the new one in its place): the card stays at the place it was last seen.
+        if(attached)last.set(target);else if(anchor!=null&&!anchor.isAttachedToWindow()&&!last.isEmpty()){target.set(last);attached=true;}
         // At its button on a phone too, as Chrome's menu drops from its ⋯ (준: "팝업메뉴는 쓸데없이 큼직하고 컴팩트하지도 않아");
         // across the bottom only while typing (the keyboard) or with very large text.
         // A menu has nothing to type into, so it stays at its button with the keyboard up too (the keyboard only shortens the room).
