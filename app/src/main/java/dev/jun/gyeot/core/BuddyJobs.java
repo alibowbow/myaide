@@ -150,6 +150,8 @@ public final class BuddyJobs {
         State s = j.state();
         return switch (s) {
             case RUNNING -> (WORK.equals(j.kind) || RESEARCH.equals(j.kind)) && !j.last().isEmpty() ? j.who + " · " + clip(j.last(), 18)
+                // A preset (증시 뉴스): what its AI does now, from its stream ("증시 뉴스 · 웹 2번 · X 3번 검색"); the page adds the time.
+                : AGENT.equals(j.kind) && !j.last().isEmpty() ? j.who + " · " + clip(j.last(), 20)
                 : j.label + (j.step() > 0 ? " · " + j.step() + "단계" : "");
             case WAITING -> j.who + " · 확인 필요";
             case DONE -> j.who + " · 끝났어";
@@ -158,10 +160,17 @@ public final class BuddyJobs {
             case STOPPED -> j.who + " · 멈췄어";
         };
     }
-    /** The jobs on the line, for the home screen: [{id, line, state, stop, open}]. */
+    /**
+     * The jobs on the line, for the home screen: [{id, line, state, stop, open}], and since (when it started) for a preset that
+     * runs, whose line counts its time on the page ("0:42": never a line that looks the same at 10 seconds and at 10 minutes).
+     */
     public static JSONArray json(long now) {
         JSONArray out = new JSONArray();
-        for (Job j : shown(now)) out.put(Jsons.obj("id", j.id, "kind", j.kind, "line", line(j, now), "state", j.state().name().toLowerCase(Locale.ROOT), "stop", j.stoppable(), "open", !j.open().isEmpty()));
+        for (Job j : shown(now)) {
+            JSONObject o = Jsons.obj("id", j.id, "kind", j.kind, "line", line(j, now), "state", j.state().name().toLowerCase(Locale.ROOT), "stop", j.stoppable(), "open", !j.open().isEmpty());
+            if (AGENT.equals(j.kind) && j.running()) Jsons.put(o, "since", j.started);
+            out.put(o);
+        }
         return out;
     }
     /** The one word said in passing as it ends ("배민 일 끝났어!"); "" for one the user stopped. */
@@ -201,6 +210,7 @@ public final class BuddyJobs {
             case RUNNING -> switch (j.kind) {
                 case WORK -> "작업창에서 하고 있어" + (j.last().isEmpty() ? "" : ", 지금 " + j.last()) + ". " + minutes(now - j.started) + ".";
                 case RESEARCH -> "연구실에서 연구 중이야" + (j.last().isEmpty() ? "" : ", 지금 " + j.last()) + ". " + minutes(now - j.started) + ".";
+                case AGENT -> j.label + "이야. " + minutes(now - j.started) + (j.last().isEmpty() ? "" : ", 지금 " + j.last()) + ".";
                 default -> j.label + "이야. " + step + site + last + ".";
             };
             case WAITING -> topic(j) + " " + ago(now - j.ended()) + " 멈췄어, 너의 확인이 필요해" + (j.result().isEmpty() ? "." : ": " + clip(j.result(), 70));

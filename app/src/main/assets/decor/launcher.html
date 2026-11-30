@@ -587,6 +587,7 @@ body.liquid .bubble{right:4px;bottom:auto;top:calc(100% - 4px);border-radius:18p
 .job-line.running .job i{animation:jobPulse 1.4s ease-in-out infinite}
 .job-line.done .job i{background:#34c759}.job-line.failed .job i,.job-line.waiting .job i{background:#ff9f0a}.job-line.stopped .job i{background:var(--ink3)}
 .job-line .stop{border:0;background:none;color:#ff6b6b;font:inherit;font-size:12px;font-weight:750;padding:6px 11px 6px 6px}
+.job-line .job b{flex:none;font-weight:600;color:var(--ink3);font-variant-numeric:tabular-nums}
 @keyframes jobPulse{50%{opacity:.35}}
 @media (min-width:600px){.jobs{margin:8px 28px 0}}
 @media (prefers-reduced-motion:reduce){.job-line.running .job i{animation:none}}
@@ -1235,11 +1236,21 @@ el("minis").addEventListener("click", e => {
   · 3단계" with 중지 while it runs (준: 화면은 컴팩트하게, the same 중지 as the voice pill's); a tap on it opens its result. One
   that ended stays a little while with how it ended, then goes.
 */
-let JOBS = [];
+let JOBS = [], jobTick = 0;
+/** "0:42", "12:05": how long a job has run, from when it started (since). */
+const jobTime = since => { const s = Math.max(0, Math.floor((Date.now() - since) / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+/* A preset that runs (since: when it started) counts its time on its line, so it never looks the same at 10 seconds and at 10 minutes. */
+function tickJobs() {
+  const times = el("jobs").querySelectorAll("b[data-since]");
+  if (!times.length) { clearInterval(jobTick); jobTick = 0; return; }
+  if (!document.hidden) times.forEach(t => { t.textContent = jobTime(+t.dataset.since); });
+}
 function drawJobs(list) {
   JOBS = Array.isArray(list) ? list : [];
-  el("jobs").innerHTML = JOBS.map(j => '<span class="job-line ' + esc(j.state || "") + '"><button class="job" data-open="' + esc(j.id) + '"' + (j.open ? "" : " disabled") + '><i></i><span>' + esc(j.line || "") + '</span></button>'
+  el("jobs").innerHTML = JOBS.map(j => '<span class="job-line ' + esc(j.state || "") + '"><button class="job" data-open="' + esc(j.id) + '"' + (j.open ? "" : " disabled") + '><i></i><span>' + esc(j.line || "") + '</span>'
+    + (j.since > 0 && j.state === "running" ? '<b data-since="' + Math.round(+j.since) + '">' + jobTime(+j.since) + '</b>' : "") + '</button>'
     + (j.stop ? '<button class="stop" data-stop="' + esc(j.id) + '">중지</button>' : "") + '</span>').join("");
+  if (el("jobs").querySelector("b[data-since]")) { if (!jobTick) jobTick = setInterval(tickJobs, 1000); } else tickJobs();
 }
 el("jobs").addEventListener("click", e => {
   const s = e.target.closest("[data-stop]");

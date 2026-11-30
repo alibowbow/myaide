@@ -16,7 +16,9 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import dev.jun.gyeot.core.AgentLive;
 import dev.jun.gyeot.core.AgentPresets;
+import dev.jun.gyeot.core.BuddyJobs;
 import dev.jun.gyeot.core.MainSearch;
 import java.util.List;
 import java.util.function.Consumer;
@@ -26,20 +28,28 @@ import static dev.jun.gyeot.Ui.*;
 
 /**
  * 에이전트 바로가기's screens. A preset's result, see-through over whatever shows (its notification, its line and passing word on
- * the home screen, the voice pill): the answer with its links, its sources as small rows that open the page, a note when a
- * search was left out, or what failed and when with its connection one tap away, and 다시 찾기. The list of presets and one
- * preset's form (이름, 할 일, AI, 최근 몇 시간) are shown in place on the home screen (presets, edit). Compact sheets (Ui.Sheet):
- * rows of 44dp, the AI a switcher at the end of its line. The result is read off the main thread.
+ * the home screen, its satellite, the voice pill): the answer with its links, its sources as small rows that open the page, a
+ * note when a search was left out, or what failed and when with its connection one tap away, and 다시 찾기. While its run goes
+ * on (준, 2026-11-30: "에이전트 눌러도 검색중이라고만 뜨고 뉴스는 안 떠") the same sheet follows it: what the AI does now with
+ * the query it searched, its searches so far, the time, and the answer as it is written (the last result under it until the
+ * new one starts), 중지; when it ends, the result in its place. The list of presets and one preset's form (이름, 할 일, AI,
+ * 최근 몇 시간) are shown in place on the home screen (presets, edit). Compact sheets (Ui.Sheet): rows of 44dp, the AI a
+ * switcher at the end of its line. The kept result is read off the main thread; the run that goes on, from memory.
  */
 public final class AgentActivity extends Activity {
     static final String PRESET = "preset";
+    /** How often the sheet looks at a run that goes on (in memory: its words, its searches, the answer so far). */
+    private static final long FOLLOW_MS = 400;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** The sheet while it shows (tests). */
     Dialog sheet;
+    private Runnable following;
+    /** In front (resumed): a result that ends while it shows here was seen, so its passing word is not said again. */
+    private boolean front;
 
     /**
-     * A preset's last result over whatever shows, always afresh: an older sheet left behind (a source opened, Home pressed)
-     * is cleared, not brought back with its old result (it reads its preset once, in onCreate).
+     * A preset's result over whatever shows, always afresh: an older sheet left behind (a source opened, Home pressed) is
+     * cleared, not brought back with its old result (it reads its preset once, in onCreate); a run that goes on is followed.
      */
     static Intent result(Context c, String preset) {
         return new Intent(c, AgentActivity.class).putExtra(PRESET, preset == null ? "" : preset)
@@ -56,7 +66,10 @@ public final class AgentActivity extends Activity {
             main.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 Ui ui = new Ui(this);
-                Ui.Sheet s = result(this, ui, p, run, () -> again(app, id));
+                Ui.Sheet s = ui.selectionSheet(name(p, run), "찾는 중");
+                AgentLive live = AgentRunner.live(id); BuddyJobs.Job job = AgentRunner.running(id);
+                if (live != null && job != null) follow(ui, s, id, p, run, live, job);
+                else fill(this, ui, s, p, run, () -> again(app, id));
                 s.setOnDismissListener(d -> finish());
                 sheet = s; s.show();
             });
@@ -65,13 +78,82 @@ public final class AgentActivity extends Activity {
     private static void again(Context app, String id) {
         new Thread(() -> {
             String say = AgentRunner.start(app, id);
-            if (!say.isEmpty()) new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, say, Toast.LENGTH_SHORT).show());
+            Handler ui = new Handler(Looper.getMainLooper());
+            // Searching again: the sheet that follows it, at once.
+            if (say.isEmpty()) ui.post(() -> { try { app.startActivity(result(app, id)); } catch (RuntimeException none) { /* its line still shows it */ } });
+            else ui.post(() -> Toast.makeText(app, say, Toast.LENGTH_SHORT).show());
         }, "gyeot-agent-again").start();
     }
+    @Override protected void onResume() { super.onResume(); front = true; }
+    @Override protected void onPause() { front = false; super.onPause(); }
     @Override public void finish() { super.finish(); overridePendingTransition(0, 0); }
     @Override protected void onDestroy() {
+        if (following != null) main.removeCallbacks(following);
         if (sheet != null) { sheet.setOnDismissListener(null); if (sheet.isShowing()) sheet.dismiss(); }
         super.onDestroy();
+    }
+
+    // ── a run that goes on ──────────────────────────────────────
+    /**
+     * Follows the preset's run in s: what its AI does now ("X 검색 중 · ‘코스피 외국인’"), its searches so far, how long it has
+     * run, and the answer as it is written (until it starts, the last result, dimmed, under 지난 결과); 중지 stops it. When it
+     * ends, the result takes its place, and its passing word is not said again (it was just seen).
+     */
+    private void follow(Ui ui, Ui.Sheet s, String id, AgentPresets.Preset p, JSONObject last, AgentLive live, BuddyJobs.Job job) {
+        Context app = getApplicationContext();
+        String engine = p == null ? "Grok · 웹·X 검색" : p.engineLabel();
+        s.body.removeAllViews();
+        LinearLayout status = ui.row(); status.setGravity(Gravity.CENTER_VERTICAL); status.setPadding(ui.dp(4), ui.dp(2), ui.dp(4), 0);
+        android.view.View dot = new android.view.View(this); dot.setBackground(ui.shape(ACCENT, 4));
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)); dp.rightMargin = ui.dp(8); status.addView(dot, dp);
+        ShimmerText now = new ShimmerText(this, MUTED, TEXT); now.setTextSize(SUBHEAD); now.setTypeface(Ui.weight(600)); now.setSingleLine(true); now.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.addView(now, new LinearLayout.LayoutParams(0, -2, 1));
+        s.body.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        TextView tally = ui.text("", FOOTNOTE, 500, MUTED); tally.setPadding(ui.dp(20), ui.dp(2), ui.dp(4), 0);
+        s.body.addView(tally, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout answer = ui.column(); answer.setPadding(0, ui.dp(12), 0, 0);
+        s.body.addView(answer, new LinearLayout.LayoutParams(-1, -2));
+        s.primary.setText("중지"); s.primary.setEnabled(true);
+        s.primary.setOnClickListener(v -> { if (BuddyJobs.stop(job.id)) { s.primary.setText("멈추는 중"); s.primary.setEnabled(false); } });
+        int[] drawn = {-1};
+        Runnable step = new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                if (AgentRunner.live(id) != live) {
+                    // It ended: its result here, read off the main thread; its word was seen here.
+                    following = null;
+                    new Thread(() -> {
+                        AgentPresets.Preset kept = AgentPresets.find(AgentRunner.presets(app), id);
+                        JSONObject run = AgentRunner.result(app, id);
+                        main.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            fill(AgentActivity.this, ui, s, kept == null ? p : kept, run, () -> again(app, id));
+                            if (front && s.isShowing()) BuddyJobs.claim(job);
+                        });
+                    }, "gyeot-agent-ended").start();
+                    return;
+                }
+                long at = System.currentTimeMillis();
+                s.subheading.setText(engine + " · 찾는 중 " + AgentLive.elapsed(at - live.started));
+                String doing = live.now(); if (!doing.contentEquals(now.getText())) now.setText(doing);
+                String counted = live.tally(); tally.setText(counted); tally.setVisibility(counted.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+                int version = live.version();
+                if (version != drawn[0]) {
+                    drawn[0] = version;
+                    String text = live.text();
+                    answer.removeAllViews();
+                    if (!text.isBlank()) answer.addView(RichAnswer.prose(ui, text, host(AgentActivity.this)), new LinearLayout.LayoutParams(-1, -2));
+                    else if (last != null && last.optBoolean("ok")) {
+                        TextView head = ui.text("지난 결과 · " + when(last.optLong("at")), FOOTNOTE, 650, MUTED); head.setPadding(ui.dp(4), ui.dp(4), 0, ui.dp(6)); head.setAccessibilityHeading(true);
+                        answer.addView(head);
+                        TextView before = RichAnswer.prose(ui, last.optString("text"), host(AgentActivity.this)); before.setAlpha(0.55f);
+                        answer.addView(before, new LinearLayout.LayoutParams(-1, -2));
+                    }
+                }
+                main.postDelayed(this, FOLLOW_MS);
+            }
+        };
+        following = step; step.run();
     }
 
     // ── the result ──────────────────────────────────────────────
@@ -81,19 +163,33 @@ public final class AgentActivity extends Activity {
         java.time.ZonedDateTime t = java.time.Instant.ofEpochMilli(ms).atZone(AgentPresets.KST);
         return t.getMonthValue() + "월 " + t.getDayOfMonth() + "일 " + String.format(java.util.Locale.ROOT, "%02d:%02d", t.getHour(), t.getMinute());
     }
+    private static String name(AgentPresets.Preset p, JSONObject run) {
+        return run != null ? run.optString("name", p == null ? "에이전트" : p.name()) : p == null ? "에이전트" : p.name();
+    }
     /**
-     * A preset's result: its answer and sources, or what failed and when; again runs it once more (다시 찾기). p may be gone (its
-     * result shows under its kept name); run may be null (nothing found yet: 찾기).
+     * A preset's result in sheet (what was there before goes): its answer and sources, or what failed and when, and above them
+     * when a later run was cut short by the app's end (cut); again runs it once more (다시 찾기). p may be gone (its result shows
+     * under its kept name); run may be null (nothing found yet: 찾기).
      */
-    static Ui.Sheet result(Activity a, Ui ui, AgentPresets.Preset p, JSONObject run, Runnable again) {
-        String name = run != null ? run.optString("name", p == null ? "에이전트" : p.name()) : p == null ? "에이전트" : p.name();
-        boolean ok = run != null && run.optBoolean("ok");
-        int hours = run != null ? run.optInt("hours") : p == null ? 0 : p.hours();
+    static void fill(Activity a, Ui ui, Ui.Sheet sheet, AgentPresets.Preset p, JSONObject run, Runnable again) {
+        sheet.body.removeAllViews();
+        for (int i = sheet.footer.getChildCount() - 1; i >= 0; i--) if (sheet.footer.getChildAt(i) != sheet.primary) sheet.footer.removeViewAt(i);
+        sheet.heading.setText(name(p, run));
+        boolean ok = run != null && run.optBoolean("ok"), failed = run != null && !ok && !run.optString("error").isEmpty();
+        long cut = run == null ? 0 : run.optLong("cut");
+        int hours = run != null && run.has("hours") ? run.optInt("hours") : p == null ? 0 : p.hours();
         String window = hours > 0 ? " · 최근 " + hours + "시간" : "";
-        String sub = run == null ? "아직 찾은 적이 없어요" : ok ? run.optString("by", "") + " · " + when(run.optLong("at")) + window
-            : when(run.optLong("at")) + " · 찾지 못했어요";
-        Ui.Sheet sheet = ui.selectionSheet(name, sub);
-        if (run != null && ok) {
+        String sub = ok ? run.optString("by", "") + " · " + when(run.optLong("at")) + window : failed ? when(run.optLong("at")) + " · 찾지 못했어요"
+            : cut > 0 ? when(cut) + " · 끝나지 못했어요" : "아직 찾은 적이 없어요";
+        if (sheet.subheading != null) sheet.subheading.setText(sub);
+        if (cut > 0) {
+            // The app ended while it searched: said, never left as a run that seems to go on.
+            TextView gone = ui.banner(AgentPresets.kst(cut).substring(11, 16) + "에 시작한 찾기는 앱이 닫혀서 끝나지 못했어요. 다시 찾기를 눌러 줘요.", ERROR);
+            gone.setLineSpacing(ui.dp(2), 1);
+            LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2); gp.bottomMargin = ui.dp(ok || failed ? 12 : 0);
+            sheet.body.addView(gone, gp);
+        }
+        if (ok) {
             TextView answer = RichAnswer.prose(ui, run.optString("text"), host(a));
             sheet.body.addView(answer, new LinearLayout.LayoutParams(-1, -2));
             JSONArray sources = run.optJSONArray("sources");
@@ -115,7 +211,7 @@ public final class AgentActivity extends Activity {
             }
             String note = run.optString("note");
             if (!note.isBlank()) { TextView n = ui.footer(note); n.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), 0); sheet.body.addView(n); }
-        } else if (run != null) {
+        } else if (failed) {
             String fix = run.optString("fix");
             String at = AgentPresets.kst(run.optLong("at"));
             TextView why = ui.banner(at.substring(11, 19) + "에 막혔어요 · " + run.optString("error"), ERROR);
@@ -133,10 +229,11 @@ public final class AgentActivity extends Activity {
                 LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2); gp.topMargin = ui.dp(10);
                 sheet.body.addView(group, gp);
             }
-        } else {
+        } else if (cut <= 0) {
             TextView none = ui.text("아직 찾은 결과가 없어요. 찾기를 누르면 바로 시작해요.", SUBHEAD, 450, MUTED); none.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
             sheet.body.addView(none);
         }
+        sheet.primary.setEnabled(true);
         sheet.primary.setText(run == null ? "찾기" : "다시 찾기");
         sheet.primary.setOnClickListener(v -> { sheet.dismiss(); if (again != null) again.run(); });
         if (ok) {
@@ -144,7 +241,6 @@ public final class AgentActivity extends Activity {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2); cp.gravity = Gravity.CENTER_HORIZONTAL; cp.topMargin = ui.dp(2);
             sheet.footer.addView(copy, cp);
         }
-        return sheet;
     }
     private static RichAnswer.Host host(Activity a) {
         return new RichAnswer.Host() {

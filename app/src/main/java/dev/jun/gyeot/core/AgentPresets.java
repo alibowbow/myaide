@@ -23,6 +23,12 @@ public final class AgentPresets {
     private AgentPresets() {}
     /** The AIs a preset may use: Grok with web and X search (the default), or the main chat's AI with web search. */
     public static final String GROK = "grok", MAIN = "main";
+    /**
+     * How hard Grok thinks for a preset: low. The searches do the work here (xAI measured a web and X briefing at low effort in
+     * about 40 seconds against 70 at its default, high, which went on to a second round of searches, and "low effort keeps a
+     * topic to seconds instead of minutes"); at high a search of the last 12 hours sat on "찾는 중" for minutes.
+     */
+    public static final String EFFORT = "low";
     /** The first preset's id (증시 뉴스). */
     public static final String STOCKS = "stocknews";
     public static final ZoneId KST = ZoneId.of("Asia/Seoul");

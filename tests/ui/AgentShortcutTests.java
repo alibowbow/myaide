@@ -63,17 +63,50 @@ public class AgentShortcutTests {
     private Application app;
     private static final String SHOTS = "/tmp/claude-0/-home-user/138b3987-18a5-5339-9471-114de8ffce30/scratchpad/agent";
 
-    /** Grok as the app reaches it (GrokWorkClient.Session): what was asked is kept, the answers are given in turn. */
+    /**
+     * Grok as the app reaches it (GrokWorkClient.Session): what was asked is kept, the answers are given in turn; or a stream
+     * the test feeds event by event (feed, its stop closing it), or what it throws (thrown, an Error too).
+     */
     static final class FakeGrok implements GrokWorkClient.Session {
-        final String account; final List<JSONObject> asked = new ArrayList<>(); final List<Object[]> answers = new ArrayList<>();
+        final String account; final List<JSONObject> asked = new java.util.concurrent.CopyOnWriteArrayList<>(); final List<Object[]> answers = new ArrayList<>();
+        volatile java.io.InputStream feed; volatile Throwable thrown;
         FakeGrok(String account) { this.account = account; }
         FakeGrok answer(int status, String body) { answers.add(new Object[]{status, body}); return this; }
+        FakeGrok feed(java.io.InputStream body) { feed = body; return this; }
+        FakeGrok throwing(Throwable t) { thrown = t; return this; }
         @Override public String accountId() { return account; }
         @Override public void check(String expected) { if (!account.equals(expected)) throw new IllegalStateException("account changed"); }
         @Override public OpenAiAccount.Http.Exchange responses(JSONObject body, String expected, AtomicReference<Runnable> cancel, Runnable guard) {
             asked.add(body);
+            if (thrown instanceof Error e) throw e;
+            if (thrown instanceof RuntimeException e) throw e;
+            java.io.InputStream in = feed;
+            if (in != null) {
+                // The app's stop closes the connection, as Http.open's does.
+                if (cancel != null) cancel.set(() -> { try { in.close(); } catch (java.io.IOException ignored) {} });
+                return new OpenAiAccount.Http.Exchange(200, in, () -> {});
+            }
             Object[] a = answers.get(Math.min(asked.size() - 1, answers.size() - 1));
             return new OpenAiAccount.Http.Exchange((int) a[0], new ByteArrayInputStream(((String) a[1]).getBytes(StandardCharsets.UTF_8)), () -> {});
+        }
+    }
+    /** A response body the test writes as it goes: each send arrives as Grok would stream it; read blocks until then; close ends it. */
+    static final class Feed extends java.io.InputStream {
+        private static final byte[] END = new byte[0];
+        private final java.util.concurrent.LinkedBlockingQueue<byte[]> queue = new java.util.concurrent.LinkedBlockingQueue<>();
+        private byte[] now = new byte[0]; private int at; private volatile boolean closed;
+        void send(String event) { queue.add(event.getBytes(StandardCharsets.UTF_8)); }
+        void event(JSONObject event) { send("data: " + event + "\n\n"); }
+        @Override public void close() { closed = true; queue.add(END); }
+        @Override public int read() throws java.io.IOException { byte[] one = new byte[1]; int n = read(one, 0, 1); return n < 0 ? -1 : one[0] & 0xff; }
+        @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
+            while (at >= now.length) {
+                byte[] next;
+                try { next = queue.take(); } catch (InterruptedException e) { throw new java.io.InterruptedIOException(); }
+                if (next == END) { if (closed) throw new java.io.IOException("Socket closed"); return -1; }
+                now = next; at = 0;
+            }
+            int n = Math.min(len, now.length - at); System.arraycopy(now, at, b, off, n); at += n; return n;
         }
     }
     static final String ANSWER = "- **11월 29일 14:20 KST** 코스피가 외국인 매수로 1.2% 올랐어요. ([연합뉴스](https://www.yna.co.kr/view/1))\n"
@@ -93,7 +126,11 @@ public class AgentShortcutTests {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
         AgentRunner.grok = null; BuddyJobs.clear();
     }
-    @After public void end() { AgentRunner.grok = null; BuddyJobs.clear(); }
+    @After public void end() {
+        // A run a failed check left waiting on its feed is stopped, never carried into the next test.
+        for (BuddyJobs.Job j : BuddyJobs.running()) BuddyJobs.stop(j.id);
+        AgentRunner.grok = null; BuddyJobs.clear();
+    }
 
     @Test public void presetsAreKeptEditedAndRemoved() {
         List<AgentPresets.Preset> first = AgentRunner.presets(app);
@@ -355,7 +392,208 @@ public class AgentShortcutTests {
         } finally { shown.pause().stop().destroy(); }
     }
 
+    /**
+     * 준, 2026-11-30: "홈화면 최신뉴스 에이전트 눌러도 검색중이라고만 뜨고 뉴스는 안 떠". The satellite's tap opens the preset's
+     * sheet at once; while Grok works its line says what it does from the stream (thinking, each X and web search as xAI
+     * streams them, writing) with its time, and its sheet follows it: the query searched, the searches so far, the last result
+     * under 지난 결과 until the answer is written, then the answer as it streams; when it ends the result with its sources
+     * takes its place and its word is not said again. The request asks for low effort and leaves parallel calls to xAI.
+     */
+    @Test public void aTapOpensItsSheetAndTheLineAndSheetFollowWhatGrokDoes() throws Exception {
+        long before = System.currentTimeMillis() - 3_600_000L;
+        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().putString(AgentRunner.RUNS, Jsons.obj(AgentPresets.STOCKS, Jsons.obj("id", AgentPresets.STOCKS, "name", "증시 뉴스",
+            "engine", "grok", "ok", true, "text", "- 어제 나온 소식: 코스피가 0.5% 내렸어요.", "sources", new JSONArray(), "note", "", "by", "Grok · 웹·X 검색", "started", before, "at", before, "hours", 12)).toString()).commit();
+        Feed feed = new Feed();
+        FakeGrok grok = new FakeGrok("acct-1").feed(feed);
+        AgentRunner.grok = grok;
+        org.robolectric.android.controller.ActivityController<HomeActivity> shown = Robolectric.buildActivity(HomeActivity.class).setup();
+        try {
+            java.util.function.Consumer<String[]> tap = gate(shown.get());
+            while (shadowOf(app).getNextStartedActivity() != null) { }
+            tap.accept(new String[]{"agent", "[\"stocknews\"]"});
+            Intent[] opened = {null};
+            await(() -> (opened[0] = nextAgentSheet()) != null);
+            assertEquals("the tap opens its sheet at once", AgentPresets.STOCKS, opened[0].getStringExtra(AgentActivity.PRESET));
+            BuddyJobs.Job job = BuddyJobs.latestRunning();
+            assertNotNull(job);
+            assertEquals("its line opens its sheet while it runs", "agent:" + AgentPresets.STOCKS, job.open());
+            await(() -> grok.asked.size() == 1);
+            JSONObject sent = grok.asked.get(0);
+            assertEquals("the searches do the work: low effort", "low", sent.getJSONObject("reasoning").getString("effort"));
+            assertFalse("xAI's own searches may share a turn", sent.has("parallel_tool_calls"));
+            assertEquals("증시 뉴스 · Grok에 묻는 중", line(job));
+            JSONObject shownJob = jsonOf(job);
+            assertEquals("its time on the page", job.started, shownJob.getLong("since"));
+            assertTrue(shownJob.getBoolean("open"));
+            // A second tap while it runs: its sheet again, never a second search.
+            tap.accept(new String[]{"agent", "[\"stocknews\"]"});
+            await(() -> nextAgentSheet() != null);
+            assertEquals(1, grok.asked.size());
+
+            // xAI's keep-alive is no answer of its own, and never a malformed one.
+            feed.send("event: ping\ndata: ping\n\n");
+            feed.event(Jsons.obj("type", "response.created", "response", Jsons.obj("id", "resp_1")));
+            feed.event(Jsons.obj("type", "response.output_item.added", "output_index", 0, "item", Jsons.obj("type", "reasoning", "id", "rs_1")));
+            await(() -> line(job).equals("증시 뉴스 · 생각하는 중"));
+            // X search as xAI streams it: a custom_tool_call named after the search, its query in input once it is done.
+            feed.event(Jsons.obj("type", "response.output_item.added", "output_index", 1, "item", Jsons.obj("type", "custom_tool_call", "id", "ctc_1", "call_id", "xs_1", "name", "x_keyword_search", "input", "")));
+            await(() -> line(job).equals("증시 뉴스 · X 1번 검색"));
+            feed.event(Jsons.obj("type", "response.output_item.done", "output_index", 1, "item", Jsons.obj("type", "custom_tool_call", "id", "ctc_1", "call_id", "xs_1", "name", "x_keyword_search",
+                "input", Jsons.obj("query", "코스피 외국인 since:2026-11-29").toString(), "status", "completed")));
+            feed.event(Jsons.obj("type", "response.output_item.added", "output_index", 2, "item", Jsons.obj("type", "web_search_call", "id", "ws_1", "status", "in_progress")));
+            feed.event(Jsons.obj("type", "response.output_item.done", "output_index", 2, "item", Jsons.obj("type", "web_search_call", "id", "ws_1", "status", "completed",
+                "action", Jsons.obj("type", "search", "query", "Nasdaq futures Nvidia earnings"))));
+            await(() -> line(job).equals("증시 뉴스 · 웹 1번 · X 1번 검색"));
+            assertTrue(BuddyJobs.answer(System.currentTimeMillis()), BuddyJobs.answer(System.currentTimeMillis()).contains("지금 웹 1번 · X 1번 검색"));
+
+            // Its sheet: what it does now with the query, the searches so far, its time, 중지, the last result until the answer comes.
+            AgentActivity a = Robolectric.buildActivity(AgentActivity.class, BuddyHands.opening(app, job)).setup().get();
+            await(() -> a.sheet != null);
+            await(() -> findView(sheetView(a.sheet), v -> v instanceof TextView t && t.getText().toString().equals("웹 검색 중 · ‘Nasdaq futures Nvidia earnings’")) != null);
+            View panel = sheetView(a.sheet);
+            float d = app.getResources().getDisplayMetrics().density;
+            assertNotNull(exact(panel, "웹 검색 1번 · X 검색 1번"));
+            assertNotNull(starts(panel, "Grok · 웹·X 검색 · 찾는 중 0:"));
+            assertNotNull(exact(panel, "중지"));
+            assertNotNull("the last result until the new one is written", starts(panel, "지난 결과 · "));
+            assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("어제 나온 소식")));
+            View now = exact(panel, "웹 검색 중 · ‘Nasdaq futures Nvidia earnings’");
+            assertTrue("one short line: " + now.getHeight() / d, now.getHeight() <= 26 * d);
+            assertTrue("narrower than a tablet's wall: " + panel.getWidth() / d, panel.getWidth() <= 480 * d);
+
+            // The answer as it streams in: on the line, and in the sheet in place of the last result.
+            String first = ANSWER.substring(0, ANSWER.indexOf('\n') + 1), rest = ANSWER.substring(first.length());
+            feed.event(Jsons.obj("type", "response.output_item.added", "output_index", 3, "item", Jsons.obj("type", "message", "id", "msg_1", "role", "assistant", "content", new JSONArray())));
+            feed.event(Jsons.obj("type", "response.output_text.delta", "output_index", 3, "content_index", 0, "delta", first));
+            await(() -> line(job).equals("증시 뉴스 · 답을 쓰는 중"));
+            await(() -> findView(sheetView(a.sheet), v -> v instanceof TextView t && t.getText().toString().contains("코스피가 외국인 매수로")) != null);
+            panel = sheetView(a.sheet);
+            assertNull("the last result gives way", starts(panel, "지난 결과 · "));
+            assertNotNull(exact(panel, "답을 쓰는 중"));
+            save(panel, "agent_live");
+
+            // It ends: the result with its sources in the same sheet, and its word is not said again (it was just seen).
+            JSONArray notes = new JSONArray().put(Jsons.obj("type", "url_citation", "url", "https://www.yna.co.kr/view/1", "title", "연합뉴스 · 코스피 외국인 매수에 상승"))
+                .put(Jsons.obj("type", "url_citation", "url", "https://x.com/DeItaone/status/1", "title", "@DeItaone on X"));
+            feed.event(Jsons.obj("type", "response.output_text.delta", "output_index", 3, "content_index", 0, "delta", rest));
+            feed.event(Jsons.obj("type", "response.content_part.done", "output_index", 3, "content_index", 0, "part", Jsons.obj("type", "output_text", "text", ANSWER, "annotations", notes)));
+            feed.event(Jsons.obj("type", "response.completed", "response", Jsons.obj("output", new JSONArray(), "usage", Jsons.obj("input_tokens", 10, "output_tokens", 20, "total_tokens", 30))));
+            await(() -> job.state() == BuddyJobs.State.DONE);
+            await(() -> exact(sheetView(a.sheet), "출처 2") != null);
+            panel = sheetView(a.sheet);
+            assertNotNull(exact(panel, "다시 찾기"));
+            assertNull(exact(panel, "중지"));
+            assertNotNull(starts(panel, "Grok · 웹·X 검색 · "));
+            assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("나스닥 선물이")));
+            assertEquals(ANSWER, AgentRunner.result(app, AgentPresets.STOCKS).getString("text"));
+            assertTrue("said once, by the sheet that showed it", BuddyJobs.untold(System.currentTimeMillis()).isEmpty());
+            assertFalse("no run left behind as cut short", AgentRunner.result(app, AgentPresets.STOCKS).has("cut"));
+        } finally { shown.pause().stop().destroy(); }
+    }
+
+    /** An Error inside the run (not an Exception) ends its job with what failed, never a line that says 찾는 중 for good. */
+    @Test public void anErrorInsideTheRunEndsItWithWhatFailed() throws Exception {
+        Thread.UncaughtExceptionHandler was = Thread.getDefaultUncaughtExceptionHandler();
+        List<Throwable> uncaught = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> uncaught.add(e));
+        try {
+            AgentRunner.grok = new FakeGrok("acct-1").throwing(new NoSuchMethodError("fake"));
+            CountDownLatch done = new CountDownLatch(1);
+            assertEquals("", AgentRunner.start(app, AgentPresets.STOCKS, done::countDown));
+            assertTrue(done.await(10, TimeUnit.SECONDS));
+            BuddyJobs.Job job = BuddyJobs.all().get(BuddyJobs.all().size() - 1);
+            assertEquals("ended, not running for good: " + uncaught, BuddyJobs.State.FAILED, job.state());
+            assertNull("nothing left running", AgentRunner.running(AgentPresets.STOCKS));
+            assertTrue("caught, the home screen goes on: " + uncaught, uncaught.isEmpty());
+            JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
+            assertFalse(run.getBoolean("ok"));
+            assertEquals("앱 안에서 오류(NoSuchMethodError)가 나서 멈췄어요. 다시 찾아 줘.", run.getString("error"));
+            assertEquals("증시 뉴스 · 막혔어", BuddyJobs.line(job, System.currentTimeMillis()));
+            assertTrue(job.result(), job.result().contains("Grok 오류: 앱 안에서 오류(NoSuchMethodError)"));
+        } finally {
+            // An Error that got away reaches the handler after the run's own finally: it is caught here, not by the app's
+            // crash recorder (which would end the test process).
+            for (int i = 0; i < 25 && uncaught.isEmpty(); i++) Thread.sleep(20);
+            Thread.setDefaultUncaughtExceptionHandler(was);
+        }
+    }
+
+    /**
+     * Grok that sends nothing: when the wait for a byte runs out the run ends saying since when nothing came (not "인터넷이
+     * 끊겼거나"), its sheet with 다시 찾기; one stopped while it waits is stopped at once.
+     */
+    @Test public void aSilentGrokEndsSayingSinceWhenNothingCameAndAStopEndsItAtOnce() throws Exception {
+        AgentRunner.grok = new FakeGrok("acct-1").feed(new java.io.InputStream() {
+            @Override public int read() throws java.io.IOException {
+                try { Thread.sleep(150); } catch (InterruptedException e) { throw new java.io.InterruptedIOException(); }
+                throw new java.net.SocketTimeoutException("Read timed out");
+            }
+        });
+        CountDownLatch done = new CountDownLatch(1);
+        AgentRunner.start(app, AgentPresets.STOCKS, done::countDown);
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        BuddyJobs.Job job = BuddyJobs.all().get(BuddyJobs.all().size() - 1);
+        assertEquals(BuddyJobs.State.FAILED, job.state());
+        JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
+        String since = AgentPresets.kst(run.getLong("started")).substring(11, 16);
+        assertEquals("Grok이 " + since + " 뒤로 아무것도 보내지 않아 기다리다 끊었어요.", run.getString("error"));
+        AgentActivity a = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
+        await(() -> a.sheet != null);
+        View panel = sheetView(a.sheet);
+        assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().endsWith("에 막혔어요 · Grok이 " + since + " 뒤로 아무것도 보내지 않아 기다리다 끊었어요.")));
+        assertNotNull(exact(panel, "다시 찾기"));
+        save(panel, "agent_silent");
+
+        // Waiting on a Grok that sends nothing, 중지 ends it at once.
+        BuddyJobs.clear();
+        Feed silent = new Feed();
+        AgentRunner.grok = new FakeGrok("acct-1").feed(silent);
+        CountDownLatch stopped = new CountDownLatch(1);
+        AgentRunner.start(app, AgentPresets.STOCKS, stopped::countDown);
+        BuddyJobs.Job waiting = BuddyJobs.latestRunning();
+        assertNotNull(waiting);
+        await(() -> waiting.stoppable() && ((FakeGrok) AgentRunner.grok).asked.size() == 1);
+        assertTrue(BuddyJobs.stop(waiting.id));
+        assertTrue(stopped.await(10, TimeUnit.SECONDS));
+        assertEquals(BuddyJobs.State.STOPPED, waiting.state());
+        assertEquals("the failure before stays the result", run.getString("error"), AgentRunner.result(app, AgentPresets.STOCKS).getString("error"));
+    }
+
+    /** A run the app's end cut short (it never came back): its sheet says so with the last result under it, never a run that seems to go on. */
+    @Test public void aRunTheAppsEndCutShortIsSaidAsSuch() throws Exception {
+        long before = OffsetDateTime.parse("2026-11-30T09:10:00+09:00").toInstant().toEpochMilli(), cut = OffsetDateTime.parse("2026-11-30T15:04:00+09:00").toInstant().toEpochMilli();
+        app.getSharedPreferences(HomeActivity.PREFS, 0).edit()
+            .putString(AgentRunner.RUNS, Jsons.obj(AgentPresets.STOCKS, Jsons.obj("id", AgentPresets.STOCKS, "name", "증시 뉴스", "engine", "grok", "ok", true, "text", ANSWER,
+                "sources", new JSONArray(), "note", "", "by", "Grok · 웹·X 검색", "started", before, "at", before, "hours", 12)).toString())
+            .putString("agentLive", Jsons.obj(AgentPresets.STOCKS, cut).toString()).commit();
+        JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
+        assertEquals(cut, run.getLong("cut"));
+        assertTrue("the last result stays", run.getBoolean("ok"));
+        AgentActivity a = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
+        await(() -> a.sheet != null);
+        View panel = sheetView(a.sheet);
+        assertNotNull(exact(panel, "15:04에 시작한 찾기는 앱이 닫혀서 끝나지 못했어요. 다시 찾기를 눌러 줘요."));
+        assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("코스피가 외국인 매수로")));
+        assertNotNull(exact(panel, "다시 찾기"));
+        save(panel, "agent_cut");
+        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().remove("agentLive").commit();
+    }
+
     // ── helpers ─────────────────────────────────────────────────────
+    /** The job's line as the home screen shows it now. */
+    private static String line(BuddyJobs.Job job) { return BuddyJobs.line(job, System.currentTimeMillis()); }
+    /** The job as the home screen's page gets it (BuddyJobs.json). */
+    private static JSONObject jsonOf(BuddyJobs.Job job) throws Exception {
+        JSONArray all = BuddyJobs.json(System.currentTimeMillis());
+        for (int i = 0; i < all.length(); i++) if (all.getJSONObject(i).getString("id").equals(job.id)) return all.getJSONObject(i);
+        throw new AssertionError("not on the line");
+    }
+    /** The next preset's sheet started (AgentActivity), skipping any other screen; null for none yet. */
+    private Intent nextAgentSheet() {
+        for (Intent i; (i = shadowOf(app).getNextStartedActivity()) != null; )
+            if (i.getComponent() != null && AgentActivity.class.getName().equals(i.getComponent().getClassName())) return i;
+        return null;
+    }
     /** The home screen's one door, as its page calls it: {name, args}. */
     private static java.util.function.Consumer<String[]> gate(HomeActivity home) throws Exception {
         idle(100);

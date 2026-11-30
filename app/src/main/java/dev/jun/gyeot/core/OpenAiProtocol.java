@@ -347,6 +347,10 @@ public final class OpenAiProtocol {
         } catch (Exception e) { throw new IllegalStateException(e); }
         return body;
     }
+    /** The searches a response ran on the provider's side (Stream.searches): counts and the last query. */
+    public record Searches(int web, int pages, int x, String query) {
+        public static final Searches NONE = new Searches(0, 0, 0, "");
+    }
     /** Incremental server-sent-event reader for Responses streams. */
     /** Pictures kept from one answer. */
     public static final int IMAGES = 4;
@@ -380,17 +384,30 @@ public final class OpenAiProtocol {
         private final Map<String, String> thoughtParts = new LinkedHashMap<>();
         private final StringBuilder thinking = new StringBuilder();
         private int thinkingTaken;
+        /** The event's name (an "event:" line), for keep-alives: xAI's "event: ping" frames carry no JSON. */
+        private String eventName = "";
+        /**
+         * The searches the provider ran itself, by item, in order: "web" (a web_search_call that searched), "page" (one that
+         * opened or read a page) or "x" (xAI's X search, sent as custom_tool_call items named x_keyword_search …); and the
+         * last query one said.
+         */
+        private final Map<String, String> searchCalls = new LinkedHashMap<>();
+        private String query = "";
         /** Feeds one line (without the line break). Returns a text delta when one completes, else null. */
         public String line(String line) {
             if (line.isEmpty()) return dispatch();
             if (line.startsWith("data:")) { if (data.length() > 0) data.append('\n'); data.append(line.substring(line.startsWith("data: ") ? 6 : 5)); }
+            else if (line.startsWith("event:")) eventName = line.substring(6).strip();
             return null;
         }
         public String finish() { return dispatch(); }
         private String dispatch() {
+            String name = eventName; eventName = "";
             if (data.length() == 0) return null;
             String raw = data.toString(); data.setLength(0);
             if (raw.equals("[DONE]")) return null;
+            // A keep-alive (xAI's "event: ping", whatever its data): nothing to read, never a malformed answer.
+            if (name.equals("ping")) return null;
             JSONObject event;
             try { event = new JSONObject(raw); } catch (Exception e) { failure = "ChatGPT 응답 형식이 올바르지 않아요."; return null; }
             return event(event);
@@ -420,7 +437,7 @@ public final class OpenAiProtocol {
                         return part(event, content.optString("refusal".equals(content.optString("type")) ? "refusal" : "text"), true);
                     }
                 }
-                case "response.reasoning_summary_text.delta" -> thought(event, event.optString("delta"), false);
+                case "response.reasoning_summary_text.delta" -> { thinkingStage(); thought(event, event.optString("delta"), false); }
                 case "response.reasoning_summary_text.done" -> thought(event, event.optString("text"), true);
                 case "response.reasoning_summary_part.done" -> {
                     JSONObject summary = event.optJSONObject("part");
@@ -433,6 +450,7 @@ public final class OpenAiProtocol {
                     JSONObject item = event.optJSONObject("item");
                     if (item != null && "code_interpreter_call".equals(item.optString("type")) && WorkBook.safeId(item.optString("container_id"))) container = item.optString("container_id");
                     if (item != null && type.equals("response.output_item.done")) { picture(item); searchedPages(item); }
+                    if (item != null && (type.equals("response.output_item.added") || type.equals("response.output_item.done"))) searchCall(event, item, type.equals("response.output_item.added"));
                     if (type.equals("response.output_item.added")) {
                         added++;
                         if (item != null && !"reasoning".equals(item.optString("type")) && text.length() > 0) {
@@ -578,6 +596,34 @@ public final class OpenAiProtocol {
             if (!title.isEmpty() && url.equals(sources.get(url))) sources.put(url, title);
             sources.putIfAbsent(url, title.isEmpty() ? url : title); cited.add(url);
         }
+        /**
+         * A search the provider runs itself, as it starts (added) and as it is done: counted once, the stage while it runs,
+         * and its query when the item carries one (a web search's action.query, an X search's input {"query": …}). xAI sends
+         * no response.web_search_call.* or X search events, only these items; a reasoning item starting is 생각하는 중.
+         */
+        private void searchCall(JSONObject event, JSONObject item, boolean starts) {
+            String type = item.optString("type");
+            if (starts && "reasoning".equals(type)) { thinkingStage(); return; }
+            String kind;
+            if ("web_search_call".equals(type)) {
+                JSONObject action = item.optJSONObject("action"); String act = action == null ? "" : action.optString("type");
+                kind = act.equals("open_page") || act.equals("find_in_page") ? "page" : "web";
+                if (action != null && act.equals("search") && !action.optString("query").isBlank()) query = clipQuery(action.optString("query"));
+            } else if ("custom_tool_call".equals(type) && (item.optString("name").startsWith("x_") || item.optString("call_id").startsWith("xs_"))) {
+                kind = "x";
+                String input = item.optString("input");
+                if (!input.isBlank()) try { String q = new JSONObject(input).optString("query"); if (!q.isBlank()) query = clipQuery(q); } catch (Exception notJson) { /* the count stays */ }
+            } else return;
+            // One item, whichever of its ids each event carries: its place in the output first.
+            String key = event.has("output_index") ? "index:" + event.optInt("output_index") : !item.optString("id").isEmpty() ? "id:" + item.optString("id")
+                : !item.optString("call_id").isEmpty() ? "call:" + item.optString("call_id") : "n:" + searchCalls.size();
+            // Added says only that a search started; done may say it read a page instead.
+            if (starts) { searchCalls.putIfAbsent(key, kind); stage = kind.equals("x") ? "X 검색 중" : kind.equals("page") ? "웹 페이지 읽는 중" : "웹 검색 중"; }
+            else searchCalls.put(key, kind);
+        }
+        private static String clipQuery(String q) { String v = q.replaceAll("\\s+", " ").strip(); return v.length() <= 60 ? v : v.substring(0, 59) + "…"; }
+        /** Thinking, unless the answer is already being written (a late summary never takes the stage back). */
+        private void thinkingStage() { if (text.length() == 0) stage = "생각하는 중"; }
         /** The pages a web_search_call went through (action.sources, sent when asked for), kept after the cited ones. */
         private void searchedPages(JSONObject item) {
             if (!"web_search_call".equals(item.optString("type"))) return;
@@ -610,6 +656,14 @@ public final class OpenAiProtocol {
         /** Pictures made in this response, in order: {data, format}. */
         public JSONArray images() { JSONArray result = arr(); for (JSONObject image : images.values()) result.put(image); return result; }
         public String stage() { return stage; }
+        /** The events read so far (each one may have changed what the getters say). */
+        public int events() { return events; }
+        /** The provider's own searches so far, started or done: web searches, pages it opened, X searches, and the last query said ("" for none). */
+        public Searches searches() {
+            int web = 0, pages = 0, x = 0;
+            for (String kind : searchCalls.values()) switch (kind) { case "web" -> web++; case "page" -> pages++; default -> x++; }
+            return new Searches(web, pages, x, query);
+        }
         /** The code container this response ran in, or "". */
         public String container() { return container; }
         public String responseId() { return responseId; }

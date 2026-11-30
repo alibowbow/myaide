@@ -67,16 +67,20 @@ public final class GrokWork {
     }
     /**
      * As above; xFrom ("YYYY-MM-DD") has X search look only at posts from that date on (x_search's from_date: 에이전트 바로가기's
-     * 증시 뉴스, "12시간 이내 뉴스로만"). Anything but a date is left out.
+     * 증시 뉴스, "12시간 이내 뉴스로만"). Anything but a date is left out. With xAI's own search tools only (no function of the
+     * app's to run one at a time, no code run), parallel_tool_calls is left to xAI's default: false allows one tool call per
+     * turn, so every web and X search waited for the one before it.
      */
     public static JSONObject request(String model, String instructions, JSONArray input, boolean search, boolean code,
             JSONArray functions, String effort, String cacheKey, boolean inline, boolean x, String xFrom) {
         JSONObject request = request(model, instructions, input, search, code, functions, effort, cacheKey, inline);
         if (x) {
-            JSONArray tools = request.optJSONArray("tools"); if (tools == null) { tools = arr(); put(request, "tools", tools); put(request, "parallel_tool_calls", false); }
+            JSONArray tools = request.optJSONArray("tools"); if (tools == null) { tools = arr(); put(request, "tools", tools); }
             JSONObject tool = obj("type", "x_search");
             if (xFrom != null && xFrom.matches("\\d{4}-\\d{2}-\\d{2}")) put(tool, "from_date", xFrom);
             tools.put(tool);
+            if (!code && (functions == null || functions.length() == 0)) request.remove("parallel_tool_calls");
+            else put(request, "parallel_tool_calls", false);
         }
         return request;
     }

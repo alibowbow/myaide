@@ -622,7 +622,21 @@ async function open(browser, at, bridge, pages, scale, config) {
     const line = await p.evaluate(() => { const l = document.querySelector('#jobs .job-line'), r = l.getBoundingClientRect(); return { text: l.textContent.replace(/\s+/g, ' ').trim(), h: r.height, right: r.right }; });
     assert(line.text === '증시 뉴스 찾는 중중지' && line.h <= 34 && line.right <= 412 - 16, 'its line: ' + JSON.stringify(line));
     await p.screenshot({ path: SHOTS + '/agent_running.png' });
+    // 준, 2026-11-30: "에이전트 눌러도 검색중이라고만 뜨고 뉴스는 안 떠". As Grok works its line says what it does and counts its
+    // time (since: when it started), still one short line; a tap opens its sheet while it runs.
+    await p.evaluate(() => launcher.jobs([{ id: 'j9', kind: 'agent', line: '증시 뉴스 · 웹 2번 · X 3번 검색', state: 'running', stop: true, open: true, since: Date.now() - 42000 }]));
+    const timed = () => p.evaluate(() => { const l = document.querySelector('#jobs .job-line'), r = l.getBoundingClientRect(); return { text: l.textContent.replace(/\s+/g, ' ').trim(), h: r.height, right: r.right, time: l.querySelector('b').textContent }; });
+    let live = await timed();
+    assert(live.text === '증시 뉴스 · 웹 2번 · X 3번 검색0:42중지' && live.h <= 34 && live.right <= 412 - 16, 'its line with its time: ' + JSON.stringify(live));
+    await p.clock.runFor(1000);
+    assert.strictEqual((await timed()).time, '0:43', 'its time goes on by itself');
+    await p.clock.runFor(60000);
+    assert.strictEqual((await timed()).time, '1:43');
+    await p.screenshot({ path: SHOTS + '/agent_running_live.png' });
+    await p.evaluate(() => { window._calls.length = 0; document.querySelector('#jobs .job').click(); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open').map(c => JSON.parse(c[1])[0])), ['job:j9'], 'its line opens its sheet while it runs');
     await p.evaluate(() => { launcher.jobs([{ id: 'j9', kind: 'agent', line: '증시 뉴스 · 끝났어', state: 'done', stop: false, open: true }]); launcher.jobDone({ id: 'j9', text: '증시 뉴스 찾았어! 눌러 봐', go: 'job:j9' }); });
+    assert.strictEqual(await p.evaluate(() => document.querySelector('#jobs b')), null, 'an ended one has no time');
     await p.clock.runFor(300);
     assert((await p.evaluate(() => document.querySelector('.bubble').textContent)).startsWith('증시 뉴스 찾았어! 눌러 봐'));
     await p.evaluate(() => { window._calls.length = 0; document.querySelector('.bubble').click(); });

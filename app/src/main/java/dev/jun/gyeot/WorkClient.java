@@ -380,7 +380,12 @@ final class WorkClient {
         return read(response, onText, onStage, onActivity, "ChatGPT");
     }
     static OpenAiProtocol.Stream read(OpenAiAccount.Http.Exchange response, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity, String provider) throws Exception {
-        OpenAiProtocol.Stream stream = new OpenAiProtocol.Stream(); String stage = "";
+        return read(response, onText, onStage, onActivity, provider, null);
+    }
+    /** As above; watch (null for none) is told the stream after each event it read: its searches so far (에이전트 바로가기's line). */
+    static OpenAiProtocol.Stream read(OpenAiAccount.Http.Exchange response, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity, String provider,
+            Consumer<OpenAiProtocol.Stream> watch) throws Exception {
+        OpenAiProtocol.Stream stream = new OpenAiProtocol.Stream(); String stage = ""; int seen = 0;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.body, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -388,6 +393,7 @@ final class WorkClient {
                 String delta = stream.line(line);
                 if (delta != null && !delta.isEmpty()) onText.accept(delta);
                 if (!stream.stage().equals(stage)) { stage = stream.stage(); onStage.accept(stage); }
+                if (watch != null && stream.events() != seen) { seen = stream.events(); watch.accept(stream); }
                 if (stream.failure() != null || stream.completed()) break;
             }
         }

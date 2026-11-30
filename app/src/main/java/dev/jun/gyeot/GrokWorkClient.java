@@ -90,19 +90,29 @@ final class GrokWorkClient {
      * connection that refuses the date is asked once more with X search but no date, then without X search as above.
      */
     static WorkClient.Result searchWebAndX(Session account, String model, String instructions, String input, String effort, String xFrom, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
+        return searchWebAndX(account, model, instructions, input, effort, xFrom, guard, cancel, text -> {}, stage -> {}, null);
+    }
+    /**
+     * As above, telling what Grok does as it goes (에이전트 바로가기's line and its live sheet): the answer as it streams in
+     * (onText), what it does now (onStage: 생각하는 중, 웹 검색 중, X 검색 중, 답을 쓰는 중) and, after each event, the stream
+     * with its searches so far (watch; null for none).
+     */
+    static WorkClient.Result searchWebAndX(Session account, String model, String instructions, String input, String effort, String xFrom, Runnable guard, AtomicReference<Runnable> cancel,
+            Consumer<String> onText, Consumer<String> onStage, Consumer<OpenAiProtocol.Stream> watch) throws Exception {
         return run(account, account.accountId(), model, (web, coding) -> instructions, arr(obj("role", "user", "content", input)),
-            true, false, null, effort, "", text -> {}, stage -> {}, guard, cancel, false, arr(), WorkSteering.NONE, true, true, xFrom == null ? "" : xFrom);
+            true, false, null, effort, "", onText == null ? text -> {} : onText, onStage == null ? stage -> {} : onStage, guard, cancel, false, arr(), WorkSteering.NONE, true, true, xFrom == null ? "" : xFrom, watch);
     }
     private static WorkClient.Result run(Session account, String expectedAccount, String model,
             java.util.function.BiFunction<Boolean, Boolean, String> instructions, JSONArray input, boolean search, boolean code,
             WorkTools github, String effort, String cacheKey, Consumer<String> onText, Consumer<String> onStage,
             Runnable guard, AtomicReference<Runnable> cancel, boolean inspectMerge, JSONArray turns, WorkSteering steering, boolean inline) throws Exception {
-        return run(account, expectedAccount, model, instructions, input, search, code, github, effort, cacheKey, onText, onStage, guard, cancel, inspectMerge, turns, steering, inline, false, "");
+        return run(account, expectedAccount, model, instructions, input, search, code, github, effort, cacheKey, onText, onStage, guard, cancel, inspectMerge, turns, steering, inline, false, "", null);
     }
     private static WorkClient.Result run(Session account, String expectedAccount, String model,
             java.util.function.BiFunction<Boolean, Boolean, String> instructions, JSONArray input, boolean search, boolean code,
             WorkTools github, String effort, String cacheKey, Consumer<String> onText, Consumer<String> onStage,
-            Runnable guard, AtomicReference<Runnable> cancel, boolean inspectMerge, JSONArray turns, WorkSteering steering, boolean inline, boolean x, String xFrom) throws Exception {
+            Runnable guard, AtomicReference<Runnable> cancel, boolean inspectMerge, JSONArray turns, WorkSteering steering, boolean inline, boolean x, String xFrom,
+            Consumer<OpenAiProtocol.Stream> watch) throws Exception {
         StringBuilder written = new StringBuilder(); List<Integer> cuts = new ArrayList<>();
         JSONArray sources = arr(); List<String> notes = new ArrayList<>(); Set<String> answered = new HashSet<>();
         JSONArray functions = github == null ? arr() : github.openAi();
@@ -154,7 +164,7 @@ final class GrokWorkClient {
                     }
                     throw new dev.jun.gyeot.core.ProviderError(response.status, GrokWork.error(response.status, OpenAiProtocol.message(error, "")));
                 }
-                stream = WorkClient.read(response, plans || inspectMerge ? text -> {} : onText, onStage, () -> { guard.run(); account.check(expectedAccount); }, "Grok");
+                stream = WorkClient.read(response, plans || inspectMerge ? text -> {} : onText, onStage, () -> { guard.run(); account.check(expectedAccount); }, "Grok", watch);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception failed) {
                 guard.run(); account.check(expectedAccount);

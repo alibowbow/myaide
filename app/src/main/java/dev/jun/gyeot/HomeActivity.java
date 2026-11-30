@@ -327,12 +327,18 @@ public final class HomeActivity extends Activity {
         catch (java.util.concurrent.RejectedExecutionException closed) { /* the home screen is going */ }
     }
     /**
-     * A preset tapped (on io): it runs as a job, whose line and passing word come by jobsChanged (one whose AI is not connected
-     * ends at once, its tap that connection's page); what to say at once otherwise ("벌써 찾고 있어") as a passing word.
+     * A preset tapped (on io): it runs as a job, whose line and passing word come by jobsChanged, and its sheet opens at once
+     * (AgentActivity: what it does as it goes and the answer as it is written, the last result until then; 준: "에이전트 눌러도
+     * 검색중이라고만 뜨고 뉴스는 안 떠"). One that runs already opens its sheet; one whose AI is not connected ends at once, its
+     * sheet and its line one tap from that connection. What to say otherwise (it was removed) as a passing word.
      */
     private void agent(String id) {
         String say = AgentRunner.start(this, id);
         if (!say.isEmpty()) js("launcher.jobDone&&launcher.jobDone(" + Jsons.obj("id", "agent", "text", say, "go", "") + ")");
+        else main.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            try { startActivity(AgentActivity.result(this, id)); } catch (RuntimeException none) { /* its line under the search still opens it */ }
+        });
         pushAgents();
     }
     /** 편집: the presets' sheet over the home screen; a changed list is kept off the main thread, then the page shows it. */
