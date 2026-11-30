@@ -46,6 +46,16 @@ public final class AgentActivity extends Activity {
     private Runnable following;
     /** In front (resumed): a result that ends while it shows here was seen, so its passing word is not said again. */
     private boolean front;
+    /** The job this sheet follows ("" for none): while it is in front, the run's end shows here (watching). */
+    private String followed = "";
+    /** The job a sheet in front follows now, "" for none: its end needs no notification, it shows in place. */
+    private static volatile String watched = "";
+    /** Whether a sheet in front follows this job (AgentRunner.told posts no notification for what is on screen). */
+    static boolean watching(BuddyJobs.Job job) { return job != null && !job.id.isEmpty() && job.id.equals(watched); }
+    private void watch() {
+        if (front && !followed.isEmpty()) watched = followed;
+        else if (!followed.isEmpty() && followed.equals(watched)) watched = "";
+    }
 
     /**
      * A preset's result over whatever shows, always afresh: an older sheet left behind (a source opened, Home pressed) is
@@ -61,14 +71,16 @@ public final class AgentActivity extends Activity {
         String id = getIntent() == null ? "" : getIntent().getStringExtra(PRESET);
         Context app = getApplicationContext();
         new Thread(() -> {
+            // Whether it runs, before its result: a run that ends in between is followed to its end (its result is kept before
+            // its job ends), never shown as the result before it.
+            AgentRunner.Live going = AgentRunner.going(id);
             AgentPresets.Preset p = AgentPresets.find(AgentRunner.presets(app), id);
             JSONObject run = AgentRunner.result(app, id);
             main.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 Ui ui = new Ui(this);
                 Ui.Sheet s = ui.selectionSheet(name(p, run), "찾는 중");
-                AgentLive live = AgentRunner.live(id); BuddyJobs.Job job = AgentRunner.running(id);
-                if (live != null && job != null) follow(ui, s, id, p, run, live, job);
+                if (going != null) follow(ui, s, id, p, run, going.state(), going.job());
                 else fill(this, ui, s, p, run, () -> again(app, id));
                 s.setOnDismissListener(d -> finish());
                 sheet = s; s.show();
@@ -84,10 +96,11 @@ public final class AgentActivity extends Activity {
             else ui.post(() -> Toast.makeText(app, say, Toast.LENGTH_SHORT).show());
         }, "gyeot-agent-again").start();
     }
-    @Override protected void onResume() { super.onResume(); front = true; }
-    @Override protected void onPause() { front = false; super.onPause(); }
+    @Override protected void onResume() { super.onResume(); front = true; watch(); }
+    @Override protected void onPause() { front = false; watch(); super.onPause(); }
     @Override public void finish() { super.finish(); overridePendingTransition(0, 0); }
     @Override protected void onDestroy() {
+        front = false; watch();
         if (following != null) main.removeCallbacks(following);
         if (sheet != null) { sheet.setOnDismissListener(null); if (sheet.isShowing()) sheet.dismiss(); }
         super.onDestroy();
@@ -115,6 +128,8 @@ public final class AgentActivity extends Activity {
         s.body.addView(answer, new LinearLayout.LayoutParams(-1, -2));
         s.primary.setText("중지"); s.primary.setEnabled(true);
         s.primary.setOnClickListener(v -> { if (BuddyJobs.stop(job.id)) { s.primary.setText("멈추는 중"); s.primary.setEnabled(false); } });
+        // Its end shows here while this is in front (kept so after it ends: the result takes its place in this sheet).
+        followed = job.id; watch();
         int[] drawn = {-1};
         Runnable step = new Runnable() {
             @Override public void run() {
@@ -184,7 +199,7 @@ public final class AgentActivity extends Activity {
         if (sheet.subheading != null) sheet.subheading.setText(sub);
         if (cut > 0) {
             // The app ended while it searched: said, never left as a run that seems to go on.
-            TextView gone = ui.banner(AgentPresets.kst(cut).substring(11, 16) + "에 시작한 찾기는 앱이 닫혀서 끝나지 못했어요. 다시 찾기를 눌러 줘요.", ERROR);
+            TextView gone = ui.banner(AgentRunner.clock(cut, System.currentTimeMillis()) + "에 시작한 찾기는 앱이 닫혀서 끝나지 못했어요. 다시 찾기를 눌러 줘요.", ERROR);
             gone.setLineSpacing(ui.dp(2), 1);
             LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2); gp.bottomMargin = ui.dp(ok || failed ? 12 : 0);
             sheet.body.addView(gone, gp);

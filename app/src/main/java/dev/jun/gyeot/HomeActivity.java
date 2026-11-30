@@ -321,9 +321,12 @@ public final class HomeActivity extends Activity {
         js("launcher.record&&launcher.record(" + now + ")");
     }
     // ── 에이전트 바로가기 (AgentPresets, AgentRunner): its satellite's presets, a tap running one as 퍼레's job, 편집 here ──
-    /** The presets' names to the page (launcher.agents), read off the main thread. */
+    /**
+     * The presets' names to the page (launcher.agents), read off the main thread; a run the app's end cut short is told first
+     * (AgentRunner.recover: its line and passing word here, a tap from its sheet), never gone without a word.
+     */
     private void pushAgents() {
-        try { io.execute(() -> js("launcher.agents&&launcher.agents(" + dev.jun.gyeot.core.AgentPresets.page(AgentRunner.presets(this)) + ")")); }
+        try { io.execute(() -> { AgentRunner.recover(this); js("launcher.agents&&launcher.agents(" + dev.jun.gyeot.core.AgentPresets.page(AgentRunner.presets(this)) + ")"); }); }
         catch (java.util.concurrent.RejectedExecutionException closed) { /* the home screen is going */ }
     }
     /**

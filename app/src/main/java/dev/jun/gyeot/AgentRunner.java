@@ -31,20 +31,21 @@ import static dev.jun.gyeot.core.Jsons.*;
  * (AgentActivity: the answer as it is written), the passing word when it ends ("증시 뉴스 찾았어! 눌러 봐"), "어떻게 돼 가?".
  * Its result, the last one of each preset, is kept in the home screen's prefs (RUNS) and AgentActivity shows it: the answer
  * with its sources as links, or what failed and when. A run always ends (준, 2026-11-30: "에이전트 눌러도 검색중이라고만 뜨고
- * 뉴스는 안 떠"): whatever it throws, an Error too, ends its job with what failed; one the app's end cut short is said as such
- * the next time its result is read (LIVE_RUNS). Ended while the home screen is not on screen: a notification opens it. An AI
- * that is not connected is said at once, its tap the connection's settings page (never a dead end). The presets are kept
- * there too (PRESETS); every read and write of them is off the main thread.
+ * 뉴스는 안 떠"): whatever it throws, an Error too, ends its job with what failed; one the app's end cut short (LIVE_RUNS) is
+ * told as soon as the app is back (recover: its line and passing word on the home screen, its sheet). Ended while neither the
+ * home screen nor its sheet is in front: a notification opens it. An AI that is not connected is said at once, its tap the
+ * connection's settings page (never a dead end); the connection's page is offered only for a failure connecting fixes. The
+ * presets are kept there too (PRESETS); every read and write of them is off the main thread.
  */
 final class AgentRunner {
     private AgentRunner() {}
     static final String PRESETS = "agents", RUNS = "agentRuns";
-    /** The runs going on, by preset id → when each started: one still there after the app ended was cut short (result's "cut"). */
+    /** The runs going on, by preset id → when each started: one still there when the app is back was cut short (recover). */
     static final String LIVE_RUNS = "agentLive";
     /** Tests put their own Grok session here (null: the app's own, store.grok). */
     static volatile GrokWorkClient.Session grok;
     /** A preset's run that goes on: its job (a second tap opens it instead of searching twice) and what its AI does now. */
-    private record Live(BuddyJobs.Job job, AgentLive state) {}
+    record Live(BuddyJobs.Job job, AgentLive state) {}
     private static final Map<String, Live> LIVE = new ConcurrentHashMap<>();
     private static final ExecutorService RUN = Executors.newCachedThreadPool(r -> { Thread t = new Thread(r, "gyeot-agent"); t.setDaemon(true); return t; });
 
@@ -55,31 +56,87 @@ final class AgentRunner {
     static void save(Context c, List<AgentPresets.Preset> list) { prefs(c).edit().putString(PRESETS, AgentPresets.json(list)).apply(); }
     /**
      * A preset's last result ({id, name, engine, ok, text, sources, note, error, fix, started, at, cutoff, hours}), or null;
-     * with cut (when it started) when a run after it was cut short by the app's end and never came back. Blocking.
+     * with cut (when it started) when a run after it was cut short by the app's end and never came back (recover). Blocking.
      */
     static JSONObject result(Context c, String id) {
-        String key = id == null ? "" : id;
-        JSONObject run;
-        try { JSONObject all = new JSONObject(prefs(c).getString(RUNS, "{}")); run = all.optJSONObject(key); }
-        catch (Exception unreadable) { run = null; }
-        long cut = 0;
-        // Only with no run of it in this process at all: one that is just ending clears its mark before it goes from LIVE.
-        synchronized (LIVE) { if (!LIVE.containsKey(key)) try { cut = new JSONObject(prefs(c).getString(LIVE_RUNS, "{}")).optLong(key); } catch (Exception unreadable) { cut = 0; } }
-        if (cut <= 0) return run;
-        JSONObject out;
-        try { out = run == null ? obj("id", key) : new JSONObject(run.toString()); } catch (Exception copy) { out = obj("id", key); }
-        put(out, "cut", cut);
-        return out;
+        recover(c);
+        try { JSONObject all = new JSONObject(prefs(c).getString(RUNS, "{}")); return all.optJSONObject(id == null ? "" : id); }
+        catch (Exception unreadable) { return null; }
     }
     private static synchronized void keep(Context c, JSONObject run) {
         JSONObject all;
         try { all = new JSONObject(prefs(c).getString(RUNS, "{}")); } catch (Exception unreadable) { all = obj(); }
-        put(all, run.optString("id"), run);
-        // Only the presets there are: a removed one's result goes with it.
+        String own = run.optString("id");
+        put(all, own, run);
+        // Only the presets there are: a removed one's result goes with it, but never the one kept now (a preset removed while
+        // it ran: its job, word and notification open this result, which shows under its kept name).
         java.util.Set<String> ids = new java.util.HashSet<>(); for (AgentPresets.Preset p : presets(c)) ids.add(p.id());
+        ids.add(own);
         JSONArray names = all.names();
         for (int i = 0; names != null && i < names.length(); i++) if (!ids.contains(names.optString(i))) all.remove(names.optString(i));
         prefs(c).edit().putString(RUNS, all.toString()).apply();
+    }
+    /** A new run of it starts: the word that one before was cut short goes (a result with nothing else goes with it). */
+    private static synchronized void uncut(Context c, String id) {
+        JSONObject all;
+        try { all = new JSONObject(prefs(c).getString(RUNS, "{}")); } catch (Exception unreadable) { return; }
+        JSONObject run = all.optJSONObject(id);
+        if (run == null || !run.has("cut")) return;
+        if (run.has("at")) run.remove("cut"); else all.remove(id);
+        prefs(c).edit().putString(RUNS, all.toString()).apply();
+    }
+    /**
+     * Runs the app's end cut short, told once the app is back (준: "검색중이라고만 뜨고 뉴스는 안 떠": a run that vanished with
+     * the app must never look like nothing happened): each mark left in LIVE_RUNS by a run not in this process is moved to its
+     * result as cut (its last result kept under it, its sheet says so) and becomes an ended job, its line and passing word on
+     * the home screen ("증시 뉴스는 막혔어. 15:04에 시작한 찾기가 앱이 닫혀서 끝나지 못했어요…") a tap from its sheet. A run of
+     * this process always has its LIVE entry while its mark is there (put before marking, unmarked before it goes). Read
+     * whenever a result is (the home screen's page, a tap, a sheet). Blocking: off the main thread.
+     */
+    static void recover(Context context) {
+        Context c = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        List<Object[]> cutShort = new java.util.ArrayList<>();
+        synchronized (AgentRunner.class) {
+            JSONObject marks;
+            try { marks = new JSONObject(prefs(c).getString(LIVE_RUNS, "{}")); } catch (Exception unreadable) { marks = obj(); }
+            if (marks.length() == 0) return;
+            List<AgentPresets.Preset> presets = presets(c);
+            JSONArray names = marks.names(); boolean changed = false;
+            for (int i = 0; names != null && i < names.length(); i++) {
+                String id = names.optString(i); long started = marks.optLong(id);
+                // Its LIVE entry was put before its mark (a lock on this class between), so a mark seen here shows its entry too.
+                if (LIVE.containsKey(id)) continue;
+                marks.remove(id); changed = true;
+                AgentPresets.Preset p = AgentPresets.find(presets, id);
+                if (p == null || started <= 0) continue;
+                JSONObject run = kept(c, id);
+                JSONObject cut;
+                try { cut = run == null ? obj("id", id, "name", p.name(), "engine", p.engine(), "hours", p.hours()) : new JSONObject(run.toString()); }
+                catch (Exception copy) { cut = obj("id", id, "name", p.name(), "engine", p.engine(), "hours", p.hours()); }
+                put(cut, "cut", started);
+                keep(c, cut);
+                cutShort.add(new Object[]{p, started});
+            }
+            if (changed) prefs(c).edit().putString(LIVE_RUNS, marks.toString()).apply();
+        }
+        long now = System.currentTimeMillis();
+        for (Object[] t : cutShort) {
+            AgentPresets.Preset p = (AgentPresets.Preset) t[0]; long started = (Long) t[1];
+            BuddyJobs.Job job = BuddyJobs.start(BuddyJobs.AGENT, p.name(), p.instruction(), started);
+            BuddyJobs.opens(job, "agent:" + p.id());
+            BuddyJobs.end(job, BuddyJobs.State.FAILED, clock(started, now) + "에 시작한 찾기가 앱이 닫혀서 끝나지 못했어요. 눌러서 다시 찾아 줘.", now);
+        }
+    }
+    /** The kept result alone, as it is (recover's own read). */
+    private static JSONObject kept(Context c, String id) {
+        try { return new JSONObject(prefs(c).getString(RUNS, "{}")).optJSONObject(id); } catch (Exception unreadable) { return null; }
+    }
+    /** "15:04" today (KST), "11월 29일 15:04" another day. */
+    static String clock(long at, long now) {
+        String a = AgentPresets.kst(at), n = AgentPresets.kst(now);
+        if (a.substring(0, 10).equals(n.substring(0, 10))) return a.substring(11, 16);
+        java.time.ZonedDateTime t = java.time.Instant.ofEpochMilli(at).atZone(AgentPresets.KST);
+        return t.getMonthValue() + "월 " + t.getDayOfMonth() + "일 " + a.substring(11, 16);
     }
     /** The run that started then starts (on) or is over: kept so that one the app's end cut short is said as such. */
     private static synchronized void marked(Context c, String id, long started, boolean on) {
@@ -89,10 +146,12 @@ final class AgentRunner {
         prefs(c).edit().putString(LIVE_RUNS, all.toString()).apply();
     }
 
+    /** The preset's run while it goes, its job and what its AI does as one (read together: never one of a run that just ended), or null. */
+    static Live going(String id) { Live l = LIVE.get(id == null ? "" : id); return l != null && l.job().running() ? l : null; }
     /** The preset's job while it runs, or null. */
-    static BuddyJobs.Job running(String id) { Live l = LIVE.get(id == null ? "" : id); return l != null && l.job().running() ? l.job() : null; }
+    static BuddyJobs.Job running(String id) { Live l = going(id); return l == null ? null : l.job(); }
     /** What the preset's run does now while it runs (the live sheet reads it, in memory), or null. */
-    static AgentLive live(String id) { Live l = LIVE.get(id == null ? "" : id); return l != null && l.job().running() ? l.state() : null; }
+    static AgentLive live(String id) { Live l = going(id); return l == null ? null : l.state(); }
     /**
      * Runs the preset with this id. What to say at once ("" for nothing: it started, or it runs already and its sheet is the
      * answer): only that it is gone. Not connected, its job ends at once with the way to connect. Blocking only for the prefs:
@@ -102,6 +161,8 @@ final class AgentRunner {
     /** As above; done (tests) runs on the run's own thread once it ended and its result is kept. */
     static String start(Context context, String id, Runnable done) {
         Context c = context.getApplicationContext();
+        // One the app's end cut short is told before a new one's mark takes its place.
+        recover(c);
         AgentPresets.Preset p = AgentPresets.find(presets(c), id);
         if (p == null) return "그 바로가기는 없어졌어. 에이전트를 다시 눌러 봐.";
         AppStore store = ((GyeotApp) c).store();
@@ -139,6 +200,7 @@ final class AgentRunner {
         BuddyJobs.opens(job, "agent:" + p.id());
         BuddyJobs.progress(job, -1, by == null ? "Grok" : by.label(store), state.doing());
         marked(c, p.id(), now, true);
+        uncut(c, p.id());
         try {
             RUN.execute(() -> {
                 try { run(c, store, session, by, p, job, state, now, stopped, cancel); }
@@ -152,7 +214,7 @@ final class AgentRunner {
                 }
             });
         } catch (RuntimeException refused) {
-            LIVE.remove(p.id(), live); marked(c, p.id(), now, false);
+            marked(c, p.id(), now, false); LIVE.remove(p.id(), live);
             BuddyJobs.end(job, BuddyJobs.State.FAILED, "시작하지 못했어요. 다시 눌러 봐.", System.currentTimeMillis());
         }
         return "";
@@ -186,25 +248,28 @@ final class AgentRunner {
             put(run, "by", by); put(run, "at", at); put(run, "error", "");
             keep(c, run);
             BuddyJobs.end(job, BuddyJobs.State.DONE, AgentPresets.headline(text), at);
-        } catch (CancellationException stop) {
-            BuddyJobs.end(job, BuddyJobs.State.STOPPED, "멈췄어요.", System.currentTimeMillis());
-            return;
         } catch (Throwable e) {
+            // A stop the user asked for is a stop; any other (a connection that changed, CancellationException too) failed.
             ended(c, p, job, state, started, stopped.get(), e);
             return;
         }
         told(c, p, job, run);
     }
-    /** It failed (any Throwable, an Error too): what failed and when is kept and said, the job ends; a stop the user asked for is a stop. */
+    /**
+     * It failed (any Throwable, an Error too): what failed and when is kept and said, the job ends; only a stop the user asked
+     * for is a stop (a CancellationException of the AI's own, "GPT 연결이 바뀌어 이전 요청을 멈췄어요.", is said as a failure).
+     */
     private static void ended(Context c, AgentPresets.Preset p, BuddyJobs.Job job, AgentLive state, long started, boolean stopped, Throwable e) {
         if (!job.running()) return;
-        if (stopped || e instanceof CancellationException) { BuddyJobs.end(job, BuddyJobs.State.STOPPED, "멈췄어요.", System.currentTimeMillis()); return; }
+        if (stopped) { BuddyJobs.end(job, BuddyJobs.State.STOPPED, "멈췄어요.", System.currentTimeMillis()); return; }
         long at = System.currentTimeMillis();
         boolean grokOne = AgentPresets.GROK.equals(p.engine());
         String who = grokOne ? "Grok" : state.by;
         String why = why(e, who, state.heard() > 0 ? state.heard() : started);
+        // The connection's page only where connecting again is the way on; else 다시 찾기 is (a silent server, the internet, a limit).
+        String fix = !reconnects(e) ? "" : grokOne ? "settings:grok" : "settings:ai";
         JSONObject run = obj("id", p.id(), "name", p.name(), "engine", p.engine(), "started", started, "cutoff", AgentPresets.cutoff(p, started), "hours", p.hours(),
-            "ok", false, "text", "", "sources", arr(), "note", "", "error", why, "fix", grokOne ? "settings:grok" : "settings:ai", "at", at);
+            "ok", false, "text", "", "sources", arr(), "note", "", "error", why, "fix", fix, "at", at);
         try { keep(c, run); } catch (RuntimeException unsaved) { /* the job still says it */ }
         BuddyJobs.end(job, BuddyJobs.State.FAILED, AgentPresets.kst(at).substring(11, 16) + "에 " + who + " 오류: " + why, at);
         told(c, p, job, run);
@@ -222,15 +287,30 @@ final class AgentRunner {
         if (e instanceof java.net.UnknownHostException) return "인터넷에 연결되어 있지 않아 " + who + "에 닿지 못했어요.";
         if (e instanceof java.io.IOException) return "인터넷이 끊겼거나 " + who + "에 닿지 못했어요.";
         if (e instanceof Error) return "앱 안에서 오류(" + e.getClass().getSimpleName() + ")가 나서 멈췄어요. 다시 찾아 줘.";
+        if (e instanceof CancellationException && message.isEmpty()) return who + " 연결이 바뀌어 멈췄어요. 다시 찾아 줘.";
         return message.isEmpty() ? subject(who) + " 답하지 못했어요." : message;
+    }
+    /**
+     * Whether connecting again is the way on: the login or the account was refused (401, 403) or the connection went ("연결이
+     * 해제", "로그인", "설정 →" in the AI's own words); never for a server that went silent, the internet, a limit or the app.
+     */
+    static boolean reconnects(Throwable e) {
+        if (e instanceof dev.jun.gyeot.core.ModelLimit) return false;
+        if (e instanceof dev.jun.gyeot.core.ProviderError refused) return refused.status == 401 || refused.status == 403;
+        if (!(e instanceof IllegalStateException)) return false;
+        String m = e.getMessage() == null ? "" : e.getMessage();
+        return m.contains("연결이 해제") || m.contains("로그인") || m.contains("설정 →") || m.contains("연결되지 않");
     }
     /** "Grok이", "Claude가": the AI's name as it is read (그록, 엔비디아 님 end on a consonant; Latin letters have no 받침 to read). */
     private static String subject(String who) {
         return who + (who.matches("(?i).*(grok|groq|nim)") ? "이" : dev.jun.gyeot.core.Brand.josa(who, "이", "가").substring(who.length()));
     }
-    /** Not on the home screen as it ends: a notification that opens it (the home screen says it in passing otherwise). */
+    /**
+     * Neither the home screen nor its sheet following it in front as it ends: a notification that opens it (the home screen
+     * says it in passing otherwise; a sheet that followed it shows it in place, so no notification for what is on screen).
+     */
     private static void told(Context c, AgentPresets.Preset p, BuddyJobs.Job job, JSONObject run) {
-        try { if (!HomeActivity.visible && notify(c, p, run)) BuddyJobs.claim(job); }
+        try { if (!HomeActivity.visible && !AgentActivity.watching(job) && notify(c, p, run)) BuddyJobs.claim(job); }
         catch (RuntimeException unposted) { /* its line and word still say it */ }
     }
 

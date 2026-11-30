@@ -122,9 +122,9 @@ public class AgentShortcutTests {
 
     @Before public void start() {
         app = RuntimeEnvironment.getApplication();
-        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().remove(AgentRunner.PRESETS).remove(AgentRunner.RUNS).commit();
+        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().remove(AgentRunner.PRESETS).remove(AgentRunner.RUNS).remove(AgentRunner.LIVE_RUNS).commit();
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
-        AgentRunner.grok = null; BuddyJobs.clear();
+        AgentRunner.grok = null; BuddyJobs.clear(); HomeActivity.visible = false;
     }
     @After public void end() {
         // A run a failed check left waiting on its feed is stopped, never carried into the next test.
@@ -508,6 +508,7 @@ public class AgentShortcutTests {
             JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
             assertFalse(run.getBoolean("ok"));
             assertEquals("앱 안에서 오류(NoSuchMethodError)가 나서 멈췄어요. 다시 찾아 줘.", run.getString("error"));
+            assertEquals("no connection page for an error in the app", "", run.getString("fix"));
             assertEquals("증시 뉴스 · 막혔어", BuddyJobs.line(job, System.currentTimeMillis()));
             assertTrue(job.result(), job.result().contains("Grok 오류: 앱 안에서 오류(NoSuchMethodError)"));
         } finally {
@@ -537,11 +538,13 @@ public class AgentShortcutTests {
         JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
         String since = AgentPresets.kst(run.getLong("started")).substring(11, 16);
         assertEquals("Grok이 " + since + " 뒤로 아무것도 보내지 않아 기다리다 끊었어요.", run.getString("error"));
+        assertEquals("connecting again is not the way on: 다시 찾기 is", "", run.getString("fix"));
         AgentActivity a = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
         await(() -> a.sheet != null);
         View panel = sheetView(a.sheet);
         assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().endsWith("에 막혔어요 · Grok이 " + since + " 뒤로 아무것도 보내지 않아 기다리다 끊었어요.")));
         assertNotNull(exact(panel, "다시 찾기"));
+        assertNull("Grok is connected: no row sending the user to connect it", exact(panel, "Grok 연결 열기"));
         save(panel, "agent_silent");
 
         // Waiting on a Grok that sends nothing, 중지 ends it at once.
@@ -559,27 +562,173 @@ public class AgentShortcutTests {
         assertEquals("the failure before stays the result", run.getString("error"), AgentRunner.result(app, AgentPresets.STOCKS).getString("error"));
     }
 
-    /** A run the app's end cut short (it never came back): its sheet says so with the last result under it, never a run that seems to go on. */
-    @Test public void aRunTheAppsEndCutShortIsSaidAsSuch() throws Exception {
-        long before = OffsetDateTime.parse("2026-11-30T09:10:00+09:00").toInstant().toEpochMilli(), cut = OffsetDateTime.parse("2026-11-30T15:04:00+09:00").toInstant().toEpochMilli();
-        app.getSharedPreferences(HomeActivity.PREFS, 0).edit()
+    /**
+     * A run the app's end cut short (the app was closed while it searched; 준: "검색중이라고만 뜨고 뉴스는 안 떠"): when the app is
+     * back, the home screen says so on its line and in passing (never gone without a word, never "지금 맡아서 하는 일은 없어"),
+     * its tap the sheet that says so over the last result; told once, and a later run's result takes its place.
+     */
+    @Test public void aRunTheAppsEndCutShortIsToldOnTheHomeScreenWhenTheAppIsBack() throws Exception {
+        long now = System.currentTimeMillis(), before = now - 6 * 3_600_000L, cut = now - 5 * 60_000L;
+        android.content.SharedPreferences prefs = app.getSharedPreferences(HomeActivity.PREFS, 0);
+        // What a process that ended mid-run left behind: the last result, and the mark of the run that never came back.
+        prefs.edit()
             .putString(AgentRunner.RUNS, Jsons.obj(AgentPresets.STOCKS, Jsons.obj("id", AgentPresets.STOCKS, "name", "증시 뉴스", "engine", "grok", "ok", true, "text", ANSWER,
                 "sources", new JSONArray(), "note", "", "by", "Grok · 웹·X 검색", "started", before, "at", before, "hours", 12)).toString())
-            .putString("agentLive", Jsons.obj(AgentPresets.STOCKS, cut).toString()).commit();
+            .putString(AgentRunner.LIVE_RUNS, Jsons.obj(AgentPresets.STOCKS, cut).toString()).commit();
+        org.robolectric.android.controller.ActivityController<HomeActivity> shown = Robolectric.buildActivity(HomeActivity.class).setup();
+        try {
+            // The app is back: the home screen's page is ready.
+            gate(shown.get()).accept(new String[]{"ready", "[]"});
+            BuddyJobs.Job[] told = {null};
+            await(() -> (told[0] = BuddyJobs.all().stream().filter(j -> BuddyJobs.AGENT.equals(j.kind) && j.state() == BuddyJobs.State.FAILED).findFirst().orElse(null)) != null);
+            BuddyJobs.Job job = told[0];
+            String at = AgentRunner.clock(cut, System.currentTimeMillis());
+            assertEquals("증시 뉴스 · 막혔어", line(job));
+            assertEquals("its tap opens its sheet", "agent:" + AgentPresets.STOCKS, job.open());
+            assertEquals("증시 뉴스는 막혔어. " + at + "에 시작한 찾기가 앱이 닫혀서 끝나지 못했어요. 눌러서 다시 찾아 줘.", BuddyJobs.passing(job));
+            await(() -> BuddyJobs.untold(System.currentTimeMillis()).isEmpty());
+            String asked = BuddyJobs.answer(System.currentTimeMillis());
+            assertTrue(asked, asked.contains("막혔어") && asked.contains("앱이 닫혀서"));
+            assertFalse("told once: its mark is gone", prefs.getString(AgentRunner.LIVE_RUNS, "{}").contains(AgentPresets.STOCKS));
+            // Its sheet from its line: says so, the last result under it, 다시 찾기.
+            AgentActivity a = Robolectric.buildActivity(AgentActivity.class, BuddyHands.opening(app, job)).setup().get();
+            await(() -> a.sheet != null);
+            View panel = sheetView(a.sheet);
+            assertNotNull(exact(panel, at + "에 시작한 찾기는 앱이 닫혀서 끝나지 못했어요. 다시 찾기를 눌러 줘요."));
+            assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("코스피가 외국인 매수로")));
+            assertNotNull(exact(panel, "다시 찾기"));
+            save(panel, "agent_cut");
+            // Read again (the page again, another sheet): told once.
+            gate(shown.get()).accept(new String[]{"ready", "[]"}); idle(200);
+            AgentRunner.result(app, AgentPresets.STOCKS);
+            assertEquals(1, BuddyJobs.all().stream().filter(j -> BuddyJobs.AGENT.equals(j.kind)).count());
+            // Never left behind: a later run's result takes its place (here Grok is not connected).
+            AgentRunner.grok = new FakeGrok("");
+            AgentRunner.start(app, AgentPresets.STOCKS);
+            JSONObject after = AgentRunner.result(app, AgentPresets.STOCKS);
+            assertFalse(after.toString(), after.has("cut"));
+            assertEquals("Grok이 연결되지 않았어요.", after.getString("error"));
+        } finally { shown.pause().stop().destroy(); }
+        // Another day's run is said with its date.
+        long day = OffsetDateTime.parse("2026-11-30T09:00:00+09:00").toInstant().toEpochMilli();
+        assertEquals("15:04", AgentRunner.clock(OffsetDateTime.parse("2026-11-30T15:04:00+09:00").toInstant().toEpochMilli(), day + 8 * 3_600_000L));
+        assertEquals("11월 29일 15:04", AgentRunner.clock(OffsetDateTime.parse("2026-11-29T15:04:00+09:00").toInstant().toEpochMilli(), day));
+    }
+
+    /**
+     * A preset removed in 편집 while it runs: what it found is still kept and shown (its sheet, its job's tap and its
+     * notification open it), never "아직 찾은 결과가 없어요" after the answer was seen being written.
+     */
+    @Test public void aPresetRemovedWhileItRunsStillShowsWhatItFound() throws Exception {
+        Feed feed = new Feed();
+        FakeGrok grok = new FakeGrok("acct-1").feed(feed);
+        AgentRunner.grok = grok;
+        CountDownLatch done = new CountDownLatch(1);
+        AgentRunner.start(app, AgentPresets.STOCKS, done::countDown);
+        BuddyJobs.Job job = BuddyJobs.latestRunning();
+        assertNotNull(job);
+        await(() -> grok.asked.size() == 1);
+        AgentActivity a = Robolectric.buildActivity(AgentActivity.class, BuddyHands.opening(app, job)).setup().get();
+        await(() -> a.sheet != null && exact(sheetView(a.sheet), "중지") != null);
+        // 편집 → 지우기 while it runs.
+        AgentRunner.save(app, List.of());
+        feed.send(stream(ANSWER));
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals(BuddyJobs.State.DONE, job.state());
         JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
-        assertEquals(cut, run.getLong("cut"));
-        assertTrue("the last result stays", run.getBoolean("ok"));
-        AgentActivity a = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
-        await(() -> a.sheet != null);
+        assertNotNull("what it found is kept", run);
+        assertEquals(ANSWER, run.getString("text"));
+        await(() -> exact(sheetView(a.sheet), "출처 2") != null);
         View panel = sheetView(a.sheet);
-        assertNotNull(exact(panel, "15:04에 시작한 찾기는 앱이 닫혀서 끝나지 못했어요. 다시 찾기를 눌러 줘요."));
+        assertNotNull(exact(panel, "증시 뉴스"));
+        assertNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().startsWith("아직 찾은")));
+        // Its job's tap: the same result.
+        AgentActivity b = Robolectric.buildActivity(AgentActivity.class, BuddyHands.opening(app, job)).setup().get();
+        await(() -> b.sheet != null);
+        assertNotNull(findView(sheetView(b.sheet), v -> v instanceof TextView t && t.getText().toString().contains("나스닥 선물이")));
+    }
+
+    /**
+     * Followed in its sheet in front (over another app: the home screen not on screen), its end shows there: no notification
+     * with a sound for the result being looked at, and its passing word is not said again.
+     */
+    @Test public void aRunWatchedInItsSheetIsNotNotifiedOfWhatIsOnScreen() throws Exception {
+        Feed feed = new Feed();
+        FakeGrok grok = new FakeGrok("acct-1").feed(feed);
+        AgentRunner.grok = grok;
+        CountDownLatch done = new CountDownLatch(1);
+        AgentRunner.start(app, AgentPresets.STOCKS, done::countDown);
+        BuddyJobs.Job job = BuddyJobs.latestRunning();
+        await(() -> grok.asked.size() == 1);
+        AgentActivity a = Robolectric.buildActivity(AgentActivity.class, BuddyHands.opening(app, job)).setup().get();
+        await(() -> a.sheet != null && exact(sheetView(a.sheet), "중지") != null);
+        assertFalse(HomeActivity.visible);
+        feed.send(stream(ANSWER));
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        await(() -> exact(sheetView(a.sheet), "출처 2") != null);
+        NotificationManager nm = app.getSystemService(NotificationManager.class);
+        assertTrue("no notification for what is on screen", shadowOf(nm).getAllNotifications().stream()
+            .noneMatch(x -> String.valueOf(x.extras.getCharSequence(Notification.EXTRA_TITLE)).startsWith("증시 뉴스 · ")));
+        await(() -> BuddyJobs.untold(System.currentTimeMillis()).isEmpty());
+    }
+
+    /**
+     * The sheet opened just as its run ends (a fast failure, or a slow run's last moment): it shows the new result, never the
+     * one before as if it were new (whether it runs is read before its result).
+     */
+    @Test public void aSheetOpenedAsItsRunEndsShowsTheNewResult() throws Exception {
+        long before = System.currentTimeMillis() - 3_600_000L;
+        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().putString(AgentRunner.RUNS, Jsons.obj(AgentPresets.STOCKS, Jsons.obj("id", AgentPresets.STOCKS, "name", "증시 뉴스",
+            "engine", "grok", "ok", true, "text", "- 어제 나온 소식: 코스피가 0.5% 내렸어요.", "sources", new JSONArray(), "note", "", "by", "Grok · 웹·X 검색", "started", before, "at", before, "hours", 12)).toString()).commit();
+        Feed feed = new Feed();
+        FakeGrok grok = new FakeGrok("acct-1").feed(feed);
+        AgentRunner.grok = grok;
+        CountDownLatch done = new CountDownLatch(1);
+        AgentRunner.start(app, AgentPresets.STOCKS, done::countDown);
+        await(() -> grok.asked.size() == 1);
+        // The sheet's own thread reads; the run ends before the sheet's part on the main thread runs (held here a moment).
+        Field liveField = AgentRunner.class.getDeclaredField("LIVE"); liveField.setAccessible(true);
+        Object live = liveField.get(null);
+        AgentActivity a;
+        synchronized (live) {
+            a = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
+            for (int i = 0; i < 500 && reading(); i++) Thread.sleep(10);
+            feed.send(stream(ANSWER));
+            assertTrue(done.await(10, TimeUnit.SECONDS));
+        }
+        AgentActivity shown = a;
+        await(() -> shown.sheet != null && exact(sheetView(shown.sheet), "출처 2") != null);
+        View panel = sheetView(shown.sheet);
         assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("코스피가 외국인 매수로")));
-        assertNotNull(exact(panel, "다시 찾기"));
-        save(panel, "agent_cut");
-        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().remove("agentLive").commit();
+        assertNull("not the result before", findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("어제 나온 소식")));
+    }
+
+    /** A cancel the user did not ask for (the AI's own connection changed under it) is a failure said with why, not a silent stop. */
+    @Test public void aCancelTheUserDidNotAskForIsSaidAsAFailure() throws Exception {
+        AgentRunner.grok = new FakeGrok("acct-1").throwing(new java.util.concurrent.CancellationException("GPT 연결이 바뀌어 이전 요청을 멈췄어요."));
+        CountDownLatch done = new CountDownLatch(1);
+        AgentRunner.start(app, AgentPresets.STOCKS, done::countDown);
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        BuddyJobs.Job job = BuddyJobs.all().get(BuddyJobs.all().size() - 1);
+        assertEquals(BuddyJobs.State.FAILED, job.state());
+        JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
+        assertEquals("GPT 연결이 바뀌어 이전 요청을 멈췄어요.", run.getString("error"));
+        assertTrue(BuddyJobs.passing(job), BuddyJobs.passing(job).startsWith("증시 뉴스는 막혔어. "));
+        // Which failures offer the connection's page: a refused login or account, never a limit, a silent server or the app.
+        assertTrue(AgentRunner.reconnects(new dev.jun.gyeot.core.ProviderError(401, "Grok 로그인이 만료됐어요. 설정 → Grok에서 다시 로그인해 주세요.")));
+        assertTrue(AgentRunner.reconnects(new IllegalStateException("Grok 연결이 해제되거나 바뀌었어요. 현재 계정을 확인한 뒤 다시 보내 주세요.")));
+        assertFalse(AgentRunner.reconnects(new dev.jun.gyeot.core.ProviderError(500, "Grok 요청을 마치지 못했어요 (HTTP 500).")));
+        assertFalse(AgentRunner.reconnects(new java.net.SocketTimeoutException("Read timed out")));
+        assertFalse(AgentRunner.reconnects(new NoSuchMethodError("fake")));
     }
 
     // ── helpers ─────────────────────────────────────────────────────
+    /** Whether the sheet's own thread still reads (it has not posted its part yet, nor waits on a lock). */
+    private static boolean reading() {
+        for (Thread t : Thread.getAllStackTraces().keySet())
+            if ("gyeot-agent-result".equals(t.getName()) && t.isAlive() && t.getState() != Thread.State.BLOCKED) return true;
+        return false;
+    }
     /** The job's line as the home screen shows it now. */
     private static String line(BuddyJobs.Job job) { return BuddyJobs.line(job, System.currentTimeMillis()); }
     /** The job as the home screen's page gets it (BuddyJobs.json). */
