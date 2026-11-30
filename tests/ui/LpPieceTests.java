@@ -253,6 +253,28 @@ public class LpPieceTests {
             byte[] b = read(jpg); assertTrue("a JPEG", b.length > 1000 && (b[0] & 0xff) == 0xff && (b[1] & 0xff) == 0xd8);
         }
         assertEquals(404, serve(req("GET", LP + "/__gyeot/addon/walnut-x.jpg", Map.of())).getStatusCode());
+        // The cassette's pictures (WebP), its two recordings (Ogg) and its handwriting font (woff2 chunks and their CSS)
+        for (String n : new String[] { "shell-col", "label-col", "label-nor", "keys-terra", "pack-col", "sheen", "window" }) {
+            WebResourceResponse w = serve(req("GET", LP + "/__gyeot/addon/cassette/" + n + ".webp", Map.of()));
+            assertEquals(n, 200, w.getStatusCode()); assertEquals("image/webp", w.getMimeType());
+            byte[] b = read(w); assertTrue(n + ": a WebP", b.length > 100 && new String(b, 0, 4, StandardCharsets.US_ASCII).equals("RIFF") && new String(b, 8, 4, StandardCharsets.US_ASCII).equals("WEBP"));
+        }
+        for (String n : new String[] { "eject_open", "door_close" }) {
+            WebResourceResponse o = serve(req("GET", LP + "/__gyeot/addon/sfx/" + n + ".ogg", Map.of()));
+            assertEquals(n, 200, o.getStatusCode()); assertEquals("audio/ogg", o.getMimeType());
+            byte[] b = read(o); assertTrue(n + ": an Ogg file", b.length > 1000 && new String(b, 0, 4, StandardCharsets.US_ASCII).equals("OggS"));
+        }
+        WebResourceResponse pen = serve(req("GET", LP + "/__gyeot/addon/fonts/pen.css", Map.of()));
+        assertEquals(200, pen.getStatusCode()); assertEquals("text/css", pen.getMimeType());
+        String penCss = text(pen);
+        assertTrue("the hand's chunks, each with its letters", penCss.contains("font-family: 'Nanum Pen Script'") && penCss.contains("unicode-range") && penCss.contains("url(pen/nanum-pen-script-latin-400-normal.woff2)"));
+        for (String n : new String[] { "latin", "0", "119" }) {
+            WebResourceResponse f = serve(req("GET", LP + "/__gyeot/addon/fonts/pen/nanum-pen-script-" + n + "-400-normal.woff2", Map.of()));
+            assertEquals(n, 200, f.getStatusCode()); assertEquals("font/woff2", f.getMimeType());
+            byte[] b = read(f); assertTrue(n + ": a woff2", b.length > 100 && new String(b, 0, 4, StandardCharsets.US_ASCII).equals("wOF2"));
+        }
+        for (String bad : new String[] { "cassette/other.webp", "cassette/../vinyl.js", "sfx/other.ogg", "fonts/pen/other.woff2", "fonts/other.css" })
+            assertEquals(bad, 404, serve(req("GET", LP + "/__gyeot/addon/" + bad, Map.of())).getStatusCode());
         assertNull("another piece goes on to the web as before", serve(req("GET", SITE + "/Other/piece.html", Map.of())));
         assertNull(serve(req("GET", "https://example.com/__gyeot/music/list.json", Map.of())));
         assertEquals("the app's own address holds the LP page only", 404, serve(req("GET", LP + "/Other/piece.html", Map.of())).getStatusCode());

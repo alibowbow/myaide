@@ -38,6 +38,10 @@ import java.util.function.Consumer;
  *                                           the three.js turntable, the cassette deck beside it, its three.js picture and
  *                                           the three.js kit it is made with
  *   /__gyeot/addon/walnut-col|nor|rgh.jpg  the 3D deck's walnut (a Poly Haven scan, CC0, graded to walnut)
+ *   /__gyeot/addon/cassette/<name>.webp     the cassette's pictures (painted once offline: tools/cassette_maps)
+ *   /__gyeot/addon/sfx/eject_open|door_close.ogg  the cassette let go and set down (CC0, Spring Spring on OpenGameArt)
+ *   /__gyeot/addon/fonts/pen.css, fonts/pen/nanum-pen-script-<n>-400-normal.woff2  the label's ballpoint hand (Nanum Pen
+ *                                           Script, OFL: fonts/OFL.txt), each chunk read only for the letters a label uses
  *   /__gyeot/music/list.json?k=             the list: titles and lengths, never a file's address ({locked} while locked)
  *   /__gyeot/music/pick?k=&kind=files|folder  Android's picker (MusicPickActivity), answered at once {pending, rev, via}
  *   /__gyeot/music/scan?k=&ask=1|0          휴대폰 노래: the songs of Android's media index ({perm:"granted", items: id, title,
@@ -126,6 +130,11 @@ final class PieceExtras {
             return asset(c, "piece/" + name, name.endsWith(".css") ? "text/css" : "text/javascript");
         }
         if (path.matches("addon/walnut-(col|nor|rgh)\\.jpg")) return asset(c, "piece/" + path.substring(6), "image/jpeg");
+        // the cassette's pictures, its two recordings and its handwriting font (names only, never a path of the page's)
+        if (path.matches("addon/cassette/[a-z]+(-[a-z]+)?\\.webp")) return asset(c, "piece/" + path.substring(6), "image/webp");
+        if (path.matches("addon/sfx/(eject_open|door_close)\\.ogg")) return asset(c, "piece/" + path.substring(6), "audio/ogg");
+        if (path.equals("addon/fonts/pen.css")) return asset(c, "piece/fonts/pen.css", "text/css");
+        if (path.matches("addon/fonts/pen/nanum-pen-script-([0-9]{1,3}|latin)-400-normal\\.woff2")) return asset(c, "piece/" + path.substring(6), "font/woff2");
         return null;
     }
 

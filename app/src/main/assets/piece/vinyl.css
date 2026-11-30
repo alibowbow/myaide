@@ -183,7 +183,9 @@ html.gy-tabbed[data-gy-tab="deck"] .panel,html.gy-tabbed[data-gy-tab="amp"] .pan
 html.gy-tabbed[data-gy-tab="tape"] .deck,html.gy-tabbed[data-gy-tab="tape"] .amp,html.gy-tabbed[data-gy-tab="tape"] .panel,
 html.gy-tabbed[data-gy-tab="deck"] .gy-tape,html.gy-tabbed[data-gy-tab="amp"] .gy-tape{display:none}
 html.gy-tabbed .left{height:100%;display:flex;align-items:center;justify-content:center}
-html.gy-tabbed .deck,html.gy-tabbed .gy-tape{flex:none;width:min(100cqw,128.2cqh)}
+html.gy-tabbed .deck{flex:none;width:min(100cqw,128.2cqh)}
+/* (the cassette: its desk 1000:600 and the strip under it, 128 px there) */
+html.gy-tabbed .gy-tape{flex:none;width:min(100cqw,calc((100cqh - 128px) / .6))}
 html.gy-tabbed .amp{flex:none;margin-top:0;width:min(100cqw,900px)}
 html.gy-tabbed .panel{height:100%;max-width:none;width:100%;margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
   grid-template-rows:auto auto minmax(0,1fr) auto auto;column-gap:clamp(18px,3vw,36px);padding:clamp(16px,2vw,26px) clamp(18px,2.4vw,30px)}
@@ -196,51 +198,78 @@ html.gy-tabbed .panel .tracks{grid-column:2;grid-row:2/5;margin-top:12px;min-hei
 html.gy-tabbed .panel .crate{grid-column:2;grid-row:5;margin-top:10px;padding-top:10px}
 html.gy-tabbed .panel .keys{display:none}
 
-/* The cassette deck (tape.js): in the turntable's place, the same box (1000:780), shown instead of it on a tall phone when it is
-   the machine chosen (html[data-gy-view]) and in its own tab on a wide screen. Its drawing is SVG in layers (the deck; the
-   cassette, which moves as a layer of its own; its door; the counter and lamps); the keys, the amber window's words and the
-   counter's reset are real buttons and text over it, sized with the box (cqw). Nothing of it before it is chosen. */
-.gy-tape{position:relative;width:100%;aspect-ratio:1000/780;container-type:inline-size;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-.gy-tape::before{content:"";position:absolute;inset:0;border-radius:2.8%/3.6%;box-shadow:0 28px 40px rgba(0,0,0,.5),0 8px 12px rgba(0,0,0,.35)}
+/* The cassette (tape.js): in the turntable's place, shown instead of it on a tall phone when it is the machine chosen
+   (html[data-gy-view]) and in its own tab on a wide screen. One walnut desk in two zones: the desk (1000:600 over the box's
+   width) with the cassette on it, and the controls' strip under it (112 px; 128 from a 600 px box): the state, the place in
+   the song, the keys. The desk's flat picture is the 2D deck (its walnut the box's own background, the cassette an SVG that
+   moves as a layer of its own); the strip's words, line and keys are real text and buttons over it, small (CLAUDE.md: keys
+   52×32, a 24 px chip, no full-width bars). Nothing of it before it is chosen. */
+.gy-tape{position:relative;width:100%;display:flex;flex-direction:column;container-type:inline-size;border-radius:2.8%/3.1%;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+  font-family:-apple-system,system-ui,"Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo",sans-serif;color:#f2e8d5;
+  background:radial-gradient(58% 52% at 44% 36%,rgba(255,217,168,.26),rgba(255,217,168,0) 72%),radial-gradient(130% 105% at 50% 38%,rgba(0,0,0,0) 42%,rgba(8,5,3,.78) 100%),
+    linear-gradient(180deg,rgba(0,0,0,0) 58%,rgba(10,6,3,.34) 100%),linear-gradient(rgba(28,16,8,.42),rgba(28,16,8,.42)),#3a2618 url(walnut-col.jpg) 50% 40%/cover}
+.gy-tape::before{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 28px 40px rgba(0,0,0,.5),0 8px 12px rgba(0,0,0,.35);pointer-events:none}
 html[data-gy-view="lp"] .gy-tape,html.gy-notape .gy-tape{display:none}
 html:not(.gy-tabbed)[data-gy-view="tape"] .deck{display:none}
-.gy-tape>svg,.gy-tape>.gy-tcas,.gy-tape>.gy-tdoor{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
-.gy-tape>.gy-tcas>svg,.gy-tape>.gy-tdoor>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-.gy-tape>.gy-tbody{border-radius:2.8%/3.6%}
-.gy-tape>.gy-tcas{transform-origin:40% 34.5%;will-change:transform;transition:transform .35s cubic-bezier(.2,.7,.3,1)}
-.gy-tape.gy-open>.gy-tcas{transform:perspective(1500px) translateY(-.8%) scale(1.03)}
-.gy-tape>.gy-tdoor{transform-origin:50% 6.4%;transform:perspective(1500px) rotateX(0deg)}
-.gy-tape>.gy-tdoor.open{transform:perspective(1500px) rotateX(-24deg);filter:brightness(1.45) saturate(.85);opacity:.8}
-/* the keys: satin aluminium caps, black enamel symbols and words; down (latched or pressed) they sit lower and darker */
-.gy-tape>.gy-tctl{position:absolute;z-index:2;margin:0;padding:0;-webkit-appearance:none;appearance:none;cursor:pointer;touch-action:manipulation;outline:none;-webkit-tap-highlight-color:transparent}
-.gy-tape>.gy-tkey{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7%;box-sizing:border-box;border:1px solid rgba(0,0,0,.6);border-radius:7%/6%;
-  background:repeating-linear-gradient(90deg,rgba(255,255,255,.09) 0 1px,rgba(0,0,0,.035) 1px 3px),linear-gradient(180deg,#f0f1f2,#c8cbcf 56%,#a4a9af);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.16),0 3px 0 #54585e,0 5px 6px rgba(0,0,0,.5);
-  color:#16171a;font-family:var(--serif,Georgia,serif);font-size:2.05cqw;letter-spacing:.06em;font-variant:all-small-caps;line-height:1;white-space:nowrap;
-  transition:transform .08s ease,box-shadow .08s ease,background .08s ease}
-.gy-tape>.gy-tkey svg{width:40%;height:auto;display:block;fill:currentColor}
-.gy-tape>.gy-tkey[data-k="stop"] span{font-size:.86em;line-height:1.08;text-align:center}
-.gy-tape>.gy-tkey[aria-pressed="true"],.gy-tape>.gy-tkey:active{transform:translateY(4.5%);
-  background:repeating-linear-gradient(90deg,rgba(255,255,255,.06) 0 1px,rgba(0,0,0,.04) 1px 3px),linear-gradient(180deg,#cfd2d5,#a9adb2 56%,#8b9096);
-  box-shadow:inset 0 2px 3px rgba(0,0,0,.28),inset 0 -1px 0 rgba(0,0,0,.12),0 1px 0 #54585e,0 1px 2px rgba(0,0,0,.45)}
-.gy-tape>.gy-tkey:focus-visible{box-shadow:0 0 0 2px var(--brass-lt,#ecd27a),0 3px 0 #54585e}
-.gy-tape>.gy-treset,.gy-tape>.gy-tdoorhit{border:0;background:none;border-radius:8px}
-.gy-tape>.gy-treset:focus-visible,.gy-tape>.gy-tdoorhit:focus-visible{box-shadow:0 0 0 2px var(--brass-lt,#ecd27a)}
-.gy-tape>.gy-tdoorhit[hidden]{display:none}
-/* the amber window: the state (read out when it changes), the face and track, the time; as large as its glass holds (the
-   state 10.4 px and the rest 9.6 px on a 412 px phone, the longest words still whole on the Fold's 344 px cover) */
-.gy-tape>.gy-tdisp{position:absolute;z-index:1;box-sizing:border-box;padding:2.2% .6% 0;display:flex;flex-direction:column;justify-content:center;gap:.5cqw;pointer-events:none;
-  color:#ffb547;text-shadow:0 0 .6cqw rgba(255,150,40,.75);font-family:"Iowan Old Style","Palatino Linotype","P052",Georgia,serif,"Noto Sans KR","Noto Sans CJK KR";
-  text-align:center;line-height:1.15;white-space:nowrap;overflow:hidden}
-.gy-tape .gy-tw{font-size:2.7cqw;letter-spacing:.01em}
-.gy-tape .gy-tf,.gy-tape .gy-tt{font-size:2.5cqw;font-variant-numeric:tabular-nums;color:#f6a83c;opacity:.92}
-.gy-tape .gy-tdisp>.gy-fit{font-size:2.3cqw}
-@media (prefers-reduced-motion:reduce){.gy-tape>.gy-tkey,.gy-tape>.gy-tcas{transition:none}}
-/* The three.js cassette deck (tape3d.js): one canvas over the 2D deck's body, under the keys and the amber window's words; once
-   it has drawn, the 2D deck's drawing hides (the cassette's own moves keep running: the 3D cassette follows them) and the keys
-   are see-through boxes over their 3D caps. Without it, nothing here applies. */
-.gy-tape>canvas.gy-tape3d{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;border-radius:2.8%/3.6%;visibility:hidden}
+.gy-tape>.gy-tdesk{position:relative;width:100%;aspect-ratio:1000/600;flex:none}
+.gy-tdesk>.gy-tcas{position:absolute;transform-origin:50% 46%;will-change:transform}
+.gy-tdesk>.gy-tcas>.gy-tlean{position:absolute;inset:0;transform-origin:50% 88%}
+.gy-tdesk svg.gy-tsvg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
+.gy-tdesk>.gy-tshadow{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgba(10,5,2,.62),rgba(10,5,2,.34) 55%,rgba(10,5,2,0));filter:blur(3px);pointer-events:none}
+.gy-tdesk>.gy-thit{position:absolute;z-index:1;touch-action:none;-webkit-tap-highlight-color:transparent}
+/* the strip: three rows on the same desk, nearer and a little darker; the text over the walnut in cream with a soft shadow */
+.gy-tape>.gy-tstrip{position:relative;z-index:1;height:112px;flex:none;box-sizing:border-box;padding:7px 8% 15px;display:flex;flex-direction:column;gap:4px;
+  font-size:13px;line-height:1;text-shadow:0 1px 5px rgba(0,0,0,.55)}
+.gy-tstrip>.gy-trow{height:22px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.gy-tstrip .gy-tst{flex:1;min-width:0;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden;color:rgba(242,232,213,.92);letter-spacing:.02em}
+.gy-tstrip .gy-tw{flex:none}
+.gy-tstrip .gy-tn{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.86}
+.gy-tstrip .gy-tled{flex:none;width:7px;height:7px;border-radius:50%;background:#6d5d4c;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.gy-tstrip .gy-tled[data-m="play"]{background:#e07a52;box-shadow:0 0 8px 1px rgba(224,122,82,.7),0 0 0 1px rgba(0,0,0,.2)}
+.gy-tstrip .gy-tled[data-m="wind"],.gy-tstrip .gy-tled[data-m="pause"]{background:#d9a441;box-shadow:0 0 7px rgba(217,164,65,.65),0 0 0 1px rgba(0,0,0,.2)}
+.gy-tstrip .gy-tled[data-m="pause"]{animation:gyTblink 1s steps(1,end) infinite}
+@keyframes gyTblink{50%{background:#6d5d4c;box-shadow:0 0 0 1px rgba(0,0,0,.25)}}
+.gy-tstrip .gy-tface{flex:none;-webkit-appearance:none;appearance:none;margin:0;height:24px;padding:0 9px;border-radius:12px;border:1px solid rgba(242,232,213,.42);background:rgba(20,12,7,.18);
+  color:rgba(242,232,213,.9);font:inherit;font-size:12px;letter-spacing:.02em;cursor:pointer;touch-action:manipulation}
+.gy-tstrip .gy-tface[hidden]{display:none}
+.gy-tstrip .gy-tface:focus-visible,.gy-tstrip .gy-tseek:focus-visible{outline:2px solid var(--brass-lt,#ecd27a);outline-offset:1px}
+.gy-tstrip>.gy-tseekrow{height:20px;display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;font-size:11.5px;font-variant-numeric:tabular-nums;color:rgba(242,232,213,.8)}
+.gy-tstrip .gy-tdu{text-align:right}
+.gy-tstrip .gy-tseek{position:relative;height:28px;margin:-4px 0;cursor:pointer;touch-action:none;outline:none}
+.gy-tseek>.gy-trail{position:absolute;left:0;right:0;top:12.5px;height:3px;border-radius:2px;background:rgba(242,232,213,.22);overflow:hidden}
+.gy-tseek .gy-tfill{position:absolute;left:0;top:0;bottom:0;width:0;background:#c9764f}
+.gy-tseek>.gy-tthumb{position:absolute;top:8.5px;left:0;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:#f2e8d5;box-shadow:0 1px 3px rgba(0,0,0,.55)}
+/* the keys: four piano keys in a tan bar (their 3D caps when the 3D deck draws: then these are see-through hit boxes) */
+.gy-tstrip>.gy-tkeys{position:relative;height:40px;display:flex;justify-content:center;align-items:center;gap:6px}
+.gy-tstrip>.gy-tkeys::before{content:"";position:absolute;left:50%;top:50%;width:248px;height:42px;transform:translate(-50%,-50%);border-radius:9px;
+  background:linear-gradient(180deg,#b7966c,#a9875f 55%,#94754f);box-shadow:inset 0 1px 0 rgba(255,236,206,.35),inset 0 -2px 3px rgba(0,0,0,.25),0 4px 8px rgba(0,0,0,.45)}
+.gy-tkeys>.gy-tkey{position:relative;-webkit-appearance:none;appearance:none;width:56px;height:44px;margin:0 -2px;padding:0;border:0;background:none;display:grid;place-items:center;
+  cursor:pointer;touch-action:manipulation;outline:none;-webkit-tap-highlight-color:transparent}
+.gy-tkey>.gy-tcap{width:52px;height:32px;box-sizing:border-box;border-radius:6px;border:1px solid #a88e6c;display:grid;place-items:center;color:#493b32;
+  background:linear-gradient(180deg,#f8eedd,#f1e5cf 58%,#e4d3b6);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 3px 0 #ad9674,0 4px 6px rgba(0,0,0,.35);
+  transition:transform .08s ease,box-shadow .08s ease}
+.gy-tkey>.gy-tcap svg{width:23px;height:15px;display:block;fill:currentColor}
+.gy-tkey[data-k="play"]>.gy-tcap{color:#f6ecdb;border-color:#914b35;background:linear-gradient(180deg,#cb7958,#bd6849 58%,#a85a3e);box-shadow:inset 0 1px 0 rgba(255,220,200,.45),0 3px 0 #914b35,0 4px 6px rgba(0,0,0,.35)}
+.gy-tkey[aria-pressed="true"]>.gy-tcap,.gy-tkey:active>.gy-tcap{transform:translateY(2px);box-shadow:inset 0 2px 3px rgba(0,0,0,.18),0 1px 0 #ad9674,0 1px 2px rgba(0,0,0,.35)}
+.gy-tkey[aria-pressed="mixed"]>.gy-tcap{transform:translateY(1px);box-shadow:inset 0 1px 2px rgba(0,0,0,.14),0 2px 0 #ad9674,0 2px 4px rgba(0,0,0,.35)}
+.gy-tkey[data-k="play"][aria-pressed="true"]>.gy-tcap,.gy-tkey[data-k="play"]:active>.gy-tcap{box-shadow:inset 0 2px 3px rgba(0,0,0,.2),0 1px 0 #914b35,0 1px 2px rgba(0,0,0,.35)}
+.gy-tkey[data-k="play"][aria-pressed="mixed"]>.gy-tcap{box-shadow:inset 0 1px 2px rgba(0,0,0,.16),0 2px 0 #914b35,0 2px 4px rgba(0,0,0,.35)}
+.gy-tkey:focus-visible{outline:2px solid var(--brass-lt,#ecd27a);outline-offset:-2px;border-radius:8px}
+/* a box at least 600 px wide (the unfolded Fold): the same strip a little roomier, the keys 60×38 */
+@container (min-width:600px){
+  .gy-tape>.gy-tstrip{height:128px;padding:8px 8% 16px;gap:5px;font-size:14px}
+  .gy-tstrip>.gy-trow{height:24px}
+  .gy-tstrip>.gy-tseekrow{height:22px;font-size:12.5px}
+  .gy-tstrip>.gy-tkeys{height:48px}
+  .gy-tstrip>.gy-tkeys::before{width:280px;height:48px}
+  .gy-tkeys>.gy-tkey{width:64px;height:48px}
+  .gy-tkey>.gy-tcap{width:60px;height:38px}
+  .gy-tkey>.gy-tcap svg{width:26px;height:17px}
+}
+@media (prefers-reduced-motion:reduce){.gy-tkey>.gy-tcap{transition:none}.gy-tstrip .gy-tled[data-m="pause"]{animation-duration:2s}}
+/* The three.js cassette (tape3d.js): one canvas over the whole box (the desk and the strip's walnut and key bar), under the
+   strip's words, line and keys; once it has drawn, the flat cassette hides (its moves keep running: the 3D one follows them)
+   and the keys are see-through boxes over their 3D caps. Without it, nothing here applies. */
+.gy-tape>canvas.gy-tape3d{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;border-radius:inherit;visibility:hidden}
 .gy-tape.gy3d>canvas.gy-tape3d{visibility:visible}
-.gy-tape.gy3d>svg.gy-tbody,.gy-tape.gy3d>.gy-tcas,.gy-tape.gy3d>svg.gy-tfront,.gy-tape.gy3d>.gy-tdoor,.gy-tape.gy3d>svg.gy-tpanel{visibility:hidden}
-.gy-tape.gy3d>.gy-tkey,.gy-tape.gy3d>.gy-tkey:active,.gy-tape.gy3d>.gy-tkey[aria-pressed="true"]{background:none;border-color:transparent;box-shadow:none;color:transparent;transform:none}
-.gy-tape.gy3d>.gy-tkey:focus-visible{box-shadow:0 0 0 2px var(--brass-lt,#ecd27a)}
+.gy-tape.gy3d .gy-tcas,.gy-tape.gy3d .gy-tshadow,.gy-tape.gy3d .gy-tkeys::before,.gy-tape.gy3d .gy-tcap{visibility:hidden}

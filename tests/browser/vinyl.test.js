@@ -30,18 +30,26 @@
   keys play, pause, stop (then open its door and the list), wind back and on (searches while playing), its window says what
   it does, the reels and the counter follow the place; the same record, track and place as the turntable's, 내 음악 through a
   tape's sound, the notification titled 카세트, and its drawing only while seen.
-  The cassette in three.js (tape3d.js, kit3d.js; 준: "따뜻한 추억에 어울리는 카세트를 3d로"): drawn over its 2D deck when it is
-  chosen, its keys going down, its lamps, its hubs turning each way at most 25° a picture, its counter rolling, its door and
-  the cassette moving; nothing drawn while nothing moves or while unseen, let go after a while unseen, the 2D deck back without
-  WebGL or when it gives up (the app told once, d=tape); the 3D turntable never started when the page opens on the cassette.
+  The cassette as the hero (준, of a reference page "우리들의 카세트": "이런식으로 3d로 만들고 효과음도 넣고. 퀄리티는 이것보다 훨씬
+  높이자"): a C-60 on a walnut desk seen from in front and 58° above, under it the status (an LED, 재생 중 …), a seek line to drag
+  and four small keys (◀◀ ▶/Ⅱ ■ ▶▶); ■ on a stopped tape lets the cassette go (it rises, the list opens), a tape with two faces
+  turns over on its chip or two taps, a finger leans it; each sound of a deck at its level against the music (measured at the
+  master), two CC0 recordings decoded; the face chip only on two-faced tapes; the box width × 0.6 + 112 px.
+  The cassette in three.js (tape3d.js, kit3d.js): drawn over its flat picture when it is chosen, its camera on the page's own
+  table, its keys going down and latching, its hubs turning each way at most 25° a picture, only the window (and a key) drawn
+  live in their scissors while the tape moves, the whole of it live only while the cassette itself moves; nothing drawn while
+  nothing moves, while paused or while unseen, let go after a while unseen, the flat deck back without WebGL or when it gives
+  up (the app told once, d=tape); the 3D turntable never started when the page opens on the cassette.
   Run: node vinyl.test.js   (VINYL_SHOTS=<dir> also saves preview_list_closed.png, preview_list_open.png, scan_sheet.png,
-  tabs_deck|tape|amp|list.png, tabs_deck_3d.png, tall.png, tape_phone.png, tape_play.png, tape_eject.png and tape_fold.png;
-  VINYL_PLAIN=1 serves the piece with the noise fixes only, to see the checks fail without the add-on)
+  tabs_deck|tape|amp|list.png, tabs_deck_3d.png, tall.png, tape_phone.png, tape_play.png, tape_eject.png, tape_3d.png and tape_fold.png;
+  VINYL_PLAIN=1 serves the piece with the noise fixes only, to see the checks fail without the add-on; VINYL_ASSETS=<dir> serves
+  another copy of assets/piece, to see the checks fail on the add-on as it was)
 */
 const { chromium, request } = require('playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const ROOT = path.join(__dirname, '../..');
-const ASSETS = path.join(ROOT, 'app/src/main/assets/piece');
+// (VINYL_ASSETS: another copy of the add-on, e.g. the one before a change, to see the checks fail on it)
+const ASSETS = process.env.VINYL_ASSETS || path.join(ROOT, 'app/src/main/assets/piece');
 const FIXES = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/src/main/resources/dev/jun/gyeot/core/piece-057.json'), 'utf8'));
 const HOST = 'https://miaai-lab.github.io', LPH = 'https://lp.gyeot.local', SITE_PIECE = HOST + FIXES.path, PIECE = LPH + FIXES.path, KEY = 'testkey0123456789abcdef';
 const CACHE = path.join(__dirname, '.cache'), COPY = path.join(CACHE, '057-vinyl-listening-room.html');
@@ -102,6 +110,9 @@ const ITEMS = [
   { id: 'a1b2c3d4e5f6', title: '분홍 소리 시험', artist: '들퍼레 시험', dur: 9, mime: 'audio/wav', size: FILES['a1b2c3d4e5f6'].length, seek: true, art: false },
   { id: '0f1e2d3c4b5a', title: 'A Quiet Tone', artist: '', dur: 5, mime: 'audio/wav', size: FILES['0f1e2d3c4b5a'].length, seek: true, art: false }];
 
+/* The add-on's own files as PieceExtras serves them (the same names: its whitelist), and their types. */
+const ADDON = /^\/__gyeot\/addon\/(vinyl\.css|vinyl\.js|deck3d\.js|tape\.js|tape3d\.js|kit3d\.js|walnut-(?:col|nor|rgh)\.jpg|cassette\/[a-z]+(?:-[a-z]+)?\.webp|sfx\/(?:eject_open|door_close)\.ogg|fonts\/pen\.css|fonts\/pen\/nanum-pen-script-(?:[0-9]{1,3}|latin)-400-normal\.woff2)$/;
+const typeOf = n => ({ css: 'text/css', js: 'text/javascript', jpg: 'image/jpeg', webp: 'image/webp', ogg: 'audio/ogg', woff2: 'font/woff2' })[n.split('.').pop()];
 /** The launcher's page around the piece's frame: the system bar 24 px, the page dots at bottom+10 (as launcher.html). */
 const FRAME = '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}'
   + 'iframe{position:absolute;inset:0;width:100%;height:100%;border:0}.edge{position:absolute;top:0;bottom:0;width:22px;z-index:2}.l{left:0}.r{right:0}'
@@ -119,7 +130,7 @@ const PAGES = '<!doctype html><html><head><meta name="viewport" content="width=d
   + 'window.heard=[];addEventListener("message",e=>{if(e.origin==="https://lp.gyeot.local"&&e.data&&e.data.gyeot==="playing")heard.push(e.data)});</script></body></html>';
 
 async function open(browser, page_html, shelf, calls, deck, o = {}) {
-  const ctx = await browser.newContext({ viewport: o.viewport || { width: 412, height: 900 }, deviceScaleFactor: o.dsf || 2, hasTouch: true, isMobile: true });
+  const ctx = await browser.newContext({ viewport: o.viewport || { width: 412, height: 900 }, deviceScaleFactor: o.dsf || 2, hasTouch: true, isMobile: true, reducedMotion: o.reduce ? 'reduce' : 'no-preference' });
   await ctx.addInitScript(o => { window.__GY_DECK = o; }, deck || {});
   // (the 3D cassette as the 3D turntable unless a check says: off with it, the same test handles with it)
   await ctx.addInitScript(o => { window.__GY_TAPE = o; }, o.tape || deck || {});
@@ -136,8 +147,8 @@ async function open(browser, page_html, shelf, calls, deck, o = {}) {
     if (u.pathname === FIXES.path) return route.fulfill({ body: page_html, contentType: 'text/html; charset=utf-8' });
     const p = u.pathname;
     if (p === '/__gyeot/lib/three.module.js') return route.fulfill({ body: fs.readFileSync(path.join(ASSETS, 'three-0.170.0.module.min.js')), contentType: 'text/javascript' });
-    let m = p.match(/^\/__gyeot\/addon\/(vinyl\.css|vinyl\.js|deck3d\.js|tape\.js|tape3d\.js|kit3d\.js|walnut-(?:col|nor|rgh)\.jpg)$/);
-    if (m) return route.fulfill({ body: fs.readFileSync(path.join(ASSETS, m[1])), contentType: m[1].endsWith('.css') ? 'text/css' : m[1].endsWith('.jpg') ? 'image/jpeg' : 'text/javascript' });
+    let m = ADDON.exec(p);
+    if (m) return route.fulfill({ body: fs.readFileSync(path.join(ASSETS, m[1])), contentType: typeOf(m[1]) });
     if (!p.startsWith('/__gyeot/')) return route.fulfill({ status: 404, body: '' });
     if (u.searchParams.get('k') !== KEY) return route.fulfill({ status: 403, body: '' });
     const json = o => route.fulfill({ body: JSON.stringify(o), contentType: 'application/json', headers: { 'Cache-Control': 'no-store' } });
@@ -597,7 +608,14 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
           assert(m.part.height > 100 && m.part.top >= m.brand && m.part.bottom <= m.bar - 4, k + ': whole, between the brand row and the bar: ' + m.part.top + '…' + m.part.bottom + ' (bar ' + m.bar + ')');
           assert.deepStrictEqual(m.others, ['none', 'none', 'none'], k + ': the other parts hidden');
           if (SHOTS) await t.page.screenshot({ path: path.join(SHOTS, 'tabs_' + k + '.png') });
-          if (k === 'deck' || k === 'tape') assert(Math.abs(m.part.width - Math.min(m.stage.width, m.stage.height * 1000 / 780)) < 2, 'the deck as large as fits: ' + m.part.width + ' in ' + m.stage.width + '×' + m.stage.height);
+          if (k === 'deck') assert(Math.abs(m.part.width - Math.min(m.stage.width, m.stage.height * 1000 / 780)) < 2, 'the deck as large as fits: ' + m.part.width + ' in ' + m.stage.width + '×' + m.stage.height);
+          if (k === 'tape') {
+            // (the cassette's box: its desk w × 0.6 and its strip, 128 px from a 600 px box, as large as fits)
+            const want = Math.min(m.stage.width, (m.stage.height - 128) / 0.6);
+            assert(Math.abs(m.part.width - want) < 2 && Math.abs(m.part.height - (m.part.width * 0.6 + (m.part.width >= 600 ? 128 : 112))) < 2, 'the cassette as large as fits: ' + JSON.stringify(m.part) + ' in ' + m.stage.width + '×' + m.stage.height);
+            const k2 = await t.frame.evaluate(() => [...document.querySelectorAll('#gyTape .gy-tcap')].map(b => { const q = b.getBoundingClientRect(); return [Math.round(q.width), Math.round(q.height)]; }));
+            assert(k2.every(([w, h]) => w === 60 && h === 38), 'the keys 60×38 in a box 600 px or wider: ' + JSON.stringify(k2));
+          }
           if (k === 'tape') assert.strictEqual(await t.frame.evaluate(() => __gy.view), 'tape', 'the cassette is the machine now');
           if (k === 'tape' && SHOTS) { await t.frame.waitForTimeout(300); await t.page.screenshot({ path: path.join(SHOTS, 'tape_fold.png') }); }
           if (k === 'list') {
@@ -611,7 +629,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await t.frame.locator('.gy-tabs [data-tab="tape"]').tap();
         await t.frame.evaluate(() => { window._before = 1; setTimeout(() => location.reload(), 50); });
         await until(t.frame, () => !window._before && !!window.__gy && __gy.tab === 'tape' && __gy.view === 'tape', null, 10000, 'the 카세트 tab again, on the page opened again');
-        assert.deepStrictEqual(await t.frame.evaluate(() => [getComputedStyle(document.getElementById('deck')).display, getComputedStyle(document.getElementById('gyTape')).display, __lp.tape.on]), ['none', 'block', true]);
+        assert.deepStrictEqual(await t.frame.evaluate(() => [getComputedStyle(document.getElementById('deck')).display, getComputedStyle(document.getElementById('gyTape')).display, __lp.tape.on]), ['none', 'flex', true]);
       });
       await check('884×1104 (unfolded, upright): still one part at a time; the four pills small at the end of the brand row; the cassette whole', async () => {
         await t.page.setViewportSize({ width: 884, height: 1104 });
@@ -677,16 +695,16 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await t.frame.locator('.gy-tabs [data-tab="tape"]').tap();
         await until(t.frame, () => __gy.view === 'tape', null, 2000, 'the cassette on the narrow cover');
         assert.deepStrictEqual(await shownParts(), ['none', 'shown', 'shown', 'shown']);
-        const k = await t.frame.evaluate(() => [...document.querySelectorAll('#gyTape .gy-tkey')].map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
-        assert(k.length === 5 && k.every(([w, h]) => w >= 36 && h >= 40 && w <= 60 && h <= 70), 'the deck\'s own five keys at its scale: ' + JSON.stringify(k));
-        // the amber window's words whole on the narrowest cover, at the size they have (none of them made smaller to fit)
+        const k = await t.frame.evaluate(() => [...document.querySelectorAll('#gyTape .gy-tkey')].map(b => { const r = b.getBoundingClientRect(), c = b.firstElementChild.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(c.width), Math.round(c.height)]; }));
+        assert(k.length === 4 && k.every(([w, h, cw, ch]) => w >= 52 && h >= 44 && cw === 52 && ch === 32), 'four keys 52×32, each a hit box 44 tall: ' + JSON.stringify(k));
+        // the strip whole on the narrowest cover: the box w × 0.6 + 112, its keys inside it, its status word, its times and its chip in their rows
         const fit = await t.frame.evaluate(() => {
-          const d = document.querySelector('#gyTape .gy-tdisp'), cs = getComputedStyle(d), room = d.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-          const wide = (span, text) => { const was = span.textContent; span.textContent = text; span.classList.remove('gy-fit'); const r = document.createRange(); r.selectNodeContents(span); const w = r.getBoundingClientRect().width; span.textContent = was; return w; };
-          const W = d.querySelector('.gy-tw'), T = d.querySelector('.gy-tt');
-          return { room, over: ['▶ 재생', '❚❚ 일시 정지', '■ 정지', '◀◀ 되감기', '▶▶ 빨리 감기', '테이프 끝', '⏏ 열림', '◀◀ 곡 찾기', '▶▶ 곡 찾기'].map(x => [x, wide(W, x)]).concat(['처음까지 0:10', '59:59 / 59:59', 'B면 · 12/12'].map(x => [x, wide(T, x)])).filter(([, w]) => w > room + 0.5) };
+          const b = document.getElementById('gyTape').getBoundingClientRect(), r = s => document.querySelector('#gyTape ' + s).getBoundingClientRect();
+          const W = document.querySelector('#gyTape .gy-tw'), was = W.textContent; W.textContent = '빨리 감는 중'; const st = r('.gy-tst'), w = r('.gy-tw'); W.textContent = was;
+          const keys = [...document.querySelectorAll('#gyTape .gy-tcap')].map(c => c.getBoundingClientRect());
+          return { h: b.height, w: b.width, word: w.right <= st.right + 0.5, keys: keys.every(q => q.left >= b.left && q.right <= b.right), el: r('.gy-tel').left >= b.left, du: r('.gy-tdu').right <= b.right };
         });
-        assert.deepStrictEqual(fit.over, [], 'every word of the window whole in its ' + fit.room.toFixed(1) + ' px');
+        assert(Math.abs(fit.h - (fit.w * 0.6 + 112)) < 1.5 && fit.word && fit.keys && fit.el && fit.du, 'whole on the narrowest cover: ' + JSON.stringify(fit));
       });
       await check('unfolded with the cassette chosen on the cover: the tab kept (앰프), the machine too; folded again, 카세트 still chosen', async () => {
         await t.page.setViewportSize({ width: 780, height: 820 });
@@ -721,98 +739,127 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       });
     } finally { await t.ctx.close(); }
   }
-  // The cassette deck on a phone (412×900, the long page): the same transport as the turntable's, run as a tape deck's.
+  // The cassette on a phone (412×900, the long page): the same transport as the turntable's, run as a tape deck's.
   {
     const MINE3 = [ITEMS[0], { id: '5050aaaa0001', title: '좋은 날', artist: '아이유', dur: 40, mime: 'audio/wav', size: FILES['5050aaaa0001'].length, seek: true, art: false }];
     const shelfC = { rev: 2, items: MINE3.slice(), pick: '' }, callsC = { list: 0, pick: [], media: [], del: [] };
     const c = await open(browser, html, shelfC, callsC, { off: true });
     const f = c.frame, page = c.page;
     const tape = () => f.evaluate(() => __gyTape.state());
-    const key = k => f.locator('#gyTape .gy-tkey[data-k="' + k + '"]').tap();
+    // (the ▶/Ⅱ key plays, pauses and plays on: 'pause' is the same key pressed while it plays)
+    const key = k => f.locator('#gyTape .gy-tkey[data-k="' + (k === 'pause' ? 'play' : k) + '"]').tap();
     const pressed = () => f.evaluate(() => [...document.querySelectorAll('#gyTape .gy-tkey')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.k));
-    const shown = () => f.evaluate(() => [...document.querySelectorAll('#gyTape .gy-tdisp span')].map(s => s.textContent));
+    const shown = () => f.evaluate(() => ['.gy-tw', '.gy-tn', '.gy-tel', '.gy-tdu'].map(s => document.querySelector('#gyTape ' + s).textContent));
+    const fired = () => f.evaluate(() => __gyTape.sound().last.map(x => x.kind));
+    const since = (all, n) => all.slice(n);
     // (page-side: whether the arm ever animated and how many stylus landings, every frame from now)
     const watch = () => f.evaluate(() => { window._w = { tw: false, drops: __gy.drops, slot: 0 }; window._wu && _wu();
       window._wu = __gy.onFrame(() => { if (__lp.tweening) _w.tw = true; if (document.getElementById('slot').getAnimations().length) _w.slot++; }); });
     const watched = () => f.evaluate(() => ({ tw: _w.tw, drops: __gy.drops - _w.drops, slot: _w.slot }));
-    // (a check that starts from a stopped tape, whatever the one before it left: the notification's stop never opens the door)
+    // (the master's peaks from now, in blocks of 512 samples with their times: one-shots measured where they fall)
+    const listen = () => f.evaluate(() => { const ctx = __lp.actx, sp = ctx.createScriptProcessor(512, 2, 2), z = ctx.createGain(); z.gain.value = 0;
+      window._pk = []; sp.onaudioprocess = e => { let m = 0; for (let c = 0; c < 2; c++) for (const v of e.inputBuffer.getChannelData(c)) m = Math.max(m, Math.abs(v)); _pk.push([e.playbackTime, m]); };
+      __lp.master.connect(sp); sp.connect(z); z.connect(ctx.destination); window._sp = [sp, z]; });
+    const heard = (t0, t1) => f.evaluate(([t0, t1]) => { const xs = _pk.filter(([t]) => t >= t0 && t <= t1).map(x => x[1]); return 20 * Math.log10(Math.max(1e-9, ...xs)); }, [t0, t1]);
+    const unlisten = () => f.evaluate(() => { try { __lp.master.disconnect(_sp[0]); _sp[0].disconnect(); _sp[1].disconnect(); } catch (e) {} });
+    // (a check that starts from a stopped tape, whatever the one before it left: the notification's stop never lets it go)
     const halted = async () => {
       await f.evaluate(() => __gyTape.command('stop'));
       await until(f, () => ['stop', 'end', 'open'].includes(__gyTape.state().mode) && !__lp.busy, null, 8000, 'stopped');
-      if (await f.evaluate(() => __gyTape.state().door === 'open')) { await f.evaluate(() => { __gy.kit.closeSheet(); return __gyTape.press('door'); }); await until(f, () => __gyTape.state().door === 'shut', null, 3000, 'the door shut'); }
+      if (await f.evaluate(() => __gyTape.state().door === 'open')) { await f.evaluate(() => { __gy.kit.closeSheet(); return __gyTape.press('door'); }); await until(f, () => __gyTape.state().door === 'shut', null, 3000, 'set back'); }
     };
     let recDb = 0;
     try {
       await check('the cassette comes with the add-on, the piece has its hooks; opened on the turntable, nothing of the cassette is shown or built', async () => {
         await until(f, () => !!window.__gyTape && document.querySelector('.sleeve[data-album="3"]'), null, 10000, 'the add-on and the cassette');
         const d = await f.evaluate(() => ({ hooks: __lp.tape.hooks, on: __lp.tape.on, view: __gy.view, box: getComputedStyle(document.getElementById('gyTape')).display, built: document.getElementById('gyTape').innerHTML.length,
-          after: document.getElementById('deck').nextElementSibling.id }));
-        assert.deepStrictEqual(d, { hooks: true, on: false, view: 'lp', box: 'none', built: 0, after: 'gyTape' });
+          after: document.getElementById('deck').nextElementSibling.id, pen: !!document.querySelector('link[href$="fonts/pen.css"]') }));
+        assert.deepStrictEqual(d, { hooks: true, on: false, view: 'lp', box: 'none', built: 0, after: 'gyTape', pen: false });
       });
-      await check('카세트 at the end of the brand row: the cassette at once in the turntable\'s place (the amplifier and the list as they were), stopped, its window saying so; kept for next time', async () => {
+      await check('카세트 at the end of the brand row: the cassette at once in the turntable\'s place (the amplifier and the list as they were), stopped, the status saying so; the desk and a strip of four small keys; kept for next time', async () => {
         await f.locator('.gy-tabs [data-tab="tape"]').tap();
-        await until(f, () => __gy.view === 'tape' && __lp.tape.on && document.querySelectorAll('#gyTape .gy-tkey').length === 5, null, 3000, 'the cassette');
-        const d = await f.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), T = r('#gyTape'), D = r('#gyBar');
-          return { deck: getComputedStyle(document.getElementById('deck')).display, amp: getComputedStyle(document.getElementById('amp')).display, w: T.width, h: T.height, top: T.top, bar: D.top,
-            kept: localStorage.getItem('gy.lp.deck'), keys: [...document.querySelectorAll('#gyTape .gy-tkey')].map(b => b.getAttribute('aria-label')),
-            np: document.querySelector('.panel .np span:last-child').textContent, crate: document.getElementById('crateLab').textContent }; });
+        await until(f, () => __gy.view === 'tape' && __lp.tape.on && document.querySelectorAll('#gyTape .gy-tkey').length === 4, null, 3000, 'the cassette');
+        const d = await f.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), T = r('#gyTape'), D = r('#gyBar'), desk = r('#gyTape .gy-tdesk'), strip = r('#gyTape .gy-tstrip');
+          return { deck: getComputedStyle(document.getElementById('deck')).display, amp: getComputedStyle(document.getElementById('amp')).display, w: T.width, h: T.height, top: T.top, bar: D.top, desk: [desk.width, desk.height], strip: strip.height,
+            kept: localStorage.getItem('gy.lp.deck'), keys: [...document.querySelectorAll('#gyTape .gy-tkey')].map(b => [b.dataset.k, b.getAttribute('aria-label')]),
+            caps: [...document.querySelectorAll('#gyTape .gy-tcap')].map(b => { const q = b.getBoundingClientRect(); return [Math.round(q.width), Math.round(q.height)]; }),
+            hits: [...document.querySelectorAll('#gyTape .gy-tkey')].map(b => { const q = b.getBoundingClientRect(); return [Math.round(q.width), Math.round(q.height)]; }),
+            np: document.querySelector('.panel .np span:last-child').textContent, crate: document.getElementById('crateLab').textContent, chip: document.querySelector('#gyTape .gy-tface').hidden,
+            led: document.querySelector('#gyTape .gy-tled').dataset.m, px: ['.gy-tw', '.gy-tn', '.gy-tel'].map(s => parseFloat(getComputedStyle(document.querySelector('#gyTape ' + s)).fontSize)),
+            pen: !!document.querySelector('link[href$="fonts/pen.css"]'), slider: document.querySelector('#gyTape .gy-tseek').getAttribute('role') }; });
         assert.deepStrictEqual([d.deck, d.amp, d.kept], ['none', 'block', 'tape']);
-        assert(Math.abs(d.w / d.h - 1000 / 780) < 0.01 && d.w > 360 && d.top >= 0 && d.top + d.h <= d.bar, 'the deck\'s box on the first screen: ' + JSON.stringify(d));
-        assert.deepStrictEqual(d.keys, ['되감기', '재생', '빨리 감기', '정지·꺼내기', '일시 정지']);
-        assert.deepStrictEqual([d.np, d.crate], ['Side A · 1⅞ ips', 'Change the tape']);
-        // the amber window read on a phone: its state 10 px or more, its face, track and time 9.5 px or more (412 px wide)
-        const px = await f.evaluate(() => ['.gy-tw', '.gy-tf', '.gy-tt'].map(s => parseFloat(getComputedStyle(document.querySelector('#gyTape ' + s)).fontSize)));
-        assert(px[0] >= 10 && px[1] >= 9.5 && px[2] >= 9.5, 'readable: ' + px);
+        // the box: the desk (width × 0.6) and the 112 px strip under it, on the first screen, at most 345 px tall at 412
+        assert(Math.abs(d.h - (d.w * 0.6 + 112)) < 1.5 && d.h <= 345 && d.w > 360 && d.top >= 0 && d.top + d.h <= d.bar, 'the box: ' + JSON.stringify(d));
+        assert(Math.abs(d.desk[1] - d.w * 0.6) < 1 && Math.abs(d.strip - 112) < 0.5, 'the desk 1000:600 and the strip 112 px: ' + JSON.stringify([d.desk, d.strip]));
+        assert.deepStrictEqual(d.keys, [['rew', '되감기'], ['play', '재생/일시 정지'], ['stop', '정지·꺼내기'], ['ff', '빨리 감기']]);
+        assert(d.caps.every(([w, h]) => w === 52 && h === 32) && d.hits.every(([w, h]) => w >= 52 && h >= 44), 'keys 52×32, a hit box 44 tall: ' + JSON.stringify([d.caps, d.hits]));
+        assert.deepStrictEqual([d.np, d.crate, d.chip, d.led, d.pen, d.slider], ['Side A · 1⅞ ips', 'Change the tape', true, 'stop', true, 'slider'], 'a record has no A면/B면 chip');
+        assert(d.px.every(x => x >= 11.5) && d.px[0] >= 12.5, 'readable: ' + d.px);
         const s = await tape();
-        assert.deepStrictEqual([s.mode, s.keys, s.door, s.face, s.tape], ['stop', [], 'shut', 'A', 'rec0']);
-        await until(f, () => document.querySelector('#gyTape .gy-tw').textContent === '■ 정지', null, 2000, 'the window says 정지');
-        assert.deepStrictEqual((await shown()).slice(1), ['A면 · i.', '0:00 / 2:48']);
-        assert.deepStrictEqual(await f.evaluate(() => __gyTape.label().head), 'LP 녹음 · Moss & Lantern Light');
+        assert.deepStrictEqual([s.mode, s.keys, s.door, s.face, s.tape, s.faces], ['stop', [], 'shut', 'A', 'rec0', 1]);
+        await until(f, () => document.querySelector('#gyTape .gy-tw').textContent === '정지', null, 2000, 'the status says 정지');
+        assert.deepStrictEqual(await shown(), ['정지', ' · i. Lanterns on the Towpath', '0:00', '2:48']);
+        const lab = await f.evaluate(() => __gyTape.label());
+        assert.deepStrictEqual([lab.head, lab.title, lab.small, lab.face, lab.date, lab.brand], ['LP 녹음 · Moss & Lantern Light', 'Moss & Lantern Light', 'LP 녹음', 'A', "'94. 8. 15", 'SUMMER MEMORIES']);
+        // the flat cassette where the table says: its face 84 % of the width, its top 7 % of the desk down
+        const g = await f.evaluate(() => { const b = document.getElementById('gyTape').getBoundingClientRect(), c = document.querySelector('#gyTape .gy-tcas').getBoundingClientRect(); return { l: (c.left - b.left) / b.width, w: c.width / b.width, t: (c.top - b.top) / (b.width * 0.6) }; });
+        assert(Math.abs(g.l - 0.08) < 0.005 && Math.abs(g.w - 0.84) < 0.005 && Math.abs(g.t - 0.07) < 0.006, 'the cassette in its place: ' + JSON.stringify(g));
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'tape_phone.png') });
       });
-      await check('▶ on a record: sound within 0.4 s, the arm never swung, no stylus landing, the surface noise off and the tape\'s hiss on; PLAY down, its lamp lit, 재생', async () => {
+      await check('▶ on a record: sound within 0.4 s, the arm never swung, no stylus landing, the surface noise off and the tape\'s hiss on; ▶ down showing Ⅱ, the LED on, 재생 중; the latch, the roller and the motor heard once each', async () => {
         await watch();
         await f.evaluate(() => { window._t0 = 0; window._on = 0; document.addEventListener('pointerdown', () => { if (!_t0) _t0 = performance.now(); }, { capture: true, once: true });
           window._ou = __gy.onFrame(() => { if (!_on && __lp.playing && !__lp.busy) _on = performance.now(); }); });
+        const n0 = (await fired()).length;
         await key('play');
         await until(f, () => _on > 0 && __lp.session && __lp.actx.state === 'running', null, 4000, 'playing');
         const ms = await f.evaluate(() => { _ou(); return _on - _t0; });
         await f.waitForTimeout(400);
-        const d = await f.evaluate(() => ({ crackle: __lp.crackleGain.gain.value, hiss: __gyTape.sound().hiss, flutter: __gyTape.sound().flutter, lamp: document.getElementById('gyTledP').getAttribute('fill') }));
+        const d = await f.evaluate(() => ({ crackle: __lp.crackleGain.gain.value, snd: __gyTape.sound(), led: document.querySelector('#gyTape .gy-tled').dataset.m,
+          sign: document.querySelector('#gyTape .gy-tkey[data-k="play"] svg').dataset.s }));
         recDb = (await level(f) + await level(f)) / 2;           // (two seconds of the record: its bars are not all as loud)
-        const s = await tape(), w = await watched();
-        console.log('     ▶ to sound ' + ms.toFixed(0) + ' ms; the master ' + recDb.toFixed(1) + ' dB, the hiss ×' + d.hiss.toFixed(4));
+        const s = await tape(), w = await watched(), shots = since(await fired(), n0);
+        const hissDb = 20 * Math.log10(d.snd.hiss) - d.snd.mIn;
+        console.log('     ▶ to sound ' + ms.toFixed(0) + ' ms; the master ' + recDb.toFixed(1) + ' dB, the hiss at M' + hissDb.toFixed(1) + ' dB; heard: ' + shots.join(' '));
         assert(ms <= 400, 'within 0.4 s: ' + ms);
         assert.deepStrictEqual([w.tw, w.drops], [false, 0], 'no arm swing, no landing crackle');
-        assert(d.crackle < 0.001 && d.hiss > 0.001 && d.flutter, 'the surface off, the hiss and the flutter on: ' + JSON.stringify(d));
+        assert(d.crackle < 0.001 && d.snd.hiss > 0.0005 && d.snd.flutter, 'the surface off, the hiss and the flutter on: ' + JSON.stringify(d.snd.hiss));
+        assert(Math.abs(hissDb - d.snd.level.hiss) <= 4, 'the hiss within 4 dB of its level: ' + hissDb);
         assert(recDb > -45, 'heard: ' + recDb);
-        assert.deepStrictEqual([s.mode, s.keys, s.word, await pressed(), d.lamp], ['play', ['play'], '▶ 재생', ['play'], '#ffb04a']);
+        assert.deepStrictEqual([s.mode, s.keys, s.word, s.sign, await pressed(), d.led, d.sign], ['play', ['play'], '재생 중', 'pause', ['play'], 'play', 'pause']);
+        assert.deepStrictEqual(['latch', 'thock', 'motorUp'].map(k => shots.filter(x => x === k).length), [1, 1, 1], 'once each: ' + shots);
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'tape_play.png') });
       });
-      await check('the reels turn while it plays (counter-clockwise, the take-up faster on its empty hub), the packs and the counter follow the place, at most 30 pictures a second', async () => {
-        const a = await f.evaluate(() => ({ s: __gyTape.state(), n: __gyTape.draws, t: performance.now() }));
+      await check('the reels turn while it plays (counter-clockwise, the take-up faster on its empty hub), the packs follow the place, the seek line and the time too, at most 30 pictures a second', async () => {
+        const a = await f.evaluate(() => ({ s: __gyTape.state(), n: __gyTape.draws, t: performance.now(), fill: document.querySelector('#gyTape .gy-tfill').style.width }));
         await f.waitForTimeout(1500);
-        const b = await f.evaluate(() => ({ s: __gyTape.state(), n: __gyTape.draws, t: performance.now() }));
+        const b = await f.evaluate(() => ({ s: __gyTape.state(), n: __gyTape.draws, t: performance.now(), fill: document.querySelector('#gyTape .gy-tfill').style.width, el: document.querySelector('#gyTape .gy-tel').textContent }));
         const secs = (b.t - a.t) / 1000, n = b.n - a.n;
         assert(b.s.angles.sl > 0 && b.s.angles.sr > b.s.angles.sl, 'both turning counter-clockwise, the empty take-up faster: ' + JSON.stringify(b.s.angles));
-        assert(b.s.packs.take > a.s.packs.take && b.s.packs.sup < a.s.packs.sup && b.s.counter > a.s.counter, 'the take-up pack grows, the supply shrinks, the counter goes up');
+        assert(b.s.packs.take > a.s.packs.take && b.s.packs.sup < a.s.packs.sup && b.s.shown.take > a.s.shown.take && b.s.counter > a.s.counter, 'the take-up pack grows, the supply shrinks');
+        // (the time shown is the last picture's: a second can tick between it and this reading)
+        const secOf = x => { const [m, s2] = String(x).split(':').map(Number); return m * 60 + s2; };
+        assert(parseFloat(b.fill) > parseFloat(a.fill) && Math.abs(secOf(b.el) - secOf(b.s.time[0])) <= 1, 'the line and the time follow: ' + a.fill + ' → ' + b.fill + ', ' + b.el + ' (now ' + b.s.time[0] + ')');
         assert(n >= secs * 10 && n <= Math.ceil(secs * 30) + 2, 'drawn while turning, at most 30 a second: ' + n + ' in ' + secs.toFixed(2) + ' s');
       });
-      await check('❚❚: the place holds and it is silent, PAUSE down by PLAY and its lamp blinking; ❚❚ again: on from the same place within 0.3 s', async () => {
+      await check('Ⅱ: the place holds and it is silent, ▶ at half travel (aria-pressed mixed), the LED blinking (CSS: nothing drawn); pressed again: on from the same place within 0.3 s', async () => {
+        const n0 = (await fired()).length;
         await key('pause');
         await until(f, () => !__lp.playing && !__lp.busy, null, 3000, 'paused');
         const p0 = await f.evaluate(() => __lp.songPos);
-        const blink = await f.evaluate(async () => { const seen = new Set(); for (let i = 0; i < 14; i++) { seen.add(document.getElementById('gyTledU').getAttribute('fill')); await new Promise(r => setTimeout(r, 100)); } return [...seen]; });
+        await f.waitForTimeout(1400);                            // (the records' reverb dying away)
         const p1 = await f.evaluate(() => __lp.songPos), db = await level(f);
-        const s = await tape();
-        console.log('     paused: the master ' + db.toFixed(1) + ' dB');
+        const s = await tape(), shots = since(await fired(), n0);
+        const led = await f.evaluate(() => { const e = document.querySelector('#gyTape .gy-tled'); return [e.dataset.m, getComputedStyle(e).animationName, document.querySelector('#gyTape .gy-tkey[data-k="play"]').getAttribute('aria-pressed')]; });
+        console.log('     paused: the master ' + db.toFixed(1) + ' dB; heard: ' + shots.join(' '));
         assert.strictEqual(p1, p0, 'the place holds');
         assert(db < -60, 'silent (the records\' reverb dies away, no hiss): ' + db);
-        assert.deepStrictEqual([s.mode, s.keys, s.word, await pressed()], ['pause', ['play', 'pause'], '❚❚ 일시 정지', ['play', 'pause']]);
-        assert.strictEqual(blink.length, 2, 'the PAUSE lamp blinking: ' + blink);
-        const n0 = await f.evaluate(() => __gyTape.draws); await f.waitForTimeout(2000);
-        const n1 = await f.evaluate(() => __gyTape.draws);
-        assert(n1 - n0 <= 5, 'paused, only the lamp\'s blink drawn: ' + (n1 - n0) + ' in 2 s');
+        assert.deepStrictEqual([s.mode, s.keys, s.half, s.word], ['pause', ['play'], true, '일시정지']);
+        assert.deepStrictEqual(led, ['pause', 'gyTblink', 'mixed'], 'the LED blinking by CSS, ▶ at half travel');
+        assert(Math.abs(s.travel.play - 0.5) < 0.05, 'half travel: ' + s.travel.play);
+        assert.deepStrictEqual(['key', 'pauseLatch', 'thock'].map(k => shots.filter(x => x === k).length), [1, 1, 1], 'the key, the lighter latch, the roller lifting: ' + shots);
+        const n1 = await f.evaluate(() => __gyTape.draws); await f.waitForTimeout(2000);
+        assert.strictEqual(await f.evaluate(() => __gyTape.draws), n1, 'paused: nothing drawn (the LED blinks by CSS)');
         await f.evaluate(() => { window._t0 = 0; window._on = 0; document.addEventListener('pointerdown', () => { if (!_t0) _t0 = performance.now(); }, { capture: true, once: true });
           window._ou = __gy.onFrame(() => { if (!_on && __lp.playing && !__lp.busy) _on = performance.now(); }); });
         await key('pause');
@@ -821,20 +868,20 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         assert(d.ms <= 300, 'within 0.3 s: ' + d.ms);
         assert(Math.abs(d.pos - p0) <= 0.25, 'from the same place: ' + p0.toFixed(2) + ' → ' + d.pos.toFixed(2));
       });
-      await check('◀◀ and ▶▶ while playing are short searches, then it plays: from 0:40 the same song\'s start, from 0:02 the one before, ▶▶ the next; ⏮ ⏭ N P search too; the arm never swings; the window says 찾기', async () => {
+      await check('◀◀ and ▶▶ while playing are short searches, then it plays: from 0:40 the same song\'s start, from 0:02 the one before, ▶▶ the next; ⏮ ⏭ N P search too; the arm never swings; the status says 곡 찾는 중', async () => {
         await watch();
         const searchTo = async (go, what) => {
-          await f.evaluate(() => { window._srch = { on: 0, off: 0, word: '' }; window._su = __gy.onFrame(() => { const s = __gyTape.searching; if (s && !_srch.on) { _srch.on = performance.now(); _srch.word = __gyTape.state().word; } if (_srch.on && !_srch.off && !s && __lp.playing) _srch.off = performance.now(); }); });
+          await f.evaluate(() => { window._srch = { on: 0, off: 0, word: '', led: '' }; window._su = __gy.onFrame(() => { const s = __gyTape.searching; if (s && !_srch.on) { _srch.on = performance.now(); _srch.word = __gyTape.state().word; } if (s && document.querySelector('#gyTape .gy-tled').dataset.m === 'wind') _srch.led = 'wind'; if (_srch.on && !_srch.off && !s && __lp.playing) _srch.off = performance.now(); }); });
           await go();
           await until(f, () => _srch.off > 0 && !__lp.busy, null, 5000, what);
-          return f.evaluate(() => { _su(); return { ms: _srch.off - _srch.on, word: _srch.word, k: __lp.trackIdx, pos: __lp.songPos }; });
+          return f.evaluate(() => { _su(); return { ms: _srch.off - _srch.on, word: _srch.word, led: _srch.led, k: __lp.trackIdx, pos: __lp.songPos }; });
         };
         await f.evaluate(() => __lp.seekTo(40 / __lp.trackDur(__lp.ALBUMS[0], __lp.ALBUMS[0].tracks[0])));
         await f.waitForTimeout(300);
         let r = await searchTo(() => key('rew'), 'back to the song\'s start');
-        assert(r.k === 0 && r.pos < 1.5 && r.ms <= 1600 && r.word === '◀◀ 곡 찾기', 'the same song from its start: ' + JSON.stringify(r));
+        assert(r.k === 0 && r.pos < 1.5 && r.ms <= 1600 && r.word === '곡 찾는 중' && r.led === 'wind', 'the same song from its start: ' + JSON.stringify(r));
         r = await searchTo(() => key('ff'), 'the next song');
-        assert(r.k === 1 && r.pos < 1.5 && r.ms <= 1600 && r.word === '▶▶ 곡 찾기', 'the next: ' + JSON.stringify(r));
+        assert(r.k === 1 && r.pos < 1.5 && r.ms <= 1600 && r.word === '곡 찾는 중', 'the next: ' + JSON.stringify(r));
         await until(f, () => __lp.songPos > 0.5 && __lp.songPos < 3, null, 6000, 'two seconds in');
         r = await searchTo(() => key('rew'), 'the song before');
         assert(r.k === 0 && r.ms <= 1600, 'the one before: ' + JSON.stringify(r));
@@ -847,33 +894,51 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         const w = await watched();
         assert.deepStrictEqual([w.tw, w.drops], [false, 0], 'no arm swing, no landing');
       });
-      await check('■ stops where it is: the keys up, the hidden turntable\'s arm home, the place and the counter kept; nothing drawn while it stands', async () => {
+      await check('■ stops where it is: the keys up, the hidden turntable\'s arm home, the place kept; the latch bar\'s clunk (about M−5), the keys back, the motor running down; nothing drawn while it stands', async () => {
         const pos = await f.evaluate(() => __lp.songPos);
+        await listen();
+        const t0 = await f.evaluate(() => __lp.actx.currentTime), n0 = (await fired()).length;
         await key('stop');
         await until(f, () => __gyTape.state().mode === 'stop' && !__lp.busy, null, 3000, 'stopped');
+        await f.waitForTimeout(500);
+        const shots = since(await fired(), n0), clunk = (await f.evaluate(() => __gyTape.sound().last)).filter(x => x.kind === 'clunk').pop();
+        const pk = await heard(clunk.at - 0.01, clunk.at + 0.08);
+        await unlisten();
         const d = await f.evaluate(() => ({ s: __gyTape.state(), arm: [__lp.arm.angle, __lp.arm.lift], k: __lp.trackIdx, pos: __lp.songPos, motor: __lp.motorOn }));
+        console.log('     ■: the clunk peaks at M' + (pk - recDb).toFixed(1) + ' dB; heard: ' + shots.join(' '));
         assert.deepStrictEqual([d.s.keys, d.arm, d.k, d.motor], [[], [90, 0], 1, false]);
         assert(Math.abs(d.pos - pos) < 0.5, 'the place kept: ' + pos + ' → ' + d.pos);
-        await until(f, () => document.querySelector('#gyTape .gy-tw').textContent === '■ 정지', null, 2000, '정지');
+        assert.deepStrictEqual(['key', 'clunk', 'keysBack', 'motorDown'].map(k => shots.filter(x => x === k).length), [1, 1, 1, 1], 'once each: ' + shots);
+        assert(pk - recDb > -10 && pk - recDb < 0, 'the clunk about M−5 (−10 … 0): ' + (pk - recDb).toFixed(1));
+        assert(clunk.at >= t0, 'after the press');
+        await until(f, () => document.querySelector('#gyTape .gy-tw').textContent === '정지', null, 2000, '정지');
         await f.waitForTimeout(300);
-        const n0 = await f.evaluate(() => __gyTape.draws); await f.waitForTimeout(2000);
-        assert.strictEqual(await f.evaluate(() => __gyTape.draws), n0, 'stopped: nothing drawn');
+        const n1 = await f.evaluate(() => __gyTape.draws); await f.waitForTimeout(2000);
+        assert.strictEqual(await f.evaluate(() => __gyTape.draws), n1, 'stopped: nothing drawn');
       });
-      await check('◀◀ from a stop winds back (20× real time or more; the counter down, the reels clockwise, the motor\'s whir), and at the face\'s start stops by itself, silent', async () => {
+      await check('◀◀ from a stop winds back (20× real time or more, faster toward the end; the reels clockwise, the whir about M−13 rising at the end, its buzz higher), and at the face\'s start the leader\'s thunk, then the auto-stop at least 100 ms later', async () => {
         await f.evaluate(() => { __lp.setTrack(1); __lp.setPos(150); __lp.refreshTrackUI(); });
         await key('rew');
         await until(f, () => __gyTape.state().mode === 'rew' && __gyTape.state().v > 25, null, 3000, 'winding at speed');
-        const a = await f.evaluate(() => ({ s: __gyTape.state(), t: performance.now() }));
+        const a = await f.evaluate(() => ({ s: __gyTape.state(), t: performance.now(), snd: __gyTape.sound() }));
         const whirDb = await level(f);
-        const b = await f.evaluate(() => ({ s: __gyTape.state(), t: performance.now(), keys: [...document.querySelectorAll('#gyTape .gy-tkey')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.k) }));
+        const b = await f.evaluate(() => ({ s: __gyTape.state(), t: performance.now(), keys: [...document.querySelectorAll('#gyTape .gy-tkey')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.k), led: document.querySelector('#gyTape .gy-tled').dataset.m }));
         const rate = (a.s.x - b.s.x) / ((b.t - a.t) / 1000);
-        console.log('     rewinding at ' + rate.toFixed(0) + '× real time, the whir at the master ' + whirDb.toFixed(1) + ' dB');
-        assert(rate >= 20, 'fast: ' + rate);
-        assert(b.s.counter < a.s.counter, 'the counter down');
-        assert(b.s.angles.sl < 0 && b.s.angles.sr < 0 && Math.abs(b.s.angles.sl) <= 25 && Math.abs(b.s.angles.sr) <= 25, 'the reels clockwise, at most 25° a picture: ' + JSON.stringify(b.s.angles));
-        assert.deepStrictEqual([b.s.word, b.keys], ['◀◀ 되감기', ['rew']]);
-        assert(whirDb > -60, 'the whir heard: ' + whirDb);
+        // the last seconds: the supply pack (driven, rewinding) at its fullest, the take-up hub emptying and spinning up
+        await until(f, () => __gyTape.state().mode === 'rew' && __gyTape.state().x < 12, null, 12000, 'near the start');
+        const late = await f.evaluate(() => ({ s: __gyTape.state(), snd: __gyTape.sound() }));
+        const n0 = (await fired()).length;
         await until(f, () => __gyTape.state().mode === 'stop' && __lp.trackIdx === 0, null, 12000, 'rewound');
+        await f.waitForTimeout(400);
+        const last = (await f.evaluate(() => __gyTape.sound().last)).slice(n0 - 60 < 0 ? 0 : -60), thunk = last.filter(x => x.kind === 'thunk').pop(), stop = last.filter(x => x.kind === 'autoStop').pop();
+        console.log('     rewinding at ' + rate.toFixed(0) + '× real time (' + a.s.v.toFixed(0) + ' → ' + late.s.v.toFixed(0) + '×), the whir at M' + (whirDb - recDb).toFixed(1) + ' dB (' + a.snd.whirLevel + ' → ' + late.snd.whirLevel + '), its buzz ' + a.snd.buzz.toFixed(0) + ' → ' + late.snd.buzz.toFixed(0) + ' Hz');
+        assert(rate >= 20, 'fast: ' + rate);
+        assert(late.s.v > a.s.v * 1.1, 'faster toward the end (the driven hub at a constant rate): ' + a.s.v + ' → ' + late.s.v);
+        assert(b.s.angles.sl < 0 && b.s.angles.sr < 0 && Math.abs(b.s.angles.sl) <= 25 && Math.abs(b.s.angles.sr) <= 25, 'the reels clockwise, at most 25° a picture: ' + JSON.stringify(b.s.angles));
+        assert.deepStrictEqual([b.s.word, b.keys, b.led], ['되감는 중', ['rew'], 'wind']);
+        assert(Math.abs(whirDb - recDb + 13) <= 5, 'the whir about M−13: M' + (whirDb - recDb).toFixed(1));
+        assert(late.snd.whirLevel >= a.snd.whirLevel && late.snd.buzz > a.snd.buzz, 'louder and higher in its last seconds: ' + JSON.stringify([a.snd.whirLevel, late.snd.whirLevel, a.snd.buzz, late.snd.buzz]));
+        assert(thunk && stop && stop.at - thunk.at >= 0.1, 'the thunk, then the auto-stop 100 ms or more later: ' + JSON.stringify([thunk, stop]));
         const d = await f.evaluate(() => ({ x: __gyTape.state().x, counter: __gyTape.state().counter, keys: __gyTape.state().keys }));
         assert.deepStrictEqual(d, { x: 0, counter: 0, keys: [] });
         await f.waitForTimeout(600);
@@ -893,21 +958,35 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await until(f, () => __lp.playing && __lp.trackIdx === 0 && __lp.songPos < 3, null, 15000, 'playing from the start');
         assert.deepStrictEqual((await watched()).tw, false);
       });
-      await check('■ on a stopped tape opens the door and the list; a record picked there: the cassette out and in by itself (not the record\'s flight), the door shut, playing; the bar, the panel and the label name it', async () => {
+      await check('■ on a stopped tape lets the cassette go: it rises on its springs and leans toward you (the eject recording, about M−6), the list opens; a record picked there: the cassette out to the left and the new one in from the right by itself (not the record\'s flight), set down, playing; the bar, the panel and the label name it', async () => {
         await key('stop');
         await until(f, () => __gyTape.state().mode === 'stop' && !__lp.busy, null, 3000, 'stopped');
+        await f.waitForTimeout(400);
+        await listen();
+        const n0 = (await fired()).length;
         await key('stop');
-        await until(f, () => __gyTape.state().door === 'open' && !document.getElementById('gySheet').hidden, null, 3000, 'the door and the list open');
-        assert.strictEqual((await tape()).word, '⏏ 열림');
+        await until(f, () => __gyTape.state().door === 'open' && !document.getElementById('gySheet').hidden, null, 3000, 'let go, the list open');
+        await f.waitForTimeout(900);
+        const s = await tape(), snd = await f.evaluate(() => __gyTape.sound()), ej = snd.last.filter(x => x.kind === 'eject').pop();
+        const pk = await heard(ej.at - 0.01, ej.at + 0.9);
+        await unlisten();
+        console.log('     ⏏: the cassette leans ' + s.lean.toFixed(1) + '°, the recording ' + (snd.files.eject ? 'decoded' : 'NOT decoded') + ', its peak at M' + (pk - recDb).toFixed(1) + ' dB');
+        assert.deepStrictEqual([s.mode, s.word, s.door, s.line], ['open', '꺼냄', 'open', '꺼냄 · 테이프를 고르세요']);
+        assert(s.lean > 3.5 && s.lean < 4.8, 'leaning about 4°: ' + s.lean);
+        assert.deepStrictEqual([snd.files.eject, snd.files.seat, since(await fired(), n0).filter(x => x === 'eject').length, ej.file], [true, true, 1, true], 'the recordings decoded, the eject heard once');
+        assert(pk - recDb > -11 && pk - recDb < -1, 'about M−6: ' + (pk - recDb).toFixed(1));
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'tape_eject.png') });
         await watch();
         const a0 = (await f.evaluate(() => __gyTape.anims)).length;
+        await f.evaluate(() => { const c = document.querySelector('#gyTape .gy-tcas'); window._xs = []; window._xu = __gy.onFrame(() => { const p = __gyTape.state().pose; if (__gyTape.state().anim) _xs.push([__gyTape.state().anim, Math.round(p.x)]); }); });
         await f.locator('.gy-chip', { hasText: 'Tidewater' }).tap();
         await f.locator('.gy-row', { hasText: 'Salt on the Window' }).tap();
         await until(f, () => __lp.albumIdx === 1 && __lp.trackIdx === 1 && __lp.playing && !__lp.busy, null, 12000, 'Tidewater ii. on the cassette');
-        const d = await f.evaluate(() => ({ anims: __gyTape.anims, door: __gyTape.state().door, bar: document.querySelector('#gyBar .gy-t').textContent, t: document.getElementById('ttitle').textContent, lab: __gyTape.label() }));
+        const d = await f.evaluate(() => { _xu(); return { anims: __gyTape.anims, door: __gyTape.state().door, bar: document.querySelector('#gyBar .gy-t').textContent, t: document.getElementById('ttitle').textContent, lab: __gyTape.label(), xs: _xs, seat: __gyTape.sound().last.filter(x => x.kind === 'seat').length }; });
         assert.deepStrictEqual(d.anims.slice(a0), ['out:swap', 'in:swap'], 'the cassette\'s own out and in');
+        assert(d.xs.some(([a, x]) => a === 'out:swap' && x < -60) && d.xs.some(([a, x]) => a === 'in:swap' && x > 30), 'out to the left, in from the right: ' + JSON.stringify(d.xs.filter((_, i) => i % 3 === 0)));
         assert.strictEqual((await watched()).slot, 0, 'the record never flew');
+        assert(d.seat >= 1, 'set down (the recording\'s two clacks)');
         assert.strictEqual(d.door, 'shut');
         assert.deepStrictEqual([d.bar, d.t, d.lab.head, d.lab.lines[1]], ['Salt on the Window', 'ii. Salt on the Window', 'LP 녹음 · Tidewater Hours', 'Salt on the Window']);
         await f.locator('#gyBar .gy-list').tap();
@@ -932,16 +1011,32 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         assert(lp.view === 'lp' && lp.follow && lp.lift === 0 && lp.off < 1, 'the arm in its groove: ' + JSON.stringify(lp));
         assert(lp.crackle > 0.05 && lp.hiss < 0.0005 && lp.speed === 1, 'the surface back, the hiss gone: ' + JSON.stringify(lp));
         await f.locator('.gy-tabs [data-tab="tape"]').tap();
-        await until(f, () => __gy.view === 'tape' && __gyTape.sound().hiss > 0.001, null, 3000, 'the cassette again, its hiss');
+        await until(f, () => __gy.view === 'tape' && __gyTape.sound().hiss > 0.0005, null, 3000, 'the cassette again, its hiss');
       });
-      await check('내 음악 on the cassette: a file through the tape\'s sound (원음 straight), as loud as the records; the label a mixtape\'s; ▶▶ on its last song to the end; ▶ on the bar there rewinds and plays from its first song', async () => {
+      await check('dragging the seek line: the place moves (the reels turn with it, the whir follows the finger, 곡 찾는 중), let go it plays on from there', async () => {
+        await until(f, () => __lp.playing && !__lp.busy, null, 5000, 'playing');
+        const b = await f.locator('#gyTape .gy-tseek').boundingBox();
+        const a = await tape();
+        await page.mouse.move(b.x + b.width * 0.2, b.y + b.height / 2); await page.mouse.down();
+        const mid = [];
+        for (let i = 1; i <= 12; i++) { await page.mouse.move(b.x + b.width * (0.2 + 0.05 * i), b.y + b.height / 2); await f.waitForTimeout(40); if (i === 6) mid.push(await f.evaluate(() => ({ s: __gyTape.state(), snd: __gyTape.sound() }))); }
+        const held = await tape();
+        await page.mouse.up();
+        await until(f, () => __lp.playing && !__lp.busy, null, 5000, 'playing on');
+        const after = await f.evaluate(() => ({ s: __gyTape.state(), snd: __gyTape.sound(), pos: __lp.songPos, d: __lp.trackDur(__lp.ALBUMS[__lp.albumIdx], __lp.ALBUMS[__lp.albumIdx].tracks[__lp.trackIdx]) }));
+        assert(mid[0].s.drag && mid[0].s.word === '곡 찾는 중' && mid[0].snd.whir > 0, 'dragging: the whir on, 곡 찾는 중: ' + JSON.stringify([mid[0].s.word, mid[0].snd.whir]));
+        assert(held.angles.l !== a.angles.l && held.x > a.x, 'the place moved on, the reels turned: ' + a.x.toFixed(1) + ' → ' + held.x.toFixed(1));
+        assert(Math.abs(after.pos / after.d - 0.8) < 0.08 && !after.s.drag && after.snd.whir === 0, 'played on from where it was let go: ' + (after.pos / after.d).toFixed(2));
+      });
+      await check('내 음악 on the cassette: a file through the tape\'s sound (원음 straight), as loud as the records; the label a mixtape\'s (MIX No.1, its date kept); ▶▶ on its last song to the end; ▶ on the bar there rewinds and plays from its first song', async () => {
         await f.locator('#gyBar .gy-list').tap();
         await f.locator('.gy-chip', { hasText: '내 음악' }).tap();
         assert.deepStrictEqual(await f.evaluate(() => [...document.querySelectorAll('.gy-sound button')].map(b => b.textContent)), ['원음', '테이프'], 'the sound\'s names for the cassette');
         await f.locator('.gy-row', { hasText: '분홍 소리 시험' }).tap();
         await until(f, () => __lp.albumIdx === 3 && __lp.playing && !__lp.busy && !__gy.audio.paused && __gy.audio.currentTime > 0.3, null, 15000, 'A1 on the cassette');
-        const d = await f.evaluate(() => ({ routed: __gy.routed, chain: __gy.chain().length, lab: __gyTape.label(), s: __gyTape.state(), liner: document.getElementById('liner').textContent }));
-        assert.deepStrictEqual([d.routed, d.chain, d.lab.head, d.lab.lines, d.s.tape, d.s.face], ['tape', 10, 'MIX No.1 · A', ['분홍 소리 시험', '좋은 날'], 1, 'A']);
+        const d = await f.evaluate(() => ({ routed: __gy.routed, chain: __gy.chain().length, lab: __gyTape.label(), s: __gyTape.state(), liner: document.getElementById('liner').textContent, kept: localStorage.getItem('gy.lp.mixDate.mix1') }));
+        assert.deepStrictEqual([d.routed, d.chain, d.lab.head, d.lab.title, d.lab.lines, d.s.tape, d.s.face], ['tape', 10, 'MIX No.1 · A', 'MIX No.1', ['분홍 소리 시험', '좋은 날'], 1, 'A']);
+        assert(/^'\d\d\. \d{1,2}\. \d{1,2}$/.test(d.lab.date) && d.kept === d.lab.date, 'the day it was first shown, kept: ' + d.lab.date);
         assert.match(d.liner, /카세트/);
         const db = await level(f);
         console.log('     내 음악 on the cassette: ' + db.toFixed(1) + ' dB at the master, the records ' + recDb.toFixed(1) + ' dB');
@@ -959,15 +1054,17 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await f.locator('#gyBar .gy-play').tap();
         await until(f, () => __lp.playing && __lp.trackIdx === 0 && !__gy.audio.paused && __gy.audio.currentTime > 0.2 && __gy.audio.currentTime < 3, null, 15000, 'rewound, A1 playing');
       });
-      await check('the mixtape\'s label: a title in 한글 (the phone\'s own print) stays on its line, only the line askew; a script\'s letters wander', async () => {
-        const ink = await f.evaluate(() => [...document.querySelectorAll('#gyTink text')].filter(t => /분홍/.test(t.textContent)).map(t => ({ s: t.textContent, dy: t.getAttribute('dy').split(' ').map(Number) }))[0]);
-        let at = 0;
-        const off = [...ink.s].map((ch, i) => [ch, (at += ink.dy[i] || 0)]);
-        assert(off.filter(([ch]) => /[가-힯]/.test(ch)).every(([, o]) => Math.abs(o) < 0.02), '한글 on its line: ' + JSON.stringify(off));
+      await check('the label\'s hand: a letter of the phone\'s own print (한글) stays on its line, a script\'s letters wander; the flat label writes the tape\'s title so; the pen\'s font read only for the label\'s letters', async () => {
+        const ink = await f.evaluate(() => __gyTape.ink('분홍 Moss 기억'));
+        assert(ink.filter(l => /[가-힯]/.test(l.ch)).every(l => l.dy === 0 && l.rot === 0), '한글 on its line: ' + JSON.stringify(ink));
+        assert(ink.filter(l => /[A-Za-z]/.test(l.ch)).some(l => Math.abs(l.dy) > 0.02), 'the script\'s letters off their line a little: ' + JSON.stringify(ink));
         const head = await f.evaluate(() => [...document.querySelectorAll('#gyTink text')].find(t => /MIX/.test(t.textContent)).getAttribute('dy').split(' ').map(Number));
-        assert(head.some(v => Math.abs(v) > 0.05), 'the script\'s letters off their line a little: ' + head);
+        assert(head.some(v => Math.abs(v) > 0.05), 'MIX No.1 written so: ' + head);
+        // (the chunks of Nanum Pen Script read: each one for letters a label or the panel shows, never the whole font)
+        const read = await f.evaluate(() => performance.getEntriesByType('resource').map(e => e.name).filter(n => /nanum-pen-script/.test(n)).map(n => n.split('/').pop()));
+        assert(read.length >= 1 && read.length <= 8, 'a few chunks, not the 92: ' + JSON.stringify(read));
       });
-      await check('the notification\'s buttons on the cassette: pause, play and stop (stop never opens the door); the app told the deck (카세트) and 내 음악\'s album as before; a search still plays (file=winding)', async () => {
+      await check('the notification\'s buttons on the cassette: pause, play and stop (stop never lets the cassette go), no key sounds; the app told the deck (카세트) and 내 음악\'s album as before; a search still plays (file=winding)', async () => {
         const post = cmd => page.evaluate(cmd => { const fr = document.querySelector('iframe'); fr.contentWindow.postMessage({ gyeot: 'lp', cmd }, new URL(fr.src).origin); }, cmd);
         callsC.state = [];
         await f.locator('#gyTape .gy-tkey[data-k="ff"]').tap();
@@ -977,6 +1074,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         assert(during.some(x => x.file === 'winding' && x.playing === '1'), 'told it plays while it searches: ' + JSON.stringify(during.map(x => x.playing + x.file)));
         assert(during.every(x => x.playing === '1'), 'never told it stopped: ' + JSON.stringify(during.map(x => x.playing)));
         assert(during.every(x => x.deck === 'tape') && during.every(x => /^내 음악/.test(x.album)), 'the deck, 내 음악\'s album: ' + JSON.stringify(during[0]));
+        const n0 = (await fired()).length;
         callsC.cmd = ['pause'];
         await until(f, () => __gyTape.state().mode === 'pause' && __gy.audio.paused, null, 8000, 'paused from the notification');
         await f.waitForTimeout(300);
@@ -989,7 +1087,9 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await post('stop');
         await f.waitForTimeout(600);
         const d = await f.evaluate(() => ({ door: __gyTape.state().door, sheet: document.getElementById('gySheet').hidden, tw: _w.tw }));
-        assert.deepStrictEqual(d, { door: 'shut', sheet: true, tw: false }, 'stop never opens the door');
+        assert.deepStrictEqual(d, { door: 'shut', sheet: true, tw: false }, 'stop never lets it go');
+        const shots = since(await fired(), n0);
+        assert.deepStrictEqual(shots.filter(k => /^(key|keyUp|latch|pauseLatch|clunk|keysBack|eject|thock|motorUp|motorDown)$/.test(k)), [], 'the commands are quiet: ' + shots);
       });
       await check('the notification\'s pause or stop while a tape is swapped in or ▶ is starting is not lost: decided once the deck is idle, as the turntable\'s are', async () => {
         await f.evaluate(() => __lp.changeAlbum(0));
@@ -1042,19 +1142,32 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         assert.deepStrictEqual([d.a, d.k, d.mode], [1, 0, 'stop'], 'at its beginning: ' + JSON.stringify(d));
         assert(d.pos < 1, 'its first song from its start: ' + d.pos);
       });
-      await check('the place moved while the cassette stands (the progress line): its window\'s time and its counter follow at once', async () => {
+      await check('the place moved while the cassette stands (the progress line): the seek row\'s time and the packs follow at once', async () => {
         await halted();
         await f.evaluate(() => { __gy.kit.closeSheet(); __lp.setTrack(0); __lp.setPos(0); __lp.refreshTrackUI(); });
         await f.waitForTimeout(400);
-        const a = await f.evaluate(() => ({ t: document.querySelector('#gyTape .gy-tt').textContent, n: __gyTape.draws, r: document.getElementById('gyTpackR').getAttribute('r') }));
+        const a = await f.evaluate(() => ({ t: document.querySelector('#gyTape .gy-tel').textContent, n: __gyTape.draws, r: document.getElementById('gyTpackR').getAttribute('r') }));
         await f.evaluate(() => __lp.seekTo(60.4 / __lp.trackDur(__lp.ALBUMS[__lp.albumIdx], __lp.ALBUMS[__lp.albumIdx].tracks[__lp.trackIdx])));
         await f.waitForTimeout(400);
-        const b = await f.evaluate(() => ({ t: document.querySelector('#gyTape .gy-tt').textContent, n: __gyTape.draws, r: document.getElementById('gyTpackR').getAttribute('r'), mode: __gyTape.state().mode }));
+        const b = await f.evaluate(() => ({ t: document.querySelector('#gyTape .gy-tel').textContent, n: __gyTape.draws, r: document.getElementById('gyTpackR').getAttribute('r'), mode: __gyTape.state().mode }));
         assert.strictEqual(b.mode, 'stop');
-        assert(/^1:00 \//.test(b.t) && b.t !== a.t, 'the time where the line was set: ' + a.t + ' → ' + b.t);
+        assert(b.t === '1:00' && b.t !== a.t, 'the time where the line was set: ' + a.t + ' → ' + b.t);
         assert(b.n > a.n && b.r !== a.r, 'drawn: the take-up pack grown: ' + JSON.stringify([a, b]));
       });
-      await check('a tape that lands at once (a frame long in coming as it goes in): the door shut behind it, the deck stopped, not left standing open', async () => {
+      await check('a finger on the cassette leans it toward the touch (at most 2.2°) and it springs back when let go; on a record two taps do not turn it over', async () => {
+        const b = await f.locator('#gyTape .gy-thit').boundingBox();
+        await page.mouse.move(b.x + b.width * 0.95, b.y + b.height * 0.9); await page.mouse.down();
+        await f.waitForTimeout(450);
+        const held = await tape();
+        await page.mouse.up();
+        await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await f.waitForTimeout(90); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+        await f.waitForTimeout(700);
+        const back = await tape();
+        assert(Math.abs(held.tilt.x) > 1 && Math.abs(held.tilt.z) > 1 && Math.hypot(held.tilt.x, held.tilt.z) <= 2.2 * Math.SQRT2 + 0.01 && Math.abs(held.tilt.x) <= 2.21 && Math.abs(held.tilt.z) <= 2.21, 'leaning: ' + JSON.stringify(held.tilt));
+        assert(Math.abs(back.tilt.x) < 0.05 && Math.abs(back.tilt.z) < 0.05, 'back: ' + JSON.stringify(back.tilt));
+        assert.deepStrictEqual([back.anim, back.face, (await f.evaluate(() => __gyTape.anims)).filter(a => a.endsWith('flip')).length], ['', 'A', 0], 'a record never turns over');
+      });
+      await check('a tape that lands at once (a frame long in coming as it goes in): set down behind it, the deck stopped, not left standing let go', async () => {
         await halted();
         if (await f.evaluate(() => __lp.albumIdx === 2)) { await f.evaluate(() => __lp.changeAlbum(1)); await until(f, () => __lp.albumIdx === 1 && !__lp.busy && !__gyTape.state().anim && __gyTape.state().door === 'shut', null, 8000, 'another record first'); }
         await f.evaluate(() => { const o = window.__gyTapeAnim; window._ta = o; window.__gyTapeAnim = ph => { if (ph === 'in') { const t = performance.now(); while (performance.now() - t < 320); } return o(ph); }; });
@@ -1079,8 +1192,46 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await key('stop');
         await until(f, () => __gyTape.state().mode === 'stop' && !__lp.busy, null, 8000, 'stopped');
       });
+      await check('muted: nothing of the cassette is heard (its keys, its eject, its whir)', async () => {
+        await halted();
+        await f.locator('#mute').click();
+        await until(f, () => __lp.muted, null, 2000, 'muted');
+        await f.waitForTimeout(300);
+        await listen();
+        const t0 = await f.evaluate(() => __lp.actx.currentTime);
+        await key('ff'); await f.waitForTimeout(700); await key('stop'); await f.waitForTimeout(500);
+        const pk = await heard(t0, t0 + 5);
+        await unlisten();
+        await f.locator('#mute').click();
+        await until(f, () => !__lp.muted, null, 2000, 'heard again');
+        assert(pk < -80, 'silent: ' + pk.toFixed(1) + ' dB');
+      });
       await check('the cassette: no script error', async () => assert.deepStrictEqual(c.errors, []));
     } finally { await c.ctx.close(); }
+  }
+  // The cassette with reduced motion asked for (the phone's setting): its swaps and turns are short cross-fades, nothing flies.
+  {
+    const shelfR = { rev: 1, items: [], pick: '' }, callsR = { list: 0, pick: [], media: [], del: [] };
+    const rm = await open(browser, html, shelfR, callsR, { off: true }, { reduce: true, init: () => { try { localStorage.setItem('gy.lp.deck', 'tape'); } catch (e) {} } });
+    try {
+      await check('reduced motion: another record on the cassette is a 150 ms cross-fade (it never flies, never bounces), and a finger does not lean it', async () => {
+        await until(rm.frame, () => !!window.__gyTape && __gy.view === 'tape' && document.querySelectorAll('#gyTape .gy-tkey').length === 4, null, 10000, 'the cassette');
+        await rm.frame.waitForTimeout(800);
+        await rm.frame.evaluate(() => { window._po = []; window._pu = __gy.onFrame(() => { const s = __gyTape.state(); if (s.anim) _po.push([s.anim, +s.pose.o.toFixed(2), s.pose.x, s.pose.lift]); }); });
+        const t0 = Date.now();
+        await rm.frame.evaluate(() => __lp.changeAlbum(1));
+        await until(rm.frame, () => __lp.albumIdx === 1 && !__lp.busy && !__gyTape.state().anim, null, 8000, 'the other record');
+        const ms = Date.now() - t0, d = await rm.frame.evaluate(() => { _pu(); return { po: _po, anims: __gyTape.anims }; });
+        assert.deepStrictEqual(d.anims.slice(-2), ['out:swap', 'in:swap']);
+        assert(d.po.length && d.po.every(([, o, x, lift]) => x === 0 && lift === 0) && d.po.some(([, o]) => o < 0.9), 'faded in place: ' + JSON.stringify(d.po.slice(0, 6)));
+        assert(ms < 1500, 'quick: ' + ms + ' ms');
+        const b = await rm.frame.locator('#gyTape .gy-thit').boundingBox();
+        await rm.page.mouse.move(b.x + b.width * 0.9, b.y + b.height * 0.9); await rm.page.mouse.down(); await rm.frame.waitForTimeout(400);
+        const tl = await rm.frame.evaluate(() => __gyTape.state().tilt); await rm.page.mouse.up();
+        assert.deepStrictEqual(tl, { x: 0, z: 0 }, 'no lean');
+        assert.deepStrictEqual(rm.errors, []);
+      });
+    } finally { await rm.ctx.close(); }
   }
   // The hand on the deck (준: "톤암(바늘)을 직접 드래그해 LP 판 원하는 위치에 올리면 해당 구간의 음악이 재생되게", "LP 판을 손가락으로 터치해
   // 멈추거나(브레이크), 돌릴 때 속도에 맞춰 음정과 속도가 변하는 물리 효과", "바늘이 판에 닿는 순간 미세한 '치직'", "빛 반사(글레어)가 도는
@@ -1299,7 +1450,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       await check('the cassette (its tab): at the end of face A the tape turns over by itself (its own move) and face B plays; at the end of B the next tape comes in, MIX No.2 · A', async () => {
         if (await f.evaluate(() => document.querySelector('#gyBar .gy-list').getAttribute('aria-expanded')) === 'true') await f.locator('#gyBar .gy-list').tap();
         await f.locator('.gy-tabs [data-tab="tape"]').tap();
-        await until(f, () => __gy.view === 'tape' && document.querySelectorAll('#gyTape .gy-tkey').length === 5, null, 3000, 'the cassette tab');
+        await until(f, () => __gy.view === 'tape' && document.querySelectorAll('#gyTape .gy-tkey').length === 4, null, 3000, 'the cassette tab');
         await listOpen();
         await f.locator('.gy-row[data-k="3"]').tap();
         await until(f, () => __gy.side === 0 && __lp.trackIdx === 3 && __lp.playing && !__lp.busy && !__gy.audio.paused, null, 20000, 'A4 on the cassette');
@@ -1332,6 +1483,27 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await until(f, () => __lp.playing && !__lp.busy && !__gy.audio.paused && __gy.audio.currentTime > 0.2, null, 20000, 'playing again');
         const d = await f.evaluate(() => ({ side: __gy.side, k: __lp.trackIdx, face: __gyTape.state().face, tape: __gyTape.state().tape }));
         assert.deepStrictEqual(d, { side: 0, k: 0, face: 'A', tape: 1 }, 'face A from its start: ' + JSON.stringify(d));
+      });
+      await check('a tape with two faces: its A면/B면 chip turns it over (lifted, turned on its short axis, set down: the hubs rattling, the recording\'s clacks), two taps on the cassette turn it back; the tip said once; the chip small (24 px)', async () => {
+        await listOpen();
+        await f.locator('.gy-row[data-k="1"]').tap();
+        await until(f, () => __gy.side === 0 && __lp.trackIdx === 1 && __lp.playing && !__lp.busy && !__gy.audio.paused, null, 20000, 'A2');
+        await f.locator('#gyBar .gy-list').tap();
+        const chip = await f.evaluate(() => { const c = document.querySelector('#gyTape .gy-tface'), r = c.getBoundingClientRect(); return { hidden: c.hidden, text: c.textContent, h: Math.round(r.height), w: Math.round(r.width), tip: localStorage.getItem('gy.lp.flipTip') }; });
+        assert(!chip.hidden && chip.text === 'A면' && chip.h === 24 && chip.w < 70 && chip.tip === '1', 'the chip and the tip once: ' + JSON.stringify(chip));
+        const n0 = (await f.evaluate(() => __gyTape.sound().last)).length, a0 = (await f.evaluate(() => __gyTape.anims)).length;
+        await f.evaluate(() => { window._lift = 0; window._rot = 0; window._lu = __gy.onFrame(() => { const p = __gyTape.state().pose; _lift = Math.max(_lift, p.lift); _rot = Math.max(_rot, p.rot); }); });
+        await f.locator('#gyTape .gy-tface').tap();
+        await until(f, () => __gy.side === 1 && __gyTape.state().face === 'B' && !__gyTape.state().anim && __lp.playing && !__lp.busy, null, 20000, 'face B');
+        const d = await f.evaluate(() => { _lu(); return { lift: _lift, rot: _rot, anims: __gyTape.anims, chip: document.querySelector('#gyTape .gy-tface').textContent, lab: __gyTape.label(), last: __gyTape.sound().last.map(x => x.kind) }; });
+        assert.deepStrictEqual(d.anims.slice(a0), ['out:flip', 'in:flip']);
+        assert(d.lift > 25 && d.lift <= 50 && d.rot > 150, 'lifted (on its end it clears the desk) and turned over: ' + JSON.stringify([d.lift, d.rot]));
+        assert.deepStrictEqual([d.chip, d.lab.face, d.lab.head], ['B면', 'B', 'MIX No.1 · B']);
+        const shots = d.last.slice(n0 - d.last.length < 0 ? n0 : 0);
+        assert(['rattle', 'rattle2', 'seat'].every(k => shots.includes(k)), 'the rattles and the set-down: ' + shots);
+        const h = await f.locator('#gyTape .gy-thit').boundingBox();
+        await home.mouse.click(h.x + h.width / 2, h.y + h.height / 2); await f.waitForTimeout(100); await home.mouse.click(h.x + h.width / 2, h.y + h.height / 2);
+        await until(f, () => __gy.side === 0 && __gyTape.state().face === 'A' && !__gyTape.state().anim && !__lp.busy, null, 20000, 'face A again by two taps');
       });
       await check('the cassette out of sight (the launcher\'s next page): nothing drawn, and a face\'s end still turns the tape over at once, playing on; the home screen saying hidden: nothing drawn either', async () => {
         await listOpen();
@@ -1370,8 +1542,8 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       const u = new URL(route.request().url());
       if (u.pathname.startsWith('/__gyeot/music') || u.pathname.startsWith('/__gyeot/deck')) asked.push(u.pathname);
       if (u.origin === HOST && u.pathname === FIXES.path) return route.fulfill({ body: keyless, contentType: 'text/html; charset=utf-8' });
-      const m = u.pathname.match(/^\/__gyeot\/addon\/(vinyl\.css|vinyl\.js|deck3d\.js|tape\.js|tape3d\.js|kit3d\.js)$/);
-      if (u.origin === HOST && m) return route.fulfill({ body: fs.readFileSync(path.join(ASSETS, m[1])), contentType: m[1].endsWith('.css') ? 'text/css' : 'text/javascript' });
+      const m = ADDON.exec(u.pathname);
+      if (u.origin === HOST && m) return route.fulfill({ body: fs.readFileSync(path.join(ASSETS, m[1])), contentType: typeOf(m[1]) });
       return route.fulfill({ status: 404, body: '' });
     });
     await page.goto(SITE_PIECE);
@@ -1391,7 +1563,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
     await check('on the creator\'s site the cassette too: 카세트 in the brand row, ▶ plays the record on it, its label the record\'s; still nothing asked', async () => {
       await page.locator('#gyBar .gy-list').tap();
       await page.locator('.gy-tabs [data-tab="tape"]').tap();
-      await page.waitForFunction(() => __gy.view === 'tape' && document.querySelectorAll('#gyTape .gy-tkey').length === 5, null, { timeout: 3000 });
+      await page.waitForFunction(() => __gy.view === 'tape' && document.querySelectorAll('#gyTape .gy-tkey').length === 4, null, { timeout: 3000 });
       await page.locator('#gyTape .gy-tkey[data-k="play"]').tap();
       await page.waitForFunction(() => __lp.playing && !__lp.busy && __gyTape.state().mode === 'play', null, { timeout: 8000 });
       assert.strictEqual(await page.evaluate(() => __gyTape.label().head), 'LP 녹음 · Moss & Lantern Light');
@@ -1580,22 +1752,28 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
     await ctx.close();
 
     // Opened straight onto the cassette (chosen last time): the 3D turntable never starts (one WebGL context, not two); the
-    // cassette is drawn in three.js over its 2D drawing (tape3d.js): its state, its light (nothing drawn while nothing moves,
-    // the lamp's blink while paused, at most 30 a second), let go when unseen a while, the 2D deck back when it gives up.
-    const shelf7 = { rev: 1, items: [], pick: '' }, calls7 = { list: 0, pick: [], media: [], del: [] };
+    // cassette is drawn in three.js over its flat picture (tape3d.js): its state, its light (nothing drawn while nothing moves or
+    // while paused, the window live in its scissor while the tape moves, at most 30 a second), let go when unseen a while, the
+    // flat deck back when it gives up. Eight files on 내 음악: one tape with two faces.
+    const EIGHT = [...Array(8)].map((_, i) => { const id = 'cd3400000' + i.toString(16).padStart(3, '0'); FILES[id] = FILES[id] || wav(3, i % 2 ? 'tone' : 'pink', 41 + i);
+      return { id, title: '곡 ' + (i + 1), artist: '시험', dur: 3, mime: 'audio/wav', size: FILES[id].length, seek: true, art: false }; });
+    const shelf7 = { rev: 1, items: EIGHT.slice(), pick: '' }, calls7 = { list: 0, pick: [], media: [], del: [] };
     const t7 = await open(b3, html, shelf7, calls7, { test: true, adapt: false, pr: 1 }, { tape: { test: true, adapt: false, pr: 1, releaseMs: 1500 },
       init: () => { try { localStorage.setItem('gy.lp.deck', 'tape'); } catch (e) {} } });
     const f7 = t7.frame, deck7 = () => f7.evaluate(() => __gyTapeDeck.state());
-    const tap7 = k => f7.locator('#gyTape .gy-tkey[data-k="' + k + '"]').tap();
-    const at7 = pts => f7.evaluate(p => { const k = document.getElementById('gyTape').getBoundingClientRect().width / 1000; return __gyTapeDeck.probe(p.map(([x, z]) => [x * k, z * k])); }, pts);
+    const tap7 = k => f7.locator('#gyTape .gy-tkey[data-k="' + (k === 'pause' ? 'play' : k) + '"]').tap();
+    /** The canvas's colours at points of the world (mm) or of the page's buttons (their middles). */
+    const at7 = pts => f7.evaluate(p => __gyTapeDeck.probe(p.map(q => Array.isArray(q) ? __gyTapeDeck.at(...q) : (r => { const b = document.getElementById('gyTape').getBoundingClientRect(); return [(r.left + r.right) / 2 - b.left + (q.dx || 0), (r.top + r.bottom) / 2 - b.top + (q.dy || 0)]; })(document.querySelector(q.sel).getBoundingClientRect()))), pts);
     const lum = p => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-    await check('opened onto the cassette (chosen last time): the 3D turntable never starts (no canvas of its own); the cassette is drawn in three.js over its 2D drawing, its keys and its window\'s words still there; a key touched while it is being built is no error', async () => {
+    const live7 = () => f7.evaluate(() => { const B = __gyTapeDeck._.B; return { keys: B.keys.map(k => +(k.userData.z0 - k.position.z).toFixed(2)), uR: __gyTapeDeck._.M.pack.map(m => m.userData.shader ? +m.userData.shader.uniforms.uR.value.toFixed(2) : null),
+      sign: B.keys[1].geometry === B.pauseGeo ? 'pause' : 'play', cas: [B.cas.position.x, B.cas.position.y], lean: B.leanG.rotation.x }; });
+    await check('opened onto the cassette (chosen last time): the 3D turntable never starts (no canvas of its own); the cassette is drawn in three.js over its flat picture, its keys and its status still there; a key touched while it is being built is no error', async () => {
       await until(f7, () => !!window.__gyTape && __gy.view === 'tape', null, 20000, 'the cassette');
       // (a finger on a key while three.js builds and bakes the deck: pointer events only, no click, so the tape stays as it is)
       await f7.evaluate(() => { window._built = 0; window._bt = setInterval(() => { const b = document.querySelector('#gyTape .gy-tkey[data-k="ff"]');
         if (!document.querySelector('#gyTape canvas.gy-tape3d') || __gyTapeDeck.ready) { if (__gyTapeDeck.ready) clearInterval(_bt); return; }
         for (const t of ['pointerdown', 'pointerup', 'pointerleave']) b.dispatchEvent(new PointerEvent(t, { bubbles: true })); _built++; }, 15); });
-      await until(f7, () => window.__gyTapeDeck && (__gyTapeDeck.ready || __gyTapeDeck.css), null, 90000, 'the 3D cassette');
+      await until(f7, () => window.__gyTapeDeck && (__gyTapeDeck.ready || __gyTapeDeck.css), null, 120000, 'the 3D cassette');
       const touched = await f7.evaluate(() => { clearInterval(_bt); return _built; });
       assert(touched > 0, 'touched while it was built: ' + touched);
       assert.deepStrictEqual(t7.errors, [], 'no error from a key touched while it was built');
@@ -1605,112 +1783,152 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         const cs = s => getComputedStyle(box.querySelector(s));
         return { ready: __gyTapeDeck.ready, css: __gyTapeDeck.css, cls: box.classList.contains('gy3d'), canvas: r && [Math.round(r.width), Math.round(r.height)], box: [Math.round(b.width), Math.round(b.height)],
           canvases: document.querySelectorAll('canvas.gy-tape3d, canvas.gy-deck').length, started: __gyDeck.started, deckCanvas: !!document.querySelector('#deck canvas.gy-deck'), deck: getComputedStyle(document.getElementById('deck')).display,
-          hidden: ['svg.gy-tbody', '.gy-tcas', '.gy-tdoor', 'svg.gy-tpanel'].map(s => cs(s).visibility), key: [cs('.gy-tkey').visibility, cs('.gy-tkey').backgroundImage, cs('.gy-tkey').pointerEvents],
-          words: [cs('.gy-tw').visibility, box.querySelector('.gy-tw').textContent], stats: __gyTapeDeck.stats() };
+          hidden: ['.gy-tcas', '.gy-tshadow', '.gy-tcap'].map(s => cs(s).visibility), key: [cs('.gy-tkey').visibility, cs('.gy-tkey').pointerEvents], hit: cs('.gy-thit').visibility,
+          words: [cs('.gy-tw').visibility, box.querySelector('.gy-tw').textContent], under: cv && cv.previousElementSibling.className, stats: __gyTapeDeck.stats() };
       });
       assert(d.ready && !d.css, 'drawn: ' + d.css);
       assert(d.cls, 'the cassette shows the 3D one');
-      assert.deepStrictEqual(d.canvas, d.box, 'one canvas, the box\'s size');
+      assert.deepStrictEqual(d.canvas, d.box, 'one canvas, the box\'s size (the desk and the strip)');
       assert.deepStrictEqual([d.canvases, d.started, d.deckCanvas, d.deck], [1, false, false, 'none'], 'the 3D turntable never started: one WebGL context');
-      assert.deepStrictEqual(d.hidden, ['hidden', 'hidden', 'hidden', 'hidden'], 'the 2D drawing hidden under it');
-      assert.deepStrictEqual(d.key, ['visible', 'none', 'auto'], 'the keys still there to press, see-through over their 3D caps');
-      assert.deepStrictEqual(d.words, ['visible', '■ 정지'], 'the amber window\'s words over its 3D glass');
-      // the walnut (left cheek), the brushed plate, the label's paper under the smoked door, a hub's white nylon in the window,
-      // the amber glass, the REW key's satin top, the dark slot between two keys
-      const [wood, plate, paper, hub, amber, key, gap, pack] = await at7([[12, 390], [770, 450], [656, 340], [266, 307], [864, 240], [118, 600], [189, 640], [356, 262]]);
-      assert(wood[0] > wood[2] + 12 && lum(wood) > 25 && lum(wood) < 200, 'walnut (warm): ' + wood);
-      assert(Math.abs(plate[0] - plate[2]) < 30 && lum(plate) > 90, 'aluminium (grey, light): ' + plate);
-      assert(paper[0] > paper[2] + 10 && lum(paper) > 80, 'the label\'s cream paper: ' + paper);
-      assert(lum(hub) > 120 && hub[0] >= hub[1] && hub[1] >= hub[2], 'a white nylon hub through the window (the smoked door over it): ' + hub);
-      assert(lum(pack) < lum(hub) - 40 && pack[0] > pack[2], 'the brown pack of tape round it (the side\'s start: the left pack full): ' + pack);
-      assert(amber[0] > amber[1] && amber[1] > amber[2] && amber[0] > 60, 'the amber window: ' + amber);
-      assert(lum(key) > 110, 'a satin key: ' + key);
-      assert(lum(gap) < 60, 'the slot between the keys: ' + gap);
-      assert([wood, plate, paper, hub, amber, key, gap, pack].every(p => p[3] === 255), 'opaque');
-      console.log('     ready in ' + d.stats.prep.first + ' ms (pictures ' + d.stats.prep.pictures + ', shaders ' + (d.stats.prep.shaders - d.stats.prep.pmrem) + ', bake A ' + d.stats.prep.bakeA + ', O ' + d.stats.prep.bakeO + '); '
-        + d.stats.w + '×' + d.stats.h + ' ×' + d.stats.pr + '; ' + d.stats.calls + ' draw calls, ' + d.stats.triangles + ' triangles');
+      assert.deepStrictEqual(d.hidden, ['hidden', 'hidden', 'hidden'], 'the flat cassette and the keys\' flat caps hidden under it');
+      assert.deepStrictEqual([d.key, d.hit, d.under], [['visible', 'auto'], 'visible', 'gy-tdesk'], 'the keys and the cassette\'s hit box still there to press, over the canvas');
+      assert.deepStrictEqual(d.words, ['visible', '정지'], 'the status over the 3D desk');
+      // the walnut desk, the shell, the label's cream paper, a hub's white nylon and a pack's brown through the window (the
+      // face's start: the left pack full), the ▶ key's terracotta and a cream key (beside their signs), the dark slot between two keys
+      const W = [-56, 12.1, -2.5];
+      const [wood, shell, paper, hub, pack, play, cream, gap] = await at7([[-55, 0, -36], [-40, 12.4, 25], [-38, 12.2, -5], [-21.3 + 8.4, 12 - 4.2, -2.5], [-21.3 + 17, 12 - 4.3, -2.5],
+        { sel: '#gyTape .gy-tkey[data-k="play"]', dx: -19 }, { sel: '#gyTape .gy-tkey[data-k="rew"]', dx: -19 }, { sel: '#gyTape .gy-tkey[data-k="rew"]', dx: 29.5 }]);
+      console.log('     probes: wood ' + wood + ', shell ' + shell + ', paper ' + paper + ', hub ' + hub + ', pack ' + pack + ', ▶ ' + play + ', key ' + cream + ', gap ' + gap);
+      assert(wood[0] > wood[2] + 6 && lum(wood) > 8 && lum(wood) < 120, 'walnut (warm, in the lamp\'s pool\'s edge): ' + wood);
+      assert(shell[0] > shell[2] + 30 && lum(shell) > 90, 'the shell\'s tan ABS: ' + shell);
+      assert(paper[0] > paper[2] + 15 && lum(paper) > lum(shell) - 25 && lum(paper) > 120, 'the label\'s cream paper: ' + paper);
+      assert(lum(hub) > 110 && hub[0] >= hub[2], 'a white nylon hub through the window: ' + hub);
+      assert(lum(pack) < lum(hub) - 30 && pack[0] > pack[2] + 15, 'the brown pack of tape round it: ' + pack);
+      assert(play[0] > play[1] + 40 && play[0] > play[2] + 50 && play[0] > 120, 'the ▶ key terracotta: ' + play);
+      assert(lum(cream) > 130 && cream[0] > cream[2] + 8, 'a cream key: ' + cream);
+      assert(lum(gap) < lum(cream) - 40, 'the slot between two keys: ' + gap);
+      assert([wood, shell, paper, hub, pack, play, cream, gap].every(p => p[3] === 255), 'opaque');
+      // the camera fitted to the table: the face's near corners 84 % of the width apart, its far edge 7 % of the desk down (1 px)
+      const fit = await f7.evaluate(() => { const b = document.getElementById('gyTape').getBoundingClientRect(), A = __gyTapeDeck.at, nl = A(-50.2, 12, 31.9), nr = A(50.2, 12, 31.9), fl = A(-50.2, 12, -31.9);
+        return { nl, nr, fl, w: b.width }; });
+      assert(Math.abs(fit.nl[0] - 0.08 * fit.w) < 1 && Math.abs(fit.nr[0] - 0.92 * fit.w) < 1 && Math.abs(fit.fl[1] - 0.042 * fit.w) < 1, 'the face where the table has it: ' + JSON.stringify(fit));
+      console.log('     ready in ' + d.stats.prep.first + ' ms (pictures ' + d.stats.prep.pictures + ', shaders ' + (d.stats.prep.shaders - d.stats.prep.pmrem) + ', bake A ' + d.stats.prep.bakeA + ', G ' + d.stats.prep.bakeG + '); '
+        + d.stats.w + '×' + d.stats.h + ' ×' + d.stats.pr + '; ' + d.stats.calls + ' draw calls, ' + d.stats.triangles + ' triangles a picture');
       assert.deepStrictEqual(t7.errors, []);
+      if (SHOTS) await t7.page.screenshot({ path: path.join(SHOTS, 'tape_3d.png') });
     });
-    await check('3D: a still cassette is not drawn again (one picture stays on the canvas)', async () => {
+    await check('3D: a still cassette is not drawn again (one picture stays on the canvas); its contact shadow fades out (grey levels in the map an alpha map reads, not a hard-edged band a blur wider)', async () => {
       const n0 = await f7.evaluate(() => __gyTapeDeck.draws);
       await f7.waitForTimeout(1500);
       assert.strictEqual(await f7.evaluate(() => __gyTapeDeck.draws), n0, 'pictures while nothing moved');
-      assert.strictEqual((await deck7()).o, true, 'the cassette and its door from their bake');
+      assert.strictEqual((await deck7()).gValid, true, 'the shell round the window and its glass from their bake');
+      // (an alpha map reads green: white on clear was 255 wherever the blur reached at all)
+      const grades = await f7.evaluate(() => { const B = __gyTapeDeck._.B; return [B.contactM, B.barShadow.material].map(m => { const im = m.alphaMap.image, d = im.getContext('2d').getImageData(0, im.height >> 1, im.width, 1).data, g = new Set();
+        for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 10 && d[i + 1] < 245) g.add(d[i + 1]); return g.size; }); });
+      assert(grades.every(n => n >= 8), 'the cassette\'s and the key bar\'s contact shadows graded (grey levels across the middle row): ' + grades);
     });
-    await check('3D, playing: PLAY down and its lamp lit, the hubs turning counter-clockwise (at most 25° a picture), the counter rolling, at most 30 pictures a second', async () => {
+    await check('3D, playing: ▶ down (latched, showing Ⅱ), the hubs turning counter-clockwise (at most 25° a picture), only the window and the keys drawn live in their scissors (the window about a tenth of the canvas), at most 30 pictures a second', async () => {
       await f7.evaluate(() => { __lp.setTrack(1); __lp.setPos(60); __lp.refreshTrackUI(); });
       await tap7('play');
       await until(f7, () => __lp.playing && !__lp.busy && __gyTape.state().mode === 'play', null, 15000, 'playing');
       await f7.waitForTimeout(600);
-      const a = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), drum: __gyTapeDeck._.B.drums.map(d => d.material.map.offset.y) }));
+      const a = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), l: __gyTape.state().angles.l }));
       const steps = [];
-      for (let i = 0; i < 12; i++) { steps.push((await deck7()).step); await f7.waitForTimeout(150); }
-      const b = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), drum: __gyTapeDeck._.B.drums.map(d => d.material.map.offset.y),
-        keys: __gyTapeDeck._.B.keys.map(k => +k.rotation.x.toFixed(3)), st: __gyTapeDeck.state() }));
-      const [ledPlay, ledPause] = await at7(await f7.evaluate(() => [__gyTape.LAY.leds.play, __gyTape.LAY.leds.pause]));
+      for (let i = 0; i < 12; i++) { steps.push(await f7.evaluate(() => [__gyTape.state().angles.sl, __gyTape.state().angles.sr])); await f7.waitForTimeout(150); }
+      const b = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), l: __gyTape.state().angles.l, st: __gyTapeDeck.state(), passes: __gyTapeDeck.stats().passes }));
+      const lv = await live7();
       const n = b.n - a.n, s = (b.t - a.t) / 1000, flat = steps.flat();
-      console.log('     playing: ' + n + ' pictures in ' + s.toFixed(1) + ' s, the hubs ' + flat.map(x => x.toFixed(1)).slice(0, 6).join(' ') + ' … degrees a picture');
+      console.log('     playing: ' + n + ' pictures in ' + s.toFixed(1) + ' s (' + b.st.pass + ', the window ' + (b.st.share.win * 100).toFixed(1) + ' % of the canvas), the hubs ' + flat.map(x => x.toFixed(1)).slice(0, 6).join(' ') + ' … degrees a picture');
       assert(n >= 2 && n <= Math.ceil(s * 30) + 2, 'drawn while it plays, at most 30 a second: ' + n + ' in ' + s.toFixed(2) + ' s');
-      assert(flat.every(x => x >= 0 && x <= 25) && flat.some(x => x > 0.5), 'counter-clockwise (positive), at most 25°: ' + flat);
-      assert(b.drum[2] !== a.drum[2], 'the counter\'s units drum rolled: ' + a.drum + ' → ' + b.drum);
-      assert(b.keys[1] > 0.15 && b.keys.filter((x, i) => i !== 1).every(x => x < 0.01), 'PLAY down, the others up: ' + b.keys);
-      assert(ledPlay[0] > 150 && ledPlay[0] > ledPlay[2] + 60, 'the PLAY lamp lit: ' + ledPlay);
-      assert(lum(ledPause) < lum(ledPlay) - 40, 'the PAUSE lamp dark: ' + ledPause);
-      assert.strictEqual(b.st.o, true, 'still the cassette\'s bake over the live reels');
+      assert(flat.every(x => x >= 0 && x <= 25) && flat.some(x => x > 0.5) && b.l !== a.l, 'counter-clockwise (positive), at most 25°: ' + flat);
+      assert(lv.keys[1] > 1.4 && lv.keys[1] < 1.8 && lv.keys.filter((x, i) => i !== 1).every(x => x < 0.05) && lv.sign === 'pause', '▶ latched at 1.6 mm showing Ⅱ, the others up: ' + JSON.stringify(lv));
+      assert(/^window/.test(b.st.pass) && b.st.share.win < 0.16 && b.st.gValid, 'the window live in its scissor over the bake: ' + JSON.stringify([b.st.pass, b.st.share]));
+      assert(!b.passes.live, 'no picture of the whole scene drawn live while only the tape moves: ' + JSON.stringify(b.passes));
     });
-    await check('3D, paused: PLAY and PAUSE both down, the PAUSE lamp blinking (about two pictures a second, no more)', async () => {
+    await check('3D, paused: ▶ at half travel, and no canvas pictures at all (the LED blinks in the page)', async () => {
       await tap7('pause');
       await until(f7, () => !__lp.playing && !__lp.busy && __gyTape.state().mode === 'pause', null, 15000, 'paused');
       await f7.waitForTimeout(700);
       const a = await f7.evaluate(() => __gyTapeDeck.draws);
       await f7.waitForTimeout(2000);
-      const b = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, keys: __gyTapeDeck._.B.keys.map(k => +k.rotation.x.toFixed(3)) }));
-      assert(b.n - a <= 5 && b.n - a >= 2, 'the lamp\'s blink only: ' + (b.n - a) + ' pictures in 2 s');
-      assert(b.keys[1] > 0.15 && b.keys[4] > 0.15, 'PLAY and PAUSE latched: ' + b.keys);
+      const b = await f7.evaluate(() => __gyTapeDeck.draws), lv = await live7();
+      assert.strictEqual(b - a, 0, 'no pictures while paused');
+      assert(lv.keys[1] > 1.0 && lv.keys[1] < 1.4, '▶ at half travel (1.2 mm): ' + lv.keys);
     });
-    await check('3D, winding back from a stop: REW down, the hubs turning the other way (clockwise), never more than 25° a picture; at the start it stops', async () => {
+    await check('3D, winding back from a stop: ◀◀ latched, the hubs turning the other way (clockwise), never more than 25° a picture; at the start it stops', async () => {
       await tap7('stop');
       await until(f7, () => __gyTape.state().mode === 'stop' && !__lp.busy, null, 15000, 'stopped');
       await tap7('rew');
       await until(f7, () => __gyTape.state().mode === 'rew', null, 5000, 'winding back');
       await f7.waitForTimeout(400);
       const steps = [];
-      for (let i = 0; i < 10; i++) { steps.push((await deck7()).step); await f7.waitForTimeout(120); }
-      const keys = await f7.evaluate(() => __gyTapeDeck._.B.keys.map(k => +k.rotation.x.toFixed(3)));
-      const flat = steps.flat();
+      for (let i = 0; i < 10; i++) { steps.push(await f7.evaluate(() => [__gyTape.state().angles.sl, __gyTape.state().angles.sr])); await f7.waitForTimeout(120); }
+      const lv = await live7(), flat = steps.flat();
       assert(flat.every(x => x <= 0 && x >= -25) && flat.some(x => x < -1), 'clockwise, at most 25° a picture: ' + flat);
-      assert(keys[0] > 0.15 && keys.slice(1).every(x => x < 0.01), 'REW down alone: ' + keys);
+      assert(lv.keys[0] > 1.4 && lv.keys.slice(1).every(x => x < 0.05), '◀◀ latched alone: ' + lv.keys);
+      // a hub too fast to see: its teeth blurred grey over the spline hole, the hole and the solid ring left as they are
+      const sm = await f7.evaluate(() => __gyTapeDeck._.B.smears.map(m => { const t = m.material.map, im = t && t.image, g = im && im.getContext('2d'), a = (x, y) => g.getImageData(x, y, 1, 1).data[3], k = im ? im.width / 2 / 10.9 : 0;
+        return { op: +m.material.opacity.toFixed(2), on: m.visible, clear: m.material.transparent, hole: im ? a(im.width >> 1, im.width >> 1) : -1, teeth: im ? a(Math.round(im.width / 2 + 3.85 * k), im.width >> 1) : -1, ring: im ? a(Math.round(im.width / 2 + 7 * k), im.width >> 1) : -1 }; }));
+      assert(sm.every(x => x.on && x.op > 0.3 && x.clear), 'both hubs blurred while winding, see-through: ' + JSON.stringify(sm));
+      assert(sm.every(x => x.hole === 0 && x.ring === 0 && x.teeth > 200), 'only the teeth band blurred (the hole stays dark, the ring the hub\'s own): ' + JSON.stringify(sm));
       await until(f7, () => __gyTape.state().mode === 'stop' && __lp.albumPos() < 0.05, null, 20000, 'rewound');
     });
-    await check('3D, ⏏: the door opens and the cassette rises (drawn as they are, not from the bake); shut, the bake again', async () => {
+    await check('3D, ■ on a stopped tape: the cassette let go is drawn live (rising, leaning 4° toward you); set back, the window over the bake again', async () => {
       await tap7('stop');
-      await until(f7, () => __gyTape.state().door === 'open', null, 5000, 'the door open');
-      await f7.waitForTimeout(700);
-      const open = await f7.evaluate(() => ({ st: __gyTapeDeck.state(), door: __gyTapeDeck._.B.door.rotation.x, lift: __gyTapeDeck._.B.cas.position.y }));
-      await f7.evaluate(() => { __gy.kit.closeSheet(); return __gyTape.press('door'); });
-      await until(f7, () => __gyTape.state().door === 'shut', null, 5000, 'the door shut');
+      await until(f7, () => __gyTape.state().door === 'open', null, 5000, 'let go');
+      // (a whole picture drawn live takes most of a second in software WebGL here: waited for until it has caught up)
+      await until(f7, () => __gyTapeDeck._.B.leanG.rotation.x * 180 / Math.PI > 3.5, null, 15000, 'drawn leaning');
+      const open = await f7.evaluate(() => ({ st: __gyTapeDeck.state(), lean: __gyTapeDeck._.B.leanG.rotation.x * 180 / Math.PI, passes: Object.assign({}, __gyTapeDeck.stats().passes) }));
+      await f7.evaluate(() => { __gy.kit.closeSheet(); });
+      await until(f7, () => __gyTape.state().door === 'shut', null, 5000, 'set back');
       await f7.waitForTimeout(900);
-      const shut = await f7.evaluate(() => ({ st: __gyTapeDeck.state(), door: __gyTapeDeck._.B.door.rotation.x }));
-      assert(open.door < -0.3 && open.st.o === false, 'open, drawn live: ' + JSON.stringify(open));
-      assert(open.lift > -44 + 20, 'the cassette up on its springs: ' + open.lift);
-      assert(shut.door === 0 && shut.st.o === true, 'shut, from the bake: ' + JSON.stringify(shut));
+      const shut = await f7.evaluate(() => ({ st: __gyTapeDeck.state(), lean: __gyTapeDeck._.B.leanG.rotation.x, snd: __gyTape.sound().last.map(x => x.kind) }));
+      assert(open.lean > 3.5 && open.lean < 4.8 && open.passes.live > 0 && open.st.pass === 'live', 'let go, drawn live: ' + JSON.stringify([open.lean, open.st.pass, open.passes]));
+      assert(shut.lean === 0 && /^window/.test(shut.st.pass) && shut.st.gValid, 'set back, the bake again: ' + JSON.stringify([shut.lean, shut.st.pass]));
+      assert(shut.snd.includes('seat'), 'set back with a clack (the list closed without a pick)');
     });
-    await check('3D, another record: the cassette swaps (out to the left over the walnut, away from the amber window\'s words; then in with the new one\'s label, baked again)', async () => {
+    await check('3D, another record: the cassette swaps (up, out to the left, the new one in from the right, set down), drawn live while it moves, then baked again with the new one\'s label', async () => {
+      await until(f7, () => __gy.kit.framing() && __gyTape.state().door === 'shut' && !__gyTape.state().anim, null, 10000, 'frames coming, the cassette home');
       const b0 = await f7.evaluate(() => __gyTapeDeck.bakes);
-      await f7.evaluate(() => { const B = __gyTapeDeck._.B; window._sx = [0, 0]; window._su = __gy.onFrame(() => { const x = B.cas.position.x - B.C.x; _sx[0] = Math.min(_sx[0], x); _sx[1] = Math.max(_sx[1], x); }); });
+      await f7.evaluate(() => { const B = __gyTapeDeck._.B; window._sx = [0, 0, 0]; window._su = __gy.onFrame(() => { const x = B.cas.position.x; _sx[0] = Math.min(_sx[0], x); _sx[1] = Math.max(_sx[1], x); _sx[2] = Math.max(_sx[2], B.cas.position.y); }); });
       f7.evaluate(() => __lp.changeAlbum(2)).catch(() => {});   // (not waited for: the cassette is watched while it swaps)
-      await until(f7, () => !__gyTapeDeck.state().o, null, 10000, 'the cassette moving (drawn as it is)');
-      await until(f7, () => __lp.albumIdx === 2 && !__lp.busy && __gyTapeDeck.state().label === 'rec2' && __gyTapeDeck.state().o, null, 30000, 'the new tape home, its label baked');
+      await until(f7, () => __lp.albumIdx === 2 && !__lp.busy && __gyTapeDeck.state().label === 'rec2' && /^window/.test(__gyTapeDeck.state().pass), null, 30000, 'the new tape home, its label baked');
       const d = await f7.evaluate(() => { _su(); return { anims: __gyTape.anims, bakes: __gyTapeDeck.bakes, sx: _sx }; });
-      assert.deepStrictEqual(d.anims.slice(-2), ['out:swap', 'in:swap']);
+      // (its own move, unless the frames came too far apart for one: then at once, as out of sight)
+      assert(d.anims.slice(-2).includes('out:swap') || (d.sx[0] === 0 && d.sx[1] === 0), 'the cassette\'s own move: ' + d.anims.slice(-2) + ' ' + d.sx);
       assert(d.bakes > b0, 'baked again with the new label: ' + b0 + ' → ' + d.bakes);
-      assert(d.sx[0] < -100 && d.sx[1] < 0.5, 'out and in on the left: ' + d.sx);
+      // (software WebGL draws a whole live picture in most of a second, so the frames are too few to catch the whole move:
+      // the 3D cassette's place for the move's own numbers, from tape.js's casPose, checked as poses)
+      const at = await f7.evaluate(() => { const B = __gyTapeDeck._.B, out = [];
+        for (const [ph, u] of [['out:swap', 1], ['in:swap', 0], ['in:swap', 0.5]]) { __gyTapeDeck.pose({ pose: __gyTape.casPose(ph, u) }); out.push([+B.cas.position.x.toFixed(1), +B.cas.position.y.toFixed(1), __gyTapeDeck.state().pass]); }
+        __gyTapeDeck.pose(null); return out; });
+      assert(at[0][0] < -140 && at[1][0] > 140 && at[1][1] > 15 && at[2][0] > 0 && at[0][2] === 'live', 'out to the left, in from the right, lowered, drawn live: ' + JSON.stringify(at));
+
     });
-    await check('3D, a tape turning over: the deck\'s spindles and the pinch roller do not show through it (hidden while it turns, back once it is home)', async () => {
-      const d = await f7.evaluate(() => { const B = __gyTapeDeck._.B, r = [];
-        for (const rot of [45, -50]) { __gyTapeDeck.pose({ cas: { lift: 54, rot } }); r.push([B.spindles.visible, B.pinch.visible]); }
-        __gyTapeDeck.pose(null); r.push([B.spindles.visible, B.pinch.visible]); return r; });
-      assert.deepStrictEqual(d, [[false, false], [false, false], [true, true]]);
+    await check('3D, a tape turning over (its chip): lifted clear of the desk and turned on its short axis (its open edge toward you), drawn live, set down on face B with B\'s label baked and the packs mirrored (the full one now on the left)', async () => {
+      await f7.evaluate(() => __lp.changeAlbum(3));
+      await until(f7, () => __lp.albumIdx === 3 && !__lp.busy && __gyTape.state().faces === 2 && !__gyTape.state().anim && /^mix/.test(__gyTapeDeck.state().label) && __gyTapeDeck.state().gValid, null, 30000, '내 음악, tape 1, baked');
+      await until(f7, () => __gy.kit.framing(), null, 10000, 'frames coming again after the bake');
+      await f7.locator('#gyTape .gy-tface').tap();
+      await until(f7, () => __gyTape.state().face === 'B' && !__gyTape.state().anim && !__lp.busy && __gyTapeDeck.state().face === 'B' && /^window/.test(__gyTapeDeck.state().pass), null, 30000, 'face B home');
+      await f7.waitForTimeout(300);
+      const d = await f7.evaluate(() => ({ st: __gyTapeDeck.state(), lab: __gyTape.label().head })), lv = await live7();
+      assert.deepStrictEqual([d.st.face, d.st.gValid, d.lab], ['B', true, 'MIX No.1 · B']);
+      // (inner −21.3 is on the right with face B up: there the take-up of B, empty; the full supply now on the left)
+      assert(lv.uR[0] < 12 && lv.uR[1] > 24, 'the packs mirrored: ' + JSON.stringify(lv.uR));
+      // (software WebGL draws a whole live picture in most of a second: the turn's own numbers checked as poses, as for the swap)
+      const at = await f7.evaluate(() => { const B = __gyTapeDeck._.B, out = [];
+        for (const [ph, u] of [['out:flip', 0.5], ['out:flip', 1], ['in:flip', 1]]) {
+          __gyTapeDeck.pose({ pose: __gyTape.casPose(ph, u), face: ph.startsWith('in') ? 'B' : 'A' });
+          const low = new __gyTapeDeck._.THREE.Box3().setFromObject(B.inner, true).min.y;
+          out.push({ rot: Math.round(B.inner.rotation.y * 180 / Math.PI), y: +B.cas.position.y.toFixed(1), z: +B.cas.position.z.toFixed(1), low: +low.toFixed(1), pass: __gyTapeDeck.state().pass });
+        }
+        __gyTapeDeck.pose(null); return out; });
+      assert(at[1].rot === 90 && at[1].y > 40 && at[1].low > -0.5 && at[1].pass === 'live', 'on its end mid-turn, clear of the desk, drawn live: ' + JSON.stringify(at));
+      assert(at.every(x => x.low > -0.5) && at[0].z > 0, 'never into the desk, brought toward you: ' + JSON.stringify(at));
+      assert.strictEqual(at[2].rot, 180, 'face B up at the end');
+      await f7.evaluate(() => __lp.changeAlbum(0));
+      await until(f7, () => __lp.albumIdx === 0 && !__lp.busy && !__gyTape.state().anim, null, 30000, 'a record again');
     });
     await check('3D unseen (the turntable chosen): nothing drawn; a while after, everything let go (its canvas, the context); the cassette again: made again, the same size, drawing', async () => {
       const s0 = await deck7();
@@ -1722,7 +1940,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       assert.strictEqual(g.n, n0, 'nothing drawn while unseen');
       assert.deepStrictEqual([g.s.releases, g.cls, g.ready], [1, false, false]);
       await f7.evaluate(() => __gy.useDeck('tape'));
-      await until(f7, () => __gyTapeDeck.ready && document.querySelector('#gyTape canvas.gy-tape3d'), null, 90000, 'made again');
+      await until(f7, () => __gyTapeDeck.ready && document.querySelector('#gyTape canvas.gy-tape3d'), null, 120000, 'made again');
       const s1 = await deck7();
       assert.deepStrictEqual(s1.size, s0.size, 'the same size');
       await tap7('play');
@@ -1733,13 +1951,13 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       await until(f7, () => __gyTape.state().mode === 'stop' && !__lp.busy, null, 15000, 'stopped');
     });
     await check('3D cassette: no script error', async () => assert.deepStrictEqual(t7.errors, []));
-    await check('3D cassette given up (as when too slow): the 2D deck back (its keys drawn again), the context let go, the app told why once (d=tape)', async () => {
+    await check('3D cassette given up (as when too slow): the flat deck back (its cassette and its keys\' caps drawn again), the context let go, the app told why once (d=tape)', async () => {
       await f7.evaluate(() => __gy.useDeck('tape'));
       await f7.evaluate(() => __gyTapeDeck.off('test'));
       const d = await f7.evaluate(() => { const box = document.getElementById('gyTape');
-        return { css: __gyTapeDeck.css, lost: __gyTapeDeck.lost(), canvas: !!box.querySelector('canvas.gy-tape3d'), cls: box.classList.contains('gy3d'), body: getComputedStyle(box.querySelector('svg.gy-tbody')).visibility,
-          key: getComputedStyle(box.querySelector('.gy-tkey')).backgroundImage !== 'none', handles: ['probe', 'bench', 'pose', '_'].filter(k => k in __gyTapeDeck) }; });
-      assert.deepStrictEqual(d, { css: 'test', lost: true, canvas: false, cls: false, body: 'visible', key: true, handles: [] });
+        return { css: __gyTapeDeck.css, lost: __gyTapeDeck.lost(), canvas: !!box.querySelector('canvas.gy-tape3d'), cls: box.classList.contains('gy3d'), cas: getComputedStyle(box.querySelector('.gy-tcas')).visibility,
+          cap: getComputedStyle(box.querySelector('.gy-tcap')).visibility, handles: ['probe', 'bench', 'pose', '_'].filter(k => k in __gyTapeDeck) }; });
+      assert.deepStrictEqual(d, { css: 'test', lost: true, canvas: false, cls: false, cas: 'visible', cap: 'visible', handles: [] });
       await f7.waitForTimeout(400);
       assert.deepStrictEqual((calls7.stats || []).filter(q => q.d === 'tape' && q.css).map(q => q.css), ['test']);
       const n = await f7.evaluate(() => __gyTapeDeck.draws); await f7.waitForTimeout(800);
@@ -1805,22 +2023,22 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
     });
     await t8.ctx.close();
 
-    // The 3D cassette's own steps down when slow (on, as on a phone), counted without drawing: a paused tape draws only its PAUSE
-    // lamp's blink, twice a second on purpose, and those pictures are not frames too far apart (adaptEvery: looked at every 6).
+    // The 3D cassette's own steps down when slow (on, as on a phone), counted without drawing: a paused tape draws nothing (its
+    // LED blinks in the page), so a pause is never taken for frames too far apart (adaptEvery: looked at every 6).
     const shelf9 = { rev: 1, items: [], pick: '' }, calls9 = { list: 0, pick: [], media: [], del: [] };
     const t9 = await open(b3, html, shelf9, calls9, { test: true, adapt: false, pr: 1 }, { dsf: 3, tape: { test: true, noRender: true, adaptEvery: 6 },
       init: () => { try { localStorage.setItem('gy.lp.deck', 'tape'); } catch (e) {} } });
-    await check('3D cassette paused a while (its lamp blinking): not taken for a slow phone: the same pixels, still drawn in 3D, nothing told the app', async () => {
-      await until(t9.frame, () => !!window.__gyTape && __gy.view === 'tape' && window.__gyTapeDeck && (__gyTapeDeck.ready || __gyTapeDeck.css), null, 90000, 'the 3D cassette');
+    await check('3D cassette paused a while (its LED blinking in the page): no pictures, and not taken for a slow phone: the same pixels, still drawn in 3D, nothing told the app', async () => {
+      await until(t9.frame, () => !!window.__gyTape && __gy.view === 'tape' && window.__gyTapeDeck && (__gyTapeDeck.ready || __gyTapeDeck.css), null, 120000, 'the 3D cassette');
       await t9.frame.locator('#gyTape .gy-tkey[data-k="play"]').tap();
       await until(t9.frame, () => __lp.playing && !__lp.busy, null, 15000, 'playing');
-      await t9.frame.locator('#gyTape .gy-tkey[data-k="pause"]').tap();
+      await t9.frame.locator('#gyTape .gy-tkey[data-k="play"]').tap();
       await until(t9.frame, () => __gyTape.state().mode === 'pause' && !__lp.busy, null, 15000, 'paused');
       await t9.frame.waitForTimeout(500);
       const a = await t9.frame.evaluate(() => ({ s: __gyTapeDeck.stats(), n: __gyTapeDeck.draws }));
       await t9.frame.waitForTimeout(6500);
       const b = await t9.frame.evaluate(() => ({ s: __gyTapeDeck.stats(), n: __gyTapeDeck.draws, css: __gyTapeDeck.css }));
-      assert(b.n - a.n >= 8, 'the lamp blinking (drawn): ' + (b.n - a.n));
+      assert.strictEqual(b.n - a.n, 0, 'nothing drawn while paused');
       assert.deepStrictEqual([b.css, b.s.pr, b.s.w], [null, a.s.pr, a.s.w], 'the same pixels, still 3D: ' + JSON.stringify([a.s.pr, b.s.pr, b.css]));
       assert.deepStrictEqual((calls9.stats || []).filter(q => q.d === 'tape' && q.css), [], 'nothing told the app');
       assert.deepStrictEqual(t9.errors, []);
@@ -2047,9 +2265,9 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
     await check('without WebGL the cassette\'s 2D deck shows and works (the 3D one says why, the app hears it once, d=tape)', async () => {
       await until(o9.frame, () => window.__gyTapeDeck && __gyTapeDeck.css, null, 15000, 'the 3D cassette giving up');
       const d = await o9.frame.evaluate(() => { const box = document.getElementById('gyTape');
-        return { css: __gyTapeDeck.css, cls: box.classList.contains('gy3d'), canvas: !!box.querySelector('canvas'), body: getComputedStyle(box.querySelector('svg.gy-tbody')).visibility,
-          key: getComputedStyle(box.querySelector('.gy-tkey')).backgroundImage !== 'none' }; });
-      assert.deepStrictEqual(d, { css: 'no webgl2', cls: false, canvas: false, body: 'visible', key: true });
+        return { css: __gyTapeDeck.css, cls: box.classList.contains('gy3d'), canvas: !!box.querySelector('canvas'), cas: getComputedStyle(box.querySelector('.gy-tcas')).visibility,
+          key: getComputedStyle(box.querySelector('.gy-tcap')).backgroundImage !== 'none' }; });
+      assert.deepStrictEqual(d, { css: 'no webgl2', cls: false, canvas: false, cas: 'visible', key: true });
       await o9.frame.locator('#gyTape .gy-tkey[data-k="play"]').tap();
       await until(o9.frame, () => __lp.playing && !__lp.busy && __gyTape.state().mode === 'play', null, 15000, 'playing on the 2D deck');
       const a0 = await o9.frame.evaluate(() => __gyTape.state().angles.l);

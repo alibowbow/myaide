@@ -3,6 +3,7 @@
   quads and letting everything go). An ES module with no effects of its own: kit(THREE) gives the helpers for the page's one
   three.js (the importmap's). The cassette (tape3d.js) uses it; the turntable (deck3d.js) still has its own copies of the same
   functions, each marked here "same as deck3d.js" (moving deck3d onto this kit is a later step of its own, behind its checks).
+  The moulded parts' helpers (cRR … latheZ) and fitCam are the cassette's own (its look prototype's geometry, in mm).
 
   Coordinates as both decks have them: one unit is one unit of the piece's deck box (1000 × 780 over the box), x across, z
   down the screen, y up.
@@ -93,6 +94,133 @@ export function kit(THREE) {
     return out;
   }
 
+  /* ─────────── moulded parts (the cassette's: from its look prototype's geo.js; x across, y up a face, z out of it, mm) ─────────── */
+
+  /** A rounded rectangle's contour, counter-clockwise, [x, y, nx, ny]; bx adds points along its bottom edge (left to right). */
+  function cRR(cx, cy, w, h, r, seg = 8, bx = []) {
+    const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2, P = [];
+    const arc = (ax, ay, a0) => { for (let i = 0; i <= seg; i++) { const a = a0 + i / seg * Math.PI / 2, c = Math.cos(a), s = Math.sin(a); P.push([ax + r * c, ay + r * s, c, s]); } };
+    for (const x of bx) P.push([x, y0, 0, -1]);
+    arc(x1 - r, y0 + r, -Math.PI / 2); arc(x1 - r, y1 - r, 0); arc(x0 + r, y1 - r, Math.PI / 2); arc(x0 + r, y0 + r, Math.PI);
+    return P;
+  }
+  /** A circle's contour, counter-clockwise. */
+  function cCirc(cx, cy, r, n = 48) { const P = []; for (let i = 0; i < n; i++) { const a = i / n * TAU, c = Math.cos(a), s = Math.sin(a); P.push([cx + r * c, cy + r * s, c, s]); } return P; }
+  /** A convex polygon (counter-clockwise corners) with its corners rounded. */
+  function cPoly(V, r, seg = 6) {
+    const P = [], n = V.length;
+    for (let i = 0; i < n; i++) {
+      const a = V[(i + n - 1) % n], b = V[i], c = V[(i + 1) % n];
+      let ux = a[0] - b[0], uy = a[1] - b[1], vx = c[0] - b[0], vy = c[1] - b[1];
+      const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy); ux /= lu; uy /= lu; vx /= lv; vy /= lv;
+      const ang = Math.acos(Math.max(-1, Math.min(1, ux * vx + uy * vy)));
+      const t = r / Math.tan(ang / 2), bxn = ux + vx, byn = uy + vy, bl = Math.hypot(bxn, byn), dc = r / Math.sin(ang / 2);
+      const Cx = b[0] + bxn / bl * dc, Cy = b[1] + byn / bl * dc;
+      const T1 = [b[0] + ux * t, b[1] + uy * t], T2 = [b[0] + vx * t, b[1] + vy * t];
+      const a1 = Math.atan2(T1[1] - Cy, T1[0] - Cx), a2 = Math.atan2(T2[1] - Cy, T2[0] - Cx);
+      let d = a2 - a1; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU;
+      for (let k = 0; k <= seg; k++) { const aa = a1 + d * k / seg, cc = Math.cos(aa), ss = Math.sin(aa); P.push([Cx + r * cc, Cy + r * ss, cc, ss]); }
+    }
+    return P;
+  }
+  /** A contour pushed into its material by d (hole: the material is outside it). */
+  const cRow = (P, d, hole) => { const s = hole ? -1 : 1; return P.map(([x, y, nx, ny]) => [x - d * nx * s, y - d * ny * s]); };
+  /** A quarter round at z1 (top: going down to it; else up from it), [z, d] rows ascending in z. */
+  function fil(z1, r, n = 5, top = true) {
+    const o = [];
+    for (let i = 0; i <= n; i++) { const t = i / n * Math.PI / 2; o.push([top ? z1 - r + r * Math.sin(t) : z1 + r - r * Math.sin(t), r * (1 - Math.cos(t))]); }
+    return top ? o : o.reverse();
+  }
+  function geoOf(pos, nor, uv, col) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col || new Array(pos.length).fill(1), 3));
+    return g;
+  }
+  /**
+   * A wall swept along a contour P through the profile [[z, d]] (ascending in z; d pushes into the material). o.hole: it faces
+   * into the hole; o.skip(i, k): leave that quad open; o.ao(k, z): a shade per row (vertex colour).
+   */
+  function wall(P, prof, o = {}) {
+    const s = o.hole ? -1 : 1, N = P.length, Kn = prof.length;
+    const pn = prof.map((p, k) => { const a = prof[Math.max(0, k - 1)], b = prof[Math.min(Kn - 1, k + 1)], dz = b[0] - a[0], dd = b[1] - a[1], l = Math.hypot(dz, dd) || 1; return [dz / l, dd / l]; });
+    const pos = [], nor = [], col = [], uv = [];
+    const Vx = (i, k) => {
+      const [x, y, nx, ny] = P[i % N], fx = nx * s, fy = ny * s, [z, d] = prof[k], [h, v] = pn[k], c = o.ao ? o.ao(k, z, x, y) : 1;
+      return { p: [x - d * fx, y - d * fy, z], n: [h * fx, h * fy, v], c, uv: [i / N, k / (Kn - 1)] };
+    };
+    const push = (...vs) => { for (const q of vs) { pos.push(...q.p); nor.push(...q.n); col.push(q.c, q.c, q.c); uv.push(...q.uv); } };
+    for (let i = 0; i < N; i++) for (let k = 0; k < Kn - 1; k++) {
+      if (o.skip && o.skip(i, k)) continue;
+      const a = Vx(i, k), b = Vx(i + 1, k), c = Vx(i + 1, k + 1), d = Vx(i, k + 1);
+      const e1 = [b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]], e2 = [c.p[0] - a.p[0], c.p[1] - a.p[1], c.p[2] - a.p[2]];
+      let cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+      if (Math.abs(cx) + Math.abs(cy) + Math.abs(cz) < 1e-12) { const e3 = [d.p[0] - a.p[0], d.p[1] - a.p[1], d.p[2] - a.p[2]]; cx = e2[1] * e3[2] - e2[2] * e3[1]; cy = e2[2] * e3[0] - e2[0] * e3[2]; cz = e2[0] * e3[1] - e2[1] * e3[0]; }
+      const m = [a.n[0] + b.n[0] + c.n[0] + d.n[0], a.n[1] + b.n[1] + c.n[1] + d.n[1], a.n[2] + b.n[2] + c.n[2] + d.n[2]];
+      if (cx * m[0] + cy * m[1] + cz * m[2] >= 0) push(a, b, c, a, c, d); else push(a, c, b, a, d, c);
+    }
+    return geoOf(pos, nor, uv, col);
+  }
+  /** Turn a non-indexed geometry's faces over. */
+  function flipFaces(g) {
+    for (const k of Object.keys(g.attributes)) {
+      const a = g.attributes[k], s = a.itemSize, arr = a.array;
+      for (let t = 0; t < a.count; t += 3) for (let j = 0; j < s; j++) { const x = arr[(t + 1) * s + j]; arr[(t + 1) * s + j] = arr[(t + 2) * s + j]; arr[(t + 2) * s + j] = x; }
+    }
+    const nn = g.attributes.normal.array; for (let i = 0; i < nn.length; i++) nn[i] = -nn[i];
+    return g;
+  }
+  /** A flat cap at z facing +z (down: −z) over a contour with holes; shade c. */
+  function cap(outer, holes, z, c = 1, down = false) {
+    const sh = new THREE.Shape(outer.map(p => new THREE.Vector2(p[0], p[1])));
+    for (const h of holes) sh.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
+    const g = new THREE.ShapeGeometry(sh).toNonIndexed(); g.translate(0, 0, z);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(c), 3));
+    if (down) flipFaces(g);
+    return g;
+  }
+  /** uv over a box in x, y (v0, vh: a band of the picture, an atlas's half). */
+  function planarXY(g, x0, y0, w, h, v0 = 0, vh = 1) {
+    const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uv[i * 2] = (p.getX(i) - x0) / w; uv[i * 2 + 1] = v0 + (p.getY(i) - y0) / h * vh; }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return g;
+  }
+  /** Geometries of one material in one draw, with a vertex colour (white where a part has none). */
+  function mergeC(list) {
+    const gs = list.map(g => g.index ? g.toNonIndexed() : g);
+    for (const g of gs) if (!g.attributes.color) g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(1), 3));
+    const out = new THREE.BufferGeometry();
+    for (const k of ['position', 'normal', 'uv', 'color']) {
+      const size = gs[0].attributes[k].itemSize, n = gs.reduce((s, g) => s + g.attributes[k].count, 0), arr = new Float32Array(n * size);
+      let o = 0; for (const g of gs) { arr.set(g.attributes[k].array, o); o += g.attributes[k].array.length; }
+      out.setAttribute(k, new THREE.BufferAttribute(arr, size));
+    }
+    return out;
+  }
+  /** A turned part about the z axis: a profile [[r, h]] (h up), uv planar over radius R. */
+  function latheZ(prof, seg, R) {
+    const pos = [], nor = [], uv = [], col = [], P = prof.length;
+    const pn = prof.map((p, i) => { const a = prof[Math.max(0, i - 1)], b = prof[Math.min(P - 1, i + 1)], dr = b[0] - a[0], dh = b[1] - a[1], l = Math.hypot(dr, dh) || 1; return [dh / l, -dr / l]; });
+    const Vx = (i, j) => { const f = j / seg * TAU, c = Math.cos(f), s = Math.sin(f), [r, h] = prof[i], [nr, nh] = pn[i]; return { p: [r * c, r * s, h], n: [nr * c, nr * s, nh], uv: [0.5 + r * c / (2 * R), 0.5 + r * s / (2 * R)] }; };
+    const push = (...vs) => { for (const q of vs) { pos.push(...q.p); nor.push(...q.n); uv.push(...q.uv); col.push(1, 1, 1); } };
+    for (let i = 0; i < P - 1; i++) for (let j = 0; j < seg; j++) { const a = Vx(i, j), b = Vx(i, j + 1), c = Vx(i + 1, j + 1), d = Vx(i + 1, j); push(a, d, c, a, c, b); }
+    return geoOf(pos, nor, uv, col);
+  }
+  /**
+   * The camera for a picture worked out elsewhere (tape.js frame(): a pinhole straight in front of the target, el degrees
+   * above it, d away, the picture shifted off px down): the same numbers, so the 3D lands where the page's table says.
+   */
+  function fitCam(cam, f, cw, ch, target) {
+    const el = f.el * Math.PI / 180;
+    cam.fov = f.fov; cam.aspect = cw / ch;
+    cam.position.set(target.x, target.y + f.d * Math.sin(el), target.z + f.d * Math.cos(el)); cam.up.set(0, 1, 0); cam.lookAt(target);
+    cam.setViewOffset(cw, ch, 0, f.off, cw, ch);
+    cam.near = Math.max(1, f.d * 0.25); cam.far = f.d * 6;
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    return cam;
+  }
+
   /* ───────────────────────────── pictures ───────────────────────────── */
 
   const canvas2d = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
@@ -170,6 +298,9 @@ export function kit(THREE) {
     plane(1.0, 0.6, lit(0xfff0e0, 2.0), 0.9, 2.38, 1.3, Math.PI / 2);        // a second, small panel behind
     plane(1.4, 0.8, lit(0xf2f0ec, 1.3), 1.25, 1.5, 1.6, Math.PI / 2);        // the far side's light
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), lit(0xffe6c8, 40)); bulb.position.set(-1.7, 1.45, -1.3); s.add(bulb);
+    // a machine's own lights in the room, facing it: [w, h, colour, brightness, x, y, z, its turn in its plane] (the cassette's
+    // narrow tall strip just off the mirror angle: one crisp band across its window, a soft sheen on its plastic)
+    for (const [w, h, c, k, x, y, z, rz] of o.panels || []) { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lit(c, k)); p.position.set(x, y, z); p.lookAt(0, 0, 0); p.rotateZ(rz || 0); s.add(p); }
     let over = null;
     if (o.over) {
       // a warm ceiling over the machine (lit by the room's lamps: brightest toward the lamp, up and to the left), and the edge
@@ -256,5 +387,6 @@ export function kit(THREE) {
     o.scenes.length = 0; o.textures.length = 0; o.observers.length = 0; o.R = null; o.env = null;
   }
 
-  return { TAU, ring, rrect, lift, slab, planar, at, merge, canvas2d, seeded, tex, polar, FONT, plateFace, spot, room, softNeutral, bgM, downM, overM, fsQuad, release };
+  return { TAU, ring, rrect, lift, slab, planar, at, merge, canvas2d, seeded, tex, polar, FONT, plateFace, spot, room, softNeutral, bgM, downM, overM, fsQuad, release,
+    cRR, cCirc, cPoly, cRow, fil, geoOf, wall, flipFaces, cap, planarXY, mergeC, latheZ, fitCam };
 }
