@@ -28,6 +28,7 @@ final class BrowserSafetyRegression {
         banks();
         workFences();
         stopMessage();
+        charts();
         phone();
         System.out.println("Browser safety regression checks passed: " + checked);
     }
@@ -202,6 +203,26 @@ final class BrowserSafetyRegression {
         WorkFence old = WorkFence.read(untiered.toString());
         check(old.reserve("upload-1", Set.of()).step() == WorkFence.Step.RESERVE && old.rows().isEmpty(), "an untiered old record is released");
         try { WorkFence.read("{broken"); check(false, "unreadable fails closed"); } catch (Exception unreadable) { checked++; }
+    }
+
+    /**
+     * A chart (준: "트레이딩뷰 조작실패"): look changes nothing and always runs; a chart site's own rows (plain <div>s the bridge
+     * now lists) and a point on its canvas run for the user's "자유롭게 설정해서", and the same guards hold for them: a row
+     * named for a purchase and anything on a bank's or an exchange's site never run.
+     */
+    private static void charts() {
+        JSONObject look = new JSONObject().put("action", "look");
+        check(BrowserDecisionEvidence.tier(look, null, "차트 분석해줘") == AutomationGate.Tier.OBSERVATION, "look is an observation, as read is");
+        check(BrowserDecisionEvidence.verdict(look, page("https://kr.tradingview.com/chart/"), "이 차트 설명만 해줘").allowed(), "a look runs for a read-only request too");
+        String words = "너 스스로 자유롭게 설정해서 분석";
+        JSONObject row = new JSONObject().put("ref", "1:0").put("tag", "div").put("role", "").put("label", "Bollinger Bands").put("in_dialog", true);
+        check(BrowserDecisionEvidence.verdict(CLICK, page("https://kr.tradingview.com/chart/", row), words).allowed(), "a chart site's indicator row is pressed for the user's request");
+        JSONObject chart = new JSONObject().put("ref", "1:0").put("tag", "canvas").put("role", "").put("label", "BINANCE:SOXLUSDT.P, 4 시간 에 대한 차트").put("drawing", true);
+        JSONObject point = new JSONObject(CLICK.toString()).put("x", 640).put("y", 410);
+        check(BrowserDecisionEvidence.verdict(point, page("https://kr.tradingview.com/chart/", chart), words).allowed(), "a point on the chart (a trend line's end) is pressed");
+        JSONObject buy = new JSONObject().put("ref", "1:0").put("tag", "div").put("role", "").put("label", "구매하기 1,250,000원");
+        check(!BrowserDecisionEvidence.verdict(CLICK, page("https://shop.example.com/products/17", buy), "아이폰 17 사 줘").allowed(), "a page-made row named for a purchase still never runs");
+        check(!BrowserDecisionEvidence.verdict(point, page("https://www.upbit.com/exchange", chart), "차트에 선 그어줘").allowed(), "a point on an exchange's chart never runs");
     }
 
     private static void stopMessage() {

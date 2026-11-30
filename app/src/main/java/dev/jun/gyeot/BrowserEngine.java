@@ -212,6 +212,8 @@ final class BrowserEngine {
         String downloadLabel = "";
         // The label of the element the last click pressed: a file its script sends has no link address to name it by.
         String clickLabel = "";
+        // The picture the last look took of this tab (BrowserLook): its page, and its size, for the point clicks read from it.
+        String lookDocument = ""; int lookWidth, lookHeight;
     }
     final Handler main = new Handler(Looper.getMainLooper());
     final List<Tab> tabs = new ArrayList<>();
@@ -534,6 +536,8 @@ final class BrowserEngine {
         boolean sent, mutation, dispatched, observingNavigation, rereadRejected, preparingMutation, mutationSaved, settlingMutation;
         boolean reloadedForRead; // a read found no page to read (a black screen) and loaded the page again once
         String dispatchId = "", readReceiptId = "", dispatchDocument = "";
+        // Why the page refused the step before the fresh read that answers it (a point over another control, a changed element).
+        String rejectedWhy = "";
         boolean actionAcknowledged;
         boolean navigationProposalAccepted, recoveryChecked;
         boolean pdfAnswered; // pdfOpened answers it; the readiness loop stops
@@ -938,7 +942,7 @@ final class BrowserEngine {
         main.post(this::askHeld); // A site's question that waited for this tab comes up now.
     }
     void detach() {
-        visible = false; viewEpoch++; observer = null; prompts = null; externalAppLink = null; appLink = null;
+        visible = false; viewEpoch++; observer = null; prompts = null; externalAppLink = null; appLink = null; screenPixels = null;
         for (Tab tab : tabs) tab.session.setPromptDelegate(backgroundPrompts);
         // GeckoView releases its display; the session and extension keep working in the foreground service.
         main.post(() -> {
@@ -1728,11 +1732,11 @@ final class BrowserEngine {
                             if (!p.uploadToken.isEmpty() && value.optBoolean("ok") && !value.optString("attached").isEmpty()) { p.tab.upload = null; p.nativeTap = false; }
                             if (p.nativeTap && value.optJSONObject("tap") != null) { JSONObject at = value.optJSONObject("tap"); p.nativeTap = false; BrowserTouch.tap(p.tab.session, at.optDouble("x", -1), at.optDouble("y", -1)); }
                             if (value.optBoolean("stale_observation") && !p.rereadRejected) {
-                                p.rereadRejected = true; p.sends++;
+                                p.rereadRejected = true; p.sends++; p.rejectedWhy = value.optString("error");
                                 record(p.generation,"바뀐 페이지의 요소를 다시 확인하는 중");
                                 sendWhenReady(p, obj("action", "read"), p.deadline); return;
                             }
-                            if (p.rereadRejected) put(value, "previous_action_rejected", true);
+                            if (p.rereadRejected) { put(value, "previous_action_rejected", true); if (!p.rejectedWhy.isEmpty()) put(value, "rejected_because", p.rejectedWhy); }
                             if (p.fileStarted != null) fileInto(value, p.fileStarted);
                             if (value.optBoolean("requires_user")) setTaskStatus(p.generation,BrowserTools.observationError(value));
                             put(value, "tab", tab.id); put(value, "desktop", tab.desktop); put(value, "zoom", tab.zoomPercent); finish(p,value); changed();
@@ -1823,6 +1827,7 @@ final class BrowserEngine {
         if (l.paused) { callback.accept(obj("ok", false, "requires_user", true, "error", "직접 조작 모드예요. 브라우저에서 AI 계속을 누르거나 새 지시를 입력해 주세요.")); return; }
         if (l.pending != null) { callback.accept(error("이전 브라우저 동작이 끝난 뒤 다시 요청해 주세요.")); return; }
         if (action.equals("tabs")) { callback.accept(tabList(l)); return; }
+        if (action.equals(dev.jun.gyeot.core.BrowserLook.ACTION)) { look(lease, routine, args, callback); return; }
         if (action.equals("open_tab")) { openTab(l, lease, routine, args, callback); return; }
         // Several tabs per task (준: "쓸데 없는 제한이 너무 많아"): a step goes to the tab it names, else to the tab the task is on.
         Tab tab = live(l.tabs.focus()) ? l.tabs.focus() : l.owner;
@@ -1883,6 +1888,20 @@ final class BrowserEngine {
         }
         if (action.equals("attach")) { callback.accept(stageUpload(tab, lease, args.optString("file"))); return; }
         if (action.equals("click")) tab.clickLabel = elementLabel(tab, args.optString("ref"));
+        // A point on a drawing is read from the last look's picture of this page: its size turns it into the page's pixels.
+        if (action.equals("click") && args.has("x")) {
+            if (tab.lookWidth <= 0 || !tab.lookDocument.equals(args.optString("document"))) {
+                // Nothing is pressed; the planner gets the page again and why, and goes on (an error here would end its task).
+                execute(obj("action", "read", "tab", tab.id), lease, false, value -> {
+                    put(value, "action_executed", false); put(value, "previous_action_rejected", true);
+                    put(value, "rejected_because", "x and y are pixels of a look picture of this page, and there is none since it changed or scrolled. Use look first, then click with x and y read from that picture.");
+                    callback.accept(value);
+                });
+                return;
+            }
+            put(args, "picture_width", tab.lookWidth); put(args, "picture_height", tab.lookHeight);
+        }
+        if (action.equals("scroll")) tab.lookDocument = "";
         // Control+v pastes what this task copied (its own clipboard), never the phone's.
         if (action.equals("press") && args.optString("text").matches("(?:Control|Meta)\\+v")) put(args, "paste", l.clipboard);
         Pending p = new Pending(); p.id = Long.toString(++sequence); p.tab = tab; p.generation = lease; p.callback = callback; p.action = action; p.readReceiptId = tab.task.pendingMutation().optString("id");
@@ -1923,6 +1942,77 @@ final class BrowserEngine {
         changed(); sendWhenReady(p, args, p.deadline);
     }
     private boolean isPending(Pending p){Lane l=lane(p.generation);return l!=null&&l.pending==p;}
+    /**
+     * Where the browser screen draws a tab it shows (BrowserActivity's GeckoView, or the one beside it in 화면 분할), for look;
+     * null, or a null answer, when no screen shows it. A tab out of sight draws on its own surface (tab.display).
+     */
+    java.util.function.Function<Tab, GeckoResult<android.graphics.Bitmap>> screenPixels;
+    private static final java.util.concurrent.ExecutorService LOOK_IO = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-browser-look"); t.setDaemon(true); return t; });
+    /**
+     * look (BrowserLook): the page read as read does, then the tab as it is drawn now, as a picture the planner's next request
+     * carries: a chart's candles and lines are drawn on a canvas no text holds (준: "트레이딩뷰 조작실패"). The picture is a
+     * JPEG at most BrowserLook.LONG_SIDE on its long side, encoded off the main thread; a look that cannot take one still gives
+     * the read, saying why (look_failed). What the read keeps from the AI is painted over first (the read's masks, placed by
+     * BrowserLook.cover): the login, code and captcha boxes, card and account fields, payment and sign-in windows. A picture
+     * whose covers cannot be placed for sure is not sent.
+     */
+    private void look(long lease, boolean routine, JSONObject args, Consumer<JSONObject> callback) {
+        JSONObject read = copy(args); put(read, "action", "read"); put(read, "masks", true);
+        execute(read, lease, routine, value -> {
+            // Where the picture is painted over: the engine's own, never in what the planner reads.
+            // The app's own PDF view has no page form to cover.
+            JSONObject masks = value.optBoolean("pdf") ? obj("width", 1, "height", 1, "boxes", arr()) : value.optJSONObject("masks"); value.remove("masks");
+            Tab tab = tab(value.optString("tab"));
+            if (!value.optBoolean("ok") || value.optBoolean("requires_user") || value.optString("document").isBlank() || tab == null || !live(tab)) { callback.accept(value); return; }
+            if (masks == null) { put(value, "look_failed", "페이지에서 가릴 칸(로그인·인증·카드 입력)을 확인하지 못해 그림을 찍지 않았어요. 다시 look 하거나 글과 요소로 이어 가세요."); callback.accept(value); return; }
+            GeckoResult<android.graphics.Bitmap> shot = null;
+            try {
+                if (tab.display != null) shot = tab.display.capturePixels();
+                else if (screenPixels != null) shot = screenPixels.apply(tab);
+            } catch (RuntimeException unavailable) { shot = null; }
+            if (shot == null) { put(value, "look_failed", "이 탭이 지금 그려지고 있지 않아 그림을 찍지 못했어요. 글과 요소로 이어 가세요."); callback.accept(value); return; }
+            String document = value.optString("document");
+            shot.accept(bitmap -> {
+                if (bitmap == null) { put(value, "look_failed", "탭의 그림을 받지 못했어요."); callback.accept(value); return; }
+                LOOK_IO.execute(() -> {
+                    String data = "", why = "탭의 그림을 만들지 못했어요."; int[] size = dev.jun.gyeot.core.BrowserLook.size(bitmap.getWidth(), bitmap.getHeight()); int covered = 0;
+                    android.graphics.Bitmap scaled = null, sent = null;
+                    try {
+                        int[][] boxes = dev.jun.gyeot.core.BrowserLook.cover(masks, size[0], size[1]);
+                        if (boxes == null) why = "그림이 화면과 모양이 달라 가릴 칸(로그인·인증·카드 입력)의 자리를 맞출 수 없어 보내지 않았어요. 글과 요소로 이어 가세요.";
+                        else {
+                            scaled = size[0] == bitmap.getWidth() && size[1] == bitmap.getHeight() ? bitmap : android.graphics.Bitmap.createScaledBitmap(bitmap, size[0], size[1], true);
+                            sent = boxes.length == 0 || scaled.isMutable() ? scaled : scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true);
+                            if (sent != null && boxes.length > 0) {
+                                android.graphics.Canvas canvas = new android.graphics.Canvas(sent);
+                                android.graphics.Paint grey = new android.graphics.Paint(); grey.setColor(0xFF6B6F76); grey.setStyle(android.graphics.Paint.Style.FILL);
+                                for (int[] box : boxes) canvas.drawRect(box[0], box[1], box[2], box[3], grey);
+                                covered = boxes.length;
+                            }
+                            if (sent != null) {
+                                java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
+                                sent.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, jpeg);
+                                data = android.util.Base64.encodeToString(jpeg.toByteArray(), android.util.Base64.NO_WRAP);
+                            }
+                        }
+                    } catch (RuntimeException | OutOfMemoryError failed) { data = ""; }
+                    finally {
+                        if (sent != null && sent != scaled && sent != bitmap) sent.recycle();
+                        if (scaled != null && scaled != bitmap) scaled.recycle();
+                        bitmap.recycle();
+                    }
+                    String picture = data, failed = why; int hidden = covered;
+                    main.post(() -> {
+                        if (picture.isEmpty()) { put(value, "look_failed", failed); callback.accept(value); return; }
+                        if (live(tab)) { tab.lookDocument = document; tab.lookWidth = size[0]; tab.lookHeight = size[1]; }
+                        put(value, "picture_data", picture); put(value, "picture_mime", "image/jpeg"); put(value, "picture_width", size[0]); put(value, "picture_height", size[1]);
+                        if (hidden > 0) put(value, "picture_covered", hidden);
+                        callback.accept(value);
+                    });
+                });
+            }, failure -> { put(value, "look_failed", "탭의 그림을 찍지 못했어요" + (failure == null || failure.getMessage() == null ? "." : ": " + failure.getMessage())); callback.accept(value); });
+        });
+    }
     /**
      * open_tab: the address opens in a new tab beside the user's (the screen stays on the tab they look at), the task works
      * there next and may close it; a secret tab's task opens a secret tab. A file's address is kept without a tab (keepsFile).
