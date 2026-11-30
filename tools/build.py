@@ -549,6 +549,15 @@ if __name__ == '__main__':
     habits.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', habits, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/HabitsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (habits, jars[-1]))), 'dev.jun.gyeot.core.HabitsRegression'])
+    # 오늘의 제안 (core/Proactive): a day already over never comes back (the 모임 two weeks gone, dated or not, 다음 주 토요일
+    # said back then, named by one word), a date's year from when it was said (a plan saved months ahead still ahead, a memory's
+    # date from when it came in), one date read alike in the chat, a card and the note (which keeps the year), a time today gone
+    # ends its card, the note's distances never pile up or stay, what was put away or taken stays gone, and a weekly 모임, the
+    # next one, a booked trip or another 모임 in the same place stays on.
+    suggestions = BUILD / 'suggestion-checks'
+    suggestions.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', suggestions, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/SuggestionsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (suggestions, jars[-1]))), 'dev.jun.gyeot.core.SuggestionsRegression'])
     # 두뇌 배분 (core/BrainRoutes, Fallback, LocalAnswers, Prices): who answers, who takes over once, what is answered on the phone, what it costs.
     brains = BUILD / 'brain-checks'
     brains.mkdir(parents=True, exist_ok=True)

@@ -75,6 +75,7 @@ public final class Memory {
         if (vague(clean)) throw new IllegalArgumentException("‘무엇을 기억할지’가 아니라 기억할 내용 자체를 적어 주세요. 폰 사용법이면 phone_learn으로 실제 단계를 남겨요.");
         JSONObject kept = match(list, type, clean, place);
         if (kept != null) {
+            told(kept, clean, now);
             put(kept, "text", clean); put(kept, "updatedAt", now); put(kept, "usedAt", now);
             if (!place.isEmpty()) put(kept, "app", place);
             return kept;
@@ -104,9 +105,30 @@ public final class Memory {
             if (note == null || !note.optString("id").equals(id)) continue;
             String clean = clean(text, note.optString("kind"));
             if (clean.isEmpty() || sensitive(clean)) return false;
+            told(note, clean, now);
             put(note, "text", clean); put(note, "updatedAt", now); return true;
         }
         return false;
+    }
+    /**
+     * When the note's 내일, 다음 주 토요일 … and its dates were said, which they count from: when it was written, or the last
+     * change that brought a new one in (Proactive.newlyTold). Not updatedAt: an update that added 회비 3만 원 to "다음 주 토요일
+     * 진주 통치모임" two weeks on moved the 모임 into the next week (준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐"); nor
+     * createdAt alone: 12월 5일 added in November to "회사 송년회 준비 담당은 나" written in May was read from May, as last
+     * December's. A note changed before this was kept counts its 다음 주 … from when it was written, and a date from its last
+     * change (where it may have come in).
+     */
+    public static long toldAt(JSONObject note) {
+        if (note == null) return 0;
+        if (note.has("toldAt")) return note.optLong("toldAt");
+        long created = note.optLong("createdAt");
+        if (created > 0 && Proactive.relative(note.optString("text"))) return created;
+        return Math.max(created, note.optLong("updatedAt"));
+    }
+    private static void told(JSONObject note, String text, long now) {
+        // A note kept before toldAt was: pinned first, so this change's updatedAt does not become when its dates were said.
+        if (!note.has("toldAt")) put(note, "toldAt", toldAt(note));
+        if (Proactive.newlyTold(note.optString("text"), text)) put(note, "toldAt", now);
     }
     /**
      * Keeps a phone recipe: rewrites the recipe with replaceId when there is one (so a recipe gets better instead of
