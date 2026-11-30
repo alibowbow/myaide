@@ -173,7 +173,7 @@ final class Briefing {
         // Nothing already done in the app (a finished work room, an answered request), however the model got there.
         JSONArray works = store.works(); List<String> done = finished(works, chat);
         List<Proactive.Said> said = material(store, works, rows, schedule, notices, yesterday, now, zone);
-        List<Card> cards = new ArrayList<>(); JSONArray reacted = feedback(store); for (Card card : made) if (!Proactive.putAway(reacted, card, now) && !Proactive.stale(card, now, zone, said) && !finishedWork(works, card) && !Proactive.done(card, done)) cards.add(card);
+        List<Card> cards = new ArrayList<>(); JSONArray reacted = feedback(store); for (Card card : made) if (!Proactive.putAway(reacted, card, now, zone) && !Proactive.stale(card, now, zone, said) && !finishedWork(works, card) && !Proactive.done(card, done)) cards.add(card);
         JSONArray saved = new JSONArray(); for (Card card : cards) saved.put(card.json());
         store.settings.edit().putString("briefCards", saved.toString()).putString("briefDay", Proactive.day(now, zone)).apply(); store.changed();
         if (tell) tell(context, cards);
@@ -194,7 +194,7 @@ final class Briefing {
             JSONArray reacted = feedback(store); long now = System.currentTimeMillis();
             // A card put away (✕) stays away, also when a later list (or one being made while it was put away) brings it back.
             JSONArray works = store.works(); List<String> done = finished(works, null);
-            for (int i = 0; i < saved.length(); i++) { Card card = Card.of(saved.optJSONObject(i)); if (card != null && !card.title().isEmpty() && !Proactive.putAway(reacted, card, now) && !Proactive.stale(card, now, ZoneId.systemDefault()) && !finishedWork(works, card) && !Proactive.done(card, done)) out.add(card); }
+            for (int i = 0; i < saved.length(); i++) { Card card = Card.of(saved.optJSONObject(i)); if (card != null && !card.title().isEmpty() && !Proactive.putAway(reacted, card, now, ZoneId.systemDefault()) && !Proactive.stale(card, now, ZoneId.systemDefault()) && !finishedWork(works, card) && !Proactive.done(card, done)) out.add(card); }
         } catch (Exception broken) { /* None. */ }
         return out;
     }
@@ -363,7 +363,8 @@ final class Briefing {
     static String chat(List<JSONObject> rows, long now, ZoneId zone) {
         List<String> lines = new ArrayList<>();
         for (JSONObject row : rows) {
-            String text = row.optString("text").strip().replaceAll("\\s+", " "), when = Proactive.ago(row.optLong("created"), now, zone);
+            // 내일, 다음 주 토요일 … with the day they meant (Proactive.resolved).
+            String text = Proactive.resolved(row.optString("text").strip().replaceAll("\\s+", " "), row.optLong("created"), now, zone), when = Proactive.ago(row.optLong("created"), now, zone);
             lines.add((when.isEmpty() ? "" : "[" + when + "] ") + ("user".equals(row.optString("role")) ? "나: " : "답: ") + (text.length() > 400 ? text.substring(0, 400) + "…" : text));
         }
         return String.join("\n", lines);
@@ -412,12 +413,13 @@ final class Briefing {
         List<String> out = new ArrayList<>();
         for (JSONObject thread : threads) {
             if (out.size() >= most) break;
-            String last = "";
+            String last = ""; long lastAt = 0;
             JSONArray messages = thread.optJSONArray("messages");
             for (int k = messages == null ? -1 : messages.length() - 1; k >= 0; k--) {
                 JSONObject message = messages.optJSONObject(k);
-                if (message != null && "user".equals(message.optString("role")) && !message.optString("text").isBlank()) { last = message.optString("text").strip(); break; }
+                if (message != null && "user".equals(message.optString("role")) && !message.optString("text").isBlank()) { last = message.optString("text").strip(); lastAt = message.optLong("at", thread.optLong("updatedAt")); break; }
             }
+            last = Proactive.resolved(last, lastAt, System.currentTimeMillis(), ZoneId.systemDefault());
             if (last.length() > 160) last = last.substring(0, 160) + "…";
             // When it was last touched, so "untouched for many days" can be seen, and 다음 주 in its request counts from then.
             String when = Proactive.ago(Math.max(thread.optLong("updatedAt"), thread.optLong("createdAt")), System.currentTimeMillis(), ZoneId.systemDefault());
@@ -464,13 +466,13 @@ final class Briefing {
         List<String> out = new ArrayList<>(); JSONArray sessions = store.allSessions(); long now = System.currentTimeMillis(); ZoneId zone = ZoneId.systemDefault();
         for (int i = sessions.length() - 1; i >= 0 && out.size() < 8; i--) {
             JSONObject session = sessions.optJSONObject(i); if (session == null || session.optString("title").isBlank()) continue;
-            String when = Proactive.ago(session.optLong("startedAt"), now, zone);
-            out.add((when.isEmpty() ? "" : "[" + when + "] ") + "음성: " + session.optString("title") + (session.optString("summary").isBlank() ? "" : " — " + session.optString("summary")));
+            String when = Proactive.ago(session.optLong("startedAt"), now, zone), summary = Proactive.resolved(session.optString("summary"), session.optLong("startedAt"), now, zone);
+            out.add((when.isEmpty() ? "" : "[" + when + "] ") + "음성: " + session.optString("title") + (summary.isBlank() ? "" : " — " + summary));
         }
         JSONArray recordings = store.recordings();
         for (int i = recordings.length() - 1, n = 0; i >= 0 && n < 5; i--) {
             JSONObject recording = recordings.optJSONObject(i); if (recording == null) continue;
-            String summary = recording.optString("summary").strip().replaceAll("\\s+", " "), when = Proactive.ago(recording.optLong("createdAt"), now, zone);
+            String summary = Proactive.resolved(recording.optString("summary").strip().replaceAll("\\s+", " "), recording.optLong("createdAt"), now, zone), when = Proactive.ago(recording.optLong("createdAt"), now, zone);
             out.add((when.isEmpty() ? "" : "[" + when + "] ") + "녹음: " + recording.optString("title") + (summary.isEmpty() ? "" : " — " + (summary.length() > 200 ? summary.substring(0, 200) + "…" : summary))); n++;
         }
         return out;

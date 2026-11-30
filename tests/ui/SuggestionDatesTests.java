@@ -81,6 +81,27 @@ public class SuggestionDatesTests {
         assertFalse(Proactive.stale(new Card("주말엔 보통 뭐 하세요?", "", "", ""), NOW, ZONE, note()));
     }
 
+    /**
+     * On the phone: the 모임 card put away ten days ago stays off today's list, in other words too, behind 45 put away since
+     * (only the newest 30 reactions were kept, so it came back); a card taken leaves the list, and the 30 days are kept.
+     */
+    @Test public void putAwayStaysOffTodaysList() throws Exception {
+        AppStore store = ((GyeotApp) org.robolectric.RuntimeEnvironment.getApplication()).store();
+        long now = System.currentTimeMillis(), day = 86_400_000L;
+        JSONArray feedback = Proactive.react(new JSONArray(), card("진주 통치모임 정산", "모임 비용 정산을 어떻게 할지 정해 볼까요?", "통치모임 정산 도와줘"), false, now - 10 * day);
+        for (int i = 0; i < 45; i++) feedback = Proactive.react(feedback, card("다른 제안 " + i, "", "해 줘"), false, now - 9 * day + i * 3_600_000L);
+        JSONArray today = new JSONArray().put(card("통치모임 정산 어떻게 할까요?", "진주 모임 회비를 나눠요", "회비 나눠 줘").json())
+            .put(card("임플란트 교과서 이어서 작성", "교과서 HTML을 이어 써요", "임플란트 교과서 이어서 써 줘").json());
+        store.settings.edit().putBoolean("proactive", true).putString("briefDay", Proactive.day(now, ZoneId.systemDefault()))
+            .putString("briefCards", today.toString()).putString("briefFeedback", feedback.toString()).commit();
+        List<Card> shown = Briefing.cards(store);
+        assertEquals(shown.toString(), 1, shown.size());
+        assertEquals("임플란트 교과서 이어서 작성", shown.get(0).title());
+        Briefing.react(store, shown.get(0), true);
+        assertTrue(Briefing.cards(store).isEmpty());
+        assertEquals("every reaction of the 30 days", 47, new JSONArray(store.settings.getString("briefFeedback", "[]")).length());
+    }
+
     /** What the model reads: every date with how far it is from now, chat lines with when they were said, the header as it was. */
     @Test public void materialShowsHowFarEachDateIs() throws Exception {
         assertEquals("진주 통치모임(11/14~15(15일 전)) 준비, 12월 5일(5일 뒤) 송년회, 11-30(오늘)", Proactive.dated("진주 통치모임(11/14~15) 준비, 12월 5일 송년회, 11-30", NOW, ZONE));
@@ -91,14 +112,18 @@ public class SuggestionDatesTests {
         assertTrue(input, input.contains("진주 통치모임(11/14~15(15일 전))"));
         String profile = Proactive.profileInput(NOW, ZONE, NOTE, false, "", List.of(), "", List.of(), List.of());
         assertTrue(profile, profile.contains("진주 통치모임(11/14~15(15일 전))"));
-        assertEquals("[16일 전] 다음 주 토요일 진주 모임", Proactive.remembered("다음 주 토요일 진주 모임", at(2026, 11, 14), NOW, ZONE));
+        assertEquals("[16일 전] 다음 주 토요일(11/21) 진주 모임", Proactive.remembered("다음 주 토요일 진주 모임", at(2026, 11, 14), NOW, ZONE));
         assertEquals("a fact without a plan word as it is", "임플란트 교과서를 쓰고 있다", Proactive.remembered("임플란트 교과서를 쓰고 있다", at(2026, 11, 14), NOW, ZONE));
-        // The main chat's lines, as Briefing gives them: led by when, and a request answered still counts as done.
+        // The main chat's lines, as Briefing gives them: led by when, 다음 주 토요일 with the day it meant (the 21st, said on the
+        // 12th), and a request answered still counts as done.
         List<JSONObject> rows = List.of(new JSONObject().put("role", "user").put("text", "다음 주 토요일 진주 모임 장소 찾아 줘").put("created", at(2026, 11, 12)),
             new JSONObject().put("role", "assistant").put("text", "세 곳을 찾았어요").put("created", at(2026, 11, 12)),
             new JSONObject().put("role", "user").put("text", "고마워").put("created", NOW));
         String chat = Briefing.chat(rows, NOW, ZONE);
-        assertEquals("[18일 전] 나: 다음 주 토요일 진주 모임 장소 찾아 줘\n[18일 전] 답: 세 곳을 찾았어요\n[오늘] 나: 고마워", chat);
-        assertEquals(List.of("다음 주 토요일 진주 모임 장소 찾아 줘"), Briefing.finished(new JSONArray(), chat));
+        assertEquals("[18일 전] 나: 다음 주 토요일(11/21) 진주 모임 장소 찾아 줘\n[18일 전] 답: 세 곳을 찾았어요\n[오늘] 나: 고마워", chat);
+        assertEquals(List.of("다음 주 토요일(11/21) 진주 모임 장소 찾아 줘"), Briefing.finished(new JSONArray(), chat));
+        // In the morning's material that day is dated like any other: nine days gone.
+        String brief = Proactive.briefInput(NOW, ZONE, "", "", chat, List.of(), List.of(), new JSONArray(), "");
+        assertTrue(brief, brief.contains("[18일 전] 나: 다음 주 토요일(11/21(9일 전)) 진주 모임 장소 찾아 줘"));
     }
 }
