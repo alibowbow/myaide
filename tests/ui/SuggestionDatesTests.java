@@ -81,6 +81,87 @@ public class SuggestionDatesTests {
         assertFalse(Proactive.stale(new Card("주말엔 보통 뭐 하세요?", "", "", ""), NOW, ZONE, note()));
     }
 
+    /**
+     * A date's year comes from when it was said, and a date in the note or a card is not read as months ahead: in late November
+     * this spring's 3월 14일 결혼식 was read as next March (104일 뒤), and a year-old line's 1월 5일 as this coming January.
+     */
+    @Test public void yearsFromWhenItWasSaid() {
+        assertEquals("3월 14일(261일 전) 결혼식 다녀옴, 5/2(212일 전) 세미나 발표", Proactive.dated("3월 14일 결혼식 다녀옴, 5/2 세미나 발표", NOW, ZONE));
+        assertTrue("this March is over", Proactive.stale(card("3월 14일 결혼식 준비", "", ""), NOW, ZONE));
+        assertTrue("this May is over", Proactive.stale(card("5/2 세미나 자료 검토", "", ""), NOW, ZONE));
+        assertEquals("a line said a year ago", "[345일 전] 나: 1월 5일(329일 전) 신년회 장소 정했어", Proactive.dated("[345일 전] 나: 1월 5일 신년회 장소 정했어", NOW, ZONE));
+        assertEquals("내년 says which year", "내년 3월 14일(104일 뒤) 학회 발표", Proactive.dated("내년 3월 14일 학회 발표", NOW, ZONE));
+        assertEquals("a year written with it", "2025-12-05(360일 전) 송년회, 2026년 12월 5일(5일 뒤) 송년회", Proactive.dated("2025-12-05 송년회, 2026년 12월 5일 송년회", NOW, ZONE));
+        // A memory saved in August about December's wedding: led by when, so its date is read from then and it is still ahead.
+        String wedding = Proactive.remembered("12월 5일 사촌 결혼식", at(2026, 8, 20), NOW, ZONE);
+        assertEquals("[102일 전] 12월 5일 사촌 결혼식", wedding);
+        assertEquals("[102일 전] 12월 5일(5일 뒤) 사촌 결혼식", Proactive.dated(wedding, NOW, ZONE));
+        assertFalse("the wedding ahead is kept", Proactive.stale(card("사촌 결혼식 준비", "축의금과 옷을 챙겨요", "결혼식 준비물 알려 줘"), NOW, ZONE, List.of(new Said("12월 5일 사촌 결혼식", at(2026, 8, 20), false))));
+        // Said last December about January: that January, gone now.
+        assertTrue("last winter's 신년회", Proactive.stale(card("신년회 장소 예약", "신년회 장소를 잡아요", "신년회 장소 찾아 줘"), NOW, ZONE, List.of(new Said("1월 5일 신년회", at(2025, 12, 20), false))));
+    }
+
+    /** A card that names the meeting by one word (통치모임) or by its place and kind (진주 모임) is about it too. */
+    @Test public void theMeetingByOneWord() {
+        assertTrue(Proactive.stale(card("통치모임 정산 어떻게 할까요?", "지난 모임 비용 정산을 아직 안 하셨다면 같이 정리해요", "통치모임 정산 도와줘"), NOW, ZONE, note()));
+        assertTrue(Proactive.stale(card("진주 모임 정산", "진주 모임 비용을 정리해요", "정산 도와줘"), NOW, ZONE, note()));
+        assertTrue(Proactive.stale(card("통치 모임 후기", "후기를 남겨요", "후기 써 줘"), NOW, ZONE, note()));
+        assertFalse("another kind of meeting", Proactive.stale(card("독서 모임 책 고르기", "다음 책을 골라요", "책 추천해 줘"), NOW, ZONE, note()));
+    }
+
+    /** A date beside a later plan (예약한 날), a weekly event, and the group's next meeting do not end the plan. */
+    @Test public void otherDatesDoNotEndAPlan() {
+        assertFalse("booked on the 20th for December", Proactive.stale(card("제주 여행 준비물 체크", "다음 달 제주 여행 짐을 미리 챙겨요", "짐 목록 만들어 줘"), NOW, ZONE,
+            List.of(new Said("11월 20일에 12월 제주 여행 항공권 예약함", at(2026, 11, 20), false))));
+        assertFalse("every Saturday", Proactive.stale(card("테니스 동호회 모임 준비", "라켓과 물을 챙겨요", "준비물 알려 줘"), at(2026, 11, 28), ZONE,
+            List.of(new Said("매주 토요일 테니스 동호회 모임에 나간다", at(2026, 10, 1), false))));
+        assertFalse("토요일마다", Proactive.stale(card("진주 테니스 모임 준비", "라켓을 챙겨요", "준비물 알려 줘"), at(2026, 11, 28), ZONE,
+            List.of(new Said("토요일마다 진주 테니스 모임에 나간다", at(2026, 10, 1), false))));
+        assertFalse("정기 모임", Proactive.stale(card("진주 통치모임 준비", "모임 장소를 정해요", "장소 찾아 줘"), NOW, ZONE,
+            List.of(new Said(NOTE, 0, false), new Said("진주 통치모임은 매달 둘째 주 토요일 정기 모임", at(2026, 10, 1), false))));
+        assertTrue("…but every day's 일정 in an answer does not keep the meeting on", Proactive.stale(card("진주 통치모임 준비", "모임 장소를 정해요", "장소 찾아 줘"), NOW, ZONE,
+            List.of(new Said(NOTE, 0, false), new Said("매일 아침 진주 통치모임 일정을 알려 드릴게요", at(2026, 11, 2), false))));
+        assertFalse("the next meeting in December", Proactive.stale(card("진주 통치모임 12월 장소 정하기", "다음 모임 장소를 골라요", "장소 찾아 줘"), NOW, ZONE,
+            List.of(new Said(NOTE + "\n- 12월 통치모임 장소 미정", 0, false))));
+    }
+
+    /** A range across months (11/28~12/2) ends on 12/2: the trip is under way on the 30th. */
+    @Test public void rangesAcrossMonths() {
+        String trip = "- 제주 여행(11/28~12/2) 렌터카·숙소 확인";
+        assertEquals("- 제주 여행(11/28~12/2(2일 뒤)) 렌터카·숙소 확인", Proactive.dated(trip, NOW, ZONE));
+        Card car = card("제주 여행 렌터카 반납 준비", "렌터카 반납 시간과 장소를 확인해요", "렌터카 반납 장소 알려 줘");
+        assertFalse("during the trip", Proactive.stale(car, NOW, ZONE, List.of(new Said(trip, 0, false))));
+        assertTrue("…not after it", Proactive.stale(car, at(2026, 12, 6), ZONE, List.of(new Said(trip, 0, false))));
+        assertFalse("its own range", Proactive.stale(card("제주 여행 일정 확인", "11월 28일~12월 2일 제주 여행", "일정 정리해 줘"), NOW, ZONE));
+        assertFalse("over the new year", Proactive.stale(card("여행 일정 확인", "12/28~1/3 여행", "일정 정리해 줘"), at(2027, 1, 2), ZONE));
+    }
+
+    /** The user saying it is over (끝났어, 그만 물어봐) is not them bringing it up again. */
+    @Test public void sayingItIsOver() {
+        Card settle = card("진주 통치모임 정산", "모임 비용 정산을 어떻게 할지 정해 볼까요?", "통치모임 정산 도와줘");
+        long evening = ZonedDateTime.of(2026, 11, 29, 20, 0, 0, 0, ZONE).toInstant().toEpochMilli();
+        assertTrue("끝났어", Proactive.stale(settle, NOW, ZONE, List.of(new Said(NOTE, 0, false), new Said("진주 통치모임은 이미 끝났어, 그만 물어봐", evening, true))));
+        assertFalse("아직 안 끝났어", Proactive.stale(settle, NOW, ZONE, List.of(new Said(NOTE, 0, false), new Said("진주 통치모임 정산은 아직 안 끝났어", evening, true))));
+    }
+
+    /** The marks are for the model's reading only: the note keeps none, and an old mark is replaced, not added to. */
+    @Test public void marksAreNotKept() {
+        assertEquals("## 진행 중인 일\n- 회사 송년회 12/5 장소 예약\n- 진주 모임 다음 주", Proactive.profile("## 진행 중인 일\n- 회사 송년회 12/5(5일 뒤) 장소 예약\n- [16일 전] 진주 모임 다음 주"));
+        assertEquals("12/5(2일 전) 송년회", Proactive.dated("12/5(5일 뒤) 송년회", at(2026, 12, 7), ZONE));
+        assertTrue(Proactive.PROFILE, Proactive.PROFILE.contains("never as 내일, 다음 주"));
+    }
+
+    /** The marks are counted in the material's limit: chat full of dates still fits (it came to 20,622 of 14,000). */
+    @Test public void datedMaterialStaysInBounds() {
+        StringBuilder chat = new StringBuilder();
+        for (int i = 0; i < 400; i++) chat.append("[3일 전] 답: SOXL 11/27 종가, 12/3 실적, 12/10 FOMC\n");
+        String brief = Proactive.briefInput(NOW, ZONE, NOTE, "", chat.toString(), List.of(), List.of(), new JSONArray(), "");
+        assertTrue("brief " + brief.length(), brief.length() <= Proactive.MATERIAL_LIMIT);
+        assertTrue(brief, brief.contains("12/10(10일 뒤) FOMC") && brief.contains("진주 통치모임(11/14~15(15일 전))"));
+        String profile = Proactive.profileInput(NOW, ZONE, NOTE, false, "", List.of(), chat.toString(), List.of(), List.of());
+        assertTrue("profile " + profile.length(), profile.length() <= Proactive.MATERIAL_LIMIT);
+    }
+
     /** What the model reads: every date with how far it is from now, chat lines with when they were said, the header as it was. */
     @Test public void materialShowsHowFarEachDateIs() throws Exception {
         assertEquals("진주 통치모임(11/14~15(15일 전)) 준비, 12월 5일(5일 뒤) 송년회, 11-30(오늘)", Proactive.dated("진주 통치모임(11/14~15) 준비, 12월 5일 송년회, 11-30", NOW, ZONE));
