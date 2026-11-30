@@ -6,23 +6,24 @@
   its kit) and works only on the piece's hooks for it (H1 tape: the piece's own play, pause, skips and record changes run as a
   tape deck's while the cassette is chosen); without them, nothing.
 
-  The player is a portable cassette player as the first ones with a window door were (the 1981 kind after the 1979 one with
-  its window on the front and its keys on top): a landscape body a little larger than the tape, in the reference's warm tan
-  (#e4d2b1 → #d8c4a1 → #c9b28e, its thin darker rails, a screw in each corner), its whole front a door with a big clear window
-  that shows the tape almost whole (the reference's paper label: SUMMER MEMORIES, the SIDE tag, the title in ballpoint; the two
-  hubs turning, the packs of tape), its keys along the top edge pressed down from above (◀◀ ▶/Ⅱ ■ ▶▶, ▶ in the reference's
-  terracotta), a knurled volume wheel at its right side and a headphone jack on top, standing on a warm floor under one lamp,
-  seen from in front and a little above. Under it, as the reference has them under its window, the status (an LED, 재생 중 …,
-  the track) and the timeline (elapsed, a line to drag, the length). tape3d.js draws the player in three.js over this page's
-  own flat drawing of the same view (the 2D player: the same camera, frame()), which is the player again whenever 3D cannot be;
-  the keys, the wheel and the window are this page's hit boxes laid where frame() puts them (one table, LAY).
+  The player is a portable radio-cassette recorder as 준's photos have it (카세트 라디오: "이렇게 생긴 거"): a landscape box about
+  twice as wide as tall on four rubber feet, in the reference's warm tan (#e4d2b1 → #d8c4a1 → #c9b28e), a carry handle arching
+  over its top, six piano keys along the top (● REC printed, ▶ in the reference's terracotta, ◀◀ ▶▶ ■▲ Ⅱ cream), the tuning
+  dial across the face's upper left (FM, AM and SW scales; its red pointer is the place in the side), the cassette door under
+  it (PUSH ▲, AUTO STOP, its clear window showing the tape's paper label: SUMMER MEMORIES, the SIDE tag, the title in
+  ballpoint; the two hubs turning, the packs of tape), the round speaker behind a perforated grille with a satin ring filling
+  the right of the face, VOLUME and BASS knobs at the left, standing on a warm floor under one lamp, seen from in front, a
+  little above and to the right. Under it, as the reference has them under its window, the status (an LED, 재생 중 …, the
+  track) and the timeline (elapsed, a line to drag, the length). tape3d.js draws the player in three.js over this page's own
+  flat drawing of the same view (the 2D player: the same camera, frame()), which is the player again whenever 3D cannot be;
+  the keys, the knobs and the window are this page's hit boxes laid where frame() puts them (one table, LAY).
 
   One machine more, not a second player: the piece's one transport (the record or 내 음악 on it, the track, the place, playing
   or not, one sound) is what the cassette shows and moves, so the list, the bar, the panel, the keyboard, the notification and
   the turntable all stay the same music, and switching never stops it. What a tape deck does that a turntable does not is done
   here as a tape does it:
-    - the keys on one latch bar: ▶ latches down (and shows Ⅱ: pressed again it pauses, the key at half travel, the LED
-      blinking), ■ pops every key, ■ on a stopped tape opens the door (it swings down, the tape tips out with it) and the list
+    - the keys on one latch bar: ▶ latches down, Ⅱ latches over it (the LED blinking; Ⅱ or ▶ again plays on), ■ pops every
+      key, ■ on a stopped tape pops the door open (PUSH: it swings down on its spring, the tape tips out with it) and the list
       opens to pick a tape;
     - winding (the place moves, the motor's whir is heard): from a stop to the face's start or end in about ten seconds, the
       driven hub at a constant rate (the tape faster as its pack grows, the emptying hub spinning up sharply at the end), then
@@ -31,8 +32,9 @@
       same tape (the door opens, the tape comes out, turns round, goes back) or the next tape (out to the left, the next in from
       the right); a tape with two faces turns over on its A면/B면 chip or a double tap on the window;
     - the sounds of a deck, each at a level set against the music (LEVEL): keys, latches, the pinch roller, the motor, the
-      whir, the leader's thunk, the hiss and the wow and flutter; two recordings (CC0, Spring Spring on OpenGameArt) for the
-      door let go and shut.
+      whir, the leader's thunk, the door popping out, the hiss and the wow and flutter; two recordings (CC0, Spring Spring on
+      OpenGameArt) for the door let go and shut;
+    - the BASS knob is heard (a low shelf after the master, flat on the turntable), the VOLUME knob is the amplifier's.
   Every record is a tape dubbed from it ("LP 녹음", its title in ballpoint), 내 음악's sides are mixtapes (side s is tape No.
   s/2+1, face A or B, "MIX No.n").
 
@@ -62,11 +64,12 @@
 
   /*
     The cassette in millimetres (IEC 60094: 100.4 × 63.8 × 12; x across, y up its face from its middle) and the player around it,
-    in millimetres too: a portable cassette player as the first ones with a window door were (a landscape body a little larger
-    than the tape, its whole front a door with a big clear window that shows the tape almost whole, the keys along its top edge
-    pressed down from above, a knurled volume wheel at its right side, a headphone jack on top), standing on a warm floor. The
-    player's world: y up from the floor, z toward the viewer, x across, its middle over the origin. One table for the 2D drawing,
-    the 3D picture (tape3d.js fits its camera to frame()) and the page's hit boxes laid over the player.
+    in millimetres too: a portable radio-cassette recorder as the ones in 준's photos (카세트 라디오): a landscape box about twice as
+    wide as tall on four small feet, a carry handle arching over its top, six piano keys along the top over the tape, the tuning
+    dial across the face's upper left, the cassette door under it (PUSH ▲, a clear window that shows the tape's label, its hubs
+    and its packs), the round speaker behind a perforated grille filling the right of the face, VOLUME and BASS knobs at the left.
+    The player's world: y up from the floor, z toward the viewer, x across, its middle over the origin. One table for the 2D
+    drawing, the 3D picture (tape3d.js fits its camera to frame()) and the page's hit boxes laid over the player.
   */
   const CAS = {
     W: 100.4, H: 63.8, T: 12,
@@ -78,64 +81,90 @@
     OPEN: [[-29.2, -21.8], [-16.4, -12.2], [-5.6, 5.6], [12.2, 16.4], [21.8, 29.2]],
     SIDE: { x: 30.4, y: 27.4, w: 11.4, h: 4.8 }
   };
-  const BODY = { W: 120, H: 86, T: 30, R: 6.5, BEV: 2.4 };
-  // the door (its middle cy above the floor), its window (its middle), hinged along its bottom edge
-  const DOOR = { w: 112, h: 77, cy: 41.5, r: 4.6, t: 2.4, gap: 0.5, win: { w: 98, h: 59.5, r: 5.2, cy: 44 } };
+  // the body: W × H × T, its bottom y0 over the floor (its feet), its corners rounded R seen from the front, its front and back
+  // edges rounded over BEV, a parting line round it PART from its back
+  const BODY = { W: 250, H: 120, T: 66, R: 11, BEV: 4.2, y0: 3, PART: 26 };
+  const TOP = BODY.y0 + BODY.H, ZF = BODY.T / 2;                  // its top over the floor, its face's z
+  // the door (its middle cx, cy), its window (its middle cy above the floor), hinged along its bottom edge
+  const DOOR = { cx: -37, w: 114, h: 80, cy: 52, r: 5, t: 3, gap: 0.6, win: { w: 94, h: 52, r: 6, cy: 56 } };
   // the cassette's middle in the player (upright behind the window, face A out, its open edge down)
-  const CASAT = [0, DOOR.win.cy, BODY.T / 2 + 0.3 - DOOR.t - 1.0 - CAS.T / 2];
-  // the keys along the top: from x0, each w wide with gap between, d deep round cz, up above the top at rest, travel down
-  const KEYS = { x0: -52, w: [19, 26, 19, 19], gap: 2.2, d: 13, cz: 1.5, up: 5.2, travel: 2.8 };
-  // (the wheel in the back half of the body, behind the tape's well)
-  const JACK = [46, 1.5], WHEEL = { x: 56.5, y: 64, r: 11, t: 5, z: -8 };
-  const EL = 24, AZ = 9, FOV = 15, D2R = Math.PI / 180;       // the camera: in front, 24° above, a little to the right, a long lens
+  const CASAT = [DOOR.cx, DOOR.cy, ZF - 0.4 - DOOR.t - 1.2 - CAS.T / 2];
+  // the tuning dial across the face's upper left (its window; its pointer runs from x0 to x1: the place in the side)
+  const DIAL = { cx: -50, cy: 107, w: 136, h: 20, r: 4, x0: -104, x1: 6, deep: 3 };
+  // the speaker: its grille's panel and the round speaker in it (the chrome ring's outer radius, the cone's)
+  const GRILLE = { cx: 72.5, cy: 64.5, w: 93, h: 105, r: 6, ring: 42, cone: 37.5 };
+  // the knobs at the face's left (radius r, h proud of the face, turned through sweep degrees from their minimum)
+  const KNOBS = { vol: [-108, 74], bass: [-108, 37], r: 8.5, h: 9, sweep: 300 };
+  // the six keys along the top (from x0, each w wide with gap between, d deep round cz, up above the top at rest; travel down
+  // when pressed, latch where a latched key stays)
+  const KEYS = { x0: -102, w: 19.3, gap: 2, d: 24, cz: 16, up: 9, travel: 6, latch: 4.5 };
+  // the handle: its two posts at ±x (w wide, d deep round z), rising h over the top, the bend's radius r
+  const HANDLE = { x: 110, z: -6, h: 36, w: 10, d: 14, r: 12 };
+  // the tuning knob standing on the top's right (as the photos' radios have it; this deck tunes no station: it stays still)
+  const TUNE = { x: 64, z: 10, r: 11, h: 8 };
+  const EL = 17, AZ = 17, FOV = 15, D2R = Math.PI / 180;      // the camera: in front, 17° above, 17° to the right, a long lens
   const LAY = {
     w: 1000, h: 680,                                          // the stage: 0.68 as tall as the box is wide
-    bw: 0.8, top: 0.045,                                      // the player 80 % of the width, its key tops 4.5 % of the width down
+    bw: 0.92, top: 0.03,                                      // the player 92 % of the width, the handle's top 3 % of it down at least
     strip: 62, stripWide: 72, wideAt: 600,                    // the strip under it (status, timeline), CSS px (72 from a 600 px box)
-    hit: [56, 44],                                            // a key's hit box at least (CSS px)
-    keys: ['rew', 'play', 'stop', 'ff'],
-    CAS, BODY, DOOR, CASAT, KEYS, JACK, WHEEL, EL, AZ, FOV
+    hit: 44,                                                  // a key's and a knob's hit box at least this tall (CSS px)
+    keys: ['rec', 'play', 'rew', 'ff', 'stop', 'pause'],      // left to right; ● REC is printed, not pressed
+    CAS, BODY, TOP, ZF, DOOR, CASAT, DIAL, GRILLE, KNOBS, KEYS, HANDLE, TUNE, EL, AZ, FOV
   };
+  const KEYN = LAY.keys.length;
   /** A key's span across the top (mm): [x0, x1] for key i. */
-  const keyX = i => { let x = KEYS.x0; for (let j = 0; j < i; j++) x += KEYS.w[j] + KEYS.gap; return [x, x + KEYS.w[i]]; };
+  const keyX = i => { const x = KEYS.x0 + i * (KEYS.w + KEYS.gap); return [x, x + KEYS.w]; };
+  /** The dial pointer's x (mm) for a place u (0 … 1) in the side. */
+  const dialX = u => DIAL.x0 + (DIAL.x1 - DIAL.x0) * clamp(u, 0, 1);
+  /** A knob's turn (degrees, clockwise from its middle) for a value v (0 … 1). */
+  const knobDeg = v => (clamp(v, 0, 1) - 0.5) * KNOBS.sweep;
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const unit = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); };
+  /** The player's outermost points (mm): its body, the keys' tops, the handle, the knobs' fronts, the feet. */
+  const HULL = (() => {
+    const B = BODY, o = [], kx1 = keyX(KEYN - 1)[1];
+    for (const x of [-B.W / 2, B.W / 2]) for (const y of [0, TOP]) for (const z of [-ZF, ZF]) o.push([x, y, z]);
+    for (const x of [KEYS.x0, kx1]) for (const z of [KEYS.cz - KEYS.d / 2, KEYS.cz + KEYS.d / 2]) o.push([x, TOP + KEYS.up, z]);
+    for (const x of [-HANDLE.x - HANDLE.w / 2, HANDLE.x + HANDLE.w / 2]) for (const z of [HANDLE.z - HANDLE.d / 2, HANDLE.z + HANDLE.d / 2]) o.push([x, TOP + HANDLE.h, z]);
+    for (const [x, y] of [KNOBS.vol, KNOBS.bass]) o.push([x - KNOBS.r, y, ZF + KNOBS.h]);
+    return o;
+  })();
   /**
    * The picture's geometry for a box of cw × ch CSS px: the camera (fov, pitch, turn, distance in mm, its view offsets in px)
-   * that puts the player 80 % of the width wide in the middle and its key tops 4.5 % of the width down, and P(x, y, z): where a
-   * world point lands (px from the box's top left). The 2D drawing, the page's hit boxes and tape3d.js's camera all take it.
+   * that puts the player 92 % of the width wide (less if it would not fit the stage's height) in the middle, and P(x, y, z):
+   * where a world point lands (px from the box's top left). The 2D drawing, the page's hit boxes and tape3d.js's camera all
+   * take it.
    */
   function frame(cw, ch) {
     const a = cw / ch, tv = Math.tan(FOV / 2 * D2R), th = tv * a, el = EL * D2R, az = AZ * D2R;
-    const T = [0, BODY.H / 2, 0], dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+    const T = [0, (TOP + HANDLE.h) / 2, 0], dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
     const f = dir.map(v => -v), r0 = unit(cross(f, [0, 1, 0])), u0 = cross(r0, f);
     // (the camera rolled a little about its own axis so the face's level edges stay level, as a product shot is: looking down
-    // and from the right at once tilts them by about 4°)
+    // and from the right at once tilts them by a few degrees)
     let r = r0, u = u0;
     const rollTo = ph => { const c = Math.cos(ph), s = Math.sin(ph); r = r0.map((v, i) => v * c + u0[i] * s); u = u0.map((v, i) => -r0[i] * s + v * c); };
     const proj = (d, x, y, z) => { const q = sub([x, y, z], [T[0] + dir[0] * d, T[1] + dir[1] * d, T[2] + dir[2] * d]), zc = dot(q, f); return [dot(q, r) / zc / th, dot(q, u) / zc / tv]; };
-    const tilt = d => { const [ua, va] = proj(d, -BODY.W / 2, BODY.H / 2, BODY.T / 2), [ub, vb] = proj(d, BODY.W / 2, BODY.H / 2, BODY.T / 2); return Math.atan2((vb - va) * ch, (ub - ua) * cw); };
+    const tilt = d => { const [ua, va] = proj(d, -BODY.W / 2, TOP, ZF), [ub, vb] = proj(d, BODY.W / 2, TOP, ZF); return Math.atan2((vb - va) * ch, (ub - ua) * cw); };
     const level = d => { rollTo(0); const a0 = tilt(d); rollTo(0.01); const a1 = tilt(d); const roll = -a0 * 0.01 / (a1 - a0); rollTo(roll); return roll; };
-    let roll = level(500);
-    const [k0, k1] = [keyX(0)[0], keyX(3)[1]], B = BODY;
-    const hull = [];
-    for (const x of [-B.W / 2, B.W / 2]) for (const y of [0, B.H]) for (const z of [-B.T / 2, B.T / 2]) hull.push([x, y, z]);
-    for (const x of [k0, k1]) for (const z of [KEYS.cz - KEYS.d / 2, KEYS.cz + KEYS.d / 2]) hull.push([x, B.H + KEYS.up, z]);
-    for (const z of [WHEEL.z - WHEEL.t / 2, WHEEL.z + WHEEL.t / 2]) hull.push([WHEEL.x + WHEEL.r, WHEEL.y, z], [B.W / 2, WHEEL.y + WHEEL.r, z], [B.W / 2, WHEEL.y - WHEEL.r, z]);
-    const span = d => { let x0 = 1e9, x1 = -1e9, y0 = 1e9; for (const p of hull) { const [uu, vv] = proj(d, ...p); x0 = Math.min(x0, uu); x1 = Math.max(x1, uu); y0 = Math.min(y0, (1 - vv) / 2 * ch); } return [(x1 - x0) / 2 * cw, (x0 + x1 + 2) / 4 * cw, y0]; };
-    let lo = 50, hi = 5000;
-    for (let i = 0; i < 44; i++) { const d = (lo + hi) / 2; if (span(d)[0] > LAY.bw * cw) lo = d; else hi = d; }
+    let roll = level(700);
+    const span = d => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of HULL) { const [uu, vv] = proj(d, ...p); x0 = Math.min(x0, uu); x1 = Math.max(x1, uu); y0 = Math.min(y0, (1 - vv) / 2 * ch); y1 = Math.max(y1, (1 - vv) / 2 * ch); } return [(x1 - x0) / 2 * cw, (x0 + x1 + 2) / 4 * cw, y0, y1]; };
+    // as wide as LAY.bw of the box, or as tall as its stage (the box less the strip under it) leaves room for (the handle's top
+    // margin, the floor's below the feet)
+    const sh = Math.min(ch, cw * LAY.h / LAY.w), room = sh - (LAY.top + 0.035) * cw;
+    let lo = 50, hi = 9000;
+    for (let i = 0; i < 44; i++) { const d = (lo + hi) / 2, s = span(d); if (s[0] > LAY.bw * cw || s[3] - s[2] > room) lo = d; else hi = d; }
     let d = (lo + hi) / 2;
     roll = level(d);
-    const [, mid, top] = span(d);
-    const offX = mid - cw / 2, off = top - LAY.top * cw;
+    const [, mid, top, bot] = span(d);
+    // (the spare height shared: two parts above it, three below, where the floor and the shadow are)
+    const offX = mid - cw / 2, off = top - Math.max(LAY.top * cw, (sh - (bot - top)) * 0.4);
     const P = (x, y, z) => { const [uu, vv] = proj(d, x, y, z); return [(uu + 1) / 2 * cw - offX, (1 - vv) / 2 * ch - off]; };
-    // px per mm on the door at its middle: across, and down (the door seen from 24° above: a little shorter than wide)
-    const zf = B.T / 2, kx = (P(1, DOOR.cy, zf)[0] - P(-1, DOOR.cy, zf)[0]) / 2, ky = (P(0, DOOR.cy - 1, zf)[1] - P(0, DOOR.cy + 1, zf)[1]) / 2;
-    return { d, off, offX, roll, fov: FOV, el: EL, az: AZ, P, kx, ky, cw, ch, foot: P(0, 0, B.T / 2)[1], top: LAY.top * cw };
+    // px per mm on the door at its middle: across, and down (the door seen from above: a little shorter than wide)
+    const kx = (P(DOOR.cx + 1, DOOR.cy, ZF)[0] - P(DOOR.cx - 1, DOOR.cy, ZF)[0]) / 2, ky = (P(DOOR.cx, DOOR.cy - 1, ZF)[1] - P(DOOR.cx, DOOR.cy + 1, ZF)[1]) / 2;
+    return { d, off, offX, roll, fov: FOV, el: EL, az: AZ, P, kx, ky, cw, ch, target: T, foot: P(0, 0, ZF)[1], top: P(0, TOP + HANDLE.h, HANDLE.z)[1] };
   }
-  LAY.frame = frame; LAY.keyX = keyX;
+  LAY.frame = frame; LAY.keyX = keyX; LAY.dialX = dialX; LAY.knobDeg = knobDeg;
 
   /* ── the tape's physics (a C-type cassette) ── */
   const V = 47.6, RH = 11, TH = 0.018;                  // mm/s at 1⅞ ips; the hub's radius, mm; the tape's thickness, mm
@@ -215,8 +244,8 @@
     if (L.arm.lift > 0.5 && Math.abs(L.arm.angle - L.REST) > 0.01) return 'pause';
     return 'stop';
   }
-  /** The keys down for a mode (one latch bar: ▶ latches, ◀◀ ▶▶ while winding; paused, ▶ at half travel; a search keeps ▶ down). */
-  const keysOf = m => m === 'play' || m === 'pause' ? ['play'] : m === 'rew' ? ['rew'] : m === 'ff' ? ['ff']
+  /** The keys down for a mode (one latch bar: ▶ latches, ◀◀ ▶▶ while winding; paused, Ⅱ latched over ▶; a search keeps ▶ down). */
+  const keysOf = m => m === 'play' ? ['play'] : m === 'pause' ? ['play', 'pause'] : m === 'rew' ? ['rew'] : m === 'ff' ? ['ff']
     : m === 'search' ? (wind && wind.play ? ['play'] : []).concat(wind && wind.dir < 0 ? 'rew' : 'ff') : [];
   const WORDS = { play: '재생 중', pause: '일시정지', stop: '정지', rew: '되감는 중', ff: '빨리 감는 중', search: '곡 찾는 중', end: '테이프 끝', open: '꺼냄' };
   const wordOf = m => drag ? '곡 찾는 중' : WORDS[m];
@@ -254,6 +283,7 @@
     autoStop: -9,    // the auto-stop letting the key go
     tuk: -14,        // playing reaching the end of a face
     eject: -6,       // the door let go by ■ (eject_open.ogg)
+    doorPop: -12,    // its spring popping it out as the latch lets go (the door's hollow panel, a spring's ring)
     doorOut: -13,    // the door let go for a tape to come out (the same recording from its latch)
     seat: -8,        // the door shut on a new tape (door_close.ogg)
     seatFlip: -10,   // shut on the tape turned round
@@ -314,6 +344,9 @@
     B.rattle = rattle(1103); B.rattle2 = rattle(1117);
     // (the recordings' stand-ins, until they are decoded or if they cannot be: a door let go, a double tock on lacquered wood)
     B.eject = buf(420, d => { const r = seeded(1301); keyDown(r, d, 0.008); add(d, 0.3, scaled(noise(r, 0.006, 2400, 1.4, 0.002), 0.6)); add(d, 0.37, scaled(noise(r, 0.005, 2800, 1.4, 0.0015), 0.55)); add(d, 0.42, tone(0.06, 160, 140, 0.015, 0.9)); add(d, 0.42, scaled(noise(r, 0.005, 2000, 1.2, 0.0015), 0.8)); });
+    // the door popped out by its spring: the hollow plastic panel's knock (two modes), a click, the spring ringing faintly
+    B.doorPop = buf(320, d => { const r = seeded(1361); add(d, 0, scaled(noise(r, 0.003, 3000, 1.4, 0.0009), 0.7)); add(d, 0.001, tone(0.07, 560, 500, 0.014, 1)); add(d, 0.001, tone(0.05, 1310, 1290, 0.008, 0.45));
+      add(d, 0.004, tone(0.3, 2350, 2280, 0.07, 0.05)); });
     B.seat = buf(200, d => { const r = seeded(1327); for (const at of [0, 0.055]) { add(d, at, tone(0.012, 1400, 1400, 0.004, 0.6)); add(d, at, tone(0.012, 2600, 2600, 0.003, 0.45)); add(d, at, tone(0.05, 190, 180, 0.012, 0.8)); add(d, at, scaled(noise(r, 0.004, 2200, 1.4, 0.001), 0.5)); } });
     // the hiss: pink noise above 1.8 kHz and under 13 kHz, 5 s looped (its ends crossfaded, no seam), RMS 1
     { const n = Math.round(sr * 5), x = Math.round(sr * 0.06), b = ctx.createBuffer(2, n, sr);
@@ -491,6 +524,22 @@
     w.level = total; w.f = fb;
   }
 
+  /**
+   * The BASS knob's tone: a low shelf (150 Hz, ±9 dB) between the piece's master and the speaker, so what the VU meters read is
+   * as before; put in only once the knob has been turned off its middle, flat again on the turntable (its amplifier has none).
+   */
+  const BASS_DB = 9;
+  function tone() {
+    if (!ctxOk() || snd.shelf === false || (!snd.shelf && Math.abs(bassV - 0.5) < 0.01)) return;
+    const ctx = L.actx;
+    if (!snd.shelf) {
+      try { L.master.disconnect(ctx.destination); } catch (e) { snd.shelf = false; return; }
+      const sh = ctx.createBiquadFilter(); sh.type = 'lowshelf'; sh.frequency.value = 150; sh.gain.value = 0;
+      L.master.connect(sh); sh.connect(ctx.destination); snd.shelf = sh;
+    }
+    snd.shelf.gain.setTargetAtTime(L.tape.on ? (bassV - 0.5) * 2 * BASS_DB : 0, ctx.currentTime, 0.04);
+  }
+
   /* ── winding (the place, not the sound: the piece cannot play backwards) ── */
   /** The place x (seconds into the face) as the piece's: its track (the last that starts by x and its gap) and the time in it. */
   function apply(x) {
@@ -621,16 +670,17 @@
   const running = () => !!wind || !!rewPlay || L.playing || landing || (L.busy && L.motorOn) || mode() === 'pause';
 
   /* ── the keys ── */
-  // each key's travel (0 up … 1 bottomed, 2.4 mm): a press dips it to the bottom, then it rests where its latch holds it
-  const travel = { rew: 0, play: 0, stop: 0, ff: 0, dip: { rew: -1e9, play: -1e9, stop: -1e9, ff: -1e9 }, pop: -1e9, popKey: '' };
-  const LATCH = 1.6 / 2.4, HALF = 0.5;
+  // each key's travel (0 up … 1 bottomed, 6 mm): a press dips it to the bottom, then it rests where its latch holds it (4.5 mm);
+  // ● REC is printed: the deck has nothing to record from, so it never goes down
+  const travel = { rec: 0, play: 0, rew: 0, ff: 0, stop: 0, pause: 0, dip: { play: -1e9, rew: -1e9, ff: -1e9, stop: -1e9, pause: -1e9 }, pop: -1e9, popKey: '' };
+  const LATCH = KEYS.latch / KEYS.travel;
   const dip = k => { if (k in travel.dip) travel.dip[k] = performance.now(); dirty = true; };
   let queue = Promise.resolve(), quietUntil = 0;
   /** A key pressed (rew · play · ff · stop · pause · door · playkey · flip): what a tape deck does with it now. */
   function press(k, quiet) { const p = queue.then(() => act(k, !!quiet)).catch(() => {}); queue = p; return p; }
   async function act(k, quiet) {
     try { L.ensureAudio(); } catch (e) {}
-    try { buffers(); } catch (e) {}
+    try { buffers(); tone(); } catch (e) {}
     const S = (kind, o) => sfx(kind, Object.assign({ quiet }, o));
     if (quiet) quietUntil = performance.now() + 1200;
     switch (k) {
@@ -642,7 +692,11 @@
         return act('play', quiet);
       }
       case 'play': {
-        dip('play'); S('latch');
+        dip('play');
+        // (▶ is latched already: paused, it lets Ⅱ go and plays on; playing, it only goes down a little further)
+        if (mode() === 'pause' && !wind) { S('key'); await K.idle(3000); if (mode() === 'pause') { resumeKind = 'unpause'; await L.play(); } return; }
+        if ((L.playing || landing) && !wind) { S('key'); return; }
+        S('latch');
         if (door.open) shut(true);
         if (wind) { if (wind.kind === 'search') { wind.play = true; wind.t = wind.dur; return; } endWind(); }
         await K.idle(3000);
@@ -652,7 +706,7 @@
         return;
       }
       case 'pause': {
-        dip('play');
+        dip('pause');
         // (Ⅱ during a search to play: it lands where it was going, not playing, as the notification's pause does)
         if (wind && wind.kind === 'search' && wind.play) {
           S('key'); const w = endWind();
@@ -837,9 +891,10 @@
   let box = null, built = false, inView = false, io = null, fr = null;
   const seen = () => !!(L.tape.on && inView && !document.hidden && G.shown !== false);
   const ICON = {
-    rew: '<path d="M11 3v10L4 8zM20 3v10l-7-5z"/>', play: '<path d="M8 3v10l9-5z"/>', pause: '<path d="M7.5 3h3.2v10H7.5zM13.3 3h3.2v10h-3.2z"/>',
-    stop: '<path d="M7.5 3.5h9v9h-9z"/>', ff: '<path d="M4 3v10l7-5zM13 3v10l7-5z"/>' };
-  const NAMES = { rew: '되감기', play: '재생/일시 정지', stop: '정지·꺼내기', ff: '빨리 감기' };
+    rec: '<circle cx="12" cy="8" r="4.2"/>', rew: '<path d="M11 3v10L4 8zM20 3v10l-7-5z"/>', play: '<path d="M8 3v10l9-5z"/>',
+    ff: '<path d="M4 3v10l7-5zM13 3v10l7-5z"/>', stop: '<path d="M2.5 4h7.5v8H2.5zM13 12h9l-4.5-8z"/>', pause: '<path d="M7.5 3h3.2v10H7.5zM13.3 3h3.2v10h-3.2z"/>' };
+  // the keys' names for a screen reader (● REC has none: printed, not pressed)
+  const NAMES = { play: '재생', rew: '되감기', ff: '빨리 감기', stop: '정지·꺼내기', pause: '일시 정지' };
   // the tape's face in tenths of a millimetre from its top left (x right, y down)
   const FX = x => +((x + CAS.W / 2) * 10).toFixed(2), FY = y => +((CAS.H / 2 - y) * 10).toFixed(2), FL = v => +(v * 10).toFixed(2);
   const rr = (x, y, w, h, r) => 'M' + (x + r) + ' ' + y + 'h' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + r + 'v' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 -' + r + ' ' + r + 'h-' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 -' + r + ' -' + r + 'v-' + (h - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' -' + r + 'z';
@@ -894,81 +949,163 @@
       + '<g id="gyTink"></g>'
       + CAS.WELLS.map(([x, y], i) => screw(x, y, [12, 38, 71, 23][i])).join('') + screw(CAS.CWELL[0], CAS.CWELL[1], 55);
   }
-  /** px per mm downward at the top of the body (a key's travel), and the key's corners for key i at travel t (0 … 1). */
+  /** A key's corners at travel t (0 … 1): its top, its front (the part above the top's slot) and its right side. */
   const keyQuads = (i, t) => {
-    const [x0, x1] = keyX(i), y1 = BODY.H + KEYS.up - t * KEYS.travel, y0 = BODY.H - 0.5, z0 = KEYS.cz - KEYS.d / 2, z1 = KEYS.cz + KEYS.d / 2, P = fr.P;
-    return { top: [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)], front: [P(x0, y1, z1), P(x1, y1, z1), P(x1, y0, z1), P(x0, y0, z1)], side: [P(x1, y1, z1), P(x1, y1, z0), P(x1, y0, z0), P(x1, y0, z1)], x0, x1, y1 };
+    const [x0, x1] = keyX(i), y1 = TOP + KEYS.up - t * KEYS.travel, y0 = TOP - 0.3, z0 = KEYS.cz - KEYS.d / 2, z1 = KEYS.cz + KEYS.d / 2, P = fr.P;
+    return { top: [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)], front: [P(x0, y1, z1), P(x1, y1, z1), P(x1, y0, z1), P(x0, y0, z1)], side: [P(x1, y1, z1), P(x1, y1, z0), P(x1, y0, z0), P(x1, y0, z1)], x0, x1, y1, z1 };
   };
-  /** A key flat: its side, front and top (the sign printed on the top), down by its travel. */
-  function keySvg(k, i, t, sign) {
-    const q = keyQuads(i, t), play = k === 'play', cs = play ? ['#914b35', '#a85a3e', '#c66f4f', '#f6ecdb'] : ['#b49e7d', '#d6c3a2', '#f1e5cf', '#493b32'];
-    const w = q.x1 - q.x0, s = Math.min(0.5 * w / 24, 0.62 * KEYS.d / 16), cx = (q.x0 + q.x1) / 2;
-    return '<path d="' + ptsPath(q.side) + '" fill="' + cs[0] + '"/><path d="' + ptsPath(q.front) + '" fill="' + cs[1] + '"/><path d="' + ptsPath(q.top) + '" fill="' + cs[2] + '" stroke="rgba(255,255,255,.35)" stroke-width=".6"/>'
-      + '<g transform="' + affine([cx - 12 * s, q.y1, KEYS.cz - 8 * s], [1, 0, 0], [0, 0, 1], s) + '" fill="' + cs[3] + '">' + ICON[sign] + '</g>';
+  // the keys' colours (side, front, top, sign): cream, ▶ in the reference's terracotta, ● REC's dot red
+  const KEYC = { key: ['#c3ae8c', '#e3d4b8', '#f3e9d6', '#493b32'], play: ['#8e4a34', '#ac5d41', '#c97253', '#f8eedd'], rec: ['#c3ae8c', '#e3d4b8', '#f3e9d6', '#c23b2a'] };
+  /** A key flat: its side, front and top, down by its travel, its sign printed on its front. */
+  function keySvg(k, i, t) {
+    const q = keyQuads(i, t), cs = KEYC[k] || KEYC.key, s = 0.26, cx = (q.x0 + q.x1) / 2;
+    return '<path d="' + ptsPath(q.side) + '" fill="' + cs[0] + '"/><path d="' + ptsPath(q.front) + '" fill="' + cs[1] + '"/><path d="' + ptsPath(q.top) + '" fill="' + cs[2] + '" stroke="rgba(255,255,255,.4)" stroke-width=".6"/>'
+      + '<g transform="' + affine([cx - 12 * s, q.y1 - 0.5, q.z1 + 0.05], [1, 0, 0], [0, -1, 0], s) + '" fill="' + cs[3] + '">' + ICON[k] + '</g>';
   }
-  /** The volume wheel's part outside the body (its knurls turned by a): the rim, its face, the ridges. */
-  function wheelSvg(a) {
-    const P = fr.P, Wl = WHEEL, x0 = BODY.W / 2, th = Math.acos(clamp((x0 - Wl.x) / Wl.r, -1, 1)), arc = (z, rr2) => { const o = []; for (let i = 0; i <= 18; i++) { const t = -th + 2 * th * i / 18; o.push(P(Wl.x + rr2 * Math.cos(t), Wl.y + rr2 * Math.sin(t), z)); } return o; };
-    const front = arc(Wl.z + Wl.t / 2, Wl.r), back = arc(Wl.z - Wl.t / 2, Wl.r);
-    let ridges = '';
-    for (let i = 0; i < 60; i++) { const t = ((i / 60) * 360 + a) % 360 * D2R, tt = t > Math.PI ? t - 2 * Math.PI : t; if (Math.abs(tt) > th) continue;
-      const p0 = P(Wl.x + Wl.r * Math.cos(tt), Wl.y + Wl.r * Math.sin(tt), Wl.z + Wl.t / 2), p1 = P(Wl.x + Wl.r * Math.cos(tt), Wl.y + Wl.r * Math.sin(tt), Wl.z - Wl.t / 2);
-      ridges += 'M' + n1(p0[0]) + ' ' + n1(p0[1]) + 'L' + n1(p1[0]) + ' ' + n1(p1[1]); }
-    return '<path d="' + ptsPath(front.concat(back.slice().reverse())) + '" fill="#9c845f"/><path d="' + ptsPath(front) + '" fill="#bfa47b"/><path d="' + ridges + '" stroke="#6e5a40" stroke-width=".9" opacity=".8"/>';
+  /** A knob flat (its body a short cylinder off the face, its satin cap, the terracotta line on it turned by a degrees). */
+  function knobSvg(k, a) {
+    const [x, y] = KNOBS[k], r = KNOBS.r, z1 = ZF + KNOBS.h, P = fr.P, circ = (z, rr2, n = 28) => { const o = []; for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2; o.push(P(x + rr2 * Math.cos(t), y + rr2 * Math.sin(t), z)); } return o; };
+    const hull = pts => { const p = pts.slice().sort((A, B) => A[0] - B[0] || A[1] - B[1]), cr = (o, a2, b) => (a2[0] - o[0]) * (b[1] - o[1]) - (a2[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+      for (const q of p) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+      for (const q of p.reverse()) { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+      return lo.slice(0, -1).concat(up.slice(0, -1)); };
+    const t = (a - 90) * D2R, p0 = P(x + 1.2 * Math.cos(-t), y + 1.2 * Math.sin(-t), z1 + 0.1), p1 = P(x + (r - 1.4) * Math.cos(-t), y + (r - 1.4) * Math.sin(-t), z1 + 0.1);
+    return '<path d="' + ptsPath(hull(circ(ZF + 0.5, r + 1.6).concat(circ(ZF + 1.2, r + 1.6)))) + '" fill="#8b7558"/>'
+      + '<path d="' + ptsPath(hull(circ(ZF + 1.2, r).concat(circ(z1, r)))) + '" fill="#3b3029"/>'
+      + '<path d="' + ptsPath(circ(z1, r - 0.4)) + '" fill="#4a3d34"/><path d="' + ptsPath(circ(z1 + 0.2, r - 2)) + '" fill="url(#gyT-cap)"/>'
+      + '<path d="M' + n1(p0[0]) + ' ' + n1(p0[1]) + 'L' + n1(p1[0]) + ' ' + n1(p1[1]) + '" stroke="#bd6849" stroke-width="' + n1(fr.kx * 1.1) + '" stroke-linecap="round"/>';
+  }
+  /** The tuning knob on the top flat: a dark knurled wheel standing up (the hull of its foot and its top), its satin cap. */
+  function tuneSvg() {
+    const T = TUNE, P = fr.P, ring = (y, r, n = 28) => { const o = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; o.push(P(T.x + r * Math.cos(a), y, T.z + r * Math.sin(a))); } return o; };
+    const hull = pts => { const p = pts.slice().sort((A, B) => A[0] - B[0] || A[1] - B[1]), cr = (o, a2, b) => (a2[0] - o[0]) * (b[1] - o[1]) - (a2[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+      for (const q of p) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+      for (const q of p.reverse()) { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+      return lo.slice(0, -1).concat(up.slice(0, -1)); };
+    return '<path d="' + ptsPath(hull(ring(TOP, T.r).concat(ring(TOP + T.h, T.r)))) + '" fill="#3b3029"/><path d="' + ptsPath(ring(TOP + T.h, T.r - 0.4)) + '" fill="#54463b"/>'
+      + '<path d="' + ptsPath(ring(TOP + T.h + 0.3, 8)) + '" fill="url(#gyT-cap)"/>';
+  }
+  /** The handle's band at depth z: its centre line (posts at ±x up to the bar over the top) pushed out by off (in its plane). */
+  function handleBand(z, w) {
+    const Hd = HANDLE, yb = TOP + Hd.h - Hd.w / 2, rr2 = Hd.r, line = [];
+    for (let i = 0; i <= 2; i++) line.push([-Hd.x, TOP - 1 + (yb - rr2 - TOP + 1) * i / 2, -1, 0]);
+    for (let i = 1; i <= 8; i++) { const t = Math.PI - i / 8 * Math.PI / 2; line.push([-Hd.x + rr2 + rr2 * Math.cos(t), yb - rr2 + rr2 * Math.sin(t), Math.cos(t), Math.sin(t)]); }
+    for (let i = 1; i <= 8; i++) { const t = Math.PI / 2 - i / 8 * Math.PI / 2; line.push([Hd.x - rr2 + rr2 * Math.cos(t), yb - rr2 + rr2 * Math.sin(t), Math.cos(t), Math.sin(t)]); }
+    for (let i = 1; i <= 2; i++) line.push([Hd.x, yb - rr2 - (yb - rr2 - TOP + 1) * i / 2, 1, 0]);
+    const out = line.map(([x, y, nx, ny]) => fr.P(x + nx * w / 2, y + ny * w / 2, z)), inn = line.map(([x, y, nx, ny]) => fr.P(x - nx * w / 2, y - ny * w / 2, z));
+    return ptsPath(out.concat(inn.reverse()));
+  }
+  /** The dial's print in the face's own mm (x right, y down from the dial's middle): FM, AM and SW scales, the rail, MHz/KHz. */
+  function dialPrint() {
+    const D = DIAL, x0 = D.x0 - D.cx, x1 = D.x1 - D.cx, at = (i, n) => x0 + (x1 - x0) * i / (n - 1);
+    const row = (name, unit, nums, y, col) => '<text x="' + n1(-D.w / 2 + 4) + '" y="' + y + '" fill="' + col + '" font-weight="700">' + name + '</text>'
+      + nums.map((t, i) => '<text x="' + n1(at(i, nums.length)) + '" y="' + y + '" text-anchor="middle" fill="' + col + '">' + t + '</text>').join('')
+      + '<text x="' + n1(D.w / 2 - 4) + '" y="' + y + '" text-anchor="end" fill="' + col + '">' + unit + '</text>';
+    let ticks = ''; for (let i = 0; i <= 40; i++) { const x = x0 + (x1 - x0) * i / 40; ticks += 'M' + n1(x) + ' ' + (i % 4 ? -2.1 : -2.9) + 'v' + (i % 4 ? 0.7 : 1.5); }
+    return '<g font-size="2.5" font-family="ui-rounded,system-ui,sans-serif" letter-spacing=".1">'
+      + row('FM', 'MHz', ['88', '90', '94', '98', '102', '106', '108'], -4.2, '#493b32')
+      + '<path d="' + ticks + '" stroke="#493b32" stroke-width=".25"/>'
+      + '<rect x="' + n1(x0 - 3) + '" y="-0.9" width="' + n1(x1 - x0 + 6) + '" height="1.8" rx=".9" fill="#b9ae9c"/>'
+      + row('AM', 'KHz', ['530', '600', '800', '1000', '1200', '1400', '1600'], 4.6, '#bd6849')
+      + row('SW', 'MHz', ['5.9', '7.5', '9.5', '11.8', '13.4', '15.3', '18.0'], 8.0, '#6f5d4d') + '</g>';
+  }
+  /** The face's print round the knobs: VOLUME 0 … 10 and BASS − … +, each over its knob's scale. */
+  function knobPrint(k) {
+    const [x, y] = KNOBS[k], r = KNOBS.r + 2.6;
+    let ticks = '', n = k === 'vol' ? 11 : 9;
+    for (let i = 0; i < n; i++) { const a = (knobDeg(i / (n - 1)) - 90) * D2R, l = i % (k === 'vol' ? 5 : 4) ? 1 : 1.8; ticks += 'M' + n1(r * Math.cos(a)) + ' ' + n1(r * Math.sin(a)) + 'l' + n1(l * Math.cos(a)) + ' ' + n1(l * Math.sin(a)); }
+    const end = (i, t) => { const a = (knobDeg(i) - 90) * D2R; return '<text x="' + n1((r + 4) * Math.cos(a)) + '" y="' + n1((r + 4) * Math.sin(a) + 0.9) + '" text-anchor="middle">' + t + '</text>'; };
+    return '<g transform="' + affine([x, y, ZF + 0.05], [1, 0, 0], [0, -1, 0]) + '" font-family="ui-rounded,system-ui,sans-serif" font-size="2.2" fill="#493b32">'
+      + '<path d="' + ticks + '" stroke="#5c4b3e" stroke-width=".35" fill="none"/>' + end(0, k === 'vol' ? '0' : '−') + end(1, k === 'vol' ? '10' : '+')
+      + '<text y="' + n1(-r - 4.2) + '" text-anchor="middle" font-size="2.3" font-weight="700" letter-spacing=".3">' + (k === 'vol' ? 'VOLUME' : 'BASS') + '</text></g>';
   }
   /**
-   * The player flat, as the camera sees it: its shadow, its back outline, its right side, its top with the keys' slots, the
-   * jack and the keys, the wheel, its front, the door (the reference's tan, its rails, its print, its screws) with the window
-   * and the tape behind it.
+   * The player flat, as the camera sees it: its shadow, its silhouette (its right side and its top), the handle, the keys,
+   * its face (the reference's tan), the dial with its pointer, the knobs, the speaker's grille with its ring, and the door
+   * (its print, PUSH ▲) with the window and the tape behind it.
    */
   function playerSvg() {
-    const f = fr, P = f.P, B = BODY, D = DOOR, Z = B.T / 2, ZD = Z + 0.3, cw = f.cw, dh = Math.round(cw * LAY.h / LAY.w);
+    const f = fr, P = f.P, B = BODY, D = DOOR, ZD = ZF - 0.4, cw = f.cw, dh = Math.round(cw * LAY.h / LAY.w);
     const foot = P(0, 0, 0), sx = (P(B.W / 2, 0, 0)[0] - P(-B.W / 2, 0, 0)[0]) / 2;
-    const slots = LAY.keys.map((k, i) => { const [x0, x1] = keyX(i), z0 = KEYS.cz - KEYS.d / 2 - 0.7, z1 = KEYS.cz + KEYS.d / 2 + 0.7; return '<path d="' + ptsPath([P(x0 - 0.7, B.H, z0), P(x1 + 0.7, B.H, z0), P(x1 + 0.7, B.H, z1), P(x0 - 0.7, B.H, z1)]) + '" fill="#3a2d22" opacity=".7"/>'; }).join('');
-    const legends = ['REW', 'PLAY / PAUSE', 'STOP / EJECT', 'FF'].map((t, i) => { const [x0, x1] = keyX(i); return '<text x="' + n1((x0 + x1) / 2) + '" y="0" text-anchor="middle">' + t + '</text>'; }).join('');
-    const jc = P(JACK[0], B.H, JACK[1]), jr = (P(JACK[0] + 3.4, B.H, JACK[1])[0] - jc[0]), jry = Math.abs(P(JACK[0], B.H, JACK[1] + 3.4)[1] - jc[1]);
-    const hinge = P(0, D.cy - D.h / 2, ZD)[1];
-    const lp = '<path d="' + rr(-D.w / 2 * 10, -D.h / 2 * 10, D.w * 10, D.h * 10, D.r * 10) + '"/>';
+    const outline = (z, inset = 0) => { const o = [], x0 = -B.W / 2 + inset, x1 = B.W / 2 - inset, y0 = B.y0 + inset, y1 = TOP - inset, r = B.R - inset;
+      for (const [ax, ay, a0] of [[x1 - r, y0 + r, -90], [x1 - r, y1 - r, 0], [x0 + r, y1 - r, 90], [x0 + r, y0 + r, 180]]) for (let i = 0; i <= 6; i++) { const a = (a0 + i / 6 * 90) * D2R; o.push(P(ax + r * Math.cos(a), ay + r * Math.sin(a), z)); }
+      return o; };
+    const hull = pts => { const p = pts.slice().sort((A, Bq) => A[0] - Bq[0] || A[1] - Bq[1]), cr = (o, a2, b) => (a2[0] - o[0]) * (b[1] - o[1]) - (a2[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+      for (const q of p) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+      for (const q of p.reverse()) { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+      return lo.slice(0, -1).concat(up.slice(0, -1)); };
+    const sil = hull(outline(-ZF).concat(outline(ZF)));
+    const topQ = [P(-B.W / 2 + B.R, TOP, ZF - B.BEV), P(B.W / 2 - B.R, TOP, ZF - B.BEV), P(B.W / 2 - B.R, TOP, -ZF + B.BEV), P(-B.W / 2 + B.R, TOP, -ZF + B.BEV)];
+    const part = -ZF + B.PART, partLine = [P(-B.W / 2 + B.R, TOP, part), P(B.W / 2 - B.R, TOP, part)];
+    const sidePart = [P(B.W / 2, TOP - B.R, part), P(B.W / 2, B.y0 + B.R, part)];
+    const slots = LAY.keys.map((k, i) => { const [x0, x1] = keyX(i), z0 = KEYS.cz - KEYS.d / 2 - 0.8, z1 = KEYS.cz + KEYS.d / 2 + 0.8;
+      return '<path d="' + ptsPath([P(x0 - 0.8, TOP, z0), P(x1 + 0.8, TOP, z0), P(x1 + 0.8, TOP, z1), P(x0 - 0.8, TOP, z1)]) + '" fill="#3a2d22" opacity=".75"/>'; }).join('');
+    const feet = [-1, 1].map(s => { const x = s * (B.W / 2 - 22); return '<path d="' + ptsPath([P(x - 9, B.y0, ZF - 6), P(x + 9, B.y0, ZF - 6), P(x + 9, 0.2, ZF - 6), P(x - 9, 0.2, ZF - 6)]) + '" fill="#3a2e26"/>'; }).join('');
+    const hz = HANDLE.z, hd = HANDLE.d / 2;
+    const fa = (cx, cy) => affine([cx, cy, ZF], [1, 0, 0], [0, -1, 0]);
     const wl = { x: -D.win.w / 2, y: -(D.win.cy - D.cy) - D.win.h / 2, w: D.win.w, h: D.win.h, r: D.win.r };
     const wpath = rr(wl.x, wl.y, wl.w, wl.h, wl.r);
-    const screws = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b], i) => '<g transform="translate(' + n1(a * (D.w / 2 - 4.6)) + ' ' + n1(b * (D.h / 2 - 4.6)) + ') rotate(' + [20, 64, 11, 40][i] + ')"><circle r="2.5" fill="#8c7656" opacity=".6"/><circle r="1.95" fill="url(#gyT-zinc)"/><path d="M-1.1 0h2.2M0 -1.1v2.2" stroke="#3a2d22" stroke-width=".45" stroke-linecap="round"/></g>').join('');
+    const Gr = GRILLE;
     return '<svg class="gy-tsvg" viewBox="0 0 ' + cw + ' ' + dh + '" aria-hidden="true"><defs>'
       + '<linearGradient id="gyT-body" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e4d2b1"/><stop offset=".55" stop-color="#d8c4a1"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
       + '<linearGradient id="gyT-door" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e8d7b7"/><stop offset=".55" stop-color="#dac6a3"/><stop offset="1" stop-color="#cab38f"/></linearGradient>'
-      + '<linearGradient id="gyT-side" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bca682"/><stop offset="1" stop-color="#9a8464"/></linearGradient>'
+      + '<linearGradient id="gyT-side" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bca682"/><stop offset="1" stop-color="#937c5d"/></linearGradient>'
+      + '<linearGradient id="gyT-top" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f0e2c6"/><stop offset="1" stop-color="#e2cfac"/></linearGradient>'
+      + '<linearGradient id="gyT-handle" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ead9b9"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
       + '<linearGradient id="gyT-shell" gradientTransform="rotate(55 .5 .5)"><stop offset="0" stop-color="#e4d2b1"/><stop offset=".5" stop-color="#d8c4a1"/><stop offset="1" stop-color="#c9b28e"/></linearGradient>'
       + '<radialGradient id="gyT-zinc" cx=".4" cy=".35"><stop offset="0" stop-color="#d6cfbd"/><stop offset=".8" stop-color="#ada389"/><stop offset="1" stop-color="#7f7563"/></radialGradient>'
+      + '<radialGradient id="gyT-cap" cx=".38" cy=".32"><stop offset="0" stop-color="#f4f1ea"/><stop offset=".55" stop-color="#bdb6aa"/><stop offset="1" stop-color="#7c756b"/></radialGradient>'
       + '<linearGradient id="gyT-win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d4e40"/><stop offset="1" stop-color="#3d3229"/></linearGradient>'
       + '<radialGradient id="gyT-pack" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6b4428"/><stop offset=".8" stop-color="#5a3a22"/><stop offset=".95" stop-color="#7a5434"/><stop offset="1" stop-color="#3e2716"/></radialGradient>'
       + '<linearGradient id="gyT-band" x1="0" y1="0" x2="1" y2=".4"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset=".45" stop-color="#fff2df" stop-opacity=".22"/><stop offset=".52" stop-color="#fff" stop-opacity=".04"/><stop offset=".58" stop-color="#fff2df" stop-opacity=".1"/><stop offset=".64" stop-color="#fff" stop-opacity="0"/></linearGradient>'
       + '<linearGradient id="gyT-pane" x1="0" y1="0" x2="1" y2=".55"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".3" stop-color="#fff" stop-opacity=".05"/><stop offset=".34" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".1"/></linearGradient>'
+      + '<linearGradient id="gyT-chrome" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f3ee"/><stop offset=".45" stop-color="#a9a297"/><stop offset=".55" stop-color="#d9d4cb"/><stop offset="1" stop-color="#8a8378"/></linearGradient>'
+      + '<radialGradient id="gyT-cone" cx=".46" cy=".44" r=".55"><stop offset="0" stop-color="#6c5a4b"/><stop offset=".16" stop-color="#2c241e"/><stop offset=".2" stop-color="#3c3129"/><stop offset=".7" stop-color="#1f1914"/><stop offset="1" stop-color="#2c231d"/></radialGradient>'
+      + '<pattern id="gyT-holes" width="1.8" height="3.12" patternUnits="userSpaceOnUse"><circle cx=".45" cy=".78" r=".52" fill="#1a1410"/><circle cx="1.35" cy="2.34" r=".52" fill="#1a1410"/></pattern>'
       + '<filter id="gyT-soft" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="' + n1(sx * 0.05) + '"/></filter>'
       + '<clipPath id="gyT-wclip"><path d="' + wpath + '"/></clipPath>'
+      + '<clipPath id="gyT-gclip"><path d="' + rr(-Gr.w / 2, -Gr.h / 2, Gr.w, Gr.h, Gr.r) + '"/></clipPath>'
       + '<clipPath id="gyT-tclip"><path d="' + rr(FX(CAS.WIN.x - CAS.WIN.w / 2), FY(CAS.WIN.y + CAS.WIN.h / 2), FL(CAS.WIN.w), FL(CAS.WIN.h), FL(CAS.WIN.r)) + '"/></clipPath>'
       + '<clipPath id="gyT-lclip"><path clip-rule="evenodd" d="' + rrm(CAS.LABEL.x0 + CAS.LABEL.w / 2, CAS.LABEL.y0 + CAS.LABEL.h / 2, CAS.LABEL.w, CAS.LABEL.h, CAS.LABEL.r) + rrm(CAS.LHOLE.x, CAS.LHOLE.y, CAS.LHOLE.w, CAS.LHOLE.h, CAS.LHOLE.r) + '"/></clipPath>'
       + '</defs><g class="gy-tplayer">'
-      + '<ellipse cx="' + n1(foot[0]) + '" cy="' + n1(foot[1] - sx * 0.02) + '" rx="' + n1(sx * 1.08) + '" ry="' + n1(sx * 0.16) + '" fill="#5a3f26" opacity=".42" filter="url(#gyT-soft)"/>'
-      + '<path d="' + rrAt(0, B.H / 2, B.W, B.H, B.R, -Z) + '" fill="#a88e6c"/>'
-      + '<path d="' + ptsPath([P(B.W / 2, B.R, Z), P(B.W / 2, B.R, -Z), P(B.W / 2, B.H - B.R, -Z), P(B.W / 2, B.H - B.R, Z)]) + '" fill="url(#gyT-side)"/>'
-      + '<g class="gy-twheel">' + wheelSvg(0) + '</g>'
-      + '<path d="' + ptsPath([P(-B.W / 2 + B.R, B.H, Z), P(B.W / 2 - B.R, B.H, Z), P(B.W / 2 - B.R, B.H, -Z), P(-B.W / 2 + B.R, B.H, -Z)]) + '" fill="#e9dabd"/>'
+      + '<ellipse cx="' + n1(foot[0]) + '" cy="' + n1(foot[1] - sx * 0.03) + '" rx="' + n1(sx * 1.06) + '" ry="' + n1(sx * 0.14) + '" fill="#5a3f26" opacity=".42" filter="url(#gyT-soft)"/>'
+      + feet
+      // the silhouette in the side's shade (its right side and its rounded edges), the top over it, the parting line
+      + '<path d="' + ptsPath(sil) + '" fill="url(#gyT-side)"/>'
+      + '<path d="' + ptsPath(topQ) + '" fill="url(#gyT-top)"/>'
+      + '<path d="M' + partLine.map(p => n1(p[0]) + ' ' + n1(p[1])).join('L') + 'M' + sidePart.map(p => n1(p[0]) + ' ' + n1(p[1])).join('L') + '" stroke="#8f7a5c" stroke-width=".8" fill="none" opacity=".7"/>'
       + slots
-      + '<g transform="' + affine([0, B.H, KEYS.cz - KEYS.d / 2 - 2.6], [1, 0, 0], [0, 0, 1]) + '" font-size="1.9" fill="#6f5d4d" font-family="ui-rounded,system-ui,sans-serif" letter-spacing=".25">' + legends
-      + '<text x="' + JACK[0] + '" y="-3.2" text-anchor="middle">PHONES</text></g>'
-      + '<ellipse cx="' + n1(jc[0]) + '" cy="' + n1(jc[1]) + '" rx="' + n1(jr) + '" ry="' + n1(jry) + '" fill="#cfc8bb"/><ellipse cx="' + n1(jc[0]) + '" cy="' + n1(jc[1]) + '" rx="' + n1(jr * 0.56) + '" ry="' + n1(jry * 0.56) + '" fill="#1c1612"/>'
-      + LAY.keys.map((k, i) => '<g class="gy-tk" data-k="' + k + '">' + keySvg(k, i, 0, k) + '</g>').join('')
-      + '<path d="' + rrAt(0, B.H / 2, B.W, B.H, B.R, Z) + '" fill="url(#gyT-body)"/>'
-      + '<g class="gy-tswing" data-hinge="' + n1(hinge) + '"><g transform="' + affine([0, D.cy, ZD], [1, 0, 0], [0, -1, 0]) + '">'
-      + '<path d="' + rr(-D.w / 2, -D.h / 2, D.w, D.h, D.r) + '" fill="url(#gyT-door)" stroke="#b49e7d" stroke-width=".4"/>'
-      + '<rect x="' + (-D.w / 2 + 6) + '" y="' + (-D.h / 2 + 2.2) + '" width="' + (D.w - 12) + '" height="1.1" rx=".55" fill="#9a8464" opacity=".5"/>'
-      + '<rect x="' + (-D.w / 2 + 6) + '" y="' + (D.h / 2 - 3.3) + '" width="' + (D.w - 12) + '" height="1.1" rx=".55" fill="#9a8464" opacity=".5"/>'
-      + '<g font-family="ui-rounded,system-ui,sans-serif"><text x="' + (-D.w / 2 + 7.5) + '" y="' + (D.h / 2 - 6.4) + '" font-size="3" font-weight="800" letter-spacing=".5" fill="#bd6849">DULPERE</text>'
-      + '<text x="' + (D.w / 2 - 7.5) + '" y="' + (D.h / 2 - 6.4) + '" font-size="1.9" letter-spacing=".3" fill="#6f5d4d" text-anchor="end">STEREO CASSETTE PLAYER  <tspan font-weight="800">DP-2</tspan></text></g>'
+      // the handle: its back band in shade, its front band over it
+      + '<path d="' + handleBand(hz - hd, HANDLE.w) + '" fill="#a88e6c"/><path d="' + handleBand(hz + hd, HANDLE.w) + '" fill="url(#gyT-handle)" stroke="#9a8464" stroke-width=".5"/>'
+      + LAY.keys.map((k, i) => '<g class="gy-tk" data-k="' + k + '">' + keySvg(k, i, 0) + '</g>').join('') + tuneSvg()
+      + '<path d="' + ptsPath(outline(ZF)) + '" fill="url(#gyT-body)"/>'
+      // the dial: its paper under the window, the print, the red pointer (moved with the place), the glass's sheen, the trim
+      + '<g transform="' + fa(DIAL.cx, DIAL.cy) + '">'
+      + '<path d="' + rr(-DIAL.w / 2 - 1, -DIAL.h / 2 - 1, DIAL.w + 2, DIAL.h + 2, DIAL.r + 1) + '" fill="url(#gyT-chrome)"/>'
+      + '<path d="' + rr(-DIAL.w / 2, -DIAL.h / 2, DIAL.w, DIAL.h, DIAL.r) + '" fill="#f2e8d5"/>' + dialPrint()
+      + '<g class="gy-tptr"><rect x="-0.45" y="' + n1(-DIAL.h / 2 + 2) + '" width=".9" height="' + n1(DIAL.h - 4) + '" rx=".3" fill="#c8402c"/></g>'
+      + '<path d="' + rr(-DIAL.w / 2, -DIAL.h / 2, DIAL.w, DIAL.h, DIAL.r) + '" fill="url(#gyT-pane)"/></g>'
+      + knobPrint('vol') + knobPrint('bass')
+      + '<g class="gy-tknob" data-k="vol">' + knobSvg('vol', 0) + '</g><g class="gy-tknob" data-k="bass">' + knobSvg('bass', 0) + '</g>'
+      // the speaker: the perforated grille over the cone, the satin ring round it
+      + '<g transform="' + fa(Gr.cx, Gr.cy) + '"><path d="' + rr(-Gr.w / 2 - 0.8, -Gr.h / 2 - 0.8, Gr.w + 1.6, Gr.h + 1.6, Gr.r + 0.8) + '" fill="#9a8464"/>'
+      + '<g clip-path="url(#gyT-gclip)"><rect x="' + (-Gr.w / 2) + '" y="' + (-Gr.h / 2) + '" width="' + Gr.w + '" height="' + Gr.h + '" fill="#4b3c31"/>'
+      + '<circle r="' + Gr.cone + '" fill="url(#gyT-cone)"/>'
+      + '<rect x="' + (-Gr.w / 2) + '" y="' + (-Gr.h / 2) + '" width="' + Gr.w + '" height="' + Gr.h + '" fill="url(#gyT-holes)" opacity=".85"/></g>'
+      + '<circle r="' + (Gr.ring - 1.6) + '" fill="none" stroke="url(#gyT-chrome)" stroke-width="3.2"/></g>'
+      // the door: hinged along its bottom edge, its print, the window with the tape behind it
+      + '<g class="gy-tswing" data-hinge="' + n1(P(D.cx, D.cy - D.h / 2, ZD)[1]) + '"><g transform="' + affine([D.cx, D.cy, ZD], [1, 0, 0], [0, -1, 0]) + '">'
+      + '<path d="' + rr(-D.w / 2, -D.h / 2, D.w, D.h, D.r) + '" fill="url(#gyT-door)" stroke="#a88e6c" stroke-width=".5"/>'
+      + '<g font-family="ui-rounded,system-ui,sans-serif"><path d="M' + n1(-D.w / 2 + 6) + ' ' + n1(-D.h / 2 + 7) + 'l2.6 -3.6l2.6 3.6z" fill="#493b32"/>'
+      + '<text x="' + n1(-D.w / 2 + 8.6) + '" y="' + n1(-D.h / 2 + 9.6) + '" font-size="1.8" font-weight="800" text-anchor="middle" fill="#493b32">PUSH</text>'
+      + '<text x="' + n1(-D.w / 2 + 7) + '" y="' + n1(D.h / 2 - 11) + '" font-size="3.2" font-weight="800" letter-spacing=".5" fill="#bd6849">DULPERE</text>'
+      + '<text x="' + n1(D.w / 2 - 7) + '" y="' + n1(D.h / 2 - 11) + '" font-size="2.2" font-weight="700" letter-spacing=".3" fill="#493b32" text-anchor="end">◁ AUTO STOP</text>'
+      + '<text x="0" y="' + n1(D.h / 2 - 5.5) + '" font-size="1.9" letter-spacing=".35" fill="#6f5d4d" text-anchor="middle">FM / AM  2 BAND  STEREO RADIO CASSETTE RECORDER  <tspan font-weight="800">DR-73</tspan></text></g>'
       + '<g clip-path="url(#gyT-wclip)"><path d="' + wpath + '" fill="#2e261f"/>'
-      + '<g class="gy-tmove"><g transform="translate(' + n1(CASAT[0] - CAS.W / 2) + ' ' + n1(-(CASAT[1] + CAS.H / 2 - D.cy)) + ') scale(.1)">' + tapeSvg() + '</g></g>'
+      + '<g class="gy-tmove"><g transform="translate(' + n1(CASAT[0] - D.cx - CAS.W / 2) + ' ' + n1(-(CASAT[1] + CAS.H / 2 - D.cy)) + ') scale(.1)">' + tapeSvg() + '</g></g>'
       + '<path d="' + wpath + '" fill="url(#gyT-pane)"/></g>'
-      + '<path d="' + wpath + '" fill="none" stroke="#695948" stroke-width="1.5"/>'
-      + screws + '</g></g></g></svg>';
+      + '<path d="' + wpath + '" fill="none" stroke="#695948" stroke-width="1.6"/>'
+      + '</g></g></g></svg>';
   }
   let el = {};
   /** Built when the cassette is first chosen (nothing of it before): the player's stage and the strip of status and timeline. */
@@ -978,33 +1115,34 @@
     if (!document.querySelector('link[href$="fonts/pen.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = ASSET + 'fonts/pen.css'; document.head.appendChild(l); }
     fetchOgg();
     const keyBtn = k => '<button type="button" class="gy-tctl gy-tkey" data-k="' + k + '" aria-label="' + NAMES[k] + '" aria-pressed="false"></button>';
+    const knob = (k, name, v) => '<div class="gy-tctl gy-tknb gy-t' + k + '" data-k="' + k + '" role="slider" tabindex="0" aria-label="' + name + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + v + '"></div>';
     box.innerHTML = '<div class="gy-tdesk"><div class="gy-tpic"></div><div class="gy-thit" aria-hidden="true"></div>'
-      + '<div class="gy-tkeys">' + LAY.keys.map(keyBtn).join('') + '</div>'
-      + '<div class="gy-tctl gy-tvol" role="slider" tabindex="0" aria-label="음량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70"></div></div>'
+      + '<div class="gy-tkeys">' + LAY.keys.filter(k => NAMES[k]).map(keyBtn).join('') + '</div>'
+      + knob('vol', '음량', 70) + knob('bass', '저음', 50) + '</div>'
       + '<div class="gy-tstrip"><div class="gy-trow"><span class="gy-tst"><i class="gy-tled" data-m="stop"></i><span class="gy-tw" role="status" aria-live="polite">정지</span><span class="gy-tn"></span></span>'
       + '<button type="button" class="gy-tctl gy-tface" hidden aria-label="테이프 뒤집기">A면</button></div>'
       + '<div class="gy-tseekrow"><span class="gy-tel">0:00</span><div class="gy-tseek" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">'
       + '<i class="gy-trail"><i class="gy-tfill"></i></i><i class="gy-tthumb"></i></div><span class="gy-tdu">0:00</span></div></div>';
-    el = { desk: box.querySelector('.gy-tdesk'), pic: box.querySelector('.gy-tpic'), hit: box.querySelector('.gy-thit'), vol: box.querySelector('.gy-tvol'),
+    el = { desk: box.querySelector('.gy-tdesk'), pic: box.querySelector('.gy-tpic'), hit: box.querySelector('.gy-thit'), vol: box.querySelector('.gy-tvol'), bass: box.querySelector('.gy-tbass'),
       led: box.querySelector('.gy-tled'), w: box.querySelector('.gy-tw'), n: box.querySelector('.gy-tn'), face: box.querySelector('.gy-tface'),
       el: box.querySelector('.gy-tel'), du: box.querySelector('.gy-tdu'), seek: box.querySelector('.gy-tseek'), fill: box.querySelector('.gy-tfill'), thumb: box.querySelector('.gy-tthumb'), keys: {} };
     for (const b of box.querySelectorAll('.gy-tkey')) el.keys[b.dataset.k] = b;
     box.addEventListener('click', e => {
       const b = e.target.closest('.gy-tkey');
-      if (b) { press(b.dataset.k === 'play' ? 'playkey' : b.dataset.k); return; }
+      if (b) { press(b.dataset.k); return; }
       if (e.target.closest('.gy-tface')) press('flip');
     });
     // a key held: drawn down while the finger is on it (the 3D keys too)
     const held = e => { const b = e.target.closest && e.target.closest('.gy-tkey'); if (b) { if (e.type === 'pointerdown') dip(b.dataset.k); } };
     box.addEventListener('pointerdown', held);
-    wireSeek(); wireCassette(); wireVolume();
+    wireSeek(); wireCassette(); wireKnobs();
     io = new IntersectionObserver(es => { for (const e of es) inView = e.isIntersecting; dirty = true; });
     io.observe(box);
     placeDesk();
     dirty = true;
   }
-  /** The flat player drawn for the box's size (frame()), the hit boxes where frame() has the window, the keys and the wheel. */
-  let placed = '', drawnKeys = '', drawnWheel = -1;
+  /** The flat player drawn for the box's size (frame()), the hit boxes where frame() has the window, the keys and the knobs. */
+  let placed = '', drawnKeys = '', drawnKnobs = '', drawnPtr = '';
   function placeDesk() {
     if (!el.pic) return;
     const r = box.getBoundingClientRect(); if (r.width < 2) return;
@@ -1013,23 +1151,30 @@
     el.pic.innerHTML = playerSvg();
     Object.assign(el, { svg: el.pic.firstChild, packL: $('gyTpackL'), packR: $('gyTpackR'), hubL: box.querySelector('#gyThubL .r'), hubR: box.querySelector('#gyThubR .r'),
       smearL: box.querySelector('#gyThubL .s'), smearR: box.querySelector('#gyThubR .s'), ink: $('gyTink'), lab: box.querySelector('.gy-tlab'),
-      mv: box.querySelector('.gy-tmove'), swing: box.querySelector('.gy-tswing'), player: box.querySelector('.gy-tplayer'), wheel: box.querySelector('.gy-twheel'), k2d: {} });
+      mv: box.querySelector('.gy-tmove'), swing: box.querySelector('.gy-tswing'), player: box.querySelector('.gy-tplayer'), ptr: box.querySelector('.gy-tptr'), k2d: {}, n2d: {} });
     for (const g of box.querySelectorAll('.gy-tk')) el.k2d[g.dataset.k] = g;
-    drawnKeys = ''; drawnWheel = -1; inkKey = '';
+    for (const g of box.querySelectorAll('.gy-tknob')) el.n2d[g.dataset.k] = g;
+    drawnKeys = ''; drawnKnobs = ''; drawnPtr = ''; inkKey = '';
     const px = v => n1(v) + 'px', bb = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
     // the window (a finger leans the player; two taps turn a two-faced tape over)
-    const D = DOOR, ZD = BODY.T / 2 + 0.3, wb = bb([fr.P(-D.win.w / 2, D.win.cy - D.win.h / 2, ZD), fr.P(D.win.w / 2, D.win.cy + D.win.h / 2, ZD), fr.P(D.win.w / 2, D.win.cy - D.win.h / 2, ZD), fr.P(-D.win.w / 2, D.win.cy + D.win.h / 2, ZD)]);
+    const D = DOOR, ZD = ZF - 0.4, wb = bb([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => fr.P(D.cx + a * D.win.w / 2, D.win.cy + b * D.win.h / 2, ZD)));
     Object.assign(el.hit.style, { left: px(wb[0]), top: px(wb[1]), width: px(wb[2] - wb[0]), height: px(wb[3] - wb[1]) });
-    // the keys: each box over its key's top and front, at least 56 × 44, and never over the next key's middle
+    // the keys: each box over its key's top and front, as wide as its share of the bank (never over its neighbour's), at least
+    // 44 px tall (up over the key into the air under the handle)
     LAY.keys.forEach((k, i) => {
-      const q = keyQuads(i, 0), b = bb([...q.top, ...q.front]), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-      const w = Math.max(LAY.hit[0], b[2] - b[0] + 6), h = Math.max(LAY.hit[1], b[3] - b[1] + 10);
-      Object.assign(el.keys[k].style, { left: px(cx - w / 2), top: px(cy - h / 2), width: px(w), height: px(h) });
+      if (!el.keys[k]) return;
+      const q = keyQuads(i, 0), b = bb([...q.top, ...q.front]), g = KEYS.gap / 2;
+      const left = fr.P(q.x0 - g, TOP, q.z1)[0], right = fr.P(q.x1 + g, TOP, q.z1)[0], bottom = b[3] + 6, top = Math.min(b[1] - 6, bottom - LAY.hit);
+      Object.assign(el.keys[k].style, { left: px(left), top: px(top), width: px(right - left), height: px(bottom - top) });
     });
-    // the wheel: what sticks out of the side and a finger's width round it
-    const Wl = WHEEL, vb = bb([fr.P(BODY.W / 2, Wl.y - Wl.r, Wl.z + Wl.t / 2), fr.P(Wl.x + Wl.r, Wl.y, Wl.z - Wl.t / 2), fr.P(BODY.W / 2, Wl.y + Wl.r, Wl.z + Wl.t / 2)]);
-    const vw = Math.max(40, vb[2] - vb[0] + 16), vh = Math.max(56, vb[3] - vb[1] + 8), vx = (vb[0] + vb[2]) / 2, vy = (vb[1] + vb[3]) / 2;
-    Object.assign(el.vol.style, { left: px(Math.min(r.width - vw, vx - vw / 2)), top: px(vy - vh / 2), width: px(vw), height: px(vh) });
+    // the knobs: a finger's square round each (at least 44 px), never over the other
+    const kb = k => { const [x, y] = KNOBS[k], rr2 = KNOBS.r + 1.6; return bb([fr.P(x - rr2, y - rr2, ZF), fr.P(x + rr2, y + rr2, ZF + KNOBS.h), fr.P(x - rr2, y + rr2, ZF + KNOBS.h), fr.P(x + rr2, y - rr2, ZF)]); };
+    const vb = kb('vol'), bs = kb('bass'), mid = (vb[3] + bs[1]) / 2;
+    for (const [k, b2, lo, hi] of [['vol', vb, -1e9, mid], ['bass', bs, mid, 1e9]]) {
+      const cx = (b2[0] + b2[2]) / 2, cy = (b2[1] + b2[3]) / 2, w = Math.max(LAY.hit, b2[2] - b2[0] + 8), h0 = Math.max(LAY.hit, b2[3] - b2[1] + 8);
+      const t0 = Math.max(lo, cy - h0 / 2), t1 = Math.min(hi, cy + h0 / 2);
+      Object.assign(el[k].style, { left: px(Math.max(0, cx - w / 2)), top: px(t0), width: px(w), height: px(t1 - t0) });
+    }
     box.style.setProperty('--gyTkx', n3(fr.kx));
     inkFor(label());
   }
@@ -1088,6 +1233,8 @@
     door.open = true; door.at = performance.now(); dirty = true;
     // (the recording's own moments: its key click with ■'s dip, the latch letting go at 0.30 s as the door starts down)
     sfx('eject', { quiet });
+    // (the latch lets go 0.25 s in: the door pops out on its spring)
+    sfx('doorPop', { quiet, at: ctxOk() ? L.actx.currentTime + 0.26 : undefined });
     box.classList.add('gy-open');
     K.openSheet(L.albumIdx);
   }
@@ -1132,7 +1279,7 @@
       outKind = how;
       if (door.open) { door.open = false; door.shutAt = -1e9; box.classList.remove('gy-open'); }
       // the door let go (the recording from its latch, 0.28 s in, as the door starts down); turned round: the loose hubs rattle
-      if (!reduce) sfx('eject', { offset: 0.28, level: LEVEL.doorOut });
+      if (!reduce) { sfx('eject', { offset: 0.28, level: LEVEL.doorOut }); sfx('doorPop', { level: LEVEL.doorPop - 4 }); }
       if (how === 'flip') { K.say((K.turning % 2 ? 'B' : 'A') + '면으로', 1800); sfx('rattle', { at: ctxOk() ? L.actx.currentTime + 0.25 : undefined }); }
     } else {
       inkFor(label());
@@ -1216,21 +1363,32 @@
     const off = () => { tilt.tx = 0; tilt.tz = 0; tilt.at = 0; dirty = true; };
     el.hit.addEventListener('pointerup', off); el.hit.addEventListener('pointercancel', off); el.hit.addEventListener('pointerleave', off);
   }
-  /* ── the volume wheel at the side: a thumb rolls it up or down (the amplifier's knob turns with it), ↑ ↓ on it too ── */
+  /* ── the knobs at the face's left: VOLUME (the amplifier's knob turns with it) and BASS; a finger turns them (up or right
+     more), ↑ ↓ → ← on them too ── */
   const setVolume = v => {
     v = cl(v);
     if (L.setVolume) L.setVolume(v);
     else { const kn = $('knob'); if (kn) for (let i = 0; i < 40 && Math.abs(L.vol - v) > 0.026; i++) kn.dispatchEvent(new KeyboardEvent('keydown', { key: L.vol < v ? 'ArrowUp' : 'ArrowDown', bubbles: true })); }
     dirty = true;
   };
-  function wireVolume() {
-    const v = el.vol; let at = null;
-    v.addEventListener('pointerdown', e => { at = { y: e.clientY, v: L.vol }; try { v.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
-    // (a wheel's 270° under about 160 px of thumb)
-    v.addEventListener('pointermove', e => { if (at) setVolume(at.v + (at.y - e.clientY) / 160); });
-    const up = () => { at = null; };
-    v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up);
-    v.addEventListener('keydown', e => { const d = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05 }[e.key]; if (d == null) return; e.preventDefault(); e.stopPropagation(); setVolume(L.vol + d); });
+  /** BASS: 0 … 1 (the middle flat), kept for next time; heard through tone(). */
+  let bassV = (() => { const v = parseFloat(kept('gy.lp.bass')); return isFinite(v) ? cl(v) : 0.5; })();
+  const setBass = v => {
+    bassV = cl(Math.abs(cl(v) - 0.5) < 0.02 ? 0.5 : v);
+    try { localStorage.setItem('gy.lp.bass', bassV.toFixed(3)); } catch (e) {}
+    tone(); dirty = true;
+  };
+  const knobOf = k => k === 'vol' ? L.vol : bassV;
+  function wireKnobs() {
+    for (const k of ['vol', 'bass']) {
+      const v = el[k], set = k === 'vol' ? setVolume : setBass; let at = null;
+      v.addEventListener('pointerdown', e => { at = { x: e.clientX, y: e.clientY, v: knobOf(k) }; try { v.setPointerCapture(e.pointerId); } catch (x) {} try { L.ensureAudio(); } catch (x) {} e.preventDefault(); });
+      // (its 300° under about 160 px of finger, up or to the right)
+      v.addEventListener('pointermove', e => { if (at) set(at.v + (at.y - e.clientY + e.clientX - at.x) / 160); });
+      const up = () => { at = null; };
+      v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up);
+      v.addEventListener('keydown', e => { const d = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05 }[e.key]; if (d == null) return; e.preventDefault(); e.stopPropagation(); set(knobOf(k) + d); });
+    }
   }
 
   /* ── each frame: the state, then (seen) the drawing ── */
@@ -1253,7 +1411,7 @@
     // the keys: dipped to the bottom for 90 ms, then to where the latch holds them (paused: half travel); the auto-stop pops them
     for (const k of LAY.keys) {
       const keys = keysOf(m), held = now - travel.dip[k] < 90;
-      let to = keys.includes(k) ? (k === 'play' && m === 'pause' ? HALF : LATCH) : 0;
+      let to = keys.includes(k) ? LATCH : 0;
       if (now < travel.pop && travel.popKey === k) to = LATCH;          // (latched until the auto-stop lets it go)
       if (held) to = 1;
       const x = travel[k], sp = to > x ? 28 : 16;
@@ -1300,8 +1458,6 @@
     let n = 0;
     const keys = keysOf(m);
     // (the 3D deck over it draws the cassette: the flat one is left as it is)
-    // the ▶/Ⅱ key's sign: Ⅱ while it plays (pressed then it pauses)
-    const sign = (m === 'play' || (m === 'search' && wind && wind.play)) ? 'pause' : 'play';
     const flat = !box.classList.contains('gy3d');
     if (flat) {
       const k = 10;                                           // (mm to the drawing's tenths)
@@ -1315,15 +1471,15 @@
       n += put(el.swing, 'transform', p.door ? 'translate(0 ' + n1(hy) + ') scale(1 ' + n3(ks) + ') translate(0 ' + n1(-hy) + ')' : '');
       const [fx, fy] = fr.P(0, 0, 0);
       n += put(el.player, 'transform', p.tiltX || p.tiltZ ? 'rotate(' + n3(-p.tiltZ * 0.8) + ' ' + n1(fx) + ' ' + n1(fy) + ') translate(0 ' + n3(-p.tiltX * 0.6) + ')' : '');
-      // the keys down by their travel, the ▶ key's sign; the wheel's knurls turned with the volume
-      const kk = LAY.keys.map(k => travel[k].toFixed(3)).join() + sign;
-      if (kk !== drawnKeys) { drawnKeys = kk; LAY.keys.forEach((k, i) => { el.k2d[k].innerHTML = keySvg(k, i, travel[k], k === 'play' ? sign : k); }); n++; }
-      const wa = Math.round(L.vol * 270);
-      if (wa !== drawnWheel) { el.wheel.innerHTML = wheelSvg(-wa); n++; }
+      // the keys down by their travel; the knobs turned; the dial's pointer at the place in the side
+      const kk = LAY.keys.map(k => travel[k].toFixed(3)).join();
+      if (kk !== drawnKeys) { drawnKeys = kk; LAY.keys.forEach((k, i) => { el.k2d[k].innerHTML = keySvg(k, i, travel[k]); }); n++; }
+      if (knobsKey() !== drawnKnobs) { for (const k of ['vol', 'bass']) el.n2d[k].innerHTML = knobSvg(k, knobDeg(knobOf(k))); n++; }
+      n += put(el.ptr, 'transform', 'translate(' + n3(dialX(u) - DIAL.cx) + ' 0)');
     }
-    drawnWheel = Math.round(L.vol * 270);
-    for (const k in el.keys) n += put(el.keys[k], 'aria-pressed', keys.includes(k) ? (k === 'play' && m === 'pause' ? 'mixed' : 'true') : 'false');
-    n += put(el.vol, 'aria-valuenow', String(Math.round(L.vol * 100)));
+    drawnKnobs = knobsKey();
+    for (const k in el.keys) n += put(el.keys[k], 'aria-pressed', keys.includes(k) ? 'true' : 'false');
+    n += put(el.vol, 'aria-valuenow', String(Math.round(L.vol * 100))) + put(el.bass, 'aria-valuenow', String(Math.round(bassV * 100)));
     // the status: its LED, the word, the track or how long a wind runs; the chip for a tape with two faces
     const led = m === 'play' ? 'play' : m === 'pause' ? 'pause' : (m === 'rew' || m === 'ff' || m === 'search' || drag) ? 'wind' : 'stop';
     n += put(el.led, 'data-m', led);
@@ -1341,11 +1497,12 @@
   }
   // (drawn when anything shown changed: the place too, moved while stopped by the progress line or ←/→)
   const moved = () => Math.abs(L.albumPos() - lastX) > 0.004 || L.trackIdx !== shownK || faceKey() !== angKey;
-  const keysMoving = () => LAY.keys.some(k => { const m = mode(), on = keysOf(m).includes(k); return travel[k] !== (on ? (k === 'play' && m === 'pause' ? HALF : LATCH) : 0); });
+  const keysMoving = () => LAY.keys.some(k => travel[k] !== (keysOf(mode()).includes(k) ? LATCH : 0));
+  const knobsKey = () => Math.round(L.vol * 300) + ',' + Math.round(bassV * 300);
   G.onFrame(dt => {
     lastAt = performance.now();
     step(dt);
-    if (built && (dirty || wind || L.playing || phase || drag || door.open || performance.now() - door.shutAt < 400 || Math.abs(ang.sl) > 0.01 || moved() || keysMoving() || Math.round(L.vol * 270) !== drawnWheel)) draw(false);
+    if (built && (dirty || wind || L.playing || phase || drag || door.open || performance.now() - door.shutAt < 400 || Math.abs(ang.sl) > 0.01 || moved() || keysMoving() || knobsKey() !== drawnKnobs)) draw(false);
   });
   G.onTrack(() => { dirty = true; panelWords(); if (built && !phase) inkFor(label()); });
 
@@ -1364,6 +1521,7 @@
   /* ── the machine chosen (vinyl.js: the pills) ── */
   function chosen(m) {
     // (the music went on while the turntable was the deck: the cassette takes it up as it is, nothing heard for a change it did not make)
+    tone();
     if (m === 'tape') { build(); lastMode = mode(); panelWords(); placed = ''; dirty = true; return; }
     // the turntable now: a search lands and plays there, a wind stops where it is, the tape's end is the side's start again
     const w = wind;
@@ -1396,11 +1554,11 @@
     state() {
       const A = album(), m = mode(), u = uNow(), pk = math.packs(u, A.total), t = tapeOf(), now = performance.now();
       const p = poseNow(now), [te, td] = times(), d = detail(m);
-      return { mode: m, keys: keysOf(m), half: m === 'pause', face: t.face, faces: twoFaced() ? 2 : 1, tape: mine() ? t.no : 'rec' + L.albumIdx, door: door.open ? 'open' : 'shut',
+      return { mode: m, keys: keysOf(m), face: t.face, faces: twoFaced() ? 2 : 1, tape: mine() ? t.no : 'rec' + L.albumIdx, door: door.open ? 'open' : 'shut',
         x: L.albumPos(), u, packs: { sup: pk.sup, take: pk.take }, shown: math.shown(u), angles: { l: ang.l, r: ang.r, sl: ang.sl, sr: ang.sr }, counter: counterNow(),
         word: wordOf(m), line: wordOf(m) + (d ? ' · ' + d : ''), time: [te, td], anim: phase, phaseU: phaseU(), dir: wind ? wind.dir : 0, v: wind ? wind.v || 0 : 0,
         drag: !!drag, tug: (now - tug) / 1000,
-        travel: { rew: travel.rew, play: travel.play, stop: travel.stop, ff: travel.ff }, sign: (m === 'play' || (m === 'search' && wind && wind.play)) ? 'pause' : 'play',
+        travel: Object.fromEntries(LAY.keys.map(k => [k, travel[k]])), dial: u, bass: bassV,
         pose: p, lift: p.lift, hinge: p.door, tilt: { x: p.tiltX, z: p.tiltZ }, flip: phase.endsWith(':flip') ? p.rot : 0, vol: L.vol };
     },
     press: k => press(String(k)), command: c => command(String(c)), sideEnd, tick: dt => step(+dt || 0), label,
@@ -1414,7 +1572,7 @@
     /** For checks: pictures drawn, the cassette's moves seen (out/in), the sound: its levels, the recordings, the last one-shots. */
     get draws() { return draws; }, get anims() { return anims.slice(); },
     sound: () => ({ hiss: snd.hissG ? snd.hissG.gain.value : 0, whir: snd.whir && !snd.whir.held ? snd.whir.out.gain.value : 0, whirHeld: !!(snd.whir && snd.whir.held), whirLevel: snd.whir ? snd.whir.level : null, buzz: snd.whir ? snd.whir.f : 0,
-      flutter: !!snd.flut, level: LEVEL, mIn: M_IN, files: { eject: !!snd.ogg.eject, seat: !!snd.ogg.seat }, last: snd.fired.slice() }),
+      flutter: !!snd.flut, bass: snd.shelf ? snd.shelf.gain.value : 0, level: LEVEL, mIn: M_IN, files: { eject: !!snd.ogg.eject, seat: !!snd.ogg.seat }, last: snd.fired.slice() }),
     /** For checks: a line as the hand writes it (letters off their line; the phone's own print kept on it). */
     ink: (t, size = 7.4, seed = 7) => hand(t, size, seed)
   };

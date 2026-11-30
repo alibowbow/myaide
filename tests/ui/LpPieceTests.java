@@ -254,7 +254,7 @@ public class LpPieceTests {
         }
         assertEquals(404, serve(req("GET", LP + "/__gyeot/addon/walnut-x.jpg", Map.of())).getStatusCode());
         // The cassette's pictures (WebP), its two recordings (Ogg) and its handwriting font (woff2 chunks and their CSS)
-        for (String n : new String[] { "shell-col", "label-col", "label-nor", "keys-terra", "pack-col", "sheen", "window" }) {
+        for (String n : new String[] { "shell-col", "label-col", "label-nor", "micro-nor", "pack-col", "sheen", "window" }) {
             WebResourceResponse w = serve(req("GET", LP + "/__gyeot/addon/cassette/" + n + ".webp", Map.of()));
             assertEquals(n, 200, w.getStatusCode()); assertEquals("image/webp", w.getMimeType());
             byte[] b = read(w); assertTrue(n + ": a WebP", b.length > 100 && new String(b, 0, 4, StandardCharsets.US_ASCII).equals("RIFF") && new String(b, 8, 4, StandardCharsets.US_ASCII).equals("WEBP"));

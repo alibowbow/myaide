@@ -202,34 +202,6 @@ export function windowMarks(Wm, Hm, S) {
   return c;
 }
 
-/* ───────────── the keys' tops: rew, play, pause, stop, ff, and a plain cell for their sides; debossed signs ───────────── */
-const KEYCELLS = 6;
-function signs(g, cell, fill) {
-  g.fillStyle = fill;
-  const tri = (x, y, s, dir = 1) => { g.beginPath(); g.moveTo(x - s * 0.45 * dir, y - s * 0.55); g.lineTo(x + s * 0.55 * dir, y); g.lineTo(x - s * 0.45 * dir, y + s * 0.55); g.closePath(); g.fill(); };
-  const cx = i => i * cell + cell / 2, cy = cell / 2, s = cell * 0.2;
-  tri(cx(0) - s * 0.5, cy, s, -1); tri(cx(0) + s * 0.5, cy, s, -1);
-  tri(cx(1) + s * 0.05, cy, s * 1.15);
-  g.fillRect(cx(2) - s * 0.55, cy - s * 0.6, s * 0.36, s * 1.2); g.fillRect(cx(2) + s * 0.19, cy - s * 0.6, s * 0.36, s * 1.2);
-  g.fillRect(cx(3) - s * 0.5, cy - s * 0.5, s, s);
-  tri(cx(4) - s * 0.5, cy, s); tri(cx(4) + s * 0.5, cy, s);
-}
-export function keyAtlas(base, ink, cell = 256) {
-  const [c, g] = canvas(cell * KEYCELLS, cell), rnd = seeded(3);
-  g.fillStyle = base; g.fillRect(0, 0, c.width, c.height);
-  for (let i = 0; i < 1600; i++) { g.fillStyle = 'rgba(' + (rnd() < 0.5 ? '255,255,255' : '0,0,0') + ',' + (0.02 + rnd() * 0.03) + ')'; g.fillRect(rnd() * c.width, rnd() * c.height, 2, 2); }
-  // the cell's edge a shade lighter (the cap's rounded rim catching the light: the top is drawn inset of it)
-  for (let i = 0; i < KEYCELLS; i++) { const gr = g.createRadialGradient(i * cell + cell / 2, cell / 2, cell * 0.3, i * cell + cell / 2, cell / 2, cell * 0.72); gr.addColorStop(0, 'rgba(255,250,240,0)'); gr.addColorStop(1, 'rgba(255,250,240,.10)'); g.fillStyle = gr; g.fillRect(i * cell, 0, cell, cell); }
-  g.save(); g.filter = 'blur(0.8px)'; signs(g, cell, ink); g.restore();
-  return c;
-}
-export function keyHeight(cell = 256) {
-  const [c, g] = canvas(cell * KEYCELLS, cell);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  g.save(); g.filter = 'blur(2.2px)'; signs(g, cell, '#000'); g.restore();
-  return c;
-}
-
 /* ───────────── portable's grafts: the moulded micro-texture, the packs' wound edges, the glass's reflection ───────────── */
 /** An orange peel and a few tiny pits moulded into ABS: a tiling height field. */
 export function microHeight(seed) {
@@ -287,8 +259,6 @@ export async function all() {
   const scr = screwMaps(256);
   out['screw-col'] = [scr.color, 'color']; out['screw-rgh'] = [scr.rough, 'data']; out['screw-nor'] = [normalFrom(scr.height, 5), 'exact'];
   out['window'] = [windowMarks(60, 18, 16), 'exact'];
-  out['keys-cream'] = [keyAtlas('#f1e5cf', INK), 'color']; out['keys-terra'] = [keyAtlas('#bd6849', '#f6ecdb'), 'color'];
-  out['keys-nor'] = [normalFrom(keyHeight(), 2.4), 'exact'];
   out['micro-nor'] = [normalFrom(microHeight(3), 1.6, true), 'exact'];
   const pk = packFace();
   out['pack-col'] = [pk.color, 'color']; out['pack-rgh'] = [pk.rough, 'data'];

@@ -202,7 +202,7 @@ html.gy-tabbed .panel .keys{display:none}
    (html[data-gy-view]) and in its own tab on a wide screen. One warm stage in two zones, as the reference ("우리들의 카세트")
    has its window and its status under it: the stage (1000:680 over the box's width) with the player standing on the floor,
    and the strip under it (62 px; 72 from a 600 px box): the status and the timeline. The stage's flat picture is the 2D player
-   (an SVG of tape.js frame()'s view); the keys on its top, the wheel at its side and its window are see-through hit boxes laid
+   (an SVG of tape.js frame()'s view); the keys on its top, the knobs on its face and its window are see-through hit boxes laid
    where frame() puts them, so they work the same over the 3D picture. Small (CLAUDE.md): no full-width bars, a 24 px chip.
    Nothing of it before it is chosen. */
 .gy-tape{position:relative;width:100%;display:flex;flex-direction:column;container-type:inline-size;border-radius:14px;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
@@ -216,12 +216,12 @@ html:not(.gy-tabbed)[data-gy-view="tape"] .deck{display:none}
 .gy-tdesk svg.gy-tsvg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
 .gy-tdesk .gy-tmove{transform-box:fill-box;transform-origin:50% 50%;will-change:transform}
 .gy-tdesk>.gy-thit{position:absolute;z-index:1;touch-action:none;-webkit-tap-highlight-color:transparent}
-/* the keys on the player's top and its volume wheel: boxes for the finger over what is drawn (2D or 3D), never drawn themselves */
+/* the keys on the player's top and its two knobs: boxes for the finger over what is drawn (2D or 3D), never drawn themselves */
 .gy-tdesk>.gy-tkeys{position:absolute;inset:0;z-index:2;pointer-events:none}
 .gy-tkeys>.gy-tkey{position:absolute;-webkit-appearance:none;appearance:none;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;pointer-events:auto;
   touch-action:manipulation;outline:none;-webkit-tap-highlight-color:transparent}
-.gy-tdesk>.gy-tvol{position:absolute;z-index:2;border-radius:10px;cursor:ns-resize;touch-action:none;outline:none}
-.gy-tkey:focus-visible,.gy-tvol:focus-visible{outline:2px solid #bd6849;outline-offset:-2px}
+.gy-tdesk>.gy-tknb{position:absolute;z-index:2;border-radius:10px;cursor:ns-resize;touch-action:none;outline:none}
+.gy-tkey:focus-visible,.gy-tknb:focus-visible{outline:2px solid #bd6849;outline-offset:-2px}
 /* the strip: the status (an LED, the word, the track; the A면/B면 chip) and the timeline (elapsed, the line, the length) */
 .gy-tape>.gy-tstrip{position:relative;z-index:1;height:62px;flex:none;box-sizing:border-box;padding:2px 9% 12px;display:flex;flex-direction:column;justify-content:center;gap:3px;
   font-size:13px;line-height:1}

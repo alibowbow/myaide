@@ -201,7 +201,8 @@ export function kit(THREE) {
   /** A turned part about the z axis: a profile [[r, h]] (h up), uv planar over radius R. */
   function latheZ(prof, seg, R) {
     const pos = [], nor = [], uv = [], col = [], P = prof.length;
-    const pn = prof.map((p, i) => { const a = prof[Math.max(0, i - 1)], b = prof[Math.min(P - 1, i + 1)], dr = b[0] - a[0], dh = b[1] - a[1], l = Math.hypot(dr, dh) || 1; return [dh / l, -dr / l]; });
+    // (the normal the side the faces show: out of a profile drawn from the axis outward, up where it rises toward the axis)
+    const pn = prof.map((p, i) => { const a = prof[Math.max(0, i - 1)], b = prof[Math.min(P - 1, i + 1)], dr = b[0] - a[0], dh = b[1] - a[1], l = Math.hypot(dr, dh) || 1; return [-dh / l, dr / l]; });
     const Vx = (i, j) => { const f = j / seg * TAU, c = Math.cos(f), s = Math.sin(f), [r, h] = prof[i], [nr, nh] = pn[i]; return { p: [r * c, r * s, h], n: [nr * c, nr * s, nh], uv: [0.5 + r * c / (2 * R), 0.5 + r * s / (2 * R)] }; };
     const push = (...vs) => { for (const q of vs) { pos.push(...q.p); nor.push(...q.n); uv.push(...q.uv); col.push(1, 1, 1); } };
     for (let i = 0; i < P - 1; i++) for (let j = 0; j < seg; j++) { const a = Vx(i, j), b = Vx(i, j + 1), c = Vx(i + 1, j + 1), d = Vx(i + 1, j); push(a, d, c, a, c, b); }
