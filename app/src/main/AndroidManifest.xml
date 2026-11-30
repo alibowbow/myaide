@@ -49,6 +49,9 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- 휴대폰 보안 · 데이터 탈취 점검: how much each app sent and received while not on screen (NetworkStatsManager: numbers only,
+         never what was sent). Granted only when the owner turns on 사용 정보 접근 for this app in Settings; nothing at install. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -79,6 +82,12 @@
         <intent><action android:name="android.accessibilityservice.AccessibilityService" /></intent>
         <intent><action android:name="android.service.notification.NotificationListenerService" /></intent>
         <intent><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent>
+        <!-- 휴대폰 보안 · 좀비폰 점검: apps that start at boot or hear incoming texts are seen even with no icon, the way a
+             remote-control app hides. Only what PackageManager says of them (permissions, installer); nothing is opened. -->
+        <intent><action android:name="android.intent.action.BOOT_COMPLETED" /></intent>
+        <intent><action android:name="android.provider.Telephony.SMS_RECEIVED" /></intent>
+        <!-- 휴대폰 보안 · Wi-Fi 점검: when another app's VPN is up, the apps that can run one are named (Android does not say whose it is). -->
+        <intent><action android:name="android.net.VpnService" /></intent>
         <!-- 퍼레's 찾아 틀기: music and video apps that play or search what is asked. -->
         <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>
         <intent><action android:name="android.intent.action.SEARCH" /></intent>

@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import dev.jun.gyeot.core.PhoneRisk;
+import dev.jun.gyeot.core.ZombieCheck;
 import java.util.*;
 import org.json.*;
 
@@ -16,7 +17,12 @@ import org.json.*;
 final class SecurityWatch {
     static final String PAUSE_MESSAGE = "긴급 보호 중이에요. 내 휴대폰 → 휴대폰 보안에서 다시 시작할 수 있어요.";
     private static final int PERIODIC = 34710, EVENT = 34711, ALERT = 34712;
-    static final String CHANNEL = "phone-security";
+    /** Runs when the accessibility or notification-access list changes, even while the app is not running (a content-trigger job). */
+    static final int TRIGGER = 34714;
+    private static final int URGENT = 34830;
+    static final String CHANNEL = "phone-security", URGENT_CHANNEL = "phone-security-urgent";
+    /** The baseline's version: 2 sees apps with no icon too (the manifest's queries); the first scan on it adds them without news. */
+    private static final int VERSION = 2;
     private static boolean observing;
     private static ContentObserver observer;
     private static BroadcastReceiver packages;
@@ -53,19 +59,25 @@ final class SecurityWatch {
     private static void record(JSONArray history, long time, String id, String message, boolean alert) throws JSONException {
         history.put(new JSONObject().put("at", time).put("pkg", id).put("message", message).put("alert", alert));
     }
-    record Snapshot(PhoneRisk.Device device, int alerts) {}
+    /** urgent: the changes told at once, each with its own notification (a new accessibility service, admin, notification reader or sideloaded app). */
+    record Snapshot(PhoneRisk.Device device, int alerts, List<ZombieCheck.Alert> urgent, List<PhoneRisk.App> apps) {}
     /** Capture and commit in the same order, even if an automatic and manual scan overlap. */
     static synchronized Snapshot refresh(Context c, java.util.function.BooleanSupplier cancelled) throws JSONException {
         if (cancelled.getAsBoolean()) return null;
         var device=PhoneCheck.device(c);
-        var apps=PhoneCheck.userApps(c);
+        // Every app (the system ones too: a browser or 내 파일 allowed to install apps is a finding); the baseline keeps the user's.
+        var apps=PhoneCheck.apps(c,false);
         if (cancelled.getAsBoolean()) return null;
-        return new Snapshot(device, compare(c,apps,device));
+        List<ZombieCheck.Alert> urgent=new ArrayList<>();
+        int alerts=compare(c,apps,device,urgent);
+        return new Snapshot(device, alerts, urgent, apps);
     }
-    private static int compare(Context c,List<PhoneRisk.App> apps,PhoneRisk.Device device) throws JSONException {
+    private static int compare(Context c,List<PhoneRisk.App> apps,PhoneRisk.Device device,List<ZombieCheck.Alert> urgent) throws JSONException {
         if (apps.isEmpty()) throw new IllegalStateException("앱 목록을 읽지 못했어요.");
         SharedPreferences p = prefs(c);
         boolean first = !p.contains("baseline");
+        // The first scan after the baseline learned to see apps with no icon: those are new to it, not new on the phone.
+        boolean quiet = !first && p.getInt("version", 1) < VERSION;
         JSONObject old = new JSONObject(p.getString("baseline", "{}")), next = new JSONObject();
         JSONArray events = history(c);
         long now = System.currentTimeMillis();
@@ -85,13 +97,16 @@ final class SecurityWatch {
                     if (!current.contains(power)) lost.add(power);
                 }
             }
+            if (previous == null && quiet) continue;
             boolean sourceChanged=previous!=null && !app.installer().equals(previous.optString("source"));
+            var told = ZombieCheck.alert(app, gained, previous == null);
+            if (told != null) urgent.add(told);
             if (previous == null || !gained.isEmpty() || !lost.isEmpty() || sourceChanged) {
-                String source = app.installer().isBlank() ? "설치 출처 미확인" : PhoneRisk.fromStore(app) ? "스토어 설치" : "스토어 외 설치";
+                String source = app.installer().isBlank() ? "설치 출처 미확인" : ZombieCheck.source(app);
                 String message = app.label() + (previous == null ? " · 새로 확인 · " + source : sourceChanged ? " · 설치 출처 변경 · " + source : " · 권한 변경")
                         + (gained.isEmpty() ? "" : " · " + String.join(", ", gained) + " 사용")
                         + (lost.isEmpty() ? "" : " · " + String.join(", ",lost) + " 해제");
-                boolean alert = !gained.isEmpty() || ((previous==null || sourceChanged) && !app.installer().isBlank() && !PhoneRisk.fromStore(app));
+                boolean alert = told != null || !gained.isEmpty() || ((previous==null || sourceChanged) && !app.installer().isBlank() && !ZombieCheck.trusted(app));
                 record(events, now, app.id(), message, alert);
                 if (alert) alerts++;
             }
@@ -106,9 +121,12 @@ final class SecurityWatch {
         if (!first && !p.getBoolean("adb",device.adb()) && device.adb()) {
             record(events,now,"","USB 디버깅이 켜졌어요",true); alerts++;
         }
+        if (!first && !p.getBoolean("adbWifi",false) && device.wirelessAdb()==1) {
+            record(events,now,"","무선 디버깅이 켜졌어요",true); alerts++;
+        }
         while (events.length()>80) events.remove(0);
         p.edit().putString("baseline",next.toString()).putString("history",events.toString()).putLong("last",now)
-                .putBoolean("lock",device.lock()).putBoolean("adb",device.adb()).apply();
+                .putBoolean("lock",device.lock()).putBoolean("adb",device.adb()).putBoolean("adbWifi",device.wirelessAdb()==1).putInt("version",VERSION).apply();
         return alerts;
     }
     static void setEnabled(Context context, boolean on) {
@@ -120,7 +138,7 @@ final class SecurityWatch {
     static void restore(Context c) {
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
         if (!enabled(c)) {
-            jobs.cancel(PERIODIC); jobs.cancel(EVENT);
+            jobs.cancel(PERIODIC); jobs.cancel(EVENT); jobs.cancel(TRIGGER);
             if (observing) {
                 c.unregisterReceiver(packages);
                 c.getContentResolver().unregisterContentObserver(observer);
@@ -131,6 +149,7 @@ final class SecurityWatch {
         ComponentName component = new ComponentName(c, SecurityJob.class);
         if (jobs.getPendingJob(PERIODIC)==null)
             jobs.schedule(new JobInfo.Builder(PERIODIC,component).setPeriodic(6*60*60_000L).setRequiresBatteryNotLow(true).setPersisted(true).build());
+        if (jobs.getPendingJob(TRIGGER)==null) watchSettings(c);
         if (observing) return;
         observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override public void onChange(boolean selfChange) { enqueue(c); }
@@ -152,6 +171,53 @@ final class SecurityWatch {
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
         if (jobs.getPendingJob(EVENT)==null)
             jobs.schedule(new JobInfo.Builder(EVENT,new ComponentName(c,SecurityJob.class)).setMinimumLatency(3000).setRequiresBatteryNotLow(true).build());
+    }
+    /**
+     * A job that runs when the accessibility or notification-access list changes, even with the app closed (JobScheduler watches
+     * the settings): a trojan turning itself on is told within seconds, not at the next 6-hour scan. Scheduled again after each run.
+     */
+    static void watchSettings(Context c) {
+        if (!enabled(c)) return;
+        try {
+            JobInfo.Builder job = new JobInfo.Builder(TRIGGER, new ComponentName(c, SecurityJob.class));
+            for (String key : List.of(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "enabled_notification_listeners"))
+                job.addTriggerContentUri(new JobInfo.TriggerContentUri(Settings.Secure.getUriFor(key), 0));
+            c.getSystemService(JobScheduler.class).schedule(job.setTriggerContentUpdateDelay(1500).setTriggerContentMaxDelay(10_000).build());
+        } catch (RuntimeException unsupported) { /* the observer and the periodic scan still run */ }
+    }
+    /**
+     * One notification per urgent change, at once (a few at most): the app, where it came from, what it can do, and the switch that
+     * turns it off in one tap (접근성, 기기 관리자, 알림 접근, or the app's own page), besides 좀비폰 점검.
+     */
+    static void notifyUrgent(Context c, List<ZombieCheck.Alert> urgent) {
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if (nm==null || !nm.areNotificationsEnabled() || urgent.isEmpty()) return;
+        nm.createNotificationChannel(new NotificationChannel(URGENT_CHANNEL,"좀비폰 의심 알림",NotificationManager.IMPORTANCE_HIGH));
+        Map<String,String> listeners=PhoneCheck.components(c,"enabled_notification_listeners");
+        for (ZombieCheck.Alert a : urgent.subList(0,Math.min(3,urgent.size()))) {
+            int id=URGENT+(a.id().hashCode() & 0xff);
+            PendingIntent look=PendingIntent.getActivity(c,id,new Intent(c,PhoneSecurityActivity.class).putExtra("page","zombie"),
+                    PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            List<Intent> off=switch (a.kind()) {
+                case "접근성" -> SecurityPages.accessibility();
+                case "기기 관리자" -> SecurityPages.admins();
+                case "알림 접근" -> SecurityPages.listener(listeners.get(a.id()));
+                default -> List.of(SecurityPages.appInfo(a.id()));
+            };
+            Intent best=SecurityPages.best(c,off);
+            String offLabel=switch (a.kind()) { case "접근성" -> "접근성 끄기"; case "기기 관리자" -> "관리자 해제"; case "알림 접근" -> "알림 접근 끄기"; default -> "앱 정보"; };
+            String way=SecurityPages.path(a.kind());
+            Notification.Builder note=new Notification.Builder(c,URGENT_CHANNEL).setSmallIcon(R.drawable.ic_lock).setContentTitle(a.title())
+                    .setContentText(a.text()).setStyle(new Notification.BigTextStyle().bigText(a.text()+(way.isEmpty()?"":"\n"+way)))
+                    .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(look).setAutoCancel(true);
+            if (best!=null) note.addAction(new Notification.Action.Builder(null,offLabel,
+                    PendingIntent.getActivity(c,id+1000,best,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            if (!"스토어 밖 설치".equals(a.kind())) note.addAction(new Notification.Action.Builder(null,"앱 정보",
+                    PendingIntent.getActivity(c,id+2000,SecurityPages.appInfo(a.id()),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            else note.addAction(new Notification.Action.Builder(null,"삭제",
+                    PendingIntent.getActivity(c,id+2000,SecurityPages.uninstall(a.id()),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            nm.notify(id,note.build());
+        }
     }
     static void notifyChanges(Context c, int count) {
         NotificationManager nm=c.getSystemService(NotificationManager.class);

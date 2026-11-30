@@ -44,6 +44,8 @@ public final class GyeotApp extends Application {
             // Gemini 무료 한도, shared by every Gemini call the app makes on its own.
             GeminiQuotas.use(store);
             if (SecurityWatch.enabled(this)) SecurityWatch.restore(this);
+            // 휴대폰 보안 · Wi-Fi 경고: Android calls back when the Wi-Fi changes; an open, fake-twin or proxied one is told once.
+            try { WifiGuard.start(this); } catch (RuntimeException unavailable) { /* the Wi-Fi page still checks when opened */ }
             // How Android ended the previous process; a system kill during a call or task gets one notice.
             String exit = DiagnosticsExport.readExits(this);
             if (exit != null) store.exitNotice = exit;
