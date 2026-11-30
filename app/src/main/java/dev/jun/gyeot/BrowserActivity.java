@@ -476,7 +476,7 @@ public final class BrowserActivity extends Activity {
         String page = tab.url, document = tab.document;
         java.util.concurrent.atomic.AtomicBoolean consent = new java.util.concurrent.atomic.AtomicBoolean(true);
         AlertDialog[] held = new AlertDialog[1];
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("YouTube 앱에서 열까요?")
+        AlertDialog dialog = Ui.dialog(this).setTitle("YouTube 앱에서 열까요?")
             .setMessage("현재 브라우저 탭과 대화는 유지돼요. YouTube 앱이 없으면 이 페이지에 그대로 머물러요.\n\n" + safe)
             .setNegativeButton("취소", null).setPositiveButton("YouTube 앱 열기", (d, which) -> {
                 if (!consent.compareAndSet(true, false) || youtubeDialog != held[0] || !held[0].isShowing()) return;
@@ -540,13 +540,19 @@ public final class BrowserActivity extends Activity {
         try { view.capturePixels().accept(bitmap -> done.accept(bitmap, at), failure -> done.accept(null, null)); }
         catch (RuntimeException failed) { done.accept(null, null); }
     }
+    /** The tab as this screen draws it now, for the browser AI's look: the page shown, or the one beside it in 화면 분할; else null. */
+    private org.mozilla.geckoview.GeckoResult<android.graphics.Bitmap> tabPixels(BrowserEngine.Tab tab) {
+        GeckoView view = tab == engine.current ? web : tab == engine.split ? splitView : null;
+        if (view == null || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) return null;
+        return view.capturePixels();
+    }
     /**
      * Back in front: put back in place (after a swipe to 홈 it was left swiped away) before it is drawn. Not on leaving (onStop):
      * the phone still showed this window until the home screen had drawn, and the swiped-away browser came back into sight for a
      * moment after the swipe had ended (준: video 14:54, after 0.4.686).
      */
     @Override protected void onStart() { super.onStart(); slideReset(); coverWithShot(); }
-    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
+    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.screenPixels = this::tabPixels; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
     @Override protected void onPause() {
         // The left page shows this screen as it was in its last picture (freshShot): one taken now would be black (the page lets go).
         progressUiHandler.removeCallbacks(freshShot);
@@ -2337,9 +2343,25 @@ public final class BrowserActivity extends Activity {
         engine.manual(); // Synchronous, validated source session only; the engine captures its post-handoff token.
         GeckoResult<GeckoSession.PromptDelegate.PromptResponse> result = new GeckoResult<>();
         String origin = BrowserTools.origin(engine.current.url);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(origin + (prompt.title == null ? "" : " · " + prompt.title));
+        AlertDialog.Builder builder = Ui.dialog(this).setTitle(origin + (prompt.title == null ? "" : " · " + prompt.title));
         build.accept(builder, result); AlertDialog dialog = builder.create();
         dialog.setOnDismissListener(d -> { dialogs.remove(dialog); if (!prompt.isComplete()) result.complete(prompt.dismiss()); }); show(dialog); return result;
+    }
+    /**
+     * A page's own list (a <select>, which saved login to fill) as the app's menu (Ui.Menu): a small card at the bottom, one
+     * line per option, as the AlertDialog list it was is no longer used for menus (on an unfolded Fold it came out 100dp wide).
+     * Closed without a pick, the page hears it was dismissed, as before.
+     */
+    private <P extends GeckoSession.PromptDelegate.BasePrompt> GeckoResult<GeckoSession.PromptDelegate.PromptResponse> choose(GeckoSession session, P prompt, java.util.function.BiConsumer<Ui.Menu, GeckoResult<GeckoSession.PromptDelegate.PromptResponse>> build) {
+        if (engine.current == null || engine.current.session != session || !engine.visible || !engine.liveSession(session))
+            return GeckoResult.fromValue(prompt.dismiss());
+        engine.manual(); // Synchronous, validated source session only; the engine captures its post-handoff token.
+        GeckoResult<GeckoSession.PromptDelegate.PromptResponse> result = new GeckoResult<>();
+        String origin = BrowserTools.origin(engine.current.url);
+        Ui.Menu menu = ui.menu(origin + (prompt.title == null ? "" : " · " + prompt.title));
+        build.accept(menu, result);
+        menu.sheet.setOnDismissListener(d -> { dialogs.remove(menu.sheet); if (!prompt.isComplete()) result.complete(prompt.dismiss()); });
+        dialogs.add(menu.sheet); menu.show(null); return result;
     }
     private final GeckoSession.PromptDelegate prompts = new GeckoSession.PromptDelegate() {
         /**
@@ -2400,17 +2422,20 @@ public final class BrowserActivity extends Activity {
             if (!engine.liveSession(session) || p.options == null || p.options.length == 0) return GeckoResult.fromValue(p.dismiss());
             String[] labels = new String[p.options.length];
             for (int i = 0; i < labels.length; i++) { String u = p.options[i].value == null ? "" : p.options[i].value.username; labels[i] = u == null || u.isBlank() ? "아이디 없는 로그인" : u; }
-            return prompt(session, p, (b, r) -> b.setMessage(null).setItems(labels, (d, n) -> r.complete(p.confirm(p.options[n]))).setNegativeButton("취소", (d, w) -> r.complete(p.dismiss())));
+            return choose(session, p, (m, r) -> m.items(labels, n -> r.complete(p.confirm(p.options[n]))));
         }
         @Override public GeckoResult<PromptResponse> onChoicePrompt(GeckoSession session, ChoicePrompt p) { if (!engine.liveSession(session)) return GeckoResult.fromValue(p.dismiss());
             List<ChoicePrompt.Choice> options = new ArrayList<>(); flatten(p.choices, options); String[] labels = options.stream().map(c -> c.label).toArray(String[]::new);
-            return prompt(session, p, (b, r) -> {
+            return choose(session, p, (m, r) -> {
                 if (p.type == ChoicePrompt.Type.MULTIPLE) {
-                    boolean[] checked = new boolean[options.size()]; for (int i = 0; i < checked.length; i++) checked[i] = options.get(i).selected;
-                    b.setMultiChoiceItems(labels, checked, (d, n, on) -> { if (!options.get(n).disabled) checked[n] = on; });
-                    b.setPositiveButton("완료", (d, w) -> { List<ChoicePrompt.Choice> chosen = new ArrayList<>(); for (int i = 0; i < checked.length; i++) if (checked[i]) chosen.add(options.get(i)); r.complete(p.confirm(chosen.toArray(new ChoicePrompt.Choice[0]))); });
-                } else b.setItems(labels, (d, n) -> r.complete(options.get(n).disabled ? p.dismiss() : p.confirm(options.get(n))));
-                b.setNegativeButton("취소", (d, w) -> r.complete(p.dismiss()));
+                    boolean[] checked = new boolean[options.size()], locked = new boolean[options.size()];
+                    for (int i = 0; i < checked.length; i++) { checked[i] = options.get(i).selected; locked[i] = options.get(i).disabled; }
+                    m.toggles(labels, checked, locked);
+                    m.primary("완료", () -> { List<ChoicePrompt.Choice> chosen = new ArrayList<>(); for (int i = 0; i < checked.length; i++) if (checked[i]) chosen.add(options.get(i)); r.complete(p.confirm(chosen.toArray(new ChoicePrompt.Choice[0]))); });
+                } else {
+                    int selected = -1; for (int i = 0; i < options.size(); i++) if (options.get(i).selected) selected = i;
+                    m.choices(labels, selected, n -> r.complete(options.get(n).disabled ? p.dismiss() : p.confirm(options.get(n))));
+                }
             });
         }
     };

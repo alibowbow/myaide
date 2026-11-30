@@ -59,7 +59,7 @@ public final class NoticeActivity extends Activity {
         LinearLayout actions = ui.row();
         actions.addView(ui.chip("AI로 요약", this::summarize));
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2); gap.leftMargin = ui.dp(8);
-        actions.addView(ui.chip("모두 지우기", () -> new AlertDialog.Builder(this).setTitle("모은 알림을 모두 지울까요?").setNegativeButton("취소", null)
+        actions.addView(ui.chip("모두 지우기", () -> Ui.dialog(this).setTitle("모은 알림을 모두 지울까요?").setNegativeButton("취소", null)
             .setPositiveButton("지우기", (d, w) -> { NoticeListener.clear(this); draw(); }).show()), gap);
         ui.add(body, actions, 8);
         summary = ui.text("", 14, 400, Ui.TEXT); summary.setLineSpacing(ui.dp(3), 1); summary.setTextIsSelectable(true); summary.setVisibility(View.GONE);

@@ -208,7 +208,7 @@ public final class GeminiProtocol {
         // A separate caption connection may finish late and is display-only for this gate.
         if (options.inputTranscription || mode.equals(ASSISTANT) && !options.browserOnly) merge(config, "inputAudioTranscription", obj());
         if (options.browserOnly) {
-            JSONObject control = BrowserTools.declaration();
+            JSONObject control = BrowserTools.liveDeclaration();
             if (extended(options.model)) merge(control, "behavior", "NON_BLOCKING");
             merge(config, "tools", arr(obj("functionDeclarations", arr(control))), "systemInstruction", obj("parts", arr(obj("text",
                 "You operate the user's in-app browser. Read the current page, then carry out the user's request with browser_control. Answer concisely in Korean. " + BrowserTools.RULES))));

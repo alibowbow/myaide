@@ -242,8 +242,10 @@ public class DayLogTests {
         assertTrue("capped: " + digest.length(), digest.length() <= dev.jun.gyeot.core.Proactive.DAY_LIMIT);
         assertTrue(digest, digest.contains("하루 기록") && digest.contains("YouTube 1시간 20분") && digest.contains("카카오톡"));
         assertFalse("no message words: " + digest, digest.contains("메시지 내용"));
-        String brief = dev.jun.gyeot.core.Proactive.briefInput(System.currentTimeMillis(), ZONE, "", "", "", List.of(), new ArrayList<>(), new org.json.JSONArray(), digest);
-        assertTrue(brief.contains("어제 하루 (휴대폰의 하루 기록):\n" + digest.substring(0, 20)));
+        long now = System.currentTimeMillis();
+        String brief = dev.jun.gyeot.core.Proactive.briefInput(now, ZONE, "", "", "", List.of(), new ArrayList<>(), new org.json.JSONArray(), digest);
+        // Its dates as the morning's material shows every date, with how far each is from now (11월 29일(어제)).
+        assertTrue(brief, brief.contains("어제 하루 (휴대폰의 하루 기록):\n" + dev.jun.gyeot.core.Proactive.dated(digest, now, ZONE).substring(0, 20)));
         assertTrue("the morning's material stays in bounds", brief.length() <= dev.jun.gyeot.core.Proactive.MATERIAL_LIMIT);
         // The night's: before six it is still yesterday's day.
         String night = BuddyTalk.dreamInput(app, at(today(), 3, 0));

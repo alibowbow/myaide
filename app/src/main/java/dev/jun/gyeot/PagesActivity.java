@@ -352,7 +352,7 @@ public final class PagesActivity extends Activity {
         LinearLayout row = ui.listRow(page.html() ? R.drawable.ic_globe : R.drawable.ic_pages, page.html() ? PURPLE : BLUE, page.title(), meta,
             page.pinned() ? ui.badge("고정", ACCENT) : ui.chevron(), () -> showPage(page.id()));
         TextView name = ((Ui.ListRow) row).parts.title(); name.setMaxLines(2); name.setEllipsize(TextUtils.TruncateAt.END);
-        row.setOnLongClickListener(v -> { pageMenu(page.id()); return true; });
+        row.setOnLongClickListener(v -> { pageMenu(page.id(), v); return true; });
         row.setContentDescription(page.title() + (page.pinned() ? ", 고정됨" : "") + ", " + meta + ", " + (page.html() ? "HTML" : "Markdown"));
         return row;
     }
@@ -436,7 +436,8 @@ public final class PagesActivity extends Activity {
         LinearLayout.LayoutParams askAt = new LinearLayout.LayoutParams(-2, ui.dp(48)); askAt.rightMargin = ui.dp(4); heading.addView(ask, askAt);
         heading.addView(ui.quietIcon(R.drawable.ic_share, "공유", () -> share(id)), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         heading.addView(ui.quietIcon(R.drawable.ic_copy, "소스 복사", () -> copyBody(id)), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
-        heading.addView(ui.quietIcon(R.drawable.ic_more, "이 페이지 더 보기: 이름 바꾸기, 카테고리 옮기기, 고정, 삭제", () -> pageMenu(id)), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        android.widget.ImageView[] more = {null}; more[0] = ui.quietIcon(R.drawable.ic_more, "이 페이지 더 보기: 이름 바꾸기, 카테고리 옮기기, 고정, 삭제", () -> pageMenu(id, more[0]));
+        heading.addView(more[0], new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         root.addView(heading);
         TextView title = ui.title(page.title(), 24); title.setTextIsSelectable(true); title.setAccessibilityHeading(true); ui.add(root, title, 4);
         TextView meta = ui.label(page.category() + " · " + when(page.updated(), ZonedDateTime.now()) + " · " + PageStore.source(page.source()) + (page.pinned() ? " · 고정" : ""), 13, MUTED);
@@ -520,11 +521,12 @@ public final class PagesActivity extends Activity {
                 try { Dialog viewer = RichAnswer.viewer(PagesActivity.this, ui, block, this); dialogs.add(viewer); viewer.show(); }
                 catch (RuntimeException unavailable) { toast("이 기기에서 시각화를 열지 못했어요."); }
             }
-            @Override public void menu() { if (openId != null) pageMenu(openId); }
+            @Override public void menu(View at) { if (openId != null) pageMenu(openId, at); }
             @Override public boolean selectable() { return true; }
         };
     }
-    private void pageMenu(String id) {
+    /** A page's menu: a small card at at (its ⋯, or the row held), not a sheet across the bottom (Ui.popup). */
+    private void pageMenu(String id, View at) {
         PageBook.Page page = book.page(id); if (page == null) return;
         Ui.Sheet sheet = sheet(page.title(), page.category() + " · " + when(page.updated(), ZonedDateTime.now()));
         if (sheet.subheading != null) sheet.subheading.setMaxLines(2);
@@ -544,7 +546,7 @@ public final class PagesActivity extends Activity {
             + "만든 곳 · " + PageStore.source(page.source()) + (page.origin().isBlank() ? "" : " · " + page.origin()) + "\n"
             + "만든 때 · " + when(page.created(), ZonedDateTime.now()) + "\n고친 때 · " + when(page.updated(), ZonedDateTime.now()), FOOTNOTE, 450, MUTED);
         info.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)); info.setLineSpacing(ui.dp(4), 1); info.setTextIsSelectable(true); sheet.body.addView(info);
-        sheet.show();
+        ui.popup(sheet, at);
     }
     private void move(String id) {
         PageBook.Page page = book.page(id); if (page == null) return;

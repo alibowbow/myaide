@@ -81,7 +81,7 @@ final class ComposerDictation {
         boolean granted = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         ticket = state.begin(scope.get(), input.getText().toString(), input.getSelectionStart(), granted);
         factory = selected; words = said == null ? Words.GEMINI : said;
-        dialog = new AlertDialog.Builder(activity).setTitle("음성 입력 · " + providerLabel)
+        dialog = Ui.dialog(activity).setTitle("음성 입력 · " + providerLabel)
             .setMessage(granted ? words.waiting() : "마이크 권한을 기다리고 있어요.")
             .setPositiveButton("완료 · 초안에 넣기", null).setNegativeButton("취소", (d, which) -> cancel())
             .setOnCancelListener(d -> cancel()).create();

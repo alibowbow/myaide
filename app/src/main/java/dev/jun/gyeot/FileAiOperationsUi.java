@@ -17,7 +17,7 @@ final class FileAiOperationsUi {
     private FileAiOperationsUi() {}
     static void show(Activity activity, FileExplorerRepository repo, String directory, Runnable changed) {
         if (repo == null || directory == null || !repo.contentAllowed()) {
-            new AlertDialog.Builder(activity).setTitle("들퍼레 안에서만 가능해요").setMessage("AI 파일 읽기·쓰기는 지정한 들퍼레 폴더 안에서만 가능해요. 다른 폴더에서는 목록·이름 검색만 할 수 있어요.").setPositiveButton("확인", null).show(); return;
+            Ui.dialog(activity).setTitle("들퍼레 안에서만 가능해요").setMessage("AI 파일 읽기·쓰기는 지정한 들퍼레 폴더 안에서만 가능해요. 다른 폴더에서는 목록·이름 검색만 할 수 있어요.").setPositiveButton("확인", null).show(); return;
         }
         new Session(activity, repo, directory, changed).start();
     }
@@ -36,17 +36,17 @@ final class FileAiOperationsUi {
     static final class Session implements Application.ActivityLifecycleCallbacks {
         final Activity activity; final FileExplorerRepository repo; final FileAiOperations operations; final String directory; final Runnable changed; final Ui ui; final AppStore store;
         final ExecutorService worker = Executors.newSingleThreadExecutor(); final AtomicBoolean cancelled = new AtomicBoolean(); final AtomicReference<Runnable> network = new AtomicReference<>();
-        final Completion completion; final Set<AlertDialog> dialogs = new HashSet<>(); boolean closed, busy, saving, reported; String initialInstruction=""; java.util.function.BiConsumer<String,String> observer;
+        final Completion completion; final Set<android.app.Dialog> dialogs = new HashSet<>(); boolean closed, busy, saving, reported; String initialInstruction=""; java.util.function.BiConsumer<String,String> observer;
         Session(Activity activity, FileExplorerRepository repo, String directory, Runnable changed) { this(activity, repo, directory, changed, FileAiOperationsUi::complete); }
         Session(Activity activity, FileExplorerRepository repo, String directory, Runnable changed, Completion completion) {
             this.completion = completion; this.activity = activity; this.repo = repo; this.directory = directory; this.changed = changed; operations = new FileAiOperations(repo); ui = new Ui(activity); store = ((GyeotApp) activity.getApplication()).store();
             activity.getApplication().registerActivityLifecycleCallbacks(this);
         }
         void start() {
-            show(new AlertDialog.Builder(activity).setTitle("AI 텍스트 작업 · 들퍼레만").setItems(new String[]{"파일 읽기 · 요약 / 질문", "새 텍스트 파일 작성", "원본 보존 · 새 수정본 작성"}, (d, which) -> {
+            menu(ui.menu("AI 텍스트 작업 · 들퍼레만").items(new String[]{"파일 읽기 · 요약 / 질문", "새 텍스트 파일 작성", "원본 보존 · 새 수정본 작성"}, which -> {
                 if (which == 1) compose(FileAiOperations.Mode.CREATE, null);
                 else choose(which == 0 ? FileAiOperations.Mode.ASK : FileAiOperations.Mode.REVISE);
-            }).setNegativeButton("닫기", (d, w) -> close()));
+            }));
         }
         void choose(FileAiOperations.Mode mode) {
             run("현재 폴더의 텍스트 목록 확인 중…", () -> {
@@ -56,11 +56,11 @@ final class FileAiOperationsUi {
             }, items -> {
                 if (items.isEmpty()) { finish("읽을 글 파일이 없어요", "현재 폴더에는 글 파일(.txt·.md·.csv·.json·코드 …)이나 문서(워드·엑셀·파워포인트·한글·압축)가 없어요. 탐색기에서 원하는 폴더로 들어간 뒤 다시 열어 주세요."); return; }
                 String[] names = items.stream().map(e -> e.name() + " · " + FileExplorerActivity.size(e.size())).toArray(String[]::new);
-                show(new AlertDialog.Builder(activity).setTitle("이 폴더에서 파일 선택").setItems(names, (d,w) -> localRead(mode, items.get(w))).setNegativeButton("취소", (d,w) -> close()));
+                menu(ui.menu("이 폴더에서 파일 선택").items(names, w -> localRead(mode, items.get(w))));
             });
         }
         void localRead(FileAiOperations.Mode mode, FileExplorerRepository.Entry entry) {
-            show(new AlertDialog.Builder(activity).setTitle("휴대폰에서 파일 읽기").setMessage(entry.name() + "\n\n이 휴대폰에서 글을 읽어요(문서는 앱이 글만 꺼내요. 아주 긴 파일은 앞 " + String.format(java.util.Locale.ROOT, "%,d", FileAiOperations.TEXT_LIMIT) + "자까지). 아직 어떤 AI에도 보내지 않아요. 다음 화면에서 원문을 보고 별도로 전송에 동의할 수 있어요.")
+            show(Ui.dialog(activity).setTitle("휴대폰에서 파일 읽기").setMessage(entry.name() + "\n\n이 휴대폰에서 글을 읽어요(문서는 앱이 글만 꺼내요. 아주 긴 파일은 앞 " + String.format(java.util.Locale.ROOT, "%,d", FileAiOperations.TEXT_LIMIT) + "자까지). 아직 어떤 AI에도 보내지 않아요. 다음 화면에서 원문을 보고 별도로 전송에 동의할 수 있어요.")
                 .setNegativeButton("취소", (d,w) -> close()).setPositiveButton("기기에서 읽기", (d,w) -> run("텍스트 읽는 중…", () -> operations.read(entry, cancelled::get), source -> compose(mode, source))));
         }
         void compose(FileAiOperations.Mode mode, FileAiOperations.Snapshot source) {
@@ -71,14 +71,14 @@ final class FileAiOperationsUi {
                 Button original = ui.chip("읽은 원문 보기 · 외부 전송 없음", () -> textDialog("휴대폰에서 읽은 원문", source.text(), null, null, false)); ui.add(column, original, 10);
             }
             EditText instruction = ui.input(mode == FileAiOperations.Mode.ASK ? "예: 이 메모를 세 줄로 요약해 줘" : mode == FileAiOperations.Mode.REVISE ? "예: 맞춤법을 고쳐 수정본으로 저장해 줘" : "예: 내일 준비할 체크리스트를 만들어 줘", 4, FileAiOperations.INSTRUCTION_LIMIT); instruction.setText(initialInstruction); ui.add(column, instruction, 8);
-            show(new AlertDialog.Builder(activity).setTitle(mode == FileAiOperations.Mode.ASK ? "읽은 파일에 질문" : "AI 텍스트 작성").setView(column).setNegativeButton("취소", (d,w) -> close()).setPositiveButton("AI 선택·전송 확인", (d,w) -> {
+            show(Ui.dialog(activity).setTitle(mode == FileAiOperations.Mode.ASK ? "읽은 파일에 질문" : "AI 텍스트 작성").setView(column).setNegativeButton("취소", (d,w) -> close()).setPositiveButton("AI 선택·전송 확인", (d,w) -> {
                 String request = instruction.getText().toString().trim();
                 if (request.isEmpty()) { finish("지시가 비어 있어요", "아무 내용도 전송하거나 저장하지 않았어요. 지시를 입력해서 다시 시작해 주세요."); return; }
                 chooseModel(mode, source, request);
             }));
         }
         void chooseModel(FileAiOperations.Mode mode, FileAiOperations.Snapshot source, String instruction) {
-            FileExplorerModelUi.show(activity,store,()->!closed&&!busy,dialog->{dialogs.add(dialog);dialog.setOnCancelListener(d->close());dialog.setOnDismissListener(d->dialogs.remove(dialog));dialog.show();Button negative=dialog.getButton(AlertDialog.BUTTON_NEGATIVE);if(negative!=null)negative.setOnClickListener(v->{dialog.dismiss();close();});Button positive=dialog.getButton(AlertDialog.BUTTON_POSITIVE);if(positive!=null&&"닫기".contentEquals(positive.getText()))positive.setOnClickListener(v->{dialog.dismiss();close();});},()->{
+            FileExplorerModelUi.show(activity,store,()->!closed&&!busy,dialog->{dialogs.add(dialog);dialog.setOnCancelListener(d->close());dialog.setOnDismissListener(d->dialogs.remove(dialog));dialog.show();if(!(dialog instanceof AlertDialog alert))return;Button negative=alert.getButton(AlertDialog.BUTTON_NEGATIVE);if(negative!=null)negative.setOnClickListener(v->{dialog.dismiss();close();});Button positive=alert.getButton(AlertDialog.BUTTON_POSITIVE);if(positive!=null&&"닫기".contentEquals(positive.getText()))positive.setOnClickListener(v->{dialog.dismiss();close();});},()->{
                 ScopedModels selected=ScopedModels.explorer(store);String engine=selected.engine(),model=selected.model(engine),effort=selected.effectiveEffort(engine,model);
                 store.settings.edit().putString("fileAiProvider",engine).apply();
                 run("AI 연결 확인 중…",()->Connection.capture(store,engine),connection->consent(mode,source,instruction,engine,model,effort,connection));
@@ -103,16 +103,20 @@ final class FileAiOperationsUi {
         }
         <T> void run(String label, Task<T> task, java.util.function.Consumer<T> success) {
             if (closed || busy) return; busy = true;
-            AlertDialog progress = show(new AlertDialog.Builder(activity).setMessage(label).setNegativeButton("취소", (d,w) -> close()));
+            AlertDialog progress = show(Ui.dialog(activity).setMessage(label).setNegativeButton("취소", (d,w) -> close()));
             worker.execute(() -> { try { T value = task.run(); activity.runOnUiThread(() -> { progress.dismiss(); busy = false; if (!closed) success.accept(value); else if (saving) afterInterruptedSave(); }); }
                 catch (Exception error) { activity.runOnUiThread(() -> { progress.dismiss(); busy = false; if (!closed) { saving = false; changed.run(); finish("중단 · 완료되지 않았어요", String.valueOf(error.getMessage())); } else if (saving) afterInterruptedSave(); }); } });
+        }
+        /** A choice of this session as the app's menu (Ui.Menu, at the bottom: nothing on the screen opened it); closed without a pick, the session ends as the dialog's 닫기 did. */
+        void menu(Ui.Menu menu) {
+            if (closed) return; android.app.Dialog sheet = menu.sheet; dialogs.add(sheet); menu.onCancel(this::close); sheet.setOnDismissListener(d -> dialogs.remove(sheet)); menu.show(null);
         }
         AlertDialog show(AlertDialog.Builder builder) {
             AlertDialog dialog = builder.create(); dialogs.add(dialog); dialog.setOnCancelListener(d -> close()); dialog.setOnDismissListener(d -> dialogs.remove(dialog)); dialog.show(); return dialog;
         }
         void textDialog(String title, String text, String action, Runnable yes, boolean closeOnCancel) {
             ScrollView scroll = new ScrollView(activity); TextView body = ui.label(text, 14, Ui.TEXT); body.setTextIsSelectable(true); body.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(12)); scroll.addView(body);
-            AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle(title).setView(scroll).setNegativeButton(closeOnCancel ? "취소" : "닫기", (d,w) -> { if (closeOnCancel) close(); });
+            AlertDialog.Builder dialog = Ui.dialog(activity).setTitle(title).setView(scroll).setNegativeButton(closeOnCancel ? "취소" : "닫기", (d,w) -> { if (closeOnCancel) close(); });
             if (action != null) dialog.setPositiveButton(action, (d,w) -> yes.run()); show(dialog);
         }
         void finish(String title, String text) { if(!reported&&observer!=null){reported=true;observer.accept(title,text);} textDialog(title, text, "닫기", this::close, true); }
@@ -122,7 +126,7 @@ final class FileAiOperationsUi {
         }
         void close() {
             if (closed) return; closed = true; if(!reported&&observer!=null){reported=true;observer.accept("작업 취소","완료로 처리하지 않았어요. 원본은 보존하며, 저장 도중 중단했다면 미완성 새 파일이 남을 수 있어요.");} cancelled.set(true); Runnable abort = network.getAndSet(null); if (abort != null) new Thread(abort, "file-ai-cancel").start(); worker.shutdownNow();
-            for (AlertDialog dialog : new ArrayList<>(dialogs)) dialog.dismiss(); activity.getApplication().unregisterActivityLifecycleCallbacks(this);
+            for (android.app.Dialog dialog : new ArrayList<>(dialogs)) dialog.dismiss(); activity.getApplication().unregisterActivityLifecycleCallbacks(this);
         }
         @Override public void onActivityDestroyed(Activity a) { if (a == activity) close(); }
         @Override public void onActivityStopped(Activity a) { if (a == activity) close(); }

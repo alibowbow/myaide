@@ -21,11 +21,11 @@ final class SharedFolderAccessUi {
             +"3. 들퍼레 폴더 안으로 들어간 뒤 ‘이 폴더 사용’ → ‘허용’을 눌러요.\n\n"
             +"‘이 폴더를 사용할 수 없음’은 저장공간 전체를 선택할 수 없다는 뜻이에요. 들퍼레 안으로 들어가 선택해 주세요.\n\n"
             +"아직 앱이 폴더를 만들거나 파일을 옮긴 것은 아니에요. 기존 Download/들퍼레는 그대로 남아요.";
-        show(activity,new AlertDialog.Builder(activity).setTitle(connected?"저장 폴더 권한 다시 설정":"처음 한 번 · 들퍼레 폴더 연결")
+        show(activity,Ui.dialog(activity).setTitle(connected?"저장 폴더 권한 다시 설정":"처음 한 번 · 들퍼레 폴더 연결")
             .setMessage(text),"Android 권한 화면",()->SharedOutputFolder.launchPicker(activity,requestCode));
     }
     static void chooseMetadata(Activity activity,String scope,Runnable picker) {
-        show(activity,new AlertDialog.Builder(activity).setTitle("처음 한 번 · 폴더 목록 허용")
+        show(activity,Ui.dialog(activity).setTitle("처음 한 번 · 폴더 목록 허용")
             .setMessage(scope+"\n\n다음 화면은 외부 파일을 여는 링크가 아니라 Android 권한 선택 화면이에요. 볼 폴더를 한 번 허용하면 이후에는 이 앱 안에서 폴더·파일 목록을 탐색해요.\n\n다른 폴더에서는 이름·종류·크기·날짜만 보고 내용 열기·복사·이동·삭제는 하지 않아요. 저장공간 전체나 Download 자체가 아닌 필요한 하위 폴더를 골라 주세요.")
             ,"Android 권한 화면",picker);
     }
@@ -46,7 +46,7 @@ final class SharedFolderAccessUi {
         Consent(Activity activity,Runnable picker){this.activity=activity;this.picker=picker;}
         void close(){if(!active)return;active=false;activity.getApplication().unregisterActivityLifecycleCallbacks(this);if(sessions.get(activity)==this)sessions.remove(activity);if(dialog!=null&&dialog.isShowing())dialog.dismiss();}
         void confirm(){if(!active)return;boolean live=!activity.isFinishing()&&!activity.isDestroyed();close();if(!live)return;
-            try{picker.run();}catch(RuntimeException error){new AlertDialog.Builder(activity).setTitle("폴더 허용 화면을 열지 못했어요").setMessage("Android 파일 선택기를 사용할 수 없어요. 파일이나 기존 연결은 변경하지 않았어요.").setPositiveButton("확인",null).show();}
+            try{picker.run();}catch(RuntimeException error){Ui.dialog(activity).setTitle("폴더 허용 화면을 열지 못했어요").setMessage("Android 파일 선택기를 사용할 수 없어요. 파일이나 기존 연결은 변경하지 않았어요.").setPositiveButton("확인",null).show();}
         }
         @Override public void onActivityStopped(Activity owner){if(owner==activity)close();}
         @Override public void onActivityDestroyed(Activity owner){if(owner==activity)close();}

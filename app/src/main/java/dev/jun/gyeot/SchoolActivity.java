@@ -355,7 +355,7 @@ public final class SchoolActivity extends Activity {
             @Override public void copy(String text) { SchoolActivity.this.copy(text); }
             @Override public void open(String url) { try { BrowserActivity.open(SchoolActivity.this, url); } catch (RuntimeException notWeb) { Toast.makeText(SchoolActivity.this, "열 수 없는 주소예요.", Toast.LENGTH_SHORT).show(); } }
             @Override public void expand(dev.jun.gyeot.core.RichBlocks.Block block) { RichAnswer.viewer(SchoolActivity.this, ui, block, this).show(); }
-            @Override public void menu() { SchoolActivity.this.copy(l.text()); }
+            @Override public void menu(View at) { SchoolActivity.this.copy(l.text()); }
         };
         LinearLayout content = RichAnswer.build(this, ui, l.text(), false, host);
         content.setContentDescription(t.name() + " 선생님: " + dev.jun.gyeot.core.Markdown.plain(l.text()));

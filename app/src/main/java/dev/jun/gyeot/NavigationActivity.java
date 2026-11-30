@@ -133,7 +133,7 @@ public final class NavigationActivity extends Activity {
             if (index > 0) more.addView(ui.chip("위로", () -> { move(index, -1); sheet.dismiss(); }));
             if (index < places.size() - 1) { Button down = ui.chip("아래로", () -> { move(index, 1); sheet.dismiss(); }); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.leftMargin = ui.dp(8); more.addView(down, p); }
             sheet.body.addView(more);
-            ui.add(sheet.body, ui.dangerRow("삭제", String.join(", ", old.words()), () -> new AlertDialog.Builder(this).setTitle("삭제하시겠습니까?").setMessage("‘" + String.join(", ", old.words()) + "’ 장소를 지워요.")
+            ui.add(sheet.body, ui.dangerRow("삭제", String.join(", ", old.words()), () -> Ui.dialog(this).setTitle("삭제하시겠습니까?").setMessage("‘" + String.join(", ", old.words()) + "’ 장소를 지워요.")
                 .setNegativeButton("취소", null).setPositiveButton("삭제", (d, w) -> { List<SavedPlaces.Saved> now = new ArrayList<>(store.savedPlaces()); if (index < now.size()) now.remove(index); store.savedPlaces(now); sheet.dismiss(); draw(); }).show()), 8);
         }
 

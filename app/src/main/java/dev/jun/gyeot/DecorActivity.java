@@ -129,7 +129,7 @@ public final class DecorActivity extends Activity {
         List<HomeBoard.Slot> slots = HtmlWallpaper.slots(prefs()); boolean ours = ours();
         LinearLayout pagesHead = ui.row(); pagesHead.setGravity(Gravity.CENTER_VERTICAL); pagesHead.setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(8));
         TextView ph = ui.text("홈 화면 페이지", 15, 700, Ui.TEXT); ph.setAccessibilityHeading(true); pagesHead.addView(ph, new LinearLayout.LayoutParams(0, -2, 1));
-        if (!slots.isEmpty() && slots.size() < HomeBoard.MOST_SLOTS) pagesHead.addView(ui.smallChip("+ 페이지", () -> choose(slots.size())));
+        if (!slots.isEmpty() && slots.size() < HomeBoard.MOST_SLOTS) pagesHead.addView(anchorChip("+ 페이지", () -> choose(slots.size())));
         body.addView(pagesHead);
         LinearLayout pages = ui.group();
         if (slots.isEmpty()) {
@@ -139,8 +139,9 @@ public final class DecorActivity extends Activity {
             boolean photo = HomeBoard.PHOTO.equals(slot.src()), home = HomeBoard.HOME.equals(slot.src());
             String sub = photo ? (HtmlWallpaper.photo(this).isFile() ? "원래 배경화면 사진" : "사진이 아직 없어요 · 눌러서 골라요")
                 : home ? "일정 · 시세(BTC · SOXL · KORU) · 알림 · 퍼레의 제안" : slot.src().startsWith(HtmlWallpaper.PAGE) ? "내 페이지" : String.valueOf(android.net.Uri.parse(slot.src()).getHost());
+            android.widget.Button change = anchorChip("바꾸기", () -> choose(at));
             ui.addRow(pages, ui.listRow(photo ? R.drawable.ic_gallery : home ? R.drawable.ic_home : R.drawable.ic_layers, photo ? Ui.BLUE : home ? Ui.ACCENT : Ui.PURPLE,
-                (slots.size() > 1 ? (i + 1) + "페이지 · " : "모든 페이지 · ") + slot.title(), sub, ui.smallChip("바꾸기", () -> choose(at)), () -> choose(at)), true);
+                (slots.size() > 1 ? (i + 1) + "페이지 · " : "모든 페이지 · ") + slot.title(), sub, change, () -> { chooseAnchor = change; choose(at); }), true);
         }
         body.addView(pages);
         if (!slots.isEmpty()) {
@@ -196,7 +197,7 @@ public final class DecorActivity extends Activity {
         // 다른 화면
         body.addView(ui.sectionHeader("다른 화면으로"));
         LinearLayout other = ui.group();
-        ui.addRow(other, ui.listRow(R.drawable.ic_pages, Ui.BLUE, "내 페이지에서", "페이지에 저장한 HTML(논문, 시각화, 트레이딩 …)을 " + (launcherMode ? "홈 화면 오른쪽 페이지로" : "배경화면으로"), ui.chevron(), () -> { if (launcherMode) target = -1; fromPages(); }), true);
+        ui.addRow(other, ui.listRow(R.drawable.ic_pages, Ui.BLUE, "내 페이지에서", "페이지에 저장한 HTML(논문, 시각화, 트레이딩 …)을 " + (launcherMode ? "홈 화면 오른쪽 페이지로" : "배경화면으로"), ui.chevron(), () -> { if (launcherMode) target = -1; chooseAnchor = null; fromPages(); }), true);
         ui.addRow(other, ui.listRow(R.drawable.ic_globe, Ui.TEAL, "주소로 넣기", "https:// 로 시작하는 웹 페이지", ui.chevron(), this::fromAddress), true);
         body.addView(other);
     }
@@ -208,7 +209,7 @@ public final class DecorActivity extends Activity {
         List<HomeBoard.Slot> slots = slots();
         LinearLayout head = ui.row(); head.setGravity(Gravity.CENTER_VERTICAL); head.setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(8));
         TextView ph = ui.text("들퍼레 홈 화면 페이지", 15, 700, Ui.TEXT); ph.setAccessibilityHeading(true); head.addView(ph, new LinearLayout.LayoutParams(0, -2, 1));
-        if (slots.size() < HomeBoard.MOST_SLOTS) head.addView(ui.smallChip("+ 페이지", () -> choose(slots.size())));
+        if (slots.size() < HomeBoard.MOST_SLOTS) head.addView(anchorChip("+ 페이지", () -> choose(slots.size())));
         body.addView(head);
         LinearLayout pages = ui.group();
         ui.addRow(pages, leftPageRow(), true);
@@ -216,9 +217,10 @@ public final class DecorActivity extends Activity {
         for (int i = 0; i < slots.size(); i++) {
             HomeBoard.Slot slot = slots.get(i); int at = i;
             String sub = slot.src().startsWith(HtmlWallpaper.PAGE) ? "내 페이지" : String.valueOf(android.net.Uri.parse(slot.src()).getHost());
-            ui.addRow(pages, ui.listRow(R.drawable.ic_layers, Ui.PURPLE, "오른쪽 " + (i + 1) + " · " + slot.title(), sub, ui.smallChip("바꾸기", () -> choose(at)), () -> choose(at)), true);
+            android.widget.Button change = anchorChip("바꾸기", () -> choose(at));
+            ui.addRow(pages, ui.listRow(R.drawable.ic_layers, Ui.PURPLE, "오른쪽 " + (i + 1) + " · " + slot.title(), sub, change, () -> { chooseAnchor = change; choose(at); }), true);
         }
-        if (slots.isEmpty()) ui.addRow(pages, ui.listRow(R.drawable.ic_add, Ui.BLUE, "오른쪽에 페이지 더하기", "아래 작품, 내 페이지, 웹 주소 중에서 골라요", ui.chevron(), () -> choose(0)), true);
+        if (slots.isEmpty()) ui.addRow(pages, ui.listRow(R.drawable.ic_add, Ui.BLUE, "오른쪽에 페이지 더하기", "아래 작품, 내 페이지, 웹 주소 중에서 골라요", ui.chevron(), () -> { chooseAnchor = null; choose(0); }), true);
         body.addView(pages);
         TextView note = ui.label("홈에서 오른쪽으로 넘기면 나와요. 페이지 양쪽 가장자리를 밀면 언제든 옆 페이지로 넘어가요.", 12, Ui.MUTED);
         note.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), 0); body.addView(note);
@@ -542,6 +544,11 @@ public final class DecorActivity extends Activity {
         target = now;
         sheet.body.addView(line);
     }
+    /** The chip the page menu now open came from: it and what it opens drop from there (Ui.popup, Ui.Menu); none, a small card at the bottom. */
+    private View chooseAnchor;
+    private android.widget.Button anchorChip(String label, Runnable open) {
+        android.widget.Button[] chip = {null}; chip[0] = ui.smallChip(label, () -> { chooseAnchor = chip[0]; open.run(); }); return chip[0];
+    }
     /** What a page shows: one of the five, or the page taken out. */
     private void choose(int page) {
         if (launcherMode) { chooseRight(page); return; }
@@ -560,7 +567,7 @@ public final class DecorActivity extends Activity {
             menu.dismiss(); List<HomeBoard.Slot> now = slots(); if (page < now.size()) now.remove(page); save(now); draw();
         }), true);
         menu.body.addView(group);
-        menu.show();
+        ui.popup(menu, chooseAnchor);
     }
     /** A right page of 들퍼레 홈 화면: a piece, one of the user's pages or an address, or taken out. */
     private void chooseRight(int page) {
@@ -581,7 +588,7 @@ public final class DecorActivity extends Activity {
             menu.dismiss(); List<HomeBoard.Slot> now = slots(); if (page < now.size()) now.remove(page); save(now); draw();
         }), true);
         menu.body.addView(group);
-        menu.show();
+        ui.popup(menu, chooseAnchor);
     }
     /** The choice goes to the page asked for (a new page after the last), else it becomes the whole wallpaper; then it is applied. */
     private void put(String src, String title) {
@@ -713,8 +720,9 @@ public final class DecorActivity extends Activity {
         List<dev.jun.gyeot.core.PageBook.Page> pages = new ArrayList<>();
         for (dev.jun.gyeot.core.PageBook.Page p : PageStore.book(this).pages()) if (p.html()) pages.add(p);
         if (pages.isEmpty()) { Toast.makeText(this, "HTML 페이지가 아직 없어요. 연구실 논문이나 마이튜브 시각화를 페이지로 저장하면 여기에 나와요.", Toast.LENGTH_LONG).show(); return; }
-        String[] names = new String[Math.min(30, pages.size())]; for (int i = 0; i < names.length; i++) names[i] = pages.get(i).title();
-        new android.app.AlertDialog.Builder(this).setTitle(launcherMode ? "홈 화면 오른쪽에 넣을 페이지" : "배경화면으로 쓸 페이지").setItems(names, (d, i) -> put(HtmlWallpaper.PAGE + pages.get(i).id(), pages.get(i).title())).show();
+        // Every HTML page (the card scrolls), as the app's menu at the chip that opened it.
+        String[] names = new String[pages.size()]; for (int i = 0; i < names.length; i++) names[i] = pages.get(i).title();
+        ui.menu(launcherMode ? "홈 화면 오른쪽에 넣을 페이지" : "배경화면으로 쓸 페이지").items(names, i -> put(HtmlWallpaper.PAGE + pages.get(i).id(), pages.get(i).title())).show(chooseAnchor);
     }
     private void fromAddress() {
         Ui.Sheet sheet = ui.selectionSheet("주소로 넣기", "움직이는 웹 페이지의 주소를 붙여 주세요. 그 페이지 밖으로 나가는 링크는 열지 않아요.");

@@ -9,7 +9,11 @@ import android.widget.*;
 import java.util.*;
 import static dev.jun.gyeot.Ui.*;
 
-/** Browser-only appearance and placement. Existing sheet actions, consent, and persistence are untouched. */
+/**
+ * The app's one small popup: a Ui.Sheet as a compact card at the button that opened it (rows 42dp in 14.5sp, about 300dp
+ * wide), first for the AI 브라우저's menus and now for every menu (Ui.Menu). Existing sheet actions, consent, and persistence
+ * are untouched. A menu (Sheet.menu) keeps its title on one line and drops from its button even while the keyboard is up.
+ */
 final class BrowserPopup {
     private BrowserPopup() {}
     static void show(Ui ui, Ui.Sheet sheet, View anchor, boolean applyAction) {
@@ -32,14 +36,17 @@ final class BrowserPopup {
         sheet.dragHandle.setVisibility(View.GONE);
         GradientDrawable surface=ui.shape(CARD,18);surface.setStroke(Math.max(1,ui.dp(.6f)),SEPARATOR);sheet.panel.setBackground(surface);
         sheet.header.setPadding(ui.dp(14),ui.dp(4),ui.dp(4),ui.dp(2));sheet.header.setOnTouchListener(null);
-        sheet.heading.setTextSize(16);sheet.heading.setTypeface(weight(650));sheet.heading.setMaxLines(2);sheet.heading.setEllipsize(TextUtils.TruncateAt.END);
+        sheet.heading.setTextSize(16);sheet.heading.setTypeface(weight(650));sheet.heading.setMaxLines(lines(sheet));sheet.heading.setEllipsize(TextUtils.TruncateAt.END);
         sheet.heading.setContentDescription(sheet.heading.getText());
         if(sheet.subheading!=null) {sheet.subheading.setTextSize(11.5f);sheet.subheading.setMaxLines(2);sheet.subheading.setEllipsize(TextUtils.TruncateAt.END);}
         sheet.closeButton.setBackgroundColor(Color.TRANSPARENT);sheet.closeButton.setImageTintList(ColorStateList.valueOf(TEXT));
         sheet.closeButton.setPadding(ui.dp(10),ui.dp(10),ui.dp(10),ui.dp(10));sheet.closeButton.setContentDescription(sheet.heading.getText()+" 닫기");
         sheet.controls.setPadding(ui.dp(10),0,ui.dp(10),ui.dp(6));sheet.body.setPadding(ui.dp(6),0,ui.dp(6),ui.dp(6));
         sheet.footer.setPadding(ui.dp(10),ui.dp(6),ui.dp(10),ui.dp(10));
-        sheet.footer.setVisibility(applyAction?View.VISIBLE:View.GONE);
+        // The foot shows for the apply button, and for the sheet's own actions there (기억·제약's 보관·전송 안내) without it.
+        boolean own=false;for(int i=0;i<sheet.footer.getChildCount();i++){View child=sheet.footer.getChildAt(i);if(child!=sheet.primary&&child.getVisibility()!=View.GONE)own=true;}
+        if(!applyAction&&own)sheet.primary.setVisibility(View.GONE);
+        sheet.footer.setVisibility(applyAction||own?View.VISIBLE:View.GONE);
         sheet.primary.setTextSize(14.5f);sheet.primary.setMinHeight(ui.dp(42));sheet.primary.setMinimumHeight(ui.dp(42));sheet.primary.setBackground(ui.shape(ACCENT,12));
         if(applyAction)sheet.scrollControlsWithBody();
         styleControls(ui,sheet.controls);styleTree(ui,sheet.body);
@@ -48,6 +55,8 @@ final class BrowserPopup {
             public void onChildViewRemoved(View parent,View child) {}
         });
     }
+    /** A menu's title is one line (the rest after …, whole for screen readers); other popups may take two. */
+    private static int lines(Ui.Sheet sheet) { return sheet.menu?1:2; }
     private static void styleTree(Ui ui,View view) {
         Ui.RowParts parts=view instanceof Ui.ListRow row?row.parts:null;
         if(parts!=null) {
@@ -102,7 +111,7 @@ final class BrowserPopup {
         String policy=width+":"+available.height()+":"+heightLimit+":"+sheet.heading.getResources().getConfiguration().fontScale+":"+sheet.heading.getResources().getDisplayMetrics().density+":"+sheet.heading.getText();
         if(!policy.equals(sheet.heading.getTag())) {
             sheet.heading.setTag(policy);
-            if(sheet.heading.getMaxLines()!=2)sheet.heading.setMaxLines(2);
+            if(sheet.heading.getMaxLines()!=lines(sheet))sheet.heading.setMaxLines(lines(sheet));
             if(sheet.subheading!=null)sheet.subheading.setVisibility(View.VISIBLE);
         }
         sheet.panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST));
@@ -123,7 +132,45 @@ final class BrowserPopup {
             if(sheet.subheading!=null)sheet.subheading.setVisibility(View.GONE);
             sheet.panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST));
         }
-        return placement(available,anchor,width,sheet.panel.getMeasuredHeight(),anchored,gap);
+        Rect bounds=placement(available,anchor,width,sheet.panel.getMeasuredHeight(),anchored,gap);
+        // Taller than the room on either side of its button (a long list from a row in the middle of a sheet): shortened to the
+        // side with more room, its rows scrolling, so it still drops from the button instead of covering it from the top.
+        if(anchored&&bounds.top!=anchor.bottom+gap&&bounds.bottom!=anchor.top-gap) {
+            int room=Math.max(available.bottom-gap-(anchor.bottom+gap),anchor.top-gap-(available.top+gap));
+            int chrome=sheet.panel.getMeasuredHeight()-sheet.scroll.getMeasuredHeight();
+            if(room<cap&&room-chrome>=minimumContent) {
+                cap=room;sheet.viewportHeightLimit=cap;
+                sheet.panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST));
+                bounds=placement(available,anchor,width,sheet.panel.getMeasuredHeight(),anchored,gap);
+            }
+        }
+        return bounds;
+    }
+    /**
+     * Where the anchor is on the screen. getGlobalVisibleRect counts from the anchor's own window, and a row inside a sheet
+     * (its own window, at the bottom of the screen) is not where that says: the card came out about 260dp above the 목소리
+     * row of 음성 대화 (검토). Moved by where that window is on the screen, as the card's bounds are.
+     */
+    static boolean onScreen(View anchor,Rect out) {
+        if(!anchor.getGlobalVisibleRect(out))return false;
+        int[] screen=new int[2],window=new int[2];anchor.getLocationOnScreen(screen);anchor.getLocationInWindow(window);
+        out.offset(screen[0]-window[0],screen[1]-window[1]);return true;
+    }
+    /**
+     * Where the card's x and y count from on the screen. Android lays a dialog out inside its window's bounds less the insets
+     * it fits (the status and navigation bars, and the cutout unless it may draw over it), so a card at y=0 sits under the
+     * status bar, not at the top of the screen: placed at the button's screen y, it came out a status bar lower.
+     */
+    static android.graphics.Point origin(Rect windowBounds,Insets fit,int sides,Insets cutout,boolean overCutout) {
+        int left=(sides&WindowInsets.Side.LEFT)!=0?fit.left:0,top=(sides&WindowInsets.Side.TOP)!=0?fit.top:0;
+        if(!overCutout) {left=Math.max(left,cutout.left);top=Math.max(top,cutout.top);}
+        return new android.graphics.Point(windowBounds.left+left,windowBounds.top+top);
+    }
+    private static android.graphics.Point origin(WindowManager.LayoutParams p,WindowMetrics metrics) {
+        WindowInsets insets=metrics.getWindowInsets();int types=p.getFitInsetsTypes()&~WindowInsets.Type.ime();
+        Insets fit=p.isFitInsetsIgnoringVisibility()?insets.getInsetsIgnoringVisibility(types):insets.getInsets(types);
+        return origin(metrics.getBounds(),fit,p.getFitInsetsSides(),insets.getInsets(WindowInsets.Type.displayCutout()),
+            p.layoutInDisplayCutoutMode==WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS);
     }
     private static void position(Ui ui,Ui.Sheet sheet,View anchor,boolean applyAction) {
         Window window=sheet.getWindow();if(window==null||!sheet.isShowing())return;
@@ -131,20 +178,24 @@ final class BrowserPopup {
         Insets bars=metrics.getWindowInsets().getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
         available.inset(bars.left,bars.top,bars.right,bars.bottom);
         boolean keyboard=metrics.getWindowInsets().isVisible(WindowInsets.Type.ime());
-        Rect target=new Rect();boolean attached=anchor!=null&&anchor.isAttachedToWindow()&&anchor.getGlobalVisibleRect(target);
+        Rect target=new Rect();boolean attached=anchor!=null&&anchor.isAttachedToWindow()&&onScreen(anchor,target);
         // At its button on a phone too, as Chrome's menu drops from its ⋯ (준: "팝업메뉴는 쓸데없이 큼직하고 컴팩트하지도 않아");
         // across the bottom only while typing (the keyboard) or with very large text.
-        boolean anchored=attached&&!keyboard&&anchor.getResources().getConfiguration().fontScale<1.6f;
+        // A menu has nothing to type into, so it stays at its button with the keyboard up too (the keyboard only shortens the room).
+        boolean anchored=attached&&(sheet.menu||!keyboard)&&anchor.getResources().getConfiguration().fontScale<1.6f;
         boolean mobile=available.width()<ui.dp(680);
         int gap=ui.dp(mobile?8:8);
         // Only the body scrolls; the close/action controls remain reachable, including enlarged text.
         int width=mobile?(anchored?Math.min(ui.dp(applyAction?340:296),Math.round(available.width()*.94f)):Math.min(ui.dp(360),Math.round(available.width()*.92f)))
-                :Math.min(ui.dp(anchored?(applyAction?400:320):480),available.width()-gap*2);
-        int heightLimit=mobile?Math.min(ui.dp(600),Math.round(available.height()*(anchored?.80f:.70f))):available.height()-gap*2;
+                :Math.min(ui.dp(anchored?(applyAction?400:320):sheet.menu?360:480),available.width()-gap*2);
+        // A menu stays a card at its button on a wide window too (an unfolded Fold): as tall as on a phone, its rows scroll.
+        int heightLimit=mobile||sheet.menu?Math.min(ui.dp(600),Math.round(available.height()*(anchored?.80f:.70f))):available.height()-gap*2;
         Rect bounds=measureBounds(sheet,available,target,width,anchored,gap,heightLimit);
         WindowManager.LayoutParams p=window.getAttributes();
+        // The bounds are on the screen; the window's x and y count from its origin (under the status bar).
+        android.graphics.Point origin=origin(p,metrics);int x=bounds.left-origin.x,y=bounds.top-origin.y;
         int gravity=Gravity.TOP|Gravity.LEFT;
         float dim=anchored?.12f:.18f;
-        if(p.width!=bounds.width()||p.gravity!=gravity||p.x!=bounds.left||p.y!=bounds.top||p.dimAmount!=dim) {p.width=bounds.width();p.height=WindowManager.LayoutParams.WRAP_CONTENT;p.gravity=gravity;p.x=bounds.left;p.y=bounds.top;p.dimAmount=dim;window.setAttributes(p);}
+        if(p.width!=bounds.width()||p.gravity!=gravity||p.x!=x||p.y!=y||p.dimAmount!=dim) {p.width=bounds.width();p.height=WindowManager.LayoutParams.WRAP_CONTENT;p.gravity=gravity;p.x=x;p.y=y;p.dimAmount=dim;window.setAttributes(p);}
     }
 }

@@ -102,7 +102,9 @@ public class HomeScreenTests {
         assertTrue(dev.jun.gyeot.core.Proactive.stale(card.apply("11월 20일 발표 준비"), now, zone));
         assertFalse("tomorrow is ahead", dev.jun.gyeot.core.Proactive.stale(card.apply("11월 27일 발표 준비"), now, zone));
         assertFalse("yesterday may still be followed up", dev.jun.gyeot.core.Proactive.stale(card.apply("11/25 회의 내용 확인"), now, zone));
-        assertFalse("an after-the-fact follow-up", dev.jun.gyeot.core.Proactive.stale(card.apply("11-14~15 여행 후기 정리"), now, zone));
+        // A follow-up only in the few days after (SuggestionDatesTests): the 11-14~15 trip's 후기 on the 26th is gone too.
+        assertFalse("an after-the-fact follow-up", dev.jun.gyeot.core.Proactive.stale(card.apply("11/24 여행 후기 정리"), now, zone));
+        assertTrue("…not eleven days on", dev.jun.gyeot.core.Proactive.stale(card.apply("11-14~15 여행 후기 정리"), now, zone));
         assertFalse("percentages are not dates", dev.jun.gyeot.core.Proactive.stale(card.apply("SOXL 3.12% 하락, 1.5배 레버리지 점검"), now, zone));
         assertFalse("no date at all", dev.jun.gyeot.core.Proactive.stale(card.apply("AI 모델 카탈로그 업데이트"), now, zone));
     }

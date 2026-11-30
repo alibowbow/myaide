@@ -6,7 +6,8 @@
   typed into, and its password field is never shown; a page that is only a sign-in page, accounts.google.com and an OAuth
   callback stay blanked; Google's account chooser shows only the signed-in accounts; a reCAPTCHA badge in a corner no longer
   blanks an article; an anonymous comment form with a password still hides only itself; a submit button tells which address
-  its form goes to (the money gate reads it).
+  its form goes to (the money gate reads it). A look's read (masks) says where its picture is painted over: the login box, the
+  fields for a code, a card or an account number, and a payment or sign-in window, and nothing else.
   The keys press takes (준: "쓸데 없는 제한이 너무 많아") — ArrowUp/Down/Left/Right, Backspace, Delete, Space, Home, End,
   PageUp, PageDown and Control/Meta with a, c, v, x, z and Enter — each sent as the page's own key events and doing what the
   browser would: a letter deleted, a caret moved, a list's choice changed, a box ticked, the page scrolled, a field selected, a
@@ -48,6 +49,13 @@ const CONTACT = page('문의하기', '<main><h1>문의하기</h1><form action="h
 const CHALLENGE = page('Just a moment...', '<div class="main-wrapper" role="main"><div class="main-content"><h1>shop.example.com</h1><h2>Verifying you are human. This may take a few seconds.</h2>'
   + '<div id="turnstile-wrapper"><iframe width="300" height="65" src="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/turnstile"></iframe></div>'
   + '<p>shop.example.com needs to review the security of your connection before proceeding.</p></div></div><div class="footer" role="contentinfo">Ray ID: 8f · Performance &amp; security by Cloudflare</div>');
+// A checkout with a card form, a code from the bank's text message and the payment company's own window, beside a video.
+const CHECKOUT = page('결제', '<main><h1 id="head">주문 결제</h1><p>' + LONG + '</p>'
+  + '<form id="card" action="https://shop.example.com/order/pay" method="post"><input id="cc" autocomplete="cc-number" placeholder="0000 0000 0000 0000">'
+  + '<input id="cardno" name="cardNo" placeholder="카드번호"><button type="submit">다음</button></form>'
+  + '<form id="code" action="https://shop.example.com/order/verify" method="post"><input id="otp" autocomplete="one-time-code" placeholder="인증번호 6자리"><button type="submit">확인</button></form>'
+  + '<iframe id="pg" title="결제창" allow="payment" width="360" height="200" src="https://pay.example-pg.com/window"></iframe>'
+  + '<iframe id="video" title="상품 소개 영상" width="360" height="200" src="https://www.youtube.com/embed/abc"></iframe><p>' + LONG + '</p></main>');
 const CHOOSER = page('계정 선택', '<div data-identifier="me@example.com" role="link">나 me@example.com</div><div role="link">다른 계정 사용</div>');
 const KEYS = '<!doctype html><html><head><title>keys</title></head><body style="height:4000px">'
   + '<form id="f" onsubmit="event.preventDefault(); window.submitted=(window.submitted||0)+1"><input id="name" aria-label="이름" value="hello"><button type="submit">보내기</button></form>'
@@ -57,7 +65,7 @@ const KEYS = '<!doctype html><html><head><title>keys</title></head><body style="
 const SITES = {
   'https://news.example.com/article/1': SIDEBAR, 'https://shop.example.com/login': SIGN_IN, 'https://news.example.com/article/4': BADGE,
   'https://gall.example.com/board/view/?id=1': COMMENT, 'https://shop.example.com/cart': SHOP,
-  'https://shop.example.com/contact': CONTACT, 'https://shop.example.com/verify': CHALLENGE,
+  'https://shop.example.com/contact': CONTACT, 'https://shop.example.com/checkout': CHECKOUT, 'https://shop.example.com/verify': CHALLENGE,
   'https://accounts.google.com/v3/signin/identifier': page('Sign in', '<main><h1>Sign in</h1><input type="email" placeholder="Email or phone"><button>Next</button><p>' + LONG + '</p></main>'),
   'https://accounts.google.com/accountchooser': CHOOSER,
   'https://app.example.com/callback?code=abc123&state=xyz': page('Signing in', '<main><p>' + LONG + '</p><a href="https://app.example.com/">홈</a></main>'),
@@ -100,6 +108,11 @@ async function ask(p, args) {
     return { timeout: true };
   }, { id, args });
 }
+/** Whether one of a look's mask boxes covers the element (its rect on screen, in the same CSS pixels). */
+const covered = (p, masks, selector) => p.evaluate(({ masks, selector }) => {
+  const r = document.querySelector(selector).getBoundingClientRect();
+  return (masks.boxes || []).some(b => b.x <= r.left + 0.5 && b.y <= r.top + 0.5 && b.x + b.w >= r.right - 0.5 && b.y + b.h >= r.bottom - 0.5);
+}, { masks, selector });
 const labels = read => (read.elements || []).map(e => e.label);
 const find = (read, label) => (read.elements || []).find(e => e.label === label);
 
@@ -126,6 +139,34 @@ const find = (read, label) => (read.elements || []).find(e => e.label === label)
     const typed = await ask(p, { action: 'type', document: read.document, ref: 'x:1', text: 'hunter2' });
     check(!typed.ok && typed.action_accepted !== true, 'sidebar login: an unknown ref types nothing');
     check(await p.evaluate(() => document.getElementById('pw').value === '' && document.getElementById('uid').value === '' && !window.submitted), 'sidebar login: the form was never filled or sent');
+    await p.close();
+  }
+  // look's picture is painted over where the read hides things (BrowserEngine.look): it showed a card number or a code typed
+  // into the page while the words left them out. The old bridge gave no masks, so the picture went out whole.
+  {
+    const p = await open(browser, 'https://news.example.com/article/1');
+    const plain = await ask(p, { action: 'read' });
+    check(plain.ok && !('masks' in plain), 'masks: a plain read carries none');
+    const read = await ask(p, { action: 'read', masks: true });
+    const view = await p.evaluate(() => [innerWidth, innerHeight]);
+    check(read.masks && read.masks.width === view[0] && read.masks.height === view[1], 'masks: measured in the screen as shown ' + JSON.stringify(read.masks && [read.masks.width, read.masks.height]));
+    check(read.masks && await covered(p, read.masks, '#login'), 'masks: the sidebar login box is covered ' + JSON.stringify(read.masks));
+    check(read.masks && !await covered(p, read.masks, 'h1') && !await covered(p, read.masks, '#next'), 'masks: the article is not');
+    await p.close();
+  }
+  {
+    const p = await open(browser, 'https://shop.example.com/checkout');
+    const read = await ask(p, { action: 'read', masks: true });
+    check(read.ok && !read.requires_user && !!read.masks, 'masks: a checkout page is read with its masks ' + JSON.stringify({ ok: read.ok, requires_user: read.requires_user }));
+    for (const [selector, what] of [['#cc', 'the card number field (cc-number)'], ['#cardno', 'a field named cardNo'], ['#otp', 'the code from the text message'], ['#pg', 'the payment company\'s window']])
+      check(read.masks && await covered(p, read.masks, selector), 'masks: ' + what + ' is covered');
+    check(read.masks && !await covered(p, read.masks, '#head') && !await covered(p, read.masks, '#video'), 'masks: the heading and the product video are not');
+    await p.close();
+  }
+  {
+    const p = await open(browser, 'https://shop.example.com/login');
+    const read = await ask(p, { action: 'read', masks: true });
+    check(read.requires_user && !('masks' in read), 'masks: a sign-in page stays blanked (a look takes no picture of it)');
     await p.close();
   }
   // A login form that shows only after the page was read: a ref read before it showed is refused once it is there.

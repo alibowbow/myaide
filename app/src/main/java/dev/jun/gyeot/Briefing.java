@@ -144,8 +144,10 @@ final class Briefing {
     static String remake(Context context, AppStore store) throws Exception { return remake(context, store, false); }
     /** waiting: the user pressed 지금 다시 정리 (Groq first, Chores). */
     static String remake(Context context, AppStore store, boolean waiting) throws Exception {
-        String input = Proactive.profileInput(System.currentTimeMillis(), ZoneId.systemDefault(), note(store), store.settings.getBoolean("aboutAiEdited", false), store.persona(), memories(store), chat(store, 80), works(store, 12, false), records(store));
-        String made = Proactive.profile(Chores.run(store, Proactive.PROFILE, input, waiting));
+        long now = System.currentTimeMillis(); ZoneId zone = ZoneId.systemDefault();
+        String input = Proactive.profileInput(now, zone, note(store), store.settings.getBoolean("aboutAiEdited", false), store.persona(), memories(store), chat(chatRows(store, 80), now, zone), works(store, 12, false), records(store));
+        // A date the material read as another year than the note alone would (3/14 of a 학회 발표 the chat dated next March) keeps that year.
+        String made = Proactive.profile(Chores.run(store, Proactive.PROFILE, input, waiting), input, now, zone);
         if (made.isEmpty()) throw new IllegalStateException("노트를 만들지 못했어요.");
         store.settings.edit().putString("aboutAi", made).putLong("aboutAiAt", System.currentTimeMillis()).apply(); store.changed();
         return made;
@@ -155,10 +157,11 @@ final class Briefing {
         long now = System.currentTimeMillis(); ZoneId zone = ZoneId.systemDefault();
         String schedule = "";
         try { schedule = MainChatCalendar.context(context, store, "오늘 일정 알려줘", now); } catch (RuntimeException unreadable) { /* No calendar. */ }
-        List<String> records = records(store);
+        List<String> records = records(store), notices = new ArrayList<>();
         // 알림 비서, when on: what came in overnight (the last 12 hours), so a card can say what needs an answer.
-        if (NoticeListener.on(context)) for (String line : dev.jun.gyeot.core.Notices.lines(dev.jun.gyeot.core.Notices.recent(NoticeListener.list(context), now, 12, 15), now)) records.add("알림: " + line);
-        String chat = chat(store, 60);
+        if (NoticeListener.on(context)) for (String line : dev.jun.gyeot.core.Notices.lines(dev.jun.gyeot.core.Notices.recent(NoticeListener.list(context), now, 12, 15), now)) notices.add("알림: " + line);
+        records.addAll(notices);
+        List<JSONObject> rows = chatRows(store, 60); String chat = chat(rows, now, zone);
         // 하루 기록: yesterday in short lines (places, orders, plans, apps), so a card can follow up on it.
         String yesterday = DayLogs.digest(context, java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(1), Proactive.DAY_LIMIT);
         String input = Proactive.briefInput(now, zone, note(store), schedule, chat, works(store, 10, true), records, feedback(store), yesterday);
@@ -166,10 +169,12 @@ final class Briefing {
         List<Card> made = Proactive.cards(Chores.run(store, Proactive.BRIEF, input, !tell));
         if (made.isEmpty()) throw new IllegalStateException("오늘은 드릴 제안을 만들지 못했어요.");
         // What the user put away in the last 30 days, or like it, never comes back however the model words it.
-        // Nothing about a day already over, however the model got there (the note can still hold a past trip).
+        // Nothing about a day already over, however the model got there: the note can still hold a past trip, and a card can
+        // leave its date out (준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐"), so the material dates it (Proactive.stale).
         // Nothing already done in the app (a finished work room, an answered request), however the model got there.
         JSONArray works = store.works(); List<String> done = finished(works, chat);
-        List<Card> cards = new ArrayList<>(); JSONArray reacted = feedback(store); for (Card card : made) if (!Proactive.putAway(reacted, card, now) && !Proactive.stale(card, now, zone) && !finishedWork(works, card) && !Proactive.done(card, done)) cards.add(card);
+        List<Proactive.Said> said = material(store, works, rows, schedule, notices, yesterday, now, zone);
+        List<Card> cards = new ArrayList<>(); JSONArray reacted = feedback(store); for (Card card : made) if (!Proactive.putAway(reacted, card, now, zone) && !Proactive.stale(card, now, zone, said) && !finishedWork(works, card) && !Proactive.done(card, done)) cards.add(card);
         JSONArray saved = new JSONArray(); for (Card card : cards) saved.put(card.json());
         store.settings.edit().putString("briefCards", saved.toString()).putString("briefDay", Proactive.day(now, zone)).apply(); store.changed();
         if (tell) tell(context, cards);
@@ -189,8 +194,9 @@ final class Briefing {
             JSONArray saved = new JSONArray(store.settings.getString("briefCards", "[]"));
             JSONArray reacted = feedback(store); long now = System.currentTimeMillis();
             // A card put away (✕) stays away, also when a later list (or one being made while it was put away) brings it back.
+            // Its own dates were read with the material when it was made (Proactive.stale): again, only its time today gone takes it off.
             JSONArray works = store.works(); List<String> done = finished(works, null);
-            for (int i = 0; i < saved.length(); i++) { Card card = Card.of(saved.optJSONObject(i)); if (card != null && !card.title().isEmpty() && !Proactive.putAway(reacted, card, now) && !Proactive.stale(card, now, ZoneId.systemDefault()) && !finishedWork(works, card) && !Proactive.done(card, done)) out.add(card); }
+            for (int i = 0; i < saved.length(); i++) { Card card = Card.of(saved.optJSONObject(i)); if (card != null && !card.title().isEmpty() && !Proactive.putAway(reacted, card, now, ZoneId.systemDefault()) && !Proactive.passed(card, now, ZoneId.systemDefault()) && !finishedWork(works, card) && !Proactive.done(card, done)) out.add(card); }
         } catch (Exception broken) { /* None. */ }
         return out;
     }
@@ -221,10 +227,12 @@ final class Briefing {
         if (asking) return questions(store);
         asking = true;
         try {
-            List<String> asked = asked(store);
-            String answer = Chores.run(store, Proactive.QUESTIONS, Proactive.questionsInput(note(store), memories(store), asked), false);
+            List<String> asked = asked(store); long now = System.currentTimeMillis(); ZoneId zone = ZoneId.systemDefault();
+            String answer = Chores.run(store, Proactive.QUESTIONS, Proactive.dated(Proactive.questionsInput(note(store), memories(store), asked), now, zone), false);
             List<String> made = Proactive.questions(answer, asked);
-            JSONArray kept = new JSONArray(); for (String q : made) kept.put(q);
+            // Nothing about a plan whose day is over (the note and memories date it), however the model got there.
+            List<Proactive.Said> facts = facts(store);
+            JSONArray kept = new JSONArray(); for (String q : made) if (!Proactive.stale(new Card(q, "", "", ""), now, zone, facts)) kept.put(q);
             JSONArray history = new JSONArray(); List<String> all = new ArrayList<>(asked); all.addAll(made);
             for (String q : all.subList(Math.max(0, all.size() - Proactive.ASKED_KEPT), all.size())) history.put(q);
             store.settings.edit().putString("aboutQuestions", kept.toString()).putString("aboutQuestionsDay", Proactive.day(System.currentTimeMillis(), ZoneId.systemDefault()))
@@ -322,35 +330,83 @@ final class Briefing {
         return out;
     }
     private static JSONArray feedback(AppStore store) { try { return new JSONArray(store.settings.getString("briefFeedback", "[]")); } catch (Exception e) { return new JSONArray(); } }
-    private static List<String> memories(AppStore store) {
-        List<String> out = new ArrayList<>(); JSONArray list = store.memories();
+    /** The memories as the material reads them: their 다음 주 토요일 … counted from when they were said (Memory.toldAt), not from their last update. */
+    static List<String> memories(AppStore store) {
+        List<String> out = new ArrayList<>(); JSONArray list = store.memories(); long now = System.currentTimeMillis();
         for (int i = list.length() - 1; i >= 0 && out.size() < 80; i--) {
             JSONObject note = list.optJSONObject(i);
-            if (note != null && !dev.jun.gyeot.core.Memory.PHONE.equals(note.optString("kind"))) out.add(note.optString("text"));
+            if (note != null && !dev.jun.gyeot.core.Memory.PHONE.equals(note.optString("kind"))) out.add(Proactive.remembered(note.optString("text"), dev.jun.gyeot.core.Memory.toldAt(note), now, ZoneId.systemDefault()));
         }
         return out;
     }
-    /** The main chat's newest messages, oldest first, each cut. */
-    private static String chat(AppStore store, int most) {
-        List<String> lines = new ArrayList<>();
+    /** The main chat's newest messages (the user's and the answers), oldest first. */
+    private static List<JSONObject> chatRows(AppStore store, int most) {
+        List<JSONObject> out = new ArrayList<>();
         try {
             long before = 0;
-            while (lines.size() < most) {
+            while (out.size() < most) {
                 JSONArray rows = store.mainChat.page(before, 40); if (rows.length() == 0) break;
-                List<String> page = new ArrayList<>();
+                List<JSONObject> page = new ArrayList<>();
                 for (int i = 0; i < rows.length(); i++) {
                     JSONObject row = rows.optJSONObject(i); if (row == null) continue;
-                    String role = row.optString("role"), text = row.optString("text").strip().replaceAll("\\s+", " ");
-                    if (text.isEmpty() || !("user".equals(role) || "assistant".equals(role))) continue;
-                    page.add(("user".equals(role) ? "나: " : "답: ") + (text.length() > 400 ? text.substring(0, 400) + "…" : text));
+                    String role = row.optString("role");
+                    if (!row.optString("text").isBlank() && ("user".equals(role) || "assistant".equals(role))) page.add(row);
                 }
-                lines.addAll(0, page);
+                out.addAll(0, page);
                 long first = rows.optJSONObject(0) == null ? 0 : rows.optJSONObject(0).optLong("id");
                 if (first <= 1 || first == before) break; before = first;
             }
         } catch (RuntimeException closed) { /* The main chat is not open. */ }
-        if (lines.size() > most) lines = lines.subList(lines.size() - most, lines.size());
+        return out.size() > most ? new ArrayList<>(out.subList(out.size() - most, out.size())) : out;
+    }
+    /**
+     * Those messages as the material reads them, each cut and led by when it was said ("[16일 전] 나: …"), so 내일, 다음 주
+     * and 토요일 in an old message count from then: the model read a meeting planned two weeks before as still ahead.
+     */
+    static String chat(List<JSONObject> rows, long now, ZoneId zone) {
+        List<String> lines = new ArrayList<>();
+        for (JSONObject row : rows) {
+            // 내일, 다음 주 토요일 … with the day they meant (Proactive.resolved).
+            String text = Proactive.resolved(row.optString("text").strip().replaceAll("\\s+", " "), row.optLong("created"), now, zone), when = Proactive.ago(row.optLong("created"), now, zone);
+            lines.add((when.isEmpty() ? "" : "[" + when + "] ") + ("user".equals(row.optString("role")) ? "나: " : "답: ") + (text.length() > 400 ? text.substring(0, 400) + "…" : text));
+        }
         return String.join("\n", lines);
+    }
+    /** A material line's lead saying when it was said ("[16일 전] "). */
+    private static final java.util.regex.Pattern WHEN = java.util.regex.Pattern.compile("^\\[[^\\]]{1,12}\\] ");
+    /**
+     * The material that tells a card about something over (Proactive.stale): the note and memories (facts kept, which date
+     * plans), and the user's own doing with when: today's schedule, what came in overnight, yesterday's 하루 기록, the main chat,
+     * what was asked in work rooms, voice records and recordings.
+     */
+    private static List<Proactive.Said> material(AppStore store, JSONArray works, List<JSONObject> rows, String schedule, List<String> notices, String yesterday, long now, ZoneId zone) {
+        List<Proactive.Said> out = facts(store);
+        if (schedule != null && !schedule.isBlank()) out.add(new Proactive.Said(schedule, now, true));
+        for (String line : notices) out.add(new Proactive.Said(line, now, true));
+        if (yesterday != null && !yesterday.isBlank()) out.add(new Proactive.Said(yesterday, Proactive.startOfDay(now, zone) - 1, true));
+        for (JSONObject row : rows) out.add(new Proactive.Said(row.optString("text"), row.optLong("created"), "user".equals(row.optString("role"))));
+        for (int i = 0; i < works.length(); i++) {
+            JSONObject thread = works.optJSONObject(i); JSONArray messages = thread == null ? null : thread.optJSONArray("messages");
+            for (int k = 0; messages != null && k < messages.length(); k++) {
+                JSONObject m = messages.optJSONObject(k);
+                if (m != null && dev.jun.gyeot.core.WorkBook.USER.equals(m.optString("role"))) out.add(new Proactive.Said(m.optString("text"), m.optLong("at", thread.optLong("updatedAt")), true));
+            }
+        }
+        JSONArray sessions = store.allSessions();
+        for (int i = 0; i < sessions.length(); i++) { JSONObject s = sessions.optJSONObject(i); if (s != null) out.add(new Proactive.Said(s.optString("title") + "\n" + s.optString("summary"), s.optLong("startedAt"), true)); }
+        JSONArray recordings = store.recordings();
+        for (int i = 0; i < recordings.length(); i++) { JSONObject r = recordings.optJSONObject(i); if (r != null) out.add(new Proactive.Said(r.optString("title") + "\n" + r.optString("summary"), r.optLong("createdAt"), true)); }
+        return out;
+    }
+    /** The facts kept about the user (나에 대한 이해 and the memories), which can date a plan but never say it is still on. */
+    static List<Proactive.Said> facts(AppStore store) {
+        List<Proactive.Said> out = new ArrayList<>(); out.add(new Proactive.Said(note(store), 0, false));
+        JSONArray list = store.memories();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject m = list.optJSONObject(i);
+            if (m != null && !dev.jun.gyeot.core.Memory.PHONE.equals(m.optString("kind"))) out.add(new Proactive.Said(m.optString("text"), dev.jun.gyeot.core.Memory.toldAt(m), false));
+        }
+        return out;
     }
     /** The newest work rooms: title and the last request (with: their id first, for a card that continues one). */
     private static List<String> works(AppStore store, int most, boolean withId) {
@@ -360,14 +416,17 @@ final class Briefing {
         List<String> out = new ArrayList<>();
         for (JSONObject thread : threads) {
             if (out.size() >= most) break;
-            String last = "";
+            String last = ""; long lastAt = 0;
             JSONArray messages = thread.optJSONArray("messages");
             for (int k = messages == null ? -1 : messages.length() - 1; k >= 0; k--) {
                 JSONObject message = messages.optJSONObject(k);
-                if (message != null && "user".equals(message.optString("role")) && !message.optString("text").isBlank()) { last = message.optString("text").strip(); break; }
+                if (message != null && "user".equals(message.optString("role")) && !message.optString("text").isBlank()) { last = message.optString("text").strip(); lastAt = message.optLong("at", thread.optLong("updatedAt")); break; }
             }
+            last = Proactive.resolved(last, lastAt, System.currentTimeMillis(), ZoneId.systemDefault());
             if (last.length() > 160) last = last.substring(0, 160) + "…";
-            out.add(status(thread) + " " + (withId ? thread.optString("id") + " · " : "") + thread.optString("title") + (last.isEmpty() ? "" : " · " + last));
+            // When it was last touched, so "untouched for many days" can be seen, and 다음 주 in its request counts from then.
+            String when = Proactive.ago(Math.max(thread.optLong("updatedAt"), thread.optLong("createdAt")), System.currentTimeMillis(), ZoneId.systemDefault());
+            out.add(status(thread) + " " + (withId ? thread.optString("id") + " · " : "") + thread.optString("title") + (when.isEmpty() ? "" : " [" + when + "]") + (last.isEmpty() ? "" : " · " + last));
         }
         return out;
     }
@@ -399,21 +458,25 @@ final class Briefing {
             for (int k = 0; messages != null && k < messages.length(); k++) { JSONObject m = messages.optJSONObject(k); if (m != null && dev.jun.gyeot.core.WorkBook.USER.equals(m.optString("role"))) asked.append(" · ").append(m.optString("text").strip()); }
             out.add(asked.length() > 600 ? asked.substring(0, 600) : asked.toString());
         }
-        if (chat != null) { String[] lines = chat.split("\n"); for (int i = 0; i + 1 < lines.length; i++) if (lines[i].startsWith("나: ") && lines[i + 1].startsWith("답: ")) out.add(lines[i].substring(3)); }
+        if (chat != null) {
+            String[] lines = chat.split("\n"); for (int i = 0; i < lines.length; i++) lines[i] = WHEN.matcher(lines[i]).replaceFirst("");
+            for (int i = 0; i + 1 < lines.length; i++) if (lines[i].startsWith("나: ") && lines[i + 1].startsWith("답: ")) out.add(lines[i].substring(3));
+        }
         return out;
     }
     /** The newest voice records (their titles and summaries) and recordings. */
     private static List<String> records(AppStore store) {
-        List<String> out = new ArrayList<>(); JSONArray sessions = store.allSessions();
+        List<String> out = new ArrayList<>(); JSONArray sessions = store.allSessions(); long now = System.currentTimeMillis(); ZoneId zone = ZoneId.systemDefault();
         for (int i = sessions.length() - 1; i >= 0 && out.size() < 8; i--) {
             JSONObject session = sessions.optJSONObject(i); if (session == null || session.optString("title").isBlank()) continue;
-            out.add("음성: " + session.optString("title") + (session.optString("summary").isBlank() ? "" : " — " + session.optString("summary")));
+            String when = Proactive.ago(session.optLong("startedAt"), now, zone), summary = Proactive.resolved(session.optString("summary"), session.optLong("startedAt"), now, zone);
+            out.add((when.isEmpty() ? "" : "[" + when + "] ") + "음성: " + session.optString("title") + (summary.isBlank() ? "" : " — " + summary));
         }
         JSONArray recordings = store.recordings();
         for (int i = recordings.length() - 1, n = 0; i >= 0 && n < 5; i--) {
             JSONObject recording = recordings.optJSONObject(i); if (recording == null) continue;
-            String summary = recording.optString("summary").strip().replaceAll("\\s+", " ");
-            out.add("녹음: " + recording.optString("title") + (summary.isEmpty() ? "" : " — " + (summary.length() > 200 ? summary.substring(0, 200) + "…" : summary))); n++;
+            String summary = Proactive.resolved(recording.optString("summary").strip().replaceAll("\\s+", " "), recording.optLong("createdAt"), now, zone), when = Proactive.ago(recording.optLong("createdAt"), now, zone);
+            out.add((when.isEmpty() ? "" : "[" + when + "] ") + "녹음: " + recording.optString("title") + (summary.isEmpty() ? "" : " — " + (summary.length() > 200 ? summary.substring(0, 200) + "…" : summary))); n++;
         }
         return out;
     }
