@@ -88,7 +88,7 @@ public class BrowserModelTests {
         android.graphics.drawable.GradientDrawable surface = ui.shape(Ui.CARD, wide ? 0 : 20); surface.setStroke(ui.dp(1), Ui.FILL); pane.setBackground(surface);
         TextView said = ui.text("주문 내역 페이지에서 지난달 결제 합계를 찾아 줘", 15, 450, Ui.TEXT); said.setPadding(ui.dp(4), ui.dp(12), ui.dp(4), ui.dp(12));
         pane.addView(said); pane.addView(new View(a), new LinearLayout.LayoutParams(-1, 0, 1));
-        pane.addView(composer.box); pane.addView(composer.modelRow, new LinearLayout.LayoutParams(-1, -2));
+        composer.addTo(pane);
         if (wide) { root.addView(page, new LinearLayout.LayoutParams(0, -1, 1)); root.addView(pane, new LinearLayout.LayoutParams(ui.dp(340), -1)); }
         else { root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1)); root.addView(pane, new LinearLayout.LayoutParams(-1, ui.dp(260))); }
         a.setContentView(root); idle();
@@ -142,14 +142,24 @@ public class BrowserModelTests {
         assertTrue("모델 설정 is the app's small card (Ui.Menu)", settings instanceof Ui.Sheet); assertTrue(settings.isShowing());
         View body = settings.getWindow().getDecorView();
         assertNotNull(PopupMenuTests.text(body, "Claude Opus 5.5"));
-        for (String title : new String[]{"Gemini 디시전 (실험)", "유튜브 대본은 Gemini에서"}) {
-            TextView t = (TextView) PopupMenuTests.text(body, title); assertNotNull(title, t);
-            assertEquals("one line: " + title, 1, t.getLineCount());
-        }
+        for (String title : new String[]{"Gemini 디시전 (실험)", "유튜브 대본은 Gemini에서"}) assertNotNull(title, PopupMenuTests.text(body, title));
+        oneLineRows(body, WorkBook.author(WorkBook.ANTIGRAVITY));
         assertNotNull(PopupMenuTests.text(body, "AI 연결 설정"));
         assertNull("no apply button: a pick is kept", PopupMenuTests.text(body, "브라우저에 적용"));
         PopupMenuTests.shot(a, settings, "browser_model_settings_" + size);
         PopupMenuTests.compactAt(a, settings, composer.modelLine, "Gemini 4 Neon", "Claude Opus 5.5", "AI 연결 설정");
+    }
+    /**
+     * Every line of 모델 설정 is one line, as a menu's rows are (cut with … when long), its title and the words under each
+     * switch alike: on the 411dp phone "자막을 못 읽은 영상만 gemini.google.com에" left "에" alone on a third line. The note
+     * on what the browser cannot do with the AI (its first line, the AI's name first) may take two.
+     */
+    static void oneLineRows(View body, String noteStarts) {
+        for (TextView t : PopupMenuTests.texts(body)) {
+            String words = t.getText().toString();
+            if (words.startsWith(noteStarts)) { assertTrue("the note in two lines at most: " + words, t.getLineCount() <= 2); continue; }
+            assertEquals("one line: " + words, 1, t.getLineCount());
+        }
     }
     @Test @Config(qualifiers = PHONE) public void onAPhoneTheModelIsChosenAsInEveryChat() throws Exception { composerAndMenu("phone", false); }
     @Test @Config(qualifiers = FOLD) public void onAFoldTheModelIsChosenAsInEveryChat() throws Exception { composerAndMenu("fold", true); }
@@ -192,6 +202,68 @@ public class BrowserModelTests {
         assertEquals("gemini-4-neon-high", model); assertEquals("low", effort);
         assertArrayEquals("agy is asked for the Low variant", new String[]{"gemini-4-neon-low", ""}, BrowserAgent.antigravity(store, model, effort));
         assertEquals("Gemini 4 Neon  낮음", composer.modelLine.getText().toString());
+    }
+
+    /**
+     * Groq decides a step on a long page: its free minute (8,000 tokens on GPT OSS, the planner's instructions about 3,600) is
+     * smaller than a step with the last three pages, and the step was refused unsent ("이 페이지와 작업 기록 … Groq 무료 한도 …보다
+     * 커요"), so Groq alone ended every task at step 1. Now the step is made to fit (core/BrowserFit) and goes on to be sent (here
+     * it stops at the fixture's sealed key, before any network); a minute already spent is waited out when no other AI may take
+     * the step, and 모델 설정 says what Groq does here.
+     */
+    @Test @Config(qualifiers = PHONE) public void groqDecidesAStepOnALongPage() throws Exception {
+        AppStore store = ((GyeotApp) RuntimeEnvironment.getApplication()).store(); groq(store);
+        String model = "openai/gpt-oss-120b";
+        StringBuilder words = new StringBuilder(); while (words.length() < 12000) words.append("오늘의 주요 뉴스 제목과 요약이 이어지는 문단입니다. ");
+        JSONArray history = new JSONArray();
+        for (int page = 0; page < 3; page++) {
+            JSONArray elements = new JSONArray();
+            for (int i = 0; i < 150; i++) elements.put(new JSONObject().put("ref", page + ":" + i).put("tag", "a").put("label", "기사 " + i).put("disabled", false).put("href", "https://news.naver.com/article/" + i));
+            history.put(new JSONObject().put("action", new JSONObject().put("action", "read")).put("observation", new JSONObject().put("ok", true).put("text", words.substring(0, 12000)).put("elements", elements)));
+        }
+        String step = new JSONObject().put("user_request", "오늘 경제 뉴스 세 개 요약해 줘").put("browser_history", history).toString();
+        Exception thrown = null;
+        try { store.groqModels.askStep(model, "low", dev.jun.gyeot.core.BrowserTools.plannerInstructions(), step, null); }
+        catch (Exception e) { thrown = e; }
+        assertNotNull("the fixture's key is sealed: it stops before the network", thrown);
+        assertFalse("not refused unsent as too big for the minute: " + thrown, thrown instanceof dev.jun.gyeot.core.ModelLimit);
+        boolean sending = false;
+        for (Throwable t = thrown; t != null && !sending; t = t.getCause())
+            for (StackTraceElement at : t.getStackTrace()) if (at.getClassName().endsWith(".GroqWork") && at.getMethodName().equals("key")) { sending = true; break; }
+        assertTrue("it went on to be sent (Groq's key read for the request): " + thrown, sending);
+        // The minute spent by that step: with no other AI, the next step waits for it (a minute at most), said on the status line.
+        GeminiQuotas.used(model, 7000);
+        long wait = BrowserAgent.minuteWait("groq", model, new dev.jun.gyeot.core.ModelLimit(429, "Groq 사용 한도(분당 토큰)에 걸렸어요.", dev.jun.gyeot.core.Limits.NONE));
+        assertTrue("waits for Groq's minute: " + wait, wait > 0 && wait <= 60_000);
+        assertEquals("a step too big for any minute is not waited for", -1, BrowserAgent.minuteWait("groq", model, new dev.jun.gyeot.core.ModelLimit(429, GroqModels.TOO_BIG + ": …", dev.jun.gyeot.core.Limits.NONE)));
+        assertEquals("other AIs' limits are handed on as before", -1, BrowserAgent.minuteWait("gpt", "gpt-5.5", new dev.jun.gyeot.core.ModelLimit(429)));
+
+        // 모델 설정 on Groq: its models, what it does here in at most two lines, every row one line.
+        new BrowserModels(store).scope().chooseEngine(WorkBook.GROQ);
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get(); Ui ui = new Ui(a);
+        LinearLayout[] pane = {null};
+        BrowserComposer composer = pane(a, ui, store, false, pane);
+        android.app.Dialog settings = composer.settings(); idle();
+        View body = settings.getWindow().getDecorView();
+        assertNotNull("says Groq takes about a step a minute", PopupMenuTests.find(body, v -> v instanceof TextView t && t.getText().toString().contains(BrowserModels.MINUTE)));
+        oneLineRows(body, WorkBook.author(WorkBook.GROQ));
+        PopupMenuTests.shot(a, settings, "browser_model_settings_groq");
+    }
+
+    /**
+     * Antigravity gets a browser step on its input, never on its command line: the step went to agy as -p "$(cat file)", one
+     * argument, and Linux refuses one over 128 KiB ("Argument list too long"), which a long page with the last pages passed
+     * from the second step on. tools/build.py (command_violations) finds any such command line.
+     */
+    @Test public void aBrowserStepGoesToAgyOnItsInput() throws Exception {
+        StringBuilder page = new StringBuilder(); while (page.length() < 300_000) page.append("오늘의 주요 뉴스 \"제목\"\n");
+        String command = AgyRunner.command("gemini-4-neon-low", "", "");
+        assertFalse(command, command.contains("오늘의") || command.contains("$(cat") || command.contains(" -p "));
+        assertTrue("well under one argument's 128 KiB: " + command.length(), command.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 1024);
+        assertTrue(command.contains("--model gemini-4-neon-low") && command.contains("--input-format stream-json"));
+        String line = AgyRunner.message(page.toString());
+        assertTrue("one line on agy's input", line.endsWith("\n") && line.indexOf('\n') == line.length() - 1);
+        assertEquals("the step whole", page.toString(), new JSONObject(line).getJSONObject("message").getString("content"));
     }
 
     /** Every connection the app has is an AI of the browser, in its menu, in 퍼레대화's browser_ai and in the agent's brains. */

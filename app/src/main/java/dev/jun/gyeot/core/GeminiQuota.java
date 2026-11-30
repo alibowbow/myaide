@@ -119,6 +119,28 @@ public final class GeminiQuota {
         if (known != null && known.perMinute() > 0 && minute && entry.optInt("minuteUses") >= known.perMinute()) return false;
         return known == null || known.tokensPerMinute() <= 0 || tokens <= 0 || (minute ? entry.optInt("minuteTokens") : 0) + tokens <= known.tokensPerMinute();
     }
+    /**
+     * How long until the model can take a request of about tokens, in ms (0: now), when only its minute or a short rest stands
+     * in the way; -1 when it will not within that (missing, its day used up, or more tokens than any of its minutes holds).
+     * The AI 브라우저 waits this out for Groq when no other AI may take the step (Groq's free minute holds about one step).
+     */
+    public static long readyIn(String model, JSONObject state, long now, int tokens) {
+        JSONObject entry = state == null ? null : state.optJSONObject(model);
+        if (entry != null && entry.optBoolean("missing")) return -1;
+        boolean current = entry != null && day(now).equals(entry.optString("day"));
+        if (current && full(model, entry)) return -1;
+        int perDay = perDay(state, model); if (perDay > 0 && uses(state, model, now) >= perDay) return -1;
+        Free known = free(model);
+        long tokenDay = entry == null ? 0 : entry.optLong("tokenLimit"); if (tokenDay <= 0 && known != null) tokenDay = known.tokensPerDay();
+        if (tokenDay > 0 && tokens(state, model, now) + Math.max(0, tokens) > tokenDay) return -1;
+        if (known != null && known.tokensPerMinute() > 0 && tokens > known.tokensPerMinute()) return -1;
+        long wait = entry == null ? 0 : Math.max(0, entry.optLong("rest") - now);
+        boolean minute = entry != null && now - entry.optLong("minute") < MINUTE;
+        if (minute && known != null && (known.perMinute() > 0 && entry.optInt("minuteUses") >= known.perMinute()
+                || known.tokensPerMinute() > 0 && tokens > 0 && entry.optInt("minuteTokens") + tokens > known.tokensPerMinute()))
+            wait = Math.max(wait, entry.optLong("minute") + MINUTE - now);
+        return wait;
+    }
     private static final ZoneId PACIFIC = ZoneId.of("America/Los_Angeles");
     static final long MINUTE = 60_000, LONGEST_REST = 10 * MINUTE;
     /** "Please retry in 23.4s" or "retryDelay": "23s" in a 429's body. */

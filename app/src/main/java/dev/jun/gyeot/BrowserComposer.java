@@ -51,6 +51,14 @@ final class BrowserComposer {
         modelRow = ModelLine.row(ui, modelLine);
         showModel();
     }
+    /**
+     * The field into pane, and right under it the model line across the pane (the line itself at its end): the one place they
+     * are put, by the browser and by the screen tests alike, so nothing comes between them.
+     */
+    void addTo(LinearLayout pane) {
+        pane.addView(box);
+        pane.addView(modelRow, new LinearLayout.LayoutParams(-1, -2));
+    }
     /** Where 모델 설정's card goes once open (the browser keeps it, to close it with the screen). */
     BrowserComposer onShown(java.util.function.Consumer<Ui.Sheet> shown) { this.shown = shown == null ? sheet -> {} : shown; return this; }
 
@@ -116,7 +124,7 @@ final class BrowserComposer {
             }), false);
         }
         // A YouTube transcript the app could not read itself is asked of Gemini's own site, in a tab in the background.
-        ui.addRow(switches, toggle("유튜브 대본은 Gemini에서", "자막을 못 읽은 영상만 gemini.google.com에", store.youtubeGeminiWeb(), on -> {
+        ui.addRow(switches, toggle("유튜브 대본은 Gemini에서", "자막을 못 읽은 영상만 Gemini 사이트로", store.youtubeGeminiWeb(), on -> {
             store.settings.edit().putBoolean("youtubeGeminiWeb", on).apply(); return true;
         }), false);
         ui.addRow(switches, ui.listRow(0, MUTED, "AI 연결 설정", null, ui.chevron(), () -> { menu.sheet.dismiss(); connect.run(); }), false);
@@ -130,8 +138,12 @@ final class BrowserComposer {
         toggle[0] = ui.toggle("", checked, on -> { if (!save.test(on)) toggle[0].setChecked(!on); });
         toggle[0].setPadding(0, 0, 0, 0); toggle[0].setContentDescription(title);
         LinearLayout row = ui.listRow(0, MUTED, title, subtitle, toggle[0], toggle[0]::toggle);
-        // One line each, as a menu's rows are (cut with … when the words are long).
-        TextView name = ((Ui.ListRow) row).parts.title(); name.setSingleLine(true); name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // One line each, its title and the words under it alike, as a menu's rows are (cut with … when the words are long): on a
+        // 411dp phone the line under 유튜브 대본은 Gemini에서 left "에" alone on a third.
+        for (TextView line : new TextView[]{((Ui.ListRow) row).parts.title(), ((Ui.ListRow) row).parts.subtitle()}) {
+            if (line == null) continue;
+            line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
         return row;
     }
 }

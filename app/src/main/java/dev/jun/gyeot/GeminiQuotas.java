@@ -53,6 +53,11 @@ final class GeminiQuotas {
         AppStore s = store;
         return s == null || GeminiQuota.ready(model, s.geminiQuota(), System.currentTimeMillis(), tokens);
     }
+    /** ms until the model can take a request of about tokens when only its minute or a short rest stands in the way, else -1 (GeminiQuota.readyIn). */
+    static long readyIn(String model, int tokens) {
+        AppStore s = store;
+        return s == null ? 0 : GeminiQuota.readyIn(model, s.geminiQuota(), System.currentTimeMillis(), tokens);
+    }
     /** Requests to the model today, and its free requests a day (0: not known). */
     static int uses(String model) { AppStore s = store; return s == null ? 0 : GeminiQuota.uses(s.geminiQuota(), model, System.currentTimeMillis()); }
     static int perDay(String model) { AppStore s = store; return s == null ? 0 : GeminiQuota.perDay(s.geminiQuota(), model); }

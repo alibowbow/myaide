@@ -22,6 +22,8 @@ final class BrowserModels {
     static final String LIVE = "none";
     /** Said in the model menu for an AI whose requests take no picture (BrowserLook.sees): the browser works from the page's words with it. */
     static final String WORDS_ONLY = "글로만 조작 · 화면 그림은 못 봐요";
+    /** Groq's free tier: about one step a minute, a big page cut to its first part. */
+    static final String MINUTE = "분당 한 단계쯤 · 큰 페이지는 앞부분만";
 
     private final AppStore store;
     BrowserModels(AppStore store) { this.store = store; }
@@ -82,8 +84,9 @@ final class BrowserModels {
     static String note(String engine) {
         String brain = brainOf(engine);
         if (!BRAINS.contains(brain) || BrowserLook.sees(brain)) return "";
-        // Groq's free minute is smaller than most pages with their history (GroqModels.askWhole): the step then goes on elsewhere.
-        return WorkBook.GROQ.equals(brain) ? WORDS_ONLY + " · 큰 페이지는 분당 한도에 걸려요" : WORDS_ONLY;
+        // Groq's free minute holds about one step: a big page is cut to its first part (core/BrowserFit) and the next step waits
+        // for the minute, or goes on with the next AI the browser may use.
+        return WorkBook.GROQ.equals(brain) ? WORDS_ONLY + " · " + MINUTE : WORDS_ONLY;
     }
 
     // ── What the agent reads, by brain ───────────────────────────────────────────

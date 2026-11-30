@@ -288,9 +288,8 @@ public final class BrowserActivity extends Activity {
         deepChip = ui.text("끝까지 조사 · 다음 지시에 적용  ✕", 12.5f, 600, ACCENT); deepChip.setBackground(ui.shape(ACCENT_SOFT, 99)); deepChip.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
         deepChip.setVisibility(View.GONE); deepChip.setContentDescription("끝까지 조사 켜짐, 눌러서 끄기"); deepChip.setOnClickListener(v -> deep(false));
         LinearLayout.LayoutParams deepParams = new LinearLayout.LayoutParams(-2, -2); deepParams.bottomMargin = ui.dp(6); pane.addView(deepChip, deepParams);
-        pane.addView(compose);
+        composer.addTo(pane);
         modelLine = composer.modelLine;
-        pane.addView(composer.modelRow, new LinearLayout.LayoutParams(-1, -2));
         updateComposerLines(false);
         return pane;
     }

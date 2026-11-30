@@ -330,6 +330,14 @@ def composer_violations(root=ROOT):
         if 'ui.sendButton(' not in code: continue
         if 'ModelLine.' not in code: found.append(f'{f.name}: no model line under its input (ModelLine.make/row/show)')
         elif 'new ModelPopover(' not in code: found.append(f'{f.name}: its model line opens a picker of its own, not the one model menu (new ModelPopover(...).show(line))')
+    # The AI 브라우저's field and its model line are placed together by BrowserComposer.addTo, which the screen tests draw: a
+    # screen adding the line itself can put a view between them or leave it out, and no test of the real screen would see it.
+    for f in sorted(java.glob('*.java')):
+        if f.name == 'BrowserComposer.java': continue
+        code = java_code(f.read_text(encoding='utf-8'))
+        if 'new BrowserComposer(' not in code: continue
+        if re.search(r'addView\(\s*[\w.]*\b(?:modelRow|modelLine)\b', code) or '.addTo(' not in code:
+            found.append(f'{f.name}: places the browser composer\'s model line itself (use BrowserComposer.addTo: the field, then its line right under it)')
     launcher = (root / 'app/src/main/assets/decor/launcher.html').read_text(encoding='utf-8')
     if 'id="chatModel"' not in launcher: found.append('launcher.html (퍼레와 대화 #chatModel)')
     return found
@@ -386,6 +394,27 @@ def popup_violations(root=ROOT):
     for f in sorted((root / 'app/src/main/res').glob('drawable-*w*dp*/dialog_soft.xml')):
         found.append(f'{f.relative_to(root)}: dialog margins by window width (Android measures a dialog at 320dp or 580dp, not the window: a 100dp card on a Fold)')
     return found
+
+
+def command_violations(root=ROOT):
+    """Command lines that carry a file's whole text as one argument ("$(cat …)"): Linux refuses an argument over 128 KiB
+    ("Argument list too long"), so a long prompt never reaches the program. The AI 브라우저's Antigravity step went to agy as
+    -p "$(cat file)": a long page with the last pages and the request passed that from the second step on. A prompt goes on
+    the program's input (AgyRunner: agy's stream-json)."""
+    found = []
+    for f in sorted((root / 'app/src/main/java').rglob('*.java')):
+        code = java_code(f.read_text(encoding='utf-8'))
+        for m in re.finditer(r'\$\(\s*cat\s', code):
+            found.append(f'{f.relative_to(root)}:{code.count(chr(10), 0, m.start()) + 1}: a file\'s text as one command-line argument (send it on the program\'s input)')
+    return found
+
+
+def check_commands():
+    """No command line carries a prompt or a page (see command_violations)."""
+    found = command_violations()
+    if found:
+        raise SystemExit('A command line carrying a whole text as one argument (Linux stops it at 128 KiB):\n  ' + '\n  '.join(found))
+    print('Prompts go on a program\'s input, not its command line: ok')
 
 
 def check_popups():
@@ -605,6 +634,7 @@ if __name__ == '__main__':
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_lists, jars[-1]))), 'dev.jun.gyeot.core.MyTubeListsRegression'])
     check_composers()
     check_popups()
+    check_commands()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
     browser_limits = BUILD / 'browser-limit-checks'
     browser_limits.mkdir(parents=True, exist_ok=True)

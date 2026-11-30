@@ -84,6 +84,23 @@ public final class BrowserLook {
         return (said.isEmpty() ? "" : said + "\n\n") + ai + WORDS_ONLY_SAID;
     }
     /**
+     * Whose look's picture a task could not give to its AI: set when a picture is held back from one that reads words only
+     * (Antigravity, Groq), cleared when a later look's picture reaches one that sees. The answer says so once (wordsOnly), and
+     * only then: after a usage limit moved the task from Antigravity to GPT, GPT looked and answered from the candles, and the
+     * answer still ended with "Antigravity는 화면 그림을 받지 못해서 … 보지 못하고 페이지 글로만 확인했어요".
+     */
+    public static final class Withheld {
+        private String from = "";
+        /** A look's picture was held back from brain. */
+        public void heldBack(String brain) { from = brain == null ? "" : brain; }
+        /** A look's picture reached an AI that sees it. */
+        public void delivered() { from = ""; }
+        /** The AI the last look's picture was held back from, none having reached a seeing one since; "" for none. */
+        public String from() { return from; }
+        /** The task's answer, with the words-only line once when the last look's picture reached no AI (name: the AI's name). */
+        public String answer(String answer, java.util.function.UnaryOperator<String> name) { return from.isEmpty() ? (answer == null ? "" : answer) : wordsOnly(answer, name.apply(from)); }
+    }
+    /**
      * Takes the picture out of a look's result (the engine's picture_data, picture_mime, picture_width, picture_height): the
      * planner's next request carries it as an image, and the result keeps only its size and what it is for. null when the
      * look brought no picture (the result says why in look_failed).
