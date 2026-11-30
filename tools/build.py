@@ -333,6 +333,58 @@ def check_composers():
     print('Model line under every chat input: ok')
 
 
+def java_code(text):
+    """Java source with its comments taken out, lines kept (string and char literals kept, so "https://" or "*/*" do not start one)."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3); j = n if j < 0 else j + 3; out.append(text[i:j]); i = j
+        elif c in '"\'':
+            j = i + 1
+            while j < n and text[j] != c and text[j] != '\n': j += 2 if text[j] == '\\' else 1
+            out.append(text[i:j + 1]); i = j + 1
+        elif text.startswith('//', i):
+            j = text.find('\n', i); i = n if j < 0 else j
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2); j = n if j < 0 else j + 2; out.append(' ' + '\n' * text.count('\n', i, j)); i = j
+        else:
+            out.append(c); i += 1
+    return ''.join(out)
+
+
+POPUP_RULES = [
+    (re.compile(r'\.set(Items|SingleChoiceItems|MultiChoiceItems)\(|Ui\.dialog\([^;]*?\.setAdapter\('), 'an AlertDialog list (use ui.menu(title)…show(anchor): Ui.Menu)'),
+    (re.compile(r'\b(PopupMenu|ListPopupWindow)\b'), "Android's PopupMenu/ListPopupWindow (use Ui.Menu)"),
+    (re.compile(r'new\s+(android\.app\.)?AlertDialog\.Builder\s*\(|extends\s+(android\.app\.)?AlertDialog\.Builder\b'), 'an AlertDialog built past Ui.dialog (its window is not 320dp, so a Fold shows a sliver or a slab)'),
+]
+
+
+def popup_violations(root=ROOT):
+    """Menus the old way: AlertDialog lists, Android's PopupMenu, AlertDialogs not built by Ui.dialog, dialog margins by window width."""
+    found = []
+    for f in sorted((root / 'app/src/main/java').rglob('*.java')):
+        code = java_code(f.read_text(encoding='utf-8'))
+        for pattern, what in POPUP_RULES:
+            if f.name == 'Ui.java' and 'Ui.dialog' in what: continue
+            for m in pattern.finditer(code):
+                found.append(f'{f.relative_to(root)}:{code.count(chr(10), 0, m.start()) + 1}: {what}')
+    for f in sorted((root / 'app/src/main/res').glob('drawable-*w*dp*/dialog_soft.xml')):
+        found.append(f'{f.relative_to(root)}: dialog margins by window width (Android measures a dialog at 320dp or 580dp, not the window: a 100dp card on a Fold)')
+    return found
+
+
+def check_popups():
+    """The app's menus are one kind (준: "오류나는 팝업메뉴", "컴팩트하지 않은 팝업메뉴 및 버튼 여전히 존재"): a small card dropping from
+    its button (Ui.Menu, Ui.popup on BrowserPopup: rows 42dp, about 300dp wide). On an unfolded Fold the 작업창 ⋯ menu, an
+    AlertDialog list, came out 100dp wide in the middle of the screen, far from its ⋯, every item over 2 to 4 lines. A screen
+    that makes a menu the old way fails here, before anything is built."""
+    found = popup_violations()
+    if found:
+        raise SystemExit('A menu or dialog made the old way (CLAUDE.md, 화면은 컴팩트하게):\n  ' + '\n  '.join(found))
+    print('Menus are Ui.Menu, dialogs Ui.dialog: ok')
+
+
 EXTENSION = ROOT / 'app/src/main/assets/browser'
 EXTENSION_LOCK = ROOT / 'tools/browser_extension.lock'
 
@@ -514,6 +566,7 @@ if __name__ == '__main__':
     javac(['-encoding', 'UTF-8', '-d', bridge, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PageBridgeRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (bridge, jars[-1]))), 'dev.jun.gyeot.core.PageBridgeRegression'])
     check_composers()
+    check_popups()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
     browser_limits = BUILD / 'browser-limit-checks'
     browser_limits.mkdir(parents=True, exist_ok=True)

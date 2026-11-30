@@ -208,7 +208,7 @@ public final class MainActivity extends Activity {
             @Override public void open(String url) { MainActivity.this.open(url); }
             // Into the message box after anything already typed, keyboard up; the user reads it and sends it.
             @Override public void suggest(String text) { if (composerInput != null) typeInComposer(dev.jun.gyeot.core.RichBlocks.drafted(composerInput.getText().toString(), text)); }
-            @Override public void menu(JSONObject thread, JSONObject message) { answerMenu(thread.optString("title"), dev.jun.gyeot.core.RichBlocks.withoutSuggestions(message.optString("text")), lastRequest(thread, message), engineOf(thread, message), answerInfo(message, engineOf(thread, message), message.optString("model"))); }
+            @Override public void menu(View at, JSONObject thread, JSONObject message) { answerMenu(at, thread.optString("title"), dev.jun.gyeot.core.RichBlocks.withoutSuggestions(message.optString("text")), lastRequest(thread, message), engineOf(thread, message), answerInfo(message, engineOf(thread, message), message.optString("model"))); }
             @Override public void error(String message) { store.error(message); }
         });
         return workAnswers;
@@ -1182,7 +1182,7 @@ public final class MainActivity extends Activity {
         if (code != 20) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) store.error("음성 시작에는 마이크 권한이 필요해요.");
-            else new AlertDialog.Builder(this).setTitle("마이크 권한이 꺼져 있어요").setMessage("Android 설정 → 권한 → 마이크에서 '앱 사용 중에만 허용'을 선택해 주세요.")
+            else Ui.dialog(this).setTitle("마이크 권한이 꺼져 있어요").setMessage("Android 설정 → 권한 → 마이크에서 '앱 사용 중에만 허용'을 선택해 주세요.")
                 .setNegativeButton("닫기", null).setPositiveButton("설정 열기", (d, w) -> openAppSettings()).show();
             return;
         }
@@ -1984,7 +1984,7 @@ public final class MainActivity extends Activity {
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (running) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.leftMargin = ui.dp(8); row.addView(ui.badge("진행 중", ACCENT), p); }
         row.setOnClickListener(v -> { workId = id; showTab(3); });
-        row.setOnLongClickListener(v -> { sessionMenu(thread); return true; });
+        row.setOnLongClickListener(v -> { sessionMenu(thread, v); return true; });
         Ui.pressable(row, true);
         row.setContentDescription(title + ", " + category + ", " + detail + ". 길게 누르면 메뉴");
         return SwipeDelete.wrap(ui, row, "이 대화", () -> removeSession(thread));
@@ -1996,24 +1996,24 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < Sessions.CATEGORIES.length; i++) if (Sessions.CATEGORIES[i][0].equals(category)) tint = tints[Math.min(i, tints.length - 1)];
         return (tint & 0x00ffffff) | 0x30000000;
     }
-    /** A conversation's menu: rename, refile, pin, ask the AI to file it again, schedule, 기억 사용 on or off, or delete. */
-    private void sessionMenu(JSONObject thread) {
+    /**
+     * A conversation's menu: rename, refile, pin, ask the AI to file it again, schedule, 기억 사용 on or off, or delete. It drops
+     * from anchor (the bar's ⋯, or the row held in the list) as one small card, each item on one line (Ui.Menu): it was an
+     * AlertDialog in the middle of the screen, 80dp wide on an unfolded Fold with every item over 2 to 4 lines (준: "오류나는 팝업메뉴").
+     */
+    private void sessionMenu(JSONObject thread, View anchor) {
         String id = thread.optString("id"), category = Sessions.category(thread); boolean pinned = thread.optBoolean("pinned");
         JSONObject stored = WorkBook.find(store.works(), id); boolean remembers = WorkBook.remembers(stored == null ? thread : stored);
-        String[] items = {"이름 바꾸기", "분류 바꾸기 (지금 " + Sessions.emoji(category) + " " + category + ")", pinned ? "고정 풀기" : "맨 위에 고정", "AI로 다시 분류", "이 요청 예약하기",
-            remembers ? "기억 사용 끄기 (지금 켜짐)" : "기억 사용 켜기 (지금 꺼짐)", "지우기"};
-        new AlertDialog.Builder(this).setTitle(thread.optString("title")).setItems(items, (d, which) -> {
-            switch (which) {
-                case 0 -> renameSession(thread);
-                case 1 -> fileSession(thread);
-                case 2 -> changeThread(id, target -> Sessions.pin(target, !pinned));
-                case 3 -> { if (changeThread(id, Sessions::unfile)) sortSessions(new String[]{id}); }
-                case 4 -> scheduleRequest(thread);
-                // What the app keeps about the user goes with this room's requests; from the next one.
-                case 5 -> { if (changeThread(id, target -> WorkBook.remember(target, !remembers))) store.status(remembers ? "이 대화에서는 기억을 쓰지 않아요 · 다음 지시부터" : "이 대화에서 기억을 써요 · 다음 지시부터"); }
-                default -> deleteSession(thread);
-            }
-        }).show();
+        ui.menu(thread.optString("title"))
+            .item(R.drawable.ic_pen, "이름 바꾸기", () -> renameSession(thread))
+            .item(R.drawable.ic_folder, "분류 바꾸기 · " + Sessions.emoji(category) + " " + category, () -> fileSession(thread, anchor))
+            .item(R.drawable.ic_marker, pinned ? "고정 풀기" : "맨 위에 고정", () -> changeThread(id, target -> Sessions.pin(target, !pinned)))
+            .item(R.drawable.ic_sparkle, "AI로 다시 분류", () -> { if (changeThread(id, Sessions::unfile)) sortSessions(new String[]{id}); })
+            .item(R.drawable.ic_calendar, "이 요청 예약하기", () -> scheduleRequest(thread))
+            // What the app keeps about the user goes with this room's requests; from the next one.
+            .item(R.drawable.ic_bulb, remembers ? "기억 사용 끄기 · 지금 켜짐" : "기억 사용 켜기 · 지금 꺼짐", () -> { if (changeThread(id, target -> WorkBook.remember(target, !remembers))) store.status(remembers ? "이 대화에서는 기억을 쓰지 않아요 · 다음 지시부터" : "이 대화에서 기억을 써요 · 다음 지시부터"); })
+            .danger(R.drawable.ic_close, "지우기", () -> deleteSession(thread))
+            .show(anchor);
     }
     /** One change to a stored conversation; the list and the open thread redraw from the store. */
     private boolean changeThread(String id, java.util.function.Consumer<JSONObject> change) {
@@ -2025,21 +2025,21 @@ public final class MainActivity extends Activity {
         LinearLayout form = ui.column(); form.setPadding(ui.dp(22), ui.dp(8), ui.dp(22), 0);
         EditText name = ui.input("대화 이름", 1, 40); name.setText(thread.optString("title")); name.setSelectAllOnFocus(true); form.addView(name);
         TextView note = ui.label("직접 지은 이름은 AI가 바꾸지 않아요.", 12, MUTED); note.setPadding(0, ui.dp(8), 0, 0); form.addView(note);
-        new AlertDialog.Builder(this).setTitle("이름 바꾸기").setView(form).setNegativeButton("취소", null)
+        Ui.dialog(this).setTitle("이름 바꾸기").setView(form).setNegativeButton("취소", null)
             .setPositiveButton("저장", (d, w) -> {
                 String title = name.getText().toString();
                 if (changeThread(id, target -> Sessions.rename(target, title))) { JSONObject renamed = WorkBook.find(store.works(), id); if (renamed != null) store.retitlePictures(id, renamed.optString("title")); }
             }).show();
     }
-    /** Files the conversation by hand, or hands it back to the AI. */
-    private void fileSession(JSONObject thread) {
+    /** Files the conversation by hand, or hands it back to the AI: a menu at anchor (the ⋯, or the filing chip). */
+    private void fileSession(JSONObject thread, View anchor) {
         String id = thread.optString("id"), current = Sessions.category(thread);
         String[] labels = new String[Sessions.CATEGORIES.length]; int chosen = -1;
         for (int i = 0; i < labels.length; i++) { labels[i] = Sessions.CATEGORIES[i][1] + "  " + Sessions.CATEGORIES[i][0]; if (Sessions.CATEGORIES[i][0].equals(current)) chosen = i; }
-        new AlertDialog.Builder(this).setTitle("분류 바꾸기")
-            .setSingleChoiceItems(labels, chosen, (d, which) -> { changeThread(id, target -> Sessions.file(target, Sessions.CATEGORIES[which][0])); d.dismiss(); })
-            .setNeutralButton("AI에게 맡기기", (d, w) -> { if (changeThread(id, Sessions::unfile)) sortSessions(new String[]{id}); })
-            .setNegativeButton("취소", null).show();
+        ui.menu("분류 바꾸기")
+            .choices(labels, chosen, which -> changeThread(id, target -> Sessions.file(target, Sessions.CATEGORIES[which][0])))
+            .line().item("AI에게 맡기기", () -> { if (changeThread(id, Sessions::unfile)) sortSessions(new String[]{id}); })
+            .show(anchor);
     }
     /** Asks the AI to file these conversations now: a light model, once each, behind any running turn. */
     private void sortSessions(String[] ids) {
@@ -2115,8 +2115,10 @@ public final class MainActivity extends Activity {
             empty.addView(ui.button("Grok 동영상 만들기", false, () -> { showTab(3); workVideoOptions(); }));
             add(empty, 12); return;
         }
-        TextView count = ui.text("사진 " + store.gallery().length() + " · 동영상 " + store.videos().length(), 13, 450, MUTED); add(count, 14);
-        add(ui.segmented(new String[]{"전체", "사진", "동영상"}, galleryMedia, chosen -> { galleryMedia = chosen; galleryShown = GALLERY_PAGE; showTab(4); }), 12);
+        // What to show at the end of the count's own line (Ui.switcher), not a 48dp bar across the screen.
+        LinearLayout countLine = ui.row();
+        TextView count = ui.text("사진 " + store.gallery().length() + " · 동영상 " + store.videos().length(), 13, 450, MUTED); countLine.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
+        countLine.addView(ui.switcher(new String[]{"전체", "사진", "동영상"}, galleryMedia, chosen -> { galleryMedia = chosen; galleryShown = GALLERY_PAGE; showTab(4); })); add(countLine, 12);
         add(searchBox("사진·동영상 프롬프트 검색", galleryQuery, value -> { galleryQuery = value; galleryShown = GALLERY_PAGE; fillGallery(); }), 10);
         if (galleryMedia != 2) add(ui.pills(Gallery.VIEW_NAMES, galleryView, target -> {
             if (galleryView == target) return;
@@ -2192,7 +2194,7 @@ public final class MainActivity extends Activity {
         TextView caption = ui.text(prompt.isBlank() ? "프롬프트 기록 없음" : prompt.replaceAll("\\s+", " "), 12, 450, TEXT);
         caption.setMaxLines(2); caption.setMinLines(2); caption.setEllipsize(TextUtils.TruncateAt.END); caption.setPadding(ui.dp(1), ui.dp(6), ui.dp(1), 0); tile.addView(caption);
         tile.setContentDescription("이미지: " + (prompt.length() > 100 ? prompt.substring(0, 100) : prompt) + (entry.optBoolean("favorite") ? ", 즐겨찾기" : ""));
-        tile.setFocusable(true); tile.setOnClickListener(v -> open.run()); tile.setOnLongClickListener(v -> { pictureMenu(entry, null); return true; }); Ui.pressable(tile, false); return tile;
+        tile.setFocusable(true); tile.setOnClickListener(v -> open.run()); tile.setOnLongClickListener(v -> { pictureMenu(entry, null, v); return true; }); Ui.pressable(tile, false); return tile;
     }
     /** Fills the view with a square thumbnail, from the cache or decoded off the main thread (the view may be gone by then). */
     private void loadThumb(android.widget.ImageView view, String id, int size) {
@@ -2212,44 +2214,40 @@ public final class MainActivity extends Activity {
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
-    /** A picture's quick actions from a long press (then done runs, e.g. to redraw the viewer). */
-    private void pictureMenu(JSONObject entry, Runnable done) {
+    /** A picture's quick actions from a long press (then done runs, e.g. to redraw the viewer): a menu at the picture held. */
+    private void pictureMenu(JSONObject entry, Runnable done, View anchor) {
         String id = entry.optString("id"); JSONObject current = Gallery.find(store.gallery(), id);
         if (current == null) return;
         boolean favorite = current.optBoolean("favorite");
-        String[] items = {favorite ? "☆ 즐겨찾기 빼기" : "★ 즐겨찾기", "앨범에 넣기", "이어서 고치기 (ChatGPT)", "공유", "지우기"};
-        new AlertDialog.Builder(this).setItems(items, (d, which) -> {
-            switch (which) {
-                case 0 -> { changePicture(list -> Gallery.favorite(list, id, !favorite)); if (done != null) done.run(); }
-                case 1 -> pickAlbum(current, done);
-                case 2 -> editPicture(current, null);
-                case 3 -> sharePicture(current);
-                default -> deletePicture(current, done);
-            }
-        }).show();
+        ui.menu(Gallery.prompt(current).isBlank() ? "그림" : Gallery.prompt(current))
+            .item(favorite ? R.drawable.ic_heart_filled : R.drawable.ic_heart, favorite ? "즐겨찾기 빼기" : "즐겨찾기", () -> { changePicture(list -> Gallery.favorite(list, id, !favorite)); if (done != null) done.run(); })
+            .item(R.drawable.ic_folder, "앨범에 넣기", () -> pickAlbum(current, done, anchor))
+            .item(R.drawable.ic_pen, "이어서 고치기 (ChatGPT)", () -> editPicture(current, null))
+            .item(R.drawable.ic_share, "공유", () -> sharePicture(current))
+            .danger(R.drawable.ic_close, "지우기", () -> deletePicture(current, done, anchor))
+            .show(anchor);
     }
     private boolean changePicture(java.util.function.Consumer<JSONArray> change) {
         try { store.changeGallery(list -> { change.accept(list); return null; }); return true; }
         catch (Exception e) { store.error(e.getMessage() == null ? "갤러리를 바꾸지 못했어요." : e.getMessage()); return false; }
     }
-    /** Puts the picture in an album: one in use, a new one, or none. */
-    private void pickAlbum(JSONObject entry, Runnable done) {
+    /** Puts the picture in an album: one in use, a new one, or none; a menu at anchor. */
+    private void pickAlbum(JSONObject entry, Runnable done, View anchor) {
         String id = entry.optString("id"), now = entry.optString("album");
         List<String> albums = Gallery.albums(store.gallery());
-        List<String> labels = new ArrayList<>();
-        for (String album : albums) labels.add((album.equals(now) ? "✓ " : "") + album);
-        labels.add("＋ 새 앨범"); if (!now.isBlank()) labels.add("앨범에서 빼기");
-        new AlertDialog.Builder(this).setTitle("앨범에 넣기").setItems(labels.toArray(new String[0]), (d, which) -> {
-            if (which < albums.size()) { changePicture(list -> Gallery.album(list, id, albums.get(which))); if (done != null) done.run(); return; }
-            if (which > albums.size()) { changePicture(list -> Gallery.album(list, id, "")); if (done != null) done.run(); return; }
+        Ui.Menu menu = ui.menu("앨범에 넣기");
+        for (String album : albums) menu.choice(album, album.equals(now), () -> { changePicture(list -> Gallery.album(list, id, album)); if (done != null) done.run(); });
+        if (!albums.isEmpty()) menu.line();
+        if (!now.isBlank()) menu.item("앨범에서 빼기", () -> { changePicture(list -> Gallery.album(list, id, "")); if (done != null) done.run(); });
+        menu.item(R.drawable.ic_add, "새 앨범", () -> {
             LinearLayout form = ui.column(); form.setPadding(ui.dp(22), ui.dp(8), ui.dp(22), 0);
             EditText name = ui.input("예: 카페 포스터", 1, Gallery.ALBUM_NAME); form.addView(name);
-            new AlertDialog.Builder(this).setTitle("새 앨범").setView(form).setNegativeButton("취소", null).setPositiveButton("만들기", (d2, w) -> {
+            Ui.dialog(this).setTitle("새 앨범").setView(form).setNegativeButton("취소", null).setPositiveButton("만들기", (d2, w) -> {
                 String album = Gallery.albumName(name.getText().toString());
                 if (album.isEmpty()) { store.error("앨범 이름을 적어 주세요."); return; }
                 changePicture(list -> Gallery.album(list, id, album)); if (done != null) done.run();
             }).show();
-        }).show();
+        }).show(anchor);
     }
     /** Attaches a copy of the picture to the next message for ChatGPT, in the conversation it came from when that is still there. */
     private void editPicture(JSONObject entry, Runnable done) {
@@ -2281,12 +2279,12 @@ public final class MainActivity extends Activity {
     }
     /** Takes the picture out of the gallery, and the photo file too when asked. */
     /** Takes the picture out of the gallery, and its original file in the 들퍼레 folder too when asked. */
-    private void deletePicture(JSONObject entry, Runnable done) {
+    private void deletePicture(JSONObject entry, Runnable done, View anchor) {
         String id = entry.optString("id"), uri = entry.optString("uri");
         Uri original = uri.isBlank() ? null : Uri.parse(uri);
         boolean removable = original != null && (ManagedSharedStorage.AUTHORITY.equals(original.getAuthority()) ? ManagedSharedStorage.removable(original) : SharedOutputFolder.canAccess(this, original));
         String[] choices = original == null ? new String[]{"갤러리에서 지우기"} : removable ? new String[]{"갤러리에서만 지우기 (원본 파일은 보존해요)", "원본 파일까지 지우기 (들퍼레 폴더에서도 삭제)"} : new String[]{"갤러리에서만 지우기 (원본 파일은 보존해요)"};
-        new AlertDialog.Builder(this).setTitle("이 그림을 지울까요?").setItems(choices, (d, which) -> {
+        java.util.function.IntConsumer remove = which -> {
             if (!changePicture(list -> Gallery.remove(list, id))) return;
             store.releaseAttachment(id);
             if (which == 1) {
@@ -2300,7 +2298,10 @@ public final class MainActivity extends Activity {
                 catch (Exception e) { store.error("갤러리에서는 지웠지만 원본 파일은 지우지 못했어요. 파일 앱의 " + Brand.NAME + " 폴더에서 지워 주세요."); }
             }
             if (done != null) done.run();
-        }).setNegativeButton("취소", null).show();
+        };
+        Ui.Menu menu = ui.menu("이 그림을 지울까요?");
+        for (int i = 0; i < choices.length; i++) { int which = i; menu.danger(choices[i], () -> remove.accept(which)); }
+        menu.show(anchor);
     }
     /**
      * A picture full screen, swiped left and right through the list it was opened from: what was asked for, the image model's
@@ -2383,8 +2384,8 @@ public final class MainActivity extends Activity {
             star.setImageTintList(android.content.res.ColorStateList.valueOf(favorite ? 0xffff647c : white)); star.setContentDescription(favorite ? "즐겨찾기 해제" : "즐겨찾기에 추가");
             star.setOnClickListener(v -> { changePicture(all -> Gallery.favorite(all, id, !favorite)); render[0].run(); });
             menu.setOnClickListener(v -> {
-                new AlertDialog.Builder(this).setItems(new String[]{"앨범에 넣기", "편집 기록 보기", "원본 열기", "대화로 가기", "이미지 지우기"}, (d, which) -> {
-                    if (which == 0) pickAlbum(entry, render[0]);
+                ui.menu(Gallery.prompt(entry).isBlank() ? "그림" : Gallery.prompt(entry)).items(new String[]{"앨범에 넣기", "편집 기록 보기", "원본 열기", "대화로 가기", "이미지 지우기"}, which -> {
+                    if (which == 0) pickAlbum(entry, render[0], v);
                     else if (which == 1) {
                         JSONArray versions = Gallery.versions(store.gallery(), id); if (versions.length() < 2) { store.status("아직 편집 기록이 없어요."); return; }
                         List<JSONObject> line = new ArrayList<>(); int current = 0;
@@ -2392,8 +2393,8 @@ public final class MainActivity extends Activity {
                         pictures[0] = line; index[0] = current; image.reset(); render[0].run();
                     } else if (which == 2 && !entry.optString("uri").isBlank()) openFile(Uri.parse(entry.optString("uri")), entry.optString("name"));
                     else if (which == 3) { dialog.dismiss(); workId = WorkBook.find(store.works(), entry.optString("thread")) != null ? entry.optString("thread") : ""; showTab(3); }
-                    else if (which == 4) deletePicture(entry, render[0]);
-                }).show();
+                    else if (which == 4) deletePicture(entry, render[0], v);
+                }).show(v);
             }); Ui.pressable(menu, true);
             previous.setEnabled(index[0] > 0); previous.setAlpha(index[0] > 0 ? 1 : 0.25f);
             next.setEnabled(index[0] < pictures[0].size() - 1); next.setAlpha(index[0] < pictures[0].size() - 1 ? 1 : 0.25f);
@@ -2447,7 +2448,7 @@ public final class MainActivity extends Activity {
             }
             if (!entry.optString("prompt").isBlank() && !entry.optString("prompt").equals(prompt)) {
                 TextView original = ui.text("요청 원문 보기 ›", 12, 550, coral); original.setPadding(0, ui.dp(10), 0, ui.dp(6));
-                original.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("요청 원문").setMessage(entry.optString("prompt")).setPositiveButton("닫기", null).setNeutralButton("복사", (d, w) -> copy(entry.optString("prompt"))).show()); info.addView(original);
+                original.setOnClickListener(v -> Ui.dialog(this).setTitle("요청 원문").setMessage(entry.optString("prompt")).setPositiveButton("닫기", null).setNeutralButton("복사", (d, w) -> copy(entry.optString("prompt"))).show()); info.addView(original);
             }
             actions.removeAllViews(); Button share = ui.button("공유하기", false, () -> sharePicture(entry)), edit = ui.button("이어서 편집", false, () -> editPicture(entry, dialog::dismiss));
             for (Button action : new Button[]{share, edit}) { action.setTextColor(white); action.setBackground(ui.shape(surface, 16)); action.setTextSize(14); }
@@ -2545,8 +2546,10 @@ public final class MainActivity extends Activity {
         TextView length = ui.label("영상 길이", 14, TEXT); length.setPadding(0, ui.dp(16), 0, ui.dp(8)); sheet.body.addView(length);
         sheet.body.addView(ui.pills(new String[]{"5초", "8초", "10초", "15초"}, 1, chosen -> duration[0] = choices[chosen]));
         String[] quality = {store.settings.getString("videoResolution", "1080p")};
-        TextView qualityLabel = ui.label("화질", 14, TEXT); qualityLabel.setPadding(0, ui.dp(16), 0, ui.dp(8)); sheet.body.addView(qualityLabel);
-        sheet.body.addView(ui.segmented(new String[]{"720p · HD", "1080p · Full HD"}, "1080p".equals(quality[0]) ? 1 : 0, chosen -> quality[0] = chosen == 1 ? "1080p" : "720p"));
+        // 화질 at the end of its own line (Ui.switcher), not a 48dp bar across the sheet.
+        LinearLayout qualityLine = ui.row(); qualityLine.setPadding(0, ui.dp(16), 0, ui.dp(4));
+        qualityLine.addView(ui.label("화질", 14, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        qualityLine.addView(ui.switcher(new String[]{"720p · HD", "1080p · Full HD"}, "1080p".equals(quality[0]) ? 1 : 0, chosen -> quality[0] = chosen == 1 ? "1080p" : "720p")); sheet.body.addView(qualityLine);
         TextView note = ui.label("1080p는 더 선명하고 생성 시간이 더 걸릴 수 있어요. 화면 비율은 원본 이미지를 따라가요.\n원본 이미지는 그대로 보관하고, 완성된 영상은 갤러리에 함께 저장해요.", 12, MUTED); note.setPadding(0, ui.dp(16), 0, 0); sheet.body.addView(note);
         sheet.primary.setText("영상 만들기");
         sheet.primary.setOnClickListener(v -> {
@@ -2581,7 +2584,7 @@ public final class MainActivity extends Activity {
             } else if (dev.jun.gyeot.core.VideoJobs.resumable(job)) {
                 sheet.primary.setText("기존 요청 결과 확인"); sheet.primary.setOnClickListener(v -> {
                     if (!job.optString("accountId").equals(store.grok.accountId())) {
-                        new AlertDialog.Builder(this).setTitle("Grok 연결이 바뀌었어요").setMessage("이 요청을 시작한 로그인 연결이 해제되거나 교체됐어요. 다른 계정으로 이전 요청을 이어 확인하지 않았어요.").setPositiveButton("확인", null).show(); return;
+                        Ui.dialog(this).setTitle("Grok 연결이 바뀌었어요").setMessage("이 요청을 시작한 로그인 연결이 해제되거나 교체됐어요. 다른 계정으로 이전 요청을 이어 확인하지 않았어요.").setPositiveButton("확인", null).show(); return;
                     }
                     sheet.primary.setEnabled(false); send(AssistantService.VIDEO_RESUME, "video", id);
                 });
@@ -2634,7 +2637,7 @@ public final class MainActivity extends Activity {
     private void workThread(String id) {
         JSONObject thread = WorkBook.find(store.works(), id);
         titleView.setText("작업창");
-        LinearLayout toolbar = ui.conversationBar(thread.optString("title"), this::showWorkList, () -> sessionMenu(thread), () -> {
+        LinearLayout toolbar = ui.conversationBar(thread.optString("title"), this::showWorkList, more -> sessionMenu(thread, more), () -> {
             workId = ""; showTab(3); typeInComposer(null);
         });
         toolbar.addView(ui.bareIcon(R.drawable.ic_browser, TEXT, "AI 브라우저 열기", this::openBrowser), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
@@ -2647,7 +2650,7 @@ public final class MainActivity extends Activity {
         TextView chip = ui.text(filed + "  ▾", 12.5f, 600, MUTED); chip.setSingleLine(true); chip.setEllipsize(TextUtils.TruncateAt.END);
         chip.setMaxWidth(Math.round(readingWidth() * 0.9f));
         chip.setBackground(ui.shape(FILL, 99)); chip.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6)); chip.setContentDescription("분류: " + filed + ", 눌러서 바꾸기");
-        chip.setOnClickListener(v -> fileSession(thread)); Ui.pressable(chip, false);
+        chip.setOnClickListener(v -> fileSession(thread, v)); Ui.pressable(chip, false);
         LinearLayout filedRow = ui.row(); filedRow.setGravity(android.view.Gravity.CENTER); filedRow.addView(chip, new LinearLayout.LayoutParams(-2, -2));
         add(filedRow, 16);
         JSONObject scheduled = thread.optJSONObject("schedule");
@@ -2911,7 +2914,9 @@ public final class MainActivity extends Activity {
             tools.addView(ui.footIcon(voiced ? R.drawable.ic_play : R.drawable.ic_sound, voiced ? "다시 듣기 · 말한 목소리 그대로 · 다시 누르면 멈춰요" : "읽어 주기 · 다시 누르면 멈춰요",
                 () -> { if (VoiceClips.has(clip)) VoiceClips.toggle(this, store, clip, text); else store.speech().toggle(readKey, text); }), new LinearLayout.LayoutParams(size, size));
             String info = answerInfo(message, by, model);
-            tools.addView(ui.footIcon(R.drawable.ic_more, "이 답 더 보기: 메모로 저장, 페이지에 저장, 서재에 저장, 공유, 이 답의 정보", () -> answerMenu(title, text, lastRequest(thread, message), by, info)), new LinearLayout.LayoutParams(size, size));
+            android.widget.ImageView[] more = {null};
+            more[0] = ui.footIcon(R.drawable.ic_more, "이 답 더 보기: 메모로 저장, 페이지에 저장, 서재에 저장, 공유, 이 답의 정보", () -> answerMenu(more[0], title, text, lastRequest(thread, message), by, info));
+            tools.addView(more[0], new LinearLayout.LayoutParams(size, size));
             // The first glyph sits on the text's left edge; its target reaches past it.
             LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-2, -2); row.leftMargin = -ui.dp(14); row.topMargin = -ui.dp(2);
             answer.addView(tools, row);
@@ -2940,7 +2945,7 @@ public final class MainActivity extends Activity {
         return info.toString();
     }
     /** What else an answer can do: keep it as a note, keep it in 마이아카이브 (when connected), share it, or show what it took (이 답의 정보). Reading aloud is an icon beside ⋯. */
-    private void answerMenu(String title, String text, String prompt, String by, String info) {
+    private void answerMenu(View anchor, String title, String text, String prompt, String by, String info) {
         List<String> labels = new ArrayList<>(); List<Runnable> actions = new ArrayList<>();
         labels.add("메모로 저장"); actions.add(() -> { try { store.saveNote(title, text); store.status("메모로 저장했어요"); } catch (Exception e) { store.error(e.getMessage()); } });
         // 페이지: the answer as a document in a category the user picks.
@@ -2952,8 +2957,8 @@ public final class MainActivity extends Activity {
         // The transcript read for the video the request named, to read by itself.
         if (YouTubeTranscriptUi.has(this, prompt)) { labels.add("유튜브 대본 보기"); actions.add(() -> YouTubeTranscriptUi.show(this, prompt)); }
         if (YouTubeTranscriptUi.hasPage(this, prompt)) { labels.add("가져온 글 보기"); actions.add(() -> YouTubeTranscriptUi.showPage(this, prompt)); }
-        labels.add("이 답의 정보"); actions.add(() -> new AlertDialog.Builder(this).setTitle("이 답의 정보").setMessage(info).setPositiveButton("닫기", null).show());
-        new AlertDialog.Builder(this).setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run()).show();
+        labels.add("이 답의 정보"); actions.add(() -> Ui.dialog(this).setTitle("이 답의 정보").setMessage(info).setPositiveButton("닫기", null).show());
+        ui.menu(title).items(labels.toArray(new String[0]), which -> actions.get(which).run()).show(anchor);
     }
     /** "작업 과정 3단계 ▾": the notes the AI wrote while it worked, one per line, shown when tapped. */
     private View stepsView(String steps) {
@@ -3334,7 +3339,7 @@ public final class MainActivity extends Activity {
         LinearLayout form = ui.column(); form.setPadding(ui.dp(22), ui.dp(8), ui.dp(22), 0);
         EditText name = ui.input("gemini-4-argon", 1, 64); name.setText(selection.model(WorkBook.GEMINI)); name.setSelectAllOnFocus(true); form.addView(name);
         TextView note = ui.label("AI Studio나 Google 문서에 나온 모델 이름을 그대로 넣어요. 이 키로 쓸 수 없는 모델이면 보낼 때 알려 줘요.", 12, MUTED); note.setPadding(0, ui.dp(8), 0, 0); form.addView(note);
-        new AlertDialog.Builder(this).setTitle("Gemini 모델 이름").setView(form).setNegativeButton("취소", null).setPositiveButton("쓰기", (d, w) -> {
+        Ui.dialog(this).setTitle("Gemini 모델 이름").setView(form).setNegativeButton("취소", null).setPositiveButton("쓰기", (d, w) -> {
             try { String id = name.getText().toString().strip().toLowerCase(Locale.ROOT); if (!GeminiWork.validModel(id)) throw new IllegalArgumentException("모델 이름은 gemini-로 시작해요."); selection.model(WorkBook.GEMINI, id); store.status("선택한 공간의 모델을 " + GeminiWork.label(id) + "로 바꿨어요"); }
             catch (Exception e) { store.error(e.getMessage()); }
         }).show();
@@ -3602,8 +3607,10 @@ public final class MainActivity extends Activity {
         Ui.Sheet sheet = ui.selectionSheet("Grok 동영상", "원하는 장면이나 움직임은 대화창에 입력해요");
         sheet.body.addView(ui.listRow(R.drawable.ic_gallery, Ui.MINT, source == null ? "설명으로 새 영상" : "선택한 이미지로 영상화", source == null ? "사진 없이도 시작할 수 있어요 · 눌러서 이미지 선택" : Gallery.prompt(source), ui.chevron(), () -> { sheet.dismiss(); pickVideoSource(); }));
         int[] seconds = {store.settings.getInt("videoDuration", 8)}, durations = {5, 8, 10, 15}; String[] resolution = {store.settings.getString("videoResolution", "1080p")}, aspect = {store.settings.getString("videoAspect", "16:9")};
-        TextView quality = ui.text("화질", 14, 600, TEXT); quality.setPadding(0, ui.dp(20), 0, ui.dp(10)); sheet.body.addView(quality);
-        sheet.body.addView(ui.segmented(new String[]{"720p · HD", "1080p · Full HD"}, "1080p".equals(resolution[0]) ? 1 : 0, i -> resolution[0] = i == 1 ? "1080p" : "720p"));
+        // 화질 at the end of its own line (Ui.switcher), not a 48dp bar across the sheet.
+        LinearLayout quality = ui.row(); quality.setPadding(0, ui.dp(16), 0, ui.dp(4));
+        quality.addView(ui.text("화질", 14, 600, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        quality.addView(ui.switcher(new String[]{"720p · HD", "1080p · Full HD"}, "1080p".equals(resolution[0]) ? 1 : 0, i -> resolution[0] = i == 1 ? "1080p" : "720p")); sheet.body.addView(quality);
         TextView length = ui.text("길이", 14, 600, TEXT); length.setPadding(0, ui.dp(20), 0, ui.dp(10)); sheet.body.addView(length);
         int selected = 1; for (int i = 0; i < durations.length; i++) if (durations[i] == seconds[0]) selected = i;
         sheet.body.addView(ui.pills(new String[]{"5초", "8초", "10초", "15초"}, selected, i -> seconds[0] = durations[i]));
@@ -5268,7 +5275,7 @@ public final class MainActivity extends Activity {
     /** Puts the notes back as they were before the last 기억 정리. */
     private void undoTidy() {
         String saved = store.settings.getString("memoryUndo", ""); if (saved.isEmpty()) return;
-        new AlertDialog.Builder(this).setTitle("마지막 정리를 되돌릴까요?").setMessage("정리하기 전 기억으로 돌아가요. 그 뒤에 새로 생긴 기억은 사라져요.")
+        Ui.dialog(this).setTitle("마지막 정리를 되돌릴까요?").setMessage("정리하기 전 기억으로 돌아가요. 그 뒤에 새로 생긴 기억은 사라져요.")
             .setNegativeButton("취소", null).setPositiveButton("되돌리기", (d, w) -> {
                 try {
                     JSONArray before = new JSONArray(saved);
@@ -5378,7 +5385,7 @@ public final class MainActivity extends Activity {
             : ui.input("예: 아침엔 짧게 대답해 주길 원해요", 2, dev.jun.gyeot.core.Memory.TEXT_LIMIT);
         input.setText(text); form.addView(input);
         String noun = phone ? "폰 사용법" : "기억";
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(noun + (id == null ? " 추가" : " 고치기")).setView(form).setNegativeButton("취소", null)
+        AlertDialog.Builder dialog = Ui.dialog(this).setTitle(noun + (id == null ? " 추가" : " 고치기")).setView(form).setNegativeButton("취소", null)
             .setPositiveButton("저장", (d, w) -> {
                 String value = input.getText().toString(), where = place == null ? "" : place.getText().toString(); long now = System.currentTimeMillis();
                 try {
@@ -5830,7 +5837,7 @@ public final class MainActivity extends Activity {
         if (key.isBlank() || store.voiceActive) return;
         String voiceModel = GeminiProtocol.liveModel(store.activeModel() == null ? store.liveModel() : store.activeModel());
         List<String[]> targets = List.of(new String[]{ASSISTANT, voiceModel, "Gemini Live 음성"}, new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "Gemini 전사"});
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        AlertDialog.Builder builder = Ui.dialog(this);
         TextView view = new TextView(builder.getContext()); view.setText("확인 중…"); view.setTextSize(14); view.setTextIsSelectable(true);
         int padding = ui.dp(20); view.setPadding(padding, padding / 2, padding, 0);
         int run = ++mediaRun; List<GeminiSession> sessions = new ArrayList<>();
@@ -6010,7 +6017,7 @@ public final class MainActivity extends Activity {
     private void showGrounding(String html) {
         WebView web = groundingView();
         web.loadDataWithBaseURL("https://www.google.com", html, "text/html", "UTF-8", null);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Google 검색 근거").setView(web).setPositiveButton("닫기", null).create(); dialog.setOnDismissListener(d -> web.destroy()); dialog.show();
+        AlertDialog dialog = Ui.dialog(this).setTitle("Google 검색 근거").setView(web).setPositiveButton("닫기", null).create(); dialog.setOnDismissListener(d -> web.destroy()); dialog.show();
     }
     /**
      * A script-free view for given HTML (Google's grounding snippets, 크게 보기 documents with Google's suggestions in them):

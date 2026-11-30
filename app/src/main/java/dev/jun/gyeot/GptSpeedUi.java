@@ -23,7 +23,7 @@ final class GptSpeedUi {
             if (index == 0) { if (!"standard".equals(saved[0])) { saved[0] = "standard"; save.accept("standard"); } return; }
             if ("fast".equals(saved[0])) return;
             if (!supported) { back.run(); return; }
-            new AlertDialog.Builder(context).setTitle("Fast 사용 · API 요금 증가")
+            Ui.dialog(context).setTitle("Fast 사용 · API 요금 증가")
                 .setMessage("이 범위에서 선택한 GPT 모델의 다음 요청부터 Fast를 요청해요. Standard보다 토큰당 요금이 높고, 도구 실행 중 후속 요청에도 적용돼요. 추론 수준과 연결 계정은 바뀌지 않아요. 계속할까요?")
                 .setNegativeButton("취소", (dialog, which) -> back.run())
                 .setOnCancelListener(dialog -> back.run())

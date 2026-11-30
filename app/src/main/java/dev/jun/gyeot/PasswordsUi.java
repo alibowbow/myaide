@@ -101,7 +101,7 @@ final class PasswordsUi {
             for (LoginVault.Use use : uses) { if (n++ >= 10) break; ui.addRow(log, ui.listRow(0, 0, when(use.at()), (use.username().isBlank() ? "" : use.username() + " · ") + (use.ai() ? "AI 작업 중" : "직접"), null, null), false); }
             sheet.body.addView(log);
         }
-        TextView remove = ui.ghost("이 비밀번호 지우기", () -> new android.app.AlertDialog.Builder(activity).setTitle(login.host())
+        TextView remove = ui.ghost("이 비밀번호 지우기", () -> Ui.dialog(activity).setTitle(login.host())
             .setMessage("이 비밀번호를 지울까요? 사이트의 계정은 그대로예요.").setNegativeButton("취소", null)
             .setPositiveButton("지우기", (d, w) -> { try { vault.delete(login.guid()); sheet.dismiss(); } catch (Exception e) { toast.accept("지우지 못했어요."); } }).show());
         remove.setTextColor(ERROR); sheet.body.addView(remove);

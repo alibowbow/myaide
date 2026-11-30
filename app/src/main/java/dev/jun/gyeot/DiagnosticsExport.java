@@ -269,7 +269,7 @@ final class DiagnosticsExport {
     }
     private static void preview(Activity activity, String text) {
         String subject = DiagnosticReport.subject(appInfo(activity.getApplicationContext()));
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+        AlertDialog.Builder builder = Ui.dialog(activity);
         Context themed = builder.getContext();
         TextView view = new TextView(themed);
         view.setText(text); view.setTextIsSelectable(true); view.setTextSize(13);

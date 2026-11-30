@@ -89,7 +89,7 @@ public final class TriggerActivity extends Activity {
     }
     private void line(String why, Runnable then) {
         try {
-            new AlertDialog.Builder(this).setMessage(why).setPositiveButton("허용하러 가기", (d, w) -> then.run())
+            Ui.dialog(this).setMessage(why).setPositiveButton("허용하러 가기", (d, w) -> then.run())
                 .setNegativeButton("나중에", (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
         } catch (RuntimeException closed) { then.run(); }
     }

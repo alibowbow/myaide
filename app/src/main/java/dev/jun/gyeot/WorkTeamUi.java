@@ -48,10 +48,11 @@ final class WorkTeamUi {
         fill[0] = () -> {
             sheet.body.removeAllViews();
             TextView lead = ui.text("팀장 · " + (scoped.engine().isEmpty() ? "작업창에서 선택" : WorkBook.author(scoped.engine())), 15, 650, ACCENT);
-            lead.setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(16)); sheet.body.addView(lead);
-            sheet.body.addView(ui.segmented(new String[]{"자동 구성", "직접 구성"}, automatic[0] ? 0 : 1, index -> {
+            // 자동·직접 at the end of the lead's own line (Ui.switcher), not a 48dp bar across the sheet.
+            LinearLayout leadLine = ui.row(); leadLine.setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(4)); leadLine.addView(lead, new LinearLayout.LayoutParams(0, -2, 1));
+            leadLine.addView(ui.switcher(new String[]{"자동 구성", "직접 구성"}, automatic[0] ? 0 : 1, index -> {
                 automatic[0] = index == 0; if (automatic[0]) enabled[0] = true; fill[0].run();
-            }));
+            })); sheet.body.addView(leadLine);
             TextView modeNote = ui.label(automatic[0] ? "팀장이 필요한 모델·역할·인원을 골라 일을 나눠요. 간단한 요청은 직접 처리해요."
                 : "모델 변경·생각 깊이·삭제를 직접 설정해요. 역할 이름은 선택 사항이에요.", 13, MUTED);
             modeNote.setPadding(0, ui.dp(12), 0, ui.dp(12)); sheet.body.addView(modeNote);

@@ -500,10 +500,10 @@ final class Ui {
                 row[0].setContentDescription(title + ", " + labels[index] + ", 눌러서 바꾸기");
                 action.accept(index);
             };
-            // A few short options (no notes): a small menu at the row; longer lists or ones with notes keep the sheet.
+            // A few short options (no notes): a small menu at the row; longer lists or ones with notes a card at the row (popup).
             boolean plain = labels.length <= 8; for (String label : labels) if (label.contains(" · ") || label.length() > 24) plain = false;
             if (plain) miniMenu(row[0], labels, chosen[0], index -> { if (index != chosen[0]) picked.accept(index); });
-            else choices(sheetTitle, sheetSubtitle, labels, chosen[0], picked).show();
+            else popup(choices(sheetTitle, sheetSubtitle, labels, chosen[0], picked), row[0]);
         });
         RowParts parts = ((ListRow) row[0]).parts;
         if (parts.subtitle() != null) { parts.subtitle().setSingleLine(false); parts.subtitle().setMaxLines(2); }
@@ -609,9 +609,10 @@ final class Ui {
 
     /**
      * A conversation's bar, one thin row that MainNavigation shows in its title's place: back to the list, the title (a tap
-     * opens the menu), then the menu and a new conversation as bare icons. Ink and gray only; no shadow, no discs.
+     * opens the menu), then the menu and a new conversation as bare icons. Ink and gray only; no shadow, no discs. menu gets
+     * the ⋯ button, so the menu drops from it (Menu.show) whether the ⋯ or the title was tapped.
      */
-    LinearLayout conversationBar(String title, Runnable list, Runnable menu, Runnable fresh) {
+    LinearLayout conversationBar(String title, Runnable list, Consumer<View> menu, Runnable fresh) {
         LinearLayout bar = row(); bar.setMinimumHeight(dp(48));
         // The way back keeps its name where there is room for it; a phone shows the chevron alone.
         LinearLayout back = row(); back.setMinimumHeight(dp(48)); back.setMinimumWidth(dp(48)); back.setGravity(Gravity.CENTER);
@@ -622,8 +623,10 @@ final class Ui {
         }
         back.setContentDescription("대화 목록(으)로 돌아가기"); back.setTooltipText("대화 목록"); back.setFocusable(true); back.setOnClickListener(v -> list.run()); pressable(back, true); bar.addView(back);
         TextView name = text(title, CALLOUT, 650, TEXT); name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END); name.setGravity(Gravity.CENTER_VERTICAL); name.setPadding(dp(4), 0, dp(4), 0);
-        name.setContentDescription(title + ", 대화 메뉴"); name.setOnClickListener(v -> menu.run()); pressable(name, true); bar.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
-        bar.addView(bareIcon(R.drawable.ic_more, TEXT, "대화 메뉴", menu), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ImageView[] more = {null};
+        more[0] = bareIcon(R.drawable.ic_more, TEXT, "대화 메뉴", () -> menu.accept(more[0]));
+        name.setContentDescription(title + ", 대화 메뉴"); name.setOnClickListener(v -> menu.accept(more[0])); pressable(name, true); bar.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
+        bar.addView(more[0], new LinearLayout.LayoutParams(dp(48), dp(48)));
         bar.addView(bareIcon(R.drawable.ic_add, TEXT, "새 대화", fresh), new LinearLayout.LayoutParams(dp(48), dp(48)));
         return bar;
     }
@@ -638,6 +641,10 @@ final class Ui {
         final ImageView closeButton;
         final View dragHandle;
         int viewportHeightLimit;
+        /** A menu (Menu, popup): show() puts it at anchor as BrowserPopup's small card (at the bottom with none), its title on one line. */
+        boolean menu;
+        View anchor;
+        private boolean placing;
         /** Opt-in only: browser model controls can scroll with their catalog under the fixed apply button. */
         void scrollControlsWithBody() {
             if (controls.getParent() != panel || body.getParent() != scroll) return;
@@ -690,6 +697,12 @@ final class Ui {
             }
         }
         @Override public void show() {
+            if (menu && !placing) {
+                placing = true;
+                try { BrowserPopup.show(Ui.this, this, anchor != null && anchor.isAttachedToWindow() ? anchor : null, primary.getVisibility() == View.VISIBLE); }
+                finally { placing = false; }
+                return;
+            }
             super.show(); Window window = getWindow(); if (window == null) return;
             android.view.WindowMetrics metrics = window.getWindowManager().getCurrentWindowMetrics();
             android.graphics.Insets bars = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -821,6 +834,126 @@ final class Ui {
         window[0].showAtLocation(anchor.getRootView(), Gravity.NO_GRAVITY, x, y);
         return window[0];
     }
+    /**
+     * The app's menus, all of one kind (준: "오류나는 팝업메뉴", "컴팩트하지 않은 팝업메뉴 및 버튼 여전히 존재"): a small card that
+     * drops from the button or row that opened it (BrowserPopup: rows 42dp, about 300dp wide), its title and each item on
+     * one line, cut with … when long. Not AlertDialog lists (setItems, setSingleChoiceItems, setMultiChoiceItems) nor
+     * Android's PopupMenu: on an unfolded Fold the AlertDialog came out 100dp wide in the middle of the screen, far from its ⋯,
+     * every item over 2 to 4 lines (tools/build.py check_popups keeps them out). A pick closes the menu first, then acts;
+     * closed any other way (a tap outside, back, ✕) runs onCancel. show(null) (nothing to drop from) puts it at the bottom.
+     * The sheet itself shows the same way (sheet.show()), for screens that hand dialogs to a presenter.
+     */
+    final class Menu {
+        final Sheet sheet;
+        private final LinearLayout rows = column();
+        Menu(String title, String subtitle) {
+            sheet = selectionSheet(title == null ? "" : title, subtitle); sheet.menu = true; sheet.primary.setVisibility(View.GONE);
+            sheet.heading.setSingleLine(true); sheet.heading.setEllipsize(TextUtils.TruncateAt.END); sheet.heading.setContentDescription(title);
+            // ✕ cancels as a tap outside and back do (a pick only dismisses), so onCancel hears every way of closing without a pick.
+            sheet.closeButton.setOnClickListener(v -> sheet.cancel());
+            sheet.body.addView(rows);
+        }
+        /** One row; a pick closes the menu, then runs act. */
+        Menu item(String label, Runnable act) { add(0, label, act, false); return this; }
+        Menu item(int icon, String label, Runnable act) { add(icon, label, act, false); return this; }
+        /** A row that removes or stops something, in the error color (its act still asks first where it did). */
+        Menu danger(String label, Runnable act) { add(0, label, act, true); return this; }
+        Menu danger(int icon, String label, Runnable act) { add(icon, label, act, true); return this; }
+        /** One option of a choice; the one in use is marked (the accent and a check). */
+        Menu choice(String label, boolean on, Runnable act) { mark(add(0, label, act, false), on); return this; }
+        /** AlertDialog.setItems' list: pick gets the index. */
+        Menu items(CharSequence[] labels, IntConsumer pick) { for (int i = 0; i < labels.length; i++) { int index = i; item(String.valueOf(labels[i]), () -> pick.accept(index)); } return this; }
+        /** setSingleChoiceItems' list: the chosen one marked; pick gets the index. */
+        Menu choices(CharSequence[] labels, int chosen, IntConsumer pick) { for (int i = 0; i < labels.length; i++) { int index = i; choice(String.valueOf(labels[i]), i == chosen, () -> pick.accept(index)); } return this; }
+        /** A choice made in place before a primary button (setSingleChoiceItems with an OK): a tap marks its row, the menu stays open, pick hears the index. */
+        Menu radios(CharSequence[] labels, int chosen, IntConsumer pick) {
+            java.util.List<LinearLayout> all = new java.util.ArrayList<>();
+            for (int i = 0; i < labels.length; i++) {
+                int index = i; LinearLayout row = add(0, String.valueOf(labels[i]), null, false); all.add(row); mark(row, i == chosen);
+                row.setOnClickListener(v -> {
+                    for (int k = 0; k < all.size(); k++) { mark(all.get(k), k == index); all.get(k).setBackground(shape(k == index ? ACCENT_SOFT : Color.TRANSPARENT, 10)); }
+                    tick(v); pick.accept(index);
+                });
+                pressable(row, true);
+            }
+            return this;
+        }
+        /** setMultiChoiceItems' list: a tap turns a row on or off in place (on[i]) and the menu stays open; a locked row does not change. */
+        Menu toggles(CharSequence[] labels, boolean[] on, boolean[] locked) {
+            for (int i = 0; i < labels.length; i++) {
+                int index = i; LinearLayout[] row = {null};
+                row[0] = add(0, String.valueOf(labels[i]), null, false);
+                mark(row[0], on[i]);
+                row[0].setOnClickListener(v -> { if (locked != null && locked[index]) return; on[index] = !on[index]; mark(row[0], on[index]); row[0].setBackground(shape(on[index] ? ACCENT_SOFT : Color.TRANSPARENT, 10)); tick(v); });
+                pressable(row[0], true);
+                if (locked != null && locked[i]) row[0].setAlpha(0.38f);
+            }
+            return this;
+        }
+        /** The card's one button at its foot (as a dialog's positive button): closes the menu, then acts. */
+        Menu primary(String label, Runnable act) {
+            sheet.primary.setVisibility(View.VISIBLE); sheet.primary.setText(label);
+            sheet.primary.setOnClickListener(v -> { sheet.dismiss(); act.run(); }); return this;
+        }
+        /** Closed without a pick (outside, back, ✕): the sheet's OnCancelListener. */
+        Menu onCancel(Runnable act) { sheet.setOnCancelListener(d -> act.run()); return this; }
+        /** A thin line between groups of rows (e.g. before 지우기). */
+        Menu line() {
+            View line = new View(context); line.setBackgroundColor(SEPARATOR);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.5f))); p.setMargins(dp(12), dp(3), dp(12), dp(3)); rows.addView(line, p); return this;
+        }
+        /** Drops from anchor (the ⋯, the row held), or sits at the bottom with none. */
+        Sheet show(View anchor) { sheet.anchor = anchor; sheet.show(); return sheet; }
+        private LinearLayout add(int icon, String label, Runnable act, boolean danger) {
+            LinearLayout row = listRow(icon, danger ? ERROR : MUTED, label, null, null, act == null ? null : () -> { sheet.dismiss(); act.run(); });
+            TextView title = ((ListRow) row).parts.title(); title.setSingleLine(true); title.setEllipsize(TextUtils.TruncateAt.END);
+            if (danger) title.setTextColor(ERROR);
+            row.setContentDescription(label);
+            rows.addView(row, new LinearLayout.LayoutParams(-1, -2)); return row;
+        }
+        /** The mark of the option in use: the row selected (a soft accent behind it), its words in the accent, a check at its end. */
+        private void mark(LinearLayout row, boolean on) {
+            RowParts parts = ((ListRow) row).parts; row.setSelected(on); parts.title().setTextColor(on ? ACCENT : TEXT); parts.title().setTypeface(weight(on ? 600 : 450));
+            ImageView check = (ImageView) row.findViewWithTag("menu-check");
+            if (check == null) {
+                check = new ImageView(context); check.setTag("menu-check"); check.setImageResource(R.drawable.ic_check); check.setImageTintList(ColorStateList.valueOf(ACCENT));
+                check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(18), dp(18)); p.leftMargin = dp(8); row.addView(check, p);
+            }
+            check.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            String label = parts.title().getText().toString(); row.setContentDescription(on ? label + ", 선택됨" : label);
+        }
+    }
+    /**
+     * Every AlertDialog of the app (a question to confirm, a short form): built here so its window is 320dp wide at every window
+     * width, as on a phone (styles.xml SoftDialog draws the card with 16dp around it). Left to Android, a dialog window is measured
+     * first at its preferred width, 580dp on a large screen such as an unfolded Fold, so no margins set by the window's width fit
+     * it: they left a card 100dp wide there (준: "오류나는 팝업메뉴"). Menus are not AlertDialogs (Menu); tools/build.py check_popups
+     * keeps new AlertDialog.Builder out of the screens.
+     */
+    static android.app.AlertDialog.Builder dialog(Context context) { return new DialogBuilder(context); }
+    static class DialogBuilder extends android.app.AlertDialog.Builder {
+        DialogBuilder(Context context) { super(context); }
+        @Override public android.app.AlertDialog create() { android.app.AlertDialog dialog = super.create(); fit(dialog); return dialog; }
+    }
+    /** A dialog's window 320dp wide (narrower only when the window is), its height its own. */
+    static void fit(Dialog dialog) {
+        Window window = dialog.getWindow(); if (window == null) return;
+        // Built now: building it (a floating window's first layout) sets the window to WRAP_CONTENT, which would undo the width.
+        dialog.create();
+        Configuration config = dialog.getContext().getResources().getConfiguration(); float density = dialog.getContext().getResources().getDisplayMetrics().density;
+        int width = config.screenWidthDp > 0 ? Math.min(320, config.screenWidthDp) : 320;
+        window.setLayout(Math.round(width * density), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+    /**
+     * A sheet of rows opened from a button (a ⋯, a +, a chip, a message held) shown as that button's menu: the compact card at it
+     * (BrowserPopup), not a sheet across the bottom. Its footer button shows only when the sheet uses it. With no anchor left
+     * on the screen it is the same small card at the bottom.
+     */
+    Sheet popup(Sheet sheet, View anchor) { sheet.menu = true; sheet.anchor = anchor; sheet.show(); return sheet; }
+    /** A menu titled title (see Menu); add its rows, then show(anchor). */
+    Menu menu(String title) { return new Menu(title, null); }
+    Menu menu(String title, String subtitle) { return new Menu(title, subtitle); }
     /** A round icon button, e.g. send. */
     ImageView iconButton(int icon, int background, int tint, String description, Runnable action) {
         ImageView view = new ImageView(context); view.setImageResource(icon); view.setImageTintList(ColorStateList.valueOf(tint));

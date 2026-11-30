@@ -9,7 +9,11 @@ import android.widget.*;
 import java.util.*;
 import static dev.jun.gyeot.Ui.*;
 
-/** Browser-only appearance and placement. Existing sheet actions, consent, and persistence are untouched. */
+/**
+ * The app's one small popup: a Ui.Sheet as a compact card at the button that opened it (rows 42dp in 14.5sp, about 300dp
+ * wide), first for the AI 브라우저's menus and now for every menu (Ui.Menu). Existing sheet actions, consent, and persistence
+ * are untouched. A menu (Sheet.menu) keeps its title on one line and drops from its button even while the keyboard is up.
+ */
 final class BrowserPopup {
     private BrowserPopup() {}
     static void show(Ui ui, Ui.Sheet sheet, View anchor, boolean applyAction) {
@@ -32,7 +36,7 @@ final class BrowserPopup {
         sheet.dragHandle.setVisibility(View.GONE);
         GradientDrawable surface=ui.shape(CARD,18);surface.setStroke(Math.max(1,ui.dp(.6f)),SEPARATOR);sheet.panel.setBackground(surface);
         sheet.header.setPadding(ui.dp(14),ui.dp(4),ui.dp(4),ui.dp(2));sheet.header.setOnTouchListener(null);
-        sheet.heading.setTextSize(16);sheet.heading.setTypeface(weight(650));sheet.heading.setMaxLines(2);sheet.heading.setEllipsize(TextUtils.TruncateAt.END);
+        sheet.heading.setTextSize(16);sheet.heading.setTypeface(weight(650));sheet.heading.setMaxLines(lines(sheet));sheet.heading.setEllipsize(TextUtils.TruncateAt.END);
         sheet.heading.setContentDescription(sheet.heading.getText());
         if(sheet.subheading!=null) {sheet.subheading.setTextSize(11.5f);sheet.subheading.setMaxLines(2);sheet.subheading.setEllipsize(TextUtils.TruncateAt.END);}
         sheet.closeButton.setBackgroundColor(Color.TRANSPARENT);sheet.closeButton.setImageTintList(ColorStateList.valueOf(TEXT));
@@ -48,6 +52,8 @@ final class BrowserPopup {
             public void onChildViewRemoved(View parent,View child) {}
         });
     }
+    /** A menu's title is one line (the rest after …, whole for screen readers); other popups may take two. */
+    private static int lines(Ui.Sheet sheet) { return sheet.menu?1:2; }
     private static void styleTree(Ui ui,View view) {
         Ui.RowParts parts=view instanceof Ui.ListRow row?row.parts:null;
         if(parts!=null) {
@@ -102,7 +108,7 @@ final class BrowserPopup {
         String policy=width+":"+available.height()+":"+heightLimit+":"+sheet.heading.getResources().getConfiguration().fontScale+":"+sheet.heading.getResources().getDisplayMetrics().density+":"+sheet.heading.getText();
         if(!policy.equals(sheet.heading.getTag())) {
             sheet.heading.setTag(policy);
-            if(sheet.heading.getMaxLines()!=2)sheet.heading.setMaxLines(2);
+            if(sheet.heading.getMaxLines()!=lines(sheet))sheet.heading.setMaxLines(lines(sheet));
             if(sheet.subheading!=null)sheet.subheading.setVisibility(View.VISIBLE);
         }
         sheet.panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST));
@@ -134,13 +140,15 @@ final class BrowserPopup {
         Rect target=new Rect();boolean attached=anchor!=null&&anchor.isAttachedToWindow()&&anchor.getGlobalVisibleRect(target);
         // At its button on a phone too, as Chrome's menu drops from its ⋯ (준: "팝업메뉴는 쓸데없이 큼직하고 컴팩트하지도 않아");
         // across the bottom only while typing (the keyboard) or with very large text.
-        boolean anchored=attached&&!keyboard&&anchor.getResources().getConfiguration().fontScale<1.6f;
+        // A menu has nothing to type into, so it stays at its button with the keyboard up too (the keyboard only shortens the room).
+        boolean anchored=attached&&(sheet.menu||!keyboard)&&anchor.getResources().getConfiguration().fontScale<1.6f;
         boolean mobile=available.width()<ui.dp(680);
         int gap=ui.dp(mobile?8:8);
         // Only the body scrolls; the close/action controls remain reachable, including enlarged text.
         int width=mobile?(anchored?Math.min(ui.dp(applyAction?340:296),Math.round(available.width()*.94f)):Math.min(ui.dp(360),Math.round(available.width()*.92f)))
-                :Math.min(ui.dp(anchored?(applyAction?400:320):480),available.width()-gap*2);
-        int heightLimit=mobile?Math.min(ui.dp(600),Math.round(available.height()*(anchored?.80f:.70f))):available.height()-gap*2;
+                :Math.min(ui.dp(anchored?(applyAction?400:320):sheet.menu?360:480),available.width()-gap*2);
+        // A menu stays a card at its button on a wide window too (an unfolded Fold): as tall as on a phone, its rows scroll.
+        int heightLimit=mobile||sheet.menu?Math.min(ui.dp(600),Math.round(available.height()*(anchored?.80f:.70f))):available.height()-gap*2;
         Rect bounds=measureBounds(sheet,available,target,width,anchored,gap,heightLimit);
         WindowManager.LayoutParams p=window.getAttributes();
         int gravity=Gravity.TOP|Gravity.LEFT;

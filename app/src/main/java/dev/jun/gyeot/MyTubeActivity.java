@@ -469,18 +469,15 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     private void shareMenu(View anchor) {
         MyTube.Video video = player == null ? null : player.current(); String url = link(video);
         if (url == null) { toast("지금 재생 중인 영상이 없어요."); return; }
-        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, "유튜브 주소 복사"); menu.getMenu().add(0, 2, 1, "공유하기");
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 1) copyLink(this, url);
-            else {
+        // The app's menu at the icon (Ui.Menu), as every menu is; Android's PopupMenu looked like no other menu in the app.
+        ui.menu(video.title() == null || video.title().isBlank() ? "공유" : video.title())
+            .item(R.drawable.ic_copy, "유튜브 주소 복사", () -> copyLink(this, url))
+            .item(R.drawable.ic_share, "공유하기", () -> {
                 android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url);
                 if (video.title() != null && !video.title().isBlank()) send.putExtra(android.content.Intent.EXTRA_SUBJECT, video.title());
                 try { startActivity(android.content.Intent.createChooser(send, "유튜브 주소 공유")); } catch (RuntimeException none) { copyLink(this, url); }
-            }
-            return true;
-        });
-        menu.show();
+            })
+            .show(anchor);
     }
     /** The address on the clipboard (the phone says so itself). */
     static void copyLink(android.content.Context c, String url) {
@@ -1568,7 +1565,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     /** ✕ (안 볼래요) asks once, so a stray tap does not drop the video. */
     private void confirmSkip() {
         if (player.current() == null) return;
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle("삭제하시겠습니까?")
+        android.app.AlertDialog dialog = Ui.dialog(this).setTitle("삭제하시겠습니까?")
             .setMessage("이 영상을 다음 추천에서 빼고 다음 영상으로 넘어가요.")
             .setNegativeButton("취소", null).setPositiveButton("삭제", (d, w) -> player.skip()).create();
         dialogs.add(dialog); dialog.setOnDismissListener(d -> dialogs.remove(dialog)); dialog.show();

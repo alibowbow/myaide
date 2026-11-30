@@ -262,7 +262,7 @@ public final class AgentActivity extends Activity {
             @Override public void copy(String text) { AgentActivity.copy(a, text); }
             @Override public void open(String url) { AgentActivity.open(a, url); }
             @Override public void expand(dev.jun.gyeot.core.RichBlocks.Block block) {}
-            @Override public void menu() {}
+            @Override public void menu(android.view.View at) {}
         };
     }
     static void open(Context c, String url) {

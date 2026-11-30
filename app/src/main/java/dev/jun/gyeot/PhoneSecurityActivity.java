@@ -161,7 +161,7 @@ public final class PhoneSecurityActivity extends Activity {
     private void message(String s) { Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
     private boolean current(int token) { return token==generation && !isDestroyed() && !isFinishing(); }
     private void ask(String title,String detail,String yes,Runnable run) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(detail).setNegativeButton("취소",null)
+        Ui.dialog(this).setTitle(title).setMessage(detail).setNegativeButton("취소",null)
                 .setPositiveButton(yes,(d,w)->run.run()).show();
     }
     private LinearLayout section(LinearLayout parent,String title) {
