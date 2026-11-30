@@ -7,7 +7,11 @@
   and a click on a row reaches its handler; the interval menu (a role=treegrid drop-down at the end of the page) comes first
   as the open layer, its rows listed and pressed; the chart's canvas is listed as a drawing, the page says how much of it is
   drawn, and a click with x and y (a look picture's pixels) presses that point on the canvas, while a point over a button is
-  left to that button's own ref.
+  left to that button's own ref. A row clicked on a signed-out chart adds nothing: TradingView floats its free-account box
+  (data-dialog-name="gopro", a plain <div>, saved from the live page) over the indicators dialog, and that box comes first with
+  its own buttons and words, so the AI says what blocked the step instead of clicking the same row again (준: the indicator it
+  found could not be inserted). That a click on a row really adds the indicator is checked on the live page by
+  tradingview_live.js (it needs the network, so npm test leaves it out).
   Run: node tradingview.test.js   (CONTENT_JS=<file> checks another copy of the bridge, an older one to see these fail)
 */
 const { chromium } = require('playwright');
@@ -21,7 +25,7 @@ const part = name => { const m = FIXTURE.match(new RegExp('<template data-part="
 /** The chart page with one layer open (the indicators dialog or the interval menu), laid out as saved, React's handlers back. */
 const page = layer => '<!doctype html><html><head><meta charset="utf-8"><title>SOXLUSDT.P 38.90 ▲ +1.04%</title><style>'
   + 'body{margin:0;font:13px sans-serif;width:1280px;height:900px;overflow:hidden;position:relative}[data-box]{position:absolute;margin:0;box-sizing:border-box;white-space:nowrap}'
-  + '</style></head><body><div id="layout">' + part('top') + part('left') + part('right') + part('chart') + '</div><div id="overlap-manager-root">' + part(layer) + '</div>'
+  + '</style></head><body><div id="layout">' + part('top') + part('left') + part('right') + part('chart') + '</div><div id="overlap-manager-root">' + [].concat(layer).map(part).join('') + '</div>'
   + '<script>(' + (() => {
     for (const e of document.querySelectorAll('[data-box]')) {
       const box = e.dataset.box; if (box === 'none') { e.style.display = 'none'; continue; }
@@ -98,6 +102,24 @@ const find = (read, label) => (read.elements || []).find(e => e.label === label)
       check(done.ok && done.action_accepted, 'indicators dialog: the click on the row is accepted: ' + JSON.stringify({ ok: done.ok, error: done.error }));
       check(handled.some(([name, what]) => name === 'onClick' && what === 'Accumulation/distribution'), 'indicators dialog: the click reaches the row\'s own handler (the indicator is added): ' + JSON.stringify(handled));
     } else check(false, 'indicators dialog: no row to click');
+    await p.close();
+  }
+
+  // A signed-out chart answers the row's click with its free-account box over the indicators dialog: the box is the top layer.
+  {
+    const p = await open(browser, ['dialog', 'gopro']);
+    const read = await ask(p, { action: 'read' });
+    const join = find(read, '무료 회원 가입'), close = find(read, '닫기');
+    check(!!join && join.in_dialog && !!close && close.in_dialog, 'free-account box: its buttons (무료 회원 가입, 닫기) are listed as the open layer\'s: ' + JSON.stringify({ join, close }));
+    const first = (read.elements || []).findIndex(e => !e.in_dialog);
+    check(first > 0 && (read.elements || []).slice(0, first).every(e => !/Accumulation|Advance|Awesome|메뉴 닫기/.test(e.label)), 'free-account box: it comes first, before the indicators dialog under it: '
+      + JSON.stringify((read.elements || []).slice(0, 6).map(e => e.label)));
+    check(/무료 계정이 필요합니다/.test(read.text || ''), 'free-account box: its words (an account is needed) are in the read');
+    check(!!find(read, 'Accumulation/distribution') && !find(read, 'Accumulation/distribution').in_dialog, 'free-account box: the dialog\'s rows under it are still listed, not as the open layer\'s');
+    if (close) {
+      await ask(p, { action: 'click', document: read.document, ref: close.ref });
+      check((await p.evaluate(() => window.__handled)).some(([name, what]) => name === 'onClick' && what === '닫기'), 'free-account box: its close button is pressed');
+    }
     await p.close();
   }
 

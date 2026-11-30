@@ -303,8 +303,18 @@
   const before = (a, b) => a===b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
   // The dialog or drop-down on top, when one is open (a modal form, a menu sheet, a toolbar's menu): its controls are the ones
   // that can be used. The one drawn last is on top; a drop-down inside a dialog belongs to that dialog.
+  // A box a page floats over everything without a dialog role is on top too: a signed-out 트레이딩뷰 answers a click on an
+  // indicator's row with its free-account box (data-dialog-name="gopro", a plain fixed <div>) over the indicators dialog, which
+  // stays open under it. Ranked under that dialog, the box's own buttons (무료 회원 가입, 닫기) fell past the cap: the AI saw the
+  // same rows, nothing added, and no reason (준: the found indicator could not be inserted). Named as a dialog (data-dialog-name)
+  // or a fixed box whose class says dialog or modal, a tenth of the screen or more, with a control in it.
+  const LAYER_CLASS = /(?:^|[\s_-])(?:dialog|modal)(?:[\s_-]|$)/i;
+  const layers = () => [...all('[data-dialog-name]').filter(floating), ...all('[class*="dialog" i],[class*="modal" i]').filter(e => {
+    if (!LAYER_CLASS.test(typeof e.className === 'string' ? e.className : '') || getComputedStyle(e).position !== 'fixed') return false;
+    const r=e.getBoundingClientRect(); return r.width*r.height >= innerWidth*innerHeight*0.1 && !!e.querySelector(CONTROLS);
+  })].filter(e=>!e.matches(DIALOGS) && !e.matches(POPUPS));
   function topDialog() {
-    const open=[...all(DIALOGS),...all(POPUPS).filter(e=>!e.matches(DIALOGS) && floating(e))].filter(e=>visible(e) && inViewport(e)).sort(before);
+    const open=[...new Set([...all(DIALOGS),...all(POPUPS).filter(e=>!e.matches(DIALOGS) && floating(e)),...layers()])].filter(e=>visible(e) && inViewport(e)).sort(before);
     if (!open.length) return null;
     const top=open[open.length-1];
     return open.find(outer=>outer!==top && composedContains(outer,top)) || top;

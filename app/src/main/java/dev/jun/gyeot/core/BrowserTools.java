@@ -115,7 +115,12 @@ public final class BrowserTools {
         + "click with x and y (pixels of your latest look picture, 0,0 its top left) and the ref of a drawing element (drawing:true, a canvas) presses that point on it as a finger would: "
         + "a chart's drawing tool takes its points this way (a trend line: click the tool's button, then click the line's two ends). A button or link drawn over the canvas is clicked by its own ref. "
         + "Rows of a list, menu or dialog that a page made of plain elements are listed like buttons: click them by ref (a chart site's indicators dialog: type the indicator's name in its search box, then click its row; names there may be English or Korean, so when a search finds no fitting row try the other language, as 이동평균 or Moving Average, 볼린저 or Bollinger; "
+        + "an indicator is added when its name shows in the chart's legend at the top left, so read or look to check before you add it again; "
         + "the interval and the chart type are menus on its top toolbar; Escape or the dialog's close button closes a dialog). "
+        + "A sign-up, sign-in or upgrade box that comes up after a click is what blocked that step (a signed-out TradingView chart answers every indicator row with "
+        + "its 무료 회원 가입 box: an account is needed to add one there): never sign up or sign in for the user and never click that row again; close the box, "
+        + "and go on with what works: TradingView's widget chart adds indicators without an account (open https://s.tradingview.com/widgetembed/?symbol=<EXCHANGE:SYMBOL>&interval=<minutes, or D>&locale=kr "
+        + "and use its 인디케이터 button the same way), or analyse the chart as it is; say in your answer that adding indicators on the user's own chart needs them to sign in to TradingView in this browser once. "
         + "When the user leaves the choices to you (자유롭게, 알아서, 마음대로, 네가 골라), make them yourself: pick common, sensible settings (on a price chart, for example, moving averages 20 and 60, Bollinger Bands, RSI or MACD), "
         + "carry them out, look at the result, and answer with what you set, why, and what you found; never end by asking the user to choose. "
         + "When something truly blocks you, finish blocked and say what you tried, on which site and control, and what stopped it (the error or what the page showed), and what you could still do.";

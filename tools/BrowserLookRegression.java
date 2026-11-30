@@ -69,6 +69,9 @@ final class BrowserLookRegression {
         check(planner.contains("click with x and y") && planner.contains("a trend line: click the tool's button, then click the line's two ends"), "the planner knows a point click and a chart tool's two points");
         check(planner.contains("type the indicator's name in its search box, then click its row"), "the planner knows a chart site's indicators dialog");
         check(planner.contains("try the other language, as 이동평균 or Moving Average"), "and that its names may be in the other language (\"이동평균\" finds only MACD there)");
+        check(planner.contains("an indicator is added when its name shows in the chart's legend"), "the planner checks the legend before adding an indicator again");
+        check(planner.contains("A sign-up, sign-in or upgrade box that comes up after a click is what blocked that step") && planner.contains("never sign up or sign in for the user")
+            && planner.contains("https://s.tradingview.com/widgetembed/?symbol="), "a signed-out chart's free-account box is what blocked adding the indicator: said, never signed up for, and the widget chart (indicators without an account) used instead");
         check(planner.contains("make them yourself") && planner.contains("never end by asking the user to choose"), "the planner decides what the user left to it");
         check(planner.contains("finish blocked and say what you tried, on which site and control, and what stopped it"), "a blocked task says what was tried, where, and what stopped it");
     }
