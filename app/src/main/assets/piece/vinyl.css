@@ -266,3 +266,36 @@ html:not(.gy-tabbed)[data-gy-view="tape"] .deck{display:none}
 .gy-tape>canvas.gy-tape3d{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;border-radius:inherit;visibility:hidden}
 .gy-tape.gy3d>canvas.gy-tape3d{visibility:visible}
 .gy-tape.gy3d .gy-tpic{visibility:hidden}
+
+/* 유튜브 뮤직 (vinyl.js): the source's pill (레코드 · 유튜브 뮤직) at the end of the line under the title (of the brand row on a
+   wide screen), as small as the machine pills; its record's cover; the sheet's queue, 틀기 ⌄ and its small card */
+.gy-src{display:inline-flex;float:right;gap:2px;padding:2px;margin:0 0 4px 10px;border-radius:15px;border:1px solid rgba(201,162,39,.5);
+  background:linear-gradient(180deg,rgba(66,43,29,.9),rgba(29,19,12,.92));box-shadow:0 3px 8px rgba(0,0,0,.3);font-style:normal;letter-spacing:0;line-height:1}
+html.gy-tabbed .gy-src{float:none;order:2;margin:0 0 0 auto}
+html.gy-tabbed.gy-hassrc .gy-tabs{margin-left:8px}
+.gy-src button{-webkit-appearance:none;appearance:none;height:26px;padding:0 9px;margin:0;border:0;border-radius:13px;background:none;cursor:pointer;
+  color:var(--cream,#efe6d8);font-family:var(--serif,Georgia,serif);font-size:12px;letter-spacing:.02em;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.gy-src button[aria-checked="true"]{color:#2b1d05;background:radial-gradient(circle at 38% 30%,#fbe8a6,#dcb947 40%,#b08c1f 72%,#7d620f);box-shadow:inset 0 1px 1px rgba(255,255,255,.6)}
+.gy-src button[data-src="ytm"][aria-checked="true"]{color:#fff6ec;background:radial-gradient(circle at 38% 30%,#e2564b,#b3261e 55%,#7a1712)}
+.gy-src button:focus-visible{outline:2px solid var(--brass-lt,#ecd27a);outline-offset:1px}
+@media (max-width:370px){.gy-src button{padding:0 6px;font-size:11.5px}}
+.art.a4{background:radial-gradient(circle at 50% 42%,#efe6d8 0 9%,rgba(239,230,216,0) 9.5%),radial-gradient(circle at 50% 42%,#b3261e 0 30%,rgba(179,38,30,0) 30.5%),
+  repeating-radial-gradient(circle at 50% 42%,rgba(255,255,255,.035) 0 1px,rgba(0,0,0,.25) 1px 2.4px),linear-gradient(160deg,#3a1513,#1d0b0a 60%,#120606)}
+.art.a4.pic{background-size:cover;background-position:center}
+#gySheet.gy-yt .gy-albums{display:none}
+#gySheet.gy-yt .gy-head{padding-top:10px}
+.gy-ytgo{margin-left:auto}
+/* (the card stays inside the sheet, which grows to its full height while the card is open: never under the bar) */
+#gySheet.gy-ymopen{min-height:min(56vh,460px)}
+.gy-ytmenu{position:absolute;z-index:3;right:12px;top:44px;max-height:calc(100% - 54px);box-sizing:border-box;width:min(300px,calc(100% - 24px));overflow:auto;overscroll-behavior:contain;padding:4px 0;
+  border-radius:10px;border:1px solid rgba(138,109,18,.45);background:linear-gradient(180deg,#fbf3e2,#f1e4c8);box-shadow:0 10px 28px rgba(0,0,0,.35);color:#3b2e22}
+.gy-ytmenu[hidden]{display:none}
+.gy-ym{display:flex;flex-direction:column;justify-content:center;width:100%;min-height:42px;padding:3px 14px;border:0;background:none;text-align:left;font-size:14px;line-height:1.25}
+.gy-ym b,.gy-ym small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.gy-ym b{font-weight:600;color:#2b1d05}
+.gy-ym small{font-size:11.5px;color:#6a5844}
+.gy-ym:active{background:rgba(201,162,39,.18)}
+.gy-ymhead{padding:8px 14px 4px;font-size:11.5px;letter-spacing:.04em;color:var(--brass-dk,#8a6d12);border-top:1px solid rgba(138,109,18,.22);margin-top:2px}
+.gy-ysearch{display:flex;gap:6px;padding:4px 10px 6px 14px;align-items:center}
+.gy-ysearch input{flex:1;min-width:0;height:32px;padding:0 10px;border-radius:16px;border:1px solid rgba(138,109,18,.45);background:rgba(255,255,255,.6);font:inherit;font-size:13.5px;color:#2b1d05}
+.gy-ysearch button{flex:none;height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--brass-dk,#8a6d12);background:rgba(201,162,39,.2);font-size:12.5px;color:#3b2e22}

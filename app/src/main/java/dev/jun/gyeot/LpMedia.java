@@ -54,8 +54,11 @@ final class LpMedia {
         state = s; owner = c;
         // (a pause asked a moment ago and not done yet: its word now is from before it, and changes nothing; else, after a
         // call or other music took the sound, it would take the focus back from them)
-        boolean before = System.currentTimeMillis() - askedAt < 10_000 && ("play".equals(asked) ? !s.playing() : ("pause".equals(asked) || "stop".equals(asked)) && s.playing());
+        boolean before = !s.ytm() && System.currentTimeMillis() - askedAt < 10_000 && ("play".equals(asked) ? !s.playing() : ("pause".equals(asked) || "stop".equals(asked)) && s.playing());
         if (!before) asked = "";
+        // YouTube Music shown (core/YtMusic): its app plays with its own notification and focus; nothing of the page's is held
+        // for later (a call's pause, a pause from this notification), so ours goes at once and never comes back for it.
+        if (s.ytm()) { resumeLater = false; pausedOutside = false; }
         if (before) { /* its next word */ }
         else if (s.playing()) {
             if (!was) { resumeLater = false; pausedOutside = false; }
