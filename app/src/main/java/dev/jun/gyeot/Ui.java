@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.app.Dialog;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.EditText;
@@ -503,13 +504,22 @@ final class Ui {
             // A few short options (no notes): a small menu at the row; longer lists or ones with notes a card at the row (popup),
             // without 완료 as Menu.choices: a tap picks and closes, ✕ or a tap outside closes.
             boolean plain = labels.length <= 8; for (String label : labels) if (label.contains(" · ") || label.length() > 24) plain = false;
-            if (plain) miniMenu(row[0], labels, chosen[0], index -> { if (index != chosen[0]) picked.accept(index); });
+            // A row inside a sheet (마이튜브's 새 피드 → 기간) opens the app's one menu card at it (Menu on BrowserPopup, placed on
+            // the screen from the sheet's own window), not miniMenu: its PopupWindow counts from the sheet's window, a place
+            // never checked on the phone.
+            if (plain && inOwnWindow(row[0])) menu(title).choices(labels, chosen[0], index -> { if (index != chosen[0]) picked.accept(index); }).show(row[0]);
+            else if (plain) miniMenu(row[0], labels, chosen[0], index -> { if (index != chosen[0]) picked.accept(index); });
             else { Sheet card = choices(sheetTitle, sheetSubtitle, labels, chosen[0], picked); card.primary.setVisibility(View.GONE); popup(card, row[0]); }
         });
         RowParts parts = ((ListRow) row[0]).parts;
         if (parts.subtitle() != null) { parts.subtitle().setSingleLine(false); parts.subtitle().setMaxLines(2); }
         row[0].setContentDescription(title + ", " + (labels.length == 0 ? "" : labels[chosen[0]]) + ", 눌러서 바꾸기");
         return row[0];
+    }
+    /** In a window of its own over the screen (a sheet, a card), not the activity's own window. */
+    static boolean inOwnWindow(View view) {
+        ViewGroup.LayoutParams p = view.getRootView().getLayoutParams();
+        return p instanceof WindowManager.LayoutParams w && w.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
     }
     /**
      * The only place a key, token or address is typed (settings): a sheet with one masked field kept out of autofill and

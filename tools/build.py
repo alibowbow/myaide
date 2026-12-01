@@ -649,6 +649,13 @@ if __name__ == '__main__':
     mytube_lists.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', mytube_lists, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeListsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_lists, jars[-1]))), 'dev.jun.gyeot.core.MyTubeListsRegression'])
+    # 마이튜브 피드의 기간 (core/MyTube): 영상 추천·음악 keep the period chosen (제한 없음 unless chosen), 최신 소식 always one;
+    # the search asks for uploads in it, every candidate is trimmed to it before the AI chooses, the AI is told it, the feed keeps it
+    # (준: "피드 추가하려는데 기간설정이 안 돼": only 최신 소식 had one, and a new feed starts as 영상 추천).
+    mytube_days = BUILD / 'mytube-days-checks'
+    mytube_days.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', mytube_days, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeFeedDaysRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_days, jars[-1]))), 'dev.jun.gyeot.core.MyTubeFeedDaysRegression'])
     # 타입캐스트 사용량 (core/TypecastUsage): Typecast's own count (GET /v1/users/me/subscription), as its dashboard shows it, from
     # the 26th, checked before each sentence; the phone's own count only until Typecast answers, and said to be the phone's
     # (준: "타입캐스트는 26일 기준으로 카운팅해야지": the app showed what it had counted since that version came, not 4,179).

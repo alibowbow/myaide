@@ -96,11 +96,14 @@ final class MyTubeClient {
         }
         for (MyTube.Video v : onAir) leaveOut.add(v.id());
         Map<String, MyTube.Video> found = new LinkedHashMap<>();
+        // 기간: the feed's period (최신 소식 always, 영상 추천 and 음악 when chosen) in the search and on every candidate, so the AI
+        // only ever chooses among videos uploaded in it.
+        int window = feed.window();
         for (String query : queries) {
             progress.accept("유튜브에서 " + (live ? "라이브를 " : "") + "찾는 중 · " + query);
-            JSONObject data = MyTube.initialData(get(live ? MyTube.liveSearchUrl(query) : MyTube.searchUrl(query, feed.kind(), feed.days()), cancel));
+            JSONObject data = MyTube.initialData(get(MyTube.searchUrl(query, feed), cancel));
             List<MyTube.Video> listed = data == null ? List.of() : MyTube.videos(data);
-            if (feed.kind() == MyTube.Kind.NEWS) listed = MyTube.recent(listed, feed.days());
+            listed = MyTube.inPeriod(feed, listed);
             for (MyTube.Video v : listed) {
                 // A live feed takes only broadcasts on air now; any other feed none (a broadcast never ends, and the feed plays on).
                 if (v.live() != live || leaveOut.contains(v.id()) || (!referenceTitle.isEmpty() && referenceTitle.equals(v.channel()))) continue;
@@ -114,7 +117,7 @@ final class MyTubeClient {
             if (onAir.isEmpty()) throw new IOException("지금 방송 중인 라이브를 찾지 못했어요. 잠시 뒤에 다시 골라 보세요.");
             book.videos(feed.id(), onAir, System.currentTimeMillis()); return onAir;
         }
-        if (candidates.isEmpty()) throw new IOException(feed.kind() == MyTube.Kind.NEWS ? "최근 " + Math.max(1, feed.days()) + "일 안에 올라온 영상을 찾지 못했어요. 기간을 늘리거나 설명을 바꿔 보세요." : "찾은 영상이 없어요. 설명을 바꿔 보세요.");
+        if (candidates.isEmpty()) throw new IOException(window > 0 ? "최근 " + MyTube.period(window) + " 안에 올라온 영상을 찾지 못했어요. 기간을 늘리거나 설명을 바꿔 보세요." : "찾은 영상이 없어요. 설명을 바꿔 보세요.");
         List<MyTube.Video> picks = List.of();
         if (ai != null) {
             progress.accept("AI(" + ai.name + ")가 " + candidates.size() + "개 중에서 고르는 중");
@@ -131,7 +134,7 @@ final class MyTubeClient {
     }
     /** 직접 검색: YouTube's own results for the words (videos only), as YouTube orders them. Blocking. */
     static List<MyTube.Video> search(String words, AtomicReference<Runnable> cancel) throws IOException {
-        JSONObject data = MyTube.initialData(get(MyTube.searchUrl(words, MyTube.Kind.VIDEOS, 0), cancel));
+        JSONObject data = MyTube.initialData(get(MyTube.searchUrl(words, 0), cancel));
         if (data == null) throw new IOException("유튜브 검색 결과를 읽지 못했어요. 잠시 뒤에 다시 해 주세요.");
         List<MyTube.Video> found = MyTube.videos(data);
         return found.size() > 40 ? new ArrayList<>(found.subList(0, 40)) : found;
