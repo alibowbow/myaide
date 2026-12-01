@@ -61,28 +61,24 @@ final class MainBrowsing implements AutoCloseable {
     // ── browser_ai: the AI that drives the browser, as 브라우저 설정 sets it ─────────────────────────────
 
     static final String AI = "browser_ai";
-    static final String[] AIS = {"gpt", "claude", "gemini", "grok", "nim"};
+    /** Every connection the app has (BrowserModels.BRAINS): Antigravity and Groq were missing, as in the browser's own old picker. */
+    static final String[] AIS = BrowserModels.BRAINS.toArray(new String[0]);
     private static final JSONObject AI_DECLARATION = dev.jun.gyeot.core.Jsons.obj("name", AI,
         "description", "Show or set the AI that drives the browser (the same choice as the browser's own settings). Set it only when the user names an AI, a model or a reasoning effort for the browser.",
         "parameters", dev.jun.gyeot.core.Jsons.obj("type", "object", "required", dev.jun.gyeot.core.Jsons.arr("action"), "properties", dev.jun.gyeot.core.Jsons.obj(
             "action", dev.jun.gyeot.core.Jsons.obj("type", "string", "enum", dev.jun.gyeot.core.Jsons.arr("show", "set")),
-            "ai", dev.jun.gyeot.core.Jsons.obj("type", "string", "enum", dev.jun.gyeot.core.Jsons.arr((Object[]) AIS), "description", "gpt (ChatGPT), claude, gemini, grok or nim"),
+            "ai", dev.jun.gyeot.core.Jsons.obj("type", "string", "enum", dev.jun.gyeot.core.Jsons.arr((Object[]) AIS), "description", "gpt (ChatGPT), claude, gemini, grok, nim (NVIDIA), antigravity or groq"),
             "model", dev.jun.gyeot.core.Jsons.obj("type", "string", "description", "A model id from show, or words of its name (\"sonnet\")"),
             "effort", dev.jun.gyeot.core.Jsons.obj("type", "string", "description", "A reasoning effort the model offers (low, medium, high …); empty for its default")), "additionalProperties", false));
-    private static final java.util.regex.Pattern MODEL_WORDS = java.util.regex.Pattern.compile("(?i)모델|추론|생각\\s*깊이|클로드|소넷|오퍼스|하이쿠|제미나이|그록|(?<![A-Za-z0-9])(?:gpt|chatgpt|claude|sonnet|opus|haiku|gemini|grok|nim|low|medium|high|effort)(?![A-Za-z0-9])");
-    private boolean connected(String brain) {
-        return switch (brain) {
-            case "gpt" -> store.openai.connected(); case "claude" -> store.claude.connected(); case "grok" -> store.grok.connected();
-            case "nim" -> store.nim.connected(); case "gemini" -> store.gemini.connected() || store.secrets.hasKey(); default -> false;
-        };
-    }
+    private static final java.util.regex.Pattern MODEL_WORDS = java.util.regex.Pattern.compile("(?i)모델|추론|생각\\s*깊이|클로드|소넷|오퍼스|하이쿠|제미나이|그록|(?<![A-Za-z0-9])(?:gpt|chatgpt|claude|sonnet|opus|haiku|gemini|grok|nim|antigravity|agy|groq|low|medium|high|effort)(?![A-Za-z0-9])|안티그래비티|그로크");
+    private boolean connected(String brain) { return java.util.Arrays.asList(AIS).contains(brain) && store.ready(BrowserModels.engine(brain)); }
     private JSONObject ai(JSONObject args) {
-        BrowserModels models = new BrowserModels(store); String current = store.settings.getString("browserBrain", store.brain());
+        BrowserModels models = new BrowserModels(store); String current = BrowserModels.brain(store);
         if ("show".equals(args.optString("action"))) {
             JSONArray choices = new JSONArray();
             for (String brain : AIS) {
                 if (!connected(brain)) continue;
-                JSONArray list = models.catalog(brain), ids = new JSONArray();
+                JSONArray list = models.models(brain), ids = new JSONArray();
                 for (int i = 0; i < list.length() && ids.length() < 12; i++) { JSONObject item = list.optJSONObject(i); if (item != null && !item.optString("id").isBlank()) ids.put(dev.jun.gyeot.core.Jsons.obj("id", item.optString("id"), "name", item.optString("name"))); }
                 choices.put(dev.jun.gyeot.core.Jsons.obj("ai", brain, "models", ids));
             }
@@ -92,10 +88,10 @@ final class MainBrowsing implements AutoCloseable {
         if (!"set".equals(args.optString("action"))) return GitHubFunctions.failure("action은 show 또는 set이에요.");
         if (!MODEL_WORDS.matcher(said).find() && !MODEL_WORDS.matcher(recent).find()) return GitHubFunctions.failure("Nothing was changed: the user's own recent words did not name an AI or a model for the browser.");
         String brain = args.optString("ai").strip();
-        if (!java.util.Arrays.asList(AIS).contains(brain)) return GitHubFunctions.failure("ai는 gpt, claude, gemini, grok, nim 중 하나예요.");
+        if (!java.util.Arrays.asList(AIS).contains(brain)) return GitHubFunctions.failure("ai는 " + String.join(", ", AIS) + " 중 하나예요.");
         if (!connected(brain)) return GitHubFunctions.failure(brain + " 연결이 없어요. 설정에서 먼저 연결해 주세요.");
         String wanted = args.optString("model").strip(), model = "";
-        JSONArray list = models.catalog(brain);
+        JSONArray list = models.models(brain);
         for (int i = 0; i < list.length() && model.isEmpty(); i++) { JSONObject item = list.optJSONObject(i); if (item != null && item.optString("id").equalsIgnoreCase(wanted)) model = item.optString("id"); }
         String words = wanted.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9.]+", " ").strip();
         for (int i = 0; i < list.length() && model.isEmpty() && !words.isEmpty(); i++) {
@@ -108,8 +104,11 @@ final class MainBrowsing implements AutoCloseable {
         if (model.isEmpty()) return GitHubFunctions.failure("그 이름의 모델을 " + brain + " 연결에서 찾지 못했어요. browser_ai show로 고를 수 있는 모델을 확인해 주세요.");
         dev.jun.gyeot.core.Reasoning.Profile profile = models.profile(brain, model); String effort = profile.normalize(args.optString("effort").strip().toLowerCase(java.util.Locale.ROOT));
         if (!args.optString("effort").isBlank() && effort.isEmpty()) return GitHubFunctions.failure("이 모델의 추론 강도는 " + String.join(", ", profile.efforts) + " 중 하나예요.");
-        try { models.save(brain, model, effort); } catch (RuntimeException refused) { return GitHubFunctions.failure(refused.getMessage()); }
-        return dev.jun.gyeot.core.Jsons.obj("ok", true, "ai", brain, "model", model, "name", models.label(brain, model), "effort", profile.resolve(effort));
+        try { models.choose(brain, model, effort); } catch (RuntimeException refused) { return GitHubFunctions.failure(refused.getMessage()); }
+        JSONObject done = dev.jun.gyeot.core.Jsons.obj("ok", true, "ai", brain, "model", model, "name", models.label(brain, model), "effort", profile.resolve(effort));
+        String cannot = BrowserModels.note(BrowserModels.engine(brain));
+        if (!cannot.isEmpty()) dev.jun.gyeot.core.Jsons.put(done, "note", "The browser works from the page's words with this AI: it takes no picture of the page (" + cannot + ").");
+        return done;
     }
     private synchronized void hold() { if (held || closed) return; held = true; MainBrowserService.hold(context); }
     /** The reply ended: its browser work stops, and the files it downloaded but did not keep in 들퍼레 are removed. */

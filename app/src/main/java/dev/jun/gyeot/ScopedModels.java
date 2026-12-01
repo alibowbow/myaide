@@ -106,6 +106,20 @@ final class ScopedModels {
         }
         return new ScopedModels(store, "", "videoChatModels");
     }
+    /**
+     * The AI 브라우저's own choice, made on the model line under its composer with the menu every chat has (ModelPopover;
+     * 준: "모델 선택 ui가 너무 불편해 다른 대화창이랑 똑같이"), every connection the app has among its AIs. Made once from the
+     * browser's earlier choice (BrowserModels.carried), independent of the main chat's after.
+     */
+    static ScopedModels browser(AppStore store) {
+        synchronized (store) {
+            if (!store.settings.contains(BrowserModels.KEY)) {
+                JSONObject value = BrowserModels.carried(store);
+                if (!store.settings.edit().putString(BrowserModels.KEY, value.toString()).commit()) throw new IllegalStateException("브라우저 모델 설정을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", BrowserModels.KEY);
+    }
     /** 나의학교: one teacher's own choice of the app's AIs, copied from the main chat's the first time, independent after. */
     /**
      * The model that sets up a teacher in 나의학교 (선생님 모시기's AI 채우기; 준: "선택한 ai 모델로 세팅진행", "채우는 모델도 한정적이야"):

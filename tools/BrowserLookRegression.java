@@ -35,6 +35,8 @@ final class BrowserLookRegression {
         covers();
         answers();
         honest();
+        withheld();
+        groqStep();
         System.out.println("BrowserLookRegression: " + checked + " checks passed");
     }
 
@@ -96,6 +98,12 @@ final class BrowserLookRegression {
         check(!BrowserLook.sees("antigravity") && !BrowserLook.sees("none"), "Antigravity and Live direct do not");
         check(BrowserLook.files(part, "claude") != null && BrowserLook.files(part, "claude").optJSONObject(0) == part && BrowserLook.files(null, "claude") == null, "the next request carries the picture");
         check(BrowserLook.files(part, "antigravity") == null, "a step moved to Antigravity by a usage limit carries none (it got an 'attached image' it never had)");
+        check(!BrowserLook.sees("groq") && BrowserLook.files(part, "groq") == null, "Groq (words only) carries none either");
+        // Antigravity chosen in the browser (준: "Ai브라우저에 안티그래비티 모델 선택이 안돼"): its answer says once that the drawing was not seen.
+        String words = BrowserLook.wordsOnly("RSI는 55예요.", "Antigravity");
+        check(words.startsWith("RSI는 55예요.") && words.endsWith("Antigravity" + BrowserLook.WORDS_ONLY_SAID), "a words-only AI's answer says it read the page's words: " + words);
+        same(words, BrowserLook.wordsOnly(words, "Antigravity"), "said once");
+        same(ANSWERED.strip(), BrowserLook.wordsOnly(ANSWERED, "Antigravity"), "not when the answer says it could not see the drawing already");
         check(BrowserLook.WORDS_ONLY.startsWith("No picture is attached") && BrowserLook.WORDS_ONLY.contains("never describe a drawn part") && BrowserLook.ATTACHED.startsWith("The image attached"),
             "and is told no picture is attached, never that one is");
         JSONObject covered = new JSONObject().put("ok", true).put("picture_data", data).put("picture_width", 800).put("picture_height", 600).put("picture_covered", 2);
@@ -107,6 +115,69 @@ final class BrowserLookRegression {
         check(content instanceof JSONArray blocks && "image".equals(blocks.optJSONObject(0).optString("type")) && "text".equals(blocks.optJSONObject(1).optString("type")), "Claude gets an image block before the step's text: " + content);
         JSONArray gemini = GeminiWork.contents(MainAttachments.turn("step", new JSONArray().put(part)));
         check(gemini.optJSONObject(0).optJSONArray("parts").optJSONObject(0).has("inline_data"), "Gemini gets it inline");
+    }
+
+    /**
+     * The words-only line is said only while the last look's picture reached no AI: Antigravity looked at a TradingView chart
+     * (its picture held back), its limit moved the task to GPT, GPT looked and answered from the candles, and the answer still
+     * ended with "Antigravity는 화면 그림을 받지 못해서 … 보지 못하고 페이지 글로만 확인했어요".
+     */
+    static void withheld() {
+        java.util.function.UnaryOperator<String> name = ai -> ai.equals("antigravity") ? "Antigravity" : ai;
+        BrowserLook.Withheld w = new BrowserLook.Withheld();
+        same("RSI 55, 캔들은 상승 추세예요.", w.answer("RSI 55, 캔들은 상승 추세예요.", name), "no look held back: the answer as given");
+        w.heldBack("antigravity");
+        check(w.answer("RSI는 55예요.", name).endsWith("Antigravity" + BrowserLook.WORDS_ONLY_SAID), "held back from Antigravity: said");
+        w.delivered();
+        same("RSI 55, 캔들은 상승 추세예요.", w.answer("RSI 55, 캔들은 상승 추세예요.", name), "GPT then got a look's picture: not said (it saw the candles)");
+        same("", w.from(), "nothing withheld any more");
+        w.heldBack("antigravity"); w.heldBack("groq");
+        check(w.answer("RSI는 55예요.", name).endsWith("groq" + BrowserLook.WORDS_ONLY_SAID), "the last AI it was held back from is named");
+        System.out.println("Words-only line only while no look's picture reached an AI: ok");
+    }
+
+    /**
+     * Groq decides the browser's steps: its free minute (GPT OSS 8,000 tokens, the planner's instructions about 3,600 of them)
+     * is smaller than a step on a long page with the last pages (12,000 characters of text and 150 controls each), so the step
+     * was refused unsent on nearly every page (askWhole) and Groq alone ended every task at step 1. BrowserFit makes it fit: the
+     * earlier pages left out (their actions kept), the newest cut to its first part, said in the step; whole when it fits.
+     */
+    static void groqStep() {
+        BrowserFit.Count count = text -> { long wide = 0; for (int i = 0; i < text.length(); i++) if (text.charAt(i) >= 0x0300) wide++; return (int) (wide + (text.length() - wide + 2) / 3); };
+        int room = 8000 - 2000 - count.tokens(BrowserTools.plannerInstructions()) - 300;
+        JSONArray history = new JSONArray();
+        StringBuilder words = new StringBuilder(); while (words.length() < 12000) words.append("오늘의 주요 뉴스 제목과 요약이 이어지는 문단입니다. ");
+        for (int page = 0; page < 3; page++) {
+            JSONArray elements = new JSONArray();
+            for (int i = 0; i < 150; i++) elements.put(new JSONObject().put("ref", page + ":" + i).put("tag", "a").put("type", "").put("label", "기사 " + i + " 제목이 여기 있어요")
+                .put("disabled", false).put("role", "").put("editable", false).put("readonly", false).put("selected", false).put("current", false)
+                .put("selection_hint", false).put("checked", false).put("placeholder", "").put("href", "https://news.naver.com/article/" + i).put("navigation_kind", "public_get"));
+            JSONObject seen = new JSONObject().put("ok", true).put("document", "doc" + page).put("title", "네이버 뉴스").put("url", "https://news.naver.com/").put("text", words.substring(0, 12000)).put("elements", elements);
+            history.put(page == 0 ? new JSONObject().put("observation", seen) : new JSONObject().put("action", new JSONObject().put("action", "click").put("ref", (page - 1) + ":3")).put("observation", seen));
+        }
+        JSONObject step = new JSONObject().put("user_request", "오늘 경제 뉴스 세 개 요약해 줘").put("user_messages", new JSONArray().put("오늘 경제 뉴스 세 개 요약해 줘")).put("browser_history", history);
+        check(count.tokens(step.toString()) > 8000, "the step as it is: over the minute (" + count.tokens(step.toString()) + " tokens)");
+        String sent = BrowserFit.fit(step, room, count);
+        check(sent != null && count.tokens(sent) <= room, "fitted into the minute: " + (sent == null ? "null" : count.tokens(sent) + " tokens of " + room));
+        JSONObject fitted = new JSONObject(sent);
+        JSONArray kept = fitted.getJSONArray("browser_history");
+        same(3, kept.length(), "every step of the history kept");
+        check(!kept.getJSONObject(0).has("observation") && !kept.getJSONObject(1).has("observation") && kept.getJSONObject(1).getJSONObject("action").optString("ref").equals("0:3"),
+            "the earlier pages left out, their actions kept (nothing is done twice)");
+        JSONObject newest = kept.getJSONObject(2).getJSONObject("observation");
+        JSONArray shown = newest.getJSONArray("elements");
+        check(shown.length() > 0 && shown.getJSONObject(0).optString("ref").equals("2:0") && shown.getJSONObject(0).optString("href").endsWith("/0"), "the newest page's first controls are there: " + shown.length());
+        check(!shown.getJSONObject(0).has("disabled") && fitted.optString("element_fields").equals(BrowserFit.DEFAULTS), "false and empty fields left out, and said");
+        JSONObject cut = newest.getJSONObject("shortened");
+        check(cut.getInt("elements_total") == 150 && cut.getInt("elements_shown") == shown.length() && cut.getInt("text_total") == 12000 && cut.getInt("text_shown") == newest.getString("text").length()
+            && cut.getString("note").contains("scroll or find"), "the step says how much of the page is shown and how to reach the rest: " + cut);
+        check(fitted.optString("earlier_pages").equals(BrowserFit.EARLIER), "and that the earlier pages were left out");
+        same("오늘 경제 뉴스 세 개 요약해 줘", fitted.getString("user_request"), "the request whole");
+        JSONObject small = new JSONObject().put("user_request", "검색").put("browser_history", new JSONArray().put(new JSONObject().put("observation", new JSONObject().put("text", "짧은 페이지").put("elements", new JSONArray()))));
+        same(small.toString(), BrowserFit.fit(small, room, count), "a step that fits goes whole");
+        JSONObject huge = new JSONObject().put("user_request", words.toString()).put("browser_history", new JSONArray());
+        check(BrowserFit.fit(huge, room, count) == null, "a request bigger than the minute by itself does not fit (the next AI takes it)");
+        System.out.println("Groq's browser step fits its minute: ok");
     }
 
     /** The answers a task does not end on, once each: "I could not see it" when it could look, and choices handed back. */

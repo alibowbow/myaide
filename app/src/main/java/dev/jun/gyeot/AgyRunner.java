@@ -46,12 +46,10 @@ final class AgyRunner {
         Bridge bridge = tools != null && tools.declarations().length() > 0 ? new Bridge(tools, onStage, guard) : null;
         try {
             prepare(c, bridge);
-            String command = "cd " + WORK + " && exec " + AntigravityCli.BINARY + " --input-format stream-json --output-format stream-json --agent gyeot --disable-slash-commands"
-                + (id.isEmpty() ? "" : " --conversation " + id) + (m.isEmpty() ? "" : " --model " + m) + (e.isEmpty() ? "" : " --effort " + e);
-            Process p = LinuxRuntime.start(c, LinuxRuntime.rootfs(c), command, AntigravityCli.env());
+            Process p = LinuxRuntime.start(c, LinuxRuntime.rootfs(c), command(m, e, id), AntigravityCli.env());
             if (cancel != null) cancel.set(p::destroyForcibly);
             try (OutputStream in = p.getOutputStream()) {
-                in.write((new JSONObject().put("event", "user").put("message", new JSONObject().put("content", prompt)).toString() + "\n").getBytes(StandardCharsets.UTF_8));
+                in.write(message(prompt).getBytes(StandardCharsets.UTF_8));
                 in.flush();
                 StringBuilder text = new StringBuilder(), other = new StringBuilder(); String found = id; Boolean ok = null; String failure = "", answer = "";
                 long until = System.currentTimeMillis() + timeoutMs;
@@ -91,6 +89,21 @@ final class AgyRunner {
                 return new Result(whole.strip(), found, bridge != null && bridge.used);
             } finally { p.destroyForcibly(); }
         } finally { if (bridge != null) bridge.close(); }
+    }
+
+    /**
+     * The command line of a turn: agy and its flags only (model, level, conversation), never the prompt, which goes on its input
+     * (message). A prompt passed as an argument stops at Linux's 128 KiB for one argument ("Argument list too long"): the AI
+     * 브라우저's step (its page, the last pages and the request) passed that from its second step on a long page.
+     */
+    static String command(String model, String effort, String conversation) {
+        return "cd " + WORK + " && exec " + AntigravityCli.BINARY + " --input-format stream-json --output-format stream-json --agent gyeot --disable-slash-commands"
+            + (conversation.isEmpty() ? "" : " --conversation " + conversation) + (model.isEmpty() ? "" : " --model " + model) + (effort.isEmpty() ? "" : " --effort " + effort);
+    }
+    /** The prompt as agy's stream-json input takes it: one line, of any length. */
+    static String message(String prompt) {
+        try { return new JSONObject().put("event", "user").put("message", new JSONObject().put("content", prompt == null ? "" : prompt)).toString() + "\n"; }
+        catch (org.json.JSONException e) { throw new IllegalStateException(e); }
     }
 
     /**

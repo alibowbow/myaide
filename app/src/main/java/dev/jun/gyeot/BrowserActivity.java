@@ -36,6 +36,8 @@ public final class BrowserActivity extends Activity {
     private EditText address, request;
     private TextView resultText, tabButton, notice, askBubble, statsText;
     private TextView modelLine;
+    /** The field, send button and model line (BrowserComposer). */
+    private BrowserComposer composer;
     private ImageView sendButton, pageBackButton, pageForwardButton, pageRefreshButton, browserMenuButton, paneToggle, siteIcon, clearAddressButton;
     private BrowserPanelHeader panelHeader;
     private ImageView appReturnButton;
@@ -269,13 +271,11 @@ public final class BrowserActivity extends Activity {
         }; results.setVerticalScrollBarEnabled(false); results.addView(resultBox); resultScroll = results; pane.addView(results, new LinearLayout.LayoutParams(-1, 0, 1)); }
         // A quiet composer: draft, then send or add an instruction to this tab's task; the model on its line under it (ModelLine,
         // 준: "Ai브라우저 채팅창. 모델선택을 메뉴깊숙히 숨기지말고 이런식으로 입력창아래에").
-        LinearLayout compose = ui.row(); compose.setGravity(Gravity.BOTTOM); compose.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
-        android.graphics.drawable.GradientDrawable composeSurface = ui.shape(FILL, 18); composeSurface.setStroke(Math.max(1, ui.dp(.6f)), DARK ? 0x24ffffff : 0x14000000); compose.setBackground(composeSurface);
-        request = ui.input("이 페이지에서 할 일", 2, BrowserPrompts.REQUEST_LIMIT); request.setTextSize(15.5f); request.setMinLines(1); request.setMinimumHeight(0); request.setMinHeight(0); request.setMaxLines(wide ? 6 : 4); request.setBackgroundColor(android.graphics.Color.TRANSPARENT); request.setContentDescription("브라우저 AI에게 지시할 내용");
-        request.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); request.setPadding(ui.dp(6), ui.dp(12), ui.dp(6), ui.dp(12)); request.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        compose.addView(request, new LinearLayout.LayoutParams(0, -2, 1));
-        // The round send/voice button as in the other chats: a smaller disc inside the same 48dp target.
-        sendButton = ui.sendButton("지시 실행", () -> { if (offersVoice()) startVoice(); else ask(); }); compose.addView(sendButton, square());
+        // The field, the send button and the model line under them are the composer every chat has (BrowserComposer: ModelLine,
+        // and on a tap the one model menu, ModelPopover, on the browser's own choice).
+        composer = new BrowserComposer(this, ui, engine.store, wide, BrowserPrompts.REQUEST_LIMIT, () -> { if (offersVoice()) startVoice(); else ask(); },
+            () -> { engine.changed(); refresh(); }, () -> startActivity(new android.content.Intent(this, MainActivity.class).putExtra("tab", 2))).onShown(dialogs::add);
+        LinearLayout compose = composer.box; request = composer.request; sendButton = composer.send;
         sendButton.setOnLongClickListener(v -> { if (!offersVoice()) return false; voice.settings(""); return true; });
         request.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence t, int a, int b, int c) {}
@@ -288,9 +288,8 @@ public final class BrowserActivity extends Activity {
         deepChip = ui.text("끝까지 조사 · 다음 지시에 적용  ✕", 12.5f, 600, ACCENT); deepChip.setBackground(ui.shape(ACCENT_SOFT, 99)); deepChip.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
         deepChip.setVisibility(View.GONE); deepChip.setContentDescription("끝까지 조사 켜짐, 눌러서 끄기"); deepChip.setOnClickListener(v -> deep(false));
         LinearLayout.LayoutParams deepParams = new LinearLayout.LayoutParams(-2, -2); deepParams.bottomMargin = ui.dp(6); pane.addView(deepChip, deepParams);
-        pane.addView(compose);
-        modelLine = ModelLine.make(this, ui, v -> models());
-        pane.addView(ModelLine.row(ui, modelLine), new LinearLayout.LayoutParams(-1, -2));
+        composer.addTo(pane);
+        modelLine = composer.modelLine;
         updateComposerLines(false);
         return pane;
     }
@@ -1552,21 +1551,8 @@ public final class BrowserActivity extends Activity {
         } catch (Exception unreadable) { out.delete(); dir.delete(); return null; }
         return android.net.Uri.fromFile(out);
     }
-    /** The line under the composer: the browser AI's model in bold, its thinking level beside it (ModelLine). */
-    private void showModel() {
-        if (modelLine == null) return;
-        BrowserModels models = new BrowserModels(engine.store); String brain = engine.brain();
-        if (brain == null || brain.isBlank() || "none".equals(brain)) { ModelLine.show(modelLine, "AI 연결·선택", "", "AI 브라우저"); return; }
-        String model = models.model(brain), effort = models.effort(brain, model);
-        String name = models.label(brain, model) + ("gpt".equals(brain) && "fast".equals(models.speed(model)) ? " · Fast" : "");
-        String engine = switch (brain) { case "gpt" -> dev.jun.gyeot.core.WorkBook.CHATGPT; case "claude" -> dev.jun.gyeot.core.WorkBook.CLAUDE; case "gemini" -> dev.jun.gyeot.core.WorkBook.GEMINI; case "grok" -> dev.jun.gyeot.core.WorkBook.GROK; default -> dev.jun.gyeot.core.WorkBook.NIM; };
-        String level = effort == null || effort.isEmpty() ? "" : MainChatPage.level(engine, effort);
-        ModelLine.show(modelLine, name, level, "AI 브라우저");
-    }
-    private void models() {
-        showBrowserPopup(BrowserModelUi.create(this, ui, engine.store, engine.brain(), () -> { engine.changed(); refresh(); },
-            () -> startActivity(new android.content.Intent(this, MainActivity.class).putExtra("tab", 2))), modelLine, true);
-    }
+    /** The line under the composer: the browser AI's model in bold, its thinking level beside it (ModelLine, BrowserComposer). */
+    private void showModel() { if (composer != null) composer.showModel(); }
     private void conversationMenu() {
         BrowserEngine.Tab tab = engine.current; if (tab == null) return;
         String id = tab.conversationId, title = host(tab.url) + " · 이 탭의 대화";

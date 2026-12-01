@@ -104,7 +104,26 @@ final class GroqModels {
      */
     String ask(String model, String effort, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
         String m = model == null || model.isBlank() ? DEFAULT : model;
-        String sent = fit(m, instructions, input);
+        return answer(m, effort, instructions, fit(m, instructions, input), cancel);
+    }
+    /** How a browser step too big for any of Groq's minutes begins: no wait helps it (BrowserAgent goes on with another AI). */
+    static final String TOO_BIG = "Groq 무료 한도(분당 토큰)보다 큰 요청이에요";
+    /**
+     * One AI 브라우저 step (its request, last pages and rules as one JSON, which a cut start would break), made to fit the
+     * model's minute by core/BrowserFit: whole when it fits; else the earlier pages left out and the newest cut to its first
+     * part, said in the step. Before, a step bigger than the minute was refused unsent (askWhole), which was nearly every page:
+     * Groq decided no step, and alone it ended every task at step 1. A step that does not fit even without its page is a limit
+     * (ModelLimit, TOO_BIG), so the next AI the browser may use takes it.
+     */
+    String askStep(String model, String effort, String instructions, String step, AtomicReference<Runnable> cancel) throws Exception {
+        String m = model == null || model.isBlank() ? DEFAULT : model;
+        int minute = perMinute(m);
+        String sent = minute <= 0 ? step : dev.jun.gyeot.core.BrowserFit.fit(new JSONObject(step), minute - ANSWER - tokens(instructions), GroqModels::tokens);
+        if (sent == null)
+            throw new dev.jun.gyeot.core.ModelLimit(429, String.format(Locale.ROOT, "%s: 이 작업의 지시와 기록만으로 분당 %,d토큰을 넘어요.", TOO_BIG, minute), dev.jun.gyeot.core.Limits.NONE);
+        return answer(m, effort, instructions, sent, cancel);
+    }
+    private String answer(String m, String effort, String instructions, String sent, AtomicReference<Runnable> cancel) throws Exception {
         int tokens = tokens(instructions) + tokens(sent) + ANSWER;
         if (!GroqWork.ready(m, tokens))
             throw new dev.jun.gyeot.core.ModelLimit(429, "Groq 사용 한도(분당 토큰)에 걸렸어요. 1분쯤 뒤에 다시 보내거나 다른 AI를 골라 주세요.", dev.jun.gyeot.core.Limits.NONE);

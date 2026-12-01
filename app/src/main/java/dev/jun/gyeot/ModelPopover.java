@@ -37,6 +37,11 @@ final class ModelPopover {
         String effortLabel(String engine, String effort);
         String effortHint(String effort, String fallback);
         String team();
+        /**
+         * What this screen cannot do with an AI ("" for nothing), said under its name and beside it among 다른 AI, never left
+         * out of the list: the AI 브라우저 works from the page's words with an AI whose requests take no picture (Antigravity).
+         */
+        default String note(String engine) { return ""; }
     }
     private static final String[] ENGINES = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ};
     private static final int SHOWN = 5;
@@ -144,6 +149,8 @@ final class ModelPopover {
         // The chosen model's rough price beside its AI's name (core/Prices: "Claude · 100만 토큰 $4/$20", "ChatGPT · 구독", "NVIDIA NIM · 무료").
         String price = current.isBlank() ? "" : WorkBook.GEMINI.equals(engine) ? dev.jun.gyeot.core.Prices.geminiTag(current) : dev.jun.gyeot.core.Prices.tag(engine, store.usageRoute(engine), current, false, true);
         card.addView(caption(WorkBook.author(engine) + (price.isEmpty() ? "" : " · " + price)));
+        String note = catalog.note(engine);
+        if (!note.isEmpty()) { TextView said = ui.text(note, 12, 450, MUTED); said.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(4)); said.setMaxLines(2); card.addView(said); }
         JSONArray models = catalog.models(engine); int shown = 0; boolean currentShown = false;
         // Antigravity lists several companies' models (Gemini, Claude, GPT): all of them here, so Claude and GPT are not cut off
         // after the first few Geminis (준: "안티그래비티에서 제공하는 클로드와 지피티를 선택할 수가 없어").
@@ -255,7 +262,8 @@ final class ModelPopover {
         String engine = selection.engine();
         for (String option : ENGINES) {
             String model = selection.model(option);
-            String detail = store.ready(option) ? (model.isBlank() ? "" : catalog.label(option, model)) : "연결 필요";
+            String note = catalog.note(option);
+            String detail = store.ready(option) ? (model.isBlank() ? "" : catalog.label(option, model)) + (note.isEmpty() ? "" : (model.isBlank() ? "" : " · ") + note) : "연결 필요";
             // Picking an AI goes straight on to its models (and 생각 깊이) in the same menu, as choosing a model should;
             // only an AI still to be connected closes it (its settings open instead).
             card.addView(row(WorkBook.author(option), detail, false, option.equals(engine), () -> {
