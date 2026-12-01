@@ -85,6 +85,8 @@ public final class MainActivity extends Activity {
     private String lastGrok = "", lastNim = "";
     /** 설정 → 사용량 · 남은 한도 while it shows, and what it last drew (UsageUi.fingerprint). */
     private LinearLayout usageBox; private String lastUsage = "";
+    /** 설정 → 타입캐스트's month row (UsageUi.typecast) and 설정's 타입캐스트 row, drawn again when Typecast answers or a minute passes. */
+    private LinearLayout typecastUsageBox, typecastListRow; private String lastTypecastUsage = "";
     private Ui ui;
     private FrameLayout root;
     private MainNavigation navigation;
@@ -538,7 +540,7 @@ public final class MainActivity extends Activity {
         hideMainChat();
         if(hostStarted)recoverLegacyWork();
         if (!shownPage.isEmpty()) pageScroll.put(shownPage, scroll.getScrollY());
-        grokBox = null; nimBox = null; usageBox = null;
+        grokBox = null; nimBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null;
         // A search box keeps its focus when the page is drawn again (searchBox looks for this tag).
         View focused = getCurrentFocus();
         searchFocus = focused != null && focused.getTag() instanceof String key && key.startsWith("search:") ? key : "";
@@ -1400,6 +1402,7 @@ public final class MainActivity extends Activity {
         if (geminiWorkBox != null) refreshGeminiWork();
         if (updateBox != null) refreshUpdate();
         if (usageBox != null) refreshUsage();
+        if (typecastUsageBox != null || typecastListRow != null) refreshTypecastUsage();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
@@ -3993,11 +3996,11 @@ public final class MainActivity extends Activity {
     }
     /**
      * 타입캐스트: the voice of 퍼레 on the home screen (held 퍼레 talks with it, BuddyVoice). The key, 퍼레's voice chosen from the
-     * cute ones Typecast recommends (each can be heard first, free), and the month's characters against the free 15,000.
+     * cute ones Typecast recommends (each can be heard first, free), and the month's credits as Typecast counts them (from the 26th).
      */
     private void pageTypecast() {
         TypecastAccount t = store.typecast; boolean on = t.connected(); JSONObject voice = t.voice();
-        add(ui.statusCard(R.drawable.ic_wave, Ui.PURPLE, on ? "연결됨" : "연결 안 됨", on ? "퍼레 목소리 · " + voice.optString("name", "고르는 중") : "홈 화면 퍼레를 꾹 누르면 이 목소리로 대화해요 · 한 달 15,000자 무료", null), 0);
+        add(ui.statusCard(R.drawable.ic_wave, Ui.PURPLE, on ? "연결됨" : "연결 안 됨", on ? "퍼레 목소리 · " + voice.optString("name", "고르는 중") : "홈 화면 퍼레를 꾹 누르면 이 목소리로 대화해요 · 한 달 15,000크레딧 무료", null), 0);
         if (!t.notice.isBlank()) { TextView notice = ui.label(t.notice, 13, TEXT); notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); add(notice, 0); }
         add(ui.sectionHeader("API 키"), 0);
         if (!on) {
@@ -4022,19 +4025,43 @@ public final class MainActivity extends Activity {
                 }
                 add(list, 0);
             }
+            // The month's credits as Typecast counts them (the same row as 사용량), asked as the page opens.
             add(ui.sectionHeader("이번 달 사용 · 매달 26일 갱신"), 0);
-            int used = t.used();
-            LinearLayout usage = ui.group();
-            ui.addRow(usage, ui.listRow(0, 0, used + " / " + TypecastAccount.FREE + "자", used >= TypecastAccount.FREE ? "무료 글자를 다 썼어요 · " + t.renews() + "까지 휴대폰 기본 목소리로 말해요" : "남은 글자 " + (TypecastAccount.FREE - used) + "자 · " + t.renews() + "에 다시 채워져요 · 이 기기에서 센 값이에요", null, null), false);
-            add(usage, 0);
+            typecastUsageBox = ui.column(); lastTypecastUsage = ""; add(typecastUsageBox, 12); refreshTypecastUsage();
+            t.refresh(false);
             LinearLayout off = ui.group();
             ui.addRow(off, ui.dangerRow("연결 해제", "이 기기의 타입캐스트 키를 지워요", () -> confirm("이 기기의 타입캐스트 API 키를 지울까요?", "해제", () -> { t.remove(); showTab(2); })), false);
             add(off, 12);
         }
         add(ui.footer("홈 화면 퍼레를 꾹 누르면 퍼레와 목소리로 이야기해요(우측 바의 음성 비서와는 따로예요). 키는 이 기기에만 암호화해 두고 타입캐스트에만 보내요."), 16);
     }
+    /**
+     * The Typecast page's month row and 설정's 타입캐스트 row, drawn again when Typecast answers or a minute passes ("방금" →
+     * "1분 전"; 검토: the page said "방금 확인" for an answer fifteen minutes old), looked at each minute while either shows.
+     */
+    private void refreshTypecastUsage() {
+        if (typecastUsageBox == null && typecastListRow == null) return;
+        long now = TypecastAccount.now();
+        if (!ticker.hasCallbacks(typecastMinute)) ticker.postDelayed(typecastMinute, 60_000 - Math.floorMod(now, 60_000L) + 50);
+        String seen = store.typecast.version + "|" + now / 60_000;
+        if (seen.equals(lastTypecastUsage)) return; lastTypecastUsage = seen;
+        if (typecastUsageBox != null) { typecastUsageBox.removeAllViews(); typecastUsageBox.addView(new UsageUi(ui, store).typecast(java.time.LocalDate.now())); }
+        if (typecastListRow instanceof Ui.ListRow row && row.parts.subtitle() != null) {
+            String state = typecastListState(); row.parts.subtitle().setText(state); row.setContentDescription("타입캐스트, " + state);
+        }
+    }
+    /** The typecast rows' minute; refreshTypecastUsage posts it again while one shows. */
+    private final Runnable typecastMinute = this::refreshTypecastUsage;
+    /**
+     * 설정's 타입캐스트 row, one line: the month's credits and whose number it is first (검토: a bare amount read as Typecast's);
+     * the amount stands for 연결됨, which would push whose number past the line's end.
+     */
+    private String typecastListState() {
+        TypecastAccount t = store.typecast;
+        return t.brief() + " · " + t.renews() + " 갱신 · 퍼레 목소리 " + t.voice().optString("name", "고르는 중");
+    }
     private void typecastKeySheet() {
-        Ui.Sheet sheet = ui.secretSheet(store.typecast.connected() ? "타입캐스트 API 키 바꾸기" : "타입캐스트 API 키", "타입캐스트 API 콘솔에서 받을 수 있어요 · 한 달 15,000자 무료", "타입캐스트 API 키", 400, "저장", (s, field) -> {
+        Ui.Sheet sheet = ui.secretSheet(store.typecast.connected() ? "타입캐스트 API 키 바꾸기" : "타입캐스트 API 키", "타입캐스트 API 콘솔에서 받을 수 있어요 · 한 달 15,000크레딧(한 글자 1크레딧) 무료", "타입캐스트 API 키", 400, "저장", (s, field) -> {
             if (store.typecast.busy) return;
             store.typecast.save(field.getText().toString()); s.dismiss();
         });
@@ -4119,7 +4146,12 @@ public final class MainActivity extends Activity {
         settingsRow(connect, "grok", "Grok", store.grok.connected() ? "연결됨 · 구독 로그인" : "연결 안 됨", null);
         settingsRow(connect, "nim", "NVIDIA NIM", store.nim.connected() ? "연결됨 · " + NimProtocol.label(store.nim.model()) : "연결 안 됨", null);
         settingsRow(connect, "groq", "Groq", store.groq.connected() ? "연결됨 · 모델 " + store.groq.models().length() + "개 · 무료 한도" : "연결 안 됨", null);
-        settingsRow(connect, "typecast", "타입캐스트", store.typecast.connected() ? "연결됨 · 퍼레 목소리 " + store.typecast.voice().optString("name", "고르는 중") + " · " + store.typecast.used() + "/" + TypecastAccount.FREE + "자 · " + store.typecast.renews() + " 갱신" : "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
+        if (store.typecast.connected()) {
+            // Whose number it is, and Typecast asked as 설정 opens (a minute apart): the row comes to show its number.
+            int[] icon = settingsIcon("typecast");
+            LinearLayout row = typecastListRow = ui.listRow(icon[0], icon[1], "타입캐스트", typecastListState(), ui.chevron(), () -> openSettings("typecast"));
+            ui.addRow(connect, row, true); lastTypecastUsage = ""; refreshTypecastUsage(); store.typecast.refresh(false);
+        } else settingsRow(connect, "typecast", "타입캐스트", "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
         settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
         ui.add(sections, connect, 0);
         ui.add(sections, ui.sectionHeader("AI 활용"), 0);

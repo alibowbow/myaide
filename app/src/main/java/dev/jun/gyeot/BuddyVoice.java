@@ -834,10 +834,10 @@ final class BuddyVoice {
             String words = voiced(clip.text);
             if (words.isEmpty()) { queue.fetched(clip); return; }
             if (tone == null) tone = usual(voice); // a clip not come through add() (none today): 퍼레's usual voice
-            if (!t.fits(words.length())) { queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.PHONE); return; }
+            if (!t.fits(dev.jun.gyeot.core.TypecastUsage.credits(words))) { queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.PHONE); return; }
             if (stream(clip, words) > 0) { queue.fetched(clip); return; }
             if (!live() || queue.cancelled()) return;
-            try { clip.whole = synth(context, t, voice, words, "say-" + clip.n + ".mp3", tone); t.count(words.length()); queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.WHOLE); }
+            try { clip.whole = synth(context, t, voice, words, "say-" + clip.n + ".mp3", tone); queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.WHOLE); }
             catch (Exception failed) { queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.PHONE); }
         }
         /** Typecast's streamed speech (WAV: a header, then 16-bit mono PCM as it is made) into the clip; the bytes that came. */
@@ -845,7 +845,9 @@ final class BuddyVoice {
             long got = 0;
             try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", TypecastAccount.API + "/v1/text-to-speech/stream",
                     Map.of("X-API-KEY", t.key(), "Content-Type", "application/json", "Accept", "audio/wav"), request(voice, words, "wav", tone).toString().getBytes(StandardCharsets.UTF_8), 30_000, clip.cancel)) {
-                if (response.status >= 300) { OpenAiAccount.Http.read(response.body, 64 * 1024); return 0; }
+                if (response.status >= 300) { OpenAiAccount.Http.read(response.body, 64 * 1024); t.refused(response.status); return 0; }
+                // Typecast took it: its credits are spent whether or not all of the sound comes (core/TypecastUsage).
+                t.count(dev.jun.gyeot.core.TypecastUsage.credits(words));
                 java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(response.body, 16 * 1024));
                 Wav wav = wavHeader(in);
                 clip.rate = wav.rate(); if (wav.size() > 0 && wav.size() <= wav.rate() * 2L * 60) clip.size = wav.size();
@@ -854,7 +856,6 @@ final class BuddyVoice {
                     if (!live() || queue.cancelled()) return got;
                     int have = carry + n, even = have & ~1;
                     if (even > 0) {
-                        if (got == 0) t.count(words.length()); // spent once its sound comes
                         queue.arrived(clip, java.util.Arrays.copyOf(buffer, even)); got += even;
                     }
                     carry = have - even; if (carry == 1) buffer[0] = buffer[even];
@@ -1060,14 +1061,15 @@ final class BuddyVoice {
         return new JSONObject().put("voice_id", voice.optString("id")).put("text", line).put("model", model).put("language", "kor")
             .put("prompt", prompt).put("output", new JSONObject().put("audio_format", format).put("audio_tempo", tone.tempo()));
     }
-    /** Typecast's speech for the line, as an mp3 in the cache, in 퍼레's usual voice. */
+    /** Typecast's speech for the line, as an mp3 in the cache, in 퍼레's usual voice; its credits are counted once Typecast takes it. */
     static File synth(Context c, TypecastAccount t, JSONObject voice, String line) throws Exception { return synth(c, t, voice, line, "say.mp3", usual(voice)); }
     /** As above, into a file of its own name (two sentences of one answer may each need one), in the answer's tone. */
     static File synth(Context c, TypecastAccount t, JSONObject voice, String line, String name, dev.jun.gyeot.core.VoiceTone.Tone tone) throws Exception {
         JSONObject body = request(voice, line, "mp3", tone);
         try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", TypecastAccount.API + "/v1/text-to-speech",
                 Map.of("X-API-KEY", t.key(), "Content-Type", "application/json", "Accept", "audio/mpeg"), body.toString().getBytes(StandardCharsets.UTF_8), 30_000, null)) {
-            if (response.status >= 300) { OpenAiAccount.Http.read(response.body, 64 * 1024); throw new IllegalStateException("Typecast HTTP " + response.status); }
+            if (response.status >= 300) { OpenAiAccount.Http.read(response.body, 64 * 1024); t.refused(response.status); throw new IllegalStateException("Typecast HTTP " + response.status); }
+            t.count(dev.jun.gyeot.core.TypecastUsage.credits(line));
             File dir = new File(c.getCacheDir(), "buddy-voice"); dir.mkdirs();
             File out = new File(dir, name);
             try (java.io.InputStream in = response.body; java.io.OutputStream o = new java.io.FileOutputStream(out)) { in.transferTo(o); }
@@ -1502,7 +1504,7 @@ final class BuddyVoice {
         } catch (RuntimeException ignored) {}
     }
 
-    /** A voice's sample from Typecast (no characters spent), one at a time. */
+    /** A voice's sample (the voice list's preview_url, a ready-made file: no speech is made, no credits spent), one at a time. */
     private static MediaPlayer preview;
     static void preview(String url) {
         if (preview != null) { try { preview.release(); } catch (RuntimeException ignored) {} preview = null; }

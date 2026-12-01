@@ -66,10 +66,9 @@ final class VoicePresets {
                     // No longer said: not made, and deleted when it was.
                     if (!used(i)) { if (out.isFile()) out.delete(); continue; }
                     if (out.isFile()) continue;
-                    String words = LINES[i][1]; if (!t.fits(words.length())) return;
-                    File made;
+                    String words = LINES[i][1]; if (!t.fits(dev.jun.gyeot.core.TypecastUsage.credits(words))) return;
+                    File made; // counted by synth once Typecast takes it
                     try { made = BuddyVoice.synth(c, t, voice, words); } catch (Exception refused) { return; }
-                    t.count(words.length());
                     File tmp = new File(out.getPath() + ".tmp");
                     try (java.io.InputStream in = new java.io.FileInputStream(made); java.io.OutputStream o = new java.io.FileOutputStream(tmp)) { in.transferTo(o); }
                     if (!tmp.renameTo(out)) { tmp.delete(); return; }
