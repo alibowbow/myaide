@@ -126,6 +126,8 @@ final class YtMusicLink {
             Intent page = new Intent(c, HomeActivity.class).putExtra(HomeActivity.PAGE, "LP").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             return DeviceActionRunner.start(c, page, false);
         }
+        /** 찾기's songs: YouTube's own search results (blocking: a request thread). */
+        List<dev.jun.gyeot.core.MyTube.Video> search(String words) throws java.io.IOException { return MyTubeClient.search(words, new java.util.concurrent.atomic.AtomicReference<>()); }
         /** "X 틀어 줘" in YouTube Music (MediaPlay: its play-from-search, checked on its session). */
         void search(Context c, String words, Consumer<JSONObject> done) {
             PlayRequest r = PlayRequest.of(Jsons.obj("query", words, "app", PKG));
@@ -170,8 +172,15 @@ final class YtMusicLink {
         if (levels) on.post(YtMusicLink::hear);
     }
     /** The page's state now (core/YtMusic.page), with the phone's media volume and the VU meters' levels since its last ask. */
-    static JSONObject state(Context c, boolean levels) {
+    static JSONObject state(Context c, boolean levels) { return state(c, levels, null, Double.NaN); }
+    /**
+     * The same, with the turntable's or the cassette's effect the page wants on YouTube Music's sound (fx: lp, tape, off; null:
+     * the page did not say) and its BASS knob (YtMusicTone), and how that went (tone: how, line, ml: YouTube Music's level for
+     * the page's texture).
+     */
+    static JSONObject state(Context c, boolean levels, String fx, double bass) {
         touch(c, levels);
+        if (fx != null) YtMusicTone.want(c, fx, bass, true);
         fresh();
         JSONObject o = YtMusic.page(now, SystemClock.elapsedRealtime());
         Jsons.put(o, "vol", volume(c));
@@ -180,6 +189,8 @@ final class YtMusicLink {
         synchronized (LEVELS) { while (!LEVELS.isEmpty()) lv.put(LEVELS.poll()); }
         Jsons.put(o, "lv", lv);
         Jsons.put(o, "said", said); Jsons.put(o, "saidN", saidN.get());
+        List<Double> heard; synchronized (RECENT) { heard = new ArrayList<>(RECENT); }
+        Jsons.put(o, "tone", YtMusicTone.state(heard, c));
         return o;
     }
     /** How long a request waits for a watch that was not running to read YouTube Music's session first. */
@@ -207,6 +218,7 @@ final class YtMusicLink {
         catch (SecurityException noAccess) { now = without(installed, false); return; }
         catch (RuntimeException unknown) { now = without(installed, false); return; }
         watching = true;
+        YtMusicTone.listen(app);
         sessionsChanged();
         live = true;
         handler().postDelayed(IDLE, 10_000);
@@ -223,6 +235,7 @@ final class YtMusicLink {
         quiet(true);
         if (browser != null) try { browser.disconnect(); } catch (RuntimeException gone) { /* gone */ }
         browser = null; browse = "none"; synchronized (NODES) { NODES.clear(); }
+        YtMusicTone.end();   // (30 s without the page asking: nothing keeps colouring YouTube Music after the LP page is gone)
     }
     private static void sessionsChanged() {
         MediaController found;
@@ -246,7 +259,7 @@ final class YtMusicLink {
         List<YtMusic.Item> out = new ArrayList<>(q.size());
         for (MediaSession.QueueItem i : q) {
             CharSequence t = i.getDescription().getTitle(), a = i.getDescription().getSubtitle();
-            out.add(new YtMusic.Item(i.getQueueId(), t == null ? "" : t.toString(), a == null ? "" : a.toString()));
+            out.add(new YtMusic.Item(i.getQueueId(), t == null ? "" : t.toString(), a == null ? "" : a.toString(), i.getDescription().getMediaId()));
         }
         return out;
     }
@@ -257,7 +270,7 @@ final class YtMusicLink {
     static void publish() {
         MediaController c = ctl;
         boolean installed = app != null && parts.installed(app);
-        if (c == null) { now = without(installed, true); return; }
+        if (c == null) { boolean was = now.playing(); now = without(installed, true); if (was) YtMusicTone.changed(); return; }
         PlaybackState p; MediaMetadata m;
         try { p = c.getPlaybackState(); m = c.getMetadata(); } catch (RuntimeException gone) { now = without(installed, true); return; }
         String title = text(m, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
@@ -272,8 +285,10 @@ final class YtMusicLink {
         // (a track's picture once: again only when its words change while it has none, as a picture often comes a moment later)
         if (!key.equals(artFor) || (m != metaSeen && !key.equals(artKey))) { artFor = key; picture(m, key); }
         metaSeen = m;
+        boolean was = now.playing();
         now = new YtMusic.Session(s.installed(), s.access(), s.present(), s.state(), s.positionMs(), s.updatedAt(), s.speed(), s.actions(), s.durationMs(),
             s.title(), s.artist(), s.album(), s.mediaId(), art != null && key.equals(artKey) ? artKey : "", s.activeQueueId(), s.queue(), s.queueTitle());
+        if (was != now.playing()) YtMusicTone.changed();
     }
     private static String artFor = "";
     private static MediaMetadata metaSeen;
@@ -323,13 +338,85 @@ final class YtMusicLink {
             log("LP · 유튜브 뮤직 세션 없음 · 재생 버튼으로 이어 틀기");
             return "button";
         }
+        if ("queue".equals(k)) { handler().post(() -> pickRow(id)); return "session"; }
         handler().post(() -> {
+            PICK_SEQ.incrementAndGet();   // (another key, in its turn on the media thread: a row on its way stops where it is)
             MediaController m = ctl;
             if (m == null) return;
             String cmd = "stop".equals(k) ? YtMusic.stopAs(now) : YtMusic.resolve(k, now);
             try { parts.transport(m, cmd, ms, id); } catch (RuntimeException gone) { /* the session went: the next word says so */ }
         });
         return "session";
+    }
+
+    /* ── a row of the queue tapped (준: "리스트 눌러도 재생이 안돼") ── */
+    /** How long one way has to show the row playing before the next is tried; a skip step, to show the next song. */
+    static final long WAY_MS = 1200, STEP_MS = 1500;
+    private static final AtomicInteger PICK_SEQ = new AtomicInteger();
+    /**
+     * A row of YouTube Music's queue played, on the media thread (core/YtMusic.pick): skipToQueueItem alone did nothing on 준's
+     * phone (YouTube Music took it without a word; the same song played on), so each way is tried until the session plays that
+     * item: skipToQueueItem, then a song at a time towards it (each step seen on the session before the next, so a skip it
+     * ignores stops the way there), then playFromMediaId, then playFromSearch with its title and artist. The row is marked by
+     * what the session then says (never before); when no way played it, one line to the page and 폰 기록. A newer key ends it.
+     */
+    private static void pickRow(long id) {
+        int seq = PICK_SEQ.incrementAndGet();
+        YtMusic.Session s = now;
+        YtMusic.Pick p = YtMusic.pick(s, id);
+        if (p == null) { if (s.present() && !s.playing()) key("play"); return; }
+        if (YtMusic.landed(s, p.target())) { if (!s.playing()) key("play"); return; }
+        new Object() {
+            int way = 0, step = 0, stepFrom = -1; long until; boolean stepping;
+            void next() {
+                if (seq != PICK_SEQ.get()) return;
+                if (way >= p.ways().size()) {
+                    log("LP · 유튜브 뮤직 대기열 곡으로 넘어가지 못함 · " + p.target().title() + " · " + String.join(">", p.ways()));
+                    tell(YtMusic.pickFailed(p.target()));
+                    return;
+                }
+                String w = p.ways().get(way);
+                MediaController m = ctl;
+                if (m == null) return;
+                try {
+                    switch (w) {
+                        case "queue" -> parts.transport(m, "queue", -1, p.target().id());
+                        case "skip" -> { stepping = true; stepFrom = YtMusic.at(now); if (stepFrom < 0) { way++; next(); return; } parts.transport(m, p.skip(), -1, -1); step++; }
+                        case "media" -> parts.playFrom(m, "id", p.target().mediaId());
+                        case "search" -> parts.playFrom(m, "search", YtMusic.searchWords(p.target()));
+                        default -> { }
+                    }
+                } catch (RuntimeException refused) { way++; next(); return; }
+                until = SystemClock.uptimeMillis() + ("skip".equals(w) ? STEP_MS : WAY_MS);
+                handler().postDelayed(this::look, 200);
+            }
+            void look() {
+                if (seq != PICK_SEQ.get()) return;
+                YtMusic.Session n = now;
+                if (YtMusic.landed(n, p.target())) {
+                    if (!n.playing()) key("play");
+                    log("LP · 유튜브 뮤직 대기열 곡 재생 · " + p.ways().get(way) + (stepping ? " ×" + step : ""));
+                    return;
+                }
+                if (stepping) {
+                    int at = YtMusic.at(n);
+                    boolean moved = at >= 0 && at != stepFrom;
+                    if (moved) {
+                        // one song on: the next step, while it heads for the row (a step that went past it or the wrong way stops the way)
+                        boolean toward = p.to() > p.from() ? at > stepFrom && at < p.to() : at < stepFrom && at > p.to();
+                        if (toward && step < p.steps()) { next(); return; }
+                        way++; stepping = false; next(); return;
+                    }
+                }
+                if (SystemClock.uptimeMillis() < until) { handler().postDelayed(this::look, 200); return; }
+                way++; stepping = false; next();
+            }
+        }.next();
+    }
+    /** A plain key to the session as it is now (on the media thread). */
+    private static void key(String cmd) {
+        MediaController m = ctl;
+        if (m != null) try { parts.transport(m, cmd, -1, -1); } catch (RuntimeException gone) { /* the next word says so */ }
     }
 
     /* ── VOLUME: the phone's media volume ── */
@@ -359,7 +446,7 @@ final class YtMusicLink {
             vis.getMeasurementPeakRms(PEAK);
             double db = YtMusic.levelDb(PEAK.mRms);
             synchronized (LEVELS) { LEVELS.add(db); while (LEVELS.size() > 40) LEVELS.poll(); }
-            RECENT.add(db); if (RECENT.size() > 60) RECENT.remove(0);
+            synchronized (RECENT) { RECENT.add(db); if (RECENT.size() > 60) RECENT.remove(0); }
             vu = YtMusic.silentWhilePlaying(RECENT, 60) ? "silent" : "level";
         } catch (RuntimeException failed) { vu = "refused"; quiet(true); return; }
         handler().postDelayed(this, 50);
@@ -374,7 +461,7 @@ final class YtMusicLink {
                 v.setEnabled(false);
                 v.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS);
                 v.setEnabled(true);
-                vis = v; RECENT.clear();
+                vis = v; synchronized (RECENT) { RECENT.clear(); }
             } catch (RuntimeException | UnsatisfiedLinkError refused) { vu = "refused"; return; }
             handler().post(LISTEN);
         } else { handler().removeCallbacks(LISTEN); handler().post(LISTEN); }
@@ -492,7 +579,7 @@ final class YtMusicLink {
             comeBack(before);
             return Jsons.obj("ok", true, "how", "app");
         }
-        YtMusic.Start st = YtMusic.start(key);
+        YtMusic.Start st = key != null && key.startsWith("v:") ? found(key.substring(2)) : YtMusic.start(key);
         if (st == null) return Jsons.obj("ok", false, "say", "무엇을 틀지 모르겠어요");
         Uri uri = Uri.parse(st.uri());
         Runnable open = () -> {
@@ -507,6 +594,25 @@ final class YtMusicLink {
         }
         open.run();
         return Jsons.obj("ok", true, "how", "app");
+    }
+    /** A song found by name (찾기), played by its own address in his YouTube Music (null: not a YouTube id). */
+    private static YtMusic.Start found(String id) {
+        String uri = YtMusic.videoUri(id);
+        return uri.isEmpty() ? null : new YtMusic.Start("v:" + id, "찾은 곡", "", uri, true);
+    }
+    /**
+     * 찾기: songs by name from YouTube's own search (MyTubeClient, as 마이튜브 reads it: no login, nothing of his sent but the
+     * words), on the request thread (never the main thread). Each row plays by its address in his YouTube Music.
+     */
+    static JSONObject find(Context c, String words) {
+        touch(c, false);
+        String q = words == null ? "" : words.strip();
+        if (q.isEmpty()) return YtMusic.found(List.of(), "");
+        if (q.length() > 80) q = q.substring(0, 80);
+        List<String[]> songs = new ArrayList<>();
+        try { for (dev.jun.gyeot.core.MyTube.Video v : parts.search(q)) songs.add(new String[] {v.id(), v.title(), v.channel()}); }
+        catch (Exception failed) { return YtMusic.found(List.of(), "찾지 못했어요 · 인터넷 연결을 확인해 주세요"); }
+        return YtMusic.found(songs, songs.isEmpty() ? "'" + q + "'(으)로 찾은 곡이 없어요" : "");
     }
     /** How long a start through the session has to show something new playing before it counts as ignored. */
     static final long CONFIRM_MS = 5000;
@@ -554,7 +660,7 @@ final class YtMusicLink {
         } };
         handler().postDelayed(look, 800);
     }
-    private static void log(String line) { try { ((GyeotApp) app).store().phoneLog(line); } catch (RuntimeException | Error noStore) { /* tests */ } }
+    static void log(String line) { try { ((GyeotApp) app).store().phoneLog(line); } catch (RuntimeException | Error noStore) { /* tests */ } }
 
     /** (for checks) back to nothing. */
     static void reset() {
@@ -564,7 +670,9 @@ final class YtMusicLink {
         try { done.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
         now = YtMusic.Session.NONE; live = false; said = ""; STARTS_SEQ.incrementAndGet(); askedAt = 0; levelsAt = 0; retryAt = 0; art = null; artKey = ""; artFor = ""; vu = "off"; browse = "none"; browseWhy = "";
         synchronized (LEVELS) { LEVELS.clear(); }
+        synchronized (RECENT) { RECENT.clear(); }
         parts = new Parts();
+        YtMusicTone.reset();
     }
     /** (for checks) the watch let go, as after 30 s without an ask (what it last read stays in now). */
     static void letGo() {

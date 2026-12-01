@@ -28,9 +28,10 @@ public final class YtMusic {
     public static final long STOP = 1, PAUSE = 2, PLAY = 4, PREVIOUS = 16, NEXT = 32, SEEK = 256, PLAY_PAUSE = 512,
         FROM_MEDIA_ID = 1024, FROM_SEARCH = 2048, QUEUE_ITEM = 4096, FROM_URI = 8192;
 
-    /** A queue item as the session shares it: its id (for skipToQueueItem), title, artist. */
-    public record Item(long id, String title, String artist) {
-        public Item { title = clean(title); artist = clean(artist); }
+    /** A queue item as the session shares it: its id (for skipToQueueItem), title, artist, and its media id ("" none: playFromMediaId). */
+    public record Item(long id, String title, String artist, String mediaId) {
+        public Item { title = clean(title); artist = clean(artist); mediaId = mediaId == null || mediaId.length() > 512 ? "" : mediaId; }
+        public Item(long id, String title, String artist) { this(id, title, artist, ""); }
     }
     /**
      * What YouTube Music's session says now. installed: the app is on the phone; access: 알림 접근 lets its session be read;
@@ -64,6 +65,52 @@ public final class YtMusic {
         if (activeId != -1) for (int i = 0; i < items.size(); i++) if (items.get(i).id() == activeId) { at = i; break; }
         return new Queue(items, at);
     }
+
+    /**
+     * A row of the queue tapped (준: "리스트 눌러도 재생이 안돼": the page sent skipToQueueItem only, and YouTube Music took it
+     * without a word while the same song played on). The ways to get there, tried in order until the session plays that item:
+     * skipToQueueItem (where it says it takes one), then skipping one song at a time towards it (next or previous, each step
+     * seen on the session before the next), then playFromMediaId with the item's own media id, then playFromSearch with its
+     * title and artist. from/to: the playing item's place and the row's (from -1: the playing item is not in the queue).
+     * null when there is nothing to play (no session, an id not in its queue).
+     */
+    public record Pick(Item target, int from, int to, List<String> ways) {
+        public int steps() { return from < 0 ? 0 : Math.abs(to - from); }
+        public String skip() { return to > from ? "next" : "previous"; }
+    }
+    public static Pick pick(Session s, long id) {
+        if (s == null || !s.present() || s.queue() == null) return null;
+        int to = -1;
+        for (int i = 0; i < s.queue().size(); i++) if (s.queue().get(i).id() == id) { to = i; break; }
+        if (to < 0) return null;
+        Item t = s.queue().get(to);
+        int from = queue(s.queue(), s.activeQueueId()).at();
+        List<String> ways = new ArrayList<>();
+        if (s.can(QUEUE_ITEM)) ways.add("queue");
+        if (from >= 0 && from != to && s.can(to > from ? NEXT : PREVIOUS)) ways.add("skip");
+        if (!t.mediaId().isEmpty() && s.can(FROM_MEDIA_ID)) ways.add("media");
+        if (!t.title().isEmpty() && s.can(FROM_SEARCH)) ways.add("search");
+        return new Pick(t, from, to, List.copyOf(ways));
+    }
+    /**
+     * Whether the session plays the picked item now: its active item is that one (by the queue's id), or, where the active id
+     * says nothing of it (a session that renumbers its queue, a start by media id or by search), its title and artist.
+     */
+    public static boolean landed(Session s, Item target) {
+        if (s == null || !s.present() || target == null) return false;
+        if (s.activeQueueId() != -1 && s.activeQueueId() == target.id() && same(s.title(), target.title())) return true;
+        if (target.title().isEmpty() || !same(s.title(), target.title())) return false;
+        return target.artist().isEmpty() || s.artist().isEmpty() || same(s.artist(), target.artist());
+    }
+    /** The words a search for the item plays: its title and artist. */
+    public static String searchWords(Item t) { return t == null ? "" : (t.title() + " " + t.artist()).strip(); }
+    /** The playing item's place in the queue now (-1 unknown): where a skip step landed. */
+    public static int at(Session s) { return s == null || !s.present() ? -1 : queue(s.queue(), s.activeQueueId()).at(); }
+    /** What the page is told when no way played the row (one line, said once). */
+    public static String pickFailed(Item t) { return "유튜브 뮤직이 '" + (t == null ? "그 곡" : clip(t.title(), 24)) + "'(으)로 넘어가지 않았어요"; }
+    private static boolean same(String a, String b) { return norm(a).equals(norm(b)) && !norm(a).isEmpty(); }
+    private static String norm(String s) { return s == null ? "" : s.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT); }
+    private static String clip(String s, int n) { return s.length() > n ? s.substring(0, n - 1) + "…" : s; }
 
     /** Where the track is now, in ms: the session's last word moved on by its speed while it plays, never past its end (-1 unknown). */
     public static long position(Session s, long now) {
@@ -186,6 +233,32 @@ public final class YtMusic {
         new Start("library", "보관함의 재생목록", "유튜브 뮤직 앱에서 열어요", "https://music.youtube.com/library/playlists", false));
     public static Start start(String key) { for (Start s : STARTS) if (s.key().equals(key)) return s; return null; }
 
+    /**
+     * A song found by name (찾기: YouTube's own search, as 마이튜브 reads it, no login), played in his YouTube Music by its address:
+     * the video's id (11 letters of YouTube's), never anything else of the page's.
+     */
+    public static String videoUri(String id) {
+        return id != null && id.matches("[A-Za-z0-9_-]{11}") ? "https://music.youtube.com/watch?v=" + id : "";
+    }
+    /** The 찾기 tab's rows: each found song's key (v:<id>), title and channel; only ones with a real id. */
+    public static JSONObject found(List<String[]> songs, String why) {
+        JSONArray items = new JSONArray();
+        if (songs != null) for (String[] v : songs) {
+            if (v == null || v.length < 2 || videoUri(v[0]).isEmpty() || clean(v[1]).isEmpty()) continue;
+            items.put(obj("key", "v:" + v[0], "title", clean(v[1]), "sub", v.length > 2 ? clean(v[2]) : ""));
+        }
+        return obj("items", items, "why", why == null ? "" : why);
+    }
+    /**
+     * The 보관함 tab's line when YouTube Music shows this app nothing of his library (its browse tree is Android Auto's): what is
+     * missing, plainly; the rows that work without it stay (좋아요 표시한 음악, 내 슈퍼믹스, 보관함 in his app).
+     */
+    public static String libraryLine(String browse, String why) {
+        if ("ok".equals(browse) || "trying".equals(browse)) return "";
+        String w = why == null || why.isBlank() ? "유튜브 뮤직이 보관함을 이 앱에 보여 주지 않아요" : why;
+        return w + " · 재생목록·앨범은 '보관함의 재생목록'을 눌러 앱에서 골라요";
+    }
+
     /** A browsed item (YouTube Music's browse tree, when it answers this app): its id, title, subtitle, browsable or playable. */
     public record Node(String id, String title, String sub, boolean browsable, boolean playable) {
         public Node { id = id == null ? "" : id; title = clean(title); sub = clean(sub); }
@@ -204,7 +277,7 @@ public final class YtMusic {
             items.put(obj("id", n.id(), "title", n.title(), "sub", n.sub(), "kind", n.playable() ? "play" : "browse"));
         }
         String b = browse == null || browse.isEmpty() ? "none" : browse;
-        return obj("browse", b, "why", why == null ? "" : why, "items", items, "links", links);
+        return obj("browse", b, "why", why == null ? "" : why, "items", items, "links", links, "line", libraryLine(b, why));
     }
 
     private static long fnv(String s) {
