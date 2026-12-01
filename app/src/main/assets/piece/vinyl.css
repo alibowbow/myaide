@@ -281,7 +281,7 @@ html.gy-hassrc .gy-src{display:inline-flex}
 .gy-fx{-webkit-appearance:none;appearance:none;flex:none;height:28px;padding:0 9px;margin:0;border-radius:14px;border:1px solid rgba(201,162,39,.5);cursor:pointer;
   background:linear-gradient(180deg,rgba(66,43,29,.9),rgba(29,19,12,.92));color:rgba(239,230,216,.6);font-family:var(--serif,Georgia,serif);font-size:12px;
   letter-spacing:.02em;white-space:nowrap;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 8px rgba(0,0,0,.3)}
-.gy-fx[hidden]{display:none}
+.gy-fx[hidden],html:not(.gy-hassrc) .gy-fx{display:none}
 .gy-fx::before{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:rgba(239,230,216,.3);vertical-align:1px}
 .gy-fx[aria-pressed="true"]{color:var(--cream,#efe6d8);border-color:rgba(236,210,122,.8)}
 .gy-fx[aria-pressed="true"]::before{background:#ffb04a;box-shadow:0 0 6px #ffb04a}

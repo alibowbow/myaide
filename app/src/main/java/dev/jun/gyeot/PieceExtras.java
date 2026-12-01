@@ -228,8 +228,8 @@ final class PieceExtras {
      *   /__gyeot/ytm/volume?k=&v=            the VOLUME knob: the phone's media volume (0 … 1)
      *   /__gyeot/ytm/art?k=&v=               the track's picture (JPEG, from memory)
      *   /__gyeot/ytm/menu?k=&in=             what to start: its browse tree under in when it answers, its own addresses always
-     *   /__gyeot/ytm/state?…&fx=&bass=       and the effect the page wants on YouTube Music's sound (YtMusicTone): lp, tape, off
-     *   /__gyeot/ytm/fx?k=&fx=&bass=&src=    the same at once (레코드 chosen or 효과 off: let go now), answering nothing more
+     *   /__gyeot/ytm/state?…&fx=&bass=&n=    and the effect the page wants on YouTube Music's sound (YtMusicTone): lp, tape, off
+     *   /__gyeot/ytm/fx?k=&fx=&bass=&src=&n= the same at once (레코드 chosen or 효과 off: let go now), answering nothing more
      *   /__gyeot/ytm/find?k=&q=              찾기: songs by name (YouTube's own search, no login), each a v:<id> to start
      *   /__gyeot/ytm/start?k=&key=|q=        start: liked · supermix · library · id:<browse id> · v:<video id>, or q= words
      *   /__gyeot/ytm/allow?k=, store?k=      the one tap that fixes it: 알림 접근's settings, the Play Store
@@ -237,10 +237,12 @@ final class PieceExtras {
      */
     private static WebResourceResponse ytm(Context c, Uri u, String what, Consumer<Intent> opener) {
         switch (what) {
-            case "state": return json(YtMusicLink.state(c, "1".equals(u.getQueryParameter("lv")), u.getQueryParameter("fx"), number(u.getQueryParameter("bass"))).toString());
+            case "state": return json(YtMusicLink.state(c, "1".equals(u.getQueryParameter("lv")), u.getQueryParameter("fx"), number(u.getQueryParameter("bass")),
+                Math.max(0, dev.jun.gyeot.core.YtMusic.millis(u.getQueryParameter("n")))).toString());
             case "fx": {
                 // the effect let go at once (레코드 chosen, 효과 off, the page going away) or set, without a state's answer
-                YtMusicTone.want(c, u.getQueryParameter("fx"), number(u.getQueryParameter("bass")), "ytm".equals(u.getQueryParameter("src")));
+                YtMusicTone.want(c, u.getQueryParameter("fx"), number(u.getQueryParameter("bass")), "ytm".equals(u.getQueryParameter("src")),
+                    Math.max(0, dev.jun.gyeot.core.YtMusic.millis(u.getQueryParameter("n"))));
                 return json(Jsons.obj("ok", true).toString());
             }
             case "find": return json(YtMusicLink.find(c, u.getQueryParameter("q")).toString());

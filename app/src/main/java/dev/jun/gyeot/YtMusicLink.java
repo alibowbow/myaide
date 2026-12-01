@@ -178,9 +178,11 @@ final class YtMusicLink {
      * the page did not say) and its BASS knob (YtMusicTone), and how that went (tone: how, line, ml: YouTube Music's level for
      * the page's texture).
      */
-    static JSONObject state(Context c, boolean levels, String fx, double bass) {
+    static JSONObject state(Context c, boolean levels, String fx, double bass) { return state(c, levels, fx, bass, 0); }
+    /** n: the page's number on this ask (YtMusicTone.want drops one that arrives after a later one). */
+    static JSONObject state(Context c, boolean levels, String fx, double bass, long n) {
         touch(c, levels);
-        if (fx != null) YtMusicTone.want(c, fx, bass, true);
+        if (fx != null) YtMusicTone.want(c, fx, bass, true, n);
         fresh();
         JSONObject o = YtMusic.page(now, SystemClock.elapsedRealtime());
         Jsons.put(o, "vol", volume(c));
@@ -272,7 +274,8 @@ final class YtMusicLink {
         boolean installed = app != null && parts.installed(app);
         if (c == null) { boolean was = now.playing(); now = without(installed, true); if (was) YtMusicTone.changed(); return; }
         PlaybackState p; MediaMetadata m;
-        try { p = c.getPlaybackState(); m = c.getMetadata(); } catch (RuntimeException gone) { now = without(installed, true); return; }
+        try { p = c.getPlaybackState(); m = c.getMetadata(); }
+        catch (RuntimeException gone) { boolean was = now.playing(); now = without(installed, true); if (was) YtMusicTone.changed(); return; }   // (its process died while it played: the mix's tone goes now)
         String title = text(m, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
         String artist = text(m, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
         String album = text(m, MediaMetadata.METADATA_KEY_ALBUM);
@@ -350,7 +353,10 @@ final class YtMusicLink {
     }
 
     /* ── a row of the queue tapped (준: "리스트 눌러도 재생이 안돼") ── */
-    /** How long one way has to show the row playing before the next is tried; a skip step, to show the next song. */
+    /**
+     * How long one way has to show the row playing before the next is tried: skipToQueueItem; a skip step, to show the next song;
+     * a start by media id or by search loads a new song from the network, so it has as long as any start (CONFIRM_MS).
+     */
     static final long WAY_MS = 1200, STEP_MS = 1500;
     private static final AtomicInteger PICK_SEQ = new AtomicInteger();
     /**
@@ -362,6 +368,7 @@ final class YtMusicLink {
      */
     private static void pickRow(long id) {
         int seq = PICK_SEQ.incrementAndGet();
+        STARTS_SEQ.incrementAndGet();   // (a start's check still waiting would open his app over the row now chosen)
         YtMusic.Session s = now;
         YtMusic.Pick p = YtMusic.pick(s, id);
         if (p == null) { if (s.present() && !s.playing()) key("play"); return; }
@@ -381,24 +388,28 @@ final class YtMusicLink {
                 try {
                     switch (w) {
                         case "queue" -> parts.transport(m, "queue", -1, p.target().id());
-                        case "skip" -> { stepping = true; stepFrom = YtMusic.at(now); if (stepFrom < 0) { way++; next(); return; } parts.transport(m, p.skip(), -1, -1); step++; }
+                        case "skip" -> {
+                            stepping = true; stepFrom = YtMusic.at(now); if (stepFrom < 0) { way++; next(); return; }
+                            // back: to the start of this song first (YouTube Music's player, as Media3's, takes previous past
+                            // the first seconds of a song as "this song again", and the way back never moved)
+                            if ("previous".equals(p.skip())) parts.transport(m, "seek", 0, -1);
+                            parts.transport(m, p.skip(), -1, -1); step++;
+                        }
                         case "media" -> parts.playFrom(m, "id", p.target().mediaId());
                         case "search" -> parts.playFrom(m, "search", YtMusic.searchWords(p.target()));
                         default -> { }
                     }
                 } catch (RuntimeException refused) { way++; next(); return; }
-                until = SystemClock.uptimeMillis() + ("skip".equals(w) ? STEP_MS : WAY_MS);
+                until = SystemClock.uptimeMillis() + switch (w) { case "skip" -> STEP_MS; case "queue" -> WAY_MS; default -> CONFIRM_MS; };
                 handler().postDelayed(this::look, 200);
             }
             void look() {
                 if (seq != PICK_SEQ.get()) return;
                 YtMusic.Session n = now;
-                if (YtMusic.landed(n, p.target())) {
-                    if (!n.playing()) key("play");
-                    log("LP · 유튜브 뮤직 대기열 곡 재생 · " + p.ways().get(way) + (stepping ? " ×" + step : ""));
-                    return;
-                }
-                if (stepping) {
+                if (YtMusic.landed(n, p.target())) { done(""); return; }
+                // its queue says it is there, its song's words not yet: waited out, never taken for a miss
+                boolean there = YtMusic.reached(n, p.target());
+                if (stepping && !there) {
                     int at = YtMusic.at(n);
                     boolean moved = at >= 0 && at != stepFrom;
                     if (moved) {
@@ -409,7 +420,12 @@ final class YtMusicLink {
                     }
                 }
                 if (SystemClock.uptimeMillis() < until) { handler().postDelayed(this::look, 200); return; }
+                if (there) { done(" · 곡 정보 늦음"); return; }
                 way++; stepping = false; next();
+            }
+            void done(String note) {
+                if (!now.playing()) key("play");
+                log("LP · 유튜브 뮤직 대기열 곡 재생 · " + p.ways().get(way) + (stepping ? " ×" + step : "") + note);
             }
         }.next();
     }
@@ -549,6 +565,7 @@ final class YtMusicLink {
      * LP page comes back once it plays.
      */
     static JSONObject start(Context c, String key, String words, Consumer<Intent> opener) {
+        PICK_SEQ.incrementAndGet();   // (a newer choice: a queue row still on its way stops where it is, never skipping past this one)
         touch(c, false);
         fresh();
         YtMusic.Session s = now;

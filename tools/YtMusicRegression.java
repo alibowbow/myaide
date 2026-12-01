@@ -39,6 +39,7 @@ final class YtMusicRegression {
         tone();
         texture();
         library();
+        review();
         System.out.println("YtMusicRegression: " + checked + " checks passed");
     }
 
@@ -301,5 +302,30 @@ final class YtMusicRegression {
         JSONObject refused = YtMusic.menu("refused", "유튜브 뮤직이 이 앱에는 둘러보기를 열어 주지 않아요", null);
         check(refused.optString("line").contains("보관함의 재생목록"), "refused: what is missing and the one tap that opens it: " + refused.optString("line"));
         same("", YtMusic.menu("ok", "", List.of()).optString("line"), "answered: nothing to say");
+    }
+
+    /**
+     * The review of the list rows and the tone: a row reached by its queue whose song's words lag is reached (waited out, not a
+     * miss), a renumbered queue is not; the page's asks taken in its own order (an ask that arrives after a later one dropped).
+     */
+    static void review() {
+        List<YtMusic.Item> q = new ArrayList<>();
+        for (int i = 0; i < 6; i++) q.add(new YtMusic.Item(100 + i, "곡 " + i, "가수", "vid" + i));
+        YtMusic.Item t = q.get(4);
+        long every = ALL | YtMusic.FROM_MEDIA_ID | YtMusic.FROM_SEARCH;
+        YtMusic.Session lagging = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, every, 1, "곡 3", "가수", "", "", "", 104, q, "");
+        check(YtMusic.reached(lagging, t), "its queue says the row (the old song's words still there): reached, waited out");
+        check(!YtMusic.landed(lagging, t), "not landed by its words yet");
+        List<YtMusic.Item> renumbered = new ArrayList<>(q);
+        renumbered.set(4, new YtMusic.Item(104, "다른 곡", "가수", "x"));
+        check(!YtMusic.reached(new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, every, 1, "곡 3", "가수", "", "", "", 104, renumbered, ""), t),
+            "a renumbered queue whose id 104 is another song: not reached");
+        check(!YtMusic.reached(new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, every, 1, "곡 3", "가수", "", "", "", 103, q, ""), t), "another item active: not reached");
+        check(!YtMusic.reached(YtMusic.Session.NONE, t), "no session: not reached");
+        // the page's asks: one numbered below the last taken is dropped; none numbered, or a clock set far back, taken
+        check(VinylTone.stale(1_700_000_000_100L, 1_700_000_000_200L), "an ask sent before 레코드 was chosen, taken after it: dropped");
+        check(!VinylTone.stale(1_700_000_000_300L, 1_700_000_000_200L), "a later ask: taken");
+        check(!VinylTone.stale(0, 1_700_000_000_200L), "an ask with no number (an older page): taken");
+        check(!VinylTone.stale(1_700_000_000_200L - 3_600_000, 1_700_000_000_200L), "the phone's clock set back an hour: taken (a new start)");
     }
 }

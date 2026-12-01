@@ -102,6 +102,17 @@ public final class YtMusic {
         if (target.title().isEmpty() || !same(s.title(), target.title())) return false;
         return target.artist().isEmpty() || s.artist().isEmpty() || same(s.artist(), target.artist());
     }
+    /**
+     * Whether the session has reached the item by its queue: its active id is the item's, and its queue's item of that id is the
+     * same song (not a renumbered queue). Its playback state says so before its metadata does: a way that reached the row is
+     * waited out (not taken for a miss: the next way would restart the song or search a different version), and counts as
+     * landed when the words still lag at the end of its wait.
+     */
+    public static boolean reached(Session s, Item target) {
+        if (s == null || !s.present() || target == null || s.activeQueueId() == -1 || s.activeQueueId() != target.id() || s.queue() == null) return false;
+        for (Item i : s.queue()) if (i.id() == target.id()) return same(i.title(), target.title());
+        return false;
+    }
     /** The words a search for the item plays: its title and artist. */
     public static String searchWords(Item t) { return t == null ? "" : (t.title() + " " + t.artist()).strip(); }
     /** The playing item's place in the queue now (-1 unknown): where a skip step landed. */

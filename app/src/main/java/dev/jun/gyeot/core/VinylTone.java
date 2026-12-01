@@ -117,6 +117,13 @@ public final class VinylTone {
         if (known > 0) return known;
         return w.playing() && !globalRefused ? GLOBAL : NONE;
     }
+    /**
+     * Whether the page's ask is one to drop: numbered (n > 0) below the last one taken. The web view answers requests on a pool
+     * of threads in no fixed order: a state ask sent while 유튜브 뮤직 was the source, taken after the /ytm/fx that chose 레코드,
+     * put the tone back on YouTube Music. The page numbers its asks from its clock (rising, and higher after a reload); a
+     * number far below the last (10 minutes: the phone's clock set back) is a new start, taken.
+     */
+    public static boolean stale(long n, long last) { return n > 0 && n < last && last - n < 600_000; }
     /** What a broadcast means here: "open" or "close" of YouTube Music's own session (package named, a real session), else "". */
     public static String heard(String action, String pkg, int session) {
         if (session <= 0 || !YtMusic.PACKAGE.equals(pkg)) return "";

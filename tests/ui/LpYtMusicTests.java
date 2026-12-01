@@ -54,6 +54,8 @@ public class LpYtMusicTests {
     boolean sessionTakesStarts;
     /** The test's YouTube Music moving: its queue (by index), whether it takes skipToQueueItem, skips, a media id. */
     List<MediaSession.QueueItem> moving; boolean takesQueueItem, takesSkips, takesMediaId; long movingActions;
+    /** How late its song's words come after its playback state says the new item; how long a start by media id takes to load. */
+    long wordsLagMs, mediaLoadMs;
 
     @Before public void setUp() { app = RuntimeEnvironment.getApplication(); LpMedia.reset(); YtMusicLink.reset(); }
     @After public void tearDown() { YtMusicLink.reset(); LpMedia.reset(); }
@@ -82,12 +84,19 @@ public class LpYtMusicTests {
                 for (int i = 0; i < moving.size(); i++) if (moving.get(i).getQueueId() == active) at = i;
                 if (cmd.equals("queue") && takesQueueItem) for (int i = 0; i < moving.size(); i++) { if (moving.get(i).getQueueId() == id) move(c, i); }
                 if (cmd.equals("next") && takesSkips && at + 1 < moving.size()) move(c, at + 1);
-                if (cmd.equals("previous") && takesSkips && at > 0) move(c, at - 1);
+                // previous past the first seconds of a song is "this song again" (Media3, as YouTube Music's player)
+                if (cmd.equals("previous") && takesSkips && at > 0) { if (c.getPlaybackState().getPosition() > 3000) place(c, active, 0); else move(c, at - 1); }
+                if (cmd.equals("seek")) place(c, active, ms);
             }
             @Override boolean mayHear(Context c) { return false; }
             @Override void playFrom(MediaController c, String kind, String what) {
                 startsSent.add(kind + " " + what);
-                if (moving != null && kind.equals("id") && takesMediaId) for (int i = 0; i < moving.size(); i++) { if (what.equals(moving.get(i).getDescription().getMediaId())) { move(c, i); return; } }
+                if (moving != null && kind.equals("id") && takesMediaId) for (int i = 0; i < moving.size(); i++) {
+                    if (!what.equals(moving.get(i).getDescription().getMediaId())) continue;
+                    int to = i;
+                    if (mediaLoadMs > 0) new Handler(android.os.Looper.myLooper()).postDelayed(() -> move(c, to), mediaLoadMs); else move(c, to);
+                    return;
+                }
                 if (!sessionTakesStarts) return;   // (YouTube Music quietly ignoring a caller it does not know)
                 shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY_FROM_URI)
                     .setState(PlaybackState.STATE_PLAYING, 0, 1f, android.os.SystemClock.elapsedRealtime()).build());
@@ -110,8 +119,17 @@ public class LpYtMusicTests {
         MediaSession.QueueItem it = moving.get(i);
         shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(movingActions).setActiveQueueItemId(it.getQueueId())
             .setState(PlaybackState.STATE_PLAYING, 0, 1f, android.os.SystemClock.elapsedRealtime()).build());
-        shadowOf(c).setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, it.getDescription().getTitle().toString())
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "아이유").putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000).build());
+        Runnable words = () -> {
+            shadowOf(c).setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, it.getDescription().getTitle().toString())
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "아이유").putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000).build());
+            YtMusicLink.publish();
+        };
+        if (wordsLagMs > 0) { YtMusicLink.publish(); new Handler(android.os.Looper.myLooper()).postDelayed(words, wordsLagMs); } else words.run();
+    }
+    /** The test's YouTube Music at a place in the item it plays (a seek, or previous taken as "this song again"). */
+    void place(MediaController c, long active, long ms) {
+        shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(movingActions).setActiveQueueItemId(active)
+            .setState(PlaybackState.STATE_PLAYING, ms, 1f, android.os.SystemClock.elapsedRealtime()).build());
         YtMusicLink.publish();
     }
     static List<MediaSession.QueueItem> queue() {
@@ -377,7 +395,7 @@ public class LpYtMusicTests {
         waitOut();
         s = ask("ytm/state");
         assertEquals("by its media id at last: " + sent + " " + startsSent, "좋은 날", s.getString("title"));
-        assertEquals(List.of("queue 11", "previous"), sent);
+        assertEquals(List.of("queue 11", "seek 0", "previous"), sent);
         assertEquals(List.of("id m0"), startsSent);
         // nothing takes it: one line to the page (and 폰 기록), the playing song left as it was
         sent.clear(); startsSent.clear(); takesMediaId = false;
@@ -403,11 +421,66 @@ public class LpYtMusicTests {
         assertEquals(List.of("queue 13"), sent);
     }
 
+    /** The test's YouTube Music on 밤편지 (61 s in) with a queue of four, taking what the test says. */
+    MediaController rows(boolean queueItem, boolean skips, boolean mediaId) throws Exception {
+        movingActions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
+            | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH
+            | PlaybackState.ACTION_PLAY_FROM_URI | PlaybackState.ACTION_SEEK_TO;
+        MediaController c = ytm(PlaybackState.STATE_PLAYING, movingActions);
+        List<MediaSession.QueueItem> q = new ArrayList<>(queue());
+        q.add(new MediaSession.QueueItem(new MediaDescription.Builder().setMediaId("m3").setTitle("Shopper").setSubtitle("아이유").build(), 14));
+        moving = q; takesQueueItem = queueItem; takesSkips = skips; takesMediaId = mediaId;
+        phone(c, true, true, q);
+        assertEquals("밤편지", state().getString("title"));
+        return c;
+    }
+    /**
+     * A row before the playing one, mid-song: YouTube Music takes previous as "this song again" past its first seconds, so the
+     * way back starts the song over first and then goes back (it never moved, and a search replaced his queue).
+     */
+    @Test public void aRowBackMidSongGetsThere() throws Exception {
+        rows(false, true, false);
+        ask("ytm/do?c=queue&id=11");
+        waitOut();
+        assertEquals("back one song: " + sent + " " + startsSent, "좋은 날", ask("ytm/state").getString("title"));
+        assertEquals(List.of("queue 11", "seek 0", "previous"), sent);
+        assertEquals("no search for a row reached by skipping", List.of(), startsSent);
+    }
+    /** A step that reaches the row before its song's words come: waited out, not taken for a miss (no restart, no search). */
+    @Test public void aRowWhoseWordsComeLateIsNotAMiss() throws Exception {
+        rows(false, true, true);
+        wordsLagMs = 900;
+        ask("ytm/do?c=queue&id=13");
+        waitOut();
+        assertEquals("Love wins all", ask("ytm/state").getString("title"));
+        assertEquals(List.of("queue 13", "next"), sent);
+        assertEquals("nothing started over it", List.of(), startsSent);
+    }
+    /** A start by media id takes a moment to load from the network: waited for as any start, not raced by a search. */
+    @Test public void aSlowMediaIdStartIsWaitedFor() throws Exception {
+        rows(false, false, true);
+        mediaLoadMs = 2500;
+        ask("ytm/do?c=queue&id=14");
+        waitOut();
+        assertEquals("Shopper", ask("ytm/state").getString("title"));
+        assertEquals("its media id, and no search raced it", List.of("id m3"), startsSent);
+    }
+    /** Another song chosen (찾기, 보관함) while a row is on its way: the row's way stops there and never replaces it. */
+    @Test public void aNewerStartStopsARowOnItsWay() throws Exception {
+        rows(false, false, false);
+        ask("ytm/do?c=queue&id=14");
+        YtMusicLink.settle();
+        assertTrue(ask("ytm/start?key=liked").getBoolean("ok"));
+        waitOut(); waitOut();
+        assertFalse("the row's search never ran after his new choice: " + startsSent, startsSent.stream().anyMatch(x -> x.startsWith("search")));
+        assertTrue("his choice was sent: " + startsSent, startsSent.stream().anyMatch(x -> x.startsWith("uri")));
+    }
+
     /* ── 준: "유튜브뮤직은 턴테이블 효과가 안돼": the tone on YouTube Music's own sound (YtMusicTone) ── */
     final List<String> fx = new ArrayList<>();
     void tone(boolean mixAllowed) {
         YtMusicTone.parts = new YtMusicTone.Parts() {
-            @Override YtMusicTone.Fx open(int session) {
+            @Override YtMusicTone.Fx open(int session, boolean dp) {
                 if (session == 0 && !mixAllowed) { fx.add("refused 0"); throw new UnsupportedOperationException("no effects on the output mix"); }
                 fx.add("open " + session);
                 return new YtMusicTone.Fx() {
@@ -508,10 +581,65 @@ public class LpYtMusicTests {
         // the texture's level: YouTube Music's (no Visualizer level here: a −14 LUFS song's)
         assertEquals(dev.jun.gyeot.core.VinylTone.MUSIC_DB, t.getDouble("ml"), 0.01);
     }
+    /**
+     * Without 알림 접근 the watch never starts and so never lets go after 30 s: the tone counts the 30 s itself (it stayed on
+     * YouTube Music's sound for the process's life once the page was out of sight).
+     */
+    @Test public void withoutAccessTheToneStillGoesAfter30s() throws Exception {
+        tone(true);
+        phone(null, true, false, null);
+        fxState("fx=lp&bass=0.5");
+        broadcast(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, YtMusic.PACKAGE, 91);
+        assertEquals(List.of("open 91", "set 91 lp 0.5"), fx);
+        for (int i = 0; i < 8; i++) { org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5)); YtMusicLink.settle(); }
+        assertEquals("let go with nobody asking", List.of("open 91", "set 91 lp 0.5", "release 91"), fx);
+        assertEquals(-1, YtMusicTone.on());
+    }
+    /** An ask sent before 레코드 was chosen and taken after it (the web view's threads keep no order): it does not put the tone back. */
+    @Test public void aLateAskAfterRecordsDoesNotPutTheToneBack() throws Exception {
+        tone(true);
+        phone(ytm(PlaybackState.STATE_PLAYING, PlaybackState.ACTION_PLAY_PAUSE), true, true, null);
+        fxState("fx=lp&bass=0.5&n=1700000000100");
+        broadcast(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, YtMusic.PACKAGE, 92);
+        assertEquals(92, YtMusicTone.on());
+        fx.clear();
+        ask("ytm/fx?fx=off&src=page&n=1700000000300"); YtMusicLink.settle(); YtMusicLink.settle();
+        assertEquals(-1, YtMusicTone.on());
+        ask("ytm/state?fx=lp&bass=0.5&n=1700000000200"); YtMusicLink.settle(); YtMusicLink.settle();
+        assertEquals("the late ask is dropped: " + fx, -1, YtMusicTone.on());
+        assertEquals(List.of("release 92"), fx);
+        fxState("fx=tape&bass=0.5&n=1700000000400");
+        assertEquals("a newer ask is taken", 92, YtMusicTone.on());
+    }
+    /**
+     * A phone that builds DynamicsProcessing but refuses its bands: an Equalizer on that session instead, once (it put an effect
+     * on YouTube Music's sound and took it off every second, never trying the Equalizer).
+     */
+    @Test public void refusedBandsMeanAnEqualizerOnce() throws Exception {
+        YtMusicTone.parts = new YtMusicTone.Parts() {
+            @Override YtMusicTone.Fx open(int session, boolean dp) {
+                fx.add("open " + session + (dp ? " dp" : " eq"));
+                return new YtMusicTone.Fx() {
+                    @Override public boolean control() { return true; }
+                    @Override public void set(String mode, double bass) { if (dp) throw new IllegalArgumentException("bands"); fx.add("set " + session + " " + mode); }
+                    @Override public void release() { fx.add("release " + session); }
+                    @Override public boolean dp() { return dp; }
+                };
+            }
+            @Override double volumeDb(Context c) { return -10; }
+        };
+        phone(ytm(PlaybackState.STATE_PLAYING, PlaybackState.ACTION_PLAY_PAUSE), true, true, null);
+        fxState("fx=lp&bass=0.5");
+        broadcast(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, YtMusic.PACKAGE, 93);
+        for (int i = 0; i < 4; i++) ask("ytm/state?fx=lp&bass=0.5");
+        YtMusicLink.settle(); YtMusicLink.settle();
+        assertEquals(List.of("open 0 dp", "release 0", "open 0 eq", "set 0 lp", "release 0", "open 93 dp", "release 93", "open 93 eq", "set 93 lp"), fx);
+        assertEquals("session", fxState("fx=lp&bass=0.5").getJSONObject("tone").getString("how"));
+    }
     /** The real effect on Robolectric's audio (an effect for a session, made and let go, without a crash). */
     @Test public void theRealEffectIsMadeAndLetGo() {
         YtMusicTone.Fx f;
-        try { f = new YtMusicTone.Parts().open(4242); }
+        try { f = new YtMusicTone.Parts().open(4242, true); }
         catch (RuntimeException | UnsatisfiedLinkError noShadow) { return; }   // (no audio effects on this Robolectric: the seam above is the check)
         f.set("lp", 0.5); f.set("tape", 1);
         f.release();

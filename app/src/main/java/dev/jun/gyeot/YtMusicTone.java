@@ -43,13 +43,16 @@ final class YtMusicTone {
     private YtMusicTone() {}
 
     /** An effect on one session. */
-    interface Fx { boolean control(); void set(String mode, double bass); void release(); }
+    interface Fx { boolean control(); void set(String mode, double bass); void release(); default boolean dp() { return false; } }
     /** The phone as the tone uses it (tests put their own). */
     static class Parts {
-        /** The effect on this session: DynamicsProcessing, else an Equalizer; a RuntimeException when the phone refuses both. */
-        Fx open(int session) {
-            try { return new Dp(session); }
-            catch (RuntimeException | UnsatisfiedLinkError noDp) { return new Eq(session); }
+        /**
+         * The effect on this session: DynamicsProcessing (where dp: not after the phone refused its bands there), else an
+         * Equalizer; a RuntimeException when the phone refuses both.
+         */
+        Fx open(int session, boolean dp) {
+            if (dp) try { return new Dp(session); } catch (RuntimeException | UnsatisfiedLinkError noDp) { /* an Equalizer */ }
+            return new Eq(session);
         }
         /** The phone's media volume in dB where it plays now (0 unknown). */
         double volumeDb(Context c) {
@@ -91,6 +94,7 @@ final class YtMusicTone {
             set = k;
         }
         @Override public void release() { try { dp.setEnabled(false); } catch (RuntimeException gone) { /* gone */ } dp.release(); }
+        @Override public boolean dp() { return true; }
     }
     static final class Eq implements Fx {
         final Equalizer eq; String set = "";
@@ -117,15 +121,28 @@ final class YtMusicTone {
     private static volatile boolean chosen;
     private static volatile long askedAt;
     private static volatile String how = VinylTone.OFF;
+    /** The page's number on its last ask taken (rising: an ask that arrives after a later one is not taken, see want). */
+    private static long lastN;
     // The media thread's own.
     private static int known = VinylTone.NONE, on = VinylTone.NONE;
-    private static boolean globalRefused, listening;
+    private static boolean globalRefused;
+    private static volatile boolean listening;
+    private static volatile long listenFailedAt = -60_000;
+    /** Sessions where the phone built DynamicsProcessing but refused its bands: an Equalizer there instead (never again each ask). */
+    private static final java.util.Set<Integer> DP_REFUSED = new java.util.HashSet<>();
     private static Fx fx;
     /** What the effect was last set to (it is set again only when the mode or the knob changes). */
     private static String setTo = "";
     private static Context app;
 
-    private static Handler handler() { return MediaNow.handler(); }
+    // (one Handler: MediaNow.handler() makes a new one each call, and removeCallbacks only finds what the same one posted)
+    private static Handler h;
+    private static synchronized Handler handler() { if (h == null) h = MediaNow.handler(); return h; }
+    /**
+     * The 30 s without an ask counted here too (not only by YtMusicLink's watch, which never starts without 알림 접근 and so never
+     * lets go): while the effect is on, apply() runs again when the last ask is 30 s old, and lets it go then.
+     */
+    private static final Runnable EXPIRE = YtMusicTone::apply;
 
     /** The app's process hears YouTube Music's session broadcasts from now on (once; any thread). */
     static void listen(Context c) {
@@ -133,7 +150,8 @@ final class YtMusicTone {
         handler().post(() -> {
             app = a;
             if (listening) return;
-            try { parts.listen(a, RECEIVER, handler()); listening = true; } catch (RuntimeException refused) { log("LP · 유튜브 뮤직 세션 알림을 들을 수 없음"); }
+            try { parts.listen(a, RECEIVER, handler()); listening = true; }
+            catch (RuntimeException refused) { listenFailedAt = SystemClock.uptimeMillis(); log("LP · 유튜브 뮤직 세션 알림을 들을 수 없음"); }
         });
     }
     private static final BroadcastReceiver RECEIVER = new BroadcastReceiver() {
@@ -158,8 +176,16 @@ final class YtMusicTone {
      * The page's ask (from /__gyeot/ytm/state and /ytm/fx, a request thread): the effect it wants (off, the turntable's, the
      * cassette's), the BASS knob, and whether 유튜브 뮤직 is the source.
      */
-    static void want(Context c, String m, double b, boolean ytm) {
-        if (app == null) listen(c);
+    static void want(Context c, String m, double b, boolean ytm) { want(c, m, b, ytm, 0); }
+    /**
+     * n: the page's number on this ask (rising on the page; 0 none). The web view hands requests to a pool of threads in no fixed
+     * order, so an ask sent before 레코드 was chosen could be taken after its /ytm/fx?src=page and put the tone back on YouTube
+     * Music: an ask numbered below the last one taken is dropped (core/VinylTone.stale).
+     */
+    static synchronized void want(Context c, String m, double b, boolean ytm, long n) {
+        if (VinylTone.stale(n, lastN)) return;
+        if (n > 0) lastN = Math.max(lastN, n);
+        if (!listening && SystemClock.uptimeMillis() - listenFailedAt > 60_000) listen(c);   // (once it took, nothing more; one that failed again a minute on)
         mode = VinylTone.mode(m); bass = Double.isNaN(b) ? 0.5 : Math.max(0, Math.min(1, b)); chosen = ytm; askedAt = SystemClock.uptimeMillis();
         handler().post(YtMusicTone::apply);
     }
@@ -170,26 +196,44 @@ final class YtMusicTone {
 
     /** Where the effect should be now (core/VinylTone.target), put there or let go; on the media thread. */
     static void apply() {
-        VinylTone.Want w = new VinylTone.Want(mode, bass, chosen, SystemClock.uptimeMillis() - askedAt < YtMusicLink.IDLE_MS, YtMusicLink.session().playing());
+        long t0 = SystemClock.uptimeMillis();
+        VinylTone.Want w = new VinylTone.Want(mode, bass, chosen, t0 - askedAt < YtMusicLink.IDLE_MS, YtMusicLink.session().playing());
         int t = VinylTone.target(w, known, globalRefused);
         if (t != on) {
             let(t == VinylTone.NONE ? "끔" : "옮김");
             if (t != VinylTone.NONE) attach(t);
         }
+        Handler hh = handler();
+        hh.removeCallbacks(EXPIRE);
+        if (fx != null) hh.postDelayed(EXPIRE, Math.max(50, askedAt + YtMusicLink.IDLE_MS - t0 + 50));
         if (fx != null) {
             if (!fx.control()) { status(VinylTone.LOST); return; }
             String k = w.mode() + " " + w.bass();
             if (!k.equals(setTo)) {
-                try { fx.set(w.mode(), w.bass()); setTo = k; } catch (RuntimeException refused) { status(VinylTone.REFUSED); let("설정 거절"); return; }
+                try { fx.set(w.mode(), w.bass()); setTo = k; }
+                catch (RuntimeException refused) { setRefused(refused); return; }
             }
             status(on > 0 ? VinylTone.SESSION : VinylTone.MIX);
         } else if (!w.on()) status(VinylTone.OFF);
         else if (globalRefused && known <= 0) status(VinylTone.REFUSED);
         else status(VinylTone.WAITING);
     }
+    /**
+     * The phone made the effect but refused its bands (a maker's DynamicsProcessing that will not take these cutoffs): never the
+     * same again each ask (that put an effect on YouTube Music's sound and took it off every second): DynamicsProcessing refused
+     * there means an Equalizer on that session; an Equalizer refused too means that session as refused as a failed attach.
+     */
+    private static void setRefused(RuntimeException refused) {
+        int s = on; boolean wasDp = fx != null && fx.dp();
+        log("LP · 유튜브 뮤직 음색 설정 거절 · " + (s > 0 ? "세션 " + s : "세션 0") + " · " + (wasDp ? "DynamicsProcessing" : "Equalizer") + " · " + refused.getClass().getSimpleName());
+        let("설정 거절");
+        if (wasDp) { DP_REFUSED.add(s); apply(); return; }
+        if (s > 0) known = VinylTone.NONE; else globalRefused = true;
+        apply();
+    }
     private static void attach(int session) {
         try {
-            fx = parts.open(session); on = session; setTo = "";
+            fx = parts.open(session, !DP_REFUSED.contains(session)); on = session; setTo = "";
             log("LP · 유튜브 뮤직 음색 · " + (session > 0 ? "세션 " + session : "소리 번호 모름 · 폰 전체 소리(세션 0)"));
         } catch (RuntimeException | UnsatisfiedLinkError refused) {
             fx = null; on = VinylTone.NONE;
@@ -223,7 +267,7 @@ final class YtMusicTone {
     static void reset() {
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         handler().post(() -> {
-            try { let("검사"); known = VinylTone.NONE; globalRefused = false; listening = false; how = VinylTone.OFF; mode = VinylTone.OFF; chosen = false; askedAt = 0; }
+            try { let("검사"); handler().removeCallbacks(EXPIRE); known = VinylTone.NONE; globalRefused = false; listening = false; listenFailedAt = -60_000; how = VinylTone.OFF; mode = VinylTone.OFF; chosen = false; askedAt = 0; DP_REFUSED.clear(); synchronized (YtMusicTone.class) { lastN = 0; } }
             finally { done.countDown(); }
         });
         try { done.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }

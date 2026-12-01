@@ -1205,7 +1205,7 @@
   addEventListener('pagehide', () => {
     if (host && toldOn) try { fetch(q('/__gyeot/lp/state?playing=0&hidden=1'), { keepalive: true, cache: 'no-store' }); } catch (e) {}
     // (the page going away: nothing of it keeps colouring YouTube Music)
-    if (host && source === 'ytm') try { fetch(q('/__gyeot/ytm/fx?fx=off&src=ytm'), { keepalive: true, cache: 'no-store' }); } catch (e) {}
+    if (host && source === 'ytm') try { fetch(q('/__gyeot/ytm/fx?fx=off&src=ytm&n=' + yN()), { keepalive: true, cache: 'no-store' }); } catch (e) {}
   });
   /** The media notification's buttons (and the audio focus): play, pause, stop (the arm to its rest, the motor off). */
   // (after the arm's move under way, so a call's pause is not lost to it)
@@ -1270,6 +1270,13 @@
   let yHere = null, yResumeT = 0, ySaidN = -1, yToneSaid = '', yOpenLib = false;
   let ySent = '', ySentAt = 0, yPollT = 0, yAsk = 0, yGot = 0, yQuiet = false, yFollowing = false, yLevels = [], yVolLast = null, yVolSentAt = 0, yVolT = 0, yOwn = 0, yDrawn = '';
   const yNoted = {};
+  /**
+   * Each ask that says the effect (/ytm/state, /ytm/fx) carries a rising number from the clock (higher after a reload too): the
+   * web view hands them to the app on a pool of threads in no order, and a state ask sent while 유튜브 뮤직 was the source, taken
+   * after the /ytm/fx that chose 레코드, put the tone back on YouTube Music (YtMusicTone drops one below the last taken).
+   */
+  let yNum = 0;
+  const yN = () => (yNum = Math.max(yNum + 1, Date.now()));
   /** Where YouTube Music is in its track now (seconds): its last word moved on at its speed, never past the record's end. */
   function ypos() {
     if (yst.pos < 0) return 0;
@@ -1359,27 +1366,45 @@
     // record would bounce back to what YouTube Music did a moment before)
     const n = ++yAsk;
     let j = null;
-    try { j = await (await fetch(q('/__gyeot/ytm/state?lv=' + lv + '&fx=' + fxWord() + '&bass=' + bassNow().toFixed(3)), { cache: 'no-store' })).json(); } catch (e) { j = null; }
-    if (j && n > yGot) { yGot = n; yapply(j); }
+    try { j = await (await fetch(q('/__gyeot/ytm/state?lv=' + lv + '&fx=' + fxWord() + '&bass=' + bassNow().toFixed(3) + '&n=' + yN()), { cache: 'no-store' })).json(); } catch (e) { j = null; }
+    if (j && n > yGot) { yGot = n; yapply(j); if (yBehind && n >= yBehindFrom) ycaughtUp(); }
     if (n !== yAsk) return;   // (a later ask schedules the next one)
     if (source === 'ytm' && !document.hidden) { clearTimeout(yPollT); yPollT = setTimeout(ypoll, lv ? 250 : seen ? 1000 : 4000); }
   }
   // Hidden (another app, the screen off) the page is not asked about YouTube Music and so cannot follow it: its own sound (shut
   // by the gate anyway) is suspended until it is seen again, and the first answer then puts the record where YouTube Music is.
-  let ySlept = null;
+  // Seen again, the page is behind YouTube Music until its first answer is in: the texture stays shut until then and for the
+  // catch-up the page plays (a pause that happened while it was away lowers no needle and clunks no key into the speaker, and
+  // the surface does not run over a song that already stopped).
+  let ySlept = null, yBehind = false, yBehindFrom = 0, yBehindT = 0;
   document.addEventListener('visibilitychange', () => {
     const c = L.actx;
     if (document.hidden) {
       if (source === 'ytm' && c && c.state === 'running') { ySlept = c; c.suspend().catch(() => {}); }
       return;
     }
+    if (source === 'ytm') { yBehind = true; yBehindFrom = yAsk + 1; clearTimeout(yBehindT); texSet(); }
     if (ySlept) { const was = ySlept; ySlept = null; if (was === L.actx && was.state === 'suspended') was.resume().catch(() => {}); }
     if (source === 'ytm') ypoll();
   });
+  /** The first answer since the page was seen again is in: the texture opens once the record has followed (playing or not). */
+  function ycaughtUp() {
+    clearTimeout(yBehindT);
+    const t0 = performance.now();
+    const look = () => {
+      if (!yBehind) return;
+      const settled = !L.busy && !yFollowing && !!L.playing === !!yst.playing;
+      if (settled || performance.now() - t0 > 6000) { yBehindT = setTimeout(() => { yBehind = false; texSet(); }, settled ? 900 : 0); return; }
+      yBehindT = setTimeout(look, 150);
+    };
+    look();
+  }
   /** A word said once (a knob or a meter that cannot reach YouTube Music's sound). */
   function yNote(kind) {
     // BASS: on YouTube Music's own sound while the app's tone is on it (sent with the next ask, now); said only when it cannot be
-    if (kind === 'bass') { const h = (yst.tone || {}).how; if (fxOn && (h === 'session' || h === 'global')) { clearTimeout(yPollT); yPollT = setTimeout(ypoll, 150); return; } }
+    // (said refused only when the app says the phone refused or another app holds it: waiting for it to play, or before the
+    // first answer, nothing is refused and the knob's value goes with the next ask)
+    if (kind === 'bass') { const h = (yst.tone || {}).how; if (fxOn && h !== 'refused' && h !== 'lost') { clearTimeout(yPollT); yPollT = setTimeout(ypoll, 150); return; } }
     const W = { bass: fxOn ? 'BASS가 유튜브 뮤직 소리에 닿지 않아요 · 폰이 음색을 허락하지 않아요' : 'BASS는 효과를 켜면 유튜브 뮤직 소리에 닿아요', vu: 'VU: 유튜브 뮤직 소리 크기를 읽지 못해 재생 중인지만 보여요' };
     if (!W[kind] || (yNoted[kind] && Date.now() - yNoted[kind] < 20000)) return;
     yNoted[kind] = Date.now(); say(W[kind], 3600);
@@ -1425,13 +1450,15 @@
     return texIn;
   }
   /** tex's level now: open only with 유튜브 뮤직 and 효과 on, at YouTube Music's level against the records'. */
-  const texWant = () => source === 'ytm' && fxOn && ytmOn() ? Math.pow(10, ((+((yst.tone || {}).ml) || -18) - M_IN) / 20) : 0;
+  const texWant = () => source === 'ytm' && fxOn && ytmOn() && !yBehind ? Math.pow(10, ((+((yst.tone || {}).ml) || -18) - M_IN) / 20) : 0;
   function texSet() {
     if (!texNode()) return;
     const v = texWant();
     if (Math.abs(v - texAt) < 0.01 && !(v === 0 && texAt !== 0)) return;
     texAt = v; const t = L.actx.currentTime;
-    tex.gain.cancelScheduledValues(t); tex.gain.setTargetAtTime(v, t, v ? 0.6 : 0.03);
+    tex.gain.cancelScheduledValues(t);
+    if (!v && yBehind) tex.gain.setValueAtTime(0, t);   // (behind: shut at once, not faded, before the context runs again)
+    else tex.gain.setTargetAtTime(v, t, v ? 0.6 : 0.03);
   }
   // (the surface as on the dustiest of the page's records, 1.15: it has to be heard over a whole song mastered loud, never over the song)
   const YT_CRACKLE = 1.15;
@@ -1451,7 +1478,7 @@
   /** The effect said at once (레코드 chosen, 효과 turned, the page going): the app lets the tone go or sets it without waiting. */
   function yfx(keep) {
     if (!host) return;
-    const p = new URLSearchParams({ fx: fxWord(), bass: bassNow().toFixed(3), src: source });
+    const p = new URLSearchParams({ fx: fxWord(), bass: bassNow().toFixed(3), src: source, n: yN() });
     try { fetch(q('/__gyeot/ytm/fx?' + p.toString()), { cache: 'no-store', keepalive: !!keep }).catch(() => {}); } catch (e) {}
   }
   function gateSet() {
@@ -1501,13 +1528,13 @@
   const srcEl = document.createElement('span'); srcEl.className = 'gy-src'; srcEl.setAttribute('role', 'radiogroup'); srcEl.setAttribute('aria-label', '음악');
   srcEl.innerHTML = '<button type="button" role="radio" data-src="page">레코드</button><button type="button" role="radio" data-src="ytm">유튜브 뮤직</button>';
   srcEl.addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) setSource(b.dataset.src, true); });
-  const fxEl = document.createElement('button'); fxEl.type = 'button'; fxEl.className = 'gy-fx';
+  const fxEl = document.createElement('button'); fxEl.type = 'button'; fxEl.className = 'gy-fx'; fxEl.hidden = true;   // (until the app answers: none outside it)
   fxEl.textContent = '효과'; fxEl.setAttribute('aria-label', '턴테이블·카세트 효과 (유튜브 뮤직 소리에)');
   fxEl.addEventListener('click', () => setFx(!fxOn));
   ctlsEl.insertBefore(srcEl, tabsEl); ctlsEl.insertBefore(fxEl, tabsEl);
   function drawSrc() {
     for (const b of srcEl.children) { const on = b.dataset.src === source; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
-    fxEl.setAttribute('aria-pressed', String(fxOn)); fxEl.hidden = source !== 'ytm';
+    fxEl.setAttribute('aria-pressed', String(fxOn)); fxEl.hidden = !host || source !== 'ytm';
   }
   /** Once the app has answered (the page is in the app): the pill, and YouTube Music if it was the source last time. */
   function ysetup() { if (!host) return; root.classList.add('gy-hassrc'); drawSrc(); layout(); root.classList.toggle('gy-ytm', source === 'ytm'); if (source === 'ytm') ypoll(); }
@@ -1569,11 +1596,11 @@
     Choosing 유튜브 뮤직 with nothing playing opens the sheet on 보관함. The line and its one tap (알림 접근, the Play Store) stay.
   */
   const YVIEWS = [['queue', '대기열'], ['library', '보관함'], ['find', '찾기']];
-  let yview = 'queue', yWant = '', yLib = null, yLibIn = '', yLibT = 0, yLibTries = 0, yFound = null, yFindQ = '', yFinding = false, yGoing = null;
+  let yview = 'queue', yWant = '', yLib = null, yLibIn = '', yLibT = 0, yLibTries = 0, yLibAsking = null, yFound = null, yFindQ = '', yFinding = false, yGoing = null;
   function drawYt(scroll) {
     chipsEl.innerHTML = '';
     headEl.querySelectorAll('.gy-sound,.gy-ytgo,.gy-yview').forEach(b => b.remove());
-    const v = !yst.session && yview === 'queue' ? 'library' : yview;
+    const v = yview;
     aboutEl.textContent = v === 'queue' ? 'YouTube Music' + (yst.qtitle ? ' · ' + yst.qtitle : '') + (yst.shared ? ' · ' + yst.queue.length + '곡' : '')
       : v === 'library' ? 'YouTube Music · 내 보관함' : 'YouTube Music · 곡 찾기';
     const sw = document.createElement('span'); sw.className = 'gy-sound gy-yview'; sw.setAttribute('role', 'tablist'); sw.setAttribute('aria-label', '유튜브 뮤직 목록');
@@ -1589,7 +1616,9 @@
     const row = (attrs, num, title, sub, cur) => '<li><button type="button" class="gy-row" ' + attrs + ' aria-current="' + !!cur + '"><span class="gy-num">' + num + '</span><span class="gy-ttl"><b>' + esc(title) + '</b>'
       + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span class="gy-dur"></span></button></li>';
     if (v === 'queue') {
-      const rows = yst.shared ? yst.queue : [{ id: -1, title: YT.tracks[0].title, artist: YT.tracks[0].artist }];
+      // (no session: nothing to show but why, and where to pick something)
+      const rows = !yst.session ? [] : yst.shared ? yst.queue : [{ id: -1, title: YT.tracks[0].title, artist: YT.tracks[0].artist }];
+      if (!yst.session) html += '<li class="gy-empty">유튜브 뮤직이 지금 아무것도 틀지 않아요 · 보관함이나 찾기에서 골라 주세요</li>';
       const n = Math.min(rows.length, shown);
       for (let k = 0; k < n; k++) {
         const it = rows[k], cur = yst.shared ? k === yst.at : true, going = yGoing && yGoing.id === +it.id && !cur;
@@ -1612,15 +1641,19 @@
     const key = v + '|' + html + '|' + shown;
     if (key !== yDrawn || scroll) { yDrawn = key; listEl.innerHTML = html; }
     if (scroll) { const cur = listEl.querySelector('[aria-current="true"]'); listEl.scrollTop = cur ? Math.max(0, cur.parentNode.offsetTop - listEl.offsetTop - listEl.clientHeight / 2 + 20) : 0; }
-    if (v === 'library' && !yLib && !yLibT) loadLib();
+    if (v === 'library' && !yLib && !yLibT && yLibAsking !== yLibIn) loadLib();
   }
   function setYView(k, scroll) { if (!YVIEWS.some(x => x[0] === k)) return; yview = k; note(''); shown = 40; yDrawn = ''; if (k === 'library') { yLib = null; yLibTries = 0; } drawSheet(scroll !== false); }
   /** The sheet open on 보관함 (YouTube Music chosen with nothing playing, ▶ with nothing to resume). */
   function openYLibrary() { yWant = 'library'; if (sheet.hidden) openSheet(ytIdx()); else { yview = 'library'; yWant = ''; yLibIn = ''; yLib = null; yLibTries = 0; drawSheet(true); } }
   async function loadLib() {
     clearTimeout(yLibT); yLibT = 0;
+    // (one ask a folder at a time; an answer for a folder no longer open, as the root's arriving after a folder was opened, is dropped)
+    const folder = yLibIn; yLibAsking = folder;
     let j = null;
-    try { j = await (await fetch(q('/__gyeot/ytm/menu?in=' + encodeURIComponent(yLibIn)), { cache: 'no-store' })).json(); } catch (e) { j = null; }
+    try { j = await (await fetch(q('/__gyeot/ytm/menu?in=' + encodeURIComponent(folder)), { cache: 'no-store' })).json(); } catch (e) { j = null; }
+    if (yLibAsking === folder) yLibAsking = null;
+    if (folder !== yLibIn) { if (!sheet.hidden && source === 'ytm') drawSheet(false); return; }
     if (sheet.hidden || source !== 'ytm') return;
     yLib = j && !j.locked ? j : { browse: 'none', items: [], links: null, line: '' };
     if (yLib.browse === 'trying' && yLibTries++ < 8) yLibT = setTimeout(loadLib, 900);
@@ -1642,8 +1675,11 @@
     yGoing = { id, at: Date.now() }; drawSheet(false);
     say('\'' + clip((yst.queue[at] || {}).title || '고른 곡', 20) + '\'(으)로 넘기는 중…', 2400);
     ysend('queue', { id });
+    // (marked until the session plays it, or the app says no way did (its line, saidN), or 30 s: the app tries skipToQueueItem,
+    // a song at a time, its media id and a search, the last two loading from the network for up to 5 s each)
+    yGoing.said = ySaidN;
     const done = () => { if (!yGoing || yGoing.id !== id) return; if (yst.queue[yst.at] && +yst.queue[yst.at].id === id) { yGoing = null; drawSheet(false); return; }
-      if (Date.now() - yGoing.at > 12000) { yGoing = null; drawSheet(false); return; } setTimeout(done, 400); };
+      if (Date.now() - yGoing.at > 30000 || (ySaidN !== yGoing.said && yGoing.said >= 0)) { yGoing = null; drawSheet(false); return; } setTimeout(done, 400); };
     setTimeout(done, 400);
   }
   headEl.addEventListener('click', e => { const b = e.target.closest('[data-yv]'); if (b) { e.stopPropagation(); setYView(b.dataset.yv); } });
