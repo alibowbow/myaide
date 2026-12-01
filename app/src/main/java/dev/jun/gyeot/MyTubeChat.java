@@ -248,7 +248,7 @@ final class MyTubeChat {
         if (!MyTube.wantsFeedChange(text)) return plan;
         MyTube.Feed feed = MyTube.feedMentioned(book.feeds(), text); if (feed == null) return plan;
         try {
-            JSONObject fix = MyTube.feedFix(feed, MyTubeClient.askMyTube(store, MyTube.FEED_FIX, MyTube.feedFixInput(feed, text), cancel));
+            JSONObject fix = MyTube.feedFix(feed, MyTubeClient.askMyTube(store, MyTube.FEED_FIX, MyTube.feedFixInput(feed, text), cancel), text);
             if (fix == null) return plan;
             String line = fix.optString("_reply"); fix.remove("_reply");
             java.util.List<JSONObject> actions = new java.util.ArrayList<>(plan.actions()); actions.add(0, fix);

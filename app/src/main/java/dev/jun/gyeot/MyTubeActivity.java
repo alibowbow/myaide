@@ -1174,7 +1174,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
                 try {
                     MyTube.Feed saved = book.save(made); searched = null; feedId = saved.id(); render();
                     playWhenReady = a.optBoolean("play"); refresh(); organizeSoon();
-                    done.accept("새 피드 ‘" + saved.name() + "’를 만들고 고르는 중이에요");
+                    done.accept("새 피드 ‘" + saved.name() + "’" + saved.periodNote() + "를 만들고 고르는 중이에요");
                 } catch (Exception e) { done.accept("피드를 만들지 못했어요 · " + e.getMessage()); }
             }
             case "feed_edit" -> {
@@ -1185,7 +1185,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
                 if (changed.equals(f)) { done.accept("‘" + f.name() + "’에서 바꿀 내용이 없었어요"); return; }
                 try {
                     MyTube.Feed saved = book.save(changed); searched = null; feedId = saved.id();
-                    boolean gathers = !changed.about().equals(f.about()) || !changed.channel().equals(f.channel()) || changed.days() != f.days();
+                    boolean gathers = !changed.about().equals(f.about()) || !changed.channel().equals(f.channel()) || changed.window() != f.window();
                     if (gathers) book.stale(saved.id());
                     render(); if (gathers) refresh();
                     StringBuilder note = new StringBuilder("‘" + saved.name() + "’ 피드를 고쳤어요");

@@ -108,6 +108,9 @@ final class MyTubeFeedDaysRegression {
             same(7, again.feed(videos.id()).days(), "영상 추천 keeps 7일");
             same(30, again.feed(music.id()).days(), "음악 keeps 30일");
             same(7, MyTube.Feed.of(videos.json()).window(), "and its period from its JSON");
+            // 피드 정리 reorders and renames: the period stays.
+            again.arrange(List.of(music.id(), videos.id()), java.util.Map.of(videos.id(), "AI 에이전트 시연"));
+            same(7, new MyTubeBook(dir).feed(videos.id()).days(), "피드 정리's rename keeps 7일");
         } finally { delete(dir); }
     }
 
@@ -121,8 +124,33 @@ final class MyTubeFeedDaysRegression {
         same(3, MyTube.feedEdited(videos, new JSONObject().put("days", 3)).days(), "영상 추천 changed to 3일");
         same(0, MyTube.feedEdited(feed(MyTube.Kind.VIDEOS, 7), new JSONObject().put("days", 0)).days(), "and back to any time");
         same(7, MyTube.feedEdited(feed(MyTube.Kind.VIDEOS, 7), new JSONObject().put("about", "다른 것")).days(), "kept when not named");
-        same(1, MyTube.feedEdited(feed(MyTube.Kind.NEWS, 3), new JSONObject().put("days", 0)).days(), "최신 소식 a day at least");
-        check(MyTube.AGENT.contains("VIDEOS and MUSIC only when the user asks for recent ones"), "the AI knows 영상 추천 and 음악 take a period");
+        same(3, MyTube.feedEdited(feed(MyTube.Kind.NEWS, 3), new JSONObject().put("days", 0)).days(), "최신 소식 keeps its period on a 0 (not shrunk to 1일)");
+        same(14, MyTube.feedEdited(feed(MyTube.Kind.NEWS, 3), new JSONObject().put("days", 14)).days(), "최신 소식 changed to 14일");
+        same(7, MyTube.feedFrom(new JSONObject().put("name", "AI 뉴스").put("kind", "NEWS").put("days", 0)).days(), "최신 소식 made with 0: 7일, not 1일");
+        same(7, MyTube.feedFrom(new JSONObject().put("name", "AI 뉴스").put("kind", "NEWS")).days(), "최신 소식 made with none: 7일");
+        // The AI copies the example's values: the feed_create example must not hand a 영상 추천 or 음악 feed a period nobody asked for.
+        String create = MyTube.AGENT.substring(MyTube.AGENT.indexOf("{\"do\":\"feed_create\""), MyTube.AGENT.indexOf("makes a feed"));
+        check(create.contains("\"days\":0"), "feed_create's example has no period: " + create);
+        check(MyTube.AGENT.contains("VIDEOS and MUSIC 0 (any time) unless the user asks for recent ones"), "the AI knows 영상 추천 and 음악 take a period");
+        // 피드 정리 sees each feed's period (two feeds alike but for it are told apart) and keeps it: a rename keeps days.
+        check(MyTube.organizeInput(List.of(feed(MyTube.Kind.VIDEOS, 7))).contains("영상 추천 (최근 7일)"), "피드 정리 sees the period");
+        // A wish about how recent a named feed is, left undone by the answer, is done as days (not written into the description).
+        check(MyTube.wantsFeedChange("AI 에이전트 피드는 최근 일주일 영상만 보여 줘"), "a wish about the period");
+        check(MyTube.wantsFeedChange("AI 에이전트 피드 기간 없애 줘"), "a wish to drop the period");
+        check(MyTube.FEED_FIX.contains("give days"), "the one-feed change can set days");
+        check(MyTube.feedFixInput(feed(MyTube.Kind.VIDEOS, 7), "").contains("기간: 최근 7일"), "and is told the period now");
+        check(MyTube.feedFixInput(feed(MyTube.Kind.VIDEOS, 0), "").contains("기간: 제한 없음"), "or that it has none");
+        String week = "피드 최근 일주일 영상만 보여 줘";
+        JSONObject fix = MyTube.feedFix(feed(MyTube.Kind.VIDEOS, 0), "{\"about\":\"\",\"name\":\"\",\"days\":7,\"reply\":\"최근 7일로 바꿨어요\"}", week);
+        check(fix != null && fix.optInt("days") == 7 && !fix.has("about"), "days alone is a change: " + fix);
+        same(7, MyTube.feedEdited(feed(MyTube.Kind.VIDEOS, 0), fix).days(), "and is kept");
+        check(MyTube.feedFix(feed(MyTube.Kind.VIDEOS, 7), "{\"days\":7}", week) == null, "the same period is no change");
+        check(MyTube.feedFix(feed(MyTube.Kind.LIVE, 0), "{\"days\":7}", week) == null, "a live feed takes none");
+        check(MyTube.feedFix(feed(MyTube.Kind.NEWS, 3), "{\"days\":0}", "피드 기간 없애 줘") == null, "최신 소식 keeps one");
+        // A days the user never asked for (copied from an example) is not a change: "주식 뉴스는 빼 줘" changes only what it gathers.
+        JSONObject only = MyTube.feedFix(feed(MyTube.Kind.VIDEOS, 0), "{\"about\":\"AI 에이전트 시연. 주식 뉴스는 제외\",\"days\":7}", "피드에 주식 뉴스는 빼 줘");
+        check(only != null && !only.has("days"), "no period unless asked: " + only);
+        check(!MyTube.FEED_FIX.contains("\"days\":7"), "the one-feed change's example has no days to copy");
     }
 
     private static void delete(File f) { File[] in = f.listFiles(); if (in != null) for (File c : in) delete(c); f.delete(); }
