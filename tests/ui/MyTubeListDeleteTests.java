@@ -176,6 +176,8 @@ public class MyTubeListDeleteTests {
             assertNull("the check's end brings nothing back", book.feed(live.id()));
             assertEquals(List.of("저장", "운동", "요리", "＋ 새 목록", "요약한 영상"), savedRow(a));
             assertNull("its status line gone", PopupMenuTests.find(decor, v -> v instanceof TextView t && v.isShown() && t.getText().toString().contains("코인채널")));
+            // What the check found for it is not written back (검토: "A deleted list's data is written back as orphan files").
+            for (String file : new String[]{"feed-", "taste-", "pins-"}) assertFalse(file + "<its id>.json made again", new java.io.File(book.dir(), file + live.id() + ".json").exists());
             c.pause().stop().destroy();
             ActivityController<MyTubeActivity> back = opened();
             assertEquals(List.of("저장", "운동", "요리", "＋ 새 목록", "요약한 영상"), savedRow(back.get()));
@@ -205,6 +207,156 @@ public class MyTubeListDeleteTests {
     }
 
     /**
+     * 마이튜브's 3 work threads held by long jobs as on the phone, not by its pictures (검토: "the stand-in network never answers"):
+     * three 추천 feeds being chosen afresh, each waiting on YouTube for as long as it takes (a feed's choosing takes seconds to a
+     * minute there), while the list's pictures are refused at once. The list's menu, its question and the delete must not wait for
+     * them: before 4fc9d6e they all went through those threads.
+     */
+    @Test @Config(qualifiers = PHONE) public void deletingWhileFeedsAreChosenOnAPhone() throws Exception {
+        Shelf shelf = shelf(); MyTubeBook book = book(); fill(shelf.gym(), 12, "g");
+        book.save(new MyTube.Feed("", "요리 채널", MyTube.Kind.VIDEOS, "요리 영상", "@cook", 0));
+        try (SlowNetwork net = new SlowNetwork()) {
+            net.holds = head -> head.startsWith("CONNECT www.youtube.com"); // YouTube's pages wait; the pictures are refused at once
+            ActivityController<MyTubeActivity> c = opened(); MyTubeActivity a = c.get(); View decor = a.getWindow().getDecorView();
+            for (String feed : new String[]{"AI 뉴스", "내 음악", "요리 채널"}) assertTrue(feed, chip(decor, feed).performClick());
+            assertTrue("three feeds being chosen, each waiting on YouTube", until(() -> net.youtube.get() >= 3));
+            AlertDialog ask = askToDelete(a, menuOf(a, chip(decor, "운동"), true), null);
+            ask.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle();
+            assertNull("gone at once, while the feeds are still chosen", book.feed(shelf.gym().id()));
+            assertEquals("‘운동’ 목록을 지웠어요", ShadowToast.getTextOfLatestToast());
+            c.pause().stop().destroy();
+        }
+    }
+
+    /** The playing video's 저장 chip (a tap: where the AI picks, or 저장; it reads 저장됨 · 목록 while the last one saved shows). */
+    static Button saveChip(MyTubeActivity a) throws Exception { java.lang.reflect.Field chip = MyTubeActivity.class.getDeclaredField("saveChip"); chip.setAccessible(true); return (Button) chip.get(a); }
+    /** The player as if it played these videos of this list (no page loads in a test). */
+    @SuppressWarnings("unchecked")
+    static MyTubePlayer playing(MyTube.Feed from, List<MyTube.Video> videos, int at) throws Exception {
+        noGecko();
+        MyTubePlayer p = MyTubePlayer.get(org.robolectric.RuntimeEnvironment.getApplication());
+        java.lang.reflect.Field feed = MyTubePlayer.class.getDeclaredField("feed"), queue = MyTubePlayer.class.getDeclaredField("queue"), index = MyTubePlayer.class.getDeclaredField("at");
+        feed.setAccessible(true); queue.setAccessible(true); index.setAccessible(true);
+        feed.set(p, from); List<MyTube.Video> q = (List<MyTube.Video>) queue.get(p); q.clear(); q.addAll(videos); index.setInt(p, at);
+        return p;
+    }
+    /**
+     * With a video in the player the screen shows its page, which starts the browser engine's own thread; its native library is
+     * not there in a test, and that thread's error would end the test run (the app's crash recorder exits). That one is let go;
+     * any other thread's error still goes to the recorder.
+     */
+    static void noGecko() {
+        Thread.UncaughtExceptionHandler was = Thread.getDefaultUncaughtExceptionHandler();
+        if (was instanceof NoGecko) return;
+        Thread.setDefaultUncaughtExceptionHandler(new NoGecko(was));
+    }
+    record NoGecko(Thread.UncaughtExceptionHandler was) implements Thread.UncaughtExceptionHandler {
+        @Override public void uncaughtException(Thread t, Throwable e) {
+            if ("Gecko".equals(t.getName())) { System.out.println("no browser engine in a test: " + e); return; }
+            if (was != null) was.uncaughtException(t, e); else { e.printStackTrace(); }
+        }
+    }
+    /** A player of this test's app: one made in an earlier test keeps that test's book (MyTubePlayer.get is one for the app). */
+    static void freshPlayer() throws Exception {
+        java.lang.reflect.Field one = MyTubePlayer.class.getDeclaredField("instance"); one.setAccessible(true); one.set(null, null);
+    }
+    static MyTube.Video clip(String id, String title) { return new MyTube.Video(id, title, "핏채널", "", "4:00", "", ""); }
+
+    /**
+     * 저장 while the list's pictures load, with no AI connected: saved at once (into 저장), and the AI's "운동에 저장해" at once
+     * too; 저장 tapped and the screen left right after is saved all the same (검토: "The plain 저장 button and the AI's '…에
+     * 저장해' still write the lists on the shared work pool": queued behind the pictures, and leaving dropped it).
+     */
+    @Test @Config(qualifiers = PHONE) public void savingWhileTheNetworkIsSlowOnAPhone() throws Exception {
+        freshPlayer(); Shelf shelf = shelf(); MyTubeBook book = book(); fill(shelf.gym(), 12, "g");
+        try (SlowNetwork net = new SlowNetwork()) {
+            ActivityController<MyTubeActivity> c = opened(); MyTubeActivity a = c.get(); View decor = a.getWindow().getDecorView();
+            assertTrue("운동's pictures are loading", until(() -> net.held.get() >= 3));
+            assertEquals("no AI connected", "", MyTubeClient.myTubeModel(((GyeotApp) a.getApplication()).store()));
+            playing(shelf.gym(), List.of(clip("ppppppppppp", "플랭크 3분")), 0);
+            assertTrue(saveChip(a).performClick()); settle();
+            assertNotNull("saved at once, into 저장", book.savedIn("ppppppppppp"));
+            assertEquals(shelf.kept().id(), book.savedIn("ppppppppppp").id());
+            assertEquals("‘저장’ 목록에 저장했어요 · 다른 목록은 ‘저장됨’을 눌러요", ShadowToast.getTextOfLatestToast());
+            // The AI's (or 음성 대화's) "요리에 저장해": done and said at once.
+            playing(shelf.gym(), List.of(clip("qqqqqqqqqqq", "된장찌개")), 0);
+            assertEquals("‘요리’ 목록에 저장했어요", MyTubeListTests.act(a, new org.json.JSONObject().put("do", "save").put("list", "요리")));
+            assertEquals("된장찌개", book.pinned(shelf.cook().id()).get(0).title());
+            // 저장 tapped, and the screen left at once.
+            playing(shelf.gym(), List.of(clip("rrrrrrrrrrr", "버피 테스트")), 0);
+            assertTrue(saveChip(a).performClick());
+            ShadowLooper.idleMainLooper();
+            c.pause().stop().destroy();
+            assertTrue("saved though the screen closed", until(() -> book.savedIn("rrrrrrrrrrr") != null));
+        } finally { playing(null, List.of(), -1); }
+    }
+
+    /**
+     * 저장 with an AI to choose the list, the screen left before it could ask (its request waiting behind the pictures): the
+     * video goes into 저장 rather than nowhere, and the AI's own 저장 hears so (it was never told before: "아직 하는 중이에요").
+     */
+    @Test @Config(qualifiers = PHONE) public void aSaveTheAiHadNoTimeToPlaceIsKeptOnAPhone() throws Exception {
+        freshPlayer(); Shelf shelf = shelf(); MyTubeBook book = book(); fill(shelf.gym(), 12, "g");
+        GyeotApp app = (GyeotApp) org.robolectric.RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString(SecretStore.NIM, "iv:sealed").commit();
+        try (SlowNetwork net = new SlowNetwork()) {
+            ActivityController<MyTubeActivity> c = opened(); MyTubeActivity a = c.get();
+            assertNotEquals("an AI connected", "", MyTubeClient.myTubeModel(app.store()));
+            assertTrue("운동's pictures are loading", until(() -> net.held.get() >= 3));
+            playing(shelf.gym(), List.of(clip("sssssssssss", "스트레칭 5분")), 0);
+            String[] told = {null};
+            a.act(new org.json.JSONObject().put("do", "save"), s -> told[0] = s);
+            ShadowLooper.idleMainLooper();
+            c.pause().stop().destroy();
+            assertTrue("saved though the AI never chose", until(() -> book.savedIn("sssssssssss") != null));
+            assertEquals(shelf.kept().id(), book.savedIn("sssssssssss").id());
+            assertTrue("the AI's 저장 heard: " + told[0], until(() -> told[0] != null));
+            assertTrue(told[0], told[0].startsWith("‘저장’ 목록에 저장했어요"));
+        } finally { playing(null, List.of(), -1); }
+    }
+
+    /**
+     * The AI chose a list that was deleted while it thought: the video goes into 저장 and says so, not into the deleted list's
+     * files with "저장했어요" (검토: "a save can land in a list that was just deleted").
+     */
+    @Test @Config(qualifiers = PHONE) public void aSaveIntoAListJustDeletedIsKeptOnAPhone() throws Exception {
+        freshPlayer(); Shelf shelf = shelf(); MyTubeBook book = book();
+        ActivityController<MyTubeActivity> c = opened(); MyTubeActivity a = c.get(); View decor = a.getWindow().getDecorView();
+        MyTube.Video video = clip("ttttttttttt", "케틀벨 스윙");
+        AlertDialog ask = askToDelete(a, menuOf(a, chip(decor, "운동"), true), null);
+        ask.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle();
+        assertNull(book.feed(shelf.gym().id()));
+        String[] told = {null};
+        // Where the AI's answer arrives (savePicked: the list it chose, from before the delete).
+        java.lang.reflect.Method picked = MyTubeActivity.class.getDeclaredMethod("savePicked", MyTube.Video.class, MyTube.SavePick.class, java.util.function.Consumer.class);
+        picked.setAccessible(true);
+        picked.invoke(a, video, new MyTube.SavePick(shelf.gym(), null), (java.util.function.Consumer<String>) s -> told[0] = s); settle();
+        assertEquals("‘운동’ 목록이 지워져서 ‘저장’ 목록에 저장했어요", told[0]);
+        assertEquals(shelf.kept().id(), book.savedIn("ttttttttttt").id());
+        for (String file : new String[]{"feed-", "taste-", "pins-"}) assertFalse(file + "<운동>.json", new java.io.File(book.dir(), file + shelf.gym().id() + ".json").exists());
+        c.pause().stop().destroy();
+    }
+
+    /**
+     * The list that plays, deleted: the player goes on with the video, but marking it played or liked brings none of the list's
+     * files back (검토: "MyTubePlayer.load keeps playing from the deleted list … taste-<id>.json with played ids and liked titles").
+     */
+    @Test @Config(qualifiers = PHONE) public void deletingTheListThatPlaysOnAPhone() throws Exception {
+        freshPlayer(); Shelf shelf = shelf(); MyTubeBook book = book();
+        ActivityController<MyTubeActivity> c = opened(); MyTubeActivity a = c.get(); View decor = a.getWindow().getDecorView();
+        try {
+            MyTubePlayer player = playing(shelf.gym(), book.pinned(shelf.gym().id()), 0);
+            AlertDialog ask = askToDelete(a, menuOf(a, chip(decor, "운동"), true), null);
+            ask.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle();
+            assertNull(book.feed(shelf.gym().id()));
+            player.like(); settle();
+            // (A next video marks itself played the same way, book.playedNow: tools/MyTubeListsRegression; no page loads in a test.)
+            for (String file : new String[]{"feed-", "taste-", "pins-"}) assertFalse(file + "<운동>.json made again", new java.io.File(book.dir(), file + shelf.gym().id() + ".json").exists());
+            assertNull("still gone", book.feed(shelf.gym().id()));
+        } finally { playing(null, List.of(), -1); c.pause().stop().destroy(); }
+    }
+
+    /**
      * The phone's network while 마이튜브 opens: every request (a list's pictures, YouTube's pages) takes its time; here each is
      * held until letGo (or the end), then refused (502); held counts them, youtube YouTube's pages.
      */
@@ -215,6 +367,8 @@ public class MyTubeListDeleteTests {
         final java.net.ProxySelector before = java.net.ProxySelector.getDefault();
         /** Off: each request is refused at once (and not counted). */
         volatile boolean hold = true;
+        /** Which requests are held (their first line, "CONNECT host:443 …"); the others are refused at once. All by default. */
+        volatile java.util.function.Predicate<String> holds = head -> true;
         SlowNetwork() throws Exception {
             // A host remembered as unknown by an earlier test would skip the proxy (DirectHttps).
             java.lang.reflect.Field direct = dev.jun.gyeot.core.DirectHttps.class.getDeclaredField("DIRECT"); direct.setAccessible(true);
@@ -235,7 +389,7 @@ public class MyTubeListDeleteTests {
             try (s) {
                 java.io.InputStream in = s.getInputStream(); StringBuilder head = new StringBuilder(); int c;
                 while ((c = in.read()) >= 0) { head.append((char) c); if (head.toString().endsWith("\r\n\r\n")) break; }
-                if (hold) {
+                if (hold && holds.test(head.toString())) {
                     held.incrementAndGet(); if (head.toString().startsWith("CONNECT www.youtube.com")) youtube.incrementAndGet();
                     go.await(30, java.util.concurrent.TimeUnit.SECONDS);
                 }

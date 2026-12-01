@@ -20,6 +20,13 @@ public final class MyTubeBook {
     /** How many likes, skips and plays a feed remembers. */
     static final int LIKED = 60, SKIPPED = 80, PLAYED = 300;
     private final File dir;
+    /**
+     * Feeds deleted while this book is open (one for the app: MyTubeClient.book): what still writes for one afterwards (a
+     * 라이브만 보기 check that ends after the delete, the player still on its videos marking one played or liked, a 저장 the AI
+     * chose it for before it went) makes none of its files again; a 저장 into one is refused (keep). They came back as files
+     * no list showed, holding the history 준 had deleted.
+     */
+    private final java.util.Set<String> removed = new java.util.HashSet<>();
     public MyTubeBook(File dir) { this.dir = dir; }
     public File dir() { return dir; }
 
@@ -37,9 +44,10 @@ public final class MyTubeBook {
         if (feed.id() == null || feed.id().isEmpty()) {
             // Never another feed's id (one made in the same millisecond, after one was deleted, had the same count).
             String id; int n = all.size();
-            do { id = "f" + Long.toString(System.currentTimeMillis(), 36) + Integer.toString(n++, 36); } while (taken(all, id));
+            do { id = "f" + Long.toString(System.currentTimeMillis(), 36) + Integer.toString(n++, 36); } while (taken(all, id) || removed.contains(id));
             saved = feed.with(id);
         }
+        removed.remove(saved.id()); // saved again by its id: its files are its own again
         boolean replaced = false;
         for (int i = 0; i < all.size(); i++) if (all.get(i).id().equals(saved.id())) { all.set(i, saved); replaced = true; }
         if (!replaced) all.add(saved);
@@ -49,6 +57,7 @@ public final class MyTubeBook {
     private static boolean taken(List<MyTube.Feed> all, String id) { for (MyTube.Feed f : all) if (f.id().equals(id)) return true; return false; }
     public synchronized void remove(String id) throws IOException {
         List<MyTube.Feed> all = feeds(); all.removeIf(f -> f.id().equals(id)); writeFeeds(all);
+        removed.add(id);
         new File(dir, "feed-" + id + ".json").delete(); new File(dir, "taste-" + id + ".json").delete(); new File(dir, "pins-" + id + ".json").delete();
     }
     /**
@@ -263,6 +272,7 @@ public final class MyTubeBook {
      * list shows only broadcasts on air, so a video that is not one is kept without joining what it shows (목록 편집 lists it).
      */
     public synchronized void keep(String feed, MyTube.Video video) throws IOException {
+        if (removed.contains(feed)) throw new IOException("그 목록은 지워졌어요.");
         if (video.live() || !liveWatch(feed)) {
             List<MyTube.Video> list = videos(feed); list.removeIf(v -> v.id().equals(video.id())); list.add(0, video);
             videos(feed, list, refreshedAt(feed));
@@ -359,12 +369,18 @@ public final class MyTubeBook {
         for (int i = 0; a != null && i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && !o.optString("id").isEmpty()) out.add(MyTube.Video.of(o)); }
         return out;
     }
+    /** The feed a file belongs to (feed-, taste-, pins-<id>.json); "" for the book's own files. */
+    private static String owner(String name) {
+        for (String head : new String[]{"feed-", "taste-", "pins-"}) if (name.startsWith(head) && name.endsWith(".json")) return name.substring(head.length(), name.length() - 5);
+        return "";
+    }
     private JSONObject read(String name) {
         File f = new File(dir, name);
         try { return f.isFile() ? new JSONObject(Files.readString(f.toPath(), StandardCharsets.UTF_8)) : new JSONObject(); }
         catch (Exception unreadable) { return new JSONObject(); }
     }
     private void write(String name, JSONObject value) throws IOException {
+        if (removed.contains(owner(name))) return; // a deleted feed's file is not made again
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("마이튜브 저장 폴더를 만들지 못했어요.");
         File tmp = new File(dir, name + ".tmp");
         Files.writeString(tmp.toPath(), value.toString(), StandardCharsets.UTF_8);

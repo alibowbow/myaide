@@ -71,10 +71,12 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
      * or minutes with the list's pictures (each render asks for them again), a feed being chosen by the AI, a 라이브만 보기 check
      * and an MP3: a chip held showed nothing, 지우기 changed nothing on the screen, and leaving the screen meanwhile dropped the
      * delete (work.shutdownNow), so the list stayed (준: "마이튜브 저장목록 지우는게 안돼"). Robolectric's network answered at once,
-     * so the tests passed (MyTubeListDeleteTests holds the network as the phone does). Closed with shutdown, not shutdownNow:
-     * a change asked for is finished even when the screen closes right after.
+     * so the tests passed (MyTubeListDeleteTests holds the network as the phone does). 저장 writes here too (its AI choice alone
+     * waits on work). Never closed: a change asked for is finished even when the screen closes right after, also one that only
+     * arrives then (a 저장 whose AI choice ends after the screen); its one thread ends by itself when idle.
      */
-    private final ExecutorService edits = Executors.newSingleThreadExecutor(r -> new Thread(r, "mytube-lists"));
+    private final ExecutorService edits = new java.util.concurrent.ThreadPoolExecutor(0, 1, 10, java.util.concurrent.TimeUnit.SECONDS,
+        new java.util.concurrent.LinkedBlockingQueue<>(), r -> new Thread(r, "mytube-lists"));
     private final List<Dialog> dialogs = new ArrayList<>();
     private static final LruCache<String, Bitmap> FRAMES = new LruCache<>(80);
     private Ui ui; private MyTubeBook book; private MyTubePlayer player; private AppStore store;
@@ -273,7 +275,10 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     @Override protected void onDestroy() {
         destroyed = true; Runnable abort = cancel.getAndSet(null); if (abort != null) abort.run();
         for (AtomicReference<Runnable> job : feedJobs.values()) { Runnable stop = job.getAndSet(null); if (stop != null) stop.run(); }
-        for (Dialog d : new ArrayList<>(dialogs)) d.dismiss(); work.shutdownNow(); edits.shutdown(); super.onDestroy();
+        for (Dialog d : new ArrayList<>(dialogs)) d.dismiss();
+        // A 저장 whose AI choice never started is kept all the same, in 저장 (it was dropped, the video in no list).
+        for (Runnable dropped : work.shutdownNow()) if (dropped instanceof SavePick pick) savePicked(pick.video, null, pick.done);
+        super.onDestroy();
     }
     @Override public void onBackPressed() { if (navigation != null && navigation.close()) return; if (askPanel != null && askPanel.isOpen()) { askPanel.close(); return; } if ("full".equals(viewMode)) { setView(lastView); return; } if (!HtmlWallpaper.backHome(this)) super.onBackPressed(); }
     /** 보기 바꾸기: 가로 꽉 · 나란히 are remembered; 전체화면 lasts until it is left (✕ on the video, or back). */
@@ -1045,30 +1050,54 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         MyTube.Video v = player.current(); if (v == null) { if (done != null) done.accept("재생 중인 영상이 없어요"); return; }
         boolean named = listNamed != null && !listNamed.isBlank();
         status(named ? "‘" + listNamed.strip() + "’에 저장하는 중" : "어느 목록에 넣을지 고르는 중");
-        work.execute(() -> {
-            String said; MyTube.Feed target = null;
-            try {
-                List<MyTube.Feed> lists = book.lists();
-                if (named) target = book.listToSave(listNamed);
-                else try {
-                    MyTube.SavePick pick = MyTube.savePick(MyTubeClient.askMyTube(store, MyTube.SAVE, MyTube.saveListInput(lists, book::pinned, v), cancel), lists);
-                    if (pick != null && pick.feed() != null) target = pick.feed();
-                    // A new name: the list there by that name (spaces aside), else a new one at the end of the row (not 준's).
-                    else if (pick != null && pick.made() != null) target = book.makeList(pick.made().name(), false);
-                } catch (java.util.concurrent.CancellationException stop) { throw stop; } catch (Exception noAi) { /* the list 저장 */ }
-                if (target == null) target = book.makeList(MyTube.SAVED_FEED_NAME, false);
-                keepInto(target, v.because("직접 저장"));
-                said = "‘" + target.name() + "’ 목록에 저장했어요" + (hiddenIn(target, v) ? SHOWN_IN_EDIT : "")
-                    + (done == null ? " · 다른 목록은 ‘저장됨’을 눌러요" : "");
-            } catch (Exception e) { said = "저장하지 못했어요" + (e.getMessage() == null ? "." : " · " + e.getMessage()); target = null; }
-            String told = said; MyTube.Feed into = target;
-            main.post(() -> {
-                if (destroyed) return;
-                status("");
-                if (into != null) { savedFor = v.id(); savedWhere = into; }
-                if (done != null) done.accept(told); else toast(told);
-                render(); showPlayer();
-            });
+        // On the lists' line, never behind the network (검토: it waited on work behind the pictures, and leaving dropped it);
+        // only the AI's choice waits on work, and its answer comes back here.
+        edits.execute(() -> {
+            if (named) { keepSaved(v, null, () -> book.listToSave(listNamed), done); return; }
+            if (MyTubeClient.myTubeModel(store).isEmpty()) { keepSaved(v, null, null, done); return; } // no AI: 저장
+            List<MyTube.Feed> lists = book.lists();
+            SavePick ask = new SavePick(v, lists, MyTube.saveListInput(lists, book::pinned, v), done);
+            try { work.execute(ask); } catch (java.util.concurrent.RejectedExecutionException closed) { keepSaved(v, null, null, done); }
+        });
+    }
+    /** 마이튜브 AI choosing the list for a 저장 (network, on work); whatever comes of it goes to savePicked. */
+    private final class SavePick implements Runnable {
+        final MyTube.Video video; final List<MyTube.Feed> lists; final String asked; final java.util.function.Consumer<String> done;
+        SavePick(MyTube.Video video, List<MyTube.Feed> lists, String asked, java.util.function.Consumer<String> done) { this.video = video; this.lists = lists; this.asked = asked; this.done = done; }
+        @Override public void run() {
+            MyTube.SavePick pick = null;
+            try { pick = MyTube.savePick(MyTubeClient.askMyTube(store, MyTube.SAVE, asked, cancel), lists); } catch (Exception noChoice) { /* 저장 */ }
+            savePicked(video, pick, done);
+        }
+    }
+    /** The AI's choice for a 저장 (null: none, or the screen closed first), kept on the lists' line. */
+    void savePicked(MyTube.Video v, MyTube.SavePick pick, java.util.function.Consumer<String> done) { edits.execute(() -> keepSaved(v, pick, null, done)); }
+    /**
+     * A 저장 kept (on edits): into the list named, else the one the AI chose as it is now (deleted while it chose: 저장, and said),
+     * else a new list it named (not 준's), else 저장. done (the AI's) hears it even when the screen has closed meanwhile.
+     */
+    private void keepSaved(MyTube.Video v, MyTube.SavePick pick, Change<MyTube.Feed> named, java.util.function.Consumer<String> done) {
+        String said; MyTube.Feed target = null;
+        try {
+            String gone = null;
+            if (named != null) target = named.run();
+            else if (pick != null && pick.feed() != null) { target = book.feed(pick.feed().id()); if (target == null) gone = pick.feed().name(); }
+            // A new name: the list there by that name (spaces aside), else a new one at the end of the row (not 준's).
+            else if (pick != null && pick.made() != null) target = book.makeList(pick.made().name(), false);
+            if (target == null) target = book.makeList(MyTube.SAVED_FEED_NAME, false);
+            book.keep(target.id(), v.because("직접 저장"));
+            said = (gone == null ? "" : "‘" + gone + "’ 목록이 지워져서 ") + "‘" + target.name() + "’ 목록에 저장했어요" + (hiddenIn(target, v) ? SHOWN_IN_EDIT : "")
+                + (done == null ? " · 다른 목록은 ‘저장됨’을 눌러요" : "");
+        } catch (Exception e) { said = "저장하지 못했어요" + (e.getMessage() == null ? "." : " · " + e.getMessage()); target = null; }
+        String told = said; MyTube.Feed into = target;
+        main.post(() -> {
+            if (done != null) done.accept(told);
+            if (destroyed) return;
+            status("");
+            if (into != null) { savedFor = v.id(); savedWhere = into; }
+            if (done == null) toast(told);
+            render(); showPlayer();
+            if (into != null && v.live()) keepChannelOf(into, v);
         });
     }
     /** The app's own words for a failure; a network error's ("Connection refused", a timeout) becomes a Korean one. */
@@ -1836,11 +1865,6 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     private boolean hiddenIn(MyTube.Feed list, MyTube.Video v) { return !v.live() && book.liveWatch(list.id()); }
     private static final String SHOWN_IN_EDIT = " · 라이브만 보기 목록이라 ‘영상·채널 정리’에서 보여요";
     private static final String LIVE_MARK = " · 라이브만";
-    /** A video kept in a list; a broadcast's channel too, so the list can show that channel's broadcasts (라이브만 보기). Blocking. */
-    private void keepInto(MyTube.Feed target, MyTube.Video v) throws Exception {
-        book.keep(target.id(), v);
-        if (v.live()) { MyTube.Channel from = MyTubeClient.channelOf(v.id(), cancel); if (from != null) book.addSource(target.id(), from); }
-    }
 
     /** A channel into a 저장 목록 (its broadcasts show there with 라이브만 보기): ✓ where it is (a tap takes it out), or a new list. */
     void saveChannel(MyTube.Channel c, View anchor) {
