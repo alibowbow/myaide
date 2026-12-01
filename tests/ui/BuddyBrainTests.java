@@ -928,23 +928,17 @@ public class BuddyBrainTests {
         assertFalse(wide.contains("\"aspect\": \"portrait\""));
         assertTrue(dev.jun.gyeot.core.VideoChat.pictures(1, "16:9", "full").contains("\"aspect\": \"16:9\""));
         assertTrue(dev.jun.gyeot.core.VideoChat.pictures(1, "square", "brief").contains("a grid or a centered layout"));
-        // Colors are never limited, the layout follows the content, and the way to draw turns (준: "색상이나 스타일이 비슷하게 나오는 경향",
-        // "내가 직접 요청해도 비슷한 느낌", "색상을 제한하지 말아줘").
+        // The look is a whole art direction (palette included) bound to the picture, the layout follows the content, and 자동 turns
+        // through directions (준: "자꾸 이런 알록달록한 스타일로만 그려줘"; tools/VideoStyleRegression checks each one).
         for (String d : new String[]{"brief", "normal", "full"}) {
-            String any = dev.jun.gyeot.core.VideoChat.pictures(1, "portrait", d, "a risograph print");
-            assertFalse("no fixed colors: " + d, any.contains("three or four colors") || any.contains("white paper"));
-            assertTrue(any.contains("no fixed palette") && any.contains("not always a title over a row of equal boxes") && any.contains("This time draw it as a risograph print"));
+            String any = dev.jun.gyeot.core.VideoChat.pictures(1, "portrait", d, dev.jun.gyeot.core.VideoChat.direction("ink"));
+            assertFalse("no push for colors: " + d, any.contains("never a limit on colors") || any.contains("as many and as bold"));
+            assertTrue(any.contains("not always a title over a row of equal boxes") && any.contains("Art direction for this picture, binding") && any.contains("black and grays only"));
         }
-        assertFalse("no look, no line", normal.contains("This time draw it as"));
-        java.util.Set<String> comics = new java.util.HashSet<>(), notes = new java.util.HashSet<>(), free = new java.util.HashSet<>();
-        for (int t = 0; t < 8; t++) {
-            comics.add(dev.jun.gyeot.core.VideoChat.look("영상 내용을 4컷 만화로 그려줘", t));
-            notes.add(dev.jun.gyeot.core.VideoChat.look("대본을 요약해서 그래픽 레코딩 스타일로 그려줘", t));
-            free.add(dev.jun.gyeot.core.VideoChat.look("비트코인 형님 한번만 살려주세요 느낌으로 그려줘", t));
-        }
-        assertTrue("each turn another way: " + comics + notes + free, comics.size() == 8 && notes.size() == 8 && free.size() == 8);
-        assertTrue(comics.contains("a Korean webtoon") && notes.contains("chalk notes on a blackboard") && !free.contains("chalk notes on a blackboard"));
-        assertEquals("in turn, then again", dev.jun.gyeot.core.VideoChat.look("인포그래픽으로", 0), dev.jun.gyeot.core.VideoChat.look("인포그래픽으로", 9));
+        assertFalse("no direction, no line", normal.contains("Art direction for this picture"));
+        java.util.Set<String> auto = new java.util.HashSet<>(); String last = "";
+        for (int t = 0; t < 8; t++) { last = dev.jun.gyeot.core.VideoChat.style(dev.jun.gyeot.core.VideoChat.AUTO, t, last); auto.add(last); }
+        assertEquals("each turn another direction: " + auto, 8, auto.size());
         assertTrue("an unknown shape is 세로", dev.jun.gyeot.core.VideoChat.pictures(1, "banana", "normal").contains("\"aspect\": \"portrait\""));
         String three = dev.jun.gyeot.core.VideoChat.pictures(3, "landscape", "full");
         assertTrue(three.contains("{\"pictures\": [{\"prompt\": \"...\", \"aspect\": \"landscape\"}, ...]} with exactly 3 items") && three.contains("22 to 32 pieces of text"));

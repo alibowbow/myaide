@@ -222,48 +222,69 @@ final class VideoAskPanel {
     private View plusButton;
     /** How many pictures one request draws (+ → 그림 장수), 1 to 4. */
     private int pictureCount() { return Math.max(1, Math.min(4, store.settings.getInt("mytubePictures", 1))); }
-    /** The shape of the pictures (+ → 그림 비율: 세로, 가로, 정사각, 9:16, 16:9) and how much they say (+ → 그림 분량: 간단, 노멀, 상세). */
+    /** The shape of the pictures (+ → 그림 설정 → 비율) and how much they say (→ 분량: 간단, 노멀, 상세). */
     private String pictureAspect() { return store.settings.getString("mytubeAspect", "portrait"); }
     private String pictureDetail() { return store.settings.getString("mytubeDetail", "normal"); }
+    /** The style the pictures are drawn in (+ → 그림 설정 → 스타일; VideoChat.STYLES): 자동 turns through them. */
+    private String pictureStyle() { return store.settings.getString("mytubeStyle", VideoChat.AUTO); }
     private static String named(String[][] choices, String id) { for (String[] c : choices) if (c[0].equals(id)) return c[1]; return choices[0][1]; }
-    private void choose(String[][] choices, String now, String key, String told) {
-        String[] names = new String[choices.length]; int at = 0;
-        for (int k = 0; k < choices.length; k++) { names[k] = choices[k][1]; if (choices[k][0].equals(now)) at = k; }
-        ui.miniMenu(plusButton, names, at, c -> { store.settings.edit().putString(key, choices[c][0]).apply(); Toast.makeText(activity, String.format(told, choices[c][1]), Toast.LENGTH_SHORT).show(); });
+    private static int index(String[][] choices, String id) { for (int k = 0; k < choices.length; k++) if (choices[k][0].equals(id)) return k; return 0; }
+    /** A shape's name without its ratio ("가로"), for the one line of 그림 설정. */
+    private static String shortShape(String aspect) { return dev.jun.gyeot.core.Drawing.label(aspect).replaceAll("\\s*\\(.*\\)$", ""); }
+    /** + → 그림 설정's one line: what is set now ("그림 설정 · 1장 · 가로 · 상세 · 자동"). */
+    String settingsLine() {
+        return "그림 설정 · " + pictureCount() + "장 · " + shortShape(pictureAspect()) + " · " + named(VideoChat.DETAILS, pictureDetail()) + " · " + VideoChat.styleShort(pictureStyle());
     }
     /** + → 직접 적어서 그리기: the next words sent are drawn; the box says so until then. */
     private boolean drawNext;
     private void drawNext(boolean on) { drawNext = on; input.setHint(on ? "어떤 그림을 그릴까요? 예: 핵심만 인포그래픽으로" : "질문하기…"); }
     /**
-     * +: a small menu right at the button (준: "더 심플하고 컴팩트하게"): the pictures GPT image draws, writing one's own, an HTML
-     * page kept in 페이지 (준: "Html로 시각화해서 페이지로 저장하기도"), and how many pictures one request draws.
+     * +: the app's one small menu card at the button (Ui.Menu; 준: "메뉴를 체계적이고 깔끔하고 컴팩트하게", "하단에 안 보이는 부분도
+     * 있어", "다단으로 뺄꺼는 빼서 메뉴를 정리"): the four ways to draw, then the HTML page, then one 그림 설정 line whose card
+     * (다단) holds 장수, 비율, 분량 and 스타일, each opening its own small card at its row. Before, all eight were one flat
+     * miniMenu list whose last rows were hidden under the input bar.
      */
     private void plus() {
         if (video == null) return;
-        String[][] ways = {{"그래픽 레코딩", "대본을 요약해서 그래픽 레코딩 스타일로 그려줘"}, {"인포그래픽", "핵심 내용과 숫자를 인포그래픽으로 그려줘"}, {"4컷 만화", "영상 내용을 4컷 만화로 그려줘"}};
-        int n = pictureCount();
-        String[] labels = {"그래픽 레코딩", "인포그래픽", "4컷 만화", "직접 적어서 그리기", "HTML 페이지로 만들기", "그림 장수 · " + n + "장",
-            "그림 비율 · " + named(VideoChat.ASPECTS, pictureAspect()), "그림 분량 · " + named(VideoChat.DETAILS, pictureDetail())};
-        ui.miniMenu(plusButton, labels, -1, i -> {
-            if (i < 3) { if (!busy()) ask(VideoChat.Turn.user(ways[i][0] + (n > 1 ? " " + n + "장" : ""), DRAW + ways[i][1], false)); }
-            else if (i == 3) { drawNext(true); input.requestFocus(); }
-            else if (i == 4) { if (!busy()) ask(VideoChat.Turn.user("HTML 페이지로 시각화", PAGE + "이 영상을 한눈에 보이게 HTML 페이지로 시각화해 줘", false)); }
-            else if (i == 5) {
-                String[] counts = {"1장", "2장", "3장", "4장"};
-                ui.miniMenu(plusButton, counts, n - 1, c -> { store.settings.edit().putInt("mytubePictures", c + 1).apply(); Toast.makeText(activity, "한 번에 " + (c + 1) + "장씩 그려요", Toast.LENGTH_SHORT).show(); });
-            }
-            // 준: "유튜브 이미지로 정리가 세로모드 밖에 안돼", "간단 노멀 상세를 설정 가능하게": the shape and how much a picture says, kept.
-            else if (i == 6) {
-                // The shapes as a list with their outlines (RatioPicker), in a sheet that fits the screen (준: "좌하단 메뉴가 잘려서 안 보여").
-                Ui.Sheet sheet = ui.selectionSheet("그림 비율", "GPT 이미지가 그리는 비율이에요"); sheet.primary.setVisibility(android.view.View.GONE);
-                sheet.body.addView(new RatioPicker(activity, ui, pictureAspect(), chosen -> {
-                    store.settings.edit().putString("mytubeAspect", chosen).apply(); sheet.dismiss();
-                    Toast.makeText(activity, "그림을 " + dev.jun.gyeot.core.Drawing.label(chosen) + "로 그려요", Toast.LENGTH_SHORT).show();
-                }));
-                sheet.show();
-            }
-            else choose(VideoChat.DETAILS, pictureDetail(), "mytubeDetail", "그림을 %s 분량으로 정리해요");
+        String[][] ways = {{"그래픽 레코딩", "대본을 요약해서 그래픽 레코딩으로 그려줘"}, {"인포그래픽", "핵심 내용과 숫자를 인포그래픽으로 그려줘"}, {"4컷 만화", "영상 내용을 4컷 만화로 그려줘"}};
+        Ui.Menu menu = ui.menu("그림 · 페이지");
+        for (String[] way : ways) menu.item(way[0], () -> { int n = pictureCount(); if (!busy()) ask(VideoChat.Turn.user(way[0] + (n > 1 ? " " + n + "장" : ""), DRAW + way[1], false)); });
+        menu.item("직접 적어서 그리기", () -> { drawNext(true); input.requestFocus(); });
+        menu.line();
+        menu.item("HTML 페이지로 만들기", () -> { if (!busy()) ask(VideoChat.Turn.user("HTML 페이지로 시각화", PAGE + "이 영상을 한눈에 보이게 HTML 페이지로 시각화해 줘", false)); });
+        menu.line();
+        menu.more(settingsLine(), null, this::settings);
+        menu.show(plusButton);
+    }
+    /** + → 그림 설정: its card at that row, each setting one line with its value; a pick shows at once there and on 그림 설정. */
+    private void settings(LinearLayout from) {
+        Ui.Menu card = ui.menu("그림 설정");
+        Runnable told = () -> Ui.Menu.value(from, settingsLine(), null);
+        String[] counts = {"1장", "2장", "3장", "4장"};
+        card.more("장수", pictureCount() + "장", row -> ui.menu("그림 장수").choices(counts, pictureCount() - 1, c -> {
+            store.settings.edit().putInt("mytubePictures", c + 1).apply(); Ui.Menu.value(row, null, counts[c]); told.run();
+        }).show(row));
+        // 준: "유튜브 이미지로 정리가 세로모드 밖에 안돼": the shapes with their outlines (RatioPicker), in a card at the row.
+        card.more("비율", dev.jun.gyeot.core.Drawing.label(pictureAspect()), row -> {
+            Ui.Sheet sheet = ui.selectionSheet("그림 비율", null); sheet.primary.setVisibility(View.GONE);
+            RatioPicker picker = new RatioPicker(activity, ui, pictureAspect(), chosen -> {
+                store.settings.edit().putString("mytubeAspect", chosen).apply(); sheet.dismiss();
+                Ui.Menu.value(row, null, dev.jun.gyeot.core.Drawing.label(chosen)); told.run();
+            });
+            picker.getChildAt(0).setVisibility(View.GONE);  // its own 화면 비율 title: the card's is 그림 비율
+            sheet.body.addView(picker); ui.popup(sheet, row);
         });
+        // 준: "너무 간단하게 요약하는 것 밖에 안돼. 간단 노멀 상세를 설정 가능하게".
+        String[] amounts = new String[VideoChat.DETAILS.length]; for (int k = 0; k < amounts.length; k++) amounts[k] = VideoChat.DETAILS[k][1];
+        card.more("분량", named(VideoChat.DETAILS, pictureDetail()), row -> ui.menu("그림 분량").choices(amounts, index(VideoChat.DETAILS, pictureDetail()), c -> {
+            store.settings.edit().putString("mytubeDetail", VideoChat.DETAILS[c][0]).apply(); Ui.Menu.value(row, null, amounts[c]); told.run();
+        }).show(row));
+        // 준: "자꾸 이런 알록달록한 스타일로만 그려줘": a whole look (palette included) for every picture, or 자동 turning through them.
+        String[] styles = new String[VideoChat.STYLES.length]; for (int k = 0; k < styles.length; k++) styles[k] = VideoChat.STYLES[k][1];
+        card.more("스타일", VideoChat.styleShort(pictureStyle()), row -> ui.menu("그림 스타일").choices(styles, index(VideoChat.STYLES, pictureStyle()), c -> {
+            store.settings.edit().putString("mytubeStyle", VideoChat.STYLES[c][0]).apply(); Ui.Menu.value(row, null, VideoChat.styleShort(VideoChat.STYLES[c][0])); told.run();
+        }).show(row));
+        card.show(from);
     }
     private MainChatPictures pictures;
     private MainChatPictures pictures() { if (pictures == null) pictures = new MainChatPictures(activity, store); return pictures; }
@@ -393,10 +414,15 @@ final class VideoAskPanel {
         boolean picture = !page && !keepLast && !question.summary() && (question.sent().startsWith(DRAW) || VideoChat.asksPicture(question.shown()));
         int count = picture ? pictureCount() : 1;
         String aspect = pictureAspect(), detail = pictureDetail();
-        // A different way to draw each time (VideoChat.look): the turn is kept, so the next picture takes the next one.
+        // The style chosen (+ → 그림 설정 → 스타일), or with 자동 the next of the turn, never the one this video's last picture had;
+        // with 자동 and the user's own words naming the look, theirs is the look.
+        // 자동 also never gives again the style it gave the last picture of any video (mytubeLastStyle), and the turn goes on
+        // from the style given, so stepping past the video's last one does not hand the next picture that same style.
         int turn = picture ? store.settings.getInt("mytubeLookTurn", 0) : 0;
-        if (picture) store.settings.edit().putInt("mytubeLookTurn", turn + 1).apply();
-        String look = picture ? VideoChat.look(question.sent() + " " + question.shown(), turn) : "";
+        String style = picture ? VideoChat.styleFor(pictureStyle(), turn, VideoChat.lastStyle(sent), store.settings.getString("mytubeLastStyle", ""), question.shown()) : "";
+        if (picture && VideoChat.AUTO.equals(pictureStyle()) && !style.isEmpty())
+            store.settings.edit().putInt("mytubeLookTurn", VideoChat.turnAfter(style, turn)).putString("mytubeLastStyle", style).apply();
+        String look = VideoChat.direction(style);
         job.status = question.summary() ? "Gemini가 영상을 보는 중" : keepLast ? "페이지에 저장하는 중" : page ? "페이지를 만드는 중" : picture ? "그릴 내용을 정리하는 중" : "생각하는 중"; waiting.setText(job.status); draw();
         // On the app's own threads: closing the panel or leaving 마이튜브 does not end it; only 멈추기 does.
         RUN.execute(() -> {
@@ -457,7 +483,7 @@ final class VideoAskPanel {
                         catch (Exception e) { if (drawn == 0 && k == plans.size() - 1) throw e; failed = reason(e); }
                     }
                     if (drawn == 0) throw new java.io.IOException(failed.isEmpty() ? "그림을 그리지 못했어요." : failed);
-                    said = marks + "\n" + (drawn > 1 ? drawn + "장을 그렸어요" : "그림을 그렸어요") + " · 갤러리와 들퍼레/이미지에 저장했어요."
+                    said = marks + "\n" + (drawn > 1 ? drawn + "장을 그렸어요" : "그림을 그렸어요") + VideoChat.styleNote(style) + " · 갤러리와 들퍼레/이미지에 저장했어요."
                         + (drawn < plans.size() ? " " + (plans.size() - drawn) + "장은 못 그렸어요" + (failed.isEmpty() ? "." : ": " + failed) : "");
                     by[0] = "GPT 이미지" + (by[0].isBlank() ? "" : " · 내용 정리 " + by[0]);
                 } else if (question.summary()) {

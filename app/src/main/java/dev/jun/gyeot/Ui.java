@@ -913,10 +913,33 @@ final class Ui {
             View line = new View(context); line.setBackgroundColor(SEPARATOR);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.5f))); p.setMargins(dp(12), dp(3), dp(12), dp(3)); rows.addView(line, p); return this;
         }
+        /**
+         * A row that opens a further card at itself (다단: 마이튜브 + → 그림 설정 → 장수 · 비율 · 분량 · 스타일), its value, when
+         * given, at its end in the accent, then ›. This menu stays open under that card; open gets the row, to show the card
+         * there (Menu.show(row)) and to set the row's value again (value(row, …)) once something is picked.
+         */
+        Menu more(String label, String value, java.util.function.Consumer<LinearLayout> open) {
+            TextView end = text(value == null ? "" : value, 12, 500, ACCENT); end.setSingleLine(true); end.setEllipsize(TextUtils.TruncateAt.END);
+            end.setMaxWidth(dp(150)); end.setGravity(Gravity.CENTER_VERTICAL); end.setCompoundDrawablePadding(dp(2));
+            android.graphics.drawable.Drawable arrow = context.getDrawable(R.drawable.ic_chevron);
+            if (arrow != null) { arrow = arrow.mutate(); arrow.setTint(MUTED); arrow.setBounds(0, 0, dp(16), dp(16)); end.setCompoundDrawablesRelative(null, null, arrow, null); }
+            LinearLayout[] row = {null};
+            row[0] = add(0, label, end, () -> open.accept(row[0]), false, false);
+            row[0].setContentDescription(label + (value == null || value.isEmpty() ? "" : ", " + value) + ", 열기");
+            return this;
+        }
+        /** A row of more() shows value now (and its title, when title is not null). */
+        static void value(LinearLayout row, String title, String value) {
+            RowParts parts = ((ListRow) row).parts;
+            if (title != null) parts.title().setText(title);
+            if (parts.trailing() instanceof TextView end) end.setText(value == null ? "" : value);
+            row.setContentDescription(parts.title().getText() + (value == null || value.isEmpty() ? "" : ", " + value) + ", 열기");
+        }
         /** Drops from anchor (the ⋯, the row held), or sits at the bottom with none. */
         Sheet show(View anchor) { sheet.anchor = anchor; sheet.show(); return sheet; }
-        private LinearLayout add(int icon, String label, Runnable act, boolean danger) {
-            LinearLayout row = listRow(icon, danger ? ERROR : MUTED, label, null, null, act == null ? null : () -> { sheet.dismiss(); act.run(); });
+        private LinearLayout add(int icon, String label, Runnable act, boolean danger) { return add(icon, label, null, act, danger, true); }
+        private LinearLayout add(int icon, String label, View trailing, Runnable act, boolean danger, boolean closes) {
+            LinearLayout row = listRow(icon, danger ? ERROR : MUTED, label, null, trailing, act == null ? null : closes ? () -> { sheet.dismiss(); act.run(); } : act);
             TextView title = ((ListRow) row).parts.title(); title.setSingleLine(true); title.setEllipsize(TextUtils.TruncateAt.END);
             if (danger) title.setTextColor(ERROR);
             row.setContentDescription(label);
