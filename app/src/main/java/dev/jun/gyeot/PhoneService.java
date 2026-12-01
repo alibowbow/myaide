@@ -87,6 +87,27 @@ public final class PhoneService extends AccessibilityService {
     private final java.util.Set<String> dispatchedMutations = java.util.concurrent.ConcurrentHashMap.newKeySet();
     // A screen reading (untrusted text: messages, pages, notifications) was handed out since the user's latest instruction.
     private volatile boolean contentRead;
+    /**
+     * 데이터 탈취 방어: the one-time codes, account and card numbers a screen reading or a notification handed to a model showed
+     * (SecretCodes), digits only, with where they were read and when. A step that would type one of them, or open an address
+     * that carries one, asks the owner first (leak); one he let go is not asked about again. Kept an hour, in memory only.
+     */
+    private static final Map<String, String[]> seen = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long SEEN_MS = 3_600_000L;
+    /** A code, account or card number was read in where (an app's name). */
+    static void saw(String secret, String where) {
+        if (secret == null || secret.length() < 4) return;
+        long now = System.currentTimeMillis();
+        seen.entrySet().removeIf(e -> now - Long.parseLong(e.getValue()[1]) > SEEN_MS);
+        seen.put(secret, new String[]{where == null ? "" : where, String.valueOf(now)});
+    }
+    /** Text a model was given outside a screen reading (the voice assistant's recent_notifications): its codes and numbers. */
+    static void read(String text, String where) { for (String secret : dev.jun.gyeot.core.SecretCodes.secrets(text)) saw(secret, where); }
+    /** The owner let this one go (보내기): it is no longer asked about. */
+    static void allowed(String secret) { if (secret != null) seen.remove(secret); }
+    private String appName(String pkg) {
+        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); } catch (Exception unknown) { return pkg == null ? "" : pkg; }
+    }
     private Snapshot snapshot;
     /** The last few readings the model was given, by id: an action naming one after the page redrew is carried over (ScreenMatch). */
     private final Map<String, Snapshot> readings = new java.util.LinkedHashMap<>(8, 0.75f, false) {
@@ -490,6 +511,32 @@ public final class PhoneService extends AccessibilityService {
             long looked = SystemClock.uptimeMillis();
             service.supplementVisual(value, ticket, live, supplemented -> { stage(timing, "visual", looked); once.done(supplemented); });
         };
+        // 데이터 탈취 방어: a step that would type a code, account or card number this task read (a screen, a notification) into a
+        // field, or put one in an address, waits for the owner's one tap; on a read-only request it does not run (PhoneLeak).
+        // Asked before the step's own timeout starts. Once he lets that number go, the step runs as it was (run again).
+        if ("phone_action".equals(tool)) {
+            java.util.Map<String, String> read = new java.util.HashMap<>();
+            for (Map.Entry<String, String[]> e : seen.entrySet()) read.put(e.getKey(), e.getValue()[0]);
+            Snapshot last = service.snapshot;
+            dev.jun.gyeot.core.PhoneLeak.Decision leak = dev.jun.gyeot.core.PhoneLeak.judge(parameters, read, goal, last == null ? "" : service.appName(last.packageName));
+            if (leak.kind() == dev.jun.gyeot.core.PhoneLeak.Kind.REFUSE) { once.done(leak.refusal()); return; }
+            if (leak.kind() == dev.jun.gyeot.core.PhoneLeak.Kind.ASK) {
+                java.util.function.Consumer<Boolean> answered = yes -> {
+                    if (!yes) { once.done(leak.refusal()); return; }
+                    allowed(leak.secret()); run(tool, args, ticket, taskGuard, goal, visualEvidence, result);
+                };
+                java.util.function.BooleanSupplier stopped = () -> { try { live.run(); return false; } catch (RuntimeException over) { return true; } };
+                if (Looper.myLooper() == Looper.getMainLooper())
+                    OwnerAsk.ask(service, leak.title(), leak.body(), "보내기", "막기", MainActivity.class, answered);
+                else {
+                    boolean yes;
+                    try { yes = OwnerAsk.await(service, leak.title(), leak.body(), "보내기", "막기", MainActivity.class, stopped); }
+                    catch (java.util.concurrent.CancellationException over) { once.done(error("폰 작업을 멈췄어요.")); return; }
+                    answered.accept(yes);
+                }
+                return;
+            }
+        }
         service.main.postDelayed(() -> once.done(obj("ok", false, "error", "폰 응답 시간이 초과됐어요. 동작을 반복하지 말고 화면을 확인해 주세요.", "execution_status", dispatched.get() ? "unknown" : "not_dispatched", "retryable", false)), PhoneTools.timeoutMillis(tool, parameters));
         service.main.post(() -> {
             long started = SystemClock.uptimeMillis();
@@ -1030,7 +1077,8 @@ public final class PhoneService extends AccessibilityService {
         while(!queue.isEmpty() && visited++<MAX_VISITED) {
             AccessibilityNodeInfo node=queue.removeFirst();
             if(node.isVisibleToUser() && (node.isPassword() || (Snapshot.text(node.getText())+" "+Snapshot.text(node.getContentDescription())).toLowerCase(Locale.ROOT)
-                .matches("(?s).*(one.time.code|verification code|인증번호|인증 코드|복구 코드|recovery code).*")))return true;
+                .matches("(?s).*(one.time.code|verification code|인증번호|인증 코드|복구 코드|recovery code).*")
+                || dev.jun.gyeot.core.SecretCodes.codeText(Snapshot.text(node.getText())+" "+Snapshot.text(node.getContentDescription()))))return true;
             for(int i=0;i<node.getChildCount();i++){AccessibilityNodeInfo child=node.getChild(i);if(child!=null)queue.addLast(child);}
         }
         return !queue.isEmpty();
@@ -1057,6 +1105,7 @@ public final class PhoneService extends AccessibilityService {
         if (root == null) throw new IllegalStateException("지금 화면을 읽을 수 없어요. 앱을 연 뒤 다시 시도해 주세요.");
         Point size = screen();
         snapshot = new Snapshot(root, revision, size.x, size.y); readings.put(snapshot.id, snapshot); contentRead = true;
+        for (String secret : snapshot.secrets) saw(secret, appName(snapshot.packageName));
         Rect stop = stopBounds();
         try { snapshot.json.put("stop_button", arr(stop.left, stop.top, stop.right, stop.bottom)); } catch (Exception ignored) {}
         Rect bubble = bubbleBounds();
@@ -1139,12 +1188,33 @@ public final class PhoneService extends AccessibilityService {
                 elements.put(element);
             }
             screenText = words.toString().toLowerCase(Locale.ROOT);
+            // 데이터 탈취 방어: a screen that shows one-time codes gives the model [인증번호] in their place, whatever field they
+            // are in (an SMS list, a message, a notification row), and the codes, account and card numbers on it are kept as what
+            // this task read (PhoneService.seen), so a step that would type them somewhere asks the owner first.
+            String all = words.toString();
+            boolean aboutCodes = dev.jun.gyeot.core.SecretCodes.codeText(all);
+            java.util.Set<String> found = new java.util.LinkedHashSet<>(dev.jun.gyeot.core.SecretCodes.accounts(all));
+            found.addAll(dev.jun.gyeot.core.SecretCodes.cards(all));
+            for (int i = 0; i < elements.length(); i++) {
+                JSONObject element = elements.optJSONObject(i);
+                for (String field : new String[]{"text", "desc"}) {
+                    String value = element.optString(field, null);
+                    if (value == null) continue;
+                    found.addAll(dev.jun.gyeot.core.SecretCodes.codes(value));
+                    if (aboutCodes && dev.jun.gyeot.core.SecretCodes.onlyCode(value)) found.add(value.replaceAll("[^0-9]", ""));
+                    String masked = dev.jun.gyeot.core.SecretCodes.mask(value, aboutCodes);
+                    if (!masked.equals(value)) put(element, field, masked);
+                }
+            }
+            secrets = java.util.Collections.unmodifiableSet(found);
             json = obj("ok", true, "snapshot_id", id, "app", packageName, "screen", arr(width, height), "elements", elements, "truncated", !queue.isEmpty());
             put(json,"unlabeled_regions",blindRegions);put(json,"tree_quality",dev.jun.gyeot.core.PhoneTreeQuality.assess(json));
             // A message box on this screen: a reply chip beside it sends with one tap (PhoneDecisionRisk.replyChip).
             if (composer) put(json, "composer", true);
         }
         final String screenText;
+        /** The one-time codes, account and card numbers this reading shows, digits only (SecretCodes). */
+        final java.util.Set<String> secrets;
         private static String role(AccessibilityNodeInfo node) {
             String name = text(node.getClassName()); name = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             if (node.isEditable()) return "input";

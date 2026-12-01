@@ -96,9 +96,14 @@ final class LabPython {
         LinuxRuntime.delete(into);
         File[] sets = data.listFiles((d, name) -> name.endsWith(".csv"));
         if (sets != null && sets.length > 0) { into.mkdirs(); for (File f : sets) Files.copy(f.toPath(), new File(into, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+        // 데이터 탈취 방어: a model wrote this code, and what it read can steer it. It runs under the starter that keeps it off the
+        // network and away from other programs (PythonSandbox), with no resolver and without Antigravity's sign-in (sealed).
+        File starter = new File(LinuxRuntime.rootfs(c), dev.jun.gyeot.core.PythonSandbox.PATH.substring(1));
+        starter.getParentFile().mkdirs();
+        Files.write(starter.toPath(), dev.jun.gyeot.core.PythonSandbox.SCRIPT.getBytes(StandardCharsets.UTF_8));
         long started = System.currentTimeMillis();
-        LinuxRuntime.Result r = LinuxRuntime.run(c, "cd /" + folder + " && timeout 150 python3 -u main.py 2>&1", 200_000,
-            Map.of("MPLBACKEND", "Agg", "PYTHONUNBUFFERED", "1", "HOME", "/root", "MPLCONFIGDIR", "/tmp/mpl"), cancel);
+        LinuxRuntime.Result r = LinuxRuntime.run(c, dev.jun.gyeot.core.PythonSandbox.command("/" + folder, dev.jun.gyeot.core.PythonSandbox.PATH), 200_000,
+            Map.of("MPLBACKEND", "Agg", "PYTHONUNBUFFERED", "1", "HOME", "/root", "MPLCONFIGDIR", "/tmp/mpl"), cancel, LinuxRuntime.sealed(c));
         long took = System.currentTimeMillis() - started;
         java.util.List<File> figures = new java.util.ArrayList<>();
         File[] made = out.listFiles((d, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".png"));

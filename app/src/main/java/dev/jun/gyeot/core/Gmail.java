@@ -51,12 +51,43 @@ public final class Gmail {
         + "say so. Before sending, the mail must be complete: recipients, subject and text as the user wants them. Say plainly who it went to, or that it is a draft. "
         + "Quote dates, senders and amounts exactly as the mail has them.";
 
-    /** Whether the user's own words ask for a mail to be sent (not only written or drafted). */
-    private static final Pattern SEND_WORDS = Pattern.compile("(?i)보내|전송|발송|회신|답장\\s*(?:해|보내|좀|부탁)|(?<![A-Za-z])(?:send|reply)(?![A-Za-z])");
+    /**
+     * The user asking to send, now: 보내 · 전송해 · 발송해 · 회신해 · 답장해 as a request ("보내 줘", "보내", "보내도 돼", "전송해 주세요",
+     * "send it"), never a mail someone sent ("친구가 보내준 링크", "보내온 메일", "보내 준 사진", "회신 왔는지"), how sending works
+     * ("보내는 법", "보내기 설정") or words in quotes (a message passed on). 데이터 탈취 방어: "보내준" alone let a page send mail.
+     */
+    private static final Pattern SEND_WORDS = Pattern.compile("(?i)(?:보내|전송\\s*(?=해|하)|발송\\s*(?=해|하)|회신\\s*(?=해|하|좀|부탁)|답장\\s*(?=해|하|좀|부탁|보내))(?!\\s*(?:준|준다|줬|주었|주신|주셨|주는|주던|주시는|온|왔|와서|오는|오던|드린|드렸|드리는|진|졌|지는|는|던|기(?!\\s*(?:해|를\\s*눌러))|된|됐|되었|하는|하던|한|했|하기|됨))"
+        + "|(?<![A-Za-z])(?:send|reply)(?![A-Za-z])");
     private static final Pattern DRAFT_ONLY = Pattern.compile("(?i)초안|임시\\s*저장|draft|보내지\\s*마|보내지\\s*말|보내기\\s*전");
+    /** Words in quotes: a message to pass on or a title, not the user's own request. */
+    private static final Pattern QUOTED = Pattern.compile("'[^'\\n]*'|\"[^\"\\n]*\"|‘[^’\\n]*’|“[^”\\n]*”|「[^」\\n]*」|『[^』\\n]*』");
     public static boolean sendAsked(String words) {
-        String w = words == null ? "" : words;
+        String w = QUOTED.matcher(words == null ? "" : words).replaceAll(" ");
         return SEND_WORDS.matcher(w).find() && !DRAFT_ONLY.matcher(w).find();
+    }
+    private static final Pattern ADDRESS = Pattern.compile("(?i)[a-z0-9._%+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)+");
+    /** Every mail address in a recipient list or a header, lower case. */
+    public static List<String> addressesIn(String text) {
+        List<String> out = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = ADDRESS.matcher(text == null ? "" : text);
+        while (m.find()) { String a = m.group().toLowerCase(Locale.ROOT); if (!out.contains(a)) out.add(a); }
+        return out;
+    }
+    /**
+     * The recipients of to and cc the user never chose (데이터 탈취 방어): not written in his own words, not on the mail this answers
+     * (its sender, Reply-To, To and Cc) and not in his contacts (known). Asked about once before the mail goes (GmailWorkTools).
+     */
+    public static List<String> unknownRecipients(String to, String cc, String userWords, Original original, java.util.function.Predicate<String> known) {
+        List<String> chosen = addressesIn(userWords);
+        if (original != null) for (String header : new String[]{original.from(), original.replyTo(), original.to(), original.cc()}) chosen.addAll(addressesIn(header));
+        List<String> out = new java.util.ArrayList<>();
+        for (String address : addressesIn((to == null ? "" : to) + "," + (cc == null ? "" : cc))) {
+            if (chosen.contains(address) || out.contains(address)) continue;
+            boolean inContacts;
+            try { inContacts = known != null && known.test(address); } catch (RuntimeException unreadable) { inContacts = false; }
+            if (!inContacts) out.add(address);
+        }
+        return out;
     }
 
     // ── addresses ──────────────────────────────────────────────────────────────────────────────

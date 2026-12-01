@@ -415,6 +415,13 @@ def check_commands():
     if found:
         raise SystemExit('A command line carrying a whole text as one argument (Linux stops it at 128 KiB):\n  ' + '\n  '.join(found))
     print('Prompts go on a program\'s input, not its command line: ok')
+def check_release_build():
+    """The APK the phone installs is never debuggable (데이터 탈취 방어): app/build.gradle's debug type, which it is built from,
+    says debuggable false. The built APK is checked again after signing (build) and before publishing (verify_release_candidate)."""
+    text = (ROOT / 'app/build.gradle').read_text()
+    if not re.search(r'buildTypes\s*\{\s*debug\s*\{[^}]*\bdebuggable\s+false\b', text):
+        raise SystemExit('app/build.gradle: the released APK is built from the debug type, which must say debuggable false '
+                         '(buildTypes { debug { debuggable false } }): a debuggable APK lets USB debugging read every file and key.')
 
 
 def check_popups():
@@ -495,7 +502,12 @@ def build(android, tools, jars):
                 output.unlink()
                 raise SystemExit(f'APK signed with {found or "no certificate"}, expected {expected}: refusing release.')
         if not suffix and output.stat().st_size > 512 * 1024 * 1024: raise SystemExit('Signed APK exceeds the updater size limit (512MiB)')
-        run([tools / 'aapt2', 'dump', 'badging', output])
+        badging = subprocess.run([str(x) for x in [tools / 'aapt2', 'dump', 'badging', output]], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+        print(badging, end='', flush=True)
+        # 데이터 탈취 방어: never a debuggable APK (run-as copies every file, a debugger reads the keys).
+        if re.search(r'^application-debuggable\s*$', badging, re.MULTILINE):
+            output.unlink()
+            raise SystemExit(f'{output.name} is debuggable: app/build.gradle must keep buildTypes debug {{ debuggable false }}. Refusing release.')
         print('APK:', output, flush=True)
 
 
@@ -647,6 +659,7 @@ if __name__ == '__main__':
     check_composers()
     check_popups()
     check_commands()
+    check_release_build()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
     browser_limits = BUILD / 'browser-limit-checks'
     browser_limits.mkdir(parents=True, exist_ok=True)
@@ -669,6 +682,21 @@ if __name__ == '__main__':
     browser_safety.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', browser_safety, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserSafetyRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_safety, jars[-1]))), 'dev.jun.gyeot.BrowserSafetyRegression'])
+    # 데이터 탈취 방어 (core/LeakGuard, ConnectorConsent, Gmail, BrowserDecisionEvidence.leak, BrowserWorkJobs.firstAddress): what a
+    # task read goes to a site, a mail or a connector the user did not choose only after his one tap, never on a read-only request,
+    # and the user's own searches, mails and posts go on without a question.
+    leaks = BUILD / 'leak-checks'
+    leaks.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', leaks, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LeakRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (leaks, jars[-1]))), 'dev.jun.gyeot.LeakRegression'])
+    # 데이터 탈취 방어 on the phone (core/SecretCodes, PhoneLeak, OwnerSaid, VoiceCallers, PythonSandbox, Notices.secret): a code,
+    # account or card number the phone read is typed or opened elsewhere only after the owner's tap and never on a read-only
+    # request, codes reach the model masked, memory keeps only the owner's own words, only the app, home and system start voice,
+    # and code a model runs reaches neither the network nor other programs.
+    phone_leaks = BUILD / 'phone-leak-checks'
+    phone_leaks.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_leaks, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneLeakRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_leaks, jars[-1]))), 'dev.jun.gyeot.core.PhoneLeakRegression'])
     # 메인 대화와 AI 연결의 제약 풀기 (core/MainChatContext, MainAttachments, GptSpeed, Reasoning, the protocols' cut answers,
     # WorkBudget): a long question and many files go, an optional setting a connection refuses is left out with a note.
     main_chat = BUILD / 'main-chat-checks'

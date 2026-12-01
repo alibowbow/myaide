@@ -25,7 +25,7 @@ final class MainChatStore implements AutoCloseable {
         static Options of(boolean memory,int budget){return new Options(memory,memory,budget,"",0);}
     }
     /** Conversation since the last automatic memory pass. */
-    record MemoryBatch(long generation,long through,String transcript) {}
+    record MemoryBatch(long generation,long through,String transcript,String owner) {}
     /** The newest originals always stay verbatim; compaction never folds them into the summary. */
     static final int KEEP_VERBATIM=24;
     /** Wording that asks to keep or drop something: a memory pass runs after that reply instead of waiting for more turns. */
@@ -299,10 +299,10 @@ final class MainChatStore implements AutoCloseable {
     synchronized MemoryBatch memoryBatch(int minimumUsers){
         require();long through=meta().optLong("memory_through");
         JSONArray rows=query("SELECT * FROM messages WHERE id>? AND omit=0 AND state='done' AND role IN ('user','assistant') ORDER BY id LIMIT 80",new String[]{""+through});
-        int users=0;boolean cue=false;StringBuilder transcript=new StringBuilder();
-        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);boolean user="user".equals(row.optString("role"));if(user){users++;cue|=MEMORY_CUE.matcher(row.optString("text")).find();}transcript.append(user?"사용자: ":"비서: ").append(MainChatContext.clip(CalendarCards.history(ChatImages.history(row.optString("text"))),1500).replace('\n',' ')).append('\n');}
+        int users=0;boolean cue=false;StringBuilder transcript=new StringBuilder(),owner=new StringBuilder();
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);boolean user="user".equals(row.optString("role"));if(user){users++;cue|=MEMORY_CUE.matcher(row.optString("text")).find();owner.append(row.optString("text")).append('\n');}transcript.append(user?"사용자: ":"비서: ").append(MainChatContext.clip(CalendarCards.history(ChatImages.history(row.optString("text"))),1500).replace('\n',' ')).append('\n');}
         if(users==0||users<minimumUsers&&!cue)return null;
-        return new MemoryBatch(generation(),rows.optJSONObject(rows.length()-1).optLong("id"),MainChatContext.clipStart(transcript.toString(),12000));
+        return new MemoryBatch(generation(),rows.optJSONObject(rows.length()-1).optLong("id"),MainChatContext.clipStart(transcript.toString(),12000),owner.toString());
     }
     synchronized boolean memoryDone(MemoryBatch batch){require();if(batch.generation()!=generation())return false;db.execSQL("UPDATE meta SET memory_through=? WHERE id=1 AND memory_through<?",new Object[]{batch.through(),batch.through()});return true;}
     synchronized JSONObject job(String id){return query("SELECT * FROM jobs WHERE id=?",new String[]{id}).optJSONObject(0);}

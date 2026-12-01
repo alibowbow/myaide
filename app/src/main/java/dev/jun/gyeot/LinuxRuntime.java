@@ -181,16 +181,31 @@ final class LinuxRuntime {
     static Result run(Context c, String command, long timeoutMs, java.util.Map<String, String> env) throws Exception { return run(c, command, timeoutMs, env, null); }
     /** As above; cancel is handed a stop for the running command (the chat's 멈추기). */
     static Result run(Context c, String command, long timeoutMs, java.util.Map<String, String> env, java.util.concurrent.atomic.AtomicReference<Runnable> cancel) throws Exception {
-        if (!installed(c)) throw new IllegalStateException("Linux 환경이 설치되지 않았어요.");
-        return run(c, rootfs(c), command, timeoutMs, env, cancel);
+        return run(c, command, timeoutMs, env, cancel, List.of());
     }
-    static Process start(Context c, File root, String command, java.util.Map<String, String> extraEnv) throws IOException {
+    /** As above with folders or files of the phone laid over paths in the Linux (host path, Linux path), for this command only. */
+    static Result run(Context c, String command, long timeoutMs, java.util.Map<String, String> env, java.util.concurrent.atomic.AtomicReference<Runnable> cancel, List<String[]> binds) throws Exception {
+        if (!installed(c)) throw new IllegalStateException("Linux 환경이 설치되지 않았어요.");
+        return run(c, rootfs(c), command, timeoutMs, env, cancel, binds);
+    }
+    /**
+     * What a model's code runs with (python_run, 연구실): the resolver emptied, so no host name is found, and Antigravity's sign-in
+     * folder covered by an empty one, so the sign-in is out of its reach (PythonSandbox). Made once in the app's own storage.
+     */
+    static List<String[]> sealed(Context c) throws IOException {
+        File box = new File(home(c), "sealed"), empty = new File(box, "empty"), resolv = new File(box, "resolv.conf");
+        empty.mkdirs(); if (!resolv.isFile()) write(resolv, "");
+        return List.of(new String[]{resolv.getPath(), "/etc/resolv.conf"}, new String[]{empty.getPath(), AntigravityCli.HOME});
+    }
+    static Process start(Context c, File root, String command, java.util.Map<String, String> extraEnv) throws IOException { return start(c, root, command, extraEnv, List.of()); }
+    static Process start(Context c, File root, String command, java.util.Map<String, String> extraEnv, List<String[]> binds) throws IOException {
         File lib = nativeDir(c), tmp = new File(home(c), "tmp"); tmp.mkdirs();
         List<String> args = new ArrayList<>(List.of(new File(lib, "libproot.so").getPath(), "--kill-on-exit", "--link2symlink", "-0", "-r", root.getPath(),
             "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/dev/urandom:/dev/random", "-b", new File(root, "tmp").getPath() + ":/dev/shm"));
         // /proc files Android keeps from apps: the system reads stand-ins instead.
         for (String name : new String[]{"loadavg", "stat", "uptime", "version", "vmstat"})
             if (!new File("/proc/" + name).canRead()) { args.add("-b"); args.add(new File(root, ".gyeot/proc/" + name).getPath() + ":/proc/" + name); }
+        for (String[] bind : binds == null ? List.<String[]>of() : binds) { args.add("-b"); args.add(bind[0] + ":" + bind[1]); }
         args.addAll(List.of("-w", "/root", "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=dumb", "TMPDIR=/tmp",
             "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin"));
         if (extraEnv != null) for (var e : extraEnv.entrySet()) args.add(e.getKey() + "=" + e.getValue());
@@ -204,7 +219,10 @@ final class LinuxRuntime {
         return builder.start();
     }
     private static Result run(Context c, File root, String command, long timeoutMs, java.util.Map<String, String> env, java.util.concurrent.atomic.AtomicReference<Runnable> cancel) throws Exception {
-        Process p = start(c, root, command, env);
+        return run(c, root, command, timeoutMs, env, cancel, List.of());
+    }
+    private static Result run(Context c, File root, String command, long timeoutMs, java.util.Map<String, String> env, java.util.concurrent.atomic.AtomicReference<Runnable> cancel, List<String[]> binds) throws Exception {
+        Process p = start(c, root, command, env, binds);
         if (cancel != null) cancel.set(p::destroyForcibly);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Thread reader = new Thread(() -> {

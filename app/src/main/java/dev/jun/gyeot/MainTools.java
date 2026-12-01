@@ -98,6 +98,57 @@ final class MainTools {
         private boolean readAll(String id) { long[] got = read.get(id); return got != null && got[0] >= got[1]; }
     }
 
+    /**
+     * The main chat's tools as one reply runs them (데이터 탈취 방어): every result goes into read (what this conversation read, for
+     * the browser jobs it starts: core/LeakGuard), and a connector function that may change data (Mcp.readOnly false) runs the
+     * first time in this conversation for that function and target only after the user's one tap (OwnerAsk: what, where;
+     * core/ConnectorConsent.decide), unless the user asked for it himself and it carries nothing the conversation read; when the
+     * user's own words only ask to read, it does not run. Reads go as before.
+     */
+    static WorkTools watched(Context context, AppStore store, WorkTools tools, dev.jun.gyeot.core.LeakGuard.Ledger read, String conversation,
+                             java.util.function.Supplier<String> owner, BooleanSupplier stopped) {
+        if (tools == null) return null;
+        return new WorkTools() {
+            @Override JSONArray declarations() { return tools.declarations(); }
+            @Override String instructions() { return tools.instructions(); }
+            @Override int rounds() { return tools.rounds(); }
+            @Override boolean write() { return tools.write(); }
+            @Override boolean inspectMerge(JSONArray turns) { return tools.inspectMerge(turns); }
+            @Override boolean mergeNeedsAction() { return tools.mergeNeedsAction(); }
+            @Override JSONObject mergeInspectionResult() { return tools.mergeInspectionResult(); }
+            @Override String requiredTool() { return tools.requiredTool(); }
+            @Override void providerFiles(JSONArray files) { tools.providerFiles(files); }
+            @Override JSONObject run(String name, Object arguments) {
+                JSONObject target = store.connectorTarget(name);
+                if (target != null && !target.optBoolean("readOnly")) {
+                    JSONObject args; try { args = ToolSchemas.arguments(arguments); } catch (Exception unreadable) { args = new JSONObject(); }
+                    String connector = target.optString("name"), tool = target.optString("tool"), words = owner == null ? "" : owner.get();
+                    switch (dev.jun.gyeot.core.ConnectorConsent.decide(conversation, connector, tool, args, words, read)) {
+                        case REFUSE -> { return GitHubFunctions.failure(dev.jun.gyeot.core.ConnectorConsent.readOnlyRefusal(connector, tool, args)); }
+                        case ASK -> {
+                            boolean allowed = OwnerAsk.await(context, connector + "에 쓸까요?", dev.jun.gyeot.core.ConnectorConsent.question(connector, tool, args), "실행", "막기", MainActivity.class, stopped);
+                            if (!allowed) return GitHubFunctions.failure(dev.jun.gyeot.core.ConnectorConsent.declined(connector, tool, args));
+                            dev.jun.gyeot.core.ConnectorConsent.grant(conversation, dev.jun.gyeot.core.ConnectorConsent.key(connector, tool, args));
+                        }
+                        case RUN -> { }
+                    }
+                }
+                JSONObject out = tools.run(name, arguments);
+                if (read != null && out != null) read.read(source(name, target), out.toString());
+                return out;
+            }
+        };
+    }
+    /** Where a tool's result came from, for the ledger: Gmail, Drive, a connector by name, the browser, the folder … */
+    private static String source(String name, JSONObject connector) {
+        if (connector != null) return connector.optString("name", "connector");
+        if (name.startsWith("gmail_")) return "gmail";
+        if (name.startsWith("drive_")) return "drive";
+        if (name.startsWith("browser_")) return "browser";
+        if (name.startsWith("folder_")) return "files";
+        return "app";
+    }
+
     /** The MCP connectors added in 설정 → 커넥터: their saved tools, each call sent to its own server with its own token. */
     static final class Connectors extends WorkTools {
         private final AppStore store; private final BooleanSupplier stopped; private final JSONArray declared;

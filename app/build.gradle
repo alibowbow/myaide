@@ -13,6 +13,10 @@ android {
         versionCode 723
         versionName '0.4.698'
     }
+    // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
+    // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
+    // file (데이터 탈취 방어). The same package and signing key, so it installs over the current app as an update.
+    buildTypes { debug { debuggable false; jniDebuggable false } }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ["**/*.so"] } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

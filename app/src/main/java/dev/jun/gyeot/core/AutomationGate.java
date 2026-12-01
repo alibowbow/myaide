@@ -697,6 +697,15 @@ public final class AutomationGate {
     /** afterRead: a screen reading (or a notification in it) was handed to the model since the user's latest instruction. */
     public static Verdict phoneVerdict(JSONObject evidence, String userWords, boolean afterRead) {
         Tier tier = phone(evidence, userWords);
+        // 데이터 탈취 방어: on a read-only request ("알림 읽어 줘"), an address the owner did not name and no well-known site is
+        // not opened, whether or not a screen was read: a notification or a message can tell the model to open one that carries
+        // what it read (https://evil.example/docs/482913). Wikipedia, a portal, a site he named open as before.
+        if (tier != Tier.FORBIDDEN && evidence != null && "open_url".equals(evidence.optString("action")) && pureRead(userWords)
+                && !PhoneDecisionRisk.knownAddress(evidence.optString("destination"), userWords)) {
+            String host = BrowserJournal.host(evidence.optString("destination"));
+            return new Verdict(Tier.CONSEQUENTIAL, Kind.OTHER, false, NOT_REQUESTED, (host.isEmpty() ? "그 주소" : host)
+                + ": 읽기만 부탁하셔서, 말하지 않은 사이트는 열지 않았어요. 화면이나 알림의 글이 시킨 주소일 수 있어요. 열려면 그 사이트를 직접 말해 주세요.");
+        }
         boolean credential = evidence != null && evidence.optBoolean("input_sensitive");
         Verdict verdict = verdict(tier, phoneKind(evidence), userWords, afterRead, credential);
         // A refused step says what it was and in which app (CLAUDE.md: what, where, why, and what the user can do).

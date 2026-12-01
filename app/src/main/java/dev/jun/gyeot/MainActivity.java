@@ -507,10 +507,23 @@ public final class MainActivity extends Activity {
         if (ConnectedVoice.TOKEN.equals(token) && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 && mainChat != null) mainChat.talkWhenResumed();
         return true;
     }
+    /**
+     * 오늘의 제안 while 음성 비서 talks: the exact sentence a tap would say for the owner, in the app's small question window
+     * (Ui.dialog), sent only with 보내기 (데이터 탈취 방어: the card was written from notifications anyone can send).
+     */
+    static android.app.AlertDialog askBeforeSaying(Activity activity, String sentence, Runnable send) {
+        android.app.AlertDialog dialog = Ui.dialog(activity).setTitle("음성 비서에게 이렇게 말할까요?").setMessage(sentence)
+            .setPositiveButton("보내기", (d, which) -> send.run()).setNegativeButton("취소", null).create();
+        dialog.show();
+        return dialog;
+    }
     /** "들퍼레 바로 대화" handed over because something was missing: the normal start asks for the key or permission. */
     private void startFromShortcut(Intent intent) {
         if (!intent.getBooleanExtra(START_VOICE, false) || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         intent.removeExtra(START_VOICE);
+        // Only the app's own QuickVoiceActivity sends this; another app or a web link (intent://…;B.startVoice=true) opens the
+        // app as any link does, without starting voice.
+        if (!VoiceEntry.mainStartVoiceAllowed(this, intent)) return;
         if (store.voiceActive) return;
         mode = ASSISTANT; recordingPage = false; showTab(0); startVoice();
     }
@@ -845,7 +858,9 @@ public final class MainActivity extends Activity {
             card.setOnClickListener(v -> {
                 Briefing.react(store, c, true); fillHomeFeed();
                 if (!c.work().isEmpty() && WorkBook.find(store.works(), c.work()) != null) { workId = c.work(); showTab(3); return; }
-                if (store.voiceActive) { send(AssistantService.SAY, "text", c.ask()); return; }
+                // The card's sentence goes to the voice assistant as the owner's own words: he sees the exact sentence first (it was
+                // written by a model from the night's notifications, which anyone can send), and one tap sends it.
+                if (store.voiceActive) { askBeforeSaying(this, c.ask(), () -> send(AssistantService.SAY, "text", c.ask())); return; }
                 showMainChat(); if (mainChat != null) { String ask = c.ask(); main.post(() -> mainChat.suggest(ask)); }
             });
             Ui.pressable(card, true); box.addView(card, feedAt());
