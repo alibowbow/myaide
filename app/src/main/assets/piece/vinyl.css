@@ -151,15 +151,20 @@ html{font-synthesis:weight;font-synthesis-style:none}
 /* One part at a time on a screen wide for its height (vinyl.js: the unfolded Fold, a tablet): the brand row with the tab pills
    at its end, then the deck as large as fits, the amplifier, or the liner notes in two columns (their track list scrolls in
    its own box); the page itself never scrolls, and keeps clear of the bar and the launcher's dots under it. */
-/* The pills: 턴테이블 · 카세트 · 앰프 · 곡목록 on a wide screen (at the end of the brand row); on a tall one only the two machines, at
+/* The pills: 턴테이블 · 카세트 · 앰프 on a wide screen (after the source, in .gy-ctls) (at the end of the brand row); on a tall one only the two machines, at
    the end of the logo's row, 34 px high. On the narrow covers (the Fold's 344 px) they draw in (smaller words, less padding, the
    title's gap to them a little shorter) so they stay on that row and nothing under them moves; they wrap onto a short line of
    their own only where even that leaves no room. */
 .gy-tabs{display:inline-flex;flex:none;gap:2px;padding:2px;border-radius:16px;border:1px solid rgba(201,162,39,.55);
   background:linear-gradient(180deg,rgba(66,43,29,.94),rgba(29,19,12,.95));box-shadow:0 4px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,232,190,.14)}
-html.gy-tabbed .gy-tabs{order:3}
-html:not(.gy-tabbed) .gy-tabs{margin-left:auto}
-html:not(.gy-tabbed) .gy-tabs [data-tab="amp"],html:not(.gy-tabbed) .gy-tabs [data-tab="list"],html.gy-notape .gy-tabs [data-tab="tape"]{display:none}
+/* The page's one row of choices (vinyl.js): [레코드 | 유튜브 뮤직] (효과) [턴테이블 | 카세트 (| 앰프)]: the brand row's end when wide,
+   the line under the title on a phone in the app (the motto gives way), the logo's row's end outside the app. */
+.gy-ctls{display:inline-flex;flex:none;align-items:center;gap:6px;max-width:100%}
+html.gy-tabbed .gy-ctls{order:3;margin-left:auto}
+html:not(.gy-tabbed) .logo .gy-ctls{margin-left:auto}
+html.gy-hassrc:not(.gy-tabbed) .brand>.gy-ctls{align-self:stretch;justify-content:flex-end;flex-wrap:wrap;row-gap:6px;min-height:34px}
+html.gy-hassrc:not(.gy-tabbed) .brand>p{display:none}
+html:not(.gy-tabbed) .gy-tabs [data-tab="amp"],html.gy-notape .gy-tabs [data-tab="tape"]{display:none}
 html.gy-notape:not(.gy-tabbed) .gy-tabs{display:none}
 html:not(.gy-tabbed) .logo{align-self:stretch;flex:1 1 auto;flex-wrap:wrap;row-gap:8px}
 .gy-tabs button{-webkit-appearance:none;appearance:none;height:28px;padding:0 9px;margin:0;border:0;border-radius:14px;background:none;cursor:pointer;
@@ -175,7 +180,7 @@ html.gy-tabbed body{min-height:0}
 html.gy-tabbed .room{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-top:calc(12px + var(--gyT));padding-bottom:calc(var(--gyB) + 26px + var(--gyBarH) + 10px)}
 html.gy-tabbed .brand{flex:none;flex-direction:row;align-items:center;margin-bottom:12px;padding-bottom:10px}
 html.gy-tabbed .brand p{margin-left:auto;font-size:12px;line-height:1.35}
-@media (max-width:900px){html.gy-tabbed .brand p{display:none}html.gy-tabbed .gy-tabs{margin-left:auto}}
+@media (max-width:900px){html.gy-tabbed .brand p{display:none}}
 html.gy-tabbed .stage{flex:1;min-height:0;display:block;container-type:size;gap:0}
 html.gy-tabbed .fine{display:none}
 html.gy-tabbed[data-gy-tab="deck"] .amp,html.gy-tabbed[data-gy-tab="amp"] .deck,html.gy-tabbed[data-gy-tab="list"] .left,
@@ -269,34 +274,36 @@ html:not(.gy-tabbed)[data-gy-view="tape"] .deck{display:none}
 
 /* 유튜브 뮤직 (vinyl.js): the source's pill (레코드 · 유튜브 뮤직) at the end of the line under the title (of the brand row on a
    wide screen), as small as the machine pills; its record's cover; the sheet's queue, 틀기 ⌄ and its small card */
-.gy-src{display:inline-flex;float:right;gap:2px;padding:2px;margin:0 0 4px 10px;border-radius:15px;border:1px solid rgba(201,162,39,.5);
+.gy-src{display:none;flex:none;gap:2px;padding:2px;margin:0;border-radius:15px;border:1px solid rgba(201,162,39,.5);
   background:linear-gradient(180deg,rgba(66,43,29,.9),rgba(29,19,12,.92));box-shadow:0 3px 8px rgba(0,0,0,.3);font-style:normal;letter-spacing:0;line-height:1}
-html.gy-tabbed .gy-src{float:none;order:2;margin:0 0 0 auto}
-html.gy-tabbed.gy-hassrc .gy-tabs{margin-left:8px}
+html.gy-hassrc .gy-src{display:inline-flex}
+/* 효과: the turntable's or the cassette's sound on YouTube Music (a toggle, as small as the pills, only while it is the source) */
+.gy-fx{-webkit-appearance:none;appearance:none;flex:none;height:28px;padding:0 9px;margin:0;border-radius:14px;border:1px solid rgba(201,162,39,.5);cursor:pointer;
+  background:linear-gradient(180deg,rgba(66,43,29,.9),rgba(29,19,12,.92));color:rgba(239,230,216,.6);font-family:var(--serif,Georgia,serif);font-size:12px;
+  letter-spacing:.02em;white-space:nowrap;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 8px rgba(0,0,0,.3)}
+.gy-fx[hidden],html:not(.gy-hassrc) .gy-fx{display:none}
+.gy-fx::before{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:rgba(239,230,216,.3);vertical-align:1px}
+.gy-fx[aria-pressed="true"]{color:var(--cream,#efe6d8);border-color:rgba(236,210,122,.8)}
+.gy-fx[aria-pressed="true"]::before{background:#ffb04a;box-shadow:0 0 6px #ffb04a}
+.gy-fx:focus-visible{outline:2px solid var(--brass-lt,#ecd27a);outline-offset:1px}
 .gy-src button{-webkit-appearance:none;appearance:none;height:26px;padding:0 9px;margin:0;border:0;border-radius:13px;background:none;cursor:pointer;
   color:var(--cream,#efe6d8);font-family:var(--serif,Georgia,serif);font-size:12px;letter-spacing:.02em;white-space:nowrap;-webkit-tap-highlight-color:transparent}
 .gy-src button[aria-checked="true"]{color:#2b1d05;background:radial-gradient(circle at 38% 30%,#fbe8a6,#dcb947 40%,#b08c1f 72%,#7d620f);box-shadow:inset 0 1px 1px rgba(255,255,255,.6)}
 .gy-src button[data-src="ytm"][aria-checked="true"]{color:#fff6ec;background:radial-gradient(circle at 38% 30%,#e2564b,#b3261e 55%,#7a1712)}
 .gy-src button:focus-visible{outline:2px solid var(--brass-lt,#ecd27a);outline-offset:1px}
-@media (max-width:370px){.gy-src button{padding:0 6px;font-size:11.5px}}
+@media (max-width:370px){.gy-src button,.gy-fx{padding:0 6px;font-size:11.5px}.gy-ctls{gap:4px}}
 .art.a4{background:radial-gradient(circle at 50% 42%,#efe6d8 0 9%,rgba(239,230,216,0) 9.5%),radial-gradient(circle at 50% 42%,#b3261e 0 30%,rgba(179,38,30,0) 30.5%),
   repeating-radial-gradient(circle at 50% 42%,rgba(255,255,255,.035) 0 1px,rgba(0,0,0,.25) 1px 2.4px),linear-gradient(160deg,#3a1513,#1d0b0a 60%,#120606)}
 .art.a4.pic{background-size:cover;background-position:center}
 #gySheet.gy-yt .gy-albums{display:none}
 #gySheet.gy-yt .gy-head{padding-top:10px}
-.gy-ytgo{margin-left:auto}
-/* (the card stays inside the sheet, which grows to its full height while the card is open: never under the bar) */
-#gySheet.gy-ymopen{min-height:min(56vh,460px)}
-.gy-ytmenu{position:absolute;z-index:3;right:12px;top:44px;max-height:calc(100% - 54px);box-sizing:border-box;width:min(300px,calc(100% - 24px));overflow:auto;overscroll-behavior:contain;padding:4px 0;
-  border-radius:10px;border:1px solid rgba(138,109,18,.45);background:linear-gradient(180deg,#fbf3e2,#f1e4c8);box-shadow:0 10px 28px rgba(0,0,0,.35);color:#3b2e22}
-.gy-ytmenu[hidden]{display:none}
-.gy-ym{display:flex;flex-direction:column;justify-content:center;width:100%;min-height:42px;padding:3px 14px;border:0;background:none;text-align:left;font-size:14px;line-height:1.25}
-.gy-ym b,.gy-ym small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.gy-ym b{font-weight:600;color:#2b1d05}
-.gy-ym small{font-size:11.5px;color:#6a5844}
-.gy-ym:active{background:rgba(201,162,39,.18)}
-.gy-ymhead{padding:8px 14px 4px;font-size:11.5px;letter-spacing:.04em;color:var(--brass-dk,#8a6d12);border-top:1px solid rgba(138,109,18,.22);margin-top:2px}
-.gy-ysearch{display:flex;gap:6px;padding:4px 10px 6px 14px;align-items:center}
+/* the sheet with 유튜브 뮤직: 대기열 | 보관함 | 찾기 at the head's end (as small as 원음 / LP), a row on its way, the name to find */
+.gy-yview button{min-width:0;padding:0 8px}
+.gy-row.gy-going{background:rgba(201,162,39,.1)}
+.gy-row.gy-going .gy-num{animation:gyBlink 1s ease-in-out infinite}
+@keyframes gyBlink{50%{opacity:.3}}
+.gy-adds .gy-ysearch{flex:1 1 100%;padding:0}
+.gy-ysearch{display:flex;gap:6px;align-items:center}
 .gy-ysearch input{flex:1;min-width:0;height:32px;padding:0 10px;border-radius:16px;border:1px solid rgba(138,109,18,.45);background:rgba(255,255,255,.6);font:inherit;font-size:13.5px;color:#2b1d05}
 .gy-ysearch button{flex:none;height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--brass-dk,#8a6d12);background:rgba(201,162,39,.2);font-size:12.5px;color:#3b2e22}
 

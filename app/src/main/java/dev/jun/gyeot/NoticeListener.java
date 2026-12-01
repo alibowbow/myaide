@@ -52,6 +52,8 @@ public final class NoticeListener extends NotificationListenerService {
     static volatile Runnable changed;
     @Override public void onListenerConnected() {
         super.onListenerConnected(); live = this; tell();
+        // YouTube Music's sound session, heard from now on (the LP page's turntable tone on it: YtMusicTone)
+        try { YtMusicTone.listen(this); } catch (RuntimeException | Error refused) { /* the page then uses the output mix, or says it cannot */ }
         // The navigation notices already up (a drive that began before 알림 접근 connected), off the main thread.
         try { ACT_IO.execute(this::readNavigation); } catch (RuntimeException stopped) { /* none */ }
     }
