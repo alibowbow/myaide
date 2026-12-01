@@ -19,7 +19,7 @@
        the packs of tape); six piano keys standing up through the top's slots, the handle swept up from its sockets, the
        knurled knobs on their skirts, the chrome ring round the speaker, rubber feet;
     ③ surfaces: the tan ABS on every part (the reference's #d8c4a1, lighter up and to the left, a little mottling, lighter worn
-       edges, a satin coat), its print painted here (the face's knob scales, the door's PUSH ▲, DULPERE, AUTO STOP and model
+       edges, a satin coat), its print painted here (the face's knob scales, the door's PUSH ▲, DEULPERAE, AUTO STOP and model
        line, the dial's FM, AM and SW scales, the keys' signs and names), the grille a painted perforated plate with the cone
        seen through its holes (averaged by its mipmaps: no shimmer), satin and chrome metal; the tape's own pictures
        (assets/piece/cassette/*.webp, painted once offline: tools/cassette_maps) and its writing in ballpoint (tape.js's
@@ -180,7 +180,7 @@ function spaced(g, t, x, y, sp, align = 'left') {
 }
 /*
   The radio's print, painted here once (S px a millimetre, each picture the part's own mm with y down): the face (the knobs'
-  scales and names), the door (PUSH ▲, DULPERE, AUTO STOP, the model line, the window's dark frame), the dial (its FM, AM and
+  scales and names), the door (PUSH ▲, DEULPERAE, AUTO STOP, the model line, the window's dark frame), the dial (its FM, AM and
   SW scales and the pointer's rail), the speaker's grille (a perforated plate over the cone), the keys' signs. Their tan is
   flat here: the body's shader gives it the lamp's gradient, a little mottling and its worn edges, the same on every part.
 */
@@ -213,7 +213,7 @@ function facePic(S) {
   g.textAlign = 'left';
   return K.tex(c, { aniso: 8 });
 }
-/** The door: tan, PUSH ▲ at its top left, the window's dark frame (#695948, the reference's), DULPERE and AUTO STOP under it, the model line. */
+/** The door: tan, PUSH ▲ at its top left, the window's dark frame (#695948, the reference's), DEULPERAE and AUTO STOP under it, the model line. */
 function doorPic(S) {
   const DR = LY.DOOR, w = Math.round(DR.w * S), h = Math.round(DR.h * S), [c, g] = K.canvas2d(w, h);
   ground(g, w, h, S, 4111, '#dac6a4');
@@ -224,7 +224,7 @@ function doorPic(S) {
   g.fillStyle = INKC; g.beginPath(); g.moveTo(6 * S, 7.2 * S); g.lineTo(8.6 * S, 3.6 * S); g.lineTo(11.2 * S, 7.2 * S); g.closePath(); g.fill();
   font(g, 1.8 * S, 800); spaced(g, 'PUSH', 8.6 * S, 9.9 * S, 0.15 * S, 'center');
   const y1 = h - 11 * S, y2 = h - 5.5 * S;
-  g.fillStyle = TERRA; font(g, 3.2 * S, 800); spaced(g, 'DULPERE', 7 * S, y1, 0.5 * S);
+  g.fillStyle = TERRA; font(g, 3.2 * S, 800); spaced(g, 'DEULPERAE', 7 * S, y1, 0.5 * S);
   g.fillStyle = INKC; font(g, 2.2 * S, 700); spaced(g, '◁ AUTO STOP', w - 7 * S, y1, 0.3 * S, 'right');
   g.fillStyle = SOFT; font(g, 1.9 * S, 600); spaced(g, LY.BANDS.join('  '), w / 2, y2, 0.35 * S, 'center');
   return K.tex(c, { aniso: 8 });

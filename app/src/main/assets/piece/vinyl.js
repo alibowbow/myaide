@@ -462,7 +462,7 @@
         + '<g id="lab3note" transform="translate(0 -34)" fill="#c9a227"><path d="M-3 -12v18.5a5 4 0 1 1-2.4-3.4V-12l11-3v4z"/><circle cx="-7.6" cy="6.5" r="1.4" fill="#ffc86a" opacity=".7"/></g>'
         + '<image id="lab3art" x="-25" y="-51" width="50" height="50" clip-path="url(#lab3clip)" preserveAspectRatio="xMidYMid slice" style="display:none"/>'
         + '<text font-size="9.4" letter-spacing="2.4" fill="#efe6d8"><textPath href="#arcTop" startOffset="25%" text-anchor="middle">MY MUSIC · 내 음악</textPath></text>'
-        + '<text font-size="6.4" letter-spacing="1.6" fill="#c9a227"><textPath href="#arcBot" startOffset="25%" text-anchor="middle">WALNUT &amp; BRASS · FROM YOUR PHONE</textPath></text>'
+        + '<text font-size="6.4" letter-spacing="1.6" fill="#c9a227"><textPath href="#arcBot" startOffset="25%" text-anchor="middle">DEULPERAE · FROM YOUR PHONE</textPath></text>'
         + '<text id="lab3t" y="22" text-anchor="middle" font-size="8.2" font-style="italic" fill="#efe6d8"></text>'
         + '<text id="lab3a" y="32" text-anchor="middle" font-size="6.2" fill="#efe6d8" fill-opacity=".72"></text>'
         + '<text id="lab3s" y="44" text-anchor="middle" font-size="6.2" letter-spacing="1.6" fill="#c9a227"></text>';
@@ -529,6 +529,20 @@
   let tab = kept.get('gy.lp.tab', 'deck');
   if (!TABS.some(t => t[0] === tab)) tab = 'deck';   // (곡목록, kept from before: the deck)
   const brand = document.querySelector('.brand'), logo = brand && brand.querySelector('.logo');
+  /* our own name on the piece (준: "하이파이 월넛을 우리만의 이름으로 다시 바꾸자", "앱이름 deulperae야"): the title, the deck's
+     nameplate, the amp's foot and the records' label line say Deulperae, not the piece's Hi-Fi Walnut */
+  (function ourName() {
+    const NAME = 'Deulperae', h1 = document.querySelector('.brand h1');
+    if (h1) h1.innerHTML = NAME + ' <em>Hi-Fi</em>';
+    document.title = NAME + ' Hi-Fi';
+    for (const t of document.querySelectorAll('svg text, svg textPath')) {
+      if (t.children.length) continue;
+      const w = t.textContent;
+      if (/HI-FI WALNUT/.test(w)) t.textContent = 'DEULPERAE · D-01';
+      else if (/WALNUT & BRASS/.test(w)) t.textContent = w.replace('WALNUT & BRASS', 'DEULPERAE');
+    }
+    for (const sp of document.querySelectorAll('.face-foot span')) if (/hi-fi walnut/i.test(sp.textContent)) sp.textContent = 'deulperae hi-fi';
+  })();
   const ctlsEl = document.createElement('div'); ctlsEl.className = 'gy-ctls'; ctlsEl.setAttribute('role', 'group'); ctlsEl.setAttribute('aria-label', '음악과 기계');
   const tabsEl = document.createElement('div'); tabsEl.className = 'gy-tabs'; tabsEl.setAttribute('role', 'tablist'); tabsEl.setAttribute('aria-label', 'LP 화면');
   tabsEl.innerHTML = TABS.map(([k, w]) => '<button type="button" role="tab" data-tab="' + k + '">' + w + '</button>').join('');

@@ -1147,7 +1147,7 @@
       + '<path d="' + rr(-D.w / 2, -D.h / 2, D.w, D.h, D.r) + '" fill="url(#gyT-door)" stroke="#a88e6c" stroke-width=".5"/>'
       + '<g font-family="ui-rounded,system-ui,sans-serif"><path d="M' + n1(-D.w / 2 + 6) + ' ' + n1(-D.h / 2 + 7) + 'l2.6 -3.6l2.6 3.6z" fill="#493b32"/>'
       + '<text x="' + n1(-D.w / 2 + 8.6) + '" y="' + n1(-D.h / 2 + 9.6) + '" font-size="1.8" font-weight="800" text-anchor="middle" fill="#493b32">PUSH</text>'
-      + '<text x="' + n1(-D.w / 2 + 7) + '" y="' + n1(D.h / 2 - 11) + '" font-size="3.2" font-weight="800" letter-spacing=".5" fill="#bd6849">DULPERE</text>'
+      + '<text x="' + n1(-D.w / 2 + 7) + '" y="' + n1(D.h / 2 - 11) + '" font-size="3.2" font-weight="800" letter-spacing=".5" fill="#bd6849">DEULPERAE</text>'
       + '<text x="' + n1(D.w / 2 - 7) + '" y="' + n1(D.h / 2 - 11) + '" font-size="2.2" font-weight="700" letter-spacing=".3" fill="#493b32" text-anchor="end">◁ AUTO STOP</text>'
       + '<text x="0" y="' + n1(D.h / 2 - 5.5) + '" font-size="1.9" letter-spacing=".35" fill="#6f5d4d" text-anchor="middle">' + BANDS[0] + '  <tspan font-weight="800">' + BANDS[1] + '</tspan></text></g>'
       + '<g clip-path="url(#gyT-wclip)"><path d="' + wpath + '" fill="#2e261f"/>'

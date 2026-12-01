@@ -230,7 +230,7 @@ function plateFace() {
   h.fillStyle = 'rgb(0,92,255)'; h.fillRect(0, 0, W, H);                // G roughness 0.36, B metal 1
   const name = (ctx, fill) => {
     ctx.font = '600 56px "Didot","Bodoni 72",' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if ('letterSpacing' in ctx) ctx.letterSpacing = '13px';
-    ctx.fillStyle = fill; ctx.fillText('HI-FI WALNUT · W-33', W / 2 + 6, H / 2 + 3);
+    ctx.fillStyle = fill; ctx.fillText('DEULPERAE · D-01', W / 2 + 6, H / 2 + 3);
   };
   name(g, '#120c04'); name(h, 'rgb(0,170,0)');                            // the enamel: rough 0.67, not metal
   return [tex(c), tex(m, { srgb: false })];

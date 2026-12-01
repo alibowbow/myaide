@@ -174,6 +174,9 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert(/ytm\/art/.test(s.cover), 'and on the cover in the liner notes');
       const liner = await f.evaluate(() => { const l = document.getElementById('liner'); return l ? { t: l.textContent.trim(), shown: getComputedStyle(l).display } : null; });
       assert(!liner || (liner.t === '' && liner.shown === 'none'), '준: "이 안내 없애줘" — no explanation under the cover: ' + JSON.stringify(liner));
+    const named = await f.evaluate(() => ({ h1: document.querySelector('.brand h1').textContent, title: document.title,
+      walnut: [...document.querySelectorAll('h1, svg text, svg textPath, .face-foot span')].map(e => e.textContent).filter(t => /walnut/i.test(t)) }));
+    assert(named.h1 === 'Deulperae Hi-Fi' && named.title === 'Deulperae Hi-Fi' && !named.walnut.length, '준: "앱이름 deulperae야" — our name, no Hi-Fi Walnut: ' + JSON.stringify(named));
       assert(/밤편지/.test(s.bar), 'the bar: ' + s.bar);
       assert.strictEqual(s.playing, false, 'YouTube Music paused: the page does not play');
       assert(s.omega < 1, 'the record still');
