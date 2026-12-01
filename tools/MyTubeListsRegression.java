@@ -29,6 +29,7 @@ final class MyTubeListsRegression {
             ordering(new MyTubeBook(new File(dir, "ordering")));
             videos(new MyTubeBook(new File(dir, "videos")));
             deleting(new MyTubeBook(new File(dir, "deleting")));
+            deletedStaysGone(new MyTubeBook(new File(dir, "gone")));
             theAi(new MyTubeBook(new File(dir, "ai")));
             keepsAll(new MyTubeBook(new File(dir, "all")));
             savingByName(new MyTubeBook(new File(dir, "named")));
@@ -178,6 +179,38 @@ final class MyTubeListsRegression {
         check(book.pinned(again.id()).isEmpty() && book.videos(again.id()).isEmpty(), "a list made again by the name starts empty");
         check(!again.id().equals(cook.id()), "with an id of its own, never another list's");
         same(List.of("찌개"), titles(book.pinned(cook.id())), "요리 untouched by it");
+    }
+
+    /**
+     * A deleted list stays gone, its files too: what still writes for it afterwards (a 라이브만 보기 check that ends after the
+     * delete, the player still on its videos marking one played or liked, a 저장 the AI chose it for before it went) brings none
+     * of them back (검토: "A deleted list's data is written back as orphan files after the delete"). A 저장 into it is refused,
+     * so the screen says so instead of "저장했어요" with the video in no list.
+     */
+    static void deletedStaysGone(MyTubeBook book) throws Exception {
+        MyTube.Feed gym = book.makeList("운동", true), cook = book.makeList("요리", true);
+        MyTube.Video squat = video("aaaaaaaaaaa", "스쿼트");
+        book.keep(gym.id(), squat); book.liveWatch(gym.id(), true);
+        book.remove(gym.id());
+        book.videos(gym.id(), List.of(squat), System.currentTimeMillis()); // its check, ending after the delete
+        book.playedNow(gym.id(), squat.id()); book.mark(gym.id(), squat, true); // the player still on its videos
+        book.addSource(gym.id(), new MyTube.Channel("", "핏채널", "/@fit", "@fit", "", ""));
+        boolean refused = false;
+        try { book.keep(gym.id(), video("bbbbbbbbbbb", "런지")); } catch (java.io.IOException gone) { refused = true; }
+        check(refused, "a 저장 into a deleted list is refused, not said done with the video in no list");
+        for (String file : new String[]{"feed-", "taste-", "pins-"}) check(!new File(book.dir(), file + gym.id() + ".json").exists(), file + gym.id() + ".json not made again");
+        same(List.of("요리"), names(book.lists()), "still gone");
+        check(book.savedIn("bbbbbbbbbbb") == null, "the refused video in no list");
+        // Lists and feeds that are there are written as before; a list made again by the name is a new one.
+        book.keep(cook.id(), squat); book.playedNow(cook.id(), squat.id());
+        same(List.of("스쿼트"), titles(book.pinned(cook.id())), "another list kept into as before");
+        same(List.of(squat.id()), book.played(cook.id()), "and played");
+        book.playedNow(MyTube.SEARCH_FEED, squat.id());
+        same(List.of(squat.id()), book.played(MyTube.SEARCH_FEED), "what plays from a search is remembered as before");
+        MyTube.Feed again = book.makeList("운동", true);
+        check(!again.id().equals(gym.id()), "made again: a new id");
+        book.keep(again.id(), squat);
+        same(List.of("스쿼트"), titles(book.pinned(again.id())), "kept into");
     }
 
     /** The AI: list_create and save into a named list; never a near name onto 준's list, never his list rewritten as a feed. */

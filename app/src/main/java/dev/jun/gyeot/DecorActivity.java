@@ -48,6 +48,14 @@ public final class DecorActivity extends Activity {
     private Ui ui; private LinearLayout body;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newFixedThreadPool(3);
+    /**
+     * 퍼레의 기억's own line: reading it for the sheet and forgetting, one at a time, never behind the pieces' catalogue and
+     * pictures, which fill work's three threads on a slow network (the sheet did not open, 지우기 changed nothing, and leaving
+     * the screen dropped a forget: work.shutdownNow). Never closed, so a forget asked for is done after the screen closes; its
+     * one thread ends by itself when idle.
+     */
+    private final ExecutorService memory = new java.util.concurrent.ThreadPoolExecutor(0, 1, 10, java.util.concurrent.TimeUnit.SECONDS,
+        new java.util.concurrent.LinkedBlockingQueue<>(), r -> new Thread(r, "decor-memory"));
     private boolean destroyed;
     private String collection = "opus", category = ""; private int shown = 20;
     private HtmlShowcase.Catalogue catalogue; private String loading = "";
@@ -238,8 +246,9 @@ public final class DecorActivity extends Activity {
     }
     /** 퍼레's memories, newest first: each can be deleted, or all at once (read off the main thread). */
     private void showMemory() {
-        work.execute(() -> {
-            List<dev.jun.gyeot.core.BuddyMemory.Entry> list = BuddyTalk.memories(this);
+        Context app = getApplicationContext();
+        memory.execute(() -> {
+            List<dev.jun.gyeot.core.BuddyMemory.Entry> list = BuddyTalk.memories(app);
             main.post(() -> { if (!destroyed) memorySheet(list); });
         });
     }
@@ -434,19 +443,33 @@ public final class DecorActivity extends Activity {
             for (dev.jun.gyeot.core.BuddyMemory.Entry e : shown)
                 // A book, not a sparkle (준 does not like star or sparkle icons).
                 ui.addRow(group, ui.listRow(R.drawable.ic_book, e.secret() ? Ui.ORANGE : Ui.ACCENT, (e.secret() ? "🔒 " : "") + e.text(), (e.done() ? "지킨 약속 · " : "") + dev.jun.gyeot.core.BuddyMemory.when(e.at(), now, zone),
-                    ui.smallChip("지우기", () -> { sheet.dismiss(); work.execute(() -> { BuddyTalk.forget(this, e.at()); main.post(() -> { if (!destroyed) showMemory(); }); }); }), null), true);
+                    ui.smallChip("지우기", () -> { sheet.dismiss(); Context app = getApplicationContext(); memory.execute(() -> { BuddyTalk.forget(app, e.at()); main.post(() -> { if (!destroyed) showMemory(); }); }); }), null), true);
             sheet.body.addView(group);
         }
         if (!list.isEmpty()) {
             LinearLayout clear = ui.group();
-            ui.addRow(clear, ui.listRow(R.drawable.ic_close, Ui.ERROR, "기억 모두 지우기", "퍼레가 처음부터 다시 기억해요", null, () -> {
-                sheet.dismiss(); work.execute(() -> BuddyTalk.forgetAll(this));
-                Toast.makeText(this, "퍼레의 기억을 모두 지웠어요", Toast.LENGTH_SHORT).show();
-            }), true);
+            ui.addRow(clear, ui.listRow(R.drawable.ic_close, Ui.ERROR, "기억 모두 지우기", "퍼레가 처음부터 다시 기억해요", null, () -> { sheet.dismiss(); forgetAll(list.size()); }), true);
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2); at.topMargin = ui.dp(12);
             sheet.body.addView(clear, at);
         }
         sheet.show();
+    }
+    /**
+     * 기억 모두 지우기: asked once (it deleted everything at a tap), then done on the memory's line and said once it is (it said
+     * 모두 지웠어요 before anything was deleted, and leaving the screen dropped the delete).
+     */
+    private void forgetAll(int count) {
+        android.app.AlertDialog ask = Ui.dialog(this).setTitle("퍼레의 기억 " + count + "개를 모두 지울까요?")
+            .setMessage("나만 아는 기억(🔒)도 함께 지워지고, 퍼레가 처음부터 다시 기억해요.")
+            .setNegativeButton("취소", null).setPositiveButton("모두 지우기", (d, w) -> {
+                Context app = getApplicationContext();
+                memory.execute(() -> {
+                    BuddyTalk.forgetAll(app);
+                    boolean gone = BuddyTalk.memories(app).isEmpty();
+                    main.post(() -> Toast.makeText(app, gone ? "퍼레의 기억을 모두 지웠어요" : "퍼레의 기억을 지우지 못했어요 · 다시 해 주세요", Toast.LENGTH_SHORT).show());
+                });
+            }).create();
+        ask.show();
     }
     private View kind(String name, String id) {
         android.widget.Button chip = ui.smallChip(name, () -> { category = id; shown = 20; draw(); });
