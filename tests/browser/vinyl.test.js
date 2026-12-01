@@ -48,7 +48,13 @@
   moves, the whole of it live only
   while the door or the tape moves; nothing drawn while nothing moves, while paused or while unseen, let go after a while
   unseen, the flat player back without WebGL or when it gives up (the app told once, d=tape); the 3D turntable never started
-  when the page opens on the cassette.
+  when the page opens on the cassette. Its camera (준: "카세트는 디폴트는 정면으로 보게 해줘", "내가 카메라 뷰는 조작가능하게"): straight
+  from the front at first (its two edges as far from the middle, no side in view), turned round by a finger dragged on it
+  (drawn live at most 30 a second while it moves, baked where it rests), its keys pressed where the turned picture shows them,
+  a drag begun on a key pressing nothing, the still picture the whole scene's from any view (nothing behind the door's frame or
+  the handle drawn over them, the empty room the same colour turning and still), kept for next time, two taps or 정면 setting it
+  back, the flat one always the front,
+  and the page still scrolled from around it and from the strip.
   Run: node vinyl.test.js   (VINYL_SHOTS=<dir> also saves preview_list_closed.png, preview_list_open.png, scan_sheet.png,
   tabs_deck|tape|amp|list.png, tabs_deck_3d.png, tall.png, tape_phone.png, tape_play.png, tape_eject.png, tape_3d.png and tape_fold.png;
   VINYL_PLAIN=1 serves the piece with the noise fixes only, to see the checks fail without the add-on; VINYL_ASSETS=<dir> serves
@@ -2002,6 +2008,10 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       assert.deepStrictEqual(d.hidden, ['hidden'], 'the flat player hidden under it');
       assert.deepStrictEqual([d.key, d.hit, d.under], [['visible', 'auto'], 'visible', 'gy-tdesk'], 'the keys and the cassette\'s hit box still there to press, over the canvas');
       assert.deepStrictEqual(d.words, ['visible', '정지'], 'the status over the 3D desk');
+      // (the parts in their pixels from a three-quarter view, as before 준 asked for the front: its right side, the keys' tops; the
+      // front itself is the camera's own check further on. Turned with the page's own camera: frame() is still the one source)
+      await f7.evaluate(() => __gyTape.setView({ el: 17, az: 17 }, true));
+      await until(f7, () => { const s = __gyTapeDeck.state(); return __gyTape.viewStill() && s.baked === s.view && s.fr.az === 17 && /^window/.test(s.pass); }, null, 60000, 'turned to a three-quarter view, baked there');
       // the warm floor, the body's tan and the door's, the label's cream paper (lighter than the tan), a hub's white nylon and a
       // pack's brown through the window (the face's start: the left pack full), the ▶ key's terracotta, a cream key, the body's
       // right side in the lamp's shade (the box seen from the right: its depth); the radio's own: the handle's tan over the top, the dial's cream paper and its red pointer (at the
@@ -2031,7 +2041,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       assert(lum(knob) < 80 && lum(knob) < lum(body) - 40, 'a knob\'s dark brown on the tan face: ' + knob);
       assert([floor, body, door, paper, hub, pack, play, cream, side, handle, dial, ptr, grille, ring, knob].every(p => p[3] === 255), 'opaque');
       // the camera fitted to the page's own table: frame()'s points where the 3D puts them (1 px)
-      const fit = await f7.evaluate(() => { const b = document.getElementById('gyTape').getBoundingClientRect(), f = __gyTape.frame(b.width, b.height), L = __gyTape.LAY, B = L.BODY;
+      const fit = await f7.evaluate(() => { const b = document.getElementById('gyTape').getBoundingClientRect(), f = __gyTape.frame(b.width, b.height, __gyTape.camView()), L = __gyTape.LAY, B = L.BODY;
         return [[-B.W / 2, 0, L.ZF], [B.W / 2, L.TOP, -L.ZF], [L.DOOR.cx, L.DOOR.cy, L.ZF], [0, L.TOP + L.HANDLE.h, L.HANDLE.z], [L.KNOBS.bass[0], L.KNOBS.bass[1], L.ZF + L.KNOBS.h]].map(p => { const a = f.P(...p), c = __gyTapeDeck.at(...p); return +Math.hypot(a[0] - c[0], a[1] - c[1]).toFixed(2); }); });
       assert(fit.every(x => x < 1), 'the player where the table has it: ' + fit);
       console.log('     ready in ' + d.stats.prep.first + ' ms (pictures ' + d.stats.prep.pictures + ', shaders ' + (d.stats.prep.shaders - d.stats.prep.pmrem) + ', bake A ' + d.stats.prep.bakeA + ', G ' + d.stats.prep.bakeG + '); '
@@ -2062,7 +2072,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       console.log('     the keys\' fronts at rest ' + JSON.stringify(k0) + ', ▶ latched ' + JSON.stringify(k1));
       // (▶'s terracotta gone from that line of sight: the tan top behind it there instead)
       assert((k0[1][0] - k0[1][1]) - (k1[1][0] - k1[1][1]) > 25 && Math.abs(lum(k1[0]) - lum(k0[0])) < 4, 'in the picture ▶ has gone down, ◀◀ has not: ' + JSON.stringify([k0, k1]));
-      const a = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), l: __gyTape.state().angles.l }));
+      const a = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), l: __gyTape.state().angles.l, live: __gyTapeDeck.stats().passes.live || 0 }));
       const steps = [];
       for (let i = 0; i < 12; i++) { steps.push(await f7.evaluate(() => [__gyTape.state().angles.sl, __gyTape.state().angles.sr])); await f7.waitForTimeout(150); }
       const b = await f7.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), l: __gyTape.state().angles.l, st: __gyTapeDeck.state(), passes: __gyTapeDeck.stats().passes }));
@@ -2075,7 +2085,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       const want = await f7.evaluate(() => __gyTape.LAY.dialX(__gyTape.state().dial));
       assert(Math.abs(lv.ptr - want) < 0.3 && lv.ptr > g7.DI.x0 + 3, 'the pointer at the place (track ii, a minute in): ' + JSON.stringify([lv.ptr, want]));
       assert(/^window/.test(b.st.pass) && b.st.share.win < 0.16 && b.st.share.keys < 0.1 && b.st.share.dial < 0.1 && b.st.share.knobs < 0.08 && b.st.gValid, 'the window, the keys, the dial and the knobs live in their scissors over the bake: ' + JSON.stringify([b.st.pass, b.st.share]));
-      assert(!b.passes.live, 'no picture of the whole scene drawn live while only the tape moves: ' + JSON.stringify(b.passes));
+      assert.strictEqual((b.passes.live || 0) - a.live, 0, 'no picture of the whole scene drawn live while only the tape moves: ' + JSON.stringify(b.passes));
     });
     await check('3D, paused: Ⅱ latched over ▶, and no canvas pictures at all (the LED blinks in the page)', async () => {
       await tap7('pause');
@@ -2338,6 +2348,181 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       assert.deepStrictEqual(t9.errors, []);
     });
     await t9.ctx.close();
+
+    // The camera (준: "카세트는 디폴트는 정면으로 보게 해줘", "내가 카메라 뷰는 조작가능하게"): the 3D player straight from the front
+    // at first; a finger on it turns it round (one finger), two pinch, two taps or 정면 set it back; its keys pressed from any
+    // angle; kept for next time; around it and on the strip the page scrolls as before.
+    const shelf10 = { rev: 1, items: [], pick: '' }, calls10 = { list: 0, pick: [], media: [], del: [] };
+    const t10 = await open(b3, html, shelf10, calls10, { test: true, adapt: false, pr: 1 }, { tape: { test: true, adapt: false, pr: 1 },
+      init: () => { try { localStorage.setItem('gy.lp.deck', 'tape'); } catch (e) {} } });
+    let f10 = t10.frame;
+    const ready10 = () => until(f10, () => !!window.__gyTape && __gy.view === 'tape' && window.__gyTapeDeck && (__gyTapeDeck.ready || __gyTapeDeck.css), null, 120000, 'the 3D cassette');
+    /** Come to rest where it was turned, and baked there (the camera still, its picture the window over a new bake). */
+    const rested10 = (what = 'at rest, baked') => until(f10, () => { const s = __gyTapeDeck.state(); return __gyTape.viewStill() && s.baked === s.view && !s.orbit && /^window/.test(s.pass); }, null, 60000, what);
+    const view10 = () => f10.evaluate(() => Object.assign(__gyTape.view, { fr: __gyTapeDeck.state ? __gyTapeDeck.state().fr : null, kept: localStorage.getItem('gy.lp.tapeView'), chip: !document.querySelector('#gyTape .gy-tfront').hidden }));
+    /** A point of the player (mm, the world) on the page (CSS px of the top page, the frame filling it). */
+    const page10 = p => f10.evaluate(p => { const b = document.getElementById('gyTape').getBoundingClientRect(), a = __gyTapeDeck.at(...p); return [b.left + a[0], b.top + a[1]]; }, p);
+    /** A drag with the mouse from (x, y) by dx, dy in n steps, a frame between them. */
+    const drag10 = async (x, y, dx, dy, n = 10) => { await t10.page.mouse.move(x, y); await t10.page.mouse.down(); for (let i = 1; i <= n; i++) { await t10.page.mouse.move(x + dx * i / n, y + dy * i / n); await f10.waitForTimeout(30); } await t10.page.mouse.up(); };
+    await check('the 3D cassette at first straight from the front (no turn, a few degrees over the face\'s middle): its left and right edges as far from the middle, the same picture either side of it (no right side in view); no 정면 chip', async () => {
+      await ready10();
+      await rested10();
+      const v = await view10();
+      assert.deepStrictEqual([v.front, v.aim.az, v.fr.az, v.chip, v.kept], [true, 0, 0, false, null], 'the front: ' + JSON.stringify(v));
+      assert(v.fr.el > 0 && v.fr.el <= 6, 'a few degrees over the face\'s middle (the keys still read as keys): ' + v.fr.el);
+      const r = await f10.evaluate(() => {
+        const L = __gyTape.LAY, B = L.BODY, ZF = L.ZF, w = document.getElementById('gyTape').getBoundingClientRect().width, ys = [B.y0 + B.H / 2, L.TOP - 15];
+        const geo = ys.map(y => { const a = __gyTapeDeck.at(-B.W / 2, y, ZF), c = __gyTapeDeck.at(B.W / 2, y, ZF); return [w / 2 - a[0], c[0] - w / 2, a[1] - c[1]]; });
+        const pts = []; for (const y of ys) for (const x of [-(B.W / 2 + 5), B.W / 2 + 5]) pts.push(__gyTapeDeck.at(x, y, ZF));
+        return { geo, px: __gyTapeDeck.probe(pts).map(p => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]), w };
+      });
+      console.log('     the front: the face\'s edges ' + r.geo.map(g => g.map(x => x.toFixed(1)).join('/')).join(', ') + ' px from the middle; just outside them ' + r.px.map(x => x.toFixed(0)).join(' '));
+      assert(r.geo.every(([a, c, dy]) => Math.abs(a - c) < 1.5 && Math.abs(dy) < 0.5 && a > r.w * 0.4), 'the face\'s left and right edges as far from the middle, level: ' + JSON.stringify(r.geo));
+      assert(Math.abs(r.px[0] - r.px[1]) < 15 && Math.abs(r.px[2] - r.px[3]) < 15, 'the same either side just outside the face (no side of the box in view on the right): ' + r.px.map(x => x.toFixed(0)));
+      // (the player itself takes the finger, around it the page: its outline's box)
+      const o = await f10.evaluate(() => { const q = document.querySelector('#gyTape .gy-torbit'), r = q.getBoundingClientRect(), b = document.getElementById('gyTape').getBoundingClientRect(), d = document.querySelector('#gyTape .gy-tdesk').getBoundingClientRect();
+        return { ta: getComputedStyle(q).touchAction, shown: getComputedStyle(q).display, inside: r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5, below: d.bottom - r.bottom, strip: getComputedStyle(document.querySelector('#gyTape .gy-tstrip')).touchAction, desk: getComputedStyle(document.querySelector('#gyTape .gy-tdesk')).touchAction }; });
+      assert.deepStrictEqual([o.ta, o.shown, o.inside, o.strip, o.desk], ['none', 'block', true, 'auto', 'auto'], 'the player takes the finger, the floor and the strip leave it to the page: ' + JSON.stringify(o));
+      if (SHOTS) await t10.page.screenshot({ path: path.join(SHOTS, 'tape_front.png') });
+    });
+    await check('a finger dragged on the player turns it round (left: its right side comes round; down: its top into view), drawn live at most 30 a second while it moves, nothing once still, baked where it rests; 정면 shown; kept for next time', async () => {
+      const [x, y] = await page10([72.5, 64.5, 34]);       // (the grille's middle)
+      const n0 = await f10.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now() }));
+      await drag10(x, y, -80, 40);
+      const n1 = await f10.evaluate(() => ({ n: __gyTapeDeck.draws, t: performance.now(), live: __gyTapeDeck.stats().passes.live || 0 }));
+      await rested10('turned, at rest, baked');
+      const v = await view10(), s = (n1.t - n0.t) / 1000;
+      console.log('     dragged 80 px left, 40 down: turned to ' + v.aim.az.toFixed(1) + '° round, ' + v.aim.el.toFixed(1) + '° up; ' + (n1.n - n0.n) + ' pictures in ' + s.toFixed(2) + ' s of the drag');
+      assert(v.aim.az > 30 && v.aim.az <= 60 && v.aim.el > 15 && v.aim.el <= 45 && Math.abs(v.fr.az - v.aim.az) < 0.01 && Math.abs(v.fr.el - v.aim.el) < 0.01, 'turned, the 3D camera there: ' + JSON.stringify(v));
+      assert(n1.n - n0.n >= 1 && n1.n - n0.n <= Math.ceil(s * 30) + 2 && n1.live > 0, 'drawn live while it turned, at most 30 a second: ' + (n1.n - n0.n) + ' in ' + s.toFixed(2) + ' s');
+      const k = JSON.parse(v.kept || 'null');
+      assert(v.chip && k && Math.abs(k.az - v.aim.az) < 0.05 && Math.abs(k.el - v.aim.el) < 0.05, '정면 shown, the view kept: ' + JSON.stringify([v.chip, v.kept]));
+      const a = await f10.evaluate(() => __gyTapeDeck.draws); await f10.waitForTimeout(1500);
+      assert.strictEqual(await f10.evaluate(() => __gyTapeDeck.draws), a, 'nothing drawn once still');
+      // (the side the drag brought round: the right one, out to the right of the face's edge; the top seen from over it)
+      const side = await f10.evaluate(() => { const L = __gyTape.LAY, B = L.BODY, p = __gyTapeDeck.at(B.W / 2, B.y0 + B.H / 2, 0), q = __gyTapeDeck.at(B.W / 2, B.y0 + B.H / 2, L.ZF), r = __gyTapeDeck.at(0, L.TOP, 0), u = __gyTapeDeck.at(0, L.TOP, L.ZF); return { right: p[0] - q[0], top: u[1] - r[1] }; });
+      assert(side.right > 10 && side.top > 5, 'its right side and its top in view: ' + JSON.stringify(side));
+      // a pinch: nearer, never so near that any of it leaves the box
+      await f10.evaluate(() => __gyTape.setView(Object.assign({}, __gyTape.view.aim, { zoom: 9 }), true));
+      const z = await f10.evaluate(() => { const b = document.getElementById('gyTape').getBoundingClientRect(), f = __gyTape.frame(b.width, b.height, __gyTape.camView()); return { zoom: __gyTape.view.aim.zoom, box: f.box, w: b.width, h: b.width * 0.68 }; });
+      assert(z.zoom <= 1.3 && z.box[0] >= -0.5 && z.box[2] <= z.w + 0.5 && z.box[1] >= -0.5 && z.box[3] <= z.h + 0.5, 'nearer at most a little, the whole player in the box: ' + JSON.stringify(z));
+      await f10.evaluate(() => __gyTape.setView(Object.assign({}, __gyTape.view.aim, { zoom: 1 }), true));
+      await rested10();
+    });
+    await check('from any view the still picture (the bake with the window and the keys live in their scissors) is the whole scene drawn live: the door\'s frame over the well and the tape, the handle over the top\'s print; the backdrop the same while it turns (no jump as the finger starts or lets go)', async () => {
+      // (seen from steeply over it, the window's scissor drew the dark well and the tape over the door's frame, and the keys'
+      // the top's print over the handle's foot: parts drawn alone in a box, nothing in front of them; and the empty room over
+      // the floor, seen from the front, was the bake's clear colour through the tone curve at rest, the plain one while turning)
+      const out = [];
+      for (const v of [{ el: 42, az: 10 }, { el: 30, az: -45 }, { el: 45, az: 60 }, null]) {
+        await f10.evaluate(v => __gyTape.setView(v, true), v);
+        await until(f10, v => Math.abs(__gyTapeDeck.state().fr.el - (v ? v.el : __gyTape.LAY.FRONT.el)) < 0.01, v, 60000, 'the 3D camera there');
+        await rested10();
+        const r = await f10.evaluate(() => {
+          const st = __gyTapeDeck.state(), [W, H] = st.css, pts = [];
+          for (const k of ['win', 'keys']) { const [x, y, w, h] = st.scissor[k]; for (let px = x + 1; px < x + w - 1; px += 2) for (let py = H - y - h + 1; py < H - y - 1; py += 2) pts.push([px, py]); }
+          const bg = [[4, 4], [W - 4, 4], [W / 2, 4]];
+          const lum = p => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+          const still = __gyTapeDeck.probe(pts.concat(bg));
+          __gyTapeDeck.pose({ pose: { x: 0.0001 } });
+          const live = __gyTapeDeck.probe(pts.concat(bg)), pass = __gyTapeDeck.state().pass;
+          __gyTapeDeck.pose(null);
+          // (a patch apart, not an edge: the bake's edges are smoothed at twice the size, the live picture's are not, so a line a
+          // pixel wide may differ; a point apart with its neighbours right, below and across is a part drawn where it is hidden)
+          const apart = new Set(); for (let i = 0; i < pts.length; i++) if (Math.abs(lum(still[i]) - lum(live[i])) > 45) apart.add(pts[i].join());
+          let off = 0; for (const k of apart) { const [x, y] = k.split(',').map(Number); if (apart.has((x + 2) + ',' + y) && apart.has(x + ',' + (y + 2)) && apart.has((x + 2) + ',' + (y + 2))) off++; }
+          const b = bg.map((_, j) => +Math.abs(lum(still[pts.length + j]) - lum(live[pts.length + j])).toFixed(1));
+          return { off, edge: apart.size, n: pts.length, bg: b, pass };
+        });
+        out.push(Object.assign({ v: v ? v.el + '/' + v.az : 'front' }, r));
+      }
+      console.log('     still vs live: ' + out.map(o => o.v + ' ' + o.off + ' patches (' + o.edge + ' points) of ' + o.n + ' apart, backdrop ' + o.bg.join('/')).join('; '));
+      assert(out.every(o => o.pass === 'live'), 'drawn live for the comparison: ' + JSON.stringify(out));
+      assert(out.every(o => o.off <= 2), 'the still picture the whole scene\'s in the window\'s and the keys\' boxes: ' + JSON.stringify(out));
+      assert(out.every(o => o.bg.every(d => d < 4)), 'the backdrop the same still and turning: ' + JSON.stringify(out));
+      await rested10('the front, baked');
+    });
+    await check('turned, a tap on ▶ where the picture shows it plays (the keys\' hit boxes follow the camera); a drag that begins on a key turns the player and presses nothing', async () => {
+      const g = await f10.evaluate(() => { const L = __gyTape.LAY, [x0, x1] = L.keyX(1), b = document.getElementById('gyTape').getBoundingClientRect(), a = __gyTapeDeck.at((x0 + x1) / 2, L.TOP + L.KEYS.up - 1, L.KEYS.cz + L.KEYS.d / 2 - 1);
+        const hit = document.querySelector('#gyTape .gy-tkey[data-k="play"]').getBoundingClientRect(), at = [b.left + a[0], b.top + a[1]];
+        return { at, inside: at[0] >= hit.left && at[0] <= hit.right && at[1] >= hit.top && at[1] <= hit.bottom, under: document.elementFromPoint(at[0], at[1]).dataset.k }; });
+      assert.deepStrictEqual([g.inside, g.under], [true, 'play'], '▶\'s hit box where the turned picture shows ▶: ' + JSON.stringify(g));
+      const a0 = (await view10()).aim;
+      const st = await f10.evaluate(() => __gyTape.state().mode);
+      await drag10(g.at[0], g.at[1], 50, 0);
+      await f10.waitForTimeout(500);
+      const a1 = (await view10()).aim;
+      assert(a1.az < a0.az - 10 && await f10.evaluate(() => __gyTape.state().mode) === st && !await f10.evaluate(() => __lp.playing), 'turned, nothing pressed: ' + JSON.stringify([a0, a1]));
+      await rested10();
+      const g2 = await f10.evaluate(() => { const L = __gyTape.LAY, [x0, x1] = L.keyX(1), b = document.getElementById('gyTape').getBoundingClientRect(), a = __gyTapeDeck.at((x0 + x1) / 2, L.TOP + L.KEYS.up - 1, L.KEYS.cz + L.KEYS.d / 2 - 1); return [b.left + a[0], b.top + a[1]]; });
+      await t10.page.touchscreen.tap(g2[0], g2[1]);
+      await until(f10, () => __lp.playing && !__lp.busy && __gyTape.state().mode === 'play', null, 15000, 'playing from the turned ▶');
+      await f10.evaluate(() => __gyTape.press('stop'));
+      await until(f10, () => __gyTape.state().mode === 'stop' && !__lp.busy, null, 15000, 'stopped');
+    });
+    await check('kept for next time: the page opened again, the 3D cassette from where it was turned (and the flat one still from the front under it)', async () => {
+      const before = (await view10()).aim;
+      await t10.page.reload();
+      f10 = t10.page.frames().find(f => f.url().startsWith(PIECE));
+      await f10.waitForLoadState('load');
+      await ready10();
+      await rested10('made again, at the kept view');
+      const v = await view10();
+      assert(Math.abs(v.aim.az - before.az) < 0.05 && Math.abs(v.aim.el - before.el) < 0.05 && Math.abs(v.fr.az - before.az) < 0.05 && v.chip, 'the kept view: ' + JSON.stringify([before, v]));
+    });
+    await check('two taps on the player (not on a key) spring it back to the front, the kept view forgotten; 정면 does the same; the flat cassette never turns', async () => {
+      const [x, y] = await page10([72.5, 64.5, 34]);
+      await t10.page.touchscreen.tap(x, y); await f10.waitForTimeout(120); await t10.page.touchscreen.tap(x, y);
+      // (on its spring: in between at first, the front within a second)
+      await f10.waitForTimeout(60);
+      const mid = (await view10()).cam;
+      // (the spring steps with the frames: software WebGL here draws a whole picture in most of a second, a phone 30 a second)
+      await until(f10, () => __gyTape.view.front && __gyTape.viewStill(), null, 60000, 'back to the front');
+      await rested10('the front, baked');
+      const v = await view10();
+      assert(Math.abs(mid.az) > 1, 'sprung back, not jumped: ' + JSON.stringify(mid));
+      assert.deepStrictEqual([v.front, v.fr.az, v.kept, v.chip], [true, 0, null, false], 'the front, nothing kept: ' + JSON.stringify(v));
+      await f10.evaluate(() => __gyTape.setView({ el: 20, az: -30 }, true));
+      await rested10();
+      await until(f10, () => !document.querySelector('#gyTape .gy-tfront').hidden, null, 5000, '정면 shown when turned');
+      await f10.locator('#gyTape .gy-tfront').tap();
+      await until(f10, () => __gyTape.view.front && __gyTape.viewStill(), null, 60000, 'back to the front by 정면');
+      assert.deepStrictEqual([(await view10()).kept, (await view10()).chip], [null, false]);
+      // the flat player (the 3D one given up): a drag on it does nothing
+      await f10.evaluate(() => __gyTape.setView({ el: 20, az: -30 }, true));
+      await f10.evaluate(() => __gyTapeDeck.off('test'));
+      const before = (await view10()).aim, [x2, y2] = await f10.evaluate(() => { const r = document.querySelector('#gyTape .gy-tdesk').getBoundingClientRect(); return [r.left + r.width * 0.75, r.top + r.height * 0.5]; });
+      await drag10(x2, y2, -80, 30);
+      const after = await view10();
+      assert.deepStrictEqual([after.aim, after.shown.az, after.chip], [before, 0, false], 'the flat one: front, nothing turned by a drag, no chip: ' + JSON.stringify(after));
+    });
+    await check('the page still scrolls under a finger dragged up on the strip or the floor beside the player; on the player the same drag tilts it and the page stays', async () => {
+      await f10.evaluate(() => { __gyTape.setView(null, true); window.scrollTo(0, 0); });
+      // (the 3D player again)
+      await t10.page.reload(); f10 = t10.page.frames().find(f => f.url().startsWith(PIECE)); await f10.waitForLoadState('load');
+      await ready10(); await rested10();
+      const cdp = await t10.ctx.newCDPSession(t10.page);
+      // (a finger as the phone's touch screen sends it, through the browser's own scrolling: up 160 px in 12 moves, then held
+      // still a moment so it lets go without a fling: a fling still running would take the next finger as its stop)
+      const scrollAt = async (x, y) => { await f10.evaluate(() => window.scrollTo(0, 0)); await f10.waitForTimeout(300);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 160 * i / 12 }] }); await f10.waitForTimeout(16); }
+        for (let i = 0; i < 6; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 160 }] }); await f10.waitForTimeout(25); }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await f10.waitForTimeout(700);
+        return f10.evaluate(() => ({ y: window.scrollY, el: __gyTape.view.aim.el })); };
+      // (the floor under the player, between its feet: the launcher's own edges take a finger at the screen's sides)
+      const pts = await f10.evaluate(() => { const r = s => document.querySelector('#gyTape ' + s).getBoundingClientRect(), st = r('.gy-tstrip'), o = r('.gy-torbit'), d = r('.gy-tdesk');
+        return { strip: [st.left + st.width * 0.5, st.top + 8], floor: [d.left + d.width / 2, (o.bottom + d.bottom) / 2], player: [o.left + o.width * 0.8, o.top + o.height * 0.5], room: document.scrollingElement.scrollHeight - innerHeight }; });
+      assert(pts.room > 100, 'a page long enough to scroll: ' + pts.room);
+      const strip = await scrollAt(...pts.strip), floor = await scrollAt(...pts.floor), on = await scrollAt(...pts.player);
+      console.log('     dragged up 160 px: on the strip the page went ' + strip.y + ' px, beside the player ' + floor.y + ' px, on the player ' + on.y + ' px (tilted to ' + on.el.toFixed(1) + '°)');
+      const under = await f10.evaluate(p => { const e = document.elementFromPoint(...p); return e && e.className + ':' + getComputedStyle(e).touchAction; }, pts.floor);
+      assert(strip.y > 40 && floor.y > 40, 'the page scrolled from the strip and from beside the player: ' + JSON.stringify([strip, floor, pts, under]));
+      assert(on.y < 5 && on.el < 0.5, 'on the player: tilted (dragged up: from lower), the page where it was: ' + JSON.stringify(on));
+      await f10.evaluate(() => { __gyTape.setView(null, true); window.scrollTo(0, 0); });
+      assert.deepStrictEqual(t10.errors, []);
+    });
+    await t10.ctx.close();
 
     // The unfolded Fold: the 3D deck in its tab, as large as fits; hidden with another tab, nothing drawn or baked for it.
     const shelf6 = { rev: 1, items: [], pick: '' }, calls6 = { list: 0, pick: [], media: [], del: [] };

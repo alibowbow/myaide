@@ -3,7 +3,8 @@
   만들어야지", "카세트플레이어 찾아봐 인터넷에서", then three photos of what he meant: portable radio-cassette recorders), drawn over
   tape.js's flat picture in the same box, from its table (window.__gyTape.LAY, frame()) and its state (__gyTape.state()): a
   radio-cassette recorder (카세트 라디오) as the photos have it, in the reference page's warm tan, standing on a warm floor under
-  one lamp, seen from in front, 17° above and 17° to the right with a long lens (fov 15°).
+  one lamp, seen at first straight from the front (4° over the face's middle) with a long lens (fov 15°), turned round by 준's
+  finger from there (tape.js: the view; drawn live from it while it moves, baked again where it rests).
 
   What is drawn (in engine/story/engine3d/GRAPHICS.md's order):
     ① light: one warm key lamp up and to the left (soft PCF shadows: the player's on the floor, the handle's and the keys' on
@@ -755,6 +756,9 @@ async function main() {
   const own = { gl, cv, R: null, env: null, scenes: [], textures: [], observers: [], targets: () => [rtA, rtG, rtW, tiny] };
   let stopped = false, lost = false, hideTimer = 0;
   const BD = LY.BODY, KY = LY.KEYS, KN = LY.KNOBS, DI = LY.DIAL, CA = LY.CASAT, TOPY = LY.TOP, ZF = LY.ZF;
+  // (the empty room over the floor, as the canvas shows A's clear colour 0xd9c6a4 after the tone curve: the live picture's own
+  // clear, so the backdrop does not jump as a finger starts turning the player from the front or lets it go)
+  const SHOWN_BG = 0xece3d0;
   const ROOM = { panels: [[0.16, 2.4, 0xfff0dc, 9, -0.2, 2.6, -1.4, 0.4], [1.6, 0.5, 0xfff3e6, 2.4, -0.35, 0.55, 2.2, 0], [2.0, 1.6, 0xffe0b8, 1.6, -1.75, 2.6, -1.1, 0]] };
   try {
     R = own.R = new THREE.WebGLRenderer({ canvas: cv, context: gl, antialias: true, alpha: false });
@@ -822,12 +826,18 @@ async function main() {
       for (const l of [B.key, B.fill, B.rim]) l.target.updateMatrixWorld();
       R.shadowMap.needsUpdate = true;
     }
+    /** The camera at view v (tape.js's: the one 준 turned it to), as frame() has it for this box. */
+    let camKey = '', bakedView = '', orbit = false, camFront = true;
+    function camAt(v) {
+      fr = TP.frame(cssW, cssH, v);
+      K.fitCam(camera, fr, cssW, cssH, new THREE.Vector3(...fr.target));
+      camKey = TP.viewKey(v); camFront = camKey === TP.viewKey(LY.FRONT);
+    }
     function size() {
       const r = box.getBoundingClientRect(); cssW = Math.max(1, Math.round(r.width)); cssH = Math.max(1, Math.round(r.height));
       R.setPixelRatio(pr); R.setSize(cssW, cssH, false);
       R.getDrawingBufferSize(ss); stats.pr = pr; stats.w = ss.x; stats.h = ss.y;
-      fr = TP.frame(cssW, cssH);
-      K.fitCam(camera, fr, cssW, cssH, new THREE.Vector3(...fr.target));
+      camAt(TP.camView());
       lights();
       // the tape's window (with its packs as far as they reach) through the door's pane; the keys along the top; the dial's
       // window (its pointer); the two knobs
@@ -843,11 +853,11 @@ async function main() {
     }
     const mk = () => new THREE.WebGLRenderTarget(ss.x, ss.y, { type: THREE.HalfFloatType, depthBuffer: false });
     /** A scene into a target: at twice the size and averaged down when that is not too many pixels, else with 4× MSAA. */
-    function bakeInto(scene, rt, clear) {
+    function bakeInto(scene, rt, clear, pre) {
       const k = ss.x * ss.y * 4 <= 4.5e6 ? 2 : 1;
       const tmp = new THREE.WebGLRenderTarget(ss.x * k, ss.y * k, { type: THREE.HalfFloatType, samples: k > 1 ? 0 : 4 });
       R.setScissorTest(false);
-      R.setClearColor(clear[0], clear[1]); R.setRenderTarget(tmp); R.clear(); R.render(scene, camera);
+      R.setClearColor(clear[0], clear[1]); R.setRenderTarget(tmp); R.clear(); if (pre) pre(); R.render(scene, camera);
       downM.uniforms.map.value = tmp.texture; R.setRenderTarget(rt); R.clear(); R.render(downS, camera);
       R.setRenderTarget(null); tmp.dispose(); R.setClearColor(0xd9c6a4, 1);
     }
@@ -859,6 +869,15 @@ async function main() {
       if (o.top) { want[up] = 1; want['g' + up] = 1; } if (o.bottom) { want[down] = 1; want['g' + down] = 1; }
       for (const [k, list] of Object.entries(B.parts)) for (const m of list) m.visible = !!want[k];
     };
+    /** Parts drawn into the depth alone (no colour): what stands in front of a scissor's own parts from a turned view, so they
+     *  stay hidden behind it as in the whole picture (the door's frame over the well and the tape behind its window, the handle
+     *  and the tuning knob over the top's print and the keys). Seen from steeply over the player the window's scissor drew the
+     *  dark well and the tape's label over the door's frame, the keys' the print over the handle's foot. Left shown as o.
+     *  From the front nothing stands there (the scissors' boxes are the parts' own), so it is not drawn: a phone's default
+     *  picture as light as before. */
+    const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+    { const keep = new THREE.Scene(); keep.add(new THREE.Mesh(new THREE.BufferGeometry(), depthOnly)); own.scenes.push(keep); }   // (let go with the rest)
+    function occlude(o) { show(o); S.overrideMaterial = depthOnly; R.render(S, camera); S.overrideMaterial = null; }
     /** The lamp's shadow map drawn again (2048) with everything shown (the keys' and the knobs' shadows too). */
     function refreshShadow() {
       if (!tiny) tiny = new THREE.WebGLRenderTarget(1, 1);
@@ -871,6 +890,7 @@ async function main() {
       if (!rtA || rtA.width !== ss.x || rtA.height !== ss.y) { if (rtA) rtA.dispose(); rtA = mk(); }
       poseRest(); refreshShadow(); show(STILL);
       bakeInto(S, rtA, [0xd9c6a4, 1]);
+      bakedView = camKey;
       api.bakes++; stats.prep.bakeA = Math.round(performance.now() - t);
       bakeG();
     }
@@ -880,7 +900,7 @@ async function main() {
       if (!rtG || rtG.width !== ss.x || rtG.height !== ss.y) { if (rtG) rtG.dispose(); rtG = mk(); }
       if (!rtW || rtW.width !== ss.x || rtW.height !== ss.y) { if (rtW) rtW.dispose(); rtW = new THREE.WebGLRenderTarget(ss.x, ss.y, { type: THREE.HalfFloatType, depthBuffer: true, samples: 4 }); }
       poseRest(); show({ top: 1, pane: 1 });
-      bakeInto(S, rtG, [0x000000, 0]);
+      bakeInto(S, rtG, [0x000000, 0], camFront ? null : () => { occlude({ door: 1 }); show({ top: 1, pane: 1 }); });
       show(ALL);
       gValid = true; labKey = lab.key; api.bakes++; stats.prep.bakeG = Math.round(performance.now() - t);
     }
@@ -917,15 +937,15 @@ async function main() {
       const pk = h.packs || st.shown, angL = h.angL != null ? h.angL : st.angles.l, angR = h.angR != null ? h.angR : st.angles.r;
       const stepL = h.sl != null ? h.sl : st.angles.sl, stepR = h.sr != null ? h.sr : st.angles.sr;
       const travel = Object.assign({}, st.travel, h.travel || {}), vol = h.vol != null ? h.vol : st.vol, bass = h.bass != null ? h.bass : st.bass, dial = h.dial != null ? h.dial : st.dial;
-      const moving = !!(p.x || p.z || p.lift || p.rot || p.door || p.tip || p.tiltX || p.tiltZ || (p.o != null && p.o < 1));
+      const posed = !!(p.x || p.z || p.lift || p.rot || p.door || p.tip || p.tiltX || p.tiltZ || (p.o != null && p.o < 1)), moving = posed || orbit;
       const tug = st.tug < 0.14 ? Math.sin(st.tug / 0.14 * Math.PI) * 4 * st.dir * -1 : 0;     // (the leader's tug: the hubs jerk back a little)
       const q = (v, k) => Math.round(v / k);
       const spin = h.spin != null ? h.spin : (st.mode === 'play' ? 1 : (st.mode === 'rew' || st.mode === 'ff' || st.mode === 'search') ? st.v : 0);
-      const s = { st, p, face, inFlip, pk, spin, angL: angL + tug, angR: angR + tug, stepL, stepR, travel, vol, bass, dial, moving, lab: TP.label() };
+      const s = { st, p, face, inFlip, pk, spin, angL: angL + tug, angR: angR + tug, stepL, stepR, travel, vol, bass, dial, moving, posed, lab: TP.label() };
       // (the pointer by a twentieth of a millimetre, the knobs by half a degree)
       s.key = [q(s.angL, 0.5), q(s.angR, 0.5), q(pk.sup, 0.02), q(pk.take, 0.02), LY.keys.map(k => q(travel[k], 0.01)).join('.'), face, +inFlip, q(LY.knobDeg(vol), 0.5), q(LY.knobDeg(bass), 0.5), q(LY.dialX(dial), 0.05),
         q(p.x, 0.05), q(p.z || 0, 0.05), q(p.lift, 0.05), q(p.rot, 0.05), q(p.door, 0.02), q(p.tip, 0.02), q(p.tiltX, 0.01), q(p.tiltZ, 0.01), q(p.o == null ? 1 : p.o, 0.01),
-        q(Math.abs(stepL), 1), q(Math.abs(stepR), 1), s.lab.key].join();
+        q(Math.abs(stepL), 1), q(Math.abs(stepR), 1), s.lab.key, camKey].join();
       return s;
     }
     const o3 = new THREE.Object3D();
@@ -977,9 +997,12 @@ async function main() {
     function render(s) {
       R.setRenderTarget(null); R.setScissorTest(false);
       if (s.moving) {
-        shadowSize(1024); R.shadowMap.needsUpdate = true;
+        // (the camera turning alone: the lamp's shadows are as they were, its 2048 map kept)
+        if (s.posed) { shadowSize(1024); R.shadowMap.needsUpdate = true; }
         show(ALL);
-        R.clear(); if (!OPT.noRender) R.render(S, camera);
+        // (the empty room over the floor as A shows it: A's clear colour goes through the tone curve, the canvas's would not)
+        R.setClearColor(SHOWN_BG, 1); R.clear(); R.setClearColor(0xd9c6a4, 1);
+        if (!OPT.noRender) R.render(S, camera);
         stats.passes.live = (stats.passes.live || 0) + 1;
         return 'live';
       }
@@ -990,6 +1013,7 @@ async function main() {
       if (!OPT.noRender) {
         R.setRenderTarget(rtW); R.setScissorTest(true); R.setScissor(wx, wy, ww, wh);
         downM.uniforms.map.value = rtA.texture; R.render(downS, camera); R.clearDepth();
+        if (!camFront) occlude({ door: 1 });
         show({ inner: 1, bottom: 1, well: 1 }); R.render(S, camera);
         if (gValid) { oM.uniforms.map.value = rtG.texture; R.render(gS, camera); }
         R.setRenderTarget(null); R.setScissor(wx, wy, ww, wh);
@@ -999,8 +1023,9 @@ async function main() {
       // the keys (with the shell and the top's print: what hides their feet), the dial's pointer between its paper and its glass
       // (with its lip), the knobs
       R.setScissorTest(true);
-      for (const [r, want] of [[rect.keys, { bed: 1, keys: 1 }], [rect.dial, { dialbed: 1, ptr: 1, dglass: 1 }], [rect.knobs, { knobs: 1 }]]) {
+      for (const [r, want, front] of [[rect.keys, { bed: 1, keys: 1 }, { body: 1 }], [rect.dial, { dialbed: 1, ptr: 1, dglass: 1 }], [rect.knobs, { knobs: 1 }]]) {
         R.setScissor(r[0], r[1], r[2], r[3]); R.clearDepth();
+        if (front && !camFront && !OPT.noRender) occlude(front);
         show(want);
         if (!OPT.noRender) R.render(S, camera);
       }
@@ -1015,7 +1040,9 @@ async function main() {
       R.info.reset();
       // home (again): a new face or label baked again (A and G); after a move with the same label, the 2048 shadow map again
       if (!s.moving) {
-        if (s.face !== restBaked || !gValid || labKey !== lab.key) { restFace = s.face; bakeA(); restBaked = restFace; }
+        // (the camera come to rest where 준 turned it: its scissors and the bake from there)
+        if (bakedView !== camKey) { size(); restFace = s.face; bakeA(); restBaked = restFace; }
+        else if (s.face !== restBaked || !gValid || labKey !== lab.key) { restFace = s.face; bakeA(); restBaked = restFace; }
         else if (wasLive) refreshShadow();
       }
       pose(s);
@@ -1078,6 +1105,10 @@ async function main() {
       }
       const now = performance.now();
       if (now - lastFrameAt < 1000 / OPT.fps - 2.5) return;    // at most 30 a second
+      // the camera 준 is turning: drawn live from it while it moves (at most 30 a second), baked again where it comes to rest
+      const v = TP.camView(), vk = TP.viewKey(v);
+      if (vk !== camKey) { camAt(v); orbit = true; }
+      else if (orbit && TP.viewStill()) { orbit = false; dirty = true; }
       const s = sample(now);
       labelCheck(s.lab);
       if (!dirty && s.key === drawn) return;
@@ -1090,18 +1121,18 @@ async function main() {
     io.observe(box); own.observers.push(io);
     const ro = new ResizeObserver(() => { resizedAt = performance.now(); dirty = true; });
     ro.observe(box); own.observers.push(ro);
-    cv.addEventListener('webglcontextlost', e => { if (stopped) return; e.preventDefault(); lost = true; box.classList.remove('gy3d'); stats.css = 'context lost'; }, false);
+    cv.addEventListener('webglcontextlost', e => { if (stopped) return; e.preventDefault(); lost = true; box.classList.remove('gy3d'); TP.redraw(); stats.css = 'context lost'; }, false);
     cv.addEventListener('webglcontextrestored', () => {
       if (stopped) return;
       lost = false; rtA = rtG = null;
-      try { S.environment = own.env = K.room(R, ROOM); size(); bakeA(); dirty = true; draw(sample(performance.now()), performance.now()); box.classList.add('gy3d'); stats.css = null; }
+      try { S.environment = own.env = K.room(R, ROOM); size(); bakeA(); dirty = true; draw(sample(performance.now()), performance.now()); box.classList.add('gy3d'); TP.redraw(); stats.css = null; }
       catch (e) { off('restore failed'); }
     }, false);
 
     /* the first picture, then the 3D player in place of the 2D one */
     draw(sample(performance.now()), performance.now());
     mark('first');
-    box.classList.add('gy3d');
+    box.classList.add('gy3d'); TP.redraw();
     api.ready = true;
     if (!OPT.test) return;
     // ── for checks only (tests/browser/vinyl.test.js) and the previews: not on a phone ──
@@ -1116,7 +1147,7 @@ async function main() {
     /** Where a point of the cassette or the desk lands (CSS px from the box's top left): mm in the world. */
     api.at = (x, y, z) => toCss(x, y, z);
     api.state = () => ({ gValid, label: labKey, face: restFace, hubs: [reel.l, reel.r], draws: api.draws, size: [ss.x, ss.y], css: [cssW, cssH], pass: lastPass, scissor: rect,
-      share: stats.scissor, fr: fr && { d: fr.d, off: fr.off, offX: fr.offX } });
+      share: stats.scissor, fr: fr && { d: fr.d, off: fr.off, offX: fr.offX, el: fr.el, az: fr.az, zoom: fr.zoom }, view: camKey, baked: bakedView, orbit });
     api.pose = over => { held3d = over || null; dirty = true; draw(sample(performance.now()), performance.now()); return true; };
     api.bench = n => {
       const s = sample(performance.now()), px = new Uint8Array(4), ms = [];

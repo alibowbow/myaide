@@ -216,6 +216,11 @@ html:not(.gy-tabbed)[data-gy-view="tape"] .deck{display:none}
 .gy-tdesk svg.gy-tsvg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
 .gy-tdesk .gy-tmove{transform-box:fill-box;transform-origin:50% 50%;will-change:transform}
 .gy-tdesk>.gy-thit{position:absolute;z-index:1;touch-action:none;-webkit-tap-highlight-color:transparent}
+/* the 3D player itself (its outline as the camera sees it): one finger turns it round, two pinch, so the page does not take
+   the finger there; around it and on the strip the page scrolls as it did. The flat player has none of it. */
+.gy-tdesk>.gy-torbit{position:absolute;z-index:1;display:none;touch-action:none;cursor:grab;-webkit-tap-highlight-color:transparent}
+.gy-tape.gy3d .gy-torbit{display:block}
+.gy-tape.gy3d .gy-tkeys>.gy-tkey{touch-action:none}
 /* the keys on the player's top and its two knobs: boxes for the finger over what is drawn (2D or 3D), never drawn themselves */
 .gy-tdesk>.gy-tkeys{position:absolute;inset:0;z-index:2;pointer-events:none}
 .gy-tkeys>.gy-tkey{position:absolute;-webkit-appearance:none;appearance:none;margin:0;padding:0;border:0;border-radius:8px;background:none;cursor:pointer;pointer-events:auto;
@@ -237,6 +242,10 @@ html:not(.gy-tabbed)[data-gy-view="tape"] .deck{display:none}
 .gy-tstrip .gy-tface{flex:none;-webkit-appearance:none;appearance:none;margin:0;height:24px;padding:0 9px;border-radius:12px;border:1px solid #c7ae86;background:#f2e8d5;
   color:#bd6849;font:inherit;font-size:12px;font-weight:800;letter-spacing:.02em;cursor:pointer;touch-action:manipulation}
 .gy-tstrip .gy-tface[hidden]{display:none}
+.gy-tstrip .gy-tfront{flex:none;-webkit-appearance:none;appearance:none;margin:0 0 0 -4px;height:24px;padding:0 9px;border-radius:12px;border:1px solid #c7ae86;background:#f2e8d5;
+  color:#6f5d4d;font:inherit;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.gy-tstrip .gy-tfront[hidden]{display:none}
+.gy-tstrip .gy-tfront:focus-visible{outline:2px solid #bd6849;outline-offset:1px}
 .gy-tstrip .gy-tface:focus-visible,.gy-tstrip .gy-tseek:focus-visible{outline:2px solid #bd6849;outline-offset:1px}
 .gy-tstrip>.gy-tseekrow{height:20px;display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;font-size:11.5px;font-variant-numeric:tabular-nums;color:#6f5d4d}
 .gy-tstrip .gy-tdu{text-align:right}
