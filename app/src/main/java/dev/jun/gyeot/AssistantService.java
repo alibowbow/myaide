@@ -3447,9 +3447,46 @@ public final class AssistantService extends Service {
             touch(); session.tool(id, name, answer.reply());
         }));
     }
-    /** One tool of a connector the user added, called off the main thread and answered to the session that asked. */
+    /**
+     * One tool of a connector the user added, called off the main thread and answered to the session that asked. A function that
+     * may change data (데이터 탈취 방어, as the main chat's: core/ConnectorConsent) is judged on the user's words for this input
+     * (Live often sends them after the call: afterWords): on a read-only request ("알림 읽어 줘") it does not run, a write the
+     * user asked for runs, anything else waits for his one tap (OwnerAsk) showing what goes where. What the call read out
+     * (notifications, pages, memory) is what a write must not carry unasked (검토: a smishing notification read aloud steered
+     * the voice into posting memory to Slack with no question).
+     */
     private void connectorFor(LiveVoiceSession session, String callId, String function, JSONObject target, JSONObject args) {
-        long epoch = voiceEpoch; String id = target.optString("id"), name = target.optString("name");
+        long epoch = voiceEpoch;
+        if (dev.jun.gyeot.core.Mcp.readOnlyTarget(target)) { callConnector(session, callId, function, target, args, epoch); return; }
+        String handed = handedHeard(session, callId);
+        if (handed == null) { afterWords(session, callId, this::currentWordsHeard, "말", () -> writeConnector(session, callId, function, target, args, epoch, null)); return; }
+        writeConnector(session, callId, function, target, args, epoch, handed);
+    }
+    private void writeConnector(LiveVoiceSession session, String callId, String function, JSONObject target, JSONObject args, long epoch, String handed) {
+        String heard = handed != null ? handed : currentWordsHeard() ? appNavigation.heardText() : "";
+        String aloud = store.readAloudNow(), connector = target.optString("name"), tool = target.optString("tool"), conversation = "voice:" + epoch;
+        archives.execute(() -> {
+            dev.jun.gyeot.core.LeakGuard.Ledger read = new dev.jun.gyeot.core.LeakGuard.Ledger();
+            read.read("voice", aloud);
+            switch (dev.jun.gyeot.core.ConnectorConsent.decide(conversation, connector, tool, args, heard, read)) {
+                case REFUSE -> connectorReply(session, callId, function, epoch, obj("ok", false, "error", dev.jun.gyeot.core.ConnectorConsent.readOnlyRefusal(connector, tool, args)));
+                case ASK -> main.post(() -> {
+                    if (epoch != voiceEpoch) return;
+                    OwnerAsk.ask(this, connector + "에 쓸까요?", dev.jun.gyeot.core.ConnectorConsent.question(connector, tool, args), "실행", "막기", MainActivity.class, allowed -> {
+                        if (!allowed) { connectorReply(session, callId, function, epoch, obj("ok", false, "error", dev.jun.gyeot.core.ConnectorConsent.declined(connector, tool, args))); return; }
+                        dev.jun.gyeot.core.ConnectorConsent.grant(conversation, dev.jun.gyeot.core.ConnectorConsent.key(connector, tool, args));
+                        callConnector(session, callId, function, target, args, epoch);
+                    });
+                });
+                case RUN -> callConnector(session, callId, function, target, args, epoch);
+            }
+        });
+    }
+    private void connectorReply(LiveVoiceSession session, String callId, String function, long epoch, JSONObject reply) {
+        main.post(() -> { if (epoch == voiceEpoch && session == voice && store.voiceActive) { touch(); session.tool(callId, function, reply); } });
+    }
+    private void callConnector(LiveVoiceSession session, String callId, String function, JSONObject target, JSONObject args, long epoch) {
+        String id = target.optString("id"), name = target.optString("name");
         archives.execute(() -> {
             JSONObject value;
             try { value = Mcp.answer(name, McpClient.callTool(id, store.connectorSecret(id, "url"), ConnectorAuth.bearer(store, id), name, target.optString("tool"), args)); }

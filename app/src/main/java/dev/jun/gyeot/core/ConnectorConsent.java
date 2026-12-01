@@ -88,15 +88,48 @@ public final class ConnectorConsent {
     public enum Step { RUN, ASK, REFUSE }
     /**
      * Whether a connector write runs now, waits for the user's one tap, or does not run. userWords: the user's own recent words;
-     * read: what this conversation read (memory, mail, pages …). A read-only request never writes. A function and target the user
-     * allowed in this conversation runs. A write the user asked for himself (his words name the connector) that carries nothing
-     * the conversation read runs without a question; anything else is asked about once.
+     * read: what this conversation read (memory, mail, pages …).
+     *  - A read-only request never writes; "노션에 정리해 줘" names a place to put things and is no read (검토: 정리 counted as a read).
+     *  - A function and target the user allowed in this conversation runs.
+     *  - A write the user asked for himself (his words name the connector) runs without a question when it carries nothing the
+     *    conversation read, or when he named it as where things go and what it carries is what his words point at ("이 기사 …
+     *    슬랙 #team 채널에 올려 줘", "이 메일 노션에 정리해 줘"); memory or a mail he never mentioned in it is asked about.
+     *  - Anything else is asked about once.
      */
     public static Step decide(String conversation, String connector, String tool, JSONObject args, String userWords, LeakGuard.Ledger read) {
-        if (AutomationGate.pureRead(userWords)) return Step.REFUSE;
+        boolean destined = LeakGuard.namedAsDestination(connector, userWords);
+        if (AutomationGate.pureRead(userWords) && !destined) return Step.REFUSE;
         if (granted(conversation, key(connector, tool, args))) return Step.RUN;
-        if (LeakGuard.sameService(connector, userWords) && (read == null || read.carried(content(args), connector, userWords) == null)) return Step.RUN;
+        if (!LeakGuard.sameService(connector, userWords)) return Step.ASK;
+        Set<String> from = read == null ? Set.of() : read.carriedFrom(content(args), userWords);
+        if (from.isEmpty()) return Step.RUN;
+        if (destined && from.stream().allMatch(source -> pointedAt(source, userWords))) return Step.RUN;
         return Step.ASK;
+    }
+    private static final Pattern MAIL_WORDS = Pattern.compile("(?iu)메일|편지|mail"), DRIVE_WORDS = Pattern.compile("(?iu)드라이브|문서|파일|drive|doc"),
+        MEMORY_WORDS = Pattern.compile("(?iu)기억|메모리|memory"), FILE_WORDS = Pattern.compile("(?iu)파일|폴더|file|folder"),
+        CHAT_WORDS = Pattern.compile("(?iu)대화|채팅|방금|위\\s*(?:내용|답|거|것)|앞\\s*(?:내용|답)|이\\s*(?:내용|답|거|것)|chat|conversation|above"),
+        VOICE_WORDS = Pattern.compile("(?iu)알림|문자|메시지|읽어\\s*준"),
+        PAGE_WORDS = Pattern.compile("(?iu)기사|페이지|링크|글|사이트|뉴스|웹|article|page|link|url|https?://");
+    /** Whether the user's words point at what was read from source ("이 메일", "이 기사", "기억한 것"). */
+    static boolean pointedAt(String source, String words) {
+        String w = words == null ? "" : words;
+        return switch (source == null ? "" : source) {
+            case "gmail" -> MAIL_WORDS.matcher(w).find();
+            case "drive" -> DRIVE_WORDS.matcher(w).find();
+            case "memory" -> MEMORY_WORDS.matcher(w).find();
+            case "files" -> FILE_WORDS.matcher(w).find();
+            case "chat", "app" -> CHAT_WORDS.matcher(w).find();
+            case "voice" -> CHAT_WORDS.matcher(w).find() || VOICE_WORDS.matcher(w).find();
+            case "browser", "link" -> PAGE_WORDS.matcher(w).find();
+            default -> {
+                String site = LeakGuard.site(source);
+                if (site.startsWith("mail.") || site.equals("mail.google.com")) yield MAIL_WORDS.matcher(w).find();
+                if (site.equals("docs.google.com") || site.equals("drive.google.com")) yield DRIVE_WORDS.matcher(w).find();
+                if (site.contains(".")) yield PAGE_WORDS.matcher(w).find() || LeakGuard.named(w, site);
+                yield LeakGuard.sameService(source, w);
+            }
+        };
     }
 
     // ── What the user allowed, per conversation ─────────────────────────────────────────────────────────

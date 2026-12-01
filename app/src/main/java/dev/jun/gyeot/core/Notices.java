@@ -18,7 +18,7 @@ public final class Notices {
     public static final long KEEP_MS = 24 * 3_600_000L, SAME_MS = 10 * 60_000L;
     public static final String FUNCTION = "recent_notifications";
     /** Verification codes, passwords and the like: such a notification is not kept at all. */
-    private static final Pattern SECRET = Pattern.compile("(?i)(인증\\s*번호|인증\\s*코드|확인\\s*코드|보안\\s*코드|승인\\s*번호|비밀\\s*번호|OTP|verification code|passcode|password|\\b\\d{4,8}\\b.{0,12}(인증|코드|code))");
+    private static final Pattern SECRET = Pattern.compile("(?i)(인증\\s*번호|인증\\s*코드|확인\\s*코드|보안\\s*코드|승인\\s*번호|비밀\\s*번호|OTP|verification code|passcode|password|\\b\\d{4,8}\\b.{0,12}(인증\\s*(?:번호|코드|[)\\]])|코드|code))");
 
     /** One notification: the app's package and name, its title and text, and when. */
     public record Notice(String app, String label, String title, String text, long at) {
