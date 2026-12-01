@@ -20,6 +20,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import dev.jun.gyeot.core.Jsons;
 import dev.jun.gyeot.core.PlayRequest;
 import dev.jun.gyeot.core.YtMusic;
@@ -30,6 +31,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -94,6 +98,28 @@ final class YtMusicLink {
                 default -> { }
             }
         }
+        /**
+         * A start through its session (playFromUri, playFromSearch, playFromMediaId). It may quietly ignore one (a caller not on
+         * its list, an address it does not take that way): start() watches whether anything new plays, and falls back.
+         */
+        void playFrom(MediaController c, String kind, String what) {
+            MediaController.TransportControls t = c.getTransportControls();
+            switch (kind) {
+                case "uri" -> t.playFromUri(Uri.parse(what), null);
+                case "search" -> t.playFromSearch(what, new Bundle());
+                case "id" -> t.playFromMediaId(what, null);
+                default -> { }
+            }
+        }
+        /**
+         * A media button (down, then up) to YouTube Music itself, as a headset's to the app it last played in: it resumes what it
+         * had where its session is gone (■ in its app, its notification swiped, the app closed in the background).
+         */
+        void mediaButton(Context c, int code) {
+            long t = SystemClock.uptimeMillis();
+            for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP})
+                c.sendBroadcast(new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(PKG).putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(t, t, action, code, 0)));
+        }
         boolean mayHear(Context c) { return c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
         /** The home screen at the LP page again, the way Android allows now (DeviceActionRunner.start; called on the main thread). */
         String comeBack(Context c) {
@@ -118,6 +144,8 @@ final class YtMusicLink {
     private static volatile long askedAt, levelsAt, retryAt;
     private static volatile Context app;
     private static volatile byte[] art; private static volatile String artKey = "";
+    /** Whether the watch runs (the request threads read it: an answer is never made from what a watch that let go left). */
+    private static volatile boolean live;
     // The media thread's own.
     private static boolean watching;
     private static AutoCloseable sessions;
@@ -144,13 +172,28 @@ final class YtMusicLink {
     /** The page's state now (core/YtMusic.page), with the phone's media volume and the VU meters' levels since its last ask. */
     static JSONObject state(Context c, boolean levels) {
         touch(c, levels);
+        fresh();
         JSONObject o = YtMusic.page(now, SystemClock.elapsedRealtime());
         Jsons.put(o, "vol", volume(c));
         Jsons.put(o, "vu", vu);
         JSONArray lv = new JSONArray();
         synchronized (LEVELS) { while (!LEVELS.isEmpty()) lv.put(LEVELS.poll()); }
         Jsons.put(o, "lv", lv);
+        Jsons.put(o, "said", said); Jsons.put(o, "saidN", saidN.get());
         return o;
+    }
+    /** How long a request waits for a watch that was not running to read YouTube Music's session first. */
+    static final long FRESH_MS = 600;
+    /**
+     * Before the page is answered from now: a watch that is not running (let go after 30 s without an ask, never started in this
+     * process, refused a moment ago) is started (touch posted it) and its first reading waited for. What the last watch left
+     * says "no session" (it let go of it), and answering with that put the record down and up again and dropped the first key.
+     */
+    private static void fresh() {
+        if (live) return;
+        CountDownLatch done = new CountDownLatch(1);
+        handler().post(done::countDown);   // (after the begin() that touch posted)
+        try { done.await(FRESH_MS, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }
     static YtMusic.Session session() { return now; }
     /** The picture of the track now, by its key (null when it is another's or none). */
@@ -165,6 +208,7 @@ final class YtMusicLink {
         catch (RuntimeException unknown) { now = without(installed, false); return; }
         watching = true;
         sessionsChanged();
+        live = true;
         handler().postDelayed(IDLE, 10_000);
     }
     private static final Runnable IDLE = new Runnable() { @Override public void run() {
@@ -174,7 +218,7 @@ final class YtMusicLink {
     static void end() {
         handler().removeCallbacks(IDLE);
         if (sessions != null) try { sessions.close(); } catch (Exception gone) { /* gone */ }
-        sessions = null; watching = false;
+        sessions = null; watching = false; live = false; retryAt = 0;   // (let go, not refused: the next ask starts it again at once)
         attach(null);
         quiet(true);
         if (browser != null) try { browser.disconnect(); } catch (RuntimeException gone) { /* gone */ }
@@ -264,20 +308,28 @@ final class YtMusicLink {
     /* ── the page's keys ── */
     /**
      * A command to YouTube Music's own session (its transport controls), on the media thread: play, pause, toggle, stop (a
-     * pause where it cannot stop), next, previous, seek (ms), queue (an item's id). False when it has no session to take it.
+     * pause: core/YtMusic.stopAs), next, previous, seek (ms), queue (an item's id). How it went: "session", "button" (no session,
+     * a play key to the app itself, core/YtMusic.resumes), "" (nothing sent).
      */
-    static boolean send(Context c, String command, long ms, long id) {
+    static String send(Context c, String command, long ms, long id) {
         touch(c, false);
         String k = YtMusic.command(command);
-        if (k.isEmpty()) return false;
-        if (!now.present()) return false;
+        if (k.isEmpty()) return "";
+        fresh();
+        YtMusic.Session s = now;
+        if (!s.present()) {
+            if (!YtMusic.resumes(s, k)) return "";
+            try { parts.mediaButton(app, KeyEvent.KEYCODE_MEDIA_PLAY); } catch (RuntimeException refused) { return ""; }
+            log("LP · 유튜브 뮤직 세션 없음 · 재생 버튼으로 이어 틀기");
+            return "button";
+        }
         handler().post(() -> {
             MediaController m = ctl;
             if (m == null) return;
             String cmd = "stop".equals(k) ? YtMusic.stopAs(now) : YtMusic.resolve(k, now);
             try { parts.transport(m, cmd, ms, id); } catch (RuntimeException gone) { /* the session went: the next word says so */ }
         });
-        return true;
+        return "session";
     }
 
     /* ── VOLUME: the phone's media volume ── */
@@ -411,25 +463,29 @@ final class YtMusicLink {
      */
     static JSONObject start(Context c, String key, String words, Consumer<Intent> opener) {
         touch(c, false);
+        fresh();
         YtMusic.Session s = now;
         if (!s.installed()) return Jsons.obj("ok", false, "say", YtMusic.need(s).line());
         if (key != null && key.startsWith("id:")) {
             String id = key.substring(3);
             if (!"ok".equals(browse) || id.isEmpty() || id.length() > 512) return Jsons.obj("ok", false, "say", "둘러보기가 닫혀 있어요");
+            String before = YtMusic.trackKey(s);
             handler().post(() -> {
                 MediaBrowser b = browser;
                 if (b == null || !b.isConnected()) return;
-                try { new MediaController(app, b.getSessionToken()).getTransportControls().playFromMediaId(id, null); } catch (RuntimeException failed) { /* the next word says what plays */ }
+                try { parts.playFrom(new MediaController(app, b.getSessionToken()), "id", id); } catch (RuntimeException failed) { /* below */ }
             });
+            confirm(before, s.playing(), "고른 곡", null);
             return Jsons.obj("ok", true, "how", "browse");
         }
         String before = YtMusic.trackKey(s);
         if (words != null && !words.isBlank()) {
             String q = words.strip();
             if (q.length() > 80) q = q.substring(0, 80);
+            String fq = q;
             if (s.present() && s.can(YtMusic.FROM_SEARCH)) {
-                String fq = q;
-                handler().post(() -> { MediaController m = ctl; if (m != null) try { m.getTransportControls().playFromSearch(fq, new Bundle()); } catch (RuntimeException failed) { /* below */ } });
+                handler().post(() -> { MediaController m = ctl; if (m != null) try { parts.playFrom(m, "search", fq); } catch (RuntimeException failed) { /* below */ } });
+                confirm(before, s.playing(), "'" + fq + "'", () -> { parts.search(app, fq, r -> { /* MediaPlay's answer goes to the phone log */ }); comeBack(before); });
                 return Jsons.obj("ok", true, "how", "session");
             }
             parts.search(c, q, r -> { /* MediaPlay's answer goes to the phone log */ });
@@ -439,15 +495,45 @@ final class YtMusicLink {
         YtMusic.Start st = YtMusic.start(key);
         if (st == null) return Jsons.obj("ok", false, "say", "무엇을 틀지 모르겠어요");
         Uri uri = Uri.parse(st.uri());
+        Runnable open = () -> {
+            opener.accept(new Intent(Intent.ACTION_VIEW, uri).setPackage(PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            log("LP · 유튜브 뮤직 열기 · " + st.title());
+            if (st.plays()) comeBack(before);
+        };
         if (st.plays() && s.present() && s.can(YtMusic.FROM_URI)) {
-            handler().post(() -> { MediaController m = ctl; if (m != null) try { m.getTransportControls().playFromUri(uri, null); } catch (RuntimeException failed) { /* below */ } });
+            handler().post(() -> { MediaController m = ctl; if (m != null) try { parts.playFrom(m, "uri", st.uri()); } catch (RuntimeException failed) { /* below */ } });
+            confirm(before, s.playing(), st.title(), open);
             return Jsons.obj("ok", true, "how", "session");
         }
-        opener.accept(new Intent(Intent.ACTION_VIEW, uri).setPackage(PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        log("LP · 유튜브 뮤직 열기 · " + st.title());
-        if (st.plays()) comeBack(before);
+        open.run();
         return Jsons.obj("ok", true, "how", "app");
     }
+    /** How long a start through the session has to show something new playing before it counts as ignored. */
+    static final long CONFIRM_MS = 5000;
+    private static final AtomicInteger STARTS_SEQ = new AtomicInteger();
+    /**
+     * A start sent through the session, checked (YouTube Music may quietly ignore it): once something new plays within
+     * CONFIRM_MS (core/YtMusic.started) nothing more; else it is written to 폰 기록, the page is told, and the way that does not
+     * need the session runs (his app opens the address, MediaPlay searches), when there is one. A newer start ends the check.
+     */
+    private static void confirm(String before, boolean wasPlaying, String what, Runnable fallback) {
+        int seq = STARTS_SEQ.incrementAndGet();
+        long until = SystemClock.uptimeMillis() + CONFIRM_MS;
+        Runnable look = new Runnable() { @Override public void run() {
+            if (seq != STARTS_SEQ.get()) return;
+            touch(app, false);
+            if (YtMusic.started(now, before, wasPlaying)) return;
+            if (SystemClock.uptimeMillis() < until) { handler().postDelayed(this, 400); return; }
+            log("LP · 유튜브 뮤직이 세션으로 보낸 재생을 하지 않음 · " + what + (fallback == null ? "" : " · 앱으로 엽니다"));
+            tell(fallback == null ? "유튜브 뮤직이 " + what + "을(를) 틀지 않았어요" : "유튜브 뮤직이 바로 틀지 않아 앱에서 열어요");
+            if (fallback != null) try { fallback.run(); } catch (RuntimeException failed) { log("LP · 유튜브 뮤직 열기 실패"); }
+        } };
+        handler().postDelayed(look, 400);
+    }
+    /** A word for the page about a start (said once there: saidN counts them). */
+    private static volatile String said = "";
+    private static final AtomicInteger saidN = new AtomicInteger();
+    private static void tell(String words) { said = words; saidN.incrementAndGet(); }
     /** Once his app plays something new (15 s at most), the home screen's LP page again, where Android lets it come. */
     private static void comeBack(String before) {
         long until = SystemClock.uptimeMillis() + 15_000;
@@ -476,9 +562,15 @@ final class YtMusicLink {
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         on.post(() -> { try { end(); } finally { done.countDown(); } });
         try { done.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-        now = YtMusic.Session.NONE; askedAt = 0; levelsAt = 0; retryAt = 0; art = null; artKey = ""; artFor = ""; vu = "off"; browse = "none"; browseWhy = "";
+        now = YtMusic.Session.NONE; live = false; said = ""; STARTS_SEQ.incrementAndGet(); askedAt = 0; levelsAt = 0; retryAt = 0; art = null; artKey = ""; artFor = ""; vu = "off"; browse = "none"; browseWhy = "";
         synchronized (LEVELS) { LEVELS.clear(); }
         parts = new Parts();
+    }
+    /** (for checks) the watch let go, as after 30 s without an ask (what it last read stays in now). */
+    static void letGo() {
+        CountDownLatch done = new CountDownLatch(1);
+        handler().post(() -> { try { end(); } finally { done.countDown(); } });
+        try { done.await(5, TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }
     /** (for checks) runs what waits on the media thread, and waits for it. */
     static void settle() {

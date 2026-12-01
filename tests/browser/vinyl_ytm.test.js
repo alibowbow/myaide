@@ -49,7 +49,8 @@ const ART = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs
 /** YouTube Music's session as the app would tell it (core/YtMusic.page), changed by the page's keys as the app's session would be. */
 function fakeYtm() {
   const Q = [{ id: 11, title: '좋은 날', artist: '아이유' }, { id: 12, title: '밤편지', artist: '아이유' }, { id: 13, title: 'Love wins all', artist: '아이유' }, { id: 14, title: 'Shopper', artist: '아이유' }];
-  const y = { app: true, access: true, session: true, playing: false, at: 1, pos: 40, t: Date.now(), share: true, vol: 0.4, vu: 'level', sent: [], vols: [], allow: 0, store: 0, menus: [], starts: [], state: 0, lv: 0 };
+  const y = { app: true, access: true, session: true, playing: false, at: 1, pos: 40, t: Date.now(), share: true, vol: 0.4, vu: 'level', sent: [], vols: [], allow: 0, store: 0, menus: [], starts: [], state: 0, lv: 0,
+    locked: false, resumable: false, said: '', saidN: 0 };
   y.cur = () => Q[y.at];
   y.where = () => y.pos + (y.playing ? (Date.now() - y.t) / 1000 : 0);
   y.set = o => { y.pos = y.where(); y.t = Date.now(); Object.assign(y, o); };
@@ -62,10 +63,12 @@ function fakeYtm() {
       dur: live ? 210 : -1, pos: live ? y.where() : -1, rate: live && y.playing ? 1 : 0,
       can: { play: true, pause: true, stop: true, next: true, prev: true, seek: true, queue: y.share, search: false, uri: false },
       queue: live && y.share ? Q : [], at: live && y.share ? y.at : -1, shared: live && y.share, qtitle: live ? '좋아요 표시한 음악' : '', line, fix,
-      vol: y.vol, vu: y.vu, lv: lv && y.playing ? [-14, -12, -11, -13, -15] : [] };
+      vol: y.vol, vu: y.vu, lv: lv && y.playing ? [-14, -12, -11, -13, -15] : [], said: y.said, saidN: y.saidN };
   };
   y.do = (c, ms, id) => {
     y.sent.push(c + (c === 'seek' ? ' ' + ms : c === 'queue' ? ' ' + id : ''));
+    // no session: ▶ is a play key to the app (YtMusicLink: core/YtMusic.resumes), which resumes what it had when it can
+    if (y.app && y.access && !y.session && (c === 'play' || c === 'toggle')) { if (y.resumable) { y.session = true; y.set({ playing: true }); } return 'button'; }
     if (!(y.app && y.access && y.session)) return false;
     if (c === 'play') y.set({ playing: true });
     else if (c === 'pause' || c === 'stop') y.set({ playing: false });
@@ -97,11 +100,12 @@ async function open(browser, html, y, o = {}) {
     if (m) return route.fulfill({ body: fs.readFileSync(path.join(ASSETS, m[1])), contentType: typeOf(m[1]) });
     if (!p.startsWith('/__gyeot/') || u.searchParams.get('k') !== KEY) return route.fulfill({ status: 403, body: '' });
     const json = b => route.fulfill({ body: JSON.stringify(b), contentType: 'application/json' });
-    if (p === '/__gyeot/music/list.json') return json({ rev: 1, items: [], pick: '' });
+    if (p === '/__gyeot/music/list.json') return json(y.locked ? { locked: true, rev: -1, items: [], pick: '' } : { rev: 1, items: [], pick: '' });
+    if (y.locked && p === '/__gyeot/ytm/state') return json({ locked: true });
     if (p === '/__gyeot/lp/state') { const st = Object.fromEntries(u.searchParams); delete st.k; calls.lp.push(st); return json({ cmd: '' }); }
     if (p === '/__gyeot/deck/stats') return route.fulfill({ status: 204, body: '' });
     if (p === '/__gyeot/ytm/state') { y.state++; if (u.searchParams.get('lv') === '1') y.lv++; return json(y.json(u.searchParams.get('lv') === '1')); }
-    if (p === '/__gyeot/ytm/do') { const ok = y.do(u.searchParams.get('c'), +u.searchParams.get('ms'), +u.searchParams.get('id')); return json({ ok, session: y.app && y.access && y.session }); }
+    if (p === '/__gyeot/ytm/do') { const r = y.do(u.searchParams.get('c'), +u.searchParams.get('ms'), +u.searchParams.get('id')); return json({ ok: !!r, how: r === 'button' ? 'button' : r ? 'session' : '', session: y.app && y.access && y.session }); }
     if (p === '/__gyeot/ytm/volume') { y.vols.push(+u.searchParams.get('v')); y.vol = +u.searchParams.get('v'); return json({ vol: y.vol }); }
     if (p === '/__gyeot/ytm/art') return route.fulfill({ body: ART, contentType: 'image/svg+xml' });
     if (p === '/__gyeot/ytm/allow') { y.allow++; return json({ via: 'app' }); }
@@ -197,6 +201,26 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert(seek && Math.abs(+seek.split(' ')[1] - 105000) < 1500, 'the seek in ms (half of 3:30): ' + seek);
       assert(!y.playing, 'YouTube Music paused');
     });
+    await check('a place set while YouTube Music is paused goes to it (not undone a moment later), and ▶ plays from there', async () => {
+      await until(f, () => !__lp.playing && !__lp.busy, null, 6000, 'paused');
+      await f.waitForTimeout(2700);   // (past the last key's wait)
+      const sent0 = y.sent.length;
+      await f.evaluate(() => __lp.seekTo(0.8));
+      await f.waitForTimeout(3500);
+      const pos = await f.evaluate(() => __lp.songPos);
+      assert(Math.abs(pos - 168) < 2, 'the place kept where it was set, not snapped back to YouTube Music\'s: ' + pos);
+      const seek = y.sent.slice(sent0).find(c => c.startsWith('seek'));
+      assert(seek && Math.abs(+seek.split(' ')[1] - 168000) < 1500, 'the seek sent to its session: ' + y.sent.slice(sent0));
+      assert(Math.abs(y.where() - 168) < 2, 'YouTube Music is there: ' + y.where());
+      await f.locator('#gyBar .gy-play').tap();
+      await until(f, () => __lp.playing && !__lp.busy, null, 8000, 'playing');
+      await f.waitForTimeout(400);
+      assert(y.playing && Math.abs(y.where() - 169) < 3, 'it plays from that place: ' + y.where());
+      await f.locator('#gyBar .gy-play').tap();
+      await until(f, () => !__lp.playing && !__lp.busy, null, 8000, 'paused again');
+      await f.waitForTimeout(400);
+      assert(!y.playing);
+    });
     await check('the page plays nothing of its own: the gate after its master shut, no file asked for, the app told src=ytm', async () => {
       const g = await f.evaluate(() => __gy.ytm.gate);
       assert.strictEqual(g, 0, 'the gate: ' + g);
@@ -237,6 +261,23 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert(y.lv > 0, 'levels asked for');
       const pos = await f.evaluate(() => document.getElementById('ndL').getAttribute('transform'));
       assert(/rotate\((-?[0-9.]+)/.test(pos) && +RegExp.$1 > -30, 'the needle drawn there: ' + pos);
+    });
+    await check('hidden (screen off, another app): its own sound asleep, no 2-second reports; seen again it follows what YouTube Music did meanwhile', async () => {
+      await until(f, () => __lp.playing && !__lp.busy && __lp.actx && __lp.actx.state === 'running', null, 8000, 'playing');
+      const hide = on => f.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => h ? 'hidden' : 'visible' }); document.dispatchEvent(new Event('visibilitychange')); }, on);
+      const lp0 = calls.lp.length, st0 = y.state;
+      await hide(true);
+      await f.waitForTimeout(6000);
+      const asleep = await f.evaluate(() => __lp.actx.state);
+      assert.strictEqual(asleep, 'suspended', 'its own (gated) sound asleep while hidden');
+      assert(calls.lp.length - lp0 <= 2, 'only changes reported to the app, not every 2 s: ' + (calls.lp.length - lp0));
+      assert(y.state - st0 <= 1, 'not asked about while hidden: ' + (y.state - st0));
+      y.set({ playing: false });   // (paused meanwhile: a call, a sleep timer, his notification)
+      await hide(false);
+      await until(f, () => !__lp.playing && !__lp.busy, null, 6000, 'following its pause once seen');
+      await until(f, () => __lp.actx.state === 'running', null, 4000, 'its sound awake again');
+      y.set({ playing: true });
+      await until(f, () => __lp.playing && !__lp.busy, null, 8000, 'following its play');
     });
     await check('the cassette: its paper label in ballpoint is the queue from the song it plays; ◀◀ ▶▶ previous and next; ■ stops it', async () => {
       await f.evaluate(() => __gy.useDeck('tape'));
@@ -318,12 +359,26 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert(/보여 주지 않아요|열어 주지 않아요/.test(m.head.join(' ')), 'the browse tree refused, said: ' + m.head);
       assert(m.h <= 46 && m.w <= 300, 'a small card: rows ' + m.h + ' px, ' + m.w + ' px wide');
       await until(g, () => !__lp.playing && !__lp.busy, null, 6000, 'the record back up (nothing played)');
-      assert.deepStrictEqual(y2.sent, [], 'nothing sent to a session that is not there');
+      assert.deepStrictEqual(y2.sent, ['play'], 'only a play key to the app first (it resumes where it can), nothing else: ' + y2.sent);
       if (SHOTS) await o2.page.screenshot({ path: path.join(SHOTS, 'ytm_menu.png') });
       await g.locator('.gy-ytmenu [data-start="liked"]').tap();
       await until(g, () => __lp.playing && document.getElementById('lab4t').textContent === '좋은 날', null, 10000, 'liked music playing');
       assert.deepStrictEqual(y2.starts, [{ key: 'liked' }]);
       assert.deepStrictEqual(o2.errors, []);
+    });
+    await check('its session gone while paused (■, the notification swiped): ▶ resumes it with a play key, the song it had, no 틀기 card', async () => {
+      const g = o2.frame;
+      await g.locator('#gyBar .gy-play').tap();
+      await until(g, () => !__lp.playing && !__lp.busy, null, 8000, 'paused');
+      await g.waitForTimeout(2700);
+      Object.assign(y2, { session: false, resumable: true });
+      await until(g, () => /쉬고 있어요/.test(document.querySelector('#gyBar .gy-t').textContent), null, 6000, 'no session');
+      const sent0 = y2.sent.length;
+      await g.locator('#gyBar .gy-play').tap();
+      await until(g, () => __lp.playing && !__lp.busy && document.getElementById('lab4t').textContent === '좋은 날', null, 10000, 'resumed');
+      await g.waitForTimeout(5500);
+      assert.deepStrictEqual(y2.sent.slice(sent0), ['play']);
+      assert(await g.evaluate(() => document.querySelector('.gy-ytmenu').hidden), 'no 틀기 card over it');
     });
     await o2.ctx.close();
 
@@ -338,9 +393,37 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       const s = await g.evaluate(() => ({ row: document.querySelector('#gySheet .gy-row b').textContent, note: document.querySelector('#gySheet .gy-note').textContent }));
       assert.strictEqual(s.row, '밤편지');
       assert(/대기열을 알려 주지 않아/.test(s.note), s.note);
+      // a start YouTube Music quietly ignored (YtMusicLink: his app opens it instead): said once on the page
+      Object.assign(y3, { said: '유튜브 뮤직이 바로 틀지 않아 앱에서 열어요', saidN: 1 });
+      await until(g, () => /바로 틀지 않아/.test(document.querySelector('#gySheet .gy-note').textContent), null, 4000, 'the word about the start');
       assert.deepStrictEqual(o3.errors, []);
     });
     await o3.ctx.close();
+
+    // opened while locked with 유튜브 뮤직 kept: once unlocked, its record goes on; ▶ goes to YouTube Music, never a silent record that takes the focus
+    const y6 = fakeYtm(); y6.locked = true;
+    const o6 = await open(browser, html, y6, { init: () => { try { localStorage.setItem('gy.lp.src', 'ytm'); } catch (e) {} } });
+    await check('opened while locked, 유튜브 뮤직 kept: unlocked, its record is on the platter, and ▶ plays YouTube Music (no page record, src=ytm)', async () => {
+      const g = o6.frame;
+      await until(g, () => window.__gy && document.querySelector('.gy-src') && __gy.ytm.source === 'ytm', null, 10000, 'the page up, locked');
+      await g.waitForTimeout(1500);
+      assert.strictEqual(await g.evaluate(() => __gy.ytm.on), false, 'locked: no list yet, so no record of its own');
+      y6.locked = false;
+      await g.locator('#gyBar .gy-t').dispatchEvent('pointerdown');   // (a tap asks the list again)
+      await until(g, () => __gy.ytm.on && !__lp.busy && document.getElementById('lab4t') && document.getElementById('lab4t').textContent === '밤편지', null, 12000, 'YouTube Music\'s record once unlocked');
+      await g.waitForTimeout(800);
+      const sent0 = y6.sent.length;
+      await g.locator('#gyBar .gy-play').tap();
+      await until(g, () => __lp.playing && !__lp.busy, null, 8000, 'playing');
+      await g.waitForTimeout(600);
+      const s = await g.evaluate(() => ({ a: __lp.albumIdx, gate: __gy.ytm.gate }));
+      assert.strictEqual(s.a, 4, 'YouTube Music\'s record');
+      assert.deepStrictEqual(y6.sent.slice(sent0), ['play'], 'sent to YouTube Music');
+      assert(y6.playing);
+      assert(o6.calls.lp.length && o6.calls.lp.every(c => c.src !== 'page' || c.playing !== '1'), 'never a page record told as playing: ' + JSON.stringify(o6.calls.lp.filter(c => c.playing === '1')));
+      assert.deepStrictEqual(o6.errors, []);
+    });
+    await o6.ctx.close();
 
     // the unfolded Fold: the pill in the brand row, before the machine pills (they stay at the row's end)
     const o5 = await open(browser, html, fakeYtm(), { viewport: { width: 780, height: 820 } });

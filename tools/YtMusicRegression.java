@@ -125,8 +125,26 @@ final class YtMusicRegression {
         same(-1L, YtMusic.millis("x"), "not a number");
         same("pause", YtMusic.resolve("toggle", session(PLAYING, 0, 0, 1, ALL, 12, null)), "toggle while it plays pauses");
         same("play", YtMusic.resolve("toggle", session(PAUSED, 0, 0, 1, ALL, 12, null)), "toggle while paused plays");
-        same("stop", YtMusic.stopAs(session(PLAYING, 0, 0, 1, ALL, 12, null)), "■ stops where it can");
+        // ■ is a tape's stop: a pause, even where the session could stop (YouTube Music's stop ends its session, and ▶ could not resume)
+        same("pause", YtMusic.stopAs(session(PLAYING, 0, 0, 1, ALL, 12, null)), "■ pauses even where it could stop (the session kept for ▶)");
         same("pause", YtMusic.stopAs(session(PLAYING, 0, 0, 1, YtMusic.PLAY_PAUSE, 12, null)), "■ pauses where it cannot stop");
+        // no session: ▶ goes to the app itself as a play key (it resumes what it had); nothing else, and not where it is unknown
+        YtMusic.Session gone = new YtMusic.Session(true, true, false, 0, -1, 0, 1, 0, -1, "", "", "", "", "", -1, null, "");
+        check(YtMusic.resumes(gone, "play"), "no session: ▶ is a play key to YouTube Music");
+        check(YtMusic.resumes(gone, "toggle"), "and toggle");
+        check(!YtMusic.resumes(gone, "next"), "no other key to an app with no session");
+        check(!YtMusic.resumes(new YtMusic.Session(true, false, false, 0, -1, 0, 1, 0, -1, "", "", "", "", "", -1, null, ""), "play"), "without 알림 접근 a session is not known gone");
+        check(!YtMusic.resumes(new YtMusic.Session(false, true, false, 0, -1, 0, 1, 0, -1, "", "", "", "", "", -1, null, ""), "play"), "no app: nothing");
+        check(!YtMusic.resumes(session(PAUSED, 0, 0, 1, ALL, 12, null), "play"), "a session takes its own play");
+        // a start sent through the session took: another track, or playing where it was paused; the same paused track did not
+        YtMusic.Session paused = session(PAUSED, 1, 1, 1, ALL, 12, null), playing = session(PLAYING, 1, 1, 1, ALL, 12, null);
+        String before = YtMusic.trackKey(paused);
+        check(!YtMusic.started(paused, before, false), "ignored: the same track, still paused");
+        check(YtMusic.started(playing, before, false), "it plays now");
+        check(!YtMusic.started(playing, before, true), "ignored while it played: the same track playing on");
+        YtMusic.Session other = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, 200_000, "좋은 날", "아이유", "", "vid-9", "", -1, null, "");
+        check(YtMusic.started(other, before, true), "another track: it took");
+        check(!YtMusic.started(gone, before, false), "no session: nothing took");
     }
 
     static void volumeAndLevels() {

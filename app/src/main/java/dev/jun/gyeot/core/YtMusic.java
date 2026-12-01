@@ -132,8 +132,29 @@ public final class YtMusic {
         if (!"toggle".equals(command)) return command;
         return s != null && s.playing() ? "pause" : "play";
     }
-    /** ■: a session that can stop stops; one that cannot is paused (nothing else is sent in its place). */
-    public static String stopAs(Session s) { return s != null && s.can(STOP) ? "stop" : "pause"; }
+    /**
+     * ■: a pause, even where the session could stop. A tape's ■ keeps its place; YouTube Music's stop ends its session (it leaves
+     * the active sessions, its notification goes), and ▶ then had nothing to resume and opened 틀기 ⌄ instead, the song and the
+     * queue he was on lost.
+     */
+    public static String stopAs(Session s) { return "pause"; }
+    /**
+     * Whether a key with no session to take it goes to the app as a media button: only play (or toggle) to an app that is there
+     * and whose sessions are read (so "no session" is known, not guessed), which resumes what it had (its session swiped away,
+     * the app closed in the background, ■ in its own app); the page offers what to play only when nothing comes of it.
+     */
+    public static boolean resumes(Session s, String command) {
+        return s != null && s.installed() && s.access() && !s.present() && ("play".equals(command) || "toggle".equals(command));
+    }
+    /**
+     * Whether a start sent through the session took (it may quietly ignore one): another track than before, or playing where it
+     * was not.
+     */
+    public static boolean started(Session s, String before, boolean wasPlaying) {
+        if (s == null || !s.present()) return false;
+        String k = trackKey(s);
+        return (!k.isEmpty() && !k.equals(before == null ? "" : before)) || (!wasPlaying && s.playing());
+    }
 
     /** The page's VOLUME knob (0 … 1) as the phone's media volume step, and back. */
     public static int volumeIndex(double v, int max) {

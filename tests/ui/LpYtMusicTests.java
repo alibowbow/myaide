@@ -49,6 +49,9 @@ public class LpYtMusicTests {
     Context app;
     final List<Intent> opened = new ArrayList<>();
     final List<String> sent = new ArrayList<>();
+    /** Starts sent through the session, and whether the session takes them (the test's YouTube Music then plays). */
+    final List<String> startsSent = new ArrayList<>();
+    boolean sessionTakesStarts;
 
     @Before public void setUp() { app = RuntimeEnvironment.getApplication(); LpMedia.reset(); YtMusicLink.reset(); }
     @After public void tearDown() { YtMusicLink.reset(); LpMedia.reset(); }
@@ -72,6 +75,14 @@ public class LpYtMusicTests {
             @Override CharSequence queueTitle(MediaController c) { return "좋아요 표시한 음악"; }
             @Override void transport(MediaController c, String cmd, long ms, long id) { sent.add(cmd + (cmd.equals("seek") ? " " + ms : cmd.equals("queue") ? " " + id : "")); }
             @Override boolean mayHear(Context c) { return false; }
+            @Override void playFrom(MediaController c, String kind, String what) {
+                startsSent.add(kind + " " + what);
+                if (!sessionTakesStarts) return;   // (YouTube Music quietly ignoring a caller it does not know)
+                shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY_FROM_URI)
+                    .setState(PlaybackState.STATE_PLAYING, 0, 1f, android.os.SystemClock.elapsedRealtime()).build());
+                YtMusicLink.publish();
+            }
+            @Override void mediaButton(Context c, int code) { sent.add("button " + code); super.mediaButton(c, code); }
         };
     }
     MediaController ytm(int state, long actions) {
@@ -152,7 +163,8 @@ public class LpYtMusicTests {
         ask("ytm/do?c=next"); ask("ytm/do?c=prev"); ask("ytm/do?c=seek&ms=90000"); ask("ytm/do?c=queue&id=13"); ask("ytm/do?c=stop"); ask("ytm/do?c=toggle");
         assertFalse("anything else is not sent", ask("ytm/do?c=rm").getBoolean("ok"));
         YtMusicLink.settle();
-        assertEquals(List.of("pause", "next", "previous", "seek 90000", "queue 13", "stop", "pause"), sent);
+        assertEquals("■ is a pause even where it could stop (its stop ends the session: ▶ had nothing to resume)",
+            List.of("pause", "next", "previous", "seek 90000", "queue 13", "pause", "pause"), sent);
         // a session that cannot stop is paused by ■
         sent.clear();
         shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE).setState(PlaybackState.STATE_PAUSED, 61_000, 0f).build());
@@ -160,6 +172,97 @@ public class LpYtMusicTests {
         ask("ytm/do?c=stop"); ask("ytm/do?c=toggle"); YtMusicLink.settle();
         assertEquals(List.of("pause", "play"), sent);
         assertFalse(ask("ytm/state").getBoolean("playing"));
+    }
+
+    /**
+     * The watch let go (30 s without an ask: YouTube Music or the screen off for a while, or a new process): the page's first
+     * ask after it is answered from YouTube Music's session as it is, not "nothing there" from the watch that let go (the
+     * record went down and up again, the bar said "쉬고 있어요", and a key in that second was dropped or opened 틀기 ⌄).
+     */
+    @Test public void theFirstAnswerAfterTheWatchLetGoIsItsSessionNow() throws Exception {
+        phone(ytm(PlaybackState.STATE_PLAYING, PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PAUSE), true, true, null);
+        assertTrue(state().getBoolean("session"));
+        YtMusicLink.letGo();
+        JSONObject first = ask("ytm/state");
+        assertTrue("the first answer after the watch let go: " + first, first.getBoolean("session"));
+        assertTrue(first.getBoolean("playing"));
+        assertEquals("밤편지", first.getString("title"));
+        assertEquals("", first.getString("line"));
+        // and a key as the first ask goes to the session
+        YtMusicLink.letGo();
+        JSONObject k = ask("ytm/do?c=pause");
+        assertTrue("a key right after the watch let go is sent: " + k, k.getBoolean("ok"));
+        YtMusicLink.settle();
+        assertEquals(List.of("pause"), sent);
+    }
+    /** A fresh process (nothing read yet) asked first: the same. */
+    @Test public void theFirstAnswerInANewProcessIsItsSessionNow() throws Exception {
+        phone(ytm(PlaybackState.STATE_PAUSED, PlaybackState.ACTION_PLAY_PAUSE), true, true, null);
+        JSONObject first = ask("ytm/state");
+        assertTrue(first.toString(), first.getBoolean("session"));
+        assertEquals("", first.getString("line"));
+    }
+
+    /**
+     * ▶ with no session (■ in its app, its notification swiped, the app closed in the background): a play key to YouTube Music
+     * itself, which resumes what it had; not sent to another app, and nothing without 알림 접근 (tested above).
+     */
+    @Test public void playWithNoSessionIsAPlayKeyToYoutubeMusic() throws Exception {
+        phone(null, true, true, null);
+        JSONObject s = state();
+        assertFalse(s.getBoolean("session"));
+        JSONObject k = ask("ytm/do?c=play");
+        assertTrue(k.toString(), k.getBoolean("ok"));
+        assertEquals("button", k.getString("how"));
+        List<Intent> keys = new ArrayList<>();
+        for (Intent i : shadowOf((android.app.Application) app).getBroadcastIntents()) if (Intent.ACTION_MEDIA_BUTTON.equals(i.getAction())) keys.add(i);
+        assertEquals("down and up", 2, keys.size());
+        for (Intent i : keys) {
+            assertEquals("to YouTube Music only", YtMusic.PACKAGE, i.getPackage());
+            assertEquals(android.view.KeyEvent.KEYCODE_MEDIA_PLAY, ((android.view.KeyEvent) i.getParcelableExtra(Intent.EXTRA_KEY_EVENT)).getKeyCode());
+        }
+        assertFalse("no other key goes to an app with no session", ask("ytm/do?c=next").getBoolean("ok"));
+    }
+
+    /**
+     * 좋아요 표시한 음악 sent through the session (it says it takes an address): when nothing new plays within a few seconds (it
+     * ignored this app), his app opens the address instead, 폰 기록 says so and the page is told; when it plays, nothing more.
+     */
+    @Test public void aStartTheSessionIgnoresFallsBackToHisApp() throws Exception {
+        phone(ytm(PlaybackState.STATE_PAUSED, PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY_FROM_URI | PlaybackState.ACTION_PLAY_FROM_SEARCH), true, true, null);
+        int said0 = state().getInt("saidN");
+        JSONObject r = ask("ytm/start?key=liked");
+        assertEquals("session", r.getString("how"));
+        YtMusicLink.settle();
+        assertEquals(List.of("uri https://music.youtube.com/watch?list=LM"), startsSent);
+        assertTrue("nothing opened yet", opened.isEmpty());
+        waitOut();
+        assertEquals("his app opens it instead", 1, opened.size());
+        assertEquals(Intent.ACTION_VIEW, opened.get(0).getAction());
+        assertEquals(YtMusic.PACKAGE, opened.get(0).getPackage());
+        assertEquals("https://music.youtube.com/watch?list=LM", opened.get(0).getDataString());
+        JSONObject s = ask("ytm/state");
+        assertEquals("the page is told once", said0 + 1, s.getInt("saidN"));
+        assertTrue(s.getString("said"), s.getString("said").contains("앱에서 열어요"));
+    }
+    @Test public void aStartTheSessionTakesIsLeftAlone() throws Exception {
+        sessionTakesStarts = true;
+        phone(ytm(PlaybackState.STATE_PAUSED, PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY_FROM_URI), true, true, null);
+        int said0 = state().getInt("saidN");
+        assertEquals("session", ask("ytm/start?key=supermix").getString("how"));
+        YtMusicLink.settle();
+        waitOut();
+        assertTrue("nothing opened: it plays " + opened, opened.isEmpty());
+        assertEquals(said0, ask("ytm/state").getInt("saidN"));
+    }
+    /** Past the check's few seconds on Robolectric's clock (the media thread's delayed looks run as it moves). */
+    void waitOut() {
+        for (int i = 0; i < 20; i++) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(400));
+            YtMusicLink.settle();
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        YtMusicLink.settle();
     }
 
     /** The VOLUME knob: the phone's media volume, and the page reads it back. */

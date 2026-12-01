@@ -237,8 +237,8 @@ final class PieceExtras {
             case "state": return json(YtMusicLink.state(c, "1".equals(u.getQueryParameter("lv"))).toString());
             case "do": {
                 long ms = dev.jun.gyeot.core.YtMusic.millis(u.getQueryParameter("ms")), id = dev.jun.gyeot.core.YtMusic.millis(u.getQueryParameter("id"));
-                boolean sent = YtMusicLink.send(c, u.getQueryParameter("c"), ms, id);
-                return json(Jsons.obj("ok", sent, "session", YtMusicLink.session().present()).toString());
+                String how = YtMusicLink.send(c, u.getQueryParameter("c"), ms, id);
+                return json(Jsons.obj("ok", !how.isEmpty(), "how", how, "session", YtMusicLink.session().present()).toString());
             }
             case "volume": {
                 double v;
