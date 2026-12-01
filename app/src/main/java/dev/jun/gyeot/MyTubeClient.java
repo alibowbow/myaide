@@ -93,7 +93,7 @@ final class MyTubeClient {
             progress.accept("유튜브에서 " + (live ? "라이브를 " : "") + "찾는 중 · " + query);
             JSONObject data = MyTube.initialData(get(live ? MyTube.liveSearchUrl(query) : MyTube.searchUrl(query, feed.kind(), feed.days()), cancel));
             List<MyTube.Video> listed = data == null ? List.of() : MyTube.videos(data);
-            if (feed.kind() == MyTube.Kind.NEWS) listed = MyTube.recent(listed, feed.days());
+            if (feed.windowed()) listed = MyTube.recent(listed, feed.window());
             for (MyTube.Video v : listed) {
                 // A live feed takes only broadcasts on air now; any other feed none (a broadcast never ends, and the feed plays on).
                 if (v.live() != live || leaveOut.contains(v.id()) || (!referenceTitle.isEmpty() && referenceTitle.equals(v.channel()))) continue;
@@ -107,7 +107,7 @@ final class MyTubeClient {
             if (onAir.isEmpty()) throw new IOException("지금 방송 중인 라이브를 찾지 못했어요. 잠시 뒤에 다시 골라 보세요.");
             book.videos(feed.id(), onAir, System.currentTimeMillis()); return onAir;
         }
-        if (candidates.isEmpty()) throw new IOException(feed.kind() == MyTube.Kind.NEWS ? "최근 " + Math.max(1, feed.days()) + "일 안에 올라온 영상을 찾지 못했어요. 기간을 늘리거나 설명을 바꿔 보세요." : "찾은 영상이 없어요. 설명을 바꿔 보세요.");
+        if (candidates.isEmpty()) throw new IOException(feed.windowed() ? "최근 " + feed.window() + "일 안에 올라온 영상을 찾지 못했어요. 기간을 늘리거나 설명을 바꿔 보세요." : "찾은 영상이 없어요. 설명을 바꿔 보세요.");
         List<MyTube.Video> picks = List.of();
         if (ai != null) {
             progress.accept("AI(" + ai.name + ")가 " + candidates.size() + "개 중에서 고르는 중");

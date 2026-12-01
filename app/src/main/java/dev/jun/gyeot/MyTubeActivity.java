@@ -594,7 +594,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
             markPlaying(); tidyHeadings();
             return;
         }
-        header.setText(shown.name() + " · " + shown.label() + (shown.kind() == MyTube.Kind.NEWS ? " (" + Math.max(1, shown.days()) + "일)" : ""));
+        header.setText(shown.name() + " · " + shown.label() + (shown.windowed() ? " (" + shown.window() + "일)" : ""));
         StringBuilder sources = new StringBuilder(); for (MyTube.Channel c : book.sources(shown.id())) sources.append(sources.length() == 0 ? "" : " · ").append(c.title());
         about.setText(shown.about() + (shown.kind() == MyTube.Kind.VIDEOS && !shown.channel().isBlank() ? "\n기준 채널 · " + shown.channel() : "")
             + (sources.length() == 0 ? "" : "\n저장한 채널 · " + sources + (shown.liveOnly() ? " (방송 중이면 맨 위)" : "")));
@@ -1100,7 +1100,10 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         Ui.Sheet sheet = ui.selectionSheet(fresh ? "새 피드" : "피드 편집", "무엇을 보고 싶은지 적으면 AI가 유튜브에서 골라 와요 · 이 휴대폰에만 저장돼요");
         dialogs.add(sheet); sheet.setOnDismissListener(d -> dialogs.remove(sheet));
         MyTube.Kind[] kinds = java.util.Arrays.stream(MyTube.Kind.values()).filter(k -> k != MyTube.Kind.SAVED).toArray(MyTube.Kind[]::new);
-        int[] kind = {editing == null ? 0 : Math.max(0, java.util.Arrays.asList(kinds).indexOf(editing.kind()))}; int[] days = {editing == null || editing.days() <= 0 ? 3 : editing.days()};
+        int[] kind = {editing == null ? 0 : Math.max(0, java.util.Arrays.asList(kinds).indexOf(editing.kind()))}; int[] days = {editing == null || editing.days() <= 0 || editing.kind() != MyTube.Kind.NEWS ? 3 : editing.days()};
+        // 영상 추천 has its own 기간 (전체 unless set): only what was uploaded in it (owner 2026-12-01: "피드 추가하려는데 기간설정이 안 돼" -
+        // the 기간 row showed only for 최신 소식)
+        int[] videoDays = {editing != null && editing.kind() == MyTube.Kind.VIDEOS ? editing.days() : 0};
         // 개수: how many songs or videos the AI chooses each time (20 unless chosen).
         int[] size = {fresh ? MyTube.SIZE : book.size(editing.id())};
         String[] sizeLabels = new String[MyTube.SIZES.length]; int sizeAt = 0;
@@ -1115,9 +1118,13 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         String[] dayLabels = {"1일", "3일", "7일", "30일"}; int[] dayValues = {1, 3, 7, 30};
         int dayAt = 1; for (int i = 0; i < dayValues.length; i++) if (dayValues[i] == days[0]) dayAt = i;
         LinearLayout dayRow = ui.choiceRow("기간", "최신 소식의 기간", "이 기간 안에 올라온 영상만 골라요", dayLabels, dayAt, i -> days[0] = dayValues[i]);
-        Runnable shape = () -> { boolean videos = kinds[kind[0]] == MyTube.Kind.VIDEOS; channel.setVisibility(videos ? View.VISIBLE : View.GONE); channelNote.setVisibility(videos ? View.VISIBLE : View.GONE); dayRow.setVisibility(kinds[kind[0]] == MyTube.Kind.NEWS ? View.VISIBLE : View.GONE); sizeRow.setVisibility(kinds[kind[0]] == MyTube.Kind.LIVE ? View.GONE : View.VISIBLE); };
+        String[] videoDayLabels = {"전체", "1일", "3일", "7일", "30일", "1년"}; int[] videoDayValues = {0, 1, 3, 7, 30, 365};
+        int videoDayAt = 0; for (int i = 0; i < videoDayValues.length; i++) if (videoDayValues[i] == videoDays[0]) videoDayAt = i;
+        LinearLayout videoDayRow = ui.choiceRow("기간", "영상이 올라온 기간", "이 기간 안에 올라온 영상만 골라요 · 전체는 기간 없이", videoDayLabels, videoDayAt, i -> videoDays[0] = videoDayValues[i]);
+        Runnable shape = () -> { boolean videos = kinds[kind[0]] == MyTube.Kind.VIDEOS; channel.setVisibility(videos ? View.VISIBLE : View.GONE); channelNote.setVisibility(videos ? View.VISIBLE : View.GONE); dayRow.setVisibility(kinds[kind[0]] == MyTube.Kind.NEWS ? View.VISIBLE : View.GONE); videoDayRow.setVisibility(videos ? View.VISIBLE : View.GONE); sizeRow.setVisibility(kinds[kind[0]] == MyTube.Kind.LIVE ? View.GONE : View.VISIBLE); };
         ui.addRow(group, ui.choiceRow("종류", "피드 종류", "무엇을 고를지", kindLabels, kind[0], i -> { kind[0] = i; shape.run(); }), false);
         ui.addRow(group, dayRow, false);
+        ui.addRow(group, videoDayRow, false);
         ui.addRow(group, sizeRow, false);
         sheet.body.addView(group);
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(10);
@@ -1148,7 +1155,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
             if (want.isEmpty() && !(chosen == MyTube.Kind.VIDEOS && !from.isEmpty())) { what.setError("무엇을 보고 싶은지 적어 주세요."); return; }
             if (chosen == MyTube.Kind.VIDEOS && !from.isEmpty() && MyTube.channelPath(from).isEmpty()) { channel.setError("@채널이름이나 youtube.com/@채널이름 형식으로 적어 주세요."); return; }
             try {
-                MyTube.Feed saved = book.save(new MyTube.Feed(fresh ? "" : editing.id(), title, chosen, want, chosen == MyTube.Kind.VIDEOS ? from : "", chosen == MyTube.Kind.NEWS ? days[0] : 0));
+                MyTube.Feed saved = book.save(new MyTube.Feed(fresh ? "" : editing.id(), title, chosen, want, chosen == MyTube.Kind.VIDEOS ? from : "", chosen == MyTube.Kind.NEWS ? days[0] : chosen == MyTube.Kind.VIDEOS ? videoDays[0] : 0));
                 book.size(saved.id(), size[0]);
                 feedId = saved.id(); sheet.dismiss(); render(); refresh(); if (fresh) organizeSoon();
             } catch (Exception e) { toast(e.getMessage()); }
