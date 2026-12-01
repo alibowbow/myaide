@@ -246,7 +246,7 @@ final class VideoAskPanel {
      */
     private void plus() {
         if (video == null) return;
-        String[][] ways = {{"그래픽 레코딩", "대본을 요약해서 그래픽 레코딩 스타일로 그려줘"}, {"인포그래픽", "핵심 내용과 숫자를 인포그래픽으로 그려줘"}, {"4컷 만화", "영상 내용을 4컷 만화로 그려줘"}};
+        String[][] ways = {{"그래픽 레코딩", "대본을 요약해서 그래픽 레코딩으로 그려줘"}, {"인포그래픽", "핵심 내용과 숫자를 인포그래픽으로 그려줘"}, {"4컷 만화", "영상 내용을 4컷 만화로 그려줘"}};
         Ui.Menu menu = ui.menu("그림 · 페이지");
         for (String[] way : ways) menu.item(way[0], () -> { int n = pictureCount(); if (!busy()) ask(VideoChat.Turn.user(way[0] + (n > 1 ? " " + n + "장" : ""), DRAW + way[1], false)); });
         menu.item("직접 적어서 그리기", () -> { drawNext(true); input.requestFocus(); });
@@ -402,9 +402,12 @@ final class VideoAskPanel {
         String aspect = pictureAspect(), detail = pictureDetail();
         // The style chosen (+ → 그림 설정 → 스타일), or with 자동 the next of the turn, never the one this video's last picture had;
         // with 자동 and the user's own words naming the look, theirs is the look.
+        // 자동 also never gives again the style it gave the last picture of any video (mytubeLastStyle), and the turn goes on
+        // from the style given, so stepping past the video's last one does not hand the next picture that same style.
         int turn = picture ? store.settings.getInt("mytubeLookTurn", 0) : 0;
-        String style = picture ? VideoChat.styleFor(pictureStyle(), turn, VideoChat.lastStyle(sent), question.shown()) : "";
-        if (picture && VideoChat.AUTO.equals(pictureStyle()) && !style.isEmpty()) store.settings.edit().putInt("mytubeLookTurn", turn + 1).apply();
+        String style = picture ? VideoChat.styleFor(pictureStyle(), turn, VideoChat.lastStyle(sent), store.settings.getString("mytubeLastStyle", ""), question.shown()) : "";
+        if (picture && VideoChat.AUTO.equals(pictureStyle()) && !style.isEmpty())
+            store.settings.edit().putInt("mytubeLookTurn", VideoChat.turnAfter(style, turn)).putString("mytubeLastStyle", style).apply();
         String look = VideoChat.direction(style);
         job.status = question.summary() ? "Gemini가 영상을 보는 중" : page ? "페이지를 만드는 중" : picture ? "그릴 내용을 정리하는 중" : "생각하는 중"; waiting.setText(job.status); draw();
         // On the app's own threads: closing the panel or leaving 마이튜브 does not end it; only 멈추기 does.

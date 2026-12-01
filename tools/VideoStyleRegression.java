@@ -29,6 +29,7 @@ final class VideoStyleRegression {
         auto();
         theUserWins();
         kinds();
+        review();
         System.out.println("MyTube picture style regression checks passed: " + checked);
     }
 
@@ -114,5 +115,50 @@ final class VideoStyleRegression {
             check(prompt.contains("its kind as the user asked, which sets what is in it and how it is organized"), "the kind sets the structure");
         }
         check(VideoChat.pictures(2, "portrait", "normal", VideoChat.direction("dark")).contains("each a whole picture in the same style and art direction"), "two pictures, one direction");
+    }
+
+    /**
+     * 검토: what the first version let through. (1) 신문·잡지 편집 has a · of its own, so the answer's note was read back as
+     * "신문", no style, and 자동 could draw that video editorial again. (2) The turn only went up by one, so after 자동 stepped past
+     * a video's last style the next picture (another video) got the same style back to back. (3) The + button sent "그래픽
+     * 레코딩 스타일로 그려줘", words about style the prompt lets win; and the usual ways people name a look ("지브리 스타일로")
+     * were missed while plain words ("밝은 미래", "영상 속 사진") counted as a look. (4) 모던 미니멀 forbade characters, which a
+     * 4컷 만화 needs, and several pictures were told to write the direction into "the prompt".
+     */
+    static void review() {
+        for (String[] style : VideoChat.STYLES) {
+            if (style[0].equals(VideoChat.AUTO)) continue;
+            List<VideoChat.Turn> turns = List.of(VideoChat.Turn.user("인포그래픽", "[그림] …", false),
+                VideoChat.Turn.model("[[picture:mytube-picture-2]]\n그림을 그렸어요" + VideoChat.styleNote(style[0]) + " · 갤러리와 들퍼레/이미지에 저장했어요.", "GPT 이미지", false));
+            check(VideoChat.lastStyle(turns).equals(style[0]), "read back: " + style[1] + " -> " + VideoChat.lastStyle(turns));
+            List<VideoChat.Turn> two = List.of(VideoChat.Turn.model("[[picture:mytube-picture-3]][[picture:mytube-picture-4]]\n2장을 그렸어요" + VideoChat.styleNote(style[0])
+                + " · 갤러리와 들퍼레/이미지에 저장했어요. 1장은 못 그렸어요: 한도", "GPT 이미지", false));
+            check(VideoChat.lastStyle(two).equals(style[0]), "read back with more after: " + style[1]);
+        }
+        // As the panel does it: 자동, one turn kept for all videos plus the last style it gave; pictures of three videos in turn.
+        int turn = 0; String lastAuto = ""; java.util.Map<Integer, String> lastOf = new java.util.HashMap<>(); String before = "";
+        java.util.Map<String, Integer> times = new java.util.HashMap<>();
+        for (int n = 0; n < 48; n++) {
+            int video = n % 3 == 2 ? 0 : n % 3;   // video 0 twice as often
+            String got = VideoChat.styleFor(VideoChat.AUTO, turn, lastOf.getOrDefault(video, ""), lastAuto, "그래픽 레코딩");
+            check(!got.isEmpty() && !got.equals(before), "자동 never the same twice in a row, across videos: picture " + n + " " + got);
+            check(!got.equals(lastOf.getOrDefault(video, "")), "nor the video's last: " + got);
+            turn = VideoChat.turnAfter(got, turn); lastAuto = got; lastOf.put(video, got); before = got; times.merge(got, 1, Integer::sum);
+        }
+        check(times.size() == VideoChat.AUTO_ORDER.length, "자동 still comes round to every style: " + times);
+        // The + button's words are a kind, not a look; a look named the usual ways is the user's.
+        for (String kind : new String[]{"대본을 요약해서 그래픽 레코딩으로 그려줘", "그래픽 레코딩 스타일로 그려줘", "인포그래픽 느낌으로", "4컷 만화 형식으로 그려줘",
+            "밝은 미래에 대한 부분을 그려줘", "영상 속 사진 설명을 인포그래픽으로", "어두운 역사 부분을 그려줘"})
+            check(!VideoChat.namesLook(kind), "not a look: " + kind);
+        for (String look : new String[]{"지브리 스타일로 그려줘", "디즈니 풍으로 그려줘", "웹툰 그림체로", "사진처럼 그려줘", "흑백으로", "in a pixel art style"})
+            check(VideoChat.namesLook(look), "a look: " + look);
+        // A comic keeps its characters in any direction; several pictures each carry the direction.
+        for (String[] style : VideoChat.STYLES) check(!VideoChat.direction(style[0]).contains("no characters"), style[1] + " lets a comic keep its characters");
+        String one = VideoChat.pictures(1, "portrait", "normal", VideoChat.direction("minimal"));
+        check(one.contains("It sets the look only: the kind keeps its structure in it (a 4컷 만화 keeps its four panels, characters and speech bubbles"), "the kind keeps its structure");
+        check(one.contains("the kind's name (그래픽 레코딩, 인포그래픽, 만화) is not a look"), "a kind is not a look to the writer either");
+        String three = VideoChat.pictures(3, "portrait", "normal", VideoChat.direction("chalk"));
+        check(three.contains("binding: write it into every one of the 3 prompts (") && !three.contains("write it into the prompt ("), "every picture carries the direction");
+        check(three.contains("each a whole picture in the same style and art direction"), "one direction for the set");
     }
 }

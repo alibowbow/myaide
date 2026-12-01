@@ -160,8 +160,8 @@ public final class VideoChat {
             + "slate blue, sage and warm gray) plus dark ink for the text, no other hues; lots of white space, a few large shapes rather than many small boxes, "
             + "thin rules; quiet and grown-up, not cute"},
         {"minimal", "모던 미니멀", "modern minimal: flat vector design on white or very light gray, a strict grid of aligned columns, clean sans-serif Korean "
-            + "type in two weights; black and grays plus one bold accent color used sparingly; simple line icons, no characters or mascots, no hand-drawn "
-            + "wobble, no texture"},
+            + "type in two weights; black and grays plus one bold accent color used sparingly; simple line icons, no mascots or decorative doodles, no "
+            + "hand-drawn wobble, no texture"},
         {"editorial", "신문·잡지 편집", "a newspaper or magazine editorial page: off-white newsprint, bold serif (Myeongjo-style) headlines, a clear column grid "
             + "with thin rules between columns, pull quotes and a big lead number; black ink plus one spot color (deep red) only; black halftone or "
             + "engraving-style illustrations; no pastel boxes"},
@@ -190,39 +190,60 @@ public final class VideoChat {
     /** The style id named name (as an answer says it), or "". */
     static String styleNamed(String name) { for (String[] s : STYLES) if (s[1].equals(name)) return s[0]; return ""; }
     /**
-     * The style this picture is drawn in: the one chosen, or with 자동 the turn-th of AUTO_ORDER, never the one this video's last
-     * picture had (last), so two pictures of a video in a row never look alike.
+     * The style this picture is drawn in: the one chosen, or with 자동 the first of AUTO_ORDER from the turn-th on that is none of
+     * avoid (this video's last picture's, and the last one 자동 gave any video), so two pictures in a row never look alike.
      */
-    public static String style(String chosen, int turn, String last) {
+    public static String style(String chosen, int turn, String... avoid) {
         if (!direction(chosen).isEmpty()) return chosen;
-        String pick = AUTO_ORDER[Math.floorMod(turn, AUTO_ORDER.length)];
-        return pick.equals(last) ? AUTO_ORDER[Math.floorMod(turn + 1, AUTO_ORDER.length)] : pick;
+        java.util.Set<String> not = new java.util.HashSet<>(); if (avoid != null) for (String a : avoid) if (a != null) not.add(a);
+        for (int k = 0; k < AUTO_ORDER.length; k++) { String pick = AUTO_ORDER[Math.floorMod(turn + k, AUTO_ORDER.length)]; if (!not.contains(pick)) return pick; }
+        return AUTO_ORDER[Math.floorMod(turn, AUTO_ORDER.length)];
+    }
+    /**
+     * 자동's turn after drawing in picked: the one after it in AUTO_ORDER. Before, the turn only went up by one, so when the
+     * video's last style made 자동 step past the turn-th, the next picture (of another video) got the same style again.
+     */
+    public static int turnAfter(String picked, int turn) {
+        int at = java.util.Arrays.asList(AUTO_ORDER).indexOf(picked);
+        return at < 0 ? turn : turn - Math.floorMod(turn, AUTO_ORDER.length) + at + 1;
     }
     /** How a picture answer names its style ("· 스타일: 모던 미니멀"), so the next picture of the video is drawn another way. */
     public static String styleNote(String id) { return direction(id).isEmpty() ? "" : " · 스타일: " + styleName(id); }
-    private static final java.util.regex.Pattern STYLE_NOTE = java.util.regex.Pattern.compile("스타일: ([^·\\n]+?)\\s*(?:·|\\n|$)");
-    /** The style of the last picture in a conversation (styleNote), or "". */
+    /**
+     * The style of the last picture in a conversation (styleNote), or "". The name is matched whole: one has a · of its own
+     * (신문·잡지 편집), and cutting at the first · read it as "신문", no style, so 자동 could draw that video editorial again.
+     */
     public static String lastStyle(List<Turn> turns) {
         if (turns == null) return "";
         for (int i = turns.size() - 1; i >= 0; i--) {
             Turn t = turns.get(i); if (t.user() || pictureIds(t.shown()).isEmpty()) continue;
-            java.util.regex.Matcher m = STYLE_NOTE.matcher(words(t.shown()));
-            return m.find() ? styleNamed(m.group(1).strip()) : "";
+            String said = words(t.shown()); int at = said.lastIndexOf("스타일: ");
+            if (at < 0) return "";
+            String rest = said.substring(at + "스타일: ".length()); String[] found = null;
+            for (String[] s : STYLES) if (!s[2].isEmpty() && rest.startsWith(s[1]) && (found == null || s[1].length() > found[1].length())) found = s;
+            return found == null ? "" : found[0];
         }
         return "";
     }
-    /** The user's own words name the look or colors (흑백으로, 파스텔 톤, 수채화로, 칠판에 …): 자동 then adds no direction, theirs is the look. */
+    /**
+     * The user's own words name the look or colors (흑백으로, 파스텔 톤, 수채화로, 칠판에, 지브리 스타일로 …): 자동 then adds no
+     * direction, theirs is the look. A kind named as a style ("그래픽 레코딩 스타일로", "인포그래픽 느낌") is a kind, not a look.
+     */
     private static final java.util.regex.Pattern OWN_LOOK = java.util.regex.Pattern.compile("흑백|컬러|색깔|색상|색으로|색감|톤으로|파스텔|알록달록|화려|수채|"
-        + "칠판|다크|어둡게|어두운|밝게|밝은|미니멀|심플하게|사진|실사|신문|잡지|빈티지|레트로|네온|연필|크레용|유화|수묵|픽셀|클레이|3D|입체|"
-        + "(?i:monochrome|black and white|pastel|watercolor|minimal|neon|retro|vintage|photo|realistic|colorful)");
-    public static boolean namesLook(String words) { return words != null && OWN_LOOK.matcher(words).find(); }
+        + "칠판|다크|어둡게|밝게|미니멀|심플하게|사진처럼|사진으로|실사|신문|잡지|빈티지|레트로|네온|연필|크레용|유화|수묵|픽셀|클레이|3D|입체|"
+        + "스타일|화풍|그림체|풍으로|(?i:monochrome|black and white|pastel|watercolor|minimal|neon|retro|vintage|photo|realistic|colorful|style)");
+    private static final java.util.regex.Pattern KIND_AS_STYLE = java.util.regex.Pattern.compile(
+        "(그래픽\\s*레코딩|인포그래픽|스케치\\s*노트|\\d\\s*컷\\s*만화|만화|웹툰|(?i:graphic recording|infographic|comic))\\s*(스타일|풍|형식|느낌|(?i:style))");
+    public static boolean namesLook(String words) { return words != null && OWN_LOOK.matcher(KIND_AS_STYLE.matcher(words).replaceAll("$1")).find(); }
     /**
      * The style a request is drawn in (its id): the one chosen, whose direction goes with the user's words winning where they
      * differ; with 자동, "" when the user's own words name the look (theirs is the whole look), else the next of the turn.
      */
-    public static String styleFor(String chosen, int turn, String last, String userWords) {
+    public static String styleFor(String chosen, int turn, String last, String userWords) { return styleFor(chosen, turn, last, "", userWords); }
+    /** The same, 자동 also not giving again lastAuto, the style it gave the last picture of any video. */
+    public static String styleFor(String chosen, int turn, String last, String lastAuto, String userWords) {
         if (direction(chosen).isEmpty() && namesLook(userWords)) return "";
-        return style(chosen, turn, last);
+        return style(chosen, turn, last, lastAuto);
     }
     public static String pictures(int count, String aspect, String detail, String look) {
         String[] known = Drawing.shape(aspect); String shape = known == null ? "portrait" : known[0];
@@ -238,9 +259,12 @@ public final class VideoChat {
             .replace("aspect is portrait unless the user asks for another", "aspect is " + shape + " (the shape the user set) unless the user's last request itself names another")
             + (wide ? " The picture is wide: use the width (a left-to-right flow, columns or a wide central visual)." : ratio >= 0.8 ? " The picture is square: a grid or a centered layout." : "")
             + (look == null || look.isBlank() ? "" : " Art direction for this picture, binding: write it into the prompt (its medium, surface, palette and "
-                + "layout feel) and keep to its colors: " + look + ". The user's own words in the last request about style, look or colors win over it.");
+                + "layout feel) and keep to its colors: " + look + ". It sets the look only: the kind keeps its structure in it (a 4컷 만화 keeps its four "
+                + "panels, characters and speech bubbles, drawn in this look), and the kind's name (그래픽 레코딩, 인포그래픽, 만화) is not a look. The user's "
+                + "own words in the last request about style, look or colors win over it.");
         if (count <= 1) return one;
         return one.replace("into one prompt for GPT image", "into " + count + " prompts for GPT image, one per picture")
+            .replace("binding: write it into the prompt (", "binding: write it into every one of the " + count + " prompts (")
             .replace("{\"prompt\": \"...\", \"aspect\": \"" + shape + "\"}", "{\"pictures\": [{\"prompt\": \"...\", \"aspect\": \"" + shape + "\"}, ...]} with exactly " + count + " items")
             + " With " + count + " pictures, split the video's content across them in its order so together they cover it (a 4컷 만화 request: "
             + count + " different comics, one per part), each a whole picture in the same style and art direction with its own short title that names its part (예: \"1/" + count + " …\"); "
