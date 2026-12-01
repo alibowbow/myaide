@@ -488,12 +488,12 @@ final class UsageUi {
     /**
      * 타입캐스트's row (core/TypecastUsage): the month's credits as Typecast counts them ("4,179 / 15,000 크레딧"), then when
      * they fill again (the 26th) and whose number it is: Typecast's, asked when (plus what was sent after), or the phone's own
-     * count since the 26th with why Typecast's is not there. A tap asks Typecast now.
+     * count (since the day it began, when known) with why Typecast's is not there. A tap asks Typecast now.
      */
     LinearLayout typecast(java.time.LocalDate today) {
         TypecastAccount t = store.typecast;
         dev.jun.gyeot.core.TypecastUsage.Shown shown = dev.jun.gyeot.core.TypecastUsage.shown(t.reading(), t.own(), today);
-        String amount = dev.jun.gyeot.core.TypecastUsage.amount(shown), detail = t.detail(today, System.currentTimeMillis());
+        String amount = dev.jun.gyeot.core.TypecastUsage.amount(shown), detail = t.detail(today);
         LinearLayout box = ui.group();
         LinearLayout row = ui.listRow(0, 0, amount, detail, null, () -> t.refresh(true));
         TextView sub = ((Ui.ListRow) row).parts.subtitle();

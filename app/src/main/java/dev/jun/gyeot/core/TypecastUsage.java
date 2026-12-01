@@ -92,8 +92,40 @@ public final class TypecastUsage {
     public static int credits(String text) { return text == null ? 0 : text.codePointCount(0, text.length()); }
     /** Whether Typecast is asked now: forced (준 asked), never asked, or a minute since the last time. */
     public static boolean due(long tried, long now, boolean force) { return force || tried <= 0 || now - tried >= EVERY_MS; }
-    /** When it is asked after speaking: SETTLE_MS after the last sentence sent, and a minute after the last time at the soonest. */
-    public static long settleAt(long lastSent, long tried) { return Math.max(lastSent + SETTLE_MS, tried <= 0 ? 0 : tried + EVERY_MS); }
+    /**
+     * When it is asked after speaking, so that the last sentences settle into Typecast's number: never (-1) once its answer was
+     * asked SETTLE_MS or more after the last sentence (answered: when the answer kept was asked, 0 for none); else SETTLE_MS
+     * after the last sentence and a minute after the last ask at the soonest, and after asks that failed in a row (no network,
+     * 429) longer each time: 1, 2, 4 … 32 minutes after the last. An ask that comes too early, or fails, leaves the next one
+     * planned (검토: an ask 59.5 s after 사용량 opened was not due and nothing asked again, so the sentences stayed added twice).
+     */
+    public static long settleAt(long lastSent, long answered, long tried, int failures) {
+        if (lastSent <= 0 || answered >= lastSent + SETTLE_MS) return -1;
+        long gap = EVERY_MS << Math.min(Math.max(0, failures - 1), 5);
+        return Math.max(lastSent + SETTLE_MS, tried <= 0 ? 0 : tried + gap);
+    }
+    /**
+     * Since when the phone's own count of this month runs, for the row's "이 폰에서 센 값(… 부터)": kept is the key the count is
+     * kept under (TypecastCycle), since the day kept with it when it began (ISO, blank when a version before this one began it),
+     * counting the day this phone began counting what it sends (ISO, this version's first run). With nothing kept this month
+     * the count is 0 since the 26th, or since counting began when that is later; a count kept by the calendar month runs from
+     * its 1st; one begun by an earlier version is not known (null: 준's phone began this month's with the update after the 26th,
+     * not on the 26th, 검토).
+     */
+    public static LocalDate since(String kept, String since, String counting, LocalDate day) {
+        LocalDate start = TypecastCycle.start(day);
+        if (TypecastCycle.current(kept, day)) {
+            LocalDate began = date(since);
+            if (began == null && kept.length() == 7) began = java.time.YearMonth.parse(kept).atDay(1);
+            return began == null ? null : began.isBefore(start) ? start : began;
+        }
+        LocalDate began = date(counting);
+        if (began == null || began.isAfter(day)) return day;
+        return began.isAfter(start) ? began : start;
+    }
+    private static LocalDate date(String value) {
+        try { return value == null || value.isBlank() ? null : LocalDate.parse(value.strip()); } catch (java.time.format.DateTimeParseException unreadable) { return null; }
+    }
 
     /** Why Typecast did not answer, by its status (never the key). */
     public static String refused(int status) {
@@ -105,6 +137,15 @@ public final class TypecastUsage {
 
     /** "4,179 / 15,000 크레딧". */
     public static String amount(Shown s) { return String.format(Locale.KOREA, "%,d / %,d 크레딧", s.used(), s.limit()); }
+    /**
+     * The amount with whose number it is, for 설정's one-line list row: "4,179 / 15,000 크레딧 · 타입캐스트 3분 전", "… · 타입캐스트
+     * 3분 전 + 이 폰 120", "321 / 15,000 크레딧 · 이 폰에서 센 값" (검토: the list showed the phone's count bare while the dashboard
+     * differed).
+     */
+    public static String brief(Shown s, long now) {
+        if (!s.typecasts()) return amount(s) + " · 이 폰에서 센 값";
+        return amount(s) + " · 타입캐스트 " + ago(s.at(), now) + (s.sent() > 0 ? String.format(Locale.KOREA, " + 이 폰 %,d", s.sent()) : "");
+    }
     /** "방금", "3분 전", "2시간 전", "3일 전". */
     public static String ago(long at, long now) {
         long s = Math.max(0, now - at) / 1000;
@@ -114,9 +155,10 @@ public final class TypecastUsage {
      * The row's line under the amount: when the credits fill again, then whose number it is and since when: "12월 26일
      * 갱신(26일 뒤) · 타입캐스트에서 방금 확인", "… · 타입캐스트에서 3분 전 확인 + 이 폰 120", or "… · 이 폰에서 센 값(11월 26일부터)
      * · 타입캐스트 확인 못 함: 키를 받지 않았어요(HTTP 401) 2분 전". asking: Typecast is being asked now; problem: why the last
-     * ask failed (blank when it did not), at problemAt.
+     * ask failed (blank when it did not), at problemAt; since: since when the phone's own count runs (since(), null when not
+     * known: "이 폰에서 센 값(빠진 날이 있을 수 있음)").
      */
-    public static String detail(Shown s, LocalDate day, long now, boolean asking, String problem, long problemAt) {
+    public static String detail(Shown s, LocalDate day, long now, boolean asking, String problem, long problemAt, LocalDate since) {
         long days = TypecastCycle.daysLeft(day);
         StringBuilder b = new StringBuilder();
         if (s.full()) b.append("다 썼어요 · ");
@@ -127,8 +169,7 @@ public final class TypecastUsage {
             if (s.sent() > 0) b.append(" + 이 폰 ").append(String.format(Locale.KOREA, "%,d", s.sent()));
             if (!asking && failed && problemAt > s.at()) b.append(" · 다시 묻지 못함: ").append(problem);
         } else {
-            LocalDate start = TypecastCycle.start(day);
-            b.append("이 폰에서 센 값(").append(start.getMonthValue()).append("월 ").append(start.getDayOfMonth()).append("일부터)");
+            b.append("이 폰에서 센 값(").append(since == null ? "빠진 날이 있을 수 있음" : since.getMonthValue() + "월 " + since.getDayOfMonth() + "일부터").append(')');
             if (asking) b.append(" · 타입캐스트에 묻는 중");
             else if (failed) b.append(" · 타입캐스트 확인 못 함: ").append(problem).append(' ').append(ago(problemAt, now));
         }

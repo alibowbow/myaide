@@ -30,6 +30,7 @@ final class TypecastUsageRegression {
         fromThe26th();
         ownCountUntilItAnswers();
         theRow();
+        since();
         asking();
         costs();
         answers();
@@ -62,7 +63,7 @@ final class TypecastUsageRegression {
         TypecastUsage.Shown s = TypecastUsage.shown(r, 321 + 120, NOV30);
         same(4299, s.used(), "Typecast's number plus the 120 sent after it");
         same(120, s.sent(), "what was added");
-        check(TypecastUsage.detail(s, NOV30, NOW + 3 * 60_000, false, "", 0).contains("타입캐스트에서 3분 전 확인 + 이 폰 120"), "the row says what was added since when");
+        check(TypecastUsage.detail(s, NOV30, NOW + 3 * 60_000, false, "", 0, LocalDate.of(2026, 11, 26)).contains("타입캐스트에서 3분 전 확인 + 이 폰 120"), "the row says what was added since when");
         // Asked again: its new number, nothing added twice.
         TypecastUsage.Reading again = TypecastUsage.parse(DASHBOARD.replace("4179", "4299"), NOW + 200_000, NOV30, 441);
         same(4299, TypecastUsage.shown(again, 441, NOV30).used(), "the new number alone");
@@ -109,23 +110,50 @@ final class TypecastUsageRegression {
         TypecastUsage.Shown s = TypecastUsage.shown(null, 1234, NOV30);
         check(!s.typecasts(), "the phone's own count");
         same(1234, s.used(), "what it counted"); same(TypecastUsage.FREE, s.limit(), "the free plan's 15,000 until Typecast says");
-        String line = TypecastUsage.detail(s, NOV30, NOW, false, "키를 받지 않았어요(HTTP 401)", NOW - 120_000);
+        String line = TypecastUsage.detail(s, NOV30, NOW, false, "키를 받지 않았어요(HTTP 401)", NOW - 120_000, LocalDate.of(2026, 11, 26));
         check(line.contains("이 폰에서 센 값(11월 26일부터)"), "whose number and since when: " + line);
         check(line.contains("타입캐스트 확인 못 함: 키를 받지 않았어요(HTTP 401) 2분 전"), "why Typecast's is not shown, and when it was asked: " + line);
-        check(TypecastUsage.detail(s, NOV30, NOW, true, "", 0).contains("타입캐스트에 묻는 중"), "while it is being asked");
+        check(TypecastUsage.detail(s, NOV30, NOW, true, "", 0, LocalDate.of(2026, 11, 26)).contains("타입캐스트에 묻는 중"), "while it is being asked");
     }
 
     /** The row: "4,179 / 15,000 크레딧", and "12월 26일 갱신(26일 뒤) · 타입캐스트에서 방금 확인". */
     static void theRow() {
         TypecastUsage.Shown s = TypecastUsage.shown(TypecastUsage.parse(DASHBOARD, NOW, NOV30, 0), 0, NOV30);
-        same("12월 26일 갱신(26일 뒤) · 타입캐스트에서 방금 확인", TypecastUsage.detail(s, NOV30, NOW + 20_000, false, "", 0), "renews on the 26th, Typecast's, just asked");
-        String later = TypecastUsage.detail(s, NOV30, NOW + 10 * 60_000, false, "요청이 많다고 해요(HTTP 429)", NOW + 9 * 60_000);
+        same("12월 26일 갱신(26일 뒤) · 타입캐스트에서 방금 확인", TypecastUsage.detail(s, NOV30, NOW + 20_000, false, "", 0, LocalDate.of(2026, 11, 26)), "renews on the 26th, Typecast's, just asked");
+        String later = TypecastUsage.detail(s, NOV30, NOW + 10 * 60_000, false, "요청이 많다고 해요(HTTP 429)", NOW + 9 * 60_000, LocalDate.of(2026, 11, 26));
         check(later.contains("타입캐스트에서 10분 전 확인") && later.contains("다시 묻지 못함: 요청이 많다고 해요(HTTP 429)"), "an older answer says why it is not newer: " + later);
         TypecastUsage.Shown full = TypecastUsage.shown(TypecastUsage.parse(DASHBOARD.replace("4179", "15000"), NOW, NOV30, 0), 0, NOV30);
-        check(full.full() && TypecastUsage.detail(full, NOV30, NOW, false, "", 0).startsWith("다 썼어요 · 12월 26일 갱신"), "all used");
-        check(TypecastUsage.detail(s, LocalDate.of(2026, 12, 25), NOW, false, "", 0).startsWith("12월 26일 갱신(내일)"), "the day before");
+        check(full.full() && TypecastUsage.detail(full, NOV30, NOW, false, "", 0, LocalDate.of(2026, 11, 26)).startsWith("다 썼어요 · 12월 26일 갱신"), "all used");
+        check(TypecastUsage.detail(s, LocalDate.of(2026, 12, 25), NOW, false, "", 0, LocalDate.of(2026, 11, 26)).startsWith("12월 26일 갱신(내일)"), "the day before");
         same("방금", TypecastUsage.ago(NOW, NOW + 59_000), "under a minute");
         same("2시간 전", TypecastUsage.ago(NOW, NOW + 2 * 3_600_000 + 5), "hours");
+    }
+
+    /**
+     * Since when the phone's own count runs (검토: the row said "이 폰에서 센 값(11월 26일부터)" on 준's phone, whose count began
+     * with the update on November 29th: the calendar-month count was dropped on the 26th).
+     */
+    static void since() {
+        LocalDate nov26 = LocalDate.of(2026, 11, 26), nov29 = LocalDate.of(2026, 11, 29), dec10 = LocalDate.of(2026, 12, 10), dec26 = LocalDate.of(2026, 12, 26), dec28 = LocalDate.of(2026, 12, 28);
+        same(null, TypecastUsage.since("2026-11-26", "", "2026-11-30", NOV30), "준's phone: begun by an earlier version, not known");
+        same(nov29, TypecastUsage.since("2026-11-26", "2026-11-29", "2026-11-29", NOV30), "kept with the day it began");
+        same(nov26, TypecastUsage.since("2026-11-26", "2026-11-26", "2026-10-02", NOV30), "a phone counting since before the 26th: from the 26th");
+        same(nov26, TypecastUsage.since("", "", "2026-10-02", NOV30), "nothing sent yet this month, counting all along: 0 since the 26th");
+        same(NOV30, TypecastUsage.since("", "", "2026-11-30", NOV30), "a new phone: since today");
+        same(NOV30, TypecastUsage.since("2026-10-26", "2026-10-26", "2026-11-30", NOV30), "last month's count kept, counting begun today");
+        same(dec26, TypecastUsage.since("2026-11-26", "", "2026-11-30", dec28), "the next month begins with the 26th: counted all of it");
+        same(dec10.withDayOfMonth(1), TypecastUsage.since("2026-12", "", "2026-12-05", dec10), "a count kept by the calendar month runs from its 1st");
+        same(NOV30, TypecastUsage.since("", "", "", NOV30), "no mark: since today");
+        same(nov26, TypecastUsage.since("2026-11-26", "2026-11-02", "", NOV30), "never before the 26th");
+        TypecastUsage.Shown own = TypecastUsage.shown(null, 321, NOV30);
+        String unknown = TypecastUsage.detail(own, NOV30, NOW, false, "연결하지 못했어요", NOW, null);
+        check(!unknown.contains("26일부터") && unknown.contains("이 폰에서 센 값(빠진 날이 있을 수 있음)"), "not said to run from the 26th: " + unknown);
+        check(TypecastUsage.detail(own, NOV30, NOW, false, "", 0, nov29).contains("이 폰에서 센 값(11월 29일부터)"), "since the day it began");
+        // 설정's list says whose number it is.
+        same("321 / 15,000 크레딧 · 이 폰에서 센 값", TypecastUsage.brief(own, NOW), "the phone's count, said so");
+        TypecastUsage.Reading r = TypecastUsage.parse(DASHBOARD, NOW, NOV30, 321);
+        same("4,179 / 15,000 크레딧 · 타입캐스트 3분 전", TypecastUsage.brief(TypecastUsage.shown(r, 321, NOV30), NOW + 3 * 60_000), "Typecast's, and how old");
+        same("4,299 / 15,000 크레딧 · 타입캐스트 방금 + 이 폰 120", TypecastUsage.brief(TypecastUsage.shown(r, 441, NOV30), NOW), "and what the phone added");
     }
 
     /** Typecast is asked at most once a minute; after speaking, once its dashboard has counted the last sentence. */
@@ -134,9 +162,21 @@ final class TypecastUsageRegression {
         check(!TypecastUsage.due(NOW, NOW + 59_000, false), "not twice in a minute");
         check(TypecastUsage.due(NOW, NOW + 60_000, false), "a minute later");
         check(TypecastUsage.due(NOW, NOW + 1, true), "준 asked");
-        same(NOW + TypecastUsage.SETTLE_MS, TypecastUsage.settleAt(NOW, 0), "after the last sentence, once Typecast has counted it (1–2 minutes)");
-        same(NOW + TypecastUsage.SETTLE_MS, TypecastUsage.settleAt(NOW, NOW - 10_000), "a minute after the last ask is sooner");
-        same(NOW + 200_000 + TypecastUsage.EVERY_MS, TypecastUsage.settleAt(NOW, NOW + 200_000), "never within a minute of the last ask");
+        long T = NOW, settle = TypecastUsage.SETTLE_MS, minute = TypecastUsage.EVERY_MS;
+        same(T + settle, TypecastUsage.settleAt(T, 0, 0, 0), "after the last sentence, once Typecast has counted it (1–2 minutes)");
+        same(T + settle, TypecastUsage.settleAt(T, T - 10_000, T - 10_000, 0), "a minute after the last ask is sooner");
+        same(T + 200_000 + minute, TypecastUsage.settleAt(T, 0, T + 200_000, 0), "never within a minute of the last ask");
+        same(-1L, TypecastUsage.settleAt(0, 0, 0, 0), "nothing sent: nothing to settle");
+        // 검토: 사용량 opened 90.5 s after the last sentence; the ask planned for T + 150 s came 59.5 s after it. It is planned
+        // again for when it may ask, not dropped: the sentences Typecast had not counted then would stay added twice.
+        same(T + 150_500, TypecastUsage.settleAt(T, T + 90_500, T + 90_500, 0), "the ask after speaking stays planned after an early ask");
+        same(-1L, TypecastUsage.settleAt(T, T + settle, T + settle, 0), "settled once Typecast answered SETTLE_MS after the last sentence");
+        same(-1L, TypecastUsage.settleAt(T, T + 400_000, T + 400_000, 0), "and later");
+        // An ask that failed (no network, 429) is tried again, a while longer each time, up to 32 minutes apart.
+        same(T + settle + minute, TypecastUsage.settleAt(T, 0, T + settle, 1), "a minute after one failure");
+        same(T + settle + 2 * minute, TypecastUsage.settleAt(T, 0, T + settle, 2), "two after two");
+        same(T + settle + 32 * minute, TypecastUsage.settleAt(T, 0, T + settle, 30), "never more than 32 minutes apart");
+        same(T + settle + minute, TypecastUsage.settleAt(T, T - 600_000, T + settle, 1), "an answer from before the last sentence does not settle it");
         check(TypecastUsage.SETTLE_MS >= 120_000, "past the dashboard's 1–2 minutes");
     }
 
