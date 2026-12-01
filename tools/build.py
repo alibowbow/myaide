@@ -523,6 +523,11 @@ if __name__ == '__main__':
     # Also the phone's banking-app list (AutomationGate.bankingApp), so it compiles against the app's sources.
     javac(['-encoding', 'UTF-8', '-d', security, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', core / 'PhoneRisk.java', core / 'SecurityLink.java', ROOT / 'tools/SecurityRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (security, jars[-1]))), 'dev.jun.gyeot.core.SecurityRegression'])
+    # 해킹·좀비폰 방어: the apps that could control or watch the phone (core/ZombieCheck), the smishing warning (core/Smishing),
+    # debugging and install-permission findings, background data sent, the Wi-Fi (core/WifiRisk: open, fake twin, proxy,
+    # user certificates, another app's VPN, Private DNS). A store or system app is never a suspect.
+    javac(['-encoding', 'UTF-8', '-d', security, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneDefenseRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (security, jars[-1]))), 'dev.jun.gyeot.core.PhoneDefenseRegression'])
     trading = BUILD / 'tradingview-checks'
     trading.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', trading, core / 'TradingViewLink.java', ROOT / 'tools/TradingViewRegression.java'])

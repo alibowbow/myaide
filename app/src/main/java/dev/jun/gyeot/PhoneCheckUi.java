@@ -121,6 +121,7 @@ final class PhoneCheckUi {
     static void act(Activity activity, Ui.Sheet sheet, String action, Runnable files) {
         if (action.equals("files")) { sheet.dismiss(); if (files != null) files.run(); return; }
         Intent intent = action.startsWith("app:") ? new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", action.substring(4), null))
+            : action.startsWith("install:") ? new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", action.substring(8), null))
             : new Intent(action.substring("settings:".length()));
         try { activity.startActivity(intent); }
         catch (RuntimeException missing) { try { activity.startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (RuntimeException none) { android.widget.Toast.makeText(activity, "설정 화면을 열지 못했어요.", android.widget.Toast.LENGTH_SHORT).show(); } }
