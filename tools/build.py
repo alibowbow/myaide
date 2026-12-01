@@ -656,6 +656,13 @@ if __name__ == '__main__':
     mytube_days.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', mytube_days, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeFeedDaysRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_days, jars[-1]))), 'dev.jun.gyeot.core.MyTubeFeedDaysRegression'])
+    # 마이튜브 그림 스타일 (core/VideoChat; 준: "자꾸 이런 알록달록한 스타일로만 그려줘"): a style is a whole art direction (medium,
+    # surface, palette, layout) bound to the picture, 자동 turns through palettes too and never repeats a video's last one, the shared
+    # prompt pushes no colors and names the pastel notebook spread as the look not to fall back to, and the user's own words win.
+    video_style = BUILD / 'video-style-checks'
+    video_style.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', video_style, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VideoStyleRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (video_style, jars[-1]))), 'dev.jun.gyeot.core.VideoStyleRegression'])
     # 타입캐스트 사용량 (core/TypecastUsage): Typecast's own count (GET /v1/users/me/subscription), as its dashboard shows it, from
     # the 26th, checked before each sentence; the phone's own count only until Typecast answers, and said to be the phone's
     # (준: "타입캐스트는 26일 기준으로 카운팅해야지": the app showed what it had counted since that version came, not 4,179).
