@@ -12,8 +12,8 @@
   dial across the face's upper left (FM, AM and SW scales; its red pointer is the place in the side), the cassette door under
   it (PUSH ▲, AUTO STOP, its clear window showing the tape's paper label: SUMMER MEMORIES, the SIDE tag, the title in
   ballpoint; the two hubs turning, the packs of tape), the round speaker behind a perforated grille with a satin ring filling
-  the right of the face, VOLUME and BASS knobs at the left, standing on a warm floor under one lamp, seen from in front, a
-  little above and to the right. Under it, as the reference has them under its window, the status (an LED, 재생 중 …, the
+  the right of the face, VOLUME and BASS knobs at the left, standing on a warm floor under one lamp, seen straight from the
+  front (준: "카세트는 디폴트는 정면으로 보게 해줘"); a finger on the 3D one turns it round ("카메라 뷰는 조작가능하게"). Under it, as the reference has them under its window, the status (an LED, 재생 중 …, the
   track) and the timeline (elapsed, a line to drag, the length). tape3d.js draws the player in three.js over this page's own
   flat drawing of the same view (the 2D player: the same camera, frame()), which is the player again whenever 3D cannot be;
   the keys, the knobs and the window are this page's hit boxes laid where frame() puts them (one table, LAY).
@@ -42,7 +42,8 @@
   saying hidden), at most 30 a second and only what changed: nothing while stopped or paused (the LED blinks by CSS); out of
   sight the winds go on from vinyl.js's timer (tick) and the tape's swaps and turns are done at once.
 
-  window.__gyTape: on, state(), press(k), command(c), sideEnd(), tick(dt), label(), math, searching, LAY, frame(w, h), and for
+  window.__gyTape: on, state(), press(k), command(c), sideEnd(), tick(dt), label(), math, searching, LAY, frame(w, h, view), camView(),
+  viewKey(v), viewStill(), view, setView(v, now), and for
   checks redraw, draws, anims, sound(), ink(text).
 */
 (() => {
@@ -104,7 +105,10 @@
   const HANDLE = { x: 110, z: -6, h: 36, w: 10, d: 14, r: 12 };
   // the tuning knob standing on the top's right (as the photos' radios have it; this deck tunes no station: it stays still)
   const TUNE = { x: 64, z: 10, r: 11, h: 8 };
-  const EL = 17, AZ = 17, FOV = 15, D2R = Math.PI / 180;      // the camera: in front, 17° above, 17° to the right, a long lens
+  // the camera: straight in front at the face's middle, a little above it so the keys on the top read as keys, a long lens
+  // (준: "카세트는 디폴트는 정면으로 보게 해줘"); 준 turns it round the player himself ("카메라 뷰는 조작가능하게"): VIEW its bounds
+  const EL = 4, AZ = 0, FOV = 15, D2R = Math.PI / 180;
+  const FRONT = Object.freeze({ el: EL, az: AZ, zoom: 1 }), VIEW = { az: 60, el: [-10, 45], zoom: [0.8, 1.3] };
   // the door's foot line, one for the flat and the 3D print: as many bands as the dial has scales (FM, AM, SW), the model in bold
   const BANDS = ['FM / AM / SW  3 BAND  STEREO RADIO CASSETTE RECORDER', 'DR-73'];
   const LAY = {
@@ -113,7 +117,7 @@
     strip: 62, stripWide: 72, wideAt: 600,                    // the strip under it (status, timeline), CSS px (72 from a 600 px box)
     hit: 44,                                                  // a key's and a knob's hit box at least this tall (CSS px)
     keys: ['rec', 'play', 'rew', 'ff', 'stop', 'pause'],      // left to right; ● REC is printed, not pressed
-    CAS, BODY, TOP, ZF, DOOR, CASAT, DIAL, GRILLE, KNOBS, KEYS, HANDLE, TUNE, BANDS, EL, AZ, FOV
+    CAS, BODY, TOP, ZF, DOOR, CASAT, DIAL, GRILLE, KNOBS, KEYS, HANDLE, TUNE, BANDS, EL, AZ, FOV, FRONT, VIEW
   };
   const KEYN = LAY.keys.length;
   /** A key's span across the top (mm): [x0, x1] for key i. */
@@ -135,38 +139,42 @@
     return o;
   })();
   /**
-   * The picture's geometry for a box of cw × ch CSS px: the camera (fov, pitch, turn, distance in mm, its view offsets in px)
-   * that puts the player 92 % of the width wide (less if it would not fit the stage's height) in the middle, and P(x, y, z):
-   * where a world point lands (px from the box's top left). The 2D drawing, the page's hit boxes and tape3d.js's camera all
-   * take it.
+   * The picture's geometry for a box of cw × ch CSS px seen from view v ({el, az, zoom}: the camera's height and turn in degrees
+   * round the player, a zoom; FRONT when left out): the camera (fov, pitch, turn, distance in mm, its view offsets in px) that
+   * puts the player 92 % of the width wide (less if it would not fit the stage's height) in the middle, and P(x, y, z): where a
+   * world point lands (px from the box's top left). The 2D drawing (always FRONT), the page's hit boxes and tape3d.js's camera
+   * (both from the view 준 turned to) all take it. Turned, the camera keeps the front's distance (the player as big as it is
+   * from the front) unless the turn needs it further to stay whole; a zoom brings it nearer or further, never so near that
+   * any of it leaves the box; it never goes under the floor (elMin: the lowest pitch for this box).
    */
-  function frame(cw, ch) {
-    const a = cw / ch, tv = Math.tan(FOV / 2 * D2R), th = tv * a, el = EL * D2R, az = AZ * D2R;
-    const T = [0, (TOP + HANDLE.h) / 2, 0], dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
-    const f = dir.map(v => -v), r0 = unit(cross(f, [0, 1, 0])), u0 = cross(r0, f);
-    // (the camera rolled a little about its own axis so the face's level edges stay level, as a product shot is: looking down
-    // and from the right at once tilts them by a few degrees)
-    let r = r0, u = u0;
-    const rollTo = ph => { const c = Math.cos(ph), s = Math.sin(ph); r = r0.map((v, i) => v * c + u0[i] * s); u = u0.map((v, i) => -r0[i] * s + v * c); };
-    const proj = (d, x, y, z) => { const q = sub([x, y, z], [T[0] + dir[0] * d, T[1] + dir[1] * d, T[2] + dir[2] * d]), zc = dot(q, f); return [dot(q, r) / zc / th, dot(q, u) / zc / tv]; };
-    const tilt = d => { const [ua, va] = proj(d, -BODY.W / 2, TOP, ZF), [ub, vb] = proj(d, BODY.W / 2, TOP, ZF); return Math.atan2((vb - va) * ch, (ub - ua) * cw); };
-    const level = d => { rollTo(0); const a0 = tilt(d); rollTo(0.01); const a1 = tilt(d); const roll = -a0 * 0.01 / (a1 - a0); rollTo(roll); return roll; };
-    let roll = level(700);
+  function frame(cw, ch, v) {
+    v = v || FRONT;
+    const a = cw / ch, tv = Math.tan(FOV / 2 * D2R), th = tv * a, az = clamp(+v.az || 0, -VIEW.az, VIEW.az) * D2R, zoom = clamp(+v.zoom || 1, VIEW.zoom[0], VIEW.zoom[1]);
+    const T = [0, (BODY.y0 + TOP) / 2, 0], sh = Math.min(ch, cw * LAY.h / LAY.w);
+    const at = el => { const dir = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)], f = dir.map(x => -x), r = unit(cross(f, [0, 1, 0])), u = cross(r, f); return { dir, f, r, u }; };
+    let C = at(clamp(v.el == null ? FRONT.el : +v.el, VIEW.el[0], VIEW.el[1]) * D2R);
+    const proj = (d, x, y, z) => { const q = sub([x, y, z], [T[0] + C.dir[0] * d, T[1] + C.dir[1] * d, T[2] + C.dir[2] * d]), zc = dot(q, C.f); return [dot(q, C.r) / zc / th, dot(q, C.u) / zc / tv]; };
     const span = d => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of HULL) { const [uu, vv] = proj(d, ...p); x0 = Math.min(x0, uu); x1 = Math.max(x1, uu); y0 = Math.min(y0, (1 - vv) / 2 * ch); y1 = Math.max(y1, (1 - vv) / 2 * ch); } return [(x1 - x0) / 2 * cw, (x0 + x1 + 2) / 4 * cw, y0, y1]; };
-    // as wide as LAY.bw of the box, or as tall as its stage (the box less the strip under it) leaves room for (the handle's top
-    // margin, the floor's below the feet)
-    const sh = Math.min(ch, cw * LAY.h / LAY.w), room = sh - (LAY.top + 0.035) * cw;
-    let lo = 50, hi = 9000;
-    for (let i = 0; i < 44; i++) { const d = (lo + hi) / 2, s = span(d); if (s[0] > LAY.bw * cw || s[3] - s[2] > room) lo = d; else hi = d; }
-    let d = (lo + hi) / 2;
-    roll = level(d);
+    // the nearest the camera may come and still have it bw of the box wide and room tall (the stage less the handle's top margin
+    // and the floor's under the feet)
+    const fit = (bw, room) => { let lo = 50, hi = 9000; for (let i = 0; i < 40; i++) { const d = (lo + hi) / 2, s = span(d); if (s[0] > bw * cw || s[3] - s[2] > room) lo = d; else hi = d; } return (lo + hi) / 2; };
+    const room = sh - (LAY.top + 0.035) * cw;
+    const C0 = C; C = at(FRONT.el * D2R); const dFront = fit(LAY.bw, room); C = C0;
+    const near = () => fit(0.99, sh - 0.02 * cw);
+    let d = Math.max(dFront, fit(LAY.bw, room)) / zoom;
+    d = Math.max(d, near());
+    // (never under the floor: the camera's eye at least 12 mm over it)
+    const elMin = Math.asin(clamp((12 - T[1]) / d, -1, 1)) / D2R;
+    if (Math.asin(C.dir[1]) / D2R < elMin) { C = at(elMin * D2R); d = Math.max(d, near()); }
+    const el = Math.asin(C.dir[1]) / D2R;
     const [, mid, top, bot] = span(d);
     // (the spare height shared: two parts above it, three below, where the floor and the shadow are)
-    const offX = mid - cw / 2, off = top - Math.max(LAY.top * cw, (sh - (bot - top)) * 0.4);
+    const offX = mid - cw / 2, off = top - Math.max(Math.min(LAY.top * cw, (sh - (bot - top)) / 2), (sh - (bot - top)) * 0.4);
     const P = (x, y, z) => { const [uu, vv] = proj(d, x, y, z); return [(uu + 1) / 2 * cw - offX, (1 - vv) / 2 * ch - off]; };
     // px per mm on the door at its middle: across, and down (the door seen from above: a little shorter than wide)
     const kx = (P(DOOR.cx + 1, DOOR.cy, ZF)[0] - P(DOOR.cx - 1, DOOR.cy, ZF)[0]) / 2, ky = (P(DOOR.cx, DOOR.cy - 1, ZF)[1] - P(DOOR.cx, DOOR.cy + 1, ZF)[1]) / 2;
-    return { d, off, offX, roll, fov: FOV, el: EL, az: AZ, P, kx, ky, cw, ch, target: T, foot: P(0, 0, ZF)[1], top: P(0, TOP + HANDLE.h, HANDLE.z)[1] };
+    return { d, off, offX, roll: 0, fov: FOV, el, az: az / D2R, zoom, elMin: Math.max(VIEW.el[0], Math.ceil(elMin * 10) / 10), P, kx, ky, cw, ch, target: T, foot: P(0, 0, ZF)[1], top: P(0, TOP + HANDLE.h, HANDLE.z)[1],
+      box: (() => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of HULL) { const [x, y] = P(...p); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; })() };
   }
   LAY.frame = frame; LAY.keyX = keyX; LAY.dialX = dialX; LAY.knobDeg = knobDeg;
 
@@ -970,8 +978,8 @@
       + CAS.WELLS.map(([x, y], i) => screw(x, y, [12, 38, 71, 23][i])).join('') + screw(CAS.CWELL[0], CAS.CWELL[1], 55);
   }
   /** A key's corners at travel t (0 … 1): its top, its front (the part above the top's slot) and its right side. */
-  const keyQuads = (i, t) => {
-    const [x0, x1] = keyX(i), y1 = TOP + KEYS.up - t * KEYS.travel, y0 = TOP - 0.3, z0 = KEYS.cz - KEYS.d / 2, z1 = KEYS.cz + KEYS.d / 2, P = fr.P;
+  const keyQuads = (i, t, f = fr) => {
+    const [x0, x1] = keyX(i), y1 = TOP + KEYS.up - t * KEYS.travel, y0 = TOP - 0.3, z0 = KEYS.cz - KEYS.d / 2, z1 = KEYS.cz + KEYS.d / 2, P = f.P;
     return { top: [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)], front: [P(x0, y1, z1), P(x1, y1, z1), P(x1, y0, z1), P(x0, y0, z1)], side: [P(x1, y1, z1), P(x1, y1, z0), P(x1, y0, z0), P(x1, y0, z1)], x0, x1, y1, z1 };
   };
   // the keys' colours (side, front, top, sign): cream, ▶ in the reference's terracotta, ● REC's dot red
@@ -1140,18 +1148,19 @@
     fetchOgg();
     const keyBtn = k => '<button type="button" class="gy-tctl gy-tkey" data-k="' + k + '" aria-label="' + NAMES[k] + '" aria-pressed="false"></button>';
     const knob = (k, name, v) => '<div class="gy-tctl gy-tknb gy-t' + k + '" data-k="' + k + '" role="slider" tabindex="0" aria-label="' + name + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + v + '"></div>';
-    box.innerHTML = '<div class="gy-tdesk"><div class="gy-tpic"></div><div class="gy-thit" aria-hidden="true"></div>'
+    box.innerHTML = '<div class="gy-tdesk"><div class="gy-tpic"></div><div class="gy-torbit" aria-hidden="true"></div><div class="gy-thit" aria-hidden="true"></div>'
       + '<div class="gy-tkeys">' + LAY.keys.filter(k => NAMES[k]).map(keyBtn).join('') + '</div>'
       + knob('vol', '음량', 70) + knob('bass', '저음', 50) + '</div>'
       + '<div class="gy-tstrip"><div class="gy-trow"><span class="gy-tst"><i class="gy-tled" data-m="stop"></i><span class="gy-tw" role="status" aria-live="polite">정지</span><span class="gy-tn"></span></span>'
-      + '<button type="button" class="gy-tctl gy-tface" hidden aria-label="테이프 뒤집기">A면</button></div>'
+      + '<button type="button" class="gy-tctl gy-tface" hidden aria-label="테이프 뒤집기">A면</button><button type="button" class="gy-tctl gy-tfront" hidden aria-label="정면에서 보기">정면</button></div>'
       + '<div class="gy-tseekrow"><span class="gy-tel">0:00</span><div class="gy-tseek" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">'
       + '<i class="gy-trail"><i class="gy-tfill"></i></i><i class="gy-tthumb"></i></div><span class="gy-tdu">0:00</span></div></div>';
-    el = { desk: box.querySelector('.gy-tdesk'), pic: box.querySelector('.gy-tpic'), hit: box.querySelector('.gy-thit'), vol: box.querySelector('.gy-tvol'), bass: box.querySelector('.gy-tbass'),
+    el = { desk: box.querySelector('.gy-tdesk'), pic: box.querySelector('.gy-tpic'), hit: box.querySelector('.gy-thit'), orbit: box.querySelector('.gy-torbit'), front: box.querySelector('.gy-tfront'), vol: box.querySelector('.gy-tvol'), bass: box.querySelector('.gy-tbass'),
       led: box.querySelector('.gy-tled'), w: box.querySelector('.gy-tw'), n: box.querySelector('.gy-tn'), face: box.querySelector('.gy-tface'),
       el: box.querySelector('.gy-tel'), du: box.querySelector('.gy-tdu'), seek: box.querySelector('.gy-tseek'), fill: box.querySelector('.gy-tfill'), thumb: box.querySelector('.gy-tthumb'), keys: {} };
     for (const b of box.querySelectorAll('.gy-tkey')) el.keys[b.dataset.k] = b;
     box.addEventListener('click', e => {
+      if (performance.now() < noClick) return;          // (a turn of the camera that began on a key is not a press)
       const b = e.target.closest('.gy-tkey');
       if (b) { press(b.dataset.k); return; }
       if (e.target.closest('.gy-tface')) press('flip');
@@ -1159,48 +1168,63 @@
     // a key held: drawn down while the finger is on it (the 3D keys too)
     const held = e => { const b = e.target.closest && e.target.closest('.gy-tkey'); if (b) { if (e.type === 'pointerdown') dip(b.dataset.k); } };
     box.addEventListener('pointerdown', held);
-    wireSeek(); wireCassette(); wireKnobs();
+    wireSeek(); wireCassette(); wireKnobs(); wireOrbit();
     io = new IntersectionObserver(es => { for (const e of es) inView = e.isIntersecting; dirty = true; });
     io.observe(box);
     placeDesk();
     dirty = true;
   }
-  /** The flat player drawn for the box's size (frame()), the hit boxes where frame() has the window, the keys and the knobs. */
-  let placed = '', drawnKeys = '', drawnKnobs = '', drawnPtr = '';
+  /**
+   * The flat player drawn for the box's size (frame(), from the front), the hit boxes where frame() has the window, the keys and
+   * the knobs as the picture shows them: from the view 준 turned the 3D player to, from the front while the flat one is shown.
+   */
+  let placed = '', placedHits = '', drawnKeys = '', drawnKnobs = '', drawnPtr = '', hf = null;
   function placeDesk() {
     if (!el.pic) return;
     const r = box.getBoundingClientRect(); if (r.width < 2) return;
-    const key = Math.round(r.width) + 'x' + Math.round(r.height); if (key === placed) return; placed = key;
-    fr = frame(r.width, r.height);
-    el.pic.innerHTML = playerSvg();
-    Object.assign(el, { svg: el.pic.firstChild, packL: $('gyTpackL'), packR: $('gyTpackR'), hubL: box.querySelector('#gyThubL .r'), hubR: box.querySelector('#gyThubR .r'),
-      smearL: box.querySelector('#gyThubL .s'), smearR: box.querySelector('#gyThubR .s'), ink: $('gyTink'), lab: box.querySelector('.gy-tlab'),
-      mv: box.querySelector('.gy-tmove'), swing: box.querySelector('.gy-tswing'), player: box.querySelector('.gy-tplayer'), ptr: box.querySelector('.gy-tptr'), k2d: {}, n2d: {} });
-    for (const g of box.querySelectorAll('.gy-tk')) el.k2d[g.dataset.k] = g;
-    for (const g of box.querySelectorAll('.gy-tknob')) el.n2d[g.dataset.k] = g;
-    drawnKeys = ''; drawnKnobs = ''; drawnPtr = ''; inkKey = '';
-    const px = v => n1(v) + 'px', bb = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    const key = Math.round(r.width) + 'x' + Math.round(r.height);
+    if (key !== placed) {
+      placed = key; placedHits = '';
+      fr = frame(r.width, r.height);
+      el.pic.innerHTML = playerSvg();
+      Object.assign(el, { svg: el.pic.firstChild, packL: $('gyTpackL'), packR: $('gyTpackR'), hubL: box.querySelector('#gyThubL .r'), hubR: box.querySelector('#gyThubR .r'),
+        smearL: box.querySelector('#gyThubL .s'), smearR: box.querySelector('#gyThubR .s'), ink: $('gyTink'), lab: box.querySelector('.gy-tlab'),
+        mv: box.querySelector('.gy-tmove'), swing: box.querySelector('.gy-tswing'), player: box.querySelector('.gy-tplayer'), ptr: box.querySelector('.gy-tptr'), k2d: {}, n2d: {} });
+      for (const g of box.querySelectorAll('.gy-tk')) el.k2d[g.dataset.k] = g;
+      for (const g of box.querySelectorAll('.gy-tknob')) el.n2d[g.dataset.k] = g;
+      drawnKeys = ''; drawnKnobs = ''; drawnPtr = ''; inkKey = '';
+      box.style.setProperty('--gyTkx', n3(fr.kx));
+      inkFor(label());
+    }
+    const v = shownView(), hk = key + ':' + viewKey(v);
+    if (hk === placedHits) return;
+    placedHits = hk;
+    hf = v === FRONT ? fr : frame(r.width, r.height, v);
+    elLow = hf.elMin;
+    const px = v2 => n1(v2) + 'px', bb = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    // the player itself (a finger on it turns the 3D one round; outside it the page scrolls)
+    const pb = hf.box;
+    Object.assign(el.orbit.style, { left: px(Math.max(0, pb[0])), top: px(Math.max(0, pb[1])), width: px(Math.min(r.width, pb[2]) - Math.max(0, pb[0])), height: px(Math.min(r.height, pb[3]) - Math.max(0, pb[1])) });
     // the window (a finger leans the player; two taps turn a two-faced tape over)
-    const D = DOOR, ZD = ZF - 0.4, wb = bb([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => fr.P(D.cx + a * D.win.w / 2, D.win.cy + b * D.win.h / 2, ZD)));
+    const D = DOOR, ZD = ZF - 0.4, wb = bb([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => hf.P(D.cx + a * D.win.w / 2, D.win.cy + b * D.win.h / 2, ZD)));
     Object.assign(el.hit.style, { left: px(wb[0]), top: px(wb[1]), width: px(wb[2] - wb[0]), height: px(wb[3] - wb[1]) });
-    // the keys: each box over its key's top and front, as wide as its share of the bank (never over its neighbour's), at least
-    // 44 px tall (up over the key into the air under the handle)
+    // the keys: each box over its key's top and front, as wide as its share of the bank (never over its neighbour's: their
+    // edges where the keys meet, across the middle of what shows of them), at least 44 px tall (up over the key into the air
+    // under the handle)
     LAY.keys.forEach((k, i) => {
       if (!el.keys[k]) return;
-      const q = keyQuads(i, 0), b = bb([...q.top, ...q.front]), g = KEYS.gap / 2;
-      const left = fr.P(q.x0 - g, TOP, q.z1)[0], right = fr.P(q.x1 + g, TOP, q.z1)[0], bottom = b[3] + 6, top = Math.min(b[1] - 6, bottom - LAY.hit);
+      const q = keyQuads(i, 0, hf), b = bb([...q.top, ...q.front]), g = KEYS.gap / 2, ym = TOP + KEYS.up / 2, zm = KEYS.cz + KEYS.d / 4;
+      const left = hf.P(q.x0 - g, ym, zm)[0], right = hf.P(q.x1 + g, ym, zm)[0], bottom = b[3] + 6, top = Math.min(b[1] - 6, bottom - LAY.hit);
       Object.assign(el.keys[k].style, { left: px(left), top: px(top), width: px(right - left), height: px(bottom - top) });
     });
     // the knobs: a finger's square round each (at least 44 px), never over the other
-    const kb = k => { const [x, y] = KNOBS[k], rr2 = KNOBS.r + 1.6; return bb([fr.P(x - rr2, y - rr2, ZF), fr.P(x + rr2, y + rr2, ZF + KNOBS.h), fr.P(x - rr2, y + rr2, ZF + KNOBS.h), fr.P(x + rr2, y - rr2, ZF)]); };
+    const kb = k => { const [x, y] = KNOBS[k], rr2 = KNOBS.r + 1.6; return bb([[x - rr2, y - rr2, ZF], [x + rr2, y + rr2, ZF + KNOBS.h], [x - rr2, y + rr2, ZF + KNOBS.h], [x + rr2, y - rr2, ZF], [x - rr2, y - rr2, ZF + KNOBS.h], [x + rr2, y + rr2, ZF]].map(p => hf.P(...p))); };
     const vb = kb('vol'), bs = kb('bass'), mid = (vb[3] + bs[1]) / 2;
     for (const [k, b2, lo, hi] of [['vol', vb, -1e9, mid], ['bass', bs, mid, 1e9]]) {
       const cx = (b2[0] + b2[2]) / 2, cy = (b2[1] + b2[3]) / 2, w = Math.max(LAY.hit, b2[2] - b2[0] + 8), h0 = Math.max(LAY.hit, b2[3] - b2[1] + 8);
       const t0 = Math.max(lo, cy - h0 / 2), t1 = Math.min(hi, cy + h0 / 2);
       Object.assign(el[k].style, { left: px(Math.max(0, cx - w / 2)), top: px(t0), width: px(w), height: px(t1 - t0) });
     }
-    box.style.setProperty('--gyTkx', n3(fr.kx));
-    inkFor(label());
   }
 
   /* ── the label's handwriting (blue-black ballpoint: each letter a little off its line, the line a little askew) ── */
@@ -1371,6 +1395,92 @@
       e.preventDefault(); e.stopPropagation(); L.seekTo(cl((L.songPos + step) / d)); dirty = true;
     });
   }
+  /*
+    ── the camera, turned by 준 (the 3D player only: the flat one is always seen from the front) ──
+    One finger on the player turns it round (left and right up to 60°, down to the floor and up to 45° over it), two pinch a
+    little nearer or further, two taps on it (not on a key, not on a two-faced tape's window) or 정면 at the strip's end spring
+    it back to the front. A tap that has not moved 8 px is a tap (a key presses as before); once it has, it is a turn, and the
+    key under it is not pressed. Only the player itself takes the finger (.gy-torbit over its outline, its keys and window):
+    outside it, around it on the floor and on the strip, the page scrolls as it did. The camera follows the finger on a spring
+    (no jumps), drifts a little on after a flick, and is kept for next time (gy.lp.tapeView) until it is set back.
+  */
+  const VIEWKEY = 'gy.lp.tapeView';
+  const cleanView = o => ({ el: clamp(+o.el, VIEW.el[0], VIEW.el[1]), az: clamp(+o.az, -VIEW.az, VIEW.az), zoom: clamp(+o.zoom || 1, VIEW.zoom[0], VIEW.zoom[1]) });
+  const aim = (() => { try { const o = JSON.parse(localStorage.getItem(VIEWKEY) || 'null'); if (o && isFinite(+o.el) && isFinite(+o.az)) return cleanView(o); } catch (e) {} return Object.assign({}, FRONT); })();
+  const cam = Object.assign({}, aim), camV = { el: 0, az: 0, zoom: 0 };
+  let camW = 9, elLow = VIEW.el[0];                       // (the spring's stiffness: stiffer under the finger, softer set back)
+  const isFront = v => Math.abs(v.el - FRONT.el) < 0.05 && Math.abs(v.az - FRONT.az) < 0.05 && Math.abs(v.zoom - 1) < 0.002;
+  const viewKey = v => v.el.toFixed(2) + ',' + v.az.toFixed(2) + ',' + v.zoom.toFixed(3);
+  const is3d = () => !!(box && box.classList.contains('gy3d'));
+  /** The view the picture is drawn from now: 준's while the 3D player is shown, else the front. */
+  const shownView = () => is3d() && !isFront(cam) ? cam : FRONT;
+  function keepView() { try { if (isFront(aim)) localStorage.removeItem(VIEWKEY); else localStorage.setItem(VIEWKEY, JSON.stringify({ el: +aim.el.toFixed(2), az: +aim.az.toFixed(2), zoom: +aim.zoom.toFixed(3) })); } catch (e) {} }
+  /** To view v (null: the front), on the spring (soft: the slower one of a setting back); kept when keep (a finger let go). */
+  function aimAt(v, soft, keep) { Object.assign(aim, cleanView(v || FRONT)); aim.el = Math.max(aim.el, elLow); camW = soft ? 8 : 16; if (keep) keepView(); dirty = true; }
+  /** The camera a step on toward where it is aimed (a critically damped spring: no overshoot). */
+  function camStep(dt) {
+    let moved = false;
+    for (const k of ['el', 'az', 'zoom']) {
+      const x = cam[k] - aim[k], v = camV[k], w = camW, e = Math.exp(-w * dt), nx = (x + (v + w * x) * dt) * e, nv = (v - w * (v + w * x) * dt) * e;
+      const near = k === 'zoom' ? 0.0005 : 0.01;
+      if (Math.abs(nx) < near && Math.abs(nv) < near * 4) { if (cam[k] !== aim[k]) moved = true; cam[k] = aim[k]; camV[k] = 0; continue; }
+      cam[k] = aim[k] + nx; camV[k] = nv; moved = true;
+    }
+    return moved;
+  }
+  const camStill = () => cam.el === aim.el && cam.az === aim.az && cam.zoom === aim.zoom;
+  function wireOrbit() {
+    const pts = new Map();
+    let g = null, lastTap = { t: 0, x: 0, y: 0 };
+    const onPlayer = t => t.closest && (t.closest('.gy-torbit') || t.closest('.gy-tkey') || t.closest('.gy-thit'));
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    const per = () => 240 / Math.max(240, box.getBoundingClientRect().width);     // (degrees a px: 240° across a phone-wide box)
+    const start = () => {
+      // (the turn begins: the fingers are the camera's now; a lean the window started let go, the key under it not pressed)
+      for (const id of pts.keys()) try { el.desk.setPointerCapture(id); } catch (x) {}
+      tilt.tx = 0; tilt.tz = 0; tilt.at = 0;
+      noClick = performance.now() + 1e9;
+    };
+    el.desk.addEventListener('pointerdown', e => {
+      if (!is3d() || !onPlayer(e.target) || (e.button != null && e.button > 0)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) g = { kind: 'tap', x0: e.clientX, y0: e.clientY, el: aim.el, az: aim.az, t: performance.now(), target: e.target, vx: 0, vy: 0, lx: e.clientX, ly: e.clientY, lt: performance.now() };
+      else if (pts.size === 2 && g) { start(); g = Object.assign(g, { kind: 'pinch', d0: Math.max(20, dist()), z0: aim.zoom }); }
+    });
+    el.desk.addEventListener('pointermove', e => {
+      const p = pts.get(e.pointerId); if (!p || !g) return;
+      p.x = e.clientX; p.y = e.clientY;
+      if (g.kind === 'pinch') { if (pts.size === 2) aimAt({ el: aim.el, az: aim.az, zoom: g.z0 * dist() / g.d0 }); return; }
+      const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (g.kind === 'tap') { if (Math.hypot(dx, dy) < 8) return; g.kind = 'turn'; start(); }
+      const now = performance.now(), dt = Math.max(1, now - g.lt);
+      g.vx = 0.6 * g.vx + 0.4 * (e.clientX - g.lx) / dt; g.vy = 0.6 * g.vy + 0.4 * (e.clientY - g.ly) / dt; g.lx = e.clientX; g.ly = e.clientY; g.lt = now;
+      // (the player turns with the finger: dragged right, its left side comes round; dragged down, its top comes into view)
+      aimAt({ el: g.el + dy * per(), az: g.az - dx * per(), zoom: aim.zoom });
+    });
+    const end = e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (!g) return;
+      if (pts.size) { if (g.kind === 'pinch') { const [q] = [...pts.values()]; g = Object.assign(g, { kind: 'turn', x0: q.x, y0: q.y, el: aim.el, az: aim.az, lx: q.x, ly: q.y, lt: performance.now(), vx: 0, vy: 0 }); } return; }
+      const was = g; g = null;
+      if (was.kind === 'tap') {
+        noClick = 0;
+        // two taps on the player (a key presses; a two-faced tape's window turns the tape over): back to the front
+        if (e.type !== 'pointerup' || was.target.closest('.gy-tkey') || (was.target.closest('.gy-thit') && twoFaced())) return;
+        const now = performance.now();
+        if (now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap.t = 0; aimAt(null, true, true); }
+        else lastTap = { t: now, x: e.clientX, y: e.clientY };
+        return;
+      }
+      // a turn let go: it drifts on a little with the flick (a twentieth of a second of it), then rests there, kept
+      setTimeout(() => { noClick = 0; }, 0);
+      if (was.kind === 'turn' && !reduce && performance.now() - was.lt < 80) aimAt({ el: aim.el + clamp(was.vy, -2, 2) * 50 * per(), az: aim.az - clamp(was.vx, -2, 2) * 50 * per(), zoom: aim.zoom }, true, true);
+      else keepView();
+    };
+    el.desk.addEventListener('pointerup', end); el.desk.addEventListener('pointercancel', end);
+    el.front.addEventListener('click', () => aimAt(null, true, true));
+  }
   /* ── a finger on the cassette: it leans toward it; two taps within 350 ms turn a two-faced tape over ── */
   function wireCassette() {
     let lastTap = 0;
@@ -1419,6 +1529,7 @@
   }
 
   /* ── each frame: the state, then (seen) the drawing ── */
+  let noClick = 0;
   let lastMode = 'stop', dirty = true, lastDraw = 0, draws = 0, lastX = 0, shownK = -1, angKey = '', lastAt = performance.now(), stopKind = '', stopAt = 0, resumeKind = '';
   /** How the next stop is heard (its own sounds already made): kept for the change it leads to, never longer than 2 s. */
   function setStop(k) { stopKind = k; stopAt = performance.now(); }
@@ -1446,6 +1557,7 @@
       if (travel[k] !== x) dirty = true;
     }
     if (Math.abs(tilt.x - tilt.tx) > 0.001 || Math.abs(tilt.z - tilt.tz) > 0.001 || tilt.vx || tilt.vz) { tiltStep(Math.min(dt, 0.05)); dirty = true; }
+    if (!camStill() && camStep(Math.min(dt, 0.05))) dirty = true;
     if (twoFaced() && !tipShown && seen()) { tipShown = true; if (kept('gy.lp.flipTip') == null) { kept('gy.lp.flipTip', '1'); K.say('테이프를 두 번 누르면 뒤집혀요', 2800); } }
   }
   /** A mode's change heard as a deck's: the roller and the motor when it starts to play, the motor running down when it stops. */
@@ -1514,6 +1626,9 @@
     const two = twoFaced(), face = tapeOf().face + '면';
     if (el.face.hidden === two) { el.face.hidden = !two; n++; }
     n += text(el.face, face) + put(el.face, 'aria-label', '테이프 뒤집기 (지금 ' + face + ')');
+    // 정면: only while the 3D player is turned away from the front
+    const fh = !(is3d() && !isFront(aim));
+    if (el.front.hidden !== fh) { el.front.hidden = fh; n++; }
     const [te, td, tu] = times();
     n += text(el.el, te) + text(el.du, td) + put(el.seek, 'aria-valuenow', String(Math.round(tu * 100))) + put(el.seek, 'aria-valuetext', te + ' / ' + td);
     const fw = (tu * 100).toFixed(2) + '%';
@@ -1529,7 +1644,7 @@
   G.onFrame(dt => {
     lastAt = performance.now();
     step(dt);
-    if (built && (dirty || wind || L.playing || phase || drag || door.open || performance.now() - door.shutAt < 400 || Math.abs(ang.sl) > 0.01 || moved() || keysMoving() || knobsKey() !== drawnKnobs)) draw(false);
+    if (built && (dirty || !camStill() || wind || L.playing || phase || drag || door.open || performance.now() - door.shutAt < 400 || Math.abs(ang.sl) > 0.01 || moved() || keysMoving() || knobsKey() !== drawnKnobs)) draw(false);
   });
   G.onTrack(() => { dirty = true; panelWords(); if (built && !phase) inkFor(label()); });
 
@@ -1578,6 +1693,11 @@
   window.__gyTape = {
     get on() { return L.tape.on; },
     LAY, math, CAS, frame,
+    /** The camera 준 turned the 3D player to (as it eases there), its key, whether it has come to rest. */
+    camView: () => Object.assign({}, cam), viewKey, viewStill: () => camStill(),
+    /** For checks and the app: the view aimed at ({el, az, zoom}; null: the front), on the spring or at once (now). */
+    setView: (v, now) => { aimAt(v || null, !v, true); if (now) { Object.assign(cam, aim); camV.el = camV.az = camV.zoom = 0; dirty = true; } return Object.assign({}, aim); },
+    get view() { return { aim: Object.assign({}, aim), cam: Object.assign({}, cam), shown: Object.assign({}, shownView()), front: isFront(aim) }; },
     state() {
       const A = album(), m = mode(), u = uNow(), pk = math.packs(u, A.total), t = tapeOf(), now = performance.now();
       const p = poseNow(now), [te, td] = times(), d = detail(m);
