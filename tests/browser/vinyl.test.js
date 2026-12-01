@@ -51,7 +51,9 @@
   when the page opens on the cassette. Its camera (준: "카세트는 디폴트는 정면으로 보게 해줘", "내가 카메라 뷰는 조작가능하게"): straight
   from the front at first (its two edges as far from the middle, no side in view), turned round by a finger dragged on it
   (drawn live at most 30 a second while it moves, baked where it rests), its keys pressed where the turned picture shows them,
-  a drag begun on a key pressing nothing, kept for next time, two taps or 정면 setting it back, the flat one always the front,
+  a drag begun on a key pressing nothing, the still picture the whole scene's from any view (nothing behind the door's frame or
+  the handle drawn over them, the empty room the same colour turning and still), kept for next time, two taps or 정면 setting it
+  back, the flat one always the front,
   and the page still scrolled from around it and from the strip.
   Run: node vinyl.test.js   (VINYL_SHOTS=<dir> also saves preview_list_closed.png, preview_list_open.png, scan_sheet.png,
   tabs_deck|tape|amp|list.png, tabs_deck_3d.png, tall.png, tape_phone.png, tape_play.png, tape_eject.png, tape_3d.png and tape_fold.png;
@@ -2406,6 +2408,39 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       assert(z.zoom <= 1.3 && z.box[0] >= -0.5 && z.box[2] <= z.w + 0.5 && z.box[1] >= -0.5 && z.box[3] <= z.h + 0.5, 'nearer at most a little, the whole player in the box: ' + JSON.stringify(z));
       await f10.evaluate(() => __gyTape.setView(Object.assign({}, __gyTape.view.aim, { zoom: 1 }), true));
       await rested10();
+    });
+    await check('from any view the still picture (the bake with the window and the keys live in their scissors) is the whole scene drawn live: the door\'s frame over the well and the tape, the handle over the top\'s print; the backdrop the same while it turns (no jump as the finger starts or lets go)', async () => {
+      // (seen from steeply over it, the window's scissor drew the dark well and the tape over the door's frame, and the keys'
+      // the top's print over the handle's foot: parts drawn alone in a box, nothing in front of them; and the empty room over
+      // the floor, seen from the front, was the bake's clear colour through the tone curve at rest, the plain one while turning)
+      const out = [];
+      for (const v of [{ el: 42, az: 10 }, { el: 30, az: -45 }, { el: 45, az: 60 }, null]) {
+        await f10.evaluate(v => __gyTape.setView(v, true), v);
+        await until(f10, v => Math.abs(__gyTapeDeck.state().fr.el - (v ? v.el : __gyTape.LAY.FRONT.el)) < 0.01, v, 60000, 'the 3D camera there');
+        await rested10();
+        const r = await f10.evaluate(() => {
+          const st = __gyTapeDeck.state(), [W, H] = st.css, pts = [];
+          for (const k of ['win', 'keys']) { const [x, y, w, h] = st.scissor[k]; for (let px = x + 1; px < x + w - 1; px += 2) for (let py = H - y - h + 1; py < H - y - 1; py += 2) pts.push([px, py]); }
+          const bg = [[4, 4], [W - 4, 4], [W / 2, 4]];
+          const lum = p => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+          const still = __gyTapeDeck.probe(pts.concat(bg));
+          __gyTapeDeck.pose({ pose: { x: 0.0001 } });
+          const live = __gyTapeDeck.probe(pts.concat(bg)), pass = __gyTapeDeck.state().pass;
+          __gyTapeDeck.pose(null);
+          // (a patch apart, not an edge: the bake's edges are smoothed at twice the size, the live picture's are not, so a line a
+          // pixel wide may differ; a point apart with its neighbours right, below and across is a part drawn where it is hidden)
+          const apart = new Set(); for (let i = 0; i < pts.length; i++) if (Math.abs(lum(still[i]) - lum(live[i])) > 45) apart.add(pts[i].join());
+          let off = 0; for (const k of apart) { const [x, y] = k.split(',').map(Number); if (apart.has((x + 2) + ',' + y) && apart.has(x + ',' + (y + 2)) && apart.has((x + 2) + ',' + (y + 2))) off++; }
+          const b = bg.map((_, j) => +Math.abs(lum(still[pts.length + j]) - lum(live[pts.length + j])).toFixed(1));
+          return { off, edge: apart.size, n: pts.length, bg: b, pass };
+        });
+        out.push(Object.assign({ v: v ? v.el + '/' + v.az : 'front' }, r));
+      }
+      console.log('     still vs live: ' + out.map(o => o.v + ' ' + o.off + ' patches (' + o.edge + ' points) of ' + o.n + ' apart, backdrop ' + o.bg.join('/')).join('; '));
+      assert(out.every(o => o.pass === 'live'), 'drawn live for the comparison: ' + JSON.stringify(out));
+      assert(out.every(o => o.off <= 2), 'the still picture the whole scene\'s in the window\'s and the keys\' boxes: ' + JSON.stringify(out));
+      assert(out.every(o => o.bg.every(d => d < 4)), 'the backdrop the same still and turning: ' + JSON.stringify(out));
+      await rested10('the front, baked');
     });
     await check('turned, a tap on ▶ where the picture shows it plays (the keys\' hit boxes follow the camera); a drag that begins on a key turns the player and presses nothing', async () => {
       const g = await f10.evaluate(() => { const L = __gyTape.LAY, [x0, x1] = L.keyX(1), b = document.getElementById('gyTape').getBoundingClientRect(), a = __gyTapeDeck.at((x0 + x1) / 2, L.TOP + L.KEYS.up - 1, L.KEYS.cz + L.KEYS.d / 2 - 1);

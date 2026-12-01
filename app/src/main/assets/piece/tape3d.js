@@ -756,6 +756,9 @@ async function main() {
   const own = { gl, cv, R: null, env: null, scenes: [], textures: [], observers: [], targets: () => [rtA, rtG, rtW, tiny] };
   let stopped = false, lost = false, hideTimer = 0;
   const BD = LY.BODY, KY = LY.KEYS, KN = LY.KNOBS, DI = LY.DIAL, CA = LY.CASAT, TOPY = LY.TOP, ZF = LY.ZF;
+  // (the empty room over the floor, as the canvas shows A's clear colour 0xd9c6a4 after the tone curve: the live picture's own
+  // clear, so the backdrop does not jump as a finger starts turning the player from the front or lets it go)
+  const SHOWN_BG = 0xece3d0;
   const ROOM = { panels: [[0.16, 2.4, 0xfff0dc, 9, -0.2, 2.6, -1.4, 0.4], [1.6, 0.5, 0xfff3e6, 2.4, -0.35, 0.55, 2.2, 0], [2.0, 1.6, 0xffe0b8, 1.6, -1.75, 2.6, -1.1, 0]] };
   try {
     R = own.R = new THREE.WebGLRenderer({ canvas: cv, context: gl, antialias: true, alpha: false });
@@ -824,11 +827,11 @@ async function main() {
       R.shadowMap.needsUpdate = true;
     }
     /** The camera at view v (tape.js's: the one 준 turned it to), as frame() has it for this box. */
-    let camKey = '', bakedView = '', orbit = false;
+    let camKey = '', bakedView = '', orbit = false, camFront = true;
     function camAt(v) {
       fr = TP.frame(cssW, cssH, v);
       K.fitCam(camera, fr, cssW, cssH, new THREE.Vector3(...fr.target));
-      camKey = TP.viewKey(v);
+      camKey = TP.viewKey(v); camFront = camKey === TP.viewKey(LY.FRONT);
     }
     function size() {
       const r = box.getBoundingClientRect(); cssW = Math.max(1, Math.round(r.width)); cssH = Math.max(1, Math.round(r.height));
@@ -850,11 +853,11 @@ async function main() {
     }
     const mk = () => new THREE.WebGLRenderTarget(ss.x, ss.y, { type: THREE.HalfFloatType, depthBuffer: false });
     /** A scene into a target: at twice the size and averaged down when that is not too many pixels, else with 4× MSAA. */
-    function bakeInto(scene, rt, clear) {
+    function bakeInto(scene, rt, clear, pre) {
       const k = ss.x * ss.y * 4 <= 4.5e6 ? 2 : 1;
       const tmp = new THREE.WebGLRenderTarget(ss.x * k, ss.y * k, { type: THREE.HalfFloatType, samples: k > 1 ? 0 : 4 });
       R.setScissorTest(false);
-      R.setClearColor(clear[0], clear[1]); R.setRenderTarget(tmp); R.clear(); R.render(scene, camera);
+      R.setClearColor(clear[0], clear[1]); R.setRenderTarget(tmp); R.clear(); if (pre) pre(); R.render(scene, camera);
       downM.uniforms.map.value = tmp.texture; R.setRenderTarget(rt); R.clear(); R.render(downS, camera);
       R.setRenderTarget(null); tmp.dispose(); R.setClearColor(0xd9c6a4, 1);
     }
@@ -866,6 +869,15 @@ async function main() {
       if (o.top) { want[up] = 1; want['g' + up] = 1; } if (o.bottom) { want[down] = 1; want['g' + down] = 1; }
       for (const [k, list] of Object.entries(B.parts)) for (const m of list) m.visible = !!want[k];
     };
+    /** Parts drawn into the depth alone (no colour): what stands in front of a scissor's own parts from a turned view, so they
+     *  stay hidden behind it as in the whole picture (the door's frame over the well and the tape behind its window, the handle
+     *  and the tuning knob over the top's print and the keys). Seen from steeply over the player the window's scissor drew the
+     *  dark well and the tape's label over the door's frame, the keys' the print over the handle's foot. Left shown as o.
+     *  From the front nothing stands there (the scissors' boxes are the parts' own), so it is not drawn: a phone's default
+     *  picture as light as before. */
+    const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+    { const keep = new THREE.Scene(); keep.add(new THREE.Mesh(new THREE.BufferGeometry(), depthOnly)); own.scenes.push(keep); }   // (let go with the rest)
+    function occlude(o) { show(o); S.overrideMaterial = depthOnly; R.render(S, camera); S.overrideMaterial = null; }
     /** The lamp's shadow map drawn again (2048) with everything shown (the keys' and the knobs' shadows too). */
     function refreshShadow() {
       if (!tiny) tiny = new THREE.WebGLRenderTarget(1, 1);
@@ -888,7 +900,7 @@ async function main() {
       if (!rtG || rtG.width !== ss.x || rtG.height !== ss.y) { if (rtG) rtG.dispose(); rtG = mk(); }
       if (!rtW || rtW.width !== ss.x || rtW.height !== ss.y) { if (rtW) rtW.dispose(); rtW = new THREE.WebGLRenderTarget(ss.x, ss.y, { type: THREE.HalfFloatType, depthBuffer: true, samples: 4 }); }
       poseRest(); show({ top: 1, pane: 1 });
-      bakeInto(S, rtG, [0x000000, 0]);
+      bakeInto(S, rtG, [0x000000, 0], camFront ? null : () => { occlude({ door: 1 }); show({ top: 1, pane: 1 }); });
       show(ALL);
       gValid = true; labKey = lab.key; api.bakes++; stats.prep.bakeG = Math.round(performance.now() - t);
     }
@@ -988,7 +1000,9 @@ async function main() {
         // (the camera turning alone: the lamp's shadows are as they were, its 2048 map kept)
         if (s.posed) { shadowSize(1024); R.shadowMap.needsUpdate = true; }
         show(ALL);
-        R.clear(); if (!OPT.noRender) R.render(S, camera);
+        // (the empty room over the floor as A shows it: A's clear colour goes through the tone curve, the canvas's would not)
+        R.setClearColor(SHOWN_BG, 1); R.clear(); R.setClearColor(0xd9c6a4, 1);
+        if (!OPT.noRender) R.render(S, camera);
         stats.passes.live = (stats.passes.live || 0) + 1;
         return 'live';
       }
@@ -999,6 +1013,7 @@ async function main() {
       if (!OPT.noRender) {
         R.setRenderTarget(rtW); R.setScissorTest(true); R.setScissor(wx, wy, ww, wh);
         downM.uniforms.map.value = rtA.texture; R.render(downS, camera); R.clearDepth();
+        if (!camFront) occlude({ door: 1 });
         show({ inner: 1, bottom: 1, well: 1 }); R.render(S, camera);
         if (gValid) { oM.uniforms.map.value = rtG.texture; R.render(gS, camera); }
         R.setRenderTarget(null); R.setScissor(wx, wy, ww, wh);
@@ -1008,8 +1023,9 @@ async function main() {
       // the keys (with the shell and the top's print: what hides their feet), the dial's pointer between its paper and its glass
       // (with its lip), the knobs
       R.setScissorTest(true);
-      for (const [r, want] of [[rect.keys, { bed: 1, keys: 1 }], [rect.dial, { dialbed: 1, ptr: 1, dglass: 1 }], [rect.knobs, { knobs: 1 }]]) {
+      for (const [r, want, front] of [[rect.keys, { bed: 1, keys: 1 }, { body: 1 }], [rect.dial, { dialbed: 1, ptr: 1, dglass: 1 }], [rect.knobs, { knobs: 1 }]]) {
         R.setScissor(r[0], r[1], r[2], r[3]); R.clearDepth();
+        if (front && !camFront && !OPT.noRender) occlude(front);
         show(want);
         if (!OPT.noRender) R.render(S, camera);
       }
