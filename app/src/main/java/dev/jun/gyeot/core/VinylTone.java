@@ -135,16 +135,16 @@ public final class VinylTone {
     public static final String OPEN = "android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION", CLOSE = "android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION";
 
     /**
-     * How the effect went, and the line the page says once about it: on YouTube Music's own session nothing is said; on the
+     * How the effect went, and the few words the 효과 chip's icon carries (its label; the page no longer says them on the bar): on YouTube Music's own session nothing is said; on the
      * output mix that it colours the phone's every sound; refused (the phone would not put an effect there), or another
      * equalizer app holding the session, that only the page's sounds play.
      */
     public static final String SESSION = "session", MIX = "global", REFUSED = "refused", LOST = "lost", WAITING = "waiting";
     public static String line(String how) {
         return switch (how == null ? "" : how) {
-            case MIX -> "유튜브 뮤직이 소리 번호를 알려 주지 않아 폰 전체 소리에 음색을 입혀요 · 길안내 음성에도 닿아요";
-            case REFUSED -> "유튜브 뮤직 소리에 음색을 입히지 못했어요 · 폰이 허락하지 않아요 · 판 소리만 들려요";
-            case LOST -> "다른 이퀄라이저 앱이 유튜브 뮤직 소리를 쥐고 있어요 · 판 소리만 들려요";
+            case MIX -> "폰 전체 소리에 · 길안내에도";
+            case REFUSED -> "폰이 막아 판 소리만";
+            case LOST -> "다른 이퀄라이저 사용 중";
             default -> "";
         };
     }

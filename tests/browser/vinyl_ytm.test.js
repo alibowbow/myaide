@@ -64,7 +64,7 @@ function fakeYtm() {
       can: { play: true, pause: true, stop: true, next: true, prev: true, seek: true, queue: y.share, search: false, uri: false },
       queue: live && y.share ? Q : [], at: live && y.share ? y.at : -1, shared: live && y.share, qtitle: live ? '좋아요 표시한 음악' : '', line, fix,
       vol: y.vol, vu: y.vu, lv: lv && y.playing ? [-14, -12, -11, -13, -15] : [], said: y.said, saidN: y.saidN,
-      tone: { how: y.fxNow && y.fxNow !== 'off' ? y.tone : 'off', line: y.fxNow && y.fxNow !== 'off' && y.tone === 'refused' ? '유튜브 뮤직 소리에 음색을 입히지 못했어요 · 폰이 허락하지 않아요 · 판 소리만 들려요' : '', ml: -18 } };
+      tone: { how: y.fxNow && y.fxNow !== 'off' ? y.tone : 'off', line: y.fxNow && y.fxNow !== 'off' && y.tone === 'refused' ? '폰이 막아 판 소리만' : '', ml: -18 } };
   };
   y.do = (c, ms, id) => {
     y.sent.push(c + (c === 'seek' ? ' ' + ms : c === 'queue' ? ' ' + id : ''));
@@ -318,7 +318,10 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert(await texDb(f) > -80, 'heard over YouTube Music');
       assert.strictEqual(y.fxNow, 'tape', 'the cassette\'s tone asked for');
       assert(Math.abs(y.bass - 0.5) < 0.01, 'its BASS knob sent: ' + y.bass);
-      await until(f, () => /음색을 입히지 못했어요/.test(document.querySelector('#gyBar .gy-t').textContent), null, 4000, 'the refusal said on the bar');
+      // 준: "심플하게", "아이콘하나로 표시": the refusal is the 효과 chip's hollow icon, never a line on the bar
+      await until(f, () => document.querySelector('.gy-fx').dataset.tone === 'none', null, 4000, 'the refusal shown by the chip icon');
+      const said = await f.evaluate(() => document.querySelector('#gyBar .gy-t').textContent);
+      assert(!/판 소리만|음색|허락|번호/.test(said), 'nothing said on the bar about the tone: ' + said);
       y.tone = 'session';
       y.set({ playing: false });
       await until(f, () => !__lp.playing && !__lp.busy, null, 8000, 'paused');

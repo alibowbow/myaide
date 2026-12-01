@@ -1267,7 +1267,7 @@
     pos: () => ypos()
   };
   /** The place the page last left the paused record at (null while it plays or a new track is put on): moved since, by hand. */
-  let yHere = null, yResumeT = 0, ySaidN = -1, yToneSaid = '', yOpenLib = false;
+  let yHere = null, yResumeT = 0, ySaidN = -1, yOpenLib = false;
   let ySent = '', ySentAt = 0, yPollT = 0, yAsk = 0, yGot = 0, yQuiet = false, yFollowing = false, yLevels = [], yVolLast = null, yVolSentAt = 0, yVolT = 0, yOwn = 0, yDrawn = '';
   const yNoted = {};
   /**
@@ -1336,12 +1336,9 @@
     const was = JSON.stringify([yst.id, yst.playing, yst.line, yst.art, yst.at, yst.queue.length, yst.title, yst.fix, yst.session]);
     for (const k of ['app', 'access', 'session', 'playing', 'state', 'id', 'title', 'artist', 'album', 'art', 'dur', 'pos', 'rate', 'at', 'shared', 'qtitle', 'line', 'fix', 'vol', 'vu']) if (j[k] !== undefined) yst[k] = j[k];
     yst.can = j.can || {}; yst.queue = Array.isArray(j.queue) ? j.queue : []; yst.t = performance.now(); yst.heard = true;
-    // how the tone on YouTube Music's sound went (YtMusicTone): said once when it could not go on its own session
-    if (j.tone && typeof j.tone === 'object') {
-      yst.tone = j.tone;
-      if (fxOn && j.tone.line && yToneSaid !== j.tone.how) { yToneSaid = j.tone.how; say(j.tone.line, 4200); }
-      else if (!j.tone.line && j.tone.how !== 'waiting') yToneSaid = '';
-    }
+    // how the tone on YouTube Music's sound went (YtMusicTone): shown by the 효과 chip's one icon, never said on the bar
+    // (준: "소리번호를 보여주지 않는다 메세지가 어색하고 너무 길어", "심플하게", "아이콘하나로 표시")
+    if (j.tone && typeof j.tone === 'object') { yst.tone = j.tone; drawTone(); }
     if (Array.isArray(j.lv) && j.lv.length) {
       // the levels of the last moments, played out over the next quarter second (50 ms each)
       const t0 = performance.now(); j.lv.forEach((db, i) => yLevels.push({ at: t0 + i * 50, db: +db }));
@@ -1404,8 +1401,9 @@
     // BASS: on YouTube Music's own sound while the app's tone is on it (sent with the next ask, now); said only when it cannot be
     // (said refused only when the app says the phone refused or another app holds it: waiting for it to play, or before the
     // first answer, nothing is refused and the knob's value goes with the next ask)
-    if (kind === 'bass') { const h = (yst.tone || {}).how; if (fxOn && h !== 'refused' && h !== 'lost') { clearTimeout(yPollT); yPollT = setTimeout(ypoll, 150); return; } }
-    const W = { bass: fxOn ? 'BASS가 유튜브 뮤직 소리에 닿지 않아요 · 폰이 음색을 허락하지 않아요' : 'BASS는 효과를 켜면 유튜브 뮤직 소리에 닿아요', vu: 'VU: 유튜브 뮤직 소리 크기를 읽지 못해 재생 중인지만 보여요' };
+    // (when it cannot reach — 효과 off, or the phone refused — the 효과 chip's icon already shows it: nothing said)
+    if (kind === 'bass') { if (fxOn) { clearTimeout(yPollT); yPollT = setTimeout(ypoll, 150); } return; }
+    const W = { vu: 'VU: 유튜브 뮤직 소리 크기를 읽지 못해 재생 중인지만 보여요' };
     if (!W[kind] || (yNoted[kind] && Date.now() - yNoted[kind] < 20000)) return;
     yNoted[kind] = Date.now(); say(W[kind], 3600);
   }
@@ -1529,12 +1527,20 @@
   srcEl.innerHTML = '<button type="button" role="radio" data-src="page">레코드</button><button type="button" role="radio" data-src="ytm">유튜브 뮤직</button>';
   srcEl.addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) setSource(b.dataset.src, true); });
   const fxEl = document.createElement('button'); fxEl.type = 'button'; fxEl.className = 'gy-fx'; fxEl.hidden = true;   // (until the app answers: none outside it)
-  fxEl.textContent = '효과'; fxEl.setAttribute('aria-label', '턴테이블·카세트 효과 (유튜브 뮤직 소리에)');
+  fxEl.textContent = '효과'; fxEl.setAttribute('aria-label', '턴테이블·카세트 효과');
   fxEl.addEventListener('click', () => setFx(!fxOn));
   ctlsEl.insertBefore(srcEl, tabsEl); ctlsEl.insertBefore(fxEl, tabsEl);
   function drawSrc() {
     for (const b of srcEl.children) { const on = b.dataset.src === source; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
-    fxEl.setAttribute('aria-pressed', String(fxOn)); fxEl.hidden = !host || source !== 'ytm';
+    fxEl.setAttribute('aria-pressed', String(fxOn)); fxEl.hidden = !host || source !== 'ytm'; drawTone();
+  }
+  /** The 효과 chip's icon says how the tone went: a lit dot on YouTube Music's own sound (or waiting), a dot with a ring when it
+   *  is on the phone's whole sound (directions too), a hollow ring when only the record's sounds play (refused, or another
+   *  equalizer holds it). The words stay in the chip's label for a screen reader, not on the bar. */
+  function drawTone() {
+    const how = fxOn ? ((yst.tone || {}).how || '') : 'off', words = fxOn ? (yst.tone || {}).line || '' : '';
+    fxEl.dataset.tone = how === 'global' ? 'global' : how === 'refused' || how === 'lost' ? 'none' : how === 'off' ? 'off' : 'on';
+    fxEl.setAttribute('aria-label', '턴테이블·카세트 효과' + (words ? ' · ' + words : '')); fxEl.title = words;
   }
   /** Once the app has answered (the page is in the app): the pill, and YouTube Music if it was the source last time. */
   function ysetup() { if (!host) return; root.classList.add('gy-hassrc'); drawSrc(); layout(); root.classList.toggle('gy-ytm', source === 'ytm'); if (source === 'ytm') ypoll(); }

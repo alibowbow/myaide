@@ -276,9 +276,10 @@ final class YtMusicRegression {
         same("", VinylTone.heard(VinylTone.OPEN, null, 77), "no package named: not taken as YouTube Music's");
         same("", VinylTone.heard(VinylTone.OPEN, YtMusic.PACKAGE, 0), "session 0 is no app's own");
         same("", VinylTone.line(VinylTone.SESSION), "on its own session: nothing to say");
-        check(VinylTone.line(VinylTone.MIX).contains("길안내"), "the mix: said that it reaches directions too");
-        check(VinylTone.line(VinylTone.REFUSED).contains("허락하지"), "refused: said why");
-        check(VinylTone.line(VinylTone.LOST).contains("이퀄라이저"), "another equalizer holding it: said");
+        check(VinylTone.line(VinylTone.MIX).contains("길안내") && VinylTone.line(VinylTone.MIX).length() <= 16, "the mix: a few words, that it reaches directions too");
+        check(VinylTone.line(VinylTone.REFUSED).contains("판 소리만") && VinylTone.line(VinylTone.REFUSED).length() <= 16, "refused: a few words");
+        check(VinylTone.line(VinylTone.LOST).contains("이퀄라이저") && VinylTone.line(VinylTone.LOST).length() <= 20, "another equalizer holding it: a few words");
+        check(!VinylTone.line(VinylTone.MIX).contains("번호"), "준: \"소리번호 … 메세지가 어색하고 너무 길어\": no session number talk");
     }
 
     /** The page's texture is set against YouTube Music's own level (the Visualizer's), within a safe range. */
