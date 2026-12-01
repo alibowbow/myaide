@@ -107,6 +107,9 @@
         <intent><action android:name="android.intent.action.PROCESS_TEXT" /><data android:mimeType="text/plain" /></intent>
         <package android:name="com.android.vending" />
         <package android:name="com.android.settings" />
+        <!-- The LP page's YouTube Music (YtMusicLink): whether the app is there, and its browse service (Android Auto's). -->
+        <package android:name="com.google.android.apps.youtube.music" />
+        <intent><action android:name="android.media.browse.MediaBrowserService" /></intent>
     </queries>
     <application android:name=".GyeotApp" android:label="@string/app_name" android:theme="@style/AppTheme"
         android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false"

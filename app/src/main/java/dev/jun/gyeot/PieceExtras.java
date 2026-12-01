@@ -56,7 +56,9 @@ import java.util.function.Consumer;
  *                                           cassette's, noted once on their own)
  *   /__gyeot/lp/state?k=&playing=&title=&artist=&album=&hidden=&deck=  what the LP page plays, on which deck (lp | tape)
  *                                           (LpMedia: its media notification and the
- *                                           audio focus while it plays, 퍼레 hearing it), answered with a command for it {cmd}
+ *                                           audio focus while it plays, 퍼레 hearing it), answered with a command for it {cmd};
+ *                                           src=ytm: the page shows YouTube Music and plays nothing of its own
+ *   /__gyeot/ytm/…                          준's YouTube Music (ytm(): its session shown and driven, his app playing it)
  *
  * The music answers only at the app's own address, with this run's key, which is only in the page served there. On the
  * creator's site the add-on's files still come (the piece's bar and list), never the music and never a key. A Referer, when
@@ -142,12 +144,13 @@ final class PieceExtras {
         String method = r.getMethod() == null ? "GET" : r.getMethod().toUpperCase(Locale.ROOT);
         WebResourceResponse file = addon(c, path);
         if (file != null) return file;
-        if (!path.startsWith("music/") && !path.startsWith("deck/") && !path.equals("lp/state")) return status(404, "Not Found");
+        if (!path.startsWith("music/") && !path.startsWith("deck/") && !path.equals("lp/state") && !path.startsWith("ytm/")) return status(404, "Not Found");
         if (!allowed(r, u)) return status(403, "Forbidden");
         PieceMusicStore store = PieceMusicStore.of(c);
         // Locked, a wallpaper shows nothing of the user's (HtmlWallpaper): no list of their music and no picker, but an answer
         // that says so (the page asks again once it is shown unlocked); a file already playing goes on (its bytes are asked by id).
         if (PRIVATE.contains(path) && locked(c)) return json(Jsons.obj("locked", true, "rev", -1, "items", new org.json.JSONArray(), "pick", "").toString());
+        if (path.startsWith("ytm/")) return ytm(c, u, path.substring(4), opener);
         switch (path) {
             case "music/list.json": return json(PieceMusic.page(store.shelf(), store.pick()).toString());
             case "music/pick": {
@@ -188,7 +191,7 @@ final class PieceExtras {
                 // What the page plays (LpMedia: the media notification and the audio focus while it plays, 퍼레 hearing it), and
                 // what the notification's buttons asked of it since (said on the lock screen too: nothing of the user's comes back)
                 dev.jun.gyeot.core.LpPlayback.State s = new dev.jun.gyeot.core.LpPlayback.State("1".equals(u.getQueryParameter("playing")), u.getQueryParameter("title"),
-                    u.getQueryParameter("artist"), u.getQueryParameter("album"), "1".equals(u.getQueryParameter("hidden")), System.currentTimeMillis(), u.getQueryParameter("deck"));
+                    u.getQueryParameter("artist"), u.getQueryParameter("album"), "1".equals(u.getQueryParameter("hidden")), System.currentTimeMillis(), u.getQueryParameter("deck"), u.getQueryParameter("src"));
                 // Playing but silent (its audio asleep, or 내 음악's file not playing): written to 오류 진단 at most once a minute.
                 String audio = u.getQueryParameter("audio"), own = u.getQueryParameter("file");
                 if (s.playing() && ((audio != null && !audio.isEmpty() && !"running".equals(audio)) || (own != null && (own.startsWith("error") || "paused".equals(own))))) {
@@ -214,7 +217,50 @@ final class PieceExtras {
     }
 
     /** What tells of the user's music (or opens a window over the lock screen): nothing while the phone is locked. */
-    private static final java.util.Set<String> PRIVATE = java.util.Set.of("music/list.json", "music/pick", "music/scan", "music/add-media", "music/settings");
+    private static final java.util.Set<String> PRIVATE = java.util.Set.of("music/list.json", "music/pick", "music/scan", "music/add-media", "music/settings",
+        "ytm/state", "ytm/art", "ytm/menu", "ytm/start", "ytm/allow", "ytm/store");
+
+    /**
+     * 준's YouTube Music on the page (YtMusicLink, core/YtMusic: its app plays it; the page shows and drives its session):
+     *   /__gyeot/ytm/state?k=&lv=1          the session as the page shows it (track, place, playing, keys, queue, the line and
+     *                                        fix when it cannot), the phone's media volume, the VU levels since the last ask (lv=1)
+     *   /__gyeot/ytm/do?k=&c=&ms=&id=        a key to its session: play pause toggle stop next previous seek(ms) queue(id)
+     *   /__gyeot/ytm/volume?k=&v=            the VOLUME knob: the phone's media volume (0 … 1)
+     *   /__gyeot/ytm/art?k=&v=               the track's picture (JPEG, from memory)
+     *   /__gyeot/ytm/menu?k=&in=             what to start: its browse tree under in when it answers, its own addresses always
+     *   /__gyeot/ytm/start?k=&key=|q=        start: liked · supermix · library · id:<browse id>, or q= words to search and play
+     *   /__gyeot/ytm/allow?k=, store?k=      the one tap that fixes it: 알림 접근's settings, the Play Store
+     * Locked, none of these but do and volume answer (the lock screen's own media controls do as much).
+     */
+    private static WebResourceResponse ytm(Context c, Uri u, String what, Consumer<Intent> opener) {
+        switch (what) {
+            case "state": return json(YtMusicLink.state(c, "1".equals(u.getQueryParameter("lv"))).toString());
+            case "do": {
+                long ms = dev.jun.gyeot.core.YtMusic.millis(u.getQueryParameter("ms")), id = dev.jun.gyeot.core.YtMusic.millis(u.getQueryParameter("id"));
+                String how = YtMusicLink.send(c, u.getQueryParameter("c"), ms, id);
+                return json(Jsons.obj("ok", !how.isEmpty(), "how", how, "session", YtMusicLink.session().present()).toString());
+            }
+            case "volume": {
+                double v;
+                try { v = Double.parseDouble(u.getQueryParameter("v")); } catch (RuntimeException bad) { return status(400, "Bad Request"); }
+                return json(Jsons.obj("vol", YtMusicLink.volume(c, v)).toString());
+            }
+            case "art": {
+                byte[] b = YtMusicLink.art(u.getQueryParameter("v"));
+                return b == null ? status(404, "Not Found") : new WebResourceResponse("image/jpeg", null, 200, "OK", Map.of("Cache-Control", "max-age=3600"), new ByteArrayInputStream(b));
+            }
+            case "menu": return json(YtMusicLink.menu(c, u.getQueryParameter("in")).toString());
+            case "start": return json(YtMusicLink.start(c, u.getQueryParameter("key"), u.getQueryParameter("q"), opener).toString());
+            case "allow": opener.accept(BuddyMisses.fixIntent(c, "notices")); return json(Jsons.obj("via", "app").toString());
+            case "store": {
+                Intent store = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + YtMusicLink.PKG)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (store.resolveActivity(c.getPackageManager()) == null) store = new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + YtMusicLink.PKG)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                opener.accept(store);
+                return json(Jsons.obj("via", "app").toString());
+            }
+            default: return status(404, "Not Found");
+        }
+    }
     /**
      * Whether the app may read the phone's songs from the media index: READ_MEDIA_AUDIO (asked for itself even where all files
      * access was given for 들퍼레's folder: that one is about files, and the index answers for the permission it knows).

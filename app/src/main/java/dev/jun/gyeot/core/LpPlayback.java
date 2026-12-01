@@ -14,14 +14,22 @@ public final class LpPlayback {
      * What the page said: playing or not, the track, its artist and record (or 내 음악's side), whether it is out of sight, when,
      * and the machine it plays on: "lp" (the turntable) or "tape" (the cassette deck beside it, 준: "옛날 카세트 플레이어").
      */
-    public record State(boolean playing, String title, String artist, String album, boolean hidden, long at, String deck) {
+    public record State(boolean playing, String title, String artist, String album, boolean hidden, long at, String deck, String source) {
         public static final State NONE = new State(false, "", "", "", false, 0);
         public State {
             title = clip(title, 120); artist = clip(artist, 120); album = clip(album, 120);
             deck = "tape".equals(deck) ? "tape" : "lp";
+            // YouTube Music on the page (core/YtMusic): the sound is the YouTube Music app's, with its own notification and
+            // audio focus; the page plays nothing of its own, so nothing here plays (no second notification, no focus taken
+            // from the app it shows, 퍼레 hears that app's music from its session).
+            source = YtMusic.source(source);
+            if (YtMusic.YTM.equals(source)) playing = false;
         }
+        public State(boolean playing, String title, String artist, String album, boolean hidden, long at, String deck) { this(playing, title, artist, album, hidden, at, deck, YtMusic.PAGE); }
         /** A word from the turntable (a page from before the cassette says no deck). */
         public State(boolean playing, String title, String artist, String album, boolean hidden, long at) { this(playing, title, artist, album, hidden, at, "lp"); }
+        /** Whether the page shows YouTube Music (its own music silent). */
+        public boolean ytm() { return YtMusic.YTM.equals(source); }
         /** Whether the cassette deck plays it. */
         public boolean tape() { return "tape".equals(deck); }
     }

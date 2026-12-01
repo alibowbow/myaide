@@ -6,7 +6,8 @@
     "test": "(playwright install --with-deps chromium || playwright install chromium) && node launcher.test.js && node bridge.test.js && node content.test.js && node tradingview.test.js && node talk.test.js",
     "test:live": "node tradingview_live.js && PHONE=1 node tradingview_live.js",
     "install:firefox": "echo 'no Firefox checks'",
-    "test:native": "echo 'no Firefox checks'"
+    "test:native": "echo 'no Firefox checks'",
+    "test:vinyl": "node vinyl.test.js && node vinyl_ytm.test.js"
   },
   "devDependencies": {
     "playwright": "1.63.0"

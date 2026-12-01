@@ -566,6 +566,13 @@ if __name__ == '__main__':
     play.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', play, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PlayMediaRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (play, jars[-1]))), 'dev.jun.gyeot.core.PlayMediaRegression'])
+    # LP 페이지의 유튜브 뮤직 (core/YtMusic, LpPlayback): YouTube Music's session as the page shows it (its place moved on by
+    # its speed, its queue only when the playing item is in it, the line and the one tap when it cannot), the keys it takes,
+    # the VOLUME and VU numbers, the ways to start his music, the source kept, and the page playing nothing of its own then.
+    ytm = BUILD / 'ytmusic-checks'
+    ytm.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', ytm, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/YtMusicRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (ytm, jars[-1]))), 'dev.jun.gyeot.core.YtMusicRegression'])
     # 들린 말과 지시 (core/LiveHeard, VoiceAddress, LiveDelegations): on GPT-Live only words the voice acted on are an input, a
     # hand-off over music that nothing marks as said to the assistant is checked by its hands (two lanes, never a drop), and
     # a hands' call runs on its hand-off's words without waiting for words that never come.

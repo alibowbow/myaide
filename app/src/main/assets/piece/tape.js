@@ -231,6 +231,12 @@
   /** The label on the cassette: printed SUMMER MEMORIES, its title, face and date in ballpoint (the 3D deck draws it from this too). */
   function label() {
     const A = album(), t = tapeOf();
+    // 준's YouTube Music (vinyl.js): the track it plays and what comes after it in its queue, in ballpoint
+    if (K.ytm && K.ytm.on()) {
+      const y = K.ytm.label();
+      return { key: 'ytm:' + y.id + ':' + y.lines.join('|'), head: 'YOUTUBE MUSIC', title: y.title, small: '유튜브 뮤직', lines: y.lines, face: 'A', faces: 1, tape: 'ytm',
+        cLen: math.cLen(A.total), date: dateOf('rec' + L.albumIdx), brand: 'SUMMER MEMORIES', art: null };
+    }
     if (!mine()) {
       const id = 'rec' + L.albumIdx;
       return { key: id, head: 'LP 녹음 · ' + A.title, title: A.title, small: 'LP 녹음', lines: A.tracks.map(T => T.title), face: 'A', faces: 1, tape: id, cLen: math.cLen(A.total),
@@ -545,9 +551,11 @@
     if (!ctxOk() || snd.shelf === false || (!snd.shelf && Math.abs(bassV - 0.5) < 0.01)) return;
     const ctx = L.actx;
     if (!snd.shelf) {
-      try { L.master.disconnect(ctx.destination); } catch (e) { snd.shelf = false; return; }
+      // (after the add-on's gate when it has one: the page's own sound off while YouTube Music is the source, vinyl.js)
+      const from = (K.gate && K.gate()) || L.master;
+      try { from.disconnect(ctx.destination); } catch (e) { snd.shelf = false; return; }
       const sh = ctx.createBiquadFilter(); sh.type = 'lowshelf'; sh.frequency.value = 150; sh.gain.value = 0;
-      L.master.connect(sh); sh.connect(ctx.destination); snd.shelf = sh;
+      from.connect(sh); sh.connect(ctx.destination); snd.shelf = sh;
     }
     snd.shelf.gain.setTargetAtTime(L.tape.on ? (bassV - 0.5) * 2 * BASS_DB : 0, ctx.currentTime, 0.04);
   }
@@ -739,6 +747,8 @@
       }
       case 'stop': {
         dip('stop');
+        // YouTube Music's ■ (its session stops where it can, else pauses: core/YtMusic.stopAs)
+        if (K.ytm && K.ytm.on() && (L.playing || landing)) K.ytm.send('stop');
         if (running()) {
           const wasPlaying = L.playing || landing, winding = !!wind;
           S('key'); S('clunk', { at: ctxOk() ? L.actx.currentTime + 0.025 : undefined }); S('keysBack', { at: ctxOk() ? L.actx.currentTime + 0.05 : undefined });
@@ -755,6 +765,8 @@
       case 'rew': case 'ff': {
         const dir = k === 'rew' ? -1 : 1;
         dip(k);
+        // YouTube Music's record holds the one track it plays: ◀◀ ▶▶ are its previous and next (no wind through a song)
+        if (K.ytm && K.ytm.on()) { S('key'); K.ytm.skip(dir); return; }
         if (door.open) shut(true);
         if (wind && wind.kind === 'search') { S('key'); search(dir, wind.k + dir); return; }
         if (wind && wind.dir === dir) { S('key'); return; }
@@ -1514,6 +1526,7 @@
     bassV = cl(Math.abs(cl(v) - 0.5) < 0.02 ? 0.5 : v);
     try { localStorage.setItem('gy.lp.bass', bassV.toFixed(3)); } catch (e) {}
     tone(); dirty = true;
+    if (K.ytm && K.ytm.on()) K.ytm.note('bass');    // (the shelf is on the page's own sound: YouTube Music's is its app's)
   };
   const knobOf = k => k === 'vol' ? L.vol : bassV;
   function wireKnobs() {
