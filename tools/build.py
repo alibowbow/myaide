@@ -656,6 +656,12 @@ if __name__ == '__main__':
     mytube_days.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', mytube_days, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeFeedDaysRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_days, jars[-1]))), 'dev.jun.gyeot.core.MyTubeFeedDaysRegression'])
+    # 마이튜브 대화의 페이지 (VideoChat.pageAsk, wholeHtml): "페이지에 저장해줘" is done by the app, not answered with "직접 저장할 수
+    # 없습니다" and steps to paste the code into a text editor; an answer that is a whole HTML page is kept as one.
+    video_page = BUILD / 'video-page-checks'
+    video_page.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', video_page, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VideoPageRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (video_page, jars[-1]))), 'dev.jun.gyeot.core.VideoPageRegression'])
     # 타입캐스트 사용량 (core/TypecastUsage): Typecast's own count (GET /v1/users/me/subscription), as its dashboard shows it, from
     # the 26th, checked before each sentence; the phone's own count only until Typecast answers, and said to be the phone's
     # (준: "타입캐스트는 26일 기준으로 카운팅해야지": the app showed what it had counted since that version came, not 4,179).

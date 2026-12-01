@@ -353,6 +353,14 @@ final class VideoAskPanel {
             Toast.makeText(activity, "복사했어요", Toast.LENGTH_SHORT).show();
         });
         copy.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)); foot.addView(copy, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
+        if (pageId.isEmpty() && VideoChat.pictureIds(turn.shown()).isEmpty() && !text.isBlank()) {
+            // 페이지에 저장: a title and a category to check, like the main chat's answers.
+            ImageView keep = ui.footIcon(R.drawable.ic_pages, "페이지에 저장", () -> {
+                String html = VideoChat.html(text);
+                PageSaveSheet.show(activity, ui, html.isBlank() ? PageSaveSheet.document(text) : html, dev.jun.gyeot.core.PageBook.CHAT, video == null ? "마이튜브" : "마이튜브 · " + video.title(), null);
+            });
+            keep.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)); foot.addView(keep, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
+        }
         if (last) { ImageView redo = ui.footIcon(R.drawable.ic_refresh, "다시 답하기", this::again); redo.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10)); foot.addView(redo, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36))); }
         if (!turn.by().isEmpty()) { TextView who = ui.text(turn.by(), FOOTNOTE, 450, MUTED); who.setPadding(ui.dp(6), 0, 0, 0); foot.addView(who); }
         wrap.addView(foot, new LinearLayout.LayoutParams(-2, -2));
@@ -375,15 +383,21 @@ final class VideoAskPanel {
         synchronized (CHATS) { list.add(question); while (list.size() > VideoChat.MOST_TURNS) list.remove(0); while (!list.isEmpty() && !list.get(0).user()) list.remove(0); sent = new ArrayList<>(list); }
         JOBS.put(v.id(), job); error = "";
         android.content.Context app = activity.getApplicationContext(); String known = transcript;
-        boolean page = !question.summary() && question.sent().startsWith(PAGE);
-        boolean picture = !page && !question.summary() && (question.sent().startsWith(DRAW) || VideoChat.asksPicture(question.shown()));
+        // Typed words that ask 페이지 for something: the app does it itself (the AI here has no hands to save with).
+        VideoChat.Turn prior = null;
+        for (int i = sent.size() - 2; i >= 0 && prior == null; i--) { VideoChat.Turn t = sent.get(i); if (!t.user() && VideoChat.pictureIds(t.shown()).isEmpty()) prior = t; }
+        VideoChat.PageAsk pageAsk = question.summary() || question.sent().startsWith(PAGE) || question.sent().startsWith(DRAW) ? VideoChat.PageAsk.NONE
+            : VideoChat.pageAsk(question.shown(), prior != null);
+        boolean keepLast = pageAsk == VideoChat.PageAsk.KEEP; VideoChat.Turn kept0 = prior;
+        boolean page = !question.summary() && (question.sent().startsWith(PAGE) || pageAsk == VideoChat.PageAsk.MAKE);
+        boolean picture = !page && !keepLast && !question.summary() && (question.sent().startsWith(DRAW) || VideoChat.asksPicture(question.shown()));
         int count = picture ? pictureCount() : 1;
         String aspect = pictureAspect(), detail = pictureDetail();
         // A different way to draw each time (VideoChat.look): the turn is kept, so the next picture takes the next one.
         int turn = picture ? store.settings.getInt("mytubeLookTurn", 0) : 0;
         if (picture) store.settings.edit().putInt("mytubeLookTurn", turn + 1).apply();
         String look = picture ? VideoChat.look(question.sent() + " " + question.shown(), turn) : "";
-        job.status = question.summary() ? "Gemini가 영상을 보는 중" : page ? "페이지를 만드는 중" : picture ? "그릴 내용을 정리하는 중" : "생각하는 중"; waiting.setText(job.status); draw();
+        job.status = question.summary() ? "Gemini가 영상을 보는 중" : keepLast ? "페이지에 저장하는 중" : page ? "페이지를 만드는 중" : picture ? "그릴 내용을 정리하는 중" : "생각하는 중"; waiting.setText(job.status); draw();
         // On the app's own threads: closing the panel or leaving 마이튜브 does not end it; only 멈추기 does.
         RUN.execute(() -> {
             String said = null, failure = null;
@@ -394,7 +408,7 @@ final class VideoAskPanel {
             String[] how = {""};
             try {
                 // The script first (kept, or read now): far fewer tokens than the video, and it carries the times.
-                if (script == null) {
+                if (script == null && !keepLast) {
                     status(v, job, "대본을 가져오는 중");
                     if (!YouTubeTranscriptClient.kept(app, v.id()))
                         YouTubeTranscriptClient.block(app, v.id(), () -> job.halted, step -> status(v, job, step), job.stop);
@@ -403,7 +417,11 @@ final class VideoAskPanel {
                     script = kept.length() <= TRANSCRIPT_CHARS ? kept : kept.substring(0, TRANSCRIPT_CHARS) + "\n…(대본이 길어 앞부분만)";
                 }
                 guard.run();
-                if (page) {
+                if (keepLast) {
+                    // 페이지에 저장해 줘: the last answer as it is (an HTML document in it as that page), in 페이지 › 마이튜브.
+                    status(v, job, "페이지에 저장하는 중");
+                    said = keepAnswer(app, v, kept0);
+                } else if (page) {
                     // The AI chosen here writes one HTML page of the video; it is kept in 페이지 (마이튜브 category), opened from the answer.
                     status(v, job, "HTML 페이지를 만드는 중");
                     String written = MyTubeClient.askScoped(store, ScopedModels.videoChat(store), VideoChat.PAGE, VideoChat.chatInput(v, script, sent), job.stop,
@@ -465,8 +483,18 @@ final class VideoAskPanel {
                     if (said == null || said.isBlank()) throw new java.io.IOException(!script.isBlank() ? "요약하지 못했어요."
                         : gemini.isBlank() ? "대본을 가져오지 못했고, 영상을 직접 볼 Gemini API 키도 없어요."
                         : "대본을 가져오지 못했고, Gemini가 영상을 직접 보지도 못했어요" + (watchFail.isEmpty() ? "." : " · " + watchFail));
-                } else said = MyTubeClient.askScoped(store, ScopedModels.videoChat(store), VideoChat.CHAT, VideoChat.chatInput(v, script, sent), job.stop,
-                    name -> { by[0] = name; status(v, job, name + " 생각하는 중"); });
+                } else {
+                    said = MyTubeClient.askScoped(store, ScopedModels.videoChat(store), VideoChat.CHAT, VideoChat.chatInput(v, script, sent), job.stop,
+                        name -> { by[0] = name; status(v, job, name + " 생각하는 중"); });
+                    // An answer that is a whole HTML page is kept as one right away, not left as code to copy.
+                    String html = VideoChat.wholeHtml(said);
+                    if (!html.isEmpty()) {
+                        guard.run();
+                        dev.jun.gyeot.core.PageBook.Page made = PageStore.book(app).save("", "마이튜브", dev.jun.gyeot.core.PageBook.HTML, html, dev.jun.gyeot.core.PageBook.CHAT, "마이튜브 · " + v.title());
+                        String around = VideoChat.aroundHtml(said, html);
+                        said = "[[page:" + made.id() + "]]\n" + (around.isEmpty() ? "" : around + "\n\n") + "‘" + made.title() + "’ 페이지로 저장했어요 · 페이지 → 마이튜브에서도 볼 수 있어요.";
+                    }
+                }
             } catch (java.util.concurrent.CancellationException stopped) { said = null; failure = "멈췄어요."; }
             catch (Exception e) { said = null; failure = reason(e); }
             if (job.halted) { said = null; failure = "멈췄어요."; }
@@ -486,6 +514,19 @@ final class VideoAskPanel {
                     Toast.makeText(app, (question.summary() ? "영상 요약" : "답") + "이 끝났어요 · ‘요약’을 누르면 보여요", Toast.LENGTH_SHORT).show();
             });
         });
+    }
+    /** Keeps an earlier answer in 페이지 › 마이튜브: an HTML document in it as that page, else the answer as Markdown. Off the main thread. */
+    static String keepAnswer(android.content.Context app, MyTube.Video v, VideoChat.Turn answer) throws java.io.IOException {
+        dev.jun.gyeot.core.PageBook book = PageStore.book(app);
+        String already = VideoChat.pageId(answer.shown());
+        dev.jun.gyeot.core.PageBook.Page there = already.isEmpty() ? null : book.page(already);
+        if (there != null) return "[[page:" + there.id() + "]]\n그 답은 이미 ‘" + there.title() + "’ 페이지로 저장돼 있어요 · 페이지 → " + there.category() + "에서 볼 수 있어요.";
+        String text = VideoChat.words(answer.shown());
+        String html = VideoChat.html(text);
+        String content = html.isBlank() ? PageSaveSheet.document(text) : html;
+        if (content.isBlank()) throw new java.io.IOException("저장할 답이 없어요.");
+        dev.jun.gyeot.core.PageBook.Page kept = book.save("", "마이튜브", html.isBlank() ? null : dev.jun.gyeot.core.PageBook.HTML, content, dev.jun.gyeot.core.PageBook.CHAT, "마이튜브 · " + v.title());
+        return "[[page:" + kept.id() + "]]\n‘" + kept.title() + "’ 페이지로 저장했어요 · 페이지 → 마이튜브에서도 볼 수 있어요.";
     }
     private static String reason(Exception e) { return e.getMessage() == null || e.getMessage().isBlank() ? "답하지 못했어요." : e.getMessage().strip(); }
     /** What a job is doing now: kept on the job, shown by whichever panel shows its video. */
