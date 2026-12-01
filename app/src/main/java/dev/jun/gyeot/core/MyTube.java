@@ -36,13 +36,16 @@ public final class MyTube {
         public static Kind of(String name) { for (Kind k : values()) if (k.name().equalsIgnoreCase(name == null ? "" : name)) return k; return VIDEOS; }
     }
 
-    /** One feed: what to look for (about), a channel it is measured against (VIDEOS, optional), how recent (NEWS, days). */
+    /** One feed: what to look for (about), a channel it is measured against (VIDEOS, optional), how recent (NEWS always; VIDEOS when days > 0). */
     public record Feed(String id, String name, Kind kind, String about, String channel, int days) {
         public JSONObject json() { return obj("id", id, "name", name, "kind", kind.name(), "about", about, "channel", channel, "days", days); }
         public static Feed of(JSONObject o) {
             return new Feed(o.optString("id"), o.optString("name"), Kind.of(o.optString("kind")), o.optString("about"), o.optString("channel"), Math.max(0, o.optInt("days")));
         }
         public Feed with(String newId) { return new Feed(newId, name, kind, about, channel, days); }
+        /** Only what was uploaded in the last days: a 최신 소식 feed always, a 영상 추천 feed when a 기간 is set (0 = 전체). */
+        public boolean windowed() { return kind == Kind.NEWS || kind == Kind.VIDEOS && days > 0; }
+        public int window() { return Math.max(1, days); }
         /** How long a refresh stays fresh: news soon goes stale, the rest for a day. */
         public long freshMs() { return kind == Kind.SAVED ? 5 * 60_000L : liveOnly() ? 15 * 60_000L : kind == Kind.NEWS ? 3 * 3600_000L : 24 * 3600_000L; }
         /** A 저장 목록 (the 저장 row), not a feed the AI fills (the 추천 row). */
@@ -79,7 +82,8 @@ public final class MyTube {
     // ── addresses ───────────────────────────────────────────────────────────
     /** A search page for query; news only within its days, everything as videos only (no channels, playlists or Shorts shelves). */
     public static String searchUrl(String query, Kind kind, int days) {
-        String filter = kind != Kind.NEWS ? "EgIQAQ%3D%3D" : days <= 1 ? "EgQIAhAB" : days <= 7 ? "EgQIAxAB" : days <= 31 ? "EgQIBBAB" : "EgQIBRAB";
+        boolean windowed = kind == Kind.NEWS || kind == Kind.VIDEOS && days > 0;   // (Feed.windowed: a 영상 추천 feed with a 기간 is searched by upload date too)
+        String filter = !windowed ? "EgIQAQ%3D%3D" : days <= 1 ? "EgQIAhAB" : days <= 7 ? "EgQIAxAB" : days <= 31 ? "EgQIBBAB" : "EgQIBRAB";
         return "https://www.youtube.com/results?search_query=" + URLEncoder.encode(query == null ? "" : query.strip(), StandardCharsets.UTF_8) + "&sp=" + filter;
     }
     /**
@@ -351,7 +355,7 @@ public final class MyTube {
         }
         return -1;
     }
-    /** Only what is recent enough for a news feed (its days); a video with no age is left out. */
+    /** Only what is recent enough for a feed with a 기간 (its days: a 최신 소식 feed, or a 영상 추천 feed with one); a video with no age is left out. */
     public static List<Video> recent(List<Video> videos, int days) {
         List<Video> out = new ArrayList<>(); long limit = Math.max(1, days) * 24L;
         for (Video v : videos) { long age = v.ageHours(); if (age >= 0 && age <= limit) out.add(v); }
@@ -376,7 +380,7 @@ public final class MyTube {
     public static String queriesInput(Feed feed, String channelTitle, List<Video> channelVideos, Taste taste, String today) {
         StringBuilder in = new StringBuilder();
         in.append("오늘: ").append(today).append("\n피드 이름: ").append(feed.name()).append("\n종류: ").append(feed.kind().label);
-        if (feed.kind() == Kind.NEWS) in.append(" (최근 ").append(Math.max(1, feed.days())).append("일)");
+        if (feed.windowed()) in.append(" (최근 ").append(feed.window()).append("일)");
         in.append("\n원하는 것: ").append(feed.about());
         if (!channelVideos.isEmpty()) {
             in.append("\n\n기준 채널 '").append(channelTitle).append("'의 최근 영상 (이 채널과 비슷한 다른 영상을 찾기 위한 참고):\n");
@@ -394,7 +398,7 @@ public final class MyTube {
     public static String picksInput(Feed feed, List<Video> candidates, String referenceChannel, Taste taste, int count, String today) {
         StringBuilder in = new StringBuilder();
         in.append("오늘: ").append(today).append("\n피드: ").append(feed.name()).append(" · ").append(feed.kind().label);
-        if (feed.kind() == Kind.NEWS) in.append(" (최근 ").append(Math.max(1, feed.days())).append("일 안에 올라온 것만)");
+        if (feed.windowed()) in.append(" (최근 ").append(feed.window()).append("일 안에 올라온 것만)");
         in.append("\n원하는 것: ").append(feed.about()).append("\n고를 개수: 최대 ").append(count);
         if (referenceChannel != null && !referenceChannel.isBlank()) in.append("\n기준 채널(고르지 말 것): ").append(referenceChannel);
         String likes = taste.text(); if (!likes.isEmpty()) in.append("\n\n").append(likes);
@@ -534,7 +538,7 @@ public final class MyTube {
         + "(or {\"do\":\"play\",\"video\":\"<id>\"} for one listed below, or {\"do\":\"play\",\"link\":\"<YouTube link>\"}); {\"do\":\"play_live\",\"channel\":\"name or @handle\"} plays that channel's live broadcast on air now; {\"do\":\"play_results\",\"from\":0} plays the shown results; "
         + "{\"do\":\"play_feed\",\"feed\":\"<id>\"} plays a feed (choosing its videos first when it has none); {\"do\":\"refresh\",\"feed\":\"<id>\"} has the feed chosen afresh; "
         + "{\"do\":\"feed_create\",\"name\":\"...\",\"kind\":\"VIDEOS|NEWS|MUSIC|LIVE\",\"about\":\"what it gathers\",\"channel\":\"@handle or empty\",\"days\":7,\"play\":false} makes a feed "
-        + "(VIDEOS for videos on a topic or like a channel, NEWS for the latest news within days, MUSIC for songs played on and on, LIVE for broadcasts on air now); {\"do\":\"organize_feeds\"} puts the feed list in a sensible order; "
+        + "(VIDEOS for videos on a topic or like a channel - days 0 for any upload date, or how many days back when the user names a period; NEWS for the latest news within days, MUSIC for songs played on and on, LIVE for broadcasts on air now); {\"do\":\"organize_feeds\"} puts the feed list in a sensible order; "
         + "{\"do\":\"control\",\"action\":\"pause|resume|next|previous|stop|like|skip\"}; {\"do\":\"save\"} saves what plays into the feed it fits; {\"do\":\"capture\"} saves the frame on screen; "
         + "{\"do\":\"summary\"} sums up what plays; {\"do\":\"quality\",\"value\":\"auto|max|hd1080|hd720|large|medium\"}; {\"do\":\"background\",\"on\":true} plays on with the screen off (YouTube Premium). "
         + "Use only these. Prefer doing over asking: a song or video named means play it; a topic to keep up with means a feed. Never delete or change a feed's settings beyond these; "
@@ -545,7 +549,7 @@ public final class MyTube {
         StringBuilder in = new StringBuilder("오늘: ").append(today).append("\n\n피드:\n");
         if (feeds.isEmpty()) in.append("(없음)\n");
         for (Feed f : feeds) in.append("- id ").append(f.id()).append(" · ").append(f.name()).append(" · ").append(f.kind().label)
-            .append(f.kind() == Kind.NEWS ? " (" + Math.max(1, f.days()) + "일)" : "").append(" · ").append(f.about()).append(f.channel().isEmpty() ? "" : " · 기준 채널 " + f.channel()).append('\n');
+            .append(f.windowed() ? " (" + f.window() + "일)" : "").append(" · ").append(f.about()).append(f.channel().isEmpty() ? "" : " · 기준 채널 " + f.channel()).append('\n');
         in.append("\n지금 재생: ").append(playing == null ? "없음" : playing.title() + (playing.channel().isEmpty() ? "" : " · " + playing.channel()) + " (id " + playing.id() + ")"
             + (playingFeed == null || playingFeed.isEmpty() ? "" : " · " + playingFeed) + (status == null || status.isEmpty() ? "" : " · " + status));
         if (shown != null && !shown.isEmpty()) {
@@ -586,7 +590,7 @@ public final class MyTube {
         if (name.length() > 30) name = name.substring(0, 30).strip();
         Kind kind = Kind.of(a.optString("kind"));
         String about = a.optString("about").strip(), channel = kind == Kind.VIDEOS ? a.optString("channel").strip() : "";
-        int days = kind == Kind.NEWS ? Math.max(1, Math.min(365, a.optInt("days", 7))) : 0;
+        int days = kind == Kind.NEWS ? Math.max(1, Math.min(365, a.optInt("days", 7))) : kind == Kind.VIDEOS ? Math.max(0, Math.min(365, a.optInt("days", 0))) : 0;   // (VIDEOS: 0 = 전체)
         return new Feed("", name, kind, about.isEmpty() ? name : about, channel, days);
     }
 
