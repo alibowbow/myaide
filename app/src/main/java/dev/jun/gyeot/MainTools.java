@@ -120,7 +120,7 @@ final class MainTools {
             @Override void providerFiles(JSONArray files) { tools.providerFiles(files); }
             @Override JSONObject run(String name, Object arguments) {
                 JSONObject target = store.connectorTarget(name);
-                if (target != null && !target.optBoolean("readOnly")) {
+                if (target != null && !dev.jun.gyeot.core.Mcp.readOnlyTarget(target)) {
                     JSONObject args; try { args = ToolSchemas.arguments(arguments); } catch (Exception unreadable) { args = new JSONObject(); }
                     String connector = target.optString("name"), tool = target.optString("tool"), words = owner == null ? "" : owner.get();
                     switch (dev.jun.gyeot.core.ConnectorConsent.decide(conversation, connector, tool, args, words, read)) {

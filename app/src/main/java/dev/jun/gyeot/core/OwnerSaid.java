@@ -41,17 +41,35 @@ public final class OwnerSaid {
         if (text.isEmpty()) return false;
         String own = ownerWords == null ? "" : ownerWords.toLowerCase(Locale.ROOT);
         String ownCompact = own.replaceAll("\\s+", "");
-        // Every number of 3 digits or more (a phone number, an account, a code, an amount) as he said it, in any spacing.
+        // Every number of 3 digits or more (a phone number, an account, a code, an amount) as he said it, in any spacing, or
+        // in words as a voice transcript writes it ("공일공 일이삼사 오육칠팔", "세 시 반", "육십오만", "19년식": SpokenNumbers).
         Matcher m = NUMBER.matcher(text);
+        String ownDigits = own.replaceAll("(?<=[0-9])[\\s\\-.,:]+(?=[0-9])", "");
+        Set<String> spoken = null;
         while (m.find()) {
             String digits = m.group().replaceAll("[^0-9]", "");
-            if (digits.length() >= 3 && !own.replaceAll("(?<=[0-9])[\\s\\-.,:]+(?=[0-9])", "").contains(digits)) return false;
+            if (digits.length() < 3 || ownDigits.contains(digits)) continue;
+            if (spoken == null) spoken = SpokenNumbers.in(ownerWords);
+            if (said(digits, spoken)) continue;
+            // "B2 135번" is two numbers with a space between, not 2135: each of 3 digits or more must be his.
+            int loose = 0;
+            for (String group : m.group().split("\\s+")) {
+                String one = group.replaceAll("[^0-9]", "");
+                if (one.length() < 3) loose += one.length();
+                else if (!ownDigits.contains(one) && !said(one, spoken)) return false;
+            }
+            // Not a long number cut into short pieces ("01 09 99 98 88").
+            if (loose > 2) return false;
         }
         List<String> words = words(text);
         if (words.isEmpty()) return !own.isBlank() && ownCompact.contains(text.toLowerCase(Locale.ROOT).replaceAll("\\s+", ""));
         int found = 0;
         for (String word : words) if (ownCompact.contains(word)) found++;
         return found * share >= words.size();
+    }
+    private static boolean said(String digits, Set<String> spoken) {
+        for (String number : spoken) if (number.equals(digits) || number.length() >= 6 && number.contains(digits)) return true;
+        return false;
     }
     /** A change of a kept note: only the words it adds need to be his (a correction keeps the rest). */
     public static boolean saidChange(String before, String after, String ownerWords) {
@@ -68,7 +86,8 @@ public final class OwnerSaid {
     static List<String> words(String text) {
         List<String> out = new ArrayList<>();
         for (String raw : text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
-            if (raw.isEmpty() || raw.chars().allMatch(Character::isDigit) || FILLER.contains(raw)) continue;
+            // A word with digits in it (650,000원, 2019년식, B2) is a number: the numbers are checked as numbers.
+            if (raw.isEmpty() || raw.chars().anyMatch(Character::isDigit) || FILLER.contains(raw)) continue;
             String word = stem(raw);
             if (word.length() < 2 || FILLER.contains(word)) continue;
             out.add(word);

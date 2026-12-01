@@ -823,6 +823,12 @@ final class AppStore {
     }
     /** The owner's own words in the call going on now. */
     synchronized String ownerWordsNow() { return ownerText(session(openSession)); }
+    /** What the call going on now said or read out that is not the owner's own (notifications, pages, memory read aloud). */
+    synchronized String readAloudNow() {
+        JSONObject session = session(openSession); StringBuilder text = new StringBuilder(); JSONArray lines = session == null ? null : session.optJSONArray("lines");
+        if (lines != null) for (int i = 0; i < lines.length(); i++) { JSONObject line = lines.optJSONObject(i); if (line != null && !OWNER_LINES.contains(line.optString("who"))) text.append(line.optString("text")).append('\n'); }
+        return text.toString();
+    }
     static String sessionText(JSONObject session) {
         StringBuilder text = new StringBuilder(); JSONArray lines = session.optJSONArray("lines");
         if (lines != null) for (int i = 0; i < lines.length(); i++) { JSONObject line = lines.optJSONObject(i); text.append(line.optString("who")).append(": ").append(line.optString("text")).append("\n\n"); }

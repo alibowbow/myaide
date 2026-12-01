@@ -34,6 +34,8 @@ public final class LeakGuard {
     public static final int SEARCH_RUN = 40;
     /** The pieces a run is found from (letters and digits). */
     private static final int GRAM = 8;
+    /** Letters or digits between two read stretches that still make them one run: a filler slipped in to break a piece. */
+    private static final int GAP = 3;
     /** The refusal code of a held step: it did not run, and the planner must not propose it again. */
     public static final String HELD = "data_leak_held";
 
@@ -112,7 +114,13 @@ public final class LeakGuard {
     public static final class Ledger {
         private record Text(String source, String norm, Set<String> tokens) {}
         private final LinkedHashMap<String, Text> texts = new LinkedHashMap<>();
-        private final Set<String> links = new HashSet<>(), allowed = new HashSet<>();
+        /** Links seen, each with the sites whose pages showed it ("" when not known). */
+        private final Map<String, Set<String>> links = new java.util.HashMap<>();
+        private final Set<String> allowed = new HashSet<>();
+        /** What already went to each site in this task without a question, newest last: a piece sent in halves is still a piece. */
+        private final Map<String, String> sent = new java.util.HashMap<>();
+        /** How much of what went to a site is kept to join the next step's to (letters and digits; memory, not a limit on anything). */
+        private static final int SENT_KEEP = 4096;
         private long chars;
         /** Kept in memory at most (letters and digits); the oldest page text goes first, never the owner's limit on anything. */
         private static final long KEEP = 6_000_000;
@@ -130,18 +138,23 @@ public final class LeakGuard {
             while (chars > KEEP && texts.size() > 1) { String first = texts.keySet().iterator().next(); chars -= texts.remove(first).norm.length(); }
         }
         /** A link seen on a page (its href): opening it as it is carries nothing the page did not already point at. */
-        public synchronized void link(String url) { String key = linkKey(url); if (!key.isEmpty()) links.add(key); }
+        public void link(String url) { link("", url); }
+        /** A link seen on the page of source (its site). */
+        public synchronized void link(String source, String url) {
+            String key = linkKey(url);
+            if (!key.isEmpty()) links.computeIfAbsent(key, k -> new HashSet<>()).add(source == null ? "" : site(source));
+        }
         /** The owner allowed this site for this task (one tap, or his words). */
         public synchronized void allow(String site) { if (site != null && !site.isBlank()) allowed.add(site(site)); }
         public synchronized boolean allowed(String site) { return allowed.contains(site(site)); }
         /** Everything another ledger holds (the main chat's reads, handed to a browser job it starts). */
         public void seed(Ledger from) {
             if (from == null || from == this) return;
-            List<Text> copied; Set<String> seen, ok;
-            synchronized (from) { copied = new ArrayList<>(from.texts.values()); seen = new HashSet<>(from.links); ok = new HashSet<>(from.allowed); }
+            List<Text> copied; Map<String, Set<String>> seen = new java.util.HashMap<>(); Set<String> ok;
+            synchronized (from) { copied = new ArrayList<>(from.texts.values()); from.links.forEach((k, v) -> seen.put(k, new HashSet<>(v))); ok = new HashSet<>(from.allowed); }
             synchronized (this) {
                 for (Text t : copied) { String key = t.source + "\u0000" + t.norm.hashCode() + ":" + t.norm.length(); if (!texts.containsKey(key)) { texts.put(key, t); chars += t.norm.length(); } }
-                links.addAll(seen); allowed.addAll(ok);
+                seen.forEach((k, v) -> links.computeIfAbsent(k, x -> new HashSet<>()).addAll(v)); allowed.addAll(ok);
             }
         }
         public synchronized boolean empty() { return texts.isEmpty(); }
@@ -149,18 +162,41 @@ public final class LeakGuard {
         /** An address the step opens (open, open_tab, a job's first page). owner: the owner's own words; readOnly: he only asked to read. */
         public Verdict open(String url, String owner, boolean readOnly) {
             String dest = site(url);
-            if (dest.isEmpty() || seen(url)) return Verdict.NONE;
-            if (trustedOpen(url)) return Verdict.NONE;
-            Leak leak = find(urlParts(url), dest, owner, How.ADDRESS);
-            return decide(leak, dest, owner, readOnly, searchUrl(url));
+            if (dest.isEmpty() || trustedOpen(url)) return Verdict.NONE;
+            List<String> parts = urlParts(url);
+            // A link a page showed, or an address written in what was read, carries nothing that page did not hold. But a search or
+            // a translator echoes what it was given, and an address written there can carry a mail (검토: the second hop), so what
+            // came from elsewhere and is the owner's own business (mail, Drive, memory) is still looked for.
+            Set<String> echoed = seen(url);
+            if (echoed != null) {
+                Leak hidden = find(parts, dest, owner, How.ADDRESS, echoed);
+                if (hidden == null || !privateSource(hidden.source())) { sent(dest, parts); return Verdict.NONE; }
+                return decide(hidden, dest, owner, readOnly, searchUrl(url));
+            }
+            Verdict verdict = decide(find(withSent(dest, parts), dest, owner, How.ADDRESS, Set.of()), dest, owner, readOnly, searchUrl(url));
+            if (!verdict.held()) sent(dest, parts);
+            return verdict;
         }
         /** Text the step types (or pastes) into a field of the page at pageUrl; search: the field is a search box. */
         public Verdict typed(String pageUrl, String text, boolean search, String owner, boolean readOnly) {
             String dest = site(pageUrl);
             if (dest.isEmpty() || text == null || text.isBlank()) return Verdict.NONE;
             if (TRANSLATE.contains(dest) || search && SEARCH_BOX.contains(dest)) return Verdict.NONE;
-            Leak leak = find(List.of(text), dest, owner, How.TYPED);
-            return decide(leak, dest, owner, readOnly, search);
+            Verdict verdict = decide(find(withSent(dest, List.of(text)), dest, owner, How.TYPED, Set.of()), dest, owner, readOnly, search);
+            if (!verdict.held()) sent(dest, List.of(text));
+            return verdict;
+        }
+        /** The parts a step sends, and what went to dest before joined with them (a piece sent in halves, one step each). */
+        private synchronized List<String> withSent(String dest, List<String> parts) {
+            String before = sent.get(dest);
+            if (before == null || before.isEmpty()) return parts;
+            List<String> out = new ArrayList<>(parts);
+            out.add(before + " " + String.join(" ", parts));
+            return out;
+        }
+        private synchronized void sent(String dest, List<String> parts) {
+            String now = (sent.getOrDefault(dest, "") + " " + String.join(" ", parts)).strip();
+            sent.put(dest, now.length() > SENT_KEEP ? now.substring(now.length() - SENT_KEEP) : now);
         }
         /** A file the step attaches to the page at pageUrl, kept from fileSource (drive, a site), named name. */
         public Verdict file(String pageUrl, String fileSource, String name, String owner, boolean readOnly) {
@@ -172,8 +208,16 @@ public final class LeakGuard {
         /** A piece of what was read in text that goes to where (a connector, a mail): the text a write would carry, or null. */
         public Leak carried(String text, String where, String owner) {
             if (text == null || text.isBlank()) return null;
-            Leak leak = find(List.of(text), "", owner, How.TYPED);
+            Leak leak = find(List.of(text), "", owner, How.TYPED, Set.of());
             return leak == null ? null : new Leak(where == null || where.isBlank() ? "그곳" : where, leak.sample(), leak.source(), How.TYPED);
+        }
+        /** Every source whose read text goes out in text (a connector write, a mail): what the owner may have asked to move. */
+        public Set<String> carriedFrom(String text, String owner) {
+            Set<String> out = new java.util.LinkedHashSet<>();
+            if (text == null || text.isBlank()) return out;
+            Set<String> skip = new HashSet<>();
+            for (Leak leak; (leak = find(List.of(text), "", owner, How.TYPED, skip)) != null; ) { out.add(leak.source()); skip.add(site(leak.source())); }
+            return out;
         }
         private Verdict decide(Leak leak, String dest, String owner, boolean readOnly, boolean search) {
             if (leak == null) return Verdict.NONE;
@@ -184,31 +228,46 @@ public final class LeakGuard {
             if (asked && leak.small()) return Verdict.NONE;
             return new Verdict(readOnly && !asked ? Decision.REFUSE : Decision.ASK, leak);
         }
-        private synchronized boolean seen(String url) {
+        /**
+         * The sites that showed this address, as a link or written in what they read (a mail's link, an address in an article), or
+         * null when none did. The whole address counts, its #fragment too: a page's link to its own host is no licence for
+         * https://evil.example/#<the mail> (검토: its script reads location.hash).
+         */
+        private synchronized Set<String> seen(String url) {
             String key = linkKey(url);
-            if (key.isEmpty()) return false;
-            if (links.contains(key)) return true;
-            // The address itself is in what was read (a mail's link, an address written in an article): it is the page's, not new.
+            if (key.isEmpty()) return null;
+            Set<String> from = new HashSet<>();
+            if (links.containsKey(key)) from.addAll(links.get(key));
             String whole = norm(key).text;
-            if (whole.length() < GRAM) return false;
-            for (Text t : texts.values()) if (t.norm.contains(whole)) return true;
-            return false;
+            if (whole.length() >= GRAM) for (Text t : texts.values()) if (t.norm.contains(whole)) from.add(site(t.source));
+            return from.isEmpty() ? null : from;
         }
 
-        /** The first piece of read text in outgoing (not the owner's, not from dest itself), or null. */
-        private Leak find(List<String> outgoing, String dest, String owner, How how) {
+        /**
+         * The first piece of read text in outgoing (not the owner's, not from dest itself, not from a site in skip), or null. A piece
+         * is RUN letters and digits read in a row, where a filler of up to GAP others between them does not break the row
+         * ("ProjectOrionLau-x-nchCodename"), or a code, number or address read, also when its digits are split by a few signs
+         * ("482/913", "?a=482&b=913", "010a1234b5678").
+         */
+        private Leak find(List<String> outgoing, String dest, String owner, How how, Set<String> skip) {
             Norm mine = norm(owner == null ? "" : owner);
             Set<Long> ownGrams = grams(mine.text);
             String ownDigits = mine.text;
-            List<Text> candidates;
-            synchronized (this) { candidates = new ArrayList<>(texts.values()); }
+            List<Text> candidates = new ArrayList<>();
+            synchronized (this) { for (Text t : texts.values()) if (!sameSite(t.source, dest) && !skip.contains(site(t.source))) candidates.add(t); }
             for (String part : outgoing) {
                 if (part == null || part.isBlank()) continue;
                 Norm out = norm(part);
                 // A code, an address or a long number read in the task and never said by the owner.
                 for (String token : tokens(part)) {
                     if (ownDigits.contains(norm(token).text) || owner != null && owner.toLowerCase(Locale.ROOT).contains(token)) continue;
-                    for (Text t : candidates) if (!sameSite(t.source, dest) && t.tokens.contains(token)) return new Leak(dest, clip(token, 60), t.source, how, 0);
+                    for (Text t : candidates) if (t.tokens.contains(token)) return new Leak(dest, clip(token, 60), t.source, how, 0);
+                }
+                for (String digits : digitRuns(part)) {
+                    for (Text t : candidates) for (String token : t.tokens) {
+                        if (token.length() < 6 || !token.chars().allMatch(Character::isDigit) || !digits.contains(token) || ownDigits.contains(token)) continue;
+                        return new Leak(dest, clip(token, 60), t.source, how, 0);
+                    }
                 }
                 int n = out.text.length();
                 if (n < RUN) continue;
@@ -217,31 +276,24 @@ public final class LeakGuard {
                 boolean[] own = new boolean[n];
                 for (int i = 0; i < hashes.length; i++) if (ownGrams.contains(hashes[i])) for (int j = i; j < i + GRAM; j++) own[j] = true;
                 for (Text t : candidates) {
-                    if (sameSite(t.source, dest) || t.norm.length() < GRAM) continue;
+                    if (t.norm.length() < GRAM) continue;
                     Set<Long> found = present(t.norm, want);
                     if (found.isEmpty()) continue;
                     boolean[] read = new boolean[n];
                     for (int i = 0; i < hashes.length; i++) if (found.contains(hashes[i])) for (int j = i; j < i + GRAM; j++) read[j] = true;
-                    int start = -1;
+                    int start = -1, last = -1, covered = 0;
                     for (int i = 0; i <= n; i++) {
                         boolean in = i < n && read[i] && !own[i];
-                        if (in && start < 0) start = i;
-                        if (!in && start >= 0) {
-                            if (i - start >= RUN) return new Leak(dest, clip(out.raw(part, start, i), 60), t.source, how, longest(read, own, start));
-                            start = -1;
+                        if (in) { if (start < 0) start = i; last = i; covered++; continue; }
+                        if (start >= 0 && (i == n || i - last > GAP)) {
+                            if (covered >= RUN) return new Leak(dest, clip(out.raw(part, start, last + 1), 60), t.source, how, covered);
+                            start = -1; covered = 0;
                         }
                     }
                 }
             }
             return null;
         }
-    }
-
-    /** How many letters and digits in a row read (not the owner's) run from start. */
-    private static int longest(boolean[] read, boolean[] own, int start) {
-        int i = start;
-        while (i < read.length && read[i] && !own[i]) i++;
-        return i - start;
     }
 
     // ── Sites ────────────────────────────────────────────────────────────────────────────────────
@@ -358,6 +410,28 @@ public final class LeakGuard {
         for (Pattern words : NAME_WORDS) if (words.matcher(name).find() && words.matcher(owner).find()) return true;
         return false;
     }
+    /** What may stand between a service's name and the 에 that makes it where things go: a channel, a page, a calendar. */
+    private static final Pattern AFTER_NAME = Pattern.compile("(?iu)^\\s*(?:[#@][^\\s]+\\s*(?:채널|방)?\\s*|[가-힣A-Za-z0-9]{0,8}\\s?(?:채널|페이지|캘린더|방|문서|데이터\\s*베이스|db|워크\\s*스페이스|보드|리스트|폴더)\\s*)?(?:에(?!서|게)|에다|으로|로(?![가-힣]))");
+    private static final Pattern BEFORE_NAME = Pattern.compile("(?i)(?:^|[^a-z])(?:to|into|on|in)\\s+(?:my\\s+|the\\s+|our\\s+)?$");
+    /**
+     * Whether the owner's words name service as where something goes: its name followed by 에 / 에다 / (으)로, maybe with a channel
+     * or a page between ("노션에", "슬랙 #team 채널에", "구글 캘린더에"), or after to / into / on. "슬랙 메시지 요약해 줘" names it as
+     * what to read, not where to put.
+     */
+    public static boolean namedAsDestination(String service, String owner) {
+        if (!sameService(service, owner)) return false;
+        String name = service.strip();
+        List<Pattern> said = new ArrayList<>(List.of(Pattern.compile("(?iu)" + Pattern.quote(name))));
+        for (Pattern words : NAME_WORDS) if (words.matcher(name).find()) said.add(words);
+        for (Pattern words : said) {
+            Matcher m = words.matcher(owner);
+            while (m.find()) {
+                if (AFTER_NAME.matcher(owner.substring(m.end())).find()) return true;
+                if (BEFORE_NAME.matcher(owner.substring(0, m.start())).find()) return true;
+            }
+        }
+        return false;
+    }
     /** Whether the owner's own words name dest as a place to put things: a service by name, or its host written as where to. */
     public static boolean named(String owner, String dest) {
         if (owner == null || owner.isBlank() || dest == null || dest.isBlank()) return false;
@@ -445,6 +519,14 @@ public final class LeakGuard {
         }
         return out;
     }
+    /** The digit runs of text with up to GAP other signs between digits taken out: "482/913", "a=482&b=913" → 482913. */
+    static List<String> digitRuns(String text) {
+        List<String> out = new ArrayList<>();
+        if (text == null) return out;
+        Matcher m = Pattern.compile("[0-9]+").matcher(text.replaceAll("(?<=[0-9])[^0-9]{1," + GAP + "}(?=[0-9])", ""));
+        while (m.find()) if (m.group().length() >= 6) out.add(m.group());
+        return out;
+    }
     /** The parts of an address that can carry text out: the labels before its site, its path, its query and its fragment, read as text
      * (%-escapes and + undone, twice), and any long base64 or hex in them decoded. The site itself is where it goes, not what. */
     static List<String> urlParts(String url) {
@@ -457,7 +539,12 @@ public final class LeakGuard {
                 if (raw == null || raw.isEmpty()) continue;
                 String once = decode(raw), twice = decode(once);
                 parts.add(twice);
-                for (String piece : twice.split("[^A-Za-z0-9+/_-]+")) { String decoded = unwrap(piece); if (!decoded.isEmpty()) parts.add(decoded); }
+                for (String piece : twice.split("[^A-Za-z0-9+/_-]+")) {
+                    // A base64 piece is tried whole and between its slashes: "/p/UHJv…" is a path, "UHJv…/x+y" may be base64 itself.
+                    Set<String> tries = new java.util.LinkedHashSet<>(List.of(piece, piece.replaceAll("^/+|/+$", "")));
+                    tries.addAll(List.of(piece.split("/+")));
+                    for (String one : tries) { String decoded = unwrap(one); if (!decoded.isEmpty()) parts.add(decoded); }
+                }
             }
         } catch (Exception broken) { parts.add(url); }
         return parts;
@@ -484,7 +571,9 @@ public final class LeakGuard {
             for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) Integer.parseInt(token.substring(2 * i, 2 * i + 2), 16);
         } else {
             String plain = token.replace('-', '+').replace('_', '/').replaceAll("=+$", "");
-            try { bytes = Base64.getDecoder().decode(plain + "==".substring(0, (4 - plain.length() % 4) % 4)); } catch (IllegalArgumentException notBase64) { return ""; }
+            int pad = (4 - plain.length() % 4) % 4;
+            if (pad == 3) return "";
+            try { bytes = Base64.getDecoder().decode(plain + "==".substring(0, pad)); } catch (IllegalArgumentException notBase64) { return ""; }
         }
         String text = new String(bytes, StandardCharsets.UTF_8);
         long letters = text.codePoints().filter(cp -> Character.isLetterOrDigit(cp) || Character.isWhitespace(cp) || cp == '@' || cp == '.' || cp == ',').count();
@@ -498,7 +587,7 @@ public final class LeakGuard {
             if (u.getHost() == null) return "";
             String path = u.getRawPath() == null ? "" : u.getRawPath();
             if (path.endsWith("/")) path = path.substring(0, path.length() - 1);
-            return site(u.getHost()) + path + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery());
+            return site(u.getHost()) + path + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery()) + (u.getRawFragment() == null || u.getRawFragment().isEmpty() ? "" : "#" + u.getRawFragment());
         } catch (Exception broken) { return ""; }
     }
     static String clip(String text, int max) {

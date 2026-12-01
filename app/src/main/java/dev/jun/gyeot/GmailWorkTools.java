@@ -102,7 +102,7 @@ final class GmailWorkTools extends WorkTools {
         String why = !send ? "" : !gmail.sends() ? "설정에서 보내기를 꺼 둬서 초안으로 저장했어요" : !Gmail.sendAsked(said) ? "사용자가 보내라고 하지 않아 초안으로 저장했어요(보내려면 '보내 줘'라고 해 주세요)" : "";
         // A recipient the user never named, not on the mail this answers and not in his contacts: one tap before it goes.
         if (send && why.isEmpty()) {
-            java.util.List<String> unknown = Gmail.unknownRecipients(to, cc, said, original, owner == null ? null : owner::known);
+            java.util.List<String> unknown = Gmail.unknownRecipients(to, cc, said, original, owner == null ? null : owner::known, gmail.email());
             check();
             if (!unknown.isEmpty() && (owner == null || !owner.confirm(String.join(", ", unknown), subject, body)))
                 why = "받는 사람 " + String.join(", ", unknown) + "은(는) 사용자가 말한 적 없고 연락처에도 없는 주소라 확인을 받지 못해 초안으로 저장했어요(보내려면 그 주소로 보내라고 말해 주세요)";

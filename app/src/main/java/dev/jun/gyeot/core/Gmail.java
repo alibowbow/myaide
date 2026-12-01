@@ -73,13 +73,23 @@ public final class Gmail {
         while (m.find()) { String a = m.group().toLowerCase(Locale.ROOT); if (!out.contains(a)) out.add(a); }
         return out;
     }
-    /**
-     * The recipients of to and cc the user never chose (데이터 탈취 방어): not written in his own words, not on the mail this answers
-     * (its sender, Reply-To, To and Cc) and not in his contacts (known). Asked about once before the mail goes (GmailWorkTools).
-     */
+    /** The user asking to answer a mail ("답장해 줘", "회신 보내", "reply"): only then are the people on the mail answered his choice. */
+    private static final Pattern REPLY_WORDS = Pattern.compile("(?i)답장|회신|답\\s*메일|답해|답변\\s*(?:보내|해|써|작성)|(?<![A-Za-z])(?:reply|respond)(?![A-Za-z])");
+    public static boolean replyAsked(String words) { return REPLY_WORDS.matcher(QUOTED.matcher(words == null ? "" : words).replaceAll(" ")).find(); }
+    /** unknownRecipients without the owner's own address. */
     public static List<String> unknownRecipients(String to, String cc, String userWords, Original original, java.util.function.Predicate<String> known) {
+        return unknownRecipients(to, cc, userWords, original, known, "");
+    }
+    /**
+     * The recipients of to and cc the user never chose (데이터 탈취 방어): not his own address (self, "나한테 보내 줘"), not written
+     * in his own words, not on the mail this answers (its sender, Reply-To, To and Cc) when he asked to answer a mail, and not in
+     * his contacts (known). Asked about once before the mail goes (GmailWorkTools). The mail answered is the one the model picked
+     * (reply_to): a mail the attacker sent, with his own From and Cc, is no choice of the owner's unless the owner asked to reply (검토).
+     */
+    public static List<String> unknownRecipients(String to, String cc, String userWords, Original original, java.util.function.Predicate<String> known, String self) {
         List<String> chosen = addressesIn(userWords);
-        if (original != null) for (String header : new String[]{original.from(), original.replyTo(), original.to(), original.cc()}) chosen.addAll(addressesIn(header));
+        chosen.addAll(addressesIn(self));
+        if (original != null && replyAsked(userWords)) for (String header : new String[]{original.from(), original.replyTo(), original.to(), original.cc()}) chosen.addAll(addressesIn(header));
         List<String> out = new java.util.ArrayList<>();
         for (String address : addressesIn((to == null ? "" : to) + "," + (cc == null ? "" : cc))) {
             if (chosen.contains(address) || out.contains(address)) continue;

@@ -17,8 +17,13 @@ public final class SecretCodes {
     /** What "[인증번호]" stands in for on a screen given to the model. */
     public static final String MASK = "[인증번호]";
     private static final String NOT_LATIN_BEFORE = "(?<![A-Za-z])", NOT_LATIN_AFTER = "(?![A-Za-z])";
+    /** A booking's, an order's or a ticket's 확인 번호 is the booking itself, no one-time code (검토: 예약 확인번호 482913 was dropped). */
+    private static final String NOT_A_BOOKING = "(?<!예약\\s?|주문\\s?|예매\\s?|접수\\s?|발권\\s?|탑승\\s?|배송\\s?|구매\\s?|결제\\s?|신청\\s?)";
+    /** A coupon's, a product's or a meeting's code is no one-time code: "쿠폰 코드", "상품 코드", "회의 코드", "promo code". */
+    private static final String NOT_A_LABEL = "(?<!쿠폰\\s?|상품\\s?|할인\\s?|회의\\s?|미팅\\s?|초대\\s?|우편\\s?|프로모션\\s?|추천\\s?|주문\\s?|등록\\s?|과목\\s?|강의\\s?|제품\\s?|모델\\s?|국가\\s?|지역\\s?|색상\\s?|선물\\s?|예약\\s?|qr\\s?|QR\\s?)";
+    private static final String NOT_A_LABEL_EN = "(?<!(?i:coupon|promo|promotion|discount|meeting|zoom|invite|invitation|product|zip|postal|referral|gift|voucher|area|country|qr|booking|reservation|confirmation)\\s)";
     /** Words that say the text is about a one-time code or a sign-in check, whatever number is near. */
-    private static final Pattern CONTEXT = Pattern.compile("(?i)인증\\s*(?:번호|코드)|확인\\s*(?:번호|코드)|보안\\s*(?:번호|코드)|승인\\s*번호|본인\\s*(?:확인|인증)"
+    private static final Pattern CONTEXT = Pattern.compile("(?i)인증\\s*(?:번호|코드)|" + NOT_A_BOOKING + "확인\\s*(?:번호|코드)|보안\\s*(?:번호|코드)|승인\\s*번호|본인\\s*(?:확인|인증)"
         + "|로그인\\s*(?:코드|번호|인증)|일회용\\s*(?:비밀\\s*번호|코드|번호|암호)|2\\s*단계\\s*인증|비밀\\s*번호|OTP|복구\\s*코드"
         + "|" + NOT_LATIN_BEFORE + "(?:verification|verify|verifying|security\\s+code|log\\s*-?\\s*in\\s+code|sign\\s*-?\\s*in\\s+code|one\\s*-?\\s*time|passcode|password"
         + "|auth(?:entication|orization)?\\s+code|access\\s+code|confirmation\\s+code|recovery\\s+code|2fa|two\\s*-?\\s*factor|2\\s*-?\\s*step)" + NOT_LATIN_AFTER);
@@ -27,8 +32,8 @@ public final class SecretCodes {
     private static final String TOKEN = "(?<![0-9,.:\\-])(?:[A-Z]{1,2}-)?([0-9]{3}[- ][0-9]{3}|[0-9]{4,8})(?![0-9,]|[-.:][0-9])";
     private static final Pattern CODE = Pattern.compile(TOKEN);
     /** "code is 482913", "code: 482913", "코드는 482913", "482913 is your code", "482913(인증)": a bare "code" tied to a number. */
-    private static final Pattern CODE_NEAR = Pattern.compile("(?i)(?:" + NOT_LATIN_BEFORE + "code" + NOT_LATIN_AFTER + "|코드)[^0-9\\n]{0,12}?" + TOKEN
-        + "|" + TOKEN + "[^0-9\\n]{0,14}?(?:" + NOT_LATIN_BEFORE + "code" + NOT_LATIN_AFTER + "|코드|인증)");
+    private static final Pattern CODE_NEAR = Pattern.compile("(?i)(?:" + NOT_LATIN_BEFORE + NOT_A_LABEL_EN + "code" + NOT_LATIN_AFTER + "|" + NOT_A_LABEL + "코드)[^0-9\\n]{0,12}?" + TOKEN
+        + "|" + TOKEN + "[^0-9\\n]{0,14}?(?:" + NOT_LATIN_BEFORE + "code" + NOT_LATIN_AFTER + "|코드|인증\\s*(?:번호|코드|[)\\]]))");
     /** "Your Instagram code", "Your WhatsApp code: …": a service telling its own code. */
     private static final Pattern YOUR_CODE = Pattern.compile("(?i)" + NOT_LATIN_BEFORE + "your" + NOT_LATIN_AFTER + "[^.\\n]{0,40}?" + NOT_LATIN_BEFORE + "(?:code|pin)" + NOT_LATIN_AFTER);
     /** A year with its date mark (2026.11.30, 2026년, 2026-11), never a code. */
@@ -117,10 +122,10 @@ public final class SecretCodes {
         if (secret == null || secret.length() < 3) return "••";
         return "•".repeat(Math.min(8, secret.length() - 2)) + secret.substring(secret.length() - 2);
     }
-    /** The digit runs of a text joined by '|', with spaces, dashes and dots between digits taken out. */
+    /** The digit runs of a text joined by '|', with up to three signs or letters between digits taken out ("4/8/2", "482&b=913"). */
     private static String runs(String text) {
         StringBuilder out = new StringBuilder("|");
-        String joined = text.replaceAll("(?<=[0-9])[\\s\\-.·]+(?=[0-9])", "");
+        String joined = text.replaceAll("(?<=[0-9])[^0-9]{1,3}(?=[0-9])", "");
         Matcher m = Pattern.compile("[0-9]+").matcher(joined);
         while (m.find()) out.append(m.group()).append('|');
         return out.toString();

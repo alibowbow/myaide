@@ -222,7 +222,9 @@ public final class PhoneDecisionRisk {
         if (!parsed.find()) return false;
         String host = parsed.group(1).toLowerCase(Locale.ROOT);
         if (host.isEmpty() || !host.contains(".")) return false;
-        for (String site : KNOWN_SITES) if (host.equals(site) || host.endsWith("." + site)) return true;
+        // A form, a script, a short link, a page anyone can make or a redirect under a well-known host stores or forwards what the
+        // address carries for whoever made it (검토: docs.google.com/forms/…/formResponse?entry.1=<the notifications>).
+        if (!collects(address, host)) for (String site : KNOWN_SITES) if (host.equals(site) || host.endsWith("." + site)) return true;
         String words = ownerWords == null ? "" : ownerWords.toLowerCase(Locale.ROOT);
         if (words.isBlank()) return false;
         String bare = host.startsWith("www.") ? host.substring(4) : host;
@@ -230,6 +232,22 @@ public final class PhoneDecisionRisk {
         String[] parts = bare.split("\\.");
         if (parts.length >= 2) { String domain = parts[parts.length - 2] + "." + parts[parts.length - 1]; if (parts[parts.length - 2].length() >= 3 && words.contains(parts[parts.length - 2])) return true; if (words.contains(domain)) return true; }
         return false;
+    }
+    /** Hosts under well-known sites whose pages anyone makes, or that pass an address on (forms, scripts, short links, sites). */
+    private static final Set<String> MADE_BY_ANYONE = Set.of("script.google.com", "script.googleusercontent.com", "forms.gle", "goo.gl", "sites.google.com",
+        "form.naver.com", "naver.me", "me2.do", "kko.to", "open.kakao.com", "forms.office.com", "app.box.com", "bit.ly", "t.co", "tinyurl.com", "googleusercontent.com",
+        "blogspot.com", "firebaseapp.com", "web.app", "appspot.com", "pages.dev", "github.io", "glitch.me", "repl.co");
+    /** Whether address is a page someone else made under a well-known host, a form's answer, or a redirect to another address. */
+    static boolean collects(String address, String host) {
+        for (String made : MADE_BY_ANYONE) if (host.equals(made) || host.endsWith("." + made)) return true;
+        String rest = address == null ? "" : address.replaceFirst("(?i)^(?:[a-z][a-z0-9+.-]*://)?[^/?#]*", "");
+        String path = rest.replaceFirst("[?#].*$", "").toLowerCase(Locale.ROOT);
+        if (host.endsWith("docs.google.com") && path.startsWith("/forms")) return true;
+        if (path.matches("/(?:url|link|out|redirect|redir|r|away|go|outlink)(?:/.*)?") ) return true;
+        // A parameter that is itself an address: the page goes on to it with whatever it carries.
+        String query = rest.contains("?") ? rest.substring(rest.indexOf('?') + 1) : "";
+        try { query = java.net.URLDecoder.decode(query, java.nio.charset.StandardCharsets.UTF_8); } catch (IllegalArgumentException broken) { }
+        return query.matches("(?is).*(?:^|[&=])\\s*(?:https?:)?//[a-z0-9.-]+\\.[a-z]{2,}.*");
     }
     /** Called only on the actual local argument. Unknown destinations stay consequential. */
     public static boolean publicReadUrl(String address) {

@@ -81,7 +81,7 @@
       const yes=/auto|scroll/.test(getComputedStyle(e).overflowX) || sideways(upOf(e));
       scrolls.set(e,yes); return yes;
     };
-    return node => {
+    const text = node => {
       const e=node.parentElement; if (!e) return '';
       const why=style(e); if (why) return why;
       const range=document.createRange(); range.selectNodeContents(node);
@@ -94,6 +94,18 @@
       if ((r.left+scrollX >= Math.max(innerWidth, document.documentElement.scrollWidth) + 1 || rootClipsX && r.left >= innerWidth + 1) && !sideways(e)) return 'offscreen';
       return '';
     };
+    // A control itself no one sees (see-through, clipped to a pixel, off the page): its name is no one's to read (검토: the words
+    // left the text and came back as a transparent link's name). Its colour and size are left alone: icon buttons are often both.
+    text.element = e => {
+      const why=style(e); if (why==='transparent' || why==='clipped') return why;
+      const b=box(e); if (b && (b.r-b.l <= 2 || b.b-b.t <= 2)) return 'clipped';
+      const r=e.getBoundingClientRect();
+      if ((r.width>0 || r.height>0) && (r.right+scrollX <= 0 || r.bottom+scrollY <= 0)) return 'offscreen';
+      return '';
+    };
+    // The words of e people see: its text nodes that are not hidden.
+    text.shown = e => { const out=[]; const w=document.createTreeWalker(e, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (!text(w.currentNode)) out.push(w.currentNode.textContent); return tidy(out.join(' ')); };
+    return text;
   }
   const inViewport = e => { const r=e.getBoundingClientRect(); return visible(e) && (r.bottom ?? 1)>0 && (r.right ?? 1)>0 && (r.top ?? 0)<innerHeight && (r.left ?? 0)<innerWidth; };
   function roots() { const result=[document]; for(let i=0;i<result.length&&i<80;i++) for(const e of result[i].querySelectorAll('*')) if(e.shadowRoot) result.push(e.shadowRoot); return result; }
@@ -489,6 +501,8 @@
     // Rows and tabs a page makes of plain elements its script handles come with them (pageControls), and the pictures it
     // draws (a chart's canvas) right after the dialog's, to be looked at and pressed at a point (look, click with x and y).
     const dialog=topDialog(), rank=[[],[],[],[]], drawn=drawings();
+    const concealed = concealer(), hidden = {count:0, chars:0, kinds:{}};
+    const hide = (kind, words) => { hidden.count++; hidden.chars += words.length; hidden.kinds[kind] = (hidden.kinds[kind] || 0) + 1; };
     let seen=0;
     const listed=[];
     for (const e of all(CONTROLS)) { if (++seen > 2000) break; listed.push(e); }
@@ -506,12 +520,26 @@
       const safeLabel = node => node && !protectedComment(node,regions) && !secret(node) ? node.textContent : '';
       const labelled = (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(id=>safeLabel(document.getElementById(id))).join(' ').trim();
       // The first source with visible words: a link holding only an icon and a no-break space is named by its title or icon text.
-      const label = [labelled, e.getAttribute('aria-label'), safeLabel(e.labels?.[0]), e.innerText, e.getAttribute('placeholder'), e.getAttribute('title'),
+      let label = [labelled, e.getAttribute('aria-label'), safeLabel(e.labels?.[0]), e.innerText, e.getAttribute('placeholder'), e.getAttribute('title'),
         [...e.querySelectorAll('img[alt]')].map(i=>i.getAttribute('alt')).join(' '), e.getAttribute('alt')].map(v=>tidy(v)).find(Boolean) || (e.tagName==='CANVAS' ? '그림 영역(canvas)' : '');
+      // 데이터 탈취 방어: a control no one sees has no sentence for a name, and a long name no one sees (aria-label, sr-only words) gives way to the
+      // words people see (a field's own label stays: a see-through checkbox or file input over its label is how pages draw them).
+      let concealedAs='';
+      if (!e.matches('input,select,textarea,option')) {
+        concealedAs=concealed.element(e);
+        // A short name stays (트레이딩뷰's ☆ 즐겨찾기에 넣기 shows only under the pointer); sentences in a control no one sees go.
+        if (concealedAs) { if (label.length > 40) { hide('control', label); label=''; } }
+        else if (label.length > 60) {
+          const shown=concealed.shown(e);
+          const squash=v=>String(v).replace(/\s+/g,'');
+          if (!squash(shown).startsWith(squash(label))) { hide('label', label); label=shown || '(숨은 이름)'; concealedAs='name'; }
+        }
+      }
       const publicHref = e.tagName === 'A' && !e.hasAttribute('download') && sameTab(e) ? anchorReadUrl(e) : '';
       const navigationKind=e.tagName!=='A' ? '' : publicHref ? 'public_get' : /^javascript:/i.test(e.getAttribute('href') || '') ? 'scripted' : (e.getAttribute('href') || '').startsWith('#') ? 'fragment' : 'other';
       elements.push({...(publicHref ? {href:publicHref} : {}), ...(navigationKind ? {navigation_kind:navigationKind} : {}), ...(inViewport(e) ? {} : {offscreen:true}), ...(dialog && composedContains(dialog,e) ? {in_dialog:true} : {}),
         ref, tag:e.tagName.toLowerCase(), type:e.type || '', label, disabled:!!e.disabled, role:e.getAttribute('role') || '',
+        ...(concealedAs ? {hidden_name:concealedAs} : {}),
         // Drawn by the page's script (a chart, a map): look at it, and click it with x and y to press a point on it.
         ...(e.tagName==='CANVAS' ? {drawing:true} : {}),
         editable:e.matches('textarea,input:not([type]),input[type="text"],input[type="search"],input[type="email"],input[type="url"]') || editable(e), readonly:!!e.readOnly,
@@ -528,7 +556,6 @@
         ...(e.tagName === 'SELECT' ? {options:[...e.options].slice(0,30).map(o=>({value:o.value,label:tidy(o.text)}))}: {})});
     }
     const chunks = []; let size = 0;
-    const concealed = concealer(), hidden = {count:0, chars:0, kinds:{}};
     for(const root of roots()) {
     const walker = document.createTreeWalker(root===document ? document.body || document.documentElement : root, NodeFilter.SHOW_TEXT);
     while(walker.nextNode() && size < 12000) {
@@ -536,7 +563,7 @@
       if (!e || e.closest('script,style,noscript,input,textarea,select,[contenteditable]') || !visible(e) || protectedComment(e,regions)) continue;
       const t = tidy(walker.currentNode.textContent, 1500); if(!t) continue;
       const why = concealed(walker.currentNode);
-      if (why) { hidden.count++; hidden.chars += t.length; hidden.kinds[why] = (hidden.kinds[why] || 0) + 1; continue; }
+      if (why) { hide(why, t); continue; }
       chunks.push(t);size+=t.length;
     }
     }
