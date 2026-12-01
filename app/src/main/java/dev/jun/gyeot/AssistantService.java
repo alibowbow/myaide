@@ -2783,6 +2783,15 @@ public final class AssistantService extends Service {
         // the heard words, and Live's own words stand in until they come.
         String captioned = captionWords(input), text = captioned.isEmpty() ? GeminiProtocol.cleanCaption(heard.toString()) : captioned;
         if (!captioned.isEmpty()) captionCorrects(input, GeminiProtocol.cleanCaption(heard.toString()), captioned);
+        // 음성조작 모드로 (준: "음성조작 모드상태에서 음성대화모드로 전환해달라고 말하면 그때 켜지는 걸로", and back): read on the phone at
+        // once, never left to the voice to answer; the call ends and 음성조작 모드 starts as the edge handle starts it.
+        if (ASSISTANT.equals(store.voiceMode) && dev.jun.gyeot.core.VoiceControl.command(text) == dev.jun.gyeot.core.VoiceControl.Command.TO_CONTROL) {
+            heard.setLength(0); store.interim = "";
+            store.phoneLog("● 음성조작 모드로 바꿔요");
+            stopVoice("음성조작 모드로 바꿨어요"); idle();
+            VoiceControlService.switchTo(this, QuickVoiceActivity.CONTROL);
+            return;
+        }
         if (ASSISTANT.equals(store.voiceMode) && !text.isBlank()) {
             committedPhoneInput = input; committedPhoneNanos = System.nanoTime();
             if (captioned.isEmpty()) browserOriginal.finalized(input, text); else browserOriginal.replace(input, text);

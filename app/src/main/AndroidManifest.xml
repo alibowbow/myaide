@@ -249,6 +249,8 @@
         <!-- The main chat's spoken conversation: started from the chat screen, so it keeps hearing with the screen off. -->
         <service android:name=".VoiceChatService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".BuddyVoiceService" android:exported="false" android:foregroundServiceType="microphone" />
+        <!-- 음성조작 모드: the edge handle's pull, the microphone's words to the chosen model, the phone's own tools; answers in a bubble. -->
+        <service android:name=".VoiceControlService" android:exported="false" android:foregroundServiceType="microphone" />
         <!-- 화면 녹화: the whole screen at its own size into Movies/들퍼레. Started only after Android's consent (ScreenRecordActivity);
              the microphone type only while a recording has sound. shortService answers the start when Android 14 allows no
              other type, so the app is not ended for leaving it unanswered; it is never combined with the others. -->

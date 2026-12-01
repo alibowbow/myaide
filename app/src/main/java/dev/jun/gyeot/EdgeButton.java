@@ -26,8 +26,8 @@ import java.util.List;
 
 /**
  * Optional "들퍼레" handle on the screen edge, drawn by the accessibility service so nothing has to keep running or listening.
- * Pulling it PULL dp into the screen starts voice through QuickVoiceActivity at once (a tap only nudges it); a drag along the edge moves it; a
- * long press offers 열기 · 반대쪽으로 · 잠깐 숨기기 · 버튼 끄기. It hides during voice, phone control and on the lock screen. It never reads the screen.
+ * Pulling it PULL dp into the screen starts 음성조작 모드 (or ends what runs) through QuickVoiceActivity at once (a tap only nudges it); a drag along the edge moves it; a
+ * long press offers 열기 · 반대쪽으로 · 잠깐 숨기기 · 버튼 끄기. It hides during voice conversation, phone control and on the lock screen; it stays while 음성조작 모드 runs. It never reads the screen.
  *
  * It sits just below Samsung's own Edge panel handle, on its side (준: "손잡이 위치를 기존 삼성엣지 아래로 해줘"), and follows it
  * when it moves, until the user drags this one (EdgeSpot); Samsung's is looked for among the windows the service already
@@ -73,7 +73,7 @@ final class EdgeButton implements AutoCloseable {
         params = new WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         view = new EdgeHandleView(context, HANDLE);
-        view.setContentDescription(Brand.NAME + " 부르기. 화면 쪽으로 밀거나 누르면 음성 대화, 길게 누르면 메뉴");
+        view.setContentDescription(Brand.NAME + " 부르기. 화면 쪽으로 밀면 음성조작 모드를 켜고 끄기, 길게 누르면 메뉴");
         view.setOnTouchListener((v, event) -> touch(event));
         // Touches are handled above; these serve TalkBack's double tap and double-tap-and-hold.
         view.setOnClickListener(v -> talk());
@@ -130,6 +130,8 @@ final class EdgeButton implements AutoCloseable {
     /** Samsung's handle as last seen, for the tests. */
     void samsung(EdgeSpot.Handle handle) { samsung = handle; placeNow(); }
     WindowManager.LayoutParams params() { return params; }
+    /** Where the handle is for 음성조작 모드's bubble: {1 on the right else 0, its top, its strip's width, its height} (px). */
+    int[] spot() { return new int[]{right() ? 1 : 0, params.y, width, height}; }
     View handle() { return view; }
     private int dp(int value) { return Math.round(value * density); }
     private boolean right() { return store.settings.getBoolean("edgeRight", true); }
@@ -212,9 +214,13 @@ final class EdgeButton implements AutoCloseable {
         }
         return true;
     }
+    /**
+     * A pull (준: "우측바로 실행", "기본을 음성조작 모드로 하고"): 음성조작 모드 starts, or what runs ends (core/VoiceControl.edge); the
+     * voice AI is reached from there by saying so. QuickVoiceActivity takes the microphone while the app is visible.
+     */
     private void talk() {
         hideMenu();
-        try { context.startActivity(new Intent(context, QuickVoiceActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        try { context.startActivity(new Intent(context, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, QuickVoiceActivity.CONTROL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (RuntimeException e) { store.error(Brand.EUL + " 부르지 못했어요: " + e.getClass().getSimpleName()); }
     }
     private void longPress() {

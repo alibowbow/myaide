@@ -1,0 +1,104 @@
+package dev.jun.gyeot;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import dev.jun.gyeot.core.VoiceControl;
+import dev.jun.gyeot.core.WorkBook;
+
+/**
+ * 설정 → 음성조작 모드 (준: "음성조작 모드 모델 설정 가능하게 해줘"): what the mode is, on and off, its model as every chat shows
+ * it (ModelLine, opening the one ModelPopover on ScopedModels.voiceControl: the same choice a spoken "Opus5.5 high로 바꿔줘"
+ * changes), and its speech-to-text as one compact choice row (Gemini 3.5 Transcribe Live, Groq Whisper, the phone's own).
+ */
+final class VoiceControlUi {
+    private final Activity activity;
+    private final Ui ui;
+    private final AppStore store;
+    private final Runnable redraw;
+    private TextView line;
+
+    VoiceControlUi(Activity activity, Ui ui, AppStore store, Runnable redraw) { this.activity = activity; this.ui = ui; this.store = store; this.redraw = redraw; }
+
+    /** The settings row's state: its model and its speech-to-text, "AI 고르기" with none. */
+    static String summary(AppStore store) {
+        String stt = VoiceControl.sttShort(store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI));
+        try {
+            ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store));
+            return (e.isEmpty() ? "AI 고르기" : new TeamRoster(store, s).label(e, s.model(e))) + " · 받아쓰기 " + stt;
+        } catch (Exception unavailable) { return "받아쓰기 " + stt; }
+    }
+
+    LinearLayout page() {
+        LinearLayout page = ui.column();
+        TextView about = ui.text("말로 폰을 조작만 해요. 오른쪽 가장자리 버튼을 화면 쪽으로 당기면 켜지고, 다시 당기면 꺼져요. 답은 소리 없이 버튼 옆 말풍선 한 줄로 하고, 길안내 음성·노래·라디오·옆 사람 말은 AI가 걸러요.", 13, 400, Ui.MUTED);
+        about.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)); page.addView(about);
+
+        page.addView(ui.sectionHeader("모드"));
+        LinearLayout mode = ui.group();
+        boolean on = store.voiceControlActive;
+        ui.addRow(mode, ui.listRow(R.drawable.ic_mic, Ui.ORANGE, on ? "켜져 있어요" : "꺼져 있어요", on ? "말풍선으로 답해요 · ‘그만’이면 꺼져요" : "가장자리 버튼을 당기면 켜져요",
+            ui.chip(on ? "끄기" : "켜기", () -> {
+                if (store.voiceControlActive) VoiceControlService.stop(activity, "음성조작을 껐어요");
+                else activity.startActivity(new Intent(activity, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, QuickVoiceActivity.CONTROL));
+                activity.getWindow().getDecorView().postDelayed(redraw, 600);
+            }), null), true);
+        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            ui.addRow(mode, ui.listRow(R.drawable.ic_mic, Ui.RED, "마이크 권한 허용", "음성조작 모드가 들으려면 필요해요", ui.chevron(),
+                () -> activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 41)), true);
+        page.addView(mode);
+
+        page.addView(ui.sectionHeader("모델과 받아쓰기"));
+        LinearLayout models = ui.group();
+        line = ModelLine.make(activity, ui, v -> chooseModel());
+        ModelLine.show(line, parts(), "음성조작 모드");
+        ui.addRow(models, ui.listRow(R.drawable.ic_sparkle, Ui.INDIGO, "할 일 고르는 AI", "말로도 바꿔요", line, null), true);
+        String chosen = store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI);
+        String[] labels = {"Gemini 3.5 Transcribe Live · 가장 빠름", "Groq Whisper · 무료", "휴대폰 인식기"};
+        ui.addRow(models, ui.choiceRow("받아쓰기", "받아쓰기", "말을 글로 바꾸는 곳 · Gemini는 목소리가 들릴 때만 보내요", labels,
+            Math.max(0, VoiceControl.STTS.indexOf(chosen)), index -> store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STTS.get(index)).apply()), true);
+        page.addView(models);
+        page.addView(ui.footer("“음성대화 모드로 바꿔 줘”는 음성 비서로, 음성 비서에서 “음성조작 모드로 바꿔”는 다시 이 모드로 와요. 바꾼 받아쓰기는 다음에 켤 때부터 써요."));
+        return page;
+    }
+
+    private ScopedModels models() { return ScopedModels.voiceControl(store); }
+    /** {name, thinking level} for the line; "AI 고르기" when no AI is chosen or connected. */
+    private String[] parts() {
+        try {
+            ScopedModels s = models(); String engine = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store));
+            if (engine.isEmpty()) return new String[]{"AI 고르기", ""};
+            String id = s.model(engine); TeamRoster roster = new TeamRoster(store, s);
+            dev.jun.gyeot.core.Reasoning.Profile profile = roster.profile(engine, id); String effort = s.effort(engine, id);
+            return new String[]{roster.label(engine, id), profile.efforts.isEmpty() ? "" : MyTubeChat.effortWord(engine, effort.isEmpty() ? profile.defaultEffort : effort)};
+        } catch (Exception unavailable) { return new String[]{"AI 고르기", ""}; }
+    }
+    private void render() { if (line != null) ModelLine.show(line, parts(), "음성조작 모드"); }
+    /** The one model menu (ModelPopover) on this mode's choice; with no AI chosen, the full list. */
+    private void chooseModel() {
+        ScopedModels selection; try { selection = models(); } catch (Exception e) { store.error(e.getMessage()); return; }
+        String engine = selection.engine();
+        if (engine == null || engine.isBlank() || !store.ready(engine)) { allModels(); return; }
+        TeamRoster roster = new TeamRoster(store, selection);
+        new ModelPopover(activity, ui, store, selection, new ModelPopover.Catalog() {
+            @Override public org.json.JSONArray models(String e) { return roster.catalog(e); }
+            @Override public String label(String e, String m) { return roster.label(e, m); }
+            @Override public dev.jun.gyeot.core.Reasoning.Profile profile(String e, String m) { return new TeamRoster(store).profile(e, m); }
+            @Override public String effortLabel(String e, String effort) { return MyTubeChat.effortWord(e, effort); }
+            @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
+            @Override public String team() { return ""; }
+        }, e -> {
+            try { selection.chooseEngine(e); } catch (Exception failed) { store.error(failed.getMessage()); return; }
+            if (!store.ready(e)) android.widget.Toast.makeText(activity, WorkBook.author(e) + "를 설정에서 먼저 연결해 주세요.", android.widget.Toast.LENGTH_LONG).show();
+            render();
+        }, this::allModels, null, this::render).show(line);
+    }
+    private void allModels() {
+        FileExplorerModelUi.show(activity, store, this::models, "음성조작 모드", "음성조작에 적용", () -> !activity.isDestroyed(), dialog -> dialog.show(), this::render);
+    }
+    TextView modelLine() { return line; }
+}

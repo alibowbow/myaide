@@ -676,6 +676,14 @@ if __name__ == '__main__':
     typecast_usage.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', typecast_usage, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TypecastUsageRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (typecast_usage, jars[-1]))), 'dev.jun.gyeot.core.TypecastUsageRegression'])
+    # 음성조작 모드 (core/VoiceControl, SpokenModels, SpeechGate; 준: "나의 음성 지시에 따라 폰조작만 하는 모드", "잡음은 알아서 거르기"):
+    # switch and stop words before any model, a model named by voice as recognizers write it ("Opus5.5 high로 바꿔줘", "지피티
+    # 오점오"), the recognizers' inventions and navigation prompts dropped, the model hears what plays and navigation, noise is
+    # never an act, the edge pull starts this mode, the voice gate sends only voice, the default AI is free or a subscription.
+    voice_control = BUILD / 'voice-control-checks'
+    voice_control.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', voice_control, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceControlRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_control, jars[-1]))), 'dev.jun.gyeot.VoiceControlRegression'])
     check_composers()
     check_popups()
     check_commands()

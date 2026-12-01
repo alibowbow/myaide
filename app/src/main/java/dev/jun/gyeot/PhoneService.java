@@ -335,6 +335,8 @@ public final class PhoneService extends AccessibilityService {
     }
     /** The connected service, or null (QuickSwitch reads and taps through it). */
     static PhoneService current() { return instance; }
+    /** The edge handle's place for 음성조작 모드's bubble (EdgeButton.spot), or null while it is not there. */
+    static int[] edgeSpot() { PhoneService s = instance; EdgeButton e = s == null ? null : s.edge; return e == null ? null : e.spot(); }
     /** A finger's drag from (x1, y1) to (x2, y2) over ms, unless the user's emergency pause is on. */
     boolean swipe(float x1, float y1, float x2, float y2, long ms) {
         if (SecurityWatch.paused(this)) return false;

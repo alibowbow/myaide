@@ -134,6 +134,8 @@ final class AppStore {
     volatile dev.jun.gyeot.core.RecordPauses recordingPauses = new dev.jun.gyeot.core.RecordPauses();
     volatile String status = "준비됐어요", error = "", interim = "", outputDraft = "", voiceMode = "assistant", searchHtml = "";
     volatile boolean voiceActive, muted, serviceActive;
+    /** 음성조작 모드 runs (VoiceControlService): the edge handle stays, and a pull ends it. */
+    volatile boolean voiceControlActive;
     /** Where the voice call's connection is (core/VoiceLink); the orb reads it, never the status text. */
     volatile dev.jun.gyeot.core.VoiceLink voiceLink = dev.jun.gyeot.core.VoiceLink.ENDED;
     /** The voice session's network: offline pause, reconnect budget and cost notices. Main thread only. */

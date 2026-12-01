@@ -1788,6 +1788,7 @@ public final class MainActivity extends Activity {
             case "connectors" -> pageConnectors();
             case "voice" -> pageVoice();
             case "quick" -> pageQuick();
+            case "control" -> pageControl();
             case "phone" -> pagePhone();
             case "look" -> pageLook();
             case "persona" -> pagePersona();
@@ -1846,7 +1847,7 @@ public final class MainActivity extends Activity {
     }
     /** Every settings page id; anything else opens the list. */
     private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", "grok", "nim", "groq", "typecast", "antigravity", "claude", "ai", "connectors", "voice",
-        "quick", "phone", "look", "persona", "routines", "memory", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup");
+        "quick", "control", "phone", "look", "persona", "routines", "memory", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup");
     /** The page a sub-page belongs to, "" for the pages listed on the settings home. */
     static String settingsParent(String page) {
         return switch (page) {
@@ -1862,7 +1863,7 @@ public final class MainActivity extends Activity {
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
             case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "목소리와 대화";
-            case "quick" -> "바로 부르기"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억";
+            case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
         };
     }
@@ -4199,6 +4200,7 @@ public final class MainActivity extends Activity {
         if (store.edgeButton()) ways.add("가장자리 버튼");
         if (assistantRoleHeld()) ways.add("홈 버튼");
         if (store.settings.getBoolean(WakeWordFiles.ENABLED, false)) ways.add("차에서 호출어");
+        settingsRow(voice, "control", "음성조작 모드", (store.voiceControlActive ? "켜짐 · " : "") + VoiceControlUi.summary(store), null);
         settingsRow(voice, "quick", "바로 부르기", ways.isEmpty() ? "앱 아이콘·알림창 타일" : String.join(" · ", ways), null);
         settingsRow(voice, "background", "다른 앱 쓰는 동안", !store.bubble() ? "작은 음성 버튼 꺼짐" : Settings.canDrawOverlays(this) ? "작은 음성 버튼 켜짐" : "작은 음성 버튼 켜짐 · 권한 필요", null);
         ui.add(sections, voice, 0);
@@ -4256,6 +4258,7 @@ public final class MainActivity extends Activity {
             case "usage" -> new int[]{R.drawable.ic_history, Ui.TEAL};
             case "voice" -> new int[]{R.drawable.ic_wave, Ui.PURPLE};
             case "quick" -> new int[]{R.drawable.ic_bolt, Ui.BLUE};
+            case "control" -> new int[]{R.drawable.ic_mic, Ui.ORANGE};
             case "wake" -> new int[]{R.drawable.ic_mic, Ui.ORANGE};
             case "background" -> new int[]{R.drawable.ic_layers, Ui.TEAL};
             case "phone" -> new int[]{R.drawable.ic_phone, Ui.GREEN};
@@ -5008,6 +5011,8 @@ public final class MainActivity extends Activity {
         sheet.setOnDismissListener(d -> { if (!isDestroyed() && tab == 2) showTab(2); });
         sheet.show();
     }
+    /** 설정 → 음성조작 모드 (VoiceControlUi): what it is, its model line and menu, its speech-to-text, on and off. */
+    private void pageControl() { add(new VoiceControlUi(this, ui, store, () -> showTab(2)).page(), 16); }
     /**
      * 설정 → 바로 부르기: every way to call 들퍼레 (opening the app, the edge button, the home button,
      * the tile, the icon), each a row with its own state (edgeState and assistState follow refresh()), then the car's wake
@@ -5039,7 +5044,7 @@ public final class MainActivity extends Activity {
         ui.addRow(press, ui.listRow(R.drawable.ic_layers, Ui.TEAL, "알림창 타일 추가", "한 번 누르면 시작, 다시 누르면 종료해요", ui.chevron(), this::addTile), true);
         ui.addRow(press, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "아이콘 길게 누르기 → ‘바로 대화’", "홈 화면에 따로 끌어 둘 수도 있어요", null, null), true);
         add(press, 0);
-        add(ui.details("자세히", "가장자리 버튼 · 화면 쪽으로 살짝 밀거나 누르면 대화가 시작돼요. 위아래로 끌어 옮기고, 길게 누르면 메뉴(" + Brand.NAME + " 열기·반대쪽으로·잠깐 숨기기·버튼 끄기)가 열려요. 잠깐 숨기면 화면을 껐다 켤 때 다시 나타나요. 대화 중·폰 조작 중·잠금 화면에서는 숨어요. 폰 조작 1단계(접근성 ‘" + Brand.NAME + " 폰 조작’)가 필요하고, 접근성을 끄면 버튼도 바로 사라져요. 버튼은 화면 내용을 읽지 않아요.\n"
+        add(ui.details("자세히", "가장자리 버튼 · 화면 쪽으로 당기면 음성조작 모드가 켜지고 다시 당기면 꺼져요(말로 “음성대화 모드로 바꿔 줘”하면 음성 대화). 위아래로 끌어 옮기고, 길게 누르면 메뉴(" + Brand.NAME + " 열기·반대쪽으로·잠깐 숨기기·버튼 끄기)가 열려요. 잠깐 숨기면 화면을 껐다 켤 때 다시 나타나요. 대화 중·폰 조작 중·잠금 화면에서는 숨어요. 폰 조작 1단계(접근성 ‘" + Brand.NAME + " 폰 조작’)가 필요하고, 접근성을 끄면 버튼도 바로 사라져요. 버튼은 화면 내용을 읽지 않아요.\n"
             + "작업 표시줄 · " + Brand.I + " 홈 화면 앱이고 화면이 클 때, 다른 앱을 쓰는 동안 맨 아래 바에 모든 앱·독의 앱·최근 앱과 최근 앱·홈·뒤로 버튼을 원래 자리에 띄워요. 앱 아이콘을 화면 위로 끌어 놓거나 길게 눌러 ‘화면 나누기로 열기’를 고르면 지금 앱 옆에 열려요(어느 쪽에 열릴지는 Android가 정해요). 안 나뉘면 바 위에 뜨는 ‘최근 앱에서 나누기’를 눌러 최근 앱 화면에서 나눌 수 있어요. 홈 화면·최근 앱 화면·잠금 화면·키보드가 떠 있을 때·전체 화면에서는 숨고, 맨 오른쪽 접근성 버튼은 가리지 않아요. 숨은 까닭은 이 줄에 나와요.\n"
             + "홈 버튼 · Android 설정 → 기본 앱 → 디지털 어시스턴트 앱에서 " + Brand.EUL + " 골라요. 제스처를 쓰면 화면 아래 모서리에서 대각선으로 쓸어 올려요. 대신 Google(Gemini) 호출은 이 동작에서 빠지고, 같은 곳에서 Google을 고르면 되돌아가요."), 0);
 

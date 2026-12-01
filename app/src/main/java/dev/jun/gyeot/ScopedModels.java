@@ -120,6 +120,47 @@ final class ScopedModels {
         }
         return new ScopedModels(store, "", BrowserModels.KEY);
     }
+    /**
+     * 음성조작 모드's own choice (준: "음성조작 모드 모델 설정 가능하게 해줘"): set on its settings page with the model line and menu
+     * every chat has, or by voice ("Opus5.5 high로 바꿔줘", core/SpokenModels). Made once from the main chat's models with a fast
+     * free or subscription AI chosen (core/VoiceControl.defaultEngine: never a paid key nor Gemini by itself; none: the user picks),
+     * at its lowest thinking level so an instruction is done at once. Independent after.
+     */
+    static ScopedModels voiceControl(AppStore store) {
+        String key = "voiceControlModels";
+        synchronized (store) {
+            if (!store.settings.contains(key)) {
+                JSONObject value = main(store).snapshot(); value.remove("team");
+                String engine = VoiceControl.defaultEngine(voiceConnections(store));
+                put(value, "engine", engine);
+                if (!engine.isEmpty()) try {
+                    TeamRoster roster = new TeamRoster(store); JSONObject models = value.optJSONObject("models");
+                    String model = models == null || models.optString(engine).isBlank() ? roster.selected(engine) : ModelIds.current(engine, models.optString(engine));
+                    Reasoning.Profile profile = roster.profile(engine, model);
+                    String[] levels = profile.values();
+                    String low = java.util.Arrays.asList(levels).contains("low") ? "low" : levels.length > 0 ? levels[0] : "";
+                    JSONObject efforts = value.optJSONObject("efforts"); if (efforts == null) { efforts = obj(); put(value, "efforts", efforts); }
+                    if (!low.isEmpty()) put(efforts, engine + ":" + model, low);
+                } catch (Exception unknown) { /* the model's own level */ }
+                if (!store.settings.edit().putString(key, value.toString()).commit()) throw new IllegalStateException("음성조작 모델 설정을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", key);
+    }
+    /** The app's AI connections for 음성조작 모드: connected, and whether a request costs nothing (core/Prices: a plan or a free tier). */
+    static java.util.List<VoiceControl.Connection> voiceConnections(AppStore store) {
+        java.util.List<VoiceControl.Connection> out = new java.util.ArrayList<>();
+        for (String engine : TeamPlan.ENGINES) {
+            boolean ready; try { ready = store.ready(engine); } catch (Exception unknown) { ready = false; }
+            boolean free = false;
+            if (ready && !WorkBook.GEMINI.equals(engine)) try {
+                Prices.Billing b = Prices.billing(engine, store.usageRoute(engine), new TeamRoster(store).selected(engine), false, false);
+                free = b == Prices.Billing.PLAN || b == Prices.Billing.FREE;
+            } catch (Exception unknown) { free = false; }
+            out.add(new VoiceControl.Connection(engine, ready, free));
+        }
+        return out;
+    }
     /** 나의학교: one teacher's own choice of the app's AIs, copied from the main chat's the first time, independent after. */
     /**
      * The model that sets up a teacher in 나의학교 (선생님 모시기's AI 채우기; 준: "선택한 ai 모델로 세팅진행", "채우는 모델도 한정적이야"):
