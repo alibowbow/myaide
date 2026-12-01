@@ -813,6 +813,16 @@ final class AppStore {
         }
         return false;
     }
+    /** Who a call line is when it is the owner himself: what he said (들린 말) or typed (나 (입력)). */
+    static final java.util.Set<String> OWNER_LINES = java.util.Set.of("들린 말", "나 (입력)");
+    /** The owner's own words in a call, oldest first, one line each: what memory may keep (OwnerSaid). */
+    static String ownerText(JSONObject session) {
+        StringBuilder text = new StringBuilder(); JSONArray lines = session == null ? null : session.optJSONArray("lines");
+        if (lines != null) for (int i = 0; i < lines.length(); i++) { JSONObject line = lines.optJSONObject(i); if (line != null && OWNER_LINES.contains(line.optString("who"))) text.append(line.optString("text")).append('\n'); }
+        return text.toString().strip();
+    }
+    /** The owner's own words in the call going on now. */
+    synchronized String ownerWordsNow() { return ownerText(session(openSession)); }
     static String sessionText(JSONObject session) {
         StringBuilder text = new StringBuilder(); JSONArray lines = session.optJSONArray("lines");
         if (lines != null) for (int i = 0; i < lines.length(); i++) { JSONObject line = lines.optJSONObject(i); text.append(line.optString("who")).append(": ").append(line.optString("text")).append("\n\n"); }

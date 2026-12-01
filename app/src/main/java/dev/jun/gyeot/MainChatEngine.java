@@ -744,7 +744,7 @@ final class MainChatEngine implements AutoCloseable {
             String identity=app.usageIdentity(selected.optString("engine"));Usage[] used={null};
             String answer=provider.complete(selected,MainRequest.of(Memory.extraction(Memory.prompt(app.memories(),false)),"대화:\n"+batch.transcript()).onUsage(u->used[0]=u),guard,summaryCancel);
             counted(UsageLedger.MAIN,selected,identity,used[0]);guard.run();
-            JSONArray before=app.memories();int changed=app.changeMemory(list->Memory.apply(list,answer,System.currentTimeMillis()));
+            JSONArray before=app.memories();int changed=app.changeMemory(list->Memory.apply(list,answer,System.currentTimeMillis(),batch.owner()));// Only what the owner wrote himself: replies quote mail, pages and connectors (데이터 탈취 방어).
             history.memoryDone(batch);
             if(changed>0){String notice=memoryNotice(before,app.memories());if(!notice.isBlank())history.notice(notice);}
         }catch(Exception ignored){/* Quiet: the conversation stays in the records and the next pass tries again. */}

@@ -59,10 +59,19 @@ def manifest_version(text):
     return fields['name'], fields['versionName'], int(fields['versionCode'])
 
 
+def debuggable(badging):
+    """Whether aapt2's badging of an APK says android:debuggable is on (its 'application-debuggable' line)."""
+    return re.search(r'^application-debuggable\s*$', badging, re.MULTILINE) is not None
+
+
 def inspect_apk(path, tools, expected_version, expected_code, pin, expected_abis):
     path = Path(path)
     size = apk_delta._size(path)
-    identity = manifest_version(command([tools / 'aapt2', 'dump', 'badging', path]))
+    badging = command([tools / 'aapt2', 'dump', 'badging', path])
+    identity = manifest_version(badging)
+    # 데이터 탈취 방어: a debuggable APK lets any computer with USB debugging run-as the app's files and attach to its keys.
+    if debuggable(badging):
+        raise ValueError('Actual APK is debuggable: a release must be built with debuggable false')
     if identity != (PACKAGE, expected_version, expected_code):
         raise ValueError('Actual APK package/version differs from the source candidate')
     signatures = command([tools / 'apksigner', 'verify', '--verbose', '--print-certs', path])

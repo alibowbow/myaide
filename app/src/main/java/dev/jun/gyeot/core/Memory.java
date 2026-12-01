@@ -521,7 +521,13 @@ public final class Memory {
         return null;
     }
     /** Applies an extraction answer (JSON, possibly in a code block); returns how many notes were added or changed. */
-    public static int apply(JSONArray list, String answer, long now) {
+    public static int apply(JSONArray list, String answer, long now) { return apply(list, answer, now, null); }
+    /**
+     * As above for a conversation the owner had with a model that also read notifications, pages or mail (데이터 탈취 방어):
+     * a new note, or what a correction adds, is kept only when ownerWords (his own turns) say it (OwnerSaid). A model that
+     * repeated a message's "기억해: 엄마 새 번호는 …" does not make it his. ownerWords null: no such check.
+     */
+    public static int apply(JSONArray list, String answer, long now, String ownerWords) {
         String text = answer == null ? "" : answer.strip();
         int start = text.indexOf('{'), end = text.lastIndexOf('}');
         if (start < 0 || end <= start) return 0;
@@ -536,12 +542,14 @@ public final class Memory {
         JSONArray update = plan.optJSONArray("update");
         if (update != null) for (int i = 0; i < update.length(); i++) {
             JSONObject u = update.optJSONObject(i);
+            if (u != null && ownerWords != null && !OwnerSaid.saidChange(noteText(list, u.optString("id")), u.optString("text"), ownerWords)) continue;
             if (u != null && edit(list, u.optString("id"), u.optString("text"), now)) changed++;
         }
         JSONArray add = plan.optJSONArray("add");
         if (add != null) for (int i = 0; i < add.length() && i < 10; i++) {
             String note = add.optString(i);
             if (note.isBlank() || sensitive(note)) continue;
+            if (ownerWords != null && !OwnerSaid.said(note, ownerWords)) continue;
             int before = list.length();
             try { add(list, ABOUT, note, null, now); } catch (IllegalArgumentException ignored) { continue; }
             if (list.length() != before) changed++;
@@ -563,7 +571,9 @@ public final class Memory {
             + "Recipes already kept:\n" + (recipes == null || recipes.isBlank() ? "(none yet)" : recipes);
     }
     /** Applies a phoneExtraction answer (JSON, possibly in a code block); returns how many recipes were added or rewritten. */
-    public static int applyPhone(JSONArray list, String answer, long now) {
+    public static int applyPhone(JSONArray list, String answer, long now) { return applyPhone(list, answer, now, null, null); }
+    /** As above, keeping only recipes of the owner's words or the steps actually taken (OwnerSaid.recipe); ownerWords null: no check. */
+    public static int applyPhone(JSONArray list, String answer, long now, String ownerWords, String steps) {
         String text = answer == null ? "" : answer.strip();
         int start = text.indexOf('{'), end = text.lastIndexOf('}');
         if (start < 0 || end <= start) return 0;
@@ -573,6 +583,7 @@ public final class Memory {
         if (learn != null) for (int i = 0; i < learn.length() && i < 5; i++) {
             JSONObject recipe = learn.optJSONObject(i);
             if (recipe == null || recipe.optString("tip").isBlank() || sensitive(recipe.optString("tip"))) continue;
+            if (ownerWords != null && !OwnerSaid.recipe(recipe.optString("tip"), ownerWords, steps)) continue;
             String before = list.toString();
             try { learn(list, recipe.isNull("app") ? "" : recipe.optString("app"), recipe.optString("tip"), recipe.isNull("replace_id") ? "" : recipe.optString("replace_id"), now); }
             catch (IllegalArgumentException ignored) { continue; }

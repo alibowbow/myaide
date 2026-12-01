@@ -33,8 +33,12 @@ public final class Notices {
         String all = notice.title() + " " + notice.text();
         return !secret(all) && !Memory.sensitive(all);
     }
-    /** A verification code, a password or the like in the words: such a notification is never read (NoticeActions too). */
-    public static boolean secret(String words) { return words != null && SECRET.matcher(words).find(); }
+    /**
+     * A verification code, a password or the like in the words: such a notification is never read (NoticeActions too). Also the
+     * forms services really send (SecretCodes.codeText): "Your Instagram code is 482913", "Use 482913 to verify", "[카카오]
+     * 본인확인 482913", "로그인 코드: 482913", "482-913"; prices, times, dates and phone numbers stay.
+     */
+    public static boolean secret(String words) { return words != null && (SECRET.matcher(words).find() || SecretCodes.codeText(words)); }
     /** An ad by its own marks ((광고), an opt-out line). */
     public static boolean ad(String words) { return words != null && AD.matcher(words).find(); }
     /** The list with the notice added (a repeat of the same one within SAME_MS replaces it), older than a day and past MOST gone. */

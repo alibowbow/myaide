@@ -30,6 +30,9 @@ public final class QuickVoiceActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
         store = ((GyeotApp) getApplication()).store();
         if (state != null) { close(); return; }
+        // 데이터 탈취 방어: only the app itself, the home screen and the system (the assistant gesture) start voice from here;
+        // another app's intent is ignored (voice arms phone control and takes what it hears as the owner's orders).
+        if (!VoiceEntry.quickVoiceAllowed(this)) { close(); return; }
         // The Gemini key, or on GPT·Grok (음성 비서 엔진) that voice's sign-in or key.
         boolean ready = VoiceCredentials.assistantUsable(store) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         try {

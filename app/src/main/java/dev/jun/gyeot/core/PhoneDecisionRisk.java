@@ -210,6 +210,27 @@ public final class PhoneDecisionRisk {
         JSONArray matches = current == null ? null : current.optJSONArray("visible_matches");
         return current != null && current.optBoolean("observed") && !current.optString("snapshot_id").isBlank() && matches != null && matches.length() > 0;
     }
+    /** Well-known sites a read may open without being named: portals, search, encyclopedias, video and maps. */
+    private static final Set<String> KNOWN_SITES = Set.of("naver.com", "daum.net", "google.com", "google.co.kr", "youtube.com", "youtu.be", "wikipedia.org", "namu.wiki",
+        "kakao.com", "nate.com", "bing.com", "duckduckgo.com", "wikimedia.org", "wiktionary.org", "britannica.com", "map.naver.com", "maps.google.com", "weather.com", "kma.go.kr");
+    /**
+     * An address a read-only request may open: one of the well-known sites (KNOWN_SITES, any subdomain), or a site the owner's own
+     * words name (its host, its domain or the name in it: "example.com", "github"). Anything else is an address the model was told by what it read.
+     */
+    public static boolean knownAddress(String address, String ownerWords) {
+        java.util.regex.Matcher parsed = java.util.regex.Pattern.compile("(?i)^(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#@]*@)?([^/?#:\\s]+)").matcher(address == null ? "" : address.strip());
+        if (!parsed.find()) return false;
+        String host = parsed.group(1).toLowerCase(Locale.ROOT);
+        if (host.isEmpty() || !host.contains(".")) return false;
+        for (String site : KNOWN_SITES) if (host.equals(site) || host.endsWith("." + site)) return true;
+        String words = ownerWords == null ? "" : ownerWords.toLowerCase(Locale.ROOT);
+        if (words.isBlank()) return false;
+        String bare = host.startsWith("www.") ? host.substring(4) : host;
+        if (words.contains(bare)) return true;
+        String[] parts = bare.split("\\.");
+        if (parts.length >= 2) { String domain = parts[parts.length - 2] + "." + parts[parts.length - 1]; if (parts[parts.length - 2].length() >= 3 && words.contains(parts[parts.length - 2])) return true; if (words.contains(domain)) return true; }
+        return false;
+    }
     /** Called only on the actual local argument. Unknown destinations stay consequential. */
     public static boolean publicReadUrl(String address) {
         if (address == null || address.length() > 2048) return false;
