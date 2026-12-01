@@ -15,7 +15,7 @@
   The web view asks a tap before sound (setMediaPlaybackRequiresUserGesture): Chromium runs with the same rule.
   On the Galaxy Z Fold (준: "갤폴드인데 lp페이지는 여전히 스크롤 해야해 차라리 탭으로 구분하면 어떨까", "우측 조작패널들 조작이 안돼 피치 큐",
   "mp3들은 자동인식해서 목록들을 쭉 가져오면 안될까 … 음성대화녹음파일들은 파일명 보고 자동으로 걸러", "내음악을 원음대로 재생만 돼 lp모드가
-  없어"): a wide, short screen shows 턴테이블 · 앰프 · 곡목록 one at a time with no page scroll (a tall one keeps the long page, and
+  없어"): a wide, short screen shows 턴테이블 · 카세트 · 앰프 one at a time (the list: the bar's ≡) with no page scroll (a tall one keeps the long page, and
   folding switches it live); the PITCH fader bends a file's rate (its pitch with it) and a record's clock, platter and voices,
   the CUE lever lifts the arm and lowers it again, both drawn moving in the CSS and the 3D deck; + 휴대폰 노래 lists the songs
   the app found (asking for the permission first, one tap to the settings when refused) drawing only the rows in sight, and
@@ -604,18 +604,18 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         others: Object.keys(parts).filter(x => x !== k).map(x => document.querySelector(parts[x]).getClientRects().length ? 'shown' : 'none'), shown: [...document.querySelectorAll('.gy-tabs [aria-selected="true"]')].map(b => b.textContent) };
     }, [k, parts]);
     try {
-      await check('a wide, short screen (the unfolded Fold, 780×820): 턴테이블 · 카세트 · 앰프 · 곡목록 in the brand row; each part fits whole, clear of the bar, and nothing scrolls the page', async () => {
+      await check('a wide, short screen (the unfolded Fold, 780×820): 턴테이블 · 카세트 · 앰프 in the brand row (the list is the bar\'s ≡); each part fits whole, clear of the bar, and nothing scrolls the page', async () => {
         await until(t.frame, () => !!window.__gy && document.querySelector('.sleeve[data-album="3"]'), null, 10000, 'the add-on');
         const g = await t.frame.evaluate(() => { const r = document.querySelector('.gy-tabs').getBoundingClientRect(), b = document.querySelector('.brand').getBoundingClientRect();
           return { tabbed: document.documentElement.classList.contains('gy-tabbed'), tab: __gy.tab, names: [...document.querySelectorAll('.gy-tabs button')].map(b => b.textContent),
             h: r.height, w: r.width, inRow: r.top >= b.top - 1 && r.bottom <= b.bottom + 1, right: b.right - r.right }; });
-        assert.deepStrictEqual([g.tabbed, g.tab, g.names], [true, 'deck', ['턴테이블', '카세트', '앰프', '곡목록']]);
+        assert.deepStrictEqual([g.tabbed, g.tab, g.names], [true, 'deck', ['턴테이블', '카세트', '앰프']]);
         assert(g.h <= 36 && g.w <= 260, 'small pills: ' + g.w + '×' + g.h);
         assert(g.inRow && g.right <= 1, 'at the end of the brand row');
         // 준, 2026-11-27: "시계 상태표시줄이 가려져": the brand row and the tabs below the status bar the home screen tells (24 px here).
         const top = await t.frame.evaluate(() => Math.min(document.querySelector('.brand').getBoundingClientRect().top, document.querySelector('.gy-tabs').getBoundingClientRect().top));
         assert(top >= 24 + 4, 'clear of the status bar: ' + top);
-        for (const k of ['deck', 'tape', 'amp', 'list']) {
+        for (const k of ['deck', 'tape', 'amp']) {
           await t.frame.locator('.gy-tabs [data-tab="' + k + '"]').tap();
           const m = await fit(k);
           assert.strictEqual(m.tab, k);
@@ -633,11 +633,6 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
           }
           if (k === 'tape') assert.strictEqual(await t.frame.evaluate(() => __gy.view), 'tape', 'the cassette is the machine now');
           if (k === 'tape' && SHOTS) { await t.frame.waitForTimeout(300); await t.page.screenshot({ path: path.join(SHOTS, 'tape_fold.png') }); }
-          if (k === 'list') {
-            const l = await t.frame.evaluate(() => { const box = document.querySelector('.panel').getBoundingClientRect(), r = s => document.querySelector(s).getBoundingClientRect();
-              return { tracks: getComputedStyle(document.getElementById('tracks')).overflowY, play: r('#bPlay').bottom <= box.bottom, crate: r('.sleeves').bottom <= box.bottom + 1, sleeves: document.querySelectorAll('.sleeve').length }; });
-            assert.deepStrictEqual(l, { tracks: 'auto', play: true, crate: true, sleeves: 4 }, 'the tracks scroll in their own box; the transport and the crate in sight');
-          }
         }
       });
       await check('the cassette\'s tab is remembered with its machine: the page opened again shows it', async () => {
@@ -646,12 +641,12 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         await until(t.frame, () => !window._before && !!window.__gy && __gy.tab === 'tape' && __gy.view === 'tape', null, 10000, 'the 카세트 tab again, on the page opened again');
         assert.deepStrictEqual(await t.frame.evaluate(() => [getComputedStyle(document.getElementById('deck')).display, getComputedStyle(document.getElementById('gyTape')).display, __lp.tape.on]), ['none', 'flex', true]);
       });
-      await check('884×1104 (unfolded, upright): still one part at a time; the four pills small at the end of the brand row; the cassette whole', async () => {
+      await check('884×1104 (unfolded, upright): still one part at a time; the three pills small at the end of the brand row; the cassette whole', async () => {
         await t.page.setViewportSize({ width: 884, height: 1104 });
         await until(t.frame, () => document.documentElement.classList.contains('gy-tabbed'), null, 3000, 'tabbed');
         const g = await t.frame.evaluate(() => { const r = document.querySelector('.gy-tabs').getBoundingClientRect(), b = document.querySelector('.brand').getBoundingClientRect();
           return { h: r.height, w: r.width, inRow: r.top >= b.top - 1 && r.bottom <= b.bottom + 1, right: b.right - r.right, names: [...document.querySelectorAll('.gy-tabs button')].map(x => x.textContent) }; });
-        assert.deepStrictEqual(g.names, ['턴테이블', '카세트', '앰프', '곡목록']);
+        assert.deepStrictEqual(g.names, ['턴테이블', '카세트', '앰프']);
         assert(g.h <= 36 && g.w <= 260 && g.inRow && g.right <= 1, 'small pills at the end of the brand row: ' + JSON.stringify(g));
         const m = await fit('tape');
         assert(m.sh <= m.ih && m.sw <= m.iw && m.y === 0, 'no page scroll');
@@ -670,12 +665,12 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
       const pills = () => t.frame.evaluate(() => {
         const logo = document.querySelector('.logo'), room = document.querySelector('.room'), cs = getComputedStyle(room);
         const shown = [...document.querySelectorAll('.gy-tabs button')].filter(b => getComputedStyle(b).display !== 'none'), r = document.querySelector('.gy-tabs').getBoundingClientRect();
-        return { inLogo: !!document.querySelector('.logo .gy-tabs'), names: shown.map(b => b.textContent), sel: shown.filter(b => b.getAttribute('aria-selected') === 'true').map(b => b.textContent),
+        return { inLogo: !!document.querySelector('.brand > .gy-ctls .gy-tabs'), names: shown.map(b => b.textContent), sel: shown.filter(b => b.getAttribute('aria-selected') === 'true').map(b => b.textContent),
           h: r.height, w: r.width, right: r.right, top: r.top, edge: room.getBoundingClientRect().right - parseFloat(cs.paddingRight), sw: document.scrollingElement.scrollWidth, iw: innerWidth,
           view: __gy.view, tab: __gy.tab, logoBottom: logo.getBoundingClientRect().bottom };
       });
       const shownParts = () => t.frame.evaluate(() => ['#deck', '#gyTape', '#amp', '.panel'].map(s => getComputedStyle(document.querySelector(s)).display === 'none' ? 'none' : 'shown'));
-      await check('folded (412×900, the cover screen): the long page again, with 턴테이블 · 카세트 as two small pills at the end of the logo\'s row; each machine in the deck\'s place, the amplifier and the list under it as before', async () => {
+      await check('folded (412×900, the cover screen): the long page again, with 턴테이블 · 카세트 as two small pills at the end of the row of choices under the title (after 레코드 · 유튜브 뮤직); each machine in the deck\'s place, the amplifier and the list under it as before', async () => {
         await t.page.setViewportSize({ width: 412, height: 900 });
         await until(t.frame, () => !document.documentElement.classList.contains('gy-tabbed'), null, 3000, 'the long page');
         let p = await pills();
@@ -692,7 +687,7 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
         assert(m.sh > m.ih * 1.5, 'the long page (scrolls as before): ' + m.sh);
         if (SHOTS) await t.page.screenshot({ path: path.join(SHOTS, 'tall.png') });
       });
-      await check('the narrow covers (368, 360 and 344 px wide): the two pills still small, inside the page and on the logo\'s own row (nothing under it moves: the deck where it is without them), no sideways scroll', async () => {
+      await check('the narrow covers (368, 360 and 344 px wide): the two pills still small, inside the page and on the row with the source (nothing under it moves: the deck where it is without them), no sideways scroll', async () => {
         await t.frame.locator('.gy-tabs [data-tab="deck"]').tap();
         for (const [w, h] of [[368, 800], [360, 800], [344, 800]]) {
           await t.page.setViewportSize({ width: w, height: h });
@@ -700,11 +695,11 @@ const needle = f => f.evaluate(() => +(/rotate\(([-\d.]+)/.exec(document.getElem
           const p = await pills();
           assert.deepStrictEqual([p.inLogo, p.names], [true, ['턴테이블', '카세트']], w + ': ' + JSON.stringify(p));
           assert(p.h <= 34 && p.right <= p.edge + 0.5 && p.sw <= p.iw && p.w < w * 0.6, w + ': small, inside, no sideways scroll: ' + JSON.stringify(p));
-          // (CLAUDE.md: a few choices at the end of a row already there, never a line of their own; the turntable's page as it was)
+          // (CLAUDE.md: a few choices at the end of a row already there: the one row of choices, the source then the machine)
           const row = await t.frame.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), tabs = document.querySelector('.gy-tabs');
-            const o = { tabs: r('.gy-tabs').top + r('.gy-tabs').height / 2, svg: r('.logo svg').top + r('.logo svg').height / 2, deck: r('#deck').top };
+            const o = { tabs: r('.gy-tabs').top + r('.gy-tabs').height / 2, src: r('.gy-src').top + r('.gy-src').height / 2, deck: r('#deck').top };
             tabs.style.display = 'none'; o.without = r('#deck').top; tabs.style.display = ''; return o; });
-          assert(Math.abs(row.tabs - row.svg) < 3, w + ': on the logo\'s row: ' + JSON.stringify(row));
+          assert(Math.abs(row.tabs - row.src) < 3, w + ': on the row with the source: ' + JSON.stringify(row));
           assert(Math.abs(row.deck - row.without) < 0.5, w + ': the deck where it is without the pills: ' + JSON.stringify(row));
         }
         await t.frame.locator('.gy-tabs [data-tab="tape"]').tap();

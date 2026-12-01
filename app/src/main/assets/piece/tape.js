@@ -320,6 +320,11 @@
   const gainOf = dB => Math.pow(10, (M_IN + dB) / 20);
   const snd = { bufs: null, ogg: {}, oggBytes: {}, hiss: null, hissG: null, hissOn: false, hissOff: 0, whir: null, flut: null, hum: null, ramp: null, fired: [] };
   const ctxOk = () => !!(L.actx && L.master);
+  /**
+   * Where a deck sound goes: the add-on's texture input (vinyl.js: the master as before, and round its gate onto YouTube Music
+   * while 유튜브 뮤직 is the source and 효과 is on: the hiss, the keys and the door then sound over his music), else the master.
+   */
+  const toOut = () => (K.fx && K.fx()) || L.master;
   /** Biquad coefficients (RBJ) for filtering a buffer once, here. */
   function biquad(type, f, q, sr) {
     const w = 2 * Math.PI * f / sr, c = Math.cos(w), a = Math.sin(w) / (2 * q);
@@ -422,7 +427,7 @@
     g.gain.value = gainOf(lv + (r() * 2 - 1));
     const at = Math.max(ctx.currentTime, o.at != null ? o.at : ctx.currentTime + 0.003);
     // (an offset is into the recording: its short stand-in plays from its start)
-    s.connect(g); g.connect(L.master); s.start(at, rec ? (o.offset || 0) : 0);
+    s.connect(g); g.connect(toOut()); s.start(at, rec ? (o.offset || 0) : 0);
     s.onended = () => { try { g.disconnect(); } catch (e) {} };
     snd.fired.push({ kind, at, level: lv, file: !!rec }); if (snd.fired.length > 60) snd.fired.shift();
   }
@@ -436,7 +441,7 @@
     wh.type = 'triangle'; wh.frequency.setValueAtTime(up ? 700 : 1200, t); wh.frequency.linearRampToValueAtTime(up ? 1200 : 500, t + dur);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lv, t + (up ? dur * 0.4 : 0.01)); g.gain.linearRampToValueAtTime(up ? gainOf(LEVEL.hum) * Math.SQRT2 : 0, t + dur);
     wg.gain.setValueAtTime(0, t); wg.gain.linearRampToValueAtTime(lv * 0.08, t + dur * 0.3); wg.gain.linearRampToValueAtTime(0, t + dur);
-    os.connect(g); wh.connect(wg); g.connect(L.master); wg.connect(L.master);
+    os.connect(g); wh.connect(wg); const o2 = toOut(); g.connect(o2); wg.connect(o2);
     os.start(t); wh.start(t); os.stop(t + dur + 0.02); wh.stop(t + dur + 0.02);
     os.onended = () => { try { g.disconnect(); wg.disconnect(); } catch (e) {} };
     snd.fired.push({ kind: up ? 'motorUp' : 'motorDown', at: t, level: up ? LEVEL.motorUp : LEVEL.motorDown }); if (snd.fired.length > 60) snd.fired.shift();
@@ -449,8 +454,8 @@
     if (on && !snd.hiss) {
       snd.hissG = ctx.createGain(); snd.hissG.gain.value = 0;
       snd.hiss = ctx.createBufferSource(); snd.hiss.buffer = snd.bufs.hiss; snd.hiss.loop = true;
-      snd.hiss.connect(snd.hissG); snd.hissG.connect(L.master); snd.hiss.start();
-      const h = ctx.createOscillator(), hg = ctx.createGain(); h.frequency.value = 100; hg.gain.value = 0; h.connect(hg); hg.connect(L.master); h.start(); snd.hum = { h, hg };
+      snd.hiss.connect(snd.hissG); snd.hissG.connect(toOut()); snd.hiss.start();
+      const h = ctx.createOscillator(), hg = ctx.createGain(); h.frequency.value = 100; hg.gain.value = 0; h.connect(hg); hg.connect(toOut()); h.start(); snd.hum = { h, hg };
     }
     // in over a quarter second with the roller closing, out in 80 ms
     if (snd.hissG) { snd.hissG.gain.cancelScheduledValues(t); snd.hissG.gain.setTargetAtTime(on ? gainOf(mine() && G.sound === 'clean' ? LEVEL.hissClean : LEVEL.hiss) : 0, t, on ? 0.08 : 0.025); }
@@ -505,7 +510,7 @@
       src.buffer = snd.bufs.noise; src.loop = true; nbp.type = 'bandpass'; nbp.frequency.value = 400; nbp.Q.value = 0.9; src.connect(nbp); nbp.connect(gc);
       const out = ctx.createGain(); out.gain.value = 0;
       for (const g of [ga, gb, gc]) { g.gain.value = 0; g.connect(out); }
-      out.connect(L.master);
+      out.connect(toOut());
       for (const x of [mo, mo2, bz, src]) x.start();
       snd.whir = { mo, mo2, bz, src, bbp, nbp, ga, gb, gc, out, level: -99, f: 0 };
       out.gain.setTargetAtTime(1, t, 0.03);
@@ -1526,7 +1531,7 @@
     bassV = cl(Math.abs(cl(v) - 0.5) < 0.02 ? 0.5 : v);
     try { localStorage.setItem('gy.lp.bass', bassV.toFixed(3)); } catch (e) {}
     tone(); dirty = true;
-    if (K.ytm && K.ytm.on()) K.ytm.note('bass');    // (the shelf is on the page's own sound: YouTube Music's is its app's)
+    if (K.ytm && K.ytm.on()) K.ytm.note('bass');    // (YouTube Music's own sound: the app's tone on its session takes it, or the page says why not)
   };
   const knobOf = k => k === 'vol' ? L.vol : bassV;
   function wireKnobs() {
@@ -1722,6 +1727,8 @@
         pose: p, lift: p.lift, hinge: p.door, tilt: { x: p.tiltX, z: p.tiltZ }, flip: phase.endsWith(':flip') ? p.rot : 0, vol: L.vol };
     },
     press: k => press(String(k)), command: c => command(String(c)), sideEnd, tick: dt => step(+dt || 0), label,
+    /** The BASS knob (0 … 1, the middle flat): on YouTube Music's own sound too, through the app's tone (vinyl.js, YtMusicTone). */
+    get bass() { return bassV; },
     /** The label's writing in mm on its face (the 3D deck paints it on its picture of the label). */
     writing: (lab, face) => writing(lab || label(), face || (lab || label()).face),
     /** A pose for a phase and its progress (the 3D deck's moves). */

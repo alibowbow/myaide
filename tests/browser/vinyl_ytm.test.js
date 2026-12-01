@@ -50,7 +50,7 @@ const ART = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs
 function fakeYtm() {
   const Q = [{ id: 11, title: '좋은 날', artist: '아이유' }, { id: 12, title: '밤편지', artist: '아이유' }, { id: 13, title: 'Love wins all', artist: '아이유' }, { id: 14, title: 'Shopper', artist: '아이유' }];
   const y = { app: true, access: true, session: true, playing: false, at: 1, pos: 40, t: Date.now(), share: true, vol: 0.4, vu: 'level', sent: [], vols: [], allow: 0, store: 0, menus: [], starts: [], state: 0, lv: 0,
-    locked: false, resumable: false, said: '', saidN: 0 };
+    locked: false, resumable: false, said: '', saidN: 0, fx: [], fxNow: '', tone: 'session', finds: [] };
   y.cur = () => Q[y.at];
   y.where = () => y.pos + (y.playing ? (Date.now() - y.t) / 1000 : 0);
   y.set = o => { y.pos = y.where(); y.t = Date.now(); Object.assign(y, o); };
@@ -63,7 +63,8 @@ function fakeYtm() {
       dur: live ? 210 : -1, pos: live ? y.where() : -1, rate: live && y.playing ? 1 : 0,
       can: { play: true, pause: true, stop: true, next: true, prev: true, seek: true, queue: y.share, search: false, uri: false },
       queue: live && y.share ? Q : [], at: live && y.share ? y.at : -1, shared: live && y.share, qtitle: live ? '좋아요 표시한 음악' : '', line, fix,
-      vol: y.vol, vu: y.vu, lv: lv && y.playing ? [-14, -12, -11, -13, -15] : [], said: y.said, saidN: y.saidN };
+      vol: y.vol, vu: y.vu, lv: lv && y.playing ? [-14, -12, -11, -13, -15] : [], said: y.said, saidN: y.saidN,
+      tone: { how: y.fxNow && y.fxNow !== 'off' ? y.tone : 'off', line: y.fxNow && y.fxNow !== 'off' && y.tone === 'refused' ? '유튜브 뮤직 소리에 음색을 입히지 못했어요 · 폰이 허락하지 않아요 · 판 소리만 들려요' : '', ml: -18 } };
   };
   y.do = (c, ms, id) => {
     y.sent.push(c + (c === 'seek' ? ' ' + ms : c === 'queue' ? ' ' + id : ''));
@@ -75,7 +76,7 @@ function fakeYtm() {
     else if (c === 'next') y.set({ at: Math.min(Q.length - 1, y.at + 1), pos: 0 });
     else if (c === 'previous') y.set({ at: Math.max(0, y.at - 1), pos: 0 });
     else if (c === 'seek') y.set({ pos: ms / 1000 });
-    else if (c === 'queue') { const k = Q.findIndex(t => t.id === id); if (k >= 0) y.set({ at: k, pos: 0, playing: true }); }
+    else if (c === 'queue') { const k = Q.findIndex(t => t.id === id); if (k >= 0) { if (y.slowQueue) setTimeout(() => y.set({ at: k, pos: 0, playing: true }), y.slowQueue); else y.set({ at: k, pos: 0, playing: true }); } }
     return true;
   };
   return y;
@@ -104,7 +105,9 @@ async function open(browser, html, y, o = {}) {
     if (y.locked && p === '/__gyeot/ytm/state') return json({ locked: true });
     if (p === '/__gyeot/lp/state') { const st = Object.fromEntries(u.searchParams); delete st.k; calls.lp.push(st); return json({ cmd: '' }); }
     if (p === '/__gyeot/deck/stats') return route.fulfill({ status: 204, body: '' });
-    if (p === '/__gyeot/ytm/state') { y.state++; if (u.searchParams.get('lv') === '1') y.lv++; return json(y.json(u.searchParams.get('lv') === '1')); }
+    if (p === '/__gyeot/ytm/state') { y.state++; if (u.searchParams.get('lv') === '1') y.lv++; if (u.searchParams.has('fx')) { y.fxNow = u.searchParams.get('fx'); y.bass = +u.searchParams.get('bass'); } return json(y.json(u.searchParams.get('lv') === '1')); }
+    if (p === '/__gyeot/ytm/fx') { y.fx.push(u.searchParams.get('fx') + ' ' + u.searchParams.get('src')); y.fxNow = u.searchParams.get('src') === 'ytm' ? u.searchParams.get('fx') : 'off'; return json({ ok: true }); }
+    if (p === '/__gyeot/ytm/find') { y.finds.push(u.searchParams.get('q')); return json({ why: '', items: [{ key: 'v:AAAAAAAAAA1', title: '밤편지 (Through the Night)', sub: '이지금 IU Official' }, { key: 'v:AAAAAAAAAA2', title: '밤편지 Live', sub: 'KBS Kpop' }] }); }
     if (p === '/__gyeot/ytm/do') { const r = y.do(u.searchParams.get('c'), +u.searchParams.get('ms'), +u.searchParams.get('id')); return json({ ok: !!r, how: r === 'button' ? 'button' : r ? 'session' : '', session: y.app && y.access && y.session }); }
     if (p === '/__gyeot/ytm/volume') { y.vols.push(+u.searchParams.get('v')); y.vol = +u.searchParams.get('v'); return json({ vol: y.vol }); }
     if (p === '/__gyeot/ytm/art') return route.fulfill({ body: ART, contentType: 'image/svg+xml' });
@@ -112,10 +115,10 @@ async function open(browser, html, y, o = {}) {
     if (p === '/__gyeot/ytm/store') { y.store++; return json({ via: 'app' }); }
     if (p === '/__gyeot/ytm/menu') {
       y.menus.push(u.searchParams.get('in') || '');
-      return json({ browse: 'refused', why: '유튜브 뮤직이 이 앱에는 둘러보기를 열어 주지 않아요', items: [], in: u.searchParams.get('in') || '',
+      return json({ browse: 'refused', why: '유튜브 뮤직이 이 앱에는 둘러보기를 열어 주지 않아요', items: [], in: u.searchParams.get('in') || '', line: '유튜브 뮤직이 이 앱에는 둘러보기를 열어 주지 않아요 · 재생목록·앨범은 \'보관함의 재생목록\'을 눌러 앱에서 골라요',
         links: [{ key: 'liked', title: '좋아요 표시한 음악', sub: '유튜브 뮤직에서 좋아요를 누른 곡', plays: true }, { key: 'supermix', title: '내 슈퍼믹스', sub: '', plays: true }, { key: 'library', title: '보관함의 재생목록', sub: '', plays: false }] });
     }
-    if (p === '/__gyeot/ytm/start') { y.starts.push(Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'k'))); y.session = true; y.set({ at: 0, pos: 0, playing: true }); return json({ ok: true, how: 'app' }); }
+    if (p === '/__gyeot/ytm/start') { y.starts.push(Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'k'))); y.session = true; y.set({ at: 0, pos: 0, playing: true }); return json({ ok: true, how: u.searchParams.get('key') && u.searchParams.get('key').startsWith('v:') ? 'session' : 'app' }); }
     if (p.startsWith('/__gyeot/music/')) calls.media++;
     return route.fulfill({ status: 404, body: '' });
   });
@@ -137,13 +140,20 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
   try {
     const y = fakeYtm();
     const { page, ctx, frame: f, errors, calls } = await open(browser, html, y);
-    await check('the source\'s pill: 레코드 · 유튜브 뮤직 on the line under the title, the records chosen at first', async () => {
-      await until(f, () => document.querySelector('.gy-src') && window.__gy && __lp.ALBUMS.length === 5, null, 10000, 'the pill and YouTube Music\'s record');
-      const s = await f.evaluate(() => { const el = document.querySelector('.gy-src'), r = el.getBoundingClientRect(), b = [...el.querySelectorAll('button')];
-        return { words: b.map(x => x.textContent), on: b.map(x => x.getAttribute('aria-checked')), inP: !!el.closest('.brand > p'), h: Math.round(r.height), w: Math.round(r.width), right: Math.round(innerWidth - r.right), src: __gy.ytm.source }; });
+    await check('one row of choices under the title (준: "메뉴가 … 체계가 없어"): 레코드 · 유튜브 뮤직, then 턴테이블 · 카세트; the records chosen at first', async () => {
+      await until(f, () => document.querySelector('.gy-src') && window.__gy && __lp.ALBUMS.length === 5 && document.documentElement.classList.contains('gy-hassrc'), null, 10000, 'the pill and YouTube Music\'s record');
+      const s = await f.evaluate(() => { const el = document.querySelector('.gy-src'), r = el.getBoundingClientRect(), b = [...el.querySelectorAll('button')], row = el.closest('.gy-ctls'), t = document.querySelector('.gy-tabs').getBoundingClientRect(),
+          logo = document.querySelector('.logo').getBoundingClientRect(), shown = [...document.querySelectorAll('.gy-tabs button')].filter(x => getComputedStyle(x).display !== 'none').map(x => x.textContent);
+        return { words: b.map(x => x.textContent), on: b.map(x => x.getAttribute('aria-checked')), row: !!row && row.parentNode === document.querySelector('.brand') && !!row.querySelector('.gy-tabs'), under: r.top >= logo.bottom - 1,
+          sameLine: Math.abs((r.top + r.bottom) / 2 - (t.top + t.bottom) / 2) < 2, before: r.right <= t.left, tabs: shown, fxHidden: document.querySelector('.gy-fx').hidden, motto: getComputedStyle(document.querySelector('.brand > p')).display,
+          h: Math.round(r.height), w: Math.round(r.width), right: Math.round(innerWidth - r.right), sw: document.scrollingElement.scrollWidth, iw: innerWidth, src: __gy.ytm.source }; });
       assert.deepStrictEqual(s.words, ['레코드', '유튜브 뮤직']);
       assert.deepStrictEqual(s.on, ['true', 'false']);
-      assert(s.inP, 'on the existing line under the title');
+      assert(s.row && s.under && s.sameLine && s.before, 'one row under the title, the source then the machine: ' + JSON.stringify(s));
+      assert.deepStrictEqual(s.tabs, ['턴테이블', '카세트'], 'the machines (no 곡목록: the bar\'s ≡ is the list)');
+      assert(s.fxHidden, '효과 only while 유튜브 뮤직 is chosen');
+      assert(s.sw <= s.iw, 'no sideways scroll');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'menu_top_phone.png'), clip: { x: 0, y: 0, width: 412, height: 200 } });
       assert(s.h <= 34, 'as small as the machine pills: ' + s.h);
       assert(s.w < 200, 'only as wide as its words: ' + s.w);
       assert.strictEqual(s.src, 'page');
@@ -234,16 +244,112 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
         __lp.thump(c.currentTime + 0.01, true); const b = new Float32Array(2048); let m = 0; for (let i = 0; i < 10; i++) { an.getFloatTimeDomainData(b); for (const v of b) m = Math.max(m, Math.abs(v)); await new Promise(r => setTimeout(r, 30)); } an.disconnect(); return m; });
       assert(out === null || out < 1e-4, 'nothing past the gate: ' + out);
     });
+    // what reaches the speaker round the gate (the texture's way), in dB RMS over half a second
+    const texDb = g => g.evaluate(async () => { const c = __lp.actx; if (!c) return -200; const an = c.createAnalyser(); an.fftSize = 2048; __gy.ytm.texOut().connect(an);
+      const b = new Float32Array(2048); let sum = 0, n = 0; for (let i = 0; i < 12; i++) { an.getFloatTimeDomainData(b); for (const v of b) { sum += v * v; n++; } await new Promise(r => setTimeout(r, 40)); }
+      an.disconnect(); return Math.round(20 * Math.log10(Math.sqrt(sum / n) + 1e-12) * 10) / 10; });
+    await check('준: "유튜브뮤직은 턴테이블 효과가 안돼": while YouTube Music plays, the record\'s texture over it (the needle lands, the surface), round the gate; the app told fx=lp', async () => {
+      await until(f, () => !__lp.playing && !__lp.busy, null, 6000, 'paused');
+      await f.waitForTimeout(2700);
+      const d0 = await f.evaluate(() => [__gy.drops, __gy.lifts]);
+      y.set({ playing: true });
+      await until(f, () => __lp.playing && !__lp.busy && __lp.actx && __lp.actx.state === 'running', null, 8000, 'following its play');
+      await f.waitForTimeout(1500);
+      const s = await f.evaluate(() => ({ drops: __gy.drops, tex: __gy.ytm.tex, want: __gy.ytm.texWant, gate: __gy.ytm.gate, fx: __gy.ytm.fx, word: __gy.ytm.fxWord }));
+      assert(s.drops > d0[0], 'the needle landed on YouTube Music\'s start: ' + JSON.stringify(s));
+      assert(s.fx && s.word === 'lp', '효과 on by default, the turntable\'s: ' + JSON.stringify(s));
+      assert(s.want > 0.5 && s.tex > 0.4, 'the texture\'s way open, at YouTube Music\'s level against the records\': ' + JSON.stringify(s));
+      assert.strictEqual(s.gate, 0, 'the page\'s own music still shut');
+      const on = await texDb(f);
+      assert(on > -85 && on < -30, 'the surface heard over YouTube Music, well under it (a song is about −18): ' + on + ' dB');
+      assert.strictEqual(y.fxNow, 'lp', 'the app asked for the turntable\'s tone on its sound: ' + y.fxNow);
+      // the gate still keeps the page's music away: nothing past it
+      const past = await f.evaluate(async () => { const c = __lp.actx, an = c.createAnalyser(); an.fftSize = 2048; __gy.kit.gate().connect(an); const b = new Float32Array(2048); let m = 0;
+        for (let i = 0; i < 8; i++) { an.getFloatTimeDomainData(b); for (const v of b) m = Math.max(m, Math.abs(v)); await new Promise(r => setTimeout(r, 30)); } an.disconnect(); return m; });
+      assert(past < 1e-4, 'nothing past the music gate: ' + past);
+      y.set({ playing: false });
+      await until(f, () => !__lp.playing && !__lp.busy, null, 8000, 'following its pause');
+      await f.waitForTimeout(700);
+      const off = await texDb(f), lifts = await f.evaluate(() => __gy.lifts);
+      assert(lifts > d0[1], 'the needle lifted off as it paused');
+      assert(off < -150, 'paused: the surface stops: ' + off + ' dB');
+      assert(calls.lp.length && calls.lp.every(c => c.src === 'ytm' || c.playing !== '1'), 'never told as the page playing (no focus, no notification): ' + JSON.stringify(calls.lp.slice(-3)));
+    });
+    await check('효과 (a small chip after 유튜브 뮤직, kept): off, nothing over YouTube Music and the app lets the tone go at once; on again', async () => {
+      const c0 = await f.evaluate(() => { const b = document.querySelector('.gy-fx'), r = b.getBoundingClientRect(), s = document.querySelector('.gy-src').getBoundingClientRect(), t = document.querySelector('.gy-tabs').getBoundingClientRect();
+        return { hidden: b.hidden, pressed: b.getAttribute('aria-pressed'), h: Math.round(r.height), w: Math.round(r.width), after: r.left >= s.right - 1 && r.right <= t.left + 1, line: Math.abs(r.top + r.height / 2 - (s.top + s.height / 2)) < 2 }; });
+      assert(!c0.hidden && c0.pressed === 'true', 'shown, on: ' + JSON.stringify(c0));
+      assert(c0.h <= 30 && c0.w <= 70 && c0.after && c0.line, 'small, between the source and the machine: ' + JSON.stringify(c0));
+      if (SHOTS) { const r = await page.evaluate(() => { const fr = document.querySelector('iframe').getBoundingClientRect(); return fr.top; });
+        const b = await f.evaluate(() => { const r = document.querySelector('.gy-ctls').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+        await page.screenshot({ path: path.join(SHOTS, 'ytm_fx_chip.png'), clip: { x: 0, y: Math.max(0, b.y + r - 60), width: 412, height: b.h + 120 } }); }
+      const fx0 = y.fx.length;
+      await f.locator('.gy-fx').tap();
+      await f.waitForTimeout(500);
+      const s = await f.evaluate(() => ({ pressed: document.querySelector('.gy-fx').getAttribute('aria-pressed'), kept: localStorage.getItem('gy.lp.ytmFx'), want: __gy.ytm.texWant, word: __gy.ytm.fxWord }));
+      assert.deepStrictEqual([s.pressed, s.kept, s.want, s.word], ['false', '0', 0, 'off'], JSON.stringify(s));
+      assert(y.fx.slice(fx0).includes('off ytm'), 'the app told at once: ' + y.fx.slice(fx0));
+      y.set({ playing: true });
+      await until(f, () => __lp.playing && !__lp.busy, null, 8000, 'following its play');
+      await f.waitForTimeout(900);
+      assert(await texDb(f) < -150, 'nothing over YouTube Music with 효과 off');
+      assert.strictEqual(y.fxNow, 'off', 'the state asks say off too');
+      await f.locator('.gy-fx').tap();
+      await f.waitForTimeout(1600);
+      assert.strictEqual(await f.evaluate(() => localStorage.getItem('gy.lp.ytmFx')), '1');
+      assert(await texDb(f) > -85, 'on again: the surface back');
+      y.set({ playing: false });
+      await until(f, () => !__lp.playing && !__lp.busy, null, 8000, 'paused');
+    });
+    await check('the cassette on YouTube Music: its hiss over it, the app told fx=tape and the BASS knob; the phone refusing the tone said once', async () => {
+      await f.evaluate(() => __gy.useDeck('tape'));
+      await until(f, () => window.__gyTape && __gyTape.on, null, 8000, 'the cassette');
+      await f.waitForTimeout(2700);
+      y.tone = 'refused';
+      y.set({ playing: true });
+      await until(f, () => __lp.playing && !__lp.busy, null, 8000, 'playing');
+      await f.waitForTimeout(1500);
+      const h = await f.evaluate(() => __gyTape.sound().hiss);
+      assert(h > 0, 'the tape\'s hiss on: ' + h);
+      assert(await texDb(f) > -80, 'heard over YouTube Music');
+      assert.strictEqual(y.fxNow, 'tape', 'the cassette\'s tone asked for');
+      assert(Math.abs(y.bass - 0.5) < 0.01, 'its BASS knob sent: ' + y.bass);
+      await until(f, () => /음색을 입히지 못했어요/.test(document.querySelector('#gyBar .gy-t').textContent), null, 4000, 'the refusal said on the bar');
+      y.tone = 'session';
+      y.set({ playing: false });
+      await until(f, () => !__lp.playing && !__lp.busy, null, 8000, 'paused');
+      await f.waitForTimeout(800);
+      assert(await texDb(f) < -150, 'paused: the hiss stops');
+      await f.evaluate(() => __gy.useDeck('lp'));
+      await f.waitForTimeout(2700);
+    });
     await check('a row of its queue plays that item; the list says what it plays', async () => {
       await f.locator('#gyBar .gy-list').tap();
       await until(f, () => document.querySelectorAll('#gySheet .gy-row[data-q]').length === 4, null, 5000, 'the queue in the list');
       const rows = await f.evaluate(() => [...document.querySelectorAll('#gySheet .gy-row[data-q]')].map(b => [b.dataset.q, b.querySelector('b').textContent, b.getAttribute('aria-current')]));
       assert.deepStrictEqual(rows.map(r => r[1]), ['좋은 날', '밤편지', 'Love wins all', 'Shopper']);
       assert.strictEqual(rows.find(r => r[2] === 'true')[1], '밤편지', 'the playing one marked');
+      const head = await f.evaluate(() => ({ views: [...document.querySelectorAll('#gySheet .gy-yview button')].map(b => [b.textContent, b.getAttribute('aria-selected')]), go: !!document.querySelector('#gySheet .gy-ytgo'),
+        h: Math.round(document.querySelector('#gySheet .gy-yview').getBoundingClientRect().height) }));
+      assert.deepStrictEqual(head.views, [['대기열', 'true'], ['보관함', 'false'], ['찾기', 'false']], 'one small switcher at the head\'s end');
+      assert(!head.go && head.h <= 28, 'no hidden 틀기 ⌄; small: ' + JSON.stringify(head));
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'menu_queue_phone.png') });
       const sent0 = y.sent.length;
       await f.locator('#gySheet .gy-row[data-q="14"]').tap();
       await until(f, () => document.getElementById('lab4t').textContent === 'Shopper' && __lp.playing, null, 8000, 'that item playing');
       assert.deepStrictEqual(y.sent.slice(sent0), ['queue 14']);
+      // YouTube Music slow to move: the row is on its way (not marked as playing) until the session says it plays
+      y.slowQueue = 2200;
+      await f.locator('#gySheet .gy-row[data-q="13"]').tap();
+      await f.waitForTimeout(500);
+      const going = await f.evaluate(() => ({ busy: document.querySelector('#gySheet .gy-row[data-q="13"]').classList.contains('gy-going'), cur: document.querySelector('#gySheet .gy-row[data-q="13"]').getAttribute('aria-current'),
+        still: document.querySelector('#gySheet .gy-row[data-q="14"]').getAttribute('aria-current') }));
+      assert.deepStrictEqual(going, { busy: true, cur: 'false', still: 'true' }, 'on its way, not marked before it plays');
+      await until(f, () => document.querySelector('#gySheet .gy-row[data-q="13"]').getAttribute('aria-current') === 'true' && !document.querySelector('#gySheet .gy-going'), null, 8000, 'marked once it plays');
+      y.slowQueue = 0;
+      await f.waitForTimeout(2700);
+      await f.locator('#gySheet .gy-row[data-q="14"]').tap();
+      await until(f, () => document.getElementById('lab4t').textContent === 'Shopper', null, 8000, 'back to Shopper');
       await f.evaluate(() => __gy.kit.closeSheet());
     });
     await check('VOLUME is the phone\'s media volume: the knob turned sends it, the phone\'s level turns the knob', async () => {
@@ -343,27 +449,41 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert.strictEqual(y2.store, 1);
       await g.evaluate(() => __gy.kit.closeSheet());
     });
-    await check('nothing playing yet: ▶ opens 틀기 ⌄ (좋아요 표시한 음악, 내 슈퍼믹스, 보관함, a name to search; the browse tree\'s refusal said plainly); a pick starts it in his app', async () => {
+    await check('nothing playing yet: ▶ opens the list on 보관함 (좋아요 표시한 음악, 내 슈퍼믹스, 보관함의 재생목록; why the rest is not here said plainly); a pick starts it in his app; 찾기 finds by name', async () => {
       const g = o2.frame; Object.assign(y2, { app: true, access: true, session: false });
       await until(g, () => /쉬고 있어요/.test(document.querySelector('#gyBar .gy-t').textContent), null, 6000, 'the line');
       await g.locator('#gyBar .gy-play').tap();
-      await until(g, () => document.querySelector('.gy-ytmenu') && !document.querySelector('.gy-ytmenu').hidden && document.querySelectorAll('.gy-ytmenu [data-start]').length === 3
-        && !/묻는 중/.test(document.querySelector('.gy-ytmenu').textContent), null, 8000, 'the menu, with the app\'s answer about the browse tree');
-      const m = await g.evaluate(() => ({ rows: [...document.querySelectorAll('.gy-ytmenu [data-start] b')].map(b => b.textContent), head: [...document.querySelectorAll('.gy-ytmenu .gy-ymhead')].map(h => h.textContent),
-        search: !!document.querySelector('.gy-ytmenu input[type="search"]'), h: Math.round(document.querySelector('.gy-ytmenu [data-start]').getBoundingClientRect().height),
-        w: Math.round(document.querySelector('.gy-ytmenu').getBoundingClientRect().width),
-        inside: (() => { const c = document.querySelector('.gy-ytmenu').getBoundingClientRect(), sh = document.getElementById('gySheet').getBoundingClientRect(), b = document.getElementById('gyBar').getBoundingClientRect(); return c.bottom <= sh.bottom + 1 && c.bottom <= b.top; })() }));
-      assert(m.inside, 'the card inside the sheet, clear of the bar');
+      await until(g, () => !document.getElementById('gySheet').hidden && document.querySelector('#gySheet .gy-yview [data-yv="library"][aria-selected="true"]')
+        && document.querySelectorAll('#gySheet .gy-row[data-start]').length === 3 && /주지 않아요/.test(document.querySelector('#gySheet .gy-note').textContent), null, 10000, 'the list on 보관함 with the app\'s answer');
+      const m = await g.evaluate(() => ({ rows: [...document.querySelectorAll('#gySheet .gy-row[data-start] b')].map(b => b.textContent), note: document.querySelector('#gySheet .gy-note').textContent,
+        h: Math.round(document.querySelector('#gySheet .gy-row[data-start]').getBoundingClientRect().height), card: !!document.querySelector('.gy-ytmenu'),
+        inside: (() => { const sh = document.getElementById('gySheet').getBoundingClientRect(), b = document.getElementById('gyBar').getBoundingClientRect(); return sh.bottom <= b.top; })() }));
       assert.deepStrictEqual(m.rows, ['좋아요 표시한 음악', '내 슈퍼믹스', '보관함의 재생목록']);
-      assert(m.search, 'a name to search and play');
-      assert(/보여 주지 않아요|열어 주지 않아요/.test(m.head.join(' ')), 'the browse tree refused, said: ' + m.head);
-      assert(m.h <= 46 && m.w <= 300, 'a small card: rows ' + m.h + ' px, ' + m.w + ' px wide');
+      assert(/보관함의 재생목록/.test(m.note), 'what is missing and the one tap that opens it: ' + m.note);
+      assert(m.h <= 44 && !m.card && m.inside, 'rows of the list itself, no card over it, clear of the bar: ' + JSON.stringify(m));
       await until(g, () => !__lp.playing && !__lp.busy, null, 6000, 'the record back up (nothing played)');
       assert.deepStrictEqual(y2.sent, ['play'], 'only a play key to the app first (it resumes where it can), nothing else: ' + y2.sent);
-      if (SHOTS) await o2.page.screenshot({ path: path.join(SHOTS, 'ytm_menu.png') });
-      await g.locator('.gy-ytmenu [data-start="liked"]').tap();
+      if (SHOTS) await o2.page.screenshot({ path: path.join(SHOTS, 'menu_library_phone.png') });
+      // 찾기: a name, the songs found, one tap plays it (by its address, in his YouTube Music)
+      await g.locator('#gySheet .gy-yview [data-yv="find"]').tap();
+      await until(g, () => document.querySelector('#gySheet .gy-ysearch input'), null, 3000, 'the name to find');
+      await g.locator('#gySheet .gy-ysearch input').fill('밤편지');
+      await g.locator('#gySheet .gy-ysearch button').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-v]').length === 2, null, 6000, 'the songs found');
+      assert.deepStrictEqual(y2.finds, ['밤편지']);
+      if (SHOTS) await o2.page.screenshot({ path: path.join(SHOTS, 'menu_find_phone.png') });
+      await g.locator('#gySheet .gy-yview [data-yv="library"]').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-start]').length === 3, null, 6000, '보관함 again');
+      await g.locator('#gySheet .gy-row[data-start="liked"]').tap();
       await until(g, () => __lp.playing && document.getElementById('lab4t').textContent === '좋은 날', null, 10000, 'liked music playing');
       assert.deepStrictEqual(y2.starts, [{ key: 'liked' }]);
+      await until(g, () => document.querySelector('#gySheet .gy-yview [data-yv="queue"][aria-selected="true"]'), null, 5000, 'back on 대기열 once it plays');
+      await g.locator('#gySheet .gy-yview [data-yv="find"]').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-v]').length === 2, null, 6000, 'the found songs kept');
+      await g.locator('#gySheet .gy-row[data-v="v:AAAAAAAAAA2"]').tap();
+      await g.waitForTimeout(600);
+      assert.deepStrictEqual(y2.starts[1], { key: 'v:AAAAAAAAAA2' }, 'a found song started by its address');
+      await g.evaluate(() => __gy.kit.closeSheet());
       assert.deepStrictEqual(o2.errors, []);
     });
     await check('its session gone while paused (■, the notification swiped): ▶ resumes it with a play key, the song it had, no 틀기 card', async () => {
@@ -378,7 +498,7 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       await until(g, () => __lp.playing && !__lp.busy && document.getElementById('lab4t').textContent === '좋은 날', null, 10000, 'resumed');
       await g.waitForTimeout(5500);
       assert.deepStrictEqual(y2.sent.slice(sent0), ['play']);
-      assert(await g.evaluate(() => document.querySelector('.gy-ytmenu').hidden), 'no 틀기 card over it');
+      assert(await g.evaluate(() => document.getElementById('gySheet').hidden), 'no list opened over it');
     });
     await o2.ctx.close();
 
@@ -425,19 +545,41 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
     });
     await o6.ctx.close();
 
-    // the unfolded Fold: the pill in the brand row, before the machine pills (they stay at the row's end)
-    const o5 = await open(browser, html, fakeYtm(), { viewport: { width: 780, height: 820 } });
-    await check('the unfolded Fold (780×820): 레코드 · 유튜브 뮤직 in the brand row just before the tabs, the tabs still at its end', async () => {
+    // the unfolded Fold: one row at the brand row's end (the source, then the machine); 유튜브 뮤직 chosen with nothing playing opens 보관함
+    const y5 = fakeYtm(); y5.session = false;
+    const o5 = await open(browser, html, y5, { viewport: { width: 780, height: 820 } });
+    await check('the unfolded Fold (780×820): one row at the brand row\'s end, 레코드 · 유튜브 뮤직 then 턴테이블 · 카세트 · 앰프 (no 곡목록); 유튜브 뮤직 chosen with nothing playing opens the list on 보관함', async () => {
       const g = o5.frame;
-      await until(g, () => document.querySelector('.gy-src') && document.documentElement.classList.contains('gy-tabbed'), null, 10000, 'the pill on a wide screen');
+      await until(g, () => document.querySelector('.gy-src') && document.documentElement.classList.contains('gy-tabbed') && document.documentElement.classList.contains('gy-hassrc'), null, 10000, 'the row on a wide screen');
       await g.waitForTimeout(300);
       const r = await g.evaluate(() => { const b = document.querySelector('.brand').getBoundingClientRect(), s = document.querySelector('.gy-src').getBoundingClientRect(), t = document.querySelector('.gy-tabs').getBoundingClientRect();
-        return { inRow: s.top >= b.top - 1 && s.bottom <= b.bottom + 1, before: s.right <= t.left, tabsEnd: Math.round(b.right - t.right), h: Math.round(s.height), parent: document.querySelector('.gy-src').parentNode.className }; });
-      assert(r.inRow, 'in the brand row: ' + JSON.stringify(r));
-      assert(r.before, 'before the tabs: ' + JSON.stringify(r));
-      assert(r.tabsEnd <= 1, 'the tabs at the row\'s end: ' + JSON.stringify(r));
+        return { inRow: s.top >= b.top - 1 && s.bottom <= b.bottom + 1, before: s.right <= t.left, tabsEnd: Math.round(b.right - t.right), h: Math.round(s.height), sameLine: Math.abs(s.top + s.height / 2 - (t.top + t.height / 2)) < 2,
+          tabs: [...document.querySelectorAll('.gy-tabs button')].filter(x => getComputedStyle(x).display !== 'none').map(x => x.textContent) }; });
+      assert(r.inRow && r.before && r.sameLine, 'in the brand row, the source before the machine: ' + JSON.stringify(r));
+      assert(r.tabsEnd <= 1, 'at the row\'s end: ' + JSON.stringify(r));
       assert(r.h <= 34, 'small: ' + r.h);
-      if (SHOTS) await o5.page.screenshot({ path: path.join(SHOTS, 'ytm_fold.png') });
+      assert.deepStrictEqual(r.tabs, ['턴테이블', '카세트', '앰프'], 'the machine and the amplifier (its own view here); the list is the bar\'s ≡');
+      if (SHOTS) await o5.page.screenshot({ path: path.join(SHOTS, 'menu_top_fold.png'), clip: { x: 0, y: 0, width: 780, height: 140 } });
+      await g.locator('.gy-src [data-src="ytm"]').tap();
+      await until(g, () => !document.getElementById('gySheet').hidden && document.querySelector('#gySheet .gy-yview [data-yv="library"][aria-selected="true"]')
+        && document.querySelectorAll('#gySheet .gy-row[data-start]').length === 3, null, 12000, 'the list on 보관함');
+      const fx = await g.evaluate(() => { const c = document.querySelector('.gy-fx'), r2 = c.getBoundingClientRect(), b = document.querySelector('.brand').getBoundingClientRect(); return { hidden: c.hidden, inRow: r2.top >= b.top - 1 && r2.bottom <= b.bottom + 1 }; });
+      assert(!fx.hidden && fx.inRow, '효과 in the same row: ' + JSON.stringify(fx));
+      if (SHOTS) await o5.page.screenshot({ path: path.join(SHOTS, 'menu_library_fold.png') });
+      await g.evaluate(() => __gy.kit.closeSheet());
+      Object.assign(y5, { session: true }); y5.set({ playing: true, at: 2 });
+      await until(g, () => __lp.playing && !__lp.busy, null, 10000, 'playing');
+      await g.locator('#gyBar .gy-list').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-q]').length === 4 && document.querySelector('#gySheet .gy-row[data-q="13"]').getAttribute('aria-current') === 'true', null, 6000, 'the queue, the playing row marked');
+      if (SHOTS) await o5.page.screenshot({ path: path.join(SHOTS, 'menu_queue_fold.png') });
+      await g.locator('#gySheet .gy-yview [data-yv="find"]').tap();
+      await g.locator('#gySheet .gy-ysearch input').fill('아이유 밤편지');
+      await g.locator('#gySheet .gy-ysearch button').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-v]').length === 2, null, 6000, 'found');
+      if (SHOTS) await o5.page.screenshot({ path: path.join(SHOTS, 'menu_find_fold.png') });
+      const sz = await g.evaluate(() => { const sh = document.getElementById('gySheet').getBoundingClientRect(); return { w: Math.round(sh.width), sw: document.scrollingElement.scrollWidth, iw: innerWidth }; });
+      assert(sz.w <= 440 && sz.sw <= sz.iw, 'the sheet as it was, no sideways scroll: ' + JSON.stringify(sz));
+      await g.evaluate(() => __gy.kit.closeSheet());
       assert.deepStrictEqual(o5.errors, []);
     });
     await o5.ctx.close();
