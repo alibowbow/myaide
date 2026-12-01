@@ -28,7 +28,7 @@ import static dev.jun.gyeot.Ui.*;
 
 /**
  * 에이전트 바로가기's screens. A preset's result, see-through over whatever shows (its notification, its line and passing word on
- * the home screen, its satellite, the voice pill): the answer with its links, its sources as small rows that open the page, a
+ * the home screen, its satellite, the voice pill): the answer with its links (no list of sources under it), a
  * note when a search was left out, or what failed and when with its connection one tap away, and 다시 찾기. While its run goes
  * on (준, 2026-11-30: "에이전트 눌러도 검색중이라고만 뜨고 뉴스는 안 떠") the same sheet follows it: what the AI does now with
  * the query it searched, its searches so far, the time, and the answer as it is written (the last result under it until the
@@ -207,23 +207,8 @@ public final class AgentActivity extends Activity {
         if (ok) {
             TextView answer = RichAnswer.prose(ui, run.optString("text"), host(a));
             sheet.body.addView(answer, new LinearLayout.LayoutParams(-1, -2));
-            JSONArray sources = run.optJSONArray("sources");
-            if (sources != null && sources.length() > 0) {
-                TextView head = ui.text("출처 " + sources.length(), FOOTNOTE, 650, MUTED); head.setPadding(ui.dp(4), ui.dp(16), 0, ui.dp(6)); head.setAccessibilityHeading(true);
-                sheet.body.addView(head);
-                LinearLayout group = ui.group();
-                for (int i = 0; i < sources.length(); i++) {
-                    JSONObject s = sources.optJSONObject(i); if (s == null) continue;
-                    String url = s.optString("uri", s.optString("url")); if (!url.startsWith("https://") && !url.startsWith("http://")) continue;
-                    String site = MainSearch.host(url), title = s.optString("title", url).strip();
-                    LinearLayout row = ui.listRow(0, 0, title.isEmpty() || title.equals(url) ? site : title, site, null, () -> open(a, url));
-                    row.setMinimumHeight(ui.dp(44)); row.setPadding(ui.dp(14), ui.dp(7), ui.dp(12), ui.dp(7));
-                    TextView t = ((Ui.ListRow) row).parts.title(); t.setTextSize(SUBHEAD); t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    row.setContentDescription(title + ", " + site + ", 열기");
-                    ui.addRow(group, row, false);
-                }
-                sheet.body.addView(group, new LinearLayout.LayoutParams(-1, -2));
-            }
+            // No list of every page searched under the answer (준, 2026-11-30: "하단에 이 출처표시 없애자"): each item already
+            // links its own source in the text; the full list stays in the kept result (copy, the notification).
             String note = run.optString("note");
             if (!note.isBlank()) { TextView n = ui.footer(note); n.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), 0); sheet.body.addView(n); }
         } else if (failed) {

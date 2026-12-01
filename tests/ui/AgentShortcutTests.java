@@ -220,7 +220,7 @@ public class AgentShortcutTests {
         assertEquals(AgentActivity.class.getName(), tap.getComponent().getClassName());
         assertEquals(AgentPresets.STOCKS, tap.getStringExtra(AgentActivity.PRESET));
         assertTrue("said once, by the notification", BuddyJobs.untold(System.currentTimeMillis()).isEmpty());
-        // The result: the answer with its links, the two sources as small rows that open their pages.
+        // The result: the answer with its links, and no list of sources under it.
         AgentActivity a = Robolectric.buildActivity(AgentActivity.class, tap).setup().get();
         await(() -> a.sheet != null);
         View panel = sheetView(a.sheet);
@@ -230,15 +230,15 @@ public class AgentShortcutTests {
         TextView answer = (TextView) findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("코스피가 외국인 매수로"));
         assertNotNull(answer);
         assertTrue("its links are links", ((android.text.Spanned) answer.getText()).getSpans(0, answer.length(), android.text.style.ClickableSpan.class).length >= 2);
-        assertNotNull(exact(panel, "출처 2"));
-        View source = exact(panel, "연합뉴스 · 코스피 외국인 매수에 상승");
-        assertNotNull(source);
-        View row = (View) source.getParent().getParent();
-        assertTrue("a small row: " + row.getHeight() / d, row.getHeight() <= 56 * d);
+        // No list of sources under the answer (준: "하단에 이 출처표시 없애자"): the links are in the text.
+        assertNull(starts(panel, "출처"));
+        assertNull(exact(panel, "연합뉴스 · 코스피 외국인 매수에 상승"));
         assertTrue("narrower than a tablet's wall: " + panel.getWidth() / d, panel.getWidth() <= 480 * d);
         assertNotNull(exact(panel, "다시 찾기"));
         save(panel, "agent_result");
-        row.performClick();
+        // A source opens from its link in the answer.
+        android.text.style.ClickableSpan[] links = ((android.text.Spanned) answer.getText()).getSpans(0, answer.length(), android.text.style.ClickableSpan.class);
+        links[0].onClick(answer);
         Intent page = shadowOf(app).getNextStartedActivity();
         assertEquals(Intent.ACTION_VIEW, page.getAction());
         assertEquals("https://www.yna.co.kr/view/1", page.getDataString());
@@ -479,7 +479,7 @@ public class AgentShortcutTests {
             feed.event(Jsons.obj("type", "response.content_part.done", "output_index", 3, "content_index", 0, "part", Jsons.obj("type", "output_text", "text", ANSWER, "annotations", notes)));
             feed.event(Jsons.obj("type", "response.completed", "response", Jsons.obj("output", new JSONArray(), "usage", Jsons.obj("input_tokens", 10, "output_tokens", 20, "total_tokens", 30))));
             await(() -> job.state() == BuddyJobs.State.DONE);
-            await(() -> exact(sheetView(a.sheet), "출처 2") != null);
+            await(() -> exact(sheetView(a.sheet), "다시 찾기") != null);
             panel = sheetView(a.sheet);
             assertNotNull(exact(panel, "다시 찾기"));
             assertNull(exact(panel, "중지"));
@@ -638,7 +638,7 @@ public class AgentShortcutTests {
         JSONObject run = AgentRunner.result(app, AgentPresets.STOCKS);
         assertNotNull("what it found is kept", run);
         assertEquals(ANSWER, run.getString("text"));
-        await(() -> exact(sheetView(a.sheet), "출처 2") != null);
+        await(() -> exact(sheetView(a.sheet), "다시 찾기") != null);
         View panel = sheetView(a.sheet);
         assertNotNull(exact(panel, "증시 뉴스"));
         assertNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().startsWith("아직 찾은")));
@@ -665,7 +665,7 @@ public class AgentShortcutTests {
         assertFalse(HomeActivity.visible);
         feed.send(stream(ANSWER));
         assertTrue(done.await(10, TimeUnit.SECONDS));
-        await(() -> exact(sheetView(a.sheet), "출처 2") != null);
+        await(() -> exact(sheetView(a.sheet), "다시 찾기") != null);
         NotificationManager nm = app.getSystemService(NotificationManager.class);
         assertTrue("no notification for what is on screen", shadowOf(nm).getAllNotifications().stream()
             .noneMatch(x -> String.valueOf(x.extras.getCharSequence(Notification.EXTRA_TITLE)).startsWith("증시 뉴스 · ")));
@@ -697,7 +697,7 @@ public class AgentShortcutTests {
             assertTrue(done.await(10, TimeUnit.SECONDS));
         }
         AgentActivity shown = a;
-        await(() -> shown.sheet != null && exact(sheetView(shown.sheet), "출처 2") != null);
+        await(() -> shown.sheet != null && exact(sheetView(shown.sheet), "다시 찾기") != null);
         View panel = sheetView(shown.sheet);
         assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("코스피가 외국인 매수로")));
         assertNull("not the result before", findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("어제 나온 소식")));
