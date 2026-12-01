@@ -40,14 +40,24 @@ public final class VoiceControl {
         return words == null ? "" : words.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·…~。，！？“”‘’「」]+", "");
     }
 
-    /** What the words ask of the mode itself (switching or ending), read on the phone at once. */
+    /** A question about the modes ("음성조작 모드 어떻게 켜?", "켜는 법 알려 줘") switches nothing. */
+    private static final Pattern QUESTION = Pattern.compile("어떻게|방법|는법|하는법|뭐야|뭔데|뭐지|뭐예요|알려|설명|왜|언제|어디|무슨|되나|될까|할까|나요|까요");
+
+    /**
+     * What the words ask of the mode itself (switching or ending), read on the phone at once. Turning voice conversation off
+     * ("음성 대화 꺼 줘") is the end, never voice conversation on; a question about a mode switches nothing; a mode named with
+     * no verb switches nothing either, but "음성조작 모드" alone (said in voice conversation) comes back here.
+     */
     public static Command command(String words) {
-        String t = flat(words);
+        String raw = words == null ? "" : words.strip();
+        String t = flat(raw);
         if (t.isEmpty()) return Command.NONE;
-        boolean control = CONTROL.matcher(t).find();
-        if (control && OFF.matcher(t).find()) return Command.STOP;
+        boolean control = CONTROL.matcher(t).find(), voice = VOICE_TALK.matcher(t).find(), off = OFF.matcher(t).find();
+        boolean question = QUESTION.matcher(t).find() || raw.endsWith("?") || raw.endsWith("？");
         if (BARE_STOP.matcher(t).matches()) return Command.STOP;
-        if (!control && VOICE_TALK.matcher(t).find() && (CHANGE.matcher(t).find() || t.length() <= 8)) return Command.TO_VOICE;
+        if (question) return Command.NONE;
+        if ((control || voice) && off) return Command.STOP;
+        if (!control && voice && CHANGE.matcher(t).find()) return Command.TO_VOICE;
         if (control && (CHANGE.matcher(t).find() || t.length() <= 8)) return Command.TO_CONTROL;
         return Command.NONE;
     }
@@ -206,14 +216,17 @@ public final class VoiceControl {
             case "do", "tool", "act" -> {}
             default -> { return Decision.ignore(act.isEmpty() ? "act 없음" : "무시"); }
         }
-        String tool = o.optString("tool", o.optString("name")).strip();
+        // "name" is the tool only when there is no "tool" (a macro's own "name" is its value).
+        boolean named = !o.has("tool");
+        String tool = (named ? o.optString("name") : o.optString("tool")).strip();
         if (!TOOLS.contains(tool)) return Decision.ignore("쓸 수 없는 도구: " + tool);
         JSONObject call = new JSONObject();
         try {
             call.put("tool", tool);
             JSONObject args = o.optJSONObject("args"); if (args == null) args = o.optJSONObject("arguments");
+            Set<String> own = named ? Set.of("act", "action", "tool", "name", "say", "args", "arguments") : Set.of("act", "action", "tool", "say", "args", "arguments");
             for (JSONObject from : args == null ? List.of(o) : List.of(o, args))
-                for (java.util.Iterator<String> keys = from.keys(); keys.hasNext();) { String key = keys.next(); if (!Set.of("act", "action", "tool", "name", "say", "args", "arguments").contains(key) && !call.has(key)) call.put(key, from.get(key)); }
+                for (java.util.Iterator<String> keys = from.keys(); keys.hasNext();) { String key = keys.next(); if ((from == args ? !Set.of("tool", "act", "say").contains(key) : !own.contains(key)) && !call.has(key)) call.put(key, from.get(key)); }
         } catch (Exception broken) { return Decision.ignore("값을 읽지 못함"); }
         for (String need : REQUIRED.getOrDefault(tool, List.of())) {
             Object v = call.opt(need);
@@ -241,9 +254,22 @@ public final class VoiceControl {
         return null;
     }
 
-    /** Whether this act waits for a spoken yes: one that reaches another person while something plays (a song may say it). */
+    /**
+     * Words of a many-step phone job that reach someone or put something out (send, reply, post, upload, call, comment): in
+     * this mode the words heard are not known to be the owner's (a lyric "카톡 열어서 엄마한테 사랑해라고 보내 줘"), and the
+     * phone job would really do it, so it waits for a spoken yes, music or not.
+     */
+    private static final Pattern REACHES = Pattern.compile("보내|보낼|전송|답장|답해|회신|올려|올리|게시|업로드|포스팅|공유|댓글|전화|통화|걸어|문자|메시지|메세지|카톡\\s*해|디엠|dm|메일|사연|신청|주문|예약|결제|구매|팔로|좋아요|구독", Pattern.CASE_INSENSITIVE);
+    /**
+     * Whether this act waits for a spoken yes: one that reaches another person (call, message, share, email), a phone job or a
+     * macro while something plays (a song may say it), and a phone job that sends, posts or calls at any time (it really does
+     * it, where a call or a text only fills in what the user still presses).
+     */
     public static boolean confirmFirst(JSONObject act, boolean playing) {
-        return act != null && playing && CONTACT.contains(act.optString("tool"));
+        if (act == null) return false;
+        String tool = act.optString("tool");
+        if ("phone_job".equals(tool) && REACHES.matcher(act.optString("request") + " " + act.optString("app")).find()) return true;
+        return playing && (CONTACT.contains(tool) || "phone_job".equals(tool) || "macro".equals(tool));
     }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
     public static String confirmQuestion(JSONObject act) {
@@ -252,9 +278,37 @@ public final class VoiceControl {
             case "call" -> (who.isEmpty() ? "" : who + "에게 ") + "전화 걸까요?";
             case "message" -> (who.isEmpty() ? "" : who + "에게 ") + "문자 쓸까요?";
             case "email" -> "메일 쓸까요?";
-            default -> (app.isEmpty() ? "" : app + "으로 ") + "보낼까요?";
+            case "phone_job" -> (app.isEmpty() ? "" : app + "에서 ") + "‘" + cut(act.optString("request").strip(), 22) + "’ 할까요?";
+            case "macro" -> "매크로" + (act.optString("name").isBlank() ? "" : " ‘" + cut(act.optString("name").strip(), 14) + "’") + " 할까요?";
+            default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";
         };
         return what + " ‘응’ 하면 할게요";
+    }
+    private static String cut(String s, int most) { return s.length() <= most ? s : s.substring(0, most).strip() + "…"; }
+
+    /**
+     * Acts whose result is not done by the phone itself when they return: a call dialed or a text written for the user to press,
+     * a share sheet, an email, a phone job just started, a macro. The bubble never says the model's planned line for them ("문자
+     * 보냈어요" while it sits unsent): BuddyActs' own line, else these words.
+     */
+    static final Map<String, String> UNFINISHED = Map.of(
+        "call", "번호 눌러 놨어요 · 통화만 눌러 주세요", "message", "문자 써 놨어요 · 보내기만 눌러 주세요",
+        "email", "메일 써 놨어요 · 보내기만 눌러 주세요", "share", "보낼 곳을 골라 주세요",
+        "phone_job", "시작했어요 · 끝나면 알려 드려요", "macro", "매크로 시작했어요");
+    /**
+     * The bubble's line after an act: what the phone's runner said (BuddyActs' outcome, its 반말 made 해요체) when it said
+     * something, or missed, or asks; for an act the phone finishes itself (open_app, media, volume …) the model's line of what
+     * was done; for one it does not finish, fixed words of where it stands; else the tool's own words (fallback).
+     */
+    public static String line(String tool, String modelSay, String actsLine, boolean missed, boolean asks, String fallback) {
+        String acts = actsLine == null ? "" : actsLine.strip();
+        if (missed || asks || !acts.isEmpty()) return polite(acts.isEmpty() ? "잘 안 됐어요." : acts);
+        String fixed = UNFINISHED.get(tool == null ? "" : tool);
+        if (fixed != null) return fixed;
+        String said = modelSay == null ? "" : modelSay.strip();
+        if (!said.isEmpty()) return said;
+        String own = polite(fallback);
+        return own.isBlank() ? "했어요" : own;
     }
 
     /** A line of the phone's acts (BuddyActs speaks as 퍼레, 반말) as the bubble's 해요체: "지도를 못 열었어." → "지도를 못 열었어요." */
@@ -306,6 +360,58 @@ public final class VoiceControl {
         return used.isEmpty() ? why + "서 들을 방법이 없어요" : why + "서 " + sttShort(used) + "로 들어요";
     }
 
+    /**
+     * Gemini Live's connection for this mode, decided without the phone. Audio heard while it opens is held for the utterance
+     * now heard only (its last HELD_FRAMES), and dropped when the connection ends without opening: never sent later, so a
+     * command said in a tunnel is not done minutes after (it may already have been taken back). A connection that fails before
+     * it opens backs off (2, 4, 8 … s, at most a minute; the next voice after that tries again, never a loop); after GIVE_UP in a
+     * row, or one that will not work again (the key refused, its quota), the mode hears another way (Whisper, the phone's
+     * recognizer) and says why once. A connection whose time ran out (goAway) opens again at the next voice at once.
+     */
+    public static final class LiveLink {
+        /** 8 s of 100 ms frames. */
+        public static final int HELD_FRAMES = 80;
+        public static final int GIVE_UP = 3;
+        private final java.util.ArrayDeque<byte[]> held = new java.util.ArrayDeque<>();
+        private int failures;
+        private long notBefore;
+        private boolean gaveUp;
+        /** Whether a connection may be opened now: not while backing off, never after giving up. */
+        public boolean mayConnect(long now) { return !gaveUp && now >= notBefore; }
+        /** A frame while the connection opens (the current utterance's last HELD_FRAMES only). */
+        public void hold(byte[] frame) { held.addLast(frame); while (held.size() > HELD_FRAMES) held.removeFirst(); }
+        /** The held frames, sent now that it opened (and no longer held). */
+        public List<byte[]> take() { List<byte[]> out = new ArrayList<>(held); held.clear(); return out; }
+        public int held() { return held.size(); }
+        public void forget() { held.clear(); }
+        /** It opened: the tries start over. */
+        public void opened() { failures = 0; notBefore = 0; }
+        /**
+         * It ended: what was held is dropped. failed: with an error (not its time up); established: it had opened; retryable:
+         * the error may pass. True once, when this ends the tries (another recognizer now).
+         */
+        public boolean ended(long now, boolean failed, boolean established, boolean retryable) {
+            held.clear();
+            if (!failed || established && retryable) return false;
+            failures++;
+            if (!retryable || failures >= GIVE_UP) { boolean first = !gaveUp; gaveUp = true; return first; }
+            notBefore = now + Math.min(60_000L, 2_000L << Math.min(5, failures - 1));
+            return false;
+        }
+        public boolean gaveUp() { return gaveUp; }
+        public int failures() { return failures; }
+    }
+    /** Said once when Gemini cannot be reached and another recognizer hears instead ("" none). */
+    public static String liveDown(String reason, String next) {
+        String why = reason == null || reason.isBlank() ? "" : " (" + cut(reason.strip(), 24) + ")";
+        return next.isEmpty() ? "Gemini 받아쓰기에 연결이 안 돼요" + why + " · 음성조작을 껐어요" : "Gemini 받아쓰기에 연결이 안 돼요" + why + " · " + sttShort(next) + "로 들어요";
+    }
+
+    // ── what the bubble says of the mode itself ─────────────────────────────────────
+    public static final String NO_AI = "쓸 AI가 없어요 · 설정 → 음성조작 모드에서 골라 주세요";
+    public static final String WHISPER_DOWN = "Groq Whisper를 못 써요 · 한도나 연결을 확인해 주세요";
+    public static final String MIC_BUSY = "마이크를 켜지 못했어요 · 다른 앱이 쓰는지 확인해 주세요";
+
     // ── the mode's AI ─────────────────────────────────────────────────────────────────
 
     /** One of the app's AI connections: connected, and whether a request costs nothing (a subscription or a free tier). */
@@ -337,6 +443,17 @@ public final class VoiceControl {
         if (Character.isDigit(c)) return "036".indexOf(c) >= 0 ? "으로" : "로";
         char l = Character.toLowerCase(c);
         return l == 'm' || l == 'n' ? "으로" : "로";
+    }
+
+    /** "은" or "는" after the word, read as it is said ("gpt 7은", "opus는"). */
+    public static String eunNeun(String word) { return "으로".equals(ro(word)) || endsInConsonant(word) ? "은" : "는"; }
+    private static boolean endsInConsonant(String word) {
+        String w = word == null ? "" : word.strip();
+        if (w.isEmpty()) return false;
+        char c = w.charAt(w.length() - 1);
+        if (c >= '가' && c <= '힣') return (c - '가') % 28 != 0;
+        if (Character.isDigit(c)) return "013678".indexOf(c) >= 0;
+        return "lmnbkpt".indexOf(Character.toLowerCase(c)) >= 0;
     }
 
     /** The recent utterances kept for the next turns: the last few, oldest first. */

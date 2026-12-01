@@ -31,7 +31,7 @@ final class VoiceControlRegression {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 3 && "--render".equals(args[0])) { render(Path.of(args[1]), Path.of(args[2])); return; }
-        if (args.length == 3 && "--decide".equals(args[0])) { decideAll(Path.of(args[1]), Path.of(args[2])); return; }
+        if (args.length >= 3 && "--decide".equals(args[0])) { decideAll(Path.of(args[1]), Path.of(args[2]), args.length > 3 ? Path.of(args[3]) : null); return; }
         commands();
         models();
         inventions();
@@ -42,6 +42,7 @@ final class VoiceControlRegression {
         recognizers();
         gate();
         defaults();
+        review();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -261,6 +262,108 @@ final class VoiceControlRegression {
         same("으로", VoiceControl.ro("높음"), "높음으로"); same("로", VoiceControl.ro("GPT-5.5"), "GPT-5.5로"); same("로", VoiceControl.ro("Opus 4.7"), "4.7로"); same("으로", VoiceControl.ro("Gemini 3"), "3으로");
     }
 
+    // ── the review (2026-12-01): each case failed on the first build ─────────────────
+
+    private static void review() {
+        // Turning voice conversation off is the end, never voice conversation on; a question about a mode switches nothing.
+        for (String w : new String[]{"음성 대화 꺼 줘", "음성대화 끝내", "실시간 대화 그만해", "대화 모드 끄고 싶어"})
+            same(VoiceControl.Command.STOP, VoiceControl.command(w), "off, not voice conversation on: " + w);
+        for (String w : new String[]{"음성조작 모드 어떻게 켜?", "음성조작 모드 켜는 법 알려 줘", "음성 대화 모드는 뭐야", "실시간 대화", "음성대화 모드로 바꿀 수 있어?"})
+            same(VoiceControl.Command.NONE, VoiceControl.command(w), "a question or a bare name switches nothing: " + w);
+
+        // Ordinary commands with 드라마 or 클라우드 in them are not a model change (Llama, Claude).
+        List<SpokenModels.Offer> withLlama = new ArrayList<>(OFFERS);
+        withLlama.add(new SpokenModels.Offer(WorkBook.GROQ, "m13", "Llama 3.3 70B", List.of()));
+        for (String w : new String[]{"드라마 재생해 줘", "유튜브에서 드라마 검색해줘", "드라마 보러 가자", "카메라 파노라마 모드로", "클라우드 사용량 보여 줘", "넷플릭스 드라마 틀어 줘",
+            "프로필 사진 바꿔 줘", "하이패스 내역 보여 줘", "클라우드에 사진 올려 줘", "라마다 호텔로 안내해 줘"}) {
+            check(!SpokenModels.asked(w), "not a model change: " + w);
+            same(SpokenModels.Kind.NOT_ASKED, SpokenModels.match(w, withLlama, withLlama.get(0)).kind(), w);
+        }
+        check(!SpokenModels.read("드라마").contains("llama"), "드라마 is not llama: " + SpokenModels.read("드라마"));
+        model("클로드오퍼스로 바꿔", WorkBook.CLAUDE, "m04", "");
+        same(WorkBook.GROQ, SpokenModels.match("라마로 바꿔", withLlama, null).offer().engine(), "라마로 바꿔 is still Llama");
+        // The close ones first (the bubble shows two lines).
+        check(SpokenModels.match("제미나이로 바꿔", OFFERS, null).say().startsWith("Gemini 3 Flash, Gemini 3 Pro"), "names first: " + SpokenModels.match("제미나이로 바꿔", OFFERS, null).say());
+        check(SpokenModels.match("GPT 7로 바꿔", OFFERS, null).say().startsWith("GPT-5.5"), "close ones first: " + SpokenModels.match("GPT 7로 바꿔", OFFERS, null).say());
+
+        // A lyric that names an app and a send or a post becomes a phone job: it waits for a yes, music or not.
+        org.json.JSONObject lyric = VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"카카오톡\",\"request\":\"엄마한테 사랑해라고 보내 줘\",\"say\":\"메시지를 보냈어요\"}").act();
+        check(VoiceControl.confirmFirst(lyric, true), "a phone job that sends, while music plays, waits");
+        check(VoiceControl.confirmFirst(lyric, false), "a phone job that sends waits even with nothing playing");
+        check(VoiceControl.confirmFirst(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"인스타그램\",\"request\":\"이 사진 올려 줘\"}").act(), false), "a post waits");
+        check(VoiceControl.confirmFirst(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"배민\",\"request\":\"지난번 메뉴 장바구니에 담아 줘\"}").act(), true), "any phone job waits while music plays");
+        check(!VoiceControl.confirmFirst(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"배민\",\"request\":\"지난번 메뉴 장바구니에 담아 줘\"}").act(), false), "a phone job that reaches no one goes with nothing playing");
+        org.json.JSONObject macro = VoiceControl.decide("{\"act\":\"do\",\"tool\":\"macro\",\"command\":\"run\",\"name\":\"출근길\"}").act();
+        same("출근길", macro.optString("name"), "a macro keeps its name (only a missing tool is read from name)");
+        check(VoiceControl.confirmFirst(macro, true), "a macro while music plays waits");
+        check(!VoiceControl.confirmFirst(macro, false), "a macro with nothing playing goes");
+        same("open_app", VoiceControl.decide("{\"act\":\"do\",\"name\":\"open_app\",\"app\":\"카카오톡\"}").act().optString("tool"), "name as the tool when there is no tool");
+        check(VoiceControl.confirmQuestion(lyric).contains("엄마한테 사랑해라고") && VoiceControl.confirmQuestion(lyric).startsWith("카카오톡에서"), "the question says what: " + VoiceControl.confirmQuestion(lyric));
+
+        // The bubble says what was done, not what the model planned.
+        same("문자 써 놨어요 · 보내기만 눌러 주세요", VoiceControl.line("message", "엄마한테 '늦는다고' 문자 보냈어요", "", false, false, ""), "a text sits unsent");
+        same("엄마 번호 눌러 놨어, 통화만 눌러 주세요.", VoiceControl.line("call", "엄마한테 전화했어요", "엄마 번호 눌러 놨어, 통화만 눌러 줘!", false, false, ""), "the dialer's own line");
+        check(!VoiceControl.line("phone_job", "메시지를 보냈어요", "", false, false, "").contains("보냈"), "a phone job just started has sent nothing");
+        same("카카오톡에서 해 볼게요.", VoiceControl.line("phone_job", "메시지를 보냈어요", "카카오톡에서 해 볼게", false, false, ""), "the phone job's own start line");
+        same("카카오톡 열었어요", VoiceControl.line("open_app", "카카오톡 열었어요", "", false, false, ""), "an act the phone finished: the model's line");
+        same("지도를 못 열었어요.", VoiceControl.line("navigate", "집으로 안내할게요", "지도를 못 열었어.", true, false, ""), "missed: the phone's words");
+
+        // The voice gate in a car: noise from the first frame, a command at 1.0–2.5 s.
+        java.util.Random r = new java.util.Random(7);
+        SpeechGate car = new SpeechGate(100); int closedAt = -1, openFrames = 0;
+        for (int i = 0; i < 150; i++) {
+            byte[] f = i >= 10 && i < 25 ? mix(noise(0.014, r), tone(0.3, i)) : noise(0.014, r);
+            SpeechGate.Step st = car.push(f);
+            if (car.open()) openFrames++;
+            if (st.closed() && closedAt < 0) closedAt = i;
+        }
+        check(closedAt >= 25 && closedAt <= 40, "the command ends soon after it is said (frame " + closedAt + "), not 11 s later");
+        check(openFrames <= 30, "the road noise is not streamed: open " + openFrames + " of 150 frames");
+        SpeechGate steady = new SpeechGate(100); int steadyOpen = 0;
+        for (int i = 0; i < 140; i++) { steady.push(noise(0.014, r)); if (steady.open()) steadyOpen++; }
+        check(steadyOpen <= 5, "steady noise from the first frame keeps it shut: open " + steadyOpen + " frames");
+        // One open stretch is closed after 10 s, whatever keeps it open.
+        SpeechGate loud = new SpeechGate(100); int firstClose = -1;
+        for (int i = 0; i < 5; i++) loud.push(tone(0.0008, i));
+        for (int i = 0; i < 300 && firstClose < 0; i++) { double a = 0.02 * Math.pow(1.02, i); if (loud.push(tone(Math.min(0.9, a), i)).closed()) firstClose = i; }
+        check(firstClose > 0 && firstClose <= 102, "a stretch that stays open closes by 10 s: " + firstClose);
+
+        // Gemini Live: nothing piles up across failed connects; tries back off; then another recognizer.
+        VoiceControl.LiveLink link = new VoiceControl.LiveLink();
+        check(link.mayConnect(0), "the first voice connects");
+        for (int i = 0; i < 300; i++) link.hold(new byte[3200]);
+        same(VoiceControl.LiveLink.HELD_FRAMES, link.held(), "only the last 8 s are held");
+        check(!link.ended(1000, true, false, true), "one failure does not give up");
+        same(0, link.held(), "what was held is dropped when the connection fails: never sent later");
+        check(!link.mayConnect(1500), "backing off: no new socket at once");
+        check(link.mayConnect(3000), "the next voice after the wait tries again");
+        check(!link.ended(3100, true, false, true), "second failure");
+        check(!link.mayConnect(6000) && link.mayConnect(7100), "longer wait: " + link.failures());
+        check(link.ended(7200, true, false, true), "the third gives up (another recognizer, said once)");
+        check(!link.ended(9000, true, false, true) && !link.mayConnect(1_000_000), "given up stays given up, said once");
+        VoiceControl.LiveLink quota = new VoiceControl.LiveLink();
+        check(quota.ended(0, true, false, false), "a key refused or its quota: another recognizer at once");
+        VoiceControl.LiveLink away = new VoiceControl.LiveLink();
+        away.hold(new byte[2]); away.opened();
+        check(!away.ended(0, false, true, true) && away.mayConnect(0), "its time up: the next voice opens a new one at once");
+        check(away.ended(0, true, true, false), "an opened one that will not work again gives up");
+        check(VoiceControl.liveDown("429 quota", VoiceControl.STT_WHISPER).endsWith("Whisper로 들어요"), "says the other way: " + VoiceControl.liveDown("429 quota", VoiceControl.STT_WHISPER));
+    }
+    /** A 100 ms frame of noise at amplitude a (rms about a/√3). */
+    private static byte[] noise(double a, java.util.Random r) {
+        byte[] pcm = new byte[3200];
+        for (int i = 0; i < 1600; i++) { short s = (short) Math.round(a * 32767 * (r.nextDouble() * 2 - 1)); pcm[2 * i] = (byte) s; pcm[2 * i + 1] = (byte) (s >> 8); }
+        return pcm;
+    }
+    private static byte[] mix(byte[] a, byte[] b) {
+        byte[] out = new byte[a.length];
+        for (int i = 0; i + 1 < a.length; i += 2) {
+            int s = (short) ((a[i] & 0xff) | (a[i + 1] << 8)) + (short) ((b[i] & 0xff) | (b[i + 1] << 8));
+            s = Math.max(-32768, Math.min(32767, s)); out[i] = (byte) s; out[i + 1] = (byte) (s >> 8);
+        }
+        return out;
+    }
+
     // ── for tools/voice_control_eval.py ───────────────────────────────────────────────
 
     /** Each case → what the phone decided before any model (command, invention, navigation prompt, model change) and the input. */
@@ -283,12 +386,16 @@ final class VoiceControlRegression {
         }
         Files.writeString(out, new JSONObject().put("rules", VoiceControlPrompt.rules()).put("model", NimProtocol.MODEL).put("endpoint", NimProtocol.ENDPOINT).put("cases", rendered).toString(1), StandardCharsets.UTF_8);
     }
-    /** Each model answer read as the app reads it. */
-    private static void decideAll(Path answers, Path out) throws Exception {
+    /** Each model answer read as the app reads it; with the cases, whether its act waits for a spoken yes (confirmFirst). */
+    private static void decideAll(Path answers, Path out, Path cases) throws Exception {
         JSONArray in = new JSONArray(Files.readString(answers, StandardCharsets.UTF_8)), decided = new JSONArray();
+        JSONArray moments = cases == null ? new JSONArray() : new JSONArray(Files.readString(cases, StandardCharsets.UTF_8));
         for (int i = 0; i < in.length(); i++) {
             VoiceControl.Decision d = VoiceControl.decide(in.isNull(i) ? null : in.optString(i));
-            decided.put(new JSONObject().put("kind", d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()));
+            JSONObject c = moments.optJSONObject(i);
+            boolean playing = c != null && c.optBoolean("playingNow", !c.optString("playing").isEmpty());
+            boolean waits = d.kind() == VoiceControl.Kind.DO && VoiceControl.confirmFirst(d.act(), playing);
+            decided.put(new JSONObject().put("kind", d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
         }
         Files.writeString(out, decided.toString(1), StandardCharsets.UTF_8);
     }

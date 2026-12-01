@@ -133,18 +133,30 @@ public class VoiceControlTests {
         int top = Math.max(0, spot[1] - Math.round(140 * d));
         Rect handle = new Rect(screenW - spot[2], spot[1], screenW, spot[1] + spot[3]);
         View h = edge.handle(); h.measure(View.MeasureSpec.makeMeasureSpec(spot[2], View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(spot[3], View.MeasureSpec.EXACTLY)); h.layout(0, 0, spot[2], spot[3]);
-        String[][] states = {{"", ""}, {"hearing", "카톡 열어"}, {"유튜브 뮤직 열었어요", "Qwen3 32B"}, {"GPT-5.5 · 높음으로 바꿨어요", ""},
-            {"엄마에게 전화 걸까요? ‘응’ 하면 할게요", "Qwen3 32B"}, {"카카오내비 열었는데 화면에 안 떴어요 · 접근성을 확인해 주세요 그리고 아주 긴 말", "GPT OSS 120B"}};
+        // The real lines the mode says, the longest ones included: none is cut off (two lines at most).
+        String[][] states = {{"", ""}, {"hearing", ""}, {"유튜브 뮤직 열었어요", "Qwen3 32B"}, {"GPT-5.5 · 높음으로 바꿨어요", ""},
+            {"엄마에게 전화 걸까요? ‘응’ 하면 할게요", "Qwen3 32B"},
+            {dev.jun.gyeot.core.SpokenModels.match("제미나이로 바꿔", MODELS, null).say(), ""},
+            {dev.jun.gyeot.core.SpokenModels.match("GPT 7로 바꿔", MODELS, null).say(), ""},
+            {VoiceControl.NO_AI, ""}, {VoiceControl.WHISPER_DOWN, ""}, {VoiceControl.MIC_BUSY, ""},
+            {VoiceControl.liveDown("Quota exceeded for this key", VoiceControl.STT_WHISPER), ""},
+            {VoiceControl.confirmQuestion(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"카카오톡\",\"request\":\"엄마한테 오늘 저녁 늦는다고 보내 줘\"}").act()), "Qwen3 32B"},
+            {"카카오내비 열었는데 화면에 안 떴어요 · 접근성을 확인해 주세요", "GPT OSS 120B"}};
         int row = 0;
         for (String[] state : states) {
-            if (state[0].isEmpty()) b.rest(); else if (state[0].equals("hearing")) b.hearing(state[1]); else b.say(state[0], state[1]);
+            if (state[0].isEmpty()) b.rest(); else if (state[0].equals("hearing")) { b.rest(); b.hearing(); } else b.say(state[0], state[1]);
             View pill = b.view();
             pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); pill.layout(0, 0, pill.getMeasuredWidth(), pill.getMeasuredHeight());
             int w = pill.getMeasuredWidth(), ht = pill.getMeasuredHeight();
-            assertTrue("compact: " + ht / d + "dp tall for " + state[0], ht <= Math.round(34 * d));
+            assertTrue("compact: " + ht / d + "dp tall for " + state[0], ht <= Math.round(54 * d));
             assertTrue("not a wide card: " + w / d + "dp for " + state[0], w <= Math.round(340 * d));
-            if (!state[0].isEmpty()) {
-                TextView line = b.line(); assertEquals("one line: " + state[0], 1, line.getLayout() == null ? 1 : line.getLayout().getLineCount());
+            TextView line = b.line();
+            if (state[0].equals("hearing")) assertTrue("hearing shows only the dot, never the words heard", line.getVisibility() != View.VISIBLE || line.getText().length() == 0);
+            else if (!state[0].isEmpty()) {
+                android.text.Layout layout = line.getLayout();
+                assertNotNull(layout);
+                assertTrue("two lines at most: " + state[0], layout.getLineCount() <= 2);
+                assertEquals("nothing cut off: " + state[0], 0, layout.getEllipsisCount(layout.getLineCount() - 1));
             }
             // Where Android puts it: from the right edge by x, at y.
             Rect at = new Rect(screenW - p.x - w, p.y, screenW - p.x, p.y + ht);
@@ -157,12 +169,29 @@ public class VoiceControlTests {
             c.save(); c.translate(handle.left, bandTop); h.draw(c); c.restore();
             c.save(); c.translate(at.left, bandTop + (at.top - handle.top)); pill.draw(c); c.restore();
         }
+        // An answer stays its time whatever is heard meanwhile (a sung phrase must not wipe the "응" question).
+        b.say("엄마에게 전화 걸까요? ‘응’ 하면 할게요", "", 12_000);
+        b.hearing(); b.rest(); idle();
+        assertEquals("the question stays while sound comes", "엄마에게 전화 걸까요? ‘응’ 하면 할게요", b.line().getText().toString());
+        assertEquals(View.VISIBLE, b.line().getVisibility());
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(VoiceControlBubble.SHOWN_MS + 500));
+        assertEquals("still there before its time is up (a question waits 12 s)", View.VISIBLE, b.line().getVisibility());
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(12_000));
+        assertFalse("then back to the dot", b.answering());
+        b.hearing();
+        assertTrue("hearing after it: the dot only", b.line().getVisibility() != View.VISIBLE || b.line().getText().length() == 0);
         b.close(); edge.close();
         File dir = new File(System.getProperty("ui.output", "build/ui-verification")); dir.mkdirs();
         File out = new File(dir, name);
         try (FileOutputStream o = new FileOutputStream(out)) { Bitmap.createBitmap(shot, 0, 0, screenW, Math.min(shot.getHeight(), row * Math.round(80 * d) + Math.round(40 * d))).compress(Bitmap.CompressFormat.PNG, 100, o); }
         return out;
     }
+    /** The models the connections offer (as tools/VoiceControlRegression), for the real lines of a model said by voice. */
+    static final List<dev.jun.gyeot.core.SpokenModels.Offer> MODELS = List.of(
+        new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.CHATGPT, "m01", "GPT-5.5", List.of()), new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.CHATGPT, "m02", "GPT-5.5 mini", List.of()),
+        new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.CHATGPT, "m03", "GPT-5.4", List.of()), new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.GEMINI, "m07", "Gemini 3 Flash", List.of()),
+        new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.GEMINI, "m08", "Gemini 3 Pro", List.of()), new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.GEMINI, "m09", "Gemini 3 Flash Lite", List.of()));
+
     @Test public void bubbleOnAPhone() throws Exception { assertTrue(bubble("voice_control_bubble_phone.png").isFile()); }
     @Config(qualifiers = PopupMenuTests.FOLD)
     @Test public void bubbleOnAnUnfoldedFold() throws Exception { assertTrue(bubble("voice_control_bubble_fold.png").isFile()); }
@@ -188,5 +217,34 @@ public class VoiceControlTests {
         Bitmap b = Bitmap.createBitmap(Math.max(1, card.getWidth()), Math.max(1, card.getHeight()), Bitmap.Config.ARGB_8888); new Canvas(b).drawColor(Color.TRANSPARENT); card.draw(new Canvas(b));
         File dir = new File(System.getProperty("ui.output", "build/ui-verification")); dir.mkdirs();
         try (FileOutputStream o = new FileOutputStream(new File(dir, "voice_control_model_menu.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+
+    /** The tile, the taskbar, the wake word and the assist gesture start voice conversation: 음성조작 모드 ends first. */
+    @Test public void voiceFromAnyEntryEndsVoiceControl() {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        // A Gemini key is there (SecretStore.has reads only that one is kept; the value is never read here).
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        assertTrue("voice is usable in this test", VoiceCredentials.assistantUsable(store));
+        store.voiceControlActive = true; store.voiceActive = false;
+        services(app);
+        run(app, new Intent(app, QuickVoiceActivity.class));
+        List<Intent> s = services(app);
+        assertTrue("voice conversation starts: " + s, started(s, AssistantService.class, AssistantService.LIVE));
+        assertTrue("음성조작 모드 ends, so the two never act on the same words: " + s, started(s, VoiceControlService.class, VoiceControlService.STOP));
+        store.voiceControlActive = false;
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+    }
+
+    /** On the lock screen (no bubble) an answer, the "응" question too, is in the mode's notification. */
+    @Test public void answersWithoutTheBubbleGoToTheNotification() {
+        Application app = RuntimeEnvironment.getApplication();
+        VoiceControlService service = Robolectric.buildService(VoiceControlService.class).create().get();
+        service.show("엄마에게 전화 걸까요? ‘응’ 하면 할게요", "", 12_000); idle();
+        android.app.NotificationManager manager = app.getSystemService(android.app.NotificationManager.class);
+        android.app.Notification shown = null;
+        for (android.app.Notification n : shadowOf(manager).getAllNotifications()) if ("voiceControl".equals(n.getChannelId())) shown = n;
+        assertNotNull("the mode's notification", shown);
+        assertEquals("it says the question", "엄마에게 전화 걸까요? ‘응’ 하면 할게요", String.valueOf(shown.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)));
     }
 }

@@ -15,14 +15,19 @@ import android.widget.TextView;
 /**
  * 음성조작 모드's only answer (준: "답은 간결하게 말풍선만으로만"): a small pill beside the edge handle, drawn as EdgeButton draws
  * its menu (the accessibility service's overlay, the same warm dark), never over the handle and never taking a touch. A dot
- * says it hears (terracotta while words come, with them faint beside it); an answer is one short line, the model's name tiny
- * after it, and it fades back to the dot after a few seconds. Ignored speech shows nothing. No sound. Main thread.
+ * says it hears (terracotta while sound comes; the words heard are never shown: lyrics, radio and navigation prompts would
+ * scroll by the handle while driving); an answer is a short line (two at most, so the close model names and how to fix it
+ * are not cut off), the model's name tiny after it, and it stays its full time whatever is heard meanwhile (a question
+ * waiting for "응" stays until its answer is due), then fades back to the dot. Ignored speech shows nothing. No sound.
+ * Main thread.
  */
 final class VoiceControlBubble implements AutoCloseable {
     /** EdgeButton's warm dark menu, its terracotta handle and light text. */
     static final int PANEL = 0xf2262522, TEXT = 0xfff2f0ea, QUIET = 0x99f2f0ea, HEARING = 0xffeb9b7d, IDLE = 0x99c4643f;
     /** How long an answer stays before it fades to the dot. */
     static final long SHOWN_MS = 4500;
+    /** The widest the answer's line gets (two lines of it at most). */
+    static final int MAX_DP = 240;
     private final Context context;
     private final WindowManager manager;
     private final WindowManager.LayoutParams params;
@@ -30,7 +35,9 @@ final class VoiceControlBubble implements AutoCloseable {
     private final View dot;
     private final TextView line, model;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable fade = this::rest;
+    private final Runnable fade = this::quiet;
+    /** An answer is showing (until its time is up, nothing heard replaces it). */
+    private boolean answering;
     private final float density;
     private boolean attached;
 
@@ -44,16 +51,16 @@ final class VoiceControlBubble implements AutoCloseable {
         dot = new View(context); GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(IDLE); dot.setBackground(round);
         pill.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
         line = new TextView(context); line.setTextSize(13); line.setTextColor(TEXT); line.setTypeface(Ui.weight(600));
-        line.setSingleLine(true); line.setEllipsize(TextUtils.TruncateAt.END); line.setMaxWidth(dp(232));
+        line.setSingleLine(false); line.setMaxLines(2); line.setEllipsize(TextUtils.TruncateAt.END); line.setMaxWidth(dp(MAX_DP)); line.setLineSpacing(0, 1.05f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginStart(dp(7)); pill.addView(line, lp);
-        model = new TextView(context); model.setTextSize(10); model.setTextColor(QUIET); model.setSingleLine(true); model.setEllipsize(TextUtils.TruncateAt.END); model.setMaxWidth(dp(72));
+        model = new TextView(context); model.setTextSize(10); model.setTextColor(QUIET); model.setSingleLine(true); model.setEllipsize(TextUtils.TruncateAt.END); model.setMaxWidth(dp(56));
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2); mp.setMarginStart(dp(6)); pill.addView(model, mp);
         pill.setContentDescription("음성조작 모드");
         WindowManager.LayoutParams made = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
         params = made;
-        rest();
+        quiet();
     }
     private int dp(float v) { return Math.round(v * density); }
     View view() { return pill; }
@@ -85,28 +92,38 @@ final class VoiceControlBubble implements AutoCloseable {
     }
     boolean shown() { return attached; }
 
-    /** Hearing: the dot lights, and the words so far go faintly beside it ("" none yet). */
-    void hearing(String words) {
-        main.removeCallbacks(fade);
+    /** Hearing: the dot lights, nothing more (an answer showing stays, its time running). */
+    void hearing() {
         tint(HEARING);
-        String w = words == null ? "" : words.strip();
-        line.setTextColor(QUIET); line.setText(w); line.setVisibility(w.isEmpty() ? View.GONE : View.VISIBLE); model.setVisibility(View.GONE);
+        if (answering) return;
+        main.removeCallbacks(fade);
+        line.setText(""); line.setVisibility(View.GONE); model.setVisibility(View.GONE);
         relayout();
         main.postDelayed(fade, SHOWN_MS);
     }
-    /** An answer: one short line, the model's name tiny after it ("" none), then back to the dot. */
-    void say(String words, String who) {
+    /** An answer: a short line, the model's name tiny after it ("" none), then back to the dot. */
+    void say(String words, String who) { say(words, who, SHOWN_MS); }
+    /** shownMs: how long it stays, whatever is heard meanwhile. */
+    void say(String words, String who, long shownMs) {
         main.removeCallbacks(fade);
+        answering = true;
         tint(HEARING);
         line.setTextColor(TEXT); line.setText(words == null ? "" : words.strip()); line.setVisibility(View.VISIBLE);
         model.setText(who == null ? "" : who); model.setVisibility(who == null || who.isBlank() ? View.GONE : View.VISIBLE);
         pill.setContentDescription(words);
         relayout();
-        main.postDelayed(fade, SHOWN_MS);
+        main.postDelayed(fade, Math.max(SHOWN_MS, shownMs));
     }
-    /** Back to the quiet dot (ignored speech leaves nothing more). */
+    boolean answering() { return answering; }
+    /** Back to the quiet dot (ignored speech leaves nothing more); an answer still within its time stays. */
     void rest() {
+        if (answering) return;
+        quiet();
+    }
+    /** The quiet dot now (an answer's time is up). */
+    private void quiet() {
         main.removeCallbacks(fade);
+        answering = false;
         tint(IDLE); line.setText(""); line.setVisibility(View.GONE); model.setVisibility(View.GONE);
         pill.setContentDescription("음성조작 모드 · 듣는 중");
         relayout();

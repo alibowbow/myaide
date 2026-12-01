@@ -41,13 +41,15 @@ public final class QuickVoiceActivity extends Activity {
         if (!VoiceEntry.quickVoiceAllowed(this)) { close(); return; }
         String mode = getIntent().getStringExtra(MODE); boolean switching = getIntent().getBooleanExtra(SWITCH, false);
         if (CONTROL.equals(mode)) { control(switching); return; }
-        if (VOICE.equals(mode) && switching && store.voiceControlActive) VoiceControlService.stop(this, null);
         // The Gemini key, or on GPT·Grok (음성 비서 엔진) that voice's sign-in or key.
         boolean ready = VoiceCredentials.assistantUsable(store) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         try {
             if (!ready) { startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.START_VOICE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); close(); return; }
             Intent intent = new Intent(this, AssistantService.class);
             if (store.voiceActive) { startService(intent.setAction(AssistantService.END_LIVE)); close(); return; }
+            // The two never hear together (both would act on the same words: two tracks skipped, a call heard twice): any entry
+            // that starts voice conversation (the tile, the taskbar, the wake word, the assist gesture) ends 음성조작 모드 first.
+            if (store.voiceControlActive) VoiceControlService.stop(this, null);
             intent.setAction(AssistantService.LIVE).putExtra("mode", GeminiProtocol.ASSISTANT);
             if (store.serviceActive) startService(intent); else startForegroundService(intent);
         } catch (Exception e) { store.error(Brand.EUL + " 시작하지 못했어요: " + e.getClass().getSimpleName()); close(); return; }

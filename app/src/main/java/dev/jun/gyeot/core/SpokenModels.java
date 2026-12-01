@@ -80,15 +80,36 @@ public final class SpokenModels {
         return "";
     }
 
-    private static final Pattern CHANGE = Pattern.compile("바꿔|바꾸|바꿀|변경|전환|교체|써\\s*줘|쓰자|써|사용|해\\s*줘|해줘|하자|해$|로\\s*$|으로\\s*$|로요|으로요|가자|골라");
+    /**
+     * A change asked for: a change verb, or a model said "…로" (with 해·하자·가자 after it, or alone). Not any "해 줘", "사용"
+     * or "가자": "드라마 재생해 줘", "클라우드 사용량 보여 줘", "드라마 보러 가자" ask the phone, not for a model.
+     */
+    private static final Pattern CHANGE = Pattern.compile("바꿔|바꾸|바꿀|변경|전환|교체|써\\s*(?:줘|봐|요)|써$|쓰자|쓸게|사용\\s*(?:해|하자|할게|하기)|골라"
+        + "|로\\s*(?:해|하자|가자|갈게|부탁)|로\\s*$|로요\\s*$");
+    /** A thinking level is also set with "낮게 해 줘", "깊게 해". */
+    private static final Pattern LEVEL_CHANGE = Pattern.compile("게\\s*해");
     private static final Pattern THINKING = Pattern.compile("생각\\s*깊이|생각|추론|리즈닝|reasoning|effort|사고");
     private static final Pattern MODEL_WORD = Pattern.compile("모델|model|버전");
     private static final Pattern NUMERALS = Pattern.compile("^[영공일이삼사오육륙칠팔구점]+$");
 
+    /**
+     * What may follow a reading in the same word: nothing Korean, a particle, a model word, another reading ("클로드오퍼스로").
+     * A reading inside a longer word is not one: 드라마 is no "llama", 파노라마 no "llama", 프로필 no "pro", 하이패스 no "high".
+     */
+    private static final String AFTER;
+    private static final Pattern[] READING_AT;
+    static {
+        StringBuilder keys = new StringBuilder();
+        for (String[] r : READINGS) { if (keys.length() > 0) keys.append('|'); keys.append(Pattern.quote(r[0])); }
+        AFTER = "(?=$|[^가-힣]|(?:으로|로|요|를|을|는|은|이|가|랑|와|과|도|만|에서|에|한테|께|모델|버전|써|사용|쓰|해|하고|씩|" + keys + "))";
+        READING_AT = new Pattern[READINGS.length];
+        for (int i = 0; i < READINGS.length; i++) READING_AT[i] = Pattern.compile("(?<![가-힣])" + Pattern.quote(READINGS[i][0]) + AFTER);
+    }
+
     /** The tokens of spoken words or of a model's name ("Claude Opus 4.7" → claude, opus, 4.7). */
     static List<String> tokens(String words) {
         String w = " " + (words == null ? "" : words.toLowerCase(Locale.ROOT)) + " ";
-        for (String[] r : READINGS) w = w.replace(r[0], r[1]);
+        for (int i = 0; i < READINGS.length; i++) w = READING_AT[i].matcher(w).replaceAll(Matcher.quoteReplacement(READINGS[i][1]));
         // "opus5.5", "gpt-5.5", "4-7" (an id's version), "5.5로": letters, digits and Korean apart
         w = w.replaceAll("(?<!\\d)(\\d{1,2})-(\\d{1,2})(?!\\d)", "$1.$2").replaceAll("[-_/:·,()\\[\\]]", " ");
         w = w.replaceAll("(?<=[a-z])(?=\\d)|(?<=\\d)(?=[a-z가-힣])|(?<=[a-z.])(?=[가-힣])|(?<=[가-힣])(?=[a-z\\d])", " ");
@@ -155,7 +176,7 @@ public final class SpokenModels {
         boolean change = CHANGE.matcher(words).find();
         if (family && change) return true;
         if (MODEL_WORD.matcher(words).find() && change && !n.isEmpty()) return true;
-        return THINKING.matcher(words).find() && !effortOf(t).isEmpty() && change;
+        return THINKING.matcher(words).find() && !effortOf(t).isEmpty() && (change || LEVEL_CHANGE.matcher(words).find());
     }
 
     /**
@@ -188,7 +209,8 @@ public final class SpokenModels {
         String said = String.join(" ", spoken);
         if (fits.isEmpty()) {
             List<Offer> close = nearest(spoken, offers);
-            return new Result(Kind.UNKNOWN, null, "", close, "‘" + said + "’ 모델은 연결된 AI에 없어요" + (close.isEmpty() ? "" : " · 비슷한 것: " + names(close)));
+            // The close ones first: the bubble shows two lines at most.
+            return new Result(Kind.UNKNOWN, null, "", close, close.isEmpty() ? "‘" + said + "’ 모델은 연결된 AI에 없어요" : names(close) + "? ‘" + said + "’" + VoiceControl.eunNeun(said) + " 없어요");
         }
         int least = fits.stream().mapToInt(Fit::extra).min().orElse(0);
         List<Offer> best = new ArrayList<>(); for (Fit f : fits) if (f.extra() == least) best.add(f.offer());
@@ -208,7 +230,7 @@ public final class SpokenModels {
         if (best.size() > 1 && best.stream().map(o -> o.engine() + "|" + o.label()).distinct().count() == 1) best = new ArrayList<>(best.subList(0, 1));
         if (best.size() > 1) {
             List<Offer> close = best.size() > 4 ? best.subList(0, 4) : best;
-            return new Result(Kind.AMBIGUOUS, null, "", close, "어느 모델인지 모르겠어요: " + names(close));
+            return new Result(Kind.AMBIGUOUS, null, "", close, names(close) + " 중 어느 거요?");
         }
         Offer o = best.get(0);
         if (effort.isEmpty()) return new Result(Kind.CHANGED, o, "", List.of(), name(o) + VoiceControl.ro(name(o)) + " 바꿨어요");
