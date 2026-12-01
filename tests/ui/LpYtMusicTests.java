@@ -569,13 +569,13 @@ public class LpYtMusicTests {
         YtMusicLink.publish(); YtMusicLink.settle(); YtMusicLink.settle();
         assertEquals(List.of(), fx);
     }
-    /** The phone refusing effects on the output mix: said (once on the page), only the page's texture left; nothing tried again. */
+    /** The phone refusing effects on the output mix: shown by the 효과 chip's icon (its few words in the chip's label), only the page's texture left; nothing tried again. */
     @Test public void aRefusedMixIsSaid() throws Exception {
         tone(false);
         phone(ytm(PlaybackState.STATE_PLAYING, PlaybackState.ACTION_PLAY_PAUSE), true, true, null);
         JSONObject t = fxState("fx=lp&bass=0.5").getJSONObject("tone");
         assertEquals("refused", t.getString("how"));
-        assertTrue(t.getString("line"), t.getString("line").contains("허락하지"));
+        assertTrue(t.getString("line"), t.getString("line").contains("판 소리만"));
         fxState("fx=tape&bass=0.7");
         assertEquals("tried once", List.of("refused 0"), fx);
         // the texture's level: YouTube Music's (no Visualizer level here: a −14 LUFS song's)
