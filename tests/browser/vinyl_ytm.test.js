@@ -160,6 +160,8 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert.notStrictEqual(s.shown, 'none');
       assert(/\/__gyeot\/ytm\/art\?v=art12/.test(s.art || ''), 'the album art on the record\'s label: ' + s.art);
       assert(/ytm\/art/.test(s.cover), 'and on the cover in the liner notes');
+      const liner = await f.evaluate(() => { const l = document.getElementById('liner'); return l ? { t: l.textContent.trim(), shown: getComputedStyle(l).display } : null; });
+      assert(!liner || (liner.t === '' && liner.shown === 'none'), '준: "이 안내 없애줘" — no explanation under the cover: ' + JSON.stringify(liner));
       assert(/밤편지/.test(s.bar), 'the bar: ' + s.bar);
       assert.strictEqual(s.playing, false, 'YouTube Music paused: the page does not play');
       assert(s.omega < 1, 'the record still');

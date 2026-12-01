@@ -299,3 +299,6 @@ html.gy-tabbed.gy-hassrc .gy-tabs{margin-left:8px}
 .gy-ysearch{display:flex;gap:6px;padding:4px 10px 6px 14px;align-items:center}
 .gy-ysearch input{flex:1;min-width:0;height:32px;padding:0 10px;border-radius:16px;border:1px solid rgba(138,109,18,.45);background:rgba(255,255,255,.6);font:inherit;font-size:13.5px;color:#2b1d05}
 .gy-ysearch button{flex:none;height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--brass-dk,#8a6d12);background:rgba(201,162,39,.2);font-size:12.5px;color:#3b2e22}
+
+/* 유튜브 뮤직 판은 설명 글이 없다(준: "이 안내 없애줘"): 빈 라이너는 자리도 차지하지 않는다 */
+#liner:empty,.liner:empty{display:none}

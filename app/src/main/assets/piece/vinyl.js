@@ -131,7 +131,7 @@
     music or takes the sound from it; the choice of source is kept (gy.lp.src). The section near the end does the rest.
   */
   const YT = { id: 4, title: 'YouTube Music', artist: '유튜브 뮤직', cat: 'YOUTUBE MUSIC', ytm: true,
-    liner: '휴대폰의 유튜브 뮤직 앱이 트는 곡이에요. 소리는 유튜브 뮤직 앱에서 나오고, 이 판과 카세트는 그 곡을 보여 주고 조작해요.',
+    liner: '', // 준: "이 안내 없애줘" — no explanation under the cover; vinyl.css hides the empty liner
     bpm: 60, beats: 4, wow: 0, crackle: 0, rain: 0, scale: [], vu: 17, mine: null, sideName: '♪',
     tracks: [{ id: 'none', title: '유튜브 뮤직', artist: '', dur: 240, bars: 1 }], starts: [0], total: 240 };
   let source = kept.get('gy.lp.src', 'page') === 'ytm' ? 'ytm' : 'page', gate = null, ySeen = false;
