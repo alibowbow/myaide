@@ -533,11 +533,11 @@ public final class PhoneService extends AccessibilityService {
         final boolean batchUnseen = parameters.optBoolean(dev.jun.gyeot.core.PhoneBatch.UNSEEN), batchLast = parameters.optBoolean(dev.jun.gyeot.core.PhoneBatch.LAST);
         parameters.remove(dev.jun.gyeot.core.PhoneBatch.UNSEEN); parameters.remove(dev.jun.gyeot.core.PhoneBatch.LAST);
         // A text-only reading (a batch awaiting a label): no picture is taken for it.
-        if (parameters.optBoolean("text_only")) visualEvidence = false;
+        final boolean pictures = visualEvidence && !parameters.optBoolean("text_only");
         parameters.remove("text_only");
         // goal is the user's own words for this task: the gate below reads them only to see whether the task is just a read.
         Runnable live = () -> { if (finished.get()) throw new IllegalStateException("이 폰 요청은 이미 끝났어요."); gate.check(ticket); taskGuard.run(); };
-        Result observedResult = !visualEvidence ? once : value -> {
+        Result observedResult = !pictures ? once : value -> {
             long looked = SystemClock.uptimeMillis();
             service.supplementVisual(value, ticket, live, supplemented -> { stage(timing, "visual", looked); once.done(supplemented); });
         };
