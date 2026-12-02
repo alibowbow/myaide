@@ -238,6 +238,50 @@ final class AgentSheetRegression {
         midnight();
         twice();
         unchanged();
+        mergeReview();
+    }
+    /** The merge's review: section pages, one shared roundup, sections, a run across midnight. */
+    static void mergeReview() {
+        long before = at("2026-12-02T12:58:00+09:00"), now = at("2026-12-02T18:24:00+09:00");
+        // A site's section page is not one news: other news from the same sections stays.
+        AgentMerge.Result sections = AgentMerge.merge(
+            "- 18:21 KST, [한국경제](https://www.hankyung.com/finance): 코스닥이 2% 내렸어요.\n- 17:00 KST, [연합뉴스](https://www.yna.co.kr/economy/all): 환율이 1,400원을 넘었어요.",
+            now, "- 12:56 KST, [한국경제](https://www.hankyung.com/finance): 반도체주가 올랐어요.\n- 12:05 KST, [연합뉴스](https://www.yna.co.kr/economy/all): 한국은행이 금리를 묶었어요.", before, 24);
+        same(2, sections.carried(), "two other news from the same section pages: " + sections.text());
+        for (String section : List.of("https://www.hankyung.com/finance", "https://www.yna.co.kr/economy/all", "https://www.reuters.com/markets",
+                "https://news.example.com/news", "https://www.sealsq.com/investors/news-releases/abc", "https://x.com/@laes"))
+            same(null, AgentMerge.key(section), "a section, not one news: " + section);
+        for (String article : List.of("https://www.hankyung.com/article/202612021234i", "https://www.yna.co.kr/view/AKR20261202000100008",
+                "https://n.news.naver.com/mnews/article/001/0015012345", "https://news.naver.com/main/read.naver?oid=001&aid=0015012345",
+                "https://www.bloomberg.com/news/articles/2026-12-02/sealsq-shares-jump", "https://www.reuters.com/markets/us/nvidia-shares-rise-after-earnings/",
+                "https://www.youtube.com/watch?v=abc123", "https://x.com/a/status/9"))
+            check(AgentMerge.key(article) != null, "one news: " + article);
+        // One shared citation (a roundup behind two reports) is not the same news.
+        AgentMerge.Result roundup = AgentMerge.merge("- 18:21 KST, @c: 셋째 소식. [[1]](https://news.example.com/article/roundup-1202)",
+            now, "- 12:56 KST, @a: 첫째 소식. [[1]](https://news.example.com/article/roundup-1202)\n- 12:05 KST, @b: 둘째 소식. [[1]](https://news.example.com/article/roundup-1202)", before, 24);
+        same(2, roundup.carried(), "one shared roundup: two news kept: " + roundup.text());
+        AgentMerge.Result both = AgentMerge.merge("- 18:21 KST, @c: 새로 쓴 말. [[1]](https://news.example.com/a/202612021) [[2]](https://news.example.com/b/202612022)",
+            now, "- 12:56 KST, @a: 옛 말. [[1]](https://news.example.com/a/202612021) [[2]](https://news.example.com/b/202612022)", before, 24);
+        same(0, both.carried(), "the very same two citations: one news");
+        // An answer in sections: no section heading over the list in one order (the top one neither), bold ones too.
+        AgentMerge.Result headed = AgentMerge.merge(String.join("\n", "## 한국 증시", "- 18:21 KST, @k: 코스피 소식.", "", "**미국 증시**", "",
+                "- 17:00 KST, @n: 나스닥 소식.", "", "## 코인", "미국 장 뒤 코인은 조용했어요.", "", "- 16:00 KST, @b: 비트코인 소식.", "", "이상이에요."),
+            now, "- 12:56 KST, @o: 옛 소식.", before, 24);
+        same(String.join("\n", "미국 장 뒤 코인은 조용했어요.", "", "- 12월 2일 18:21 · [@k](https://x.com/k): 코스피 소식.",
+            "- 12월 2일 17:00 · [@n](https://x.com/n): 나스닥 소식.", "- 12월 2일 16:00 · [@b](https://x.com/b): 비트코인 소식.",
+            "- 12월 2일 12:56 · [@o](https://x.com/o): 옛 소식.", "", "이상이에요."), headed.text(), "no section headings, other words kept");
+        AgentMerge.Result titled = AgentMerge.merge("## LAES 최근 24시간\n\n- 18:21 KST, @k: 새 소식.", now, "- 12:56 KST, @o: 옛 소식.", before, 24);
+        check(titled.text().startsWith("## LAES 최근 24시간\n\n- "), "a heading over one list stays: " + titled.text());
+        // A run that started before midnight dates a time after it on the next day.
+        long late = at("2026-12-02T23:58:00+09:00");
+        same(at("2026-12-03T00:10:00+09:00"), AgentMerge.when("00:10", late), "after midnight in a run started at 23:58: the next day");
+        same(at("2026-12-02T23:40:00+09:00"), AgentMerge.when("23:40", late), "before the run: its day");
+        same(at("2026-12-02T00:40:00+09:00"), AgentMerge.when("00:40", late), "more than the slack after the run: its own day");
+        AgentMerge.Result night = AgentMerge.merge("- 2026-12-03 00:20 KST, @n: 자정 지나 나온 소식.", late, "- 23:30 KST, @o: 자정 전 소식.\n- 00:10 KST, @m: 막 자정 지난 소식.",
+            at("2026-12-02T23:50:00+09:00"), 24);
+        check(night.text().contains("- 12월 3일 00:10 · [@m](https://x.com/m): 막 자정 지난 소식."), "written on its day: " + night.text());
+        AgentMerge.Result morning = AgentMerge.merge("- 2026-12-03 09:00 KST, @z: 아침 소식.", at("2026-12-03T09:10:00+09:00"), night.text(), late, 9);
+        check(morning.text().contains("막 자정 지난 소식") && !morning.text().contains("자정 전 소식"), "kept the next morning within 9 hours (00:10 of 12/3), not 23:30 the day before: " + morning.text());
     }
     /** Across midnight: "23:50" from a run at 23:55 is the day before for a run at 00:20 and the one after it. */
     static void midnight() {
@@ -283,7 +327,7 @@ final class AgentSheetRegression {
         same(null, AgentMerge.key("https://www.reuters.com/"), "a site's page is not one news");
         same(null, AgentMerge.key("https://x.com/a"), "an account's page is not one news");
         same("x.com/a/status/9", AgentMerge.key("https://twitter.com/a/status/9/"), "twitter.com is x.com");
-        same("example.com/story-1", AgentMerge.key("https://example.com/story-1"), "an article at the top of a site");
+        same("example.com/nvidia-shares-rise-after-earnings", AgentMerge.key("https://example.com/nvidia-shares-rise-after-earnings"), "an article at the top of a site");
         // Two copies before: once.
         AgentMerge.Result old = AgentMerge.merge("- 17:00 KST, @z: 새 소식.", now, "- 11:00 KST, @q: 같은 옛 소식이 두 번.\n- 10:00 KST, @q: 같은 옛 소식이 두 번.", before, 24);
         same(1, old.carried(), "the same old news once");

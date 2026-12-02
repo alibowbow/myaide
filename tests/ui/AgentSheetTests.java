@@ -273,6 +273,31 @@ public class AgentSheetTests {
         assertEquals(11, all(laid(again.sheet), v -> v instanceof TextView t && t.getText().toString().matches("(\\d{1,2}월 \\d{1,2}일 )?\\d{2}:\\d{2}")).size());
     }
 
+    /** A preset edited to another request keeps its id; what the old request found is not merged into the new one (review). */
+    @Test public void anEditedRequestDoesNotKeepTheOldTopicsNews() throws Exception {
+        AgentRunner.save(app, List.of(new AgentPresets.Preset(AgentPresets.STOCKS, "laes", "LAES 관련 최신 소식", AgentPresets.GROK, 24)));
+        long found = System.currentTimeMillis() - 3 * 3_600_000L;
+        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().putString(AgentRunner.RUNS, Jsons.obj(AgentPresets.STOCKS, Jsons.obj("id", AgentPresets.STOCKS, "name", "증시 뉴스",
+            "engine", "grok", "ok", true, "text", laes(found), "sources", new JSONArray(), "note", "", "by", "Grok · 웹·X 검색", "started", found, "at", found, "hours", 24,
+            "asked", "한국 증시 최신 뉴스")).toString()).commit();
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(AgentPresets.KST);
+        long now = System.currentTimeMillis();
+        String fresh = "- " + f.format(java.time.Instant.ofEpochMilli(now - 3 * 60_000L)) + " KST, [@gul](https://x.com/gul/status/21): LAES 새 소식 하나.\n- "
+            + f.format(java.time.Instant.ofEpochMilli(now - 40 * 60_000L)) + " KST, [@cole](https://x.com/cole/status/25): LAES 새 소식 둘.";
+        AgentShortcutTests.FakeGrok grok = new AgentShortcutTests.FakeGrok("acct-1").answer(200, AgentShortcutTests.stream(fresh));
+        AgentRunner.grok = grok;
+        AgentActivity a = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
+        await(() -> a.sheet != null && exact(laid(a.sheet), "다시 찾기") != null);
+        assertTrue(exact(laid(a.sheet), "다시 찾기").performClick());
+        await(() -> grok.asked.size() == 1);
+        await(() -> exact(laid(a.sheet), "다시 찾기") != null && findView(laid(a.sheet), v -> v instanceof TextView t && t.getText().toString().startsWith("LAES 새 소식 하나")) != null);
+        idle(300);
+        View panel = laid(a.sheet);
+        assertEquals("only the new request's two", 2, all(panel, v -> v instanceof TextView t && t.getText().toString().matches("(\\d{1,2}월 \\d{1,2}일 )?\\d{2}:\\d{2}")).size());
+        assertNull("no count of earlier ones", findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("이전")));
+        assertEquals("LAES 관련 최신 소식", AgentRunner.result(app, AgentPresets.STOCKS).optString("asked"));
+    }
+
     /** No result yet: 찾기, and opening runs nothing. */
     @Test public void withNoResultItSaysFindAndRunsNothing() throws Exception {
         AgentShortcutTests.FakeGrok grok = new AgentShortcutTests.FakeGrok("acct-1").answer(200, AgentShortcutTests.stream(AgentShortcutTests.ANSWER));

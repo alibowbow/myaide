@@ -74,7 +74,13 @@ final class AgentRunner {
         if (!run.optBoolean("ok") && !run.has("last") && before != null) {
             JSONObject last = before.optBoolean("ok") ? before : before.optJSONObject("last");
             if (last != null && !last.optString("text").isBlank())
-                put(run, "last", obj("text", last.optString("text"), "at", last.optLong("at"), "started", last.optLong("started", last.optLong("at")), "by", last.optString("by")));
+            {
+                JSONObject copy = obj("text", last.optString("text"), "at", last.optLong("at"), "started", last.optLong("started", last.optLong("at")), "by", last.optString("by"));
+                // What it was asked and its sources too: a good run after this one merges with it (review).
+                if (last.has("sources")) put(copy, "sources", last.opt("sources"));
+                if (last.has("asked")) put(copy, "asked", last.optString("asked"));
+                put(run, "last", copy);
+            }
         }
         put(all, own, run);
         // Only the presets there are: a removed one's result goes with it, but never the one kept now (a preset removed while
@@ -95,26 +101,34 @@ final class AgentRunner {
         int hours = run.optInt("hours");
         JSONObject before = hours > 0 ? kept(c, run.optString("id")) : null;
         JSONObject prev = before == null ? null : before.optBoolean("ok") ? before : before.optJSONObject("last");
+        // Only what the same request found (review: a preset edited to another topic keeps its id; the old topic's news is not
+        // this one's). A result kept before the request was written down is taken as this one's.
+        if (prev != null && prev.has("asked") && !prev.optString("asked").equals(run.optString("asked"))) prev = null;
         if (prev != null && !prev.optString("text").isBlank()) {
-            AgentMerge.Result m = AgentMerge.merge(run.optString("text"), run.optLong("started"), prev.optString("text"),
-                prev.optLong("started", prev.optLong("at")), hours);
-            if (m.carried() > 0) {
-                put(run, "text", m.text()); put(run, "fresh", m.fresh()); put(run, "carried", m.carried());
-                JSONArray sources = arr(), mine = run.optJSONArray("sources"), theirs = prev.optJSONArray("sources");
-                java.util.Set<String> seen = new java.util.HashSet<>();
-                for (int i = 0; mine != null && i < mine.length(); i++) {
-                    JSONObject s = mine.optJSONObject(i); if (s != null) seen.add(s.optString("uri"));
-                    sources.put(mine.opt(i));
+            try {
+                AgentMerge.Result m = AgentMerge.merge(run.optString("text"), run.optLong("started"), prev.optString("text"),
+                    prev.optLong("started", prev.optLong("at")), hours);
+                if (m.carried() > 0) {
+                    JSONArray sources = arr(), mine = run.optJSONArray("sources"), theirs = prev.optJSONArray("sources");
+                    java.util.Set<String> seen = new java.util.HashSet<>();
+                    for (int i = 0; mine != null && i < mine.length(); i++) {
+                        JSONObject s = mine.optJSONObject(i); if (s != null) seen.add(s.optString("uri"));
+                        sources.put(mine.opt(i));
+                    }
+                    for (int i = 0; theirs != null && i < theirs.length(); i++) {
+                        JSONObject s = theirs.optJSONObject(i);
+                        if (s != null && m.carriedUrls().contains(s.optString("uri")) && seen.add(s.optString("uri"))) sources.put(s);
+                    }
+                    put(run, "text", m.text()); put(run, "fresh", m.fresh()); put(run, "carried", m.carried()); put(run, "sources", sources);
                 }
-                for (int i = 0; theirs != null && i < theirs.length(); i++) {
-                    JSONObject s = theirs.optJSONObject(i);
-                    if (s != null && m.carriedUrls().contains(s.optString("uri")) && seen.add(s.optString("uri"))) sources.put(s);
-                }
-                put(run, "sources", sources);
+            } catch (RuntimeException unmerged) {
+                // A merge that went wrong never turns a good search into a failure (review): the new answer as it came.
             }
         }
         keep(c, run);
     }
+    /** What a preset asks (its instruction, or its name when it has none, as AgentPresets.instructions reads it). */
+    static String asked(AgentPresets.Preset p) { return p.instruction().isEmpty() ? p.name() : p.instruction(); }
     /** A new run of it starts: the word that one before was cut short goes (a result with nothing else goes with it). */
     private static synchronized void uncut(Context c, String id) {
         JSONObject all;
@@ -285,7 +299,7 @@ final class AgentRunner {
         java.util.function.Consumer<String> onText = delta -> { state.text(delta); state.heard(System.currentTimeMillis()); tell.run(); };
         java.util.function.Consumer<String> onStage = stage -> { state.stage(stage); tell.run(); };
         java.util.function.Consumer<dev.jun.gyeot.core.OpenAiProtocol.Stream> watch = stream -> { state.heard(System.currentTimeMillis()); state.searches(stream.searches()); tell.run(); };
-        JSONObject run = obj("id", p.id(), "name", p.name(), "engine", p.engine(), "started", started, "cutoff", AgentPresets.cutoff(p, started), "hours", p.hours());
+        JSONObject run = obj("id", p.id(), "name", p.name(), "engine", p.engine(), "started", started, "cutoff", AgentPresets.cutoff(p, started), "hours", p.hours(), "asked", asked(p));
         try {
             String instructions = AgentPresets.instructions(p), input = AgentPresets.input(p, started);
             String text, note, by; JSONArray sources;
@@ -325,7 +339,7 @@ final class AgentRunner {
         // The connection's page only where connecting again is the way on; else 다시 찾기 is (a silent server, the internet, a limit).
         String fix = !reconnects(e) ? "" : grokOne ? "settings:grok" : "settings:ai";
         JSONObject run = obj("id", p.id(), "name", p.name(), "engine", p.engine(), "started", started, "cutoff", AgentPresets.cutoff(p, started), "hours", p.hours(),
-            "ok", false, "text", "", "sources", arr(), "note", "", "error", why, "fix", fix, "at", at);
+            "asked", asked(p), "ok", false, "text", "", "sources", arr(), "note", "", "error", why, "fix", fix, "at", at);
         try { keep(c, run); } catch (RuntimeException unsaved) { /* the job still says it */ }
         BuddyJobs.end(job, BuddyJobs.State.FAILED, AgentPresets.kst(at).substring(11, 16) + "에 " + who + " 오류: " + why, at);
         told(c, p, job, run);
