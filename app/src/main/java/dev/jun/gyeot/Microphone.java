@@ -35,7 +35,17 @@ final class Microphone implements AutoCloseable {
         int min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (min <= 0) throw new IllegalStateException("이 기기의 16kHz 마이크를 사용할 수 없어요.");
         int source = chosen >= 0 ? chosen : sensitive ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.VOICE_COMMUNICATION;
-        AudioRecord active = new AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 2, 12800));
+        AudioRecord active;
+        if (chosen >= 0) {
+            // 음성조작 모드's own capture (a source it chose): never privacy-sensitive, whichever source. VOICE_COMMUNICATION is
+            // by default (AudioAttributes), and a privacy-sensitive capture makes Android silence the app in front's own
+            // microphone (the map app's voice command) for as long as this one runs.
+            try {
+                active = new AudioRecord.Builder().setAudioSource(source)
+                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setBufferSizeInBytes(Math.max(min * 2, 12800)).setPrivacySensitive(false).build();
+            } catch (UnsupportedOperationException | IllegalArgumentException refused) { throw new IllegalStateException("마이크를 초기화하지 못했어요. 다른 앱이 마이크를 쓰고 있는지 확인해 주세요."); }
+        } else active = new AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 2, 12800));
         if (active.getState() != AudioRecord.STATE_INITIALIZED) { active.release(); throw new IllegalStateException("마이크를 초기화하지 못했어요. 다른 앱이 마이크를 쓰고 있는지 확인해 주세요."); }
         AcousticEchoCanceler activeEcho = AcousticEchoCanceler.isAvailable() ? AcousticEchoCanceler.create(active.getAudioSessionId()) : null;
         NoiseSuppressor activeNoise = !sensitive && NoiseSuppressor.isAvailable() ? NoiseSuppressor.create(active.getAudioSessionId()) : null;

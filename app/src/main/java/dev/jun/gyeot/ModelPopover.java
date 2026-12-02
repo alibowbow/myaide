@@ -118,15 +118,22 @@ final class ModelPopover {
         int[] at = new int[2]; anchor.getLocationOnScreen(at);
         chipRight = at[0] + anchor.getWidth(); chipTop = at[1]; chipBottom = at[1] + anchor.getHeight(); host = anchor.getRootView();
         int height = measure(width);
-        // Above unless the tallest page (the models) would not fit there.
-        below = chipTop - height - ui.dp(8) < screen().top + ui.dp(48);
+        // Above unless the tallest page (the models) would not fit there; fitting on neither side (a chip in the middle of a short
+        // window: 음성조작 모드's model button on a Fold held sideways), on the roomier side, cut to it (its rows scroll): the card
+        // never lies over its chip.
+        android.graphics.Rect s = screen();
+        int roomAbove = chipTop - ui.dp(8) - (s.top + ui.dp(48)), roomBelow = s.bottom - ui.dp(12) - (chipBottom + ui.dp(8));
+        below = height > roomAbove && roomBelow > roomAbove;
+        if (height > roomAbove && height > roomBelow) { room = Math.max(ui.dp(160), Math.max(roomAbove, roomBelow)); height = Math.min(height, room); }
         window.setHeight(height);
         int[] xy = position(width, height);
         window.showAtLocation(host, Gravity.NO_GRAVITY, xy[0], xy[1]);
     }
+    /** The tallest the card may be where it was placed (less than the screen only when it fits on neither side of its chip). */
+    private int room = Integer.MAX_VALUE;
     private int measure(int width) {
         card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        return Math.min(card.getMeasuredHeight(), screen().height() - ui.dp(96));
+        return Math.min(Math.min(card.getMeasuredHeight(), screen().height() - ui.dp(96)), room);
     }
     /** Where a card of this size sits: its bottom just above the chip (or its top just under it), right edges lined up. */
     int[] position(int width, int height) {

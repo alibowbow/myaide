@@ -73,6 +73,8 @@ public final class VoiceDecision {
         Matcher m = p.matcher(w);
         if (!m.find()) return "";
         String s = m.group(group).strip().replaceAll("(?:으로|로|까지|에)$", "").strip();
+        // 홈 · 홈 화면 · 바탕화면 is the launcher, never a place ("홈으로 가 줘" was offered as directions to ‘홈’ and taken at 71%).
+        if (p == NAV && VoiceWords.homeScreen(s)) return "";
         return VAGUE.matcher(s.replace(" ", "")).matches() ? "" : s;
     }
 
@@ -82,7 +84,9 @@ public final class VoiceDecision {
      * The options for these words: ignore and stop first, the fixed acts, the acts their own words give, the apps (by use, at
      * most APPS), and the screen's tappable elements (DecisionPhone's reading; at most TAPS, none when null).
      */
-    public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings) {
+    public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings) { return options(words, apps, screen, settings, false); }
+    /** navigating: road guidance runs now, so ending it is a choice too. */
+    public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings, boolean navigating) {
         Map<String, String> c = new LinkedHashMap<>(); Map<String, JSONObject> acts = new LinkedHashMap<>();
         put(c, acts, "ignore", "Nothing to do: the words are not a command to the phone (a navigation prompt, song lyrics, radio or TV, talk to someone in the car, a question, a fragment, or unclear)", obj("act", "ignore"));
         put(c, acts, "stop_mode", "The owner asks to turn this voice control off", obj("act", "stop"));
@@ -98,6 +102,17 @@ public final class VoiceDecision {
         put(c, acts, "brightness_down", "Make the screen darker", act("brightness", "direction", "down"));
         put(c, acts, "torch_on", "Turn the flashlight on", obj("act", "do", "tool", "torch", "on", true));
         put(c, acts, "torch_off", "Turn the flashlight off", obj("act", "do", "tool", "torch", "on", false));
+        // The phone's own keys and the screen's direction: none of these was a choice, so "홈 화면 가줘" came back ignore 50%,
+        // "내 폰 가로 모드로 바꿔 줘" ignore 34%.
+        put(c, acts, "go_home", "Go to the phone's home screen, leaving the app in front (홈, 홈 화면, 바탕화면; never a road destination)", act("phone_key", "key", "home"));
+        put(c, acts, "go_back", "Press Back once (뒤로, 뒤로 가기, 이전 화면)", act("phone_key", "key", "back"));
+        put(c, acts, "recent_apps", "Show the recent apps (최근 앱)", act("phone_key", "key", "recents"));
+        put(c, acts, "notification_panel", "Pull down the notification panel (알림창)", act("phone_key", "key", "notifications"));
+        put(c, acts, "rotate_landscape", "Hold the screen in landscape (가로 모드, 가로로)", act("rotation", "mode", "landscape"));
+        put(c, acts, "rotate_portrait", "Hold the screen in portrait (세로 모드, 세로로)", act("rotation", "mode", "portrait"));
+        put(c, acts, "rotate_auto", "Turn auto-rotate on (자동 회전)", act("rotation", "mode", "auto"));
+        put(c, acts, "close_app", "Close the app in front and go to the home screen (이 앱 꺼 줘, 닫아 줘)", obj("act", "do", "tool", "close_app"));
+        if (navigating) put(c, acts, "navigate_end", "End the road guidance that runs now (내비게이션 종료, 길안내 꺼 줘, or a bare 종료해 줘 · 꺼 줘 while it guides)", obj("act", "do", "tool", "navigate_end"));
         for (String s : settings == null ? List.<String>of() : settings) {
             put(c, acts, "set_" + s + "_on", "Turn the quick setting “" + s + "” on", obj("act", "do", "tool", "phone_setting", "setting", s, "on", true));
             put(c, acts, "set_" + s + "_off", "Turn the quick setting “" + s + "” off", obj("act", "do", "tool", "phone_setting", "setting", s, "on", false));
@@ -142,19 +157,27 @@ public final class VoiceDecision {
         String instructions = "You judge a phone's voice control while its owner usually drives. The microphone hears everything in the car: "
             + "navigation prompts, song lyrics, radio, people talking, the owner's own talk. Choose an act only when the words just heard are the owner "
             + "plainly telling the phone to do that one thing; otherwise choose ignore. Lyrics while music plays often sound like commands (call mom, turn it up): "
-            + "ignore them unless the words are a short, plain command naming an app, a person, a setting or a song. When unsure, choose ignore.";
+            + "ignore them unless the words are a short, plain command naming an app, a person, a setting or a song. "
+            + "Choose ignore for noise; a short plain command to the phone (go to the home screen, go back, landscape, open an app, end the guidance) has its own option: choose that one.";
         return obj("model", DecisionPhone.MODEL, "input", arr(obj("type", "text", "text", input == null ? "" : clip(input, 8000))),
             "questions", obj("next", obj("type", "choice", "instructions", instructions, "criteria", new JSONObject(options.criteria()))));
     }
-    /** What came of an answer: the act JSON (a model's answer, for VoiceControl.decide; ignore when unsure or unknown), the choice and its share. */
-    public record Choice(String option, double confidence, JSONObject act) {}
+    /**
+     * What came of an answer: the act JSON (a model's answer, for VoiceControl.decide; ignore when unsure or unknown), the choice
+     * and its share. unsure: the choice was below DecisionPhone.CONFIDENT (or not one of the options): nothing is done on it, and
+     * it is not a judgment of noise either ("휴대폰 홈 화면 가줘" navigate 48%, "홈 화면 가줘" ignore 50%): the words go to the
+     * mode's free AI instead of being dropped without a word. A confident ignore stays ignore.
+     */
+    public record Choice(String option, double confidence, JSONObject act, boolean unsure) {
+        public Choice(String option, double confidence, JSONObject act) { this(option, confidence, act, false); }
+    }
     public static Choice choice(JSONObject response, Options options) {
         JSONObject answer = response == null || response.optJSONObject("answers") == null ? null : response.optJSONObject("answers").optJSONObject("next");
         String option = answer == null ? "" : answer.optString("choice");
         double confidence = answer == null ? 0 : answer.optDouble("confidence", 0);
         JSONObject act = options.acts().get(option);
-        if (act == null || confidence < DecisionPhone.CONFIDENT) return new Choice(option, confidence, obj("act", "ignore"));
-        return new Choice(option, confidence, act);
+        if (act == null || confidence < DecisionPhone.CONFIDENT) return new Choice(option, confidence, obj("act", "ignore"), true);
+        return new Choice(option, confidence, act, false);
     }
     /** The choices as a line for the phone log ("media_next 92%"). */
     public static String log(Choice c) { return (c.option().isEmpty() ? "답 없음" : c.option()) + " " + Math.round(c.confidence() * 100) + "%"; }

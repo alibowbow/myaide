@@ -170,6 +170,20 @@ public final class PhoneService extends AccessibilityService {
     /** The home screen, as the home button (준: "유튜브 꺼줘"): false when the service is not on. */
     static boolean home() { PhoneService s = instance; return s != null && s.performGlobalAction(GLOBAL_ACTION_HOME); }
     /**
+     * One of the phone's own keys pressed as a person would (home, back, recents, notifications): the accessibility connection
+     * is enough (as home() for closing an app), no reading of the screen. False when 폰 조작 is not connected or the key is unknown.
+     */
+    static boolean key(String key) {
+        PhoneService s = instance;
+        Integer action = switch (key == null ? "" : key) {
+            case "home" -> GLOBAL_ACTION_HOME; case "back" -> GLOBAL_ACTION_BACK; case "recents" -> GLOBAL_ACTION_RECENTS; case "notifications" -> GLOBAL_ACTION_NOTIFICATIONS; default -> null;
+        };
+        if (keys != null && action != null) return keys.test(key);
+        return s != null && action != null && s.performGlobalAction(action);
+    }
+    /** Tests put their own key press here (null: the accessibility service's). */
+    static java.util.function.Predicate<String> keys;
+    /**
      * 내비게이션 → 안내 시작 대신 누르기: right after the app opened an app on the user's word (Naver Map's navigation), its
      * button with one of these labels is pressed once it shows, within withinMs; only in that app's window, only a button
      * whose whole text is the label. Quietly nothing when the service is off or the button never shows.

@@ -39,7 +39,9 @@ import static org.robolectric.Shadows.shadowOf;
  * the edge handle's pull starts 음성조작 모드 (VoiceControlService), not the voice AI, and a pull while it runs ends it; its bubble
  * is one compact line beside the handle on a phone and an unfolded Fold, never over the handle and never taking a touch; its
  * settings page has the model line every chat has (ModelLine, opening ModelPopover on its own choice) and the speech-to-text as
- * one choice row. Screenshots in build/ui-verification.
+ * one choice row. Screenshots in build/ui-verification. The drive of 2026-12-02 (준: "폰유즈가 쓰레기 같아. 제대로 되는게 없어"): the
+ * phone log's own lines with fake microphones, a fake Decisions client and a fake AI (never Gemini), and the model button of its
+ * own (pictures in build/vc-phone).
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = GyeotApp.class, qualifiers = "w411dp-h891dp-xxhdpi")
@@ -587,4 +589,322 @@ public class VoiceControlTests {
             assertTrue("said, not dropped: " + store.status, store.status.contains("판단이 잘렸어요"));
         } finally { GroqWork.net = real; service.onDestroy(); }
     }
+
+    // ── 준's drive of 2026-12-02 on a Galaxy Z Fold (the phone's own log) ───────────────────────────────────
+
+    private static final int RECOGNITION = android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, COMMUNICATION = android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION;
+    private static void phoneService(Object value) throws Exception { java.lang.reflect.Field f = PhoneService.class.getDeclaredField("instance"); f.setAccessible(true); f.set(null, value); }
+    private static File shot(String name) { File dir = new File(new File(System.getProperty("ui.output", "build/ui-verification")).getParentFile(), "vc-phone"); dir.mkdirs(); return new File(dir, name); }
+    private static void hear(VoiceControlService service, String words) throws Exception {
+        VoiceControlService.lastTiming = null;
+        ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, words));
+        for (int i = 0; i < 300 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); idle(); }
+        for (int i = 0; i < 5; i++) { Thread.sleep(10); idle(); }
+    }
+    private static byte[] room() { byte[] room = new byte[3200]; for (int i = 0; i < room.length; i += 2) room[i] = (byte) (i % 7); return room; }
+
+    /**
+     * F1 (every start that day: "소리가 0만 옴 · 다른 앱 녹음 없음 · 통화 마이크 → 통화 마이크", then "→ 음성 인식 마이크", 2 to 5 s lost)
+     * and F9 ("안드로이드가 소리를 막음 · 다른 앱 녹음 있음 · 통화 마이크 → 통화 마이크"): the mode opens VOICE_RECOGNITION first; a
+     * source that gives plain zeros is left at the first restart and the one that hears is remembered; Android's own silencing
+     * with 폰 조작 connected goes to VOICE_RECOGNITION once, and there no restart is tried again.
+     */
+    @Test public void theMicrophoneOpensTheSourceThatHears() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().remove(VoiceControlService.MIC).commit();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            assertEquals("the first capture is VOICE_RECOGNITION (it was VOICE_COMMUNICATION: zeros on 준's Fold)", RECOGNITION, ears.get(0).source);
+            // A phone where this source gives plain zeros (no flag, nobody else recording): one restart, to the other source.
+            byte[] zeros = new byte[3200];
+            for (int i = 0; i < 24 && ears.size() == 1; i++) { ears.get(0).sink.audio(zeros); now += 100; idle(); }
+            assertEquals("started again once", 2, ears.size());
+            assertEquals("with the other source at once (not the same one again)", COMMUNICATION, ears.get(1).source);
+            for (int i = 0; i < 4; i++) { ears.get(1).sink.audio(room()); now += 100; idle(); }
+            assertEquals("the source that hears is remembered", COMMUNICATION, store.settings.getInt(VoiceControlService.MIC, -1));
+            assertTrue("the first sound's time is in the phone log: " + store.phoneLogText(), store.phoneLogText().contains("첫 소리"));
+            assertEquals("no more restarts", 1, service.micRestarts());
+            assertFalse("nothing said of a blocked microphone", service.micBlocked());
+        } finally { service.onDestroy(); }
+        ears.clear();
+        VoiceControlService again = startMode(app, store, ears);
+        try { assertEquals("the next start opens it first: no restart at all", COMMUNICATION, ears.get(0).source); }
+        finally { again.onDestroy(); }
+        // 폰 조작 connected, Naver Map recording: Android silences the VOICE_COMMUNICATION capture (its flag); one restart, to
+        // VOICE_RECOGNITION (the capture Android keeps for an accessibility service); silenced there too, no restart helps.
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone); ears.clear();
+        VoiceControlService third = startMode(app, store, ears);
+        try {
+            assertEquals(COMMUNICATION, ears.get(0).source);
+            byte[] zeros = new byte[3200];
+            for (int i = 0; i < 16 && ears.size() == 1; i++) { ears.get(0).silenced = true; ears.get(0).sink.audio(zeros); now += 100; idle(); }
+            assertEquals("to VOICE_RECOGNITION at the first restart", RECOGNITION, ears.get(1).source);
+            for (int i = 0; i < 40; i++) { FakeEar e = ears.get(ears.size() - 1); e.silenced = true; e.sink.audio(zeros); now += 100; idle(); }
+            assertEquals("no useless restart of the capture Android already keeps", 2, ears.size());
+            assertTrue("said what is left to check: " + store.status, store.status.contains("마이크 접근"));
+            assertEquals("Android's silencing is of the moment: not remembered", COMMUNICATION, store.settings.getInt(VoiceControlService.MIC, -1));
+        } finally { third.onDestroy(); phoneService(null); store.settings.edit().remove(VoiceControlService.MIC).commit(); }
+    }
+
+    /**
+     * F2, F4 to F8: the log's own utterances are done by the phone with no AI request: "룰리앱 들어가줘." opens 루리웹 (15 s of a
+     * model, then "못 찾았어요"), "홈 화면 가줘." presses home (디시전: ignore 50%; "홈으로 가 줘." had started guidance to ‘홈’),
+     * "집으로 가자." is directions home (nothing, three times), "경로 안내를 시작합니다. 내비게이션 종료해 줘." ends the guidance
+     * (dropped whole), "종료해 줘." while guiding asks about the guidance and the mode stays (it ended the mode), "모델 변경 메뉴
+     * 띄워줘." opens the model menu (14 s, nothing).
+     */
+    @Test public void theLogsCommandsNeedNoModel() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().putString("savedPlaces", dev.jun.gyeot.core.SavedPlaces.save(List.of(new dev.jun.gyeot.core.SavedPlaces.Saved(List.of("집"), "창원칸타빌오션뷰", "", 35.1, 128.6)))).commit();
+        List<FakeEar> ears = new ArrayList<>(); List<String> keys = new ArrayList<>(), ended = new ArrayList<>(), requests = new ArrayList<>();
+        BuddyActs.installed = () -> List.of("루리웹", "Chrome", "카카오톡", "카카오맵", "네이버 지도", "YouTube");
+        PhoneService.keys = key -> { keys.add(key); return true; };
+        BuddyActs.navigationEnder = pkg -> { ended.add(pkg); return true; };
+        GroqWork.Net real = GroqWork.net;
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { requests.add(url); throw new IllegalStateException("no AI in this test"); };
+        java.lang.reflect.Field navigating = NoticeListener.class.getDeclaredField("NAVIGATING"); navigating.setAccessible(true);
+        @SuppressWarnings("unchecked") java.util.Map<String, dev.jun.gyeot.core.Driving.Notice> notices = (java.util.Map<String, dev.jun.gyeot.core.Driving.Notice>) navigating.get(null);
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            hear(service, "룰리앱 들어가줘.");
+            assertEquals("no AI: the phone itself", "빠른 길", VoiceControlService.lastTiming.how);
+            assertTrue("it is 루리웹 that is opened (as far as this test's phone has it): " + store.status, store.status.contains("루리웹"));
+
+            for (String w : new String[]{"홈 화면 가줘.", "홈으로 가 줘.", "휴대폰 홈 화면 가줘.", "내 폰 홈 화면 가줘."}) {
+                keys.clear(); hear(service, w);
+                assertEquals(w + " presses home", List.of("home"), keys);
+                assertEquals("홈 화면으로 갔어요", store.status);
+                assertEquals("빠른 길", VoiceControlService.lastTiming.how);
+            }
+            assertFalse("no guidance to ‘홈’ was started", store.phoneLogText().contains("길안내 ‘홈’"));
+            hear(service, "내 폰 가로 모드로 바꿔 줘.");
+            assertEquals("가로 모드: the phone itself", "빠른 길", VoiceControlService.lastTiming.how);
+
+            hear(service, "집으로 가자.");
+            assertEquals("빠른 길", VoiceControlService.lastTiming.how);
+            assertTrue("directions to the saved place: " + store.phoneLogText(), store.phoneLogText().contains("길안내 ‘집’ → 자주 가는 곳 창원칸타빌오션뷰"));
+
+            // Naver Map guides now.
+            notices.put("nav", new dev.jun.gyeot.core.Driving.Notice("com.nhn.android.nmap", android.app.Notification.CATEGORY_NAVIGATION, true, true));
+            Runnable told = NoticeListener.navigationChanged; if (told != null) told.run(); idle();
+            hear(service, "경로 안내를 시작합니다. 내비게이션 종료해 줘.");
+            assertNotNull("the command glued to the navigation's sentence is heard (it was dropped whole: no ⏱ line)", VoiceControlService.lastTiming);
+            assertEquals("the guidance is ended", List.of("com.nhn.android.nmap"), ended);
+            assertEquals("네이버 지도 길안내 껐어요.", store.status);
+
+            ended.clear();
+            hear(service, "종료해 줘.");
+            assertTrue("the mode stays on (it ended here)", store.voiceControlActive);
+            assertEquals("asked about the guidance", "길안내를 끌까요? ‘응’ 하면 할게요", store.status);
+            assertTrue("nothing ended before the yes", ended.isEmpty());
+            hear(service, "응");
+            assertEquals("the yes ends the guidance", List.of("com.nhn.android.nmap"), ended);
+            assertTrue(store.voiceControlActive);
+
+            Intent next; while ((next = shadowOf(app).getNextStartedActivity()) != null) {}
+            for (String w : new String[]{"음성 조작 모델 변경 메뉴 띄워줘.", "모델 변경 메뉴 띄워줘."}) {
+                hear(service, w);
+                Intent opened = null; while ((next = shadowOf(app).getNextStartedActivity()) != null) if (next.getComponent() != null && next.getComponent().getClassName().equals(VoiceControlModelActivity.class.getName())) opened = next;
+                assertNotNull(w + " opens the model menu", opened);
+                assertNotEquals("not read as the mode's own words", "지금 음성조작 모드예요", store.status);
+            }
+            assertTrue("not one AI request for any of these: " + requests, requests.isEmpty());
+
+            // Nothing runs: a bare 종료 is the mode's, as before. "음성조작 종료" always is.
+            notices.clear(); if (told != null) told.run(); idle();
+            hear(service, "종료해 줘."); idle();
+            assertFalse("with nothing running the mode ends", store.voiceControlActive);
+        } finally {
+            notices.clear(); GroqWork.net = real; BuddyActs.installed = null; PhoneService.keys = null; BuddyActs.navigationEnder = null;
+            service.onDestroy(); store.settings.edit().remove("savedPlaces").commit();
+        }
+    }
+
+    /**
+     * F5: Gemini 디시전 below its confidence (or not answering) is not silently nothing: the words go to the mode's free AI (Groq
+     * here, a fake), through the same checks. A confident ignore asks no one. Fakes only: never Gemini.
+     */
+    @Test public void anUnsureDecisionGoesToTheFreeAi() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        GroqWork.Net realNet = GroqWork.net;
+        List<org.json.JSONObject> decisions = new ArrayList<>(), llm = new ArrayList<>();
+        String[] choice = {"navigate"}; double[] confidence = {0.48}; boolean[] down = {false};
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = s -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> {
+                decisions.add(body);
+                if (down[0]) throw new java.io.IOException("timeout");
+                return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice[0]).put("confidence", confidence[0])));
+            };
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
+                llm.add(new org.json.JSONObject(new String(body, java.nio.charset.StandardCharsets.UTF_8)));
+                return new GroqWork.Reply(200, java.util.Map.of(), "{\"choices\":[{\"message\":{\"content\":\"{\\\"act\\\":\\\"do\\\",\\\"tool\\\":\\\"volume\\\",\\\"direction\\\":\\\"up\\\",\\\"say\\\":\\\"소리를 키웠어요\\\"}\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}");
+            };
+            VoiceControlService.stages.clear();
+            hear(service, "강남역 쪽으로 좀 가 줄래");
+            assertEquals("one Decisions request", 1, decisions.size());
+            assertTrue("the choices now have the phone's keys", decisions.get(0).getJSONObject("questions").getJSONObject("next").getJSONObject("criteria").has("go_home"));
+            assertEquals("unsure (48%): the free AI is asked, with the mode's rules", 1, llm.size());
+            assertTrue("the same rules", llm.get(0).toString().contains("음성조작 모드"));
+            assertTrue("named in its times: " + VoiceControlService.lastTiming.how, VoiceControlService.lastTiming.how.startsWith("디시전→"));
+            assertTrue("and its act is done", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            assertTrue("the hand-off is in the phone log", store.phoneLogText().contains("디시전 확신 없음 →"));
+            // A confident ignore is a judgment: no one else is asked.
+            choice[0] = "ignore"; confidence[0] = 0.9; llm.clear(); VoiceControlService.stages.clear();
+            hear(service, "사랑해 너를 너무 사랑해");
+            assertTrue("noise judged noise costs no second request", llm.isEmpty());
+            assertFalse(VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            // Decisions not answering: the words are not lost.
+            down[0] = true; llm.clear();
+            hear(service, "소리 좀 더 크게 해 줄래");
+            assertEquals("Decisions failed: the free AI judges", 1, llm.size());
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; GroqWork.net = realNet; service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
+
+    /** F3: a phone job's end is said in the bubble, and one Decision stopped in is said as not done, with where and why. */
+    @Test public void aPhoneJobsEndIsSaid() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            dev.jun.gyeot.core.BuddyJobs.Job job = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "Chrome", "데스크탑 모드로 바꿔줘", System.currentTimeMillis());
+            dev.jun.gyeot.core.DecisionPhone.HandBack back = new dev.jun.gyeot.core.DecisionPhone.HandBack(dev.jun.gyeot.core.DecisionPhone.HANDED_BACK + " 다음 동작을 확신하지 못했어요 · 가장 가까운 동작 ‘The goal is already achieved’ 49%.",
+                "done", 0.49, new org.json.JSONObject().put("app_label", "Chrome"), List.of());
+            dev.jun.gyeot.core.BuddyJobs.end(job, dev.jun.gyeot.core.BuddyJobs.State.FAILED, dev.jun.gyeot.core.DecisionPhone.plain(back), System.currentTimeMillis());
+            idle();
+            assertEquals("where it stopped and why, for a person", "Chrome에서 멈췄어요 · 다음에 누를 곳을 확신하지 못했어요(49%)", store.status);
+            dev.jun.gyeot.core.BuddyJobs.Job done = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "배민", "장바구니 담아 줘", System.currentTimeMillis());
+            dev.jun.gyeot.core.BuddyJobs.end(done, dev.jun.gyeot.core.BuddyJobs.State.DONE, "담았어요", System.currentTimeMillis());
+            idle();
+            assertTrue("a finished job is said too: " + store.status, store.status.contains("배민") && store.status.contains("끝났어요"));
+            dev.jun.gyeot.core.BuddyJobs.drop(job); dev.jun.gyeot.core.BuddyJobs.drop(done);
+        } finally { service.onDestroy(); }
+    }
+
+    /**
+     * F4, the button (준: "버튼 만들어"; the handle is only pulled, no notification action): while the mode runs a small pill with
+     * the model's name and ⌄ sits under the handle in the bubble's column: its own window, 44dp tall to the touch, never over
+     * the handle (pulled out too) or the bubble (one line or two); a tap whose finger moves a little (the handle's long press
+     * failed on exactly that) opens the one ModelPopover there; a choice is used from the next utterance and the pill's name
+     * changes; it leaves on the lock screen, while a phone job runs, and with the mode. Pictures: build/vc-phone.
+     */
+    private void modelButton(String suffix) throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().putBoolean("edgeButton", true).putBoolean("edgeRight", true).putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).commit();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone);
+        EdgeButton edge = new EdgeButton(phone, store); edge.refresh(); idle();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).commit();
+        try {
+            for (int i = 0; i < 50; i++) { Thread.sleep(10); idle(); }
+            VoiceControlModelButton button = service.modelButton();
+            assertNotNull("the mode has a model button of its own", button);
+            assertTrue("shown while the mode runs", button.shown());
+            float d = app.getResources().getDisplayMetrics().density;
+            int screenW = app.getResources().getDisplayMetrics().widthPixels, screenH = app.getResources().getDisplayMetrics().heightPixels;
+            int[] spot = {1, store.settings.getInt("edgeY", Math.round(screenH / 3f)), Math.round(28 * d), Math.round(76 * d)};
+            WindowManager.LayoutParams p = button.params();
+            assertEquals("the accessibility service's overlay, as the bubble", WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, p.type);
+            assertEquals("it takes touches (the bubble never does)", 0, p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            assertTrue("only on itself", (p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) != 0 && (p.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0);
+            assertEquals("a 44dp touch target", Math.round(44 * d), p.height);
+            assertTrue("a small pill, not a bar: " + p.width / d + "dp", p.width >= Math.round(64 * d) && p.width <= Math.round(170 * d));
+            String model = button.name().getText().toString();
+            assertFalse("the model's short name on it", model.isBlank() || model.equals("AI 고르기"));
+            assertTrue(String.valueOf(button.view().getContentDescription()).contains("모델"));
+            Rect at = button.onScreen(screenW), handle = new Rect(screenW - spot[2], spot[1], screenW, spot[1] + spot[3]);
+            Rect pulled = new Rect(handle.left - Math.round(96 * d), handle.top, handle.right, handle.bottom);
+            assertFalse("never on the handle: " + at + " vs " + handle, Rect.intersects(at, handle));
+            assertFalse("nor where the handle stretches when pulled", Rect.intersects(at, pulled));
+            assertTrue("right by the handle (under it, or above near the bottom)", at.top == handle.bottom + Math.round(2 * d) || at.bottom == handle.top - Math.round(2 * d));
+            assertTrue("on the screen", at.left >= 0 && at.right <= screenW && at.top >= 0 && at.bottom <= screenH);
+
+            // With a one-line and a two-line bubble: never under either, and it does not move.
+            VoiceControlBubble bubble = new VoiceControlBubble(phone, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+            bubble.beside(true, spot[1], spot[2], spot[3]);
+            View h = edge.handle(); h.measure(View.MeasureSpec.makeMeasureSpec(spot[2], View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(spot[3], View.MeasureSpec.EXACTLY)); h.layout(0, 0, spot[2], spot[3]);
+            View pillView = button.view(); pillView.measure(View.MeasureSpec.makeMeasureSpec(p.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(p.height, View.MeasureSpec.EXACTLY)); pillView.layout(0, 0, p.width, p.height);
+            String[][] lines = {{"one_line", "루리웹 열었어요"}, {"two_lines", "카카오톡에서 ‘엄마한테 오늘 저녁 늦는다고 보내 줘’ 할까요? ‘응’ 하면 할게요"}};
+            for (String[] line : lines) {
+                bubble.say(line[1], "");
+                View pill = bubble.view(); pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); pill.layout(0, 0, pill.getMeasuredWidth(), pill.getMeasuredHeight());
+                if (line[0].equals("two_lines")) assertEquals("a two-line answer", 2, bubble.line().getLayout().getLineCount());
+                WindowManager.LayoutParams bp = bubble.params();
+                Rect said = new Rect(screenW - bp.x - pill.getMeasuredWidth(), bp.y, screenW - bp.x, bp.y + pill.getMeasuredHeight());
+                assertFalse("never under the bubble (" + line[0] + "): " + at + " vs " + said, Rect.intersects(at, said));
+                assertEquals("it stays where it is whatever the bubble says", at, button.onScreen(screenW));
+                int pad = Math.round(16 * d), top = Math.min(said.top, Math.min(handle.top, at.top)) - pad, bottom = Math.max(said.bottom, Math.max(handle.bottom, at.bottom)) + pad, left = Math.max(0, Math.min(said.left, at.left) - pad);
+                Bitmap picture = Bitmap.createBitmap(screenW - left, bottom - top, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(picture); c.drawColor(0xffe9e6df);
+                c.save(); c.translate(handle.left - left, handle.top - top); h.draw(c); c.restore();
+                c.save(); c.translate(said.left - left, said.top - top); pill.draw(c); c.restore();
+                c.save(); c.translate(at.left - left, at.top - top); pillView.draw(c); c.restore();
+                try (FileOutputStream o = new FileOutputStream(shot("model_button" + suffix + "_" + line[0] + ".png"))) { picture.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            }
+            bubble.close();
+
+            // A tap as a finger makes it: down, a few dp of movement, up (the handle's long press died on this).
+            View v = button.view(); assertTrue(v.isAttachedToWindow() || v.getWidth() > 0);
+            float cx = p.width / 2f, cy = p.height / 2f; long t = SystemClock.uptimeMillis();
+            Intent next; while ((next = shadowOf(app).getNextStartedActivity()) != null) {}
+            send(v, MotionEvent.ACTION_DOWN, cx, cy, t); send(v, MotionEvent.ACTION_MOVE, cx + 3 * d, cy + 2 * d, t + 30); send(v, MotionEvent.ACTION_MOVE, cx + 6 * d, cy - 3 * d, t + 60); send(v, MotionEvent.ACTION_UP, cx + 6 * d, cy - 3 * d, t + 90);
+            Intent opened = null;
+            while ((next = shadowOf(app).getNextStartedActivity()) != null) {
+                String name = next.getComponent() == null ? "" : next.getComponent().getClassName();
+                assertNotEquals("a tap on the button is never a pull", QuickVoiceActivity.class.getName(), name);
+                if (name.equals(VoiceControlModelActivity.class.getName())) opened = next;
+            }
+            assertNotNull("the tap opens the model menu", opened);
+            int[] where = opened.getIntArrayExtra(VoiceControlModelActivity.AT);
+            assertArrayEquals("at the button", new int[]{at.left, at.top, at.width(), at.height()}, where);
+            VoiceControlModelActivity a = Robolectric.buildActivity(VoiceControlModelActivity.class, opened).setup().get(); idle();
+            assertNotNull("ModelPopover (the one model menu)", a.menu());
+            PopupWindow menu = a.menu().window(); assertTrue(menu.isShowing());
+            View card = menu.getContentView(); card.measure(View.MeasureSpec.makeMeasureSpec(menu.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
+            int[] xy = a.menu().position(menu.getWidth(), menu.getHeight());
+            Rect cardAt = new Rect(xy[0], xy[1], xy[0] + menu.getWidth(), xy[1] + menu.getHeight());
+            assertFalse("the card is beside its button, never over it: " + cardAt + " vs " + at, Rect.intersects(cardAt, at));
+            assertTrue("the card is on the screen", cardAt.top >= 0 && cardAt.bottom <= screenH && cardAt.left >= 0 && cardAt.right <= screenW);
+            Bitmap b = Bitmap.createBitmap(Math.max(1, card.getWidth()), Math.max(1, card.getHeight()), Bitmap.Config.ARGB_8888); card.draw(new Canvas(b));
+            try (FileOutputStream o = new FileOutputStream(shot("model_menu_from_button" + suffix + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            View twenty = PopupMenuTests.find(card, x -> x instanceof TextView tv && tv.getText().toString().equals("GPT OSS 20B") && x.isShown());
+            assertNotNull("GPT OSS 20B listed", twenty);
+            View row = twenty; while (row != null && !row.hasOnClickListeners()) row = (View) row.getParent();
+            assertNotNull(row); row.performClick(); idle();
+            assertEquals("used from the next utterance", "openai/gpt-oss-20b", ScopedModels.voiceControl(store).model(WorkBook.GROQ));
+            assertTrue("the choice is told to the mode", started(services(app), VoiceControlService.class, VoiceControlService.MODEL));
+            service.onStartCommand(new Intent(app, VoiceControlService.class).setAction(VoiceControlService.MODEL), 0, 2);
+            for (int i = 0; i < 50 && !"GPT OSS 20B".contentEquals(button.name().getText()); i++) { Thread.sleep(10); idle(); }
+            assertEquals("the button names the new model", "GPT OSS 20B", button.name().getText().toString());
+            assertTrue("and the mode says so: " + store.status, store.status.contains("다음 말부터"));
+
+            // A finger that leaves the button opens nothing.
+            send(v, MotionEvent.ACTION_DOWN, cx, cy, t + 500); send(v, MotionEvent.ACTION_MOVE, cx - 120 * d, cy + 90 * d, t + 560); send(v, MotionEvent.ACTION_UP, cx - 120 * d, cy + 90 * d, t + 600);
+            while ((next = shadowOf(app).getNextStartedActivity()) != null) assertNotEquals(VoiceControlModelActivity.class.getName(), next.getComponent() == null ? "" : next.getComponent().getClassName());
+
+            // It leaves while a phone job taps the screen, and comes back; it goes with the mode.
+            PhoneService.gate.arm(); store.changed(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+            assertFalse("away while phone control runs", button.shown());
+            PhoneService.gate.stop(); store.changed(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+            assertTrue("back after it", button.shown());
+            service.onDestroy(); idle();
+            assertFalse("gone with the mode", button.shown());
+        } finally { PhoneService.gate.stop(); try { service.onDestroy(); } catch (RuntimeException alreadyOver) {} edge.close(); phoneService(null); }
+    }
+    @Test public void aModelButtonOfItsOwnOnAPhone() throws Exception { modelButton("_phone"); }
+    @Config(qualifiers = PopupMenuTests.FOLD)
+    @Test public void aModelButtonOfItsOwnOnAnUnfoldedFold() throws Exception { modelButton("_fold"); }
 }

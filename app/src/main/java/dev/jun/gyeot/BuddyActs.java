@@ -150,6 +150,8 @@ final class BuddyActs {
                     return started(context, DeviceActionRunner.start(context, search, overlay), "", true);
                 }
                 case "navigate" -> { return navigate(context, act, overlay); }
+                case "navigate_end" -> { return endNavigation(context, overlay); }
+                case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
                 case "play" -> { return play(context, act, overlay); }
                 case "share" -> { return share(context, act, overlay); }
                 case "message" -> { return message(context, act, overlay); }
@@ -281,6 +283,13 @@ final class BuddyActs {
         DeviceActions.Action action; dev.jun.gyeot.core.NaverPlaces.Place place = null;
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> all = store.savedPlaces();
         dev.jun.gyeot.core.SavedPlaces.Saved saved = dev.jun.gyeot.core.SavedPlaces.match(destination, all);
+        // 홈 · 홈 화면 · 바탕화면 is the launcher, never a place to drive to (준's "홈으로 가 줘" started guidance to ‘홈’), unless a
+        // saved place is called that.
+        if (saved == null && dev.jun.gyeot.core.VoiceWords.homeScreen(destination)) {
+            store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ → 길이 아니라 홈 화면");
+            BuddyVoice.Outcome home = phoneKey(context, "home", overlay);
+            return MISS.get() != null ? home : said("홈 화면으로 갔어.");
+        }
         store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ → " + (saved != null ? "자주 가는 곳 " + (saved.name().isEmpty() ? saved.address() : saved.name()) : "자주 가는 곳 아님 (저장 " + all.size() + "곳)"));
         // 집·회사 not saved yet: not a map search for the word 집 (준: "집으로 가자니깐 엉뚱한 걸 여는데?"), but where it is saved.
         if (saved == null && dev.jun.gyeot.core.SavedPlaces.own(destination)) {
@@ -445,6 +454,67 @@ final class BuddyActs {
             DeviceActionRunner.start(context, home, overlay);
         }
         return said("");
+    }
+    /**
+     * One of the phone's own keys (홈 화면 가 줘, 뒤로 가기, 최근 앱, 알림창): pressed through 폰 조작's accessibility connection (no
+     * reading of the screen, no 2단계 허용 needed, as closing an app). Home without it goes by the home intent; the others say
+     * what to turn on.
+     */
+    private static BuddyVoice.Outcome phoneKey(Context context, String key, boolean overlay) {
+        if (!java.util.Set.of("home", "back", "recents", "notifications").contains(key)) return fail("어떤 버튼인지 모르겠어.", "");
+        if (PhoneService.key(key)) return said("");
+        if ("home".equals(key)) {
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return started(context, DeviceActionRunner.start(context, home, overlay), "", true);
+        }
+        return fail(PhoneService.connected() ? "버튼을 누르지 못했어." : "그건 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", PhoneService.connected() ? "" : "accessibility");
+    }
+    /** How the navigation apps word the button that ends guidance, and the one that confirms it. */
+    static final java.util.List<String> NAV_END = java.util.List.of("안내종료", "안내 종료", "길안내 종료", "경로 안내 종료", "경로안내 종료", "안내 끝내기", "종료"),
+        NAV_END_YES = java.util.List.of("종료", "확인", "예", "네", "안내종료", "안내 종료");
+    /** Tests put their own here: ends the guidance of this app, true when it did (null: the phone's). */
+    static java.util.function.Predicate<String> navigationEnder;
+    /**
+     * The road guidance that runs now, ended (준: "내비게이션 종료해 줘" had no tool at all; closing the app left the map guiding
+     * from its notification). Which app guides is its ongoing navigation notice (NoticeListener, core/Driving). First the
+     * notice's own action (안내 종료 · 종료), which needs no screen; else, with 폰 조작 connected, the app is brought forward and
+     * its end button pressed (PhoneService.pressWhenShown, then the confirm), the words it saw kept in the phone log when it
+     * could not. Done only when the navigation notice is gone; otherwise why not.
+     */
+    private static BuddyVoice.Outcome endNavigation(Context context, boolean overlay) {
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        dev.jun.gyeot.core.Driving.State state = dev.jun.gyeot.core.Driving.of(NoticeListener.navigation(), false);
+        if (!state.navigating()) return new BuddyVoice.Outcome(NoticeListener.connected() ? "지금은 길안내 중이 아니야." : "길안내 중인지 알 수 없어. 알림 접근을 켜 주면 내가 끌 수 있어.", false, null);
+        String pkg = state.navPkg(), app = dev.jun.gyeot.core.Driving.label(pkg);
+        if (navigationEnder != null) return navigationEnder.test(pkg) ? said(app + " 길안내 껐어.") : fail(app + " 길안내를 못 껐어.", "");
+        String pressed = NoticeListener.pressAction(pkg, java.util.regex.Pattern.compile("안내\\s*종료|종료|끝내기|안내\\s*중지|\\b(?:exit|stop|end)\\b", java.util.regex.Pattern.CASE_INSENSITIVE));
+        if (pressed != null && gone(pkg, 3_000)) { store.phoneLog("  · 퍼레 · " + app + " 길안내 끔 · 알림의 ‘" + pressed + "’"); return said(app + " 길안내 껐어."); }
+        if (!PhoneService.connected()) return fail(app + " 길안내는 내가 못 꺼. 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 끌 수 있어.", "accessibility");
+        Intent front = context.getPackageManager().getLaunchIntentForPackage(pkg);
+        if (front != null) DeviceActionRunner.start(context, front.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), overlay);
+        String[] missed = {""};
+        java.util.concurrent.CountDownLatch first = new java.util.concurrent.CountDownLatch(1);
+        PhoneService.pressWhenShown(pkg, NAV_END.subList(0, NAV_END.size() - 1), 6_000, label -> first.countDown(), why -> { missed[0] = why; first.countDown(); });
+        try { first.await(8, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        if (missed[0].isEmpty() && !gone(pkg, 1_200)) {
+            // The app asks once more ("안내를 종료할까요?"): its yes.
+            java.util.concurrent.CountDownLatch second = new java.util.concurrent.CountDownLatch(1);
+            PhoneService.pressWhenShown(pkg, NAV_END_YES, 3_000, label -> second.countDown(), why -> { missed[0] = why; second.countDown(); });
+            try { second.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        }
+        if (gone(pkg, 4_000)) { store.phoneLog("  · 퍼레 · " + app + " 길안내 끔 · 화면의 버튼"); return said(app + " 길안내 껐어."); }
+        store.phoneLog("  · 퍼레 · " + app + " 길안내를 못 끔 · " + (missed[0].isEmpty() ? "버튼을 눌렀지만 안내가 그대로예요" : missed[0]));
+        return fail(app + " 길안내를 못 껐어. " + app + " 화면의 ‘안내종료’를 눌러 줘.", "");
+    }
+    /** Whether that app's navigation notice is gone within this long (the guidance ended). Off the main thread. */
+    private static boolean gone(String pkg, long withinMs) {
+        long until = android.os.SystemClock.uptimeMillis() + withinMs;
+        while (true) {
+            dev.jun.gyeot.core.Driving.State s = dev.jun.gyeot.core.Driving.of(NoticeListener.navigation(), false);
+            if (!s.navigating() || !pkg.equals(s.navPkg())) return true;
+            if (android.os.SystemClock.uptimeMillis() >= until) return false;
+            try { Thread.sleep(150); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return false; }
+        }
     }
     /** The first of these some app here handles, started (or what kept it from opening); null when none is handled. */
     private static BuddyVoice.Outcome first(Context context, boolean overlay, Intent... tries) {
@@ -867,6 +937,35 @@ final class BuddyActs {
     }
     /** Of apps (id → {label, package}), the one a spoken name means: the same label, else one starting with it, else one containing it; shorter first. */
     static String bestApp(Map<String, String[]> apps, String spoken) {
+        String id = exactOrPart(apps, spoken);
+        if (id != null) return id;
+        // No label is or holds the name: the one that sounds like it ("룰리앱", as a recognizer wrote 루리웹; core/AppNames).
+        java.util.List<String> labels = new java.util.ArrayList<>(); for (String[] v : apps.values()) labels.add(v[0]);
+        String near = dev.jun.gyeot.core.AppNames.closest(spoken, labels);
+        if (near != null) for (Map.Entry<String, String[]> e : apps.entrySet()) if (near.equals(e.getValue()[0])) return e.getKey();
+        return null;
+    }
+    /**
+     * The one installed app a spoken name means with no model asked (음성조작 모드's "<앱> 열어 줘 · 들어가 줘 · 켜 줘 · 실행해 줘":
+     * a model thought 15 s over it): its label as shown, or null when none or more than one fits (core/AppNames.one; exactOnly
+     * while a song plays). Off the main thread.
+     */
+    static String oneApp(Context context, String spoken, boolean exactOnly) {
+        java.util.List<String> labels = labels(context);
+        return labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly);
+    }
+    /** Tests put their own installed labels here (null: the launcher's). */
+    static java.util.function.Supplier<java.util.List<String>> installed;
+    /** Every launchable app's label (reading them the first time takes a second or two: 음성조작 모드 reads them as it starts). */
+    static java.util.List<String> labels(Context context) {
+        if (installed != null) return installed.get();
+        java.util.List<String> out = new java.util.ArrayList<>();
+        LauncherApps launcher = context.getSystemService(LauncherApps.class); if (launcher == null) return out;
+        try { for (UserHandle u : launcher.getProfiles()) for (LauncherActivityInfo info : launcher.getActivityList(null, u)) out.add(String.valueOf(info.getLabel())); }
+        catch (RuntimeException unreadable) { /* none */ }
+        return out;
+    }
+    private static String exactOrPart(Map<String, String[]> apps, String spoken) {
         String want = appKey(spoken).replaceAll("앱$|어플$", "");
         if (want.isEmpty()) return null;
         String alias = APP_ALIASES.getOrDefault(want, "");

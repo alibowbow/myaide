@@ -89,6 +89,23 @@ CASES = [
     ('음성대화 모드로 바꿔', 'local:command:TO_VOICE', {}),
     ('그만', 'local:command:STOP', {}),
     ('Opus5.5 high로 바꿔줘', 'local:model', {}),
+    # 준의 2026-12-02 기록 (폰이 모델 없이 정한다: 앱 열기·홈·가로·자주 가는 곳·길안내 끝·모델 메뉴)
+    ('룰리앱 들어가줘.', 'open_app', {}),
+    ('홈 화면 가줘.', 'phone_key', {}),
+    ('홈으로 가 줘.', 'phone_key', {}),
+    ('내 폰 가로 모드로 바꿔 줘.', 'rotation', {}),
+    ('집으로 가자.', 'navigate', {}),
+    ('집에 가자.', 'navigate', {}),
+    ('경로 안내를 시작합니다. 내비게이션 종료해 줘.', 'navigate_end', {'navigation': NAV, 'navSpeaking': True}),
+    ('종료해 줘.', 'navigate_end', {'navigation': NAV}),
+    ('모델 변경 메뉴 띄워줘.', 'local:menu', {}),
+    ('음성 조작 모델 변경 메뉴 띄워줘.', 'local:menu', {}),
+    # 그 규칙에 걸릴 만한 잡음
+    ('문을 열어 줘 내 마음의 문을', 'ignore', {'playing': SONG}),
+    ('우리 집으로 가자 손잡고', 'ignore', {'playing': SONG}),
+    ('뒤로 가지 마 앞만 보고 가', 'ignore', {'playing': SONG}),
+    ('9회 말 투아웃 홈으로 들어옵니다 홈런입니다', 'ignore', {'playing': 'SBS 스포츠 · 라디오'}),
+    ('종료 버튼을 눌러 주세요 지금 바로', 'ignore', {'playing': 'MBC FM4U · 라디오'}),
     ('시청해 주셔서 감사합니다', 'ignore', {'playing': SONG}),
 ]
 
@@ -173,6 +190,11 @@ def main():
             got = case['local'][5:]
             if want == 'ignore':
                 noise_acts.append(words)
+        elif case['local'].startswith('ask:'):
+            # The phone's own question ("집으로 안내할까요?", "길안내를 끌까요?"): done only after a spoken yes.
+            got = case['local'][4:]
+            if want == 'ignore':
+                held.append(words)
         elif case['local'] and case['local'] not in ('navigation', 'invented'):
             got = 'local:' + case['local']
         elif answer and answer.startswith('ERROR'):

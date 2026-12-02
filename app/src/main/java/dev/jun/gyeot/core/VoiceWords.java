@@ -1,0 +1,194 @@
+package dev.jun.gyeot.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiFunction;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONObject;
+
+/**
+ * 음성조작 모드's words read on the phone, before any model (준, after a drive with the mode on a Galaxy Z Fold: "폰유즈가 쓰레기
+ * 같아. 제대로 되는게 없어", "왜 우리앱은.."). That day's log: a model thought 15 to 23 s over "룰리앱 들어가줘" and "모델 변경 메뉴
+ * 띄워줘"; "홈으로 가 줘" started road guidance to ‘홈’; "집으로 가자" three times did nothing; "경로 안내를 시작합니다. 내비게이션
+ * 종료해 줘." was dropped whole as a navigation prompt; "종료해 줘" ended the mode instead of the guidance. Here, whole
+ * utterances only (a longer line is a song's, a talk's or the model's): an app to open by name, the phone's own keys (home, back,
+ * recent apps, the notification panel) and the screen's direction, the mode's model menu, the navigation app's sentences cut
+ * from the owner's, the end of road guidance, a bare "종료해 줘" that names nothing, and "<saved place>(으)로 가자". Plain Java
+ * (tools/VoiceControlRegression).
+ */
+public final class VoiceWords {
+    private VoiceWords() {}
+
+    /** Polite endings taken off before a whole-utterance match ("…바꿔 줘요" → …바꿔). */
+    private static final Pattern END = Pattern.compile("(?:해주세요|해줘요|해줄래|해줘|주세요|줘요|줄래|줘|해요|요|좀)$");
+    private static String bare(String words) {
+        String t = VoiceControl.flat(words);
+        for (int i = 0; i < 2; i++) { String before = t; t = END.matcher(t).replaceFirst(""); if (t.equals(before)) break; }
+        return t;
+    }
+
+    // ── "<app> 열어 / 들어가 / 켜 / 실행 / 띄워" ─────────────────────────────────────
+
+    private static final Pattern OPEN = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:열어|열어봐|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|띄워\\s*봐)\\s*(?:줘|줘요|줄래|주세요|봐|라)?[.!?。]*$");
+    /** Words that make it more than one thing to open ("카톡 열어서 엄마한테 보내 줘"). */
+    private static final Pattern MORE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게");
+    /**
+     * The name said in a whole-utterance "…열어 줘 / 들어가 줘 / 켜 줘 / 실행해 줘 / 띄워 줘"; "" otherwise. Whether it is an app is the
+     * phone's to say (AppNames.one over the installed labels): "문을 열어 줘" names 문, and no app is called that.
+     */
+    public static String opens(String words) {
+        if (words == null) return "";
+        Matcher m = OPEN.matcher(words.strip());
+        if (!m.matches()) return "";
+        String name = m.group(1).strip();
+        return MORE.matcher(name).find() ? "" : name;
+    }
+
+    // ── the phone's keys and the screen's direction ──────────────────────────────
+
+    private static final String PHONE = "(?:내|우리)?(?:휴대폰|핸드폰|스마트폰|폰)?(?:의)?";
+    private static final Pattern HOME = Pattern.compile("^" + PHONE + "(?:(?:홈화면|바탕화면|메인화면|첫화면)(?:으로|로|에)?(?:가|가자|이동|이동해|나가|돌아가|보여|열어|띄워)?|홈(?:으로|에)(?:가|가자|이동|이동해|나가|돌아가)?|홈버튼(?:눌러)?|홈가)$");
+    private static final Pattern BACK = Pattern.compile("^(?:뒤로가기(?:눌러|해|버튼|버튼눌러)?|백버튼(?:눌러)?|이전화면(?:으로)?(?:가|돌아가|이동|이동해)?|전화면으로(?:가|돌아가)?)$");
+    private static final Pattern RECENTS = Pattern.compile("^" + PHONE + "(?:최근앱|최근실행앱|최근에쓴앱|최근화면|실행중인앱|멀티태스킹|앱전환)(?:을|를)?(?:목록|화면)?(?:보여|열어|띄워|눌러)?$");
+    private static final Pattern NOTICES = Pattern.compile("^" + PHONE + "(?:알림창|알림패널|알림센터|상태바|상단바)(?:을|를)?(?:내려|열어|보여|띄워|펼쳐)?$");
+    private static final Pattern TURN = Pattern.compile("^" + PHONE + "(?:화면)?(?:을|를)?(가로|세로)(?:(?:모드|방향|화면)(?:으로|로)?(?:바꿔|돌려|전환|전환해|변경|변경해|고정|고정해|해|보여)?|(?:으로|로)(?:바꿔|돌려|전환|전환해|변경|변경해|고정|고정해|해|보여|눕혀|세워))$");
+    private static final Pattern AUTO = Pattern.compile("^" + PHONE + "(?:화면)?자동회전(?:을|를|으로|로)?(?:켜|해|바꿔)?$");
+    /** The longest such command (flat letters). */
+    static final int KEY_MOST = 16;
+    /**
+     * {tool, key, value, line} for a whole-utterance key or direction command ("홈 화면 가줘", "내 폰 가로 모드로 바꿔 줘", "뒤로
+     * 가기", "최근 앱 보여 줘", "알림창 내려 줘"); null otherwise. A bare 홈·뒤로·가로·세로, and "뒤로 가 줘" (said to a driver too),
+     * are not: the model hears those with the moment. line "" leaves the words to the phone's own ("가로로 고정했어요").
+     */
+    public static String[] key(String words) {
+        String t = bare(words);
+        if (t.isEmpty() || t.length() > KEY_MOST) return null;
+        if (HOME.matcher(t).matches()) return new String[]{"phone_key", "key", "home", "홈 화면으로 갔어요"};
+        if (BACK.matcher(t).matches()) return new String[]{"phone_key", "key", "back", "뒤로 갔어요"};
+        if (RECENTS.matcher(t).matches()) return new String[]{"phone_key", "key", "recents", "최근 앱을 열었어요"};
+        if (NOTICES.matcher(t).matches()) return new String[]{"phone_key", "key", "notifications", "알림창을 내렸어요"};
+        Matcher m = TURN.matcher(t);
+        if (m.matches()) return new String[]{"rotation", "mode", "가로".equals(m.group(1)) ? "landscape" : "portrait", ""};
+        if (AUTO.matcher(t).matches()) return new String[]{"rotation", "mode", "auto", ""};
+        return null;
+    }
+    /** "홈", "홈 화면", "휴대폰 홈 화면", "바탕화면": the launcher, never a place to drive to ("홈으로 가 줘" started guidance to ‘홈’). */
+    public static boolean homeScreen(String destination) {
+        return VoiceControl.flat(destination).replaceAll("(으로|로|에|까지)$", "").matches(PHONE + "(?:홈|홈화면|바탕화면|메인화면|첫화면)");
+    }
+
+    // ── the mode's model menu ────────────────────────────────────────────────────
+
+    private static final Pattern MODEL_MENU = Pattern.compile("^(?:음성조작|음성으로조작|조작모드|조작)?(?:의)?(?:ai)?모델(?:을|를|좀)?"
+        + "(?:(?:변경|선택|설정|고르기|바꾸기|고르는|바꾸는)?(?:메뉴|목록|리스트|창|화면)(?:을|를|좀)?(?:띄워|열어|보여|켜|불러|나오게해)?|변경|변경해|바꿔|바꾸자|바꿀래|바꾸고싶어|선택|선택해|선택할래|골라|고를래|고를게)$");
+    /**
+     * "모델 변경 메뉴 띄워줘", "음성 조작 모델 변경 메뉴 띄워줘", "모델 바꿔 줘" with no model named: the mode's model menu opens (the
+     * first was read as "음성조작 모드로 바꿔", the second sat 14 s in a model that has no such tool). A model named ("Opus로 바꿔
+     * 줘") is SpokenModels'.
+     */
+    public static boolean modelMenu(String words) {
+        String t = bare(words);
+        return !t.isEmpty() && t.length() <= 20 && MODEL_MENU.matcher(t).matches();
+    }
+
+    // ── road guidance: its sentences cut off, its end ────────────────────────────
+
+    /** A sentence in the navigation's own register ("오른쪽 차로를 이용하세요", "…안내하겠습니다"); "…해 주세요" is the owner's. */
+    private static final Pattern APP_SPEECH = Pattern.compile("(?:니다|니까|십시오|(?<!주)세요|게요|바랍니다)$");
+    private static final Pattern SENTENCE = Pattern.compile("(?<=[.!?。！？])\\s*|(?<=니다|십시오|세요)\\s+(?=\\S)");
+    /**
+     * The words without the navigation app's sentences ("경로 안내를 시작합니다. 내비게이션 종료해 줘." → "내비게이션 종료해 줘."): the
+     * recognizer glues the prompt the microphone caught to the command said right after it, and the whole was dropped. "" when
+     * all of it was the navigation's. Beside a prompt, another sentence in the navigation's register is its too.
+     */
+    public static String withoutPrompts(String words) {
+        if (words == null) return "";
+        String all = words.strip();
+        if (!VoiceControl.navigationPrompt(all)) return all;
+        List<String> pieces = new ArrayList<>();
+        for (String s : SENTENCE.split(all)) if (!s.isBlank() && !VoiceControl.navigationPrompt(s)) pieces.add(s.strip());
+        StringBuilder kept = new StringBuilder();
+        for (String s : pieces) {
+            if (APP_SPEECH.matcher(s.replaceAll("[\\s.!?。！？]+$", "")).find()) continue;
+            if (kept.length() > 0) kept.append(' ');
+            kept.append(s);
+        }
+        return kept.toString();
+    }
+
+    private static final Pattern END_GUIDANCE = Pattern.compile("^(?:네이버지도|네이버|티맵|카카오내비|카카오맵|구글지도|지도)?(?:내비게이션|네비게이션|내비|네비|길안내|경로안내|길찾기|안내)(?:를|을|은|는|좀|이제)?"
+        + "(?:종료|종료해|꺼|끄자|끝내|끝내자|취소|취소해|그만|그만해|중지|중지해|멈춰|닫아|안해도돼)$");
+    /** "내비게이션 종료해 줘", "길안내 꺼 줘", "안내 그만": the owner ends the road guidance (the app's own "안내를 종료합니다" is not this). */
+    public static boolean endsGuidance(String words) {
+        String t = bare(words);
+        return !t.isEmpty() && t.length() <= 18 && END_GUIDANCE.matcher(t).matches();
+    }
+    private static final Pattern BARE_OFF = Pattern.compile("^(?:이제|그냥|이거|그거)?(?:종료|종료해|꺼|끄자|끝|끝내|끝내자|닫아|취소|취소해)$");
+    /** A bare "종료해 줘", "꺼 줘", "닫아 줘" that names nothing: what it ends is what runs (the guidance, the music), never the mode by itself. */
+    public static boolean bareOff(String words) { return BARE_OFF.matcher(bare(words)).matches(); }
+
+    // ── "<saved place>(으)로 가자" ────────────────────────────────────────────────
+
+    private static final Pattern GO = Pattern.compile("^(?:이제|그럼|자|우리)?\\s*(.{1,12}?)\\s*(?:으로|로|에|까지)?\\s*"
+        + "(?:가자|가\\s*줘|가\\s*주세요|갈래|갈게|가\\s*보자|출발|출발해|출발하자|(?:길\\s*)?안내(?:\\s*해)?(?:\\s*(?:줘|주세요))?|데려다\\s*줘)(?:요)?[.!?。]*$");
+    /**
+     * The saved place (내비게이션 → 자주 가는 곳) a whole-utterance "…(으)로 가자 / 가 줘 / 출발 / 안내해 줘" names by one of its own
+     * words; null when it names none ("바다로 가자", "집에 가고 싶어", "집으로 가자 손잡고"). "집으로 가자" three times in a row did
+     * nothing: the model took 가자 for talk to someone in the car.
+     */
+    public static SavedPlaces.Saved goes(String words, List<SavedPlaces.Saved> places) {
+        if (words == null || places == null || places.isEmpty()) return null;
+        Matcher m = GO.matcher(words.strip());
+        if (!m.matches()) return null;
+        String said = m.group(1).strip(), key = SavedPlaces.key(said);
+        if (key.isEmpty()) return null;
+        for (SavedPlaces.Saved one : places) for (String w : one.words()) if (SavedPlaces.key(w).equals(key)) return one;
+        return SavedPlaces.own(said) ? SavedPlaces.match(said, places) : null;
+    }
+    // ── what the phone decides by itself, in order ───────────────────────────────
+
+    /**
+     * What the phone decides for an utterance before any model. kind: "" (the model judges), "menu" (the mode's model menu),
+     * "command:STOP" · "command:TO_VOICE" · "command:TO_CONTROL" (the mode itself), "model" (a model named: SpokenModels), "do"
+     * (act at once, with the bubble's line say: "" leaves it to the phone's own words) or "ask" (act after a spoken yes).
+     */
+    public record Local(String kind, JSONObject act, String say) {
+        static final Local NONE = new Local("", null, "");
+        public boolean none() { return kind.isEmpty(); }
+    }
+    private static Local of(String kind, String say, Object... act) { return new Local(kind, Jsons.obj(act), say); }
+    /**
+     * The order 음성조작 모드 reads an utterance in (VoiceControlService.decide; tools/voice_control_eval.py renders the same):
+     * the model menu, the mode's own words (a bare 종료 not the mode's while something runs), a model named, the end of road
+     * guidance, a bare "종료해 줘" while only guidance runs (asked: nothing in it says what), the fast commands (VoiceFast: none
+     * while the navigation voice was speaking), a saved place to go to (asked while music or another guidance runs), an app to
+     * open by its name. words: already cleaned (VoiceControl.clean) and without the navigation's sentences (withoutPrompts).
+     * app: the one installed app a spoken name means (its label) or null, exact names only when the flag is set (a song plays).
+     */
+    public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places, BiFunction<String, Boolean, String> app) {
+        if (words == null || words.isBlank()) return Local.NONE;
+        if (modelMenu(words)) return new Local("menu", null, "");
+        VoiceControl.Command command = VoiceControl.command(words, playing || navigating);
+        if (command != VoiceControl.Command.NONE) return new Local("command:" + command.name(), null, "");
+        if (SpokenModels.asked(words)) return new Local("model", null, "");
+        if (endsGuidance(words)) return of("do", "", "tool", "navigate_end");
+        if (navigating && !playing && bareOff(words)) return of("ask", "", "tool", "navigate_end");
+        VoiceFast.Hit fast = VoiceFast.match(words, navVoice);
+        if (fast != null) return new Local("do", fast.act(), fast.say());
+        if (navVoice) return Local.NONE;
+        if (goes(words, places) != null) return of(playing || navigating ? "ask" : "do", "", "tool", "navigate", "destination", placeSaid(words));
+        String named = opens(words);
+        if (!named.isEmpty() && app != null) {
+            String label = app.apply(named, playing);
+            if (label != null && !label.isBlank()) return of("do", label + " 열었어요", "tool", "open_app", "app", label);
+        }
+        return Local.NONE;
+    }
+
+    /** The word said for the place in a "…로 가자" (what navigate gets as its destination). */
+    public static String placeSaid(String words) {
+        Matcher m = words == null ? null : GO.matcher(words.strip());
+        return m != null && m.matches() ? m.group(1).strip() : "";
+    }
+}
