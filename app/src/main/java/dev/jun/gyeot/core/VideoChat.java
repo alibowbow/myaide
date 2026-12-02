@@ -153,10 +153,7 @@ public final class VideoChat {
         + "{\"prompt\": \"...\", \"aspect\": \"portrait\"}. The prompt is in English and describes the whole picture: its kind as the user asked, "
         + "which sets what is in it and how it is organized (그래픽 레코딩 / graphic recording: visual notes, with headings, icons, arrows, frames and speech "
         + "bubbles linking the ideas; 인포그래픽: bold numbers, icons, charts and blocks; 4컷 만화: four panels with characters and speech bubbles; anything "
-        + "else as the user words it); its look (medium, surface, palette, lettering), which follows the art direction given below when there is one, its "
-        + "colors included: a black-and-white direction stays black and white, a two- or three-color one keeps to those colors, and many bright colors only "
-        + "when the direction or the user asks for them; never fall back to the usual look of boxes each in a different pastel, a notebook or journal "
-        + "spread, a leather sketchbook, watercolor washes or doodle robots unless the direction or the user asks for that; the layout that fits this "
+        + "else as the user words it); its look (medium, surface, palette, lettering), as said at the end; the layout that fits this "
         + "content (a timeline, a cycle, a comparison, a flow, a hub with spokes, one big central visual with callouts, a ranking, a map …), not always a "
         + "title over a row of equal boxes joined by arrows; and "
         + "every piece of text to show, written word for word in Korean inside quotes: a short title and short labels only (at most about 25 Korean characters "
@@ -189,10 +186,13 @@ public final class VideoChat {
      * palette and layout feel, written into the prompt as binding for that picture (the kind, 그래픽 레코딩 · 인포그래픽 · 4컷 만화, sets
      * the structure; the style sets the look). Before, only the medium turned and the prompt asked for colors "as many and as bold
      * … as it calls for", so whatever the medium, GPT image drew the same many-colored pastel notebook spread. {id, name, direction}.
+     * The first, GPT에게 맡기기 (준: "자동은 돌아가기던데 그게 아니라 gpt에게 자유롭게 맡기기로"), has no direction: the look is GPT
+     * image's own choice for that video. Before, 자동 turned through the directions below in a fixed order, the app picking the look.
+     * Its id stays "auto" so a saved choice keeps working.
      */
     public static final String AUTO = "auto";
     public static final String[][] STYLES = {
-        {AUTO, "자동 (돌아가며)", ""},
+        {AUTO, "GPT에게 맡기기", ""},
         {"ink", "흑백 손글씨", "clean black-and-white hand lettering: black fine-liner and brush-pen ink on plain bright white paper (no notebook, no paper "
             + "texture); palette black and grays only, with at most one small accent color for one or two highlights; an airy, orderly layout with generous "
             + "white space, thin hand-drawn ink frames and arrows, no colored boxes or fills"},
@@ -216,58 +216,22 @@ public final class VideoChat {
         {"sketchnote", "알록달록 스케치노트", "a colorful sketchnote: hand-drawn visual notes with watercolor washes on a sketchbook spread, every section in its "
             + "own bright or pastel color, doodle icons and little characters, hand lettering, banners and ribbons; lively and many-colored"},
     };
-    /**
-     * 자동's turn through the directions, ordered so that the next one always changes the palette too (black and white, dark,
-     * muted, chalk, one accent, many colors, spot color, photographic), not only the medium.
-     */
-    static final String[] AUTO_ORDER = {"ink", "dark", "muted", "chalk", "minimal", "sketchnote", "editorial", "collage"};
-    /** A style's name ("자동 (돌아가며)", "모던 미니멀"); an unknown id is 자동. */
+    /** A style's name ("GPT에게 맡기기", "모던 미니멀"); an unknown id is GPT에게 맡기기. */
     public static String styleName(String id) { for (String[] s : STYLES) if (s[0].equals(id)) return s[1]; return STYLES[0][1]; }
-    /** A style's name without what follows it in brackets, for the + menu's one line ("자동"). */
-    public static String styleShort(String id) { return styleName(id).replaceAll("\\s*\\(.*\\)$", ""); }
-    /** A style's art direction ("" for 자동 or an unknown id). */
+    /** A style's name for the + menu's one line ("GPT 자유", "모던 미니멀"). */
+    public static String styleShort(String id) { return direction(id).isEmpty() ? "GPT 자유" : styleName(id); }
+    /** A style's art direction ("" for GPT에게 맡기기 or an unknown id). */
     public static String direction(String id) { for (String[] s : STYLES) if (s[0].equals(id)) return s[2]; return ""; }
-    /** The style id named name (as an answer says it), or "". */
-    static String styleNamed(String name) { for (String[] s : STYLES) if (s[1].equals(name)) return s[0]; return ""; }
     /**
-     * The style this picture is drawn in: the one chosen, or with 자동 the first of AUTO_ORDER from the turn-th on that is none of
-     * avoid (this video's last picture's, and the last one 자동 gave any video), so two pictures in a row never look alike.
+     * How a picture answer names its style: the one chosen (" · 스타일: 모던 미니멀"); left to GPT, " · 스타일: GPT가 고름", or
+     * nothing when the user's own words named the look. The app does not know the look GPT chose, so it names none.
      */
-    public static String style(String chosen, int turn, String... avoid) {
-        if (!direction(chosen).isEmpty()) return chosen;
-        java.util.Set<String> not = new java.util.HashSet<>(); if (avoid != null) for (String a : avoid) if (a != null) not.add(a);
-        for (int k = 0; k < AUTO_ORDER.length; k++) { String pick = AUTO_ORDER[Math.floorMod(turn + k, AUTO_ORDER.length)]; if (!not.contains(pick)) return pick; }
-        return AUTO_ORDER[Math.floorMod(turn, AUTO_ORDER.length)];
+    public static String styleNote(String id, String userWords) {
+        return !direction(id).isEmpty() ? " · 스타일: " + styleName(id) : namesLook(userWords) ? "" : " · 스타일: GPT가 고름";
     }
     /**
-     * 자동's turn after drawing in picked: the one after it in AUTO_ORDER. Before, the turn only went up by one, so when the
-     * video's last style made 자동 step past the turn-th, the next picture (of another video) got the same style again.
-     */
-    public static int turnAfter(String picked, int turn) {
-        int at = java.util.Arrays.asList(AUTO_ORDER).indexOf(picked);
-        return at < 0 ? turn : turn - Math.floorMod(turn, AUTO_ORDER.length) + at + 1;
-    }
-    /** How a picture answer names its style ("· 스타일: 모던 미니멀"), so the next picture of the video is drawn another way. */
-    public static String styleNote(String id) { return direction(id).isEmpty() ? "" : " · 스타일: " + styleName(id); }
-    /**
-     * The style of the last picture in a conversation (styleNote), or "". The name is matched whole: one has a · of its own
-     * (신문·잡지 편집), and cutting at the first · read it as "신문", no style, so 자동 could draw that video editorial again.
-     */
-    public static String lastStyle(List<Turn> turns) {
-        if (turns == null) return "";
-        for (int i = turns.size() - 1; i >= 0; i--) {
-            Turn t = turns.get(i); if (t.user() || pictureIds(t.shown()).isEmpty()) continue;
-            String said = words(t.shown()); int at = said.lastIndexOf("스타일: ");
-            if (at < 0) return "";
-            String rest = said.substring(at + "스타일: ".length()); String[] found = null;
-            for (String[] s : STYLES) if (!s[2].isEmpty() && rest.startsWith(s[1]) && (found == null || s[1].length() > found[1].length())) found = s;
-            return found == null ? "" : found[0];
-        }
-        return "";
-    }
-    /**
-     * The user's own words name the look or colors (흑백으로, 파스텔 톤, 수채화로, 칠판에, 지브리 스타일로 …): 자동 then adds no
-     * direction, theirs is the look. A kind named as a style ("그래픽 레코딩 스타일로", "인포그래픽 느낌") is a kind, not a look.
+     * The user's own words name the look or colors (흑백으로, 파스텔 톤, 수채화로, 칠판에, 지브리 스타일로 …): left to GPT, theirs is
+     * then the look. A kind named as a style ("그래픽 레코딩 스타일로", "인포그래픽 느낌") is a kind, not a look.
      */
     private static final java.util.regex.Pattern OWN_LOOK = java.util.regex.Pattern.compile("흑백|컬러|색깔|색상|색으로|색감|톤으로|파스텔|알록달록|화려|수채|"
         + "칠판|다크|어둡게|밝게|미니멀|심플하게|사진처럼|사진으로|실사|신문|잡지|빈티지|레트로|네온|연필|크레용|유화|수묵|픽셀|클레이|3D|입체|"
@@ -275,15 +239,27 @@ public final class VideoChat {
     private static final java.util.regex.Pattern KIND_AS_STYLE = java.util.regex.Pattern.compile(
         "(그래픽\\s*레코딩|인포그래픽|스케치\\s*노트|\\d\\s*컷\\s*만화|만화|웹툰|(?i:graphic recording|infographic|comic))\\s*(스타일|풍|형식|느낌|(?i:style))");
     public static boolean namesLook(String words) { return words != null && OWN_LOOK.matcher(KIND_AS_STYLE.matcher(words).replaceAll("$1")).find(); }
+    /** The kind keeps its structure in any look, and its name is not a look. */
+    private static final String KIND_KEPT = "the kind keeps its structure in it (a 4컷 만화 keeps its four panels, characters and speech bubbles, drawn in this "
+        + "look), and the kind's name (그래픽 레코딩, 인포그래픽, 만화) is not a look.";
     /**
-     * The style a request is drawn in (its id): the one chosen, whose direction goes with the user's words winning where they
-     * differ; with 자동, "" when the user's own words name the look (theirs is the whole look), else the next of the turn.
+     * GPT에게 맡기기, one picture: the writer sets no look and tells GPT image to choose its own, pushing no colors or medium either
+     * way; the user's own words about the look still win.
      */
-    public static String styleFor(String chosen, int turn, String last, String userWords) { return styleFor(chosen, turn, last, "", userWords); }
-    /** The same, 자동 also not giving again lastAuto, the style it gave the last picture of any video. */
-    public static String styleFor(String chosen, int turn, String last, String lastAuto, String userWords) {
-        if (direction(chosen).isEmpty() && namesLook(userWords)) return "";
-        return style(chosen, turn, last, lastAuto);
+    static final String FREE = " The look is left to GPT image (the user chose to let it decide): set no style, medium or palette yourself; write into the "
+        + "prompt that GPT image chooses on its own the visual style, medium and palette that best fit this video's subject and mood, whatever they are "
+        + "(photographic, editorial, minimal, hand-drawn, dark, colorful …). Whatever look it takes, " + KIND_KEPT + " If the user's own words in the "
+        + "last request name a style, look or colors, that is the look: write theirs in instead.";
+    /**
+     * The same for several pictures: GPT image draws them one by one without seeing the others, so one free choice of look,
+     * the writer's own for this video, goes into every prompt.
+     */
+    static String free(int count) {
+        return " The look is left free (the user chose to let GPT decide): no style is set for it. The " + count + " pictures are drawn one by one and do not "
+            + "see each other, so choose one look yourself, freely, as the visual style, medium and palette that best fit this video's subject and mood, "
+            + "whatever they are (photographic, editorial, minimal, hand-drawn, dark, colorful …), and write that same look (medium, surface, palette, "
+            + "lettering) into every one of the " + count + " prompts. Whatever look it is, " + KIND_KEPT + " If the user's own words in the last request "
+            + "name a style, look or colors, that is the look for all of them.";
     }
     public static String pictures(int count, String aspect, String detail, String look) {
         String[] known = Drawing.shape(aspect); String shape = known == null ? "portrait" : known[0];
@@ -298,10 +274,12 @@ public final class VideoChat {
             .replace("{\"prompt\": \"...\", \"aspect\": \"portrait\"}", "{\"prompt\": \"...\", \"aspect\": \"" + shape + "\"}")
             .replace("aspect is portrait unless the user asks for another", "aspect is " + shape + " (the shape the user set) unless the user's last request itself names another")
             + (wide ? " The picture is wide: use the width (a left-to-right flow, columns or a wide central visual)." : ratio >= 0.8 ? " The picture is square: a grid or a centered layout." : "")
-            + (look == null || look.isBlank() ? "" : " Art direction for this picture, binding: write it into the prompt (its medium, surface, palette and "
-                + "layout feel) and keep to its colors: " + look + ". It sets the look only: the kind keeps its structure in it (a 4컷 만화 keeps its four "
-                + "panels, characters and speech bubbles, drawn in this look), and the kind's name (그래픽 레코딩, 인포그래픽, 만화) is not a look. The user's "
-                + "own words in the last request about style, look or colors win over it.");
+            + (look == null || look.isBlank() ? (count <= 1 ? FREE : free(count)) : " Art direction for this picture, binding: write it into the prompt (its "
+                + "medium, surface, palette and layout feel) and keep to its colors: " + look + ". A black-and-white direction stays black and white, a two- or "
+                + "three-color one keeps to those colors, and many bright colors only when the direction or the user asks for them; never fall back to the "
+                + "usual look of boxes each in a different pastel, a notebook or journal spread, a leather sketchbook, watercolor washes or doodle robots unless "
+                + "the direction or the user asks for that. It sets the look only: " + KIND_KEPT + " The user's own words in the last request about style, look "
+                + "or colors win over it.");
         if (count <= 1) return one;
         return one.replace("into one prompt for GPT image", "into " + count + " prompts for GPT image, one per picture")
             .replace("binding: write it into the prompt (", "binding: write it into every one of the " + count + " prompts (")

@@ -56,7 +56,7 @@ public class VideoAskMenuTests {
         View plus = PopupMenuTests.described(a.getWindow().getDecorView(), "더하기 · 그림 그리기, HTML 페이지");
         Dialog menu = plus(a);
         PopupMenuTests.asThePhonePlaces(a, menu);
-        String line = "그림 설정 · 1장 · 세로 · 노멀 · 자동";
+        String line = "그림 설정 · 1장 · 세로 · 노멀 · GPT 자유";
         String[] top = {WAYS[0], WAYS[1], WAYS[2], WAYS[3], WAYS[4], line};
         PopupMenuTests.compactAt(a, menu, plus, top);
         // Every row whole on the screen, over the composer (none under the input bar, none scrolled away), in this order.
@@ -79,7 +79,7 @@ public class VideoAskMenuTests {
         assertTrue("the + menu stays open under it", menu.isShowing());
         PopupMenuTests.compactAt(a, settings, settingsRow, "장수", "비율", "분량", "스타일");
         View card = settings.getWindow().getDecorView();
-        for (String value : new String[]{"1장", "세로 (2:3)", "노멀", "자동"}) assertNotNull("its value at its end: " + value, PopupMenuTests.text(card, value));
+        for (String value : new String[]{"1장", "세로 (2:3)", "노멀", "GPT 자유"}) assertNotNull("its value at its end: " + value, PopupMenuTests.text(card, value));
         PopupMenuTests.asThePhonePlaces(a, settings);
         PopupMenuTests.shotAll(a, name + "_settings", menu, settings);
 

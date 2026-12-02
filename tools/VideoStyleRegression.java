@@ -1,8 +1,6 @@
 package dev.jun.gyeot.core;
 
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -11,9 +9,14 @@ import java.util.Set;
  * writer was told to choose colors "as many and as bold or as soft as it calls for", and each look added "never a limit on
  * colors", while only the medium turned: whatever the medium, the AI wrote vivid multicolor and GPT image fell back to the same
  * pastel boxes in a notebook spread with doodle robots. Now a style is a whole art direction (medium, surface, palette and
- * layout feel) bound to the picture, 자동 turns through directions whose palettes differ and never repeats a video's last one,
- * the shared prompt pushes no colors and names the usual look as one not to fall back to, and the user's own words win. On the
- * old code this does not compile (no STYLES, style, styleFor, lastStyle). Run by tools/build.py.
+ * layout feel) bound to the picture, the shared prompt pushes no colors, and the user's own words win.
+ *
+ * GPT에게 맡기기 (준, 2026-12-02: "자동은 돌아가기던데 그게 아니라 gpt에게 자유롭게 맡기기로"): the first option was 자동 (돌아가며),
+ * the app turning through the directions in a fixed order (AUTO_ORDER, turnAfter, the last style read back from the answer)
+ * and binding the one it picked. Now it sets no direction and the prompt tells GPT image to choose the look for that video
+ * itself, pushing neither colors nor a medium; several pictures get one look the writer chooses freely; the answer names no
+ * style it does not know. On 3a725d6 this does not compile (styleNote(id, words), FREE, free) and, compiled against it, the
+ * free checks fail (the 자동 prompt has no free instruction, the rotation is there). Run by tools/build.py.
  */
 final class VideoStyleRegression {
     private static int checked;
@@ -26,20 +29,25 @@ final class VideoStyleRegression {
     public static void main(String[] args) {
         shared();
         directions();
-        auto();
+        free();
+        noRotation();
         theUserWins();
         kinds();
         review();
         System.out.println("MyTube picture style regression checks passed: " + checked);
     }
 
-    /** The prompt every picture shares pushes no colors and names the usual look as one not to fall back to. */
+    /** The prompt every picture shares pushes no colors; the usual look is named, not to fall back to, only under a chosen direction. */
     static void shared() {
-        for (String prompt : new String[]{VideoChat.PICTURE, VideoChat.pictures(1), VideoChat.pictures(3, "landscape", "full")}) {
+        for (String prompt : new String[]{VideoChat.PICTURE, VideoChat.pictures(1), VideoChat.pictures(3, "landscape", "full")})
             for (String push : PUSH) check(!prompt.contains(push), "no push for colors (" + push + ")");
+        check(!VideoChat.PICTURE.contains("pastel") && !VideoChat.PICTURE.contains("many bright colors"), "the shared prompt pushes no look either way");
+        for (String[] style : VideoChat.STYLES) {
+            if (style[0].equals(VideoChat.AUTO)) continue;
+            String prompt = VideoChat.pictures(1, "portrait", "normal", VideoChat.direction(style[0]));
             check(prompt.contains("never fall back to the usual look of boxes each in a different pastel, a notebook or journal spread, a leather sketchbook, "
-                + "watercolor washes or doodle robots unless the direction or the user asks for that"), "the usual look named, not to fall back to");
-            check(prompt.contains("many bright colors only when the direction or the user asks for them"), "many colors only when asked");
+                + "watercolor washes or doodle robots unless the direction or the user asks for that"), style[1] + ": the usual look named, not to fall back to");
+            check(prompt.contains("many bright colors only when the direction or the user asks for them"), style[1] + ": many colors only when asked");
         }
     }
 
@@ -54,7 +62,8 @@ final class VideoStyleRegression {
             "chalk", new String[]{"two soft chalk accents", "teacher's board"},
             "collage", new String[]{"desaturated", "layered"},
             "sketchnote", new String[]{"many-colored", "every section in its own"});
-        check(VideoChat.STYLES[0][0].equals(VideoChat.AUTO) && VideoChat.direction(VideoChat.AUTO).isEmpty(), "자동 first, no direction of its own");
+        check(VideoChat.STYLES[0][0].equals(VideoChat.AUTO) && VideoChat.AUTO.equals("auto") && VideoChat.direction(VideoChat.AUTO).isEmpty(),
+            "GPT에게 맡기기 first, still the saved id auto, no direction of its own");
         check(VideoChat.STYLES.length == carries.size() + 1, "every style checked");
         Set<String> names = new HashSet<>();
         for (String[] style : VideoChat.STYLES) {
@@ -69,42 +78,72 @@ final class VideoStyleRegression {
                     + direction + "."), style[1] + " is written in as binding");
                 for (String push : PUSH) check(!prompt.contains(push), style[1] + ": no push for colors (" + push + ")");
             }
-            check(VideoChat.styleNamed(style[1]).equals(style[0]), "a name leads back to its style");
+            check(VideoChat.styleShort(style[0]).equals(style[1]), "the one line shows its whole name: " + style[1]);
+            check(VideoChat.styleNote(style[0], "그래픽 레코딩").equals(" · 스타일: " + style[1]) && VideoChat.styleNote(style[0], "흑백으로").equals(" · 스타일: " + style[1]),
+                "a chosen style is named in the answer: " + style[1]);
         }
         check(names.size() == VideoChat.STYLES.length, "names differ");
-        check(VideoChat.styleShort(VideoChat.AUTO).equals("자동") && VideoChat.styleName("banana").equals("자동 (돌아가며)"), "자동 by name; an unknown id is 자동");
+        check(VideoChat.styleName(VideoChat.AUTO).equals("GPT에게 맡기기") && VideoChat.styleShort(VideoChat.AUTO).equals("GPT 자유"), "GPT에게 맡기기 by name, short on the one line");
+        check(VideoChat.styleName("banana").equals("GPT에게 맡기기") && VideoChat.direction("banana").isEmpty(), "an unknown id is GPT에게 맡기기");
         check(!VideoChat.direction("sketchnote").isEmpty() && VideoChat.styleShort("sketchnote").equals("알록달록 스케치노트"), "the colorful look stays for when it is wanted");
     }
 
-    /** 자동: the whole direction turns (palette too), consecutive pictures differ, and a video never gets its last one again. */
-    static void auto() {
-        List<String> run = new ArrayList<>(); String last = "";
-        for (int t = 0; t < VideoChat.AUTO_ORDER.length; t++) { last = VideoChat.style(VideoChat.AUTO, t, last); run.add(last); }
-        check(new HashSet<>(run).size() == VideoChat.AUTO_ORDER.length, "N pictures in a row, N different directions: " + run);
-        for (int i = 1; i < run.size(); i++) check(!run.get(i).equals(run.get(i - 1)), "never the same twice in a row: " + run);
-        check(run.contains("ink") && run.contains("dark") && run.contains("muted") && run.contains("sketchnote"), "black and white, dark, muted and many colors among them: " + run);
-        // The turn is kept for all videos; one video's last picture is never repeated, whatever the turn.
-        for (int t = 0; t < 20; t++) for (String before : VideoChat.AUTO_ORDER) check(!VideoChat.style(VideoChat.AUTO, t, before).equals(before), "turn " + t + " after " + before);
-        // Its last style is read back from the conversation (the answer names it).
-        List<VideoChat.Turn> turns = new ArrayList<>(List.of(VideoChat.Turn.user("그래픽 레코딩", "[그림] …", false),
-            VideoChat.Turn.model("[[picture:mytube-picture-1]]\n그림을 그렸어요" + VideoChat.styleNote("minimal") + " · 갤러리와 들퍼레/이미지에 저장했어요.", "GPT 이미지", false),
-            VideoChat.Turn.user("이 부분 더 자세히", "이 부분 더 자세히", false), VideoChat.Turn.model("설명이에요.", "AI", false)));
-        check(VideoChat.lastStyle(turns).equals("minimal"), "the last picture's style: " + VideoChat.lastStyle(turns));
-        int minimalTurn = java.util.Arrays.asList(VideoChat.AUTO_ORDER).indexOf("minimal");
-        check(!VideoChat.styleFor(VideoChat.AUTO, minimalTurn, VideoChat.lastStyle(turns), "인포그래픽").equals("minimal"), "not the same look again for that video");
-        check(VideoChat.lastStyle(List.of(VideoChat.Turn.model("그냥 답", "AI", false))).isEmpty(), "no picture yet: no last style");
-        // A style chosen stays chosen.
-        for (int t = 0; t < 9; t++) check(VideoChat.style("editorial", t, "editorial").equals("editorial"), "the style chosen every time");
+    /**
+     * GPT에게 맡기기: no direction from STYLES, the prompt tells GPT image to choose the look for this video itself, pushes neither
+     * colors nor a medium, and several pictures carry one look the writer chooses freely.
+     */
+    static void free() {
+        String choose = "write into the prompt that GPT image chooses on its own the visual style, medium and palette that best fit this video's subject and mood";
+        for (String detail : new String[]{"brief", "normal", "full"}) for (String shape : new String[]{"portrait", "landscape", "square"}) {
+            String one = VideoChat.pictures(1, shape, detail, VideoChat.direction(VideoChat.AUTO));
+            check(one.contains(choose), "one picture: GPT image chooses the look (" + detail + ", " + shape + ")");
+            check(one.contains("set no style, medium or palette yourself"), "the writer sets no look");
+            check(!one.contains("Art direction for this picture"), "no art direction");
+            for (String[] style : VideoChat.STYLES) if (!style[2].isEmpty()) check(!one.contains(style[2]), "no preset direction: " + style[1]);
+            for (String push : new String[]{"pastel", "never fall back", "many bright colors", "as many and as bold", "black and grays only", "muted"})
+                check(!one.contains(push), "no push either way (" + push + ")");
+            check(one.contains("photographic, editorial, minimal, hand-drawn, dark, colorful"), "any look may suit");
+        }
+        for (int n = 2; n <= 4; n++) {
+            String many = VideoChat.pictures(n, "portrait", "normal", "");
+            check(many.contains("choose one look yourself, freely, as the visual style, medium and palette that best fit this video's subject and mood")
+                && many.contains("write that same look (medium, surface, palette, lettering) into every one of the " + n + " prompts"), n + " pictures: one free look in every prompt");
+            check(many.contains("each a whole picture in the same style and art direction"), n + " pictures look alike");
+            check(!many.contains("Art direction for this picture") && !many.contains("pastel") && !many.contains(choose), n + " pictures: no preset, no push, no look left to each picture");
+        }
+        // The answer names no style the app does not know.
+        check(VideoChat.styleNote(VideoChat.AUTO, "그래픽 레코딩").equals(" · 스타일: GPT가 고름"), "left to GPT: GPT가 고름");
+        check(VideoChat.styleNote(VideoChat.AUTO, "지브리 스타일로 그려줘").isEmpty(), "the user's own look: no name made up");
+        for (String[] style : VideoChat.STYLES) if (!style[2].isEmpty()) check(!VideoChat.styleNote(VideoChat.AUTO, "인포그래픽").contains(style[1]), "no preset named for GPT's pick: " + style[1]);
     }
 
-    /** The user's own words about the look win: with 자동 no direction goes; with a style chosen the prompt says theirs wins. */
+    /** No turn through the presets: nothing of 자동 (돌아가며) is left in VideoChat or in the panel. */
+    static void noRotation() {
+        Set<String> members = new HashSet<>();
+        for (java.lang.reflect.Field f : VideoChat.class.getDeclaredFields()) members.add(f.getName());
+        for (java.lang.reflect.Method m : VideoChat.class.getDeclaredMethods()) members.add(m.getName());
+        for (String gone : new String[]{"AUTO_ORDER", "turnAfter", "style", "styleFor", "lastStyle", "styleNamed"}) check(!members.contains(gone), "no rotation: " + gone);
+        String panel = source("app/src/main/java/dev/jun/gyeot/VideoAskPanel.java");
+        for (String gone : new String[]{"mytubeLookTurn", "mytubeLastStyle", "turnAfter", "lastStyle("}) check(!panel.contains(gone), "the panel turns nothing: " + gone);
+        check(panel.contains("VideoChat.direction(style)") && panel.contains("VideoChat.styleNote(style, question.shown())"), "the panel binds the chosen style and notes it honestly");
+    }
+    private static String source(String path) {
+        for (java.io.File dir = new java.io.File(System.getProperty("user.dir")).getAbsoluteFile(); dir != null; dir = dir.getParentFile()) {
+            java.io.File f = new java.io.File(dir, path);
+            if (f.isFile()) try { return java.nio.file.Files.readString(f.toPath()); } catch (java.io.IOException e) { throw new AssertionError(e); }
+        }
+        throw new AssertionError("no " + path);
+    }
+
+    /** The user's own words about the look win: left to GPT, theirs is the look; with a style chosen the prompt says theirs wins. */
     static void theUserWins() {
-        for (String own : new String[]{"흑백으로 그려줘", "파스텔 톤 인포그래픽으로", "칠판에 쓴 것처럼 그려 줘", "draw it in watercolor", "알록달록하게 그려줘"})
-            check(VideoChat.styleFor(VideoChat.AUTO, 3, "", own).isEmpty(), "자동 leaves the look to the user's words: " + own);
+        for (String own : new String[]{"흑백으로 그려줘", "파스텔 톤 인포그래픽으로", "칠판에 쓴 것처럼 그려 줘", "draw it in watercolor", "알록달록하게 그려줘", "지브리 스타일로"})
+            check(VideoChat.namesLook(own), "the user's words name the look: " + own);
         for (String kind : new String[]{"그래픽 레코딩", "인포그래픽", "4컷 만화", "핵심만 정리해서 그려줘"})
-            check(!VideoChat.styleFor(VideoChat.AUTO, 3, "", kind).isEmpty(), "a kind is not a look: " + kind);
-        check(VideoChat.styleFor("ink", 0, "", "알록달록하게 그려줘").equals("ink"), "a chosen style still goes with the user's words");
-        check(VideoChat.pictures(1, "portrait", "normal", VideoChat.direction("ink")).contains("The user's own words in the last request about style, look or colors win over it."), "theirs wins");
+            check(!VideoChat.namesLook(kind), "a kind is not a look: " + kind);
+        check(VideoChat.pictures(1, "portrait", "normal", "").contains("If the user's own words in the last request name a style, look or colors, that is the look: write theirs in instead."), "left to GPT: theirs is the look");
+        check(VideoChat.pictures(3, "portrait", "normal", "").contains("If the user's own words in the last request name a style, look or colors, that is the look for all of them."), "several: theirs for all");
+        check(VideoChat.pictures(1, "portrait", "normal", VideoChat.direction("ink")).contains("The user's own words in the last request about style, look or colors win over it."), "theirs wins over a chosen style");
     }
 
     /** The kind still sets the structure with any style; several pictures keep one direction. */
@@ -115,37 +154,15 @@ final class VideoStyleRegression {
             check(prompt.contains("its kind as the user asked, which sets what is in it and how it is organized"), "the kind sets the structure");
         }
         check(VideoChat.pictures(2, "portrait", "normal", VideoChat.direction("dark")).contains("each a whole picture in the same style and art direction"), "two pictures, one direction");
+        for (int n = 1; n <= 3; n++) check(VideoChat.pictures(n, "portrait", "normal", "").contains("the kind keeps its structure in it (a 4컷 만화 keeps its four panels, characters and speech bubbles"), "left to GPT, the kind keeps its structure: " + n);
     }
 
     /**
-     * 검토: what the first version let through. (1) 신문·잡지 편집 has a · of its own, so the answer's note was read back as
-     * "신문", no style, and 자동 could draw that video editorial again. (2) The turn only went up by one, so after 자동 stepped past
-     * a video's last style the next picture (another video) got the same style back to back. (3) The + button sent "그래픽
-     * 레코딩 스타일로 그려줘", words about style the prompt lets win; and the usual ways people name a look ("지브리 스타일로")
-     * were missed while plain words ("밝은 미래", "영상 속 사진") counted as a look. (4) 모던 미니멀 forbade characters, which a
-     * 4컷 만화 needs, and several pictures were told to write the direction into "the prompt".
+     * 검토 (first version of the styles): the + button sent "그래픽 레코딩 스타일로 그려줘", words about style the prompt lets win; the
+     * usual ways people name a look ("지브리 스타일로") were missed while plain words ("밝은 미래", "영상 속 사진") counted as a look;
+     * 모던 미니멀 forbade characters, which a 4컷 만화 needs; several pictures were told to write the direction into "the prompt".
      */
     static void review() {
-        for (String[] style : VideoChat.STYLES) {
-            if (style[0].equals(VideoChat.AUTO)) continue;
-            List<VideoChat.Turn> turns = List.of(VideoChat.Turn.user("인포그래픽", "[그림] …", false),
-                VideoChat.Turn.model("[[picture:mytube-picture-2]]\n그림을 그렸어요" + VideoChat.styleNote(style[0]) + " · 갤러리와 들퍼레/이미지에 저장했어요.", "GPT 이미지", false));
-            check(VideoChat.lastStyle(turns).equals(style[0]), "read back: " + style[1] + " -> " + VideoChat.lastStyle(turns));
-            List<VideoChat.Turn> two = List.of(VideoChat.Turn.model("[[picture:mytube-picture-3]][[picture:mytube-picture-4]]\n2장을 그렸어요" + VideoChat.styleNote(style[0])
-                + " · 갤러리와 들퍼레/이미지에 저장했어요. 1장은 못 그렸어요: 한도", "GPT 이미지", false));
-            check(VideoChat.lastStyle(two).equals(style[0]), "read back with more after: " + style[1]);
-        }
-        // As the panel does it: 자동, one turn kept for all videos plus the last style it gave; pictures of three videos in turn.
-        int turn = 0; String lastAuto = ""; java.util.Map<Integer, String> lastOf = new java.util.HashMap<>(); String before = "";
-        java.util.Map<String, Integer> times = new java.util.HashMap<>();
-        for (int n = 0; n < 48; n++) {
-            int video = n % 3 == 2 ? 0 : n % 3;   // video 0 twice as often
-            String got = VideoChat.styleFor(VideoChat.AUTO, turn, lastOf.getOrDefault(video, ""), lastAuto, "그래픽 레코딩");
-            check(!got.isEmpty() && !got.equals(before), "자동 never the same twice in a row, across videos: picture " + n + " " + got);
-            check(!got.equals(lastOf.getOrDefault(video, "")), "nor the video's last: " + got);
-            turn = VideoChat.turnAfter(got, turn); lastAuto = got; lastOf.put(video, got); before = got; times.merge(got, 1, Integer::sum);
-        }
-        check(times.size() == VideoChat.AUTO_ORDER.length, "자동 still comes round to every style: " + times);
         // The + button's words are a kind, not a look; a look named the usual ways is the user's.
         for (String kind : new String[]{"대본을 요약해서 그래픽 레코딩으로 그려줘", "그래픽 레코딩 스타일로 그려줘", "인포그래픽 느낌으로", "4컷 만화 형식으로 그려줘",
             "밝은 미래에 대한 부분을 그려줘", "영상 속 사진 설명을 인포그래픽으로", "어두운 역사 부분을 그려줘"})

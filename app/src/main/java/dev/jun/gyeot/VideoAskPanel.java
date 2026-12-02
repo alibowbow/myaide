@@ -225,13 +225,13 @@ final class VideoAskPanel {
     /** The shape of the pictures (+ → 그림 설정 → 비율) and how much they say (→ 분량: 간단, 노멀, 상세). */
     private String pictureAspect() { return store.settings.getString("mytubeAspect", "portrait"); }
     private String pictureDetail() { return store.settings.getString("mytubeDetail", "normal"); }
-    /** The style the pictures are drawn in (+ → 그림 설정 → 스타일; VideoChat.STYLES): 자동 turns through them. */
+    /** The style the pictures are drawn in (+ → 그림 설정 → 스타일; VideoChat.STYLES): GPT에게 맡기기 (the default) leaves the look to GPT. */
     private String pictureStyle() { return store.settings.getString("mytubeStyle", VideoChat.AUTO); }
     private static String named(String[][] choices, String id) { for (String[] c : choices) if (c[0].equals(id)) return c[1]; return choices[0][1]; }
     private static int index(String[][] choices, String id) { for (int k = 0; k < choices.length; k++) if (choices[k][0].equals(id)) return k; return 0; }
     /** A shape's name without its ratio ("가로"), for the one line of 그림 설정. */
     private static String shortShape(String aspect) { return dev.jun.gyeot.core.Drawing.label(aspect).replaceAll("\\s*\\(.*\\)$", ""); }
-    /** + → 그림 설정's one line: what is set now ("그림 설정 · 1장 · 가로 · 상세 · 자동"). */
+    /** + → 그림 설정's one line: what is set now ("그림 설정 · 1장 · 가로 · 상세 · GPT 자유"). */
     String settingsLine() {
         return "그림 설정 · " + pictureCount() + "장 · " + shortShape(pictureAspect()) + " · " + named(VideoChat.DETAILS, pictureDetail()) + " · " + VideoChat.styleShort(pictureStyle());
     }
@@ -279,7 +279,7 @@ final class VideoAskPanel {
         card.more("분량", named(VideoChat.DETAILS, pictureDetail()), row -> ui.menu("그림 분량").choices(amounts, index(VideoChat.DETAILS, pictureDetail()), c -> {
             store.settings.edit().putString("mytubeDetail", VideoChat.DETAILS[c][0]).apply(); Ui.Menu.value(row, null, amounts[c]); told.run();
         }).show(row));
-        // 준: "자꾸 이런 알록달록한 스타일로만 그려줘": a whole look (palette included) for every picture, or 자동 turning through them.
+        // 준: "자꾸 이런 알록달록한 스타일로만 그려줘": a whole look (palette included) for every picture, or GPT에게 맡기기 (준: "gpt에게 자유롭게 맡기기로"), GPT choosing the look.
         String[] styles = new String[VideoChat.STYLES.length]; for (int k = 0; k < styles.length; k++) styles[k] = VideoChat.STYLES[k][1];
         card.more("스타일", VideoChat.styleShort(pictureStyle()), row -> ui.menu("그림 스타일").choices(styles, index(VideoChat.STYLES, pictureStyle()), c -> {
             store.settings.edit().putString("mytubeStyle", VideoChat.STYLES[c][0]).apply(); Ui.Menu.value(row, null, VideoChat.styleShort(VideoChat.STYLES[c][0])); told.run();
@@ -414,15 +414,8 @@ final class VideoAskPanel {
         boolean picture = !page && !keepLast && !question.summary() && (question.sent().startsWith(DRAW) || VideoChat.asksPicture(question.shown()));
         int count = picture ? pictureCount() : 1;
         String aspect = pictureAspect(), detail = pictureDetail();
-        // The style chosen (+ → 그림 설정 → 스타일), or with 자동 the next of the turn, never the one this video's last picture had;
-        // with 자동 and the user's own words naming the look, theirs is the look.
-        // 자동 also never gives again the style it gave the last picture of any video (mytubeLastStyle), and the turn goes on
-        // from the style given, so stepping past the video's last one does not hand the next picture that same style.
-        int turn = picture ? store.settings.getInt("mytubeLookTurn", 0) : 0;
-        String style = picture ? VideoChat.styleFor(pictureStyle(), turn, VideoChat.lastStyle(sent), store.settings.getString("mytubeLastStyle", ""), question.shown()) : "";
-        if (picture && VideoChat.AUTO.equals(pictureStyle()) && !style.isEmpty())
-            store.settings.edit().putInt("mytubeLookTurn", VideoChat.turnAfter(style, turn)).putString("mytubeLastStyle", style).apply();
-        String look = VideoChat.direction(style);
+        // The style chosen (+ → 그림 설정 → 스타일) binds the look; GPT에게 맡기기 sets none and GPT chooses it (the user's own words win).
+        String style = pictureStyle(), look = VideoChat.direction(style);
         job.status = question.summary() ? "Gemini가 영상을 보는 중" : keepLast ? "페이지에 저장하는 중" : page ? "페이지를 만드는 중" : picture ? "그릴 내용을 정리하는 중" : "생각하는 중"; waiting.setText(job.status); draw();
         // On the app's own threads: closing the panel or leaving 마이튜브 does not end it; only 멈추기 does.
         RUN.execute(() -> {
@@ -483,7 +476,7 @@ final class VideoAskPanel {
                         catch (Exception e) { if (drawn == 0 && k == plans.size() - 1) throw e; failed = reason(e); }
                     }
                     if (drawn == 0) throw new java.io.IOException(failed.isEmpty() ? "그림을 그리지 못했어요." : failed);
-                    said = marks + "\n" + (drawn > 1 ? drawn + "장을 그렸어요" : "그림을 그렸어요") + VideoChat.styleNote(style) + " · 갤러리와 들퍼레/이미지에 저장했어요."
+                    said = marks + "\n" + (drawn > 1 ? drawn + "장을 그렸어요" : "그림을 그렸어요") + VideoChat.styleNote(style, question.shown()) + " · 갤러리와 들퍼레/이미지에 저장했어요."
                         + (drawn < plans.size() ? " " + (plans.size() - drawn) + "장은 못 그렸어요" + (failed.isEmpty() ? "." : ": " + failed) : "");
                     by[0] = "GPT 이미지" + (by[0].isBlank() ? "" : " · 내용 정리 " + by[0]);
                 } else if (question.summary()) {
