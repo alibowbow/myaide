@@ -405,34 +405,38 @@ public class VoiceControlTests {
         idle();
     }
 
-    /** A long press on the handle while the mode runs opens its model menu there; the choice is used from the next utterance. */
-    @Test public void longPressOpensTheModelMenu() {
+    /**
+     * The model is chosen from the mode's notification ('모델 바꾸기'), over any app (준: "바는 당기는 용도 외엔 사용x": a long press on
+     * the thin edge handle failed dozens of times on the phone); the choice is used from the next utterance and the notification says it.
+     */
+    @Test public void theNotificationOpensTheModelMenu() {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
-        BrowserModelTests.groq(store);
-        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).putBoolean("edgeButton", true).putBoolean("edgeRight", true).commit();
-        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
-        EdgeButton edge = new EdgeButton(phone, store); edge.refresh(); idle();
-        store.voiceControlActive = true;
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).commit();
         try {
-            View v = edge.handle(); long t = SystemClock.uptimeMillis();
-            Intent next; while ((next = shadowOf(app).getNextStartedActivity()) != null) {}
-            send(v, MotionEvent.ACTION_DOWN, 600, 900, t);
-            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(android.view.ViewConfiguration.getLongPressTimeout() + 50));
-            send(v, MotionEvent.ACTION_UP, 600, 900, t + 900);
-            Intent opened = null; while ((next = shadowOf(app).getNextStartedActivity()) != null) if (next.getComponent() != null && next.getComponent().getClassName().equals(VoiceControlModelActivity.class.getName())) opened = next;
-            assertNotNull("the long press opens the model menu", opened);
+            android.app.NotificationManager manager = app.getSystemService(android.app.NotificationManager.class);
+            android.app.Notification shown = null;
+            for (android.app.Notification n : shadowOf(manager).getAllNotifications()) if ("voiceControl".equals(n.getChannelId())) shown = n;
+            assertNotNull(shown);
+            android.app.Notification.Action pick = null;
+            for (android.app.Notification.Action x : shown.actions) if ("모델 바꾸기".contentEquals(x.title)) pick = x;
+            assertNotNull("the notification has 모델 바꾸기", pick);
+            assertTrue("the notification names the model", notified(app).startsWith("모델 "));
+            Intent opened = shadowOf(pick.actionIntent).getSavedIntent();
+            assertEquals(VoiceControlModelActivity.class.getName(), opened.getComponent().getClassName());
             VoiceControlModelActivity a = Robolectric.buildActivity(VoiceControlModelActivity.class, opened).setup().get(); idle();
             assertNotNull("ModelPopover (the one model menu)", a.menu());
             PopupWindow menu = a.menu().window(); assertTrue(menu.isShowing());
             View card = menu.getContentView(); card.measure(View.MeasureSpec.makeMeasureSpec(menu.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
             Bitmap b = Bitmap.createBitmap(Math.max(1, card.getWidth()), Math.max(1, card.getHeight()), Bitmap.Config.ARGB_8888); card.draw(new Canvas(b));
-            try (FileOutputStream o = new FileOutputStream(out("model_menu_from_handle.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); } catch (Exception ignored) {}
+            try (FileOutputStream o = new FileOutputStream(out("model_menu_from_notification.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); } catch (Exception ignored) {}
             View twenty = PopupMenuTests.find(card, x -> x instanceof TextView tv && tv.getText().toString().equals("GPT OSS 20B") && x.isShown());
             assertNotNull("GPT OSS 20B listed", twenty);
             View row = twenty; while (row != null && !row.hasOnClickListeners()) row = (View) row.getParent();
             assertNotNull(row); row.performClick(); idle();
             assertEquals("used from the next utterance", "openai/gpt-oss-20b", ScopedModels.voiceControl(store).model(WorkBook.GROQ));
-        } finally { store.voiceControlActive = false; edge.close(); }
+        } finally { service.onDestroy(); }
     }
 
     /** Gemini 디시전 as the judge: one Decisions request over the phone's options (a fake client here, never Gemini), no LLM. */
@@ -569,19 +573,24 @@ public class VoiceControlTests {
         b.close();
     }
 
-    /** TalkBack's double-tap-and-hold is a long press too: while the mode runs it opens the model menu (f95e4ce: the old menu). */
-    @Test public void talkBackLongPressOpensTheModelMenuToo() {
+    /** The edge handle only pulls (준: "바는 당기는 용도 외엔 사용x"): a long press, by finger or TalkBack, never opens the model menu. */
+    @Test public void theHandleNeverOpensTheModelMenu() {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         store.settings.edit().putBoolean("edgeButton", true).putBoolean("edgeRight", true).commit();
         PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
         EdgeButton edge = new EdgeButton(phone, store); edge.refresh(); idle();
         store.voiceControlActive = true;
         try {
-            Intent next; while ((next = shadowOf(app).getNextStartedActivity()) != null) {}
-            assertTrue(edge.handle().performLongClick()); idle();
-            Intent opened = null; while ((next = shadowOf(app).getNextStartedActivity()) != null) if (next.getComponent() != null && next.getComponent().getClassName().equals(VoiceControlModelActivity.class.getName())) opened = next;
-            assertNotNull("the model menu", opened);
-            assertTrue("its description says so", String.valueOf(edge.handle().getContentDescription()).contains("모델"));
+            View v = edge.handle(); Intent next;
+            while ((next = shadowOf(app).getNextStartedActivity()) != null) {}
+            long t = SystemClock.uptimeMillis();
+            send(v, MotionEvent.ACTION_DOWN, 600, 900, t);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(android.view.ViewConfiguration.getLongPressTimeout() + 50));
+            send(v, MotionEvent.ACTION_UP, 600, 900, t + 900); idle();
+            assertTrue(v.performLongClick()); idle();
+            while ((next = shadowOf(app).getNextStartedActivity()) != null)
+                assertNotEquals("no model menu from the handle", VoiceControlModelActivity.class.getName(), next.getComponent() == null ? "" : next.getComponent().getClassName());
+            assertFalse("its description does not offer a model", String.valueOf(v.getContentDescription()).contains("모델"));
         } finally { store.voiceControlActive = false; edge.close(); }
     }
 
