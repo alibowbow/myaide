@@ -843,11 +843,16 @@ final class BuddyActs {
      * (its results page only showed the list before), in a music app its play-from-search, then checked by the player's own
      * session. One that did not play is kept in 퍼레가 못 한 일 with why, and the phone log says each step.
      */
+    /** An app's package name (com.google.android.apps.youtube.music), as PlayRequest gives a player. */
+    private static final java.util.regex.Pattern PACKAGE = java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+");
     private static BuddyVoice.Outcome play(Context context, JSONObject act, boolean overlay) {
-        String q = act.optString("query").strip(), named = appKey(act.optString("app"));
+        String q = act.optString("query").strip(), named = appKey(act.optString("app")), raw = act.optString("app").strip();
         android.content.pm.PackageManager pm = context.getPackageManager();
-        // The players by the words for them (NowPlaying.PLAYERS, the voice assistant's too).
-        String pkg = dev.jun.gyeot.core.NowPlaying.player(named);
+        // The players by the words for them (NowPlaying.PLAYERS, the voice assistant's too), or by the package PlayRequest gives.
+        String pkg = PACKAGE.matcher(raw).matches() ? raw : dev.jun.gyeot.core.NowPlaying.player(named);
+        // No player in the act, but one in the words heard ("유튜브 뮤직으로 한로로 입춘 틀어 줘" while the model left app out): that
+        // one, never YouTube by default over a player the user named.
+        if (pkg.isEmpty() && raw.isEmpty()) { dev.jun.gyeot.core.PlayRequest said = dev.jun.gyeot.core.PlayRequest.of(HEARD.get()); if (said != null && !said.app.isEmpty()) pkg = said.app; }
         if (pkg.isEmpty()) pkg = null;
         if (pkg == null && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
         if (pkg == null) pkg = dev.jun.gyeot.core.PlayRequest.YOUTUBE;

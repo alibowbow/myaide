@@ -71,6 +71,14 @@ public final class VoiceBackupRegression {
         for (String keep : new String[]{"네이버 지도 열어 줘", "네이버 지도 켜 줘", "크롬 들어가 줘"}) check(VoiceWords.meant(open, keep) == open, "an opening stays: " + keep);
         JSONObject media = new JSONObject().put("act", "do").put("tool", "media").put("command", "pause");
         check(VoiceWords.meant(media, "노래 꺼 줘") == media, "only an opening is turned into a closing");
+        // "유튜브 뮤직으로 한로로 입춘 틀어 줘" played in the YouTube app: 디시전's play option dropped the player said.
+        JSONObject ytm = VoiceDecision.options("유튜브 뮤직으로 한로로 입춘 틀어줘", List.of(), null, List.of()).acts().get("play");
+        check(ytm != null && PlayRequest.YOUTUBE_MUSIC.equals(ytm.optString("app")) && "한로로 입춘".equals(ytm.optString("query")), "the player goes with the song: " + ytm);
+        JSONObject melon = VoiceDecision.options("멜론으로 아이유 틀어 줘", List.of(), null, List.of()).acts().get("play");
+        check(melon != null && "com.iloen.melon".equals(melon.optString("app")) && "아이유".equals(melon.optString("query")), "멜론: " + melon);
+        JSONObject plain = VoiceDecision.options("한로로 입춘 틀어 줘", List.of(), null, List.of()).acts().get("play");
+        check(plain != null && !plain.has("app") && "한로로 입춘".equals(plain.optString("query")), "no player said, none chosen here: " + plain);
+        check(VoiceDecision.options("유튜브 뮤직으로 한로로 입춘 틀어줘", List.of(), null, List.of()).criteria().get("play").contains("유튜브뮤직"), "the option names the player for the judge");
         // "마이튜브 켜 줘" → "'마이튜브' 앱은 이 휴대폰에서 못 찾았어요": this app's own screen.
         check("mytube".equals(AppNavigation.ownScreenNamed("마이튜브")) && "mytube".equals(AppNavigation.ownScreenNamed("마이 튜브 앱")), "마이튜브 is this app's");
         for (String not : new String[]{"갤러리", "설정", "유튜브", "브라우저", "작업", ""}) check(AppNavigation.ownScreenNamed(not).isEmpty(), "not this app's by that word alone: " + not);

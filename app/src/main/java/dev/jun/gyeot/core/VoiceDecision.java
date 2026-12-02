@@ -119,7 +119,14 @@ public final class VoiceDecision {
         }
         Parts p = parts(words);
         if (!p.destination().isEmpty()) put(c, acts, "navigate", "Start directions to “" + p.destination() + "”", obj("act", "do", "tool", "navigate", "destination", p.destination()));
-        if (!p.query().isEmpty()) put(c, acts, "play", "Play “" + p.query() + "” (a song, singer or playlist named)", obj("act", "do", "tool", "play", "query", p.query()));
+        // The player said goes with the song (준: "유튜브 뮤직으로 한로로 입춘 틀어달라고 했는데 유튜브 앱으로 틀어줘버려": the option
+        // kept only the words before 틀어, the app was lost, and play without an app is YouTube): PlayRequest reads both.
+        PlayRequest asked = PlayRequest.of(words);
+        if (asked != null) {
+            JSONObject play = obj("act", "do", "tool", "play", "query", asked.query);
+            if (!asked.app.isEmpty()) Jsons.put(play, "app", asked.app);
+            put(c, acts, "play", "Play “" + asked.query + "”" + (asked.app.isEmpty() ? "" : " in " + NowPlaying.label(asked.app)) + " (a song, singer or playlist named)", play);
+        } else if (!p.query().isEmpty()) put(c, acts, "play", "Play “" + p.query() + "” (a song, singer or playlist named)", obj("act", "do", "tool", "play", "query", p.query()));
         if (!p.who().isEmpty() && p.text().isEmpty()) put(c, acts, "call", "Call “" + p.who() + "”", obj("act", "do", "tool", "call", "who", p.who()));
         if (!p.who().isEmpty() && !p.text().isEmpty()) put(c, acts, "message", "Write a text to “" + p.who() + "”: “" + p.text() + "”", obj("act", "do", "tool", "message", "who", p.who(), "text", p.text()));
         if (p.hour() >= 0) put(c, acts, "alarm", String.format(Locale.ROOT, "Set an alarm at %02d:%02d", p.hour(), p.minute()), obj("act", "do", "tool", "alarm", "hour", p.hour(), "minute", p.minute()));

@@ -78,6 +78,11 @@ public final class NowPlaying {
         {"com.ktmusic.geniemusic", "지니", "지니뮤직", "genie"},
         {"com.sec.android.app.music", "삼성뮤직", "samsungmusic"}};
     /** The player's package for the words that name it, "" for none: the name as said first (유튜브뮤직 is not 유튜브), then one inside the words (유튜브에서). */
+    /** The player's own first word for a package ("유튜브뮤직" for YouTube Music), the package itself when it is no player known. */
+    public static String label(String pkg) {
+        for (String[] p : PLAYERS) if (p[0].equals(pkg)) return p[1];
+        return pkg == null ? "" : pkg;
+    }
     public static String player(String said) {
         String named = key(said);
         if (named.isEmpty()) return "";
