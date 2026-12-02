@@ -90,7 +90,7 @@ final class MonthCard {
 
     /** The editor while it is open in the day's pane. opened is null for a new event; begin is the opened instance's begin. */
     static final class Edit {
-        EventEdit.Draft draft; final EventEdit.Draft before; final PhoneCalendar.Opened opened; final long begin;
+        EventEdit.Draft draft, before; final PhoneCalendar.Opened opened; final long begin;
         final String readOnly;
         String line = "", calendarName = ""; int calendarColor;
         /** The date being picked on the month: 0 none, 1 the start, 2 the end. */
@@ -121,6 +121,14 @@ final class MonthCard {
     /** A line over the day's list (저장했어요, or why an event could not be opened). */
     private String note = "";
     private int laidW, laidH;
+    /** Bumped whenever what the day's pane shows is decided anew (an event opened, +, back, the card shown or closed): an
+     *  event read for an older decision is not shown over a newer one. */
+    private int opening;
+    /** WRITE_CALENDAR is being asked (a second ask would be answered at once with nothing, losing the save). */
+    private boolean asking;
+    /** The editor the pane holds now (redrawn only when another opens: a month change or a reload leaves its fields alone). */
+    private Edit drawn;
+    private Button saveButton; private LinearLayout calendarHolder;
     private TextView title, lineView; private MonthView grid; private LinearLayout pane, permission, times; private ScrollView scroller;
 
     MonthCard(Activity activity, Ui ui, Executor io) { this.activity = activity; this.ui = ui; this.io = io; }
@@ -129,7 +137,7 @@ final class MonthCard {
     /** The card at this month, today marked and chosen. */
     void show(LocalDate now) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
-        today = now; month = YearMonth.from(now); selected = now; edit = null; pending = null; note = "";
+        today = now; month = YearMonth.from(now); selected = now; edit = null; pending = null; note = ""; opening++;
         build();
         load();
     }
@@ -151,7 +159,7 @@ final class MonthCard {
     private void build() {
         Dialog old = shown; shown = null;
         if (old != null) { old.setOnDismissListener(null); try { old.dismiss(); } catch (RuntimeException ignored) {} }
-        int[] size = window(); int screenW = size[0], screenH = size[1]; laidW = screenW; laidH = screenH;
+        int[] size = window(); int screenW = size[0], screenH = size[1]; laidW = screenW; laidH = screenH; drawn = null;
         wide = screenW >= WIDE;
         int widthDp = wide ? Math.min(screenW - 48, 920) : Math.min(500, screenW - 24);
         int heightDp = Math.round(screenH * .92f);
@@ -186,7 +194,9 @@ final class MonthCard {
 
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(card, new ViewGroup.LayoutParams(ui.dp(widthDp), wide ? ui.dp(heightDp) : -2));
+        // The wide card fills its window (not a fixed height): when the keyboard shrinks the window, the card shrinks with it and
+        // the editor's pane scrolls the focused field and 저장 into sight instead of being cut off under the keyboard.
+        dialog.setContentView(card, new ViewGroup.LayoutParams(ui.dp(widthDp), wide ? -1 : -2));
         dialog.setCanceledOnTouchOutside(edit == null);
         // Back closes the editor first (its draft not saved), then the card.
         dialog.setOnKeyListener((d, key, e) -> {
@@ -203,7 +213,7 @@ final class MonthCard {
             w.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
-        dialog.setOnDismissListener(d -> { if (shown == dialog) { shown = null; edit = null; pending = null; } });
+        dialog.setOnDismissListener(d -> { if (shown == dialog) { shown = null; edit = null; pending = null; opening++; } });
         shown = dialog;
         redraw();
         dialog.show();
@@ -235,17 +245,23 @@ final class MonthCard {
         return week;
     }
     void close() {
-        Dialog d = shown; shown = null; edit = null; pending = null;
+        Dialog d = shown; shown = null; edit = null; pending = null; opening++;
         if (d != null) { try { d.dismiss(); } catch (RuntimeException ignored) {} }
     }
     /** The permission was answered: the events of the month shown. */
     void reload() { if (shown != null) load(); }
-    /** A permission asked from the card was answered: reading reloads the month; writing goes on with the save or delete. */
-    void answered(int request) {
+    /**
+     * A permission asked from the card was answered: reading reloads the month; writing goes on with the save or delete. An
+     * answer with no results is Android cancelling a second ask while the first is still up: the first one's answer counts.
+     * Writing asks for reading too, so a read allowed there brings the month's events in even when writing was not allowed.
+     */
+    void answered(int request, int[] results) {
         if (request == PERMISSION) { reload(); return; }
-        if (request != WRITE) return;
+        if (request != WRITE || results == null || results.length == 0) return;
+        asking = false;
         Runnable next = pending; pending = null;
         if (PhoneCalendar.writable(activity)) { if (next != null && shown != null) next.run(); else reload(); return; }
+        if (readable()) reload();
         if (edit != null) say("캘린더 쓰기를 허용해야 여기서 저장하고 지울 수 있어요.");
     }
 
@@ -356,16 +372,19 @@ final class MonthCard {
         String what = edit != null && edit.picking != 0 ? " · " + (edit.picking == 1 ? "시작하는 날" : "끝나는 날") + "을 고르는 중이에요" : " · 날짜를 누르면 그날 일정이 보여요";
         grid.setContentDescription(title.getText() + " 달력" + what);
     }
+    /** The day's list, or the editor: built when it opens, after that only its times, its line and its buttons brought up to date. */
     private void drawPane() {
         if (pane == null) return;
         if (shown != null) shown.setCanceledOnTouchOutside(edit == null);
-        if (edit == null) drawList(); else drawEditor();
+        if (edit == null) drawList();
+        else if (drawn != edit) drawEditor();
+        else { drawTimes(); showLine(); drawActions(); }
     }
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN);
     private String dayName(LocalDate d) { return d.getMonthValue() + "월 " + d.getDayOfMonth() + "일 " + d.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.KOREAN); }
     /** The chosen day in its pane: its name, its holiday, its events (a tap opens one here), or 일정 없음. */
     private void drawList() {
-        lineView = null; times = null;
+        lineView = null; times = null; drawn = null; saveButton = null; calendarHolder = null;
         pane.removeAllViews();
         Day day = days.get(selected);
         TextView head = ui.text(dayName(selected) + (day != null && !day.holiday.isEmpty() ? " · " + day.holiday : ""), wide ? 15 : 14, 650, ink(selected));
@@ -383,7 +402,7 @@ final class MonthCard {
             TextView t = ui.text(when, 12, 500, Ui.MUTED); row.addView(t, new LinearLayout.LayoutParams(ui.dp(72), -2));
             TextView what = ui.text(it.title().isBlank() ? "(제목 없음)" : it.title(), 14, 520, Ui.TEXT); what.setSingleLine(true); what.setEllipsize(TextUtils.TruncateAt.END);
             row.addView(what, new LinearLayout.LayoutParams(0, -2, 1));
-            row.setOnClickListener(v -> openEvent(it)); Ui.pressable(row, true); row.setContentDescription(when + " " + it.title() + ", 고치기");
+            row.setOnClickListener(v -> openEvent(it)); Ui.pressable(row, true); row.setContentDescription(when + " " + it.title() + ", 열기");
             pane.addView(row);
         }
     }
@@ -391,6 +410,7 @@ final class MonthCard {
     /** An event of the day in the editor, read off the main thread (its repeat, its calendar's access, its organizer). */
     private void openEvent(Item it) {
         Context app = activity.getApplicationContext(); ZoneId zone = ZoneId.systemDefault();
+        int ticket = ++opening;
         try {
             io.execute(() -> {
                 PhoneCalendar.Opened opened; String why = "";
@@ -398,7 +418,8 @@ final class MonthCard {
                 catch (RuntimeException unreadable) { opened = null; why = unreadable instanceof SecurityException ? "캘린더 권한이 없어 열지 못했어요." : ""; }
                 PhoneCalendar.Opened found = opened; String because = why;
                 activity.runOnUiThread(() -> {
-                    if (shown == null) return;
+                    // Only when nothing newer was decided meanwhile (+ pressed, back, another event, the card closed or shown again).
+                    if (shown == null || ticket != opening || edit != null) return;
                     if (found == null) { note = because.isEmpty() ? "‘" + it.title() + "’ 일정을 읽지 못했어요. 캘린더에서 지워졌을 수 있어요." : because; drawPane(); return; }
                     note = ""; edit = new Edit(found.draft(), found, it.begin()); drawPane(); grid.invalidate();
                 });
@@ -408,6 +429,19 @@ final class MonthCard {
     /** + : a new event on the chosen day in the editor, into the calendar picked in 설정 (else the main one). */
     private void create() {
         if (shown == null) return;
+        Edit open = edit;
+        if (open != null && open.busy) return;
+        if (open != null && !open.draft.equals(open.before)) {
+            // What was typed is not thrown away unasked.
+            Ui.dialog(activity).setTitle("고치던 내용을 두고 새 일정을 만들까요?").setNegativeButton("계속 고치기", null)
+                .setPositiveButton("새 일정", (d, w) -> { if (edit == open) { edit = null; startNew(); } }).show();
+            return;
+        }
+        startNew();
+    }
+    private void startNew() {
+        if (shown == null) return;
+        opening++;
         LocalDate day = selected;
         Edit e = new Edit(EventEdit.fresh(day, today.atTime(LocalTime.now()), 0), null, 0);
         e.calendarName = "기본 캘린더"; e.calendarColor = Ui.ACCENT;
@@ -422,14 +456,19 @@ final class MonthCard {
                 activity.runOnUiThread(() -> {
                     if (edit != e || found == null) return;
                     e.calendars = found.calendars();
-                    if (found.main() != null && e.draft.calendar() <= 0) { e.draft = e.draft.calendar(found.main().id()); e.calendarName = found.main().name(); e.calendarColor = found.main().color(); }
-                    if (edit == e && shown != null) drawPane();
+                    if (found.main() != null && e.draft.calendar() <= 0) {
+                        // The before moves along: a calendar filled in is not something 준 typed.
+                        boolean untouched = e.draft.equals(e.before);
+                        e.draft = e.draft.calendar(found.main().id()); e.calendarName = found.main().name(); e.calendarColor = found.main().color();
+                        if (untouched) e.before = e.draft;
+                    }
+                    if (edit == e && shown != null) drawCalendar();
                 });
             });
         } catch (RuntimeException stopped) { /* the executor is gone */ }
     }
     private void leaveEditor() {
-        edit = null; drawPane(); if (grid != null) { grid.invalidate(); describeGrid(); }
+        edit = null; opening++; drawPane(); if (grid != null) { grid.invalidate(); describeGrid(); }
     }
 
     /**
@@ -437,7 +476,7 @@ final class MonthCard {
      * 캘린더 앱에서 열기. A read-only event shows the same, unchangeable, with the reason.
      */
     private void drawEditor() {
-        Edit e = edit; pane.removeAllViews();
+        Edit e = edit; pane.removeAllViews(); drawn = e;
         boolean ro = !e.readOnly.isEmpty();
         LinearLayout head = ui.row(); head.setGravity(Gravity.CENTER_VERTICAL);
         ImageView back = icon(R.drawable.ic_nav_back, "목록으로", this::leaveEditor); back.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
@@ -454,16 +493,17 @@ final class MonthCard {
         times = ui.column(); pane.addView(times, new LinearLayout.LayoutParams(-1, -2)); drawTimes();
         field("장소", e.draft.place(), 1, s -> e.draft = e.draft.place(s), !ro);
         field("메모", e.draft.note(), 2, s -> e.draft = e.draft.note(s), !ro);
-        pane.addView(calendarRow(e, ro), new LinearLayout.LayoutParams(-1, -2));
+        calendarHolder = ui.column(); pane.addView(calendarHolder, new LinearLayout.LayoutParams(-1, -2)); drawCalendar();
 
         lineView = ui.text("", 12.5f, 500, Ui.ERROR); lineView.setPadding(ui.dp(2), ui.dp(4), 0, 0); pane.addView(lineView);
         showLine();
 
         LinearLayout actions = ui.row(); actions.setGravity(Gravity.CENTER_VERTICAL); actions.setPadding(0, ui.dp(8), 0, 0);
+        saveButton = null;
         if (!ro) {
             Button[] save = {null};
-            save[0] = ui.button(e.busy ? "저장 중…" : "저장", true, () -> save(save[0]));
-            save[0].setContentDescription("일정 저장"); save[0].setEnabled(!e.busy);
+            save[0] = ui.button("저장", true, () -> save(save[0]));
+            save[0].setContentDescription("일정 저장"); saveButton = save[0];
             actions.addView(save[0], new LinearLayout.LayoutParams(-2, -2));
             if (!e.fresh()) {
                 TextView[] del = {null};
@@ -477,6 +517,16 @@ final class MonthCard {
             actions.addView(app, new LinearLayout.LayoutParams(-2, -2));
         }
         pane.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        drawActions();
+    }
+    /** 저장 while a write is on its way: 저장 중…, not pressable. */
+    private void drawActions() {
+        Edit e = edit; if (e == null || saveButton == null) return;
+        saveButton.setText(e.busy ? "저장 중…" : "저장"); saveButton.setEnabled(!e.busy);
+    }
+    private void drawCalendar() {
+        Edit e = edit; if (e == null || calendarHolder == null) return;
+        calendarHolder.removeAllViews(); calendarHolder.addView(calendarRow(e, !e.readOnly.isEmpty()), new LinearLayout.LayoutParams(-1, -2));
     }
     /** A compact field of the editor, keeping the draft as it is typed (so a fold, unfold or a redraw keeps it). */
     private EditText field(String hint, String value, int lines, Consumer<String> typed, boolean enabled) {
@@ -505,6 +555,7 @@ final class MonthCard {
             TextView day = ui.pill(date.getMonthValue() + "월 " + date.getDayOfMonth() + "일 (" + date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN) + ")", 0, e.picking == which, () -> pickDate(side));
             day.setContentDescription((which == 1 ? "시작 날짜 " : "끝나는 날짜 ") + dayName(date) + (e.picking == which ? ", 달력에서 고르는 중" : ""));
             day.setEnabled(!ro);
+            if (!ro) dayActions(day, side);
             row.addView(day, new LinearLayout.LayoutParams(-2, -2));
             if (!e.draft.allDay()) {
                 TextView[] time = {null};
@@ -518,6 +569,26 @@ final class MonthCard {
             TextView hint = ui.text("달력에서 " + (e.picking == 1 ? "시작하는 날" : "끝나는 날") + "을 눌러 주세요", 12.5f, 550, Ui.ACCENT);
             hint.setPadding(ui.dp(40), ui.dp(2), 0, ui.dp(2)); times.addView(hint);
         }
+    }
+    /**
+     * The date chip's own way for TalkBack (the month is one drawn view, its days not reachable one by one): 전날로 and
+     * 다음 날로 move that date a day, as a tap on the month would.
+     */
+    private void dayActions(View chip, int which) {
+        chip.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.day_earlier, "전날로"));
+                info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.day_later, "다음 날로"));
+            }
+            @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+                if (action != R.id.day_earlier && action != R.id.day_later) return super.performAccessibilityAction(host, action, args);
+                Edit e = edit; if (e == null) return false;
+                LocalDate at = (which == 1 ? e.draft.start() : e.draft.end()).toLocalDate().plusDays(action == R.id.day_later ? 1 : -1);
+                e.picking = which; picked(at);
+                return true;
+            }
+        });
     }
     private void showLine() {
         if (lineView == null || edit == null) return;
@@ -541,13 +612,21 @@ final class MonthCard {
         EventEdit.Change change = e.picking == 1 ? EventEdit.startDate(e.draft, d) : EventEdit.endDate(e.draft, d);
         if (change.refused()) { e.line = change.line(); showLine(); return; }
         e.draft = change.draft(); e.picking = 0; e.line = "";
-        if (!YearMonth.from(d).equals(month)) { month = YearMonth.from(d); redraw(); load(); return; }
+        if (!YearMonth.from(d).equals(month)) { month = YearMonth.from(d); redraw(); load(); backToTimes(); return; }
         drawTimes(); showLine(); grid.invalidate(); describeGrid();
+        backToTimes();
+    }
+    /** On one column the month was scrolled into sight to pick on it: back down to the times (and 저장 under them). */
+    private void backToTimes() {
+        if (wide || scroller == null || times == null || pane == null) return;
+        ScrollView s = scroller; View t = times, p = pane;
+        s.post(() -> s.smoothScrollTo(0, Math.max(0, p.getTop() + t.getTop() - ui.dp(8))));
     }
     /** The time chip: a small card at it, hours then minutes in five-minute steps (a minute tapped closes it). */
     private void pickTime(int which, View chip) {
         Edit e = edit; if (e == null || !e.readOnly.isEmpty()) return;
-        e.picking = 0;
+        // A date being picked stops: its highlight, line and ring go (a day tapped after would otherwise do nothing).
+        if (e.picking != 0) { e.picking = 0; drawTimes(); grid.invalidate(); describeGrid(); }
         Ui.Sheet sheet = ui.selectionSheet(which == 1 ? "시작 시각" : "끝나는 시각", null); sheet.primary.setVisibility(View.GONE);
         TextView problem = ui.text("", 12, 500, Ui.ERROR); problem.setVisibility(View.GONE);
         LinearLayout hours = ui.column(), minutes = ui.column();
@@ -558,13 +637,13 @@ final class MonthCard {
                 EventEdit.Change c = which == 1 ? EventEdit.startTime(e.draft, LocalTime.of(h, now.getMinute())) : EventEdit.endTime(e.draft, LocalTime.of(h, now.getMinute()));
                 if (c.refused()) { problem.setText(c.line()); problem.setVisibility(View.VISIBLE); return; }
                 problem.setVisibility(View.GONE); e.draft = c.draft(); e.line = ""; drawTimes(); showLine(); grid.invalidate(); mark[0].run();
-            }, h -> String.valueOf(h));
+            }, h -> String.valueOf(h), h -> h + "시");
             cells(minutes, 12, 6, now.getMinute() % 5 == 0 ? now.getMinute() / 5 : -1, m -> {
                 LocalTime t = LocalTime.of(now.getHour(), m * 5);
                 EventEdit.Change c = which == 1 ? EventEdit.startTime(e.draft, t) : EventEdit.endTime(e.draft, t);
                 if (c.refused()) { problem.setText(c.line()); problem.setVisibility(View.VISIBLE); return; }
                 e.draft = c.draft(); e.line = ""; drawTimes(); showLine(); grid.invalidate(); sheet.dismiss();
-            }, m -> String.format(Locale.ROOT, "%02d", m * 5));
+            }, m -> String.format(Locale.ROOT, "%02d", m * 5), m -> String.format(Locale.ROOT, "%02d분", m * 5));
         };
         mark[0].run();
         sheet.body.addView(ui.text("시", 12, 600, Ui.MUTED)); sheet.body.addView(hours);
@@ -573,14 +652,14 @@ final class MonthCard {
         ui.popup(sheet, chip);
     }
     /** count cells, perRow to a row, the chosen one in the accent; a tap hands its index to pick. */
-    private void cells(LinearLayout into, int count, int perRow, int chosen, java.util.function.IntConsumer pick, java.util.function.IntFunction<String> label) {
+    private void cells(LinearLayout into, int count, int perRow, int chosen, java.util.function.IntConsumer pick, java.util.function.IntFunction<String> label, java.util.function.IntFunction<String> spoken) {
         into.removeAllViews(); LinearLayout row = null;
         for (int i = 0; i < count; i++) {
             if (i % perRow == 0) { row = ui.row(); into.addView(row, new LinearLayout.LayoutParams(-1, ui.dp(36))); }
             int index = i;
             TextView cell = ui.text(label.apply(i), 14, i == chosen ? 700 : 500, i == chosen ? Ui.ACCENT : Ui.TEXT); cell.setGravity(Gravity.CENTER);
             cell.setBackground(ui.shape(i == chosen ? Ui.ACCENT_SOFT : Color.TRANSPARENT, 10));
-            cell.setOnClickListener(v -> pick.accept(index)); Ui.pressable(cell, true); cell.setContentDescription(label.apply(i));
+            cell.setOnClickListener(v -> pick.accept(index)); Ui.pressable(cell, true); cell.setContentDescription(spoken.apply(i));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1); p.setMargins(ui.dp(1), ui.dp(1), ui.dp(1), ui.dp(1));
             row.addView(cell, p);
         }
@@ -600,7 +679,7 @@ final class MonthCard {
             row.setOnClickListener(v -> {
                 Ui.Menu menu = ui.menu("캘린더");
                 for (PhoneCalendar.Calendar c : e.calendars) menu.choice(c.name(), c.id() == e.draft.calendar(), () -> {
-                    e.draft = e.draft.calendar(c.id()); e.calendarName = c.name(); e.calendarColor = c.color(); e.line = ""; drawPane();
+                    e.draft = e.draft.calendar(c.id()); e.calendarName = c.name(); e.calendarColor = c.color(); e.line = ""; drawCalendar(); showLine();
                 });
                 menu.show(row);
             });
@@ -637,14 +716,16 @@ final class MonthCard {
     private boolean askWrite(Runnable next) {
         if (PhoneCalendar.writable(activity)) return true;
         pending = next;
+        if (asking) return false;   // already asked: its answer goes on with this
+        asking = true;
         try { activity.requestPermissions(PhoneCalendar.PERMISSIONS, WRITE); }
-        catch (RuntimeException refused) { pending = null; say("캘린더 쓰기 권한을 물을 수 없었어요."); }
+        catch (RuntimeException refused) { asking = false; pending = null; say("캘린더 쓰기 권한을 물을 수 없었어요."); }
         return false;
     }
     /** The plan carried out off the main thread, then the month read again and the day's list shown with the change. */
     private void write(Edit e, EventEdit.Scope scope, boolean delete) {
         if (edit != e || e.busy) return;
-        e.busy = true; e.line = ""; drawPane();
+        e.busy = true; e.line = ""; showLine(); drawActions();
         Context app = activity.getApplicationContext(); ZoneId zone = ZoneId.systemDefault();
         EventEdit.Draft wanted = e.draft;
         try {
@@ -663,12 +744,18 @@ final class MonthCard {
                 String because = why; LocalDate landed = d.start().toLocalDate();
                 activity.runOnUiThread(() -> written(e, because, delete, landed));
             });
-        } catch (RuntimeException stopped) { e.busy = false; say("지금은 저장할 수 없어요. 다시 눌러 주세요."); }
+        } catch (RuntimeException stopped) { e.busy = false; say("지금은 저장할 수 없어요. 다시 눌러 주세요."); drawActions(); }
     }
     private void written(Edit e, String why, boolean delete, LocalDate landed) {
         e.busy = false;
-        if (edit != e || shown == null) return;
-        if (!why.isEmpty()) { e.line = why; drawPane(); return; }
+        if (shown == null) return;
+        if (edit != e) {
+            // The editor was left (back, ←, +) while it wrote: the outcome still shows over the day's list, the month read again.
+            note = why.isEmpty() ? (delete ? "지웠어요." : "저장했어요.") : why;
+            if (why.isEmpty()) load(); else if (edit == null) drawList();
+            return;
+        }
+        if (!why.isEmpty()) { e.line = why; showLine(); drawActions(); return; }
         edit = null; note = delete ? "지웠어요." : "저장했어요.";
         if (!delete) { selected = landed; month = YearMonth.from(landed); }
         redraw(); load();

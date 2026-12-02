@@ -101,8 +101,8 @@ public final class EventEdit {
             if (last.isBefore(first)) last = first;
             return new Draft(title, true, first.atStartOfDay(), last.atStartOfDay(), place, note, calendar);
         }
+        // A point in time (end = start) stays one: a save that did not touch the times keeps it so.
         LocalDateTime from = LocalDateTime.ofInstant(Instant.ofEpochMilli(begin), zone), to = LocalDateTime.ofInstant(Instant.ofEpochMilli(Math.max(begin, end)), zone);
-        if (!to.isAfter(from)) to = from.plusHours(1);
         return new Draft(title, false, from, to, place, note, calendar);
     }
     /** DTSTART: an all-day event's first day at UTC midnight, a timed one's start in zone. */
@@ -130,13 +130,20 @@ public final class EventEdit {
     /**
      * What the card knows of a stored event besides its fields: its calendar's access and owner, the organizer and whether
      * guests may change it, its repeat (RRULE, RDATE), and, for one changed instance of a series (an exception row), its
-     * series' id, start and whether that is all day. attendees counts its guests (the organizer included).
+     * series' id, start and whether that is all day. attendees counts its guests (the organizer included); exceptions the rows
+     * of its series that change or cancel one instance (an opened exception is one of them).
      */
     public record Stored(long id, long calendar, String calendarName, int access, String owner, String organizer, boolean guestsCanModify,
-                         String rrule, String rdate, long originalId, long seriesStart, boolean seriesAllDay, int attendees, boolean holiday) {
+                         String rrule, String rdate, long originalId, long seriesStart, boolean seriesAllDay, int attendees, boolean holiday, int exceptions) {
         public Stored {
             calendarName = calendarName == null ? "" : calendarName; owner = owner == null ? "" : owner; organizer = organizer == null ? "" : organizer;
             rrule = rrule == null ? "" : rrule; rdate = rdate == null ? "" : rdate;
+            exceptions = Math.max(exceptions, originalId > 0 && rrule.isBlank() && rdate.isBlank() ? 1 : 0);
+        }
+        /** A stored event whose series has no changed instances known. */
+        public Stored(long id, long calendar, String calendarName, int access, String owner, String organizer, boolean guestsCanModify,
+                      String rrule, String rdate, long originalId, long seriesStart, boolean seriesAllDay, int attendees, boolean holiday) {
+            this(id, calendar, calendarName, access, owner, organizer, guestsCanModify, rrule, rdate, originalId, seriesStart, seriesAllDay, attendees, holiday, 0);
         }
         /** A series' own row (the rule is here). */
         public boolean series() { return !rrule.isBlank() || !rdate.isBlank(); }
@@ -173,6 +180,17 @@ public final class EventEdit {
 
     /** An end not after the start (an all-day event may end on its first day). */
     static boolean backwards(Draft d) { return d.allDay() ? d.end().isBefore(d.start()) : !d.end().isAfter(d.start()); }
+    /** The same, but a point in time (end = start) saved as it was opened, its times not touched, is kept. */
+    static boolean backwards(Draft before, Draft after) {
+        if (!after.allDay() && after.end().equals(after.start()) && before != null && !before.allDay() && before.start().equals(after.start()) && before.end().equals(after.end())) return false;
+        return backwards(after);
+    }
+    /** Whether a save moves the times of day, the length or 하루 종일 (what a series' changed instances are pinned to). */
+    static boolean retimed(Draft before, Draft after) {
+        if (before.allDay() != after.allDay()) return true;
+        if (!before.start().toLocalTime().equals(after.start().toLocalTime())) return true;
+        return !Duration.between(before.start(), before.end()).equals(Duration.between(after.start(), after.end()));
+    }
     /** A new event into calendar. */
     public static Plan create(Draft d, ZoneId zone) {
         if (d.calendar() <= 0) return Plan.no("일정을 넣을 캘린더가 없어요. 휴대폰 캘린더 앱에서 구글 계정 동기화를 확인해 주세요.");
@@ -185,12 +203,13 @@ public final class EventEdit {
      * event is updated by its id (moved by copy when its calendar changed, never with guests); a repeating one as scope says:
      * ONE writes an exception for this instance (or updates the exception row it already is), ALL updates the series row with its
      * rule kept, its first day kept and the new time of day and length (an exception opened is changed too). A whole series
-     * moved to other days, or into another calendar, is refused with a line (the calendar app does that).
+     * moved to other days, or into another calendar, or retimed while some of its instances were changed or cancelled on their
+     * own, is refused with a line (the calendar app does that).
      */
     public static Plan save(Stored s, Draft before, Draft after, long instanceBegin, Scope scope, ZoneId zone) {
         String ro = readOnly(s);
         if (!ro.isEmpty()) return Plan.no(ro);
-        if (backwards(after)) return Plan.no("끝나는 시각은 시작보다 뒤여야 해요.");
+        if (backwards(before, after)) return Plan.no("끝나는 시각은 시작보다 뒤여야 해요.");
         boolean moved = after.calendar() > 0 && after.calendar() != s.calendar();
         Map<String, Object> v = values(after, zone);
         if (!s.repeats()) {
@@ -207,8 +226,13 @@ public final class EventEdit {
         }
         if (!after.start().toLocalDate().equals(before.start().toLocalDate()))
             return Plan.no("반복 일정 전체의 날짜는 여기서 못 바꿔요. ‘이 일정만’으로 저장하거나 캘린더 앱에서 바꿔 주세요.");
+        // Its changed or cancelled instances are tied to the old time of day: moved here, a cancelled one would come back and a
+        // changed one show twice. The calendar app moves them together.
+        if (s.exceptions() > 0 && retimed(before, after))
+            return Plan.no("따로 바꾸거나 지운 날이 있는 반복 일정이라 전체 시각은 여기서 못 바꿔요. ‘이 일정만’으로 저장하거나 캘린더 앱에서 바꿔 주세요.");
         List<Write> writes = new ArrayList<>();
-        writes.add(new Write(Kind.UPDATE, s.seriesId(), series(s, after, zone)));
+        // Times untouched: only the words go to the series (an exception opened has its own time of day, not the series').
+        writes.add(new Write(Kind.UPDATE, s.seriesId(), retimed(before, after) ? series(s, after, zone) : words(after)));
         if (s.exception()) writes.add(new Write(Kind.UPDATE, s.id(), v));
         return new Plan(writes, "");
     }
@@ -228,6 +252,12 @@ public final class EventEdit {
             v.put(DTSTART, first.atTime(after.start().toLocalTime()).atZone(zone).toInstant().toEpochMilli()); v.put(DURATION, "P" + seconds + "S");
         }
         v.put(DTEND, null); v.put(ALL_DAY, after.allDay() ? 1 : 0); v.put(TIMEZONE, timezone(after, zone));
+        return v;
+    }
+    /** The title, place and memo alone. */
+    static Map<String, Object> words(Draft after) {
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put(TITLE, after.title().strip()); v.put(LOCATION, after.place().strip()); v.put(DESCRIPTION, after.note().strip());
         return v;
     }
     /** A stored event deleted: a single one by its id; one instance of a series as a cancelled exception; ALL the series row. */

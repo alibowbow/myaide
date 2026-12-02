@@ -256,7 +256,17 @@ final class PhoneCalendar {
         int attendees = 0;
         try (Cursor c = CalendarContract.Attendees.query(resolver, id, new String[]{CalendarContract.Attendees._ID})) { attendees = c == null ? 0 : c.getCount(); }
         catch (RuntimeException unreadable) { attendees = 0; }
-        EventEdit.Stored stored = new EventEdit.Stored(id, calendarId, name, access, owner, organizer, guests, rrule, rdate, original, seriesStart, seriesAllDay, attendees, KoreanHolidays.holidayCalendar(name));
+        // A series' changed or cancelled instances (rows with it as their original): "모든 반복 일정" may not retime around them.
+        int exceptions = 0;
+        boolean series = !rrule.isBlank() || !rdate.isBlank();
+        if (series || original > 0) {
+            long seriesId = series ? id : original;
+            try (Cursor c = resolver.query(CalendarContract.Events.CONTENT_URI, new String[]{CalendarContract.Events._ID},
+                    CalendarContract.Events.ORIGINAL_ID + "=? AND " + CalendarContract.Events.DELETED + "!=1", new String[]{String.valueOf(seriesId)}, null)) {
+                exceptions = c == null ? 1 : c.getCount();
+            } catch (RuntimeException unreadable) { exceptions = 1; /* unknown: counted as some, so a retime of all is refused */ }
+        }
+        EventEdit.Stored stored = new EventEdit.Stored(id, calendarId, name, access, owner, organizer, guests, rrule, rdate, original, seriesStart, seriesAllDay, attendees, KoreanHolidays.holidayCalendar(name), exceptions);
         List<Calendar> writable = new ArrayList<>();
         try { for (Calendar c : calendars(context)) if (c.writable()) writable.add(c); } catch (RuntimeException unreadable) { /* only its own */ }
         return new Opened(stored, EventEdit.Draft.of(title, begin, end, allDay, place, note, calendarId, zone), name, color, writable);
@@ -271,12 +281,22 @@ final class PhoneCalendar {
 
     /**
      * Carries a plan out (MonthCard's 저장·삭제), each write checked: an update or delete must touch its row, an insert must come
-     * back with one. A move inserts the copy, copies its reminders, then deletes the first; when that delete fails the copy is
-     * taken back, so an event is never there twice or lost. The id of the row written last (the new one for an insert or move).
+     * back with one. A move inserts the copy, copies its reminders, then deletes the first; when a reminder or that delete fails
+     * the copy is taken back, so an event is never there twice, lost or without its reminders. Several updates (a series and
+     * the instance opened) go as one batch, each expecting its one row, so none lands without the others. The id of the row
+     * written last (the new one for an insert or move).
      */
     static long apply(Context context, EventEdit.Plan plan) {
         if (!plan.ok()) throw new IllegalStateException(plan.refused());
         ContentResolver resolver = context.getContentResolver(); long last = -1;
+        if (plan.writes().size() > 1 && plan.writes().stream().allMatch(w -> w.kind() == EventEdit.Kind.UPDATE)) {
+            ArrayList<android.content.ContentProviderOperation> ops = new ArrayList<>();
+            for (EventEdit.Write w : plan.writes())
+                ops.add(android.content.ContentProviderOperation.newUpdate(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, w.id())).withValues(values(w.values())).withExpectedCount(1).build());
+            try { resolver.applyBatch(CalendarContract.AUTHORITY, ops); }
+            catch (android.content.OperationApplicationException | android.os.RemoteException failed) { throw new IllegalStateException("그 일정이 캘린더에 더는 없어요. 다시 열어 주세요."); }
+            return plan.writes().get(plan.writes().size() - 1).id();
+        }
         for (EventEdit.Write w : plan.writes()) {
             ContentValues values = values(w.values());
             Uri row = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, w.id());
@@ -287,16 +307,24 @@ final class PhoneCalendar {
                 case EXCEPTION -> last = inserted(resolver.insert(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_EXCEPTION_URI, w.id()), values));
                 case MOVE -> {
                     long made = inserted(resolver.insert(CalendarContract.Events.CONTENT_URI, values));
+                    Uri copy = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, made);
+                    boolean reminded;
                     try (Cursor c = resolver.query(CalendarContract.Reminders.CONTENT_URI, new String[]{CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD},
                             CalendarContract.Reminders.EVENT_ID + "=?", new String[]{String.valueOf(w.id())}, null)) {
-                        while (c != null && c.moveToNext()) {
+                        reminded = c != null;
+                        while (reminded && c.moveToNext()) {
                             ContentValues r = new ContentValues(); r.put(CalendarContract.Reminders.EVENT_ID, made);
                             r.put(CalendarContract.Reminders.MINUTES, c.getInt(0)); r.put(CalendarContract.Reminders.METHOD, c.getInt(1));
-                            resolver.insert(CalendarContract.Reminders.CONTENT_URI, r);
+                            if (resolver.insert(CalendarContract.Reminders.CONTENT_URI, r) == null) reminded = false;
                         }
-                    } catch (RuntimeException unreadable) { /* the copy keeps the calendar's own reminders */ }
+                    } catch (RuntimeException failed) { reminded = false; }
+                    if (!reminded) {
+                        // Its reminders did not come along: the copy taken back (its reminders with it), the event left where it was.
+                        resolver.delete(copy, null, null);
+                        throw new IllegalStateException("옮기지 못했어요: 알림을 함께 옮기지 못해 원래 캘린더에 두었어요.");
+                    }
                     if (resolver.delete(row, null, null) < 1) {
-                        resolver.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, made), null, null);
+                        resolver.delete(copy, null, null);
                         throw new IllegalStateException("옮기지 못했어요: 원래 캘린더가 일정을 놓아주지 않았어요.");
                     }
                     last = made;

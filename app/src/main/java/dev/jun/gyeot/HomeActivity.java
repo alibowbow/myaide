@@ -262,7 +262,7 @@ public final class HomeActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == LOCATION) pushBoard();
         // The month card's 캘린더 허용: its events now; its 저장·삭제 asked for writing: the save goes on.
-        if ((request == MonthCard.PERMISSION || request == MonthCard.WRITE) && month != null) month.answered(request);
+        if ((request == MonthCard.PERMISSION || request == MonthCard.WRITE) && month != null) month.answered(request, results);
         if (request == MIC) {
             if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) voice();
             else js("launcher.voice('error'," + JSONObject.quote("마이크를 허용해야 퍼레와 말로 이야기할 수 있어요") + ")");

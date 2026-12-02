@@ -31,6 +31,7 @@ final class EventEditRegression {
         single();
         repeating();
         deleting();
+        review();
         System.out.println("Event edit checks: " + checked + " ok");
     }
 
@@ -167,9 +168,9 @@ final class EventEditRegression {
         // An all-day series.
         EventEdit.Stored birthdays = new EventEdit.Stored(30, 3, "내 캘린더", 700, "jun@example.com", "", false, "FREQ=YEARLY", "", 0, utc(LocalDate.of(2020, 3, 14)), true, 0, false);
         EventEdit.Draft b = new EventEdit.Draft("생일", true, LocalDateTime.of(2027, 3, 14, 0, 0), LocalDateTime.of(2027, 3, 14, 0, 0), "", "", 3);
-        Map<String, Object> bv = EventEdit.save(birthdays, b, b.title("엄마 생일"), utc(LocalDate.of(2027, 3, 14)), EventEdit.Scope.ALL, SEOUL).writes().get(0).values();
+        Map<String, Object> bv = EventEdit.save(birthdays, b, EventEdit.endDate(b, LocalDate.of(2027, 3, 15)).draft().title("엄마 생일"), utc(LocalDate.of(2027, 3, 14)), EventEdit.Scope.ALL, SEOUL).writes().get(0).values();
         same(utc(LocalDate.of(2020, 3, 14)), bv.get(EventEdit.DTSTART), "an all-day series keeps its first day at UTC midnight");
-        same("P1D", bv.get(EventEdit.DURATION), "one day");
+        same("P2D", bv.get(EventEdit.DURATION), "two days now");
         same("UTC", bv.get(EventEdit.TIMEZONE), "in UTC");
         // An instance already changed once (its own row, with the series as original).
         EventEdit.Stored changed = new EventEdit.Stored(21, 3, "내 캘린더", 700, "jun@example.com", "jun@example.com", false, "", "", 20, seriesStart, false, 0, false);
@@ -177,10 +178,48 @@ final class EventEditRegression {
         EventEdit.Plan again = EventEdit.save(changed, before, after, instance, EventEdit.Scope.ONE, SEOUL);
         same(EventEdit.Kind.UPDATE, again.writes().get(0).kind(), "이 일정만 on an exception: updated by its own id");
         same(21L, again.writes().get(0).id(), "its id");
-        EventEdit.Plan both = EventEdit.save(changed, before, after, instance, EventEdit.Scope.ALL, SEOUL);
+        EventEdit.Plan both = EventEdit.save(changed, before, before.title("아침 운동"), instance, EventEdit.Scope.ALL, SEOUL);
         same(2, both.writes().size(), "모든 반복 일정 from an exception: the series and this one");
         same(20L, both.writes().get(0).id(), "the series row first");
+        check(!both.writes().get(0).values().containsKey(EventEdit.DTSTART) && !both.writes().get(0).values().containsKey(EventEdit.DURATION),
+            "only its words: the changed instance's time of day is not written onto the series");
+        same("아침 운동", both.writes().get(0).values().get(EventEdit.TITLE), "the new title for all");
         same(21L, both.writes().get(1).id(), "then the one opened");
+    }
+
+    /** What the review found: a series' changed instances, a point-in-time event. */
+    static void review() {
+        long seriesStart = at(LocalDateTime.of(2026, 11, 4, 10, 0)), instance = at(LocalDateTime.of(2026, 12, 2, 10, 0));
+        EventEdit.Draft before = new EventEdit.Draft("주간 회의", false, LocalDateTime.of(2026, 12, 2, 10, 0), LocalDateTime.of(2026, 12, 2, 11, 0), "", "", 3);
+        // A weekly 10:00 series with one week cancelled and one moved: retimed as a whole here, the cancelled week would come
+        // back at 11:00 and the moved one show twice (their originalInstanceTime still says 10:00).
+        EventEdit.Stored withChanges = new EventEdit.Stored(20, 3, "내 캘린더", 700, "jun@example.com", "jun@example.com", false, "FREQ=WEEKLY", "", 0, seriesStart, false, 0, false, 2);
+        same(2, withChanges.exceptions(), "its changed instances counted");
+        EventEdit.Draft eleven = EventEdit.startTime(before, LocalTime.of(11, 0)).draft();
+        EventEdit.Plan retime = EventEdit.save(withChanges, before, eleven, instance, EventEdit.Scope.ALL, SEOUL);
+        check(!retime.ok(), "all of a series with changed instances is not retimed here");
+        check(retime.refused().contains("이 일정만"), "the line points to 이 일정만 or the calendar app: " + retime.refused());
+        check(!EventEdit.save(withChanges, before, before.title("회의").place("3층"), instance, EventEdit.Scope.ALL, SEOUL).writes().isEmpty(), "a title or place for all of them is still fine");
+        EventEdit.Draft longer = EventEdit.endTime(before, LocalTime.of(11, 30)).draft();
+        check(!EventEdit.save(withChanges, before, longer, instance, EventEdit.Scope.ALL, SEOUL).ok(), "nor a new length");
+        check(!EventEdit.save(withChanges, before, EventEdit.allDay(before, true), instance, EventEdit.Scope.ALL, SEOUL).ok(), "nor all day");
+        check(EventEdit.save(withChanges, before, eleven, instance, EventEdit.Scope.ONE, SEOUL).ok(), "this one alone may move");
+        EventEdit.Stored clean = new EventEdit.Stored(20, 3, "내 캘린더", 700, "jun@example.com", "jun@example.com", false, "FREQ=WEEKLY", "", 0, seriesStart, false, 0, false, 0);
+        check(EventEdit.save(clean, before, eleven, instance, EventEdit.Scope.ALL, SEOUL).ok(), "a series with no changed instances is retimed");
+        EventEdit.Stored opened = new EventEdit.Stored(21, 3, "내 캘린더", 700, "jun@example.com", "jun@example.com", false, "", "", 20, seriesStart, false, 0, false, 0);
+        same(1, opened.exceptions(), "an exception opened is one of its series' changed instances");
+        check(!EventEdit.save(opened, before, eleven, instance, EventEdit.Scope.ALL, SEOUL).ok(), "so all of them is not retimed from it");
+
+        // A point in time (end = start): read as one, saved with only its title changed it stays one (it used to become an hour).
+        long point = at(LocalDateTime.of(2026, 12, 3, 9, 0));
+        EventEdit.Draft pin = EventEdit.Draft.of("약 먹기", point, point, false, "", "", 3, SEOUL);
+        same(pin.start(), pin.end(), "read as a point in time");
+        EventEdit.Plan kept = EventEdit.save(mine(50), pin, pin.title("비타민"), point, EventEdit.Scope.ONE, SEOUL);
+        check(kept.ok(), "saved with its times untouched: " + kept.refused());
+        same(point, kept.writes().get(0).values().get(EventEdit.DTEND), "its end still its start");
+        EventEdit.Draft later = EventEdit.startTime(pin, LocalTime.of(10, 0)).draft();
+        same(later.start(), later.end(), "moved, it stays a point");
+        check(!EventEdit.create(pin, SEOUL).ok(), "a new event still needs an end after its start");
     }
 
     static void deleting() {
