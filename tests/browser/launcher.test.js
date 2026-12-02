@@ -393,6 +393,39 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === "voice").map(c => JSON.parse(c[1]))), [['[]']], '퍼레 held: nothing typed');
     assert.deepStrictEqual(bridged.errors, []);
   });
+  // 준: "퍼레대화창 이미지 첨부가 안돼" — the talk took words only. A photo picked in the app goes with the words (core/BuddyPicture).
+  await check('퍼레와 대화: a photo picked goes with the words, or alone; the bubble shows it; only the app\'s JPEG thumbnail', async () => {
+    const p = bridged.page;
+    await p.evaluate(() => boardChat()); await p.clock.runFor(600);
+    const box = await p.evaluate(() => { const b = el("padPic").getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), shown: getComputedStyle(el("padPic")).display !== "none" }; });
+    assert.ok(box.shown && box.w <= 40 && box.h <= 40, 'a small button beside send: ' + JSON.stringify(box));
+    await p.evaluate(() => { window._calls.length = 0; el("padPic").click(); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.map(c => c[0])), ['pickPicture'], 'the app opens its picker');
+    const thumb = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+    await p.evaluate(t => launcher.picked({ id: 'p1', thumb: t }), thumb);
+    assert.ok(await p.evaluate(() => !el("picChip").hidden && el("picChip").querySelector("img").getAttribute("src").startsWith("data:image/jpeg")), 'the thumbnail above the box');
+    await p.evaluate(() => { window._calls.length = 0; el("q").value = "이거 뭐야?"; el("padSend").click(); });
+    const sent = await p.evaluate(() => window._calls.filter(c => c[0] === "chatPicture" || c[0] === "chat").map(c => { const a = JSON.parse(c[1]); return [c[0], a[0], a[3]]; }));
+    assert.deepStrictEqual(sent, [['chatPicture', '이거 뭐야?', 'p1']], 'the words with the photo\'s id');
+    assert.ok(await p.evaluate(() => el("picChip").hidden), 'the chip goes once sent');
+    assert.ok(await p.evaluate(() => !!document.querySelector('#padBody .kb.me .kpic')), 'the bubble shows the photo');
+    await p.evaluate(() => launcher.reply("고양이 같아!"));
+    await p.evaluate(() => launcher.picked({ id: 'p2', thumb: 'javascript:alert(1)' }));
+    assert.ok(await p.evaluate(() => el("picChip").hidden), 'anything but a JPEG thumbnail is ignored');
+    await p.evaluate(t => { launcher.picked({ id: 'p2', thumb: t }); window._calls.length = 0; el("q").value = ""; el("padSend").click(); }, thumb);
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === "chatPicture").map(c => { const a = JSON.parse(c[1]); return [a[0], a[3]]; })), [['', 'p2']], 'a photo alone goes too');
+    assert.ok(await p.evaluate(() => !!document.querySelector('#padBody .kb.me.only-pic .kpic')), 'a photo-only bubble');
+    await p.evaluate(() => launcher.reply("예쁘다"));
+    await p.evaluate(() => { window._calls.length = 0; el("q").value = "고마워"; el("padSend").click(); });
+    const told = await p.evaluate(() => JSON.parse(JSON.parse(window._calls.find(c => c[0] === "chat")[1])[1]).filter(t => t.who === "me").map(t => t.text));
+    assert.ok(told.includes("[사진] 이거 뭐야?") && told.includes("[사진] "), 'the talk so far marks the photo turns: ' + JSON.stringify(told));
+    await p.evaluate(() => launcher.reply("천만에!"));
+    await p.evaluate(() => launcher.picked({ error: "이 사진을 읽지 못했어요." }));
+    assert.strictEqual(await p.evaluate(() => el("picChip").hidden ? "" : el("picChip").querySelector(".pic-err").textContent), "이 사진을 읽지 못했어요.", 'a picker error is said by the box');
+    await p.clock.runFor(4500);
+    assert.ok(await p.evaluate(() => el("picChip").hidden), 'and then goes');
+    assert.deepStrictEqual(bridged.errors, []);
+  });
   // 준: "퍼레의 판단력 … 강화해줘" — an app 퍼레 opened that did not come up is said once, and those words open the way through.
   // 준, 2026-11-27: "이 둘 중에 바로가기도 만들어줘", "일단 마이튜브 바로가기", "앱내 아이콘처럼 축약된 것 말고 좀더 홈 아이콘처럼".
   const shortsPage = await open(browser, '2026-11-27T22:33:00+09:00', true);

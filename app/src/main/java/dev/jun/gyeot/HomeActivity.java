@@ -528,6 +528,59 @@ public final class HomeActivity extends Activity {
 
     // ── what the page shows ─────────────────────────────────────
     private void js(String call) { main.post(() -> { if (web != null && ready) web.evaluateJavascript(call, null); }); }
+
+    // ── 퍼레와 대화's photo (core/BuddyPicture) ──
+    private static final int PICK_PICTURE = 7301;
+    /** Photos picked on the page, by the id the page sends back with the words (Bridge.chatPicture); the newest few only. */
+    private final Map<String, byte[]> pictures = new ConcurrentHashMap<>();
+    /** The system photo picker (no storage permission); a document picker where it is missing. The page hears launcher.picked. */
+    private void pickPicture() {
+        if (isFinishing()) return;
+        try { startActivityForResult(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"), PICK_PICTURE); }
+        catch (android.content.ActivityNotFoundException none) {
+            try { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), PICK_PICTURE); }
+            catch (android.content.ActivityNotFoundException neither) { js("launcher.picked(" + Jsons.obj("error", "사진을 고르는 화면을 열지 못했어요.") + ")"); }
+        }
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_PICTURE) return;
+        Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+        if (uri == null) { js("launcher.picked(null)"); return; }
+        try { io.execute(() -> js("launcher.picked(" + picture(uri) + ")")); } catch (RuntimeException closing) { /* the home screen is going */ }
+    }
+    /**
+     * The photo at uri made ready to send (off the main thread): turned upright and scaled to BuddyPicture.SIDE on its longer
+     * side, on white (a PNG's clear parts), as JPEG; kept under a new id, with a small thumbnail for the page's bubble.
+     */
+    private JSONObject picture(Uri uri) {
+        try {
+            Bitmap decoded = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(getContentResolver(), uri), (decoder, info, source) -> {
+                decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                int w = info.getSize().getWidth(), h = info.getSize().getHeight(), side = Math.max(w, h);
+                if (side > dev.jun.gyeot.core.BuddyPicture.SIDE) { double scale = dev.jun.gyeot.core.BuddyPicture.SIDE / (double) side; decoder.setTargetSize(Math.max(1, (int) Math.round(w * scale)), Math.max(1, (int) Math.round(h * scale))); }
+            });
+            Bitmap flat = Bitmap.createBitmap(decoded.getWidth(), decoded.getHeight(), Bitmap.Config.ARGB_8888);
+            new Canvas(flat).drawColor(android.graphics.Color.WHITE);
+            new Canvas(flat).drawBitmap(decoded, 0, 0, null);
+            decoded.recycle();
+            ByteArrayOutputStream full = new ByteArrayOutputStream();
+            flat.compress(Bitmap.CompressFormat.JPEG, dev.jun.gyeot.core.BuddyPicture.QUALITY, full);
+            double small = Math.min(1, dev.jun.gyeot.core.BuddyPicture.THUMB / (double) Math.max(flat.getWidth(), flat.getHeight()));
+            Bitmap thumb = Bitmap.createScaledBitmap(flat, Math.max(1, (int) Math.round(flat.getWidth() * small)), Math.max(1, (int) Math.round(flat.getHeight() * small)), true);
+            ByteArrayOutputStream shown = new ByteArrayOutputStream();
+            thumb.compress(Bitmap.CompressFormat.JPEG, dev.jun.gyeot.core.BuddyPicture.THUMB_QUALITY, shown);
+            if (thumb != flat) thumb.recycle();
+            flat.recycle();
+            String id = java.util.UUID.randomUUID().toString();
+            // Only the newest few wait: one picked and then dropped on the page is not kept for long.
+            if (pictures.size() >= 3) pictures.clear();
+            pictures.put(id, full.toByteArray());
+            return Jsons.obj("id", id, "thumb", "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(shown.toByteArray()));
+        } catch (Exception | OutOfMemoryError unreadable) {
+            return Jsons.obj("error", "이 사진을 읽지 못했어요. 다른 사진을 골라 주세요.");
+        }
+    }
     private void pushApps() { try { io.execute(() -> js("launcher.apps(" + apps() + ")")); } catch (RuntimeException stopped) {} }
     /**
      * The board, locked or not. Resumed while the lock screen is still going away (a fingerprint unlock), the phone may still
@@ -759,6 +812,9 @@ public final class HomeActivity extends Activity {
                 case "ready" -> b.ready();
                 case "launch" -> b.launch(a.optString(0, null), (float) a.optDouble(1), (float) a.optDouble(2), (float) a.optDouble(3), (float) a.optDouble(4));
                 case "chat" -> b.chat(a.optString(0, null), a.optString(1, "[]"), a.optString(2, ""));
+                // 퍼레와 대화's photo (core/BuddyPicture): the picker, then the talk with the photo it kept.
+                case "pickPicture" -> main.post(HomeActivity.this::pickPicture);
+                case "chatPicture" -> b.chatPicture(a.optString(0, ""), a.optString(1, "[]"), a.optString(2, ""), a.optString(3, ""));
                 // A talk deleted on the page ("*": all): its summary goes too (BuddyTalk.forgetSummary).
                 case "chatGone" -> { String id = a.optString(0, ""); try { io.execute(() -> BuddyTalk.forgetSummary(HomeActivity.this, id)); } catch (RuntimeException stopped) { /* closing */ } BuddyTalks.forget(HomeActivity.this, id); }
                 case "stopChat" -> b.stopChat();
@@ -864,19 +920,30 @@ public final class HomeActivity extends Activity {
         /** Set while a question goes on after its fingerprint (asked once). */
         private boolean fingerprinted;
         /** conversation: the page's id for this talk (its summary is kept by it, BuddyTalk.talk). */
-        public void chat(String question, String history, String conversation) {
+        public void chat(String question, String history, String conversation) { chat(question, history, conversation, null); }
+        /**
+         * 퍼레와 대화 with a photo picked on the page (pickPicture): the photo kept for it, with the words (BuddyPicture.ASK when
+         * none were typed). Gone (the app was restarted between): the bubble says to pick it again.
+         */
+        public void chatPicture(String question, String history, String conversation, String id) {
+            byte[] photo = id == null ? null : pictures.remove(id);
+            if (photo == null) { js("launcher.replyError(" + JSONObject.quote("사진을 다시 골라 주세요. 고른 사진을 찾지 못했어요.") + ",\"\")"); return; }
+            chat(question == null || question.isBlank() ? dev.jun.gyeot.core.BuddyPicture.ASK : question, history, conversation, photo);
+        }
+        /** picture: a photo's JPEG bytes (chatPicture), null for words alone; the shortcuts below answer words alone. */
+        void chat(String question, String history, String conversation, byte[] picture) {
             if (question == null || question.isBlank() || question.length() > 4000) return;
             // "자가 점검해 줘" (퍼레 자동 점검): its sheet, with no brain asked.
-            if (BuddyCheck.asked(question)) {
+            if (picture == null && BuddyCheck.asked(question)) {
                 js("launcher.reply(" + JSONObject.quote("자동 점검 열게! 끝나면 실패한 것만 보여 줄게.") + ")");
                 main.post(() -> { try { startActivity(new Intent(HomeActivity.this, DecorActivity.class).putExtra(DecorActivity.CHECK, true)); } catch (RuntimeException none) { /* the reply said it */ } });
                 return;
             }
             // 맡은 일: how it goes ("어떻게 돼 가?") and 중지 ("하던 거 멈춰"), from the job's own record, with no brain.
-            String jobs = jobWords(question);
+            String jobs = picture != null ? null : jobWords(question);
             if (jobs != null) { js("launcher.reply(" + JSONObject.quote(jobs) + ")"); return; }
             // 매크로 by its name, or its 녹화 시작·끝 (MacroActs.local): done at once, with no brain.
-            JSONObject macro = MacroActs.local(HomeActivity.this, question);
+            JSONObject macro = picture != null ? null : MacroActs.local(HomeActivity.this, question);
             if (macro != null) {
                 Thread m = new Thread(() -> { BuddyVoice.Outcome o = BuddyActs.run(HomeActivity.this, macro, question, false); js("launcher.reply(" + JSONObject.quote(o == null || o.say() == null || o.say().isBlank() ? "할게!" : o.say()) + ")"); }, "gyeot-home-macro");
                 m.setDaemon(true); m.start(); return;
@@ -886,10 +953,10 @@ public final class HomeActivity extends Activity {
             boolean custom = BuddyTalk.CUSTOM.equals(BuddyTalk.brain(HomeActivity.this)) && !BuddyTalk.customLabel(store).isEmpty();
             boolean qwen = GroqWork.on() && !BuddyTalk.NIM.equals(BuddyTalk.brain(HomeActivity.this));
             // No brain connected: what 기기 안 answers (the time, a timer, an app by its name …) still goes through chatText.
-            if (!custom && !qwen && !store.nim.connected() && BuddyTalk.local(HomeActivity.this, question) == null) { js("launcher.replyError(" + JSONObject.quote("퍼레의 두뇌가 아직 연결되지 않았어요. 설정 → AI 연결에서 Groq나 NVIDIA 키를 넣으면 여기서 바로 답해요.") + ",\"settings\")"); return; }
+            if (picture == null && !custom && !qwen && !store.nim.connected() && BuddyTalk.local(HomeActivity.this, question) == null) { js("launcher.replyError(" + JSONObject.quote("퍼레의 두뇌가 아직 연결되지 않았어요. 설정 → AI 연결에서 Groq나 NVIDIA 키를 넣으면 여기서 바로 답해요.") + ",\"settings\")"); return; }
             // Private memories asked for: the fingerprint first (준: "개인정보 중 중요한 내용은 지문인식을 요청해줘"); without it the answer leaves them out.
             if (!fingerprinted && BuddyTalk.needsUnlock(HomeActivity.this, question)) {
-                main.post(() -> Fingerprint.ask(HomeActivity.this, "퍼레의 비밀 기억", "지문으로 확인하면 말해 줄게", () -> { BuddyTalk.unlock(); fingerprinted = true; chat(question, history, conversation); fingerprinted = false; }, () -> { fingerprinted = true; chat(question, history, conversation); fingerprinted = false; }));
+                main.post(() -> Fingerprint.ask(HomeActivity.this, "퍼레의 비밀 기억", "지문으로 확인하면 말해 줄게", () -> { BuddyTalk.unlock(); fingerprinted = true; chat(question, history, conversation, picture); fingerprinted = false; }, () -> { fingerprinted = true; chat(question, history, conversation); fingerprinted = false; }));
                 return;
             }
             Runnable old = chatCancel.getAndSet(null); if (old != null) try { old.run(); } catch (RuntimeException ignored) {}
@@ -899,11 +966,11 @@ public final class HomeActivity extends Activity {
                 try {
                     // 퍼레와 대화's brain, as 퍼레 자동 점검 asks it too (BuddyTalk.chatText).
                     String text = BuddyTalk.chatText(HomeActivity.this, question, history, conversation == null ? "" : conversation, cancel, () -> ticket == chatTicket,
-                        delta -> { if (ticket == chatTicket && !delta.isEmpty()) js("launcher.stream(" + JSONObject.quote(delta) + ")"); });
+                        delta -> { if (ticket == chatTicket && !delta.isEmpty()) js("launcher.stream(" + JSONObject.quote(delta) + ")"); }, picture);
                     if (ticket == chatTicket) chatAnswer(question, history, text, () -> ticket == chatTicket, cancel, conversation == null ? "" : conversation);
                 } catch (java.util.concurrent.CancellationException stopped) { /* a newer question, or stopped */ }
                 catch (Exception e) {
-                    String why = e instanceof java.io.IOException ? "인터넷이 끊겼거나 " + (qwen ? "Groq" : "NVIDIA") + "가 답하지 않았어요. 잠시 뒤 다시 물어봐 주세요." : e.getMessage() == null ? "답을 받지 못했어요." : e.getMessage();
+                    String why = e instanceof java.io.IOException ? "인터넷이 끊겼거나 " + (picture != null ? "사진을 보는 AI" : qwen ? "Groq" : "NVIDIA") + "가 답하지 않았어요. 잠시 뒤 다시 물어봐 주세요." : e.getMessage() == null ? "답을 받지 못했어요." : e.getMessage();
                     if (ticket == chatTicket) js("launcher.replyError(" + JSONObject.quote(why) + ",\"\")");
                 }
             }, "gyeot-home-chat");

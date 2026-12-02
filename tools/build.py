@@ -779,6 +779,11 @@ if __name__ == '__main__':
     phone_batch.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', phone_batch, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneBatchRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_batch, *jars))), 'dev.jun.gyeot.core.PhoneBatchRegression'])
+    # 퍼레와 대화의 사진 (core/BuddyPicture): which AIs look at a photo, in what order, and the only thumbnail the page shows.
+    buddy_picture = BUILD / 'buddy-picture-checks'
+    buddy_picture.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', buddy_picture, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BuddyPictureRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (buddy_picture, jars[-1]))), 'dev.jun.gyeot.core.BuddyPictureRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

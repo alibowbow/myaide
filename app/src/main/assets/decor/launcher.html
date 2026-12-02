@@ -439,6 +439,20 @@ body.liquid .pad-top.voicing .field,.pad-top.voicing .field{border-color:#ff6f91
 
 @keyframes micon{50%{box-shadow:0 0 0 7px rgba(255,111,145,.18)}}
 .pad.chat-mode .pad-top .send{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;border:0;background:var(--accent);color:#fff}
+/* 퍼레와 대화's photo (준: "퍼레대화창 이미지 첨부가 안돼"): a small picture button beside send, the picked photo as a thumbnail
+   on its own line above the box (✕ takes it off), and in the bubble the photo above its words. */
+.pad-top .pic,.pad-top .pic-chip{display:none}
+.pad.chat-mode .pad-top .pic{display:grid;place-items:center;flex:none;width:34px;height:38px;margin:0 -4px;border:0;background:none;color:var(--accent)}
+.pad.chat-mode .pad-top .pic-chip:not([hidden]){display:flex;order:-1;flex-basis:100%;align-items:flex-start;gap:8px;padding:0 0 4px 4px}
+.pic-chip img{width:56px;height:56px;object-fit:cover;border-radius:12px;box-shadow:0 2px 8px rgba(40,50,80,.15)}
+.pic-chip img:not([src]){display:none}
+.pic-chip .pic-x{width:24px;height:24px;margin-left:-22px;margin-top:-6px;border-radius:50%;border:0;padding:0;background:rgba(30,30,40,.6);color:#fff;font-size:12px;line-height:24px}
+.pic-chip img:not([src])+.pic-x{display:none}
+.pic-chip .pic-err{align-self:center;font-size:13px;color:#c0392b}
+.kb.me .kpic{display:block;max-width:180px;max-height:180px;border-radius:12px;margin:-2px -4px 6px}
+.kb.me.only-pic{padding:4px}
+.kb.me.only-pic .kpic{margin:0}
+.kb.me .kphoto{display:block;font-size:12px;opacity:.8}
 .chat-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px}
 .chat-bar b{font-size:16px;font-weight:800;letter-spacing:-.3px;color:var(--ink)}
 /* The talk's model, chosen right here (준: "대화모델 설정가능하게 해줘", "대화창에서", "모델선택을 왜 거기에둬? 안하던 행동을 하네"):
@@ -654,7 +668,7 @@ body.liquid .bubble{right:4px;bottom:auto;top:calc(100% - 4px);border-radius:18p
 <div class="veil" id="veil"></div>
 <div class="fan" id="fan"></div>
 <section class="pad" id="pad">
-  <div class="pad-top"><label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><input id="q" type="search" placeholder="앱 · 초성(ㅋㅋㅇ) · 퍼레에게 묻기" autocomplete="off" enterkeyhint="go"></label><button class="send" id="padSend" aria-label="보내기"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button><button class="mic" id="padMic" aria-label="음성 대화"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 10v4"/><path d="M7.5 6v12"/><path d="M12 3v18"/><path d="M16.5 6v12"/><path d="M21 10v4"/></svg></button><button class="close" id="padClose">닫기</button><span class="brk"></span><button class="chat-model" id="chatModel" hidden></button></div>
+  <div class="pad-top"><div class="pic-chip" id="picChip" hidden><img alt="보낼 사진"><button class="pic-x" aria-label="사진 빼기">✕</button><span class="pic-err"></span></div><label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><input id="q" type="search" placeholder="앱 · 초성(ㅋㅋㅇ) · 퍼레에게 묻기" autocomplete="off" enterkeyhint="go"></label><button class="pic" id="padPic" aria-label="사진 붙이기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 8.5"/></svg></button><button class="send" id="padSend" aria-label="보내기"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button><button class="mic" id="padMic" aria-label="음성 대화"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 10v4"/><path d="M7.5 6v12"/><path d="M12 3v18"/><path d="M16.5 6v12"/><path d="M21 10v4"/></svg></button><button class="close" id="padClose">닫기</button><span class="brk"></span><button class="chat-model" id="chatModel" hidden></button></div>
   <div class="chat-top" id="chatTop"><div class="chat-bar" id="chatBar"></div><div class="stage" id="stage"></div></div>
   <div class="chips" id="chips"></div>
   <div class="pad-body" id="padBody"></div>
@@ -1792,11 +1806,18 @@ function curChat() {
   return c;
 }
 thread = curChat().turns;
+/** Thumbnails kept in the saved talks; older photos keep a 📷 mark (the page's storage is small). */
+const KEPT_PICS = 30;
+function keepPics() {
+  let n = 0;
+  for (const c of chats.list) for (let i = c.turns.length - 1; i >= 0; i--) { const t = c.turns[i]; if (t.pic && ++n > KEPT_PICS) { delete t.pic; t.photo = true; } }
+}
 function saveChats() {
   const c = curChat(); c.turns = thread; c.at = Date.now();
   if (!c.title) c.title = ((thread.find(t => t.who === "me") || {}).text || "").slice(0, 30);
   chats.list = chats.list.filter(x => x.turns.length || x.id === chats.cur).sort((a, b) => b.at - a.at).slice(0, 60);
   chats.list.forEach(x => { if (x.turns.length > 400) x.turns.splice(0, x.turns.length - 400); });
+  keepPics();
   try { localStorage.setItem(CHATS, JSON.stringify(chats, (k, v) => k === "pending" ? undefined : v)); } catch (e) {}
 }
 function useChat(c) { chats.cur = c.id; thread = c.turns; shownTurns = 30; chatHello = ""; }
@@ -1837,6 +1858,14 @@ function drawChatTop() {
       : '<button class="ca" data-list="1" aria-label="대화 목록">' + ICON_LIST + '</button><button class="ca" data-new="1" aria-label="새 대화">' + ICON_NEW + '</button><button class="ca" data-app="1" aria-label="앱에서 이어가기">' + ICON_APP + '</button>')
     + '<button class="ca" data-close="1" aria-label="닫기">' + ICON_X + '</button></span>';
 }
+// The photo picked for the next words: {id, thumb} from the app (launcher.picked), null when none; a thumbnail is only the app's JPEG.
+let picked = null;
+const THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+/** My bubble: its photo (the app's small JPEG thumbnail only), or a mark where the thumbnail was let go, above its words. */
+function meShown(t) {
+  const pic = t.pic && THUMB.test(t.pic) ? '<img class="kpic" alt="보낸 사진" src="' + t.pic + '">' : t.pic || t.photo ? '<span class="kphoto">📷 사진</span>' : "";
+  return pic + esc(t.text);
+}
 function aiRow(t, at, first, last, i) {
   const text = typeof t === "string" ? t : t.text, pending = t.pending && !text;
   return '<div class="krow ai' + (first ? " gap" : "") + '"><span class="kface' + (first ? "" : " ghost") + '">' + (first ? FACE : "") + '</span><div class="kcol">' + (first ? '<b class="kname">퍼레</b>' : "")
@@ -1853,7 +1882,7 @@ function drawChat() {
     if (!p || dayKey(p.at) !== dayKey(at)) h += '<div class="kday">' + dayLabel(at) + '</div>';
     const first = !p || p.who !== t.who || dayKey(p.at) !== dayKey(at) || minuteKey(p.at) !== minuteKey(at);
     const last = !n || n.who !== t.who || minuteKey(n.at) !== minuteKey(at) || !!n.pending;
-    h += t.who === "me" ? '<div class="krow me' + (first ? " gap" : "") + '">' + (last ? '<time>' + hm(at) + '</time>' : "") + '<div class="kb me" data-i="' + i + '">' + esc(t.text) + '</div></div>' : aiRow(t, at, first, last, i);
+    h += t.who === "me" ? '<div class="krow me' + (first ? " gap" : "") + '">' + (last ? '<time>' + hm(at) + '</time>' : "") + '<div class="kb me' + (t.pic && !t.text ? " only-pic" : "") + '" data-i="' + i + '">' + meShown(t) + '</div></div>' : aiRow(t, at, first, last, i);
   }
   body.innerHTML = h + '</div>';
   body.scrollTop = body.scrollHeight;
@@ -1869,15 +1898,27 @@ function drawList() {
     }).join("") + '<button class="call" data-delall="1">대화 모두 지우기</button>' : '<div class="empty">아직 남은 대화가 없어. 퍼레랑 얘기하면 여기 차곡차곡 남아!</div>') + '</div>';
 }
 function ask() {
-  const q = el("q").value.trim(); if (!q) return;
-  if (!B || !B.chat) { if (B) { B.ask(q); closePad(); } return; }
+  const q = el("q").value.trim(), pic = picked; if (!q && !pic) return;
+  if (!B || !B.chat) { if (B && q) { B.ask(q); closePad(); } return; }
   // The talk so far (BuddyTalk.talk keeps its last 20 turns whole and a summary of the older part, kept by this talk's id).
-  const before = thread.filter(t => !t.pending && !t.error).slice(-160).map(t => ({who: t.who, text: String(t.text).slice(0, 2000)}));
-  const now = Date.now();
-  thread.push({who: "me", text: q, at: now}, {who: "ai", text: "", pending: true, at: now});
+  const before = thread.filter(t => !t.pending && !t.error).slice(-160).map(t => ({who: t.who, text: (t.pic || t.photo ? "[사진] " : "") + String(t.text).slice(0, 2000)}));
+  const now = Date.now(), mine = {who: "me", text: q, at: now};
+  if (pic) mine.pic = pic.thumb;
+  thread.push(mine, {who: "ai", text: "", pending: true, at: now});
+  picked = null; showPicked();
   chatting = true; talkedAt = now; el("q").value = ""; el("q").placeholder = CHAT_HINT; saveChats();
-  drawChat(); pal.thinking(); B.chat(q, JSON.stringify(before), chats.cur);
+  drawChat(); pal.thinking();
+  // With a photo: the app keeps the photo itself (HomeActivity.pictures), the page sends its id (BuddyPicture).
+  if (pic) B.chatPicture(q, JSON.stringify(before), chats.cur, pic.id); else B.chat(q, JSON.stringify(before), chats.cur);
 }
+function showPicked(error) {
+  const chip = el("picChip"), img = chip.querySelector("img");
+  if (picked) img.src = picked.thumb; else img.removeAttribute("src");
+  chip.querySelector(".pic-err").textContent = error || "";
+  chip.hidden = !picked && !error;
+}
+el("padPic").addEventListener("click", e => { e.preventDefault(); if (B) B.pickPicture(); });
+el("picChip").addEventListener("click", e => { if (e.target.closest(".pic-x")) { e.preventDefault(); picked = null; showPicked(); } });
 window.boardChat = openChat;
 window.boardThink = why => { if (B) B.think(why); };
 // The routine suggestion was shown, or one of its choices tapped ("shown", "yes", "no"): the app keeps it, and a yes makes the trigger.
@@ -2284,6 +2325,13 @@ window.launcher = {
   /** 퍼레's routine suggestion (BuddyHabits: {key, text, yes, no}): said once in passing with its two choices; false when it was said already. */
   routine(o) { return boardRoutine(o); },
   /** 퍼레's answer on the home screen: a piece as it streams, the whole when done, or why not. */
+  // The photo picker's answer (HomeActivity.picture): {id, thumb}, {error}, or null when nothing was picked.
+  picked(r) {
+    if (!r) return;
+    if (r.error) { picked = null; showPicked(String(r.error).slice(0, 80)); setTimeout(() => { if (!picked) showPicked(); }, 4000); return; }
+    if (typeof r.id !== "string" || !THUMB.test(r.thumb || "")) return;
+    picked = {id: r.id, thumb: r.thumb}; showPicked(); el("q").focus();
+  },
   stream(piece) {
     const last = thread[thread.length - 1]; if (!last || !last.pending) return;
     last.text += piece; talkedAt = Date.now(); pal.talking();

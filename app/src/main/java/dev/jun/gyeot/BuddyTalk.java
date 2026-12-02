@@ -368,8 +368,21 @@ final class BuddyTalk {
      */
     static String chatText(Context c, String question, String history, String conversation, AtomicReference<Runnable> cancel,
             java.util.function.BooleanSupplier current, Consumer<String> onDelta) throws Exception {
+        return chatText(c, question, history, conversation, cancel, current, onDelta, null);
+    }
+    /**
+     * As above, with a photo attached on the page (JPEG bytes, null when none): answered by an AI that sees it (pictureAnswer),
+     * since 퍼레's own quick brains see no pictures. 기기 안 and the web are not asked: the words are about the photo.
+     */
+    static String chatText(Context c, String question, String history, String conversation, AtomicReference<Runnable> cancel,
+            java.util.function.BooleanSupplier current, Consumer<String> onDelta, byte[] picture) throws Exception {
         AppStore store = ((GyeotApp) c.getApplicationContext()).store();
         CHAT_BRAIN.set("");
+        if (picture != null && picture.length > 0) {
+            String answer = pictureAnswer(c, store, question, history, conversation, picture, cancel, current, onDelta);
+            if (!DRY.get()) { BuddyBlackboard.heard(c, question); String words = answerWords(answer); if (!words.isEmpty()) BuddyBlackboard.said(c, words); }
+            return answer;
+        }
         boolean custom = CUSTOM.equals(brain(c)) && !customLabel(store).isEmpty();
         boolean qwen = GroqWork.on() && !NIM.equals(brain(c));
         // 기기 안 first (두뇌 배분's DEVICE kind): the time, a sum, a timer … answered with no model; a thing to do goes as the
@@ -402,6 +415,48 @@ final class BuddyTalk {
             return answer;
         }
         finally { CHAT_EXTRA.remove(); }
+    }
+    /** CHAT_BRAIN for an answer about a photo: the answer check (checked) does not see the photo, so it leaves the answer be. */
+    static final String PICTURE = "picture";
+    /**
+     * 퍼레's answer about a photo (core/BuddyPicture): 퍼레's own rules and the talk so far, the photo as the provider's file part,
+     * asked of the AIs that see it in BuddyPicture.order that are connected and have a model, the next one when one fails (never
+     * after a content refusal or a stop). chatBy says which AI looked.
+     */
+    private static String pictureAnswer(Context c, AppStore store, String question, String history, String conversation, byte[] picture,
+            AtomicReference<Runnable> cancel, java.util.function.BooleanSupplier current, Consumer<String> onDelta) throws Exception {
+        String q = question == null || question.isBlank() ? dev.jun.gyeot.core.BuddyPicture.ASK : question.strip();
+        Talk talk = talk(c, history, conversation);
+        String rules = chatInstructions(c, store, q, false) + dev.jun.gyeot.core.BuddyPicture.NOTE, input = talk.input(q, WIDE_ROOM);
+        dev.jun.gyeot.core.MainRequest.Attachment photo = new dev.jun.gyeot.core.MainRequest.Attachment("사진.jpg", "image/jpeg", java.util.Base64.getEncoder().encodeToString(picture));
+        ScopedModels own = CUSTOM.equals(brain(c)) ? ScopedModels.buddy(store) : null, chat = ScopedModels.main(store);
+        java.util.List<ScopedModels.Answer> seers = new java.util.ArrayList<>();
+        for (String engine : dev.jun.gyeot.core.BuddyPicture.order(own == null ? "" : own.engine(), chat.engine())) {
+            ScopedModels from = own != null && engine.equals(own.engine()) ? own : chat;
+            String model = from.model(engine);
+            if (store.ready(engine) && !model.isBlank()) seers.add(new ScopedModels.Answer(engine, model, from, false));
+        }
+        if (seers.isEmpty()) throw new IllegalStateException(dev.jun.gyeot.core.BuddyPicture.NO_SEER);
+        Runnable guard = () -> { if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException(); };
+        Exception failed = null; java.util.List<String> tried = new java.util.ArrayList<>();
+        for (ScopedModels.Answer seer : seers) {
+            guard.run();
+            try {
+                dev.jun.gyeot.core.MainRequest request = dev.jun.gyeot.core.MainRequest.of(rules, input).files(java.util.List.of(photo)).onText(onDelta == null ? dev.jun.gyeot.core.MainRequest.QUIET : wordsOnly(onDelta));
+                MainAdapters.Reply reply = MainAdapters.send(store, seer.selection(), request, guard, cancel);
+                guard.run();
+                UsageLedger.count(store, UsageLedger.BUDDY, seer.engine(), seer.model(), reply.usage());
+                String text = reply.text() == null ? "" : reply.text().replaceAll("(?s)<think>.*?</think>", "").strip();
+                chatBy = seer.label(store) + " · 사진" + (tried.isEmpty() ? "" : " (" + String.join(", ", tried) + " 대신)"); CHAT_BRAIN.set(PICTURE);
+                return text;
+            } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
+            catch (Exception e) {
+                if (dev.jun.gyeot.core.Fallback.refused(e)) throw e;
+                failed = e; tried.add(dev.jun.gyeot.core.WorkBook.author(seer.engine()));
+            }
+        }
+        String why = failed == null || failed.getMessage() == null || failed.getMessage().isBlank() ? "" : " (" + dev.jun.gyeot.core.MainChatContext.clip(failed.getMessage(), 200) + ")";
+        throw new IllegalStateException("사진을 보려 했지만 " + String.join(", ", tried) + " 모두 답하지 못했어요" + why + ". 잠시 뒤 다시 보내 주세요.", failed);
     }
     /** What goes with this thread's answer beyond its rules: the turns of past talks found for it ("" none). */
     static final ThreadLocal<String> CHAT_EXTRA = ThreadLocal.withInitial(() -> "");
