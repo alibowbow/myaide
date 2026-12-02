@@ -4024,7 +4024,8 @@ public final class AssistantService extends Service {
                             JSONArray tips = Memory.tips(store.memories(), value, System.currentTimeMillis());
                             if (tips.length() > 0) try { value.put("learned_tips", tips); } catch (Exception ignored) {}
                         }
-                        touch(); session.tool(id, name, value);
+                        // The model reads each element as one line (PhoneScreenText); lastScreen and the logs above keep the full reading.
+                        touch(); session.tool(id, name, dev.jun.gyeot.core.PhoneScreenText.compact(value));
                     }));
                 };
                 if ("phone_action".equals(name) && PhoneTools.mayChange(stepArgs) && browserOriginal.recent(browserVoiceInput).isBlank())
@@ -4788,7 +4789,8 @@ public final class AssistantService extends Service {
                             String steps = dev.jun.gyeot.core.VoiceToolLog.steps(PhoneService.takeTiming(value));
                             if (!steps.isEmpty()) store.phoneLog("  · 폰 단계 · " + steps);
                             if (action && value.optBoolean("ok")) latency.markFirstActionAccepted();
-                            if ("phone_action".equals(name) && !value.optBoolean("ok")) refused.incrementAndGet();
+                            // A batch step held back for the model to look first (PhoneBatch) is not a refusal: the model does it next.
+                            if ("phone_action".equals(name) && !value.optBoolean("ok") && !dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) refused.incrementAndGet();
                             if (dev.jun.gyeot.core.AutomationGate.refused(value)) {
                                 blocked.incrementAndGet();
                                 if (dev.jun.gyeot.core.AutomationGate.FORBIDDEN.equals(value.optString("error_code"))) forbidden.incrementAndGet();

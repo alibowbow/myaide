@@ -376,6 +376,11 @@ if __name__ == '__main__':
     security.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', security, core / 'PhoneRisk.java', core / 'SecurityLink.java', ROOT / 'tools/SecurityRegression.java'])
     run(['java', '-ea', '-cp', security, 'dev.jun.gyeot.core.SecurityRegression'])
+    # phone_batch and the model's one-line screen view, on scripted screens (no device).
+    phone = BUILD / 'phone-checks'
+    phone.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-nowarn', '-d', phone, '-cp', os.pathsep.join(map(str, jars)), *sorted(core.glob('*.java')), ROOT / 'tools/PhoneBatchRegression.java'])
+    run(['java', '-ea', '-cp', os.pathsep.join(map(str, (phone, *jars))), 'dev.jun.gyeot.core.PhoneBatchRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)
