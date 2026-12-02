@@ -194,6 +194,8 @@ final class BrowserEngine {
         int zoomPercent = 100, appliedZoom = -1;
         boolean zoomFailed;
         boolean desktop, settingsChanged;
+        /** The compatibility user agent now set on the session ("" the browser's own). */
+        String agent = "";
         // Retained after an AI task ends: late native focus must not summon the IME.
         // Cleared only by actual input handoff on this live tab; never a global keyboard setting.
         boolean automationInput;
@@ -992,6 +994,13 @@ final class BrowserEngine {
                     // Record accepted targets without replacing a newer explicit loading URL.
                     if (request.isRedirect && tab.loading) tab.acceptedRedirectUrls.add(request.uri);
                     if (scriptedFile(tab, request)) return GeckoResult.fromValue(AllowOrDeny.DENY);
+                    // A site that only lets Chrome in (core/SiteCompat: Coupang): the name changes before the page is asked for,
+                    // so this request stops and the same address loads again under it (and back on the way out).
+                    if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT && named(tab, request.uri)) {
+                        String uri = request.uri;
+                        main.post(() -> { if (live(tab) && tab.session.isOpen()) { tab.loading = true; tab.loadFailed = false; tab.loadingUrl = uri; tab.port = null; tab.document = ""; tab.session.loadUri(uri); } });
+                        return GeckoResult.fromValue(AllowOrDeny.DENY);
+                    }
                     return GeckoResult.fromValue(AllowOrDeny.ALLOW);
                 }
                 catch (Exception e) {
@@ -1194,7 +1203,7 @@ final class BrowserEngine {
     private void changeDesktop(Tab tab, boolean desktop) {
         tab.settingsChanged = true;
         if (tab.desktop == desktop) return;
-        tab.desktop = desktop; desktopSettings(tab); tab.port = null; tab.document = "";
+        tab.desktop = desktop; desktopSettings(tab); named(tab, tab.url); tab.port = null; tab.document = "";
         if (tab.session.isOpen() && !tab.needsLoad) { tab.loadFailed = false; tab.session.reload(); }
         else { tab.needsLoad = true; activate(tab); }
         persist();
@@ -1235,8 +1244,19 @@ final class BrowserEngine {
         if (tab.needsLoad && (extension != null || !extensionError.isBlank())) {
             tab.needsLoad = false; tab.loading = true; tab.loadFailed = false; tab.loadingUrl = tab.url; tab.acceptedRedirectUrls.clear(); tab.progress = 0;
             if (blockSecurityLink(tab.url)) { tab.loading=false; tab.loadFailed=true; changed(); return; }
-            tab.port = null; tab.document = ""; tab.session.loadUri(tab.url);
+            tab.port = null; tab.document = ""; named(tab, tab.url); tab.session.loadUri(tab.url);
         }
+    }
+    /**
+     * The name the tab gives this address (core/SiteCompat: Chrome on the few sites that refuse this browser, its own
+     * everywhere else), set on the session; true when it changed (the load under way was asked for under the old one).
+     */
+    private boolean named(Tab tab, String url) {
+        String want = dev.jun.gyeot.core.SiteCompat.userAgent(url, tab.desktop);
+        if (want.equals(tab.agent)) return false;
+        tab.agent = want;
+        tab.session.getSettings().setUserAgentOverride(want.isEmpty() ? null : want);
+        return true;
     }
     private static String workTaskKey(String scope) { return "browser.work.task.v1." + scope; }
     private String workTaskKey() { return workTaskKey(workScope); }

@@ -544,6 +544,11 @@ if __name__ == '__main__':
     trading.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', trading, core / 'TradingViewLink.java', ROOT / 'tools/TradingViewRegression.java'])
     run(['java', '-ea', '-cp', trading, 'dev.jun.gyeot.core.TradingViewRegression'])
+    # 이 브라우저를 문 앞에서 막는 사이트 (core/SiteCompat): 쿠팡은 Chrome 이름으로 열고 AI는 조작하지 않는다.
+    compat = BUILD / 'sitecompat-checks'
+    compat.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', compat, core / 'SiteCompat.java', ROOT / 'tools/SiteCompatRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', compat, 'dev.jun.gyeot.core.SiteCompatRegression'])
     # 알림을 행동으로 (core/NoticeActions): parcels, bookings and messenger plans read from real-looking notices.
     notices = BUILD / 'notice-checks'
     notices.mkdir(parents=True, exist_ok=True)

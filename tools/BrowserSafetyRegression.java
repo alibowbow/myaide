@@ -236,6 +236,13 @@ final class BrowserSafetyRegression {
             && stop.contains("실행하지 않았") && stop.contains("직접"), "the stop says what, where, when, for which request and what to do: " + stop);
         AutomationGate.Verdict bank = BrowserDecisionEvidence.verdict(CLICK, page("https://obank.kbstar.com/quics", control("button", "", "조회")), "잔액 조회해 줘");
         check(bank.message().contains("obank.kbstar.com"), "a bank refusal names the site: " + bank.message());
+        // Coupang: reached under a compatibility name for the user's own browsing (core/SiteCompat); the AI never opens or works it.
+        AutomationGate.Verdict coupang = BrowserDecisionEvidence.verdict(CLICK, page("https://www.coupang.com/np/search?q=ramen", control("a", "", "신라면 5개입")), "쿠팡에서 라면 찾아 줘");
+        check(!coupang.allowed() && coupang.message().contains("쿠팡") && coupang.message().contains("직접"), "the AI does not work Coupang: " + coupang.message());
+        AutomationGate.Verdict openCoupang = BrowserDecisionEvidence.verdict(new JSONObject().put("action", "open").put("url", "https://m.coupang.com/"), null, "쿠팡 열어 줘");
+        check(!openCoupang.allowed() && openCoupang.message().contains("쿠팡"), "the AI does not open Coupang: " + openCoupang.message());
+        AutomationGate.Verdict other = BrowserDecisionEvidence.verdict(CLICK, page("https://shopping.naver.com/search?q=ramen", control("a", "", "신라면 5개입")), "네이버 쇼핑에서 라면 찾아 줘");
+        check(!other.message().contains("쿠팡"), "another shop is not refused as Coupang: " + other.message());
         JSONObject open = new JSONObject().put("action", "open").put("url", "https://shop.example.com/checkout");
         AutomationGate.Verdict checkout = BrowserDecisionEvidence.verdict(open, null, "결제 페이지 열어 줘");
         check(checkout.message().contains("shop.example.com"), "a refused address names its site: " + checkout.message());

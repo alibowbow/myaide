@@ -40,10 +40,12 @@ final class BrowserDecisionEvidence {
         if (kind.equals("open") || kind.equals("open_tab")) {
             String url = action.optString("url");
             if (AutomationGate.bankingHost(url)) return bankSite(url);
+            if (dev.jun.gyeot.core.SiteCompat.humanOnly(url)) return dev.jun.gyeot.core.SiteCompat.HUMAN_ONLY;
             return AutomationGate.forbiddenUrl(url) ? host(url) + "의 결제·주문·송금·삭제 주소라 자동으로 열지 않았어요. 필요하면 직접 열어 주세요." : "";
         }
         if (!java.util.Set.of("click", "type", "select", "press").contains(kind)) return "";
         if (page != null && AutomationGate.bankingHost(page.optString("url"))) return bankSite(page.optString("url"));
+        if (page != null && dev.jun.gyeot.core.SiteCompat.humanOnly(page.optString("url"))) return dev.jun.gyeot.core.SiteCompat.HUMAN_ONLY;
         JSONObject target = target(action, page);
         if (target == null) return "";
         String label = target.optString("label"), named = "'" + clip(label.isBlank() ? target.optString("placeholder", "이 항목") : label) + "'";
