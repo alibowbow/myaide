@@ -216,7 +216,7 @@ final class VideoAskPanel {
         ask(VideoChat.Turn.user(text, draw ? DRAW + text : text, false));
     }
     /** A request sent with this before it is drawn (+ → 직접 적어서 그리기), whatever its words. */
-    private static final String DRAW = "[그림] ";
+    private static final String DRAW = VideoChat.DRAW;
     /** + → HTML 페이지로 만들기: the request is made into an HTML page kept in 페이지. */
     private static final String PAGE = "[페이지] ";
     private View plusButton;
@@ -417,7 +417,8 @@ final class VideoAskPanel {
         // The style chosen (+ → 그림 설정 → 스타일) binds the look; GPT에게 맡기기 sets none and GPT chooses it (the user's own words win).
         // The kind asked (그래픽 레코딩, 4컷 만화, 인포그래픽) keeps its own look in any style: a drawn kind takes only the style's palette,
         // surface, mood and restraint (준: "그래픽레코딩을 골라도 적용이 안되는데? 안에서 모던을 적용하니 충돌난거 아냐?").
-        String kind = VideoChat.kindOf(question.sent());
+        // A redraw ("다시 그려줘") keeps the kind of the picture before it.
+        String kind = VideoChat.kindAsked(sent);
         String style = pictureStyle(), look = VideoChat.direction(style, kind);
         job.status = question.summary() ? "Gemini가 영상을 보는 중" : keepLast ? "페이지에 저장하는 중" : page ? "페이지를 만드는 중" : picture ? "그릴 내용을 정리하는 중" : "생각하는 중"; waiting.setText(job.status); draw();
         // On the app's own threads: closing the panel or leaving 마이튜브 does not end it; only 멈추기 does.

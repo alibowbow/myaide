@@ -207,18 +207,18 @@ public final class VideoChat {
             + "slate blue, sage and warm gray) plus dark ink for the text, no other hues; lots of white space, a few large shapes rather than many small boxes, "
             + "thin rules; quiet and grown-up, not cute",
             "a calm, limited palette: an off-white ground in exactly two or three muted colors (for example slate blue, sage and warm gray) plus dark ink "
-            + "for the lines and lettering, no other hues; lots of white space, a few large shapes rather than many small boxes, thin lines; quiet and grown-up"},
+            + "for the lines and lettering, no other hues; lots of white space, calm uncluttered areas rather than many small colored boxes, thin lines; quiet and grown-up"},
         {"minimal", "모던 미니멀", "modern minimal: flat vector design on white or very light gray, a strict grid of aligned columns, clean sans-serif Korean "
             + "type in two weights; black and grays plus one bold accent color used sparingly; simple line icons, no mascots or decorative doodles, no "
             + "hand-drawn wobble, no texture",
             "modern minimal restraint: a clean white or very light gray ground, black ink plus one bold accent color used sparingly, an airy, grid-like "
-            + "order of aligned columns with generous white space, steady clean lines and neat lettering, only a few simple drawings, nothing crowded, "
-            + "no paper texture, no other colors"},
+            + "order of aligned columns with generous white space, steady clean lines and neat lettering, few decorative extras beyond what the content "
+            + "needs, nothing crowded, no paper texture, no other colors"},
         {"editorial", "신문·잡지 편집", "a newspaper or magazine editorial page: off-white newsprint, bold serif (Myeongjo-style) headlines, a clear column grid "
             + "with thin rules between columns, pull quotes and a big lead number; black ink plus one spot color (deep red) only; black halftone or "
             + "engraving-style illustrations; no pastel boxes",
-            "a newspaper or magazine editorial feel: an off-white newsprint ground, bold serif (Myeongjo-style) title lettering, a clear column order with "
-            + "thin rules between columns, pull quotes and a big lead number; black ink plus one spot color (deep red) only, black hatching for shading; no pastel boxes"},
+            "a newspaper or magazine editorial feel: an off-white newsprint ground, bold serif-like (Myeongjo-style) hand-lettered titles, a clear column "
+            + "order with thin rules between columns; black ink plus one spot color (deep red) only, black hatching for shading; no pastel boxes"},
         {"dark", "다크 대시보드", "a dark dashboard: deep navy or charcoal background, crisp light text, the content as clean charts, big numbers and gauges in "
             + "modular panels on a tidy grid; a cool palette of one or two glowing accents (cyan, amber) on the dark; no paper, no doodles",
             "a dark palette: a deep navy or charcoal ground with crisp light lines and lettering, one or two glowing accents (cyan, amber) on the dark, "
@@ -227,7 +227,7 @@ public final class VideoChat {
             + "texture and smudges, only two soft chalk accents (yellow and pale blue); laid out like a teacher's board: a title at the top, ideas boxed and "
             + "linked with chalk arrows",
             "a classroom chalkboard: dark green slate with a wooden frame edge, every line, figure and letter drawn in white chalk with real chalk texture "
-            + "and smudges, only two soft chalk accents (yellow and pale blue); laid out like a teacher's board"},
+            + "and smudges, only two soft chalk accents (yellow and pale blue)"},
         {"collage", "사진 콜라주", "a photographic collage: realistic photo cut-outs of the subject's real objects and places (people only as generic "
             + "figures, never a real person's likeness), torn-paper edges, tape and paper scraps on a neutral gray board; text on clean printed labels and "
             + "strips; colors from the photos in a restrained, slightly desaturated grade; layered like a magazine cover",
@@ -251,24 +251,69 @@ public final class VideoChat {
      */
     public static String direction(String id, String kind) {
         if (!drawnKind(kind)) return direction(id);
-        for (String[] s : STYLES) if (s[0].equals(id)) return s[3];
+        for (String[] s : STYLES) if (s[0].equals(id)) return s[3].isEmpty() || !RECORDING.equals(kind) ? s[3] : s[3] + RECORDING_ONLY.getOrDefault(id, "");
         return "";
     }
+    /**
+     * A style's layout that fits notes but would fight a comic's panels (review of 1151fbf: 신문·잡지's pull quotes and lead
+     * number, 칠판's teacher's board): added to the drawn part for 그래픽 레코딩 only.
+     */
+    private static final java.util.Map<String, String> RECORDING_ONLY = java.util.Map.of(
+        "editorial", "; pull quotes and a big lead number among the notes",
+        "chalk", "; laid out like a teacher's board: a title at the top, ideas boxed and linked with chalk arrows");
     /** The kinds of picture with a look of their own (+ → 그래픽 레코딩 · 인포그래픽 · 4컷 만화). */
     public static final String RECORDING = "recording", INFOGRAPHIC = "infographic", COMIC = "comic";
     /** A kind whose own look is drawn by hand, which no style's medium may replace. */
     public static boolean drawnKind(String kind) { return RECORDING.equals(kind) || COMIC.equals(kind); }
     private static final java.util.regex.Pattern KIND_WORDS = java.util.regex.Pattern.compile(
-        "(그래픽\\s*레코딩|스케치\\s*노트|(?i:graphic\\s*recording|sketch\\s*note))|(인포그래픽|(?i:infographic))|((?:\\d\\s*컷\\s*)?만화|웹툰|(?i:comic|manga))(?!\\s*(?:그림체|화풍))");
+        "(그래픽\\s*레코딩|스케치\\s*노트|(?i:graphic\\s*recording|sketch\\s*note))|(인포그래픽|(?i:infographic))|((?:\\d\\s*컷\\s*)?만화|웹툰|(?i:comic|manga))");
+    /** After a kind's name: not this one ("그래픽 레코딩 말고 인포그래픽으로"). */
+    private static final java.util.regex.Pattern NOT_THIS = java.util.regex.Pattern.compile("^\\s*(?:말고|빼고|대신|아니|(?i:instead\\b))");
+    /** After 만화·웹툰: a drawing style, not a comic ("만화풍으로", "만화처럼", "웹툰 그림체로", "만화 같은 느낌"). */
+    private static final java.util.regex.Pattern COMIC_LOOK = java.util.regex.Pattern.compile("^(?:\\s*(?:그림체|화풍|느낌|같이|같은|(?i:-?like\\b|-?ish\\b))|풍|처럼|체로)");
+    /** After a kind's name: a style named with it ("만화 스타일 인포그래픽": the comic is the look, the infographic the kind). */
+    private static final java.util.regex.Pattern AS_STYLE = java.util.regex.Pattern.compile("^\\s*(?:스타일|(?i:style\\b))");
+    /** After a kind's name: the kind it is to be drawn as ("인포그래픽으로", "그래픽 레코딩 스타일로", "4컷 만화 형식으로"). */
+    private static final java.util.regex.Pattern AS_KIND = java.util.regex.Pattern.compile("^\\s*(?:(?:스타일|형식|풍)\\s*)?(?:으로|로)");
     /**
-     * The kind the user's words ask for (the first named): "대본을 요약해서 그래픽 레코딩으로 그려줘" is RECORDING, "인포그래픽으로" INFOGRAPHIC,
-     * "4컷 만화로" COMIC; "" when they name none ("핵심만 그려줘") or name a drawing style, not a comic ("웹툰 그림체로").
+     * The kind the user's words ask for: "대본을 요약해서 그래픽 레코딩으로 그려줘" is RECORDING, "인포그래픽으로" INFOGRAPHIC, "4컷 만화로"
+     * COMIC; "" when they name none ("핵심만 그려줘") or name a drawing style, not a comic ("웹툰 그림체로", "만화풍으로", "만화처럼").
+     * A kind turned down ("그래픽 레코딩 말고 인포그래픽으로") is not it, a comic named as the style of another kind ("만화 스타일
+     * 인포그래픽") is the look, and of several the one to draw as ("…으로") wins, else the last named (review of 1151fbf: it took
+     * the first named, and "만화풍으로" bound panels and speech bubbles nobody asked for).
      */
     public static String kindOf(String words) {
         if (words == null) return "";
         java.util.regex.Matcher m = KIND_WORDS.matcher(words);
-        if (!m.find()) return "";
-        return m.group(1) != null ? RECORDING : m.group(2) != null ? INFOGRAPHIC : COMIC;
+        List<String[]> named = new java.util.ArrayList<>();
+        while (m.find()) {
+            String after = words.substring(m.end()), kind = m.group(1) != null ? RECORDING : m.group(2) != null ? INFOGRAPHIC : COMIC;
+            if (NOT_THIS.matcher(after).find() || COMIC.equals(kind) && COMIC_LOOK.matcher(after).find()) continue;
+            named.add(new String[]{kind, AS_KIND.matcher(after).find() ? "as" : "", AS_STYLE.matcher(after).find() ? "style" : ""});
+        }
+        if (named.stream().anyMatch(n -> !COMIC.equals(n[0]))) named.removeIf(n -> COMIC.equals(n[0]) && n[2].equals("style") && n[1].isEmpty());
+        String kind = "";
+        for (String[] n : named) if (!n[1].isEmpty()) kind = n[0];
+        if (kind.isEmpty() && !named.isEmpty()) kind = named.get(named.size() - 1)[0];
+        return kind;
+    }
+    /** How a picture is asked from the + menu or 직접 적어서 그리기 (the panel's mark on the words it sends). */
+    public static final String DRAW = "[그림] ";
+    /**
+     * The kind of the picture asked now (turns: the conversation, the request last): the kind its own words name, else the
+     * kind of the most recent picture asked before that named one. "다시 그려줘" or "4장으로 다시 그려줘" after + → 그래픽 레코딩
+     * stays a graphic recording (review of 1151fbf: only the words sent now were read, so a redraw got 모던 미니멀's whole
+     * direction, "flat vector …, no hand-drawn wobble", while the conversation said 그래픽 레코딩: the same clash again).
+     */
+    public static String kindAsked(List<Turn> turns) {
+        if (turns == null) return "";
+        for (int i = turns.size() - 1; i >= 0; i--) {
+            Turn t = turns.get(i);
+            if (t == null || !t.user() || t.summary() || !(t.sent().startsWith(DRAW) || asksPicture(t.shown()))) continue;
+            String kind = kindOf(t.sent());
+            if (!kind.isEmpty()) return kind;
+        }
+        return "";
     }
     /** What makes each kind that kind, in any style: bound into the prompt so no style erases it. */
     public static String essence(String kind) {
@@ -288,12 +333,13 @@ public final class VideoChat {
     static String kindBinding(String kind, boolean free, int count) {
         String essence = essence(kind);
         if (essence.isEmpty()) return "";
-        return " The kind's own look is binding, whatever the style: this picture is " + essence + ". Write that into "
+        String into = count <= 1 ? "the prompt" : "every one of the " + count + " prompts";
+        return " The kind's own look is binding, whatever the style: " + (count <= 1 ? "this picture" : "each picture") + " is " + essence + ". Write that into "
             + (free ? (count <= 1 ? "the prompt as well; no look may erase it, and GPT image chooses the rest of the look (palette, surface, mood) within it."
-                    : "every prompt as well; no look may erase it, and the one look you choose for them sets only the rest (palette, surface, mood) within it.")
-                : drawnKind(kind) ? "the prompt first; the style above sets only the palette, surface, mood and restraint of that drawn look, never a medium "
+                    : into + " as well; no look may erase it, and the one look you choose for them sets only the rest (palette, surface, mood) within it.")
+                : drawnKind(kind) ? into + " first; the style above sets only the palette, surface, mood and restraint of that drawn look, never a medium "
                     + "that removes the hand drawing (vector shapes or photos in place of the drawn lines, lettering and figures)."
-                : "the prompt; the style above sets its medium, palette and layout feel.")
+                : into + "; the style above sets its medium, palette and layout feel.")
             + " Only the user's own words in the last request may change it.";
     }
     /**
