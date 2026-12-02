@@ -11,6 +11,8 @@ public final class GyeotApp extends Application {
         if (boardJobs == null) boardJobs = new BoardJobs(this);
         return boardJobs;
     }
+    /** The lessons being written, when any were asked for in this process (RunningWork); never makes them. */
+    BoardJobs boardJobsIfMade() { return boardJobs; }
     boolean deferSecurityCheck() {
         return store.voiceActive || store.voiceChat != null || (boardJobs != null && boardJobs.activeBoard() != null);
     }
@@ -39,6 +41,8 @@ public final class GyeotApp extends Application {
             });
             DiagnosticsExport.installCrashRecorder(this);
             store = new AppStore(this);
+            // 업데이트 중 작업 (RunningWork): what the last process was cut in is resumed or told; this one's work is kept in view.
+            RunningWork.start(this, store);
             // 하루 기록 (core/DayLog): the book is only opened here; nothing is read until a line is kept or asked for.
             DayLogs.start(this, store);
             // Gemini 무료 한도, shared by every Gemini call the app makes on its own.

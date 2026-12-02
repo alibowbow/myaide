@@ -20,6 +20,8 @@ import static dev.jun.gyeot.Ui.*;
 final class DriveBackupUi {
     private static final Object RUNNING = new Object();
     private static volatile boolean busy;
+    /** A backup or a restore runs now (RunningWork: an update waits for it). */
+    static boolean busy() { return busy; }
     private final Activity activity; private final Ui ui; private final AppStore store;
     DriveBackupUi(Activity activity, Ui ui, AppStore store) { this.activity = activity; this.ui = ui; this.store = store; }
 
@@ -39,7 +41,7 @@ final class DriveBackupUi {
 
     private void backup() {
         if (busy) { store.status("백업 작업이 이미 진행 중이에요"); return; }
-        busy = true; store.status("백업을 만드는 중…");
+        busy = true; RunningWork.poke(); store.status("백업을 만드는 중…");
         new Thread(() -> {
             synchronized (RUNNING) {
                 File file = new File(activity.getCacheDir(), "backup-out.zip"); file.delete();
@@ -92,7 +94,7 @@ final class DriveBackupUi {
     }
     private void restore(AppBackup.Listed backup) {
         if (busy) { store.status("백업 작업이 이미 진행 중이에요"); return; }
-        busy = true; store.status("백업을 내려받는 중… " + AppBackup.size(backup.size()));
+        busy = true; RunningWork.poke(); store.status("백업을 내려받는 중… " + AppBackup.size(backup.size()));
         new Thread(() -> {
             synchronized (RUNNING) {
                 File file = new File(activity.getCacheDir(), "backup-down.zip");

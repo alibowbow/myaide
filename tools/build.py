@@ -690,6 +690,13 @@ if __name__ == '__main__':
     typecast_usage.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', typecast_usage, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TypecastUsageRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (typecast_usage, jars[-1]))), 'dev.jun.gyeot.core.TypecastUsageRegression'])
+    # 업데이트 중 작업 (core/InFlight, core/UpdateHold; 준: "업데이트 중에 작업이 중단되지 않도록 해줘"): one thread-safe list of
+    # what runs, the installer held while it is not empty (two hours at most, '지금 설치' asks once), marks that outlive the
+    # process, and after a cut: what carries its own state goes on once, what sends or posts never does, the rest is told.
+    update_safe = BUILD / 'update-safe-checks'
+    update_safe.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', update_safe, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateSafeRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_safe, jars[-1]))), 'dev.jun.gyeot.core.UpdateSafeRegression'])
     # 음성조작 모드 (core/VoiceControl, SpokenModels, SpeechGate; 준: "나의 음성 지시에 따라 폰조작만 하는 모드", "잡음은 알아서 거르기"):
     # switch and stop words before any model, a model named by voice as recognizers write it ("Opus5.5 high로 바꿔줘", "지피티
     # 오점오"), the recognizers' inventions and navigation prompts dropped, the model hears what plays and navigation, noise is

@@ -147,6 +147,13 @@ final class AgentRunner {
     }
 
     /** The preset's run while it goes, its job and what its AI does as one (read together: never one of a run that just ended), or null. */
+    /** The presets whose runs go on now (RunningWork: an update waits for them, and resumes one it cut). */
+    static java.util.Set<String> liveIds() { return java.util.Set.copyOf(LIVE.keySet()); }
+    /** A run of this preset was cut short by the app's end: its mark is there and no run of it goes on here. Blocking. */
+    static boolean cutShort(Context c, String id) {
+        if (LIVE.containsKey(id)) return false;
+        try { return new JSONObject(prefs(c.getApplicationContext()).getString(LIVE_RUNS, "{}")).has(id); } catch (Exception unreadable) { return false; }
+    }
     static Live going(String id) { Live l = LIVE.get(id == null ? "" : id); return l != null && l.job().running() ? l : null; }
     /** The preset's job while it runs, or null. */
     static BuddyJobs.Job running(String id) { Live l = going(id); return l == null ? null : l.job(); }

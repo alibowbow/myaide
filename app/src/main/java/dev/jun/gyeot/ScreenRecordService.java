@@ -228,7 +228,7 @@ public final class ScreenRecordService extends Service {
         projection = taken;
         // Android 14: the callback is registered before the VirtualDisplay is made.
         projection.registerCallback(watch, main);
-        running = true; changed();
+        running = true; changed(); RunningWork.poke();
         int width = intent.getIntExtra("width", 0), height = intent.getIntExtra("height", 0), dpi = intent.getIntExtra("dpi", 0);
         float refresh = intent.getFloatExtra("refresh", 0);
         seenWidth = width; seenHeight = height;

@@ -789,7 +789,7 @@ final class BrowserEngine {
     // service after a model reply while the Activity is hidden may be prohibited by Android.
     void holdJob(long lease) {
         if (workEngine || !running(lease)) return;
-        BrowserTaskService.hold(context, lease); store.settings.edit().putBoolean("browserRunning", true).apply();
+        BrowserTaskService.hold(context, lease); store.settings.edit().putBoolean("browserRunning", true).apply(); RunningWork.poke();
     }
     void finishJob(long lease, JSONObject value) {
         Lane l = lane(lease); if (!valid(lease) || l.completed) return;

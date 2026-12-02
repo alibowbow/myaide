@@ -338,7 +338,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onPause() { hostResumed=false;if(mainChat!=null)mainChat.pause(); if (composerDictation != null) composerDictation.pause(); if (videoDialog != null) videoDialog.background(); super.onPause(); }
-    @Override protected void onResume() { super.onResume();hostResumed=true;if(installWhenBack!=null&&RunningWork.names(store).isEmpty()){java.io.File apk=installWhenBack;installWhenBack=null;main.post(()->openInstaller(apk));}AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
+    @Override protected void onResume() { super.onResume();hostResumed=true;java.io.File letGo=UpdateWait.takeGo();if(letGo!=null)main.post(()->openInstaller(letGo));AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
         if(isLauncher(getIntent())&&StorageSetupActivity.maybeOffer(this))return;
         if(pendingLaunchVoice){pendingLaunchVoice=false;if(store.voiceOnOpen()&&!store.voiceActive){mode=ASSISTANT;recordingPage=false;showTab(0);startVoice();}}
     }
@@ -1419,7 +1419,8 @@ public final class MainActivity extends Activity {
         if (usageBox != null) refreshUsage();
         if (typecastUsageBox != null || typecastListRow != null) refreshTypecastUsage();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
-        updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
+        String held = UpdateWait.line(store);
+        updateBanner.setText(update == null ? "" : held.isEmpty() ? "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›" : "새 버전 " + update.version + " · " + held + " ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
     }
 
@@ -1828,7 +1829,7 @@ public final class MainActivity extends Activity {
         intent.removeExtra(UPDATE_NOW);
         updateAskedAt = System.currentTimeMillis();
         java.io.File ready = store.updater.ready;
-        if (ready != null && store.updater.available != null) { main.post(() -> openInstaller(ready)); updateAskedAt = 0; return; }
+        if (ready != null && store.updater.available != null) { if (!UpdateWait.letGo()) main.post(() -> UpdateWait.ready(store, ready)); updateAskedAt = 0; return; }
         if (store.updater.available != null && !store.updater.busy) { main.post(this::installUpdate); updateAskedAt = 0; return; }
         store.updater.check(false);
         main.removeCallbacks(updateNowTick); main.postDelayed(updateNowTick, 400);
@@ -5579,7 +5580,7 @@ public final class MainActivity extends Activity {
     }
     private void refreshUpdate() {
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
-        String fingerprint = store.updater.notice + store.updater.busy + store.updater.hasToken() + (update == null ? "" : update.version + update.size) + (store.updater.ready != null && store.updater.ready.isFile());
+        String fingerprint = store.updater.notice + store.updater.busy + store.updater.hasToken() + (update == null ? "" : update.version + update.size) + (store.updater.ready != null && store.updater.ready.isFile()) + UpdateWait.line(store);
         if (fingerprint.equals(lastUpdate)) return;
         lastUpdate = fingerprint; updateBox.removeAllViews();
         // The state on top: the version installed, or the new one and its size, then the updater's notice.
@@ -5589,11 +5590,13 @@ public final class MainActivity extends Activity {
         if (!store.updater.notice.isBlank()) {
             TextView notice = ui.label(store.updater.notice, 13, store.updater.busy ? TEXT : MUTED); notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); updateBox.addView(notice);
         }
-        // One action at a time, none while a check or a download runs.
+        // One action at a time, none while a check or a download runs. While running work holds the update (UpdateWait), the
+        // notice above says so and a small '지금 설치' is the only action.
         java.io.File ready = store.updater.ready;
-        Button action = store.updater.busy ? null : ready != null && ready.isFile() ? ui.button("설치 화면 열기", true, () -> {
+        if (UpdateWait.holding()) updateBox.addView(ui.actions(ui.chip("지금 설치", () -> UpdateWait.askNow(this, store))));
+        Button action = store.updater.busy || UpdateWait.holding() ? null : ready != null && ready.isFile() ? ui.button("설치 화면 열기", true, () -> {
             if (!getPackageManager().canRequestPackageInstalls()) { installUpdate(); return; }
-            if (RunningWork.names(store).isEmpty()) openInstaller(ready); else askAboutWork(() -> installAfterWork(ready), () -> openInstaller(ready));
+            UpdateWait.ready(store, ready);
         }) : update != null ? ui.button("내려받고 설치하기", true, this::installUpdate) : ui.button("업데이트 확인", false, () -> store.updater.check(false));
         if (action != null) { LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(14); updateBox.addView(action, gap); }
         // The token is saved and cleared on the updater's thread: the 고급 rows follow once it has landed.
@@ -5629,39 +5632,15 @@ public final class MainActivity extends Activity {
                 () -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
             return;
         }
-        // Installing replaces the app: whatever runs stops with it, so the user chooses: after it ends, now, or not.
-        java.util.List<String> running = RunningWork.names(store);
-        Runnable go = () -> store.updater.install(apk -> runOnUiThread(() -> openInstaller(apk)));
-        if (running.isEmpty()) { go.run(); return; }
-        askAboutWork(() -> store.updater.install(apk -> runOnUiThread(() -> installAfterWork(apk))), go);
+        // Installing replaces the app: whatever runs stops with it, so a ready update waits for running work (UpdateWait).
+        store.updater.install(apk -> main.post(() -> UpdateWait.ready(store, apk)));
     }
-    /** What runs now and that an update stops it: 끝나면 설치 (later) or 지금 설치 (now). */
-    private void askAboutWork(Runnable later, Runnable now) {
-        java.util.List<String> running = RunningWork.names(store);
-        Ui.Sheet sheet = ui.new Sheet("작업이 돌고 있어요", "지금 " + dev.jun.gyeot.core.LabBook.ida(String.join(", ", running)) + " 하고 있어요. 업데이트를 설치하면 앱이 다시 시작돼서 멈춰요.");
-        sheet.primary.setText("끝나면 설치");
-        sheet.primary.setOnClickListener(v -> { sheet.dismiss(); later.run(); });
-        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2); at.topMargin = ui.dp(8);
-        sheet.footer.addView(ui.button("지금 설치", false, () -> { sheet.dismiss(); now.run(); }), at);
-        sheet.show();
-    }
-    /** 끝나면 설치: the verified file waits here while work runs (looked at every few seconds), then Android's installer opens. */
-    private java.io.File installAfter, installWhenBack;
-    private final Runnable installTick = new Runnable() { @Override public void run() {
-        java.io.File apk = installAfter; if (apk == null || isDestroyed()) return;
-        java.util.List<String> running = RunningWork.names(store);
-        if (!running.isEmpty()) { store.updater.notice("내려받았어요 · " + dev.jun.gyeot.core.LabBook.ida(String.join(", ", running)) + " 끝나면 설치 화면을 열어요."); main.postDelayed(this, 5000); return; }
-        installAfter = null;
-        if (store.appVisible) openInstaller(apk);
-        else { installWhenBack = apk; store.updater.notice("작업이 끝났어요 · 돌아오면 설치 화면을 열어요."); }
-    } };
-    private void installAfterWork(java.io.File apk) { installAfter = apk; main.removeCallbacks(installTick); installTick.run(); }
     /**
      * Android's own package installer takes the verified file, the way browsers and file managers hand APKs over (as Mobile
      * Codex does). Samsung's 보안 위험 자동 차단 refused the app's own installer session; this path is the one it lets through.
      */
     @SuppressWarnings("deprecation") // ACTION_INSTALL_PACKAGE: still Android's installer entry for a single APK file.
-    private void openInstaller(java.io.File apk) {
+    void openInstaller(java.io.File apk) {
         if (!store.appVisible || isFinishing() || isDestroyed()) { store.updater.notice("내려받고 확인했어요 · " + Brand.EURO + " 돌아와 ‘설치 화면 열기’를 눌러 주세요."); return; }
         Uri uri = UpdateFiles.uri(apk);
         Intent install = new Intent(Intent.ACTION_INSTALL_PACKAGE).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_RETURN_RESULT, true);

@@ -59,7 +59,7 @@ final class BoardJobs {
                 JSONArray source, Board.Measure ruler, float scale, boolean hand, boolean chalk) {
         if (running(id)) throw new IllegalStateException("이 판의 수업이 이미 진행 중이에요.");
         Job job = new Job();
-        running.put(id, job); failures.remove(id); changed();
+        running.put(id, job); failures.remove(id); changed(); RunningWork.poke();
         network.execute(() -> {
             try {
                 Payload payload = prepare.call();

@@ -730,7 +730,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         if (v.live()) { toast("실시간 방송은 MP3로 받을 수 없어요"); return; }
         if (mp3Busy) { toast("MP3를 만드는 중이에요"); return; }
         if (!YouTubeAudio.mp3Ready(this)) { prepareAudio("MP3", this::saveMp3); return; }
-        mp3Busy = true; mp3Running = true; mp3Chip.setEnabled(false); mp3Chip.setText("MP3 만드는 중…");
+        mp3Busy = true; mp3Running = true; RunningWork.poke(); mp3Chip.setEnabled(false); mp3Chip.setText("MP3 만드는 중…");
         android.content.Context app = getApplicationContext();
         work.execute(() -> {
             String said; java.io.File file = null;

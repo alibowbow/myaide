@@ -402,7 +402,7 @@ final class VideoAskPanel {
         MyTube.Video v = video; Job job = new Job(); List<VideoChat.Turn> list = turns;
         List<VideoChat.Turn> sent;
         synchronized (CHATS) { list.add(question); while (list.size() > VideoChat.MOST_TURNS) list.remove(0); while (!list.isEmpty() && !list.get(0).user()) list.remove(0); sent = new ArrayList<>(list); }
-        JOBS.put(v.id(), job); error = "";
+        JOBS.put(v.id(), job); error = ""; RunningWork.poke();
         android.content.Context app = activity.getApplicationContext(); String known = transcript;
         // Typed words that ask 페이지 for something: the app does it itself (the AI here has no hands to save with).
         VideoChat.Turn prior = null;
@@ -627,6 +627,7 @@ final class VideoAskPanel {
      */
     private void fetchScript(MyTube.Video v, boolean whisperOnly) {
         if (!FETCHING.add(v.id())) return;
+        RunningWork.poke();
         scriptLooks();
         android.content.Context app = activity.getApplicationContext();
         RUN.execute(() -> {
@@ -669,6 +670,7 @@ final class VideoAskPanel {
     /** Gemini writes the transcript down from the video (the user chose it over Whisper). */
     private void geminiScript(MyTube.Video v, String note) {
         if (!FETCHING.add(v.id())) return;
+        RunningWork.poke();
         scriptLooks();
         android.content.Context app = activity.getApplicationContext();
         RUN.execute(() -> {

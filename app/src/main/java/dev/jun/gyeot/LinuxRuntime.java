@@ -63,7 +63,7 @@ final class LinuxRuntime {
     static void install(Context c, Runnable changed) throws Exception {
         if (busy) throw new IllegalStateException("이미 설치하는 중이에요.");
         if (!supported(c)) throw new IllegalStateException("이 휴대폰(ARM64가 아닌 기기)에서는 Linux 환경을 쓸 수 없어요.");
-        busy = true; cancelled = false; done = 0; total = ARCHIVE_BYTES;
+        busy = true; cancelled = false; done = 0; total = ARCHIVE_BYTES; RunningWork.poke();
         File home = home(c), archive = new File(home, "rootfs.tar.xz"), staging = new File(home, "staging");
         try {
             home.mkdirs();

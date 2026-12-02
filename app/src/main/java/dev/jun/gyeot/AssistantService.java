@@ -196,6 +196,8 @@ public final class AssistantService extends Service {
     private dev.jun.gyeot.core.VoiceLatency.Call callLatency;
     /** Tells Android what is running, so the next start can tell why this process ended (setProcessStateSummary). */
     private final Runnable processState = this::processState;
+    /** The voice assistant's phone task running now, by its phase ("준비" …), or null (RunningWork). */
+    static volatile String voicePhone;
     /** The floating button follows the call's state, as the voice screen's orb does. */
     private final Runnable bubbleVoice = this::bubbleVoice;
     /** Volatile: the microphone's thread hands it each chunk's loudness. */
@@ -2714,6 +2716,9 @@ public final class AssistantService extends Service {
         boolean phone = phoneRun != null && !phoneRun.finished || !directPhoneCalls.isEmpty() || phoneReport.holding();
         String work = workRuns.isEmpty() ? "" : workRuns.keySet().iterator().next();
         DiagnosticsExport.processState(this, store.voiceActive ? store.voiceMode : "", phone, work);
+        PhoneRun run = phoneRun;
+        voicePhone = !phone ? null : run != null ? run.phase : "폰 조작";
+        RunningWork.poke();
     }
     private void recordFirstVoiceAudio() {
         if(firstVoiceAudio)return;
@@ -5876,7 +5881,7 @@ public final class AssistantService extends Service {
         Speaker output = speaker; speaker = null; if (output != null) output.close();
         audioManager.unregisterAudioDeviceCallback(devices); analysis.shutdownNow(); searches.shutdownNow(); thinking.shutdownNow(); works.shutdownNow(); generations.shutdownNow(); archives.shutdownNow(); phones.shutdownNow();
         if (wake.isHeld()) wake.release();
-        store.unobserve(processState); store.unobserve(bubbleVoice); DiagnosticsExport.processState(this, "", false, "");
+        store.unobserve(processState); store.unobserve(bubbleVoice); DiagnosticsExport.processState(this, "", false, ""); voicePhone = null;
         main.removeCallbacksAndMessages(null); store.cameraInput = null; store.reportStop = null; store.serviceActive = false; store.changed(); super.onDestroy();
     }
     @Override public void onTimeout(int startId, int foregroundServiceType) { store.error("Android가 백그라운드 실행 시간을 종료했어요."); stopEverything(); }

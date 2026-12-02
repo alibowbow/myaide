@@ -91,6 +91,8 @@ final class MainChatEngine implements AutoCloseable {
     private final ExecutorService summaries=Executors.newSingleThreadExecutor(threads("main-summary",Thread.MIN_PRIORITY));
     /** Pictures for answers already shown: an answer's cards one after another, two answers at a time. */
     private final ExecutorService painters=Executors.newFixedThreadPool(2,threads("main-pictures",Thread.NORM_PRIORITY));
+    /** The replies being written now, in any chat of the app (RunningWork: an update waits for them). */
+    static final java.util.Set<Long> ANSWERING=ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<Long,AtomicReference<Runnable>> cancellations=new ConcurrentHashMap<>();private final ConcurrentHashMap<Long,Deltas> streams=new ConcurrentHashMap<>();
     /** Drawings by their card's token. */
     private final ConcurrentHashMap<String,Drawing> drawings=new ConcurrentHashMap<>();
@@ -285,7 +287,7 @@ final class MainChatEngine implements AutoCloseable {
     /** A typed message with the files attached to it (MainAttachments' records, their bytes in AppStore.mainAttachmentFile). */
     long enqueue(String text,JSONArray files){return enqueue(text,files,UsageLedger.MAIN,null);}
     /** As above; files the selected engine cannot take (a PDF on NIM) are refused before the message is kept. */
-    long enqueue(String text,JSONArray files,String surface,Listener listener){settingsAndReconcile();if(closed)throw new IllegalStateException("대화가 닫혔어요.");ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))throw new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())throw new IllegalStateException("AI 연결을 확인해 주세요.");String refused=MainAttachments.refusedBy(engine,files);if(!refused.isEmpty())throw new IllegalArgumentException(refused);MainChatStore.Turn turn=history.enqueue(text,files,selection,fingerprint);AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(turn.reply(),abort);Deltas deltas=new Deltas(turn.reply(),listener);streams.put(turn.reply(),deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,surface));}catch(RejectedExecutionException e){history.cancel(turn.reply());cancellations.remove(turn.reply());streams.remove(turn.reply());app.changed();throw e;}return turn.reply();}
+    long enqueue(String text,JSONArray files,String surface,Listener listener){settingsAndReconcile();if(closed)throw new IllegalStateException("대화가 닫혔어요.");ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))throw new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())throw new IllegalStateException("AI 연결을 확인해 주세요.");String refused=MainAttachments.refusedBy(engine,files);if(!refused.isEmpty())throw new IllegalArgumentException(refused);MainChatStore.Turn turn=history.enqueue(text,files,selection,fingerprint);AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(turn.reply(),abort);ANSWERING.add(turn.reply());Deltas deltas=new Deltas(turn.reply(),listener);streams.put(turn.reply(),deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,surface));}catch(RejectedExecutionException e){history.cancel(turn.reply());cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();throw e;}return turn.reply();}
     /** 설정 → 사용량's 막히면 다음 모델로 (on unless the user turned it off): the main chat may hand a failed turn to the next model once. */
     static final String FALLBACK="brainFallback";
     /**
@@ -339,7 +341,7 @@ final class MainChatEngine implements AutoCloseable {
             String why=deltas.reason()!=null?deltas.reason():e instanceof CancellationException&&e.getMessage()!=null&&!e.getMessage().isBlank()?e.getMessage():null;
             history.fail(turn,why!=null?why+" ‘다시 보내기’로 다시 물을 수 있어요.":e instanceof CancellationException?"대화가 고쳐지거나 지워져 답변을 멈췄어요. ‘다시 보내기’로 다시 물을 수 있어요.":"답변을 받지 못했어요. "+MainChatContext.clip(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage(),700));
         } finally {
-            deltas.close();cancellations.remove(turn.reply());streams.remove(turn.reply());app.changed();
+            deltas.close();cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();
             if(deltas.listener!=null)try{deltas.listener.ended();}catch(RuntimeException ignored){}
             // A local status lookup must not trigger a model summary as a side effect.
             if(!local&&answered){paint(turn.reply(),turn.run(),turn.generation(),query,shown);away(shown);maintain();}

@@ -40,6 +40,12 @@ final class LabRunner {
     private static LabRunner instance;
     /** Some project's job runs now (an update would stop it: RunningWork). */
     static boolean runningNow() { LabRunner r = instance; return r != null && r.anyRunning(); }
+    /** Each project's job running now: {project, job title, what it does} (RunningWork). */
+    static List<String[]> jobsNow() {
+        LabRunner r = instance; List<String[]> out = new ArrayList<>(); if (r == null) return out;
+        for (Map.Entry<String, Job> e : r.running.entrySet()) out.add(new String[]{e.getKey(), e.getValue().title, e.getValue().what});
+        return out;
+    }
     static synchronized LabRunner get(Context c) { if (instance == null) instance = new LabRunner(c.getApplicationContext()); return instance; }
 
     private final Context app; private final LabBook book;
@@ -158,6 +164,7 @@ final class LabRunner {
         if (project(project) == null) return false;
         Job job = new Job(project, title);
         if (running.putIfAbsent(project, job) != null) return false;
+        RunningWork.poke();
         job.what = title + " 준비 중";
         changed(project);
         try { app.startForegroundService(new Intent(app, LabJobService.class)); } catch (RuntimeException ignored) { /* Started from the background: the job still runs while the app does. */ }
@@ -176,7 +183,7 @@ final class LabRunner {
                 for (LabBook.Stage s : LabBook.STAGES) if ("doing".equals(book.stage(project, s.id()))) book.stage(project, s.id(), "");
             } catch (IOException ignored) {}
             running.remove(project, job);
-            changed(project);
+            changed(project); RunningWork.poke();
             if (!stopped) tell(project, title, failure);
         });
         return true;

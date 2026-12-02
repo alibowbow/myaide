@@ -119,6 +119,7 @@ final class ProjectMaker {
         if (book.project(id) == null) return false;
         AtomicReference<Runnable> cancel = new AtomicReference<>();
         if (running.putIfAbsent(id, cancel) != null) return false;
+        RunningWork.poke();
         failed.remove(id);
         what.put(id, label); changed(id);
         jobs.execute(() -> {
