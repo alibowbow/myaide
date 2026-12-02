@@ -86,7 +86,7 @@ final class VoiceControlUi {
         popover(activity, ui, store, selection, this::allModels, this::render).show(line);
     }
     /**
-     * The mode's model menu (설정 and the edge handle's long press, VoiceControlModelActivity): ModelPopover on
+     * The mode's model menu (설정, and the mode's own model button or "모델 변경 메뉴 띄워줘": VoiceControlModelActivity): ModelPopover on
      * ScopedModels.voiceControl, Gemini's list with Gemini 디시전 (no LLM, core/VoiceDecision) when a Gemini key is saved; a
      * choice is used from the next utterance and the bubble says so.
      */

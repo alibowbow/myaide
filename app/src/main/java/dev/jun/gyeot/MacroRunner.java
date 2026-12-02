@@ -466,7 +466,8 @@ final class MacroRunner {
         /** The phone agent's brain as 퍼레's phone job picks it (BuddyHands): Gemini Decision or GPT; null when neither is connected. */
         private static dev.jun.gyeot.core.PhoneAgent.Model brain(AppStore store, String task, java.util.concurrent.atomic.AtomicReference<Runnable> abort, PhoneGate.Task control) throws Exception {
             boolean gpt = store.openai.connected() && !store.openai.model().isBlank();
-            boolean decisions = store.phoneDecisions() || !gpt && store.secrets.hasKey();
+            // Gemini 디시전 only when 준 turned it on (its key is paid): never because GPT is not connected.
+            boolean decisions = store.phoneDecisions();
             if (!decisions && !gpt) return null;
             return decisions
                 ? new dev.jun.gyeot.core.DecisionPhone.Model(GeminiDecisions.client(store.secrets.get(), abort), task, "", line -> store.phoneLog("  · " + line))

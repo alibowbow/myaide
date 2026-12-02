@@ -170,6 +170,20 @@ public final class PhoneService extends AccessibilityService {
     /** The home screen, as the home button (준: "유튜브 꺼줘"): false when the service is not on. */
     static boolean home() { PhoneService s = instance; return s != null && s.performGlobalAction(GLOBAL_ACTION_HOME); }
     /**
+     * One of the phone's own keys pressed as a person would (home, back, recents, notifications): the accessibility connection
+     * is enough (as home() for closing an app), no reading of the screen. False when 폰 조작 is not connected or the key is unknown.
+     */
+    static boolean key(String key) {
+        PhoneService s = instance;
+        Integer action = switch (key == null ? "" : key) {
+            case "home" -> GLOBAL_ACTION_HOME; case "back" -> GLOBAL_ACTION_BACK; case "recents" -> GLOBAL_ACTION_RECENTS; case "notifications" -> GLOBAL_ACTION_NOTIFICATIONS; default -> null;
+        };
+        if (keys != null && action != null) return keys.test(key);
+        return s != null && action != null && s.performGlobalAction(action);
+    }
+    /** Tests put their own key press here (null: the accessibility service's). */
+    static java.util.function.Predicate<String> keys;
+    /**
      * 내비게이션 → 안내 시작 대신 누르기: right after the app opened an app on the user's word (Naver Map's navigation), its
      * button with one of these labels is pressed once it shows, within withinMs; only in that app's window, only a button
      * whose whole text is the label. Quietly nothing when the service is off or the button never shows.
@@ -204,6 +218,14 @@ public final class PhoneService extends AccessibilityService {
      * told from the log.
      */
     static void pressWhenShown(String pkg, java.util.List<String> labels, long withinMs, java.util.function.Consumer<String> pressed, java.util.function.Consumer<String> missed) {
+        pressWhenShown(pkg, labels, false, withinMs, pressed, missed);
+    }
+    /**
+     * whole: a confirm's short answer (종료 · 확인 · 예 · 네): only a node whose whole words are a label and that can be clicked
+     * (itself or what holds it), the first such in the front window; never by beginning or containing (core/PressLabels: "예상
+     * 도착", "○○네거리", "경로 확인" on the map were taken for it, the lowest first).
+     */
+    static void pressWhenShown(String pkg, java.util.List<String> labels, boolean whole, long withinMs, java.util.function.Consumer<String> pressed, java.util.function.Consumer<String> missed) {
         PhoneService first = instance; if (first == null) return;
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         long until = SystemClock.uptimeMillis() + withinMs;
@@ -224,8 +246,9 @@ public final class PhoneService extends AccessibilityService {
                 for (AccessibilityNodeInfo root : service.roots()) {
                     if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) continue;
                     appSeen = true;
-                    StartButton b = startIn(root, labels, words);
-                    if (b != null && (found == null || b.better(found))) found = b;
+                    StartButton b = startIn(root, labels, words, whole);
+                    // A confirm's answer: the first found stays (the front window's); a start button: the closest, then the lowest.
+                    if (b != null && (found == null || !whole && b.better(found))) found = b;
                 }
                 if (appSeen && !words.isEmpty()) seen[0] = String.join(" / ", words);
             } catch (RuntimeException gone) { /* the window changed under it: looked at again */ }
@@ -253,11 +276,13 @@ public final class PhoneService extends AccessibilityService {
         main.postDelayed(tick[0], 400);
     }
     /** A button found: its node, the label it matched, where it is on screen, and how closely (its words begin with the label: 0). */
-    private record StartButton(AccessibilityNodeInfo node, String label, Rect bounds, int how) {
+    record StartButton(AccessibilityNodeInfo node, String label, Rect bounds, int how) {
         boolean better(StartButton other) { return how != other.how ? how < other.how : bounds.bottom > other.bounds.bottom; }
     }
     /** The start button in this window: the visible node whose words begin with (else contain) one of the labels; the words seen on the way go into words. */
-    private static StartButton startIn(AccessibilityNodeInfo root, java.util.List<String> labels, java.util.List<String> words) {
+    private static StartButton startIn(AccessibilityNodeInfo root, java.util.List<String> labels, java.util.List<String> words) { return startIn(root, labels, words, false); }
+    /** whole: the first node whose whole words are a label and that a click reaches (PressLabels.whole); the rest as above. */
+    static StartButton startIn(AccessibilityNodeInfo root, java.util.List<String> labels, java.util.List<String> words, boolean whole) {
         StartButton best = null;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
         int looked = 0;
@@ -267,10 +292,16 @@ public final class PhoneService extends AccessibilityService {
                 if (said == null || said.length() == 0) continue;
                 String text = said.toString();
                 if (words.size() < 14 && text.length() <= 24 && !words.contains(text.strip())) words.add(text.strip());
-                int how = startButton(text, labels);
+                int how = whole ? dev.jun.gyeot.core.PressLabels.whole(text, labels) : startButton(text, labels);
                 if (how < 0 || !n.isVisibleToUser()) continue;
                 Rect at = new Rect(); n.getBoundsInScreen(at);
                 if (at.isEmpty()) continue;
+                if (whole) {
+                    AccessibilityNodeInfo target = n; while (target != null && !target.isClickable()) target = target.getParent();
+                    if (target == null || !target.isEnabled()) continue;
+                    if (best == null) best = new StartButton(n, text.strip(), at, how);
+                    continue;
+                }
                 StartButton b = new StartButton(n, text.strip(), at, how);
                 if (best == null || b.better(best)) best = b;
             }
@@ -279,17 +310,7 @@ public final class PhoneService extends AccessibilityService {
         return best;
     }
     /** How these words name a start button: 0 they begin with a label ("안내시작", "안내시작 3", "안내 시작하기"), 1 they contain one, -1 not (and never "모의 안내"). */
-    static int startButton(String text, java.util.List<String> labels) {
-        String t = text.replaceAll("[\\s\\u00a0]+", "");
-        if (t.isEmpty() || t.contains("모의") || t.length() > 40) return -1;
-        int how = -1;
-        for (String label : labels) {
-            String l = label.replaceAll("\\s+", "");
-            if (t.startsWith(l)) return 0;
-            if (t.contains(l) && t.length() <= l.length() + 12) how = 1;
-        }
-        return how;
-    }
+    static int startButton(String text, java.util.List<String> labels) { return dev.jun.gyeot.core.PressLabels.begins(text, labels); }
     /** Whether these words are a start button for this one label (startButton with one label). */
     static boolean startButton(String text, String label) { return startButton(text, java.util.List.of(label)) >= 0; }
     /** How many waits want the views marked unimportant for accessibility too (pressWhenShown); the flag is on while any does. */

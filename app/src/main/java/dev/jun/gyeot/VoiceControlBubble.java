@@ -132,6 +132,8 @@ final class VoiceControlBubble implements AutoCloseable {
         return attached;
     }
     boolean shown() { return attached; }
+    /** Shown again after it was away (the lock screen, the model menu): with what goes on now, not the line it left with. */
+    boolean back() { if (!answering) draw(); return show(); }
 
     /** Hearing a voice now: 듣는 중 lit (an answer showing stays, its time running). */
     void hearing() { stage(VoiceSteps.Stage.HEARING, ""); }
@@ -225,7 +227,8 @@ final class VoiceControlBubble implements AutoCloseable {
         try { manager.updateViewLayout(pill, params); } catch (RuntimeException ignored) {}
     }
     @Override public void close() {
-        main.removeCallbacksAndMessages(null);
+        // Its answer's time ends with it (the timer is removed here: left "answering", it came back with that line for good).
+        main.removeCallbacksAndMessages(null); answering = false;
         if (attached) try { manager.removeView(pill); } catch (RuntimeException ignored) {}
         attached = false;
     }

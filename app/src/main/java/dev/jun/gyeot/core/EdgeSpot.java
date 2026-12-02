@@ -54,4 +54,14 @@ public final class EdgeSpot {
         return clamp(below, min, max);
     }
     private static int clamp(int v, int min, int max) { return Math.max(min, Math.min(v, max)); }
+
+    /**
+     * The top of a small window that keeps the handle company (음성조작 모드's model button): gap under the handle, or gap above
+     * it when there is no room below; never over the handle's own strip (준: "바는 당기는 용도 외엔 사용x").
+     */
+    public static int companionTop(int handleTop, int handleHeight, int size, int screenHeight, int topInset, int bottomInset, int gap) {
+        int below = handleTop + handleHeight + gap;
+        if (below + size <= screenHeight - Math.max(0, bottomInset)) return below;
+        return Math.max(Math.max(0, topInset), handleTop - gap - size);
+    }
 }

@@ -115,6 +115,11 @@ public final class LocalAnswers {
             return new Answer("weather", "지금 " + where + sky.temp() + "도, " + sky.sky() + "이야." + range, null);
         }
         Answer sum = sum(t); if (sum != null) return sum;
+        // "내비게이션 종료해 줘", "길안내 꺼 줘": the road guidance ends (it was read as closing an app called 내비게이션); "홈 화면
+        // 가 줘", "뒤로 가기", "알림창 내려 줘": the phone's own keys (core/VoiceWords, as 음성조작 모드 reads them).
+        if (VoiceWords.endsGuidance(t)) return new Answer("navigate_end", "", act("navigate_end"));
+        String[] key = VoiceWords.key(t);
+        if (key != null && "phone_key".equals(key[0])) return new Answer("phone_key", "", Jsons.obj("tool", "phone_key", "key", key[2]));
         // An app by its name: only 퍼레's own tool words go to the brain; the phone opens it only for an exact installed label.
         String open = DecisionRouting.appQuery(t);
         if (!open.isEmpty() && !NOT_AN_APP.matcher(open.replaceAll("\\s+", "")).find()) return new Answer("open_app", "", Jsons.obj("tool", "open_app", "app", open));

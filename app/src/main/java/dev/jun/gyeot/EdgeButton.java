@@ -126,6 +126,7 @@ final class EdgeButton implements AutoCloseable {
         if (byUser()) return;
         placeNow();
         if (attached) try { manager.updateViewLayout(view, params); } catch (RuntimeException ignored) {}
+        VoiceControlService.handleMoved();
     }
     /** Samsung's handle as last seen, for the tests. */
     void samsung(EdgeSpot.Handle handle) { samsung = handle; placeNow(); }
@@ -205,7 +206,7 @@ final class EdgeButton implements AutoCloseable {
                 main.removeCallbacks(longPress);
                 // Let go before it called: the strand springs back.
                 if (!swiped && view.pull() > 0) { view.release(() -> widen(false)); return true; }
-                if (moved) store.settings.edit().putInt("edgeY", params.y).putBoolean(BY_USER, true).apply();
+                if (moved) { store.settings.edit().putInt("edgeY", params.y).putBoolean(BY_USER, true).apply(); VoiceControlService.handleMoved(); }
                 // A tap only nudges it (준: "살짝 건드려도 실행이 되어버려 좀 더 많이 당겨야 실행되게 해줘"): it calls when pulled PULL dp in.
                 else if (!pressed && !swiped) { view.pull(dp(10), event.getRawY() - screenY()); view.release(() -> widen(false)); }
             }
@@ -243,6 +244,7 @@ final class EdgeButton implements AutoCloseable {
             hideMenu(); boolean side = !right();
             store.settings.edit().putBoolean("edgeRight", side).putInt("edgeY", params.y).putBoolean(BY_USER, true).apply(); place(side, params.y);
             try { manager.updateViewLayout(view, params); } catch (RuntimeException ignored) {}
+            VoiceControlService.handleMoved();
         }));
         row.addView(pill("잠깐 숨기기", MENU_TEXT, () -> {
             hideMenu(); hidden = true; refresh();

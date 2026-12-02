@@ -34,11 +34,19 @@ public final class VoiceControl {
     private static final Pattern OFF = Pattern.compile("꺼|끄|끈|종료|그만|끝|멈춰|멈추|중지|해제|닫아");
     /** The whole utterance only one of these: the mode ends (a lyric "이제 그만 울어요" is more than this). */
     private static final Pattern BARE_STOP = Pattern.compile("^(?:이제|됐어|자|그냥)?(?:그만|그만해|그만해줘|그만해요|그만할게|그만하자|종료|종료해|종료해줘|끝|끝내|끝내줘|끝내자|끝났어)(?:요)?$");
+    /**
+     * Of those, the ones that name nothing to end (종료, 끝): while road guidance or music runs they are about that, not the
+     * mode (준 said "종료해 줘" to end Naver Map's guidance and the mode ended instead); "그만" stays the mode's word.
+     */
+    private static final Pattern BARE_END = Pattern.compile("^(?:이제|됐어|자|그냥)?(?:종료|종료해|종료해줘|끝|끝내|끝내줘|끝내자|끝났어)(?:요)?$");
 
     /** The words without spaces and punctuation, in lower case. */
     static String flat(String words) {
         return words == null ? "" : words.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·…~。，！？“”‘’「」]+", "");
     }
+
+    /** Whether the words name one of the modes (음성조작, 음성 대화): only then may a model's "stop" end the mode while something runs. */
+    public static boolean namesMode(String words) { String t = flat(words); return CONTROL.matcher(t).find() || VOICE_TALK.matcher(t).find(); }
 
     /** A question about the modes ("음성조작 모드 어떻게 켜?", "켜는 법 알려 줘") switches nothing. */
     private static final Pattern QUESTION = Pattern.compile("어떻게|방법|는법|하는법|뭐야|뭔데|뭐지|뭐예요|알려|설명|왜|언제|어디|무슨|되나|될까|할까|나요|까요");
@@ -48,14 +56,20 @@ public final class VoiceControl {
      * ("음성 대화 꺼 줘") is the end, never voice conversation on; a question about a mode switches nothing; a mode named with
      * no verb switches nothing either, but "음성조작 모드" alone (said in voice conversation) comes back here.
      */
-    public static Command command(String words) {
+    public static Command command(String words) { return command(words, false); }
+    /**
+     * busy: road guidance or music runs now. Then a bare 종료·끝 that names no mode is not the mode's end (it goes on, to be read
+     * with what runs). Words about the mode's model ("음성 조작 모델 변경 메뉴 띄워줘") switch nothing: 변경 is the model's there.
+     */
+    public static Command command(String words, boolean busy) {
         String raw = words == null ? "" : words.strip();
         String t = flat(raw);
         if (t.isEmpty()) return Command.NONE;
         boolean control = CONTROL.matcher(t).find(), voice = VOICE_TALK.matcher(t).find(), off = OFF.matcher(t).find();
         boolean question = QUESTION.matcher(t).find() || raw.endsWith("?") || raw.endsWith("？");
-        if (BARE_STOP.matcher(t).matches()) return Command.STOP;
+        if (BARE_STOP.matcher(t).matches()) return busy && BARE_END.matcher(t).matches() ? Command.NONE : Command.STOP;
         if (question) return Command.NONE;
+        if (t.contains("모델") && !off) return Command.NONE;
         if ((control || voice) && off) return Command.STOP;
         if (!control && voice && CHANGE.matcher(t).find()) return Command.TO_VOICE;
         if (control && (CHANGE.matcher(t).find() || t.length() <= 8)) return Command.TO_CONTROL;
@@ -108,7 +122,8 @@ public final class VoiceControl {
         + "|목적지\\s*(?:에\\s*도착|부근|까지|입니다|에\\s*거의)|안내를\\s*(?:시작|종료)합니다|안내를\\s*마칩니다"
         + "|(?:과속|신호|구간)\\s*단속|단속\\s*(?:카메라|구간)|제한\\s*속도|어린이\\s*보호\\s*구역|방지턱"
         + "|(?:톨게이트|요금소|분기점|나들목|교차로|회전\\s*교차로|IC|JC)\\s*(?:에서|입니다|방면|진입)|(?:고속도로|도시고속도로)\\s*(?:진입|출구)"
-        + "|(?:오른쪽|왼쪽)\\s*방향(?:입니다|으로\\s*(?:진행|가세요|진입))|차로로\\s*(?:진입|이동|주행)|(?:우측|좌측)\\s*(?:도로|차로)");
+        + "|(?:오른쪽|왼쪽)\\s*방향(?:입니다|으로\\s*(?:진행|가세요|진입))|차로로\\s*(?:진입|이동|주행)|(?:우측|좌측)\\s*(?:도로|차로)"
+        + "|안전\\s*운전\\s*하(?:세요|십시오)|안내를\\s*시작하겠습니다");
 
     /** Whether the words are a navigation app's prompt ("300미터 앞에서 우회전입니다", "경로를 재탐색합니다"). */
     public static boolean navigationPrompt(String words) {
@@ -123,7 +138,7 @@ public final class VoiceControl {
      * in for the user to send, the camera …), macros, and a multi-step phone job. No answers, no web research, no jobs elsewhere.
      */
     public static final Set<String> TOOLS = Set.of("open_app", "close_app", "navigate", "map_search", "play", "media", "volume", "brightness",
-        "phone_setting", "settings", "torch", "rotation", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
+        "phone_setting", "settings", "torch", "rotation", "phone_key", "navigate_end", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
         "camera", "gallery", "contacts", "calendar_add", "calendar_view", "memo", "recorder", "app_settings", "downloads", "search", "open_url",
         "home_page", "macro", "phone_job", "translate");
     /** A tool's values that must be there, or the call is nothing (an empty open_app opens nothing). */
@@ -134,7 +149,8 @@ public final class VoiceControl {
         Map.entry("phone_setting", List.of("setting")), Map.entry("settings", List.of("panel")), Map.entry("search", List.of("query")),
         Map.entry("open_url", List.of("url")), Map.entry("share", List.of("text")), Map.entry("message", List.of("text")),
         Map.entry("app_settings", List.of("app")), Map.entry("home_page", List.of("page")), Map.entry("memo", List.of("text")),
-        Map.entry("phone_job", List.of("request")), Map.entry("calendar_add", List.of("title")), Map.entry("translate", List.of("text")));
+        Map.entry("phone_job", List.of("request")), Map.entry("calendar_add", List.of("title")), Map.entry("translate", List.of("text")),
+        Map.entry("phone_key", List.of("key")));
     /** Tools that reach another person: while something plays they wait for a spoken yes (a lyric "엄마한테 전화해" never calls). */
     public static final Set<String> CONTACT = Set.of("call", "message", "share", "email");
 
@@ -156,10 +172,13 @@ public final class VoiceControl {
             + "- 휴대폰으로 할 수 없는 일(에어컨, 창문, 자동차), 무엇을 할지 분명하지 않은 말.\n"
             + "- 헷갈리면 무시한다. 무시한 말은 주인이 다시 말하면 되지만, 잘못한 조작은 되돌리기 어렵다.\n\n"
             + "조작한다 (act do): 휴대폰에게 하는 분명한 명령(…열어, 켜 줘, 꺼, 틀어 줘, 다음 곡, 소리 줄여, 집으로 안내해 줘, 카톡 열어)이고 도구 하나로 되는 일.\n"
+            + "- [상황]의 '자주 가는 곳' 이름에 가자·가 줘·안내해 줘가 붙으면(\"집으로 가자\", \"회사 가 줘\") 길안내 명령이다: navigate, destination은 그 이름 그대로. \"집에 갈래?\", \"집에 갈게\"는 사람에게 하는 말이다.\n"
+            + "- 홈·홈 화면·바탕화면으로 가라는 말은 길안내가 아니라 phone_key home, 뒤로·이전 화면은 phone_key back. 시키는 말(가 줘, 바꿔 줘, 내려 줘) 없이 이름만 들린 \"홈으로\", \"세로 화면\", \"알림창\"은 조각이라 무시한다.\n"
+            + "- 길안내 중에 무엇인지 말하지 않은 \"종료해 줘\", \"꺼 줘\"는 navigate_end, 음악만 나오는 중이면 media pause.\n"
             + "- 최근에 들린 말과 한 일을 보고 '그거', '다시', '하나 더', '반대로'를 푼다.\n"
             + "- say: 한 일을 해요체 한 줄로 짧게(\"카카오톡 열었어요\", \"다음 곡으로 넘겼어요\", \"다크 모드 켰어요\", \"집으로 안내할게요\").\n"
             + "- 노래·영상을 이름으로 틀 때는 play, 재생 중인 음악을 멈추거나 넘길 때는 media, 켜고 끄기만 하면 되는 설정은 phone_setting.\n\n"
-            + "모드 바꾸기: 음성 대화(대화 모드)로 바꾸라는 말이면 {\"act\":\"switch\"}, 음성조작을 끄라는 말이면 {\"act\":\"stop\"}.\n\n"
+            + "모드 바꾸기: 음성 대화(대화 모드)로 바꾸라는 말이면 {\"act\":\"switch\"}, 음성조작·음성 대화를 짚어 끄라는 말이면 {\"act\":\"stop\"}.\n\n"
             + "답은 JSON 한 줄만 쓴다. 다른 글, 생각, 설명, 코드 블록은 쓰지 않는다:\n"
             + "{\"act\":\"ignore\"}\n"
             + "{\"act\":\"do\",\"tool\":\"도구 이름\", 그 도구의 값들, \"say\":\"한 줄\"}\n\n"
@@ -172,8 +191,10 @@ public final class VoiceControl {
      * What the model is told of the moment: what plays ("" for nothing; "아이유 - 좋은 날 · 멜론"), whether navigation runs
      * ("" for none; "네이버 지도"), whether the navigation voice was speaking as these words were heard, and the recent utterances.
      */
-    public record Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent) {
-        public Moment { playing = playing == null ? "" : playing; navigation = navigation == null ? "" : navigation; recent = recent == null ? List.of() : recent; }
+    public record Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent, List<String> places) {
+        public Moment { playing = playing == null ? "" : playing; navigation = navigation == null ? "" : navigation; recent = recent == null ? List.of() : recent; places = places == null ? List.of() : places; }
+        /** Without the saved places' words (자주 가는 곳: "집", "회사" …). */
+        public Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent) { this(playing, playingNow, navigation, navSpeaking, recent, List.of()); }
         public static final Moment NONE = new Moment("", false, "", false, List.of());
     }
 
@@ -183,6 +204,7 @@ public final class VoiceControl {
         b.append("지금 재생: ").append(m.playing().isEmpty() ? "없음" : m.playing() + (m.playingNow() ? " (재생 중)" : " (멈춤)")).append('\n');
         b.append("길안내: ").append(m.navigation().isEmpty() ? "꺼짐" : m.navigation() + " 길안내 중").append('\n');
         if (m.navSpeaking()) b.append("이 말이 들릴 때 길안내 음성이 나오고 있었다.\n");
+        if (!m.places().isEmpty()) b.append("자주 가는 곳: ").append(String.join(", ", m.places())).append('\n');
         b.append("\n[최근에 들린 말]\n");
         if (m.recent().isEmpty()) b.append("없음\n");
         for (Heard h : m.recent()) b.append("- ").append(Math.max(1, Math.round(h.agoMs() / 1000.0))).append("초 전: \"").append(h.words()).append("\" → ").append(h.outcome()).append('\n');
@@ -274,8 +296,29 @@ public final class VoiceControl {
         if ("phone_job".equals(tool) && REACHES.matcher(act.optString("request") + " " + act.optString("app")).find()) return true;
         return playing && (CONTACT.contains(tool) || "phone_job".equals(tool) || "macro".equals(tool));
     }
+    /**
+     * With the words heard: also the end of road guidance on words that do not say what ends ("이제 끝내자", "꺼 줘": the rules
+     * and Gemini 디시전's choice both read a bare 종료 during a drive as navigate_end, and a lyric or a passenger says the same),
+     * and closing the app in front on such words, or with no app named while something plays. The phone's own reading asks
+     * for the same words (VoiceWords.local); "내비게이션 종료해 줘" and "유튜브 닫아 줘" say what, and are done.
+     */
+    public static boolean confirmFirst(JSONObject act, boolean playing, String words) {
+        if (confirmFirst(act, playing)) return true;
+        String tool = act == null ? "" : act.optString("tool");
+        if ("navigate_end".equals(tool)) return !VoiceWords.namesGuidance(words);
+        if ("close_app".equals(tool)) return VoiceWords.bareOff(words) || playing && act.optString("app").isBlank();
+        // A key or the screen's direction a model picked for a name with no order in it ("홈으로!" on the radio, a video's "세로
+        // 화면": the free model pressed home and turned the screen for these): the phone's own reading leaves them, so asked.
+        if ("phone_key".equals(tool) || "rotation".equals(tool)) return !VoiceWords.ordered(words);
+        return false;
+    }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
-    public static String confirmQuestion(JSONObject act) {
+    public static String confirmQuestion(JSONObject act) { return confirmQuestion(act, false); }
+    /**
+     * playing: something plays now. Then a lone "응" is not taken (VoiceWords.loneYes: the recognizers write "네." and "예~" on
+     * music by themselves), and the question says the yes that is: ‘응 해 줘’.
+     */
+    public static String confirmQuestion(JSONObject act, boolean playing) {
         String who = act.optString("who").strip(), app = act.optString("app").strip();
         String what = switch (act.optString("tool")) {
             case "call" -> (who.isEmpty() ? "" : who + "에게 ") + "전화 걸까요?";
@@ -284,9 +327,14 @@ public final class VoiceControl {
             case "phone_job" -> (app.isEmpty() ? "" : app + "에서 ") + "‘" + cut(act.optString("request").strip(), 22) + "’ 할까요?";
             case "tap" -> "‘" + cut(act.optString("label").strip(), 22) + "’ 누를까요?";
             case "macro" -> "매크로" + (act.optString("name").isBlank() ? "" : " ‘" + cut(act.optString("name").strip(), 14) + "’") + " 할까요?";
+            case "navigate" -> { String to = cut(act.optString("destination").strip(), 14); yield (to.isEmpty() ? "길" : to + ro(to)) + " 안내할까요?"; }
+            case "navigate_end" -> "길안내를 끌까요?";
+            case "close_app" -> (app.isEmpty() ? "지금 앱을" : "‘" + cut(app, 14) + "’") + " 닫을까요?";
+            case "phone_key" -> switch (act.optString("key")) { case "back" -> "뒤로 갈까요?"; case "recents" -> "최근 앱을 열까요?"; case "notifications" -> "알림창을 내릴까요?"; default -> "홈 화면으로 갈까요?"; };
+            case "rotation" -> switch (act.optString("mode")) { case "landscape" -> "화면을 가로로 돌릴까요?"; case "portrait" -> "화면을 세로로 돌릴까요?"; default -> "자동 회전을 켤까요?"; };
             default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";
         };
-        return what + " ‘응’ 하면 할게요";
+        return what + (playing ? " ‘응 해 줘’ 하면 할게요" : " ‘응’ 하면 할게요");
     }
     private static String cut(String s, int most) { return s.length() <= most ? s : s.substring(0, most).strip() + "…"; }
 

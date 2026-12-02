@@ -88,6 +88,29 @@ public final class NoticeListener extends NotificationListenerService {
     private static final java.util.Map<String, dev.jun.gyeot.core.Driving.Notice> NAVIGATING = new java.util.concurrent.ConcurrentHashMap<>();
     /** Told (on the listener's thread) when a navigation notice came or went, while a voice assistant call runs. */
     static volatile Runnable navigationChanged;
+    /** Whether 알림 접근 is connected (the navigation notices are known). */
+    static boolean connected() { return live != null; }
+    /**
+     * That app's ongoing notice's own action whose title matches (a navigation app's 안내 종료 · 종료), sent as a tap on it would;
+     * the title, or null when there is none or it could not be sent. Only the actions' titles of that app's ongoing notices are
+     * looked at. Off the main thread.
+     */
+    static String pressAction(String pkg, java.util.regex.Pattern title) {
+        NoticeListener l = live; if (l == null || pkg == null) return null;
+        try {
+            StatusBarNotification[] all = l.getActiveNotifications();
+            for (StatusBarNotification n : all == null ? new StatusBarNotification[0] : all) {
+                Notification note = n.getNotification();
+                if (!pkg.equals(n.getPackageName()) || !n.isOngoing() || note == null || note.actions == null) continue;
+                for (Notification.Action a : note.actions) {
+                    String t = a == null || a.title == null ? "" : a.title.toString().strip();
+                    if (a == null || a.actionIntent == null || t.isEmpty() || !title.matcher(t).find()) continue;
+                    try { a.actionIntent.send(); return t; } catch (android.app.PendingIntent.CanceledException gone) { /* the next one */ }
+                }
+            }
+        } catch (RuntimeException unavailable) { /* none */ }
+        return null;
+    }
     /** The navigation notices showing now (core/Driving.navigates); empty without 알림 접근. No binder call: kept as they come. */
     static List<dev.jun.gyeot.core.Driving.Notice> navigation() { return new java.util.ArrayList<>(NAVIGATING.values()); }
     /** A notification as core/Driving reads it, or null. */

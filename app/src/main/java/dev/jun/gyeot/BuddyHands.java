@@ -342,8 +342,9 @@ final class BuddyHands {
             if (!PhoneService.connected()) throw new Refused("앱 화면을 대신 조작하려면 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 줘. 켜고 다시 말해 주면 바로 할게.", "accessibility");
             if (!store.phoneControl()) throw new Refused("‘음성 비서의 폰 조작 허용’이 꺼져 있어. 켜 주면 바로 할게.", "settings:phone");
             boolean gpt = store.openai.connected() && !store.openai.model().isBlank();
-            boolean decisions = store.phoneDecisions() || !gpt && store.secrets.hasKey();
-            if (!decisions && !gpt) throw new Refused("화면을 보고 조작할 AI가 아직 없어. ChatGPT를 연결하거나 Gemini 키를 넣어 줘.", "settings:chatgpt");
+            // Gemini 디시전 only when 준 turned it on (its key is paid): never picked because GPT is not connected.
+            boolean decisions = store.phoneDecisions();
+            if (!decisions && !gpt) throw new Refused("화면을 보고 조작할 AI가 아직 없어. ChatGPT를 연결하거나, 설정에서 ‘Gemini 디시전으로 빠르게 조작’을 켜 줘.", "settings:chatgpt");
             boolean[] armedHere = {false};
             try { onMain(() -> { if (!PhoneService.gate.armed()) { PhoneService.arm(); armedHere[0] = true; } return null; }); }
             catch (Exception off) { throw new Refused("폰 조작을 켜지 못했어. " + message(off, ""), "settings:phone"); }
@@ -358,11 +359,16 @@ final class BuddyHands {
             if (CONTINUED.contains(job.id)) PhoneService.ASK_SENDS.add(control.ticket);
             String task = heard + (request.equals(heard) ? "" : "\n(정리: " + request + ")")
                 + "\n결제·송금·주문 확정 버튼은 누르지 말고 그 직전에 멈춰서, 어디서 멈췄는지 한국어로 알려 주세요. 삭제는 사용자가 지우라고 한 항목만 하고, 전체 삭제·계정 탈퇴·초기화는 하지 마세요.";
-            Thread t = new Thread(() -> runPhone(c, store, job, control, abort, dev.jun.gyeot.core.PhoneAgent.clip(task), heard, app, decisions, armedHere[0]), "gyeot-buddy-phone");
+            // Decision's goal is the owner's words (and the tidied request) only: the boundary sentence is for a model that reads
+            // instructions, and as part of the goal it read as something to look for on the screen. PhoneService's gate enforces it.
+            String plain = heard + (request.equals(heard) ? "" : "\n(정리: " + request + ")");
+            Thread t = new Thread(() -> runPhone(c, store, job, control, abort, dev.jun.gyeot.core.PhoneAgent.clip(task), heard, app, decisions, armedHere[0], dev.jun.gyeot.core.PhoneAgent.clip(plain)), "gyeot-buddy-phone");
             t.setDaemon(true); t.start();
         }
+        /** Gemini Decisions for a phone job (tests put their own: never Gemini there). */
+        static java.util.function.BiFunction<String, AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> decisionClient = GeminiDecisions::client;
         private static void runPhone(Context c, AppStore store, BuddyJobs.Job job, dev.jun.gyeot.core.PhoneGate.Task control, AtomicReference<Runnable> abort,
-                                     String task, String goal, String app, boolean decisions, boolean armedHere) {
+                                     String task, String goal, String app, boolean decisions, boolean armedHere, String decisionGoal) {
             String who = decisions ? "디시전" : "GPT";
             store.phoneLog("● 퍼레 폰 작업 · " + who + (app.isEmpty() ? "" : " · " + app));
             java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger(), refused = new java.util.concurrent.atomic.AtomicInteger(), forbidden = new java.util.concurrent.atomic.AtomicInteger();
@@ -371,9 +377,21 @@ final class BuddyHands {
             String[] lastRefusal = {""};
             // 매크로로 저장: each step done, with the reading it named its element in, so a job that went right can be one (Macros.learned).
             java.util.List<JSONObject[]> done = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+            // Decision while it is sure; from a move it is not (unsure, stuck, done it cannot show), the GPT phone controller
+            // goes on in the same run when 준's ChatGPT subscription is connected (never an API key), as on a voice call
+            // (DecisionPhone.Takeover). With none, the hand-back ends the job as not done, with why.
+            dev.jun.gyeot.core.DecisionPhone.Model decision = decisions
+                ? new dev.jun.gyeot.core.DecisionPhone.Model(decisionClient.apply(decisions ? secret(store) : "", abort), decisionGoal, "", line -> store.phoneLog("  · " + line)) : null;
+            java.util.function.Supplier<dev.jun.gyeot.core.PhoneAgent.Model> next = () -> {
+                try {
+                    if (!store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;
+                    return OpenAiClient.phoneModel(store.openai, store.openai.model(), dev.jun.gyeot.core.GeminiProtocol.clock(java.time.ZonedDateTime.now()),
+                        store.openai.effectiveReasoningEffort(store.openai.model()), () -> {}, abort, control::check, false, store::phoneLog);
+                } catch (Exception unavailable) { return null; }
+            };
+            dev.jun.gyeot.core.DecisionPhone.Takeover takeover = decisions ? new dev.jun.gyeot.core.DecisionPhone.Takeover(decision, next, line -> store.phoneLog("  · " + line), control::check) : null;
             try (AutoCloseable watch = PhoneService.gate.watch(control.ticket, () -> control.cancel("폰 조작이 중지됐어요."));
-                 dev.jun.gyeot.core.PhoneAgent.Model controller = decisions
-                     ? new dev.jun.gyeot.core.DecisionPhone.Model(GeminiDecisions.client(store.secrets.get(), abort), task, "", line -> store.phoneLog("  · " + line))
+                 dev.jun.gyeot.core.PhoneAgent.Model controller = decisions ? takeover
                      : OpenAiClient.phoneModel(store.openai, store.openai.model(), dev.jun.gyeot.core.GeminiProtocol.clock(java.time.ZonedDateTime.now()),
                          store.openai.effectiveReasoningEffort(store.openai.model()), () -> {}, abort, control::check, false, store::phoneLog)) {
                 // The app named opens first, as the voice assistant's step picker does; then the model goes on from its screen.
@@ -423,6 +441,14 @@ final class BuddyHands {
                         AutomationGate.phoneCompletion(g, text, observed, actions);
                     });
                 if (forbidden.get() > 0 && AutomationGate.requestsForbiddenStep(goal)) throw new IllegalStateException(lastRefusal[0].isBlank() ? AutomationGate.FORBIDDEN_MESSAGE : lastRefusal[0]);
+                // Decision stopped and nobody took over: not done, and said so (never "✓ 끝" on a hand-back).
+                String stoppedAt = dev.jun.gyeot.core.DecisionPhone.unfinished(answer, decision, takeover != null && takeover.taken());
+                if (stoppedAt != null) {
+                    dev.jun.gyeot.core.DecisionPhone.HandBack back = decision.handedBack();
+                    store.phoneLog("↩ 퍼레 폰 작업 · 디시전 멈춤 · " + (back == null || back.option().isEmpty() ? "?" : back.option()) + " " + (back == null ? 0 : Math.round(back.confidence() * 100)) + "% · " + steps.get() + "단계");
+                    BuddyJobs.end(job, BuddyJobs.State.FAILED, stoppedAt + (store.openai.connected() && store.openai.usesPlan() ? "" : " · ChatGPT 구독을 연결하면 GPT가 이어서 해요"), System.currentTimeMillis());
+                    return;
+                }
                 if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? dev.jun.gyeot.core.PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
                 // Once, after a job that went right: the same steps can be a macro, done next time with no AI call.
                 java.util.List<dev.jun.gyeot.core.Macros.Step> learned = refused.get() == 0 && !dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(answer) ? dev.jun.gyeot.core.Macros.learned(done) : null;
@@ -439,6 +465,7 @@ final class BuddyHands {
                 if (armedHere && !store.voiceActive) MAIN.post(PhoneService::stop);
             }
         }
+        private static String secret(AppStore store) { try { return store.secrets.get(); } catch (Exception unreadable) { return ""; } }
         /** A phone step in words, for the line and "어떻게 돼 가?": "‘장바구니’ 누름", "배민 열기", "글 입력". */
         static String stepWords(JSONObject args, JSONObject screen, boolean ok) {
             String action = args.optString("action"), label = "";
