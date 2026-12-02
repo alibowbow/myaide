@@ -204,6 +204,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- 음성조작 모드's model from the edge handle's long press: a see-through window holding only the model menu. -->
+        <activity android:name=".VoiceControlModelActivity" android:exported="false" android:theme="@style/QuickTheme"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />
         <!-- 공유로 받기: text or an address another app shares. It shows one sheet over that app and sends nothing by itself. -->
         <activity android:name=".ShareActivity" android:exported="true" android:label="@string/app_name" android:theme="@style/QuickTheme"
             android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true">

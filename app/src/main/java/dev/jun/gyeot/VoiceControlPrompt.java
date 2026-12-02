@@ -14,14 +14,26 @@ final class VoiceControlPrompt {
     private VoiceControlPrompt() {}
     private static volatile String rules;
 
-    /** The rules, made once. */
+    /**
+     * The rules, made once: the tools in short lines (toolLines(true)). Every utterance sends them, and Groq's free minute (8,000
+     * tokens on GPT OSS) held barely one: the full lines were 4,029 of the rules' 5,515 characters, and a second command within
+     * the minute was refused on the phone (준: "반응속도가 느리고").
+     */
     static String rules() {
         String r = rules;
-        if (r == null) rules = r = VoiceControl.rules(toolLines());
+        if (r == null) rules = r = VoiceControl.rules(toolLines(true));
         return r;
     }
-    /** This mode's tools (VoiceControl.TOOLS) as lines, in BuddyTools' order. */
-    static String toolLines() {
+    /** The rules with the tools' full lines, as before (for the checks' comparison). */
+    static String fullRules() { return VoiceControl.rules(toolLines(false)); }
+    static String toolLines() { return toolLines(false); }
+    /** A tool's description this long at most in the short lines, a value's this long (choices are always all there). */
+    static final int SAID = 56, VALUE = 26;
+    /**
+     * This mode's tools (VoiceControl.TOOLS) as lines, in BuddyTools' order; short: each description to its first sentence
+     * (SAID at most) and each value's to VALUE, the choices whole.
+     */
+    static String toolLines(boolean shortLines) {
         StringBuilder out = new StringBuilder();
         JSONArray all = BuddyTools.TOOLS;
         for (int i = 0; i < all.length(); i++) {
@@ -41,10 +53,18 @@ final class VoiceControlPrompt {
                     StringBuilder c = new StringBuilder(); for (int j = 0; j < choices.length(); j++) { if (j > 0) c.append('|'); c.append(choices.optString(j)); }
                     args.append(c).append(' ');
                 } else if (!"string".equals(p.optString("type"))) args.append(p.optString("type")).append(' ');
-                args.append(p.optString("description"));
+                args.append(shortLines ? shorten(p.optString("description"), VALUE) : p.optString("description"));
             }
-            out.append("- ").append(name).append('(').append(args).append("): ").append(f.optString("description")).append('\n');
+            out.append("- ").append(name).append('(').append(args).append("): ").append(shortLines ? shorten(f.optString("description"), SAID) : f.optString("description")).append('\n');
         }
         return out.append("(* 표시는 꼭 넣는 값)").toString();
+    }
+    /** The first sentence of a description, at most most characters (cut at a word, "…" when cut). */
+    static String shorten(String text, int most) {
+        String t = text == null ? "" : text.strip();
+        int end = t.indexOf(". "); if (end > 0) t = t.substring(0, end + 1);
+        if (t.length() <= most) return t;
+        String cut = t.substring(0, most); int space = cut.lastIndexOf(' ');
+        return (space > most / 2 ? cut.substring(0, space) : cut).strip() + "…";
     }
 }

@@ -225,7 +225,16 @@ final class EdgeButton implements AutoCloseable {
     }
     private void longPress() {
         pressed = true; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        // While 음성조작 모드 runs, a long press is its model (준: "음성조작 버튼에 모델변경 할 수 있는 ui가 없어"); a pull still ends it.
+        if (store.voiceControlActive) { hideMenu(); chooseModel(); return; }
         if (menu == null) showMenu(); else hideMenu();
+    }
+    /** 음성조작 모드's model menu beside the handle (VoiceControlModelActivity, over the app in front). */
+    private void chooseModel() {
+        try {
+            context.startActivity(new Intent(context, VoiceControlModelActivity.class).putExtra(VoiceControlModelActivity.RIGHT, right())
+                .putExtra(VoiceControlModelActivity.Y, params.y).putExtra(VoiceControlModelActivity.HEIGHT, height).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) { store.error("모델 고르기를 열지 못했어요: " + e.getClass().getSimpleName()); }
     }
 
     // ── Menu ──────────────────────────────────────────────────────────────

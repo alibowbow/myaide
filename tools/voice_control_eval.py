@@ -168,7 +168,12 @@ def main():
 
     right, misses, noise_acts, errors, held = 0, [], [], 0, []
     for (words, want, _), case, answer, d in zip(cases, rendered['cases'], answers, decided):
-        if case['local'] and case['local'] not in ('navigation', 'invented'):
+        if case['local'].startswith('fast:'):
+            # The phone's fast path (core/VoiceFast): a clear short command done with no model; noise never takes it.
+            got = case['local'][5:]
+            if want == 'ignore':
+                noise_acts.append(words)
+        elif case['local'] and case['local'] not in ('navigation', 'invented'):
             got = 'local:' + case['local']
         elif answer and answer.startswith('ERROR'):
             errors += 1

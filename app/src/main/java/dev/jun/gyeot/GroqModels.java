@@ -67,12 +67,7 @@ final class GroqModels {
      * About how many tokens text takes, on the high side: a Hangul syllable (or any other non-Latin letter) one, anything else
      * a third (English runs about four characters a token). Groq counts the minute's tokens before it answers.
      */
-    static int tokens(String text) {
-        if (text == null || text.isEmpty()) return 0;
-        long wide = 0;
-        for (int i = 0; i < text.length(); i++) if (text.charAt(i) >= 0x0300) wide++;
-        return (int) Math.min(Integer.MAX_VALUE, wide + (text.length() - wide + 2) / 3);
-    }
+    static int tokens(String text) { return dev.jun.gyeot.core.GroqLimits.tokens(text); }
     /** The model's free tier tokens a minute (core/GeminiQuota.free: GPT OSS 8,000, Llama 12,000), 0 when not known. */
     static int perMinute(String model) { dev.jun.gyeot.core.GeminiQuota.Free free = dev.jun.gyeot.core.GeminiQuota.free(model); return free == null ? 0 : free.tokensPerMinute(); }
     /**
@@ -123,12 +118,26 @@ final class GroqModels {
             throw new dev.jun.gyeot.core.ModelLimit(429, String.format(Locale.ROOT, "%s: 이 작업의 지시와 기록만으로 분당 %,d토큰을 넘어요.", TOO_BIG, minute), dev.jun.gyeot.core.Limits.NONE);
         return answer(m, effort, instructions, sent, cancel);
     }
+    /**
+     * A short answer (음성조작 모드's one JSON line): at most most tokens are asked for (max_completion_tokens, GPT OSS's reasoning
+     * included) and only those are kept for it in the minute's count, where a chat keeps ANSWER (2,000): with the rules and the
+     * moment that was about 5,700 of GPT OSS's 8,000 a minute, so a second command within the minute was refused on the phone.
+     */
+    String askBrief(String model, String effort, String instructions, String input, int most, AtomicReference<Runnable> cancel) throws Exception {
+        String m = model == null || model.isBlank() ? DEFAULT : model;
+        return answer(m, effort, instructions, fit(m, instructions, input), most, cancel);
+    }
+    /** What one short answer keeps of the minute: the rules, the input and most for the answer. */
+    static int briefTokens(String instructions, String input, int most) { return tokens(instructions) + tokens(input) + most; }
     private String answer(String m, String effort, String instructions, String sent, AtomicReference<Runnable> cancel) throws Exception {
-        int tokens = tokens(instructions) + tokens(sent) + ANSWER;
+        return answer(m, effort, instructions, sent, 0, cancel);
+    }
+    private String answer(String m, String effort, String instructions, String sent, int most, AtomicReference<Runnable> cancel) throws Exception {
+        int tokens = tokens(instructions) + tokens(sent) + (most > 0 ? most : ANSWER);
         if (!GroqWork.ready(m, tokens))
             throw new dev.jun.gyeot.core.ModelLimit(429, "Groq 사용 한도(분당 토큰)에 걸렸어요. 1분쯤 뒤에 다시 보내거나 다른 AI를 골라 주세요.", dev.jun.gyeot.core.Limits.NONE);
         String level = profile(m).resolve(effort == null ? "" : effort);
         JSONArray turns = new JSONArray().put(new JSONObject().put("role", "user").put("content", sent));
-        return GroqWork.converse(m, instructions == null ? "" : instructions, turns, level.isEmpty() ? null : level, 0.5, 120_000, cancel);
+        return GroqWork.converse(m, instructions == null ? "" : instructions, turns, level.isEmpty() ? null : level, most > 0 ? 0.2 : 0.5, most, most > 0 ? 20_000 : 120_000, cancel);
     }
 }

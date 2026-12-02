@@ -67,6 +67,10 @@ final class ModelPopover {
         card.setClipToOutline(true);
     }
 
+    private Runnable dismissed;
+    /** Runs once the card is closed (a see-through window that holds only this menu closes with it). */
+    ModelPopover onDismiss(Runnable then) { dismissed = then; return this; }
+    PopupWindow window() { return window; }
     /** Changes go through confirm (it runs them, at once or after asking). */
     ModelPopover guarded(Consumer<Runnable> confirm) { this.confirm = confirm == null ? Runnable::run : confirm; return this; }
     void show(View anchor) {
@@ -77,7 +81,7 @@ final class ModelPopover {
         window.setBackgroundDrawable(new ColorDrawable(0)); window.setOutsideTouchable(true); window.setElevation(ui.dp(14));
         window.setAnimationStyle(android.R.style.Animation_Dialog);
         // Screen coordinates whatever window the chip is in (a sheet over the screen included).
-        window.setIsLaidOutInScreen(true); window.setOnDismissListener(this::closeSide);
+        window.setIsLaidOutInScreen(true); window.setOnDismissListener(() -> { closeSide(); if (dismissed != null) dismissed.run(); });
         place(anchor, width);
     }
     void dismiss() { closeSide(); if (window != null && window.isShowing()) window.dismiss(); }
