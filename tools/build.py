@@ -644,6 +644,13 @@ if __name__ == '__main__':
     event_edit.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', event_edit, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/EventEditRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (event_edit, jars[-1]))), 'dev.jun.gyeot.core.EventEditRegression'])
+    # 홈 에이전트 결과 시트 (core/PlainCopy, AgentItems; 준: "출처랑 마크다운 자동 제거해서 텍스트로 복사하는 버튼", "가독성 좀 좋게"):
+    # an answer copied as plain text (no Markdown, citations, addresses or list of sources, a blank line between items), each
+    # item's short KST time and source taken to a quiet line above its words, citations at its end, and a result's age.
+    agent_sheet = BUILD / 'agent-sheet-checks'
+    agent_sheet.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', agent_sheet, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AgentSheetRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (agent_sheet, jars[-1]))), 'dev.jun.gyeot.core.AgentSheetRegression'])
     # 남는 한도 (core/SpareQuota): what each free model can still take, a talk or chore spread so one model is not used up
     # while others idle (the routing before must fail the same day), spare work's window and budget, the browser's next AI.
     spare = BUILD / 'spare-quota-checks'

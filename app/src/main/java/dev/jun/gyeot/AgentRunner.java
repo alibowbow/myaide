@@ -25,7 +25,7 @@ import org.json.JSONObject;
 import static dev.jun.gyeot.core.Jsons.*;
 
 /**
- * 에이전트 바로가기's runs (core/AgentPresets: the home screen's 에이전트 satellite, "증시 뉴스"). A tap runs its preset on the
+ * 에이전트 바로가기's runs (core/AgentPresets: the home screen's 에이전트 satellite, "증시 뉴스"). Its sheet's 찾기 runs its preset on the
  * app's own thread, never the main one, as one of 퍼레's jobs (BuddyJobs.AGENT): the small line under the search with 중지,
  * which says what the AI does as it goes ("● 증시 뉴스 · 웹 2번 · X 3번 검색 0:42", core/AgentLive) and opens the live sheet
  * (AgentActivity: the answer as it is written), the passing word when it ends ("증시 뉴스 찾았어! 눌러 봐"), "어떻게 돼 가?".
@@ -67,6 +67,14 @@ final class AgentRunner {
         JSONObject all;
         try { all = new JSONObject(prefs(c).getString(RUNS, "{}")); } catch (Exception unreadable) { all = obj(); }
         String own = run.optString("id");
+        // A failed run keeps the result before it to read and copy ("last"; review: a failed 다시 찾기 wiped the news one could
+        // read a minute before). A stopped run keeps the result as it was; a cut one is a copy that carries its own.
+        JSONObject before = all.optJSONObject(own);
+        if (!run.optBoolean("ok") && !run.has("last") && before != null) {
+            JSONObject last = before.optBoolean("ok") ? before : before.optJSONObject("last");
+            if (last != null && !last.optString("text").isBlank())
+                put(run, "last", obj("text", last.optString("text"), "at", last.optLong("at"), "started", last.optLong("started", last.optLong("at")), "by", last.optString("by")));
+        }
         put(all, own, run);
         // Only the presets there are: a removed one's result goes with it, but never the one kept now (a preset removed while
         // it ran: its job, word and notification open this result, which shows under its kept name).
