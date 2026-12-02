@@ -221,6 +221,134 @@ public class UpdateSafeTests {
         assertTrue("and nothing to tell", shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications().isEmpty());
     }
 
+    // ── the review ──
+
+    private static int installers(Activity a) {
+        int n = 0; org.robolectric.shadows.ShadowActivity.IntentForResult started;
+        while ((started = shadowOf(a).getNextStartedActivityForResult()) != null) if (Intent.ACTION_INSTALL_PACKAGE.equals(started.intent.getAction())) n++;
+        return n;
+    }
+    /** The last job ended a moment ago and no read of it has run yet when 준 taps the update shortcut: one installer, not two. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void theInstallerOpensOnceWhenTheHoldEndsAtTheTap() throws Exception {
+        Activity a = updatePage();
+        running("자율 연구");
+        UpdateWait.ready(store, apk); idle();
+        assertTrue(UpdateWait.holding());
+        RunningWork.EXTRA.clear(); // ended, not yet read (the next tick or change would)
+        UpdateWait.ready(store, apk); idle();
+        assertEquals("one installer", 1, installers(a));
+        assertFalse(UpdateWait.holding());
+    }
+    /** '지금 설치' at the moment the last job ended: one installer. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void installNowWhenTheWorkJustEndedOpensOnce() throws Exception {
+        Activity a = updatePage();
+        running("자율 연구");
+        UpdateWait.ready(store, apk); idle();
+        RunningWork.EXTRA.clear();
+        int dialogs = ShadowDialog.getShownDialogs().size();
+        UpdateWait.askNow(a, store); idle();
+        assertEquals("one installer", 1, installers(a));
+        assertEquals("nothing to ask: the work ended", dialogs, ShadowDialog.getShownDialogs().size());
+    }
+    /**
+     * The hold ends while the app is away: one notice says the work ended. 준 then starts other work and comes back: the
+     * update waits again instead of opening over it.
+     */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void anUpdateLetGoWhileAwayWaitsForWorkStartedSince() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        org.robolectric.android.controller.ActivityController<MainActivity> page = Robolectric.buildActivity(MainActivity.class,
+            new Intent(app, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "update")).setup();
+        idle();
+        running("자율 연구");
+        UpdateWait.ready(store, apk); idle();
+        page.pause().stop(); idle();
+        RunningWork.EXTRA.clear(); RunningWork.poke(); idle();
+        assertFalse(UpdateWait.holding());
+        assertTrue(UpdateWait.letGo());
+        NotificationManager nm = app.getSystemService(NotificationManager.class);
+        Notification ready = with(shadowOf(nm).getAllNotifications(), "업데이트를 설치할 수 있어요");
+        assertNotNull("one notice while away", ready);
+        assertTrue(ready.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("하던 작업이 끝났어요"));
+        // 준 starts a recording, then comes back to the app.
+        InFlight.Job rec = new InFlight.Job("recording", InFlight.Kind.RECORDING, "", "", false, System.currentTimeMillis(), "");
+        RunningWork.EXTRA.put(rec.id(), rec); RunningWork.poke(); idle();
+        page.start().resume(); idle();
+        assertNull("not opened over the recording started since", installer(page.get()));
+        assertTrue("held again", UpdateWait.holding());
+        assertTrue(says(page.get().getWindow().getDecorView(), "‘녹음’이 끝나면 업데이트할게요"));
+        RunningWork.EXTRA.clear(); RunningWork.poke(); idle();
+        assertNotNull("the recording ended: now it opens", installer(page.get()));
+    }
+    /** Nothing ran and the app went away during the download: as before, a notice line only, no notification, nothing to the front. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void neverHeldWhileAwayPostsNothing() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        org.robolectric.android.controller.ActivityController<MainActivity> page = Robolectric.buildActivity(MainActivity.class,
+            new Intent(app, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "update")).setup();
+        idle();
+        page.pause().stop(); idle();
+        while (shadowOf(app).getNextStartedActivity() != null) { /* what the page itself opened */ }
+        UpdateWait.ready(store, apk); idle();
+        assertNull("no 'work ended' notification", with(shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications(), "업데이트를 설치할 수 있어요"));
+        assertNull("nothing pulled to the front", shadowOf(app).getNextStartedActivity());
+        assertFalse(UpdateWait.letGo());
+        assertTrue(store.updater.notice, store.updater.notice.contains("설치 화면 열기"));
+    }
+    /** A crash (the same version): 자율 연구 is not started again by itself (a run that brought the app down would loop); it is told, paused. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aCrashToldTheResearchNotRestartedIt() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        LabBook book = LabRunner.get(app).book();
+        LabBook.Project p = book.create("반도체 수요", "내년 반도체 수요는?", "");
+        book.autopilot(p.id(), "running");
+        long version = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).getLongVersionCode();
+        RunningWork.newProcess();
+        Files.writeString(new File(app.getFilesDir(), RunningWork.MARKS).toPath(),
+            InFlight.marks(List.of(new InFlight.Job("lab:" + p.id() + ":자율 연구", InFlight.Kind.LAB, "자율 연구", "문헌 조사 중", true, 5, p.id())), version, 5), StandardCharsets.UTF_8);
+        new RunningWork.Updated().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+        RunningWork.settle(); idle();
+        assertEquals("not started again after a crash", 0, resumedNotes(book, p.id()));
+        assertEquals("it waits as paused: 이어서 연구 keeps its budget", "paused", book.autopilot(p.id()));
+        Notification told = with(shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications(), "연구실 연구가 앱이 닫혀서 멈췄어요");
+        assertNotNull("told", told);
+        assertTrue(told.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("이어서 연구"));
+    }
+    /** The next update cuts the same kind again (a new run): told and resumed again, once. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void theNextUpdatesCutOfTheSameKindIsHandledToo() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        LabBook book = LabRunner.get(app).book();
+        LabBook.Project p = book.create("두 번 끊긴 연구", "질문", "");
+        NotificationManager nm = app.getSystemService(NotificationManager.class);
+        for (int round = 1; round <= 2; round++) {
+            book.autopilot(p.id(), "running");
+            long started = round * 1000L;
+            RunningWork.newProcess();
+            Files.writeString(new File(app.getFilesDir(), RunningWork.MARKS).toPath(), InFlight.marks(List.of(
+                new InFlight.Job("lab:" + p.id() + ":자율 연구", InFlight.Kind.LAB, "자율 연구", "", true, started, p.id()),
+                new InFlight.Job("recording", InFlight.Kind.RECORDING, "", "", false, started, "")), round, started), StandardCharsets.UTF_8);
+            nm.cancelAll();
+            new RunningWork.Updated().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+            RunningWork.settle(); idle();
+            assertEquals("round " + round + ": resumed once more", round, resumedNotes(book, p.id()));
+            assertNotNull("round " + round + ": the recording is told", with(shadowOf(nm).getAllNotifications(), "녹음이 업데이트로 멈췄어요"));
+            LabRunner runner = LabRunner.get(app); runner.stop(p.id());
+            for (int i = 0; i < 200 && runner.busy(p.id()); i++) { Thread.sleep(50); idle(); }
+            assertFalse("the resumed run ended before the next round", runner.busy(p.id()));
+        }
+    }
+    /** A tap on a cut notice opens where the job is started again. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aCutNoticeOpensWhereTheJobLives() {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        Intent control = RunningWork.open(app, new InFlight.Job("voice-control", InFlight.Kind.VOICE_CONTROL, "", "", false, 1, ""));
+        assertEquals("control", control.getStringExtra(MainActivity.SETTINGS_PAGE));
+        assertEquals("backup", RunningWork.open(app, new InFlight.Job("backup", InFlight.Kind.BACKUP, "", "", false, 1, "")).getStringExtra(MainActivity.SETTINGS_PAGE));
+        assertEquals("antigravity", RunningWork.open(app, new InFlight.Job("linux", InFlight.Kind.LINUX, "", "", false, 1, "")).getStringExtra(MainActivity.SETTINGS_PAGE));
+        Intent board = RunningWork.open(app, new InFlight.Job("board", InFlight.Kind.BOARD, "", "", false, 1, "b7"));
+        assertEquals(BoardActivity.class.getName(), board.getComponent().getClassName()); assertEquals("b7", board.getStringExtra(BoardActivity.OPEN));
+        Intent project = RunningWork.open(app, new InFlight.Job("project", InFlight.Kind.PROJECT, "", "", false, 1, "pj"));
+        assertEquals(ProjectActivity.class.getName(), project.getComponent().getClassName()); assertEquals("pj", project.getStringExtra(ProjectActivity.ID));
+        assertEquals(ScreenRecordActivity.class.getName(), RunningWork.open(app, new InFlight.Job("screen", InFlight.Kind.SCREEN, "", "", false, 1, "")).getComponent().getClassName());
+        assertEquals(4, RunningWork.open(app, new InFlight.Job("video:v", InFlight.Kind.VIDEO, "", "", false, 1, "v")).getIntExtra("tab", -1));
+    }
+
     private static int readMarksCount(GyeotApp app) throws Exception {
         File f = new File(app.getFilesDir(), RunningWork.MARKS);
         return f.isFile() ? InFlight.read(Files.readString(f.toPath())).jobs().size() : 0;

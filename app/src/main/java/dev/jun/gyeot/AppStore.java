@@ -969,6 +969,12 @@ final class AppStore {
         attachmentFile(id).delete();
     }
     synchronized JSONArray gallery() { try { return new JSONArray(gallery.toString()); } catch (Exception e) { return new JSONArray(); } }
+    /** The video jobs going on (id, state), read in place: no copy of the whole history (RunningWork reads it often). */
+    synchronized java.util.List<String[]> activeVideos() {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        for (int i = 0; i < videos.length(); i++) { JSONObject v = videos.optJSONObject(i); if (v != null && dev.jun.gyeot.core.VideoJobs.active(v)) out.add(new String[]{v.optString("id"), v.optString("state")}); }
+        return out;
+    }
     synchronized JSONArray videos() { try { return new JSONArray(videos.toString()); } catch (Exception e) { return new JSONArray(); } }
     synchronized <T> T changeVideos(java.util.function.Function<JSONArray, T> change) throws Exception {
         if (videosUnreadable) throw new IllegalStateException("영상 기록을 읽지 못해 바꾸지 않았어요. 원본 기록은 보존했어요.");

@@ -35,8 +35,9 @@ import org.json.JSONObject;
  * state (a 작업창 room, 연구실's job, 퍼레's jobs, the home agent, a main-chat reply, a recording, a voice mode …) into one
  * list (core/InFlight.Registry) whenever the app changes and every few seconds while anything runs. The updater waits while
  * the list is not empty (UpdateWait). A copy of the list is written off the main thread (MARKS), so the next process (after
- * the update's ACTION_MY_PACKAGE_REPLACED, Updated, or simply the next start after a crash) knows what was cut: 연구실's
- * 자율 연구, the home agent's search and a 작업창 room go on by themselves, once (their own saved state says where); 퍼레's
+ * the update's ACTION_MY_PACKAGE_REPLACED, Updated, or simply the next start after a crash) knows what was cut: after an
+ * update, 연구실's 자율 연구, the home agent's search and a 작업창 room go on by themselves, once per run (their own saved
+ * state says where; after a crash only the room's read-only recovery does, the others are told); 퍼레's
  * phone and browser jobs and everything else are told in one notice each, with where they were cut and, for 퍼레's jobs, a
  * '다시 하기' that asks for them again (Again). Nothing that sends, posts or calls is repeated by itself.
  */
@@ -47,7 +48,8 @@ final class RunningWork {
     /** The marks of what runs (InFlight.marks) and the ids already resumed or told (at most DONE_KEEP). */
     static final String MARKS = "running-work.json", DONE = "running-work-done.json";
     private static final int DONE_KEEP = 64;
-    private static final long STEP_WRITE_MS = 10_000, TICK_MS = 2_000;
+    /** While an update waits the list is read every 2 s (the installer opens soon after the last job ends), else every 10 s. */
+    private static final long STEP_WRITE_MS = 10_000, TICK_MS = 2_000, IDLE_TICK_MS = 10_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** One thread for the marks: the last process's are claimed before this one writes its own. */
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-running-work"); t.setDaemon(true); return t; });
@@ -74,6 +76,8 @@ final class RunningWork {
     }
     /** Something may have started or ended: the list is read again soon, on the main thread. */
     static void poke() { MAIN.removeCallbacks(SYNC); MAIN.post(SYNC); }
+    /** An update starts waiting: from now on the list is read every TICK_MS (it was every IDLE_TICK_MS). Main thread. */
+    static void hurry() { MAIN.removeCallbacks(TICK); ticking = false; poke(); }
 
     /** The kinds running now, by their names (main thread). */
     static List<String> names(AppStore s) { if (store == null) store = s; sync(); return NOW.names(); }
@@ -86,7 +90,7 @@ final class RunningWork {
         InFlight.Change change = NOW.sync(current(s));
         long now = System.currentTimeMillis();
         if (change == InFlight.Change.SET || change == InFlight.Change.STEP && now - wroteAt > STEP_WRITE_MS) { wroteAt = now; write(NOW.list()); }
-        if (NOW.count() > 0 && !ticking) { ticking = true; MAIN.postDelayed(TICK, TICK_MS); }
+        if (NOW.count() > 0 && !ticking) { ticking = true; MAIN.postDelayed(TICK, UpdateWait.holding() ? TICK_MS : IDLE_TICK_MS); }
         UpdateWait.check(s);
     }
 
@@ -111,15 +115,15 @@ final class RunningWork {
             boolean goesOn = "자율 연구".equals(lab[1]) || "가설→결론".equals(lab[1]);
             out.add(job("lab:" + lab[0] + ":" + lab[1], InFlight.Kind.LAB, lab[1], lab[2], goesOn, now, lab[0]));
         }
-        if (ProjectMaker.anyRunning()) out.add(job("project", InFlight.Kind.PROJECT, "", "", false, now, ""));
+        if (ProjectMaker.anyRunning()) out.add(job("project", InFlight.Kind.PROJECT, "", "", false, now, ProjectMaker.anyRunningId()));
         if (LinuxRuntime.busy) out.add(job("linux", InFlight.Kind.LINUX, "", "", false, now, ""));
         if (DriveBackupUi.busy()) out.add(job("backup", InFlight.Kind.BACKUP, "", "", false, now, ""));
-        if (app instanceof GyeotApp g && g.boardJobsIfMade() != null && g.boardJobsIfMade().activeBoard() != null) out.add(job("board", InFlight.Kind.BOARD, "", "", false, now, ""));
-        JSONArray videos = s.videos();
-        for (int i = 0; i < videos.length(); i++) {
-            JSONObject v = videos.optJSONObject(i);
-            if (v != null && dev.jun.gyeot.core.VideoJobs.active(v)) out.add(job("video:" + v.optString("id"), InFlight.Kind.VIDEO, "", v.optString("state"), false, now, v.optString("id")));
-        }
+        String board = app instanceof GyeotApp g && g.boardJobsIfMade() != null ? g.boardJobsIfMade().activeBoard() : null;
+        if (board != null) out.add(job("board", InFlight.Kind.BOARD, "", "", false, now, board));
+        if (SchoolActivity.SETTING_UP.get() > 0) out.add(job("school", InFlight.Kind.SCHOOL, "", "", false, now, ""));
+        BuddyVoice talk = BuddyVoice.current();
+        if (talk != null && talk.on()) out.add(job("buddy-voice", InFlight.Kind.BUDDY_VOICE, "", "", false, now, ""));
+        for (String[] v : activeVideos(s)) out.add(job("video:" + v[0], InFlight.Kind.VIDEO, "", v[1], false, now, v[0]));
         for (String preset : AgentRunner.liveIds()) {
             AgentRunner.Live live = AgentRunner.going(preset);
             out.add(job("agent:" + preset, InFlight.Kind.AGENT, live == null ? "" : "‘" + live.job().who + "’", "", true, now, preset));
@@ -132,6 +136,17 @@ final class RunningWork {
         }
         out.addAll(EXTRA.values());
         return out;
+    }
+    /**
+     * The video jobs going on, read again only when the videos changed (every change bumps galleryVersion): the list is read
+     * every few seconds while anything runs, and the videos' whole history is not copied under the store's lock each time.
+     */
+    private static long videosSeen = -1;
+    private static List<String[]> videosNow = List.of();
+    private static List<String[]> activeVideos(AppStore s) {
+        long version = s.galleryVersion;
+        if (version != videosSeen) { videosNow = s.activeVideos(); videosSeen = version; }
+        return videosNow;
     }
     private static InFlight.Job job(String id, InFlight.Kind kind, String what, String step, boolean resumable, long started, String ref) {
         return new InFlight.Job(id, kind, what, step, resumable, started, ref);
@@ -179,7 +194,7 @@ final class RunningWork {
         InFlight.Plan plan = InFlight.afterCut(marks, version(c), new HashSet<>(done), j -> fate(c, j));
         writeDone(c, InFlight.handled(done, plan, DONE_KEEP));
         DiagnosticsExport.record(c, "update", (plan.updated() ? "업데이트로" : "앱이 닫혀서") + " 끊긴 작업: 이어서 " + plan.resume().size() + "개, 알림 " + plan.report().size() + "개");
-        for (InFlight.Job j : marks.jobs()) if (j.kind() == InFlight.Kind.LAB) tidyLab(c, j, plan.resume().contains(j));
+        for (InFlight.Job j : marks.jobs()) if (j.kind() == InFlight.Kind.LAB && !done.contains(j.key())) tidyLab(c, j, plan.resume().contains(j));
         for (InFlight.Job j : plan.resume()) {
             boolean on = resume(c, j, plan.updated());
             tell(c, j, on, plan.updated());
@@ -218,12 +233,15 @@ final class RunningWork {
             switch (j.kind()) {
                 case LAB: {
                     LabRunner runner = LabRunner.get(c);
+                    if (!runner.autopilot(j.ref(), true)) {
+                        if ("running".equals(runner.book().autopilot(j.ref()))) runner.book().autopilot(j.ref(), "paused");
+                        return false;
+                    }
+                    // Said only once it goes on (a busy or gone project is told as cut instead).
                     runner.book().note(j.ref(), "system", "", (updated ? "업데이트로" : "앱이 닫혀서") + " 멈췄던 " + LabBook.eul(j.what().isBlank() ? "연구" : j.what()) + " 이어서 해요.", "", null);
-                    if (runner.autopilot(j.ref(), true)) return true;
-                    if ("running".equals(runner.book().autopilot(j.ref()))) runner.book().autopilot(j.ref(), "paused");
-                    return false;
+                    return true;
                 }
-                case AGENT: AgentRunner.start(c, j.ref()); return true;
+                case AGENT: AgentRunner.forgetCut(c, j.ref()); AgentRunner.start(c, j.ref()); return true;
                 case WORK: return true; // The room goes on when the app is opened (MainActivity's read-only recovery): the notice opens it.
                 default: return false;
             }
@@ -250,10 +268,17 @@ final class RunningWork {
     }
     /** Where a tap on the notice opens: the place the job lives. */
     static Intent open(Context c, InFlight.Job j) {
-        Intent i = switch (j.kind().place) {
+        String place = j.kind().place;
+        if (place.startsWith("settings:")) return new Intent(c, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, place.substring("settings:".length()))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent i = switch (place) {
             case "work" -> new Intent(c, MainActivity.class).putExtra("tab", 3).putExtra("work", j.kind() == InFlight.Kind.WORK ? j.ref() : "");
             case "records" -> new Intent(c, MainActivity.class).putExtra("tab", 1);
-            case "settings" -> new Intent(c, MainActivity.class).putExtra("tab", 2);
+            case "gallery" -> new Intent(c, MainActivity.class).putExtra("tab", 4);
+            case "board" -> j.ref().isBlank() ? new Intent(c, BoardActivity.class) : new Intent(c, BoardActivity.class).putExtra(BoardActivity.OPEN, j.ref());
+            case "project" -> j.ref().isBlank() ? new Intent(c, PagesActivity.class) : new Intent(c, ProjectActivity.class).putExtra(ProjectActivity.ID, j.ref());
+            case "screen" -> new Intent(c, ScreenRecordActivity.class);
+            case "school" -> new Intent(c, SchoolActivity.class);
             case "chat" -> new Intent(c, MainChatActivity.class);
             case "lab" -> new Intent(c, LabActivity.class).putExtra(LabActivity.OPEN, j.ref());
             case "home" -> new Intent(c, HomeActivity.class);
@@ -303,16 +328,14 @@ final class RunningWork {
             Context c = context.getApplicationContext();
             NotificationManager nm = c.getSystemService(NotificationManager.class);
             if (nm != null) nm.cancel(TAG, intent.getIntExtra("id", 0));
-            InFlight.Kind kind = InFlight.Kind.valueOf(intent.getStringExtra("kind") == null ? "PHONE" : intent.getStringExtra("kind"));
-            JSONObject ref; try { ref = new JSONObject(intent.getStringExtra("ref") == null ? "{}" : intent.getStringExtra("ref")); } catch (Exception bad) { return; }
-            String request = ref.optString("request");
-            if (request.isBlank() || !kind.again) return;
+            InFlight.Kind kind;
+            try { kind = InFlight.Kind.valueOf(intent.getStringExtra("kind") == null ? "PHONE" : intent.getStringExtra("kind")); } catch (RuntimeException unknown) { return; }
+            JSONObject act = InFlight.again(kind, intent.getStringExtra("ref"));
+            if (act == null) return;
+            String request = act.optString("request");
             PendingResult pending = goAsync();
             new Thread(() -> {
                 try {
-                    JSONObject act = dev.jun.gyeot.core.Jsons.obj("tool", kind == InFlight.Kind.WEB ? "web_job" : "phone_job", "request", request);
-                    String who = ref.optString("who");
-                    if (kind == InFlight.Kind.PHONE && !who.isBlank() && !who.startsWith("‘")) act.put("app", who);
                     BuddyHands.Started started = BuddyHands.start(c, act, request);
                     if (!started.ok()) DiagnosticsExport.record(c, "update", "다시 하기: " + started.say());
                 } catch (Exception failed) { DiagnosticsExport.record(c, "update", "다시 하기를 못 했어요: " + failed.getMessage()); }

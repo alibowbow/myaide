@@ -38,6 +38,8 @@ import static dev.jun.gyeot.Ui.*;
  * A teacher's picture can be drawn by GPT image, as the assistant's profile is.
  */
 public final class SchoolActivity extends Activity {
+    /** 'AI로 세팅' fills going on now (RunningWork: an update waits for them). */
+    static final java.util.concurrent.atomic.AtomicInteger SETTING_UP = new java.util.concurrent.atomic.AtomicInteger();
     static final String OPEN = "gyeot.school_teacher";
     private Ui ui; private AppStore store; private SchoolBook book; private MainNavigation navigation;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -642,11 +644,13 @@ public final class SchoolActivity extends Activity {
             String asked = SchoolBook.fillInput(request.getText().toString(), fill[0] ? "" : name.getText().toString(), fill[1] ? "" : subject.getText().toString(),
                 fill[2] ? "" : level.getText().toString(), fill[3] ? "" : style.getText().toString(), again);
             filling[0].setEnabled(false); filling[0].setText("세팅하는 중…");
+            SETTING_UP.incrementAndGet(); RunningWork.poke();
             work.execute(() -> {
                 String[] got = null; String why = null;
                 try { got = SchoolBook.parseFill(MyTubeClient.askScoped(store, ScopedModels.schoolSetup(store), SchoolBook.FILL, asked, null, null)); }
                 catch (Exception e) { why = e.getMessage() == null ? "세팅하지 못했어요." : e.getMessage(); }
                 String[] filled = got; String failed = why;
+                SETTING_UP.decrementAndGet(); RunningWork.poke();
                 main.post(() -> {
                     if (destroyed || !sheet.isShowing()) return;
                     filling[0].setEnabled(true);

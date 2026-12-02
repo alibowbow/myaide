@@ -26,6 +26,8 @@ final class ProjectMaker {
     private static ProjectMaker instance;
     /** Some project is being made or changed now (RunningWork). */
     static boolean anyRunning() { ProjectMaker m = instance; return m != null && !m.running.isEmpty(); }
+    /** A project being made now ("" for none): where a notice of its cut opens (RunningWork). */
+    static String anyRunningId() { ProjectMaker m = instance; return m == null ? "" : m.running.keySet().stream().findFirst().orElse(""); }
     static synchronized ProjectMaker get(Context c) { if (instance == null) instance = new ProjectMaker(c.getApplicationContext()); return instance; }
 
     private final Context app; private final ProjectBook book;

@@ -25,7 +25,8 @@ public final class InFlight {
     /**
      * A kind of work: its name as the user knows it, whether it can go on after a cut by itself (its own saved state carries
      * it), whether it acts on the phone or a website (sends, posts, calls: never repeated without 준 asking again), whether
-     * '다시 하기' can start it again from what was asked, and where a tap on its notice opens.
+     * '다시 하기' can start it again from what was asked, and where a tap on its notice opens: a screen ("lab", "board",
+     * "screen" …) or a settings page ("settings:control"), the one where the job is started again.
      */
     public enum Kind {
         WORK("작업창 작업", true, false, false, "work"),
@@ -37,17 +38,19 @@ public final class InFlight {
         WEB("퍼레의 브라우저 작업", false, true, true, "browser"),
         VOICE_PHONE("음성 비서의 폰 조작", false, true, false, "main"),
         BROWSER("브라우저 작업", false, true, false, "browser"),
-        VIDEO("영상 만들기", false, false, false, "work"),
+        VIDEO("영상 만들기", false, false, false, "gallery"),
         MYTUBE("마이튜브 요약·그림", false, false, false, "mytube"),
         MP3("MP3 만들기", false, false, false, "mytube"),
-        BOARD("판서 수업", false, false, false, "main"),
-        PROJECT("프로젝트 만들기", false, false, false, "main"),
-        LINUX("앱 안 리눅스 설치", false, false, false, "settings"),
-        BACKUP("드라이브 백업·복원", false, false, false, "settings"),
+        BOARD("판서 수업", false, false, false, "board"),
+        PROJECT("프로젝트 만들기", false, false, false, "project"),
+        LINUX("앱 안 리눅스 설치", false, false, false, "settings:antigravity"),
+        BACKUP("드라이브 백업·복원", false, false, false, "settings:backup"),
         RECORDING("녹음", false, false, false, "records"),
-        SCREEN("화면 녹화", false, false, false, "main"),
+        SCREEN("화면 녹화", false, false, false, "screen"),
         VOICE("음성 대화", false, false, false, "main"),
-        VOICE_CONTROL("음성조작 모드", false, false, false, "main");
+        VOICE_CONTROL("음성조작 모드", false, false, false, "settings:control"),
+        BUDDY_VOICE("퍼레와 음성 대화", false, false, false, "home"),
+        SCHOOL("나의학교 선생님 세팅", false, false, false, "school");
 
         public final String label, place; final boolean resumes; public final boolean acts, again;
         Kind(String label, boolean resumes, boolean acts, boolean again, String place) {
@@ -67,6 +70,11 @@ public final class InFlight {
         }
         /** It goes on by itself after a cut: its kind can, it said it can, and it never acts on the phone or a site. */
         public boolean resumes() { return kind.resumes && resumable && !kind.acts; }
+        /**
+         * This run of it: most ids name a kind ("recording", "lab:p1:자율 연구") and come back with every run, so what is handled
+         * after a cut is the run (the id and when it started), never the kind: the next update's cut of the same kind is told too.
+         */
+        public String key() { return id + "@" + started; }
         JSONObject json() {
             return Jsons.obj("id", id, "kind", kind.name(), "what", what, "step", step, "resumable", resumable, "started", started, "ref", ref);
         }
@@ -120,6 +128,8 @@ public final class InFlight {
         }
         public synchronized List<Job> list() { return new ArrayList<>(jobs.values()); }
         public synchronized int count() { return jobs.size(); }
+        /** The runs now, by key (a new run of a kind is a new key). */
+        public synchronized Set<String> keys() { Set<String> out = new LinkedHashSet<>(); for (Job j : jobs.values()) out.add(j.key()); return out; }
         public synchronized boolean has(String id) { return jobs.containsKey(id); }
         /** The kinds running, each once, by the names the user knows ("연구실 연구", "녹음"). */
         public synchronized List<String> names() {
@@ -155,9 +165,12 @@ public final class InFlight {
     public enum Fate { GOES_ON, ENDED, STUCK }
     /**
      * What to do with the jobs the last process was cut in: updated when the version changed since (an install, not a crash);
-     * resume the ones that go on by themselves and whose own state says they can; tell the rest. A job whose id was handled
-     * already (a second broadcast, a second start) is neither: nothing runs twice. A resumable job whose state says it ended
-     * after the last write is left alone (there is nothing to say); one that cannot go on is told.
+     * after an update, resume the ones that go on by themselves and whose own state says they can; tell the rest. A run
+     * handled already (a second broadcast, a second start: by its key, id and start) is neither: nothing runs twice. A
+     * resumable job whose state says it ended after the last write is left alone (there is nothing to say); one that cannot
+     * go on is told. After a crash (the same version) nothing goes on by itself but a 작업창 room (its own recovery is
+     * read-only and counts its resumes): a run resumed after an update that then crashed the app would otherwise start again
+     * at every start; it is told, with the way to go on by hand.
      */
     public record Plan(boolean updated, List<Job> resume, List<Job> report) {
         public boolean empty() { return resume.isEmpty() && report.isEmpty(); }
@@ -166,19 +179,38 @@ public final class InFlight {
         boolean updated = marks.version() != 0 && marks.version() != versionNow;
         List<Job> resume = new ArrayList<>(), report = new ArrayList<>(); Set<String> seen = new LinkedHashSet<>();
         for (Job j : marks.jobs()) {
-            if (!seen.add(j.id()) || handled.contains(j.id())) continue;
+            if (!seen.add(j.key()) || handled.contains(j.key())) continue;
             if (!j.resumes()) { report.add(j); continue; }
             Fate f = fate == null ? Fate.GOES_ON : fate.apply(j);
-            if (f == Fate.GOES_ON) resume.add(j); else if (f == Fate.STUCK) report.add(j);
+            if (f == Fate.ENDED) continue;
+            if (f == Fate.GOES_ON && (updated || j.kind() == Kind.WORK)) resume.add(j); else report.add(j);
         }
         return new Plan(updated, resume, report);
     }
-    /** The ids just handled with those before, newest last, at most keep of them. */
+    /** The runs just handled (their keys) with those before, newest last, at most keep of them. */
     public static List<String> handled(Collection<String> before, Plan plan, int keep) {
         List<String> out = new ArrayList<>(before);
-        for (Job j : plan.resume()) { out.remove(j.id()); out.add(j.id()); }
-        for (Job j : plan.report()) { out.remove(j.id()); out.add(j.id()); }
+        for (Job j : plan.resume()) { out.remove(j.key()); out.add(j.key()); }
+        for (Job j : plan.report()) { out.remove(j.key()); out.add(j.key()); }
         return out.size() <= keep ? out : new ArrayList<>(out.subList(out.size() - keep, out.size()));
+    }
+
+    /**
+     * '다시 하기' on a cut job of 퍼레's: the same request as 퍼레's tool call, to go through the same doors and checks again
+     * (BuddyHands). The phone job keeps the app it was in, the browser job the site it was on (its host: the page is opened
+     * again from there). Null when there is nothing to ask again.
+     */
+    public static JSONObject again(Kind kind, String ref) {
+        if (kind == null || !kind.again) return null;
+        JSONObject r; try { r = new JSONObject(ref == null || ref.isBlank() ? "{}" : ref); } catch (Exception bad) { return null; }
+        String request = r.optString("request").strip(), who = r.optString("who").strip();
+        if (request.isEmpty()) return null;
+        JSONObject act = Jsons.obj("tool", kind == Kind.WEB ? "web_job" : "phone_job", "request", request);
+        try {
+            if (kind == Kind.PHONE && !who.isEmpty() && !who.startsWith("‘")) act.put("app", who);
+            if (kind == Kind.WEB && !who.isEmpty()) act.put("url", who);
+        } catch (Exception ignored) { /* a plain string always goes in */ }
+        return act;
     }
 
     // ── what the notice says ──
@@ -209,8 +241,9 @@ public final class InFlight {
             case RECORDING -> "끊긴 녹음 파일은 열리지 않을 수 있어요. 다시 녹음하려면 눌러 주세요.";
             case SCREEN -> "끊긴 녹화 파일은 열리지 않을 수 있어요.";
             case BACKUP -> "백업·복원이 끝나지 않았어요. 눌러서 다시 해 주세요.";
-            case VOICE, VOICE_CONTROL -> "다시 켜려면 눌러 주세요.";
-            case LAB -> "눌러서 연구실에서 다시 시작해 주세요.";
+            case VOICE, VOICE_CONTROL, BUDDY_VOICE -> "다시 켜려면 눌러 주세요.";
+            case AGENT -> "눌러서 다시 찾아 주세요.";
+            case LAB -> j.resumable() ? "눌러서 ‘이어서 연구’를 누르면 남은 한도 그대로 이어서 해요." : "눌러서 연구실에서 다시 시작해 주세요.";
             case TASK -> "기록에서 다시 요청할 수 있어요.";
             default -> "눌러서 다시 해 주세요.";
         };

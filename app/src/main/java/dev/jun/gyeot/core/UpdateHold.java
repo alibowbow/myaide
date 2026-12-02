@@ -1,5 +1,6 @@
 package dev.jun.gyeot.core;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -37,5 +38,39 @@ public final class UpdateHold {
     public static String cuts(List<String> names) {
         String list = names == null || names.isEmpty() ? "하던 작업" : String.join(", ", names);
         return "지금 설치하면 앱이 다시 시작돼서 " + LabBook.ida(list) + " 멈춰요. 이어서 할 수 있는 건 업데이트 뒤 이어서 하고, 나머지는 무엇이 끊겼는지 알려 드릴게요.";
+    }
+
+    /**
+     * Why the installer is opened: nothing ran (it was never held: as before, no notice is posted and nothing comes to the
+     * front), the work it waited for ended, it waited LIMIT_MS, or 준 pressed '지금 설치'.
+     */
+    public enum Why { NONE, ENDED, TIMEOUT, ASKED }
+
+    /** The notice when the app is away and a held update was let go; null when none is posted (it was never held). */
+    public static String away(Why why) {
+        return switch (why) {
+            case ENDED -> "하던 작업이 끝났어요. 눌러서 설치 화면을 열어요.";
+            case TIMEOUT -> "작업을 2시간 기다렸어요. 눌러서 설치 화면을 열어요. 설치하면 아직 하던 작업은 멈춰요.";
+            case ASKED -> "눌러서 설치 화면을 열어요.";
+            case NONE -> null;
+        };
+    }
+    /** The updater's notice then (null: the installer's own words, as before). */
+    public static String back(Why why) {
+        return switch (why) {
+            case ENDED -> "작업이 끝났어요 · 돌아오면 설치 화면을 열어요.";
+            case TIMEOUT -> "2시간 기다렸어요 · 돌아오면 설치 화면을 열어요.";
+            case ASKED -> "돌아오면 설치 화면을 열어요.";
+            case NONE -> null;
+        };
+    }
+    /**
+     * An update let go while the app was away is opened when 준 is back, but only over the work it was let go with: work
+     * started since then is held again (a new wait). After the time-out or '지금 설치', the jobs it gave up on may still run
+     * (waitedFor: their ids); after the work ended, none may.
+     */
+    public static boolean stillGoes(Collection<String> waitedFor, Collection<String> runningNow) {
+        for (String id : runningNow) if (waitedFor == null || !waitedFor.contains(id)) return false;
+        return true;
     }
 }

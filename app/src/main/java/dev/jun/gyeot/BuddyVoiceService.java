@@ -32,6 +32,7 @@ public final class BuddyVoiceService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? STOP : intent.getAction();
+        RunningWork.poke();
         if (END.equals(action)) { BuddyVoice talk = BuddyVoice.current(); if (talk != null) talk.stop(); action = STOP; }
         if (STOP.equals(action)) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY; }
         NotificationManager notifications = getSystemService(NotificationManager.class);

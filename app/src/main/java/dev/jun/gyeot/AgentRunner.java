@@ -149,6 +149,16 @@ final class AgentRunner {
     /** The preset's run while it goes, its job and what its AI does as one (read together: never one of a run that just ended), or null. */
     /** The presets whose runs go on now (RunningWork: an update waits for them, and resumes one it cut). */
     static java.util.Set<String> liveIds() { return java.util.Set.copyOf(LIVE.keySet()); }
+    /**
+     * The cut run's mark is taken without telling it as cut (RunningWork starts it again after an update and says so itself:
+     * else recover would add "앱이 닫혀서 끝나지 못했어요" next to the new run). Blocking.
+     */
+    static synchronized void forgetCut(Context c, String id) {
+        if (LIVE.containsKey(id)) return;
+        JSONObject all;
+        try { all = new JSONObject(prefs(c.getApplicationContext()).getString(LIVE_RUNS, "{}")); } catch (Exception unreadable) { return; }
+        if (all.remove(id) != null) prefs(c.getApplicationContext()).edit().putString(LIVE_RUNS, all.toString()).apply();
+    }
     /** A run of this preset was cut short by the app's end: its mark is there and no run of it goes on here. Blocking. */
     static boolean cutShort(Context c, String id) {
         if (LIVE.containsKey(id)) return false;
