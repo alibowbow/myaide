@@ -684,8 +684,10 @@ if __name__ == '__main__':
     javac(['-encoding', 'UTF-8', '-d', video_page, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VideoPageRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (video_page, jars[-1]))), 'dev.jun.gyeot.core.VideoPageRegression'])
     # 마이튜브 그림 스타일 (core/VideoChat; 준: "자꾸 이런 알록달록한 스타일로만 그려줘"): a style is a whole art direction (medium,
-    # surface, palette, layout) bound to the picture, 자동 turns through palettes too and never repeats a video's last one, the shared
-    # prompt pushes no colors and names the pastel notebook spread as the look not to fall back to, and the user's own words win.
+    # surface, palette, layout) bound to the picture, naming the pastel notebook spread as the look not to fall back to; GPT에게 맡기기
+    # (준: "gpt에게 자유롭게 맡기기로", the default) sets none and lets GPT image choose the look, nothing turns, no colors are pushed
+    # either way, and the user's own words win. Each kind keeps its own look in any style (준: "그래픽레코딩을 골라도 적용이 안되는데?"):
+    # a drawn kind (그래픽 레코딩, 4컷 만화) takes only a style's palette, surface, mood and restraint, never a medium that erases the drawing.
     video_style = BUILD / 'video-style-checks'
     video_style.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', video_style, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VideoStyleRegression.java'])

@@ -928,17 +928,16 @@ public class BuddyBrainTests {
         assertFalse(wide.contains("\"aspect\": \"portrait\""));
         assertTrue(dev.jun.gyeot.core.VideoChat.pictures(1, "16:9", "full").contains("\"aspect\": \"16:9\""));
         assertTrue(dev.jun.gyeot.core.VideoChat.pictures(1, "square", "brief").contains("a grid or a centered layout"));
-        // The look is a whole art direction (palette included) bound to the picture, the layout follows the content, and 자동 turns
-        // through directions (준: "자꾸 이런 알록달록한 스타일로만 그려줘"; tools/VideoStyleRegression checks each one).
+        // The look is a whole art direction (palette included) bound to the picture, the layout follows the content, and with
+        // GPT에게 맡기기 GPT chooses the look (준: "자꾸 이런 알록달록한 스타일로만 그려줘", "gpt에게 자유롭게 맡기기로";
+        // tools/VideoStyleRegression checks each one).
         for (String d : new String[]{"brief", "normal", "full"}) {
             String any = dev.jun.gyeot.core.VideoChat.pictures(1, "portrait", d, dev.jun.gyeot.core.VideoChat.direction("ink"));
             assertFalse("no push for colors: " + d, any.contains("never a limit on colors") || any.contains("as many and as bold"));
             assertTrue(any.contains("not always a title over a row of equal boxes") && any.contains("Art direction for this picture, binding") && any.contains("black and grays only"));
         }
         assertFalse("no direction, no line", normal.contains("Art direction for this picture"));
-        java.util.Set<String> auto = new java.util.HashSet<>(); String last = "";
-        for (int t = 0; t < 8; t++) { last = dev.jun.gyeot.core.VideoChat.style(dev.jun.gyeot.core.VideoChat.AUTO, t, last); auto.add(last); }
-        assertEquals("each turn another direction: " + auto, 8, auto.size());
+        assertTrue("no direction: GPT chooses the look", normal.contains("GPT image chooses on its own the visual style, medium and palette"));
         assertTrue("an unknown shape is 세로", dev.jun.gyeot.core.VideoChat.pictures(1, "banana", "normal").contains("\"aspect\": \"portrait\""));
         String three = dev.jun.gyeot.core.VideoChat.pictures(3, "landscape", "full");
         assertTrue(three.contains("{\"pictures\": [{\"prompt\": \"...\", \"aspect\": \"landscape\"}, ...]} with exactly 3 items") && three.contains("22 to 32 pieces of text"));
