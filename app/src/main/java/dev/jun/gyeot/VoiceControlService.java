@@ -123,13 +123,7 @@ public final class VoiceControlService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? STOP : intent.getAction();
         if (STOP.equals(action)) { end(intent == null ? null : intent.getStringExtra("why")); return START_NOT_STICKY; }
-        if (MODEL.equals(action)) {
-            if (running) {
-                work.execute(this::warmWhich); String m = modelShort(); show(m.isEmpty() ? VoiceControl.NO_AI : "다음 말부터 " + m + VoiceControl.ro(m) + " 판단해요", "");
-                try { getSystemService(NotificationManager.class).notify(NOTIFICATION, notification()); } catch (RuntimeException refused) {}
-            } else stopSelf();
-            return START_NOT_STICKY;
-        }
+        if (MODEL.equals(action)) { if (running) { work.execute(this::warmWhich); String m = modelShort(); show(m.isEmpty() ? VoiceControl.NO_AI : "다음 말부터 " + m + VoiceControl.ro(m) + " 판단해요", ""); } else stopSelf(); return START_NOT_STICKY; }
         try { startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); }
         catch (RuntimeException refused) { store.error("음성조작 모드를 시작하지 못했어요. 마이크 권한을 확인해 주세요."); end(null); return START_NOT_STICKY; }
         if (!running) begin();
@@ -145,17 +139,10 @@ public final class VoiceControlService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, NOTIFICATION, new Intent(this, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "control")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent off = PendingIntent.getService(this, NOTIFICATION + 1, new Intent(this, VoiceControlService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
-        // The model is chosen here, over any app (준: "바는 당기는 용도 외엔 사용x": a long press on the thin edge handle failed dozens of times).
-        PendingIntent pick = PendingIntent.getActivity(this, NOTIFICATION + 2, new Intent(this, VoiceControlModelActivity.class)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String m = modelShort();
-        String words = m.isEmpty() ? "말로 폰을 조작해요 · 소리 없이 말풍선으로 답해요" : "모델 " + m + " · 말로 폰을 조작해요";
         return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("음성조작 모드").setContentText(line == null || line.isBlank() ? words : line)
+            .setContentTitle("음성조작 모드").setContentText(line == null || line.isBlank() ? "말로 폰을 조작해요 · 소리 없이 말풍선으로 답해요" : line)
             .setStyle(line == null || line.isBlank() ? null : new Notification.BigTextStyle().bigText(line))
-            .setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open)
-            .addAction(new Notification.Action.Builder(null, "모델 바꾸기", pick).build())
-            .addAction(new Notification.Action.Builder(null, "끄기", off).build()).build();
+            .setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open).addAction(new Notification.Action.Builder(null, "끄기", off).build()).build();
     }
 
     // ── on and off ───────────────────────────────────────────────────────────────

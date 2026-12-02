@@ -9,13 +9,13 @@ import android.view.View;
 import android.widget.FrameLayout;
 
 /**
- * 음성조작 모드's model, from the mode's notification ('모델 바꾸기'; 준: "음성조작 버튼에 모델변경 할 수 있는 ui가 없어", then
- * "바는 당기는 용도 외엔 사용x": a long press on the thin edge handle failed dozens of times on the phone): this see-through window
- * opens the one model menu (VoiceControlUi.popover: ModelLine's ModelPopover on ScopedModels.voiceControl) near the top of the
- * screen, over whatever app is in front; a choice is used from the next utterance, the bubble says so, and the window closes with
- * the menu. The edge handle only turns the mode on and off.
+ * 음성조작 모드's model, from the edge handle itself (준: "음성조작 버튼에 모델변경 할 수 있는 ui가 없어"): a long press on the handle
+ * while the mode runs opens this see-through window with the one model menu (VoiceControlUi.popover: ModelLine's ModelPopover on
+ * ScopedModels.voiceControl) beside the handle, over whatever app is in front; a choice is used from the next utterance, the
+ * bubble says so, and the window closes with the menu. A pull still turns the mode on and off.
  */
 public final class VoiceControlModelActivity extends Activity {
+    static final String RIGHT = "right", Y = "y", HEIGHT = "height";
     private ModelPopover menu;
 
     @Override protected void onCreate(Bundle state) {
@@ -24,11 +24,12 @@ public final class VoiceControlModelActivity extends Activity {
         AppStore store = ((GyeotApp) getApplication()).store();
         FrameLayout root = new FrameLayout(this);
         root.setOnClickListener(v -> finish());
-        // An anchor near the top, where the notification was tapped: the menu drops below it.
+        // An anchor where the handle is: the menu opens beside it (above or below, as ModelPopover places itself).
         View anchor = new View(this);
-        float dp = getResources().getDisplayMetrics().density;
-        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Math.round(40 * dp), Math.round(8 * dp), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        at.topMargin = Math.round(56 * dp);
+        boolean right = getIntent().getBooleanExtra(RIGHT, true);
+        int y = getIntent().getIntExtra(Y, getResources().getDisplayMetrics().heightPixels / 3), h = getIntent().getIntExtra(HEIGHT, Math.round(76 * getResources().getDisplayMetrics().density));
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Math.round(40 * getResources().getDisplayMetrics().density), h, Gravity.TOP | (right ? Gravity.END : Gravity.START));
+        at.topMargin = y;
         root.addView(anchor, at);
         setContentView(root);
         if (!store.voiceControlActive) { finish(); return; }

@@ -405,40 +405,6 @@ public class VoiceControlTests {
         idle();
     }
 
-    /**
-     * The model is chosen from the mode's notification ('모델 바꾸기'), over any app (준: "바는 당기는 용도 외엔 사용x": a long press on
-     * the thin edge handle failed dozens of times on the phone); the choice is used from the next utterance and the notification says it.
-     */
-    @Test public void theNotificationOpensTheModelMenu() {
-        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
-        List<FakeEar> ears = new ArrayList<>();
-        VoiceControlService service = startMode(app, store, ears);
-        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).commit();
-        try {
-            android.app.NotificationManager manager = app.getSystemService(android.app.NotificationManager.class);
-            android.app.Notification shown = null;
-            for (android.app.Notification n : shadowOf(manager).getAllNotifications()) if ("voiceControl".equals(n.getChannelId())) shown = n;
-            assertNotNull(shown);
-            android.app.Notification.Action pick = null;
-            for (android.app.Notification.Action x : shown.actions) if ("모델 바꾸기".contentEquals(x.title)) pick = x;
-            assertNotNull("the notification has 모델 바꾸기", pick);
-            assertTrue("the notification names the model", notified(app).startsWith("모델 "));
-            Intent opened = shadowOf(pick.actionIntent).getSavedIntent();
-            assertEquals(VoiceControlModelActivity.class.getName(), opened.getComponent().getClassName());
-            VoiceControlModelActivity a = Robolectric.buildActivity(VoiceControlModelActivity.class, opened).setup().get(); idle();
-            assertNotNull("ModelPopover (the one model menu)", a.menu());
-            PopupWindow menu = a.menu().window(); assertTrue(menu.isShowing());
-            View card = menu.getContentView(); card.measure(View.MeasureSpec.makeMeasureSpec(menu.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
-            Bitmap b = Bitmap.createBitmap(Math.max(1, card.getWidth()), Math.max(1, card.getHeight()), Bitmap.Config.ARGB_8888); card.draw(new Canvas(b));
-            try (FileOutputStream o = new FileOutputStream(out("model_menu_from_notification.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); } catch (Exception ignored) {}
-            View twenty = PopupMenuTests.find(card, x -> x instanceof TextView tv && tv.getText().toString().equals("GPT OSS 20B") && x.isShown());
-            assertNotNull("GPT OSS 20B listed", twenty);
-            View row = twenty; while (row != null && !row.hasOnClickListeners()) row = (View) row.getParent();
-            assertNotNull(row); row.performClick(); idle();
-            assertEquals("used from the next utterance", "openai/gpt-oss-20b", ScopedModels.voiceControl(store).model(WorkBook.GROQ));
-        } finally { service.onDestroy(); }
-    }
-
     /** Gemini 디시전 as the judge: one Decisions request over the phone's options (a fake client here, never Gemini), no LLM. */
     @Test public void decisionJudgesWithoutAnLlm() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
