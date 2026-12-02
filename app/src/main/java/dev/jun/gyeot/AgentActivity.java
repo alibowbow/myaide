@@ -12,6 +12,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -80,22 +82,55 @@ public final class AgentActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 Ui ui = new Ui(this);
                 Ui.Sheet s = ui.selectionSheet(name(p, run), "찾는 중");
+                roomy(this, s);
+                // Opening only reads (준, 2026-12-02: "단순 열람을 위해 팝업을 열어도 서치가 시작돼서 내가 원할때 조사 가능하게"):
+                // a run that goes on is followed; otherwise the last result, and 찾기 · 다시 찾기 searches.
                 if (going != null) follow(ui, s, id, p, run, going.state(), going.job());
-                else fill(this, ui, s, p, run, () -> again(app, id));
+                else fill(this, ui, s, p, run, () -> search(ui, s, id));
                 s.setOnDismissListener(d -> finish());
                 sheet = s; s.show();
             });
         }, "gyeot-agent-result").start();
     }
-    private static void again(Context app, String id) {
+    /**
+     * 찾기 · 다시 찾기: the preset runs (one run: a second tap while it goes follows it) and this sheet follows it in place; one
+     * that ends at once (its AI not connected) shows its result here. Off the main thread for the prefs.
+     */
+    private void search(Ui ui, Ui.Sheet s, String id) {
+        Context app = getApplicationContext();
+        s.primary.setEnabled(false);
         new Thread(() -> {
-            String say = AgentRunner.start(app, id);
-            Handler ui = new Handler(Looper.getMainLooper());
-            // Searching again: the sheet that follows it, at once.
-            if (say.isEmpty()) ui.post(() -> { try { app.startActivity(result(app, id)); } catch (RuntimeException none) { /* its line still shows it */ } });
-            else ui.post(() -> Toast.makeText(app, say, Toast.LENGTH_SHORT).show());
-        }, "gyeot-agent-again").start();
+            String say;
+            try { say = AgentRunner.start(app, id); }
+            catch (RuntimeException failed) {
+                // It could not start (its store, its prefs): said, and the button back with the result kept (never left greyed out).
+                say = "찾기를 시작하지 못했어요. 다시 눌러 줘.";
+            }
+            AgentRunner.Live going = AgentRunner.going(id);
+            AgentPresets.Preset p; JSONObject run;
+            try { p = AgentPresets.find(AgentRunner.presets(app), id); run = AgentRunner.result(app, id); }
+            catch (RuntimeException unreadable) { p = null; run = null; }
+            String said = say; AgentPresets.Preset kept = p; JSONObject result = run;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!said.isEmpty()) Toast.makeText(app, said, Toast.LENGTH_SHORT).show();
+                if (going != null) follow(ui, s, id, kept, result, going.state(), going.job());
+                else fill(this, ui, s, kept, result, () -> search(ui, s, id));
+            });
+        }, "gyeot-agent-search").start();
     }
+    /**
+     * A little bigger on a wide window (준, 2026-12-02: "바탕화면 에이전트 창 약간 더 키우고"): on an unfolded Fold the sheet
+     * was 480dp at most; from 600dp it takes the window less 96dp, up to 580dp, and 88% of the height. A phone's is as before.
+     */
+    static void roomy(Activity a, Ui.Sheet s) {
+        if (a.getResources().getConfiguration().screenWidthDp < 600) return;
+        s.widest = WIDE; s.sides = 96; s.tallest = 0.88f;
+    }
+    /** An item's meta line: a finger's height (dp), its words drawn small in the middle. */
+    static final int META = 32;
+    /** The sheet's widest on a wide window (dp). */
+    static final int WIDE = 580;
     @Override protected void onResume() { super.onResume(); front = true; watch(); }
     @Override protected void onPause() { front = false; watch(); super.onPause(); }
     @Override public void finish() { super.finish(); overridePendingTransition(0, 0); }
@@ -126,6 +161,7 @@ public final class AgentActivity extends Activity {
         s.body.addView(tally, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout answer = ui.column(); answer.setPadding(0, ui.dp(12), 0, 0);
         s.body.addView(answer, new LinearLayout.LayoutParams(-1, -2));
+        actions(ui, s);
         s.primary.setText("중지"); s.primary.setEnabled(true);
         s.primary.setOnClickListener(v -> { if (BuddyJobs.stop(job.id)) { s.primary.setText("멈추는 중"); s.primary.setEnabled(false); } });
         // Its end shows here while this is in front (kept so after it ends: the result takes its place in this sheet).
@@ -142,7 +178,7 @@ public final class AgentActivity extends Activity {
                         JSONObject run = AgentRunner.result(app, id);
                         main.post(() -> {
                             if (isFinishing() || isDestroyed()) return;
-                            fill(AgentActivity.this, ui, s, kept == null ? p : kept, run, () -> again(app, id));
+                            fill(AgentActivity.this, ui, s, kept == null ? p : kept, run, () -> search(ui, s, id));
                             if (front && s.isShowing()) BuddyJobs.claim(job);
                         });
                     }, "gyeot-agent-ended").start();
@@ -157,13 +193,8 @@ public final class AgentActivity extends Activity {
                     drawn[0] = version;
                     String text = live.text();
                     answer.removeAllViews();
-                    if (!text.isBlank()) answer.addView(RichAnswer.prose(ui, text, host(AgentActivity.this)), new LinearLayout.LayoutParams(-1, -2));
-                    else if (last != null && last.optBoolean("ok")) {
-                        TextView head = ui.text("지난 결과 · " + when(last.optLong("at")), FOOTNOTE, 650, MUTED); head.setPadding(ui.dp(4), ui.dp(4), 0, ui.dp(6)); head.setAccessibilityHeading(true);
-                        answer.addView(head);
-                        TextView before = RichAnswer.prose(ui, last.optString("text"), host(AgentActivity.this)); before.setAlpha(0.55f);
-                        answer.addView(before, new LinearLayout.LayoutParams(-1, -2));
-                    }
+                    if (!text.isBlank()) answer(AgentActivity.this, ui, answer, text, live.started);
+                    else if (good(last) != null) lastResult(AgentActivity.this, ui, answer, good(last));
                 }
                 main.postDelayed(this, FOLLOW_MS);
             }
@@ -188,13 +219,18 @@ public final class AgentActivity extends Activity {
      */
     static void fill(Activity a, Ui ui, Ui.Sheet sheet, AgentPresets.Preset p, JSONObject run, Runnable again) {
         sheet.body.removeAllViews();
-        for (int i = sheet.footer.getChildCount() - 1; i >= 0; i--) if (sheet.footer.getChildAt(i) != sheet.primary) sheet.footer.removeViewAt(i);
+        LinearLayout actions = actions(ui, sheet);
         sheet.heading.setText(name(p, run));
         boolean ok = run != null && run.optBoolean("ok"), failed = run != null && !ok && !run.optString("error").isEmpty();
+        // What can be read and copied: this result, or when it failed, the one before it (review: a failed 다시 찾기 wiped it).
+        JSONObject readable = good(run);
         long cut = run == null ? 0 : run.optLong("cut");
         int hours = run != null && run.has("hours") ? run.optInt("hours") : p == null ? 0 : p.hours();
         String window = hours > 0 ? " · 최근 " + hours + "시간" : "";
-        String sub = ok ? run.optString("by", "") + " · " + when(run.optLong("at")) + window : failed ? when(run.optLong("at")) + " · 찾지 못했어요"
+        // When it was found and how long ago first: what one opens it to read (준: "단순 열람").
+        long found = run == null ? 0 : run.optLong("at");
+        String age = dev.jun.gyeot.core.AgentItems.age(found, System.currentTimeMillis()), ago = age.isEmpty() ? "" : " · " + age;
+        String sub = ok ? when(found) + ago + " · " + run.optString("by", "") + window : failed ? when(found) + ago + " · 찾지 못했어요"
             : cut > 0 ? when(cut) + " · 끝나지 못했어요" : "아직 찾은 적이 없어요";
         if (sheet.subheading != null) sheet.subheading.setText(sub);
         if (cut > 0) {
@@ -205,8 +241,7 @@ public final class AgentActivity extends Activity {
             sheet.body.addView(gone, gp);
         }
         if (ok) {
-            TextView answer = RichAnswer.prose(ui, run.optString("text"), host(a));
-            sheet.body.addView(answer, new LinearLayout.LayoutParams(-1, -2));
+            answer(a, ui, sheet.body, run.optString("text"), run.optLong("started", run.optLong("at")));
             // No list of every page searched under the answer (준, 2026-11-30: "하단에 이 출처표시 없애자"): each item already
             // links its own source in the text; the full list stays in the kept result (copy, the notification).
             String note = run.optString("note");
@@ -229,18 +264,160 @@ public final class AgentActivity extends Activity {
                 LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2); gp.topMargin = ui.dp(10);
                 sheet.body.addView(group, gp);
             }
+            if (readable != null) {
+                LinearLayout before = ui.column(); before.setPadding(0, ui.dp(12), 0, 0);
+                lastResult(a, ui, before, readable);
+                sheet.body.addView(before, new LinearLayout.LayoutParams(-1, -2));
+            }
         } else if (cut <= 0) {
-            TextView none = ui.text("아직 찾은 결과가 없어요. 찾기를 누르면 바로 시작해요.", SUBHEAD, 450, MUTED); none.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+            TextView none = ui.text("아직 찾은 결과가 없어요. 찾기를 누르면 시작해요.", SUBHEAD, 450, MUTED); none.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
             sheet.body.addView(none);
         }
         sheet.primary.setEnabled(true);
         sheet.primary.setText(run == null ? "찾기" : "다시 찾기");
-        sheet.primary.setOnClickListener(v -> { sheet.dismiss(); if (again != null) again.run(); });
-        if (ok) {
-            TextView copy = ui.ghost("복사", () -> copy(a, run.optString("text")));
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2); cp.gravity = Gravity.CENTER_HORIZONTAL; cp.topMargin = ui.dp(2);
-            sheet.footer.addView(copy, cp);
+        // Searching is this button's alone (opening the sheet never searches); the sheet stays and follows it.
+        sheet.primary.setOnClickListener(v -> { if (again != null) again.run(); else sheet.dismiss(); });
+        if (readable != null) {
+            // 복사 beside it (준, 2026-12-02: "출처랑 마크다운 자동 제거해서 텍스트로 복사하는 버튼"): the answer as plain text.
+            TextView copy = pill(a, ui, "복사", R.drawable.ic_copy, () -> copyPlain(a, readable.optString("text")));
+            copy.setContentDescription("텍스트로 복사");
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, ui.dp(40)); cp.rightMargin = ui.dp(8);
+            actions.addView(copy, 0, cp);
         }
+    }
+
+    /** The result that can be read: run itself when it found something, else the one before it a failed run carried ("last"). */
+    static JSONObject good(JSONObject run) {
+        if (run == null) return null;
+        if (run.optBoolean("ok")) return run;
+        JSONObject last = run.optJSONObject("last");
+        return last != null && !last.optString("text").isBlank() ? last : null;
+    }
+    /** The result before, dimmed under "지난 결과 · 12월 2일 15:05" (while a run goes on, or under what failed). */
+    private static void lastResult(Activity a, Ui ui, LinearLayout into, JSONObject last) {
+        TextView head = ui.text("지난 결과 · " + when(last.optLong("at")), FOOTNOTE, 650, MUTED); head.setPadding(ui.dp(4), ui.dp(4), 0, ui.dp(6)); head.setAccessibilityHeading(true);
+        into.addView(head);
+        LinearLayout before = ui.column(); before.setAlpha(0.55f);
+        answer(a, ui, before, last.optString("text"), last.optLong("started", last.optLong("at")));
+        into.addView(before, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    // ── laid out to read ────────────────────────────────────────
+    /**
+     * The answer as items easy to scan (준, 2026-12-02: "디자인을 가독성 좀 좋게 해줘": each bullet was one dense run): above each
+     * item's words a quiet line with when it came out ("15:03") and its source (@handle, the site: a tap opens it), its
+     * citations as small marks at that line's end; the words below at a comfortable size and leading, links in the accent
+     * without an underline; room and a hairline between items. Headings and paragraphs around them as written (RichAnswer).
+     */
+    static void answer(Activity a, Ui ui, LinearLayout into, String text, long ranAt) {
+        RichAnswer.Host host = host(a);
+        boolean first = true;
+        for (dev.jun.gyeot.core.AgentItems.Part part : dev.jun.gyeot.core.AgentItems.parts(text, ranAt)) {
+            if (!part.isItem()) {
+                TextView prose = read(RichAnswer.prose(ui, part.prose(), host));
+                LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2); pp.topMargin = first ? 0 : ui.dp(12); pp.bottomMargin = ui.dp(4);
+                into.addView(prose, pp); first = false; continue;
+            }
+            dev.jun.gyeot.core.AgentItems.Item item = part.item();
+            if (!first) {
+                View rule = new View(a); rule.setBackgroundColor(SEPARATOR);
+                // The meta line below is 32dp for the finger, its words in the middle: the room above them is partly its own.
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, Math.max(1, ui.dp(1) / 2)); rp.topMargin = ui.dp(14); rp.bottomMargin = ui.dp(7);
+                into.addView(rule, rp);
+            }
+            first = false;
+            LinearLayout one = ui.column(); one.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+            boolean meta = !item.time().isEmpty() || !item.source().isEmpty() || !item.cites().isEmpty();
+            if (meta) {
+                // 32dp tall for the finger (the source and each mark take its whole height), drawn as small as before.
+                LinearLayout line = ui.row(); line.setGravity(Gravity.CENTER_VERTICAL); line.setMinimumHeight(ui.dp(META));
+                if (!item.time().isEmpty()) {
+                    TextView time = ui.text(item.time(), FOOTNOTE, 600, MUTED); time.setFontFeatureSettings("tnum"); time.setSingleLine(true);
+                    // TalkBack: when, in words, not a bare number and a dot as stops of their own.
+                    time.setContentDescription(item.time() + "에 나온 소식");
+                    line.addView(time);
+                }
+                if (!item.source().isEmpty()) {
+                    if (!item.time().isEmpty()) {
+                        TextView dot = ui.text("·", FOOTNOTE, 600, MUTED); dot.setPadding(ui.dp(6), 0, 0, 0);
+                        dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); line.addView(dot);
+                    }
+                    TextView source = ui.text(item.source(), FOOTNOTE, 600, item.sourceUrl().isEmpty() ? MUTED : ACCENT);
+                    source.setSingleLine(true); source.setEllipsize(android.text.TextUtils.TruncateAt.END); source.setGravity(Gravity.CENTER_VERTICAL);
+                    source.setPadding(ui.dp(6), 0, ui.dp(8), 0);
+                    if (!item.sourceUrl().isEmpty()) {
+                        source.setOnClickListener(v -> open(a, item.sourceUrl())); source.setContentDescription(item.source() + " 출처 열기");
+                        Ui.pressable(source, true);
+                    }
+                    line.addView(source, new LinearLayout.LayoutParams(-2, ui.dp(META), 0));
+                }
+                line.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+                for (String[] cite : item.cites()) {
+                    // A small mark (18dp) in a 32dp-square target: [1][2][3] side by side are each a finger wide.
+                    android.widget.FrameLayout target = new android.widget.FrameLayout(a);
+                    TextView mark = ui.text(cite[0], 11, 600, MUTED); mark.setGravity(Gravity.CENTER); mark.setBackground(ui.shape(FILL, PILL));
+                    mark.setPadding(ui.dp(6), 0, ui.dp(6), 0); mark.setMinWidth(ui.dp(20)); mark.setIncludeFontPadding(false);
+                    mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    target.addView(mark, new android.widget.FrameLayout.LayoutParams(-2, ui.dp(18), Gravity.CENTER));
+                    target.setMinimumWidth(ui.dp(META)); target.setContentDescription("출처 " + cite[0] + " 열기");
+                    target.setOnClickListener(v -> open(a, cite[1])); Ui.pressable(target, true);
+                    line.addView(target, new LinearLayout.LayoutParams(-2, ui.dp(META)));
+                }
+                one.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            }
+            if (!item.body().isBlank()) {
+                TextView words = read(RichAnswer.prose(ui, item.body(), host, true));
+                LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(-1, -2); wp.topMargin = 0;
+                one.addView(words, wp);
+            }
+            into.addView(one, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+    /**
+     * Words to read: lines 1.45 times the letters' size whatever the phone's font (prose for a chat adds 0.42em to the font's
+     * own line: on the Fold the lines stood almost two letters apart), links in the accent without an underline.
+     */
+    private static TextView read(TextView words) {
+        words.setLineHeight(Math.round(words.getTextSize() * 1.45f));
+        if (words.getText() instanceof android.text.Spannable spans) {
+            for (android.text.style.URLSpan link : spans.getSpans(0, spans.length(), android.text.style.URLSpan.class)) {
+                int start = spans.getSpanStart(link), end = spans.getSpanEnd(link), flags = spans.getSpanFlags(link);
+                spans.removeSpan(link);
+                spans.setSpan(new android.text.style.URLSpan(link.getURL()) {
+                    @Override public void updateDrawState(android.text.TextPaint paint) { paint.setColor(ACCENT); paint.setUnderlineText(false); }
+                }, start, end, flags);
+            }
+        }
+        return words;
+    }
+    /** A small capsule button (40dp), an icon before its words. */
+    private static TextView pill(Activity a, Ui ui, String words, int icon, Runnable action) {
+        TextView b = ui.text(words, CALLOUT, 600, TEXT); b.setGravity(Gravity.CENTER); b.setBackground(ui.shape(FILL, PILL));
+        b.setPadding(ui.dp(14), 0, ui.dp(16), 0); b.setSingleLine(true);
+        android.graphics.drawable.Drawable glyph = a.getDrawable(icon);
+        if (glyph != null) { glyph = glyph.mutate(); glyph.setTint(TEXT); glyph.setBounds(0, 0, ui.dp(16), ui.dp(16)); b.setCompoundDrawables(glyph, null, null, null); b.setCompoundDrawablePadding(ui.dp(6)); }
+        b.setOnClickListener(v -> action.run()); Ui.pressable(b, false);
+        return b;
+    }
+    /**
+     * The footer as one short row at its end (CLAUDE.md: no full-width bars): the main button as a 40dp capsule, and room for 복사
+     * before it. Made once; what was there besides the main button goes each time (the row is returned to add to).
+     */
+    static LinearLayout actions(Ui ui, Ui.Sheet sheet) {
+        Button primary = sheet.primary;
+        LinearLayout row;
+        if (primary.getParent() instanceof LinearLayout parent && parent != sheet.footer) row = parent;
+        else {
+            row = ui.row(); row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            sheet.footer.removeView(primary);
+            primary.setBackground(ui.shape(ACCENT, PILL)); primary.setMinHeight(ui.dp(40)); primary.setMinimumHeight(ui.dp(40)); primary.setMinWidth(0); primary.setMinimumWidth(0);
+            primary.setPadding(ui.dp(20), 0, ui.dp(20), 0); primary.setTextSize(CALLOUT);
+            row.addView(primary, new LinearLayout.LayoutParams(-2, ui.dp(40)));
+            sheet.footer.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        for (int i = row.getChildCount() - 1; i >= 0; i--) if (row.getChildAt(i) != primary) row.removeViewAt(i);
+        for (int i = sheet.footer.getChildCount() - 1; i >= 0; i--) if (sheet.footer.getChildAt(i) != row) sheet.footer.removeViewAt(i);
+        return row;
     }
     private static RichAnswer.Host host(Activity a) {
         return new RichAnswer.Host() {
@@ -255,6 +432,15 @@ public final class AgentActivity extends Activity {
         try { c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (RuntimeException none) { Toast.makeText(c, "링크를 열 수 있는 앱이 없어요.", Toast.LENGTH_SHORT).show(); }
     }
+    /** 복사: the answer as plain text (core/PlainCopy: no Markdown, citations, addresses or list of sources). */
+    static void copyPlain(Context c, String markdown) {
+        ClipboardManager clipboard = c.getSystemService(ClipboardManager.class);
+        if (clipboard == null) return;
+        String plain = dev.jun.gyeot.core.PlainCopy.of(markdown);
+        if (plain.isBlank()) { Toast.makeText(c, "복사할 글이 없어요", Toast.LENGTH_SHORT).show(); return; }
+        clipboard.setPrimaryClip(ClipData.newPlainText("에이전트", plain));
+        Toast.makeText(c, "텍스트로 복사했어요", Toast.LENGTH_SHORT).show();
+    }
     private static void copy(Context c, String text) {
         ClipboardManager clipboard = c.getSystemService(ClipboardManager.class);
         if (clipboard == null) return;
@@ -265,7 +451,7 @@ public final class AgentActivity extends Activity {
     // ── the presets (shown in place on the home screen) ──────────
     /** The presets as a short list, each a tap to change, and 새로 만들기; save keeps a changed list (off the main thread there). */
     static Ui.Sheet presets(Activity a, Ui ui, List<AgentPresets.Preset> list, Consumer<List<AgentPresets.Preset>> save) {
-        Ui.Sheet sheet = ui.selectionSheet("에이전트 바로가기", "누르면 바로 실행돼요 · 홈의 에이전트 위성");
+        Ui.Sheet sheet = ui.selectionSheet("에이전트 바로가기", "누르면 지난 결과가 열려요 · 찾기로 새로 찾아요");
         LinearLayout group = ui.group();
         for (AgentPresets.Preset p : list) {
             LinearLayout row = ui.listRow(R.drawable.ic_sparkle, INDIGO, p.name(), p.engineLabel() + (p.hours() > 0 ? " · 최근 " + p.hours() + "시간" : ""), ui.chevron(),
@@ -286,7 +472,7 @@ public final class AgentActivity extends Activity {
     }
     /** One preset's form (null: a new one): 이름, 할 일, its AI at the end of its line, 최근 몇 시간; 저장 and, for one kept, 지우기. */
     static Ui.Sheet edit(Activity a, Ui ui, List<AgentPresets.Preset> list, AgentPresets.Preset p, Consumer<List<AgentPresets.Preset>> save) {
-        Ui.Sheet sheet = ui.selectionSheet(p == null ? "새 에이전트" : "에이전트 편집", "누르면 이 일을 바로 시켜요");
+        Ui.Sheet sheet = ui.selectionSheet(p == null ? "새 에이전트" : "에이전트 편집", "찾기를 누르면 이 일을 시켜요");
         EditText name = ui.input("이름 (예: 증시 뉴스)", 1);
         EditText task = ui.input("할 일 (예: 최신 증시 뉴스만 알려 줘)", 4);
         EditText hours = ui.input("제한 없음", 1); hours.setInputType(InputType.TYPE_CLASS_NUMBER); hours.setGravity(Gravity.CENTER);

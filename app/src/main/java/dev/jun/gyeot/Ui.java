@@ -652,6 +652,8 @@ final class Ui {
         final ImageView closeButton;
         final View dragHandle;
         int viewportHeightLimit;
+        /** Its widest (dp) and the room it leaves at the sides (dp), and the share of the screen's height it may take: a sheet to read on a wide window (the agent's result) is set wider. */
+        int widest = 480, sides = 24; float tallest = 0.86f;
         /** A menu (Menu, popup): show() puts it at anchor as BrowserPopup's small card (at the bottom with none), its title on one line. */
         boolean menu;
         View anchor;
@@ -668,7 +670,7 @@ final class Ui {
             LinearLayout frame = new LinearLayout(context) {
                 @Override protected void onMeasure(int width, int height) {
                     int available = View.MeasureSpec.getSize(height);
-                    int cap = viewportHeightLimit > 0 ? viewportHeightLimit : Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.86f);
+                    int cap = viewportHeightLimit > 0 ? viewportHeightLimit : Math.round(context.getResources().getDisplayMetrics().heightPixels * tallest);
                     if (available > 0) cap = Math.min(cap, Math.max(0, available - (viewportHeightLimit > 0 ? 0 : dp(16))));
                     super.onMeasure(width, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
                 }
@@ -718,8 +720,8 @@ final class Ui {
             android.view.WindowMetrics metrics = window.getWindowManager().getCurrentWindowMetrics();
             android.graphics.Insets bars = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int width = metrics.getBounds().width() - bars.left - bars.right;
-            // At most 480dp wide: on an unfolded Fold or a tablet it stays a sheet, not a wall.
-            window.setLayout(Math.min(dp(480), Math.max(1, width - dp(24))), -2);
+            // At most 480dp wide (widest): on an unfolded Fold or a tablet it stays a sheet, not a wall.
+            window.setLayout(Math.min(dp(widest), Math.max(1, width - dp(sides))), -2);
             android.view.WindowManager.LayoutParams params = window.getAttributes(); params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; params.y = bars.bottom + dp(8); window.setAttributes(params);
             // The sheet rises into place and settles on an ease-out-expo curve, instead of popping in.
             if (panel != null && android.animation.ValueAnimator.areAnimatorsEnabled()) {

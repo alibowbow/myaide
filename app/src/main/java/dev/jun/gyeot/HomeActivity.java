@@ -330,7 +330,7 @@ public final class HomeActivity extends Activity {
         recordShown = now;
         js("launcher.record&&launcher.record(" + now + ")");
     }
-    // ── 에이전트 바로가기 (AgentPresets, AgentRunner): its satellite's presets, a tap running one as 퍼레's job, 편집 here ──
+    // ── 에이전트 바로가기 (AgentPresets, AgentRunner): its satellite's presets, a tap opening one's sheet (its 찾기 runs it as 퍼레's job), 편집 here ──
     /**
      * The presets' names to the page (launcher.agents), read off the main thread; a run the app's end cut short is told first
      * (AgentRunner.recover: its line and passing word here, a tap from its sheet), never gone without a word.
@@ -340,17 +340,16 @@ public final class HomeActivity extends Activity {
         catch (java.util.concurrent.RejectedExecutionException closed) { /* the home screen is going */ }
     }
     /**
-     * A preset tapped (on io): it runs as a job, whose line and passing word come by jobsChanged, and its sheet opens at once
-     * (AgentActivity: what it does as it goes and the answer as it is written, the last result until then; 준: "에이전트 눌러도
-     * 검색중이라고만 뜨고 뉴스는 안 떠"). One that runs already opens its sheet; one whose AI is not connected ends at once, its
-     * sheet and its line one tap from that connection. What to say otherwise (it was removed) as a passing word.
+     * A preset tapped (on io): its sheet opens and nothing is searched (준, 2026-12-02: "팝업 열자마자 실행하기 말고 그냥 단순 열람을
+     * 위해 팝업을 열어도 서치가 시작돼서 내가 원할때 조사 가능하게 해줘"): AgentActivity shows its last result with how old it is,
+     * or follows the run that goes on, and its 찾기 · 다시 찾기 searches. One removed meanwhile is said in passing.
      */
     private void agent(String id) {
-        String say = AgentRunner.start(this, id);
-        if (!say.isEmpty()) js("launcher.jobDone&&launcher.jobDone(" + Jsons.obj("id", "agent", "text", say, "go", "") + ")");
+        if (dev.jun.gyeot.core.AgentPresets.find(AgentRunner.presets(this), id) == null)
+            js("launcher.jobDone&&launcher.jobDone(" + Jsons.obj("id", "agent", "text", "그 바로가기는 없어졌어. 에이전트를 다시 눌러 봐.", "go", "") + ")");
         else main.post(() -> {
             if (isFinishing() || isDestroyed()) return;
-            try { startActivity(AgentActivity.result(this, id)); } catch (RuntimeException none) { /* its line under the search still opens it */ }
+            try { startActivity(AgentActivity.result(this, id)); } catch (RuntimeException none) { /* its satellite still opens it */ }
         });
         pushAgents();
     }

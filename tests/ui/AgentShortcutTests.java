@@ -226,19 +226,22 @@ public class AgentShortcutTests {
         View panel = sheetView(a.sheet);
         float d = app.getResources().getDisplayMetrics().density;
         assertNotNull(exact(panel, "증시 뉴스"));
-        assertNotNull(starts(panel, "Grok · 웹·X 검색 · "));
+        assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains(" · Grok · 웹·X 검색 · 최근 12시간")));
         TextView answer = (TextView) findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("코스피가 외국인 매수로"));
         assertNotNull(answer);
-        assertTrue("its links are links", ((android.text.Spanned) answer.getText()).getSpans(0, answer.length(), android.text.style.ClickableSpan.class).length >= 2);
+        // Each item's source is a link on its quiet line above its words (준: "가독성 좀 좋게").
+        View yna = exact(panel, "연합뉴스"), deItaone = exact(panel, "@DeItaone");
+        assertNotNull(yna); assertNotNull(deItaone);
+        assertTrue("its links are links", yna.hasOnClickListeners() && deItaone.hasOnClickListeners());
         // No list of sources under the answer (준: "하단에 이 출처표시 없애자"): the links are in the text.
         assertNull(starts(panel, "출처"));
         assertNull(exact(panel, "연합뉴스 · 코스피 외국인 매수에 상승"));
         assertTrue("narrower than a tablet's wall: " + panel.getWidth() / d, panel.getWidth() <= 480 * d);
         assertNotNull(exact(panel, "다시 찾기"));
         save(panel, "agent_result");
-        // A source opens from its link in the answer.
-        android.text.style.ClickableSpan[] links = ((android.text.Spanned) answer.getText()).getSpans(0, answer.length(), android.text.style.ClickableSpan.class);
-        links[0].onClick(answer);
+        // A source opens from its link.
+        while (shadowOf(app).getNextStartedActivity() != null) { }
+        yna.performClick();
         Intent page = shadowOf(app).getNextStartedActivity();
         assertEquals(Intent.ACTION_VIEW, page.getAction());
         assertEquals("https://www.yna.co.kr/view/1", page.getDataString());
@@ -285,12 +288,21 @@ public class AgentShortcutTests {
         FakeGrok grok = new FakeGrok("");
         AgentRunner.grok = grok;
         CountDownLatch done = new CountDownLatch(1);
-        // Through the home screen's bridge, as the satellite's tap reaches it.
+        // Through the home screen's bridge, as the satellite's tap reaches it: its sheet, nothing searched yet.
         org.robolectric.android.controller.ActivityController<HomeActivity> shown = Robolectric.buildActivity(HomeActivity.class).setup();
+        Intent[] sheetOpened = {null};
         try {
+            while (shadowOf(app).getNextStartedActivity() != null) { }
             gate(shown.get()).accept(new String[]{"agent", "[\"stocknews\"]"});
-            await(() -> !BuddyJobs.all().isEmpty() && !BuddyJobs.all().get(0).running());
+            await(() -> (sheetOpened[0] = nextAgentSheet()) != null);
         } finally { shown.pause().stop().destroy(); }
+        assertTrue("opening searches nothing", BuddyJobs.all().isEmpty());
+        AgentActivity first = Robolectric.buildActivity(AgentActivity.class, sheetOpened[0]).setup().get();
+        await(() -> first.sheet != null && exact(sheetView(first.sheet), "찾기") != null);
+        // 찾기: it ends at once, said in this sheet.
+        assertTrue(exact(sheetView(first.sheet), "찾기").performClick());
+        await(() -> !BuddyJobs.all().isEmpty() && !BuddyJobs.all().get(0).running());
+        await(() -> exact(sheetView(first.sheet), "Grok 연결 열기") != null);
         assertTrue("nothing asked", grok.asked.isEmpty());
         BuddyJobs.Job job = BuddyJobs.all().get(0);
         assertEquals(BuddyJobs.State.FAILED, job.state());
@@ -414,8 +426,19 @@ public class AgentShortcutTests {
             Intent[] opened = {null};
             await(() -> (opened[0] = nextAgentSheet()) != null);
             assertEquals("the tap opens its sheet at once", AgentPresets.STOCKS, opened[0].getStringExtra(AgentActivity.PRESET));
+            // Opening reads only (준, 2026-12-02: "단순 열람을 위해 팝업을 열어도 서치가 시작돼서"): its last result, nothing searched.
+            AgentActivity a = Robolectric.buildActivity(AgentActivity.class, opened[0]).setup().get();
+            await(() -> a.sheet != null && exact(sheetView(a.sheet), "다시 찾기") != null);
+            idle(200);
+            assertTrue("nothing asked on opening", grok.asked.isEmpty());
+            assertNull("no run on opening", BuddyJobs.latestRunning());
+            assertNotNull(findView(sheetView(a.sheet), v -> v instanceof TextView t && t.getText().toString().contains("어제 나온 소식")));
+            // 다시 찾기: the run, followed in this same sheet.
+            assertTrue(exact(sheetView(a.sheet), "다시 찾기").performClick());
+            await(() -> BuddyJobs.latestRunning() != null);
             BuddyJobs.Job job = BuddyJobs.latestRunning();
             assertNotNull(job);
+            await(() -> !job.open().isEmpty());
             assertEquals("its line opens its sheet while it runs", "agent:" + AgentPresets.STOCKS, job.open());
             await(() -> grok.asked.size() == 1);
             JSONObject sent = grok.asked.get(0);
@@ -447,8 +470,7 @@ public class AgentShortcutTests {
             assertTrue(BuddyJobs.answer(System.currentTimeMillis()), BuddyJobs.answer(System.currentTimeMillis()).contains("지금 웹 1번 · X 1번 검색"));
 
             // Its sheet: what it does now with the query, the searches so far, its time, 중지, the last result until the answer comes.
-            AgentActivity a = Robolectric.buildActivity(AgentActivity.class, BuddyHands.opening(app, job)).setup().get();
-            await(() -> a.sheet != null);
+            assertEquals(AgentActivity.class.getName(), BuddyHands.opening(app, job).getComponent().getClassName());
             await(() -> findView(sheetView(a.sheet), v -> v instanceof TextView t && t.getText().toString().equals("웹 검색 중 · ‘Nasdaq futures Nvidia earnings’")) != null);
             View panel = sheetView(a.sheet);
             float d = app.getResources().getDisplayMetrics().density;
@@ -483,7 +505,7 @@ public class AgentShortcutTests {
             panel = sheetView(a.sheet);
             assertNotNull(exact(panel, "다시 찾기"));
             assertNull(exact(panel, "중지"));
-            assertNotNull(starts(panel, "Grok · 웹·X 검색 · "));
+            assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains(" · Grok · 웹·X 검색")));
             assertNotNull(findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("나스닥 선물이")));
             assertEquals(ANSWER, AgentRunner.result(app, AgentPresets.STOCKS).getString("text"));
             assertTrue("said once, by the sheet that showed it", BuddyJobs.untold(System.currentTimeMillis()).isEmpty());
