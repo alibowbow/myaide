@@ -15,7 +15,8 @@ import java.util.Set;
  * the app turning through the directions in a fixed order (AUTO_ORDER, turnAfter, the last style read back from the answer)
  * and binding the one it picked. Now it sets no direction and the prompt tells GPT image to choose the look for that video
  * itself, pushing neither colors nor a medium; several pictures get one look the writer chooses freely; the answer names no
- * style it does not know. On 3a725d6 this does not compile (styleNote(id, words), FREE, free) and, compiled against it, the
+ * style it does not know, and for several pictures (the writer chose, and the writer may not be GPT) never says "GPT가 고름":
+ * the writer's own "look" name, or 자유롭게 고름 (review of 004be78, which said GPT가 고름 there). On 3a725d6 this does not compile (styleNote(id, words), FREE, free) and, compiled against it, the
  * free checks fail (the 자동 prompt has no free instruction, the rotation is there). Run by tools/build.py.
  */
 final class VideoStyleRegression {
@@ -79,7 +80,7 @@ final class VideoStyleRegression {
                 for (String push : PUSH) check(!prompt.contains(push), style[1] + ": no push for colors (" + push + ")");
             }
             check(VideoChat.styleShort(style[0]).equals(style[1]), "the one line shows its whole name: " + style[1]);
-            check(VideoChat.styleNote(style[0], "그래픽 레코딩").equals(" · 스타일: " + style[1]) && VideoChat.styleNote(style[0], "흑백으로").equals(" · 스타일: " + style[1]),
+            check(VideoChat.styleNote(style[0], "그래픽 레코딩", 1, "").equals(" · 스타일: " + style[1]) && VideoChat.styleNote(style[0], "흑백으로", 3, "흑백 판화").equals(" · 스타일: " + style[1]),
                 "a chosen style is named in the answer: " + style[1]);
         }
         check(names.size() == VideoChat.STYLES.length, "names differ");
@@ -112,9 +113,19 @@ final class VideoStyleRegression {
             check(!many.contains("Art direction for this picture") && !many.contains("pastel") && !many.contains(choose), n + " pictures: no preset, no push, no look left to each picture");
         }
         // The answer names no style the app does not know.
-        check(VideoChat.styleNote(VideoChat.AUTO, "그래픽 레코딩").equals(" · 스타일: GPT가 고름"), "left to GPT: GPT가 고름");
-        check(VideoChat.styleNote(VideoChat.AUTO, "지브리 스타일로 그려줘").isEmpty(), "the user's own look: no name made up");
-        for (String[] style : VideoChat.STYLES) if (!style[2].isEmpty()) check(!VideoChat.styleNote(VideoChat.AUTO, "인포그래픽").contains(style[1]), "no preset named for GPT's pick: " + style[1]);
+        check(VideoChat.styleNote(VideoChat.AUTO, "그래픽 레코딩", 1, "").equals(" · 스타일: GPT가 고름"), "one picture left to GPT: GPT가 고름");
+        check(VideoChat.styleNote(VideoChat.AUTO, "그래픽 레코딩", 1, "흑백 판화").equals(" · 스타일: GPT가 고름"), "one picture: GPT image chose, not the writer");
+        check(VideoChat.styleNote(VideoChat.AUTO, "지브리 스타일로 그려줘", 1, "").isEmpty() && VideoChat.styleNote(VideoChat.AUTO, "지브리 스타일로 그려줘", 3, "지브리").isEmpty(),
+            "the user's own look: no name made up");
+        for (String[] style : VideoChat.STYLES) if (!style[2].isEmpty()) check(!VideoChat.styleNote(VideoChat.AUTO, "인포그래픽", 1, "").contains(style[1]), "no preset named for GPT's pick: " + style[1]);
+        // Several pictures: the look comes from the AI that writes the prompts (any connection), so the answer never says GPT chose it.
+        for (int n = 2; n <= 4; n++) {
+            check(VideoChat.pictures(n, "portrait", "normal", "").contains("put a short Korean name for the look you chose as \"look\""), n + " pictures: the writer names its look");
+            check(VideoChat.styleNote(VideoChat.AUTO, "그래픽 레코딩", n, "").equals(" · 스타일: 자유롭게 고름"), n + " pictures, no name: 자유롭게 고름, not GPT");
+            check(VideoChat.styleNote(VideoChat.AUTO, "인포그래픽", n, " 흑백\n판화 ").equals(" · 스타일: 흑백 판화"), n + " pictures: the writer's own name, one line");
+            check(!VideoChat.styleNote(VideoChat.AUTO, "인포그래픽", n, "").contains("GPT") && !VideoChat.styleNote(VideoChat.AUTO, "인포그래픽", n, "모노톤").contains("GPT"), n + " pictures: never 'GPT가 고름'");
+        }
+        check(VideoChat.styleNote(VideoChat.AUTO, "", 3, "가".repeat(40)).equals(" · 스타일: " + "가".repeat(19) + "…"), "a long name stays one short line");
     }
 
     /** No turn through the presets: nothing of 자동 (돌아가며) is left in VideoChat or in the panel. */
@@ -125,7 +136,7 @@ final class VideoStyleRegression {
         for (String gone : new String[]{"AUTO_ORDER", "turnAfter", "style", "styleFor", "lastStyle", "styleNamed"}) check(!members.contains(gone), "no rotation: " + gone);
         String panel = source("app/src/main/java/dev/jun/gyeot/VideoAskPanel.java");
         for (String gone : new String[]{"mytubeLookTurn", "mytubeLastStyle", "turnAfter", "lastStyle("}) check(!panel.contains(gone), "the panel turns nothing: " + gone);
-        check(panel.contains("VideoChat.direction(style)") && panel.contains("VideoChat.styleNote(style, question.shown())"), "the panel binds the chosen style and notes it honestly");
+        check(panel.contains("VideoChat.direction(style)") && panel.contains("VideoChat.styleNote(style, question.shown(), count, lookNamed)") && panel.contains("lookNamed = plan.optString(\"look\")"), "the panel binds the chosen style and notes it honestly");
     }
     private static String source(String path) {
         for (java.io.File dir = new java.io.File(System.getProperty("user.dir")).getAbsoluteFile(); dir != null; dir = dir.getParentFile()) {

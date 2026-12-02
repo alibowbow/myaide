@@ -223,11 +223,18 @@ public final class VideoChat {
     /** A style's art direction ("" for GPT에게 맡기기 or an unknown id). */
     public static String direction(String id) { for (String[] s : STYLES) if (s[0].equals(id)) return s[2]; return ""; }
     /**
-     * How a picture answer names its style: the one chosen (" · 스타일: 모던 미니멀"); left to GPT, " · 스타일: GPT가 고름", or
-     * nothing when the user's own words named the look. The app does not know the look GPT chose, so it names none.
+     * How a picture answer names its style: the one chosen (" · 스타일: 모던 미니멀"); nothing when the user's own words named the
+     * look; one picture left to GPT, " · 스타일: GPT가 고름" (GPT image chose it, and the app does not know its name). Several pictures
+     * left free get their look from the AI that writes the prompts (it may not be GPT), so the note says the name that AI gave in
+     * its plan ("look"), or " · 스타일: 자유롭게 고름" when it gave none: never GPT, never a name made up here.
      */
-    public static String styleNote(String id, String userWords) {
-        return !direction(id).isEmpty() ? " · 스타일: " + styleName(id) : namesLook(userWords) ? "" : " · 스타일: GPT가 고름";
+    public static String styleNote(String id, String userWords, int count, String named) {
+        if (!direction(id).isEmpty()) return " · 스타일: " + styleName(id);
+        if (namesLook(userWords)) return "";
+        if (count <= 1) return " · 스타일: GPT가 고름";
+        String name = named == null ? "" : named.replaceAll("\\s+", " ").strip();
+        if (name.isEmpty()) return " · 스타일: 자유롭게 고름";
+        return " · 스타일: " + (name.codePointCount(0, name.length()) > 20 ? name.substring(0, name.offsetByCodePoints(0, 19)) + "…" : name);
     }
     /**
      * The user's own words name the look or colors (흑백으로, 파스텔 톤, 수채화로, 칠판에, 지브리 스타일로 …): left to GPT, theirs is
@@ -258,7 +265,8 @@ public final class VideoChat {
         return " The look is left free (the user chose to let GPT decide): no style is set for it. The " + count + " pictures are drawn one by one and do not "
             + "see each other, so choose one look yourself, freely, as the visual style, medium and palette that best fit this video's subject and mood, "
             + "whatever they are (photographic, editorial, minimal, hand-drawn, dark, colorful …), and write that same look (medium, surface, palette, "
-            + "lettering) into every one of the " + count + " prompts. Whatever look it is, " + KIND_KEPT + " If the user's own words in the last request "
+            + "lettering) into every one of the " + count + " prompts, and put a short Korean name for the look you chose as \"look\" next to "
+            + "\"pictures\" in your JSON. Whatever look it is, " + KIND_KEPT + " If the user's own words in the last request "
             + "name a style, look or colors, that is the look for all of them.";
     }
     public static String pictures(int count, String aspect, String detail, String look) {

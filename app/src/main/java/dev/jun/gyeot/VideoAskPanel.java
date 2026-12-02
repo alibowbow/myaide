@@ -455,11 +455,11 @@ final class VideoAskPanel {
                     status(v, job, "그릴 내용을 정리하는 중");
                     String planned = MyTubeClient.askScoped(store, ScopedModels.videoChat(store), VideoChat.pictures(count, aspect, detail, look), VideoChat.chatInput(v, script, sent) + (count > 1 ? "\n\n그림 " + count + "장으로 그려 주세요." : ""), job.stop, name -> by[0] = name);
                     guard.run();
-                    List<org.json.JSONObject> plans = new ArrayList<>();
+                    List<org.json.JSONObject> plans = new ArrayList<>(); String lookNamed = "";
                     int from = planned == null ? -1 : planned.indexOf('{'), to = planned == null ? -1 : planned.lastIndexOf('}');
                     if (from >= 0 && to > from) try {
                         org.json.JSONObject plan = new org.json.JSONObject(planned.substring(from, to + 1));
-                        org.json.JSONArray many = plan.optJSONArray("pictures");
+                        org.json.JSONArray many = plan.optJSONArray("pictures"); lookNamed = plan.optString("look");
                         if (many != null) { for (int k = 0; k < many.length() && plans.size() < count; k++) { org.json.JSONObject one = many.optJSONObject(k); if (one != null && !one.optString("prompt").isBlank()) plans.add(one); } }
                         else if (!plan.optString("prompt").isBlank()) plans.add(plan);
                     } catch (org.json.JSONException notJson) { /* the words themselves below */ }
@@ -476,7 +476,7 @@ final class VideoAskPanel {
                         catch (Exception e) { if (drawn == 0 && k == plans.size() - 1) throw e; failed = reason(e); }
                     }
                     if (drawn == 0) throw new java.io.IOException(failed.isEmpty() ? "그림을 그리지 못했어요." : failed);
-                    said = marks + "\n" + (drawn > 1 ? drawn + "장을 그렸어요" : "그림을 그렸어요") + VideoChat.styleNote(style, question.shown()) + " · 갤러리와 들퍼레/이미지에 저장했어요."
+                    said = marks + "\n" + (drawn > 1 ? drawn + "장을 그렸어요" : "그림을 그렸어요") + VideoChat.styleNote(style, question.shown(), count, lookNamed) + " · 갤러리와 들퍼레/이미지에 저장했어요."
                         + (drawn < plans.size() ? " " + (plans.size() - drawn) + "장은 못 그렸어요" + (failed.isEmpty() ? "." : ": " + failed) : "");
                     by[0] = "GPT 이미지" + (by[0].isBlank() ? "" : " · 내용 정리 " + by[0]);
                 } else if (question.summary()) {
