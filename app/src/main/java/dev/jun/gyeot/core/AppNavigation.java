@@ -45,6 +45,19 @@ public final class AppNavigation {
         + "A correction such as '아니 들판 앱에서' or '삼성 갤러리 말고 이 앱에서' replaces the mistaken app and keeps the previously requested destination; call app_open_screen for that destination instead of saying the wrong gallery is already open or asking what photo to see. "
         + "Opening a gallery completes only an open-gallery request; it does not enlarge a picture or play a video. For full-screen images use app_show_image, and for video playback use app_play_video.";
 
+    /**
+     * This app's own screen an app name said means when no installed app has that name (2026-12-03 기록: "마이튜브 켜 줘" → "'마이튜브'
+     * 앱은 이 휴대폰에서 못 찾았어요": 마이튜브 is a screen of this app). The whole name only, with 앱·화면·창 after it; "" otherwise.
+     * Never the gallery or settings: the phone's own apps of those names come first, and a bare word is not this app's.
+     */
+    public static String ownScreenNamed(String name) {
+        String v = compact(name).replaceAll("(?:앱|어플|화면|창)$", "");
+        for (String[] own : OWN_NAMES) for (int i = 1; i < own.length; i++) if (v.equals(own[i])) return own[0];
+        return "";
+    }
+    private static final String[][] OWN_NAMES = {{"mytube", "마이튜브", "mytube"}, {"files", "파일탐색기"}, {"phone", "내휴대폰", "내컴퓨터"},
+        {"pages", "페이지목록", "페이지메뉴", "들퍼레페이지"}, {"work", "작업창", "작업목록"}, {"records", "기록목록", "메모목록"},
+        {"chat", "메인대화", "메인채팅"}, {"browser", "ai브라우저", "에이아이브라우저", "들퍼레브라우저", "인앱브라우저"}};
     private static String compact(String text) { return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·]+", ""); }
     private static final Pattern THIS_APP = Pattern.compile("(?:^|\\s|[,.!?“”‘’]|말고|아니|아니라|아니고)(?:이|우리|내)\\s*앱");
     public static boolean ownReference(String text) {

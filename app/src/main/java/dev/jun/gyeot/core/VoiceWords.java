@@ -179,7 +179,9 @@ public final class VoiceWords {
     }
     // ── a waiting question's yes ──────────────────────────────────────────────────
 
-    private static final Pattern LONE_YES = Pattern.compile("^(?:응|네|예)$");
+    // 준's "가져." (가 줘) after "홈 화면으로 갈까요?" went to the model as noise (2026-12-03 기록): the short ways of saying yes, as
+    // the recognizer writes them, are a yes too; still only with nothing playing and no navigation voice (loneYes).
+    private static final Pattern LONE_YES = Pattern.compile("^(?:응|응응|네|네네|예|그래|그래요|좋아|좋아요|오케이|ok|해|해줘|해줘요|가줘|가줘요|가져|가자|그렇게해|그렇게해줘)$");
     /**
      * A lone "응" · "네" · "예" (one letter: dropped as a recognizer's noise otherwise, so 준's own bare "응" never reached the
      * question that asks for it) answers a waiting question only in a quiet car: nothing plays and the navigation voice was
@@ -211,6 +213,46 @@ public final class VoiceWords {
      * open by its name. words: already cleaned (VoiceControl.clean) and without the navigation's sentences (withoutPrompts).
      * app: the one installed app a spoken name means (its label) or null, exact names only when the flag is set (a song plays).
      */
+    // ── a website, not an app ───────────────────────────────────────────────────
+
+    /** "<name> 들어가 · 열어 · 접속해 · 가 줘": a site's name and its verb, the name with its 사이트·홈페이지 word (cut off after). */
+    private static final Pattern SITE_GO = Pattern.compile("^(?:저기|좀)?\\s*(.{1,30}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:들어가|열어|접속해|접속|띄워|가)\\s*(?:줘|줘요|주세요|줄래|죠|자|봐|볼래)?[.!]?$");
+    private static final Pattern SITE_WORD = Pattern.compile("\\s*(?:웹\\s*사이트|사이트|홈페이지|커뮤니티|커뮤)$");
+    /** What makes a name a website: its own word, a community's gallery after a name ("특이점이 온다 갤러리"), DCInside, a web name. */
+    private static final Pattern SITE = Pattern.compile("(?:사이트|홈페이지|커뮤니티|커뮤)$|\\S\\s+갤러리$|\\S갤$|디시|dc\\s*인사이드|dcinside|(?<!\\s)웹$|닷컴$|\\.(?:com|net|kr|org)$", Pattern.CASE_INSENSITIVE);
+    /** A gallery that is the phone's or this app's own pictures, never a website. */
+    private static final Pattern OWN_GALLERY = Pattern.compile("(?:내|사진|휴대폰|핸드폰|폰|삼성|갤럭시|구글|들퍼레|앱)\\s*갤러리$");
+    /**
+     * The website a whole "<site> 들어가 줘" names, for a web search ("특이점이 온다 갤러리 들어가죠", "루리웹 들어가 줘", "특갤 사이트
+     * 열어 줘"); "" when the words name no website. 2026-12-03's 기록: those went to the phone's 갤러리 app ("갤러리 열게요") or were
+     * ignored. Asked after the installed apps (local): an app with that name opens instead.
+     */
+    public static String site(String words) {
+        if (words == null) return "";
+        Matcher m = SITE_GO.matcher(words.strip());
+        if (!m.matches()) return "";
+        String name = m.group(1).strip();
+        if (name.isEmpty() || MORE.matcher(name).find() || OWN_GALLERY.matcher(name).find() || !SITE.matcher(name).find()) return "";
+        String query = SITE_WORD.matcher(name).replaceFirst("").strip();
+        return query.isEmpty() ? "" : query;
+    }
+
+    // ── an app to close, not to open ─────────────────────────────────────────────
+
+    /** Words that close or keep shut ("네이버 지도 꺼 줘", "갤러리 열지 마", "종료해", "닫아"); and the ones that open. */
+    private static final Pattern CLOSE = Pattern.compile("꺼|끄|닫아|닫|종료|열지\\s*마|켜지\\s*마|그만"), OPENS = Pattern.compile("열어|들어가|실행|띄워|켜(?!지)");
+    /** Whether the words say to close (and nothing says to open). */
+    public static boolean closes(String words) { return words != null && CLOSE.matcher(words).find() && !OPENS.matcher(words).find(); }
+    /**
+     * The act as the words meant it: an app opened on words that say to close it is closed instead (2026-12-03 기록: "네이버 지도 꺼
+     * 줘" → 디시전 open 66% → "네이버지도 열게요"). close_app only stops the sound and leaves for the home screen, so taking it is safe.
+     * Anything else is the act unchanged.
+     */
+    public static JSONObject meant(JSONObject act, String words) {
+        if (act == null || !"open_app".equals(act.optString("tool")) || !closes(words)) return act;
+        return Jsons.obj("act", "do", "tool", "close_app", "app", act.optString("app"));
+    }
+
     public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places, BiFunction<String, Boolean, String> app) {
         if (words == null || words.isBlank()) return Local.NONE;
         if (modelMenu(words)) return new Local("menu", null, "");
@@ -229,6 +271,9 @@ public final class VoiceWords {
             String label = app.apply(named, playing);
             if (label != null && !label.isBlank()) return of("do", label + " 열었어요", "tool", "open_app", "app", label);
         }
+        // A website by its name: searched on the web (asked while a song plays: lyrics name places too).
+        String web = site(words);
+        if (!web.isEmpty()) return of(playing ? "ask" : "do", "‘" + web + "’ 웹에서 찾았어요", "tool", "search", "query", web);
         return Local.NONE;
     }
 

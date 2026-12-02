@@ -137,6 +137,9 @@ final class BuddyActs {
                 case "open_app" -> {
                     String name = act.optString("app").strip();
                     LauncherActivityInfo info = findApp(context, name);
+                    // No installed app of that name, but a screen of this app ("마이튜브 켜 줘"): that screen.
+                    String own = info == null ? dev.jun.gyeot.core.AppNavigation.ownScreenNamed(name) : "";
+                    if (!own.isEmpty()) return ownScreen(context, own, overlay);
                     if (info == null) return fail("'" + name + "' 앱은 이 휴대폰에서 못 찾았어.", "store:" + name);
                     String route = open(context, info, overlay);
                     if (DeviceActionRunner.started(route)) verify(context, info.getComponentName().getPackageName(), "open_app " + name, String.valueOf(info.getLabel()));
@@ -442,6 +445,22 @@ final class BuddyActs {
     //    the downloads, the gallery, a person's card, a sum, a mail, a translator; each tells what is missing and how to get it ──
     private static BuddyVoice.Outcome said(String words) { return new BuddyVoice.Outcome(words == null ? "" : words, false, null); }
     /** The app's sound stopped (and 퍼레's own music if that is what plays), then the home screen, as the home button would. */
+    /**
+     * A screen of this app (AppNavigator: it answers once the screen is seen, or with the tap-to-open notice when Android would
+     * not start it now), waited for off the main thread; on the main thread it is only asked for.
+     */
+    private static BuddyVoice.Outcome ownScreen(Context context, String screen, boolean overlay) {
+        String label = dev.jun.gyeot.core.AppNavigation.label(screen);
+        java.util.concurrent.CompletableFuture<JSONObject> shown = new java.util.concurrent.CompletableFuture<>();
+        AppNavigator.open(context, screen, overlay, () -> true, shown::complete);
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return new BuddyVoice.Outcome(label + " 열게.", true, null);
+        JSONObject r;
+        try { r = shown.get(14, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception slow) { return fail(label + " 화면이 뜨는지 확인하지 못했어.", ""); }
+        if (r.optBoolean("ok")) return new BuddyVoice.Outcome(label + " 열었어.", true, null);
+        if (r.optBoolean("tap_to_open")) return fail(label + " 화면은 알림을 눌러서 열어 줘. 지금은 안드로이드가 바로 못 열게 했어.", "");
+        return fail(r.optString("error", label + " 화면을 못 열었어."), "");
+    }
     private static BuddyVoice.Outcome closeApp(Context context, JSONObject act, boolean overlay) {
         String name = act.optString("app").strip();
         try {
@@ -953,7 +972,10 @@ final class BuddyActs {
      */
     static String oneApp(Context context, String spoken, boolean exactOnly) {
         java.util.List<String> labels = labels(context);
-        return labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly);
+        String app = labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly);
+        // No installed app, but this app's own screen by its whole name ("마이튜브 켜 줘"): open_app takes it there (ownScreen).
+        if (app == null && !dev.jun.gyeot.core.AppNavigation.ownScreenNamed(spoken).isEmpty()) return spoken.strip();
+        return app;
     }
     /** Tests put their own installed labels here (null: the launcher's). */
     static java.util.function.Supplier<java.util.List<String>> installed;

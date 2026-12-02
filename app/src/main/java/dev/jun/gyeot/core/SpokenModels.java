@@ -35,6 +35,7 @@ public final class SpokenModels {
         {"챗지피티", " gpt "}, {"쳇지피티", " gpt "}, {"지피티", " gpt "}, {"쥐피티", " gpt "}, {"지피트", " gpt "}, {"chatgpt", " gpt "},
         {"오픈에이아이", " openai "}, {"클로드", " claude "}, {"클라우드", " claude "}, {"클로우드", " claude "},
         {"오퍼스", " opus "}, {"오푸스", " opus "}, {"오프스", " opus "}, {"소네트", " sonnet "}, {"소넷", " sonnet "}, {"하이쿠", " haiku "},
+        {"재민이 디시전", " gemini 디시전 "}, {"제민이 디시전", " gemini 디시전 "}, {"재미니 디시전", " gemini 디시전 "},
         {"제미나이", " gemini "}, {"재미나이", " gemini "}, {"잼미나이", " gemini "}, {"제미니", " gemini "}, {"제미나", " gemini "},
         {"플래시", " flash "}, {"플레시", " flash "}, {"라이트", " lite "}, {"프로", " pro "},
         {"그로크", " grok "}, {"그록", " grok "}, {"그락", " grok "}, {"니모트론", " nemotron "}, {"네모트론", " nemotron "}, {"니모트롬", " nemotron "},

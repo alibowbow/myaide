@@ -480,6 +480,28 @@ public final class VoiceControl {
             for (Connection c : connections) if (c.engine().equals(engine) && c.ready() && c.costsNothing()) return engine;
         return "";
     }
+    /**
+     * Who takes the words when Gemini 디시전 was not sure of its choice (준: "음성조작에서 제미니 디시전 백업이 groq으로 되어있는데
+     * nim으로 바꿔줘": the unsure words went to Groq's GPT OSS 20B, which ran out of its minute's tokens): NVIDIA's free tier first,
+     * then the default order. Free or subscription only, as PREFERRED.
+     */
+    public static final List<String> DECISION_BACKUP = List.of(WorkBook.NIM, WorkBook.GROQ, WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.ANTIGRAVITY);
+    /** The AI an unsure Gemini 디시전 hands the words to: the first of DECISION_BACKUP connected and costing nothing; "" none. */
+    public static String decisionBackup(List<Connection> connections) {
+        for (String engine : DECISION_BACKUP)
+            for (Connection c : connections) if (c.engine().equals(engine) && c.ready() && c.costsNothing()) return engine;
+        return "";
+    }
+    /**
+     * What the bubble says after a model was named: the matcher's line when the choice was kept and that model answers now;
+     * otherwise what did happen, never "바꿨어요". said: the matcher's line; chosen: the model named; answering: who answers the
+     * next words ("" none); kept: the choice read back is the one named.
+     */
+    public static String changedLine(String said, String chosen, String answering, boolean kept) {
+        if (!kept) return "모델을 바꾸지 못했어요 · 지금은 " + (answering.isEmpty() ? "쓸 AI가 없어요" : answering + VoiceControl.ro(answering) + " 판단해요");
+        if (answering.equals(chosen)) return said;
+        return chosen + VoiceControl.ro(chosen) + " 골랐지만 연결이 안 돼서 " + (answering.isEmpty() ? "쓸 AI가 없어요" : "지금은 " + answering + VoiceControl.ro(answering) + " 판단해요");
+    }
     /** Who answers: the AI the mode has (the user's pick or its default) while connected, else a free or subscription one; "" none. */
     public static String engine(String chosen, List<Connection> connections) {
         for (Connection c : connections) if (c.engine().equals(chosen) && c.ready()) return chosen;

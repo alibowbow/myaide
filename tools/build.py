@@ -784,6 +784,18 @@ if __name__ == '__main__':
     buddy_picture.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', buddy_picture, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BuddyPictureRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (buddy_picture, jars[-1]))), 'dev.jun.gyeot.core.BuddyPictureRegression'])
+    # 음성조작의 디시전 백업·말로 바꾼 모델·GPT 이어받기 (core/VoiceControl, SpokenModels, ResponseSocket): NVIDIA first when 디시전
+    # is unsure, "바꿨어요" only when it is so, "재민이 디시전", and a socket that refuses stream_id going on over HTTP.
+    voice_backup = BUILD / 'voice-backup-checks'
+    voice_backup.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', voice_backup, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceBackupRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_backup, *jars))), 'dev.jun.gyeot.core.VoiceBackupRegression'])
+    # 가짜 폰 (tools/FakePhoneRegression): linked screens that tap, type and go back, every step judged by the app's own gate;
+    # whole jobs end to end (the GPT controller and its phone_batch, Gemini 디시전), what they did read off the phone's own record.
+    fake_phone = BUILD / 'fake-phone-checks'
+    fake_phone.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', fake_phone, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/FakePhoneRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (fake_phone, *jars))), 'dev.jun.gyeot.core.FakePhoneRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

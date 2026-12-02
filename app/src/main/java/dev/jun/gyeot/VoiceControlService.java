@@ -530,9 +530,9 @@ public final class VoiceControlService extends Service {
                 if (answer == null) return;
                 if (answer == UNSURE) {
                     // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
-                    // 가줘" navigate 48%): the words go to a free or subscription AI (Groq → GPT → Grok → Claude 구독 → NIM →
-                    // Antigravity; never Gemini or a paid key by itself), through the same checks.
-                    String free = VoiceControl.defaultEngine(ScopedModels.voiceConnections(store));
+                    // 가줘" navigate 48%): the words go to a free or subscription AI, NVIDIA first (VoiceControl.DECISION_BACKUP:
+                    // NIM → Groq → GPT → Grok → Claude 구독 → Antigravity; never Gemini or a paid key by itself), through the same checks.
+                    String free = VoiceControl.decisionBackup(ScopedModels.voiceConnections(store));
                     if (free.isEmpty()) {
                         remember(words, "무시함(디시전 확신 없음)"); timed(t);
                         if (!playing) show("확신이 없어서 안 했어요 · 다시 말해 주세요", DECISION); else rest();
@@ -587,6 +587,7 @@ public final class VoiceControlService extends Service {
     private static final String UNSURE = new String("unsure");
     /** An act held for a spoken yes, with its question in the bubble. */
     private void ask(JSONObject act, String words, String who, VoiceSteps.Timing t, boolean playing) {
+        act = VoiceWords.meant(act, words);
         String question = VoiceControl.confirmQuestion(act, playing);
         waiting = new Held(act, words, false, SystemClock.uptimeMillis());
         remember(words, "물어봄: " + question);
@@ -707,6 +708,9 @@ public final class VoiceControlService extends Service {
     /** The act, by the phone's own runner (BuddyActs, its gates and its words for the owner's own), and its one line. */
     private void act(JSONObject act, String words, String said, long mine) { act(act, words, said, mine, new VoiceSteps.Timing()); }
     private void act(JSONObject act, String words, String said, long mine, VoiceSteps.Timing t) {
+        // Words that say to close an app are never an opening (VoiceWords.meant): then the model's own line goes too.
+        JSONObject meant = VoiceWords.meant(act, words);
+        if (meant != act) { store.phoneLog("  · 음성조작 · 끄라는 말이라 열지 않고 끔"); act = meant; said = ""; }
         stage(VoiceSteps.Stage.DOING, "");
         BuddyVoice.Outcome o = BuddyActs.run(this, act, words, true, false, (name, fix) -> show(name + " 열었는데 화면에 안 떴어요", ""));
         t.done = clock.getAsLong(); timed(t);
@@ -771,9 +775,20 @@ public final class VoiceControlService extends Service {
                 default -> {}
             }
         } catch (Exception failed) { show("모델을 바꾸지 못했어요 · " + failed.getMessage(), ""); return; }
-        remember(words, "모델: " + r.say());
-        warmWhich();
-        show(r.say(), "");
+        // Said only as it really is now (준: "음성조작중 음성조작 모델 바꾸는게 안되는데 됐다고 거짓으로 답해": the bubble said
+        // "바꿨어요" from the name heard while the button kept the old model): the choice read back, and who answers the next words.
+        String said = r.say();
+        if (r.kind() == SpokenModels.Kind.CHANGED) {
+            String chosen = shortName(r.offer().engine(), r.offer().id());
+            boolean kept;
+            try { ScopedModels now = ScopedModels.voiceControl(store); kept = r.offer().engine().equals(now.engine()) && r.offer().id().equals(now.model(r.offer().engine())); }
+            catch (Exception unreadable) { kept = false; }
+            String answering = modelShort();
+            said = VoiceControl.changedLine(said, chosen, answering, kept);
+        }
+        remember(words, "모델: " + said);
+        warmWhich(); relabel();
+        show(said, "");
     }
     /** The models every connected AI offers, as ModelPopover lists them, with their thinking levels' words. */
     static List<SpokenModels.Offer> offers(AppStore store, ScopedModels scope) {

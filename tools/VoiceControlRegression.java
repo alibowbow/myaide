@@ -633,7 +633,12 @@ final class VoiceControlRegression {
         check(early.respond(new JSONArray(opened.toString())).text.startsWith(DecisionPhone.HANDED_BACK), "done 60% with nothing done: handed back");
         check(DecisionPhone.plain(early.handedBack()).contains("아무것도 하기 전"), "why: " + DecisionPhone.plain(early.handedBack()));
         check(DecisionPhone.move(answer("done", 0.6), chrome, "", DecisionPhone.options(chrome, "", false), "g", 1).report().startsWith("요청한 작업을 마쳤어요"), "done after a move of its own: finished");
-        check(DecisionPhone.move(answer("done", 0.9), chrome, "", DecisionPhone.options(chrome, "", false), "g", 0).report().startsWith("요청한 작업을 마쳤어요"), "plainly already so (90%): finished");
+        // 2026-12-03 기록: "접속해 줘" on Chrome, done 98% at the first step with nothing done, ended "Chrome 일 끝났어!". Before any
+        // move of its own a "done" is a guess however sure: handed back (the GPT takeover looks, or it says nothing was done).
+        for (double guess : new double[]{0.9, 0.98}) {
+            DecisionPhone.Move m = DecisionPhone.move(answer("done", guess), chrome, "", DecisionPhone.options(chrome, "", false), "g", 0);
+            check(m.report().startsWith(DecisionPhone.HANDED_BACK) && m.report().contains("아무것도 하지 않았"), "done " + guess + " with nothing done: handed back: " + m.report());
+        }
         // What it may choose on a screen: the app's menu is named as one (데스크톱 사이트 is behind Chrome's ⋮), the phone's keys, a long press.
         java.util.Map<String, String> options = DecisionPhone.options(chrome, "", false);
         check(options.get("tap_e2").contains("opens this app's menu"), "the ⋮ button is told as the menu: " + options.get("tap_e2"));
