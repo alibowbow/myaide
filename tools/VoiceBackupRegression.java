@@ -43,10 +43,63 @@ public final class VoiceBackupRegression {
         JSONObject other = new JSONObject().put("type", "error").put("status", 400).put("error", new JSONObject().put("message", "Unsupported parameter: temperature").put("param", "temperature"));
         check(!new ResponseSocket.ApiFailure(other).transportUnsupported(), "another refused parameter is not the socket's");
         record1203();
+        terra();
         System.out.println("Voice backup regression checks passed: " + checks);
     }
 
     /** The other lines of the same 기록: a yes said short, a website by its name, an app to close, an app's own screen. */
+    /**
+     * 준: "지피티 6.1테라로 바꿔달라 아무리말해도 같은 메세지가 떠": the recognizer wrote Terra in Hangul (테라), only "gpt 6.1"
+     * was heard, both GPT-6.1 Terra and GPT-6.1-Sol fit, and every try asked "… 중 어느 거요?". A name alone did not answer it.
+     */
+    private static void terra() {
+        SpokenModels.Offer terra = new SpokenModels.Offer(WorkBook.CHATGPT, "gpt-6.1-terra", "GPT-6.1 Terra", List.<String[]>of(new String[]{"high", "높음"}, new String[]{"low", "낮음"}));
+        SpokenModels.Offer sol = new SpokenModels.Offer(WorkBook.CHATGPT, "gpt-6.1-sol", "GPT-6.1-Sol", List.of());
+        SpokenModels.Offer mini = new SpokenModels.Offer(WorkBook.CHATGPT, "gpt-6.1-mini", "GPT-6.1 mini", List.of());
+        SpokenModels.Offer luna = new SpokenModels.Offer(WorkBook.GROK, "grok-5-luna", "Grok 5 Luna", List.of());
+        List<SpokenModels.Offer> offers = List.of(terra, sol, mini, luna);
+        String[][] said = {
+            {"지피티 6.1테라로 바꿔 줘", "GPT-6.1 Terra"}, {"지피티 6.1 테라로 바꿔줘", "GPT-6.1 Terra"}, {"GPT 6.1 테라 모델로 바꿔", "GPT-6.1 Terra"},
+            {"지피티 육점일 테라로 바꿔 줘", "GPT-6.1 Terra"}, {"GPT 6.1 솔로 바꿔 줘", "GPT-6.1-Sol"}, {"지피티 6.1 솔로 바꿔", "GPT-6.1-Sol"},
+            {"지피티 6.1 미니로 바꿔 줘", "GPT-6.1 mini"}, {"그록 5 루나로 바꿔 줘", "Grok 5 Luna"},
+        };
+        for (String[] c : said) {
+            SpokenModels.Result r = SpokenModels.match(c[0], offers, null);
+            check(r.kind() == SpokenModels.Kind.CHANGED && r.offer().label().equals(c[1]), c[0] + " → " + r.kind() + " " + r.say());
+        }
+        SpokenModels.Result both = SpokenModels.match("지피티 6.1로 바꿔 줘", offers, null);
+        check(both.kind() == SpokenModels.Kind.AMBIGUOUS && both.close().size() == 3, "no name said: still asked " + both.say());
+        // The answer to the question: a name or a place alone, with or without 바꿔, and the level said with it.
+        List<SpokenModels.Offer> close = List.of(terra, sol);
+        String[][] answers = {{"테라", "GPT-6.1 Terra"}, {"테라로 해 줘", "GPT-6.1 Terra"}, {"테라 거", "GPT-6.1 Terra"}, {"솔", "GPT-6.1-Sol"},
+            {"솔로", "GPT-6.1-Sol"}, {"Sol", "GPT-6.1-Sol"}, {"첫 번째", "GPT-6.1 Terra"}, {"두 번째 거", "GPT-6.1-Sol"}, {"뒤에 거", "GPT-6.1-Sol"},
+            {"마지막 거로", "GPT-6.1-Sol"}, {"지피티 6.1테라로 바꿔 줘", "GPT-6.1 Terra"}};
+        for (String[] c : answers) {
+            SpokenModels.Result r = SpokenModels.pick(c[0], close);
+            check(r.kind() == SpokenModels.Kind.CHANGED && r.offer().label().equals(c[1]), "answer " + c[0] + " → " + r.kind());
+        }
+        SpokenModels.Result high = SpokenModels.pick("테라 하이로", close);
+        check(high.kind() == SpokenModels.Kind.CHANGED && high.offer() == terra && "high".equals(high.effort()), "answer with a level: " + high.say());
+        for (String noise : new String[]{"응", "음악 틀어 줘", "다음 곡", "집으로 가자", "", "바꿔 줘", "지피티 6.1"})
+            check(SpokenModels.pick(noise, close).kind() == SpokenModels.Kind.NOT_ASKED, "no answer: " + noise);
+        check(SpokenModels.pick("테라", List.of(terra)).kind() == SpokenModels.Kind.NOT_ASKED, "nothing was asked between two");
+        // How a Hangul word sounds against a Latin name word: alike where Korean hears them alike, not where it does not.
+        String[][] alike = {{"테라", "terra"}, {"솔", "sol"}, {"아스트라", "astra"}, {"루나", "luna"}, {"미니", "mini"}, {"프로", "pro"}, {"플래시", "flash"}, {"소넷", "sonnet"}, {"노바", "nova"}};
+        for (String[] c : alike) check(SpokenModels.soundsLike(c[0], c[1]), c[0] + " sounds like " + c[1]);
+        String[][] apart = {{"바꿔", "sol"}, {"테라", "sol"}, {"솔", "terra"}, {"해", "h"}, {"줘", "jo"}, {"노래", "nova"}, {"모델", "mini"}};
+        for (String[] c : apart) check(!SpokenModels.soundsLike(c[0], c[1]), c[0] + " is not " + c[1]);
+        // The question's own voice glued in front of the answer: only what follows it.
+        check(VoiceControl.withoutOwnQuestion("GPT-6.1 Terra, GPT-6.1-Sol 중 어느 거요. 이름만 말해 주세요 테라").equals("테라"), "the question's voice cut off");
+        check(VoiceControl.withoutOwnQuestion("GPT-6.1 Terra, GPT-6.1-Sol 중 어느 거요 솔").equals("솔"), "cut at the question's end word too");
+        // The question's voice heard back after it ended (4 letters or more of it alone) is no command; the answer is.
+        String q = VoiceControl.spoken("길안내를 끌까요? ‘응’ 하면 할게요");
+        for (String echo : new String[]{"길안내를 끌까요 응 하시면 할 게", "길안내를 끌까", "하시면 할게", "길안내를 끌까요?"}) check(VoiceControl.ownEcho(echo, q), "echo: " + echo);
+        for (String answer : new String[]{"응", "응 해 줘", "네", "길안내 꺼 줘", "아니", "다음 곡", ""}) check(!VoiceControl.ownEcho(answer, q), "answer: " + answer);
+        check(!VoiceControl.ownEcho("길안내를 끌까요", ""), "no question asked: no echo");
+        check(VoiceControl.whichModel(both.say()).endsWith("이름만 말해 주세요"), "the question says a name will do");
+        check(VoiceControl.spoken(VoiceControl.whichModel("GPT-6.1 Terra, GPT-6.1-Sol 중 어느 거요?")).contains("이름만 말해 주세요"), "said aloud whole");
+    }
+
     private static void record1203() {
         // "홈 화면으로 갈까요?" → "가져." (가 줘): a yes, only with nothing playing and no navigation voice.
         for (String yes : new String[]{"가져.", "가 줘", "그래", "좋아", "해 줘", "응", "네"}) check(VoiceWords.loneYes(yes, false, false), "a yes: " + yes);

@@ -873,6 +873,49 @@ public class VoiceControlTests {
     }
 
     /**
+     * A question said aloud hushes the microphone only while its voice really plays (0.4.714 hushed from the asking, the phone's
+     * voice engine not ready yet, and the "응" said at once was dropped: CI's aLoneYesAnswersOnlyInAQuietCar and
+     * theLogsCommandsNeedNoModel). Its voice heard back after it ended, cut where the recognizer split it, is no command either,
+     * and the question still waits for the yes. A fake voice engine (Robolectric's): nothing is played.
+     */
+    @Test public void theQuestionsOwnVoiceIsNoCommand() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>(); List<String> ended = new ArrayList<>();
+        BuddyActs.navigationEnder = pkg -> { ended.add(pkg); return true; };
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        VoiceControlService.plays = context -> false;
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            guiding(true);
+            hear(service, "종료해 줘.");
+            assertEquals("길안내를 끌까요? ‘응’ 하면 할게요", store.status);
+            android.speech.tts.TextToSpeech voice = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertNotNull("the question is said aloud", voice);
+            shadowOf(voice).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); idle();
+            assertEquals("said as a sentence", "길안내를 끌까요? 응 하시면 할게요", shadowOf(voice).getLastSpokenText());
+            // Asked, not yet playing: nothing is hushed (the engine may take seconds to start, or never).
+            long hush = ReflectionHelpers.<Long>getField(service, "hushUntil");
+            assertTrue("no hush before the voice plays", hush <= android.os.SystemClock.uptimeMillis());
+            // Playing: what the microphone hears is the question.
+            shadowOf(voice).getUtteranceProgressListener().onStart("voice-control-question"); idle();
+            say(service, "응");
+            assertTrue("heard while the question plays: no yes", ended.isEmpty());
+            assertTrue("the question still waits", service.asking());
+            shadowOf(voice).getUtteranceProgressListener().onDone("voice-control-question"); idle();
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(600)); idle();
+            // Its voice heard back a moment after it ended, split where the recognizer split it.
+            say(service, "길안내를 끌까요 응 하시면 할 게");
+            assertTrue("the question's own voice is no command", ended.isEmpty());
+            assertTrue("and the question still waits", service.asking());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("질문 소리라 무시함"));
+            hear(service, "응");
+            assertEquals("the yes after it ends the guidance", List.of(NMAP), ended);
+        } finally {
+            guiding(false); VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; service.onDestroy();
+        }
+    }
+
+    /**
      * Nothing of the mode is drawn over the lock screen: the screen watch moved only the model button, and the bubble (an
      * accessibility overlay: 듣는 중 with its moving bars) stayed over the keyguard until some answer came. The model menu does
      * not open behind the keyguard (it would hold every later line back). Unlocked, the bubble is back with what goes on now.

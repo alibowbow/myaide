@@ -124,6 +124,9 @@ public final class VoiceControlService extends Service {
     private record Held(JSONObject act, String words, boolean readBack, long since) {}
     /** The last question asked (it stays after waiting is taken by the next words), for a command said again. */
     private volatile Held lastAsked;
+    /** The models "… 중 어느 거요?" named, and when (a name or a place alone answers it for a little while: SpokenModels.pick). */
+    private volatile List<SpokenModels.Offer> modelsAsked = List.of();
+    private volatile long modelsAskedAt;
     private volatile Held waiting;
     private final AtomicReference<Runnable> cancel = new AtomicReference<>();
     private String noteSaid = "";
@@ -419,15 +422,27 @@ public final class VoiceControlService extends Service {
      * A question that waits CONFIRM_MS for a spoken yes. It must be seen while it waits: the model menu in front closes for it
      * (before, the question went only to the phone log and a "응" from anyone in those 12 s ran an act nobody was asked about).
      */
-    private void question(String line, String who) { main.post(this::closeMenu); show(line, who, CONFIRM_MS); sayAloud(line); }
+    private void question(String line, String who) {
+        main.post(this::closeMenu); show(line, who, CONFIRM_MS);
+        questionSaid = VoiceControl.spoken(line); questionAt = SystemClock.uptimeMillis();
+        sayAloud(line);
+    }
 
     // ── a question said aloud (준: "운전하니까 안보이지 전방주시해야되는데", "폰화면을 못보자나") ─────────────
     /** The device's own voice for questions only: answers stay in the bubble, silent, as the mode is meant. */
     private android.speech.tts.TextToSpeech asker;
     private volatile boolean askerReady;
     private String askerPending;
-    /** Until this uptime the microphone hears the question's own voice: nothing heard then is a command. */
+    /**
+     * Until this uptime the microphone hears the question's own voice: nothing heard then is a command. Set when the voice really
+     * starts (onStart), not when it is asked for: 0.4.714 hushed from the asking, the engine not ready yet, and a "응" said at once
+     * was dropped for seconds.
+     */
     private volatile long hushUntil;
+    /** The question last said aloud (as said) and when: heard back alone, a while after its voice ended, it is no command. */
+    private volatile String questionSaid = "";
+    private volatile long questionAt;
+    private volatile String askerSaying = "";
     private android.media.AudioFocusRequest askerFocus;
     private static final android.media.AudioAttributes GUIDANCE = new android.media.AudioAttributes.Builder()
         .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build();
@@ -437,7 +452,6 @@ public final class VoiceControlService extends Service {
         if (words.isEmpty()) return;
         main.post(() -> {
             if (!running) return;
-            hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(words);
             if (asker != null && askerReady) { speakNow(words); return; }
             askerPending = words;
             if (asker != null) return;
@@ -446,7 +460,7 @@ public final class VoiceControlService extends Service {
                 if (!askerReady) { hushUntil = 0; store.phoneLog("  · 음성조작 · 질문을 소리로 말하지 못했어요 (휴대폰 음성 엔진)"); return; }
                 asker.setLanguage(java.util.Locale.KOREAN); asker.setAudioAttributes(GUIDANCE);
                 asker.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
-                    @Override public void onStart(String id) {}
+                    @Override public void onStart(String id) { main.post(() -> hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(askerSaying)); }
                     @Override public void onDone(String id) { main.post(() -> { hushUntil = SystemClock.uptimeMillis() + 400; letFocusGo(); }); }
                     @Override public void onError(String id) { main.post(() -> { hushUntil = 0; letFocusGo(); }); }
                 });
@@ -461,7 +475,7 @@ public final class VoiceControlService extends Service {
             askerFocus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(GUIDANCE).build();
             try { audio.requestAudioFocus(askerFocus); } catch (RuntimeException refused) { askerFocus = null; }
         }
-        hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(words);
+        askerSaying = words;
         asker.speak(words, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice-control-question");
         store.phoneLog("  · 음성조작 · 질문을 소리로 · " + words);
     }
@@ -530,7 +544,10 @@ public final class VoiceControlService extends Service {
     private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t) {
         // The question's own voice (sayAloud) is no command; an answer glued after it keeps only what follows.
         if (SystemClock.uptimeMillis() < hushUntil) { remember(raw == null ? "" : raw, "무시함(질문을 말하는 중)"); rest(); return; }
-        if (waiting != null && raw != null) raw = VoiceControl.withoutOwnQuestion(raw);
+        if ((waiting != null || !modelsAsked.isEmpty()) && raw != null) raw = VoiceControl.withoutOwnQuestion(raw);
+        // The question's voice heard back after it ended (the gate closes and the words come a second later), cut where the
+        // recognizer split it ("…할 게"): no command, and the question still waits.
+        if (raw != null && SystemClock.uptimeMillis() - questionAt < CONFIRM_MS && VoiceControl.ownEcho(raw, questionSaid)) { remember(raw, "무시함(질문 소리)"); store.phoneLog("  · 음성조작 · 질문 소리라 무시함 · " + raw); rest(); return; }
         String heardWords = VoiceControl.clean(raw);
         // "응" · "네" · "예" alone is one letter, dropped as a recognizer's noise otherwise: while a question waits ("…‘응’ 하면
         // 할게요") it is that question's yes, in a quiet car only (VoiceWords.loneYes: nothing plays, the navigation voice was not
@@ -556,6 +573,13 @@ public final class VoiceControlService extends Service {
                 return;
             }
             if (due && words.matches("^(아니|아냐|아니야|하지 ?마|됐어|취소|그만)\\S*$")) { show("안 할게요", ""); remember(words, "취소함"); return; }
+        }
+        // "… 중 어느 거요?" was asked (준: "지피티 6.1테라로 바꿔달라 아무리말해도 같은 메세지가 떠"): "테라", "솔", "첫 번째" alone
+        // is the answer for a little while, with no 바꿔 (before, a name alone was no model change and went to the AI).
+        List<SpokenModels.Offer> choices = modelsAsked;
+        if (choices.size() > 1 && SystemClock.uptimeMillis() - modelsAskedAt < CONFIRM_MS + 3_000) {
+            SpokenModels.Result picked = SpokenModels.pick(words, choices);
+            if (picked.kind() == SpokenModels.Kind.CHANGED) { t.how = FAST; setModel(words, picked); return; }
         }
         // What the phone decides by itself, with no AI request (core/VoiceWords.local, in its order): the mode's model menu
         // ("모델 변경 메뉴 띄워줘"), the mode's own words (a bare 종료 is not the mode's while guidance or music runs), a model named,
@@ -830,7 +854,13 @@ public final class VoiceControlService extends Service {
         SpokenModels.Offer current = null;
         String engine = scope.engine();
         if (!engine.isBlank()) for (SpokenModels.Offer o : offers) if (o.engine().equals(engine) && o.id().equals(scope.model(engine))) current = o;
-        SpokenModels.Result r = SpokenModels.match(words, offers, current);
+        setModel(words, SpokenModels.match(words, offers, current));
+    }
+    /** The model (or level) matched, set, read back and said; a question of several names asked aloud, its names kept for the answer. */
+    private void setModel(String words, SpokenModels.Result r) {
+        ScopedModels scope;
+        try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { show(e.getMessage(), ""); return; }
+        modelsAsked = List.of();
         try {
             switch (r.kind()) {
                 case CHANGED -> {
@@ -854,6 +884,12 @@ public final class VoiceControlService extends Service {
         }
         remember(words, "모델: " + said);
         warmWhich(); relabel();
+        if (r.kind() == SpokenModels.Kind.AMBIGUOUS && r.close().size() > 1) {
+            // Asked aloud like the mode's other questions (준 drives and does not read the bubble), its answer taken by name.
+            modelsAsked = List.copyOf(r.close()); modelsAskedAt = SystemClock.uptimeMillis();
+            question(VoiceControl.whichModel(said), "");
+            return;
+        }
         show(said, "");
     }
     /** The models every connected AI offers, as ModelPopover lists them, with their thinking levels' words. */

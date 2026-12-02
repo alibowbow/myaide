@@ -307,9 +307,21 @@ public final class VoiceControl {
      */
     public static String withoutOwnQuestion(String heard) {
         if (heard == null) return "";
-        int at = heard.lastIndexOf("할게요");
-        return at < 0 ? heard : heard.substring(at + "할게요".length()).replaceAll("^[\\s.,!?]+", "").strip();
+        int at = -1, end = 0;
+        for (String last : new String[]{"할게요", "말해 주세요", "말해주세요", "어느 거요", "어느 거예요"}) { int i = heard.lastIndexOf(last); if (i > at) { at = i; end = i + last.length(); } }
+        return at < 0 ? heard : heard.substring(end).replaceAll("^[\\s.,!?]+", "").strip();
     }
+    /**
+     * Whether words heard are only the question's own voice coming back through the microphone (a part of it, four letters or
+     * more, spaces and marks aside): "길안내를 끌까요 응 하시면 할 게" is, a lone "응" (the answer) is not.
+     */
+    public static boolean ownEcho(String heard, String question) {
+        if (heard == null || question == null || question.isBlank()) return false;
+        String h = heard.replaceAll("[^가-힣A-Za-z0-9]", ""), q = question.replaceAll("[^가-힣A-Za-z0-9]", "");
+        return h.length() >= 4 && q.contains(h);
+    }
+    /** What the bubble and the voice ask when a spoken model name fits several: the names, and that a name alone will do. */
+    public static String whichModel(String names) { return names + " · 이름만 말해 주세요"; }
 
     /**
      * Whether two acts are the same one: the same tool on the same thing (destination, app, query, who and text, key, mode …).
