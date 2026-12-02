@@ -22,7 +22,7 @@ CACHE = Path(os.environ.get('GYEOT_BUILD_CACHE', ROOT / '.cache')).resolve()
 DEPS = ROOT / '.deps'
 BUILD = ROOT / 'build'
 # Maven Central answers on both hosts; the second is tried when the first refuses or rate-limits.
-MAVEN_MIRRORS = ('https://repo1.maven.org/maven2', 'https://repo.maven.apache.org/maven2')
+MAVEN_MIRRORS = ('https://repo1.maven.org/maven2', 'https://repo.maven.apache.org/maven2', 'https://maven-central.storage-download.googleapis.com/maven2')
 
 
 def gradle_config():
@@ -320,6 +320,149 @@ def test(jars):
         subprocess.run(['sh', str(ROOT / 'tests' / suite / 'run.sh')], cwd=ROOT, env=dict(os.environ, JSON_JAR=str(json_jar)), check=True)
 
 
+def composer_violations(root=ROOT):
+    """Chat inputs without the one model line, or whose line opens a picker of the screen's own (see check_composers)."""
+    java = root / 'app/src/main/java/dev/jun/gyeot'
+    found = []
+    for f in sorted(java.glob('*.java')):
+        if f.name == 'Ui.java': continue
+        code = java_code(f.read_text(encoding='utf-8'))
+        if 'ui.sendButton(' not in code: continue
+        if 'ModelLine.' not in code: found.append(f'{f.name}: no model line under its input (ModelLine.make/row/show)')
+        elif 'new ModelPopover(' not in code: found.append(f'{f.name}: its model line opens a picker of its own, not the one model menu (new ModelPopover(...).show(line))')
+    # The AI 브라우저's field and its model line are placed together by BrowserComposer.addTo, which the screen tests draw: a
+    # screen adding the line itself can put a view between them or leave it out, and no test of the real screen would see it.
+    for f in sorted(java.glob('*.java')):
+        if f.name == 'BrowserComposer.java': continue
+        code = java_code(f.read_text(encoding='utf-8'))
+        if 'new BrowserComposer(' not in code: continue
+        if re.search(r'addView\(\s*[\w.]*\b(?:modelRow|modelLine)\b', code) or '.addTo(' not in code:
+            found.append(f'{f.name}: places the browser composer\'s model line itself (use BrowserComposer.addTo: the field, then its line right under it)')
+    launcher = (root / 'app/src/main/assets/decor/launcher.html').read_text(encoding='utf-8')
+    if 'id="chatModel"' not in launcher: found.append('launcher.html (퍼레와 대화 #chatModel)')
+    return found
+
+
+def check_composers():
+    """Every chat's input has its model line under it, the one ModelLine (준: "새로 대화창 만들거나 입력창 만들면 같은문제가
+    반복돼"), and a tap on it opens the one model menu, ModelPopover (준: "Ai브라우저에 안티그래비티 모델 선택이 안돼 그리고 모델
+    선택 ui가 너무 불편해 다른 대화창이랑 똑같이 수정": the AI 브라우저's line opened a sheet of its own, BrowserModelUi, with six
+    AI pills and no Antigravity). A screen with a send button (Ui.sendButton) that does not use both fails here, before anything
+    is built. 퍼레와 대화 is a web page (launcher.html): it keeps its own #chatModel line in the same look."""
+    found = composer_violations()
+    if found:
+        raise SystemExit('A chat input without the one model line and menu (ModelLine under the field, ModelPopover on a tap): ' + '; '.join(found))
+    print('Model line and model menu under every chat input: ok')
+
+
+def java_code(text):
+    """Java source with its comments taken out, lines kept (string and char literals kept, so "https://" or "*/*" do not start one)."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3); j = n if j < 0 else j + 3; out.append(text[i:j]); i = j
+        elif c in '"\'':
+            j = i + 1
+            while j < n and text[j] != c and text[j] != '\n': j += 2 if text[j] == '\\' else 1
+            out.append(text[i:j + 1]); i = j + 1
+        elif text.startswith('//', i):
+            j = text.find('\n', i); i = n if j < 0 else j
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2); j = n if j < 0 else j + 2; out.append(' ' + '\n' * text.count('\n', i, j)); i = j
+        else:
+            out.append(c); i += 1
+    return ''.join(out)
+
+
+POPUP_RULES = [
+    (re.compile(r'\.set(Items|SingleChoiceItems|MultiChoiceItems)\(|Ui\.dialog\([^;]*?\.setAdapter\('), 'an AlertDialog list (use ui.menu(title)…show(anchor): Ui.Menu)'),
+    (re.compile(r'\b(PopupMenu|ListPopupWindow)\b'), "Android's PopupMenu/ListPopupWindow (use Ui.Menu)"),
+    (re.compile(r'new\s+(android\.app\.)?AlertDialog\.Builder\s*\(|extends\s+(android\.app\.)?AlertDialog\.Builder\b'), 'an AlertDialog built past Ui.dialog (its window is not 320dp, so a Fold shows a sliver or a slab)'),
+]
+
+
+def popup_violations(root=ROOT):
+    """Menus the old way: AlertDialog lists, Android's PopupMenu, AlertDialogs not built by Ui.dialog, dialog margins by window width."""
+    found = []
+    for f in sorted((root / 'app/src/main/java').rglob('*.java')):
+        code = java_code(f.read_text(encoding='utf-8'))
+        for pattern, what in POPUP_RULES:
+            if f.name == 'Ui.java' and 'Ui.dialog' in what: continue
+            for m in pattern.finditer(code):
+                found.append(f'{f.relative_to(root)}:{code.count(chr(10), 0, m.start()) + 1}: {what}')
+    for f in sorted((root / 'app/src/main/res').glob('drawable-*w*dp*/dialog_soft.xml')):
+        found.append(f'{f.relative_to(root)}: dialog margins by window width (Android measures a dialog at 320dp or 580dp, not the window: a 100dp card on a Fold)')
+    return found
+
+
+def command_violations(root=ROOT):
+    """Command lines that carry a file's whole text as one argument ("$(cat …)"): Linux refuses an argument over 128 KiB
+    ("Argument list too long"), so a long prompt never reaches the program. The AI 브라우저's Antigravity step went to agy as
+    -p "$(cat file)": a long page with the last pages and the request passed that from the second step on. A prompt goes on
+    the program's input (AgyRunner: agy's stream-json)."""
+    found = []
+    for f in sorted((root / 'app/src/main/java').rglob('*.java')):
+        code = java_code(f.read_text(encoding='utf-8'))
+        for m in re.finditer(r'\$\(\s*cat\s', code):
+            found.append(f'{f.relative_to(root)}:{code.count(chr(10), 0, m.start()) + 1}: a file\'s text as one command-line argument (send it on the program\'s input)')
+    return found
+
+
+def check_commands():
+    """No command line carries a prompt or a page (see command_violations)."""
+    found = command_violations()
+    if found:
+        raise SystemExit('A command line carrying a whole text as one argument (Linux stops it at 128 KiB):\n  ' + '\n  '.join(found))
+    print('Prompts go on a program\'s input, not its command line: ok')
+def check_release_build():
+    """The APK the phone installs is never debuggable (데이터 탈취 방어): app/build.gradle's debug type, which it is built from,
+    says debuggable false. The built APK is checked again after signing (build) and before publishing (verify_release_candidate)."""
+    text = (ROOT / 'app/build.gradle').read_text()
+    if not re.search(r'buildTypes\s*\{\s*debug\s*\{[^}]*\bdebuggable\s+false\b', text):
+        raise SystemExit('app/build.gradle: the released APK is built from the debug type, which must say debuggable false '
+                         '(buildTypes { debug { debuggable false } }): a debuggable APK lets USB debugging read every file and key.')
+
+
+def check_popups():
+    """The app's menus are one kind (준: "오류나는 팝업메뉴", "컴팩트하지 않은 팝업메뉴 및 버튼 여전히 존재"): a small card dropping from
+    its button (Ui.Menu, Ui.popup on BrowserPopup: rows 42dp, about 300dp wide). On an unfolded Fold the 작업창 ⋯ menu, an
+    AlertDialog list, came out 100dp wide in the middle of the screen, far from its ⋯, every item over 2 to 4 lines. A screen
+    that makes a menu the old way fails here, before anything is built."""
+    found = popup_violations()
+    if found:
+        raise SystemExit('A menu or dialog made the old way (CLAUDE.md, 화면은 컴팩트하게):\n  ' + '\n  '.join(found))
+    print('Menus are Ui.Menu, dialogs Ui.dialog: ok')
+
+
+EXTENSION = ROOT / 'app/src/main/assets/browser'
+EXTENSION_LOCK = ROOT / 'tools/browser_extension.lock'
+
+
+def extension_state():
+    """The AI 브라우저's page bridge (assets/browser): its manifest version and a hash of everything else in it."""
+    digest = hashlib.sha256()
+    for f in sorted(p for p in EXTENSION.rglob('*') if p.is_file() and p.name != 'manifest.json'):
+        digest.update(f.relative_to(EXTENSION).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
+    version = json.loads((EXTENSION / 'manifest.json').read_text(encoding='utf-8'))['version']
+    return version, digest.hexdigest()
+
+
+def check_extension_version():
+    """GeckoView keeps an installed built-in extension while its version is the same (ensureBuiltIn), so a change to
+    content.js with no new manifest version never reaches the phone: the page zoom, the safety fixes and the lifted limits
+    of 2026-11-28 (0.4.659 to 0.4.674) all stayed on 1.535 and the phones went on running the old bridge. The lock holds the
+    version and the hash it was made for: changed files with the same version fail here."""
+    version, digest = extension_state()
+    lock = json.loads(EXTENSION_LOCK.read_text(encoding='utf-8')) if EXTENSION_LOCK.exists() else {}
+    if digest != lock.get('sha256'):
+        if version == lock.get('version'):
+            raise SystemExit(f'assets/browser changed but its manifest version is still {version}: phones keep the old bridge. '
+                             'Raise "version" in app/src/main/assets/browser/manifest.json, then run python3 tools/build.py --lock-extension.')
+        raise SystemExit(f'assets/browser is at version {version}: run python3 tools/build.py --lock-extension to record it.')
+    print(f'Browser bridge version {version} matches its files: ok')
+
+
 def compile_app():
     """test() covers core classes only. This compiles MainActivity, Ui, BrowserActivity and every other Android source
     against the real SDK and GeckoView, so a screen code error fails the pull request check before merging instead of
@@ -358,8 +501,13 @@ def build(android, tools, jars):
             if found != [expected]:
                 output.unlink()
                 raise SystemExit(f'APK signed with {found or "no certificate"}, expected {expected}: refusing release.')
-        if not suffix and output.stat().st_size > 100 * 1024 * 1024: raise SystemExit('Signed APK exceeds the legacy updater size limit')
-        run([tools / 'aapt2', 'dump', 'badging', output])
+        if not suffix and output.stat().st_size > 512 * 1024 * 1024: raise SystemExit('Signed APK exceeds the updater size limit (512MiB)')
+        badging = subprocess.run([str(x) for x in [tools / 'aapt2', 'dump', 'badging', output]], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+        print(badging, end='', flush=True)
+        # 데이터 탈취 방어: never a debuggable APK (run-as copies every file, a debugger reads the keys).
+        if re.search(r'^application-debuggable\s*$', badging, re.MULTILINE):
+            output.unlink()
+            raise SystemExit(f'{output.name} is debuggable: app/build.gradle must keep buildTypes debug {{ debuggable false }}. Refusing release.')
         print('APK:', output, flush=True)
 
 
@@ -368,14 +516,263 @@ if __name__ == '__main__':
     parser.add_argument('--test-only', action='store_true')
     # With --test-only, also compile the Android screens. Pull request checks turn this on by themselves.
     parser.add_argument('--compile-app', action='store_true')
+    # After raising assets/browser/manifest.json's version: records it with the files' hash (check_extension_version).
+    parser.add_argument('--lock-extension', action='store_true')
     args = parser.parse_args()
+    if args.lock_extension:
+        version, digest = extension_state()
+        lock = json.loads(EXTENSION_LOCK.read_text(encoding='utf-8')) if EXTENSION_LOCK.exists() else {}
+        if lock.get('version') == version and lock.get('sha256') != digest:
+            raise SystemExit(f'Raise the version in assets/browser/manifest.json first (it is still {version}).')
+        EXTENSION_LOCK.write_text(json.dumps({'version': version, 'sha256': digest}, indent=1) + '\n', encoding='utf-8')
+        print(f'Browser bridge {version} locked'); sys.exit(0)
+    check_extension_version()
     CACHE.mkdir(parents=True, exist_ok=True); BUILD.mkdir(parents=True, exist_ok=True)
     jars = dependencies()
     core = ROOT / 'app/src/main/java/dev/jun/gyeot/core'
     security = BUILD / 'security-checks'
     security.mkdir(parents=True, exist_ok=True)
-    javac(['-encoding', 'UTF-8', '-d', security, core / 'PhoneRisk.java', core / 'SecurityLink.java', ROOT / 'tools/SecurityRegression.java'])
-    run(['java', '-ea', '-cp', security, 'dev.jun.gyeot.core.SecurityRegression'])
+    # Also the phone's banking-app list (AutomationGate.bankingApp), so it compiles against the app's sources.
+    javac(['-encoding', 'UTF-8', '-d', security, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', core / 'PhoneRisk.java', core / 'SecurityLink.java', ROOT / 'tools/SecurityRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (security, jars[-1]))), 'dev.jun.gyeot.core.SecurityRegression'])
+    # 해킹·좀비폰 방어: the apps that could control or watch the phone (core/ZombieCheck), the smishing warning (core/Smishing),
+    # debugging and install-permission findings, background data sent, the Wi-Fi (core/WifiRisk: open, fake twin, proxy,
+    # user certificates, another app's VPN, Private DNS). A store or system app is never a suspect.
+    javac(['-encoding', 'UTF-8', '-d', security, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneDefenseRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (security, jars[-1]))), 'dev.jun.gyeot.core.PhoneDefenseRegression'])
+    trading = BUILD / 'tradingview-checks'
+    trading.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', trading, core / 'TradingViewLink.java', ROOT / 'tools/TradingViewRegression.java'])
+    run(['java', '-ea', '-cp', trading, 'dev.jun.gyeot.core.TradingViewRegression'])
+    # 이 브라우저를 문 앞에서 막는 사이트 (core/SiteCompat): 쿠팡은 Chrome 이름으로 열고 AI는 조작하지 않는다.
+    compat = BUILD / 'sitecompat-checks'
+    compat.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', compat, core / 'SiteCompat.java', ROOT / 'tools/SiteCompatRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', compat, 'dev.jun.gyeot.core.SiteCompatRegression'])
+    # 알림을 행동으로 (core/NoticeActions): parcels, bookings and messenger plans read from real-looking notices.
+    notices = BUILD / 'notice-checks'
+    notices.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', notices, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/NoticeActionsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (notices, jars[-1]))), 'dev.jun.gyeot.core.NoticeActionsRegression'])
+    # 하루 타임라인 (core/DayLog): the day's lines kept, merged and capped, never a code or money, and the answers from them.
+    daylog = BUILD / 'daylog-checks'
+    daylog.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', daylog, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DayLogRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (daylog, jars[-1]))), 'dev.jun.gyeot.core.DayLogRegression'])
+    # 지금 재생 (core/NowPlaying): which app's session is told of or commanded, what comes next only as the app shares it,
+    # a media command's answer that says what plays after it (an unchanged 다음 곡 never says it worked), the voice's note.
+    media = BUILD / 'media-checks'
+    media.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', media, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MediaRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (media, jars[-1]))), 'dev.jun.gyeot.core.MediaRegression'])
+    # 찾아 틀기 (core/PlayRequest): "X 틀어 줘" played in one go (never a phone task of taps), resume/next kept as media keys, the
+    # video picked from YouTube's results, whether it plays what was asked, the map back, and the one sentence said.
+    play = BUILD / 'play-media-checks'
+    play.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', play, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PlayMediaRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (play, jars[-1]))), 'dev.jun.gyeot.core.PlayMediaRegression'])
+    # LP 페이지의 유튜브 뮤직 (core/YtMusic, LpPlayback): YouTube Music's session as the page shows it (its place moved on by
+    # its speed, its queue only when the playing item is in it, the line and the one tap when it cannot), the keys it takes,
+    # the VOLUME and VU numbers, the ways to start his music, the source kept, and the page playing nothing of its own then.
+    ytm = BUILD / 'ytmusic-checks'
+    ytm.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', ytm, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/YtMusicRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (ytm, jars[-1]))), 'dev.jun.gyeot.core.YtMusicRegression'])
+    # 들린 말과 지시 (core/LiveHeard, VoiceAddress, LiveDelegations): on GPT-Live only words the voice acted on are an input, a
+    # hand-off over music that nothing marks as said to the assistant is checked by its hands (two lanes, never a drop), and
+    # a hands' call runs on its hand-off's words without waiting for words that never come.
+    live_input = BUILD / 'live-input-checks'
+    live_input.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', live_input, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LiveInputRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (live_input, jars[-1]))), 'dev.jun.gyeot.core.LiveInputRegression'])
+    # 보고는 알게 되는 대로 (core/NativePhoneReport, PhoneTools.settled·spoken, LiveDelegations): GPT-Live's hands' answer is
+    # checked before the voice says it and its sound is never held, a state report is a result, a progress line has the
+    # hands go on unheard, one sentence while driving, a new hand-off closes the one it replaces, and no check stays stuck.
+    voice_report = BUILD / 'voice-report-checks'
+    voice_report.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', voice_report, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceReportRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_report, jars[-1]))), 'dev.jun.gyeot.core.VoiceReportRegression'])
+    # 막히면 되살리기 (core/ScreenMatch.resolve, PhoneDispatchGuard, PhoneEnter, DecisionPhone.Takeover): a step whose page redrew is
+    # found again on the fresh read (the same view first) and run, a routine tap is not refused for a completed search word,
+    # press_enter becomes what was meant, and a task Decision hands back goes on with GPT or comes back unfinished with its screen.
+    phone_recovery = BUILD / 'phone-recovery-checks'
+    phone_recovery.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_recovery, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneRecoveryRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_recovery, jars[-1]))), 'dev.jun.gyeot.core.PhoneRecoveryRegression'])
+    # 운전 중 (core/Driving): driving known from the navigation notice or the car (never a map merely open, never earphones),
+    # one silent note as it starts and ends, the fixed rule (short answers, the direct tools, no reading the map), and the
+    # map back after the app's own job left another app over it, never when the user moved on or asked to see that app.
+    driving = BUILD / 'driving-checks'
+    driving.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', driving, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DrivingRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (driving, jars[-1]))), 'dev.jun.gyeot.core.DrivingRegression'])
+    # 사건 트리거 (core/Triggers): what is said read into a condition and an action, each kind of event matched once.
+    triggers = BUILD / 'trigger-checks'
+    triggers.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', triggers, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TriggersRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (triggers, jars[-1]))), 'dev.jun.gyeot.core.TriggersRegression'])
+    # 매크로 (core/Macros): a recording made into steps, a control found again on a changed screen, the words, the guards.
+    macros = BUILD / 'macro-checks'
+    macros.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', macros, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MacrosRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (macros, jars[-1]))), 'dev.jun.gyeot.core.MacrosRegression'])
+    # 퍼레's routine suggestion (core/Habits): a moment → app habit only when it is real, never money, never asked twice.
+    habits = BUILD / 'habit-checks'
+    habits.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', habits, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/HabitsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (habits, jars[-1]))), 'dev.jun.gyeot.core.HabitsRegression'])
+    # 오늘의 제안 (core/Proactive): a day already over never comes back (the 모임 two weeks gone, dated or not, 다음 주 토요일
+    # said back then, named by one word), a date's year from when it was said (a plan saved months ahead still ahead, a memory's
+    # date from when it came in), one date read alike in the chat, a card and the note (which keeps the year), a time today gone
+    # ends its card, the note's distances never pile up or stay, what was put away or taken stays gone, and a weekly 모임, the
+    # next one, a booked trip or another 모임 in the same place stays on.
+    suggestions = BUILD / 'suggestion-checks'
+    suggestions.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', suggestions, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/SuggestionsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (suggestions, jars[-1]))), 'dev.jun.gyeot.core.SuggestionsRegression'])
+    # 두뇌 배분 (core/BrainRoutes, Fallback, LocalAnswers, Prices): who answers, who takes over once, what is answered on the phone, what it costs.
+    brains = BUILD / 'brain-checks'
+    brains.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', brains, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrainRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (brains, jars[-1]))), 'dev.jun.gyeot.core.BrainRegression', ROOT / 'app/src/main/assets/buddy/scenarios.json'])
+    # 빠른 설정 다크 모드 (core/QuickToggles, QuickPanel; 준: "휴대폰 다크모드로 바꾸는게 안돼"): the words that ask for it (라이트 모드로 =
+    # off, never 라이트 켜 or 화면 어둡게), a tile's words with the state first or a schedule after, the label under a clickable box,
+    # the tile on page 2 behind the panel's scroll view, 디스플레이 settings' 다크 (never 다크 모드 설정), and never done unless seen.
+    quick = BUILD / 'quick-toggle-checks'
+    quick.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', quick, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/QuickToggleRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (quick, jars[-1]))), 'dev.jun.gyeot.core.QuickToggleRegression'])
+    # 홈 달력에서 일정 고치기 (core/EventEdit; 준: "새로 앱창 안 띄우고 일정 수정 바로 할 수 있게 해줘"): a new event's start, the length
+    # kept when the start moves, an end before the start refused, all-day as UTC midnights with an exclusive end, read-only
+    # reasons, and what a save or delete writes (by id, an exception for 이 일정만, the series row for 모든 반복 일정, a checked move).
+    event_edit = BUILD / 'event-edit-checks'
+    event_edit.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', event_edit, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/EventEditRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (event_edit, jars[-1]))), 'dev.jun.gyeot.core.EventEditRegression'])
+    # 홈 에이전트 결과 시트 (core/PlainCopy, AgentItems; 준: "출처랑 마크다운 자동 제거해서 텍스트로 복사하는 버튼", "가독성 좀 좋게"):
+    # an answer copied as plain text (no Markdown, citations, addresses or list of sources, a blank line between items), each
+    # item's short KST time and source taken to a quiet line above its words, citations at its end, and a result's age.
+    agent_sheet = BUILD / 'agent-sheet-checks'
+    agent_sheet.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', agent_sheet, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AgentSheetRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (agent_sheet, jars[-1]))), 'dev.jun.gyeot.core.AgentSheetRegression'])
+    # 남는 한도 (core/SpareQuota): what each free model can still take, a talk or chore spread so one model is not used up
+    # while others idle (the routing before must fail the same day), spare work's window and budget, the browser's next AI.
+    spare = BUILD / 'spare-quota-checks'
+    spare.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', spare, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/SpareQuotaRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (spare, jars[-1]))), 'dev.jun.gyeot.core.SpareQuotaRegression'])
+    # 미니앱에 다리 놓기 (core/PageBridge): a page's calls by family, their arguments, the safe tools, the limits and the grants.
+    bridge = BUILD / 'page-bridge-checks'
+    bridge.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', bridge, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PageBridgeRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (bridge, jars[-1]))), 'dev.jun.gyeot.core.PageBridgeRegression'])
+    # 마이튜브 저장 목록 (core/MyTubeBook, MyTube): a list made by hand once per name at the end of the 저장 row, renamed with all
+    # it holds, moved in its own row (it swapped with an unseen 추천 feed), videos moved between lists without loss and
+    # reordered, and the AI never landing on 준's list by a near name or rewriting it as a feed (준: "마이튜브 저장목록 편집이 안돼");
+    # a save by name ("운동 목록") goes into 운동, lists from before are 준's, and a list keeps every video and channel (no 200 · 20).
+    mytube_lists = BUILD / 'mytube-list-checks'
+    mytube_lists.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', mytube_lists, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeListsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_lists, jars[-1]))), 'dev.jun.gyeot.core.MyTubeListsRegression'])
+    # 마이튜브 피드의 기간 (core/MyTube): 영상 추천·음악 keep the period chosen (제한 없음 unless chosen), 최신 소식 always one;
+    # the search asks for uploads in it, every candidate is trimmed to it before the AI chooses, the AI is told it, the feed keeps it
+    # (준: "피드 추가하려는데 기간설정이 안 돼": only 최신 소식 had one, and a new feed starts as 영상 추천).
+    mytube_days = BUILD / 'mytube-days-checks'
+    mytube_days.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', mytube_days, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MyTubeFeedDaysRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (mytube_days, jars[-1]))), 'dev.jun.gyeot.core.MyTubeFeedDaysRegression'])
+    # 마이튜브 대화의 페이지 (VideoChat.pageAsk, wholeHtml): "페이지에 저장해줘" is done by the app, not answered with "직접 저장할 수
+    # 없습니다" and steps to paste the code into a text editor; an answer that is a whole HTML page is kept as one.
+    video_page = BUILD / 'video-page-checks'
+    video_page.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', video_page, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VideoPageRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (video_page, jars[-1]))), 'dev.jun.gyeot.core.VideoPageRegression'])
+    # 마이튜브 그림 스타일 (core/VideoChat; 준: "자꾸 이런 알록달록한 스타일로만 그려줘"): a style is a whole art direction (medium,
+    # surface, palette, layout) bound to the picture, naming the pastel notebook spread as the look not to fall back to; GPT에게 맡기기
+    # (준: "gpt에게 자유롭게 맡기기로", the default) sets none and lets GPT image choose the look, nothing turns, no colors are pushed
+    # either way, and the user's own words win. Each kind keeps its own look in any style (준: "그래픽레코딩을 골라도 적용이 안되는데?"):
+    # a drawn kind (그래픽 레코딩, 4컷 만화) takes only a style's palette, surface, mood and restraint, never a medium that erases the drawing.
+    video_style = BUILD / 'video-style-checks'
+    video_style.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', video_style, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VideoStyleRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (video_style, jars[-1]))), 'dev.jun.gyeot.core.VideoStyleRegression'])
+    # 타입캐스트 사용량 (core/TypecastUsage): Typecast's own count (GET /v1/users/me/subscription), as its dashboard shows it, from
+    # the 26th, checked before each sentence; the phone's own count only until Typecast answers, and said to be the phone's
+    # (준: "타입캐스트는 26일 기준으로 카운팅해야지": the app showed what it had counted since that version came, not 4,179).
+    typecast_usage = BUILD / 'typecast-usage-checks'
+    typecast_usage.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', typecast_usage, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TypecastUsageRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (typecast_usage, jars[-1]))), 'dev.jun.gyeot.core.TypecastUsageRegression'])
+    # 업데이트 뒤 이어서 (core/InFlight; 준: "업데이트하면서도 작업은 돌아가게해줘", "멈추는것 말고"): no hold on the installer
+    # (core/UpdateHold is gone), one thread-safe list of what runs, marks written at every step that outlive the process, and
+    # after an update every kind goes on by itself as it can (from where it was, or once again), a microphone or screen
+    # capture is offered back with '다시 켜기', a continued phone or browser job asks before a send; each run once; a crash loops nothing.
+    update_safe = BUILD / 'update-safe-checks'
+    update_safe.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', update_safe, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateSafeRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_safe, jars[-1]))), 'dev.jun.gyeot.core.UpdateSafeRegression'])
+    # 음성조작 모드 (core/VoiceControl, SpokenModels, SpeechGate; 준: "나의 음성 지시에 따라 폰조작만 하는 모드", "잡음은 알아서 거르기"):
+    # switch and stop words before any model, a model named by voice as recognizers write it ("Opus5.5 high로 바꿔줘", "지피티
+    # 오점오"), the recognizers' inventions and navigation prompts dropped, the model hears what plays and navigation, noise is
+    # never an act, the edge pull starts this mode, the voice gate sends only voice, the default AI is free or a subscription.
+    voice_control = BUILD / 'voice-control-checks'
+    voice_control.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', voice_control, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceControlRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_control, jars[-1]))), 'dev.jun.gyeot.VoiceControlRegression'])
+    check_composers()
+    check_popups()
+    check_commands()
+    check_release_build()
+    # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
+    browser_limits = BUILD / 'browser-limit-checks'
+    browser_limits.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', browser_limits, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserLimitsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_limits, jars[-1]))), 'dev.jun.gyeot.core.BrowserLimitsRegression'])
+    # AI 브라우저 기능 제한 풀기 (core/BrowserTaskTabs, BrowserSiteDialogs, BrowserDownloadPolicy, BrowserAppLinks, BrowserTools keys):
+    # several tabs per task, popups, an alert accepted while a confirm goes to the user, downloads kept, keys, app links on a tap.
+    browser_features = BUILD / 'browser-feature-checks'
+    browser_features.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', browser_features, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserFeaturesRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_features, jars[-1]))), 'dev.jun.gyeot.core.BrowserFeaturesRegression'])
+    # AI 브라우저 on a chart (core/BrowserLook, BrowserTools): look (a picture of the tab with the next step) and a point click on a
+    # drawing; the picture never in the history; "I could not see it" and choices handed back go back to the planner once each.
+    browser_look = BUILD / 'browser-look-checks'
+    browser_look.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', browser_look, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserLookRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_look, jars[-1]))), 'dev.jun.gyeot.core.BrowserLookRegression'])
+    # The AI 브라우저's essential guards without false positives (AutomationGate, BrowserDecisionEvidence, core/WorkFence).
+    browser_safety = BUILD / 'browser-safety-checks'
+    browser_safety.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', browser_safety, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BrowserSafetyRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (browser_safety, jars[-1]))), 'dev.jun.gyeot.BrowserSafetyRegression'])
+    # 데이터 탈취 방어 (core/LeakGuard, ConnectorConsent, Gmail, BrowserDecisionEvidence.leak, BrowserWorkJobs.firstAddress): what a
+    # task read goes to a site, a mail or a connector the user did not choose only after his one tap, never on a read-only request,
+    # and the user's own searches, mails and posts go on without a question.
+    leaks = BUILD / 'leak-checks'
+    leaks.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', leaks, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LeakRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (leaks, jars[-1]))), 'dev.jun.gyeot.LeakRegression'])
+    # 데이터 탈취 방어 on the phone (core/SecretCodes, PhoneLeak, OwnerSaid, VoiceCallers, PythonSandbox, Notices.secret): a code,
+    # account or card number the phone read is typed or opened elsewhere only after the owner's tap and never on a read-only
+    # request, codes reach the model masked, memory keeps only the owner's own words, only the app, home and system start voice,
+    # and code a model runs reaches neither the network nor other programs.
+    phone_leaks = BUILD / 'phone-leak-checks'
+    phone_leaks.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_leaks, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneLeakRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_leaks, jars[-1]))), 'dev.jun.gyeot.core.PhoneLeakRegression'])
+    # 메인 대화와 AI 연결의 제약 풀기 (core/MainChatContext, MainAttachments, GptSpeed, Reasoning, the protocols' cut answers,
+    # WorkBudget): a long question and many files go, an optional setting a connection refuses is left out with a note.
+    main_chat = BUILD / 'main-chat-checks'
+    main_chat.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', main_chat, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MainChatRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (main_chat, jars[-1]))), 'dev.jun.gyeot.core.MainChatRegression'])
+    # 제약 풀기 (준: "제약덩어리 앱"): saved items past their old counts, unlisted model ids sent, Office/한글/zip read as text,
+    # a browser read's answer given when the screen check fails. Installers and changed pages keep their guards.
+    unblock = BUILD / 'unblock-checks'
+    unblock.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', unblock, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UnblockRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (unblock, jars[-1]))), 'dev.jun.gyeot.core.UnblockRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

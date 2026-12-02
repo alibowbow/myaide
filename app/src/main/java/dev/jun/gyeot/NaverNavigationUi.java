@@ -60,7 +60,7 @@ final class NaverNavigationUi {
         EditText id = secret("Client ID"), secret = secret("Client Secret");
         form.addView(id); form.addView(secret);
         form.addView(ui.label("NAVER API HUB에서 ‘검색 › 지역’을 고른 Application의 [인증 정보] 두 값을 붙여 넣어 주세요. 확인한 뒤 이 기기에 암호화해 보관해요.", 12, Ui.MUTED));
-        new AlertDialog.Builder(activity).setTitle("네이버 길안내 키").setView(form).setNegativeButton("취소", null)
+        Ui.dialog(activity).setTitle("네이버 길안내 키").setView(form).setNegativeButton("취소", null)
             .setNeutralButton("발급 방법", (d, w) -> {
                 try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(GUIDE))); } catch (RuntimeException none) { store.error("브라우저를 열지 못했어요."); }
             })

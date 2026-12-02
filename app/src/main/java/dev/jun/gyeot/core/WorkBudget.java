@@ -42,6 +42,11 @@ public final class WorkBudget {
         if (failures >= 8) throw new IllegalStateException("도구가 연속으로 실패해 추가 실행을 멈췄어요. 작업은 미완료이며 이미 시도한 변경은 다시 실행하지 않았어요. 진행 기록의 오류와 변경 상태를 확인해 주세요.");
     }
     public void beforeRequest(int contextChars, Runnable guard) { guard.run(); }
+    /**
+     * The run is going nowhere: the same calls and results over and over, or a run of failing calls. The main chat then asks
+     * the model for its answer from what it has (tool_choice "none") instead of stopping it, the way beforeTool stops 작업창.
+     */
+    public boolean stuck() { return stalled || failures >= 8; }
     /** Consecutive explicit tool failures are not useful progress; successes reset this guard. */
     public void result(boolean failed) {
         failures = failed ? Math.min(8, failures + 1) : 0;

@@ -31,17 +31,24 @@ final class MyTubeClient {
         return book;
     }
 
-    /** The broadcasts on air now of these channels (a channel not on air adds nothing). Blocking. */
+    /** A progress line that is the outcome to keep showing (a channel that could not be read), not a step. */
+    static final String NOTE = "note:";
+    /**
+     * The broadcasts on air now of these channels (a channel not on air adds nothing). A channel whose page could not be read
+     * is said (progress, as a NOTE), not taken for one that is not on air. Blocking.
+     */
     static List<MyTube.Video> onAir(List<MyTube.Channel> channels, Consumer<String> progress, AtomicReference<Runnable> cancel) throws Exception {
-        List<MyTube.Video> out = new ArrayList<>();
+        List<MyTube.Video> out = new ArrayList<>(); List<String> unread = new ArrayList<>();
         for (MyTube.Channel c : channels) {
             progress.accept("‘" + c.title() + "’ 라이브를 확인하는 중");
             try { for (MyTube.Video v : channelLive(c.path(), cancel)) if (v.live() && out.stream().noneMatch(o -> o.id().equals(v.id()))) out.add(v.because(c.title() + " · 지금 방송 중")); }
             catch (java.util.concurrent.CancellationException stop) { throw stop; }
-            catch (Exception notOnAir) { /* that channel has no broadcast now */ }
+            catch (Exception failed) { if (!NO_LIVE.equals(failed.getMessage())) unread.add(c.title()); }
         }
+        if (!unread.isEmpty()) progress.accept(NOTE + "‘" + String.join("’, ‘", unread) + "’ 채널을 읽지 못했어요 · ‘라이브 확인’을 다시 눌러 주세요");
         return out;
     }
+    private static final String NO_LIVE = "이 채널은 라이브 방송이 없어요.";
     /** Chooses the feed's videos afresh and keeps them; progress says what it is doing. Blocking. */
     static List<MyTube.Video> refresh(Context context, AppStore store, MyTube.Feed feed, Consumer<String> progress, AtomicReference<Runnable> cancel) throws Exception {
         MyTubeBook book = book(context);
@@ -89,11 +96,14 @@ final class MyTubeClient {
         }
         for (MyTube.Video v : onAir) leaveOut.add(v.id());
         Map<String, MyTube.Video> found = new LinkedHashMap<>();
+        // 기간: the feed's period (최신 소식 always, 영상 추천 and 음악 when chosen) in the search and on every candidate, so the AI
+        // only ever chooses among videos uploaded in it.
+        int window = feed.window();
         for (String query : queries) {
             progress.accept("유튜브에서 " + (live ? "라이브를 " : "") + "찾는 중 · " + query);
-            JSONObject data = MyTube.initialData(get(live ? MyTube.liveSearchUrl(query) : MyTube.searchUrl(query, feed.kind(), feed.days()), cancel));
+            JSONObject data = MyTube.initialData(get(MyTube.searchUrl(query, feed), cancel));
             List<MyTube.Video> listed = data == null ? List.of() : MyTube.videos(data);
-            if (feed.kind() == MyTube.Kind.NEWS) listed = MyTube.recent(listed, feed.days());
+            listed = MyTube.inPeriod(feed, listed);
             for (MyTube.Video v : listed) {
                 // A live feed takes only broadcasts on air now; any other feed none (a broadcast never ends, and the feed plays on).
                 if (v.live() != live || leaveOut.contains(v.id()) || (!referenceTitle.isEmpty() && referenceTitle.equals(v.channel()))) continue;
@@ -107,7 +117,7 @@ final class MyTubeClient {
             if (onAir.isEmpty()) throw new IOException("지금 방송 중인 라이브를 찾지 못했어요. 잠시 뒤에 다시 골라 보세요.");
             book.videos(feed.id(), onAir, System.currentTimeMillis()); return onAir;
         }
-        if (candidates.isEmpty()) throw new IOException(feed.kind() == MyTube.Kind.NEWS ? "최근 " + Math.max(1, feed.days()) + "일 안에 올라온 영상을 찾지 못했어요. 기간을 늘리거나 설명을 바꿔 보세요." : "찾은 영상이 없어요. 설명을 바꿔 보세요.");
+        if (candidates.isEmpty()) throw new IOException(window > 0 ? "최근 " + MyTube.period(window) + " 안에 올라온 영상을 찾지 못했어요. 기간을 늘리거나 설명을 바꿔 보세요." : "찾은 영상이 없어요. 설명을 바꿔 보세요.");
         List<MyTube.Video> picks = List.of();
         if (ai != null) {
             progress.accept("AI(" + ai.name + ")가 " + candidates.size() + "개 중에서 고르는 중");
@@ -124,7 +134,7 @@ final class MyTubeClient {
     }
     /** 직접 검색: YouTube's own results for the words (videos only), as YouTube orders them. Blocking. */
     static List<MyTube.Video> search(String words, AtomicReference<Runnable> cancel) throws IOException {
-        JSONObject data = MyTube.initialData(get(MyTube.searchUrl(words, MyTube.Kind.VIDEOS, 0), cancel));
+        JSONObject data = MyTube.initialData(get(MyTube.searchUrl(words, 0), cancel));
         if (data == null) throw new IOException("유튜브 검색 결과를 읽지 못했어요. 잠시 뒤에 다시 해 주세요.");
         List<MyTube.Video> found = MyTube.videos(data);
         return found.size() > 40 ? new ArrayList<>(found.subList(0, 40)) : found;
@@ -169,7 +179,7 @@ final class MyTubeClient {
     /** A channel's 라이브 tab: on air now first, then its past broadcasts. Blocking. */
     static List<MyTube.Video> channelLive(String path, AtomicReference<Runnable> cancel) throws IOException {
         JSONObject data = MyTube.initialData(get(MyTube.channelStreamsUrl(path), cancel));
-        if (data == null) throw new IOException("이 채널은 라이브 방송이 없어요.");
+        if (data == null) throw new IOException(NO_LIVE);
         List<MyTube.Video> all = new ArrayList<>(MyTube.videos(data));
         all.sort((a, b) -> Boolean.compare(b.live(), a.live()));
         return all.size() > 40 ? new ArrayList<>(all.subList(0, 40)) : all;
@@ -199,12 +209,12 @@ final class MyTubeClient {
     static String askScoped(AppStore store, ScopedModels scope, String instructions, String input, AtomicReference<Runnable> cancel, java.util.function.Consumer<String> by) throws Exception {
         Ai ai = Ai.of(store, scope);
         if (ai == null) throw new IOException("물어보려면 아래에서 AI와 모델을 골라 주세요.");
-        if (by != null) by.accept(ai.name + " · " + new TeamRoster(store, scope).label(ai.engine, ai.model));
+        if (by != null) by.accept(ai.label());
         return ai.ask(instructions, input, cancel);
     }
     /** The name and model 마이튜브 AI talks with, for its model chip ("" when none is connected). */
     static String myTubeModel(AppStore store) {
-        try { Ai ai = Ai.of(store, ScopedModels.mytube(store)); return ai == null ? "" : ai.name + " · " + new TeamRoster(store).label(ai.engine, ai.model); }
+        try { Ai ai = Ai.of(store, ScopedModels.mytube(store)); return ai == null ? "" : ai.label(); }
         catch (Exception unavailable) { return ""; }
     }
     /** What to search when no AI chose: the feed's description, or its name. */
@@ -215,20 +225,25 @@ final class MyTubeClient {
     }
 
     /** The main chat's AI (its engine and model), asked once with no tools; null when it has no connection. */
-    private record Ai(AppStore store, String engine, String model, String effort, String name) {
+    private record Ai(AppStore store, String engine, String model, String effort, String name, boolean standIn) {
         static Ai of(AppStore store) { return of(store, null); }
-        /** With scope, that screen's own choice (마이튜브 AI's), else the main chat's. */
+        /**
+         * With scope, that screen's own choice (마이튜브 AI's), else the main chat's; when that AI was disconnected, the main
+         * chat's or any connected one stands in (ScopedModels.answering) and the labels say so.
+         */
         static Ai of(AppStore store, ScopedModels scope) {
             try {
-                ScopedModels models = scope != null ? scope : ScopedModels.main(store); String engine = models.engine();
-                if (engine == null || engine.isBlank() || !store.ready(engine)) return null;
-                String model = models.model(engine);
-                // A screen's own choice keeps its 생각 깊이; the main chat's is asked lightly.
-                String chosen = scope == null ? "" : scope.effort(engine, model);
+                ScopedModels.Answer by = (scope != null ? scope : ScopedModels.main(store)).answering();
+                if (by == null) return null;
+                String engine = by.engine(), model = by.model();
+                // A screen's own choice keeps its 생각 깊이; the main chat's (or a stand-in) is asked lightly.
+                String chosen = scope == null || by.fallback() ? "" : by.effort();
                 String effort = new TeamRoster(store).profile(engine, model).normalize(chosen == null || chosen.isBlank() ? "low" : chosen);
-                return new Ai(store, engine, model, effort, dev.jun.gyeot.core.WorkBook.author(engine));
+                return new Ai(store, engine, model, effort, dev.jun.gyeot.core.WorkBook.author(engine), scope != null && by.fallback());
             } catch (Exception unavailable) { return null; }
         }
+        /** "Claude · Opus 4.7", with "대신 답함" when it stands in for the screen's own choice. */
+        String label() { return name + " · " + new TeamRoster(store).label(engine, model) + (standIn ? " · 대신 답함" : ""); }
         String ask(String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
             return FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort, instructions, input, () -> {}, cancel);
         }

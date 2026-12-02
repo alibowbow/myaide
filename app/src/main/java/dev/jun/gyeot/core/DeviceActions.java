@@ -20,14 +20,31 @@ import org.json.JSONObject;
 import static dev.jun.gyeot.core.Jsons.*;
 
 /**
- * 시스템 동작 1부: alarms, timers, directions, media keys, the flashlight and settings screens through
+ * 시스템 동작 1부: alarms, timers, directions, play and pause, the flashlight and settings screens through
  * Android's own public intents, with no permission prompt or phone control. This validates the model's arguments
  * and describes the intents to try, in order; DeviceActionRunner resolves and fires them. Results say honestly what happened.
  */
 public final class DeviceActions {
     public static final String ALARM = "device_alarm", TIMER = "device_timer", SHOW_ALARMS = "show_alarms", NAVIGATE = "navigate",
-        MEDIA = "media", TORCH = "torch", SETTINGS = "settings_panel", ROTATION = "screen_rotation";
-    public static final Set<String> NAMES = Set.of(ALARM, TIMER, SHOW_ALARMS, NAVIGATE, MEDIA, TORCH, SETTINGS, ROTATION);
+        MEDIA = "media", TORCH = "torch", SETTINGS = "settings_panel", ROTATION = "screen_rotation", QUICK = "quick_setting";
+    public static final Set<String> NAMES = Set.of(ALARM, TIMER, SHOW_ALARMS, NAVIGATE, MEDIA, TORCH, SETTINGS, ROTATION, QUICK);
+    /**
+     * A quick setting switched from the quick panel (QuickToggles; 준: "다크모드 절전모드 이런 것 가능하게"): readback is the
+     * toggle's id, then "|on", "|off" or "|" (switched).
+     */
+    public static Action quick(String id, Boolean on) {
+        if (QuickToggles.of(id) == null) throw new IllegalArgumentException("바꿀 수 있는 빠른 설정은 " + String.join(", ", QuickToggles.ids()) + "예요.");
+        return new Action(QUICK, id + "|" + (on == null ? "" : on ? "on" : "off"), List.of(), false, false, Boolean.TRUE.equals(on), 0);
+    }
+    /** The toggle of a QUICK action. */
+    public static QuickToggles.Toggle toggle(Action action) { return QuickToggles.of(action.readback.split("\\|", -1)[0]); }
+    /** The state a QUICK action asks for, or null to switch it. */
+    public static Boolean wantedOn(Action action) { String w = action.readback.contains("|") ? action.readback.substring(action.readback.indexOf('|') + 1) : ""; return w.isEmpty() ? null : "on".equals(w); }
+    /** The settings screen for a toggle when it cannot be switched from here, or "" when there is none. */
+    public static String panelFor(QuickToggles.Toggle toggle) {
+        return switch (toggle.id()) { case "battery_saver" -> "battery"; case "dnd" -> "dnd"; case "eye_comfort" -> "night"; case "rotate" -> "rotate"; case "data" -> "data"; case "airplane" -> "airplane";
+            case "wifi" -> "wifi"; case "bluetooth" -> "bluetooth"; case "nfc" -> "nfc"; case "location" -> "location"; case "hotspot" -> "data"; default -> "display"; };
+    }
     /** A screen rotation action as done (a toggle resolved to the way it went). */
     public static Action rotation(String mode) { return new Action(ROTATION, mode, List.of(), false, false, false, 0); }
     /** 화면 방향: portrait (세로), landscape (가로), the other of the two (바꿔), or auto (자동 회전). */
@@ -48,6 +65,13 @@ public final class DeviceActions {
     private static final List<String> MEDIA_LABELS = List.of("재생", "일시정지", "다음 곡", "이전 곡");
     /** android.view.KeyEvent MEDIA_PLAY, MEDIA_PAUSE, MEDIA_NEXT, MEDIA_PREVIOUS, in MEDIA_COMMANDS order. */
     private static final int[] MEDIA_KEYS = {126, 127, 87, 88};
+    /** A media action's command (play, pause, next, previous), which goes to the playing app's own session (MediaNow). */
+    public static String mediaCommand(Action action) {
+        for (int i = 0; i < MEDIA_KEYS.length; i++) if (MEDIA_KEYS[i] == action.mediaKey) return MEDIA_COMMANDS.get(i);
+        throw new IllegalArgumentException("미디어 명령이 아니에요.");
+    }
+    /** 재생, 일시정지, 다음 곡, 이전 곡 for a command. */
+    public static String mediaLabel(String command) { int i = MEDIA_COMMANDS.indexOf(command); return i < 0 ? "미디어" : MEDIA_LABELS.get(i); }
     /**
      * Settings screens the assistant may open: plain system screens the user changes themselves, never security, accounts or
      * app permissions. Name → label, Settings.Panel action ("" when there is none), the matching Settings action.
@@ -62,11 +86,28 @@ public final class DeviceActions {
         PANELS.put("display", new String[]{"디스플레이", "", "android.settings.DISPLAY_SETTINGS"});
         PANELS.put("location", new String[]{"위치", "", "android.settings.LOCATION_SOURCE_SETTINGS"});
         PANELS.put("battery", new String[]{"절전 모드", "", "android.settings.BATTERY_SAVER_SETTINGS"});
+        // More screens the user changes themselves (퍼레's settings tool, 2026-11-26); after the first, the next ones are tried in order.
+        PANELS.put("dnd", new String[]{"방해 금지", "", "android.settings.ZEN_MODE_PRIORITY_SETTINGS", "android.settings.SOUND_SETTINGS"});
+        PANELS.put("sound", new String[]{"소리", "", "android.settings.SOUND_SETTINGS"});
+        PANELS.put("notifications", new String[]{"알림", "", "android.settings.ALL_APPS_NOTIFICATION_SETTINGS"});
+        PANELS.put("timeout", new String[]{"화면 꺼짐 시간(디스플레이)", "", "android.settings.DISPLAY_SETTINGS"});
+        PANELS.put("night", new String[]{"블루라이트(야간 모드)", "", "android.settings.NIGHT_DISPLAY_SETTINGS", "android.settings.DISPLAY_SETTINGS"});
+        PANELS.put("rotate", new String[]{"자동 회전", "", "android.settings.AUTO_ROTATE_SETTINGS", "android.settings.DISPLAY_SETTINGS"});
+        PANELS.put("apps", new String[]{"애플리케이션", "", "android.settings.MANAGE_APPLICATIONS_SETTINGS"});
+        PANELS.put("data", new String[]{"데이터 사용", "", "android.settings.DATA_USAGE_SETTINGS", "android.settings.WIRELESS_SETTINGS"});
+        PANELS.put("airplane", new String[]{"비행기 모드", "", "android.settings.AIRPLANE_MODE_SETTINGS", "android.settings.WIRELESS_SETTINGS"});
+        PANELS.put("cast", new String[]{"화면 공유(캐스트)", "", "android.settings.CAST_SETTINGS"});
+        PANELS.put("date", new String[]{"날짜와 시간", "", "android.settings.DATE_SETTINGS"});
+        PANELS.put("language", new String[]{"언어", "", "android.settings.LOCALE_SETTINGS"});
+        PANELS.put("keyboard", new String[]{"키보드", "", "android.settings.INPUT_METHOD_SETTINGS"});
     }
     public static final Set<String> PANEL_NAMES = Collections.unmodifiableSet(PANELS.keySet());
     /** Added to the phone-control instructions: these tools come before screen automation whenever they fit. */
     /** The voice model's one sentence about these tools; their declarations say the rest, briefly. */
-    public static final String PHONE_RULE = " For alarms, timers, maps, media keys, the flashlight and settings screens use device_alarm, device_timer, show_alarms, navigate, media, torch or settings_panel instead of screen automation, and say their result's say sentence.";
+    public static final String PHONE_RULE = " For alarms, timers, maps, play/pause/next on the music or video playing, the flashlight and settings screens use device_alarm, device_timer, show_alarms, navigate, media, torch or settings_panel instead of screen automation, and say their result's say sentence."
+        // The player is usually behind the app in front (the map, while driving): its screen says nothing of what plays.
+        + " For what plays now, whether it still plays, or what comes next, call " + NowPlaying.FUNCTION + ", never phone_screen. After media, say its result as it is: it names what plays now, or says that nothing changed."
+        + PlayRequest.RULE;
     private DeviceActions() {}
 
     /** One intent to try, as plain data. Extras hold Integer, Boolean, String or a List of Integer. */
@@ -123,6 +164,7 @@ public final class DeviceActions {
                 yield new Action(ROTATION, mode, List.of(), false, false, false, 0);
             }
             case SETTINGS -> settings(values);
+            case QUICK -> quick(values.optString("setting").strip(), values.has("on") ? values.optBoolean("on") : null);
             default -> throw new IllegalArgumentException("지원하지 않는 시스템 동작이에요.");
         };
     }
@@ -231,7 +273,7 @@ public final class DeviceActions {
         if (panel == null) throw new IllegalArgumentException("열 수 있는 설정 화면은 " + String.join(", ", PANEL_NAMES) + "예요.");
         List<Launch> launches = new ArrayList<>();
         if (!panel[1].isEmpty()) launches.add(new Launch(panel[1], "", "설정", "panel", Map.of()));
-        launches.add(new Launch(panel[2], "", "설정", "settings", Map.of()));
+        for (int i = 2; i < panel.length; i++) launches.add(new Launch(panel[i], "", "설정", "settings", Map.of()));
         launches.add(new Launch(SETTINGS_HOME, "", "설정", "settings_home", Map.of()));
         return new Action(SETTINGS, panel[0], launches, false, false, false, 0);
     }
@@ -249,13 +291,32 @@ public final class DeviceActions {
         return "notification";
     }
 
-    /** Started, or sent for torch and media: the honest result for the model to say. */
+    /** Started, or done for torch and sent for media (퍼레's media; the assistant's checks what plays, NowPlaying.result): the honest result. */
     public static JSONObject result(Action action, Launch launch, String route) {
         JSONObject value = obj("ok", true, "tool", action.tool, "outcome", launch != null ? launch.outcome : MEDIA.equals(action.tool) ? "sent" : "done", "readback", action.readback, "route", route,
             "say", said(action, launch));
         if (launch != null) put(value, "app", launch.app);
         if (action.confirmRequested) put(value, "confirmation_heard", action.confirmationHeard);
         return value;
+    }
+    /**
+     * A QUICK action's checked result (QuickToggles.Done, 준: "휴대폰 다크모드로 바꾸는게 안돼"): ok only when the phone was seen
+     * as asked (before, "다크 모드를 켤게요." came back at once, ok, before anything was tried); say in the assistant's words,
+     * casual in 퍼레's; on failure the reason (error) and the one tap forward (fix: accessibility, display).
+     */
+    public static JSONObject quickResult(Action action, QuickToggles.Done d) {
+        QuickToggles.Toggle t = toggle(action); Boolean wanted = wantedOn(action);
+        JSONObject value = obj("ok", d.ok(), "tool", QUICK, "outcome", d.ok() ? d.route() : "failed", "readback", action.readback,
+            "say", QuickToggles.said(t, wanted, d, false), "casual", QuickToggles.said(t, wanted, d, true));
+        if (d.state() != null) put(value, "state", d.state() ? "on" : "off");
+        if (!d.ok()) { put(value, "error", d.why()); if (!d.fix().isEmpty()) put(value, "fix", d.fix()); }
+        return value;
+    }
+    /** A QUICK action started where it cannot be waited for (the main thread): said as being done, not as done. */
+    public static JSONObject quickStarted(Action action) {
+        String name = toggle(action).name();
+        return obj("ok", true, "tool", QUICK, "outcome", "started", "readback", action.readback,
+            "say", "‘" + name + "’" + Brand.josa(name, "을", "를").substring(name.length()) + " 바꾸는 중이에요. 결과는 폰 기록에 남겨요.", "casual", name + " 바꾸는 중이야.");
     }
     /** No yes heard yet, so nothing was sent: the say sentence is the app's read-back, as the question to ask. */
     public static JSONObject ask(Action action) {
@@ -296,6 +357,7 @@ public final class DeviceActions {
     private static String said(Action action, Launch launch) {
         // Alarms and timers reach here only after a heard yes (needsConfirmation).
         return switch (action.tool) {
+            case QUICK -> { Boolean on = wantedOn(action); yield Brand.josa(toggle(action).name(), "을", "를") + (on == null ? " 바꿀게요." : on ? " 켤게요." : " 끌게요."); }
             case ALARM -> "알람을 맞췄어요: " + action.readback + ".";
             case TIMER -> action.readback + " 타이머를 시작했어요.";
             case SHOW_ALARMS -> "시계 앱의 알람 목록을 열었어요.";
@@ -305,7 +367,8 @@ public final class DeviceActions {
                 case "place" -> launch.app + "에서 ‘" + action.readback + "’ 위치를 열었어요. 길안내는 지도 앱에서 시작해 주세요.";
                 default -> launch.app + "에서 ‘" + action.readback + "’ 검색 화면을 열었어요. 길안내는 아직 시작하지 않았으니 장소를 골라 길찾기를 눌러 주세요.";
             };
-            case MEDIA -> "‘" + action.readback + "’ 신호를 보냈어요. " + (action.mediaKey == MEDIA_KEYS[0] ? "마지막으로 재생하던 앱이 받아요." : "재생 중인 앱이 받아요.");
+            // Sent without a look at what plays (퍼레's path; the voice assistant answers with NowPlaying.result after a check).
+            case MEDIA -> "‘" + action.readback + "’ 신호를 보냈어요.";
             case TORCH -> action.torchOn ? "손전등을 켰어요." : "손전등을 껐어요.";
             case ROTATION -> "auto".equals(action.readback) ? "화면 자동 회전을 켰어요." : "화면을 " + ("landscape".equals(action.readback) ? "가로" : "세로") + "로 고정했어요.";
             default -> "settings_home".equals(launch.outcome) ? action.readback + " 화면은 바로 열 수 없어서 설정 앱을 열었어요."
@@ -334,6 +397,97 @@ public final class DeviceActions {
         if (raw.isEmpty() || raw.endsWith("?") || raw.endsWith("？")) return false;
         String text = raw.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·…~。，！]+", "");
         return !text.isEmpty() && text.length() <= 20 && YES.matcher(text).matches();
+    }
+
+    // ── what the user said themselves (준: "퍼레의 판단력 … 강화해줘"): only a guessed alarm or timer waits for a yes ──
+    /** A number before its unit, as written (7시, 90초) or said (일곱 시, 삼십 분, 한 시간 반); 시·간·분 may stand right before one. */
+    private static final String NATIVE = "열두|열한|열|아홉|여덟|일곱|여섯|다섯|네|세|두|한", SINO = "(?:[일이삼사오육칠팔구]?백)?(?:[일이삼사오육칠팔구]?십)?[일이삼사오육칠팔구]?";
+    private static final Pattern AMOUNT = Pattern.compile("(?:(?<!\\d)(\\d{1,4})|(?<![가-힣&&[^시간분]])(" + NATIVE + "|" + SINO + "))\\s*(시간|시|분|초)(\\s*반(?![가-힣&&[^에으]]))?");
+    private static final Pattern CLOCK = Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)");
+    /** From now, not a time of day (10분 뒤에, 한 시간 후에, 7시 10분 전): the alarm's hour was worked out, not said. */
+    private static final Pattern RELATIVE = Pattern.compile("(분|시간)\\s*(뒤|후|있다가|이따|전)");
+    private static final Pattern MORNING = Pattern.compile("오전|아침|새벽"), AFTERNOON = Pattern.compile("오후|저녁"), NIGHT = Pattern.compile("밤"), DAYTIME = Pattern.compile("낮(?!춰)|점심");
+    private static final Pattern HALF_DAY = Pattern.compile("오전|오후|아침|저녁|밤|새벽|낮(?!춰)|점심|정오|자정"), DAY_WORDS = Pattern.compile("매일|평일|주말|마다|요일|매주");
+    /** What heard says: the hour of day (−1 none, −2 two of them), its minute (−1 none, −2 two), a length in seconds (0 none, −1 two of one unit). */
+    private record Said(int hour, int minute, int length, boolean relative) {}
+    private static Said said(String heard) {
+        String text = heard == null ? "" : heard.replaceAll("[,.!?~…·]", " ");
+        int[] hour = {-1}, minute = {-1}, hours = {-1}, minutes = {-1}, seconds = {-1}; int halves = 0;
+        // A unit said twice with two values (7시 말고 8시): −2, nothing to go by.
+        java.util.function.BiConsumer<int[], Integer> put = (slot, v) -> { if (slot[0] == -1) slot[0] = v; else if (slot[0] != v) slot[0] = -2; };
+        java.util.regex.Matcher c = CLOCK.matcher(text);
+        while (c.find()) { put.accept(hour, Integer.parseInt(c.group(1))); put.accept(minute, Integer.parseInt(c.group(2))); }
+        if (text.contains("정오")) { put.accept(hour, 12); put.accept(minute, 0); }
+        if (text.contains("자정")) { put.accept(hour, 0); put.accept(minute, 0); }
+        java.util.regex.Matcher m = AMOUNT.matcher(text);
+        while (m.find()) {
+            String n = m.group(1) != null ? m.group(1) : m.group(2);
+            if (n == null || n.isEmpty()) continue;
+            int v = number(n); boolean half = m.group(4) != null;
+            switch (m.group(3)) {
+                case "시" -> { put.accept(hour, v); if (half) put.accept(minute, 30); }
+                case "시간" -> { put.accept(hours, v); if (half) halves += 1800; }
+                case "분" -> { put.accept(minute, v); put.accept(minutes, v); if (half) halves += 30; }
+                default -> put.accept(seconds, v);
+            }
+        }
+        int length = Math.max(0, hours[0]) * 3600 + Math.max(0, minutes[0]) * 60 + Math.max(0, seconds[0]) + halves;
+        boolean lengthTwice = hours[0] == -2 || minutes[0] == -2 || seconds[0] == -2;
+        return new Said(hour[0], minute[0], lengthTwice ? -1 : length, RELATIVE.matcher(text).find());
+    }
+    private static int number(String n) {
+        if (n.chars().allMatch(Character::isDigit)) return Integer.parseInt(n);
+        int at = List.of("한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열", "열한", "열두").indexOf(n);
+        if (at >= 0) return at + 1;
+        int total = 0, digit = 0;
+        for (char ch : n.toCharArray()) {
+            int d = "일이삼사오육칠팔구".indexOf(ch) + 1;
+            if (d > 0) digit = d;
+            else { total += (digit == 0 ? 1 : digit) * (ch == '백' ? 100 : 10); digit = 0; }
+        }
+        return total + digit;
+    }
+    /**
+     * Whether heard says these values itself, so nothing was guessed: a timer's whole length (3분, 1시간 반, 90초), or an
+     * alarm's hour (in either half of the day, unless a word for the half is said: then it must agree) and minute (none
+     * said: 0), one time only, from no "N분 뒤", and for repeat days a word for them. tool: alarm or timer (or their
+     * DeviceActions names); args: the call's.
+     */
+    public static boolean stated(String tool, JSONObject args, String heard) {
+        if (args == null || heard == null || heard.isBlank()) return false;
+        String t = tool == null ? "" : tool.strip().toLowerCase(Locale.ROOT);
+        Said s = said(heard);
+        if (t.equals("timer") || t.equals(TIMER)) {
+            double want = args.optDouble("seconds", Double.NaN);
+            return !Double.isNaN(want) && s.length() > 0 && Math.round(want) == s.length();
+        }
+        if (!(t.equals("alarm") || t.equals(ALARM)) || !args.has("hour") || s.hour() < 0 || s.minute() == -2 || s.relative()) return false;
+        int hour = args.optInt("hour", -1), minute = args.optInt("minute", 0);
+        if (hour < 0 || hour > 23) return false;
+        // 15시, 0시: that hour; 3시, 12시: either half of the day.
+        if (s.hour() >= 13 || s.hour() == 0) { if (s.hour() % 24 != hour) return false; }
+        else if (s.hour() % 12 != hour % 12) return false;
+        if (minute != Math.max(0, s.minute())) return false;
+        if (MORNING.matcher(heard).find() && hour >= 12 || AFTERNOON.matcher(heard).find() && hour < 12
+            || NIGHT.matcher(heard).find() && hour < 18 && hour >= 5 || DAYTIME.matcher(heard).find() && (hour < 10 || hour > 16)
+            || wakes(heard, s.hour()) && hour >= 12) return false;
+        Object days = args.opt("days");
+        boolean repeats = days instanceof JSONArray list ? list.length() > 0 : days != null && days != JSONObject.NULL && !String.valueOf(days).isBlank();
+        return !repeats || DAY_WORDS.matcher(heard).find();
+    }
+    /** "7시에 깨워 줘": waking at 4 to 11 is the morning; at 12 to 3 it may be a nap, so it says nothing of the half of the day. */
+    private static boolean wakes(String heard, int said) { return heard.contains("깨워") && said >= 4 && said <= 11; }
+    /**
+     * Whether heard leaves the half of the day open (준: an alarm said as "7시" may be 7 or 19): an hour of 1 to 12 with no
+     * 오전·오후·아침·저녁·밤·새벽·낮·점심 and no waking at 4 to 11, and no hour of 13 or more. hour: the alarm's (used when
+     * heard says none).
+     */
+    public static boolean halfDayUnsaid(int hour, String heard) {
+        if (heard == null || heard.isBlank()) return true;
+        Said s = said(heard);
+        if (s.hour() >= 13 || s.hour() == 0 || HALF_DAY.matcher(heard).find()) return false;
+        int said = s.hour() > 0 ? s.hour() : hour % 12 == 0 ? 12 : hour % 12;
+        return !wakes(heard, said);
     }
 
     /** The next time the clock app rings for this hour:minute (and these Calendar days), as it computes it. */
@@ -406,6 +560,7 @@ public final class DeviceActions {
         JSONArray days = arr(); for (String day : List.of("mon", "tue", "wed", "thu", "fri", "sat", "sun")) days.put(day);
         JSONArray panels = arr(); for (String name : PANEL_NAMES) panels.put(name);
         JSONArray commands = arr(); for (String command : MEDIA_COMMANDS) commands.put(command);
+        JSONArray quicks = arr(); for (String id : QuickToggles.ids()) quicks.put(id);
         JSONObject confirmed = obj("type", "BOOLEAN", "description", "true only after the user's yes to the read-back");
         return arr(
             function(ALARM, "Set an alarm in the clock app; resolve 내일 7시 or 30분 뒤 to a 24-hour time." + confirm,
@@ -420,11 +575,14 @@ public final class DeviceActions {
                 obj("destination", obj("type", "STRING", "description", "As the user said it"), "mode", obj("type", "STRING", "enum", arr("car", "public", "walk", "bicycle"), "description", "Only when the user names a way of travel; leave it out otherwise (the user's default is used); never ask"),
                     "nearby", obj("type", "BOOLEAN", "description", "근처/가까운"), "pick", obj("type", "INTEGER"),
                     "via", obj("type", "ARRAY", "items", obj("type", "STRING"), "description", "경유지 in order, as said (\"회사 들렀다가 집으로\": via [회사], destination 집); at most 5")), "destination"),
-            function(MEDIA, "Send a media key to the app playing music or video.", obj("command", obj("type", "STRING", "enum", commands)), "command"),
+            function(MEDIA, "Play, pause, next or previous on the app playing music or video (it may be behind another app). The result says what plays after it, or that nothing changed.",
+                obj("command", obj("type", "STRING", "enum", commands), "app", obj("type", "STRING", "description", "Only when the user names the player (유튜브, 멜론); leave it out otherwise")), "command"),
             function(TORCH, "Turn the flashlight on or off.", obj("on", obj("type", "BOOLEAN")), "on"),
             function(ROTATION, "Turn the phone's screen to portrait (세로) or landscape (가로), the other of the two (toggle: 화면 돌려 줘, 가로세로 바꿔 줘), or back to auto-rotate.",
                 obj("mode", obj("type", "STRING", "enum", arr("portrait", "landscape", "toggle", "auto"))), "mode"),
-            function(SETTINGS, "Open a phone settings screen for the user to change.", obj("panel", obj("type", "STRING", "enum", panels)), "panel"));
+            function(QUICK, "Switch a quick setting right away, no asking: dark mode, power saving (절전 모드), Wi-Fi, Bluetooth, airplane, do not disturb, auto rotate, location, blue light filter, hotspot, NFC, mobile data.",
+                obj("setting", obj("type", "STRING", "enum", quicks), "on", obj("type", "BOOLEAN", "description", "Leave out to switch it")), "setting"),
+            function(SETTINGS, "Open a phone settings screen for the user to change (what quick_setting cannot switch).", obj("panel", obj("type", "STRING", "enum", panels)), "panel"));
     }
     private static JSONObject function(String name, String description, JSONObject props, String... required) {
         JSONObject value = obj("name", name, "description", description);

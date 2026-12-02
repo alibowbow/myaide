@@ -42,6 +42,8 @@ public final class WorkRoomState {
         rooms.remove(id); return true;
     }
     public synchronized boolean isEmpty() { return rooms.isEmpty(); }
+    /** The rooms whose runs go on now (RunningWork). */
+    public synchronized java.util.List<String> ids() { return new java.util.ArrayList<>(rooms.keySet()); }
 
     /** Display/persist a local terminal snapshot; never assert that remote effects were cancelled. */
     public static JSONArray locallyStoppedTeam(JSONArray source) {

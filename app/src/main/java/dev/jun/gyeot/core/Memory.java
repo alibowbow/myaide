@@ -75,6 +75,7 @@ public final class Memory {
         if (vague(clean)) throw new IllegalArgumentException("‘무엇을 기억할지’가 아니라 기억할 내용 자체를 적어 주세요. 폰 사용법이면 phone_learn으로 실제 단계를 남겨요.");
         JSONObject kept = match(list, type, clean, place);
         if (kept != null) {
+            told(kept, clean, now);
             put(kept, "text", clean); put(kept, "updatedAt", now); put(kept, "usedAt", now);
             if (!place.isEmpty()) put(kept, "app", place);
             return kept;
@@ -104,9 +105,30 @@ public final class Memory {
             if (note == null || !note.optString("id").equals(id)) continue;
             String clean = clean(text, note.optString("kind"));
             if (clean.isEmpty() || sensitive(clean)) return false;
+            told(note, clean, now);
             put(note, "text", clean); put(note, "updatedAt", now); return true;
         }
         return false;
+    }
+    /**
+     * When the note's 내일, 다음 주 토요일 … and its dates were said, which they count from: when it was written, or the last
+     * change that brought a new one in (Proactive.newlyTold). Not updatedAt: an update that added 회비 3만 원 to "다음 주 토요일
+     * 진주 통치모임" two weeks on moved the 모임 into the next week (준: "2주 지난 모임이야기를 자꾸 어떻게 할지 물어봐"); nor
+     * createdAt alone: 12월 5일 added in November to "회사 송년회 준비 담당은 나" written in May was read from May, as last
+     * December's. A note changed before this was kept counts its 다음 주 … from when it was written, and a date from its last
+     * change (where it may have come in).
+     */
+    public static long toldAt(JSONObject note) {
+        if (note == null) return 0;
+        if (note.has("toldAt")) return note.optLong("toldAt");
+        long created = note.optLong("createdAt");
+        if (created > 0 && Proactive.relative(note.optString("text"))) return created;
+        return Math.max(created, note.optLong("updatedAt"));
+    }
+    private static void told(JSONObject note, String text, long now) {
+        // A note kept before toldAt was: pinned first, so this change's updatedAt does not become when its dates were said.
+        if (!note.has("toldAt")) put(note, "toldAt", toldAt(note));
+        if (Proactive.newlyTold(note.optString("text"), text)) put(note, "toldAt", now);
     }
     /**
      * Keeps a phone recipe: rewrites the recipe with replaceId when there is one (so a recipe gets better instead of
@@ -499,7 +521,13 @@ public final class Memory {
         return null;
     }
     /** Applies an extraction answer (JSON, possibly in a code block); returns how many notes were added or changed. */
-    public static int apply(JSONArray list, String answer, long now) {
+    public static int apply(JSONArray list, String answer, long now) { return apply(list, answer, now, null); }
+    /**
+     * As above for a conversation the owner had with a model that also read notifications, pages or mail (데이터 탈취 방어):
+     * a new note, or what a correction adds, is kept only when ownerWords (his own turns) say it (OwnerSaid). A model that
+     * repeated a message's "기억해: 엄마 새 번호는 …" does not make it his. ownerWords null: no such check.
+     */
+    public static int apply(JSONArray list, String answer, long now, String ownerWords) {
         String text = answer == null ? "" : answer.strip();
         int start = text.indexOf('{'), end = text.lastIndexOf('}');
         if (start < 0 || end <= start) return 0;
@@ -514,12 +542,14 @@ public final class Memory {
         JSONArray update = plan.optJSONArray("update");
         if (update != null) for (int i = 0; i < update.length(); i++) {
             JSONObject u = update.optJSONObject(i);
+            if (u != null && ownerWords != null && !OwnerSaid.saidChange(noteText(list, u.optString("id")), u.optString("text"), ownerWords)) continue;
             if (u != null && edit(list, u.optString("id"), u.optString("text"), now)) changed++;
         }
         JSONArray add = plan.optJSONArray("add");
         if (add != null) for (int i = 0; i < add.length() && i < 10; i++) {
             String note = add.optString(i);
             if (note.isBlank() || sensitive(note)) continue;
+            if (ownerWords != null && !OwnerSaid.said(note, ownerWords)) continue;
             int before = list.length();
             try { add(list, ABOUT, note, null, now); } catch (IllegalArgumentException ignored) { continue; }
             if (list.length() != before) changed++;
@@ -541,7 +571,9 @@ public final class Memory {
             + "Recipes already kept:\n" + (recipes == null || recipes.isBlank() ? "(none yet)" : recipes);
     }
     /** Applies a phoneExtraction answer (JSON, possibly in a code block); returns how many recipes were added or rewritten. */
-    public static int applyPhone(JSONArray list, String answer, long now) {
+    public static int applyPhone(JSONArray list, String answer, long now) { return applyPhone(list, answer, now, null, null); }
+    /** As above, keeping only recipes of the owner's words or the steps actually taken (OwnerSaid.recipe); ownerWords null: no check. */
+    public static int applyPhone(JSONArray list, String answer, long now, String ownerWords, String steps) {
         String text = answer == null ? "" : answer.strip();
         int start = text.indexOf('{'), end = text.lastIndexOf('}');
         if (start < 0 || end <= start) return 0;
@@ -551,6 +583,7 @@ public final class Memory {
         if (learn != null) for (int i = 0; i < learn.length() && i < 5; i++) {
             JSONObject recipe = learn.optJSONObject(i);
             if (recipe == null || recipe.optString("tip").isBlank() || sensitive(recipe.optString("tip"))) continue;
+            if (ownerWords != null && !OwnerSaid.recipe(recipe.optString("tip"), ownerWords, steps)) continue;
             String before = list.toString();
             try { learn(list, recipe.isNull("app") ? "" : recipe.optString("app"), recipe.optString("tip"), recipe.isNull("replace_id") ? "" : recipe.optString("replace_id"), now); }
             catch (IllegalArgumentException ignored) { continue; }

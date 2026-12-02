@@ -1,0 +1,941 @@
+package dev.jun.gyeot;
+
+import dev.jun.gyeot.core.DecisionPhone;
+import dev.jun.gyeot.core.GroqLimits;
+import dev.jun.gyeot.core.Limits;
+import dev.jun.gyeot.core.MicShare;
+import dev.jun.gyeot.core.NimProtocol;
+import dev.jun.gyeot.core.VoiceDecision;
+import dev.jun.gyeot.core.VoiceFast;
+import dev.jun.gyeot.core.VoiceSteps;
+import dev.jun.gyeot.core.SpeechGate;
+import dev.jun.gyeot.core.SpokenModels;
+import dev.jun.gyeot.core.VoiceControl;
+import dev.jun.gyeot.core.WorkBook;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * 음성조작 모드 (준: "음성조작 모드 만들어줘", "Llm은 똑똑하니까 다른 네비안내메세지나 노랫소리 같은 잡음은 알아서 거르기", "기본을
+ * 음성조작 모드로", "음성조작모드에서 내가 세부 모델명을 지시해서 그걸로 모델도 바꿀 수 있게해줘"): the words that switch or end the
+ * mode (and the commands that are not them), a model named by voice as recognizers write it, the recognizers' inventions on
+ * music dropped, navigation prompts dropped before any model, the rules and input the model gets (what plays, navigation, the
+ * ignore rules), the decision read from its answer (noise never an act), the edge handle's default, the speech-to-text order,
+ * the voice gate, and the mode's default AI (free or subscription, never a paid key not picked). Run by tools/build.py.
+ *
+ * <p>tools/voice_control_eval.py also runs this class: --render cases.json out.json writes the rules and each case's input
+ * (and what the phone decided before any model), --decide answers.json out.json reads each model answer as the app does.
+ */
+final class VoiceControlRegression {
+    private static int checked;
+    private static void check(boolean condition, String why) { if (!condition) throw new AssertionError(why); checked++; }
+    private static void same(Object want, Object got, String why) { check(java.util.Objects.equals(want, got), why + ": want <" + want + "> got <" + got + ">"); }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length == 3 && "--render".equals(args[0])) { render(Path.of(args[1]), Path.of(args[2])); return; }
+        if (args.length >= 3 && "--decide".equals(args[0])) { decideAll(Path.of(args[1]), Path.of(args[2]), args.length > 3 ? Path.of(args[3]) : null); return; }
+        commands();
+        models();
+        inventions();
+        guidance();
+        prompt();
+        decisions();
+        edge();
+        recognizers();
+        gate();
+        defaults();
+        review();
+        fast();
+        micShare();
+        steps();
+        decisionJudge();
+        groqLimits();
+        promptSize();
+        secondReview();
+        drive1202();
+        review1202();
+        System.out.println("Voice control regression checks passed: " + checked);
+    }
+
+    /** Switch, back and stop, read before any model; the phone's own commands are none of them. */
+    private static void commands() {
+        String[] toVoice = {"음성대화 모드로 바꿔 줘", "음성 대화로 전환", "대화 모드 켜 줘", "음성대화 모드로 바꿔줘", "음성 대화 시작해 줘", "음성대화로 돌려 줘", "보이스 대화 모드로", "음성 대화 모드"};
+        for (String w : toVoice) same(VoiceControl.Command.TO_VOICE, VoiceControl.command(w), w);
+        String[] toControl = {"음성조작 모드로 바꿔", "음성 조작으로 전환해 줘", "조작 모드 켜 줘", "음성조작 모드로 돌아가", "음성조작 모드"};
+        for (String w : toControl) same(VoiceControl.Command.TO_CONTROL, VoiceControl.command(w), w);
+        String[] stop = {"그만", "종료", "음성조작 꺼", "음성 조작 꺼 줘", "음성조작 모드 종료", "그만해", "이제 그만", "음성조작 모드 끄기", "조작 모드 해제해 줘"};
+        for (String w : stop) same(VoiceControl.Command.STOP, VoiceControl.command(w), w);
+        String[] none = {"다크 모드로 바꿔 줘", "카톡 열어", "음악 다음 곡", "노래 그만 틀어", "이제 그만 울어요 그대여", "음악 꺼 줘", "절전 모드 켜", "길안내 종료해 줘",
+            "라이트 모드로 바꿔 줘", "볼륨 줄여", "운전 모드 켜 줘", "음성 녹음 앱 열어", "대화방 열어 줘", "카톡 대화 보여 줘"};
+        for (String w : none) same(VoiceControl.Command.NONE, VoiceControl.command(w), w);
+    }
+
+    /** The models the user's connections offer, as ModelPopover lists them. */
+    static final List<String[]> GPT_LEVELS = List.of(new String[]{"low", "낮음"}, new String[]{"medium", "중간"}, new String[]{"high", "높음"}, new String[]{"xhigh", "매우 높음"});
+    static final List<String[]> CLAUDE_LEVELS = List.of(new String[]{"low", "낮음"}, new String[]{"medium", "중간"}, new String[]{"high", "높음"}, new String[]{"max", "최대"});
+    static final List<SpokenModels.Offer> OFFERS = List.of(
+        new SpokenModels.Offer(WorkBook.CHATGPT, "m01", "GPT-5.5", GPT_LEVELS),
+        new SpokenModels.Offer(WorkBook.CHATGPT, "m02", "GPT-5.5 mini", GPT_LEVELS),
+        new SpokenModels.Offer(WorkBook.CHATGPT, "m03", "GPT-5.4", GPT_LEVELS),
+        new SpokenModels.Offer(WorkBook.CLAUDE, "m04", "Opus 5.5", CLAUDE_LEVELS),
+        new SpokenModels.Offer(WorkBook.CLAUDE, "m05", "Opus 4.7", CLAUDE_LEVELS),
+        new SpokenModels.Offer(WorkBook.CLAUDE, "m06", "Sonnet 4.6", CLAUDE_LEVELS),
+        new SpokenModels.Offer(WorkBook.GEMINI, "m07", "Gemini 3 Flash", List.of(new String[]{"low", "낮음"}, new String[]{"high", "높음"})),
+        new SpokenModels.Offer(WorkBook.GEMINI, "m08", "Gemini 3 Pro", List.of(new String[]{"low", "낮음"}, new String[]{"high", "높음"})),
+        new SpokenModels.Offer(WorkBook.ANTIGRAVITY, "m07", "Gemini 3 Flash", List.of()),
+        new SpokenModels.Offer(WorkBook.NIM, "m09", "Nemotron Ultra", List.of()),
+        new SpokenModels.Offer(WorkBook.NIM, "m10", "Nemotron Super", List.of()),
+        new SpokenModels.Offer(WorkBook.GROQ, "m11", "GPT OSS 120B", List.of(new String[]{"low", "낮음"}, new String[]{"high", "높음"})),
+        new SpokenModels.Offer(WorkBook.GROQ, "m12", "Qwen3 32B", List.of()));
+
+    private static void model(String words, String engine, String id, String effort) {
+        SpokenModels.Result r = SpokenModels.match(words, OFFERS, OFFERS.get(0));
+        same(SpokenModels.Kind.CHANGED, r.kind(), words + " (" + SpokenModels.read(words) + ") · " + r.say());
+        same(engine + ":" + id, r.offer().engine() + ":" + r.offer().id(), words);
+        same(effort, r.effort(), words + " level");
+    }
+    /** 준's own "Opus5.5 high로 바꿔줘" and the ways recognizers write model names. */
+    private static void models() {
+        model("Opus5.5 high로 바꿔줘", WorkBook.CLAUDE, "m04", "high");
+        model("오퍼스 5.5 하이로 바꿔 줘", WorkBook.CLAUDE, "m04", "high");
+        model("오퍼스 오점오 하이로 바꿔", WorkBook.CLAUDE, "m04", "high");
+        model("opus 5.5 high로 바꿔", WorkBook.CLAUDE, "m04", "high");
+        model("모델 GPT 5.5로 바꿔", WorkBook.CHATGPT, "m01", "");
+        model("지피티 오점오로 바꿔 줘", WorkBook.CHATGPT, "m01", "");
+        model("gpt-5.5로 바꿔", WorkBook.CHATGPT, "m01", "");
+        model("지피티 5.5 미니로 바꿔", WorkBook.CHATGPT, "m02", "");
+        model("GPT 5.5 엑스하이로 해 줘", WorkBook.CHATGPT, "m01", "xhigh");
+        model("GPT5.5 생각 깊이 높음으로 바꿔", WorkBook.CHATGPT, "m01", "high");
+        model("제미나이 3 플래시로 해 줘", WorkBook.GEMINI, "m07", "");
+        model("제미나이 삼 플래시로 바꿔", WorkBook.GEMINI, "m07", "");
+        model("안티그래비티 제미나이 3 플래시로 바꿔", WorkBook.ANTIGRAVITY, "m07", "");
+        model("오퍼스로", WorkBook.CLAUDE, "m04", "");
+        model("오퍼스로 바꿔", WorkBook.CLAUDE, "m04", "");
+        model("클로드 오퍼스 4.7로 바꿔 줘", WorkBook.CLAUDE, "m05", "");
+        model("클로드 오퍼스 사점칠 맥스로", WorkBook.CLAUDE, "m05", "max");
+        model("오퍼스 4.7 엑스하이로", WorkBook.CLAUDE, "m05", "max");
+        model("소넷으로 바꿔", WorkBook.CLAUDE, "m06", "");
+        model("니모트론 울트라로 바꿔", WorkBook.NIM, "m09", "");
+        model("네모트론 슈퍼로 바꿔 줘", WorkBook.NIM, "m10", "");
+        model("GPT로 바꿔", WorkBook.CHATGPT, "m01", "");
+        model("큐웬으로 바꿔", WorkBook.GROQ, "m12", "");
+        model("gpt oss로 바꿔 줘", WorkBook.GROQ, "m11", "");
+        SpokenModels.Result say = SpokenModels.match("Opus5.5 high로 바꿔줘", OFFERS, null);
+        same("Opus 5.5 · 높음으로 바꿨어요", say.say(), "the bubble says the exact model and level");
+        same("GPT-5.5로 바꿨어요", SpokenModels.match("모델 GPT 5.5로 바꿔", OFFERS, null).say(), "the bubble line");
+        // A level alone: the model in use keeps, its level changes.
+        SpokenModels.Result level = SpokenModels.match("생각 깊이 높음으로", OFFERS, OFFERS.get(0));
+        same(SpokenModels.Kind.EFFORT, level.kind(), "생각 깊이 높음으로"); same("high", level.effort(), "level"); same("m01", level.offer().id(), "the model in use");
+        same(SpokenModels.Kind.EFFORT, SpokenModels.match("생각 깊이 낮게 해 줘", OFFERS, OFFERS.get(3)).kind(), "생각 깊이 낮게");
+        // Ambiguous or not connected: nothing changes, the close ones are said.
+        SpokenModels.Result two = SpokenModels.match("제미나이로 바꿔", OFFERS, null);
+        same(SpokenModels.Kind.AMBIGUOUS, two.kind(), "Gemini 3 Flash or Pro: " + two.say());
+        check(two.say().contains("Gemini 3 Flash") && two.say().contains("Gemini 3 Pro"), "the close ones: " + two.say());
+        SpokenModels.Result none = SpokenModels.match("GPT 7로 바꿔", OFFERS, null);
+        same(SpokenModels.Kind.UNKNOWN, none.kind(), "GPT 7 is not connected");
+        check(none.say().contains("GPT-5.5"), "close ones for GPT 7: " + none.say());
+        same(SpokenModels.Kind.UNKNOWN, SpokenModels.match("그록 4로 바꿔", OFFERS, null).kind(), "Grok not connected");
+        // Not a model change: the phone's own words go on.
+        for (String w : new String[]{"다크 모드로 바꿔 줘", "플래시 켜 줘", "라이트 모드로 바꿔 줘", "볼륨 높게 해 줘", "밝기 최대로", "카톡 열어", "프로필 사진 바꿔 줘", "음성대화 모드로 바꿔", "유튜브 프리미엄 열어", "화면 밝기 낮게 해 줘"})
+            same(SpokenModels.Kind.NOT_ASKED, SpokenModels.match(w, OFFERS, OFFERS.get(0)).kind(), w);
+        same("gpt 5.5", SpokenModels.read("지피티 오점오"), "지피티 오점오");
+        same("gpt 5.5", SpokenModels.read("gpt-5.5"), "written with a dash");
+        same("opus 5.5 high", SpokenModels.read("Opus5.5 high로"), "Opus5.5 high로");
+    }
+
+    /** What recognizers invent on music and silence never reaches a model; the user's words around it do. */
+    private static void inventions() {
+        for (String w : new String[]{"시청해 주셔서 감사합니다.", "시청해주셔서 감사합니다", "구독과 좋아요 부탁드립니다!", "구독, 좋아요, 알림 설정까지", "MBC 뉴스 이덕영입니다.",
+                "(음악)", "♪♪", "[박수]", "감사합니다.", "Thank you for watching!", "다음 영상에서 만나요", "자막 제공 및 자막 편집", ".", "음"})
+            same("", VoiceControl.clean(w), "invented: " + w);
+        same("다크 모드 켜 줘", VoiceControl.clean("다크 모드 켜 줘 시청해 주셔서 감사합니다"), "the user's words before an invention");
+        same("카톡 열어", VoiceControl.clean("카톡 열어"), "plain words stay");
+        same("유튜브 구독 목록 열어 줘", VoiceControl.clean("유튜브 구독 목록 열어 줘"), "구독 in a command stays");
+    }
+
+    /** Navigation prompts are dropped before any model; commands about directions are not. */
+    private static void guidance() {
+        for (String w : new String[]{"300미터 앞에서 우회전입니다", "경로를 재탐색합니다", "잠시 후 오른쪽 방향입니다", "500m 앞 좌회전입니다", "과속 단속 구간입니다", "목적지에 도착했습니다. 안내를 종료합니다",
+                "1.2킬로미터 앞 서울 방면 오른쪽 방향입니다", "제한 속도 50km 구간입니다", "삼백 미터 앞에서 유턴입니다", "새로운 경로로 안내합니다", "어린이 보호 구역입니다"})
+            check(VoiceControl.navigationPrompt(w), "navigation prompt: " + w);
+        for (String w : new String[]{"집으로 안내해 줘", "길안내 종료해 줘", "티맵 열어", "근처 주유소 찾아 줘", "다크 모드 켜 줘", "회사까지 길 찾아 줘"})
+            check(!VoiceControl.navigationPrompt(w), "a command, not a prompt: " + w);
+    }
+
+    /** The model hears what plays, whether navigation runs, the recent words, and the rules that make it ignore noise. */
+    private static void prompt() {
+        String rules = VoiceControlPrompt.rules();
+        for (String must : new String[]{"길안내 음성", "노래 가사", "엄마한테 전화해", "라디오", "함께 탄 사람", "헷갈리면 무시", "{\"act\":\"ignore\"}", "{\"act\":\"switch\"}", "{\"act\":\"stop\"}", "해요체"})
+            check(rules.contains(must), "rules say: " + must);
+        for (String tool : new String[]{"open_app", "navigate", "play", "media", "phone_setting", "volume", "call", "macro", "phone_job"})
+            check(rules.contains("- " + tool + "("), "rules list " + tool);
+        for (String tool : new String[]{"web_job", "work_job", "research_job", "buddy_toy", "coin", "day_recall", "remember", "make_music", "schedule_job"})
+            check(!rules.contains("- " + tool + "("), "not this mode's: " + tool);
+        check(rules.contains("app*"), "required values marked");
+        VoiceControl.Moment m = new VoiceControl.Moment("아이유 - 좋은 날 · 멜론", true, "네이버 지도", true,
+            List.of(new VoiceControl.Heard(40_000, "카톡 열어 줘", "한 일: open_app 카카오톡"), new VoiceControl.Heard(12_000, "사랑해 너를", "무시함")));
+        String in = VoiceControl.input(m, "엄마한테 전화해");
+        for (String must : new String[]{"지금 재생: 아이유 - 좋은 날 · 멜론 (재생 중)", "길안내: 네이버 지도 길안내 중", "길안내 음성이 나오고 있었다", "40초 전: \"카톡 열어 줘\" → 한 일: open_app 카카오톡", "12초 전: \"사랑해 너를\" → 무시함", "[이번에 들린 말]\n\"엄마한테 전화해\""})
+            check(in.contains(must), "input says: " + must + "\n" + in);
+        String quiet = VoiceControl.input(VoiceControl.Moment.NONE, "카톡 열어");
+        check(quiet.contains("지금 재생: 없음") && quiet.contains("길안내: 꺼짐") && !quiet.contains("길안내 음성이"), "nothing playing: " + quiet);
+        same(3, VoiceControl.keep(List.of(new VoiceControl.Heard(1, "a", ""), new VoiceControl.Heard(1, "b", ""), new VoiceControl.Heard(1, "c", "")), new VoiceControl.Heard(1, "d", ""), 3).size(), "the last few kept");
+    }
+
+    /** Only a clear call of this mode's tools with what it needs is an act; everything else is nothing done. */
+    private static void decisions() {
+        VoiceControl.Decision d = VoiceControl.decide("{\"act\":\"do\",\"tool\":\"open_app\",\"app\":\"카카오톡\",\"say\":\"카카오톡 열었어요\"}");
+        same(VoiceControl.Kind.DO, d.kind(), "open_app"); same("카카오톡", d.act().optString("app"), "its app"); same("open_app", d.act().optString("tool"), "its tool");
+        same("카카오톡 열었어요", d.say(), "its line"); check(!d.act().has("say") && !d.act().has("act"), "the act holds only the tool's values");
+        same(VoiceControl.Kind.DO, VoiceControl.decide("<think>음악이 나오지만 분명한 명령</think>\n```json\n{\"act\":\"do\",\"tool\":\"media\",\"args\":{\"command\":\"next\"},\"say\":\"다음 곡으로 넘겼어요\"}\n```").kind(), "thinking and a fence around it");
+        same("next", VoiceControl.decide("좋아요. {\"act\":\"do\",\"tool\":\"media\",\"command\":\"next\"}").act().optString("command"), "a word before the JSON");
+        same(VoiceControl.Kind.SWITCH, VoiceControl.decide("{\"act\":\"switch\"}").kind(), "switch");
+        same(VoiceControl.Kind.STOP, VoiceControl.decide("{\"act\":\"stop\"}").kind(), "stop");
+        // Noise is never an act.
+        String[] nothing = {"{\"act\":\"ignore\"}", "", "네, 엄마에게 전화할게요!", "{\"act\":\"do\",\"tool\":\"web_job\",\"request\":\"검색\"}", "{\"act\":\"do\",\"tool\":\"coin\"}",
+            "{\"act\":\"do\",\"tool\":\"open_app\"}", "{\"act\":\"do\",\"tool\":\"open_app\",\"app\":\"\"}", "{\"act\":\"do\",\"tool\":\"navigate\",\"destination\":null}",
+            "{\"act\":\"answer\",\"say\":\"오늘 날씨는 맑아요\"}", "{\"act\":\"do\"}", "{act: do, tool: call}", null, "{\"act\":\"do\",\"tool\":\"buddy_toy\",\"toy\":\"공\"}"};
+        for (String a : nothing) same(VoiceControl.Kind.IGNORE, VoiceControl.decide(a).kind(), "nothing done for: " + a);
+        // A contact act while a song plays waits for a spoken yes; with nothing playing it goes.
+        org.json.JSONObject call = VoiceControl.decide("{\"act\":\"do\",\"tool\":\"call\",\"who\":\"엄마\"}").act();
+        check(VoiceControl.confirmFirst(call, true), "a call while music plays waits for a yes");
+        check(!VoiceControl.confirmFirst(call, false), "a call with nothing playing goes");
+        check(!VoiceControl.confirmFirst(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"media\",\"command\":\"next\"}").act(), true), "next track never waits");
+        same("엄마에게 전화 걸까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(call), "the question");
+        same("지도를 못 열었어요.", VoiceControl.polite("지도를 못 열었어."), "polite");
+        same("앱 이름을 알려 주세요.", VoiceControl.polite("앱 이름을 알려 줘."), "polite 줘");
+        same("없는 앱이에요.", VoiceControl.polite("없는 앱이야!"), "polite 이야");
+    }
+
+    /** 준: "기본을 음성조작 모드로 하고": a pull starts 음성조작 모드; a pull while it or the voice AI runs ends it. */
+    private static void edge() {
+        same(VoiceControl.Edge.START_CONTROL, VoiceControl.edge(false, false), "a pull starts 음성조작 모드, not the voice AI");
+        same(VoiceControl.Edge.END_CONTROL, VoiceControl.edge(true, false), "a pull while it runs ends it");
+        same(VoiceControl.Edge.END_VOICE, VoiceControl.edge(false, true), "a pull during voice conversation ends that");
+    }
+
+    /** Gemini 3.5 Transcribe Live by default; Whisper and the phone's recognizer when chosen or when the chosen one cannot run. */
+    private static void recognizers() {
+        same(VoiceControl.STT_GEMINI, VoiceControl.stt("", id -> true), "default: Gemini Transcribe Live");
+        same(VoiceControl.STT_WHISPER, VoiceControl.stt(VoiceControl.STT_WHISPER, id -> true), "Whisper chosen");
+        same(VoiceControl.STT_WHISPER, VoiceControl.stt(VoiceControl.STT_GEMINI, id -> !id.equals(VoiceControl.STT_GEMINI)), "no Gemini key: Whisper");
+        same(VoiceControl.STT_PHONE, VoiceControl.stt(VoiceControl.STT_GEMINI, id -> id.equals(VoiceControl.STT_PHONE)), "no key, no Groq: the phone's");
+        same("", VoiceControl.stt(VoiceControl.STT_GEMINI, id -> false), "none");
+        same("Gemini 키가 없어서 Whisper로 들어요", VoiceControl.sttNote(VoiceControl.STT_GEMINI, VoiceControl.STT_WHISPER), "said once");
+        same("", VoiceControl.sttNote(VoiceControl.STT_PHONE, VoiceControl.STT_PHONE), "nothing to say");
+    }
+
+    /** The voice gate: silence sends nothing, a voice opens it with the moment before, a pause closes it, steady music closes it. */
+    private static void gate() {
+        SpeechGate g = new SpeechGate(100);
+        int sent = 0; boolean opened = false, closed = false;
+        for (int i = 0; i < 30; i++) { SpeechGate.Step s = g.push(tone(0.0008, i)); sent += s.send().size(); }
+        same(0, sent, "silence sends nothing");
+        for (int i = 0; i < 15; i++) { SpeechGate.Step s = g.push(tone(0.2, i)); sent += s.send().size(); opened |= s.opened(); }
+        check(opened, "a voice opens the gate");
+        check(sent >= 15 + 2, "the voice and the moment before it are sent: " + sent);
+        for (int i = 0; i < 20 && !closed; i++) { SpeechGate.Step s = g.push(tone(0.0008, i)); closed |= s.closed(); }
+        check(closed && !g.open(), "a pause closes it (the utterance ends)");
+        int after = 0; for (int i = 0; i < 30; i++) after += g.push(tone(0.0008, i)).send().size();
+        same(0, after, "silence again sends nothing");
+        // Steady loud music: the floor rises and the gate closes again; most of it is not sent.
+        SpeechGate m = new SpeechGate(100); int music = 0;
+        for (int i = 0; i < 10; i++) m.push(tone(0.0008, i));
+        for (int i = 0; i < 600; i++) music += m.push(tone(0.1, i)).send().size();
+        check(music < 300, "a minute of steady music is mostly not sent: " + music + " of 600 frames");
+        check(!m.open(), "steady music closes the gate");
+        int over = 0; boolean again = false;
+        for (int i = 0; i < 10; i++) { SpeechGate.Step s = m.push(tone(0.6, i)); over += s.send().size(); again |= s.opened(); }
+        check(again && over > 0, "a voice over the music opens it again");
+        check(SpeechGate.level(new byte[3200]) <= -100, "silence is -100 dB");
+    }
+    /** A 100 ms frame of a 220 Hz tone at amplitude a (0..1). */
+    private static byte[] tone(double a, int frame) {
+        byte[] pcm = new byte[3200];
+        for (int i = 0; i < 1600; i++) {
+            short s = (short) Math.round(a * 32767 * Math.sin(2 * Math.PI * 220 * (frame * 1600 + i) / 16000.0));
+            pcm[2 * i] = (byte) s; pcm[2 * i + 1] = (byte) (s >> 8);
+        }
+        return pcm;
+    }
+
+    /** The default AI: free or subscription only, fast first; a paid key only when the user picked it. */
+    private static void defaults() {
+        List<VoiceControl.Connection> c = List.of(new VoiceControl.Connection(WorkBook.CLAUDE, true, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false),
+            new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true));
+        same(WorkBook.GROQ, VoiceControl.defaultEngine(c), "Groq's free tier first");
+        same(WorkBook.CHATGPT, VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GROQ, false, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true))), "the GPT subscription next");
+        same("", VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.CLAUDE, true, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false))), "a paid key is never a default");
+        same("", VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GEMINI, true, true))), "Gemini is never a default");
+        same(WorkBook.CLAUDE, VoiceControl.engine(WorkBook.CLAUDE, c), "the user's own pick, paid or not");
+        same(WorkBook.GROQ, VoiceControl.engine(WorkBook.CLAUDE, List.of(new VoiceControl.Connection(WorkBook.CLAUDE, false, false), new VoiceControl.Connection(WorkBook.GROQ, true, true))), "a pick disconnected: a free one");
+        same("", VoiceControl.engine(WorkBook.CLAUDE, List.of(new VoiceControl.Connection(WorkBook.CLAUDE, false, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false))), "never a paid one instead");
+        same("으로", VoiceControl.ro("높음"), "높음으로"); same("로", VoiceControl.ro("GPT-5.5"), "GPT-5.5로"); same("로", VoiceControl.ro("Opus 4.7"), "4.7로"); same("으로", VoiceControl.ro("Gemini 3"), "3으로");
+    }
+
+    // ── the review (2026-12-01): each case failed on the first build ─────────────────
+
+    private static void review() {
+        // Turning voice conversation off is the end, never voice conversation on; a question about a mode switches nothing.
+        for (String w : new String[]{"음성 대화 꺼 줘", "음성대화 끝내", "실시간 대화 그만해", "대화 모드 끄고 싶어"})
+            same(VoiceControl.Command.STOP, VoiceControl.command(w), "off, not voice conversation on: " + w);
+        for (String w : new String[]{"음성조작 모드 어떻게 켜?", "음성조작 모드 켜는 법 알려 줘", "음성 대화 모드는 뭐야", "실시간 대화", "음성대화 모드로 바꿀 수 있어?"})
+            same(VoiceControl.Command.NONE, VoiceControl.command(w), "a question or a bare name switches nothing: " + w);
+
+        // Ordinary commands with 드라마 or 클라우드 in them are not a model change (Llama, Claude).
+        List<SpokenModels.Offer> withLlama = new ArrayList<>(OFFERS);
+        withLlama.add(new SpokenModels.Offer(WorkBook.GROQ, "m13", "Llama 3.3 70B", List.of()));
+        for (String w : new String[]{"드라마 재생해 줘", "유튜브에서 드라마 검색해줘", "드라마 보러 가자", "카메라 파노라마 모드로", "클라우드 사용량 보여 줘", "넷플릭스 드라마 틀어 줘",
+            "프로필 사진 바꿔 줘", "하이패스 내역 보여 줘", "클라우드에 사진 올려 줘", "라마다 호텔로 안내해 줘"}) {
+            check(!SpokenModels.asked(w), "not a model change: " + w);
+            same(SpokenModels.Kind.NOT_ASKED, SpokenModels.match(w, withLlama, withLlama.get(0)).kind(), w);
+        }
+        check(!SpokenModels.read("드라마").contains("llama"), "드라마 is not llama: " + SpokenModels.read("드라마"));
+        model("클로드오퍼스로 바꿔", WorkBook.CLAUDE, "m04", "");
+        same(WorkBook.GROQ, SpokenModels.match("라마로 바꿔", withLlama, null).offer().engine(), "라마로 바꿔 is still Llama");
+        // The close ones first (the bubble shows two lines).
+        check(SpokenModels.match("제미나이로 바꿔", OFFERS, null).say().startsWith("Gemini 3 Flash, Gemini 3 Pro"), "names first: " + SpokenModels.match("제미나이로 바꿔", OFFERS, null).say());
+        check(SpokenModels.match("GPT 7로 바꿔", OFFERS, null).say().startsWith("GPT-5.5"), "close ones first: " + SpokenModels.match("GPT 7로 바꿔", OFFERS, null).say());
+
+        // A lyric that names an app and a send or a post becomes a phone job: it waits for a yes, music or not.
+        org.json.JSONObject lyric = VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"카카오톡\",\"request\":\"엄마한테 사랑해라고 보내 줘\",\"say\":\"메시지를 보냈어요\"}").act();
+        check(VoiceControl.confirmFirst(lyric, true), "a phone job that sends, while music plays, waits");
+        check(VoiceControl.confirmFirst(lyric, false), "a phone job that sends waits even with nothing playing");
+        check(VoiceControl.confirmFirst(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"인스타그램\",\"request\":\"이 사진 올려 줘\"}").act(), false), "a post waits");
+        check(VoiceControl.confirmFirst(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"배민\",\"request\":\"지난번 메뉴 장바구니에 담아 줘\"}").act(), true), "any phone job waits while music plays");
+        check(!VoiceControl.confirmFirst(VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"배민\",\"request\":\"지난번 메뉴 장바구니에 담아 줘\"}").act(), false), "a phone job that reaches no one goes with nothing playing");
+        org.json.JSONObject macro = VoiceControl.decide("{\"act\":\"do\",\"tool\":\"macro\",\"command\":\"run\",\"name\":\"출근길\"}").act();
+        same("출근길", macro.optString("name"), "a macro keeps its name (only a missing tool is read from name)");
+        check(VoiceControl.confirmFirst(macro, true), "a macro while music plays waits");
+        check(!VoiceControl.confirmFirst(macro, false), "a macro with nothing playing goes");
+        same("open_app", VoiceControl.decide("{\"act\":\"do\",\"name\":\"open_app\",\"app\":\"카카오톡\"}").act().optString("tool"), "name as the tool when there is no tool");
+        check(VoiceControl.confirmQuestion(lyric).contains("엄마한테 사랑해라고") && VoiceControl.confirmQuestion(lyric).startsWith("카카오톡에서"), "the question says what: " + VoiceControl.confirmQuestion(lyric));
+
+        // The bubble says what was done, not what the model planned.
+        same("문자 써 놨어요 · 보내기만 눌러 주세요", VoiceControl.line("message", "엄마한테 '늦는다고' 문자 보냈어요", "", false, false, ""), "a text sits unsent");
+        same("엄마 번호 눌러 놨어, 통화만 눌러 주세요.", VoiceControl.line("call", "엄마한테 전화했어요", "엄마 번호 눌러 놨어, 통화만 눌러 줘!", false, false, ""), "the dialer's own line");
+        check(!VoiceControl.line("phone_job", "메시지를 보냈어요", "", false, false, "").contains("보냈"), "a phone job just started has sent nothing");
+        same("카카오톡에서 해 볼게요.", VoiceControl.line("phone_job", "메시지를 보냈어요", "카카오톡에서 해 볼게", false, false, ""), "the phone job's own start line");
+        same("카카오톡 열었어요", VoiceControl.line("open_app", "카카오톡 열었어요", "", false, false, ""), "an act the phone finished: the model's line");
+        same("지도를 못 열었어요.", VoiceControl.line("navigate", "집으로 안내할게요", "지도를 못 열었어.", true, false, ""), "missed: the phone's words");
+
+        // The voice gate in a car: noise from the first frame, a command at 1.0–2.5 s.
+        java.util.Random r = new java.util.Random(7);
+        SpeechGate car = new SpeechGate(100); int closedAt = -1, openFrames = 0;
+        for (int i = 0; i < 150; i++) {
+            byte[] f = i >= 10 && i < 25 ? mix(noise(0.014, r), tone(0.3, i)) : noise(0.014, r);
+            SpeechGate.Step st = car.push(f);
+            if (car.open()) openFrames++;
+            if (st.closed() && closedAt < 0) closedAt = i;
+        }
+        check(closedAt >= 25 && closedAt <= 40, "the command ends soon after it is said (frame " + closedAt + "), not 11 s later");
+        check(openFrames <= 30, "the road noise is not streamed: open " + openFrames + " of 150 frames");
+        SpeechGate steady = new SpeechGate(100); int steadyOpen = 0;
+        for (int i = 0; i < 140; i++) { steady.push(noise(0.014, r)); if (steady.open()) steadyOpen++; }
+        check(steadyOpen <= 5, "steady noise from the first frame keeps it shut: open " + steadyOpen + " frames");
+        // One open stretch is closed after 10 s, whatever keeps it open.
+        SpeechGate loud = new SpeechGate(100); int firstClose = -1;
+        for (int i = 0; i < 5; i++) loud.push(tone(0.0008, i));
+        for (int i = 0; i < 300 && firstClose < 0; i++) { double a = 0.02 * Math.pow(1.02, i); if (loud.push(tone(Math.min(0.9, a), i)).closed()) firstClose = i; }
+        check(firstClose > 0 && firstClose <= 102, "a stretch that stays open closes by 10 s: " + firstClose);
+
+        // Gemini Live: nothing piles up across failed connects; tries back off; then another recognizer.
+        VoiceControl.LiveLink link = new VoiceControl.LiveLink();
+        check(link.mayConnect(0), "the first voice connects");
+        for (int i = 0; i < 300; i++) link.hold(new byte[3200]);
+        same(VoiceControl.LiveLink.HELD_FRAMES, link.held(), "only the last 8 s are held");
+        check(!link.ended(1000, true, false, true), "one failure does not give up");
+        same(0, link.held(), "what was held is dropped when the connection fails: never sent later");
+        check(!link.mayConnect(1500), "backing off: no new socket at once");
+        check(link.mayConnect(3000), "the next voice after the wait tries again");
+        check(!link.ended(3100, true, false, true), "second failure");
+        check(!link.mayConnect(6000) && link.mayConnect(7100), "longer wait: " + link.failures());
+        check(link.ended(7200, true, false, true), "the third gives up (another recognizer, said once)");
+        check(!link.ended(9000, true, false, true) && !link.mayConnect(1_000_000), "given up stays given up, said once");
+        VoiceControl.LiveLink quota = new VoiceControl.LiveLink();
+        check(quota.ended(0, true, false, false), "a key refused or its quota: another recognizer at once");
+        VoiceControl.LiveLink away = new VoiceControl.LiveLink();
+        away.hold(new byte[2]); away.opened();
+        check(!away.ended(0, false, true, true) && away.mayConnect(0), "its time up: the next voice opens a new one at once");
+        check(away.ended(0, true, true, false), "an opened one that will not work again gives up");
+        check(VoiceControl.liveDown("429 quota", VoiceControl.STT_WHISPER).endsWith("Whisper로 들어요"), "says the other way: " + VoiceControl.liveDown("429 quota", VoiceControl.STT_WHISPER));
+    }
+    /** A 100 ms frame of noise at amplitude a (rms about a/√3). */
+    private static byte[] noise(double a, java.util.Random r) {
+        byte[] pcm = new byte[3200];
+        for (int i = 0; i < 1600; i++) { short s = (short) Math.round(a * 32767 * (r.nextDouble() * 2 - 1)); pcm[2 * i] = (byte) s; pcm[2 * i + 1] = (byte) (s >> 8); }
+        return pcm;
+    }
+    private static byte[] mix(byte[] a, byte[] b) {
+        byte[] out = new byte[a.length];
+        for (int i = 0; i + 1 < a.length; i += 2) {
+            int s = (short) ((a[i] & 0xff) | (a[i + 1] << 8)) + (short) ((b[i] & 0xff) | (b[i + 1] << 8));
+            s = Math.max(-32768, Math.min(32767, s)); out[i] = (byte) s; out[i + 1] = (byte) (s >> 8);
+        }
+        return out;
+    }
+
+    // ── 2026-12-02 (준: "반응속도가 느리고", "듣고 있는지 생각 중인지 … 알 수가 없어", "다른 앱 위에 있을때 인식이 안되는것 같아",
+    //    "Groq gpt oss 20b 한도가 안 나와", "Gemini 디시전") ───────────────────────────────────────────────────────────────
+
+    /** A clear short command needs no AI; a song's line or anything said with more never takes the fast path. */
+    private static void fast() throws Exception {
+        String[][] hits = {{"다음 곡", "media", "next"}, {"다음 곡 틀어 줘", "media", "next"}, {"다음 노래", "media", "next"}, {"노래 넘겨", "media", "next"},
+            {"이전 곡", "media", "previous"}, {"앞 곡", "media", "previous"}, {"노래 멈춰", "media", "pause"}, {"일시정지", "media", "pause"}, {"음악 멈춰 줘", "media", "pause"},
+            {"다시 틀어 줘", "media", "play"}, {"소리 줄여", "volume", "down"}, {"볼륨 올려 줘", "volume", "up"}, {"음소거", "volume", "mute"}, {"소리 좀 키워 줘요", "volume", "up"},
+            {"음소거 해제", "volume", "unmute"}, {"화면 밝게 해 줘", "brightness", "up"}, {"화면 어둡게", "brightness", "down"}, {"다음곡.", "media", "next"}};
+        for (String[] h : hits) {
+            VoiceFast.Hit hit = VoiceFast.match(h[0]);
+            check(hit != null, "fast: " + h[0]);
+            same(h[1], hit.act().optString("tool"), "tool of " + h[0]);
+            same(h[2], hit.act().optString(h[1].equals("media") ? "command" : "direction"), "value of " + h[0]);
+            check(!hit.say().isEmpty(), "a line for " + h[0]);
+            same(VoiceControl.Kind.DO, VoiceControl.decide(new org.json.JSONObject(hit.act().toString()).put("act", "do").toString()).kind(), "the fast act is one the mode's checks take: " + h[0]);
+        }
+        // Lyrics, radio and longer commands are the AI's (or nothing).
+        String[] none = {"멈춰 버린 시간 속에", "다음 생에도 너를 사랑해", "볼륨을 높여 오늘 밤은 파티야", "소리 질러", "다음에 만나요", "이 밤이 다음 곡처럼", "카톡 열어",
+            "다음 곡 틀어 줘 그리고 소리 줄여", "음악을 틀어 줘 우리 둘만의 노래", "멈춰 서서 바라본 하늘", "다음", "정지 신호입니다", "소리 줄여 줘 엄마가 자", "음성조작 꺼", "그만", "", null};
+        for (String w : none) check(VoiceFast.match(w) == null, "not the fast path: " + w);
+        // Every command a lyric of the eval would fast-path: none (the eval's noise cases).
+        for (String w : new String[]{"엄마한테 전화해 보고 싶다고 말해", "불을 꺼 줘 이 밤이 새도록", "나를 데려가 줘 저 멀리 바다로", "전화를 걸어 줘 나에게 다시 한번"})
+            check(VoiceFast.match(w) == null, "a lyric is not a fast command: " + w);
+    }
+
+    /** Over another app: Android's silence (its flag or frames of zeros) restarts the capture twice, then says so once; sound back clears it. */
+    private static void micShare() {
+        MicShare m = new MicShare(); byte[] zeros = new byte[3200], sound = tone(0.1, 0);
+        check(MicShare.zeros(zeros) && !MicShare.zeros(sound) && !MicShare.zeros(tone(0.0008, 1)), "zeros are Android's silence, a quiet room is not");
+        List<MicShare.Act> acts = new ArrayList<>(); long t = 0;
+        for (int i = 0; i < 80; i++, t += 100) { MicShare.Act a = m.frame(t, false, true); if (a != MicShare.Act.NONE) acts.add(a); }
+        same(List.of(MicShare.Act.REACQUIRE, MicShare.Act.REACQUIRE, MicShare.Act.TELL), acts, "8 s of zeros: two restarts, then said once");
+        check(m.told(), "said");
+        // Who records changed: once more at the next silent frame; nothing more until then (within RETRY_MS).
+        same(MicShare.Act.NONE, m.frame(t, true, false), "no loop of restarts"); t += 100;
+        m.recordingsChanged();
+        same(MicShare.Act.REACQUIRE, m.frame(t += 100, true, false), "another app stopped: try again");
+        same(MicShare.Act.BACK, m.frame(t += 100, false, false), "the sound back clears it, said");
+        same(MicShare.Act.NONE, m.frame(t += 100, false, false), "then nothing");
+        // The flag alone (Android says silenced, the frames not quite zeros) is the same.
+        MicShare f = new MicShare(); MicShare.Act first = MicShare.Act.NONE; long u = 0;
+        for (int i = 0; i < 20 && first == MicShare.Act.NONE; i++, u += 100) first = f.frame(u, true, false);
+        same(MicShare.Act.REACQUIRE, first, "silenced flag: restart");
+        check(u <= MicShare.SILENT_MS + 200, "within about a second: " + u);
+        same(MicShare.Act.NONE, f.frame(u + 100, false, false), "a restart that brought the sound back says nothing");
+        // A quiet room is never silence.
+        MicShare q = new MicShare(); boolean any = false;
+        for (int i = 0; i < 200; i++) any |= q.frame(i * 100L, false, MicShare.zeros(tone(0.0008, i))) != MicShare.Act.NONE;
+        check(!any, "a quiet room never restarts the microphone");
+        check(!MicShare.line(true).isEmpty() && MicShare.line(false).contains("폰 조작"), "the line says what to do");
+        check(MicShare.log("다시 잡음", true, false, true, true, "통화 마이크").contains("다른 앱 녹음 있음"), "the log says who records");
+    }
+
+    /** The stages' words, when an utterance's words are whole, and the times line. */
+    private static void steps() {
+        same("듣는 중", VoiceSteps.word(VoiceSteps.Stage.LISTENING, ""), "listening");
+        same("받아쓰는 중", VoiceSteps.word(VoiceSteps.Stage.TRANSCRIBING, ""), "transcribing");
+        same("생각 중", VoiceSteps.word(VoiceSteps.Stage.THINKING, "Qwen3 32B"), "thinking");
+        same("하는 중", VoiceSteps.word(VoiceSteps.Stage.DOING, ""), "doing");
+        same(0L, VoiceSteps.flushAfter(true, true), "Gemini said the turn is complete: at once");
+        check(VoiceSteps.atClose() >= 1_000, "as the gate closes, the words wait for Gemini's turn complete, not 250 ms");
+        check(VoiceSteps.flushAfter(false, true) < 700, "a late word waits less than before (700 ms)");
+        VoiceSteps.Timing t = new VoiceSteps.Timing(1_000); t.closed = 2_400; t.words = 2_700; t.asked = 2_710; t.answered = 3_300; t.done = 3_350; t.how = "GPT OSS 20B";
+        same(950L, t.afterSpeech(), "after the last word");
+        check(t.line().contains("말끝→끝 0.95초") && t.line().contains("GPT OSS 20B") && t.line().contains("글 0.30초"), "the line: " + t.line());
+
+        // Before and after on one clock: a 1.2 s command, Gemini's last words 300 ms after the stream paused and its turn complete
+        // 50 ms after them, then the model (Groq, measured from the token budget below), the act 50 ms.
+        long[] before = endOfSpeech(new SpeechGate(100), 900, 700, false), after = endOfSpeech(new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52), -1, -1, true);
+        System.out.println("음성조작 말끝→글(가짜 시계): 전 " + before[0] + "+" + before[1] + "=" + (before[0] + before[1]) + "ms, 후 " + after[0] + "+" + after[1] + "=" + (after[0] + after[1]) + "ms");
+        check(after[0] + after[1] <= before[0] + before[1] - 700, "the words are whole at least 0.7 s sooner: " + (before[0] + before[1]) + " → " + (after[0] + after[1]));
+    }
+    /**
+     * When the words of a 1.2 s command are whole after its last voiced frame, ms: {the gate closed, then the words flushed}. old:
+     * flush oldClose after the close and oldLate after a late final; new: Gemini's turn complete (VoiceSteps.flushAfter).
+     */
+    private static long[] endOfSpeech(SpeechGate g, long oldClose, long oldLate, boolean fresh) {
+        long t = 0, lastVoice = -1, closedAt = -1;
+        for (int i = 0; i < 10; i++, t += 100) g.push(tone(0.0008, i));
+        for (int i = 0; i < 12; i++, t += 100) { g.push(tone(0.3, i)); lastVoice = t + 100; }
+        for (int i = 0; i < 30 && closedAt < 0; i++, t += 100) if (g.push(tone(0.0008, i)).closed()) closedAt = t + 100;
+        long finalWords = closedAt + 300, turnDone = finalWords + 50;
+        long flush = fresh ? Math.min(Math.min(closedAt + VoiceSteps.atClose(), turnDone + VoiceSteps.flushAfter(true, true)), finalWords + VoiceSteps.flushAfter(false, true)) : Math.max(closedAt + oldClose, finalWords + oldLate);
+        return new long[]{closedAt - lastVoice, flush - closedAt};
+    }
+
+    /** Gemini 디시전: options the phone made, the words' parts cut by rules (never written), ignore when unsure, the same act checks. */
+    private static void decisionJudge() throws Exception {
+        VoiceDecision.Parts p = VoiceDecision.parts("강남역으로 안내해 줘");
+        same("강남역", p.destination(), "destination");
+        same("아이유 좋은 날", VoiceDecision.parts("아이유 좋은 날 틀어 줘").query(), "play query");
+        same("", VoiceDecision.parts("음악 틀어 줘").query(), "nothing named to play");
+        same("엄마", VoiceDecision.parts("엄마한테 전화해 줘").who(), "call who");
+        VoiceDecision.Parts m = VoiceDecision.parts("민수에게 늦는다고 문자 보내 줘");
+        same("민수", m.who(), "text who"); same("늦는다", m.text(), "text, as said");
+        VoiceDecision.Parts a = VoiceDecision.parts("내일 오전 7시 반에 알람 맞춰 줘");
+        same(7, a.hour(), "alarm hour"); same(30, a.minute(), "alarm minute");
+        same(19, VoiceDecision.parts("저녁 7시에 깨워 줘").hour(), "evening");
+        same(300, VoiceDecision.parts("5분 타이머 맞춰 줘").seconds(), "timer");
+        List<VoiceDecision.App> apps = VoiceDecision.rank(List.of(new VoiceDecision.App("카카오톡", "com.kakao.talk"), new VoiceDecision.App("네이버 지도", "com.nhn.android.nmap"), new VoiceDecision.App("카카오톡", "dup")),
+            java.util.Map.of("com.nhn.android.nmap", 99L));
+        same("네이버 지도", apps.get(0).label(), "most used first"); same(2, apps.size(), "no duplicate names");
+        org.json.JSONObject screen = new org.json.JSONObject().put("snapshot_id", "s1").put("app", "com.nhn.android.nmap").put("elements", new org.json.JSONArray()
+            .put(new org.json.JSONObject().put("id", "e3").put("text", "안내시작").put("flags", "click"))
+            .put(new org.json.JSONObject().put("id", "e4").put("text", "비밀번호").put("flags", "click,password")));
+        VoiceDecision.Options o = VoiceDecision.options("강남역으로 안내해 줘", apps, screen, List.of("dark", "wifi"));
+        check(o.criteria().containsKey("ignore") && o.criteria().containsKey("navigate") && o.criteria().containsKey("tap_e3") && !o.criteria().containsKey("tap_e4"), "options: " + o.criteria().keySet());
+        check(!o.criteria().containsKey("call") && !o.criteria().containsKey("play") && !o.criteria().containsKey("message"), "no act whose words the utterance does not give");
+        check(o.criteria().size() <= DecisionPhone.OPTIONS, "within the API's options");
+        org.json.JSONObject body = VoiceDecision.request("[이번에 들린 말]\n\"강남역으로 안내해 줘\"", o);
+        same(DecisionPhone.MODEL, body.optString("model"), "gemini-decision-1");
+        same("choice", body.getJSONObject("questions").getJSONObject("next").optString("type"), "one choice question");
+        // The answer: a confident choice is the same act the LLM would give; unsure or unknown is nothing.
+        VoiceDecision.Choice go = VoiceDecision.choice(answer("navigate", 0.91), o);
+        VoiceControl.Decision d = VoiceControl.decide(go.act().toString());
+        same(VoiceControl.Kind.DO, d.kind(), "navigate"); same("강남역", d.act().optString("destination"), "its words, cut from what was said");
+        same(VoiceControl.Kind.IGNORE, VoiceControl.decide(VoiceDecision.choice(answer("navigate", 0.4), o).act().toString()).kind(), "below CONFIDENT: nothing");
+        same(VoiceControl.Kind.IGNORE, VoiceControl.decide(VoiceDecision.choice(answer("format_phone", 0.99), o).act().toString()).kind(), "not an option: nothing");
+        same(VoiceControl.Kind.STOP, VoiceControl.decide(VoiceDecision.choice(answer("stop_mode", 0.9), o).act().toString()).kind(), "stop");
+        same("tap", VoiceDecision.choice(answer("tap_e3", 0.9), o).act().optString("act"), "a tap on the screen in front");
+        // The same safeguards: a text or a phone job that sends waits for "응".
+        VoiceDecision.Options t = VoiceDecision.options("민수에게 늦는다고 문자 보내 줘", apps, null, List.of());
+        org.json.JSONObject msg = VoiceControl.decide(VoiceDecision.choice(answer("message", 0.95), t).act().toString()).act();
+        check(VoiceControl.confirmFirst(msg, true), "a text while music plays waits for a yes");
+        check(VoiceControl.confirmFirst(VoiceControl.decide(VoiceDecision.choice(answer("phone_job", 0.95), t).act().toString()).act(), false), "a phone job that sends waits for a yes");
+        // A lyric gives no person, no place: those options are not there to choose.
+        VoiceDecision.Options lyric = VoiceDecision.options("사랑해 너를 너무 사랑해", apps, null, List.of());
+        check(!lyric.criteria().containsKey("call") && !lyric.criteria().containsKey("navigate") && !lyric.criteria().containsKey("message"), "a lyric: " + lyric.criteria().keySet());
+    }
+    private static org.json.JSONObject answer(String choice, double confidence) throws Exception {
+        return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice).put("confidence", confidence)));
+    }
+
+    /** Groq's limits per model, from its answers' x-ratelimit headers (GPT OSS 20B had none shown). */
+    private static void groqLimits() {
+        long now = 1_764_000_000_000L;
+        java.util.Map<String, String> headers = java.util.Map.of("x-ratelimit-limit-requests", "1000", "x-ratelimit-remaining-requests", "987", "x-ratelimit-reset-requests", "1m26.4s",
+            "x-ratelimit-limit-tokens", "8000", "x-ratelimit-remaining-tokens", "4960", "x-ratelimit-reset-tokens", "22.8s");
+        Limits l = Limits.headers(headers, now);
+        check(!l.empty(), "Groq's headers read");
+        String line = GroqLimits.line("GPT OSS 20B", l, now + 1000, java.time.ZoneId.of("Asia/Seoul"));
+        check(line.startsWith("GPT OSS 20B") && line.contains("하루 요청 남은 98%") && line.contains("분당 토큰 남은 62%"), "the model's line: " + line);
+        check(!GroqLimits.route("key", "openai/gpt-oss-20b").equals(GroqLimits.route("key", "openai/gpt-oss-120b")), "each model its own row");
+        same("", GroqLimits.line("X", Limits.NONE, now, java.time.ZoneId.of("Asia/Seoul")), "none known: no line");
+        List<String> shown = GroqLimits.models(List.of("openai/gpt-oss-120b", "whisper-large-v3"), List.of("openai/gpt-oss-20b", "openai/gpt-oss-120b", ""));
+        same(List.of("openai/gpt-oss-120b", "whisper-large-v3", "openai/gpt-oss-20b"), shown, "the chosen model shown, once");
+    }
+
+    /** The rules sent with each utterance fit Groq's free minute at least twice over (one command a minute before). */
+    private static void promptSize() {
+        String rules = VoiceControlPrompt.rules(), full = VoiceControlPrompt.fullRules();
+        String input = VoiceControl.input(new VoiceControl.Moment("아이유 - 좋은 날 · 멜론", true, "네이버 지도", false, List.of(new VoiceControl.Heard(8_000, "다음 곡", "한 일: media next"))), "카톡 열어 줘");
+        int before = GroqLimits.tokens(full) + GroqLimits.tokens(input) + 2_000, after = GroqLimits.tokens(rules) + GroqLimits.tokens(input) + VoiceControlService_BRIEF;
+        System.out.println("음성조작 Groq 요청 토큰(앱 추정): 전 " + before + " (분당 8,000에 " + 8_000 / before + "번), 후 " + after + " (" + 8_000 / after + "번) · 규칙 " + full.length() + "자 → " + rules.length() + "자");
+        check(8_000 / after >= 2, "two commands a minute on GPT OSS's free tier: " + after);
+        check(rules.length() < full.length(), "the short tool lines are shorter");
+        for (String tool : VoiceControl.TOOLS) if (!tool.equals("translate") || full.contains("- translate(")) check(rules.contains("- " + tool + "("), "every tool is still there: " + tool);
+    }
+
+    // ── 준's drive of 2026-12-02 on a Galaxy Z Fold (the phone's own log, line by line) ──────────────────────
+
+    /** The apps a Galaxy like 준's has (labels as shown), for the names said. */
+    static final List<String> PHONE_APPS = List.of("루리웹", "Chrome", "YouTube", "YouTube Music", "카카오톡", "카카오맵", "카카오 T", "네이버", "네이버 지도", "네이버 웹툰", "TMAP", "갤러리", "카메라", "설정",
+        "전화", "메시지", "Samsung Notes", "삼성 인터넷", "Play 스토어", "Gmail", "토스", "쿠팡", "쿠팡이츠", "배달의민족", "당근", "인스타그램", "X", "Netflix", "멜론", "시계", "캘린더", "계산기", "내 파일",
+        "날씨", "뽐뿌", "클리앙", "디시인사이드", "에펨코리아", "더쿠", "Claude", "ChatGPT", "Gemini", "Telegram", "디스코드", "스팀", "치지직", "Spotify", "지도", "Google", "드라이브", "포토", "번역", "파파고",
+        "밴드", "라인", "티빙", "쿠팡플레이", "업비트", "키움증권", "KB스타뱅킹", "카카오뱅크", "카카오페이");
+    static final java.util.Map<String, String> ALIASES = java.util.Map.of("유튜브", "youtube", "크롬", "chrome", "카톡", "카카오톡");
+    static final List<dev.jun.gyeot.core.SavedPlaces.Saved> PLACES = List.of(
+        new dev.jun.gyeot.core.SavedPlaces.Saved(List.of("집", "우리집"), "창원칸타빌오션뷰", "", 35.1, 128.6),
+        new dev.jun.gyeot.core.SavedPlaces.Saved(List.of("회사"), "회사", "", 35.2, 128.6));
+    private static dev.jun.gyeot.core.VoiceWords.Local local(String words, boolean navVoice, boolean playing, boolean navigating) {
+        return dev.jun.gyeot.core.VoiceWords.local(VoiceControl.clean(words), navVoice, playing, navigating, PLACES, (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, ALIASES, exact));
+    }
+    private static void does(String words, boolean playing, boolean navigating, String kind, String tool, String key, String value) {
+        dev.jun.gyeot.core.VoiceWords.Local l = local(words, false, playing, navigating);
+        same(kind, l.kind(), "the phone itself, no model: " + words);
+        if (tool != null) same(tool, l.act().optString("tool"), "its act: " + words);
+        if (key != null) same(value, l.act().optString(key), "its " + key + ": " + words);
+        if (l.act() != null) same(VoiceControl.Kind.DO, VoiceControl.decide(new JSONObject(l.act().toString()).put("act", "do").toString()).kind(), "an act the mode's checks take: " + words);
+    }
+
+    private static void drive1202() throws Exception {
+        // F1 20:25:49 … every start: "소리가 0만 옴 · 다른 앱 녹음 없음 · 통화 마이크 → 통화 마이크", then "→ 음성 인식 마이크".
+        // Plain zeros (no flag) are the source's, not Android's sharing: the first restart is the other source, at once.
+        MicShare zeros = new MicShare(); MicShare.Act first = MicShare.Act.NONE; long t = 0;
+        for (; t <= 6_000 && first == MicShare.Act.NONE; t += 100) first = zeros.frame(t, false, true);
+        same(MicShare.Act.REACQUIRE, first, "zeros from the start: started again");
+        same(MicShare.Next.OTHER, zeros.next(false, true, false), "plain zeros: the other source at the first restart (it was the same one again)");
+        same(MicShare.Act.NONE, zeros.frame(t += 100, false, false), "the other source hears: nothing more");
+        check(zeros.sounded(), "it sounded");
+        // A source that only begins slowly (1.5 s of zeros, then sound) is not started again.
+        MicShare slow = new MicShare(); boolean restarted = false;
+        for (long u = 0; u < 1_500; u += 100) restarted |= slow.frame(u, false, true) != MicShare.Act.NONE;
+        restarted |= slow.frame(1_500, false, false) != MicShare.Act.NONE;
+        check(!restarted, "a slow start is not a dead source");
+        // F9 20:36:57 "안드로이드가 소리를 막음 · 다른 앱 녹음 있음 · 폰 조작 연결 · 통화 마이크 → 통화 마이크": with 폰 조작 connected the
+        // capture Android keeps beside another app's is VOICE_RECOGNITION: one restart, to it.
+        same(MicShare.Next.RECOGNITION, new MicShare().next(true, true, false), "silenced with 폰 조작: to VOICE_RECOGNITION at once");
+        // Already VOICE_RECOGNITION and still silenced: no restart helps; said once, with what is left to check.
+        MicShare kept = new MicShare(); List<MicShare.Act> acts = new ArrayList<>();
+        for (long u = 0; u < 5_000; u += 100) { MicShare.Act a = kept.frame(u, true, false, true); if (a != MicShare.Act.NONE) acts.add(a); }
+        same(List.of(MicShare.Act.TELL), acts, "no useless restarts");
+        check(MicShare.line(true, true).contains("마이크 접근") && !MicShare.line(true, true).contains("다른 앱"), "another app is not the cause then: " + MicShare.line(true, true));
+        // Without 폰 조작 (an ordinary app): the same source again, then the other, as before.
+        MicShare plain = new MicShare(); long v = 0; MicShare.Act a1 = MicShare.Act.NONE;
+        for (; a1 == MicShare.Act.NONE; v += 100) a1 = plain.frame(v, true, false);
+        same(MicShare.Next.SAME, plain.next(true, false, false), "an ordinary app: the same source first");
+        MicShare.Act a2 = MicShare.Act.NONE; for (; a2 == MicShare.Act.NONE; v += 100) a2 = plain.frame(v, true, false);
+        same(MicShare.Next.OTHER, plain.next(true, false, false), "then the other");
+
+        // F2 20:26:02 "룰리앱 들어가줘." → 14.94 s of thinking, "'룰리' 앱은 이 휴대폰에서 못 찾았어요" (루리웹, misheard).
+        does("룰리앱 들어가줘.", false, false, "do", "open_app", "app", "루리웹");
+        check(local("룰리앱 들어가줘.", false, false, false).say().contains("루리웹"), "the bubble names the app opened");
+        same("루리웹", dev.jun.gyeot.core.AppNames.closest("룰리", PHONE_APPS), "the model's own ‘룰리’ finds it too (BuddyActs.bestApp)");
+        for (String[] near : new String[][]{{"루리앱", "루리웹"}, {"카카오독", "카카오톡"}, {"뽐부", "뽐뿌"}, {"클리안", "클리앙"}, {"베달의민족", "배달의민족"}, {"맬론", "멜론"}, {"파바고", "파파고"}})
+            same(near[1], dev.jun.gyeot.core.AppNames.one(near[0], PHONE_APPS, ALIASES, false), "sounds like: " + near[0]);
+        for (String far : new String[]{"문", "마음", "창문", "카카오", "하늘", "사랑", "노래", "우리", "불", "티비", "에어컨", "트렁크", "거기", "주차장", "골목", "다크 모드", "모델 변경 메뉴", "전화기", "개인", "지도자"})
+            same(null, dev.jun.gyeot.core.AppNames.one(far, PHONE_APPS, ALIASES, false), "no app, or more than one: " + far);
+        does("크롬 실행해 줘", false, false, "do", "open_app", "app", "Chrome");
+        does("유튜브 켜 줘", true, false, "do", "open_app", "app", "YouTube");
+        does("네이버 지도 띄워 줘", false, false, "do", "open_app", "app", "네이버 지도");
+        // While a song plays only an exact name opens; a longer line, a thing in the car, a lyric: the model's, as before.
+        for (String w : new String[]{"문을 열어 줘", "마음을 열어 줘", "사랑을 켜 줘", "창문 좀 열어 봐", "트렁크 열어 줘", "불 켜 줘", "티비 켜 줘", "거기로 들어가 줘", "주차장으로 들어가 줘", "골목으로 들어가",
+                "카톡 열어서 엄마한테 사랑해라고 보내 줘", "카카오 열어 줘", "다크 모드 켜 줘", "데스크탑 모드로 바꿔줘."})
+            check(local(w, false, false, false).none(), "not an app to open by itself: " + w + " → " + local(w, false, false, false).kind());
+        check(local("룰리앱 들어가줘", false, true, false).none(), "a misheard name while a song plays: the model's");
+        check(local("유튜브 켜 줘", true, true, false).none(), "nothing by itself while the navigation voice speaks");
+
+        // F3 20:27:08 "디시전 · done · 49% · 692ms" → "✓ 퍼레 폰 작업 끝 · 1단계": done at 49%, at the first step, nothing done.
+        JSONObject chrome = new JSONObject().put("ok", true).put("snapshot_id", "s1").put("app", "com.android.chrome").put("app_label", "Chrome").put("elements", new JSONArray()
+            .put(new JSONObject().put("id", "e1").put("role", "edit").put("text", "ruliweb.com").put("flags", "click,edit"))
+            .put(new JSONObject().put("id", "e2").put("role", "button").put("desc", "옵션 더보기").put("flags", "click"))
+            .put(new JSONObject().put("id", "e3").put("role", "link").put("text", "유머 게시판").put("flags", "click,long")));
+        JSONArray opened = new JSONArray()
+            .put(new JSONObject().put("type", "function_call").put("call_id", "buddy_open_1").put("name", "phone_action").put("arguments", "{\"action\":\"open_app\",\"app\":\"Chrome\"}"))
+            .put(new JSONObject().put("type", "function_call_output").put("call_id", "buddy_open_1").put("output", new JSONObject().put("ok", true).put("screen_after", chrome).toString()));
+        double[] sure = {0.49}; String[] pick = {"done"}; List<JSONObject> asked = new ArrayList<>();
+        DecisionPhone.Client fake = body -> { asked.add(body); return answer(pick[0], sure[0]); };
+        DecisionPhone.Model job = new DecisionPhone.Model(fake, "이 사이트를 모바일이 아닌 데스크탑 모드로 바꿔 줘", "", line -> {});
+        dev.jun.gyeot.core.PhoneAgent.Reply reply = job.respond(new JSONArray(opened.toString()));
+        check(reply.output.length() == 0 && reply.text.startsWith(DecisionPhone.HANDED_BACK), "done at 49%: handed back, not finished: " + reply.text);
+        String why = DecisionPhone.unfinished(reply.text, job, false);
+        check(why != null && why.contains("Chrome에서 멈췄어요") && why.contains("49%"), "the job is not done, and says where and why: " + why);
+        check(!why.contains("phone_screen") && !why.contains("Tap ") && !why.contains(DecisionPhone.HANDED_BACK), "in words for a person: " + why);
+        same(null, DecisionPhone.unfinished(reply.text, job, true), "another controller took over: its answer stands");
+        same(null, DecisionPhone.unfinished("요청한 작업을 마쳤어요. 결과는 지금 화면에 있어요.", job, false), "a finished job is finished");
+        // Sure enough to act (60%) but before any move of its own: still not "done".
+        sure[0] = 0.6;
+        DecisionPhone.Model early = new DecisionPhone.Model(fake, "데스크탑 모드로 바꿔 줘", "", line -> {});
+        check(early.respond(new JSONArray(opened.toString())).text.startsWith(DecisionPhone.HANDED_BACK), "done 60% with nothing done: handed back");
+        check(DecisionPhone.plain(early.handedBack()).contains("아무것도 하기 전"), "why: " + DecisionPhone.plain(early.handedBack()));
+        check(DecisionPhone.move(answer("done", 0.6), chrome, "", DecisionPhone.options(chrome, "", false), "g", 1).report().startsWith("요청한 작업을 마쳤어요"), "done after a move of its own: finished");
+        check(DecisionPhone.move(answer("done", 0.9), chrome, "", DecisionPhone.options(chrome, "", false), "g", 0).report().startsWith("요청한 작업을 마쳤어요"), "plainly already so (90%): finished");
+        // What it may choose on a screen: the app's menu is named as one (데스크톱 사이트 is behind Chrome's ⋮), the phone's keys, a long press.
+        java.util.Map<String, String> options = DecisionPhone.options(chrome, "", false);
+        check(options.get("tap_e2").contains("opens this app's menu"), "the ⋮ button is told as the menu: " + options.get("tap_e2"));
+        check(options.containsKey("home") && options.containsKey("recents") && options.containsKey("notifications") && options.containsKey("long_e3") && !options.containsKey("long_e2"), "keys and a long press: " + options.keySet());
+        same("long_press", DecisionPhone.move(answer("long_e3", 0.9), chrome, "", options, "g", 1).action().optString("action"), "a long press");
+        same("home", DecisionPhone.move(answer("home", 0.9), chrome, "", options, "g", 1).action().optString("action"), "home");
+        check(asked.get(0).getJSONObject("questions").getJSONObject("next").optString("instructions").contains("menu"), "told to look in the menu");
+        check(!asked.get(0).getJSONArray("input").getJSONObject(0).optString("text").contains("결제·송금"), "the goal is the owner's words");
+        // A "done" the run could not confirm is not offered again until a new move ran.
+        sure[0] = 0.9; pick[0] = "tap_e2"; asked.clear();
+        JSONArray unconfirmed = new JSONArray(opened.toString()).put(new JSONObject().put("type", dev.jun.gyeot.core.PhoneAgent.OBSERVATION).put("screen", chrome))
+            .put(new JSONObject().put("role", "user").put("content", "Completion is not yet verified. Inspect the fresh phone observation."));
+        new DecisionPhone.Model(fake, "데스크탑 모드로 바꿔 줘", "", line -> {}).respond(unconfirmed);
+        check(!asked.get(0).getJSONObject("questions").getJSONObject("next").getJSONObject("criteria").has("done"), "done is not a choice right after it was not confirmed");
+
+        // F4 20:30:46 "음성 조작 모델 변경 메뉴 띄워줘." → "지금 음성조작 모드예요"; 20:30:52 "모델 변경 메뉴 띄워줘." → 14.15 s, nothing.
+        does("음성 조작 모델 변경 메뉴 띄워줘.", false, false, "menu", null, null, null);
+        does("모델 변경 메뉴 띄워줘.", false, false, "menu", null, null, null);
+        same(VoiceControl.Command.NONE, VoiceControl.command("음성 조작 모델 변경 메뉴 띄워줘."), "변경 is the model's, not the mode's");
+        for (String w : new String[]{"모델 메뉴 열어 줘", "모델 바꿔 줘", "모델 선택", "모델 목록 보여 줘", "음성조작 모델 바꿔 줘"}) same("menu", local(w, false, true, true).kind(), "the model menu: " + w);
+        for (String w : new String[]{"새 모델로 바꿔 보세요", "모델이 예쁘네", "모델", "모델을 바꾸면 달라질까", "모델하우스 가자"}) check(!dev.jun.gyeot.core.VoiceWords.modelMenu(w), "not the menu: " + w);
+        same("model", local("Opus 5.5로 바꿔 줘", false, false, false).kind(), "a model named is still changed by name");
+        same(VoiceControl.Command.TO_CONTROL, VoiceControl.command("음성조작 모드로 바꿔"), "the mode's own words stay");
+        // The button's place: under the handle, above it when there is no room below, never over the handle's strip.
+        same(1_002, dev.jun.gyeot.core.EdgeSpot.companionTop(800, 200, 120, 2_400, 60, 60, 2), "under the handle");
+        int above = dev.jun.gyeot.core.EdgeSpot.companionTop(2_150, 200, 120, 2_400, 60, 60, 2);
+        check(above + 120 <= 2_150, "above it near the bottom: " + above);
+
+        // F5 20:32:27 "홈 화면 가줘." ignore 50% · 20:32:37 "홈으로 가 줘." navigate 71% (guidance to ‘홈’ started) ·
+        // 20:32:46 "휴대폰 홈 화면 가줘." navigate 48% · 20:32:59 "내 폰 홈 화면 가줘." ignore 78% · 20:33:15 "내 폰 가로 모드로 바꿔 줘." ignore 34%.
+        for (String w : new String[]{"홈 화면 가줘.", "홈으로 가 줘.", "휴대폰 홈 화면 가줘.", "내 폰 홈 화면 가줘."}) does(w, false, false, "do", "phone_key", "key", "home");
+        does("내 폰 가로 모드로 바꿔 줘.", false, false, "do", "rotation", "mode", "landscape");
+        does("휴대폰 가로 모드로 바꿔줘.", false, false, "do", "rotation", "mode", "landscape");
+        does("세로로 돌려 줘", true, true, "do", "rotation", "mode", "portrait");
+        does("뒤로 가기", false, false, "do", "phone_key", "key", "back");
+        does("최근 앱 보여 줘", false, false, "do", "phone_key", "key", "recents");
+        does("알림창 내려 줘", false, false, "do", "phone_key", "key", "notifications");
+        for (String w : new String[]{"홈", "뒤로", "가로", "세로", "뒤로 가 줘", "홈런 쳤어", "홈으로 돌아가는 길에", "뒤로 물러서지 마", "가로등 불빛 아래", "가로수길 가자", "홈쇼핑 틀어 줘", "홈플러스로 가자", "뒤로 가지 마", "가로로 누워"})
+            check(VoiceFast.match(w) == null, "talk, a lyric or a place, not a key: " + w);
+        check(VoiceFast.match("홈 화면 가줘", true) == null, "no key while the navigation voice speaks");
+        same("", VoiceDecision.parts("홈으로 가 줘").destination(), "홈 is the launcher, never a destination");
+        same("", VoiceDecision.parts("휴대폰 홈 화면 가줘").destination(), "nor 휴대폰 홈 화면");
+        same("홈플러스", VoiceDecision.parts("홈플러스로 안내해 줘").destination(), "a place whose name begins with 홈 is a place");
+        VoiceDecision.Options home = VoiceDecision.options("홈으로 가 줘", List.of(), null, List.of("dark"));
+        check(!home.criteria().containsKey("navigate"), "no directions to ‘홈’ on offer");
+        for (String option : new String[]{"go_home", "go_back", "recent_apps", "notification_panel", "rotate_landscape", "rotate_portrait", "rotate_auto", "close_app"})
+            check(home.criteria().containsKey(option), "디시전 has the choice: " + option);
+        same("home", VoiceControl.decide(VoiceDecision.choice(answer("go_home", 0.9), home).act().toString()).act().optString("key"), "go_home presses home");
+        same("landscape", VoiceControl.decide(VoiceDecision.choice(answer("rotate_landscape", 0.9), home).act().toString()).act().optString("mode"), "rotate_landscape");
+        check(!home.criteria().containsKey("navigate_end") && VoiceDecision.options("종료해 줘", List.of(), null, List.of(), true).criteria().containsKey("navigate_end"), "ending guidance is a choice while it guides");
+        List<VoiceDecision.App> many = new ArrayList<>(); for (int i = 0; i < 200; i++) many.add(new VoiceDecision.App("앱" + i, "p" + i));
+        check(VoiceDecision.options("강남역으로 안내해 줘", many, null, new ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids()), true).criteria().size() <= DecisionPhone.OPTIONS, "still within the API's options");
+        // A choice below CONFIDENT is not a judgment: it goes to the free AI. A confident ignore stays ignore.
+        check(VoiceDecision.choice(answer("navigate", 0.48), VoiceDecision.options("강남역으로 가 줘", List.of(), null, List.of())).unsure(), "navigate 48%: unsure");
+        check(VoiceDecision.choice(answer("ignore", 0.50), home).unsure() && VoiceDecision.choice(answer("ignore", 0.34), home).unsure(), "ignore 50% and 34%: unsure");
+        check(!VoiceDecision.choice(answer("ignore", 0.78), home).unsure() && !VoiceDecision.choice(answer("go_home", 0.7), home).unsure(), "a confident choice is taken");
+        check(VoiceDecision.choice(answer("format_phone", 0.99), home).unsure(), "not an option: unsure");
+        same(VoiceControl.Kind.DO, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_key\",\"key\":\"home\"}").kind(), "phone_key is one of the mode's tools");
+        same(VoiceControl.Kind.IGNORE, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_key\"}").kind(), "a key must be named");
+
+        // F6 20:35:44 "집으로 가자." · 20:35:55 "집에 가자." · 20:36:04 "집으로 가자." → nothing, three times (2 to 3 s of thinking each).
+        for (String w : new String[]{"집으로 가자.", "집에 가자.", "우리 집으로 가자", "회사로 가 줘", "이제 집에 가자", "집으로 출발하자"}) does(w, false, false, "do", "navigate", null, null);
+        same("집", local("집으로 가자.", false, false, false).act().optString("destination"), "the saved word, as said");
+        same("ask", local("집에 가자", false, true, false).kind(), "while a song plays: asked first");
+        same("ask", local("집으로 가자", false, false, true).kind(), "while another guidance runs: asked first");
+        check(VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()).startsWith("집으로 안내할까요?"), "the question: " + VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()));
+        for (String w : new String[]{"집에 가고 싶어", "집에 가자고 했잖아", "집에 가지 마", "집으로 가는 길에 너를 봤어", "가자", "바다로 가자", "우리 집으로 가자 손잡고", "회사 가기 싫어", "집", "편의점으로 가자", "집에 가서 자자"})
+            check(local(w, false, false, false).none(), "not directions by itself: " + w + " → " + local(w, false, false, false).kind());
+        check(VoiceControlPrompt.rules().contains("자주 가는 곳") && VoiceControlPrompt.rules().contains("가자"), "the model is told too");
+        check(VoiceControl.input(new VoiceControl.Moment("", false, "", false, List.of(), List.of("집", "회사")), "집으로 가자").contains("자주 가는 곳: 집, 회사"), "and given the saved words");
+
+        // F7 20:36:29 "경로 안내를 시작합니다. 내비게이션 종료해 줘." → dropped whole (no ⏱ line): the prompt glued to 준's command.
+        same("내비게이션 종료해 줘.", dev.jun.gyeot.core.VoiceWords.withoutPrompts("경로 안내를 시작합니다. 내비게이션 종료해 줘."), "the navigation's sentence cut off, the owner's kept");
+        same("내비게이션 종료해 줘", dev.jun.gyeot.core.VoiceWords.withoutPrompts("경로 안내를 시작합니다 내비게이션 종료해 줘"), "with no full stop between them too");
+        same("다음 곡", dev.jun.gyeot.core.VoiceWords.withoutPrompts("300미터 앞에서 우회전입니다. 다음 곡"), "a prompt, then a command");
+        for (String w : new String[]{"목적지 부근입니다. 안내를 종료합니다", "티맵 안내를 시작합니다. 안전 운전하세요", "잠시 후 고속도로 진입입니다. 오른쪽 차로를 이용하세요", "300미터 앞에서 우회전입니다",
+                "이 구간은 사고 다발 구간입니다. 안전 운전하세요", "전방에 과속 단속 카메라가 있습니다. 제한 속도 80킬로미터입니다"})
+            same("", dev.jun.gyeot.core.VoiceWords.withoutPrompts(w), "all of it the navigation's: " + w);
+        same("집으로 안내해 줘", dev.jun.gyeot.core.VoiceWords.withoutPrompts("집으로 안내해 줘"), "a command stays whole");
+        does(dev.jun.gyeot.core.VoiceWords.withoutPrompts("경로 안내를 시작합니다. 내비게이션 종료해 줘."), false, true, "do", "navigate_end", null, null);
+        for (String w : new String[]{"길안내 종료해 줘", "네비 꺼 줘", "안내 그만해", "내비 종료", "네이버 지도 길안내 꺼 줘"}) does(w, true, true, "do", "navigate_end", null, null);
+        for (String w : new String[]{"안내를 종료합니다", "음성 안내 꺼 줘", "안내해 줘", "길안내 시작", "안내 방송 꺼", "내비 켜 줘", "음악 꺼 줘"}) check(!dev.jun.gyeot.core.VoiceWords.endsGuidance(w), "not the end of guidance: " + w);
+        check(VoiceControl.TOOLS.contains("navigate_end") && VoiceControlPrompt.rules().contains("- navigate_end("), "the model has the tool too");
+        same(VoiceControl.Kind.DO, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"navigate_end\",\"say\":\"길안내 끌게요\"}").kind(), "and may call it");
+
+        // F8 20:36:52 "종료해 줘." → "음성조작 모드 끝" (준 meant Naver Map's guidance).
+        same("ask", local("종료해 줘.", false, false, true).kind(), "a bare 종료 while only guidance runs: the guidance, asked once");
+        same("navigate_end", local("종료해 줘.", false, false, true).act().optString("tool"), "its act");
+        check(VoiceControl.confirmQuestion(local("종료해 줘.", false, false, true).act()).startsWith("길안내를 끌까요?"), "its question");
+        same("ask", local("꺼 줘", false, false, true).kind(), "꺼 줘 too");
+        check(local("종료해 줘.", false, true, true).none() && local("종료해 줘.", false, true, false).none(), "with music on: the model reads it with what plays, the mode stays");
+        same(VoiceControl.Command.NONE, VoiceControl.command("종료해 줘.", true), "not the mode's end while something runs");
+        same("command:STOP", local("종료해 줘.", false, false, false).kind(), "nothing runs: the mode's, as before");
+        for (String w : new String[]{"음성조작 종료", "음성 조작 꺼 줘", "음성조작 모드 그만", "그만"}) same("command:STOP", local(w, false, true, true).kind(), "the mode named (or 그만): it ends: " + w);
+        check(VoiceControl.namesMode("음성조작 종료해 줘") && !VoiceControl.namesMode("종료해 줘"), "a model's stop needs the mode named while something runs");
+
+        // The eval's noise (tools/voice_control_eval.py: prompts, lyrics, radio, passengers): none is done by the phone itself.
+        String eval = Files.readString(Path.of("tools/voice_control_eval.py"), StandardCharsets.UTF_8); int noise = 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\('([^'\\n]+)', 'ignore', \\{([^}]*)\\}\\)").matcher(eval);
+        while (m.find()) {
+            String words = dev.jun.gyeot.core.VoiceWords.withoutPrompts(VoiceControl.clean(m.group(1)));
+            boolean playing = m.group(2).contains("'playing'"), navigating = m.group(2).contains("'navigation'"), speaking = m.group(2).contains("'navSpeaking': True");
+            noise++;
+            if (words.isEmpty()) continue;
+            dev.jun.gyeot.core.VoiceWords.Local l = local(words, speaking, playing, navigating);
+            check(l.none(), "the eval's noise is not done by the phone itself: " + m.group(1) + " → " + l.kind() + " " + l.act());
+        }
+        check(noise >= 30, "the eval's noise cases were read: " + noise);
+    }
+
+    // ── review of ee26736 (the drive's fixes): what the reviewers found ─────────────────────
+
+    private static String cut(String words) { return dev.jun.gyeot.core.VoiceWords.withoutPrompts(words); }
+    private static void review1202() throws Exception {
+        // The navigation's sentence glued to the command with a comma (or "·", "…"), not a full stop: the command is still kept.
+        for (String glue : new String[]{", ", ",", " · ", "… ", "， "})
+            same("내비게이션 종료해 줘", cut("경로 안내를 시작합니다" + glue + "내비게이션 종료해 줘"), "glued with ‘" + glue + "’");
+        same("내비게이션 종료해 줘.", cut("경로 안내를 시작합니다. 내비게이션 종료해 줘."), "the log's own line, as before");
+        // A decimal point is not a sentence's end, and what is left of the navigation's own words is not the owner's: a number,
+        // a fragment with no command's ending ("다음 안내까지", "이어서 좌회전", a road's name), the app's own "안내를 종료" cut short.
+        for (String w : new String[]{"1.2킬로미터 앞에서 우회전입니다.", "약 2.5km 앞에서 오른쪽 방향입니다", "3.4킬로미터 직진입니다 다음 안내까지", "잠시 후 오른쪽 방향입니다 이어서 좌회전",
+                "잠시 후 좌회전입니다. 창원대로 방면 왼쪽 2개 차로", "목적지 부근입니다. 안내를 종료", "목적지에 도착했습니다. 종료", "경로를 재탐색합니다. 끝", "300미터 앞에서 우회전입니다, 이후 직진",
+                "전방 1.5킬로미터 앞에서 좌회전입니다. 2차로", "안내를 시작합니다. 약 12", "경로 안내를 종료합니다. 안내 종료"})
+            same("", cut(w), "all of it the navigation's: " + w);
+        // The owner's command beside a prompt is kept: before it or after it, a fast command, the mode named.
+        same("다음 곡", cut("300미터 앞에서 우회전입니다. 다음 곡"), "a command that names what it acts on");
+        same("소리 줄여 줘.", cut("소리 줄여 줘. 300미터 앞에서 우회전입니다."), "the command first, then the prompt");
+        same("집으로 안내해 줘", cut("경로를 재탐색합니다 집으로 안내해 줘"), "another destination");
+        same("음성조작 종료", cut("목적지에 도착했습니다. 음성조작 종료"), "the mode named");
+        same("카톡 열어", cut("잠시 후 오른쪽 방향입니다. 카톡 열어"), "an app to open");
+        same("1.5배속으로 틀어 줘", cut("1.5배속으로 틀어 줘"), "no prompt in it: whole, decimals and all");
+
+        // While the navigation voice speaks, the end of guidance is done at once only for an order ("…종료해 줘"): a bare "안내를
+        // 종료" is as likely the app's own "안내를 종료합니다" cut short, and goes to the model with that moment.
+        same("navigate_end", local("내비게이션 종료해 줘", true, false, true).act().optString("tool"), "an order while the voice speaks: done");
+        for (String w : new String[]{"안내를 종료", "안내 종료", "경로 안내 종료", "길안내 종료"}) {
+            check(local(w, true, false, true).none(), "the app's own words cut short, while it speaks: " + w);
+            same("do", local(w, false, false, true).kind(), "said in a quiet moment it is the owner's: " + w);
+        }
+
+        // "<saved place> 가자" by itself is an order only: a question or a statement of one's own going is talk ("집에 갈래?" from
+        // a passenger, "이제 집에 갈게" on a hands-free call, FM radio: none is a media session, so nothing "plays").
+        for (String w : new String[]{"집에 갈래?", "집에 갈래", "집에 갈게", "이제 집에 갈게.", "회사 갈게요", "집에 가 보자", "회사 출발해", "집으로 출발", "집에 가자?", "집으로 가 줘?", "회사로 안내해 줘?", "집 출발"})
+            check(local(w, false, false, false).none(), "not an order to guide: " + w + " → " + local(w, false, false, false).kind());
+        for (String w : new String[]{"집으로 가자.", "집에 가자!", "회사로 가 줘", "집에 가 주세요", "집으로 안내해 줘", "집 안내", "회사로 데려다 줘", "이제 집으로 출발하자"}) does(w, false, false, "do", "navigate", null, null);
+
+        // A key or the screen's direction needs its verb: the thing's name alone (a radio's "홈으로!", a video's "세로 화면") is talk.
+        for (String w : new String[]{"홈으로", "홈으로!", "홈에", "홈 화면", "홈 화면으로", "바탕화면", "첫 화면", "메인 화면", "홈 버튼", "홈 가", "홈으로 가", "이전 화면", "이전 화면으로", "백 버튼", "최근 앱", "최근 앱 목록", "멀티태스킹", "앱 전환",
+                "상태바", "알림창", "알림 패널", "가로 모드", "가로 방향", "세로 화면", "가로 화면으로", "세로 모드로", "가로 모드 전환", "세로 모드 고정", "자동 회전", "화면 자동 회전", "내 폰 홈 화면", "휴대폰 가로 모드"})
+            for (boolean playing : new boolean[]{false, true}) for (boolean navigating : new boolean[]{false, true})
+                check(local(w, false, playing, navigating).none(), "a name with no verb is not a key: " + w + " → " + local(w, false, playing, navigating).kind());
+        String[][] keys = {{"홈 화면 가줘.", "home"}, {"홈으로 가 줘.", "home"}, {"휴대폰 홈 화면 가줘.", "home"}, {"내 폰 홈 화면 가줘.", "home"}, {"홈 화면으로 이동해 줘", "home"}, {"바탕화면 보여 줘", "home"}, {"홈으로 가자", "home"},
+            {"홈 버튼 눌러 줘", "home"}, {"홈 화면으로 가", "home"}, {"뒤로 가기", "back"}, {"뒤로 가기 눌러 줘", "back"}, {"이전 화면으로 가 줘", "back"}, {"백 버튼 눌러", "back"}, {"최근 앱 보여 줘", "recents"}, {"최근 앱 열어", "recents"},
+            {"알림창 내려 줘", "notifications"}, {"상태바 내려", "notifications"}, {"알림창 좀 열어 줘", "notifications"}};
+        for (String[] k : keys) does(k[0], false, false, "do", "phone_key", "key", k[1]);
+        String[][] turns = {{"내 폰 가로 모드로 바꿔 줘.", "landscape"}, {"휴대폰 가로 모드로 바꿔줘.", "landscape"}, {"세로로 돌려 줘", "portrait"}, {"가로 모드로 해 줘", "landscape"}, {"화면 세로로 고정해 줘", "portrait"},
+            {"가로 모드 해 줘", "landscape"}, {"자동 회전 켜 줘", "auto"}, {"화면 자동 회전으로 해 줘", "auto"}};
+        for (String[] k : turns) does(k[0], true, true, "do", "rotation", "mode", k[1]);
+
+        // A lone "응" · "네" · "예" answers a waiting question only in a quiet car. clean() drops each as one letter; before, any of
+        // DeviceActions' one-letter yeses (어 · 엉 · 웅 too) was taken whatever played: a song's "예~" sent the held 카톡.
+        for (String w : new String[]{"응", "네", "예", "네.", "응!", " 예 "}) {
+            same("", VoiceControl.clean(w), "one letter is dropped as noise: " + w);
+            check(dev.jun.gyeot.core.VoiceWords.loneYes(w, false, false), "a lone yes in a quiet car: " + w);
+            check(!dev.jun.gyeot.core.VoiceWords.loneYes(w, true, false), "not while something plays: " + w);
+            check(!dev.jun.gyeot.core.VoiceWords.loneYes(w, false, true), "not while the navigation voice speaks: " + w);
+        }
+        for (String w : new String[]{"어", "엉", "웅", "어.", "콜", "음", "아", "네?", "예?", "응응응", "네 네 네 네", "예에", "넵"})
+            check(!dev.jun.gyeot.core.VoiceWords.loneYes(w, false, false), "never a lone yes: " + w);
+        for (String w : new String[]{"응 해 줘", "그래", "네 해 주세요", "네네"})
+            check(!VoiceControl.clean(w).isEmpty() && dev.jun.gyeot.core.DeviceActions.affirmative(VoiceControl.clean(w)), "the longer yes is heard as before, music or not: " + w);
+        JSONObject job = new JSONObject().put("tool", "phone_job").put("app", "카카오톡").put("request", "엄마한테 사랑해라고 보내 줘");
+        check(VoiceControl.confirmQuestion(job, true).endsWith("‘응 해 줘’ 하면 할게요"), "on music the question says the yes that is taken: " + VoiceControl.confirmQuestion(job, true));
+        check(VoiceControl.confirmQuestion(job, false).endsWith("‘응’ 하면 할게요") && VoiceControl.confirmQuestion(job).equals(VoiceControl.confirmQuestion(job, false)), "in a quiet car: ‘응’");
+
+        // The end of guidance, or of the app in front, picked by a model or 디시전 for words that say nothing of what: asked first,
+        // as the phone's own reading asks ("이제 끝내자" in a song during a drive ended the guidance at once).
+        JSONObject endNav = new JSONObject().put("tool", "navigate_end"), closeFront = new JSONObject().put("tool", "close_app"), closeNamed = new JSONObject().put("tool", "close_app").put("app", "YouTube");
+        for (String w : new String[]{"이제 끝내자", "꺼 줘", "닫아 줘", "종료해 줘.", "그만하자 이제", "끝났어 우리 사이"}) for (boolean playing : new boolean[]{false, true})
+            check(VoiceControl.confirmFirst(endNav, playing, w), "navigate_end on words that name no guidance waits for a yes: " + w);
+        for (String w : new String[]{"네이버 지도 길안내 좀 꺼 줄래", "내비 이제 그만 꺼", "안내 끝내 줘", "티맵 종료해"}) for (boolean playing : new boolean[]{false, true})
+            check(!VoiceControl.confirmFirst(endNav, playing, w), "the guidance named: done: " + w);
+        check(!VoiceControl.confirmFirst(endNav, true), "(without the words there was no question at all)");
+        check(VoiceControl.confirmFirst(closeFront, true, "이 앱 꺼 줘") && VoiceControl.confirmFirst(closeFront, false, "꺼 줘") && VoiceControl.confirmFirst(closeNamed, true, "닫아 줘"), "close_app with nothing named: asked");
+        check(!VoiceControl.confirmFirst(closeFront, false, "이 앱 닫아 줘") && !VoiceControl.confirmFirst(closeNamed, true, "유튜브 닫아 줘"), "an app named, or nothing playing and the words say ‘이 앱’: done");
+        same("길안내를 끌까요? ‘응 해 줘’ 하면 할게요", VoiceControl.confirmQuestion(endNav, true), "its question on music");
+        same("지금 앱을 닫을까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(closeFront), "close_app's question (it read ‘보낼까요?’)");
+        same("‘YouTube’ 닫을까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(closeNamed), "with the app");
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마한테 전화해") && !VoiceControl.confirmFirst(new JSONObject().put("tool", "open_app").put("app", "카카오톡"), true, "카톡 열어"), "the rest as before");
+
+        // A key or the screen's direction a model picks for a name with no order in it (the free model answered phone_key home to
+        // a radio's "홈으로!" and rotation to a video's "세로 화면"): asked; an order is done.
+        JSONObject homeKey = new JSONObject().put("tool", "phone_key").put("key", "home"), upright = new JSONObject().put("tool", "rotation").put("mode", "portrait");
+        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면", "뒤로", "알림창", "최근 앱"}) check(VoiceControl.confirmFirst(homeKey, true, w) && VoiceControl.confirmFirst(homeKey, false, w), "a key on a name alone waits for a yes: " + w);
+        for (String w : new String[]{"세로 화면", "가로 모드", "세로", "가로 방향으로"}) check(VoiceControl.confirmFirst(upright, true, w), "the direction on a name alone waits for a yes: " + w);
+        for (String w : new String[]{"홈 화면으로 좀 가 줄래", "첫 화면으로 돌아가 줘", "뒤로 한 번 가 줘", "화면 좀 세로로 돌려", "가로로 눕혀 줘요"}) check(!VoiceControl.confirmFirst(homeKey, true, w) && !VoiceControl.confirmFirst(upright, true, w), "an order: done: " + w);
+        same("홈 화면으로 갈까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(homeKey), "the key's question");
+        same("화면을 세로로 돌릴까요? ‘응 해 줘’ 하면 할게요", VoiceControl.confirmQuestion(upright, true), "the direction's question, on music");
+        check(VoiceControlPrompt.rules().contains("이름만 들린"), "the model is told a name alone is a fragment");
+
+        // The confirm after 안내종료 ("안내를 종료할까요?" → 종료 · 확인 · 예 · 네): only a button whose whole words are the answer.
+        List<String> yes = BuddyActs_NAV_END_YES;
+        for (String shown : new String[]{"예상 도착 21:40", "도착 예정 21:40", "예상 소요 시간", "네거리", "신월네거리", "네이버 예약", "경로 확인", "확인하기", "종료 안 함", "예약", "네이버 지도", "안내를 종료할까요?", "종료하시겠습니까?"})
+            same(-1, dev.jun.gyeot.core.PressLabels.whole(shown, yes), "not the confirm's button: " + shown);
+        for (String shown : new String[]{"종료", " 확인 ", "예", "네", "안내 종료", "종료하기"}) same(0, dev.jun.gyeot.core.PressLabels.whole(shown, yes), "the confirm's button: " + shown);
+        check(dev.jun.gyeot.core.PressLabels.begins("예상 도착 21:40", yes) >= 0 && dev.jun.gyeot.core.PressLabels.begins("경로 확인", yes) >= 0, "(the start button's way took these)");
+        same(0, dev.jun.gyeot.core.PressLabels.begins("안내시작 3", List.of("안내 시작", "안내시작")), "안내시작 is still found by its beginning");
+        same(-1, dev.jun.gyeot.core.PressLabels.begins("모의 안내 시작", List.of("안내 시작")), "never 모의 안내");
+    }
+    /** BuddyActs.NAV_END_YES (an Android class: its value here; tests/ui/VoiceControlTests checks they are the same). */
+    private static final List<String> BuddyActs_NAV_END_YES = List.of("종료", "확인", "예", "네", "안내종료", "종료하기");
+
+    /** VoiceControlService.BRIEF (an Android class: its value here). */
+    private static final int VoiceControlService_BRIEF = 600;
+
+    // ── for tools/voice_control_eval.py ───────────────────────────────────────────────
+
+    /** Each case → what the phone decided before any model (command, invention, navigation prompt, model change) and the input. */
+    private static void render(Path cases, Path out) throws Exception {
+        JSONArray in = new JSONArray(Files.readString(cases, StandardCharsets.UTF_8)), rendered = new JSONArray();
+        for (int i = 0; i < in.length(); i++) {
+            JSONObject c = in.getJSONObject(i); String words = c.optString("words");
+            List<VoiceControl.Heard> recent = new ArrayList<>();
+            JSONArray r = c.optJSONArray("recent");
+            for (int j = 0; r != null && j < r.length(); j++) { JSONObject h = r.getJSONObject(j); recent.add(new VoiceControl.Heard(h.optLong("ago", 10_000), h.optString("words"), h.optString("outcome", "무시함"))); }
+            VoiceControl.Moment m = new VoiceControl.Moment(c.optString("playing"), c.optBoolean("playingNow", !c.optString("playing").isEmpty()), c.optString("navigation"), c.optBoolean("navSpeaking"), recent);
+            // As VoiceControlService.decide: the recognizers' inventions, the navigation's sentences cut off, then the phone's own
+            // decisions in their order (core/VoiceWords.local): "fast:<tool>" done at once, "ask:<tool>" after a spoken yes.
+            String clean = VoiceControl.clean(words), own = dev.jun.gyeot.core.VoiceWords.withoutPrompts(clean), local;
+            if (clean.isEmpty()) local = "invented";
+            else if (own.isEmpty()) local = "navigation";
+            else {
+                dev.jun.gyeot.core.VoiceWords.Local l = dev.jun.gyeot.core.VoiceWords.local(own, c.optBoolean("navSpeaking"), m.playingNow(), !m.navigation().isEmpty(), PLACES,
+                    (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, ALIASES, exact));
+                local = switch (l.kind()) { case "do" -> "fast:" + l.act().optString("tool"); case "ask" -> "ask:" + l.act().optString("tool"); default -> l.kind(); };
+            }
+            rendered.put(new JSONObject().put("local", local).put("input", VoiceControl.input(m, own.isEmpty() ? clean : own)));
+        }
+        Files.writeString(out, new JSONObject().put("rules", VoiceControlPrompt.rules()).put("model", NimProtocol.MODEL).put("endpoint", NimProtocol.ENDPOINT).put("cases", rendered).toString(1), StandardCharsets.UTF_8);
+    }
+    /** Each model answer read as the app reads it; with the cases, whether its act waits for a spoken yes (confirmFirst). */
+    private static void decideAll(Path answers, Path out, Path cases) throws Exception {
+        JSONArray in = new JSONArray(Files.readString(answers, StandardCharsets.UTF_8)), decided = new JSONArray();
+        JSONArray moments = cases == null ? new JSONArray() : new JSONArray(Files.readString(cases, StandardCharsets.UTF_8));
+        for (int i = 0; i < in.length(); i++) {
+            VoiceControl.Decision d = VoiceControl.decide(in.isNull(i) ? null : in.optString(i));
+            JSONObject c = moments.optJSONObject(i);
+            boolean playing = c != null && c.optBoolean("playingNow", !c.optString("playing").isEmpty());
+            // As the app asks: with the words (the end of guidance or of the app in front on words that say nothing of what waits too).
+            String own = c == null ? "" : dev.jun.gyeot.core.VoiceWords.withoutPrompts(VoiceControl.clean(c.optString("words")));
+            boolean waits = d.kind() == VoiceControl.Kind.DO && VoiceControl.confirmFirst(d.act(), playing, own);
+            decided.put(new JSONObject().put("kind", d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
+        }
+        Files.writeString(out, decided.toString(1), StandardCharsets.UTF_8);
+    }
+
+    // ── review of f95e4ce (the reviewers' findings) ─────────────────────────────────────
+
+    private static void secondReview() throws Exception {
+        // A bare word is a fragment of talk, a DJ or a chorus as often as a command: the AI hears it with the moment.
+        for (String w : new String[]{"넘겨", "멈춰", "정지", "재생", "재생해", "밝게", "어둡게", "무음", "전곡", "다음거", "다음걸로", "스킵", "잠깐 멈춰", "더 밝게"})
+            check(VoiceFast.match(w) == null, "a bare word is not the fast path: " + w);
+        check(VoiceFast.match("다음 곡", false) != null && VoiceFast.match("다음 곡", true) == null, "while a navigation prompt was just spoken, no fast path");
+
+        // A sentence with a breath in it: Gemini finalises its first part while the gate stays open; the rest comes ~300 ms after
+        // the close and the turn complete 50 ms after. f95e4ce flushed 250 ms after the close (first part alone); now the turn.
+        long closedAt = 0, rest = closedAt + 300, turn = rest + 50;
+        long before = closedAt + VoiceSteps.flushAfter(false, true), after = Math.min(closedAt + VoiceSteps.atClose(), turn);
+        check(before < rest, "the old flush came before the rest of the sentence (" + before + " < " + rest + ")");
+        check(after >= rest, "now the flush waits for it: " + after);
+        check(VoiceSteps.HANG_MS >= 800, "a breath of 0.8 s does not end an utterance: " + VoiceSteps.HANG_MS);
+        same("마이크 막힘", VoiceSteps.word(VoiceSteps.Stage.BLOCKED, ""), "the blocked stage has its word");
+
+        // The phone recognizer: empty listenings in a quiet car are not "another app records"; only with a silenced capture seen.
+        MicShare.Recognizer r = new MicShare.Recognizer();
+        boolean moved = false; for (int i = 0; i < 10; i++) moved |= r.empty(false);
+        check(!moved, "ten quiet listenings: it stays");
+        check(!r.empty(true) && !r.empty(true) && r.empty(true), "three silenced listenings in a row: it cannot hear");
+        check(!r.empty(true) && !r.empty(false) && !r.empty(true) && !r.empty(true), "a quiet one between starts the count again");
+        same("whisper", MicShare.fallback(true), "to Groq Whisper (free)");
+        same("", MicShare.fallback(false), "never to the paid Gemini key by itself");
+
+        // Gemini 디시전's tap: one that sends, calls or pays, or any while music plays, waits for a spoken yes.
+        org.json.JSONObject screen = new org.json.JSONObject().put("snapshot_id", "s1").put("app", "com.kakao.talk").put("elements", new org.json.JSONArray()
+            .put(new org.json.JSONObject().put("id", "e7").put("text", "전송").put("flags", "click"))
+            .put(new org.json.JSONObject().put("id", "e8").put("text", "사진").put("flags", "click")));
+        VoiceDecision.Options o = VoiceDecision.options("보내", List.of(), screen, List.of());
+        org.json.JSONObject send = VoiceDecision.choice(answer("tap_e7", 0.9), o).act(), photo = VoiceDecision.choice(answer("tap_e8", 0.9), o).act();
+        same("tap", send.optString("tool"), "a tap is an act the checks know");
+        check(VoiceControl.confirmFirst(send, false), "tap ‘전송’ waits for a yes");
+        check(!VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진 눌러"), false), "tap ‘사진’ said plainly with nothing playing: at once");
+        check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진"), true), "any tap while music plays waits for a yes");
+        check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "엄마한테 보내"), false), "words that send: waits");
+        check(VoiceControl.confirmQuestion(send).contains("‘전송’ 누를까요?"), "the question: " + VoiceControl.confirmQuestion(send));
+
+        // A short answer's tokens follow how much the model thinks (a flat 600 cut GPT OSS medium/high off mid-thought).
+        same(600, GroqLimits.brief("openai/gpt-oss-20b", "low"), "GPT OSS low");
+        same(1_500, GroqLimits.brief("openai/gpt-oss-20b", "medium"), "GPT OSS medium");
+        same(3_000, GroqLimits.brief("openai/gpt-oss-120b", "high"), "GPT OSS high");
+        same(1_500, GroqLimits.brief("openai/gpt-oss-20b", ""), "GPT OSS at Groq's own level (medium)");
+        same(600, GroqLimits.brief("qwen/qwen3-32b", "none"), "Qwen without thinking");
+        same(1_500, GroqLimits.brief("qwen/qwen3-32b", ""), "Qwen thinking");
+        same(600, GroqLimits.brief("llama-3.3-70b-versatile", ""), "a model that does not think");
+    }
+}

@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import dev.jun.gyeot.core.Brand;
 import dev.jun.gyeot.core.NaverPlaces;
 import dev.jun.gyeot.core.SavedPlaces;
 import java.util.ArrayList;
@@ -30,11 +31,16 @@ public final class NavigationActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private boolean destroyed;
+    /** Opened with a place's words to add (퍼레 was asked to go to 집 before it was saved): the add sheet, those words in. */
+    static final String ADD = "addPlace";
+    private String prefill;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         ui = new Ui(this); store = ((GyeotApp) getApplication()).store();
         draw();
+        prefill = getIntent().getStringExtra(ADD);
+        if (prefill != null && !prefill.isBlank() && state == null) edit(-1);
     }
     @Override protected void onResume() { super.onResume(); if (body != null) draw(); }
     @Override protected void onDestroy() { destroyed = true; work.shutdownNow(); super.onDestroy(); }
@@ -73,8 +79,8 @@ public final class NavigationActivity extends Activity {
         String[] labels = {"자동차", "대중교통", "도보", "자전거"};
         ui.addRow(guide, ui.choiceRow("기본 이동 수단", "기본 이동 수단", "말로 이동 수단을 정하지 않았을 때 써요", labels, NaverPlaces.MODES.indexOf(store.navigationMode()),
             i -> { store.settings.edit().putString("navigationMode", NaverPlaces.MODES.get(i)).apply(); draw(); }), true);
-        boolean phone = store.phoneControl() && PhoneService.connected();
-        ui.addRow(guide, ui.switchRow("안내 시작 버튼 대신 누르기", phone ? "네이버 지도가 열리면 ‘안내 시작’까지 눌러요" : "설정 → 폰 조작을 켜야 동작해요", store.pressNavigationStart(),
+        boolean phone = PhoneService.connected();
+        ui.addRow(guide, ui.switchRow("안내 시작 버튼 대신 누르기", phone ? "네이버 지도가 열리면 ‘안내 시작’까지 눌러요" : "접근성의 ‘" + Brand.NAME + " 폰 조작’을 켜야 동작해요", store.pressNavigationStart(),
             value -> store.settings.edit().putBoolean("pressNavigationStart", value).apply()), true);
         ui.addRow(guide, new NaverNavigationUi(this, ui, store, this::draw).row(), false);
         body.addView(guide);
@@ -92,7 +98,7 @@ public final class NavigationActivity extends Activity {
         String[] mode = {old == null ? "" : old.mode()};
 
         sheet.body.addView(ui.label("부르는 말 (쉼표로 여러 개)", 13, Ui.MUTED));
-        EditText words = ui.input("예: 집, 우리집", 1, 80); if (old != null) words.setText(String.join(", ", old.words())); ui.add(sheet.body, words, 12);
+        EditText words = ui.input("예: 집, 우리집", 1, 80); if (old != null) words.setText(String.join(", ", old.words())); else if (prefill != null) { words.setText(prefill); prefill = null; } ui.add(sheet.body, words, 12);
 
         sheet.body.addView(ui.label("목적지", 13, Ui.MUTED));
         TextView chosen = ui.text("", 15, 600, Ui.TEXT); ui.add(sheet.body, chosen, 4);
@@ -127,7 +133,7 @@ public final class NavigationActivity extends Activity {
             if (index > 0) more.addView(ui.chip("위로", () -> { move(index, -1); sheet.dismiss(); }));
             if (index < places.size() - 1) { Button down = ui.chip("아래로", () -> { move(index, 1); sheet.dismiss(); }); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.leftMargin = ui.dp(8); more.addView(down, p); }
             sheet.body.addView(more);
-            ui.add(sheet.body, ui.dangerRow("삭제", String.join(", ", old.words()), () -> new AlertDialog.Builder(this).setTitle("삭제하시겠습니까?").setMessage("‘" + String.join(", ", old.words()) + "’ 장소를 지워요.")
+            ui.add(sheet.body, ui.dangerRow("삭제", String.join(", ", old.words()), () -> Ui.dialog(this).setTitle("삭제하시겠습니까?").setMessage("‘" + String.join(", ", old.words()) + "’ 장소를 지워요.")
                 .setNegativeButton("취소", null).setPositiveButton("삭제", (d, w) -> { List<SavedPlaces.Saved> now = new ArrayList<>(store.savedPlaces()); if (index < now.size()) now.remove(index); store.savedPlaces(now); sheet.dismiss(); draw(); }).show()), 8);
         }
 

@@ -30,7 +30,9 @@ final class MainChatPage implements AutoCloseable {
     private ImageView toNewest; static final int AWAY = 240;
     private EditText input;
     private ImageView avatar;
-    private TextView name, subtitle;
+    private TextView name, modelLine;
+    /** The composer and, under it, the model line: hidden together while 음성 대화 is on. */
+    private LinearLayout dock;
     private long before;
     private String query = "", rendered = "";
     private boolean stopped = true;
@@ -81,24 +83,17 @@ final class MainChatPage implements AutoCloseable {
             @Override protected void onMeasure(int width, int height) { fit(View.MeasureSpec.getSize(width) - getPaddingLeft() - getPaddingRight()); super.onMeasure(width, height); }
         };
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG); root.setPadding(ui.dp(12), 0, ui.dp(12), 0);
-        // A compact header like the Claude and ChatGPT apps: avatar, name, and the model as a tappable line with a chevron.
+        // A compact header like the Claude and ChatGPT apps: avatar and name. The model is chosen on the line under the composer.
         LinearLayout header = ui.row(); header.setMinimumHeight(ui.dp(56)); header.setPadding(ui.dp(2), ui.dp(4), 0, ui.dp(4));
         avatar = new ImageView(activity); avatar.setContentDescription("비서 프로필 설정"); avatar.setOnClickListener(v -> editProfile());
         // 48dp, so the avatar's nine expressions read in the header.
         header.addView(avatar, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48))); profile.bind(avatar);
         LinearLayout title = ui.column(); title.setPadding(ui.dp(10), ui.dp(2), ui.dp(4), ui.dp(2)); title.setMinimumHeight(ui.dp(48)); title.setGravity(Gravity.CENTER_VERTICAL);
         name = ui.text(profile.name(), HEADLINE, 700, TEXT); name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END);
-        subtitle = ui.text("메인 대화", FOOTNOTE, 560, MUTED); subtitle.setSingleLine(true); subtitle.setEllipsize(TextUtils.TruncateAt.END);
-        // The chevron rides on the model line itself, so a long model name ellipsizes without pushing it away.
-        android.graphics.drawable.Drawable arrow = activity.getDrawable(R.drawable.ic_chevron);
-        if (arrow != null) {
-            android.graphics.drawable.RotateDrawable down = new android.graphics.drawable.RotateDrawable(); down.setDrawable(arrow.mutate()); down.setFromDegrees(90); down.setToDegrees(90); down.setLevel(1);
-            down.setTint(MUTED); down.setBounds(0, 0, ui.dp(14), ui.dp(14)); subtitle.setCompoundDrawablesRelative(null, null, down, null); subtitle.setCompoundDrawablePadding(ui.dp(3));
-        }
-        subtitle.setPadding(0, ui.dp(2), 0, 0);
-        title.addView(name); title.addView(subtitle, new LinearLayout.LayoutParams(-2, -2)); title.setContentDescription("메인 대화 모델 선택"); title.setOnClickListener(this::modelMenu); Ui.pressable(title, true);
+        title.addView(name);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(ui.iconButton(R.drawable.ic_more, BG, MUTED, "대화 메뉴", this::menu), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        ImageView[] more = {null}; more[0] = ui.iconButton(R.drawable.ic_more, BG, MUTED, "대화 메뉴", () -> { menuAnchor = more[0]; menu(); });
+        header.addView(more[0], new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         root.addView(header);
         scroll = new ScrollView(activity); scroll.setFillViewport(true); scroll.setPadding(0, ui.dp(8), 0, ui.dp(8)); scroll.setClipToPadding(false);
         messages = ui.column(); messages.setPadding(ui.dp(4), 0, ui.dp(4), 0); scroll.addView(messages);
@@ -127,7 +122,7 @@ final class MainChatPage implements AutoCloseable {
         ImageView globe = new ImageView(activity); globe.setImageResource(R.drawable.ic_globe); globe.setImageTintList(android.content.res.ColorStateList.valueOf(MUTED)); globe.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         searchChip.addView(globe, new LinearLayout.LayoutParams(ui.dp(16), ui.dp(16)));
         searchLabel = ui.text("", FOOTNOTE, 600, MUTED); searchLabel.setPadding(ui.dp(6), 0, 0, 0); searchChip.addView(searchLabel);
-        searchChip.setOnClickListener(v -> searchOptions()); Ui.pressable(searchChip, true);
+        searchChip.setOnClickListener(v -> { menuAnchor = v; searchOptions(); }); Ui.pressable(searchChip, true);
         chips.addView(searchChip, new LinearLayout.LayoutParams(-2, -2)); searchChip();
         root.addView(chips, new LinearLayout.LayoutParams(-1, -2));
         filesScroll = new HorizontalScrollView(activity); filesScroll.setHorizontalScrollBarEnabled(false); filesScroll.setVisibility(View.GONE);
@@ -138,24 +133,31 @@ final class MainChatPage implements AutoCloseable {
         composer = ui.row(); composer.setGravity(Gravity.BOTTOM); composer.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
         android.graphics.drawable.GradientDrawable resting = ui.shape(CARD, 28), focused = ui.shape(CARD, 28); focused.setStroke(ui.dp(1.5f), (MUTED & 0x00ffffff) | 0x59000000);
         composer.setBackground(resting);
-        composer.addView(ui.bareIcon(R.drawable.ic_add, TEXT, "작업과 도구", this::tools), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        ImageView[] plus = {null}; plus[0] = ui.bareIcon(R.drawable.ic_add, TEXT, "작업과 도구", () -> { menuAnchor = plus[0]; tools(); });
+        composer.addView(plus[0], new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         input = new EditText(activity); input.setTextSize(16); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setHint("메시지 보내기");
         input.setBackground(null); input.setPadding(ui.dp(2), ui.dp(13), ui.dp(8), ui.dp(13)); input.setMinLines(1); input.setMaxLines(5); input.setMinimumHeight(ui.dp(48));
         input.setOnFocusChangeListener((v, has) -> composer.setBackground(has ? focused : resting));
+        // No length filter: a long paste goes whole (a filter cut it at 12,000 without a word); the request fits it to the
+        // model's window and says so (MainChatContext.question).
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12000)});
         composer.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         mic = ui.bareIcon(R.drawable.ic_mic, TEXT, MIC, this::dictate); holdToTalk(mic);
         composer.addView(mic, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         sendButton = ui.sendButton("메시지 보내기", () -> { if (offersVoice()) voice.start(); else send(); });
         sendButton.setOnLongClickListener(v -> { if (!offersVoice()) return false; voice.settings(""); return true; });
         composer.addView(sendButton, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
-        LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1, -2); composerParams.topMargin = ui.dp(4); composerParams.bottomMargin = ui.dp(8);
+        // Under the field, small and quiet as in 작업창 and the other chats: the model that answers the next message (its name
+        // in bold, its thinking level beside it); a tap opens the model menu (ModelPopover).
+        dock = ui.column(); dock.addView(composer, new LinearLayout.LayoutParams(-1, -2));
+        modelLine = ModelLine.make(activity, ui, this::modelMenu);
+        dock.addView(ModelLine.row(ui, modelLine), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1, -2); composerParams.topMargin = ui.dp(4); composerParams.bottomMargin = ui.dp(4);
         // 음성 대화's bar takes the composer's place while a conversation is on.
-        voice = new VoiceBar(activity, store, ui, "chat", () -> VoiceTargets.chat(store)); voice.aside(composer, chipRow); voice.track(this::track);
+        voice = new VoiceBar(activity, store, ui, "chat", () -> VoiceTargets.chat(store)); voice.aside(dock, chipRow); voice.track(this::track);
         LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, -2); barParams.topMargin = ui.dp(4); barParams.bottomMargin = ui.dp(8);
         root.addView(voice.bar(), barParams);
-        root.addView(composer, composerParams);
+        root.addView(dock, composerParams);
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -182,7 +184,7 @@ final class MainChatPage implements AutoCloseable {
         if (inner <= 0 || inner == fitted || composer == null) return; fitted = inner;
         int side = Math.max(0, (inner - ui.dp(READING_WIDTH)) / 2), text = Math.max(ui.dp(4), side);
         messages.setPadding(text, 0, text, 0);
-        for (View view : new View[]{talkStatus, chipRow, filesScroll, composer, voice.bar()}) {
+        for (View view : new View[]{talkStatus, chipRow, filesScroll, dock, voice.bar()}) {
             LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) view.getLayoutParams();
             if (p == null || p.leftMargin == side && p.rightMargin == side) continue;
             p.leftMargin = side; p.rightMargin = side; view.setLayoutParams(p);
@@ -223,15 +225,13 @@ final class MainChatPage implements AutoCloseable {
     private <T extends Dialog> T track(T dialog){dialogs.removeIf(d->!d.isShowing());dialogs.add(dialog);return dialog;}
     private AlertDialog.Builder dialog(){return new PageDialog();}
     /** A dismissed dialog can still have an Android Handler callback queued: never execute it in another page epoch. */
-    private final class PageDialog extends AlertDialog.Builder {
+    private final class PageDialog extends Ui.DialogBuilder {
         private final int generation=visibilityGeneration;
         PageDialog(){super(activity);}
         private DialogInterface.OnClickListener guarded(DialogInterface.OnClickListener listener){return listener==null?null:(dialog,which)->{if(!stopped&&generation==visibilityGeneration&&!activity.isFinishing()&&!activity.isDestroyed())listener.onClick(dialog,which);};}
         @Override public AlertDialog.Builder setPositiveButton(CharSequence text,DialogInterface.OnClickListener listener){return super.setPositiveButton(text,guarded(listener));}
         @Override public AlertDialog.Builder setNegativeButton(CharSequence text,DialogInterface.OnClickListener listener){return super.setNegativeButton(text,guarded(listener));}
         @Override public AlertDialog.Builder setNeutralButton(CharSequence text,DialogInterface.OnClickListener listener){return super.setNeutralButton(text,guarded(listener));}
-        @Override public AlertDialog.Builder setItems(CharSequence[] items,DialogInterface.OnClickListener listener){return super.setItems(items,guarded(listener));}
-        @Override public AlertDialog.Builder setAdapter(ListAdapter adapter,DialogInterface.OnClickListener listener){return super.setAdapter(adapter,guarded(listener));}
         @Override public AlertDialog create(){AlertDialog result=super.create();dialogs.removeIf(d->!d.isShowing());dialogs.add(result);return result;}
     }
     private boolean historyReady() { if (store.mainChat.available()) return true; error(store.mainChat.failure()); return false; }
@@ -323,7 +323,7 @@ final class MainChatPage implements AutoCloseable {
         String kept = keptRefusal(engine);
         if (!kept.isEmpty()) { TextView refused = ui.text(kept, FOOTNOTE, 450, ERROR); refused.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); sheet.body.addView(refused); }
         sheet.body.addView(ui.footer("찾은 페이지는 답 위에 출처로 보여요. 누르면 앱 브라우저로 열려요. " + MainSearch.FEES));
-        sheet.show();
+        popup(sheet);
     }
     /** What the sheet says while a refused web tool is kept for the connection and model in use; "" while none is. */
     private String keptRefusal(String engine) {
@@ -521,8 +521,7 @@ final class MainChatPage implements AutoCloseable {
             // The living avatar thinks while replies are being prepared, is briefly happy when they have arrived (sad when the last one failed), dozes when quiet.
             try { profile.working(store.mainChat.available() ? store.mainChat.pendingCount() : 0, this::lastReplyFailed); } catch (Exception ignored) {}
             name.setText(profile.name()); ScopedModels models = ScopedModels.main(store); String engine = models.engine(), model = models.model(engine);
-            String level = model.isBlank() ? "" : models.effort(engine, model);
-            subtitle.setText(models.readyEngine().isBlank() ? "모델 연결·선택하기" : WorkBook.author(engine) + " · " + new TeamRoster(store, models).label(engine, model) + (level.isEmpty() ? "" : " · " + level(engine, level)));
+            modelLine(models, engine, model);
             if (!store.mainChat.available()) {
                 if (!rendered.equals("unavailable")) { rendered = "unavailable"; messages.removeAllViews(); forget(answers); answers = new HashMap<>(); drop(streaming); streaming = new HashMap<>(); add(ui.text(store.mainChat.failure(), 16, 400, ERROR)); add(ui.ghost("기존 도구·설정 열기", this::tools)); }
                 return;
@@ -613,6 +612,8 @@ final class MainChatPage implements AutoCloseable {
     }
     private long offering = -1;
     /** A suggested request the user tapped: into the message box with the keyboard up, for the user to read, change and send. */
+    /** The voice screen's suggestion on the voice screen, put in this message box. */
+    void suggest(String ask) { suggested(ask); }
     private void suggested(String ask) {
         if (stopped) return;
         input.setText(RichBlocks.drafted(input.getText().toString(), ask)); input.setSelection(input.length()); input.requestFocus();
@@ -634,7 +635,7 @@ final class MainChatPage implements AutoCloseable {
     private void notice(JSONObject m) {
         TextView line = ui.text(m.optString("text"), 13, 450, MUTED); line.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4));
         line.setGravity(Gravity.CENTER_HORIZONTAL); line.setContentDescription("자동 기억 알림 · 눌러서 기억 관리");
-        line.setOnClickListener(v -> memories()); line.setOnLongClickListener(v -> { messageMenu(m); return true; });
+        line.setOnClickListener(v -> { menuAnchor = v; memories(); }); line.setOnLongClickListener(v -> { messageMenu(m, v); return true; });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = ui.dp(10); messages.addView(line, p);
     }
     private String stamp(JSONObject m) {
@@ -653,7 +654,7 @@ final class MainChatPage implements AutoCloseable {
         long id = m.optLong("id"); String text = m.optString("text");
         LinearLayout wrap = ui.column(); wrap.setGravity(Gravity.END);
         TextView body = ui.bubble(text);
-        body.setOnLongClickListener(v -> { messageMenu(m); return true; }); wrap.setOnLongClickListener(v -> { messageMenu(m); return true; });
+        body.setOnLongClickListener(v -> { messageMenu(m, v); return true; }); wrap.setOnLongClickListener(v -> { messageMenu(m, v); return true; });
         wrap.addView(body, new LinearLayout.LayoutParams(-2, -2));
         // What was attached, under the words: names only, never the files' content.
         String attached = MainAttachments.label(MainAttachments.of(m));
@@ -681,7 +682,7 @@ final class MainChatPage implements AutoCloseable {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = ui.dp(20); messages.addView(reply.wrap, p);
             return;
         }
-        LinearLayout wrap = ui.column(); wrap.setOnLongClickListener(v -> { messageMenu(m); return true; });
+        LinearLayout wrap = ui.column(); wrap.setOnLongClickListener(v -> { messageMenu(m, v); return true; });
         String partial = m.optString("partial"); boolean cut = state.equals("interrupted") && !partial.isBlank();
         // What came from the web with the answer, kept beside its text (core/MainSearch).
         MainSearch.Web web = state.equals("done") ? MainSearch.web(m.optString("web")) : MainSearch.Web.NONE;
@@ -706,6 +707,10 @@ final class MainChatPage implements AutoCloseable {
                 answers.put(entry, suggestions);
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.topMargin = ui.dp(6); wrap.addView(suggestions, sp);
             }
+            // How the answer came when not quite as asked (a level or speed the model refused, an answer cut at its length and
+            // how to go on, a video Gemini could not watch): one small gray line under it, never part of its text.
+            String said = Usage.note(m.optString("usage"));
+            if (!said.isEmpty()) { TextView note = ui.text(said, 12, 450, MUTED); note.setPadding(ui.dp(2), ui.dp(4), 0, 0); wrap.addView(note, new LinearLayout.LayoutParams(-1, -2)); }
         } else if (cut) {
             // The app closed while this answer was being written: what had arrived, and a new request to carry on from it.
             String key = "cut:" + id + ":" + partial.hashCode() + ":" + partial.length() + ":" + DARK;
@@ -719,7 +724,7 @@ final class MainChatPage implements AutoCloseable {
             wrap.addView(stop);
         } else {
             // error, interrupted or cancelled: a soft strip with the reason, and resending one tap away.
-            TextView reason = ui.banner(text, state.equals("cancelled") ? MUTED : ERROR); reason.setOnLongClickListener(v -> { messageMenu(m); return true; });
+            TextView reason = ui.banner(text, state.equals("cancelled") ? MUTED : ERROR); reason.setOnLongClickListener(v -> { messageMenu(m, v); return true; });
             wrap.addView(reason);
         }
         // Under the answer: icons only (copy, read aloud, share, ask again on the newest, ⋯), then its time and model in small gray. What the turn took
@@ -732,11 +737,14 @@ final class MainChatPage implements AutoCloseable {
             foot.addView(ui.footIcon(R.drawable.ic_share, "답변 공유", () -> share(text)), new LinearLayout.LayoutParams(size, size));
             // The newest answer can be asked for again: the same question goes once more, and the first answer stays above.
             if (id == latestReply && m.optLong("reply_to") > 0) foot.addView(ui.footIcon(R.drawable.ic_refresh, "다시 답하기: 같은 질문을 한 번 더 보내요", () -> { Ui.tick(foot); resend(m.optLong("reply_to")); }), new LinearLayout.LayoutParams(size, size));
-            foot.addView(ui.footIcon(R.drawable.ic_more, "답변 더 보기: 페이지에 저장, 이 답의 정보, 삭제", () -> messageMenu(m)), new LinearLayout.LayoutParams(size, size));
+            ImageView[] more = {null}; more[0] = ui.footIcon(R.drawable.ic_more, "답변 더 보기: 페이지에 저장, 이 답의 정보, 삭제", () -> messageMenu(m, more[0]));
+            foot.addView(more[0], new LinearLayout.LayoutParams(size, size));
         }
         if (!cut && List.of("error", "interrupted", "cancelled").contains(state) && m.optLong("reply_to") > 0)
             foot.addView(ui.ghost("다시 보내기", () -> resend(m.optLong("reply_to"))));
-        String caption = stamp(m); String model = modelLabel(m); if (!model.isBlank()) caption += " · " + model;
+        // Another model answered because the chosen one could not (막히면 다음 모델로): its note says who, instead of the chosen model's name.
+        String caption = stamp(m), via = done ? Usage.via(m.optString("usage")) : ""; String model = modelLabel(m);
+        if (!via.isEmpty()) caption += " · " + via; else if (!model.isBlank()) caption += " · " + model;
         if (web.unsearched()) caption += " · " + MainSearch.UNSEARCHED;
         TextView meta = ui.text(caption, 11.5f, 450, MUTED); meta.setSingleLine(true); meta.setEllipsize(TextUtils.TruncateAt.END); meta.setPadding(ui.dp(done ? 6 : 2), 0, 0, 0);
         foot.addView(meta, new LinearLayout.LayoutParams(0, -2, 1));
@@ -755,7 +763,7 @@ final class MainChatPage implements AutoCloseable {
         private String state = "";
         Streaming(JSONObject m) {
             long id = m.optLong("id");
-            wrap.setOnLongClickListener(v -> { messageMenu(m); return true; });
+            wrap.setOnLongClickListener(v -> { messageMenu(m, v); return true; });
             thought = new Thought(id); thought.view.setVisibility(View.GONE); wrap.addView(thought.view);
             content = new RichAnswer.Live(activity, ui, host(m), true, LIVE_VISUALS); content.view().setVisibility(View.GONE); wrap.addView(content.view(), new LinearLayout.LayoutParams(-1, -2));
             LinearLayout line = ui.row(); line.setMinimumHeight(ui.dp(40));
@@ -828,7 +836,7 @@ final class MainChatPage implements AutoCloseable {
         String text = state.equals("queued") ? "답변 차례를 기다리는 중…" : state.equals("running") ? "답변을 생각하고 있어요…" : m.optString("text");
         text = "작업 · " + (text.equals("작업창으로 전달할 준비 중이에요.") ? "맡긴 요청 기록이에요. 전달 상태는 아래에서 확인해요." : text);
         TextView body = ui.text(text, 16, 400, TEXT); body.setTextIsSelectable(true); body.setLineSpacing(ui.dp(3), 1); wrap.addView(body);
-        body.setOnLongClickListener(v -> { messageMenu(m); return true; }); wrap.setOnLongClickListener(v -> { messageMenu(m); return true; });
+        body.setOnLongClickListener(v -> { messageMenu(m, v); return true; }); wrap.setOnLongClickListener(v -> { messageMenu(m, v); return true; });
         TextView meta = ui.text(stamp(m), 11, 450, MUTED); meta.setPadding(0, ui.dp(6), 0, 0); wrap.addView(meta);
         String jobId = m.optString("job");
         if (!jobId.isBlank()) {
@@ -851,7 +859,7 @@ final class MainChatPage implements AutoCloseable {
                 if (stopped) return;
                 try { track(RichAnswer.viewer(activity, ui, block, this)).show(); } catch (RuntimeException unavailable) { error("이 기기에서 시각화를 열지 못했어요. 코드 복사로 내용을 확인할 수 있어요."); }
             }
-            @Override public void menu() { messageMenu(m); }
+            @Override public void menu(View at) { messageMenu(m, at); }
             @Override public void suggest(String text) { suggested(text); }
             @Override public void picture(String id, ImageView into) { loadPicture(id, into); }
             @Override public void openPicture(String id) { if (!stopped) activity.openGalleryPicture(id); }
@@ -886,7 +894,7 @@ final class MainChatPage implements AutoCloseable {
             });
         } catch (java.util.concurrent.RejectedExecutionException closed) {}
     }
-    private void copy(String text) { ((android.content.ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("메시지", text)); Ui.done(activity.getWindow().getDecorView()); }
+    private void copy(String text) { ((android.content.ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("메시지", dev.jun.gyeot.core.Markdown.plain(text))); Ui.done(activity.getWindow().getDecorView()); }
     /** Shares as plain text: Markdown's marks go, words and line breaks stay. */
     private void share(String text) {
         try { activity.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Markdown.plain(text)), "답변 공유")); } catch (Exception e) { error(e); }
@@ -1001,8 +1009,9 @@ final class MainChatPage implements AutoCloseable {
         return lower.matches("(?s).*(조사|검색|브라우저|파일|코딩|구현|개발|github|자료.*모아|비교.*줘|만들어|작업.*해).*");
     }
     /** A message's actions as a short sheet: copy and share first, edits for the user's own, delete set apart in red. */
-    private void messageMenu(JSONObject m) {
+    private void messageMenu(JSONObject m, View at) {
         if (stopped) return;
+        if (at != null) menuAnchor = at;
         String role = m.optString("role"); boolean mine = role.equals("user"), done = role.equals("assistant") && m.optString("state").equals("done");
         // An answer is copied and shared without the requests it suggests.
         String text = done ? RichBlocks.withoutSuggestions(m.optString("text")) : m.optString("text");
@@ -1039,7 +1048,7 @@ final class MainChatPage implements AutoCloseable {
             TextView info = ui.text(stamp(m) + (model.isBlank() ? "" : " · " + model) + (spent.isEmpty() ? "" : "\n" + spent), FOOTNOTE, 450, MUTED);
             info.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)); info.setLineSpacing(ui.dp(4), 1); info.setTextIsSelectable(true); sheet.body.addView(info);
         }
-        sheet.show();
+        popup(sheet);
     }
     /** The question an answer is for, or "". */
     private String question(JSONObject answer) {
@@ -1055,20 +1064,26 @@ final class MainChatPage implements AutoCloseable {
     private static List<String> ids(JSONArray files) { List<String> ids = new ArrayList<>(); for (int i = 0; i < files.length(); i++) ids.add(files.optJSONObject(i).optString("id")); return ids; }
     private EditText field(String text) { EditText e = new EditText(activity); e.setText(text); e.setTextSize(16); e.setMinLines(2); e.setMaxLines(8); e.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(12)); return e; }
     private void editMessage(JSONObject m) {
-        EditText edit = field(m.optString("text")); edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12000)});
+        EditText edit = field(m.optString("text"));
         dialog().setTitle("메시지 수정").setMessage("연결 기억과 요약을 지우고 이전 답변을 자동 문맥에서 제외해요. 이전 답변 원문과 작업창 지시는 별도로 관리해 주세요.").setView(edit).setNegativeButton("취소", null).setPositiveButton("수정", (d,w) -> {
             try { store.mainChat.edit(m.optLong("id"), edit.getText().toString()); store.mainAssistant.contextChanged(); rendered = ""; refresh(); } catch (Exception e) { error(e); }
         }).show();
     }
     private void confirmJob(long source, String request) {
-        if (!historyReady()) return; EditText edit = field(request); edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12000)});
-        dialog().setTitle("작업창에 맡기기").setMessage("아래 요청과 메인 모델 선택만 새 작업창에 전달해요. 전체 대화·기억·프로필 사진·기존 첨부는 보내지 않아요. 필요한 조건은 요청에 적어 주세요. 파일 내용 읽기·쓰기는 지정한 들퍼레 안으로 제한돼요. 메인에서 이미지 생성·편집을 맡기는 기능은 아직 지원하지 않아요.").setView(edit).setNegativeButton("취소", null).setPositiveButton("작업 보내기", (d,w) -> {
+        if (!historyReady()) return; EditText edit = field(request);
+        dialog().setTitle("작업창에 맡기기").setMessage("아래 요청과 메인 모델 선택만 새 작업창에 전달해요. 전체 대화·기억·프로필 사진·기존 첨부는 보내지 않아요. 필요한 조건은 요청에 적어 주세요. 파일 내용 읽기·쓰기는 지정한 들퍼레 안으로 제한돼요. 그림을 그려 달라는 요청은 그림 없이 글로 진행해요.").setView(edit).setNegativeButton("취소", null).setPositiveButton("작업 보내기", (d,w) -> {
             try { store.mainAssistant.delegate(source, edit.getText().toString()); latest(); } catch (Exception e) { error(e); }
         }).show();
     }
     // ── Menus: grouped sheets with icons, sections and switches, as in the ChatGPT, Claude, Gemini and Grok apps ──
     /** A tracked sheet without the bottom button: rows act, the header's close button (or a swipe) closes it. */
     private Ui.Sheet menuSheet(String title, String subtitle) { Ui.Sheet sheet = track(ui.selectionSheet(title, subtitle)); sheet.primary.setVisibility(View.GONE); return sheet; }
+    /**
+     * The button the menu now open came from (the ⋯, the +, the search chip, a message held): the menu and what it opens drop
+     * from there as small cards (Ui.popup), not sheets across the bottom (준: "컴팩트하지 않은 팝업메뉴 및 버튼 여전히 존재").
+     */
+    private View menuAnchor;
+    private void popup(Ui.Sheet sheet) { ui.popup(sheet, menuAnchor); }
     /** One row in a group; the sheet closes first so whatever the row opens stands on its own. */
     private LinearLayout item(LinearLayout group, Dialog sheet, int icon, int tint, String title, String subtitle, boolean more, Runnable action) {
         LinearLayout row = ui.listRow(icon, tint, title, subtitle, more ? ui.chevron() : null, () -> { if (sheet != null) sheet.dismiss(); action.run(); });
@@ -1086,11 +1101,14 @@ final class MainChatPage implements AutoCloseable {
         TextView detail = ((Ui.ListRow) row).parts.subtitle(); if (detail != null) { detail.setSingleLine(false); detail.setMaxLines(2); }
         ui.addRow(group, row, true);
     }
-    /** Memory and summary switches reset derived context as before; the automatic-memory switch only affects later passes. */
+    /**
+     * Memory and summary switches reset the summary; replies running or waiting go on as they were sent (the switch applies
+     * to the next message). The automatic-memory switch only affects later passes.
+     */
     private boolean setSwitch(String key, boolean value, boolean resets) {
         try {
             if (!store.settings.edit().putBoolean(key, value).commit()) throw new IllegalStateException("설정을 저장하지 못했어요.");
-            if (resets && store.mainChat.available()) { store.mainChat.invalidateContext(); store.mainAssistant.contextChanged(); }
+            if (resets && store.mainChat.available()) { store.mainChat.resetSummary(); store.mainAssistant.summaryReset(); }
             return true;
         } catch (Exception e) { error(e); return false; }
     }
@@ -1153,16 +1171,17 @@ final class MainChatPage implements AutoCloseable {
             sheet.body.addView(ui.sectionHeader("기록·데이터"));
             LinearLayout data = ui.group(), size = ui.column(); size.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(14));
             boolean saver = "saver".equals(store.settings.getString("mainContext", "max"));
-            size.addView(ui.text("보내는 대화 분량", BODY, 520, TEXT));
+            // The choice at the end of its own line (Ui.switcher), not a 48dp bar across the card.
+            LinearLayout sizeLine = ui.row(); sizeLine.addView(ui.text("보내는 대화 분량", BODY, 520, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+            sizeLine.addView(ui.switcher(new String[]{"모델 최대", "절약"}, saver ? 1 : 0, index -> contextSize(index == 1))); size.addView(sizeLine);
             TextView sizeNote = ui.text("모델 최대: 모델이 받을 수 있는 만큼 원문을 보내요. 절약: 약 6만 자까지만 보내 사용량을 줄여요.", FOOTNOTE, 450, MUTED); sizeNote.setPadding(0, ui.dp(3), 0, ui.dp(10)); size.addView(sizeNote);
-            size.addView(ui.segmented(new String[]{"모델 최대", "절약"}, saver ? 1 : 0, index -> contextSize(index == 1)), new LinearLayout.LayoutParams(-1, -2));
             ui.addRow(data, size, false);
             item(data, sheet, R.drawable.ic_lock, GRAY, "대화·기억이 보관되는 방식", "이 기기에만 저장 · 모델로 보내는 범위", true, this::privacy);
             danger(item(data, sheet, R.drawable.ic_close, RED, "대화 기록 삭제", "원문·검색·요약·고정 기억을 지워요", false, this::clearHistory));
             sheet.body.addView(data);
             sheet.body.addView(ui.footer("자동 기억과 ‘나에 대해’는 음성 비서·작업창과 함께 써요. 설정 → 기억에서도 고치거나 지울 수 있어요."));
             sheet.setOnDismissListener(d -> faceProfile.close());
-            sheet.show();
+            popup(sheet);
         } catch (Exception e) { error(e); }
     }
     /** The + menu: this chat's own tools for the message being written: attach files, draw a picture, send the draft as a job. */
@@ -1173,11 +1192,11 @@ final class MainChatPage implements AutoCloseable {
         Ui.Sheet sheet = menuSheet("대화 도구", "이 대화에서 쓸 기능이에요");
         LinearLayout first = ui.group(); boolean draft = !input.getText().toString().isBlank();
         int picked = store.mainFiles.length();
-        item(first, sheet, R.drawable.ic_file, BLUE, "사진·파일 첨부", picked > 0 ? "첨부 " + picked + "개 · 최대 " + MainAttachments.COUNT + "개까지 함께 보내요" : "사진·PDF·글 파일을 골라 이 메시지와 함께 보내요", false, activity::pickMainFiles);
+        item(first, sheet, R.drawable.ic_file, BLUE, "사진·파일 첨부", picked > 0 ? "첨부 " + picked + "개 · 이 메시지와 함께 보내요" : "사진·PDF·글·영상·음성을 골라 이 메시지와 함께 보내요", false, activity::pickMainFiles);
         item(first, sheet, R.drawable.ic_gallery, PINK, "이미지 만들기", "그릴 내용을 적어 보내면 GPT 이미지로 그려요", false, this::startPicture);
         item(first, sheet, R.drawable.ic_layers, ACCENT, "입력한 내용을 작업으로 보내기", draft ? "확인한 요청만 새 작업창에 전달해요" : "입력창에 요청을 적은 뒤 눌러요", false, () -> confirmJob(0, input.getText().toString()));
         sheet.body.addView(first);
-        sheet.show();
+        popup(sheet);
     }
     /** Starts an image request in the composer: "그려 줘: " before whatever is already typed, keyboard up. */
     private void startPicture() {
@@ -1200,7 +1219,7 @@ final class MainChatPage implements AutoCloseable {
         try {
             JSONArray jobs = store.mainChat.jobs(false);
             Ui.Sheet sheet = menuSheet("맡긴 작업", "메인 대화에서 작업창으로 보낸 요청");
-            if (jobs.length() == 0) { sheet.body.addView(ui.footer("아직 맡긴 작업이 없어요. 입력창의 + → ‘입력한 내용을 작업으로 보내기’로 맡길 수 있어요.")); sheet.show(); return; }
+            if (jobs.length() == 0) { sheet.body.addView(ui.footer("아직 맡긴 작업이 없어요. 입력창의 + → ‘입력한 내용을 작업으로 보내기’로 맡길 수 있어요.")); popup(sheet); return; }
             LinearLayout group = ui.group();
             for (int i = 0; i < jobs.length(); i++) {
                 JSONObject j = jobs.optJSONObject(i); String request = j.optString("request");
@@ -1209,7 +1228,7 @@ final class MainChatPage implements AutoCloseable {
                 item(group, sheet, 0, 0, request.length() > 90 ? request.substring(0, 90) + "…" : request, jobState(j.optString("state")) + (room.isBlank() ? "" : " · 작업창 열기"), !room.isBlank(),
                     () -> { if (!room.isBlank()) openWork(room); else error("전달 여부 확인이 필요해요. 자동 재실행하지 않아요."); });
             }
-            sheet.body.addView(group); sheet.show();
+            sheet.body.addView(group); popup(sheet);
         } catch (Exception e) { error(e); }
     }
     /** The picker from the header or menu; as before, only this entry asks for a catalog refresh when one is due. */
@@ -1306,6 +1325,21 @@ final class MainChatPage implements AutoCloseable {
     }
     private TextView action(String label, Runnable run) { TextView view = ui.ghost(label, run); view.setMinHeight(ui.dp(44)); return view; }
     /** A reasoning level as the Work picker names it: GPT's Light/Medium/…, the others' Korean depth names. */
+    /** The line under the composer: the model in bold and its thinking level quiet beside it; "AI 연결·선택" while none is connected. */
+    private void modelLine(ScopedModels models, String engine, String model) {
+        String shown = "AI 연결·선택", level = "";
+        try {
+            if (!models.readyEngine().isBlank() && !engine.isBlank()) {
+                if (model.isBlank()) shown = WorkBook.author(engine) + " · 모델 고르기";
+                else {
+                    TeamRoster roster = new TeamRoster(store, models); shown = roster.label(engine, model);
+                    Reasoning.Profile profile = roster.profile(engine, model); String effort = models.effort(engine, model);
+                    if (!profile.efforts.isEmpty()) level = level(engine, effort.isEmpty() ? profile.defaultEffort : effort);
+                }
+            }
+        } catch (Exception ignored) {}
+        ModelLine.show(modelLine, shown, level, "메인 대화");
+    }
     static String level(String engine, String value) { return WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(value) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(value) : MainActivity.effortName(value); }
     /**
      * The reasoning level of the model in use, as capsules under the providers; each model keeps its own level (the same
@@ -1382,7 +1416,7 @@ final class MainChatPage implements AutoCloseable {
             switchRow(group, R.drawable.ic_bulb, ORANGE, "자동 기억", "오래 쓸 만한 사실을 스스로 기억해요", "mainAutoMemory", false);
             sheet.body.addView(group);
             sheet.footer.addView(action("보관·전송 안내", () -> { sheet.dismiss(); privacy(); }), new LinearLayout.LayoutParams(-1, -2));
-            sheet.show();
+            popup(sheet);
         } catch(Exception e) {error(e);}
     }
     private static String preview(String text) { String t = text == null ? "" : text.strip().replace('\n', ' '); return t.length() > 90 ? t.substring(0, 90) + "…" : t; }
@@ -1391,7 +1425,7 @@ final class MainChatPage implements AutoCloseable {
         LinearLayout group = ui.group();
         item(group, sheet, R.drawable.ic_tune, ORANGE, "수정", null, false, () -> editNote(note, note.optString("text"), note.optLong("source")));
         danger(item(group, sheet, R.drawable.ic_close, RED, "삭제", "연결된 원문과 답변은 자동 문맥에서 빠져요", false, () -> { try { store.mainChat.removeNote(note.optLong("id")); store.mainAssistant.contextChanged(); memories(); } catch(Exception e) {error(e);} }));
-        sheet.body.addView(group); sheet.show();
+        sheet.body.addView(group); popup(sheet);
     }
     /** One long-term note (shared with the voice assistant): edit or forget it in the same memory file Settings shows. */
     private void longTerm(JSONObject note) {
@@ -1405,10 +1439,10 @@ final class MainChatPage implements AutoCloseable {
             }).show();
         });
         danger(item(group, sheet, R.drawable.ic_close, RED, "잊기", "음성 비서에서도 함께 지워져요", false, () -> { try { store.changeMemory(list -> dev.jun.gyeot.core.Memory.forget(list, id)); memories(); } catch(Exception e) {error(e);} }));
-        sheet.body.addView(group); sheet.show();
+        sheet.body.addView(group); popup(sheet);
     }
     private void editNote(JSONObject existing, String text, long source) {
-        if(!historyReady())return;LinearLayout box=ui.column();String[] kinds={"제약","선호","사실"};Spinner kind=new Spinner(activity);kind.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,kinds));if(existing!=null)kind.setSelection(Math.max(0,Arrays.asList(kinds).indexOf(existing.optString("kind"))));box.addView(kind);EditText edit=field(text);edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(800)});box.addView(edit);
+        if(!historyReady())return;LinearLayout box=ui.column();String[] kinds={"제약","선호","사실"};Spinner kind=new Spinner(activity);kind.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,kinds));if(existing!=null)kind.setSelection(Math.max(0,Arrays.asList(kinds).indexOf(existing.optString("kind"))));box.addView(kind);EditText edit=field(text);edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MainChatStore.NOTE_CHARS)});box.addView(edit);
         dialog().setTitle("명시적 기억").setMessage("메인 AI에 별도 문맥으로, 음성 비서와 작업창에도 늘 함께 전달돼요. 비밀번호·인증키는 저장하지 마세요. 연결된 기억을 고치거나 잊으면 그 원문과 답변을 자동 문맥에서 제외하지만, 직접 보는 기록은 따로 삭제해야 해요.").setView(box).setNegativeButton("취소",null).setPositiveButton("저장",(d,w)->{try{if(existing==null)store.mainChat.addNote(kinds[kind.getSelectedItemPosition()],edit.getText().toString(),source);else store.mainChat.updateNote(existing.optLong("id"),kinds[kind.getSelectedItemPosition()],edit.getText().toString());store.mainAssistant.contextChanged();}catch(Exception e){error(e);}}).show();
     }
     private void clearHistory() {

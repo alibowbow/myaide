@@ -30,6 +30,7 @@ final class GrokWorkClient {
     private GrokWorkClient() {}
     /** The note when xAI refused web search before any work and the answer came without it (the main chat reads it too). */
     static final String SEARCH_REFUSED = "Grok 연결이 웹 검색을 거절해 검색 없이 답했어요.";
+    static final String X_DATE_REFUSED = "Grok 연결이 X 검색의 날짜 거르기를 받지 않아 날짜 없이 X를 찾았어요.";
     static WorkClient.Result work(Session account, String expectedAccount, String model, String clock, JSONArray turns, String context,
             boolean search, boolean code, WorkTools github, String effort, String cacheKey,
             Consumer<String> onText, Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
@@ -71,14 +72,47 @@ final class GrokWorkClient {
      */
     static WorkClient.Result complete(Session account, String model, java.util.function.Function<Boolean, String> instructions, String input,
             boolean search, String effort, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel, Consumer<String> onText, boolean inline, JSONArray files) throws Exception {
+        return complete(account, model, instructions, input, search, false, effort, tools, guard, cancel, onText, inline, files);
+    }
+    /** The same with Grok's code interpreter when code is asked (the main chat, for exact numbers). */
+    static WorkClient.Result complete(Session account, String model, java.util.function.Function<Boolean, String> instructions, String input,
+            boolean search, boolean code, String effort, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel, Consumer<String> onText, boolean inline, JSONArray files) throws Exception {
         JSONArray asked = files != null && files.length() > 0 ? OpenAiProtocol.conversation(dev.jun.gyeot.core.MainAttachments.turn(input, files)) : arr(obj("role", "user", "content", input));
-        return run(account, account.accountId(), model, (web, code) -> instructions.apply(web), asked,
-            search, false, tools, effort, "", onText, stage -> {}, guard, cancel, false, arr(), WorkSteering.NONE, inline);
+        return run(account, account.accountId(), model, (web, coding) -> instructions.apply(web), asked,
+            search, code, tools, effort, "", onText, stage -> {}, guard, cancel, false, arr(), WorkSteering.NONE, inline);
+    }
+    /** One answer with both web search and X search (트레이딩's news briefing); without X search when the connection refuses it. */
+    static WorkClient.Result searchWebAndX(Session account, String model, String instructions, String input, String effort, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
+        return searchWebAndX(account, model, instructions, input, effort, "", guard, cancel);
+    }
+    /**
+     * As above; xFrom ("YYYY-MM-DD") has X search look only from that date on (에이전트 바로가기: "12시간 이내 뉴스로만"). A
+     * connection that refuses the date is asked once more with X search but no date, then without X search as above.
+     */
+    static WorkClient.Result searchWebAndX(Session account, String model, String instructions, String input, String effort, String xFrom, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
+        return searchWebAndX(account, model, instructions, input, effort, xFrom, guard, cancel, text -> {}, stage -> {}, null);
+    }
+    /**
+     * As above, telling what Grok does as it goes (에이전트 바로가기's line and its live sheet): the answer as it streams in
+     * (onText), what it does now (onStage: 생각하는 중, 웹 검색 중, X 검색 중, 답을 쓰는 중) and, after each event, the stream
+     * with its searches so far (watch; null for none).
+     */
+    static WorkClient.Result searchWebAndX(Session account, String model, String instructions, String input, String effort, String xFrom, Runnable guard, AtomicReference<Runnable> cancel,
+            Consumer<String> onText, Consumer<String> onStage, Consumer<OpenAiProtocol.Stream> watch) throws Exception {
+        return run(account, account.accountId(), model, (web, coding) -> instructions, arr(obj("role", "user", "content", input)),
+            true, false, null, effort, "", onText == null ? text -> {} : onText, onStage == null ? stage -> {} : onStage, guard, cancel, false, arr(), WorkSteering.NONE, true, true, xFrom == null ? "" : xFrom, watch);
     }
     private static WorkClient.Result run(Session account, String expectedAccount, String model,
             java.util.function.BiFunction<Boolean, Boolean, String> instructions, JSONArray input, boolean search, boolean code,
             WorkTools github, String effort, String cacheKey, Consumer<String> onText, Consumer<String> onStage,
             Runnable guard, AtomicReference<Runnable> cancel, boolean inspectMerge, JSONArray turns, WorkSteering steering, boolean inline) throws Exception {
+        return run(account, expectedAccount, model, instructions, input, search, code, github, effort, cacheKey, onText, onStage, guard, cancel, inspectMerge, turns, steering, inline, false, "", null);
+    }
+    private static WorkClient.Result run(Session account, String expectedAccount, String model,
+            java.util.function.BiFunction<Boolean, Boolean, String> instructions, JSONArray input, boolean search, boolean code,
+            WorkTools github, String effort, String cacheKey, Consumer<String> onText, Consumer<String> onStage,
+            Runnable guard, AtomicReference<Runnable> cancel, boolean inspectMerge, JSONArray turns, WorkSteering steering, boolean inline, boolean x, String xFrom,
+            Consumer<OpenAiProtocol.Stream> watch) throws Exception {
         StringBuilder written = new StringBuilder(); List<Integer> cuts = new ArrayList<>();
         JSONArray sources = arr(); List<String> notes = new ArrayList<>(); Set<String> answered = new HashSet<>();
         JSONArray functions = github == null ? arr() : github.openAi();
@@ -106,7 +140,7 @@ final class GrokWorkClient {
                 JSONObject plan = WorkPlans.request(model, guidance, input, functions, "", required);
                 request = GrokWork.request(model, plan.optString("instructions"), plan.optJSONArray("input"), false, false, arr(), effort, cacheKey);
             } else {
-                request = GrokWork.request(model, guidance, input, search, code, functions, effort, cacheKey, inline);
+                request = GrokWork.request(model, guidance, input, search, code, functions, effort, cacheKey, inline, x, xFrom);
                 if (required != null) put(request, "tool_choice", obj("type", "function", "name", required));
             }
             budget.beforeRequest(request.toString().length(), guard);
@@ -122,12 +156,15 @@ final class GrokWorkClient {
                         // Refused before any work for leaving inline citations out: once more with them, search still on.
                         if (request.has("include") && GrokWork.citationsRefused(OpenAiProtocol.message(error, ""))) { inline = true; continue; }
                         // xAI names the tool in param, or only in its error text.
+                        // X search's date first (only the date is left out, X search stays), then X search itself.
+                        if (x && !xFrom.isEmpty() && ("x_search".equals(refused) || GrokWork.xDateRefused(OpenAiProtocol.message(error, "")))) { xFrom = ""; notes.add(X_DATE_REFUSED); continue; }
+                        if (x && ("x_search".equals(refused) || GrokWork.xSearchRefused(OpenAiProtocol.message(error, "")))) { x = false; notes.remove(X_DATE_REFUSED); notes.add("Grok 연결이 X 검색을 거절해 웹 검색으로만 찾았어요."); continue; }
                         if (search && ("web_search".equals(refused) || GrokWork.searchRefused(OpenAiProtocol.message(error, "")))) { search = false; notes.add(SEARCH_REFUSED); continue; }
                         if (code && "code_interpreter".equals(refused)) { code = false; notes.add("Grok 연결이 코드 실행을 거절해 실행 없이 답했어요."); continue; }
                     }
-                    throw new IllegalStateException(GrokWork.error(response.status, OpenAiProtocol.message(error, "")));
+                    throw new dev.jun.gyeot.core.ProviderError(response.status, GrokWork.error(response.status, OpenAiProtocol.message(error, "")));
                 }
-                stream = WorkClient.read(response, plans || inspectMerge ? text -> {} : onText, onStage, () -> { guard.run(); account.check(expectedAccount); }, "Grok");
+                stream = WorkClient.read(response, plans || inspectMerge ? text -> {} : onText, onStage, () -> { guard.run(); account.check(expectedAccount); }, "Grok", watch);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception failed) {
                 guard.run(); account.check(expectedAccount);
@@ -138,9 +175,17 @@ final class GrokWorkClient {
             used = Usage.sum(used, stream.usage());
             guard.run(); account.check(expectedAccount);
             String text = stream.text(); JSONArray output = stream.output(); externalWork |= WorkClient.hasHostedAction(output);
+            // Cut at its output limit: what it wrote is the answer so far, with how to go on; a call it may have cut short never runs.
+            if (stream.cut()) {
+                if (text.isBlank() && written.length() == 0) throw new IllegalStateException("Grok이 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. ‘이어서 써 줘’라고 보내 주세요.");
+                if (!notes.contains(OpenAiProtocol.CUT)) notes.add(OpenAiProtocol.CUT);
+                JSONArray kept = arr();
+                for (int i = 0; i < output.length(); i++) { JSONObject item = output.optJSONObject(i); if (item == null || !"function_call".equals(item.optString("type"))) kept.put(output.opt(i)); }
+                output = kept;
+            }
             boolean hasCalls = false;
             for (int i = 0; i < output.length(); i++) if (output.optJSONObject(i) != null && "function_call".equals(output.optJSONObject(i).optString("type"))) hasCalls = true;
-            if (!plans && !mutated && functions.length() > 0 && !stream.refused() && !hasCalls
+            if (!plans && !mutated && functions.length() > 0 && !stream.refused() && !stream.cut() && !hasCalls
                 && !WorkClient.hasHostedAction(output) && (text.isBlank() || required != null)) {
                 plans = true; onStage.accept("Grok 연결에 맞는 작업 방식으로 전환하는 중"); continue;
             }

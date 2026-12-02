@@ -25,8 +25,14 @@ public final class GrokWork {
         for (int i = 0; i < found.length(); i++) { JSONObject item = found.optJSONObject(i); if (item != null && item.optString("id").equals(model)) return true; }
         return false;
     }
+    /**
+     * The id a request sends: an id xAI has not listed to this app yet (a newer Grok, the list not fetched since) goes as it
+     * is and xAI answers or says why (it used to be refused here: "작업창에서 Grok 모델을 다시 선택해 주세요"); a blank or
+     * malformed one is the default.
+     */
     public static String model(String model) {
-        if (!listed(model)) throw new IllegalArgumentException("작업창에서 Grok 모델을 다시 선택해 주세요.");
+        if (listed(model)) return model;
+        if (model == null || model.isBlank() || model.length() > 120 || !model.matches("[A-Za-z0-9._:-]+")) return MODEL;
         return model;
     }
     public static JSONObject request(String model, String instructions, JSONArray input, boolean search, boolean code,
@@ -53,6 +59,40 @@ public final class GrokWork {
         JSONObject request = request(model, instructions, input, search, code, functions, effort, cacheKey);
         if (search && !inline) put(request, "include", arr("no_inline_citations"));
         return request;
+    }
+    /** As above; x also gives Grok xAI's X search (x_search: posts on X), beside web search (트레이딩's news briefing). */
+    public static JSONObject request(String model, String instructions, JSONArray input, boolean search, boolean code,
+            JSONArray functions, String effort, String cacheKey, boolean inline, boolean x) {
+        return request(model, instructions, input, search, code, functions, effort, cacheKey, inline, x, "");
+    }
+    /**
+     * As above; xFrom ("YYYY-MM-DD") has X search look only at posts from that date on (x_search's from_date: 에이전트 바로가기's
+     * 증시 뉴스, "12시간 이내 뉴스로만"). Anything but a date is left out. With xAI's own search tools only (no function of the
+     * app's to run one at a time, no code run), parallel_tool_calls is left to xAI's default: false allows one tool call per
+     * turn, so every web and X search waited for the one before it.
+     */
+    public static JSONObject request(String model, String instructions, JSONArray input, boolean search, boolean code,
+            JSONArray functions, String effort, String cacheKey, boolean inline, boolean x, String xFrom) {
+        JSONObject request = request(model, instructions, input, search, code, functions, effort, cacheKey, inline);
+        if (x) {
+            JSONArray tools = request.optJSONArray("tools"); if (tools == null) { tools = arr(); put(request, "tools", tools); }
+            JSONObject tool = obj("type", "x_search");
+            if (xFrom != null && xFrom.matches("\\d{4}-\\d{2}-\\d{2}")) put(tool, "from_date", xFrom);
+            tools.put(tool);
+            if (!code && (functions == null || functions.length() == 0)) request.remove("parallel_tool_calls");
+            else put(request, "parallel_tool_calls", false);
+        }
+        return request;
+    }
+    /** A 400 or 422 about X search's date: refused before any work, so it goes once more with X search but no date. */
+    public static boolean xDateRefused(String message) {
+        String lower = message == null ? "" : message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("from_date") || lower.contains("x_search") && java.util.regex.Pattern.compile("\\bdates?\\b").matcher(lower).find();
+    }
+    /** A 400 or 422 whose text names X search: refused before any work, so the request goes once more without it. */
+    public static boolean xSearchRefused(String message) {
+        String lower = message == null ? "" : message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("x_search") || lower.contains("x search");
     }
     /** A 400 or 422 whose text names web search: refused before any work, so the request goes once more without it. */
     public static boolean searchRefused(String message) {

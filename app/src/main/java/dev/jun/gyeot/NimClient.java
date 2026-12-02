@@ -114,7 +114,7 @@ final class NimClient {
                     // Refused before any work because of stream_options, named anywhere in the error (FastAPI puts the field only in
                     // detail[].loc): sent once more without asking for usage, at most once, and counted as unknown.
                     resend = usage && NimProtocol.refusesUsage(response.status, body);
-                    if (!resend) throw new IllegalStateException(NimProtocol.error(response.status, detail));
+                    if (!resend) throw new dev.jun.gyeot.core.ProviderError(response.status, NimProtocol.error(response.status, detail));
                     stream = null;
                 } else stream = read(response, inspectMerge ? value -> {} : onText, onStage, () -> { guard.run(); account.check(expected); });
             } catch (java.util.concurrent.CancellationException e) { throw e; }
@@ -147,7 +147,8 @@ final class NimClient {
                 if (text.isBlank() && receipt.isBlank()) throw new IllegalStateException("NIM이 내용 없는 답변을 보냈어요. 요청을 확인한 뒤 다시 보내 주세요.");
                 String answer = inspectMerge || !receipt.isBlank() ? GitHubFunctions.mergeFinal(text, receipt) : text;
                 if (inspectMerge) onText.accept(answer);
-                return result(answer, steps.toString(), model, "").counted(used, limits);
+                // An answer cut at its output limit is the answer so far, with how to go on.
+                return result(answer, steps.toString(), model, stream.cut() ? dev.jun.gyeot.core.OpenAiProtocol.CUT : "").counted(used, limits);
             }
             budget.beforeBatch(calls.length(), (long) messages.toString().length() + stream.assistant().toString().length(), guard, onStage);
             // Validate the entire batch before any side effect, including hallucinated tools and repeated call IDs.

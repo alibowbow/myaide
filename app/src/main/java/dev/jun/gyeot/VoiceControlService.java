@@ -1,0 +1,1182 @@
+package dev.jun.gyeot;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.WindowManager;
+import dev.jun.gyeot.core.DecisionPhone;
+import dev.jun.gyeot.core.GeminiProtocol;
+import dev.jun.gyeot.core.MicShare;
+import dev.jun.gyeot.core.SpeechGate;
+import dev.jun.gyeot.core.VoiceDecision;
+import dev.jun.gyeot.core.VoiceSteps;
+import dev.jun.gyeot.core.VoiceWords;
+import dev.jun.gyeot.core.WorkBook;
+import dev.jun.gyeot.core.SpokenModels;
+import dev.jun.gyeot.core.VoiceControl;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * 음성조작 모드 (준: "음성조작 모드 만들어줘", "보이스 ai 쓰지 않고", "Llm 모델로", "나의 음성 지시에 따라 폰조작만 하는 모드", "답은 간결하게
+ * 말풍선만으로만", "우측바로 실행", "기본을 음성조작 모드로"): no realtime voice AI. The microphone's words, one utterance at a time
+ * (Gemini 3.5 Transcribe Live by default, Groq Whisper or the phone's recognizer: core/VoiceControl.stt), go first through what
+ * the phone decides itself (the recognizers' inventions dropped, switch and stop words, a model named by voice, navigation
+ * prompts), then to the model chosen for the mode (ScopedModels.voiceControl) with what plays and whether navigation runs. It
+ * may only pick one of the phone's own tools (BuddyTools, done by BuddyActs through the same gates as 퍼레 and the voice
+ * assistant: AutomationGate, PhoneGate, PhoneLeak …) or ignore the words; noise is never an act. The answer is one line in a
+ * bubble by the edge handle (VoiceControlBubble): no sound, no audio focus. It stays until the handle is pulled again, the
+ * words end it, or the notification's 끄기; ending releases the microphone, removes the bubble and resets the flag.
+ */
+public final class VoiceControlService extends Service {
+    static final String START = "gyeot.VC_START", STOP = "gyeot.VC_STOP", MODEL = "gyeot.VC_MODEL", CHANNEL = "voiceControl";
+    /** The answer's tokens at most from a Groq model thinking little (one JSON line; core/GroqLimits.brief: more when it thinks more). */
+    static final int BRIEF = 600;
+
+    // ── seams the tests put their own in (never the network or a real microphone there) ──
+    /** The clock the times of an utterance are read on. */
+    static java.util.function.LongSupplier clock = SystemClock::uptimeMillis;
+    /** A capture of the microphone with this audio source (VOICE_RECOGNITION or VOICE_COMMUNICATION; never privacy-sensitive). */
+    interface Ear { void start(Microphone.Sink sink) throws Exception; boolean silenced(); void close(); }
+    static java.util.function.IntFunction<Ear> ears = source -> {
+        Microphone m = new Microphone(false, source);
+        return new Ear() {
+            @Override public void start(Microphone.Sink sink) throws Exception { m.start(sink); }
+            @Override public boolean silenced() { return m.silenced(); }
+            @Override public void close() { m.close(); }
+        };
+    };
+    /** Gemini Decisions for 음성조작 모드's judge (DecisionPhone.Client), made from the key. */
+    static java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, DecisionPhone.Client> decisions = GeminiDecisions::client;
+    /** The Gemini key 디시전 goes with (the saved key, else the 작업창 key; "" none). */
+    static java.util.function.Function<AppStore, String> decisionKey = store -> {
+        try { String k = store.secrets.get(); return k == null || k.isBlank() ? store.secrets.workKey() : k; } catch (Exception unreadable) { return ""; }
+    };
+    /** Whether a song or a video plays now (the media sessions, read by 알림 접근; false when it cannot be read). */
+    static java.util.function.Predicate<Context> plays = context -> {
+        try { dev.jun.gyeot.core.NowPlaying.Snapshot s = MediaNow.read(context, "", false).playing(); return s != null && dev.jun.gyeot.core.NowPlaying.PLAYING.equals(s.state()); }
+        catch (RuntimeException unreadable) { return false; }
+    };
+    /** The last utterance's times (tests read it) and the stages the bubble went through (newest last, the last 24). */
+    static volatile VoiceSteps.Timing lastTiming;
+    static final List<VoiceSteps.Stage> stages = java.util.Collections.synchronizedList(new ArrayList<>());
+    /** The mode's service while it runs (the model picker tells it the new model). */
+    private static volatile VoiceControlService running_;
+    static VoiceControlService current() { return running_; }
+    private static final int NOTIFICATION = 7491;
+    /** A contact act waiting for a spoken yes is dropped after this long without one. */
+    private static final long CONFIRM_MS = 12_000;
+
+    /** Ends the mode (why: a line for the status, null none). */
+    static void stop(Context context, String why) {
+        try { context.startService(new Intent(context, VoiceControlService.class).setAction(STOP).putExtra("why", why)); } catch (RuntimeException notRunning) {}
+    }
+    /**
+     * Switches to the other mode the way the edge handle starts one (QuickVoiceActivity takes the microphone while visible),
+     * from the accessibility service when it is on (it may start activities from behind), else as this app.
+     */
+    static void switchTo(Context context, String mode) {
+        Intent intent = new Intent(context, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, mode).putExtra(QuickVoiceActivity.SWITCH, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PhoneService service = PhoneService.current();
+        try { (service != null ? service : context.getApplicationContext()).startActivity(intent); }
+        catch (RuntimeException refused) { ((GyeotApp) context.getApplicationContext()).store().error("모드를 바꾸지 못했어요: " + refused.getClass().getSimpleName()); }
+    }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService work = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-voice-control"); t.setDaemon(true); return t; });
+    private AppStore store;
+    private Hearing hearing;
+    private VoiceControlBubble bubble;
+    /** The model's own button under the handle (null without the accessibility service or the overlay permission). */
+    private VoiceControlModelButton button;
+    /** The model menu is open (VoiceControlModelActivity): the bubble stays away from it, the button stays as its chip. */
+    private boolean menuOpen;
+    private DriveWatch drive;
+    private volatile boolean navSpeaking;
+    private volatile long navSpokeAt = Long.MIN_VALUE / 4;
+    private volatile long epoch;
+    private boolean running;
+    /** The last few utterances and what came of them (the model's context; main thread writes, worker reads a copy). */
+    private final List<Object[]> log = new ArrayList<>();
+    /**
+     * An act waiting for a spoken yes: a contact act or a phone job while a song played (its words: the ones heard), or the
+     * phone's own read-back ("7:00에 알람 맞출까?", readBack: the yes itself is what it hears).
+     */
+    private record Held(JSONObject act, String words, boolean readBack, long since) {}
+    private volatile Held waiting;
+    private final AtomicReference<Runnable> cancel = new AtomicReference<>();
+    private String noteSaid = "";
+
+    @Override public void onCreate() { super.onCreate(); store = ((GyeotApp) getApplication()).store(); }
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? STOP : intent.getAction();
+        if (STOP.equals(action)) { end(intent == null ? null : intent.getStringExtra("why")); return START_NOT_STICKY; }
+        if (MODEL.equals(action)) { if (running) { work.execute(this::warmWhich); relabel(); String m = modelShort(); show(m.isEmpty() ? VoiceControl.NO_AI : "다음 말부터 " + m + VoiceControl.ro(m) + " 판단해요", ""); } else stopSelf(); return START_NOT_STICKY; }
+        try { startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); }
+        catch (RuntimeException refused) { store.error("음성조작 모드를 시작하지 못했어요. 마이크 권한을 확인해 주세요."); end(null); return START_NOT_STICKY; }
+        if (!running) begin();
+        return START_NOT_STICKY;
+    }
+
+    private Notification notification() { return notification(null); }
+    /** line: the last answer, when the bubble could not show it (the lock screen, no overlay); null for the mode's own words. */
+    private Notification notification(String line) {
+        NotificationManager notifications = getSystemService(NotificationManager.class);
+        if (notifications.getNotificationChannel(CHANNEL) == null)
+            notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "음성조작 모드", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, NOTIFICATION, new Intent(this, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "control")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent off = PendingIntent.getService(this, NOTIFICATION + 1, new Intent(this, VoiceControlService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("음성조작 모드").setContentText(line == null || line.isBlank() ? "말로 폰을 조작해요 · 소리 없이 말풍선으로 답해요" : line)
+            .setStyle(line == null || line.isBlank() ? null : new Notification.BigTextStyle().bigText(line))
+            .setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open).addAction(new Notification.Action.Builder(null, "끄기", off).build()).build();
+    }
+
+    // ── on and off ───────────────────────────────────────────────────────────────
+
+    private void begin() {
+        running = true; long mine = ++epoch; running_ = this;
+        store.voiceControlActive = true; store.changed();
+        work.execute(this::warmWhich);
+        // The apps' names read once now (the first read takes a second or two: 준's first "…들어가줘" spent 1.76 s on it).
+        work.execute(() -> { try { BuddyActs.labels(this); if (apps == null) apps = launcherApps(); } catch (RuntimeException unreadable) {} });
+        store.phoneLog("● 음성조작 모드 · " + modelLabel());
+        bubble = makeBubble();
+        button = makeButton(); relabel(); placeButton();
+        store.observe(overlays);
+        // 화면 녹화's veil the moment it goes up (clearThen writes frames about 120 ms later; store.changed comes after that).
+        RecordControl.onVeil(veil);
+        try {
+            android.content.IntentFilter screen = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF); screen.addAction(Intent.ACTION_SCREEN_ON); screen.addAction(Intent.ACTION_USER_PRESENT);
+            registerReceiver(screenWatch, screen, Context.RECEIVER_NOT_EXPORTED);
+        } catch (RuntimeException unwatched) {}
+        dev.jun.gyeot.core.BuddyJobs.listen(jobs);
+        drive = new DriveWatch(this, main, false, (before, now) -> {}, speaking -> { navSpeaking = speaking; if (!speaking) navSpokeAt = SystemClock.uptimeMillis(); });
+        String chosen = store.settings.getString(STT, VoiceControl.STT_GEMINI);
+        String used = VoiceControl.stt(chosen, this::usable);
+        String note = VoiceControl.sttNote(chosen, used);
+        if (used.isEmpty()) { show(note, ""); main.postDelayed(() -> { if (epoch == mine) end(null); }, VoiceControlBubble.SHOWN_MS); return; }
+        if (!note.isEmpty()) show(note, "");
+        hear(used, mine);
+    }
+    /** Starts hearing with this recognizer (main thread). */
+    private void hear(String used, long mine) {
+        try {
+            hearing = switch (used) {
+                case VoiceControl.STT_WHISPER -> new WhisperHearing();
+                case VoiceControl.STT_PHONE -> new PhoneHearing();
+                default -> new GeminiHearing(store.secrets.workKey());
+            };
+            hearing.start();
+        }
+        catch (Exception failed) { show(VoiceControl.MIC_BUSY, ""); main.postDelayed(() -> { if (epoch == mine) end(null); }, VoiceControlBubble.SHOWN_MS); }
+    }
+    /**
+     * Gemini cannot be reached (tries ran out, or the key or its quota refused): the next recognizer that can run hears from
+     * now, and the bubble says why once; with none the mode ends.
+     */
+    private void liveDown(String reason) {
+        main.post(() -> {
+            if (!running) return;
+            long mine = epoch;
+            Hearing h = hearing; hearing = null; if (h != null) h.close();
+            String next = VoiceControl.stt(VoiceControl.STT_WHISPER, id -> !VoiceControl.STT_GEMINI.equals(id) && usable(id));
+            show(VoiceControl.liveDown(reason, next), "");
+            if (next.isEmpty()) { main.postDelayed(() -> { if (epoch == mine) end(null); }, VoiceControlBubble.SHOWN_MS); return; }
+            hear(next, mine);
+        });
+    }
+    /** Ends cleanly: the microphone released, the bubble gone, the flag reset, so the edge handle starts it again. */
+    private void end(String why) {
+        boolean was = running; running = false; epoch++;
+        Hearing h = hearing; hearing = null; if (h != null) h.close();
+        Runnable stop = cancel.getAndSet(null); if (stop != null) try { stop.run(); } catch (RuntimeException ignored) {}
+        DriveWatch d = drive; drive = null; if (d != null) d.close();
+        if (was) {
+            store.unobserve(overlays); RecordControl.offVeil(veil); dev.jun.gyeot.core.BuddyJobs.unlisten(jobs);
+            try { unregisterReceiver(screenWatch); } catch (RuntimeException notRegistered) {}
+        }
+        if (button != null) button.close(); button = null; menuOpen = false;
+        VoiceControlModelActivity.closeNow();
+        if (bubble != null && why != null && was) { VoiceControlBubble b = bubble; b.say(why, ""); main.postDelayed(b::close, 1800); }
+        else if (bubble != null) bubble.close();
+        bubble = null;
+        store.voiceControlActive = false; store.changed();
+        if (running_ == this) running_ = null;
+        if (was) store.phoneLog("● 음성조작 모드 끝");
+        stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
+    }
+    @Override public void onDestroy() {
+        if (running) end(null);
+        work.shutdownNow();
+        super.onDestroy();
+    }
+
+    /** The mode's AI is Groq (read off the microphone's thread: at the start and when the model changes). */
+    private volatile boolean warmGroq;
+    private void warmWhich() {
+        try {
+            ScopedModels s = ScopedModels.voiceControl(store);
+            warmGroq = WorkBook.GROQ.equals(VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)));
+            if (warmGroq) GroqWork.warm();
+        } catch (Exception unknown) { warmGroq = false; }
+    }
+    /**
+     * Opens Groq's connection ahead when the mode's AI is Groq (as the voice begins: the request goes as it ends). Called on the
+     * microphone's thread: it only reads a flag; GroqWork.warm does its work on its own thread.
+     */
+    private void warm() { if (warmGroq) GroqWork.warm(); }
+    /** The recognizer this mode uses (설정 → 음성조작 모드). */
+    static final String STT = "voiceControlStt";
+    private boolean usable(String id) {
+        return switch (id) {
+            case VoiceControl.STT_GEMINI -> store.secrets.hasWorkKey();
+            case VoiceControl.STT_WHISPER -> store.groq.connected();
+            case VoiceControl.STT_PHONE -> SpeechInput.available(this);
+            default -> false;
+        };
+    }
+
+    // ── the bubble ───────────────────────────────────────────────────────────────
+
+    /** By the edge handle, as the accessibility service draws it; with the overlay permission otherwise; none without either. */
+    private VoiceControlBubble makeBubble() {
+        PhoneService service = PhoneService.current();
+        VoiceControlBubble b;
+        if (service != null) b = new VoiceControlBubble(service, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+        else if (Settings.canDrawOverlays(this)) b = new VoiceControlBubble(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        else return null;
+        place(b);
+        b.show();
+        return b;
+    }
+    private void place(VoiceControlBubble b) { int[] s = spot(); b.beside(s[0] == 1, s[1], s[2], s[3]); }
+    /** Where the edge handle is: {1 on the right else 0, its top, its strip's width, its height} (px); where it would be without one. */
+    private int[] spot() {
+        int[] spot = PhoneService.edgeSpot();
+        if (spot != null) return spot;
+        float d = getResources().getDisplayMetrics().density;
+        return new int[]{store.settings.getBoolean("edgeRight", true) ? 1 : 0, store.settings.getInt("edgeY", Math.round(getResources().getDisplayMetrics().heightPixels / 3f)), Math.round(28 * d), Math.round(76 * d)};
+    }
+
+    // ── the model's own button (VoiceControlModelButton) ───────────────────────────────
+
+    /** As the bubble: the accessibility service's overlay, else with the overlay permission, else none. */
+    private VoiceControlModelButton makeButton() {
+        PhoneService service = PhoneService.current();
+        if (service != null) return new VoiceControlModelButton(service, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, this::openModelMenu);
+        if (Settings.canDrawOverlays(this)) return new VoiceControlModelButton(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, this::openModelMenu);
+        return null;
+    }
+    VoiceControlModelButton modelButton() { return button; }
+    /** The bubble, and whether a question waits for its yes (tests read them). */
+    VoiceControlBubble bubble() { return bubble; }
+    boolean asking() { return waiting != null; }
+    /**
+     * The button shown where it belongs, or away: with the mode, not on the lock screen or with the screen off (an
+     * accessibility overlay draws over the keyguard), not while a phone job taps the screen (PhoneService's gate armed: an
+     * injected tap or a look must not meet it) and not while a screen recording writes frames. Main thread.
+     */
+    private final Runnable overlays = () -> main.post(this::placeButton);
+    /** 화면 녹화's veil changed (RecordControl.onVeil, main thread): the button leaves before the first frame is written. */
+    private final Runnable veil = this::placeButton;
+    private void placeButton() {
+        VoiceControlModelButton b = button; if (b == null) return;
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        boolean ok = running && !locked() && (power == null || power.isInteractive()) && !PhoneService.gate.armed() && !RecordControl.veiled();
+        if (!ok) { b.hide(); return; }
+        int[] s = spot(); b.beside(s[0] == 1, s[1], s[2], s[3]); b.show();
+    }
+    private final android.content.BroadcastReceiver screenWatch = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { main.post(VoiceControlService.this::screenChanged); }
+    };
+    /**
+     * The screen went off, came on, or was unlocked (and after the Fold folds or opens): on the lock screen and with the screen
+     * off nothing of the mode is drawn. The button leaves, the bubble too (an accessibility overlay draws over the keyguard:
+     * 듣는 중 with its moving bars stayed there until some answer came), and the model menu closes (behind the keyguard it
+     * would swallow every line). Unlocked, the bubble is back at the handle with what goes on now. Main thread.
+     */
+    private void screenChanged() {
+        placeButton();
+        if (!running) return;
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        if (locked() || power != null && !power.isInteractive()) { closeMenu(); if (bubble != null) bubble.close(); }
+        else if (bubble != null && !menuOpen) { place(bubble); bubble.back(); }
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) { super.onConfigurationChanged(config); main.postDelayed(this::screenChanged, 300); }
+    /** The handle moved (dragged, the other side, below Samsung's): the button follows it. */
+    static void handleMoved() { VoiceControlService s = running_; if (s != null) s.main.post(s::placeButton); }
+    /** The button's name: the mode's model, read off the main thread. */
+    private void relabel() {
+        work.execute(() -> { String m = modelShort(); main.post(() -> { if (button != null) { button.label(m); placeButton(); } }); });
+    }
+    /**
+     * The mode's model menu, at the button (a tap on it, or "모델 변경 메뉴 띄워줘"): the one ModelPopover in a see-through window
+     * over the app in front (VoiceControlModelActivity), started from the accessibility service when it is connected (it may
+     * start activities from behind, as the pull does). A second tap closes it. Main thread.
+     */
+    void openModelMenu() {
+        VoiceControlModelActivity open = VoiceControlModelActivity.open;
+        if (open != null) { open.finish(); return; }
+        // Behind the keyguard the menu's window would sit unseen and hold every answer back: said (in the notification) instead.
+        if (locked()) { show("잠금을 풀면 모델 메뉴를 열 수 있어요", ""); return; }
+        int[] s = spot(); float d = getResources().getDisplayMetrics().density;
+        int screenWidth; try { screenWidth = getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().width(); } catch (RuntimeException unknown) { screenWidth = getResources().getDisplayMetrics().widthPixels; }
+        android.graphics.Rect at = button != null ? button.onScreen(screenWidth)
+            : new android.graphics.Rect(s[0] == 1 ? screenWidth - s[2] - Math.round(68 * d) : s[2] + Math.round(4 * d), s[1] + s[3], s[0] == 1 ? screenWidth - s[2] - Math.round(4 * d) : s[2] + Math.round(68 * d), s[1] + s[3] + Math.round(44 * d));
+        Intent intent = new Intent(this, VoiceControlModelActivity.class).putExtra(VoiceControlModelActivity.AT, new int[]{at.left, at.top, at.width(), at.height()}).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PhoneService service = PhoneService.current();
+        try { (service != null ? service : getApplicationContext()).startActivity(intent); }
+        catch (RuntimeException refused) { store.phoneLog("  · 음성조작 모델 메뉴를 열지 못함 · " + refused.getClass().getSimpleName()); show("모델 메뉴를 열지 못했어요 · 설정 → 음성조작 모드에서 고를 수 있어요", ""); }
+    }
+    /** The model menu opened or closed: while it is open the bubble stays away (an overlay would lie over the menu's card). */
+    static void menuOpen(boolean on) {
+        VoiceControlService s = running_; if (s == null) return;
+        s.main.post(() -> {
+            // Closed again before this ran (a question closed it): never left "open" with no menu.
+            if (on && VoiceControlModelActivity.open == null) return;
+            if (s.menuOpen == on) return;
+            s.menuOpen = on;
+            if (on) {
+                if (s.bubble != null) s.bubble.close();
+                // A question waiting for a yes goes away with the bubble: its act is not held unseen.
+                Held asked = s.waiting;
+                if (asked != null) { s.waiting = null; s.remember(asked.words(), "취소함(모델 메뉴를 엶)"); s.store.phoneLog("  · 음성조작 · 묻던 것을 그만둠 · 모델 메뉴"); }
+            }
+            else if (s.running && s.bubble != null && !s.locked()) { s.place(s.bubble); s.bubble.back(); }
+        });
+    }
+    /** The model menu closed from here (a question to show, the lock screen); the bubble's place is free again. Main thread. */
+    private void closeMenu() { VoiceControlModelActivity.closeNow(); menuOpen = false; }
+
+    // ── a phone job's end (BuddyJobs) ─────────────────────────────────────────────────
+
+    /**
+     * A phone job this mode started says "시작했어요 · 끝나면 알려 드려요": its end is said in the bubble (before, nothing came; the
+     * log's job ended at once and 준 saw no word of it). Done: the job's passing word; not done: where it stopped and why.
+     */
+    private final java.util.Set<String> jobsTold = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.function.Consumer<dev.jun.gyeot.core.BuddyJobs.Job> jobs = job -> {
+        if (job == null || !dev.jun.gyeot.core.BuddyJobs.PHONE.equals(job.kind) || job.running() || !jobsTold.add(job.id)) return;
+        switch (job.state()) {
+            case DONE -> show(VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)), "");
+            case FAILED, WAITING -> { String why = job.result().strip(); show(why.isEmpty() ? VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)) : (why.length() > 70 ? why.substring(0, 70) + "…" : why), ""); }
+            default -> {}
+        }
+    };
+
+    /** An answer line in the bubble (main thread from anywhere); with no bubble window, in the notification. */
+    void show(String line, String who) { show(line, who, VoiceControlBubble.SHOWN_MS); }
+    /**
+     * shownMs: how long it stays (a question waiting for a yes stays until its answer is due). The whole line also goes to the
+     * phone's log; when the bubble cannot show it (the lock screen, no overlay) the mode's notification says it instead, so a
+     * question asked on the lock screen is seen.
+     */
+    void show(String line, String who, long shownMs) { show(line, who, shownMs, false); }
+    /** blocked: the line says why it cannot hear (the microphone shown off). */
+    void show(String line, String who, long shownMs, boolean blocked) {
+        main.post(() -> {
+            if (line == null || line.isBlank()) return;
+            store.status(line);
+            store.phoneLog("  · 음성조작 · " + line);
+            staged(blocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.RESULT);
+            boolean shown = false;
+            // The model menu is in front (the bubble would lie over its card): the line goes to the mode's notification, as on
+            // the lock screen (before, it was marked shown and was nowhere but the phone log).
+            if (menuOpen) { /* the notification */ }
+            else if (bubble != null && !locked()) { place(bubble); shown = bubble.show(); if (shown) bubble.say(line, who, shownMs, blocked); }
+            else if (bubble != null) bubble.close();
+            placeButton();
+            if (!shown) told(line);
+        });
+    }
+    /**
+     * A question that waits CONFIRM_MS for a spoken yes. It must be seen while it waits: the model menu in front closes for it
+     * (before, the question went only to the phone log and a "응" from anyone in those 12 s ran an act nobody was asked about).
+     */
+    private void question(String line, String who) { main.post(this::closeMenu); show(line, who, CONFIRM_MS); }
+    /** The mode's notification with this line (the bubble could not show it). */
+    private void told(String line) {
+        try { getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(line)); } catch (RuntimeException refused) {}
+    }
+    /** On the lock screen the bubble stays away (as the handle does); what was done is in the notification. */
+    private boolean locked() {
+        android.app.KeyguardManager k = getSystemService(android.app.KeyguardManager.class);
+        return k != null && k.isKeyguardLocked();
+    }
+    /** The microphone held by another app (true) or back: the bubble keeps 마이크 막힘 until it is back. */
+    private volatile boolean micBlocked;
+    private void blocked(boolean on) {
+        micBlocked = on;
+        if (on) staged(VoiceSteps.Stage.BLOCKED);
+        main.post(() -> { if (bubble != null && running) bubble.blocked(on); });
+    }
+    /** Whether the mode now says it cannot hear (tests read it). */
+    boolean micBlocked() { return micBlocked; }
+    /** Hearing: 듣는 중 lit (the words heard, lyrics and radio too, are never shown; an answer showing stays). */
+    private void hearing() { stage(VoiceSteps.Stage.HEARING, ""); }
+    private void rest() { staged(micBlocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.LISTENING); main.post(() -> { if (bubble != null && running) bubble.rest(); }); }
+    /** The bubble shows the utterance's stage (받아쓰는 중, 생각 중 with the AI's name, 하는 중); any thread. */
+    private void stage(VoiceSteps.Stage stage, String who) {
+        staged(stage);
+        main.post(() -> { if (bubble != null && running && !locked() && !menuOpen) { place(bubble); bubble.show(); bubble.stage(stage, who); } });
+    }
+    /** The live level for the bubble's bars (the microphone's thread). */
+    private void level(double db) { VoiceControlBubble b = bubble; if (b != null) b.level(db); }
+    private static void staged(VoiceSteps.Stage stage) {
+        synchronized (stages) { if (stages.isEmpty() || stages.get(stages.size() - 1) != stage) stages.add(stage); while (stages.size() > 24) stages.remove(0); }
+    }
+
+    // ── one utterance ────────────────────────────────────────────────────────────
+
+    /**
+     * An utterance's times begin when its gate opened and are carried with its words (each hearing keeps its own: the next
+     * utterance may open before the last one's words came, and must neither take nor lose those times).
+     */
+    private static VoiceSteps.Timing began() { return new VoiceSteps.Timing(clock.getAsLong()); }
+    private static VoiceSteps.Timing ended(VoiceSteps.Timing t) { if (t == null) t = new VoiceSteps.Timing(); if (t.closed < 0) t.closed = clock.getAsLong(); return t; }
+    /** The words of one utterance (any thread): in order, off the main thread. */
+    private void heard(String words) { heard(words, null); }
+    private void heard(String words, VoiceSteps.Timing timing) {
+        long mine = epoch;
+        boolean nav = navSpeaking || SystemClock.uptimeMillis() - navSpokeAt < 1500;
+        VoiceSteps.Timing t = timing;
+        if (t == null) { t = new VoiceSteps.Timing(); t.closed = clock.getAsLong(); }
+        t.words = clock.getAsLong();
+        VoiceSteps.Timing at = t;
+        work.execute(() -> { if (mine == epoch) try { decide(words, nav, mine, at); } catch (RuntimeException broken) { show("처리하지 못했어요 · " + broken.getClass().getSimpleName(), ""); } });
+    }
+    private void decide(String raw, boolean nav, long mine) { decide(raw, nav, mine, new VoiceSteps.Timing()); }
+    private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t) {
+        String heardWords = VoiceControl.clean(raw);
+        // "응" · "네" · "예" alone is one letter, dropped as a recognizer's noise otherwise: while a question waits ("…‘응’ 하면
+        // 할게요") it is that question's yes, in a quiet car only (VoiceWords.loneYes: nothing plays, the navigation voice was not
+        // speaking; on music the recognizers write "네." and "예~" by themselves, and there the question asks for ‘응 해 줘’).
+        Held asked = waiting;
+        if (heardWords.isEmpty() && asked != null && raw != null && SystemClock.uptimeMillis() - asked.since() < CONFIRM_MS && VoiceWords.loneYes(raw, playingNow(), nav)) heardWords = raw.strip();
+        if (heardWords.isEmpty()) { rest(); return; }
+        store.phoneLog("  · 음성조작 들림 · " + heardWords);
+        // The navigation app's own sentences cut off (the microphone caught "경로 안내를 시작합니다." and the recognizer glued 준's
+        // "내비게이션 종료해 줘." to it: the whole was dropped). All of it the navigation's: nothing, and a question waiting for a
+        // yes still waits.
+        String words = VoiceWords.withoutPrompts(heardWords);
+        if (words.isEmpty()) { remember(heardWords, "무시함(길안내 음성)"); rest(); return; }
+        // An act waiting for a yes: a contact act or a phone job while a song played, or the phone's own read-back.
+        Held held = waiting;
+        if (held != null) {
+            waiting = null;
+            boolean due = SystemClock.uptimeMillis() - held.since() < CONFIRM_MS;
+            if (due && dev.jun.gyeot.core.DeviceActions.affirmative(words)) {
+                t.how = "응";
+                if ("tap".equals(held.act().optString("tool"))) tap(held.act(), held.words(), mine, t);
+                else act(held.act(), held.readBack() ? words : held.words(), "", mine, t);
+                return;
+            }
+            if (due && words.matches("^(아니|아냐|아니야|하지 ?마|됐어|취소|그만)\\S*$")) { show("안 할게요", ""); remember(words, "취소함"); return; }
+        }
+        // What the phone decides by itself, with no AI request (core/VoiceWords.local, in its order): the mode's model menu
+        // ("모델 변경 메뉴 띄워줘"), the mode's own words (a bare 종료 is not the mode's while guidance or music runs), a model named,
+        // the end of road guidance, the fast commands (다음 곡, 홈 화면 가 줘, 가로 모드로 …), "<자주 가는 곳>(으)로 가자", and
+        // "<앱> 열어 줘 · 들어가 줘" naming one installed app (by its label, or how it sounds: "룰리앱" for 루리웹).
+        boolean playing = playingNow(), navigating = navigating();
+        java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> places;
+        try { places = store.savedPlaces(); } catch (RuntimeException unreadable) { places = List.of(); }
+        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact));
+        switch (local.kind()) {
+            case "menu" -> { t.how = FAST; remember(words, "모델 메뉴를 엶"); t.done = clock.getAsLong(); timed(t); main.post(this::openModelMenu); rest(); return; }
+            case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요")); return; }
+            case "command:TO_VOICE" -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null); switchTo(this, QuickVoiceActivity.VOICE); }); return; }
+            case "command:TO_CONTROL" -> { show("지금 음성조작 모드예요", ""); return; }
+            case "model" -> { changeModel(words); return; }
+            case "do" -> { t.how = FAST; act(local.act(), words, local.say(), mine, t); return; }
+            case "ask" -> { t.how = FAST; ask(local.act(), words, "", t, playing); return; }
+            default -> {}
+        }
+        ScopedModels scope;
+        try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { show(e.getMessage(), ""); return; }
+        String engine = VoiceControl.engine(scope.engine(), ScopedModels.voiceConnections(store));
+        if (engine.isEmpty()) { show(VoiceControl.NO_AI, ""); return; }
+        String model = scope.model(engine), effort = scope.effort(engine, model);
+        String who = shortName(engine, model);
+        stage(VoiceSteps.Stage.THINKING, who);
+        String input = VoiceControl.input(moment(nav), words);
+        String answer;
+        t.asked = clock.getAsLong(); t.how = who;
+        try {
+            if (WorkBook.GEMINI.equals(engine) && DecisionPhone.MODEL.equals(model)) {
+                answer = decision(words, input, mine, t, navigating);
+                if (answer == null) return;
+                if (answer == UNSURE) {
+                    // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
+                    // 가줘" navigate 48%): the words go to a free or subscription AI (Groq → GPT → Grok → Claude 구독 → NIM →
+                    // Antigravity; never Gemini or a paid key by itself), through the same checks.
+                    String free = VoiceControl.defaultEngine(ScopedModels.voiceConnections(store));
+                    if (free.isEmpty()) {
+                        remember(words, "무시함(디시전 확신 없음)"); timed(t);
+                        if (!playing) show("확신이 없어서 안 했어요 · 다시 말해 주세요", DECISION); else rest();
+                        return;
+                    }
+                    String freeModel = scope.model(free); who = shortName(free, freeModel);
+                    store.phoneLog("  · 음성조작 디시전 확신 없음 → " + who);
+                    stage(VoiceSteps.Stage.THINKING, who); t.how = DECISION + "→" + who;
+                    answer = llm(free, freeModel, scope.effort(free, freeModel), input, mine);
+                }
+            } else answer = llm(engine, model, effort, input, mine);
+            t.answered = clock.getAsLong();
+        } catch (java.util.concurrent.CancellationException stopped) { return; }
+        catch (GroqWork.Cut cut) {
+            // Cut at its tokens while it thought: said, never taken for "nothing to do" (the command would be lost silently).
+            if (mine != epoch) return;
+            t.answered = clock.getAsLong(); timed(t);
+            show(cut.getMessage(), who); remember(words, "판단이 잘림");
+            return;
+        }
+        catch (Exception failed) {
+            if (mine != epoch) return;
+            t.answered = clock.getAsLong(); timed(t);
+            show(who + "가 답하지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), "");
+            remember(words, "모델 오류");
+            return;
+        }
+        if (mine != epoch) return;
+        VoiceControl.Decision d = VoiceControl.decide(answer);
+        // A model's "stop" ends the mode only when the words name it, or nothing runs: "종료해 줘" during a drive is the guidance's.
+        if (d.kind() == VoiceControl.Kind.STOP && (playing || navigating) && !VoiceControl.namesMode(words)) {
+            if (navigating) ask(obj("tool", "navigate_end"), words, who, t, playing);
+            else { remember(words, "무시함"); timed(t); rest(); }
+            return;
+        }
+        final String by = who;
+        switch (d.kind()) {
+            case STOP -> main.post(() -> end("음성조작을 껐어요"));
+            case SWITCH -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null); switchTo(this, QuickVoiceActivity.VOICE); }); }
+            case IGNORE -> { remember(words, "무시함"); timed(t); rest(); }
+            case DO -> {
+                // With the words: the end of guidance or of the app in front on words that say nothing of what ("꺼 줘") is asked too.
+                boolean loud = playingNow();
+                if (VoiceControl.confirmFirst(d.act(), loud, words)) ask(d.act(), words, by, t, loud);
+                else act(d.act(), words, d.say(), mine, t);
+            }
+        }
+    }
+    /** How an utterance done with no AI is named in its times. */
+    private static final String FAST = "빠른 길";
+    /** Gemini 디시전 was not sure of its choice (or did not answer): the words go to the mode's free AI. */
+    private static final String UNSURE = new String("unsure");
+    /** An act held for a spoken yes, with its question in the bubble. */
+    private void ask(JSONObject act, String words, String who, VoiceSteps.Timing t, boolean playing) {
+        String question = VoiceControl.confirmQuestion(act, playing);
+        waiting = new Held(act, words, false, SystemClock.uptimeMillis());
+        remember(words, "물어봄: " + question);
+        t.done = clock.getAsLong(); timed(t);
+        question(question, who);
+    }
+    /** Whether road guidance runs now (a navigation app's ongoing notice; false without 알림 접근). */
+    private boolean navigating() {
+        DriveWatch d = drive; dev.jun.gyeot.core.Driving.State state = d == null ? null : d.state();
+        return state != null && state.navigating();
+    }
+    /** One request to an LLM connection with the mode's rules: its answer (the JSON line VoiceControl.decide reads). */
+    private String llm(String engine, String model, String effort, String input, long mine) throws Exception {
+        if (WorkBook.GROQ.equals(engine)) {
+            String answer = store.groqModels.askBrief(model, effort, VoiceControlPrompt.rules(), input, cancel);
+            UsageLedger.count(store, UsageLedger.VOICE, engine, model, GroqWork.USED.get() == null ? dev.jun.gyeot.core.Usage.UNKNOWN : GroqWork.USED.get());
+            return answer;
+        }
+        String answer = FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort, VoiceControlPrompt.rules(), input, () -> {
+            if (mine != epoch) throw new java.util.concurrent.CancellationException();
+        }, cancel);
+        UsageLedger.count(store, UsageLedger.VOICE, engine, model, dev.jun.gyeot.core.Usage.UNKNOWN);
+        return answer;
+    }
+    /** The utterance's times in the phone log, one short line, and for the tests. */
+    private void timed(VoiceSteps.Timing t) {
+        if (t.done < 0) t.done = clock.getAsLong();
+        lastTiming = t;
+        store.phoneLog("  · 음성조작 " + t.line());
+    }
+
+    // ── Gemini 디시전 as the judge (core/VoiceDecision) ───────────────────────────────
+
+    /** The launcher's apps, most used first, read once a mode run (off the main thread). */
+    private volatile List<VoiceDecision.App> apps;
+    /**
+     * One Gemini Decisions request over the options the phone made (no LLM: 준 "Llm 안 거치고 바로 조작"): the act JSON for
+     * VoiceControl.decide, or null when it was done here (a tap on the screen in front) or nothing is to be done.
+     */
+    private String decision(String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
+        String key = decisionKey.apply(store);
+        if (key == null || key.isBlank()) { show("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", ""); return null; }
+        if (apps == null) apps = launcherApps();
+        JSONObject screen = screen(words);
+        List<String> settings = new ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids());
+        VoiceDecision.Options options = VoiceDecision.options(words, apps, screen, settings, navigating);
+        JSONObject response;
+        try { response = decisions.apply(key, cancel).decide(VoiceDecision.request(input, options)); }
+        catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
+        catch (Exception failed) {
+            // Decisions did not answer (its 8 s, the network, the key's quota): the words are not lost, the free AI judges.
+            if (mine != epoch) return null;
+            store.phoneLog("  · 음성조작 디시전이 답하지 못함 · " + MyTubeActivity.friendly(failed, failed.getClass().getSimpleName()));
+            return UNSURE;
+        }
+        t.answered = clock.getAsLong();
+        VoiceDecision.Choice c = VoiceDecision.choice(response, options);
+        store.phoneLog("  · 음성조작 디시전 · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개");
+        if (mine != epoch) return null;
+        if (c.unsure()) return UNSURE;
+        if (!"tap".equals(c.act().optString("act"))) return c.act().toString();
+        // A tap on what the screen in front shows: one that sends, calls or pays, or any while music plays (a lyric may have
+        // picked it), waits for a spoken yes as a call does (VoiceControl.confirmFirst "tap"); then PhoneService's own gate.
+        JSONObject tap = new JSONObject(c.act().toString()).put("tool", "tap").put("request", words);
+        boolean loud = playingNow();
+        if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, DECISION, t, loud); return null; }
+        tap(tap, words, mine, t);
+        return null;
+    }
+    /** A tap on the screen in front, through the phone's own gate (PhoneService, AutomationGate), and its line. */
+    private void tap(JSONObject tap, String words, long mine, VoiceSteps.Timing t) {
+        stage(VoiceSteps.Stage.DOING, "");
+        JSONObject result = phone("phone_action", obj("action", "tap", "snapshot_id", tap.optString("snapshot_id"), "element", tap.optString("element")), words, 4_000);
+        t.done = clock.getAsLong(); timed(t);
+        if (mine != epoch) return;
+        boolean ok = result != null && result.optBoolean("ok");
+        remember(words, (ok ? "한 일: 누름 " : "못 함: 누름 ") + tap.optString("label"));
+        show(ok ? "‘" + tap.optString("label") + "’ 눌렀어요" : "‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(result.optString("error"))), DECISION);
+    }
+    /** The screen in front as 폰 조작 reads it, when 폰 조작 is on; null otherwise or when it does not come in time. */
+    private JSONObject screen(String words) {
+        if (!PhoneService.connected() || !PhoneService.gate.armed()) return null;
+        JSONObject s = phone("phone_screen", new JSONObject(), words, 1_500);
+        return s != null && s.optBoolean("ok") ? s : null;
+    }
+    private JSONObject phone(String tool, JSONObject args, String words, long waitMs) {
+        try {
+            long ticket = PhoneService.gate.ticket();
+            java.util.concurrent.CompletableFuture<JSONObject> done = new java.util.concurrent.CompletableFuture<>();
+            PhoneService.run(tool, args, ticket, () -> {}, words, false, done::complete);
+            return done.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception unread) { return null; }
+    }
+    private static JSONObject obj(Object... kv) { return dev.jun.gyeot.core.Jsons.obj(kv); }
+    /** The phone's launcher apps (their names as shown), most used in the last weeks first when Android lets it say. */
+    private List<VoiceDecision.App> launcherApps() {
+        List<VoiceDecision.App> out = new ArrayList<>();
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(launcher, 0)) {
+                String pkg = r.activityInfo == null ? "" : r.activityInfo.packageName;
+                if (pkg.isEmpty() || pkg.equals(getPackageName())) continue;
+                CharSequence label = r.loadLabel(pm);
+                if (label != null && label.length() > 0) out.add(new VoiceDecision.App(label.toString(), pkg));
+            }
+        } catch (RuntimeException unreadable) {}
+        java.util.Map<String, Long> used = new java.util.HashMap<>();
+        try {
+            android.app.usage.UsageStatsManager u = getSystemService(android.app.usage.UsageStatsManager.class);
+            long now = System.currentTimeMillis();
+            if (u != null) for (java.util.Map.Entry<String, android.app.usage.UsageStats> e : u.queryAndAggregateUsageStats(now - 28L * 86_400_000, now).entrySet())
+                used.put(e.getKey(), e.getValue().getTotalTimeInForeground());
+        } catch (RuntimeException notAllowed) {}
+        return VoiceDecision.rank(out, used);
+    }
+
+    /** The act, by the phone's own runner (BuddyActs, its gates and its words for the owner's own), and its one line. */
+    private void act(JSONObject act, String words, String said, long mine) { act(act, words, said, mine, new VoiceSteps.Timing()); }
+    private void act(JSONObject act, String words, String said, long mine, VoiceSteps.Timing t) {
+        stage(VoiceSteps.Stage.DOING, "");
+        BuddyVoice.Outcome o = BuddyActs.run(this, act, words, true, false, (name, fix) -> show(name + " 열었는데 화면에 안 떴어요", ""));
+        t.done = clock.getAsLong(); timed(t);
+        if (mine != epoch) return;
+        String line = o == null ? VoiceControl.polite(BuddyTools.say(act))
+            : VoiceControl.line(act.optString("tool"), said, o.say(), o.missed(), o.confirm() != null, BuddyTools.say(act));
+        // The phone's own read-back ("7:00에 알람 맞출까?"): the next "응" sets it; nothing is done yet.
+        if (o != null && o.confirm() != null && !o.missed()) {
+            waiting = new Held(o.confirm(), words, true, SystemClock.uptimeMillis());
+            remember(words, "물어봄: " + line);
+            question(line, modelShort());
+            return;
+        }
+        remember(words, (o != null && o.missed() ? "못 함: " : "한 일: ") + BuddyActs.about(act));
+        show(line.isBlank() ? "했어요" : line, FAST.equals(t.how) || "응".equals(t.how) ? "" : modelShort());
+    }
+    /** An utterance and what came of it, for the next turns (the last six). */
+    private void remember(String words, String outcome) {
+        synchronized (log) { log.add(new Object[]{SystemClock.uptimeMillis(), words, outcome}); while (log.size() > 6) log.remove(0); }
+    }
+    /** What the model hears of the moment: what plays, navigation, the recent utterances (with how long ago, now). */
+    private VoiceControl.Moment moment(boolean navVoice) {
+        String playing = ""; boolean now = false;
+        try {
+            MediaNow.Reading r = MediaNow.read(this, "", false);
+            dev.jun.gyeot.core.NowPlaying.Snapshot s = r.playing();
+            if (s != null && !s.title().isBlank()) {
+                playing = s.title() + (s.artist().isBlank() ? "" : " - " + s.artist()) + " · " + s.app();
+                now = dev.jun.gyeot.core.NowPlaying.PLAYING.equals(s.state()) || dev.jun.gyeot.core.NowPlaying.BUFFERING.equals(s.state());
+            }
+        } catch (RuntimeException unreadable) { /* 알림 접근 off: nothing known */ }
+        DriveWatch d = drive; String nav = "";
+        dev.jun.gyeot.core.Driving.State state = d == null ? null : d.state();
+        if (state != null && state.navigating()) nav = dev.jun.gyeot.core.Driving.label(state.navPkg());
+        long t = SystemClock.uptimeMillis(); List<VoiceControl.Heard> list = new ArrayList<>();
+        synchronized (log) { for (Object[] h : log) list.add(new VoiceControl.Heard(t - (Long) h[0], (String) h[1], (String) h[2])); }
+        // 자주 가는 곳's words (집, 회사 …): "집으로 가자" is directions, not talk to a passenger.
+        List<String> places = new ArrayList<>();
+        try { for (dev.jun.gyeot.core.SavedPlaces.Saved one : store.savedPlaces()) if (!one.words().isEmpty() && places.size() < 8) places.add(one.words().get(0)); } catch (RuntimeException unreadable) {}
+        return new VoiceControl.Moment(playing, now, nav, navVoice, list, places);
+    }
+    private boolean playingNow() { return plays.test(this); }
+
+    // ── the model by voice ──────────────────────────────────────────────────────────
+
+    /** "Opus5.5 high로 바꿔줘": matched on the phone against the models the connections offer (core/SpokenModels), set at once. */
+    private void changeModel(String words) {
+        ScopedModels scope;
+        try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { show(e.getMessage(), ""); return; }
+        List<SpokenModels.Offer> offers = offers(store, scope);
+        SpokenModels.Offer current = null;
+        String engine = scope.engine();
+        if (!engine.isBlank()) for (SpokenModels.Offer o : offers) if (o.engine().equals(engine) && o.id().equals(scope.model(engine))) current = o;
+        SpokenModels.Result r = SpokenModels.match(words, offers, current);
+        try {
+            switch (r.kind()) {
+                case CHANGED -> {
+                    scope.chooseEngine(r.offer().engine()); scope.model(r.offer().engine(), r.offer().id());
+                    if (!r.effort().isEmpty()) scope.effort(r.offer().engine(), r.offer().id(), r.effort());
+                }
+                case EFFORT -> scope.effort(r.offer().engine(), r.offer().id(), r.effort());
+                default -> {}
+            }
+        } catch (Exception failed) { show("모델을 바꾸지 못했어요 · " + failed.getMessage(), ""); return; }
+        remember(words, "모델: " + r.say());
+        warmWhich();
+        show(r.say(), "");
+    }
+    /** The models every connected AI offers, as ModelPopover lists them, with their thinking levels' words. */
+    static List<SpokenModels.Offer> offers(AppStore store, ScopedModels scope) {
+        List<SpokenModels.Offer> out = new ArrayList<>();
+        TeamRoster roster = new TeamRoster(store, scope);
+        for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES) {
+            if (!store.ready(engine)) continue;
+            JSONArray catalog; try { catalog = roster.catalog(engine); } catch (Exception unknown) { continue; }
+            for (int i = 0; i < catalog.length(); i++) {
+                String id = catalog.optJSONObject(i).optString("id"); if (id.isBlank()) continue;
+                List<String[]> levels = new ArrayList<>();
+                try { for (String v : roster.profile(engine, id).efforts) levels.add(new String[]{v, MyTubeChat.effortWord(engine, v)}); } catch (Exception none) {}
+                out.add(new SpokenModels.Offer(engine, id, roster.label(engine, id), levels));
+            }
+            if (WorkBook.GEMINI.equals(engine) && decisionUsable(store)) out.add(new SpokenModels.Offer(engine, DecisionPhone.MODEL, "Gemini " + DECISION, List.of()));
+        }
+        return out;
+    }
+    /** Gemini 디시전's short name (the bubble says it while it judges). */
+    static final String DECISION = "디시전";
+    /** Gemini 디시전 can be picked: a Gemini key is saved (its requests are paid: never picked by the mode itself). */
+    static boolean decisionUsable(AppStore store) { return store.secrets.hasKey() || store.secrets.hasWorkKey(); }
+    private String modelLabel() {
+        try { ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)); return e.isEmpty() ? "AI 없음" : shortName(e, s.model(e)); }
+        catch (Exception unknown) { return "AI 없음"; }
+    }
+    /** The model's name, tiny in the bubble. */
+    private String modelShort() {
+        try { ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)); return e.isEmpty() ? "" : shortName(e, s.model(e)); }
+        catch (Exception unknown) { return ""; }
+    }
+    private String shortName(String engine, String model) {
+        if (WorkBook.GEMINI.equals(engine) && DecisionPhone.MODEL.equals(model)) return DECISION;
+        try { return new TeamRoster(store).label(engine, model); } catch (Exception unknown) { return dev.jun.gyeot.core.WorkBook.author(engine); }
+    }
+
+    // ── hearing ──────────────────────────────────────────────────────────────────
+
+    /** One way of hearing: started once, closed once (the microphone released). */
+    private interface Hearing { void start() throws Exception; void close(); }
+
+    /**
+     * The microphone for the mode's own hearing, watched for Android giving it silence while another app records (준: "다른 앱
+     * 위에 있을때 인식이 안되는것 같아"; core/MicShare): a silenced capture is started again (Android gives the sound to the
+     * capture started last), the second time with the other source; when that does not bring it back the bubble says so once
+     * and keeps 마이크 막힘 until the sound is back, and a change in who records (AudioManager's callback) or a while later tries
+     * again. A capture that cannot be started at all is tried again the same way (no frames come to ask). Each try and its cause
+     * go to the phone log. Frames with sound go on to the hearing; when the sound stops coming the hearing ends an utterance it
+     * had open (hushed: its gate never sees the quiet that closes it); the level goes to the bubble's bars.
+     */
+    private final class Mic {
+        private final java.util.function.Consumer<byte[]> frames;
+        private final Runnable hushed;
+        private final MicShare share = new MicShare();
+        private volatile Ear ear;
+        /**
+         * The source this capture opens: the one that gave sound on this phone before (MIC, saved once the other gave only
+         * zeros), else VOICE_RECOGNITION: the source an accessibility service's capture keeps while another app records, and
+         * the one 준's Fold hears with (VOICE_COMMUNICATION gave zeros there on every start, 2 to 5 s lost).
+         */
+        private volatile int source = store.settings.getInt(MIC, RECOGNITION) == COMMUNICATION ? COMMUNICATION : RECOGNITION;
+        private volatile boolean closed, flag, silent;
+        /** This capture has given sound since it opened; a source that gave none (plain zeros, no flag) before the other was tried. */
+        private volatile boolean sounded;
+        private volatile int dead = -1;
+        private boolean firstSaid;
+        private long checkAt, openedAt;
+        private android.media.AudioManager.AudioRecordingCallback watch;
+        /** No capture now (it could not be started): started again later or when who records changes. */
+        private final Runnable retry = () -> { if (!closed && ear == null) again(); };
+        Mic(java.util.function.Consumer<byte[]> frames, Runnable hushed) { this.frames = frames; this.hushed = hushed; }
+        void start() throws Exception {
+            open(source);
+            try {
+                android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+                watch = new android.media.AudioManager.AudioRecordingCallback() {
+                    @Override public void onRecordingConfigChanged(List<android.media.AudioRecordingConfiguration> configs) {
+                        synchronized (Mic.this) { share.recordingsChanged(); }
+                        if (!closed && ear == null) { main.removeCallbacks(retry); main.post(retry); }
+                    }
+                };
+                if (audio != null) audio.registerAudioRecordingCallback(watch, main);
+            } catch (RuntimeException unwatched) { watch = null; }
+        }
+        private void open(int src) throws Exception {
+            Ear e = ears.apply(src);
+            e.start(new Microphone.Sink() {
+                @Override public void audio(byte[] pcm) { if (ear == e) frame(pcm); }
+                @Override public void error(String message) { if (ear == e && !closed) { show("마이크 입력이 끊겼어요", ""); main.post(() -> end(null)); } }
+            });
+            ear = e; checkAt = 0; openedAt = clock.getAsLong(); sounded = false;
+        }
+        private void frame(byte[] pcm) {
+            if (closed) return;
+            long now = clock.getAsLong();
+            Ear e = ear;
+            if (now >= checkAt) { checkAt = now + 500; flag = e != null && e.silenced(); }
+            boolean zero = MicShare.zeros(pcm), quiet = flag || zero;
+            // Flagged with 폰 조작 connected and already the source Android keeps for it: no restart helps.
+            boolean useless = flag && PhoneService.connected() && source == RECOGNITION;
+            MicShare.Act act;
+            synchronized (this) { act = share.frame(now, flag, zero, useless); }
+            switch (act) {
+                case REACQUIRE -> main.post(this::again);
+                case TELL -> { store.phoneLog(MicShare.log("다시 잡아도 막힘", flag, zero, othersRecording(), PhoneService.connected(), name(source)));
+                    blocked(true); show(MicShare.line(PhoneService.connected(), useless), "", VoiceControlBubble.SHOWN_MS * 3, true); }
+                case BACK -> back();
+                default -> { if (!quiet && micBlocked) back(); }
+            }
+            if (quiet) {
+                if (!silent) { silent = true; level(-100); hushed.run(); }
+                return;
+            }
+            silent = false;
+            if (!sounded) { sounded = true; firstSound(now); }
+            level(SpeechGate.level(pcm));
+            frames.accept(pcm);
+        }
+        /**
+         * The first sound of a capture: how long it took, once a mode run, in the phone log (whether a source is dead here or
+         * only slow shows there); and a source that hears after the other gave only plain zeros is the one opened first from
+         * now on (never after Android's own silencing, which is of the moment).
+         */
+        private void firstSound(long now) {
+            if (!firstSaid) { firstSaid = true; store.phoneLog("● 음성조작 마이크 · " + name(source) + " · 첫 소리 " + Math.max(0, now - openedAt) + "ms"); }
+            int was = dead; dead = -1;
+            if (was >= 0 && was != source) {
+                store.settings.edit().putInt(MIC, source).apply();
+                store.phoneLog("● 음성조작 마이크 · 이 폰은 " + name(source) + "로 들어요 (" + name(was) + "는 소리가 0만 옴) · 다음부터 바로 이 마이크로");
+            }
+        }
+        /** The sound is back after it was said that it could not hear. */
+        private void back() {
+            store.phoneLog(MicShare.log("다시 들림", false, false, othersRecording(), PhoneService.connected(), name(source)));
+            blocked(false); show("다시 들려요", "");
+        }
+        /** Started again with the source the cause calls for (core/MicShare.next); on the main thread. */
+        private void again() {
+            if (closed) return;
+            main.removeCallbacks(retry);
+            MicShare.Next which; synchronized (this) { which = share.next(flag, PhoneService.connected(), source == RECOGNITION); }
+            int from = source;
+            int next = switch (which) { case OTHER -> from == RECOGNITION ? COMMUNICATION : RECOGNITION; case RECOGNITION -> RECOGNITION; default -> from; };
+            // Plain zeros (no flag) from a source that never gave sound: remembered as dead here if the other then hears.
+            if (!flag && !sounded && next != from) dead = from; else if (flag) dead = -1;
+            store.phoneLog(MicShare.log("다시 잡음", flag, !flag, othersRecording(), PhoneService.connected(), name(from) + " → " + name(next)));
+            Ear old = ear; ear = null; if (old != null) old.close();
+            try { open(next); source = next; }
+            catch (Exception refused) {
+                store.phoneLog("  · 음성조작 마이크를 다시 잡지 못함 · " + refused.getMessage());
+                try { open(from); }
+                catch (Exception none) {
+                    // No capture at all: said once, kept 마이크 막힘, and tried again later or when who records changes.
+                    if (!micBlocked) { blocked(true); show(VoiceControl.MIC_BUSY, "", VoiceControlBubble.SHOWN_MS, true); }
+                    main.postDelayed(retry, MicShare.RETRY_MS);
+                }
+            }
+        }
+        private String name(int src) { return src == RECOGNITION ? "음성 인식 마이크" : "통화 마이크"; }
+        /** The source now (tests read it). */
+        int source() { return source; }
+        int restarts() { synchronized (this) { return share.restarts(); } }
+        /** Whether a capture runs now (tests read it). */
+        boolean capturing() { return ear != null; }
+        void close() {
+            closed = true; main.removeCallbacks(retry);
+            Ear e = ear; ear = null; if (e != null) e.close();
+            try { android.media.AudioManager audio = getSystemService(android.media.AudioManager.class); if (audio != null && watch != null) audio.unregisterAudioRecordingCallback(watch); } catch (RuntimeException ignored) {}
+        }
+    }
+    /** The setting that keeps the microphone source that hears on this phone (written only when the other gave plain zeros). */
+    static final String MIC = "voiceControlMic";
+    private static final int RECOGNITION = android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, COMMUNICATION = android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION;
+    /** Whether another app records now (its recording configurations; this one's own are not counted while it is closed). */
+    private boolean othersRecording() {
+        try { android.media.AudioManager a = getSystemService(android.media.AudioManager.class); return a != null && a.getActiveRecordingConfigurations().size() > (hearing instanceof PhoneHearing ? 0 : 1); }
+        catch (RuntimeException unknown) { return false; }
+    }
+    /** Whether a capture Android silenced is listed now (the phone recognizer's, in another process: its only sign). */
+    private boolean silencedListed() {
+        try {
+            android.media.AudioManager a = getSystemService(android.media.AudioManager.class);
+            if (a != null) for (android.media.AudioRecordingConfiguration c : a.getActiveRecordingConfigurations()) if (c.isClientSilenced()) return true;
+        } catch (RuntimeException unknown) {}
+        return false;
+    }
+    /** The microphone of the hearing now (null for the phone recognizer). */
+    private Mic mic() { Hearing h = hearing; return h instanceof GeminiHearing g ? g.mic : h instanceof WhisperHearing w ? w.mic : null; }
+    /** The microphone's restarts this run (tests read it). */
+    int micRestarts() { Mic m = mic(); return m == null ? 0 : m.restarts(); }
+    /** Whether the mode's microphone captures now (tests read it). */
+    boolean capturing() { Mic m = mic(); return m != null && m.capturing(); }
+
+    /**
+     * Gemini 3.5 Transcribe Live: the microphone through the voice gate (core/SpeechGate: only voice goes, the key is paid), one
+     * Live transcription connection opened at the first voice and kept, its server-side activity detection ending each
+     * utterance; the stream pauses (audioStreamEnd) in silence. As the gate closes the words are taken as whole when Gemini says
+     * the turn is complete, or a moment after the last word that came after the close (VoiceSteps.atClose, flushAfter; before,
+     * 900 ms after the gate closed and 700 ms after each late word, whatever Gemini said): never just after the close, when only
+     * the first part of a sentence with a breath in it may be in.
+     */
+    private final class GeminiHearing implements Hearing {
+        private final String key;
+        private final Mic mic = new Mic(this::frame, this::hushed);
+        private final SpeechGate gate = new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52);
+        private final StringBuilder words = new StringBuilder();
+        /** The connection's tries and the audio held while it opens (core/VoiceControl.LiveLink). */
+        private final VoiceControl.LiveLink link = new VoiceControl.LiveLink();
+        private GeminiSession session;
+        private boolean ready, closed, withoutLanguage;
+        /** The open utterance's times, and the closed one's waiting for its words. */
+        private VoiceSteps.Timing timing, closing;
+        private final Runnable flush = this::flush;
+        GeminiHearing(String key) { this.key = key; }
+        @Override public void start() throws Exception { mic.start(); }
+        private synchronized void frame(byte[] pcm) {
+            if (closed) return;
+            SpeechGate.Step step = gate.push(pcm);
+            if (step.opened()) {
+                main.removeCallbacks(flush); hearing(); warm();
+                // Voice again before the last one's words were taken: one utterance with them (its times from its start).
+                if (closing != null) { timing = closing; timing.closed = -1; closing = null; } else timing = began();
+                // A new utterance with no connection: nothing of before is held, and a socket only when the tries allow one.
+                if (session == null) { link.forget(); if (link.mayConnect(SystemClock.uptimeMillis())) connect(); }
+            }
+            for (byte[] f : step.send()) {
+                if (ready && session != null) session.send(GeminiProtocol.audio(f));
+                else if (session != null) link.hold(f);
+            }
+            if (step.closed()) closeUtterance();
+        }
+        /** The sound stopped coming (another app took the microphone): an open utterance ends here. */
+        private synchronized void hushed() { if (!closed && gate.close()) closeUtterance(); }
+        private void closeUtterance() {
+            closing = ended(timing); timing = null;
+            if (ready && session != null) session.send(GeminiProtocol.audioStreamEnd());
+            stage(VoiceSteps.Stage.TRANSCRIBING, "");
+            main.removeCallbacks(flush); main.postDelayed(flush, VoiceSteps.atClose());
+        }
+        private void connect() {
+            GeminiProtocol.Options options = new GeminiProtocol.Options();
+            if (withoutLanguage) options.speechLanguage = "";
+            GeminiSession[] self = new GeminiSession[1];
+            self[0] = new GeminiSession(key, GeminiProtocol.DICTATION, options, new GeminiSession.Listener() {
+                @Override public void ready() { sessionReady(self[0]); }
+                @Override public void transcript(String text, boolean interim) { said(self[0], text, interim); }
+                @Override public void utteranceComplete() { complete(self[0]); }
+                @Override public void goAway() { dropped(self[0], null); }
+                @Override public void failed(String reason, boolean retryable) { dropped(self[0], reason, retryable); }
+            });
+            session = self[0]; ready = false;
+            session.connect();
+        }
+        private synchronized void sessionReady(GeminiSession s) {
+            if (closed || s != session) return;
+            ready = true; link.opened();
+            for (byte[] f : link.take()) s.send(GeminiProtocol.audio(f));
+            if (!gate.open()) s.send(GeminiProtocol.audioStreamEnd());
+        }
+        private synchronized void said(GeminiSession s, String text, boolean interim) {
+            if (closed || s != session || text == null || text.isBlank()) return;
+            String clean = GeminiProtocol.cleanCaption(text);
+            if (interim) { if (gate.open()) hearing(); return; }
+            if (words.length() > 0) words.append(' ');
+            words.append(clean);
+            if (gate.open()) hearing();
+            else { main.removeCallbacks(flush); main.postDelayed(flush, VoiceSteps.flushAfter(false, true)); }
+        }
+        /** Gemini says the turn is complete: its words are whole now (with the gate closed). */
+        private synchronized void complete(GeminiSession s) {
+            // Only with words already in (a turn complete that came before its last words waits for them, as before).
+            if (closed || s != session || gate.open() || words.length() == 0) return;
+            main.removeCallbacks(flush); main.post(flush);
+        }
+        /**
+         * A connection that ended (its time is up, or the network): what was held for it is dropped (never sent later), a
+         * failure backs off, the next voice opens a new one when the tries allow; after they run out (or the key or its quota
+         * refused) another recognizer hears, said once.
+         */
+        private synchronized void dropped(GeminiSession s, String reason) { dropped(s, reason, true); }
+        private synchronized void dropped(GeminiSession s, String reason, boolean retryable) {
+            if (s != session) return;
+            boolean established = s.established;
+            session = null; ready = false; s.close();
+            if (reason != null && !established && !withoutLanguage && GeminiProtocol.languageRefused(reason)) {
+                // Asked again without the language at once, the utterance's audio kept.
+                withoutLanguage = true;
+                if (!closed) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) connect(); } });
+                return;
+            }
+            if (reason != null) store.phoneLog("  · 음성조작 받아쓰기 연결 끊김 · " + GeminiProtocol.explain(reason));
+            if (link.ended(SystemClock.uptimeMillis(), reason != null, established, retryable)) { liveDown(reason == null ? "" : GeminiProtocol.explain(reason)); return; }
+            if (gate.open() && !closed && link.mayConnect(SystemClock.uptimeMillis())) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) { link.forget(); connect(); } } });
+        }
+        private void flush() {
+            String text; VoiceSteps.Timing t;
+            synchronized (this) { if (closed || gate.open()) return; text = words.toString().strip(); words.setLength(0); t = closing; closing = null; }
+            if (text.isEmpty()) rest(); else heard(text, t);
+        }
+        @Override public synchronized void close() {
+            closed = true; main.removeCallbacks(flush); mic.close(); link.forget();
+            if (session != null) session.close(); session = null;
+        }
+    }
+
+    /** Groq Whisper (free): each utterance the gate lets through, as a WAV file, written out when the gate closes. */
+    private final class WhisperHearing implements Hearing {
+        private final Mic mic = new Mic(this::frame, this::hushed);
+        private final SpeechGate gate = new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52);
+        private ByteArrayOutputStream utterance = new ByteArrayOutputStream();
+        private VoiceSteps.Timing timing;
+        private volatile boolean closed;
+        @Override public void start() throws Exception { mic.start(); }
+        private synchronized void frame(byte[] pcm) {
+            if (closed) return;
+            SpeechGate.Step step = gate.push(pcm);
+            if (step.opened()) { hearing(); timing = began(); warm(); }
+            for (byte[] f : step.send()) utterance.write(f, 0, f.length);
+            if (step.closed()) finish();
+        }
+        /** The sound stopped coming (another app took the microphone): an open utterance ends here. */
+        private synchronized void hushed() { if (!closed && gate.close()) finish(); }
+        private void finish() {
+            VoiceSteps.Timing t = ended(timing); timing = null;
+            byte[] audio = utterance.toByteArray(); utterance = new ByteArrayOutputStream();
+            if (audio.length < 16000 * 2 * 4 / 10) { rest(); return; }
+            stage(VoiceSteps.Stage.TRANSCRIBING, "");
+            work.execute(() -> transcribe(audio, t));
+        }
+        private void transcribe(byte[] pcm, VoiceSteps.Timing t) {
+            if (closed) return;
+            File wav = new File(getCacheDir(), "voice-control-" + System.nanoTime() + ".wav");
+            try {
+                try (FileOutputStream out = new FileOutputStream(wav)) { out.write(wavHeader(pcm.length)); out.write(pcm); }
+                String text = GroqWork.transcribe(wav, "audio/wav", cancel);
+                if (text == null) { show(VoiceControl.WHISPER_DOWN, ""); return; }
+                text = text.replaceAll("(?m)^\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\]\\s*", "").replace('\n', ' ').strip();
+                if (!closed) heard(text, t);
+            } catch (Exception failed) { if (!closed) show("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
+            finally { wav.delete(); }
+        }
+        @Override public synchronized void close() { closed = true; mic.close(); }
+    }
+
+    /**
+     * The phone's own recognizer: one listening after another while the mode is on (no Gemini key, no Groq). It runs in another
+     * app's process, so while the app in front records Android may give it only silence: three empty listenings in a row while
+     * a silenced capture is listed (core/MicShare.Recognizer) and the mode's own microphone hears instead through Groq Whisper
+     * (free; Android shares the microphone with the capture started last), said once; without Whisper the bubble says why and
+     * keeps 마이크 막힘 until words come again. Never the paid Gemini key by itself (준 chose this recognizer).
+     */
+    private final class PhoneHearing implements Hearing {
+        private SpeechInput.Ear ear;
+        private boolean closed, began, mutedSeen;
+        private final MicShare.Recognizer muted = new MicShare.Recognizer();
+        private VoiceSteps.Timing timing;
+        /** Looks for a silenced capture while it listens (the recognizer's is gone by the time it says it heard nothing). */
+        private final Runnable look = () -> { if (!closed && silencedListed()) mutedSeen = true; };
+        @Override public void start() { main.post(this::listen); }
+        private void listen() {
+            if (closed) return;
+            SpeechInput.Ear e = SpeechInput.DEVICE.open(VoiceControlService.this); ear = e; began = false; mutedSeen = false; timing = null;
+            e.start(new SpeechInput.Listener() {
+                @Override public void ready() { main.removeCallbacks(look); main.postDelayed(look, 700); main.postDelayed(look, 1_600); }
+                @Override public void partial(String words) { if (!began) { began = true; timing = began(); } hearing(); }
+                @Override public void ended() { timing = VoiceControlService.ended(timing); stage(VoiceSteps.Stage.TRANSCRIBING, ""); }
+                @Override public void heard(String words) {
+                    e.close(); muted.heard(); VoiceSteps.Timing t = timing; timing = null;
+                    if (micBlocked) { blocked(false); show("다시 들려요", ""); }
+                    VoiceControlService.this.heard(words, t); again(300);
+                }
+                @Override public void failed(String reason) { boolean seen = seen(); e.close(); timing = null; rest(); if (!cannotHear(seen)) again(1500); }
+                @Override public void silent(String reason) { boolean seen = seen(); e.close(); timing = null; rest(); if (!cannotHear(seen)) again(200); }
+            });
+        }
+        private boolean seen() { main.removeCallbacks(look); return mutedSeen || silencedListed(); }
+        /** Another empty listening: true when it switched to the mode's own microphone (Android silenced the recognizer). */
+        private boolean cannotHear(boolean silencedSeen) {
+            if (!muted.empty(silencedSeen)) return false;
+            String next = MicShare.fallback(usable(VoiceControl.STT_WHISPER)).isEmpty() ? "" : VoiceControl.STT_WHISPER;
+            store.phoneLog(MicShare.log("휴대폰 인식기가 빈 소리만 받음", true, false, othersRecording(), PhoneService.connected(), "휴대폰 인식기") + (next.isEmpty() ? "" : " → " + VoiceControl.sttShort(next)));
+            if (next.isEmpty()) {
+                if (!micBlocked) { blocked(true); show(MicShare.line(PhoneService.connected()), "", VoiceControlBubble.SHOWN_MS * 3, true); }
+                return false;
+            }
+            long mine = epoch;
+            main.post(() -> {
+                if (!running || epoch != mine || hearing != PhoneHearing.this) return;
+                close(); hearing = null;
+                show("다른 앱이 마이크를 써서 " + VoiceControl.sttShort(next) + "로 들어요", "");
+                hear(next, mine);
+            });
+            return true;
+        }
+        private void again(long ms) { main.postDelayed(() -> { if (!closed) listen(); }, ms); }
+        @Override public void close() { closed = true; main.post(() -> { main.removeCallbacks(look); if (ear != null) ear.close(); ear = null; }); }
+    }
+
+    /** A 16 kHz mono 16-bit WAV header for pcm bytes. */
+    static byte[] wavHeader(int bytes) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.put("RIFF".getBytes()).putInt(36 + bytes).put("WAVE".getBytes()).put("fmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1)
+            .putInt(16000).putInt(32000).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(bytes);
+        return b.array();
+    }
+}

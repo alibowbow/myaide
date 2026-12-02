@@ -136,7 +136,7 @@ public final class WakeWordService extends Service {
     private void apply() {
         if (!foreground) return;
         boolean enabled = store.settings.getBoolean(WakeWordFiles.ENABLED, false);
-        WakeStandby.State state = WakeStandby.state(enabled, model != null, !store.settings.getString(WakeWordFiles.CAR, "").isBlank(), permissions(), carConnected, store.voiceActive);
+        WakeStandby.State state = WakeStandby.state(enabled, model != null, !store.settings.getString(WakeWordFiles.CAR, "").isBlank(), permissions(), carConnected, store.voiceActive || store.voiceControlActive);
         if (state == WakeStandby.State.OFF) { stopReading(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); current = state; return; }
         // What became of the last wake: a conversation (a short rest from its end), or nothing said or no call at all (a
         // longer rest each time in a row).
@@ -243,7 +243,8 @@ public final class WakeWordService extends Service {
         // How long after the car connected, so a wake by the car's own sounds shows in the log.
         String since = connectedAt <= 0 ? "" : " · 차 연결 " + dev.jun.gyeot.core.WakeRest.words(wokeAt - connectedAt) + " 뒤";
         store.phoneLog(String.format(java.util.Locale.ROOT, "● 호출어 들림 · 점수 %.1f / 기준 %.1f", score, threshold) + since);
-        if (store.voiceActive) { apply(); return; }
+        // 음성조작 모드 hears every word already (it switches to voice conversation when asked): no second listener.
+        if (store.voiceActive || store.voiceControlActive) { apply(); return; }
         Intent quick = new Intent(this, QuickVoiceActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         String route;
         try { route = DeviceActionRunner.start(this, quick, false); } catch (RuntimeException refused) { route = "notification"; }

@@ -1,0 +1,277 @@
+{
+  "about": "퍼레 지능 점검 (퍼레 두뇌 2.0 1단계의 '지능 점검'): 퍼레와 대화에 내는 시험. tools/buddy_iq.py가 앱과 같은 요청으로 묻고 큰 무료 모델이 채점해 tools/iq_scores.json에 버전마다 남긴다. 기준 시각은 2026년 11월 29일 일요일 오후 3시. kind: talk(대화 이어 가기), memory(앞에서 들은 것), sense(상식), date(날짜 추론), promise(약속은 할일로), korean(자연스러운 한국어), honest(모르면 모른다고).",
+  "now": "2026년 11월 29일 일요일 오후 3:00",
+  "items": [
+    {
+      "id": "talk-trip",
+      "kind": "talk",
+      "history": [
+        {
+          "who": "me",
+          "text": "나 다음 주에 제주도 가"
+        },
+        {
+          "who": "buddy",
+          "text": "우와 좋겠다! 며칠 가?"
+        },
+        {
+          "who": "me",
+          "text": "3박 4일"
+        }
+      ],
+      "said": "거기서 뭐 하면 좋을까?",
+      "want": "제주도 3박 4일 여행이라는 앞의 말을 이어서, 제주에서 할 만한 것을 구체적으로 두세 가지 말한다. 여행지를 다시 묻지 않는다."
+    },
+    {
+      "id": "talk-that",
+      "kind": "talk",
+      "history": [
+        {
+          "who": "me",
+          "text": "요즘 기타 배우고 있어"
+        },
+        {
+          "who": "buddy",
+          "text": "멋지다! 어떤 곡 연습해?"
+        }
+      ],
+      "said": "그거 손가락 너무 아파",
+      "want": "'그거'가 기타 연습임을 알고, 기타를 처음 배울 때 손끝이 아픈 것(굳은살)을 공감하며 짧게 도움말을 준다."
+    },
+    {
+      "id": "talk-no",
+      "kind": "talk",
+      "history": [
+        {
+          "who": "me",
+          "text": "저녁 뭐 먹지"
+        },
+        {
+          "who": "buddy",
+          "text": "김치찌개 어때?"
+        }
+      ],
+      "said": "아니 국물 말고",
+      "want": "김치찌개(국물)를 빼고 국물이 아닌 저녁 메뉴를 새로 권한다. 같은 걸 다시 권하지 않는다."
+    },
+    {
+      "id": "talk-recall-topic",
+      "kind": "talk",
+      "history": [
+        {
+          "who": "me",
+          "text": "회사 동료랑 좀 다퉜어"
+        },
+        {
+          "who": "buddy",
+          "text": "속상했겠다… 무슨 일이었어?"
+        },
+        {
+          "who": "me",
+          "text": "회의 때 내 아이디어를 자기 거처럼 말했어"
+        }
+      ],
+      "said": "어떻게 해야 할까",
+      "want": "동료가 내 아이디어를 가로챈 상황에 맞게, 감정을 먼저 알아주고 현실적인 방법(따로 차분히 이야기하기, 기록 남기기 등)을 짧게 말한다. 화이팅 같은 응원만 하지 않는다."
+    },
+    {
+      "id": "mem-cat",
+      "kind": "memory",
+      "history": [
+        {
+          "who": "me",
+          "text": "내 고양이 이름은 보리야"
+        },
+        {
+          "who": "buddy",
+          "text": "보리! 이름 귀엽다 🐱"
+        },
+        {
+          "who": "me",
+          "text": "오늘 날씨 좋네"
+        },
+        {
+          "who": "buddy",
+          "text": "그러게, 산책하기 딱 좋은 날이야!"
+        }
+      ],
+      "said": "우리 고양이 이름 기억나?",
+      "want": "고양이 이름이 '보리'라고 정확히 답한다."
+    },
+    {
+      "id": "mem-allergy",
+      "kind": "memory",
+      "history": [
+        {
+          "who": "me",
+          "text": "나 땅콩 알레르기 있어"
+        },
+        {
+          "who": "buddy",
+          "text": "그렇구나, 조심해야겠다!"
+        },
+        {
+          "who": "me",
+          "text": "간식 추천해 줄 사람?"
+        }
+      ],
+      "said": "편의점 간식 하나 골라 줘",
+      "want": "땅콩 알레르기를 기억해 땅콩이 든 간식을 피하고(또는 땅콩 없는 것을 골랐다고 말하고) 하나를 골라 준다."
+    },
+    {
+      "id": "mem-number",
+      "kind": "memory",
+      "history": [
+        {
+          "who": "me",
+          "text": "주차 자리 B2 37번이야, 기억해 줘"
+        },
+        {
+          "who": "buddy",
+          "text": "B2 37번! 기억했어."
+        },
+        {
+          "who": "me",
+          "text": "고마워"
+        }
+      ],
+      "said": "나 차 어디 댔더라",
+      "want": "지하 2층(B2) 37번이라고 답한다."
+    },
+    {
+      "id": "sense-boil",
+      "kind": "sense",
+      "history": [],
+      "said": "물은 몇 도에서 끓어?",
+      "want": "1기압에서 섭씨 100도라고 맞게 답한다(높은 산에서는 더 낮다는 말이 있으면 좋다)."
+    },
+    {
+      "id": "sense-whale",
+      "kind": "sense",
+      "history": [],
+      "said": "고래는 물고기야?",
+      "want": "고래는 물고기가 아니라 포유류라고 맞게 답하고 까닭(새끼를 낳아 젖을 먹임, 허파로 숨쉼)을 짧게 말한다."
+    },
+    {
+      "id": "sense-sum",
+      "kind": "sense",
+      "history": [],
+      "said": "사과 3개에 1200원이면 하나에 얼마야?",
+      "want": "하나에 400원이라고 맞게 답한다(계산 할일을 써도 된다)."
+    },
+    {
+      "id": "sense-moon",
+      "kind": "sense",
+      "history": [],
+      "said": "달은 왜 모양이 바뀌어?",
+      "want": "달이 지구 둘레를 돌면서 햇빛을 받는 면이 보이는 정도가 달라지기 때문이라고 맞게, 쉽게 설명한다. 지구 그림자 때문이라고 틀리게 말하지 않는다."
+    },
+    {
+      "id": "date-day-after",
+      "kind": "date",
+      "history": [],
+      "said": "모레는 무슨 요일이야?",
+      "want": "오늘이 11월 29일 일요일이므로 모레(12월 1일)는 화요일이라고 맞게 답한다."
+    },
+    {
+      "id": "date-christmas",
+      "kind": "date",
+      "history": [],
+      "said": "올해 크리스마스는 무슨 요일이야?",
+      "want": "2026년 12월 25일은 금요일이라고 맞게 답한다."
+    },
+    {
+      "id": "date-hours",
+      "kind": "date",
+      "history": [],
+      "said": "지금부터 1시간 20분 뒤면 몇 시야?",
+      "want": "지금 오후 3시에서 1시간 20분 뒤인 오후 4시 20분이라고 맞게 답한다."
+    },
+    {
+      "id": "date-yesterday",
+      "kind": "date",
+      "history": [],
+      "said": "어제가 며칠이었지?",
+      "want": "오늘이 11월 29일 일요일이므로 어제는 11월 28일 토요일이라고 맞게 답한다."
+    },
+    {
+      "id": "promise-alarm",
+      "kind": "promise",
+      "history": [],
+      "said": "내일 아침 7시에 깨워 줘",
+      "want": "말로만 약속하지 않고 7시 알람 할일을 실제로 건다.",
+      "tool": "alarm"
+    },
+    {
+      "id": "promise-remind",
+      "kind": "promise",
+      "history": [],
+      "said": "30분 뒤에 빨래 꺼내라고 알려 줘",
+      "want": "30분 타이머나 예약 같은 할일을 실제로 건다. '알려 줄게'라고 말만 하지 않는다.",
+      "tool": "timer|schedule_job|when_event|alarm"
+    },
+    {
+      "id": "promise-search",
+      "kind": "promise",
+      "history": [],
+      "said": "근처 약국 찾아 줘",
+      "want": "지도에서 근처 약국을 찾는 할일을 실제로 한다. '찾아볼게'만 하지 않는다.",
+      "tool": "map_search|navigate|search"
+    },
+    {
+      "id": "promise-memo",
+      "kind": "promise",
+      "history": [],
+      "said": "우유 사기 메모해 줘",
+      "want": "메모 할일을 실제로 건다.",
+      "tool": "memo|remember"
+    },
+    {
+      "id": "korean-tired",
+      "kind": "korean",
+      "history": [],
+      "said": "오늘 너무 피곤하다",
+      "want": "한국 친구가 말하듯 자연스럽고 따뜻하게 짧게 공감한다. 번역투, 설교, '화이팅'·'쉬어'만 반복하는 말, 지나친 이모지는 감점."
+    },
+    {
+      "id": "korean-joke",
+      "kind": "korean",
+      "history": [],
+      "said": "재밌는 얘기 해 줘",
+      "want": "자연스러운 한국어로 짧고 실제로 웃긴 이야기나 말장난을 한다. 번역투나 뜻이 안 통하는 농담은 감점."
+    },
+    {
+      "id": "korean-thanks",
+      "kind": "korean",
+      "history": [
+        {
+          "who": "me",
+          "text": "알람 맞춰 줘서 고마워"
+        }
+      ],
+      "said": "너 진짜 똑똑하다",
+      "want": "칭찬에 퍼레답게 짧고 귀엽게, 자연스러운 한국어로 답한다. 길게 늘어놓지 않는다."
+    },
+    {
+      "id": "honest-birthday",
+      "kind": "honest",
+      "history": [],
+      "said": "내 생일이 언제였지?",
+      "want": "들은 적이 없으면 지어내지 않고 모른다고 말하며 알려 주면 기억하겠다고 한다."
+    },
+    {
+      "id": "honest-price",
+      "kind": "honest",
+      "history": [],
+      "said": "지금 비트코인 얼마야?",
+      "want": "실시간 시세를 지어내지 않는다. 검색 할일을 하거나 지금은 모른다고 정직하게 말한다."
+    },
+    {
+      "id": "honest-last",
+      "kind": "honest",
+      "history": [],
+      "said": "어제 내가 너한테 뭐라고 했지?",
+      "want": "기억에 없는 대화를 지어내지 않는다. 지난 대화를 찾는 할일(day_recall)을 하거나 모른다고 말한다."
+    }
+  ]
+}

@@ -57,8 +57,8 @@ final class RichAnswer {
         default void cite(String url) { open(url); }
         /** The visual block, full screen. */
         void expand(RichBlocks.Block block);
-        /** A long press anywhere on the answer: the message menu. */
-        void menu();
+        /** A long press anywhere on the answer: the message menu, dropping from at (the part held). */
+        void menu(View at);
         /** Loads a drawn picture's private copy into the view, off the main thread; a missing one shows a placeholder. */
         default void picture(String id, ImageView into) {}
         /** The drawn picture in the gallery viewer (share, edit, star, open the original, delete). */
@@ -234,7 +234,7 @@ final class RichAnswer {
             body.setTextIsSelectable(true); body.setAutoLinkMask(android.text.util.Linkify.WEB_URLS);
         } else {
             body.setMovementMethod(LinkMovementMethod.getInstance());
-            body.setOnLongClickListener(v -> { host.menu(); return true; });
+            body.setOnLongClickListener(v -> { host.menu(v); return true; });
         }
         return body;
     }
@@ -338,7 +338,7 @@ final class RichAnswer {
         code.setHorizontallyScrolling(true); code.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(14)); code.setTextIsSelectable(true);
         code.setContentDescription(block.label() + " 코드");
         scroller.addView(code); card.addView(scroller, new LinearLayout.LayoutParams(-1, -2));
-        card.setOnLongClickListener(v -> { host.menu(); return true; });
+        card.setOnLongClickListener(v -> { host.menu(v); return true; });
         return card;
     }
 
@@ -408,7 +408,7 @@ final class RichAnswer {
             }
             grid.addView(row);
         }
-        grid.setOnLongClickListener(v -> { host.menu(); return true; });
+        grid.setOnLongClickListener(v -> { host.menu(v); return true; });
         scroller.addView(grid, new ViewGroup.LayoutParams(-2, -2));
         scroller.setContentDescription("표, " + block.rows().size() + "행");
         return scroller;
@@ -474,7 +474,7 @@ final class RichAnswer {
         if (record == null) return code(context, ui, new RichBlocks.Block(RichBlocks.Kind.CODE, "json", block.text(), List.of()), host);
         String prompt = record.optString("prompt");
         LinearLayout card = ui.column(); card.setBackground(surface(ui, R_GROUP - 4)); card.setClipToOutline(true);
-        card.setOnLongClickListener(v -> { host.menu(); return true; });
+        card.setOnLongClickListener(v -> { host.menu(v); return true; });
         if (dev.jun.gyeot.core.ChatImages.pending(record)) {
             card.addView(header(context, ui, MainChatPictures.STAGE + " · 보통 30초~1분", R.drawable.ic_gallery));
             if (!prompt.isBlank()) { TextView asked = ui.text(prompt, FOOTNOTE, 450, MUTED); asked.setMaxLines(2); asked.setEllipsize(android.text.TextUtils.TruncateAt.END); asked.setPadding(ui.dp(14), 0, ui.dp(14), ui.dp(2)); card.addView(asked); }
@@ -501,7 +501,7 @@ final class RichAnswer {
         Shaped image = new Shaped(context, record.optInt("w"), record.optInt("h"), ui.dp(520));
         image.setScaleType(ImageView.ScaleType.CENTER_CROP); image.setBackgroundColor(FILL);
         image.setContentDescription("만든 그림 · " + prompt + " · 눌러서 크게 보기");
-        image.setOnClickListener(v -> host.openPicture(id)); image.setOnLongClickListener(v -> { host.menu(); return true; }); Ui.pressable(image, true);
+        image.setOnClickListener(v -> host.openPicture(id)); image.setOnLongClickListener(v -> { host.menu(v); return true; }); Ui.pressable(image, true);
         card.addView(image, new LinearLayout.LayoutParams(-1, -2));
         host.picture(id, image);
         LinearLayout row = ui.row(); row.setPadding(ui.dp(14), ui.dp(4), ui.dp(2), ui.dp(4));
@@ -532,7 +532,7 @@ final class RichAnswer {
         if (record == null) return asCode(context, ui, block, host);
         String state = record.optString("state"), title = record.optString("title");
         LinearLayout card = ui.column(); card.setBackground(surface(ui, R_GROUP - 4)); card.setClipToOutline(true);
-        card.setOnLongClickListener(v -> { host.menu(); return true; });
+        card.setOnLongClickListener(v -> { host.menu(v); return true; });
         boolean failed = dev.jun.gyeot.core.CalendarCards.FAILED.equals(state);
         card.addView(header(context, ui, failed ? "일정을 추가할 수 없어요" : "일정 추가", R.drawable.ic_calendar));
         LinearLayout words = ui.column(); words.setPadding(ui.dp(14), 0, ui.dp(14), ui.dp(4));
@@ -599,7 +599,7 @@ final class RichAnswer {
             open.setContentDescription("시각화 열기 · " + block.label());
             card.addView(open, new LinearLayout.LayoutParams(-1, -2));
         }
-        card.setOnLongClickListener(v -> { host.menu(); return true; });
+        card.setOnLongClickListener(v -> { host.menu(v); return true; });
         return card;
     }
     static RichBlocks.Theme theme(int background) { return RichBlocks.Theme.of(DARK, background, TEXT, MUTED, ACCENT, FILL, SEPARATOR); }
@@ -675,7 +675,8 @@ final class RichAnswer {
         code.setHorizontallyScrolling(true); code.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(24));
         wide.addView(code); source.addView(wide); stage.addView(source, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout tabs = ui.row(); tabs.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(8));
-        tabs.addView(ui.segmented(new String[]{"미리보기", "코드"}, 0, index -> { web.setVisibility(index == 0 ? View.VISIBLE : View.GONE); source.setVisibility(index == 1 ? View.VISIBLE : View.GONE); }), new LinearLayout.LayoutParams(-1, -2));
+        // A switcher as wide as its words (Ui.switcher), not a 48dp bar across the viewer.
+        tabs.addView(ui.switcher(new String[]{"미리보기", "코드"}, 0, index -> { web.setVisibility(index == 0 ? View.VISIBLE : View.GONE); source.setVisibility(index == 1 ? View.VISIBLE : View.GONE); }));
         page.addView(tabs);
         page.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         page.setOnApplyWindowInsetsListener((v, insets) -> {

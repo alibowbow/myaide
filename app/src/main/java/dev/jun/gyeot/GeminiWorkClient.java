@@ -73,6 +73,16 @@ final class GeminiWorkClient {
         Turn turn = run(key, model, (web, run) -> instructions.apply(web), contents, null, search, false, null, effort, text -> {}, stage -> {}, onActivity, cancel, false, arr(), WorkSteering.NONE);
         return new OpenAiClient.Result(turn.text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.usage(), Limits.NONE);
     }
+    /**
+     * As complete, with files: the AI 브라우저's look picture (BrowserLook) as inline data before the text (GeminiWork.contents).
+     * A refusal of it fails the request (the browser asks again without it). Null or none sends the request above.
+     */
+    static OpenAiClient.Result complete(String key, String model, Function<Boolean, String> instructions, String input, boolean search, String effort,
+            Runnable onActivity, AtomicReference<Runnable> cancel, JSONArray files) throws Exception {
+        if (files == null || files.length() == 0) return complete(key, model, instructions, input, search, effort, onActivity, cancel);
+        Turn turn = run(key, model, (web, run) -> instructions.apply(web), GeminiWork.contents(dev.jun.gyeot.core.MainAttachments.turn(input, files)), null, search, false, null, effort, text -> {}, stage -> {}, onActivity, cancel, false, arr(), WorkSteering.NONE);
+        return new OpenAiClient.Result(turn.text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.usage(), Limits.NONE);
+    }
     /** The models this key can use for 작업창 (GeminiWork.models). */
     static JSONArray models(String key) throws Exception { return GeminiWork.models(list(key)); }
     /** The key's whole model list as Google sends it (the text models and the Live models are both read from it). */

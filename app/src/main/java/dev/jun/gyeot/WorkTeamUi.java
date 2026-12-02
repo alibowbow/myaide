@@ -48,10 +48,11 @@ final class WorkTeamUi {
         fill[0] = () -> {
             sheet.body.removeAllViews();
             TextView lead = ui.text("팀장 · " + (scoped.engine().isEmpty() ? "작업창에서 선택" : WorkBook.author(scoped.engine())), 15, 650, ACCENT);
-            lead.setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(16)); sheet.body.addView(lead);
-            sheet.body.addView(ui.segmented(new String[]{"자동 구성", "직접 구성"}, automatic[0] ? 0 : 1, index -> {
+            // 자동·직접 at the end of the lead's own line (Ui.switcher), not a 48dp bar across the sheet.
+            LinearLayout leadLine = ui.row(); leadLine.setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(4)); leadLine.addView(lead, new LinearLayout.LayoutParams(0, -2, 1));
+            leadLine.addView(ui.switcher(new String[]{"자동 구성", "직접 구성"}, automatic[0] ? 0 : 1, index -> {
                 automatic[0] = index == 0; if (automatic[0]) enabled[0] = true; fill[0].run();
-            }));
+            })); sheet.body.addView(leadLine);
             TextView modeNote = ui.label(automatic[0] ? "팀장이 필요한 모델·역할·인원을 골라 일을 나눠요. 간단한 요청은 직접 처리해요."
                 : "모델 변경·생각 깊이·삭제를 직접 설정해요. 역할 이름은 선택 사항이에요.", 13, MUTED);
             modeNote.setPadding(0, ui.dp(12), 0, ui.dp(12)); sheet.body.addView(modeNote);
@@ -89,7 +90,7 @@ final class WorkTeamUi {
                 }
                 if (candidates.length() == 0) choices.addView(ui.footer("사용할 연결을 켜거나 설정에서 AI 계정을 연결해 주세요."));
                 sheet.body.addView(choices);
-                sheet.body.addView(ui.footer("연결별 현재 모델부터 최대 12개를 고르게 후보로 준비해요. 생각 깊이는 각 모델의 저장 설정을 따르며, 실제 팀원과 결과는 작업 진행 상황에 표시돼요. 직접 구성한 목록은 보관됩니다."));
+                sheet.body.addView(ui.footer("연결별 현재 모델부터 " + TeamPlan.AUTO_PROFILES + "개를 고르게 후보로 준비해요(직접 구성하면 더 넣을 수 있어요). 생각 깊이는 각 모델의 저장 설정을 따르며, 실제 팀원과 결과는 작업 진행 상황에 표시돼요. 직접 구성한 목록은 보관됩니다."));
             } else {
             sheet.body.addView(heading("사용할 모델 · 자동 전환 우선순위"));
             if (removed[0] != null && draft.length() < TeamPlan.MAX_PROFILES) sheet.body.addView(action("삭제 취소", () -> {
@@ -126,7 +127,7 @@ final class WorkTeamUi {
             }
             sheet.body.addView(roster);
             Button add = action("모델 추가", () -> {
-                if (draft.length() >= TeamPlan.MAX_PROFILES) { store.status("모델 프로필은 12개까지 만들 수 있어요."); return; }
+                if (draft.length() >= TeamPlan.MAX_PROFILES) { store.status("모델 프로필은 " + TeamPlan.MAX_PROFILES + "개까지 만들 수 있어요."); return; }
                 pick("", "", (engine, model) -> { draft.put(obj("id", "agent_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12), "name", labels.apply(engine, model), "customName", false, "engine", engine, "model", model, "effort", "", "enabled", true)); fill[0].run(); });
             }); sheet.body.addView(add);
             if (TeamPlan.enabled(draft).isEmpty()) sheet.body.addView(ui.footer("사용할 모델이 없으면 저장할 때 팀 작업과 자동 전환이 꺼져요."));

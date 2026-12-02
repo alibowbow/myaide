@@ -5,7 +5,6 @@ import dev.jun.gyeot.core.GoogleDrive;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -24,10 +23,18 @@ final class DriveWorkTools extends WorkTools {
     interface Phone {
         Payload open(String reference) throws Exception;
         JSONObject keep(String name, String mime, File file) throws Exception;
+        /** The copy this phone already holds of that Drive file at that version, still there with the same size; else null. */
+        default JSONObject already(String fileId, String version) { return null; }
+        /** Remembers the copy just kept of that Drive file at that version. */
+        default void remember(String fileId, String version, JSONObject kept) {}
     }
     private final GoogleDriveAccount drive; private final boolean changes; private final Phone phone; private final BooleanSupplier stopped;
-    private final AtomicInteger changed = new AtomicInteger();
-    DriveWorkTools(GoogleDriveAccount drive, boolean changes, Phone phone, BooleanSupplier stopped) { this.drive = drive; this.changes = changes; this.phone = phone; this.stopped = stopped; }
+    /** Characters of a document drive_read gives back: GoogleDrive.READ_LIMIT for Work models, more for the AI browser. */
+    private final int readLimit;
+    DriveWorkTools(GoogleDriveAccount drive, boolean changes, Phone phone, BooleanSupplier stopped) { this(drive, changes, phone, stopped, GoogleDrive.READ_LIMIT); }
+    DriveWorkTools(GoogleDriveAccount drive, boolean changes, Phone phone, BooleanSupplier stopped, int readLimit) {
+        this.drive = drive; this.changes = changes; this.phone = phone; this.stopped = stopped; this.readLimit = Math.max(1, readLimit);
+    }
 
     @Override JSONArray declarations() { return GoogleDrive.declarations(changes); }
     @Override String instructions() { return GoogleDrive.instructions(changes); }
@@ -37,19 +44,17 @@ final class DriveWorkTools extends WorkTools {
         try { args = arguments instanceof JSONObject given ? given : new JSONObject(String.valueOf(arguments)); }
         catch (Exception e) { return GitHubFunctions.failure("도구의 인수를 확인해 주세요."); }
         try {
-            if (GoogleDrive.CHANGES.contains(name)) {
-                if (!changes) return GitHubFunctions.failure("Drive 파일을 바꾸려면 사용자가 설정 → 커넥터 → Google Drive에서 ‘Drive 파일 수정·정리 허용’을 켜야 해요.");
-                if (changed.get() >= GoogleDrive.CHANGE_LIMIT) return GitHubFunctions.failure("한 번에 바꿀 수 있는 파일 수(" + GoogleDrive.CHANGE_LIMIT + "개)를 넘었어요. 나눠서 요청해 주세요.");
-            }
+            // However many files the request names: no count per run (it used to stop at 200).
+            if (GoogleDrive.CHANGES.contains(name) && !changes) return GitHubFunctions.failure("Drive 파일을 바꾸려면 사용자가 설정 → 커넥터 → Google Drive에서 ‘Drive 파일 수정·정리 허용’을 켜야 해요.");
             return switch (name) {
                 case GoogleDrive.SEARCH -> search(args);
                 case GoogleDrive.READ -> read(args);
                 case GoogleDrive.SAVE -> save(args);
                 case GoogleDrive.DOWNLOAD -> download(args);
                 case GoogleDrive.FOLDER -> folder(args);
-                case GoogleDrive.UPDATE -> counted(update(args));
-                case GoogleDrive.MOVE -> counted(move(args));
-                case GoogleDrive.TRASH -> counted(trash(args));
+                case GoogleDrive.UPDATE -> update(args);
+                case GoogleDrive.MOVE -> move(args);
+                case GoogleDrive.TRASH -> trash(args);
                 default -> GitHubFunctions.failure("허용하지 않은 도구예요.");
             };
         } catch (CancellationException stop) { throw stop; }
@@ -59,7 +64,6 @@ final class DriveWorkTools extends WorkTools {
         }
     }
     private void stop() { if (stopped.getAsBoolean()) throw new CancellationException("작업을 멈췄어요."); }
-    private JSONObject counted(JSONObject result) { if (result.optBoolean("ok")) changed.incrementAndGet(); return result; }
     private JSONObject meta(String id) throws Exception {
         JSONObject raw = new JSONObject(drive.get(GoogleDrive.metadataUrl(id), 64 * 1024));
         if (GoogleDrive.file(raw) == null) throw new IllegalStateException("Drive에서 그 파일을 찾지 못했어요.");
@@ -85,8 +89,9 @@ final class DriveWorkTools extends WorkTools {
         String url = GoogleDrive.readUrl(id, file.optString("type"));
         if (url.isEmpty()) return obj("ok", true, "file", file, "text", "", "note", "이 형식은 글로 읽을 수 없어요. 필요하면 drive_download로 휴대폰에 내려받아요.");
         stop();
-        String text = drive.get(url, GoogleDrive.READ_BYTES), clipped = GoogleDrive.clip(text);
-        return obj("ok", true, "file", file, "text", clipped, "truncated", clipped.length() < text.length() || text.getBytes(StandardCharsets.UTF_8).length >= GoogleDrive.READ_BYTES);
+        int bytes = GoogleDrive.readBytes(readLimit);
+        String text = drive.get(url, bytes), clipped = GoogleDrive.clip(text, readLimit);
+        return obj("ok", true, "file", file, "text", clipped, "truncated", clipped.length() < text.length() || text.getBytes(StandardCharsets.UTF_8).length >= bytes);
     }
     private JSONObject save(JSONObject args) throws Exception {
         JSONObject checked = GoogleDrive.save(args);
@@ -102,7 +107,7 @@ final class DriveWorkTools extends WorkTools {
     }
     private Payload open(String reference) throws Exception {
         Payload payload = phone.open(reference);
-        if (payload.file().length() > GoogleDrive.MEDIA_LIMIT) { discard(payload); throw new IllegalStateException("파일이 너무 커요 (" + (GoogleDrive.MEDIA_LIMIT >> 20) + "MB까지)."); }
+        if (payload.file().length() > GoogleDrive.MEDIA_LIMIT) { discard(payload); throw new IllegalStateException("Google Drive는 한 파일을 " + size(GoogleDrive.MEDIA_LIMIT) + "까지 받아요."); }
         if (payload.mime() == null || payload.mime().isBlank()) payload = new Payload("application/octet-stream", payload.file(), payload.temporary());
         try { stop(); } catch (CancellationException e) { discard(payload); throw e; }
         return payload;
@@ -115,16 +120,44 @@ final class DriveWorkTools extends WorkTools {
         String id = id(args, "file_id", "Drive 파일");
         JSONObject file = GoogleDrive.file(meta(id)), plan = GoogleDrive.download(file, args.optString("format"));
         long limit = plan.optLong("limit");
-        if (file.optLong("size") > limit) return GitHubFunctions.failure("파일이 너무 커서 내려받지 않았어요 (" + (limit >> 20) + "MB까지). 링크로 열어 주세요: " + file.optString("link"));
+        if (file.optLong("size") > limit) return GitHubFunctions.failure("파일이 너무 커서 내려받지 않았어요 (" + size(limit) + "까지). 링크로 열어 주세요: " + file.optString("link"));
+        // The same file at the same version, received before and still in 들퍼레: handed back as it is. Downloading it again
+        // only made another copy (x (1).mp4, x (2).mp4 …) and took a minute for a large video.
+        String version = String.join("|", file.optString("sha256"), file.optString("modified"), Long.toString(file.optLong("size")), args.optString("format"));
+        JSONObject before = phone.already(id, version);
+        if (before != null) {
+            dev.jun.gyeot.core.BrowserUploads.allow(before.optString("uri"), before.optString("name"), plan.optString("mime"), System.currentTimeMillis());
+            JSONObject out = dev.jun.gyeot.core.Jsons.copy(before);
+            dev.jun.gyeot.core.Jsons.put(out, "ok", true); dev.jun.gyeot.core.Jsons.put(out, "already_on_phone", true);
+            dev.jun.gyeot.core.Jsons.put(out, "note", "이미 받아 둔 같은 파일이라 다시 받지 않았어요 (들퍼레 폴더에 그대로 있어요). size와 sha256은 받을 때 잰 값이에요.");
+            return out;
+        }
         File target = File.createTempFile("drive-", ".download");
         try {
             drive.download(plan.optString("url"), target, limit);
             stop();
+            // The bytes' own SHA-256, taken before they are handed on: a document's "check the size and hash first" is answered.
+            String sha = sha256(target); long size = target.length();
+            stop();
             JSONObject kept = phone.keep(plan.optString("name"), plan.optString("mime"), target);
             // The browser's AI may hand this very file to a page's file chooser (attach), and no other.
             dev.jun.gyeot.core.BrowserUploads.allow(kept.optString("uri"), kept.optString("name", plan.optString("name")), plan.optString("mime"), System.currentTimeMillis());
-            return obj("ok", true, "name", kept.optString("name", plan.optString("name")), "uri", kept.optString("uri"), "size", target.length(), "from", file.optString("link"));
+            JSONObject out = obj("ok", true, "name", kept.optString("name", plan.optString("name")), "uri", kept.optString("uri"), "size", size, "sha256", sha, "from", file.optString("link"));
+            String stored = file.optString("sha256");
+            if (!stored.isEmpty()) { dev.jun.gyeot.core.Jsons.put(out, "drive_sha256", stored); dev.jun.gyeot.core.Jsons.put(out, "matches_drive", stored.equals(sha)); }
+            phone.remember(id, version, out);
+            return out;
         } finally { if (target.exists() && !target.delete()) target.deleteOnExit(); }
+    }
+    /** A byte limit in words: "4GB", "64MB". */
+    static String size(long bytes) { return bytes >= 1L << 30 ? (bytes >> 30) + "GB" : (bytes >> 20) + "MB"; }
+    /** SHA-256 of a file, lowercase hex (read in 1 MB pieces; a 120 MB video takes about a second). */
+    private String sha256(File f) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] buffer = new byte[1 << 20];
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) { for (int n; (n = in.read(buffer)) > 0;) { digest.update(buffer, 0, n); stop(); } }
+        StringBuilder hex = new StringBuilder(64); for (byte b : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b));
+        return hex.toString();
     }
     private JSONObject folder(JSONObject args) throws Exception {
         String parent = args.optString("folder_id").strip();

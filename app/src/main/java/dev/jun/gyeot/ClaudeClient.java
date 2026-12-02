@@ -47,6 +47,17 @@ final class ClaudeClient {
         Turn turn = run(account, model, (web, code) -> instructions.apply(web), ClaudeProtocol.ask(input), null, search, search, false, "", null, effort, ANSWER_TOKENS, false, text -> {}, stage -> {}, onActivity, cancel, false, new JSONArray(), WorkSteering.NONE);
         return new OpenAiClient.Result(turn.text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.usage(), turn.limits);
     }
+    /**
+     * As complete, with files: the AI 브라우저's look picture (BrowserLook), as an image block before the text
+     * (ClaudeProtocol.conversation). A refusal of it fails the request (the browser asks again without it). Null or none sends
+     * the request above.
+     */
+    static OpenAiClient.Result complete(ClaudeAccount account, String model, Function<Boolean, String> instructions, String input, boolean search, String effort,
+            Runnable onActivity, AtomicReference<Runnable> cancel, JSONArray files) throws Exception {
+        if (files == null || files.length() == 0) return complete(account, model, instructions, input, search, effort, onActivity, cancel);
+        Turn turn = run(account, model, (web, code) -> instructions.apply(web), ClaudeProtocol.conversation(dev.jun.gyeot.core.MainAttachments.turn(input, files)), null, search, search, false, "", null, effort, ANSWER_TOKENS, false, text -> {}, stage -> {}, onActivity, cancel, false, new JSONArray(), WorkSteering.NONE);
+        return new OpenAiClient.Result(turn.text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.usage(), turn.limits);
+    }
     /** Main chat explicitly selected one model: never send a server-side fallback_model. */
     static OpenAiClient.Result completeStrict(ClaudeAccount account, String model, Function<Boolean, String> instructions, String input, String effort,
             Runnable onActivity, AtomicReference<Runnable> cancel) throws Exception {
@@ -90,12 +101,19 @@ final class ClaudeClient {
      */
     static OpenAiClient.Result completeStrict(ClaudeAccount account, String model, String instructions, String input, boolean search, boolean fetch, Consumer<String> onThinking, boolean cacheSystem, String effort,
             WorkTools tools, Runnable onActivity, AtomicReference<Runnable> cancel, Consumer<String> onText, JSONArray files) throws Exception {
+        return completeStrict(account, model, instructions, input, search, fetch, false, onThinking, cacheSystem, effort, tools, onActivity, cancel, onText, files);
+    }
+    /** The same with Claude's code execution when code is asked (its files stay with Claude: the answer is its text). */
+    static OpenAiClient.Result completeStrict(ClaudeAccount account, String model, String instructions, String input, boolean search, boolean fetch, boolean code, Consumer<String> onThinking, boolean cacheSystem, String effort,
+            WorkTools tools, Runnable onActivity, AtomicReference<Runnable> cancel, Consumer<String> onText, JSONArray files) throws Exception {
         JSONArray asked = files != null && files.length() > 0 ? ClaudeProtocol.conversation(dev.jun.gyeot.core.MainAttachments.turn(input, files)) : ClaudeProtocol.ask(input);
         // With the connected services an answer may carry a long function argument (a file, a piece's new text): more room.
-        Turn turn = run(account, model, (web, code) -> instructions, asked, null, search, fetch, false, "", tools, effort, tools == null ? MAIN_TOKENS : ANSWER_TOKENS, false,
+        Turn turn = run(account, model, (web, coding) -> instructions, asked, null, search, fetch, code, "", tools, effort, tools == null && !code ? MAIN_TOKENS : ANSWER_TOKENS, false,
             onText, stage -> {}, onActivity, cancel, false, new JSONArray(), WorkSteering.NONE, false, onThinking, cacheSystem, true);
         String text = tools == null ? turn.text : WorkBook.split(turn.text, turn.cuts)[0];
-        return new OpenAiClient.Result(text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.fetchDropped, turn.usage(), turn.limits);
+        // What the answer went without or how it ended (a level, thinking, files, code refused; cut at its length), for the line under it.
+        List<String> said = new ArrayList<>(); for (String note : turn.notes) if (!note.contains("웹 검색")) said.add(note);
+        return new OpenAiClient.Result(text, turn.sources, turn.searchDropped ? turn.note : null, "", turn.fetchDropped, turn.usage(), turn.limits).noted(String.join(" ", said));
     }
     /**
      * One turn of a 작업창 thread, streamed, with the files its code left for the user: turns as WorkBook.input gives them
@@ -124,6 +142,8 @@ final class ClaudeClient {
 
     private static final class Turn {
         String text = "", container = "", note = "", receipt = ""; JSONArray sources = new JSONArray(), files = new JSONArray(); boolean searchDropped, fetchDropped;
+        /** The notes note joins, one by one (the main chat shows those that are not about web search, which its foot says itself). */
+        List<String> notes = List.of();
         List<Integer> cuts = List.of(); boolean inspectMerge;
         /** Every finished response's usage summed (the rounds of a continued turn too), and the latest limit headers. */
         Usage used; Limits limits = Limits.NONE;
@@ -212,6 +232,13 @@ final class ClaudeClient {
                     if (part.equals("fallback") && fallback) { fallback = false; continue; }
                     if (contextEdits != null && response.status == 400 && message.toLowerCase(java.util.Locale.ROOT).matches("(?s).*context[_ -]management.*")) { contextEdits = null; continue; }
                     if (part.equals("container") && WorkBook.safeId(box)) { box = ""; continue; }
+                    // The effort level or adaptive thinking refused before any work: once more at the model's own default, said
+                    // in the note, rather than no answer for an optional setting.
+                    if (part.equals("effort") && effort != null && !effort.isBlank()) { effort = ""; notes.add(dev.jun.gyeot.core.Reasoning.DEFAULT); continue; }
+                    if (part.equals("thinking") && info.optBoolean("adaptive")) {
+                        info = dev.jun.gyeot.core.Jsons.copy(info); dev.jun.gyeot.core.Jsons.put(info, "adaptive", false); summary = false;
+                        notes.add("이 모델이 생각 설정을 받지 않아 모델 기본값으로 답했어요."); continue;
+                    }
                     if (part.equals("file") && withoutFiles != null) {
                         messages = withoutFiles; sending = withoutFiles; withoutFiles = null;
                         notes.add("이 모델에서는 첨부 파일이 거부돼 파일 없이 답했어요" + (message.isBlank() ? "." : " (" + message + ")."));
@@ -225,7 +252,7 @@ final class ClaudeClient {
                             // server tools takes, then the refusal stands. Refused before any work, so nothing paid repeats.
                             // Page reading named alone goes and search stays; search named takes page reading with it; a
                             // refusal that names neither, or both, takes both. Each one named or taken this way is reported.
-                            if (narrowed) throw new IllegalStateException(ClaudeProtocol.explain(response.status, ClaudeProtocol.errorType(json), message));
+                            if (narrowed) throw new dev.jun.gyeot.core.ProviderError(response.status, ClaudeProtocol.explain(response.status, ClaudeProtocol.errorType(json), message));
                             narrowed = true;
                             String lower = message.toLowerCase(java.util.Locale.ROOT);
                             boolean namesSearch = useSearch && lower.matches("(?s).*web[_ ]search.*"), namesFetch = useFetch && lower.matches("(?s).*web[_ ]fetch.*");
@@ -238,7 +265,7 @@ final class ClaudeClient {
                         if (useFetch && !message.toLowerCase(java.util.Locale.ROOT).contains("web_search")) { useFetch = false; level = 0; continue; }
                         if (useSearch) { useSearch = false; useFetch = false; level = 0; turn.searchDropped = true; notes.add("이 모델에서는 웹 검색이 거부돼 검색 없이 답했어요" + reason); continue; }
                     }
-                    throw new IllegalStateException(ClaudeProtocol.explain(response.status, ClaudeProtocol.errorType(json), message));
+                    throw new dev.jun.gyeot.core.ProviderError(response.status, ClaudeProtocol.explain(response.status, ClaudeProtocol.errorType(json), message));
                 }
                 onActivity.run();
                 if (interrupt != null) ticket = interrupt.open(cancel == null ? null : cancel.get());
@@ -297,7 +324,7 @@ final class ClaudeClient {
                     if (!turn.receipt.isBlank()) break;
                 }
                 if (!turn.receipt.isBlank()) {
-                    turn.text = turn.receipt; turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes);
+                    turn.text = turn.receipt; turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes); turn.notes = List.copyOf(notes);
                     return turn;
                 }
                 if (results.length() > 0) {
@@ -332,7 +359,7 @@ final class ClaudeClient {
             if ("max_tokens".equals(stream.stopReason())) notes.add("답이 길어 중간에 끊겼어요. ‘이어서 써 줘’라고 보내면 계속해요.");
             if ("pause_turn".equals(stream.stopReason())) notes.add("작업이 길어 중간에 멈췄어요. ‘계속해 줘’라고 보내면 이어서 해요.");
             if ((inspectMerge ? roundText : stream.text()).isBlank() && stream.files().length() == 0) throw new IllegalStateException("Claude가 답을 보내지 않았어요.");
-            turn.text = inspectMerge ? roundText : stream.text().substring(answerFrom); turn.cuts = inspectMerge || answerFrom > 0 ? List.of() : stream.cuts(); turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes);
+            turn.text = inspectMerge ? roundText : stream.text().substring(answerFrom); turn.cuts = inspectMerge || answerFrom > 0 ? List.of() : stream.cuts(); turn.sources = stream.sources(); turn.files = stream.files(); turn.container = stream.container(); turn.note = String.join(" ", notes); turn.notes = List.copyOf(notes);
             return turn;
         }
     }

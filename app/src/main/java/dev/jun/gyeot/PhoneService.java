@@ -37,6 +37,7 @@ import dev.jun.gyeot.core.Brand;
 import dev.jun.gyeot.core.PhoneGate;
 import dev.jun.gyeot.core.AutomationGate;
 import dev.jun.gyeot.core.PhoneDecisionEvidence;
+import dev.jun.gyeot.core.PhoneEnter;
 import dev.jun.gyeot.core.PhoneSend;
 import dev.jun.gyeot.core.PhoneTools;
 import dev.jun.gyeot.core.ScreenMatch;
@@ -57,7 +58,8 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /**
  * Phone control through Android accessibility, armed only by the user. The screen is read only when the assistant asks;
- * events merely invalidate earlier readings and are never stored or sent anywhere.
+ * events merely invalidate earlier readings and are never stored or sent anywhere. The same window events let the optional
+ * taskbar (Taskbar) follow the screen: which app is in front, by package name, kept in memory for its recent apps.
  */
 public final class PhoneService extends AccessibilityService {
     interface Result { void done(JSONObject value); }
@@ -85,6 +87,27 @@ public final class PhoneService extends AccessibilityService {
     private final java.util.Set<String> dispatchedMutations = java.util.concurrent.ConcurrentHashMap.newKeySet();
     // A screen reading (untrusted text: messages, pages, notifications) was handed out since the user's latest instruction.
     private volatile boolean contentRead;
+    /**
+     * 데이터 탈취 방어: the one-time codes, account and card numbers a screen reading or a notification handed to a model showed
+     * (SecretCodes), digits only, with where they were read and when. A step that would type one of them, or open an address
+     * that carries one, asks the owner first (leak); one he let go is not asked about again. Kept an hour, in memory only.
+     */
+    private static final Map<String, String[]> seen = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long SEEN_MS = 3_600_000L;
+    /** A code, account or card number was read in where (an app's name). */
+    static void saw(String secret, String where) {
+        if (secret == null || secret.length() < 4) return;
+        long now = System.currentTimeMillis();
+        seen.entrySet().removeIf(e -> now - Long.parseLong(e.getValue()[1]) > SEEN_MS);
+        seen.put(secret, new String[]{where == null ? "" : where, String.valueOf(now)});
+    }
+    /** Text a model was given outside a screen reading (the voice assistant's recent_notifications): its codes and numbers. */
+    static void read(String text, String where) { for (String secret : dev.jun.gyeot.core.SecretCodes.secrets(text)) saw(secret, where); }
+    /** The owner let this one go (보내기): it is no longer asked about. */
+    static void allowed(String secret) { if (secret != null) seen.remove(secret); }
+    private String appName(String pkg) {
+        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); } catch (Exception unknown) { return pkg == null ? "" : pkg; }
+    }
     private Snapshot snapshot;
     /** The last few readings the model was given, by id: an action naming one after the page redrew is carried over (ScreenMatch). */
     private final Map<String, Snapshot> readings = new java.util.LinkedHashMap<>(8, 0.75f, false) {
@@ -113,43 +136,236 @@ public final class PhoneService extends AccessibilityService {
     private long lastLook;
     private EdgeButton edge;
     private final Runnable edgeRefresh = () -> { try { if (edge != null) edge.refresh(); } catch (RuntimeException ignored) {} };
+    /** 들퍼레's own taskbar over the system bar while another app is in front (Taskbar); null when it could not start. */
+    private Taskbar taskbar;
+    /** The store changed (only its switch and phone control matter to the bar); the home screen came or went. */
+    private final Runnable taskbarRefresh = () -> { try { if (taskbar != null) taskbar.storeChanged(); } catch (RuntimeException ignored) {} };
+    private final Runnable taskbarLater = () -> { try { if (taskbar != null) taskbar.later(); } catch (RuntimeException ignored) {} };
+    private boolean screenWatched;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (edge == null) return;
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) edge.screenOff(); else edge.refresh();
+            boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
+            try { if (edge != null) { if (off) edge.screenOff(); else edge.refresh(); } } catch (RuntimeException ignored) {}
+            try { if (taskbar != null) { if (off) taskbar.screenOff(); else taskbar.later(); } } catch (RuntimeException ignored) {}
         }
     };
+    /** The home screen came or went (HomeActivity): the taskbar looks again. */
+    static void taskbarChanged() {
+        PhoneService service = instance;
+        if (service != null) service.main.post(service.taskbarLater);
+    }
+    /** Why the taskbar is hidden right now (NONE: shown), for its settings row; null when it is not running. */
+    static dev.jun.gyeot.core.TaskbarPlan.Hidden taskbarHidden() {
+        PhoneService service = instance; Taskbar bar = service == null ? null : service.taskbar;
+        return bar == null ? null : bar.hidden();
+    }
+
+    /** Whether the screen is split into two apps now (the taskbar's own look at the windows), null when the taskbar is not running. Main thread. */
+    static Boolean screenSplit() {
+        PhoneService service = instance; Taskbar bar = service == null ? null : service.taskbar;
+        return bar == null ? null : bar.split();
+    }
 
     static boolean connected() { return instance != null; }
+    /** The home screen, as the home button (준: "유튜브 꺼줘"): false when the service is not on. */
+    static boolean home() { PhoneService s = instance; return s != null && s.performGlobalAction(GLOBAL_ACTION_HOME); }
+    /**
+     * One of the phone's own keys pressed as a person would (home, back, recents, notifications): the accessibility connection
+     * is enough (as home() for closing an app), no reading of the screen. False when 폰 조작 is not connected or the key is unknown.
+     */
+    static boolean key(String key) {
+        PhoneService s = instance;
+        Integer action = switch (key == null ? "" : key) {
+            case "home" -> GLOBAL_ACTION_HOME; case "back" -> GLOBAL_ACTION_BACK; case "recents" -> GLOBAL_ACTION_RECENTS; case "notifications" -> GLOBAL_ACTION_NOTIFICATIONS; default -> null;
+        };
+        if (keys != null && action != null) return keys.test(key);
+        return s != null && action != null && s.performGlobalAction(action);
+    }
+    /** Tests put their own key press here (null: the accessibility service's). */
+    static java.util.function.Predicate<String> keys;
     /**
      * 내비게이션 → 안내 시작 대신 누르기: right after the app opened an app on the user's word (Naver Map's navigation), its
      * button with one of these labels is pressed once it shows, within withinMs; only in that app's window, only a button
      * whose whole text is the label. Quietly nothing when the service is off or the button never shows.
      */
-    static void pressWhenShown(String pkg, java.util.List<String> labels, long withinMs, java.util.function.Consumer<String> pressed) {
-        if (instance == null) return;
+    /** Whether pkg's window comes to the front within withinMs (퍼레 checks that what it opened opened); false when not connected. */
+    static void whenShown(String pkg, long withinMs, java.util.function.Consumer<Boolean> shown) {
+        if (instance == null || pkg == null || pkg.isBlank()) { shown.accept(false); return; }
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         long until = SystemClock.uptimeMillis() + withinMs;
         Runnable[] tick = new Runnable[1];
         tick[0] = () -> {
-            PhoneService service = instance; if (service == null || SystemClock.uptimeMillis() > until) return;
-            try {
-                AccessibilityNodeInfo root = service.getRootInActiveWindow();
-                if (root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName())) {
-                    for (String label : labels) for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(label)) {
-                        CharSequence text = node.getText() != null ? node.getText() : node.getContentDescription();
-                        if (text == null || !text.toString().replaceAll("\\s+", "").equals(label.replaceAll("\\s+", ""))) continue;
-                        AccessibilityNodeInfo target = node; while (target != null && !target.isClickable()) target = target.getParent();
-                        if (target != null && target.isEnabled() && target.isVisibleToUser() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                            if (pressed != null) pressed.accept(label); return;
-                        }
-                    }
-                }
-            } catch (RuntimeException gone) { /* The window changed under it: try again. */ }
-            main.postDelayed(tick[0], 400);
+            PhoneService service = instance;
+            if (service == null) { shown.accept(false); return; }
+            try { AccessibilityNodeInfo root = service.getRootInActiveWindow(); if (root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName())) { shown.accept(true); return; } }
+            catch (RuntimeException gone) { /* again */ }
+            if (SystemClock.uptimeMillis() > until) { shown.accept(false); return; }
+            main.postDelayed(tick[0], 350);
         };
-        main.postDelayed(tick[0], 700);
+        main.postDelayed(tick[0], 500);
     }
+    /** Naver Map's 안내 시작 button, however it is worded (driving, walking, cycling). */
+    static final java.util.List<String> NAVER_START = java.util.List.of("안내 시작", "안내시작", "길안내 시작", "경로 안내 시작", "도보 안내 시작", "자전거 안내 시작");
+    /** pressWhenShown without a word when it could not press. */
+    static void pressWhenShown(String pkg, java.util.List<String> labels, long withinMs, java.util.function.Consumer<String> pressed) { pressWhenShown(pkg, labels, withinMs, pressed, null); }
+    /**
+     * Presses an app's button as soon as it shows (Naver Map's 안내시작, 준: "길안내 요청시 안내시작을 바로 안 눌러줘", and again after
+     * 0.4.690: "안내시작을 바로 안 눌러" — the button counts down "안내시작 ③" by itself). Looked for in every window (퍼레's own may be
+     * the active one), every node of the app's window, the ones marked unimportant for accessibility too (included while it
+     * waits), by its text or description beginning with a label. Pressed by the button's click; when the button is still there
+     * after that, tapped where it is (unless 들퍼레's own window covers it). pressed hears the label once the button is gone;
+     * missed hears, after withinMs, what was seen instead (the app's words on screen) so a phone that words it otherwise can be
+     * told from the log.
+     */
+    static void pressWhenShown(String pkg, java.util.List<String> labels, long withinMs, java.util.function.Consumer<String> pressed, java.util.function.Consumer<String> missed) {
+        pressWhenShown(pkg, labels, false, withinMs, pressed, missed);
+    }
+    /**
+     * whole: a confirm's short answer (종료 · 확인 · 예 · 네): only a node whose whole words are a label and that can be clicked
+     * (itself or what holds it), the first such in the front window; never by beginning or containing (core/PressLabels: "예상
+     * 도착", "○○네거리", "경로 확인" on the map were taken for it, the lowest first).
+     */
+    static void pressWhenShown(String pkg, java.util.List<String> labels, boolean whole, long withinMs, java.util.function.Consumer<String> pressed, java.util.function.Consumer<String> missed) {
+        PhoneService first = instance; if (first == null) return;
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        long until = SystemClock.uptimeMillis() + withinMs;
+        first.includeHidden(true);
+        int[] presses = {0}; String[] label = {""}; String[] seen = {""}; boolean[] done = {false};
+        Runnable[] tick = new Runnable[1];
+        java.util.function.Consumer<String> finish = why -> {
+            if (done[0]) return; done[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            if (why == null) { if (pressed != null) pressed.accept(label[0]); }
+            else if (missed != null) missed.accept(why);
+        };
+        tick[0] = () -> {
+            PhoneService service = instance; if (service == null || done[0]) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            StartButton found = null; boolean appSeen = false;
+            try {
+                java.util.List<String> words = new java.util.ArrayList<>();
+                for (AccessibilityNodeInfo root : service.roots()) {
+                    if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) continue;
+                    appSeen = true;
+                    StartButton b = startIn(root, labels, words, whole);
+                    // A confirm's answer: the first found stays (the front window's); a start button: the closest, then the lowest.
+                    if (b != null && (found == null || !whole && b.better(found))) found = b;
+                }
+                if (appSeen && !words.isEmpty()) seen[0] = String.join(" / ", words);
+            } catch (RuntimeException gone) { /* the window changed under it: looked at again */ }
+            if (found == null) {
+                // Pressed once and gone now: navigation started.
+                if (presses[0] > 0 && appSeen) { finish.accept(null); return; }
+                if (SystemClock.uptimeMillis() > until) {
+                    finish.accept(presses[0] > 0 ? "눌렀지만 화면이 그대로였어요" : !appSeen ? "그 앱 화면이 " + withinMs / 1000 + "초 안에 안 떴어요" : "‘" + labels.get(0) + "’ 버튼을 못 찾았어요 · 보인 글자: " + (seen[0].isEmpty() ? "없음" : seen[0]));
+                    return;
+                }
+                main.postDelayed(tick[0], 300); return;
+            }
+            if (SystemClock.uptimeMillis() > until || presses[0] >= 4) { finish.accept("‘" + found.label + "’을 " + presses[0] + "번 눌렀지만 그대로였어요"); return; }
+            label[0] = found.label;
+            boolean ok = false;
+            if (presses[0] == 0) {
+                AccessibilityNodeInfo target = found.node; while (target != null && !target.isClickable()) target = target.getParent();
+                ok = target != null && target.isEnabled() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+            // The click did not take (or there was nothing clickable): a tap where the button is, as a finger would.
+            if (!ok) ok = service.tapFree(found.bounds.exactCenterX(), found.bounds.exactCenterY());
+            presses[0]++;
+            main.postDelayed(tick[0], ok ? 700 : 300);
+        };
+        main.postDelayed(tick[0], 400);
+    }
+    /** A button found: its node, the label it matched, where it is on screen, and how closely (its words begin with the label: 0). */
+    record StartButton(AccessibilityNodeInfo node, String label, Rect bounds, int how) {
+        boolean better(StartButton other) { return how != other.how ? how < other.how : bounds.bottom > other.bounds.bottom; }
+    }
+    /** The start button in this window: the visible node whose words begin with (else contain) one of the labels; the words seen on the way go into words. */
+    private static StartButton startIn(AccessibilityNodeInfo root, java.util.List<String> labels, java.util.List<String> words) { return startIn(root, labels, words, false); }
+    /** whole: the first node whose whole words are a label and that a click reaches (PressLabels.whole); the rest as above. */
+    static StartButton startIn(AccessibilityNodeInfo root, java.util.List<String> labels, java.util.List<String> words, boolean whole) {
+        StartButton best = null;
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+        int looked = 0;
+        while (!queue.isEmpty() && looked++ < 3000) {
+            AccessibilityNodeInfo n = queue.poll();
+            for (CharSequence said : new CharSequence[]{n.getText(), n.getContentDescription()}) {
+                if (said == null || said.length() == 0) continue;
+                String text = said.toString();
+                if (words.size() < 14 && text.length() <= 24 && !words.contains(text.strip())) words.add(text.strip());
+                int how = whole ? dev.jun.gyeot.core.PressLabels.whole(text, labels) : startButton(text, labels);
+                if (how < 0 || !n.isVisibleToUser()) continue;
+                Rect at = new Rect(); n.getBoundsInScreen(at);
+                if (at.isEmpty()) continue;
+                if (whole) {
+                    AccessibilityNodeInfo target = n; while (target != null && !target.isClickable()) target = target.getParent();
+                    if (target == null || !target.isEnabled()) continue;
+                    if (best == null) best = new StartButton(n, text.strip(), at, how);
+                    continue;
+                }
+                StartButton b = new StartButton(n, text.strip(), at, how);
+                if (best == null || b.better(best)) best = b;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+        }
+        return best;
+    }
+    /** How these words name a start button: 0 they begin with a label ("안내시작", "안내시작 3", "안내 시작하기"), 1 they contain one, -1 not (and never "모의 안내"). */
+    static int startButton(String text, java.util.List<String> labels) { return dev.jun.gyeot.core.PressLabels.begins(text, labels); }
+    /** Whether these words are a start button for this one label (startButton with one label). */
+    static boolean startButton(String text, String label) { return startButton(text, java.util.List.of(label)) >= 0; }
+    /** How many waits want the views marked unimportant for accessibility too (pressWhenShown); the flag is on while any does. */
+    private int hiddenWanted;
+    void includeHidden(boolean on) {
+        hiddenWanted = Math.max(0, hiddenWanted + (on ? 1 : -1));
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo(); if (info == null) return;
+            int flag = android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+            int flags = hiddenWanted > 0 ? info.flags | flag : info.flags & ~flag;
+            if (flags != info.flags) { info.flags = flags; setServiceInfo(info); }
+        } catch (RuntimeException refused) { /* the important views only */ }
+    }
+    /** A short tap at (x, y) on the screen, unless one of 들퍼레's own windows (퍼레, a bubble) is there to take it instead. */
+    boolean tapFree(float x, float y) {
+        if (SecurityWatch.paused(this)) return false;
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot(); if (r == null || r.getPackageName() == null || !getPackageName().contentEquals(r.getPackageName())) continue;
+                Rect at = new Rect(); w.getBoundsInScreen(at);
+                if (at.contains((int) x, (int) y)) return false;
+            }
+        } catch (RuntimeException unreadable) { /* tapped all the same */ }
+        Path stroke = new Path(); stroke.moveTo(x, y);
+        return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(stroke, 0, 60)).build(), null, null);
+    }
+    /** The roots of every window on the screen (the active one first), for a button that is in another window than the active one. */
+    java.util.List<AccessibilityNodeInfo> roots() {
+        java.util.List<AccessibilityNodeInfo> out = new java.util.ArrayList<>();
+        AccessibilityNodeInfo active = getRootInActiveWindow(); if (active != null) out.add(active);
+        try { for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo r = w.getRoot(); if (r != null) out.add(r); } }
+        catch (RuntimeException unreadable) { /* the active one only */ }
+        return out;
+    }
+    /**
+     * A quick setting switched from the phone's own quick panel (core/QuickToggles; 준: "다크모드 절전모드 이런 것 가능하게",
+     * "휴대폰 다크모드로 바꾸는게 안돼"): QuickSwitch pulls the panel down (fully), finds the tile on any page, taps it, sees the
+     * result from the phone itself and puts the panel away; dark mode with no tile is picked in 디스플레이 settings. on null:
+     * switched over. done hears how it went (QuickToggles.Done), once. Main thread.
+     */
+    static void quickToggle(dev.jun.gyeot.core.QuickToggles.Toggle toggle, Boolean on, java.util.function.Consumer<dev.jun.gyeot.core.QuickToggles.Done> done) {
+        QuickSwitch.run(toggle, on, done);
+    }
+    /** The connected service, or null (QuickSwitch reads and taps through it). */
+    static PhoneService current() { return instance; }
+    /** The edge handle's place for 음성조작 모드's bubble (EdgeButton.spot), or null while it is not there. */
+    static int[] edgeSpot() { PhoneService s = instance; EdgeButton e = s == null ? null : s.edge; return e == null ? null : e.spot(); }
+    /** A finger's drag from (x1, y1) to (x2, y2) over ms, unless the user's emergency pause is on. */
+    boolean swipe(float x1, float y1, float x2, float y2, long ms) {
+        if (SecurityWatch.paused(this)) return false;
+        Path stroke = new Path(); stroke.moveTo(x1, y1); stroke.lineTo(x2, y2);
+        try { return dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(stroke, 0, ms)).build(), null, null); }
+        catch (RuntimeException refused) { return false; }
+    }
+
     /**
      * Starts one of DeviceActionRunner's system intents from this bound service, which Android lets start activities from the
      * background. It reads no screen and dispatches no gesture, so it needs no arming.
@@ -246,7 +462,7 @@ public final class PhoneService extends AccessibilityService {
     static void run(String tool, JSONObject args, Result result) {
         if (tool.equals("phone_status")) { result.done(status()); return; }
         try { run(tool, args, gate.ticket(), result); }
-        catch (IllegalStateException off) { result.done(error(off.getMessage())); }
+        catch (IllegalStateException off) { result.done(off instanceof UserOnly ? userOnly(off.getMessage()) : error(off.getMessage())); }
     }
     /** GPT tasks keep the same ticket for their entire run, including requests queued over a stop and re-arm. */
     static void run(String tool, JSONObject args, long ticket, Result result) {
@@ -266,9 +482,15 @@ public final class PhoneService extends AccessibilityService {
         // Milliseconds per stage of this call, for the phone log only (takeTiming): queue, read, judge, act, observe, visual, total.
         long received = SystemClock.uptimeMillis();
         JSONObject timing = new JSONObject();
+        // What the step became on the fresh read, told with its result: where its element was found again (rebound), or
+        // press_enter run as a tap on the search key (as).
+        JSONObject became = new JSONObject();
         Result deliver = value -> {
             if (!finished.compareAndSet(false, true)) return;
-            if (value != null) { put(timing, "total", SystemClock.uptimeMillis() - received); put(value, TIMING, timing); }
+            if (value != null) {
+                put(timing, "total", SystemClock.uptimeMillis() - received); put(value, TIMING, timing);
+                for (java.util.Iterator<String> keys = became.keys(); keys.hasNext(); ) { String key = keys.next(); put(value, key, became.opt(key)); }
+            }
             result.done(value);
         };
         // A failed phone_action still reports whether it ran and the current screen, so the planner can
@@ -289,6 +511,11 @@ public final class PhoneService extends AccessibilityService {
                 try {
                     gate.check(ticket); taskGuard.run(); reader.requireUnlocked();
                     put(failed, "screen_after", reader.observeLocal());
+                    // A step that did not run is gone on with from that screen at once: "or ask the user" made the voice speak and
+                    // end its turn on the drive. The gate's refusals (a forbidden or unrequested step) and requires_user stay the user's.
+                    // Only a step the screen moved under: a password, a protected screen or a lock is the user's to do (UserOnly).
+                    if (!ran && !failed.optBoolean("requires_user") && !AutomationGate.refused(failed) && moved(failed))
+                        put(failed, "next", "이 동작은 실행되지 않았어요. screen_after가 지금 화면이에요. 사용자에게 말하지 말고 그 snapshot_id로 근거 있는 다음 동작을 바로 하세요(같은 동작을 그대로 되풀이하지 말고).");
                 }
                 catch (RuntimeException unavailable) { /* Report the failure without a screen. */ }
                 deliver.done(failed);
@@ -307,6 +534,32 @@ public final class PhoneService extends AccessibilityService {
             long looked = SystemClock.uptimeMillis();
             service.supplementVisual(value, ticket, live, supplemented -> { stage(timing, "visual", looked); once.done(supplemented); });
         };
+        // 데이터 탈취 방어: a step that would type a code, account or card number this task read (a screen, a notification) into a
+        // field, or put one in an address, waits for the owner's one tap; on a read-only request it does not run (PhoneLeak).
+        // Asked before the step's own timeout starts. Once he lets that number go, the step runs as it was (run again).
+        if ("phone_action".equals(tool)) {
+            java.util.Map<String, String> read = new java.util.HashMap<>();
+            for (Map.Entry<String, String[]> e : seen.entrySet()) read.put(e.getKey(), e.getValue()[0]);
+            Snapshot last = service.snapshot;
+            dev.jun.gyeot.core.PhoneLeak.Decision leak = dev.jun.gyeot.core.PhoneLeak.judge(parameters, read, goal, last == null ? "" : service.appName(last.packageName));
+            if (leak.kind() == dev.jun.gyeot.core.PhoneLeak.Kind.REFUSE) { once.done(leak.refusal()); return; }
+            if (leak.kind() == dev.jun.gyeot.core.PhoneLeak.Kind.ASK) {
+                java.util.function.Consumer<Boolean> answered = yes -> {
+                    if (!yes) { once.done(leak.refusal()); return; }
+                    allowed(leak.secret()); run(tool, args, ticket, taskGuard, goal, visualEvidence, result);
+                };
+                java.util.function.BooleanSupplier stopped = () -> { try { live.run(); return false; } catch (RuntimeException over) { return true; } };
+                if (Looper.myLooper() == Looper.getMainLooper())
+                    OwnerAsk.ask(service, leak.title(), leak.body(), "보내기", "막기", MainActivity.class, answered);
+                else {
+                    boolean yes;
+                    try { yes = OwnerAsk.await(service, leak.title(), leak.body(), "보내기", "막기", MainActivity.class, stopped); }
+                    catch (java.util.concurrent.CancellationException over) { once.done(error("폰 작업을 멈췄어요.")); return; }
+                    answered.accept(yes);
+                }
+                return;
+            }
+        }
         service.main.postDelayed(() -> once.done(obj("ok", false, "error", "폰 응답 시간이 초과됐어요. 동작을 반복하지 말고 화면을 확인해 주세요.", "execution_status", dispatched.get() ? "unknown" : "not_dispatched", "retryable", false)), PhoneTools.timeoutMillis(tool, parameters));
         service.main.post(() -> {
             long started = SystemClock.uptimeMillis();
@@ -326,15 +579,50 @@ public final class PhoneService extends AccessibilityService {
                 AccessibilityNodeInfo root = service.getRootInActiveWindow(); Point size = service.screen();
                 Snapshot current = root == null ? null : new Snapshot(root, service.revision, size.x, size.y);
                 JSONObject observed = current == null ? null : current.json;
+                // The model's own reading, when the step is judged on a fresher one (its inputs are compared for a mutation below).
+                Snapshot modelRead = null;
                 if (PhoneTools.TARGETED.contains(parameters.optString("action"))
                         || "press_enter".equals(parameters.optString("action")) && !parameters.optString("element").isEmpty()) {
-                    Snapshot requested = service.reading(parameters, new boolean[1]);
+                    ScreenMatch.Rebind[] carried = new ScreenMatch.Rebind[1];
+                    Snapshot requested = service.reading(parameters, carried);
+                    ScreenMatch.Rebind rebound = carried[0];
+                    String element = parameters.optString("element");
+                    // A page redraws while the model decides, and a reading stays current through content changes (only window
+                    // changes end it): YouTube's search page filled in its rows under a tap on the drive, and the step was refused
+                    // after it was judged. So it is judged and run on the fresh read, its element found there again
+                    // (the same view, else the same label, ScreenMatch.resolve); only one that is gone is refused.
+                    if (!element.isEmpty() && current != null && !requested.json.optJSONArray("elements").toString().equals(current.json.optJSONArray("elements").toString())) {
+                        ScreenMatch.Rebind moved = ScreenMatch.resolve(requested.enriched(), element, current.enriched(), current.keyOf(requested.nodes.get(element)));
+                        if (moved == null) {
+                            once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "target_gone",
+                                "error", "고른 요소(" + element + ")가 지금 화면에 없어요. 화면이 바뀌었어요.")); return;
+                        }
+                        put(parameters, "element", moved.to()); put(parameters, "snapshot_id", current.id);
+                        // The same app (fresh() checked it): its name stays on the reading the gate judges (a banking app's label).
+                        if (requested.json.has("app_label")) put(current.json, "app_label", requested.json.optString("app_label"));
+                        service.snapshot = current; service.readings.put(current.id, current);
+                        modelRead = requested;
+                        rebound = rebound == null ? moved : new ScreenMatch.Rebind(rebound.from(), moved.to(), moved.how());
+                    } else current = requested;
+                    if (rebound != null) { put(became, "reread", true); put(became, "rebound", rebound.json()); }
                     if (!parameters.optString("element").isEmpty()) {
-                        AccessibilityNodeInfo target = requested.node(parameters.optString("element"));
-                        if (target.isPassword()) throw new IllegalStateException("비밀번호 입력란은 조작하지 않아요.");
+                        AccessibilityNodeInfo target = current.node(parameters.optString("element"));
+                        if (target.isPassword()) throw new UserOnly("비밀번호 입력란은 조작하지 않아요. 비밀번호는 직접 입력해 주세요.");
                     }
-                    observed = requested.json;
-                    current = requested;
+                    observed = current.json;
+                }
+                // press_enter as meant (PhoneEnter), before it is judged, so the gate judges the step that runs: Enter in the field
+                // inside or beside the element, a tap on a search key, or nothing with what is there instead.
+                if ("press_enter".equals(parameters.optString("action")) && !parameters.optString("element").isEmpty() && current != null) {
+                    AccessibilityNodeInfo focusNow = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                    AccessibilityNodeInfo edited = service.lastEdited != null && service.lastEdited.refresh() && service.lastEdited.isVisibleToUser() ? service.lastEdited : null;
+                    PhoneEnter.Enter enter = PhoneEnter.target(current.enriched(), parameters.optString("element"), current.keyOf(focusNow), current.keyOf(edited));
+                    if (enter.kind() == PhoneEnter.Kind.NONE) {
+                        once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "no_field", "error", enter.why())); return;
+                    }
+                    if (!enter.id().equals(parameters.optString("element"))) put(became, "entered", enter.id());
+                    put(parameters, "element", enter.id());
+                    if (enter.kind() == PhoneEnter.Kind.BUTTON) { put(parameters, "action", "tap"); put(became, "as", "press_enter"); }
                 }
                 // What the step will actually reach (H2): the clickable ancestor of a tapped element or of the element under a
                 // coordinate tap, with every text it shows; the field Enter goes to; the send button phone_action send presses.
@@ -367,7 +655,7 @@ public final class PhoneService extends AccessibilityService {
                 put(evidence, "repeat_without_visible_change", unchangedRetry);
                 AccessibilityNodeInfo focused = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
                 if (("send".equals(parameters.optString("action")) || "press_enter".equals(parameters.optString("action")))
-                    && focused != null && focused.isPassword()) throw new IllegalStateException("비밀번호 입력란은 제출하지 않아요.");
+                    && focused != null && focused.isPassword()) throw new UserOnly("비밀번호 입력란은 제출하지 않아요. 비밀번호는 직접 입력해 주세요.");
                 // No automatic re-send: the same effect runs again only when it is known not to have run, or once
                 // more for a routine navigation control whose first tap showed no change.
                 if (repeated && !knownNotExecuted && !unchangedRetry) {
@@ -379,12 +667,28 @@ public final class PhoneService extends AccessibilityService {
                 AutomationGate.Verdict verdict = AutomationGate.phoneVerdict(evidence, goal, service.contentRead);
                 if (!verdict.allowed()) { once.done(verdict.refusal()); return; }
                 boolean mutation = effect && verdict.tier() == AutomationGate.Tier.CONSEQUENTIAL;
+                // A job going on after an update (ASK_SENDS): a send, post, call or submit may have happened before it. Not run
+                // here: its caller asks 준 once (OwnerAsk) and asks for this step again on 계속.
+                if (mutation && ASK_SENDS.contains(ticket) && dev.jun.gyeot.core.InFlight.asksFirst(verdict.kind().name())) {
+                    JSONObject target = evidence.optJSONObject("target");
+                    String label = target == null ? "" : target.optString("label").strip();
+                    once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", true, "error_code", OWNER_ASK,
+                        "step", (label.isEmpty() ? "" : "‘" + (label.length() > 30 ? label.substring(0, 29) + "…" : label) + "’ ") + dev.jun.gyeot.core.InFlight.stepWord(verdict.kind().name()),
+                        "error", "업데이트 전에 이미 했을 수 있는 단계라 준에게 먼저 물어요.")); return;
+                }
+                // A mutation chosen on the model's reading never submits an input changed since then (the step was judged on a fresher one).
+                if (mutation && modelRead != null && dev.jun.gyeot.core.PhoneDispatchGuard.inputsChanged(modelRead.json, decisionScreen.json)) {
+                    once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "input_changed",
+                        "error", "입력 내용이나 입력칸이 바뀌었어요. 제출 전에 현재 화면을 다시 확인해 주세요.")); return;
+                }
                 // send presses only a button of the kind the gate judged (a 제출 button is a submit, not a send).
                 if ("send".equals(act)) put(parameters, "approved_send_kind", verdict.kind().name());
+                // A field that takes no Enter gets the search key beside it, only one the gate lets a tap press without asking.
+                if ("press_enter".equals(act)) put(parameters, "approved_enter_key", service.enterKey(decisionScreen, parameters, root, goal));
                 // A coordinate tap reaches a heads-up notification only if it is the very control the gate judged there.
                 put(parameters, "approved_heads_up", receiver != null && receiver.optBoolean("heads_up") ? receiver.optString("label") : "");
                 live.run(); service.requireUnlocked();
-                JSONObject bound = service.bindDecisionTarget(parameters, decisionScreen, signature);
+                JSONObject bound = service.bindDecisionTarget(parameters, decisionScreen, signature, mutation);
                 long acting = SystemClock.uptimeMillis();
                 put(timing, "judge", acting - started);
                 Result verify = value -> {
@@ -424,8 +728,31 @@ public final class PhoneService extends AccessibilityService {
                     if (mutation) service.dispatchedMutations.remove(operationKey);
                     throw preEffect;
                 }
-            } catch (Exception failure) { once.done(error(failure.getMessage())); }
+            } catch (Exception failure) { once.done(failure instanceof UserOnly ? userOnly(failure.getMessage()) : error(failure.getMessage())); }
         });
+    }
+    /**
+     * An essential guard's refusal that only the user can get past (a password field, a protected screen, the lock): it says
+     * so, and the voice tells the user what to do themselves instead of going on round it.
+     */
+    static final class UserOnly extends IllegalStateException { UserOnly(String message) { super(message); } }
+    /**
+     * The tickets of phone jobs going on after an update (BuddyHands.carryOn): their first send, post, call or submit is not
+     * run but answered with OWNER_ASK, and the job asks 준 once before asking for it again (it may have happened before the
+     * update). Taken off the ticket after 준 says 계속.
+     */
+    static final java.util.Set<Long> ASK_SENDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static final String OWNER_ASK = "owner_ask";
+    private static JSONObject userOnly(String message) {
+        return obj("ok", false, "error", message, "error_code", "user_only", "requires_user", true,
+            "next", "이건 사용자가 직접 해야 해요. 이 동작을 되풀이하거나 돌아가지 말고, 무엇을 직접 해 달라는지 사용자에게 짧게 말하세요.");
+    }
+    // The failures of a step the screen moved under (it is gone on with from the screen of now, unasked).
+    private static final java.util.Set<String> MOVED = java.util.Set.of("target_gone", "no_field", "input_changed", "repeat_refused");
+    private static final java.util.regex.Pattern MOVED_WORDS = java.util.regex.Pattern.compile("바뀌었어요|바뀌어|달라요|더 이상 화면에 없어요|다시 읽어 주세요|오래된");
+    /** Whether a step failed because the screen moved under it (an element gone or changed, a stale reading), not a guard. */
+    static boolean moved(JSONObject failed) {
+        return MOVED.contains(failed.optString("error_code")) || failed.optString("error_code").isEmpty() && MOVED_WORDS.matcher(failed.optString("error")).find();
     }
     private static JSONObject error(String message) { return obj("ok", false, "error", message); }
     /** Where run() puts its stage times on the result; callers that hand the result to a model take it off first (takeTiming). */
@@ -437,14 +764,18 @@ public final class PhoneService extends AccessibilityService {
         value.remove(TIMING);
         return timing;
     }
-    private JSONObject bindDecisionTarget(JSONObject args, Snapshot before, String signature) {
+    private JSONObject bindDecisionTarget(JSONObject args, Snapshot before, String signature, boolean mutation) {
         if (dev.jun.gyeot.core.PhoneDispatchGuard.independent(args.optString("action"))) return args;
         AccessibilityNodeInfo root = getRootInActiveWindow(); Point size = screen();
         Snapshot now = root == null ? null : new Snapshot(root, revision, size.x, size.y);
         boolean sameWindow = before != null && now != null && before.windowId == now.windowId
             && before.packageName.equals(now.packageName) && before.width == now.width && before.height == now.height;
-        JSONObject bound = dev.jun.gyeot.core.PhoneDispatchGuard.rebind(args, before == null ? null : before.json,
-            now == null ? null : now.json, sameWindow, signature.equals(signature()));
+        // Found again by the very view first; the enriched readings (view ids) only when the page changed in between.
+        String element = args.optString("element");
+        boolean same = before != null && now != null && before.json.optJSONArray("elements").toString().equals(now.json.optJSONArray("elements").toString());
+        String sameNode = before == null || now == null || element.isEmpty() ? null : now.keyOf(before.nodes.get(element));
+        JSONObject bound = dev.jun.gyeot.core.PhoneDispatchGuard.rebind(args, before == null ? null : same ? before.json : before.enriched(),
+            now == null ? null : same ? now.json : now.enriched(), sameWindow, signature.equals(signature()), sameNode, mutation);
         if (!bound.optString("element").isEmpty() && now != null) { snapshot = now; readings.put(now.id, now); }
         return bound;
     }
@@ -474,37 +805,80 @@ public final class PhoneService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         instance = this; gate.stop();
+        if (!dayWatched) try { registerReceiver(dayScreen, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED); dayWatched = true; } catch (RuntimeException ignored) {}
         // The optional edge button lives here because accessibility overlays need no running service or microphone.
         // An extra must never take phone control down with it: Android stops reconnecting a service that crashed.
-        if (edge == null && getApplication() instanceof GyeotApp app && app.store() != null) {
-            try {
+        if (getApplication() instanceof GyeotApp app && app.store() != null) {
+            if (edge == null) try {
                 edge = new EdgeButton(this, app.store()); app.store().observe(edgeRefresh);
-                IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF); filter.addAction(Intent.ACTION_SCREEN_ON); filter.addAction(Intent.ACTION_USER_PRESENT);
-                registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
                 edge.refresh();
             } catch (RuntimeException failure) {
                 app.store().unobserve(edgeRefresh); if (edge != null) edge.close(); edge = null;
             }
+            if (taskbar == null) try {
+                taskbar = new Taskbar(this, app.store()); app.store().observe(taskbarRefresh);
+                taskbar.refresh();
+            } catch (RuntimeException failure) {
+                app.store().unobserve(taskbarRefresh); if (taskbar != null) taskbar.close(); taskbar = null;
+                DiagnosticsExport.record(this, "phone", failure);
+            }
+            if ((edge != null || taskbar != null) && !screenWatched) try {
+                IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF); filter.addAction(Intent.ACTION_SCREEN_ON); filter.addAction(Intent.ACTION_USER_PRESENT);
+                registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED); screenWatched = true;
+            } catch (RuntimeException ignored) {}
         }
         changed();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         // Window changes only invalidate references; event contents are neither kept nor sent.
         int type = event.getEventType();
+        // 매크로 녹화, while the user records one: their own presses, typing and scrolls become its steps (MacroRecorder).
+        if (macroWatch) try { MacroRecorder.event(this, event); } catch (RuntimeException ignored) { /* not a step */ }
+        // 누른 위치 표시 while a screen recording asks for it: where a view was pressed or scrolled (its bounds), nothing else.
+        if (touchWatch && (type == AccessibilityEvent.TYPE_VIEW_CLICKED || type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED || type == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
+            try {
+                AccessibilityNodeInfo node = event.getSource();
+                if (node != null) { Rect bounds = new Rect(); node.getBoundsInScreen(bounds); touched(type, event.getPackageName(), getPackageName(), bounds, event.getScrollDeltaX(), event.getScrollDeltaY()); }
+            } catch (RuntimeException ignored) { /* no circle for this one */ }
+        }
         if (gate.armed() && (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
             lastWindowChange = SystemClock.uptimeMillis(); invalidate();
         }
+        // The taskbar follows windows coming and going, and which app came to the front (its package only, in memory).
+        if (taskbar != null && (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            try { taskbar.windowsChanged(event); } catch (RuntimeException ignored) {}
+        // The edge handle sits below Samsung's Edge handle and follows it (looked for at most every few seconds).
+        if (edge != null && type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) try { edge.windowsChanged(); } catch (RuntimeException ignored) {}
+        // 하루 기록: which app came to the front (its package and class only), for "네이버 지도 12분" (DayLogs.front).
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) try { DayLogs.front(this, event.getPackageName(), event.getClassName()); } catch (RuntimeException ignored) {}
+    }
+    /** The screen going off ends the app in front's session (하루 기록). */
+    private final BroadcastReceiver dayScreen = new BroadcastReceiver() { @Override public void onReceive(Context context, Intent intent) { DayLogs.screenOff(); } };
+    private boolean dayWatched;
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        // Folded or unfolded, turned, light or dark: the taskbar lays itself out again.
+        try { if (taskbar != null) taskbar.configurationChanged(); } catch (RuntimeException ignored) {}
     }
     @Override public void onInterrupt() { stop(); }
     @Override public boolean onUnbind(Intent intent) { disconnect(); return super.onUnbind(intent); }
     @Override public void onDestroy() { disconnect(); imaging.shutdownNow(); super.onDestroy(); }
     private void disconnect() {
         gate.stop(); invalidate(); forget(); removeStop(); if (instance == this) instance = null;
+        // A macro recording needs this service's events: it ends with what it has (MacroRecorder).
+        try { MacroRecorder.serviceGone(this); } catch (RuntimeException ignored) {}
         if (edge != null) {
             if (getApplication() instanceof GyeotApp app && app.store() != null) app.store().unobserve(edgeRefresh);
-            try { unregisterReceiver(screen); } catch (IllegalArgumentException ignored) {}
             edge.close(); edge = null;
         }
+        if (taskbar != null) {
+            if (getApplication() instanceof GyeotApp app && app.store() != null) app.store().unobserve(taskbarRefresh);
+            try { taskbar.close(); } catch (RuntimeException ignored) {}
+            taskbar = null;
+        }
+        if (screenWatched) { try { unregisterReceiver(screen); } catch (IllegalArgumentException ignored) {} screenWatched = false; }
+        if (dayWatched) { try { unregisterReceiver(dayScreen); } catch (IllegalArgumentException ignored) {} dayWatched = false; }
+        DayLogs.screenOff();
         changed();
     }
     private void changed() { if (getApplication() instanceof GyeotApp app && app.store() != null) app.store().changed(); }
@@ -513,7 +887,7 @@ public final class PhoneService extends AccessibilityService {
     private void forget() { readings.clear(); lastEdited = null; lastDecisionOperation = ""; lastDecisionOperationAt = 0; lastDecisionKnownNotExecuted = false; lastDecisionEffectKind = ""; lastDecisionRepeats = 0; dispatchedMutations.clear(); contentRead = false; }
     private void requireUnlocked() {
         KeyguardManager lock = getSystemService(KeyguardManager.class); PowerManager power = getSystemService(PowerManager.class);
-        if ((lock != null && lock.isDeviceLocked()) || (power != null && !power.isInteractive())) throw new IllegalStateException("폰 잠금을 직접 풀고 화면을 켜 주세요. " + Brand.EUN + " 잠금을 풀지 않아요.");
+        if ((lock != null && lock.isDeviceLocked()) || (power != null && !power.isInteractive())) throw new UserOnly("폰 잠금을 직접 풀고 화면을 켜 주세요. " + Brand.EUN + " 잠금을 풀지 않아요.");
     }
     @SuppressWarnings("deprecation")
     private Point screen() {
@@ -551,6 +925,82 @@ public final class PhoneService extends AccessibilityService {
             });
         } catch (RuntimeException refused) { main.post(() -> done.accept(null, "화면을 캡처하지 못했어요")); }
     }
+
+    // ── 누른 위치 표시 (TouchMarks) ───────────────────────────────────────
+    /** Whether a screen recording with 누른 위치 표시 asks where views are pressed and scrolled (main thread). */
+    private boolean touchWatch;
+    /** On while such a recording is on, off after: the press and scroll events are asked for only meanwhile. */
+    static void watchTouches(boolean on) {
+        PhoneService service = instance;
+        if (service != null) service.main.post(() -> service.watchTouchesNow(on));
+    }
+    private void watchTouchesNow(boolean on) {
+        if (touchWatch == on) return;
+        touchWatch = on;
+        if (!events()) touchWatch = false;
+    }
+    /** Whether a 매크로 recording asks for the user's own presses, typing and scrolls (main thread; MacroRecorder). */
+    private boolean macroWatch;
+    /** On while a macro records, off after: the press, text and scroll events are asked for only meanwhile. */
+    static void watchMacro(boolean on) {
+        PhoneService service = instance;
+        if (service != null) service.main.post(() -> { if (service.macroWatch == on) return; service.macroWatch = on; if (!service.events()) service.macroWatch = false; });
+    }
+    static boolean watchingMacro() { PhoneService service = instance; return service != null && service.macroWatch; }
+    /** The event types asked for now: the window ones of phone_service.xml, and the view ones 누른 위치 표시 or a macro wants. */
+    private boolean events() {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) return true;
+            int touch = AccessibilityEvent.TYPE_VIEW_CLICKED | AccessibilityEvent.TYPE_VIEW_LONG_CLICKED | AccessibilityEvent.TYPE_VIEW_SCROLLED;
+            int macro = touch | AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+            // The service's own types are window ones (phone_service.xml), so taking these off again leaves them as they were.
+            info.eventTypes = info.eventTypes & ~macro | (touchWatch ? touch : 0) | (macroWatch ? macro : 0);
+            setServiceInfo(info);
+            return true;
+        } catch (RuntimeException refused) { return false; }
+    }
+    /** The back button, as the macro recording bar's 뒤로 presses it (false when the service is off). */
+    static boolean back() { PhoneService s = instance; return s != null && s.performGlobalAction(GLOBAL_ACTION_BACK); }
+    /** A node's role as a reading names it (input, button, item …), for a macro's recorded control. */
+    static String roleOf(AccessibilityNodeInfo node) { return Snapshot.role(node); }
+    /** The app in front (its package), "" when unknown or the service is off. */
+    static String frontApp() {
+        PhoneService s = instance;
+        try { AccessibilityNodeInfo root = s == null ? null : s.getRootInActiveWindow(); return root == null ? "" : Snapshot.text(root.getPackageName()); }
+        catch (RuntimeException gone) { return ""; }
+    }
+    /** The screen's size in pixels, {0, 0} when the service is off. */
+    static int[] screenSize() { PhoneService s = instance; if (s == null) return new int[2]; Point p = s.screen(); return new int[]{p.x, p.y}; }
+    /**
+     * 매크로's reading (MacroRunner): the screen read as phone_screen reads it, under the same ticket, guards and protected
+     * screens, with each element's view id (vid), class (cls) and place among its siblings (idx) for finding a recorded
+     * control again. Only the macro gets these; a model's reading stays as it is.
+     */
+    static void macroScreen(long ticket, Runnable guard, Result result) {
+        PhoneService service = instance;
+        if (service == null) { result.done(error("폰 접근성 서비스가 연결되지 않았어요.")); return; }
+        service.main.post(() -> {
+            try {
+                gate.check(ticket); guard.run(); service.requireUnlocked();
+                JSONObject screen = service.observeLocal();
+                Snapshot read = service.snapshot;
+                result.done(read != null ? read.enriched() : copy(screen));
+            } catch (Exception failure) { result.done(error(failure.getMessage() == null ? "화면을 읽지 못했어요." : failure.getMessage())); }
+        });
+    }
+    /**
+     * A view pressed, long-pressed or scrolled (its bounds on the screen) while 누른 위치 표시 records: a circle at its middle,
+     * a short trail for a scroll (TouchMarks). Never for 들퍼레's own windows (the recording's controls).
+     */
+    static void touched(int type, CharSequence pkg, String own, Rect bounds, int dx, int dy) {
+        if (pkg != null && own != null && own.contentEquals(pkg)) return;
+        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) TouchMarks.scrolled(bounds, dx, dy); else TouchMarks.pressed(bounds);
+    }
+
+    // ── 녹화 (RecordBubble) ─────────────────────────────────────────────
+    /** The service as a place for windows over every app (TYPE_ACCESSIBILITY_OVERLAY: the recording's controls); null when off. */
+    static Context overlayContext() { return instance; }
 
     // ── 화면 보기 ─────────────────────────────────────────────────────────
 
@@ -666,7 +1116,8 @@ public final class PhoneService extends AccessibilityService {
         while(!queue.isEmpty() && visited++<MAX_VISITED) {
             AccessibilityNodeInfo node=queue.removeFirst();
             if(node.isVisibleToUser() && (node.isPassword() || (Snapshot.text(node.getText())+" "+Snapshot.text(node.getContentDescription())).toLowerCase(Locale.ROOT)
-                .matches("(?s).*(one.time.code|verification code|인증번호|인증 코드|복구 코드|recovery code).*")))return true;
+                .matches("(?s).*(one.time.code|verification code|인증번호|인증 코드|복구 코드|recovery code).*")
+                || dev.jun.gyeot.core.SecretCodes.codeText(Snapshot.text(node.getText())+" "+Snapshot.text(node.getContentDescription()))))return true;
             for(int i=0;i<node.getChildCount();i++){AccessibilityNodeInfo child=node.getChild(i);if(child!=null)queue.addLast(child);}
         }
         return !queue.isEmpty();
@@ -693,6 +1144,7 @@ public final class PhoneService extends AccessibilityService {
         if (root == null) throw new IllegalStateException("지금 화면을 읽을 수 없어요. 앱을 연 뒤 다시 시도해 주세요.");
         Point size = screen();
         snapshot = new Snapshot(root, revision, size.x, size.y); readings.put(snapshot.id, snapshot); contentRead = true;
+        for (String secret : snapshot.secrets) saw(secret, appName(snapshot.packageName));
         Rect stop = stopBounds();
         try { snapshot.json.put("stop_button", arr(stop.left, stop.top, stop.right, stop.bottom)); } catch (Exception ignored) {}
         Rect bubble = bubbleBounds();
@@ -723,16 +1175,19 @@ public final class PhoneService extends AccessibilityService {
         final int windowId, width, height;
         final Map<String, AccessibilityNodeInfo> nodes = new HashMap<>();
         final Map<String, Rect> bounds = new HashMap<>();
+        /** Per element: its view id, class and place among its siblings (macroScreen hands these to a macro only). */
+        final Map<String, String[]> extras = new HashMap<>();
         final JSONObject json;
         Snapshot(AccessibilityNodeInfo root, long revision, int width, int height) {
             this.revision = revision; this.width = width; this.height = height;
             windowId = root.getWindowId(); packageName = text(root.getPackageName());
             JSONArray elements = new JSONArray(), blindRegions=new JSONArray(); StringBuilder words = new StringBuilder();
             ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>(); queue.add(root);
+            ArrayDeque<Integer> places = new ArrayDeque<>(); places.add(0);
             int visited = 0; boolean composer = false;
             while (!queue.isEmpty() && visited++ < MAX_VISITED && elements.length() < MAX_ELEMENTS) {
-                AccessibilityNodeInfo node = queue.removeFirst();
-                for (int i = 0; i < node.getChildCount(); i++) { AccessibilityNodeInfo child = node.getChild(i); if (child != null) queue.addLast(child); }
+                AccessibilityNodeInfo node = queue.removeFirst(); int place = places.isEmpty() ? 0 : places.removeFirst();
+                for (int i = 0; i < node.getChildCount(); i++) { AccessibilityNodeInfo child = node.getChild(i); if (child != null) { queue.addLast(child); places.addLast(i); } }
                 if (!node.isVisibleToUser()) continue;
                 Rect box = new Rect(); node.getBoundsInScreen(box);
                 if (box.isEmpty()) continue;
@@ -746,6 +1201,7 @@ public final class PhoneService extends AccessibilityService {
                 boolean useful = !label.isEmpty() || !description.isEmpty() || node.isClickable() || node.isLongClickable() || node.isEditable() || node.isScrollable() || node.isCheckable();
                 if (!useful) continue;
                 String key = "e" + elements.length(); nodes.put(key, node); bounds.put(key, box);
+                extras.put(key, new String[]{text(node.getViewIdResourceName()), text(node.getClassName()), String.valueOf(place)});
                 words.append(label).append(' ').append(description).append(' ');
                 StringBuilder flags = new StringBuilder();
                 if (node.isClickable()) flags.append("click,"); if (node.isLongClickable()) flags.append("long,"); if (node.isEditable()) flags.append("edit,");
@@ -771,12 +1227,33 @@ public final class PhoneService extends AccessibilityService {
                 elements.put(element);
             }
             screenText = words.toString().toLowerCase(Locale.ROOT);
+            // 데이터 탈취 방어: a screen that shows one-time codes gives the model [인증번호] in their place, whatever field they
+            // are in (an SMS list, a message, a notification row), and the codes, account and card numbers on it are kept as what
+            // this task read (PhoneService.seen), so a step that would type them somewhere asks the owner first.
+            String all = words.toString();
+            boolean aboutCodes = dev.jun.gyeot.core.SecretCodes.codeText(all);
+            java.util.Set<String> found = new java.util.LinkedHashSet<>(dev.jun.gyeot.core.SecretCodes.accounts(all));
+            found.addAll(dev.jun.gyeot.core.SecretCodes.cards(all));
+            for (int i = 0; i < elements.length(); i++) {
+                JSONObject element = elements.optJSONObject(i);
+                for (String field : new String[]{"text", "desc"}) {
+                    String value = element.optString(field, null);
+                    if (value == null) continue;
+                    found.addAll(dev.jun.gyeot.core.SecretCodes.codes(value));
+                    if (aboutCodes && dev.jun.gyeot.core.SecretCodes.onlyCode(value)) found.add(value.replaceAll("[^0-9]", ""));
+                    String masked = dev.jun.gyeot.core.SecretCodes.mask(value, aboutCodes);
+                    if (!masked.equals(value)) put(element, field, masked);
+                }
+            }
+            secrets = java.util.Collections.unmodifiableSet(found);
             json = obj("ok", true, "snapshot_id", id, "app", packageName, "screen", arr(width, height), "elements", elements, "truncated", !queue.isEmpty());
             put(json,"unlabeled_regions",blindRegions);put(json,"tree_quality",dev.jun.gyeot.core.PhoneTreeQuality.assess(json));
             // A message box on this screen: a reply chip beside it sends with one tap (PhoneDecisionRisk.replyChip).
             if (composer) put(json, "composer", true);
         }
         final String screenText;
+        /** The one-time codes, account and card numbers this reading shows, digits only (SecretCodes). */
+        final java.util.Set<String> secrets;
         private static String role(AccessibilityNodeInfo node) {
             String name = text(node.getClassName()); name = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             if (node.isEditable()) return "input";
@@ -797,6 +1274,32 @@ public final class PhoneService extends AccessibilityService {
                 if (area < bestArea || area == bestArea && best != null && entry.getKey().compareTo(best) > 0) { best = entry.getKey(); bestArea = area; }
             }
             return best;
+        }
+        /**
+         * The key of the very view behind a node of an earlier reading, or null. Android's nodes are equal when they stand for the
+         * same view in the same window, so an action is not refused because the page redrew around the control the model chose.
+         */
+        String keyOf(AccessibilityNodeInfo wanted) {
+            if (wanted == null) return null;
+            for (Map.Entry<String, AccessibilityNodeInfo> entry : nodes.entrySet()) {
+                try { if (wanted.equals(entry.getValue())) return entry.getKey(); }
+                catch (RuntimeException unknown) { return null; }
+            }
+            return null;
+        }
+        /** This reading with each element's view id (vid), class (cls) and place among its siblings (idx): for finding a
+         * control again (ScreenMatch.resolve, PhoneEnter, a macro), never handed to a model. */
+        JSONObject enriched() {
+            JSONObject screen = copy(json);
+            JSONArray elements = screen.optJSONArray("elements");
+            for (int i = 0; elements != null && i < elements.length(); i++) {
+                JSONObject e = elements.optJSONObject(i); String[] x = e == null ? null : extras.get(e.optString("id"));
+                if (x == null) continue;
+                if (!x[0].isEmpty()) put(e, "vid", x[0]);
+                if (!x[1].isEmpty()) put(e, "cls", x[1]);
+                put(e, "idx", Integer.parseInt(x[2]));
+            }
+            return screen;
         }
         AccessibilityNodeInfo node(String key) {
             AccessibilityNodeInfo node = nodes.get(key);
@@ -820,7 +1323,13 @@ public final class PhoneService extends AccessibilityService {
         if (action.equals("open_app")) {
             if (dev.jun.gyeot.core.AppNavigation.ownApp(args.optString("app"))) {
                 AppNavigator.open(this, "assistant", false, () -> { try { gate.check(ticket); taskGuard.run(); return true; } catch (IllegalStateException stopped) { return false; } }, once::done);
-            } else { String opened = openApp(args.optString("app"), args.optString("resolved_package")); once.done(obj("ok", true, "action", action, "opened", opened, "next", "phone_screen로 결과를 확인하세요")); }
+            } else {
+                String[] how = {""};
+                String opened = openApp(args.optString("app"), args.optString("resolved_package"), args.optBoolean("fresh"), args.optString("beside"), how);
+                JSONObject done = obj("ok", true, "action", action, "opened", opened, "next", "phone_screen로 결과를 확인하세요");
+                if (!how[0].isEmpty()) put(done, "beside", how[0]);
+                once.done(done);
+            }
             return;
         }
         if (action.equals("open_url")) { String opened = openUrl(args.optString("url"), args.optString("app")); once.done(obj("ok", true, "action", action, "url", opened, "next", "페이지가 열리도록 2~3초 wait 한 뒤 phone_screen로 확인하세요")); return; }
@@ -835,7 +1344,7 @@ public final class PhoneService extends AccessibilityService {
             if ((focused == null || !focused.isEditable()) && lastEdited != null && lastEdited.refresh() && lastEdited.isVisibleToUser() && lastEdited.isEditable()) focused = lastEdited;
             if (focused == null || !focused.isEditable()) throw new IllegalArgumentException("입력 중인 칸이 없어요. 보내기·제출 버튼이 보이면 그 버튼을 tap 해 주세요.");
             if (!focused.isFocused()) focused.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-            once.done(enter(focused, action)); return;
+            once.done(enter(focused, action, args.optString("approved_enter_key"))); return;
         }
         if (action.equals("wait")) {
             long millis = PhoneTools.waitMillis(args), started = SystemClock.uptimeMillis();
@@ -847,7 +1356,7 @@ public final class PhoneService extends AccessibilityService {
                 try {
                     gate.check(ticket); taskGuard.run(); invalidate();
                     once.done(obj("ok", true, "action", action, "waited_seconds", Math.round((SystemClock.uptimeMillis() - started) / 1000.0), "screen_changed", changed, "next", "phone_screen로 결과를 확인하세요"));
-                } catch (IllegalStateException off) { once.done(error(off.getMessage())); }
+                } catch (IllegalStateException off) { once.done(off instanceof UserOnly ? userOnly(off.getMessage()) : error(off.getMessage())); }
             };
             main.postDelayed(() -> finish.accept(false), millis);
             if (args.optBoolean("until_change")) {
@@ -865,14 +1374,14 @@ public final class PhoneService extends AccessibilityService {
             }
             return;
         }
-        boolean[] carried = {false};
+        ScreenMatch.Rebind[] carried = new ScreenMatch.Rebind[1];
         Snapshot current = reading(args, carried);
         // The system UI is never operated, except a tap on a notification or a quick-settings tile, which the gate has judged.
         if (systemUiTap(current, args)) guardProtected(current); else guard(current);
         String element = args.optString("element");
         // Tell the model its reading was refreshed for it. It keeps naming its own reading (its element ids belong to that
         // one); each later action is carried over again, never mixed with ids it has not seen.
-        Result reported = !carried[0] ? once : value -> { try { value.put("reread", true); } catch (Exception ignored) {} once.done(value); };
+        Result reported = carried[0] == null ? once : value -> { try { value.put("reread", true); } catch (Exception ignored) {} once.done(value); };
         if (!element.isEmpty()) { actOnElement(current, element, action, args, ticket, reported); return; }
         if (action.equals("set_text")) throw new IllegalArgumentException("set_text에는 element가 필요해요.");
         float x = coordinate(args, "x", current.width, action.startsWith("scroll") ? current.width / 2f : -1), y = coordinate(args, "y", current.height, action.startsWith("scroll") ? current.height * 0.65f : -1);
@@ -885,13 +1394,14 @@ public final class PhoneService extends AccessibilityService {
         AccessibilityNodeInfo node = current.node(key);
         switch (action) {
             case "press_enter" -> {
+                // run() made press_enter on anything else Enter in its field or a tap on its search key (PhoneEnter).
                 if (!node.isEditable()) throw new IllegalArgumentException("입력칸이 아니에요. 보내기 버튼이 있으면 그 버튼을 눌러 주세요.");
                 if (!node.isFocused()) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-                once.done(enter(node, action));
+                once.done(enter(node, action, args.optString("approved_enter_key")));
             }
             case "set_text" -> {
                 if (!node.isEditable()) throw new IllegalArgumentException("입력할 수 있는 요소가 아니에요.");
-                if (node.isPassword()) throw new IllegalArgumentException("비밀번호는 " + Brand.I + " 입력하지 않아요. 직접 입력해 주세요.");
+                if (node.isPassword()) throw new UserOnly("비밀번호는 " + Brand.I + " 입력하지 않아요. 직접 입력해 주세요.");
                 String text = args.optString("text");
                 if (text.length() > 5000) throw new IllegalArgumentException("입력할 글이 너무 길어요.");
                 Bundle arguments = new Bundle(); arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
@@ -943,6 +1453,12 @@ public final class PhoneService extends AccessibilityService {
     private record SendButton(AccessibilityNodeInfo node, String label) {}
     private SendButton findSend(AccessibilityNodeInfo root) {
         AccessibilityNodeInfo field = lastEdited != null && lastEdited.refresh() && lastEdited.isVisibleToUser() ? lastEdited : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        return nearest(root, field, PhoneSend::sends, "보내기");
+    }
+    /** Which buttons a walk looks for, by their text, description and view id (PhoneSend.sends, PhoneEnter.key). */
+    private interface Wanted { boolean is(String text, String description, String viewId); }
+    /** The wanted button on the live screen that best fits field (in its row and to its right first, PhoneSend.rank), or null. */
+    private static SendButton nearest(AccessibilityNodeInfo root, AccessibilityNodeInfo field, Wanted wanted, String unnamed) {
         int[] fieldBox = null;
         if (field != null) { Rect box = new Rect(); field.getBoundsInScreen(box); fieldBox = new int[]{box.left, box.top, box.right, box.bottom}; }
         AccessibilityNodeInfo best = null; long bestRank = Long.MAX_VALUE; String label = "";
@@ -952,13 +1468,26 @@ public final class PhoneService extends AccessibilityService {
             for (int i = 0; i < node.getChildCount(); i++) { AccessibilityNodeInfo child = node.getChild(i); if (child != null) queue.add(child); }
             if (!node.isVisibleToUser() || !node.isEnabled() || node.isEditable()) continue;
             String text = Snapshot.text(node.getText()), said = Snapshot.text(node.getContentDescription());
-            if (!PhoneSend.sends(text, said, node.getViewIdResourceName())) continue;
+            if (!wanted.is(text, said, node.getViewIdResourceName())) continue;
             Rect box = new Rect(); node.getBoundsInScreen(box);
             if (box.isEmpty()) continue;
             long rank = PhoneSend.rank(new int[]{box.left, box.top, box.right, box.bottom}, fieldBox);
-            if (rank < bestRank) { bestRank = rank; best = node; label = !said.isEmpty() ? said : !text.isEmpty() ? text : "보내기"; }
+            if (rank < bestRank) { bestRank = rank; best = node; label = !said.isEmpty() ? said : !text.isEmpty() ? text : unnamed; }
         }
         return best == null ? null : new SendButton(best, label);
+    }
+    /**
+     * For press_enter, judged with the step: the label of the search key beside the field Enter goes to, when the gate lets a
+     * tap on it run without asking (a routine search key), so enter() presses it if the field takes no Enter; "" otherwise.
+     */
+    private String enterKey(Snapshot current, JSONObject args, AccessibilityNodeInfo root, String goal) {
+        AccessibilityNodeInfo field = enterNode(current, args, root);
+        SendButton key = field == null || root == null ? null : nearest(root, field, PhoneEnter::key, "검색");
+        if (key == null) return "";
+        AccessibilityNodeInfo target = ancestor(key.node(), AccessibilityNodeInfo::isClickable);
+        JSONObject evidence = PhoneDecisionEvidence.action(goal, "phone_action", obj("action", "tap"), current == null ? null : current.json, describe(target == null ? key.node() : target, current));
+        AutomationGate.Verdict verdict = AutomationGate.phoneVerdict(evidence, goal, contentRead);
+        return verdict.allowed() && verdict.tier() == AutomationGate.Tier.ROUTINE ? key.label() : "";
     }
     /** What a send button does, as the gate judges it: a 제출 or submit button submits; any other send button sends. */
     private static AutomationGate.Kind sendKind(String label) {
@@ -972,13 +1501,18 @@ public final class PhoneService extends AccessibilityService {
     }
     /** For the gate: the field press_enter types Enter into (the element, the focused field, or the one just written to). */
     private JSONObject enterField(Snapshot current, JSONObject args, AccessibilityNodeInfo root) {
+        AccessibilityNodeInfo field = enterNode(current, args, root);
+        return field == null ? obj("missing", true) : describe(field, current);
+    }
+    /** The field press_enter types Enter into: the element, the focused field, or the one just written to; null for none. */
+    private AccessibilityNodeInfo enterNode(Snapshot current, JSONObject args, AccessibilityNodeInfo root) {
         AccessibilityNodeInfo field;
         if (!args.optString("element").isEmpty() && current != null) field = current.node(args.optString("element"));
         else {
             field = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
             if ((field == null || !field.isEditable()) && lastEdited != null && lastEdited.refresh() && lastEdited.isVisibleToUser() && lastEdited.isEditable()) field = lastEdited;
         }
-        return field == null || !field.isEditable() ? obj("missing", true) : describe(field, current);
+        return field == null || !field.isEditable() ? null : field;
     }
     /**
      * For the gate: the control a tap actually reaches (H2). A tapped element that is not clickable passes the click to its
@@ -1078,17 +1612,30 @@ public final class PhoneService extends AccessibilityService {
         for (int depth = 0; current != null && depth < 6; depth++, current = current.getParent()) if (wanted.test(current) && current.isEnabled()) return current;
         return null;
     }
-    /** Enter on a field; when the page takes no Enter, the model is pointed at the button instead. */
-    private JSONObject enter(AccessibilityNodeInfo field, String action) {
+    /**
+     * Enter on a field. A field that takes no Enter (many search boxes) gets its search key pressed instead, when the step was
+     * judged with one (key: its label, enterKey) and the key beside the field still has that label; else the model is pointed
+     * at the button.
+     */
+    private JSONObject enter(AccessibilityNodeInfo field, String action, String key) {
         boolean accepted = field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()); invalidate();
-        return obj("ok", accepted, "action", action, "next", accepted ? "phone_screen로 결과를 확인하세요" : "이 입력칸은 엔터를 받지 않아요. 보내기·제출 버튼을 tap 하세요.");
+        if (accepted) return obj("ok", true, "action", action, "next", "phone_screen로 결과를 확인하세요");
+        AccessibilityNodeInfo root = key == null || key.isEmpty() ? null : getRootInActiveWindow();
+        SendButton found = root == null ? null : nearest(root, field, PhoneEnter::key, "검색");
+        AccessibilityNodeInfo target = found == null || !key.equals(found.label()) ? null : ancestor(found.node(), AccessibilityNodeInfo::isClickable);
+        if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            invalidate();
+            return obj("ok", true, "action", action, "pressed", "search_key", "next", "입력칸이 엔터를 받지 않아 옆의 검색 버튼을 눌렀어요. phone_screen로 결과를 확인하세요");
+        }
+        return obj("ok", false, "action", action, "next", "이 입력칸은 엔터를 받지 않아요. 보내기·제출 버튼을 tap 하세요.");
     }
     /**
      * The reading an action targets: the one it names while it is current. After the page redrew (an action of ours, a web
-     * page settling), the screen is read again and the named element carried over when it is plainly still there
-     * (ScreenMatch); otherwise the model is asked to read the screen itself.
+     * page settling), the screen is read again and the named element carried over when it is plainly still there (the
+     * same view showing the same words, else the same label: ScreenMatch.resolve); carried says where it went. Otherwise
+     * the model is asked to read the screen itself.
      */
-    private Snapshot reading(JSONObject args, boolean[] carried) {
+    private Snapshot reading(JSONObject args, ScreenMatch.Rebind[] carried) {
         String id = args.optString("snapshot_id"), element = args.optString("element");
         try { return fresh(id); }
         catch (IllegalStateException stale) {
@@ -1098,12 +1645,12 @@ public final class PhoneService extends AccessibilityService {
             if (root == null || root.getWindowId() != old.windowId || !Snapshot.text(root.getPackageName()).equals(old.packageName) || size.x != old.width || size.y != old.height) throw stale;
             invalidate();
             Snapshot now = new Snapshot(root, revision, size.x, size.y);
-            String key = ScreenMatch.find(old.json.optJSONArray("elements"), element, now.json.optJSONArray("elements"), size.x, size.y);
-            if (key == null) throw stale;
+            ScreenMatch.Rebind found = ScreenMatch.resolve(old.enriched(), element, now.enriched(), now.keyOf(old.nodes.get(element)));
+            if (found == null) throw stale;
             snapshot = now;
             readings.put(now.id, now);
-            try { args.put("element", key).put("snapshot_id", now.id); } catch (Exception e) { throw stale; }
-            carried[0] = true;
+            try { args.put("element", found.to()).put("snapshot_id", now.id); } catch (Exception e) { throw stale; }
+            carried[0] = found;
             return now;
         }
     }
@@ -1279,10 +1826,10 @@ public final class PhoneService extends AccessibilityService {
     /** Installer and security/permission settings: never operated, and not read either. */
     private void guardProtected(Snapshot current) {
         String app = current.packageName;
-        if (app.contains("packageinstaller")) throw new IllegalStateException("앱 설치·삭제 화면은 사용자가 직접 확인해 주세요.");
+        if (app.contains("packageinstaller")) throw new UserOnly("앱 설치·삭제 화면은 사용자가 직접 확인해 주세요.");
         if (app.equals("com.android.settings") || app.endsWith(".settings")) {
             for (String sensitive : new String[]{"접근성", "accessibility", "기기 관리", "device admin", "알 수 없는 앱", "unknown apps", "개발자 옵션", "developer options", "보안", "security", "비밀번호", "password"}) {
-                if (current.screenText.contains(sensitive)) throw new IllegalStateException("보안·권한 관련 설정은 사용자가 직접 바꿔 주세요.");
+                if (current.screenText.contains(sensitive)) throw new UserOnly("보안·권한 관련 설정은 사용자가 직접 바꿔 주세요.");
             }
         }
     }
@@ -1331,8 +1878,13 @@ public final class PhoneService extends AccessibilityService {
         }
         return chosen;
     }
-    /** Starts the app and returns the package it started. */
-    private String openApp(String app, String resolved) {
+    /**
+     * Starts the app and returns the package it started. fresh: from its first screen, its earlier screens closed (a macro
+     * whose app came up where it was left). beside: the navigation app in front while driving on a wide screen (NavBack.beside,
+     * set by the voice assistant): the app opens beside it (Taskbar.besideStart), so the map never leaves the screen; how[0]
+     * says how, "" when it opened as usual.
+     */
+    private String openApp(String app, String resolved, boolean fresh, String beside, String[] how) {
         String wanted = app == null ? "" : app.strip();
         if (wanted.isEmpty() && (resolved == null || resolved.isBlank())) throw new IllegalArgumentException("열 앱 이름이나 패키지를 알려 주세요.");
         PackageManager packages = getPackageManager();
@@ -1344,7 +1896,13 @@ public final class PhoneService extends AccessibilityService {
         if (AutomationGate.bankingApp(chosen) || AutomationGate.bankingApp(found[1])) throw new IllegalStateException(AutomationGate.FORBIDDEN_MESSAGE);
         Intent launch = packages.getLaunchIntentForPackage(chosen);
         if (launch == null) throw new IllegalArgumentException("이 앱은 실행할 수 없어요.");
-        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); invalidate();
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | (fresh ? Intent.FLAG_ACTIVITY_CLEAR_TASK : 0));
+        if (beside != null && !beside.isBlank() && !beside.equals(chosen) && taskbar != null && Taskbar.applies(this)) {
+            String started = Taskbar.besideStart(launch, chosen, beside, this::startActivity);
+            if (started.startsWith("adjacent")) { how[0] = started; invalidate(); return chosen; }
+            launch.removeFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        }
+        startActivity(launch); invalidate();
         return chosen;
     }
     private static float coordinate(JSONObject args, String name, int limit, float fallback) {
@@ -1398,6 +1956,8 @@ public final class PhoneService extends AccessibilityService {
         params.gravity = Gravity.TOP | Gravity.END;
         float[] start = new float[4]; boolean[] moved = new boolean[1];
         stop.setOnTouchListener((view, event) -> {
+            // See-through while a screen recording writes frames: a touch pauses it first (then it shows again).
+            if (RecordControl.veiledTouch(view, event)) return true;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> { start[0] = event.getRawX(); start[1] = event.getRawY(); start[2] = params.x; start[3] = params.y; moved[0] = false; }
                 case MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
@@ -1420,8 +1980,11 @@ public final class PhoneService extends AccessibilityService {
         }
         placeStop();
         getSystemService(WindowManager.class).addView(stop, params);
+        RecordControl.onVeil(stopVeil); stopVeil.run();
         if (anchor != null) anchor.armed(true);
     }
+    /** Not in a screen recording: see-through while it writes frames (RecordControl's veil). */
+    private final Runnable stopVeil = () -> { FrameLayout stop = stopButton; if (stop != null) stop.setAlpha(RecordControl.veiled() ? 0f : 1f); };
     /** A light fingerprint of what the active window shows (its texts), to notice a change during a wait; kept nowhere. */
     private String signature() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -1444,6 +2007,7 @@ public final class PhoneService extends AccessibilityService {
     }
     private void removeStop() {
         if (stopButton == null) return;
+        RecordControl.offVeil(stopVeil);
         try { getSystemService(WindowManager.class).removeView(stopButton); } catch (IllegalArgumentException ignored) {}
         stopButton = null; stopParams = null;
         if (anchor != null) anchor.armed(false);

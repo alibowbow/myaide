@@ -15,12 +15,22 @@ public final class GptSpeed {
         if (speed.equals("fast")) return "fast";
         throw new IllegalArgumentException("지원하는 GPT 속도를 선택해 주세요.");
     }
-    /** A submitted Fast choice is consent for one account epoch, not whichever account later dequeues it. */
-    public static void requireConsent(JSONObject profile, String currentEpoch) {
-        if (!WorkBook.CHATGPT.equals(profile.optString("engine")) || !"fast".equals(normalize(profile.optString("speed", "standard")))) return;
+    /** What an answer says when it went at standard speed though Fast was chosen. */
+    public static final String STANDARD = "Fast를 쓸 수 없어 표준 속도로 답했어요.";
+    /**
+     * A submitted Fast choice is consent for one account epoch, not whichever account later dequeues it: false when this
+     * profile asks for Fast under another epoch. Such a turn goes at standard speed with STANDARD under it, never stopped
+     * (준: "제약덩어리 앱"); true for every profile that does not ask for Fast.
+     */
+    public static boolean consented(JSONObject profile, String currentEpoch) {
+        if (profile == null || !WorkBook.CHATGPT.equals(profile.optString("engine")) || !"fast".equals(normalize(profile.optString("speed", "standard")))) return true;
         String submittedEpoch = profile.optString("speedConsentEpoch");
-        if (submittedEpoch.isEmpty() || currentEpoch == null || !submittedEpoch.equals(currentEpoch))
-            throw new java.util.concurrent.CancellationException("GPT 연결이 바뀌어 저장된 Fast 요청을 멈췄어요. 속도를 다시 선택해 주세요.");
+        return !submittedEpoch.isEmpty() && currentEpoch != null && submittedEpoch.equals(currentEpoch);
+    }
+    /** The speed a request goes at: Fast only where this connection and model are known to take it (supported), else standard. */
+    public static String usable(String mode, String model, JSONArray catalog, String speed) {
+        String asked = normalize(speed);
+        return asked.equals("fast") && !supported(mode, model, catalog) ? "standard" : asked;
     }
     public static boolean supported(String mode, String model, JSONArray catalog) {
         // SIWC public Responses transport support is not established by Codex's own Fast-mode UI.
@@ -41,10 +51,12 @@ public final class GptSpeed {
         }
         return false;
     }
-    /** Standard preserves the prior request exactly. Fast is never inferred or sent on another credential route. */
+    /**
+     * Standard preserves the prior request exactly. Fast is never inferred or sent on another credential route: a Fast choice
+     * this connection and model are not known to take goes at standard speed (the caller says so with STANDARD, after usable).
+     */
     public static JSONObject apply(JSONObject payload, String mode, String model, JSONArray catalog, String speed) {
-        if (normalize(speed).equals("standard")) return payload;
-        if (!supported(mode, model, catalog)) throw new IllegalArgumentException("이 연결과 모델에서 Fast 지원을 확인하지 못했어요. 기본 속도를 선택해 주세요.");
+        if (!usable(mode, model, catalog, speed).equals("fast")) return payload;
         try { payload.put("service_tier", "fast"); } catch (Exception e) { throw new IllegalStateException(e); }
         return payload;
     }

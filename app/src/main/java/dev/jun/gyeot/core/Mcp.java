@@ -94,11 +94,40 @@ public final class Mcp {
         String name = slug + "__" + (tool == null ? "" : tool.replaceAll("[^A-Za-z0-9_]", "_"));
         return name.length() > 64 ? name.substring(0, 64) : name;
     }
-    /** Read-only when the server says so (annotations.readOnlyHint); everything else may change something. */
+    /**
+     * Read-only when the server says so (annotations.readOnlyHint). readOnlyHint is optional in MCP and many servers leave it out:
+     * then a tool whose name only reads (slack_read_channel, notion-search, list_events, getPage) is a read, and anything with a
+     * word that changes data (send, create, update, delete, share, schedule …), a destructive hint or no such word may change
+     * something (검토: every read tool of such a server was refused on "슬랙 메시지 요약해 줘").
+     */
     public static boolean readOnly(JSONObject tool) {
-        JSONObject annotations = tool == null ? null : tool.optJSONObject("annotations");
-        return annotations != null && annotations.optBoolean("readOnlyHint", false);
+        if (tool == null) return false;
+        JSONObject annotations = tool.optJSONObject("annotations");
+        if (annotations != null && annotations.has("readOnlyHint")) return annotations.optBoolean("readOnlyHint", false);
+        if (annotations != null && annotations.optBoolean("destructiveHint", false)) return false;
+        return readsByName(tool.optString("name"));
     }
+    /** A tool's name that only reads: a read word (search, read, get, list …) and no word that changes data. */
+    static boolean readsByName(String name) {
+        boolean reads = false;
+        for (String word : (name == null ? "" : name).replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(java.util.Locale.ROOT).split("[^a-z0-9]+")) {
+            if (WRITE_WORDS.contains(word)) return false;
+            reads |= READ_WORDS.contains(word);
+        }
+        return reads;
+    }
+    /** A saved connector function ({tool, readOnly}): read-only as saved, or by its tool's name (one saved before names counted). */
+    public static boolean readOnlyTarget(JSONObject target) {
+        return target != null && (target.optBoolean("readOnly") || readsByName(target.optString("tool")));
+    }
+    private static final java.util.Set<String> READ_WORDS = java.util.Set.of("search", "read", "get", "list", "fetch", "find", "query", "view", "lookup",
+        "describe", "show", "retrieve", "count", "status", "info", "whoami", "download", "browse", "preview", "summarize", "export", "check", "inspect", "history");
+    private static final java.util.Set<String> WRITE_WORDS = java.util.Set.of("send", "post", "create", "update", "delete", "remove", "write", "add", "set", "upload",
+        "share", "move", "edit", "reply", "schedule", "invite", "comment", "react", "archive", "trash", "append", "insert", "publish", "put", "patch", "merge", "close",
+        "mark", "label", "assign", "save", "draft", "submit", "execute", "run", "start", "stop", "cancel", "approve", "rename", "copy", "duplicate", "restore",
+        "complete", "resolve", "spawn", "link", "unlink", "convert", "forward", "respond", "unmark", "untrash", "pin", "unpin", "kick", "join", "leave", "invoke",
+        "trigger", "deploy", "modify", "replace", "clear", "reset", "import", "transfer", "pay", "buy", "order", "book", "register", "subscribe", "unsubscribe",
+        "follow", "unfollow", "like", "vote", "rsvp", "accept", "decline", "grant", "revoke", "lock", "unlock", "enable", "disable", "toggle", "apply", "push", "commit");
 
     /**
      * Gemini declarations for a connector's tools/list result, at most `limit`, each remembering its tool name:

@@ -347,6 +347,8 @@ public final class GeminiWork {
         public String stage() { return stage; }
         public String failure() { return failure; }
         public boolean finished() { return !finish.isEmpty(); }
+        /** Stopped at its output limit (MAX_TOKENS): the text is the answer so far, to keep with how to go on. A safety stop is not this. */
+        public boolean cut() { return "MAX_TOKENS".equals(finish); }
         /** The model that answered, e.g. "gemini-3.8-flash" behind "gemini-flash-latest"; "" when not told. */
         public String version() { return version; }
         public String note() { return note; }

@@ -75,11 +75,13 @@ public class PhoneSecurityMenuTests {
     }
     @Test public void watchShowsSwitchAndVisibleState() {
         var a=Robolectric.buildActivity(PhoneSecurityActivity.class).setup().get();
-        Switch toggle=(Switch)find(a.getWindow().getDecorView(),v->v instanceof Switch);
+        // 변경 알림's switch (문자 사기 경고 has one too, above it).
+        Predicate<View> watch=v->v instanceof Switch s && String.valueOf(s.getContentDescription()).startsWith("변경 알림");
+        Switch toggle=(Switch)find(a.getWindow().getDecorView(),watch);
         assertFalse(toggle.isChecked()); assertEquals("꺼짐",toggle.getText().toString().trim());
         SecurityWatch.prefs(a).edit().putBoolean("watch",true).commit();
         tap(a,"금융 피해 대응 안내"); a.onBackPressed();
-        toggle=(Switch)find(a.getWindow().getDecorView(),v->v instanceof Switch);
+        toggle=(Switch)find(a.getWindow().getDecorView(),watch);
         assertTrue(toggle.isChecked()); assertEquals("켜짐",toggle.getText().toString().trim());
     }
     @Test @Config(qualifiers="w720dp-h720dp") public void browsingAnAppCanBeReversedWithoutChangingIt() throws Exception {

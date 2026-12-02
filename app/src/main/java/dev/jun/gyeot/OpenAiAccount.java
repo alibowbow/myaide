@@ -426,16 +426,23 @@ final class OpenAiAccount {
          * lookup fails, so retrying over public DNS cannot repeat a request.
          */
         static Exchange open(String method, String url, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws IOException {
+            return open(method, url, headers, body, timeoutMs, cancel, false);
+        }
+        /**
+         * kept: closing the exchange after its whole body was read leaves the connection to the system's pool for the next
+         * request to the same host (no disconnect), so that one needs no new TLS handshake (GroqWork, 음성조작 모드).
+         */
+        static Exchange open(String method, String url, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel, boolean kept) throws IOException {
             URI target = URI.create(url);
             String host = target.getHost();
             if (!DirectHttps.preferred(host)) {
-                try { return system(method, target, headers, body, timeoutMs, cancel); }
+                try { return system(method, target, headers, body, timeoutMs, cancel, kept); }
                 catch (UnknownHostException error) { DirectHttps.remember(host); }
             }
             DirectHttps.Response response = DirectHttps.send(method, target, headers, body, timeoutMs, HttpsURLConnection.getDefaultHostnameVerifier(), cancel);
             return new Exchange(response.status, response.body, response.headers, response::close);
         }
-        private static Exchange system(String method, URI target, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws IOException {
+        private static Exchange system(String method, URI target, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel, boolean kept) throws IOException {
             HttpURLConnection connection = (HttpURLConnection) target.toURL().openConnection();
             // The stop is in place before any network I/O. A disconnect before the connection exists does nothing, so a stop
             // that comes first (run, or marked STOPPED by its caller) is also checked before the connection starts and before the
@@ -455,7 +462,8 @@ final class OpenAiAccount {
                 Map<String, String> received = new LinkedHashMap<>();
                 for (Map.Entry<String, java.util.List<String>> field : connection.getHeaderFields().entrySet())
                     if (field.getKey() != null && field.getValue() != null && !field.getValue().isEmpty()) received.put(field.getKey().toLowerCase(java.util.Locale.ROOT), String.join(", ", field.getValue()));
-                return new Exchange(status, input == null ? InputStream.nullInputStream() : input, received, connection::disconnect);
+                InputStream stream = input == null ? InputStream.nullInputStream() : input;
+                return new Exchange(status, stream, received, kept ? () -> { try { stream.close(); } catch (IOException ignored) {} } : connection::disconnect);
             } catch (IOException error) {
                 connection.disconnect();
                 // A stopped request never falls back to DirectHttps (open() retries only an unknown host).

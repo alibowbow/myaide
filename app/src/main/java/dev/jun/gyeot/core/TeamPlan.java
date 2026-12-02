@@ -9,10 +9,15 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /** A roster contains model identities, never credentials or mutable global provider settings. */
 public final class TeamPlan {
-    public static final java.util.List<String> ENGINES = java.util.List.of(WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM);
+    public static final java.util.List<String> ENGINES = java.util.List.of(WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ);
     public static final String TOOL = "delegate_tasks";
     public static final String SUBMIT_FILES = "submit_team_files", INSPECT_FILES = "inspect_team_files", APPLY_FILES = "apply_team_changes";
-    public static final int DEFAULT_PARALLEL = 4, MAX_PARALLEL = 8, MAX_PROFILES = 12, MAX_BATCH = 16, MAX_TASKS = 32;
+    public static final int DEFAULT_PARALLEL = 4, MAX_PARALLEL = 8, MAX_BATCH = 16, MAX_TASKS = 32;
+    /**
+     * Model profiles a team list may hold (far past everyday use; it was 12), and how many the automatic list prepares from
+     * the connected AIs (the user adds more by hand).
+     */
+    public static final int MAX_PROFILES = 200, AUTO_PROFILES = 12;
     public static final int TASK_CHARS = 8_000, CONTEXT_CHARS = 16_000, RESULT_CHARS = 10_000;
     private TeamPlan() {}
     public static int parallel(int value) { return Math.max(1, Math.min(MAX_PARALLEL, value)); }
@@ -107,7 +112,7 @@ public final class TeamPlan {
     public static JSONObject profile(JSONObject raw) {
         if (raw == null) throw new IllegalArgumentException("모델 프로필이 비어 있어요.");
         String engine = raw.optString("engine"), model = ModelIds.current(raw.optString("engine"), raw.optString("model").strip());
-        if (!Set.of(WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM).contains(engine)
+        if (!Set.of(WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ).contains(engine)
                 || model.isEmpty() || model.length() > 160 || model.chars().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c)))
             throw new IllegalArgumentException("에이전트의 제공자와 모델을 확인해 주세요.");
         if (WorkBook.NIM.equals(engine)) NimProtocol.model(model);
@@ -156,7 +161,7 @@ public final class TeamPlan {
             choices.put(engine, new java.util.ArrayList<>(ids));
         }
         JSONArray result = arr(); int round = 0;
-        while (result.length() < MAX_PROFILES) {
+        while (result.length() < AUTO_PROFILES) {
             boolean found = false;
             for (Map.Entry<String, java.util.List<String>> entry : choices.entrySet()) {
                 if (round >= entry.getValue().size()) continue;
@@ -166,7 +171,7 @@ public final class TeamPlan {
                     result.put(profile(obj("id", id, "engine", engine, "model", model, "name", labels.apply(engine, model),
                         "effort", efforts.apply(engine, model), "enabled", true, "customName", false)));
                 } catch (IllegalArgumentException ignored) { /* A removed/unsupported model is not a runnable candidate. */ }
-                if (result.length() == MAX_PROFILES) break;
+                if (result.length() == AUTO_PROFILES) break;
             }
             if (!found) break; round++;
         }

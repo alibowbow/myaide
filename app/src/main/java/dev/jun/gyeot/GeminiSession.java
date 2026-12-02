@@ -22,6 +22,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
+    /** Where the app sends what GPT-Live is to say of its hands' answer (Listener.handsAnswer). Any thread. */
+    interface Said {
+        /** What the voice says for that answer, which closes its hand-off; later calls do nothing. */
+        void result(String text);
+        /** A short word said meanwhile, while the hand-off stays open (a check that takes a while). */
+        void meanwhile(String text);
+    }
     interface Listener {
         default void ready() {}
         /** The socket and its TLS handshake are open; the setup goes out next, and setupComplete (ready) follows. */
@@ -36,6 +43,38 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         default void audio(byte[] pcm) {}
         default void transcript(String text, boolean interim) {}
         default void transcriptLanguage(String text, String language, boolean interim) { transcript(text, interim); }
+        /** The user's words the voice has not acted on yet (GPT-Live): to show, not an input. */
+        default void heardPartial(String text) {}
+        /** A turn of words the voice let pass (GPT-Live): heard, never an input; no activity for 자동 종료. */
+        default void heardIgnored(String text) {}
+        /**
+         * Final words said before the answer now playing, taken in late (GPT-Live's hand-off once its hands acted on it): an
+         * input of their own that does not cut what plays, since they came first.
+         */
+        default void heardBefore(String text) { heardBefore(text, false); }
+        /** heardBefore for words still coming (interim) too: GPT-Live takes in words it acted on as they come. */
+        default void heardBefore(String text, boolean interim) { transcriptLanguage(text, "", interim); }
+        /** What sounds around the user now (a song or a video playing, and in which app), for GPT-Live's hand-offs. Any thread; never blocks. */
+        default dev.jun.gyeot.core.VoiceAddress.Scene scene() { return dev.jun.gyeot.core.VoiceAddress.Scene.QUIET; }
+        /**
+         * A hand-off the app does itself at once, with no turn of the hands (GPT-Live: a plain media key, a song to play):
+         * function is DeviceActions.MEDIA or PlayRequest.FUNCTION with its arguments, and done gets its result once (any
+         * thread). Main thread; false when it is not taken (the hands do it then).
+         */
+        default boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) { return false; }
+        /**
+         * An answer of GPT-Live's hands, before the voice says anything of it (GPT-Live speaks in real time, so its sound is
+         * never held for a check: the answer is). said.result gets what the voice is to say, once; said.meanwhile a short word
+         * while a check takes a while. Nothing at all when the hands are to go on (a progress line): their next answer comes
+         * here again, for the same hand-off. Main thread.
+         */
+        default void handsAnswer(String text, Said said) { said.result(text); }
+        /**
+         * A hand-off goes to GPT-Live's hands as a new job: the app's phone job and report waiting on them before are over
+         * (their hand-off was closed with a word). Words alone, a song's line or what the voice answered itself, never end it.
+         * Main thread, before the hand-off's words.
+         */
+        default void handsJob() {}
         default void outputText(String text) {}
         default void generationComplete() {}
         /** One spoken utterance ended; Extended Thinking can still be processing the request. */

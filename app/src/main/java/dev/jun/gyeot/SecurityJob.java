@@ -19,12 +19,18 @@ public final class SecurityJob extends JobService {
             boolean retry=false;
             try {
                 var scan=SecurityWatch.refresh(this,()->cancelled.get() || !SecurityWatch.enabled(this));
-                if (scan!=null && scan.alerts()>0 && !cancelled.get() && SecurityWatch.enabled(this))
-                    SecurityWatch.notifyChanges(this,scan.alerts());
+                if (scan!=null && !cancelled.get() && SecurityWatch.enabled(this)) {
+                    // Each urgent change on its own notification; the rest as the one summary that opens 최근 변경.
+                    var telling=dev.jun.gyeot.core.ZombieCheck.telling(scan.urgent(),scan.alerts());
+                    SecurityWatch.notifyUrgent(this,telling.each());
+                    if (telling.summary()>0) SecurityWatch.notifyChanges(this,telling.summary());
+                }
             } catch (Exception unavailable) { retry=true; }
             boolean reschedule=retry;
             new Handler(Looper.getMainLooper()).post(() -> {
                 if (active.remove(params.getJobId(),cancelled)) jobFinished(params,reschedule);
+                // A content-trigger job runs once: watch the settings again (after finishing, so the new one is not stopped with this).
+                if (params.getJobId()==SecurityWatch.TRIGGER && !reschedule) SecurityWatch.watchSettings(this);
             });
         },"phone-security-check").start();
         return true;
