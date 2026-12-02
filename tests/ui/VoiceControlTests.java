@@ -891,12 +891,13 @@ public class VoiceControlTests {
             assertEquals("길안내를 끌까요? ‘응’ 하면 할게요", store.status);
             android.speech.tts.TextToSpeech voice = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
             assertNotNull("the question is said aloud", voice);
-            shadowOf(voice).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); idle();
-            assertEquals("said as a sentence", "길안내를 끌까요? 응 하시면 할게요", shadowOf(voice).getLastSpokenText());
-            // Asked, not yet playing: nothing is hushed (the engine may take seconds to start, or never).
+            // Asked, the voice engine not ready yet: nothing is hushed (it may take seconds to start, or never).
             long hush = ReflectionHelpers.<Long>getField(service, "hushUntil");
             assertTrue("no hush before the voice plays", hush <= android.os.SystemClock.uptimeMillis());
-            // Playing: what the microphone hears is the question.
+            // Robolectric's engine "speaks" at once (onStart, then onDone on the main looper).
+            shadowOf(voice).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); idle();
+            assertEquals("said as a sentence", "길안내를 끌까요? 응 하시면 할게요", shadowOf(voice).getLastSpokenText());
+            // Playing (said again: the listener as a real engine calls it): what the microphone hears is the question.
             shadowOf(voice).getUtteranceProgressListener().onStart("voice-control-question"); idle();
             say(service, "응");
             assertTrue("heard while the question plays: no yes", ended.isEmpty());

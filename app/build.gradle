@@ -10,7 +10,8 @@ android {
         minSdk 33
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
-        // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here.
+        // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
+        // (0.4.715 again: its first build stopped at two screen tests, no release).
         versionCode 740
         versionName '0.4.715'
     }

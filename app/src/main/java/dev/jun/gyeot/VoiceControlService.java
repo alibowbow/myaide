@@ -567,12 +567,15 @@ public final class VoiceControlService extends Service {
             waiting = null;
             boolean due = SystemClock.uptimeMillis() - held.since() < CONFIRM_MS;
             if (due && dev.jun.gyeot.core.DeviceActions.affirmative(words)) {
+                // Answered: no longer a question for a repeat to answer (0.4.714 kept it 12 s, and a song's "이제 끝내자" right
+                // after 준's "응" was taken as the same command said again: the guidance ended with no question).
+                lastAsked = null;
                 t.how = "응";
                 if ("tap".equals(held.act().optString("tool"))) tap(held.act(), held.words(), mine, t);
                 else act(held.act(), held.readBack() ? words : held.words(), "", mine, t);
                 return;
             }
-            if (due && words.matches("^(아니|아냐|아니야|하지 ?마|됐어|취소|그만)\\S*$")) { show("안 할게요", ""); remember(words, "취소함"); return; }
+            if (due && words.matches("^(아니|아냐|아니야|하지 ?마|됐어|취소|그만)\\S*$")) { lastAsked = null; show("안 할게요", ""); remember(words, "취소함"); return; }
         }
         // "… 중 어느 거요?" was asked (준: "지피티 6.1테라로 바꿔달라 아무리말해도 같은 메세지가 떠"): "테라", "솔", "첫 번째" alone
         // is the answer for a little while, with no 바꿔 (before, a name alone was no model change and went to the AI).
