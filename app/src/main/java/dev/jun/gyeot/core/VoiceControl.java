@@ -173,7 +173,7 @@ public final class VoiceControl {
             + "- 헷갈리면 무시한다. 무시한 말은 주인이 다시 말하면 되지만, 잘못한 조작은 되돌리기 어렵다.\n\n"
             + "조작한다 (act do): 휴대폰에게 하는 분명한 명령(…열어, 켜 줘, 꺼, 틀어 줘, 다음 곡, 소리 줄여, 집으로 안내해 줘, 카톡 열어)이고 도구 하나로 되는 일.\n"
             + "- [상황]의 '자주 가는 곳' 이름에 가자·가 줘·안내해 줘가 붙으면(\"집으로 가자\", \"회사 가 줘\") 길안내 명령이다: navigate, destination은 그 이름 그대로. \"집에 갈래?\", \"집에 갈게\"는 사람에게 하는 말이다.\n"
-            + "- 홈·홈 화면·바탕화면으로 가라는 말은 길안내가 아니라 phone_key home, 뒤로·이전 화면은 phone_key back.\n"
+            + "- 홈·홈 화면·바탕화면으로 가라는 말은 길안내가 아니라 phone_key home, 뒤로·이전 화면은 phone_key back. 시키는 말(가 줘, 바꿔 줘, 내려 줘) 없이 이름만 들린 \"홈으로\", \"세로 화면\", \"알림창\"은 조각이라 무시한다.\n"
             + "- 길안내 중에 무엇인지 말하지 않은 \"종료해 줘\", \"꺼 줘\"는 navigate_end, 음악만 나오는 중이면 media pause.\n"
             + "- 최근에 들린 말과 한 일을 보고 '그거', '다시', '하나 더', '반대로'를 푼다.\n"
             + "- say: 한 일을 해요체 한 줄로 짧게(\"카카오톡 열었어요\", \"다음 곡으로 넘겼어요\", \"다크 모드 켰어요\", \"집으로 안내할게요\").\n"
@@ -307,6 +307,9 @@ public final class VoiceControl {
         String tool = act == null ? "" : act.optString("tool");
         if ("navigate_end".equals(tool)) return !VoiceWords.namesGuidance(words);
         if ("close_app".equals(tool)) return VoiceWords.bareOff(words) || playing && act.optString("app").isBlank();
+        // A key or the screen's direction a model picked for a name with no order in it ("홈으로!" on the radio, a video's "세로
+        // 화면": the free model pressed home and turned the screen for these): the phone's own reading leaves them, so asked.
+        if ("phone_key".equals(tool) || "rotation".equals(tool)) return !VoiceWords.ordered(words);
         return false;
     }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
@@ -327,6 +330,8 @@ public final class VoiceControl {
             case "navigate" -> { String to = cut(act.optString("destination").strip(), 14); yield (to.isEmpty() ? "길" : to + ro(to)) + " 안내할까요?"; }
             case "navigate_end" -> "길안내를 끌까요?";
             case "close_app" -> (app.isEmpty() ? "지금 앱을" : "‘" + cut(app, 14) + "’") + " 닫을까요?";
+            case "phone_key" -> switch (act.optString("key")) { case "back" -> "뒤로 갈까요?"; case "recents" -> "최근 앱을 열까요?"; case "notifications" -> "알림창을 내릴까요?"; default -> "홈 화면으로 갈까요?"; };
+            case "rotation" -> switch (act.optString("mode")) { case "landscape" -> "화면을 가로로 돌릴까요?"; case "portrait" -> "화면을 세로로 돌릴까요?"; default -> "자동 회전을 켤까요?"; };
             default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";
         };
         return what + (playing ? " ‘응 해 줘’ 하면 할게요" : " ‘응’ 하면 할게요");

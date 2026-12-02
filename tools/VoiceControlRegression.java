@@ -824,6 +824,16 @@ final class VoiceControlRegression {
         same("‘YouTube’ 닫을까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(closeNamed), "with the app");
         check(VoiceControl.confirmFirst(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마한테 전화해") && !VoiceControl.confirmFirst(new JSONObject().put("tool", "open_app").put("app", "카카오톡"), true, "카톡 열어"), "the rest as before");
 
+        // A key or the screen's direction a model picks for a name with no order in it (the free model answered phone_key home to
+        // a radio's "홈으로!" and rotation to a video's "세로 화면"): asked; an order is done.
+        JSONObject homeKey = new JSONObject().put("tool", "phone_key").put("key", "home"), upright = new JSONObject().put("tool", "rotation").put("mode", "portrait");
+        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면", "뒤로", "알림창", "최근 앱"}) check(VoiceControl.confirmFirst(homeKey, true, w) && VoiceControl.confirmFirst(homeKey, false, w), "a key on a name alone waits for a yes: " + w);
+        for (String w : new String[]{"세로 화면", "가로 모드", "세로", "가로 방향으로"}) check(VoiceControl.confirmFirst(upright, true, w), "the direction on a name alone waits for a yes: " + w);
+        for (String w : new String[]{"홈 화면으로 좀 가 줄래", "첫 화면으로 돌아가 줘", "뒤로 한 번 가 줘", "화면 좀 세로로 돌려", "가로로 눕혀 줘요"}) check(!VoiceControl.confirmFirst(homeKey, true, w) && !VoiceControl.confirmFirst(upright, true, w), "an order: done: " + w);
+        same("홈 화면으로 갈까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(homeKey), "the key's question");
+        same("화면을 세로로 돌릴까요? ‘응 해 줘’ 하면 할게요", VoiceControl.confirmQuestion(upright, true), "the direction's question, on music");
+        check(VoiceControlPrompt.rules().contains("이름만 들린"), "the model is told a name alone is a fragment");
+
         // The confirm after 안내종료 ("안내를 종료할까요?" → 종료 · 확인 · 예 · 네): only a button whose whole words are the answer.
         List<String> yes = BuddyActs_NAV_END_YES;
         for (String shown : new String[]{"예상 도착 21:40", "도착 예정 21:40", "예상 소요 시간", "네거리", "신월네거리", "네이버 예약", "경로 확인", "확인하기", "종료 안 함", "예약", "네이버 지도", "안내를 종료할까요?", "종료하시겠습니까?"})

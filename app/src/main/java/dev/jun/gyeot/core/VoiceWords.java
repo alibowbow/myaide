@@ -129,6 +129,8 @@ public final class VoiceWords {
         }
         return kept.toString();
     }
+    /** Whether the words end as an order to the phone does ("…가 줘", "…바꿔", "…내려 줄래"); a name alone ("홈으로", "세로 화면") does not. */
+    public static boolean ordered(String words) { return OWNER_END.matcher(VoiceControl.flat(words)).find(); }
     /**
      * A piece heard beside a navigation prompt is the owner's: three letters or more, not in the navigation's register, and
      * ending as an order does, or one of the commands that name what they act on (다음 곡, 소리 줄여), or naming the mode
@@ -216,7 +218,7 @@ public final class VoiceWords {
         if (command != VoiceControl.Command.NONE) return new Local("command:" + command.name(), null, "");
         if (SpokenModels.asked(words)) return new Local("model", null, "");
         // While the navigation voice was speaking, only an order ("…종료해 줘"); its own "안내를 종료(합니다)" cut short is the model's.
-        if (endsGuidance(words) && (!navVoice || OWNER_END.matcher(VoiceControl.flat(words)).find())) return of("do", "", "tool", "navigate_end");
+        if (endsGuidance(words) && (!navVoice || ordered(words))) return of("do", "", "tool", "navigate_end");
         if (navigating && !playing && bareOff(words)) return of("ask", "", "tool", "navigate_end");
         VoiceFast.Hit fast = VoiceFast.match(words, navVoice);
         if (fast != null) return new Local("do", fast.act(), fast.say());

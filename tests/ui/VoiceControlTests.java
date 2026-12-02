@@ -819,8 +819,9 @@ public class VoiceControlTests {
      */
     @Test public void aLoneYesAnswersOnlyInAQuietCar() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
-        List<FakeEar> ears = new ArrayList<>(); List<String> ended = new ArrayList<>(), asked = new ArrayList<>();
+        List<FakeEar> ears = new ArrayList<>(); List<String> ended = new ArrayList<>(), asked = new ArrayList<>(), keys = new ArrayList<>();
         BuddyActs.navigationEnder = pkg -> { ended.add(pkg); return true; };
+        PhoneService.keys = key -> { keys.add(key); return true; };
         java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays; boolean[] music = {false};
         VoiceControlService.plays = context -> music[0];
         GroqWork.Net realNet = GroqWork.net; String[] answer = {"{\"act\":\"ignore\"}"};
@@ -857,8 +858,17 @@ public class VoiceControlTests {
             ended.clear();
             hear(service, "네이버 지도 길안내 좀 꺼 줄래");
             assertEquals("named: at once", List.of(NMAP), ended);
+
+            // A radio's "홈으로!": the free model answered phone_key home (tools/voice_control_eval.py). A name with no order in
+            // it is asked about; "홈 화면으로 좀 가 줄래" is an order and is done.
+            answer[0] = "{\"act\":\"do\",\"tool\":\"phone_key\",\"key\":\"home\",\"say\":\"홈 화면으로 이동했어요\"}";
+            hear(service, "홈으로!");
+            assertTrue("home is not pressed on a name alone: " + store.status, keys.isEmpty());
+            assertEquals("홈 화면으로 갈까요? ‘응 해 줘’ 하면 할게요", store.status);
+            hear(service, "홈 화면으로 좀 가 줄래");
+            assertEquals("an order is done", List.of("home"), keys);
         } finally {
-            guiding(false); GroqWork.net = realNet; VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; service.onDestroy();
+            guiding(false); GroqWork.net = realNet; VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; PhoneService.keys = null; service.onDestroy();
         }
     }
 
