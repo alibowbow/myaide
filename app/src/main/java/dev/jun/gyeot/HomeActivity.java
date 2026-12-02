@@ -261,8 +261,8 @@ public final class HomeActivity extends Activity {
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == LOCATION) pushBoard();
-        // The month card's 캘린더 허용: its events now.
-        if (request == MonthCard.PERMISSION && month != null) month.reload();
+        // The month card's 캘린더 허용: its events now; its 저장·삭제 asked for writing: the save goes on.
+        if ((request == MonthCard.PERMISSION || request == MonthCard.WRITE) && month != null) month.answered(request);
         if (request == MIC) {
             if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) voice();
             else js("launcher.voice('error'," + JSONObject.quote("마이크를 허용해야 퍼레와 말로 이야기할 수 있어요") + ")");
@@ -498,6 +498,8 @@ public final class HomeActivity extends Activity {
     }
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c); systemBars();
+        // Folded or unfolded with the month card up: laid out again for the new window (two panes on the wide one).
+        if (month != null) month.resized();
         if (ready && web != null) web.evaluateJavascript("launcher.resized()", null);
     }
     @Override protected void onDestroy() {

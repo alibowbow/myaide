@@ -637,6 +637,13 @@ if __name__ == '__main__':
     quick.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', quick, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/QuickToggleRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (quick, jars[-1]))), 'dev.jun.gyeot.core.QuickToggleRegression'])
+    # 홈 달력에서 일정 고치기 (core/EventEdit; 준: "새로 앱창 안 띄우고 일정 수정 바로 할 수 있게 해줘"): a new event's start, the length
+    # kept when the start moves, an end before the start refused, all-day as UTC midnights with an exclusive end, read-only
+    # reasons, and what a save or delete writes (by id, an exception for 이 일정만, the series row for 모든 반복 일정, a checked move).
+    event_edit = BUILD / 'event-edit-checks'
+    event_edit.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', event_edit, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/EventEditRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (event_edit, jars[-1]))), 'dev.jun.gyeot.core.EventEditRegression'])
     # 남는 한도 (core/SpareQuota): what each free model can still take, a talk or chore spread so one model is not used up
     # while others idle (the routing before must fail the same day), spare work's window and budget, the browser's next AI.
     spare = BUILD / 'spare-quota-checks'
