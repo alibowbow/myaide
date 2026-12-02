@@ -415,7 +415,10 @@ final class VideoAskPanel {
         int count = picture ? pictureCount() : 1;
         String aspect = pictureAspect(), detail = pictureDetail();
         // The style chosen (+ → 그림 설정 → 스타일) binds the look; GPT에게 맡기기 sets none and GPT chooses it (the user's own words win).
-        String style = pictureStyle(), look = VideoChat.direction(style);
+        // The kind asked (그래픽 레코딩, 4컷 만화, 인포그래픽) keeps its own look in any style: a drawn kind takes only the style's palette,
+        // surface, mood and restraint (준: "그래픽레코딩을 골라도 적용이 안되는데? 안에서 모던을 적용하니 충돌난거 아냐?").
+        String kind = VideoChat.kindOf(question.sent());
+        String style = pictureStyle(), look = VideoChat.direction(style, kind);
         job.status = question.summary() ? "Gemini가 영상을 보는 중" : keepLast ? "페이지에 저장하는 중" : page ? "페이지를 만드는 중" : picture ? "그릴 내용을 정리하는 중" : "생각하는 중"; waiting.setText(job.status); draw();
         // On the app's own threads: closing the panel or leaving 마이튜브 does not end it; only 멈추기 does.
         RUN.execute(() -> {
@@ -453,7 +456,7 @@ final class VideoAskPanel {
                 } else if (picture) {
                     // The AI chosen here writes the pictures' prompts from the video, then GPT image draws them one by one.
                     status(v, job, "그릴 내용을 정리하는 중");
-                    String planned = MyTubeClient.askScoped(store, ScopedModels.videoChat(store), VideoChat.pictures(count, aspect, detail, look), VideoChat.chatInput(v, script, sent) + (count > 1 ? "\n\n그림 " + count + "장으로 그려 주세요." : ""), job.stop, name -> by[0] = name);
+                    String planned = MyTubeClient.askScoped(store, ScopedModels.videoChat(store), VideoChat.pictures(count, aspect, detail, look, kind), VideoChat.chatInput(v, script, sent) + (count > 1 ? "\n\n그림 " + count + "장으로 그려 주세요." : ""), job.stop, name -> by[0] = name);
                     guard.run();
                     List<org.json.JSONObject> plans = new ArrayList<>(); String lookNamed = "";
                     int from = planned == null ? -1 : planned.indexOf('{'), to = planned == null ? -1 : planned.lastIndexOf('}');

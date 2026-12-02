@@ -151,8 +151,8 @@ public final class VideoChat {
     public static final String PICTURE = "You turn the user's last request about one YouTube video into one prompt for GPT image. You get the video's title, "
         + "its transcript when there is one, and the conversation so far (summaries included). Answer with JSON only, no other words: "
         + "{\"prompt\": \"...\", \"aspect\": \"portrait\"}. The prompt is in English and describes the whole picture: its kind as the user asked, "
-        + "which sets what is in it and how it is organized (그래픽 레코딩 / graphic recording: visual notes, with headings, icons, arrows, frames and speech "
-        + "bubbles linking the ideas; 인포그래픽: bold numbers, icons, charts and blocks; 4컷 만화: four panels with characters and speech bubbles; anything "
+        + "which sets what is in it and how it is organized (그래픽 레코딩 / graphic recording: hand-drawn visual notes, with headings, icons, arrows, frames and "
+        + "speech bubbles linking the ideas; 인포그래픽: bold numbers, icons, charts and blocks; 4컷 만화: four drawn panels with characters and speech bubbles; anything "
         + "else as the user words it); its look (medium, surface, palette, lettering), as said at the end; the layout that fits this "
         + "content (a timeline, a cycle, a comparison, a flow, a hub with spokes, one big central visual with callouts, a ranking, a map …), not always a "
         + "title over a row of equal boxes joined by arrows; and "
@@ -189,32 +189,55 @@ public final class VideoChat {
      * The first, GPT에게 맡기기 (준: "자동은 돌아가기던데 그게 아니라 gpt에게 자유롭게 맡기기로"), has no direction: the look is GPT
      * image's own choice for that video. Before, 자동 turned through the directions below in a fixed order, the app picking the look.
      * Its id stays "auto" so a saved choice keeps working.
+     *
+     * {id, name, direction, drawn}: drawn is the same style for a kind with its own drawn look (그래픽 레코딩, 4컷 만화; 준: "그래픽레코딩을
+     * 골라도 적용이 안되는데? 안에서 모던을 적용하니 충돌난거 아냐?"): its palette, surface, mood and restraint only, without the clauses
+     * of its medium that would erase the kind (모던 미니멀's "flat vector …, no decorative doodles, no hand-drawn wobble" turned a
+     * graphic recording into a flat vector infographic grid).
      */
     public static final String AUTO = "auto";
     public static final String[][] STYLES = {
-        {AUTO, "GPT에게 맡기기", ""},
+        {AUTO, "GPT에게 맡기기", "", ""},
         {"ink", "흑백 손글씨", "clean black-and-white hand lettering: black fine-liner and brush-pen ink on plain bright white paper (no notebook, no paper "
             + "texture); palette black and grays only, with at most one small accent color for one or two highlights; an airy, orderly layout with generous "
-            + "white space, thin hand-drawn ink frames and arrows, no colored boxes or fills"},
+            + "white space, thin hand-drawn ink frames and arrows, no colored boxes or fills",
+            "black-and-white ink: black fine-liner and brush-pen lines and lettering on plain bright white paper (no notebook, no paper texture); black and "
+            + "grays only, with at most one small accent color for one or two highlights; airy and orderly with generous white space, no colored boxes or fills"},
         {"muted", "차분한 두세 색", "a calm, limited palette: flat illustration on an off-white background in exactly two or three muted colors (for example "
             + "slate blue, sage and warm gray) plus dark ink for the text, no other hues; lots of white space, a few large shapes rather than many small boxes, "
-            + "thin rules; quiet and grown-up, not cute"},
+            + "thin rules; quiet and grown-up, not cute",
+            "a calm, limited palette: an off-white ground in exactly two or three muted colors (for example slate blue, sage and warm gray) plus dark ink "
+            + "for the lines and lettering, no other hues; lots of white space, a few large shapes rather than many small boxes, thin lines; quiet and grown-up"},
         {"minimal", "모던 미니멀", "modern minimal: flat vector design on white or very light gray, a strict grid of aligned columns, clean sans-serif Korean "
             + "type in two weights; black and grays plus one bold accent color used sparingly; simple line icons, no mascots or decorative doodles, no "
-            + "hand-drawn wobble, no texture"},
+            + "hand-drawn wobble, no texture",
+            "modern minimal restraint: a clean white or very light gray ground, black ink plus one bold accent color used sparingly, an airy, grid-like "
+            + "order of aligned columns with generous white space, steady clean lines and neat lettering, only a few simple drawings, nothing crowded, "
+            + "no paper texture, no other colors"},
         {"editorial", "신문·잡지 편집", "a newspaper or magazine editorial page: off-white newsprint, bold serif (Myeongjo-style) headlines, a clear column grid "
             + "with thin rules between columns, pull quotes and a big lead number; black ink plus one spot color (deep red) only; black halftone or "
-            + "engraving-style illustrations; no pastel boxes"},
+            + "engraving-style illustrations; no pastel boxes",
+            "a newspaper or magazine editorial feel: an off-white newsprint ground, bold serif (Myeongjo-style) title lettering, a clear column order with "
+            + "thin rules between columns, pull quotes and a big lead number; black ink plus one spot color (deep red) only, black hatching for shading; no pastel boxes"},
         {"dark", "다크 대시보드", "a dark dashboard: deep navy or charcoal background, crisp light text, the content as clean charts, big numbers and gauges in "
-            + "modular panels on a tidy grid; a cool palette of one or two glowing accents (cyan, amber) on the dark; no paper, no doodles"},
+            + "modular panels on a tidy grid; a cool palette of one or two glowing accents (cyan, amber) on the dark; no paper, no doodles",
+            "a dark palette: a deep navy or charcoal ground with crisp light lines and lettering, one or two glowing accents (cyan, amber) on the dark, "
+            + "a tidy modular order; cool and calm, no paper"},
         {"chalk", "칠판", "a classroom chalkboard: dark green slate with a wooden frame edge, white chalk hand lettering and chalk drawings with real chalk "
             + "texture and smudges, only two soft chalk accents (yellow and pale blue); laid out like a teacher's board: a title at the top, ideas boxed and "
-            + "linked with chalk arrows"},
+            + "linked with chalk arrows",
+            "a classroom chalkboard: dark green slate with a wooden frame edge, every line, figure and letter drawn in white chalk with real chalk texture "
+            + "and smudges, only two soft chalk accents (yellow and pale blue); laid out like a teacher's board"},
         {"collage", "사진 콜라주", "a photographic collage: realistic photo cut-outs of the subject's real objects and places (people only as generic "
             + "figures, never a real person's likeness), torn-paper edges, tape and paper scraps on a neutral gray board; text on clean printed labels and "
-            + "strips; colors from the photos in a restrained, slightly desaturated grade; layered like a magazine cover"},
+            + "strips; colors from the photos in a restrained, slightly desaturated grade; layered like a magazine cover",
+            "a photo collage ground: realistic photo cut-outs of the subject's real objects and places (never a real person's likeness) with torn-paper "
+            + "edges, tape and paper scraps on a neutral gray board, and the kind's own drawing over and around them (the photos are backdrop and props, "
+            + "never in place of the drawn lines, lettering or characters); colors from the photos in a restrained, slightly desaturated grade; layered"},
         {"sketchnote", "알록달록 스케치노트", "a colorful sketchnote: hand-drawn visual notes with watercolor washes on a sketchbook spread, every section in its "
-            + "own bright or pastel color, doodle icons and little characters, hand lettering, banners and ribbons; lively and many-colored"},
+            + "own bright or pastel color, doodle icons and little characters, hand lettering, banners and ribbons; lively and many-colored",
+            "a colorful sketchnote: watercolor washes on a sketchbook spread, every section in its own bright or pastel color, banners and ribbons; "
+            + "lively and many-colored"},
     };
     /** A style's name ("GPT에게 맡기기", "모던 미니멀"); an unknown id is GPT에게 맡기기. */
     public static String styleName(String id) { for (String[] s : STYLES) if (s[0].equals(id)) return s[1]; return STYLES[0][1]; }
@@ -222,6 +245,57 @@ public final class VideoChat {
     public static String styleShort(String id) { return direction(id).isEmpty() ? "GPT 자유" : styleName(id); }
     /** A style's art direction ("" for GPT에게 맡기기 or an unknown id). */
     public static String direction(String id) { for (String[] s : STYLES) if (s[0].equals(id)) return s[2]; return ""; }
+    /**
+     * A style's art direction for a picture of a kind: a kind with its own drawn look (그래픽 레코딩, 4컷 만화) gets the style's
+     * palette, surface, mood and restraint only (STYLES' drawn); 인포그래픽 and words naming no kind get the whole direction.
+     */
+    public static String direction(String id, String kind) {
+        if (!drawnKind(kind)) return direction(id);
+        for (String[] s : STYLES) if (s[0].equals(id)) return s[3];
+        return "";
+    }
+    /** The kinds of picture with a look of their own (+ → 그래픽 레코딩 · 인포그래픽 · 4컷 만화). */
+    public static final String RECORDING = "recording", INFOGRAPHIC = "infographic", COMIC = "comic";
+    /** A kind whose own look is drawn by hand, which no style's medium may replace. */
+    public static boolean drawnKind(String kind) { return RECORDING.equals(kind) || COMIC.equals(kind); }
+    private static final java.util.regex.Pattern KIND_WORDS = java.util.regex.Pattern.compile(
+        "(그래픽\\s*레코딩|스케치\\s*노트|(?i:graphic\\s*recording|sketch\\s*note))|(인포그래픽|(?i:infographic))|((?:\\d\\s*컷\\s*)?만화|웹툰|(?i:comic|manga))(?!\\s*(?:그림체|화풍))");
+    /**
+     * The kind the user's words ask for (the first named): "대본을 요약해서 그래픽 레코딩으로 그려줘" is RECORDING, "인포그래픽으로" INFOGRAPHIC,
+     * "4컷 만화로" COMIC; "" when they name none ("핵심만 그려줘") or name a drawing style, not a comic ("웹툰 그림체로").
+     */
+    public static String kindOf(String words) {
+        if (words == null) return "";
+        java.util.regex.Matcher m = KIND_WORDS.matcher(words);
+        if (!m.find()) return "";
+        return m.group(1) != null ? RECORDING : m.group(2) != null ? INFOGRAPHIC : COMIC;
+    }
+    /** What makes each kind that kind, in any style: bound into the prompt so no style erases it. */
+    public static String essence(String kind) {
+        if (RECORDING.equals(kind)) return "a graphic recording, so it is hand-drawn visual notes: marker and pen lines drawn by hand, hand lettering for the "
+            + "title and labels, small doodle icons and little drawn figures, arrows and connectors that carry the flow from idea to idea, and hand-drawn "
+            + "frames, banners and speech bubbles around the ideas";
+        if (COMIC.equals(kind)) return "a comic, so it is drawn panels in reading order (four for a 4컷 만화) with the same drawn characters recurring from "
+            + "panel to panel, their faces and gestures telling the story, and speech bubbles with their lines";
+        if (INFOGRAPHIC.equals(kind)) return "an infographic, so it shows the content as charts, big numbers and icons laid out clearly in labeled blocks, "
+            + "in whatever medium the look sets";
+        return "";
+    }
+    /**
+     * The kind's own look, binding over any style; left to GPT, GPT image chooses the rest of the look within it (several
+     * pictures: the look the writer chooses for all of them).
+     */
+    static String kindBinding(String kind, boolean free, int count) {
+        String essence = essence(kind);
+        if (essence.isEmpty()) return "";
+        return " The kind's own look is binding, whatever the style: this picture is " + essence + ". Write that into "
+            + (free ? (count <= 1 ? "the prompt as well; no look may erase it, and GPT image chooses the rest of the look (palette, surface, mood) within it."
+                    : "every prompt as well; no look may erase it, and the one look you choose for them sets only the rest (palette, surface, mood) within it.")
+                : drawnKind(kind) ? "the prompt first; the style above sets only the palette, surface, mood and restraint of that drawn look, never a medium "
+                    + "that removes the hand drawing (vector shapes or photos in place of the drawn lines, lettering and figures)."
+                : "the prompt; the style above sets its medium, palette and layout feel.")
+            + " Only the user's own words in the last request may change it.";
+    }
     /**
      * How a picture answer names its style: the one chosen (" · 스타일: 모던 미니멀"); nothing when the user's own words named the
      * look; one picture left to GPT, " · 스타일: GPT가 고름" (GPT image chose it, and the app does not know its name). Several pictures
@@ -247,8 +321,8 @@ public final class VideoChat {
         "(그래픽\\s*레코딩|인포그래픽|스케치\\s*노트|\\d\\s*컷\\s*만화|만화|웹툰|(?i:graphic recording|infographic|comic))\\s*(스타일|풍|형식|느낌|(?i:style))");
     public static boolean namesLook(String words) { return words != null && OWN_LOOK.matcher(KIND_AS_STYLE.matcher(words).replaceAll("$1")).find(); }
     /** The kind keeps its structure in any look, and its name is not a look. */
-    private static final String KIND_KEPT = "the kind keeps its structure in it (a 4컷 만화 keeps its four panels, characters and speech bubbles, drawn in this "
-        + "look), and the kind's name (그래픽 레코딩, 인포그래픽, 만화) is not a look.";
+    private static final String KIND_KEPT = "the kind keeps its structure and its own look in it (a graphic recording stays hand-drawn visual notes, a 4컷 만화 "
+        + "keeps its four drawn panels, characters and speech bubbles, in this look), and the kind's name (그래픽 레코딩, 인포그래픽, 만화) is not a look.";
     /**
      * GPT에게 맡기기, one picture: the writer sets no look and tells GPT image to choose its own, pushing no colors or medium either
      * way; the user's own words about the look still win.
@@ -269,7 +343,13 @@ public final class VideoChat {
             + "\"pictures\" in your JSON. Whatever look it is, " + KIND_KEPT + " If the user's own words in the last request "
             + "name a style, look or colors, that is the look for all of them.";
     }
-    public static String pictures(int count, String aspect, String detail, String look) {
+    public static String pictures(int count, String aspect, String detail, String look) { return pictures(count, aspect, detail, look, ""); }
+    /**
+     * The same for a kind read from the user's words (kindOf): its own look (essence) is bound into the prompt, and a style's
+     * look for a drawn kind (direction(id, kind)) is written in as its palette, surface, mood and restraint inside that look.
+     */
+    public static String pictures(int count, String aspect, String detail, String look, String kind) {
+        boolean drawn = drawnKind(kind), free = look == null || look.isBlank();
         String[] known = Drawing.shape(aspect); String shape = known == null ? "portrait" : known[0];
         double ratio = Drawing.ratio(shape); boolean wide = ratio > 1.3;
         String text = "brief".equals(detail) ? BRIEF_TEXT
@@ -282,12 +362,13 @@ public final class VideoChat {
             .replace("{\"prompt\": \"...\", \"aspect\": \"portrait\"}", "{\"prompt\": \"...\", \"aspect\": \"" + shape + "\"}")
             .replace("aspect is portrait unless the user asks for another", "aspect is " + shape + " (the shape the user set) unless the user's last request itself names another")
             + (wide ? " The picture is wide: use the width (a left-to-right flow, columns or a wide central visual)." : ratio >= 0.8 ? " The picture is square: a grid or a centered layout." : "")
-            + (look == null || look.isBlank() ? (count <= 1 ? FREE : free(count)) : " Art direction for this picture, binding: write it into the prompt (its "
-                + "medium, surface, palette and layout feel) and keep to its colors: " + look + ". A black-and-white direction stays black and white, a two- or "
+            + (free ? (count <= 1 ? FREE : free(count)) : " Art direction for this picture, binding: write it into the prompt (its "
+                + (drawn ? "palette, surface, mood and restraint, inside the kind's own drawn look" : "medium, surface, palette and layout feel") + ") and keep to its colors: " + look + ". A black-and-white direction stays black and white, a two- or "
                 + "three-color one keeps to those colors, and many bright colors only when the direction or the user asks for them; never fall back to the "
                 + "usual look of boxes each in a different pastel, a notebook or journal spread, a leather sketchbook, watercolor washes or doodle robots unless "
                 + "the direction or the user asks for that. It sets the look only: " + KIND_KEPT + " The user's own words in the last request about style, look "
-                + "or colors win over it.");
+                + "or colors win over it.")
+            + kindBinding(kind, free, count);
         if (count <= 1) return one;
         return one.replace("into one prompt for GPT image", "into " + count + " prompts for GPT image, one per picture")
             .replace("binding: write it into the prompt (", "binding: write it into every one of the " + count + " prompts (")

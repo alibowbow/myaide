@@ -20,9 +20,11 @@ import java.util.Set;
  * free checks fail (the 자동 prompt has no free instruction, the rotation is there). Run by tools/build.py.
  */
 final class VideoStyleRegression {
-    private static int checked;
+    private static int checked, failed;
+    /** -Dcount=true (for running against older code): count every failure instead of stopping at the first. */
+    private static final boolean COUNT = Boolean.getBoolean("count");
     private static void check(boolean condition, String why) {
-        if (!condition) throw new AssertionError(why);
+        if (!condition) { if (!COUNT) throw new AssertionError(why); failed++; System.out.println("FAIL " + why); }
         checked++;
     }
     private static final String[] PUSH = {"never a limit on colors", "as many and as bold", "chosen freely", "no fixed palette"};
@@ -35,6 +37,8 @@ final class VideoStyleRegression {
         theUserWins();
         kinds();
         review();
+        kindsKeepTheirLook();
+        if (failed > 0) { System.out.println("MyTube picture style regression: " + failed + " of " + checked + " checks failed"); System.exit(1); }
         System.out.println("MyTube picture style regression checks passed: " + checked);
     }
 
@@ -136,7 +140,7 @@ final class VideoStyleRegression {
         for (String gone : new String[]{"AUTO_ORDER", "turnAfter", "style", "styleFor", "lastStyle", "styleNamed"}) check(!members.contains(gone), "no rotation: " + gone);
         String panel = source("app/src/main/java/dev/jun/gyeot/VideoAskPanel.java");
         for (String gone : new String[]{"mytubeLookTurn", "mytubeLastStyle", "turnAfter", "lastStyle("}) check(!panel.contains(gone), "the panel turns nothing: " + gone);
-        check(panel.contains("VideoChat.direction(style)") && panel.contains("VideoChat.styleNote(style, question.shown(), count, lookNamed)") && panel.contains("lookNamed = plan.optString(\"look\")"), "the panel binds the chosen style and notes it honestly");
+        check(panel.contains("VideoChat.direction(style, kind)") && panel.contains("VideoChat.styleNote(style, question.shown(), count, lookNamed)") && panel.contains("lookNamed = plan.optString(\"look\")"), "the panel binds the chosen style and notes it honestly");
     }
     private static String source(String path) {
         for (java.io.File dir = new java.io.File(System.getProperty("user.dir")).getAbsoluteFile(); dir != null; dir = dir.getParentFile()) {
@@ -161,11 +165,11 @@ final class VideoStyleRegression {
     static void kinds() {
         for (String[] style : VideoChat.STYLES) {
             String prompt = VideoChat.pictures(1, "landscape", "full", VideoChat.direction(style[0]));
-            check(prompt.contains("그래픽 레코딩 / graphic recording: visual notes") && prompt.contains("인포그래픽: bold numbers") && prompt.contains("4컷 만화: four panels"), "kinds kept: " + style[1]);
+            check(prompt.contains("그래픽 레코딩 / graphic recording: hand-drawn visual notes") && prompt.contains("인포그래픽: bold numbers") && prompt.contains("4컷 만화: four drawn panels"), "kinds kept: " + style[1]);
             check(prompt.contains("its kind as the user asked, which sets what is in it and how it is organized"), "the kind sets the structure");
         }
         check(VideoChat.pictures(2, "portrait", "normal", VideoChat.direction("dark")).contains("each a whole picture in the same style and art direction"), "two pictures, one direction");
-        for (int n = 1; n <= 3; n++) check(VideoChat.pictures(n, "portrait", "normal", "").contains("the kind keeps its structure in it (a 4컷 만화 keeps its four panels, characters and speech bubbles"), "left to GPT, the kind keeps its structure: " + n);
+        for (int n = 1; n <= 3; n++) check(VideoChat.pictures(n, "portrait", "normal", "").contains("the kind keeps its structure and its own look in it (a graphic recording stays hand-drawn visual notes, a 4컷 만화 keeps its four drawn panels, characters and speech bubbles"), "left to GPT, the kind keeps its structure: " + n);
     }
 
     /**
@@ -183,10 +187,71 @@ final class VideoStyleRegression {
         // A comic keeps its characters in any direction; several pictures each carry the direction.
         for (String[] style : VideoChat.STYLES) check(!VideoChat.direction(style[0]).contains("no characters"), style[1] + " lets a comic keep its characters");
         String one = VideoChat.pictures(1, "portrait", "normal", VideoChat.direction("minimal"));
-        check(one.contains("It sets the look only: the kind keeps its structure in it (a 4컷 만화 keeps its four panels, characters and speech bubbles"), "the kind keeps its structure");
+        check(one.contains("It sets the look only: the kind keeps its structure and its own look in it (a graphic recording stays hand-drawn visual notes, a 4컷 만화 keeps its four drawn panels, characters and speech bubbles"), "the kind keeps its structure");
         check(one.contains("the kind's name (그래픽 레코딩, 인포그래픽, 만화) is not a look"), "a kind is not a look to the writer either");
         String three = VideoChat.pictures(3, "portrait", "normal", VideoChat.direction("chalk"));
         check(three.contains("binding: write it into every one of the 3 prompts (") && !three.contains("write it into the prompt ("), "every picture carries the direction");
         check(three.contains("each a whole picture in the same style and art direction"), "one direction for the set");
+    }
+
+    /** The clauses of a style's medium that would erase a drawn kind's own look. */
+    private static final String[] ERASES = {"no hand-drawn", "hand-drawn wobble", "flat vector", "flat illustration", "no mascots", "no doodles",
+        "decorative doodles", "no characters", "no texture", "the content as clean charts", "people only as generic figures"};
+
+    /**
+     * 그래픽 레코딩 with 모던 미니멀 (준, 2026-12-02, with the picture: "그래픽레코딩을 골라도 적용이 안되는데? 안에서 모던을 적용하니
+     * 충돌난거 아냐?"): the rule was "the kind sets the structure only, the style the look", and 모던 미니멀 said "flat vector …, no
+     * mascots or decorative doodles, no hand-drawn wobble, no texture", which erased what makes a graphic recording one: GPT
+     * image drew a flat vector infographic grid. Now each kind has its own look bound into the prompt (essence), and for a drawn
+     * kind (그래픽 레코딩, 4컷 만화) a style gives only its palette, surface, mood and restraint (direction(id, kind)); 인포그래픽 and
+     * words naming no kind keep the whole direction. On db3aac6 this does not compile (kindOf, direction(id, kind), the kind
+     * argument); with those added as the old behavior (no kind read, the whole direction) the checks below fail.
+     */
+    static void kindsKeepTheirLook() {
+        // The kind is read from the words the + menu sends and from the user's own.
+        Map<String, String> words = Map.of(
+            "[그림] 대본을 요약해서 그래픽 레코딩으로 그려줘", VideoChat.RECORDING, "[그림] 핵심 내용과 숫자를 인포그래픽으로 그려줘", VideoChat.INFOGRAPHIC,
+            "[그림] 영상 내용을 4컷 만화로 그려줘", VideoChat.COMIC, "그래픽 레코딩 스타일로 그려줘", VideoChat.RECORDING, "스케치노트로 정리해서 그려 줘", VideoChat.RECORDING,
+            "만화로 그려줘", VideoChat.COMIC, "draw it as a graphic recording", VideoChat.RECORDING, "핵심만 그려줘", "", "웹툰 그림체로 그려줘", "", "흑백으로 그려줘", "");
+        for (Map.Entry<String, String> w : words.entrySet()) check(w.getValue().equals(VideoChat.kindOf(w.getKey())), "the kind of \"" + w.getKey() + "\" is " + w.getValue());
+        String panel = source("app/src/main/java/dev/jun/gyeot/VideoAskPanel.java");
+        check(panel.contains("VideoChat.kindOf(question.sent())") && panel.contains("VideoChat.pictures(count, aspect, detail, look, kind)"), "the panel reads the kind and binds it");
+        check(panel.contains("\"대본을 요약해서 그래픽 레코딩으로 그려줘\"") && panel.contains("\"영상 내용을 4컷 만화로 그려줘\""), "the + menu's words are the ones read here");
+
+        Map<String, String[]> essence = Map.of(
+            VideoChat.RECORDING, new String[]{"hand-drawn visual notes", "marker and pen lines drawn by hand", "hand lettering", "doodle icons", "arrows and connectors", "hand-drawn frames"},
+            VideoChat.COMIC, new String[]{"drawn panels in reading order", "four for a 4컷 만화", "same drawn characters recurring", "speech bubbles"},
+            VideoChat.INFOGRAPHIC, new String[]{"charts, big numbers and icons laid out clearly", "in whatever medium the look sets"});
+        // The palette, surface and mood a style keeps inside a drawn kind.
+        Map<String, String> keeps = Map.of("ink", "black and grays only", "muted", "two or three muted colors", "minimal", "one bold accent color",
+            "editorial", "one spot color", "dark", "navy or charcoal", "chalk", "two soft chalk accents", "collage", "desaturated", "sketchnote", "many-colored");
+        for (String[] style : VideoChat.STYLES) check(style.length == 4, style[1] + ": a whole direction and its drawn part");
+        for (String[] style : VideoChat.STYLES) for (String kind : new String[]{VideoChat.RECORDING, VideoChat.COMIC, VideoChat.INFOGRAPHIC, ""}) for (int n = 1; n <= 3; n += 2) {
+            String look = VideoChat.direction(style[0], kind), prompt = VideoChat.pictures(n, "portrait", "normal", look, kind), at = style[1] + " × " + (kind.isEmpty() ? "직접 적기" : kind) + " × " + n;
+            for (String piece : essence.getOrDefault(kind, new String[0])) check(prompt.contains(piece), at + ": the kind's own look (" + piece + ")");
+            if (!kind.isEmpty()) check(prompt.contains("The kind's own look is binding, whatever the style") && prompt.contains("Only the user's own words in the last request may change it."), at + ": bound, the user's words still win");
+            else check(!prompt.contains("The kind's own look is binding"), at + ": no kind named, none bound");
+            if (style[0].equals(VideoChat.AUTO)) {
+                check(look.isEmpty(), at + ": GPT에게 맡기기 sets no look");
+                if (!kind.isEmpty()) check(prompt.contains(n == 1 ? "GPT image chooses the rest of the look (palette, surface, mood) within it"
+                    : "the one look you choose for them sets only the rest (palette, surface, mood) within it"), at + ": the free look picks only the rest");
+                continue;
+            }
+            if (VideoChat.drawnKind(kind)) {
+                for (String erase : ERASES) check(!prompt.contains(erase), at + ": nothing erases the drawing (" + erase + ")");
+                check(!prompt.contains(VideoChat.direction(style[0])), at + ": not the whole direction");
+                check(look.contains(keeps.get(style[0])), at + ": the style's palette kept (" + keeps.get(style[0]) + ")");
+                check(prompt.contains("palette, surface, mood and restraint, inside the kind's own drawn look") && prompt.contains("never a medium that removes the hand drawing"), at + ": the style within the kind");
+                check(prompt.contains("hand-drawn"), at + ": hand-drawn");
+            } else {
+                check(look.equals(VideoChat.direction(style[0])) && prompt.contains("(its medium, surface, palette and layout feel) and keep to its colors: " + VideoChat.direction(style[0]) + "."), at + ": the whole direction");
+            }
+        }
+        // The one 준 saw.
+        String seen = VideoChat.pictures(4, "portrait", "normal", VideoChat.direction("minimal", VideoChat.kindOf("[그림] 대본을 요약해서 그래픽 레코딩으로 그려줘")), VideoChat.kindOf("[그림] 대본을 요약해서 그래픽 레코딩으로 그려줘"));
+        check(seen.contains("hand-drawn visual notes") && !seen.contains("no hand-drawn") && !seen.contains("flat vector") && !seen.contains("decorative doodles") && seen.contains("one bold accent color"),
+            "모던 미니멀 × 그래픽 레코딩 × 4: hand-drawn, in minimal restraint");
+        check(VideoChat.essence("").isEmpty() && VideoChat.direction("banana", VideoChat.RECORDING).isEmpty(), "no kind, no essence; an unknown style still sets no look");
+        check(VideoChat.pictures(1, "portrait", "normal", VideoChat.direction("ink")).equals(VideoChat.pictures(1, "portrait", "normal", VideoChat.direction("ink"), "")), "no kind is the prompt it was");
     }
 }
