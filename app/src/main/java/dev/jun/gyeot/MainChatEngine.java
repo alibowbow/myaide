@@ -91,7 +91,7 @@ final class MainChatEngine implements AutoCloseable {
     private final ExecutorService summaries=Executors.newSingleThreadExecutor(threads("main-summary",Thread.MIN_PRIORITY));
     /** Pictures for answers already shown: an answer's cards one after another, two answers at a time. */
     private final ExecutorService painters=Executors.newFixedThreadPool(2,threads("main-pictures",Thread.NORM_PRIORITY));
-    /** The replies being written now, in any chat of the app (RunningWork: an update waits for them). */
+    /** The replies being written now, in any chat of the app (RunningWork: one an update cuts goes on in the same message). */
     static final java.util.Set<Long> ANSWERING=ConcurrentHashMap.newKeySet();
     /** What each reply's tools are doing now (its status line): an update cut in the middle of one is not repeated (RunningWork). */
     static final java.util.Map<Long,String> DOING=new ConcurrentHashMap<>();
@@ -333,7 +333,9 @@ final class MainChatEngine implements AutoCloseable {
             local=taskStatusRequest(query);
             // Going on after an update (carryOnAfterUpdate): the same question, told where it was cut; the text so far stays first.
             String[] going=carried.remove(turn.reply());String before=going==null?"":going[0];
-            if(going!=null){local=false;query=query+dev.jun.gyeot.core.InFlight.answerNote(before,going[1]);}
+            // The note goes to the model with the instructions only: the question stays the user's own words, the only ones every
+            // check reads (a send, a connector's write, the browser's words): the cut answer's own text is never taken for them.
+            String carry=going==null?"":dev.jun.gyeot.core.InFlight.answerNote(before,going[1]);if(going!=null)local=false;
             if(!history.start(turn))return;
             // The memory switch as it was when this reply started: turning it over later applies to the next message.
             app.changed();boolean memoryAtStart=memory();
@@ -342,7 +344,7 @@ final class MainChatEngine implements AutoCloseable {
             if(going!=null){deltas.status(dev.jun.gyeot.core.InFlight.GOES_ON_LINE);if(!before.isBlank())deltas.text(before);}
             // What the reply took, for its foot: first-character time and tokens (core/Usage).
             JSONObject[] spent={null};
-            MainAdapters.Reply got=local?null:reply(turn,query,memoryAtStart,guard,abort,deltas,surface,spent);
+            MainAdapters.Reply got=local?null:reply(turn,query,carry,memoryAtStart,guard,abort,deltas,surface,spent);
             String text=local?localTaskStatus(query,history.jobs(true)):got.text();
             if(going!=null&&!before.isBlank()&&text!=null&&!text.isBlank())text=before+(before.endsWith("\n")||text.startsWith("\n")?"":"\n")+text;
             guard.run();
@@ -454,7 +456,7 @@ final class MainChatEngine implements AutoCloseable {
      * the same instructions, on every turn while it stays, so the provider's prompt cache holds. An answer that search
      * was wanted for but came without it (the engine has none, or the provider refused it) is marked unsearched.
      */
-    private MainAdapters.Reply reply(MainChatStore.Turn turn,String query,boolean memory,Runnable guard,AtomicReference<Runnable> abort,Deltas deltas,String surface,JSONObject[] spent)throws Exception{
+    private MainAdapters.Reply reply(MainChatStore.Turn turn,String query,String carry,boolean memory,Runnable guard,AtomicReference<Runnable> abort,Deltas deltas,String surface,JSONObject[] spent)throws Exception{
         JSONObject selection=turn.selection();String engine=selection.optString("engine"),model=model(selection);
         // 데이터 탈취 방어 (core/LeakGuard): what this reply reads besides the user's words (memory, a linked page, mail, Drive,
         // connectors, browser results): a browser job carrying it to a site the user did not choose is asked about first.
@@ -504,7 +506,7 @@ final class MainChatEngine implements AutoCloseable {
         // Every function result goes into read; a connector's write is asked about once per conversation and target (MainTools.watched).
         WorkTools tools=counted(MainTools.watched(context,app,WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),school),quick),python),browsing==null?null:browsing.tools()),
             read,"main:"+turn.generation(),()->userWords(turn,question,4),halted),ran);
-        String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"")+(school!=null?SCHOOL_TOOLS:"")+(quick!=null?QuickWorkTools.INSTRUCTIONS:"");
+        String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"")+(school!=null?SCHOOL_TOOLS:"")+(quick!=null?QuickWorkTools.INSTRUCTIONS:"")+(carry==null?"":carry);
         boolean summary=memory&&app.settings.getBoolean("mainSummaryOn",true);int budget=budget(app,selection,instructions);
         // The notes related to this question first, within 2% of the window; the chosen ones are marked used.
         String longTerm=memory?app.recallMemory(query,Memory.budget(budget)):"";

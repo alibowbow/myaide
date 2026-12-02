@@ -77,7 +77,7 @@ final class BuddyHands {
                     dev.jun.gyeot.core.Macros.Macro macro = MacroBook.recorded(c, act.optString("macro").isBlank() ? request : act.optString("macro"));
                     if (macro == null && !words.equals(request)) macro = MacroBook.recorded(c, words);
                     if (macro != null) return MacroRunner.start(c, macro, act.optBoolean("unattended"), words, null);
-                    job = BuddyJobs.start(BuddyJobs.PHONE, app, request, now);
+                    job = BuddyJobs.start(BuddyJobs.PHONE, app, request, now); HEARD.put(job.id, words);
                     // One screen: a job while another is on it waits its turn and starts by itself when that one ends (준: "끝나면 할게" is kept).
                     BuddyJobs.Job ahead = queueBehind(c, job, request, app, words);
                     if (ahead != null) return new Started(true, "지금 ‘" + ahead.label + "’ 하고 있어. 그거 끝나면 바로 이어서 할게.", "", job);
@@ -87,7 +87,7 @@ final class BuddyHands {
                     String url = first(act, "url", "start_url", "site", "address");
                     if (AutomationGate.requestsForbiddenStep(words)) throw new Refused(FORBIDDEN, "");
                     if (!url.isEmpty() && (BuddyJobs.address(url) ? AutomationGate.bankingHost(url.contains("://") ? url : "https://" + url) : AutomationGate.bankingApp(url))) throw new Refused("은행·카드·결제 사이트는 내가 대신 하지 않아. 그건 직접 해 줘.", "");
-                    job = BuddyJobs.start(BuddyJobs.WEB, BuddyJobs.host(url), request, now);
+                    job = BuddyJobs.start(BuddyJobs.WEB, BuddyJobs.host(url), request, now); HEARD.put(job.id, words);
                     engines.web(c, job, request, url, words);
                 }
                 case "work_job" -> {
@@ -121,9 +121,14 @@ final class BuddyHands {
     }
     private static Started no(String why, String fix) { return new Started(false, why, fix, null); }
 
-    // ── 업데이트 뒤 이어서 (RunningWork, UpdateContinue): a phone or browser job cut by an update goes on by itself ──
+    // ── 업데이트 뒤 이어서 (RunningWork): a phone or browser job cut by an update goes on by itself ──
     /** The browser journal of each 퍼레 web job (its steps and the page it is on: what an update goes on from). */
     static final java.util.Map<String, dev.jun.gyeot.core.BrowserJournal> WEB_JOURNALS = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * The user's own words of each running phone or web job (its authority: what the gates and the leak guard read as his
+     * choice), kept beside the model's request so that a job an update cut goes on under the same words, never the request.
+     */
+    static final java.util.Map<String, String> HEARD = new java.util.concurrent.ConcurrentHashMap<>();
     /** Jobs going on after an update: their first send, post, call or submit waits for 준's word (PhoneService.ASK_SENDS). */
     static final java.util.Set<String> CONTINUED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /**
@@ -134,19 +139,20 @@ final class BuddyHands {
      */
     static Started carryOn(Context c, boolean web, String heard, String request, String where, String note) {
         if (request == null || request.isBlank()) return no("이어서 할 요청이 남아 있지 않아요.", "");
-        if (heard == null || heard.isBlank()) heard = request;
+        // The user's own words are the authority, never the model's request: none kept, nothing goes on by itself (it is told).
+        if (heard == null || heard.isBlank()) return no("시킨 말이 남아 있지 않아 이어서 하지 않았어요.", "");
         if (AutomationGate.requestsForbiddenStep(heard) || AutomationGate.requestsForbiddenStep(request)) return no(FORBIDDEN, "");
         String place = where == null ? "" : where.strip(), asked = (note == null || note.isBlank() ? "" : note + "\n") + request;
         BuddyJobs.Job job = null;
         try {
             if (web) {
                 if (!place.isEmpty() && (BuddyJobs.address(place) ? AutomationGate.bankingHost(place.contains("://") ? place : "https://" + place) : AutomationGate.bankingApp(place))) throw new Refused("은행·카드·결제 사이트는 내가 대신 하지 않아. 그건 직접 해 줘.", "");
-                job = BuddyJobs.start(BuddyJobs.WEB, BuddyJobs.host(place), heard, System.currentTimeMillis());
+                job = BuddyJobs.start(BuddyJobs.WEB, BuddyJobs.host(place), request, System.currentTimeMillis()); HEARD.put(job.id, heard);
                 CONTINUED.add(job.id); BuddyJobs.progress(job, -1, "", dev.jun.gyeot.core.InFlight.GOES_ON_LINE);
                 engines.web(c, job, asked, place, heard);
             } else {
                 if (!place.isEmpty() && AutomationGate.bankingApp(place)) throw new Refused("은행·카드·증권·결제 앱은 내가 조작하지 않아. 그건 직접 해 줘.", "");
-                job = BuddyJobs.start(BuddyJobs.PHONE, place, heard, System.currentTimeMillis());
+                job = BuddyJobs.start(BuddyJobs.PHONE, place, request, System.currentTimeMillis()); HEARD.put(job.id, heard);
                 CONTINUED.add(job.id); BuddyJobs.progress(job, -1, "", dev.jun.gyeot.core.InFlight.GOES_ON_LINE);
                 BuddyJobs.Job ahead = queueBehind(c, job, asked, place, heard);
                 if (ahead == null) engines.phone(c, job, asked, place, heard);
@@ -161,7 +167,7 @@ final class BuddyHands {
     // ── 폰 작업 차례: one screen, so a second phone job waits for the one on it and starts by itself when that one ends ──
     private record Waiting(Context c, BuddyJobs.Job job, String request, String app, String heard) {}
     private static final java.util.ArrayDeque<Waiting> PHONE_LINE = new java.util.ArrayDeque<>();
-    static { BuddyJobs.listen(BuddyHands::moved); BuddyJobs.listen(j -> { if (j != null && !j.running()) { WEB_JOURNALS.remove(j.id); CONTINUED.remove(j.id); } }); }
+    static { BuddyJobs.listen(BuddyHands::moved); BuddyJobs.listen(j -> { if (j != null && !j.running()) { WEB_JOURNALS.remove(j.id); CONTINUED.remove(j.id); HEARD.remove(j.id); } }); }
     /**
      * The phone job on the screen now when there is one: then job waits behind it (its line says so, 중지 takes it out of the
      * line) and that job is returned; null when the screen is free and job starts now.

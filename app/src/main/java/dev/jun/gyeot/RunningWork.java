@@ -35,7 +35,9 @@ import org.json.JSONObject;
  * it, and the gap is only the install. Each kind of work is read from where it already keeps its state (a 작업창 room, 연구실's
  * job, 퍼레's jobs, the home agent, a main-chat reply, the browser's journals, a recording, a voice mode …) into one list
  * (core/InFlight.Registry) whenever the app changes, at every step a job reports, and every two seconds while anything runs;
- * a copy of it is written off the main thread whenever it changed (MARKS: what each job was asked, the step it is at). The new
+ * a copy of it is written off the main thread whenever it changed and once a minute while anything runs (MARKS: what each
+ * job was asked, the step it is at; marks much older than the install were left by a process that died long before and
+ * are not continued by themselves: InFlight.fresh). The new
  * version's process (MY_PACKAGE_REPLACED wakes Updated; else the next start) claims it once and, after an update, each job
  * goes on by itself from where it was (InFlight.afterCut), hosted by a small foreground service (Going) whose notice says
  * "업데이트 뒤 이어서 하는 중 · …" and goes when they end: rooms from their checkpoint, a reply into the same message, 퍼레's
@@ -62,6 +64,8 @@ final class RunningWork {
     /** The last process's marks are claimed once per process (its own marks are this process's from then on). */
     private static final java.util.concurrent.atomic.AtomicBoolean CLAIMED = new java.util.concurrent.atomic.AtomicBoolean();
     private static boolean ticking;
+    /** When the marks were last written (main thread). */
+    private static long written;
     /** Tests: the main chat's way to go on with a cut reply (else MainChatEngine.carryOnAfterUpdate). */
     static volatile java.util.function.BiPredicate<Long, String> replies;
     /** Tests: jobs added to what the app says runs. */
@@ -79,10 +83,6 @@ final class RunningWork {
     }
     /** Something may have started or ended: the list is read again soon, on the main thread. */
     static void poke() { MAIN.removeCallbacks(SYNC); MAIN.post(SYNC); }
-    /** The kinds running now, by their names (main thread). */
-    static List<String> names(AppStore s) { if (store == null) store = s; sync(); return NOW.names(); }
-    /** How many jobs run now (main thread). */
-    static int count(AppStore s) { if (store == null) store = s; sync(); return NOW.count(); }
 
     /**
      * Reads what runs into the list; the marks are written whenever it changed, a step too (the step a job is at is what an
@@ -91,7 +91,9 @@ final class RunningWork {
     static void sync() {
         AppStore s = store; if (s == null) return;
         InFlight.Change change = NOW.sync(current(s));
-        if (change != InFlight.Change.NONE) write(NOW.list());
+        long now = System.currentTimeMillis();
+        // Written again once a minute while anything runs: marks an update cuts are then minutes old at most (InFlight.fresh).
+        if (change != InFlight.Change.NONE || NOW.count() > 0 && now - written >= InFlight.HEARTBEAT_MS) { written = now; write(NOW.list()); }
         if (NOW.count() > 0 && !ticking) { ticking = true; MAIN.postDelayed(TICK, TICK_MS); }
     }
 
@@ -100,7 +102,8 @@ final class RunningWork {
         List<InFlight.Job> out = new ArrayList<>(); long now = System.currentTimeMillis();
         if (s.voiceActive) out.add(job("voice", InFlight.Kind.VOICE, "", "", false, now, ""));
         if (s.voiceControlActive) out.add(job("voice-control", InFlight.Kind.VOICE_CONTROL, "", "", false, now, ""));
-        if (s.voiceChat != null) out.add(job("voice-chat", InFlight.Kind.VOICE, "", "", false, now, ""));
+        // A screen's voice conversation (VoiceBar) is its own kind: it lives on that screen, the voice assistant is another mode.
+        if (s.voiceChat != null && !s.voiceActive) out.add(job("voice-chat", InFlight.Kind.VOICE_CHAT, "", "", false, now, surface(s.voiceChat)));
         if (s.recording) out.add(job("recording", InFlight.Kind.RECORDING, "", "", false, now, ""));
         if (ScreenRecordService.running()) out.add(job("screen", InFlight.Kind.SCREEN, "", "", false, now, ""));
         for (String room : s.workLive.ids()) out.add(job("work:" + room, InFlight.Kind.WORK, "", s.workLive.get(room).stage, true, now, room));
@@ -140,7 +143,8 @@ final class RunningWork {
             InFlight.Kind kind = BuddyJobs.PHONE.equals(j.kind) ? InFlight.Kind.PHONE : BuddyJobs.WEB.equals(j.kind) ? InFlight.Kind.WEB : null;
             if (kind == null) continue; // 작업창, 연구실 and the agent are read above, from their own state.
             String step = (j.step() > 0 ? j.step() + "단계" : "") + (j.last().isBlank() ? "" : (j.step() > 0 ? " · " : "") + j.last());
-            JSONObject ref = dev.jun.gyeot.core.Jsons.obj("request", j.request, "who", j.who, "at", j.step());
+            // The user's own words (BuddyHands.HEARD) beside the model's request: the job goes on under them, never the request.
+            JSONObject ref = dev.jun.gyeot.core.Jsons.obj("request", j.request, "heard", BuddyHands.HEARD.getOrDefault(j.id, ""), "who", j.who, "at", j.step());
             // A macro run (its who is ‘its name’): it goes on from the step it is at.
             if (kind == InFlight.Kind.PHONE && j.who.startsWith("‘") && j.who.endsWith("’") && j.who.length() > 2) dev.jun.gyeot.core.Jsons.put(ref, "macro", j.who.substring(1, j.who.length() - 1));
             dev.jun.gyeot.core.BrowserJournal journal = kind == InFlight.Kind.WEB ? BuddyHands.WEB_JOURNALS.get(j.id) : null;
@@ -161,6 +165,7 @@ final class RunningWork {
         if (version != videosSeen) { videosNow = s.activeVideos(); videosSeen = version; }
         return videosNow;
     }
+    private static String surface(VoiceChat chat) { try { return chat.target == null ? "" : chat.target.surface(); } catch (RuntimeException unknown) { return ""; } }
     private static InFlight.Job job(String id, InFlight.Kind kind, String what, String step, boolean resumable, long started, String ref) {
         return new InFlight.Job(id, kind, what, step, resumable, started, ref);
     }
@@ -180,7 +185,7 @@ final class RunningWork {
         });
     }
     /** Tests: as a new process, whose first start or broadcast claims the marks on disk. */
-    static void newProcess() { CLAIMED.set(false); NOW.sync(List.of()); EXTRA.clear(); }
+    static void newProcess() { CLAIMED.set(false); settled = false; ROOMS_GOING.clear(); NOW.sync(List.of()); EXTRA.clear(); }
     /** Waits until the marks written so far are on disk and any claim is done (tests, Updated). */
     static void settle() {
         try { DISK.submit(() -> {}).get(10, TimeUnit.SECONDS); } catch (Exception ignored) {}
@@ -197,6 +202,21 @@ final class RunningWork {
      * notice with '다시 켜기'; what cannot go on is told. Disk thread.
      */
     static void claim(Context context) {
+        try { claimOnce(context); } finally { settled = true; Runnable r; while ((r = AFTER.poll()) != null) try { r.run(); } catch (RuntimeException ignored) {} }
+    }
+    /** The claim of the last process's marks is done (or there was none): the plain room recovery may look now. */
+    private static volatile boolean settled;
+    private static final java.util.concurrent.ConcurrentLinkedQueue<Runnable> AFTER = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    static boolean settled() { return settled; }
+    /** Runs then once the claim is done (at once when it is), on the thread that finished it: callers post to their own. */
+    static void whenSettled(Runnable then) { if (settled) then.run(); else { AFTER.add(then); if (settled && AFTER.remove(then)) then.run(); } }
+    /**
+     * The rooms the claim hands to AssistantService to go on after an update: reserved before the intent is sent, so the plain
+     * recovery a screen asks for (MainActivity onStart: read-only) leaves them to it; AssistantService takes each out as it
+     * starts or reports it.
+     */
+    static final java.util.Set<String> ROOMS_GOING = ConcurrentHashMap.newKeySet();
+    private static void claimOnce(Context context) {
         Context c = context.getApplicationContext();
         File file = new File(c.getFilesDir(), MARKS);
         String text = "";
@@ -205,12 +225,12 @@ final class RunningWork {
         InFlight.Marks marks = InFlight.read(text);
         if (marks.jobs().isEmpty()) return;
         List<String> done = readDone(c);
-        InFlight.Plan plan = InFlight.afterCut(marks, version(c), new HashSet<>(done), j -> fate(c, j));
+        InFlight.Plan plan = InFlight.afterCut(marks, version(c), installedAt(c), new HashSet<>(done), j -> fate(c, j));
         writeDone(c, InFlight.handled(done, plan, DONE_KEEP));
         DiagnosticsExport.record(c, "update", (plan.updated() ? "업데이트로" : "앱이 닫혀서") + " 끊긴 작업: 이어서 " + plan.resume().size() + "개, 다시 켜기 " + plan.rearm().size() + "개, 알림 " + plan.report().size() + "개");
         for (InFlight.Job j : marks.jobs()) if (j.kind() == InFlight.Kind.LAB && !done.contains(j.key())) tidyLab(c, j, plan.resume().contains(j));
         for (InFlight.Job j : plan.rearm()) rearm(c, j);
-        for (InFlight.Job j : plan.report()) tell(c, j, false, plan.updated());
+        for (InFlight.Job j : plan.report()) tell(c, j, false, plan.updated(), "");
         if (plan.resume().isEmpty()) return;
         // The continuation's own foreground service: MY_PACKAGE_REPLACED may start one from the background.
         if (plan.updated()) Going.begin(c, plan.resume());
@@ -218,14 +238,32 @@ final class RunningWork {
         for (InFlight.Job j : plan.resume()) {
             if (j.kind() == InFlight.Kind.WORK) { rooms.add(j.ref()); continue; }
             boolean on;
-            try { on = go(c, j, plan.updated()); } catch (Exception failed) { on = false; DiagnosticsExport.record(c, "update", j.kind().label + " 이어서 하기 실패: " + failed.getMessage()); }
-            if (!on) tell(c, j, false, plan.updated());
+            String why = "";
+            try { on = go(c, j, plan.updated()); } catch (Exception failed) { on = false; why = failed.getMessage() == null ? "" : failed.getMessage(); DiagnosticsExport.record(c, "update", j.kind().label + " 이어서 하기 실패: " + why); }
+            // (A phone job waiting for the accessibility service keeps its own reason: it is told from its thread.)
+            if (!on) { tell(c, j, false, plan.updated(), why.isEmpty() ? WHY.getOrDefault(j.key(), "") : why); WHY.remove(j.key()); }
         }
         if (!rooms.isEmpty()) {
             // After an update the rooms go on by themselves now; after a crash, when the app is opened (read-only).
-            if (plan.updated()) startAssistant(c, new Intent(c, AssistantService.class).setAction(AssistantService.WORK_RECOVER).putExtra(AssistantService.UPDATED_ROOMS, String.join(",", rooms)));
-            else for (InFlight.Job j : plan.resume()) if (j.kind() == InFlight.Kind.WORK) tell(c, j, true, false);
+            if (plan.updated()) {
+                ROOMS_GOING.addAll(rooms);
+                boolean sent = startAssistant(c, new Intent(c, AssistantService.class).setAction(AssistantService.WORK_RECOVER).putExtra(AssistantService.UPDATED_ROOMS, String.join(",", rooms)));
+                // Android refused the start (no broadcast's allowance in this process): told, not lost.
+                if (!sent) for (InFlight.Job j : plan.resume()) if (j.kind() == InFlight.Kind.WORK) { ROOMS_GOING.remove(j.ref()); tell(c, j, false, true, "앱이 뒤에서 작업을 다시 시작하지 못했어요"); }
+            }
+            else for (InFlight.Job j : plan.resume()) if (j.kind() == InFlight.Kind.WORK) tell(c, j, true, false, "");
         }
+    }
+    /** Why a job could not go on, when the way it was started says so (its key → the words). */
+    private static final Map<String, String> WHY = new ConcurrentHashMap<>();
+    /** When this version was installed (PackageInfo.lastUpdateTime), 0 when unknown. */
+    private static long installedAt(Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), PackageManager.PackageInfoFlags.of(0)).lastUpdateTime; } catch (Exception unknown) { return 0; }
+    }
+    /** A room the update cut that AssistantService could not go on with after all (pool full, connection changed …): told once. */
+    static void roomNotGoing(Context c, String room, String title, String why) {
+        ROOMS_GOING.remove(room);
+        tell(c.getApplicationContext(), new InFlight.Job("work:" + room, InFlight.Kind.WORK, title, "", true, System.currentTimeMillis(), room), false, true, why);
     }
     /** What the job's own state says now that its process is gone. */
     private static InFlight.Fate fate(Context c, InFlight.Job j) {
@@ -252,8 +290,9 @@ final class RunningWork {
                     JSONObject v = dev.jun.gyeot.core.VideoJobs.find(s.videos(), j.ref());
                     if (v == null) return InFlight.Fate.ENDED;
                     // Sent and accepted (a request id): its result is fetched again. Sent but not known to have arrived: never
-                    // sent twice (a second video), told. Never sent: asked again below.
+                    // sent twice (a second video), told. Never sent (it waited its turn when the update came): sent now (go).
                     if (dev.jun.gyeot.core.VideoJobs.resumable(v)) return InFlight.Fate.GOES_ON;
+                    if ("queued".equals(j.step()) && dev.jun.gyeot.core.VideoJobs.cutBeforeSending(v)) return InFlight.Fate.GOES_ON;
                     return "unknown".equals(v.optString("state")) ? InFlight.Fate.STUCK : InFlight.Fate.ENDED;
                 }
                 case PHONE: {
@@ -305,7 +344,8 @@ final class RunningWork {
                         long until = System.currentTimeMillis() + PHONE_WAIT_MS;
                         while (!PhoneService.connected() && System.currentTimeMillis() < until) { try { Thread.sleep(500); } catch (InterruptedException stop) { return; } }
                         boolean on; try { on = phone(c, j); } catch (Exception failed) { on = false; }
-                        if (!on) tell(c, j, false, updated);
+                        if (!on) tell(c, j, false, updated, PhoneService.connected() ? WHY.getOrDefault(j.key(), "") : "접근성의 폰 조작이 다시 켜지지 않았어요");
+                        WHY.remove(j.key());
                     }, "gyeot-phone-again");
                     t.setDaemon(true); t.start(); return true;
                 }
@@ -314,10 +354,19 @@ final class RunningWork {
             case WEB: case BROWSER: {
                 JSONObject r = ref(j);
                 String url = r.optString("url"); if (url.isBlank() && j.kind() == InFlight.Kind.WEB && !"브라우저".equals(r.optString("who"))) url = r.optString("who");
-                String asked = r.optString("request"), heard = r.optString("heard", asked);
-                return BuddyHands.carryOn(c, true, heard.isBlank() ? asked : heard, asked, url, InFlight.carry(j, r.optString("journal"))).ok();
+                // The user's own words are its authority (never the model's request): none kept, it is told instead.
+                String asked = r.optString("request"), heard = r.optString("heard");
+                return started(j, BuddyHands.carryOn(c, true, heard, asked, url, InFlight.carry(j, r.optString("journal"))));
             }
-            case VIDEO: return startAssistant(c, new Intent(c, AssistantService.class).setAction(AssistantService.VIDEO_RESUME).putExtra("video", j.ref()));
+            case VIDEO: {
+                // One never sent waits its turn again first (its first and only POST); one sent fetches its result.
+                JSONObject v = dev.jun.gyeot.core.VideoJobs.find(store.videos(), j.ref());
+                if (dev.jun.gyeot.core.VideoJobs.cutBeforeSending(v)) {
+                    boolean back = store.changeVideos(all -> dev.jun.gyeot.core.VideoJobs.requeue(dev.jun.gyeot.core.VideoJobs.find(all, j.ref())));
+                    if (!back) return false;
+                }
+                return startAssistant(c, new Intent(c, AssistantService.class).setAction(AssistantService.VIDEO_RESUME).putExtra("video", j.ref()));
+            }
             case MP3: {
                 JSONObject r = ref(j); String id = r.optString("id");
                 if (id.isBlank()) return false;
@@ -340,7 +389,7 @@ final class RunningWork {
     /** 퍼레's phone job, a macro run or the voice assistant's phone task, from where it was cut (its send step asks first). */
     private static boolean phone(Context c, InFlight.Job j) {
         JSONObject r = ref(j);
-        if (j.kind() == InFlight.Kind.VOICE_PHONE) return BuddyHands.carryOn(c, false, r.optString("heard"), r.optString("request"), "", InFlight.carry(j, "")).ok();
+        if (j.kind() == InFlight.Kind.VOICE_PHONE) return started(j, BuddyHands.carryOn(c, false, r.optString("heard"), r.optString("request"), "", InFlight.carry(j, "")));
         String macro = r.optString("macro");
         if (!macro.isBlank()) {
             dev.jun.gyeot.core.Macros.Macro m = MacroBook.recorded(c, macro);
@@ -348,7 +397,12 @@ final class RunningWork {
             return m != null && MacroRunner.start(c, m, true, r.optString("request"), null, Math.max(0, r.optInt("at") - 1)).ok();
         }
         String who = r.optString("who");
-        return BuddyHands.carryOn(c, false, r.optString("request"), r.optString("request"), who.startsWith("‘") || "폰 작업".equals(who) ? "" : who, InFlight.carry(j, "")).ok();
+        return started(j, BuddyHands.carryOn(c, false, r.optString("heard"), r.optString("request"), who.startsWith("‘") || "폰 작업".equals(who) ? "" : who, InFlight.carry(j, "")));
+    }
+    /** Whether it started; why not is kept for its notice. */
+    private static boolean started(InFlight.Job j, BuddyHands.Started s) {
+        if (!s.ok() && s.say() != null && !s.say().isBlank()) WHY.put(j.key(), s.say());
+        return s.ok();
     }
     private static final long PHONE_WAIT_MS = 20_000;
     /** Hands work to the assistant's service (its own foreground service: dataSync). False when Android refused it. */
@@ -362,11 +416,11 @@ final class RunningWork {
     static final String TAG = "running-work";
     static final String CHANNEL = "update_continue";
     /** One notice per cut job: what it was, where it was cut, and a tap to where it lives; '다시 하기' for 퍼레's jobs. */
-    private static void tell(Context c, InFlight.Job j, boolean resumed, boolean updated) {
+    private static void tell(Context c, InFlight.Job j, boolean resumed, boolean updated, String why) {
         NotificationManager nm = c.getSystemService(NotificationManager.class); if (nm == null) return;
         if (nm.getNotificationChannel(DeviceActionRunner.CHANNEL) == null) nm.createNotificationChannel(new NotificationChannel(DeviceActionRunner.CHANNEL, "작업 결과", NotificationManager.IMPORTANCE_DEFAULT));
         int id = ("cut:" + j.id()).hashCode();
-        String title = InFlight.title(j, resumed, updated), text = InFlight.text(j, resumed, updated);
+        String title = InFlight.title(j, resumed, updated), text = InFlight.text(j, resumed, updated, why);
         Notification.Builder b = new Notification.Builder(c, DeviceActionRunner.CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(c, id, open(c, j), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
@@ -392,7 +446,10 @@ final class RunningWork {
             .setContentIntent(back).addAction(new Notification.Action.Builder(null, "다시 켜기", back).build()).build();
         try { nm.notify(TAG, id, n); } catch (RuntimeException refused) { /* notifications off */ }
     }
-    /** What '다시 켜기' opens: the screen that starts that mode at once from 준's tap. */
+    /**
+     * What '다시 켜기' opens: the screen that starts that mode at once from 준's tap. Start only (REARM): a mode already on is
+     * left on (the tap never turns it, or another mode, off); the notice it came from goes (NOTICE, cleared by rearmed).
+     */
     static Intent rearmIntent(Context c, InFlight.Job j) {
         Intent i = switch (j.kind()) {
             case VOICE -> new Intent(c, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, QuickVoiceActivity.VOICE);
@@ -402,11 +459,22 @@ final class RunningWork {
             case SCREEN -> new Intent(c, ScreenRecordActivity.class);
             default -> open(c, j);
         };
-        return i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return i.putExtra(REARM, true).putExtra(NOTICE_ID, ("cut:" + j.id()).hashCode()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+    /** Extras on '다시 켜기': start only, and the notice it came from. */
+    static final String REARM = "gyeot.rearm_only", NOTICE_ID = "gyeot.rearm_notice";
+    /** Whether intent is a '다시 켜기' (start only); its notice goes either way once the tap is handled. */
+    static boolean rearmed(Context c, Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(REARM, false)) return false;
+        int id = intent.getIntExtra(NOTICE_ID, 0);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null && id != 0) try { nm.cancel(TAG, id); } catch (RuntimeException ignored) {}
+        return true;
     }
     /** Where a tap on the notice opens: the place the job lives. */
     static Intent open(Context c, InFlight.Job j) {
-        String place = j.kind().place;
+        // A screen's voice conversation opens the screen it was on.
+        String place = j.kind() == InFlight.Kind.VOICE_CHAT && java.util.Set.of("chat", "work", "browser", "mytube", "board").contains(j.ref()) ? j.ref() : j.kind().place;
         if (place.startsWith("settings:")) return new Intent(c, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, place.substring("settings:".length()))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         String ref = j.ref().startsWith("{") ? ref(j).optString("id") : j.ref();
@@ -465,7 +533,8 @@ final class RunningWork {
      */
     public static final class Going extends android.app.Service {
         static final int NOTICE = 0x6171;
-        private static final long GRACE_MS = 20_000, WATCH_MS = 2_000;
+        /** Longer than a phone job's wait for the accessibility service (PHONE_WAIT_MS): its notice is up while that waits. */
+        private static final long GRACE_MS = 30_000, WATCH_MS = 2_000;
         private static volatile List<InFlight.Job> jobs = List.of();
         private static volatile long since;
         static void begin(Context c, List<InFlight.Job> resumed) {

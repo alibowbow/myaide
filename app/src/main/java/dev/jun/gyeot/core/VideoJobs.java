@@ -13,6 +13,19 @@ public final class VideoJobs {
     }
     public static boolean active(JSONObject job) { return java.util.Set.of("queued", "submitting", "running", "downloading").contains(job.optString("state")); }
     public static boolean resumable(JSONObject job) { return "paused".equals(job.optString("state")) && !job.optString("requestId").isBlank(); }
+    /** Waiting to be sent and never sent (no request id): starting it is its first and only POST. */
+    public static boolean unsent(JSONObject job) { return job != null && "queued".equals(job.optString("state")) && job.optString("requestId").isBlank(); }
+    /** The note recover leaves on a request the app ended before it was sent. */
+    public static final String NEVER_SENT = "전송 전에 앱이 종료됐어요. 다시 영상화를 요청해 주세요.";
+    /** One recover marked never sent (it waited its turn when the app ended): it may simply be sent now. */
+    public static boolean cutBeforeSending(JSONObject job) {
+        return job != null && "failed".equals(job.optString("state")) && job.optString("requestId").isBlank() && NEVER_SENT.equals(job.optString("error"));
+    }
+    /** An update cut it before it was sent: it waits its turn again (once: it is then queued, not cut). */
+    public static boolean requeue(JSONObject job) {
+        if (!cutBeforeSending(job)) return false;
+        put(job, "state", "queued"); put(job, "error", ""); return true;
+    }
     public static JSONObject create(JSONArray jobs, JSONObject image, String prompt, int seconds, String account, long now) {
         if (image == null || !WorkBook.safeId(image.optString("id"))) throw new IllegalArgumentException("원본 이미지를 선택해 주세요.");
         return create(jobs, image, prompt, seconds, "720p", "16:9", account, now);
@@ -38,7 +51,7 @@ public final class VideoJobs {
         for (int i = 0; i < jobs.length(); i++) {
             JSONObject job = jobs.optJSONObject(i); if (job == null || !active(job)) continue;
             if (!job.optString("requestId").isBlank()) { put(job, "state", "paused"); put(job, "error", "앱이 중단됐어요. 기존 요청의 결과를 다시 확인할 수 있어요."); }
-            else if ("queued".equals(job.optString("state"))) { put(job, "state", "failed"); put(job, "error", "전송 전에 앱이 종료됐어요. 다시 영상화를 요청해 주세요."); }
+            else if ("queued".equals(job.optString("state"))) { put(job, "state", "failed"); put(job, "error", NEVER_SENT); }
             else { put(job, "state", "unknown"); put(job, "error", "전송 중 앱이 중단되어 접수 여부를 확인할 수 없어요. 중복 생성을 막기 위해 자동 재전송하지 않았어요."); }
         }
     }

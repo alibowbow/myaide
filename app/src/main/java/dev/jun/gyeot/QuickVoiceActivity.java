@@ -40,6 +40,9 @@ public final class QuickVoiceActivity extends Activity {
         // another app's intent is ignored (voice arms phone control and takes what it hears as the owner's orders).
         if (!VoiceEntry.quickVoiceAllowed(this)) { close(); return; }
         String mode = getIntent().getStringExtra(MODE); boolean switching = getIntent().getBooleanExtra(SWITCH, false);
+        // '다시 켜기' on the notice an update left (RunningWork): start only. A mode already on stays on, and neither mode is
+        // turned off by it (a second tap, or one after 준 turned it on with the edge handle, never ends anything).
+        if (RunningWork.rearmed(this, getIntent()) && (store.voiceActive || store.voiceControlActive)) { close(); return; }
         if (CONTROL.equals(mode)) { control(switching); return; }
         // The Gemini key, or on GPT·Grok (음성 비서 엔진) that voice's sign-in or key.
         boolean ready = VoiceCredentials.assistantUsable(store) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;

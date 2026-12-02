@@ -505,7 +505,7 @@ public final class MainActivity extends Activity {
     private boolean rearmFromNotice(Intent intent) {
         String what = intent.getStringExtra(REARM);
         if (what == null) return false;
-        intent.removeExtra(REARM);
+        intent.removeExtra(REARM); RunningWork.rearmed(this, intent);
         if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true;
         if ("recording".equals(what) && !store.recording) { showTab(1); toggleRecording(); }
         return true;
@@ -5601,7 +5601,7 @@ public final class MainActivity extends Activity {
             TextView notice = ui.label(store.updater.notice, 13, store.updater.busy ? TEXT : MUTED); notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); updateBox.addView(notice);
         }
         // One action at a time, none while a check or a download runs. Running work does not hold the update (준: "업데이트하면서도
-        // 작업은 돌아가게해줘"): it goes on by itself in the new version (RunningWork, UpdateContinue).
+        // 작업은 돌아가게해줘"): it goes on by itself in the new version (RunningWork).
         java.io.File ready = store.updater.ready;
         Button action = store.updater.busy ? null : ready != null && ready.isFile() ? ui.button("설치 화면 열기", true, () -> {
             if (!getPackageManager().canRequestPackageInstalls()) { installUpdate(); return; }

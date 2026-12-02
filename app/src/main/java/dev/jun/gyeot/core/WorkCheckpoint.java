@@ -62,7 +62,8 @@ public final class WorkCheckpoint {
     /**
      * A run an app update cut goes on by itself (준: "업데이트하면서도 작업은 돌아가게해줘"): as resume, counted the same, but
      * not read-only: it goes on with the rest of the task after what it did (context: its receipts are never done again; team,
-     * code and image steps are not repeated: the room runs it without them).
+     * code and image steps are not repeated: the room runs it without them: AssistantService.resumeInterruptedWorks gives it no
+     * code, drawing or team, and makesMedia keeps the picture, video and speech tools off).
      */
     public static void goOn(JSONObject thread, long now) {
         if (!eligible(thread, now)) throw new IllegalStateException("자동 복구 기간이나 횟수를 넘었어요. 저장된 내용을 확인한 뒤 새 지시를 보내 주세요.");
@@ -70,6 +71,14 @@ public final class WorkCheckpoint {
         if (!checkpoint.has("originalPartial")) put(checkpoint, "originalPartial", checkpoint.optString("partial"));
         put(checkpoint, "resumes", checkpoint.optInt("resumes") + 1); put(checkpoint, "readOnly", false); put(checkpoint, "goesOn", true);
         put(thread, "state", WorkBook.RUNNING); put(thread, "activeEngine", checkpoint.optString("engine"));
+    }
+    /**
+     * Whether this run may make pictures, videos or speech (opaque, paid provider steps): never in a recovery, read-only or
+     * going on after an update (one it made before the cut is not made again). A run with no checkpoint, or a fresh one, may.
+     */
+    public static boolean makesMedia(JSONObject thread) {
+        JSONObject checkpoint = get(thread);
+        return checkpoint == null || !checkpoint.optBoolean("readOnly") && !checkpoint.optBoolean("goesOn");
     }
     public static String context(JSONObject thread) {
         JSONObject checkpoint = get(thread);

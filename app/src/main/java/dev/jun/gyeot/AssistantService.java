@@ -1454,12 +1454,18 @@ public final class AssistantService extends Service {
     private void resumeInterruptedWorks(String updated) {
         java.util.Set<String> cut = updated == null || updated.isBlank() ? java.util.Set.of() : java.util.Set.of(updated.split(","));
         if (destroying || !store.appVisible && cut.isEmpty()) { idle(); return; }
+        // A screen's plain recovery (read-only) waits for the claim of what an update cut: a room the claim goes on with
+        // (RunningWork.ROOMS_GOING) is its, never taken here first as read-only.
+        if (cut.isEmpty() && !RunningWork.settled()) { RunningWork.whenSettled(() -> main.post(() -> resumeInterruptedWorks(null))); idle(); return; }
+        java.util.Set<String> left = new java.util.LinkedHashSet<>(cut);
         JSONArray all = store.works();
         for (int i = 0; i < all.length(); i++) {
             JSONObject old = all.optJSONObject(i);
-            if (!dev.jun.gyeot.core.WorkCheckpoint.eligible(old, System.currentTimeMillis()) || !store.canResumeWork(old)) continue;
-            String id = old.optString("id"); if (workRuns.containsKey(id)) continue;
+            String id = old == null ? "" : old.optString("id");
             boolean goesOn = cut.contains(id);
+            if (!goesOn && RunningWork.ROOMS_GOING.contains(id)) continue;
+            if (!dev.jun.gyeot.core.WorkCheckpoint.eligible(old, System.currentTimeMillis()) || !store.canResumeWork(old)) continue;
+            if (workRuns.containsKey(id)) { left.remove(id); continue; }
             if (!goesOn && !store.appVisible) continue;
             if (!works.hasRoom()) continue;
             JSONObject checkpoint = dev.jun.gyeot.core.WorkCheckpoint.get(old);
@@ -1468,6 +1474,7 @@ public final class AssistantService extends Service {
                     || !checkpoint.optString("connection").equals(store.workConnectionFingerprint(engine))) continue;
             try { store.changeWorks(list -> { JSONObject room = WorkBook.find(list, id); if (goesOn) dev.jun.gyeot.core.WorkCheckpoint.goOn(room, System.currentTimeMillis()); else dev.jun.gyeot.core.WorkCheckpoint.resume(room, System.currentTimeMillis()); return null; }); }
             catch (Exception e) { store.error("중단 작업의 복구 상태를 저장하지 못했어요."); continue; }
+            left.remove(id); RunningWork.ROOMS_GOING.remove(id);
             Control control = new Control(); workRuns.put(id, control); workQueued++; holdWake(); foreground();
             store.workProgress.begin(id, control, SystemClock.elapsedRealtime());
             String how = goesOn ? dev.jun.gyeot.core.InFlight.GOES_ON_LINE : "읽기 전용 복구";
@@ -1478,6 +1485,18 @@ public final class AssistantService extends Service {
                 null, control, account, generation, new JSONArray(), 1, false, false, false)); }
             catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), e, false, ""); }
         }
+        // A room the update cut that could not go on after all (no free place, its AI connection changed, past its recoveries):
+        // told once, never dropped in silence.
+        for (String id : left) {
+            JSONObject room = WorkBook.find(all, id);
+            JSONObject checkpoint = room == null ? null : dev.jun.gyeot.core.WorkCheckpoint.get(room);
+            String engine = checkpoint == null ? "" : checkpoint.optString("engine");
+            String why = room == null ? "방을 찾지 못했어요"
+                : !dev.jun.gyeot.core.WorkCheckpoint.eligible(room, System.currentTimeMillis()) || !store.canResumeWork(room) ? "이어서 할 수 있는 기간이나 횟수를 넘었어요"
+                : !store.ready(engine) || checkpoint.optString("connection").isBlank() || !checkpoint.optString("connection").equals(store.workConnectionFingerprint(engine)) ? "그 방의 AI 연결이 바뀌었거나 꺼져 있어요"
+                : "작업창 자리가 모두 차 있었어요";
+            RunningWork.roomNotGoing(this, id, room == null ? "" : room.optString("title"), why);
+        }
         store.changed(); idle();
     }
     private JSONObject startVideo(String imageId, String prompt, int seconds, String resolution, String aspect, String resume, String threadId, boolean inWork) throws Exception {
@@ -1486,7 +1505,8 @@ public final class AssistantService extends Service {
         if (resume != null && !resume.isBlank()) {
             if (videoRuns.containsKey(resume)) return dev.jun.gyeot.core.VideoJobs.find(store.videos(), resume);
             job = dev.jun.gyeot.core.VideoJobs.find(store.videos(), resume);
-            if (job == null || !dev.jun.gyeot.core.VideoJobs.resumable(job)) throw new IllegalStateException("다시 확인할 영상 요청이 없어요.");
+            // A request an update cut before it was sent waits its turn again (RunningWork): its first and only POST.
+            if (job == null || !dev.jun.gyeot.core.VideoJobs.resumable(job) && !dev.jun.gyeot.core.VideoJobs.unsent(job)) throw new IllegalStateException("다시 확인할 영상 요청이 없어요.");
             if (!job.optString("accountId").equals(store.grok.accountId())) throw new IllegalStateException("이 요청을 시작한 Grok 연결이 변경됐어요. 기존 기록을 확인해 주세요.");
         } else {
             JSONObject source = dev.jun.gyeot.core.Gallery.find(store.gallery(), imageId == null ? "" : imageId);
@@ -1764,8 +1784,10 @@ public final class AssistantService extends Service {
                 JSONObject mediaOwner = WorkBook.find(store.works(), id);
                 boolean mediaAllowed = !recovering && (mediaOwner == null || mediaOwner.optString("mainOrigin").isBlank());
                 // The phone's own video editor and web download need no connection: offered to every model on the same terms.
-                MediaWorkTools media = new MediaWorkTools(mediaAllowed && !draw && store.workImages() && !AssistantProfileUi.route(store).isEmpty(),
-                    mediaAllowed && store.grok.connected(), mediaAllowed && store.geminiSpeech() && store.gemini.hasKey(), store.codexImages.connected(), mediaAllowed, mediaAllowed,
+                // A run going on after an update makes no picture, video or speech: one it made before the cut is not made again.
+                boolean makes = mediaAllowed && dev.jun.gyeot.core.WorkCheckpoint.makesMedia(mediaOwner);
+                MediaWorkTools media = new MediaWorkTools(makes && !draw && store.workImages() && !AssistantProfileUi.route(store).isEmpty(),
+                    makes && store.grok.connected(), makes && store.geminiSpeech() && store.gemini.hasKey(), makes && store.codexImages.connected(), mediaAllowed, mediaAllowed,
                     mediaHost(id, prompt, title, model, control, onStage, madeMedia, codeOutputs, fetchedOutputs), () -> control.stopped || destroying || workRuns.get(id) != control,
                     files -> codeOutputs.set(dev.jun.gyeot.core.Jsons.copy(files)));
                 // Google Drive when the user connected it: search, read, upload, download, folders; changes only with the user's permission.

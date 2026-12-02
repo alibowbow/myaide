@@ -38,6 +38,7 @@ final class UpdateSafeRegression {
         pieces();
         told();
         review();
+        second();
         System.out.println("Update-continue regression checks passed: " + checked);
     }
 
@@ -252,5 +253,58 @@ final class UpdateSafeRegression {
         same("project", InFlight.Kind.PROJECT.place, "프로젝트 → the project");
         same("screen", InFlight.Kind.SCREEN.place, "화면 녹화 → the recorder");
         same("gallery", InFlight.Kind.VIDEO.place, "영상 → the gallery with its card");
+    }
+
+    /**
+     * The second review: marks left long before the install are not continued (a process killed overnight); the reasons a
+     * job could not go on after an update; a screen's voice conversation is its own kind; a video that waited its turn is sent
+     * once; a room going on makes no picture, video or speech.
+     */
+    static void second() throws Exception {
+        InFlight.Job phone = new InFlight.Job("buddy:j9", InFlight.Kind.PHONE, "", "", false, NOW, "{}"), room = job("work:r9", InFlight.Kind.WORK, true);
+        InFlight.Marks marks = new InFlight.Marks(705, NOW, List.of(phone, room));
+        check(InFlight.HEARTBEAT_MS < InFlight.FRESH_MS, "the marks are written again well inside the time they stay fresh");
+        check(InFlight.afterCut(marks, 706, NOW + 90_000, Set.of(), j -> InFlight.Fate.GOES_ON).updated(), "written a moment before the install: an update, it goes on");
+        InFlight.Plan old = InFlight.afterCut(marks, 706, NOW + 6 * 3_600_000L, Set.of(), j -> InFlight.Fate.GOES_ON);
+        check(!old.updated(), "marks hours older than the install (the process died long before): not an update");
+        same(List.of(room), old.resume(), "as after a crash: only the room's counted read-only recovery");
+        same(List.of(phone), old.report(), "the phone job is told, not run by itself hours later");
+        check(InFlight.afterCut(marks, 706, 0, Set.of(), j -> InFlight.Fate.GOES_ON).updated(), "the install time unknown: the version decides");
+
+        InFlight.Job voicePhone = job("voice-phone", InFlight.Kind.VOICE_PHONE, false), browser = job("browser:e:1", InFlight.Kind.BROWSER, false);
+        for (InFlight.Job j : List.of(voicePhone, browser)) {
+            String t = InFlight.text(j, false, true);
+            check(!t.contains("저절로 다시 하지 않았어요") && t.contains("이어서 하지 못했어요"), j.kind().label + ": after an update it was tried and could not go on: " + t);
+            check(InFlight.text(j, false, false).contains("저절로 다시 하지 않았어요"), "after a crash it was not tried");
+        }
+        String why = InFlight.text(phone, false, true, "은행·카드·증권·결제 앱은 내가 조작하지 않아. 그건 직접 해 줘.");
+        check(why.startsWith("은행·카드") && why.contains("이어서 하지 못했어요"), "the reason it could not go on is said first: " + why);
+        check(InFlight.text(room, false, true, "그 방의 AI 연결이 바뀌었거나 꺼져 있어요").contains("AI 연결이 바뀌었"), "a room that could not go on says why");
+
+        same(InFlight.After.TELL, InFlight.Kind.VOICE_CHAT.after, "a screen's voice conversation lived on that screen: told, its tap opens it");
+        check(InFlight.Kind.VOICE_CHAT != InFlight.Kind.VOICE && InFlight.Kind.VOICE.after == InFlight.After.REARM, "the voice assistant is another mode, still '다시 켜기'");
+        check(InFlight.text(job("voice-chat", InFlight.Kind.VOICE_CHAT, false), false, true).contains("마이크"), "why it does not come back by itself");
+
+        org.json.JSONArray videos = new org.json.JSONArray();
+        org.json.JSONObject waiting = new org.json.JSONObject().put("id", "v1").put("state", "queued").put("prompt", "p"),
+            sending = new org.json.JSONObject().put("id", "v2").put("state", "submitting"), sent = new org.json.JSONObject().put("id", "v3").put("state", "running").put("requestId", "r3");
+        videos.put(waiting).put(sending).put(sent);
+        VideoJobs.recover(videos);
+        check(VideoJobs.cutBeforeSending(waiting), "a video that waited its turn was never sent");
+        check(!VideoJobs.cutBeforeSending(sending) && "unknown".equals(sending.optString("state")), "one being sent is unknown: never sent twice");
+        check(!VideoJobs.cutBeforeSending(sent) && VideoJobs.resumable(sent), "one accepted fetches its result");
+        check(VideoJobs.requeue(waiting) && VideoJobs.unsent(waiting) && waiting.optString("error").isEmpty(), "it waits its turn again, its first and only POST");
+        check(!VideoJobs.requeue(waiting), "once");
+
+        org.json.JSONObject r = new org.json.JSONObject().put("id", "r1").put("state", WorkBook.RUNNING).put("messages", new org.json.JSONArray());
+        check(WorkCheckpoint.makesMedia(r), "no checkpoint: a fresh run may draw");
+        WorkCheckpoint.begin(r, "chatgpt", "m", "high", false, NOW - 60_000);
+        check(WorkCheckpoint.makesMedia(r), "a fresh run may draw");
+        WorkBook.recover(new org.json.JSONArray().put(r), NOW);
+        WorkCheckpoint.goOn(r, NOW);
+        check(!WorkCheckpoint.makesMedia(r), "going on after an update: no picture, video or speech made again");
+        WorkBook.recover(new org.json.JSONArray().put(r), NOW + 1);
+        WorkCheckpoint.resume(r, NOW + 2);
+        check(!WorkCheckpoint.makesMedia(r), "a read-only recovery: none either");
     }
 }

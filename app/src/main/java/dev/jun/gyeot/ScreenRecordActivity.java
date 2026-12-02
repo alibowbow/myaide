@@ -69,6 +69,8 @@ public final class ScreenRecordActivity extends Activity {
         if (open) { close(); return; }
         String how = getIntent() == null ? null : getIntent().getStringExtra(MODE);
         if (AUDIO.equals(how)) { audio(); return; }
+        // '다시 켜기' (RunningWork): start only; a recording already on goes on.
+        if (RunningWork.rearmed(this, getIntent()) && ScreenRecordService.running()) { close(); return; }
         if (ScreenRecordService.running()) { ScreenRecordService.stop(this); close(); return; }
         open = true; owns = true;
         startSheet();

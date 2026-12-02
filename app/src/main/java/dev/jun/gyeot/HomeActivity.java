@@ -289,7 +289,7 @@ public final class HomeActivity extends Activity {
     static final String REARM_TALK = "gyeot.rearm_talk";
     private boolean rearmTalk(Intent intent) {
         if (intent == null || !intent.getBooleanExtra(REARM_TALK, false)) return false;
-        intent.removeExtra(REARM_TALK);
+        intent.removeExtra(REARM_TALK); RunningWork.rearmed(this, intent);
         if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true;
         main.postDelayed(() -> { BuddyVoice talk = BuddyVoice.current(); if (!isDestroyed() && (talk == null || !talk.on())) voice("[]"); }, 600);
         return true;

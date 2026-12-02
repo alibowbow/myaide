@@ -49,7 +49,6 @@ final class AppUpdater {
         this.context = context.getApplicationContext(); this.secrets = secrets; this.settings = settings; this.changed = changed;
         network.execute(this::sweep);
     }
-    Context context() { return context; }
     /** A read-only token lets the app see releases of a private repository; it is optional for a public one. */
     boolean hasToken() { return secrets.has(SecretStore.GITHUB); }
     void saveToken(String value) {

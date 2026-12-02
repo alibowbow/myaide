@@ -15,10 +15,11 @@ import org.json.JSONObject;
  * What the app is doing now, as one list the jobs report to (준: "업데이트하면서도 작업은 돌아가게해줘", "멈추는것 말고",
  * "다른 앱들은 업데이트한다고 작업이 멈추지 않아"). Installing a new version always ends the app's process, and everything in
  * it with it: the update does not wait for work (other apps do not), and the gap is only the install. A small copy of this
- * list is kept on disk (marks), written at every step, so that the new version knows what was cut and where: right after
+ * list is kept on disk (marks), written at every step and once a minute while anything runs, so that the new version knows
+ * what was cut and where: right after
  * the update each job goes on by itself from where it was (afterCut, After), once; what Android lets no app start from the
  * background (a microphone, a screen capture) gets one notice whose tap turns it back on. Pure: the app's RunningWork fills
- * it, writes the marks off the main thread and acts on the plan (UpdateContinue).
+ * it, writes the marks off the main thread and acts on the plan.
  */
 public final class InFlight {
     private InFlight() {}
@@ -58,6 +59,8 @@ public final class InFlight {
         RECORDING("녹음", After.REARM, false, false, "records"),
         SCREEN("화면 녹화", After.REARM, false, false, "screen"),
         VOICE("음성 대화", After.REARM, false, false, "main"),
+        /** A screen's voice conversation (VoiceBar: the main chat, 작업창, the browser, 마이튜브, 판서): it belongs to that screen, which is gone. */
+        VOICE_CHAT("화면 음성 대화", After.TELL, false, false, "chat"),
         VOICE_CONTROL("음성조작 모드", After.REARM, false, false, "settings:control"),
         BUDDY_VOICE("퍼레와 음성 대화", After.REARM, false, false, "home"),
         SCHOOL("나의학교 선생님 세팅", After.TELL, false, false, "school");
@@ -100,7 +103,7 @@ public final class InFlight {
         }
     }
 
-    /** What a sync changed: nothing, only a step (written now and then), or the jobs themselves (written at once). */
+    /** What a sync changed: nothing, only a step, or the jobs themselves (either is written at once). */
     public enum Change { NONE, STEP, SET }
 
     /** The jobs running now, by id; thread-safe. */
@@ -192,8 +195,15 @@ public final class InFlight {
         public Plan(boolean updated, List<Job> resume, List<Job> report) { this(updated, resume, List.of(), report); }
         public boolean empty() { return resume.isEmpty() && rearm.isEmpty() && report.isEmpty(); }
     }
-    public static Plan afterCut(Marks marks, long versionNow, Set<String> handled, Function<Job, Fate> fate) {
-        boolean updated = marks.version() != 0 && marks.version() != versionNow;
+    public static Plan afterCut(Marks marks, long versionNow, Set<String> handled, Function<Job, Fate> fate) { return afterCut(marks, versionNow, 0, handled, fate); }
+    /**
+     * The marks are rewritten at least every HEARTBEAT_MS while anything runs, so marks an update cut were written moments
+     * before its install. Marks much older than the install (installedAt, PackageInfo.lastUpdateTime; 0 unknown) were left by
+     * a process killed long before (low memory, a force stop) that never started again until the update: what they name is
+     * not continued by itself hours later (a phone job opening apps overnight), it is handled as after a crash: told.
+     */
+    public static Plan afterCut(Marks marks, long versionNow, long installedAt, Set<String> handled, Function<Job, Fate> fate) {
+        boolean updated = marks.version() != 0 && marks.version() != versionNow && fresh(marks, installedAt);
         List<Job> resume = new ArrayList<>(), rearm = new ArrayList<>(), report = new ArrayList<>(); Set<String> seen = new LinkedHashSet<>();
         for (Job j : marks.jobs()) {
             if (!seen.add(j.key()) || handled.contains(j.key())) continue;
@@ -219,6 +229,10 @@ public final class InFlight {
         }
         return new Plan(updated, resume, rearm, report);
     }
+    /** How often the marks are written again while anything runs, and how much older than the install they may be to go on. */
+    public static final long HEARTBEAT_MS = 60_000, FRESH_MS = 5 * 60_000;
+    /** The marks were written shortly before the install (or the install time is not known). */
+    public static boolean fresh(Marks marks, long installedAt) { return installedAt <= 0 || marks.at() <= 0 || installedAt - marks.at() <= FRESH_MS; }
     /** The runs just handled (their keys) with those before, newest last, at most keep of them. */
     public static List<String> handled(Collection<String> before, Plan plan, int keep) {
         List<String> out = new ArrayList<>(before);
@@ -302,7 +316,9 @@ public final class InFlight {
         return LabBook.ida(j.kind().label) + " " + why(updated) + " 멈췄어요";
     }
     /** Its text: what it was, where it was cut, and what to do now. */
-    public static String text(Job j, boolean resumed, boolean updated) {
+    public static String text(Job j, boolean resumed, boolean updated) { return text(j, resumed, updated, ""); }
+    /** As above, with why it could not go on after an update when that is known ("" none): said before what to do now. */
+    public static String text(Job j, boolean resumed, boolean updated, String why) {
         String what = j.what().isBlank() ? "" : j.what();
         String at = j.step().isBlank() ? "" : "‘" + j.step() + "’에서 끊겼어요";
         String head = what.isEmpty() ? at : at.isEmpty() ? what : what + " · " + at;
@@ -322,7 +338,10 @@ public final class InFlight {
         else tail = switch (j.kind()) {
             case ANSWER -> "눌러서 ‘이어서 답하기’로 이어 받을 수 있어요.";
             case PHONE, WEB -> updated ? "이어서 하지 못했어요. ‘다시 하기’를 누르면 처음부터 다시 해요." : "저절로 다시 하지 않았어요. ‘다시 하기’를 누르면 처음부터 다시 해요.";
-            case VOICE_PHONE, BROWSER -> "보내기·누르기를 되풀이하지 않게 저절로 다시 하지 않았어요. 다시 시켜 주세요.";
+            case VOICE_PHONE, BROWSER -> updated ? "이어서 하지 못했어요. 다시 시켜 주세요." : "보내기·누르기를 되풀이하지 않게 저절로 다시 하지 않았어요. 다시 시켜 주세요.";
+            case WORK -> updated ? "저절로 이어 가지 못했어요. 눌러서 그 방에서 다시 시켜 주세요." : "눌러서 다시 해 주세요.";
+            case VIDEO -> !updated ? "눌러서 다시 해 주세요." : "보냈는지 알 수 없어 두 개가 되지 않게 다시 보내지 않았어요. 갤러리에서 확인해 주세요.";
+            case VOICE_CHAT -> "Android는 앱이 뒤에서 마이크를 켜지 못하게 해서 저절로 다시 켜지 못했어요. 눌러서 그 화면의 음성 버튼을 눌러 주세요.";
             case RECORDING -> "끊긴 녹음 파일은 열리지 않을 수 있어요. 다시 녹음하려면 눌러 주세요.";
             case SCREEN -> "끊긴 녹화 파일은 열리지 않을 수 있어요.";
             case BACKUP -> "백업·복원이 끝나지 않았어요. 눌러서 다시 해 주세요.";
@@ -335,6 +354,8 @@ public final class InFlight {
             case SCHOOL -> "세팅은 열어 둔 창에만 채워지고 저장 전이라 이어 갈 곳이 없어요. 눌러서 ‘AI로 세팅’을 다시 눌러 주세요.";
             default -> "눌러서 다시 해 주세요.";
         };
+        String said = why == null || why.isBlank() ? "" : clip(why, 160);
+        if (!said.isEmpty()) tail = said + (said.endsWith(".") || said.endsWith("요") ? " " : ". ") + tail;
         return head.isEmpty() ? tail : head + "\n" + tail;
     }
 
