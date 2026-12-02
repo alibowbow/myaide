@@ -44,6 +44,8 @@ final class TeamRoster {
     String label(String engine, String model) {
         // Antigravity: a model chosen at one of its levels (a variant's slug) is still shown by the model's name.
         if (WorkBook.ANTIGRAVITY.equals(engine)) return store.antigravity.label(model);
+        // Gemini 디시전 (음성조작 모드's judge with no LLM: VoiceControlService.decision).
+        if (WorkBook.GEMINI.equals(engine) && dev.jun.gyeot.core.DecisionPhone.MODEL.equals(model)) return "Gemini 디시전";
         JSONArray models = catalog(engine); String name = model;
         for (int i = 0; i < models.length(); i++) {
             JSONObject item = models.optJSONObject(i);

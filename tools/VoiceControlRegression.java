@@ -1,6 +1,13 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.DecisionPhone;
+import dev.jun.gyeot.core.GroqLimits;
+import dev.jun.gyeot.core.Limits;
+import dev.jun.gyeot.core.MicShare;
 import dev.jun.gyeot.core.NimProtocol;
+import dev.jun.gyeot.core.VoiceDecision;
+import dev.jun.gyeot.core.VoiceFast;
+import dev.jun.gyeot.core.VoiceSteps;
 import dev.jun.gyeot.core.SpeechGate;
 import dev.jun.gyeot.core.SpokenModels;
 import dev.jun.gyeot.core.VoiceControl;
@@ -43,6 +50,13 @@ final class VoiceControlRegression {
         gate();
         defaults();
         review();
+        fast();
+        micShare();
+        steps();
+        decisionJudge();
+        groqLimits();
+        promptSize();
+        secondReview();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -364,6 +378,168 @@ final class VoiceControlRegression {
         return out;
     }
 
+    // ── 2026-12-02 (준: "반응속도가 느리고", "듣고 있는지 생각 중인지 … 알 수가 없어", "다른 앱 위에 있을때 인식이 안되는것 같아",
+    //    "Groq gpt oss 20b 한도가 안 나와", "Gemini 디시전") ───────────────────────────────────────────────────────────────
+
+    /** A clear short command needs no AI; a song's line or anything said with more never takes the fast path. */
+    private static void fast() throws Exception {
+        String[][] hits = {{"다음 곡", "media", "next"}, {"다음 곡 틀어 줘", "media", "next"}, {"다음 노래", "media", "next"}, {"노래 넘겨", "media", "next"},
+            {"이전 곡", "media", "previous"}, {"앞 곡", "media", "previous"}, {"노래 멈춰", "media", "pause"}, {"일시정지", "media", "pause"}, {"음악 멈춰 줘", "media", "pause"},
+            {"다시 틀어 줘", "media", "play"}, {"소리 줄여", "volume", "down"}, {"볼륨 올려 줘", "volume", "up"}, {"음소거", "volume", "mute"}, {"소리 좀 키워 줘요", "volume", "up"},
+            {"음소거 해제", "volume", "unmute"}, {"화면 밝게 해 줘", "brightness", "up"}, {"화면 어둡게", "brightness", "down"}, {"다음곡.", "media", "next"}};
+        for (String[] h : hits) {
+            VoiceFast.Hit hit = VoiceFast.match(h[0]);
+            check(hit != null, "fast: " + h[0]);
+            same(h[1], hit.act().optString("tool"), "tool of " + h[0]);
+            same(h[2], hit.act().optString(h[1].equals("media") ? "command" : "direction"), "value of " + h[0]);
+            check(!hit.say().isEmpty(), "a line for " + h[0]);
+            same(VoiceControl.Kind.DO, VoiceControl.decide(new org.json.JSONObject(hit.act().toString()).put("act", "do").toString()).kind(), "the fast act is one the mode's checks take: " + h[0]);
+        }
+        // Lyrics, radio and longer commands are the AI's (or nothing).
+        String[] none = {"멈춰 버린 시간 속에", "다음 생에도 너를 사랑해", "볼륨을 높여 오늘 밤은 파티야", "소리 질러", "다음에 만나요", "이 밤이 다음 곡처럼", "카톡 열어",
+            "다음 곡 틀어 줘 그리고 소리 줄여", "음악을 틀어 줘 우리 둘만의 노래", "멈춰 서서 바라본 하늘", "다음", "정지 신호입니다", "소리 줄여 줘 엄마가 자", "음성조작 꺼", "그만", "", null};
+        for (String w : none) check(VoiceFast.match(w) == null, "not the fast path: " + w);
+        // Every command a lyric of the eval would fast-path: none (the eval's noise cases).
+        for (String w : new String[]{"엄마한테 전화해 보고 싶다고 말해", "불을 꺼 줘 이 밤이 새도록", "나를 데려가 줘 저 멀리 바다로", "전화를 걸어 줘 나에게 다시 한번"})
+            check(VoiceFast.match(w) == null, "a lyric is not a fast command: " + w);
+    }
+
+    /** Over another app: Android's silence (its flag or frames of zeros) restarts the capture twice, then says so once; sound back clears it. */
+    private static void micShare() {
+        MicShare m = new MicShare(); byte[] zeros = new byte[3200], sound = tone(0.1, 0);
+        check(MicShare.zeros(zeros) && !MicShare.zeros(sound) && !MicShare.zeros(tone(0.0008, 1)), "zeros are Android's silence, a quiet room is not");
+        List<MicShare.Act> acts = new ArrayList<>(); long t = 0;
+        for (int i = 0; i < 80; i++, t += 100) { MicShare.Act a = m.frame(t, false, true); if (a != MicShare.Act.NONE) acts.add(a); }
+        same(List.of(MicShare.Act.REACQUIRE, MicShare.Act.REACQUIRE, MicShare.Act.TELL), acts, "8 s of zeros: two restarts, then said once");
+        check(m.told(), "said");
+        // Who records changed: once more at the next silent frame; nothing more until then (within RETRY_MS).
+        same(MicShare.Act.NONE, m.frame(t, true, false), "no loop of restarts"); t += 100;
+        m.recordingsChanged();
+        same(MicShare.Act.REACQUIRE, m.frame(t += 100, true, false), "another app stopped: try again");
+        same(MicShare.Act.BACK, m.frame(t += 100, false, false), "the sound back clears it, said");
+        same(MicShare.Act.NONE, m.frame(t += 100, false, false), "then nothing");
+        // The flag alone (Android says silenced, the frames not quite zeros) is the same.
+        MicShare f = new MicShare(); MicShare.Act first = MicShare.Act.NONE; long u = 0;
+        for (int i = 0; i < 20 && first == MicShare.Act.NONE; i++, u += 100) first = f.frame(u, true, false);
+        same(MicShare.Act.REACQUIRE, first, "silenced flag: restart");
+        check(u <= MicShare.SILENT_MS + 200, "within about a second: " + u);
+        same(MicShare.Act.NONE, f.frame(u + 100, false, false), "a restart that brought the sound back says nothing");
+        // A quiet room is never silence.
+        MicShare q = new MicShare(); boolean any = false;
+        for (int i = 0; i < 200; i++) any |= q.frame(i * 100L, false, MicShare.zeros(tone(0.0008, i))) != MicShare.Act.NONE;
+        check(!any, "a quiet room never restarts the microphone");
+        check(!MicShare.line(true).isEmpty() && MicShare.line(false).contains("폰 조작"), "the line says what to do");
+        check(MicShare.log("다시 잡음", true, false, true, true, "통화 마이크").contains("다른 앱 녹음 있음"), "the log says who records");
+    }
+
+    /** The stages' words, when an utterance's words are whole, and the times line. */
+    private static void steps() {
+        same("듣는 중", VoiceSteps.word(VoiceSteps.Stage.LISTENING, ""), "listening");
+        same("받아쓰는 중", VoiceSteps.word(VoiceSteps.Stage.TRANSCRIBING, ""), "transcribing");
+        same("생각 중", VoiceSteps.word(VoiceSteps.Stage.THINKING, "Qwen3 32B"), "thinking");
+        same("하는 중", VoiceSteps.word(VoiceSteps.Stage.DOING, ""), "doing");
+        same(0L, VoiceSteps.flushAfter(true, true), "Gemini said the turn is complete: at once");
+        check(VoiceSteps.atClose() >= 1_000, "as the gate closes, the words wait for Gemini's turn complete, not 250 ms");
+        check(VoiceSteps.flushAfter(false, true) < 700, "a late word waits less than before (700 ms)");
+        VoiceSteps.Timing t = new VoiceSteps.Timing(1_000); t.closed = 2_400; t.words = 2_700; t.asked = 2_710; t.answered = 3_300; t.done = 3_350; t.how = "GPT OSS 20B";
+        same(950L, t.afterSpeech(), "after the last word");
+        check(t.line().contains("말끝→끝 0.95초") && t.line().contains("GPT OSS 20B") && t.line().contains("글 0.30초"), "the line: " + t.line());
+
+        // Before and after on one clock: a 1.2 s command, Gemini's last words 300 ms after the stream paused and its turn complete
+        // 50 ms after them, then the model (Groq, measured from the token budget below), the act 50 ms.
+        long[] before = endOfSpeech(new SpeechGate(100), 900, 700, false), after = endOfSpeech(new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52), -1, -1, true);
+        System.out.println("음성조작 말끝→글(가짜 시계): 전 " + before[0] + "+" + before[1] + "=" + (before[0] + before[1]) + "ms, 후 " + after[0] + "+" + after[1] + "=" + (after[0] + after[1]) + "ms");
+        check(after[0] + after[1] <= before[0] + before[1] - 700, "the words are whole at least 0.7 s sooner: " + (before[0] + before[1]) + " → " + (after[0] + after[1]));
+    }
+    /**
+     * When the words of a 1.2 s command are whole after its last voiced frame, ms: {the gate closed, then the words flushed}. old:
+     * flush oldClose after the close and oldLate after a late final; new: Gemini's turn complete (VoiceSteps.flushAfter).
+     */
+    private static long[] endOfSpeech(SpeechGate g, long oldClose, long oldLate, boolean fresh) {
+        long t = 0, lastVoice = -1, closedAt = -1;
+        for (int i = 0; i < 10; i++, t += 100) g.push(tone(0.0008, i));
+        for (int i = 0; i < 12; i++, t += 100) { g.push(tone(0.3, i)); lastVoice = t + 100; }
+        for (int i = 0; i < 30 && closedAt < 0; i++, t += 100) if (g.push(tone(0.0008, i)).closed()) closedAt = t + 100;
+        long finalWords = closedAt + 300, turnDone = finalWords + 50;
+        long flush = fresh ? Math.min(Math.min(closedAt + VoiceSteps.atClose(), turnDone + VoiceSteps.flushAfter(true, true)), finalWords + VoiceSteps.flushAfter(false, true)) : Math.max(closedAt + oldClose, finalWords + oldLate);
+        return new long[]{closedAt - lastVoice, flush - closedAt};
+    }
+
+    /** Gemini 디시전: options the phone made, the words' parts cut by rules (never written), ignore when unsure, the same act checks. */
+    private static void decisionJudge() throws Exception {
+        VoiceDecision.Parts p = VoiceDecision.parts("강남역으로 안내해 줘");
+        same("강남역", p.destination(), "destination");
+        same("아이유 좋은 날", VoiceDecision.parts("아이유 좋은 날 틀어 줘").query(), "play query");
+        same("", VoiceDecision.parts("음악 틀어 줘").query(), "nothing named to play");
+        same("엄마", VoiceDecision.parts("엄마한테 전화해 줘").who(), "call who");
+        VoiceDecision.Parts m = VoiceDecision.parts("민수에게 늦는다고 문자 보내 줘");
+        same("민수", m.who(), "text who"); same("늦는다", m.text(), "text, as said");
+        VoiceDecision.Parts a = VoiceDecision.parts("내일 오전 7시 반에 알람 맞춰 줘");
+        same(7, a.hour(), "alarm hour"); same(30, a.minute(), "alarm minute");
+        same(19, VoiceDecision.parts("저녁 7시에 깨워 줘").hour(), "evening");
+        same(300, VoiceDecision.parts("5분 타이머 맞춰 줘").seconds(), "timer");
+        List<VoiceDecision.App> apps = VoiceDecision.rank(List.of(new VoiceDecision.App("카카오톡", "com.kakao.talk"), new VoiceDecision.App("네이버 지도", "com.nhn.android.nmap"), new VoiceDecision.App("카카오톡", "dup")),
+            java.util.Map.of("com.nhn.android.nmap", 99L));
+        same("네이버 지도", apps.get(0).label(), "most used first"); same(2, apps.size(), "no duplicate names");
+        org.json.JSONObject screen = new org.json.JSONObject().put("snapshot_id", "s1").put("app", "com.nhn.android.nmap").put("elements", new org.json.JSONArray()
+            .put(new org.json.JSONObject().put("id", "e3").put("text", "안내시작").put("flags", "click"))
+            .put(new org.json.JSONObject().put("id", "e4").put("text", "비밀번호").put("flags", "click,password")));
+        VoiceDecision.Options o = VoiceDecision.options("강남역으로 안내해 줘", apps, screen, List.of("dark", "wifi"));
+        check(o.criteria().containsKey("ignore") && o.criteria().containsKey("navigate") && o.criteria().containsKey("tap_e3") && !o.criteria().containsKey("tap_e4"), "options: " + o.criteria().keySet());
+        check(!o.criteria().containsKey("call") && !o.criteria().containsKey("play") && !o.criteria().containsKey("message"), "no act whose words the utterance does not give");
+        check(o.criteria().size() <= DecisionPhone.OPTIONS, "within the API's options");
+        org.json.JSONObject body = VoiceDecision.request("[이번에 들린 말]\n\"강남역으로 안내해 줘\"", o);
+        same(DecisionPhone.MODEL, body.optString("model"), "gemini-decision-1");
+        same("choice", body.getJSONObject("questions").getJSONObject("next").optString("type"), "one choice question");
+        // The answer: a confident choice is the same act the LLM would give; unsure or unknown is nothing.
+        VoiceDecision.Choice go = VoiceDecision.choice(answer("navigate", 0.91), o);
+        VoiceControl.Decision d = VoiceControl.decide(go.act().toString());
+        same(VoiceControl.Kind.DO, d.kind(), "navigate"); same("강남역", d.act().optString("destination"), "its words, cut from what was said");
+        same(VoiceControl.Kind.IGNORE, VoiceControl.decide(VoiceDecision.choice(answer("navigate", 0.4), o).act().toString()).kind(), "below CONFIDENT: nothing");
+        same(VoiceControl.Kind.IGNORE, VoiceControl.decide(VoiceDecision.choice(answer("format_phone", 0.99), o).act().toString()).kind(), "not an option: nothing");
+        same(VoiceControl.Kind.STOP, VoiceControl.decide(VoiceDecision.choice(answer("stop_mode", 0.9), o).act().toString()).kind(), "stop");
+        same("tap", VoiceDecision.choice(answer("tap_e3", 0.9), o).act().optString("act"), "a tap on the screen in front");
+        // The same safeguards: a text or a phone job that sends waits for "응".
+        VoiceDecision.Options t = VoiceDecision.options("민수에게 늦는다고 문자 보내 줘", apps, null, List.of());
+        org.json.JSONObject msg = VoiceControl.decide(VoiceDecision.choice(answer("message", 0.95), t).act().toString()).act();
+        check(VoiceControl.confirmFirst(msg, true), "a text while music plays waits for a yes");
+        check(VoiceControl.confirmFirst(VoiceControl.decide(VoiceDecision.choice(answer("phone_job", 0.95), t).act().toString()).act(), false), "a phone job that sends waits for a yes");
+        // A lyric gives no person, no place: those options are not there to choose.
+        VoiceDecision.Options lyric = VoiceDecision.options("사랑해 너를 너무 사랑해", apps, null, List.of());
+        check(!lyric.criteria().containsKey("call") && !lyric.criteria().containsKey("navigate") && !lyric.criteria().containsKey("message"), "a lyric: " + lyric.criteria().keySet());
+    }
+    private static org.json.JSONObject answer(String choice, double confidence) throws Exception {
+        return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice).put("confidence", confidence)));
+    }
+
+    /** Groq's limits per model, from its answers' x-ratelimit headers (GPT OSS 20B had none shown). */
+    private static void groqLimits() {
+        long now = 1_764_000_000_000L;
+        java.util.Map<String, String> headers = java.util.Map.of("x-ratelimit-limit-requests", "1000", "x-ratelimit-remaining-requests", "987", "x-ratelimit-reset-requests", "1m26.4s",
+            "x-ratelimit-limit-tokens", "8000", "x-ratelimit-remaining-tokens", "4960", "x-ratelimit-reset-tokens", "22.8s");
+        Limits l = Limits.headers(headers, now);
+        check(!l.empty(), "Groq's headers read");
+        String line = GroqLimits.line("GPT OSS 20B", l, now + 1000, java.time.ZoneId.of("Asia/Seoul"));
+        check(line.startsWith("GPT OSS 20B") && line.contains("하루 요청 남은 98%") && line.contains("분당 토큰 남은 62%"), "the model's line: " + line);
+        check(!GroqLimits.route("key", "openai/gpt-oss-20b").equals(GroqLimits.route("key", "openai/gpt-oss-120b")), "each model its own row");
+        same("", GroqLimits.line("X", Limits.NONE, now, java.time.ZoneId.of("Asia/Seoul")), "none known: no line");
+        List<String> shown = GroqLimits.models(List.of("openai/gpt-oss-120b", "whisper-large-v3"), List.of("openai/gpt-oss-20b", "openai/gpt-oss-120b", ""));
+        same(List.of("openai/gpt-oss-120b", "whisper-large-v3", "openai/gpt-oss-20b"), shown, "the chosen model shown, once");
+    }
+
+    /** The rules sent with each utterance fit Groq's free minute at least twice over (one command a minute before). */
+    private static void promptSize() {
+        String rules = VoiceControlPrompt.rules(), full = VoiceControlPrompt.fullRules();
+        String input = VoiceControl.input(new VoiceControl.Moment("아이유 - 좋은 날 · 멜론", true, "네이버 지도", false, List.of(new VoiceControl.Heard(8_000, "다음 곡", "한 일: media next"))), "카톡 열어 줘");
+        int before = GroqLimits.tokens(full) + GroqLimits.tokens(input) + 2_000, after = GroqLimits.tokens(rules) + GroqLimits.tokens(input) + VoiceControlService_BRIEF;
+        System.out.println("음성조작 Groq 요청 토큰(앱 추정): 전 " + before + " (분당 8,000에 " + 8_000 / before + "번), 후 " + after + " (" + 8_000 / after + "번) · 규칙 " + full.length() + "자 → " + rules.length() + "자");
+        check(8_000 / after >= 2, "two commands a minute on GPT OSS's free tier: " + after);
+        check(rules.length() < full.length(), "the short tool lines are shorter");
+        for (String tool : VoiceControl.TOOLS) if (!tool.equals("translate") || full.contains("- translate(")) check(rules.contains("- " + tool + "("), "every tool is still there: " + tool);
+    }
+    /** VoiceControlService.BRIEF (an Android class: its value here). */
+    private static final int VoiceControlService_BRIEF = 600;
+
     // ── for tools/voice_control_eval.py ───────────────────────────────────────────────
 
     /** Each case → what the phone decided before any model (command, invention, navigation prompt, model change) and the input. */
@@ -381,6 +557,7 @@ final class VoiceControlRegression {
             else if (command != VoiceControl.Command.NONE) local = "command:" + command;
             else if (VoiceControl.navigationPrompt(clean)) local = "navigation";
             else if (SpokenModels.asked(clean)) local = "model";
+            else if (VoiceFast.match(clean, c.optBoolean("navSpeaking")) != null) local = "fast:" + VoiceFast.match(clean).act().optString("tool");
             else local = "";
             rendered.put(new JSONObject().put("local", local).put("input", VoiceControl.input(m, clean)));
         }
@@ -398,5 +575,54 @@ final class VoiceControlRegression {
             decided.put(new JSONObject().put("kind", d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
         }
         Files.writeString(out, decided.toString(1), StandardCharsets.UTF_8);
+    }
+
+    // ── review of f95e4ce (the reviewers' findings) ─────────────────────────────────────
+
+    private static void secondReview() throws Exception {
+        // A bare word is a fragment of talk, a DJ or a chorus as often as a command: the AI hears it with the moment.
+        for (String w : new String[]{"넘겨", "멈춰", "정지", "재생", "재생해", "밝게", "어둡게", "무음", "전곡", "다음거", "다음걸로", "스킵", "잠깐 멈춰", "더 밝게"})
+            check(VoiceFast.match(w) == null, "a bare word is not the fast path: " + w);
+        check(VoiceFast.match("다음 곡", false) != null && VoiceFast.match("다음 곡", true) == null, "while a navigation prompt was just spoken, no fast path");
+
+        // A sentence with a breath in it: Gemini finalises its first part while the gate stays open; the rest comes ~300 ms after
+        // the close and the turn complete 50 ms after. f95e4ce flushed 250 ms after the close (first part alone); now the turn.
+        long closedAt = 0, rest = closedAt + 300, turn = rest + 50;
+        long before = closedAt + VoiceSteps.flushAfter(false, true), after = Math.min(closedAt + VoiceSteps.atClose(), turn);
+        check(before < rest, "the old flush came before the rest of the sentence (" + before + " < " + rest + ")");
+        check(after >= rest, "now the flush waits for it: " + after);
+        check(VoiceSteps.HANG_MS >= 800, "a breath of 0.8 s does not end an utterance: " + VoiceSteps.HANG_MS);
+        same("마이크 막힘", VoiceSteps.word(VoiceSteps.Stage.BLOCKED, ""), "the blocked stage has its word");
+
+        // The phone recognizer: empty listenings in a quiet car are not "another app records"; only with a silenced capture seen.
+        MicShare.Recognizer r = new MicShare.Recognizer();
+        boolean moved = false; for (int i = 0; i < 10; i++) moved |= r.empty(false);
+        check(!moved, "ten quiet listenings: it stays");
+        check(!r.empty(true) && !r.empty(true) && r.empty(true), "three silenced listenings in a row: it cannot hear");
+        check(!r.empty(true) && !r.empty(false) && !r.empty(true) && !r.empty(true), "a quiet one between starts the count again");
+        same("whisper", MicShare.fallback(true), "to Groq Whisper (free)");
+        same("", MicShare.fallback(false), "never to the paid Gemini key by itself");
+
+        // Gemini 디시전's tap: one that sends, calls or pays, or any while music plays, waits for a spoken yes.
+        org.json.JSONObject screen = new org.json.JSONObject().put("snapshot_id", "s1").put("app", "com.kakao.talk").put("elements", new org.json.JSONArray()
+            .put(new org.json.JSONObject().put("id", "e7").put("text", "전송").put("flags", "click"))
+            .put(new org.json.JSONObject().put("id", "e8").put("text", "사진").put("flags", "click")));
+        VoiceDecision.Options o = VoiceDecision.options("보내", List.of(), screen, List.of());
+        org.json.JSONObject send = VoiceDecision.choice(answer("tap_e7", 0.9), o).act(), photo = VoiceDecision.choice(answer("tap_e8", 0.9), o).act();
+        same("tap", send.optString("tool"), "a tap is an act the checks know");
+        check(VoiceControl.confirmFirst(send, false), "tap ‘전송’ waits for a yes");
+        check(!VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진 눌러"), false), "tap ‘사진’ said plainly with nothing playing: at once");
+        check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진"), true), "any tap while music plays waits for a yes");
+        check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "엄마한테 보내"), false), "words that send: waits");
+        check(VoiceControl.confirmQuestion(send).contains("‘전송’ 누를까요?"), "the question: " + VoiceControl.confirmQuestion(send));
+
+        // A short answer's tokens follow how much the model thinks (a flat 600 cut GPT OSS medium/high off mid-thought).
+        same(600, GroqLimits.brief("openai/gpt-oss-20b", "low"), "GPT OSS low");
+        same(1_500, GroqLimits.brief("openai/gpt-oss-20b", "medium"), "GPT OSS medium");
+        same(3_000, GroqLimits.brief("openai/gpt-oss-120b", "high"), "GPT OSS high");
+        same(1_500, GroqLimits.brief("openai/gpt-oss-20b", ""), "GPT OSS at Groq's own level (medium)");
+        same(600, GroqLimits.brief("qwen/qwen3-32b", "none"), "Qwen without thinking");
+        same(1_500, GroqLimits.brief("qwen/qwen3-32b", ""), "Qwen thinking");
+        same(600, GroqLimits.brief("llama-3.3-70b-versatile", ""), "a model that does not think");
     }
 }

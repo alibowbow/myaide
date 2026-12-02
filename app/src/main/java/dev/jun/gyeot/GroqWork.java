@@ -37,6 +37,10 @@ final class GroqWork {
     }
     /** A conversation (user/assistant messages, oldest first) after the instructions; the answer's text. */
     static String converse(String model, String instructions, JSONArray turns, String reasoning, double temperature, int timeoutMs, AtomicReference<Runnable> cancel) throws Exception {
+        return converse(model, instructions, turns, reasoning, temperature, 0, timeoutMs, cancel);
+    }
+    /** As above; most: the answer's tokens at most, reasoning included (max_completion_tokens; 0 Groq's own). */
+    static String converse(String model, String instructions, JSONArray turns, String reasoning, double temperature, int most, int timeoutMs, AtomicReference<Runnable> cancel) throws Exception {
         JSONArray messages = new JSONArray().put(new JSONObject().put("role", "system").put("content", instructions));
         for (int i = 0; i < turns.length(); i++) messages.put(turns.get(i));
         JSONObject body = new JSONObject().put("model", model).put("temperature", temperature).put("messages", messages);
@@ -44,16 +48,21 @@ final class GroqWork {
         // instead of the caller's (core/SpareQuota) gets the nearest word it takes, the others none.
         String effort = dev.jun.gyeot.core.SpareQuota.groqEffort(model, reasoning);
         if (effort != null) body.put("reasoning_effort", effort);
+        if (most > 0) body.put("max_completion_tokens", most);
         JSONObject answer = post(model, "chat/completions", "application/json", body.toString().getBytes(StandardCharsets.UTF_8), timeoutMs, cancel);
         JSONArray choices = answer.optJSONArray("choices");
         JSONObject message = choices == null || choices.length() == 0 ? null : choices.optJSONObject(0).optJSONObject("message");
         String text = message == null ? "" : message.optString("content").strip();
+        // A short answer cut at its tokens (the model thought them all away): said as such, never read as nothing to do.
+        if (most > 0 && "length".equals(choices.optJSONObject(0).optString("finish_reason"))) throw new Cut();
         if (text.isEmpty()) throw new IllegalStateException("Groq가 빈 답을 보냈어요.");
         JSONObject usage = answer.optJSONObject("usage");
         GeminiQuotas.used(model, usage == null ? 0 : usage.optInt("total_tokens"));
         USED.set(dev.jun.gyeot.core.Usage.chat(usage)); SERVED.set(model);
         return text;
     }
+    /** A short answer Groq cut at its max_completion_tokens (finish_reason "length"). */
+    static final class Cut extends IllegalStateException { Cut() { super("판단이 잘렸어요 · 생각 깊이를 낮추면 빨라요"); } }
     /** The model this thread's last converse() was answered by (잡일 may go to another than GPT OSS 120B: core/SpareQuota). */
     static final ThreadLocal<String> SERVED = new ThreadLocal<>();
     /** A streamed answer: its words, and the tools it called ({"name", "arguments"} each, arguments as the model wrote them). */
@@ -77,6 +86,7 @@ final class GroqWork {
         JSONObject body = dev.jun.gyeot.core.ChatStream.body(model, instructions, turns, reasoning, temperature, tools, toolChoice);
         try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", url,
                 Map.of("Authorization", "Bearer " + key, "Content-Type", "application/json", "Accept", "text/event-stream"), body.toString().getBytes(StandardCharsets.UTF_8), timeoutMs, cancel)) {
+            if (url.startsWith(GroqAccount.API)) saw(model, response.headers);
             if (response.status != 200) {
                 String text = OpenAiAccount.Http.read(response.body, 256 * 1024);
                 if (url.startsWith(GroqAccount.API)) GeminiQuotas.refusedGroq(model, response.status, text);
@@ -179,14 +189,56 @@ final class GroqWork {
     private static void field(ByteArrayOutputStream form, String boundary, String name, String value) throws Exception {
         form.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n").getBytes(StandardCharsets.UTF_8));
     }
-    private static JSONObject post(String model, String path, String type, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws Exception {
-        String key = key();
-        try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", GroqAccount.API + path, Map.of("Authorization", "Bearer " + key, "Content-Type", type, "Accept", "application/json"), body, timeoutMs, cancel)) {
-            String text = OpenAiAccount.Http.read(response.body, 8 * 1024 * 1024);
-            if (response.status == 200) return new JSONObject(text);
-            GeminiQuotas.refusedGroq(model, response.status, text);
-            String why = ""; try { JSONObject error = new JSONObject(text).optJSONObject("error"); why = error == null ? "" : error.optString("message"); } catch (Exception notJson) {}
-            throw new dev.jun.gyeot.core.ProviderError(response.status, "Groq 오류 HTTP " + response.status + (why.isBlank() ? "" : " (" + (why.length() > 160 ? why.substring(0, 160) + "…" : why) + ")"));
+    /** What Groq answered: its status, its headers (names in lower case) and its body. */
+    record Reply(int status, java.util.Map<String, String> headers, String body) {}
+    /** How a request reaches Groq (tests put a fake one; never the network there). */
+    interface Net { Reply post(String url, String type, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws Exception; }
+    /**
+     * The connection is kept for the next request (Exchange.kept: no disconnect after the whole body is read), so 음성조작 모드's
+     * next utterance does not pay a new TLS handshake (warm()).
+     */
+    static volatile Net net = (url, type, body, timeoutMs, cancel) -> {
+        java.util.Map<String, String> headers = Map.of("Authorization", "Bearer " + key(), "Content-Type", type, "Accept", "application/json");
+        try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", url, headers, body, timeoutMs, cancel, true)) {
+            return new Reply(response.status, response.headers, OpenAiAccount.Http.read(response.body, 8 * 1024 * 1024));
         }
+    };
+    private static JSONObject post(String model, String path, String type, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws Exception {
+        Reply response = net.post(GroqAccount.API + path, type, body, timeoutMs, cancel);
+        saw(model, response.headers()); warmAt = android.os.SystemClock.uptimeMillis();
+        String text = response.body() == null ? "" : response.body();
+        if (response.status() == 200) return new JSONObject(text);
+        GeminiQuotas.refusedGroq(model, response.status(), text);
+        String why = ""; try { JSONObject error = new JSONObject(text).optJSONObject("error"); why = error == null ? "" : error.optString("message"); } catch (Exception notJson) {}
+        throw new dev.jun.gyeot.core.ProviderError(response.status(), "Groq 오류 HTTP " + response.status() + (why.isBlank() ? "" : " (" + (why.length() > 160 ? why.substring(0, 160) + "…" : why) + ")"));
+    }
+    /**
+     * What Groq said is left of this model's limits (x-ratelimit-*: requests a day, tokens a minute), kept per model for the
+     * usage page (core/GroqLimits; 준: "Groq gpt oss 20b 한도가 안 나와": no Groq answer's headers were read before).
+     */
+    static void saw(String model, java.util.Map<String, String> headers) {
+        AppStore s = GeminiQuotas.store(); if (s == null || model == null || model.isBlank()) return;
+        dev.jun.gyeot.core.Limits limits = dev.jun.gyeot.core.Limits.headers(headers, System.currentTimeMillis());
+        if (limits.empty()) return;
+        try { s.usage.limits(dev.jun.gyeot.core.WorkBook.GROQ, dev.jun.gyeot.core.GroqLimits.route(s.usageRoute(dev.jun.gyeot.core.WorkBook.GROQ), model), s.usageIdentity(dev.jun.gyeot.core.WorkBook.GROQ), limits); }
+        catch (RuntimeException unkept) {}
+    }
+    /** When a Groq connection was last opened or used (uptime ms), for warm(). */
+    private static volatile long warmAt;
+    /**
+     * Opens the connection ahead (its model list: free, counted against nothing) when none was used for a while, so the request
+     * that follows (음성조작 모드's, sent as the voice ends) does not wait for a TLS handshake. Any thread; does its work on its own.
+     */
+    static void warm() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - warmAt < 120_000) return;
+        warmAt = now;
+        Thread t = new Thread(() -> {
+            if (!on()) { warmAt = 0; return; }
+            try (OpenAiAccount.Http.Exchange r = OpenAiAccount.Http.open("GET", GroqAccount.API + "models", Map.of("Authorization", "Bearer " + key(), "Accept", "application/json"), null, 8_000, null, true)) {
+                OpenAiAccount.Http.read(r.body, 1024 * 1024);
+            } catch (Exception cold) { warmAt = 0; }
+        }, "gyeot-groq-warm");
+        t.setDaemon(true); t.start();
     }
 }

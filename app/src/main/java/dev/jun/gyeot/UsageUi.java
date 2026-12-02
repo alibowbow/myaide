@@ -113,6 +113,17 @@ final class UsageUi {
             List<String> lines = lines(limits, now, zone);
             List<Limits.Window> windows = limits.empty() ? List.of() : limits.current(now);
             if (WorkBook.GROK.equals(engine)) problem(lines, GROK_PAGE);
+            // Groq counts each model on its own: a line per model its answers told of (core/GroqLimits; 준: "Groq gpt oss 20b 한도가 안 나와").
+            if (WorkBook.GROQ.equals(engine)) {
+                Limits.Window tightest = null;
+                for (String model : groqShown(store, true)) {
+                    Limits own = store.usage.limits(engine, dev.jun.gyeot.core.GroqLimits.route(route, model), store.usageIdentity(engine));
+                    String line = dev.jun.gyeot.core.GroqLimits.line(GroqModels.label(model), own, now, zone);
+                    if (!line.isEmpty()) lines.add(line);
+                    for (Limits.Window w : own.current(now)) if (tightest == null || w.left() < tightest.left()) tightest = w;
+                }
+                if (tightest != null && windows.isEmpty()) windows = List.of(tightest);
+            }
             // Antigravity sends no limits with its answers: agy's own /usage panel, read by AntigravityCli and kept.
             if (WorkBook.ANTIGRAVITY.equals(engine) && lines.isEmpty()) {
                 // As bars by family and window (Claude·GPT 5시간, Gemini 주간), each until its own reset; lines for the rest.
@@ -473,12 +484,24 @@ final class UsageUi {
         shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[0]); shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[1]); shown.add(dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE);
         return shown.toArray(new String[0]);
     }
-    /** Groq's: 잡일 (GPT OSS), 퍼레's brain (the newest Qwen the key lists), web search and Whisper. */
-    String[] groqModels() {
-        java.util.List<String> shown = new java.util.ArrayList<>(java.util.List.of(GroqWork.CHORES));
-        String qwen = BuddyTalk.qwen(store); if (!shown.contains(qwen)) shown.add(qwen);
-        shown.add(GroqWork.SEARCH); shown.add(GroqWork.WHISPER);
-        return shown.toArray(new String[0]);
+    /** Groq's: 잡일 (GPT OSS), 퍼레's brain (the newest Qwen the key lists), web search and Whisper, then the models chosen elsewhere. */
+    String[] groqModels() { return groqShown(store, false).toArray(new String[0]); }
+    /**
+     * The Groq models the usage page shows: the four the app always uses, then the ones chosen for 음성조작 모드, the main chat
+     * and the Groq model setting (GPT OSS 20B chosen for 음성조작 had no row before); all: then every other model the key lists
+     * (the account card, where only models Groq told of have a line).
+     */
+    static List<String> groqShown(AppStore store, boolean all) {
+        List<String> fixed = new ArrayList<>(List.of(GroqWork.CHORES));
+        String qwen = BuddyTalk.qwen(store); if (!fixed.contains(qwen)) fixed.add(qwen);
+        fixed.add(GroqWork.SEARCH); fixed.add(GroqWork.WHISPER);
+        List<String> chosen = new ArrayList<>();
+        try { ScopedModels v = ScopedModels.voiceControlIfSet(store); if (v != null && WorkBook.GROQ.equals(v.engine())) chosen.add(v.model(WorkBook.GROQ)); } catch (Exception unknown) {}
+        try { ScopedModels m = ScopedModels.main(store); if (WorkBook.GROQ.equals(m.engine())) chosen.add(m.model(WorkBook.GROQ)); } catch (Exception unknown) {}
+        chosen.add(store.groqModels.model());
+        org.json.JSONArray listed = all ? store.groqModels.models() : new org.json.JSONArray();
+        for (int i = 0; i < listed.length(); i++) { org.json.JSONObject o = listed.optJSONObject(i); if (o != null) chosen.add(o.optString("id")); }
+        return dev.jun.gyeot.core.GroqLimits.models(fixed, chosen);
     }
     /**
      * 무료 한도 (core/GeminiQuota): a card with each of models (and the others of the same company used today): today's
