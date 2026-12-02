@@ -792,6 +792,235 @@ public class VoiceControlTests {
         } finally { service.onDestroy(); }
     }
 
+    // ── review of the drive's fixes (ee26736): what the reviewers found ─────────────────────────────────────
+
+    private static final String NMAP = "com.nhn.android.nmap";
+    /** Naver Map guides (its ongoing navigation notice), or nothing does. */
+    private static void guiding(boolean on) throws Exception {
+        java.lang.reflect.Field navigating = NoticeListener.class.getDeclaredField("NAVIGATING"); navigating.setAccessible(true);
+        @SuppressWarnings("unchecked") java.util.Map<String, dev.jun.gyeot.core.Driving.Notice> notices = (java.util.Map<String, dev.jun.gyeot.core.Driving.Notice>) navigating.get(null);
+        if (on) notices.put("nav", new dev.jun.gyeot.core.Driving.Notice(NMAP, android.app.Notification.CATEGORY_NAVIGATION, true, true)); else notices.clear();
+        Runnable told = NoticeListener.navigationChanged; if (told != null) told.run(); idle();
+    }
+    /** An utterance that may come to nothing (no ⏱ line to wait for). */
+    private static void say(VoiceControlService service, String words) throws Exception {
+        VoiceControlService.lastTiming = null;
+        ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, words));
+        for (int i = 0; i < 40; i++) { Thread.sleep(10); idle(); }
+    }
+    private static void settle() throws Exception { for (int i = 0; i < 50; i++) { Thread.sleep(10); idle(); } }
+    private static void lock(Application app, boolean on) { shadowOf(app.getSystemService(android.app.KeyguardManager.class)).setKeyguardLocked(on); }
+
+    /**
+     * A lone "응" · "네" · "예" answers a waiting question only in a quiet car (the fix that let 준's bare "응" through took any
+     * one-letter yes, 어 · 엉 · 웅 too, whatever played: a song's "예~" or a recognizer's "네." in the 12 s sent the held act). And
+     * a model's navigate_end for words that say nothing of what ("이제 끝내자" in a song during a drive) is asked, not done; on
+     * music the question says the yes that is taken there (‘응 해 줘’). A fake AI and a fake guidance: never the network.
+     */
+    @Test public void aLoneYesAnswersOnlyInAQuietCar() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>(); List<String> ended = new ArrayList<>(), asked = new ArrayList<>();
+        BuddyActs.navigationEnder = pkg -> { ended.add(pkg); return true; };
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays; boolean[] music = {false};
+        VoiceControlService.plays = context -> music[0];
+        GroqWork.Net realNet = GroqWork.net; String[] answer = {"{\"act\":\"ignore\"}"};
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
+            asked.add(new String(body, java.nio.charset.StandardCharsets.UTF_8));
+            return new GroqWork.Reply(200, java.util.Map.of(), new org.json.JSONObject().put("choices", new org.json.JSONArray().put(new org.json.JSONObject().put("message", new org.json.JSONObject().put("content", answer[0]))))
+                .put("usage", new org.json.JSONObject().put("prompt_tokens", 10).put("completion_tokens", 5).put("total_tokens", 15)).toString());
+        };
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            guiding(true);
+            // A quiet car, only the guidance runs: "종료해 줘." is asked about; "어" alone is no answer, "응" alone is.
+            hear(service, "종료해 줘.");
+            assertEquals("길안내를 끌까요? ‘응’ 하면 할게요", store.status);
+            for (String w : new String[]{"어", "엉", "웅."}) { say(service, w); assertTrue("‘" + w + "’ alone is not a yes", ended.isEmpty()); assertTrue("the question still waits", service.asking()); }
+            hear(service, "응");
+            assertEquals("a lone 응 in a quiet car is the yes", List.of(NMAP), ended);
+
+            // A song plays: its "이제 끝내자" goes to the model, which reads it as the end of the guidance. Asked, not done.
+            ended.clear(); music[0] = true; answer[0] = "{\"act\":\"do\",\"tool\":\"navigate_end\",\"say\":\"길안내 끌게요\"}";
+            hear(service, "이제 끝내자");
+            assertEquals("the model was asked", 1, asked.size());
+            assertTrue("the guidance is not ended on a lyric: " + store.status, ended.isEmpty());
+            assertEquals("asked, with the yes that is taken on music", "길안내를 끌까요? ‘응 해 줘’ 하면 할게요", store.status);
+            for (String w : new String[]{"예", "네.", "응", "어", "예~"}) { say(service, w); assertTrue("on music a lone ‘" + w + "’ is the song's or the recognizer's", ended.isEmpty()); assertTrue(service.asking()); }
+            // The navigation voice was speaking: its sound is no yes either.
+            music[0] = false; ReflectionHelpers.setField(service, "navSpeaking", true);
+            say(service, "네"); assertTrue("not while the navigation voice speaks", ended.isEmpty());
+            ReflectionHelpers.setField(service, "navSpeaking", false); music[0] = true;
+            hear(service, "응 해 줘");
+            assertEquals("the longer yes ends it", List.of(NMAP), ended);
+
+            // The guidance named ("내비 좀 꺼 줄래" is the model's to read): done with no question.
+            ended.clear();
+            hear(service, "네이버 지도 길안내 좀 꺼 줄래");
+            assertEquals("named: at once", List.of(NMAP), ended);
+        } finally {
+            guiding(false); GroqWork.net = realNet; VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; service.onDestroy();
+        }
+    }
+
+    /**
+     * Nothing of the mode is drawn over the lock screen: the screen watch moved only the model button, and the bubble (an
+     * accessibility overlay: 듣는 중 with its moving bars) stayed over the keyguard until some answer came. The model menu does
+     * not open behind the keyguard (it would hold every later line back). Unlocked, the bubble is back with what goes on now.
+     */
+    @Test public void nothingOfTheModeOverTheLockScreen() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().putBoolean("edgeButton", true).putBoolean("edgeRight", true).commit();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone);
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        ActivityController<VoiceControlModelActivity> menu = null;
+        try {
+            settle();
+            VoiceControlBubble bubble = service.bubble(); VoiceControlModelButton button = service.modelButton();
+            assertNotNull(bubble); assertNotNull(button);
+            assertTrue("the bubble and the button while the mode runs", bubble.shown() && button.shown());
+            service.show("루리웹 열었어요", ""); idle();
+            assertEquals("루리웹 열었어요", bubble.line().getText().toString());
+
+            lock(app, true); app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF)); idle();
+            assertFalse("the button leaves", button.shown());
+            assertFalse("and the bubble (it stayed over the keyguard)", bubble.shown());
+            app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_ON)); idle();
+            assertFalse("still locked: still away", bubble.shown() || button.shown());
+
+            Intent next; while ((next = shadowOf(app).getNextStartedActivity()) != null) {}
+            hear(service, "모델 변경 메뉴 띄워줘.");
+            while ((next = shadowOf(app).getNextStartedActivity()) != null)
+                assertNotEquals("no model menu behind the keyguard", VoiceControlModelActivity.class.getName(), next.getComponent() == null ? "" : next.getComponent().getClassName());
+            assertTrue("said where it can be seen: " + notified(app), notified(app).contains("잠금을 풀면"));
+            assertFalse(bubble.shown());
+
+            lock(app, false); app.sendBroadcast(new Intent(Intent.ACTION_USER_PRESENT)); idle();
+            assertTrue("unlocked: both are back", bubble.shown() && button.shown());
+            assertEquals("with what goes on now, not the line it left with", "듣는 중", bubble.line().getText().toString());
+
+            // Locked with the model menu open: the menu closes (behind the keyguard it would hold every later line back).
+            menu = Robolectric.buildActivity(VoiceControlModelActivity.class, new Intent(app, VoiceControlModelActivity.class).putExtra(VoiceControlModelActivity.AT, new int[]{600, 900, 200, 120})).setup(); idle();
+            assertNotNull(VoiceControlModelActivity.open);
+            lock(app, true); app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF)); idle();
+            assertNull("the menu does not stay open behind the keyguard", VoiceControlModelActivity.open);
+            assertTrue(menu.get().isFinishing());
+            service.show("집으로 안내할게요", ""); idle();
+            assertEquals("a line on the lock screen is in the notification", "집으로 안내할게요", notified(app));
+        } finally { lock(app, false); service.onDestroy(); phoneService(null); if (menu != null) try { menu.destroy(); } catch (RuntimeException over) {} }
+    }
+
+    /**
+     * While the model menu is open the bubble stays away from its card. A line said then goes to the mode's notification (it
+     * was marked shown and was nowhere but the phone log), and a question that waits for a yes closes the menu and is asked in
+     * the bubble (unseen, its 12 s ran and a "응" from anyone did the act). A menu opened over a waiting question drops it.
+     */
+    @Test public void whatIsSaidWhileTheModelMenuIsOpen() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().putBoolean("edgeButton", true).putBoolean("edgeRight", true).commit();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone);
+        List<FakeEar> ears = new ArrayList<>(); List<String> ended = new ArrayList<>();
+        BuddyActs.navigationEnder = pkg -> { ended.add(pkg); return true; };
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        VoiceControlService.plays = context -> false;
+        VoiceControlService service = startMode(app, store, ears);
+        ActivityController<VoiceControlModelActivity> menu = null, again = null;
+        try {
+            settle();
+            VoiceControlBubble bubble = service.bubble(); assertNotNull(bubble); assertTrue(bubble.shown());
+            Intent open = new Intent(app, VoiceControlModelActivity.class).putExtra(VoiceControlModelActivity.AT, new int[]{600, 900, 200, 120});
+            menu = Robolectric.buildActivity(VoiceControlModelActivity.class, open).setup(); idle();
+            assertNotNull("the menu is open", VoiceControlModelActivity.open);
+            assertFalse("the bubble stays away from the menu's card", bubble.shown());
+
+            service.show("소리를 키웠어요", ""); idle();
+            assertFalse(bubble.shown());
+            assertEquals("the line is in the notification meanwhile", "소리를 키웠어요", notified(app));
+            assertNotNull("an answer does not close the menu", VoiceControlModelActivity.open);
+
+            guiding(true);
+            hear(service, "종료해 줘.");
+            assertTrue("a question closes the menu", menu.get().isFinishing());
+            assertNull(VoiceControlModelActivity.open);
+            assertTrue("and is asked in the bubble", bubble.shown());
+            assertEquals("길안내를 끌까요? ‘응’ 하면 할게요", bubble.line().getText().toString());
+            assertTrue(service.asking());
+
+            // The menu opened over the waiting question (the button tapped): the question goes with the bubble, and so does its act.
+            again = Robolectric.buildActivity(VoiceControlModelActivity.class, open).setup(); idle();
+            assertFalse(bubble.shown());
+            assertFalse("no act is held unseen", service.asking());
+            say(service, "응");
+            assertTrue("a yes to a question nobody sees does nothing", ended.isEmpty());
+        } finally {
+            guiding(false); VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null;
+            service.onDestroy(); phoneService(null);
+            for (ActivityController<VoiceControlModelActivity> a : java.util.Arrays.asList(menu, again)) if (a != null) try { a.destroy(); } catch (RuntimeException over) {}
+        }
+    }
+
+    /**
+     * 화면 녹화's veil: the model button is off the screen the moment the veil goes up (RecordControl.clearThen writes frames
+     * about 120 ms later; the button followed only a later store.changed, so it was in a recording's first frames).
+     */
+    @Test public void theModelButtonLeavesAsARecordingsVeilGoesUp() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().putBoolean("edgeButton", true).putBoolean("edgeRight", true).commit();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone);
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            settle();
+            VoiceControlModelButton button = service.modelButton(); assertNotNull(button); assertTrue(button.shown());
+            RecordControl.clearThen(app, () -> {});
+            assertTrue(RecordControl.veiled());
+            assertFalse("gone at once, before any frame is written", button.shown());
+            RecordControl.unveil();
+            assertTrue("back when nothing is written", button.shown());
+            service.onDestroy(); idle();
+            RecordControl.clearThen(app, () -> {}); RecordControl.unveil();
+            assertFalse("the ended mode follows no veil", button.shown());
+        } finally { RecordControl.unveil(); try { service.onDestroy(); } catch (RuntimeException alreadyOver) {} phoneService(null); }
+    }
+
+    private static android.view.accessibility.AccessibilityNodeInfo node(String text, boolean clickable, int top) {
+        android.view.accessibility.AccessibilityNodeInfo n = android.view.accessibility.AccessibilityNodeInfo.obtain();
+        n.setPackageName(NMAP); n.setClassName("android.widget.TextView"); n.setBoundsInScreen(new Rect(80, top, 1000, top + 120)); n.setVisibleToUser(true); n.setEnabled(true); n.setClickable(clickable);
+        if (text != null) n.setText(text);
+        return n;
+    }
+    private static android.view.accessibility.AccessibilityNodeInfo with(android.view.accessibility.AccessibilityNodeInfo parent, android.view.accessibility.AccessibilityNodeInfo... kids) {
+        for (android.view.accessibility.AccessibilityNodeInfo k : kids) ((org.robolectric.shadows.ShadowAccessibilityNodeInfo) shadowOf(parent)).addChild(k);
+        return parent;
+    }
+    /**
+     * The confirm after ‘안내종료’ ("안내를 종료할까요?" → 종료): on a map screen the start button's matcher (begins with a label,
+     * or holds it; the lowest wins) took "예상 도착 21:40", "신월네거리", "네이버 예약" and "경로 확인" for 예 · 네 · 확인 and
+     * pressed the lowest. For the confirm only a clickable node whose whole words are the answer, the first one.
+     */
+    @Test public void theConfirmAfterEndingGuidanceIsTheDialogsOwnButton() {
+        java.util.function.Supplier<android.view.accessibility.AccessibilityNodeInfo> map = () -> with(node(null, false, 0),
+            node("신월네거리", true, 300), node("경로 확인", true, 500),
+            with(node(null, false, 900), node("안내를 종료할까요?", false, 900), node("취소", true, 1040), node("종료", true, 1040)),
+            node("네이버 예약", true, 1700), node("예상 도착 21:40", true, 2000));
+        PhoneService.StartButton old = PhoneService.startIn(map.get(), BuddyActs.NAV_END_YES, new ArrayList<>(), false);
+        assertNotNull(old); assertEquals("(the start button's way pressed this)", "예상 도착 21:40", old.label());
+        PhoneService.StartButton found = PhoneService.startIn(map.get(), BuddyActs.NAV_END_YES, new ArrayList<>(), true);
+        assertNotNull("the dialog's own button is found", found);
+        assertEquals("종료", found.label());
+        assertEquals(1040, found.bounds().top);
+        // No confirm on the screen: nothing on the map is pressed in its place (a bare, unclickable "예" is not a button).
+        android.view.accessibility.AccessibilityNodeInfo plain = with(node(null, false, 0), node("신월네거리", true, 300), node("경로 확인", true, 500), node("예상 도착 21:40", true, 2000), node("네", false, 2200));
+        assertNull("nothing else is taken for it", PhoneService.startIn(plain, BuddyActs.NAV_END_YES, new ArrayList<>(), true));
+        assertEquals("the labels the pure checks use", List.of("종료", "확인", "예", "네", "안내종료", "종료하기"), BuddyActs.NAV_END_YES);
+        // 안내시작 is still found by its beginning, counting down.
+        android.view.accessibility.AccessibilityNodeInfo start = with(node(null, false, 0), node("모의 안내 시작", true, 300), node("안내시작 3", true, 2000));
+        assertEquals("안내시작 3", PhoneService.startIn(start, PhoneService.NAVER_START, new ArrayList<>(), false).label());
+    }
+
     /**
      * F4, the button (준: "버튼 만들어"; the handle is only pulled, no notification action): while the mode runs a small pill with
      * the model's name and ⌄ sits under the handle in the bubble's column: its own window, 44dp tall to the touch, never over
@@ -837,11 +1066,16 @@ public class VoiceControlTests {
             bubble.beside(true, spot[1], spot[2], spot[3]);
             View h = edge.handle(); h.measure(View.MeasureSpec.makeMeasureSpec(spot[2], View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(spot[3], View.MeasureSpec.EXACTLY)); h.layout(0, 0, spot[2], spot[3]);
             View pillView = button.view(); pillView.measure(View.MeasureSpec.makeMeasureSpec(p.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(p.height, View.MeasureSpec.EXACTLY)); pillView.layout(0, 0, p.width, p.height);
-            String[][] lines = {{"one_line", "루리웹 열었어요"}, {"two_lines", "카카오톡에서 ‘엄마한테 오늘 저녁 늦는다고 보내 줘’ 할까요? ‘응’ 하면 할게요"}};
+            String[][] lines = {{"one_line", "루리웹 열었어요"}, {"two_lines", VoiceControl.confirmQuestion(new org.json.JSONObject().put("tool", "phone_job").put("app", "카카오톡").put("request", "엄마한테 오늘 저녁 늦는다고 보내 줘"), true)}};
             for (String[] line : lines) {
                 bubble.say(line[1], "");
                 View pill = bubble.view(); pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); pill.layout(0, 0, pill.getMeasuredWidth(), pill.getMeasuredHeight());
-                if (line[0].equals("two_lines")) assertEquals("a two-line answer", 2, bubble.line().getLayout().getLineCount());
+                if (line[0].equals("two_lines")) {
+                    assertEquals("a two-line answer", 2, bubble.line().getLayout().getLineCount());
+                    // The longest question (on music it asks for ‘응 해 줘’): whole, its yes not cut off.
+                    assertTrue(line[1], line[1].endsWith("‘응 해 줘’ 하면 할게요"));
+                    assertEquals("nothing cut off", 0, bubble.line().getLayout().getEllipsisCount(1));
+                }
                 WindowManager.LayoutParams bp = bubble.params();
                 Rect said = new Rect(screenW - bp.x - pill.getMeasuredWidth(), bp.y, screenW - bp.x, bp.y + pill.getMeasuredHeight());
                 assertFalse("never under the bubble (" + line[0] + "): " + at + " vs " + said, Rect.intersects(at, said));

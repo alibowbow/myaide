@@ -70,6 +70,11 @@ public final class VoiceControlService extends Service {
     static java.util.function.Function<AppStore, String> decisionKey = store -> {
         try { String k = store.secrets.get(); return k == null || k.isBlank() ? store.secrets.workKey() : k; } catch (Exception unreadable) { return ""; }
     };
+    /** Whether a song or a video plays now (the media sessions, read by 알림 접근; false when it cannot be read). */
+    static java.util.function.Predicate<Context> plays = context -> {
+        try { dev.jun.gyeot.core.NowPlaying.Snapshot s = MediaNow.read(context, "", false).playing(); return s != null && dev.jun.gyeot.core.NowPlaying.PLAYING.equals(s.state()); }
+        catch (RuntimeException unreadable) { return false; }
+    };
     /** The last utterance's times (tests read it) and the stages the bubble went through (newest last, the last 24). */
     static volatile VoiceSteps.Timing lastTiming;
     static final List<VoiceSteps.Stage> stages = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -161,6 +166,8 @@ public final class VoiceControlService extends Service {
         bubble = makeBubble();
         button = makeButton(); relabel(); placeButton();
         store.observe(overlays);
+        // 화면 녹화's veil the moment it goes up (clearThen writes frames about 120 ms later; store.changed comes after that).
+        RecordControl.onVeil(veil);
         try {
             android.content.IntentFilter screen = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF); screen.addAction(Intent.ACTION_SCREEN_ON); screen.addAction(Intent.ACTION_USER_PRESENT);
             registerReceiver(screenWatch, screen, Context.RECEIVER_NOT_EXPORTED);
@@ -208,11 +215,11 @@ public final class VoiceControlService extends Service {
         Runnable stop = cancel.getAndSet(null); if (stop != null) try { stop.run(); } catch (RuntimeException ignored) {}
         DriveWatch d = drive; drive = null; if (d != null) d.close();
         if (was) {
-            store.unobserve(overlays); dev.jun.gyeot.core.BuddyJobs.unlisten(jobs);
+            store.unobserve(overlays); RecordControl.offVeil(veil); dev.jun.gyeot.core.BuddyJobs.unlisten(jobs);
             try { unregisterReceiver(screenWatch); } catch (RuntimeException notRegistered) {}
         }
         if (button != null) button.close(); button = null; menuOpen = false;
-        VoiceControlModelActivity menu = VoiceControlModelActivity.open; if (menu != null) menu.finish();
+        VoiceControlModelActivity.closeNow();
         if (bubble != null && why != null && was) { VoiceControlBubble b = bubble; b.say(why, ""); main.postDelayed(b::close, 1800); }
         else if (bubble != null) bubble.close();
         bubble = null;
@@ -284,12 +291,17 @@ public final class VoiceControlService extends Service {
         return null;
     }
     VoiceControlModelButton modelButton() { return button; }
+    /** The bubble, and whether a question waits for its yes (tests read them). */
+    VoiceControlBubble bubble() { return bubble; }
+    boolean asking() { return waiting != null; }
     /**
      * The button shown where it belongs, or away: with the mode, not on the lock screen or with the screen off (an
      * accessibility overlay draws over the keyguard), not while a phone job taps the screen (PhoneService's gate armed: an
      * injected tap or a look must not meet it) and not while a screen recording writes frames. Main thread.
      */
     private final Runnable overlays = () -> main.post(this::placeButton);
+    /** 화면 녹화's veil changed (RecordControl.onVeil, main thread): the button leaves before the first frame is written. */
+    private final Runnable veil = this::placeButton;
     private void placeButton() {
         VoiceControlModelButton b = button; if (b == null) return;
         android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
@@ -298,9 +310,22 @@ public final class VoiceControlService extends Service {
         int[] s = spot(); b.beside(s[0] == 1, s[1], s[2], s[3]); b.show();
     }
     private final android.content.BroadcastReceiver screenWatch = new android.content.BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { main.post(VoiceControlService.this::placeButton); }
+        @Override public void onReceive(Context context, Intent intent) { main.post(VoiceControlService.this::screenChanged); }
     };
-    @Override public void onConfigurationChanged(android.content.res.Configuration config) { super.onConfigurationChanged(config); main.postDelayed(this::placeButton, 300); }
+    /**
+     * The screen went off, came on, or was unlocked (and after the Fold folds or opens): on the lock screen and with the screen
+     * off nothing of the mode is drawn. The button leaves, the bubble too (an accessibility overlay draws over the keyguard:
+     * 듣는 중 with its moving bars stayed there until some answer came), and the model menu closes (behind the keyguard it
+     * would swallow every line). Unlocked, the bubble is back at the handle with what goes on now. Main thread.
+     */
+    private void screenChanged() {
+        placeButton();
+        if (!running) return;
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        if (locked() || power != null && !power.isInteractive()) { closeMenu(); if (bubble != null) bubble.close(); }
+        else if (bubble != null && !menuOpen) { place(bubble); bubble.back(); }
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) { super.onConfigurationChanged(config); main.postDelayed(this::screenChanged, 300); }
     /** The handle moved (dragged, the other side, below Samsung's): the button follows it. */
     static void handleMoved() { VoiceControlService s = running_; if (s != null) s.main.post(s::placeButton); }
     /** The button's name: the mode's model, read off the main thread. */
@@ -315,6 +340,8 @@ public final class VoiceControlService extends Service {
     void openModelMenu() {
         VoiceControlModelActivity open = VoiceControlModelActivity.open;
         if (open != null) { open.finish(); return; }
+        // Behind the keyguard the menu's window would sit unseen and hold every answer back: said (in the notification) instead.
+        if (locked()) { show("잠금을 풀면 모델 메뉴를 열 수 있어요", ""); return; }
         int[] s = spot(); float d = getResources().getDisplayMetrics().density;
         int screenWidth; try { screenWidth = getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().width(); } catch (RuntimeException unknown) { screenWidth = getResources().getDisplayMetrics().widthPixels; }
         android.graphics.Rect at = button != null ? button.onScreen(screenWidth)
@@ -328,12 +355,21 @@ public final class VoiceControlService extends Service {
     static void menuOpen(boolean on) {
         VoiceControlService s = running_; if (s == null) return;
         s.main.post(() -> {
+            // Closed again before this ran (a question closed it): never left "open" with no menu.
+            if (on && VoiceControlModelActivity.open == null) return;
             if (s.menuOpen == on) return;
             s.menuOpen = on;
-            if (on) { if (s.bubble != null) s.bubble.close(); }
-            else if (s.running && s.bubble != null && !s.locked()) { s.place(s.bubble); s.bubble.show(); }
+            if (on) {
+                if (s.bubble != null) s.bubble.close();
+                // A question waiting for a yes goes away with the bubble: its act is not held unseen.
+                Held asked = s.waiting;
+                if (asked != null) { s.waiting = null; s.remember(asked.words(), "취소함(모델 메뉴를 엶)"); s.store.phoneLog("  · 음성조작 · 묻던 것을 그만둠 · 모델 메뉴"); }
+            }
+            else if (s.running && s.bubble != null && !s.locked()) { s.place(s.bubble); s.bubble.back(); }
         });
     }
+    /** The model menu closed from here (a question to show, the lock screen); the bubble's place is free again. Main thread. */
+    private void closeMenu() { VoiceControlModelActivity.closeNow(); menuOpen = false; }
 
     // ── a phone job's end (BuddyJobs) ─────────────────────────────────────────────────
 
@@ -367,14 +403,20 @@ public final class VoiceControlService extends Service {
             store.phoneLog("  · 음성조작 · " + line);
             staged(blocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.RESULT);
             boolean shown = false;
-            // The model menu is in front (the bubble would lie over its card): the line is in the status and the phone log.
-            if (menuOpen) shown = true;
+            // The model menu is in front (the bubble would lie over its card): the line goes to the mode's notification, as on
+            // the lock screen (before, it was marked shown and was nowhere but the phone log).
+            if (menuOpen) { /* the notification */ }
             else if (bubble != null && !locked()) { place(bubble); shown = bubble.show(); if (shown) bubble.say(line, who, shownMs, blocked); }
             else if (bubble != null) bubble.close();
             placeButton();
             if (!shown) told(line);
         });
     }
+    /**
+     * A question that waits CONFIRM_MS for a spoken yes. It must be seen while it waits: the model menu in front closes for it
+     * (before, the question went only to the phone log and a "응" from anyone in those 12 s ran an act nobody was asked about).
+     */
+    private void question(String line, String who) { main.post(this::closeMenu); show(line, who, CONFIRM_MS); }
     /** The mode's notification with this line (the bubble could not show it). */
     private void told(String line) {
         try { getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(line)); } catch (RuntimeException refused) {}
@@ -429,10 +471,11 @@ public final class VoiceControlService extends Service {
     private void decide(String raw, boolean nav, long mine) { decide(raw, nav, mine, new VoiceSteps.Timing()); }
     private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t) {
         String heardWords = VoiceControl.clean(raw);
-        // "응" · "네" alone is one letter, dropped as a recognizer's noise otherwise: while a question waits ("…‘응’ 하면 할게요")
-        // it is that question's yes (before, a bare "응" never reached it).
+        // "응" · "네" · "예" alone is one letter, dropped as a recognizer's noise otherwise: while a question waits ("…‘응’ 하면
+        // 할게요") it is that question's yes, in a quiet car only (VoiceWords.loneYes: nothing plays, the navigation voice was not
+        // speaking; on music the recognizers write "네." and "예~" by themselves, and there the question asks for ‘응 해 줘’).
         Held asked = waiting;
-        if (heardWords.isEmpty() && asked != null && raw != null && SystemClock.uptimeMillis() - asked.since() < CONFIRM_MS && dev.jun.gyeot.core.DeviceActions.affirmative(raw)) heardWords = raw.strip();
+        if (heardWords.isEmpty() && asked != null && raw != null && SystemClock.uptimeMillis() - asked.since() < CONFIRM_MS && VoiceWords.loneYes(raw, playingNow(), nav)) heardWords = raw.strip();
         if (heardWords.isEmpty()) { rest(); return; }
         store.phoneLog("  · 음성조작 들림 · " + heardWords);
         // The navigation app's own sentences cut off (the microphone caught "경로 안내를 시작합니다." and the recognizer glued 준's
@@ -468,7 +511,7 @@ public final class VoiceControlService extends Service {
             case "command:TO_CONTROL" -> { show("지금 음성조작 모드예요", ""); return; }
             case "model" -> { changeModel(words); return; }
             case "do" -> { t.how = FAST; act(local.act(), words, local.say(), mine, t); return; }
-            case "ask" -> { t.how = FAST; ask(local.act(), words, "", t); return; }
+            case "ask" -> { t.how = FAST; ask(local.act(), words, "", t, playing); return; }
             default -> {}
         }
         ScopedModels scope;
@@ -521,7 +564,7 @@ public final class VoiceControlService extends Service {
         VoiceControl.Decision d = VoiceControl.decide(answer);
         // A model's "stop" ends the mode only when the words name it, or nothing runs: "종료해 줘" during a drive is the guidance's.
         if (d.kind() == VoiceControl.Kind.STOP && (playing || navigating) && !VoiceControl.namesMode(words)) {
-            if (navigating) ask(obj("tool", "navigate_end"), words, who, t);
+            if (navigating) ask(obj("tool", "navigate_end"), words, who, t, playing);
             else { remember(words, "무시함"); timed(t); rest(); }
             return;
         }
@@ -531,12 +574,10 @@ public final class VoiceControlService extends Service {
             case SWITCH -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null); switchTo(this, QuickVoiceActivity.VOICE); }); }
             case IGNORE -> { remember(words, "무시함"); timed(t); rest(); }
             case DO -> {
-                if (VoiceControl.confirmFirst(d.act(), playingNow())) {
-                    waiting = new Held(d.act(), words, false, SystemClock.uptimeMillis());
-                    remember(words, "물어봄: " + VoiceControl.confirmQuestion(d.act()));
-                    t.done = clock.getAsLong(); timed(t);
-                    show(VoiceControl.confirmQuestion(d.act()), by, CONFIRM_MS);
-                } else act(d.act(), words, d.say(), mine, t);
+                // With the words: the end of guidance or of the app in front on words that say nothing of what ("꺼 줘") is asked too.
+                boolean loud = playingNow();
+                if (VoiceControl.confirmFirst(d.act(), loud, words)) ask(d.act(), words, by, t, loud);
+                else act(d.act(), words, d.say(), mine, t);
             }
         }
     }
@@ -545,11 +586,12 @@ public final class VoiceControlService extends Service {
     /** Gemini 디시전 was not sure of its choice (or did not answer): the words go to the mode's free AI. */
     private static final String UNSURE = new String("unsure");
     /** An act held for a spoken yes, with its question in the bubble. */
-    private void ask(JSONObject act, String words, String who, VoiceSteps.Timing t) {
+    private void ask(JSONObject act, String words, String who, VoiceSteps.Timing t, boolean playing) {
+        String question = VoiceControl.confirmQuestion(act, playing);
         waiting = new Held(act, words, false, SystemClock.uptimeMillis());
-        remember(words, "물어봄: " + VoiceControl.confirmQuestion(act));
+        remember(words, "물어봄: " + question);
         t.done = clock.getAsLong(); timed(t);
-        show(VoiceControl.confirmQuestion(act), who, CONFIRM_MS);
+        question(question, who);
     }
     /** Whether road guidance runs now (a navigation app's ongoing notice; false without 알림 접근). */
     private boolean navigating() {
@@ -609,13 +651,8 @@ public final class VoiceControlService extends Service {
         // A tap on what the screen in front shows: one that sends, calls or pays, or any while music plays (a lyric may have
         // picked it), waits for a spoken yes as a call does (VoiceControl.confirmFirst "tap"); then PhoneService's own gate.
         JSONObject tap = new JSONObject(c.act().toString()).put("tool", "tap").put("request", words);
-        if (VoiceControl.confirmFirst(tap, playingNow())) {
-            waiting = new Held(tap, words, false, SystemClock.uptimeMillis());
-            remember(words, "물어봄: " + VoiceControl.confirmQuestion(tap));
-            t.done = clock.getAsLong(); timed(t);
-            show(VoiceControl.confirmQuestion(tap), DECISION, CONFIRM_MS);
-            return null;
-        }
+        boolean loud = playingNow();
+        if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, DECISION, t, loud); return null; }
         tap(tap, words, mine, t);
         return null;
     }
@@ -680,7 +717,7 @@ public final class VoiceControlService extends Service {
         if (o != null && o.confirm() != null && !o.missed()) {
             waiting = new Held(o.confirm(), words, true, SystemClock.uptimeMillis());
             remember(words, "물어봄: " + line);
-            show(line, modelShort(), CONFIRM_MS);
+            question(line, modelShort());
             return;
         }
         remember(words, (o != null && o.missed() ? "못 함: " : "한 일: ") + BuddyActs.about(act));
@@ -711,10 +748,7 @@ public final class VoiceControlService extends Service {
         try { for (dev.jun.gyeot.core.SavedPlaces.Saved one : store.savedPlaces()) if (!one.words().isEmpty() && places.size() < 8) places.add(one.words().get(0)); } catch (RuntimeException unreadable) {}
         return new VoiceControl.Moment(playing, now, nav, navVoice, list, places);
     }
-    private boolean playingNow() {
-        try { dev.jun.gyeot.core.NowPlaying.Snapshot s = MediaNow.read(this, "", false).playing(); return s != null && dev.jun.gyeot.core.NowPlaying.PLAYING.equals(s.state()); }
-        catch (RuntimeException unreadable) { return false; }
-    }
+    private boolean playingNow() { return plays.test(this); }
 
     // ── the model by voice ──────────────────────────────────────────────────────────
 

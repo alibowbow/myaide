@@ -172,7 +172,7 @@ public final class VoiceControl {
             + "- 휴대폰으로 할 수 없는 일(에어컨, 창문, 자동차), 무엇을 할지 분명하지 않은 말.\n"
             + "- 헷갈리면 무시한다. 무시한 말은 주인이 다시 말하면 되지만, 잘못한 조작은 되돌리기 어렵다.\n\n"
             + "조작한다 (act do): 휴대폰에게 하는 분명한 명령(…열어, 켜 줘, 꺼, 틀어 줘, 다음 곡, 소리 줄여, 집으로 안내해 줘, 카톡 열어)이고 도구 하나로 되는 일.\n"
-            + "- [상황]의 '자주 가는 곳' 이름에 가자·가 줘·출발·안내가 붙으면(\"집으로 가자\", \"회사 가 줘\") 길안내 명령이다: navigate, destination은 그 이름 그대로.\n"
+            + "- [상황]의 '자주 가는 곳' 이름에 가자·가 줘·안내해 줘가 붙으면(\"집으로 가자\", \"회사 가 줘\") 길안내 명령이다: navigate, destination은 그 이름 그대로. \"집에 갈래?\", \"집에 갈게\"는 사람에게 하는 말이다.\n"
             + "- 홈·홈 화면·바탕화면으로 가라는 말은 길안내가 아니라 phone_key home, 뒤로·이전 화면은 phone_key back.\n"
             + "- 길안내 중에 무엇인지 말하지 않은 \"종료해 줘\", \"꺼 줘\"는 navigate_end, 음악만 나오는 중이면 media pause.\n"
             + "- 최근에 들린 말과 한 일을 보고 '그거', '다시', '하나 더', '반대로'를 푼다.\n"
@@ -296,8 +296,26 @@ public final class VoiceControl {
         if ("phone_job".equals(tool) && REACHES.matcher(act.optString("request") + " " + act.optString("app")).find()) return true;
         return playing && (CONTACT.contains(tool) || "phone_job".equals(tool) || "macro".equals(tool));
     }
+    /**
+     * With the words heard: also the end of road guidance on words that do not say what ends ("이제 끝내자", "꺼 줘": the rules
+     * and Gemini 디시전's choice both read a bare 종료 during a drive as navigate_end, and a lyric or a passenger says the same),
+     * and closing the app in front on such words, or with no app named while something plays. The phone's own reading asks
+     * for the same words (VoiceWords.local); "내비게이션 종료해 줘" and "유튜브 닫아 줘" say what, and are done.
+     */
+    public static boolean confirmFirst(JSONObject act, boolean playing, String words) {
+        if (confirmFirst(act, playing)) return true;
+        String tool = act == null ? "" : act.optString("tool");
+        if ("navigate_end".equals(tool)) return !VoiceWords.namesGuidance(words);
+        if ("close_app".equals(tool)) return VoiceWords.bareOff(words) || playing && act.optString("app").isBlank();
+        return false;
+    }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
-    public static String confirmQuestion(JSONObject act) {
+    public static String confirmQuestion(JSONObject act) { return confirmQuestion(act, false); }
+    /**
+     * playing: something plays now. Then a lone "응" is not taken (VoiceWords.loneYes: the recognizers write "네." and "예~" on
+     * music by themselves), and the question says the yes that is: ‘응 해 줘’.
+     */
+    public static String confirmQuestion(JSONObject act, boolean playing) {
         String who = act.optString("who").strip(), app = act.optString("app").strip();
         String what = switch (act.optString("tool")) {
             case "call" -> (who.isEmpty() ? "" : who + "에게 ") + "전화 걸까요?";
@@ -308,9 +326,10 @@ public final class VoiceControl {
             case "macro" -> "매크로" + (act.optString("name").isBlank() ? "" : " ‘" + cut(act.optString("name").strip(), 14) + "’") + " 할까요?";
             case "navigate" -> { String to = cut(act.optString("destination").strip(), 14); yield (to.isEmpty() ? "길" : to + ro(to)) + " 안내할까요?"; }
             case "navigate_end" -> "길안내를 끌까요?";
+            case "close_app" -> (app.isEmpty() ? "지금 앱을" : "‘" + cut(app, 14) + "’") + " 닫을까요?";
             default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";
         };
-        return what + " ‘응’ 하면 할게요";
+        return what + (playing ? " ‘응 해 줘’ 하면 할게요" : " ‘응’ 하면 할게요");
     }
     private static String cut(String s, int most) { return s.length() <= most ? s : s.substring(0, most).strip() + "…"; }
 

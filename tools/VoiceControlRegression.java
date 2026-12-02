@@ -58,6 +58,7 @@ final class VoiceControlRegression {
         promptSize();
         secondReview();
         drive1202();
+        review1202();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -694,7 +695,7 @@ final class VoiceControlRegression {
         same(VoiceControl.Kind.IGNORE, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"phone_key\"}").kind(), "a key must be named");
 
         // F6 20:35:44 "집으로 가자." · 20:35:55 "집에 가자." · 20:36:04 "집으로 가자." → nothing, three times (2 to 3 s of thinking each).
-        for (String w : new String[]{"집으로 가자.", "집에 가자.", "우리 집으로 가자", "회사로 가 줘", "이제 집에 가자", "집으로 출발"}) does(w, false, false, "do", "navigate", null, null);
+        for (String w : new String[]{"집으로 가자.", "집에 가자.", "우리 집으로 가자", "회사로 가 줘", "이제 집에 가자", "집으로 출발하자"}) does(w, false, false, "do", "navigate", null, null);
         same("집", local("집으로 가자.", false, false, false).act().optString("destination"), "the saved word, as said");
         same("ask", local("집에 가자", false, true, false).kind(), "while a song plays: asked first");
         same("ask", local("집으로 가자", false, false, true).kind(), "while another guidance runs: asked first");
@@ -743,6 +744,98 @@ final class VoiceControlRegression {
         check(noise >= 30, "the eval's noise cases were read: " + noise);
     }
 
+    // ── review of ee26736 (the drive's fixes): what the reviewers found ─────────────────────
+
+    private static String cut(String words) { return dev.jun.gyeot.core.VoiceWords.withoutPrompts(words); }
+    private static void review1202() throws Exception {
+        // The navigation's sentence glued to the command with a comma (or "·", "…"), not a full stop: the command is still kept.
+        for (String glue : new String[]{", ", ",", " · ", "… ", "， "})
+            same("내비게이션 종료해 줘", cut("경로 안내를 시작합니다" + glue + "내비게이션 종료해 줘"), "glued with ‘" + glue + "’");
+        same("내비게이션 종료해 줘.", cut("경로 안내를 시작합니다. 내비게이션 종료해 줘."), "the log's own line, as before");
+        // A decimal point is not a sentence's end, and what is left of the navigation's own words is not the owner's: a number,
+        // a fragment with no command's ending ("다음 안내까지", "이어서 좌회전", a road's name), the app's own "안내를 종료" cut short.
+        for (String w : new String[]{"1.2킬로미터 앞에서 우회전입니다.", "약 2.5km 앞에서 오른쪽 방향입니다", "3.4킬로미터 직진입니다 다음 안내까지", "잠시 후 오른쪽 방향입니다 이어서 좌회전",
+                "잠시 후 좌회전입니다. 창원대로 방면 왼쪽 2개 차로", "목적지 부근입니다. 안내를 종료", "목적지에 도착했습니다. 종료", "경로를 재탐색합니다. 끝", "300미터 앞에서 우회전입니다, 이후 직진",
+                "전방 1.5킬로미터 앞에서 좌회전입니다. 2차로", "안내를 시작합니다. 약 12", "경로 안내를 종료합니다. 안내 종료"})
+            same("", cut(w), "all of it the navigation's: " + w);
+        // The owner's command beside a prompt is kept: before it or after it, a fast command, the mode named.
+        same("다음 곡", cut("300미터 앞에서 우회전입니다. 다음 곡"), "a command that names what it acts on");
+        same("소리 줄여 줘.", cut("소리 줄여 줘. 300미터 앞에서 우회전입니다."), "the command first, then the prompt");
+        same("집으로 안내해 줘", cut("경로를 재탐색합니다 집으로 안내해 줘"), "another destination");
+        same("음성조작 종료", cut("목적지에 도착했습니다. 음성조작 종료"), "the mode named");
+        same("카톡 열어", cut("잠시 후 오른쪽 방향입니다. 카톡 열어"), "an app to open");
+        same("1.5배속으로 틀어 줘", cut("1.5배속으로 틀어 줘"), "no prompt in it: whole, decimals and all");
+
+        // While the navigation voice speaks, the end of guidance is done at once only for an order ("…종료해 줘"): a bare "안내를
+        // 종료" is as likely the app's own "안내를 종료합니다" cut short, and goes to the model with that moment.
+        same("navigate_end", local("내비게이션 종료해 줘", true, false, true).act().optString("tool"), "an order while the voice speaks: done");
+        for (String w : new String[]{"안내를 종료", "안내 종료", "경로 안내 종료", "길안내 종료"}) {
+            check(local(w, true, false, true).none(), "the app's own words cut short, while it speaks: " + w);
+            same("do", local(w, false, false, true).kind(), "said in a quiet moment it is the owner's: " + w);
+        }
+
+        // "<saved place> 가자" by itself is an order only: a question or a statement of one's own going is talk ("집에 갈래?" from
+        // a passenger, "이제 집에 갈게" on a hands-free call, FM radio: none is a media session, so nothing "plays").
+        for (String w : new String[]{"집에 갈래?", "집에 갈래", "집에 갈게", "이제 집에 갈게.", "회사 갈게요", "집에 가 보자", "회사 출발해", "집으로 출발", "집에 가자?", "집으로 가 줘?", "회사로 안내해 줘?", "집 출발"})
+            check(local(w, false, false, false).none(), "not an order to guide: " + w + " → " + local(w, false, false, false).kind());
+        for (String w : new String[]{"집으로 가자.", "집에 가자!", "회사로 가 줘", "집에 가 주세요", "집으로 안내해 줘", "집 안내", "회사로 데려다 줘", "이제 집으로 출발하자"}) does(w, false, false, "do", "navigate", null, null);
+
+        // A key or the screen's direction needs its verb: the thing's name alone (a radio's "홈으로!", a video's "세로 화면") is talk.
+        for (String w : new String[]{"홈으로", "홈으로!", "홈에", "홈 화면", "홈 화면으로", "바탕화면", "첫 화면", "메인 화면", "홈 버튼", "홈 가", "홈으로 가", "이전 화면", "이전 화면으로", "백 버튼", "최근 앱", "최근 앱 목록", "멀티태스킹", "앱 전환",
+                "상태바", "알림창", "알림 패널", "가로 모드", "가로 방향", "세로 화면", "가로 화면으로", "세로 모드로", "가로 모드 전환", "세로 모드 고정", "자동 회전", "화면 자동 회전", "내 폰 홈 화면", "휴대폰 가로 모드"})
+            for (boolean playing : new boolean[]{false, true}) for (boolean navigating : new boolean[]{false, true})
+                check(local(w, false, playing, navigating).none(), "a name with no verb is not a key: " + w + " → " + local(w, false, playing, navigating).kind());
+        String[][] keys = {{"홈 화면 가줘.", "home"}, {"홈으로 가 줘.", "home"}, {"휴대폰 홈 화면 가줘.", "home"}, {"내 폰 홈 화면 가줘.", "home"}, {"홈 화면으로 이동해 줘", "home"}, {"바탕화면 보여 줘", "home"}, {"홈으로 가자", "home"},
+            {"홈 버튼 눌러 줘", "home"}, {"홈 화면으로 가", "home"}, {"뒤로 가기", "back"}, {"뒤로 가기 눌러 줘", "back"}, {"이전 화면으로 가 줘", "back"}, {"백 버튼 눌러", "back"}, {"최근 앱 보여 줘", "recents"}, {"최근 앱 열어", "recents"},
+            {"알림창 내려 줘", "notifications"}, {"상태바 내려", "notifications"}, {"알림창 좀 열어 줘", "notifications"}};
+        for (String[] k : keys) does(k[0], false, false, "do", "phone_key", "key", k[1]);
+        String[][] turns = {{"내 폰 가로 모드로 바꿔 줘.", "landscape"}, {"휴대폰 가로 모드로 바꿔줘.", "landscape"}, {"세로로 돌려 줘", "portrait"}, {"가로 모드로 해 줘", "landscape"}, {"화면 세로로 고정해 줘", "portrait"},
+            {"가로 모드 해 줘", "landscape"}, {"자동 회전 켜 줘", "auto"}, {"화면 자동 회전으로 해 줘", "auto"}};
+        for (String[] k : turns) does(k[0], true, true, "do", "rotation", "mode", k[1]);
+
+        // A lone "응" · "네" · "예" answers a waiting question only in a quiet car. clean() drops each as one letter; before, any of
+        // DeviceActions' one-letter yeses (어 · 엉 · 웅 too) was taken whatever played: a song's "예~" sent the held 카톡.
+        for (String w : new String[]{"응", "네", "예", "네.", "응!", " 예 "}) {
+            same("", VoiceControl.clean(w), "one letter is dropped as noise: " + w);
+            check(dev.jun.gyeot.core.VoiceWords.loneYes(w, false, false), "a lone yes in a quiet car: " + w);
+            check(!dev.jun.gyeot.core.VoiceWords.loneYes(w, true, false), "not while something plays: " + w);
+            check(!dev.jun.gyeot.core.VoiceWords.loneYes(w, false, true), "not while the navigation voice speaks: " + w);
+        }
+        for (String w : new String[]{"어", "엉", "웅", "어.", "콜", "음", "아", "네?", "예?", "응응응", "네 네 네 네", "예에", "넵"})
+            check(!dev.jun.gyeot.core.VoiceWords.loneYes(w, false, false), "never a lone yes: " + w);
+        for (String w : new String[]{"응 해 줘", "그래", "네 해 주세요", "네네"})
+            check(!VoiceControl.clean(w).isEmpty() && dev.jun.gyeot.core.DeviceActions.affirmative(VoiceControl.clean(w)), "the longer yes is heard as before, music or not: " + w);
+        JSONObject job = new JSONObject().put("tool", "phone_job").put("app", "카카오톡").put("request", "엄마한테 사랑해라고 보내 줘");
+        check(VoiceControl.confirmQuestion(job, true).endsWith("‘응 해 줘’ 하면 할게요"), "on music the question says the yes that is taken: " + VoiceControl.confirmQuestion(job, true));
+        check(VoiceControl.confirmQuestion(job, false).endsWith("‘응’ 하면 할게요") && VoiceControl.confirmQuestion(job).equals(VoiceControl.confirmQuestion(job, false)), "in a quiet car: ‘응’");
+
+        // The end of guidance, or of the app in front, picked by a model or 디시전 for words that say nothing of what: asked first,
+        // as the phone's own reading asks ("이제 끝내자" in a song during a drive ended the guidance at once).
+        JSONObject endNav = new JSONObject().put("tool", "navigate_end"), closeFront = new JSONObject().put("tool", "close_app"), closeNamed = new JSONObject().put("tool", "close_app").put("app", "YouTube");
+        for (String w : new String[]{"이제 끝내자", "꺼 줘", "닫아 줘", "종료해 줘.", "그만하자 이제", "끝났어 우리 사이"}) for (boolean playing : new boolean[]{false, true})
+            check(VoiceControl.confirmFirst(endNav, playing, w), "navigate_end on words that name no guidance waits for a yes: " + w);
+        for (String w : new String[]{"네이버 지도 길안내 좀 꺼 줄래", "내비 이제 그만 꺼", "안내 끝내 줘", "티맵 종료해"}) for (boolean playing : new boolean[]{false, true})
+            check(!VoiceControl.confirmFirst(endNav, playing, w), "the guidance named: done: " + w);
+        check(!VoiceControl.confirmFirst(endNav, true), "(without the words there was no question at all)");
+        check(VoiceControl.confirmFirst(closeFront, true, "이 앱 꺼 줘") && VoiceControl.confirmFirst(closeFront, false, "꺼 줘") && VoiceControl.confirmFirst(closeNamed, true, "닫아 줘"), "close_app with nothing named: asked");
+        check(!VoiceControl.confirmFirst(closeFront, false, "이 앱 닫아 줘") && !VoiceControl.confirmFirst(closeNamed, true, "유튜브 닫아 줘"), "an app named, or nothing playing and the words say ‘이 앱’: done");
+        same("길안내를 끌까요? ‘응 해 줘’ 하면 할게요", VoiceControl.confirmQuestion(endNav, true), "its question on music");
+        same("지금 앱을 닫을까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(closeFront), "close_app's question (it read ‘보낼까요?’)");
+        same("‘YouTube’ 닫을까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(closeNamed), "with the app");
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마한테 전화해") && !VoiceControl.confirmFirst(new JSONObject().put("tool", "open_app").put("app", "카카오톡"), true, "카톡 열어"), "the rest as before");
+
+        // The confirm after 안내종료 ("안내를 종료할까요?" → 종료 · 확인 · 예 · 네): only a button whose whole words are the answer.
+        List<String> yes = BuddyActs_NAV_END_YES;
+        for (String shown : new String[]{"예상 도착 21:40", "도착 예정 21:40", "예상 소요 시간", "네거리", "신월네거리", "네이버 예약", "경로 확인", "확인하기", "종료 안 함", "예약", "네이버 지도", "안내를 종료할까요?", "종료하시겠습니까?"})
+            same(-1, dev.jun.gyeot.core.PressLabels.whole(shown, yes), "not the confirm's button: " + shown);
+        for (String shown : new String[]{"종료", " 확인 ", "예", "네", "안내 종료", "종료하기"}) same(0, dev.jun.gyeot.core.PressLabels.whole(shown, yes), "the confirm's button: " + shown);
+        check(dev.jun.gyeot.core.PressLabels.begins("예상 도착 21:40", yes) >= 0 && dev.jun.gyeot.core.PressLabels.begins("경로 확인", yes) >= 0, "(the start button's way took these)");
+        same(0, dev.jun.gyeot.core.PressLabels.begins("안내시작 3", List.of("안내 시작", "안내시작")), "안내시작 is still found by its beginning");
+        same(-1, dev.jun.gyeot.core.PressLabels.begins("모의 안내 시작", List.of("안내 시작")), "never 모의 안내");
+    }
+    /** BuddyActs.NAV_END_YES (an Android class: its value here; tests/ui/VoiceControlTests checks they are the same). */
+    private static final List<String> BuddyActs_NAV_END_YES = List.of("종료", "확인", "예", "네", "안내종료", "종료하기");
+
     /** VoiceControlService.BRIEF (an Android class: its value here). */
     private static final int VoiceControlService_BRIEF = 600;
 
@@ -779,7 +872,9 @@ final class VoiceControlRegression {
             VoiceControl.Decision d = VoiceControl.decide(in.isNull(i) ? null : in.optString(i));
             JSONObject c = moments.optJSONObject(i);
             boolean playing = c != null && c.optBoolean("playingNow", !c.optString("playing").isEmpty());
-            boolean waits = d.kind() == VoiceControl.Kind.DO && VoiceControl.confirmFirst(d.act(), playing);
+            // As the app asks: with the words (the end of guidance or of the app in front on words that say nothing of what waits too).
+            String own = c == null ? "" : dev.jun.gyeot.core.VoiceWords.withoutPrompts(VoiceControl.clean(c.optString("words")));
+            boolean waits = d.kind() == VoiceControl.Kind.DO && VoiceControl.confirmFirst(d.act(), playing, own);
             decided.put(new JSONObject().put("kind", d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
         }
         Files.writeString(out, decided.toString(1), StandardCharsets.UTF_8);

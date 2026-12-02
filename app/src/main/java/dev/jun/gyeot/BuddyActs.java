@@ -469,9 +469,9 @@ final class BuddyActs {
         }
         return fail(PhoneService.connected() ? "버튼을 누르지 못했어." : "그건 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", PhoneService.connected() ? "" : "accessibility");
     }
-    /** How the navigation apps word the button that ends guidance, and the one that confirms it. */
+    /** How the navigation apps word the button that ends guidance, and the one that confirms it (its whole words: PressLabels.whole). */
     static final java.util.List<String> NAV_END = java.util.List.of("안내종료", "안내 종료", "길안내 종료", "경로 안내 종료", "경로안내 종료", "안내 끝내기", "종료"),
-        NAV_END_YES = java.util.List.of("종료", "확인", "예", "네", "안내종료", "안내 종료");
+        NAV_END_YES = java.util.List.of("종료", "확인", "예", "네", "안내종료", "종료하기");
     /** Tests put their own here: ends the guidance of this app, true when it did (null: the phone's). */
     static java.util.function.Predicate<String> navigationEnder;
     /**
@@ -499,7 +499,8 @@ final class BuddyActs {
         if (missed[0].isEmpty() && !gone(pkg, 1_200)) {
             // The app asks once more ("안내를 종료할까요?"): its yes.
             java.util.concurrent.CountDownLatch second = new java.util.concurrent.CountDownLatch(1);
-            PhoneService.pressWhenShown(pkg, NAV_END_YES, 3_000, label -> second.countDown(), why -> { missed[0] = why; second.countDown(); });
+            // Only a button whose whole words are the answer: on the map "예상 도착", "○○네거리" and "경로 확인" begin with or hold one.
+            PhoneService.pressWhenShown(pkg, NAV_END_YES, true, 3_000, label -> second.countDown(), why -> { missed[0] = why; second.countDown(); });
             try { second.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
         }
         if (gone(pkg, 4_000)) { store.phoneLog("  · 퍼레 · " + app + " 길안내 끔 · 화면의 버튼"); return said(app + " 길안내 껐어."); }

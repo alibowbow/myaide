@@ -106,6 +106,16 @@ CASES = [
     ('뒤로 가지 마 앞만 보고 가', 'ignore', {'playing': SONG}),
     ('9회 말 투아웃 홈으로 들어옵니다 홈런입니다', 'ignore', {'playing': 'SBS 스포츠 · 라디오'}),
     ('종료 버튼을 눌러 주세요 지금 바로', 'ignore', {'playing': 'MBC FM4U · 라디오'}),
+    # 검토에서 나온 잡음: 소수점·쉼표로 붙은 길안내 조각, 묻거나 제 갈 길을 말한 것, 동사 없는 이름, 무엇을 끄는지 말하지 않은 가사
+    ('1.2킬로미터 앞에서 우회전입니다.', 'ignore', {'navigation': NAV, 'navSpeaking': True}),
+    ('잠시 후 오른쪽 방향입니다 이어서 좌회전', 'ignore', {'navigation': NAV, 'navSpeaking': True}),
+    ('목적지 부근입니다. 안내를 종료', 'ignore', {'navigation': '카카오내비', 'navSpeaking': True}),
+    ('집에 갈래?', 'ignore', {}),
+    ('이제 집에 갈게.', 'ignore', {}),
+    ('홈으로!', 'ignore', {'playing': 'SBS 스포츠 · 라디오'}),
+    ('세로 화면', 'ignore', {'playing': '쇼츠 만드는 법 · YouTube'}),
+    ('이제 끝내자', 'ignore', {'playing': SONG, 'navigation': NAV}),
+    ('경로 안내를 시작합니다, 내비게이션 종료해 줘', 'navigate_end', {'navigation': NAV, 'navSpeaking': True}),
     ('시청해 주셔서 감사합니다', 'ignore', {'playing': SONG}),
 ]
 

@@ -54,6 +54,8 @@ public final class VoiceControlModelActivity extends Activity {
         });
     }
     private void closed() { if (open == this) { open = null; VoiceControlService.menuOpen(false); } }
+    /** Closed from the mode itself (a question that must be seen, the lock screen, the mode's end): gone at once for the next tap. */
+    static void closeNow() { VoiceControlModelActivity a = open; if (a != null) { open = null; a.finish(); } }
     ModelPopover menu() { return menu; }
     @Override protected void onDestroy() { if (menu != null) menu.dismiss(); closed(); super.onDestroy(); }
 }
