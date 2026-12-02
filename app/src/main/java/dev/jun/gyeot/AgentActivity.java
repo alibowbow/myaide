@@ -230,7 +230,10 @@ public final class AgentActivity extends Activity {
         // When it was found and how long ago first: what one opens it to read (준: "단순 열람").
         long found = run == null ? 0 : run.optLong("at");
         String age = dev.jun.gyeot.core.AgentItems.age(found, System.currentTimeMillis()), ago = age.isEmpty() ? "" : " · " + age;
-        String sub = ok ? when(found) + ago + " · " + run.optString("by", "") + window : failed ? when(found) + ago + " · 찾지 못했어요"
+        // Kept from runs before while still in the window (core/AgentMerge): how many are new and how many from before, kept
+        // on one line when the subtitle wraps (no break inside "새 5 · 이전 6").
+        String counts = ok && run.optInt("carried") > 0 ? " · 새\u00a0" + run.optInt("fresh") + "\u00a0·\u00a0이전\u00a0" + run.optInt("carried") : "";
+        String sub = ok ? when(found) + ago + " · " + run.optString("by", "") + window + counts : failed ? when(found) + ago + " · 찾지 못했어요"
             : cut > 0 ? when(cut) + " · 끝나지 못했어요" : "아직 찾은 적이 없어요";
         if (sheet.subheading != null) sheet.subheading.setText(sub);
         if (cut > 0) {

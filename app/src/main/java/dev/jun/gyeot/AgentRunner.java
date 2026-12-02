@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import dev.jun.gyeot.core.AgentLive;
+import dev.jun.gyeot.core.AgentMerge;
 import dev.jun.gyeot.core.AgentPresets;
 import dev.jun.gyeot.core.BuddyJobs;
 import dev.jun.gyeot.core.MainRequest;
@@ -83,6 +84,36 @@ final class AgentRunner {
         JSONArray names = all.names();
         for (int i = 0; names != null && i < names.length(); i++) if (!ids.contains(names.optString(i))) all.remove(names.optString(i));
         prefs(c).edit().putString(RUNS, all.toString()).apply();
+    }
+    /**
+     * A run that found something is kept merged with the result before it while that is still in the preset's window (준,
+     * 2026-12-02: "기존에 찾았던게 다시 찾기 한 시점부터 24시간 내면 남겨줘", core/AgentMerge): its text the merged list, how many
+     * are new and kept (fresh, carried), and the sources of the kept items after its own. No window, or nothing before still in
+     * it: kept as it came. Blocking.
+     */
+    private static synchronized void keepFound(Context c, JSONObject run) {
+        int hours = run.optInt("hours");
+        JSONObject before = hours > 0 ? kept(c, run.optString("id")) : null;
+        JSONObject prev = before == null ? null : before.optBoolean("ok") ? before : before.optJSONObject("last");
+        if (prev != null && !prev.optString("text").isBlank()) {
+            AgentMerge.Result m = AgentMerge.merge(run.optString("text"), run.optLong("started"), prev.optString("text"),
+                prev.optLong("started", prev.optLong("at")), hours);
+            if (m.carried() > 0) {
+                put(run, "text", m.text()); put(run, "fresh", m.fresh()); put(run, "carried", m.carried());
+                JSONArray sources = arr(), mine = run.optJSONArray("sources"), theirs = prev.optJSONArray("sources");
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (int i = 0; mine != null && i < mine.length(); i++) {
+                    JSONObject s = mine.optJSONObject(i); if (s != null) seen.add(s.optString("uri"));
+                    sources.put(mine.opt(i));
+                }
+                for (int i = 0; theirs != null && i < theirs.length(); i++) {
+                    JSONObject s = theirs.optJSONObject(i);
+                    if (s != null && m.carriedUrls().contains(s.optString("uri")) && seen.add(s.optString("uri"))) sources.put(s);
+                }
+                put(run, "sources", sources);
+            }
+        }
+        keep(c, run);
     }
     /** A new run of it starts: the word that one before was cut short goes (a result with nothing else goes with it). */
     private static synchronized void uncut(Context c, String id) {
@@ -271,7 +302,7 @@ final class AgentRunner {
             long at = System.currentTimeMillis();
             put(run, "ok", true); put(run, "text", text.strip()); put(run, "sources", sources == null ? arr() : sources); put(run, "note", note == null ? "" : note.strip());
             put(run, "by", by); put(run, "at", at); put(run, "error", "");
-            keep(c, run);
+            keepFound(c, run);
             BuddyJobs.end(job, BuddyJobs.State.DONE, AgentPresets.headline(text), at);
         } catch (Throwable e) {
             // A stop the user asked for is a stop; any other (a connection that changed, CancellationException too) failed.

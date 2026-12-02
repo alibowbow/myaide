@@ -209,6 +209,70 @@ public class AgentSheetTests {
         assertEquals(1, grok.asked.size());
     }
 
+    /**
+     * 다시 찾기 on a preset with a window keeps what it found before while that is still in it (준, 2026-12-02, over the 'laes'
+     * sheet: "기존에 찾았던 24시간 내 뉴스가 없어지고 다섯개 밖에 안 떠.. 기존에 찾았던게 다시 찾기 한 시점부터 24시간 내면 남겨줘"):
+     * the run three hours ago found six (and one from 25 hours ago is kept with them), the new one finds five; the sheet shows
+     * eleven, newest first, says how many are new, and 복사 copies all eleven. Picture: build/agent-keep/merged.png.
+     */
+    @Test public void aNewSearchKeepsEarlierNewsStillInTheWindow() throws Exception {
+        AgentRunner.save(app, List.of(new AgentPresets.Preset(AgentPresets.STOCKS, "laes", "LAES 관련 최신 소식", AgentPresets.GROK, 24)));
+        long found = System.currentTimeMillis() - 3 * 3_600_000L;
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(AgentPresets.KST);
+        String old = laes(found) + "\n- " + f.format(java.time.Instant.ofEpochMilli(System.currentTimeMillis() - 25 * 3_600_000L))
+            + " KST, [@yesterday](https://x.com/yesterday/status/7): 25시간 전에 나온 소식. [[7]](https://x.com/yesterday/status/7)";
+        app.getSharedPreferences(HomeActivity.PREFS, 0).edit().putString(AgentRunner.RUNS, Jsons.obj(AgentPresets.STOCKS, Jsons.obj("id", AgentPresets.STOCKS, "name", "laes",
+            "engine", "grok", "ok", true, "text", old, "sources", new JSONArray(), "note", "", "by", "Grok · 웹·X 검색", "started", found, "at", found, "hours", 24)).toString()).commit();
+        long now = System.currentTimeMillis();
+        long[] back = {3, 38, 39, 76, 732};
+        String[] who = {"Gul | AI • Quantum • Space Stocks", "Les Tontons Répliqueurs", "Kastriot", "Antonio Costa", "Michael Cole"};
+        String[] said = {"Anthropic의 양자 공격 논문에도 $LAES가 27% 올라 2.22달러를 기록했다는 언급.", "SealSQ가 일주일 새 124% 올랐다는 언급.",
+            "$LAES 2027년을 돌파의 해로 본다는 글.", "시간외 +8%, 유로넥스트 그로스 파리에서 기존 보통주가 LAES로 거래 시작이라는 글.", "당일 +27.6%에 2.22달러, 거래량 급증이라는 글."};
+        StringBuilder fresh = new StringBuilder();
+        for (int i = 0; i < back.length; i++) fresh.append(i == 0 ? "" : "\n").append("- ").append(f.format(java.time.Instant.ofEpochMilli(now - back[i] * 60_000L)))
+            .append(" KST, [").append(who[i]).append("](https://x.com/p").append(i).append("/status/2").append(i).append("): ").append(said[i])
+            .append(" [[").append(i + 1).append("]](https://x.com/p").append(i).append("/status/2").append(i).append(')');
+        AgentShortcutTests.FakeGrok grok = new AgentShortcutTests.FakeGrok("acct-1").answer(200, AgentShortcutTests.stream(fresh.toString()));
+        AgentRunner.grok = grok;
+        AgentActivity a = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
+        await(() -> a.sheet != null && exact(laid(a.sheet), "다시 찾기") != null);
+        assertTrue(exact(laid(a.sheet), "다시 찾기").performClick());
+        await(() -> grok.asked.size() == 1);
+        await(() -> exact(laid(a.sheet), "다시 찾기") != null && findView(laid(a.sheet), v -> v instanceof TextView t && t.getText().toString().startsWith("Anthropic의 양자")) != null);
+        idle(300);
+        View panel = laid(a.sheet);
+        List<View> times = all(panel, v -> v instanceof TextView t && t.getText().toString().matches("(\\d{1,2}월 \\d{1,2}일 )?\\d{2}:\\d{2}"));
+        assertEquals("five new and six from before", 11, times.size());
+        long ran = AgentRunner.result(app, AgentPresets.STOCKS).optLong("started");
+        long last = Long.MAX_VALUE;
+        for (View t : times) {
+            long at = dev.jun.gyeot.core.AgentMerge.when(((TextView) t).getText().toString(), ran);
+            assertTrue("newest first: " + ((TextView) t).getText(), at > 0 && at <= last);
+            last = at;
+        }
+        assertNotNull("an earlier item kept", findView(panel, v -> v instanceof TextView t && t.getText().toString().startsWith("12월 1일 종가 $2.22")));
+        assertNotNull("with its own source", exact(panel, "@keeithsimple31"));
+        assertNull("the one from 25 hours ago went", findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("25시간 전에 나온 소식")));
+        TextView sub = (TextView) findView(panel, v -> v instanceof TextView t && t.getText().toString().contains("최근 24시간"));
+        assertTrue(sub.getText().toString(), sub.getText().toString().endsWith("최근 24시간 · 새\u00a05\u00a0·\u00a0이전\u00a06"));
+        // Citations numbered again over the list: eleven marks, 1..11, each opening its own item's address.
+        for (int n = 1; n <= 11; n++) assertNotNull("mark " + n, exact(panel, String.valueOf(n)));
+        View keeith = exact(panel, "@keeithsimple31");
+        while (shadowOf(app).getNextStartedActivity() != null) { }
+        keeith.performClick();
+        assertEquals("https://x.com/keeithsimple31/status/1", shadowOf(app).getNextStartedActivity().getDataString());
+        save(panel, "merged", "agent-keep");
+        exact(panel, "복사").performClick();
+        String copied = app.getSystemService(ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString();
+        assertEquals(copied, 11, copied.split("\n\n").length);
+        assertFalse(copied, copied.contains("http") || copied.contains("25시간 전"));
+        // Opened again later: the same eleven.
+        a.finish();
+        AgentActivity again = Robolectric.buildActivity(AgentActivity.class, AgentActivity.result(app, AgentPresets.STOCKS)).setup().get();
+        await(() -> again.sheet != null && exact(laid(again.sheet), "다시 찾기") != null);
+        assertEquals(11, all(laid(again.sheet), v -> v instanceof TextView t && t.getText().toString().matches("(\\d{1,2}월 \\d{1,2}일 )?\\d{2}:\\d{2}")).size());
+    }
+
     /** No result yet: 찾기, and opening runs nothing. */
     @Test public void withNoResultItSaysFindAndRunsNothing() throws Exception {
         AgentShortcutTests.FakeGrok grok = new AgentShortcutTests.FakeGrok("acct-1").answer(200, AgentShortcutTests.stream(AgentShortcutTests.ANSWER));
@@ -293,12 +357,13 @@ public class AgentSheetTests {
     private static View findView(View v, Predicate<View> match) { List<View> out = all(v, match); return out.isEmpty() ? null : out.get(0); }
     private static View exact(View root, String words) { return findView(root, x -> x instanceof TextView t && x.isShown() && t.getText().toString().equals(words)); }
     /** The sheet over a dimmed screen, at the bottom as it shows, to build/agent-sheet for 준. */
-    private static void save(View panel, String name) throws Exception {
+    private static void save(View panel, String name) throws Exception { save(panel, name, "agent-sheet"); }
+    private static void save(View panel, String name, String folder) throws Exception {
         var m = panel.getResources().getDisplayMetrics();
         Bitmap b = Bitmap.createBitmap(m.widthPixels, Math.max(m.heightPixels, panel.getHeight() + 40), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b); c.drawColor(0xff2b2440); c.drawColor(0x66000000);
         c.save(); c.translate((b.getWidth() - panel.getWidth()) / 2f, b.getHeight() - panel.getHeight() - 24 * m.density); panel.draw(c); c.restore();
-        File dir = new File(new File(System.getProperty("ui.output", "build/ui-verification")).getParentFile(), "agent-sheet"); dir.mkdirs();
+        File dir = new File(new File(System.getProperty("ui.output", "build/ui-verification")).getParentFile(), folder); dir.mkdirs();
         try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
     }
 }
