@@ -702,9 +702,13 @@ final class VoiceControlRegression {
         // F6 20:35:44 "집으로 가자." · 20:35:55 "집에 가자." · 20:36:04 "집으로 가자." → nothing, three times (2 to 3 s of thinking each).
         for (String w : new String[]{"집으로 가자.", "집에 가자.", "우리 집으로 가자", "회사로 가 줘", "이제 집에 가자", "집으로 출발하자"}) does(w, false, false, "do", "navigate", null, null);
         same("집", local("집으로 가자.", false, false, false).act().optString("destination"), "the saved word, as said");
-        same("ask", local("집에 가자", false, true, false).kind(), "while a song plays: asked first");
-        same("ask", local("집으로 가자", false, false, true).kind(), "while another guidance runs: asked first");
-        check(VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()).startsWith("집으로 안내할까요?"), "the question: " + VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()));
+        // 2026-12-03 (준: "응하라고 하는게 흐름을 끊고 진행이 안돼"): over music or another guidance too, at once; no question.
+        same("do", local("집에 가자", false, true, false).kind(), "while a song plays: at once");
+        same("do", local("집으로 안내해 줘", false, false, true).kind(), "while another guidance runs: at once");
+        check(VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()).startsWith("집으로 안내할까요?"), "the question, still there for the model's own navigate: " + VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()));
+        // A question that does wait, and the same command again: the yes (sameAct), never asked once more.
+        check(VoiceControl.sameAct(local("집으로 가자", false, false, false).act(), local("집에 가자", false, false, false).act()), "the same destination is the same act");
+        check(!VoiceControl.sameAct(local("집으로 가자", false, false, false).act(), local("회사로 가 줘", false, false, false).act()), "another place is not");
         for (String w : new String[]{"집에 가고 싶어", "집에 가자고 했잖아", "집에 가지 마", "집으로 가는 길에 너를 봤어", "가자", "바다로 가자", "우리 집으로 가자 손잡고", "회사 가기 싫어", "집", "편의점으로 가자", "집에 가서 자자"})
             check(local(w, false, false, false).none(), "not directions by itself: " + w + " → " + local(w, false, false, false).kind());
         check(VoiceControlPrompt.rules().contains("자주 가는 곳") && VoiceControlPrompt.rules().contains("가자"), "the model is told too");

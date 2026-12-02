@@ -122,6 +122,8 @@ public final class VoiceControlService extends Service {
      * phone's own read-back ("7:00에 알람 맞출까?", readBack: the yes itself is what it hears).
      */
     private record Held(JSONObject act, String words, boolean readBack, long since) {}
+    /** The last question asked (it stays after waiting is taken by the next words), for a command said again. */
+    private volatile Held lastAsked;
     private volatile Held waiting;
     private final AtomicReference<Runnable> cancel = new AtomicReference<>();
     private String noteSaid = "";
@@ -211,6 +213,7 @@ public final class VoiceControlService extends Service {
     /** Ends cleanly: the microphone released, the bubble gone, the flag reset, so the edge handle starts it again. */
     private void end(String why) {
         boolean was = running; running = false; epoch++;
+        main.post(this::closeAsker);
         Hearing h = hearing; hearing = null; if (h != null) h.close();
         Runnable stop = cancel.getAndSet(null); if (stop != null) try { stop.run(); } catch (RuntimeException ignored) {}
         DriveWatch d = drive; drive = null; if (d != null) d.close();
@@ -416,7 +419,62 @@ public final class VoiceControlService extends Service {
      * A question that waits CONFIRM_MS for a spoken yes. It must be seen while it waits: the model menu in front closes for it
      * (before, the question went only to the phone log and a "응" from anyone in those 12 s ran an act nobody was asked about).
      */
-    private void question(String line, String who) { main.post(this::closeMenu); show(line, who, CONFIRM_MS); }
+    private void question(String line, String who) { main.post(this::closeMenu); show(line, who, CONFIRM_MS); sayAloud(line); }
+
+    // ── a question said aloud (준: "운전하니까 안보이지 전방주시해야되는데", "폰화면을 못보자나") ─────────────
+    /** The device's own voice for questions only: answers stay in the bubble, silent, as the mode is meant. */
+    private android.speech.tts.TextToSpeech asker;
+    private volatile boolean askerReady;
+    private String askerPending;
+    /** Until this uptime the microphone hears the question's own voice: nothing heard then is a command. */
+    private volatile long hushUntil;
+    private android.media.AudioFocusRequest askerFocus;
+    private static final android.media.AudioAttributes GUIDANCE = new android.media.AudioAttributes.Builder()
+        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build();
+    /** Says the question as navigation guidance does (the music ducks for it), and hushes the microphone while it speaks. */
+    private void sayAloud(String line) {
+        String words = VoiceControl.spoken(line);
+        if (words.isEmpty()) return;
+        main.post(() -> {
+            if (!running) return;
+            hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(words);
+            if (asker != null && askerReady) { speakNow(words); return; }
+            askerPending = words;
+            if (asker != null) return;
+            asker = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> main.post(() -> {
+                askerReady = status == android.speech.tts.TextToSpeech.SUCCESS && asker != null;
+                if (!askerReady) { hushUntil = 0; store.phoneLog("  · 음성조작 · 질문을 소리로 말하지 못했어요 (휴대폰 음성 엔진)"); return; }
+                asker.setLanguage(java.util.Locale.KOREAN); asker.setAudioAttributes(GUIDANCE);
+                asker.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                    @Override public void onStart(String id) {}
+                    @Override public void onDone(String id) { main.post(() -> { hushUntil = SystemClock.uptimeMillis() + 400; letFocusGo(); }); }
+                    @Override public void onError(String id) { main.post(() -> { hushUntil = 0; letFocusGo(); }); }
+                });
+                String next = askerPending; askerPending = null;
+                if (next != null && running) speakNow(next);
+            }));
+        });
+    }
+    private void speakNow(String words) {
+        android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+        if (audio != null) {
+            askerFocus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(GUIDANCE).build();
+            try { audio.requestAudioFocus(askerFocus); } catch (RuntimeException refused) { askerFocus = null; }
+        }
+        hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(words);
+        asker.speak(words, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice-control-question");
+        store.phoneLog("  · 음성조작 · 질문을 소리로 · " + words);
+    }
+    private void letFocusGo() {
+        android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+        android.media.AudioFocusRequest f = askerFocus; askerFocus = null;
+        if (audio != null && f != null) try { audio.abandonAudioFocusRequest(f); } catch (RuntimeException ignored) {}
+    }
+    private void closeAsker() {
+        android.speech.tts.TextToSpeech t = asker; asker = null; askerReady = false; askerPending = null; hushUntil = 0;
+        letFocusGo();
+        if (t != null) try { t.stop(); t.shutdown(); } catch (RuntimeException ignored) {}
+    }
     /** The mode's notification with this line (the bubble could not show it). */
     private void told(String line) {
         try { getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(line)); } catch (RuntimeException refused) {}
@@ -470,6 +528,9 @@ public final class VoiceControlService extends Service {
     }
     private void decide(String raw, boolean nav, long mine) { decide(raw, nav, mine, new VoiceSteps.Timing()); }
     private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t) {
+        // The question's own voice (sayAloud) is no command; an answer glued after it keeps only what follows.
+        if (SystemClock.uptimeMillis() < hushUntil) { remember(raw == null ? "" : raw, "무시함(질문을 말하는 중)"); rest(); return; }
+        if (waiting != null && raw != null) raw = VoiceControl.withoutOwnQuestion(raw);
         String heardWords = VoiceControl.clean(raw);
         // "응" · "네" · "예" alone is one letter, dropped as a recognizer's noise otherwise: while a question waits ("…‘응’ 하면
         // 할게요") it is that question's yes, in a quiet car only (VoiceWords.loneYes: nothing plays, the navigation voice was not
@@ -588,8 +649,13 @@ public final class VoiceControlService extends Service {
     /** An act held for a spoken yes, with its question in the bubble. */
     private void ask(JSONObject act, String words, String who, VoiceSteps.Timing t, boolean playing) {
         act = VoiceWords.meant(act, words);
+        // The same command said again while its question waited: the yes (a lone 응 is not heard over the navigation voice).
+        Held before = lastAsked;
+        if (before != null && SystemClock.uptimeMillis() - before.since() < CONFIRM_MS && VoiceControl.sameAct(before.act(), act)) {
+            lastAsked = null; waiting = null; t.how = "다시 말함"; act(act, words, "", epoch, t); return;
+        }
         String question = VoiceControl.confirmQuestion(act, playing);
-        waiting = new Held(act, words, false, SystemClock.uptimeMillis());
+        waiting = new Held(act, words, false, SystemClock.uptimeMillis()); lastAsked = waiting;
         remember(words, "물어봄: " + question);
         t.done = clock.getAsLong(); timed(t);
         question(question, who);

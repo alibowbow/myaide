@@ -59,7 +59,7 @@ public final class VoiceBackupRegression {
             check(VoiceWords.site(app).isEmpty(), "not a website: " + app + " → " + VoiceWords.site(app));
         VoiceWords.Local web = VoiceWords.local("특이점이 온다 갤러리 들어가죠.", false, false, false, List.of(), (name, exact) -> null);
         check("do".equals(web.kind()) && "search".equals(web.act().optString("tool")) && "특이점이 온다 갤러리".equals(web.act().optString("query")), "searched at once: " + web.kind() + " " + web.act());
-        check("ask".equals(VoiceWords.local("루리웹 들어가 줘", false, true, false, List.of(), (name, exact) -> null).kind()), "asked while a song plays");
+        check("do".equals(VoiceWords.local("루리웹 들어가 줘", false, true, false, List.of(), (name, exact) -> null).kind()), "at once while a song plays too (only a search opens)");
         VoiceWords.Local app = VoiceWords.local("루리웹 들어가 줘", false, false, false, List.of(), (name, exact) -> "루리웹");
         check("open_app".equals(app.act().optString("tool")), "an installed app of that name opens first");
         // "네이버 지도 꺼 줘" → 디시전 open 66%: closed, never opened.
@@ -79,6 +79,18 @@ public final class VoiceBackupRegression {
         JSONObject plain = VoiceDecision.options("한로로 입춘 틀어 줘", List.of(), null, List.of()).acts().get("play");
         check(plain != null && !plain.has("app") && "한로로 입춘".equals(plain.optString("query")), "no player said, none chosen here: " + plain);
         check(VoiceDecision.options("유튜브 뮤직으로 한로로 입춘 틀어줘", List.of(), null, List.of()).criteria().get("play").contains("유튜브뮤직"), "the option names the player for the judge");
+        // "유튜브 뮤직 앱으로" (YT Music opened) then "…입춘 틀어 줘": the player in front, when none is named.
+        check(PlayRequest.YOUTUBE_MUSIC.equals(NowPlaying.playerFor("", PlayRequest.YOUTUBE_MUSIC)), "YT Music in front plays it");
+        check(NowPlaying.playerFor("", "com.android.chrome").isEmpty() && NowPlaying.playerFor("", "").isEmpty(), "no player in front: YouTube as before");
+        check("com.iloen.melon".equals(NowPlaying.playerFor("com.iloen.melon", PlayRequest.YOUTUBE_MUSIC)), "a player named wins over the one in front");
+        // 준: "운전하니까 안보이지 전방주시해야되는데", "폰화면을 못보자나": a question is said aloud, plainly.
+        JSONObject send = new JSONObject().put("act", "do").put("tool", "message").put("who", "엄마").put("text", "곧 도착");
+        String quiet = VoiceControl.spoken(VoiceControl.confirmQuestion(send, false)), music = VoiceControl.spoken(VoiceControl.confirmQuestion(send, true));
+        check(quiet.endsWith("응 하시면 할게요") && !quiet.contains("‘") && !quiet.contains("’"), "said plainly: " + quiet);
+        check(music.endsWith("응 해 줘 라고 하시면 할게요"), "over music, how to answer: " + music);
+        check(VoiceControl.speakingMs(quiet) > 2000 && VoiceControl.speakingMs("") == 1500, "the microphone waits while it speaks: " + VoiceControl.speakingMs(quiet));
+        check(VoiceControl.withoutOwnQuestion("엄마한테 곧 도착 보낼까요? 응 하시면 할게요. 응").equals("응"), "the answer glued after the question's voice");
+        check(VoiceControl.withoutOwnQuestion("응 해 줘").equals("응 해 줘"), "an answer alone stays as it is");
         // "마이튜브 켜 줘" → "'마이튜브' 앱은 이 휴대폰에서 못 찾았어요": this app's own screen.
         check("mytube".equals(AppNavigation.ownScreenNamed("마이튜브")) && "mytube".equals(AppNavigation.ownScreenNamed("마이 튜브 앱")), "마이튜브 is this app's");
         for (String not : new String[]{"갤러리", "설정", "유튜브", "브라우저", "작업", ""}) check(AppNavigation.ownScreenNamed(not).isEmpty(), "not this app's by that word alone: " + not);

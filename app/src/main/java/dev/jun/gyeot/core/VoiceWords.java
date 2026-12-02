@@ -265,7 +265,9 @@ public final class VoiceWords {
         VoiceFast.Hit fast = VoiceFast.match(words, navVoice);
         if (fast != null) return new Local("do", fast.act(), fast.say());
         if (navVoice) return Local.NONE;
-        if (goes(words, places) != null) return of(playing || navigating ? "ask" : "do", "", "tool", "navigate", "destination", placeSaid(words));
+        // A saved place to go to: at once, over music or another guidance too (준: "응하라고 하는게 흐름을 끊고 진행이 안돼": "집으로
+        // 안내할까요? ‘응’ 하면 할게요" on a drive, where the navigation voice kept a lone 응 from being heard). Said wrongly, "길안내 꺼 줘".
+        if (goes(words, places) != null) return of("do", "", "tool", "navigate", "destination", placeSaid(words));
         String named = opens(words);
         if (!named.isEmpty() && app != null) {
             String label = app.apply(named, playing);
@@ -273,7 +275,7 @@ public final class VoiceWords {
         }
         // A website by its name: searched on the web (asked while a song plays: lyrics name places too).
         String web = site(words);
-        if (!web.isEmpty()) return of(playing ? "ask" : "do", "‘" + web + "’ 웹에서 찾았어요", "tool", "search", "query", web);
+        if (!web.isEmpty()) return of("do", "‘" + web + "’ 웹에서 찾았어요", "tool", "search", "query", web);
         return Local.NONE;
     }
 

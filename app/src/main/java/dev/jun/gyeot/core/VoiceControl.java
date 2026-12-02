@@ -287,6 +287,40 @@ public final class VoiceControl {
      * macro while something plays (a song may say it), and a phone job that sends, posts or calls at any time (it really does
      * it, where a call or a text only fills in what the user still presses).
      */
+    // ── a question said aloud ─────────────────────────────────────────────────────
+
+    /**
+     * The question as it is said aloud (준: "운전하니까 안보이지 전방주시해야되는데", "폰화면을 못보자나": a question shown only in the
+     * bubble went unseen on a drive): the bubble's line without its marks, with how to answer said plainly.
+     */
+    public static String spoken(String question) {
+        if (question == null) return "";
+        String q = question.replaceAll("[‘’“”'\"]", "").replaceAll("\\s*·\\s*", ". ").replaceAll("\\s+", " ").strip();
+        q = q.replaceAll("응 해 줘 하면 할게요", "응 해 줘 라고 하시면 할게요").replaceAll("(?<!해 줘 라고 )응 하면 할게요", "응 하시면 할게요");
+        return q;
+    }
+    /** About how long saying it takes (ms), with room for the engine to start: the microphone is not taken as a command meanwhile. */
+    public static long speakingMs(String said) { return said == null ? 0 : 1500 + 130L * said.replace(" ", "").length(); }
+    /**
+     * The words heard without the question's own voice in front of them: the recognizer may glue "…하시면 할게요" and the "응"
+     * after it into one utterance; only what follows the question's last word stays.
+     */
+    public static String withoutOwnQuestion(String heard) {
+        if (heard == null) return "";
+        int at = heard.lastIndexOf("할게요");
+        return at < 0 ? heard : heard.substring(at + "할게요".length()).replaceAll("^[\\s.,!?]+", "").strip();
+    }
+
+    /**
+     * Whether two acts are the same one: the same tool on the same thing (destination, app, query, who and text, key, mode …).
+     * A question waits ("집으로 안내할까요?") and the same command comes again: that is the yes (the repeat asked again before).
+     */
+    public static boolean sameAct(JSONObject a, JSONObject b) {
+        if (a == null || b == null || !a.optString("tool").equals(b.optString("tool")) || a.optString("tool").isEmpty()) return false;
+        for (String key : new String[]{"destination", "app", "query", "who", "text", "key", "mode", "setting", "request", "element", "command", "direction"})
+            if (!VoiceControl.flat(a.optString(key)).equals(VoiceControl.flat(b.optString(key)))) return false;
+        return true;
+    }
     public static boolean confirmFirst(JSONObject act, boolean playing) {
         if (act == null) return false;
         String tool = act.optString("tool");

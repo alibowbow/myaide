@@ -853,6 +853,8 @@ final class BuddyActs {
         // No player in the act, but one in the words heard ("유튜브 뮤직으로 한로로 입춘 틀어 줘" while the model left app out): that
         // one, never YouTube by default over a player the user named.
         if (pkg.isEmpty() && raw.isEmpty()) { dev.jun.gyeot.core.PlayRequest said = dev.jun.gyeot.core.PlayRequest.of(HEARD.get()); if (said != null && !said.app.isEmpty()) pkg = said.app; }
+        // None named at all: a player in front now plays it (YT Music just opened), else YouTube below.
+        if (pkg.isEmpty() && raw.isEmpty()) pkg = dev.jun.gyeot.core.NowPlaying.playerFor("", PhoneService.frontApp());
         if (pkg.isEmpty()) pkg = null;
         if (pkg == null && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
         if (pkg == null) pkg = dev.jun.gyeot.core.PlayRequest.YOUTUBE;

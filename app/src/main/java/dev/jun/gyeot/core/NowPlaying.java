@@ -78,6 +78,19 @@ public final class NowPlaying {
         {"com.ktmusic.geniemusic", "지니", "지니뮤직", "genie"},
         {"com.sec.android.app.music", "삼성뮤직", "samsungmusic"}};
     /** The player's package for the words that name it, "" for none: the name as said first (유튜브뮤직 is not 유튜브), then one inside the words (유튜브에서). */
+    /** Whether a package is one of the players known (NowPlaying.PLAYERS). */
+    public static boolean isPlayer(String pkg) {
+        for (String[] p : PLAYERS) if (p[0].equals(pkg)) return true;
+        return false;
+    }
+    /**
+     * The player a play request with no player named goes to: the one named in the words, else a player that is in front now
+     * (2026-12-03 기록: "유튜브 뮤직 앱으로" opened YT Music, then "…입춘 틀어 줘" played in the YouTube app), else "" (YouTube).
+     */
+    public static String playerFor(String named, String front) {
+        if (named != null && !named.isEmpty()) return named;
+        return front != null && isPlayer(front) ? front : "";
+    }
     /** The player's own first word for a package ("유튜브뮤직" for YouTube Music), the package itself when it is no player known. */
     public static String label(String pkg) {
         for (String[] p : PLAYERS) if (p[0].equals(pkg)) return p[1];

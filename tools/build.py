@@ -796,6 +796,11 @@ if __name__ == '__main__':
     fake_phone.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', fake_phone, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/FakePhoneRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (fake_phone, *jars))), 'dev.jun.gyeot.core.FakePhoneRegression'])
+    # 업데이트 확인이 GitHub 릴리스 목록의 늦음을 넘는다 (core/UpdateCheck.missingTags): newer test tags the list lacks, read by tag.
+    update_tags = BUILD / 'update-tags-checks'
+    update_tags.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', update_tags, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateTagsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_tags, jars[-1]))), 'dev.jun.gyeot.core.UpdateTagsRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)
