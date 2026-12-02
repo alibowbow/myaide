@@ -53,12 +53,16 @@ final class GroqWork {
         JSONArray choices = answer.optJSONArray("choices");
         JSONObject message = choices == null || choices.length() == 0 ? null : choices.optJSONObject(0).optJSONObject("message");
         String text = message == null ? "" : message.optString("content").strip();
+        // A short answer cut at its tokens (the model thought them all away): said as such, never read as nothing to do.
+        if (most > 0 && "length".equals(choices.optJSONObject(0).optString("finish_reason"))) throw new Cut();
         if (text.isEmpty()) throw new IllegalStateException("Groq가 빈 답을 보냈어요.");
         JSONObject usage = answer.optJSONObject("usage");
         GeminiQuotas.used(model, usage == null ? 0 : usage.optInt("total_tokens"));
         USED.set(dev.jun.gyeot.core.Usage.chat(usage)); SERVED.set(model);
         return text;
     }
+    /** A short answer Groq cut at its max_completion_tokens (finish_reason "length"). */
+    static final class Cut extends IllegalStateException { Cut() { super("판단이 잘렸어요 · 생각 깊이를 낮추면 빨라요"); } }
     /** The model this thread's last converse() was answered by (잡일 may go to another than GPT OSS 120B: core/SpareQuota). */
     static final ThreadLocal<String> SERVED = new ThreadLocal<>();
     /** A streamed answer: its words, and the tools it called ({"name", "arguments"} each, arguments as the model wrote them). */
@@ -227,9 +231,10 @@ final class GroqWork {
      */
     static void warm() {
         long now = android.os.SystemClock.uptimeMillis();
-        if (now - warmAt < 120_000 || !on()) return;
+        if (now - warmAt < 120_000) return;
         warmAt = now;
         Thread t = new Thread(() -> {
+            if (!on()) { warmAt = 0; return; }
             try (OpenAiAccount.Http.Exchange r = OpenAiAccount.Http.open("GET", GroqAccount.API + "models", Map.of("Authorization", "Bearer " + key(), "Accept", "application/json"), null, 8_000, null, true)) {
                 OpenAiAccount.Http.read(r.body, 1024 * 1024);
             } catch (Exception cold) { warmAt = 0; }

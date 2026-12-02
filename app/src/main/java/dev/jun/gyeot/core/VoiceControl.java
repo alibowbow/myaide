@@ -268,6 +268,9 @@ public final class VoiceControl {
     public static boolean confirmFirst(JSONObject act, boolean playing) {
         if (act == null) return false;
         String tool = act.optString("tool");
+        // Gemini 디시전's tap on the screen in front (core/VoiceDecision): "전송", "통화", "결제" on a chat or the dialer, or anything
+        // while a song plays (a lyric "…보내" picked it), waits for a yes as a call or a phone job does.
+        if ("tap".equals(tool)) return playing || REACHES.matcher(act.optString("label") + " " + act.optString("request")).find();
         if ("phone_job".equals(tool) && REACHES.matcher(act.optString("request") + " " + act.optString("app")).find()) return true;
         return playing && (CONTACT.contains(tool) || "phone_job".equals(tool) || "macro".equals(tool));
     }
@@ -279,6 +282,7 @@ public final class VoiceControl {
             case "message" -> (who.isEmpty() ? "" : who + "에게 ") + "문자 쓸까요?";
             case "email" -> "메일 쓸까요?";
             case "phone_job" -> (app.isEmpty() ? "" : app + "에서 ") + "‘" + cut(act.optString("request").strip(), 22) + "’ 할까요?";
+            case "tap" -> "‘" + cut(act.optString("label").strip(), 22) + "’ 누를까요?";
             case "macro" -> "매크로" + (act.optString("name").isBlank() ? "" : " ‘" + cut(act.optString("name").strip(), 14) + "’") + " 할까요?";
             default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";
         };

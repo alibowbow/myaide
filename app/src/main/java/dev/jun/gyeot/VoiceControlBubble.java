@@ -46,10 +46,20 @@ final class VoiceControlBubble implements AutoCloseable {
     private final Level level;
     private final TextView line, model;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable fade = this::quiet;
+    /** An answer's time is up: what the utterance now does shows again (or 듣는 중). */
+    private final Runnable expire = this::quiet;
+    /** A stage nothing followed for long goes back to 듣는 중 (a lost answer never leaves 생각 중 up). */
+    private final Runnable stale = () -> { stage = VoiceSteps.Stage.LISTENING; who = ""; quiet(); };
     /** An answer is showing (until its time is up, nothing heard replaces it). */
     private boolean answering;
+    /** The stage the utterance is in, and the AI's name with it, kept while an answer shows: shown when its time is up. */
     private VoiceSteps.Stage stage = VoiceSteps.Stage.LISTENING;
+    private String who = "";
+    /**
+     * The microphone is held by another app (its capture silenced): instead of 듣는 중, the bubble keeps 마이크 막힘 with the
+     * microphone crossed out until the sound is back (before, it went back to 듣는 중 with still bars while nothing was heard).
+     */
+    private boolean blocked;
     private final float density;
     private boolean attached;
 
@@ -129,31 +139,52 @@ final class VoiceControlBubble implements AutoCloseable {
     void level(double db) { level.set(db); }
     /**
      * A stage of the utterance (받아쓰는 중, 생각 중 with the AI's short name, 하는 중; 듣는 중 again): an icon and its word. A result
-     * showing stays until its time is up; the stage shows after it.
+     * showing stays until its time is up; then the stage the utterance reached meanwhile shows (not 듣는 중 over a model still
+     * thinking).
      */
     void stage(VoiceSteps.Stage next, String who) {
-        stage = next;
+        stage = next; this.who = who == null ? "" : who;
         if (answering) return;
-        main.removeCallbacks(fade);
+        draw();
+    }
+    /** The microphone held by another app (true) or back (false): 마이크 막힘 stays until then. */
+    void blocked(boolean on) {
+        if (blocked == on) return;
+        blocked = on;
+        if (!answering) draw();
+    }
+    boolean blocked() { return blocked; }
+    /** Draws the kept stage (마이크 막힘 instead of 듣는 중 while blocked). */
+    private void draw() {
+        main.removeCallbacks(stale);
+        VoiceSteps.Stage next = stage;
         boolean listening = next == VoiceSteps.Stage.LISTENING || next == VoiceSteps.Stage.HEARING;
+        if (listening && blocked) next = VoiceSteps.Stage.BLOCKED;
+        boolean off = next == VoiceSteps.Stage.BLOCKED;
         icon.setImageResource(switch (next) {
             case TRANSCRIBING -> R.drawable.ic_text;
             case THINKING -> R.drawable.ic_sparkle;
             case DOING -> R.drawable.ic_bolt;
+            case BLOCKED -> R.drawable.ic_mic_off;
             default -> R.drawable.ic_mic;
         });
-        icon.setImageTintList(ColorStateList.valueOf(next == VoiceSteps.Stage.LISTENING ? IDLE : HEARING));
-        level.setVisibility(listening ? View.VISIBLE : View.GONE);
+        icon.setImageTintList(ColorStateList.valueOf(off ? BLOCKED : next == VoiceSteps.Stage.LISTENING ? IDLE : HEARING));
+        level.setVisibility(listening && !off ? View.VISIBLE : View.GONE);
         level.lit(next == VoiceSteps.Stage.HEARING);
         String word = VoiceSteps.word(next, who);
-        line.setTextColor(listening ? QUIET : TEXT);
+        line.setTextColor(off ? TEXT : listening ? QUIET : TEXT);
         line.setText(word); line.setVisibility(word.isEmpty() ? View.GONE : View.VISIBLE);
-        boolean named = next == VoiceSteps.Stage.THINKING && who != null && !who.isBlank();
+        boolean named = next == VoiceSteps.Stage.THINKING && !who.isBlank();
         model.setText(named ? who : ""); model.setVisibility(named ? View.VISIBLE : View.GONE);
         pill.setContentDescription("음성조작 모드 · " + word);
         relayout();
-        // A stage that is not heard again goes back to 듣는 중 by itself (a lost answer never leaves 생각 중 up).
-        if (!listening) main.postDelayed(fade, 20_000);
+        if (!listening) main.postDelayed(stale, 20_000);
+    }
+    /** What the bubble shows now (its stage, BLOCKED while held, RESULT while an answer shows). */
+    VoiceSteps.Stage showing() {
+        if (answering) return VoiceSteps.Stage.RESULT;
+        boolean listening = stage == VoiceSteps.Stage.LISTENING || stage == VoiceSteps.Stage.HEARING;
+        return listening && blocked ? VoiceSteps.Stage.BLOCKED : stage;
     }
     /** An answer: a short line, the model's name small after it ("" none), then back to 듣는 중. */
     void say(String words, String who) { say(words, who, SHOWN_MS); }
@@ -161,8 +192,10 @@ final class VoiceControlBubble implements AutoCloseable {
     void say(String words, String who, long shownMs) { say(words, who, shownMs, false); }
     /** blocked: the line says why it cannot hear (the microphone icon in red). */
     void say(String words, String who, long shownMs, boolean blocked) {
-        main.removeCallbacks(fade);
-        answering = true; stage = blocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.RESULT;
+        main.removeCallbacks(expire); main.removeCallbacks(stale);
+        answering = true;
+        // The answer ends this utterance: after it, 듣는 중 (unless a new one began meanwhile: stage() keeps that).
+        stage = VoiceSteps.Stage.LISTENING; this.who = "";
         icon.setImageResource(blocked ? R.drawable.ic_mic_off : R.drawable.ic_check);
         icon.setImageTintList(ColorStateList.valueOf(blocked ? BLOCKED : HEARING));
         level.setVisibility(View.GONE);
@@ -170,19 +203,20 @@ final class VoiceControlBubble implements AutoCloseable {
         model.setText(who == null ? "" : who); model.setVisibility(who == null || who.isBlank() ? View.GONE : View.VISIBLE);
         pill.setContentDescription(words);
         relayout();
-        main.postDelayed(fade, Math.max(SHOWN_MS, shownMs));
+        main.postDelayed(expire, Math.max(SHOWN_MS, shownMs));
     }
     boolean answering() { return answering; }
-    /** Back to 듣는 중 (ignored speech leaves nothing more); an answer still within its time stays. */
+    /** Back to 듣는 중 (ignored speech leaves nothing more); an answer still within its time stays, 듣는 중 after it. */
     void rest() {
+        stage = VoiceSteps.Stage.LISTENING; who = "";
         if (answering) return;
-        quiet();
+        draw();
     }
-    /** 듣는 중 now (an answer's time is up). */
+    /** An answer's time is up: the stage the utterance is in (듣는 중 when none). */
     private void quiet() {
-        main.removeCallbacks(fade);
+        main.removeCallbacks(expire);
         answering = false;
-        stage(VoiceSteps.Stage.LISTENING, "");
+        draw();
     }
     private void relayout() {
         fit();

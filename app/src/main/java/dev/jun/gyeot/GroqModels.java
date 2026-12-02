@@ -123,9 +123,14 @@ final class GroqModels {
      * included) and only those are kept for it in the minute's count, where a chat keeps ANSWER (2,000): with the rules and the
      * moment that was about 5,700 of GPT OSS's 8,000 a minute, so a second command within the minute was refused on the phone.
      */
-    String askBrief(String model, String effort, String instructions, String input, int most, AtomicReference<Runnable> cancel) throws Exception {
+    String askBrief(String model, String effort, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
         String m = model == null || model.isBlank() ? DEFAULT : model;
-        return answer(m, effort, instructions, fit(m, instructions, input), most, cancel);
+        return answer(m, effort, instructions, fit(m, instructions, input), brief(m, effort), cancel);
+    }
+    /** The tokens a short answer may take with this model and thinking level (core/GroqLimits.brief). */
+    int brief(String model, String effort) {
+        String m = model == null || model.isBlank() ? DEFAULT : model;
+        return dev.jun.gyeot.core.GroqLimits.brief(m, profile(m).resolve(effort == null ? "" : effort));
     }
     /** What one short answer keeps of the minute: the rules, the input and most for the answer. */
     static int briefTokens(String instructions, String input, int most) { return tokens(instructions) + tokens(input) + most; }

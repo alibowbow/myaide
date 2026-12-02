@@ -4010,7 +4010,7 @@ public final class MainActivity extends Activity {
         }
         if (on) {
             add(ui.sectionHeader("앱이 Groq에 맡기는 일 · 오늘"), 0);
-            String voiceGroq = ""; try { ScopedModels v = ScopedModels.voiceControl(store); if (WorkBook.GROQ.equals(v.engine())) voiceGroq = v.model(WorkBook.GROQ); } catch (Exception unknown) {}
+            String voiceGroq = ""; try { ScopedModels v = ScopedModels.voiceControlIfSet(store); if (v != null && WorkBook.GROQ.equals(v.engine())) voiceGroq = v.model(WorkBook.GROQ); } catch (Exception unknown) {}
             // 음성조작 모드's Groq model too (GPT OSS 20B chosen there had no row: 준 "Groq gpt oss 20b 한도가 안 나와").
             String[] work = voiceGroq.isBlank() ? new String[]{GroqWork.CHORES, BuddyTalk.qwen(store), GroqWork.SEARCH, GroqWork.WHISPER} : new String[]{GroqWork.CHORES, BuddyTalk.qwen(store), GroqWork.SEARCH, GroqWork.WHISPER, voiceGroq};
             String[] what = {"잡일 · 요약·정리·제안·돌아보기 (항상 먼저)", "퍼레 두뇌 · 홈 화면 대화", "웹 검색 · 음성 비서의 검색", "받아쓰기 · 녹음·첨부 음성", "음성조작 모드 · 할 일 고르기"};

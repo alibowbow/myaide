@@ -126,6 +126,10 @@ final class ScopedModels {
      * free or subscription AI chosen (core/VoiceControl.defaultEngine: never a paid key nor Gemini by itself; none: the user picks),
      * at its lowest thinking level so an instruction is done at once. Independent after.
      */
+    /** 음성조작 모드's choice when it was made already, else null (a page that only reads it never makes nor writes it). */
+    static ScopedModels voiceControlIfSet(AppStore store) {
+        return store.settings.contains("voiceControlModels") ? new ScopedModels(store, "", "voiceControlModels") : null;
+    }
     static ScopedModels voiceControl(AppStore store) {
         String key = "voiceControlModels";
         synchronized (store) {

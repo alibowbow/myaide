@@ -73,11 +73,11 @@ final class EdgeButton implements AutoCloseable {
         params = new WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         view = new EdgeHandleView(context, HANDLE);
-        view.setContentDescription(Brand.NAME + " 부르기. 화면 쪽으로 밀면 음성조작 모드를 켜고 끄기, 길게 누르면 메뉴");
+        view.setContentDescription(Brand.NAME + " 부르기. 화면 쪽으로 밀면 음성조작 모드를 켜고 끄기, 길게 누르면 메뉴 (음성조작 모드가 켜져 있으면 모델 고르기)");
         view.setOnTouchListener((v, event) -> touch(event));
         // Touches are handled above; these serve TalkBack's double tap and double-tap-and-hold.
         view.setOnClickListener(v -> talk());
-        view.setOnLongClickListener(v -> { if (menu == null) showMenu(); else hideMenu(); return true; });
+        view.setOnLongClickListener(v -> { held(); return true; });
         // Gesture navigation would otherwise turn a drag on the handle into "back".
         view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(List.of(new Rect(0, 0, r - l, b - t))));
         // Once (준 asked for it): below Samsung's handle, even if this one was dragged before; a drag after this is kept.
@@ -225,7 +225,13 @@ final class EdgeButton implements AutoCloseable {
     }
     private void longPress() {
         pressed = true; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        // While 음성조작 모드 runs, a long press is its model (준: "음성조작 버튼에 모델변경 할 수 있는 ui가 없어"); a pull still ends it.
+        held();
+    }
+    /**
+     * A long press, by finger or TalkBack's double-tap-and-hold: while 음성조작 모드 runs, its model (준: "음성조작 버튼에 모델변경 할
+     * 수 있는 ui가 없어"; a pull still ends it); otherwise the handle's menu.
+     */
+    void held() {
         if (store.voiceControlActive) { hideMenu(); chooseModel(); return; }
         if (menu == null) showMenu(); else hideMenu();
     }

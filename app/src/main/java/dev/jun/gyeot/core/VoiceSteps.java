@@ -21,14 +21,18 @@ public final class VoiceSteps {
             case TRANSCRIBING -> "받아쓰는 중";
             case THINKING -> "생각 중";
             case DOING -> "하는 중";
+            case BLOCKED -> "마이크 막힘";
             default -> "";
         };
     }
 
     // ── when an utterance's words are whole ───────────────────────────────────────────
 
-    /** Silence after the last voiced frame that ends an utterance (before: 900 ms). */
-    public static final int HANG_MS = 700;
+    /**
+     * Silence after the last voiced frame that ends an utterance (before: 900 ms). 700 ms split a sentence said with a breath in
+     * it ("네이버 지도 열고 … 집으로 안내해 줘") into two commands; 800 keeps most of the speed.
+     */
+    public static final int HANG_MS = 800;
     /** After the gate closed, the words that came are taken as whole this long after the last of them (before: 700 ms). */
     public static final int DRAIN_MS = 250;
     /** After the gate closed with no words yet, the longest wait for them (before: 900 ms, then 700 ms after each late one). */
@@ -41,6 +45,13 @@ public final class VoiceSteps {
         if (turnDone) return 0;
         return words ? DRAIN_MS : WORDS_WAIT_MS;
     }
+    /**
+     * As the gate closes: wait for Gemini's turn complete (or a word after the close, then DRAIN_MS), at most WORDS_WAIT_MS,
+     * whatever words came while it was open. Those may be only the first part of a sentence with a breath in it (Gemini
+     * finalises a part on its own pause while the gate stays open): the rest comes after the close, and flushing DRAIN_MS after
+     * the close decided the first part alone ("네이버 지도 열고" opened the app, then "집으로 안내해 줘" came on its own).
+     */
+    public static long atClose() { return WORDS_WAIT_MS; }
 
     // ── the times of one utterance ────────────────────────────────────────────────────
 

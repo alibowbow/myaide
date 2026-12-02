@@ -53,4 +53,17 @@ public final class GroqLimits {
         for (int i = 0; i < text.length(); i++) if (text.charAt(i) >= 0x0300) wide++;
         return (int) Math.min(Integer.MAX_VALUE, wide + (text.length() - wide + 2) / 3);
     }
+
+    /**
+     * The answer's tokens at most for one short JSON answer (음성조작 모드), reasoning included (max_completion_tokens counts it):
+     * 600 when the model answers at once or thinks little (GPT OSS low, Qwen without thinking, the others), 1,500 at GPT OSS
+     * medium or Qwen thinking, 3,000 at high. A flat 600 cut GPT OSS medium and high off mid-thought: the answer came back
+     * empty and the command was lost. The same number is kept for the answer in the minute's count.
+     */
+    public static int brief(String model, String level) {
+        String sent = SpareQuota.groqEffort(model == null ? "" : model, level == null || level.isBlank() ? "default" : level);
+        String m = model == null ? "" : model.toLowerCase(java.util.Locale.ROOT);
+        if (sent == null) return m.contains("qwen") ? 1_500 : 600;
+        return switch (sent) { case "high" -> 3_000; case "medium", "default" -> 1_500; default -> 600; };
+    }
 }

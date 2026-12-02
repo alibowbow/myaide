@@ -71,4 +71,27 @@ public final class MicShare {
         return "● 음성조작 마이크 · " + what + " · " + (silencedFlag ? "안드로이드가 소리를 막음" : zeroFrames ? "소리가 0만 옴" : "소리 있음")
             + " · 다른 앱 녹음 " + (othersRecording ? "있음" : "없음") + " · 폰 조작 " + (connected ? "연결" : "꺼짐") + " · " + source;
     }
+
+    /**
+     * The phone's own recognizer runs in another app's process, so a capture of its that Android silenced shows only as empty
+     * listenings. Three in a row while a silenced capture was seen (AudioRecordingConfiguration.isClientSilenced during the
+     * listening) mean it cannot hear; empty listenings without that are a quiet car (before, any recording listed counted, and
+     * the recognizer's own was still listed as it closed: a quiet 20 s moved the mode to the paid Gemini key with a false line).
+     */
+    public static final class Recognizer {
+        private int empty;
+        /** An empty listening (silencedSeen: a silenced capture was seen while it listened): true when it cannot hear. */
+        public boolean empty(boolean silencedSeen) {
+            if (!silencedSeen) { empty = 0; return false; }
+            if (++empty < 3) return false;
+            empty = 0; return true;
+        }
+        /** It heard words: the count starts again. */
+        public void heard() { empty = 0; }
+    }
+    /**
+     * Where the phone recognizer's hearing moves when it cannot hear: Groq Whisper (free) when connected, else nowhere (the
+     * bubble says why): never the paid Gemini key by itself.
+     */
+    public static String fallback(boolean whisperUsable) { return whisperUsable ? "whisper" : ""; }
 }

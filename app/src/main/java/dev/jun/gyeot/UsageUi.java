@@ -496,7 +496,7 @@ final class UsageUi {
         String qwen = BuddyTalk.qwen(store); if (!fixed.contains(qwen)) fixed.add(qwen);
         fixed.add(GroqWork.SEARCH); fixed.add(GroqWork.WHISPER);
         List<String> chosen = new ArrayList<>();
-        try { ScopedModels v = ScopedModels.voiceControl(store); if (WorkBook.GROQ.equals(v.engine())) chosen.add(v.model(WorkBook.GROQ)); } catch (Exception unknown) {}
+        try { ScopedModels v = ScopedModels.voiceControlIfSet(store); if (v != null && WorkBook.GROQ.equals(v.engine())) chosen.add(v.model(WorkBook.GROQ)); } catch (Exception unknown) {}
         try { ScopedModels m = ScopedModels.main(store); if (WorkBook.GROQ.equals(m.engine())) chosen.add(m.model(WorkBook.GROQ)); } catch (Exception unknown) {}
         chosen.add(store.groqModels.model());
         org.json.JSONArray listed = all ? store.groqModels.models() : new org.json.JSONArray();

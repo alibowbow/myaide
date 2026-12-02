@@ -361,6 +361,7 @@ public class VoiceControlTests {
         VoiceControlService service = startMode(app, store, ears);
         store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).commit();
         ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GROQ); scope.model(WorkBook.GROQ, "openai/gpt-oss-20b");
+        scope.effort(WorkBook.GROQ, "openai/gpt-oss-20b", "low");
         // The key's identity (its value cannot be read here: no keystore in the test), as the phone works it out from the key.
         java.util.Map<String, String[]> identities = ReflectionHelpers.getField(store, "usageIdentities");
         identities.put(WorkBook.GROQ, new String[]{store.secrets.stamp(SecretStore.GROQ), "0123456789abcdef"});
@@ -385,7 +386,7 @@ public class VoiceControlTests {
             VoiceSteps_wait();
             assertEquals("one request to the mode's model", 1, sent.size());
             assertEquals("openai/gpt-oss-20b", sent.get(0).optString("model"));
-            assertEquals("a short answer asked for", VoiceControlService.BRIEF, sent.get(0).optInt("max_completion_tokens"));
+            assertEquals("a short answer asked for (thinking low)", VoiceControlService.BRIEF, sent.get(0).optInt("max_completion_tokens"));
             assertTrue("생각 중 was shown", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.THINKING));
             assertTrue("its times: " + VoiceControlService.lastTiming.line(), VoiceControlService.lastTiming.model() >= 0 && VoiceControlService.lastTiming.line().contains("생각"));
             // The model's own limits, as Groq said them, on the usage page's Groq card.
@@ -473,5 +474,142 @@ public class VoiceControlTests {
             VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; GroqWork.net = realNet; service.onDestroy();
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
         }
+    }
+
+    // ── review of f95e4ce ───────────────────────────────────────────────────────────
+
+    /** 16 kHz mono 16-bit, 100 ms of a tone at this amplitude. */
+    private static byte[] tone(int amplitude, int seed) {
+        byte[] out = new byte[3200];
+        for (int i = 0; i < 1600; i++) { int v = (int) (amplitude * Math.sin((seed * 1600 + i) * 2 * Math.PI * 220 / 16000.0)); out[2 * i] = (byte) v; out[2 * i + 1] = (byte) (v >> 8); }
+        return out;
+    }
+
+    /**
+     * Another app takes the microphone while 준 is speaking: the gate was open and never saw the quiet that closes it (f95e4ce
+     * passed no silenced frame on), so the words so far sat there and merged with the next speech. Now the utterance ends there.
+     */
+    @Test public void silencedMidUtteranceStillEndsIt() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        List<String> urls = java.util.Collections.synchronizedList(new ArrayList<>());
+        GroqWork.Net real = GroqWork.net;
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { urls.add(url); return new GroqWork.Reply(200, java.util.Map.of(),
+            url.contains("transcriptions") ? "{\"text\":\"다음 곡\"}" : "{\"choices\":[{\"message\":{\"content\":\"{\\\"act\\\":\\\"ignore\\\"}\"}}]}"); };
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            VoiceControlService.stages.clear();
+            FakeEar e = ears.get(0);
+            for (int i = 0; i < 10; i++) { e.sink.audio(tone(40, i)); now += 100; }
+            for (int i = 0; i < 12; i++) { e.sink.audio(tone(9000, i)); now += 100; }
+            idle();
+            assertTrue("the voice was heard: " + VoiceControlService.stages, VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.HEARING));
+            e.silenced = true;
+            for (int i = 0; i < 3; i++) { e.sink.audio(new byte[3200]); now += 100; }
+            for (int i = 0; i < 300 && urls.stream().noneMatch(u -> u.contains("transcriptions")); i++) { Thread.sleep(10); idle(); }
+            assertTrue("the words so far went to Whisper: " + urls, urls.stream().anyMatch(u -> u.contains("transcriptions")));
+        } finally { GroqWork.net = real; service.onDestroy(); }
+    }
+
+    /**
+     * The microphone cannot be started again (another app holds it): f95e4ce said so once and stayed deaf until the mode was
+     * toggled (no frames came to try again). Now it keeps 마이크 막힘, tries again later and says when it hears again.
+     */
+    @Test public void aMicrophoneThatCannotStartIsTriedAgain() {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        int[] refuse = {2};
+        VoiceControlService.ears = source -> {
+            if (refuse[0]-- > 0) return new VoiceControlService.Ear() {
+                @Override public void start(Microphone.Sink sink) throws Exception { throw new IllegalStateException("busy"); }
+                @Override public boolean silenced() { return true; }
+                @Override public void close() {}
+            };
+            FakeEar e = new FakeEar(source); ears.add(e); return e;
+        };
+        try {
+            FakeEar first = ears.get(0); first.silenced = true;
+            for (int i = 0; i < 14 && service.capturing(); i++) { first.sink.audio(new byte[3200]); now += 100; idle(); }
+            assertFalse("no capture could start", service.capturing());
+            assertTrue("it says it cannot hear and keeps saying it", service.micBlocked());
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(dev.jun.gyeot.core.MicShare.RETRY_MS + 200));
+            assertTrue("tried again on its own", service.capturing());
+            FakeEar back = ears.get(ears.size() - 1);
+            for (int i = 0; i < 4; i++) { back.sink.audio(tone(60, i)); now += 100; idle(); }
+            assertFalse("it hears again", service.micBlocked());
+            assertEquals("다시 들려요", store.status);
+        } finally { service.onDestroy(); }
+    }
+
+    /** The bubble after an answer shows what goes on now (not 듣는 중 over a model still thinking), and 마이크 막힘 stays. */
+    @Test public void bubbleKeepsWhatIsGoingOn() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        VoiceControlBubble b = new VoiceControlBubble(phone, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+        b.beside(true, 600, 70, 210); assertTrue(b.show());
+        b.say("다음 곡으로 넘겼어요", "");
+        b.stage(dev.jun.gyeot.core.VoiceSteps.Stage.THINKING, "GPT OSS 20B");
+        assertEquals("the answer stays its time", "다음 곡으로 넘겼어요", b.line().getText().toString());
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(VoiceControlBubble.SHOWN_MS + 100));
+        assertEquals("then what goes on now", "생각 중", b.line().getText().toString());
+        assertEquals("GPT OSS 20B", b.model().getText().toString());
+        b.rest(); assertEquals("듣는 중", b.line().getText().toString());
+        // Another app holds the microphone: 마이크 막힘 after the line's time, until the sound is back.
+        b.blocked(true);
+        b.say(dev.jun.gyeot.core.MicShare.line(true), "", VoiceControlBubble.SHOWN_MS * 3, true);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(VoiceControlBubble.SHOWN_MS * 3 + 100));
+        assertEquals("still says it cannot hear", "마이크 막힘", b.line().getText().toString());
+        b.rest(); assertEquals("마이크 막힘", b.line().getText().toString());
+        View pill = b.view(); pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); pill.layout(0, 0, pill.getMeasuredWidth(), pill.getMeasuredHeight());
+        Bitmap shot = Bitmap.createBitmap(pill.getMeasuredWidth() + 32, pill.getMeasuredHeight() + 32, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(shot); c.drawColor(0xffe9e6df); c.translate(16, 16); pill.draw(c);
+        try (FileOutputStream o = new FileOutputStream(out("mic_blocked_kept.png"))) { shot.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        b.blocked(false); assertEquals("듣는 중", b.line().getText().toString());
+        b.close();
+    }
+
+    /** TalkBack's double-tap-and-hold is a long press too: while the mode runs it opens the model menu (f95e4ce: the old menu). */
+    @Test public void talkBackLongPressOpensTheModelMenuToo() {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().putBoolean("edgeButton", true).putBoolean("edgeRight", true).commit();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        EdgeButton edge = new EdgeButton(phone, store); edge.refresh(); idle();
+        store.voiceControlActive = true;
+        try {
+            Intent next; while ((next = shadowOf(app).getNextStartedActivity()) != null) {}
+            assertTrue(edge.handle().performLongClick()); idle();
+            Intent opened = null; while ((next = shadowOf(app).getNextStartedActivity()) != null) if (next.getComponent() != null && next.getComponent().getClassName().equals(VoiceControlModelActivity.class.getName())) opened = next;
+            assertNotNull("the model menu", opened);
+            assertTrue("its description says so", String.valueOf(edge.handle().getContentDescription()).contains("모델"));
+        } finally { store.voiceControlActive = false; edge.close(); }
+    }
+
+    /**
+     * GPT OSS thinking high: the answer may take 3,000 tokens (a flat 600 was cut mid-thought, came back empty and the command
+     * was lost); a cut answer is said as such.
+     */
+    @Test public void anAnswerCutWhileThinkingIsSaid() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).commit();
+        VoiceControlService service = startMode(app, store, ears);
+        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-120b").put("openai/gpt-oss-20b").toString()).commit();
+        ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GROQ); scope.model(WorkBook.GROQ, "openai/gpt-oss-20b");
+        scope.effort(WorkBook.GROQ, "openai/gpt-oss-20b", "high");
+        List<org.json.JSONObject> sent = new ArrayList<>();
+        GroqWork.Net real = GroqWork.net;
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
+            sent.add(new org.json.JSONObject(new String(body, java.nio.charset.StandardCharsets.UTF_8)));
+            return new GroqWork.Reply(200, java.util.Map.of(), "{\"choices\":[{\"message\":{\"content\":\"\"},\"finish_reason\":\"length\"}]}");
+        };
+        try {
+            VoiceControlService.lastTiming = null;
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "카톡 열어 줘"));
+            VoiceSteps_wait();
+            assertEquals(1, sent.size());
+            assertEquals("room to think at high", 3_000, sent.get(0).optInt("max_completion_tokens"));
+            assertTrue("said, not dropped: " + store.status, store.status.contains("판단이 잘렸어요"));
+        } finally { GroqWork.net = real; service.onDestroy(); }
     }
 }

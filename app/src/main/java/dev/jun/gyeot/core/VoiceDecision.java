@@ -19,7 +19,9 @@ import static dev.jun.gyeot.core.Jsons.*;
  * what to play, whom to call or text, a many-step phone job, an alarm or a timer), offered only when this utterance's own words
  * give them, cut out by rules here: Decision never writes text. "ignore" is always there (navigation prompts, lyrics, radio,
  * talk to someone else). A choice below DecisionPhone.CONFIDENT is nothing done. The act then goes the way any model's does
- * (VoiceControl.decide, confirmFirst, BuddyActs and its gates): nothing new is allowed. Plain Java (tools/VoiceControlRegression).
+ * (VoiceControl.decide, confirmFirst, BuddyActs and its gates): nothing new is allowed; a tap on the screen goes through
+ * PhoneService's gate and waits for a spoken yes as a call does when its label sends, calls or pays, or while music plays
+ * (VoiceControl.confirmFirst "tap"). Plain Java (tools/VoiceControlRegression).
  */
 public final class VoiceDecision {
     private VoiceDecision() {}
@@ -123,7 +125,7 @@ public final class VoiceDecision {
             String label = (e.optString("text") + " " + e.optString("desc")).strip();
             if (!id.matches("e[0-9]{1,5}") || !flags.contains(",click,") || flags.contains(",disabled,") || flags.contains(",password,") || label.isEmpty()) continue;
             put(c, acts, "tap_" + id, "Tap “" + clip(label, 60) + "” on the screen in front (" + screen.optString("app_label", screen.optString("app", "")) + ")",
-                obj("act", "tap", "element", id, "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40)));
+                obj("act", "tap", "tool", "tap", "element", id, "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40)));
             taps++;
         }
         return new Options(c, acts);
