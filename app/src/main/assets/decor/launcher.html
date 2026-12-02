@@ -1227,21 +1227,35 @@ el("sat").addEventListener("click", e => fireSat(e.target.closest(".sat-b")));
   turn and the home screen does not scroll); a thin arrow goes from its middle toward the finger, and the satellite in that direction
   (by angle, once the finger is SAT_AIM px out; or the one the finger is on) grows, with a tick. Let go on one: it is fired as a tap
   on it would. Let go with none aimed (a plain tap, back near the middle, away from all of them): they stay open, and the old tap
-  → tap way goes on (a tap outside or on the shortcut folds them, a tap on one fires it). The click after the release is the
-  press's own and is let go (satSwallow). A cancelled touch folds them.
+  → tap way goes on (a tap outside folds them, a tap on one fires it). Open, a press on the shortcut again (it is under the veil
+  then) takes the finger the same way: let go on one fires it, let go with none folds them as the old second tap did. The arrow
+  turns to the satellite it aims at (the one that grows), and letting go fires that one, the one the finger last saw grow, not
+  a fresh guess from where it lifted. The click right after the release is the press's own and is let go (satSwallow, only for
+  SAT_SWALLOW ms: a drag sends none, and a later keyboard or screen reader click must still come through). A cancelled touch
+  folds them.
 */
-const SAT_DEAD = 12, SAT_AIM = 24, SAT_ON = 30, SAT_WIDE = 70;
-let satHeld = null, satSwallow = false, satPts = [];
-addEventListener("pointerdown", () => { satSwallow = false; }, true);
-addEventListener("click", e => { if (!satSwallow) return; satSwallow = false; e.stopPropagation(); e.preventDefault(); }, true);
+const SAT_DEAD = 12, SAT_AIM = 24, SAT_ON = 30, SAT_WIDE = 70, SAT_SWALLOW = 600;
+let satHeld = null, satSwallow = -1, satPts = [];
+addEventListener("pointerdown", () => { satSwallow = -1; }, true);
+addEventListener("click", e => { if (satSwallow < 0) return; const late = performance.now() - satSwallow > SAT_SWALLOW; satSwallow = -1; if (late) return;
+  e.stopPropagation(); e.preventDefault(); }, true);
+function satHold(e, b, again) {
+  try { b.setPointerCapture(e.pointerId); } catch (_) {}
+  satHeld = {id: e.pointerId, aim: -1, again};
+  const a = el("satAim"); a.style.left = satAt.x.toFixed(1) + "px"; a.style.top = satAt.y.toFixed(1) + "px"; a.classList.remove("on");
+  addEventListener("pointermove", satMove); addEventListener("pointerup", satEnd); addEventListener("pointercancel", satEnd);
+}
 el("shorts").addEventListener("pointerdown", e => {
   if (satHeld || !e.isPrimary || e.button > 0) return;
   const b = e.target.closest("[data-short]"), x = b && SHORTS.find(s => s.id === b.dataset.short); if (!x || !x.sat) return;
-  closeSat(true); openSat(b, x.id);
-  try { b.setPointerCapture(e.pointerId); } catch (_) {}
-  satHeld = {id: e.pointerId, aim: -1};
-  const a = el("satAim"); a.style.left = satAt.x.toFixed(1) + "px"; a.style.top = satAt.y.toFixed(1) + "px"; a.classList.remove("on");
-  addEventListener("pointermove", satMove); addEventListener("pointerup", satEnd); addEventListener("pointercancel", satEnd);
+  closeSat(true); openSat(b, x.id); satHold(e, b, false);
+});
+/** Open, the shortcut is under the veil: a press there is held again (let go with none aimed folds them). */
+el("satVeil").addEventListener("pointerdown", e => {
+  if (satHeld || !e.isPrimary || e.button > 0 || !satAt || !el("sat").classList.contains("shown")) return;
+  const s = el("shorts").querySelector('[data-short="' + satFor + '"]'), r = s && s.getBoundingClientRect();
+  if (!r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+  satHold(e, e.currentTarget, true);
 });
 /** Which satellite a finger at (fx, fy) aims at, or -1. */
 function satAimed(fx, fy) {
@@ -1263,8 +1277,9 @@ function satMove(e) {
   if (d < SAT_DEAD) a.classList.remove("on");
   else {
     // The arrow stops short of the satellite it aims at.
+    // Aimed, it turns to that satellite (the one that grows); none aimed, it follows the finger.
     const p = satPts[k], reach = p ? Math.hypot(p.x - satAt.x, p.y - satAt.y) - 26 : 160, len = Math.max(0, Math.min(d, reach) - 24);
-    a.style.transform = "rotate(" + Math.atan2(dy, dx).toFixed(4) + "rad)";
+    a.style.transform = "rotate(" + (p ? Math.atan2(p.y - satAt.y, p.x - satAt.x) : Math.atan2(dy, dx)).toFixed(4) + "rad)";
     a.querySelector(".s").style.transform = "scaleX(" + (len / 100).toFixed(3) + ")";
     a.querySelector(".h").style.transform = "translateX(" + len.toFixed(1) + "px)";
     a.classList.add("on");
@@ -1283,13 +1298,15 @@ function satDone() {
 }
 function satEnd(e) {
   const h = satHeld; if (!h || e.pointerId !== h.id) return;
+  const seen = h.aim;
   satDone();
   if (e.type === "pointercancel") { closeSat(true); return; }
-  satSwallow = true;
+  satSwallow = performance.now();
   if (!satOpen() || !satAt) return;
-  // Where the finger left (on the phone, where it last moved to).
-  const k = satAimed(e.clientX, e.clientY);
+  // The one the finger last saw grow; none (a flick with no move), where it lifted.
+  const k = seen >= 0 ? seen : satAimed(e.clientX, e.clientY);
   if (k >= 0) fireSat(el("sat").querySelectorAll(".sat-b")[k]);
+  else if (h.again) closeSat();
 }
 drawShorts();
 /*

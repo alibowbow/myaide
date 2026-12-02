@@ -690,6 +690,32 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.deepStrictEqual(await calls('agentEdit'), []);
     assert(!(await isOpen()), 'folded after it opens');
     assert.deepStrictEqual(await where(), before, 'the page neither turned nor scrolled under the drag');
+    // A drag sends no click to let go of: a later keyboard or screen reader click on the shortcut still opens it, and folds it.
+    await p.clock.runFor(1000);
+    await p.evaluate(() => document.querySelector('#shorts [data-short="agent"]').click()); await settle();
+    assert(await isOpen(), 'a keyboard click after a drag still opens it');
+    await p.evaluate(() => document.querySelector('#shorts [data-short="agent"]').click()); await settle();
+    assert(!(await isOpen()), 'and folds it');
+    // The arrow turns to the satellite it aims at, not along the finger: straight right aims one up and to the right.
+    await touch('touchStart', c.x, c.y); await p.clock.runFor(100);
+    await drag(c, { x: c.x + 60, y: c.y }, 6);
+    items = await sat();
+    const side = items.findIndex(x => x.aim), sar = await arrow();
+    assert(side >= 0, 'straight right aims one: ' + JSON.stringify(items));
+    const sideWant = Math.atan2(items[side].y - c.y, items[side].x - c.x);
+    assert(Math.abs(sideWant) > 0.3 && sar.on && Math.abs(sar.ang - sideWant) < 0.05, 'the arrow points at the one that grew: ' + JSON.stringify(sar) + ' want ' + sideWant.toFixed(3));
+    await touch('touchCancel'); await settle();
+    await p.evaluate(() => { window._calls.length = 0; });
+    // Let go fires the one that grew, even when the finger lifts somewhere else (no last move to there).
+    await p.evaluate(() => { addEventListener('pointerdown', e => { window._pid = e.pointerId; }, true); });
+    await touch('touchStart', c.x, c.y); await p.clock.runFor(100);
+    items = await sat();
+    await drag(c, toward);
+    assert.deepStrictEqual((await sat()).map(x => x.aim), [false, true, false, false]);
+    await p.evaluate(e => document.body.dispatchEvent(new PointerEvent('pointerup', { pointerId: window._pid, isPrimary: true, pointerType: 'touch', clientX: e.x, clientY: e.y, bubbles: true })), items[3]);
+    await touch('touchEnd'); await settle();
+    assert.deepStrictEqual([await calls('agent'), await calls('agentEdit')], [[['a1b2']], []], 'the one that grew opens, not the one under the lift');
+    assert(!(await isOpen()));
     // A sideways drag (where the pages would turn) aims and keeps the page: to 편집 on the right, then let go there.
     await touch('touchStart', c.x, c.y); await p.clock.runFor(100);
     items = await sat();
@@ -715,8 +741,18 @@ async function open(browser, at, bridge, pages, scale, config) {
       assert(await isOpen(), 'still open after letting go at ' + JSON.stringify(off));
       assert.deepStrictEqual((await calls('agent')).length + (await calls('agentEdit')).length, 1, 'nothing more opened');
       await p.touchscreen.tap(c.x, c.y); await settle();
-      assert(!(await isOpen()), 'a tap on the shortcut folds it as before');
+      assert(!(await isOpen()), 'a tap on the shortcut (under the veil) folds it as before');
     }
+    // Open after a tap, a press on the shortcut (under the veil) is held again: dragged to a satellite and let go, it opens it.
+    await p.evaluate(() => { window._calls.length = 0; });
+    await p.touchscreen.tap(c.x, c.y); await settle();
+    assert(await isOpen());
+    await touch('touchStart', c.x, c.y); await drag(c, toward);
+    assert.deepStrictEqual((await sat()).map(x => x.aim), [false, true, false, false], 'held again over the veil, the drag aims');
+    await touch('touchEnd'); await settle();
+    assert.deepStrictEqual(await calls('agent'), [['a1b2']], 'and let go opens it');
+    assert(!(await isOpen()));
+    assert.deepStrictEqual(await where(), before, 'the page stayed');
     // A cancelled touch folds it cleanly.
     await touch('touchStart', c.x, c.y); await drag(c, toward, 4);
     await touch('touchCancel'); await settle();
