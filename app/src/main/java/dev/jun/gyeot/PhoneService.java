@@ -528,6 +528,13 @@ public final class PhoneService extends AccessibilityService {
         JSONObject parameters;
         try { gate.check(ticket); parameters = PhoneTools.arguments(args); }
         catch (RuntimeException invalid) { once.done(error(invalid.getMessage())); return; }
+        // A phone_batch step (PhoneBatch) on a screen the model has not seen, and whether it is the batch's last step. The flags
+        // never reach the operation key, the evidence or the executor: the same step outside a batch is the same operation.
+        final boolean batchUnseen = parameters.optBoolean(dev.jun.gyeot.core.PhoneBatch.UNSEEN), batchLast = parameters.optBoolean(dev.jun.gyeot.core.PhoneBatch.LAST);
+        parameters.remove(dev.jun.gyeot.core.PhoneBatch.UNSEEN); parameters.remove(dev.jun.gyeot.core.PhoneBatch.LAST);
+        // A text-only reading (a batch awaiting a label): no picture is taken for it.
+        if (parameters.optBoolean("text_only")) visualEvidence = false;
+        parameters.remove("text_only");
         // goal is the user's own words for this task: the gate below reads them only to see whether the task is just a read.
         Runnable live = () -> { if (finished.get()) throw new IllegalStateException("이 폰 요청은 이미 끝났어요."); gate.check(ticket); taskGuard.run(); };
         Result observedResult = !visualEvidence ? once : value -> {
@@ -666,6 +673,12 @@ public final class PhoneService extends AccessibilityService {
                 // only asked to read and this step came after the screen was read.
                 AutomationGate.Verdict verdict = AutomationGate.phoneVerdict(evidence, goal, service.contentRead);
                 if (!verdict.allowed()) { once.done(verdict.refusal()); return; }
+                // A batch step on a screen the model has not seen runs only when it is routine, or a switch as the batch's last
+                // step: a send, a post, a call or any other consequential step waits for the model to look (PhoneBatch).
+                if (batchUnseen && verdict.tier() == AutomationGate.Tier.CONSEQUENTIAL && !(batchLast && dev.jun.gyeot.core.PhoneBatch.toggle(evidence, verdict))) {
+                    once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false,
+                        "error_code", dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST, "automation_tier", "consequential", "error", dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST_MESSAGE)); return;
+                }
                 boolean mutation = effect && verdict.tier() == AutomationGate.Tier.CONSEQUENTIAL;
                 // A job going on after an update (ASK_SENDS): a send, post, call or submit may have happened before it. Not run
                 // here: its caller asks 준 once (OwnerAsk) and asks for this step again on 계속.

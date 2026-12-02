@@ -423,7 +423,9 @@ final class BuddyHands {
                         PhoneService.takeTiming(value);
                         JSONObject seen = "phone_screen".equals(name) ? value : value.optJSONObject("screen_after");
                         if ("phone_action".equals(name)) {
-                            if (value.optBoolean("ok")) { steps.incrementAndGet(); done.add(new JSONObject[]{copy(args), screen[0], value}); } else refused.incrementAndGet();
+                            // A batch step held back for the model to look first (PhoneBatch.LOOK_FIRST) is no refusal: the model does it next.
+                            if (value.optBoolean("ok")) { steps.incrementAndGet(); done.add(new JSONObject[]{copy(args), screen[0], value}); }
+                            else if (!dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) refused.incrementAndGet();
                             if (AutomationGate.refused(value)) lastRefusal[0] = value.optString("error");
                             if (AutomationGate.refused(value) && AutomationGate.FORBIDDEN.equals(value.optString("error_code"))) forbidden.incrementAndGet();
                             BuddyJobs.progress(job, steps.get(), "", stepWords(args, screen[0], value.optBoolean("ok")));

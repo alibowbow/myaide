@@ -773,6 +773,12 @@ if __name__ == '__main__':
     unblock.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', unblock, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UnblockRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (unblock, jars[-1]))), 'dev.jun.gyeot.core.UnblockRegression'])
+    # 폰 조작 묶음 실행과 화면 한 줄 보기 (core/PhoneBatch, PhoneScreenText): phone_batch over scripted screens (labels awaited,
+    # a step held for the model to look, ambiguous labels not guessed) and the screen the model reads, without a device.
+    phone_batch = BUILD / 'phone-batch-checks'
+    phone_batch.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_batch, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneBatchRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_batch, *jars))), 'dev.jun.gyeot.core.PhoneBatchRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)
