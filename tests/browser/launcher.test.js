@@ -646,6 +646,100 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.deepStrictEqual(agentPage.errors, []);
     await agentPage.ctx.close();
   });
+  // 준, 2026-12-02: "에이전트 바로가기를 터치만 해도 팝업이 뜨고 그 상태에서 드래그해서 화살표가 드래그 하는 방향으로 가고 해당 에이전트가
+  // 열리게 해줘", "기존의 터치 => 위성버튼 터치 방식도 그대로 쓰고". The finger as the phone sends it (touch through the browser, so the
+  // page's own paging and scroll would take a drag they are allowed to).
+  const dragPage = await open(browser, '2026-12-02T09:30:00+09:00', true, null, 2.625);
+  await check('위성 끌기: a press opens the satellite before release; dragging aims an arrow and the satellite that way; let go opens it once; let go with none aimed leaves it open for a tap; the page neither turns nor scrolls; a cancelled touch folds it; 녹화·녹음 the same', async () => {
+    const p = dragPage.page, cdp = await dragPage.ctx.newCDPSession(p), SHOTS = path.join(__dirname, '../../build/sat-drag');
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y, id: 1 }] });
+    const settle = async () => { await new Promise(r => setTimeout(r, 400)); await p.clock.runFor(400); };
+    const at = id => p.evaluate(id => { const r = document.querySelector('#shorts [data-short="' + id + '"] .ic').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, id);
+    const sat = () => p.evaluate(() => [...document.querySelectorAll('#sat .sat-b')].map(b => { const o = b.querySelector('.o').getBoundingClientRect();
+      return { act: b.dataset.act, id: b.dataset.id || '', label: b.querySelector('.l').textContent, aim: b.classList.contains('aim'), x: o.left + o.width / 2, y: o.top + o.height / 2, bold: getComputedStyle(b.querySelector('.l')).fontWeight }; }));
+    const isOpen = () => p.evaluate(() => el('sat').classList.contains('on'));
+    const arrow = () => p.evaluate(() => { const a = el('satAim'), m = /rotate\(([-\d.]+)rad\)/.exec(a.style.transform || ''); return { on: a.classList.contains('on') && getComputedStyle(a).opacity === '1', ang: m ? +m[1] : null }; });
+    const calls = name => p.evaluate(n => window._calls.filter(c => c[0] === n).map(c => JSON.parse(c[1])), name);
+    const where = () => p.evaluate(() => ({ left: el('pages').scrollLeft, page: pageAt, top: el('home').scrollTop, inner: el('home').querySelector('.inner').scrollTop }));
+    // Step by step, as a finger moves.
+    const drag = async (from, to, n = 8) => { for (let i = 1; i <= n; i++) { await touch('touchMove', from.x + (to.x - from.x) * i / n, from.y + (to.y - from.y) * i / n); } await new Promise(r => setTimeout(r, 30)); };
+    await p.evaluate(() => launcher.agents([{ id: 'stocknews', name: '증시 뉴스' }, { id: 'a1b2', name: '코인 시세' }, { id: 'a3c4', name: '환율' }]));
+    const c = await at('agent'), before = await where();
+    // Press: open at once, before the finger lifts.
+    await touch('touchStart', c.x, c.y); await new Promise(r => setTimeout(r, 30));
+    assert(await isOpen(), 'a press opens the satellite before release');
+    await p.clock.runFor(100); // (the spring out starts on the next frames: the test's clock runs them)
+    let items = await sat();
+    assert.deepStrictEqual(items.map(x => x.label), ['증시 뉴스', '코인 시세', '환율', '편집']);
+    assert(items.every(x => !x.aim) && !(await arrow()).on, 'nothing aimed, no arrow, while the finger stays put');
+    // Drag toward the 2nd preset: it grows, its name bolder, the arrow points at it; the others stay as they were.
+    const t = items[1], toward = { x: c.x + (t.x - c.x) * 0.6, y: c.y + (t.y - c.y) * 0.6 };
+    await p.evaluate(() => { window._calls.length = 0; });
+    await drag(c, toward);
+    items = await sat();
+    assert.deepStrictEqual(items.map(x => x.aim), [false, true, false, false], 'the 2nd preset aimed: ' + JSON.stringify(items));
+    assert(+items[1].bold > +items[0].bold, 'its name bolder: ' + items.map(x => x.bold));
+    const ar = await arrow(), want = Math.atan2(t.y - c.y, t.x - c.x);
+    assert(ar.on && Math.abs(ar.ang - want) < 0.12, 'the arrow points at it: ' + JSON.stringify(ar) + ' want ' + want.toFixed(3));
+    await p.screenshot({ path: SHOTS + '/aim.png' });
+    assert.deepStrictEqual(await calls('agent'), [], 'nothing opened while held');
+    // Let go: that preset's sheet, once; folded.
+    await touch('touchEnd'); await settle();
+    assert.deepStrictEqual(await calls('agent'), [['a1b2']], 'let go opens the aimed preset once');
+    assert.deepStrictEqual(await calls('agentEdit'), []);
+    assert(!(await isOpen()), 'folded after it opens');
+    assert.deepStrictEqual(await where(), before, 'the page neither turned nor scrolled under the drag');
+    // A sideways drag (where the pages would turn) aims and keeps the page: to 편집 on the right, then let go there.
+    await touch('touchStart', c.x, c.y); await p.clock.runFor(100);
+    items = await sat();
+    const e = items[3];
+    await drag(c, { x: c.x + (e.x - c.x) * 1.0, y: c.y + (e.y - c.y) * 1.0 }, 10);
+    assert.deepStrictEqual((await sat()).map(x => x.aim), [false, false, false, true], 'dragged onto 편집, it is aimed');
+    await touch('touchEnd'); await settle();
+    assert.deepStrictEqual(await calls('agentEdit'), [[]], '편집 opens the presets\' sheet once');
+    assert.deepStrictEqual(await where(), before, 'still the same page');
+    // A plain tap: open, and it stays open; then a tap on a satellite fires it (the old way).
+    await p.evaluate(() => { window._calls.length = 0; });
+    await touch('touchStart', c.x, c.y); await touch('touchEnd'); await settle();
+    assert(await isOpen(), 'a plain tap leaves it open (the click after the press does not fold it)');
+    items = await sat();
+    await p.touchscreen.tap(items[0].x, items[0].y); await settle();
+    assert.deepStrictEqual(await calls('agent'), [['stocknews']], 'then a tap on a satellite opens it');
+    assert(!(await isOpen()));
+    // Let go near the middle, or dragged away from all of them (down): nothing opens, it stays open; a tap on the shortcut folds it.
+    for (const off of [{ x: 7, y: -6 }, { x: 0, y: 90 }]) {
+      await touch('touchStart', c.x, c.y); await drag(c, { x: c.x + off.x, y: c.y + off.y }, 5);
+      assert((await sat()).every(x => !x.aim), 'nothing aimed at ' + JSON.stringify(off));
+      await touch('touchEnd'); await settle();
+      assert(await isOpen(), 'still open after letting go at ' + JSON.stringify(off));
+      assert.deepStrictEqual((await calls('agent')).length + (await calls('agentEdit')).length, 1, 'nothing more opened');
+      await p.touchscreen.tap(c.x, c.y); await settle();
+      assert(!(await isOpen()), 'a tap on the shortcut folds it as before');
+    }
+    // A cancelled touch folds it cleanly.
+    await touch('touchStart', c.x, c.y); await drag(c, toward, 4);
+    await touch('touchCancel'); await settle();
+    assert(!(await isOpen()), 'a cancelled touch folds it');
+    assert(!(await arrow()).on);
+    assert.deepStrictEqual((await calls('agent')).length, 1, 'nothing opened by the cancel');
+    // 녹화·녹음 the same: held, dragged to 녹음하기, let go.
+    const r = await at('rec');
+    await p.evaluate(() => { window._calls.length = 0; });
+    await touch('touchStart', r.x, r.y);
+    assert(await isOpen(), 'a press opens 녹화·녹음 too');
+    await p.clock.runFor(100);
+    items = await sat();
+    assert.deepStrictEqual(items.map(x => x.act), ['screen', 'audio']);
+    await drag(r, { x: r.x + (items[1].x - r.x) * 0.5, y: r.y + (items[1].y - r.y) * 0.5 });
+    assert.deepStrictEqual((await sat()).map(x => x.aim), [false, true]);
+    await touch('touchEnd'); await settle();
+    assert.deepStrictEqual(await calls('record'), [['audio']], '녹음하기, once');
+    assert(!(await isOpen()));
+    assert.deepStrictEqual(await where(), before, 'the page stayed');
+    assert.deepStrictEqual(dragPage.errors, []);
+    await dragPage.ctx.close();
+  });
   // 준, 2026-11-27: "배민에서 배달한걸 못알아채네" (the status bar said 조리완료, 퍼레 said "휴, 땀 났다").
   const food = await open(browser, '2026-11-27T17:55:00+09:00', true);
   await check('food on its way (배민 조리완료): the small pill says when it comes (a tap opens 배민); 퍼레 says it in passing, once as it sets off and once as it comes, each gone in a few seconds', async () => {

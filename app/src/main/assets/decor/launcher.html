@@ -152,6 +152,17 @@ body.launcher{position:fixed;inset:0}
 .sat-b.stop .o{background:#ff4d4f;color:#fff}
 .sat-b:disabled{opacity:.6}
 .sat-b:active .o{transform:scale(.92)}
+/* Held and dragged (준: "터치만 해도 팝업이 뜨고 그 상태에서 드래그해서 화살표가 드래그 하는 방향으로 가고 해당 에이전트가 열리게"): the
+   shortcut keeps the finger (no paging, no scroll), a thin arrow goes from it toward the finger, and the satellite it aims at grows a
+   little with its name bolder. Moved by transform only. */
+.shorts .app[aria-haspopup]{touch-action:none}
+.sat-aim{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;opacity:0;pointer-events:none;transition:opacity .12s ease}
+.sat-aim.on{opacity:1}
+.sat-aim .s{position:absolute;left:24px;top:-1.25px;width:100px;height:2.5px;border-radius:2px;background:rgba(255,255,255,.95);box-shadow:0 1px 3px rgba(0,0,0,.45);transform-origin:0 50%;transform:scaleX(0)}
+.sat-aim .h{position:absolute;left:14.5px;top:-6px;width:12px;height:12px}
+.sat-aim .h svg{display:block;width:12px;height:12px;overflow:visible;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.5))}
+.sat-b.aim .o{transform:scale(1.16);box-shadow:0 0 0 3px rgba(255,255,255,.5),0 6px 18px rgba(10,14,40,.4)}
+.sat-b.aim .l{font-weight:900}
 @media (prefers-reduced-motion:reduce){.shorts .app .dot.live{animation:none}}
 .app .label{font-size:11.5px;font-weight:650;letter-spacing:-.3px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:var(--halo)}
 .app .badge{right:-6px;top:-6px}
@@ -650,7 +661,7 @@ body.liquid .bubble{right:4px;bottom:auto;top:calc(100% - 4px);border-radius:18p
 </section>
 <div class="menu" id="menu"></div>
 <div class="ideas" id="ideas"></div>
-<div class="sat" id="sat" role="menu" aria-label="녹화·녹음"><div class="sat-veil" id="satVeil"></div></div>
+<div class="sat" id="sat" role="menu" aria-label="녹화·녹음"><div class="sat-veil" id="satVeil"></div><div class="sat-aim" id="satAim" aria-hidden="true"><i class="s"></i><i class="h"><svg viewBox="0 0 12 12"><path d="M3 1.5 9.5 6 3 10.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></i></div></div>
 <script>
 "use strict";
 /*
@@ -898,6 +909,8 @@ el("claudeOpen").addEventListener("click", () => B && B.open("claude"));
 (function swipes() {
   let x0 = null, y0 = 0, t0 = 0, left0 = 0, pullX = null, pullFrom = 0;
   pagesBox.addEventListener("touchstart", e => {
+    // A satellite shortcut held keeps the finger: its drag aims, it never turns the page (satHeld).
+    if (e.target.closest("#shorts [aria-haspopup]")) { x0 = null; pullX = null; return; }
     pullX = e.touches.length === 1 && CLAUDE ? e.touches[0].clientX : null; pullFrom = pagesBox.scrollLeft;
     if (e.touches.length !== 1 || e.target.closest(".chips,.page.custom,.buddy,.care")) { x0 = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); left0 = pagesBox.scrollLeft;
@@ -1107,6 +1120,7 @@ function drawShorts() {
 el("shorts").addEventListener("click", e => {
   const b = e.target.closest("[data-short]"); if (!b) return;
   const x = SHORTS.find(s => s.id === b.dataset.short); if (!x) return;
+  // (a finger already opened it on its press and its click is let go: satSwallow; this is the keyboard's or the screen reader's click)
   if (x.sat) { if (satOpen() && satFor === x.id) closeSat(); else { closeSat(true); openSat(b, x.id); } return; }
   if (!B) return;
   if (x.settings) B.settings(x.id); else B.open(x.id);
@@ -1171,6 +1185,8 @@ function drawSat() {
     + ' aria-label="' + esc(x.label) + (x.act === "run" ? ' 실행' : '') + '"'
     + ' style="left:' + ps[i].x.toFixed(1) + 'px;top:' + ps[i].y.toFixed(1) + 'px;--fx:' + (satAt.x - ps[i].x).toFixed(1) + 'px;--fy:' + (satAt.y - ps[i].y).toFixed(1) + 'px;transition-delay:' + (i * .035).toFixed(3) + 's">'
     + '<span class="o">' + x.icon + '</span><span class="l">' + esc(x.label) + '</span></button>').join(""));
+  satPts = ps.map((p, i) => ({x: p.x, y: p.y, ok: !!items[i].act}));
+  if (satHeld && satHeld.aim >= 0) { const b = box.querySelectorAll(".sat-b")[satHeld.aim]; if (b) b.classList.add("aim"); }
 }
 function openSat(b, of) {
   closeMenu(); closeFan(); closeIdeas();
@@ -1178,7 +1194,7 @@ function openSat(b, of) {
   satAt = {x: r.left + r.width / 2, y: r.top + r.height / 2}; satFor = of || "rec";
   const box = el("sat"), x = SHORTS.find(s => s.id === satFor);
   box.setAttribute("aria-label", x ? x.label : "");
-  box.classList.add("on"); drawSat(); drawShorts();
+  box.classList.add("on"); drawSat(); markShorts();
   requestAnimationFrame(() => requestAnimationFrame(() => { if (satOpen()) box.classList.add("shown"); }));
 }
 let satTimer = 0;
@@ -1188,16 +1204,93 @@ function closeSat(now) {
   const gone = () => { box.classList.remove("on"); box.querySelectorAll(".sat-b").forEach(b => b.remove()); satAt = null; satFor = ""; drawShorts(); };
   if (now) gone(); else satTimer = setTimeout(gone, 200);
 }
+/** The open shortcut marked as open in place (drawn again, the button under a held finger would be lost). */
+function markShorts() {
+  el("shorts").querySelectorAll("[data-short]").forEach(b => { const x = SHORTS.find(s => s.id === b.dataset.short); if (!x || !x.sat) return;
+    const open = satOpen() && satFor === x.id; b.classList.toggle("open", open); b.setAttribute("aria-expanded", String(open)); });
+}
 el("satVeil").addEventListener("click", () => closeSat());
-el("sat").addEventListener("click", e => {
-  const b = e.target.closest(".sat-b"); if (!b || b.disabled) return;
+/** A satellite as a tap on it: folded at once, before Android's consent, the microphone question or the presets' sheet comes up over it. */
+function fireSat(b) {
+  if (!b || b.disabled) return;
   const act = b.dataset.act, id = b.dataset.id || "", of = satFor;
-  // Folded at once, before Android's consent, the microphone question or the presets' sheet comes up over it.
   closeSat(true);
   if (!B || !act) return;
   if (of === "agent") { if (act === "edit") B.agentEdit(); else if (id) B.agent(id); }
   else B.record(act);
+}
+el("sat").addEventListener("click", e => fireSat(e.target.closest(".sat-b")));
+/*
+  Press, drag, let go (준, 2026-12-02: "에이전트 바로가기를 터치만 해도 팝업이 뜨고 그 상태에서 드래그해서 화살표가 드래그 하는 방향으로
+  가고 해당 에이전트가 열리게 해줘", "기존의 터치 => 위성버튼 터치 방식도 그대로 쓰고"): a press on a satellite shortcut (에이전트,
+  녹화·녹음) springs its satellites out at once. Held, the shortcut keeps the finger (touch-action none, pointer capture: the pages do not
+  turn and the home screen does not scroll); a thin arrow goes from its middle toward the finger, and the satellite in that direction
+  (by angle, once the finger is SAT_AIM px out; or the one the finger is on) grows, with a tick. Let go on one: it is fired as a tap
+  on it would. Let go with none aimed (a plain tap, back near the middle, away from all of them): they stay open, and the old tap
+  → tap way goes on (a tap outside or on the shortcut folds them, a tap on one fires it). The click after the release is the
+  press's own and is let go (satSwallow). A cancelled touch folds them.
+*/
+const SAT_DEAD = 12, SAT_AIM = 24, SAT_ON = 30, SAT_WIDE = 70;
+let satHeld = null, satSwallow = false, satPts = [];
+addEventListener("pointerdown", () => { satSwallow = false; }, true);
+addEventListener("click", e => { if (!satSwallow) return; satSwallow = false; e.stopPropagation(); e.preventDefault(); }, true);
+el("shorts").addEventListener("pointerdown", e => {
+  if (satHeld || !e.isPrimary || e.button > 0) return;
+  const b = e.target.closest("[data-short]"), x = b && SHORTS.find(s => s.id === b.dataset.short); if (!x || !x.sat) return;
+  closeSat(true); openSat(b, x.id);
+  try { b.setPointerCapture(e.pointerId); } catch (_) {}
+  satHeld = {id: e.pointerId, aim: -1};
+  const a = el("satAim"); a.style.left = satAt.x.toFixed(1) + "px"; a.style.top = satAt.y.toFixed(1) + "px"; a.classList.remove("on");
+  addEventListener("pointermove", satMove); addEventListener("pointerup", satEnd); addEventListener("pointercancel", satEnd);
 });
+/** Which satellite a finger at (fx, fy) aims at, or -1. */
+function satAimed(fx, fy) {
+  const dx = fx - satAt.x, dy = fy - satAt.y, d = Math.hypot(dx, dy);
+  if (d < SAT_DEAD) return -1;
+  const on = satPts.findIndex(p => p.ok && Math.hypot(fx - p.x, fy - p.y) <= SAT_ON); if (on >= 0) return on;
+  if (d < SAT_AIM) return -1;
+  const ang = Math.atan2(dy, dx), off = p => { const t = Math.abs(Math.atan2(p.y - satAt.y, p.x - satAt.x) - ang) % (2 * Math.PI); return (t > Math.PI ? 2 * Math.PI - t : t) * 180 / Math.PI; };
+  const near = satPts.map((p, i) => ({i, p, off: off(p)})).filter(c => c.p.ok && c.off <= SAT_WIDE);
+  if (!near.length) return -1;
+  const best = Math.min(...near.map(c => c.off));
+  // On two circles, of those in about the same direction the one nearer where the finger is.
+  return near.filter(c => c.off <= best + 8).sort((a, b) => Math.abs(Math.hypot(a.p.x - satAt.x, a.p.y - satAt.y) - d) - Math.abs(Math.hypot(b.p.x - satAt.x, b.p.y - satAt.y) - d))[0].i;
+}
+function satMove(e) {
+  const h = satHeld; if (!h || e.pointerId !== h.id) return;
+  if (!satOpen() || !satAt) { satDone(); return; }
+  const dx = e.clientX - satAt.x, dy = e.clientY - satAt.y, d = Math.hypot(dx, dy), k = satAimed(e.clientX, e.clientY), a = el("satAim");
+  if (d < SAT_DEAD) a.classList.remove("on");
+  else {
+    // The arrow stops short of the satellite it aims at.
+    const p = satPts[k], reach = p ? Math.hypot(p.x - satAt.x, p.y - satAt.y) - 26 : 160, len = Math.max(0, Math.min(d, reach) - 24);
+    a.style.transform = "rotate(" + Math.atan2(dy, dx).toFixed(4) + "rad)";
+    a.querySelector(".s").style.transform = "scaleX(" + (len / 100).toFixed(3) + ")";
+    a.querySelector(".h").style.transform = "translateX(" + len.toFixed(1) + "px)";
+    a.classList.add("on");
+  }
+  if (k !== h.aim) {
+    const bs = el("sat").querySelectorAll(".sat-b");
+    if (bs[h.aim]) bs[h.aim].classList.remove("aim");
+    h.aim = k;
+    if (bs[k]) { bs[k].classList.add("aim"); if (navigator.vibrate) try { navigator.vibrate(6); } catch (_) {} }
+  }
+}
+function satDone() {
+  satHeld = null; el("satAim").classList.remove("on");
+  el("sat").querySelectorAll(".sat-b.aim").forEach(b => b.classList.remove("aim"));
+  removeEventListener("pointermove", satMove); removeEventListener("pointerup", satEnd); removeEventListener("pointercancel", satEnd);
+}
+function satEnd(e) {
+  const h = satHeld; if (!h || e.pointerId !== h.id) return;
+  satDone();
+  if (e.type === "pointercancel") { closeSat(true); return; }
+  satSwallow = true;
+  if (!satOpen() || !satAt) return;
+  // Where the finger left (on the phone, where it last moved to).
+  const k = satAimed(e.clientX, e.clientY);
+  if (k >= 0) fireSat(el("sat").querySelectorAll(".sat-b")[k]);
+}
 drawShorts();
 /*
   알림을 행동으로 (준's plan, stage 1): what a notice promises as one tap, beside the food's pill: "택배 오늘 도착" opens the
