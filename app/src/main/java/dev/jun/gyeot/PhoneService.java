@@ -646,6 +646,15 @@ public final class PhoneService extends AccessibilityService {
                 AutomationGate.Verdict verdict = AutomationGate.phoneVerdict(evidence, goal, service.contentRead);
                 if (!verdict.allowed()) { once.done(verdict.refusal()); return; }
                 boolean mutation = effect && verdict.tier() == AutomationGate.Tier.CONSEQUENTIAL;
+                // A job going on after an update (ASK_SENDS): a send, post, call or submit may have happened before it. Not run
+                // here: its caller asks 준 once (OwnerAsk) and asks for this step again on 계속.
+                if (mutation && ASK_SENDS.contains(ticket) && dev.jun.gyeot.core.InFlight.asksFirst(verdict.kind().name())) {
+                    JSONObject target = evidence.optJSONObject("target");
+                    String label = target == null ? "" : target.optString("label").strip();
+                    once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", true, "error_code", OWNER_ASK,
+                        "step", (label.isEmpty() ? "" : "‘" + (label.length() > 30 ? label.substring(0, 29) + "…" : label) + "’ ") + dev.jun.gyeot.core.InFlight.stepWord(verdict.kind().name()),
+                        "error", "업데이트 전에 이미 했을 수 있는 단계라 준에게 먼저 물어요.")); return;
+                }
                 // A mutation chosen on the model's reading never submits an input changed since then (the step was judged on a fresher one).
                 if (mutation && modelRead != null && dev.jun.gyeot.core.PhoneDispatchGuard.inputsChanged(modelRead.json, decisionScreen.json)) {
                     once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "input_changed",
@@ -706,6 +715,13 @@ public final class PhoneService extends AccessibilityService {
      * so, and the voice tells the user what to do themselves instead of going on round it.
      */
     static final class UserOnly extends IllegalStateException { UserOnly(String message) { super(message); } }
+    /**
+     * The tickets of phone jobs going on after an update (BuddyHands.carryOn): their first send, post, call or submit is not
+     * run but answered with OWNER_ASK, and the job asks 준 once before asking for it again (it may have happened before the
+     * update). Taken off the ticket after 준 says 계속.
+     */
+    static final java.util.Set<Long> ASK_SENDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static final String OWNER_ASK = "owner_ask";
     private static JSONObject userOnly(String message) {
         return obj("ok", false, "error", message, "error_code", "user_only", "requires_user", true,
             "next", "이건 사용자가 직접 해야 해요. 이 동작을 되풀이하거나 돌아가지 말고, 무엇을 직접 해 달라는지 사용자에게 짧게 말하세요.");

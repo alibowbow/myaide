@@ -12,49 +12,59 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * What the app is doing now, as one list the jobs report to (준: "업데이트 중에 작업이 중단되지 않도록 해줘"). Installing a new
- * version ends the app's process, and everything in it with it. The updater reads this list to wait until it is empty
- * (UpdateHold), and a small copy of it is kept on disk (marks) so that the next process knows what the last one was cut in
- * the middle of: a job with durable state of its own goes on by itself after the update, once; any other is told, with
- * what was cut and where, never repeated by itself (afterCut). Pure: the app's RunningWork fills it, writes the marks off the
- * main thread and acts on the plan.
+ * What the app is doing now, as one list the jobs report to (준: "업데이트하면서도 작업은 돌아가게해줘", "멈추는것 말고",
+ * "다른 앱들은 업데이트한다고 작업이 멈추지 않아"). Installing a new version always ends the app's process, and everything in
+ * it with it: the update does not wait for work (other apps do not), and the gap is only the install. A small copy of this
+ * list is kept on disk (marks), written at every step, so that the new version knows what was cut and where: right after
+ * the update each job goes on by itself from where it was (afterCut, After), once; what Android lets no app start from the
+ * background (a microphone, a screen capture) gets one notice whose tap turns it back on. Pure: the app's RunningWork fills
+ * it, writes the marks off the main thread and acts on the plan (UpdateContinue).
  */
 public final class InFlight {
     private InFlight() {}
 
     /**
-     * A kind of work: its name as the user knows it, whether it can go on after a cut by itself (its own saved state carries
-     * it), whether it acts on the phone or a website (sends, posts, calls: never repeated without 준 asking again), whether
-     * '다시 하기' can start it again from what was asked, and where a tap on its notice opens: a screen ("lab", "board",
-     * "screen" …) or a settings page ("settings:control"), the one where the job is started again.
+     * How a kind of work goes on after an update. GOES_ON: its own saved state carries it, when it says it can (자율 연구, the
+     * home agent). CONTINUE: from where it was cut (a 작업창 room's checkpoint, a reply's text so far, a phone or browser job's
+     * request and steps). RESTART: started again once, from what was asked (it is safe to: same output, skipped parts).
+     * REARM: Android lets no app start a microphone or a screen capture from the background; a notice with '다시 켜기'.
+     * TELL: it lived only in a screen that is gone (an open sheet, a panel); told, its tap opens where it is done again.
+     */
+    public enum After { GOES_ON, CONTINUE, RESTART, REARM, TELL }
+
+    /**
+     * A kind of work: its name as the user knows it, how it goes on after an update (After), whether it acts on the phone or a
+     * website (sends, posts, calls: a continued run asks 준 once before such a step, it may have happened already), whether
+     * '다시 하기' can start it again from what was asked (after a crash, when nothing goes on by itself), and where a tap on its
+     * notice opens: a screen ("lab", "board", "screen" …) or a settings page ("settings:control").
      */
     public enum Kind {
-        WORK("작업창 작업", true, false, false, "work"),
-        LAB("연구실 연구", true, false, false, "lab"),
-        AGENT("에이전트 찾기", true, false, false, "home"),
-        TASK("조사·분석 작업", false, false, false, "records"),
-        ANSWER("메인 대화 답", false, false, false, "chat"),
-        PHONE("퍼레의 폰 조작", false, true, true, "home"),
-        WEB("퍼레의 브라우저 작업", false, true, true, "browser"),
-        VOICE_PHONE("음성 비서의 폰 조작", false, true, false, "main"),
-        BROWSER("브라우저 작업", false, true, false, "browser"),
-        VIDEO("영상 만들기", false, false, false, "gallery"),
-        MYTUBE("마이튜브 요약·그림", false, false, false, "mytube"),
-        MP3("MP3 만들기", false, false, false, "mytube"),
-        BOARD("판서 수업", false, false, false, "board"),
-        PROJECT("프로젝트 만들기", false, false, false, "project"),
-        LINUX("앱 안 리눅스 설치", false, false, false, "settings:antigravity"),
-        BACKUP("드라이브 백업·복원", false, false, false, "settings:backup"),
-        RECORDING("녹음", false, false, false, "records"),
-        SCREEN("화면 녹화", false, false, false, "screen"),
-        VOICE("음성 대화", false, false, false, "main"),
-        VOICE_CONTROL("음성조작 모드", false, false, false, "settings:control"),
-        BUDDY_VOICE("퍼레와 음성 대화", false, false, false, "home"),
-        SCHOOL("나의학교 선생님 세팅", false, false, false, "school");
+        WORK("작업창 작업", After.CONTINUE, false, false, "work"),
+        LAB("연구실 연구", After.GOES_ON, false, false, "lab"),
+        AGENT("에이전트 찾기", After.GOES_ON, false, false, "home"),
+        TASK("조사·분석 작업", After.RESTART, false, false, "records"),
+        ANSWER("메인 대화 답", After.CONTINUE, false, false, "chat"),
+        PHONE("퍼레의 폰 조작", After.CONTINUE, true, true, "home"),
+        WEB("퍼레의 브라우저 작업", After.CONTINUE, true, true, "browser"),
+        VOICE_PHONE("음성 비서의 폰 조작", After.CONTINUE, true, false, "main"),
+        BROWSER("브라우저 작업", After.CONTINUE, true, false, "browser"),
+        VIDEO("영상 만들기", After.RESTART, false, false, "gallery"),
+        MYTUBE("마이튜브 요약·그림", After.TELL, false, false, "mytube"),
+        MP3("MP3 만들기", After.RESTART, false, false, "mytube"),
+        BOARD("판서 수업", After.TELL, false, false, "board"),
+        PROJECT("프로젝트 만들기", After.RESTART, false, false, "project"),
+        LINUX("앱 안 리눅스 설치", After.RESTART, false, false, "settings:antigravity"),
+        BACKUP("드라이브 백업·복원", After.RESTART, false, false, "settings:backup"),
+        RECORDING("녹음", After.REARM, false, false, "records"),
+        SCREEN("화면 녹화", After.REARM, false, false, "screen"),
+        VOICE("음성 대화", After.REARM, false, false, "main"),
+        VOICE_CONTROL("음성조작 모드", After.REARM, false, false, "settings:control"),
+        BUDDY_VOICE("퍼레와 음성 대화", After.REARM, false, false, "home"),
+        SCHOOL("나의학교 선생님 세팅", After.TELL, false, false, "school");
 
-        public final String label, place; final boolean resumes; public final boolean acts, again;
-        Kind(String label, boolean resumes, boolean acts, boolean again, String place) {
-            this.label = label; this.resumes = resumes; this.acts = acts; this.again = again; this.place = place;
+        public final String label, place; public final After after; public final boolean acts, again;
+        Kind(String label, After after, boolean acts, boolean again, String place) {
+            this.label = label; this.after = after; this.acts = acts; this.again = again; this.place = place;
         }
         static Kind of(String name) { try { return valueOf(name); } catch (RuntimeException unknown) { return null; } }
     }
@@ -68,8 +78,13 @@ public final class InFlight {
         public Job {
             id = id == null ? "" : id; what = clip(what, 120); step = clip(step, 80); ref = ref == null ? "" : ref;
         }
-        /** It goes on by itself after a cut: its kind can, it said it can, and it never acts on the phone or a site. */
-        public boolean resumes() { return kind.resumes && resumable && !kind.acts; }
+        /**
+         * It goes on by itself after an update: a kind carried by its own state when it said it can (a one-shot 연구실 job
+         * cannot), every kind that continues from where it was or starts again; never one only 준 can turn back on.
+         */
+        public boolean resumes() { return kind.after == After.GOES_ON ? resumable : kind.after == After.CONTINUE || kind.after == After.RESTART; }
+        /** A continued run of it asks 준 once before a step that sends, posts, calls or submits: it may have happened already. */
+        public boolean asksBeforeSend() { return kind.acts; }
         /**
          * This run of it: most ids name a kind ("recording", "lab:p1:자율 연구") and come back with every run, so what is handled
          * after a cut is the run (the id and when it started), never the kind: the next update's cut of the same kind is told too.
@@ -164,35 +179,92 @@ public final class InFlight {
     /** What a cut job's own saved state says: it can go on, it ended after all (finished after the last write), or it is stuck. */
     public enum Fate { GOES_ON, ENDED, STUCK }
     /**
-     * What to do with the jobs the last process was cut in: updated when the version changed since (an install, not a crash);
-     * after an update, resume the ones that go on by themselves and whose own state says they can; tell the rest. A run
-     * handled already (a second broadcast, a second start: by its key, id and start) is neither: nothing runs twice. A
-     * resumable job whose state says it ended after the last write is left alone (there is nothing to say); one that cannot
-     * go on is told. After a crash (the same version) nothing goes on by itself but a 작업창 room (its own recovery is
-     * read-only and counts its resumes): a run resumed after an update that then crashed the app would otherwise start again
-     * at every start; it is told, with the way to go on by hand.
+     * What to do with the jobs the last process was cut in. updated: the version changed since (an install, not a crash).
+     * After an update every job goes on by itself as its kind does (After): resume holds those that go on (from where they
+     * were, or started again), rearm those only 준 can turn back on (one notice with '다시 켜기'), report those that lived in a
+     * screen that is gone, or whose own state says they cannot go on (STUCK). One whose state says it ended after the last
+     * write (ENDED) is left alone. A run handled already (a second broadcast, a second start: by its key, id and start) is in
+     * none: nothing runs twice. After a crash (the same version) nothing goes on by itself but a 작업창 room (its own recovery
+     * counts its resumes): a run continued after an update that then crashed the app would otherwise start again at every
+     * start; the rest is told, with the way to go on by hand.
      */
-    public record Plan(boolean updated, List<Job> resume, List<Job> report) {
-        public boolean empty() { return resume.isEmpty() && report.isEmpty(); }
+    public record Plan(boolean updated, List<Job> resume, List<Job> rearm, List<Job> report) {
+        public Plan(boolean updated, List<Job> resume, List<Job> report) { this(updated, resume, List.of(), report); }
+        public boolean empty() { return resume.isEmpty() && rearm.isEmpty() && report.isEmpty(); }
     }
     public static Plan afterCut(Marks marks, long versionNow, Set<String> handled, Function<Job, Fate> fate) {
         boolean updated = marks.version() != 0 && marks.version() != versionNow;
-        List<Job> resume = new ArrayList<>(), report = new ArrayList<>(); Set<String> seen = new LinkedHashSet<>();
+        List<Job> resume = new ArrayList<>(), rearm = new ArrayList<>(), report = new ArrayList<>(); Set<String> seen = new LinkedHashSet<>();
         for (Job j : marks.jobs()) {
             if (!seen.add(j.key()) || handled.contains(j.key())) continue;
-            if (!j.resumes()) { report.add(j); continue; }
-            Fate f = fate == null ? Fate.GOES_ON : fate.apply(j);
-            if (f == Fate.ENDED) continue;
-            if (f == Fate.GOES_ON && (updated || j.kind() == Kind.WORK)) resume.add(j); else report.add(j);
+            if (!updated) {
+                // A crash: only the room's own counted recovery; everything else is told.
+                if (j.kind() == Kind.WORK) {
+                    Fate f = fate == null ? Fate.GOES_ON : fate.apply(j);
+                    if (f == Fate.ENDED) continue;
+                    if (f == Fate.GOES_ON) { resume.add(j); continue; }
+                }
+                report.add(j); continue;
+            }
+            switch (j.kind().after) {
+                case REARM -> rearm.add(j);
+                case TELL -> report.add(j);
+                default -> {
+                    if (!j.resumes()) { report.add(j); continue; }
+                    Fate f = fate == null ? Fate.GOES_ON : fate.apply(j);
+                    if (f == Fate.ENDED) continue;
+                    if (f == Fate.GOES_ON) resume.add(j); else report.add(j);
+                }
+            }
         }
-        return new Plan(updated, resume, report);
+        return new Plan(updated, resume, rearm, report);
     }
     /** The runs just handled (their keys) with those before, newest last, at most keep of them. */
     public static List<String> handled(Collection<String> before, Plan plan, int keep) {
         List<String> out = new ArrayList<>(before);
-        for (Job j : plan.resume()) { out.remove(j.key()); out.add(j.key()); }
-        for (Job j : plan.report()) { out.remove(j.key()); out.add(j.key()); }
+        for (List<Job> part : List.of(plan.resume(), plan.rearm(), plan.report())) for (Job j : part) { out.remove(j.key()); out.add(j.key()); }
         return out.size() <= keep ? out : new ArrayList<>(out.subList(out.size() - keep, out.size()));
+    }
+
+    // ── what a continued run is told ──
+
+    /** The line a continued job says once, in its own place (its job line, its reply, its note, its room). */
+    public static final String GOES_ON_LINE = "업데이트 뒤 이어서 해요";
+    /**
+     * Put before a phone or browser job's request when it goes on after an update: where it was cut, its last steps (what the
+     * browser's journal or the phone job's line had), that the screen or page is read first and nothing done already is
+     * repeated, and that a step that may have happened (a send, a post, a submit) waits for 준's word.
+     */
+    public static String carry(Job j, String journal) {
+        StringBuilder b = new StringBuilder("[" + GOES_ON_LINE + "] 이 작업은 앱 업데이트로 중간에 끊겼다가 이어서 하는 거예요.");
+        if (!j.step().isBlank()) b.append(" 끊긴 곳: ‘").append(j.step()).append("’.");
+        if (journal != null && !journal.isBlank()) b.append("\n끊기기 전 기록:\n").append(journal.strip().length() > 2_000 ? journal.strip().substring(0, 2_000) + "…" : journal.strip());
+        b.append("\n먼저 지금 ").append(j.kind() == Kind.WEB || j.kind() == Kind.BROWSER ? "페이지를 다시 읽고" : "화면을 보고")
+            .append(" 어디까지 됐는지 확인한 뒤, 이미 된 단계는 되풀이하지 말고 남은 단계부터 하세요.")
+            .append(" 끊기기 직전 동작(보내기·올리기·제출·전화)은 이미 됐을 수 있으니 결과를 확인하기 전에는 다시 누르지 마세요.");
+        return b.toString();
+    }
+    /**
+     * The steps a phone job going on after an update asks 준 about once before doing (AutomationGate's kinds by name): a send,
+     * a post, a submit, a call or a confirm may have happened before the update. Opening, tapping through, typing and
+     * reading just go on.
+     */
+    public static boolean asksFirst(String gateKind) { return java.util.Set.of("SEND", "POST", "SUBMIT", "CALL", "CONFIRM").contains(gateKind); }
+    /** That step in a word, for the question. */
+    public static String stepWord(String gateKind) {
+        return switch (gateKind == null ? "" : gateKind) { case "SEND" -> "보내기"; case "POST" -> "올리기"; case "SUBMIT" -> "제출"; case "CALL" -> "전화 걸기"; case "CONFIRM" -> "확정"; default -> "누르기"; };
+    }
+    /**
+     * Sent with a reply that goes on after an update, into the same message: the text so far (shown already, kept before the
+     * rest), and the tool that was running when it was cut (it may have done what it does: not repeated, the answer says so).
+     */
+    public static String answerNote(String partial, String tool) {
+        String so = partial == null ? "" : partial.strip();
+        StringBuilder b = new StringBuilder("\n\n[앱 안내: 이 질문의 답을 쓰는 중에 앱이 업데이트돼 끊겼어요. 같은 답을 이어서 써 주세요.");
+        if (!so.isEmpty()) b.append(" 이미 쓴 부분은 아래와 같고 화면에 그대로 남아 있어요. 그 뒤부터 이어서 쓰고, 앞부분을 되풀이하지 마세요.\n<이미_쓴_부분>\n")
+            .append(so.length() > 12_000 ? so.substring(so.length() - 12_000) : so).append("\n</이미_쓴_부분>");
+        if (tool != null && !tool.isBlank()) b.append("\n끊길 때 ‘").append(clip(tool, 120)).append("’ 중이었어요. 무언가를 바꾸는 도구였다면 이미 됐을 수 있으니 다시 하지 말고, 결과를 읽기만 하는 도구로 확인한 뒤 그 뒤부터 이어 가며 그렇다고 한 줄 말해 주세요.");
+        return b.append("]").toString();
     }
 
     /**
@@ -207,8 +279,9 @@ public final class InFlight {
         if (request.isEmpty()) return null;
         JSONObject act = Jsons.obj("tool", kind == Kind.WEB ? "web_job" : "phone_job", "request", request);
         try {
-            if (kind == Kind.PHONE && !who.isEmpty() && !who.startsWith("‘")) act.put("app", who);
-            if (kind == Kind.WEB && !who.isEmpty()) act.put("url", who);
+            // BuddyJobs' own name for a job with no app or site ("폰 작업", "브라우저") is not one.
+            if (kind == Kind.PHONE && !who.isEmpty() && !who.startsWith("‘") && !"폰 작업".equals(who)) act.put("app", who);
+            if (kind == Kind.WEB && !who.isEmpty() && !"브라우저".equals(who)) act.put("url", who);
         } catch (Exception ignored) { /* a plain string always goes in */ }
         return act;
     }
@@ -216,10 +289,16 @@ public final class InFlight {
     // ── what the notice says ──
 
     private static String why(boolean updated) { return updated ? "업데이트로" : "앱이 닫혀서"; }
-    /** A notice's title: a resumed job says it goes on after the update; a cut one says what stopped and why. */
+    /** The one ongoing notice while jobs go on after an update: "업데이트 뒤 이어서 하는 중 · 작업창 작업, 메인 대화 답". */
+    public static String going(List<Job> jobs) {
+        Set<String> names = new LinkedHashSet<>(); for (Job j : jobs) names.add(j.kind().label);
+        return "업데이트 뒤 이어서 하는 중" + (names.isEmpty() ? "" : " · " + String.join(", ", names));
+    }
+    /** A notice's title: a job that went on says so; a cut one says what stopped and why; one to turn back on, that it went off. */
     public static String title(Job j, boolean resumed, boolean updated) {
-        if (resumed && j.kind() == Kind.WORK) return LabBook.ida(j.kind().label) + " " + why(updated) + " 멈췄어요 · 열면 이어서 해요";
-        if (resumed) return (updated ? "업데이트 뒤 " : "앱이 다시 열려 ") + "이어서 하고 있어요 · " + j.kind().label;
+        if (resumed && !updated && j.kind() == Kind.WORK) return LabBook.ida(j.kind().label) + " 앱이 닫혀서 멈췄어요 · 열면 이어서 해요";
+        if (resumed) return GOES_ON_LINE + " · " + j.kind().label;
+        if (updated && j.kind().after == After.REARM) return LabBook.ida(j.kind().label) + " 업데이트로 꺼졌어요";
         return LabBook.ida(j.kind().label) + " " + why(updated) + " 멈췄어요";
     }
     /** Its text: what it was, where it was cut, and what to do now. */
@@ -229,14 +308,20 @@ public final class InFlight {
         String head = what.isEmpty() ? at : at.isEmpty() ? what : what + " · " + at;
         String tail;
         if (resumed) tail = switch (j.kind()) {
-            case WORK -> "확인한 곳부터 이어서 하고, 이미 한 변경은 되풀이하지 않아요.";
+            case WORK -> updated ? "확인한 곳부터 이어서 하고, 이미 한 변경·코드·그림·팀 작업은 되풀이하지 않아요."
+                : "앱을 열면 확인한 곳부터 읽기 전용으로 이어서 해요. 변경·코드·그림·팀 작업은 되풀이하지 않아요.";
             case LAB -> "남은 한도 그대로 이어서 연구해요.";
             case AGENT -> "같은 찾기를 처음부터 다시 하고 있어요.";
             default -> "이어서 하고 있어요.";
         };
+        else if (updated && j.kind().after == After.REARM) tail = switch (j.kind()) {
+            case SCREEN -> "Android는 화면 녹화를 시작할 때마다 직접 허락을 받아야 해서 저절로 다시 켜지 못했어요. ‘다시 켜기’를 누르면 허락 창이 떠요.";
+            case RECORDING -> "Android는 앱이 뒤에서 마이크를 켜지 못하게 해서 저절로 다시 켜지 못했어요. ‘다시 켜기’를 누르면 바로 새로 녹음해요. 끊긴 녹음 파일은 열리지 않을 수 있어요.";
+            default -> "Android는 앱이 뒤에서 마이크를 켜지 못하게 해서 저절로 다시 켜지 못했어요. ‘다시 켜기’를 누르면 바로 켜요.";
+        };
         else tail = switch (j.kind()) {
             case ANSWER -> "눌러서 ‘이어서 답하기’로 이어 받을 수 있어요.";
-            case PHONE, WEB -> "저절로 다시 하지 않았어요. ‘다시 하기’를 누르면 처음부터 다시 해요.";
+            case PHONE, WEB -> updated ? "이어서 하지 못했어요. ‘다시 하기’를 누르면 처음부터 다시 해요." : "저절로 다시 하지 않았어요. ‘다시 하기’를 누르면 처음부터 다시 해요.";
             case VOICE_PHONE, BROWSER -> "보내기·누르기를 되풀이하지 않게 저절로 다시 하지 않았어요. 다시 시켜 주세요.";
             case RECORDING -> "끊긴 녹음 파일은 열리지 않을 수 있어요. 다시 녹음하려면 눌러 주세요.";
             case SCREEN -> "끊긴 녹화 파일은 열리지 않을 수 있어요.";
@@ -245,6 +330,9 @@ public final class InFlight {
             case AGENT -> "눌러서 다시 찾아 주세요.";
             case LAB -> j.resumable() ? "눌러서 ‘이어서 연구’를 누르면 남은 한도 그대로 이어서 해요." : "눌러서 연구실에서 다시 시작해 주세요.";
             case TASK -> "기록에서 다시 요청할 수 있어요.";
+            case MYTUBE -> "열어 둔 영상 대화 안에서만 돌던 일이라 이어 갈 곳이 없어요. 눌러서 같은 걸 다시 물어 주세요.";
+            case BOARD -> "판서 수업은 그 판 화면에서 준비한 내용으로 쓰는 일이라 이어 갈 곳이 없어요. 눌러서 그 판에서 다시 시작해 주세요.";
+            case SCHOOL -> "세팅은 열어 둔 창에만 채워지고 저장 전이라 이어 갈 곳이 없어요. 눌러서 ‘AI로 세팅’을 다시 눌러 주세요.";
             default -> "눌러서 다시 해 주세요.";
         };
         return head.isEmpty() ? tail : head + "\n" + tail;

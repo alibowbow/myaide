@@ -1,8 +1,6 @@
 package dev.jun.gyeot;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.Dialog;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Intent;
@@ -12,10 +10,11 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import dev.jun.gyeot.core.BuddyJobs;
 import dev.jun.gyeot.core.InFlight;
 import dev.jun.gyeot.core.LabBook;
 import dev.jun.gyeot.core.UpdateCheck;
-import dev.jun.gyeot.core.UpdateHold;
+import dev.jun.gyeot.core.WorkBook;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +22,10 @@ import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -38,25 +40,41 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 /**
- * 업데이트 중 작업 (준: "업데이트 중에 작업이 중단되지 않도록 해줘"): the app's own updater opened Android's installer while work
- * ran (the home shortcut did not even look), and the app installed over it; after an update the next process knew nothing of
- * what was cut. Here, with the update verified and ready: a job running holds the installer, the update page says
- * "‘연구실 연구’가 끝나면 업데이트할게요" with a small '지금 설치' (phone and Fold pictures in build/update-safe/); the job ends,
- * the installer opens; '지금 설치' asks once, naming what stops; two hours, it goes. After MY_PACKAGE_REPLACED with marks left
- * by the last process: 자율 연구 goes on once and says so, 퍼레's phone job and a reply are told ('다시 하기' on the phone job
- * only), and a second broadcast does nothing.
+ * 업데이트 뒤 이어서 (준: "업데이트하면서도 작업은 돌아가게해줘", "멈추는것 말고", "다른 앱들은 업데이트한다고 작업이 멈추지
+ * 않아", "작업도중이라고 업데이트를 기다렸다가 하는 그런 앱이 있어?"). The version before this held Android's installer while
+ * work ran ("…끝나면 업데이트할게요", '지금 설치', two hours) and after the update went on with 자율 연구 and the home agent only;
+ * a room waited for the app to be opened (read-only), everything else was told. Here, with the update verified and ready
+ * and work running, '설치 화면 열기' opens Android's installer at once (no line, no question; phone and Fold pictures in
+ * build/update-safe/). After MY_PACKAGE_REPLACED with the marks the last process left: a 작업창 room, a main-chat reply, a
+ * 조사·분석 task, 퍼레's phone job (marked to ask before a send) and a browser task go on by themselves, once, under one
+ * quiet "업데이트 뒤 이어서 하는 중" service; 음성조작 모드 gets one '다시 켜기' notice; a second broadcast does nothing; after a
+ * crash (the same version) none of them goes on by itself.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = GyeotApp.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class UpdateSafeTests {
+    /** 퍼레's engines played by the test: each call kept as "kind|request|app or url|heard". */
+    static final class Engines implements BuddyHands.Engines {
+        final List<String> calls = new CopyOnWriteArrayList<>(); final List<String> jobs = new CopyOnWriteArrayList<>();
+        @Override public void phone(android.content.Context c, BuddyJobs.Job job, String request, String app, String heard) { calls.add("phone|" + request + "|" + app + "|" + heard); jobs.add(job.id); }
+        @Override public void web(android.content.Context c, BuddyJobs.Job job, String request, String url, String heard) { calls.add("web|" + request + "|" + url + "|" + heard); jobs.add(job.id); }
+        @Override public void work(android.content.Context c, BuddyJobs.Job job, String request, String heard) { calls.add("work|" + request); }
+        @Override public JSONObject schedule(android.content.Context c, JSONObject input) { return input; }
+        @Override public void research(android.content.Context c, BuddyJobs.Job job, String title, String question) { calls.add("research|" + question); }
+    }
     private AppStore store;
     private File apk;
+    private BuddyHands.Engines was;
+    private Engines engines;
+    private final List<String> replies = new CopyOnWriteArrayList<>();
 
     @Before public void ready() throws Exception {
         GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
         store = app.store();
-        UpdateWait.forget(); RunningWork.EXTRA.clear();
+        RunningWork.EXTRA.clear(); BuddyJobs.clear();
+        was = BuddyHands.engines; engines = new Engines(); BuddyHands.engines = engines;
+        RunningWork.replies = (reply, tool) -> { replies.add(reply + "|" + tool); return true; };
         java.lang.reflect.Field f = LabRunner.class.getDeclaredField("instance"); f.setAccessible(true); f.set(null, null);
         // No check of GitHub from the page while it opens: the update is set here.
         store.settings.edit().putLong("updateCheckedAt", System.currentTimeMillis()).commit();
@@ -68,7 +86,10 @@ public class UpdateSafeTests {
         store.updater.ready = apk;
         shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
     }
-    @After public void forget() { UpdateWait.forget(); RunningWork.EXTRA.clear(); store.updater.available = null; store.updater.ready = null; }
+    @After public void forget() {
+        RunningWork.EXTRA.clear(); RunningWork.replies = null; BuddyHands.engines = was; BuddyJobs.clear(); BuddyHands.CONTINUED.clear();
+        store.updater.available = null; store.updater.ready = null;
+    }
 
     private static void idle() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400)); }
     private static boolean says(View v, String words) {
@@ -90,228 +111,216 @@ public class UpdateSafeTests {
         InFlight.Job job = new InFlight.Job("lab:p:" + what, InFlight.Kind.LAB, what, "문헌 조사 중", true, System.currentTimeMillis(), "p");
         RunningWork.EXTRA.put(job.id(), job); RunningWork.poke(); idle();
     }
-    private static Intent installer(Activity a) {
-        org.robolectric.shadows.ShadowActivity.IntentForResult started;
-        while ((started = shadowOf(a).getNextStartedActivityForResult()) != null) if (Intent.ACTION_INSTALL_PACKAGE.equals(started.intent.getAction())) return started.intent;
-        return null;
-    }
-    private static void shot(Activity a, String name) throws Exception { shot(a, null, name); }
-    /** The screen, and the question over it (dimmed, the dialog in the middle) when there is one. */
-    private static void shot(Activity a, Dialog over, String name) throws Exception {
-        View root = a.getWindow().getDecorView();
-        Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(b); root.draw(canvas);
-        if (over != null) {
-            View d = over.getWindow().getDecorView();
-            int w = over.getWindow().getAttributes().width;
-            d.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(root.getHeight(), View.MeasureSpec.AT_MOST));
-            d.layout(0, 0, d.getMeasuredWidth(), d.getMeasuredHeight());
-            canvas.drawColor(0x99000000);
-            canvas.save(); canvas.translate((root.getWidth() - d.getWidth()) / 2f, (root.getHeight() - d.getHeight()) / 2f); d.draw(canvas); canvas.restore();
-        }
-        File dir = new File(new File(System.getProperty("ui.output", "build/ui-verification")).getAbsoluteFile().getParentFile(), "update-safe"); dir.mkdirs();
-        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
-    }
-
-    private void heldThenGoes(String name) throws Exception {
-        Activity a = updatePage();
-        running("자율 연구");
-        UpdateWait.ready(store, apk); idle();
-        assertNull("a job runs: Android's installer is not opened", installer(a));
-        assertTrue(UpdateWait.holding());
-        View decor = a.getWindow().getDecorView();
-        assertTrue("the line where the update is offered", says(decor, "‘연구실 연구’가 끝나면 업데이트할게요"));
-        View now = find(decor, v -> v instanceof TextView t && t.getText().toString().equals("지금 설치"));
-        assertNotNull("a small '지금 설치'", now);
-        float density = a.getResources().getDisplayMetrics().density;
-        assertTrue("'지금 설치' is a chip, not a bar across the page: " + now.getWidth() / density + "dp", now.getWidth() < decor.getWidth() / 2);
-        assertFalse("no big 설치 화면 열기 while it waits", says(decor, "설치 화면 열기"));
-        shot(a, name);
-        // The job ends: the installer opens by itself.
-        RunningWork.EXTRA.clear(); RunningWork.poke(); idle();
-        Intent install = installer(a);
-        assertNotNull("the last job ended: Android's installer opens", install);
-        assertEquals(UpdateFiles.uri(apk), install.getData());
-        assertFalse(UpdateWait.holding());
-    }
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void phoneHoldsTheInstallerWhileWorkRuns() throws Exception { heldThenGoes("phone_held"); }
-    @Test @Config(qualifiers = "w841dp-h701dp-xhdpi") public void foldHoldsTheInstallerWhileWorkRuns() throws Exception { heldThenGoes("fold_held"); }
-
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void installNowAsksOnceNamingWhatStops() throws Exception {
-        Activity a = updatePage();
-        running("자율 연구");
-        UpdateWait.ready(store, apk); idle();
-        View now = find(a.getWindow().getDecorView(), v -> v instanceof TextView t && t.getText().toString().equals("지금 설치"));
-        while (!now.isClickable() && now.getParent() instanceof View p) now = p;
-        int before = ShadowDialog.getShownDialogs().size();
-        now.performClick(); idle();
-        assertEquals("one question", before + 1, ShadowDialog.getShownDialogs().size());
-        Dialog d = ShadowDialog.getLatestDialog();
-        assertTrue(d instanceof AlertDialog);
-        assertTrue("it names what stops", says(d.getWindow().getDecorView(), "연구실 연구가 멈춰요"));
-        float density = a.getResources().getDisplayMetrics().density;
-        assertEquals("the app's 320dp question", 320, Math.round(d.getWindow().getAttributes().width / density));
-        shot(a, d, "phone_ask");
-        ((AlertDialog) d).getButton(AlertDialog.BUTTON_POSITIVE).performClick(); idle();
-        assertNotNull("지금 설치: the installer at once, the job still running", installer(a));
-        assertEquals("asked once", before + 1, ShadowDialog.getShownDialogs().size());
-    }
-
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void afterTwoHoursItGoesAnyway() throws Exception {
-        Activity a = updatePage();
-        running("자율 연구");
-        UpdateWait.ready(store, apk); idle();
-        assertNull(installer(a));
-        UpdateWait.heldFor(UpdateHold.LIMIT_MS); RunningWork.poke(); idle();
-        assertNotNull("two hours: the installer opens (Android asks 준 to confirm)", installer(a));
-    }
-
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void theHomeShortcutWaitsToo() throws Exception {
-        running("자율 연구");
-        Intent shortcut = HtmlWallpaper.target(RuntimeEnvironment.getApplication(), "update");
-        Activity a = Robolectric.buildActivity(MainActivity.class, shortcut).setup().get(); idle();
-        assertNull("the shortcut no longer opens the installer over running work", installer(a));
-        assertTrue(UpdateWait.holding());
-    }
-
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void afterTheUpdateWhatWasCutGoesOnOnceOrIsTold() throws Exception {
-        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
-        LabBook book = LabRunner.get(app).book();
-        LabBook.Project p = book.create("반도체 수요", "내년 반도체 수요는?", "");
-        book.autopilot(p.id(), "running");
-        long started = System.currentTimeMillis() - 60_000;
-        List<InFlight.Job> cut = List.of(
-            new InFlight.Job("lab:" + p.id() + ":자율 연구", InFlight.Kind.LAB, "자율 연구", "문헌 조사 중", true, started, p.id()),
-            new InFlight.Job("buddy:j1", InFlight.Kind.PHONE, "카카오톡: 엄마한테 카톡 보내 줘", "3단계 · 받는 사람 고름", false, started, "{\"request\":\"엄마한테 카톡 보내 줘\",\"who\":\"카카오톡\"}"),
-            new InFlight.Job("answer:7", InFlight.Kind.ANSWER, "", "", false, started, "7"));
-        RunningWork.newProcess();
-        Files.writeString(new File(app.getFilesDir(), RunningWork.MARKS).toPath(), InFlight.marks(cut, 1, started), StandardCharsets.UTF_8);
-        Intent replaced = new Intent(Intent.ACTION_MY_PACKAGE_REPLACED);
-        new RunningWork.Updated().onReceive(app, replaced);
-        RunningWork.settle(); idle();
-        assertEquals("자율 연구 goes on once and says so", 1, resumedNotes(book, p.id()));
-        NotificationManager nm = app.getSystemService(NotificationManager.class);
-        List<Notification> shown = shadowOf(nm).getAllNotifications();
-        Notification lab = with(shown, "업데이트 뒤 이어서 하고 있어요"), phone = with(shown, "퍼레의 폰 조작이 업데이트로 멈췄어요"), reply = with(shown, "메인 대화 답이 업데이트로 멈췄어요");
-        assertNotNull("the resumed research says so: " + titles(shown), lab);
-        assertNotNull("퍼레's phone job is told, not repeated: " + titles(shown), phone);
-        assertTrue("where it was cut", phone.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("‘3단계 · 받는 사람 고름’에서 끊겼어요"));
-        assertEquals("'다시 하기' on 퍼레's job", "다시 하기", phone.actions[0].title.toString());
-        assertNotNull("the cut reply is told: " + titles(shown), reply);
-        assertTrue("its tap: 이어서 답하기", reply.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("이어서 답하기"));
-        assertTrue("no '다시 하기' on a reply", reply.actions == null || reply.actions.length == 0);
-        int count = shown.size();
-        // A second broadcast (and the next start) finds nothing to do.
-        new RunningWork.Updated().onReceive(app, replaced);
-        RunningWork.settle(); idle();
-        assertEquals("nothing told twice", count, shadowOf(nm).getAllNotifications().size());
-        assertEquals("nothing resumed twice", 1, resumedNotes(book, p.id()));
-    }
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aResearchThatHadFinishedIsLeftAlone() throws Exception {
-        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
-        LabBook book = LabRunner.get(app).book();
-        LabBook.Project p = book.create("끝난 연구", "질문", "");
-        book.autopilot(p.id(), "done");
-        RunningWork.newProcess();
-        Files.writeString(new File(app.getFilesDir(), RunningWork.MARKS).toPath(),
-            InFlight.marks(List.of(new InFlight.Job("lab:" + p.id() + ":자율 연구", InFlight.Kind.LAB, "자율 연구", "", true, 1, p.id())), 1, 1), StandardCharsets.UTF_8);
-        new RunningWork.Updated().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
-        RunningWork.settle(); idle();
-        assertEquals("it ended before the update: not started again", 0, resumedNotes(book, p.id()));
-        assertTrue("and nothing to tell", shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications().isEmpty());
-    }
-
-    // ── the review ──
-
     private static int installers(Activity a) {
         int n = 0; org.robolectric.shadows.ShadowActivity.IntentForResult started;
         while ((started = shadowOf(a).getNextStartedActivityForResult()) != null) if (Intent.ACTION_INSTALL_PACKAGE.equals(started.intent.getAction())) n++;
         return n;
     }
-    /** The last job ended a moment ago and no read of it has run yet when 준 taps the update shortcut: one installer, not two. */
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void theInstallerOpensOnceWhenTheHoldEndsAtTheTap() throws Exception {
-        Activity a = updatePage();
-        running("자율 연구");
-        UpdateWait.ready(store, apk); idle();
-        assertTrue(UpdateWait.holding());
-        RunningWork.EXTRA.clear(); // ended, not yet read (the next tick or change would)
-        UpdateWait.ready(store, apk); idle();
-        assertEquals("one installer", 1, installers(a));
-        assertFalse(UpdateWait.holding());
+    private static void shot(Activity a, String name) throws Exception {
+        View root = a.getWindow().getDecorView();
+        Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(b));
+        File dir = new File(new File(System.getProperty("ui.output", "build/ui-verification")).getAbsoluteFile().getParentFile(), "update-safe"); dir.mkdirs();
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
     }
-    /** '지금 설치' at the moment the last job ended: one installer. */
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void installNowWhenTheWorkJustEndedOpensOnce() throws Exception {
+
+    // ── the update never waits ──
+
+    private void installsAtOnce(String name) throws Exception {
         Activity a = updatePage();
         running("자율 연구");
-        UpdateWait.ready(store, apk); idle();
-        RunningWork.EXTRA.clear();
+        View decor = a.getWindow().getDecorView();
+        assertFalse("no '…끝나면 업데이트할게요' line", says(decor, "끝나면 업데이트"));
+        assertNull("no '지금 설치' chip", find(decor, v -> v instanceof TextView t && t.getText().toString().equals("지금 설치")));
+        View open = find(decor, v -> v instanceof TextView t && t.getText().toString().equals("설치 화면 열기"));
+        assertNotNull("the one action, as before the wait existed", open);
+        shot(a, name);
+        while (!open.isClickable() && open.getParent() instanceof View p) open = p;
         int dialogs = ShadowDialog.getShownDialogs().size();
-        UpdateWait.askNow(a, store); idle();
-        assertEquals("one installer", 1, installers(a));
-        assertEquals("nothing to ask: the work ended", dialogs, ShadowDialog.getShownDialogs().size());
+        open.performClick(); idle();
+        assertEquals("work runs, and Android's installer opens at once", 1, installers(a));
+        assertEquals("no question first", dialogs, ShadowDialog.getShownDialogs().size());
+        assertTrue("the work is still on the list (it goes on after the update)", RunningWork.NOW.has("lab:p:자율 연구"));
     }
-    /**
-     * The hold ends while the app is away: one notice says the work ended. 준 then starts other work and comes back: the
-     * update waits again instead of opening over it.
-     */
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void anUpdateLetGoWhileAwayWaitsForWorkStartedSince() throws Exception {
-        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
-        org.robolectric.android.controller.ActivityController<MainActivity> page = Robolectric.buildActivity(MainActivity.class,
-            new Intent(app, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "update")).setup();
-        idle();
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void phoneInstallsAtOnceWhileWorkRuns() throws Exception { installsAtOnce("phone_install"); }
+    @Test @Config(qualifiers = "w841dp-h701dp-xhdpi") public void foldInstallsAtOnceWhileWorkRuns() throws Exception { installsAtOnce("fold_install"); }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void theHomeShortcutInstallsAtOnceToo() {
         running("자율 연구");
-        UpdateWait.ready(store, apk); idle();
-        page.pause().stop(); idle();
-        RunningWork.EXTRA.clear(); RunningWork.poke(); idle();
-        assertFalse(UpdateWait.holding());
-        assertTrue(UpdateWait.letGo());
-        NotificationManager nm = app.getSystemService(NotificationManager.class);
-        Notification ready = with(shadowOf(nm).getAllNotifications(), "업데이트를 설치할 수 있어요");
-        assertNotNull("one notice while away", ready);
-        assertTrue(ready.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("하던 작업이 끝났어요"));
-        // 준 starts a recording, then comes back to the app.
-        InFlight.Job rec = new InFlight.Job("recording", InFlight.Kind.RECORDING, "", "", false, System.currentTimeMillis(), "");
-        RunningWork.EXTRA.put(rec.id(), rec); RunningWork.poke(); idle();
-        page.start().resume(); idle();
-        assertNull("not opened over the recording started since", installer(page.get()));
-        assertTrue("held again", UpdateWait.holding());
-        assertTrue(says(page.get().getWindow().getDecorView(), "‘녹음’이 끝나면 업데이트할게요"));
-        RunningWork.EXTRA.clear(); RunningWork.poke(); idle();
-        assertNotNull("the recording ended: now it opens", installer(page.get()));
+        Intent shortcut = HtmlWallpaper.target(RuntimeEnvironment.getApplication(), "update");
+        Activity a = Robolectric.buildActivity(MainActivity.class, shortcut).setup().get(); idle();
+        assertEquals("the shortcut opens the installer, work or no work", 1, installers(a));
     }
-    /** Nothing ran and the app went away during the download: as before, a notice line only, no notification, nothing to the front. */
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void neverHeldWhileAwayPostsNothing() throws Exception {
-        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
-        org.robolectric.android.controller.ActivityController<MainActivity> page = Robolectric.buildActivity(MainActivity.class,
-            new Intent(app, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "update")).setup();
-        idle();
-        page.pause().stop(); idle();
-        while (shadowOf(app).getNextStartedActivity() != null) { /* what the page itself opened */ }
-        UpdateWait.ready(store, apk); idle();
-        assertNull("no 'work ended' notification", with(shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications(), "업데이트를 설치할 수 있어요"));
-        assertNull("nothing pulled to the front", shadowOf(app).getNextStartedActivity());
-        assertFalse(UpdateWait.letGo());
-        assertTrue(store.updater.notice, store.updater.notice.contains("설치 화면 열기"));
+
+    // ── after the update, each job goes on by itself ──
+
+    private long cutRoom(GyeotApp app, String id) throws Exception {
+        long now = System.currentTimeMillis();
+        JSONObject checkpoint = new JSONObject().put("version", 1).put("run", "run-" + id).put("engine", "chatgpt").put("model", "m").put("startedAt", now - 60_000)
+            .put("savedAt", now - 5_000).put("partial", "세 파일 중 두 개를 고쳤어요").put("receipts", new JSONArray().put(new JSONObject().put("tool", "github_write").put("target", "a.txt").put("outcome", "ok"))).put("resumes", 0)
+            .put("connection", "c");
+        JSONObject room = new JSONObject().put("id", id).put("title", "저장소 정리").put("state", WorkBook.RUNNING).put("messages", new JSONArray()).put("checkpoint", checkpoint);
+        store.changeWorks(list -> { list.put(room); return null; });
+        store.allowWorkResume("run-" + id);
+        // The new process found it running: as AppStore's load does, it is marked cut (PAUSED) with its checkpoint.
+        store.changeWorks(list -> { WorkBook.recover(list, now); return null; });
+        return now;
     }
-    /** A crash (the same version): 자율 연구 is not started again by itself (a run that brought the app down would loop); it is told, paused. */
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aCrashToldTheResearchNotRestartedIt() throws Exception {
-        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
-        LabBook book = LabRunner.get(app).book();
-        LabBook.Project p = book.create("반도체 수요", "내년 반도체 수요는?", "");
-        book.autopilot(p.id(), "running");
-        long version = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).getLongVersionCode();
+    private static void marks(GyeotApp app, List<InFlight.Job> jobs, long version) throws Exception {
         RunningWork.newProcess();
-        Files.writeString(new File(app.getFilesDir(), RunningWork.MARKS).toPath(),
-            InFlight.marks(List.of(new InFlight.Job("lab:" + p.id() + ":자율 연구", InFlight.Kind.LAB, "자율 연구", "문헌 조사 중", true, 5, p.id())), version, 5), StandardCharsets.UTF_8);
+        Files.writeString(new File(app.getFilesDir(), RunningWork.MARKS).toPath(), InFlight.marks(jobs, version, System.currentTimeMillis()), StandardCharsets.UTF_8);
+    }
+    private static List<Intent> services(GyeotApp app) {
+        List<Intent> out = new ArrayList<>(); Intent i;
+        while ((i = shadowOf(app).getNextStartedService()) != null) out.add(i);
+        return out;
+    }
+    private static Intent action(List<Intent> all, String action) { for (Intent i : all) if (action.equals(i.getAction())) return i; return null; }
+    private static boolean going(List<Intent> all) { for (Intent i : all) if (i.getComponent() != null && i.getComponent().getClassName().equals(RunningWork.Going.class.getName())) return true; return false; }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void afterTheUpdateEveryJobGoesOnByItselfOnce() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        services(app);
+        cutRoom(app, "room1");
+        JSONObject task = store.tasks.enqueue("내년 반도체 수요 조사", "gemini");
+        store.tasks.restore(store.tasks.serialize()); // the new process marks it cut, as AppStore's load does
+        long reply = cutReply();
+        long started = System.currentTimeMillis() - 60_000;
+        List<InFlight.Job> cut = List.of(
+            new InFlight.Job("work:room1", InFlight.Kind.WORK, "", "코드 고치는 중", true, started, "room1"),
+            new InFlight.Job("answer:" + reply, InFlight.Kind.ANSWER, "", "웹 검색 중", false, started, String.valueOf(reply)),
+            new InFlight.Job("tasks", InFlight.Kind.TASK, "", "", false, started, task.optString("id")),
+            new InFlight.Job("buddy:j1", InFlight.Kind.PHONE, "카카오톡: 엄마한테 카톡 보내 줘", "3단계 · ‘엄마’ 누름", false, started,
+                "{\"request\":\"엄마한테 카톡 보내 줘\",\"who\":\"카카오톡\",\"at\":3}"),
+            new InFlight.Job("browser:e:3", InFlight.Kind.BROWSER, "유튜브 스튜디오에서 제목 바꿔 줘", "12단계 · studio.youtube.com", false, started,
+                new JSONObject().put("heard", "유튜브 스튜디오에서 제목 바꿔 줘").put("request", "유튜브 스튜디오에서 제목 바꿔 줘").put("url", "https://studio.youtube.com/video/x/edit")
+                    .put("journal", "브라우저 작업 진행 중 · 12단계\n  23:31 · 12 · studio.youtube.com · 「저장」 누름 → ✓").toString()),
+            new InFlight.Job("voice-control", InFlight.Kind.VOICE_CONTROL, "", "", false, started, ""));
+        marks(app, cut, 1);
+        // Answers are kept by the store; the fake chat seam stands for MainChatEngine.carryOnAfterUpdate.
+        Intent replaced = new Intent(Intent.ACTION_MY_PACKAGE_REPLACED);
+        new RunningWork.Updated().onReceive(app, replaced);
+        RunningWork.settle(); idle();
+        List<Intent> started1 = services(app);
+        // One quiet foreground service hosts it, its notice says what goes on.
+        assertTrue("the continuation's host (dataSync) is started", going(started1));
+        assertTrue(RunningWork.Going.line(), RunningWork.Going.line().startsWith("업데이트 뒤 이어서 하는 중"));
+        assertTrue(RunningWork.Going.line(), RunningWork.Going.line().contains("작업창 작업") && RunningWork.Going.line().contains("메인 대화 답"));
+        // The room goes on now, from its checkpoint (not when the app is opened, not read-only).
+        Intent rooms = action(started1, AssistantService.WORK_RECOVER);
+        assertNotNull("the room goes on by itself: " + started1, rooms);
+        assertEquals("room1", rooms.getStringExtra(AssistantService.UPDATED_ROOMS));
+        // The reply goes on in the same message, told the tool it was cut in.
+        assertEquals("the reply goes on, once, with the tool it was in", List.of(reply + "|웹 검색 중"), replies);
+        // The 조사·분석 task waits its turn again and the assistant runs it.
+        assertEquals("queued", store.tasks.get(task.optString("id")).optString("state"));
+        assertNotNull("the task is run", action(started1, AssistantService.TASKS_GO));
+        // 퍼레's phone job goes on from its steps, its first send asks 준.
+        String phone = null, web = null;
+        for (String call : engines.calls) { if (call.startsWith("phone|")) phone = call; if (call.startsWith("web|")) web = call; }
+        assertNotNull("the phone job goes on: " + engines.calls, phone);
+        assertTrue(phone, phone.contains(InFlight.GOES_ON_LINE) && phone.contains("‘3단계 · ‘엄마’ 누름’") && phone.contains("되풀이하지 말고"));
+        assertTrue("in its app, the user's words its authority: " + phone, phone.endsWith("|카카오톡|엄마한테 카톡 보내 줘"));
+        // The browser task goes on from the page it was on, with its journal; it reads the page first.
+        assertNotNull("the browser task goes on: " + engines.calls, web);
+        assertTrue(web, web.contains("|https://studio.youtube.com/video/x/edit|유튜브 스튜디오에서 제목 바꿔 줘") && web.contains("「저장」 누름") && web.contains("페이지를 다시 읽고"));
+        assertEquals("both are marked to ask before a send", 2, BuddyHands.CONTINUED.size());
+        assertTrue(BuddyHands.CONTINUED.containsAll(engines.jobs));
+        for (BuddyJobs.Job j : BuddyJobs.running()) assertEquals("each says it once on its line", InFlight.GOES_ON_LINE, j.last());
+        // 음성조작 모드: Android lets no app start the microphone from the background: one notice, '다시 켜기'.
+        NotificationManager nm = app.getSystemService(NotificationManager.class);
+        Notification voice = with(shadowOf(nm).getAllNotifications(), "음성조작 모드가 업데이트로 꺼졌어요");
+        assertNotNull("the voice mode is offered back: " + titles(shadowOf(nm).getAllNotifications()), voice);
+        assertTrue(voice.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("마이크"));
+        assertEquals("다시 켜기", voice.actions[0].title.toString());
+        Intent back = shadowOf(voice.actions[0].actionIntent).getSavedIntent();
+        assertEquals(QuickVoiceActivity.class.getName(), back.getComponent().getClassName());
+        assertEquals(QuickVoiceActivity.CONTROL, back.getStringExtra(QuickVoiceActivity.MODE));
+        assertNull("nothing that went on is told as cut", with(shadowOf(nm).getAllNotifications(), "멈췄어요"));
+        int notices = shadowOf(nm).getAllNotifications().size(), calls = engines.calls.size();
+        // A second broadcast (and the next start) finds nothing to do.
+        new RunningWork.Updated().onReceive(app, replaced);
+        RunningWork.settle(); idle();
+        assertTrue("nothing started twice", services(app).isEmpty());
+        assertEquals("nothing continued twice", calls, engines.calls.size());
+        assertEquals("the reply once", 1, replies.size());
+        assertEquals("nothing told twice", notices, shadowOf(nm).getAllNotifications().size());
+    }
+
+    /** A crash (the same version): nothing goes on by itself (a run that brought the app down would loop); it is told. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aCrashContinuesNothingByItself() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        services(app);
+        JSONObject task = store.tasks.enqueue("환율 분석", "gemini");
+        store.tasks.restore(store.tasks.serialize());
+        long version = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).getLongVersionCode();
+        marks(app, List.of(
+            new InFlight.Job("answer:9", InFlight.Kind.ANSWER, "", "", false, 5, "9"),
+            new InFlight.Job("tasks", InFlight.Kind.TASK, "", "", false, 5, task.optString("id")),
+            new InFlight.Job("buddy:j2", InFlight.Kind.PHONE, "카톡", "2단계", false, 5, "{\"request\":\"엄마한테 카톡 보내 줘\",\"who\":\"카카오톡\"}"),
+            new InFlight.Job("voice-control", InFlight.Kind.VOICE_CONTROL, "", "", false, 5, "")), version);
         new RunningWork.Updated().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
         RunningWork.settle(); idle();
-        assertEquals("not started again after a crash", 0, resumedNotes(book, p.id()));
-        assertEquals("it waits as paused: 이어서 연구 keeps its budget", "paused", book.autopilot(p.id()));
-        Notification told = with(shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications(), "연구실 연구가 앱이 닫혀서 멈췄어요");
-        assertNotNull("told", told);
-        assertTrue(told.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("이어서 연구"));
+        assertTrue("no engine asked again: " + engines.calls, engines.calls.isEmpty());
+        assertTrue("no reply asked again", replies.isEmpty());
+        assertEquals("the task stays cut", "interrupted", store.tasks.get(task.optString("id")).optString("state"));
+        List<Intent> started = services(app);
+        assertNull("no task run", action(started, AssistantService.TASKS_GO));
+        assertFalse("no continuation host", going(started));
+        List<Notification> shown = shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications();
+        Notification phone = with(shown, "퍼레의 폰 조작이 앱이 닫혀서 멈췄어요");
+        assertNotNull("told: " + titles(shown), phone);
+        assertEquals("'다시 하기' by hand", "다시 하기", phone.actions[0].title.toString());
+        assertNotNull(with(shown, "메인 대화 답이 앱이 닫혀서 멈췄어요"));
+        assertNull("no '다시 켜기' after a crash", with(shown, "업데이트로 꺼졌어요"));
     }
-    /** The next update cuts the same kind again (a new run): told and resumed again, once. */
+
+    /** A reply that cannot go on after all (no AI connected here): told, with the way to go on by hand. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aReplyThatCannotGoOnIsTold() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        RunningWork.replies = null; // the real chat
+        long reply = cutReply();
+        marks(app, List.of(new InFlight.Job("answer:" + reply, InFlight.Kind.ANSWER, "", "", false, 5, String.valueOf(reply))), 1);
+        new RunningWork.Updated().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+        RunningWork.settle(); idle();
+        Notification told = with(shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications(), "메인 대화 답이 업데이트로 멈췄어요");
+        assertNotNull("told", told);
+        assertTrue(told.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("이어서 답하기"));
+        assertEquals("the row is as it was", "interrupted", store.mainChat.message(reply).optString("state"));
+    }
+    private static JSONObject selection() throws Exception {
+        return new JSONObject().put("engine", WorkBook.GROQ).put("models", new JSONObject().put(WorkBook.GROQ, "m")).put("efforts", new JSONObject()).put("speeds", new JSONObject());
+    }
+    /** A reply cut while it was written: what had come in partial, marked interrupted as MainChatStore does when it opens. */
+    private long cutReply() throws Exception {
+        MainChatStore.Turn turn = store.mainChat.enqueue("서울 인구 알려 줘", null, selection(), "connection");
+        assertTrue(store.mainChat.start(turn));
+        assertTrue(store.mainChat.partial(turn, "서울의 인구는 약"));
+        java.lang.reflect.Field db = MainChatStore.class.getDeclaredField("db"); db.setAccessible(true);
+        ((android.database.sqlite.SQLiteDatabase) db.get(store.mainChat)).execSQL("UPDATE messages SET state='interrupted',text=? WHERE id=?", new Object[]{MainChatStore.INTERRUPTED, turn.reply()});
+        return turn.reply();
+    }
+
+    /** The main chat's own continuation: the same row waits its turn again, once, its text so far kept. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aCutReplyIsAskedAgainInTheSameMessage() throws Exception {
+        long reply = cutReply();
+        JSONObject cut = store.mainChat.message(reply);
+        MainChatStore.Turn turn = new MainChatStore.Turn(cut.optLong("reply_to"), reply, cut.optString("run"), 0, selection(), "connection");
+        JSONObject selection = selection();
+        MainChatStore.Turn again = store.mainChat.requeue(turn.reply(), selection, "connection");
+        assertNotNull("the cut reply waits its turn again", again);
+        assertEquals("the same message", turn.reply(), again.reply());
+        assertEquals("the same question", turn.user(), again.user());
+        assertNotEquals("a new run of it", turn.run(), again.run());
+        JSONObject row = store.mainChat.message(turn.reply());
+        assertEquals("queued", row.optString("state"));
+        assertEquals("what had come stays until the answer replaces it", "서울의 인구는 약", row.optString("partial"));
+        assertNull("once", store.mainChat.requeue(turn.reply(), selection, "connection"));
+        String note = InFlight.answerNote(row.optString("partial"), "웹 검색 중");
+        assertTrue(note, note.contains("서울의 인구는 약") && note.contains("‘웹 검색 중’"));
+    }
+
+    /** The next update cuts the same kind again (a new run): it goes on again, once; a recording is offered back again. */
     @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void theNextUpdatesCutOfTheSameKindIsHandledToo() throws Exception {
         GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
         LabBook book = LabRunner.get(app).book();
@@ -320,39 +329,50 @@ public class UpdateSafeTests {
         for (int round = 1; round <= 2; round++) {
             book.autopilot(p.id(), "running");
             long started = round * 1000L;
-            RunningWork.newProcess();
-            Files.writeString(new File(app.getFilesDir(), RunningWork.MARKS).toPath(), InFlight.marks(List.of(
+            marks(app, List.of(
                 new InFlight.Job("lab:" + p.id() + ":자율 연구", InFlight.Kind.LAB, "자율 연구", "", true, started, p.id()),
-                new InFlight.Job("recording", InFlight.Kind.RECORDING, "", "", false, started, "")), round, started), StandardCharsets.UTF_8);
+                new InFlight.Job("recording", InFlight.Kind.RECORDING, "", "", false, started, "")), round);
             nm.cancelAll();
             new RunningWork.Updated().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
             RunningWork.settle(); idle();
-            assertEquals("round " + round + ": resumed once more", round, resumedNotes(book, p.id()));
-            assertNotNull("round " + round + ": the recording is told", with(shadowOf(nm).getAllNotifications(), "녹음이 업데이트로 멈췄어요"));
+            assertEquals("round " + round + ": goes on once more", round, resumedNotes(book, p.id()));
+            Notification rec = with(shadowOf(nm).getAllNotifications(), "녹음이 업데이트로 꺼졌어요");
+            assertNotNull("round " + round + ": the recording is offered back", rec);
+            Intent back = shadowOf(rec.actions[0].actionIntent).getSavedIntent();
+            assertEquals("its '다시 켜기' starts a recording from 준's tap", "recording", back.getStringExtra(MainActivity.REARM));
             LabRunner runner = LabRunner.get(app); runner.stop(p.id());
             for (int i = 0; i < 200 && runner.busy(p.id()); i++) { Thread.sleep(50); idle(); }
             assertFalse("the resumed run ended before the next round", runner.busy(p.id()));
         }
     }
-    /** A tap on a cut notice opens where the job is started again. */
-    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aCutNoticeOpensWhereTheJobLives() {
+
+    /** A research that had finished after the last write is left alone. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void aResearchThatHadFinishedIsLeftAlone() throws Exception {
         GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
-        Intent control = RunningWork.open(app, new InFlight.Job("voice-control", InFlight.Kind.VOICE_CONTROL, "", "", false, 1, ""));
-        assertEquals("control", control.getStringExtra(MainActivity.SETTINGS_PAGE));
-        assertEquals("backup", RunningWork.open(app, new InFlight.Job("backup", InFlight.Kind.BACKUP, "", "", false, 1, "")).getStringExtra(MainActivity.SETTINGS_PAGE));
-        assertEquals("antigravity", RunningWork.open(app, new InFlight.Job("linux", InFlight.Kind.LINUX, "", "", false, 1, "")).getStringExtra(MainActivity.SETTINGS_PAGE));
+        LabBook book = LabRunner.get(app).book();
+        LabBook.Project p = book.create("끝난 연구", "질문", "");
+        book.autopilot(p.id(), "done");
+        marks(app, List.of(new InFlight.Job("lab:" + p.id() + ":자율 연구", InFlight.Kind.LAB, "자율 연구", "", true, 1, p.id())), 1);
+        new RunningWork.Updated().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+        RunningWork.settle(); idle();
+        assertEquals("it ended before the update: not started again", 0, resumedNotes(book, p.id()));
+        assertTrue("and nothing to tell", shadowOf(app.getSystemService(NotificationManager.class)).getAllNotifications().isEmpty());
+    }
+
+    /** Where each '다시 켜기' and each told notice opens. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void eachNoticeOpensWhereItIsDone() {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        assertEquals(QuickVoiceActivity.VOICE, RunningWork.rearmIntent(app, new InFlight.Job("voice", InFlight.Kind.VOICE, "", "", false, 1, "")).getStringExtra(QuickVoiceActivity.MODE));
+        assertTrue(RunningWork.rearmIntent(app, new InFlight.Job("buddy-voice", InFlight.Kind.BUDDY_VOICE, "", "", false, 1, "")).getBooleanExtra(HomeActivity.REARM_TALK, false));
+        assertEquals(ScreenRecordActivity.class.getName(), RunningWork.rearmIntent(app, new InFlight.Job("screen", InFlight.Kind.SCREEN, "", "", false, 1, "")).getComponent().getClassName());
+        assertEquals("control", RunningWork.open(app, new InFlight.Job("voice-control", InFlight.Kind.VOICE_CONTROL, "", "", false, 1, "")).getStringExtra(MainActivity.SETTINGS_PAGE));
         Intent board = RunningWork.open(app, new InFlight.Job("board", InFlight.Kind.BOARD, "", "", false, 1, "b7"));
         assertEquals(BoardActivity.class.getName(), board.getComponent().getClassName()); assertEquals("b7", board.getStringExtra(BoardActivity.OPEN));
-        Intent project = RunningWork.open(app, new InFlight.Job("project", InFlight.Kind.PROJECT, "", "", false, 1, "pj"));
+        Intent project = RunningWork.open(app, new InFlight.Job("project:pj", InFlight.Kind.PROJECT, "", "", false, 1, "{\"id\":\"pj\",\"mode\":\"make\",\"request\":\"계산기\"}"));
         assertEquals(ProjectActivity.class.getName(), project.getComponent().getClassName()); assertEquals("pj", project.getStringExtra(ProjectActivity.ID));
-        assertEquals(ScreenRecordActivity.class.getName(), RunningWork.open(app, new InFlight.Job("screen", InFlight.Kind.SCREEN, "", "", false, 1, "")).getComponent().getClassName());
         assertEquals(4, RunningWork.open(app, new InFlight.Job("video:v", InFlight.Kind.VIDEO, "", "", false, 1, "v")).getIntExtra("tab", -1));
     }
 
-    private static int readMarksCount(GyeotApp app) throws Exception {
-        File f = new File(app.getFilesDir(), RunningWork.MARKS);
-        return f.isFile() ? InFlight.read(Files.readString(f.toPath())).jobs().size() : 0;
-    }
     private static int resumedNotes(LabBook book, String project) {
         int n = 0; for (LabBook.Note note : book.notes(project)) if (note.text().contains("멈췄던") && note.text().contains("이어서 해요")) n++;
         return n;

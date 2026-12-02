@@ -93,6 +93,10 @@ final class MainChatEngine implements AutoCloseable {
     private final ExecutorService painters=Executors.newFixedThreadPool(2,threads("main-pictures",Thread.NORM_PRIORITY));
     /** The replies being written now, in any chat of the app (RunningWork: an update waits for them). */
     static final java.util.Set<Long> ANSWERING=ConcurrentHashMap.newKeySet();
+    /** What each reply's tools are doing now (its status line): an update cut in the middle of one is not repeated (RunningWork). */
+    static final java.util.Map<Long,String> DOING=new ConcurrentHashMap<>();
+    /** A reply going on after an update: its text so far and the tool it was cut in (InFlight.answerNote), until it starts. */
+    private final ConcurrentHashMap<Long,String[]> carried=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long,AtomicReference<Runnable>> cancellations=new ConcurrentHashMap<>();private final ConcurrentHashMap<Long,Deltas> streams=new ConcurrentHashMap<>();
     /** Drawings by their card's token. */
     private final ConcurrentHashMap<String,Drawing> drawings=new ConcurrentHashMap<>();
@@ -207,6 +211,7 @@ final class MainChatEngine implements AutoCloseable {
         void status(String value){
             String now=value==null?"":value.strip();if(now.length()>120)now=now.substring(0,120);
             synchronized(this){if(!valid()||now.equals(status))return;status=now;}
+            if(now.isEmpty())DOING.remove(reply);else DOING.put(reply,now);
             main.post(this::flush);
         }
         /** A retry with less history starts the answer over on the screen. */
@@ -288,6 +293,12 @@ final class MainChatEngine implements AutoCloseable {
     long enqueue(String text,JSONArray files){return enqueue(text,files,UsageLedger.MAIN,null);}
     /** As above; files the selected engine cannot take (a PDF on NIM) are refused before the message is kept. */
     long enqueue(String text,JSONArray files,String surface,Listener listener){settingsAndReconcile();if(closed)throw new IllegalStateException("대화가 닫혔어요.");ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))throw new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())throw new IllegalStateException("AI 연결을 확인해 주세요.");String refused=MainAttachments.refusedBy(engine,files);if(!refused.isEmpty())throw new IllegalArgumentException(refused);MainChatStore.Turn turn=history.enqueue(text,files,selection,fingerprint);AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(turn.reply(),abort);ANSWERING.add(turn.reply());Deltas deltas=new Deltas(turn.reply(),listener);streams.put(turn.reply(),deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,surface));}catch(RejectedExecutionException e){history.cancel(turn.reply());cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();throw e;}return turn.reply();}
+    /**
+     * A reply an app update cut goes on by itself in the same message (준: "업데이트하면서도 작업은 돌아가게해줘"; RunningWork,
+     * once): the same question with what had come so far (kept first, the rest written after it) and the tool it was cut in
+     * (not repeated: InFlight.answerNote). False when it cannot (answered or edited meanwhile, no AI connected).
+     */
+    boolean carryOnAfterUpdate(long reply,String tool){settingsAndReconcile();if(closed)return false;JSONObject cut=history.message(reply);if(cut==null||!"interrupted".equals(cut.optString("state")))return false;ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))return false;JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())return false;MainChatStore.Turn turn=history.requeue(reply,selection,fingerprint);if(turn==null)return false;carried.put(reply,new String[]{cut.optString("partial"),tool==null?"":tool});AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(reply,abort);ANSWERING.add(reply);Deltas deltas=new Deltas(reply,null);streams.put(reply,deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,UsageLedger.MAIN));}catch(RejectedExecutionException e){carried.remove(reply);cancellations.remove(reply);ANSWERING.remove(reply);streams.remove(reply);app.changed();return false;}return true;}
     /** 설정 → 사용량's 막히면 다음 모델로 (on unless the user turned it off): the main chat may hand a failed turn to the next model once. */
     static final String FALLBACK="brainFallback";
     /**
@@ -320,15 +331,20 @@ final class MainChatEngine implements AutoCloseable {
             JSONObject current=history.message(turn.user());
             query=current==null?"":current.optString("text");
             local=taskStatusRequest(query);
+            // Going on after an update (carryOnAfterUpdate): the same question, told where it was cut; the text so far stays first.
+            String[] going=carried.remove(turn.reply());String before=going==null?"":going[0];
+            if(going!=null){local=false;query=query+dev.jun.gyeot.core.InFlight.answerNote(before,going[1]);}
             if(!history.start(turn))return;
             // The memory switch as it was when this reply started: turning it over later applies to the next message.
             app.changed();boolean memoryAtStart=memory();
             Runnable guard=()->{connection(turn.selection(),turn.fingerprint());if(!history.live(turn))throw new CancellationException();};
             guard.run();deltas.start(turn,guard);
+            if(going!=null){deltas.status(dev.jun.gyeot.core.InFlight.GOES_ON_LINE);if(!before.isBlank())deltas.text(before);}
             // What the reply took, for its foot: first-character time and tokens (core/Usage).
             JSONObject[] spent={null};
             MainAdapters.Reply got=local?null:reply(turn,query,memoryAtStart,guard,abort,deltas,surface,spent);
             String text=local?localTaskStatus(query,history.jobs(true)):got.text();
+            if(going!=null&&!before.isBlank()&&text!=null&&!text.isBlank())text=before+(before.endsWith("\n")||text.startsWith("\n")?"":"\n")+text;
             guard.run();
             if(text==null||text.isBlank())throw new IllegalStateException("모델이 빈 답변을 보냈어요.");
             // The answer is shown at once: each picture it asks for is a "그리는 중" card that paint fills in afterwards.
@@ -341,7 +357,7 @@ final class MainChatEngine implements AutoCloseable {
             String why=deltas.reason()!=null?deltas.reason():e instanceof CancellationException&&e.getMessage()!=null&&!e.getMessage().isBlank()?e.getMessage():null;
             history.fail(turn,why!=null?why+" ‘다시 보내기’로 다시 물을 수 있어요.":e instanceof CancellationException?"대화가 고쳐지거나 지워져 답변을 멈췄어요. ‘다시 보내기’로 다시 물을 수 있어요.":"답변을 받지 못했어요. "+MainChatContext.clip(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage(),700));
         } finally {
-            deltas.close();cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();
+            deltas.close();cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());DOING.remove(turn.reply());carried.remove(turn.reply());streams.remove(turn.reply());app.changed();
             if(deltas.listener!=null)try{deltas.listener.ended();}catch(RuntimeException ignored){}
             // A local status lookup must not trigger a model summary as a side effect.
             if(!local&&answered){paint(turn.reply(),turn.run(),turn.generation(),query,shown);away(shown);maintain();}

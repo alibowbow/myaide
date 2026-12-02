@@ -82,7 +82,12 @@ final class MacroRunner {
      * Starts a run, on its own thread. unattended: nobody asked just now (a 조건 알림, a 예약 작업): it asks before sending.
      * ended: told the job when the run ends (null for no one). The answer is BuddyHands' (its say is 퍼레's words).
      */
-    static BuddyHands.Started start(Context c, Macros.Macro m, boolean unattended, String heard, Consumer<BuddyJobs.Job> ended) {
+    static BuddyHands.Started start(Context c, Macros.Macro m, boolean unattended, String heard, Consumer<BuddyJobs.Job> ended) { return start(c, m, unattended, heard, ended, 0); }
+    /**
+     * As above, from step from (0-based): a run an update cut goes on from the step it was at (RunningWork), unattended so a
+     * send, post or call step asks first (it may have happened before the update).
+     */
+    static BuddyHands.Started start(Context c, Macros.Macro m, boolean unattended, String heard, Consumer<BuddyJobs.Job> ended, int from) {
         Context app = c.getApplicationContext();
         AppStore store = ((GyeotApp) app).store();
         if (m == null) return no("그런 매크로가 없어. 한마디 루틴 화면에서 매크로를 녹화해 줘.", "settings:routines");
@@ -103,7 +108,9 @@ final class MacroRunner {
         BuddyJobs.Job job = BuddyJobs.start(BuddyJobs.PHONE, "‘" + m.name() + "’", "‘" + m.name() + "’ 매크로 실행", System.currentTimeMillis());
         BuddyJobs.stopper(job, () -> control.cancel("중지했어요"));
         BuddyJobs.opens(job, "phone");
-        Thread t = new Thread(() -> run(app, store, m, job, control, unattended, armedHere, ended), "gyeot-macro");
+        if (from > 0) BuddyJobs.progress(job, from + 1, "", dev.jun.gyeot.core.InFlight.GOES_ON_LINE);
+        int start = Math.max(0, Math.min(from, m.steps().size()));
+        Thread t = new Thread(() -> run(app, store, m, job, control, unattended, armedHere, ended, start), "gyeot-macro");
         t.setDaemon(true); t.start();
         return new BuddyHands.Started(true, "‘" + m.name() + "’ 할게!", "", job);
     }
@@ -117,8 +124,11 @@ final class MacroRunner {
     record Here(String words) {}
     /** Each step of m in turn, at[0] the step at; throws Stop where it stops. job: its line (null for a voice route's). */
     private static void steps(Context c, AppStore store, Macros.Macro m, BuddyJobs.Job job, PhoneGate.Task control, boolean unattended, Here here, int[] at) throws Exception {
+        steps(c, store, m, job, control, unattended, here, at, 0);
+    }
+    private static void steps(Context c, AppStore store, Macros.Macro m, BuddyJobs.Job job, PhoneGate.Task control, boolean unattended, Here here, int[] at, int from) throws Exception {
         String after = ""; Macros.Step scroll = null;
-        for (int i = 0; i < m.steps().size(); i++) {
+        for (int i = from; i < m.steps().size(); i++) {
             at[0] = i;
             Macros.Step step = m.steps().get(i);
             control.check();
@@ -163,12 +173,12 @@ final class MacroRunner {
         return new Ran(done, line, at[0]);
     }
 
-    private static void run(Context c, AppStore store, Macros.Macro m, BuddyJobs.Job job, PhoneGate.Task control, boolean unattended, boolean armedHere, Consumer<BuddyJobs.Job> ended) {
+    private static void run(Context c, AppStore store, Macros.Macro m, BuddyJobs.Job job, PhoneGate.Task control, boolean unattended, boolean armedHere, Consumer<BuddyJobs.Job> ended, int from) {
         store.phoneLog("● 매크로 ‘" + m.name() + "’ · " + m.steps().size() + "단계" + (unattended ? " · 자동 실행" : ""));
         int[] at = {0};
         BuddyJobs.State how; String line;
         try (AutoCloseable watch = phone.watch(control)) {
-            steps(c, store, m, job, control, unattended, null, at);
+            steps(c, store, m, job, control, unattended, null, at, from);
             how = BuddyJobs.State.DONE; line = "‘" + m.name() + "’ 다 했어요 · " + m.steps().size() + "단계";
         } catch (Stop stop) { how = stop.how; line = stop.getMessage(); }
         catch (Exception error) {

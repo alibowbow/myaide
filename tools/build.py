@@ -690,9 +690,10 @@ if __name__ == '__main__':
     typecast_usage.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', typecast_usage, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TypecastUsageRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (typecast_usage, jars[-1]))), 'dev.jun.gyeot.core.TypecastUsageRegression'])
-    # 업데이트 중 작업 (core/InFlight, core/UpdateHold; 준: "업데이트 중에 작업이 중단되지 않도록 해줘"): one thread-safe list of
-    # what runs, the installer held while it is not empty (two hours at most, '지금 설치' asks once), marks that outlive the
-    # process, and after a cut: what carries its own state goes on once, what sends or posts never does, the rest is told.
+    # 업데이트 뒤 이어서 (core/InFlight; 준: "업데이트하면서도 작업은 돌아가게해줘", "멈추는것 말고"): no hold on the installer
+    # (core/UpdateHold is gone), one thread-safe list of what runs, marks written at every step that outlive the process, and
+    # after an update every kind goes on by itself as it can (from where it was, or once again), a microphone or screen
+    # capture is offered back with '다시 켜기', a continued phone or browser job asks before a send; each run once; a crash loops nothing.
     update_safe = BUILD / 'update-safe-checks'
     update_safe.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', update_safe, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateSafeRegression.java'])

@@ -305,7 +305,7 @@ public final class MainActivity extends Activity {
         if(state==null&&"chat".equals(getIntent().getStringExtra(MainNavigation.TARGET)))askFrom(getIntent());
         // Recreated, the saved page wins: a notification tap that once opened this window is not asked again.
         if (state == null || !AppNavigator.tapped(getIntent())) openRequestedScreen(getIntent());
-        if (state == null) { startFromShortcut(getIntent()); startOnOpen(getIntent()); talkFromNotification(getIntent()); schedulesFrom(getIntent()); }
+        if (state == null) { startFromShortcut(getIntent()); startOnOpen(getIntent()); talkFromNotification(getIntent()); rearmFromNotice(getIntent()); schedulesFrom(getIntent()); }
         else pendingLaunchVoice=state.getBoolean("pendingLaunchVoice",false);
         if (!warmed) { warmed = true; main.postDelayed(() -> { if (isFinishing()) return; LabActivity.warmRecent(this); SchoolActivity.warmRecent(this); }, 2500); }
         if (state != null && state.getBundle("videoPlayer") != null && videoDialog == null) { Bundle saved = state.getBundle("videoPlayer"); JSONObject video = VideoJobs.find(store.videos(), saved.getString("id", "")); if (video != null) root.post(() -> playVideo(video, saved)); }
@@ -338,7 +338,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onPause() { hostResumed=false;if(mainChat!=null)mainChat.pause(); if (composerDictation != null) composerDictation.pause(); if (videoDialog != null) videoDialog.background(); super.onPause(); }
-    @Override protected void onResume() { super.onResume();hostResumed=true;if(UpdateWait.letGo())main.post(()->UpdateWait.back(store));AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
+    @Override protected void onResume() { super.onResume();hostResumed=true;AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
         if(isLauncher(getIntent())&&StorageSetupActivity.maybeOffer(this))return;
         if(pendingLaunchVoice){pendingLaunchVoice=false;if(store.voiceOnOpen()&&!store.voiceActive){mode=ASSISTANT;recordingPage=false;showTab(0);startVoice();}}
     }
@@ -365,6 +365,7 @@ public final class MainActivity extends Activity {
         if (intent.getBooleanExtra(SCHEDULES, false)) { schedulesFrom(intent); return; }
         if (AppNavigator.isRequest(intent)) { openRequestedScreen(intent); return; }
         if (talkFromNotification(intent)) return;
+        if (rearmFromNotice(intent)) return;
         String menuTarget=intent.getStringExtra(MainNavigation.TARGET);if(java.util.List.of("voice","chat","work","gallery","settings").contains(menuTarget==null?"":menuTarget)){navigateMenu(menuTarget);if("chat".equals(menuTarget))askFrom(intent);return;}
         // The calendar's tap-to-open notification (a call without the permission): 설정 → 캘린더, where it is allowed.
         if (PhoneCalendar.PAGE.equals(intent.getStringExtra(PhoneCalendar.PAGE_EXTRA))) { openSettings(PhoneCalendar.PAGE); return; }
@@ -499,6 +500,16 @@ public final class MainActivity extends Activity {
      * 말로 묻기 in the notification: the main chat opens and listens once, until the recognizer hears the end (a notification
      * action cannot be held). Only this process's own token opens the mic; anything else just opens the chat.
      */
+    /** A notice's '다시 켜기' for a recording an update ended (RunningWork): from 준's tap, so the microphone may start again. */
+    static final String REARM = "gyeot.rearm";
+    private boolean rearmFromNotice(Intent intent) {
+        String what = intent.getStringExtra(REARM);
+        if (what == null) return false;
+        intent.removeExtra(REARM);
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true;
+        if ("recording".equals(what) && !store.recording) { showTab(1); toggleRecording(); }
+        return true;
+    }
     private boolean talkFromNotification(Intent intent) {
         String token = intent.getStringExtra(ConnectedVoice.EXTRA);
         if (token == null) return false;
@@ -1419,8 +1430,7 @@ public final class MainActivity extends Activity {
         if (usageBox != null) refreshUsage();
         if (typecastUsageBox != null || typecastListRow != null) refreshTypecastUsage();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
-        String held = UpdateWait.line(store);
-        updateBanner.setText(update == null ? "" : held.isEmpty() ? "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›" : "새 버전 " + update.version + " · " + held + " ›");
+        updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
     }
 
@@ -1829,7 +1839,7 @@ public final class MainActivity extends Activity {
         intent.removeExtra(UPDATE_NOW);
         updateAskedAt = System.currentTimeMillis();
         java.io.File ready = store.updater.ready;
-        if (ready != null && store.updater.available != null) { if (!UpdateWait.letGo()) main.post(() -> UpdateWait.ready(store, ready)); updateAskedAt = 0; return; }
+        if (ready != null && store.updater.available != null) { main.post(() -> openInstaller(ready)); updateAskedAt = 0; return; }
         if (store.updater.available != null && !store.updater.busy) { main.post(this::installUpdate); updateAskedAt = 0; return; }
         store.updater.check(false);
         main.removeCallbacks(updateNowTick); main.postDelayed(updateNowTick, 400);
@@ -5580,7 +5590,7 @@ public final class MainActivity extends Activity {
     }
     private void refreshUpdate() {
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
-        String fingerprint = store.updater.notice + store.updater.busy + store.updater.hasToken() + (update == null ? "" : update.version + update.size) + (store.updater.ready != null && store.updater.ready.isFile()) + UpdateWait.line(store);
+        String fingerprint = store.updater.notice + store.updater.busy + store.updater.hasToken() + (update == null ? "" : update.version + update.size) + (store.updater.ready != null && store.updater.ready.isFile());
         if (fingerprint.equals(lastUpdate)) return;
         lastUpdate = fingerprint; updateBox.removeAllViews();
         // The state on top: the version installed, or the new one and its size, then the updater's notice.
@@ -5590,13 +5600,12 @@ public final class MainActivity extends Activity {
         if (!store.updater.notice.isBlank()) {
             TextView notice = ui.label(store.updater.notice, 13, store.updater.busy ? TEXT : MUTED); notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); updateBox.addView(notice);
         }
-        // One action at a time, none while a check or a download runs. While running work holds the update (UpdateWait), the
-        // notice above says so and a small '지금 설치' is the only action.
+        // One action at a time, none while a check or a download runs. Running work does not hold the update (준: "업데이트하면서도
+        // 작업은 돌아가게해줘"): it goes on by itself in the new version (RunningWork, UpdateContinue).
         java.io.File ready = store.updater.ready;
-        if (UpdateWait.holding()) updateBox.addView(ui.actions(ui.chip("지금 설치", () -> UpdateWait.askNow(this, store))));
-        Button action = store.updater.busy || UpdateWait.holding() ? null : ready != null && ready.isFile() ? ui.button("설치 화면 열기", true, () -> {
+        Button action = store.updater.busy ? null : ready != null && ready.isFile() ? ui.button("설치 화면 열기", true, () -> {
             if (!getPackageManager().canRequestPackageInstalls()) { installUpdate(); return; }
-            UpdateWait.ready(store, ready);
+            openInstaller(ready);
         }) : update != null ? ui.button("내려받고 설치하기", true, this::installUpdate) : ui.button("업데이트 확인", false, () -> store.updater.check(false));
         if (action != null) { LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(14); updateBox.addView(action, gap); }
         // The token is saved and cleared on the updater's thread: the 고급 rows follow once it has landed.
@@ -5632,8 +5641,8 @@ public final class MainActivity extends Activity {
                 () -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
             return;
         }
-        // Installing replaces the app: whatever runs stops with it, so a ready update waits for running work (UpdateWait).
-        store.updater.install(apk -> main.post(() -> UpdateWait.ready(store, apk)));
+        // Installing replaces the app and ends its process; whatever ran goes on by itself in the new version (RunningWork).
+        store.updater.install(apk -> runOnUiThread(() -> openInstaller(apk)));
     }
     /**
      * Android's own package installer takes the verified file, the way browsers and file managers hand APKs over (as Mobile

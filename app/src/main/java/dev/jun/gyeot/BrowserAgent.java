@@ -200,7 +200,7 @@ final class BrowserAgent {
         quick = store.browserDecisions() && !"none".equals(brain);
         lease = engine.begin(this::stoppedByEngine);
         journal = dev.jun.gyeot.core.BrowserJournal.open(System.identityHashCode(engine) + ":" + lease, brain + (model == null || model.isBlank() ? "" : " " + model),
-            visibleRequest != null ? visibleRequest : AutomationGate.userWords(request), System.currentTimeMillis());
+            visibleRequest != null ? visibleRequest : AutomationGate.userWords(request), System.currentTimeMillis()).carry(request, engine.workEngine);
         liveness = new BrowserLongTaskPolicy("lane:" + lease, clock);
         preexistingMutationFence = engine.mutationUnresolved(lease);
     }

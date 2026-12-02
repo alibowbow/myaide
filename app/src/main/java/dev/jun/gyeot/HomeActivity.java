@@ -118,6 +118,7 @@ public final class HomeActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         setContentView(root); windowBack();
         build(root);
+        rearmTalk(getIntent());
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             float d = getResources().getDisplayMetrics().density;
@@ -284,6 +285,15 @@ public final class HomeActivity extends Activity {
     private String voiceSeed = "[]";
     private void voice() { String seed = voiceSeed; voiceSeed = "[]"; voice(seed); }
     /** seed: the last turns typed in 퍼레와 대화 ([[role, text] …]), "[]" when 퍼레 itself was held. */
+    /** A notice's '다시 켜기' for 퍼레's talk an update ended (RunningWork): 준's tap, so the microphone may start again. */
+    static final String REARM_TALK = "gyeot.rearm_talk";
+    private boolean rearmTalk(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(REARM_TALK, false)) return false;
+        intent.removeExtra(REARM_TALK);
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true;
+        main.postDelayed(() -> { BuddyVoice talk = BuddyVoice.current(); if (!isDestroyed() && (talk == null || !talk.on())) voice("[]"); }, 600);
+        return true;
+    }
     private void voice(String seed) {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) { voiceSeed = seed == null ? "[]" : seed; requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, MIC); return; }
         BuddyVoice talk = BuddyVoice.of(this, ((GyeotApp) getApplication()).store());
@@ -426,6 +436,7 @@ public final class HomeActivity extends Activity {
      */
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (rearmTalk(intent)) return;
         String show = intent == null ? null : intent.getStringExtra(SHOW);
         if (show != null) { if (ready && web != null) showPad(show); else pendingShow = show; return; }
         String page = intent == null ? null : intent.getStringExtra(PAGE);

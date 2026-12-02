@@ -76,6 +76,7 @@ public final class BrowserJournal {
         if (!host.isEmpty()) site = host;
         if (title != null && !title.isBlank()) this.title = clip(title, 60);
         String address = address(url);
+        if (!address.isEmpty()) lastAddress = address;
         boolean start = !begun; begun = true;
         if (!address.isEmpty() && visited.add(address) && !start) { newPages++; lastNewAt = count + 1; }
     }
@@ -85,6 +86,25 @@ public final class BrowserJournal {
      */
     public synchronized void gathered() { gathered++; lastNewAt = count + 1; }
     public synchronized String site() { return site; }
+    /** The address it is on now ("" before the first page). */
+    public synchronized String at() { return lastAddress; }
+
+    // ── what an update needs to go on with it (RunningWork marks it at every step: onStep) ──
+    /** Told after each step (RunningWork writes its marks then, off the main thread). */
+    public static volatile Runnable onStep;
+    private String ask = ""; private boolean inRoom; private String lastAddress = "";
+    /** The whole request it was given (an update goes on with it), and whether a 작업창 room runs it (the room goes on itself). */
+    public synchronized BrowserJournal carry(String request, boolean room) { this.ask = request == null ? "" : request.length() > 8_000 ? request.substring(0, 8_000) : request; this.inRoom = room; return this; }
+    public synchronized String ask() { return ask; }
+    /** The user's own words it was asked with (what its line shows). */
+    public synchronized String words() { return request; }
+    public synchronized boolean inRoom() { return inRoom; }
+    /** The jobs running now, oldest first. */
+    public static List<BrowserJournal> runningNow() {
+        List<BrowserJournal> out = new ArrayList<>();
+        synchronized (JOBS) { for (BrowserJournal j : JOBS.values()) if (j.running()) out.add(j); }
+        return out;
+    }
     public synchronized int count() { return count; }
 
     /**
@@ -97,7 +117,12 @@ public final class BrowserJournal {
         return step(what, result, failed, signature, page, counts, false, now);
     }
     /** observe: the step only looked (a read, the tab list): it can earn a nudge, never a stop. */
-    public synchronized Verdict step(String what, String result, boolean failed, String signature, String page, boolean counts, boolean observe, long now) {
+    public Verdict step(String what, String result, boolean failed, String signature, String page, boolean counts, boolean observe, long now) {
+        Verdict v = counted(what, result, failed, signature, page, counts, observe, now);
+        Runnable hook = onStep; if (hook != null) try { hook.run(); } catch (RuntimeException ignored) { /* a watcher never stops the job */ }
+        return v;
+    }
+    private synchronized Verdict counted(String what, String result, boolean failed, String signature, String page, boolean counts, boolean observe, long now) {
         count++;
         steps.addLast(new Step(count, now, site, clip(what, 90), clip(result, 120), failed));
         while (steps.size() > KEEP_STEPS) steps.removeFirst();

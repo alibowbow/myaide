@@ -9,13 +9,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 업데이트 중 작업 (core/InFlight, core/UpdateHold; 준: "업데이트 중에 작업이 중단되지 않도록 해줘"). Installing a new version ends
- * the app's process: the app's own updater opened Android's installer while 연구실, 퍼레's phone jobs, a main-chat reply or a
- * recording ran (only some kinds were looked at, by name, with no ids and nothing kept), and the next process knew nothing
- * of what was cut (연구실's 자율 연구 stayed "running" and a new start reset its budget; 퍼레's jobs were silently gone).
- * Here: one thread-safe list the jobs report to; the hold, its time-out and '지금 설치'; marks that survive the process; the
- * plan after a cut that resumes only what carries its own state, never what sends or posts, each job once; and what 준 is
- * told. Run by tools/build.py; it does not compile on the code before it.
+ * 업데이트 뒤 이어서 (core/InFlight; 준: "업데이트하면서도 작업은 돌아가게해줘", "멈추는것 말고", "다른 앱들은 업데이트한다고
+ * 작업이 멈추지 않아"). The first version of this made the app's own updater wait for running work (core/UpdateHold: up to two
+ * hours, '지금 설치' asked once) and after an update went on with only 자율 연구, the home agent and a 작업창 room (when the app
+ * was opened, read-only); everything else was told and had to be started again by hand. Here: no hold exists any more; one
+ * thread-safe list the jobs report to and marks that survive the process; after an update every kind goes on by itself as
+ * it can (from where it was, or started again once), what Android lets no app start from the background is offered back
+ * with '다시 켜기', a continued phone or browser job asks before a send, each run once; after a crash nothing but a room's
+ * counted recovery goes on. Run by tools/build.py; it does not compile on the code before it.
  */
 final class UpdateSafeRegression {
     private static int checked;
@@ -25,16 +26,27 @@ final class UpdateSafeRegression {
     private static InFlight.Job job(String id, InFlight.Kind kind, boolean resumable) { return new InFlight.Job(id, kind, "", "", resumable, NOW, id); }
 
     public static void main(String[] args) throws Exception {
+        noHold();
         registry();
         threads();
-        hold();
-        lines();
         marks();
         plan();
+        crash();
         once();
+        asks();
+        notes();
+        pieces();
         told();
         review();
-        System.out.println("Update-safe regression checks passed: " + checked);
+        System.out.println("Update-continue regression checks passed: " + checked);
+    }
+
+    /** The update never waits for work: the hold, its time-out and '지금 설치' are gone. */
+    static void noHold() {
+        boolean there;
+        try { Class.forName("dev.jun.gyeot.core.UpdateHold"); there = true; } catch (ClassNotFoundException gone) { there = false; }
+        check(!there, "no hold decision exists any more (core/UpdateHold): the installer opens at once, work goes on after it");
+        for (InFlight.Kind k : InFlight.Kind.values()) check(k.after != null, k + " says how it goes on after an update");
     }
 
     /** begin/step/end, and sync as the app reads what runs: one entry per job, its start kept, a step apart from a change. */
@@ -76,29 +88,6 @@ final class UpdateSafeRegression {
         same(8 * 250, r.count(), "every odd job is still there, every even one ended");
     }
 
-    /** The installer waits while work runs, goes when it ends, after LIMIT_MS, or when 준 asks. */
-    static void hold() {
-        same(UpdateHold.Move.WAIT, UpdateHold.decide(2, NOW, NOW + 60_000, false), "two jobs: it waits");
-        same(UpdateHold.Move.WAIT, UpdateHold.decide(1, 0, NOW, false), "the wait begins");
-        same(UpdateHold.Move.INSTALL, UpdateHold.decide(0, NOW, NOW + 1, false), "the last job ended: the installer");
-        same(UpdateHold.Move.INSTALL, UpdateHold.decide(3, NOW, NOW + 5, true), "지금 설치");
-        same(UpdateHold.Move.WAIT, UpdateHold.decide(1, NOW, NOW + UpdateHold.LIMIT_MS - 1, false), "just under two hours");
-        same(UpdateHold.Move.INSTALL, UpdateHold.decide(1, NOW, NOW + UpdateHold.LIMIT_MS, false), "two hours: it goes anyway");
-        same(2 * 60 * 60_000L, UpdateHold.LIMIT_MS, "the time-out is two hours");
-    }
-
-    /** The short line where the update is offered, and the one question before 지금 설치. */
-    static void lines() {
-        same("작업 2개가 끝나면 업데이트할게요", UpdateHold.line(2, List.of("연구실 연구", "녹음")), "two jobs");
-        same("‘연구실 연구’가 끝나면 업데이트할게요", UpdateHold.line(1, List.of("연구실 연구")), "one job by its name");
-        same("‘녹음’이 끝나면 업데이트할게요", UpdateHold.line(1, List.of("녹음")), "이 after a final consonant");
-        same("작업 2개가 끝나면 업데이트할게요", UpdateHold.line(2, List.of("퍼레의 폰 조작")), "two jobs of one kind are counted");
-        same("", UpdateHold.line(0, List.of()), "nothing runs: no line");
-        String ask = UpdateHold.cuts(List.of("연구실 연구", "녹음"));
-        check(ask.contains("연구실 연구, 녹음이 멈춰요"), "it names what stops: " + ask);
-        check(ask.contains("이어서") && ask.contains("알려"), "and what comes of it: " + ask);
-    }
-
     /** The marks round-trip; an unreadable or missing file is no marks. */
     static void marks() {
         List<InFlight.Job> jobs = List.of(new InFlight.Job("buddy:j1", InFlight.Kind.PHONE, "카톡 보내기", "3단계 · 입력", false, NOW, "{\"request\":\"엄마한테 카톡\"}"),
@@ -110,62 +99,133 @@ final class UpdateSafeRegression {
         same(1, InFlight.read("{\"v\":1,\"jobs\":[{\"id\":\"x\",\"kind\":\"GONE\"},{\"id\":\"y\",\"kind\":\"TASK\"}]}").jobs().size(), "a kind this version does not know is skipped");
     }
 
-    /** After a cut: what carries its own state goes on, what acts on the phone or a site never does, the rest is told. */
+    /** After an update every kind goes on as it can: from where it was, started again, offered back, or told. */
     static void plan() {
-        InFlight.Job lab = job("lab:p1:자율 연구", InFlight.Kind.LAB, true), oneShot = job("lab:p2:토론", InFlight.Kind.LAB, false),
-            agent = job("agent:news", InFlight.Kind.AGENT, true), phone = job("buddy:j1", InFlight.Kind.PHONE, true),
-            web = job("buddy:j2", InFlight.Kind.WEB, true), answer = job("answer:7", InFlight.Kind.ANSWER, false),
-            done = job("agent:old", InFlight.Kind.AGENT, true), room = job("work:r1", InFlight.Kind.WORK, true), stuck = job("work:r2", InFlight.Kind.WORK, true);
-        InFlight.Marks marks = new InFlight.Marks(705, NOW, List.of(lab, oneShot, agent, phone, web, answer, done, room, stuck));
-        InFlight.Plan p = InFlight.afterCut(marks, 706, Set.of(), j -> j == done ? InFlight.Fate.ENDED : j == stuck ? InFlight.Fate.STUCK : InFlight.Fate.GOES_ON);
+        java.util.Map<InFlight.Kind, InFlight.Job> one = new java.util.EnumMap<>(InFlight.Kind.class);
+        List<InFlight.Job> all = new ArrayList<>();
+        for (InFlight.Kind k : InFlight.Kind.values()) { InFlight.Job j = job(k.name().toLowerCase() + ":1", k, true); one.put(k, j); all.add(j); }
+        InFlight.Plan p = InFlight.afterCut(new InFlight.Marks(705, NOW, all), 706, Set.of(), j -> InFlight.Fate.GOES_ON);
         check(p.updated(), "the version changed: an update");
-        same(List.of(lab, agent, room), p.resume(), "자율 연구, the agent and the room go on");
-        same(List.of(oneShot, phone, web, answer, stuck), p.report(), "a one-shot, 퍼레's phone and web jobs (even marked resumable), a reply and a stuck room are told");
-        check(!p.resume().contains(done) && !p.report().contains(done), "a job that finished after the last write: nothing");
-        check(!phone.resumes() && !web.resumes(), "what sends or posts never goes on by itself");
-        check(!InFlight.afterCut(new InFlight.Marks(706, NOW, List.of(lab)), 706, Set.of(), j -> InFlight.Fate.GOES_ON).updated(), "same version: a crash, not an update");
-        check(!InFlight.afterCut(new InFlight.Marks(0, NOW, List.of(lab)), 706, Set.of(), j -> InFlight.Fate.GOES_ON).updated(), "no version known: not said to be an update");
+        for (InFlight.Kind k : List.of(InFlight.Kind.WORK, InFlight.Kind.ANSWER, InFlight.Kind.PHONE, InFlight.Kind.WEB, InFlight.Kind.VOICE_PHONE, InFlight.Kind.BROWSER))
+            check(p.resume().contains(one.get(k)) && k.after == InFlight.After.CONTINUE, k.label + " goes on from where it was, by itself");
+        for (InFlight.Kind k : List.of(InFlight.Kind.TASK, InFlight.Kind.VIDEO, InFlight.Kind.MP3, InFlight.Kind.PROJECT, InFlight.Kind.LINUX, InFlight.Kind.BACKUP))
+            check(p.resume().contains(one.get(k)) && k.after == InFlight.After.RESTART, k.label + " starts again once, by itself");
+        for (InFlight.Kind k : List.of(InFlight.Kind.LAB, InFlight.Kind.AGENT)) check(p.resume().contains(one.get(k)), k.label + " goes on as before");
+        for (InFlight.Kind k : List.of(InFlight.Kind.VOICE, InFlight.Kind.VOICE_CONTROL, InFlight.Kind.BUDDY_VOICE, InFlight.Kind.RECORDING, InFlight.Kind.SCREEN))
+            check(p.rearm().contains(one.get(k)) && !p.resume().contains(one.get(k)), k.label + ": Android lets no app start it from the background: '다시 켜기'");
+        for (InFlight.Kind k : List.of(InFlight.Kind.MYTUBE, InFlight.Kind.BOARD, InFlight.Kind.SCHOOL))
+            check(p.report().contains(one.get(k)), k.label + " lived in a screen that is gone: told");
+        same(all.size(), p.resume().size() + p.rearm().size() + p.report().size(), "every job is in exactly one part");
+        // A job's own state still decides: finished after the last write, nothing; stuck (a video sent but not known to have arrived), told.
+        InFlight.Job video = one.get(InFlight.Kind.VIDEO), answer = one.get(InFlight.Kind.ANSWER);
+        InFlight.Plan q = InFlight.afterCut(new InFlight.Marks(705, NOW, List.of(video, answer)), 706, Set.of(), j -> j == video ? InFlight.Fate.STUCK : InFlight.Fate.ENDED);
+        same(List.of(video), q.report(), "a video sent but not known to have arrived is told (never sent twice)");
+        check(q.resume().isEmpty(), "a reply answered after the last write is left alone");
+        // A one-shot 연구실 job (not resumable) cannot go on: told.
+        InFlight.Job oneShot = job("lab:p2:토론", InFlight.Kind.LAB, false);
+        same(List.of(oneShot), InFlight.afterCut(new InFlight.Marks(705, NOW, List.of(oneShot)), 706, Set.of(), j -> InFlight.Fate.GOES_ON).report(), "a one-shot 연구실 job is told");
+        check(!InFlight.afterCut(new InFlight.Marks(0, NOW, all), 706, Set.of(), j -> InFlight.Fate.GOES_ON).updated(), "no version known: not said to be an update");
         check(InFlight.afterCut(InFlight.Marks.NONE, 706, Set.of(), null).empty(), "no marks: nothing");
     }
 
-    /** Idempotent: a job handled once (the broadcast and the start, two broadcasts) is not resumed or told again. */
+    /** A crash (the same version): nothing goes on by itself but a room's own counted recovery; no loops. */
+    static void crash() {
+        List<InFlight.Job> all = new ArrayList<>();
+        for (InFlight.Kind k : InFlight.Kind.values()) all.add(job(k.name() + ":c", k, true));
+        InFlight.Plan p = InFlight.afterCut(new InFlight.Marks(706, NOW, all), 706, Set.of(), j -> InFlight.Fate.GOES_ON);
+        check(!p.updated(), "the same version: a crash");
+        same(1, p.resume().size(), "only one goes on"); same(InFlight.Kind.WORK, p.resume().get(0).kind(), "the room (read-only, counted)");
+        check(p.rearm().isEmpty(), "nothing offered back after a crash");
+        same(all.size() - 1, p.report().size(), "the rest is told");
+    }
+
+    /** Idempotent: a run handled once (the broadcast and the start, two broadcasts) goes on or is told only once. */
     static void once() {
-        InFlight.Job lab = job("lab:p1:자율 연구", InFlight.Kind.LAB, true), phone = job("buddy:j1", InFlight.Kind.PHONE, false);
-        InFlight.Marks marks = new InFlight.Marks(705, NOW, List.of(lab, phone, lab));
+        InFlight.Job lab = job("lab:p1:자율 연구", InFlight.Kind.LAB, true), phone = job("buddy:j1", InFlight.Kind.PHONE, false), rec = job("recording", InFlight.Kind.RECORDING, false);
+        InFlight.Marks marks = new InFlight.Marks(705, NOW, List.of(lab, phone, lab, rec));
         InFlight.Plan first = InFlight.afterCut(marks, 706, Set.of(), j -> InFlight.Fate.GOES_ON);
-        same(1, first.resume().size(), "a job written twice is resumed once");
+        same(2, first.resume().size(), "a job written twice goes on once");
         List<String> handled = InFlight.handled(List.of(), first, 64);
-        same(List.of(lab.key(), phone.key()), handled, "both handled, as these runs");
+        same(List.of(lab.key(), phone.key(), rec.key()), handled, "all handled, as these runs");
         check(InFlight.afterCut(marks, 706, Set.copyOf(handled), j -> InFlight.Fate.GOES_ON).empty(), "the second time: nothing");
         List<String> many = new ArrayList<>(); for (int i = 0; i < 70; i++) many.add("id" + i);
         List<String> kept = InFlight.handled(many, first, 64);
-        same(64, kept.size(), "the handled ids are bounded"); same(phone.key(), kept.get(63), "the newest kept last");
+        same(64, kept.size(), "the handled ids are bounded"); same(rec.key(), kept.get(63), "the newest kept last");
     }
 
-    /** What the notice says: resumed after the update; cut, where, and what to do (never that it was done). */
-    static void told() {
-        InFlight.Job lab = new InFlight.Job("lab:p1:자율 연구", InFlight.Kind.LAB, "자율 연구", "", true, NOW, "p1");
-        same("업데이트 뒤 이어서 하고 있어요 · 연구실 연구", InFlight.title(lab, true, true), "a resumed job says it resumes after the update");
-        check(InFlight.text(lab, true, true).contains("한도 그대로"), "its budget kept");
+    /** A continued phone or browser job asks 준 once before a step that may have happened (a send, a post, a call, a submit). */
+    static void asks() {
+        for (InFlight.Kind k : InFlight.Kind.values()) same(k == InFlight.Kind.PHONE || k == InFlight.Kind.WEB || k == InFlight.Kind.VOICE_PHONE || k == InFlight.Kind.BROWSER, job("x", k, true).asksBeforeSend(), k.label + " asks before a send");
+        for (String kind : List.of("SEND", "POST", "SUBMIT", "CALL", "CONFIRM")) check(InFlight.asksFirst(kind), kind + " asks first");
+        check(!InFlight.asksFirst("OTHER") && !InFlight.asksFirst(""), "opening, tapping through, typing and reading just go on");
+        same("보내기", InFlight.stepWord("SEND"), "the step in a word"); same("전화 걸기", InFlight.stepWord("CALL"), "a call");
+        for (AutomationGate.Kind k : AutomationGate.Kind.values()) check(InFlight.asksFirst(k.name()) == (k != AutomationGate.Kind.OTHER), "every gate kind but OTHER asks: " + k);
+    }
+
+    /** What a continued job is told: where it was cut, its steps, read first, nothing repeated; a reply goes on in the same text. */
+    static void notes() {
         InFlight.Job phone = new InFlight.Job("buddy:j1", InFlight.Kind.PHONE, "카톡 보내기", "3단계 · 받는 사람 고름", false, NOW, "{}");
-        same("퍼레의 폰 조작이 업데이트로 멈췄어요", InFlight.title(phone, false, true), "what stopped and why");
-        String t = InFlight.text(phone, false, true);
-        check(t.contains("‘3단계 · 받는 사람 고름’에서 끊겼어요") && t.contains("카톡 보내기"), "what it was and where: " + t);
-        check(t.contains("저절로 다시 하지 않았어요") && t.contains("다시 하기"), "not repeated by itself, '다시 하기' asks again: " + t);
-        check(InFlight.Kind.PHONE.again && InFlight.Kind.WEB.again && !InFlight.Kind.VOICE_PHONE.again && !InFlight.Kind.ANSWER.again, "'다시 하기' only where the request is kept");
-        same("녹음이 앱이 닫혀서 멈췄어요", InFlight.title(new InFlight.Job("recording", InFlight.Kind.RECORDING, "", "", false, NOW, ""), false, false), "a crash says the app closed");
-        check(InFlight.text(new InFlight.Job("answer:7", InFlight.Kind.ANSWER, "", "", false, NOW, "7"), false, true).contains("이어서 답하기"), "a cut reply: 이어서 답하기");
-        check(InFlight.title(new InFlight.Job("work:r", InFlight.Kind.WORK, "", "", true, NOW, "r"), true, true).contains("열면 이어서"), "a room goes on when the app opens");
+        String n = InFlight.carry(phone, "");
+        check(n.contains(InFlight.GOES_ON_LINE) && n.contains("‘3단계 · 받는 사람 고름’"), "where it was cut: " + n);
+        check(n.contains("화면을 보고") && n.contains("되풀이하지 말고"), "the screen first, nothing repeated: " + n);
+        check(n.contains("이미 됐을 수 있으니"), "the last send may have happened: " + n);
+        String w = InFlight.carry(new InFlight.Job("browser:1", InFlight.Kind.BROWSER, "", "12단계 · studio.youtube.com", false, NOW, "{}"), "브라우저 작업 진행 중 · 12단계\n  23:31 · 12 · studio.youtube.com · 「다음」 누름 → ✓");
+        check(w.contains("페이지를 다시 읽고") && w.contains("「다음」 누름"), "a browser job: the page read again, its journal: " + w);
+        String a = InFlight.answerNote("서울의 인구는 약 940만 명이고", "웹 검색 중");
+        check(a.contains("서울의 인구는 약 940만 명이고") && a.contains("되풀이하지 마세요"), "the text so far, not repeated: " + a);
+        check(a.contains("‘웹 검색 중’") && a.contains("다시 하지 말고"), "the tool it was cut in is not repeated: " + a);
+        check(!InFlight.answerNote("", "").contains("이미 쓴 부분"), "nothing written yet: no 'so far'");
+        StringBuilder big = new StringBuilder(); for (int i = 0; i < 20_000; i++) big.append('가');
+        check(InFlight.answerNote(big.toString() + "끝", "").contains("끝"), "a long answer keeps its end (where it goes on)");
     }
 
-    /**
-     * The review (checked against the first version of this change): runs were handled by kind ("recording", "lab:p1:자율
-     * 연구" come back with every run), so the next update's cut of the same kind was neither told nor resumed; after a crash a
-     * resumed run went on again at every start; 퍼레's web job asked again lost its site; a notice opened MainActivity where
-     * the job is started elsewhere; a released update was opened later over work started since.
-     */
+    /** The parts that carry a job across: a room's checkpoint goes on (not read-only), cut tasks wait their turn again, once. */
+    static void pieces() throws Exception {
+        org.json.JSONObject room = new org.json.JSONObject().put("id", "r1").put("state", WorkBook.RUNNING).put("messages", new org.json.JSONArray());
+        WorkCheckpoint.begin(room, "chatgpt", "m", "high", false, NOW - 60_000);
+        WorkCheckpoint.receipt(room, WorkCheckpoint.get(room).optString("run"), "github_write", "a.txt", "ok", NOW - 30_000);
+        WorkBook.recover(new org.json.JSONArray().put(room), NOW);
+        same(WorkCheckpoint.PAUSED, room.optString("state"), "a run the new process found running is cut");
+        WorkCheckpoint.goOn(room, NOW);
+        same(WorkBook.RUNNING, room.optString("state"), "it goes on");
+        check(!WorkCheckpoint.get(room).optBoolean("readOnly"), "after an update it goes on with the rest of the task, not read-only");
+        same(1, WorkCheckpoint.get(room).optInt("resumes"), "counted like any recovery (at most three)");
+        String context = WorkCheckpoint.context(room);
+        check(context.contains("continues the same request after an app update") && context.contains("never repeat them") && context.contains("a.txt"), "its receipts are never done again: " + context);
+        check(context.contains(InFlight.GOES_ON_LINE), "the answer says it goes on after the update");
+        WorkBook.recover(new org.json.JSONArray().put(room), NOW + 1);
+        WorkCheckpoint.resume(room, NOW + 2);
+        check(WorkCheckpoint.context(room).contains("read-only"), "cut again and opened after a crash: read-only as before");
+
+        TaskBook tasks = new TaskBook();
+        org.json.JSONObject a = tasks.enqueue("반도체 수요 조사", TaskBook.GEMINI), b = tasks.enqueue("환율 분석", TaskBook.GEMINI);
+        same(List.of(a.optString("id"), b.optString("id")), tasks.pendingIds(), "the tasks an update would cut, in order");
+        tasks.restore(tasks.serialize());
+        same(0, tasks.pendingCount(), "the new process marks them cut");
+        same(2, tasks.requeue(List.of(a.optString("id"), b.optString("id"))), "after the update both wait their turn again");
+        same("queued", tasks.get(a.optString("id")).optString("state"), "queued");
+        same(0, tasks.requeue(List.of(a.optString("id"))), "once: one waiting already is not put back again");
+        tasks.cancel(b.optString("id"));
+        same(0, tasks.requeue(List.of(b.optString("id"))), "one cancelled meanwhile is left as it is");
+    }
+
+    /** What the notices say. */
+    static void told() {
+        same("업데이트 뒤 이어서 하는 중 · 작업창 작업, 메인 대화 답", InFlight.going(List.of(job("work:r", InFlight.Kind.WORK, true), job("answer:7", InFlight.Kind.ANSWER, false), job("work:r2", InFlight.Kind.WORK, true))), "the one ongoing notice");
+        InFlight.Job voice = job("voice-control", InFlight.Kind.VOICE_CONTROL, false), screen = job("screen", InFlight.Kind.SCREEN, false), rec = job("recording", InFlight.Kind.RECORDING, false);
+        same("음성조작 모드가 업데이트로 꺼졌어요", InFlight.title(voice, false, true), "a voice mode went off");
+        check(InFlight.text(voice, false, true).contains("마이크") && InFlight.text(voice, false, true).contains("‘다시 켜기’"), "why, and the one tap: " + InFlight.text(voice, false, true));
+        check(InFlight.text(screen, false, true).contains("허락"), "screen recording: Android asks every time");
+        check(InFlight.text(rec, false, true).contains("새로 녹음"), "a recording starts anew");
+        same("녹음이 앱이 닫혀서 멈췄어요", InFlight.title(rec, false, false), "a crash says the app closed");
+        check(InFlight.text(job("answer:7", InFlight.Kind.ANSWER, false), false, true).contains("이어서 답하기"), "a reply that could not go on: 이어서 답하기");
+        check(InFlight.text(job("board", InFlight.Kind.BOARD, false), false, true).contains("이어 갈 곳이 없어요"), "a lesson: why it cannot go on");
+        check(InFlight.title(job("work:r", InFlight.Kind.WORK, true), true, false).contains("열면 이어서"), "after a crash a room goes on when the app opens");
+        same("업데이트 뒤 이어서 해요 · 연구실 연구", InFlight.title(job("lab:p", InFlight.Kind.LAB, true), true, true), "a job that went on says so");
+    }
+
+    /** Kept from the first review: runs (not kinds) are handled once; '다시 하기' keeps the site or app; notices open where the job lives. */
     static void review() {
-        // Two updates a week apart cut a recording and 자율 연구 on the same project each time: the second is told and resumed too.
         InFlight.Job rec1 = new InFlight.Job("recording", InFlight.Kind.RECORDING, "", "", false, NOW, ""),
             lab1 = new InFlight.Job("lab:p1:자율 연구", InFlight.Kind.LAB, "자율 연구", "", true, NOW, "p1");
         InFlight.Plan first = InFlight.afterCut(new InFlight.Marks(705, NOW, List.of(rec1, lab1)), 706, Set.of(), j -> InFlight.Fate.GOES_ON);
@@ -175,26 +235,16 @@ final class UpdateSafeRegression {
             lab2 = new InFlight.Job("lab:p1:자율 연구", InFlight.Kind.LAB, "자율 연구", "", true, week, "p1");
         InFlight.Plan second = InFlight.afterCut(new InFlight.Marks(706, week, List.of(rec2, lab2)), 707, Set.copyOf(done), j -> InFlight.Fate.GOES_ON);
         same(List.of(lab2), second.resume(), "the next update's 자율 연구 goes on again (a new run)");
-        same(List.of(rec2), second.report(), "the next update's recording is told again (a new run)");
-        check(InFlight.afterCut(new InFlight.Marks(706, week, List.of(rec2, lab2)), 707, Set.copyOf(InFlight.handled(done, second, 64)), j -> InFlight.Fate.GOES_ON).empty(), "and that run once");
+        same(List.of(rec2), second.rearm(), "the next update's recording is offered back again (a new run)");
 
-        // A crash (the same version): a resumed run that brought the app down is not started again at every start.
-        InFlight.Job agent = new InFlight.Job("agent:news", InFlight.Kind.AGENT, "", "", true, NOW, "news"),
-            room = new InFlight.Job("work:r1", InFlight.Kind.WORK, "", "", true, NOW, "r1");
-        InFlight.Plan crash = InFlight.afterCut(new InFlight.Marks(706, NOW, List.of(lab1, agent, room)), 706, Set.of(), j -> InFlight.Fate.GOES_ON);
-        same(List.of(room), crash.resume(), "after a crash only the room's own read-only recovery goes on (it counts its resumes)");
-        same(List.of(lab1, agent), crash.report(), "자율 연구 and the agent are told after a crash, not started again");
-        check(InFlight.text(lab1, false, false).contains("이어서 연구"), "the research is told with the way to go on: " + InFlight.text(lab1, false, false));
-        check(InFlight.afterCut(new InFlight.Marks(706, NOW, List.of(lab1)), 706, Set.of(), j -> InFlight.Fate.ENDED).empty(), "one that finished is still left alone");
-
-        // '다시 하기' asks the same thing through the same doors: the browser job keeps its site, the phone job its app.
         org.json.JSONObject web = InFlight.again(InFlight.Kind.WEB, "{\"request\":\"이 페이지에서 제목 바꿔 줘\",\"who\":\"studio.youtube.com\"}");
         same("web_job", web.optString("tool"), "a browser job"); same("studio.youtube.com", web.optString("url"), "on its site");
         org.json.JSONObject phone = InFlight.again(InFlight.Kind.PHONE, "{\"request\":\"엄마한테 카톡\",\"who\":\"카카오톡\"}");
         same("phone_job", phone.optString("tool"), "a phone job"); same("카카오톡", phone.optString("app"), "in its app");
+        check(!InFlight.again(InFlight.Kind.PHONE, "{\"request\":\"알람 맞춰 줘\",\"who\":\"폰 작업\"}").has("app"), "a phone job with no app named asks again with none (\"폰 작업\" is its line's name)");
+        check(!InFlight.again(InFlight.Kind.WEB, "{\"request\":\"검색해 줘\",\"who\":\"브라우저\"}").has("url"), "a browser job with no site asks again with none");
         check(InFlight.again(InFlight.Kind.ANSWER, "{\"request\":\"x\"}") == null && InFlight.again(InFlight.Kind.PHONE, "{}") == null && InFlight.again(InFlight.Kind.WEB, "{bad") == null, "nothing to ask again: none");
 
-        // A tap on a cut notice opens where that job is started again.
         same("settings:control", InFlight.Kind.VOICE_CONTROL.place, "음성조작 → its settings page");
         same("settings:backup", InFlight.Kind.BACKUP.place, "백업 → the backup page");
         same("settings:antigravity", InFlight.Kind.LINUX.place, "리눅스 → the page that installs it");
@@ -202,19 +252,5 @@ final class UpdateSafeRegression {
         same("project", InFlight.Kind.PROJECT.place, "프로젝트 → the project");
         same("screen", InFlight.Kind.SCREEN.place, "화면 녹화 → the recorder");
         same("gallery", InFlight.Kind.VIDEO.place, "영상 → the gallery with its card");
-        check(InFlight.Kind.valueOf("BUDDY_VOICE") != null && InFlight.Kind.valueOf("SCHOOL") != null, "퍼레's voice and 나의학교 setup are on the list too");
-
-        // An update let go while the app was away: opened when 준 is back only over the work it was let go with.
-        InFlight.Registry r = new InFlight.Registry();
-        r.sync(List.of(rec1)); java.util.Set<String> over = r.keys();
-        check(UpdateHold.stillGoes(java.util.Set.of(), List.of()), "the work ended and nothing started since: it opens");
-        check(!UpdateHold.stillGoes(java.util.Set.of(), List.of("lab:p1:자율 연구@" + week)), "work started since the work ended: held again");
-        check(UpdateHold.stillGoes(over, r.keys()), "after the time-out: the same recording still running does not hold it again");
-        r.sync(List.of()); r.sync(List.of(rec2));
-        check(!UpdateHold.stillGoes(over, r.keys()), "the recording ended and a new one began (the same kind, a new run): held again");
-        // What the notice says matches why.
-        check(UpdateHold.away(UpdateHold.Why.ENDED).contains("끝났어요"), "the work ended");
-        check(UpdateHold.away(UpdateHold.Why.TIMEOUT).contains("2시간") && !UpdateHold.away(UpdateHold.Why.TIMEOUT).contains("끝났어요"), "the time-out does not say the work ended");
-        check(UpdateHold.away(UpdateHold.Why.NONE) == null && UpdateHold.back(UpdateHold.Why.NONE) == null, "never held: no notice posted, nothing said of work");
     }
 }

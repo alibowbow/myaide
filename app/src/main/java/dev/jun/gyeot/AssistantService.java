@@ -198,6 +198,8 @@ public final class AssistantService extends Service {
     private final Runnable processState = this::processState;
     /** The voice assistant's phone task running now, by its phase ("준비" …), or null (RunningWork). */
     static volatile String voicePhone;
+    /** That task's request and the user's own words for it (an update goes on with them as 퍼레's phone job: RunningWork). */
+    static volatile String voicePhoneAsk = "", voicePhoneHeard = "";
     /** The floating button follows the call's state, as the voice screen's orb does. */
     private final Runnable bubbleVoice = this::bubbleVoice;
     /** Volatile: the microphone's thread hands it each chunk's loudness. */
@@ -372,7 +374,8 @@ public final class AssistantService extends Service {
                 case APPLY -> { applySettings(); idle(); }
                 case MAIN_JOB -> sendMainJob(intent.getStringExtra("job"));
                 case WORK_SCHEDULE -> runSchedules(intent.getStringExtra("schedule"));
-                case WORK_RECOVER -> resumeInterruptedWorks();
+                case WORK_RECOVER -> resumeInterruptedWorks(intent.getStringExtra(UPDATED_ROOMS));
+                case TASKS_GO -> nextTask();
                 case WORK_SEND -> {
                     // From a spoken conversation (VoiceTargets.work): the request is the voice model's words; what the app
                     // heard the user say is the run's authority, as for work_start.
@@ -1194,6 +1197,10 @@ public final class AssistantService extends Service {
      */
     static final String MAIN_JOB = "dev.jun.gyeot.MAIN_JOB";
     static final String WORK_RECOVER = "dev.jun.gyeot.WORK_RECOVER";
+    /** With WORK_RECOVER: the rooms an update cut (comma-separated), which go on now by themselves (RunningWork). */
+    static final String UPDATED_ROOMS = "updatedRooms";
+    /** The 조사·분석 tasks waiting (an update cut them and put them back: RunningWork) are run in turn. */
+    static final String TASKS_GO = "dev.jun.gyeot.TASKS_GO";
     /** 예약 작업: the alarm (due runs) or the user's 지금 실행 (one schedule id in "schedule"). */
     static final String WORK_SCHEDULE = "dev.jun.gyeot.WORK_SCHEDULE";
     private String sendWork(String threadId, String text, String requested, String filesKey, String pictureJson) {
@@ -1439,25 +1446,33 @@ public final class AssistantService extends Service {
         catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), new IllegalStateException("생성 요청이 가득 찼어요. 잠시 뒤 다시 요청해 주세요."), false, ""); }
         return id;
     }
-    /** Only foreground reopening may resume a durable interrupted turn, never a boot/background receiver. */
-    private void resumeInterruptedWorks() {
-        if (!store.appVisible || destroying) { idle(); return; }
+    /**
+     * Opening the app resumes a durable interrupted turn read-only (a crash's recovery), never a boot or background receiver;
+     * rooms an update cut (updated, from RunningWork right after MY_PACKAGE_REPLACED) go on by themselves from their checkpoint
+     * (WorkCheckpoint.goOn: what they did is not done again, they go on after it).
+     */
+    private void resumeInterruptedWorks(String updated) {
+        java.util.Set<String> cut = updated == null || updated.isBlank() ? java.util.Set.of() : java.util.Set.of(updated.split(","));
+        if (destroying || !store.appVisible && cut.isEmpty()) { idle(); return; }
         JSONArray all = store.works();
         for (int i = 0; i < all.length(); i++) {
             JSONObject old = all.optJSONObject(i);
             if (!dev.jun.gyeot.core.WorkCheckpoint.eligible(old, System.currentTimeMillis()) || !store.canResumeWork(old)) continue;
             String id = old.optString("id"); if (workRuns.containsKey(id)) continue;
+            boolean goesOn = cut.contains(id);
+            if (!goesOn && !store.appVisible) continue;
             if (!works.hasRoom()) continue;
             JSONObject checkpoint = dev.jun.gyeot.core.WorkCheckpoint.get(old);
             String engine = checkpoint.optString("engine"), model = checkpoint.optString("model"), effort = checkpoint.optString("effort");
             if (!store.ready(engine) || checkpoint.optString("connection").isBlank()
                     || !checkpoint.optString("connection").equals(store.workConnectionFingerprint(engine))) continue;
-            try { store.changeWorks(list -> { dev.jun.gyeot.core.WorkCheckpoint.resume(WorkBook.find(list, id), System.currentTimeMillis()); return null; }); }
+            try { store.changeWorks(list -> { JSONObject room = WorkBook.find(list, id); if (goesOn) dev.jun.gyeot.core.WorkCheckpoint.goOn(room, System.currentTimeMillis()); else dev.jun.gyeot.core.WorkCheckpoint.resume(room, System.currentTimeMillis()); return null; }); }
             catch (Exception e) { store.error("중단 작업의 복구 상태를 저장하지 못했어요."); continue; }
             Control control = new Control(); workRuns.put(id, control); workQueued++; holdWake(); foreground();
             store.workProgress.begin(id, control, SystemClock.elapsedRealtime());
-            store.workLive.begin(id, control, WorkBook.author(engine), model); store.workStages.put(id, "중단 기록 확인 · 읽기 전용 복구");
-            store.workProgress.stage(id, control, "차례를 기다리는 중 · 읽기 전용 복구", SystemClock.elapsedRealtime());
+            String how = goesOn ? dev.jun.gyeot.core.InFlight.GOES_ON_LINE : "읽기 전용 복구";
+            store.workLive.begin(id, control, WorkBook.author(engine), model); store.workStages.put(id, goesOn ? how : "중단 기록 확인 · " + how);
+            store.workProgress.stage(id, control, "차례를 기다리는 중 · " + how, SystemClock.elapsedRealtime());
             String account = store.grok.accountId(); long generation = store.nim.generation();
             try { executeRoom(id, engine, model, control, false, () -> runWork(id, engine, model, effort, GeminiProtocol.clock(ZonedDateTime.now()), checkpoint.optBoolean("search"), false, false,
                 null, control, account, generation, new JSONArray(), 1, false, false, false)); }
@@ -2718,6 +2733,7 @@ public final class AssistantService extends Service {
         DiagnosticsExport.processState(this, store.voiceActive ? store.voiceMode : "", phone, work);
         PhoneRun run = phoneRun;
         voicePhone = !phone ? null : run != null ? run.phase : "폰 조작";
+        if (!phone) { voicePhoneAsk = ""; voicePhoneHeard = ""; }
         RunningWork.poke();
     }
     private void recordFirstVoiceAudio() {
@@ -5375,7 +5391,7 @@ public final class AssistantService extends Service {
             store.phoneLog("✗ " + who + " 시작: " + problem);
             store.error(who + " 폰 조작: " + problem); session.tool(id, PhoneTools.TASK, obj("ok", false, "error", problem)); return;
         }
-        phoneRun = run;
+        phoneRun = run; voicePhoneAsk = request; voicePhoneHeard = userWords == null ? "" : userWords;
         PhoneAgent agent = phoneAgent;
         String model = decisions ? dev.jun.gyeot.core.DecisionPhone.MODEL : store.openai.model(), effort = decisions ? "" : store.openai.effectiveReasoningEffort(model), clock = GeminiProtocol.clock(ZonedDateTime.now());
         // Decision's goal is the user's own words, with the voice model's summary of them; the text to type and the app come from its call.

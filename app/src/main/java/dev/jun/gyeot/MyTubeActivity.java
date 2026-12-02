@@ -730,22 +730,32 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         if (v.live()) { toast("실시간 방송은 MP3로 받을 수 없어요"); return; }
         if (mp3Busy) { toast("MP3를 만드는 중이에요"); return; }
         if (!YouTubeAudio.mp3Ready(this)) { prepareAudio("MP3", this::saveMp3); return; }
-        mp3Busy = true; mp3Running = true; RunningWork.poke(); mp3Chip.setEnabled(false); mp3Chip.setText("MP3 만드는 중…");
+        mp3Busy = true; mp3Chip.setEnabled(false); mp3Chip.setText("MP3 만드는 중…");
         android.content.Context app = getApplicationContext();
         work.execute(() -> {
-            String said; java.io.File file = null;
-            try {
-                file = YouTubeAudio.mp3(app, v.id(), null);
-                String name = mp3Name(v);
-                try (java.io.InputStream in = new java.io.FileInputStream(file)) {
-                    SharedMediaOutput.save(app, "mytube-mp3-" + v.id() + "-" + file.length(), SharedMediaOutput.AUDIO, name, "audio/mpeg", in, () -> {});
-                }
-                said = "들퍼레/" + SharedMediaOutput.AUDIO + "에 저장했어요 · " + name;
-            } catch (Exception e) { said = "MP3를 만들지 못했어요" + (e.getMessage() == null || e.getMessage().isBlank() ? "" : ": " + e.getMessage()); }
-            finally { YouTubeAudio.forget(file); }
-            String done = said; mp3Running = false;
+            String done = makeMp3(app, v.id(), v.title());
             main.post(() -> { mp3Busy = false; if (isDestroyed()) return; mp3Chip.setEnabled(true); mp3Chip.setText("MP3"); toast(done); });
         });
+    }
+    /** The video MP3 is being made of now: {id, title}, or null (RunningWork: an update makes it again, into the same file). */
+    static volatile String[] mp3Now;
+    /**
+     * The video's sound as an MP3 in 들퍼레/마이튜브 오디오, on the calling (worker) thread; what to say of it. Also what an
+     * update starts again (RunningWork): the same video goes to the same name, never a second file.
+     */
+    static String makeMp3(android.content.Context app, String id, String title) {
+        mp3Running = true; mp3Now = new String[]{id, title == null ? "" : title}; RunningWork.poke();
+        String said; java.io.File file = null;
+        try {
+            file = YouTubeAudio.mp3(app, id, null);
+            String name = mp3Name(title, id);
+            try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+                SharedMediaOutput.save(app, "mytube-mp3-" + id + "-" + file.length(), SharedMediaOutput.AUDIO, name, "audio/mpeg", in, () -> {});
+            }
+            said = "들퍼레/" + SharedMediaOutput.AUDIO + "에 저장했어요 · " + name;
+        } catch (Exception e) { said = "MP3를 만들지 못했어요" + (e.getMessage() == null || e.getMessage().isBlank() ? "" : ": " + e.getMessage()); }
+        finally { YouTubeAudio.forget(file); mp3Running = false; mp3Now = null; RunningWork.poke(); }
+        return said;
     }
     /**
      * The audio tools (Python, ffmpeg, yt-dlp) in the app's Linux, each step after the user says so, then then (for the MP3,
@@ -778,10 +788,10 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         }).show();
     }
     /** The video's title as a file name (no slashes, quotes or control characters), at most 80 characters. */
-    private static String mp3Name(MyTube.Video v) {
-        String base = v.title() == null ? "" : v.title().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").strip();
+    private static String mp3Name(String title, String id) {
+        String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").strip();
         if (base.length() > 80) base = base.substring(0, 80).strip();
-        if (base.isEmpty() || base.equals(".") || base.equals("..")) base = v.id();
+        if (base.isEmpty() || base.equals(".") || base.equals("..")) base = id;
         return base + ".mp3";
     }
 

@@ -120,13 +120,48 @@ final class BuddyHands {
         }
     }
     private static Started no(String why, String fix) { return new Started(false, why, fix, null); }
+
+    // ── 업데이트 뒤 이어서 (RunningWork, UpdateContinue): a phone or browser job cut by an update goes on by itself ──
+    /** The browser journal of each 퍼레 web job (its steps and the page it is on: what an update goes on from). */
+    static final java.util.Map<String, dev.jun.gyeot.core.BrowserJournal> WEB_JOURNALS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Jobs going on after an update: their first send, post, call or submit waits for 준's word (PhoneService.ASK_SENDS). */
+    static final java.util.Set<String> CONTINUED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /**
+     * A phone (web false) or browser (web true) job the update cut, started again with its own words as the authority and the
+     * note before them (InFlight.carry: where it was cut, its last steps, the screen or page read first, nothing repeated),
+     * through the same doors and checks as when 준 asked (money, banking and wipes are still refused). where: the app, or the
+     * page it was on. Its line says "업데이트 뒤 이어서 해요" once.
+     */
+    static Started carryOn(Context c, boolean web, String heard, String request, String where, String note) {
+        if (request == null || request.isBlank()) return no("이어서 할 요청이 남아 있지 않아요.", "");
+        if (heard == null || heard.isBlank()) heard = request;
+        if (AutomationGate.requestsForbiddenStep(heard) || AutomationGate.requestsForbiddenStep(request)) return no(FORBIDDEN, "");
+        String place = where == null ? "" : where.strip(), asked = (note == null || note.isBlank() ? "" : note + "\n") + request;
+        BuddyJobs.Job job = null;
+        try {
+            if (web) {
+                if (!place.isEmpty() && (BuddyJobs.address(place) ? AutomationGate.bankingHost(place.contains("://") ? place : "https://" + place) : AutomationGate.bankingApp(place))) throw new Refused("은행·카드·결제 사이트는 내가 대신 하지 않아. 그건 직접 해 줘.", "");
+                job = BuddyJobs.start(BuddyJobs.WEB, BuddyJobs.host(place), heard, System.currentTimeMillis());
+                CONTINUED.add(job.id); BuddyJobs.progress(job, -1, "", dev.jun.gyeot.core.InFlight.GOES_ON_LINE);
+                engines.web(c, job, asked, place, heard);
+            } else {
+                if (!place.isEmpty() && AutomationGate.bankingApp(place)) throw new Refused("은행·카드·증권·결제 앱은 내가 조작하지 않아. 그건 직접 해 줘.", "");
+                job = BuddyJobs.start(BuddyJobs.PHONE, place, heard, System.currentTimeMillis());
+                CONTINUED.add(job.id); BuddyJobs.progress(job, -1, "", dev.jun.gyeot.core.InFlight.GOES_ON_LINE);
+                BuddyJobs.Job ahead = queueBehind(c, job, asked, place, heard);
+                if (ahead == null) engines.phone(c, job, asked, place, heard);
+            }
+            return new Started(true, dev.jun.gyeot.core.InFlight.GOES_ON_LINE, "", job);
+        } catch (Refused refused) { BuddyJobs.drop(job); if (job != null) CONTINUED.remove(job.id); return no(refused.getMessage(), refused.fix); }
+        catch (RuntimeException failed) { BuddyJobs.drop(job); if (job != null) CONTINUED.remove(job.id); return no("이어서 하지 못했어. " + (failed.getMessage() == null ? "" : failed.getMessage()), ""); }
+    }
     /** What 퍼레 says to money, an account or a wipe asked for (AutomationGate.requestsForbiddenStep). */
     static final String FORBIDDEN = "결제·송금, 계정 탈퇴·전체 삭제·초기화 같은 일은 내가 대신 하지 않아. 그건 직접 해 줘. 지울 걸 하나씩 말해 주면 그건 지울게.";
 
     // ── 폰 작업 차례: one screen, so a second phone job waits for the one on it and starts by itself when that one ends ──
     private record Waiting(Context c, BuddyJobs.Job job, String request, String app, String heard) {}
     private static final java.util.ArrayDeque<Waiting> PHONE_LINE = new java.util.ArrayDeque<>();
-    static { BuddyJobs.listen(BuddyHands::moved); }
+    static { BuddyJobs.listen(BuddyHands::moved); BuddyJobs.listen(j -> { if (j != null && !j.running()) { WEB_JOURNALS.remove(j.id); CONTINUED.remove(j.id); } }); }
     /**
      * The phone job on the screen now when there is one: then job waits behind it (its line says so, 중지 takes it out of the
      * line) and that job is returned; null when the screen is free and job starts now.
@@ -314,6 +349,7 @@ final class BuddyHands {
                 Runnable a = abort.getAndSet(null); if (a != null) { Thread t = new Thread(a, "gyeot-buddy-phone-stop"); t.setDaemon(true); t.start(); }
             });
             BuddyJobs.opens(job, "phone");
+            if (CONTINUED.contains(job.id)) PhoneService.ASK_SENDS.add(control.ticket);
             String task = heard + (request.equals(heard) ? "" : "\n(정리: " + request + ")")
                 + "\n결제·송금·주문 확정 버튼은 누르지 말고 그 직전에 멈춰서, 어디서 멈췄는지 한국어로 알려 주세요. 삭제는 사용자가 지우라고 한 항목만 하고, 전체 삭제·계정 탈퇴·초기화는 하지 마세요.";
             Thread t = new Thread(() -> runPhone(c, store, job, control, abort, dev.jun.gyeot.core.PhoneAgent.clip(task), heard, app, decisions, armedHere[0]), "gyeot-buddy-phone");
@@ -345,6 +381,21 @@ final class BuddyHands {
                         CompletableFuture<JSONObject> response = new CompletableFuture<>();
                         PhoneService.run(name, args, control.ticket, control::check, goal, response::complete);
                         JSONObject value = dev.jun.gyeot.core.PhoneTools.awaitResult(name, args, response, control::check);
+                        // A job going on after an update: its first send, post, call or submit waits for 준's word (it may have
+                        // happened before the update); on 계속 the same step is asked again, on 막기 it is not done.
+                        if (PhoneService.OWNER_ASK.equals(value.optString("error_code"))) {
+                            boolean yes;
+                            try { yes = OwnerAsk.await(c, "업데이트 뒤 이어서 하는 폰 작업", "‘" + job.label + "’을(를) 업데이트 뒤 이어서 하고 있어요. 다음 단계는 "
+                                + value.optString("step", "보내기") + "예요. 업데이트 전에 이미 했을 수 있어서 먼저 물어요. 화면을 보고 아직 안 됐으면 ‘계속’을 눌러 주세요.",
+                                "계속", "막기", MainActivity.class, () -> { try { control.check(); return false; } catch (RuntimeException over) { return true; } }); }
+                            catch (java.util.concurrent.CancellationException over) { throw new IllegalStateException("폰 작업을 멈췄어요."); }
+                            if (!yes) return obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error_code", "owner_declined",
+                                "error", "준이 막았어요: 업데이트 전에 이미 했을 수 있는 단계라 하지 않았어요. 되풀이하지 말고 지금 화면에서 어디까지 됐는지 말하고 끝내세요.");
+                            PhoneService.ASK_SENDS.remove(control.ticket);
+                            CompletableFuture<JSONObject> again = new CompletableFuture<>();
+                            PhoneService.run(name, args, control.ticket, control::check, goal, again::complete);
+                            value = dev.jun.gyeot.core.PhoneTools.awaitResult(name, args, again, control::check);
+                        }
                         PhoneService.takeTiming(value);
                         JSONObject seen = "phone_screen".equals(name) ? value : value.optJSONObject("screen_after");
                         if ("phone_action".equals(name)) {
@@ -435,6 +486,7 @@ final class BuddyHands {
             catch (Exception failed) { gaveUp.set(true); throw new Refused("브라우저를 열지 못했어. " + message(failed, ""), ""); }
             BrowserEngine engine = (BrowserEngine) made[0]; BrowserAgent agent = (BrowserAgent) made[1];
             long lease = agent.lease(); dev.jun.gyeot.core.BrowserJournal journal = agent.journal();
+            WEB_JOURNALS.put(job.id, journal);
             BuddyJobs.opens(job, "browser");
             BuddyJobs.stopper(job, () -> MAIN.post(() -> engine.stopTask(lease, "퍼레에서 브라우저 작업을 중지했어요")));
             watch(job, () -> {

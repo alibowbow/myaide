@@ -1,6 +1,7 @@
 package dev.jun.gyeot;
 
 import android.app.Activity;
+import android.content.Context;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -41,30 +42,93 @@ final class DriveBackupUi {
 
     private void backup() {
         if (busy) { store.status("백업 작업이 이미 진행 중이에요"); return; }
-        busy = true; RunningWork.poke(); store.status("백업을 만드는 중…");
+        busy = true; doing = BACKUP; RunningWork.poke(); store.status("백업을 만드는 중…");
         new Thread(() -> {
             synchronized (RUNNING) {
-                File file = new File(activity.getCacheDir(), "backup-out.zip"); file.delete();
-                try {
-                    JSONObject counts = AppBackupFiles.create(activity, store, file);
-                    String name = AppBackup.fileName(System.currentTimeMillis(), ZoneId.systemDefault()), size = AppBackup.size(file.length());
-                    activity.runOnUiThread(() -> store.status("앱 데이터를 Drive에 올리는 중… " + size));
-                    String root = DriveFolderBackup.root(store);
-                    AppBackupFiles.upload(store, file, name, root);
-                    file.delete();
-                    // Then the 들퍼레 folder, file by file: only what is new or changed goes up.
-                    String files;
-                    try {
-                        DriveFolderBackup.Result folder = DriveFolderBackup.upload(activity, store, root, line -> activity.runOnUiThread(() -> store.status(line)), () -> false);
-                        files = "들퍼레 폴더 파일 " + folder.files + "개" + (folder.moved > 0 ? " (새로 " + folder.moved + "개 · " + AppBackup.size(folder.bytes) + ")" : " (바뀐 것 없음)")
-                            + (folder.notes.isEmpty() ? "" : " · 빠진 파일 " + folder.notes.size() + "개");
-                    } catch (java.io.IOException noFolder) { files = "들퍼레 폴더는 연결되지 않아 빼고 백업했어요"; }
-                    String summary = AppBackup.summary(counts), done = files;
-                    activity.runOnUiThread(() -> store.status("내 드라이브 › 들퍼레 백업에 백업했어요 · 앱 데이터 " + size + (summary.isEmpty() ? "" : " (" + summary + ")") + " · " + done));
-                } catch (Exception failed) { String reason = reason(failed, "백업하지 못했어요."); activity.runOnUiThread(() -> store.error(reason)); }
-                finally { file.delete(); busy = false; }
+                try { String done = backupWork(activity, store, line -> activity.runOnUiThread(() -> store.status(line)), false); activity.runOnUiThread(() -> store.status(done)); }
+                catch (Exception failed) { String reason = reason(failed, "백업하지 못했어요."); activity.runOnUiThread(() -> store.error(reason)); }
+                finally { busy = false; doing = ""; RunningWork.poke(); }
             }
         }, "gyeot-backup").start();
+    }
+    /** What runs now: BACKUP, FOLDER (the app data went up, the folder's files are going) or RESTORE + the backup's id (RunningWork). */
+    static final String BACKUP = "backup", FOLDER = "backup:folder", RESTORE = "restore:";
+    private static volatile String doing = "";
+    static String doing() { return busy ? doing : ""; }
+    /**
+     * A backup to Drive on this (worker) thread, saying how it goes; what to say when it is done. folderOnly: the app data
+     * went up already (an update cut the folder's part), only the 들퍼레 folder's new or changed files go, never a second
+     * copy of the app data.
+     */
+    private static String backupWork(Context c, AppStore store, java.util.function.Consumer<String> status, boolean folderOnly) throws Exception {
+        File file = new File(c.getCacheDir(), "backup-out.zip"); file.delete();
+        try {
+            String root = DriveFolderBackup.root(store), app = "";
+            if (!folderOnly) {
+                JSONObject counts = AppBackupFiles.create(c, store, file);
+                String name = AppBackup.fileName(System.currentTimeMillis(), ZoneId.systemDefault()), size = AppBackup.size(file.length());
+                status.accept("앱 데이터를 Drive에 올리는 중… " + size);
+                AppBackupFiles.upload(store, file, name, root);
+                file.delete();
+                String summary = AppBackup.summary(counts);
+                app = " · 앱 데이터 " + size + (summary.isEmpty() ? "" : " (" + summary + ")");
+            }
+            doing = FOLDER; RunningWork.poke();
+            // Then the 들퍼레 folder, file by file: only what is new or changed goes up.
+            String files;
+            try {
+                DriveFolderBackup.Result folder = DriveFolderBackup.upload(c, store, root, status::accept, () -> false);
+                files = "들퍼레 폴더 파일 " + folder.files + "개" + (folder.moved > 0 ? " (새로 " + folder.moved + "개 · " + AppBackup.size(folder.bytes) + ")" : " (바뀐 것 없음)")
+                    + (folder.notes.isEmpty() ? "" : " · 빠진 파일 " + folder.notes.size() + "개");
+            } catch (java.io.IOException noFolder) { files = "들퍼레 폴더는 연결되지 않아 빼고 백업했어요"; }
+            return "내 드라이브 › 들퍼레 백업에 백업했어요" + app + " · " + files;
+        } finally { file.delete(); }
+    }
+    /** A backup brought in on this (worker) thread: what came in, and whether the app should be opened again. */
+    private record Restored(String message, String line, boolean restart) {}
+    private static Restored restoreWork(Context c, AppStore store, String id, java.util.function.Consumer<String> status) throws Exception {
+        File file = new File(c.getCacheDir(), "backup-down.zip");
+        try {
+            AppBackupFiles.download(store, id, file);
+            status.accept("백업을 이 폰에 더하는 중…");
+            JSONObject added = AppBackupFiles.restore(c, store, file);
+            file.delete();
+            // Then the 들퍼레 folder's files that this phone does not have yet.
+            status.accept("들퍼레 폴더 파일을 받는 중…");
+            String files;
+            try {
+                DriveFolderBackup.Result folder = DriveFolderBackup.download(c, store, status::accept, () -> false);
+                files = folder.files == 0 ? "" : "들퍼레 폴더 파일 " + folder.moved + "개 받음 (Drive에 " + folder.files + "개" + (folder.moved > 0 ? " · " + AppBackup.size(folder.bytes) : "") + ")";
+                for (String note : folder.notes) added.optJSONArray("skipped").put(note);
+            } catch (java.io.IOException noFolder) { files = "들퍼레 폴더가 연결되지 않아 파일은 받지 않았어요. 설정 → 내 휴대폰 › 저장 위치에서 연결한 뒤 다시 가져오면 받아요."; }
+            String summary = AppBackup.summary(added); JSONArray skipped = added.optJSONArray("skipped");
+            StringBuilder notes = new StringBuilder();
+            for (int i = 0; skipped != null && i < skipped.length(); i++) notes.append("\n· ").append(skipped.optString(i));
+            String message = (summary.isEmpty() ? "앱 데이터는 새로 더한 것이 없어요. 이 폰에 이미 있는 내용이에요." : "가져왔어요 · " + summary) + (files.isEmpty() ? "" : "\n" + files) + notes;
+            String line = summary.isEmpty() && files.isEmpty() ? "새로 더한 것이 없어요" : "백업을 가져왔어요" + (summary.isEmpty() ? "" : " · " + summary);
+            return new Restored(message, line, added.optBoolean("restart"));
+        } finally { file.delete(); }
+    }
+    /**
+     * After an update (RunningWork): the backup or restore it cut, once more on its own thread. A restore only adds what this
+     * phone does not have (asking again adds nothing twice); a backup whose app data went up already only sends the folder's
+     * new or changed files. False when one runs already.
+     */
+    static boolean again(Context context, AppStore store, String what) {
+        if (busy || what == null || what.isBlank()) return false;
+        Context c = context.getApplicationContext(); android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        busy = true; doing = what; RunningWork.poke();
+        new Thread(() -> {
+            synchronized (RUNNING) {
+                try {
+                    java.util.function.Consumer<String> status = line -> main.post(() -> store.status(line));
+                    String done = what.startsWith(RESTORE) ? restoreWork(c, store, what.substring(RESTORE.length()), status).line() : backupWork(c, store, status, FOLDER.equals(what));
+                    main.post(() -> store.status(dev.jun.gyeot.core.InFlight.GOES_ON_LINE + " · " + done));
+                } catch (Exception failed) { String reason = reason(failed, what.startsWith(RESTORE) ? "백업을 가져오지 못했어요." : "백업하지 못했어요."); main.post(() -> store.error(reason)); }
+                finally { busy = false; doing = ""; RunningWork.poke(); }
+            }
+        }, "gyeot-backup-again").start();
+        return true;
     }
     private void choose() {
         if (busy) { store.status("백업 작업이 이미 진행 중이에요"); return; }
@@ -94,32 +158,14 @@ final class DriveBackupUi {
     }
     private void restore(AppBackup.Listed backup) {
         if (busy) { store.status("백업 작업이 이미 진행 중이에요"); return; }
-        busy = true; RunningWork.poke(); store.status("백업을 내려받는 중… " + AppBackup.size(backup.size()));
+        busy = true; doing = RESTORE + backup.id(); RunningWork.poke(); store.status("백업을 내려받는 중… " + AppBackup.size(backup.size()));
         new Thread(() -> {
             synchronized (RUNNING) {
-                File file = new File(activity.getCacheDir(), "backup-down.zip");
                 try {
-                    AppBackupFiles.download(store, backup.id(), file);
-                    activity.runOnUiThread(() -> store.status("백업을 이 폰에 더하는 중…"));
-                    JSONObject added = AppBackupFiles.restore(activity, store, file);
-                    file.delete();
-                    // Then the 들퍼레 folder's files that this phone does not have yet.
-                    activity.runOnUiThread(() -> store.status("들퍼레 폴더 파일을 받는 중…"));
-                    String files;
-                    try {
-                        DriveFolderBackup.Result folder = DriveFolderBackup.download(activity, store, line -> activity.runOnUiThread(() -> store.status(line)), () -> false);
-                        files = folder.files == 0 ? "" : "들퍼레 폴더 파일 " + folder.moved + "개 받음 (Drive에 " + folder.files + "개" + (folder.moved > 0 ? " · " + AppBackup.size(folder.bytes) : "") + ")";
-                        for (String note : folder.notes) added.optJSONArray("skipped").put(note);
-                    } catch (java.io.IOException noFolder) { files = "들퍼레 폴더가 연결되지 않아 파일은 받지 않았어요. 설정 → 내 휴대폰 › 저장 위치에서 연결한 뒤 다시 가져오면 받아요."; }
-                    String summary = AppBackup.summary(added); JSONArray skipped = added.optJSONArray("skipped");
-                    StringBuilder notes = new StringBuilder();
-                    for (int i = 0; skipped != null && i < skipped.length(); i++) notes.append("\n· ").append(skipped.optString(i));
-                    String got = files;
-                    String message = (summary.isEmpty() ? "앱 데이터는 새로 더한 것이 없어요. 이 폰에 이미 있는 내용이에요." : "가져왔어요 · " + summary) + (got.isEmpty() ? "" : "\n" + got) + notes;
-                    boolean restart = added.optBoolean("restart");
-                    activity.runOnUiThread(() -> { store.status(summary.isEmpty() && got.isEmpty() ? "새로 더한 것이 없어요" : "백업을 가져왔어요" + (summary.isEmpty() ? "" : " · " + summary)); result(message, restart); });
+                    Restored got = restoreWork(activity, store, backup.id(), line -> activity.runOnUiThread(() -> store.status(line)));
+                    activity.runOnUiThread(() -> { store.status(got.line()); result(got.message(), got.restart()); });
                 } catch (Exception failed) { String reason = reason(failed, "백업을 가져오지 못했어요."); activity.runOnUiThread(() -> store.error(reason)); }
-                finally { file.delete(); busy = false; }
+                finally { busy = false; doing = ""; RunningWork.poke(); }
             }
         }, "gyeot-restore").start();
     }

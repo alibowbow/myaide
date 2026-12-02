@@ -122,6 +122,27 @@ public final class TaskBook {
         for (int i = 0; i < tasks.length(); i++) if (tasks.optJSONObject(i).optString("state").matches("queued|running")) count++;
         return count;
     }
+    /** The tasks waiting or running now, by id, oldest first (what an update would cut: RunningWork). */
+    public synchronized java.util.List<String> pendingIds() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = 0; i < tasks.length(); i++) if (pending(tasks.optJSONObject(i))) out.add(tasks.optJSONObject(i).optString("id"));
+        return out;
+    }
+    /**
+     * After an update (준: "업데이트하면서도 작업은 돌아가게해줘"): the tasks it cut (marked interrupted by restore) wait their
+     * turn again, in their order, once: a research or an analysis only writes its own report, so asking again is safe.
+     * Returns how many went back; one finished, cancelled or gone meanwhile is left as it is.
+     */
+    public synchronized int requeue(java.util.Collection<String> ids) {
+        int back = 0;
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.optJSONObject(i);
+            if (task == null || !ids.contains(task.optString("id")) || !"interrupted".equals(task.optString("state"))) continue;
+            try { task.put("state", "queued").put("resumedAfterUpdate", true); task.remove("error"); back++; } catch (Exception e) { throw new IllegalStateException(e); }
+        }
+        if (back > 0) version++;
+        return back;
+    }
     public synchronized String serialize() { return tasks.toString(); }
     public synchronized long version() { return version; }
 }

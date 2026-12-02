@@ -28,6 +28,16 @@ final class ProjectMaker {
     static boolean anyRunning() { ProjectMaker m = instance; return m != null && !m.running.isEmpty(); }
     /** A project being made now ("" for none): where a notice of its cut opens (RunningWork). */
     static String anyRunningId() { ProjectMaker m = instance; return m == null ? "" : m.running.keySet().stream().findFirst().orElse(""); }
+    /**
+     * Each project being made or changed now, with what was asked ({"id", "mode": make|change, "request", "rename"}): an update
+     * starts it again from that (RunningWork). Same project, same HTML file: asking again writes over it, never a second one.
+     */
+    static java.util.List<org.json.JSONObject> askedNow() {
+        ProjectMaker m = instance; java.util.List<org.json.JSONObject> out = new java.util.ArrayList<>(); if (m == null) return out;
+        for (String id : m.running.keySet()) { org.json.JSONObject a = m.asked.get(id); out.add(a != null ? a : dev.jun.gyeot.core.Jsons.obj("id", id)); }
+        return out;
+    }
+    private final Map<String, org.json.JSONObject> asked = new ConcurrentHashMap<>();
     static synchronized ProjectMaker get(Context c) { if (instance == null) instance = new ProjectMaker(c.getApplicationContext()); return instance; }
 
     private final Context app; private final ProjectBook book;
@@ -114,13 +124,20 @@ final class ProjectMaker {
     // ── the AI ───────────────────────────────────────────────────────
 
     /** The AI writes the project from the request (a new project: its HTML empty until then). */
-    boolean make(String id, String request, boolean rename) { return start(id, "만드는 중", () -> ProjectBook.make(request), rename); }
+    boolean make(String id, String request, boolean rename) { return start(id, "만드는 중", () -> ProjectBook.make(request), rename, dev.jun.gyeot.core.Jsons.obj("id", id, "mode", "make", "request", request, "rename", rename)); }
     /** The AI changes the project as asked, from its HTML as it is. */
-    boolean change(String id, String request) { return start(id, "고치는 중", () -> ProjectBook.change(book.html(id), request), false); }
-    private boolean start(String id, String label, java.util.function.Supplier<String> input, boolean naming) {
+    boolean change(String id, String request) { return start(id, "고치는 중", () -> ProjectBook.change(book.html(id), request), false, dev.jun.gyeot.core.Jsons.obj("id", id, "mode", "change", "request", request)); }
+    /** What an update cut, asked again (RunningWork: askedNow's record). */
+    boolean again(org.json.JSONObject a) {
+        String id = a.optString("id"), request = a.optString("request");
+        if (id.isBlank() || request.isBlank()) return false;
+        return "change".equals(a.optString("mode")) ? change(id, request) : make(id, request, a.optBoolean("rename"));
+    }
+    private boolean start(String id, String label, java.util.function.Supplier<String> input, boolean naming, org.json.JSONObject ask) {
         if (book.project(id) == null) return false;
         AtomicReference<Runnable> cancel = new AtomicReference<>();
         if (running.putIfAbsent(id, cancel) != null) return false;
+        asked.put(id, ask);
         RunningWork.poke();
         failed.remove(id);
         what.put(id, label); changed(id);
@@ -142,7 +159,7 @@ final class ProjectMaker {
             } catch (Exception e) {
                 failed.put(id, stopping.remove(id) ? "멈췄어요." : e.getMessage() == null || e.getMessage().isBlank() ? "만들지 못했어요." : e.getMessage());
             } finally {
-                running.remove(id); what.remove(id); stopping.remove(id); changed(id);
+                running.remove(id); asked.remove(id); what.remove(id); stopping.remove(id); changed(id); RunningWork.poke();
             }
         });
         return true;
