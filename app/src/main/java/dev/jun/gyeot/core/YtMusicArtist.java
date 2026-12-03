@@ -235,7 +235,9 @@ public final class YtMusicArtist {
     private static void walk(Object o, String key, List<JSONObject> out, int depth) {
         if (depth > 60 || o == null) return;
         if (o instanceof JSONObject j) {
-            for (String k : j.keySet()) {
+            // (Android's org.json has keys(), not keySet())
+            for (java.util.Iterator<String> ks = j.keys(); ks.hasNext(); ) {
+                String k = ks.next();
                 Object v = j.opt(k);
                 if (k.equals(key) && v instanceof JSONObject found) out.add(found);
                 walk(v, key, out, depth + 1);
