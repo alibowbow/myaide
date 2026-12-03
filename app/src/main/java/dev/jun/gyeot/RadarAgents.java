@@ -208,6 +208,18 @@ final class RadarAgents {
         return answered;
     }
 
+    /** Why a look the user asked for did not answer, in words: the AI and its error from the run's log, or that no AI could take it. */
+    static String failure(RadarStore radar, String key, Agents.Role role) {
+        List<JSONObject> runs = radar.lines("agent_runs.jsonl");
+        for (int i = runs.size() - 1; i >= 0; i--) {
+            JSONObject x = runs.get(i);
+            if (!key.equals(x.optString("key"))) continue;
+            String by = x.optString("by", x.optString("engine"));
+            return "조사하지 못했어요" + (by.isEmpty() ? "" : " · " + by) + ": " + x.optString("error", "답이 없었어요");
+        }
+        return "조사하지 못했어요: " + (role == null ? "모르는 역할이에요" : why(role));
+    }
+
     record Answer(String text, JSONArray sources) {}
     /** One request: Grok with web and X search for the social role, else the main chat's client with web search where it can. */
     static Answer ask(AppStore store, Agents.Option by, Agents.Role role, String instructions, String input, BooleanSupplier stopped) throws Exception {

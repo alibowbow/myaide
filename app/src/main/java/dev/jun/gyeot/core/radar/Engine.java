@@ -80,7 +80,7 @@ public final class Engine {
         f.closedDay = (int) closed.toEpochDay();
         f.today = (int) at.atZone(MarketClock.ET).toLocalDate().toEpochDay();
         ThemeBook book = store.themes(now);
-        if (store.read("themes.json").length() == 0) store.putThemes(book);
+        synchronized (store.themesLock) { if (store.read("themes.json").length() == 0) store.putThemes(book); }
 
         // 1. the whole market (Nasdaq's screener: every listed stock, delayed)
         Reply s = get(net, Feeds.nasdaqScreener(""), NASDAQ, f);
@@ -338,7 +338,7 @@ public final class Engine {
             for (Journal.Forecast f : Radar.forecasts(r)) if (ids.add(f.id)) { all.add(f); o.forecastsAdded++; }
             Bars spy = in.bars.get("SPY");
             for (Journal.Forecast f : all) {
-                if (f.judged() && f.outcome.has("ex60")) continue;
+                if (f.judged() && f.outcome.has("ex60") && (f.outcome.has("cost_side") || !Journal.bearish(f.kind))) continue;
                 Map<String, Bars> mine = new HashMap<>();
                 for (String s : f.members) mine.put(s, in.bars.containsKey(s) ? in.bars.get(s) : store.bars(s));
                 if (Journal.score(f, mine, spy, COST_BPS)) o.forecastsScored++;
@@ -446,6 +446,9 @@ public final class Engine {
             store.append("agent_runs.jsonl", row, "key");
             return row;
         }
+        synchronized (store.themesLock) { return absorbed(store, ask, a, row, citations, engine, label, now); }
+    }
+    private static JSONObject absorbed(RadarStore store, Events.Ask ask, JSONObject a, JSONObject row, JSONArray citations, String engine, String label, long now) throws IOException {
         ThemeBook book = store.themes(now);
         Set<String> known = new LinkedHashSet<>();
         for (ThemeBook.Theme t : book.watched()) known.add(t.id);

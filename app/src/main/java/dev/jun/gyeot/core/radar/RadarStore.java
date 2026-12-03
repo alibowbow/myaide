@@ -45,6 +45,7 @@ public final class RadarStore {
 
     // ---- documents ----
 
+    /** A document as saved (a shared object, the same for every caller: read it, or copy it before changing it, as Engine.copy). */
     public synchronized JSONObject read(String name) {
         Path p = dir.resolve(name);
         Object hit = cached(name, p);
@@ -125,9 +126,16 @@ public final class RadarStore {
     public ThemeBook themes(long now) {
         JSONObject o = read("themes.json");
         if (o.length() == 0) return ThemeBook.seeds(now);
-        return ThemeBook.fromJson(o);
+        ThemeBook b = ThemeBook.fromJson(o);
+        b.addMissingSeeds(now);
+        return b;
     }
     public void putThemes(ThemeBook b) throws IOException { write("themes.json", b.toJson()); }
+    /**
+     * Held while the theme book is read, changed and written back (the screen's 감시·보관·추가, an AI look's findings, a refresh
+     * writing it the first time): each runs on its own thread, and two of them interleaved lost one's change.
+     */
+    public final Object themesLock = new Object();
 
     public Map<String, Lifecycle.Track> tracks() {
         Map<String, Lifecycle.Track> out = new LinkedHashMap<>();

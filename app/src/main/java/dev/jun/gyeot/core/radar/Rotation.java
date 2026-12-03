@@ -19,15 +19,17 @@ public final class Rotation {
 
     /** A period: its name, the lookback the RS line is compared over, and the step between trail points (trading days). */
     public record Period(String id, String label, int lookback, int step) {}
+    // One daily period: '장중' was the same lookback and step as '1일' (the provisional run's today is already in the daily bars).
     public static final List<Period> PERIODS = List.of(
-            new Period("intraday", "장중", 10, 1),
             new Period("1d", "1일", 10, 1),
             new Period("5d", "5일", 20, 5),
             new Period("20d", "20일", 50, 10),
             new Period("60d", "60일", 100, 20));
     public static Period period(String id) {
-        for (Period p : PERIODS) if (p.id().equals(id)) return p;
-        return PERIODS.get(2);
+        String want = "intraday".equals(id) ? "1d" : id;
+        for (Period p : PERIODS) if (p.id().equals(want)) return p;
+        for (Period p : PERIODS) if (p.id().equals("20d")) return p;
+        return PERIODS.get(0);
     }
 
     public record Point(int day, double ratio, double momentum) {
@@ -55,13 +57,11 @@ public final class Rotation {
             if (Bars.good(avg) && avg > 0 && Bars.good(rs[i])) norm[i] = 100 * rs[i] / avg;
         }
         for (int i = 0; i < n; i++) ratio[i] = 100 + z(norm, i, p.lookback());
-        for (int i = p.step(); i < n; i++) {
-            double[] roc = new double[n];
-            java.util.Arrays.fill(roc, Double.NaN);
-            for (int k = Math.max(p.step(), i - p.lookback() + 1); k <= i; k++)
-                if (Bars.good(ratio[k]) && Bars.good(ratio[k - p.step()])) roc[k] = ratio[k] - ratio[k - p.step()];
-            mom[i] = 100 + z(roc, i, p.lookback());
-        }
+        // The ratio's change over a step, once (it was rebuilt as a whole array for every day), then z-scored over the lookback.
+        double[] roc = new double[n];
+        java.util.Arrays.fill(roc, Double.NaN);
+        for (int k = p.step(); k < n; k++) if (Bars.good(ratio[k]) && Bars.good(ratio[k - p.step()])) roc[k] = ratio[k] - ratio[k - p.step()];
+        for (int i = p.step(); i < n; i++) mom[i] = 100 + z(roc, i, p.lookback());
         for (int k = points - 1; k >= 0; k--) {
             int i = n - 1 - k * p.step();
             if (i < 0) continue;

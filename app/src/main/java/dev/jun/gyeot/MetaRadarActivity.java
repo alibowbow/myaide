@@ -218,13 +218,15 @@ public final class MetaRadarActivity extends Activity {
             if (!List.of("active", "candidate", "archived").contains(status)) return "그 상태로는 바꿀 수 없어요.";
             try {
                 long now = System.currentTimeMillis();
-                ThemeBook book = engine.store.themes(now);
-                ThemeBook.Theme t = book.theme(id);
-                if (t == null) return "테마를 찾지 못했어요.";
-                String before = t.status;
-                if (!book.setStatus(id, status, now)) return "";
-                engine.store.putThemes(book);
-                engine.store.audit("theme_status", new JSONObject().put("theme", id).put("from", before).put("to", status).put("by", "user"), now);
+                synchronized (engine.store.themesLock) {
+                    ThemeBook book = engine.store.themes(now);
+                    ThemeBook.Theme t = book.theme(id);
+                    if (t == null) return "테마를 찾지 못했어요.";
+                    String before = t.status;
+                    if (!book.setStatus(id, status, now)) return "";
+                    engine.store.putThemes(book);
+                    engine.store.audit("theme_status", new JSONObject().put("theme", id).put("from", before).put("to", status).put("by", "user"), now);
+                }
                 recompute();
                 return "";
             } catch (Exception e) { return "바꾸지 못했어요: " + e.getMessage(); }
@@ -234,15 +236,18 @@ public final class MetaRadarActivity extends Activity {
             if (name == null || name.isBlank()) return "이름을 적어 주세요.";
             try {
                 long now = System.currentTimeMillis();
-                ThemeBook book = engine.store.themes(now);
-                List<String> words = split(keywords, false), syms = split(symbols, true);
-                String id = book.addCandidate(name.trim(), words, syms, "직접 추가", now);
-                if (id.isEmpty()) return "같은 이름의 테마가 이미 있어요.";
-                ThemeBook.Theme t = book.theme(id);
-                t.origin = "user"; t.status = "active"; t.group = "직접 추가";
-                for (ThemeBook.Membership m : t.members) m.basis = "직접 추가 (출처 확인 전)";
-                engine.store.putThemes(book);
-                engine.store.audit("theme_added", new JSONObject().put("theme", id).put("name", t.name).put("by", "user"), now);
+                String id;
+                synchronized (engine.store.themesLock) {
+                    ThemeBook book = engine.store.themes(now);
+                    List<String> words = split(keywords, false), syms = split(symbols, true);
+                    id = book.addCandidate(name.trim(), words, syms, "직접 추가", now);
+                    if (id.isEmpty()) return "같은 이름의 테마가 이미 있어요.";
+                    ThemeBook.Theme t = book.theme(id);
+                    t.origin = "user"; t.status = "active"; t.group = "직접 추가";
+                    for (ThemeBook.Membership m : t.members) m.basis = "직접 추가 (출처 확인 전)";
+                    engine.store.putThemes(book);
+                    engine.store.audit("theme_added", new JSONObject().put("theme", id).put("name", t.name).put("by", "user"), now);
+                }
                 recompute();
                 return "ok:" + id;
             } catch (Exception e) { return "추가하지 못했어요: " + e.getMessage(); }
@@ -256,17 +261,21 @@ public final class MetaRadarActivity extends Activity {
             ThemeBook.Theme t = engine.store.themes(now).theme(id);
             if (t == null) { asking.set(false); return "테마를 찾지 못했어요."; }
             new Thread(() -> {
+                String said = "조사하지 못했어요.";
                 try {
-                    Events.Ask ask = new Events.Ask(r, List.of(id), "직접 요청: " + t.name, "u_" + r + "_" + id + "_" + now);
+                    Events.Ask ask = new Events.Ask(r, List.of(id), "직접 요청: " + t.name, Events.USER_KEY + r + "_" + id + "_" + now);
                     Radar.Run run = engine.current();
                     AppStore app = ((GyeotApp) getApplication()).store();
                     // The user asked: it finishes even if the screen closes.
-                    RadarAgents.research(app, engine.store, run, List.of(ask), RadarEngine.paidOk(engine.store.settings()), () -> false, what -> {});
+                    int answered = RadarAgents.research(app, engine.store, run, List.of(ask), RadarEngine.paidOk(engine.store.settings()), () -> false, what -> {});
+                    said = answered > 0 ? "조사를 마쳤어요" : RadarAgents.failure(engine.store, ask.key(), dev.jun.gyeot.core.radar.Agents.role(r));
                     recompute();
-                } catch (RuntimeException ignored) {
+                } catch (RuntimeException e) {
+                    said = "조사하지 못했어요: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
                 } finally {
                     asking.set(false);
-                    main.post(() -> { if (web != null && !destroyed) web.evaluateJavascript("window.radarResearched&&radarResearched(" + JSONObject.quote(id) + ")", null); });
+                    String told = said;
+                    main.post(() -> { if (web != null && !destroyed) web.evaluateJavascript("window.radarResearched&&radarResearched(" + JSONObject.quote(id) + "," + JSONObject.quote(told) + ")", null); });
                 }
             }, "meta-radar-ask").start();
             return "";

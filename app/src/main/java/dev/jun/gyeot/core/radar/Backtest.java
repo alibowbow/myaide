@@ -21,7 +21,8 @@ public final class Backtest {
 
     public record Config(int from, int to, double threshold, double surge, int horizon, double costBps, int cooldown, String signal,
                          boolean hindsightCatalysts, Scores.Weights weights) {
-        public static Config standard(int from, int to) { return new Config(from, to, 60, 0.15, 20, 30, 10, "emerging", false, Scores.DEFAULT); }
+        /** The live alert's rule ("live"); "emerging" crosses the threshold on one day, "state" takes a lifecycle move up. */
+        public static Config standard(int from, int to) { return new Config(from, to, 60, 0.15, 20, 30, 10, "live", false, Scores.DEFAULT); }
         public Config withThreshold(double t) { return new Config(from, to, t, surge, horizon, costBps, cooldown, signal, hindsightCatalysts, weights); }
         public JSONObject toJson() {
             return ThemeMath.Jsonish.obj("from", from, "to", to, "threshold", threshold, "surge", surge, "horizon", horizon, "cost_bps", costBps,
@@ -61,6 +62,8 @@ public final class Backtest {
         }
     }
     static double round(double x) { return Bars.good(x) ? Math.round(x * 10_000) / 10_000.0 : x; }
+    /** Trading days replayed before a period without being recorded. */
+    static final int WARMUP = 40;
 
     /** The replay of one theme. members: the list used (today's, noted as a bias); catalysts may be empty. */
     public static Result run(String theme, List<ThemeMath.Member> members, Map<String, Bars> bars, ThemeMath.Bench bench, List<Catalysts.Catalyst> catalysts,
@@ -85,7 +88,10 @@ public final class Backtest {
         int lastSignal = Integer.MIN_VALUE / 2, dwell = 0;
         List<Double> breadthHistory = new ArrayList<>();
         List<Double> breadth5 = new ArrayList<>();
-        for (int i = a; i <= b; i++) {
+        boolean told = false;
+        // A warm-up before the period: the lifecycle, the day before's score and the streak start where they would be, not empty
+        // (the first days of a period, a walk-forward's test block above all, read a theme just discovered). Nothing is recorded.
+        for (int i = Math.max(0, a - WARMUP); i <= b; i++) {
             int day = spy.day[i];
             ThemeMath.Snapshot s = ThemeMath.of(theme, members, bars, bench, day);
             r.leakChecks++;
@@ -95,7 +101,7 @@ public final class Backtest {
             Catalysts.Stats cs = Catalysts.stats(theme, catalysts, asOfMs, cfg.hindsightCatalysts(), false);
             breadthHistory.add(s.breadthOut20);
             breadth5.add(s.breadthOut5);
-            double avgOut20 = average(breadthHistory, 20);
+            double avgOut20 = Bars.good(s.breadthOut20Avg) ? s.breadthOut20Avg : average(breadthHistory, 20);
             Scores.Context ctx = new Scores.Context(cs, Double.NaN, Double.NaN, 0, Map.of(), avgOut20);
             Map<String, Scores.Score> sc = Scores.of(s, ctx, cfg.weights());
             Double e = sc.get("emerging").value();
@@ -104,11 +110,20 @@ public final class Backtest {
             JSONObject change = Lifecycle.step(track, day, dwell, v, List.of());
             dwell = change != null ? 0 : dwell + 1;
             boolean sig;
+            double th = cfg.threshold();
             if (cfg.signal().equals("state")) {
                 sig = change != null && !change.optBoolean("first") && List.of("EARLY_FLOW", "IGNITION", "REACTIVATED").contains(change.optString("to"));
+            } else if (cfg.signal().equals("live")) {
+                // The live 발화 alert's rule (Radar.events): the threshold two days running, or a leap to 15 above it by 20 in a day;
+                // told once per streak. The backtest crossed the threshold on one day before, a different signal from the alert's.
+                boolean on = e != null && e >= th && (before != null && before >= th || e >= th + 15 && (before == null || e - before >= 20));
+                sig = on && !told;
+                if (on) told = true;
+                if (e == null || e < th) told = false;
             } else {
-                sig = e != null && e >= cfg.threshold() && (before == null || before < cfg.threshold());
+                sig = e != null && e >= th && (before == null || before < th);
             }
+            if (i < a) { before = e; continue; }
             if (sig && i - lastSignal < cfg.cooldown()) sig = false;
             if (sig) lastSignal = i;
             before = e;
@@ -188,6 +203,8 @@ public final class Backtest {
         if (!cfg.hindsightCatalysts()) r.biases.add("촉매: 그날까지 수집된 것만 (과거 촉매는 대부분 비어 있어 가격·거래량 위주의 재현)");
         else r.biases.add("주의: 나중에 수집한 과거 촉매를 포함 (사후 지식이 섞임)");
         r.biases.add("비용 " + (int) cfg.costBps() + "bp 반영 · 체결 가능성은 거래대금 $1M 미만 종목을 얇음으로만 표시");
+        r.biases.add("한 테마만 재현해서 '시장 주도'(테마 거래대금 상위) 상태는 나오지 않아요 · 기간 앞 " + WARMUP + "거래일은 준비로만 돌려요");
+        if (cfg.signal().equals("live")) r.biases.add("신호: 실제 알림과 같은 규칙 (" + Math.round(cfg.threshold()) + "점 이틀 또는 " + Math.round(cfg.threshold() + 15) + "점으로 하루 +20)");
         return r;
     }
     static double average(List<Double> xs, int last) {

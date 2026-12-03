@@ -142,11 +142,12 @@ final class RadarEngine {
             if (o.forecastsAdded > 0) said.add("새 예측 기록 " + o.forecastsAdded + "개");
             if (o.forecastsScored > 0) said.add("채점한 예측 " + o.forecastsScored + "개");
             changed();
+            boolean reread = false;
             if (!r.provisional && !stopped.getAsBoolean()) {
                 Set<String> moving = Engine.moving(store, now);
                 if (!moving.isEmpty()) {
                     doing("SEC 공시 확인 중 (" + moving.size() + "종목)");
-                    try { Engine.sec(store, net, moving, settings.optString("sec_contact"), now, pace); }
+                    try { reread = Engine.sec(store, net, moving, settings.optString("sec_contact"), now, pace) > 0; }
                     catch (IOException e) { said.add("SEC 공시를 읽지 못했어요: " + e.getMessage()); }
                 }
             }
@@ -155,9 +156,12 @@ final class RadarEngine {
                 Set<String> paidOk = paidOk(settings);
                 int answered = RadarAgents.research(appStore, store, r, o.asks, paidOk, stopped, this::doing);
                 said.add("AI 조사 " + answered + "/" + o.asks.size() + "건");
-                // The catalysts it found count in the scores: the run again for the screen (pure; tracks moved once, in after).
-                if (answered > 0) last = Radar.run(Engine.input(store, f, System.currentTimeMillis()));
+                reread |= answered > 0;
             }
+            // The filings' risk and the catalysts found count in the scores: the run again for the screen, at once (pure; tracks moved
+            // once, in after). Before, new filings waited for the next refresh when no AI look answered. The saved files hold them, so
+            // a run computed after a restart has them too.
+            if (reread) { last = Radar.run(Engine.input(store, f, System.currentTimeMillis())); changed(); }
             store.audit("refresh", new JSONObject().put("as_of", r.asOf).put("provisional", r.provisional).put("asked", f.asked)
                     .put("failed", f.failed.size()).put("alerts", o.alerts.size()).put("asks", o.asks.size()), System.currentTimeMillis());
         } catch (InterruptedException stoppedNow) {

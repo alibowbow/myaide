@@ -108,6 +108,9 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     check(rot.dots >= 5 && /RRG/.test(rot.note) && rot.w <= width, name + ' 순환: ' + rot.dots + ' points, ' + Math.round(rot.w) + 'px wide, RRG note');
     await page.locator('#main svg circle[fill=transparent]').first().dispatchEvent('click'); await page.waitForTimeout(150);
     check(/꼬리는 최근/.test(await page.evaluate(() => document.querySelector('#main').innerText)), name + ' 순환: a tapped point shows its name and trail');
+    // One daily period: '장중' in a session (it was 장중 and 1일 side by side, the same numbers twice).
+    const periods = await page.$$eval('#main .sw button', b => b.map(x => x.textContent));
+    check(periods.join(',') === (read('overview').provisional ? '장중' : '1일') + ',5일,20일,60일', name + ' 순환: periods ' + periods.join(', '));
     // 히트맵 (준, 2026-12-04: "물빠진 붉은색만 쓰는데 색상을 적절하게 다양히 활용해줘", "가독성이 별로야"): every tile's words readable on
     // its color (4.5:1, light and dark), the score on the teal ramp in several steps, the return red ↑ / blue ↓, the state in its own
     // color, the groups in their fixed order each with its own color, and nothing on a tile cut short.
@@ -227,6 +230,12 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.click('#detail button >> text=AI 조사');
     a = await asked(page);
     check(a.some(x => x[0] === 'research' && x[1] === 'pqc' && x[2] === 'redteam'), 'detail: AI 조사 asks the app for that role ' + JSON.stringify(a));
+    // While the look runs, the bar says so; when it ends, the app's words (done, or why not) are shown.
+    const looking = await page.evaluate(() => ({ on: document.querySelector('#running').classList.contains('on'), doing: document.querySelector('#doing').textContent }));
+    check(looking.on && /AI 조사 중/.test(looking.doing) && /반박/.test(looking.doing), 'detail: the bar shows the running look ' + JSON.stringify(looking));
+    await page.evaluate(() => window.radarResearched('pqc', '조사하지 못했어요 · ChatGPT: 한도에 닿았어요'));
+    const after = await page.evaluate(() => ({ on: document.querySelector('#running').classList.contains('on'), toast: document.querySelector('#toast').textContent }));
+    check(!after.on && /조사하지 못했어요/.test(after.toast), 'detail: a failed look is said as failed, not 마쳤어요 ' + JSON.stringify(after));
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_detail.png') });
     // A theme the radar does not compute now: said, not a crash.
     await page.evaluate(() => window.radarOpen('nope'));
@@ -289,6 +298,29 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     const s = a.find(x => x[0] === 'saveSettings');
     check(!!s && s[1].every === 15 && Array.isArray(s[1].paid_ok) && s[1].paid_ok.length === 0 && s[1].alerts && s[1].alerts.min_score === 60, 'settings: saved through the app, no paid AI unticked ' + JSON.stringify(s && s[1]));
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_settings.png'), fullPage: true });
+    await page.close();
+  }
+  // Settings: the default quiet hours cover the US session, and that is said; an archived theme can be watched again;
+  // a rotation period saved before ('intraday') reads as the daily one.
+  {
+    const answers = { settings: () => Object.assign(read('settings'), { engines: [],
+      archived: [{ id: 'old_theme', name: '보관한 <b>테마</b>', group: 'AI·컴퓨팅', members: 4, since: '2026-11-20 09:00 KST' }] }) };
+    const { page, errors } = await open(browser, 412, 860, answers);
+    await page.evaluate(() => { localStorage.setItem('radar.rot', 'intraday'); localStorage.setItem('radar.tab', 'rotation'); });
+    await page.reload(); await page.waitForSelector('#main .card');
+    await page.click('#tabs .chip:text-is("순환")'); await page.waitForTimeout(200);
+    const picked = await page.evaluate(() => ({ on: (document.querySelector('#main .sw button.on') || {}).textContent, dots: document.querySelectorAll('#main svg circle').length }));
+    check(picked.on === (read('overview').provisional ? '장중' : '1일') && picked.dots >= 5, 'rotation: a saved 장중 reads as the daily period ' + JSON.stringify(picked));
+    await page.click('#tabs .chip:text-is("설정")'); await page.waitForSelector('text=보관한 테마');
+    const t = await page.evaluate(() => document.querySelector('#main').innerText);
+    check(/미국 정규장은 한국 시각/.test(t), 'settings: the quiet hours over the US session are said');
+    check(/보관한 <b>테마<\/b>/.test(t) && /종목 4개/.test(t), 'settings: the archived theme listed, its name as text');
+    await page.click('#main .pill.sm >> text=다시 감시');
+    const a = await asked(page);
+    check(a.some(x => x[0] === 'setStatus' && x[1] === 'old_theme' && x[2] === 'active'), 'settings: 다시 감시 asks the app ' + JSON.stringify(a));
+    check(await sideways(page) <= 0, 'settings: no sideways scroll with the archive');
+    if (shots) await page.screenshot({ path: path.join(shots, 'radar_settings_archive.png'), fullPage: true });
+    check(errors.length === 0, 'settings archive: no page errors ' + JSON.stringify(errors.slice(0, 3)));
     await page.close();
   }
 

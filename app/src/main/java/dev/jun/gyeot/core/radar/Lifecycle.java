@@ -103,7 +103,8 @@ public final class Lifecycle {
         ThemeMath.Snapshot s = in.snap();
         List<String> why = new ArrayList<>();
         if (s == null || !s.has()) {
-            boolean latent = in.catalysts() != null && in.catalysts().score() >= 40;
+            boolean latent = in.catalysts() != null && in.catalysts().score() >= 40
+                    && (current == State.UNDISCOVERED || current == State.DORMANT || current == State.LATENT);
             if (latent) why.add("시세 자료 없음 · 촉매 점수 " + num(in.catalysts().score()));
             return new Verdict(latent ? State.LATENT : current, false, why, false);
         }
@@ -181,10 +182,16 @@ public final class Lifecycle {
             why.add(flowText(ratio, ewFlow) + " · 거래량 2배↑ 종목 " + loudMembers + "개 · 5일 초과수익 " + pct(move5) + " (가격은 아직)");
             return new Verdict(State.EARLY_FLOW, false, why, false);
         }
-        // Latent: a real catalyst, no flow yet.
-        if (catalyst >= 40) {
+        // Latent: a real catalyst, no flow yet, for a theme not yet moving (미발견·휴면). A theme that is moving or past its run and
+        // only resting does not go back to 잠복 because it has a catalyst: it stays as it is (below).
+        if (catalyst >= 40 && (current == State.UNDISCOVERED || current == State.DORMANT || current == State.LATENT)) {
             why.add("촉매 점수 " + num(catalyst) + " · 수급 변화 없음");
             return new Verdict(State.LATENT, false, why, false);
+        }
+        // A catalyst that faded (old, refuted) without flow coming: 잠복 rests as 휴면 instead of staying 잠복 for good.
+        if (current == State.LATENT && in.daysInState() >= FADE_DAYS && catalyst < 20) {
+            why.add("잠복 " + in.daysInState() + "거래일 · 촉매 점수 " + num(catalyst) + "로 줄었고 수급 변화 없음");
+            return new Verdict(State.DORMANT, false, why, false);
         }
         // Nothing new: the current state stands (an active theme does not fall back to 미발견 for a quiet day).
         why.add("새 신호 없음");

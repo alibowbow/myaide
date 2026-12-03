@@ -120,6 +120,23 @@ public final class Quant {
         return m;
     }
 
+    /**
+     * Whether bar t broke out (Metrics.breakout: a 60-day box or high, a 52-week high, a downtrend line, a held gap) from the bars
+     * alone, without the rest of the metrics: ThemeMath.recentBreakout asks it for 5 days of every member, and the whole metrics
+     * (benchmarks aligned, beta, OBV, VWAP, averages) five times over was most of a backtest's time. The same rules as of().
+     */
+    public static boolean breakoutAt(Bars s, int t) {
+        if (t < 1 || t >= s.size) return false;
+        double[] c = s.close;
+        double high252 = maxHigh(s, t - 252, t - 1);
+        if (t >= 252 && Bars.good(high252) && (Bars.good(s.high[t]) ? s.high[t] : c[t]) > high252) return true;
+        double high60 = maxClose(c, t - 60, t - 1);
+        boolean newHigh60 = t >= 60 && Bars.good(high60) && c[t] > high60;
+        if (newHigh60) return true;
+        if (downtrendBreak(s, t, 120)) return true;
+        return s.open[t] > s.high[t - 1] && c[t] > s.high[t - 1];
+    }
+
     // ---- series helpers (index t is "today"; nothing after t is read) ----
 
     public static double ret(double[] c, int t, int n) {

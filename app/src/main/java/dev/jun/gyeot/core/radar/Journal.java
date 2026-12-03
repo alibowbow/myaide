@@ -62,17 +62,22 @@ public final class Journal {
      * SPY's; the theme is the equal-weight average of the members it had then. Returns true when something new was filled.
      */
     public static boolean score(Forecast f, Map<String, Bars> bars, Bars spy, double costBps) {
-        if (spy == null) return false;
+        boolean changed = against(f, costBps);
+        if (spy == null) return changed;
         int start = spy.indexOn(f.day);
         if (start < 0) start = spy.lastAtOrBefore(f.day);
-        if (start < 0) return false;
-        boolean changed = false;
+        if (start < 0) return changed;
+        // The round trip's cost always counts against the signal: a buy idea earns the excess less the cost, a warning (acting on it
+        // means selling or staying out) is right only when the theme lags by more than the cost. Before, the cost was taken off a
+        // warning's excess too, so a theme that beat SPY by 0.2% counted as the warning's hit.
+        double cost = (bearish(f.kind) ? 1 : -1) * costBps / 10_000.0;
         for (int h : HORIZONS) {
             String key = "ex" + h;
             if (f.outcome.has(key) || start + h >= spy.size) continue;
             double ex = themeExcess(f.members, bars, spy, start, start + h);
             if (!Bars.good(ex)) continue;
-            Bars.put(f.outcome, key, Math.round((ex - costBps / 10_000.0) * 10_000) / 10_000.0);
+            Bars.put(f.outcome, key, Math.round((ex + cost) * 10_000) / 10_000.0);
+            if (!f.outcome.has(COST_SIDE)) Bars.put(f.outcome, COST_SIDE, "against");
             changed = true;
         }
         if (!f.outcome.has("mfe") && start + JUDGED_AT < spy.size) {
@@ -90,6 +95,26 @@ public final class Journal {
             changed = true;
         }
         return changed;
+    }
+    /** Marks an outcome whose cost was put against the signal (warnings scored before that mark had it the wrong way). */
+    static final String COST_SIDE = "cost_side";
+    /**
+     * A warning scored before the cost was put against it: its excesses had the cost taken off (twice the cost too low), so they
+     * are put right once and its hit judged again. A buy idea's were already right. Returns true when it changed something.
+     */
+    static boolean against(Forecast f, double costBps) {
+        if (f.outcome.has(COST_SIDE) || !bearish(f.kind)) return false;
+        boolean any = false;
+        for (int h : HORIZONS) {
+            String key = "ex" + h;
+            if (!f.outcome.has(key) || f.outcome.isNull(key)) continue;
+            Bars.put(f.outcome, key, Math.round((f.outcome.optDouble(key) + 2 * costBps / 10_000.0) * 10_000) / 10_000.0);
+            any = true;
+        }
+        if (!any) return false;
+        Bars.put(f.outcome, COST_SIDE, "against");
+        if (f.outcome.has("hit") && f.outcome.has("ex" + JUDGED_AT)) Bars.put(f.outcome, "hit", f.outcome.optDouble("ex" + JUDGED_AT) < 0);
+        return true;
     }
     /** The members' equal-weight return from day index a to b of SPY's calendar, less SPY's. NaN if no member has both days. */
     public static double themeExcess(List<String> members, Map<String, Bars> bars, Bars spy, int a, int b) {

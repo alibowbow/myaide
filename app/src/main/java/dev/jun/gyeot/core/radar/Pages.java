@@ -30,6 +30,18 @@ public final class Pages {
         for (String k : Bars.keys(s)) Bars.put(out, k, s.opt(k));
         JSONObject a = Events.Settings.of(s.optJSONObject("alerts")).toJson();
         Bars.put(out, "alerts", a);
+        // The themes for the 관심 테마 chips (also before the first refresh, when the overview has none), and the archived ones, which
+        // no other tab shows: each can be watched again from here (it was a dead end: archived themes left every list).
+        long now = System.currentTimeMillis();
+        ThemeBook book = store.themes(now);
+        JSONArray watched = new JSONArray(), archived = new JSONArray();
+        for (ThemeBook.Theme t : book.themes) {
+            if (t.status.equals("merged")) continue;
+            JSONObject x = ThemeMath.Jsonish.obj("id", t.id, "name", t.name, "group", t.group, "members", t.active(now).size());
+            if (t.status.equals("archived")) { Bars.put(x, "since", MarketClock.both(t.changedAt)); archived.put(x); }
+            else watched.put(x);
+        }
+        Bars.put(out, "themes", watched); Bars.put(out, "archived", archived);
         return out;
     }
     /**
@@ -298,7 +310,7 @@ public final class Pages {
         }
         return ThemeMath.Jsonish.obj("forecasts", list, "judged", judged, "open", all.size() - judged,
                 "by_kind", Journal.summary(all, "kind"), "by_theme", Journal.summary(all, "theme"), "by_source", Journal.summary(all, "by"),
-                "method", "신호를 낸 날의 구성 종목 동일가중 수익률 − SPY · 1·3·5·10·20·60거래일 · 왕복 비용 " + Math.round(Engine.COST_BPS) + "bp 차감 · 20거래일에 적중 판정 · 실패한 신호도 지우지 않아요");
+                "method", "신호를 낸 날의 구성 종목 동일가중 수익률 − SPY · 1·3·5·10·20·60거래일 · 왕복 비용 " + Math.round(Engine.COST_BPS) + "bp는 늘 신호에 불리하게 (상승 신호는 빼고 하락 경고는 더해서) · 20거래일에 적중 판정 · 실패한 신호도 지우지 않아요");
     }
 
     // ---- the backtest lab ----

@@ -74,6 +74,7 @@ public final class MetaRadarRegression {
         events();
         journal(bars);
         backtest(bars);
+        review(bars);
         discovery();
         store();
         run(bars);
@@ -260,6 +261,22 @@ public final class MetaRadarRegression {
         check("transitions are kept, the oldest dropped past 60", x.transitions.size() == 60);
         check("the track survives JSON", same(Lifecycle.Track.fromJson(x.toJson()).toJson(), x.toJson()));
         check("eleven states with Korean labels", Lifecycle.State.values().length == 11 && Lifecycle.State.DISTRIBUTION.label.equals("분배 의심"));
+
+        // 잠복 (review, 2026-12-04): a theme resting after its run with a catalyst does not go back to 잠복, and 잠복 whose catalyst
+        // faded rests as 휴면 (it stayed 잠복 for good). The old rule took 시장 주도 to 잠복 on a quiet day with a 45 catalyst.
+        ThemeMath.Snapshot calm = new ThemeMath.Snapshot();
+        calm.fresh = 3; calm.days = new int[]{1}; calm.exSpy5 = 0.005; calm.exSpy20 = 0.04; calm.dollarRatio = 1.0; calm.breadthAbove50 = 0.6;
+        Map<String, Scores.Score> resting = Map.of("momentum", new Scores.Score("momentum", 65.0, 1, Map.of()), "breadth", new Scores.Score("breadth", 48.0, 1, Map.of()),
+                "crowding", new Scores.Score("crowding", 40.0, 1, Map.of()));
+        Catalysts.Stats cat45 = new Catalysts.Stats(45, 2, 1, 1, 1, 0, true), cat5 = new Catalysts.Stats(5, 1, 0, 0, 0, 0, true);
+        for (Lifecycle.State moving : List.of(Lifecycle.State.LEADING, Lifecycle.State.SPREAD, Lifecycle.State.IGNITION, Lifecycle.State.OVERHEATED))
+            check("a resting " + moving + " theme with a catalyst stays (not 잠복)",
+                    Lifecycle.evaluate(moving, new Lifecycle.Inputs(calm, resting, cat45, Double.NaN, Double.NaN, 30)).target() == moving);
+        check("미발견 with a catalyst and no flow is 잠복", Lifecycle.evaluate(Lifecycle.State.UNDISCOVERED, new Lifecycle.Inputs(calm, resting, cat45, Double.NaN, Double.NaN, 30)).target() == Lifecycle.State.LATENT);
+        check("휴면 with a catalyst is 잠복", Lifecycle.evaluate(Lifecycle.State.DORMANT, new Lifecycle.Inputs(calm, resting, cat45, Double.NaN, Double.NaN, 30)).target() == Lifecycle.State.LATENT);
+        check("잠복 whose catalyst faded rests as 휴면 after 10 days", Lifecycle.evaluate(Lifecycle.State.LATENT, new Lifecycle.Inputs(calm, resting, cat5, Double.NaN, Double.NaN, 12)).target() == Lifecycle.State.DORMANT);
+        check("잠복 stays 잠복 for the first days", Lifecycle.evaluate(Lifecycle.State.LATENT, new Lifecycle.Inputs(calm, resting, cat5, Double.NaN, Double.NaN, 4)).target() == Lifecycle.State.LATENT);
+        check("no bars: a moving theme is not taken to 잠복 either", Lifecycle.evaluate(Lifecycle.State.LEADING, new Lifecycle.Inputs(new ThemeMath.Snapshot(), resting, cat45, Double.NaN, Double.NaN, 30)).target() == Lifecycle.State.LEADING);
     }
 
     // ---- the validation scenario: SEALSQ and quantum security, replayed day by day ----
@@ -458,6 +475,19 @@ public final class MetaRadarRegression {
         check("research: the same role and theme waits out the cooldown",
                 Events.research(List.of(ig), done, now, 12 * 3_600_000L, 100).stream().noneMatch(x -> x.role().equals("corporate")));
         check("research budget counts today's calls (KST)", Events.budgetLeft(10, done, now) == 9 && Events.budgetLeft(10, done, now + 86_400_000L) == 10);
+        // Review (2026-12-04): the user's own looks are outside the day's budget, and a failure waits hours, not the cooldown.
+        List<JSONObject> mine = List.of(new JSONObject().put("key", "u_corporate_pqc_1").put("role", "corporate").put("themes", new JSONArray().put("pqc")).put("at", now - 60_000L).put("ok", true),
+                new JSONObject().put("key", "u_redteam_pqc_1").put("role", "redteam").put("themes", new JSONArray().put("pqc")).put("at", now - 60_000L).put("ok", false));
+        check("the user's looks are not taken from the day's budget", Events.budgetLeft(10, mine, now) == 10);
+        check("…but what the user just asked is not asked again at once",
+                Events.research(List.of(ig), mine, now, 20 * 3_600_000L, 100).stream().noneMatch(x -> x.role().equals("corporate")));
+        List<JSONObject> broke = List.of(new JSONObject().put("key", "a_policy_pqc_1").put("role", "policy").put("themes", new JSONArray().put("pqc")).put("at", now - 3 * 3_600_000L).put("ok", false));
+        check("a failed look is tried again after two hours (it waited the 20-hour cooldown)",
+                Events.research(List.of(ig), broke, now, 20 * 3_600_000L, 100).stream().anyMatch(x -> x.role().equals("policy"))
+                && Events.research(List.of(ig), broke, now - 2 * 3_600_000L, 20 * 3_600_000L, 100).stream().noneMatch(x -> x.role().equals("policy")));
+        List<JSONObject> thrice = new ArrayList<>();
+        for (int k = 3; k <= 9; k += 3) thrice.add(new JSONObject().put("key", "a_policy_pqc_" + k).put("role", "policy").put("themes", new JSONArray().put("pqc")).put("at", now - (k + 6) * 3_600_000L / 3).put("ok", false));
+        check("three failures in a day (3–5 hours ago): not again that day", Events.research(List.of(ig), thrice, now, 20 * 3_600_000L, 100).stream().noneMatch(x -> x.role().equals("policy")));
     }
 
     // ---- journal ----
@@ -481,6 +511,25 @@ public final class MetaRadarRegression {
         check("a recent forecast is not judged before its day", !fresh.judged() && fresh.outcome.has("ex1"));
         JSONObject sum = Journal.summary(List.of(f, warn, fresh), "kind");
         check("summary by kind counts judged only", sum.optJSONObject("ignition").optInt("n") == 1 && !sum.has("emerging"));
+
+        // The cost counts against the signal (review, 2026-12-04): a warning's excess gets the cost added, so a theme that beat SPY
+        // by less than the cost is not the warning's hit (it was: the cost was taken off a warning's excess too).
+        Bars spy = bars.get("SPY");
+        int at = spy.indexOn(f.day);
+        double raw = Journal.themeExcess(f.members, bars, spy, at, at + 20);
+        Journal.Forecast buy = Journal.Forecast.fromJson(f.toJson()); buy.outcome = new JSONObject();
+        Journal.score(buy, bars, spy, 30);
+        near("a buy idea's excess has the cost taken off", buy.outcome.optDouble("ex20"), Math.round((raw - 0.003) * 10_000) / 10_000.0, 1e-9);
+        Journal.Forecast hot = Journal.Forecast.fromJson(f.toJson()); hot.kind = "overheated"; hot.outcome = new JSONObject();
+        Journal.score(hot, bars, spy, 30);
+        near("a warning's excess has the cost added", hot.outcome.optDouble("ex20"), Math.round((raw + 0.003) * 10_000) / 10_000.0, 1e-9);
+        check("a warning is a hit only when the theme lags by more than the cost", hot.outcome.optBoolean("hit") == (raw < -0.003));
+        Journal.Forecast slight = new Journal.Forecast(); slight.kind = "decline"; slight.day = 1;
+        slight.outcome = new JSONObject().put("ex20", 0.002 - 0.003).put("ex5", -0.01 - 0.003).put("hit", true);
+        Journal.score(slight, Map.of(), spy, 30);
+        near("an old warning's excess is put right once", slight.outcome.optDouble("ex20"), 0.005, 1e-9);
+        check("…and judged again: beating SPY by 0.2% is not a decline warning's hit", !slight.outcome.optBoolean("hit") && "against".equals(slight.outcome.optString("cost_side")));
+        check("…once only", !Journal.score(slight, Map.of(), spy, 30) && Math.abs(slight.outcome.optDouble("ex20") - 0.005) < 1e-9);
     }
 
     // ---- backtest ----
@@ -499,6 +548,127 @@ public final class MetaRadarRegression {
         check("backtest: deterministic", same(again.toJson(), r.toJson()));
         JSONObject wf = Backtest.walkForward("quantum_security_chips", ms, bars, bench, List.of(), cfg, new double[]{50, 60, 70}, 3);
         check("walk-forward reports and does not apply", wf.length() > 0 && cfg.threshold() == 60);
+    }
+
+    // ---- the review's fixes (a second model's report on the radar, each claim checked in the code first) ----
+    static void review(Map<String, Bars> bars) throws Exception {
+        ThemeBook b = ThemeBook.seeds(0);
+        List<ThemeMath.Member> ms = new ArrayList<>();
+        for (ThemeBook.Membership m : b.theme("quantum_security_chips").active(0)) ms.add(new ThemeMath.Member(m.symbol, m.relation, Double.NaN));
+        ThemeMath.Bench bench = new ThemeMath.Bench(bars.get("SPY"), bars.get("QQQ"), bars.get("IWM"));
+        // The backtest's standard signal is the live 발화 alert's rule: 60 two days running, or a leap to 75 by 20; once a streak.
+        Backtest.Config cfg = Backtest.Config.standard(day(2025, 6, 2), day(2026, 12, 2));
+        check("review: the backtest's standard signal is the alert's", cfg.signal().equals("live"));
+        Backtest.Result r = Backtest.run("quantum_security_chips", ms, bars, bench, List.of(), cfg);
+        boolean rule = true, once = true, streak = false;
+        Double prev = null;
+        for (Backtest.Day d : r.days) {
+            Double e = d.emerging();
+            if (d.signal()) {
+                // (the first day's day-before is the warm-up's, not in the list)
+                boolean on = e != null && e >= 60 && (prev == null || prev >= 60 || e >= 75 && e - prev >= 20);
+                if (!on) rule = false;
+                if (streak) once = false;
+            }
+            if (e == null || e < 60) streak = false; else if (d.signal()) streak = true;
+            prev = e;
+        }
+        check("review: every live signal keeps the alert's rule", rule && r.days.stream().anyMatch(Backtest.Day::signal));
+        check("review: one signal a streak", once);
+        check("review: the warm-up is not recorded", !r.days.isEmpty() && r.days.get(0).day() >= day(2025, 6, 2));
+        check("review: the bias list says '시장 주도' never shows and how the signal is made",
+                r.biases.stream().anyMatch(x -> x.contains("시장 주도")) && r.biases.stream().anyMatch(x -> x.contains("실제 알림과 같은 규칙")));
+        // A test block that starts inside a hot run: the warm-up knows the run began before it, so it is not a new signal.
+        int hot = -1;
+        for (int i = 1; i < r.days.size(); i++) if (r.days.get(i).signal()) { hot = i; break; }
+        if (hot > 0 && hot + 3 < r.days.size()) {
+            int mid = r.days.get(hot + 1).day();
+            Double e1 = r.days.get(hot + 1).emerging();
+            if (e1 != null && e1 >= 60) {
+                Backtest.Config late = new Backtest.Config(mid, cfg.to(), 60, cfg.surge(), cfg.horizon(), cfg.costBps(), cfg.cooldown(), "live", false, cfg.weights());
+                Backtest.Result lr = Backtest.run("quantum_security_chips", ms, bars, bench, List.of(), late);
+                check("review: a block that starts inside a told streak does not tell it again", !lr.days.isEmpty() && !lr.days.get(0).signal());
+            }
+        }
+        // The 20-day average of the 20-day breadth: the average of each day's own share, not today's share again.
+        int asOf = bars.get("SPY").day[bars.get("SPY").size - 1];
+        ThemeMath.Snapshot snap = ThemeMath.of("quantum_security_chips", ms, bars, bench, asOf);
+        double sum = 0; int n = 0;
+        Bars spy = bars.get("SPY");
+        for (int k = 0; k < 20; k++) {
+            ThemeMath.Snapshot sk = ThemeMath.of("quantum_security_chips", ms, bars, bench, spy.day[spy.size - 1 - k]);
+            if (Bars.good(sk.breadthOut20)) { sum += sk.breadthOut20; n++; }
+        }
+        near("review: breadthOut20Avg is the 20 days' own shares", snap.breadthOut20Avg, sum / n, 0.02);
+        // Breakouts from the bars alone give what the whole metrics gave.
+        boolean same = true;
+        for (String sym : List.of("LAES", "QUBT", "ARQQ", "SPY")) {
+            Bars x = bars.get(sym);
+            if (x == null) continue;
+            for (int t = x.size - 30; t < x.size; t++) {
+                Quant.Metrics m = Quant.of(x, bars.get("SPY"), bars.get("QQQ"), bars.get("IWM"), x.day[t], Double.NaN);
+                boolean whole = m.newHigh252 || m.newHigh60 || m.downtrendBreak || m.gapHeld;
+                if (whole != Quant.breakoutAt(x, t)) same = false;
+            }
+        }
+        check("review: breakoutAt is the metrics' breakout", same);
+        // Rotation: one daily period (장중 was 1일 again), a saved 'intraday' reads as 1일, and the momentum is the same numbers.
+        check("review: no duplicate rotation period", Rotation.PERIODS.stream().noneMatch(pp -> pp.id().equals("intraday"))
+                && Rotation.period("intraday").id().equals("1d") && Rotation.period("nope").id().equals("20d"));
+        for (Rotation.Period pp : Rotation.PERIODS) {
+            List<Rotation.Point> got = Rotation.trail(snap.days, snap.ew, snap.spy, pp, 12);
+            List<Rotation.Point> want = oldTrail(snap.days, snap.ew, snap.spy, pp, 12);
+            boolean eq = got.size() == want.size() && !got.isEmpty();
+            for (int i = 0; eq && i < got.size(); i++) eq = Math.abs(got.get(i).momentum() - want.get(i).momentum()) < 1e-9 && Math.abs(got.get(i).ratio() - want.get(i).ratio()) < 1e-9;
+            check("review: rotation " + pp.id() + " unchanged by computing the change once", eq);
+        }
+        // Risk: an unread member is not safe from dilution; the share read is shown and lowers the coverage.
+        Scores.Context none = new Scores.Context(null, Double.NaN, Double.NaN, 0, Map.of(), Double.NaN);
+        Map<String, Double> allRead = new HashMap<>();
+        for (String sym : snap.metrics.keySet()) allRead.put(sym, 0.0);
+        Scores.Context read = new Scores.Context(null, Double.NaN, Double.NaN, 0, allRead, Double.NaN);
+        Scores.Score r0 = Scores.risk(snap, none), r1 = Scores.risk(snap, read);
+        check("review: risk without filings counts market risk alone", r0.parts().get("filings_read") == 0 && Math.abs(r0.coverage() - 0.7) < 1e-9
+                && Bars.good(r0.parts().get("market_risk")));
+        check("review: clean filings lower the risk and fill the coverage", r1.parts().get("filings_read") > 0.99 && r1.coverage() > 0.99 && r1.value() <= r0.value() + 1e-9);
+        // Seeds the app gains in an update join an older book once; the user's changes stay.
+        ThemeBook seeds = ThemeBook.seeds(0);
+        JSONObject old = seeds.toJson();
+        old.remove("seen_seeds");
+        JSONArray ts = old.getJSONArray("themes"), kept = new JSONArray();
+        for (int i = 0; i < ts.length(); i++) if (!ts.getJSONObject(i).optString("id").equals("quantum_security_chips")) kept.put(ts.get(i));
+        old.put("themes", kept);
+        ThemeBook older = ThemeBook.fromJson(old);
+        int added = older.addMissingSeeds(0);
+        check("review: a seed added in an update joins an older book", added == 1 && older.theme("quantum_security_chips") != null);
+        check("review: and only once", older.addMissingSeeds(0) == 0 && ThemeBook.fromJson(older.toJson()).addMissingSeeds(0) == 0);
+    }
+    /** Rotation's momentum as it was computed before (the change array rebuilt for every day), to show the numbers did not move. */
+    static List<Rotation.Point> oldTrail(int[] days, double[] series, double[] bench, Rotation.Period p, int points) {
+        List<Rotation.Point> out = new ArrayList<>();
+        int n = Math.min(days.length, Math.min(series.length, bench.length));
+        if (n < p.lookback() * 2 + p.step()) return out;
+        double[] rs = new double[n];
+        for (int i = 0; i < n; i++) rs[i] = Bars.good(series[i]) && Bars.good(bench[i]) && bench[i] > 0 ? series[i] / bench[i] : Double.NaN;
+        double[] norm = new double[n], ratio = new double[n], mom = new double[n];
+        java.util.Arrays.fill(norm, Double.NaN); java.util.Arrays.fill(ratio, Double.NaN); java.util.Arrays.fill(mom, Double.NaN);
+        for (int i = p.lookback() - 1; i < n; i++) {
+            double avg = Quant.sma(rs, i, p.lookback());
+            if (Bars.good(avg) && avg > 0 && Bars.good(rs[i])) norm[i] = 100 * rs[i] / avg;
+        }
+        for (int i = 0; i < n; i++) ratio[i] = 100 + Rotation.z(norm, i, p.lookback());
+        for (int i = p.step(); i < n; i++) {
+            double[] roc = new double[n];
+            java.util.Arrays.fill(roc, Double.NaN);
+            for (int k = Math.max(p.step(), i - p.lookback() + 1); k <= i; k++)
+                if (Bars.good(ratio[k]) && Bars.good(ratio[k - p.step()])) roc[k] = ratio[k] - ratio[k - p.step()];
+            mom[i] = 100 + Rotation.z(roc, i, p.lookback());
+        }
+        for (int k = points - 1; k >= 0; k--) {
+            int i = n - 1 - k * p.step();
+            if (i >= 0 && Bars.good(ratio[i]) && Bars.good(mom[i])) out.add(new Rotation.Point(days[i], ratio[i], mom[i]));
+        }
+        return out;
     }
 
     // ---- discovery ----

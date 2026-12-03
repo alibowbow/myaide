@@ -121,6 +121,8 @@ public final class ThemeBook {
 
     public final List<Theme> themes = new ArrayList<>();
     public final List<Edge> edges = new ArrayList<>();
+    /** The seed themes this book has had (saved): a seed added in a later version is added once, never again after that. */
+    public final Set<String> seenSeeds = new LinkedHashSet<>();
 
     public Theme theme(String id) {
         for (Theme t : themes) if (t.id.equals(id)) return t;
@@ -152,7 +154,7 @@ public final class ThemeBook {
         JSONArray t = new JSONArray(), e = new JSONArray();
         for (Theme th : themes) t.put(th.toJson());
         for (Edge ed : edges) e.put(ed.toJson());
-        Bars.put(o, "themes", t); Bars.put(o, "edges", e);
+        Bars.put(o, "themes", t); Bars.put(o, "edges", e); Bars.put(o, "seen_seeds", new JSONArray(seenSeeds));
         return o;
     }
     public static ThemeBook fromJson(JSONObject o) {
@@ -161,7 +163,31 @@ public final class ThemeBook {
         JSONArray t = o.optJSONArray("themes"), e = o.optJSONArray("edges");
         if (t != null) for (int i = 0; i < t.length(); i++) if (t.optJSONObject(i) != null) b.themes.add(Theme.fromJson(t.optJSONObject(i)));
         if (e != null) for (int i = 0; i < e.length(); i++) if (e.optJSONObject(i) != null) b.edges.add(Edge.fromJson(e.optJSONObject(i)));
+        JSONArray seen = o.optJSONArray("seen_seeds");
+        if (seen != null) for (int i = 0; i < seen.length(); i++) b.seenSeeds.add(seen.optString(i));
+        // A book saved before seen_seeds: themes are never deleted (only archived or merged), so every seed it lacks came later.
+        else for (Theme th : b.themes) b.seenSeeds.add(th.id);
         return b;
+    }
+    /**
+     * The seeds of this version that the book has never had, added once (with their links to themes it has), and every seed marked
+     * seen. Returns how many themes were added. A seed the user archived or merged stays as they left it.
+     */
+    public int addNewSeeds(ThemeBook seeds) {
+        int added = 0;
+        for (Theme s : seeds.themes) {
+            if (seenSeeds.contains(s.id)) continue;
+            seenSeeds.add(s.id);
+            if (theme(s.id) != null) continue;
+            themes.add(s); added++;
+        }
+        if (added > 0) for (Edge ed : seeds.edges) {
+            if (theme(ed.from()) == null || theme(ed.to()) == null) continue;
+            boolean has = false;
+            for (Edge x : edges) if (x.from().equals(ed.from()) && x.to().equals(ed.to()) && x.kind().equals(ed.kind())) { has = true; break; }
+            if (!has) edges.add(ed);
+        }
+        return added;
     }
 
     // ---- changes (each one bumps the theme's version; the store keeps the old version and an audit line) ----
@@ -374,20 +400,11 @@ public final class ThemeBook {
             String[] p = line.split("\\|", -1);
             b.edges.add(new Edge(p[0], p[1], p[2], "가설: " + p[3], List.of(), 0.3, 0));
         }
+        for (Theme t : b.themes) b.seenSeeds.add(t.id);
         return b;
     }
-    /** Seeds the app gained in an update join a book made before (new themes only; the user's and research's changes stay). */
-    public int addMissingSeeds(long now) {
-        ThemeBook fresh = seeds(now);
-        int added = 0;
-        for (Theme t : fresh.themes) if (theme(t.id) == null) { themes.add(t); added++; }
-        for (Edge e : fresh.edges) {
-            boolean has = false;
-            for (Edge x : edges) if (x.from().equals(e.from()) && x.to().equals(e.to())) { has = true; break; }
-            if (!has) edges.add(e);
-        }
-        return added;
-    }
+    /** Seeds the app gained in an update join a book made before, once (addNewSeeds; the user's and research's changes stay). */
+    public int addMissingSeeds(long now) { return addNewSeeds(seeds(now)); }
     public static Map<String, String> groups(ThemeBook b) {
         Map<String, String> m = new LinkedHashMap<>();
         for (Theme t : b.themes) m.put(t.id, t.group);

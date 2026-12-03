@@ -37,6 +37,8 @@ public final class ThemeMath {
         public double medianRet5 = Double.NaN, medianRet20 = Double.NaN, medianEx5 = Double.NaN, medianEx20 = Double.NaN;
         public double exSpy1 = Double.NaN, exSpy5 = Double.NaN, exSpy20 = Double.NaN, exSpy60 = Double.NaN, exSpy120 = Double.NaN;
         public double rsChange10 = Double.NaN, rsAccel = Double.NaN;
+        /** The share of members ahead of SPY over 20 days, averaged over the last 20 days (지속성's breadth_persistence). */
+        public double breadthOut20Avg = Double.NaN;
         public double breadthUp1 = Double.NaN, breadthOut5 = Double.NaN, breadthOut20 = Double.NaN, breadthNewHigh = Double.NaN,
                 breadthAbove50 = Double.NaN, breadthLoud = Double.NaN, breakoutShare = Double.NaN, coMove = Double.NaN;
         public double dollarToday = Double.NaN, dollarRatio = Double.NaN, dollarZ = Double.NaN, medianRelVol = Double.NaN, medianSma20Gap = Double.NaN;
@@ -157,6 +159,7 @@ public final class ThemeMath {
             if (Bars.good(m.dollarVolume) && Bars.good(m.avgDollar20)) { dollar += m.dollarVolume; dollarAvg += m.avgDollar20; }
         }
         s.breadthUp1 = share(up, withRet); s.breadthOut5 = share(out5, with5); s.breadthOut20 = share(out20, with20);
+        s.breadthOut20Avg = out20Avg(closes, s.spy, t);
         s.breadthNewHigh = share(highs, syms.size()); s.breadthAbove50 = share(above, with50); s.breadthLoud = share(loud, withVol);
         s.breakoutShare = share(breakouts, syms.size());
         s.medianRet5 = median(r5); s.medianRet20 = median(r20); s.medianEx5 = median(ex5); s.medianEx20 = median(ex20);
@@ -188,14 +191,30 @@ public final class ThemeMath {
         return s;
     }
 
+    /**
+     * The share of members ahead of SPY over 20 days on each of the last 20 days, averaged (the days with a member to count). The
+     * live run passed today's share alone as this average; the backtest kept its own.
+     */
+    static double out20Avg(List<double[]> closes, double[] spy, int t) {
+        double sum = 0; int days = 0;
+        for (int i = Math.max(20, t - 19); i <= t; i++) {
+            if (!(spy[i - 20] > 0) || !Bars.good(spy[i])) continue;
+            double sr = spy[i] / spy[i - 20] - 1;
+            int ahead = 0, with = 0;
+            for (double[] c : closes) {
+                if (!Bars.good(c[i]) || !Bars.good(c[i - 20]) || c[i - 20] <= 0) continue;
+                with++;
+                if (c[i] / c[i - 20] - 1 - sr > 0) ahead++;
+            }
+            if (with > 0) { sum += (double) ahead / with; days++; }
+        }
+        return days >= 10 ? sum / days : Double.NaN;
+    }
     /** A breakout on any of the last five bars (a theme that broke out on Monday still counts on Friday). */
     static boolean recentBreakout(Bars b, Bench bench, int asOf) {
         if (b == null) return false;
         int t = b.lastAtOrBefore(asOf);
-        for (int k = 0; k < 5 && t - k >= 0; k++) {
-            Quant.Metrics m = Quant.of(b, bench.spy(), null, null, b.day[t - k], Double.NaN);
-            if (m.breakout()) return true;
-        }
+        for (int k = 0; k < 5 && t - k >= 0; k++) if (Quant.breakoutAt(b, t - k)) return true;
         return false;
     }
 

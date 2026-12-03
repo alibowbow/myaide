@@ -111,12 +111,24 @@ public final class Events {
     public static List<Ask> research(List<Event> events, List<JSONObject> done, long now, long cooldownMs, int budget) {
         List<Ask> out = new ArrayList<>();
         if (budget <= 0) return out;
+        // When each (role, theme) may be asked again: a look that answered (the radar's or the user's) waits out the cooldown; a
+        // failed one (a timeout, a full quota) only RETRY_MS, unless it failed MAX_FAILS times today (then not again today). A
+        // failure kept it waiting the whole cooldown before.
         Map<String, Long> last = new LinkedHashMap<>();
+        Map<String, Integer> failsToday = new LinkedHashMap<>();
+        LocalDate today = Instant.ofEpochMilli(now).atZone(MarketClock.KST).toLocalDate();
         for (JSONObject r : done) {
             JSONArray th = r.optJSONArray("themes");
             if (th == null) continue;
-            for (int i = 0; i < th.length(); i++) last.merge(r.optString("role") + "|" + th.optString(i), r.optLong("at"), Math::max);
+            boolean failed = r.has("ok") && !r.optBoolean("ok");
+            long at = r.optLong("at");
+            for (int i = 0; i < th.length(); i++) {
+                String k = r.optString("role") + "|" + th.optString(i);
+                if (failed && Instant.ofEpochMilli(at).atZone(MarketClock.KST).toLocalDate().equals(today)) failsToday.merge(k, 1, Integer::sum);
+                last.merge(k, failed ? at - Math.max(0, cooldownMs - Math.min(cooldownMs, RETRY_MS)) : at, Math::max);
+            }
         }
+        for (Map.Entry<String, Integer> e : failsToday.entrySet()) if (e.getValue() >= MAX_FAILS) last.merge(e.getKey(), now, Math::max);
         List<Event> sorted = new ArrayList<>(events);
         sorted.sort(Comparator.comparingDouble((Event e) -> e.risk() ? -1000 : Bars.good(e.score()) ? -e.score() : 0));
         for (Event e : sorted) {
@@ -132,11 +144,23 @@ public final class Events {
         return out;
     }
 
-    /** The day's AI budget: what is left of the calls allowed per day after the ones already made today (KST). */
+    /** A failed look at a (role, theme) is tried again after this long, not after the whole cooldown. */
+    public static final long RETRY_MS = 2 * 3_600_000L;
+    /** After this many failures of one (role, theme) in a day (KST) it is not tried again that day. */
+    public static final int MAX_FAILS = 3;
+    /** A look the user asked for (a theme's 'AI 조사'): its key starts so, and it is outside the day's budget. */
+    public static final String USER_KEY = "u_";
+    public static boolean asked(JSONObject run) { return run.optString("key").startsWith(USER_KEY); }
+
+    /**
+     * The day's AI budget: what is left of the calls allowed per day after the radar's own made today (KST). The looks the user
+     * asked for are outside it (they counted before, so a few taps took the day's automatic looks); a failed call still counts,
+     * since it may have used the quota (an answer in the wrong form did).
+     */
     public static int budgetLeft(int perDay, List<JSONObject> done, long now) {
         LocalDate today = Instant.ofEpochMilli(now).atZone(MarketClock.KST).toLocalDate();
         int used = 0;
-        for (JSONObject r : done) if (Instant.ofEpochMilli(r.optLong("at")).atZone(MarketClock.KST).toLocalDate().equals(today)) used++;
+        for (JSONObject r : done) if (!asked(r) && Instant.ofEpochMilli(r.optLong("at")).atZone(MarketClock.KST).toLocalDate().equals(today)) used++;
         return Math.max(0, perDay - used);
     }
 }

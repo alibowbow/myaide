@@ -151,21 +151,28 @@ public final class Scores {
                 "ret20_hot", lin(s.singleStock ? s.medianRet20 : s.ewRet20, 0.20, 1.00), 0.20,
                 "attention", c.attention(), 0.10);
     }
+    /**
+     * Risk: each fresh member's market risk (thin trading, sub-$1, overextended, wild ranges) and, where its SEC filings were read,
+     * its dilution risk, weighted by the index weights. A member whose filings were not read is not counted as safe from dilution
+     * (it was: the unread ones added 0); what was read shows in filings_read (the weighted share of members read) and in the
+     * coverage. Its parts are named for what they are (the first was "members", shown as 종목 수).
+     */
     static Score risk(ThemeMath.Snapshot s, Context c) {
-        // Each fresh member's risk (dilution filings, thin trading, sub-$1, overextended, wild ranges), weighted by the index weights.
-        double sum = 0, wsum = 0;
+        double sum = 0, wsum = 0, dil = 0, dilW = 0;
         for (Map.Entry<String, Quant.Metrics> e : s.metrics.entrySet()) {
             Quant.Metrics m = e.getValue();
+            double market = (0.2 * (m.thin ? 1 : 0) + 0.15 * (m.penny ? 1 : 0) + 0.2 * (m.overextended ? 1 : 0) + 0.15 * nz(lin(m.atr14Pct, 0.04, 0.15))) / 0.7;
             double dilution = c.memberRisk() == null ? Double.NaN : c.memberRisk().getOrDefault(e.getKey(), Double.NaN);
-            double r = 0.2 * (m.thin ? 1 : 0) + 0.15 * (m.penny ? 1 : 0) + 0.2 * (m.overextended ? 1 : 0) + 0.15 * nz(lin(m.atr14Pct, 0.04, 0.15))
-                    + 0.3 * nz(dilution);
             double w = s.weights.getOrDefault(e.getKey(), 0.0);
             if (w <= 0) w = 1.0 / Math.max(1, s.metrics.size());
-            sum += r * w; wsum += w;
+            sum += market * w; wsum += w;
+            if (Bars.good(dilution)) { dil += Math.max(0, Math.min(1, dilution)) * w; dilW += w; }
         }
-        double members = wsum > 0 ? sum / wsum : Double.NaN;
-        double dilutionKnown = c.memberRisk() != null && !c.memberRisk().isEmpty() ? 1.0 : Double.NaN;
-        return blend("risk", "members", members, 0.85, "filings_read", Bars.good(dilutionKnown) ? members : Double.NaN, 0.15);
+        double market = wsum > 0 ? sum / wsum : Double.NaN, read = wsum > 0 ? dilW / wsum : 0;
+        Score b = blend("risk", "market_risk", market, 0.7, "dilution", dilW > 0 ? dil / dilW : Double.NaN, 0.3);
+        Map<String, Double> parts = new LinkedHashMap<>(b.parts());
+        parts.put("filings_read", read);
+        return new Score("risk", b.value(), Bars.good(market) ? 0.7 + 0.3 * read : 0, parts);
     }
     static Score confidence(ThemeMath.Snapshot s, Context c, Map<String, Score> others) {
         double data = s.members > 0 ? (double) s.fresh / s.members : 0;

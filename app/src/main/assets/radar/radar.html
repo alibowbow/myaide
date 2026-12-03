@@ -322,12 +322,12 @@ const QUAD = {Leading: '주도', Weakening: '약화', Lagging: '부진', Improvi
 const QC = q => ({Leading: 'var(--q-lead)', Weakening: 'var(--q-weak)', Lagging: 'var(--q-lag)', Improving: 'var(--q-imp)'})[q] || 'var(--s-none)';
 const ROLE = {first_mover: '최초 발화', price_leader: '가격 주도', dollar_leader: '거래대금 주도', core_tech: '기술·사업 핵심', institutional: '기관 중심 대형주',
   high_beta: '고탄력 중소형주', late_spreader: '후발 확산', neglected: '연관성 대비 소외', speculative: '투기적 관련주'};
-const VERIFIED = {verified: '검증', unverified: '미확인', rumor: '루머', refuted: '반박됨', partial: '일부 확인'};
+const VERIFIED = {verified: '검증', unverified: '미확인', rumor: '루머', refuted: '반박됨', partial: '일부 확인', company_claim: '기업 발표'};
 const EDGE = {supply: '공급', shared: '공통 종목', overlap: '겹침', cause: '원인', substitute: '대체', demand: '수요', enables: '가능하게 함'};
 const SCORE_SHORT = {emerging: '발화', momentum: '모멘텀', catalyst: '촉매', breadth: '확산', sustainability: '지속', crowding: '과열', risk: '위험', confidence: '신뢰'};
 const PART = {above_sma20: '20일선 위', above_sma50: '50일선 위', attention: '관심도', breadth: '확산', breadth_persistence: '확산 지속', breakout: '돌파', catalyst: '촉매',
   catalysts: '촉매', catalysts_verified: '검증된 촉매', co_move: '동반 움직임', data_fresh: '데이터 신선도', dollar_anomaly: '거래대금 이상', ex_spy20: '20일 SPY 대비', ex_spy60: '60일 SPY 대비',
-  filings_read: '공시 확인', hard_catalysts: '확정 촉매', independent_sources: '독립 출처', large_cap: '대형주 합류', members: '종목 수', members_with_data: '시세 있는 종목',
+  filings_read: '공시 확인', hard_catalysts: '확정 촉매', independent_sources: '독립 출처', large_cap: '대형주 합류', members: '종목 수', members_with_data: '시세 있는 종목', market_risk: '시세 위험 (얇음·동전주·과열·변동성)', dilution: '희석 위험 (공시)',
   membership_verified: '관계 확인', new_highs: '신고가', not_hot: '덜 과열', out20: '20일 초과 종목', out5: '5일 초과 종목', rel_volume: '상대 거래량', ret20_hot: '20일 급등',
   ret5_hot: '5일 급등', rs_accel: '상대강도 가속', rs_change10: '10일 상대강도 변화', scores_coverage: '점수 데이터', trend_120: '120일 추세'};
 const KIND = {emerging: '발화 신호', leader: '대장주 교체', unthemed: '테마 밖 군집', daily: '마감 정리', weekly: '주간 탐색'};
@@ -358,10 +358,15 @@ window.radarStatus = st => {
   const go = $('#go');
   go.textContent = st.running ? '멈추기' : '새로 고침';
   go.className = 'pill' + (st.running ? ' quiet' : '');
-  $('#running').classList.toggle('on', !!st.running);
-  $('#doing').textContent = st.running ? ('새로 고치는 중' + (st.doing ? ' · ' + st.doing : '')) : '';
+  drawRunning();
   if (was && !st.running) { load(true); if (st.error) toast('새로 고침 실패: ' + st.error); }
 };
+// The bar under the title: a refresh, else an AI look the user asked for (it showed nothing while one ran).
+function drawRunning() {
+  const st = S.status || {}, on = !!st.running || !!S.asking;
+  $('#running').classList.toggle('on', on);
+  $('#doing').textContent = st.running ? ('새로 고치는 중' + (st.doing ? ' · ' + st.doing : '')) : S.asking ? 'AI 조사 중 · ' + S.asking : '';
+}
 $('#go').onclick = () => {
   if (S.status && S.status.running) { if (app) app.stop(); return; }
   const said = app ? app.refresh() : '';
@@ -515,9 +520,9 @@ function scoreTable(o) {
 
 // ── rotation (RRG에서 착안) ──────────────────────────────────
 function rotation(m) {
-  const o = S.ov, win = S.rot;
+  const o = S.ov, win = S.rot === 'intraday' ? '1d' : S.rot;
   const pts = o.themes.map(t => ({t, p: t.rot && t.rot[win]})).filter(x => x.p && good(x.p.x) && good(x.p.y));
-  const right = sw([['intraday', o.provisional ? '장중' : '당일'], ['1d', '1일'], ['5d', '5일'], ['20d', '20일'], ['60d', '60일']], win, v => { S.rot = v; keep('rot', v); show(); });
+  const right = sw([['1d', o.provisional ? '장중' : '1일'], ['5d', '5일'], ['20d', '20일'], ['60d', '60일']], win, v => { S.rot = v; keep('rot', v); show(); });
   if (!pts.length) { m.append(card('순환 지도', right, empty('이 기간을 그릴 만큼 시세가 모이지 않았어요'))); return; }
   let span = 2;
   for (const {p} of pts) { span = Math.max(span, Math.abs(p.x - 100), Math.abs(p.y - 100)); for (const q of p.trail || []) span = Math.max(span, Math.abs(q.x - 100), Math.abs(q.y - 100)); }
@@ -856,7 +861,9 @@ async function settings(m) {
     cool = h('input', {type: 'number', min: 1, max: 168, value: a.cooldown_hours, style: 'width:72px'}), qf = h('input', {type: 'number', min: 0, max: 23, value: a.quiet_from, style: 'width:60px'}),
     qt = h('input', {type: 'number', min: 0, max: 23, value: a.quiet_to, style: 'width:60px'}), wOnly = h('input', {type: 'checkbox', checked: a.watch_only ? true : null});
   const watch = new Set(a.watch || []);
-  const watchBox = h('div', {class: 'links'}); const drawWatch = () => watchBox.replaceChildren(...(S.ov && S.ov.themes || []).map(t => h('button', {style: watch.has(t.id) ? 'background:var(--accent);color:var(--on-accent)' : 'color:var(--text)',
+  // The themes to pick from: the run's, else the theme book's (before the first refresh the run has none).
+  const pickable = S.ov && S.ov.themes && S.ov.themes.length ? S.ov.themes : st.themes || [];
+  const watchBox = h('div', {class: 'links'}); const drawWatch = () => watchBox.replaceChildren(...pickable.map(t => h('button', {style: watch.has(t.id) ? 'background:var(--accent);color:var(--on-accent)' : 'color:var(--text)',
     onclick: () => { watch.has(t.id) ? watch.delete(t.id) : watch.add(t.id); drawWatch(); }}, t.name))); drawWatch();
   const f = (label, small, ctl) => h('div', {class: 'field'}, h('label', null, label, small ? h('small', null, small) : null), ctl);
   box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘', every))));
@@ -865,8 +872,15 @@ async function settings(m) {
     paid.length ? [h('div', {class: 'small', style: 'margin-top:4px'}, '돈이 드는 AI (고른 것만 써요)'), ...paidBoxes.map(([id, cb]) => f((paid.find(e => e.engine === id) || {}).label || id, id === 'gemini' ? 'Gemini 무료 등급은 보낸 내용이 학습에 쓰일 수 있어요' : 'API 키 요금이 나가요', cb))] : null)));
   box.append(card('SEC 공시', null, h('div', {class: 'form'}, contact, h('div', {class: 'note'}, 'SEC는 자동 요청에 연락처를 요구해요. 비우면 공시 확인이 거절될 수 있어요. 이 값은 SEC 요청 머리글에만 쓰여요.'))));
   box.append(card('알림', null, h('div', {class: 'form'}, f('알림 보내기', null, aEn), f('최소 점수', '이 점수 아래 신호는 알리지 않아요 (위험 신호는 늘)', minScore),
-    f('같은 테마 다시 알리기', '시간', cool), f('조용한 시간 (한국 시각)', null, h('span', {style: 'display:flex;gap:4px;align-items:center'}, qf, '~', qt)),
+    f('같은 테마 다시 알리기', '시간', cool), f('조용한 시간 (한국 시각)', '같은 시각을 두 번 넣으면 조용한 시간 없음', h('span', {style: 'display:flex;gap:4px;align-items:center'}, qf, '~', qt)),
+    quietNote(+a.quiet_from, +a.quiet_to),
     f('관심 테마만', '아래에서 고른 테마만 알려요', wOnly), watchBox)));
+  // Archived themes leave every other list; here they can be watched again.
+  const arch = st.archived || [];
+  if (arch.length) box.append(card('보관한 테마', h('span', {class: 'tiny muted'}, arch.length + '개 · 계산에서 빠져 있어요'), h('div', {class: 'list'}, arch.map(t =>
+    h('div', {class: 'row'}, h('div', {class: 'grow', style: 'min-width:0'}, h('div', {class: 'mline'}, gdot(t.group), h('b', null, t.name)),
+      h('div', {class: 'tiny muted'}, (t.since ? kst(t.since) + ' 보관 · ' : '') + '종목 ' + (t.members || 0) + '개')),
+      h('button', {class: 'pill sm', onclick: () => status(t.id, 'active')}, '다시 감시'))))));
   box.append(h('div', {style: 'display:flex;gap:8px;justify-content:flex-end'}, h('button', {class: 'pill solid', onclick: () => {
     const body = {enabled: enabled.checked, every: val.every, ai_per_day: +perDay.value, sec_contact: contact.value, paid_ok: paidBoxes.filter(([, cb]) => cb.checked).map(([id]) => id),
       alerts: {enabled: aEn.checked, min_score: +minScore.value, cooldown_hours: +cool.value, quiet_from: +qf.value, quiet_to: +qt.value, watch_only: wOnly.checked, watch: [...watch]}};
@@ -876,10 +890,21 @@ async function settings(m) {
   }}, '저장')));
 }
 
+// The US regular session in Korean time (23:30–06:00, 22:30–05:00 in US summer time) falls almost wholly in the default quiet hours
+// (23–07): the session's alerts wait for the morning. Said where the hours are set, with the way out.
+function quietNote(from, to) {
+  if (from === to) return null;
+  const inQuiet = hr => from < to ? hr >= from && hr < to : hr >= from || hr < to;
+  const covered = [23, 0, 1, 2, 3, 4, 5].filter(inQuiet).length;
+  if (covered < 4) return null;
+  return h('div', {class: 'note', style: 'margin:-2px 0 4px'}, '미국 정규장은 한국 시각 밤 11:30~새벽 6시(서머타임 10:30~5시)라 이 조용한 시간과 겹쳐요. 장중 신호는 아침에 몰려서 와요 · 위험 신호는 늘 바로 알려요.');
+}
+
 // ── one theme ────────────────────────────────────────────────
 function closeDetail() { $('#detail').classList.remove('on'); S.detailId = null; document.body.style.overflow = ''; if (location.hash) history.replaceState(null, '', location.pathname); }
 window.radarOpen = id => openDetail(id);
-window.radarResearched = id => { toast('조사를 마쳤어요'); load(true); };
+// How the look went, said (it said '조사를 마쳤어요' after a failure too): done, or why not.
+window.radarResearched = (id, said) => { S.asking = null; drawRunning(); toast(said || '조사를 마쳤어요'); load(true); };
 async function openDetail(id, quiet) {
   S.detailId = id;
   const p = $('#detail');
@@ -896,7 +921,8 @@ function detailView(d, id) {
   const asks = h('select', {style: 'height:32px;font-size:12.5px'}, [['corporate', '기업 조사'], ['policy', '정책 조사'], ['technology', '기술 조사'], ['social', '소셜 조사'], ['redteam', '반박(레드팀)']].map(([v, l]) => h('option', {value: v}, l)));
   const actions = [h('div', {class: 'small'}, stateTag(d.state, d.state_label, d.estimated), ' ',
     h('span', {class: 'muted'}, good(d.since) ? day(d.since) + '부터' : '', d.leaning ? ' · ' + d.leaning + ' 쪽으로 기우는 중' : '')),
-    h('div', {style: 'display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:8px'}, asks, h('button', {class: 'pill sm', onclick: () => { if (!app) return; const r = app.research(id, asks.value); toast(r || 'AI에게 물었어요 · 끝나면 여기 반영돼요'); }}, 'AI 조사'),
+    h('div', {style: 'display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:8px'}, asks, h('button', {class: 'pill sm', onclick: () => { if (!app) return; const r = app.research(id, asks.value); toast(r || 'AI에게 물었어요 · 끝나면 여기 반영돼요');
+      if (!r) { S.asking = (d.name || id) + ' · ' + asks.selectedOptions[0].textContent; drawRunning(); } }}, 'AI 조사'),
     d.status === 'archived' ? h('button', {class: 'pill sm quiet', onclick: () => status(id, 'active')}, '다시 감시') :
       d.status === 'candidate' ? h('button', {class: 'pill sm', onclick: () => status(id, 'active')}, '감시') : h('button', {class: 'pill sm quiet', onclick: () => { status(id, 'archived'); closeDetail(); }}, '보관'))];
   const k = (v, label, cls) => h('div', {class: 'kpi'}, h('b', {class: cls || ''}, v), h('span', null, label));
@@ -934,7 +960,7 @@ function chart(sr) {
   const g = s('svg', {viewBox: `0 0 ${W} ${H}`, style: 'width:100%;height:auto;display:block', role: 'img', 'aria-label': '테마와 SPY 비교'},
     line(spy, 'var(--muted)', 1.4), line(lw, 'var(--g7)', 1.6), line(ew, 'var(--accent)', 2.2),
     s('text', {x: 0, y: H - 2, 'font-size': 10, fill: 'var(--muted)'}, day(sr.d[0])), s('text', {x: W, y: H - 2, 'font-size': 10, fill: 'var(--muted)', 'text-anchor': 'end'}, day(sr.d[n - 1])));
-  return h('div', {style: 'margin-top:10px;overflow-x:auto'}, g, h('div', {class: 'tiny muted'}, h('span', {class: 'key', style: '--c:var(--accent)'}, h('i'), '동일가중'), '  ', h('span', {class: 'key', style: '--c:var(--g7)'}, h('i'), '시총가중'), '  ',
+  return h('div', {style: 'margin-top:10px;overflow-x:auto'}, g, h('div', {class: 'tiny muted'}, h('span', {class: 'key', style: '--c:var(--accent)'}, h('i'), '동일가중'), '  ', h('span', {class: 'key', style: '--c:var(--g7)', title: '20일 거래대금의 제곱근 비중, 한 종목 최대 25%'}, h('i'), '유동성가중'), '  ',
     h('span', {class: 'key', style: '--c:var(--muted)'}, h('i'), 'SPY'), ' (처음 = 100)'));
 }
 function scoreBars(d) {

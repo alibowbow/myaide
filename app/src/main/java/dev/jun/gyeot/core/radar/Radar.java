@@ -112,7 +112,7 @@ public final class Radar {
                 if (in.memberRisk.containsKey(m.symbol)) risk.put(m.symbol, in.memberRisk.get(m.symbol));
             }
             Scores.Context ctx = new Scores.Context(v.catalysts, in.attention.getOrDefault(t.id, Double.NaN), t.verifiedShare(in.now), v.dataAge, risk,
-                    v.snap.breadthOut20);
+                    Bars.good(v.snap.breadthOut20Avg) ? v.snap.breadthOut20Avg : v.snap.breadthOut20);
             v.scores = thin(Scores.of(v.snap, ctx, in.weights), v.snap);
             v.deltas = Scores.deltas(v.scores, in.lastScores.optJSONObject(t.id) == null ? null : in.lastScores.optJSONObject(t.id).optJSONObject("scores"));
 
