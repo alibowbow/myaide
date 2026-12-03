@@ -831,6 +831,12 @@ if __name__ == '__main__':
     ask_voice.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', ask_voice, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AskVoiceRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (ask_voice, jars[-1]))), 'dev.jun.gyeot.core.AskVoiceRegression'])
+    # 작업창: the room's chosen repository is looked in first (core/GitHubFunctions.lookFirst, its PR branches included), and an
+    # added instruction reaches an Antigravity turn at its next tool call (core/AgySteering).
+    work_room = BUILD / 'work-room-checks'
+    work_room.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', work_room, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/WorkRoomRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (work_room, jars[-1]))), 'dev.jun.gyeot.core.WorkRoomRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

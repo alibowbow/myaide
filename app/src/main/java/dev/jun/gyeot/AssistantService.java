@@ -1395,7 +1395,7 @@ public final class AssistantService extends Service {
                 boolean idleRoom = !WorkBook.RUNNING.equals(existing.optString("state")) && !dev.jun.gyeot.core.WorkCheckpoint.PAUSED.equals(existing.optString("state"))
                     && (held == null || !held.optBoolean("readOnly"));
                 if (idleRoom) { store.status("멈춰 있던 대기 지시부터 순서대로 실행해요."); store.changed(); main.post(() -> nextWork(threadId)); return threadId; }
-                store.status(editLater ? "지금 하는 일이 끝나면 그림을 이어서 고칠게요." : "추가 지시를 저장했어요. 같은 AI의 작업은 현재 처리 뒤 다음 단계에 반영해요.");
+                store.status(editLater ? "지금 하는 일이 끝나면 그림을 이어서 고칠게요." : "추가 지시를 저장했어요. AI가 다음 단계로 넘어갈 때 바로 전해요.");
                 store.changed(); return threadId;
             } catch (Exception e) { store.error(message(e, "추가 지시를 보관하지 못했어요.")); return ""; }
         }
@@ -1757,7 +1757,7 @@ public final class AssistantService extends Service {
             String prompt = WorkBook.request(thread), title = thread.optString("title");
             // GitHub runs on the phone (GitHubRunner) for every engine, so the token never goes to an AI company.
             GitHubRunner repos = github == null ? null : new GitHubRunner(github, control.request,
-                () -> control.stopped || (recovering || mainDelegated || voiceDelegated) && !expectedConnection.equals(store.workConnectionFingerprint(engine)) || WorkBook.NIM.equals(engine) && store.nim.generation() != nimGeneration);
+                () -> control.stopped || (recovering || mainDelegated || voiceDelegated) && !expectedConnection.equals(store.workConnectionFingerprint(engine)) || WorkBook.NIM.equals(engine) && store.nim.generation() != nimGeneration).chosen();
             if (directPicture != null) {
                 if (!draw) throw new IllegalStateException("그림 그리기가 꺼져 있어요. 설정 → AI 역할에서 켜거나 입력창의 + → 이미지 옵션을 적용한 뒤 보내 주세요.");
                 onStage.accept(directPicture.optBoolean("codex") ? "Codex에서 그림 그리는 중" : "OpenAI에서 그림 그리는 중");

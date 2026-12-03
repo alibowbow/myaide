@@ -2777,7 +2777,7 @@ public final class MainActivity extends Activity {
             boolean immediate = liveDelivery && interrupt != null && interrupt.available();
             boolean interrupting = liveDelivery && interrupt != null && interrupt.requested();
             boolean recovering = checkpoint != null && checkpoint.optBoolean("readOnly");
-            add(ui.text("추가 지시 " + pending + "개 · " + (recovering ? "복구 중 보관" : interrupting ? "지금 전달 중" : liveDelivery ? "현재 응답·도구가 끝나면 전달" : "다음 작업으로 실행 대기"), 13, 600, TEXT), 12);
+            add(ui.text("추가 지시 " + pending + "개 · " + (recovering ? "복구 중 보관" : interrupting ? "지금 전달 중" : liveDelivery ? "다음 단계에서 바로 전달" : "다음 작업으로 실행 대기"), 13, 600, TEXT), 12);
             JSONArray queue = thread.optJSONArray("pendingInstructions");
             for (int q = 0; q < queue.length(); q++) {
                 JSONObject item = queue.optJSONObject(q);
@@ -2791,7 +2791,7 @@ public final class MainActivity extends Activity {
                 add(ui.text("Claude의 현재 응답만 멈추고 추가 지시로 이어가요. 이미 끝난 도구 결과는 보존해요.", 12, 400, MUTED), 8);
             } else if (WorkBook.RUNNING.equals(thread.optString("state"))) {
                 add(ui.text(recovering ? "읽기 전용 복구 중에는 추가 지시를 전달하거나 자동 실행하지 않아요." : interrupting ? "현재 응답을 멈추고 추가 지시를 반영하고 있어요." : liveDelivery
-                    ? "현재 요청은 바로 끊지 않아요. 다른 AI, 검색·코드 실행을 포함한 Claude 요청, 실행 중인 도구·팀 작업은 응답이나 처리가 끝난 뒤 반영해요."
+                    ? "지금 요청을 끊지 않고 AI가 다음 도구를 쓰기 전이나 지금 답을 마치면 바로 전해요. 실행 중인 도구·팀 작업은 그 처리가 끝난 뒤예요."
                     : "현재 실행과 모델·설정이 다르거나 음성·영상 첨부가 있어 다음 작업으로 보관해요.", 12, 400, MUTED), 8);
             }
             // 이어서 실행 (when nothing runs) and 모두 취소 side by side, the note on why it waits just above them.
@@ -3751,7 +3751,7 @@ public final class MainActivity extends Activity {
                 // Persist admission before clearing the composer. A full queue or disk error preserves the draft and attachments.
                 store.changeWorks(list -> { dev.jun.gyeot.core.WorkQueue.add(WorkBook.find(list, threadId), text, store.workFiles, selection.readyEngine(), selection.model(selection.engine()), selection.effectiveEffort(selection.engine(), selection.model(selection.engine())), selection.snapshot(), System.currentTimeMillis()); return null; });
                 input.setText(""); store.workFiles = new JSONArray(); refreshFiles(); updateComposer();
-                store.status("추가 지시를 저장했어요. 같은 AI의 작업은 현재 처리 뒤 다음 단계에 반영해요.");
+                store.status("추가 지시를 저장했어요. AI가 다음 단계로 넘어갈 때 바로 전해요.");
             } catch (Exception e) { input.setError(e.getMessage() == null ? "지시를 보관하지 못했어요. 입력은 남겨 두었어요." : e.getMessage()); }
             return;
         }

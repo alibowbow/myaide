@@ -47,7 +47,10 @@ final class GitHubRunner extends WorkTools {
         mergeTask = next;
         return github.write && mergeTask.requested;
     }
-    String instructions() { return GitHubFunctions.instructions(github.write, github.repo) + mergeTask.guidance(); }
+    /** The repository is the one on the conversation's own picker (a 작업창 room): what the user asks about is looked for there first. */
+    private boolean chosen;
+    GitHubRunner chosen() { chosen = true; return this; }
+    String instructions() { return GitHubFunctions.instructions(github.write, github.repo, chosen) + mergeTask.guidance(); }
     boolean mergeNeedsAction() { return github.write && mergeTask.exact() && !mergeAttempted && mergeOutcome == null && mergeInspectionOutcome == null; }
     JSONObject mergeInspectionResult() { return mergeInspectionOutcome; }
 
