@@ -11,7 +11,7 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.717 again: its first build stopped at BuddyBrainTests, whose unowned example 트램펄린 is now a toy 퍼레 has).
+        // (0.4.717 again: its first build stopped at BuddyBrainTests, whose unowned example 트램펄린 is now a toy 퍼레 has; then Maven Central answered 429).
         versionCode 742
         versionName '0.4.717'
     }
