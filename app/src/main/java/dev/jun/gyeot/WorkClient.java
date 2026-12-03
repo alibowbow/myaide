@@ -85,6 +85,12 @@ final class WorkClient {
      * draws for a connection without the hosted image tool through the app's draw_picture. A turn with function calls goes
      * in rounds: each round's calls are run and answered before it goes on (no fixed tool-round cap; at most DRAW_ROUNDS pictures).
      */
+    /** How a round goes out: OpenAiAccount.Http.open (WorkStreamDropTests puts a connection that breaks off here). */
+    interface Opener { OpenAiAccount.Http.Exchange open(String method, String url, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws java.io.IOException; }
+    static volatile Opener opener = OpenAiAccount.Http::open;
+    /** The round's bearer (OpenAiAccount.bearer; the test has no Android keystore for a saved key). */
+    interface Bearer { String of(OpenAiAccount account) throws Exception; }
+    static volatile Bearer bearer = OpenAiAccount::bearer;
     static Result run(OpenAiAccount account, String model, String clock, JSONArray turns, String context, boolean webSearch, boolean code, boolean draw, WorkTools github, String container, String effort,
             Painter painter, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity, AtomicReference<Runnable> cancel) throws Exception {
         return run(account, model, clock, turns, context, webSearch, code, draw, github, container, effort, painter, onText, onStage, onActivity, cancel, WorkSteering.NONE);
@@ -94,8 +100,12 @@ final class WorkClient {
         return run(account, model, clock, turns, context, webSearch, code, draw, github, container, effort, painter, onText, onStage, onActivity, cancel, steering, "standard");
     }
     static Result run(OpenAiAccount account, String model, String clock, JSONArray turns, String context, boolean webSearch, boolean code, boolean draw, WorkTools github, String container, String effort,
-            Painter painter, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity, AtomicReference<Runnable> cancel, WorkSteering steering, String speed) throws Exception {
+            Painter painter, Consumer<String> textOut, Consumer<String> onStage, Runnable onActivity, AtomicReference<Runnable> cancel, WorkSteering steering, String speed) throws Exception {
         if (model.isBlank()) throw new IllegalStateException("설정 → ChatGPT에서 모델을 골라 주세요.");
+        // Everything shown so far, so a round whose stream broke can be taken back off the screen before it is sent again (StreamDrop).
+        StringBuilder shown = new StringBuilder();
+        Consumer<String> onText = delta -> { if (delta != null) shown.append(delta); textOut.accept(delta); };
+        int drops = 0;
         // Tools this connection already said it does not support are not offered (a ChatGPT plan takes only web search and functions).
         boolean search = webSearch, refreshed = false, files = WorkBook.hasFiles(turns), images = draw && !account.usesPlan()
             && !(painter != null && painter.codex()) && !account.refused("image_generation");
@@ -157,11 +167,15 @@ final class WorkClient {
             budget.beforeRequest(request.toString().length(), onActivity);
             byte[] body = request.toString().getBytes(StandardCharsets.UTF_8);
             Map<String, String> headers = new LinkedHashMap<>();
-            headers.put("Authorization", "Bearer " + account.bearer());
+            headers.put("Authorization", "Bearer " + bearer.of(account));
             headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream");
             if (generation != account.workFormatGeneration()) throw new java.util.concurrent.CancellationException("GPT 연결이 바뀌어 이전 요청을 멈췄어요.");
             OpenAiProtocol.Stream stream;
-            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 300_000, cancel)) {
+            // When it was sent, when its last piece came, what was shown before it, and whether it started hosted work (StreamDrop).
+            long sentAt = System.nanoTime(); long[] heardAt = {0}; int shownBefore = shown.length(); boolean[] hosted = {false};
+            Runnable heard = () -> { heardAt[0] = System.nanoTime(); onActivity.run(); };
+            Consumer<String> staged = stage -> { if ("코드 실행 중".equals(stage) || "그림 그리는 중".equals(stage) || "GitHub 작업 중".equals(stage)) hosted[0] = true; onStage.accept(stage); };
+            try (OpenAiAccount.Http.Exchange response = opener.open("POST", OpenAiProtocol.RESPONSES, headers, body, 300_000, cancel)) {
                 Limits seen = Limits.headers(response.headers, System.currentTimeMillis()); if (!seen.empty()) limits = seen;
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {
@@ -214,15 +228,29 @@ final class WorkClient {
                     throw new IllegalStateException(OpenAiProtocol.explain(response.status, message));
                 }
                 // Commands and the first-read capability probe are not displayed as ordinary assistant prose.
-                stream = read(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText, onStage, onActivity);
+                stream = read(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText, staged, heard);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception failed) {
                 if (!mergeReceipt.isBlank()) {
                     onActivity.run();
                     return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
                 }
-                throw failed;
+                if (!dev.jun.gyeot.core.StreamDrop.dropped(failed)) throw failed;
+                // The round broke off before it ended (준's "read interrupted by close() on another thread"): its calls never ran.
+                onActivity.run(); // a stop ends the turn here, never a resend
+                String why = dev.jun.gyeot.core.StreamDrop.why(failed, sentAt, heardAt[0], System.nanoTime(), dev.jun.gyeot.core.DirectHttps.preferred(java.net.URI.create(OpenAiProtocol.RESPONSES).getHost()));
+                boolean stoppedNow = cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED || Thread.currentThread().isInterrupted();
+                if (!dev.jun.gyeot.core.StreamDrop.again(failed, drops, hosted[0], stoppedNow))
+                    throw new IllegalStateException(dev.jun.gyeot.core.StreamDrop.failed("ChatGPT", why, drops, hosted[0]), failed);
+                drops++;
+                if (shown.length() > shownBefore) { shown.setLength(shownBefore); steering.interrupted(shown.toString()); }
+                String note = dev.jun.gyeot.core.StreamDrop.note("ChatGPT", why); if (!notes.contains(note)) notes.add(note);
+                onStage.accept(dev.jun.gyeot.core.StreamDrop.stage(drops));
+                try { Thread.sleep(dev.jun.gyeot.core.StreamDrop.pauseMs(drops)); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException("작업을 멈췄어요."); }
+                continue;
             } finally { cancel.set(null); }
+            drops = 0;
             used = Usage.sum(used, stream.usage());
             String speedNotice = GptSpeed.receivedTier(speed, new JSONObject().put("service_tier", stream.serviceTier()));
             if (!speedNotice.isBlank() && !notes.contains(speedNotice)) notes.add(speedNotice);
@@ -400,7 +428,7 @@ final class WorkClient {
         // The last event may come without the blank line that ends it: it passes the guard like every line before it.
         String tail = stream.finish(); if (tail != null && !tail.isEmpty()) { onActivity.run(); onText.accept(tail); }
         if (stream.failure() != null) throw new IllegalStateException(stream.failure().replace("ChatGPT", provider).replace("GPT 도구", provider + " 도구"));
-        if (!stream.completed()) throw new IllegalStateException(provider + " 응답이 끝나기 전에 연결이 끊겼어요. 다시 보내 주세요.");
+        if (!stream.completed()) throw new dev.jun.gyeot.core.StreamDrop.Ended(provider + " 응답이 끝나기 전에 연결이 끊겼어요. 다시 보내 주세요.");
         return stream;
     }
     /** Downloads one file a code run made, while its container still exists (about 20 minutes after the last use). */
