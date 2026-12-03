@@ -65,7 +65,7 @@ final class YtMusicArtists {
         try (OpenAiAccount.Http.Exchange r = OpenAiAccount.Http.open("POST", YtMusicArtist.API + endpoint + "?prettyPrint=false", h, body, TIMEOUT_MS, cancel)) {
             String text = OpenAiAccount.Http.read(r.body, ANSWER_BYTES);
             if (r.status >= 300) throw new IOException("유튜브 뮤직이 " + endpoint + "에 HTTP " + r.status + "로 답함");
-            try { return new JSONObject(text); } catch (RuntimeException notJson) { throw new IOException("유튜브 뮤직의 " + endpoint + " 답을 읽지 못함"); }
+            try { return new JSONObject(text); } catch (Exception notJson) { throw new IOException("유튜브 뮤직의 " + endpoint + " 답을 읽지 못함"); }
         }
     }
 }
