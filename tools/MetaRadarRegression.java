@@ -1066,6 +1066,22 @@ public final class MetaRadarRegression {
         check("overview: where the numbers came from", o.optJSONArray("feeds").length() >= 2 && o.optString("data_note").contains("Nasdaq") && o.optString("as_of_date").equals("2026-12-02"));
         check("overview: the notes said", o.optJSONArray("notes").length() == f.notes.size());
         check("overview: the phase in words", o.optString("phase_label").equals("장 닫힘") || o.optString("phase_label").equals("애프터마켓"));
+        // 단계·점수 설명 (준: "발화 확산 과열 등 이런 단계를 설명해주는 란이 없어")
+        org.json.JSONArray st = o.optJSONArray("states");
+        boolean every = st != null && st.length() == Lifecycle.State.values().length;
+        for (int i = 0; every && i < st.length(); i++) {
+            JSONObject x = st.optJSONObject(i);
+            every = x != null && !x.optString("meaning").isBlank() && !x.optString("when").isBlank() && !x.optString("then").isBlank()
+                    && x.optString("label").equals(Lifecycle.State.values()[i].label);
+        }
+        check("overview: every stage says what it means, when, and what comes next", every && Lifecycle.GUIDE.size() == Lifecycle.State.values().length);
+        check("overview: how stages move at all", o.optString("state_note").contains("두 번") && o.optString("state_note").contains("잠정"));
+        org.json.JSONArray sl = o.optJSONArray("score_labels");
+        boolean helped = sl != null && sl.length() == Scores.NAMES.size() && Scores.HELP.size() == Scores.NAMES.size();
+        for (int i = 0; helped && i < sl.length(); i++) helped = sl.optJSONObject(i).optString("help").length() > 20;
+        check("scores: each one explained", helped);
+        check("guide: the overheated rule says the same numbers as evaluate", Lifecycle.GUIDE.get(Lifecycle.State.OVERHEATED).when().contains("75")
+                && Lifecycle.GUIDE.get(Lifecycle.State.OVERHEATED).when().contains("60") && Lifecycle.GUIDE.get(Lifecycle.State.LEADING).when().contains("상위 20%"));
         JSONObject d = Pages.detail(s, r, "quantum_security_chips", evening);
         check("detail: labels for relations, sources, stages", d.optJSONObject("relation_labels").has("direct") && d.optJSONObject("verified_labels").has("seed")
                 && d.optJSONObject("stage_labels").has("law"));

@@ -150,6 +150,70 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     const mix = await page.evaluate(() => ({ stats: document.querySelectorAll('#main .stat').length, parts: document.querySelectorAll('#main .mix > i').length,
       keys: [...document.querySelectorAll('#main .mixkeys .key')].map(k => k.textContent) }));
     check(mix.stats >= 4 && mix.parts >= 1 && mix.parts === mix.keys.length, name + ' 개요: ' + mix.stats + ' counts, the lifecycle mix ' + mix.keys.join(', '));
+    // 단계·점수 설명 (준: "발화 확산 과열 등 이런 단계를 설명해주는 란이 없어"): from the mix's 단계 설명 every stage with what it
+    // means, its 조건 and 다음 (the engine's words); a stage tapped in the mix opens on that stage, in view; 점수 explains the eight
+    // scores; readable in light and dark, inside the screen; back and a tap outside close it.
+    const stages = read('overview').states;
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.reload(); await page.waitForSelector('#main .card');
+      await page.click('#tabs .chip:text-is("개요")'); await page.waitForTimeout(120);
+      await page.click('#main .qa:text-is("단계 설명")'); await page.waitForSelector('#guide.on .gd');
+      const g = await page.evaluate(() => {
+        const rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return /^color\(/.test(c) ? m.slice(0, 3).map(x => x * 255) : m.slice(0, 3); };
+        const lum = c => { const [r, g, b] = rgb(c).map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const sheet = document.querySelector('#guide .gsheet'), r = sheet.getBoundingClientRect(), bg = getComputedStyle(sheet).backgroundColor;
+        const rows = [...sheet.querySelectorAll('.gd')];
+        const inks = [...sheet.querySelectorAll('.gd .mean, .gkv > span, .gkv > div, .gnote')].map(e => ratio(getComputedStyle(e).color, bg));
+        return { rows: rows.map(x => [x.dataset.id, x.querySelector('.state').textContent, x.querySelector('.mean').textContent, x.querySelector('.gkv').innerText]),
+          worst: Math.min(...inks), left: r.left, right: window.innerWidth - r.right, top: r.top, bottom: window.innerHeight - r.bottom,
+          over: sheet.scrollWidth - sheet.clientWidth, note: sheet.innerText, title: sheet.querySelector('h2').textContent };
+      });
+      check(g.rows.length === stages.length && g.rows.every((x, i) => x[0] === stages[i].id && x[1] === stages[i].label && x[2] === stages[i].meaning
+          && x[3].includes('조건') && x[3].includes(stages[i].when) && x[3].includes(stages[i].then)),
+        name + ' 단계 설명 ' + scheme + ': every stage, its meaning, 조건 and 다음 (' + g.rows.map(x => x[1]).join(', ') + ')');
+      check(/두 번 연달아/.test(g.note) && /재활성화/.test(g.note) && g.title === '단계 설명', name + ' 단계 설명 ' + scheme + ': how a theme moves between stages');
+      check(g.worst >= 4.5, name + ' 단계 설명 ' + scheme + ': its words readable (worst ' + g.worst.toFixed(2) + ':1)');
+      check(g.left >= 8 && g.right >= 8 && g.top >= 8 && g.bottom >= 8 && g.over <= 0 && await sideways(page) <= 0,
+        name + ' 단계 설명 ' + scheme + ': inside the screen, no sideways scroll (' + [g.left, g.right, g.top, g.bottom].map(Math.round).join('/') + ')');
+      if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_guide_' + scheme + '.png') });
+      await page.click('#guide .sw button:text-is("점수")'); await page.waitForTimeout(80);
+      const sc8 = await page.evaluate(() => [...document.querySelectorAll('#guide .gd')].map(x => [x.dataset.id, x.querySelector('b').textContent, x.querySelector('.mean').textContent]));
+      const labels = read('overview').score_labels;
+      check(sc8.length === 8 && sc8.every((x, i) => x[0] === labels[i].id && x[1] === labels[i].label && x[2] === labels[i].help && x[2].length > 20),
+        name + ' 점수 설명 ' + scheme + ': the eight scores, each what it measures (' + sc8.map(x => x[1]).join(', ') + ')');
+      if (shots && scheme === 'light') await page.screenshot({ path: path.join(shots, 'radar_' + name + '_guide_scores.png') });
+      await page.mouse.click(3, 3); await page.waitForTimeout(60);
+      check(!(await page.evaluate(() => !!document.querySelector('#guide.on'))), name + ' 단계 설명 ' + scheme + ': a tap outside closes it');
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.reload(); await page.waitForSelector('#main .card');
+    await page.click('#tabs .chip:text-is("개요")'); await page.waitForTimeout(120);
+    const lastKey = await page.evaluate(() => { const k = [...document.querySelectorAll('#main .mixkeys .key')].pop(); return k ? k.getAttribute('aria-label') : ''; });
+    await page.click('#main .mixkeys .key >> nth=-1'); await page.waitForSelector('#guide.on .gd.on');
+    const focus = await page.evaluate(() => { const sheet = document.querySelector('#guide .gsheet'), on = sheet.querySelector('.gd.on'), a = on.getBoundingClientRect(), b = sheet.getBoundingClientRect();
+      return { id: on.dataset.id, label: on.querySelector('.state').textContent, seen: a.top >= b.top - 1 && a.top < b.bottom - 40, n: sheet.querySelectorAll('.gd.on').length }; });
+    check(focus.n === 1 && focus.seen && lastKey.startsWith(focus.label), name + ' 단계 설명: a stage tapped in the mix opens on it, in view (' + focus.label + ')');
+    // the last stage, far down the list: scrolled to, not left below the fold
+    await page.evaluate(() => guide('stages', 'REACTIVATED')); await page.waitForTimeout(60);
+    const deep = await page.evaluate(() => { const sheet = document.querySelector('#guide .gsheet'), on = sheet.querySelector('.gd.on'), a = on.getBoundingClientRect(), b = sheet.getBoundingClientRect(),
+      head = sheet.querySelector('.ghead').getBoundingClientRect(); return { id: on.dataset.id, seen: a.top >= head.bottom - 1 && a.top < b.bottom - 40, scrolled: sheet.scrollTop > 0 }; });
+    check(deep.id === 'REACTIVATED' && deep.seen && deep.scrolled, name + ' 단계 설명: a stage far down opens scrolled to it ' + JSON.stringify(deep));
+    check(await page.evaluate(() => window.radarBack() === true && !document.querySelector('#guide.on') && document.body.style.overflow === ''), name + ' 단계 설명: back closes it');
+    check(await page.evaluate(() => window.radarBack() === false), name + ' 단계 설명: then back leaves to the app');
+    // the heatmap's legend says where the explanation is: 점수 for the score, 단계 for the states
+    await page.click('#tabs .chip:text-is("히트맵")'); await page.waitForTimeout(120);
+    if (await page.locator('#main .sw >> nth=0 >> button >> nth=0').getAttribute('class') !== 'on') { await page.click('#main .sw >> nth=0 >> button >> nth=0'); await page.waitForTimeout(100); }
+    await page.click('#main .sw >> nth=1 >> button >> nth=0'); await page.waitForTimeout(100);
+    await page.click('#main .legend .qa:text-is("점수 설명")'); await page.waitForSelector('#guide.on .gd.on');
+    check(await page.evaluate(() => document.querySelector('#guide .gd.on').dataset.id === 'emerging' && document.querySelector('#guide h2').textContent === '점수 설명'),
+      name + ' 히트맵 발화: 점수 설명 opens on 발화 가능성');
+    await page.evaluate(() => window.radarBack());
+    await page.click('#main .sw >> nth=1 >> button >> nth=1'); await page.waitForTimeout(100);
+    await page.click('#main .legend .qa:text-is("단계 설명")'); await page.waitForSelector('#guide.on .gd');
+    check(await page.evaluate(() => document.querySelector('#guide h2').textContent === '단계 설명'), name + ' 히트맵 상태: 단계 설명 in the legend');
+    await page.evaluate(() => window.radarBack());
+    await page.click('#main .sw >> nth=1 >> button >> nth=0'); await page.waitForTimeout(80);
+    await page.click('#tabs .chip:text-is("개요")'); await page.waitForTimeout(120);
     // 추천 (준: "테마분석기반으로 추천종목도 보여줘 순위매겨서"): the overview's first five, and the tab's ranking in order, each with its
     // theme, why and how sure; the rank's badge readable on its color (light and dark); a tap opens the score's parts; 주도주 keeps
     // the overall ranks; a stock tapped on the overview opens in the tab.
@@ -237,6 +301,20 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     const after = await page.evaluate(() => ({ on: document.querySelector('#running').classList.contains('on'), toast: document.querySelector('#toast').textContent }));
     check(!after.on && /조사하지 못했어요/.test(after.toast), 'detail: a failed look is said as failed, not 마쳤어요 ' + JSON.stringify(after));
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_detail.png') });
+    // The stage the theme is in, said in words under it, and 단계 설명 opens on that stage over the theme's page; back closes the
+    // explanation and keeps the page.
+    const st = JSON.parse(fs.readFileSync(path.join(SAMPLE, 'detail', 'pqc.json'), 'utf8')).state, meaning = read('overview').states.find(x => x.id === st).meaning;
+    check((await page.evaluate(() => document.querySelector('#detail').innerText)).includes(meaning), 'detail: the stage in words (' + meaning + ')');
+    await page.click('#detail .qa:text-is("단계 설명")'); await page.waitForSelector('#guide.on .gd.on');
+    const over = await page.evaluate(() => ({ id: document.querySelector('#guide .gd.on').dataset.id,
+      top: document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('#guide') !== null }));
+    check(over.id === st && over.top, 'detail: 단계 설명 opens on its stage, over the page ' + JSON.stringify(over));
+    check(await page.evaluate(() => window.radarBack() === true && !document.querySelector('#guide.on') && !!document.querySelector('#detail.on') && document.body.style.overflow === 'hidden'),
+      'detail: back closes the explanation first, the page stays');
+    await page.click('#detail .qa:text-is("점수 설명")'); await page.waitForSelector('#guide.on .gd');
+    check(await page.evaluate(() => document.querySelectorAll('#guide .gd').length === 8), 'detail: 점수 설명 from the scores card');
+    await page.click('#guide .ghead .icon'); await page.waitForTimeout(60);
+    check(await page.evaluate(() => !document.querySelector('#guide.on') && !!document.querySelector('#detail.on')), 'detail: ✕ closes the explanation');
     // A theme the radar does not compute now: said, not a crash.
     await page.evaluate(() => window.radarOpen('nope'));
     await page.waitForTimeout(200);

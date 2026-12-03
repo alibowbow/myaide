@@ -98,8 +98,12 @@ public final class Pages {
         Bars.put(o, "notes", new JSONArray(notes == null ? List.of() : notes));
         Bars.put(o, "alerts", newest(store.lines("alerts.jsonl"), 40));
         JSONArray states = new JSONArray();
-        for (Lifecycle.State s : Lifecycle.State.values()) states.put(ThemeMath.Jsonish.obj("id", s.name(), "label", s.label));
+        for (Lifecycle.State s : Lifecycle.State.values()) {
+            Lifecycle.Guide g = Lifecycle.GUIDE.get(s);
+            states.put(ThemeMath.Jsonish.obj("id", s.name(), "label", s.label, "meaning", g.meaning(), "when", g.when(), "then", g.then()));
+        }
         Bars.put(o, "states", states);
+        Bars.put(o, "state_note", Lifecycle.GUIDE_NOTE);
         Bars.put(o, "data_note", DATA_NOTE);
         Bars.put(o, "provisional_note", "잠정: 장중 지연 시세로 계산 · 거래량은 지금까지 거래량을 이 시각까지의 보통 비율로 나눈 추정 · 상태 전환·저널 기록은 마감 뒤에만");
         Bars.put(o, "discovery_method", Discovery.METHOD);

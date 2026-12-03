@@ -27,6 +27,51 @@ public final class Lifecycle {
         }
     }
 
+    /**
+     * What each state means, when the radar puts a theme in it (evaluate's rules in plain words, the same numbers) and where it
+     * usually goes next. The screen's 단계 설명 shows them (준: "발화 확산 과열 등 이런 단계를 설명해주는 란이 없어").
+     */
+    public record Guide(String meaning, String when, String then) {}
+    public static final Map<State, Guide> GUIDE = guide();
+    /** How a theme moves between states at all (said under the states). */
+    public static final String GUIDE_NOTE = "단계는 마감 시세로 하루 한 번 보고, 같은 쪽을 두 번 연달아 가리키고 지금 단계에 2거래일은 있어야 바뀌어요 (5일 +15%·거래대금 3배 같은 급등은 바로) · "
+            + "장중 잠정 계산으로는 바뀌지 않아요 · '추정'은 자료 일부가 빠진 판단 · '발화 점수'는 단계와 다른 점수예요 (막 불붙을 가능성 0~100)";
+    private static Map<State, Guide> guide() {
+        Map<State, Guide> g = new java.util.EnumMap<>(State.class);
+        g.put(State.UNDISCOVERED, new Guide("레이더가 아직 아무 신호도 보지 못한 테마", "처음 감시를 시작했거나 자료가 모자랄 때의 출발점",
+                "재료가 생기면 잠복 · 돈이 먼저 들어오면 초기 수급 이상"));
+        g.put(State.LATENT, new Guide("재료(정책·기술·계약)는 생겼는데 돈은 아직 안 들어온 상태", "촉매 점수 40 이상 · 거래대금·가격 변화 없음 (미발견·휴면에서만)",
+                "거래가 붙으면 초기 수급 이상 · 10거래일 지나 촉매가 20 아래로 식으면 휴면"));
+        g.put(State.EARLY_FLOW, new Guide("가격보다 돈이 먼저 움직이는 단계 · 거래대금은 늘었는데 가격은 아직 그대로",
+                "거래대금이 평소의 1.3배 이상이거나 거래량이 2배 넘는 종목 2개 이상 · 5일 SPY 대비 −3%~+5% (떨어지며 거래가 많은 건 매도라서 빼요)",
+                "가격이 따라오면 발화 · 10거래일 지나도 이어지지 않으면 휴면"));
+        g.put(State.IGNITION, new Guide("돈과 가격이 함께 움직이기 시작한 단계",
+                "5일 SPY 대비 +5% 이상 · 거래대금 1.5배 이상 · 상대강도가 빨라짐 · 5일에 SPY보다 3% 넘게 오른 종목 2개 이상 (+15%·3배 급등이면 바로)",
+                "더 많은 종목으로 번지면 확산 · 이어지지 않으면 휴면이나 쇠퇴"));
+        g.put(State.SPREAD, new Guide("테마 안의 여러 종목으로 오름세가 번진 단계",
+                "확산 점수 50 이상 · 모멘텀 55 이상 · 5일에 SPY보다 3% 넘게 오른 종목 3개 이상",
+                "시장 돈이 몰리면 시장 주도 · 너무 뜨거워지면 과열"));
+        g.put(State.LEADING, new Guide("시장 전체의 돈이 몰리는 대표 테마",
+                "모멘텀 70 이상 · 확산 60 이상 · 테마 거래대금이 모든 테마 중 상위 20%",
+                "쏠림이 심해지면 과열 · 힘이 빠지면 쇠퇴"));
+        g.put(State.OVERHEATED, new Guide("너무 빨리, 너무 많이 올라 쏠림이 심한 단계 · 늦게 들어가면 위험",
+                "과열·쏠림 점수 75 이상 · 모멘텀 60 이상",
+                "거래는 많은데 가격이 멈추면 분배 의심 · 식으면 쇠퇴"));
+        g.put(State.DISTRIBUTION, new Guide("오른 뒤 거래는 많은데 가격이 멈추고 오르는 종목이 줄어드는 단계 · 먼저 산 쪽이 파는 것일 수 있어요 (가격·거래량으로 본 추정)",
+                "확산·주도·과열 뒤 · 거래대금 1.3배 이상 · 5일 초과수익이 마이너스이거나 상대강도가 느려짐 · 5일 확산이 열흘 전보다 15%p 넘게 줄어듦",
+                "대개 쇠퇴"));
+        g.put(State.DECLINE, new Guide("오름세가 끝나고 힘이 빠진 단계",
+                "오른 뒤(발화·확산·주도·과열·분배 의심·재활성화) · 모멘텀 35 아래 · 20일 SPY 대비 마이너스 · 50일선 위 종목 35% 아래",
+                "20거래일 넘게 조용하면 휴면 · 새 촉매나 돈이 오면 재활성화"));
+        g.put(State.DORMANT, new Guide("거래도 관심도 줄어 쉬는 단계",
+                "쇠퇴 20거래일 넘게 · 거래대금 평소의 0.8배 아래 · 촉매 20 아래 (초기 수급·발화·재활성화가 10거래일 지나도 이어지지 않거나, 잠복의 촉매가 식어도 여기로)",
+                "재료가 생기면 잠복 (강하면 재활성화) · 돈과 가격이 함께 오면 재활성화"));
+        g.put(State.REACTIVATED, new Guide("쉬던 테마에 다시 불이 붙은 단계",
+                "쇠퇴·휴면이던 테마에 촉매 점수 60 이상, 또는 거래대금이 늘며 5일 SPY 대비 +2% 이상",
+                "이어지면 확산 · 아니면 다시 휴면"));
+        return g;
+    }
+
     /** Evaluations in a row a new state must win before the theme moves (daily evaluations). */
     public static final int CONFIRM = 2;
     /** Trading days a state lasts at least, unless a strong jump. */

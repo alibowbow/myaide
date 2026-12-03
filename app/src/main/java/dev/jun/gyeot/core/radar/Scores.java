@@ -19,6 +19,16 @@ public final class Scores {
 
     public static final List<String> NAMES = List.of("emerging", "momentum", "catalyst", "breadth", "sustainability", "crowding", "risk", "confidence");
     public static final List<String> LABELS = List.of("발화 가능성", "모멘텀", "촉매", "확산", "지속성", "과열·쏠림", "위험", "신뢰도");
+    /** What each score measures, in the screen's words (its 점수 설명), in NAMES' order. */
+    public static final List<String> HELP = List.of(
+            "테마가 막 불붙을 가능성 (기본 비중): 상대강도 가속·거래대금 이상·새 촉매 각 20%, 종목 확산 15%, 관심도·돌파 각 10%, 덜 과열 5% · 단계 '발화'와는 달라서 이 점수가 높아도 가격이 따라와야 발화가 돼요",
+            "SPY보다 얼마나 강하게 올랐나: 20일 초과수익 35%, 60일 초과수익 25%, 50일선 위 종목 20%, 10일 상대강도 변화 20%",
+            "재료의 무게: 정책·기술·계약·실적 소식이 출처로 확인될수록, 새것일수록, 확정 단계(법률·예산·조달·계약)일수록 높아요",
+            "몇 종목이 같이 오르나: 20일·5일에 SPY를 이긴 종목 비율, 50일선 위, 신고가, 함께 움직이는 종목 · 한 종목만 오르면 낮춰요",
+            "오래갈 힘: 확정 촉매 비율, 독립 출처 수, 확산이 20일 동안 이어졌는지, 대형주 합류, 120일 추세",
+            "너무 빨리 몰렸나: 5일 급등 30%, 거래량 폭증 25%, 20일선과 벌어짐 25%, 20일 급등 20% (관심도를 알면 10만큼 더해 나눠요) · 높을수록 늦게 들어가는 위험",
+            "종목 쪽 위험: 거래대금 적음·$1 미만·단기 과열·큰 변동성(70%)과 공시로 본 희석 위험(30%, 공시를 읽은 종목만) · 높을수록 나빠요",
+            "이 판단을 얼마나 믿을 수 있나: 시세 있는 종목 비율, 테마 관계 확인, 촉매 확인, 자료의 신선도, 다른 점수의 데이터 비율");
     /** Below this share of its components on data, a score is not given. */
     public static final double MIN_COVERAGE = 0.5;
 
@@ -224,7 +234,7 @@ public final class Scores {
     }
     public static JSONArray labels() {
         JSONArray a = new JSONArray();
-        for (int i = 0; i < NAMES.size(); i++) a.put(ThemeMath.Jsonish.obj("id", NAMES.get(i), "label", LABELS.get(i)));
+        for (int i = 0; i < NAMES.size(); i++) a.put(ThemeMath.Jsonish.obj("id", NAMES.get(i), "label", LABELS.get(i), "help", HELP.get(i)));
         return a;
     }
 }

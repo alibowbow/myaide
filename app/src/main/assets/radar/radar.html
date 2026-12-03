@@ -207,6 +207,23 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 svg text{font-family:inherit;pointer-events:none}
 #detail{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;display:none}
 #detail.on{display:block}
+/* 단계·점수 설명: a card over the page, opened on the stage or score it was asked from */
+#guide{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.34);display:none;align-items:center;justify-content:center;padding:12px}
+#guide.on{display:flex}
+.gsheet{position:relative;background:var(--card);width:100%;max-width:560px;max-height:min(84vh,760px);overflow-y:auto;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.22);overscroll-behavior:contain}
+.ghead{position:sticky;top:0;z-index:1;background:var(--card);display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-bottom:.5px solid var(--line)}
+.ghead h2{margin:0;font-size:15px;font-weight:720;flex:1;min-width:0}
+.gbody{padding:4px 14px 14px}
+.gnote{font-size:12px;line-height:1.5;color:var(--muted);margin:8px 0}
+.gd{padding:10px 0;border-top:.5px solid var(--line)}
+.gd.on{background:color-mix(in srgb,var(--c) 11%,var(--card));border-radius:12px;margin:0 -8px;padding:10px 8px;border-top-color:transparent}
+.gd .gtop{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.gd .mean{font-size:13px;line-height:1.5;margin-top:5px}
+.gkv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 8px;font-size:12px;line-height:1.5;margin-top:5px}
+.gkv>span{color:var(--muted);font-weight:650}
+.qa{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px 0 6px;border-radius:13px;border:0;background:var(--fill);color:var(--text);font:inherit;font-size:11.5px;font-weight:600;white-space:nowrap;cursor:pointer;flex:none;vertical-align:middle}
+.qa::before{content:"?";width:15px;height:15px;border-radius:8px;background:var(--muted);color:var(--card);font-size:10px;font-weight:800;display:grid;place-items:center;line-height:1}
+.mixkeys button.key,.legend button.key{border:0;background:none;padding:3px 0;font:inherit;color:inherit;cursor:pointer}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:18px;font-size:13px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:.95}
 .rule{border:0;border-top:.5px solid var(--line);margin:8px 0}
@@ -228,6 +245,7 @@ svg text{font-family:inherit;pointer-events:none}
 </div>
 <main id="main"></main>
 <div id="detail"></div>
+<div id="guide"></div>
 <div id="toast"></div>
 <script>
 'use strict';
@@ -373,7 +391,11 @@ $('#go').onclick = () => {
   if (said) toast(said);
 };
 $('#back').onclick = () => { if (!window.radarBack()) { if (app) app.back(); else history.back(); } };
-window.radarBack = () => { if ($('#detail').classList.contains('on')) { closeDetail(); return true; } return false; };
+window.radarBack = () => {
+  if ($('#guide').classList.contains('on')) { closeGuide(); return true; }
+  if ($('#detail').classList.contains('on')) { closeDetail(); return true; }
+  return false;
+};
 
 function drawSub() {
   const o = S.ov;
@@ -463,10 +485,12 @@ function overviewHead(m, ths) {
     stat('과열·분배', count(HOT), 'var(--s-hot)'), stat('쇠퇴·휴면', count(DOWN), 'var(--s-decline)')));
   const by = LIFE.map(id => [id, count([id])]).filter(([, k]) => k);
   if (!by.length) return;
-  m.append(card('상태 분포', h('span', {class: 'tiny muted'}, ths.length + '개 테마'),
+  m.append(card('상태 분포', h('span', {style: 'display:flex;align-items:center;gap:8px'}, h('span', {class: 'tiny muted'}, ths.length + '개 테마'),
+      h('button', {class: 'qa', onclick: () => guide('stages')}, '단계 설명')),
     h('div', {class: 'mix', role: 'img', 'aria-label': by.map(([id, k]) => stateLabel(id) + ' ' + k).join(', ')},
       by.map(([id, k]) => h('i', {style: '--c:' + stateColor(id) + ';flex:' + k, title: stateLabel(id) + ' ' + k}))),
-    h('div', {class: 'mixkeys'}, by.map(([id, k]) => h('span', {class: 'key', style: '--c:' + stateColor(id)}, h('i'), stateLabel(id), ' ', h('b', null, k))))));
+    h('div', {class: 'mixkeys'}, by.map(([id, k]) => h('button', {class: 'key', style: '--c:' + stateColor(id), onclick: () => guide('stages', id), 'aria-label': stateLabel(id) + ' ' + k + '개 · 설명'},
+      h('i'), stateLabel(id), ' ', h('b', null, k))))));
 }
 
 // ── heatmap ──────────────────────────────────────────────────
@@ -474,11 +498,12 @@ function overviewHead(m, ths) {
 // the teal ramp, the return against SPY red ↑ / blue ↓, or the lifecycle state in its own color. The legend names the scale.
 function heatLegend(kind, themes) {
   if (kind === 'score') return h('div', {class: 'legend'}, '낮음', h('span', {class: 'ramp'}, [0, 1, 2, 3, 4, 5, 6, 7].map(i => h('i', {class: 'h' + i, title: i ? STEPS[i - 1] + '+' : '20 아래'}))), '높음',
-    h('span', null, '· 20·35·50·60·70·80·90에서 한 단계 · 회색은 시세 부족'));
+    h('span', null, '· 20·35·50·60·70·80·90에서 한 단계 · 회색은 시세 부족'), h('button', {class: 'qa', onclick: () => guide('scores', S.heat === 'table' ? null : 'emerging')}, '점수 설명'));
   if (kind === 'ret') return h('div', {class: 'legend'}, 'SPY보다 약함', h('span', {class: 'ramp'}, ['d4', 'd3', 'd2', 'd1', 'r0', 'u1', 'u2', 'u3', 'u4'].map(c => h('i', {class: c}))), '강함',
     h('span', null, '· ±0.5·2·5·9%에서 한 단계'));
   const seen = LIFE.filter(id => themes.some(t => t.state === id));
-  return h('div', {class: 'legend'}, seen.map(id => h('span', {class: 'key', style: '--c:' + stateColor(id)}, h('i'), stateLabel(id))));
+  return h('div', {class: 'legend'}, seen.map(id => h('button', {class: 'key', style: '--c:' + stateColor(id), onclick: () => guide('stages', id), 'aria-label': stateLabel(id) + ' 설명'}, h('i'), stateLabel(id))),
+    h('button', {class: 'qa', onclick: () => guide('stages')}, '단계 설명'));
 }
 function heat(m) {
   const o = S.ov, by = S.heatBy;
@@ -900,6 +925,45 @@ function quietNote(from, to) {
   return h('div', {class: 'note', style: 'margin:-2px 0 4px'}, '미국 정규장은 한국 시각 밤 11:30~새벽 6시(서머타임 10:30~5시)라 이 조용한 시간과 겹쳐요. 장중 신호는 아침에 몰려서 와요 · 위험 신호는 늘 바로 알려요.');
 }
 
+// ── 단계·점수 설명 ────────────────────────────────────────────
+// What each lifecycle stage means, when the radar puts a theme there and where it goes next (core/radar/Lifecycle.GUIDE: the
+// same numbers as its rules), and what each score measures (Scores.HELP); opened from the 상태 분포 card, the heatmap's
+// legend, a theme's page, on the stage or score it was asked from (준: "발화 확산 과열 등 이런 단계를 설명해주는 란이 없어").
+const stateMeaning = id => { const x = (S.ov && S.ov.states || []).find(t => t.id === id); return x ? x.meaning : ''; };
+function closeIcon() { const g = s('svg', {viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round'}); g.append(s('path', {d: 'M6 6l12 12M18 6L6 18'})); return g; }
+function guide(view, focus) {
+  const o = S.ov || {}, box = $('#guide'), ths = o.themes || [], scores = view === 'scores';
+  const head = h('div', {class: 'ghead'}, h('h2', null, scores ? '점수 설명' : '단계 설명'),
+    sw([['stages', '단계'], ['scores', '점수']], scores ? 'scores' : 'stages', v => guide(v)),
+    h('button', {class: 'icon', 'aria-label': '닫기', onclick: closeGuide}, closeIcon()));
+  let rows;
+  if (scores) {
+    const sl = o.score_labels || [];
+    rows = sl.length ? [h('div', {class: 'gnote'}, '모두 0~100 · 테마마다 하루 한 번 마감 시세로 계산 · 과열·위험은 높을수록 조심 · 자료가 60% 아래면 막대가 흐려요'),
+      sl.map(x => h('div', {class: 'gd' + (x.id === focus ? ' on' : ''), 'data-id': x.id, style: '--c:var(--h5)'},
+        h('div', {class: 'gtop'}, h('b', null, x.label)), h('div', {class: 'mean'}, x.help || '')))] : [];
+  } else {
+    const st = o.states || [];
+    rows = st.length ? [h('div', {class: 'gnote'}, '보통 ', st.filter(x => x.id !== 'REACTIVATED').map(x => x.label).join(' → '),
+        ' 순서로 가고, 쉬던 테마가 다시 오르면 재활성화예요 · 순서대로만 가지는 않아요'),
+      st.map(x => { const n = ths.filter(t => t.state === x.id).length;
+        return h('div', {class: 'gd' + (x.id === focus ? ' on' : ''), 'data-id': x.id, style: '--c:' + stateColor(x.id)},
+          h('div', {class: 'gtop'}, stateTag(x.id, x.label), n ? h('span', {class: 'tiny muted'}, '지금 ' + n + '개') : null),
+          h('div', {class: 'mean'}, x.meaning),
+          h('div', {class: 'gkv'}, h('span', null, '조건'), h('div', null, x.when), h('span', null, '다음'), h('div', null, x.then))); }),
+      o.state_note ? h('div', {class: 'gnote'}, o.state_note) : null] : [];
+  }
+  const sheet = h('div', {class: 'gsheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': scores ? '점수 설명' : '단계 설명'}, head,
+    h('div', {class: 'gbody'}, rows.length ? rows : empty('새로 고침이 한 번 끝나면 설명이 보여요')));
+  box.replaceChildren(sheet);
+  box.classList.add('on'); document.body.style.overflow = 'hidden';
+  const at = focus && sheet.querySelector('.gd[data-id="' + CSS.escape(focus) + '"]');
+  sheet.scrollTop = at ? Math.max(0, at.offsetTop - head.offsetHeight - 6) : 0;
+}
+function closeGuide() { $('#guide').classList.remove('on'); $('#guide').replaceChildren(); document.body.style.overflow = $('#detail').classList.contains('on') ? 'hidden' : ''; }
+$('#guide').addEventListener('click', e => { if (e.target === e.currentTarget) closeGuide(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#guide').classList.contains('on')) closeGuide(); });
+
 // ── one theme ────────────────────────────────────────────────
 function closeDetail() { $('#detail').classList.remove('on'); S.detailId = null; document.body.style.overflow = ''; if (location.hash) history.replaceState(null, '', location.pathname); }
 window.radarOpen = id => openDetail(id);
@@ -921,6 +985,8 @@ function detailView(d, id) {
   const asks = h('select', {style: 'height:32px;font-size:12.5px'}, [['corporate', '기업 조사'], ['policy', '정책 조사'], ['technology', '기술 조사'], ['social', '소셜 조사'], ['redteam', '반박(레드팀)']].map(([v, l]) => h('option', {value: v}, l)));
   const actions = [h('div', {class: 'small'}, stateTag(d.state, d.state_label, d.estimated), ' ',
     h('span', {class: 'muted'}, good(d.since) ? day(d.since) + '부터' : '', d.leaning ? ' · ' + d.leaning + ' 쪽으로 기우는 중' : '')),
+    h('div', {class: 'tiny', style: 'display:flex;align-items:flex-start;gap:8px;margin-top:6px;line-height:1.5'}, h('span', {class: 'grow muted'}, stateMeaning(d.state)),
+      h('button', {class: 'qa', onclick: () => guide('stages', d.state)}, '단계 설명')),
     h('div', {style: 'display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:8px'}, asks, h('button', {class: 'pill sm', onclick: () => { if (!app) return; const r = app.research(id, asks.value); toast(r || 'AI에게 물었어요 · 끝나면 여기 반영돼요');
       if (!r) { S.asking = (d.name || id) + ' · ' + asks.selectedOptions[0].textContent; drawRunning(); } }}, 'AI 조사'),
     d.status === 'archived' ? h('button', {class: 'pill sm quiet', onclick: () => status(id, 'active')}, '다시 감시') :
@@ -933,7 +999,8 @@ function detailView(d, id) {
     card(null, null, actions, d.single ? h('div', {class: 'banner warn', style: 'margin:6px 0 0'}, '한 종목 쏠림: 테마 전체가 아니라 ', d.top, ' 혼자 움직였을 수 있어요') : null,
       d.data_age > 0 ? h('div', {class: 'tiny warn'}, '일봉이 ', d.data_age, '거래일 늦어요') : null, d.note ? h('div', {class: 'tiny muted'}, d.note) : null),
     card('숫자', null, kp, chart(d.snapshot && d.snapshot.series)),
-    card('점수', h('span', {class: 'tiny muted'}, '막대를 누르면 구성'), scoreBars(d)),
+    card('점수', h('span', {style: 'display:flex;align-items:center;gap:8px'}, h('span', {class: 'tiny muted'}, '막대를 누르면 구성'),
+      h('button', {class: 'qa', onclick: () => guide('scores')}, '점수 설명')), scoreBars(d)),
     (d.reasons || []).length ? card('지금 상태의 근거', null, h('ul', {class: 'small', style: 'margin:0;padding-left:18px'}, d.reasons.map(r => h('li', null, r)))) : null,
     card('종목', h('span', {class: 'tiny muted'}, (d.member_list || []).length + '개'), members(d)),
     card('촉매', h('span', {class: 'tiny muted'}, '검증 ' + (d.cat_verified || 0) + ' / ' + (d.cat_n || 0)), catalysts(d)),
