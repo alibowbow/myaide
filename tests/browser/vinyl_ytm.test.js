@@ -109,6 +109,10 @@ async function open(browser, html, y, o = {}) {
     if (p === '/__gyeot/deck/stats') return route.fulfill({ status: 204, body: '' });
     if (p === '/__gyeot/ytm/state') { y.state++; if (u.searchParams.get('lv') === '1') y.lv++; if (u.searchParams.has('fx')) { y.fxNow = u.searchParams.get('fx'); y.bass = +u.searchParams.get('bass'); } return json(y.json(u.searchParams.get('lv') === '1')); }
     if (p === '/__gyeot/ytm/fx') { y.fx.push(u.searchParams.get('fx') + ' ' + u.searchParams.get('src')); y.fxNow = u.searchParams.get('src') === 'ytm' ? u.searchParams.get('fx') : 'off'; return json({ ok: true }); }
+    if (p === '/__gyeot/ytm/find' && u.searchParams.get('q') === '한로로') { y.finds.push('한로로'); return json({ why: '', items: [
+      { key: 'l:OLAK5uy_hanroroSongs01', title: '한로로 노래 전체', sub: '24곡 · 한로로 노래만 이어서 틀어요', mark: '≡', artist: true },
+      ...['입춘', '사랑하게 될 거야', '0+0'].map((t, i) => ({ key: 'a:BBBBBBBBB0' + i + '.OLAK5uy_hanroroSongs01', title: t, sub: '한로로 · 이어서 한로로 노래', artist: true })),
+      ...Array.from({ length: 44 }, (_, i) => ({ key: 'v:CCCCCCCCC' + String(i).padStart(2, '0'), title: '한로로 영상 ' + i, sub: 'HANRORO' }))] }); }
     if (p === '/__gyeot/ytm/find') { y.finds.push(u.searchParams.get('q')); return json({ why: '', items: [{ key: 'v:AAAAAAAAAA1', title: '밤편지 (Through the Night)', sub: '이지금 IU Official' }, { key: 'v:AAAAAAAAAA2', title: '밤편지 Live', sub: 'KBS Kpop' }] }); }
     if (p === '/__gyeot/ytm/do') { const r = y.do(u.searchParams.get('c'), +u.searchParams.get('ms'), +u.searchParams.get('id')); return json({ ok: !!r, how: r === 'button' ? 'button' : r ? 'session' : '', session: y.app && y.access && y.session }); }
     if (p === '/__gyeot/ytm/volume') { y.vols.push(+u.searchParams.get('v')); y.vol = +u.searchParams.get('v'); return json({ vol: y.vol }); }
@@ -514,6 +518,26 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       await g.locator('#gySheet .gy-row[data-v="v:AAAAAAAAAA2"]').tap();
       await g.waitForTimeout(600);
       assert.deepStrictEqual(y2.starts[1], { key: 'v:AAAAAAAAAA2' }, 'a found song started by its address');
+      // an artist's name (준: "한로로 노래 가져오기"): ≡ all her songs first, each of hers with her list after it, then the search's,
+      // 40 rows drawn and the rest behind 더 보기; a tap starts her list, not one song and YouTube Music's radio
+      await g.locator('#gySheet .gy-yview [data-yv="find"]').tap();
+      await until(g, () => document.querySelector('#gySheet .gy-ysearch input'), null, 3000, 'the name to find again');
+      await g.locator('#gySheet .gy-ysearch input').fill('한로로');
+      await g.locator('#gySheet .gy-ysearch button').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-artist]').length === 4, null, 6000, 'her songs found');
+      const ar = await g.evaluate(() => ({ rows: [...document.querySelectorAll('#gySheet .gy-row[data-v]')].map(b => [b.dataset.v, b.querySelector('.gy-num').textContent, b.querySelector('b').textContent]),
+        more: (document.querySelector('#gySheet .gy-more') || {}).textContent || '', h: Math.round(document.querySelector('#gySheet .gy-row[data-artist]').getBoundingClientRect().height) }));
+      assert.deepStrictEqual(ar.rows[0], ['l:OLAK5uy_hanroroSongs01', '≡', '한로로 노래 전체'], 'all her songs first');
+      assert.deepStrictEqual(ar.rows[1], ['a:BBBBBBBBB00.OLAK5uy_hanroroSongs01', '▶', '입춘'], 'then each of hers');
+      assert.strictEqual(ar.rows.length, 40, 'forty rows drawn'); assert.strictEqual(ar.more, '8곡 더 보기', 'the rest behind 더 보기');
+      assert(ar.h <= 44, 'rows as compact as the others: ' + ar.h);
+      if (SHOTS) await o2.page.screenshot({ path: path.join(SHOTS, 'menu_find_artist_phone.png') });
+      await g.locator('#gySheet .gy-more').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-v]').length === 48, null, 3000, 'all rows after 더 보기');
+      await g.evaluate(() => { document.querySelector('#gySheet .gy-tracks').scrollTop = 0; });
+      await g.locator('#gySheet .gy-row[data-v="l:OLAK5uy_hanroroSongs01"]').tap();
+      await g.waitForTimeout(600);
+      assert.deepStrictEqual(y2.starts[y2.starts.length - 1], { key: 'l:OLAK5uy_hanroroSongs01' }, 'her list started');
       await g.evaluate(() => __gy.kit.closeSheet());
       assert.deepStrictEqual(o2.errors, []);
     });

@@ -56,6 +56,10 @@ public class LpYtMusicTests {
     List<MediaSession.QueueItem> moving; boolean takesQueueItem, takesSkips, takesMediaId; long movingActions;
     /** How late its song's words come after its playback state says the new item; how long a start by media id takes to load. */
     long wordsLagMs, mediaLoadMs;
+    /** 찾기: what YouTube's search finds, the artist YouTube Music finds for the words (null: none; artistFails: no answer). */
+    List<dev.jun.gyeot.core.MyTube.Video> searchFinds = List.of();
+    dev.jun.gyeot.core.YtMusicArtist.Songs artistFinds; boolean artistFails;
+    final List<String> artistAsked = java.util.Collections.synchronizedList(new ArrayList<>());
 
     @Before public void setUp() { app = RuntimeEnvironment.getApplication(); LpMedia.reset(); YtMusicLink.reset(); }
     @After public void tearDown() { YtMusicLink.reset(); LpMedia.reset(); }
@@ -103,6 +107,12 @@ public class LpYtMusicTests {
                 YtMusicLink.publish();
             }
             @Override void mediaButton(Context c, int code) { sent.add("button " + code); super.mediaButton(c, code); }
+            @Override List<dev.jun.gyeot.core.MyTube.Video> search(String words) { return searchFinds; }
+            @Override dev.jun.gyeot.core.YtMusicArtist.Songs artist(String words) throws java.io.IOException {
+                artistAsked.add(words);
+                if (artistFails) throw new java.io.IOException("유튜브 뮤직이 search에 HTTP 400로 답함");
+                return artistFinds;
+            }
         };
     }
     MediaController ytm(int state, long actions) {
@@ -292,6 +302,49 @@ public class LpYtMusicTests {
         waitOut();
         assertTrue("nothing opened: it plays " + opened, opened.isEmpty());
         assertEquals(said0, ask("ytm/state").getInt("saidN"));
+    }
+    /**
+     * 찾기 by an artist's name (준: "한로로 노래 가져오기 … 다른게 유튜브뮤직 알고리즘으로 같이 들어가버려"): her songs first, ≡ all
+     * of them and each with her list after it, then the search's; a song of hers starts with her list after it (the session's
+     * play-from-uri, his app with the same address when it ignores it); no artist or no answer: the search's rows as before.
+     */
+    @Test public void anArtistsNameFindsHerSongsAsHerList() throws Exception {
+        phone(ytm(PlaybackState.STATE_PAUSED, PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY_FROM_URI | PlaybackState.ACTION_PLAY_FROM_SEARCH), true, true, null);
+        searchFinds = List.of(new dev.jun.gyeot.core.MyTube.Video("CCCCCCCCCC1", "입춘 라이브", "KBS Kpop", "", "", "", ""),
+            new dev.jun.gyeot.core.MyTube.Video("BBBBBBBBB00", "입춘 (Official Audio)", "한로로 - Topic", "", "", "", ""));
+        artistFinds = new dev.jun.gyeot.core.YtMusicArtist.Songs("한로로", "OLAK5uy_hanroroSongs01", false,
+            List.of(new String[] {"BBBBBBBBB00", "입춘", "한로로"}, new String[] {"BBBBBBBBB01", "0+0", "한로로"}), false);
+        state();
+        org.json.JSONArray items = ask("ytm/find?q=" + Uri.encode("한로로")).getJSONArray("items");
+        assertEquals(List.of("한로로"), artistAsked);
+        assertEquals("≡ all, her two, the search's one not among hers: " + items, 4, items.length());
+        assertEquals("l:OLAK5uy_hanroroSongs01", items.getJSONObject(0).getString("key"));
+        assertEquals("한로로 노래 전체", items.getJSONObject(0).getString("title"));
+        assertEquals("a:BBBBBBBBB00.OLAK5uy_hanroroSongs01", items.getJSONObject(1).getString("key"));
+        assertEquals("v:CCCCCCCCCC1", items.getJSONObject(3).getString("key"));
+        assertEquals("sent nothing to the session yet", List.of(), startsSent);
+
+        assertEquals("session", ask("ytm/start?key=" + Uri.encode("a:BBBBBBBBB01.OLAK5uy_hanroroSongs01")).getString("how"));
+        YtMusicLink.settle();
+        assertEquals(List.of("uri https://music.youtube.com/watch?v=BBBBBBBBB01&list=OLAK5uy_hanroroSongs01"), startsSent);
+        waitOut();
+        assertEquals("ignored: his app opens the same address, her list after the song", 1, opened.size());
+        assertEquals("https://music.youtube.com/watch?v=BBBBBBBBB01&list=OLAK5uy_hanroroSongs01", opened.get(0).getDataString());
+        assertEquals(YtMusic.PACKAGE, opened.get(0).getPackage());
+        sessionTakesStarts = true;
+        ask("ytm/start?key=" + Uri.encode("l:OLAK5uy_hanroroSongs01"));
+        YtMusicLink.settle();
+        assertEquals("uri https://music.youtube.com/watch?list=OLAK5uy_hanroroSongs01", startsSent.get(1));
+        assertFalse("a made-up key plays nothing", ask("ytm/start?key=" + Uri.encode("l:x&v=AAAAAAAAAAA")).getBoolean("ok"));
+
+        artistFinds = null;
+        items = ask("ytm/find?q=" + Uri.encode("입춘")).getJSONArray("items");
+        assertEquals("a song's name: the search's rows as before", 2, items.length());
+        assertEquals("v:CCCCCCCCCC1", items.getJSONObject(0).getString("key"));
+        artistFails = true;
+        JSONObject f = ask("ytm/find?q=" + Uri.encode("한로로"));
+        assertEquals("YouTube Music not answering: the search's rows still", 2, f.getJSONArray("items").length());
+        assertEquals("", f.getString("why"));
     }
     /** Past the check's few seconds on Robolectric's clock (the media thread's delayed looks run as it moves). */
     void waitOut() {

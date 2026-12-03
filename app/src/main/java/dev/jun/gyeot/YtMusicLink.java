@@ -128,6 +128,8 @@ final class YtMusicLink {
         }
         /** 찾기's songs: YouTube's own search results (blocking: a request thread). */
         List<dev.jun.gyeot.core.MyTube.Video> search(String words) throws java.io.IOException { return MyTubeClient.search(words, new java.util.concurrent.atomic.AtomicReference<>()); }
+        /** 찾기's artist: the one the words name in YouTube Music and its songs, null for none (blocking: a request thread). */
+        dev.jun.gyeot.core.YtMusicArtist.Songs artist(String words) throws java.io.IOException { return YtMusicArtists.find(words); }
         /** "X 틀어 줘" in YouTube Music (MediaPlay: its play-from-search, checked on its session). */
         void search(Context c, String words, Consumer<JSONObject> done) {
             PlayRequest r = PlayRequest.of(Jsons.obj("query", words, "app", PKG));
@@ -596,7 +598,8 @@ final class YtMusicLink {
             comeBack(before);
             return Jsons.obj("ok", true, "how", "app");
         }
-        YtMusic.Start st = key != null && key.startsWith("v:") ? found(key.substring(2)) : YtMusic.start(key);
+        YtMusic.Start st = key != null && key.startsWith("v:") ? found(key.substring(2))
+            : key != null && (key.startsWith("l:") || key.startsWith("a:")) ? dev.jun.gyeot.core.YtMusicArtist.start(key) : YtMusic.start(key);
         if (st == null) return Jsons.obj("ok", false, "say", "무엇을 틀지 모르겠어요");
         Uri uri = Uri.parse(st.uri());
         Runnable open = () -> {
@@ -619,17 +622,33 @@ final class YtMusicLink {
     }
     /**
      * 찾기: songs by name from YouTube's own search (MyTubeClient, as 마이튜브 reads it: no login, nothing of his sent but the
-     * words), on the request thread (never the main thread). Each row plays by its address in his YouTube Music.
+     * words), on the request thread (never the main thread). Each row plays by its address in his YouTube Music. When the words
+     * name an artist (한로로, 한로로 노래), YouTube Music's own artist comes first, asked at the same time (core/YtMusicArtist):
+     * a row for all the artist's songs and each of them, played with the artist's list after it, so YouTube Music's queue is the
+     * artist's songs and not its radio (준: "한로로를 찾기로 찾아서 노래 재생하면 다른게 유튜브뮤직 알고리즘으로 같이 들어가버려").
      */
     static JSONObject find(Context c, String words) {
         touch(c, false);
         String q = words == null ? "" : words.strip();
         if (q.isEmpty()) return YtMusic.found(List.of(), "");
         if (q.length() > 80) q = q.substring(0, 80);
+        String fq = q;
+        java.util.concurrent.FutureTask<dev.jun.gyeot.core.YtMusicArtist.Songs> artist = new java.util.concurrent.FutureTask<>(() -> {
+            try { return parts.artist(fq); }
+            catch (Exception failed) { log("LP · 유튜브 뮤직 아티스트를 찾지 못함 · " + failed.getMessage()); return null; }
+        });
+        Thread asking = new Thread(artist, "ytm-artist");
+        asking.setDaemon(true);
+        asking.start();
         List<String[]> songs = new ArrayList<>();
+        boolean searched = true;
         try { for (dev.jun.gyeot.core.MyTube.Video v : parts.search(q)) songs.add(new String[] {v.id(), v.title(), v.channel()}); }
-        catch (Exception failed) { return YtMusic.found(List.of(), "찾지 못했어요 · 인터넷 연결을 확인해 주세요"); }
-        return YtMusic.found(songs, songs.isEmpty() ? "'" + q + "'(으)로 찾은 곡이 없어요" : "");
+        catch (Exception failed) { searched = false; }
+        dev.jun.gyeot.core.YtMusicArtist.Songs a;
+        try { a = artist.get(30, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception late) { artist.cancel(true); a = null; }
+        String why = !searched ? "찾지 못했어요 · 인터넷 연결을 확인해 주세요" : songs.isEmpty() ? "'" + q + "'(으)로 찾은 곡이 없어요" : "";
+        return dev.jun.gyeot.core.YtMusicArtist.found(a, songs, why);
     }
     /** How long a start through the session has to show something new playing before it counts as ignored. */
     static final long CONFIRM_MS = 5000;

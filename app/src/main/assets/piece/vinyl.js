@@ -1655,8 +1655,13 @@
       if (!yLib || yLib.browse === 'trying') html += '<li class="gy-empty">유튜브 뮤직 보관함을 묻는 중…</li>';
     } else {
       if (yFinding) html += '<li class="gy-empty">찾는 중…</li>';
-      else if (yFound && yFound.items.length) for (const it of yFound.items) html += row('data-v="' + esc(it.key) + '"', '▶', it.title, it.sub, false);
-      else if (!yFound) html += '<li class="gy-empty">곡이나 가수 이름을 넣으면 찾아서 유튜브 뮤직에서 틀어요. 소리는 유튜브 뮤직 앱에서 나와요.</li>';
+      else if (yFound && yFound.items.length) {
+        // (an artist the name names first: ≡ all of its songs, then each of them with the artist's songs after it; then the search's)
+        const n = Math.min(yFound.items.length, shown);
+        for (let k = 0; k < n; k++) { const it = yFound.items[k]; html += row('data-v="' + esc(it.key) + '"' + (it.artist ? ' data-artist="1"' : ''), it.mark === '≡' ? '≡' : '▶', it.title, it.sub, false); }
+        if (yFound.items.length > n) html += '<li><button type="button" class="gy-more">' + (yFound.items.length - n) + '곡 더 보기</button></li>';
+      }
+      else if (!yFound) html += '<li class="gy-empty">곡이나 가수 이름을 넣으면 찾아서 유튜브 뮤직에서 틀어요. 가수 이름이면 그 가수 노래만 이어서 틀 수 있어요. 소리는 유튜브 뮤직 앱에서 나와요.</li>';
     }
     const key = v + '|' + html + '|' + shown;
     if (key !== yDrawn || scroll) { yDrawn = key; listEl.innerHTML = html; }
@@ -1684,7 +1689,7 @@
     yFinding = true; yFound = null; drawSheet(false);
     let j = null;
     try { j = await (await fetch(q('/__gyeot/ytm/find?q=' + encodeURIComponent(yFindQ)), { cache: 'no-store' })).json(); } catch (e) { j = null; }
-    yFinding = false; yFound = j && Array.isArray(j.items) ? j : { items: [], why: '찾지 못했어요' };
+    yFinding = false; yFound = j && Array.isArray(j.items) ? j : { items: [], why: '찾지 못했어요' }; shown = 40;
     drawSheet(true);
   }
   /** A row of the queue: played (the app's ways), marked as on its way until the session says it plays, or said why not. */
