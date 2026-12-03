@@ -1136,6 +1136,95 @@ async function open(browser, at, bridge, pages, scale, config) {
   });
   await xmas.ctx.close();
 
+  // More to play (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고").
+  const more = await open(browser, '2026-11-26T15:00:00+09:00');
+  await check('the toys that came later: each comes out on the floor; 윷 lands on 도~모; the pins stand on the free floor and fall; 농구 scores; one panel at a time (틱택토, 짝 맞추기, 그림판); the pot grows with time; each new play runs, dressed for it', async () => {
+    const p = more.page;
+    await p.evaluate(() => document.querySelector('.bubble').classList.remove('on', 'asking'));
+    const kinds = ['jegi', 'shuttle', 'yut', 'ddakji', 'bowling', 'hoop', 'robot', 'jackbox', 'gacha', 'xylo', 'dominoes', 'bubblewrap', 'ttt', 'cards', 'easel', 'fortune', 'tramp', 'pot'];
+    const out = await p.evaluate(ks => ks.filter(k => { boards[0]._toys.clear(); return !boards[0]._toys.out(k); }), kinds);
+    assert.deepStrictEqual(out, [], 'toys that did not come out');
+    await p.evaluate(() => boards[0]._toys.clear()); await p.clock.runFor(600);
+    // 윷: the sticks land and read as one of 도·개·걸·윷·모·빽도
+    const got = [];
+    for (let n = 0; n < 6; n++) {
+      await p.evaluate(() => { const T = boards[0]._toys, k = T.out('yut'); k.result = ''; T.throwYut(k); });
+      for (let i = 0; i < 12 && !(await p.evaluate(() => boards[0]._toys.find('yut').result)); i++) await p.clock.runFor(250);
+      got.push(await p.evaluate(() => boards[0]._toys.find('yut').result));
+    }
+    assert(got.every(r => ['도', '개', '걸', '윷', '모', '빽도'].includes(r)), '윷 results: ' + got.join(','));
+    // 볼링: the pins stand on the floor itself (not on the pill beside it), the ball rolls into them
+    await p.evaluate(() => { boards[0]._toys.clear(); }); await p.clock.runFor(600);
+    await p.evaluate(() => { const T = boards[0]._toys, ball = T.out('bowling'); T.setPins(ball); T.fetch(ball); });
+    await p.clock.runFor(1500);
+    const gaps = await p.evaluate(() => { const f = document.querySelector('.lib-head').getBoundingClientRect().top; return Array.from(document.querySelectorAll('.tb.pin')).map(e => Math.round(f - e.getBoundingClientRect().bottom)); });
+    assert(gaps.length === 3 && gaps.every(g => g >= 0 && g <= 4), 'the pins on the floor: ' + gaps);
+    await p.evaluate(() => { const T = boards[0]._toys; T.rollBowl(T.find('bowling')); });
+    for (let i = 0; i < 14; i++) await p.clock.runFor(250);
+    assert(await p.evaluate(() => document.querySelectorAll('.tb.pin.down').length) >= 1, 'a pin down');
+    // 농구: the hoop stands clear of the clock and the cards; 퍼레's shots go in
+    await p.evaluate(() => { boards[0]._toys.clear(); }); await p.clock.runFor(600);
+    await p.evaluate(() => boards[0]._toys.out('hoop')); await p.clock.runFor(300);
+    const clear = await p.evaluate(() => { const h = document.querySelector('.tb.hoop').getBoundingClientRect(); return Array.from(document.querySelectorAll('.when > *, .grid > .card, .mini-pill')).filter(e => e.offsetParent).map(reachRect).every(r => r.right <= h.left || r.left >= h.right || r.bottom <= h.top || r.top >= h.bottom); });
+    assert(clear, 'the hoop over a widget');
+    for (let n = 0; n < 3; n++) {
+      await p.evaluate(() => { const T = boards[0]._toys; T.fetch(T.hoopBall()); }); await p.clock.runFor(260);
+      await p.evaluate(() => { const T = boards[0]._toys; T.shoot(T.hoopBall(), false); });
+      for (let i = 0; i < 10; i++) await p.clock.runFor(200);
+    }
+    assert(await p.evaluate(() => boards[0]._toys.find('hoop').score) >= 2, 'goals: ' + await p.evaluate(() => boards[0]._toys.find('hoop').score));
+    // the games: a panel beside the toy for the user, one at a time
+    await p.evaluate(() => { boards[0]._toys.clear(); }); await p.clock.runFor(600);
+    await p.evaluate(() => { const T = boards[0]._toys; T.open(T.out('ttt')); });
+    assert.strictEqual(await p.evaluate(() => document.querySelectorAll('.tpanel .tt button').length), 9);
+    await p.evaluate(() => document.querySelectorAll('.tpanel .tt button')[4].click());
+    await p.clock.runFor(900);
+    assert.deepStrictEqual(await p.evaluate(() => Array.from(document.querySelectorAll('.tpanel .tt button')).map(x => x.textContent).filter(Boolean).sort()), ['○', '✕'], '퍼레 answers the user\'s ✕');
+    const box = await p.evaluate(() => { const r = document.querySelector('.tpanel').getBoundingClientRect(); return [r.width, r.height, r.bottom]; });
+    assert(box[0] <= 130 && box[1] <= 175, 'a small panel: ' + box);
+    await p.evaluate(() => { const T = boards[0]._toys; T.open(T.out('cards')); });
+    assert.strictEqual(await p.evaluate(() => document.querySelectorAll('.tpanel').length), 1, 'one panel at a time');
+    assert.strictEqual(await p.evaluate(() => document.querySelectorAll('.tpanel .tm button').length), 12);
+    await p.evaluate(() => { const bs = document.querySelectorAll('.tpanel .tm button'); bs[0].click(); bs[1].click(); });
+    assert(await p.evaluate(() => document.querySelectorAll('.tpanel .tm button.up').length) === 2, 'two cards turned');
+    await p.evaluate(() => { const T = boards[0]._toys; T.open(T.out('easel')); });
+    const drew = await p.evaluate(() => {
+      const cv = document.querySelector('.tpanel canvas'), r = cv.getBoundingClientRect(), at = (t, x, y) => cv.dispatchEvent(new PointerEvent(t, {clientX: r.left + x, clientY: r.top + y, pointerId: 1, bubbles: true}));
+      at('pointerdown', 20, 20); at('pointermove', 60, 50); at('pointermove', 100, 30); at('pointerup', 100, 30);
+      document.querySelector('.tpanel .tx').click();
+      return !!document.querySelector('.tb.easel b img') && !document.querySelector('.tpanel');
+    });
+    assert(drew, 'the drawing stays on the easel');
+    // the pot: a sprout at the first water, the next stage only after an hour and a half
+    await p.evaluate(() => localStorage.removeItem('gyeotPot'));
+    const stage = () => p.evaluate(() => JSON.parse(localStorage.getItem('gyeotPot') || '{}').stage);
+    await p.evaluate(() => { const T = boards[0]._toys; T.water(T.out('pot')); });
+    assert.strictEqual(await stage(), 1, 'a sprout');
+    await p.evaluate(() => { const T = boards[0]._toys; T.water(T.find('pot')); });
+    assert.strictEqual(await stage(), 1, 'not again at once');
+    await p.clock.setSystemTime(new Date('2026-11-26T16:35:00+09:00'));
+    await p.evaluate(() => { const T = boards[0]._toys; T.water(T.out('pot')); });
+    assert.strictEqual(await stage(), 2, 'leaves after an hour and a half');
+    assert(await p.evaluate(() => !!document.querySelector('.tb.pot i svg')), 'the plant shows');
+    // every new play, asked: it runs to its end without an error; the plays with things in its hands wear them
+    await p.evaluate(() => { boards[0]._toys.clear(); document.querySelectorAll('.tpanel .tx').forEach(x => x.click()); }); await p.clock.runFor(600);
+    const wears = {painting: 'brush', stargaze: 'telescope', ukulele: 'ukulele', badminton: 'racket', gardening: 'wateringcan', bugcatch: 'bugnet', fishing: 'fishingrod', recorder: 'recorder'};
+    const unworn = [];
+    for (const k of ['jegichagi', 'badminton', 'yutnori', 'ddakjichigi', 'bowling', 'basketball', 'windup', 'jackinthebox', 'gacha', 'xylophone', 'dominoes', 'bubblepop', 'tictactoe', 'memorygame', 'painting', 'fortune', 'trampoline', 'gardening', 'stargaze', 'ukulele', 'recorder', 'bugcatch', 'fishing']) {
+      for (let i = 0; i < 40 && await p.evaluate(() => boards[0]._inPlay()); i++) await p.clock.runFor(500);
+      await p.evaluate(k => boards[0]._ask(k), k); await p.clock.runFor(300);
+      // (a play 퍼레 began on its own goes first: the ask waits its turn)
+      let worn = !wears[k];
+      for (let i = 0; i < 40 && !worn; i++) { worn = await p.evaluate(w => document.querySelector('.bot').classList.contains('w-' + w), wears[k]); if (!worn) await p.clock.runFor(250); }
+      if (!worn) unworn.push(k);
+      for (let i = 0; i < 26 && await p.evaluate(() => boards[0]._inPlay()); i++) await p.clock.runFor(500);
+      await p.evaluate(() => document.querySelectorAll('.tpanel .tx').forEach(x => x.click()));
+    }
+    assert.deepStrictEqual(unworn, [], 'plays without their things');
+    assert.deepStrictEqual(more.errors, []);
+  });
+  await more.ctx.close();
+
   const evening = await open(browser, '2026-11-26T20:30:00+09:00');
   await check('in the evening 퍼레 wears nothing that looks like doing something for hours', async () => {
     const wear = await evening.page.evaluate(() => Array.from(document.querySelector('.bot').classList).filter(c => c.startsWith('w-')));

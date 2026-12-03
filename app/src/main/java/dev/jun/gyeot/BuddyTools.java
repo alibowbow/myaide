@@ -256,7 +256,8 @@ final class BuddyTools {
     }
     /** Names of 퍼레's things that are also the phone's (손전등 켜 줘, 카메라, 노래 틀어 줘): they alone do not make the words about 퍼레. */
     private static final java.util.Set<String> SHARED = java.util.Set.of("손전등", "플래시", "카메라", "사진기", "지도", "노래", "비행기", "정리", "안녕", "바이바이", "마이크",
-        "헤드폰", "헤드셋", "커피", "운동", "축구", "수영", "간식", "우산", "도시락", "독서");
+        "헤드폰", "헤드셋", "커피", "운동", "축구", "수영", "간식", "우산", "도시락", "독서", "볼링", "농구", "낚시", "도미노", "배드민턴", "화분", "망원경",
+        "그림그리기", "물주기", "기타치기");
     /** What is asked of 퍼레 itself, without spaces: to wear, to take out or put away, to play, to remember, forget, call or be quiet. */
     private static final java.util.regex.Pattern ABOUT_SELF = java.util.regex.Pattern.compile("입어|입자|입을래|입혀|벗어|갈아입|옷|모자|안경|꺼내|치워|장난감|놀자|놀아|놀이|해봐|보여줘|춤|노래(?:해|불러)|소원"
         + "|퍼레(?:야)?(?:너|넌|네가)|기억해|기억해줘|기억해둬|잊어|잊지|지워|까먹어|틀렸|되돌려|(?:이)?라고(?:불러|부를|해줘)|부르지마|호칭|조용히|말걸지|말걸어|말시키지");

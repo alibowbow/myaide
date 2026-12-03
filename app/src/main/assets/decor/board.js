@@ -237,6 +237,16 @@ const BUDDY = '<svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><defs><
   +   '<g class="acc flag"><path d="M88 70 V30" stroke="#8a93a3" stroke-width="1.8"/><path class="cloth" d="M88 31 H104 L100 37 L104 43 H88Z" fill="#5bc0eb"/></g>'
   +   '<g class="acc camera"><rect x="-3" y="56" width="22" height="15" rx="3" fill="#3b3f52"/><rect x="2" y="53" width="7" height="4" rx="1" fill="#3b3f52"/><circle cx="8" cy="63.5" r="5" fill="#9fd7ff" stroke="#c9ced9" stroke-width="1.6"/><circle cx="15.5" cy="59" r="1.2" fill="#ff6f6f"/></g>'
   +   '<g class="acc bubblewand"><path d="M90 70 L92 44" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/><circle cx="92.5" cy="38" r="5.5" fill="none" stroke="#c4b5fd" stroke-width="1.8"/><circle class="pop1" cx="84" cy="26" r="3.4" fill="#dff3ff" fill-opacity=".45" stroke="#fff" stroke-width=".8"/><circle class="pop2" cx="96" cy="20" r="2.4" fill="#dff3ff" fill-opacity=".45" stroke="#fff" stroke-width=".8"/></g>'
+  // for the new plays (준: "다양한 소품들도 갖춰주고"): held at the arm's end like the wand, never an arm of their own
+  +   '<g class="acc brush"><path d="M87.6 69 L96.4 43.4" stroke="#c98a3c" stroke-width="2.6" stroke-linecap="round"/><path d="M96.2 44 L97.4 40.4" stroke="#b9bccb" stroke-width="3" stroke-linecap="round"/><path d="M95.6 41.4 Q95.4 35.4 99.4 31.6 Q101 36 98.8 41.6 Q97.2 42.6 95.6 41.4Z" fill="#ff6f91"/></g>'
+  +   '<g class="acc palette"><path d="M-7 61 C-7 52.6 5 50 13.4 54 C19.6 57 19.4 63.6 14.2 65.4 C10.6 66.6 11.4 70.4 6.6 71.6 C-1.6 73.6 -7 68 -7 61Z" fill="#ecc890" stroke="#c99b5c" stroke-width="1"/><circle cx="10.6" cy="61.2" r="1.9" fill="#c99b5c"/><circle cx="-2" cy="58.6" r="2.4" fill="#ff6f91"/><circle cx="3.6" cy="55.4" r="2.2" fill="#ffd36e"/><circle cx="9.8" cy="55.8" r="2" fill="#5bc0eb"/><circle cx="-1.4" cy="65.2" r="2.2" fill="#7cc576"/><circle cx="4.6" cy="67.4" r="2" fill="#c4b5fd"/></g>'
+  +   '<g class="acc telescope" transform="rotate(52 10 64)"><rect x="8" y="61.8" width="7" height="4.4" rx="1" fill="#3b3f52"/><rect x="-6" y="60.4" width="14.4" height="7.2" rx="1" fill="#5b8def"/><rect x="-1" y="60.4" width="2" height="7.2" fill="#ffd36e"/><rect x="-16.6" y="59.4" width="11" height="9.2" rx="1.4" fill="#3a6fd6"/><ellipse cx="-16.6" cy="64" rx="1.3" ry="4.2" fill="#9fd7ff"/></g>'
+  +   '<g class="acc ukulele" transform="rotate(22 92 64)"><rect x="90.8" y="30" width="2.6" height="26" rx="1" fill="#8a5531"/><rect x="90" y="26.4" width="4.2" height="5.4" rx="1.2" fill="#6b4226"/><circle cx="92.1" cy="58.6" r="5.4" fill="#e9a95a"/><circle cx="92.1" cy="66.6" r="7.2" fill="#e9a95a"/><circle cx="92.1" cy="62.4" r="2.1" fill="#6b4226"/><rect x="88.6" y="67.6" width="7" height="1.8" rx=".8" fill="#6b4226"/><path d="M91.4 30 V68 M92.8 30 V68" stroke="#fff" stroke-opacity=".7" stroke-width=".35"/></g>'
+  +   '<g class="acc racket" transform="rotate(16 90 68)"><path d="M90 71 V50" stroke="#3b3f52" stroke-width="2.4" stroke-linecap="round"/><rect x="88.5" y="62" width="3" height="9" rx="1.3" fill="#ff6f91"/><ellipse cx="90" cy="40" rx="7" ry="9.5" fill="#fff" fill-opacity=".35" stroke="#5b8def" stroke-width="2"/><path d="M85 36 H95 M84 40 H96 M85 44 H95 M87 32 V48 M90 31 V49 M93 32 V48" stroke="#d8dbe8" stroke-width=".5"/></g>'
+  +   '<g class="acc bugnet"><path d="M88 70 L95.4 35" stroke="#c98a3c" stroke-width="2" stroke-linecap="round"/><path d="M90.6 29 Q92 44 98.4 42.6 Q104.6 40 103.4 29" fill="#fff" fill-opacity=".55" stroke="#dfe3ee" stroke-width=".8"/><ellipse cx="97" cy="29" rx="6.6" ry="3" fill="none" stroke="#7cc576" stroke-width="1.6"/></g>'
+  +   '<g class="acc fishingrod"><path d="M12 69 L-16 16" stroke="#8a5531" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.2" cy="63.4" r="2.6" fill="#5b6470"/><path d="M-16 16 V94" stroke="#fff" stroke-opacity=".85" stroke-width=".5"/><g class="bob"><circle cx="-16" cy="96" r="2.4" fill="#fff"/><path d="M-18.4 96 A2.4 2.4 0 0 1 -13.6 96Z" fill="#e5484d"/></g></g>'
+  +   '<g class="acc recorder" transform="rotate(-12 90 68)"><rect x="88.4" y="34" width="3.6" height="34" rx="1.8" fill="#f3e3b5" stroke="#d6c28e" stroke-width=".8"/><rect x="88.6" y="30.6" width="3.2" height="5.4" rx="1.2" fill="#e9d5a0"/><g fill="#8a6b4a"><circle cx="90.2" cy="42" r=".8"/><circle cx="90.2" cy="46.4" r=".8"/><circle cx="90.2" cy="50.8" r=".8"/><circle cx="90.2" cy="55.2" r=".8"/><circle cx="90.2" cy="59.6" r=".8"/></g><path d="M87.8 66 H92.6 L93.6 70 H86.8Z" fill="#e9d5a0"/></g>'
+  +   '<g class="acc wateringcan"><path d="M-1 58 H13 V70 Q13 72 11 72 H1 Q-1 72 -1 70Z" fill="#5bc0eb"/><path d="M1 58 Q6 49.6 11 58" fill="none" stroke="#3f9fd0" stroke-width="1.8"/><path d="M-1 63 L-11.4 54.4" stroke="#5bc0eb" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="-12.6" cy="53.4" rx="2.4" ry="1.6" transform="rotate(-40 -12.6 53.4)" fill="#3f9fd0"/><g class="drops" fill="#8fd3ff"><circle cx="-15" cy="57" r="1"/><circle cx="-17.4" cy="60" r=".9"/><circle cx="-13.6" cy="61.6" r=".9"/></g></g>'
   +   '<path class="acc bolt" d="M90 12 l-7 11 h5.5 l-3 10 l9 -13 h-5.5 l3.5 -8z" fill="#ffd34d" stroke="#e0a800" stroke-width=".8" stroke-linejoin="round"/>'
   +   '<path class="acc sweat" d="M84 26 q5 7 0 10.5 q-5 -3.5 0 -10.5z" fill="#8fd3ff"/>'
   +   '<g class="acc notes"><text class="note n1" x="88" y="22">♪</text><text class="note n2" x="2" y="30">♫</text></g>'
@@ -1091,13 +1101,16 @@ addEventListener("pointerdown", () => { if (!sleepHours()) return; boards.forEac
   one of its own), a play by name. Awake for it at dawn. o: {toy} | {wear: [..], any} | {play}.
 */
 const ASK_TOY = {ball: "kickball", dice: "rolldice", cube: "puzzlecube", top: "spintop", balloon: "balloonbat", butterfly: "flutter", meteors: "meteors", bubbles: "bubbles",
-  tree: "decorate", sleigh: "sleighride", duck: "rubberduck", car: "toycar", rocket: "rocket", drum: "drumroll", musicbox: "musicbox", beachball: "beachball", marbles: "marbles", blocks: "blocks"};
+  tree: "decorate", sleigh: "sleighride", duck: "rubberduck", car: "toycar", rocket: "rocket", drum: "drumroll", musicbox: "musicbox", beachball: "beachball", marbles: "marbles", blocks: "blocks",
+  jegi: "jegichagi", shuttle: "badminton", yut: "yutnori", ddakji: "ddakjichigi", bowling: "bowling", hoop: "basketball", robot: "windup", jackbox: "jackinthebox",
+  gacha: "gacha", xylo: "xylophone", dominoes: "dominoes", bubblewrap: "bubblepop", ttt: "tictactoe", cards: "memorygame", easel: "painting", fortune: "fortune",
+  tramp: "trampoline", pot: "gardening"};
 function selfAct(o) {
   const b = boards[0]; if (!b || !o) return false;
   if (sleepHours()) { b._awakeAt = Date.now(); if (b._mood) b._mood(""); }
   // Put away when asked, and left away a while: no toy of its own for three minutes after.
   if (o.toy === "away") { if (b._toys) b._toys.clear(); b._toysAway = Date.now(); if (b._feel) b._feel("content", 1400); return true; }
-  if (o.toy) { if (!ASK_TOY[o.toy] || !b._ask) return false; if (b._home) b._home(); b._ask(ASK_TOY[o.toy]); return true; }
+  if (o.toy) { if (!ASK_TOY[o.toy] || !b._ask) return false; if (b._home) b._home(); b._ask(ASK_TOY[o.toy], 0, 0, true); return true; }
   if (o.play) { if (!b._ask) return false; b._ask(o.play); return true; }
   if (o.wear) {
     let wear = o.wear.filter(x => WEAR.includes(x)).slice(0, 4);
@@ -1153,7 +1166,8 @@ const WEAR = ["cap", "umbrella", "phones", "scarf", "shades", "santa", "beanie",
   "horns", "witch", "bunny", "catears", "froghat", "mushroom", "roundglasses", "heartglasses", "monocle", "swimgoggles", "mustache", "eyepatch", "clownnose", "nerdglasses",
   "bowtie", "pearls", "medal", "bell", "lei", "neckbandana", "ribbon", "whistle", "lollipop", "popsicle", "watermelon", "sunflower", "tulip", "dandelion", "magnifier", "map",
   "flashlight", "lantern", "gift", "wand", "mic", "teddy", "toothbrush", "tea", "cocoa", "fishbread", "sweetpotato", "riceball", "snowball", "flag",
-  "camera", "bubblewand", "raincoat", "sweater", "apron", "pajamas", "hoodie", "cape", "backpack", "mittens", "rainbow", "moon", "antlers", "astro", "banana", "bee", "bells", "berry", "cane", "chef2", "cowboy2", "detective", "dino", "elfhat", "froghood", "ginger", "globe", "hero", "knight", "panda", "pirate2", "sailor", "santa2", "shark", "snowman", "stocking", "topstar", "treehat", "wizard", "wreath", "xgift", "xmuffs", "xscarf", "xsweater"];
+  "camera", "bubblewand", "raincoat", "sweater", "apron", "pajamas", "hoodie", "cape", "backpack", "mittens", "rainbow", "moon", "antlers", "astro", "banana", "bee", "bells", "berry", "cane", "chef2", "cowboy2", "detective", "dino", "elfhat", "froghood", "ginger", "globe", "hero", "knight", "panda", "pirate2", "sailor", "santa2", "shark", "snowman", "stocking", "topstar", "treehat", "wizard", "wreath", "xgift", "xmuffs", "xscarf", "xsweater",
+  "brush", "palette", "telescope", "ukulele", "racket", "bugnet", "fishingrod", "recorder", "wateringcan"];
 /** Clothes the user asked for (selfAct): worn two hours (an empty list: plain), on this phone. */
 let chosen = (() => { try { const c = JSON.parse(localStorage.getItem("gyeotWear") || "null"); return c && c.until > Date.now() ? c : null; } catch (e) { return null; } })();
 /** The cute things it may pick for itself (준: "의상은 좀 더 귀욤귀욤하게"). */
@@ -1394,6 +1408,8 @@ function reachRect(el) { const box = el.getBoundingClientRect(); try { const r =
 function roam(b) {
   const buddy = $(b, ".buddy"), hero = $(b, ".hero"), rnd = (a, z) => a + Math.random() * (z - a);
   let x = 0, y = 0, playing = false;
+  // a play the user asked for (b._ask), and a toy asked for by name (its panel opens for the user): read as the play starts
+  let asked = false, openIt = false;
   // How far it may go: left to just past the widget's words, a little up and down.
   /*
     Its playground (준: "너무 오른쪽 구석에만 있어", "노란테두리영역을 활용해줘"): from the top of its corner down to just above App
@@ -1590,7 +1606,81 @@ function roam(b) {
     musicbox: end => { const T = b._toys; if (!T) return end(); const m = T.out("musicbox"); setTimeout(() => m.tap(m), 600); feel("dreamy", 3600); move(b, "swaying", 3100); setTimeout(() => { if (m.el.classList.contains("playing")) m.el.classList.remove("playing"); end(); }, 4200); },
     beachball: end => { const T = b._toys; if (!T) return end(); const ball = T.out("beachball"); feel("gleeful", 1600); setTimeout(() => ball.tap(ball), 600); setTimeout(() => b._goNear(T.sx(ball), () => { T.kick(ball); move(b, "jumpturn", 1100); }), 2400); setTimeout(end, 5400); },
     marbles: end => { const T = b._toys; if (!T) return end(); const m = T.out("marbles"); feel("curious", 1400); gazeTo(-3, 4); setTimeout(() => m.tap(m), 700); setTimeout(() => { gazeTo(3, 4); m.tap(m); }, 2200); setTimeout(() => { gazeTo(0, 0); end(); }, 3800); },
-    blocks: end => { const T = b._toys; if (!T) return end(); const k = T.out("blocks"); feel("focused", 2000); setTimeout(() => k.tap(k), 800); setTimeout(() => { k.tap(k); feel("proud", 1400); }, 2200); setTimeout(end, 3800); }
+    blocks: end => { const T = b._toys; if (!T) return end(); const k = T.out("blocks"); feel("focused", 2000); setTimeout(() => k.tap(k), 800); setTimeout(() => { k.tap(k); feel("proud", 1400); }, 2200); setTimeout(end, 3800); },
+    // more to play (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고"): asked (b._ask), the games open their panel
+    // for the user; a toy asked by name opens it too (openIt), else 퍼레 plays alone
+    jegichagi: end => { const T = b._toys; if (!T) return end(); const j = T.out("jegi"); feel("determined", 1400); setTimeout(() => T.keepUp(j, 9000), 600); setTimeout(() => { feel("proud", 1200); end(); }, 10600); },
+    badminton: end => { const T = b._toys; if (!T) return end(); const s = T.out("shuttle"); feel("excited", 1400); setTimeout(() => T.keepUp(s, 9000), 600); setTimeout(() => { feel("gleeful", 1200); end(); }, 10600); },
+    yutnori: end => { const T = b._toys; if (!T) return end(); const k = T.out("yut"); feel("excited", 1400);
+      setTimeout(() => { T.throwYut(k); move(b, "jumpturn", 1100); }, 600); setTimeout(() => { T.throwYut(k); move(b, "hop", 760); }, 4600); setTimeout(end, 8200); },
+    ddakjichigi: end => { const T = b._toys; if (!T) return end(); const d = T.out("ddakji"); feel("determined", 1500);
+      [700, 4300].forEach(t => setTimeout(() => { move(b, "chop", 900); setTimeout(() => T.slam(d), 330); }, t)); setTimeout(end, 7600); },
+    bowling: end => { const T = b._toys; if (!T) return end(); const ball = T.out("bowling"); T.setPins(ball); T.fetch(ball); feel("focused", 1600); gazeTo(-5, 2);
+      setTimeout(() => { move(b, "point", 1500); T.rollBowl(ball); }, 1000);
+      setTimeout(() => { T.setPins(ball); T.fetch(ball); }, 4800);
+      setTimeout(() => { move(b, "point", 1500); T.rollBowl(ball); }, 5800);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 9000); },
+    // from its corner (the hoop stands at the left of the free floor, its board on the far side)
+    basketball: end => { const T = b._toys; if (!T) return end(); walk(0, 0, () => { T.out("hoop"); const ball = T.hoopBall(); feel("determined", 1500); gazeTo(-6, 2);
+      [800, 3600, 6400].forEach(t => setTimeout(() => { T.fetch(ball); move(b, "hop", 760); setTimeout(() => T.shoot(ball, Math.random() < .35), 260); }, t));
+      setTimeout(() => { gazeTo(0, 0); feel("proud", 1200); end(); }, 9400); }); },
+    windup: end => { const T = b._toys; if (!T) return end(); const r = T.out("robot"); feel("curious", 1400); gazeTo(-4, 3);
+      setTimeout(() => { T.windUp(r); move(b, "wiggle", 900); }, 700); setTimeout(() => feel("delighted", 2000), 2400); setTimeout(() => { gazeTo(0, 0); end(); }, 7800); },
+    jackinthebox: end => { const T = b._toys; if (!T) return end(); const j = T.out("jackbox"); j.el.classList.remove("open"); feel("curious", 2400); gazeTo(-4, 3);
+      setTimeout(() => T.jackCrank(j), 600); setTimeout(() => { gazeTo(0, 0); feel("giggle", 1400); }, 4300); setTimeout(() => { T.jackCrank(j); end(); }, 6600); },
+    gacha: end => { const T = b._toys; if (!T) return end(); const g = T.out("gacha"); feel("excited", 1500); gazeTo(-4, 2);
+      setTimeout(() => { T.pull(g); move(b, "wiggle", 900); }, 700); setTimeout(() => T.pull(g), 4800); setTimeout(() => { gazeTo(0, 0); end(); }, 8400); },
+    xylophone: end => { const T = b._toys; if (!T) return end(); const k = T.out("xylo"); feel("dreamy", 5600); gazeTo(-4, 3); move(b, "swaying", 3000);
+      setTimeout(() => T.melody(k, () => { gazeTo(0, 0); feel("proud", 1200); end(); }), 700); },
+    dominoes: end => { const T = b._toys; if (!T) return end(); const d = T.out("dominoes"); feel("focused", 2400); gazeTo(-3, 3);
+      setTimeout(() => { move(b, "point", 1500); T.topple(d); gazeTo(-5, 3); }, 2400); setTimeout(() => { gazeTo(0, 0); end(); }, 6000); },
+    bubblepop: end => { const T = b._toys; if (!T) return end(); const w = T.out("bubblewrap"); if (openIt) { T.open(w); feel("gleeful", 1500); setTimeout(end, 1600); return; }
+      feel("gleeful", 3400); gazeTo(-3, 3); T.popWrap(w, () => { gazeTo(0, 0); feel("blissful", 1500); end(); }); },
+    tictactoe: end => { const T = b._toys; if (!T) return end(); const t = T.out("ttt");
+      if (asked || openIt) { T.open(t); feel("excited", 1500); if (b._sfx) b._sfx("너는 ✕, 먼저 해!", 1600, true); setTimeout(end, 1600); return; }
+      feel("focused", 4000); gazeTo(-3, 3);
+      T.tttSelf(t, w => { gazeTo(0, 0); feel(w === "-" ? "content" : "proud", 1300); if (b._sfx) b._sfx(w === "-" ? "비겼다! 나랑 나랑~" : w === "x" ? "✕가 이겼다!" : "○가 이겼다!", 1500, true); setTimeout(end, 900); }); },
+    memorygame: end => { const T = b._toys; if (!T) return end(); const c = T.out("cards");
+      if (asked || openIt) { T.open(c); feel("excited", 1500); if (b._sfx) b._sfx("같은 그림 두 장을 찾아 봐!", 1600, true); setTimeout(end, 1600); return; }
+      feel("curious", 3000); gazeTo(-3, 3); T.shuffle(c); setTimeout(() => { T.shuffle(c); move(b, "tilt", 1200); }, 1300);
+      setTimeout(() => { gazeTo(0, 0); feel(Math.random() < .6 ? "proud" : "confused", 1400); end(); }, 3800); },
+    painting: end => { const T = b._toys; if (!T) return end(); const e = T.out("easel");
+      if (openIt) { T.open(e); feel("excited", 1500); setTimeout(end, 1600); return; }
+      gazeTo(-4, 2);
+      // what the user drew stays: 퍼레 looks at it instead of painting over it
+      if (e.pic) { feel("awed", 2600); if (b._sfx) b._sfx("네가 그려 준 그림, 또 봐도 좋다~", 1800, true); setTimeout(() => { gazeTo(0, 0); end(); }, 2800); return; }
+      feel("focused", 4200);
+      setTimeout(() => { const what = T.doodle(e); setTimeout(() => { gazeTo(0, 0); feel("proud", 1500); if (b._sfx) b._sfx(what + " 그렸다!", 1600, true); end(); }, 3400); }, 600); },
+    fortune: end => { const T = b._toys; if (!T) return end(); const f = T.out("fortune"); feel("curious", 1800); gazeTo(-4, 2); setTimeout(() => T.tellFortune(f), 600); setTimeout(() => { gazeTo(0, 0); feel("delighted", 1400); end(); }, 5400); },
+    trampoline: end => { const T = b._toys; if (!T) return end(); const r = room();
+      walk(x, Math.max(0, r.down), () => {
+        const tp = T.out("tramp"); T.under(tp); feel("thrilled", 4000);
+        const jump = () => { move(b, "pogo", 1800); [0, 450, 900, 1350].forEach(t => setTimeout(() => T.boing(tp), t)); };
+        jump(); setTimeout(jump, 1950); setTimeout(() => { feel("gleeful", 1300); end(); }, 4200);
+      }); },
+    gardening: end => { const T = b._toys; if (!T) return end(); const p = T.out("pot"); feel("content", 2400); gazeTo(-4, 3);
+      setTimeout(() => { const grew = T.water(p); feel(grew ? "delighted" : "happy", 1600); if (grew) move(b, "hop", 760); }, 1400);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 4400); },
+    // with the things in its hands (PROPS)
+    stargaze: end => { feel("awed", 4600); gazeTo(-6, -6);
+      for (let i = 0; i < 5; i++) setTimeout(() => { const t = toy("twinkle", "", 1700); t.style.left = rnd(-64, -8).toFixed(0) + "px"; t.style.top = rnd(-40, 30).toFixed(0) + "px"; }, 300 + i * 700);
+      setTimeout(() => { gazeTo(0, 0); feel("dreamy", 1200); end(); }, 4800); },
+    ukulele: end => { feel("blissful", 4600); move(b, "swaying", 3000);
+      for (let i = 0; i < 6; i++) setTimeout(() => { const t = toy("tnote2", i % 2 ? "♫" : "♪", 1500); t.style.left = rnd(76, 100).toFixed(0) + "px"; t.style.top = rnd(36, 60).toFixed(0) + "px"; t.style.color = ["#ff6f91", "#ffb020", "#4aa8e8", "#7cc576"][i % 4]; }, 300 + i * 600);
+      setTimeout(() => { feel("content", 1200); end(); }, 4600); },
+    recorder: end => { feel("blow", 3800); move(b, "swaying", 3000);
+      for (let i = 0; i < 6; i++) setTimeout(() => { const t = toy("tnote2", i % 3 ? "♪" : "♬", 1500); t.style.left = rnd(84, 106).toFixed(0) + "px"; t.style.top = rnd(14, 36).toFixed(0) + "px"; t.style.color = ["#9b7cf0", "#4aa8e8", "#ff6f91"][i % 3]; }, 400 + i * 560);
+      setTimeout(() => { feel("content", 1200); end(); }, 4400); },
+    bugcatch: end => { const T = b._toys; if (!T) return end(); T.flies(2); feel("determined", 1800); gazeTo(-3, -5);
+      setTimeout(() => move(b, "pounce", 1200), 1800);
+      setTimeout(() => { const got = Math.random() < .65; feel(got ? "triumphant" : "pout", 1500); if (b._sfx) b._sfx(got ? "잡았다! 다시 훨훨 날아가렴~" : "앗, 놓쳤다!", 1800, true); }, 3100);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 4800); },
+    fishing: end => { const svg = $(b, ".bot"); toy("pond", "<b></b>", 6400); feel("zen", 2600); gazeTo(-5, 4);
+      setTimeout(() => { if (svg) svg.classList.add("bite"); feel("surprised", 900); move(b, "leanback", 1600); }, 2800);
+      setTimeout(() => { if (svg) svg.classList.remove("bite"); const got = Math.random() < .6; feel(got ? "triumphant" : "pout", 1500);
+        if (got) { const f = toy("fish", "", 1800); f.style.left = "-14px"; }
+        if (b._sfx) b._sfx(got ? (Math.random() < .5 ? "월척이다! 놓아줄게~" : "잡았다! 잘 가~") : "놓쳤다… 다음엔 꼭!", 1700, true); }, 3900);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 6200); }
   };
   /** What it puts on for a play, off again when the play ends (its lasting clothes come back, envOf). */
   const PROPS = {reading: ["book", "roundglasses"], magic: ["wand", "tophat"], explorer: ["magnifier", "backpack", "map"], radar: ["magnifier"],
@@ -1599,8 +1689,10 @@ function roam(b) {
     secret: ["mustache"], puzzled: ["nerdglasses"], ninja: ["bandana"], sneakattack: ["bandana"], karate: ["headband"], boxing: ["headband"],
     marathon: ["headband", "whistle"], cheerleader: ["bow"], ballerina: ["tiara"], skygaze: ["camera"], cloudwatch: ["camera"],
     snacktime: ["lollipop"], kite: ["visor"], frisbee: ["cap"], goodbye: ["flag"], confetti: ["party"], sadmovie: ["blanket"],
-    coffeebreak: ["coffee"], meditate: ["halo"], yoga: ["headband"], brrr: ["scarf", "mittens"], morningstretch: ["toothbrush"]};
-  let dressed = false;
+    coffeebreak: ["coffee"], meditate: ["halo"], yoga: ["headband"], brrr: ["scarf", "mittens"], morningstretch: ["toothbrush"],
+    painting: ["brush", "palette", "beret"], stargaze: ["telescope"], ukulele: ["ukulele", "lei"], badminton: ["racket", "visor"], gardening: ["wateringcan", "straw"],
+    bugcatch: ["bugnet", "straw"], fishing: ["fishingrod", "bucket"], recorder: ["recorder"], basketball: ["headband"]};
+  let dressed = false, playId = 0;
   const dress = kind => {
     const props = PROPS[kind]; if (!props || !props.length) return;
     const svg = $(b, ".bot"); if (!svg) return;
@@ -1615,34 +1707,41 @@ function roam(b) {
     const next = () => { if (at >= steps.length) { end(); return; } const [m, ms, f] = steps[at++]; if (f) feel(f, Math.max(ms, 900)); if (ms) move(b, m, ms); setTimeout(next, (ms || 900) + 120); };
     next();
   };
+  // the toys that came later: out now and then like the first ones, away with them
+  const MORE_TOYS = ["jegichagi", "badminton", "yutnori", "ddakjichigi", "bowling", "basketball", "windup", "jackinthebox", "gacha", "xylophone", "dominoes", "bubblepop", "tictactoe", "memorygame", "painting", "fortune", "trampoline", "gardening"];
   const play = () => {
     if (playing || busy()) return;
     const h = new Date().getHours(), e = b._env || {}, kinds = Object.keys(PLAYS).filter(k => k !== "nap");
     if (h >= 21 || h < 1 || e.save) kinds.push("nap", "nap");
     if (typeof LIFE !== "undefined" && LIFE.needs().sleepy >= .75) kinds.push("nap", "nap", "nap");
     const drop = k => { const i = kinds.indexOf(k); if (i >= 0) kinds.splice(i, 1); };
-    if (e.rain) ["butterfly", "kite", "paperplane", "cloudwatch", "flutter", "meteors"].forEach(drop);
+    if (e.rain) ["butterfly", "kite", "paperplane", "cloudwatch", "flutter", "meteors", "stargaze", "bugcatch"].forEach(drop);
     const dark = h >= 19 || h < 5;
     drop(dark ? "flutter" : "meteors");
+    if (dark) drop("bugcatch"); else drop("stargaze");
     // Its own toys come out often (준: "심심하지 않게"); the shower now and then on a dark evening. Not for three minutes after the
     // user had them put away.
     if (b._toys && !(b._toysAway && Date.now() - b._toysAway < 180000)) {
       ["kickball", "rolldice", "puzzlecube", "spintop", "balloonbat"].concat(dark ? [] : ["flutter"]).forEach(k => { if (kinds.includes(k)) kinds.push(k, k, k); });
       ["rubberduck", "toycar", "rocket", "drumroll", "musicbox", "beachball", "marbles", "blocks"].forEach(k => { if (kinds.includes(k)) kinds.push(k); });
+      MORE_TOYS.forEach(k => { if (kinds.includes(k)) kinds.push(k); });
       // The tree and Rudolph's sleigh in December (준: "다음달은 크리스마스니깐"); other months only when asked.
       if (new Date().getMonth() === 11) ["decorate", "decorate", "admire", "admire", "sleighride"].forEach(k => kinds.push(k, k));
       else ["decorate", "admire", "sleighride"].forEach(k => { while (kinds.includes(k)) kinds.splice(kinds.indexOf(k), 1); });
-    } else ["kickball", "rolldice", "puzzlecube", "spintop", "balloonbat", "flutter", "meteors", "decorate", "admire", "sleighride", "rubberduck", "toycar", "rocket", "drumroll", "musicbox", "beachball", "marbles", "blocks"].forEach(k => { while (kinds.includes(k)) kinds.splice(kinds.indexOf(k), 1); });
+    } else ["kickball", "rolldice", "puzzlecube", "spintop", "balloonbat", "flutter", "meteors", "decorate", "admire", "sleighride", "rubberduck", "toycar", "rocket", "drumroll", "musicbox", "beachball", "marbles", "blocks", "bugcatch"].concat(MORE_TOYS).forEach(k => { while (kinds.includes(k)) kinds.splice(kinds.indexOf(k), 1); });
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
     playing = true;
+    const id = ++playId;
     const here = () => {
+      if (id !== playId) return;   // a play the user asked for took its turn while it walked
       saidInPlay = 0; inPlay = true; dress(kind);
       const ended = () => {
+        if (id !== playId) return; playId++;
         playing = false; inPlay = false; undress(); if (Math.random() < .22) { saidInPlay = Math.min(saidInPlay, 1); setTimeout(() => blurt("done", 1800), 200); }
         const joy = Math.random() * 1.6 - .2; lived("play", kind, joy); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], joy);
         if (typeof LIFE !== "undefined") LIFE.felt(kind === "nap" ? "nap" : "play");
       };
-      try { PLAYS[kind](ended); } catch (err) { playing = false; inPlay = false; undress(); }
+      try { PLAYS[kind](ended); } catch (err) { if (id === playId) { playId++; playing = false; inPlay = false; undress(); } }
       // The AI, now and then: something of its own about this play and the moment.
       const ai = window.boardThink && !quietNow() && !(typeof LIFE !== "undefined" && LIFE.quiet()) && Date.now() - soloAiAt > 480000 && Date.now() - (b._spoke || 0) > 60000 && Date.now() - thinkAt > 12000;
       // Its own thought, said to the user unasked: two in a row they did not answer, and the director keeps it quiet a while.
@@ -1652,7 +1751,7 @@ function roam(b) {
     };
     // Most plays start somewhere new in the playground.
     if (Math.random() < .85 && !["peek", "clock", "airplane", "ninja", "skipping", "rolling", "cartwheel"].includes(kind)) { const t = spot(); walk(t.x, t.y, here); } else here();
-    setTimeout(() => { playing = false; inPlay = false; undress(); }, 16000);
+    setTimeout(() => { if (id === playId) { playId++; playing = false; inPlay = false; undress(); } }, 16000);
   };
   // A play when it feels like one (life.js: bored or playful enough); otherwise it strolls and looks about.
   const tick = () => { if (typeof LIFE === "undefined" || LIFE.wantsPlay()) play(); setTimeout(tick, rnd(9000, 17000)); };
@@ -1673,16 +1772,18 @@ function roam(b) {
   b._play = kind => { if (PLAYS[kind] && !playing) { playing = true; PLAYS[kind](() => { playing = false; }); } };
   b._playNames = () => Object.keys(PLAYS);
   // A play the user asked for (selfAct): as soon as the one going on ends (at most eight seconds), dressed for it.
-  b._ask = (kind, tries, at) => {
+  b._ask = (kind, tries, at, open) => {
     if (!PLAYS[kind]) return;
     at = at || Date.now();
     // Asked for a toy, then to put them away before 퍼레 got to it (it was in a play): the toy does not come out after all.
     if (TOY_OF[kind] && b._toysAway && at <= b._toysAway) return;
-    if (playing && (tries || 0) < 20) { setTimeout(() => b._ask(kind, (tries || 0) + 1, at), 400); return; }
-    playing = true; inPlay = true; saidInPlay = 2; dress(kind);
-    const ended = () => { playing = false; inPlay = false; undress(); lived("play", kind, 1, "사용자가 하자고 해서"); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], 1, "사용자가 꺼내 줘서"); };
-    try { PLAYS[kind](ended); } catch (err) { ended(); }
-    setTimeout(() => { if (inPlay) ended(); }, 16000);
+    if (playing && (tries || 0) < 20) { setTimeout(() => b._ask(kind, (tries || 0) + 1, at, open), 400); return; }
+    playing = true; inPlay = true; saidInPlay = 2; const id = ++playId; dress(kind);
+    // Only its own end: a play's 16-second stop or late end must not end (and undress) the play after it.
+    const ended = () => { if (id !== playId) return; playId++; playing = false; inPlay = false; undress(); lived("play", kind, 1, "사용자가 하자고 해서"); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], 1, "사용자가 꺼내 줘서"); };
+    asked = true; openIt = !!open;
+    try { PLAYS[kind](ended); } catch (err) { ended(); } finally { asked = false; openIt = false; }
+    setTimeout(ended, 16000);
   };
   b._playNow = (kind, done) => PLAYS[kind](done || (() => {}));
   b._walk = (nx, ny) => walk(nx, ny);
@@ -1703,7 +1804,12 @@ const TOY_OF = {kickball: "ball", rolldice: "dice", puzzlecube: "cube", spintop:
   meteors: "meteors", bubbles: "bubbles", kite: "kite", yoyo: "yoyo", frisbee: "frisbee", pinwheel: "pinwheel", paperplane: "paperplane",
   ball: "ball", dice: "dice", cube: "cube", top: "top", balloon: "balloon", fly: "butterfly",
   decorate: "tree", admire: "tree", sleighride: "sleigh", rubberduck: "duck", toycar: "car", rocket: "rocket", drumroll: "drum", musicbox: "musicbox",
-  beachball: "beachball", marbles: "marbles", blocks: "blocks", duck: "duck", car: "car", drum: "drum"};
+  beachball: "beachball", marbles: "marbles", blocks: "blocks", duck: "duck", car: "car", drum: "drum",
+  jegichagi: "jegi", badminton: "shuttle", yutnori: "yut", ddakjichigi: "ddakji", bowling: "bowling", basketball: "hoop", windup: "robot", jackinthebox: "jackbox",
+  gacha: "gacha", xylophone: "xylo", dominoes: "dominoes", bubblepop: "bubblewrap", tictactoe: "ttt", memorygame: "cards", painting: "easel", fortune: "fortune",
+  trampoline: "tramp", gardening: "pot", stargaze: "telescope", ukulele: "ukulele", fishing: "fishingrod", recorder: "recorder", bugcatch: "bugnet",
+  jegi: "jegi", shuttle: "shuttle", yut: "yut", ddakji: "ddakji", pin: "bowling", hball: "hoop", hoop: "hoop", robot: "robot", jackbox: "jackbox",
+  capsule: "gacha", xylo: "xylo", bubblewrap: "bubblewrap", ttt: "ttt", cards: "cards", easel: "easel", tramp: "tramp", pot: "pot"};
 const livedAt = {};
 function lived(kind, key, joy, why) {
   if (!window.boardLived || !key) return;
@@ -1765,6 +1871,7 @@ function toys(b) {
   };
   const step = dt => {
     const w = W(), F = floor(w), R = w.width - 4, L = 4, T = 8, s = solids(w), bb = buddyBox(w);
+    const springs = items.filter(x => x.spring);
     for (const it of items.slice()) {
       if (it.tick) it.tick(it, dt, w, F);
       if (now() - it.born > it.life && !it.held && !it.panel) { gone(it); continue; }
@@ -1772,6 +1879,7 @@ function toys(b) {
       it.vy += G * it.grav * dt;
       if (it.drag) { const k = Math.max(0, 1 - it.drag * dt); it.vx *= k; it.vy *= k; }
       it.x += it.vx * dt; it.y += it.vy * dt; it.a += it.va * dt;
+      if (it.upright && !it.held) { it.a = 0; it.va = 0; }
       if (it.x - it.r < L) { it.x = L + it.r; it.vx = Math.abs(it.vx) * it.bounce; }
       if (it.x + it.r > R) { it.x = R - it.r; it.vx = -Math.abs(it.vx) * it.bounce; }
       if (it.y - it.r < T) { it.y = T + it.r; it.vy = Math.abs(it.vy) * it.bounce; }
@@ -1779,6 +1887,14 @@ function toys(b) {
       if (it.y + it.r > F) { const hit = it.vy; it.y = F - it.r; it.vy = Math.abs(it.vy) > 70 ? -Math.abs(it.vy) * it.bounce : 0; it.vx *= it.friction; ground = true; if (hit > 300 && it.onBounce) it.onBounce(it, hit); }
       if (it.solid) for (const o of s) { const hit = bump(it, o); if (hit > 0 && o.b > it.y) { ground = ground || (it.y < o.t); if (hit > 300 && it.onBounce) it.onBounce(it, hit); } }
       if (it.solid) { const hit = bump(it, bb); if (hit > 260 && now() - (it.ouch || 0) > 1500) { it.ouch = now(); ouch(it); } }
+      // the trampoline: what falls on its bed springs up again (a slow one stays on it)
+      if (it.solid) for (const sp of springs) {
+        if (Math.abs(it.x - sp.x) > sp.half || it.vy < 0) continue;
+        const top = sp.y - sp.r + 2;
+        if (it.y + it.r < top || it.y + it.r > top + 16) continue;
+        const v = Math.abs(it.vy) * .94; it.y = top - it.r;
+        if (v > 150) { it.vy = -v; boing(sp); } else { it.vy = 0; it.vx *= it.friction; if (Math.abs(it.vx) < 8) it.vx = 0; ground = true; }
+      }
       if (ground && it.roll) it.va = it.vx / it.r;
       if (ground && Math.abs(it.vx) < 8) it.vx = 0;
       const still = it.vx === 0 && Math.abs(it.vy) < 1 && !it.spin;
@@ -1876,7 +1992,32 @@ function toys(b) {
     marbles: () => at(make("marbles", "", {r: 5, bounce: .62, friction: .995, roll: true, grab: true,
       tap: it => { it.vx = (Math.random() < .5 ? -1 : 1) * rnd(300, 500); it.vy = -rnd(120, 220); say("데구르르~", 1100, true); }}), hand()),
     blocks: () => at(make("blocks", "<b>가</b>", {r: 9, bounce: .25, friction: .85, grab: true,
-      tap: it => { it.vy = -rnd(300, 420); it.va = rnd(-14, 14); const L = "가나다라마바사ABC"; it.el.firstChild.textContent = L[Math.floor(Math.random() * L.length)]; }}), hand())
+      tap: it => { it.vy = -rnd(300, 420); it.va = rnd(-14, 14); const L = "가나다라마바사ABC"; it.el.firstChild.textContent = L[Math.floor(Math.random() * L.length)]; }}), hand()),
+    // more (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고"): yard games, games to share with 퍼레, things that move and grow
+    jegi: () => at(make("jegi", "<b></b><i></i>", {r: 7, bounce: .25, friction: .8, grav: .55, drag: .5, grab: true,
+      tick: (it, dt, w) => upkeep(it, dt, w), tap: it => kickUp(it, true), onRest: it => keptUp(it)}), hand()),
+    shuttle: () => at(make("shuttle", "<b></b><i></i>", {r: 6, bounce: .15, friction: .8, grav: .45, drag: 1.2, grab: true,
+      tick: (it, dt, w) => { upkeep(it, dt, w); if (!it.held && Math.hypot(it.vx, it.vy) > 40) { it.a = Math.atan2(it.vy, it.vx) - Math.PI / 2; it.va = 0; } },
+      tap: it => kickUp(it, true), onRest: it => keptUp(it)}), hand()),
+    yut: () => at(make("yut", "<i></i><i></i><i></i><i></i>", {r: 10, bounce: .35, friction: .82, grab: true,
+      tap: it => throwYut(it), onRest: it => { if (it.rolling) { it.rolling = false; yutLand(it); } }}), hand()),
+    ddakji: () => at(make("ddakji", "<b></b>", {r: 9, bounce: .1, friction: .7, grab: true,
+      tap: it => slam(it), onRest: it => { if (it.slammed) { it.slammed = false; flipOrNot(it); } }}), hand()),
+    bowling: () => bowlingSet(),
+    hoop: () => hoopSet(),
+    robot: () => at(make("robot", "<em><b></b><i></i><u></u></em>", {r: 9, bounce: .2, friction: .9, grab: true, upright: true, dir: -1, tap: it => windUp(it), tick: (it, dt, w) => robotWalk(it, dt, w)}), hand()),
+    jackbox: () => at(make("jackbox", "<u></u><b></b><i></i>", {r: 10, bounce: .15, friction: .8, grab: true, upright: true, tap: it => jackCrank(it)}), hand()),
+    gacha: () => at(make("gacha", "<b></b><i></i><u></u>", {r: 12, bounce: .1, friction: .8, grab: true, upright: true, tap: it => pull(it)}), hand()),
+    xylo: () => at(make("xylo", "<i></i><i></i><i></i><i></i><i></i><i></i>", {r: 13, bounce: .1, friction: .8, grab: true, upright: true,
+      tap: (it, e) => { const r = it.el.getBoundingClientRect(); ding(it, e && r.width ? Math.max(0, Math.min(5, Math.floor((e.clientX - r.left) / r.width * 6))) : Math.floor(Math.random() * 6)); }}), hand()),
+    dominoes: () => at(make("dominoes", "<i></i><i></i><i></i><i></i><i></i><i></i><i></i>", {r: 15, bounce: .1, friction: .8, grab: true, upright: true, tap: it => topple(it)}), hand()),
+    bubblewrap: () => at(make("bubblewrap", "<i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>", {r: 10, bounce: .2, friction: .85, grab: true, upright: true, tap: it => wrapPanel(it)}), hand()),
+    ttt: () => at(make("ttt", "<i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>", {r: 10, bounce: .2, friction: .85, grab: true, upright: true, tap: it => tttPanel(it)}), hand()),
+    cards: () => at(make("cards", "<i></i><i></i><i></i>", {r: 10, bounce: .2, friction: .85, grab: true, upright: true, tap: it => cardsPanel(it)}), hand()),
+    easel: () => at(make("easel", "<b></b><i></i>", {r: 14, bounce: .1, friction: .8, grab: true, upright: true, tap: it => drawPanel(it)}), hand()),
+    fortune: () => at(make("fortune", "<b></b><b></b><b></b><b></b>", {r: 9, bounce: .2, friction: .85, grab: true, upright: true, tap: it => tellFortune(it)}), hand()),
+    tramp: () => trampSet(),
+    pot: () => { const it = at(make("pot", "<i></i><b></b>", {r: 10, bounce: .1, friction: .8, grab: true, upright: true, life: 120000, tap: it => water(it)}), hand()); drawPot(it); return it; }
   };
   /*
     The Christmas tree (준: "크리스마스 트리도 만들어줘 퍼레가 장식하거나 감상하면서 놀게"): it stands on the floor at the right in
@@ -1981,6 +2122,394 @@ function toys(b) {
     });
   };
 
+  /*
+    More toys (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고"):
+      jegi, shuttle  제기 and a badminton shuttle: 퍼레 keeps them up while it plays and counts out loud; a tap kicks them up
+                     (the best count is kept on this phone and a new one is said)
+      yut, ddakji    윷 (도·개·걸·윷·모, 빽도) and 딱지 that flips over now and then
+      bowling        three pins on the floor and a ball: a tap rolls it, a tap on a pin sets them up again
+      hoop           a hoop at the left with a ball to throw in (퍼레 shoots, the user flicks)
+      robot          a wind-up robot that walks the floor and turns at the edges
+      jackbox        a crank, a tune and a jack that springs out
+      gacha          a capsule machine: a capsule rolls out with one of sixteen little things (the ones seen are kept)
+      xylo           six bars to tap; 퍼레 plays 반짝반짝 작은 별
+      dominoes       a row that falls and stands again
+      bubblewrap, ttt, cards, easel   tapped, a small panel beside it: 뽁뽁이 to pop, 틱택토 against 퍼레, 짝 맞추기, a drawing pad
+                     (what the user draws stays on the easel); 퍼레 plays them alone too
+      fortune        동서남북: it opens and closes and tells a small fortune (talk.js "toy:fortune")
+      tramp          a trampoline on the floor: things that fall on it spring up; 퍼레 bounces on it
+      pot            a flower pot that grows a stage when watered at most every ninety minutes, from a sprout to a flower
+                     that lasts three days and leaves a seed (kept on this phone)
+  */
+  const keep = (key, fn) => { let v = {}; try { v = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { /* new */ } const out = fn(v); try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* this time only */ } return out; };
+  const one = list => list[Math.floor(Math.random() * list.length)];
+  /** A new best count of a keep-up toy (said when it beats one there was). */
+  const best = (kind, n) => keep("gyeotBest", all => { const was = all[kind] || 0; if (n <= was) return false; all[kind] = n; return was > 0 && n >= 3; });
+  // ── keeping it up: 퍼레 kicks or hits it when it falls by its side, the user taps it ──
+  const kickUp = (it, user) => {
+    const w = W(), bb = buddyBox(w), t = now();
+    it.count = t - (it.kicked || 0) < 3200 && !it.rested ? (it.count || 0) + 1 : 1; it.kicked = t;
+    if (user) { it.vy = -rnd(420, 520); it.vx = rnd(-90, 90); }
+    else { it.vy = -rnd(400, 460) * (it.kind === "shuttle" ? 1.1 : 1); it.vx = Math.max(-150, Math.min(150, (bb.l - 22 - it.x) * .9)) + rnd(-20, 20); move(b, it.kind === "shuttle" ? "chop" : "hop", it.kind === "shuttle" ? 900 : 760); }
+    it.rest = 0; it.rested = false; wake();
+    if (it.count >= 2) say(it.count + (it.kind === "jegi" ? "개!" : "번!"), 700, true);
+  };
+  const upkeep = (it, dt, w) => {
+    if (!it.auto || it.held) return;
+    if (now() > it.auto) { it.auto = 0; return; }
+    const bb = buddyBox(w);
+    if (it.vy > 0 && it.x > bb.l - 72 && it.x < bb.r - 8 && it.y > bb.t + (bb.b - bb.t) * .4) kickUp(it, false);
+  };
+  const keptUp = it => {
+    const n = it.count || 0; it.count = 0; it.auto = 0;
+    if (n < 2) return;
+    const rec = best(it.kind, n), word = it.kind === "jegi" ? "개" : "번";
+    say(rec ? n + word + "! 신기록!" : it.kind === "jegi" ? "제기 " + n + "개 찼다!" : n + "번 주고받았다!", 1800, true);
+    if (b._feel) b._feel(n >= 5 ? "triumphant" : "proud", 1500);
+    lived("toy", it.kind, Math.min(2, n / 4), rec ? n + word + " 신기록이라서" : "");
+  };
+  // ── 윷: four sticks, flat side up about six times in ten; the marked one alone is 빽도 ──
+  const YUT = ["모", "도", "개", "걸", "윷"];
+  const throwYut = it => { it.rolling = true; it.rested = false; it.vy = -rnd(520, 680); it.vx = rnd(-160, 160); it.va = rnd(-16, 16); it.el.classList.add("rolling"); say("윷이야~!", 900, true); wake(); };
+  const yutLand = it => {
+    const flat = [0, 1, 2, 3].map(() => Math.random() < .6), n = flat.filter(Boolean).length, back = n === 1 && flat[0];
+    it.a = 0; it.va = 0; draw(it); it.el.classList.remove("rolling");
+    Array.from(it.el.children).forEach((s, i) => s.classList.toggle("f", flat[i]));
+    const name = back ? "빽도" : YUT[n], again = n === 4 || n === 0;
+    it.result = name;
+    say(back ? "빽도! 한 칸 뒤로~" : again ? name + "다! 한 번 더!" : name + "! " + ["", "한", "두", "세"][n] + " 칸~", 1600, true);
+    if (b._feel) b._feel(again ? "thrilled" : back ? "pout" : "happy", 1300);
+    lived("toy", "yut", again ? 1.5 : back ? -.6 : .3, again ? name + " 나와서" : back ? "빽도가 나와서" : "");
+    return name;
+  };
+  // ── 딱지: slapped, it jumps and sometimes lands the other side up ──
+  const slam = it => { it.slammed = true; it.rested = false; it.vy = -rnd(200, 280); it.vx = rnd(-40, 40); it.va = rnd(-10, 10); it.el.classList.remove("hit"); void it.el.offsetWidth; it.el.classList.add("hit"); say("딱!", 700, true); wake(); };
+  const flipOrNot = it => {
+    it.a = 0; it.va = 0; draw(it);
+    if (Math.random() < .42) { it.el.classList.toggle("flip"); say(one(["넘어갔다! 내 딱지다!", "뒤집혔다! 앗싸!", "넘겼다!"]), 1500, true); if (b._feel) b._feel("thrilled", 1300); lived("toy", "ddakji", 1.2, "딱지를 넘겨서"); return true; }
+    say(one(["안 넘어가네…", "아깝다!", "꿈쩍도 안 하네"]), 1300, true); if (b._feel) b._feel("pout", 1100); return false;
+  };
+  // ── 볼링: three pins (each falls at its own push) and a ball ──
+  /** The widest stretch of floor with nothing standing on it (the clock's lines, the cards, the pills): [left, right]. */
+  const freeFloor = () => {
+    const w = W(), F = floor(w), s = solids(w).filter(o => o.b > F - 24 && o.t < F).sort((a, z) => a.l - z.l);
+    let best = [4, 4], from = 4;
+    for (const o of s.concat([{l: w.width - 4, r: w.width - 4}])) { if (o.l - from > best[1] - best[0]) best = [from, o.l]; from = Math.max(from, o.r); }
+    return best;
+  };
+  const bowlingSet = () => {
+    while (items.filter(it => !it.free).length > 1) gone(items.find(it => !it.free));
+    const w = W(), F = floor(w), [fl, fr] = freeFloor(), bx = Math.max(fl + 60, fr - 18), x0 = Math.max(fl + 10, bx - 154);
+    const pins = [0, 1, 2].map(i => at(make("pin", "<b></b>", {r: 8, bounce: .2, friction: .9, grab: true, life: 120000, home: x0 + i * 17, th: rnd(70, 230),
+      tick: p => { if (!p.held && !p.down && Math.hypot(p.vx, p.vy) > p.th) { p.down = true; p.dir = p.vx < 0 ? -1 : 1; p.el.classList.add("down"); } p.a = p.down ? p.dir * 1.45 : 0; p.va = 0; },
+      tap: () => setPins(pins, true)}), {x: x0 + i * 17, y: F - 8}));
+    return at(make("bowling", "", {r: 8, bounce: .2, friction: .996, roll: true, grab: true, life: 120000, pins, home: bx, tap: it => rollBowl(it)}), {x: Math.min(w.width - 16, bx), y: F - 8});
+  };
+  const setPins = (pins, sayIt) => {
+    const F = floor(W());
+    pins.forEach(p => { if (!items.includes(p)) return; p.down = false; p.th = rnd(70, 230); p.el.classList.remove("down"); p.vx = p.vy = 0; p.held = false; at(p, {x: p.home, y: F - p.r}); });
+    if (sayIt) say("핀 다시 세웠다!", 1100, true); wake();
+  };
+  const rollBowl = it => {
+    const pins = (it.pins || []).filter(p => items.includes(p)); if (!pins.length) return;
+    const mid = pins.reduce((s, p) => s + p.home, 0) / pins.length;
+    it.vx = (mid < it.x ? -1 : 1) * rnd(260, 560); it.vy = -30; it.rest = 0; it.rested = false;
+    say("데구르르~", 900, true); wake();
+    clearTimeout(it.timer); it.timer = setTimeout(() => countPins(it), 2600);
+  };
+  const countPins = it => {
+    const pins = (it.pins || []).filter(p => items.includes(p)), n = pins.filter(p => p.down).length, all = n && n === pins.length;
+    say(all ? "스트라이크!" : n ? n + "개 쓰러뜨렸다!" : "거터… 하나도 못 맞혔다", 1600, true);
+    if (b._feel) b._feel(all ? "triumphant" : n ? "happy" : "pout", 1400);
+    lived("toy", "bowling", all ? 1.6 : n ? .4 : -.6, all ? "스트라이크라서" : "");
+    return n;
+  };
+  // ── 농구: a hoop on a pole at the left of the free floor; its rim's front and its board knock the ball, through the rim is a goal ──
+  const hoopSet = () => {
+    const w = W(), F = floor(w);
+    let hp = find("hoop");
+    if (!hp) {
+      // right of whatever stands beside it (the clock's lines reach further than the pill on the floor)
+      const [fl, fr] = freeFloor(), hy = Math.max(40, F - 64); let hx = fl + 18;
+      for (const o of solids(w).slice().sort((a, z) => a.l - z.l)) if (o.r > hx - 16 && o.l < hx + 26 && o.b > hy - 34) hx = o.r + 16;
+      hx = Math.min(hx, Math.max(fl + 18, fr - 40));
+      hp = at(make("hoop", "<u></u><b></b><i></i><s></s>", {r: 14, free: true, solid: false, life: 150000, score: 0, tap: () => say("공을 던져서 넣어 봐!", 1500, true)}), {x: hx, y: hy});
+      hp.el.firstChild.style.height = Math.max(0, F - hy - 2) + "px";
+    }
+    hp.born = now();
+    const ball = find("hball");
+    if (ball) ball.born = now(); else at(make("hball", "", {r: 9, bounce: .62, friction: .985, roll: true, grab: true, life: 150000, tick: it => hoopCheck(it)}), hand());
+    return hp;
+  };
+  const hoopCheck = it => {
+    const hp = find("hoop"); if (!hp || it.held) { it.py = it.y; return; }
+    const rx0 = hp.x - 9, rx1 = hp.x + 15, ry = hp.y - 4;
+    bump(it, {l: rx1 - 1.5, t: ry - 1.5, r: rx1 + 1.5, b: ry + 1.5}); bump(it, {l: hp.x - 14, t: hp.y - 22, r: hp.x - 10, b: hp.y + 2});
+    if (it.py != null && it.py < ry && it.y >= ry && it.x > rx0 + 2 && it.x < rx1 - 2 && it.vy > 0) {
+      hp.score = (hp.score || 0) + 1; it.vx *= .4; it.vy *= .6;
+      hp.el.classList.remove("swish"); void hp.el.offsetWidth; hp.el.classList.add("swish");
+      const far = it.shotFrom != null && Math.abs(it.shotFrom - hp.x) > 180;
+      say((far ? "3점 슛! " : "") + "골인!" + (hp.score > 1 ? " " + hp.score + "골째!" : ""), 1500, true);
+      if (b._feel) b._feel("triumphant", 1400); lived("toy", "hoop", far ? 1.6 : 1, far ? "3점 슛이 들어가서" : "골이 들어가서");
+    }
+    it.py = it.y;
+  };
+  /** 퍼레's shot: an arc through the rim (or just past it), low enough not to hit the top of the board. */
+  const shoot = (ball, miss) => {
+    const hp = find("hoop"); if (!hp || !ball || !items.includes(ball)) return;
+    const tx = hp.x + 6 + (miss ? (Math.random() < .5 ? -1 : 1) * rnd(12, 17) : rnd(-2, 2)), ty = hp.y - 12, g = G * ball.grav;
+    let T = 1.2, vy = 0;
+    for (; T > .45; T -= .05) { vy = (ty - ball.y - .5 * g * T * T) / T; if (vy >= 0 || ball.y - vy * vy / (2 * g) > 16) break; }
+    ball.held = false; ball.vx = (tx - ball.x) / T; ball.vy = vy; ball.va = ball.vx / ball.r; ball.shotFrom = ball.x; ball.rest = 0; ball.rested = false; wake();
+  };
+  // ── the wind-up robot: walks while wound, turns at the edges and when it is stuck ──
+  const robotWalk = (it, dt, w) => {
+    if (!(it.wound > now()) || it.held) { if (it.walking) { it.walking = false; it.el.classList.remove("walking"); } return; }
+    const L = 4 + it.r + 1, R = w.width - 4 - it.r - 1;
+    if (it.x <= L) it.dir = 1; else if (it.x >= R) it.dir = -1;
+    if (it.lx != null && Math.abs(it.x - it.lx) < .05 && Math.abs(it.vy) < 1) { it.stuck = (it.stuck || 0) + dt; if (it.stuck > .4) { it.dir = -it.dir; it.stuck = 0; } } else it.stuck = 0;
+    it.lx = it.x; it.vx = it.dir * 46;
+    if (!it.walking) { it.walking = true; it.el.classList.add("walking"); }
+    it.el.style.setProperty("--dir", it.dir);
+  };
+  const windUp = it => {
+    it.wound = now() + 7000; it.dir = it.dir || -1; it.el.classList.remove("wind"); void it.el.offsetWidth; it.el.classList.add("wind");
+    say("드르륵 드르륵… 출발!", 1300, true); wake();
+    clearTimeout(it.timer); it.timer = setTimeout(() => { if (items.includes(it) && !(it.wound > now())) say("끼익… 멈췄다", 1100, true); }, 7100);
+  };
+  // ── 깜짝 상자: the crank plays a while, then the jack springs out ──
+  const jackCrank = it => {
+    if (it.el.classList.contains("open")) { it.el.classList.remove("open"); say("쏙! 다시 들어갔다", 1000, true); return; }
+    if (it.cranking) return; it.cranking = true; it.el.classList.add("winding"); say("딩~ 동~ 댕~ ♪", 1300, true);
+    setTimeout(() => {
+      it.cranking = false; it.el.classList.remove("winding"); if (!items.includes(it)) return;
+      it.el.classList.add("open"); it.vy = -160; it.rest = 0; wake(); say("깜짝이야!!", 1300, true);
+      if (b._feel) b._feel("shock", 1200); move(b, "doubletake", 1200); lived("toy", "jackbox", .8, "깜짝 놀라서");
+    }, 1500 + Math.random() * 900);
+  };
+  // ── 뽑기: a capsule rolls out and opens on one of these (the ones seen are kept: a new one is said) ──
+  const PRIZES = [["별 스티커", "⭐"], ["하트 반지", "💍"], ["공룡 피규어", "🦖"], ["고양이 키링", "🐱"], ["무지개 지우개", "🌈"], ["오리 배지", "🦆"], ["딸기 지우개", "🍓"], ["로봇 피규어", "🤖"],
+    ["토끼 키링", "🐰"], ["문어 피규어", "🐙"], ["미니 자동차", "🚗"], ["꽃 반지", "🌼"], ["펭귄 키링", "🐧"], ["로켓 배지", "🚀"], ["유니콘 스티커", "🦄"], ["반짝이 구슬", "🔮"]];
+  const pull = it => {
+    if (it.pulling) return; it.pulling = true; it.el.classList.add("turn"); say("드르륵…", 900, true);
+    setTimeout(() => {
+      it.pulling = false; it.el.classList.remove("turn"); if (!items.includes(it)) return;
+      const c = make("capsule", "<b></b><i></i>", {r: 6, bounce: .5, friction: .9, grab: true, life: 9000, prize: one(PRIZES), onRest: cap => openCap(cap)});
+      c.el.style.setProperty("--cap", one(["#ff6f91", "#5bc0eb", "#ffd36e", "#7cc576", "#c4b5fd"]));
+      at(c, {x: it.x + 2, y: it.y + 6}); c.vx = rnd(-120, 120); c.vy = -rnd(160, 240); wake();
+    }, 900);
+  };
+  const openCap = cap => {
+    if (cap.opened) return; cap.opened = true;
+    setTimeout(() => {
+      if (!items.includes(cap)) return; cap.el.classList.add("open");
+      const pz = document.createElement("span"); pz.className = "prize"; pz.textContent = cap.prize[1]; cap.el.appendChild(pz);
+      const first = keep("gyeotGacha", got => { const was = !got[cap.prize[0]]; got[cap.prize[0]] = (got[cap.prize[0]] || 0) + 1; return was; });
+      say(first ? "처음 보는 거다! " + cap.prize[0] + "!" : cap.prize[0] + " 또 나왔네~", 1800, true);
+      if (b._feel) b._feel(first ? "thrilled" : "happy", 1400);
+      lived("toy", "gacha", first ? 1.2 : .3, first ? "뽑기에서 " + cap.prize[0] + " 처음 나와서" : "");
+    }, 400);
+  };
+  // ── 실로폰: a bar rings (a note rises in its colour); 퍼레's tune is 반짝반짝 작은 별 (C D E F G A) ──
+  const NOTE_COLORS = ["#ff6f6f", "#ffa94d", "#ffc928", "#5fbf5f", "#4aa8e8", "#9b7cf0"];
+  const ding = (it, k) => {
+    const bar = it.el.children[k]; if (!bar) return;
+    bar.classList.remove("hit"); void bar.offsetWidth; bar.classList.add("hit");
+    const n = document.createElement("i"); n.className = "tnote"; n.textContent = "♪"; n.style.color = NOTE_COLORS[k];
+    n.style.left = (it.x - 13 + (k + .5) * 26 / 6 - 4).toFixed(0) + "px"; n.style.top = (it.y - 20).toFixed(0) + "px";
+    layer.appendChild(n); setTimeout(() => n.remove(), 1300);
+  };
+  const STAR = [0, 0, 4, 4, 5, 5, 4, -1, 3, 3, 2, 2, 1, 1, 0];
+  const melody = (it, done) => STAR.forEach((k, i) => setTimeout(() => { if (k >= 0 && items.includes(it)) ding(it, k); if (i === STAR.length - 1 && done) setTimeout(done, 400); }, i * 330));
+  // ── 도미노 ──
+  const topple = it => {
+    if (it.busy) return; it.busy = true; it.el.classList.add("fall"); say("톡!", 600, true);
+    setTimeout(() => { say(one(["와르르~ 다 쓰러졌다!", "착착착착! 성공!", "도미노 성공!"]), 1500, true); if (b._feel) b._feel("delighted", 1300); lived("toy", "dominoes", .8, "도미노가 다 쓰러져서"); }, 1000);
+    setTimeout(() => it.el.classList.remove("fall"), 2800);
+    setTimeout(() => { it.busy = false; }, 3600);
+  };
+  // ── a small panel beside a toy (the puzzle cube's kind): the user plays there ──
+  const panel = (it, title, inner, wide) => {
+    if (it.panel) { it.panel.close(); return null; }
+    // one at a time: another toy's panel closes
+    items.forEach(o => { if (o !== it && o.panel) { if (o.panel.close) o.panel.close(); else { o.panel.remove(); o.panel = null; } } });
+    const p = document.createElement("div"); p.className = "tpanel" + (wide ? " wide" : ""); it.panel = p;
+    p.innerHTML = '<div class="th"><b>' + title + '</b><button class="tx" aria-label="닫기">✕</button></div>' + inner;
+    layer.appendChild(p);
+    const w = W(), bb = buddyBox(w), pw = p.offsetWidth || 128, ph = p.offsetHeight || 160;
+    const left = it.x - pw - 18 >= 4 && it.x < bb.r ? it.x - pw - 18 : it.x + 18;
+    p.style.left = Math.max(4, Math.min(w.width - pw - 4, left)) + "px"; p.style.top = Math.max(8, Math.min(floor(w) - ph, it.y - ph / 2)) + "px";
+    p.close = () => { p.remove(); if (it.panel === p) it.panel = null; if (p.onclose) p.onclose(); };
+    p.addEventListener("pointerdown", e => e.stopPropagation());
+    p.addEventListener("click", e => { e.stopPropagation(); if (e.target.closest(".tx")) p.close(); });
+    return p;
+  };
+  const wrapPanel = it => {
+    const p = panel(it, "뽁뽁이", '<div class="tw">' + "<button></button>".repeat(16) + '</div><div class="tn">16개 남았다</div>'); if (!p) return;
+    let left = 16;
+    p.querySelector(".tw").addEventListener("click", e => {
+      const x = e.target.closest("button"); if (!x || x.classList.contains("p")) return;
+      x.classList.add("p"); left--; p.querySelector(".tn").textContent = left ? left + "개 남았다" : "다 터뜨렸다!";
+      if (left && Math.random() < .3) say(one(["뽁!", "뽁뽁!", "톡!", "뿅!"]), 600, true);
+      if (!left) { say("다 터뜨렸다! 개운해~", 1600, true); if (b._feel) b._feel("blissful", 1500); lived("toy", "bubblewrap", 1, "뽁뽁이를 다 터뜨려서"); setTimeout(() => { if (it.panel === p) p.close(); }, 1400); }
+    });
+  };
+  const popWrap = (it, done) => {
+    const bs = Array.from(it.el.children); bs.forEach(x => x.classList.remove("p"));
+    bs.forEach((x, i) => setTimeout(() => { x.classList.add("p"); if (i % 3 === 0) say(["뽁!", "뽁뽁!", "톡!"][i / 3], 500, true); }, 300 + i * 330));
+    setTimeout(() => { if (done) done(); setTimeout(() => bs.forEach(x => x.classList.remove("p")), 1500); }, 300 + bs.length * 330);
+  };
+  // ── 틱택토: the user is ✕ and goes first; 퍼레 is ○, takes a win, blocks, and now and then slips ──
+  const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  const won = (c, m) => LINES.some(l => l.every(i => c[i] === m));
+  const tttPick = (c, me, you, slip) => {
+    const free = c.map((v, i) => v ? -1 : i).filter(i => i >= 0); if (!free.length) return -1;
+    const finish = m => free.find(i => { c[i] = m; const ok = won(c, m); c[i] = ""; return ok; });
+    const win = finish(me); if (win != null) return win;
+    if (Math.random() < slip) return one(free);
+    const block = finish(you); if (block != null) return block;
+    if (!c[4]) return 4;
+    const corners = [0, 2, 6, 8].filter(i => !c[i]); return corners.length ? one(corners) : one(free);
+  };
+  const tttPanel = it => {
+    const p = panel(it, "틱택토", '<div class="tt">' + "<button></button>".repeat(9) + '</div><div class="tn row"><span></span><button class="tr">다시</button></div>'); if (!p) return;
+    const score = it.score || (it.score = {you: 0, me: 0}), bs = Array.from(p.querySelectorAll(".tt button"));
+    let c = [], over = false, mine = false;
+    const show = () => { bs.forEach((x, i) => { x.textContent = c[i] === "x" ? "✕" : c[i] === "o" ? "○" : ""; x.className = c[i]; }); Array.from(it.el.children).forEach((x, i) => { x.className = c[i]; }); };
+    const status = t => { p.querySelector(".tn span").textContent = t + " · " + score.you + ":" + score.me; };
+    const end = who => {
+      over = true;
+      if (who === "x") { score.you++; status("네가 이겼다!"); say(one(["졌다! 너 잘한다~", "으앗, 졌어!", "한 판 더 해!"]), 1600, true); if (b._feel) b._feel("surprised", 1300); lived("toy", "ttt", .4, "틱택토를 같이 해서"); }
+      else if (who === "o") { score.me++; status("퍼레 승!"); say(one(["내가 이겼다! 헤헤", "이겼다! 한 판 더?", "퍼레 승!"]), 1600, true); if (b._feel) b._feel("triumphant", 1300); lived("toy", "ttt", 1.2, "틱택토에서 이겨서"); }
+      else { status("비겼다!"); say("비겼다! 막상막하~", 1500, true); if (b._feel) b._feel("happy", 1200); }
+    };
+    const reset = () => { c = Array(9).fill(""); over = false; mine = false; show(); status("너 먼저 ✕"); };
+    reset();
+    p.querySelector(".tr").addEventListener("click", reset);
+    p.querySelector(".tt").addEventListener("click", e => {
+      const x = e.target.closest("button"), i = bs.indexOf(x); if (i < 0 || over || mine || c[i]) return;
+      c[i] = "x"; show();
+      if (won(c, "x")) return end("x"); if (c.every(Boolean)) return end("");
+      mine = true; status("퍼레 차례…"); if (b._feel) b._feel("focused", 700);
+      setTimeout(() => {
+        if (it.panel !== p || over) return;
+        const k = tttPick(c, "o", "x", .3); if (k >= 0) c[k] = "o"; mine = false; show();
+        if (won(c, "o")) return end("o"); if (c.every(Boolean)) return end(""); status("네 차례");
+      }, 650);
+    });
+  };
+  /** 퍼레 alone on its little board, both hands; done with "x", "o" or "-". */
+  const tttSelf = (it, done) => {
+    const c = Array(9).fill(""); let m = "x";
+    const paint = () => Array.from(it.el.children).forEach((x, i) => { x.className = c[i]; });
+    paint();
+    const next = () => {
+      if (!items.includes(it)) { if (done) done("-"); return; }
+      const w = won(c, "x") ? "x" : won(c, "o") ? "o" : c.every(Boolean) ? "-" : "";
+      if (w) { if (done) done(w); return; }
+      c[tttPick(c, m, m === "x" ? "o" : "x", .4)] = m; paint(); m = m === "x" ? "o" : "x"; setTimeout(next, 480);
+    };
+    setTimeout(next, 300);
+  };
+  // ── 짝 맞추기: six pairs face down ──
+  const SYMS = ["🍓", "🍋", "🐟", "🌸", "⭐", "🍀", "🐱", "🎈", "🍩", "🐻"];
+  const cardsPanel = it => {
+    const syms = SYMS.slice().sort(() => Math.random() - .5).slice(0, 6), deck = syms.concat(syms).sort(() => Math.random() - .5);
+    const p = panel(it, "짝 맞추기", '<div class="tm">' + deck.map(() => "<button></button>").join("") + '</div><div class="tn">같은 그림 두 장을 찾아 봐</div>', true); if (!p) return;
+    const bs = Array.from(p.querySelectorAll(".tm button")), note = t => { p.querySelector(".tn").textContent = t; };
+    let open = [], got = 0, tries = 0, lock = false;
+    p.querySelector(".tm").addEventListener("click", e => {
+      const x = e.target.closest("button"), i = bs.indexOf(x); if (i < 0 || lock || x.classList.contains("up")) return;
+      x.textContent = deck[i]; x.classList.add("up"); open.push(i);
+      if (open.length < 2) return;
+      tries++; const [a, z] = open; open = [];
+      if (deck[a] === deck[z]) {
+        got++; bs[a].classList.add("got"); bs[z].classList.add("got");
+        if (got < syms.length) { note("짝 " + got + " · " + tries + "번"); return; }
+        note(tries + "번 만에 다 맞췄다!"); say(tries <= 9 ? "기억력 천재다!" : "다 찾았다! 짝짝짝!", 1700, true); if (b._feel) b._feel("amazed", 1500); move(b, "clap", 1200); lived("toy", "cards", 1, "짝 맞추기를 끝내서");
+      } else { lock = true; note("짝 " + got + " · " + tries + "번"); setTimeout(() => { [a, z].forEach(j => { bs[j].textContent = ""; bs[j].classList.remove("up"); }); lock = false; }, 750); }
+    });
+  };
+  // ── the easel: 퍼레 paints a small picture stroke by stroke; tapped, a drawing pad (what is drawn stays on the easel) ──
+  const DOODLES = [
+    ["해", '<circle cx="20" cy="16" r="6" stroke="#ffb020"/><path d="M20 4v4M20 24v4M8 16h4M28 16h4M11.5 7.5l2.8 2.8M25.7 21.7l2.8 2.8M28.5 7.5l-2.8 2.8M14.3 21.7l-2.8 2.8" stroke="#ffb020"/>'],
+    ["하트", '<path d="M20 27C9 20 8 12 12.6 9.4 16 7.6 19 9.6 20 12.4 21 9.6 24 7.6 27.4 9.4 32 12 31 20 20 27Z" stroke="#ff5f8f"/>'],
+    ["꽃", '<path d="M20 30V17M20 24q-5 -1 -6 -5q5 0 6 5" stroke="#5aa95a"/><path d="M20 9.6q-3 -5 0 -6q3 1 0 6M22.4 12q5 -3 6 0q-1 3 -6 0M20 14.4q3 5 0 6q-3 -1 0 -6M17.6 12q-5 3 -6 0q1 -3 6 0" stroke="#ff6f91"/><circle cx="20" cy="12" r="2.2" stroke="#ffb020"/>'],
+    ["집", '<path d="M9 16L20 6l11 10" stroke="#e5484d"/><path d="M11 15v13h18V15" stroke="#8a5531"/><path d="M17 28v-7h6v7" stroke="#5b8def"/>'],
+    ["나", '<path d="M10 20c0-8 4.5-12 10-12s10 4 10 12-4.5 8-10 8-10 0-10-8z" stroke="#ff6640"/><path d="M16.5 17.4v1.4M23.5 17.4v1.4M17.5 22q2.5 2 5 0M20 8V4.6" stroke="#2b2b3a"/><circle cx="20" cy="3.4" r="1.2" stroke="#ffb020"/>'],
+    ["무지개", '<path d="M6 26a14 14 0 0 1 28 0" stroke="#ff6f6f"/><path d="M10 26a10 10 0 0 1 20 0" stroke="#ffc928"/><path d="M14 26a6 6 0 0 1 12 0" stroke="#4aa8e8"/>'],
+    ["고양이", '<path d="M11 14l1-7 5 4h6l5-4 1 7c1 3 1 7-1 9-3 3-14 3-17 0-2-2-2-6 0-9z" stroke="#ff9b3d"/><path d="M16 17.5v.6M24 17.5v.6M18.5 21q1.5 1.4 3 0M8 19h6M26 19h6" stroke="#2b2b3a"/>'],
+    ["물고기", '<path d="M8 16c5-7 14-7 19 0-5 7-14 7-19 0zM27 16l6-5v10z" stroke="#4aa8e8"/><path d="M13 15v.6" stroke="#2b2b3a"/>'],
+    ["별", '<path d="M20 5l3.4 7 7.6.9-5.6 5.2 1.5 7.6L20 22l-6.9 3.7 1.5-7.6L9 12.9l7.6-.9z" stroke="#ffb020"/>'],
+    ["나무", '<path d="M20 30v-9" stroke="#8a5531"/><path d="M20 4c-6 0-10 5-9 10 1 4 5 7 9 7s8-3 9-7c1-5-3-10-9-10z" stroke="#3aa35a"/>']];
+  const doodle = it => {
+    const d = one(DOODLES), pic = it.el.firstChild;
+    pic.innerHTML = '<svg viewBox="0 0 40 32" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d[1] + "</svg>";
+    pic.querySelectorAll("path,circle").forEach((x, i) => { x.setAttribute("pathLength", "1"); x.style.animationDelay = (i * .4).toFixed(2) + "s"; });
+    it.el.classList.remove("painting"); void it.el.offsetWidth; it.el.classList.add("painting");
+    return d[0] === "나" ? "내 얼굴" : d[0];
+  };
+  const drawPanel = it => {
+    const INKS = ["#2b2b3a", "#ff5f8f", "#ffb020", "#3aa35a", "#4aa8e8"];
+    const p = panel(it, "그림판", '<canvas class="tc" width="284" height="208"></canvas><div class="tk">' + INKS.map((c, i) => '<button data-c="' + c + '" style="background:' + c + '"' + (i ? "" : ' class="on"') + ' aria-label="색"></button>').join("") + '<button class="te">지우기</button></div>', true); if (!p) return;
+    const cv = p.querySelector("canvas"), g = cv.getContext("2d"); let ink = INKS[0], line = null, drew = false, wiped = false;
+    const blank = () => { g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); };
+    blank(); g.lineCap = g.lineJoin = "round"; g.lineWidth = 5;
+    if (it.pic) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, cv.width, cv.height); im.src = it.pic; }
+    const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.addEventListener("pointerdown", e => { e.stopPropagation(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} line = pt(e); g.strokeStyle = ink; g.beginPath(); g.moveTo(line[0], line[1]); g.lineTo(line[0] + .1, line[1]); g.stroke(); drew = true; });
+    cv.addEventListener("pointermove", e => { if (!line) return; const q = pt(e); g.beginPath(); g.moveTo(line[0], line[1]); g.lineTo(q[0], q[1]); g.stroke(); line = q; });
+    const lift = () => { line = null; }; cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
+    p.querySelector(".tk").addEventListener("click", e => {
+      const x = e.target.closest("button"); if (!x) return;
+      if (x.classList.contains("te")) { blank(); drew = false; wiped = true; return; }
+      ink = x.dataset.c; p.querySelectorAll(".tk button").forEach(y => y.classList.toggle("on", y === x));
+    });
+    p.onclose = () => {
+      if (!drew) { if (wiped) { it.pic = ""; it.el.firstChild.innerHTML = ""; } return; }
+      it.pic = cv.toDataURL("image/png"); it.el.firstChild.innerHTML = '<img alt="" src="' + it.pic + '">';
+      say(one(["우와, 멋진 그림이다!", "이거 나 주는 거야? 고마워!", "화가 같아!", "그림 예쁘다~"]), 1700, true);
+      if (b._feel) b._feel("amazed", 1500); lived("toy", "easel", 1.2, "사용자가 그림을 그려 줘서");
+    };
+  };
+  // ── 동서남북: open, shut, open … and a fortune ──
+  const tellFortune = it => {
+    if (it.telling) return; it.telling = true; it.el.classList.remove("open"); it.el.classList.add("flap"); say("동, 서, 남, 북…", 1400, true);
+    setTimeout(() => {
+      it.telling = false; it.el.classList.remove("flap"); if (!items.includes(it)) return;
+      it.el.classList.add("open"); say(pick("toy:fortune") || "오늘은 웃을 일이 생긴대!", 2600, true); if (b._feel) b._feel("delighted", 1500); lived("toy", "fortune", .6, "");
+      setTimeout(() => it.el.classList.remove("open"), 2600);
+    }, 1700);
+  };
+  // ── the trampoline: a spring for what falls on it (step), under 퍼레 when it bounces ──
+  const trampSet = () => at(make("tramp", "<b></b><i></i>", {r: 18, free: true, solid: false, spring: true, half: 19, life: 120000, tap: t => boing(t)}), underBuddy());
+  const underBuddy = () => { const w = W(), bb = buddyBox(w); return {x: Math.max(24, Math.min(w.width - 24, (bb.l + bb.r) / 2)), y: floor(w) + 4}; };
+  const boing = tp => { tp.el.classList.remove("boing"); void tp.el.offsetWidth; tp.el.classList.add("boing"); };
+  // ── the flower pot: a stage for water at most every ninety minutes; three days in bloom, then a seed again ──
+  const POT_KEY = "gyeotPot", GROW = 90 * 60000, PETALS = ["#ff6f91", "#ffc928", "#b79cff", "#ff9b3d", "#4aa8e8", "#ff5f5f"];
+  const GROWN = ["", "새싹이 났다!", "잎이 쑥 자랐다!", "꽃봉오리가 생겼어!", "꽃이 피려고 해!", "활짝 피었다!"];
+  const LEAVES = '<path d="M10 16q-5 -1 -5 -4q5 0 5 4M10 14q5 -1 5 -4q-5 0 -5 4" fill="#7cc576" stroke="#5aa95a" stroke-width=".6"/>';
+  const PLANT = ["",
+    '<path d="M10 22v-5" stroke="#5aa95a" stroke-width="1.2"/><path d="M10 18q-3 -1 -3 -3q3 0 3 3M10 18q3 -1 3 -3q-3 0 -3 3" fill="#7cc576" stroke="#5aa95a" stroke-width=".6"/>',
+    '<path d="M10 22v-11" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES,
+    '<path d="M10 22v-14" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES + '<ellipse cx="10" cy="6.4" rx="2" ry="2.8" fill="PETAL"/>',
+    '<path d="M10 22v-14" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES + '<path d="M6.4 2.6l1.6 4.8q2 1.6 4 0l1.6 -4.8 -1.8 2 -1.8 -2.6 -1.8 2.6z" fill="PETAL"/>',
+    '<path d="M10 22v-14" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES + '<g fill="PETAL"><circle cx="10" cy="2.2" r="2.3"/><circle cx="13.1" cy="4.4" r="2.3"/><circle cx="11.9" cy="8" r="2.3"/><circle cx="8.1" cy="8" r="2.3"/><circle cx="6.9" cy="4.4" r="2.3"/></g><circle cx="10" cy="5.4" r="1.7" fill="#ffd36e"/>'];
+  const potState = () => keep(POT_KEY, s => { if (!(s.stage >= 0)) Object.assign(s, {stage: 0, at: 0, color: one(PETALS), bloomAt: 0}); return Object.assign({}, s); });
+  const drawPot = it => { const s = potState(); it.el.firstChild.innerHTML = s.stage ? '<svg viewBox="0 0 20 22" fill="none">' + PLANT[Math.min(5, s.stage)].replace(/PETAL/g, s.color) + "</svg>" : ""; };
+  const water = it => {
+    it.el.classList.remove("wet"); void it.el.offsetWidth; it.el.classList.add("wet");
+    const t = Date.now();
+    const grew = keep(POT_KEY, s => {
+      if (!(s.stage >= 0)) Object.assign(s, {stage: 0, at: 0, color: one(PETALS), bloomAt: 0});
+      if (s.stage >= 5 && t - s.bloomAt > 3 * 86400000) { Object.assign(s, {stage: 0, at: t, color: one(PETALS), bloomAt: 0}); say("꽃이 지고 씨앗이 남았어. 다시 심었다!", 1900, true); return false; }
+      if (s.stage < 5 && t - s.at >= GROW) { s.stage++; s.at = t; if (s.stage === 5) s.bloomAt = t; return true; }
+      say(s.stage >= 5 ? "활짝 핀 꽃 예쁘다~" : one(["촉촉해졌다~", "쑥쑥 자라라~", "물 먹고 크자!"]), 1400, true); return false;
+    });
+    if (grew) { const s = potState(); say(GROWN[s.stage], 1700, true); if (b._feel) b._feel("delighted", 1500); lived("toy", "pot", 1.2, "화분이 자라서"); }
+    drawPot(it); return grew;
+  };
+
   // ── butterflies: they wander, rest on 퍼레's head, flee from a finger ──
   const flies = n => {
     const w0 = W(), hd = hand();
@@ -2036,6 +2565,17 @@ function toys(b) {
     clear() { cleared++; items.slice().forEach(gone); },
     tree: treeOut, treeHang, treeX: () => { treeOut(); const r = tree.getBoundingClientRect(); return r.left + r.width / 2; },
     treeGlow(ms) { treeOut(); tree.classList.add("lit"); setTimeout(() => { if (tree) tree.classList.remove("lit"); }, ms || 4000); },
-    sleigh: sleighRide
+    sleigh: sleighRide,
+    // the new toys, for 퍼레's plays
+    keepUp(it, ms) { at(it, hand()); it.held = false; it.vx = 0; it.vy = 0; it.count = 0; it.auto = now() + (ms || 9000); kickUp(it, false); },
+    fetch(it) { if (!it) return; at(it, it.kind === "bowling" && it.home ? {x: it.home, y: floor(W()) - it.r} : hand()); it.held = false; it.vx = it.vy = 0; it.rest = 0; it.rested = false; it.born = now(); wake(); },
+    throwYut, slam, rollBowl, countPins, shoot, hoopBall: () => find("hball"),
+    setPins(ball) { setPins((ball && ball.pins) || [], false); },
+    windUp, jackCrank, pull, ding, melody, topple, popWrap, tttSelf, doodle, tellFortune, water, boing,
+    /** The trampoline under 퍼레 (where it stands now). */
+    under(tp) { if (tp) at(tp, underBuddy()); },
+    shuffle(it) { it.el.classList.remove("shuffle"); void it.el.offsetWidth; it.el.classList.add("shuffle"); },
+    /** Its panel, for the user (when asked to play it together). */
+    open: it => { if (it && !it.panel && it.tap) it.tap(it); }
   };
 }
