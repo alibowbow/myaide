@@ -11,7 +11,8 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.718: voice control's 12-03 evening log (a misheard word before a saved place, video full screen, closing a named app) and Gemini 4 Live · 4 Live Translate).
+        // (0.4.718: voice control's 12-03 evening log (a misheard word before a saved place, video full screen, closing a named app) and Gemini 4 Live · 4 Live Translate;
+        //  again: its first build stopped at BuddyBrainTests and BuddyCheckTests, which count the tools and want a check sentence for each).
         versionCode 743
         versionName '0.4.718'
     }

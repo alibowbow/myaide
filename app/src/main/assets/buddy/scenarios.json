@@ -48,6 +48,8 @@
     {"said": "다크 모드 켜 줘", "expect": {"tool": "phone_setting", "args": {"setting": "dark", "on": true}}},
     {"said": "블루투스 꺼", "expect": {"tool": "phone_setting", "args": {"setting": "bluetooth", "on": false}}},
     {"said": "화면 가로로 고정해 줘", "expect": {"tool": "rotation", "args": {"mode": "landscape"}}},
+    {"said": "유튜브 전체 화면으로 해 줘", "expect": {"tool": "video_fullscreen", "args": {"on": true}}, "why": "준 2026-12-03 음성조작: '유튜브 화면 전체 크기로 해 줘'가 화면을 가로로 고정했음"},
+    {"said": "전체 화면 꺼 줘", "expect": {"tool": "video_fullscreen", "args": {"on": false}}},
     {"said": "휴대폰 홈 화면으로 가 줘", "expect": {"tool": "phone_key", "args": {"key": "home"}}, "why": "준 2026-12-02 음성조작: '홈으로 가 줘'가 ‘홈’ 길안내가 됐음"},
     {"said": "내비게이션 종료해 줘", "expect": {"tool": "navigate_end"}, "why": "준 2026-12-02: 길안내를 끄는 도구가 없었음"},
     {"said": "소리 좀 키워 줘", "expect": {"tool": "volume", "args": {"direction": "up"}}},

@@ -378,7 +378,7 @@ public class BuddyBrainTests {
         for (int i = 0; i < BuddyTools.PHONE.length(); i++) phone.add(BuddyTools.PHONE.getJSONObject(i).getJSONObject("function").getString("name"));
         for (int i = 0; i < BuddyTools.SELF.length(); i++) own.add(BuddyTools.SELF.getJSONObject(i).getJSONObject("function").getString("name"));
         assertEquals(java.util.Set.of("buddy_toy", "buddy_outfit", "buddy_move", "buddy_wish", "remember", "forget", "call_me", "quiet"), own);
-        assertEquals("each tool in one set", 59, phone.size() + own.size());
+        assertEquals("each tool in one set", 60, phone.size() + own.size());
         java.util.Set<String> both = new java.util.HashSet<>(phone); both.retainAll(own); assertTrue(both.isEmpty());
         for (String answer : new String[]{"coin", "dice", "pick", "calculator", "world_time", "count_days", "stopwatch", "day_recall"}) assertTrue("an answer that needs no app goes every turn: " + answer, phone.contains(answer));
         // 도구 묶음 (퍼레 두뇌 2.0 1단계): a turn sends the groups its words are about, the answers that need no app, and MORE.
