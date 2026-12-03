@@ -990,12 +990,12 @@ public class BuddyBrainTests {
         dev.jun.gyeot.core.BuddyWorld.lived(w, "play", "yoga", -1.5, "넘어져서", t);
         assertEquals("yoga", dev.jun.gyeot.core.BuddyWorld.least(w, "play", t + 1000));
         assertFalse(dev.jun.gyeot.core.BuddyWorld.wish(w, "주사위", t));
-        assertTrue(dev.jun.gyeot.core.BuddyWorld.wish(w, "트램펄린", t));
-        assertFalse("not twice", dev.jun.gyeot.core.BuddyWorld.wish(w, "트램펄린", t));
+        assertTrue(dev.jun.gyeot.core.BuddyWorld.wish(w, "킥보드", t));
+        assertFalse("not twice", dev.jun.gyeot.core.BuddyWorld.wish(w, "킥보드", t));
         String words = dev.jun.gyeot.core.BuddyWorld.words(w, t + 2 * 3_600_000L);
-        assertTrue(words, words.contains("가진 장난감") && words.contains("장난감 공") && words.contains("트램펄린") && words.contains("요가"));
+        assertTrue(words, words.contains("가진 장난감") && words.contains("장난감 공") && words.contains("킥보드") && words.contains("요가"));
         // A week later the fondness has faded: today's whims decide more.
-        assertTrue(dev.jun.gyeot.core.BuddyWorld.wishes(w).contains("트램펄린"));
+        assertTrue(dev.jun.gyeot.core.BuddyWorld.wishes(w).contains("킥보드"));
         org.json.JSONObject wish = BuddyTools.act(new org.json.JSONArray().put(new org.json.JSONObject().put("name", "buddy_wish").put("arguments", "{\"thing\":\"썰매\"}")));
         assertEquals("buddy_wish", wish.optString("tool")); assertEquals("썰매, 소원 목록에 적어 둘게!", BuddyTools.say(wish));
     }
