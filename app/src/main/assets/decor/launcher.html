@@ -103,9 +103,9 @@ body.launcher{position:fixed;inset:0}
    "앱내 아이콘처럼 축약된 것 말고 좀더 홈 아이콘처럼"): a rounded tile like an app's. */
 /* Small and without names (준: "마이튜브 아이콘이 너무 커", "둘다 이름은 적지말고 아이콘으로만"): 42 px tiles, their names only for
    the screen reader. */
-.shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;padding:6px 22px 6px}
-/* Six of them on a narrow phone (360 px): a little closer, never past the screen. */
-@media (max-width:390px){.shorts{gap:11px;padding:6px 12px 6px}}
+.shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:6px 14px 6px}
+/* Seven of them on a narrow phone (360 px): a little closer, never past the screen. */
+@media (max-width:390px){.shorts{gap:6px;padding:6px 8px 6px}}
 .shorts:empty{display:none}
 .shorts .app{width:42px}
 .shorts .app .ic{width:42px;height:42px}
@@ -133,6 +133,9 @@ body.launcher{position:fixed;inset:0}
    on green, beside the others' violet, blue, teal, coral and amber; a tap springs out the presets the user set (증시 뉴스 …). */
 .own-ic.agent{background:linear-gradient(155deg,#b4f5a8 0%,#3cc46e 50%,#13804a 100%)}
 .own-ic.agent svg{width:64%;height:64%}
+/* 메타 레이더 (준: "홈화면 바로가기도 만들어줘"): a radar's sweep with one bright blip on a dark slate screen, beside the others' colors. */
+.own-ic.radar{background:linear-gradient(155deg,#6d7a8a 0%,#2c3642 52%,#141a21 100%)}
+.own-ic.radar svg{width:66%;height:66%}
 .shorts .app .dot.live{animation:recPulse 1.6s ease-in-out infinite}
 @keyframes recPulse{50%{box-shadow:0 0 0 2px rgba(20,16,40,.55),0 0 0 5px rgba(255,77,79,.28)}}
 .shorts .app.short.open .ic{transform:scale(.92)}
@@ -1115,7 +1118,13 @@ const SHORTS = [{id: "mytube", label: "마이튜브",
   {id: "school", label: "나의학교",
   icon: '<svg viewBox="0 0 24 24"><path d="M12 4.2 2.4 8.9 12 13.6l9.6-4.7z" fill="#fff"/>'
     + '<path d="M6.3 11.6v3.9c0 .55.3 1.05.78 1.32 1.55.86 3.1 1.38 4.92 1.38s3.37-.52 4.92-1.38c.48-.27.78-.77.78-1.32v-3.9L12 14.4z" fill="#fff"/>'
-    + '<path d="M20.4 9.5v5.3" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.4" cy="15.6" r="1.15" fill="#fff"/></svg>'}];
+    + '<path d="M20.4 9.5v5.3" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.4" cy="15.6" r="1.15" fill="#fff"/></svg>'},
+  // 메타 레이더 (준: "위 시스템을 구축하고 홈화면 바로가기도 만들어줘"): US themes' flow, their rotation and the AI desk in one tap.
+  {id: "radar", label: "메타 레이더",
+  icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#fff" stroke-width="1.5" opacity=".9"/>'
+    + '<circle cx="12" cy="12" r="4.6" fill="none" stroke="#fff" stroke-width="1.2" opacity=".55"/>'
+    + '<path d="M12 12V3.4a8.6 8.6 0 0 1 7.6 4.56z" fill="#5ff2c0" opacity=".8"/><path d="M12 12l7.6-4.04" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>'
+    + '<circle cx="15.6" cy="6.4" r="1.45" fill="#fff"/><circle cx="12" cy="12" r="1.3" fill="#fff"/></svg>'}];
 let newBuild = "";
 /** 화면 녹화 and 녹음 now, as the app says them (launcher.record): "" (none), "starting", "on", "paused", "saving". */
 let REC = {screen: "", audio: ""};

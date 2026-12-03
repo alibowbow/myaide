@@ -1,0 +1,113 @@
+package dev.jun.gyeot;
+
+import android.app.Activity;
+import android.app.job.JobScheduler;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+/**
+ * 메타 레이더's screen on the phone side (준: "위 시스템을 구축하고 홈화면 바로가기도 만들어줘"): the home shortcut opens it
+ * (HtmlWallpaper.target "radar"), the web view fills the screen and is served only from the app (its page with the app's colors
+ * in, /api/* from the radar's files; any other address is refused), an empty radar answers {"empty":true} so the page offers 시작,
+ * nothing runs on its own before the user started it (no job), and once started its own job is set (not 예약 작업's). The page
+ * itself is drawn in tests/browser/radar.test.js.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, application = GyeotApp.class)
+public class MetaRadarScreenTests {
+    private static WebView webIn(View v) {
+        if (v instanceof WebView w) return w;
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { WebView w = webIn(g.getChildAt(i)); if (w != null) return w; }
+        return null;
+    }
+    private static WebResourceRequest get(String url) {
+        Uri u = Uri.parse(url);
+        return new WebResourceRequest() {
+            @Override public Uri getUrl() { return u; }
+            @Override public boolean isForMainFrame() { return false; }
+            @Override public boolean isRedirect() { return false; }
+            @Override public boolean hasGesture() { return false; }
+            @Override public String getMethod() { return "GET"; }
+            @Override public Map<String, String> getRequestHeaders() { return Map.of(); }
+        };
+    }
+    private static String body(WebResourceResponse r) throws Exception { return new String(r.getData().readAllBytes(), StandardCharsets.UTF_8); }
+
+    @Test public void theHomeShortcutOpensTheRadar() {
+        Intent target = HtmlWallpaper.target(RuntimeEnvironment.getApplication(), "radar");
+        assertNotNull("the shortcut opens something", target);
+        assertEquals(MetaRadarActivity.class.getName(), target.getComponent().getClassName());
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi") public void itsPageIsServedByTheAppOnly() throws Exception {
+        Activity a = Robolectric.buildActivity(MetaRadarActivity.class).setup().get();
+        shadowOf(Looper.getMainLooper()).idle();
+        WebView web = webIn(a.getWindow().getDecorView());
+        assertNotNull("a web view", web);
+        ViewGroup.LayoutParams lp = web.getLayoutParams();
+        assertTrue("the whole screen (inside the system bars)", lp.width == ViewGroup.LayoutParams.MATCH_PARENT && lp.height == ViewGroup.LayoutParams.MATCH_PARENT);
+        assertEquals(MetaRadarActivity.BASE, shadowOf(web).getLastLoadedUrl());
+        WebViewClient client = shadowOf(web).getWebViewClient();
+
+        WebResourceResponse page = client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE));
+        assertEquals("text/html", page.getMimeType());
+        String html = body(page);
+        assertTrue("its page", html.contains("<title>메타 레이더</title>"));
+        assertFalse("the app's colors put in", html.contains("/*APP_COLORS*/"));
+        assertTrue("as CSS variables: " + MetaRadarActivity.colors(), html.contains("--bg:rgba(") && html.contains("--accent:rgba("));
+
+        JSONObject overview = new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/overview"))));
+        assertTrue("an empty radar: the page offers 시작 " + overview, overview.optBoolean("empty"));
+        JSONObject status = new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/status"))));
+        assertFalse("not running", status.optBoolean("running"));
+        assertFalse("not started by the user yet", status.optBoolean("started_radar"));
+        assertFalse(status.optBoolean("has_data"));
+        JSONObject settings = new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/settings"))));
+        assertTrue("its settings with the engines it may name " + settings, settings.has("engines") && settings.has("alerts") && settings.optInt("ai_per_day", -1) >= 0);
+        JSONArray paid = settings.optJSONArray("paid_ok");
+        assertTrue("no paid AI allowed until the user ticks one", paid == null || paid.length() == 0);
+        JSONObject unknown = new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/anything"))));
+        assertTrue(unknown.has("error") || unknown.optBoolean("empty"));
+
+        WebResourceResponse outside = client.shouldInterceptRequest(web, get("https://example.com/x.js"));
+        assertEquals("another site is refused", 404, outside.getStatusCode());
+        assertEquals(0, outside.getData().readAllBytes().length);
+        WebResourceResponse file = client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "../secrets"));
+        assertEquals(404, file.getStatusCode());
+    }
+
+    @Test public void nothingRunsBeforeTheUserStartsIt() throws Exception {
+        android.content.Context c = RuntimeEnvironment.getApplication();
+        JobScheduler jobs = c.getSystemService(JobScheduler.class);
+        RadarEngine engine = RadarEngine.get(c);
+        engine.store.putSettings(new JSONObject().put("enabled", true));
+        RadarJob.schedule(c);
+        assertNull("not started: no job of its own", jobs.getPendingJob(RadarJob.JOB));
+        engine.store.putSettings(new JSONObject().put("enabled", true).put("started", true).put("every", 30));
+        RadarJob.schedule(c);
+        assertNotNull("started: its own job", jobs.getPendingJob(RadarJob.JOB));
+        assertTrue("persisted, on any network", jobs.getPendingJob(RadarJob.JOB).isPersisted());
+        engine.store.putSettings(new JSONObject().put("enabled", false).put("started", true));
+        RadarJob.schedule(c);
+        assertNull("turned off: no job kept", jobs.getPendingJob(RadarJob.JOB));
+    }
+}

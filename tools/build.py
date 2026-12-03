@@ -712,6 +712,26 @@ if __name__ == '__main__':
     update_safe.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', update_safe, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateSafeRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_safe, jars[-1]))), 'dev.jun.gyeot.core.UpdateSafeRegression'])
+    # Meta Radar (core/radar; 준이 준 지시서): the feeds' parsers on real Nasdaq/SEC answers, the US market calendar, the numbers
+    # without look-ahead, thin themes not scored, the lifecycle's hysteresis, the SEALSQ replay (발화 on Nov 30, quiet while it
+    # fell), catalysts verified by sources not models, AI answers read as data, free-first routing, alerts and research budgets,
+    # the journal, the backtest's leak checks and biases, discovery, the store.
+    meta_radar = BUILD / 'meta-radar-checks'
+    meta_radar.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', meta_radar, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MetaRadarRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar, jars[-1]))), 'dev.jun.gyeot.core.radar.MetaRadarRegression'])
+    # Again on Android's own org.json (libcore's, as Maven publishes it for tests): it has no keySet(), its JSONException is
+    # checked, and a raw List put into an object is written as one string. The radar's core first compiled only against the
+    # desktop library and failed the app build on the first two.
+    android_json_name = 'android-json-0.0.20131108.vaadin1.jar'
+    android_json = download('/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/' + android_json_name, DEPS / android_json_name,
+                            json.loads((ROOT / 'tools/dependency-lock.json').read_text())[android_json_name], 'sha256', MAVEN_MIRRORS)
+    meta_radar_android = BUILD / 'meta-radar-android-json'
+    meta_radar_android.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', meta_radar_android, '-cp', android_json, '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MetaRadarRegression.java', ROOT / 'tools/MetaRadarSample.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar_android, android_json))), 'dev.jun.gyeot.core.radar.MetaRadarRegression'])
+    # What the radar's screen is drawn from in tests/browser/radar.test.js (each /api/ answer for the fixtures).
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar_android, android_json))), 'dev.jun.gyeot.core.radar.MetaRadarSample', BUILD / 'radar-sample'])
     # 음성조작 모드 (core/VoiceControl, SpokenModels, SpeechGate; 준: "나의 음성 지시에 따라 폰조작만 하는 모드", "잡음은 알아서 거르기"):
     # switch and stop words before any model, a model named by voice as recognizers write it ("Opus5.5 high로 바꿔줘", "지피티
     # 오점오"), the recognizers' inventions and navigation prompts dropped, the model hears what plays and navigation, noise is

@@ -1,0 +1,594 @@
+package dev.jun.gyeot.core.radar;
+
+import java.io.IOException;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Meta Radar's orchestration: what to fetch and when (Nasdaq first, Yahoo only for a symbol Nasdaq gave no bars, SEC for
+ * dilution filings of members whose themes are moving), one run over what was fetched, what is saved (lifecycle tracks,
+ * scores, metrics, transitions, forecasts scored from the bars), which events become alerts and which earn an AI look, and
+ * what an AI answer may change (catalysts and memberships, each only with sources; never a number). The network is a
+ * parameter (Net), so all of it runs against saved replies in tools/MetaRadarRegression. Plain Java.
+ *
+ * Real time and delayed are kept apart: bars of closed sessions are final; in a session, today's bar is provisional (the
+ * screener's delayed last sale, its volume turned into a whole day's by the usual intraday share, said as an estimate), such
+ * a run is shown and may alert (marked 잠정), but it never moves a lifecycle track, writes a metric or starts a forecast.
+ */
+public final class Engine {
+    private Engine() {}
+
+    public interface Net { Reply get(String url, Map<String, String> headers) throws IOException; }
+    public record Reply(int status, String body) {}
+    /** Between two requests (the app waits a little and checks the user's stop; a test does nothing). */
+    public interface Pace { void between() throws InterruptedException; }
+
+    static final Map<String, String> NASDAQ = Map.of("User-Agent", Feeds.UA_BROWSER, "Accept", "application/json, text/plain, */*",
+            "Origin", "https://www.nasdaq.com", "Referer", "https://www.nasdaq.com/", "Accept-Language", "en-US,en;q=0.9");
+    static final Map<String, String> YAHOO = Map.of("User-Agent", Feeds.UA_BROWSER, "Accept", "application/json");
+    static Map<String, String> sec(String contact) { return Map.of("User-Agent", Feeds.secAgent(contact), "Accept", "application/json"); }
+
+    public static final Set<String> BENCH = Set.of("SPY", "QQQ", "IWM");
+    /** Bars kept per security (two years: 252-day highs and 200-day averages with room). */
+    public static final int KEEP_BARS = 520;
+    /** A symbol seen for the first time gets this many calendar days. */
+    public static final int FIRST_DAYS = 420;
+    /** Trading costs taken off every scored outcome (both ways, in basis points). */
+    public static final double COST_BPS = 30;
+    /** In a session, a provisional run needs this share of a usual day's volume to have traded (about 15 minutes after the open). */
+    static final double MIN_SHARE = 0.1;
+
+    // ---- fetching ----
+
+    public static final class Fetch {
+        public final List<Feeds.Listing> market = new ArrayList<>();
+        public final Map<String, Bars> bars = new HashMap<>();
+        /** Today's provisional bar per symbol (in a session only). */
+        public final Map<String, Bars.Bar> live = new HashMap<>();
+        public final List<String> failed = new ArrayList<>(), fromYahoo = new ArrayList<>(), notes = new ArrayList<>();
+        public int asked, closedDay, today;
+        /** Symbols Nasdaq answered for with no new session yet (asked again on the next refresh). */
+        public int waiting;
+        public boolean provisional;
+        public long marketAt;
+        public String phase = "";
+        public double share = Double.NaN;
+    }
+
+    /**
+     * One collection: the whole market's listings (one request), then each watched symbol's bars up to the last closed session
+     * (only the days it lacks; a symbol that failed twice for the same session is not asked again until the next one), then in
+     * a session today's provisional bars. Every feed's state is written to feeds.json.
+     */
+    public static Fetch collect(RadarStore store, Net net, long now, Pace pace) throws IOException, InterruptedException {
+        Fetch f = new Fetch();
+        Instant at = Instant.ofEpochMilli(now);
+        MarketClock.Phase phase = MarketClock.phase(at);
+        f.phase = phase.name();
+        LocalDate closed = MarketClock.lastClosed(at);
+        f.closedDay = (int) closed.toEpochDay();
+        f.today = (int) at.atZone(MarketClock.ET).toLocalDate().toEpochDay();
+        ThemeBook book = store.themes(now);
+        if (store.read("themes.json").length() == 0) store.putThemes(book);
+
+        // 1. the whole market (Nasdaq's screener: every listed stock, delayed)
+        Reply s = get(net, Feeds.nasdaqScreener(""), NASDAQ, f);
+        try { if (ok(s)) f.market.addAll(Feeds.screener(parse(s.body()))); } catch (RuntimeException unreadable) { /* said below */ }
+        store.feed("nasdaq_screener", !f.market.isEmpty(), now, "지연 시세 (15분 이상)", f.market.isEmpty() ? why(s) : "");
+        if (!f.market.isEmpty()) {
+            f.marketAt = now;
+            saveMarket(store, f.market, now, f.phase);
+            volumes(store, f.market, phase, f.closedDay);
+        } else {
+            long was = market(store, f.market);
+            f.marketAt = was;
+            if (was > 0) f.notes.add("시장 전체 목록을 못 읽어 " + MarketClock.both(was) + "에 읽은 목록을 썼어요.");
+        }
+        pace.between();
+
+        // 2. bars of closed sessions
+        Set<String> listed = new HashSet<>();
+        for (Feeds.Listing l : f.market) listed.add(l.symbol());
+        Set<String> etfs = new HashSet<>(BENCH);
+        for (ThemeBook.Theme t : book.watched()) if (!t.etf.isEmpty()) etfs.add(t.etf);
+        JSONObject misses = copy(store.read("misses.json"));
+        int nasdaqOk = 0, nasdaqAsked = 0;
+        for (String sym : book.symbols(now)) {
+            Bars have = store.bars(sym);
+            f.bars.put(sym, have);
+            if (have.lastDay() >= f.closedDay) continue;
+            JSONObject miss = misses.optJSONObject(sym);
+            if (miss != null && miss.optInt("day") == f.closedDay && miss.optInt("n") >= 2) { f.failed.add(sym); continue; }
+            LocalDate from = have.size == 0 ? closed.minusDays(FIRST_DAYS) : LocalDate.ofEpochDay(have.lastDay() + 1L);
+            boolean etf = etfs.contains(sym) && !listed.contains(sym);
+            nasdaqAsked++;
+            Bars got = nasdaq(net, sym, etf, from, closed, now, f, pace);
+            if (got == null) { nasdaqOk++; if (have.size > 0) { f.waiting++; continue; } got = Bars.empty(sym); }
+            if (got.size > 0) nasdaqOk++;
+            if (got.size == 0) {
+                got = yahoo(net, sym, have.size == 0 ? "2y" : "3mo", now, f, pace);
+                if (got.size > 0) { f.fromYahoo.add(sym); got = got.asOf(f.closedDay); }
+            }
+            if (got.size == 0) {
+                Bars.put(misses, sym, ThemeMath.Jsonish.obj("day", f.closedDay, "n", miss != null && miss.optInt("day") == f.closedDay ? miss.optInt("n") + 1 : 1));
+                f.failed.add(sym);
+                continue;
+            }
+            misses.remove(sym);
+            Bars merged = have.merge(got).last(KEEP_BARS);
+            store.putBars(merged);
+            f.bars.put(sym, merged);
+        }
+        store.write("misses.json", misses);
+        if (f.waiting > 0) f.notes.add("Nasdaq에 " + LocalDate.ofEpochDay(f.closedDay) + " 일봉이 아직 없는 종목 " + f.waiting + "개 · 다음 새로 고침에서 다시 받아요.");
+        if (nasdaqAsked > 0) store.feed("nasdaq_history", nasdaqOk > 0, now, "마감 일봉", nasdaqOk == nasdaqAsked ? "" : (nasdaqAsked - nasdaqOk) + "개 종목 일봉을 못 받음");
+        if (!f.fromYahoo.isEmpty() || f.asked > 0 && !f.failed.isEmpty())
+            store.feed("yahoo", !f.fromYahoo.isEmpty(), now, "보조 · 마감 일봉", f.fromYahoo.isEmpty() ? "보조 소스에서도 받지 못함" : "");
+        if (!f.failed.isEmpty()) f.notes.add("일봉을 못 받은 종목 " + f.failed.size() + "개: " + String.join(", ", f.failed.subList(0, Math.min(12, f.failed.size())))
+                + (f.failed.size() > 12 ? " …" : "") + " · 그 종목은 지난 값까지만 계산해요.");
+
+        // 3. in a session: today's provisional bars from the delayed screener and the benchmarks' delayed quotes
+        if (phase == MarketClock.Phase.REGULAR && f.marketAt == now) {
+            f.share = MarketClock.volumeShare(at);
+            if (f.share >= MIN_SHARE) live(store, net, book, f, now, pace);
+        }
+        return f;
+    }
+
+    /**
+     * Nasdaq's daily bars from..to, trying the other asset class when Nasdaq does not know the symbol as the first. null when
+     * Nasdaq answered for the symbol but has no new session yet (its daily bars come some time after the close): not a failure.
+     */
+    static Bars nasdaq(Net net, String sym, boolean etf, LocalDate from, LocalDate to, long now, Fetch f, Pace pace) throws InterruptedException {
+        if (from.isAfter(to)) return null;
+        boolean answered = false;
+        for (boolean asEtf : new boolean[]{etf, !etf}) {
+            Reply r = get(net, Feeds.nasdaqHistory(sym, asEtf, from, to), NASDAQ, f);
+            pace.between();
+            if (!ok(r)) { if (r.status() == 403 || r.status() == 429 || r.status() < 0) return Bars.empty(sym); continue; }
+            try {
+                JSONObject json = parse(r.body());
+                Bars b = Feeds.history(sym, json, now);
+                if (b.size > 0) return b;
+                JSONObject data = json.optJSONObject("data");
+                if (data != null && data.optJSONObject("tradesTable") != null) answered = true;
+            } catch (RuntimeException unreadable) { /* the other asset class */ }
+            if (answered) break;
+        }
+        return answered ? null : Bars.empty(sym);
+    }
+    static Bars yahoo(Net net, String sym, String range, long now, Fetch f, Pace pace) throws InterruptedException {
+        Reply r = get(net, Feeds.yahooChart(sym, range), YAHOO, f);
+        pace.between();
+        if (!ok(r)) return Bars.empty(sym);
+        try { return Feeds.yahoo(sym, parse(r.body()), now); } catch (RuntimeException e) { return Bars.empty(sym); }
+    }
+
+    static void live(RadarStore store, Net net, ThemeBook book, Fetch f, long now, Pace pace) throws IOException, InterruptedException {
+        Map<String, Feeds.Listing> bySymbol = new HashMap<>();
+        for (Feeds.Listing l : f.market) bySymbol.put(l.symbol(), l);
+        int quotes = 0;
+        for (String sym : book.symbols(now)) {
+            double last = Double.NaN; long vol = -1;
+            Feeds.Listing l = bySymbol.get(sym);
+            if (l != null) { last = l.last(); vol = l.volume(); }
+            else if (BENCH.contains(sym)) {
+                Reply r = get(net, Feeds.nasdaqInfo(sym, true), NASDAQ, f);
+                pace.between();
+                try { Feeds.Quote q = ok(r) ? Feeds.quote(sym, parse(r.body())) : null; if (q != null) { last = q.last(); vol = q.volume(); quotes++; } }
+                catch (RuntimeException unreadable) { /* no provisional benchmark */ }
+            }
+            if (!Bars.good(last) || last <= 0 || vol <= 0) continue;
+            f.live.put(sym, new Bars.Bar(f.today, Double.NaN, Double.NaN, Double.NaN, last, Math.round(vol / f.share)));
+        }
+        f.provisional = f.live.keySet().containsAll(BENCH);
+        if (quotes > 0 || !f.provisional) store.feed("nasdaq_quote", f.provisional, now, "지연 시세", f.provisional ? "" : "벤치마크 지연 시세를 못 받음");
+        if (!f.provisional) { f.live.clear(); f.notes.add("장중 SPY·QQQ·IWM 지연 시세를 못 읽어 지난 마감 기준으로 계산했어요."); }
+        JSONObject keep = new JSONObject();
+        for (Map.Entry<String, Bars.Bar> e : f.live.entrySet()) Bars.put(keep, e.getKey(), pair(e.getValue().close(), e.getValue().volume()));
+        store.write("live.json", ThemeMath.Jsonish.obj("day", f.today, "at", now, "share", Math.round(f.share * 1000) / 1000.0, "bars", keep));
+    }
+
+    /**
+     * SEC filings for dilution (S-1/F-1/424B/S-3 offerings, convertible notes): each symbol once a week, only members of themes
+     * that are moving (early flow and after). SEC asks automated clients for a contact; without one the request may be refused
+     * and the feed says so. Returns how many were read.
+     */
+    public static int sec(RadarStore store, Net net, Set<String> symbols, String contact, long now, Pace pace) throws IOException, InterruptedException {
+        if (symbols.isEmpty()) return 0;
+        Fetch f = new Fetch();
+        JSONObject tickers = store.read("sec_tickers.json");
+        if (tickers.optJSONObject("ciks") == null || now - tickers.optLong("at") > 30L * 86_400_000L) {
+            Reply r = get(net, Feeds.SEC_TICKERS, sec(contact), f);
+            pace.between();
+            JSONObject ciks = new JSONObject();
+            try { if (ok(r)) for (Feeds.Company c : Feeds.secTickers(parse(r.body()))) Bars.put(ciks, c.ticker(), c.cik()); } catch (RuntimeException e) { /* said below */ }
+            if (ciks.length() > 0) { tickers = ThemeMath.Jsonish.obj("at", now, "ciks", ciks); store.write("sec_tickers.json", tickers); }
+            else {
+                store.feed("sec", false, now, "공시", (r.status() == 403 ? "SEC가 거절함 · 설정에 연락처(이메일)를 넣어 주세요 · " : "") + why(r));
+                if (tickers.optJSONObject("ciks") == null) return 0;
+            }
+        }
+        JSONObject ciks = tickers.optJSONObject("ciks");
+        JSONObject risk = copy(store.read("risk.json"));
+        int read = 0, refused = 0; String last = "";
+        LocalDate asOf = MarketClock.etDay(now);
+        for (String sym : symbols) {
+            JSONObject had = risk.optJSONObject(sym);
+            if (had != null && now - had.optLong("at") < 7L * 86_400_000L) continue;
+            long cik = ciks.optLong(sym.replace('.', '-'), ciks.optLong(sym, 0));
+            if (cik <= 0) continue;
+            Reply r = get(net, Feeds.secSubmissions(cik), sec(contact), f);
+            pace.between();
+            if (!ok(r)) { refused++; last = why(r); if (r.status() == 403 || r.status() == 429) break; continue; }
+            try {
+                List<Feeds.Filing> filings = Feeds.secFilings(parse(r.body()));
+                double x = Feeds.dilutionRisk(filings, asOf, 90);
+                JSONArray forms = new JSONArray();
+                for (Feeds.Filing fl : filings) if (fl.dilution() && !fl.filed().isBefore(asOf.minusDays(90)) && forms.length() < 6)
+                    forms.put(ThemeMath.Jsonish.obj("form", fl.form(), "filed", fl.filed().toString(), "url", Feeds.secFiling(cik, fl.accession(), fl.document())));
+                Bars.put(risk, sym, ThemeMath.Jsonish.obj("at", now, "risk", x, "forms", forms));
+                read++;
+            } catch (RuntimeException unreadable) { refused++; last = "읽을 수 없는 답"; }
+        }
+        store.write("risk.json", risk);
+        if (read > 0 || refused > 0) store.feed("sec", read > 0, now, "공시", refused == 0 ? "" : refused + "건 실패 · " + last
+                + (contact == null || contact.isBlank() ? " · 설정에 연락처를 넣으면 나아질 수 있어요" : ""));
+        return read;
+    }
+
+    // ---- one run ----
+
+    /** The input of a run from what is saved (and today's provisional bars when the fetch has them). */
+    public static Radar.Input input(RadarStore store, Fetch f, long now) {
+        Radar.Input in = new Radar.Input();
+        in.book = store.themes(now);
+        in.now = now;
+        in.catalysts = store.catalysts();
+        in.tracks = store.tracks();
+        in.lastScores = store.lastScores();
+        for (String sym : in.book.symbols(now)) {
+            Bars b = f != null && f.bars.containsKey(sym) ? f.bars.get(sym) : store.bars(sym);
+            Bars.Bar today = f == null || !f.provisional ? null : f.live.get(sym);
+            if (today != null) b = b.merge(Bars.of(sym, List.of(today), "nasdaq_delayed", now, true));
+            in.bars.put(sym, b);
+        }
+        List<Feeds.Listing> market = f != null && !f.market.isEmpty() ? f.market : new ArrayList<>();
+        if (market.isEmpty()) market(store, market);
+        in.market = market;
+        for (Feeds.Listing l : market) if (Bars.good(l.marketCap()) && l.marketCap() > 0) in.caps.put(l.symbol(), l.marketCap());
+        JSONObject v = store.read("volumes.json").optJSONObject("avg");
+        if (v != null) for (String k : Bars.keys(v)) { JSONArray a = v.optJSONArray(k); if (a != null && a.optInt(1) >= 5) in.avgVolume.put(k, a.optDouble(0)); }
+        JSONObject risk = store.read("risk.json");
+        for (String k : Bars.keys(risk)) { JSONObject r = risk.optJSONObject(k); if (r != null) in.memberRisk.put(k, r.optDouble("risk", 0)); }
+        researched(store.lines("agent_runs.jsonl"), now, in.researched, in.attention);
+        Bars spy = in.bars.get("SPY");
+        int closed = f != null ? f.closedDay : (int) MarketClock.lastClosed(Instant.ofEpochMilli(now)).toEpochDay();
+        in.provisional = f != null && f.provisional;
+        in.asOf = in.provisional ? f.today : spy == null || spy.size == 0 ? closed : Math.min(closed, spy.lastDay());
+        return in;
+    }
+
+    /**
+     * Themes a source-reading role looked at in the last week (their catalyst score is a measured zero when nothing was found,
+     * not unknown), and attention: the social role's findings for a theme in the last 3 days (5 or more is 1), an estimate.
+     */
+    static void researched(List<JSONObject> runs, long now, Set<String> researched, Map<String, Double> attention) {
+        Map<String, Integer> social = new HashMap<>();
+        Set<String> socialLooked = new HashSet<>();
+        for (JSONObject r : runs) {
+            if (!r.optBoolean("ok")) continue;
+            long age = now - r.optLong("at");
+            JSONArray th = r.optJSONArray("themes");
+            if (th == null) continue;
+            String role = r.optString("role");
+            for (int i = 0; i < th.length(); i++) {
+                String id = th.optString(i);
+                if (age < 7L * 86_400_000L && Set.of("corporate", "policy", "technology", "redteam").contains(role)) researched.add(id);
+                if (age < 3L * 86_400_000L && role.equals("social")) { socialLooked.add(id); social.merge(id, r.optInt("findings"), Integer::sum); }
+            }
+        }
+        for (String id : socialLooked) attention.put(id, Math.min(1.0, social.getOrDefault(id, 0) / 5.0));
+    }
+
+    /** What a run left: the alerts to send now and the AI looks it earned. */
+    public static final class Outcome {
+        public final List<Events.Event> alerts = new ArrayList<>();
+        public final List<Events.Ask> asks = new ArrayList<>();
+        public int forecastsAdded, forecastsScored;
+    }
+
+    /**
+     * After a run: a closed session's run moves tracks and scores (state.json), appends metrics and transitions, writes new
+     * forecasts and scores the old ones from the bars; any run's events go through the alert rules and the research rules.
+     * aiPerDay: the day's AI looks the free and subscription quotas allow (0: none).
+     */
+    public static Outcome after(RadarStore store, Radar.Input in, Radar.Run r, int aiPerDay, long now) throws IOException {
+        Outcome o = new Outcome();
+        JSONObject settings = store.settings();
+        if (!r.provisional) {
+            Map<String, Lifecycle.Track> before = store.tracks();
+            store.write("state.json", ThemeMath.Jsonish.obj("tracks", Radar.tracks(r, before), "scores", Radar.keep(r), "as_of", r.asOf, "at", now));
+            for (Radar.ThemeView v : r.themes) {
+                if (!v.snap.has()) continue;
+                JSONObject row = Radar.row(v);
+                row.remove("rot");
+                Bars.put(row, "key", "m_" + v.theme.id + "_" + r.asOf); Bars.put(row, "day", r.asOf); Bars.put(row, "at", now);
+                store.append("metrics.jsonl", row, "key");
+                if (v.change != null) {
+                    JSONObject t = copy(v.change);
+                    Bars.put(t, "key", "t_" + v.theme.id + "_" + v.change.optString("to") + "_" + r.asOf); Bars.put(t, "theme", v.theme.id); Bars.put(t, "at", now);
+                    store.append("transitions.jsonl", t, "key");
+                }
+            }
+            List<Journal.Forecast> all = store.forecasts();
+            Set<String> ids = new HashSet<>();
+            for (Journal.Forecast f : all) ids.add(f.id);
+            for (Journal.Forecast f : Radar.forecasts(r)) if (ids.add(f.id)) { all.add(f); o.forecastsAdded++; }
+            Bars spy = in.bars.get("SPY");
+            for (Journal.Forecast f : all) {
+                if (f.judged() && f.outcome.has("ex60")) continue;
+                Map<String, Bars> mine = new HashMap<>();
+                for (String s : f.members) mine.put(s, in.bars.containsKey(s) ? in.bars.get(s) : store.bars(s));
+                if (Journal.score(f, mine, spy, COST_BPS)) o.forecastsScored++;
+            }
+            store.putForecasts(all);
+        }
+        List<Events.Event> events = new ArrayList<>(r.events);
+        Events.Settings alerts = Events.Settings.of(settings.optJSONObject("alerts"));
+        for (Events.Event e : Events.alerts(events, store.lines("alerts.jsonl"), alerts, now)) {
+            JSONObject row = e.toJson();
+            Bars.put(row, "at", now); Bars.put(row, "provisional", r.provisional);
+            if (store.append("alerts.jsonl", row, "key")) o.alerts.add(e);
+        }
+        if (!r.provisional) {
+            LocalDate d = LocalDate.ofEpochDay(r.asOf);
+            events.add(new Events.Event("daily", "market", r.asOf, Double.NaN, "미국장 " + d + " 마감 정리", digest(r), "d_" + r.asOf, false));
+            if (d.getDayOfWeek() == DayOfWeek.MONDAY || MarketClock.previousTradingDay(d).getDayOfWeek().getValue() >= d.getDayOfWeek().getValue())
+                events.add(new Events.Event("weekly", "market", r.asOf, Double.NaN, "주간 새 테마 탐색 (" + d + " 주)", digest(r), "w_" + r.asOf, false));
+        }
+        List<JSONObject> done = store.lines("agent_runs.jsonl");
+        int budget = Events.budgetLeft(aiPerDay, done, now);
+        o.asks.addAll(Events.research(events, done, now, 20L * 3_600_000L, budget));
+        return o;
+    }
+
+    /** The run in a few lines for the daily and weekly looks: the strongest themes, the state changes, the unthemed clusters. */
+    static String digest(Radar.Run r) {
+        List<String> top = new ArrayList<>();
+        for (Radar.ThemeView v : r.themes) {
+            if (top.size() >= 8) break;
+            double e = v.score("emerging");
+            if (!Bars.good(e)) continue;
+            top.add(v.theme.name + " " + Math.round(e) + " (" + v.track.state.label + (Bars.good(v.snap.exSpy5) ? ", 5일 SPY 대비 " + pct(v.snap.exSpy5) : "") + ")");
+        }
+        List<String> changes = new ArrayList<>();
+        for (Events.Event e : r.events) if (!e.kind().equals("emerging")) changes.add(e.title());
+        return "발화 점수 상위: " + (top.isEmpty() ? "없음" : String.join(", ", top))
+                + (changes.isEmpty() ? "" : "\n변화: " + String.join(" / ", changes.subList(0, Math.min(10, changes.size()))));
+    }
+    static String pct(double x) { return (x >= 0 ? "+" : "") + Math.round(x * 1000) / 10.0 + "%"; }
+
+    /**
+     * What one AI look is given: the event in the engine's own numbers, the themes in view with their members (for the market's
+     * daily and weekly looks the strongest themes; for an industry outside the themes the stocks that moved, with names), and the
+     * role's question. The model is asked for causes and sources, never for prices.
+     */
+    public static String brief(Events.Ask ask, Agents.Role role, Radar.Run r, ThemeBook book, long now) {
+        List<ThemeBook.Theme> themes = new ArrayList<>();
+        StringBuilder extra = new StringBuilder();
+        for (String id : ask.themes()) {
+            ThemeBook.Theme t = book.theme(id);
+            if (t != null) { themes.add(t); continue; }
+            if (id.equals("market") && r != null) {
+                for (Radar.ThemeView v : r.themes) { if (themes.size() >= 8) break; if (Bars.good(v.score("emerging"))) themes.add(v.theme); }
+            } else if (id.startsWith("ind:") && r != null) {
+                for (Discovery.Cluster c : r.clusters) {
+                    if (!c.key().equals(id)) continue;
+                    extra.append("\n함께 움직인 종목 (").append(c.label()).append("):\n");
+                    for (Discovery.Mover m : r.movers) if (c.symbols().contains(m.symbol()))
+                        extra.append("- ").append(m.symbol()).append(" · ").append(m.name()).append(" · ").append(pct(m.changePct()))
+                                .append(m.themed() ? " · 감시 테마 종목" : " · 테마 밖").append('\n');
+                }
+            }
+        }
+        String today = r == null ? MarketClock.etDay(now).toString() : LocalDate.ofEpochDay(r.asOf).toString() + (r.provisional ? " (장중 · 잠정)" : "");
+        return Agents.input(role, ask.why(), themes, today, now) + extra;
+    }
+
+    /**
+     * When the next refresh runs: in a session every `every` minutes from 09:50 ET (0: none in the session), and after each
+     * close twice, at the close + 30 minutes (delayed screens of the whole day) and at 20:15 ET (Nasdaq's daily bars are in by then).
+     */
+    public static long nextRun(long now, int every) {
+        Instant at = Instant.ofEpochMilli(now);
+        List<java.time.LocalTime> times = new ArrayList<>();
+        if (every > 0) for (int m = 9 * 60 + 50; m < 16 * 60; m += every) times.add(java.time.LocalTime.of(m / 60, m % 60));
+        times.add(java.time.LocalTime.of(16, 30));
+        times.add(java.time.LocalTime.of(20, 15));
+        long best = Long.MAX_VALUE;
+        for (java.time.LocalTime t : times) {
+            Instant n = MarketClock.nextAt(at, t);
+            LocalDate d = n.atZone(MarketClock.ET).toLocalDate();
+            // an early close (13:00) ends the session's runs there; the after-close runs still come
+            if (t.isBefore(java.time.LocalTime.of(16, 0)) && !t.isBefore(MarketClock.close(d))) continue;
+            best = Math.min(best, n.toEpochMilli());
+        }
+        return best == Long.MAX_VALUE ? now + 3_600_000L : best;
+    }
+
+    // ---- what an AI answer may change ----
+
+    /**
+     * Reads one AI answer as data: findings become catalysts (verified only by their sources), membership findings change the
+     * theme book only with a source, new theme candidates are added as candidates and promoted only when a second engine family
+     * confirms with verifying sources. Every run is logged (agent_runs.jsonl) whatever it said; nothing is deleted.
+     * Returns the logged row (ok, summary, what changed).
+     */
+    public static JSONObject absorb(RadarStore store, Events.Ask ask, String answer, JSONArray citations, String engine, String label, long now) throws IOException {
+        JSONObject row = ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "themes", new JSONArray(ask.themes()), "why", ask.why(),
+                "at", now, "engine", engine, "by", label);
+        JSONObject a = Agents.parse(answer);
+        if (a == null) {
+            Bars.put(row, "ok", false); Bars.put(row, "error", "정해진 JSON 형식이 아닌 답이라 버렸어요.");
+            Bars.put(row, "summary", clip(answer, 300));
+            store.append("agent_runs.jsonl", row, "key");
+            return row;
+        }
+        ThemeBook book = store.themes(now);
+        Set<String> known = new LinkedHashSet<>();
+        for (ThemeBook.Theme t : book.watched()) known.add(t.id);
+        List<String> asked = new ArrayList<>();
+        for (String t : ask.themes()) if (known.contains(t)) asked.add(t);
+        int cats = 0;
+        for (Catalysts.Catalyst c : Agents.catalysts(a, label, now, known)) {
+            if (c.themes.isEmpty()) c.themes.addAll(asked);
+            if (store.addCatalyst(c)) cats++;
+        }
+        List<String> changes = new ArrayList<>();
+        for (Agents.Proposal p : Agents.proposals(a, known)) {
+            String ch = book.applyFinding(p.theme(), p.ticker(), p.relation(), p.basis(), p.urls(), p.confidence(), p.refuted(), now);
+            if (!ch.isEmpty()) changes.add(ch);
+        }
+        int fresh = 0;
+        for (Agents.NewTheme nt : Agents.newThemes(a)) {
+            String id = "c_" + ThemeBook.slug(nt.name());
+            boolean added = !book.addCandidate(nt.name(), nt.keywords(), nt.tickers(), nt.why(), now).isEmpty();
+            if (added) { fresh++; changes.add("새 테마 후보: " + nt.name()); }
+            store.append("discoveries.jsonl", ThemeMath.Jsonish.obj("key", id + "_" + engine + "_" + ask.key(), "theme", id, "name", nt.name(), "engine", engine,
+                    "by", label, "urls", new JSONArray(nt.urls()), "tickers", new JSONArray(nt.tickers()), "why", nt.why(), "at", now), "key");
+            ThemeBook.Theme t = book.theme(id);
+            if (t != null && t.status.equals("candidate")) {
+                List<String> engines = new ArrayList<>(), urls = new ArrayList<>();
+                for (JSONObject d : store.lines("discoveries.jsonl")) {
+                    if (!d.optString("theme").equals(id)) continue;
+                    engines.add(d.optString("engine"));
+                    Catalysts.strings(d.optJSONArray("urls"), urls);
+                }
+                if (Agents.promote(engines, urls) && book.setStatus(id, "active", now)) changes.add(nt.name() + " 후보 → 감시 테마 (서로 다른 AI 둘이 출처와 함께 확인)");
+            }
+        }
+        if (!changes.isEmpty()) {
+            store.putThemes(book);
+            store.audit("research", ThemeMath.Jsonish.obj("role", ask.role(), "by", label, "changes", new JSONArray(changes)), now);
+        }
+        JSONArray f = a.optJSONArray("findings");
+        Bars.put(row, "ok", true); Bars.put(row, "summary", clip(a.optString("summary"), 600)); Bars.put(row, "findings", f == null ? 0 : f.length());
+        Bars.put(row, "catalysts", cats); Bars.put(row, "changes", new JSONArray(changes)); Bars.put(row, "new_themes", fresh);
+        Bars.put(row, "counter", a.optJSONArray("counter") == null ? new JSONArray() : a.optJSONArray("counter"));
+        JSONArray cites = new JSONArray();
+        for (String u : Agents.urls(citations, null)) if (cites.length() < 20) cites.put(u);
+        Bars.put(row, "citations", cites);
+        store.append("agent_runs.jsonl", row, "key");
+        store.append("findings.jsonl", ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "by", label, "at", now, "answer", a), "key");
+        return row;
+    }
+    /** A failed AI look is logged too (what, which AI, why), so the desk says it. */
+    public static void failed(RadarStore store, Events.Ask ask, String engine, String label, String why, long now) throws IOException {
+        store.append("agent_runs.jsonl", ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "themes", new JSONArray(ask.themes()), "why", ask.why(),
+                "at", now, "engine", engine, "by", label, "ok", false, "error", clip(why, 300)), "key");
+    }
+
+    /** The members of the themes that are moving (early flow and after), for the SEC look. */
+    public static Set<String> moving(RadarStore store, long now) {
+        Set<String> out = new LinkedHashSet<>();
+        Map<String, Lifecycle.Track> tracks = store.tracks();
+        ThemeBook book = store.themes(now);
+        for (ThemeBook.Theme t : book.watched()) {
+            Lifecycle.Track tr = tracks.get(t.id);
+            if (tr == null || Lifecycle.direction(tr.state) <= 0) continue;
+            for (ThemeBook.Membership m : t.active(now)) if (!BENCH.contains(m.symbol) && !m.symbol.equals(t.etf)) out.add(m.symbol);
+        }
+        return out;
+    }
+
+    // ---- small parts ----
+
+    /**
+     * A body read as a JSON object; anything else is an IllegalArgumentException (Android's org.json throws a checked
+     * JSONException, the desktop one an unchecked one: both end up where an unreadable answer is said).
+     */
+    static JSONObject parse(String body) {
+        try { return new JSONObject(body == null ? "" : body); } catch (Exception e) { throw new IllegalArgumentException("읽을 수 없는 JSON", e); }
+    }
+    static JSONObject copy(JSONObject o) { return o == null ? new JSONObject() : parse(o.toString()); }
+    static JSONArray pair(double a, double b) { JSONArray x = new JSONArray(); x.put(Bars.num(a)); x.put(Bars.num(b)); return x; }
+
+    static Reply get(Net net, String url, Map<String, String> headers, Fetch f) {
+        f.asked++;
+        try {
+            Reply r = net.get(url, headers);
+            return r == null ? new Reply(-1, "응답 없음") : r;
+        } catch (IOException e) {
+            return new Reply(-1, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
+    }
+    static boolean ok(Reply r) { return r != null && r.status() >= 200 && r.status() < 300 && r.body() != null && !r.body().isEmpty(); }
+    static String why(Reply r) {
+        if (r == null) return "응답 없음";
+        if (r.status() < 0) return "연결 실패: " + clip(r.body(), 120);
+        if (r.status() == 429) return "HTTP 429 · 요청이 많다고 잠시 거절";
+        if (r.status() == 403) return "HTTP 403 · 접근 거절";
+        return r.status() >= 300 ? "HTTP " + r.status() : "읽을 수 없는 답";
+    }
+    static String clip(String s, int n) { return s == null ? "" : s.length() <= n ? s : s.substring(0, n) + "…"; }
+
+    /** The screener as kept: compact rows (symbol, name, last, change, volume, cap, sector, industry). */
+    static void saveMarket(RadarStore store, List<Feeds.Listing> market, long now, String phase) throws IOException {
+        JSONArray rows = new JSONArray();
+        for (Feeds.Listing l : market) rows.put(new JSONArray().put(l.symbol()).put(l.name()).put(Bars.num(l.last())).put(Bars.num(l.changePct()))
+                .put(l.volume()).put(Bars.num(l.marketCap())).put(l.sector()).put(l.industry()));
+        store.write("market.json", ThemeMath.Jsonish.obj("at", now, "phase", phase, "rows", rows));
+    }
+    /** The last kept screener into `out`; returns when it was read (0: never). */
+    static long market(RadarStore store, List<Feeds.Listing> out) {
+        JSONObject m = store.read("market.json");
+        JSONArray rows = m.optJSONArray("rows");
+        if (rows == null) return 0;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONArray a = rows.optJSONArray(i);
+            if (a == null) continue;
+            out.add(new Feeds.Listing(a.optString(0), a.optString(1), dbl(a, 2), dbl(a, 3), a.optLong(4, -1), dbl(a, 5), a.optString(6), a.optString(7), "", "", false));
+        }
+        return m.optLong("at");
+    }
+    static double dbl(JSONArray a, int i) { return a.isNull(i) ? Double.NaN : a.optDouble(i, Double.NaN); }
+
+    /**
+     * Each stock's average daily volume from the app's own closed-session screens (once per session, the last 20 sessions,
+     * a running average): the scanner's relative volume for stocks no theme holds. Not updated during a session.
+     */
+    static void volumes(RadarStore store, List<Feeds.Listing> market, MarketClock.Phase phase, int closedDay) throws IOException {
+        if (phase == MarketClock.Phase.REGULAR || phase == MarketClock.Phase.PRE) return;
+        JSONObject v = store.read("volumes.json");
+        if (v.optInt("day") == closedDay) return;
+        JSONObject avg = v.optJSONObject("avg") == null ? new JSONObject() : copy(v.optJSONObject("avg"));
+        for (Feeds.Listing l : market) {
+            if (l.volume() <= 0) continue;
+            JSONArray a = avg.optJSONArray(l.symbol());
+            int n = a == null ? 0 : Math.min(19, a.optInt(1));
+            double was = a == null ? 0 : a.optDouble(0);
+            double now = (was * n + l.volume()) / (n + 1);
+            Bars.put(avg, l.symbol(), new JSONArray().put(Math.round(now)).put(n + 1));
+        }
+        store.write("volumes.json", ThemeMath.Jsonish.obj("day", closedDay, "avg", avg));
+    }
+
+    /** A map of the stored bars of these symbols (for the backtest lab). */
+    public static Map<String, Bars> bars(RadarStore store, Set<String> symbols) {
+        Map<String, Bars> out = new LinkedHashMap<>();
+        for (String s : symbols) out.put(s, store.bars(s));
+        return out;
+    }
+}
