@@ -87,6 +87,10 @@ public final class Picks {
      * memberships in force.
      */
     public static Ranking rank(Radar.Run r, Map<String, Double> memberRisk, Map<String, Double> caps, long now) {
+        return rank(r, memberRisk, caps, now, TOP);
+    }
+    /** The same, keeping up to `limit` picks (환승 분석 reads every ranked stock: A and B may sit below the 30 shown). */
+    public static Ranking rank(Radar.Run r, Map<String, Double> memberRisk, Map<String, Double> caps, long now, int limit) {
         Map<String, Pick> best = new HashMap<>();
         Map<String, List<Pick>> every = new HashMap<>();
         int noQuote = 0, penny = 0, thinThemes = 0;
@@ -137,7 +141,7 @@ public final class Picks {
             out.add(p);
         }
         out.sort(Comparator.comparingDouble((Pick p) -> -p.score).thenComparingDouble(p -> Bars.good(p.q.exSpy20) ? -p.q.exSpy20 : 1).thenComparing(p -> p.symbol));
-        return new Ranking(out.size() > TOP ? new ArrayList<>(out.subList(0, TOP)) : out, seen.size(), noQuote, penny, thinThemes);
+        return new Ranking(out.size() > limit ? new ArrayList<>(out.subList(0, limit)) : out, seen.size(), noQuote, penny, thinThemes);
     }
 
     /** 수급 40: each part 0..1 where its number is known, averaged over what is known and shrunk by what is missing. */

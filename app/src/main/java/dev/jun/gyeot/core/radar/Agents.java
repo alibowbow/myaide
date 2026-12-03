@@ -43,7 +43,9 @@ public final class Agents {
             new Role("redteam", "Risk & Red Team", Need.DEEP,
                     "다른 에이전트의 결론을 반박한다: 과장된 시장 규모, 근거 없는 수혜주, 홍보성 보도자료, 희석, 밸류에이션 괴리, 과열, 조작, 허위 뉴스, 상관과 인과 혼동."),
             new Role("evaluator", "Forecast Evaluation", Need.NONE,
-                    "과거 판단을 기록하고 실제 결과와 비교해 모델·테마·영역별 성과를 관리한다 (앱이 시세로 채점: AI 호출 없음)."));
+                    "과거 판단을 기록하고 실제 결과와 비교해 모델·테마·영역별 성과를 관리한다 (앱이 시세로 채점: AI 호출 없음)."),
+            new Role("switcher", "Switch Analysis", Need.WEB,
+                    "사용자가 A 종목을 팔고 B 종목을 사려 할 때, 앱이 계산한 숫자에 더해 두 종목의 최근 뉴스·실적·일정·위험을 찾아 환승이 나은지 의견을 낸다 (Switch가 따로 지시)."));
     public static Role role(String id) {
         for (Role r : ROLES) if (r.id().equals(id)) return r;
         return null;

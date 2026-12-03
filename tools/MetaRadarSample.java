@@ -60,6 +60,30 @@ public final class MetaRadarSample {
         Files.createDirectories(details);
         for (Radar.ThemeView v : r.themes) put(details, v.theme.id, Pages.detail(s, r, v.theme.id, evening));
         put(out, "backtest", Pages.backtest(s, "quantum_security_chips", 0, 0, 60, evening));
+
+        // 환승 분석: a pair that cannot be compared, one without the AI, and IONQ → LAES with the AI's answer (the newest).
+        Switch.save(s, Switch.analyze(Switch.inputFrom(s, "ZZZZ", "LAES", r, evening - 120_000, new java.util.ArrayList<>())));
+        Switch.save(s, Switch.analyze(Switch.inputFrom(s, "QBTS", "NXPI", r, evening - 60_000, new java.util.ArrayList<>())));
+        JSONObject sw = Switch.analyze(Switch.inputFrom(s, "IONQ", "LAES", r, evening, new java.util.ArrayList<>()));
+        String swId = Switch.save(s, sw);
+        String other = sw.getJSONArray("alternatives").getJSONObject(0).getString("symbol");
+        String reply = new JSONObject().put("verdict", "partial").put("summary", "LAES는 PQC 일정으로 흐름이 붙었지만 20일선 위로 많이 올라 나눠 옮기는 편이 나아요")
+                .put("for", new JSONArray().put("NIST PQC 전환 일정 발표 뒤 보안칩 수요 기대").put("B/A 비율이 50일 평균 위"))
+                .put("against", new JSONArray().put("IONQ 실적 발표가 2주 안에 있어요").put("LAES 최근 S-3 등록 (희석 가능성)"))
+                .put("watch", new JSONArray().put("LAES가 20일선을 지키는지"))
+                .put("events", new JSONArray().put(new JSONObject().put("symbol", "IONQ").put("date", "2026-12-10").put("what", "분기 실적 발표").put("source", "https://investors.ionq.com/events")))
+                .put("news", new JSONArray().put(new JSONObject().put("symbol", "LAES").put("title", "SEALSQ, PQC 칩 인증 획득 <b>굵게</b>").put("date", "2026-12-01").put("stance", "positive").put("url", "https://www.sealsq.com/news/pqc"))
+                        .put(new JSONObject().put("symbol", "IONQ").put("title", "IonQ, 새 시스템 공개").put("date", "2026-11-28").put("stance", "mixed").put("url", "https://ionq.com/news/system")))
+                .put("picks", new JSONArray().put(new JSONObject().put("symbol", other).put("why", "같은 흐름 안에서 덜 오른 종목"))
+                        .put(new JSONObject().put("symbol", "NVDA").put("why", "레이더 밖이지만 양자 시뮬레이션 수요").put("sources", new JSONArray().put("https://nvidianews.nvidia.com/news/quantum")))).toString();
+        Switch.withAi(sw, Switch.readAi(reply, new JSONArray().put("https://www.nist.gov/news/pqc"), sw, "ChatGPT · GPT", evening + 30_000));
+        Switch.save(s, sw);
+        put(out, "switch", Switch.page(s, "", evening));
+        Path switches = out.resolve("switch");
+        Files.createDirectories(switches);
+        JSONArray items = Switch.page(s, "", evening).getJSONArray("items");
+        for (int i = 0; i < items.length(); i++) put(switches, items.getJSONObject(i).getString("id"), Switch.page(s, items.getJSONObject(i).getString("id"), evening));
+        System.out.println("MetaRadarSample: 환승 " + swId + " " + sw.optString("verdict_label") + " " + sw.opt("score"));
         put(out, "status", new JSONObject().put("running", false).put("doing", "").put("started", evening - 60_000).put("finished", evening).put("error", "")
                 .put("notes", new JSONArray(f.notes)).put("next", Engine.nextRun(evening, 30)).put("enabled", true));
 

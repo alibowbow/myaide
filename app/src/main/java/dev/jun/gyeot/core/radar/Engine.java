@@ -588,6 +588,33 @@ public final class Engine {
         store.write("volumes.json", ThemeMath.Jsonish.obj("day", closedDay, "avg", avg));
     }
 
+    /**
+     * One symbol's closed-session bars brought up to the last closed session, for a stock no theme holds (환승 분석): only the
+     * days it lacks, Nasdaq first and Yahoo when Nasdaq has none; what could not be had is said in notes and the bars kept so far
+     * are used. Never today's provisional bar.
+     */
+    public static Bars ensure(RadarStore store, Net net, String sym, long now, Pace pace, List<String> notes) throws IOException, InterruptedException {
+        LocalDate closed = MarketClock.lastClosed(Instant.ofEpochMilli(now));
+        Bars have = store.bars(sym);
+        if (have.lastDay() >= closed.toEpochDay()) return have;
+        Fetch f = new Fetch();
+        LocalDate from = have.size == 0 ? closed.minusDays(FIRST_DAYS) : LocalDate.ofEpochDay(have.lastDay() + 1L);
+        Bars got = nasdaq(net, sym, BENCH.contains(sym), from, closed, now, f, pace);
+        if (got == null) return have;
+        if (got.size == 0) {
+            got = yahoo(net, sym, have.size == 0 ? "2y" : "3mo", now, f, pace);
+            if (got.size > 0) got = got.asOf((int) closed.toEpochDay());
+        }
+        if (got.size == 0) {
+            notes.add(have.size == 0 ? sym + " 일봉을 받지 못했어요 (Nasdaq·Yahoo 모두)"
+                    : sym + " 새 일봉을 받지 못해 " + LocalDate.ofEpochDay(have.lastDay()) + "까지로 계산해요");
+            return have;
+        }
+        Bars merged = have.merge(got).last(KEEP_BARS);
+        store.putBars(merged);
+        return merged;
+    }
+
     /** A map of the stored bars of these symbols (for the backtest lab). */
     public static Map<String, Bars> bars(RadarStore store, Set<String> symbols) {
         Map<String, Bars> out = new LinkedHashMap<>();

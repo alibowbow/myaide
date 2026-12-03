@@ -64,6 +64,11 @@ public final class RadarStore {
         atomic(p, o.toString());
         remember(name, p, o);
     }
+    /** Removes a document (an old 환승 analysis past the kept number). */
+    public synchronized void delete(String name) throws IOException {
+        cache.remove(name);
+        Files.deleteIfExists(dir.resolve(name));
+    }
 
     // ---- logs ----
 

@@ -208,6 +208,52 @@ final class RadarAgents {
         return answered;
     }
 
+    /**
+     * The 환승 분석's AI look (the user asked: outside the daily count): the 환승 분석 role's AI (the user's pick first, then the
+     * role's order), the next one on a failure another AI can help with or an answer that is not the JSON. The answer is data only
+     * (Switch.readAi); the run is logged like the others. Returns readAi's object, or {ok: false, error} saying why.
+     */
+    static JSONObject switchLook(AppStore store, RadarStore radar, JSONObject result, Set<String> paidOk, BooleanSupplier stopped,
+                                 java.util.function.Consumer<String> doing) {
+        Agents.Role role = Agents.role("switcher");
+        long now = System.currentTimeMillis();
+        List<JSONObject> runs = radar.lines("agent_runs.jsonl");
+        Agents.Option mine = own(store, role, paidOk, runs, now);
+        String fb = fallback(store, role.id());
+        List<Agents.Option> ranked = Agents.plan(role, options(store, paidOk, radar), mine, fb, named(store, fb, paidOk, runs, now));
+        Events.Ask ask = new Events.Ask(role.id(), List.of(), "환승 분석: " + result.optString("a") + " → " + result.optString("b"),
+                Events.USER_KEY + "switch_" + result.optString("id"));
+        if (ranked.isEmpty()) return dev.jun.gyeot.core.radar.Switch.aiFailed(why(role), now);
+        String instructions = dev.jun.gyeot.core.radar.Switch.instructions(), input = dev.jun.gyeot.core.radar.Switch.brief(result);
+        String lastWhy = null; Agents.Option lastBy = null;
+        for (int i = 0; i < Math.min(3, ranked.size()); i++) {
+            if (stopped.getAsBoolean()) break;
+            Agents.Option by = ranked.get(i); lastBy = by;
+            doing.accept(by.label());
+            ScopedModels source = by == mine ? ScopedModels.radarIfSet(store, role.id()) : ScopedModels.main(store);
+            try {
+                Answer a = ask(store, by, role, instructions, input, stopped, source == null ? ScopedModels.main(store) : source, by == mine);
+                JSONObject ai = dev.jun.gyeot.core.radar.Switch.readAi(a.text, a.sources, result, by.label(), System.currentTimeMillis());
+                if (ai.optBoolean("ok")) {
+                    try { radar.append("agent_runs.jsonl", dev.jun.gyeot.core.radar.Switch.runRow(ask.key(), role.id(), ask.why(), by.engine(), by.label(), ai, System.currentTimeMillis()), "key"); }
+                    catch (Exception unsaved) { /* the answer is kept with the analysis */ }
+                    return ai;
+                }
+                lastWhy = ai.optString("error");
+            } catch (Exception e) {
+                if (stopped.getAsBoolean() || Fallback.cancelled(e)) break;
+                lastWhy = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                if (Fallback.refused(e)) break;
+            }
+        }
+        String why = lastWhy == null ? "멈췄어요" : lastWhy;
+        if (lastBy != null) {
+            try { Engine.failed(radar, ask, lastBy.engine(), lastBy.label(), why, System.currentTimeMillis()); }
+            catch (Exception unsaved) { /* said on the page */ }
+        }
+        return dev.jun.gyeot.core.radar.Switch.aiFailed((lastBy == null ? "" : lastBy.label() + ": ") + why, System.currentTimeMillis());
+    }
+
     /** Why a look the user asked for did not answer, in words: the AI and its error from the run's log, or that no AI could take it. */
     static String failure(RadarStore radar, String key, Agents.Role role) {
         List<JSONObject> runs = radar.lines("agent_runs.jsonl");

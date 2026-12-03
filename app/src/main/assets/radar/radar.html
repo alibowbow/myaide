@@ -16,17 +16,17 @@
 /* 메타 레이더의 색 (준, 2026-12-04: "물빠진 붉은색만 쓰는데 색상을 적절하게 다양히 활용해줘", "가독성이 별로야"). The app gives the
    neutrals (바탕·카드·글자); each kind of data has its own colors, every one with one job and a label beside it:
    · 청록 (the radar's own color): what you press, and score size, an 8-step ramp light → deep (dark: deep → bright), its ink per step;
-   · 빨강 ↑ · 파랑 ↓ (Korean apps): return against SPY, 4 steps each side of a gray middle;
+   · 빨강 ↑ · 파랑 ↓ (Korean apps): return against SPY, 4 steps each side of a gray middle (a number in words takes the darker ink, 4.5:1 on the card and the fill);
    · 테마 그룹: seven fixed hues in the order validated for color blindness (dataviz validate_palette, adjacent pairs, light and dark);
    · 상태 11단계: a hue per lifecycle state, always with its name; 순환 4사분면: the RRG colors made color-blind safe.
    Dark values come from the same ramps stepped for the dark card (data-theme="dark", set from the app's color-scheme). */
-:root{--up:#e0443a;--down:#3b6fe0;--accent:#00796b;--accent-soft:rgba(0,150,130,.12);--on-accent:#fff;--caution:#e07a00;
+:root{--up:#e0443a;--down:#3b6fe0;--up-ink:#c22c26;--down-ink:#2d5dcc;--accent:#00796b;--accent-soft:rgba(0,150,130,.12);--on-accent:#fff;--caution:#e07a00;
   --g0:#8b8a85;--g1:#257de0;--g2:#f47230;--g3:#00b894;--g4:#f2a600;--g5:#ee7fac;--g6:#008a17;--g7:#6a4ce2;
   --h0:#dffbf5;--h1:#bdf1e7;--h2:#8fe4d5;--h3:#5bd2c0;--h4:#26b9a7;--h5:#009e8d;--h6:#007e70;--h7:#006156;--h-ink:#0b1f1c;--h-ink2:#fff;
   --u1:#ffdeda;--u2:#ffb9b0;--u3:#fb8276;--u4:#d93a33;--d1:#dbe9ff;--d2:#b5cffc;--d3:#81aaf7;--d4:#3b6fe0;--r0:#ecebe7;--r-ink:#1f1a18;--r-ink2:#fff;
   --s-none:#a19f97;--s-latent:#7d8a99;--s-early:#00a08c;--s-ignite:#f47230;--s-spread:#e39b00;--s-lead:#e0443a;--s-hot:#d6457f;--s-dist:#7a52d8;
   --s-decline:#3b6fe0;--s-react:#2a9a3c;--q-lead:#00a08c;--q-weak:#e39b00;--q-lag:#e0443a;--q-imp:#3b6fe0}
-:root[data-theme=dark]{--up:#ff6b5f;--down:#6f9af0;--accent:#4fd1bd;--accent-soft:rgba(79,209,189,.15);--on-accent:#06201c;--caution:#f0a040;
+:root[data-theme=dark]{--up:#ff6b5f;--down:#6f9af0;--up-ink:#ff6b5f;--down-ink:#6f9af0;--accent:#4fd1bd;--accent-soft:rgba(79,209,189,.15);--on-accent:#06201c;--caution:#f0a040;
   --g0:#8f8d86;--g1:#338ced;--g2:#e76624;--g3:#00a888;--g4:#d28e05;--g5:#e24d8b;--g6:#0aac23;--g7:#9887ef;
   --h0:#1a3632;--h1:#164942;--h2:#0d6056;--h3:#007a6d;--h4:#009585;--h5:#18b3a1;--h6:#47d0bd;--h7:#83ead9;--h-ink:#eaf7f4;--h-ink2:#06201c;
   --u1:#502824;--u2:#7a342e;--u3:#b24039;--u4:#ec544b;--d1:#243554;--d2:#314c7e;--d3:#4069b6;--d4:#5e8fed;--r0:#34332f;--r-ink:#f6eeec;--r-ink2:#1a0b09;
@@ -41,7 +41,7 @@ a{color:var(--accent);text-decoration:none}
 .small{font-size:12px}
 .tiny{font-size:11px}
 .num{font-variant-numeric:tabular-nums}
-.up{color:var(--up)} .down{color:var(--down)}
+.up{color:var(--up-ink)} .down{color:var(--down-ink)}
 .err{color:var(--error)} .ok{color:var(--success)} .warn{color:var(--warning)}
 
 /* top bar */
@@ -231,6 +231,47 @@ svg text{font-family:inherit;pointer-events:none}
 .cat:first-child{border-top:0}
 .sym{font-weight:650}
 .gdot{display:inline-block;width:7px;height:7px;border-radius:4px;background:var(--c);margin-right:6px;vertical-align:1px;flex:none}
+/* 환승 분석: A (the stock sold) and B (the one bought) keep one color each everywhere: the inputs, the gauge's two ends, the reasons'
+   bars, the chart's lines (테마 그룹의 첫 두 색, validated as an adjacent pair). Words stay in the text inks. */
+:root{--sa:var(--g1);--sb:var(--g2)}
+.swin{display:grid;grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr) auto;gap:6px;align-items:end}
+.swin label{display:block;font-size:11.5px;color:var(--muted);margin:0 0 3px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.swin label i{display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--c);margin-right:5px;vertical-align:0}
+.swin input{width:100%;text-transform:uppercase;font-weight:650;letter-spacing:.02em}
+.swap{width:32px;height:36px;border:0;border-radius:10px;background:none;color:var(--muted);font-size:17px;padding:0;cursor:pointer}
+.swap:active{background:var(--fill)}
+.swrun{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;padding:7px 10px;border-radius:10px;background:var(--accent-soft)}
+.verdict{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.verdict b{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.verdict .num{font-size:15px;font-weight:700;color:var(--muted)}
+.gauge{position:relative;height:12px;margin:12px 0 4px;display:flex;gap:2px}
+.gauge>i{display:block;height:100%;border-radius:3px}
+.gauge>b{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;border-radius:2px;background:var(--text);box-shadow:0 0 0 2px var(--card)}
+.gscale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.sp{display:grid;grid-template-columns:64px minmax(0,1fr) 46px;gap:2px 8px;align-items:center;padding:7px 0;border-top:.5px solid var(--line)}
+.sp:first-child{border-top:0}
+.sp>span{font-size:12.5px;font-weight:600;white-space:nowrap}
+.sp>b{text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.sp>small{grid-column:1/-1;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.dv{position:relative;height:8px;border-radius:4px;background:var(--fill)}
+.dv::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--muted)}
+.dv>i{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--c)}
+.swchart{position:relative;margin-top:6px}
+.swtip{position:absolute;top:0;pointer-events:none;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.18),0 0 0 .5px var(--line);border-radius:10px;padding:6px 9px;font-size:11.5px;line-height:1.5;white-space:nowrap;display:none;z-index:2}
+.swtip b{font-variant-numeric:tabular-nums}
+.alt{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 10px;align-items:start;padding:9px 0;border-top:.5px solid var(--line)}
+.alt:first-child{border-top:0}
+.alt .n{font-size:12px;color:var(--muted);text-align:center;font-weight:700;padding-top:2px}
+.alt .nm{display:flex;align-items:baseline;gap:6px;min-width:0}
+.alt .sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px;font-size:12px}
+.alt .why{font-size:12px;line-height:1.45;margin-top:3px}
+.alt .go{display:grid;justify-items:end;gap:4px}
+.alt .go b{font-size:16px;font-weight:760;font-variant-numeric:tabular-nums}
+.kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:600px){.kpis.k4{grid-template-columns:repeat(4,minmax(0,1fr))}}
+button.row.cur{box-shadow:inset 3px 0 0 var(--accent);padding-left:10px}
+.ul{margin:4px 0 0;padding-left:18px;font-size:12.5px;line-height:1.5}
+.ul li{margin:2px 0}
 </style>
 </head>
 <body>
@@ -352,14 +393,15 @@ const KIND = {emerging: '발화 신호', leader: '대장주 교체', unthemed: '
 const stateLabel = id => { const x = (S.ov && S.ov.states || []).find(t => t.id === id); return x ? x.label : id; };
 const kindLabel = k => KIND[k] || stateLabel(String(k || '').toUpperCase());
 const known = id => !!(S.byId && S.byId[id]);
-const RUNNING_ROLES = {strategist: '총괄 전략', macro: '매크로', quant: '퀀트', technology: '기술', policy: '정책', social: '소셜', corporate: '기업', discovery: '테마 발굴', redteam: '레드팀', evaluator: '예측 평가'};
+const RUNNING_ROLES = {strategist: '총괄 전략', macro: '매크로', quant: '퀀트', technology: '기술', policy: '정책', social: '소셜', corporate: '기업', discovery: '테마 발굴', redteam: '레드팀', evaluator: '예측 평가', switcher: '환승 분석'};
 
 // ── state ─────────────────────────────────────────────────────
-const TABS = [['overview', '개요'], ['picks', '추천'], ['heat', '히트맵'], ['rotation', '순환'], ['emerging', '신규'], ['graph', '그래프'], ['scanner', '스캐너'],
+const TABS = [['overview', '개요'], ['picks', '추천'], ['switch', '환승'], ['heat', '히트맵'], ['rotation', '순환'], ['emerging', '신규'], ['graph', '그래프'], ['scanner', '스캐너'],
   ['desk', 'AI 데스크'], ['journal', '저널'], ['backtest', '백테스트'], ['settings', '설정']];
 const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem('radar.' + k); localStorage.setItem('radar.' + k, v); } catch (e) { return null; } };
 const S = {tab: keep('tab') || 'overview', ov: null, status: null, heat: keep('heat') || 'tiles', heatBy: keep('heatBy') || 'emerging', rot: keep('rot') || '20d',
-  scan: 'gainers', sort: 'emerging', all: false, pick: null, detailId: null, bt: null, pickBy: keep('pickBy') || 'all', opened: new Set()};
+  scan: 'gainers', sort: 'emerging', all: false, pick: null, detailId: null, bt: null, pickBy: keep('pickBy') || 'all', opened: new Set(),
+  swId: keep('swId') || '', swA: '', swB: '', switching: null};
 if (!TABS.some(t => t[0] === S.tab)) S.tab = 'overview';
 
 function drawTabs() {
@@ -381,9 +423,10 @@ window.radarStatus = st => {
 };
 // The bar under the title: a refresh, else an AI look the user asked for (it showed nothing while one ran).
 function drawRunning() {
-  const st = S.status || {}, on = !!st.running || !!S.asking;
+  const st = S.status || {}, sw = S.switching, on = !!st.running || !!S.asking || !!sw;
   $('#running').classList.toggle('on', on);
-  $('#doing').textContent = st.running ? ('새로 고치는 중' + (st.doing ? ' · ' + st.doing : '')) : S.asking ? 'AI 조사 중 · ' + S.asking : '';
+  $('#doing').textContent = st.running ? ('새로 고치는 중' + (st.doing ? ' · ' + st.doing : '')) : S.asking ? 'AI 조사 중 · ' + S.asking
+    : sw ? '환승 분석 · ' + sw.a + ' → ' + sw.b + ' · ' + sw.stage : '';
 }
 $('#go').onclick = () => {
   if (S.status && S.status.running) { if (app) app.stop(); return; }
@@ -412,7 +455,10 @@ async function load(again) {
   if (S.detailId && again) openDetail(S.detailId, true);
 }
 function show() {
-  const m = $('#main'); m.replaceChildren();
+  const m = $('#main');
+  // 환승 works before the radar's first 시작, and swaps its content in once read (no jump while the AI's answer comes in).
+  if (S.tab === 'switch') { switchTab(m); return; }
+  m.replaceChildren();
   const o = S.ov;
   if (!o) { m.append(empty('불러오는 중…')); return; }
   if (S.tab === 'settings') { settings(m); return; }
@@ -738,6 +784,233 @@ async function picks(m) {
     h('div', {class: 'note'}, d.note, d.thin_themes ? ' · 데이터 부족한 테마 ' + d.thin_themes + '개는 빠졌어요' : '')));
   // Opened from the overview's card: that stock, opened, in view.
   if (S.focus) { const at = box.querySelector('.pk[data-sym="' + CSS.escape(S.focus) + '"]'); S.focus = null; if (at) at.scrollIntoView({block: 'start'}); }
+}
+
+// ── 환승 분석 (준: "A주식을 팔고 B주식을 매수하려고 할 때 그게 나은 방향인지 … a는 오르고 b는 내리는 경우를 겪으면 낭패잖아") ──
+const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+const SIDE = {a: 'var(--sa)', b: 'var(--sb)'};
+const AI_STANCE = {positive: '호재', negative: '악재', mixed: '엇갈림'};
+const kstAt = ms => good(ms) ? new Date(ms).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) : '';
+let swPoll = null, swSeq = 0;
+function swStart(a, b) {
+  a = String(a || '').trim().toUpperCase().replace('/', '.'); b = String(b || '').trim().toUpperCase().replace('/', '.');
+  if (!TICKER.test(a) || !TICKER.test(b)) { toast('티커를 영문으로 적어 주세요 (예: NVDA, AMD)'); return; }
+  if (a === b) { toast('A와 B가 같은 종목이에요'); return; }
+  S.swA = a; S.swB = b;
+  const said = app ? app.switchStart(a, b) : '';
+  if (said) { toast(said); return; }
+  S.switching = {a, b, stage: '시세 받는 중'};
+  drawRunning(); swWatch();
+  if (S.tab === 'switch') show();
+}
+// While one runs: its stage every 1.5 s (the app says when the numbers are saved and when the AI answered).
+function swWatch() {
+  if (swPoll) return;
+  swPoll = setInterval(async () => {
+    let d; try { d = await api('switch'); } catch (e) { return; }
+    S.switching = d.running || null; drawRunning();
+    const line = $('#swrun'); if (line && S.switching) line.lastChild.textContent = S.switching.a + ' → ' + S.switching.b + ' · ' + S.switching.stage;
+    if (!S.switching) { clearInterval(swPoll); swPoll = null; if (S.tab === 'switch') show(); }
+  }, 1500);
+}
+window.radarSwitched = (id, said) => {
+  if (id) { S.swId = id; keep('swId', id); }
+  if (said) toast(said);
+  if (S.tab === 'switch') show();
+};
+async function switchTab(m) {
+  const seq = ++swSeq;
+  let d;
+  try { d = await api('switch' + (S.swId ? '?id=' + encodeURIComponent(S.swId) : '')); } catch (e) { d = {error: e.message}; }
+  if (seq !== swSeq || S.tab !== 'switch') return;
+  // None picked (or the picked one is gone): the newest.
+  if ((!S.swId || d.missing) && (d.items || []).length && d.items[0].id !== S.swId) { S.swId = d.items[0].id; keep('swId', S.swId); switchTab(m); return; }
+  if (d.running && !S.switching) { S.switching = d.running; drawRunning(); swWatch(); }
+  const r = d.result;
+  if (r && !S.swA && !S.swB) { S.swA = r.a; S.swB = r.b; }
+  const box = h('div');
+  box.append(swInput());
+  if (d.error) box.append(card('읽지 못했어요', null, h('div', {class: 'err small'}, d.error)));
+  if (r) box.append(...swResult(r, d));
+  else if (!d.error) box.append(card('이렇게 봐요', null, h('ul', {class: 'ul muted'},
+    h('li', null, 'A를 팔고 B를 샀을 때를 B/A 가격 비율의 흐름, 각자의 추세, B가 너무 올랐는지·A가 막 떨어졌는지, 테마, 위험, 비용으로 점수 매겨요 (−50 A 유지 ~ +50 B로 환승).'),
+    h('li', null, '지난 1년 동안 20거래일씩 바꿨다면 몇 번 이겼는지, \'A는 오르고 B는 내린\' 때가 얼마나 됐는지 보여 줘요.'),
+    h('li', null, 'AI가 두 종목의 최근 뉴스·실적 일정을 출처와 함께 찾아 의견을 더하고, 레이더 추천 종목 중 다른 후보도 보여 줘요.'),
+    h('li', null, '매수·매도 권유가 아니고 주문하지 않아요.'))));
+  if ((d.items || []).length) box.append(swPast(d.items, r && r.id));
+  const y = window.scrollY;
+  m.replaceChildren(box);
+  window.scrollTo(0, y);
+}
+function swInput() {
+  const a = h('input', {id: 'swa', value: S.swA || '', placeholder: '예: IONQ', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', maxlength: 10, 'aria-label': 'A · 팔 종목',
+    oninput: e => { S.swA = e.target.value; }});
+  const b = h('input', {id: 'swb', value: S.swB || '', placeholder: '예: LAES', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', maxlength: 10, enterkeyhint: 'go', 'aria-label': 'B · 살 종목',
+    oninput: e => { S.swB = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') swStart(a.value, b.value); }});
+  const run = S.switching;
+  return card('환승 분석', null,
+    h('div', {class: 'swin'},
+      h('div', null, h('label', {for: 'swa'}, h('i', {style: '--c:' + SIDE.a, 'aria-hidden': 'true'}), 'A · 팔 종목'), a),
+      h('button', {class: 'swap', type: 'button', 'aria-label': 'A와 B 바꾸기', title: 'A와 B 바꾸기', onclick: () => { const x = a.value; a.value = b.value; b.value = x; S.swA = a.value; S.swB = b.value; }}, '⇄'),
+      h('div', null, h('label', {for: 'swb'}, h('i', {style: '--c:' + SIDE.b, 'aria-hidden': 'true'}), 'B · 살 종목'), b),
+      h('button', {class: 'pill solid', style: 'height:36px', disabled: run ? true : null, onclick: () => swStart(a.value, b.value)}, '분석')),
+    run ? h('div', {class: 'swrun', id: 'swrun', role: 'status'}, h('span', {class: 'dot'}), h('span', null, run.a + ' → ' + run.b + ' · ' + run.stage)) : null,
+    h('div', {class: 'note'}, '미국 주식·ETF 티커 · 마감 시세(지연)로 비교 · 매수·매도 권유가 아니고 주문하지 않아요'));
+}
+function swResult(r, d) {
+  const out = [];
+  const title = h('span', null, h('span', {style: 'color:' + SIDE.a}, '●'), ' ', r.a, ' → ', h('span', {style: 'color:' + SIDE.b}, '●'), ' ', r.b);
+  if (r.error) {
+    out.push(card(null, null, h('div', {class: 'head'}, h('h2', null, title)), h('div', {class: 'err small'}, r.error),
+      (r.notes || []).length ? h('ul', {class: 'ul muted'}, r.notes.map(n => h('li', null, n))) : null));
+    return out;
+  }
+  const pending = !r.ai && S.switching && S.switching.a === r.a && S.switching.b === r.b;
+  // 판단: the score on −50 (A 유지) … +50 (B로 환승), the zones the verdicts use.
+  const zones = [[-50, -20, 'color-mix(in srgb,var(--sa) 70%,var(--card))'], [-20, -8, 'color-mix(in srgb,var(--sa) 32%,var(--card))'], [-8, 8, 'var(--fill)'],
+    [8, 20, 'color-mix(in srgb,var(--sb) 32%,var(--card))'], [20, 50, 'color-mix(in srgb,var(--sb) 70%,var(--card))']];
+  const at = Math.max(0, Math.min(100, (r.score + 50)));
+  const since = r.since && good(r.since.since_a) ? r.since : null;
+  out.push(card(null, h('span', {class: 'tiny muted'}, '기준 ', r.as_of_date, ' 마감 · ', kstAt(r.at)),
+    h('div', {class: 'head', style: 'margin-bottom:4px'}, h('h2', null, title)),
+    h('div', {class: 'verdict'}, h('b', null, r.verdict_label), h('span', {class: 'num'}, (r.score > 0 ? '+' : '') + fix(r.score, 1)),
+      h('span', {class: 'conf ' + (CONF[r.confidence] || 'mid'), title: '데이터로 본 확신 정도'}, '확신 ' + r.confidence)),
+    h('div', {class: 'gauge', role: 'img', 'aria-label': '점수 ' + fix(r.score, 1) + ', −50 A 유지부터 +50 B로 환승까지'},
+      zones.map(([lo, hi, c]) => h('i', {style: 'flex:' + (hi - lo) + ';background:' + c})), h('b', {style: 'left:' + at + '%'})),
+    h('div', {class: 'gscale'}, h('span', null, '◀ ', r.a, ' 유지'), h('span', null, '애매'), h('span', null, r.b, '로 환승 ▶')),
+    h('div', {class: 'small', style: 'margin-top:8px'}, r.advice),
+    (r.confidence_why || []).length ? h('div', {class: 'tiny muted', style: 'margin-top:3px'}, '확신을 낮춘 것: ', r.confidence_why.join(' · ')) : null,
+    r.ai && r.ai.ok && r.ai.verdict_label ? h('div', {class: 'small', style: 'margin-top:6px'}, h('b', null, 'AI 의견 '), r.ai.verdict_label, h('span', {class: 'muted'}, ' · ', r.ai.by)) : null,
+    pending ? h('div', {class: 'swrun'}, h('span', {class: 'dot'}), h('span', null, 'AI가 두 종목의 뉴스·일정을 찾는 중이에요')) : null,
+    since ? h('div', {class: 'small', style: 'margin-top:6px'}, h('b', null, '분석 뒤 '), since.since_date, '까지 · ', r.a, ' ', h('span', {class: pctCls(since.since_a)}, pct(since.since_a)),
+      ' · ', r.b, ' ', h('span', {class: pctCls(since.since_b)}, pct(since.since_b))) : null));
+  // 왜: each part on one scale (±20), toward A left and toward B right.
+  out.push(card('왜 이렇게 봤나', h('span', {class: 'tiny muted'}, '◀ A 유지 · B로 환승 ▶'),
+    h('div', null, (r.parts || []).map(p => {
+      const w = Math.min(1, Math.abs(p.points) / 20) * 50;
+      return h('div', {class: 'sp'}, h('span', null, p.label),
+        h('div', {class: 'dv', role: 'img', 'aria-label': p.label + ' ' + fix(p.points, 1)},
+          p.points ? h('i', {style: '--c:' + (p.points > 0 ? SIDE.b : SIDE.a) + ';' + (p.points > 0 ? 'left:50%' : 'right:50%') + ';width:' + Math.max(2, w) + '%'}) : null),
+        h('b', null, (p.points > 0 ? '+' : '') + fix(p.points, 1)), h('small', null, p.text));
+    })),
+    h('div', {class: 'note'}, d.method || r.method)));
+  const ch = swChart(r);
+  if (ch) out.push(card('최근 ' + (r.chart.d.length - 1) + '거래일', h('span', {class: 'tiny muted'}, '처음 = 100'), ch));
+  out.push(card('나란히 보기', null, h('div', {class: 'scroll'}, h('table', null,
+    h('thead', null, h('tr', null, h('th', null, ''), h('th', null, h('span', {style: 'color:' + SIDE.a}, '● '), r.a), h('th', null, h('span', {style: 'color:' + SIDE.b}, '● '), r.b))),
+    h('tbody', null, (r.table || []).map(t => h('tr', null, h('td', null, t.label), swCell(t, t.a), swCell(t, t.b))))))));
+  out.push(swHistory(r));
+  out.push(card('지켜볼 것', null, h('ul', {class: 'ul'}, (r.watch || []).map(w => h('li', null, w)))));
+  out.push(swAi(r, pending));
+  out.push(swAlts(r));
+  if ((r.notes || []).length || r.note) out.push(h('div', {class: 'note', style: 'margin:0 4px 10px'}, (r.notes || []).concat([r.note || d.note]).filter(Boolean).join(' · ')));
+  return out;
+}
+function swCell(t, v) {
+  if (t.kind === 'text') return h('td', {style: 'white-space:normal;max-width:160px'}, v || '–');
+  if (!good(v)) return h('td', {class: 'muted'}, '–');
+  if (t.kind === 'pct') return h('td', {class: pctCls(v)}, pct(v));
+  if (t.kind === 'usd') return h('td', null, '$' + v.toFixed(2));
+  if (t.kind === 'big') return h('td', null, usd(v));
+  return h('td', null, fix(v, 2));
+}
+function swChart(r) {
+  const c = r.chart;
+  if (!c || !(c.d || []).length) return null;
+  const n = c.d.length, W = Math.min(($('#main').clientWidth || 360) - 28, 900), H = 170, padB = 16;
+  const all = [...c.a, ...c.b, ...c.spy].filter(good);
+  const lo = Math.min(...all), hi = Math.max(...all), X = i => i / Math.max(1, n - 1) * W, Y = v => H - padB - (v - lo) / (hi - lo || 1) * (H - padB - 8);
+  const line = (a, color, w, dash) => { const pts = a.map((v, i) => good(v) ? X(i).toFixed(1) + ',' + Y(v).toFixed(1) : null).filter(Boolean);
+    return pts.length > 1 ? s('polyline', {points: pts.join(' '), fill: 'none', stroke: color, 'stroke-width': w, 'stroke-dasharray': dash || null, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}) : null; };
+  const guide = s('line', {y1: 0, y2: H - padB, stroke: 'var(--muted)', 'stroke-width': 1, visibility: 'hidden'});
+  const dots = [['a', SIDE.a], ['b', SIDE.b]].map(([k, col]) => s('circle', {r: 4, fill: col, stroke: 'var(--card)', 'stroke-width': 2, visibility: 'hidden', 'data-k': k}));
+  const base = good(Y(100)) ? s('line', {x1: 0, x2: W, y1: Y(100), y2: Y(100), stroke: 'var(--line)', 'stroke-width': 1}) : null;
+  const g = s('svg', {viewBox: `0 0 ${W} ${H}`, style: 'width:100%;height:auto;display:block;touch-action:pan-y', role: 'img',
+      'aria-label': r.a + ' ' + pct(c.a[n - 1] / 100 - 1) + ', ' + r.b + ' ' + pct(c.b[n - 1] / 100 - 1) + ', SPY ' + pct(c.spy[n - 1] / 100 - 1) + ' (최근 ' + n + '거래일)'},
+    base, line(c.spy, 'var(--muted)', 1.4, '3 3'), line(c.a, SIDE.a, 2), line(c.b, SIDE.b, 2), guide, ...dots,
+    s('text', {x: 0, y: H - 2, 'font-size': 10, fill: 'var(--muted)'}, day(c.d[0])), s('text', {x: W, y: H - 2, 'font-size': 10, fill: 'var(--muted)', 'text-anchor': 'end'}, day(c.d[n - 1])));
+  const tip = h('div', {class: 'swtip'});
+  const wrap = h('div', {class: 'swchart'}, g, tip);
+  const at = e => {
+    const box = g.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - box.left) / box.width * (n - 1))));
+    const sx = box.width / W, x = X(i);
+    guide.setAttribute('x1', x); guide.setAttribute('x2', x); guide.setAttribute('visibility', 'visible');
+    dots.forEach(dt => { const v = c[dt.dataset.k][i]; if (good(v)) { dt.setAttribute('cx', x); dt.setAttribute('cy', Y(v)); dt.setAttribute('visibility', 'visible'); } });
+    tip.replaceChildren(h('div', {class: 'muted'}, day(c.d[i])),
+      h('div', null, h('span', {style: 'color:' + SIDE.a}, '● '), r.a, ' ', h('b', null, pct(c.a[i] / 100 - 1))),
+      h('div', null, h('span', {style: 'color:' + SIDE.b}, '● '), r.b, ' ', h('b', null, pct(c.b[i] / 100 - 1))),
+      good(c.spy[i]) ? h('div', {class: 'muted'}, '┄ SPY ', pct(c.spy[i] / 100 - 1)) : null);
+    tip.style.display = 'block';
+    const px = x * sx, tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(box.width - tw, px > box.width / 2 ? px - tw - 10 : px + 10)) + 'px';
+  };
+  const away = () => { tip.style.display = 'none'; guide.setAttribute('visibility', 'hidden'); dots.forEach(dt => dt.setAttribute('visibility', 'hidden')); };
+  g.addEventListener('pointermove', at); g.addEventListener('pointerdown', at); g.addEventListener('pointerleave', away);
+  const last = k => good(c[k][n - 1]) ? pct(c[k][n - 1] / 100 - 1) : '–';
+  return h('div', null, wrap, h('div', {class: 'legend', style: 'margin-top:6px'},
+    h('span', {class: 'key', style: '--c:' + SIDE.a}, h('i'), r.a + ' ' + last('a')), h('span', {class: 'key', style: '--c:' + SIDE.b}, h('i'), r.b + ' ' + last('b')),
+    h('span', {class: 'key', style: '--c:var(--muted)'}, h('i'), 'SPY ' + last('spy'))));
+}
+function swHistory(r) {
+  const x = r.history || {};
+  if (!x.n) return card('지난 1년, ' + (x.hold || 20) + '거래일씩 바꿨다면', null, empty('함께 거래된 기록이 짧아 보지 못했어요'));
+  const kpi = (v, label, cls) => h('div', {class: 'kpi'}, h('b', {class: cls || ''}, v), h('span', null, label));
+  return card('지난 1년, ' + x.hold + '거래일씩 바꿨다면', h('span', {class: 'tiny muted'}, x.n + '번'),
+    h('div', {class: 'kpis k4'}, kpi(Math.round(x.win * 100) + '%', 'B가 이긴 때 (비용 빼고)'), kpi(Math.round(x.regret * 100) + '%', 'A는 오르고 B는 내린 때'),
+      kpi(pct(x.median), '중간값 (B − A)', pctCls(x.median)), kpi(pct(x.p10, 0) + ' ~ ' + pct(x.p90, 0), '아래 10% ~ 위 10%')),
+    x.like_n >= 20 ? h('div', {class: 'small', style: 'margin-top:8px'}, h('b', null, '지금과 비슷한 때 '), x.like_n + '번 · B가 이긴 때 ' + Math.round(x.like_win * 100) + '% · A↑B↓ ' + Math.round(x.like_regret * 100) + '% · 중간값 ',
+      h('span', {class: pctCls(x.like_median)}, pct(x.like_median))) : h('div', {class: 'tiny muted', style: 'margin-top:8px'}, '지금과 비슷한 때(B/A 흐름의 방향과 50일 평균의 같은 쪽)가 ' + (x.like_n || 0) + '번뿐이라 따로 세지 않았어요'),
+    h('div', {class: 'note'}, x.from + ' ~ ' + x.to + ' · 구간이 하루씩 겹쳐서 서로 겹치지 않는 구간은 약 ' + x.independent + '번이에요 · 지난 결과가 앞으로를 보장하지 않아요'));
+}
+function swAi(r, pending) {
+  const ai = r.ai;
+  if (!ai) return card('AI 의견', null, pending ? h('div', {class: 'swrun'}, h('span', {class: 'dot'}), h('span', null, '뉴스·실적 일정·위험을 출처와 함께 찾는 중이에요'))
+    : empty('이 분석에는 AI 의견이 없어요'));
+  if (!ai.ok) return card('AI 의견', null, h('div', {class: 'small warn'}, '받지 못했어요 · ', ai.error || ''), h('div', {class: 'tiny muted', style: 'margin-top:4px'}, '숫자 분석은 그대로예요 · 같은 두 종목을 다시 분석하면 다시 물어요'));
+  const sym = x => x ? h('span', {class: 'tag', style: 'margin-right:4px'}, x) : null;
+  return card('AI 의견', h('span', {class: 'tiny muted'}, ai.by, ' · ', kstAt(ai.at)),
+    ai.verdict_label ? h('div', {class: 'verdict', style: 'margin-bottom:4px'}, h('b', {style: 'font-size:17px'}, ai.verdict_label)) : null,
+    ai.summary ? h('div', {class: 'small'}, ai.summary) : null,
+    (ai.for || []).length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'small'}, h('b', null, 'B로 옮길 근거')), h('ul', {class: 'ul'}, ai.for.map(t => h('li', null, t)))) : null,
+    (ai.against || []).length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'small'}, h('b', null, 'A를 둘 근거')), h('ul', {class: 'ul'}, ai.against.map(t => h('li', null, t)))) : null,
+    (ai.watch || []).length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'small'}, h('b', null, 'AI가 본 지켜볼 것')), h('ul', {class: 'ul'}, ai.watch.map(t => h('li', null, t)))) : null,
+    (ai.events || []).length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'small'}, h('b', null, '다가오는 일정')),
+      h('div', {class: 'list'}, ai.events.map(e => h('div', {class: 'cat small'}, sym(e.symbol), h('b', null, e.date || '날짜 미정'), ' · ', e.what, links([e.source]))))) : null,
+    (ai.news || []).length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'small'}, h('b', null, '최근 뉴스')),
+      h('div', {class: 'list'}, ai.news.map(n => h('div', {class: 'cat small'}, sym(n.symbol), AI_STANCE[n.stance] ? h('span', {class: 'tag', style: 'margin-right:4px'}, AI_STANCE[n.stance]) : null,
+        n.title, n.date ? h('span', {class: 'muted'}, ' · ', n.date) : null, links([n.url]))))) : null,
+    (ai.picks || []).length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'small'}, h('b', null, 'AI가 고른 다른 후보')),
+      h('div', {class: 'list'}, ai.picks.map(p => h('div', {class: 'cat small'}, h('b', {class: 'sym'}, p.symbol), ' ', p.outside ? h('span', {class: 'tag est'}, 'AI가 더한 종목 · 레이더 밖') : h('span', {class: 'tag'}, '레이더 후보'),
+        h('div', null, p.why), links(p.sources),
+        h('button', {class: 'pill sm', style: 'margin-top:4px', onclick: () => swStart(r.a, p.symbol)}, r.a + ' → ' + p.symbol + ' 분석'))))) : null,
+    (ai.sources || []).length ? h('div', {style: 'margin-top:8px'}, h('div', {class: 'tiny muted'}, '찾은 곳'), links(ai.sources)) : null,
+    h('div', {class: 'note'}, 'AI의 글은 출처 링크가 있는 것만 남겼어요 · 숫자는 앱이 계산한 것이에요'));
+}
+function swAlts(r) {
+  const alts = r.alternatives || [];
+  if (!alts.length) return card('다른 후보', null, empty(r.radar ? '레이더 추천 종목에 다른 후보가 없어요' : '레이더를 한 번 새로 고치면 레이더 추천 종목 중에서 다른 후보도 보여 줘요'));
+  return card('다른 후보', h('span', {class: 'tiny muted'}, r.b + ' 말고, 레이더 추천에서'),
+    h('div', null, alts.map((x, i) => h('div', {class: 'alt'},
+      h('span', {class: 'n'}, i + 1),
+      h('div', {style: 'min-width:0'},
+        h('div', {class: 'nm'}, h('span', {class: 'sym'}, x.symbol), h('span', {class: 'tiny muted ell'}, x.name || '')),
+        h('div', {class: 'sub'}, h('button', {class: 'tag', style: 'border:0;cursor:pointer', onclick: () => known(x.theme) && openDetail(x.theme)}, gdot(x.group), x.theme_name), stateTag(x.state, x.state_label)),
+        (x.tags || []).length ? h('div', {class: 'why'}, x.tags.join(' · ')) : null,
+        (x.why || []).length ? h('div', {class: 'tiny muted', style: 'margin-top:2px'}, x.why.join(' · ')) : null),
+      h('div', {class: 'go'}, h('b', {title: '추천 점수 (종합 ' + x.rank + '위)'}, fix(x.score, 0)), h('span', {class: 'tiny muted'}, '종합 ' + x.rank + '위'),
+        h('button', {class: 'pill sm', onclick: () => swStart(r.a, x.symbol)}, r.a + '→' + x.symbol))))),
+    h('div', {class: 'note'}, '레이더의 추천 순위에 A보다 강한 흐름, B와 같은 테마, A와 다르게 움직이는지를 더해 골랐어요'));
+}
+function swPast(items, current) {
+  const shown = S.swAll ? items : items.slice(0, 8);
+  return card('지난 분석', h('span', {class: 'tiny muted'}, items.length + '개'),
+    h('div', {class: 'list'}, shown.map(x => h('button', {class: 'row' + (x.id === current ? ' cur' : ''), 'aria-current': x.id === current ? 'true' : null, onclick: () => { S.swId = x.id; keep('swId', x.id); S.swA = x.a; S.swB = x.b; show(); window.scrollTo(0, 0); }},
+      h('div', {class: 'grow', style: 'min-width:0'}, h('div', {class: 'small'}, h('b', null, x.a + ' → ' + x.b), ' ', x.error ? h('span', {class: 'tag'}, '비교 못 함') : h('span', {class: 'tag'}, x.verdict_label),
+        x.ai ? h('span', {class: 'muted'}, ' · AI ' + x.ai) : null),
+        h('div', {class: 'tiny muted'}, kstAt(x.at), x.as_of_date ? ' · ' + x.as_of_date + ' 마감' : '',
+          good(x.since_a) ? h('span', null, ' · 그 뒤 ', x.a, ' ', h('span', {class: pctCls(x.since_a)}, pct(x.since_a)), ' · ', x.b, ' ', h('span', {class: pctCls(x.since_b)}, pct(x.since_b))) : null)),
+      good(x.score) ? h('b', {class: 'num'}, (x.score > 0 ? '+' : '') + fix(x.score, 1)) : null))),
+    items.length > 8 && !S.swAll ? h('button', {class: 'more', onclick: () => { S.swAll = true; show(); }}, '지난 분석 ' + (items.length - 8) + '개 더 보기') : null);
 }
 
 // ── scanner ──────────────────────────────────────────────────

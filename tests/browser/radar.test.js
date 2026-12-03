@@ -49,6 +49,10 @@ async function open(browser, width, height, answers) {
       let body;
       if (answers && answers[what]) body = answers[what](u);
       else if (what === 'detail') { const f = path.join(SAMPLE, 'detail', (u.searchParams.get('id') || '') + '.json'); body = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { error: '테마를 찾지 못했어요.' }; }
+      else if (what === 'switch') {
+        const id = u.searchParams.get('id'), f = path.join(SAMPLE, 'switch', (id || '') + '.json');
+        body = id ? (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : Object.assign(read('switch'), { missing: true })) : read('switch');
+      }
       else if (what === 'settings') body = Object.assign(read('settings'), { engines: [{ engine: 'chatgpt', label: 'ChatGPT · GPT', web: true, x: false, paid: false },
         { engine: 'groq', label: 'Groq · GPT OSS 120B', web: false, x: false, paid: false }, { engine: 'gemini', label: 'Gemini · 3.5 Flash', web: true, x: false, paid: true }] });
       else body = read(what);
@@ -68,6 +72,7 @@ async function open(browser, width, height, answers) {
       research: (id, role) => { said('research', id, role); return ''; },
       open: u => said('open', u), back: () => said('back'),
       pickModel: (role, x, y, w, h) => said('pickModel', role, x, y, w, h),
+      switchStart: (a, b) => { said('switchStart', a, b); return ''; },
     };
   });
   await page.goto(BASE);
@@ -80,7 +85,7 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
 (async () => {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const tabs = await (async () => { const { page } = await open(browser, 412, 860); const t = await page.$$eval('#tabs .chip', b => b.map(x => x.textContent)); await page.close(); return t; })();
-  check(tabs.join(',') === '개요,추천,히트맵,순환,신규,그래프,스캐너,AI 데스크,저널,백테스트,설정', 'tabs: ' + tabs.join(', '));
+  check(tabs.join(',') === '개요,추천,환승,히트맵,순환,신규,그래프,스캐너,AI 데스크,저널,백테스트,설정', 'tabs: ' + tabs.join(', '));
 
   for (const [width, height, name] of [[412, 860, 'phone'], [841, 701, 'fold']]) {
     const { page, errors } = await open(browser, width, height);
@@ -262,6 +267,84 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
       check(at.tab.includes('추천') && at.open === ranked[2].symbol, name + ' 개요 → 추천: the tapped stock opens in the tab (' + at.open + ')');
       await page.click('#main .pk[aria-expanded=true] .sym');
     }
+    // 환승 (준: "A주식 B주식 티커를 각각 입력하면 환승하는게 어떤지 평가해주고 / B가 아닌 다른 주식들 추천목록도 같이 표시해줘"): the newest
+    // analysis opens with its verdict on the −50…+50 gauge, every reason with its bar toward A or B, the chart, the numbers side by side,
+    // the year of 20-day switches with the feared case, the AI's view (links only, as text), the other candidates; readable both ways.
+    const items = read('switch').items, newest = JSON.parse(fs.readFileSync(path.join(SAMPLE, 'switch', items[0].id + '.json'), 'utf8')).result;
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.reload(); await page.waitForSelector('#main .card');
+      await page.click('#tabs .chip:text-is("환승")'); await page.waitForSelector('#main .verdict');
+      const sw = await page.evaluate(() => {
+        const rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return /^color\(/.test(c) ? m.slice(0, 3).map(x => x * 255) : m.slice(0, 3); };
+        const lum = c => { const [r, g, b] = rgb(c).map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const cardBg = getComputedStyle(document.querySelector('#main .card')).backgroundColor;
+        const words = [...document.querySelectorAll('#main .verdict b, #main .sp>span, #main .sp>b, #main td, #main td span, #main .kpi b, #main .alt .sym, #main .gscale span, #main .up, #main .down')];
+        // each on what is behind it (the card, or the fill of a number tile)
+        const behind = e => { for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x).backgroundColor; if (!/rgba\(0, 0, 0, 0\)|transparent/.test(c)) return c; } return cardBg; };
+        const worst = words.map(e => [e.textContent, ratio(getComputedStyle(e).color, behind(e))]).sort((a, b) => a[1] - b[1])[0];
+        const root = getComputedStyle(document.documentElement);
+        const bars = [...document.querySelectorAll('#main .dv>i')].map(i => [i.parentElement.getAttribute('aria-label'), getComputedStyle(i).backgroundColor]);
+        const g = document.querySelector('#main .gauge'), mark = g.querySelector('b'), gr = g.getBoundingClientRect(), mr = mark.getBoundingClientRect();
+        return { a: document.querySelector('#swa').value, b: document.querySelector('#swb').value, verdict: document.querySelector('#main .verdict b').textContent,
+          at: (mr.left + mr.width / 2 - gr.left) / gr.width, parts: document.querySelectorAll('#main .sp').length, bars, worst,
+          ca: root.getPropertyValue('--g1').trim(), cb: root.getPropertyValue('--g2').trim(),
+          lines: document.querySelectorAll('#main .swchart polyline').length, rows: document.querySelectorAll('#main table tbody tr').length,
+          kpis: document.querySelectorAll('#main .kpi').length, alts: [...document.querySelectorAll('#main .alt .sym')].map(e => e.textContent),
+          text: document.querySelector('#main').innerText, bold: [...document.querySelectorAll('#main b')].some(b => b.textContent === '굵게'),
+          past: document.querySelectorAll('#main button.row').length };
+      });
+      const hex = c => { const m = c.match(/[\d.]+/g).map(Number); return '#' + m.slice(0, 3).map(x => Math.round(x).toString(16).padStart(2, '0')).join(''); };
+      check(sw.a === newest.a && sw.b === newest.b && sw.verdict === newest.verdict_label, name + ' 환승 ' + scheme + ': the newest analysis ' + sw.a + ' → ' + sw.b + ' · ' + sw.verdict);
+      check(Math.abs(sw.at - (newest.score + 50) / 100) < 0.02, name + ' 환승 ' + scheme + ': the gauge mark at the score ' + newest.score + ' (' + sw.at.toFixed(3) + ')');
+      const toward = newest.parts.filter(p => p.points).map(p => p.points > 0 ? sw.cb : sw.ca);
+      check(sw.parts === newest.parts.length && sw.bars.length === toward.length && sw.bars.every((b, i) => hex(b[1]) === toward[i].toLowerCase()),
+        name + ' 환승 ' + scheme + ': ' + sw.parts + ' reasons, each bar in A\'s or B\'s color by its side');
+      check(sw.lines === 3 && sw.rows === newest.table.length && sw.kpis === 4 && /A는 오르고 B는 내린 때/.test(sw.text), name + ' 환승 ' + scheme + ': chart (A, B, SPY), ' + sw.rows + ' rows, the year of switches with the feared case');
+      check(sw.worst[1] >= 4.5, name + ' 환승 ' + scheme + ': the words readable, worst "' + sw.worst[0] + '" ' + sw.worst[1].toFixed(2) + ':1');
+      check(/일부만 옮기기/.test(sw.text) && /<b>굵게<\/b>/.test(sw.text) && !sw.bold && /AI가 더한 종목/.test(sw.text) && /투자 권유가 아니고|권유가 아니고/.test(sw.text),
+        name + ' 환승 ' + scheme + ': the AI\'s view as text (markup shown as written), its outside pick marked, not advice');
+      check(sw.alts.length === newest.alternatives.length && sw.alts.length > 0 && !sw.alts.includes(newest.a) && !sw.alts.includes(newest.b), name + ' 환승 ' + scheme + ': other candidates ' + sw.alts.join(' '));
+      check(sw.past === items.length && await sideways(page) <= 0, name + ' 환승 ' + scheme + ': ' + sw.past + ' past analyses, no sideways scroll');
+      if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_switch_' + scheme + '.png'), fullPage: true });
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.reload(); await page.waitForSelector('#main .card');
+    await page.click('#tabs .chip:text-is("환승")'); await page.waitForSelector('#main .verdict'); await page.waitForTimeout(300);
+    // The chart's hover: the day and both stocks under the finger, inside the card.
+    await page.locator('#main .swchart svg').scrollIntoViewIfNeeded();
+    const svg = await page.locator('#main .swchart svg').boundingBox();
+    await page.mouse.move(svg.x + svg.width * 0.7, svg.y + svg.height / 2);
+    const tip = await page.evaluate(() => { const t = document.querySelector('#main .swtip'), r = t.getBoundingClientRect(), c = t.closest('.card').getBoundingClientRect();
+      return { on: getComputedStyle(t).display !== 'none', text: t.innerText, inside: r.left >= c.left && r.right <= c.right }; });
+    check(tip.on && tip.inside && /2026-\d\d-\d\d/.test(tip.text) && tip.text.includes(newest.a) && tip.text.includes(newest.b), name + ' 환승: the chart tells the day under the finger ' + JSON.stringify(tip.text));
+    // A link from the AI opens through the app; another candidate is analyzed against A through the bridge, and the run shows.
+    await asked(page);
+    await page.click('#main .links button:text-is("sealsq.com")');
+    const alt0 = newest.alternatives[0].symbol;
+    await page.click('#main .alt .pill.sm >> nth=0');
+    await page.waitForSelector('#swrun');
+    const run = await asked(page);
+    check(run.some(x => x[0] === 'open' && x[1] === 'https://www.sealsq.com/news/pqc') && run.some(x => x[0] === 'switchStart' && x[1] === newest.a && x[2] === alt0),
+      name + ' 환승: a news link opens in the app, a candidate is analyzed ' + newest.a + ' → ' + alt0);
+    check(await page.evaluate(() => document.querySelector('#doing').textContent.includes('환승 분석') && document.querySelector('.swin .pill').disabled), name + ' 환승: the bar says it runs, 분석 waits');
+    await page.evaluate(() => { S.switching = null; clearInterval(swPoll); swPoll = null; window.radarSwitched('', ''); });
+    // Wrong input is said, not sent; ⇄ swaps.
+    await page.fill('#swa', 'ionq'); await page.fill('#swb', 'IonQ'); await page.click('.swin .pill');
+    check(/같은 종목/.test(await page.textContent('#toast')) && !(await asked(page)).some(x => x[0] === 'switchStart'), name + ' 환승: A and B the same is said, not sent');
+    await page.fill('#swb', '삼성전자'); await page.click('.swin .pill');
+    check(/영문/.test(await page.textContent('#toast')) && !(await asked(page)).some(x => x[0] === 'switchStart'), name + ' 환승: a name that is not a ticker is said');
+    await page.fill('#swb', 'nvda'); await page.click('.swin .swap');
+    check(await page.evaluate(() => document.querySelector('#swa').value === 'nvda' && document.querySelector('#swb').value === 'ionq'), name + ' 환승: ⇄ swaps A and B');
+    await page.click('.swin .pill');
+    check((await asked(page)).some(x => x[0] === 'switchStart' && x[1] === 'NVDA' && x[2] === 'IONQ'), name + ' 환승: 분석 sends the tickers in capitals');
+    await page.evaluate(() => { S.switching = null; clearInterval(swPoll); swPoll = null; window.radarSwitched('', ''); });
+    // The past: a tap opens that one; one that could not be compared says why.
+    await page.click('#main button.row:has-text("QBTS → NXPI")'); await page.waitForTimeout(150);
+    check((await page.evaluate(() => document.querySelector('#main .verdict b').textContent)) === items[1].verdict_label, name + ' 환승: a past analysis opens (' + items[1].verdict_label + ')');
+    await page.click('#main button.row:has-text("ZZZZ → LAES")'); await page.waitForTimeout(150);
+    check(/ZZZZ 일봉이 없어/.test(await page.evaluate(() => document.querySelector('#main').innerText)), name + ' 환승: one that could not be compared says why');
+    await page.evaluate(() => { keep('swId', ''); });
+
     // 백테스트: the run with its biases.
     await page.click('#tabs .chip:text-is("백테스트")'); await page.waitForTimeout(150);
     await page.click('#main .pill.solid'); await page.waitForSelector('text=이 결과의 한계');
@@ -360,6 +443,17 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     check(bar.strip && /Nasdaq/.test(bar.doing) && bar.go === '멈추기', 'running: the strip says what it does, the pill stops ' + JSON.stringify(bar));
     await page.click('#go');
     check((await asked(page)).some(x => x[0] === 'stop'), 'running: 멈추기 asks the app to stop');
+    await page.close();
+  }
+  // 환승 before the radar's first 시작, and before any analysis: it says how it compares and takes two tickers.
+  {
+    const { page, errors } = await open(browser, 412, 860, { overview: () => ({ empty: true }), switch: () => ({ items: [], method: '', note: '' }) });
+    await page.click('#tabs .chip:text-is("환승")'); await page.waitForSelector('#swa');
+    const t = await page.evaluate(() => document.querySelector('#main').innerText);
+    check(/이렇게 봐요/.test(t) && /A는 오르고 B는 내린/.test(t) && /주문하지 않아요/.test(t) && !/시작/.test(t.split('이렇게 봐요')[0]), 'empty 환승: works before 시작, says how it compares');
+    await page.fill('#swa', 'IONQ'); await page.fill('#swb', 'LAES'); await page.press('#swb', 'Enter');
+    check((await asked(page)).some(x => x[0] === 'switchStart' && x[1] === 'IONQ' && x[2] === 'LAES') && errors.length === 0, 'empty 환승: Enter starts it');
+    await page.evaluate(() => { clearInterval(swPoll); swPoll = null; });
     await page.close();
   }
 

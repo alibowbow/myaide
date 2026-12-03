@@ -152,6 +152,14 @@ public final class MetaRadarActivity extends Activity {
             if (what.equals("settings")) return Pages.settings(store).put("engines", engines());
             if (what.equals("journal")) return Pages.journal(store, now);
             if (what.equals("desk")) return Pages.desk(store, engine.routing(), store.settings().optInt("ai_per_day", 16), now);
+            if (what.equals("switch")) {
+                // 환승 분석 works before the first 시작 (the two stocks' bars are fetched for it); the radar's themes come in once it has run.
+                JSONObject o = dev.jun.gyeot.core.radar.Switch.page(store, u.getQueryParameter("id") == null ? "" : u.getQueryParameter("id"), now);
+                JSONObject running = RadarSwitch.running();
+                if (running != null) o.put("running", running);
+                o.put("has_radar", hasData(store));
+                return o;
+            }
             if (what.equals("backtest")) {
                 return Pages.backtest(store, u.getQueryParameter("id") == null ? "" : u.getQueryParameter("id"), number(u, "from"), number(u, "to"),
                         u.getQueryParameter("th") == null ? 60 : Double.parseDouble(u.getQueryParameter("th")), now);
@@ -279,6 +287,15 @@ public final class MetaRadarActivity extends Activity {
                 }
             }, "meta-radar-ask").start();
             return "";
+        }
+        /**
+         * 환승 분석 asked (준: "A주식 B주식 티커를 각각 입력하면 환승하는게 어떤지 평가해주고"): runs off this thread and finishes if the
+         * screen closes; the page hears radarSwitched(id, words) once the numbers are saved and again when the AI answered.
+         */
+        @JavascriptInterface public String switchStart(String a, String b) {
+            AppStore app = ((GyeotApp) getApplication()).store();
+            return RadarSwitch.start(app, engine.store, () -> hasData(engine.store) ? engine.current() : null, a, b, (id, said) ->
+                    main.post(() -> { if (web != null && !destroyed) web.evaluateJavascript("window.radarSwitched&&radarSwitched(" + JSONObject.quote(id) + "," + JSONObject.quote(said) + ")", null); }));
         }
         /**
          * A role's line on the AI 데스크 tapped (준: "각각 내가 직접 모델을 설정가능하게 해줘(모든 리스트)"): the one model menu

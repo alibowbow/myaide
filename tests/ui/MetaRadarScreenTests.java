@@ -95,6 +95,58 @@ public class MetaRadarScreenTests {
         assertEquals(404, file.getStatusCode());
     }
 
+    /** Weekday bars ending on the last closed session, so 환승 분석 needs no network (Engine.ensure keeps what it has). */
+    private static dev.jun.gyeot.core.radar.Bars bars(String sym, int n, java.util.function.IntToDoubleFunction price) {
+        java.time.LocalDate d = dev.jun.gyeot.core.radar.MarketClock.lastClosed(java.time.Instant.now());
+        java.util.List<java.time.LocalDate> days = new java.util.ArrayList<>();
+        while (days.size() < n) { if (d.getDayOfWeek().getValue() <= 5) days.add(0, d); d = d.minusDays(1); }
+        java.util.List<dev.jun.gyeot.core.radar.Bars.Bar> list = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) { double c = price.applyAsDouble(i); list.add(new dev.jun.gyeot.core.radar.Bars.Bar((int) days.get(i).toEpochDay(), c, c * 1.01, c * 0.99, c, 3_000_000)); }
+        return dev.jun.gyeot.core.radar.Bars.of(sym, list, "test", 0, false);
+    }
+
+    /**
+     * 환승 분석 on the phone's side (준: "A주식 B주식 티커를 각각 입력하면 환승하는게 어떤지 평가해주고"): /api/switch answers before the
+     * radar's first 시작, a wrong pair is said and not run, and a run (bars already kept, no AI connected) saves the comparison with
+     * Android's org.json, tells the page twice (numbers, then the AI), and keeps why the AI did not answer.
+     */
+    @Test public void aSwitchIsComparedBeforeTheRadarRuns() throws Exception {
+        Activity a = Robolectric.buildActivity(MetaRadarActivity.class).setup().get();
+        shadowOf(Looper.getMainLooper()).idle();
+        WebView web = webIn(a.getWindow().getDecorView());
+        WebViewClient client = shadowOf(web).getWebViewClient();
+        JSONObject page = new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/switch"))));
+        assertTrue("answers before 시작 " + page, page.has("items") && page.getJSONArray("items").length() == 0 && !page.optBoolean("has_radar") && !page.optBoolean("empty"));
+        Object bridge = shadowOf(web).getJavascriptInterface("RadarApp");
+        java.lang.reflect.Method start = bridge.getClass().getMethod("switchStart", String.class, String.class);
+        assertTrue(start.isAnnotationPresent(android.webkit.JavascriptInterface.class));
+        assertEquals("A와 B가 같은 종목이에요", start.invoke(bridge, "ionq", "IONQ "));
+        assertTrue(String.valueOf(start.invoke(bridge, "삼성전자", "LAES")).contains("영문"));
+        assertEquals("BRK.B", RadarSwitch.ticker(" brk/b"));
+
+        RadarEngine engine = RadarEngine.get(a);
+        for (String sym : new String[]{"SPY", "QQQ", "IWM"}) engine.store.putBars(bars(sym, 300, i -> 400 + i * 0.2));
+        engine.store.putBars(bars("AAA", 300, i -> 50 + Math.sin(i / 5.0)));
+        engine.store.putBars(bars("BBB", 300, i -> 20 * Math.pow(1.003, i)));
+        java.util.List<String[]> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        AppStore app = ((GyeotApp) a.getApplication()).store();
+        assertEquals("", RadarSwitch.start(app, engine.store, () -> null, "aaa", "bbb", (id, said) -> told.add(new String[]{id, said})));
+        assertTrue("one at a time", RadarSwitch.start(app, engine.store, () -> null, "AAA", "CCC", (id, said) -> {}).contains("진행 중"));
+        for (int i = 0; i < 200 && RadarSwitch.running() != null; i++) Thread.sleep(50);
+        assertNull("finished", RadarSwitch.running());
+        assertEquals("the page told twice: the numbers, then the AI " + told.size(), 2, told.size());
+        String id = told.get(0)[0];
+        assertTrue(id.startsWith("AAA-BBB-") && told.get(0)[1].isEmpty() && told.get(1)[0].equals(id));
+        assertTrue("the AI's failure said " + told.get(1)[1], told.get(1)[1].startsWith("AI 의견은 받지 못했어요"));
+        JSONObject saved = new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/switch?id=" + id)))).getJSONObject("result");
+        assertTrue("B gaining on A leans to the switch " + saved.optDouble("score"), saved.optDouble("score") > 8 && saved.optString("error").isEmpty());
+        assertTrue("every part, the chart, the table", saved.getJSONArray("parts").length() >= 7 && saved.getJSONObject("chart").getJSONArray("d").length() > 100
+                && saved.getJSONArray("table").length() >= 15);
+        assertTrue("the AI's failure kept with it " + saved.optJSONObject("ai"), saved.getJSONObject("ai").has("error") && !saved.getJSONObject("ai").optBoolean("ok"));
+        assertTrue("without the radar: said, no candidates", saved.getJSONArray("notes").toString().contains("새로 고치면") && saved.getJSONArray("alternatives").length() == 0);
+        assertEquals("listed", id, new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/switch")))).getJSONArray("items").getJSONObject(0).getString("id"));
+    }
+
     @Test public void nothingRunsBeforeTheUserStartsIt() throws Exception {
         android.content.Context c = RuntimeEnvironment.getApplication();
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
