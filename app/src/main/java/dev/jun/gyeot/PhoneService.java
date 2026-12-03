@@ -275,6 +275,69 @@ public final class PhoneService extends AccessibilityService {
         };
         main.postDelayed(tick[0], 400);
     }
+    /** Tests put their own here: what pressing a results page's play button came to for a player ("" pressed; null: the phone's). */
+    static java.util.function.Function<String, String> resultPlays;
+    /**
+     * Presses the play button of the results page a music app left in front (core/ResultPlay; 준 2026-12-03: YouTube Music showed
+     * 입춘 as its top result for a misheard search and played nothing). Looked for in that app's windows for withinMs, the views
+     * marked unimportant too; clicked where a click reaches, else tapped where it is. done hears "" once pressed, else why with
+     * the words seen (for the phone log), once. Main thread.
+     */
+    static void pressResultPlay(String pkg, long withinMs, java.util.function.Consumer<String> done) {
+        if (resultPlays != null) { done.accept(resultPlays.apply(pkg)); return; }
+        PhoneService first = instance;
+        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’이 꺼져 있어 누르지 못했어요"); return; }
+        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 화면을 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        long until = SystemClock.uptimeMillis() + withinMs;
+        first.includeHidden(true);
+        boolean[] over = {false};
+        java.util.function.Consumer<String> finish = why -> {
+            if (over[0]) return; over[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            done.accept(why);
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            boolean appSeen = false; java.util.List<String> words = new java.util.ArrayList<>();
+            AccessibilityNodeInfo hit = null;
+            try {
+                for (AccessibilityNodeInfo root : s.roots()) {
+                    if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) continue;
+                    appSeen = true;
+                    Rect window = new Rect(); root.getBoundsInScreen(window);
+                    java.util.List<AccessibilityNodeInfo> nodes = new java.util.ArrayList<>();
+                    java.util.List<dev.jun.gyeot.core.ResultPlay.Seen> seen = new java.util.ArrayList<>();
+                    java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+                    int looked = 0;
+                    while (!queue.isEmpty() && looked++ < 3000) {
+                        AccessibilityNodeInfo n = queue.poll();
+                        CharSequence text = n.getText(), description = n.getContentDescription();
+                        if (text != null && text.length() > 0 && text.length() <= 24 && words.size() < 14 && !words.contains(text.toString().strip())) words.add(text.toString().strip());
+                        if (text != null && text.length() > 0 && n.isVisibleToUser()) {
+                            Rect at = new Rect(); n.getBoundsInScreen(at);
+                            AccessibilityNodeInfo target = n; while (target != null && !target.isClickable()) target = target.getParent();
+                            if (!at.isEmpty()) {
+                                nodes.add(n);
+                                seen.add(new dev.jun.gyeot.core.ResultPlay.Seen(text.toString(), description == null ? "" : description.toString(), at.top - window.top, target != null && target.isEnabled()));
+                            }
+                        }
+                        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+                    }
+                    int pick = dev.jun.gyeot.core.ResultPlay.pick(seen, window.height());
+                    if (pick >= 0) { hit = nodes.get(pick); break; }
+                }
+            } catch (RuntimeException gone) { /* the window changed under it: looked at again */ }
+            if (hit != null) { finish.accept(s.press(hit) ? "" : "‘재생’을 눌렀지만 받지 않았어요"); return; }
+            if (SystemClock.uptimeMillis() > until) {
+                finish.accept(!appSeen ? "그 앱 화면이 앞에 없어요" : "‘재생’ 버튼을 못 찾았어요" + (words.isEmpty() ? "" : " · 보인 글자: " + String.join(" / ", words)));
+                return;
+            }
+            main.postDelayed(tick[0], 300);
+        };
+        main.post(tick[0]);
+    }
     /** Tests put their own here: the outcome of videoFullScreen for on (null: the phone's). */
     static java.util.function.Function<Boolean, String> videoScreens;
     /**

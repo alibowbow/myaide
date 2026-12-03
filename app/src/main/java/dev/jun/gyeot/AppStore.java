@@ -367,7 +367,11 @@ final class AppStore {
         try { nim.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { antigravity.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
     }
-    String liveThinkingLevel() { return GeminiProtocol.thinkingLevel(settings.getString("liveThinkingLevel", "MEDIUM")); }
+    /** The saved Live thinking level: LOW · MEDIUM · HIGH, or MINIMAL (Gemini 4 Live's fast mode; Extended Thinking reads it as LOW). */
+    String liveThinkingLevel() {
+        String saved = settings.getString("liveThinkingLevel", "MEDIUM");
+        return GeminiProtocol.MINIMAL.equalsIgnoreCase(saved) ? GeminiProtocol.MINIMAL : GeminiProtocol.thinkingLevel(saved);
+    }
     /** 내비게이션 → 자주 가는 곳 (core/SavedPlaces): the words for places and where they are. */
     java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> savedPlaces() { return dev.jun.gyeot.core.SavedPlaces.load(settings.getString("savedPlaces", "[]")); }
     void savedPlaces(java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> places) { settings.edit().putString("savedPlaces", dev.jun.gyeot.core.SavedPlaces.save(places)).apply(); changed(); }

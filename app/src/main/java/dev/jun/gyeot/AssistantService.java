@@ -876,7 +876,9 @@ public final class AssistantService extends Service {
                     // A retry refused for the very same reason shows that the setting it went without was not what was refused.
                     if (!ready[0]) refusedSettings.failed(reason);
                     // A model that does not take background function calls: connect again with blocking think_deeply and work_* tools.
-                    if (!translating && !GeminiProtocol.extended(voiceOptions.model) && !ready[0] && ASSISTANT.equals(store.voiceMode) && !voiceOptions.browserOnly && voiceOptions.thinkAsync && Think.asyncRefused(reason)) { reconnectBlockingThink(epoch, reason); return; }
+                    // 4 Live thinking with a level declares every call in the background: refused, it goes on in its fast mode (no level).
+                    if (!translating && !ready[0] && !GeminiProtocol.extended(voiceOptions.model) && GeminiProtocol.deep(voiceOptions) && Think.asyncRefused(reason)) { reconnectWithoutDepth(epoch, reason); return; }
+                    if (!translating && !GeminiProtocol.deep(voiceOptions) && !ready[0] && ASSISTANT.equals(store.voiceMode) && !voiceOptions.browserOnly && voiceOptions.thinkAsync && Think.asyncRefused(reason)) { reconnectBlockingThink(epoch, reason); return; }
                     // The chosen voice is not one this model offers: connect again with the model's own voice (the setting is kept).
                     if (!translating && !ready[0] && !voiceOptions.voice.isBlank() && GeminiProtocol.voiceRefused(reason)) { reconnectWithDefaultVoice(epoch, reason); return; }
                     // Gemini 4 Live refused the thinking level at setup: connect again without it (its own default depth).
@@ -1009,7 +1011,7 @@ public final class AssistantService extends Service {
     }
     private void reconnectWithoutDepth(long epoch, String reason) {
         voiceOptions.depthRefused = true;
-        store.phoneLog("  · " + AppStore.modelLabel(voiceOptions.model) + "가 생각 깊이 설정을 거절 · 생각 깊이 없이 다시 연결");
+        store.phoneLog("  · " + AppStore.modelLabel(voiceOptions.model) + "가 생각 깊이·백그라운드 도구를 거절 · 빠른 모드(생각 깊이 없이)로 다시 연결 · " + RealtimeVoice.masked(reason));
         closeVoiceConnection();
         voiceHandle = ""; store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status("음성 연결을 생각 깊이 없이 다시 연결하는 중…");
         main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
@@ -4795,6 +4797,8 @@ public final class AssistantService extends Service {
         return "[" + Brand.NAME + "] (자동 안내) 방금 취소된 " + name + " 요청은 앱이 이미 처리했어요. 같은 요청으로 " + name
             + "를 다시 부르지 말고, 이 결과를 사용자에게 짧게 전하고 이어 가세요: " + obj("ok", result.optBoolean("ok"), "say", result.optString("say", result.optString("error")));
     }
+    /** Where a "재생" waits on a results page's button (MediaPlay.pressLeft blocks): one at a time, off the main thread. */
+    private final java.util.concurrent.ExecutorService pressing = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-press-play"); t.setDaemon(true); return t; });
     /** The media command itself, for a call and for GPT-Live's own hand-off alike (direct): answer gets it once, on the main thread. */
     private void media(JSONObject args, java.util.function.Consumer<JSONObject> answer) {
         String command;
@@ -4804,10 +4808,18 @@ public final class AssistantService extends Service {
         long epoch = voiceEpoch;
         mediaOut++; mediaNote = null;
         String app = args.isNull("app") ? "" : args.optString("app").strip();
-        MediaNow.command(this, command, app, MediaNow.handler(), MediaNow.WAIT_MS, result -> main.post(() -> {
-            mediaAnswered(epoch, result);
-            answer.accept(result);
-        }));
+        java.util.function.Consumer<JSONObject> answered = result -> main.post(() -> { mediaAnswered(epoch, result); answer.accept(result); });
+        if ("play".equals(command) && app.isEmpty()) {
+            // Right after a play left a music app's results page in front: that page's 재생, not the old song (MediaPlay.pressLeft).
+            android.content.Context c = this; String asked = command;
+            pressing.execute(() -> {
+                JSONObject left = MediaPlay.pressLeft(c, asked);
+                if (left != null) answered.accept(left);
+                else MediaNow.command(c, asked, app, MediaNow.handler(), MediaNow.WAIT_MS, answered);
+            });
+            return;
+        }
+        MediaNow.command(this, command, app, MediaNow.handler(), MediaNow.WAIT_MS, answered);
     }
     /**
      * play_media, and a phone_task that is plainly a play request (name: the call's own): the item opened, its playing

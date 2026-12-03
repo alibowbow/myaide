@@ -1045,7 +1045,10 @@ public final class MainActivity extends Activity {
         choices.addView(ui.label("대화 중 모델을 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
         if (GeminiProtocol.thinks(store.liveModel())) {
             choices.addView(ui.sectionHeader("Live 생각 깊이"));
-            choices.addView(ui.reasoningChoices(Reasoning.Profile.of(java.util.List.of("low", "medium", "high"), "medium"), store.liveThinkingLevel().toLowerCase(Locale.ROOT), value -> {
+            java.util.List<String> levels = new java.util.ArrayList<>();
+            for (String level : GeminiProtocol.thinkingLevels(store.liveModel())) levels.add(level.toLowerCase(Locale.ROOT));
+            String shown = GeminiProtocol.thinkingLevel(store.liveThinkingLevel(), store.liveModel()).toLowerCase(Locale.ROOT);
+            choices.addView(ui.reasoningChoices(Reasoning.Profile.of(levels, "medium"), shown, value -> {
                 store.settings.edit().putString("liveThinkingLevel", (value.isEmpty() ? "medium" : value).toUpperCase(Locale.ROOT)).apply(); store.changed();
             }));
         }
@@ -4925,9 +4928,17 @@ public final class MainActivity extends Activity {
             store.settings.edit().putString("liveModel", GeminiProtocol.LIVE_MODELS[position][0]).apply(); store.changed(); showTab(2);
         }), false);
         if (GeminiProtocol.thinks(store.liveModel())) {
-            int depth = java.util.Arrays.asList(GeminiProtocol.THINKING_LEVELS).indexOf(store.liveThinkingLevel());
-            ui.addRow(model, ui.choiceRow("생각 깊이", "생각 깊이", "기본은 보통이에요", new String[]{"낮음 · 빠르게 답해요", "보통 · 기본", "높음 · 어려운 요청을 더 오래 생각해요"}, depth, index -> {
-                store.settings.edit().putString("liveThinkingLevel", GeminiProtocol.THINKING_LEVELS[index]).apply(); store.changed();
+            String[] levels = GeminiProtocol.thinkingLevels(store.liveModel());
+            int depth = java.util.Arrays.asList(levels).indexOf(GeminiProtocol.thinkingLevel(store.liveThinkingLevel(), store.liveModel()));
+            String[] labels = new String[levels.length];
+            for (int i = 0; i < levels.length; i++) labels[i] = switch (levels[i]) {
+                case GeminiProtocol.MINIMAL -> "최소 · 가장 빨리 답해요";
+                case "LOW" -> "낮음 · 빠르게 답해요";
+                case "HIGH" -> "높음 · 어려운 요청을 더 오래 생각해요";
+                default -> "보통 · 기본";
+            };
+            ui.addRow(model, ui.choiceRow("생각 깊이", "생각 깊이", "기본은 보통이에요", labels, Math.max(0, depth), index -> {
+                store.settings.edit().putString("liveThinkingLevel", levels[index]).apply(); store.changed();
             }), false);
         }
         add(model, 0);

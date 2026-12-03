@@ -11,10 +11,10 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.718: voice control's 12-03 evening log (a misheard word before a saved place, video full screen, closing a named app) and Gemini 4 Live · 4 Live Translate;
-        //  again: its first build stopped at BuddyBrainTests and BuddyCheckTests, which count the tools and want a check sentence for each).
-        versionCode 743
-        versionName '0.4.718'
+        // (0.4.719: Gemini 4 Live with a thinking level takes background calls only (its phone tools never ran), MINIMAL as its fast mode,
+        //  YouTube Music's results page gets its 재생 pressed, and "재생해 줘" right after plays that page, not the old song)
+        versionCode 744
+        versionName '0.4.719'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

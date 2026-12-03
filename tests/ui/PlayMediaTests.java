@@ -28,6 +28,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowApplication;
 import org.robolectric.shadows.ShadowPackageManager;
 import static org.junit.Assert.*;
+import static dev.jun.gyeot.core.Jsons.obj;
 import static org.robolectric.Shadows.shadowOf;
 
 /**
@@ -92,6 +93,23 @@ public class PlayMediaTests {
         @Override String beside(Context c, Intent intent, String front) { besides.add(intent); c.startActivity(intent); return "adjacent(홈에서)"; }
         final List<Intent> besides = new ArrayList<>();
         @Override void sleep(long millis) { /* no waiting in tests */ }
+        /** The results page's 재생: press "" (pressed), else why not; once pressed the session shows pressedPlays. */
+        volatile String press = "‘재생’ 버튼을 못 찾았어요"; volatile NowPlaying.Snapshot pressedPlays; final List<String> pressedIn = new ArrayList<>();
+        @Override String pressPlay(String pkg) {
+            pressedIn.add(pkg);
+            if (press.isEmpty() && pressedPlays != null) synchronized (looks) { looks.clear(); looks.add(pressedPlays); looked = 0; }
+            return press;
+        }
+    }
+    static NowPlaying.Snapshot music(String title, String state) { return new NowPlaying.Snapshot(PlayRequest.YOUTUBE_MUSIC, "YouTube Music", title, "", state, -1, -1, true, true, false, ""); }
+    /** YouTube Music installed, taking a play-from-search as the phone's assistant sends it. */
+    private void installMusic() {
+        ShadowPackageManager pm = shadowOf(app.getPackageManager());
+        install(pm, PlayRequest.YOUTUBE_MUSIC, "YouTube Music");
+        ComponentName music = new ComponentName(PlayRequest.YOUTUBE_MUSIC, PlayRequest.YOUTUBE_MUSIC + ".Search");
+        pm.addActivityIfNotPresent(music);
+        IntentFilter fromSearch = new IntentFilter(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH); fromSearch.addCategory(Intent.CATEGORY_DEFAULT);
+        pm.addIntentFilterForActivity(music, fromSearch);
     }
     static NowPlaying.Snapshot youtube(String title, String state) { return new NowPlaying.Snapshot(YT, "YouTube", title, "", state, -1, -1, true, true, false, ""); }
 
@@ -203,5 +221,50 @@ public class PlayMediaTests {
         assertNotNull("YouTube opened", watch);
         assertEquals("https://www.youtube.com/watch?v=hanroro001", String.valueOf(watch.getData()));
         assertTrue(app.store().phoneLogText().contains("→ 퍼레 · 재생 · YouTube · ‘한로로 입춘’"));
+    }
+
+    /**
+     * 준 2026-12-03 (screenshot): "유튜브 뮤직 실행하고 한로로 입춘 틀어달라고 했는데 재생버튼을 안 눌러". YouTube Music took the
+     * play-from-search for the misheard "한노로 잊춘 노래" as a search: its results page in front with 입춘 on top, the old song
+     * paused in its player bar. The top result's 재생 is pressed, and 입춘 playing is what is said; the old song gets no signal.
+     */
+    @Test public void aMusicAppThatOnlySearchedGetsItsTopResultPlayed() throws Exception {
+        installMusic();
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        parts.press = ""; parts.pressedPlays = music("입춘", NowPlaying.PLAYING);
+        JSONObject result = play(PlayRequest.of("유튜브 뮤직으로 한노로 잊춘 노래 틀어 줘"));
+        assertEquals("the results page's 재생, in YouTube Music", List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optBoolean("playing"));
+        assertTrue(result.optString("say"), result.optString("say").contains("입춘") && !result.optString("say").contains("잠에 들"));
+        String log = app.store().phoneLogText();
+        assertTrue(log, log.contains("맨 위 결과의 ‘재생’을 누름") && log.contains("재생 확인"));
+        assertFalse(log, log.contains("재생 신호"));
+    }
+    /**
+     * The button could not be pressed: it says so, never that it played, and the "재생해 줘" that follows (준: "재생해달라고 하니깐
+     * 다른 노래 띄워져있던걸 눌러") presses that page's 재생 instead of resuming the old song; it then says what plays. Another
+     * command, or another app in front, is the plain media key as before.
+     */
+    @Test public void playRightAfterPressesTheResultsPageNotTheOldSong() throws Exception {
+        installMusic();
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        JSONObject first = play(PlayRequest.of("유튜브 뮤직으로 한로로 입춘 틀어 줘"));
+        assertFalse(first.toString(), first.optBoolean("ok"));
+        assertFalse(first.optString("say"), first.optString("say").contains("틀었어요"));
+        assertTrue(app.store().phoneLogText().contains("검색 결과의 ‘재생’을 못 누름"));
+        assertNull("pause is a pause", MediaPlay.pressLeft(app, "pause"));
+        parts.press = ""; parts.pressedPlays = music("입춘", NowPlaying.PLAYING); parts.pressedIn.clear();
+        AtomicReference<JSONObject> got = new AtomicReference<>();
+        Thread t = new Thread(() -> got.set(MediaPlay.pressLeft(app, "play"))); t.start();
+        for (long until = System.currentTimeMillis() + 10_000; t.isAlive() && System.currentTimeMillis() < until; ) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5); }
+        assertNotNull("재생 means the page left in front", got.get());
+        assertEquals(List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(got.get().toString(), got.get().optBoolean("ok") && got.get().optString("say").contains("‘입춘’ 틀었어요"));
+        assertTrue(app.store().phoneLogText().contains("남아 있던 검색 결과의 ‘재생’을 누름"));
+        AtomicReference<JSONObject> again = new AtomicReference<>(obj());
+        Thread t2 = new Thread(() -> again.set(MediaPlay.pressLeft(app, "play"))); t2.start(); t2.join(5000);
+        assertNull("used once: the next 재생 is the plain key", again.get());
     }
 }

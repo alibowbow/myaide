@@ -280,6 +280,9 @@ final class DeviceActionRunner {
      * (MediaNow.command), which says what plays then.
      */
     private static JSONObject media(Context context, DeviceActions.Action action) {
+        // "재생해 줘" right after a play left a music app's results page in front: that page's 재생, not the old song (MediaPlay.pressLeft).
+        JSONObject left = MediaPlay.pressLeft(context, DeviceActions.mediaCommand(action));
+        if (left != null) return left;
         MediaNow.Sent sent = MediaNow.send(context, DeviceActions.mediaCommand(action), "");
         if (sent == null) return DeviceActions.failed(action, "미디어 신호를 보낼 수 없어요.");
         JSONObject result = DeviceActions.result(action, null, sent.route());

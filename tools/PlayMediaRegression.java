@@ -29,6 +29,7 @@ final class PlayMediaRegression {
         direct();
         answers();
         told();
+        resultsPage();
         System.out.println("Play media regression checks passed: " + checked);
     }
 
@@ -190,5 +191,30 @@ final class PlayMediaRegression {
         String decisions = PhoneTools.instructions(PhoneTools.GEMINI, true);
         check(decisions.contains("not playing a song or a video: that is " + PlayRequest.FUNCTION), "phone_task's sentence names the exception");
         check(PhoneTools.instructions(PhoneTools.CHATGPT).contains(PlayRequest.FUNCTION), "GPT phone control too");
+    }
+    /**
+     * 준 2026-12-03 (screenshot): YouTube Music's results page for the misheard "한노로 잊춘 노래" with 입춘 on top and its own 재생,
+     * the old song paused in the player bar. The phone presses the top result's words 재생, never the bar's icon (described
+     * 재생, no words) nor a label that only holds the word; and "재생해 줘" soon after means that page (core/ResultPlay).
+     */
+    static void resultsPage() {
+        int h = 1980;
+        List<ResultPlay.Seen> page = List.of(
+            new ResultPlay.Seen("입춘", "", 690, true),
+            new ResultPlay.Seen("재생", "", 800, true),
+            new ResultPlay.Seen("저장", "", 800, true),
+            new ResultPlay.Seen("셔플 재생", "", 400, true),
+            new ResultPlay.Seen("오늘은 잠에 들 거예요", "", 1800, true),
+            new ResultPlay.Seen("재생", "재생", 1810, true));
+        same(1, ResultPlay.pick(page, h), "the top result's 재생, not the player bar's");
+        same(-1, ResultPlay.pick(List.of(new ResultPlay.Seen("재생", "", 1810, true)), h), "a 재생 only in the bottom bar: none");
+        same(-1, ResultPlay.pick(List.of(new ResultPlay.Seen("재생 목록", "", 300, true), new ResultPlay.Seen("재생", "", 300, false)), h), "neither a label holding the word nor one no click reaches");
+        same(1, ResultPlay.pick(List.of(new ResultPlay.Seen("Play", "", 900, true), new ResultPlay.Seen("Play", "", 500, true)), h), "English, the topmost");
+        same(0, ResultPlay.pick(List.of(new ResultPlay.Seen(" 재생 ", "", 820, true)), h), "spaces apart");
+        String music = PlayRequest.YOUTUBE_MUSIC;
+        check(ResultPlay.meansLeft(music, 1_000, music, 1_000 + 30_000), "재생 30 s after, the player in front: the page");
+        check(!ResultPlay.meansLeft(music, 1_000, "com.nhn.android.nmap", 31_000), "the map in front: the plain key");
+        check(!ResultPlay.meansLeft(music, 1_000, music, 1_000 + ResultPlay.LEFT_MS + 1), "after two minutes: the plain key");
+        check(!ResultPlay.meansLeft("", 1_000, music, 2_000), "nothing left: the plain key");
     }
 }

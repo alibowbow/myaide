@@ -7,7 +7,8 @@ import org.json.JSONObject;
 /**
  * 준: "구글 Ai studio 무료키에 제미나이 4 라이브와 트랜슬레이트가 출시됐어 적용해줘" (2026-12-03). Gemini 4 Live (gemini-4-live) takes
  * the place of 3.8 Live and 3.8 Live Extended Thinking and keeps the thinking level; Gemini 4 Live Translate (gemini-4-live-translate)
- * is the interpreter's model, with 3.5 Live Translate behind it when this key cannot open it.
+ * is the interpreter's model, with 3.5 Live Translate behind it when this key cannot open it. Later that day: with a level
+ * (LOW · MEDIUM · HIGH) 4 Live takes background calls only, so every function goes NON_BLOCKING then; MINIMAL is its fast mode.
  */
 public final class GeminiLiveRegression {
     private static int checks;
@@ -23,6 +24,15 @@ public final class GeminiLiveRegression {
             for (int j = 0; declared != null && j < declared.length(); j++) if ("NON_BLOCKING".equals(declared.getJSONObject(j).optString("behavior"))) return true;
         }
         return false;
+    }
+    /** Every declared function (there are some) is NON_BLOCKING. */
+    private static boolean allNonBlocking(JSONObject setup) {
+        JSONArray tools = setup.optJSONArray("tools"); int seen = 0;
+        for (int i = 0; tools != null && i < tools.length(); i++) {
+            JSONArray declared = tools.getJSONObject(i).optJSONArray("functionDeclarations");
+            for (int j = 0; declared != null && j < declared.length(); j++) { seen++; if (!"NON_BLOCKING".equals(declared.getJSONObject(j).optString("behavior"))) return false; }
+        }
+        return seen > 5;
     }
     private static JSONObject models(String... ids) {
         JSONArray list = new JSONArray();
@@ -51,18 +61,36 @@ public final class GeminiLiveRegression {
         check(four.getString("model").equals("models/gemini-4-live"), "model " + four.getString("model"));
         JSONObject thinking = four.getJSONObject("generationConfig").optJSONObject("thinkingConfig");
         check(thinking != null && "HIGH".equals(thinking.optString("thinkingLevel")) && !thinking.has("thinkingBudget"), "4 Live sends the chosen depth: " + thinking);
-        check(!nonBlocking(four), "4 Live declares its tools as 3.8 Live did (no NON_BLOCKING)");
+        // 준 2026-12-03: on 4 Live with a level the phone tools were declared waiting (as 3.8 Live) and it never called one
+        // ("유튜브 뮤직 켜 드릴게요", nothing opened). Thinking with a level, 4 Live takes background calls only (Google's page).
+        check(allNonBlocking(four), "4 Live with a level declares every function NON_BLOCKING");
+        check(GeminiProtocol.deep(options("gemini-4-live", "LOW")) && GeminiProtocol.deep(options("gemini-4-live", "HIGH")), "LOW and HIGH are deep");
+        JSONObject fast = setup(GeminiProtocol.ASSISTANT, options("gemini-4-live", "MINIMAL"));
+        check(!fast.getJSONObject("generationConfig").has("thinkingConfig") && !nonBlocking(fast) && !GeminiProtocol.deep(options("gemini-4-live", "MINIMAL")),
+            "MINIMAL is 4 Live's fast mode: no thinking level, waiting calls as 3.8 Live");
+        check(java.util.Arrays.equals(GeminiProtocol.thinkingLevels("gemini-4-live"), new String[]{"MINIMAL", "LOW", "MEDIUM", "HIGH"}), "4 Live offers MINIMAL first");
+        check(java.util.Arrays.equals(GeminiProtocol.thinkingLevels("gemini-3.8-live-extended-thinking"), new String[]{"LOW", "MEDIUM", "HIGH"}) && GeminiProtocol.thinkingLevels("gemini-3.8-live").length == 0,
+            "Extended Thinking has no MINIMAL; 3.8 Live no level");
+        GeminiProtocol.Options minimalOnExtended = options("gemini-3.8-live-extended-thinking", "MINIMAL");
+        check("LOW".equals(setup(GeminiProtocol.ASSISTANT, minimalOnExtended).getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")),
+            "MINIMAL saved, Extended Thinking chosen: LOW");
+        check(!GeminiProtocol.deep(options("gemini-3.8-live", "HIGH")) && GeminiProtocol.deep(options("gemini-3.8-live-extended-thinking", "LOW")), "3.8 Live waits, Extended Thinking is deep");
+        JSONObject narrator = setup(GeminiProtocol.NARRATOR, options("gemini-4-live", "HIGH"));
+        check(!narrator.getJSONObject("generationConfig").has("thinkingConfig"), "a script read aloud on 4 Live: fast mode");
         check(setup(GeminiProtocol.ASSISTANT, options("gemini-4-live", "nonsense")).getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel").equals("MEDIUM"), "an unknown depth is MEDIUM");
         GeminiProtocol.Options refused = options("gemini-4-live", "LOW"); refused.depthRefused = true;
         check(!setup(GeminiProtocol.ASSISTANT, refused).getJSONObject("generationConfig").has("thinkingConfig"), "a refused depth goes without thinkingConfig");
         check(!GeminiProtocol.depth(refused) && GeminiProtocol.depth(options("gemini-4-live", "LOW")), "depth() follows the refusal");
+        check(!nonBlocking(setup(GeminiProtocol.ASSISTANT, refused)) && !GeminiProtocol.deep(refused), "a refused level is fast mode: waiting calls");
         GeminiProtocol.Options extendedRefused = options("gemini-3.8-live-extended-thinking", "LOW"); extendedRefused.depthRefused = true;
         check(GeminiProtocol.depth(extendedRefused), "Extended Thinking always sends its depth (its own refusal path)");
         check(!setup(GeminiProtocol.ASSISTANT, options("gemini-3.8-live", "HIGH")).getJSONObject("generationConfig").has("thinkingConfig"), "3.8 Live: no thinkingConfig (as before)");
         JSONObject extended = setup(GeminiProtocol.ASSISTANT, options("gemini-3.8-live-extended-thinking", "LOW"));
         check("LOW".equals(extended.getJSONObject("generationConfig").getJSONObject("thinkingConfig").optString("thinkingLevel")) && nonBlocking(extended), "Extended Thinking as before");
         JSONObject browser = setup(GeminiProtocol.ASSISTANT, browserOnly(options("gemini-4-live", "HIGH")));
-        check(browser.getJSONObject("generationConfig").has("thinkingConfig") && !nonBlocking(browser), "the browser's Live control on 4 Live: depth, blocking");
+        check(browser.getJSONObject("generationConfig").has("thinkingConfig") && nonBlocking(browser), "the browser's Live control on 4 Live with a level: depth, background");
+        JSONObject browserFast = setup(GeminiProtocol.ASSISTANT, browserOnly(options("gemini-4-live", "MINIMAL")));
+        check(!browserFast.getJSONObject("generationConfig").has("thinkingConfig") && !nonBlocking(browserFast), "the browser's Live control on fast 4 Live: waiting");
 
         // Newer Live models the key's list shows: above 4 Live only (4 Live is built in, its Translate is not a conversation model).
         List<String[]> found = ModelWatch.geminiLive(models("gemini-4-live", "gemini-4-live-translate", "gemini-3.8-live", "gemini-4.1-live", "gemini-5-live"), GeminiProtocol.LIVE_4);
@@ -92,6 +120,10 @@ public final class GeminiLiveRegression {
         check(setup(GeminiProtocol.INTERPRETER, interpreter).getString("model").equals("models/gemini-3.5-live-translate-preview"), "the next connection opens 3.5");
         check(!GeminiProtocol.translateRefused(notFound) && !GeminiProtocol.translateRefused("RESOURCE_EXHAUSTED limit: 0"), "only once: 3.5's own refusal is said as it is");
 
+        // The same calls: promises with no call ("켜 드릴게요", "알려 드릴게요") and an English greeting answered in English.
+        String told = GeminiProtocol.instructions(GeminiProtocol.ASSISTANT, options("gemini-4-live", "MEDIUM"));
+        check(told.contains(GeminiProtocol.DO_NOT_PROMISE) && told.contains("Speak Korean, also when the user greets you in English"), "every assistant call: no promise without the call, Korean");
+        check(told.contains("give the content itself now at the length it needs"), "taught at the length it needs");
         System.out.println("Gemini Live regression checks passed: " + checks);
     }
     private static GeminiProtocol.Options browserOnly(GeminiProtocol.Options options) { options.browserOnly = true; return options; }
