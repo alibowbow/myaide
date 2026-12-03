@@ -801,6 +801,11 @@ if __name__ == '__main__':
     update_tags.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', update_tags, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateTagsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_tags, jars[-1]))), 'dev.jun.gyeot.core.UpdateTagsRegression'])
+    # Gemini 4 Live · 4 Live Translate (core/GeminiProtocol): the default, its thinking level, 3.8 kept, Translate's 3.5 fallback.
+    gemini_live = BUILD / 'gemini-live-checks'
+    gemini_live.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', gemini_live, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/GeminiLiveRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (gemini_live, jars[-1], ROOT / 'app/src/main/resources'))), 'dev.jun.gyeot.core.GeminiLiveRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

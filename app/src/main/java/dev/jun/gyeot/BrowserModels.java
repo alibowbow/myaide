@@ -77,7 +77,7 @@ final class BrowserModels {
     Reasoning.Profile profile(String name, String model) {
         String engine = engine(name);
         if (LIVE.equals(name) || WorkBook.GEMINI.equals(engine) && live(model))
-            return Reasoning.Profile.of(GeminiProtocol.extended(model) ? List.of("low", "medium", "high") : List.of(), "medium");
+            return Reasoning.Profile.of(GeminiProtocol.thinks(model) ? List.of("low", "medium", "high") : List.of(), "medium");
         return new TeamRoster(store).profile(engine, model);
     }
     /** What the browser cannot do with this AI, said in the menu ("" when it can do all): one whose requests take no picture works from the page's words. */

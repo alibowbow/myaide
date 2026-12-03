@@ -183,6 +183,14 @@ final class AppStore {
             if (!settings.contains("liveModel")) edit.putString("liveModel", GeminiProtocol.DEFAULT_LIVE);
             edit.apply();
         }
+        // Gemini 4 Live takes the place of 3.8 Live and 3.8 Extended Thinking (the step above saved Extended Thinking as the
+        // choice): move to it once; the 3.8 two stay in the list for anyone who picks them again.
+        if (!settings.getBoolean("live4Default", false)) {
+            String saved = settings.getString("liveModel", "");
+            SharedPreferences.Editor edit = settings.edit().putBoolean("live4Default", true);
+            if (saved.isEmpty() || GeminiProtocol.EXTENDED.equals(saved) || GeminiProtocol.LIVE.equals(saved)) edit.putString("liveModel", GeminiProtocol.LIVE_4);
+            edit.apply();
+        }
         openai = new OpenAiAccount(context, secrets, settings, this::changed);
         codexImages = new CodexImageAccount(context, secrets, this::changed);
         grok = new GrokAccount(context, secrets, this::changed);
@@ -399,7 +407,8 @@ final class AppStore {
     /** "GPT 음성" (its newest voices on GPT-Live, the others realtime), "Grok 실시간 음성": the voice assistant on that engine. */
     static String realtimeLabel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? "GPT 음성" : kind.label + " 실시간 음성"; }
     static String modelLabel(String model) {
-        if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 3.5 Live Translate";
+        if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 4 Live Translate";
+        if (GeminiProtocol.TRANSLATE_35.equals(model)) return "Gemini 3.5 Live Translate";
         if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini 3.5 Transcribe Live";
         if (dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL.equals(model)) return "GPT 최신 음성 (GPT-Live)";
         for (String[] offered : GeminiProtocol.LIVE_MODELS) if (offered[0].equals(model)) return offered[1].replaceAll("\\s*\\(.*\\)$", "");

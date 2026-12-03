@@ -591,7 +591,7 @@ public final class VoiceControlService extends Service {
         boolean playing = playingNow(), navigating = navigating();
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> places;
         try { places = store.savedPlaces(); } catch (RuntimeException unreadable) { places = List.of(); }
-        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact));
+        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), ignoredLately());
         switch (local.kind()) {
             case "menu" -> { t.how = FAST; remember(words, "모델 메뉴를 엶"); t.done = clock.getAsLong(); timed(t); main.post(this::openModelMenu); rest(); return; }
             case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요")); return; }
@@ -803,7 +803,10 @@ public final class VoiceControlService extends Service {
     private void act(JSONObject act, String words, String said, long mine, VoiceSteps.Timing t) {
         // Words that say to close an app are never an opening (VoiceWords.meant): then the model's own line goes too.
         JSONObject meant = VoiceWords.meant(act, words);
-        if (meant != act) { store.phoneLog("  · 음성조작 · 끄라는 말이라 열지 않고 끔"); act = meant; said = ""; }
+        if (meant != act) {
+            store.phoneLog("video_fullscreen".equals(meant.optString("tool")) ? "  · 음성조작 · 전체 화면이라는 말이라 화면을 돌리지 않고 영상을 전체 화면으로" : "  · 음성조작 · 끄라는 말이라 열지 않고 끔");
+            act = meant; said = "";
+        }
         stage(VoiceSteps.Stage.DOING, "");
         BuddyVoice.Outcome o = BuddyActs.run(this, act, words, true, false, (name, fix) -> show(name + " 열었는데 화면에 안 떴어요", ""));
         t.done = clock.getAsLong(); timed(t);
@@ -819,6 +822,23 @@ public final class VoiceControlService extends Service {
         }
         remember(words, (o != null && o.missed() ? "못 함: " : "한 일: ") + BuddyActs.about(act));
         show(line.isBlank() ? "했어요" : line, FAST.equals(t.how) || "응".equals(t.how) ? "" : modelShort());
+    }
+    /**
+     * What was heard in the last minute that nothing was done for, the newest first: "안내해 줘" right after an ignored "(천천히) 집
+     * 가자" goes there (VoiceWords.placeBefore).
+     */
+    private List<String> ignoredLately() {
+        long now = SystemClock.uptimeMillis(); List<String> out = new ArrayList<>();
+        synchronized (log) {
+            for (int i = log.size() - 1; i >= 0; i--) {
+                Object[] h = log.get(i);
+                if (now - (Long) h[0] > 60_000) break;
+                String outcome = (String) h[2];
+                if (outcome.startsWith("한 일") || outcome.startsWith("못 함") || outcome.startsWith("물어봄") || outcome.startsWith("취소")) break;
+                if (outcome.startsWith("무시함") && !outcome.contains("질문") && !outcome.contains("길안내 음성")) out.add((String) h[1]);
+            }
+        }
+        return out;
     }
     /** An utterance and what came of it, for the next turns (the last six). */
     private void remember(String words, String outcome) {

@@ -45,6 +45,19 @@ public final class VoiceWords {
         return MORE.matcher(name).find() ? "" : name;
     }
 
+    private static final Pattern SHUT = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:앱|어플)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:꺼|닫아|종료해|종료|끄자|닫자)\\s*(?:줘|줘요|줄래|주세요|라)?[.!?。]*$");
+    /**
+     * The name said in a whole-utterance "<앱> 꺼 줘 / 닫아 줘 / 종료해 줘"; "" otherwise. Whether it is an app is the phone's to say,
+     * as for opens (2026-12-03 기록: "네이버 지도 꺼 줘" waited for 디시전, close_app 61%, and the bubble said only "끌게요").
+     */
+    public static String shuts(String words) {
+        if (words == null) return "";
+        Matcher m = SHUT.matcher(words.strip());
+        if (!m.matches()) return "";
+        String name = m.group(1).strip();
+        return MORE.matcher(name).find() ? "" : name;
+    }
+
     // ── the phone's keys and the screen's direction ──────────────────────────────
 
     private static final String PHONE = "(?:내|우리)?(?:휴대폰|핸드폰|스마트폰|폰)?(?:의)?";
@@ -60,6 +73,15 @@ public final class VoiceWords {
     private static final Pattern NOTICES = Pattern.compile(LEAD + PHONE + "(?:알림창|알림패널|알림센터|상태바|상단바)(?:을|를|좀)*(?:내려|열어|보여|띄워|펼쳐)" + P + "$");
     private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:화면)?(?:을|를|좀)*(가로|세로)(?:(?:모드|방향|화면)(?:으로|로)?|으로|로)(?:좀)?(?:바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
     private static final Pattern AUTO = Pattern.compile(LEAD + PHONE + "(?:화면)?자동회전(?:을|를|으로|로|좀)*(?:켜|해놔|해|바꿔)" + P + "$");
+    /** What full screen is called: the whole screen, its whole size, filling it ("전체 화면", "전체 크기", "꽉 차게", "풀스크린"). */
+    static final String FULL_WORDS = "(?:전체화면|전체크기|화면전체|풀스크린|풀화면|꽉차게|꽉찬화면|화면가득|가득차게|최대화면|최대크기)";
+    // The video in front in full screen (2026-12-03 18:06 기록: "유튜브 화면 전체 크기로 해 줘", "…키워 줘" held the screen in
+    // landscape twice: there was no such act). With its verb, as the keys; "전체 화면 꺼 줘" · "원래 화면으로" brings it back.
+    private static final String VIDEO = "(?:유튜브|영상|동영상|비디오|넷플릭스|티빙|마이튜브)?(?:화면)?(?:을|를|좀)*";
+    private static final Pattern FULL = Pattern.compile(LEAD + VIDEO + FULL_WORDS + "(?:으로|로)?(?:좀)?(?:해|해놔|키워|바꿔|만들어|보여|봐|켜|전환해|변경해|띄워|늘려)" + P + "$"
+        + "|" + LEAD + "(?:유튜브|영상|동영상|비디오)(?:화면)?(?:을|를|좀)*(?:크게)(?:해|키워|보여|봐|만들어)" + P + "$");
+    private static final Pattern UNFULL = Pattern.compile(LEAD + VIDEO + "(?:" + FULL_WORDS + "(?:을|를|좀|에서)*(?:꺼|끄자|나가|나와|해제해|해제|풀어|끝내|종료해|종료|취소해|취소)"
+        + "|(?:원래|작은)화면(?:으로|로)(?:돌려|해|바꿔|돌아가|와))" + P + "$");
     /** The longest such command (flat letters, its ending too). */
     static final int KEY_MOST = 20;
     /**
@@ -78,6 +100,8 @@ public final class VoiceWords {
         Matcher m = TURN.matcher(t);
         if (m.matches()) return new String[]{"rotation", "mode", "가로".equals(m.group(1)) ? "landscape" : "portrait", ""};
         if (AUTO.matcher(t).matches()) return new String[]{"rotation", "mode", "auto", ""};
+        if (FULL.matcher(t).matches()) return new String[]{"video_fullscreen", "on", "true", ""};
+        if (UNFULL.matcher(t).matches()) return new String[]{"video_fullscreen", "on", "false", ""};
         return null;
     }
     /** "홈", "홈 화면", "휴대폰 홈 화면", "바탕화면": the launcher, never a place to drive to ("홈으로 가 줘" started guidance to ‘홈’). */
@@ -168,14 +192,58 @@ public final class VoiceWords {
      * words; null when it names none ("바다로 가자", "집에 가고 싶어", "집으로 가자 손잡고") or is not an order ("집에 갈래?", "집에
      * 갈게", "집으로 출발"). "집으로 가자" three times in a row did nothing: the model took 가자 for talk to someone in the car.
      */
-    public static SavedPlaces.Saved goes(String words, List<SavedPlaces.Saved> places) {
-        if (words == null || places == null || places.isEmpty()) return null;
-        Matcher m = GO.matcher(words.strip());
-        if (!m.matches()) return null;
-        String said = m.group(1).strip(), key = SavedPlaces.key(said);
+    public static SavedPlaces.Saved goes(String words, List<SavedPlaces.Saved> places) { return goes(words, places, false); }
+    /**
+     * playing: a song plays now. Then only the place word itself before the order counts; with nothing playing, one short word
+     * before it is let go (2026-12-03 18:00 기록: 준 said "집 가자", the recognizer wrote "천천히 집 가자." and Gemini 디시전 took
+     * it for talk, ignore 79%) unless it says whose place it is ("친구 집", "엄마네 집") or with whom ("너랑 집 가자").
+     */
+    public static SavedPlaces.Saved goes(String words, List<SavedPlaces.Saved> places, boolean playing) {
+        String said = placeSaid(words, places, playing);
+        return said.isEmpty() ? null : place(said, places);
+    }
+    private static SavedPlaces.Saved place(String said, List<SavedPlaces.Saved> places) {
+        String key = SavedPlaces.key(said);
         if (key.isEmpty()) return null;
         for (SavedPlaces.Saved one : places) for (String w : one.words()) if (SavedPlaces.key(w).equals(key)) return one;
         return SavedPlaces.own(said) ? SavedPlaces.match(said, places) : null;
+    }
+    /** A word before a place that says whose it is or with whom one goes: never let go of ("친구 집", "엄마네 집", "너랑 집"). */
+    private static final Pattern WHOSE = Pattern.compile("(?:의|네|님|씨|와|과|랑|하고|한테|도)$|^(?:친구|엄마|아빠|어머니|아버지|형|누나|오빠|언니|동생|할머니|할아버지|"
+        + "이모|고모|삼촌|부모님|선생님|사장님|여친|남친|애인|와이프|남편|아내|딸|아들|너|니|내|제|그|저|이|새|옛|큰|작은|본|남의)$");
+    /**
+     * The words for the saved place a "…(으)로 가자" names ("" for none): all before the order, or with nothing playing that
+     * without one short first word ("천천히 집" → "집"), so navigate gets the place, never "천천히 집" to search the map for.
+     */
+    /** A bare order to go with no place in it ("안내해 줘", "길안내 시작해", "가자", "출발", "데려다 줘"). */
+    private static final Pattern BARE_GO = Pattern.compile("^(?:그럼|자|이제|빨리|얼른)?(?:길안내|경로안내|안내)(?:시작)?(?:해|해줘|해줘요|해주세요|줘|해요|시작해|시작해줘)?$"
+        + "|^(?:그럼|자|이제|빨리|얼른)?(?:가자|가줘|가줘요|출발|출발해|출발하자|출발해줘|데려다줘|데려다줘요)$");
+    public static boolean bareGo(String words) { return BARE_GO.matcher(VoiceControl.flat(words)).matches(); }
+    /**
+     * The saved place a bare "안내해 줘" right after means: what one of the utterances just before, that nothing was done for,
+     * named ("천천히 집 가자." ignored, then "안내해줘." ignored too: 2026-12-03 17:58), or "" for none. recent: those words, the
+     * newest first (the service keeps only the last minute's).
+     */
+    public static String placeBefore(String words, List<String> recent, List<SavedPlaces.Saved> places, boolean playing) {
+        if (recent == null || recent.isEmpty() || !bareGo(words)) return "";
+        for (String r : recent) {
+            if (r == null || r.isBlank()) continue;
+            String said = placeSaid(r, places, playing);
+            if (!said.isEmpty()) return said;
+            // A place said alone, before the order came ("집으로." … "안내해 줘").
+            String alone = r.strip().replaceAll("[.!?。！？]+$", "").strip();
+            if (!alone.isEmpty() && alone.length() <= 12 && place(alone, places) != null) return alone.replaceAll("(?:으로|로|에|까지)$", "");
+        }
+        return "";
+    }
+    public static String placeSaid(String words, List<SavedPlaces.Saved> places, boolean playing) {
+        if (words == null || places == null || places.isEmpty()) return "";
+        String said = placeSaid(words);
+        if (said.isEmpty()) return "";
+        if (place(said, places) != null) return said;
+        String[] w = said.split("\\s+");
+        if (playing || w.length != 2 || w[0].length() > 4 || WHOSE.matcher(w[0]).find()) return "";
+        return place(w[1], places) != null ? w[1] : "";
     }
     // ── a waiting question's yes ──────────────────────────────────────────────────
 
@@ -249,11 +317,24 @@ public final class VoiceWords {
      * Anything else is the act unchanged.
      */
     public static JSONObject meant(JSONObject act, String words) {
+        // The screen held in landscape on words that say full screen and no direction (디시전 rotate_landscape 83%, 89% for "유튜브
+        // 화면 전체 크기로 해 줘"): the video in front fills the screen instead.
+        if (act != null && "rotation".equals(act.optString("tool")) && fullScreenWords(words)) return Jsons.obj("act", "do", "tool", "video_fullscreen", "on", true);
         if (act == null || !"open_app".equals(act.optString("tool")) || !closes(words)) return act;
         return Jsons.obj("act", "do", "tool", "close_app", "app", act.optString("app"));
     }
+    private static final Pattern FULL_SAID = Pattern.compile(FULL_WORDS), TURN_SAID = Pattern.compile("가로|세로|회전|돌려|눕혀|방향");
+    /** Whether the words ask for full screen and say nothing of the screen's direction. */
+    public static boolean fullScreenWords(String words) {
+        String t = VoiceControl.flat(words);
+        return FULL_SAID.matcher(t).find() && !TURN_SAID.matcher(t).find();
+    }
 
     public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places, BiFunction<String, Boolean, String> app) {
+        return local(words, navVoice, playing, navigating, places, app, List.of());
+    }
+    /** recent: what was heard in the last minute that nothing was done for, the newest first (placeBefore). */
+    public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places, BiFunction<String, Boolean, String> app, List<String> recent) {
         if (words == null || words.isBlank()) return Local.NONE;
         if (modelMenu(words)) return new Local("menu", null, "");
         VoiceControl.Command command = VoiceControl.command(words, playing || navigating);
@@ -267,11 +348,20 @@ public final class VoiceWords {
         if (navVoice) return Local.NONE;
         // A saved place to go to: at once, over music or another guidance too (준: "응하라고 하는게 흐름을 끊고 진행이 안돼": "집으로
         // 안내할까요? ‘응’ 하면 할게요" on a drive, where the navigation voice kept a lone 응 from being heard). Said wrongly, "길안내 꺼 줘".
-        if (goes(words, places) != null) return of("do", "", "tool", "navigate", "destination", placeSaid(words));
+        String to = placeSaid(words, places, playing);
+        if (to.isEmpty()) to = placeBefore(words, recent, places, playing);
+        if (!to.isEmpty()) return of("do", "", "tool", "navigate", "destination", to);
         String named = opens(words);
         if (!named.isEmpty() && app != null) {
             String label = app.apply(named, playing);
             if (label != null && !label.isBlank()) return of("do", label + " 열었어요", "tool", "open_app", "app", label);
+        }
+        // Not while guidance runs: "네이버 지도 꺼 줘" may mean the guidance, and the model has navigate_end then.
+        String shut = navigating ? "" : shuts(words);
+        if (!shut.isEmpty() && app != null) {
+            // Its exact name only: a name that only sounds like an app's ("화면 꺼 줘") is the model's to hear.
+            String label = app.apply(shut, true);
+            if (label != null && !label.isBlank()) return of("do", label + " 껐어요", "tool", "close_app", "app", label);
         }
         // A website by its name: searched on the web (asked while a song plays: lyrics name places too).
         String web = site(words);

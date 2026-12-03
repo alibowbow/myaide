@@ -46,6 +46,8 @@ final class BuddyTools {
         .put(fn("timer", "타이머를 시작한다.", props("seconds", "integer", "몇 초"), "seconds"))
         .put(fn("torch", "손전등을 켜거나 끈다.", props("on", "boolean", "켜기 true, 끄기 false"), "on"))
         .put(fn("rotation", "화면 방향: 가로 고정, 세로 고정, 자동 회전, 반대로.", props("mode", new String[]{"landscape", "portrait", "auto", "toggle"}, "방향"), "mode"))
+        .put(fn("video_fullscreen", "앞의 영상(유튜브 등)을 전체 화면으로 하거나 나온다(화면 방향 아님). '유튜브 전체 화면으로 해 줘', '영상 화면 전체 크기로 키워 줘'(on true), '전체 화면 꺼 줘'(on false).",
+            props("on", "boolean", "전체 화면으로 true, 나오기 false")))
         .put(fn("phone_key", "휴대폰의 버튼을 누른다: 홈 화면으로(home), 뒤로(back), 최근 앱(recents), 알림창 내리기(notifications). '홈 화면 가 줘', '뒤로 가기'처럼 말할 때(길안내 아님).",
             props("key", new String[]{"home", "back", "recents", "notifications"}, "누를 버튼"), "key"))
         .put(fn("volume", "미디어 소리 크기를 바꾼다.", props("direction", new String[]{"up", "down", "mute", "unmute"}, "올리기·내리기·음소거·음소거 풀기", "level", "integer", "0~100으로 정할 때")))
@@ -200,7 +202,7 @@ final class BuddyTools {
         java.util.Map.entry("navigate", "places"), java.util.Map.entry("map_search", "places"), java.util.Map.entry("navigate_end", "places"),
         java.util.Map.entry("call", "talk"), java.util.Map.entry("message", "talk"), java.util.Map.entry("share", "talk"), java.util.Map.entry("email", "talk"), java.util.Map.entry("translate", "talk"),
         java.util.Map.entry("calendar_add", "plan"), java.util.Map.entry("calendar_view", "plan"), java.util.Map.entry("when_event", "plan"), java.util.Map.entry("schedule_job", "plan"),
-        java.util.Map.entry("torch", "device"), java.util.Map.entry("rotation", "device"), java.util.Map.entry("phone_key", "device"), java.util.Map.entry("volume", "device"), java.util.Map.entry("brightness", "device"),
+        java.util.Map.entry("torch", "device"), java.util.Map.entry("rotation", "device"), java.util.Map.entry("video_fullscreen", "device"), java.util.Map.entry("phone_key", "device"), java.util.Map.entry("volume", "device"), java.util.Map.entry("brightness", "device"),
         java.util.Map.entry("phone_setting", "device"), java.util.Map.entry("settings", "device"),
         java.util.Map.entry("search", "jobs"), java.util.Map.entry("open_url", "jobs"), java.util.Map.entry("phone_job", "jobs"), java.util.Map.entry("web_job", "jobs"),
         java.util.Map.entry("work_job", "jobs"), java.util.Map.entry("research_job", "jobs"), java.util.Map.entry("macro", "jobs"),
@@ -214,7 +216,7 @@ final class BuddyTools {
         "places", java.util.regex.Pattern.compile("길|가는|가자|갈래|갈게|내비|네비|안내|지도|어디|근처|맛집|카페|식당|병원|약국|주유소|편의점|도착|출발|경유|들렀|집으로|집에|회사로|회사에|역으로|공항|운전|걸어서|지하철|버스|자전거|택시|몇 ?분 ?걸"),
         "talk", java.util.regex.Pattern.compile("전화|통화|문자|메시지|카톡|카카오톡|보내|공유|메일|이메일|답장|번역|영어로|일본어로|중국어로"),
         "plan", java.util.regex.Pattern.compile("일정|캘린더|달력|약속|스케줄|예약|[가-힣]면(\\s|$|,)|마다|매번|매일|매주|매달|내일|모레|다음 ?주|주말|기념일|생일|회의|미팅|리마인드|잊지 ?않게|알려 ?줘|알림"),
-        "device", java.util.regex.Pattern.compile("손전등|플래시|가로|세로|회전|홈 ?화면|바탕 ?화면|홈으로|뒤로|이전 ?화면|최근 ?앱|알림 ?창|밝기|어둡|밝게|볼륨|소리|무음|진동|음소거|설정|와이파이|wifi|블루투스|다크|절전|비행기|방해 ?금지|핫스팟|nfc|데이터|위치|블루라이트|편안하게|켜|꺼|끄", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "device", java.util.regex.Pattern.compile("손전등|플래시|가로|세로|회전|전체 ?화면|전체 ?크기|꽉 ?차게|풀 ?스크린|홈 ?화면|바탕 ?화면|홈으로|뒤로|이전 ?화면|최근 ?앱|알림 ?창|밝기|어둡|밝게|볼륨|소리|무음|진동|음소거|설정|와이파이|wifi|블루투스|다크|절전|비행기|방해 ?금지|핫스팟|nfc|데이터|위치|블루라이트|편안하게|켜|꺼|끄", java.util.regex.Pattern.CASE_INSENSITIVE),
         "jobs", java.util.regex.Pattern.compile("검색|찾아|알아봐|조사|연구|분석|보고서|정리하|정리해|문서|회의록|만들어|써 ?줘|작성|코드|코딩|프로그램|사이트|홈페이지|웹|주소|링크|url|업로드|올려|받아|pdf|파일|읽어|공지|단톡|배민|쿠팡|요기요|주문|담아|장바구니|매크로|녹화|스튜디오|자동으로|대신 ?해|해 ?놔|해 ?둬|여러 ?단계|인터넷", java.util.regex.Pattern.CASE_INSENSITIVE));
     /** The groups said and the last exchange (before) are about: always the answers; 퍼레's own when the words are about 퍼레. */
     static java.util.Set<String> groups(String said, String before) {
@@ -517,6 +519,7 @@ final class BuddyTools {
             case "play" -> a.optString("query").isBlank() ? "틀어 줄게!" : a.optString("query").strip() + " 틀어 줄게!";
             case "media" -> switch (a.optString("command")) { case "pause" -> "잠깐 멈출게!"; case "next" -> "다음 곡!"; case "previous" -> "이전 곡!"; default -> "다시 틀게!"; };
             case "torch" -> a.optBoolean("on", true) ? "손전등 켤게!" : "손전등 끌게!";
+            case "video_fullscreen" -> a.optBoolean("on", true) ? "영상 전체 화면으로 할게!" : "전체 화면에서 나올게!";
             case "volume" -> "소리 바꿀게!";
             case "brightness" -> "밝기 바꿀게!";
             case "show_alarms" -> "알람 보여 줄게!";

@@ -879,6 +879,8 @@ public final class AssistantService extends Service {
                     if (!translating && !GeminiProtocol.extended(voiceOptions.model) && !ready[0] && ASSISTANT.equals(store.voiceMode) && !voiceOptions.browserOnly && voiceOptions.thinkAsync && Think.asyncRefused(reason)) { reconnectBlockingThink(epoch, reason); return; }
                     // The chosen voice is not one this model offers: connect again with the model's own voice (the setting is kept).
                     if (!translating && !ready[0] && !voiceOptions.voice.isBlank() && GeminiProtocol.voiceRefused(reason)) { reconnectWithDefaultVoice(epoch, reason); return; }
+                    // Gemini 4 Live refused the thinking level at setup: connect again without it (its own default depth).
+                    if (!translating && !ready[0] && !GeminiProtocol.extended(voiceOptions.model) && GeminiProtocol.depth(voiceOptions) && dev.jun.gyeot.core.LiveRefusals.namesThinking(reason)) { reconnectWithoutDepth(epoch, reason); return; }
                     // 2.5 Flash refused its thinking switched off: connect again with Google's own thinking setting.
                     if (!translating && !ready[0] && GeminiProtocol.quickAnswer(store.voiceMode, voiceOptions) && GeminiProtocol.thinkingRefused(reason)) { reconnectWithThinking(epoch, reason); return; }
                     // Only a refusal at setup can be about search being unavailable; later quota errors are usage limits.
@@ -886,6 +888,8 @@ public final class AssistantService extends Service {
                     // Failing without search too means the model itself is over its limit; search is not to blame.
                     searchRefusal = null;
                     if (!translating && quota && switchModel(epoch)) return;
+                    // The chosen Live model is not open to this key (not found, not offered for Live): the next one, as for a spent limit.
+                    if (!translating && !ready[0] && GeminiProtocol.modelRefused(reason) && switchModel(epoch, "이 키로 열리지 않아")) return;
                     if (ready[0] && quota) { voiceError(epoch, GeminiProtocol.explainUsageLimit(reason)); return; }
                     // Resume dropped connections once the key and model are proven; first-connect failures are reported as is,
                     // unless the network is gone: then they wait for it.
@@ -912,7 +916,7 @@ public final class AssistantService extends Service {
         finishVoiceCaptions = commit;
         translationCaptionCommit = translating ? () -> { if (live(epoch, session)) commit.run(); } : null;
         // A realtime voice's model goes here only (AppStore.modelLabel names it), never into voiceOptions.model.
-        store.connectedVoiceModel = translating ? GeminiProtocol.TRANSLATE : gptLive ? dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL : realtime != null ? realtime.model : voiceOptions.model;
+        store.connectedVoiceModel = translating ? GeminiProtocol.translateModel() : gptLive ? dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL : realtime != null ? realtime.model : voiceOptions.model;
         session.connect(translating ? "" : resume);
     }
     private void connectInterpreter(long epoch) {
@@ -965,6 +969,13 @@ public final class AssistantService extends Service {
             @Override public void goAway() { main.post(() -> { if (liveTranslation(epoch, self[0])) resumeVoice(epoch, true); }); }
             @Override public void failed(String reason, boolean retryable) { main.post(() -> {
                 if (!liveTranslation(epoch, self[0])) return;
+                // 4 Live Translate not opened for this key (no such model for it, or its free-tier limit): 3.5 Live Translate, once.
+                if (!voiceEverReady && GeminiProtocol.translateRefused(reason)) {
+                    store.phoneLog("  · 통역 · Gemini 4 Live Translate가 이 키로 열리지 않아 3.5 Live Translate로 연결 · " + GeminiProtocol.explain(reason));
+                    store.status("4 Live Translate가 열리지 않아 3.5 Live Translate로 연결하는 중…");
+                    main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && interpreter == self[0]) connectInterpreter(epoch); });
+                    return;
+                }
                 if (retryable && (voiceEverReady || store.voiceNetwork.offline())) resumeVoice(epoch, false);
                 else voiceError(epoch, "Live Translate 연결: " + GeminiProtocol.explain(reason));
             }); }
@@ -972,7 +983,7 @@ public final class AssistantService extends Service {
         self[0] = session; interpreter = session;
         finishVoiceCaptions = commit;
         translationCaptionCommit = () -> { if (liveTranslation(epoch, session)) commit.run(); };
-        store.connectedVoiceModel = GeminiProtocol.TRANSLATE;
+        store.connectedVoiceModel = GeminiProtocol.translateModel();
         session.connect();
     }
     /**
@@ -980,8 +991,8 @@ public final class AssistantService extends Service {
      * connects is search remembered as refused (in ready); if it fails too, the usual error path explains the model's limit.
      */
     private void reconnectWithoutSearch(long epoch, String reason) {
-        searchRefusal = reason; String model = voiceOptions.model; boolean defaultVoice = voiceOptions.voice.isBlank();
-        voiceOptions = store.options(!captionsOn, model); voiceOptions.greeted = callGreets; voiceOptions.search = false; voiceOptions.searchDelegate = store.searchWanted(); store.appliedSettings = store.sessionSettings();
+        searchRefusal = reason; String model = voiceOptions.model; boolean defaultVoice = voiceOptions.voice.isBlank(), depthRefused = voiceOptions.depthRefused;
+        voiceOptions = store.options(!captionsOn, model); voiceOptions.depthRefused = depthRefused; voiceOptions.greeted = callGreets; voiceOptions.search = false; voiceOptions.searchDelegate = store.searchWanted(); store.appliedSettings = store.sessionSettings();
         // A voice this model refused moments ago stays out, as on the connection just refused: asking again would only be refused.
         if (defaultVoice) voiceOptions.voice = "";
         closeVoiceConnection();
@@ -994,6 +1005,13 @@ public final class AssistantService extends Service {
         voiceOptions.voice = "";
         closeVoiceConnection();
         voiceHandle = ""; store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status("고른 목소리를 이 모델이 받지 않아 기본 목소리로 연결하는 중…");
+        main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
+    }
+    private void reconnectWithoutDepth(long epoch, String reason) {
+        voiceOptions.depthRefused = true;
+        store.phoneLog("  · " + AppStore.modelLabel(voiceOptions.model) + "가 생각 깊이 설정을 거절 · 생각 깊이 없이 다시 연결");
+        closeVoiceConnection();
+        voiceHandle = ""; store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status("음성 연결을 생각 깊이 없이 다시 연결하는 중…");
         main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
     }
     private void reconnectWithThinking(long epoch, String reason) {
@@ -1016,7 +1034,8 @@ public final class AssistantService extends Service {
      * The voice model is out of quota: mark it for an hour and continue on the next offered model (3.8 → 3.1 → 2.5), carrying
      * the recent conversation in its instructions. False when no other model is left.
      */
-    private boolean switchModel(long epoch) {
+    private boolean switchModel(long epoch) { return switchModel(epoch, "한도가 다 차서"); }
+    private boolean switchModel(long epoch, String why) {
         String from = voiceOptions.model;
         store.markExhausted(from);
         String next = store.activeModel();
@@ -1024,7 +1043,7 @@ public final class AssistantService extends Service {
         closeVoiceConnection();
         voiceOptions = store.options(!captionsOn); voiceOptions.greeted = callGreets; voiceOptions.recap = recap(); store.appliedSettings = store.sessionSettings();
         voiceHandle = "";
-        String notice = AppStore.modelLabel(from) + " 한도가 다 차서 " + AppStore.modelLabel(next) + "(으)로 이어갈게요";
+        String notice = AppStore.modelLabel(from) + " " + why + " " + AppStore.modelLabel(next) + "(으)로 이어갈게요";
         store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status(notice + "…"); store.transcript("안내", notice + ".");
         main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
         return true;

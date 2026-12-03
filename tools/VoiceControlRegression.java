@@ -7,6 +7,8 @@ import dev.jun.gyeot.core.MicShare;
 import dev.jun.gyeot.core.NimProtocol;
 import dev.jun.gyeot.core.VoiceDecision;
 import dev.jun.gyeot.core.VoiceFast;
+import dev.jun.gyeot.core.VideoScreen;
+import dev.jun.gyeot.core.VoiceWords;
 import dev.jun.gyeot.core.VoiceSteps;
 import dev.jun.gyeot.core.SpeechGate;
 import dev.jun.gyeot.core.SpokenModels;
@@ -59,6 +61,7 @@ final class VoiceControlRegression {
         secondReview();
         drive1202();
         review1202();
+        drive1203();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -560,6 +563,82 @@ final class VoiceControlRegression {
         if (tool != null) same(tool, l.act().optString("tool"), "its act: " + words);
         if (key != null) same(value, l.act().optString(key), "its " + key + ": " + words);
         if (l.act() != null) same(VoiceControl.Kind.DO, VoiceControl.decide(new JSONObject(l.act().toString()).put("act", "do").toString()).kind(), "an act the mode's checks take: " + words);
+    }
+
+    /** 2026-12-03 17:58–18:06, 준's drive on the Fold (0.4.717): a place word after a misheard one, a bare "안내해줘", full screen. */
+    private static void drive1203() throws Exception {
+        // 17:58:29 "천천히 집 가자." (준 said no 천천히: the recognizer wrote it) → 디시전 ignore 79%: one short first word is let go.
+        does("천천히 집 가자.", false, false, "do", "navigate", "destination", "집");
+        for (String w : new String[]{"빨리 집 가자", "자 집으로 가 줘", "얼른 회사로 가자", "그냥 집 가자"}) does(w, false, false, "do", "navigate", null, null);
+        same("회사", local("얼른 회사로 가자", false, false, false).act().optString("destination"), "the place itself is the destination, not ‘얼른 회사’");
+        // Whose place it is, with whom, or more than one word before it: not let go; nor while a song plays (a lyric's "…집으로 가자").
+        for (String w : new String[]{"친구 집 가자", "엄마 집으로 가자", "너랑 집 가자", "회사 말고 집 가자", "누나네 집 가자", "그녀의 집으로 가자", "바다 보러 집 가자"})
+            check(local(w, false, false, false).none(), "not the saved place: " + w + " → " + local(w, false, false, false).kind());
+        check(local("천천히 집 가자", false, true, false).none(), "while a song plays only the place word itself counts");
+        does("집 가자", true, false, "do", "navigate", "destination", "집");
+        // 17:58:55 "안내해줘." → ignore 76%: right after an utterance that named a saved place and was let go, a bare order goes there.
+        for (String w : new String[]{"안내해줘.", "안내 시작해 줘", "길안내 해 줘", "출발", "가자", "데려다 줘"}) {
+            check(dev.jun.gyeot.core.VoiceWords.bareGo(w), "a bare order to go: " + w);
+            dev.jun.gyeot.core.VoiceWords.Local l = dev.jun.gyeot.core.VoiceWords.local(w, false, false, false, PLACES, null, List.of("우리 집으로."));
+            same("navigate", l.act() == null ? "" : l.act().optString("tool"), "after an ignored place: " + w);
+        }
+        same("집", dev.jun.gyeot.core.VoiceWords.local("안내해줘.", false, false, false, PLACES, null, List.of("음…", "천천히 집 가자.")).act().optString("destination"), "the place from the words before");
+        same("회사", dev.jun.gyeot.core.VoiceWords.local("출발하자", false, false, false, PLACES, null, List.of("회사.")).act().optString("destination"), "a place said alone, then the order");
+        for (List<String> before : List.<List<String>>of(List.of(), List.of("바다 보러 가자"), List.of("친구 집 가자"), List.of("집에 가고 싶어")))
+            check(dev.jun.gyeot.core.VoiceWords.local("안내해줘.", false, false, false, PLACES, null, before).none(), "no saved place before: " + before);
+        for (String w : new String[]{"안내해 줘서 고마워", "길 좀 안내해 줄래요 손님", "가자고 했잖아", "출발했어"}) check(!dev.jun.gyeot.core.VoiceWords.bareGo(w), "not a bare order: " + w);
+
+        // 18:06:10 "유튜브 화면 전체 크기로 해 줘." and 18:06:17 "…키워 줘." → rotate_landscape 83%, 89% "가로로 고정했어요": no such act.
+        for (String w : new String[]{"유튜브 화면 전체 크기로 해 줘.", "유튜브 화면 전체 크기로 키워 줘.", "전체 화면으로 해 줘", "영상 전체화면으로 바꿔 줘", "유튜브 전체 화면 해 줘",
+                "영상 꽉 차게 해 줘", "동영상 풀스크린으로 해 줘", "영상 크게 해 줘", "화면 전체로 키워 줘"}) {
+            VoiceFast.Hit hit = VoiceFast.match(w);
+            check(hit != null && "video_fullscreen".equals(hit.act().optString("tool")) && hit.act().optBoolean("on"), "full screen, at once: " + w + " → " + (hit == null ? "none" : hit.act()));
+            does(w, true, true, "do", "video_fullscreen", null, null);
+        }
+        for (String w : new String[]{"전체 화면 꺼 줘", "전체화면 나가 줘", "전체 화면 해제해", "원래 화면으로 돌려 줘", "유튜브 전체 화면 종료해 줘"}) {
+            VoiceFast.Hit hit = VoiceFast.match(w);
+            check(hit != null && "video_fullscreen".equals(hit.act().optString("tool")) && !hit.act().optBoolean("on", true), "out of full screen: " + w + " → " + (hit == null ? "none" : hit.act()));
+        }
+        for (String w : new String[]{"전체 화면", "화면 전체", "전체 크기", "꽉 차게", "가로로 고정해 줘", "소리 크게 해 줘", "화면 밝게 해 줘", "크게 해 줘"}) {
+            VoiceFast.Hit hit = VoiceFast.match(w);
+            check(hit == null || !"video_fullscreen".equals(hit.act().optString("tool")), "not full screen by itself: " + w);
+        }
+        same("rotation", VoiceFast.match("가로로 고정해 줘").act().optString("tool"), "the direction stays the direction");
+        does("전체 화면 꺼 줘", true, true, "do", "video_fullscreen", null, null);
+        // A model's or 디시전's rotation on full-screen words is the full screen; with a direction said, the rotation stays.
+        JSONObject turned = VoiceWords.meant(new JSONObject().put("act", "do").put("tool", "rotation").put("mode", "landscape"), "유튜브 화면 전체 크기로 해 줘.");
+        same("video_fullscreen", turned.optString("tool"), "rotate_landscape on ‘전체 크기’");
+        same("rotation", VoiceWords.meant(new JSONObject().put("act", "do").put("tool", "rotation").put("mode", "landscape"), "가로로 돌려서 전체 화면으로 해 줘").optString("tool"), "a direction said: the rotation");
+        VoiceDecision.Options o = VoiceDecision.options("유튜브 화면 전체 크기로 해 줘", List.of(), null, List.of());
+        check(o.acts().containsKey("video_fullscreen") && o.acts().containsKey("video_fullscreen_exit"), "디시전 has the choice");
+        check(o.criteria().get("rotate_landscape").contains("never for making a video bigger"), "and the rotation says what it is not");
+        check(VoiceControl.TOOLS.contains("video_fullscreen") && VoiceControlPrompt.rules().contains("- video_fullscreen("), "the model has the tool");
+        same(VoiceControl.Kind.DO, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"video_fullscreen\",\"on\":true}").kind(), "and may call it");
+        check(VoiceControl.confirmQuestion(new JSONObject().put("tool", "video_fullscreen").put("on", true)).startsWith("영상을 전체 화면으로 할까요?"), "its question");
+        // The buttons and the picture (core/VideoScreen): YouTube's words, in Korean and English.
+        for (String w : new String[]{"전체 화면", "전체화면", "전체 화면으로 보기", "Enter full screen", "Full screen", "Fullscreen"}) check(VideoScreen.enters(w) && !VideoScreen.leaves(w), "enters: " + w);
+        for (String w : new String[]{"전체 화면 종료", "전체화면 나가기", "Exit full screen", "전체 화면 해제"}) check(VideoScreen.leaves(w) && !VideoScreen.enters(w), "leaves: " + w);
+        for (String w : new String[]{"전체 재생", "화면 녹화", "재생", "일시중지", "자막", "설정", "전체 화면 모드에서 시청하려면 휴대전화를 가로로 돌리세요 그리고 더 보기"}) check(!VideoScreen.enters(w) && !VideoScreen.leaves(w), "neither: " + w);
+        check(VideoScreen.player("com.google.android.youtube:id/watch_player", "android.widget.FrameLayout"), "YouTube's player");
+        check(VideoScreen.player(null, "android.view.SurfaceView") && VideoScreen.player("", "androidx.media3.ui.PlayerView"), "a picture by its class");
+        check(!VideoScreen.player("com.google.android.youtube:id/results", "androidx.recyclerview.widget.RecyclerView") && !VideoScreen.player("com.x:id/playlist_title", "android.widget.TextView"), "not a player");
+        check(VideoScreen.fills(0, 0, 2160, 1856, 2160, 1856) && VideoScreen.fills(0, 40, 2160, 1820, 2160, 1856), "fills the unfolded screen");
+        check(!VideoScreen.fills(0, 120, 1300, 851, 2160, 1856), "the player beside the details: not full screen");
+        float[] spot = VideoScreen.showSpot(0, 120, 1300, 851);
+        check(spot[0] < 650 - 200 && spot[1] < 120 + 731 / 2f - 80 && spot[1] > 120, "the tap that shows the controls is away from play · pause in the middle");
+        same("이미 전체 화면이에요", VideoScreen.line(true, VideoScreen.ALREADY), "already");
+
+        // 17:59:50 "네이버 지도 꺼 줘." → 디시전 close_app 61% "끌게요.": an installed app named with 꺼 줘 is closed at once, by name.
+        dev.jun.gyeot.core.VoiceWords.Local shut = local("네이버 지도 꺼 줘.", false, false, false);
+        same("close_app", shut.act() == null ? "" : shut.act().optString("tool"), "closed at once");
+        same("네이버 지도", shut.act().optString("app"), "the app named");
+        check(shut.say().contains("네이버 지도"), "the bubble names it: " + shut.say());
+        // While guidance runs, "네이버 지도 꺼 줘" may mean the guidance: the model hears it with navigate_end there.
+        check(local("네이버 지도 꺼 줘.", false, false, true).none(), "during guidance: the model's");
+        for (String w : new String[]{"화면 꺼 줘", "불 꺼 줘", "에어컨 꺼 줘", "카톡 열어서 엄마한테 꺼 달라고 해"}) {
+            dev.jun.gyeot.core.VoiceWords.Local l = local(w, false, false, false);
+            check(l.none() || !"close_app".equals(l.act() == null ? "" : l.act().optString("tool")), "no app named exactly: " + w + " → " + l.kind());
+        }
     }
 
     private static void drive1202() throws Exception {

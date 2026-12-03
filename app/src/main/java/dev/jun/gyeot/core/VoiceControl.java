@@ -138,7 +138,7 @@ public final class VoiceControl {
      * in for the user to send, the camera …), macros, and a multi-step phone job. No answers, no web research, no jobs elsewhere.
      */
     public static final Set<String> TOOLS = Set.of("open_app", "close_app", "navigate", "map_search", "play", "media", "volume", "brightness",
-        "phone_setting", "settings", "torch", "rotation", "phone_key", "navigate_end", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
+        "phone_setting", "settings", "torch", "rotation", "video_fullscreen", "phone_key", "navigate_end", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
         "camera", "gallery", "contacts", "calendar_add", "calendar_view", "memo", "recorder", "app_settings", "downloads", "search", "open_url",
         "home_page", "macro", "phone_job", "translate");
     /** A tool's values that must be there, or the call is nothing (an empty open_app opens nothing). */
@@ -355,7 +355,7 @@ public final class VoiceControl {
         if ("close_app".equals(tool)) return VoiceWords.bareOff(words) || playing && act.optString("app").isBlank();
         // A key or the screen's direction a model picked for a name with no order in it ("홈으로!" on the radio, a video's "세로
         // 화면": the free model pressed home and turned the screen for these): the phone's own reading leaves them, so asked.
-        if ("phone_key".equals(tool) || "rotation".equals(tool)) return !VoiceWords.ordered(words);
+        if ("phone_key".equals(tool) || "rotation".equals(tool) || "video_fullscreen".equals(tool)) return !VoiceWords.ordered(words);
         return false;
     }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
@@ -378,6 +378,7 @@ public final class VoiceControl {
             case "close_app" -> (app.isEmpty() ? "지금 앱을" : "‘" + cut(app, 14) + "’") + " 닫을까요?";
             case "phone_key" -> switch (act.optString("key")) { case "back" -> "뒤로 갈까요?"; case "recents" -> "최근 앱을 열까요?"; case "notifications" -> "알림창을 내릴까요?"; default -> "홈 화면으로 갈까요?"; };
             case "rotation" -> switch (act.optString("mode")) { case "landscape" -> "화면을 가로로 돌릴까요?"; case "portrait" -> "화면을 세로로 돌릴까요?"; default -> "자동 회전을 켤까요?"; };
+            case "video_fullscreen" -> act.optBoolean("on", true) ? "영상을 전체 화면으로 할까요?" : "전체 화면에서 나올까요?";
             default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";
         };
         return what + (playing ? " ‘응 해 줘’ 하면 할게요" : " ‘응’ 하면 할게요");

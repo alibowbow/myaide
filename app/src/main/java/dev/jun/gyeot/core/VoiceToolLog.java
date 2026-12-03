@@ -33,7 +33,7 @@ public final class VoiceToolLog {
             }
             case "phone_apps" -> { if (!a.optString("query").isBlank()) line.append(' ').append(clip(a.optString("query"), SHORT)); }
             case "browser_control" -> line.append(' ').append(clip(a.optString("action"), 12));
-            case "torch" -> line.append(a.optBoolean("on") ? " on" : " off");
+            case "torch", "video_fullscreen" -> line.append(a.optBoolean("on", !"torch".equals(tool)) ? " on" : " off");
             case "device_alarm", "device_timer" -> { if (a.optBoolean("confirmed")) line.append(" confirmed"); }
             default -> {
                 for (String key : ENUMS) if (a.has(key) && a.optString(key).matches("[a-z_]{1,20}")) { line.append(' ').append(a.optString(key)); break; }

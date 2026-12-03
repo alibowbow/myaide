@@ -1,0 +1,98 @@
+package dev.jun.gyeot.core;
+
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * 준: "구글 Ai studio 무료키에 제미나이 4 라이브와 트랜슬레이트가 출시됐어 적용해줘" (2026-12-03). Gemini 4 Live (gemini-4-live) takes
+ * the place of 3.8 Live and 3.8 Live Extended Thinking and keeps the thinking level; Gemini 4 Live Translate (gemini-4-live-translate)
+ * is the interpreter's model, with 3.5 Live Translate behind it when this key cannot open it.
+ */
+public final class GeminiLiveRegression {
+    private static int checks;
+    private static void check(boolean yes, String message) { if (!yes) throw new AssertionError(message); checks++; }
+    private static JSONObject setup(String mode, GeminiProtocol.Options options) { return GeminiProtocol.setup(mode, options, "").getJSONObject("setup"); }
+    private static GeminiProtocol.Options options(String model, String depth) {
+        GeminiProtocol.Options options = new GeminiProtocol.Options(); options.model = model; options.thinkingLevel = depth; options.search = false; return options;
+    }
+    private static boolean nonBlocking(JSONObject setup) {
+        JSONArray tools = setup.optJSONArray("tools");
+        for (int i = 0; tools != null && i < tools.length(); i++) {
+            JSONArray declared = tools.getJSONObject(i).optJSONArray("functionDeclarations");
+            for (int j = 0; declared != null && j < declared.length(); j++) if ("NON_BLOCKING".equals(declared.getJSONObject(j).optString("behavior"))) return true;
+        }
+        return false;
+    }
+    private static JSONObject models(String... ids) {
+        JSONArray list = new JSONArray();
+        for (String id : ids) list.put(new JSONObject().put("name", "models/" + id).put("supportedGenerationMethods", new JSONArray().put("bidiGenerateContent")));
+        return new JSONObject().put("models", list);
+    }
+
+    public static void main(String[] args) {
+        // The default and the choices: 4 Live first and named 기본; the 3.8 two stay, without 기본.
+        check(GeminiProtocol.DEFAULT_LIVE.equals("gemini-4-live"), "default " + GeminiProtocol.DEFAULT_LIVE);
+        check(GeminiProtocol.BUILT_IN_LIVE[0][0].equals("gemini-4-live") && GeminiProtocol.BUILT_IN_LIVE[0][1].contains("(기본)"), "4 Live first and the default");
+        int defaults = 0; boolean has38 = false, hasExtended = false;
+        for (String[] model : GeminiProtocol.BUILT_IN_LIVE) {
+            if (model[1].contains("기본")) defaults++;
+            has38 |= model[0].equals("gemini-3.8-live"); hasExtended |= model[0].equals("gemini-3.8-live-extended-thinking");
+        }
+        check(defaults == 1 && has38 && hasExtended, "one default, the 3.8 two still offered");
+        check(GeminiProtocol.liveModel("") .equals("gemini-4-live") && GeminiProtocol.liveModel("gemini-3.8-live").equals("gemini-3.8-live"), "unknown → 4 Live, 3.8 kept when chosen");
+
+        // Thinking level: 4 Live and Extended Thinking take it, 3.8 Live and 2.5 Flash do not.
+        check(GeminiProtocol.thinks("gemini-4-live") && GeminiProtocol.thinks("gemini-3.8-live-extended-thinking"), "4 Live and Extended Thinking think");
+        check(!GeminiProtocol.thinks("gemini-3.8-live") && !GeminiProtocol.thinks(GeminiProtocol.FLASH_25) && !GeminiProtocol.thinks("gemini-3.1-flash-live-preview"), "3.8 Live, 3.1, 2.5 do not");
+        check(!GeminiProtocol.extended("gemini-4-live"), "4 Live is not Extended Thinking: no NON_BLOCKING, no v1alpha");
+
+        JSONObject four = setup(GeminiProtocol.ASSISTANT, options("gemini-4-live", "HIGH"));
+        check(four.getString("model").equals("models/gemini-4-live"), "model " + four.getString("model"));
+        JSONObject thinking = four.getJSONObject("generationConfig").optJSONObject("thinkingConfig");
+        check(thinking != null && "HIGH".equals(thinking.optString("thinkingLevel")) && !thinking.has("thinkingBudget"), "4 Live sends the chosen depth: " + thinking);
+        check(!nonBlocking(four), "4 Live declares its tools as 3.8 Live did (no NON_BLOCKING)");
+        check(setup(GeminiProtocol.ASSISTANT, options("gemini-4-live", "nonsense")).getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel").equals("MEDIUM"), "an unknown depth is MEDIUM");
+        GeminiProtocol.Options refused = options("gemini-4-live", "LOW"); refused.depthRefused = true;
+        check(!setup(GeminiProtocol.ASSISTANT, refused).getJSONObject("generationConfig").has("thinkingConfig"), "a refused depth goes without thinkingConfig");
+        check(!GeminiProtocol.depth(refused) && GeminiProtocol.depth(options("gemini-4-live", "LOW")), "depth() follows the refusal");
+        GeminiProtocol.Options extendedRefused = options("gemini-3.8-live-extended-thinking", "LOW"); extendedRefused.depthRefused = true;
+        check(GeminiProtocol.depth(extendedRefused), "Extended Thinking always sends its depth (its own refusal path)");
+        check(!setup(GeminiProtocol.ASSISTANT, options("gemini-3.8-live", "HIGH")).getJSONObject("generationConfig").has("thinkingConfig"), "3.8 Live: no thinkingConfig (as before)");
+        JSONObject extended = setup(GeminiProtocol.ASSISTANT, options("gemini-3.8-live-extended-thinking", "LOW"));
+        check("LOW".equals(extended.getJSONObject("generationConfig").getJSONObject("thinkingConfig").optString("thinkingLevel")) && nonBlocking(extended), "Extended Thinking as before");
+        JSONObject browser = setup(GeminiProtocol.ASSISTANT, browserOnly(options("gemini-4-live", "HIGH")));
+        check(browser.getJSONObject("generationConfig").has("thinkingConfig") && !nonBlocking(browser), "the browser's Live control on 4 Live: depth, blocking");
+
+        // Newer Live models the key's list shows: above 4 Live only (4 Live is built in, its Translate is not a conversation model).
+        List<String[]> found = ModelWatch.geminiLive(models("gemini-4-live", "gemini-4-live-translate", "gemini-3.8-live", "gemini-4.1-live", "gemini-5-live"), GeminiProtocol.LIVE_4);
+        check(found.size() == 2 && found.get(0)[0].equals("gemini-5-live") && found.get(1)[0].equals("gemini-4.1-live"), "newer than 4 Live: " + found.size());
+        GeminiProtocol.detectedLive(found);
+        check(GeminiProtocol.thinks("gemini-5-live") && GeminiProtocol.thinks("gemini-4.1-live"), "later Live models think too");
+        check(GeminiProtocol.LIVE_MODELS.length == GeminiProtocol.BUILT_IN_LIVE.length + 2, "found ones join the built-in list");
+        GeminiProtocol.detectedLive(List.of());
+
+        // The interpreter: 4 Live Translate, target and echo as before; 연결 확인 names its model.
+        GeminiProtocol.Options interpreter = new GeminiProtocol.Options(); interpreter.translationTargetCode = "ja";
+        JSONObject translate = setup(GeminiProtocol.INTERPRETER, interpreter);
+        check(translate.getString("model").equals("models/gemini-4-live-translate"), "interpreter model " + translate.getString("model"));
+        JSONObject translation = translate.getJSONObject("generationConfig").getJSONObject("translationConfig");
+        check(translation.getString("targetLanguageCode").equals("ja") && !translation.getBoolean("echoTargetLanguage"), "target and echo: " + translation);
+        check(!translate.has("systemInstruction") && !translate.has("tools") && !translate.getJSONObject("generationConfig").has("thinkingConfig"), "Translate takes audio only");
+        GeminiProtocol.Options named = new GeminiProtocol.Options(); named.translate = GeminiProtocol.TRANSLATE_35;
+        check(setup(GeminiProtocol.INTERPRETER, named).getString("model").equals("models/gemini-3.5-live-translate-preview"), "연결 확인 opens the one it names");
+
+        // Refusals: the model itself (not found, not offered for Live) and not a key problem.
+        String notFound = "1008 models/gemini-4-live-translate is not found for API version v1beta, or is not supported for bidiGenerateContent.";
+        check(GeminiProtocol.modelRefused(notFound) && GeminiProtocol.modelRefused("Requested entity was not found. (404)"), "not found is the model's");
+        check(!GeminiProtocol.modelRefused("API key not valid. Please pass a valid API key.") && !GeminiProtocol.modelRefused("429 RESOURCE_EXHAUSTED quota") && !GeminiProtocol.modelRefused("1011 internal error"), "key, quota, server are not");
+        check(!GeminiProtocol.translateRefused("API key not valid. Please pass a valid API key.") && GeminiProtocol.translateModel().equals(GeminiProtocol.TRANSLATE), "a key problem keeps 4 Live Translate (said as it is)");
+        check(!GeminiProtocol.translateRefused("1011 internal error") && GeminiProtocol.translateModel().equals(GeminiProtocol.TRANSLATE), "a server hiccup keeps it");
+        check(GeminiProtocol.translateRefused(notFound) && GeminiProtocol.translateModel().equals(GeminiProtocol.TRANSLATE_35), "not found → 3.5 Live Translate");
+        check(setup(GeminiProtocol.INTERPRETER, interpreter).getString("model").equals("models/gemini-3.5-live-translate-preview"), "the next connection opens 3.5");
+        check(!GeminiProtocol.translateRefused(notFound) && !GeminiProtocol.translateRefused("RESOURCE_EXHAUSTED limit: 0"), "only once: 3.5's own refusal is said as it is");
+
+        System.out.println("Gemini Live regression checks passed: " + checks);
+    }
+    private static GeminiProtocol.Options browserOnly(GeminiProtocol.Options options) { options.browserOnly = true; return options; }
+}

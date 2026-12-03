@@ -275,6 +275,113 @@ public final class PhoneService extends AccessibilityService {
         };
         main.postDelayed(tick[0], 400);
     }
+    /** Tests put their own here: the outcome of videoFullScreen for on (null: the phone's). */
+    static java.util.function.Function<Boolean, String> videoScreens;
+    /**
+     * The video in front put in full screen (on) or out of it (core/VideoScreen; 2026-12-03 기록: "유튜브 화면 전체 크기로 해 줘"
+     * was held in landscape twice). In the app window in front: its own full-screen button, pressed (the views marked unimportant
+     * read too, so a hidden control is found and clicked). None there: one tap on the picture away from its middle shows the
+     * controls, and the button is looked for again; still none, a swipe up over the picture (YouTube's own way in) or Back (its
+     * way out). done hears "" once the picture fills the screen (or no longer does), VideoScreen.ALREADY when it already was as
+     * asked, else why not with the words seen (for the phone log), once. Main thread.
+     */
+    static void videoFullScreen(boolean on, java.util.function.Consumer<String> done) {
+        PhoneService first = instance;
+        if (videoScreens != null) { done.accept(videoScreens.apply(on)); return; }
+        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 할 수 있어요"); return; }
+        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 화면을 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        first.includeHidden(true);
+        boolean[] over = {false}; int[] step = {0};
+        java.util.function.Consumer<String> finish = why -> {
+            if (over[0]) return; over[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            done.accept(why);
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            Video v;
+            try { v = s.video(); } catch (RuntimeException unreadable) { v = null; }
+            if (v == null) { finish.accept("앞에 앱 화면이 안 보여요"); return; }
+            boolean full = v.full();
+            AccessibilityNodeInfo button = on ? v.enter : v.exit;
+            switch (step[0]) {
+                case 0 -> {
+                    if (on == full) { finish.accept(dev.jun.gyeot.core.VideoScreen.ALREADY); return; }
+                    if (button != null && s.press(button)) { step[0] = 2; main.postDelayed(tick[0], 900); return; }
+                    if (v.picture == null) { finish.accept("앞 화면에서 영상을 못 찾았어요 · 보인 글자: " + v.seen()); return; }
+                    float[] at = dev.jun.gyeot.core.VideoScreen.showSpot(v.picture.left, v.picture.top, v.picture.right, v.picture.bottom);
+                    s.tapFree(at[0], at[1]);
+                    step[0] = 1; main.postDelayed(tick[0], 650);
+                }
+                case 1 -> {
+                    if (on == full) { finish.accept(""); return; }
+                    if (button != null && s.press(button)) { step[0] = 2; main.postDelayed(tick[0], 900); return; }
+                    if (on && v.picture != null) {
+                        Rect p = v.picture;
+                        s.swipe(p.exactCenterX(), p.top + p.height() * 0.7f, p.exactCenterX(), p.top + p.height() * 0.15f, 220);
+                    } else if (!on) s.performGlobalAction(GLOBAL_ACTION_BACK);
+                    step[0] = 2; main.postDelayed(tick[0], 900);
+                }
+                default -> {
+                    if (on == full) { finish.accept(""); return; }
+                    if (step[0] >= 4) { finish.accept((on ? "눌렀지만 전체 화면이 안 됐어요" : "눌렀지만 그대로예요") + " · 보인 글자: " + v.seen()); return; }
+                    step[0]++; main.postDelayed(tick[0], 500);
+                }
+            }
+        };
+        main.post(tick[0]);
+    }
+    /** What videoFullScreen sees of the app in front: its full-screen buttons, its picture, the screen, and a few of its words. */
+    private record Video(AccessibilityNodeInfo enter, AccessibilityNodeInfo exit, Rect picture, int width, int height, java.util.List<String> words) {
+        boolean full() { return exit != null && exit.isVisibleToUser() || picture != null && dev.jun.gyeot.core.VideoScreen.fills(picture.left, picture.top, picture.right, picture.bottom, width, height); }
+        String seen() { return words.isEmpty() ? "없음" : String.join(" / ", words); }
+    }
+    /** The app window in front (the active or focused one, else the largest), read for videoFullScreen; null when there is none. */
+    private Video video() {
+        AccessibilityNodeInfo root = null; long most = 0;
+        for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+            if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            AccessibilityNodeInfo r = w.getRoot(); if (r == null) continue;
+            Rect b = new Rect(); w.getBoundsInScreen(b);
+            long area = (long) b.width() * b.height() + (w.isActive() || w.isFocused() ? 1L << 40 : 0);
+            if (area > most) { most = area; root = r; }
+        }
+        if (root == null) return null;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int width = m.widthPixels, height = m.heightPixels;
+        try { Rect screen = getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds(); width = screen.width(); height = screen.height(); } catch (RuntimeException unknown) { /* the metrics */ }
+        AccessibilityNodeInfo enter = null, exit = null; Rect picture = null; long pictureArea = (long) width * height / 6;
+        java.util.List<String> words = new java.util.ArrayList<>();
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+        int looked = 0;
+        while (!queue.isEmpty() && looked++ < 3000) {
+            AccessibilityNodeInfo n = queue.poll();
+            for (CharSequence said : new CharSequence[]{n.getContentDescription(), n.getText()}) {
+                if (said == null || said.length() == 0) continue;
+                String text = said.toString().strip();
+                if (words.size() < 12 && text.length() <= 20 && !words.contains(text)) words.add(text);
+                if (enter == null && dev.jun.gyeot.core.VideoScreen.enters(text)) enter = n;
+                if (exit == null && dev.jun.gyeot.core.VideoScreen.leaves(text)) exit = n;
+            }
+            if (n.isVisibleToUser() && dev.jun.gyeot.core.VideoScreen.player(n.getViewIdResourceName(), n.getClassName())) {
+                Rect b = new Rect(); n.getBoundsInScreen(b);
+                long area = (long) b.width() * b.height();
+                if (area > pictureArea) { pictureArea = area; picture = b; }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+        }
+        return new Video(enter, exit, picture, width, height, words);
+    }
+    /** A button pressed: its click (or what holds it that clicks), else a tap where it shows. */
+    private boolean press(AccessibilityNodeInfo node) {
+        AccessibilityNodeInfo target = node; while (target != null && !target.isClickable()) target = target.getParent();
+        if (target != null && target.isEnabled() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        if (!node.isVisibleToUser()) return false;
+        Rect b = new Rect(); node.getBoundsInScreen(b);
+        return !b.isEmpty() && tapFree(b.exactCenterX(), b.exactCenterY());
+    }
     /** A button found: its node, the label it matched, where it is on screen, and how closely (its words begin with the label: 0). */
     record StartButton(AccessibilityNodeInfo node, String label, Rect bounds, int how) {
         boolean better(StartButton other) { return how != other.how ? how < other.how : bounds.bottom > other.bounds.bottom; }

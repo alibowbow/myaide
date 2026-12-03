@@ -108,7 +108,11 @@ public final class VoiceDecision {
         put(c, acts, "go_back", "Press Back once (뒤로, 뒤로 가기, 이전 화면)", act("phone_key", "key", "back"));
         put(c, acts, "recent_apps", "Show the recent apps (최근 앱)", act("phone_key", "key", "recents"));
         put(c, acts, "notification_panel", "Pull down the notification panel (알림창)", act("phone_key", "key", "notifications"));
-        put(c, acts, "rotate_landscape", "Hold the screen in landscape (가로 모드, 가로로)", act("rotation", "mode", "landscape"));
+        // A video made to fill the screen is not the screen's direction (2026-12-03 18:06: "유튜브 화면 전체 크기로 해 줘" was
+        // rotate_landscape 83%, there being no such option).
+        put(c, acts, "video_fullscreen", "Make the video in front fill the whole screen (유튜브·영상 전체 화면, 전체 크기로, 꽉 차게, 크게): not the screen's direction", obj("act", "do", "tool", "video_fullscreen", "on", true));
+        put(c, acts, "video_fullscreen_exit", "Bring the video in front out of full screen (전체 화면 꺼 줘, 원래 화면으로)", obj("act", "do", "tool", "video_fullscreen", "on", false));
+        put(c, acts, "rotate_landscape", "Hold the screen in landscape (가로 모드, 가로로 돌려); never for making a video bigger or full screen", act("rotation", "mode", "landscape"));
         put(c, acts, "rotate_portrait", "Hold the screen in portrait (세로 모드, 세로로)", act("rotation", "mode", "portrait"));
         put(c, acts, "rotate_auto", "Turn auto-rotate on (자동 회전)", act("rotation", "mode", "auto"));
         put(c, acts, "close_app", "Close the app in front and go to the home screen (이 앱 꺼 줘, 닫아 줘)", obj("act", "do", "tool", "close_app"));

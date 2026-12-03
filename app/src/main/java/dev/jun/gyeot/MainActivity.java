@@ -1043,7 +1043,7 @@ public final class MainActivity extends Activity {
             }), new LinearLayout.LayoutParams(-1, -2));
         }
         choices.addView(ui.label("대화 중 모델을 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
-        if (GeminiProtocol.extended(store.liveModel())) {
+        if (GeminiProtocol.thinks(store.liveModel())) {
             choices.addView(ui.sectionHeader("Live 생각 깊이"));
             choices.addView(ui.reasoningChoices(Reasoning.Profile.of(java.util.List.of("low", "medium", "high"), "medium"), store.liveThinkingLevel().toLowerCase(Locale.ROOT), value -> {
                 store.settings.edit().putString("liveThinkingLevel", (value.isEmpty() ? "medium" : value).toUpperCase(Locale.ROOT)).apply(); store.changed();
@@ -1292,7 +1292,7 @@ public final class MainActivity extends Activity {
             orb.state(VoiceOrb.of(store));
             orbTitle.setText(!store.voiceActive ? "눌러서 말하기" : offline ? "오프라인" : store.muted ? "음소거됨" : connecting ? "연결하는 중…" : !store.outputDraft.isBlank() ? "말하는 중" : thinking ? store.thinkingName() + " · 생각하는 중…" : "듣고 있어요");
             RealtimeVoice.Kind realtime = store.assistantRealtime();
-            String model = AppStore.modelLabel(INTERPRETER.equals(mode) ? GeminiProtocol.TRANSLATE : DICTATION.equals(mode) ? GeminiProtocol.TRANSCRIBE
+            String model = AppStore.modelLabel(INTERPRETER.equals(mode) ? GeminiProtocol.translateModel() : DICTATION.equals(mode) ? GeminiProtocol.TRANSCRIBE
                 : store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : realtime != null ? realtime.model : store.activeModel() == null ? store.liveModel() : store.activeModel());
             orbSub.setText(offline ? "인터넷이 돌아오면 이어서 연결해요" : thinking ? Math.max(0, (System.currentTimeMillis() - store.thinkingStartedAt()) / 1000) + "초째 · 그동안 말을 걸어도 돼요"
                 : store.voiceActive ? "구슬을 누르면 대화를 끝내요" : model + (ASSISTANT.equals(mode) ? " · 검색 " + (store.searchWanted() ? "켜짐" : "꺼짐") : ""));
@@ -4924,7 +4924,7 @@ public final class MainActivity extends Activity {
         ui.addRow(model, ui.choiceRow("음성 모델", "음성 모델", "통역·받아쓰기는 전용 모델을 써요", modelLabels, modelIndex, position -> {
             store.settings.edit().putString("liveModel", GeminiProtocol.LIVE_MODELS[position][0]).apply(); store.changed(); showTab(2);
         }), false);
-        if (GeminiProtocol.extended(store.liveModel())) {
+        if (GeminiProtocol.thinks(store.liveModel())) {
             int depth = java.util.Arrays.asList(GeminiProtocol.THINKING_LEVELS).indexOf(store.liveThinkingLevel());
             ui.addRow(model, ui.choiceRow("생각 깊이", "생각 깊이", "기본은 보통이에요", new String[]{"낮음 · 빠르게 답해요", "보통 · 기본", "높음 · 어려운 요청을 더 오래 생각해요"}, depth, index -> {
                 store.settings.edit().putString("liveThinkingLevel", GeminiProtocol.THINKING_LEVELS[index]).apply(); store.changed();
@@ -4937,11 +4937,11 @@ public final class MainActivity extends Activity {
             TextView spent = ui.label("모든 Live 모델의 한도가 다 찼어요. 한 시간쯤 뒤에 다시 시도하거나 aistudio.google.com/rate-limit에서 한도를 확인해 주세요.", 12, ERROR);
             spent.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); add(spent, 0);
         } else if (!active.equals(store.liveModel())) {
-            TextView moved = ui.label(AppStore.modelLabel(store.liveModel()) + " 한도가 다 차서 지금은 " + AppStore.modelLabel(active) + "(으)로 연결해요. 한 시간 뒤 다시 " + AppStore.modelLabel(store.liveModel()) + "을(를) 써요.", 12, ERROR);
+            TextView moved = ui.label(AppStore.modelLabel(store.liveModel()) + "을(를) 지금 쓸 수 없어서(한도 또는 이 키) 지금은 " + AppStore.modelLabel(active) + "(으)로 연결해요. 한 시간 뒤 다시 " + AppStore.modelLabel(store.liveModel()) + "을(를) 써요.", 12, ERROR);
             moved.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); add(moved, 0);
             add(ui.actions(ui.chip(AppStore.modelLabel(store.liveModel()) + " 지금 다시 쓰기", () -> { store.clearExhausted(store.liveModel()); showTab(2); })), 0);
         }
-        add(ui.footer("한도가 차면 Extended Thinking → 3.8 Live → 3.1 → 2.5 순서로 쓸 수 있는 모델로 이어 가요. 최근 대화도 함께 넘겨요."), 0);
+        add(ui.footer("한도가 차거나 이 키로 열리지 않으면 4 Live → 3.8 Extended Thinking → 3.8 Live → 3.1 → 2.5 순서로 쓸 수 있는 모델로 이어 가요. 최근 대화도 함께 넘겨요."), 0);
     }
     /** Search, listening, speaking and the interpreter's languages, whichever engine the assistant runs on (realtime: GPT·Grok, or null). */
     private void pageVoiceRest(RealtimeVoice.Kind realtime) {
@@ -5859,7 +5859,8 @@ public final class MainActivity extends Activity {
         // Every offered Live model, then the transcriber: {mode, model id, label}.
         List<String[]> targets = new ArrayList<>();
         for (String[] model : GeminiProtocol.LIVE_MODELS) targets.add(new String[]{ASSISTANT, model[0], model[1]});
-        targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE, "3.5 Live Translate (통역)"});
+        targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE, "4 Live Translate (통역)"});
+        targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE_35, "3.5 Live Translate (통역 예비)"});
         targets.add(new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "3.5 Transcribe (자막·받아쓰기)"});
         // One line per target, plus the search provider check at the end.
         String[] lines = new String[targets.size() + 1]; boolean[] ok = new boolean[targets.size()];
@@ -5932,6 +5933,7 @@ public final class MainActivity extends Activity {
         lines[index] = target[2] + (step == WITHOUT_SEARCH ? ": Google 검색 없이 다시 확인 중…" : step == SEARCH_AGAIN ? ": Google 검색 한 번 더 확인 중…" : ": 확인 중…");
         show(result, String.join("\n", lines));
         GeminiProtocol.Options options = store.options(false, target[1]); options.search = searched;
+        if (INTERPRETER.equals(target[0])) options.translate = target[1];
         int run = probeRun;
         Runnable next = () -> main.postDelayed(() -> probeNext(key, targets, index + 1, WITH_SEARCH, null, lines, ok, result, fix), 1500);
         GeminiSession[] self = new GeminiSession[1];

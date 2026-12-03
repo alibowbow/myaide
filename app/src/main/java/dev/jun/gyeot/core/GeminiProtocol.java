@@ -11,21 +11,39 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /** Native WebSocket protocol. No SDK, browser, screen capture or UI automation. */
 public final class GeminiProtocol {
+    /**
+     * Gemini 4 Live (2026-12-02, AI Studio's free keys too): it takes the place of both 3.8 Live and 3.8 Live Extended Thinking,
+     * and keeps the thinking level (LOW · MEDIUM · HIGH). It is a Live (websocket) model only. The 3.8 two stay offered below it.
+     */
+    public static final String LIVE_4 = "gemini-4-live";
     public static final String LIVE = "gemini-3.8-live";
-    public static final String EXTENDED = "gemini-3.8-live-extended-thinking", DEFAULT_LIVE = EXTENDED;
+    public static final String EXTENDED = "gemini-3.8-live-extended-thinking", DEFAULT_LIVE = LIVE_4;
     /**
      * Gemini 2.5 Flash Live (native audio): the one offered Live model that takes thinkingBudget. Unset it thinks dynamically
      * before every answer; 0 turns that off (Google's thinking docs).
      */
     public static final String FLASH_25 = "gemini-2.5-flash-native-audio-preview-12-2025";
-    public static final String TRANSLATE = "gemini-3.5-live-translate-preview";
+    /** 통역: Gemini 4 Live Translate, and 3.5 Live Translate when this key cannot open it (translateModel). */
+    public static final String TRANSLATE = "gemini-4-live-translate", TRANSLATE_35 = "gemini-3.5-live-translate-preview";
+    private static volatile String translateModel = TRANSLATE;
+    /** The Translate model the interpreter connects to now. */
+    public static String translateModel() { return translateModel; }
+    /**
+     * The interpreter's first connection was refused for its model (not found or not offered to this key, or a free-tier limit):
+     * from now on it uses 3.5 Live Translate. False when it already does, so the refusal is said as it is.
+     */
+    public static boolean translateRefused(String reason) {
+        if (!TRANSLATE.equals(translateModel) || !(modelRefused(reason) || quotaError(reason))) return false;
+        translateModel = TRANSLATE_35; return true;
+    }
     public static final String[] THINKING_LEVELS = {"LOW", "MEDIUM", "HIGH"};
     /**
      * Live models the user can pick when one is unavailable to their project (a free-tier limit of 0 reports as "quota exceeded"
      * even before first use). Ids from Google's Live API model listings; the first is the default.
      */
     public static final String[][] BUILT_IN_LIVE = {
-        {EXTENDED, "Gemini 3.8 Live Extended Thinking (기본)"},
+        {LIVE_4, "Gemini 4 Live (기본)"},
+        {EXTENDED, "Gemini 3.8 Live Extended Thinking"},
         {LIVE, "Gemini 3.8 Live"},
         {"gemini-3.1-flash-live-preview", "Gemini 3.1 Flash Live (미리보기)"},
         {FLASH_25, "Gemini 2.5 Flash 네이티브 오디오 (미리보기)"}};
@@ -116,6 +134,10 @@ public final class GeminiProtocol {
         public String voiceStyle = "";
         /** Live model for conversation and background research; translation has its own model. */
         public String model = DEFAULT_LIVE, thinkingLevel = "MEDIUM";
+        /** The model refused the thinking level at setup (thinks, not Extended Thinking): this connection goes without it. */
+        public boolean depthRefused;
+        /** The Translate model this interpreter connection opens ("": translateModel()); 연결 확인 tries each by name. */
+        public String translate = "";
         /** Translate has one target per connection; switching direction starts a fresh connection. */
         public boolean translateToKorean = true;
         /** Explicit target for one Translate channel; a conversation owns one channel per target. */
@@ -184,13 +206,13 @@ public final class GeminiProtocol {
         // BidiGenerateContentSetup owns transcription; only translationConfig is nested in generationConfig.
         // The translation guide's nested transcription example is rejected by the runtime with close 1007.
         // Translate accepts audio only: no instructions, tools, voice, VAD, thinking or resumption.
-        if (INTERPRETER.equals(mode)) return obj("setup", obj("model", "models/" + TRANSLATE,
+        if (INTERPRETER.equals(mode)) return obj("setup", obj("model", "models/" + (options.translate.isBlank() ? translateModel() : options.translate),
             "inputAudioTranscription", obj(), "outputAudioTranscription", obj(),
             "generationConfig", obj("responseModalities", arr("AUDIO"),
                 "translationConfig", obj("targetLanguageCode", translationTarget(options), "echoTargetLanguage", false))));
         boolean transcript = mode.equals(DICTATION);
         JSONObject generation = obj("responseModalities", arr(transcript ? "TEXT" : "AUDIO"));
-        if (!transcript && extended(options.model)) merge(generation, "thinkingConfig", obj("thinkingLevel", thinkingLevel(options.thinkingLevel)));
+        if (!transcript && depth(options)) merge(generation, "thinkingConfig", obj("thinkingLevel", thinkingLevel(options.thinkingLevel)));
         // 2.5 Flash otherwise thinks before every spoken answer; the voice call answers at once (background work keeps thinking).
         if (quickAnswer(mode, options)) merge(generation, "thinkingConfig", obj("thinkingBudget", 0));
         if (!transcript && !options.voice.isBlank()) merge(generation, "speechConfig", obj("voiceConfig", obj("prebuiltVoiceConfig", obj("voiceName", options.voice))));
@@ -301,6 +323,24 @@ public final class GeminiProtocol {
         return DEFAULT_LIVE;
     }
     public static boolean extended(String model) { String id = liveModel(model); return EXTENDED.equals(id) || id.endsWith("-live-extended-thinking"); }
+    private static final Pattern LIVE_GENERATION = Pattern.compile("^gemini-(\\d+)(?:\\.\\d+)?-live$");
+    /**
+     * Whether this Live model takes a thinking level (LOW · MEDIUM · HIGH): Extended Thinking, and Gemini 4 Live and later Live
+     * models (not 3.8 Live). The thinking level alone: the background calls (NON_BLOCKING) and v1alpha stay Extended Thinking's.
+     */
+    public static boolean thinks(String model) {
+        if (extended(model)) return true;
+        java.util.regex.Matcher m = LIVE_GENERATION.matcher(liveModel(model));
+        return m.matches() && Integer.parseInt(m.group(1)) >= 4;
+    }
+    /** Whether this connection's setup sends the thinking level. */
+    public static boolean depth(Options options) { return thinks(options.model) && (extended(options.model) || !options.depthRefused); }
+    /** A refusal of the model itself (not found, not offered for Live): never a key or quota problem. */
+    public static boolean modelRefused(String reason) {
+        String lower = reason == null ? "" : reason.toLowerCase(Locale.ROOT);
+        if (AUTH.matcher(lower).find() || QUOTA.matcher(lower).find() || FREE_TIER_BLOCKED.matcher(lower).find()) return false;
+        return MODEL.matcher(lower).find();
+    }
     /** Whether this connection turns 2.5 Flash's thinking off: voice calls only (not background work or the browser's Live control). */
     public static boolean quickAnswer(String mode, Options options) {
         return ASSISTANT.equals(mode) && !options.browserOnly && options.quickAnswer && FLASH_25.equals(liveModel(options.model));

@@ -155,6 +155,7 @@ final class BuddyActs {
                 case "navigate" -> { return navigate(context, act, overlay); }
                 case "navigate_end" -> { return endNavigation(context, overlay); }
                 case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
+                case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true)); }
                 case "play" -> { return play(context, act, overlay); }
                 case "share" -> { return share(context, act, overlay); }
                 case "message" -> { return message(context, act, overlay); }
@@ -487,6 +488,30 @@ final class BuddyActs {
             return started(context, DeviceActionRunner.start(context, home, overlay), "", true);
         }
         return fail(PhoneService.connected() ? "버튼을 누르지 못했어." : "그건 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", PhoneService.connected() ? "" : "accessibility");
+    }
+    /**
+     * The video in front in full screen or out of it (PhoneService.videoFullScreen, core/VideoScreen; 2026-12-03 기록: "유튜브
+     * 화면 전체 크기로 해 줘" was held in landscape twice, there being no such act). Why not, with the words the screen showed, goes
+     * to the phone log; the line keeps only the why.
+     */
+    private static BuddyVoice.Outcome videoFullScreen(Context context, boolean on) {
+        if (!PhoneService.connected() && PhoneService.videoScreens == null)
+            return fail("영상 전체 화면은 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", "accessibility");
+        String[] outcome = {null};
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Runnable go = () -> PhoneService.videoFullScreen(on, why -> { outcome[0] = why; done.countDown(); });
+        // On the main thread its steps could not run while this waits: started, and said as begun.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { go.run(); return outcome[0] == null ? said("") : said(on ? "영상 전체 화면으로 할게." : "전체 화면에서 나올게."); }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(go);
+        try { done.await(6, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        String why = outcome[0];
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        if (why == null) { store.phoneLog("  · 퍼레 · 영상 전체 화면 " + (on ? "켜기" : "끄기") + " · 6초 안에 끝나지 않음"); return fail("영상 화면이 바뀌지 않았어.", ""); }
+        if (why.isEmpty()) return said(on ? "영상 전체 화면으로 했어." : "전체 화면에서 나왔어.");
+        if (dev.jun.gyeot.core.VideoScreen.ALREADY.equals(why)) return said(on ? "이미 전체 화면이야." : "지금 전체 화면이 아니야.");
+        store.phoneLog("  · 퍼레 · 영상 전체 화면 " + (on ? "켜기" : "끄기") + " 못 함 · " + why);
+        int cut = why.indexOf(" · 보인 글자");
+        return fail(cut > 0 ? why.substring(0, cut) : why, why.startsWith("접근성") ? "accessibility" : "");
     }
     /** How the navigation apps word the button that ends guidance, and the one that confirms it (its whole words: PressLabels.whole). */
     static final java.util.List<String> NAV_END = java.util.List.of("안내종료", "안내 종료", "길안내 종료", "경로 안내 종료", "경로안내 종료", "안내 끝내기", "종료"),
