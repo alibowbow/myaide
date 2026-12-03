@@ -900,7 +900,7 @@ final class BuddyTalk {
     /** The saved places (내비게이션 → 자주 가는 곳): their words go as the destination as said, "집으로 가자" → {"tool":"navigate","destination":"집"}. */
     static String places(AppStore store) {
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> saved = store.savedPlaces(); if (saved.isEmpty()) return "";
-        StringBuilder out = new StringBuilder("- 사용자가 저장해 둔 자주 가는 곳이야. 이 말로 길을 부탁하면 묻지 말고 그 부르는 말만 그대로 destination으로 써(괄호 속 이름·주소는 쓰지 마, 예: \"destination\":\"집\"):");
+        StringBuilder out = new StringBuilder("- 사용자가 저장해 둔 자주 가는 곳이야. 이 말로 길을 부탁하면 묻지 말고 그 부르는 말만 그대로 destination으로 써(괄호 속 이름·주소는 쓰지 마, 예: \"destination\":\"집\"). 사용자가 그 부르는 말을 하지 않았으면 몇 글자 같아도 저장한 곳이 아니야: 들은 곳 이름 그대로 써(\"사천역 가자\"는 사천집이 아니라 \"사천역\"):");
         for (dev.jun.gyeot.core.SavedPlaces.Saved one : saved) out.append(" ").append(String.join("/", one.words())).append("(").append(one.name().isEmpty() ? one.address() : one.name()).append(")");
         return out.append("\n").toString();
     }

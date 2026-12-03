@@ -245,6 +245,48 @@ public final class VoiceWords {
         if (playing || w.length != 2 || w[0].length() > 4 || WHOSE.matcher(w[0]).find()) return "";
         return place(w[1], places) != null ? w[1] : "";
     }
+    // ── a saved place the user did not say ─────────────────────────────────────────
+
+    /** A place anyone goes to by its name (…역, 터미널, 공항, 시청, 병원 …): never one of the user's saved places by a likeness of sound. */
+    private static final Pattern PUBLIC = Pattern.compile("(?:역|기차역|간이역|터미널|정류장|정류소|공항|항|시청|군청|구청|도청|주민센터|행정복지센터|병원|의원|보건소|공원|대학교|대학|"
+        + "학교|시장|마트|백화점|아울렛|해수욕장|해변|휴게소|나들목|IC|ic|톨게이트|대교|성당|교회|도서관|박물관|미술관|경찰서|지구대|소방서|우체국|은행|호텔|리조트|"
+        + "캠핑장|골프장|경기장|체육관|운동장|수목원|유원지|산|섬|항구|부두|댐|저수지|광장|타워)$");
+    /** 퍼레 called at the start ("퍼레야, …"). */
+    private static final Pattern CALLED = Pattern.compile("^(?:들)?퍼레(?:야|아)?[\\s,.!~]*");
+    /**
+     * Where to go when the brain chose a saved place (자주 가는 곳) for words that never say it (준: "사천역 간이역 가자를 사천집 가자로
+     * 알아들어", 2026-12-03): the place the user named, when it is one anyone goes to by its name (…역, 터미널, 공항 …) and no word
+     * of the saved place is in what was said; else destination as the brain gave it. "엄마네 가자" for 엄마집 (the brain's
+     * reading of 준's own words) and "우리 집 가자" for 집 stay as they were.
+     */
+    public static String heardPlace(String destination, String heard, List<SavedPlaces.Saved> places) {
+        SavedPlaces.Saved saved = destination == null ? null : SavedPlaces.match(destination, places);
+        if (saved == null || heard == null || heard.isBlank()) return destination;
+        String words = CALLED.matcher(heard.strip()).replaceFirst("").strip();
+        if (SavedPlaces.says(words, saved)) return destination;
+        String said = placeSaid(words);
+        if (said.isEmpty()) said = publicWords(words);
+        said = said.replaceAll("(?:으로|로|에|까지|쪽으로|쪽)$", "").strip();
+        String flat = said.replaceAll("\\s+", "");
+        if (flat.isEmpty() || SavedPlaces.own(said) || !PUBLIC.matcher(flat).find() && !publicWord(said)) return destination;
+        return said;
+    }
+    private static boolean publicWord(String said) {
+        for (String w : said.split("\\s+")) if (PUBLIC.matcher(w.replaceAll("(?:으로|로|에|까지)$", "")).find() && w.length() >= 2) return true;
+        return false;
+    }
+    /** "사천역 간이역 가는 길 알려 줘" → "사천역 간이역": the first word that names a public place, with the next one when it does too. */
+    private static String publicWords(String words) {
+        String[] w = words.split("\\s+");
+        for (int i = 0; i < w.length; i++) {
+            String one = w[i].replaceAll("(?:으로|로|에|까지|에서)$", "");
+            if (one.length() < 2 || !PUBLIC.matcher(one).find()) continue;
+            if (i + 1 < w.length) { String next = w[i + 1].replaceAll("(?:으로|로|에|까지|에서)$", ""); if (next.length() >= 2 && PUBLIC.matcher(next).find()) return one + " " + next; }
+            return one;
+        }
+        return "";
+    }
+
     // ── a waiting question's yes ──────────────────────────────────────────────────
 
     // 준's "가져." (가 줘) after "홈 화면으로 갈까요?" went to the model as noise (2026-12-03 기록): the short ways of saying yes, as

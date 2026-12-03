@@ -1662,12 +1662,15 @@ public class BuddyBrainTests {
             talk.start("[[\"user\",\"내일 부산 가\"],[\"assistant\",\"좋겠다! 조심히 다녀와\"]]");
             shadowOf(Looper.getMainLooper()).idle();
             assertEquals(1, ears.size());
+            talk.cued = "";
             ears.get(0).ready(); ears.get(0).heard("뭐 챙겨 갈까");
             until[0] = () -> !asks.isEmpty(); settle.run();
             assertEquals(1, asks.size());
+            // No "음…" the moment the words end (준: "퍼레 대화가 충분히 빨라서 프리셋 말을 많이 안 써도 될듯"): only a slow brain gets one.
+            assertEquals("no sound as the words end", "", talk.cued);
             assertTrue("the typed turns go along", asks.get(0).turns().stream().anyMatch(x -> x[1].equals("내일 부산 가")));
             assertNotNull("the user's own words may do a thing", asks.get(0).doIt());
-            // A slow brain: one more "음…" once 3.5 s have gone by with no sound, and only once.
+            // A slow brain: one "음…" once 3 s have gone by with no sound, and only once.
             talk.cued = "";
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(BuddyVoice.STILL_MS + 200));
             assertEquals("think", talk.cued);

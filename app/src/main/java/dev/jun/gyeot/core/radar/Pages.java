@@ -94,6 +94,40 @@ public final class Pages {
         int candidates = 0;
         for (ThemeBook.Theme t : store.themes(now).themes) if (t.status.equals("candidate")) candidates++;
         Bars.put(o, "candidates", candidates);
+        // The first five of 추천 종목, for the overview's card (the 추천 tab reads them all).
+        JSONArray top = picks(store, r, now).optJSONArray("picks");
+        JSONArray five = new JSONArray();
+        for (int i = 0; top != null && i < Math.min(5, top.length()); i++) five.put(top.opt(i));
+        Bars.put(o, "picks", five);
+        return o;
+    }
+
+    // ---- 추천 종목 ----
+
+    /** The watched themes' stocks ranked (Picks), with names and market caps from the last market list and filings' risk. */
+    public static JSONObject picks(RadarStore store, Radar.Run r, long now) {
+        List<Feeds.Listing> market = new ArrayList<>();
+        Engine.market(store, market);
+        Map<String, String> names = new HashMap<>();
+        Map<String, Double> caps = new HashMap<>();
+        for (Feeds.Listing l : market) {
+            names.put(l.symbol(), l.name());
+            if (Bars.good(l.marketCap()) && l.marketCap() > 0) caps.put(l.symbol(), l.marketCap());
+        }
+        Map<String, Double> risk = new HashMap<>();
+        JSONObject filings = store.read("risk.json");
+        for (String k : Bars.keys(filings)) { JSONObject x = filings.optJSONObject(k); if (x != null) risk.put(k, x.optDouble("risk", 0)); }
+        Picks.Ranking ranking = Picks.rank(r, risk, caps, now);
+        JSONArray list = new JSONArray();
+        for (Picks.Pick p : ranking.picks()) list.put(p.toJson(names.get(p.symbol)));
+        JSONObject o = new JSONObject();
+        Bars.put(o, "as_of_date", LocalDate.ofEpochDay(r.asOf).toString()); Bars.put(o, "provisional", r.provisional);
+        Bars.put(o, "picks", list);
+        Bars.put(o, "considered", ranking.considered()); Bars.put(o, "no_quote", ranking.noQuote()); Bars.put(o, "penny", ranking.penny());
+        Bars.put(o, "thin_themes", ranking.thinThemes());
+        Bars.put(o, "method", Picks.METHOD);
+        Bars.put(o, "note", "테마 분석으로 고른 관찰 후보예요 · 매수·매도 신호가 아니고 주문하지 않아요 · 시세는 지연"
+                + (r.provisional ? " · 장중 잠정 시세라 마감 뒤에 바뀔 수 있어요" : ""));
         return o;
     }
     /** Each feed with its state in words (no keys or tokens are ever in it). */

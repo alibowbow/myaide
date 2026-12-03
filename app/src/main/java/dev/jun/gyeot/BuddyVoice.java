@@ -216,7 +216,7 @@ final class BuddyVoice {
                 String said = gate(BuddyTalk.heard(context, words.strip()));
                 if (said == null) { passed(); return; } // a song's words over the music, not said to 퍼레
                 // Words 퍼레 answers itself (core/VoiceTurns) have no "음…" before them.
-                heardSome = true; silences = 0; micSince = 0; if (turn(said, false) == dev.jun.gyeot.core.VoiceTurns.Kind.NONE) filler(said); think(said, false);
+                heardSome = true; silences = 0; micSince = 0; think(said, false);
             }
             @Override public void failed(String reason) {
                 if (!on || mine != generation) return;
@@ -235,7 +235,7 @@ final class BuddyVoice {
      */
     private void listenOwn(int mine) {
         capture = VoiceCapture.start(7000, new VoiceCapture.Heard() {
-            @Override public void speech(short[] pcm) { if (on && mine == generation) { capture = null; heardAt = android.os.SystemClock.uptimeMillis(); if (!gated()) filler(null); hear(pcm, mine, false); } }
+            @Override public void speech(short[] pcm) { if (on && mine == generation) { capture = null; heardAt = android.os.SystemClock.uptimeMillis(); hear(pcm, mine, false); } }
             @Override public void silent() { if (on && mine == generation) { capture = null; quiet(false); } }
             @Override public void failed(String why) {
                 if (!on || mine != generation) return;
@@ -370,11 +370,13 @@ final class BuddyVoice {
     private void hintsFor(String line) {
         try { io.execute(() -> hints = hints(context, store, line)); } catch (RuntimeException stopped) { /* the talk ended */ }
     }
-    /** 퍼레's names, the saved places' names, the apps just used, 퍼레's toys, clothes and plays, the names in line. Off the main thread. */
+    /**
+     * 퍼레's names, the apps just used, 퍼레's toys, clothes and plays, the names in line. Off the main thread. Not the saved places'
+     * words: Whisper wrote the prompt's 사천집 for 준's "사천역 간이역 가자" (2026-12-03), and 집 · 회사 need no help to be heard.
+     */
     static List<String> hints(Context c, AppStore store, String line) {
         List<String> names = new ArrayList<>(List.of("퍼레", "퍼레야", "들퍼레"));
-        List<String> places = new ArrayList<>();
-        try { for (dev.jun.gyeot.core.SavedPlaces.Saved p : store.savedPlaces()) { places.addAll(p.words()); places.add(p.name()); } } catch (RuntimeException unreadable) {}
+        List<String> places = List.of();
         List<String> labels = new ArrayList<>();
         try {
             JSONArray recent = new JSONArray(c.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).getString("recentLabels", "[]"));
@@ -490,8 +492,6 @@ final class BuddyVoice {
             if (f != null) cues.put(kind, new Cue(f));
         }
     }
-    /** A sound while the answer is made, right as the user stops talking (most turns, a different one each time). */
-    private void filler(String said) { if (Math.random() < .8) thinkCue(said); }
     /**
      * "음…" while the answer is made: a calm one when the user is down (core/VoiceTone.calm: not "오, 좋아!" to "나 오늘 너무
      * 속상해"), else any (made ahead).
@@ -654,8 +654,12 @@ final class BuddyVoice {
     static java.util.function.BiConsumer<Context, BuddyTalk.Ask> brain = BuddyTalk::reply;
     /** The brain's failures in a row in this talk: the first asks to hear it again, the second ends the talk. */
     private int failures;
-    /** Thinking this long after the words with no sound yet: one more "음…" (once a turn). */
-    static final long STILL_MS = 3500;
+    /**
+     * Thinking this long after the words with no sound yet: one "음…" (once a turn). The only one: the "음…" the moment the words
+     * ended (8 turns in 10) went, as 퍼레 answers fast enough and the answer waited for it (준: "퍼레 대화가 충분히 빨라서 프리셋
+     * 말을 많이 안 써도 될듯", 2026-12-03).
+     */
+    static final long STILL_MS = 3000;
     /** The turn whose answer is awaited (answers' count then; 0: none). */
     private int awaited;
     private void answer(String said, boolean guest) {
@@ -1185,7 +1189,7 @@ final class BuddyVoice {
         if (over != o) return; // stopped: the talk moved on
         over = null;
         if (!on) return;
-        if (said != null) { heardAt = android.os.SystemClock.uptimeMillis(); if (!gated()) filler(null); hear(said, generation, true); return; }
+        if (said != null) { heardAt = android.os.SystemClock.uptimeMillis(); hear(said, generation, true); return; }
         if (o.listening && silent && !afterCut) { quiet(false); return; }
         if (afterCut && silent && held != null) { doHeld(); return; } // nothing said after cutting in: the thing promised is done
         if (o.listening || afterCut) listen();

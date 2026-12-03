@@ -286,6 +286,9 @@ final class BuddyActs {
         String mode = dev.jun.gyeot.core.NaverPlaces.mode(said.isEmpty() ? store.navigationMode() : said);
         DeviceActions.Action action; dev.jun.gyeot.core.NaverPlaces.Place place = null;
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> all = store.savedPlaces();
+        // A saved place the user never said (준: "사천역 간이역 가자를 사천집 가자로 알아들어"): the place they named instead.
+        String named = dev.jun.gyeot.core.VoiceWords.heardPlace(destination, HEARD.get(), all);
+        if (named != null && !named.equals(destination)) { store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ → 들은 말은 ‘" + named + "’이라 자주 가는 곳이 아님"); destination = named; }
         dev.jun.gyeot.core.SavedPlaces.Saved saved = dev.jun.gyeot.core.SavedPlaces.match(destination, all);
         // 홈 · 홈 화면 · 바탕화면 is the launcher, never a place to drive to (준's "홈으로 가 줘" started guidance to ‘홈’), unless a
         // saved place is called that.

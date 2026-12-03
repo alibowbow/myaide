@@ -3000,7 +3000,8 @@ public final class AssistantService extends Service {
         committedPhoneInput = -1; measuredPhoneInput = -1;
         connectionRevision++;
         LiveVoiceSession old = voice; voice = null; if (old != null) old.close();
-        TranslationSession oldInterpreter = interpreter; interpreter = null; if (oldInterpreter != null) oldInterpreter.close();
+        TranslationSession oldInterpreter = interpreter; interpreter = null;
+        if (oldInterpreter != null) { String unplayed = oldInterpreter.report(); if (!unplayed.isEmpty()) store.phoneLog("  · 통역 · " + unplayed); oldInterpreter.close(); }
         clearScreenLook(false);
         for (DirectPhone call : new ArrayList<>(directPhoneCalls.values())) cancelDirectPhone(call.id, false);
         if (translationCaptionCommit != null) main.removeCallbacks(translationCaptionCommit);
@@ -3177,7 +3178,9 @@ public final class AssistantService extends Service {
                 boolean guidance = SystemClock.uptimeMillis() < navVoiceUntil;
                 // Through the phone speaker the model would hear itself and cut its own answer short.
                 if (echoGuard && !privateOutput && (guidance || output != null && output.isAudible())) {
-                    TranslationSession current = interpreter; if (current != null) { current.send(GeminiProtocol.audioStreamEnd()); return; }
+                    // Live Translate takes one continuous stream: it hears a quiet room while the translation plays, never an end
+                    // of input (준: "통역이 아예 작동안해": 4 Live Translate heard one word, then nothing).
+                    TranslationSession current = interpreter; if (current != null) { current.audio(new byte[pcm.length]); return; }
                     // Another app's voice plays (the answer paused for it): heard, it is that voice, never a barge-in.
                     if (guidance || output == null || output.yielded()) return;
                     if (!bargedIn(epoch, output, pcm)) return;

@@ -95,9 +95,7 @@ final class TranslationSession {
         if (ready && !stopped) listener.output(targets[index], text);
     }
     private synchronized void receivedAudio(int index, byte[] pcm) {
-        if (!ready || stopped) return;
-        try { play(audio.push(index, pcm, now())); }
-        catch (IllegalStateException error) { fail(error.getMessage(), false); }
+        if (ready && !stopped) play(audio.push(index, pcm, now()));
     }
     private synchronized void completedAudio(int index) { if (ready && !stopped) play(audio.finish(index, now())); }
     private synchronized void drainAudio() { if (ready && !stopped) play(audio.poll(now())); }
@@ -126,29 +124,56 @@ final class TranslationSession {
         if (drain != null) drain.cancel(false);
         audio.clear(); for (Channel channel : channels) if (channel != null) channel.close();
     }
+    /** What was not played, for the call's log ("" when everything was): seconds of silence and of overflow. */
+    synchronized String report() {
+        String silent = audio.silentBytes >= 24_000 * 2 ? String.format(java.util.Locale.ROOT, "무음 %.1f초 안 틂", audio.silentBytes / 48_000.0) : "";
+        String dropped = audio.droppedBytes > 0 ? String.format(java.util.Locale.ROOT, "겹쳐 밀린 번역 %.1f초 버림", audio.droppedBytes / 48_000.0) : "";
+        return silent.isEmpty() ? dropped : dropped.isEmpty() ? silent : silent + " · " + dropped;
+    }
     void afterClosed(Runnable done) {
         AtomicInteger remaining = new AtomicInteger(channels.length);
         for (Channel channel : channels) channel.afterClosed(() -> { if (remaining.decrementAndGet() == 0) done.run(); });
     }
 
-    /** Preserve phrase order when the two servers return audio at overlapping times. */
+    /**
+     * Preserve phrase order when the two servers return audio at overlapping times.
+     *
+     * 준: "통역이 아예 작동안해" (2026-12-04, 0.4.723): Live Translate is continuous, and a channel can stream audio while nobody
+     * speaks. That silence kept its channel the speaking one (so the other's translation waited until "번역 음성이 너무 많이 겹쳤어요"
+     * closed the call) and kept the phone's speaker busy (so the echo guard held the microphone shut and the model heard one word).
+     * Silence after a channel's voice has stopped for HANGOVER_MS is not played: it neither holds the turn nor the speaker. Too much
+     * waiting drops its oldest part instead of ending the call.
+     */
     static final class AudioOrder {
         static final long QUIET_MS = 500;
+        /** A pause inside a sentence stays; silence beyond it is dropped. */
+        static final long HANGOVER_MS = 400;
+        /** Peak (16-bit) at or below which a chunk is silence: about −40 dBFS, under the softest translated syllable. */
+        static final int SILENT_PEAK = 320;
         static final int LIMIT = 24_000 * 2 * 15;
         static final class Part {
             final int channel; final byte[] pcm;
             Part(int channel, byte[] pcm) { this.channel = channel; this.pcm = pcm; }
         }
         private final ArrayDeque<Part> pending = new ArrayDeque<>();
+        private final java.util.Map<Integer, Long> voicedAt = new java.util.HashMap<>();
         private int active = -1, bytes;
         private long quietAt;
+        /** Bytes of silence and of overflow not played, for the call's log. */
+        long silentBytes, droppedBytes;
         List<Part> push(int channel, byte[] pcm, long now) {
             List<Part> result = new ArrayList<>(poll(now));
             if (pcm.length == 0) return result;
+            if (peak(pcm) > SILENT_PEAK) voicedAt.put(channel, now);
+            else {
+                Long voiced = voicedAt.get(channel);
+                if (voiced == null || now - voiced > HANGOVER_MS) { silentBytes += pcm.length; return result; }
+            }
             if (active == -1 || active == channel) {
                 active = channel; quietAt = now + QUIET_MS; result.add(new Part(channel, pcm));
             } else {
-                if (pcm.length > LIMIT - bytes) throw new IllegalStateException("번역 음성이 너무 많이 겹쳤어요. 잠시 멈춘 뒤 차례로 말해 주세요.");
+                while (!pending.isEmpty() && pcm.length > LIMIT - bytes) { Part old = pending.remove(); bytes -= old.pcm.length; droppedBytes += old.pcm.length; }
+                if (pcm.length > LIMIT - bytes) { droppedBytes += pcm.length; return result; }
                 pending.add(new Part(channel, pcm)); bytes += pcm.length;
             }
             return result;
@@ -165,6 +190,12 @@ final class TranslationSession {
         List<Part> finish(int channel, long now) {
             if (active != channel) return List.of(); quietAt = now; return poll(now);
         }
-        void clear() { pending.clear(); bytes = 0; active = -1; quietAt = 0; }
+        void clear() { pending.clear(); voicedAt.clear(); bytes = 0; active = -1; quietAt = 0; }
+        /** The loudest 16-bit little-endian sample. */
+        static int peak(byte[] pcm) {
+            int peak = 0;
+            for (int i = 0; i + 1 < pcm.length; i += 2) { int v = Math.abs((short) ((pcm[i] & 0xff) | (pcm[i + 1] << 8))); if (v > peak) peak = v; }
+            return peak;
+        }
     }
 }

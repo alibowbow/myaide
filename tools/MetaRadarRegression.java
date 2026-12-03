@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -78,6 +79,7 @@ public final class MetaRadarRegression {
         run(bars);
         engine(bars);
         pages(bars);
+        picks(bars);
 
         System.out.println("MetaRadarRegression: " + pass + " passed, " + fail + " failed");
         for (String f : failures) System.out.println("  FAIL " + f);
@@ -755,6 +757,130 @@ public final class MetaRadarRegression {
         check("next: closed-only setting skips the session", Engine.nextRun(et(2026, 12, 2, 10, 0), 0) == et(2026, 12, 2, 16, 30));
         check("next: an early close ends the session's runs at 13:00", Engine.nextRun(et(2026, 11, 27, 12, 55), 30) == et(2026, 11, 27, 16, 30));
         check("next: a holiday is skipped", Engine.nextRun(et(2026, 12, 24, 20, 30), 30) == et(2026, 12, 28, 9, 50));
+    }
+
+    /**
+     * 추천 종목 (준: "테마분석기반으로 추천종목도 보여줘 순위매겨서"): the fixtures' run ranked, then each part of the rule moved on its own
+     * — an overextended or thin stock, a penny stock, a theme gone into decline, a substitute, missing numbers, filings' risk, a
+     * provisional day — and the ranking follows, saying why.
+     */
+    static void picks(Map<String, Bars> bars) throws Exception {
+        RadarStore s = new RadarStore(Files.createTempDirectory("radar-picks"));
+        FakeNet net = new FakeNet(bars, day(2026, 12, 2));
+        long evening = et(2026, 12, 2, 20, 30);
+        Engine.Fetch f = Engine.collect(s, net, evening, NOW);
+        Radar.Input in = Engine.input(s, f, evening);
+        Radar.Run r = Radar.run(in);
+        Engine.after(s, in, r, 0, evening);
+
+        JSONObject page = Pages.picks(s, r, evening);
+        JSONArray list = page.optJSONArray("picks");
+        check("picks: a ranking of the themes' stocks", list != null && list.length() >= 5 && list.length() <= Picks.TOP);
+        boolean sorted = true, ranged = true, once = true, said = true, summed = true;
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject p = list.getJSONObject(i), parts = p.getJSONObject("parts");
+            if (i > 0 && p.getDouble("score") > list.getJSONObject(i - 1).getDouble("score")) sorted = false;
+            if (p.getDouble("score") < 0 || p.getDouble("score") > 100) ranged = false;
+            if (!seen.add(p.getString("symbol"))) once = false;
+            if (p.getJSONArray("why").length() == 0 || !p.getJSONArray("why").getString(0).contains(p.getString("theme_name")) || p.getString("confidence").isEmpty()) said = false;
+            double sum = parts.getDouble("theme") + parts.getDouble("tie") + parts.getDouble("flow") + parts.getDouble("adjust");
+            if (sum > 0 && sum < 100 && Math.abs(sum - p.getDouble("score")) > 0.35) summed = false;
+        }
+        check("picks: best first", sorted);
+        check("picks: scores on 100", ranged);
+        check("picks: a stock once, under its strongest theme", once);
+        check("picks: each says its theme first, and how sure", said);
+        check("picks: the score is its parts", summed);
+        check("picks: names from the market list", !list.getJSONObject(0).optString("name").isEmpty());
+        check("picks: not advice, the rule said", page.optString("note").contains("주문하지 않아요") && page.optString("method").contains("백테스트로 맞추지 않았어요"));
+        JSONArray five = Pages.overview(s, r, f.notes, evening).optJSONArray("picks");
+        check("picks: the overview's card is the first five", five.length() == Math.min(5, list.length())
+                && five.getJSONObject(0).getString("symbol").equals(list.getJSONObject(0).getString("symbol")));
+
+        Picks.Ranking base = Picks.rank(r, Map.of(), Map.of(), evening);
+        Picks.Pick top = base.picks().get(0);
+        String sym = top.symbol;
+        Map<String, Picks.Pick> before = new HashMap<>();
+        for (Picks.Pick p : base.picks()) before.put(p.symbol, p);
+        // A stock in more than one theme: under the one scoring it highest, the others named.
+        String multi = null;
+        for (Picks.Pick p : base.picks()) if (!p.also.isEmpty()) { multi = p.symbol; break; }
+        if (multi != null) {
+            double bestScore = -1; String bestTheme = "";
+            for (Radar.ThemeView v : r.themes) {
+                if (!Bars.good(v.score("emerging")) || v.snap.metrics.get(multi) == null) continue;
+                Radar.Run one = new Radar.Run(); one.asOf = r.asOf; one.themes.add(v);
+                List<Picks.Pick> alone = Picks.rank(one, Map.of(), Map.of(), evening).picks();
+                for (Picks.Pick p : alone) if (p.symbol.equals(multi) && p.score > bestScore) { bestScore = p.score; bestTheme = v.theme.id; }
+            }
+            check("picks: in several themes, kept under its best", before.get(multi).theme.equals(bestTheme));
+        } else check("picks: the fixtures have a stock in several themes", false);
+
+        // Overextended: less, and said.
+        java.util.function.Consumer<java.util.function.Consumer<Quant.Metrics>> each = change -> {
+            for (Radar.ThemeView v : r.themes) { Quant.Metrics q = v.snap.metrics.get(sym); if (q != null) change.accept(q); }
+        };
+        boolean wasHot = top.q.overextended;
+        each.accept(q -> q.overextended = !wasHot);
+        Picks.Pick hot = find(Picks.rank(r, Map.of(), Map.of(), evening), sym);
+        check("picks: overextended costs 10 and is said", hot != null && (wasHot ? hot.score > top.score && hot.risks.stream().noneMatch(x -> x.contains("과열 (20일선"))
+                : hot.score < top.score && hot.risks.stream().anyMatch(x -> x.contains("단기 과열"))));
+        each.accept(q -> q.overextended = wasHot);
+        // Thin trading: less, said, and 확신 낮음.
+        each.accept(q -> q.thin = true);
+        Picks.Pick thin = find(Picks.rank(r, Map.of(), Map.of(), evening), sym);
+        check("picks: thin trading costs, is said, and is not sure", thin == null || thin.score < top.score && thin.confidence.equals("낮음") && thin.risks.contains("거래대금 적음"));
+        each.accept(q -> q.thin = false);
+        // A penny stock is left out.
+        each.accept(q -> q.penny = true);
+        Picks.Ranking pennies = Picks.rank(r, Map.of(), Map.of(), evening);
+        check("picks: a penny stock is left out", find(pennies, sym) == null && pennies.penny() > 0);
+        each.accept(q -> q.penny = false);
+        // Filings' risk.
+        Picks.Pick risky = find(Picks.rank(r, Map.of(sym, 0.8), Map.of(), evening), sym);
+        check("picks: filings' risk costs and is said", risky != null && risky.score < top.score - 10 && risky.risks.stream().anyMatch(x -> x.startsWith("공시 위험")));
+        // Missing numbers: the flow shrinks and says how much it saw.
+        double ex20 = top.q.exSpy20, rel = top.q.relVolume;
+        each.accept(q -> { q.exSpy20 = Double.NaN; q.relVolume = Double.NaN; });
+        Picks.Pick blind = find(Picks.rank(r, Map.of(), Map.of(), evening), sym);
+        check("picks: missing numbers shrink the flow and say so", blind != null && blind.coverage < top.coverage && blind.coverage <= 0.45 + 1e-9 && blind.confidence.equals("낮음"));
+        each.accept(q -> { q.exSpy20 = ex20; q.relVolume = rel; });
+        // The theme gone into decline: its stocks drop, and it is said.
+        Radar.ThemeView theme = r.view(top.theme);
+        Lifecycle.State state = theme.track.state;
+        theme.track.state = Lifecycle.State.DECLINE;
+        Picks.Pick late = find(Picks.rank(r, Map.of(), Map.of(), evening), sym);
+        check("picks: a theme in decline counts little", late != null && (late.theme.equals(top.theme) ? late.themePart <= 40 * 0.15 + 1e-9 : late.score <= top.score)
+                && late.score < top.score);
+        check("picks: and that is said", late != null && (!late.theme.equals(top.theme) || late.risks.stream().anyMatch(x -> x.contains("쇠퇴"))));
+        theme.track.state = state;
+        // A substitute is not the theme's pick.
+        ThemeBook.Membership m = null;
+        for (ThemeBook.Membership x : theme.theme.members) if (x.symbol.equals(sym)) m = x;
+        String relation = m.relation; m.relation = "substitute";
+        Picks.Pick sub = find(Picks.rank(r, Map.of(), Map.of(), evening), sym);
+        check("picks: a substitute is not ranked under that theme", sub == null || !sub.theme.equals(top.theme));
+        m.relation = relation;
+        // A provisional day is never 확신 높음.
+        r.provisional = true;
+        boolean high = false;
+        for (Picks.Pick p : Picks.rank(r, Map.of(), Map.of(), evening).picks()) if (p.confidence.equals("높음")) high = true;
+        check("picks: a provisional day is never sure", !high);
+        r.provisional = false;
+        // Back as it was: the same ranking.
+        check("picks: the same numbers, the same ranking", Picks.rank(r, Map.of(), Map.of(), evening).picks().get(0).score == top.score);
+        // The filter's kinds.
+        boolean kinds = true;
+        for (Picks.Pick p : base.picks()) {
+            boolean leads = p.roles.stream().anyMatch(Picks.LEADS::contains), catches = p.roles.stream().anyMatch(Picks.CATCHUP::contains);
+            if (leads && !p.kind().equals("leader") || !leads && catches && !p.kind().equals("catchup") || !leads && !catches && !p.kind().isEmpty()) kinds = false;
+        }
+        check("picks: 주도주 and 후발·소외 by role", kinds);
+    }
+    static Picks.Pick find(Picks.Ranking r, String sym) {
+        for (Picks.Pick p : r.picks()) if (p.symbol.equals(sym)) return p;
+        return null;
     }
 
     static void pages(Map<String, Bars> bars) throws Exception {

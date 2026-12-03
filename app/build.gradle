@@ -11,10 +11,10 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.723: 메타 레이더's AI 데스크 lets each research role have the model, thinking level and fallback picked for it, in the
-        //  app's one model menu opened from the role's line)
-        versionCode 748
-        versionName '0.4.723'
+        // (0.4.724: 메타 레이더 ranks 추천 종목 from its theme analysis and is redrawn in readable colors; 통역 no longer stalls on
+        //  silent translation audio; 퍼레 goes to the place said, not a saved place sharing some letters; fewer "음…" before answers)
+        versionCode 749
+        versionName '0.4.724'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

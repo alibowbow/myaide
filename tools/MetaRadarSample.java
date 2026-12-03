@@ -44,6 +44,7 @@ public final class MetaRadarSample {
         put(out, "overview", Pages.overview(s, r, f.notes, evening));
         put(out, "graph", Pages.graph(s, r, evening));
         put(out, "scanner", Pages.scanner(s, r, evening));
+        put(out, "picks", Pages.picks(s, r, evening));
         put(out, "journal", Pages.journal(s, evening));
         put(out, "settings", Pages.settings(s));
         JSONArray routing = new JSONArray();

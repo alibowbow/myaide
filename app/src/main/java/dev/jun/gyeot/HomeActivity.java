@@ -681,8 +681,9 @@ public final class HomeActivity extends Activity {
         }
         if (shown.isEmpty()) shown = BuddyTools.say(a);
         // A job handed over has the user's own words as its authority (BuddyHands); typed, an alarm needs no spoken yes.
-        // The past asked about (day_recall) and a trigger ("…하면 …") are found by the user's own words too ("지난주 그 집").
-        BuddyVoice.Outcome o = BuddyActs.run(this, a, BuddyHands.TOOLS.contains(a.optString("tool")) || BuddyTriggers.TOOLS.contains(a.optString("tool")) || "day_recall".equals(a.optString("tool")) ? question : "네", false);
+        // The past asked about (day_recall) and a trigger ("…하면 …") are found by the user's own words too ("지난주 그 집"), and
+        // a place to go is checked against them (VoiceWords.heardPlace: "사천역 가자" is not the saved 사천집).
+        BuddyVoice.Outcome o = BuddyActs.run(this, a, BuddyHands.TOOLS.contains(a.optString("tool")) || BuddyTriggers.TOOLS.contains(a.optString("tool")) || "day_recall".equals(a.optString("tool")) || "navigate".equals(a.optString("tool")) ? question : "네", false);
         String more = o == null || o.say() == null ? "" : o.say().strip();
         // The thing that was to keep a promise failed: the promise is not left standing beside why (기억 2.0).
         if (o != null && o.missed()) { dev.jun.gyeot.core.BuddyPromises.Promise p = dev.jun.gyeot.core.BuddyPromises.find(shown); if (p != null) shown = dev.jun.gyeot.core.BuddyPromises.without(shown, p); }

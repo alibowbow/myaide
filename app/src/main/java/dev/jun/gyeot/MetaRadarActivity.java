@@ -164,6 +164,7 @@ public final class MetaRadarActivity extends Activity {
                 case "detail" -> Pages.detail(store, r, u.getQueryParameter("id") == null ? "" : u.getQueryParameter("id"), now);
                 case "graph" -> Pages.graph(store, r, now);
                 case "scanner" -> Pages.scanner(store, r, now);
+                case "picks" -> Pages.picks(store, r, now);
                 default -> new JSONObject().put("error", "모르는 요청이에요.");
             };
         } catch (Exception e) {

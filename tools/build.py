@@ -810,6 +810,18 @@ if __name__ == '__main__':
     voice_backup.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', voice_backup, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceBackupRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_backup, *jars))), 'dev.jun.gyeot.core.VoiceBackupRegression'])
+    # 통역 (TranslationSession; 준: "통역이 아예 작동안해"): a Live Translate channel's silence neither holds the other channel's turn
+    # nor the speaker, too much overlap drops its oldest part instead of ending the call, and the echo guard sends zeros, never an end.
+    interpreter = BUILD / 'interpreter-checks'
+    interpreter.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', interpreter, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/InterpreterRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (interpreter, *jars))), 'dev.jun.gyeot.InterpreterRegression'])
+    # 길안내의 자주 가는 곳 (VoiceWords.heardPlace, SavedPlaces.says; 준: "사천역 간이역 가자를 사천집 가자로 알아들어"): a saved place only
+    # when the words say it, a station, terminal, airport or school named goes as said.
+    place_heard = BUILD / 'place-heard-checks'
+    place_heard.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', place_heard, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PlaceHeardRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (place_heard, jars[-1]))), 'dev.jun.gyeot.core.PlaceHeardRegression'])
     # 가짜 폰 (tools/FakePhoneRegression): linked screens that tap, type and go back, every step judged by the app's own gate;
     # whole jobs end to end (the GPT controller and its phone_batch, Gemini 디시전), what they did read off the phone's own record.
     fake_phone = BUILD / 'fake-phone-checks'

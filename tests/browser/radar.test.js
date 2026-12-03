@@ -80,7 +80,7 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
 (async () => {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const tabs = await (async () => { const { page } = await open(browser, 412, 860); const t = await page.$$eval('#tabs .chip', b => b.map(x => x.textContent)); await page.close(); return t; })();
-  check(tabs.join(',') === '개요,히트맵,순환,신규,그래프,스캐너,AI 데스크,저널,백테스트,설정', 'tabs: ' + tabs.join(', '));
+  check(tabs.join(',') === '개요,추천,히트맵,순환,신규,그래프,스캐너,AI 데스크,저널,백테스트,설정', 'tabs: ' + tabs.join(', '));
 
   for (const [width, height, name] of [[412, 860, 'phone'], [841, 701, 'fold']]) {
     const { page, errors } = await open(browser, width, height);
@@ -98,18 +98,105 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
       if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_' + i + '.png'), fullPage: false });
     }
     // 개요: the themes by 발화, the feeds, the data note.
-    await page.click('#tabs .chip:nth-child(1)'); await page.waitForTimeout(150);
+    await page.click('#tabs .chip:text-is("개요")'); await page.waitForTimeout(150);
     const ov = await page.evaluate(() => document.querySelector('#main').innerText);
     check(/발화 점수 순/.test(ov) && /Nasdaq 시장 전체/.test(ov) && /양자보안 반도체/.test(ov), name + ' 개요: themes by 발화, the feeds');
     // 순환: the map is drawn and labelled RRG-inspired.
-    await page.click('#tabs .chip:nth-child(3)'); await page.waitForTimeout(200);
+    await page.click('#tabs .chip:text-is("순환")'); await page.waitForTimeout(200);
     const rot = await page.evaluate(() => ({ dots: document.querySelectorAll('#main svg circle').length, note: document.querySelector('#main').innerText,
       w: document.querySelector('#main svg').getBoundingClientRect().width }));
     check(rot.dots >= 5 && /RRG/.test(rot.note) && rot.w <= width, name + ' 순환: ' + rot.dots + ' points, ' + Math.round(rot.w) + 'px wide, RRG note');
     await page.locator('#main svg circle[fill=transparent]').first().dispatchEvent('click'); await page.waitForTimeout(150);
     check(/꼬리는 최근/.test(await page.evaluate(() => document.querySelector('#main').innerText)), name + ' 순환: a tapped point shows its name and trail');
+    // 히트맵 (준, 2026-12-04: "물빠진 붉은색만 쓰는데 색상을 적절하게 다양히 활용해줘", "가독성이 별로야"): every tile's words readable on
+    // its color (4.5:1, light and dark), the score on the teal ramp in several steps, the return red ↑ / blue ↓, the state in its own
+    // color, the groups in their fixed order each with its own color, and nothing on a tile cut short.
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.reload(); await page.waitForSelector('#main .card');
+      await page.click('#tabs .chip:text-is("히트맵")'); await page.waitForTimeout(150);
+      if (await page.locator('#main .sw >> nth=0 >> button >> nth=0').getAttribute('class') !== 'on') { await page.click('#main .sw >> nth=0 >> button >> nth=0'); await page.waitForTimeout(100); }
+      for (const [i, what] of [[0, '발화'], [1, '상태'], [3, '5일']]) {
+        await page.click('#main .sw >> nth=1 >> button >> nth=' + i); await page.waitForTimeout(120);
+        const look = await page.evaluate(() => {
+          const rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return /^color\(/.test(c) ? m.slice(0, 3).map(x => x * 255) : m.slice(0, 3); };
+          const lum = c => { const [r, g, b] = rgb(c).map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+          const tiles = [...document.querySelectorAll('#main .tile')];
+          const worst = tiles.filter(t => !t.classList.contains('hx')).map(t => [t.title, ratio(getComputedStyle(t.querySelector('.nm')).color, getComputedStyle(t).backgroundColor)]).sort((a, b) => a[1] - b[1])[0];
+          return { theme: document.documentElement.dataset.theme || 'light', n: tiles.length, worst, fills: new Set(tiles.map(t => getComputedStyle(t).backgroundColor)).size,
+            classes: [...new Set(tiles.map(t => t.className.replace('tile ', '')))], cut: tiles.filter(t => [...t.querySelectorAll('.vl small')].some(x => x.scrollWidth > x.clientWidth + 1)).map(t => t.title),
+            groups: [...document.querySelectorAll('#main .group')].map(g => [g.childNodes[1].textContent, getComputedStyle(g.querySelector('i')).backgroundColor]),
+            legend: !!document.querySelector('#main .legend') };
+        });
+        check(look.theme === scheme, name + ' 히트맵 ' + scheme + ': the data colors follow the app (' + look.theme + ')');
+        check(look.n > 20 && (!look.worst || look.worst[1] >= 4.5), name + ' 히트맵 ' + what + ' ' + scheme + ': every tile readable, worst ' + (look.worst ? look.worst[0] + ' ' + look.worst[1].toFixed(2) + ':1' : '–'));
+        check(look.cut.length === 0 && look.legend, name + ' 히트맵 ' + what + ' ' + scheme + ': a legend, nothing cut short ' + look.cut.slice(0, 3));
+        if (what === '발화') check(look.fills >= 4 && look.classes.some(c => /^h[0-7]$/.test(c)), name + ' 히트맵 발화 ' + scheme + ': the teal ramp in ' + look.fills + ' fills (' + look.classes.join(' ') + ')');
+        if (what === '상태') check(look.classes.includes('st-tile') && look.fills >= 2, name + ' 히트맵 상태 ' + scheme + ': each state in its color, ' + look.fills + ' fills');
+        if (what === '5일') check(look.classes.some(c => /^[ud][1-4]$|^r0$/.test(c)), name + ' 히트맵 5일 ' + scheme + ': red ↑ / blue ↓ steps ' + look.classes.join(' '));
+        const order = ['AI·컴퓨팅', '소재·인프라', '로봇·자동화', '에너지', '보안·양자', '바이오', '우주'], seen = look.groups.map(g => g[0]).filter(g => order.includes(g));
+        check(seen.join() === order.filter(g => seen.includes(g)).join() && new Set(look.groups.map(g => g[1])).size === look.groups.length,
+          name + ' 히트맵 ' + scheme + ': the groups in their order, each its own color ' + look.groups.map(g => g[0]).join(','));
+      }
+      if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_heat_' + scheme + '.png'), fullPage: false });
+      await page.click('#main .sw >> nth=1 >> button >> nth=0');
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.reload(); await page.waitForSelector('#main .card');
+    // 개요: the counts and the lifecycle mix, each state named beside its color.
+    await page.click('#tabs .chip:text-is("개요")'); await page.waitForTimeout(150);
+    const mix = await page.evaluate(() => ({ stats: document.querySelectorAll('#main .stat').length, parts: document.querySelectorAll('#main .mix > i').length,
+      keys: [...document.querySelectorAll('#main .mixkeys .key')].map(k => k.textContent) }));
+    check(mix.stats >= 4 && mix.parts >= 1 && mix.parts === mix.keys.length, name + ' 개요: ' + mix.stats + ' counts, the lifecycle mix ' + mix.keys.join(', '));
+    // 추천 (준: "테마분석기반으로 추천종목도 보여줘 순위매겨서"): the overview's first five, and the tab's ranking in order, each with its
+    // theme, why and how sure; the rank's badge readable on its color (light and dark); a tap opens the score's parts; 주도주 keeps
+    // the overall ranks; a stock tapped on the overview opens in the tab.
+    const ranked = read('picks').picks;
+    const card5 = await page.evaluate(() => [...document.querySelectorAll('#main .pk')].map(r => r.querySelector('.sym').textContent));
+    check(card5.length === Math.min(5, ranked.length) && card5.join() === ranked.slice(0, 5).map(p => p.symbol).join(), name + ' 개요: the first five picks ' + card5.join(','));
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.reload(); await page.waitForSelector('#main .card');
+      await page.click('#tabs .chip:text-is("추천")'); await page.waitForSelector('#main .pk');
+      const pk = await page.evaluate(() => {
+        const rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return /^color\(/.test(c) ? m.slice(0, 3).map(x => x * 255) : m.slice(0, 3); };
+        const lum = c => { const [r, g, b] = rgb(c).map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const rows = [...document.querySelectorAll('#main .pk')];
+        return { syms: rows.map(r => r.querySelector('.sym').textContent), ranks: rows.map(r => r.querySelector('.rk').textContent),
+          worst: Math.min(...rows.map(r => { const b = r.querySelector('.rk'); return ratio(getComputedStyle(b).color, getComputedStyle(b).backgroundColor); })),
+          fills: new Set(rows.map(r => getComputedStyle(r.querySelector('.rk')).backgroundColor)).size,
+          whole: rows.every(r => r.querySelector('.sub .state') && r.querySelector('.conf') && r.querySelector('.why')),
+          note: document.querySelector('#main').innerText };
+      });
+      check(pk.syms.join() === ranked.map(p => p.symbol).join() && pk.ranks.join() === ranked.map((p, i) => String(i + 1)).join(), name + ' 추천 ' + scheme + ': the ranking in order, ' + pk.syms.length + ' stocks');
+      check(pk.worst >= 4.5 && pk.fills >= 2, name + ' 추천 ' + scheme + ': each rank readable on its score color (worst ' + pk.worst.toFixed(2) + ':1, ' + pk.fills + ' colors)');
+      check(pk.whole && /투자 권유가 아니에요/.test(pk.note) && /주문하지 않아요/.test(pk.note), name + ' 추천 ' + scheme + ': theme, state, why, how sure, and not advice');
+      check(await sideways(page) <= 0, name + ' 추천 ' + scheme + ': no sideways scroll');
+      if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_picks_' + scheme + '.png'), fullPage: false });
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.reload(); await page.waitForSelector('#main .card');
+    await page.click('#tabs .chip:text-is("추천")'); await page.waitForSelector('#main .pk');
+    await page.click('#main .pk >> nth=0'); await page.waitForSelector('#main .pkx');
+    const opened = await page.evaluate(() => ({ keys: [...document.querySelectorAll('#main .pkx .legend .key')].map(k => k.textContent), bars: document.querySelectorAll('#main .pkx .comp > i').length,
+      expanded: document.querySelector('#main .pk').getAttribute('aria-expanded'), nums: document.querySelectorAll('#main .pkx .nums > div').length }));
+    check(opened.bars === 3 && opened.keys.length === 4 && /테마/.test(opened.keys[0]) && /가감/.test(opened.keys[3]) && opened.nums === 6 && opened.expanded === 'true',
+      name + ' 추천: a tap opens the parts ' + opened.keys.join(' · '));
+    if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_picks_open.png'), fullPage: false });
+    await page.click('#main .pk >> nth=0 >> .sym'); await page.waitForTimeout(100);
+    check(await page.locator('#main .pkx').count() === 0, name + ' 추천: a second tap closes it');
+    await page.click('#main .sw button:text-is("주도주")'); await page.waitForTimeout(100);
+    const leaders = await page.evaluate(() => [...document.querySelectorAll('#main .pk')].map(r => [r.querySelector('.sym').textContent, r.querySelector('.rk').textContent]));
+    const want = ranked.map((p, i) => [p.symbol, String(i + 1), p.kind]).filter(x => x[2] === 'leader');
+    check(leaders.length === want.length && leaders.every((x, i) => x[0] === want[i][0] && x[1] === want[i][1]), name + ' 추천 주도주: the leaders with their overall ranks ' + leaders.map(x => x.join('#')).join(' '));
+    await page.click('#main .sw button:text-is("종합")'); await page.waitForTimeout(100);
+    if (ranked.length >= 3) {
+      await page.click('#tabs .chip:text-is("개요")'); await page.waitForSelector('#main .pk');
+      await page.click('#main .pk >> nth=2'); await page.waitForSelector('#main .pkx');
+      const at = await page.evaluate(() => ({ tab: document.querySelector('#tabs .chip.on').textContent, open: document.querySelector('#main .pkx').closest('.pk').querySelector('.sym').textContent }));
+      check(at.tab.includes('추천') && at.open === ranked[2].symbol, name + ' 개요 → 추천: the tapped stock opens in the tab (' + at.open + ')');
+      await page.click('#main .pk[aria-expanded=true] .sym');
+    }
     // 백테스트: the run with its biases.
-    await page.click('#tabs .chip:nth-child(9)'); await page.waitForTimeout(150);
+    await page.click('#tabs .chip:text-is("백테스트")'); await page.waitForTimeout(150);
     await page.click('#main .pill.solid'); await page.waitForSelector('text=이 결과의 한계');
     const bt = await page.evaluate(() => document.querySelector('#main').innerText);
     check(/정밀도/.test(bt) && /미래 데이터 누수/.test(bt) && /워크포워드/.test(bt), name + ' 백테스트: precision, leaks, walk-forward');
@@ -192,7 +279,7 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
   // Settings: saved through the bridge; paid AIs only as ticked.
   {
     const { page } = await open(browser, 412, 860);
-    await page.click('#tabs .chip:nth-child(10)'); await page.waitForSelector('text=돈이 드는 AI');
+    await page.click('#tabs .chip:text-is("설정")'); await page.waitForSelector('text=돈이 드는 AI');
     const t = await page.evaluate(() => document.querySelector('#main').innerText);
     check(/ChatGPT/.test(t) && /Gemini/.test(t) && /학습에 쓰일 수 있어요/.test(t), 'settings: free AIs listed, Gemini as paid with its note');
     check(await sideways(page) <= 0, 'settings: no sideways scroll');
@@ -208,7 +295,7 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
   // 신규: a theme of your own goes to the app; a candidate is watched or kept.
   {
     const { page } = await open(browser, 412, 860);
-    await page.click('#tabs .chip:nth-child(4)'); await page.waitForSelector('text=새 테마 후보');
+    await page.click('#tabs .chip:text-is("신규")'); await page.waitForSelector('text=새 테마 후보');
     check(/Quantum Key Distribution Satellites/.test(await page.evaluate(() => document.querySelector('#main').innerText)), '신규: the AI-found candidate');
     await page.click('#main .pill.sm >> text=감시');
     let a = await asked(page);
@@ -238,7 +325,7 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
       { role: 'macro', label: 'Macro Intelligence', need: 'WEB', by: '', why: '웹 검색이 되는 AI가 연결돼 있지 않아요', own: false, fallback: '', then: [] },
     ] });
     const { page, errors } = await open(browser, width, height, { desk });
-    await page.click('#tabs .chip:nth-child(7)'); await page.waitForSelector('#main button.pick');
+    await page.click('#tabs .chip:text-is("AI 데스크")'); await page.waitForSelector('#main button.pick');
     const rows = await page.$$eval('#main button.pick', bs => bs.map(b => ({ label: b.getAttribute('aria-label'), model: (b.querySelector('.mline b') || {}).textContent,
       depth: (b.querySelector('.mline .muted') || {}).textContent, chev: !!b.querySelector('.mline .chev'), text: b.innerText, h: b.getBoundingClientRect().height })));
     check(rows.length === 3, name + ' 데스크: the three AI roles are buttons, quant is not: ' + rows.map(r => r.label).join(', '));
