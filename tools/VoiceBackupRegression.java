@@ -44,6 +44,7 @@ public final class VoiceBackupRegression {
         check(!new ResponseSocket.ApiFailure(other).transportUnsupported(), "another refused parameter is not the socket's");
         record1203();
         terra();
+        away0137();
         System.out.println("Voice backup regression checks passed: " + checks);
     }
 
@@ -98,6 +99,27 @@ public final class VoiceBackupRegression {
         check(!VoiceControl.ownEcho("길안내를 끌까요", ""), "no question asked: no echo");
         check(VoiceControl.whichModel(both.say()).endsWith("이름만 말해 주세요"), "the question says a name will do");
         check(VoiceControl.spoken(VoiceControl.whichModel("GPT-6.1 Terra, GPT-6.1-Sol 중 어느 거요?")).contains("이름만 말해 주세요"), "said aloud whole");
+    }
+
+    /**
+     * 2026-12-03 01:37 기록: "창을 최소화해 줘" (close_app 92%), "창을 내려서 백그라운드 노트를 들어줘" (64%), "유튜브 뮤직 창을 내려줘"
+     * (Nemotron: close_app) asked to close the app, which stops the music: the home screen instead, the sound left playing, and not
+     * asked when it is an order.
+     */
+    private static void away0137() {
+        JSONObject close = new JSONObject().put("act", "do").put("tool", "close_app");
+        JSONObject closeYtm = new JSONObject().put("act", "do").put("tool", "close_app").put("app", "YouTube Music");
+        for (String w : new String[]{"창을 최소화해 줘.", "창을 내려서 백그라운드 노트를 들어줘.", "유튜브 뮤직 창을 내려줘.", "백그라운드로 재생해 줘", "창 좀 내려 줘", "홈으로 보내 줘"}) {
+            for (JSONObject act : new JSONObject[]{close, closeYtm}) {
+                JSONObject meant = VoiceWords.meant(act, w);
+                check("phone_key".equals(meant.optString("tool")) && "home".equals(meant.optString("key")), w + " → " + meant);
+            }
+            check(!VoiceControl.confirmFirst(VoiceWords.meant(close, w), true, w) || !VoiceWords.ordered(w), "an order is done over music too: " + w);
+        }
+        for (String w : new String[]{"유튜브 뮤직 꺼 줘", "앱 닫아 줘", "창 닫고 백그라운드 꺼 줘", "알림창 내려 줘", "종료해 줘", "유튜브 뮤직 그만"})
+            check(VoiceWords.meant(close, w) == close, "a closing stays: " + w);
+        JSONObject open = new JSONObject().put("act", "do").put("tool", "open_app").put("app", "유튜브 뮤직");
+        check(VoiceWords.meant(open, "창을 최소화해 줘") == open, "only a closing is turned into the home screen");
     }
 
     private static void record1203() {

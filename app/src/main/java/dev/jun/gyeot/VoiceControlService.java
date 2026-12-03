@@ -168,6 +168,8 @@ public final class VoiceControlService extends Service {
         // The apps' names read once now (the first read takes a second or two: 준's first "…들어가줘" spent 1.76 s on it).
         work.execute(() -> { try { BuddyActs.labels(this); if (apps == null) apps = launcherApps(); } catch (RuntimeException unreadable) {} });
         store.phoneLog("● 음성조작 모드 · " + modelLabel());
+        // The questions' Sulafat clips not saved yet are made in the background (one at a time, spaced for the free key).
+        AskClips.prepare(this, store);
         bubble = makeBubble();
         button = makeButton(); relabel(); placeButton();
         store.observe(overlays);
@@ -446,38 +448,99 @@ public final class VoiceControlService extends Service {
     private android.media.AudioFocusRequest askerFocus;
     private static final android.media.AudioAttributes GUIDANCE = new android.media.AudioAttributes.Builder()
         .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build();
-    /** Says the question as navigation guidance does (the music ducks for it), and hushes the microphone while it speaks. */
+    /**
+     * Says the question as navigation guidance does (the music ducks for it), and hushes the microphone while it speaks: its
+     * Sulafat clip when one is saved (AskClips, 준: "디시전 되묻는 프리셋 음성은 Sulafat … 녹음해줘"), else the phone's voice this
+     * once, the clip made in the background for the next time.
+     */
     private void sayAloud(String line) {
         String words = VoiceControl.spoken(line);
         if (words.isEmpty()) return;
         main.post(() -> {
             if (!running) return;
-            if (asker != null && askerReady) { speakNow(words); return; }
-            askerPending = words;
-            if (asker != null) return;
-            asker = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> main.post(() -> {
-                askerReady = status == android.speech.tts.TextToSpeech.SUCCESS && asker != null;
-                if (!askerReady) { hushUntil = 0; store.phoneLog("  · 음성조작 · 질문을 소리로 말하지 못했어요 (휴대폰 음성 엔진)"); return; }
-                asker.setLanguage(java.util.Locale.KOREAN); asker.setAudioAttributes(GUIDANCE);
-                asker.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
-                    @Override public void onStart(String id) { main.post(() -> hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(askerSaying)); }
-                    @Override public void onDone(String id) { main.post(() -> { hushUntil = SystemClock.uptimeMillis() + 400; letFocusGo(); }); }
-                    @Override public void onError(String id) { main.post(() -> { hushUntil = 0; letFocusGo(); }); }
-                });
-                String next = askerPending; askerPending = null;
-                if (next != null && running) speakNow(next);
-            }));
+            stopClip(); askerPending = null;
+            java.io.File clip = AskClips.saved(this, store, words);
+            if (clip != null && playClip(clip, words)) return;
+            phoneVoice(words);
+            AskClips.want(this, store, words);
         });
     }
+    /** The phone's own voice for the question (main thread). */
+    private void phoneVoice(String words) {
+        if (asker != null && askerReady) { speakNow(words); return; }
+        askerPending = words;
+        if (asker != null) return;
+        asker = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> main.post(() -> {
+            askerReady = status == android.speech.tts.TextToSpeech.SUCCESS && asker != null;
+            if (!askerReady) { hushUntil = 0; store.phoneLog("  · 음성조작 · 질문을 소리로 말하지 못했어요 (휴대폰 음성 엔진)"); return; }
+            asker.setLanguage(java.util.Locale.KOREAN); asker.setAudioAttributes(GUIDANCE);
+            asker.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                @Override public void onStart(String id) { main.post(() -> hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(askerSaying)); }
+                @Override public void onDone(String id) { main.post(() -> { hushUntil = SystemClock.uptimeMillis() + 400; letFocusGo(); }); }
+                @Override public void onError(String id) { main.post(() -> { hushUntil = 0; letFocusGo(); }); }
+            });
+            String next = askerPending; askerPending = null;
+            if (next != null && running) speakNow(next);
+        }));
+    }
+    // ── the question's saved Sulafat clip ─────────────────────────────────────────────
+    private android.media.MediaPlayer clipPlayer;
+    /** Plays a saved clip as the guidance voice; false when it cannot even start (then the phone's voice says it). */
+    private boolean playClip(java.io.File clip, String words) {
+        android.media.MediaPlayer p = new android.media.MediaPlayer();
+        try {
+            p.setAudioAttributes(GUIDANCE);
+            p.setDataSource(clip.getPath());
+            p.setOnPreparedListener(mp -> {
+                if (clipPlayer != mp || !running) return;
+                if (asker != null) try { asker.stop(); } catch (RuntimeException ignored) {}
+                focusFor();
+                askerSaying = words;
+                mp.start();
+                int ms = mp.getDuration();
+                hushUntil = SystemClock.uptimeMillis() + (ms > 0 ? ms + 300 : VoiceControl.speakingMs(words));
+                store.phoneLog("  · 음성조작 · 질문을 소리로 (" + dev.jun.gyeot.core.AskVoice.VOICE + ") · " + words);
+                AskClips.played(this, words);
+            });
+            p.setOnCompletionListener(mp -> { if (clipPlayer != mp) return; hushUntil = SystemClock.uptimeMillis() + 400; stopClip(); letFocusGo(); });
+            p.setOnErrorListener((mp, what, extra) -> {
+                if (clipPlayer != mp) return true;
+                hushUntil = 0; stopClip(); letFocusGo();
+                store.phoneLog("  · 음성조작 · 저장한 질문 음성이 재생되지 않아 휴대폰 음성으로 · " + what + "/" + extra);
+                AskClips.broken(this, store, words);
+                if (running) phoneVoice(words);
+                return true;
+            });
+            clipPlayer = p;
+            p.prepareAsync();
+            return true;
+        } catch (Exception unplayable) {
+            if (clipPlayer == p) clipPlayer = null;
+            try { p.release(); } catch (RuntimeException ignored) {}
+            AskClips.broken(this, store, words);
+            return false;
+        }
+    }
+    private void stopClip() {
+        android.media.MediaPlayer p = clipPlayer; clipPlayer = null;
+        if (p != null) try { p.release(); } catch (RuntimeException ignored) {}
+    }
+    /** The saved clip playing now (tests). */
+    android.media.MediaPlayer clipPlayer() { return clipPlayer; }
     private void speakNow(String words) {
+        focusFor();
+        askerSaying = words;
+        asker.speak(words, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice-control-question");
+        store.phoneLog("  · 음성조작 · 질문을 소리로 · " + words);
+    }
+    /** The music ducks while the question speaks (as for navigation guidance). */
+    private void focusFor() {
+        letFocusGo();
         android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
         if (audio != null) {
             askerFocus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(GUIDANCE).build();
             try { audio.requestAudioFocus(askerFocus); } catch (RuntimeException refused) { askerFocus = null; }
         }
-        askerSaying = words;
-        asker.speak(words, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice-control-question");
-        store.phoneLog("  · 음성조작 · 질문을 소리로 · " + words);
     }
     private void letFocusGo() {
         android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
@@ -486,7 +549,7 @@ public final class VoiceControlService extends Service {
     }
     private void closeAsker() {
         android.speech.tts.TextToSpeech t = asker; asker = null; askerReady = false; askerPending = null; hushUntil = 0;
-        letFocusGo();
+        stopClip(); letFocusGo();
         if (t != null) try { t.stop(); t.shutdown(); } catch (RuntimeException ignored) {}
     }
     /** The mode's notification with this line (the bubble could not show it). */
@@ -664,7 +727,7 @@ public final class VoiceControlService extends Service {
             case DO -> {
                 // With the words: the end of guidance or of the app in front on words that say nothing of what ("꺼 줘") is asked too.
                 boolean loud = playingNow();
-                if (VoiceControl.confirmFirst(d.act(), loud, words)) ask(d.act(), words, by, t, loud);
+                if (VoiceControl.confirmFirst(VoiceWords.meant(d.act(), words), loud, words)) ask(d.act(), words, by, t, loud);
                 else act(d.act(), words, d.say(), mine, t);
             }
         }
@@ -804,7 +867,11 @@ public final class VoiceControlService extends Service {
         // Words that say to close an app are never an opening (VoiceWords.meant): then the model's own line goes too.
         JSONObject meant = VoiceWords.meant(act, words);
         if (meant != act) {
-            store.phoneLog("video_fullscreen".equals(meant.optString("tool")) ? "  · 음성조작 · 전체 화면이라는 말이라 화면을 돌리지 않고 영상을 전체 화면으로" : "  · 음성조작 · 끄라는 말이라 열지 않고 끔");
+            store.phoneLog(switch (meant.optString("tool")) {
+                case "video_fullscreen" -> "  · 음성조작 · 전체 화면이라는 말이라 화면을 돌리지 않고 영상을 전체 화면으로";
+                case "phone_key" -> "  · 음성조작 · 창을 내리라는 말이라 앱을 닫지 않고 홈으로 (소리는 그대로)";
+                default -> "  · 음성조작 · 끄라는 말이라 열지 않고 끔";
+            });
             act = meant; said = "";
         }
         stage(VoiceSteps.Stage.DOING, "");

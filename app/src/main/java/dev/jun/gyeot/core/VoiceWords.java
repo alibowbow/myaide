@@ -320,8 +320,17 @@ public final class VoiceWords {
         // The screen held in landscape on words that say full screen and no direction (디시전 rotate_landscape 83%, 89% for "유튜브
         // 화면 전체 크기로 해 줘"): the video in front fills the screen instead.
         if (act != null && "rotation".equals(act.optString("tool")) && fullScreenWords(words)) return Jsons.obj("act", "do", "tool", "video_fullscreen", "on", true);
+        // An app closed on words that only put its window away (2026-12-03 01:37 기록: "창을 최소화해 줘" 92%, "창을 내려서
+        // 백그라운드로 …" 64%, "유튜브 뮤직 창을 내려줘" → close_app, which stops the music): the home screen, the sound left playing.
+        if (act != null && "close_app".equals(act.optString("tool")) && awayOnly(words)) return Jsons.obj("act", "do", "tool", "phone_key", "key", "home");
         if (act == null || !"open_app".equals(act.optString("tool")) || !closes(words)) return act;
         return Jsons.obj("act", "do", "tool", "close_app", "app", act.optString("app"));
+    }
+    /** "창 최소화", "창을 내려", "백그라운드로", "홈으로 보내" and nothing that closes (꺼·닫·종료·그만); never the notification shade. */
+    private static final Pattern AWAY = Pattern.compile("최소화|백그라운드|창\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:내려|숨겨|치워)|홈\\s*으로\\s*(?:보내|내려)"), PUT_AWAY_NOT = Pattern.compile("꺼|끄|닫|종료|그만|없애");
+    public static boolean awayOnly(String words) {
+        String w = words == null ? "" : words;
+        return AWAY.matcher(w).find() && !PUT_AWAY_NOT.matcher(w).find() && !w.contains("알림");
     }
     private static final Pattern FULL_SAID = Pattern.compile(FULL_WORDS), TURN_SAID = Pattern.compile("가로|세로|회전|돌려|눕혀|방향");
     /** Whether the words ask for full screen and say nothing of the screen's direction. */

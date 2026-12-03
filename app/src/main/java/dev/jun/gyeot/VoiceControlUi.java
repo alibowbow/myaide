@@ -52,7 +52,7 @@ final class VoiceControlUi {
                 () -> activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 41)), true);
         page.addView(mode);
 
-        page.addView(ui.sectionHeader("모델과 받아쓰기"));
+        page.addView(ui.sectionHeader("모델·받아쓰기·목소리"));
         LinearLayout models = ui.group();
         line = ModelLine.make(activity, ui, v -> chooseModel());
         ModelLine.show(line, parts(), "음성조작 모드");
@@ -61,11 +61,26 @@ final class VoiceControlUi {
         String[] labels = {"Gemini 3.5 Transcribe Live · 가장 빠름", "Groq Whisper · 무료", "휴대폰 인식기"};
         ui.addRow(models, ui.choiceRow("받아쓰기", "받아쓰기", "말을 글로 바꾸는 곳 · Gemini는 목소리가 들릴 때만 보내요", labels,
             Math.max(0, VoiceControl.STTS.indexOf(chosen)), index -> store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STTS.get(index)).apply()), true);
+        // 되묻는 말의 목소리 (준: "디시전 되묻는 프리셋 음성은 Sulafat gemini-3.1-flash-tts-preview 이걸로 녹음해줘"): AskClips.
+        boolean sulafat = AskClips.on(store);
+        AskClips.look(activity);
+        ui.addRow(models, ui.choiceRow("질문 목소리", "질문 목소리", askVoiceAbout(), new String[]{"Sulafat · Gemini로 녹음해 저장", "휴대폰 음성"},
+            sulafat ? 0 : 1, index -> {
+                store.settings.edit().putString(AskClips.CHOICE, index == 0 ? AskClips.SULAFAT : AskClips.PHONE).apply();
+                if (index == 0) AskClips.prepare(activity, store);
+            }), true);
         page.addView(models);
         page.addView(ui.footer("“음성대화 모드로 바꿔 줘”는 음성 비서로, 음성 비서에서 “음성조작 모드로 바꿔”는 다시 이 모드로 와요. 바꾼 받아쓰기는 다음에 켤 때부터 써요."));
         return page;
     }
 
+    /** What the question's voice does now: how many presets are saved, or why it is the phone's voice. */
+    private String askVoiceAbout() {
+        if (!store.secrets.hasWorkKey()) return "되묻는 말(“…할까요? 응 하시면 할게요”)을 " + dev.jun.gyeot.core.AskVoice.VOICE + " 목소리로 한 번 녹음해 앱에 저장해요 · Gemini 키가 있어야 해요";
+        int[] n = AskClips.count();
+        return "되묻는 말을 " + dev.jun.gyeot.core.AskVoice.VOICE + " 목소리(" + dev.jun.gyeot.core.AskVoice.MODEL + ")로 한 번 녹음해 앱에 저장해요"
+            + (n[0] < 0 ? "" : " · 정해진 말 " + n[1] + "개 중 " + n[0] + "개 저장됨") + " · 아직 없는 말은 휴대폰 음성으로 하고 녹음해 둬요";
+    }
     private ScopedModels models() { return ScopedModels.voiceControl(store); }
     /** {name, thinking level} for the line; "AI 고르기" when no AI is chosen or connected. */
     private String[] parts() {

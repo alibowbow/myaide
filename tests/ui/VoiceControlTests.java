@@ -1195,4 +1195,178 @@ public class VoiceControlTests {
     @Test public void aModelButtonOfItsOwnOnAPhone() throws Exception { modelButton("_phone"); }
     @Config(qualifiers = PopupMenuTests.FOLD)
     @Test public void aModelButtonOfItsOwnOnAnUnfoldedFold() throws Exception { modelButton("_fold"); }
+
+    // ── 되묻는 말의 Sulafat 녹음 (준: "디시전 되묻는 프리셋 음성은 Sulafat gemini-3.1-flash-tts-preview 이걸로 녹음해줘. 들퍼레 앱에서
+    // 자동 저장되게") ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private static void until(java.util.function.BooleanSupplier done, String what) throws Exception {
+        for (int i = 0; i < 500 && !done.getAsBoolean(); i++) { Thread.sleep(10); idle(); }
+        assertTrue(what, done.getAsBoolean());
+    }
+    private static GroqWork.Net groqSays(String[] answer) {
+        return (url, type, body, timeoutMs, cancel) -> new GroqWork.Reply(200, java.util.Map.of(), new org.json.JSONObject().put("choices", new org.json.JSONArray().put(new org.json.JSONObject().put("message", new org.json.JSONObject().put("content", answer[0]))))
+            .put("usage", new org.json.JSONObject().put("prompt_tokens", 10).put("completion_tokens", 5).put("total_tokens", 15)).toString());
+    }
+    private static AskClips.Made sulafat(String said) { return new AskClips.Made(200, "", new dev.jun.gyeot.core.GeminiSpeech.Audio(new byte[24000 * 2], 24000)); }
+
+    /**
+     * The mode's start records the fixed questions in Sulafat in the background, one request each, and keeps them as WAV files in
+     * the app; a question whose clip is saved is played as the guidance voice (not the phone's voice), the microphone hushed while
+     * it plays; a question with a name in it is said by the phone's voice the first time and recorded for the next time, when its
+     * clip plays.
+     */
+    @Test public void questionsAreSaidInSulafatOnceSaved() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        AskClips.reset(); deleteAll(AskClips.dir(app));
+        List<String> made = java.util.Collections.synchronizedList(new ArrayList<>()); List<String> keysUsed = java.util.Collections.synchronizedList(new ArrayList<>());
+        AskClips.keys = () -> "test-gemini-key"; AskClips.online = c -> true; AskClips.spacing = 0;
+        AskClips.fetch = (key, said) -> { keysUsed.add(key); made.add(said); return sulafat(said); };
+        List<FakeEar> ears = new ArrayList<>(); List<String> ended = new ArrayList<>(), keys = new ArrayList<>();
+        BuddyActs.navigationEnder = pkg -> { ended.add(pkg); return true; };
+        PhoneService.keys = key -> { keys.add(key); return true; };
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        boolean[] music = {false};
+        VoiceControlService.plays = context -> music[0];
+        GroqWork.Net realNet = GroqWork.net; String[] answer = {"{\"act\":\"ignore\"}"};
+        GroqWork.net = groqSays(answer);
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            List<String> presets = dev.jun.gyeot.core.AskVoice.presets();
+            until(() -> AskClips.count()[0] == presets.size(), "every preset saved: " + AskClips.count()[0] + "/" + presets.size());
+            assertEquals("each preset recorded once, the likeliest first", presets, new ArrayList<>(made));
+            assertTrue("with the user's Gemini key", keysUsed.stream().allMatch("test-gemini-key"::equals));
+            File[] wavs = AskClips.dir(app).listFiles();
+            assertEquals("kept in the app", presets.size(), wavs.length);
+            for (File w : wavs) {
+                byte[] head = new byte[12]; try (java.io.FileInputStream in = new java.io.FileInputStream(w)) { assertEquals(12, in.read(head)); }
+                assertEquals("a WAV file", "RIFF", new String(head, 0, 4, java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("질문 음성 저장 (Sulafat) · 지금 앱을 닫을까요? 응 하시면 할게요"));
+
+            // A question whose clip is saved: the clip plays as the guidance voice; the phone's voice says nothing.
+            guiding(true);
+            File clip = new File(AskClips.dir(app), dev.jun.gyeot.core.AskVoice.file("길안내를 끌까요? 응 하시면 할게요"));
+            org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(clip.getPath()), new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(2500, 0));
+            hear(service, "종료해 줘.");
+            assertEquals("길안내를 끌까요? ‘응’ 하면 할게요", store.status);
+            idle();
+            android.media.MediaPlayer player = service.clipPlayer();
+            assertNotNull("its saved clip plays", player);
+            assertEquals(org.robolectric.shadows.util.DataSource.toDataSource(clip.getPath()), shadowOf(player).getDataSource());
+            assertEquals(org.robolectric.shadows.ShadowMediaPlayer.State.STARTED, shadowOf(player).getState());
+            assertNull("not the phone's voice", org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("질문을 소리로 (Sulafat) · 길안내를 끌까요? 응 하시면 할게요"));
+            long hush = ReflectionHelpers.<Long>getField(service, "hushUntil");
+            assertTrue("hushed while it plays", hush > android.os.SystemClock.uptimeMillis() + 2000);
+            say(service, "응");
+            assertTrue("heard while the clip plays: no yes", ended.isEmpty());
+            assertTrue(service.asking());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3000)); idle();
+            assertNull("played to its end", service.clipPlayer());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(600)); idle();
+            hear(service, "응");
+            assertEquals("the yes after it ends the guidance", List.of(NMAP), ended);
+            guiding(false);
+
+            // A question with a name in it (a call while a song plays waits for its yes): the phone's voice this once, recorded
+            // right after.
+            made.clear(); music[0] = true;
+            answer[0] = "{\"act\":\"do\",\"tool\":\"call\",\"who\":\"엄마\",\"say\":\"엄마에게 전화할게요\"}";
+            hear(service, "엄마한테 전화 좀 해 줘");
+            assertEquals("엄마에게 전화 걸까요? ‘응 해 줘’ 하면 할게요", store.status);
+            android.speech.tts.TextToSpeech voice = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertNotNull("no clip yet: the phone's voice says it", voice);
+            assertNull(service.clipPlayer());
+            until(() -> made.contains("엄마에게 전화 걸까요? 응 해 줘 라고 하시면 할게요"), "recorded for the next time: " + made);
+            File mom = new File(AskClips.dir(app), dev.jun.gyeot.core.AskVoice.file("엄마에게 전화 걸까요? 응 해 줘 라고 하시면 할게요"));
+            until(mom::isFile, "saved");
+            hear(service, "아니");
+            assertFalse("answered no", service.asking());
+            org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(mom.getPath()), new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(2000, 0));
+            hear(service, "엄마한테 전화 좀 해 줘");
+            idle();
+            assertNotNull("asked again: its clip plays now", service.clipPlayer());
+            assertEquals(org.robolectric.shadows.util.DataSource.toDataSource(mom.getPath()), shadowOf(service.clipPlayer()).getDataSource());
+            assertEquals("made once", 1, made.stream().filter("엄마에게 전화 걸까요? 응 해 줘 라고 하시면 할게요"::equals).count());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3000)); idle();
+            assertNull("played to its end", service.clipPlayer());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(600)); idle();
+            hear(service, "아니");
+            assertFalse("answered no", service.asking());
+
+            // The same 기록 (01:37): "창을 최소화해 줘" was close_app 92%, asked "지금 앱을 닫을까요?", and would have stopped the song.
+            // The home screen now, the song left playing, not asked.
+            answer[0] = "{\"act\":\"do\",\"tool\":\"close_app\",\"say\":\"앱을 닫을게요\"}";
+            hear(service, "창을 최소화해 줘.");
+            assertEquals("the home screen: " + store.status, List.of("home"), keys);
+            assertFalse("not asked", service.asking());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("창을 내리라는 말이라 앱을 닫지 않고 홈으로"));
+        } finally {
+            guiding(false); GroqWork.net = realNet; VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; PhoneService.keys = null; service.onDestroy(); AskClips.reset();
+        }
+    }
+
+    /**
+     * A refusal (the free key's day spent) stops the making at once, says why in the phone's log and leaves it for hours: no
+     * request after it, the questions in the phone's voice meanwhile. With 질문 목소리 set to 휴대폰 음성 nothing is recorded or
+     * played, even a clip already saved. Without a Gemini key nothing is asked for.
+     */
+    @Test public void aRefusalOrThePhonesVoiceRecordsNothing() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        AskClips.reset(); deleteAll(AskClips.dir(app));
+        List<String> made = java.util.Collections.synchronizedList(new ArrayList<>());
+        AskClips.keys = () -> "test-gemini-key"; AskClips.online = c -> true; AskClips.spacing = 0;
+        AskClips.fetch = (key, said) -> { made.add(said); return new AskClips.Made(429, "{\"error\":{\"message\":\"Quota exceeded for metric: generate_requests_per_model_per_day\"}}", null); };
+        List<FakeEar> ears = new ArrayList<>();
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        VoiceControlService.plays = context -> false;
+        BuddyActs.navigationEnder = pkg -> true;
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            until(() -> store.phoneLogText().contains("질문 음성을 못 만들었어요 · Gemini 무료 한도에 걸림"), "said why: " + store.phoneLogText());
+            settle();
+            assertEquals("one request, then it stops", 1, made.size());
+            long wait = store.settings.getLong(AskClips.WAIT, 0);
+            assertTrue("left for hours", wait - System.currentTimeMillis() > 5L * 3600_000);
+            guiding(true);
+            hear(service, "종료해 줘.");
+            assertNotNull("the phone's voice meanwhile", org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance());
+            settle();
+            assertEquals("and nothing asked of Gemini while it waits", 1, made.size());
+            hear(service, "아니");
+            guiding(false);
+            service.onDestroy();
+
+            // 휴대폰 음성: a clip saved before is not played, nothing is made.
+            AskClips.reset(); made.clear();
+            store.settings.edit().remove(AskClips.WAIT).putString(AskClips.CHOICE, AskClips.PHONE).commit();
+            AskClips.keys = () -> "test-gemini-key"; AskClips.online = c -> true; AskClips.spacing = 0;
+            AskClips.fetch = (key, said) -> { made.add(said); return sulafat(said); };
+            File dir = AskClips.dir(app); dir.mkdirs();
+            File old = new File(dir, dev.jun.gyeot.core.AskVoice.file("길안내를 끌까요? 응 하시면 할게요"));
+            try (FileOutputStream o = new FileOutputStream(old)) { o.write(dev.jun.gyeot.core.GeminiSpeech.wav(new byte[4800], 24000)); }
+            service = startMode(app, store, ears);
+            settle();
+            guiding(true);
+            hear(service, "종료해 줘.");
+            assertNull("휴대폰 음성: no clip", service.clipPlayer());
+            settle();
+            assertTrue("and nothing recorded: " + made, made.isEmpty());
+            hear(service, "아니");
+            guiding(false);
+            service.onDestroy();
+
+            // No Gemini key: nothing asked for.
+            AskClips.reset(); made.clear();
+            store.settings.edit().remove(AskClips.CHOICE).commit();
+            AskClips.keys = () -> ""; AskClips.online = c -> true; AskClips.spacing = 0;
+            AskClips.fetch = (key, said) -> { made.add(said); return sulafat(said); };
+            service = startMode(app, store, ears);
+            until(() -> store.phoneLogText().contains("Gemini 키가 없어 질문은 휴대폰 음성으로 해요"), "said once");
+            assertTrue(made.isEmpty());
+        } finally {
+            guiding(false); VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; service.onDestroy(); AskClips.reset();
+        }
+    }
+    private static void deleteAll(File dir) { File[] files = dir.listFiles(); if (files != null) for (File f : files) f.delete(); }
 }

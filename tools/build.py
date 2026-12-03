@@ -826,6 +826,11 @@ if __name__ == '__main__':
     gemini_live.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', gemini_live, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/GeminiLiveRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (gemini_live, jars[-1], ROOT / 'app/src/main/resources'))), 'dev.jun.gyeot.core.GeminiLiveRegression'])
+    # 음성조작이 되묻는 말의 Sulafat 녹음 (core/AskVoice): the request, the presets and the file the mode looks a question up as.
+    ask_voice = BUILD / 'ask-voice-checks'
+    ask_voice.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', ask_voice, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AskVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (ask_voice, jars[-1]))), 'dev.jun.gyeot.core.AskVoiceRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)
