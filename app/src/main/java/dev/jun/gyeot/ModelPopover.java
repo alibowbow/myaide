@@ -67,6 +67,18 @@ final class ModelPopover {
         card.setClipToOutline(true);
     }
 
+    /** One choice in a side card of this screen's own (extraSide): its name, a quiet detail, a check when it is the one. */
+    record Pick(String label, String detail, boolean on, Runnable action) {}
+    /** Rows of this screen's own under 모델 설정 (메타 레이더's 자동 and 실패하면): {title, value, on, action, picks or null}. */
+    private final List<Object[]> extras = new java.util.ArrayList<>();
+    /** A row that does one thing (a check when it is the one in effect); the menu closes. */
+    ModelPopover extra(String title, String value, boolean on, Runnable action) { extras.add(new Object[]{title, value, on, action, null}); return this; }
+    /** A row that opens a side card of picks, as 생각 깊이 does; a pick closes the menu. */
+    ModelPopover extraSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks}); return this; }
+    /** Runs when the model or level already chosen is chosen again (a screen where that means "this one, not the app's pick"). */
+    private Runnable same;
+    ModelPopover onSame(Runnable then) { same = then; return this; }
+
     private Runnable dismissed;
     /** Runs once the card is closed (a see-through window that holds only this menu closes with it). */
     ModelPopover onDismiss(Runnable then) { dismissed = then; return this; }
@@ -177,9 +189,10 @@ final class ModelPopover {
                     try { selection.model(engine, id); } catch (Exception e) { store.error(e.getMessage()); return; }
                     changed.run();
                 });
+                else if (same != null) same.run();
             }));
         }
-        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), true, this::dismiss));
+        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), true, () -> { dismiss(); if (same != null) same.run(); }));
         card.addView(divider());
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
@@ -191,6 +204,18 @@ final class ModelPopover {
         aiRow[0] = row("다른 AI", WorkBook.author(engine), true, () -> openSide(aiRow[0], this::engines));
         card.addView(aiRow[0]);
         card.addView(row(models.length() > most ? "더 많은 모델·설정" : "모델 설정", "", true, () -> { dismiss(); more.run(); }));
+        if (!extras.isEmpty()) card.addView(divider());
+        for (Object[] x : extras) {
+            String title = (String) x[0], value = (String) x[1];
+            @SuppressWarnings("unchecked") List<Pick> picks = (List<Pick>) x[4];
+            if (picks == null) { Runnable act = (Runnable) x[3]; card.addView(row(title, value, false, (Boolean) x[2], () -> { dismiss(); act.run(); })); continue; }
+            View[] sideRow = new View[1];
+            sideRow[0] = row(title, value, true, () -> openSide(sideRow[0], box -> {
+                box.addView(caption(title));
+                for (Pick p : picks) box.addView(row(p.label(), p.detail(), false, p.on(), () -> { dismiss(); p.action().run(); }));
+            }));
+            card.addView(sideRow[0]);
+        }
         // A screen without agent teams (마이튜브) passes no team: no row for it.
         if (team != null) { card.addView(divider()); card.addView(row("에이전트 팀", catalog.team(), true, () -> { dismiss(); team.run(); })); }
         resize();
@@ -261,7 +286,7 @@ final class ModelPopover {
     /** A level chosen: saved, and the menu closes, as a model choice does. */
     private void set(String engine, String model, String effort) {
         dismiss();
-        if (effort.equals(selection.effort(engine, model))) return;
+        if (effort.equals(selection.effort(engine, model))) { if (same != null) same.run(); return; }
         confirm.accept(() -> {
             try { selection.effort(engine, model, effort); } catch (Exception e) { store.error(e.getMessage()); return; }
             changed.run();

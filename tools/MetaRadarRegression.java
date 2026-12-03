@@ -375,6 +375,26 @@ public final class MetaRadarRegression {
         check("X search goes to the model that has it", Agents.rank(Agents.role("social"), opts, false).get(0) == grok);
         Agents.Option proven = new Agents.Option("nim", "m6", "NIM2", true, false, false, false, false, 0.5, 0.9, 12);
         check("a model with a proven record on the role moves up", Agents.rank(Agents.role("policy"), List.of(grok, proven), false).get(0) == proven);
+        // 준: "각각 내가 직접 모델을 설정가능하게 해줘(모든 리스트)": the model picked for a role goes first, whatever it can do or
+        // costs; 실패하면 is the app's order, nobody, or the one AI named; never the same model twice, at most three.
+        Agents.Role policy = Agents.role("policy"), social = Agents.role("social");
+        List<Agents.Option> auto = Agents.plan(policy, opts, null, Agents.FALLBACK_AUTO, null);
+        check("자동 is the ranking, three at most: " + auto, auto.equals(web.subList(0, Math.min(3, web.size()))));
+        List<Agents.Option> mine = Agents.plan(policy, opts, noWeb, Agents.FALLBACK_AUTO, null);
+        check("the user's pick first, even without the search the role needs", mine.get(0) == noWeb && mine.size() == 3 && mine.subList(1, 3).equals(web.subList(0, 2)));
+        check("the user's pick is not tried twice", Agents.plan(policy, opts, free, Agents.FALLBACK_AUTO, null).stream().filter(o -> o == free).count() == 1);
+        check("a paid model the user picked is theirs to use", Agents.plan(policy, opts, paid, Agents.FALLBACK_AUTO, null).get(0) == paid);
+        check("넘기지 않음: the one only", Agents.plan(policy, opts, noWeb, Agents.FALLBACK_NONE, null).equals(List.of(noWeb))
+                && Agents.plan(policy, opts, null, Agents.FALLBACK_NONE, null).equals(List.of(web.get(0))));
+        check("one AI named for 실패하면: that one next, no other", Agents.plan(policy, opts, noWeb, "grok", grok).equals(List.of(noWeb, grok)));
+        check("named the same as the pick: once", Agents.plan(policy, opts, grok, "grok", grok).equals(List.of(grok)));
+        check("named but not connected: none after", Agents.plan(policy, opts, noWeb, "grok", null).equals(List.of(noWeb)));
+        check("a paid one named is the user's choice", Agents.plan(policy, opts, null, "claude_key", paid).equals(List.of(web.get(0), paid)));
+        check("nothing that can search, one named: that one", Agents.plan(policy, List.of(noWeb), null, "grok", grok).equals(List.of(grok)));
+        check("nothing at all: nobody", Agents.plan(policy, List.of(noWeb), null, Agents.FALLBACK_AUTO, null).isEmpty());
+        check("the desk says what a pick cannot do", Agents.limits(policy, noWeb).contains("웹 검색이 안 돼") && Agents.limits(social, free).contains("X 검색은 Grok만")
+                && Agents.limits(social, noWeb).contains("X·웹 검색이 안 돼") && Agents.limits(policy, paid).contains("요금"));
+        check("…and nothing when it can", Agents.limits(policy, free).isEmpty() && Agents.limits(social, grok).isEmpty() && Agents.limits(policy, null).isEmpty());
         String text = "여기 결과입니다\n```json\n{\"summary\":\"s\",\"findings\":[{\"claim\":\"NIST가 PQC 의무화 {확정}\",\"kind\":\"fact\",\"stage\":\"law\","
                 + "\"published_at\":\"2026-11-20\",\"themes\":[\"pqc\",\"made_up\"],\"tickers\":[\"LAES\"],\"sources\":[\"https://www.nist.gov/a\",\"javascript:alert(1)\"],"
                 + "\"impact\":\"positive\",\"novelty\":0.8,\"scale\":0.7,\"confidence\":0.9},"

@@ -220,6 +220,31 @@ final class ScopedModels {
             default -> java.util.List.of(WorkBook.GROQ, WorkBook.GEMINI, WorkBook.NIM, WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GROK, WorkBook.ANTIGRAVITY);
         };
     }
+    /**
+     * 메타 레이더 one research role's own choice ("radarModels:<role>"; 준: "각각 내가 직접 모델을 설정가능하게 해줘(모든 리스트)"),
+     * opened from that role's line on the AI 데스크 with the menu every chat has. While the role is still 자동 (RadarAgents.own is
+     * false) it is made again each time from the main chat's choice with the AI the role goes to now, so the menu opens on that.
+     */
+    static ScopedModels radar(AppStore store, String role, String engine, String model, boolean reseed) {
+        String key = "radarModels:" + role;
+        synchronized (store) {
+            if (reseed || !store.settings.contains(key)) {
+                JSONObject value = main(store).snapshot(); value.remove("team");
+                if (engine != null && !engine.isBlank()) {
+                    put(value, "engine", engine);
+                    JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); }
+                    if (model != null && !model.isBlank()) put(models, engine, model);
+                }
+                if (!store.settings.edit().putString(key, value.toString()).commit()) throw new IllegalStateException("레이더 모델 설정을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", key);
+    }
+    /** That role's choice when one was made, else null (reading never makes one). */
+    static ScopedModels radarIfSet(AppStore store, String role) {
+        String key = "radarModels:" + role;
+        return store.settings.contains(key) ? new ScopedModels(store, "", key) : null;
+    }
     /** A project's researchers' models are forgotten with it. */
     static void forgetLab(AppStore store, String project) {
         android.content.SharedPreferences.Editor edit = store.settings.edit();

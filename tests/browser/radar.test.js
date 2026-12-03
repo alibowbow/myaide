@@ -67,6 +67,7 @@ async function open(browser, width, height, answers) {
       addTheme: (n, k, sy) => { said('addTheme', n, k, sy); return 'ok:user_theme'; },
       research: (id, role) => { said('research', id, role); return ''; },
       open: u => said('open', u), back: () => said('back'),
+      pickModel: (role, x, y, w, h) => said('pickModel', role, x, y, w, h),
     };
   });
   await page.goto(BASE);
@@ -219,6 +220,51 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.click('#main button >> text=추가');
     a = await asked(page);
     check(a.some(x => x[0] === 'addTheme' && x[1] === '우주 태양광' && x[3] === 'LUNR, RKLB'), '신규: a theme of your own goes to the app ' + JSON.stringify(a));
+    await page.close();
+  }
+
+  // AI 데스크 (준: "각각 내가 직접 모델을 설정가능하게 해줘(모든 리스트)"): each AI role's line is the app's model line (the model bold,
+  // its level quiet, ⌄) and asks the app for its model menu at that line; the engine's roles are not; after a choice the desk is
+  // drawn again where it was.
+  for (const [width, height, name] of [[412, 860, 'phone'], [841, 701, 'fold']]) {
+    let own = false;
+    const desk = () => Object.assign(read('desk'), { routing: [
+      { role: 'strategist', label: 'Chief Strategist', need: 'DEEP', by: own ? 'Claude · Opus 5.5' : 'ChatGPT · GPT-5.5', author: own ? 'Claude' : 'ChatGPT',
+        model: own ? 'Claude Opus 5.5' : 'GPT-5.5', depth: own ? '최대' : '보통', own, fallback: '', fallback_label: '자동', then: ['Grok · Grok 4.3'],
+        note: own ? 'API 키 요금이 들어요' : undefined },
+      { role: 'quant', label: 'Quantitative Market', need: 'NONE', by: '엔진 (AI 없이 계산)' },
+      { role: 'social', label: 'Social Narrative', need: 'X', by: 'Groq · GPT OSS 120B', author: 'Groq', model: 'GPT OSS 120B', depth: '', own: true,
+        fallback: 'none', fallback_label: '넘기지 않음', then: [], note: 'X·웹 검색이 안 돼 출처 없는 답은 \'미확인\'으로만 남아요' },
+      { role: 'macro', label: 'Macro Intelligence', need: 'WEB', by: '', why: '웹 검색이 되는 AI가 연결돼 있지 않아요', own: false, fallback: '', then: [] },
+    ] });
+    const { page, errors } = await open(browser, width, height, { desk });
+    await page.click('#tabs .chip:nth-child(7)'); await page.waitForSelector('#main button.pick');
+    const rows = await page.$$eval('#main button.pick', bs => bs.map(b => ({ label: b.getAttribute('aria-label'), model: (b.querySelector('.mline b') || {}).textContent,
+      depth: (b.querySelector('.mline .muted') || {}).textContent, chev: !!b.querySelector('.mline .chev'), text: b.innerText, h: b.getBoundingClientRect().height })));
+    check(rows.length === 3, name + ' 데스크: the three AI roles are buttons, quant is not: ' + rows.map(r => r.label).join(', '));
+    const st = rows.find(r => /총괄 전략/.test(r.label));
+    check(st && st.model === 'GPT-5.5' && st.depth === '보통' && st.chev && /자동 · ChatGPT · 실패하면 Grok/.test(st.text), name + ' 데스크: the model line, 자동 and who is next: ' + JSON.stringify(st));
+    const so = rows.find(r => /소셜/.test(r.label));
+    check(so && /직접 고름/.test(so.text) && /실패하면 넘기지 않음/.test(so.text) && /미확인/.test(so.text) && !so.depth, name + ' 데스크: a pick, 넘기지 않음, what it cannot do: ' + JSON.stringify(so));
+    check(rows.every(r => r.h <= 96), name + ' 데스크: compact lines (a note in two lines at most) ' + rows.map(r => Math.round(r.h)).join(','));
+    check(await page.$$eval('#main .row:not(button)', rs => rs.some(r => /엔진 \(AI 없이 계산\)/.test(r.innerText))), name + ' 데스크: quant shown as the engine');
+    check(await sideways(page) <= 0, name + ' 데스크: no sideways scroll');
+    if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_desk_models.png'), fullPage: false });
+    // A tap asks the app for the menu at the model line (its box in CSS pixels, from the top of the screen).
+    await page.evaluate(() => window.scrollTo(0, 60));
+    await page.click('#main button.pick >> nth=0');
+    const a = await asked(page);
+    const box = await page.$eval('#main button.pick .mline', e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; });
+    const pick = a.find(x => x[0] === 'pickModel');
+    check(pick && pick[1] === 'strategist' && pick.slice(2).every((v, i) => Math.abs(v - box[i]) < 1) && pick[4] > 40 && pick[5] > 10, name + ' 데스크: the menu asked at the line ' + JSON.stringify(pick) + ' ' + JSON.stringify(box));
+    // The app's choice made: the desk again, at the same place.
+    own = true;
+    const y = await page.evaluate(() => window.scrollY);
+    await page.evaluate(() => window.radarModels());
+    await page.waitForFunction(() => /직접 고름 · Claude/.test(document.querySelector('#main').innerText));
+    const after = await page.evaluate(() => ({ y: window.scrollY, text: document.querySelector('#main').innerText }));
+    check(/Claude Opus 5\.5/.test(after.text) && /최대/.test(after.text) && /API 키 요금/.test(after.text) && Math.abs(after.y - y) < 2, name + ' 데스크: redrawn with the pick, scroll kept (' + y + ' → ' + after.y + ')');
+    check(errors.length === 0, name + ' 데스크: no page errors ' + JSON.stringify(errors.slice(0, 3)));
     await page.close();
   }
 

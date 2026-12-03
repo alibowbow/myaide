@@ -70,6 +70,38 @@ public final class Agents {
         ok.sort((a, b) -> Double.compare(merit(role, b), merit(role, a)));
         return ok;
     }
+    /** What the user set for a role's next AI when the first fails: the app's order, nobody, or one engine. */
+    public static final String FALLBACK_AUTO = "", FALLBACK_NONE = "none";
+    /**
+     * Who a role goes to, in order, at most three (준: "각각 내가 직접 모델을 설정가능하게 해줘(모든 리스트)"): the model the user
+     * picked for it first, whatever it can do or costs (their choice; the desk says what it cannot do), else the best of the
+     * ranked ones; then, as the user set it, the ranked others (paid only when allowed), nobody, or the one AI they named.
+     */
+    public static List<Option> plan(Role role, List<Option> options, Option own, String fallback, Option named) {
+        List<Option> out = new ArrayList<>(), ranked = rank(role, options, false);
+        if (own != null) out.add(own);
+        else if (!ranked.isEmpty()) out.add(ranked.get(0));
+        if (FALLBACK_NONE.equals(fallback)) return out;
+        if (fallback != null && !fallback.isEmpty()) {
+            if (named != null && !same(out, named)) out.add(named);
+            return out;
+        }
+        for (Option o : ranked) { if (out.size() >= 3) break; if (!same(out, o)) out.add(o); }
+        return out;
+    }
+    static boolean same(List<Option> list, Option o) {
+        for (Option x : list) if (x.engine().equals(o.engine()) && x.model().equals(o.model())) return true;
+        return false;
+    }
+    /** What the desk says about a model the user picked for a role that it cannot do as the role needs ("" when nothing). */
+    public static String limits(Role role, Option o) {
+        if (o == null) return "";
+        List<String> said = new ArrayList<>();
+        if (role.need() == Need.WEB && !o.web()) said.add("웹 검색이 안 돼 출처 없는 답은 '미확인'으로만 남아요");
+        if (role.need() == Need.X && !o.x()) said.add(o.web() ? "X 검색은 Grok만 돼서 웹 검색으로 찾아요" : "X·웹 검색이 안 돼 출처 없는 답은 '미확인'으로만 남아요");
+        if (o.paid()) said.add("API 키 요금이 들어요");
+        return String.join(" · ", said);
+    }
     static boolean able(Need need, Option o) {
         return switch (need) {
             case WEB -> o.web();

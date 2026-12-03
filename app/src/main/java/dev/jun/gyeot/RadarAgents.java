@@ -28,7 +28,17 @@ import org.json.JSONObject;
 final class RadarAgents {
     private RadarAgents() {}
 
-    /** The AIs the radar may use, in no order: the main chat's model for each connected engine (Antigravity never: minutes per run). */
+    /** The AIs 실패하면 can name: every connection the app has, Antigravity too (the user's choice; minutes per run). */
+    static final List<String> FALLBACKS = List.of(WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.NIM, WorkBook.GROQ, WorkBook.ANTIGRAVITY);
+    /** 설정 (AppStore.settings): a role whose model the user picked (its menu on the AI 데스크), and its 실패하면 choice. */
+    static final String OWN = "radarModelOwn:", FALLBACK = "radarFallback:";
+    static boolean own(AppStore store, String role) { return store.settings.getBoolean(OWN + role, false); }
+    static void own(AppStore store, String role, boolean picked) { store.settings.edit().putBoolean(OWN + role, picked).apply(); }
+    /** "" the app's order (자동), Agents.FALLBACK_NONE nobody, or one engine. */
+    static String fallback(AppStore store, String role) { return store.settings.getString(FALLBACK + role, Agents.FALLBACK_AUTO); }
+    static void fallback(AppStore store, String role, String value) { store.settings.edit().putString(FALLBACK + role, value == null ? "" : value).apply(); }
+
+    /** The AIs the radar may use, in no order: the main chat's model for each connected engine (Antigravity never by itself: minutes per run). */
     static List<Agents.Option> options(AppStore store, Set<String> paidOk, RadarStore radar) {
         List<Agents.Option> out = new ArrayList<>();
         ScopedModels main = ScopedModels.main(store);
@@ -39,19 +49,45 @@ final class RadarAgents {
                 if (!store.ready(engine)) continue;
                 String model = main.model(engine);
                 if (model == null || model.isBlank()) continue;
-                Set<MainRequest.Option> can = MainRequest.supported(engine);
-                Prices.Billing billing = Prices.billing(engine, store.usageRoute(engine), "", false, false);
-                // Gemini is the user's choice only (its free tier may use what is sent); any key that bills per request too.
-                boolean paid = WorkBook.GEMINI.equals(engine) || billing != Prices.Billing.PLAN && billing != Prices.Billing.FREE;
-                Double share = SpareQuotas.share(store, engine, store.usageRoute(engine), now);
-                int[] record = record(runs, engine);
-                boolean fast = WorkBook.GROQ.equals(engine) || WorkBook.NIM.equals(engine);
-                out.add(new Agents.Option(engine, model, new ScopedModels.Answer(engine, model, main, false).label(store), can.contains(MainRequest.Option.SEARCH),
-                        WorkBook.GROK.equals(engine), !fast, fast, paid && !paidOk.contains(engine), share == null ? 1.0 : share,
-                        record[1] == 0 ? Double.NaN : (double) record[0] / record[1], record[1]));
+                out.add(option(store, engine, model, main, paidOk, runs, now));
             } catch (RuntimeException unreadable) { /* that one is left out */ }
         }
         return out;
+    }
+    /** One AI as the radar sees it: what it can do, whether it costs money the user did not allow for the radar, its record. */
+    static Agents.Option option(AppStore store, String engine, String model, ScopedModels source, Set<String> paidOk, List<JSONObject> runs, long now) {
+        Set<MainRequest.Option> can = MainRequest.supported(engine);
+        Prices.Billing billing = Prices.billing(engine, store.usageRoute(engine), "", false, false);
+        // Gemini is the user's choice only (its free tier may use what is sent); any key that bills per request too.
+        boolean paid = WorkBook.GEMINI.equals(engine) || billing != Prices.Billing.PLAN && billing != Prices.Billing.FREE;
+        Double share = SpareQuotas.share(store, engine, store.usageRoute(engine), now);
+        int[] record = record(runs, engine);
+        boolean fast = WorkBook.GROQ.equals(engine) || WorkBook.NIM.equals(engine);
+        return new Agents.Option(engine, model, new ScopedModels.Answer(engine, model, source, false).label(store), can.contains(MainRequest.Option.SEARCH),
+                WorkBook.GROK.equals(engine), !fast, fast, paid && !paidOk.contains(engine), share == null ? 1.0 : share,
+                record[1] == 0 ? Double.NaN : (double) record[0] / record[1], record[1]);
+    }
+    /** The model the user picked for a role, while its AI is connected; null for 자동 (or a pick whose AI is not connected now). */
+    static Agents.Option own(AppStore store, Agents.Role role, Set<String> paidOk, List<JSONObject> runs, long now) {
+        if (!own(store, role.id())) return null;
+        ScopedModels picked = ScopedModels.radarIfSet(store, role.id());
+        if (picked == null) return null;
+        String engine = picked.engine();
+        if (engine == null || engine.isBlank() || !store.ready(engine)) return null;
+        String model = picked.model(engine);
+        return model == null || model.isBlank() ? null : option(store, engine, model, picked, paidOk, runs, now);
+    }
+    /** The one AI the user named for 실패하면 (the main chat's model for it), while connected. */
+    static Agents.Option named(AppStore store, String fallback, Set<String> paidOk, List<JSONObject> runs, long now) {
+        if (fallback == null || fallback.isEmpty() || Agents.FALLBACK_NONE.equals(fallback) || !store.ready(fallback)) return null;
+        ScopedModels main = ScopedModels.main(store);
+        String model = main.model(fallback);
+        return model == null || model.isBlank() ? null : option(store, fallback, model, main, paidOk, runs, now);
+    }
+    /** Who a role goes to now, in order (Agents.plan with the user's picks). */
+    static List<Agents.Option> plan(AppStore store, Agents.Role role, List<Agents.Option> options, Set<String> paidOk, List<JSONObject> runs, long now) {
+        String fb = fallback(store, role.id());
+        return Agents.plan(role, options, own(store, role, paidOk, runs, now), fb, named(store, fb, paidOk, runs, now));
     }
     /** An engine's record on the radar: runs that came back with at least one sourced finding, of all its finished runs. */
     static int[] record(List<JSONObject> runs, String engine) {
@@ -64,27 +100,59 @@ final class RadarAgents {
         return new int[]{good, all};
     }
 
-    /** What each role would go to now (the desk shows it): role → the AI's label, or why none. */
+    /**
+     * What each role would go to now (the desk shows it): role → the AI's label, its model and thinking level apart (the model
+     * line's look), whether the user picked it, what it cannot do as the role needs, and who comes next, or why none.
+     */
     static JSONArray routing(AppStore store, RadarStore radar, Set<String> paidOk) {
         List<Agents.Option> options = options(store, paidOk, radar);
+        List<JSONObject> runs = radar == null ? List.of() : radar.lines("agent_runs.jsonl");
+        long now = System.currentTimeMillis();
         JSONArray out = new JSONArray();
         for (Agents.Role role : Agents.ROLES) {
             JSONObject x = new JSONObject();
             try {
                 x.put("role", role.id()).put("label", role.label()).put("need", role.need().name());
                 if (role.need() == Agents.Need.NONE) { x.put("by", "엔진 (AI 없이 계산)"); out.put(x); continue; }
-                List<Agents.Option> ranked = Agents.rank(role, options, false);
-                if (ranked.isEmpty()) x.put("by", "").put("why", why(role));
+                Agents.Option mine = own(store, role, paidOk, runs, now);
+                String fb = fallback(store, role.id());
+                List<Agents.Option> plan = Agents.plan(role, options, mine, fb, named(store, fb, paidOk, runs, now));
+                x.put("own", mine != null).put("fallback", fb)
+                    .put("fallback_label", fb.isEmpty() ? "자동" : Agents.FALLBACK_NONE.equals(fb) ? "넘기지 않음" : WorkBook.author(fb));
+                if (plan.isEmpty()) x.put("by", "").put("why", why(role));
                 else {
-                    x.put("by", ranked.get(0).label());
+                    Agents.Option first = plan.get(0);
+                    ScopedModels source = mine != null ? ScopedModels.radarIfSet(store, role.id()) : ScopedModels.main(store);
+                    x.put("by", first.label()).put("author", WorkBook.author(first.engine()))
+                        .put("model", new TeamRoster(store, source).label(first.engine(), first.model())).put("depth", depth(store, source, first));
                     JSONArray next = new JSONArray();
-                    for (int i = 1; i < Math.min(3, ranked.size()); i++) next.put(ranked.get(i).label());
+                    for (int i = 1; i < plan.size(); i++) next.put(plan.get(i).label());
                     x.put("then", next);
                 }
-            } catch (org.json.JSONException ignored) { }
+                List<String> notes = new ArrayList<>();
+                if (own(store, role.id()) && mine == null) notes.add("고른 AI가 연결돼 있지 않아 자동으로 맡겨요");
+                String limits = Agents.limits(role, mine);
+                if (!limits.isEmpty()) notes.add(limits);
+                if (mine != null && WorkBook.ANTIGRAVITY.equals(mine.engine())) notes.add("한 번에 몇 분 걸릴 수 있어요");
+                if (!fb.isEmpty() && !Agents.FALLBACK_NONE.equals(fb)) {
+                    Agents.Option next = named(store, fb, paidOk, runs, now);
+                    if (next == null) notes.add("실패하면 쓸 " + WorkBook.author(fb) + "가 연결돼 있지 않아요");
+                    else if (next.paid()) notes.add("실패하면 쓸 " + WorkBook.author(fb) + "는 API 키 요금이 들어요");
+                }
+                if (!notes.isEmpty()) x.put("note", String.join(" · ", notes));
+            } catch (Exception ignored) { }
             out.put(x);
         }
         return out;
+    }
+    /** The thinking level the role's model answers with, in the menu's words ("" for a model without levels). */
+    static String depth(AppStore store, ScopedModels source, Agents.Option o) {
+        try {
+            dev.jun.gyeot.core.Reasoning.Profile profile = new TeamRoster(store).profile(o.engine(), o.model());
+            if (profile.efforts.isEmpty()) return "";
+            String level = ModelPopover.shown(o.engine(), profile, source.effort(o.engine(), o.model()));
+            return level.isEmpty() ? "" : MyTubeChat.effortWord(o.engine(), level);
+        } catch (Exception unknown) { return ""; }
     }
     static String why(Agents.Role role) {
         return switch (role.need()) {
@@ -102,11 +170,14 @@ final class RadarAgents {
                         java.util.function.Consumer<String> doing) {
         int answered = 0;
         List<Agents.Option> options = options(store, paidOk, radar);
+        List<JSONObject> runs = radar.lines("agent_runs.jsonl");
         for (Events.Ask ask : asks) {
             if (stopped.getAsBoolean()) break;
             Agents.Role role = Agents.role(ask.role());
             if (role == null || role.need() == Agents.Need.NONE) continue;
-            List<Agents.Option> ranked = Agents.rank(role, options, false);
+            Agents.Option mine = own(store, role, paidOk, runs, System.currentTimeMillis());
+            String fb = fallback(store, role.id());
+            List<Agents.Option> ranked = Agents.plan(role, options, mine, fb, named(store, fb, paidOk, runs, System.currentTimeMillis()));
             if (ranked.isEmpty()) continue;
             long now = System.currentTimeMillis();
             ThemeBook book = radar.themes(now);
@@ -116,8 +187,10 @@ final class RadarAgents {
                 if (stopped.getAsBoolean()) return answered;
                 Agents.Option by = ranked.get(i); lastBy = by;
                 doing.accept(role.label() + " · " + by.label());
+                // The user's pick answers with its own thinking level; the others with the main chat's.
+                ScopedModels source = by == mine ? ScopedModels.radarIfSet(store, role.id()) : ScopedModels.main(store);
                 try {
-                    Answer a = ask(store, by, role, instructions, input, stopped);
+                    Answer a = ask(store, by, role, instructions, input, stopped, source == null ? ScopedModels.main(store) : source, by == mine);
                     Engine.absorb(radar, ask, a.text, a.sources, by.engine(), by.label(), System.currentTimeMillis());
                     answered++; last = null;
                     break;
@@ -138,15 +211,20 @@ final class RadarAgents {
     record Answer(String text, JSONArray sources) {}
     /** One request: Grok with web and X search for the social role, else the main chat's client with web search where it can. */
     static Answer ask(AppStore store, Agents.Option by, Agents.Role role, String instructions, String input, BooleanSupplier stopped) throws Exception {
+        return ask(store, by, role, instructions, input, stopped, ScopedModels.main(store), false);
+    }
+    /** The same with the choice the model comes from (picked: the role's own, whose thinking level is used for Grok's X search too). */
+    static Answer ask(AppStore store, Agents.Option by, Agents.Role role, String instructions, String input, BooleanSupplier stopped, ScopedModels source, boolean picked) throws Exception {
         AtomicReference<Runnable> cancel = new AtomicReference<>();
         Runnable guard = () -> { if (stopped.getAsBoolean()) throw new CancellationException("stopped"); };
         if (WorkBook.GROK.equals(by.engine()) && role.need() == Agents.Need.X) {
-            WorkClient.Result r = GrokWorkClient.searchWebAndX(store.grok, by.model(), instructions, input, "low", guard, cancel);
+            String level = picked ? source.effectiveEffort(by.engine(), by.model()) : "";
+            WorkClient.Result r = GrokWorkClient.searchWebAndX(store.grok, by.model(), instructions, input, level == null || level.isBlank() ? "low" : level, guard, cancel);
             UsageLedger.count(store, dev.jun.gyeot.core.BrainRoutes.RADAR, WorkBook.GROK, by.model(), r.usage);
             if (r.text == null || r.text.isBlank()) throw new IllegalStateException("빈 답을 보냈어요.");
             return new Answer(r.text, r.sources == null ? new JSONArray() : r.sources);
         }
-        ScopedModels.Answer who = new ScopedModels.Answer(by.engine(), by.model(), ScopedModels.main(store), false);
+        ScopedModels.Answer who = new ScopedModels.Answer(by.engine(), by.model(), source, false);
         boolean web = by.web() && role.need() != Agents.Need.FAST;
         dev.jun.gyeot.core.Usage[] used = {null};
         MainRequest request = MainRequest.of(instructions, input).tools(web, false).searchAlways(web).onUsage(u -> used[0] = u);

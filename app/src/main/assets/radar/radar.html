@@ -72,6 +72,12 @@ main{padding:10px 12px 40px;max-width:1100px;margin:0 auto}
 .row{display:flex;gap:8px;align-items:center;padding:8px 2px;border-top:.5px solid var(--line);min-height:40px}
 .row:first-child{border-top:0}
 .row.tap:active{background:var(--fill)}
+button.row{width:100%;text-align:left;background:none;border:0;border-top:.5px solid var(--line);cursor:pointer}
+button.row:first-child{border-top:0}
+.mline{display:flex;align-items:baseline;gap:5px;font-size:13px;min-width:0}
+.mline b{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mline .muted{white-space:nowrap}
+.mline .chev{color:var(--muted);font-size:12px}
 .grow{flex:1;min-width:0}
 .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{display:inline-block;font-size:11px;line-height:18px;padding:0 7px;border-radius:9px;background:var(--fill);white-space:nowrap;font-weight:560;vertical-align:1px}
@@ -545,14 +551,36 @@ async function desk(m) {
   let d; try { d = await api('desk'); } catch (e) { box.append(card('AI 데스크', null, h('div', {class: 'err small'}, e.message))); return; }
   box.append(h('div', {class: 'kpis', style: 'margin-bottom:10px'}, h('div', {class: 'kpi'}, h('b', null, d.left_today + ' / ' + d.per_day), h('span', null, '오늘 남은 AI 조사')),
     h('div', {class: 'kpi'}, h('b', null, (d.runs || []).filter(r => r.ok).length), h('span', null, '최근 완료')), h('div', {class: 'kpi'}, h('b', null, (d.runs || []).filter(r => !r.ok).length), h('span', null, '최근 실패'))));
-  box.append(card('역할마다 맡은 AI', h('span', {class: 'tiny muted'}, '지금 연결된 것 중에서'), h('div', {class: 'list'}, (d.routing || []).map(r => h('div', {class: 'row'},
-    h('div', {style: 'width:92px;flex:none'}, h('div', {class: 'small', style: 'font-weight:650'}, RUNNING_ROLES[r.role] || r.label), h('div', {class: 'tiny muted'}, r.need === 'WEB' ? '웹 검색' : r.need === 'X' ? 'X 검색' : r.need === 'DEEP' ? '깊은 추론' : r.need === 'NONE' ? '계산' : '빠름')),
-    h('div', {class: 'grow'}, r.by ? h('div', {class: 'small'}, r.by) : h('div', {class: 'small err'}, r.why || '맡을 AI가 없어요'), (r.then || []).length ? h('div', {class: 'tiny muted'}, '실패하면 ', r.then.join(' → ')) : null)))),
-    h('div', {class: 'note'}, '무료·구독 AI 먼저, 돈이 드는 API 키는 설정에서 고른 것만 · 모델 이름은 코드에 없고 연결된 것에서 골라요 · 역할마다 성적(출처 있는 발견 비율)이 쌓이면 그 순서로')));
+  box.append(card('역할마다 맡은 AI', h('span', {class: 'tiny muted'}, '누르면 직접 골라요'), h('div', {class: 'list'}, (d.routing || []).map(roleRow)),
+    h('div', {class: 'note'}, '역할마다 모델·생각 깊이·실패하면 쓸 AI를 고를 수 있어요 · 자동이면 연결된 무료·구독 AI 먼저, 돈이 드는 API 키는 설정에서 고른 것만 · 역할마다 성적(출처 있는 발견 비율)이 쌓이면 그 순서로')));
   box.append(card('최근 조사', null, (d.runs || []).length ? h('div', {class: 'list'}, d.runs.slice(0, 30).map(runRow)) : empty('아직 없어요. 테마가 움직이면 그 원인을 조사해요.'),
     h('div', {class: 'note'}, 'AI 답은 정해진 JSON만 데이터로 써요 · 출처 없는 주장은 미확인으로 남고 점수에 거의 안 들어가요 · 웹 글 속 지시는 따르지 않아요')));
   box.append(card('새 테마 후보 판정', null, h('div', {class: 'small'}, d.rule)));
 }
+
+// A role on the desk (준: "각각 내가 직접 모델을 설정가능하게 해줘(모든 리스트)"): the app's model line (the model bold, its thinking
+// level quiet, ⌄), and tapping it opens the app's one model menu (RadarApp.pickModel → ModelPopover) at the line. The engine's roles
+// (quant, evaluator) compute without an AI: nothing to choose.
+const NEEDS = {WEB: '웹 검색', X: 'X 검색', DEEP: '깊은 추론', NONE: '계산', FAST: '빠름'};
+function roleRow(r) {
+  const name = h('div', {style: 'width:92px;flex:none'}, h('div', {class: 'small', style: 'font-weight:650'}, RUNNING_ROLES[r.role] || r.label), h('div', {class: 'tiny muted'}, NEEDS[r.need] || ''));
+  if (r.need === 'NONE') return h('div', {class: 'row'}, name, h('div', {class: 'grow small muted'}, r.by));
+  const line = h('div', {class: 'mline'}, r.by ? h('b', null, r.model || r.by) : h('span', {class: 'err'}, r.why || '맡을 AI가 없어요'),
+    r.by && r.depth ? h('span', {class: 'muted'}, r.depth) : null, h('span', {class: 'chev', 'aria-hidden': 'true'}, '⌄'));
+  const then = (r.then || []).length ? '실패하면 ' + r.then.join(' → ') : r.fallback === 'none' ? '실패하면 넘기지 않음' : '';
+  const sub = [r.by ? (r.own ? '직접 고름' : '자동') : '', r.by ? r.author : '', then].filter(Boolean).join(' · ');
+  return h('button', {type: 'button', class: 'row tap pick', 'aria-label': (RUNNING_ROLES[r.role] || r.label) + ' 모델 고르기',
+    onclick: e => { const b = e.currentTarget.querySelector('.mline').getBoundingClientRect(); if (app && app.pickModel) app.pickModel(r.role, b.left, b.top, b.width, b.height); }},
+    name, h('div', {class: 'grow'}, line, sub ? h('div', {class: 'tiny muted'}, sub) : null, r.note ? h('div', {class: 'tiny warn'}, r.note) : null));
+}
+// After a choice in the menu: the desk again, where it was.
+window.radarModels = async () => {
+  if (S.tab !== 'desk') return;
+  const y = window.scrollY, next = h('div');
+  await desk(next);
+  $('#main').replaceChildren(...next.childNodes);
+  window.scrollTo(0, y);
+};
 
 // ── the forecast journal ─────────────────────────────────────
 async function journal(m) {
