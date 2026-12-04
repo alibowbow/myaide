@@ -365,7 +365,9 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.waitForSelector('#detail.on .kpis');
     const d = await page.evaluate(() => document.querySelector('#detail').innerText);
     check(/양자내성암호/.test(d) && /발화 가능성/.test(d) && /종목/.test(d), 'detail: name, scores, members');
-    check(/검증/.test(d) && /루머/.test(d) && /1차 출처/.test(d) && /2차 출처/.test(d), 'detail: the NIST catalyst verified (1차), the X rumor (2차) kept apart');
+    check(/독립 출처로 확인/.test(d) && /루머/.test(d) && /보도 2번/.test(d) && /처음 본 날/.test(d), 'detail: the NIST catalyst confirmed by its pages, reported twice as one event; the X rumor apart');
+    check(/nist\.gov · 말함/.test(d) && /출처 미확인/.test(d) && /지어낸 주소일 수 있어요/.test(d) && /날짜 모름/.test(d), 'detail: what a page said, an address that leads nowhere, an unknown date said as unknown');
+    check(/AI의 검색 결과에 없던 주소/.test(d), 'detail: addresses the model\'s own search never returned are marked');
     check(/반대 근거/.test(d), 'detail: counter-evidence shown');
     check(/ChatGPT/.test(d) && /한도에 닿았어요/.test(d), 'detail: the AI looks, the failed one with its reason');
     await page.click('#detail .sbar >> nth=0');

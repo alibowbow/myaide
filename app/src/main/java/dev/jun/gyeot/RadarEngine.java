@@ -198,6 +198,14 @@ final class RadarEngine {
             AppStore appStore = ((GyeotApp) app).store();
             Radar.Run run = q.run() != null ? q.run() : current();
             int answered = RadarAgents.research(appStore, store, run, List.of(q.ask()), paidOk(store.settings()), s, what -> { researchDoing = what; changed(); });
+            // The answer's sources read at once (a claim counts as checked only once its page was read): on the look's own stop.
+            if (answered > 0 && !s.stopped()) {
+                researchDoing = "원문 확인 중"; changed();
+                try {
+                    Engine.checkSources(store, net(s::stopped, s.inFlight), SOURCE_PAGES, store.settings().optString("sec_contact"), System.currentTimeMillis(),
+                            () -> { Thread.sleep(300); if (s.stopped()) throw new InterruptedException("stopped"); }, s::stopped);
+                } catch (java.io.IOException | InterruptedException unread) { /* the next refresh reads the rest */ }
+            }
             Events.Ask a = q.ask();
             Agents.Role role = Agents.role(a.role());
             said = s.stopped() ? "멈췄어요" : answered > 0 ? "조사를 마쳤어요" : RadarAgents.failure(store, a.key(), role);
@@ -241,6 +249,14 @@ final class RadarEngine {
                     try { reread = Engine.sec(store, net, moving, settings.optString("sec_contact"), now, pace) > 0; }
                     catch (IOException e) { said.add("SEC 공시를 읽지 못했어요: " + e.getMessage()); }
                 }
+                // Catalysts whose pages were not read yet (a look that answered before, a page that failed): a few pages a run.
+                if (!stopped.getAsBoolean()) {
+                    doing("촉매 원문 확인 중");
+                    try {
+                        int pages = Engine.checkSources(store, net, SOURCE_PAGES, settings.optString("sec_contact"), now, pace, stopped);
+                        if (pages > 0) { said.add("촉매 원문 " + pages + "개를 읽었어요"); reread = true; }
+                    } catch (IOException e) { said.add("촉매 원문을 읽지 못했어요: " + e.getMessage()); }
+                }
             }
             // The looks it earned go to their own queue (one model at a time, the user's first): the next refresh does not wait for them.
             if (research && !o.asks.isEmpty() && !stopped.getAsBoolean() && perDay > 0) {
@@ -272,15 +288,19 @@ final class RadarEngine {
     }
 
     /** The market's public pages over the app's HTTP (no keys, no cookies); a stop aborts the request in flight. */
-    private Engine.Net net(BooleanSupplier stopped) {
+    private Engine.Net net(BooleanSupplier stopped) { return net(stopped, cancel); }
+    /** The same with its own abort (the looks' queue stops its page reads without touching a refresh's request). */
+    private static Engine.Net net(BooleanSupplier stopped, AtomicReference<Runnable> abort) {
         return (url, headers) -> {
             if (stopped.getAsBoolean()) throw new IOException("stopped");
-            cancel.set(null);
-            try (OpenAiAccount.Http.Exchange ex = OpenAiAccount.Http.open("GET", url, headers, null, 25_000, cancel)) {
+            abort.set(null);
+            try (OpenAiAccount.Http.Exchange ex = OpenAiAccount.Http.open("GET", url, headers, null, 25_000, abort)) {
                 return new Engine.Reply(ex.status, OpenAiAccount.Http.read(ex.body, 24 * 1024 * 1024));
             }
         };
     }
+    /** Source pages read per refresh, and after each look that answered. */
+    static final int SOURCE_PAGES = 12;
 
     // ---- alerts ----
 

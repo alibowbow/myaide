@@ -519,10 +519,17 @@ public final class Engine {
         for (ThemeBook.Theme t : book.watched()) known.add(t.id);
         List<String> asked = new ArrayList<>();
         for (String t : ask.themes()) if (known.contains(t)) asked.add(t);
-        int cats = 0;
+        int cats = 0, merged = 0, uncited = 0;
+        // Addresses the model's own search tool never returned (a web role that wrote URLs itself): kept on the catalyst, and its
+        // page check says whether the page is there at all. Only when the search returned pages (else nothing to compare).
+        Set<String> searched = new LinkedHashSet<>();
+        for (String u : Agents.urls(citations, null)) searched.add(Sources.normalize(u));
         for (Catalysts.Catalyst c : Agents.catalysts(a, label, now, known)) {
             if (c.themes.isEmpty()) c.themes.addAll(asked);
-            if (store.addCatalyst(c)) cats++;
+            c.engine = engine;
+            if (!c.engines.contains(engine)) c.engines.add(engine);
+            if (!searched.isEmpty()) for (String u : c.urls) if (!searched.contains(Sources.normalize(u))) { c.uncited.add(u); uncited++; }
+            if (store.addCatalyst(c).fresh()) cats++; else merged++;
         }
         List<String> changes = new ArrayList<>();
         for (Agents.Proposal p : Agents.proposals(a, known)) {
@@ -553,7 +560,8 @@ public final class Engine {
         }
         JSONArray f = a.optJSONArray("findings");
         Bars.put(row, "ok", true); Bars.put(row, "summary", clip(a.optString("summary"), 600)); Bars.put(row, "findings", f == null ? 0 : f.length());
-        Bars.put(row, "catalysts", cats); Bars.put(row, "changes", new JSONArray(changes)); Bars.put(row, "new_themes", fresh);
+        Bars.put(row, "catalysts", cats); Bars.put(row, "merged", merged); Bars.put(row, "uncited", uncited);
+        Bars.put(row, "changes", new JSONArray(changes)); Bars.put(row, "new_themes", fresh);
         Bars.put(row, "counter", a.optJSONArray("counter") == null ? new JSONArray() : a.optJSONArray("counter"));
         JSONArray cites = new JSONArray();
         for (String u : Agents.urls(citations, null)) if (cites.length() < 20) cites.put(u);
@@ -568,6 +576,82 @@ public final class Engine {
         store.append("findings.jsonl", ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "by", label, "at", now, "answer", a), "key");
         return row;
     }
+    // ---- reading the sources ----
+
+    /**
+     * Reads the pages of catalysts not yet checked, at most `max` pages (newest first, hard stages first, the last 120 days): a
+     * social post or a home page is not fetched; a page that refuses (401, 403, 429) is said to refuse and not worked around.
+     * Then each catalyst's rung (Sources.ladder), the stage its sources' own sentences show (only ever lower than claimed), and a
+     * date from a page that said the claim when the model gave none. Every page read is logged (sources.jsonl: the page's facts
+     * and what it said of which catalyst; no page text is kept). Returns the pages read.
+     */
+    public static int checkSources(RadarStore store, Net net, int max, String contact, long now, Pace pace, java.util.function.BooleanSupplier stopped)
+            throws IOException, InterruptedException {
+        List<Catalysts.Catalyst> todo = new ArrayList<>();
+        for (Catalysts.Catalyst c : store.catalysts()) {
+            if (now - Math.max(c.firstSeenAt, c.when()) > 120L * 86_400_000L) continue;
+            if (!unchecked(c).isEmpty() || c.verifiedAt == 0 && !c.urls.isEmpty()) todo.add(c);
+        }
+        todo.sort(java.util.Comparator.comparingInt((Catalysts.Catalyst c) -> Catalysts.HARD.contains(c.stage) ? 0 : 1)
+                .thenComparingLong(c -> -Math.max(c.firstSeenAt, c.when())));
+        int read = 0;
+        Fetch f = new Fetch();
+        for (Catalysts.Catalyst shared : todo) {
+            if (read >= max || stopped.getAsBoolean()) break;
+            Catalysts.Catalyst c = shared.copy();
+            boolean changed = false;
+            for (String u : unchecked(c)) {
+                if (read >= max || stopped.getAsBoolean()) break;
+                String kind = Sources.kind(u);
+                Sources.Check k;
+                if (kind.equals("social") || Sources.homepage(u)) k = Sources.check(u, 0, null, c.title, c.quote, c.companies, now);
+                else {
+                    Reply r = get(net, u, kind.equals("filing") ? sec(contact) : PAGE, f);
+                    read++;
+                    k = Sources.check(u, r.status(), r.status() >= 200 && r.status() < 300 ? r.body() : null, c.title, c.quote, c.companies, now);
+                    store.append("sources.jsonl", ThemeMath.Jsonish.obj("key", k.norm() + "|" + c.id, "url", u, "norm", k.norm(), "catalyst", c.id, "kind", k.kind(),
+                            "site", k.site(), "status", k.status(), "why", k.why(), "level", k.level(), "quoted", k.quoted(), "published", k.published(),
+                            "correction", k.correction(), "quotes", new JSONArray(k.quotes()), "at", now), "key");
+                    pace.between();
+                }
+                c.checks.add(k);
+                changed = true;
+            }
+            if (!changed && c.verifiedAt > 0) continue;
+            judge(c, now);
+            store.putCatalyst(c);
+        }
+        return read;
+    }
+    static final Map<String, String> PAGE = Map.of("User-Agent", Feeds.UA_BROWSER, "Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", "Accept-Language", "en-US,en;q=0.9,ko;q=0.8");
+    /** A catalyst's addresses not yet read for it (one per normalized address). */
+    static List<String> unchecked(Catalysts.Catalyst c) {
+        Set<String> done = new LinkedHashSet<>();
+        for (Sources.Check k : c.checks) done.add(k.norm());
+        List<String> out = new ArrayList<>();
+        for (String u : c.urls) { String n = Sources.normalize(u); if (!n.isEmpty() && done.add(n)) out.add(u); }
+        return out;
+    }
+    /** The rung, the stage the supporting sentences show, a page's date when the model had none; the time of the check. */
+    static void judge(Catalysts.Catalyst c, long now) {
+        Sources.Verdict v = Sources.ladder(c.checks, c.stage, c.rumorKind);
+        c.verified = v.status(); c.note = v.note(); c.corrected = v.corrected(); c.independent = v.independent(); c.verifiedAt = now;
+        List<String> said = new ArrayList<>();
+        long earliest = 0;
+        for (Sources.Check k : c.checks) {
+            if (!k.read() || !(k.level().equals("full") || k.level().equals("partial"))) continue;
+            said.add(k.sentence());
+            if (k.level().equals("full") && k.published() > 0 && (earliest == 0 || k.published() < earliest)) earliest = k.published();
+        }
+        String claimed = c.stageClaimed.isEmpty() ? c.stage : c.stageClaimed;
+        String shown = Sources.stageShown(claimed, said);
+        if (!shown.equals(c.stage) && Catalysts.stageWeight(shown) <= Catalysts.stageWeight(claimed)) {
+            c.stage = shown;
+            c.note = (c.note.isEmpty() ? "" : c.note + " · ") + "원문은 '" + Catalysts.stageLabel(shown) + "' 단계예요 (AI는 '" + Catalysts.stageLabel(claimed) + "')";
+        }
+        if (!c.dateKnown && earliest > 0 && earliest <= now + 86_400_000L) { c.publishedAt = earliest; c.dateKnown = true; c.dateFrom = "page"; }
+    }
+
     /** A failed AI look is logged too (what, which AI, why), so the desk says it. */
     public static void failed(RadarStore store, Events.Ask ask, String engine, String label, String why, long now) throws IOException {
         store.append("agent_runs.jsonl", ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "themes", new JSONArray(ask.themes()), "why", ask.why(),

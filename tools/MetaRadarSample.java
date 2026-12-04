@@ -39,6 +39,21 @@ public final class MetaRadarSample {
                 .put("counter", new JSONArray().put("희석 위험: 최근 S-3 등록")).toString();
         Engine.absorb(s, new Events.Ask("policy", List.of("pqc"), "PQC 발화", "a_policy_pqc_1"), answer, new JSONArray().put("https://www.nist.gov/news/pqc"), "chatgpt", "ChatGPT · GPT", evening);
         Engine.failed(s, new Events.Ask("social", List.of("pqc"), "PQC 발화", "a_social_pqc_1"), "grok", "Grok", "한도에 닿았어요 (429)", evening);
+        // The same event from another AI (one catalyst, two reports), and a claim whose address leads nowhere; then the pages read.
+        String again = new JSONObject().put("summary", "NIST 일정 확정")
+                .put("findings", new JSONArray().put(new JSONObject().put("claim", "NIST finalized its PQC migration timeline").put("stage", "law").put("kind", "fact")
+                        .put("quote", "NIST finalized the timeline for federal agencies to migrate to post-quantum cryptography.")
+                        .put("sources", new JSONArray().put("https://www.reuters.com/technology/nist-pqc-2026-12-01/?utm_source=x")).put("published_at", "2026-12-01").put("themes", new JSONArray().put("pqc")))
+                        .put(new JSONObject().put("claim", "SEALSQ wins $120 million Pentagon PQC chip order").put("stage", "contract").put("kind", "fact")
+                        .put("sources", new JSONArray().put("https://www.reuters.com/made-up-sealsq-order")).put("themes", new JSONArray().put("pqc")).put("tickers", new JSONArray().put("LAES"))))
+                .toString();
+        Engine.absorb(s, new Events.Ask("corporate", List.of("pqc"), "PQC 발화", "a_corporate_pqc_1"), again, new JSONArray(), "grok", "Grok · grok-4", evening + 600_000L);
+        MetaRadarRegression.PageNet pages = new MetaRadarRegression.PageNet();
+        pages.pages.put("https://www.nist.gov/news/pqc", new Engine.Reply(200, MetaRadarRegression.article("NIST finalizes PQC migration timeline", "2026-12-01T15:00:00Z",
+                "<p>NIST finalized the timeline for federal agencies to migrate to post-quantum cryptography.</p><p>Agencies must inventory their systems by 2027.</p>")));
+        pages.pages.put("https://www.reuters.com/technology/nist-pqc-2026-12-01/?utm_source=x", new Engine.Reply(200, MetaRadarRegression.article("US sets quantum-safe deadline", "2026-12-01T18:00:00Z",
+                "<p>NIST finalized the timeline for federal agencies to migrate to post-quantum cryptography, the agency said on Monday.</p>")));
+        Engine.checkSources(s, pages, 20, "", evening + 1_200_000L, MetaRadarRegression.NOW, () -> false);
         r = Radar.run(Engine.input(s, f, evening));
 
         put(out, "overview", Pages.overview(s, r, f.notes, evening));

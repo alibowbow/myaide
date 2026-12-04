@@ -194,7 +194,7 @@ public final class Radar {
     static List<String> evidence(String theme, List<Catalysts.Catalyst> all, int asOf) {
         List<String> ids = new ArrayList<>();
         long cut = endOfDay(asOf);
-        for (Catalysts.Catalyst c : all) if (c.themes.contains(theme) && c.publishedAt <= cut && cut - c.publishedAt < 30L * 86_400_000L) ids.add(c.id);
+        for (Catalysts.Catalyst c : all) if (c.themes.contains(theme) && c.when() <= cut && cut - c.when() < 30L * 86_400_000L) ids.add(c.id);
         return ids.size() > 8 ? ids.subList(ids.size() - 8, ids.size()) : ids;
     }
 
@@ -385,8 +385,14 @@ public final class Radar {
         JSONArray cs = new JSONArray();
         List<Catalysts.Catalyst> mine = new ArrayList<>();
         for (Catalysts.Catalyst c : catalysts) if (c.themes.contains(id)) mine.add(c);
-        mine.sort(Comparator.comparingLong((Catalysts.Catalyst c) -> -c.publishedAt));
-        for (Catalysts.Catalyst c : mine) cs.put(c.toJson());
+        mine.sort(Comparator.comparingLong((Catalysts.Catalyst c) -> -c.when()));
+        for (Catalysts.Catalyst c : mine) {
+            JSONObject x = c.toJson();
+            Bars.put(x, "verified_label", Sources.LABELS.getOrDefault(c.verified, c.verified));
+            Bars.put(x, "stage_label", Catalysts.stageLabel(c.stage));
+            Bars.put(x, "when", c.when());
+            cs.put(x);
+        }
         Bars.put(o, "catalyst_list", cs);
         JSONArray fs = new JSONArray();
         for (Journal.Forecast f : forecasts) if (f.theme.equals(id)) fs.put(f.toJson());

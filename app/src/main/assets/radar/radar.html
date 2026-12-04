@@ -229,6 +229,7 @@ svg text{font-family:inherit;pointer-events:none}
 .rule{border:0;border-top:.5px solid var(--line);margin:8px 0}
 .cat{padding:8px 0;border-top:.5px solid var(--line)}
 .cat:first-child{border-top:0}
+.quote{padding:2px 0 2px 8px;border-left:2px solid var(--line);margin:2px 0;overflow-wrap:anywhere}
 .sym{font-weight:650}
 .gdot{display:inline-block;width:7px;height:7px;border-radius:4px;background:var(--c);margin-right:6px;vertical-align:1px;flex:none}
 /* 환승 분석: A (the stock sold) and B (the one bought) keep one color each everywhere: the inputs, the gauge's two ends, the reasons'
@@ -381,7 +382,12 @@ const QUAD = {Leading: '주도', Weakening: '약화', Lagging: '부진', Improvi
 const QC = q => ({Leading: 'var(--q-lead)', Weakening: 'var(--q-weak)', Lagging: 'var(--q-lag)', Improving: 'var(--q-imp)'})[q] || 'var(--s-none)';
 const ROLE = {first_mover: '최초 발화', price_leader: '가격 주도', dollar_leader: '거래대금 주도', core_tech: '기술·사업 핵심', institutional: '기관 중심 대형주',
   high_beta: '고탄력 중소형주', late_spreader: '후발 확산', neglected: '연관성 대비 소외', speculative: '투기적 관련주'};
-const VERIFIED = {verified: '검증', unverified: '미확인', rumor: '루머', refuted: '반박됨', partial: '일부 확인', company_claim: '기업 발표'};
+// The verification ladder (core/radar/Sources): a claim counts once a source's page was read and said it, never by its address.
+const VERIFIED = {url_unchecked: '출처 미확인', source_retrieved: '원문 받음 · 주장 못 찾음', partially_supported: '일부만 확인', claim_supported: '원문에서 확인',
+  company_claim: '회사 주장', independently_confirmed: '독립 출처로 확인', conflicting: '서로 엇갈림', refuted: '반박됨', rumor: '루머',
+  verified: '출처 미확인', unverified: '출처 미확인', partial: '일부만 확인'};
+const VERIFIED_TAG = {independently_confirmed: 'ok', claim_supported: 'ok', company_claim: 'est', partially_supported: 'est', conflicting: 'bad', refuted: 'bad', rumor: 'est'};
+const CHECK_LEVEL = {full: '말함', partial: '일부', against: '부인', none: '없음'};
 const EDGE = {supply: '공급', shared: '공통 종목', overlap: '겹침', cause: '원인', substitute: '대체', demand: '수요', enables: '가능하게 함'};
 const SCORE_SHORT = {emerging: '발화', momentum: '모멘텀', catalyst: '촉매', breadth: '확산', sustainability: '지속', crowding: '과열', risk: '위험', confidence: '신뢰'};
 const PART = {above_sma20: '20일선 위', above_sma50: '50일선 위', attention: '관심도', breadth: '확산', breadth_persistence: '확산 지속', breakout: '돌파', catalyst: '촉매',
@@ -1372,12 +1378,26 @@ function catalysts(d) {
   const st = d.stage_labels || {};
   const list = d.catalyst_list || [];
   if (!list.length) return empty('아직 찾은 촉매가 없어요 · "AI 조사"로 물어볼 수 있어요');
-  return h('div', {class: 'list'}, list.map(c => h('div', {class: 'cat'},
-    h('div', {class: 'small'}, h('span', {class: 'tag ' + (c.verified_status === 'verified' ? 'ok' : c.verified_status === 'refuted' ? 'bad' : c.verified_status === 'rumor' ? 'est' : '')}, VERIFIED[c.verified_status] || c.verified_status),
-      ' ', st[c.stage] && c.stage !== 'other' ? h('span', {class: 'tag'}, st[c.stage]) : null, ' ', c.title),
-    h('div', {class: 'tiny muted'}, c.primary_or_secondary === 'primary' ? '1차 출처' : '2차 출처', ' · ', c.by || '', c.published_at ? ' · ' + new Date(c.published_at).toISOString().slice(0, 10) : '', c.hindsight ? ' · 사후 해석' : ''),
-    (c.counter_evidence || []).length ? h('div', {class: 'tiny warn'}, '반대 근거: ', c.counter_evidence.join(' / ')) : null,
-    links(c.urls || (c.source_url ? [c.source_url] : [])))));
+  const ymd = ms => ms ? new Date(ms).toISOString().slice(0, 10) : null;
+  return h('div', {class: 'list'}, list.map(c => {
+    const checks = c.checks || [];
+    // Times apart (spec §4): the source's date, when it happened, when the radar first had it; an unknown date is said, never "today".
+    const times = [c.published_at ? '원문 ' + ymd(c.published_at) + (c.date_from === 'page' ? ' (원문에서 읽음)' : '') : '날짜 모름',
+      c.event_time && c.event_time !== c.published_at ? '사건 ' + ymd(c.event_time) : null, c.first_seen_at ? '처음 본 날 ' + ymd(c.first_seen_at) : null].filter(Boolean).join(' · ');
+    const said = checks.filter(k => k.level === 'full' || k.level === 'partial' || k.level === 'against');
+    return h('div', {class: 'cat'},
+      h('div', {class: 'small'}, h('span', {class: 'tag ' + (VERIFIED_TAG[c.verified_status] || '')}, c.verified_label || VERIFIED[c.verified_status] || c.verified_status),
+        ' ', (c.stage_label || st[c.stage]) && c.stage !== 'other' ? h('span', {class: 'tag'}, c.stage_label || st[c.stage]) : null, ' ', c.title),
+      h('div', {class: 'tiny muted'}, times, (c.mentions || 1) > 1 ? ' · 보도 ' + c.mentions + '번 (한 사건으로 묶음)' : '',
+        (c.by_all || []).length > 1 ? ' · ' + c.by_all.join(', ') : c.by ? ' · ' + c.by : '', c.hindsight ? ' · 사후 해석' : '', c.corrected ? ' · 정정 표시' : ''),
+      c.verify_note ? h('div', {class: 'tiny' + (c.verified_status === 'conflicting' || c.verified_status === 'refuted' ? ' warn' : ' muted')}, c.verify_note) : null,
+      said.length ? h('div', {class: 'tiny', style: 'margin-top:3px'}, said.slice(0, 2).map(k => h('div', {class: 'quote'}, h('b', null, k.site + ' · ' + (CHECK_LEVEL[k.level] || k.level) + ' '), k.sentence))) : null,
+      checks.length ? h('div', {class: 'tiny muted'}, '읽은 원문 ', checks.filter(k => !k.why).length, ' / ', checks.length,
+        checks.some(k => k.why) ? ' · ' + [...new Set(checks.filter(k => k.why).map(k => k.why))].slice(0, 2).join(' · ') : '') : null,
+      (c.uncited || []).length ? h('div', {class: 'tiny warn'}, 'AI의 검색 결과에 없던 주소 ', c.uncited.length, '개') : null,
+      (c.counter_evidence || []).length ? h('div', {class: 'tiny warn'}, '반대 근거: ', c.counter_evidence.join(' / ')) : null,
+      links(c.urls || (c.source_url ? [c.source_url] : [])));
+  }));
 }
 
 // ── start ────────────────────────────────────────────────────

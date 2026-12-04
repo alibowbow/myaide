@@ -44,24 +44,29 @@ final class RadarAgents {
         ScopedModels main = ScopedModels.main(store);
         long now = System.currentTimeMillis();
         List<JSONObject> runs = radar == null ? List.of() : radar.lines("agent_runs.jsonl");
+        List<dev.jun.gyeot.core.radar.Catalysts.Catalyst> cats = radar == null ? List.of() : radar.catalysts();
         for (String engine : List.of(WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.NIM, WorkBook.GROQ)) {
             try {
                 if (!store.ready(engine)) continue;
                 String model = main.model(engine);
                 if (model == null || model.isBlank()) continue;
-                out.add(option(store, engine, model, main, paidOk, runs, now));
+                out.add(option(store, engine, model, main, paidOk, runs, cats, now));
             } catch (RuntimeException unreadable) { /* that one is left out */ }
         }
         return out;
     }
     /** One AI as the radar sees it: what it can do, whether it costs money the user did not allow for the radar, its record. */
     static Agents.Option option(AppStore store, String engine, String model, ScopedModels source, Set<String> paidOk, List<JSONObject> runs, long now) {
+        return option(store, engine, model, source, paidOk, runs, List.of(), now);
+    }
+    static Agents.Option option(AppStore store, String engine, String model, ScopedModels source, Set<String> paidOk, List<JSONObject> runs,
+                                List<dev.jun.gyeot.core.radar.Catalysts.Catalyst> cats, long now) {
         Set<MainRequest.Option> can = MainRequest.supported(engine);
         Prices.Billing billing = Prices.billing(engine, store.usageRoute(engine), "", false, false);
         // Gemini is the user's choice only (its free tier may use what is sent); any key that bills per request too.
         boolean paid = WorkBook.GEMINI.equals(engine) || billing != Prices.Billing.PLAN && billing != Prices.Billing.FREE;
         Double share = SpareQuotas.share(store, engine, store.usageRoute(engine), now);
-        int[] record = record(runs, engine);
+        int[] record = Agents.record(runs, cats, engine);
         boolean fast = WorkBook.GROQ.equals(engine) || WorkBook.NIM.equals(engine);
         return new Agents.Option(engine, model, new ScopedModels.Answer(engine, model, source, false).label(store), can.contains(MainRequest.Option.SEARCH),
                 WorkBook.GROK.equals(engine), !fast, fast, paid && !paidOk.contains(engine), share == null ? 1.0 : share,
@@ -88,16 +93,6 @@ final class RadarAgents {
     static List<Agents.Option> plan(AppStore store, Agents.Role role, List<Agents.Option> options, Set<String> paidOk, List<JSONObject> runs, long now) {
         String fb = fallback(store, role.id());
         return Agents.plan(role, options, own(store, role, paidOk, runs, now), fb, named(store, fb, paidOk, runs, now));
-    }
-    /** An engine's record on the radar: runs that came back with at least one sourced finding, of all its finished runs. */
-    static int[] record(List<JSONObject> runs, String engine) {
-        int good = 0, all = 0;
-        for (JSONObject r : runs) {
-            if (!engine.equals(r.optString("engine"))) continue;
-            all++;
-            if (r.optBoolean("ok") && r.optInt("catalysts") > 0) good++;
-        }
-        return new int[]{good, all};
     }
 
     /**

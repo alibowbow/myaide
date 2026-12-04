@@ -153,12 +153,48 @@ public final class RadarStore {
         return s == null ? new JSONObject() : s;
     }
 
-    public List<Catalysts.Catalyst> catalysts() {
-        List<Catalysts.Catalyst> out = new ArrayList<>();
-        for (JSONObject o : lines("catalysts.jsonl")) out.add(Catalysts.Catalyst.fromJson(o));
-        return out;
+    private long catalystsSize = -1, catalystsModified;
+    private List<Catalysts.Catalyst> canonical = List.of();
+    /**
+     * The catalysts as events (Catalysts.canonical: the newest row of each id, reports of one event merged), kept while the file
+     * stays the same. Shared objects: read them, or copy() before changing one.
+     */
+    public synchronized List<Catalysts.Catalyst> catalysts() {
+        Path p = dir.resolve("catalysts.jsonl");
+        long size = -2, modified = 0;
+        try { if (Files.isRegularFile(p)) { size = Files.size(p); modified = Files.getLastModifiedTime(p).toMillis(); } } catch (IOException ignored) { }
+        if (size == catalystsSize && modified == catalystsModified) return new ArrayList<>(canonical);
+        List<Catalysts.Catalyst> rows = new ArrayList<>();
+        for (JSONObject o : lines("catalysts.jsonl")) rows.add(Catalysts.Catalyst.fromJson(o));
+        canonical = Catalysts.canonical(rows);
+        catalystsSize = size; catalystsModified = modified;
+        return new ArrayList<>(canonical);
     }
-    public boolean addCatalyst(Catalysts.Catalyst c) throws IOException { return append("catalysts.jsonl", c.toJson(), "catalyst_id"); }
+    /**
+     * Writes a catalyst's newest form as a row (the log keeps every earlier one; the newest row of an id wins). A row the same as
+     * one already written is not written again. Returns whether it was written.
+     */
+    public synchronized boolean putCatalyst(Catalysts.Catalyst c) throws IOException {
+        JSONObject row = c.toJson();
+        Bars.put(row, "rev", c.id + "#" + Integer.toHexString(row.toString().hashCode()));
+        boolean wrote = append("catalysts.jsonl", row, "rev");
+        if (wrote) catalystsSize = -1;
+        return wrote;
+    }
+    /** Where a new report went: a new event (fresh), or merged into the event it repeats (that event's id). */
+    public record Placed(String id, boolean fresh) {}
+    /** A new report: merged into the event it repeats (one more mention, its addresses and models added), else a new event. */
+    public synchronized Placed addCatalyst(Catalysts.Catalyst c) throws IOException {
+        for (Catalysts.Catalyst x : catalysts()) {
+            if (!Catalysts.same(x, c)) continue;
+            Catalysts.Catalyst m = x.copy();
+            Catalysts.merge(m, c);
+            putCatalyst(m);
+            return new Placed(m.id, false);
+        }
+        putCatalyst(c);
+        return new Placed(c.id, true);
+    }
 
     public List<Journal.Forecast> forecasts() {
         List<Journal.Forecast> out = new ArrayList<>();
