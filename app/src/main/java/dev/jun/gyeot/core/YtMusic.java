@@ -213,6 +213,23 @@ public final class YtMusic {
         String k = trackKey(s);
         return (!k.isEmpty() && !k.equals(before == null ? "" : before)) || (!wasPlaying && s.playing());
     }
+    /**
+     * The same, or the song that already played begun again (a start of the song playing keeps its key: it is seen from its
+     * place, back near its start). beforePos: where it was (ms; -1 not known).
+     */
+    public static boolean started(Session s, String before, boolean wasPlaying, long beforePos, long now) {
+        if (started(s, before, wasPlaying)) return true;
+        String k = s == null ? "" : trackKey(s);
+        return !k.isEmpty() && k.equals(before) && fromStart(s, beforePos, now);
+    }
+    /**
+     * The track back near its start from where it was: read after a wait, so it may have played on a few seconds from its start
+     * meanwhile (10 s at most, and well before where it was), never a track that only played on.
+     */
+    public static boolean fromStart(Session s, long beforePos, long now) {
+        long p = position(s, now);
+        return s != null && s.present() && beforePos > 4000 && p >= 0 && p < Math.min(beforePos - 2000, 10_000);
+    }
 
     /** The page's VOLUME knob (0 … 1) as the phone's media volume step, and back. */
     public static int volumeIndex(double v, int max) {

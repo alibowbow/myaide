@@ -11,10 +11,11 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.726: 메타 레이더's 환승 분석: sell A for B? the B/A ratio, trends, run-ups, themes, risks, a year of 20-day switches with
-        //  'A는 오르고 B는 내린' counted, the AI's news and dates with links, other candidates from the radar's picks)
-        versionCode 751
-        versionName '0.4.726'
+        // (0.4.727: 들퍼레 하이파이 for every AI: one hifi tool drives YouTube Music (keys, seek, the queue's rows, an artist's songs,
+        //  liked/supermix, its own shuffle/repeat/like buttons, stops kept) and answers from its session; 음성조작 defaults to
+        //  Gemini 디시전 with NVIDIA NIM next, an old automatic Groq choice moved once)
+        versionCode 752
+        versionName '0.4.727'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

@@ -157,6 +157,7 @@ final class BuddyActs {
                 case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
                 case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true)); }
                 case "play" -> { return play(context, act, overlay); }
+                case "hifi" -> { return hifi(context, act, overlay); }
                 case "share" -> { return share(context, act, overlay); }
                 case "message" -> { return message(context, act, overlay); }
                 case "call" -> { return call(context, act, overlay); }
@@ -904,6 +905,16 @@ final class BuddyActs {
                 result.optBoolean("checked", true) ? "" : "notices", BuddyMisses.NOT_PLAYING);
         });
         return new BuddyVoice.Outcome("", true, null);
+    }
+    /**
+     * 들퍼레 하이파이 (HiFiRunner over YouTube Music's session): done and checked before 퍼레 speaks (a few seconds at most), its
+     * own sentence said; what it could not do is said with the tap that fixes it (알림 접근, the Play Store).
+     */
+    private static BuddyVoice.Outcome hifi(Context context, JSONObject act, boolean overlay) {
+        JSONObject r = HiFiRunner.call(context, act, overlay);
+        if (r.optBoolean("ok")) return new BuddyVoice.Outcome(r.optString("did"), false, null);
+        String fix = r.optString("fix");
+        return fail(r.optString("why", "유튜브 뮤직을 조작하지 못했어요"), "store".equals(fix) ? "store:YouTube Music" : fix);
     }
     /** How long a player is given to start playing what it was asked to find (MediaPlay waits this long for its session). */
     static final long PLAYING_MS = 6000;

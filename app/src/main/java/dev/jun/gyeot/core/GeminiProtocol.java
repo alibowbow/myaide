@@ -312,6 +312,8 @@ public final class GeminiProtocol {
         functions.put(NowPlaying.declaration());
         // 찾아 틀기: a song or a video by its name, opened and checked in one go (never a phone task of taps).
         functions.put(PlayRequest.declaration());
+        // 들퍼레 하이파이: YouTube Music driven and checked (queue, places, stops kept, its own buttons), one declaration for every AI.
+        functions.put(HiFi.declaration());
         functions.put(Notices.declaration());
         functions.put(Bgm.declaration());
         // 매크로: the user's recorded phone steps, by name (a 한마디 루틴 can name one too).

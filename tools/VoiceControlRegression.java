@@ -271,12 +271,21 @@ final class VoiceControlRegression {
     private static void defaults() {
         List<VoiceControl.Connection> c = List.of(new VoiceControl.Connection(WorkBook.CLAUDE, true, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false),
             new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true));
-        same(WorkBook.GROQ, VoiceControl.defaultEngine(c), "Groq's free tier first");
-        same(WorkBook.CHATGPT, VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GROQ, false, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true))), "the GPT subscription next");
+        // 준: "음성조작시 자동 ai모델은 Groq보다 Nim을 쓰는게 나을듯 그록은 분당 제한이 빠듯해서", "디시전이 기본 nim이 사고"
+        same(WorkBook.NIM, VoiceControl.defaultEngine(c), "NVIDIA's free tier first");
+        same(WorkBook.GROQ, VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, false, true))), "Groq next");
+        same(WorkBook.CHATGPT, VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GROQ, false, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, false, true))), "the GPT subscription after");
+        same(List.of(WorkBook.GEMINI, DecisionPhone.MODEL), List.of(VoiceControl.defaultChoice(c)), "with a Gemini key the mode's own AI is Gemini 디시전");
+        same(List.of(WorkBook.NIM, ""), List.of(VoiceControl.defaultChoice(List.of(new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true)))), "without one, NVIDIA");
+        same(WorkBook.NIM, VoiceControl.decisionBackup(c), "디시전's unsure words: NVIDIA");
+        same(List.of(WorkBook.GEMINI, DecisionPhone.MODEL), List.of(VoiceControl.moved(WorkBook.GROQ, c)), "the old default Groq moves once");
+        check(VoiceControl.moved(WorkBook.CHATGPT, c) == null && VoiceControl.moved(WorkBook.NIM, c) == null, "a pick of the user's stays");
+        check(VoiceControl.moved(WorkBook.GROQ, List.of(new VoiceControl.Connection(WorkBook.GROQ, true, true))) == null, "Groq alone: it stays");
         same("", VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.CLAUDE, true, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false))), "a paid key is never a default");
         same("", VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GEMINI, true, true))), "Gemini is never a default");
         same(WorkBook.CLAUDE, VoiceControl.engine(WorkBook.CLAUDE, c), "the user's own pick, paid or not");
         same(WorkBook.GROQ, VoiceControl.engine(WorkBook.CLAUDE, List.of(new VoiceControl.Connection(WorkBook.CLAUDE, false, false), new VoiceControl.Connection(WorkBook.GROQ, true, true))), "a pick disconnected: a free one");
+        same(WorkBook.NIM, VoiceControl.engine(WorkBook.GEMINI, List.of(new VoiceControl.Connection(WorkBook.GEMINI, false, false), new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true))), "디시전 disconnected: NVIDIA");
         same("", VoiceControl.engine(WorkBook.CLAUDE, List.of(new VoiceControl.Connection(WorkBook.CLAUDE, false, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false))), "never a paid one instead");
         same("으로", VoiceControl.ro("높음"), "높음으로"); same("로", VoiceControl.ro("GPT-5.5"), "GPT-5.5로"); same("로", VoiceControl.ro("Opus 4.7"), "4.7로"); same("으로", VoiceControl.ro("Gemini 3"), "3으로");
     }

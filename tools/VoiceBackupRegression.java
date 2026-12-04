@@ -15,7 +15,7 @@ public final class VoiceBackupRegression {
         // 준: "제미니 디시전 백업이 groq으로 되어있는데 nim으로 바꿔줘".
         List<VoiceControl.Connection> all = List.of(on(WorkBook.GROQ), on(WorkBook.CHATGPT), on(WorkBook.NIM), on(WorkBook.GROK));
         check(WorkBook.NIM.equals(VoiceControl.decisionBackup(all)), "NIM first: " + VoiceControl.decisionBackup(all));
-        check(WorkBook.GROQ.equals(VoiceControl.defaultEngine(all)), "the mode's own default stays Groq");
+        check(WorkBook.NIM.equals(VoiceControl.defaultEngine(all)), "the mode's own free default is NVIDIA too (준: \"그록은 분당 제한이 빠듯해서\")");
         check(WorkBook.GROQ.equals(VoiceControl.decisionBackup(List.of(on(WorkBook.GROQ), on(WorkBook.CHATGPT), new VoiceControl.Connection(WorkBook.NIM, false, true)))), "NIM not connected: Groq");
         check(WorkBook.CHATGPT.equals(VoiceControl.decisionBackup(List.of(on(WorkBook.CHATGPT), new VoiceControl.Connection(WorkBook.NIM, true, false)))), "a paid NIM key is not taken by itself");
         check(VoiceControl.decisionBackup(List.of(on(WorkBook.GEMINI))).isEmpty(), "never Gemini");

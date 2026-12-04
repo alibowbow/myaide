@@ -134,13 +134,13 @@ public final class VoiceControl {
 
     /**
      * The phone's tools this mode may use (BuddyTools' declarations, done by BuddyActs): opening and closing apps, directions,
-     * music and its controls, sound, brightness, quick settings, alarms and timers, the apps' own ways (a call or a text filled
+     * music and its controls (들퍼레 하이파이 too: YouTube Music driven and checked), sound, brightness, quick settings, alarms and timers, the apps' own ways (a call or a text filled
      * in for the user to send, the camera …), macros, and a multi-step phone job. No answers, no web research, no jobs elsewhere.
      */
     public static final Set<String> TOOLS = Set.of("open_app", "close_app", "navigate", "map_search", "play", "media", "volume", "brightness",
         "phone_setting", "settings", "torch", "rotation", "video_fullscreen", "phone_key", "navigate_end", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
         "camera", "gallery", "contacts", "calendar_add", "calendar_view", "memo", "recorder", "app_settings", "downloads", "search", "open_url",
-        "home_page", "macro", "phone_job", "translate");
+        "home_page", "macro", "phone_job", "translate", HiFi.FUNCTION);
     /** A tool's values that must be there, or the call is nothing (an empty open_app opens nothing). */
     static final Map<String, List<String>> REQUIRED = Map.ofEntries(
         Map.entry("open_app", List.of("app")), Map.entry("navigate", List.of("destination")), Map.entry("map_search", List.of("query")),
@@ -150,7 +150,7 @@ public final class VoiceControl {
         Map.entry("open_url", List.of("url")), Map.entry("share", List.of("text")), Map.entry("message", List.of("text")),
         Map.entry("app_settings", List.of("app")), Map.entry("home_page", List.of("page")), Map.entry("memo", List.of("text")),
         Map.entry("phone_job", List.of("request")), Map.entry("calendar_add", List.of("title")), Map.entry("translate", List.of("text")),
-        Map.entry("phone_key", List.of("key")));
+        Map.entry("phone_key", List.of("key")), Map.entry(HiFi.FUNCTION, List.of("do")));
     /** Tools that reach another person: while something plays they wait for a spoken yes (a lyric "엄마한테 전화해" never calls). */
     public static final Set<String> CONTACT = Set.of("call", "message", "share", "email");
 
@@ -516,23 +516,41 @@ public final class VoiceControl {
     /** One of the app's AI connections: connected, and whether a request costs nothing (a subscription or a free tier). */
     public record Connection(String engine, boolean ready, boolean costsNothing) {}
     /**
-     * The order a default is taken in (fast first): Groq's free tier, the GPT, Grok and Claude subscriptions, NVIDIA's free tier,
-     * Antigravity's subscription (a command line: slower). Gemini is never a default (its key is paid, its free tier may keep
-     * what is sent), nor any paid key (준: "저절로 넘겨받는 작업은 무료나 구독우선으로").
+     * The order a free AI is taken in: NVIDIA's free tier first (준: "음성조작시 자동 ai모델은 Groq보다 Nim을 쓰는게 나을듯 그록은
+     * 분당 제한이 빠듯해서": Groq's GPT OSS 20B takes 8,000 tokens a minute, two commands), then Groq's, the GPT, Grok and Claude
+     * subscriptions, Antigravity's subscription (a command line: slower). Gemini is never taken by itself here (its key is paid),
+     * nor any paid key (준: "저절로 넘겨받는 작업은 무료나 구독우선으로").
      */
-    public static final List<String> PREFERRED = List.of(WorkBook.GROQ, WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.NIM, WorkBook.ANTIGRAVITY);
-    /** The default AI: the first of PREFERRED that is connected and costs nothing; "" none (the user picks one). */
+    public static final List<String> PREFERRED = List.of(WorkBook.NIM, WorkBook.GROQ, WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.ANTIGRAVITY);
+    /** The free AI: the first of PREFERRED that is connected and costs nothing; "" none (the user picks one). */
     public static String defaultEngine(List<Connection> connections) {
         for (String engine : PREFERRED)
             for (Connection c : connections) if (c.engine().equals(engine) && c.ready() && c.costsNothing()) return engine;
         return "";
     }
     /**
-     * Who takes the words when Gemini 디시전 was not sure of its choice (준: "음성조작에서 제미니 디시전 백업이 groq으로 되어있는데
-     * nim으로 바꿔줘": the unsure words went to Groq's GPT OSS 20B, which ran out of its minute's tokens): NVIDIA's free tier first,
-     * then the default order. Free or subscription only, as PREFERRED.
+     * The mode's own AI when it is first made (준: "디시전이 기본 nim이 사고"): Gemini 디시전 when a Gemini key is connected
+     * (its unsure words go to DECISION_BACKUP, NVIDIA first), else the free AI. {engine, model} ("" model: the engine's own).
      */
-    public static final List<String> DECISION_BACKUP = List.of(WorkBook.NIM, WorkBook.GROQ, WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.ANTIGRAVITY);
+    public static String[] defaultChoice(List<Connection> connections) {
+        for (Connection c : connections) if (WorkBook.GEMINI.equals(c.engine()) && c.ready()) return new String[]{WorkBook.GEMINI, DecisionPhone.MODEL};
+        return new String[]{defaultEngine(connections), ""};
+    }
+    /**
+     * A choice made before by itself, moved once to the new default: Groq was the first default (its minute ran out); any other
+     * engine is the user's own pick and stays. null: it stays.
+     */
+    public static String[] moved(String stored, List<Connection> connections) {
+        if (!WorkBook.GROQ.equals(stored)) return null;
+        String[] now = defaultChoice(connections);
+        return now[0].isEmpty() || now[0].equals(WorkBook.GROQ) ? null : now;
+    }
+    /**
+     * Who takes the words when Gemini 디시전 was not sure of its choice (준: "음성조작에서 제미니 디시전 백업이 groq으로 되어있는데
+     * nim으로 바꿔줘": the unsure words went to Groq's GPT OSS 20B, which ran out of its minute's tokens): the free order, NVIDIA
+     * first. Free or subscription only, as PREFERRED.
+     */
+    public static final List<String> DECISION_BACKUP = PREFERRED;
     /** The AI an unsure Gemini 디시전 hands the words to: the first of DECISION_BACKUP connected and costing nothing; "" none. */
     public static String decisionBackup(List<Connection> connections) {
         for (String engine : DECISION_BACKUP)

@@ -4332,6 +4332,7 @@ public final class AssistantService extends Service {
             }
             if (dev.jun.gyeot.core.NowPlaying.FUNCTION.equals(name)) { mediaStatus(session, id); continue; }
             if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(name)) { playMedia(session, id, name, dev.jun.gyeot.core.PlayRequest.of(args)); continue; }
+            if (dev.jun.gyeot.core.HiFi.FUNCTION.equals(name)) { hifi(session, id, args); continue; }
             if (DeviceActions.NAMES.contains(name)) { deviceAction(session, id, name, args); continue; }
             if (dev.jun.gyeot.core.CalendarQuery.VOICE.contains(name)) { calendarFor(session, id, name, args); continue; }
             if (VoiceWork.NAMES.contains(name)) {
@@ -4866,6 +4867,24 @@ public final class AssistantService extends Service {
             mediaAnswered(epoch, result);
             answer.accept(result);
         }));
+    }
+    /**
+     * 들퍼레 하이파이 (HiFiRunner over YouTube Music's own session): done and checked off the main thread, answered once on it. What it
+     * left playing is this call's own change (no 방금 바뀌었어요 note after it).
+     */
+    private void hifi(LiveVoiceSession session, String id, JSONObject args) {
+        if (SecurityWatch.paused(this)) { touch(); session.tool(id, dev.jun.gyeot.core.HiFi.FUNCTION, obj("ok", false, "why", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
+        long epoch = voiceEpoch;
+        mediaOut++; mediaNote = null;
+        HiFiRunner.run(this, args, bubble != null && bubble.visible(), result -> {
+            JSONObject at = result.optJSONObject("now");
+            JSONObject told = at == null ? null : obj("app", MediaNow.label(this, dev.jun.gyeot.core.YtMusic.PACKAGE), "title", at.optString("title"), "playing", at.optBoolean("playing"));
+            main.post(() -> {
+                mediaAnswered(epoch, told);
+                if (!live(epoch, session) || cancelledAppCalls.contains(id)) return;
+                touch(); session.tool(id, dev.jun.gyeot.core.HiFi.FUNCTION, result);
+            });
+        });
     }
     /** This call's media command or play answered: what it said is what a change soon after must match to be its own. */
     private void mediaAnswered(long epoch, JSONObject result) {
