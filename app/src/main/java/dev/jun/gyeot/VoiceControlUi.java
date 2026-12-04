@@ -22,6 +22,8 @@ final class VoiceControlUi {
     private final AppStore store;
     private final Runnable redraw;
     private TextView line;
+    /** The request code of 전화 권한 (MainActivity redraws the page on its answer). */
+    static final int CALL = 44;
 
     VoiceControlUi(Activity activity, Ui ui, AppStore store, Runnable redraw) { this.activity = activity; this.ui = ui; this.store = store; this.redraw = redraw; }
 
@@ -77,6 +79,18 @@ final class VoiceControlUi {
         page.addView(ui.sectionHeader("내 목소리만 듣기"));
         LinearLayout owner = ui.group();
         new OwnerVoiceUi(activity, ui, store, redraw).addTo(owner);
+        // 내 목소리면 바로 걸고 보내기 (core/OwnerReach; 준: "전화걸기도 가능하게 해줘", "전화걸기 카톡보내기 기능").
+        if (OwnerVoiceModel.level(store) != dev.jun.gyeot.core.OwnerVoice.Level.OFF) {
+            boolean direct = store.settings.getBoolean(VoiceControlService.OWNER_REACH, true);
+            ui.addRow(owner, ui.choiceRow("내 목소리일 때 전화·카톡", "내 목소리일 때 전화·카톡", "“엄마한테 전화해 줘”, “엄마한테 카톡으로 곧 도착 보내 줘”",
+                new String[]{"바로 걸고 보내기", "‘응’ 듣고 하기"}, direct ? 0 : 1, index -> {
+                    store.settings.edit().putBoolean(VoiceControlService.OWNER_REACH, index == 0).apply();
+                    redraw.run();
+                }), true);
+            if (direct && !BuddyActs.mayCall(activity))
+                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "전화 권한 허용", "없으면 번호만 눌러 놓고 통화는 직접 눌러요", ui.chevron(),
+                    () -> activity.requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, CALL)), true);
+        }
         page.addView(owner);
         page.addView(ui.footer(OwnerVoiceUi.note()));
         return page;

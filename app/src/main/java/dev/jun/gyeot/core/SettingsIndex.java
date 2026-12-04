@@ -70,6 +70,9 @@ public final class SettingsIndex {
         // 내 목소리만 듣기 (준: "내목소리 인식하는 모델 어디갔어", "그걸 찾을 수가 없네"): at the foot of 음성조작 모드, found by name.
         setting("control", "내 목소리만 듣기", "음성조작 모드 › 내 목소리만 듣기"),
         setting("control", "내 목소리 등록", "음성조작 모드 › 내 목소리만 듣기"),
+        // 내 목소리면 바로 걸고 보내기 (core/OwnerReach): shown while 내 목소리만 듣기 is on.
+        setting("control", "내 목소리일 때 전화·카톡", "음성조작 모드 › 내 목소리만 듣기"),
+        setting("control", "전화 권한 허용", "음성조작 모드 › 내 목소리만 듣기"),
         setting("control", "질문 목소리", "음성조작 모드 › 모델·받아쓰기·목소리"),
         setting("ai", "두뇌", "AI 역할 › 음성 비서의 두뇌"),
         setting("ai", "작업창에서 코드 실행", "AI 역할 › 작업 기능"),

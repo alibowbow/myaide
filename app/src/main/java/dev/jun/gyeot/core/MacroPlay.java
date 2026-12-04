@@ -1,0 +1,213 @@
+package dev.jun.gyeot.core;
+
+import java.util.Arrays;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import static dev.jun.gyeot.core.Jsons.*;
+
+/**
+ * A macro's steps done again (MacroRunner's loop, in plain Java so 폰월드 (tools/PhoneWorld) can run it on its fake phones with a
+ * fake clock): each step's control looked for on the screen until it shows and holds still (Macros.find), a recorded scroll
+ * only when the control is not there yet, Enter once after typing, the app opened afresh once when it came up where it was
+ * left, and a stop that says which step, what was not found and why. The phone, the clock, the asks and the AI repair are the
+ * caller's (MacroRunner on the device): every step still goes through PhoneService and its gate there.
+ */
+public final class MacroPlay {
+    private MacroPlay() {}
+
+    /** The phone as a run sees it, on the run's clock (MacroRunner's is real time scaled by its pace). */
+    public interface Phone {
+        /** A reading with each element's vid, cls and idx (PhoneService.macroScreen). */
+        JSONObject read() throws Exception;
+        /** One phone_action under the gate, with goal as the user's words. */
+        JSONObject act(JSONObject args, String goal) throws Exception;
+        boolean locked();
+        /** Throws when the run was stopped. */
+        void check() throws Exception;
+        void sleep(long ms) throws InterruptedException;
+        long now();
+    }
+    /** What the run tells and asks its caller. */
+    public interface Hooks {
+        /** Step i begins. */
+        default void step(int i, Macros.Step step) {}
+        /** A line for the phone log. */
+        default void log(String line) {}
+        /** Whether the user lets step i do what (a send in a run nobody watches): false for no or no answer. */
+        default boolean ask(int i, String what) throws Exception { return false; }
+        /** Step i's control is gone: done once by the phone agent (null: no AI to ask). */
+        default Repair repair(int i, Macros.Step step) throws Exception { return null; }
+        /** The repair used this control: the macro keeps it. */
+        default void repaired(int i, Macros.Target target) {}
+    }
+    /** What the phone agent made of a gone step: whether it did it, on which control (null when not known), and why not. */
+    public record Repair(boolean done, Macros.Target target, String why) {}
+
+    /**
+     * Why a run stopped where it did: before a step the user does themselves (waiting), or not done (else). missing: the step's
+     * app was in front and its control was not there (the one a repair can mend, the one a voice route hands over).
+     */
+    public static final class Stop extends Exception {
+        public final boolean waiting, missing;
+        public Stop(boolean waiting, String why, boolean missing) { super(why); this.waiting = waiting; this.missing = missing; }
+        Stop(String why) { this(false, why, false); }
+    }
+
+    /**
+     * Each step of m from step from, at[0] the step at; throws Stop where it stops. words: the user's words that just asked for
+     * it (a voice route: the gate reads them, and a step that does not match hands over at once), null for a run of its own.
+     */
+    public static void steps(Macros.Macro m, Phone p, Hooks h, boolean unattended, String words, int[] at, int from) throws Exception {
+        String after = ""; Macros.Step scroll = null;
+        boolean quick = words != null;
+        for (int i = from; i < m.steps().size(); i++) {
+            at[0] = i;
+            Macros.Step step = m.steps().get(i);
+            p.check();
+            h.step(i, step);
+            if (step.stop() || step.secret()) throw new Stop(true, Macros.line(m, i, Macros.stopped(step)), false);
+            String goal = quick ? Macros.goal(m, i, words) : Macros.goal(m, i);
+            switch (step.kind()) {
+                // Looked for only when the next control is not on the screen yet (a fling is no fixed distance).
+                case Macros.SCROLL -> { scroll = step; continue; }
+                case Macros.OPEN -> open(m, i, step, p, goal);
+                case Macros.TAP, Macros.LONG, Macros.TYPE -> targeted(m, i, step, scroll, after, p, h, unattended, quick, goal);
+                default -> {
+                    if (Macros.asks(step, Macros.SEND.equals(step.kind()) ? "보내기" : "", unattended) && !h.ask(i, Macros.what(step)))
+                        throw new Stop(Macros.line(m, i, "‘" + Macros.what(step) + "’ 전에 답이 없어서 멈췄어요"));
+                    JSONObject value = p.act(Macros.action(step), goal);
+                    if (!value.optBoolean("ok")) throw new Stop(Macros.line(m, i, Macros.what(step) + " · " + value.optString("error", "되지 않았어요")));
+                }
+            }
+            scroll = null; after = step.kind();
+            h.log("  · " + (i + 1) + ". " + Macros.what(step));
+        }
+        at[0] = m.steps().size();
+    }
+
+    private static void open(Macros.Macro m, int i, Macros.Step step, Phone p, String goal) throws Exception {
+        JSONObject value = p.act(Macros.action(step), goal);
+        if (!value.optBoolean("ok")) throw new Stop(Macros.line(m, i, AutomationGate.refused(value) ? value.optString("error") : Macros.missing(step) + " · " + value.optString("error", "")));
+        long until = p.now() + 10_000;
+        String seen = "";
+        while (p.now() < until) {
+            p.check();
+            JSONObject screen = p.read();
+            if (screen.optBoolean("ok") && step.app().equals(screen.optString("app"))) return;
+            seen = screen.optString("app_label", screen.optString("app"));
+            p.sleep(400);
+        }
+        throw new Stop(Macros.line(m, i, Macros.missing(step) + (seen.isEmpty() ? "" : " · 지금 ‘" + seen + "’ 화면이에요")));
+    }
+    /** A control found where it is now, in that reading. */
+    private record Found(JSONObject screen, Macros.Match match) {}
+    private static void targeted(Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, Phone p, Hooks h, boolean unattended, boolean quick, String goal) throws Exception {
+        long until = p.now() + Macros.patience(step);
+        boolean asked = false;
+        while (true) {
+            Found found;
+            try { found = locate(m, i, step, scroll, after, p, until, quick, goal); }
+            catch (Stop gone) {
+                // A voice route hands the step to its task's own agent instead of asking another AI to mend it.
+                if (!gone.missing || quick) throw gone;
+                // Its control is gone (an update moved or renamed it): the phone agent does this one step, once, and the macro
+                // keeps the control it used, so the next run needs no AI again.
+                Repair r = h.repair(i, step);
+                if (r == null) throw gone;
+                if (!r.done()) throw new Stop(gone.getMessage() + " · AI로 찾아봐도 없었어요");
+                if (r.target() != null) h.repaired(i, r.target());
+                h.log("  · " + (i + 1) + "단계를 AI가 찾아서 했어요" + (r.target() == null ? "" : " · ‘" + r.target().label() + "’로 고쳐 둠"));
+                return;
+            }
+            String label = label(found);
+            if (!asked && Macros.asks(step, label, unattended)) {
+                if (!h.ask(i, "‘" + label + "’ 누르기")) throw new Stop(Macros.line(m, i, "‘" + label + "’ 누르기 전에 답이 없어서 멈췄어요"));
+                asked = true;
+            }
+            JSONObject args = Macros.action(step);
+            put(args, "element", found.match.id()); put(args, "snapshot_id", found.screen.optString("snapshot_id"));
+            JSONObject value = p.act(args, goal);
+            if (value.optBoolean("ok")) return;
+            if (AutomationGate.refused(value)) throw new Stop(Macros.line(m, i, value.optString("error")));
+            // Known not to have run (the screen moved between the reading and the tap): found again and tried again. A step that
+            // may have run is never done twice.
+            boolean notRun = "not_dispatched".equals(value.optString("execution_status")) || Boolean.FALSE.equals(value.opt("action_executed"));
+            if (!notRun || p.now() > until) throw new Stop(Macros.line(m, i, Macros.what(step) + " · " + value.optString("error", "되지 않았어요")));
+        }
+    }
+    /**
+     * The step's control on the screen, once it shows and holds still (found twice in the same place), before until. When it
+     * is not there and the screen is still: a scroll recorded before it scrolls that way until it shows or the list ends;
+     * after typing, Enter is pressed once (a search the keyboard's key ran); right after an app opened, the app is opened once
+     * more from its first screen (it came up where it was left; on its first screen already, nothing is lost). Otherwise the
+     * run stops, saying what was not found and what shows. quick (a voice route): never that fresh start (it would end the
+     * navigation the map shows), and once the step's app holds still with nothing left to try, it stops there at once.
+     */
+    private static Found locate(Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, Phone p, long until, boolean quick, String goal) throws Exception {
+        int[] held = null; String still = ""; boolean scrollEnd = scroll == null, entered = !Macros.TYPE.equals(after), restarted = quick || !Macros.OPEN.equals(after);
+        long since = p.now(); String other = "", error = ""; int calmFor = 0;
+        while (p.now() < until) {
+            p.check();
+            JSONObject screen = p.read();
+            if (!screen.optBoolean("ok")) {
+                error = screen.optString("error");
+                if (p.locked()) throw new Stop(Macros.line(m, i, "폰이 잠겼어요 · 잠금을 풀고 다시 실행해 주세요"));
+                held = null; p.sleep(400); continue;
+            }
+            String app = screen.optString("app");
+            if (!step.app().isEmpty() && !step.app().equals(app)) {
+                other = screen.optString("app_label", app); held = null;
+                p.sleep(400); continue;
+            }
+            other = "";
+            Macros.Match match = Macros.find(step.target(), screen.optJSONArray("elements"), Macros.size(screen));
+            if (match != null) {
+                if (held != null && Arrays.equals(held, match.box())) return new Found(screen, match);
+                held = match.box(); p.sleep(250); continue;
+            }
+            held = null;
+            String sign = signature(screen); boolean calm = sign.equals(still); still = sign;
+            calmFor = calm ? calmFor + 1 : 0;
+            if (calm) {
+                if (!scrollEnd) {
+                    Macros.Match list = scroll.target() == null ? null : Macros.find(scroll.target(), screen.optJSONArray("elements"), Macros.size(screen));
+                    JSONObject args = Macros.action(scroll);
+                    if (list != null) { put(args, "element", list.id()); put(args, "snapshot_id", screen.optString("snapshot_id")); }
+                    JSONObject value = p.act(args, goal);
+                    if (!value.optBoolean("ok")) scrollEnd = true;
+                    // Scrolled and nothing new came: the list's end.
+                    JSONObject next = p.read();
+                    if (!next.optBoolean("ok") || signature(next).equals(sign)) scrollEnd = true;
+                    still = ""; continue;
+                }
+                if (!entered) { entered = true; p.act(obj("action", "press_enter"), goal); still = ""; calmFor = 0; continue; }
+                if (!restarted && p.now() - since > 2500) {
+                    restarted = true;
+                    JSONObject fresh = Macros.action(Macros.Step.open(step.app(), "", 0)); put(fresh, "fresh", true);
+                    p.act(fresh, goal); still = ""; continue;
+                }
+                // Held still twice over with nothing left to try: the task's agent takes it from this screen.
+                if (quick && calmFor >= 2) throw new Stop(false, Macros.line(m, i, Macros.missing(step) + " · 화면이 달라요"), true);
+            }
+            p.sleep(400);
+        }
+        String why = !other.isEmpty() ? "지금 ‘" + other + "’ 화면이에요" : !error.isEmpty() ? error : "화면이 바뀌었어요";
+        throw new Stop(false, Macros.line(m, i, Macros.missing(step) + " · " + why), other.isEmpty() && error.isEmpty());
+    }
+    /** The words a reading's element shows (for the gate's kind and the ask), else "". */
+    private static String label(Found found) {
+        JSONArray all = found.screen.optJSONArray("elements");
+        for (int k = 0; all != null && k < all.length(); k++) {
+            JSONObject e = all.optJSONObject(k);
+            if (e != null && found.match.id().equals(e.optString("id"))) { String t = e.optString("text"); return t.isEmpty() || e.optString("flags").contains("edit") ? e.optString("desc") : t; }
+        }
+        return "";
+    }
+    /** What a reading shows, to tell a screen that moved from one that holds still. */
+    public static String signature(JSONObject screen) {
+        StringBuilder out = new StringBuilder(screen.optString("app"));
+        JSONArray all = screen.optJSONArray("elements");
+        for (int k = 0; all != null && k < all.length(); k++) { JSONObject e = all.optJSONObject(k); if (e != null) out.append('|').append(e.optString("text")).append(e.optString("desc")).append(e.optJSONArray("bounds")); }
+        return out.toString();
+    }
+}

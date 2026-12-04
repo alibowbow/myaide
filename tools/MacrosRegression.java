@@ -190,6 +190,14 @@ final class MacrosRegression {
         JSONArray generic = arr(e("e0", "취소", "btn", "click", "button", 0, 300, 540, 400), e("e1", "확인", "btn", "click", "button", 540, 300, 1080, 400));
         same("e1", Macros.find(t("확인", "btn", 540, 2000, 1080, 2100), generic, PHONE).id(), "a shared id: the words decide");
         check(Macros.find(t("확인", "btn", 0, 2000, 540, 2100), arr(e("e0", "취소", "btn", "click", "button", 0, 300, 540, 400)), PHONE) == null, "the same generic id with other words is not it");
+        // A list's rows share one view id (설정's android:id/title, 카카오톡's chat rows): 폰월드 caught a replay tapping ‘다른 항목 1’ at
+        // 엄마's place (엄마 scrolled below) by the id and the place. The words decide among rows; an unlabeled one still by its place.
+        JSONArray rows = arr(e("e0", "준", "chat_title", "click", "item", 0, 560, 1080, 730), e("e1", "다른 항목 1", "chat_title", "click", "item", 0, 730, 1080, 900),
+            e("e2", "회사 동료", "chat_title", "click", "item", 0, 900, 1080, 1070));
+        check(Macros.find(t("엄마", "chat_title", 0, 730, 1080, 900), rows, PHONE) == null, "another row at its place, by the shared id, is not it");
+        same("e2", Macros.find(t("회사 동료", "chat_title", 0, 560, 1080, 730), rows, PHONE).id(), "its words find the row wherever it moved");
+        JSONArray dots = arr(e("e0", "", "more", "click", "button", 980, 600, 1080, 700), e("e1", "", "more", "click", "button", 980, 770, 1080, 870));
+        same("e1", Macros.find(t("", "more", 980, 770, 1080, 870), dots, PHONE).id(), "a row's unlabeled ⋮ by its shared id near where it was");
         same("e3", Macros.find(field("차량번호", "plate", 600), screen, PHONE).id(), "a field by its id, whatever was typed in it");
         check(Macros.find(new Macros.Target("", "12가3456", "", "", "", "input", 0, new int[]{40, 1640, 1040, 1780}, PHONE, true, null), screen, PHONE) == null,
             "a field is never found by its typed text (it has no name): only near where it was");

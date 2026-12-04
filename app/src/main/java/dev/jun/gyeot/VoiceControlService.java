@@ -17,6 +17,7 @@ import android.view.WindowManager;
 import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.GeminiProtocol;
 import dev.jun.gyeot.core.MicShare;
+import dev.jun.gyeot.core.OwnerReach;
 import dev.jun.gyeot.core.OwnerVoice;
 import dev.jun.gyeot.core.SpeechGate;
 import dev.jun.gyeot.core.VoiceDecision;
@@ -142,7 +143,10 @@ public final class VoiceControlService extends Service {
      * An act waiting for a spoken yes: a contact act or a phone job while a song played (its words: the ones heard), or the
      * phone's own read-back ("7:00에 알람 맞출까?", readBack: the yes itself is what it hears).
      */
-    private record Held(JSONObject act, String words, boolean readBack, long since) {}
+    /** owner: asked in 준's checked voice with 바로 걸고 보내기 on (its yes places the call, sends the 카톡: OwnerReach). */
+    private record Held(JSONObject act, String words, boolean readBack, long since, boolean owner) {
+        Held(JSONObject act, String words, boolean readBack, long since) { this(act, words, readBack, since, false); }
+    }
     /** The last question asked (it stays after waiting is taken by the next words), for a command said again. */
     private volatile Held lastAsked;
     /** The models "… 중 어느 거요?" named, and when (a name or a place alone answers it for a little while: SpokenModels.pick). */
@@ -754,7 +758,7 @@ public final class VoiceControlService extends Service {
                 lastAsked = null;
                 t.how = "응";
                 if ("tap".equals(held.act().optString("tool"))) tap(held.act(), held.words(), mine, t);
-                else act(held.act(), held.readBack() ? words : held.words(), "", mine, t);
+                else act(held.act(), held.readBack() ? words : held.words(), "", mine, t, held.owner());
                 return;
             }
             if (due && words.matches("^(아니|아냐|아니야|하지 ?마|됐어|취소|그만)\\S*$")) { lastAsked = null; show("안 할게요", ""); remember(words, "취소함"); return; }
@@ -796,6 +800,12 @@ public final class VoiceControlService extends Service {
             case "do" -> { t.how = FAST; act(local.act(), words, local.say(), mine, t); return; }
             case "ask" -> { t.how = FAST; ask(local.act(), words, "", t, playing); return; }
             default -> {}
+        }
+        // 내 목소리면 바로 (core/OwnerReach): "엄마한테 전화해 줘", "엄마한테 카톡으로 곧 도착 보내 줘" said whole in 준's checked voice are
+        // done with no AI and no question: the call placed, the 카톡 sent in 엄마's room by the phone agent.
+        if (ownerReach() && ownerSure) {
+            JSONObject reach = OwnerReach.fast(words);
+            if (reach != null && OwnerReach.direct(reach, playing, words, true)) { t.how = FAST; act(reach, words, "", mine, t, true); return; }
         }
         if (pressSaid(words, mine, t)) return;
         ScopedModels scope;
@@ -864,9 +874,11 @@ public final class VoiceControlService extends Service {
                 // A phone job that reaches no one, said as an order ("길찾기 버튼 눌러줘") or in 준's enrolled voice: done, even on music.
                 boolean loud = playingNow();
                 JSONObject meant = VoiceWords.meant(d.act(), words);
+                // A call or a 카톡 to someone in 준's checked voice (바로 걸고 보내기): no question, the call placed (OwnerReach).
+                boolean direct = ownerReach() && OwnerReach.direct(meant, loud, words, ownerSure);
                 if (VoiceControl.dropped(meant, loud, words)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); }
-                else if (VoiceControl.confirmFirst(meant, loud, words, ownerSure)) ask(d.act(), words, by, t, loud);
-                else act(d.act(), words, d.say(), mine, t);
+                else if (!direct && VoiceControl.confirmFirst(meant, loud, words, ownerSure)) ask(d.act(), words, by, t, loud);
+                else act(d.act(), words, direct ? "" : d.say(), mine, t, direct);
             }
         }
     }
@@ -880,10 +892,10 @@ public final class VoiceControlService extends Service {
         // The same command said again while its question waited: the yes (a lone 응 is not heard over the navigation voice).
         Held before = lastAsked;
         if (before != null && SystemClock.uptimeMillis() - before.since() < CONFIRM_MS && VoiceControl.sameAct(before.act(), act)) {
-            lastAsked = null; waiting = null; t.how = "다시 말함"; act(act, words, "", epoch, t); return;
+            lastAsked = null; waiting = null; t.how = "다시 말함"; act(act, words, "", epoch, t, before.owner() || ownerReach() && ownerSure); return;
         }
         String question = VoiceControl.confirmQuestion(act, playing);
-        waiting = new Held(act, words, false, SystemClock.uptimeMillis()); lastAsked = waiting;
+        waiting = new Held(act, words, false, SystemClock.uptimeMillis(), ownerReach() && ownerSure); lastAsked = waiting;
         remember(words, "물어봄: " + question);
         t.done = clock.getAsLong(); timed(t);
         question(question, who);
@@ -1090,7 +1102,17 @@ public final class VoiceControlService extends Service {
 
     /** The act, by the phone's own runner (BuddyActs, its gates and its words for the owner's own), and its one line. */
     private void act(JSONObject act, String words, String said, long mine) { act(act, words, said, mine, new VoiceSteps.Timing()); }
-    private void act(JSONObject act, String words, String said, long mine, VoiceSteps.Timing t) {
+    private void act(JSONObject act, String words, String said, long mine, VoiceSteps.Timing t) { act(act, words, said, mine, t, false); }
+    /**
+     * owner: asked in 준's checked voice and done with no question, or its question answered (OwnerReach): a 카톡 said with who
+     * and what becomes the phone job that sends it in that person's room, a call is placed (BuddyActs' OWNER).
+     */
+    private void act(JSONObject act, String words, String said, long mine, VoiceSteps.Timing t, boolean owner) {
+        OwnerReach.Kakao kakao = owner ? OwnerReach.kakao(words) : null;
+        if (owner) {
+            JSONObject made = OwnerReach.act(act, words);
+            if (made != act) { store.phoneLog("  · 음성조작 · 내 목소리라 카톡을 바로 보냄 · " + kakao.who()); act = made; said = ""; }
+        }
         // Words that say to close an app are never an opening (VoiceWords.meant): then the model's own line goes too.
         JSONObject meant = VoiceWords.meant(act, words);
         if (meant != act) {
@@ -1102,11 +1124,12 @@ public final class VoiceControlService extends Service {
             act = meant; said = "";
         }
         stage(VoiceSteps.Stage.DOING, "");
-        BuddyVoice.Outcome o = BuddyActs.run(this, act, words, true, false, (name, fix) -> show(name + " 열었는데 화면에 안 떴어요", ""));
+        BuddyVoice.Outcome o = BuddyActs.run(this, act, words, true, false, (name, fix) -> show(name + " 열었는데 화면에 안 떴어요", ""), owner);
         t.done = clock.getAsLong(); timed(t);
         if (mine != epoch) return;
         String line = o == null ? VoiceControl.polite(BuddyTools.say(act))
             : VoiceControl.line(act.optString("tool"), said, o.say(), o.missed(), o.confirm() != null, BuddyTools.say(act));
+        if (kakao != null && o != null && !o.missed() && o.say().isEmpty() && "phone_job".equals(act.optString("tool"))) line = OwnerReach.sending(kakao);
         // The phone's own read-back ("7:00에 알람 맞출까?"): the next "응" sets it; nothing is done yet.
         if (o != null && o.confirm() != null && !o.missed()) {
             waiting = new Held(o.confirm(), words, true, SystemClock.uptimeMillis());
@@ -1335,6 +1358,10 @@ public final class VoiceControlService extends Service {
     }
     /** The last utterance's voice was checked to be the enrolled owner's (내 목소리만 듣기): its question is handed over even on music. */
     private volatile boolean ownerSure;
+    /** 설정 → 음성조작 모드 → 내 목소리일 때 전화·카톡: 바로 걸고 보내기 (true, the default) or ‘응’ 듣고 하기. */
+    static final String OWNER_REACH = "voiceControlOwnerReach";
+    /** Whether a call or a 카톡 in 준's checked voice is done with no question (내 목소리만 듣기 on, and this choice). */
+    private boolean ownerReach() { return ownerLevel != OwnerVoice.Level.OFF && store.settings.getBoolean(OWNER_REACH, true); }
     /** How long the judge waits for a check at most. */
     private static final long OWNER_WAIT_MS = 2500;
     /** The last voice dropped as someone else's (tests read it). */

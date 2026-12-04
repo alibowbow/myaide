@@ -41,6 +41,11 @@ final class BuddyActs {
      */
     interface Late { void notShown(String what, String fix); }
     private static final ThreadLocal<Late> LATE = new ThreadLocal<>();
+    /**
+     * The act was asked in 준's checked voice and is done with no question (core/OwnerReach.direct, decided by 음성조작 from the
+     * words and the voice, never by a field a model wrote): a call is placed, not only dialed.
+     */
+    private static final ThreadLocal<Boolean> OWNER = new ThreadLocal<>();
     /** How an opened app is seen to come up (폰 조작: PhoneService.whenShown, on the main thread); tests put their own. */
     interface Watch { boolean on(); void whenShown(String pkg, long withinMs, java.util.function.Consumer<Boolean> shown); }
     static Watch watch = new Watch() {
@@ -70,10 +75,12 @@ final class BuddyActs {
      * answers: heard answers 퍼레's own read-back ("아니 8시로" to "…7:00에 알람 맞출까?"), so an alarm whose hour it says is
      * set without a second question; late: who hears of an app that did not come up (null: no one).
      */
-    static BuddyVoice.Outcome run(Context context, JSONObject act, String heard, boolean overlay, boolean answers, Late late) {
-        MISS.remove(); HEARD.set(heard); LATE.set(late);
+    static BuddyVoice.Outcome run(Context context, JSONObject act, String heard, boolean overlay, boolean answers, Late late) { return run(context, act, heard, overlay, answers, late, false); }
+    /** owner: asked in 준's checked voice for an act done with no question (OwnerReach.direct): a call is placed. */
+    static BuddyVoice.Outcome run(Context context, JSONObject act, String heard, boolean overlay, boolean answers, Late late, boolean owner) {
+        MISS.remove(); HEARD.set(heard); LATE.set(late); OWNER.set(owner);
         BuddyVoice.Outcome o;
-        try { o = runOnce(context, act, heard, overlay, answers); } finally { LATE.remove(); }
+        try { o = runOnce(context, act, heard, overlay, answers); } finally { LATE.remove(); OWNER.remove(); }
         String[] m = MISS.get(); MISS.remove();
         if (m != null) {
             String what = act.optString("tool") + " " + (act.optString("app") + " " + act.optString("destination") + " " + act.optString("query") + " " + act.optString("panel")).strip();
@@ -396,15 +403,40 @@ final class BuddyActs {
         BuddyVoice.Outcome o = started(context, DeviceActionRunner.start(context, sms, overlay), "", true);
         return n == null && !who.isEmpty() && o.say().isEmpty() ? new BuddyVoice.Outcome("‘" + who + "’ 번호를 몰라서 받는 사람은 비워 뒀어. 골라 줘!", o.leaves(), null) : o;
     }
-    /** The dialer with the number in (퍼레 never calls by itself: the user presses call). */
+    /** How a call is placed (TelecomManager.placeCall: no activity to start from the background); tests put their own. */
+    interface Caller { void place(Context context, String number) throws SecurityException; }
+    static Caller caller = (context, number) -> {
+        android.telecom.TelecomManager telecom = context.getSystemService(android.telecom.TelecomManager.class);
+        if (telecom == null) throw new SecurityException("no telecom");
+        telecom.placeCall(android.net.Uri.fromParts("tel", number, null), new android.os.Bundle());
+    };
+    /** Whether 들퍼레 may place calls (전화 권한). */
+    static boolean mayCall(Context context) { return context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
+    /**
+     * The dialer with the number in (퍼레 never calls by itself: the user presses call), or, asked in 준's checked voice
+     * (OWNER, 음성조작's 내 목소리만 듣기), the call placed when the number is known and 전화 권한 is allowed.
+     */
     private static BuddyVoice.Outcome call(Context context, JSONObject act, boolean overlay) {
         String who = act.optString("who").strip(), n = number(context, act);
+        if (Boolean.TRUE.equals(OWNER.get()) && n != null) {
+            if (mayCall(context)) {
+                try {
+                    caller.place(context, n);
+                    ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 음성조작 · 내 목소리라 바로 전화 걸음 · " + (who.isEmpty() ? "번호" : who));
+                    return new BuddyVoice.Outcome((who.isEmpty() ? n : who) + "에게 전화 걸었어.", true, null);
+                } catch (RuntimeException refused) {
+                    ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 음성조작 · 전화를 바로 걸지 못해 전화 앱을 엶 · " + refused);
+                }
+            } else note("전화 권한이 없어서 번호만 눌러 놨어요", "call");
+        }
         Intent dial = task(new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + (n == null ? "" : android.net.Uri.encode(n)))));
         if (dial.resolveActivity(context.getPackageManager()) == null) return fail("전화 앱을 못 찾았어.", "");
         boolean allowed = context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (n == null && !who.isEmpty()) note("‘" + who + "’ 번호를 몰라서 전화 앱만 열었어요", allowed ? "" : "contacts");
         BuddyVoice.Outcome o = started(context, DeviceActionRunner.start(context, dial, overlay), "", true);
         if (!o.say().isEmpty()) return o;
+        if (Boolean.TRUE.equals(OWNER.get()) && n != null && !mayCall(context))
+            return new BuddyVoice.Outcome((who.isEmpty() ? "" : who + " ") + "번호 눌러 놨어, 통화만 눌러 줘. 설정 → 음성조작 모드에서 전화 권한을 허용하면 바로 걸게!", o.leaves(), null);
         return new BuddyVoice.Outcome(n != null ? (who.isEmpty() ? "" : who + " 번호 눌러 놨어, 통화만 눌러 줘!") : who.isEmpty() ? "" : "‘" + who + "’ 번호를 몰라서 전화 앱만 열었어." + (allowed ? "" : " 연락처를 허용해 주면 바로 찾아 줄게."), o.leaves(), null);
     }
     /** The camera: a photo, a selfie (front camera) or a video. */

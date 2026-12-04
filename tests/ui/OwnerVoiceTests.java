@@ -50,12 +50,17 @@ public class OwnerVoiceTests {
     private final OwnerVoiceModel.Opener realOpener = OwnerVoiceModel.opener;
     private final OwnerVoiceUi.Capture realCapture = OwnerVoiceUi.capture;
     private final GroqWork.Net realNet = GroqWork.net;
+    private final BuddyActs.Caller realCaller = BuddyActs.caller;
+    private final BuddyHands.Engines realEngines = BuddyHands.engines;
+    /** What the transcription answers, and what the mode's AI answers (Groq's chat). */
+    private volatile String heardText = "다음 곡", aiAnswer = "{\"act\":\"ignore\"}";
 
     @After public void restore() {
-        OwnerVoiceModel.opener = realOpener; OwnerVoiceUi.capture = realCapture; GroqWork.net = realNet;
+        OwnerVoiceModel.opener = realOpener; OwnerVoiceUi.capture = realCapture; GroqWork.net = realNet; BuddyActs.caller = realCaller; BuddyHands.engines = realEngines;
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false);
         Application app = RuntimeEnvironment.getApplication();
         OwnerVoiceModel.forget(app); OwnerVoiceModel.deleteModel(app);
-        ((GyeotApp) app).store().settings.edit().remove(OwnerVoiceModel.LEVEL).commit();
+        ((GyeotApp) app).store().settings.edit().remove(OwnerVoiceModel.LEVEL).remove(VoiceControlService.OWNER_REACH).commit();
     }
 
     static float[] voice(float x, float y) { float[] v = new float[OwnerVoice.DIM]; v[0] = x; v[1] = y; v[7] = 0.05f; return v; }
@@ -79,7 +84,8 @@ public class OwnerVoiceTests {
         BrowserModelTests.groq(store);
         store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_WHISPER).commit();
         GroqWork.net = (url, type, body, timeoutMs, cancel) -> { urls.add(url); return new GroqWork.Reply(200, java.util.Map.of(),
-            url.contains("transcriptions") ? "{\"text\":\"다음 곡\"}" : "{\"choices\":[{\"message\":{\"content\":\"{\\\"act\\\":\\\"ignore\\\"}\"}}]}"); };
+            url.contains("transcriptions") ? new org.json.JSONObject().put("text", heardText).toString()
+                : new org.json.JSONObject().put("choices", new org.json.JSONArray().put(new org.json.JSONObject().put("message", new org.json.JSONObject().put("content", aiAnswer)))).toString()); };
         VoiceControlService.clock = () -> now;
         VoiceControlService.ears = source -> { VoiceControlTests.FakeEar e = new VoiceControlTests.FakeEar(source); ears.add(e); return e; };
         VoiceControlService service = Robolectric.buildService(VoiceControlService.class, new Intent(app, VoiceControlService.class).setAction(VoiceControlService.START)).create().startCommand(0, 1).get();
@@ -166,6 +172,95 @@ public class OwnerVoiceTests {
         } finally { service.onDestroy(); }
     }
 
+    /** The phone's contacts, faked: every name is 엄마's number. */
+    public static final class Contacts extends android.content.ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        @Override public android.database.Cursor query(android.net.Uri uri, String[] projection, String selection, String[] args, String order) {
+            android.database.MatrixCursor c = new android.database.MatrixCursor(projection);
+            c.addRow(new Object[]{"010-1234-5678"});
+            return c;
+        }
+        @Override public String getType(android.net.Uri uri) { return null; }
+        @Override public android.net.Uri insert(android.net.Uri uri, android.content.ContentValues values) { return null; }
+        @Override public int delete(android.net.Uri uri, String selection, String[] args) { return 0; }
+        @Override public int update(android.net.Uri uri, android.content.ContentValues values, String selection, String[] args) { return 0; }
+    }
+    /**
+     * 내 목소리면 바로 걸고 보내기 (준: "전화걸기도 가능하게 해줘", "이제 내목소리 화자인식기능 붙였으니", "전화걸기 카톡보내기 기능"): in 준's
+     * checked voice "엄마한테 전화해 줘" is placed (no AI, no question) and "엄마한테 카톡으로 곧 도착 보내 줘" starts the phone job that
+     * sends exactly that in 엄마's room; someone else's voice is dropped; with ‘응’ 듣고 하기 chosen, or no 전화 권한, the call is only
+     * dialed as before.
+     */
+    @Test public void myVoiceCallsAndSendsWithNoQuestion() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        modelHere(app); enrolled(app); fakeModel();
+        OwnerVoiceModel.level(store, OwnerVoice.Level.NORMAL);
+        Robolectric.setupContentProvider(Contacts.class, android.provider.ContactsContract.AUTHORITY);
+        shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE);
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true);
+        android.content.ComponentName dialer = new android.content.ComponentName("com.android.dialer", "com.android.dialer.Dialer");
+        shadowOf(app.getPackageManager()).addActivityIfNotPresent(dialer);
+        android.content.IntentFilter dial = new android.content.IntentFilter(Intent.ACTION_DIAL); dial.addCategory(Intent.CATEGORY_DEFAULT); dial.addDataScheme("tel");
+        shadowOf(app.getPackageManager()).addIntentFilterForActivity(dialer, dial);
+        List<String> placed = java.util.Collections.synchronizedList(new ArrayList<>()), jobs = java.util.Collections.synchronizedList(new ArrayList<>());
+        BuddyActs.caller = (c, number) -> placed.add(number);
+        BuddyHands.engines = new BuddyHands.Engines() {
+            @Override public void phone(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String app1, String heard) { jobs.add(app1 + " | " + request + " | " + heard); }
+            @Override public void web(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String url, String heard) {}
+            @Override public void work(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String heard) {}
+            @Override public org.json.JSONObject schedule(android.content.Context c, org.json.JSONObject input) { return input; }
+            @Override public void research(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String title, String question) {}
+        };
+        List<VoiceControlTests.FakeEar> ears = new ArrayList<>(); List<String> urls = java.util.Collections.synchronizedList(new ArrayList<>());
+        VoiceControlService service = startMode(app, store, ears, urls);
+        try {
+            VoiceControlTests.FakeEar e = ears.get(0);
+            assertTrue(waitFor(store, "목소리 모델을", 1));
+            // 준's voice: placed at once, with no AI request.
+            heardText = "엄마한테 전화해 줘"; voices.add(MINE); say(e, 15);
+            assertTrue("placed: " + store.phoneLogText(), waitFor(store, "내 목소리라 바로 전화 걸음 · 엄마", 1));
+            assertEquals(List.of("010-1234-5678"), placed);
+            assertFalse("no AI asked: " + urls, urls.stream().anyMatch(u -> u.contains("chat")));
+            for (int i = 0; i < 200 && !store.status.contains("전화 걸었어요"); i++) { Thread.sleep(10); idle(); }
+            assertTrue("the bubble says it was placed: " + store.status, store.status.contains("엄마에게 전화 걸었어요"));
+            // 준's 카톡: the phone job that sends exactly that, in 엄마's room.
+            heardText = "엄마한테 카톡으로 곧 도착 보내 줘"; voices.add(MINE); say(e, 15);
+            assertTrue("sent: " + store.phoneLogText(), waitFor(store, "내 목소리라 카톡을 바로 보냄 · 엄마", 1));
+            for (int i = 0; i < 200 && jobs.isEmpty(); i++) { Thread.sleep(10); idle(); }
+            assertEquals(1, jobs.size());
+            assertTrue("in KakaoTalk, the words as said, 엄마's 1:1 room: " + jobs, jobs.get(0).startsWith("카카오톡 | 카카오톡에서 ‘엄마’에게 ‘곧 도착’ 보내 줘.") && jobs.get(0).contains("1:1")
+                && jobs.get(0).endsWith("| 엄마한테 카톡으로 곧 도착 보내 줘"));
+            for (int i = 0; i < 200 && !store.status.contains("카톡 보내는 중"); i++) { Thread.sleep(10); idle(); }
+            assertTrue("the bubble: " + store.status, store.status.contains("‘엄마’에게 카톡 보내는 중이에요"));
+            assertFalse("never asked", service.asking());
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            // Someone else's voice: dropped before anything reads it.
+            voices.add(THEIRS); heardText = "엄마한테 전화해 줘"; say(e, 15);
+            assertTrue(waitFor(store, "내 목소리가 아니라 무시함", 1));
+            assertEquals("not placed", 1, placed.size());
+            // ‘응’ 듣고 하기: the old way (the AI picks the call, the dialer opens, nothing is placed).
+            store.settings.edit().putBoolean(VoiceControlService.OWNER_REACH, false).commit();
+            aiAnswer = "{\"act\":\"do\",\"tool\":\"call\",\"who\":\"엄마\"}";
+            voices.add(MINE); say(e, 15);
+            assertTrue("the AI was asked: " + urls, waitForUrl(urls, "chat", 1));
+            for (int i = 0; i < 200 && !store.status.contains("통화만 눌러"); i++) { Thread.sleep(10); idle(); }
+            assertTrue("only dialed: " + store.status, store.status.contains("통화만 눌러"));
+            assertEquals("not placed", 1, placed.size());
+            assertEquals("placed once in all", 1, occurrences(store.phoneLogText(), "바로 전화 걸음"));
+            // Back on, no 전화 권한: dialed, and the bubble says where it is allowed.
+            store.settings.edit().putBoolean(VoiceControlService.OWNER_REACH, true).commit();
+            shadowOf(app).denyPermissions(Manifest.permission.CALL_PHONE);
+            voices.add(MINE); say(e, 15);
+            for (int i = 0; i < 200 && !store.status.contains("전화 권한"); i++) { Thread.sleep(10); idle(); }
+            assertTrue("said why: " + store.status, store.status.contains("전화 권한을 허용하면 바로 걸게요"));
+            assertEquals("not placed", 1, placed.size());
+        } finally { dev.jun.gyeot.core.BuddyJobs.clear(); service.onDestroy(); }
+    }
+    private static boolean waitForUrl(List<String> urls, String part, int count) throws InterruptedException {
+        for (int i = 0; i < 400; i++) { if (urls.stream().filter(u -> u.contains(part)).count() >= count) return true; Thread.sleep(10); idle(); }
+        return false;
+    }
+
     /** 설정 → 음성조작 모드: the section's two rows, compact, on a phone. */
     @Test public void settingsOnAPhone() throws Exception { settings("owner_voice_settings"); }
     @Config(qualifiers = PopupMenuTests.FOLD)
@@ -185,6 +280,9 @@ public class OwnerVoiceTests {
         View enroll = PopupMenuTests.find(root, v -> v instanceof TextView t && "내 목소리 등록".contentEquals(t.getText()));
         assertNotNull("the enroll row while it is on", enroll);
         assertNotNull("the enroll row says what to do", PopupMenuTests.text(root, "문장 세 개를 읽어 등록해요 · 등록 전에는 모든 목소리를 들어요"));
+        // 내 목소리일 때 전화·카톡 (OwnerReach): one choice row, and 전화 권한 while it is not allowed.
+        assertNotNull("the call and 카톡 row", PopupMenuTests.find(root, v -> v.getContentDescription() != null && v.getContentDescription().toString().startsWith("내 목소리일 때 전화·카톡, 바로 걸고 보내기")));
+        assertNotNull("the 전화 권한 row", PopupMenuTests.find(root, v -> v instanceof TextView t && "전화 권한 허용".contentEquals(t.getText())));
         float dp = a.getResources().getDisplayMetrics().density;
         assertTrue("a settings row, not a big card: " + choice.getHeight() / dp, choice.getHeight() <= 80 * dp);
         View scroll = choice; while (scroll != null && !(scroll instanceof ScrollView)) scroll = scroll.getParent() instanceof View p ? p : null;

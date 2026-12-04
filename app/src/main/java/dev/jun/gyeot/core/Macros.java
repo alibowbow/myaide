@@ -1,6 +1,7 @@
 package dev.jun.gyeot.core;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -417,14 +418,15 @@ public final class Macros {
         }
         return best;
     }
-    private static Match best(Target want, JSONArray elements, int[] screen, boolean clickableOnly) {
+    private static Match best(Target want, JSONArray elements, int[] screen, boolean host) {
         if (want == null || elements == null) return null;
+        Set<String> shared = shared(elements);
         Match best = null;
         for (int i = 0; i < elements.length(); i++) {
             JSONObject e = elements.optJSONObject(i);
             if (e == null) continue;
-            if (clickableOnly && !e.optString("flags").contains("click")) continue;
-            int[] scored = score(want, e, screen);
+            if (host && !e.optString("flags").contains("click")) continue;
+            int[] scored = score(want, e, screen, shared, host);
             if (scored == null) continue;
             if (best == null || scored[0] > best.score) best = new Match(e.optString("id"), scored[0], scored[1] == 2 ? "same" : scored[1] == 1 ? "similar" : "place", ints(e.optJSONArray("bounds"), 4));
         }
@@ -456,8 +458,29 @@ public final class Macros {
         }
         return best;
     }
+    /**
+     * The view ids more than one element of a reading has (a list's rows, a tab bar's tabs: android:id/title on every 설정 row,
+     * one id on every 카카오톡 chat row). Such an id says what kind of control it is, not which one: 폰월드 caught a replay tapping
+     * ‘다른 항목 1’ for 엄마's chat room (scrolled below) and ‘소리 및 진동 설정 2’ for 디스플레이 (설정 came up on another page),
+     * by the shared id and the place, a message's way to the wrong room.
+     */
+    static Set<String> shared(JSONArray elements) {
+        Set<String> seen = new HashSet<>(), twice = new HashSet<>();
+        for (int i = 0; elements != null && i < elements.length(); i++) {
+            JSONObject e = elements.optJSONObject(i);
+            String vid = e == null ? "" : e.optString("vid");
+            if (!vid.isEmpty() && !seen.add(vid)) twice.add(vid);
+        }
+        return twice;
+    }
     /** {score, 2 exact / 1 similar / 0 place only} when the element can be the target, else null. */
-    static int[] score(Target want, JSONObject e, int[] screen) {
+    static int[] score(Target want, JSONObject e, int[] screen) { return score(want, e, screen, Set.of(), false); }
+    /**
+     * The same, where shared holds the reading's shared view ids: one of them only breaks ties among words that match, and a
+     * control without words is found by it near where it was (a row's ⋮), but never a row whose label is gone (host: which row
+     * is then not known) and never one whose words differ.
+     */
+    static int[] score(Target want, JSONObject e, int[] screen, Set<String> shared, boolean host) {
         String flags = e.optString("flags"), role = e.optString("role");
         boolean field = flags.contains("edit") || "input".equals(role);
         if (want.edit != field) return null;
@@ -470,14 +493,21 @@ public final class Macros {
             cross(want.text, eDesc), cross(want.desc, eText)};
         for (int p : points) { s += p; if (p >= 60 || p == 50 || p == 40) identity = 2; else if (p > 0 && identity < 2) identity = 1; }
         String vid = e.optString("vid");
-        if (!want.vid.isEmpty() && !vid.isEmpty()) { if (want.vid.equals(vid)) { s += 45; identity = Math.max(identity, 2); } else s -= 25; }
+        boolean common = !vid.isEmpty() && shared.contains(vid);
+        if (!want.vid.isEmpty() && !vid.isEmpty()) {
+            if (!want.vid.equals(vid)) s -= 25;
+            else if (common) s += 8;
+            else { s += 45; identity = Math.max(identity, 2); }
+        }
         if (!want.cls.isEmpty() && want.cls.equals(e.optString("cls"))) s += 6;
         if (!want.role.isEmpty() && want.role.equals(role)) s += 4;
         if (want.idx >= 0 && want.idx == e.optInt("idx", -1)) s += 3;
         int place = place(want, ints(e.optJSONArray("bounds"), 4), screen);
         s += place;
-        boolean named = want.edit ? !want.desc.isEmpty() || !want.hint.isEmpty() || !want.vid.isEmpty() : want.named();
+        boolean worded = want.edit ? !want.desc.isEmpty() || !want.hint.isEmpty() : !want.text.isEmpty() || !want.desc.isEmpty() || !want.hint.isEmpty();
+        boolean named = worded || !want.vid.isEmpty() && !(common && want.vid.equals(vid));
         if (named) return identity > 0 && s >= 40 ? new int[]{s, identity} : null;
+        if (host) return null;
         // No words and no id: its place alone, near where it was, of the same class.
         return place >= 12 && (want.cls.isEmpty() || want.cls.equals(e.optString("cls"))) ? new int[]{s, 0} : null;
     }

@@ -4,6 +4,8 @@ import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.GroqLimits;
 import dev.jun.gyeot.core.Limits;
 import dev.jun.gyeot.core.MicShare;
+import dev.jun.gyeot.core.OwnerReach;
+import static dev.jun.gyeot.core.Jsons.obj;
 import dev.jun.gyeot.core.NimProtocol;
 import dev.jun.gyeot.core.VoiceDecision;
 import dev.jun.gyeot.core.VoiceFast;
@@ -36,6 +38,59 @@ import org.json.JSONObject;
  */
 final class VoiceControlRegression {
     private static int checked;
+    /**
+     * 내 목소리면 바로 걸고 보내기 (준: "전화걸기도 가능하게 해줘", "이제 내목소리 화자인식기능 붙였으니", "전화걸기 카톡보내기 기능"):
+     * the words read for who and what, done with no question only in the owner's checked voice, never money, a post or an
+     * undoing, and over music only as an order.
+     */
+    private static void reach1204() {
+        same("엄마", OwnerReach.call("엄마한테 전화해 줘").who(), "a call to someone");
+        same("엄마", OwnerReach.call("우리 엄마한테 전화 좀 해 줘.").who(), "우리 and 좀");
+        same("엄마", OwnerReach.call("엄마 전화 걸어 줘").who(), "no particle");
+        same("김 과장", OwnerReach.call("김 과장님께 전화 걸어 줘").who(), "님께");
+        same("아빠", OwnerReach.call("아빠한테 통화해").who(), "통화해");
+        for (String no : new String[]{"전화해 줘", "나한테 전화해 줘", "엄마한테 전화해서 돈 보내 달라고 해", "엄마한테 전화했어", "엄마가 전화했어?", "전화 왔어?", "엄마한테 전화할까", "엄마한테 전화해 줘 그리고 문자도"})
+            check(OwnerReach.call(no) == null, "not a call said whole: " + no);
+        String[][] kakao = {
+            {"엄마한테 카톡으로 곧 도착 보내 줘", "엄마", "곧 도착"}, {"엄마한테 카톡 곧 도착이라고 보내 줘", "엄마", "곧 도착"},
+            {"엄마한테 곧 도착이라고 카톡 보내 줘", "엄마", "곧 도착"}, {"카톡으로 엄마한테 곧 도착 보내 줘", "엄마", "곧 도착"},
+            {"엄마한테 카톡 보내 줘 곧 도착이라고", "엄마", "곧 도착"}, {"엄마한테 카톡으로 사랑해라고 보내 줘.", "엄마", "사랑해"},
+            {"여보한테 카톡으로 10분 뒤 도착 보내", "여보", "10분 뒤 도착"}, {"김 과장님한테 카카오톡으로 지금 출발합니다라고 보내 주세요", "김 과장", "지금 출발합니다"},
+            {"엄마한테 곧 간다고 카톡 해 줘", "엄마", "곧 간다"}};
+        for (String[] k : kakao) {
+            OwnerReach.Kakao got = OwnerReach.kakao(k[0]);
+            check(got != null, "a 카톡 said whole: " + k[0]);
+            same(k[1], got.who(), "who in " + k[0]); same(k[2], got.text(), "what in " + k[0]);
+        }
+        for (String no : new String[]{"엄마한테 카톡 좀 보내 줘", "엄마한테 카톡으로 보내 줘", "카톡 보내 줘", "단톡방에 카톡으로 안녕 보내 줘", "엄마한테 카톡으로 사진 올려 줘",
+                "엄마한테 카톡으로 송금해 줘", "엄마한테 카톡으로 만원 보내 줘 계좌로", "카톡 열어 줘", "엄마한테 카톡 왔어?", "엄마한테 카톡으로 곧 도착 보냈어", "모두에게 카톡으로 안녕 보내 줘"})
+            check(OwnerReach.kakao(no) == null, "not a 카톡 to send now: " + no);
+        JSONObject call = obj("tool", "call", "who", "엄마");
+        check(OwnerReach.direct(call, false, "엄마한테 전화해 줘", true), "the owner's call is placed");
+        check(!OwnerReach.direct(call, false, "엄마한테 전화해 줘", false), "an unchecked voice: the old way");
+        check(OwnerReach.direct(call, true, "엄마한테 전화해 줘", true), "over music, said as an order");
+        check(!OwnerReach.direct(call, true, "엄마한테 전화해 줘 오늘 밤에", true), "over music, not ending as an order (a song sung along)");
+        check(!OwnerReach.direct(obj("tool", "call"), false, "전화해 줘", true), "a call to no one");
+        JSONObject job = obj("tool", "phone_job", "app", "카카오톡", "request", "엄마에게 곧 도착 보내기");
+        check(OwnerReach.direct(job, false, "엄마한테 카톡으로 곧 도착 보내 줘", true), "the owner's 카톡");
+        check(OwnerReach.direct(obj("tool", "share", "app", "카카오톡", "text", "곧 도착"), false, "엄마한테 카톡으로 곧 도착 보내 줘", true), "a share the model picked is the same 카톡");
+        check(!OwnerReach.direct(job, false, "카톡으로 뭐 좀 보내 줘", true), "who and what not said: the old way");
+        check(!OwnerReach.direct(obj("tool", "phone_job", "app", "쿠팡", "request", "장바구니 결제"), false, "쿠팡 결제해 줘", true), "money is never direct");
+        check(!OwnerReach.direct(obj("tool", "phone_job", "app", "인스타그램", "request", "사진 올리기"), false, "인스타에 사진 올려 줘", true), "a post is never direct");
+        check(!OwnerReach.direct(obj("tool", "open_app", "app", "카카오톡"), false, "카톡 열어 줘", true), "only calls and messages");
+        check(OwnerReach.direct(OwnerReach.fast("엄마한테 카톡으로 곧 도착 보내 줘"), false, "엄마한테 카톡으로 곧 도착 보내 줘", true), "our own job (its ‘단톡방에는 보내지 말고’) is direct");
+        JSONObject made = OwnerReach.act(obj("tool", "share", "app", "카카오톡", "text", "곧"), "엄마한테 카톡으로 곧 도착 보내 줘");
+        same("phone_job", made.optString("tool"), "the 카톡 is the phone job that sends it");
+        same("카카오톡", made.optString("app"), "in KakaoTalk");
+        check(made.optString("request").contains("‘곧 도착’") && made.optString("request").contains("1:1") && made.optString("request").contains("같은 이름이 여럿이면 보내지 말고"), "the request: the words as said, the 1:1 room, stop when unsure: " + made);
+        same(call, OwnerReach.act(call, "엄마한테 전화해 줘"), "a call stays a call");
+        same("call", OwnerReach.fast("엄마한테 전화해 줘").optString("tool"), "a call needs no AI");
+        same("phone_job", OwnerReach.fast("엄마한테 곧 도착이라고 카톡 보내 줘").optString("tool"), "nor a 카톡 said whole");
+        check(OwnerReach.fast("엄마 보고 싶다") == null, "anything else goes to the AI");
+        same("‘엄마’에게 카톡 보내는 중이에요 · 끝나면 알려 드려요", OwnerReach.sending(new OwnerReach.Kakao("엄마", "곧 도착")), "the line");
+        // The question a call asked over music: its yes places it (VoiceControl's question stays as it was).
+        check(VoiceControl.confirmQuestion(call).startsWith("엄마에게 전화 걸까요?"), "the question");
+    }
     private static void check(boolean condition, String why) { if (!condition) throw new AssertionError(why); checked++; }
     private static void same(Object want, Object got, String why) { check(java.util.Objects.equals(want, got), why + ": want <" + want + "> got <" + got + ">"); }
 
@@ -63,7 +118,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

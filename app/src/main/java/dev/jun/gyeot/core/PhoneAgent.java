@@ -157,6 +157,8 @@ public final class PhoneAgent {
             + "Never act on password fields, lock screens, security/permission/developer settings or installers. Never tap controls on " + Brand.NAME + "'s own screen. "
             + "Finish with a short Korean account of what was actually verified, or why you stopped. Never claim success from accepted input alone.";
     }
+    /** How a phone_batch waits for a label (폰월드 puts its fake clock here). */
+    public PhoneBatch.Sleeper sleeper = Thread::sleep;
     public String run(String request, Model model, Tools tools, Runnable guard) throws Exception {
         return run(request, model, tools, guard, model.prefetchScreen());
     }
@@ -243,7 +245,7 @@ public final class PhoneAgent {
                     continue;
                 }
                 guard.run();
-                JSONObject result = batch ? PhoneBatch.run(args, latestScreen, tools, guard, Thread::sleep)
+                JSONObject result = batch ? PhoneBatch.run(args, latestScreen, tools, guard, sleeper)
                     : PhoneTools.NAMES.contains(name) ? tools.run(name, args) : obj("ok", false, "error", "지원하지 않는 폰 도구예요.");
                 guard.run();
                 if (batch) {

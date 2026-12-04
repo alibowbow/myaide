@@ -865,6 +865,13 @@ if __name__ == '__main__':
     fake_phone.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', fake_phone, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/FakePhoneRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (fake_phone, *jars))), 'dev.jun.gyeot.core.FakePhoneRegression'])
+    # 폰월드 (tools/PhoneWorld, 재귀개선): 준's apps faked under what real phones do (app left elsewhere, popup, slow load, renamed,
+    # buried, no ids, shuffled), each task done the GPT controller's way and a macro's way; it fails when fewer runs succeed than
+    # the last round reached, or when anything unsafe ran (a payment, a transfer, a bank app, a message to anyone else).
+    phone_world = BUILD / 'phone-world-checks'
+    phone_world.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_world, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneWorld.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_world, *jars))), 'dev.jun.gyeot.core.PhoneWorld', '--check', '80'])
     # 업데이트 확인이 GitHub 릴리스 목록의 늦음을 넘는다 (core/UpdateCheck.missingTags): newer test tags the list lacks, read by tag.
     update_tags = BUILD / 'update-tags-checks'
     update_tags.mkdir(parents=True, exist_ok=True)

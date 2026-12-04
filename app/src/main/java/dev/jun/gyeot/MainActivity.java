@@ -1216,6 +1216,13 @@ public final class MainActivity extends Activity {
             if (tab == 2) showTab(2);
             return;
         }
+        // 설정 → 음성조작 모드 → 전화 권한 허용 (OwnerReach: a call in 준's checked voice is placed).
+        if (code == VoiceControlUi.CALL) {
+            if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) store.status("전화 권한을 허용했어요 · 내 목소리면 바로 걸어요");
+            else if (!shouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE)) store.error("전화 권한이 꺼져 있어요 · Android 설정 → 앱 → " + Brand.NAME + " → 권한 → 전화에서 켤 수 있어요");
+            if (tab == 2) showTab(2);
+            return;
+        }
         if (code != 20) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) store.error("음성 시작에는 마이크 권한이 필요해요.");
