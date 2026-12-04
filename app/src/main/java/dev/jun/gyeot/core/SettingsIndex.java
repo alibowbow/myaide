@@ -37,7 +37,7 @@ public final class SettingsIndex {
         page("calendar", "캘린더", "AI 활용", "구글 캘린더, 일정, 약속, 스케줄, 달력, 권한"),
         page("usage", "사용량 · 남은 한도", "AI 활용", "사용량, 토큰, 캐시, 한도, 요금, 비용, 예상 비용, 요금표, 원화, 달러, 두뇌 배분, 막히면 다음 모델, 대체 모델, 기기 안, 초기화, 5시간, 주간"),
         page("voice", "목소리와 대화", "음성 비서", "음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 받아쓰기, 에코, 인사, 자동 종료, 작게 말해도, 통역, 번역, 언어, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림"),
-        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, 잡음"),
+        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 질문 목소리, Sulafat"),
         page("quick", "바로 부르기", "음성 비서", "빅스비, Bixby, 가장자리 버튼, 엣지, 홈 버튼, 디지털 어시스턴트, 기본 앱, 알림창 타일, 바로 대화, 앱 열면 바로 대화, 아이콘, 작업 표시줄, 태스크바, 하단 바, 화면 나누기, 분할 화면, 멀티태스킹"),
         page("wake", "차에서 호출어", "음성 비서 › 바로 부르기", "호출어, 차, 자동차, 블루투스, 들퍼레, 퍼레, 녹음, 반응 정도, 민감도"),
         // 작은 버튼: the word the earlier search found it by.
@@ -67,6 +67,10 @@ public final class SettingsIndex {
         setting("quick", "알림창 타일 추가", "바로 부르기 › 누르는 곳"),
         setting("quick", "앱을 열면 바로 음성 대화", "바로 부르기 › 앱을 열 때"),
         setting("background", "작은 음성 버튼 표시", "다른 앱 쓰는 동안"),
+        // 내 목소리만 듣기 (준: "내목소리 인식하는 모델 어디갔어", "그걸 찾을 수가 없네"): at the foot of 음성조작 모드, found by name.
+        setting("control", "내 목소리만 듣기", "음성조작 모드 › 내 목소리만 듣기"),
+        setting("control", "내 목소리 등록", "음성조작 모드 › 내 목소리만 듣기"),
+        setting("control", "질문 목소리", "음성조작 모드 › 모델·받아쓰기·목소리"),
         setting("ai", "두뇌", "AI 역할 › 음성 비서의 두뇌"),
         setting("ai", "작업창에서 코드 실행", "AI 역할 › 작업 기능"),
         setting("ai", "작업창에서 그림 그리기", "AI 역할 › 작업 기능"),
@@ -92,7 +96,8 @@ public final class SettingsIndex {
         guide("작업창 모델·생각 깊이", "작업창 입력칸의 모델 이름에서 골라요", ""),
         guide("녹음 요약 모델", "음성 비서 화면의 ‘녹음’에서 골라요", ""),
         guide("메인 대화 설정", "메인 대화의 ⋯ 메뉴에 있어요", ""),
-        guide("브라우저 모델", "브라우저 화면의 모델 설정에서 골라요", ""));
+        guide("브라우저 모델", "브라우저 화면의 모델 설정에서 골라요", ""),
+        guide("퍼레가 내 목소리 알아보기", "홈 화면의 ‘화면 꾸미기’ › 퍼레 › ‘내 목소리’에서 등록해요", "내 목소리, 목소리 등록, 퍼레, 음성 대화"));
 
     private static Entry page(String page, String title, String path, String keywords) { return new Entry(Kind.PAGE, page, title, path, words(keywords)); }
     private static Entry setting(String page, String title, String path) { return new Entry(Kind.SETTING, page, title, path, List.of()); }

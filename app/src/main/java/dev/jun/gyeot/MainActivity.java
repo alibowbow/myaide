@@ -110,6 +110,11 @@ public final class MainActivity extends Activity {
     private String settingsPage = "";
     /** 설정 home's search: what is typed (kept while a result is open, not across a restart) and the columns showResults() swaps. */
     private String settingsQuery = "";
+    /**
+     * A searched setting to bring into view once its page is drawn (준: "그걸 찾을 수가 없네 설정할수가 없다": 내 목소리만 듣기
+     * sits at the foot of 음성조작 모드, below the fold): its name, then its path's last part; "" opens the page where it was.
+     */
+    private String settingsJump = "";
     private LinearLayout settingsResults, settingsSections;
     /** Set when the app is left (onStop); onStart then draws settings again, so a grant made in Android's settings shows at once. */
     private boolean settingsLeft;
@@ -590,7 +595,8 @@ public final class MainActivity extends Activity {
         releaseWorkSuggestions();
         layoutDock(); updateComposer();
         shownPage = tab + ":" + (tab == 3 ? workId : tab == 2 ? settingsPage : "");
-        String restoredPage = shownPage; int restoreY = pageScroll.getOrDefault(restoredPage, 0); scroll.post(() -> { if (restoredPage.equals(shownPage)) scroll.scrollTo(0, restoreY); syncBarTitle(); }); syncBarTitle(); refresh();
+        String restoredPage = shownPage; int restoreY = pageScroll.getOrDefault(restoredPage, 0); String jump = tab == 2 ? settingsJump : ""; settingsJump = "";
+        scroll.post(() -> { if (restoredPage.equals(shownPage) && !jumpTo(jump)) scroll.scrollTo(0, restoreY); syncBarTitle(); }); syncBarTitle(); refresh();
         if(menuFocus!=null)menuFocus.requestFocus();
         if (!cameFrom.isEmpty() && !shownPage.equals(cameFrom)) ui.arrive(body);
     }
@@ -4304,11 +4310,31 @@ public final class MainActivity extends Activity {
             dev.jun.gyeot.core.SettingsIndex.Entry entry = result.entry(); int[] icon = settingsIcon(entry.page());
             // A guide says where the thing is, outside 설정; it opens nothing.
             boolean guide = entry.kind() == dev.jun.gyeot.core.SettingsIndex.Kind.GUIDE;
-            LinearLayout row = ui.listRow(icon[0], icon[1], entry.title(), result.subtitle(), guide ? null : ui.chevron(), guide ? null : () -> openSettings(entry.page()));
+            String jump = entry.kind() == dev.jun.gyeot.core.SettingsIndex.Kind.SETTING ? entry.title() + "\n" + entry.path().replaceFirst("^.*›", "").strip() : "";
+            LinearLayout row = ui.listRow(icon[0], icon[1], entry.title(), result.subtitle(), guide ? null : ui.chevron(), guide ? null : () -> { settingsJump = jump; openSettings(entry.page()); });
             if (guide) { row.setContentDescription(entry.title() + ", " + result.subtitle()); row.setScreenReaderFocusable(true); }
             ui.addRow(rows, row, true);
         }
         ui.add(settingsResults, rows, 0);
+    }
+    /**
+     * Scrolls the drawn page so the first of these names (one per line) shows near the top: the topmost text on the page
+     * that says it. False when none is there (the page keeps its place).
+     */
+    private boolean jumpTo(String names) {
+        if (names == null || names.isBlank()) return false;
+        for (String name : names.split("\n")) {
+            if (name.isBlank()) continue;
+            java.util.ArrayList<View> found = new java.util.ArrayList<>(); scroll.findViewsWithText(found, name.strip(), View.FIND_VIEWS_WITH_TEXT);
+            View top = null; int topY = Integer.MAX_VALUE;
+            for (View v : found) {
+                if (!v.isShown() || v.getHeight() == 0) continue;
+                android.graphics.Rect at = new android.graphics.Rect(); v.getDrawingRect(at); scroll.offsetDescendantRectToMyCoords(v, at);
+                if (at.top < topY) { topY = at.top; top = v; }
+            }
+            if (top != null) { scroll.scrollTo(0, Math.max(0, topY - ui.dp(24))); return true; }
+        }
+        return false;
     }
     /** 마이크 허용하기: Android's own question, or this app's Android settings once Android no longer asks. */
     private void askMicFromSettings() {
