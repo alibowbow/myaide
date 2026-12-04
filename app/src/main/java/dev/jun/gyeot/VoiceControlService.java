@@ -25,6 +25,7 @@ import dev.jun.gyeot.core.VoiceWords;
 import dev.jun.gyeot.core.WorkBook;
 import dev.jun.gyeot.core.SpokenModels;
 import dev.jun.gyeot.core.VoiceControl;
+import dev.jun.gyeot.core.VoiceBrief;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -72,6 +73,23 @@ public final class VoiceControlService extends Service {
     /** The Gemini key 디시전 goes with (the saved key, else the 작업창 key; "" none). */
     static java.util.function.Function<AppStore, String> decisionKey = store -> {
         try { String k = store.secrets.get(); return k == null || k.isBlank() ? store.secrets.workKey() : k; } catch (Exception unreadable) { return ""; }
+    };
+    /**
+     * Who takes a spoken hand-over (core/VoiceBrief; 준: "트레이딩뷰 mcp로 laes 데이터 받아서 분석하던지 Ai브라우저로 트뷰를 열어서
+     * 분석하던지 한 뒤 요약해서 브리핑"): the main chat, its question the owner's words as heard and the note for the ear with its
+     * instructions only (MainChatEngine.enqueue). Tests put their own.
+     */
+    interface Briefs {
+        /** The words handed over; the reply's id. listener.ended() comes once, however it ends. */
+        long ask(AppStore store, String words, String note, MainChatEngine.Listener listener) throws Exception;
+        /** The reply as it ended ({"state":"done", "text":…}, or failed/cancelled with why); null when it is gone. */
+        JSONObject reply(AppStore store, long id);
+    }
+    static Briefs briefs = new Briefs() {
+        @Override public long ask(AppStore store, String words, String note, MainChatEngine.Listener listener) throws Exception {
+            return store.mainAssistant.enqueue(words, null, UsageLedger.VOICE, listener, note);
+        }
+        @Override public JSONObject reply(AppStore store, long id) { return store.mainChat.message(id); }
     };
     /** Whether a song or a video plays now (the media sessions, read by 알림 접근; false when it cannot be read). */
     static java.util.function.Predicate<Context> plays = context -> {
@@ -394,11 +412,20 @@ public final class VoiceControlService extends Service {
      * log's job ended at once and 준 saw no word of it). Done: the job's passing word; not done: where it stopped and why.
      */
     private final java.util.Set<String> jobsTold = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /**
+     * Browser, 작업창 and 연구실 jobs started while the mode runs (a hand-over's work_job, research_job: VoiceJobWorkTools): their
+     * end is said too, aloud, as a phone job's is. Ones started elsewhere before stay 퍼레's to tell.
+     */
+    private final java.util.Set<String> jobsHanded = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.function.Consumer<dev.jun.gyeot.core.BuddyJobs.Job> jobs = job -> {
-        if (job == null || !dev.jun.gyeot.core.BuddyJobs.PHONE.equals(job.kind) || job.running() || !jobsTold.add(job.id)) return;
+        if (job == null) return;
+        boolean handed = java.util.Set.of(dev.jun.gyeot.core.BuddyJobs.WEB, dev.jun.gyeot.core.BuddyJobs.WORK, dev.jun.gyeot.core.BuddyJobs.RESEARCH).contains(job.kind);
+        if (handed && job.running()) { jobsHanded.add(job.id); return; }
+        if (handed ? !jobsHanded.remove(job.id) : !dev.jun.gyeot.core.BuddyJobs.PHONE.equals(job.kind)) return;
+        if (job.running() || !jobsTold.add(job.id)) return;
         switch (job.state()) {
-            case DONE -> show(VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)), "");
-            case FAILED, WAITING -> { String why = job.result().strip(); show(why.isEmpty() ? VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)) : (why.length() > 70 ? why.substring(0, 70) + "…" : why), ""); }
+            case DONE -> { String line = VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)); show(line, ""); sayLine(line, false); }
+            case FAILED, WAITING -> { String why = job.result().strip(); failed(why.isEmpty() ? VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)) : (why.length() > 70 ? why.substring(0, 70) + "…" : why), ""); }
             default -> {}
         }
     };
@@ -438,6 +465,25 @@ public final class VoiceControlService extends Service {
         sayAloud(line);
     }
 
+    /**
+     * A line of what could not be done, shown and said aloud (준: "운전할때 요청을 해도 아예 반응이 없는 경우들이 많아": a failure in
+     * the bubble alone is no answer to someone watching the road). What was done stays silent, as the mode is meant.
+     */
+    private void failed(String line, String who) { show(line, who); aloud(line); }
+    /** Said aloud, the same line at most once a minute (a lyric heard again and again must not repeat an error each time). */
+    private void aloud(String line) {
+        if (line == null || line.isBlank()) return;
+        long now = SystemClock.uptimeMillis();
+        synchronized (saidLately) {
+            Long at = saidLately.get(line);
+            if (at != null && now - at < 60_000) return;
+            saidLately.put(line, now);
+            saidLately.values().removeIf(when -> now - when > 60_000);
+        }
+        sayLine(line, false);
+    }
+    private final java.util.Map<String, Long> saidLately = new java.util.HashMap<>();
+
     // ── a question said aloud (준: "운전하니까 안보이지 전방주시해야되는데", "폰화면을 못보자나") ─────────────
     /** The device's own voice for questions only: answers stay in the bubble, silent, as the mode is meant. */
     private android.speech.tts.TextToSpeech asker;
@@ -473,22 +519,59 @@ public final class VoiceControlService extends Service {
             AskClips.want(this, store, words);
         });
     }
-    /** The phone's own voice for the question (main thread). */
+    /**
+     * A line said aloud that is no question (a hand-over's 알아볼게요, its briefing, why it failed: VoiceBrief), in the phone's
+     * voice as guidance after anything already being said; brief: the briefing (a bare 그만 stops it). Its echo is no command.
+     */
+    private void sayLine(String line, boolean brief) {
+        String words = brief ? line : VoiceControl.spoken(line);
+        if (words == null || words.isBlank()) return;
+        main.post(() -> {
+            if (!running) return;
+            String id = (brief ? BRIEF_ID : LINE_ID) + (++lines);
+            sayings.put(id, words);
+            if (asker != null && askerReady) { speakNow(words, id); return; }
+            queued.add(id);
+            phoneVoice(null);
+        });
+    }
+    private static final String QUESTION_ID = "voice-control-question", LINE_ID = "voice-control-line-", BRIEF_ID = "voice-control-brief-";
+    private int lines;
+    /** What each utterance of the phone's voice says, by its id (lines wait their turn: QUEUE_ADD). */
+    private final java.util.Map<String, String> sayings = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Lines asked for before the voice engine was ready (main thread). */
+    private final List<String> queued = new ArrayList<>();
+    /** A briefing is being read now: a bare 그만 stops it (VoiceBrief.stops). */
+    private volatile boolean briefing;
+    /** Stops what the phone's voice says now and after (main thread): the microphone listens again at once. */
+    private void hush() {
+        briefing = false; queued.clear(); sayings.clear();
+        if (asker != null) try { asker.stop(); } catch (RuntimeException ignored) {}
+        stopClip(); hushUntil = SystemClock.uptimeMillis() + 300; letFocusGo();
+    }
+    /** The phone's own voice for the question (main thread); null: only the engine started (lines are queued). */
     private void phoneVoice(String words) {
-        if (asker != null && askerReady) { speakNow(words); return; }
-        askerPending = words;
+        if (words != null && asker != null && askerReady) { speakNow(words); return; }
+        if (words != null) askerPending = words;
         if (asker != null) return;
         asker = new android.speech.tts.TextToSpeech(getApplicationContext(), status -> main.post(() -> {
             askerReady = status == android.speech.tts.TextToSpeech.SUCCESS && asker != null;
             if (!askerReady) { hushUntil = 0; store.phoneLog("  · 음성조작 · 질문을 소리로 말하지 못했어요 (휴대폰 음성 엔진)"); return; }
             asker.setLanguage(java.util.Locale.KOREAN); asker.setAudioAttributes(GUIDANCE);
             asker.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
-                @Override public void onStart(String id) { main.post(() -> hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(askerSaying)); }
-                @Override public void onDone(String id) { main.post(() -> { hushUntil = SystemClock.uptimeMillis() + 400; letFocusGo(); }); }
-                @Override public void onError(String id) { main.post(() -> { hushUntil = 0; letFocusGo(); }); }
+                @Override public void onStart(String id) { main.post(() -> {
+                    String w = id == null ? null : sayings.get(id);
+                    if (w != null) { askerSaying = w; questionSaid = w; questionAt = SystemClock.uptimeMillis(); if (askerFocus == null) focusFor(); }
+                    briefing = id != null && id.startsWith(BRIEF_ID);
+                    hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(askerSaying);
+                }); }
+                @Override public void onDone(String id) { main.post(() -> { if (id != null) sayings.remove(id); briefing = false; hushUntil = SystemClock.uptimeMillis() + 400; if (sayings.isEmpty()) letFocusGo(); }); }
+                @Override public void onError(String id) { main.post(() -> { if (id != null) sayings.remove(id); briefing = false; hushUntil = 0; if (sayings.isEmpty()) letFocusGo(); }); }
             });
             String next = askerPending; askerPending = null;
             if (next != null && running) speakNow(next);
+            for (String id : new ArrayList<>(queued)) { String w = sayings.get(id); if (w != null && running) speakNow(w, id); }
+            queued.clear();
         }));
     }
     // ── the question's saved Sulafat clip ─────────────────────────────────────────────
@@ -538,8 +621,17 @@ public final class VoiceControlService extends Service {
     private void speakNow(String words) {
         focusFor();
         askerSaying = words;
-        asker.speak(words, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "voice-control-question");
+        asker.speak(words, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, QUESTION_ID);
         store.phoneLog("  · 음성조작 · 질문을 소리로 · " + words);
+    }
+    /** A line after what is being said (QUEUE_ADD): a briefing is not cut by the 알아볼게요 of the next hand-over. */
+    private void speakNow(String words, String id) {
+        if (askerFocus == null) focusFor();
+        boolean brief = id.startsWith(BRIEF_ID);
+        if (asker.speak(words, android.speech.tts.TextToSpeech.QUEUE_ADD, null, id) != android.speech.tts.TextToSpeech.SUCCESS) {
+            sayings.remove(id); store.phoneLog("  · 음성조작 · " + (brief ? "브리핑" : "답") + "을 소리로 말하지 못했어요 (휴대폰 음성 엔진)"); return;
+        }
+        store.phoneLog("  · 음성조작 · " + (brief ? "브리핑을" : "답을") + " 소리로 · " + VoiceBrief.shown(words));
     }
     /** The music ducks while the question speaks (as for navigation guidance). */
     private void focusFor() {
@@ -557,6 +649,7 @@ public final class VoiceControlService extends Service {
     }
     private void closeAsker() {
         android.speech.tts.TextToSpeech t = asker; asker = null; askerReady = false; askerPending = null; hushUntil = 0;
+        briefing = false; queued.clear(); sayings.clear();
         stopClip(); letFocusGo();
         if (t != null) try { t.stop(); t.shutdown(); } catch (RuntimeException ignored) {}
     }
@@ -618,11 +711,16 @@ public final class VoiceControlService extends Service {
         if (t == null) { t = new VoiceSteps.Timing(); t.closed = clock.getAsLong(); }
         t.words = clock.getAsLong();
         VoiceSteps.Timing at = t;
-        work.execute(() -> { if (mine == epoch) try { decide(words, nav, mine, at, voice); } catch (RuntimeException broken) { show("처리하지 못했어요 · " + broken.getClass().getSimpleName(), ""); } });
+        work.execute(() -> { if (mine == epoch) try { decide(words, nav, mine, at, voice); } catch (RuntimeException broken) { failed("처리하지 못했어요 · " + broken.getClass().getSimpleName(), ""); } });
     }
     private void decide(String raw, boolean nav, long mine) { decide(raw, nav, mine, new VoiceSteps.Timing()); }
     private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t) { decide(raw, nav, mine, t, null); }
     private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> voice) {
+        // A briefing read aloud (VoiceBrief): a bare 그만 · 됐어 · 멈춰 stops it; anything else heard meanwhile is its own voice.
+        if (SystemClock.uptimeMillis() < hushUntil && briefing && VoiceBrief.stops(raw, askerSaying)) {
+            remember(raw.strip(), "브리핑 멈춤"); store.phoneLog("  · 음성조작 · 브리핑 멈춤 · " + raw.strip());
+            main.post(this::hush); show("멈췄어요 · 나머지는 메인 대화에 있어요", ""); return;
+        }
         // The question's own voice (sayAloud) is no command; an answer glued after it keeps only what follows.
         if (SystemClock.uptimeMillis() < hushUntil) { remember(raw == null ? "" : raw, "무시함(질문을 말하는 중)"); rest(); return; }
         if ((waiting != null || !modelsAsked.isEmpty()) && raw != null) raw = VoiceControl.withoutOwnQuestion(raw);
@@ -700,9 +798,9 @@ public final class VoiceControlService extends Service {
             default -> {}
         }
         ScopedModels scope;
-        try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { show(e.getMessage(), ""); return; }
+        try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { failed(e.getMessage(), ""); return; }
         String engine = VoiceControl.engine(scope.engine(), ScopedModels.voiceConnections(store));
-        if (engine.isEmpty()) { show(VoiceControl.NO_AI, ""); return; }
+        if (engine.isEmpty()) { failed(VoiceControl.NO_AI, ""); return; }
         String model = scope.model(engine), effort = scope.effort(engine, model);
         String who = shortName(engine, model);
         stage(VoiceSteps.Stage.THINKING, who);
@@ -720,7 +818,7 @@ public final class VoiceControlService extends Service {
                     String free = VoiceControl.decisionBackup(ScopedModels.voiceConnections(store));
                     if (free.isEmpty()) {
                         remember(words, "무시함(디시전 확신 없음)"); timed(t);
-                        if (!playing) show("확신이 없어서 안 했어요 · 다시 말해 주세요", DECISION); else rest();
+                        if (!playing) failed("확신이 없어서 안 했어요 · 다시 말해 주세요", DECISION); else rest();
                         return;
                     }
                     String freeModel = scope.model(free); who = shortName(free, freeModel);
@@ -735,13 +833,13 @@ public final class VoiceControlService extends Service {
             // Cut at its tokens while it thought: said, never taken for "nothing to do" (the command would be lost silently).
             if (mine != epoch) return;
             t.answered = clock.getAsLong(); timed(t);
-            show(cut.getMessage(), who); remember(words, "판단이 잘림");
+            failed(cut.getMessage(), who); remember(words, "판단이 잘림");
             return;
         }
         catch (Exception failed) {
             if (mine != epoch) return;
             t.answered = clock.getAsLong(); timed(t);
-            show(who + "가 답하지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), "");
+            failed(who + "가 답하지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), "");
             remember(words, "모델 오류");
             return;
         }
@@ -758,6 +856,7 @@ public final class VoiceControlService extends Service {
             case STOP -> main.post(() -> end("음성조작을 껐어요"));
             case SWITCH -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null); switchTo(this, QuickVoiceActivity.VOICE); }); }
             case IGNORE -> { remember(words, "무시함"); timed(t); rest(); }
+            case ASK -> hand(d, words, by, t, playing);
             case DO -> {
                 // With the words: the end of guidance or of the app in front on words that say nothing of what ("꺼 줘") is asked too.
                 // A key, the direction, full screen or a plain tap picked for words that do not ask for it: dropped, never asked.
@@ -786,6 +885,60 @@ public final class VoiceControlService extends Service {
         remember(words, "물어봄: " + question);
         t.done = clock.getAsLong(); timed(t);
         question(question, who);
+    }
+    // ── 맡기기: a request no tool does, handed to the main chat and told aloud (core/VoiceBrief) ──────────
+    /** Hand-overs whose answer has not been told yet (reply ids). */
+    private final java.util.Set<Long> briefsDue = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /**
+     * The owner's request handed to the main chat's AI (a TradingView connector, web search, the browser, the app's jobs), said
+     * at once ("LAES 차트 볼게요 · 끝나면 말씀드릴게요"), the answer read aloud as a short briefing when it comes; why not, aloud,
+     * when it does not. While music plays, words that name no work are a lyric's unless the voice was checked to be the owner's.
+     */
+    private void hand(VoiceControl.Decision d, String words, String who, VoiceSteps.Timing t, boolean playing) {
+        if (VoiceBrief.dropped(words, playing, ownerSure)) { remember(words, "무시함 · 맡길 말 아님"); timed(t); rest(); return; }
+        String judged = d.act().optString("request");
+        String ack = VoiceBrief.ack(d.say());
+        long[] id = {0};
+        MainChatEngine.Listener heard = new MainChatEngine.Listener() {
+            @Override public void text(String delta) {}
+            // The reply's own thread: the work thread reads it once the request has its id.
+            @Override public void ended() { try { work.execute(() -> briefed(id[0], words)); } catch (java.util.concurrent.RejectedExecutionException closed) {} }
+        };
+        try {
+            stage(VoiceSteps.Stage.DOING, "");
+            synchronized (id) { id[0] = briefs.ask(store, words, VoiceBrief.note(judged, words), heard); briefsDue.add(id[0]); }
+        } catch (Exception failed) {
+            t.done = clock.getAsLong(); timed(t);
+            String line = VoiceBrief.failed(MyTubeActivity.friendly(failed, "메인 대화의 AI를 확인해 주세요"));
+            remember(words, "못 함: 맡기기"); show(line, ""); sayLine(line, false);
+            return;
+        }
+        t.done = clock.getAsLong(); timed(t);
+        remember(words, "한 일: 맡김 · " + (judged.isBlank() ? words : judged));
+        store.phoneLog("  · 음성조작 · 메인 대화에 맡김" + (judged.isBlank() || judged.equals(words) ? "" : " · " + judged));
+        show(ack, who); sayLine(ack, false);
+        long reply = id[0];
+        // A long answer (a browser job, a slow search): said once that it goes on, so a quiet wait is not taken for nothing heard.
+        main.postDelayed(() -> {
+            if (!running || !briefsDue.contains(reply)) return;
+            show(VoiceBrief.STILL, ""); sayLine(VoiceBrief.STILL, false);
+        }, VoiceBrief.STILL_MS);
+    }
+    /** A hand-over's reply ended (the work thread): its briefing read aloud, or why it could not answer. */
+    private void briefed(long reply, String words) {
+        if (!briefsDue.remove(reply) || !running) return;
+        JSONObject m = briefs.reply(store, reply);
+        String state = m == null ? "" : m.optString("state");
+        if ("cancelled".equals(state)) { store.phoneLog("  · 음성조작 · 맡긴 답을 멈춤 · " + words); return; }
+        if (!"done".equals(state) || m.optString("text").isBlank()) {
+            String line = VoiceBrief.failed(m == null ? "" : m.optString("text"));
+            remember(words, "못 함: 맡긴 답"); show(line, ""); sayLine(line, false);
+            return;
+        }
+        String spoken = VoiceBrief.spoken(m.optString("text"));
+        remember(words, "답함: " + VoiceBrief.shown(spoken));
+        show(VoiceBrief.shown(spoken), "", VoiceBrief.SHOWN_MS);
+        sayLine(spoken, true);
     }
     /** Whether road guidance runs now (a navigation app's ongoing notice; false without 알림 접근). */
     private boolean navigating() {
@@ -822,7 +975,7 @@ public final class VoiceControlService extends Service {
      */
     private String decision(String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
         String key = decisionKey.apply(store);
-        if (key == null || key.isBlank()) { show("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", ""); return null; }
+        if (key == null || key.isBlank()) { failed("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", ""); return null; }
         if (apps == null) apps = launcherApps();
         JSONObject screen = screen(words);
         List<String> settings = new ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids());
@@ -860,7 +1013,8 @@ public final class VoiceControlService extends Service {
         if (mine != epoch) return;
         boolean ok = result != null && result.optBoolean("ok");
         remember(words, (ok ? "한 일: 누름 " : "못 함: 누름 ") + tap.optString("label"));
-        show(ok ? "‘" + tap.optString("label") + "’ 눌렀어요" : "‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(result.optString("error"))), DECISION);
+        if (ok) show("‘" + tap.optString("label") + "’ 눌렀어요", DECISION);
+        else failed("‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(result.optString("error"))), DECISION);
     }
     /** The screen in front as 폰 조작 reads it, when 폰 조작 is on; null otherwise or when it does not come in time. */
     private JSONObject screen(String words) {
@@ -927,7 +1081,10 @@ public final class VoiceControlService extends Service {
             return;
         }
         remember(words, (o != null && o.missed() ? "못 함: " : "한 일: ") + BuddyActs.about(act));
-        show(line.isBlank() ? "했어요" : line, FAST.equals(t.how) || "응".equals(t.how) ? "" : modelShort());
+        String by = FAST.equals(t.how) || "응".equals(t.how) ? "" : modelShort();
+        // What could not be done is said aloud too (운전 중엔 말풍선을 못 본다); what was done shows itself and stays silent.
+        if (o != null && o.missed()) failed(line.isBlank() ? "못 했어요" : line, by);
+        else show(line.isBlank() ? "했어요" : line, by);
     }
     /**
      * What was heard in the last minute that nothing was done for, the newest first: "안내해 줘" right after an ignored "(천천히) 집
@@ -1129,6 +1286,7 @@ public final class VoiceControlService extends Service {
      * by now). A check that takes too long, fails or was not made lets the words go on: never a command lost to the check.
      */
     private boolean ownerSpoke(java.util.concurrent.Future<VoiceCheck> voice, String words) {
+        ownerSure = false;
         if (voice == null) return true;
         VoiceCheck c;
         try { c = voice.get(OWNER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
@@ -1138,8 +1296,11 @@ public final class VoiceControlService extends Service {
         String line = OwnerVoice.line(c.verdict());
         if (!line.isEmpty()) store.phoneLog(line + " · " + c.ms() + "ms" + (c.verdict().passes() ? "" : " · " + words));
         if (!c.verdict().passes()) lastOther = c;
+        ownerSure = c.verdict().who() == OwnerVoice.Who.OWNER;
         return c.verdict().passes();
     }
+    /** The last utterance's voice was checked to be the enrolled owner's (내 목소리만 듣기): its question is handed over even on music. */
+    private volatile boolean ownerSure;
     /** How long the judge waits for a check at most. */
     private static final long OWNER_WAIT_MS = 2500;
     /** The last voice dropped as someone else's (tests read it). */
@@ -1212,7 +1373,7 @@ public final class VoiceControlService extends Service {
             switch (act) {
                 case REACQUIRE -> main.post(this::again);
                 case TELL -> { store.phoneLog(MicShare.log("다시 잡아도 막힘", flag, zero, othersRecording(), PhoneService.connected(), name(source)));
-                    blocked(true); show(MicShare.line(PhoneService.connected(), useless), "", VoiceControlBubble.SHOWN_MS * 3, true); }
+                    blocked(true); String line = MicShare.line(PhoneService.connected(), useless); show(line, "", VoiceControlBubble.SHOWN_MS * 3, true); aloud(line); }
                 case BACK -> back();
                 default -> { if (!quiet && micBlocked) back(); }
             }
@@ -1465,10 +1626,10 @@ public final class VoiceControlService extends Service {
             try {
                 try (FileOutputStream out = new FileOutputStream(wav)) { out.write(wavHeader(pcm.length)); out.write(pcm); }
                 String text = GroqWork.transcribe(wav, "audio/wav", cancel);
-                if (text == null) { show(VoiceControl.WHISPER_DOWN, ""); return; }
+                if (text == null) { failed(VoiceControl.WHISPER_DOWN, ""); return; }
                 text = text.replaceAll("(?m)^\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\]\\s*", "").replace('\n', ' ').strip();
                 if (!closed) heard(text, t, check);
-            } catch (Exception failed) { if (!closed) show("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
+            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
             finally { wav.delete(); }
         }
         @Override public synchronized void close() { closed = true; mic.close(); }
@@ -1512,7 +1673,7 @@ public final class VoiceControlService extends Service {
             String next = MicShare.fallback(usable(VoiceControl.STT_WHISPER)).isEmpty() ? "" : VoiceControl.STT_WHISPER;
             store.phoneLog(MicShare.log("휴대폰 인식기가 빈 소리만 받음", true, false, othersRecording(), PhoneService.connected(), "휴대폰 인식기") + (next.isEmpty() ? "" : " → " + VoiceControl.sttShort(next)));
             if (next.isEmpty()) {
-                if (!micBlocked) { blocked(true); show(MicShare.line(PhoneService.connected()), "", VoiceControlBubble.SHOWN_MS * 3, true); }
+                if (!micBlocked) { blocked(true); String line = MicShare.line(PhoneService.connected()); show(line, "", VoiceControlBubble.SHOWN_MS * 3, true); aloud(line); }
                 return false;
             }
             long mine = epoch;

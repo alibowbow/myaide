@@ -13,6 +13,7 @@ import dev.jun.gyeot.core.VoiceSteps;
 import dev.jun.gyeot.core.SpeechGate;
 import dev.jun.gyeot.core.SpokenModels;
 import dev.jun.gyeot.core.VoiceControl;
+import dev.jun.gyeot.core.VoiceBrief;
 import dev.jun.gyeot.core.WorkBook;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,7 +63,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204();
+        drive1204(); neon1204(); brief1204();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -585,6 +586,81 @@ final class VoiceControlRegression {
      * voice ("그만" ended the mode, the job went on; "멈춰" went to the AI as the music's pause), and a short whole command
      * ("다음 곡") waited the whole HANG_MS after its last word like a sentence with a breath in it.
      */
+    /**
+     * 맡기기 (준's drive, 2026-12-04 22:12: "트레이딩뷰의 실스크 차트 분석해 줘." was Decision ignore 32% and Nemotron Ultra ignore
+     * after 19.8 s, nothing said; 준: "트레이딩뷰 mcp로 laes 데이터 받아서 분석하던지 Ai브라우저로 트뷰를 열어서 분석하던지 한 뒤
+     * 요약해서 브리핑"): an ask act and a Decision option hand it to the main chat; what is said at once, the note, the briefing
+     * made for the ear, and the words that stop it.
+     */
+    private static void brief1204() throws Exception {
+        String laes = "트레이딩뷰의 실스크 차트 분석해 줘.";
+        // The judge: the LLM's ask act (and a tool "ask"), never ignore.
+        VoiceControl.Decision d = VoiceControl.decide("{\"act\":\"ask\",\"request\":\"트레이딩뷰에서 SEALSQ(LAES) 차트 분석\",\"say\":\"LAES 차트 볼게요\"}");
+        same(VoiceControl.Kind.ASK, d.kind(), "the ask act");
+        same(VoiceBrief.TOOL, d.act().optString("tool"), "its tool");
+        same("트레이딩뷰에서 SEALSQ(LAES) 차트 분석", d.act().optString("request"), "the judge's reading");
+        same("LAES 차트 볼게요", d.say(), "its line");
+        same(VoiceControl.Kind.ASK, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"ask\",\"request\":\"나스닥 뉴스\"}").kind(), "a do with the tool ask");
+        same(VoiceControl.Kind.ASK, VoiceControl.decide("말할게요 {\"act\":\"ask\",\"query\":\"오늘 날씨\"}").kind(), "a word before it, query for request");
+        check(VoiceControl.decide("{\"act\":\"ask\",\"request\":\"" + "가".repeat(500) + "\"}").act().optString("request").length() == 400, "a long request is cut");
+        String rules = VoiceControlPrompt.rules();
+        check(rules.contains("{\"act\":\"ask\"") && rules.contains("실스크 → SEALSQ"), "the rules hand it over");
+        check(rules.contains("사람에게 하는 질문") && rules.contains("휴대폰(AI)에게 맡기는 부탁이면 ask"), "only a question to a person is ignored; one to the phone is handed over");
+        // Decision has the option, and a confident choice is the same hand-over.
+        List<VoiceDecision.App> apps = List.of(new VoiceDecision.App("트레이딩뷰", "com.tradingview.tradingviewapp"), new VoiceDecision.App("유튜브 뮤직", "com.google.android.apps.youtube.music"));
+        VoiceDecision.Options o = VoiceDecision.options(laes, apps, null, List.of());
+        check(o.criteria().containsKey("ask_ai"), "Decision offers ask_ai: " + o.criteria().keySet());
+        check(o.criteria().size() <= DecisionPhone.OPTIONS, "within the API's options");
+        VoiceControl.Decision viaDecision = VoiceControl.decide(VoiceDecision.choice(answer("ask_ai", 0.88), o).act().toString());
+        same(VoiceControl.Kind.ASK, viaDecision.kind(), "ask_ai is the hand-over");
+        same(laes.strip(), viaDecision.act().optString("request").strip(), "with the words as said");
+        check(VoiceDecision.request("x", o).toString().contains("is ask_ai, not ignore"), "Decision is told a request to the AI is not ignore");
+        // Words that name work for the AI; a lyric's "말해 줘" does not.
+        for (String w : new String[]{laes, "오늘 날씨 어때", "나스닥 뉴스 브리핑해 줘", "엔비디아 주가 알아봐 줘", "작업창에 보고서 맡겨 줘", "연구실에 이거 연구해 달라고 해", "비트코인 시세", "트뷰로 laes 봐 줘"})
+            check(VoiceBrief.asks(w), "work for the AI: " + w);
+        for (String w : new String[]{"말해 줘 너의 마음을", "사랑한다고 말해 줘", "어디야 지금", "너는 어때", "", "응"})
+            check(!VoiceBrief.asks(w), "no work named: " + w);
+        // On music, a hand-over goes only with work named, or with the owner's voice checked.
+        check(VoiceBrief.dropped("말해 줘 너의 마음을", true, false), "a lyric on music is dropped");
+        check(!VoiceBrief.dropped("말해 줘 너의 마음을", true, true), "the owner's checked voice goes");
+        check(!VoiceBrief.dropped(laes, true, false), "a chart named goes on music");
+        check(!VoiceBrief.dropped("그거 어떻게 됐는지 알려 줘", false, false), "in a quiet car it goes");
+        // Said at once: never that it is done.
+        same("LAES 차트 볼게요 · " + VoiceBrief.LATER, VoiceBrief.ack("LAES 차트 볼게요."), "the judge's line");
+        for (String done : new String[]{"분석했어요", "차트 봤어요.", "알아봤습니다", "", null, "가".repeat(41)})
+            same(VoiceBrief.TAKEN + " · " + VoiceBrief.LATER, VoiceBrief.ack(done), "no done line: " + done);
+        // The main chat's note: how to answer for the ear, every way to get the data, names by sound.
+        String note = VoiceBrief.note("SEALSQ(LAES) \"차트\" 분석", laes);
+        for (String part : new String[]{"read aloud", "TradingView", "web search", "browser_tasks", "work_job", "Do not ask anything back", "실스크 → SEALSQ, ticker LAES", "3 to 6 plain sentences", "no markdown", "SEALSQ(LAES) 'chart' 분석".replace("chart", "차트")})
+            check(note.contains(part), "the note says: " + part);
+        check(!VoiceBrief.note(laes, laes).contains("its reading"), "no reading when it is the words themselves");
+        check(!note.contains("\n"), "one paragraph");
+        // The answer made for the ear: no Markdown, links, tables; whole sentences; the rest in 메인 대화.
+        String md = "## 결론\n**LAES**는 20일선 위에서 **12%** 올랐어요. [출처](https://www.tradingview.com/symbols/NASDAQ-LAES/)\n\n| 지표 | 값 |\n|---|---|\n| RSI | 71 |\n\n- 거래량이 평소의 3배예요.\n- 저항은 5.2달러예요.";
+        String spoken = VoiceBrief.spoken(md);
+        check(!spoken.contains("#") && !spoken.contains("**") && !spoken.contains("http") && !spoken.contains("|") && !spoken.contains("\n"), "for the ear: " + spoken);
+        check(spoken.contains("12%") || spoken.contains("12퍼센트"), "the numbers stay: " + spoken);
+        check(spoken.contains("5.2달러"), "the list's lines stay: " + spoken);
+        StringBuilder longer = new StringBuilder();
+        for (int i = 1; i <= 40; i++) longer.append("LAES는 ").append(i).append("번째 이유로 지켜볼 만해요. ");
+        String cut = VoiceBrief.spoken(longer.toString());
+        check(cut.length() <= VoiceBrief.SPOKEN + VoiceBrief.REST.length() + 2, "at most SPOKEN and the rest's line: " + cut.length());
+        check(cut.endsWith(VoiceBrief.REST + "."), "says where the rest is");
+        check(cut.substring(0, cut.length() - VoiceBrief.REST.length() - 2).strip().endsWith("요."), "cut at a sentence's end");
+        same("짧은 답이에요.", VoiceBrief.spoken("짧은 답이에요."), "a short answer whole");
+        check(VoiceBrief.shown(cut).length() <= VoiceBrief.SHOWN + 1, "the bubble's line");
+        same("알아보지 못했어요", VoiceBrief.failed(""), "why unknown");
+        same("알아보지 못했어요 · 메인 대화에서 사용할 AI를 먼저 연결해 주세요.", VoiceBrief.failed("메인 대화에서 사용할 AI를 먼저 연결해 주세요."), "why");
+        check(VoiceBrief.failed("가".repeat(200)).length() < 80, "short");
+        // A bare 그만 stops the briefing; its own voice heard back, a lyric's word or a command does not.
+        String saying = "LAES는 오늘 12% 올랐어요. 상승세가 멈춰 설지는 내일 거래량을 보면 알 수 있어요.";
+        for (String w : new String[]{"그만", "그만해", "그만 해 줘", "됐어", "이제 됐어", "멈춰", "조용히 해", "스톱", "그만 읽어", "LAES는 오늘 12% 그만"})
+            check(VoiceBrief.stops(w, saying), "stops the briefing: " + w);
+        for (String w : new String[]{"상승세가 멈춰", "다음 곡", "노래 그만", "그만큼 좋아", "", null, "집으로 가자"})
+            check(!VoiceBrief.stops(w, saying), "does not stop it: " + w);
+        check(!VoiceBrief.stops("오늘은 이제 그만", "LAES는 오늘은 이제 그만 오를 거예요"), "its own 그만 heard back in its sentence");
+    }
+
     private static void neon1204() {
         for (String w : new String[]{"멈춰", "멈춰 줘", "멈춰!", "잠깐", "잠깐만", "아 잠깐", "그만", "그만해", "그만해 줘", "취소", "취소해 줘", "스톱", "stop", "중지", "중단해", "하지 마", "작업 멈춰", "그거 그만", "하던 거 취소"})
             check(VoiceWords.stopsJob(w), "stops the running job: " + w);
@@ -1049,7 +1125,9 @@ final class VoiceControlRegression {
             String own = c == null ? "" : dev.jun.gyeot.core.VoiceWords.withoutPrompts(VoiceControl.clean(c.optString("words")));
             boolean waits = d.kind() == VoiceControl.Kind.DO && VoiceControl.confirmFirst(d.act(), playing, own);
             // A key, the direction or full screen for words that do not ask for it is dropped quietly, as the app does: ignored.
-            boolean dropped = d.kind() == VoiceControl.Kind.DO && VoiceControl.dropped(dev.jun.gyeot.core.VoiceWords.meant(d.act(), own), playing, own);
+            boolean dropped = d.kind() == VoiceControl.Kind.DO && VoiceControl.dropped(dev.jun.gyeot.core.VoiceWords.meant(d.act(), own), playing, own)
+                // A hand-over on music whose words name no work (a lyric's "말해 줘") is dropped as the app drops it (VoiceBrief.dropped).
+                || d.kind() == VoiceControl.Kind.ASK && VoiceBrief.dropped(own, playing, false);
             decided.put(new JSONObject().put("kind", dropped ? "IGNORE" : d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
         }
         Files.writeString(out, decided.toString(1), StandardCharsets.UTF_8);

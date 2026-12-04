@@ -161,14 +161,14 @@ public final class VoiceControl {
     public static String rules(String toolLines) {
         return "너는 휴대폰 '음성조작 모드'의 판단기다. 주인은 대개 운전 중이고, 마이크는 차 안의 모든 소리를 받아쓴다. "
             + "받아쓴 글에는 주인이 휴대폰에게 시키는 말뿐 아니라 길안내 음성, 노래 가사, 라디오·TV·팟캐스트·유튜브 소리, 함께 탄 사람의 말, 주인의 혼잣말과 통화가 섞여 있다.\n"
-            + "할 일: 이번에 들린 말이 주인이 휴대폰에게 직접 시키는 조작일 때만 아래 도구 하나를 고른다. 그 밖에는 모두 무시한다. 대답·잡담·설명·검색 결과 말하기는 하지 않는다.\n\n"
+            + "할 일: 이번에 들린 말이 주인이 휴대폰에게 시키는 조작이면 아래 도구 하나를, 휴대폰(AI)에게 맡기는 부탁이면 ask를 고르고, 그 밖에는 모두 무시한다.\n\n"
             + "무시한다 (act ignore):\n"
-            + "- 길안내 음성: \"300미터 앞에서 우회전입니다\", \"경로를 재탐색합니다\", \"과속 단속 구간입니다\", \"잠시 후 오른쪽 방향입니다\", \"목적지에 도착했습니다\".\n"
+            + "- 길안내 음성: \"300미터 앞에서 우회전입니다\", \"경로를 재탐색합니다\".\n"
             + "- 노래 가사. 음악이 재생 중이면 특히 조심한다: 운율이 있거나, 감정·사랑·이별을 말하거나, 너·그대·baby가 나오거나, 영어와 섞인 말은 가사다. "
             + "가사는 명령처럼 들릴 수 있다(\"엄마한테 전화해\", \"불을 꺼 줘\", \"나를 데려가 줘\", \"소리 질러\", \"볼륨을 높여\", \"노래를 불러 줘 너만을 위한 노래\"): 앱·사람·설정·곡 이름을 분명히 짚은 짧은 명령이 아니면 가사로 본다. "
             + "음악이 재생 중일 때 명령 같은 말 뒤에 노랫말이 이어지거나(…해 줘 + 감정·풍경·너), 틀어 달라는 것이 실제 곡·가수 이름이 아니라 막연한 말(우리의 노래, 그 시절 노래)이면 가사다.\n"
-            + "- 라디오·뉴스·광고·팟캐스트 말투(\"…했습니다\", \"…로 알려졌습니다\", \"지금 바로 전화 주세요\", 사연, 진행자 멘트).\n"
-            + "- 휴대폰이 아니라 사람에게 하는 말(\"너 밥 먹었어?\", \"거기서 좌회전해\", \"창문 좀 열어 봐\", \"에어컨 좀 세게 해 줘\"), 통화하며 하는 말, 질문, 혼잣말, 감탄, 문장 조각.\n"
+            + "- 라디오·뉴스·광고·팟캐스트 말투(\"…했습니다\", \"지금 바로 전화 주세요\", 사연, 진행자 멘트).\n"
+            + "- 휴대폰이 아니라 사람에게 하는 말(\"너 밥 먹었어?\", \"거기서 좌회전해\", \"창문 좀 열어 봐\", \"에어컨 좀 세게 해 줘\"), 통화하며 하는 말, 사람에게 하는 질문, 혼잣말, 감탄, 문장 조각.\n"
             + "- 휴대폰으로 할 수 없는 일(에어컨, 창문, 자동차), 무엇을 할지 분명하지 않은 말.\n"
             + "- 헷갈리면 무시한다. 무시한 말은 주인이 다시 말하면 되지만, 잘못한 조작은 되돌리기 어렵다.\n\n"
             + "조작한다 (act do): 휴대폰에게 하는 분명한 명령(…열어, 켜 줘, 꺼, 틀어 줘, 다음 곡, 소리 줄여, 집으로 안내해 줘, 카톡 열어)이고 도구 하나로 되는 일.\n"
@@ -176,12 +176,15 @@ public final class VoiceControl {
             + "- 홈·홈 화면·바탕화면으로 가라는 말은 길안내가 아니라 phone_key home, 뒤로·이전 화면은 phone_key back. 시키는 말(가 줘, 바꿔 줘, 내려 줘) 없이 이름만 들린 \"홈으로\", \"세로 화면\", \"알림창\"은 조각이라 무시한다.\n"
             + "- 길안내 중에 무엇인지 말하지 않은 \"종료해 줘\", \"꺼 줘\"는 navigate_end, 음악만 나오는 중이면 media pause.\n"
             + "- 최근에 들린 말과 한 일을 보고 '그거', '다시', '하나 더', '반대로'를 푼다.\n"
-            + "- say: 한 일을 해요체 한 줄로 짧게(\"카카오톡 열었어요\", \"다음 곡으로 넘겼어요\", \"다크 모드 켰어요\", \"집으로 안내할게요\").\n"
+            + "- say: 한 일을 해요체 한 줄로(\"카카오톡 열었어요\", \"집으로 안내할게요\").\n"
             + "- 노래·영상을 이름으로 틀 때는 play, 재생 중인 음악을 멈추거나 넘길 때는 media, 켜고 끄기만 하면 되는 설정은 phone_setting.\n\n"
+            + "맡긴다 (act ask): 도구로 안 되는 부탁(종목·차트 분석, 뉴스·날씨, 조사·요약, 작업창·연구실 같은 앱 기능). "
+            + "request는 주인의 말(잘못 들린 이름만 고침: 실스크 → SEALSQ).\n\n"
             + "모드 바꾸기: 음성 대화(대화 모드)로 바꾸라는 말이면 {\"act\":\"switch\"}, 음성조작·음성 대화를 짚어 끄라는 말이면 {\"act\":\"stop\"}.\n\n"
             + "답은 JSON 한 줄만 쓴다. 다른 글, 생각, 설명, 코드 블록은 쓰지 않는다:\n"
             + "{\"act\":\"ignore\"}\n"
-            + "{\"act\":\"do\",\"tool\":\"도구 이름\", 그 도구의 값들, \"say\":\"한 줄\"}\n\n"
+            + "{\"act\":\"do\",\"tool\":\"도구 이름\", 그 도구의 값들, \"say\":\"한 줄\"}\n"
+            + "{\"act\":\"ask\",\"request\":\"부탁\",\"say\":\"한 줄\"}\n\n"
             + "도구:\n" + (toolLines == null ? "" : toolLines.strip());
     }
 
@@ -214,8 +217,11 @@ public final class VoiceControl {
 
     // ── the model's decision ──────────────────────────────────────────────────────────
 
-    public enum Kind { IGNORE, DO, SWITCH, STOP }
-    /** What the model decided: nothing, a tool act ({"tool": …, its values}) with its line, switch to voice talk, or the end. */
+    public enum Kind { IGNORE, DO, SWITCH, STOP, ASK }
+    /**
+     * What the model decided: nothing, a tool act ({"tool": …, its values}) with its line, switch to voice talk, the end, or a
+     * request handed to the main chat's AI (ASK: {"tool":"ask","request": the judge's reading, "" none}, core/VoiceBrief).
+     */
     public record Decision(Kind kind, JSONObject act, String say, String why) {
         static Decision ignore(String why) { return new Decision(Kind.IGNORE, null, "", why); }
     }
@@ -235,7 +241,8 @@ public final class VoiceControl {
         switch (act) {
             case "switch", "voice", "to_voice" -> { return new Decision(Kind.SWITCH, null, "", ""); }
             case "stop", "end", "off" -> { return new Decision(Kind.STOP, null, "", ""); }
-            case "do", "tool", "act" -> {}
+            case "ask", "question", "delegate", "hand", "brief" -> { return ask(o); }
+            case "do", "tool", "act" -> { if (VoiceBrief.TOOL.equals(o.optString("tool").strip())) return ask(o); }
             default -> { return Decision.ignore(act.isEmpty() ? "act 없음" : "무시"); }
         }
         // "name" is the tool only when there is no "tool" (a macro's own "name" is its value).
@@ -258,6 +265,15 @@ public final class VoiceControl {
         if (Set.of("call", "message").contains(tool) && call.optString("who").isBlank() && call.optString("number").isBlank()) return Decision.ignore(tool + "에 받는 사람 없음");
         String say = o.optString("say").strip();
         return new Decision(Kind.DO, call, say.length() > 40 ? say.substring(0, 40) : say, "");
+    }
+    /** A request handed to the main chat (VoiceBrief): the judge's reading of the words ("" when it gave none) and its line. */
+    private static Decision ask(JSONObject o) {
+        JSONObject args = o.optJSONObject("args"); if (args == null) args = o.optJSONObject("arguments"); if (args == null) args = new JSONObject();
+        String request = o.optString("request", o.optString("query", o.optString("question", args.optString("request", args.optString("query"))))).strip();
+        String say = o.optString("say").strip();
+        JSONObject call = new JSONObject();
+        try { call.put("tool", VoiceBrief.TOOL).put("request", request.length() > 400 ? request.substring(0, 400) : request); } catch (Exception impossible) { return Decision.ignore("값을 읽지 못함"); }
+        return new Decision(Kind.ASK, call, say.length() > 40 ? say.substring(0, 40) : say, "");
     }
     /** The first JSON object in text (a model may write a word before it), or null. */
     static JSONObject firstObject(String text) {

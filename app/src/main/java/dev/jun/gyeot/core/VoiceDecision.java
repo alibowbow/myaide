@@ -88,7 +88,7 @@ public final class VoiceDecision {
     /** navigating: road guidance runs now, so ending it is a choice too. */
     public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings, boolean navigating) {
         Map<String, String> c = new LinkedHashMap<>(); Map<String, JSONObject> acts = new LinkedHashMap<>();
-        put(c, acts, "ignore", "Nothing to do: the words are not a command to the phone (a navigation prompt, song lyrics, radio or TV, talk to someone in the car, a question, a fragment, or unclear)", obj("act", "ignore"));
+        put(c, acts, "ignore", "Nothing to do: the words are not said to the phone (a navigation prompt, song lyrics, radio or TV, talk or a question to someone in the car, a fragment, or unclear)", obj("act", "ignore"));
         put(c, acts, "stop_mode", "The owner asks to turn this voice control off", obj("act", "stop"));
         put(c, acts, "media_next", "Skip to the next song", act("media", "command", "next"));
         put(c, acts, "media_previous", "Go back to the previous song", act("media", "command", "previous"));
@@ -137,6 +137,10 @@ public final class VoiceDecision {
         if (p.seconds() > 0) put(c, acts, "timer", "Start a timer of " + p.seconds() + " seconds", obj("act", "do", "tool", "timer", "seconds", p.seconds()));
         String said = words == null ? "" : words.strip();
         if (!said.isEmpty()) put(c, acts, "phone_job", "Do a task in an app that takes several steps on the phone (more than opening an app or one of the options above), as the words say", obj("act", "do", "tool", "phone_job", "request", said));
+        // 준's drive of 2026-12-04: "트레이딩뷰의 실스크 차트 분석해 줘" had no option (ignore 32%, then 19.8 s of Nemotron Ultra and
+        // nothing): a request for the app's AI is handed to the main chat and its answer said (core/VoiceBrief).
+        if (!said.isEmpty()) put(c, acts, "ask_ai", "Hand the owner's request to the app's AI, which answers aloud: a question, an analysis (a stock or chart, TradingView), news, weather, prices, something to look up, sum up or brief, or work for the app (작업창, 연구실, the AI browser) that no option above does",
+            obj("act", "ask", "request", said));
         int n = 0;
         for (App app : apps == null ? List.<App>of() : apps) {
             if (n >= APPS || app == null || app.label() == null || app.label().isBlank()) continue;
@@ -169,7 +173,8 @@ public final class VoiceDecision {
             + "navigation prompts, song lyrics, radio, people talking, the owner's own talk. Choose an act only when the words just heard are the owner "
             + "plainly telling the phone to do that one thing; otherwise choose ignore. Lyrics while music plays often sound like commands (call mom, turn it up): "
             + "ignore them unless the words are a short, plain command naming an app, a person, a setting or a song. "
-            + "Choose ignore for noise; a short plain command to the phone (go to the home screen, go back, landscape, open an app, end the guidance) has its own option: choose that one.";
+            + "Choose ignore for noise; a short plain command to the phone (go to the home screen, go back, landscape, open an app, end the guidance) has its own option: choose that one. "
+            + "The owner asking the phone's AI something (analyze a chart, what's the news, look this up, brief me) is ask_ai, not ignore; a question in a song or on the radio is ignore.";
         return obj("model", DecisionPhone.MODEL, "input", arr(obj("type", "text", "text", input == null ? "" : clip(input, 8000))),
             "questions", obj("next", obj("type", "choice", "instructions", instructions, "criteria", new JSONObject(options.criteria()))));
     }

@@ -55,6 +55,11 @@ final class MainChatEngine implements AutoCloseable {
         default WorkTools quick(boolean wanted){return null;}
         /** 들퍼레 하이파이 (hifi: YouTube Music driven and checked) when the words are about it; null for a provider that takes only text. */
         default WorkTools hifi(boolean wanted){return null;}
+        /**
+         * The app's jobs (work_job, research_job, schedule_job, when_event) for a spoken hand-over (음성조작, core/VoiceBrief): heard
+         * is the owner's words as heard, the only ones the jobs are started with. Null for a provider that takes only text.
+         */
+        default WorkTools jobs(String heard){return null;}
         /** python_run when wanted and Python is ready on this phone; null for a provider that takes only text. */
         default WorkTools python(JSONObject selection,boolean wanted,java.util.function.BooleanSupplier stopped){return null;}
         /** The reply with those tools; a provider without tools answers as reply() does. */
@@ -99,6 +104,11 @@ final class MainChatEngine implements AutoCloseable {
     static final java.util.Map<Long,String> DOING=new ConcurrentHashMap<>();
     /** A reply going on after an update: its text so far and the tool it was cut in (InFlight.answerNote), until it starts. */
     private final ConcurrentHashMap<Long,String[]> carried=new ConcurrentHashMap<>();
+    /**
+     * A spoken hand-over's note (음성조작, core/VoiceBrief) by reply: it goes to the model with the instructions only, so the
+     * question stays the owner's words as heard (every check reads those), and the reply is offered the browser and the app's jobs.
+     */
+    private final ConcurrentHashMap<Long,String> spoken=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long,AtomicReference<Runnable>> cancellations=new ConcurrentHashMap<>();private final ConcurrentHashMap<Long,Deltas> streams=new ConcurrentHashMap<>();
     /** Drawings by their card's token. */
     private final ConcurrentHashMap<String,Drawing> drawings=new ConcurrentHashMap<>();
@@ -160,6 +170,7 @@ final class MainChatEngine implements AutoCloseable {
         @Override public WorkTools school(JSONObject selection,boolean wanted){return wanted?new SchoolWorkTools(context):null;}
         @Override public WorkTools quick(boolean wanted){return wanted?new QuickWorkTools(context):null;}
         @Override public WorkTools hifi(boolean wanted){return wanted?new HiFiWorkTools(context):null;}
+        @Override public WorkTools jobs(String heard){return new VoiceJobWorkTools(context,heard);}
         @Override public WorkTools python(JSONObject selection,boolean wanted,java.util.function.BooleanSupplier stopped){return wanted?PythonWorkTools.offered(context,"main",stopped):null;}
         @Override public MainAdapters.Reply reply(JSONObject selection,MainRequest request,WorkTools tools,Runnable guard,AtomicReference<Runnable> cancel)throws Exception{return MainAdapters.send(app,selection,request,tools,guard,cancel);}
         @Override public Set<MainRequest.Option> carries(String engine){return MainRequest.supported(engine);}
@@ -295,7 +306,9 @@ final class MainChatEngine implements AutoCloseable {
     /** A typed message with the files attached to it (MainAttachments' records, their bytes in AppStore.mainAttachmentFile). */
     long enqueue(String text,JSONArray files){return enqueue(text,files,UsageLedger.MAIN,null);}
     /** As above; files the selected engine cannot take (a PDF on NIM) are refused before the message is kept. */
-    long enqueue(String text,JSONArray files,String surface,Listener listener){settingsAndReconcile();if(closed)throw new IllegalStateException("대화가 닫혔어요.");ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))throw new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())throw new IllegalStateException("AI 연결을 확인해 주세요.");String refused=MainAttachments.refusedBy(engine,files);if(!refused.isEmpty())throw new IllegalArgumentException(refused);MainChatStore.Turn turn=history.enqueue(text,files,selection,fingerprint);AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(turn.reply(),abort);ANSWERING.add(turn.reply());Deltas deltas=new Deltas(turn.reply(),listener);streams.put(turn.reply(),deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,surface));}catch(RejectedExecutionException e){history.cancel(turn.reply());cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();throw e;}return turn.reply();}
+    long enqueue(String text,JSONArray files,String surface,Listener listener){return enqueue(text,files,surface,listener,"");}
+    /** As above; note (a spoken hand-over's, VoiceBrief.note) goes to the model with the instructions only, never into the question. */
+    long enqueue(String text,JSONArray files,String surface,Listener listener,String note){settingsAndReconcile();if(closed)throw new IllegalStateException("대화가 닫혔어요.");ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))throw new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())throw new IllegalStateException("AI 연결을 확인해 주세요.");String refused=MainAttachments.refusedBy(engine,files);if(!refused.isEmpty())throw new IllegalArgumentException(refused);MainChatStore.Turn turn=history.enqueue(text,files,selection,fingerprint);if(note!=null&&!note.isBlank())spoken.put(turn.reply(),note);AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(turn.reply(),abort);ANSWERING.add(turn.reply());Deltas deltas=new Deltas(turn.reply(),listener);streams.put(turn.reply(),deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,surface));}catch(RejectedExecutionException e){history.cancel(turn.reply());spoken.remove(turn.reply());cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();throw e;}return turn.reply();}
     /**
      * A reply an app update cut goes on by itself in the same message (준: "업데이트하면서도 작업은 돌아가게해줘"; RunningWork,
      * once): the same question with what had come so far (kept first, the rest written after it) and the tool it was cut in
@@ -339,6 +352,8 @@ final class MainChatEngine implements AutoCloseable {
             // The note goes to the model with the instructions only: the question stays the user's own words, the only ones every
             // check reads (a send, a connector's write, the browser's words): the cut answer's own text is never taken for them.
             String carry=going==null?"":dev.jun.gyeot.core.InFlight.answerNote(before,going[1]);if(going!=null)local=false;
+            // A spoken hand-over (음성조작): how to answer for the ear, with the instructions only.
+            String heardNote=spoken.get(turn.reply());if(heardNote!=null)carry=(carry==null?"":carry)+heardNote;
             if(!history.start(turn))return;
             // The memory switch as it was when this reply started: turning it over later applies to the next message.
             app.changed();boolean memoryAtStart=memory();
@@ -362,7 +377,7 @@ final class MainChatEngine implements AutoCloseable {
             String why=deltas.reason()!=null?deltas.reason():e instanceof CancellationException&&e.getMessage()!=null&&!e.getMessage().isBlank()?e.getMessage():null;
             history.fail(turn,why!=null?why+" ‘다시 보내기’로 다시 물을 수 있어요.":e instanceof CancellationException?"대화가 고쳐지거나 지워져 답변을 멈췄어요. ‘다시 보내기’로 다시 물을 수 있어요.":"답변을 받지 못했어요. "+MainChatContext.clip(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage(),700));
         } finally {
-            deltas.close();cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());DOING.remove(turn.reply());carried.remove(turn.reply());streams.remove(turn.reply());app.changed();
+            deltas.close();cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());DOING.remove(turn.reply());carried.remove(turn.reply());spoken.remove(turn.reply());streams.remove(turn.reply());app.changed();
             if(deltas.listener!=null)try{deltas.listener.ended();}catch(RuntimeException ignored){}
             // A local status lookup must not trigger a model summary as a side effect.
             if(!local&&answered){paint(turn.reply(),turn.run(),turn.generation(),query,shown);away(shown);maintain();}
@@ -466,6 +481,8 @@ final class MainChatEngine implements AutoCloseable {
         dev.jun.gyeot.core.LeakGuard.Ledger read=new dev.jun.gyeot.core.LeakGuard.Ledger();
         java.util.function.BooleanSupplier halted=()->{try{guard.run();return false;}catch(RuntimeException stopped){return true;}};
         MainSearch.Mode mode=MainSearch.Mode.of(app.settings.getString(MainSearch.SETTING,""));
+        // A spoken hand-over (음성조작, core/VoiceBrief): the owner drives and cannot turn 검색 on, so it is never off for it.
+        boolean heard=spoken.containsKey(turn.reply());if(heard&&mode==MainSearch.Mode.OFF)mode=MainSearch.Mode.AUTO;
         MainSearch.Tools web=MainSearch.tools(mode,engine,provider.carries(engine),query);
         // The connected services, once for the reply; a stopped reply ends a running one.
         WorkTools connected=provider.tools(selection,abort,()->{try{guard.run();return false;}catch(RuntimeException stopped){return true;}});
@@ -505,15 +522,18 @@ final class MainChatEngine implements AutoCloseable {
         // Also when the conversation is in the middle of browser work ("업데이트했어, 다시 해 봐" after an upload): the user's last eight
         // messages, or 퍼레's own last two answers, speak of it. Whose words the browser works under stays the user's own.
         String userRecent=userWords(turn,question,8);
-        boolean browserWork=MainBrowser.wanted(question)||MainBrowser.wanted(userRecent)||MainBrowser.wanted(answerWords(turn,2));
+        // A spoken hand-over (음성조작, 준: "Ai브라우저로 트뷰를 열어서 분석하던지"): the browser too, for a site no connector reads.
+        boolean browserWork=heard||MainBrowser.wanted(question)||MainBrowser.wanted(userRecent)||MainBrowser.wanted(answerWords(turn,2));
         // What the browser may do is read from the user's own recent words together, not from this message alone: a question
         // now ("계정 전환으로 바꿀 수 없나?") does not turn the upload asked for a few messages ago into a read-only task.
         String browsingWords=userWords(turn,question,12);
         MainBrowsing browsing=browserWork?new MainBrowsing(context,app,turn.run(),browsingWords,browsingWords,halted,deltas::status,read):null;
         // Every function result goes into read; a connector's write is asked about once per conversation and target (MainTools.watched).
-        WorkTools tools=counted(MainTools.watched(context,app,WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),school),quick),hifi),python),browsing==null?null:browsing.tools()),
+        // The app's own jobs (작업창, 연구실, 예약, 조건 알림) for a spoken hand-over: the owner cannot tap '작업으로 맡기기' while driving.
+        WorkTools jobs=heard?provider.jobs(question):null;
+        WorkTools tools=counted(MainTools.watched(context,app,WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(connected,pages),projects),school),quick),hifi),python),browsing==null?null:browsing.tools()),jobs),
             read,"main:"+turn.generation(),()->userWords(turn,question,4),halted),ran,toolsUsed);
-        String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"")+(school!=null?SCHOOL_TOOLS:"")+(quick!=null?QuickWorkTools.INSTRUCTIONS:"")+(hifi!=null?dev.jun.gyeot.core.HiFi.INSTRUCTIONS:"")+(carry==null?"":carry);
+        String instructions=instructions(memory)+(web.any()?WEB:"")+(connected!=null?TOOLS:pages!=null?PAGE_TOOLS:projects!=null?PROJECT_TOOLS:python!=null?PYTHON_TOOLS:"")+(subject!=null&&pages!=null?aboutPage(subject):"")+(browsing!=null?MainBrowser.INSTRUCTIONS:"")+(school!=null?SCHOOL_TOOLS:"")+(quick!=null?QuickWorkTools.INSTRUCTIONS:"")+(hifi!=null?dev.jun.gyeot.core.HiFi.INSTRUCTIONS:"")+(jobs!=null?jobs.instructions():"")+(carry==null?"":carry);
         boolean summary=memory&&app.settings.getBoolean("mainSummaryOn",true);int budget=budget(app,selection,instructions);
         // The notes related to this question first, within 2% of the window; the chosen ones are marked used.
         String longTerm=memory?app.recallMemory(query,Memory.budget(budget)):"";

@@ -517,6 +517,100 @@ public class VoiceControlTests {
         }
     }
 
+    /**
+     * 맡기기 (준's drive, 2026-12-04 22:12: "트레이딩뷰의 실스크 차트 분석해 줘." was ignored twice and nothing was said; 준: "트레이딩뷰
+     * mcp로 laes 데이터 받아서 분석하던지 Ai브라우저로 트뷰를 열어서 분석하던지 한 뒤 요약해서 브리핑 해줘야하는데"). 디시전's ask_ai
+     * hands the words to the main chat (a fake one here) with the note for the ear; it is said at once that it was taken, the
+     * answer is read aloud as a briefing with no Markdown, a bare "그만" stops it, a failure is said aloud, and a lyric's
+     * question on music is not handed over. A fake Decisions client, a fake main chat, Robolectric's voice engine.
+     */
+    @Test public void aRequestNoToolDoesIsHandedOverAndBriefedAloud() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays; boolean[] music = {false};
+        VoiceControlService.Briefs realBriefs = VoiceControlService.briefs;
+        GroqWork.Net realNet = GroqWork.net; List<String> llm = new ArrayList<>();
+        List<String[]> handed = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<MainChatEngine.Listener> listeners = java.util.Collections.synchronizedList(new ArrayList<>());
+        org.json.JSONObject[] reply = {null}; RuntimeException[] refuse = {null};
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = k -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", "ask_ai").put("confidence", 0.88)));
+            VoiceControlService.plays = context -> music[0];
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            VoiceControlService.briefs = new VoiceControlService.Briefs() {
+                @Override public long ask(AppStore s, String words, String note, MainChatEngine.Listener listener) {
+                    if (refuse[0] != null) throw refuse[0];
+                    handed.add(new String[]{words, note}); listeners.add(listener); return 41 + handed.size();
+                }
+                @Override public org.json.JSONObject reply(AppStore s, long id) { return reply[0]; }
+            };
+            hear(service, "트레이딩뷰의 실스크 차트 분석해 줘.");
+            assertEquals("handed over once · " + store.phoneLogText(), 1, handed.size());
+            assertEquals("the question is the words as heard", "트레이딩뷰의 실스크 차트 분석해 줘.", handed.get(0)[0]);
+            assertTrue("the note for the ear: " + handed.get(0)[1], handed.get(0)[1].contains("SEALSQ") && handed.get(0)[1].contains("read aloud") && handed.get(0)[1].contains("TradingView"));
+            assertTrue("no LLM was asked", llm.isEmpty());
+            assertTrue("said at once that it was taken: " + store.status, store.status.endsWith(dev.jun.gyeot.core.VoiceBrief.LATER));
+            android.speech.tts.TextToSpeech voice = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertNotNull("said aloud", voice);
+            shadowOf(voice).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); idle();
+            assertEquals("the taking said as a sentence", "알아볼게요. 끝나면 말씀드릴게요", shadowOf(voice).getLastSpokenText());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5)); idle();
+            // The answer comes (on the main chat's own thread): read aloud as a briefing, the whole stays in 메인 대화.
+            reply[0] = new org.json.JSONObject().put("state", "done").put("text", "## 결론\n**SEALSQ(LAES)**는 20일선 위에서 **12%** 올랐어요. [TradingView](https://www.tradingview.com/symbols/NASDAQ-LAES/)\n\n- 거래량은 평소의 3배예요.\n- 저항은 5.2달러예요.");
+            Thread ender = new Thread(() -> listeners.get(0).ended()); ender.start(); ender.join();
+            settle();
+            String briefing = shadowOf(voice).getLastSpokenText();
+            assertTrue("the briefing read aloud: " + briefing, briefing.contains("12%") && briefing.contains("5.2달러") && briefing.contains("SEALSQ"));
+            assertFalse("no Markdown or link read: " + briefing, briefing.contains("#") || briefing.contains("**") || briefing.contains("http"));
+            assertTrue("its start in the bubble: " + store.status, store.status.startsWith("결론") || store.status.contains("SEALSQ"));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("브리핑을 소리로"));
+            // While it is read, a bare 그만 stops it at once; the briefing's own words heard back do not.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1)); idle();
+            shadowOf(voice).getUtteranceProgressListener().onStart("voice-control-brief-99"); idle();
+            say(service, "거래량은 평소의 3배예요");
+            assertTrue("its own voice: hushed", ReflectionHelpers.<Boolean>getField(service, "briefing"));
+            say(service, "그만");
+            assertFalse("그만 stops it", ReflectionHelpers.<Boolean>getField(service, "briefing"));
+            assertTrue(store.status, store.status.startsWith("멈췄어요"));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("브리핑 멈춤"));
+            // The main chat cannot take it: why, aloud.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2)); idle();
+            refuse[0] = new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");
+            hear(service, "나스닥 뉴스 브리핑해 줘");
+            settle();
+            assertEquals("알아보지 못했어요 · 메인 대화에서 사용할 AI를 먼저 연결해 주세요.", store.status);
+            assertEquals("said aloud too", "알아보지 못했어요. 메인 대화에서 사용할 AI를 먼저 연결해 주세요.", shadowOf(voice).getLastSpokenText());
+            // A reply that failed: why, aloud.
+            refuse[0] = null; org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(8)); idle();
+            hear(service, "엔비디아 주가 알아봐 줘");
+            assertEquals(2, handed.size());
+            reply[0] = new org.json.JSONObject().put("state", "failed").put("text", "Groq 한도에 걸렸어요");
+            Thread second = new Thread(() -> listeners.get(1).ended()); second.start(); second.join();
+            settle();
+            assertEquals("알아보지 못했어요 · Groq 한도에 걸렸어요", store.status);
+            // On music, a lyric's question is not handed over (Decision may pick ask_ai for it): nothing is said.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(8)); idle();
+            music[0] = true; String before = shadowOf(voice).getLastSpokenText();
+            say(service, "말해 줘 너의 마음을");
+            settle();
+            assertEquals("a lyric on music is not handed over", 2, handed.size());
+            assertEquals("and nothing is said", before, shadowOf(voice).getLastSpokenText());
+            // Work named on music goes.
+            hear(service, "비트코인 시세 알려 줘");
+            assertEquals("work named goes on music", 3, handed.size());
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays;
+            VoiceControlService.briefs = realBriefs; GroqWork.net = realNet; service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
+
     /** Gemini 디시전 as the judge: one Decisions request over the phone's options (a fake client here, never Gemini), no LLM. */
     @Test public void decisionJudgesWithoutAnLlm() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
