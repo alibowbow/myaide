@@ -1,6 +1,8 @@
 package dev.jun.gyeot.core;
 
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import static dev.jun.gyeot.core.Jsons.*;
@@ -106,7 +108,7 @@ public final class MacroPlay {
         boolean asked = false;
         while (true) {
             Found found;
-            try { found = locate(m, i, step, scroll, after, p, until, quick, goal); }
+            try { found = locate(m, i, step, scroll, after, p, h, until, quick, goal); }
             catch (Stop gone) {
                 // A voice route hands the step to its task's own agent instead of asking another AI to mend it.
                 if (!gone.missing || quick) throw gone;
@@ -140,12 +142,16 @@ public final class MacroPlay {
      * is not there and the screen is still: a scroll recorded before it scrolls that way until it shows or the list ends;
      * after typing, Enter is pressed once (a search the keyboard's key ran); right after an app opened, the app is opened once
      * more from its first screen (it came up where it was left; on its first screen already, nothing is lost). Otherwise the
-     * run stops, saying what was not found and what shows. quick (a voice route): never that fresh start (it would end the
-     * navigation the map shows), and once the step's app holds still with nothing left to try, it stops there at once.
+     * run stops, saying what was not found and what shows. Before any of that, an app's notice over the screen (a new version,
+     * today's event) is closed with the button that only closes it (ScreenClear.closer, never the same one twice on the same
+     * screen); and last, the list is looked through for a row below the fold: down to its end, then up to its top
+     * (ScreenClear.list). quick (a voice route): never that fresh start (it would end the navigation the map shows), and once
+     * the step's app holds still with nothing left to try, it stops there at once.
      */
-    private static Found locate(Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, Phone p, long until, boolean quick, String goal) throws Exception {
+    private static Found locate(Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, Phone p, Hooks h, long until, boolean quick, String goal) throws Exception {
         int[] held = null; String still = ""; boolean scrollEnd = scroll == null, entered = !Macros.TYPE.equals(after), restarted = quick || !Macros.OPEN.equals(after);
-        long since = p.now(); String other = "", error = ""; int calmFor = 0;
+        long since = p.now(); String other = "", error = ""; int calmFor = 0, hunt = 1;
+        Set<String> closed = new HashSet<>();
         while (p.now() < until) {
             p.check();
             JSONObject screen = p.read();
@@ -169,6 +175,14 @@ public final class MacroPlay {
             String sign = signature(screen); boolean calm = sign.equals(still); still = sign;
             calmFor = calm ? calmFor + 1 : 0;
             if (calm) {
+                // An app's notice over the screen: closed with its closing button, once per screen and button.
+                String closer = ScreenClear.closer(screen);
+                if (closer != null && closed.add(sign + "#" + closer)) {
+                    String what = ScreenClear.label(screen, closer);
+                    JSONObject value = p.act(obj("action", "tap", "element", closer, "snapshot_id", screen.optString("snapshot_id")), goal);
+                    if (value.optBoolean("ok")) h.log("  · 앱의 알림 창을 ‘" + what + "’으로 닫음");
+                    still = ""; calmFor = 0; continue;
+                }
                 if (!scrollEnd) {
                     Macros.Match list = scroll.target() == null ? null : Macros.find(scroll.target(), screen.optJSONArray("elements"), Macros.size(screen));
                     JSONObject args = Macros.action(scroll);
@@ -186,6 +200,15 @@ public final class MacroPlay {
                     JSONObject fresh = Macros.action(Macros.Step.open(step.app(), "", 0)); put(fresh, "fresh", true);
                     p.act(fresh, goal); still = ""; continue;
                 }
+                // The row may sit below the fold (a list that grew): looked for down to the list's end, then up to its top.
+                String list = hunt == 0 || !restarted ? null : ScreenClear.list(screen);
+                if (list != null) {
+                    JSONObject value = p.act(obj("action", hunt > 0 ? "scroll_down" : "scroll_up", "element", list, "snapshot_id", screen.optString("snapshot_id")), goal);
+                    JSONObject next = p.read();
+                    if (!value.optBoolean("ok") || !next.optBoolean("ok") || signature(next).equals(sign)) hunt = hunt > 0 ? -1 : 0;
+                    still = ""; calmFor = 0; continue;
+                }
+                if (restarted) hunt = 0;
                 // Held still twice over with nothing left to try: the task's agent takes it from this screen.
                 if (quick && calmFor >= 2) throw new Stop(false, Macros.line(m, i, Macros.missing(step) + " · 화면이 달라요"), true);
             }

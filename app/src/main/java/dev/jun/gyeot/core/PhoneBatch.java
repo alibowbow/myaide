@@ -1,6 +1,7 @@
 package dev.jun.gyeot.core;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -14,7 +15,9 @@ import static dev.jun.gyeot.core.Jsons.*;
  * rebinding, the repeat guard, the observation after it), and the batch stops at the first step that did not run or failed.
  *
  * A step names its control by element id (on the screen the model saw) or by its visible label (target), which may be on a
- * screen the model has not seen yet: the step waits up to TARGET_WAIT_MS for exactly one element with that label. Coordinates
+ * screen the model has not seen yet: the step waits up to TARGET_WAIT_MS for exactly one element with that label; still not
+ * there, an app's notice over the screen is closed with its closing button and a list is looked through (ScreenClear), each
+ * move reported under the step's "cleared". Coordinates
  * belong to the seen screen, so only the first step may use them. Every step after the first, and a first step whose label
  * only showed on a newer screen, is marked unseen: the executor runs it only when the local gate finds it routine (moving
  * around, scrolling, typing into a field, a search) or, as the batch's last step, a switch. Anything else consequential (a
@@ -24,6 +27,8 @@ public final class PhoneBatch {
     private PhoneBatch() {}
     public static final String NAME = "phone_batch";
     public static final long TARGET_WAIT_MS = 3000, TARGET_POLL_MS = 250;
+    /** How far down a label is looked for in a list before turning back (an endless feed has no end): a search's reach, not a cap on the run. */
+    public static final int HUNT_SCROLLS = 12;
     /** Executor flags set here, never by a model: the step's screen was not seen by the model; the step is the batch's last. */
     public static final String UNSEEN = "batch_unseen", LAST = "batch_last";
     /** The executor's refusal of a consequential step on a screen the model has not seen: not run, not an error. */
@@ -38,7 +43,8 @@ public final class PhoneBatch {
     public static final String DESCRIPTION = "Run several phone_action steps in order in one call, through screens you have not seen yet; every step "
         + "passes the same local checks as phone_action. Use it for a known path (open an app, then tap a menu, then a tab, then type into a "
         + "search box). Name a control by element (an id from snapshot_id's screen) or by target, its exact visible text or description "
-        + "(e.g. 디스플레이): a step waits up to 3 seconds for exactly one element with that label to appear. Only the first step may use x/y "
+        + "(e.g. 디스플레이): a step waits up to 3 seconds for exactly one element with that label to appear, then closes an app's update or event notice over "
+        + "it and scrolls the list to find it (listed under the step's cleared). Only the first step may use x/y "
         + "coordinates or swipe. Steps after the first may move around, scroll, type and search; sending, posting, calling, confirming or "
         + "pressing other buttons there stops the batch without running, except a switch as the last step: look at the returned screen and "
         + "do it with phone_action. The batch stops at the first step that did not run or failed. The result lists each step and has "
@@ -175,8 +181,40 @@ public final class PhoneBatch {
                 // A label: look on the newest screen, then on fresh readings while a new screen is still coming.
                 JSONObject screen = current;
                 Match match = valid(screen) ? find(target, screen) : Match.NONE;
-                long waited = 0;
-                while (match.id() == null && !match.ambiguous() && waited < TARGET_WAIT_MS) {
+                long waited = 0; int hunt = 1, scrolls = 0;
+                Set<String> closed = new HashSet<>(); JSONArray cleared = arr();
+                while (match.id() == null && !match.ambiguous()) {
+                    if (waited >= TARGET_WAIT_MS) {
+                        // Not there after the wait: an app's notice over it is closed (ScreenClear.closer, once per screen and
+                        // button), else the list is looked through, down to its end and then up to its top (ScreenClear.list).
+                        // These are the app's own moves on a screen it read, not the model's steps: judged by the gate as seen.
+                        if (!valid(screen)) break;
+                        String sign = MacroPlay.signature(screen), closer = ScreenClear.closer(screen), list = null;
+                        JSONObject move = null;
+                        if (closer != null && closed.add(sign + "#" + closer)) {
+                            move = obj("action", "tap", "element", closer, "snapshot_id", screen.optString("snapshot_id"));
+                            cleared.put("closed ‘" + ScreenClear.label(screen, closer) + "’");
+                        } else if (hunt != 0 && scrolls < HUNT_SCROLLS * 2 && (list = ScreenClear.list(screen)) != null) {
+                            move = obj("action", hunt > 0 ? "scroll_down" : "scroll_up", "element", list, "snapshot_id", screen.optString("snapshot_id"));
+                        }
+                        if (move == null) break;
+                        JSONObject moved = tools.run("phone_action", move); guard.run();
+                        JSONObject read = moved == null ? null : moved.optJSONObject("screen_after");
+                        if (!valid(read)) { read = tools.run("phone_screen", obj("text_only", true)); guard.run(); }
+                        if (!valid(read)) { failed = read; current = null; break; }
+                        if (list != null) {
+                            boolean down = hunt > 0, still = moved == null || !moved.optBoolean("ok") || MacroPlay.signature(read).equals(sign);
+                            scrolls++;
+                            if (!still) cleared.put(down ? "scrolled down" : "scrolled up");
+                            // The list's end; an endless feed has none, so past HUNT_SCROLLS down the search turns back up.
+                            if (still || down && scrolls >= HUNT_SCROLLS) hunt = down ? -1 : 0;
+                        }
+                        unseen = true; screen = read; current = read;
+                        match = find(target, screen);
+                        // A closed notice may still be leaving: a short look again before the next move.
+                        waited = TARGET_WAIT_MS - (list == null ? 1000 : 0);
+                        continue;
+                    }
                     sleeper.sleep(TARGET_POLL_MS); waited += TARGET_POLL_MS; guard.run();
                     JSONObject read = tools.run("phone_screen", obj("text_only", true)); guard.run();
                     // The screen is unknown now: no older reading is passed off as the current one.
@@ -185,6 +223,7 @@ public final class PhoneBatch {
                     screen = read; current = read;
                     match = find(target, screen);
                 }
+                if (cleared.length() > 0) put(entry, "cleared", cleared);
                 if (match.id() == null) {
                     stoppedAt = i;
                     code = match.ambiguous() ? "batch_target_ambiguous" : "batch_target_missing";

@@ -1467,8 +1467,12 @@ public final class PhoneService extends AccessibilityService {
         try {
             gate.check(ticket); taskGuard.run(); requireUnlocked();
             long wait = PhoneTools.screenWait(started, lastWindowChange, SystemClock.uptimeMillis());
-            if (wait > 0) main.postDelayed(() -> observeAfterAction(ticket, taskGuard, once, started), wait);
-            else once.done(observeLocal());
+            if (wait > 0) { main.postDelayed(() -> observeAfterAction(ticket, taskGuard, once, started), wait); return; }
+            JSONObject screen = observeLocal();
+            // A screen still loading is looked at again for a little (PhoneTools.loadWait), not handed back for a model's wait turn.
+            long more = PhoneTools.loadWait(screen.optBoolean("loading"), started, SystemClock.uptimeMillis());
+            if (more > 0) main.postDelayed(() -> observeAfterAction(ticket, taskGuard, once, started), more);
+            else once.done(screen);
         } catch (Exception stopped) { once.done(error(stopped.getMessage() == null ? "동작 후 화면을 확인하지 못했어요." : stopped.getMessage())); }
     }
     /** One reading of the screen. Element ids are valid only for this reading. */
@@ -1488,6 +1492,8 @@ public final class PhoneService extends AccessibilityService {
             ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>(); queue.add(root);
             ArrayDeque<Integer> places = new ArrayDeque<>(); places.add(0);
             int visited = 0; boolean composer = false;
+            // Indeterminate spinners (a progress bar with no range), for "loading" (PhoneTools.loading).
+            java.util.List<int[]> spinners = new java.util.ArrayList<>();
             while (!queue.isEmpty() && visited++ < MAX_VISITED && elements.length() < MAX_ELEMENTS) {
                 AccessibilityNodeInfo node = queue.removeFirst(); int place = places.isEmpty() ? 0 : places.removeFirst();
                 for (int i = 0; i < node.getChildCount(); i++) { AccessibilityNodeInfo child = node.getChild(i); if (child != null) { queue.addLast(child); places.addLast(i); } }
@@ -1499,6 +1505,7 @@ public final class PhoneService extends AccessibilityService {
                         ||node.getChildCount()==0 && text(node.getText()).isBlank() && text(node.getContentDescription()).isBlank())
                         && (long)box.width()*box.height()>=(long)width*height/5 && blindRegions.length()<8)
                     blindRegions.put(arr(box.left,box.top,box.right,box.bottom));
+                if (nodeClass.endsWith("progressbar") && node.getRangeInfo() == null) spinners.add(new int[]{box.left, box.top, box.right, box.bottom});
                 boolean password = node.isPassword();
                 String label = password ? "[비밀번호]" : text(node.getText()), description = password ? "" : text(node.getContentDescription());
                 boolean useful = !label.isEmpty() || !description.isEmpty() || node.isClickable() || node.isLongClickable() || node.isEditable() || node.isScrollable() || node.isCheckable();
@@ -1553,6 +1560,9 @@ public final class PhoneService extends AccessibilityService {
             put(json,"unlabeled_regions",blindRegions);put(json,"tree_quality",dev.jun.gyeot.core.PhoneTreeQuality.assess(json));
             // A message box on this screen: a reply chip beside it sends with one tap (PhoneDecisionRisk.replyChip).
             if (composer) put(json, "composer", true);
+            // Still loading: a spinner in the middle or over a screen of few words (an action's result waits for it a little).
+            int texts = 0; for (int i = 0; i < elements.length(); i++) { JSONObject e = elements.optJSONObject(i); if (e != null && (e.has("text") || e.has("desc"))) texts++; }
+            if (!spinners.isEmpty() && dev.jun.gyeot.core.PhoneTools.loading(spinners, texts, width, height)) put(json, "loading", true);
         }
         final String screenText;
         /** The one-time codes, account and card numbers this reading shows, digits only (SecretCodes). */

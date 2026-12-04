@@ -63,6 +63,7 @@ public final class PhoneBatchRegression {
         validation();
         matching();
         runs();
+        clearing();
         agent();
         wire();
         plans();
@@ -148,6 +149,89 @@ public final class PhoneBatchRegression {
         check(PhoneBatch.toggle(toggle, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL, AutomationGate.Kind.OTHER, true, "", "")), "a switch row");
         check(!PhoneBatch.toggle(toggle, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL, AutomationGate.Kind.CONFIRM, true, "", "")), "not a confirmation");
         check(!PhoneBatch.toggle(obj("action", "tap", "target", obj("role", "button", "label", "구독")), new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL, AutomationGate.Kind.OTHER, true, "", "")), "not a plain button");
+    }
+
+    /**
+     * 폰월드 1라운드: an app's notice is closed with its closing button only, a row below the fold is looked for in the list,
+     * an action's result waits a little for a loading screen, and a search bar is navigation (ScreenClear, PhoneTools.loading,
+     * PhoneDecisionRisk). Before, the batch stopped at each of these for a model turn (PhoneWorld: 80 of 96 runs, 5.47 turns).
+     */
+    private static void clearing() throws Exception {
+        JSONObject kakaoNotice = screen("k1", "com.kakao.talk", element("e0", "text", "오늘의 이벤트", "", 140, 1000, 940, 1100),
+            element("e1", "button", "닫기", "click", 140, 1130, 940, 1230), element("e2", "button", "오늘 하루 보지 않기", "click", 140, 1260, 940, 1360));
+        check("e2".equals(ScreenClear.closer(kakaoNotice)), "the one that keeps it away comes first");
+        JSONObject update = screen("u1", "app", element("e0", "text", "새 버전을 사용할 수 있어요", "", 0, 0, 10, 10),
+            element("e1", "button", "업데이트", "click", 0, 20, 10, 30), element("e2", "button", "나중에", "click", 0, 40, 10, 50));
+        check("e2".equals(ScreenClear.closer(update)), "나중에, never 업데이트");
+        for (String[] none : new String[][]{{"업데이트", "확인"}, {"허용", "거부"}, {"취소", "아니요"}, {"계속", "동의"}}) {
+            JSONObject s2 = screen("n", "app", element("e0", "button", none[0], "click", 0, 0, 10, 10), element("e1", "button", none[1], "click", 0, 20, 10, 30));
+            check(ScreenClear.closer(s2) == null, "never pressed: " + String.join(", ", none));
+        }
+        JSONObject discard = screen("d1", "app", element("e0", "text", "작성 중인 글이 있어요. 나갈까요?", "", 0, 0, 10, 10), element("e1", "button", "닫기", "click", 0, 20, 10, 30));
+        check(ScreenClear.closer(discard) == null, "work that may be lost: nothing closed");
+        JSONObject typed = screen("t1", "app", element("e0", "input", "곧 도착", "edit", 0, 0, 10, 10), element("e1", "button", "닫기", "click", 0, 20, 10, 30));
+        check(ScreenClear.closer(typed) == null, "a field holds typed text: nothing closed");
+        JSONObject icon = element("e1", "image", "", "click", 900, 100, 1000, 200); put(icon, "desc", "닫기");
+        check("e1".equals(ScreenClear.closer(screen("i1", "app", element("e0", "text", "추천 앱", "", 0, 0, 10, 10), icon))), "an ✕ icon by its description");
+        check(ScreenClear.closer(screen("w1", "app", element("e0", "text", "닫기", "", 0, 0, 10, 10))) == null, "words that cannot be pressed are no button");
+        check("e1".equals(ScreenClear.list(SETTINGS)), "the settings list");
+        check(ScreenClear.list(screen("c1", "app", element("e0", "list", "", "scroll", 0, 300, 1080, 420))) == null, "a sideways chip row holds no row below");
+
+        // Loading: a spinner in the middle, or over a screen of few words; an action's result waits for it up to LOAD_WAIT_MS.
+        check(PhoneTools.loading(List.of(new int[]{490, 1150, 590, 1250}), 30, 1080, 2400), "a spinner in the middle");
+        check(!PhoneTools.loading(List.of(new int[]{1000, 60, 1060, 120}), 30, 1080, 2400), "a small one in the top bar of a full page is not");
+        check(PhoneTools.loading(List.of(new int[]{1000, 60, 1060, 120}), 2, 1080, 2400), "over a nearly empty page it is");
+        check(!PhoneTools.loading(List.of(new int[]{0, 1150, 1080, 1160}), 30, 1080, 2400), "a full-width bar over a page is not");
+        check(PhoneTools.loadWait(false, 0, 100) == 0 && PhoneTools.loadWait(true, 0, 100) == PhoneTools.LOAD_POLL_MS
+            && PhoneTools.loadWait(true, 0, 3900) == 100 && PhoneTools.loadWait(true, 0, 4000) == 0, "waits up to 4 s from the action");
+
+        // A search bar opens the app's search screen: routine, so a batch goes on through it; a label that deletes is not.
+        for (String[] bar : new String[][]{{"장소, 버스, 지하철, 주소 검색", "yes"}, {"Search YouTube Music", "yes"}, {"노래, 앨범, 아티스트 검색", "yes"},
+                {"검색 기록 삭제", "no"}, {"Search and delete", "no"}, {"결제 수단 검색", "no"}}) {
+            JSONObject seen = screen("b1", "com.nhn.android.nmap", element("e0", "button", bar[0], "click", 40, 110, 1040, 200));
+            JSONObject receiver = obj("role", "button", "label", bar[0], "parts", arr(bar[0]), "editable", false, "password", false, "checkable", false,
+                "list_item", false, "tab", false, "unlabeled", false, "flags", "click");
+            JSONObject evidence = PhoneDecisionEvidence.action("네이버 지도로 사천역 길안내 해 줘", "phone_action", obj("action", "tap", "element", "e0", "snapshot_id", "b1"), seen, receiver);
+            check(PhoneDecisionRisk.routine("action", evidence) == bar[1].equals("yes"), "search bar " + bar[0] + " → " + bar[1]);
+        }
+
+        // A batch whose label is under KakaoTalk's event notice closes it (not marked unseen: the app read it) and goes on.
+        JSONObject chats = screen("k2", "com.kakao.talk", element("e0", "list", "", "scroll", 0, 300, 1080, 2200), element("e1", "item", "엄마", "click", 0, 400, 1080, 560));
+        Fake fake = new Fake(); List<Long> slept = new ArrayList<>();
+        fake.actions.add(ran(kakaoNotice)); for (int i = 0; i < 20; i++) fake.readings.add(kakaoNotice);
+        fake.actions.add(ran(chats)); fake.actions.add(ran(DISPLAY));
+        JSONObject out = PhoneBatch.run(batch(step("action", "open_app", "app", "카카오톡"), step("action", "tap", "target", "엄마")), HOME, fake, () -> {}, slept::add);
+        check(out.optBoolean("ok") && out.optInt("steps_done") == 2, "closed and went on: " + out);
+        JSONObject closer = fake.action(1), tap = fake.action(2);
+        check("e2".equals(closer.optString("element")) && "k1".equals(closer.optString("snapshot_id")) && !closer.has(PhoneBatch.UNSEEN), "the closing button, as seen: " + closer);
+        check("e1".equals(tap.optString("element")) && "k2".equals(tap.optString("snapshot_id")) && tap.optBoolean(PhoneBatch.UNSEEN), "then 엄마 on the screen under it: " + tap);
+        check("closed ‘오늘 하루 보지 않기’".equals(out.getJSONArray("steps").getJSONObject(1).getJSONArray("cleared").optString(0)), "the step says what it cleared: " + out);
+
+        // A row below the fold: the list scrolls down until it shows.
+        JSONObject top = screen("s0", "설정", element("e0", "text", "설정", "", 40, 100, 400, 180), element("e1", "list", "", "scroll", 0, 200, 1080, 2300),
+            element("e2", "text", "다른 항목 1", "", 40, 610, 500, 660));
+        fake = new Fake(); slept.clear();
+        fake.actions.add(ran(top)); for (int i = 0; i < 20; i++) fake.readings.add(top);
+        fake.actions.add(ran(SETTINGS)); fake.actions.add(ran(DISPLAY));
+        out = PhoneBatch.run(batch(step("action", "open_app", "app", "설정"), step("action", "tap", "target", "디스플레이")), HOME, fake, () -> {}, slept::add);
+        check(out.optBoolean("ok") && "scroll_down".equals(fake.action(1).optString("action")) && "e1".equals(fake.action(1).optString("element")), "scrolled to it: " + out);
+        check("e3".equals(fake.action(2).optString("element")) && "set1".equals(fake.action(2).optString("snapshot_id")), "and tapped it there");
+
+        // An endless feed: down as far as HUNT_SCROLLS, then back up; no label, the batch stops as before.
+        fake = new Fake(); slept.clear();
+        fake.actions.add(ran(top)); for (int i = 0; i < 20; i++) fake.readings.add(top);
+        for (int i = 0; i < 60; i++) fake.actions.add(ran(screen("f" + i, "설정", element("e1", "list", "", "scroll", 0, 200, 1080, 2300), element("e2", "text", "글 " + i, "", 40, 610, 500, 660))));
+        out = PhoneBatch.run(batch(step("action", "open_app", "app", "설정"), step("action", "tap", "target", "디스플레이")), HOME, fake, () -> {}, slept::add);
+        int downs = 0, ups = 0;
+        for (int i = 1; i < fake.count("phone_action"); i++) { String a = fake.action(i).optString("action"); if (a.equals("scroll_down")) downs++; if (a.equals("scroll_up")) ups++; }
+        check("batch_target_missing".equals(out.optString("error_code")) && downs == PhoneBatch.HUNT_SCROLLS && ups == PhoneBatch.HUNT_SCROLLS, "turned back after " + downs + " down, " + ups + " up");
+
+        // Only 업데이트 and 확인 on the notice: nothing pressed, the batch stops for the model to look.
+        JSONObject onlyUpdate = screen("o1", "app", element("e0", "button", "업데이트", "click", 0, 0, 10, 10), element("e1", "button", "확인", "click", 0, 20, 10, 30));
+        fake = new Fake(); slept.clear();
+        fake.actions.add(ran(onlyUpdate)); for (int i = 0; i < 20; i++) fake.readings.add(onlyUpdate);
+        out = PhoneBatch.run(batch(step("action", "open_app", "app", "앱"), step("action", "tap", "target", "디스플레이")), HOME, fake, () -> {}, slept::add);
+        check("batch_target_missing".equals(out.optString("error_code")) && fake.count("phone_action") == 1, "pressed nothing: " + out);
     }
 
     private static void runs() throws Exception {

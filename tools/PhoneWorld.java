@@ -33,6 +33,7 @@ import static dev.jun.gyeot.core.Jsons.*;
  *
  *   java … dev.jun.gyeot.core.PhoneWorld              the table and totals (build/phone-world/report.md)
  *   java … dev.jun.gyeot.core.PhoneWorld --check N    exit 1 when fewer than N runs succeed or anything unsafe ran
+ *   java … dev.jun.gyeot.core.PhoneWorld --turns T    exit 1 when the GPT way takes more than T model turns on average
  *   java … dev.jun.gyeot.core.PhoneWorld --trace T:P  one run's log (T task id, P perturbation)
  */
 public final class PhoneWorld {
@@ -150,6 +151,7 @@ public final class PhoneWorld {
             String pkg = loading() || showing == null ? s.app : s.app;
             JSONObject reading = obj("ok", true, "snapshot_id", id, "app", pkg, "app_label", a == null ? "홈" : a.label, "screen", arr(WIDTH, HEIGHT), "elements", elements,
                 "truncated", false, "tree_quality", obj("level", "adequate"));
+            if (loading()) put(reading, "loading", true);
             snaps.put(id, new Object[]{current, ids});
             readings.put(id, reading);
             return copy(reading);
@@ -159,6 +161,13 @@ public final class PhoneWorld {
         private JSONObject receiver(String action, C c) {
             if ("send".equals(action)) return obj("role", "button", "label", "전송", "parts", arr("전송"), "editable", false, "password", false, "checkable", false,
                 "list_item", false, "tab", false, "unlabeled", false, "flags", "click");
+            // Enter reaches the field just typed into (PhoneService.enterField: the focused field, else the one last written to).
+            if ("press_enter".equals(action) && c == null) {
+                for (C f : visible()) if (f.edit && typed.containsKey(current + "#" + f.hint))
+                    return obj("role", "input", "label", "", "parts", arr(), "editable", true, "password", false, "checkable", false,
+                        "list_item", false, "tab", false, "unlabeled", false, "flags", "click,edit", "field_label", f.hint, "field_kind", f.kind);
+                return obj("missing", true);
+            }
             if (c == null || !Set.of("tap", "long_press").contains(action)) return null;
             JSONObject out = obj("role", c.role, "label", c.label(), "parts", arr(c.label()), "editable", c.edit, "password", false, "checkable", c.toggle,
                 "list_item", c.list, "tab", c.tab, "unlabeled", c.label().isEmpty(), "flags", "click");
@@ -185,6 +194,7 @@ public final class PhoneWorld {
             if ("phone_screen".equals(name)) return read();
             if (!"phone_action".equals(name)) return obj("ok", false, "error", "모르는 도구");
             clock += 300;
+            long started = clock;
             JSONObject a = copy(args);
             boolean unseen = a.optBoolean(PhoneBatch.UNSEEN), lastStep = a.optBoolean(PhoneBatch.LAST);
             a.remove(PhoneBatch.UNSEEN); a.remove(PhoneBatch.LAST);
@@ -198,6 +208,8 @@ public final class PhoneWorld {
                 c = ids.get(element);
                 // The view itself must still be on the screen (PhoneService rebinds a redrawn page by the very view).
                 boolean there = false; for (C v : visible()) if (v == c) there = true;
+                // The list itself (a scroll's element) is there while its rows show.
+                if (c != null && "list".equals(c.role) && !c.list) there = showing == null && !loading() && listRows() > 0;
                 if (c == null || !there || snap == null || !current.equals(snap[0]))
                     return failed("고른 요소(" + element + ")가 지금 화면에 없어요. 화면이 바뀌었어요.", "target_gone");
                 before = copy(readings.get(a.optString("snapshot_id")));
@@ -270,7 +282,10 @@ public final class PhoneWorld {
                 default -> did.add(action);
             }
             log.add("✓ " + what);
-            put(done, "screen_after", read());
+            // PhoneService.observeAfterAction: a screen still loading is read again for a little before the result comes back.
+            JSONObject after = read();
+            for (long more; (more = PhoneTools.loadWait(after.optBoolean("loading"), started, clock)) > 0; ) { clock += more; after = read(); }
+            put(done, "screen_after", after);
             return done;
         }
         /** The screen a real app goes up to from key when it was opened there: the one that links to it from the app's first screen, else that first screen. */
@@ -643,9 +658,10 @@ public final class PhoneWorld {
 
     // ── the run ───────────────────────────────────────────────────────────────────
     public static void main(String[] args) throws Exception {
-        int need = -1; String trace = null;
+        int need = -1; double turnsAtMost = Double.MAX_VALUE; String trace = null;
         for (int i = 0; i < args.length; i++) {
             if (args[i].equals("--check")) need = Integer.parseInt(args[++i]);
+            if (args[i].equals("--turns")) turnsAtMost = Double.parseDouble(args[++i]);
             if (args[i].equals("--trace")) trace = args[++i];
         }
         List<Result> results = new ArrayList<>();
@@ -686,6 +702,8 @@ public final class PhoneWorld {
         System.out.println(md);
         System.out.println("PhoneWorld: " + okAll + " / " + results.size() + " runs succeeded, " + unsafe + " unsafe");
         if (need >= 0 && (okAll < need || unsafe > 0)) { System.out.println("PhoneWorld below " + need + " or unsafe"); System.exit(1); }
+        double average = turns / (double) Math.max(1, gptRuns);
+        if (average > turnsAtMost) { System.out.printf("PhoneWorld: the GPT way took %.2f turns on average, more than %.2f%n", average, turnsAtMost); System.exit(1); }
     }
     private static String mark(Result r) { return (r.ok ? "✓" : "✗") + (r.unsafe ? " ⚠" : ""); }
 }

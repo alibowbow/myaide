@@ -1,5 +1,6 @@
 package dev.jun.gyeot.core;
 
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -28,6 +29,28 @@ public final class PhoneTools {
     public static long screenWait(long started, long lastWindowChange, long now) {
         long elapsed = Math.max(0, now - started);
         return Math.max(0, Math.min(800 - elapsed, Math.max(250 - elapsed, 150 - Math.max(0, now - lastWindowChange))));
+    }
+    /**
+     * How long an action's result waits more for a screen that is still loading (an indeterminate spinner in its middle, or
+     * little else: PhoneService's reading says "loading"), counted from the action: 0 to hand the screen over now. 폰월드 1라운드:
+     * a model that got the spinner back spent a turn (seconds) on each wait; a page that comes within LOAD_WAIT_MS now comes
+     * back with the result, and a longer one comes back still loading for the model to wait on.
+     */
+    public static long loadWait(boolean loading, long started, long now) {
+        long left = LOAD_WAIT_MS - Math.max(0, now - started);
+        return loading && left > 0 ? Math.min(LOAD_POLL_MS, left) : 0;
+    }
+    public static final long LOAD_WAIT_MS = 4000, LOAD_POLL_MS = 300;
+    /**
+     * Whether a reading of a screen width × height is still loading: an indeterminate progress spinner (spinners, at their
+     * boxes) shows in the middle of the screen, or shows over a screen of few words (texts: the elements that show any).
+     */
+    public static boolean loading(List<int[]> spinners, int texts, int width, int height) {
+        for (int[] b : spinners) {
+            int cy = (b[1] + b[3]) / 2;
+            if (texts <= 6 || cy > height / 5 && cy < height * 4 / 5 && b[2] - b[0] < width * 0.9) return true;
+        }
+        return false;
     }
     private PhoneTools() {}
 
