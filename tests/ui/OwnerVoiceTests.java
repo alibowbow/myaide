@@ -3,6 +3,7 @@ package dev.jun.gyeot;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -187,23 +188,24 @@ public class OwnerVoiceTests {
     }
     /**
      * 내 목소리면 바로 걸고 보내기 (준: "전화걸기도 가능하게 해줘", "이제 내목소리 화자인식기능 붙였으니", "전화걸기 카톡보내기 기능"): in 준's
-     * checked voice "엄마한테 전화해 줘" is placed (no AI, no question) and "엄마한테 카톡으로 곧 도착 보내 줘" starts the phone job that
-     * sends exactly that in 엄마's room; someone else's voice is dropped; with ‘응’ 듣고 하기 chosen, or no 전화 권한, the call is only
-     * dialed as before.
+     * checked voice "엄마한테 전화해 줘" opens the dialer with 엄마's number and its call button is pressed (no AI, no question; no
+     * 전화 권한: core/DialCall) and "엄마한테 카톡으로 곧 도착 보내 줘" starts the phone job that sends exactly that in 엄마's room;
+     * someone else's voice is dropped; with ‘응’ 듣고 하기 chosen the call is only dialed as before, and when the press does not
+     * come off the bubble says to press call and why.
      */
     @Test public void myVoiceCallsAndSendsWithNoQuestion() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         modelHere(app); enrolled(app); fakeModel();
         OwnerVoiceModel.level(store, OwnerVoice.Level.NORMAL);
         Robolectric.setupContentProvider(Contacts.class, android.provider.ContactsContract.AUTHORITY);
-        shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE);
+        shadowOf(app).grantPermissions(Manifest.permission.READ_CONTACTS);
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true);
         android.content.ComponentName dialer = new android.content.ComponentName("com.android.dialer", "com.android.dialer.Dialer");
         shadowOf(app.getPackageManager()).addActivityIfNotPresent(dialer);
         android.content.IntentFilter dial = new android.content.IntentFilter(Intent.ACTION_DIAL); dial.addCategory(Intent.CATEGORY_DEFAULT); dial.addDataScheme("tel");
         shadowOf(app.getPackageManager()).addIntentFilterForActivity(dialer, dial);
         List<String> placed = java.util.Collections.synchronizedList(new ArrayList<>()), jobs = java.util.Collections.synchronizedList(new ArrayList<>());
-        BuddyActs.caller = (c, number) -> placed.add(number);
+        BuddyActs.caller = (c, number) -> { placed.add(number); return null; };
         BuddyHands.engines = new BuddyHands.Engines() {
             @Override public void phone(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String app1, String heard) { jobs.add(app1 + " | " + request + " | " + heard); }
             @Override public void web(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String url, String heard) {}
@@ -247,13 +249,15 @@ public class OwnerVoiceTests {
             assertTrue("only dialed: " + store.status, store.status.contains("통화만 눌러"));
             assertEquals("not placed", 1, placed.size());
             assertEquals("placed once in all", 1, occurrences(store.phoneLogText(), "바로 전화 걸음"));
-            // Back on, no 전화 권한: dialed, and the bubble says where it is allowed.
+            // Back on, 폰 조작 off (the call button not pressed): dialed, and the bubble says to press call and how it would be pressed.
             store.settings.edit().putBoolean(VoiceControlService.OWNER_REACH, true).commit();
-            shadowOf(app).denyPermissions(Manifest.permission.CALL_PHONE);
+            BuddyActs.caller = (c, number) -> "접근성에서 ‘들퍼레 폰 조작’이 꺼져 있어요";
             voices.add(MINE); say(e, 15);
-            for (int i = 0; i < 200 && !store.status.contains("전화 권한"); i++) { Thread.sleep(10); idle(); }
-            assertTrue("said why: " + store.status, store.status.contains("전화 권한을 허용하면 바로 걸게요"));
+            for (int i = 0; i < 200 && !store.status.contains("폰 조작"); i++) { Thread.sleep(10); idle(); }
+            assertTrue("said why: " + store.status, store.status.contains("통화만 눌러") && store.status.contains("폰 조작"));
+            assertTrue("logged: " + store.phoneLogText(), store.phoneLogText().contains("전화 앱의 통화를 누르지 못함 · 접근성에서"));
             assertEquals("not placed", 1, placed.size());
+            assertEquals("placed once in all", 1, occurrences(store.phoneLogText(), "바로 전화 걸음"));
         } finally { dev.jun.gyeot.core.BuddyJobs.clear(); service.onDestroy(); }
     }
     private static boolean waitForUrl(List<String> urls, String part, int count) throws InterruptedException {
@@ -280,9 +284,10 @@ public class OwnerVoiceTests {
         View enroll = PopupMenuTests.find(root, v -> v instanceof TextView t && "내 목소리 등록".contentEquals(t.getText()));
         assertNotNull("the enroll row while it is on", enroll);
         assertNotNull("the enroll row says what to do", PopupMenuTests.text(root, "문장 세 개를 읽어 등록해요 · 등록 전에는 모든 목소리를 들어요"));
-        // 내 목소리일 때 전화·카톡 (OwnerReach): one choice row, and 전화 권한 while it is not allowed.
+        // 내 목소리일 때 전화·카톡 (OwnerReach): one choice row, and 폰 조작 while it is off (it presses the call button; no 전화 권한).
         assertNotNull("the call and 카톡 row", PopupMenuTests.find(root, v -> v.getContentDescription() != null && v.getContentDescription().toString().startsWith("내 목소리일 때 전화·카톡, 바로 걸고 보내기")));
-        assertNotNull("the 전화 권한 row", PopupMenuTests.find(root, v -> v instanceof TextView t && "전화 권한 허용".contentEquals(t.getText())));
+        assertNotNull("the 폰 조작 row", PopupMenuTests.find(root, v -> v instanceof TextView t && "폰 조작 켜기".contentEquals(t.getText())));
+        assertNull("no 전화 권한 row (CALL_PHONE was refused at install)", PopupMenuTests.find(root, v -> v instanceof TextView t && "전화 권한 허용".contentEquals(t.getText())));
         float dp = a.getResources().getDisplayMetrics().density;
         assertTrue("a settings row, not a big card: " + choice.getHeight() / dp, choice.getHeight() <= 80 * dp);
         View scroll = choice; while (scroll != null && !(scroll instanceof ScrollView)) scroll = scroll.getParent() instanceof View p ? p : null;

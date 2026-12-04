@@ -1,6 +1,7 @@
 package dev.jun.gyeot;
 
 import dev.jun.gyeot.core.DecisionPhone;
+import dev.jun.gyeot.core.DialCall;
 import dev.jun.gyeot.core.GroqLimits;
 import dev.jun.gyeot.core.Limits;
 import dev.jun.gyeot.core.MicShare;
@@ -43,6 +44,38 @@ final class VoiceControlRegression {
      * the words read for who and what, done with no question only in the owner's checked voice, never money, a post or an
      * undoing, and over music only as an order.
      */
+    /**
+     * 내 목소리 전화 without 전화 권한 (2026-12-05: 0.4.748 with CALL_PHONE was refused at install as a phishing app): the dialer's
+     * call button is pressed only while it shows that very number, by its whole name, once.
+     */
+    private static void dial1205() {
+        same("01012345678", DialCall.digits("010-1234-5678"), "a number's digits");
+        same("01012345678", DialCall.digits("+82 10-1234-5678"), "+82 is 0");
+        check(DialCall.shows("010-1234-5678", "01012345678"), "the dialer's own grouping");
+        check(DialCall.shows("+82 10 1234 5678", "010-1234-5678"), "+82 on the dialer");
+        check(DialCall.shows("(010) 1234-5678", "010-1234-5678"), "brackets");
+        check(!DialCall.shows("010-1234-5679", "010-1234-5678"), "another number is not pressed for");
+        check(!DialCall.shows("엄마 010-1234-5678", "010-1234-5678"), "a recent-calls row holding the number is not the number dialed");
+        check(!DialCall.shows("0101234567", "010-1234-5678"), "one digit short");
+        check(!DialCall.shows("12", "12"), "too short to tell");
+        for (String b : new String[]{"통화", "음성 통화", "음성통화", "Call", "call", "전화 걸기", "발신"}) check(DialCall.button("", b) || DialCall.button(b, ""), "the call button: " + b);
+        for (String b : new String[]{"영상 통화", "통화 기록", "통화 종료", "통화 설정", "Video call", "최근 통화", "통화 연결음"}) check(!DialCall.button("", b) && !DialCall.button(b, ""), "never " + b);
+        check(DialCall.button("", "통화"), "a button with no text, by its description");
+        check(!DialCall.button("키패드", "통화"), "its words first: a 키패드 tab described 통화 is not it");
+        check(DialCall.calling("통화 종료", "") && DialCall.calling("", "End call"), "the call screen");
+        // Before the press: only the number and the button together; after it: never a second press.
+        same(DialCall.Step.PRESS, DialCall.next(false, true, true, false, false), "the number and its button: pressed");
+        same(DialCall.Step.WAIT, DialCall.next(false, false, true, false, false), "the button without the number: waited for");
+        same(DialCall.Step.WAIT, DialCall.next(false, true, false, false, false), "the number without the button: waited for");
+        same(DialCall.Step.FAILED, DialCall.next(false, false, true, false, true), "time up with no number: not pressed");
+        same(DialCall.Step.PLACED, DialCall.next(true, true, true, true, false), "the call screen: placed");
+        same(DialCall.Step.PLACED, DialCall.next(true, false, false, false, false), "the dialer gave way: placed");
+        same(DialCall.Step.WAIT, DialCall.next(true, true, true, false, false), "a slow phone still on the dialer: waited for, never pressed again");
+        same(DialCall.Step.FAILED, DialCall.next(true, true, true, false, true), "still the dialer at the end: said, not pressed again");
+        check(DialCall.why(false, true, false, 8000, "엄마 / 키패드").contains("번호가 안 보여서 누르지 않았어요 · 보인 글자: 엄마 / 키패드"), "why: the number not seen");
+        check(DialCall.why(false, false, false, 8000, "").contains("전화 앱이 8초 안에 안 떴어요"), "why: no dialer");
+        check(DialCall.why(true, true, true, 8000, "").contains("통화를 눌렀지만"), "why: pressed, no call screen");
+    }
     private static void reach1204() {
         same("엄마", OwnerReach.call("엄마한테 전화해 줘").who(), "a call to someone");
         same("엄마", OwnerReach.call("우리 엄마한테 전화 좀 해 줘.").who(), "우리 and 좀");
@@ -118,7 +151,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

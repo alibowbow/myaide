@@ -10,7 +10,8 @@ import static dev.jun.gyeot.core.Jsons.*;
  * 2026-12-04). Before, a call only filled the dialer ("번호 눌러 놨어요 · 통화만 눌러 주세요"), a 카톡 went to KakaoTalk's share
  * sheet for 준 to pick the friend, and over music both waited for a spoken yes, which the navigation voice and the engine
  * drowned. Now, when 내 목소리만 듣기 checked the words to be the enrolled owner's (VoiceControlService.ownerSure), a call to
- * someone is placed (TelecomManager.placeCall, the CALL_PHONE permission) and "엄마한테 카톡으로 곧 도착 보내 줘" is sent in
+ * someone is placed (the dialer with the number, its call button pressed by 폰 조작: core/DialCall; no CALL_PHONE, with which
+ * 0.4.748 was refused at install as a phishing app) and "엄마한테 카톡으로 곧 도착 보내 줘" is sent in
  * 엄마's chat by the phone agent, with no question. Never directly: money (결제·송금·주문 …), a post for everyone (올려·게시 …),
  * a deletion, or words over music that do not end as an order (a song sung along to). A voice that was not checked (off, not
  * enrolled, a short word) goes the old way. Pure Java: VoiceControlService and BuddyActs do it.

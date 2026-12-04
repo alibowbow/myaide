@@ -37,9 +37,8 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- 퍼레's "엄마한테 전화해 줘": the number from the contacts, put in the dialer (the user presses call). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <!-- 음성조작: "엄마한테 전화해 줘" in 준's checked voice (내 목소리만 듣기) is placed, not only dialed (core/OwnerReach). -->
-    <uses-permission android:name="android.permission.CALL_PHONE" />
-    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- No CALL_PHONE: with it 0.4.748 was refused at install as a phishing app ("악성 앱으로 의심"). A call in 준's checked voice
+         opens the dialer with the number and 폰 조작 presses its call button (core/DialCall, tools/build.py check_install_block). -->
     <!-- LP 페이지 내 음악의 '휴대폰 노래': the songs in Android's media index (music only, recordings left out), asked when
          the user first opens that list; without it the file picker still adds music. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />

@@ -424,6 +424,26 @@ def check_release_build():
                          '(buildTypes { debug { debuggable false } }): a debuggable APK lets USB debugging read every file and key.')
 
 
+# Permissions the phone's install check reads as a phishing app's. 0.4.748 was refused on 준's Galaxy ("악성 앱으로 의심 · 피싱과
+# 같은 범죄에 사용될 수 있으므로 설치할 수 없습니다 · 이 제한은 끌 수 없습니다"): its only manifest change from 0.4.744, which installed,
+# was CALL_PHONE. With accessibility, notification access and drawing over other apps, placing calls, reading or sending text
+# messages and the call log are what the voice-phishing apps on the police's list hold. Calls go through the dialer (DialCall).
+INSTALL_BLOCKED = ('CALL_PHONE', 'ANSWER_PHONE_CALLS', 'PROCESS_OUTGOING_CALLS', 'READ_CALL_LOG', 'WRITE_CALL_LOG',
+                   'READ_SMS', 'RECEIVE_SMS', 'SEND_SMS', 'RECEIVE_MMS', 'BIND_DEVICE_ADMIN', 'BIND_CALL_REDIRECTION_SERVICE',
+                   'BIND_SCREENING_SERVICE', 'BIND_INCALL_SERVICE')
+
+
+def check_install_block():
+    """The APK installs on 준's phone: no permission the Galaxy's phishing-app check refuses (INSTALL_BLOCKED)."""
+    text = (ROOT / 'app/src/main/AndroidManifest.xml').read_text()
+    found = sorted({p for p in INSTALL_BLOCKED if re.search(r'android\.permission\.' + p + r'"', text)})
+    if found:
+        raise SystemExit('AndroidManifest.xml asks for ' + ', '.join(found) + ': the Galaxy refuses to install an app that also holds '
+                         'accessibility and notification access with these ("악성 앱으로 의심", 0.4.748 with CALL_PHONE). Do it another '
+                         'way (calls: the dialer and 폰 조작, core/DialCall).')
+    print('No permission the install check refuses: ok')
+
+
 def check_popups():
     """The app's menus are one kind (준: "오류나는 팝업메뉴", "컴팩트하지 않은 팝업메뉴 및 버튼 여전히 존재"): a small card dropping from
     its button (Ui.Menu, Ui.popup on BrowserPopup: rows 42dp, about 300dp wide). On an unfolded Fold the 작업창 ⋯ menu, an
@@ -781,6 +801,7 @@ if __name__ == '__main__':
     check_popups()
     check_commands()
     check_release_build()
+    check_install_block()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
     browser_limits = BUILD / 'browser-limit-checks'
     browser_limits.mkdir(parents=True, exist_ok=True)

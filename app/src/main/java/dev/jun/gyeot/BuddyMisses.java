@@ -20,7 +20,7 @@ final class BuddyMisses {
     private static final String PREFS = "buddyTalk", KEY = "misses";
     static final int MOST = 30;
     /**
-     * fix: "overlay", "writeSettings", "place:<words>", "store:<app>", "contacts", "call", "accessibility", "display", "memory", "daylog", "settings:<page>", or "" for none.
+     * fix: "overlay", "writeSettings", "place:<words>", "store:<app>", "contacts", "accessibility", "display", "memory", "daylog", "settings:<page>", or "" for none.
      * kind: what went wrong (FAIL: it could not; NOT_SHOWN: the app it opened did not come up; NOT_PLAYING: the music app
      * it asked did not play; PROMISED: words said it would and no tool came; CORRECTED: the user said it was the wrong thing).
      */
@@ -57,7 +57,6 @@ final class BuddyMisses {
         if (fix.startsWith("place:")) return "장소 저장";
         if (fix.startsWith("store:")) return "앱 찾기";
         if (fix.equals("contacts")) return "연락처 허용";
-        if (fix.equals("call")) return "전화 권한 허용";
         if (fix.equals("accessibility")) return "폰 조작 켜기";
         if (fix.equals("display")) return "디스플레이 설정";
         if (fix.equals("memory")) return "퍼레의 기억 열기";
@@ -76,7 +75,7 @@ final class BuddyMisses {
         if (fix.equals("writeSettings")) return new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + c.getPackageName()));
         if (fix.startsWith("place:")) return new Intent(c, NavigationActivity.class).putExtra(NavigationActivity.ADD, fix.substring(6));
         if (fix.startsWith("store:")) return new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(fix.substring(6))));
-        if (fix.equals("contacts") || fix.equals("call")) return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
+        if (fix.equals("contacts")) return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
         if (fix.equals("accessibility")) return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
         // 빠른 설정 다크 모드 not switched (QuickSwitch): the screen with 라이트 | 다크 at its top.
         if (fix.equals("display")) return new Intent(Settings.ACTION_DISPLAY_SETTINGS);

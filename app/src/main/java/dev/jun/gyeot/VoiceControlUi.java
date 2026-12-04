@@ -22,8 +22,6 @@ final class VoiceControlUi {
     private final AppStore store;
     private final Runnable redraw;
     private TextView line;
-    /** The request code of 전화 권한 (MainActivity redraws the page on its answer). */
-    static final int CALL = 44;
 
     VoiceControlUi(Activity activity, Ui ui, AppStore store, Runnable redraw) { this.activity = activity; this.ui = ui; this.store = store; this.redraw = redraw; }
 
@@ -87,9 +85,12 @@ final class VoiceControlUi {
                     store.settings.edit().putBoolean(VoiceControlService.OWNER_REACH, index == 0).apply();
                     redraw.run();
                 }), true);
-            if (direct && !BuddyActs.mayCall(activity))
-                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "전화 권한 허용", "없으면 번호만 눌러 놓고 통화는 직접 눌러요", ui.chevron(),
-                    () -> activity.requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, CALL)), true);
+            // The call button is pressed by 폰 조작 (no 전화 권한: core/DialCall); while it is off, only the number is put in.
+            if (direct && !PhoneService.connected())
+                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "폰 조작 켜기", "꺼져 있으면 번호만 눌러 놓고 통화는 직접 눌러요", ui.chevron(), () -> {
+                    Intent open = BuddyMisses.fixIntent(activity, "accessibility");
+                    if (open != null) try { activity.startActivity(open); } catch (RuntimeException none) { store.error("접근성 설정을 열지 못했어요"); }
+                }), true);
         }
         page.addView(owner);
         page.addView(ui.footer(OwnerVoiceUi.note()));

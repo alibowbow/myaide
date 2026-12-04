@@ -275,6 +275,70 @@ public final class PhoneService extends AccessibilityService {
         };
         main.postDelayed(tick[0], 400);
     }
+    /**
+     * Presses the dialer's call button for a call 준 asked for in his checked voice, with no 전화 권한 (core/DialCall: 0.4.748 with
+     * CALL_PHONE was refused at install as a phishing app). Looks at the dialer (pkg) every 300ms for withinMs: pressed only
+     * while it shows number and a call button, and only once (clicked where a click reaches, else tapped where it is); placed
+     * when the call screen comes up or the dialer gives way. done hears null once placed, else why with the words seen (for
+     * the phone log), once. Main thread.
+     */
+    static void pressCall(String pkg, String number, long withinMs, java.util.function.Consumer<String> done) {
+        PhoneService first = instance;
+        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’이 꺼져 있어요"); return; }
+        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        long until = SystemClock.uptimeMillis() + withinMs;
+        first.includeHidden(true);
+        boolean[] over = {false}, pressed = {false}, everSeen = {false}, everShown = {false}; String[] seen = {""};
+        java.util.function.Consumer<String> finish = why -> {
+            if (over[0]) return; over[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            done.accept(why);
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            boolean shown = false, callScreen = false; AccessibilityNodeInfo button = null; java.util.List<String> words = new java.util.ArrayList<>();
+            try {
+                for (AccessibilityNodeInfo root : s.roots()) {
+                    CharSequence owner = root.getPackageName();
+                    boolean dialer = owner != null && pkg.contentEquals(owner);
+                    // The call screen is its own app on a Galaxy (com.samsung.android.incallui) and the dialer's own on others.
+                    if (owner != null && owner.toString().contains("incall")) callScreen = true;
+                    if (!dialer) continue;
+                    everSeen[0] = true;
+                    java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+                    int looked = 0;
+                    while (!queue.isEmpty() && looked++ < 2000) {
+                        AccessibilityNodeInfo n = queue.poll();
+                        String text = n.getText() == null ? "" : n.getText().toString(), description = n.getContentDescription() == null ? "" : n.getContentDescription().toString();
+                        if (!text.isBlank() && text.length() <= 24 && words.size() < 14 && !words.contains(text.strip())) words.add(text.strip());
+                        if (dev.jun.gyeot.core.DialCall.shows(text, number)) shown = true;
+                        if (dev.jun.gyeot.core.DialCall.calling(text, description)) callScreen = true;
+                        if (button == null && n.isVisibleToUser() && n.isEnabled() && dev.jun.gyeot.core.DialCall.button(text, description)) button = n;
+                        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo child = n.getChild(i); if (child != null) queue.add(child); }
+                    }
+                }
+            } catch (RuntimeException gone) { main.postDelayed(tick[0], 300); return; }
+            if (!words.isEmpty()) seen[0] = String.join(" / ", words);
+            if (shown) everShown[0] = true;
+            boolean timeUp = SystemClock.uptimeMillis() > until;
+            switch (dev.jun.gyeot.core.DialCall.next(pressed[0], shown, button != null, callScreen, timeUp)) {
+                case PLACED -> finish.accept(null);
+                case FAILED -> finish.accept(dev.jun.gyeot.core.DialCall.why(pressed[0], everSeen[0], everShown[0], withinMs, seen[0]));
+                case WAIT -> main.postDelayed(tick[0], 300);
+                case PRESS -> {
+                    AccessibilityNodeInfo target = button; while (target != null && !target.isClickable()) target = target.getParent();
+                    boolean ok = target != null && target.isEnabled() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    if (!ok) { Rect at = new Rect(); button.getBoundsInScreen(at); ok = !at.isEmpty() && s.tapFree(at.exactCenterX(), at.exactCenterY()); }
+                    // Pressed once, whatever comes: a second press could place a second call.
+                    pressed[0] = ok;
+                    main.postDelayed(tick[0], ok ? 600 : 300);
+                }
+            }
+        };
+        main.postDelayed(tick[0], 400);
+    }
     /** Tests put their own here: what pressing a results page's play button came to for a player (null: the phone's). */
     static java.util.function.Function<String, dev.jun.gyeot.core.ResultPlay.Press> resultPlays;
     /**

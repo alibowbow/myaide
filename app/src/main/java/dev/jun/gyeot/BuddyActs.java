@@ -403,40 +403,57 @@ final class BuddyActs {
         BuddyVoice.Outcome o = started(context, DeviceActionRunner.start(context, sms, overlay), "", true);
         return n == null && !who.isEmpty() && o.say().isEmpty() ? new BuddyVoice.Outcome("‘" + who + "’ 번호를 몰라서 받는 사람은 비워 뒀어. 골라 줘!", o.leaves(), null) : o;
     }
-    /** How a call is placed (TelecomManager.placeCall: no activity to start from the background); tests put their own. */
-    interface Caller { void place(Context context, String number) throws SecurityException; }
-    static Caller caller = (context, number) -> {
-        android.telecom.TelecomManager telecom = context.getSystemService(android.telecom.TelecomManager.class);
-        if (telecom == null) throw new SecurityException("no telecom");
-        telecom.placeCall(android.net.Uri.fromParts("tel", number, null), new android.os.Bundle());
-    };
-    /** Whether 들퍼레 may place calls (전화 권한). */
-    static boolean mayCall(Context context) { return context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
     /**
-     * The dialer with the number in (퍼레 never calls by itself: the user presses call), or, asked in 준's checked voice
-     * (OWNER, 음성조작's 내 목소리만 듣기), the call placed when the number is known and 전화 권한 is allowed.
+     * How a call asked in 준's checked voice is placed once the dialer shows the number: 폰 조작 presses its call button
+     * (PhoneService.pressCall). No 전화 권한 (CALL_PHONE): with it 0.4.748 was refused at install as a phishing app (core/DialCall).
+     * Answers null once the call is on its way, else why. Off the main thread (it waits for the press); tests put their own.
+     */
+    interface Caller { String call(Context context, String number); }
+    static Caller caller = (context, number) -> {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return "기다릴 수 없는 곳에서 불려 누르지 않았어요";
+        String pkg = dialerPackage(context);
+        if (pkg == null) return "기본 전화 앱을 찾지 못했어요";
+        java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
+        String[] why = {"전화 앱이 답하지 않았어요"};
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> PhoneService.pressCall(pkg, number, 8_000, w -> { why[0] = w; over.countDown(); }));
+        try {
+            if (!over.await(11, java.util.concurrent.TimeUnit.SECONDS)) return "전화 앱이 11초 안에 답하지 않았어요";
+        } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return "멈췄어요"; }
+        return why[0];
+    };
+    /** The phone's dialer: the default one (no permission needed to ask), else what opens a tel: number. */
+    static String dialerPackage(Context context) {
+        android.telecom.TelecomManager telecom = context.getSystemService(android.telecom.TelecomManager.class);
+        String pkg = telecom == null ? null : telecom.getDefaultDialerPackage();
+        if (pkg != null && !pkg.isEmpty()) return pkg;
+        android.content.pm.ResolveInfo r = context.getPackageManager().resolveActivity(new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:")), 0);
+        return r == null || r.activityInfo == null || "android".equals(r.activityInfo.packageName) ? null : r.activityInfo.packageName;
+    }
+    /**
+     * The dialer with the number in (퍼레 never calls by itself: the user presses call), or, asked in 준's checked voice (OWNER,
+     * 음성조작's 내 목소리만 듣기) with the number known, its call button pressed by 폰 조작 once it shows that number.
      */
     private static BuddyVoice.Outcome call(Context context, JSONObject act, boolean overlay) {
         String who = act.optString("who").strip(), n = number(context, act);
-        if (Boolean.TRUE.equals(OWNER.get()) && n != null) {
-            if (mayCall(context)) {
-                try {
-                    caller.place(context, n);
-                    ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 음성조작 · 내 목소리라 바로 전화 걸음 · " + (who.isEmpty() ? "번호" : who));
-                    return new BuddyVoice.Outcome((who.isEmpty() ? n : who) + "에게 전화 걸었어.", true, null);
-                } catch (RuntimeException refused) {
-                    ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 음성조작 · 전화를 바로 걸지 못해 전화 앱을 엶 · " + refused);
-                }
-            } else note("전화 권한이 없어서 번호만 눌러 놨어요", "call");
-        }
         Intent dial = task(new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + (n == null ? "" : android.net.Uri.encode(n)))));
         if (dial.resolveActivity(context.getPackageManager()) == null) return fail("전화 앱을 못 찾았어.", "");
         boolean allowed = context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (n == null && !who.isEmpty()) note("‘" + who + "’ 번호를 몰라서 전화 앱만 열었어요", allowed ? "" : "contacts");
         BuddyVoice.Outcome o = started(context, DeviceActionRunner.start(context, dial, overlay), "", true);
         if (!o.say().isEmpty()) return o;
-        if (Boolean.TRUE.equals(OWNER.get()) && n != null && !mayCall(context))
-            return new BuddyVoice.Outcome((who.isEmpty() ? "" : who + " ") + "번호 눌러 놨어, 통화만 눌러 줘. 설정 → 음성조작 모드에서 전화 권한을 허용하면 바로 걸게!", o.leaves(), null);
+        if (Boolean.TRUE.equals(OWNER.get()) && n != null) {
+            AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+            String why = caller.call(context, n);
+            if (why == null) {
+                store.phoneLog("  · 음성조작 · 내 목소리라 바로 전화 걸음 · " + (who.isEmpty() ? "번호" : who));
+                return new BuddyVoice.Outcome((who.isEmpty() ? n : who) + "에게 전화 걸었어.", true, null);
+            }
+            store.phoneLog("  · 음성조작 · 전화 앱의 통화를 누르지 못함 · " + why);
+            boolean off = !PhoneService.connected();
+            if (off) note("접근성에서 폰 조작이 꺼져 있어서 번호만 눌러 놨어요", "accessibility");
+            return new BuddyVoice.Outcome((who.isEmpty() ? "" : who + " ") + "번호 눌러 놨어, 통화만 눌러 줘."
+                + (off ? " 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 두면 바로 걸게!" : " 통화 버튼을 못 눌렀어."), o.leaves(), null);
+        }
         return new BuddyVoice.Outcome(n != null ? (who.isEmpty() ? "" : who + " 번호 눌러 놨어, 통화만 눌러 줘!") : who.isEmpty() ? "" : "‘" + who + "’ 번호를 몰라서 전화 앱만 열었어." + (allowed ? "" : " 연락처를 허용해 주면 바로 찾아 줄게."), o.leaves(), null);
     }
     /** The camera: a photo, a selfie (front camera) or a video. */
