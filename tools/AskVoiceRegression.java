@@ -34,19 +34,18 @@ public final class AskVoiceRegression {
 
         // The presets: the fixed questions, both yeses, nothing with a quote mark, the likeliest first.
         List<String> presets = AskVoice.presets();
-        check(presets.size() == 34, "17 questions × 2: " + presets.size() + " " + presets);
+        check(presets.size() == 16, "8 questions × 2 (keys, direction and full screen are never asked): " + presets.size() + " " + presets);
         check(presets.get(0).equals("지금 앱을 닫을까요? 응 하시면 할게요") && presets.get(1).equals("지금 앱을 닫을까요? 응 해 줘 라고 하시면 할게요"), "앱 닫기 first: " + presets.subList(0, 2));
-        check(presets.contains("길안내를 끌까요? 응 하시면 할게요") && presets.contains("홈 화면으로 갈까요? 응 해 줘 라고 하시면 할게요"), "길안내·홈");
+        check(presets.contains("길안내를 끌까요? 응 하시면 할게요") && presets.contains("길안내를 끌까요? 응 해 줘 라고 하시면 할게요"), "길안내");
+        check(!presets.contains("홈 화면으로 갈까요? 응 해 줘 라고 하시면 할게요") && presets.stream().noneMatch(p -> p.contains("돌릴까요") || p.contains("전체 화면")), "no clip for a question never asked (홈·회전·전체 화면)");
         for (String p : presets) check(!p.matches(".*[‘’“”'\"·].*") && p.endsWith("할게요"), "said as a sentence: " + p);
         Set<String> files = AskVoice.presetFiles();
         check(files.size() == presets.size(), "one file each");
         // Each fixed question the mode asks is looked up as the very file its preset was saved as.
-        String[][] fixed = {{"close_app", null, null}, {"navigate_end", null, null}, {"phone_key", "key", "home"}, {"phone_key", "key", "back"},
-            {"phone_key", "key", "recents"}, {"phone_key", "key", "notifications"}, {"rotation", "mode", "landscape"}, {"rotation", "mode", "portrait"},
-            {"rotation", "mode", "auto"}, {"email", null, null}, {"call", null, null}, {"message", null, null}, {"navigate", null, null}};
+        String[][] fixed = {{"close_app", null, null}, {"navigate_end", null, null}, {"email", null, null}, {"call", null, null}, {"message", null, null},
+            {"navigate", null, null}, {"share", null, null}, {"macro", null, null}};
         for (String[] f : fixed) for (boolean playing : new boolean[]{false, true})
             check(files.contains(lookedUp(act(f[0], f[1], f[2]), playing)), "a preset: " + String.join(" ", f[0], String.valueOf(f[2])) + " " + playing);
-        check(files.contains(lookedUp(act("video_fullscreen", "on", false), true)), "전체 화면에서 나오기");
         // A question with a name in it is no preset: it is made the first time it is asked.
         check(!files.contains(lookedUp(act("call", "who", "엄마"), false)), "엄마에게 전화: asked, then made");
         check(!files.contains(lookedUp(act("close_app", "app", "유튜브 뮤직"), false)), "‘유튜브 뮤직’ 닫기: asked, then made");

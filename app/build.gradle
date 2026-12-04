@@ -11,10 +11,10 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.729: TradingView's MCP server in 커넥터 추가 with its browser sign-in, and every tool a connector lists is used,
-        //  connectors filling the room the app's own functions leave in one request of at most 128)
-        versionCode 754
-        versionName '0.4.729'
+        // (0.4.730: 음성조작 no longer asks about a key, the screen's direction, full screen or a plain tap; ChatGPT's own 연결 확인,
+        //  each connection's check shown on its own page)
+        versionCode 755
+        versionName '0.4.730'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

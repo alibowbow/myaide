@@ -433,6 +433,58 @@ public class VoiceControlTests {
         idle();
     }
 
+    /**
+     * 준's screenshot: "✓ 홈 화면으로 갈까요? ‘응 해 줘’ 하면 할게요 · 디시전" over YouTube Music's queue ("이거 안 뜨게 해줘, 쓸데없는
+     * 경우에 물어봐"). 디시전's go_home for words that are not an order: while a song plays, dropped with no question; with
+     * nothing playing, words that name it ("홈 화면") are done at once; words that name nothing are dropped. Never asked.
+     */
+    @Test public void aKeyIsNeverAskedAbout() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>(); List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays; boolean[] music = {true};
+        GroqWork.Net realNet = GroqWork.net; List<String> llm = new ArrayList<>(); String[] choice = {"go_home"};
+        PhoneService.keys = key -> { keys.add(key); return true; };
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = s -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice[0]).put("confidence", 0.9)));
+            VoiceControlService.plays = context -> music[0];
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            for (String w : new String[]{"홈 화면", "집에 가고 싶어", "그대 곁으로"}) {
+                VoiceControlService.stages.clear();
+                VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, w));
+                VoiceSteps_wait();
+                assertTrue("not pressed over the song: " + w, keys.isEmpty());
+                assertFalse("not asked: " + w + " → " + store.status, service.asking() || store.status.contains("갈까요"));
+                assertFalse("nothing done: " + w, VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            }
+            // A quiet car: the name is 준's, done at once; words that name nothing are still dropped.
+            music[0] = false;
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "집에 가고 싶어"));
+            VoiceSteps_wait();
+            assertTrue("no name, no order: dropped", keys.isEmpty());
+            assertFalse(service.asking());
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "홈 화면"));
+            VoiceSteps_wait();
+            assertEquals("named in a quiet car: pressed, not asked · " + store.phoneLogText(), List.of("home"), keys);
+            assertFalse(service.asking());
+            // The direction the same way: "세로 화면" pressed nothing over a video before asking; now it turns in a quiet car.
+            keys.clear(); choice[0] = "rotate_portrait"; music[0] = true;
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "세로 화면"));
+            VoiceSteps_wait();
+            assertFalse("a video's ‘세로 화면’: not asked", service.asking() || store.status.contains("돌릴까요"));
+            assertTrue("no LLM was asked", llm.isEmpty());
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays; GroqWork.net = realNet;
+            PhoneService.keys = null; service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
+
     /** Gemini 디시전 as the judge: one Decisions request over the phone's options (a fake client here, never Gemini), no LLM. */
     @Test public void decisionJudgesWithoutAnLlm() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
@@ -885,12 +937,13 @@ public class VoiceControlTests {
             hear(service, "네이버 지도 길안내 좀 꺼 줄래");
             assertEquals("named: at once", List.of(NMAP), ended);
 
-            // A radio's "홈으로!": the free model answered phone_key home (tools/voice_control_eval.py). A name with no order in
-            // it is asked about; "홈 화면으로 좀 가 줄래" is an order and is done.
+            // A radio's "홈으로!": the free model answered phone_key home (tools/voice_control_eval.py). While something plays a
+            // name with no order in it is dropped quietly, never asked (준: "이거 안 뜨게 해줘, 쓸데없는 경우에 물어봐": "홈 화면으로
+            // 갈까요?" over YouTube Music's queue); "홈 화면으로 좀 가 줄래" is an order and is done.
             answer[0] = "{\"act\":\"do\",\"tool\":\"phone_key\",\"key\":\"home\",\"say\":\"홈 화면으로 이동했어요\"}";
             hear(service, "홈으로!");
             assertTrue("home is not pressed on a name alone: " + store.status, keys.isEmpty());
-            assertEquals("홈 화면으로 갈까요? ‘응 해 줘’ 하면 할게요", store.status);
+            assertFalse("and not asked: " + store.status, service.asking() || store.status.contains("까요"));
             hear(service, "홈 화면으로 좀 가 줄래");
             assertEquals("an order is done", List.of("home"), keys);
         } finally {

@@ -336,9 +336,9 @@ public final class VoiceControl {
     public static boolean confirmFirst(JSONObject act, boolean playing) {
         if (act == null) return false;
         String tool = act.optString("tool");
-        // Gemini 디시전's tap on the screen in front (core/VoiceDecision): "전송", "통화", "결제" on a chat or the dialer, or anything
-        // while a song plays (a lyric "…보내" picked it), waits for a yes as a call or a phone job does.
-        if ("tap".equals(tool)) return playing || REACHES.matcher(act.optString("label") + " " + act.optString("request")).find();
+        // Gemini 디시전's tap on the screen in front (core/VoiceDecision): "전송", "통화", "결제" on a chat or the dialer (a lyric
+        // "…보내" may have picked it) waits for a yes as a call or a phone job does. Any other tap is never asked (dropped).
+        if ("tap".equals(tool)) return REACHES.matcher(act.optString("label") + " " + act.optString("request")).find();
         if ("phone_job".equals(tool) && REACHES.matcher(act.optString("request") + " " + act.optString("app")).find()) return true;
         return playing && (CONTACT.contains(tool) || "phone_job".equals(tool) || "macro".equals(tool));
     }
@@ -353,10 +353,29 @@ public final class VoiceControl {
         String tool = act == null ? "" : act.optString("tool");
         if ("navigate_end".equals(tool)) return !VoiceWords.namesGuidance(words);
         if ("close_app".equals(tool)) return VoiceWords.bareOff(words) || playing && act.optString("app").isBlank();
-        // A key or the screen's direction a model picked for a name with no order in it ("홈으로!" on the radio, a video's "세로
-        // 화면": the free model pressed home and turned the screen for these): the phone's own reading leaves them, so asked.
-        if ("phone_key".equals(tool) || "rotation".equals(tool) || "video_fullscreen".equals(tool)) return !VoiceWords.ordered(words);
+        // A key, the screen's direction, full screen and a plain tap are never asked (준: "이거 안 뜨게 해줘, 쓸데없는 경우에 물어봐":
+        // "홈 화면으로 갈까요?" over YouTube Music's queue). Each is undone in a second; one picked for noise is dropped quietly (dropped).
         return false;
+    }
+    /** What is undone in a second, so never asked: a key, the screen's direction, full screen, a tap on what neither sends, calls nor pays. */
+    public static boolean harmless(JSONObject act) {
+        if (act == null) return false;
+        String tool = act.optString("tool");
+        if ("tap".equals(tool)) return !confirmFirst(act, false);
+        return "phone_key".equals(tool) || "rotation".equals(tool) || "video_fullscreen".equals(tool);
+    }
+    /**
+     * A harmless act a model or 디시전 picked for words that do not ask for it: dropped quietly, neither done nor asked. It was
+     * asked before ("홈 화면으로 갈까요?" while YouTube Music played, the radio's "홈으로!", a video's "세로 화면"), a question
+     * about nothing 준 said. Words that end as an order are done, as before. With nothing playing, words that name it ("홈 화면",
+     * "세로로") are 준's and done; while a song, a video or the radio plays they may be its, so a name alone is dropped (the
+     * whole command "홈 화면 가 줘" is the phone's fast path and is done at once). A tap with nothing playing is done as before;
+     * while something plays, only when the words name what it presses.
+     */
+    public static boolean dropped(JSONObject act, boolean playing, String words) {
+        if (!harmless(act) || VoiceWords.ordered(words)) return false;
+        if ("tap".equals(act.optString("tool"))) return playing && !VoiceWords.namesAct(act, words);
+        return playing || !VoiceWords.namesAct(act, words);
     }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
     public static String confirmQuestion(JSONObject act) { return confirmQuestion(act, false); }

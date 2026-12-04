@@ -726,8 +726,11 @@ public final class VoiceControlService extends Service {
             case IGNORE -> { remember(words, "무시함"); timed(t); rest(); }
             case DO -> {
                 // With the words: the end of guidance or of the app in front on words that say nothing of what ("꺼 줘") is asked too.
+                // A key, the direction, full screen or a plain tap picked for words that do not ask for it: dropped, never asked.
                 boolean loud = playingNow();
-                if (VoiceControl.confirmFirst(VoiceWords.meant(d.act(), words), loud, words)) ask(d.act(), words, by, t, loud);
+                JSONObject meant = VoiceWords.meant(d.act(), words);
+                if (VoiceControl.dropped(meant, loud, words)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); }
+                else if (VoiceControl.confirmFirst(meant, loud, words)) ask(d.act(), words, by, t, loud);
                 else act(d.act(), words, d.say(), mine, t);
             }
         }
@@ -805,10 +808,12 @@ public final class VoiceControlService extends Service {
         if (mine != epoch) return null;
         if (c.unsure()) return UNSURE;
         if (!"tap".equals(c.act().optString("act"))) return c.act().toString();
-        // A tap on what the screen in front shows: one that sends, calls or pays, or any while music plays (a lyric may have
-        // picked it), waits for a spoken yes as a call does (VoiceControl.confirmFirst "tap"); then PhoneService's own gate.
+        // A tap on what the screen in front shows: one that sends, calls or pays waits for a spoken yes as a call does
+        // (VoiceControl.confirmFirst "tap"); any other is never asked, and while something plays it is done only when the words
+        // name what it presses (a lyric may have picked it: VoiceControl.dropped); then PhoneService's own gate.
         JSONObject tap = new JSONObject(c.act().toString()).put("tool", "tap").put("request", words);
         boolean loud = playingNow();
+        if (VoiceControl.dropped(tap, loud, words)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); return null; }
         if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, DECISION, t, loud); return null; }
         tap(tap, words, mine, t);
         return null;

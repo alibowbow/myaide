@@ -374,6 +374,31 @@ public final class VoiceWords {
         String w = words == null ? "" : words;
         return AWAY.matcher(w).find() && !PUT_AWAY_NOT.matcher(w).find() && !w.contains("알림");
     }
+    private static final Pattern NAMES_HOME = Pattern.compile("홈|바탕화면|메인화면|첫화면"), NAMES_BACK = Pattern.compile("뒤로|이전화면|전화면|백버튼"),
+        NAMES_RECENTS = Pattern.compile("최근앱|최근실행|최근에쓴|최근화면|실행중인앱|멀티태스킹|앱전환"), NAMES_NOTICES = Pattern.compile("알림창|알림패널|알림센터|상태바|상단바"),
+        NAMES_TURN = Pattern.compile("가로|세로|회전|방향|눕혀|세워"), NAMES_FULL = Pattern.compile(FULL_WORDS + "|원래화면|작은화면|크게");
+    /**
+     * Whether the words name what the act does, verb or not: the key's own name ("홈 화면", "뒤로", "최근 앱", "알림창"; the home
+     * screen also for "창 내려 줘", "백그라운드로"), the direction ("가로", "세로", "회전"), full screen ("전체 화면", "크게"), or
+     * the label of what a tap presses. A model's key picked for words that name none of these is its guess at noise.
+     */
+    public static boolean namesAct(JSONObject act, String words) {
+        if (act == null) return false;
+        String t = VoiceControl.flat(words);
+        if (t.isEmpty()) return false;
+        return switch (act.optString("tool")) {
+            case "phone_key" -> switch (act.optString("key")) {
+                case "back" -> NAMES_BACK.matcher(t).find();
+                case "recents" -> NAMES_RECENTS.matcher(t).find();
+                case "notifications" -> NAMES_NOTICES.matcher(t).find();
+                default -> NAMES_HOME.matcher(t).find() || awayOnly(words);
+            };
+            case "rotation" -> NAMES_TURN.matcher(t).find();
+            case "video_fullscreen" -> NAMES_FULL.matcher(t).find();
+            case "tap" -> { String label = VoiceControl.flat(act.optString("label")); yield label.length() >= 1 && t.contains(label); }
+            default -> false;
+        };
+    }
     private static final Pattern FULL_SAID = Pattern.compile(FULL_WORDS), TURN_SAID = Pattern.compile("가로|세로|회전|돌려|눕혀|방향");
     /** Whether the words ask for full screen and say nothing of the screen's direction. */
     public static boolean fullScreenWords(String words) {
