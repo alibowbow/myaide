@@ -158,9 +158,25 @@ public final class Events {
      * since it may have used the quota (an answer in the wrong form did).
      */
     public static int budgetLeft(int perDay, List<JSONObject> done, long now) {
-        LocalDate today = Instant.ofEpochMilli(now).atZone(MarketClock.KST).toLocalDate();
-        int used = 0;
-        for (JSONObject r : done) if (!asked(r) && Instant.ofEpochMilli(r.optLong("at")).atZone(MarketClock.KST).toLocalDate().equals(today)) used++;
-        return Math.max(0, perDay - used);
+        return Math.max(0, perDay - today(done, now, false));
     }
+    /** Rows of a log made today (KST): the radar's own (user false) or the ones the user asked for (user true). */
+    static int today(List<JSONObject> rows, long now, boolean user) {
+        LocalDate today = Instant.ofEpochMilli(now).atZone(MarketClock.KST).toLocalDate();
+        int n = 0;
+        for (JSONObject r : rows) {
+            boolean mine = r.has("user") ? r.optBoolean("user") : asked(r);
+            if (mine == user && Instant.ofEpochMilli(r.optLong("at")).atZone(MarketClock.KST).toLocalDate().equals(today)) n++;
+        }
+        return n;
+    }
+    /**
+     * The model calls left today (agent_calls.jsonl): one look may call up to three models when one fails or answers out of form,
+     * so the looks per day (budgetLeft) say how many questions, and this how many requests the quotas actually took.
+     */
+    public static int callsLeft(int perDay, List<JSONObject> calls, long now) { return Math.max(0, perDay - today(calls, now, false)); }
+    /** The looks the user may still ask for today (테마 상세의 'AI 조사', 환승 분석): their own count, apart from the radar's. */
+    public static int userLeft(int perDay, List<JSONObject> runs, long now) { return Math.max(0, perDay - today(runs, now, true)); }
+    /** Defaults: looks the radar starts a day, model calls it may make for them, looks the user may ask for. */
+    public static final int LOOKS_PER_DAY = 16, CALLS_PER_DAY = 40, USER_PER_DAY = 12;
 }

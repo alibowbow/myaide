@@ -281,7 +281,7 @@ button.row.cur{box-shadow:inset 3px 0 0 var(--accent);padding-left:10px}
     <div class="titles"><div class="title">메타 레이더</div><div class="sub" id="sub">불러오는 중…</div></div>
     <button class="pill" id="go">새로 고침</button>
   </div>
-  <div class="running" id="running"><span class="dot"></span><span class="grow ell" id="doing"></span></div>
+  <div class="running" id="running"><span class="dot"></span><span class="grow ell" id="doing"></span><button class="qa" id="rstop" hidden>멈추기</button></div>
   <div class="tabs" id="tabs" role="tablist"></div>
 </div>
 <main id="main"></main>
@@ -422,12 +422,18 @@ window.radarStatus = st => {
   if (was && !st.running) { load(true); if (st.error) toast('새로 고침 실패: ' + st.error); }
 };
 // The bar under the title: a refresh, else an AI look the user asked for (it showed nothing while one ran).
+// AI looks run in their own queue, apart from the refresh (a refresh no longer waits for them): what the queue does shows here too,
+// and its 멈추기 aborts the request being written and drops the waiting ones (the refresh's own 멈추기 is the top button).
 function drawRunning() {
-  const st = S.status || {}, sw = S.switching, on = !!st.running || !!S.asking || !!sw;
+  const st = S.status || {}, sw = S.switching, rs = st.research || {}, looks = !!rs.running || rs.queued > 0;
+  const on = !!st.running || !!S.asking || !!sw || looks;
   $('#running').classList.toggle('on', on);
-  $('#doing').textContent = st.running ? ('새로 고치는 중' + (st.doing ? ' · ' + st.doing : '')) : S.asking ? 'AI 조사 중 · ' + S.asking
-    : sw ? '환승 분석 · ' + sw.a + ' → ' + sw.b + ' · ' + sw.stage : '';
+  const wait = rs.queued > 0 ? ' · 대기 ' + rs.queued : '';
+  $('#doing').textContent = st.running ? ('새로 고치는 중' + (st.doing ? ' · ' + st.doing : '')) : S.asking ? 'AI 조사 중 · ' + S.asking + (rs.doing ? ' · ' + rs.doing : '') + wait
+    : sw ? '환승 분석 · ' + sw.a + ' → ' + sw.b + ' · ' + sw.stage : looks ? 'AI 조사 중' + (rs.doing ? ' · ' + rs.doing : '') + wait : '';
+  $('#rstop').hidden = !!st.running || !(S.asking || sw || looks);
 }
+$('#rstop').onclick = () => { if (app && app.stopResearch) app.stopResearch(); S.asking = null; drawRunning(); toast('AI 조사를 멈췄어요'); };
 $('#go').onclick = () => {
   if (S.status && S.status.running) { if (app) app.stop(); return; }
   const said = app ? app.refresh() : '';
@@ -1044,11 +1050,27 @@ function runRow(r) {
     (r.counter || []).length ? h('div', {class: 'tiny warn'}, '반대 근거: ', r.counter.join(' / ')) : null,
     links(r.citations));
 }
+const CALL_RESULT = {ok: ['ok', '답'], partial: ['warn', '출처 없음'], parse: ['bad', 'JSON 아님'], schema: ['bad', '형식 다름'], error: ['bad', '오류'], stopped: ['', '멈춤']};
+function num(v) { return v == null || v < 0 ? '–' : Number(v).toLocaleString('ko-KR'); }
+function callRow(c) {
+  const [cls, label] = CALL_RESULT[c.result] || ['bad', c.result || '?'];
+  return h('div', {class: 'cat'}, h('div', {class: 'small'}, h('span', {class: 'tag ' + cls}, label), ' ', h('b', null, RUNNING_ROLES[c.role] || c.role), ' · ', c.by || c.model || c.engine,
+      c.paid ? h('span', {class: 'tiny warn'}, ' · 요금') : null, c.user ? h('span', {class: 'tiny muted'}, ' · 직접') : null, h('span', {class: 'tiny muted'}, ' · ', kst(c.at_label), good(c.ms) ? ' · ' + (c.ms / 1000).toFixed(1) + '초' : '')),
+    h('div', {class: 'tiny muted'}, '출처 ', c.citations || 0, ' · 글자 ', num(c.chars), c.tokens_in >= 0 ? ' · 토큰 ' + num(c.tokens_in) + '→' + num(c.tokens_out) : ''),
+    c.error ? h('div', {class: 'tiny err'}, c.error) : null);
+}
 async function desk(m) {
   const box = h('div'); m.append(box);
   let d; try { d = await api('desk'); } catch (e) { box.append(card('AI 데스크', null, h('div', {class: 'err small'}, e.message))); return; }
-  box.append(h('div', {class: 'kpis', style: 'margin-bottom:10px'}, h('div', {class: 'kpi'}, h('b', null, d.left_today + ' / ' + d.per_day), h('span', null, '오늘 남은 AI 조사')),
+  const u = d.usage_today || {};
+  box.append(h('div', {class: 'kpis', style: 'margin-bottom:10px'}, h('div', {class: 'kpi'}, h('b', null, d.left_today + ' / ' + d.per_day), h('span', null, '오늘 남은 자동 조사')),
+    h('div', {class: 'kpi'}, h('b', null, (d.calls_left ?? '–') + ' / ' + (d.calls_per_day ?? '–')), h('span', null, '남은 AI 호출')),
+    h('div', {class: 'kpi'}, h('b', null, (d.user_left ?? '–') + ' / ' + (d.user_per_day ?? '–')), h('span', null, '남은 직접 조사')),
     h('div', {class: 'kpi'}, h('b', null, (d.runs || []).filter(r => r.ok).length), h('span', null, '최근 완료')), h('div', {class: 'kpi'}, h('b', null, (d.runs || []).filter(r => !r.ok).length), h('span', null, '최근 실패'))));
+  box.append(card('오늘 AI 호출', h('span', {class: 'tiny muted'}, '한 조사가 모델 셋까지 부를 수 있어요'), h('div', {class: 'small'},
+      '호출 ', u.calls || 0, ' · 쓸 수 있는 답 ', u.ok || 0, ' · 형식이 틀린 답 ', u.invalid || 0, ' · 오류 ', u.errors || 0, u.paid_calls ? ' · 돈이 드는 호출 ' + u.paid_calls : ''),
+    h('div', {class: 'tiny muted'}, '토큰 들어감 ', num(u.tokens_in), ' · 나옴 ', num(u.tokens_out), u.tokens_partial ? ' · 일부 AI는 토큰을 알려 주지 않아 빠졌어요' : ''),
+    (d.calls || []).length ? h('details', {style: 'margin-top:6px'}, h('summary', {class: 'small'}, '호출 기록 ' + d.calls.length + '개'), h('div', {class: 'list'}, d.calls.slice(0, 40).map(callRow))) : null));
   box.append(card('역할마다 맡은 AI', h('span', {class: 'tiny muted'}, '누르면 직접 골라요'), h('div', {class: 'list'}, (d.routing || []).map(roleRow)),
     h('div', {class: 'note'}, '역할마다 모델·생각 깊이·실패하면 쓸 AI를 고를 수 있어요 · 자동이면 연결된 무료·구독 AI 먼저, 돈이 드는 API 키는 설정에서 고른 것만 · 역할마다 성적(출처 있는 발견 비율)이 쌓이면 그 순서로')));
   box.append(card('최근 조사', null, (d.runs || []).length ? h('div', {class: 'list'}, d.runs.slice(0, 30).map(runRow)) : empty('아직 없어요. 테마가 움직이면 그 원인을 조사해요.'),
@@ -1151,6 +1173,8 @@ async function settings(m) {
   const enabled = h('input', {type: 'checkbox', checked: st.enabled ? true : null, id: 'en'});
   const every = h('div', null); const drawEvery = () => every.replaceChildren(sw([[0, '끔'], [15, '15분'], [30, '30분'], [60, '60분']], val.every, v => { val.every = v; drawEvery(); })); drawEvery();
   const perDay = h('input', {type: 'number', min: 0, max: 200, value: st.ai_per_day, style: 'width:80px'});
+  const callsDay = h('input', {type: 'number', min: 0, max: 600, value: st.ai_calls_per_day, style: 'width:80px'});
+  const userDay = h('input', {type: 'number', min: 0, max: 200, value: st.ai_user_per_day, style: 'width:80px'});
   const contact = h('input', {value: st.sec_contact || '', placeholder: '이름 이메일', style: 'width:100%', autocomplete: 'off'});
   const engines = st.engines || [];
   const paid = engines.filter(e => e.paid), free = engines.filter(e => !e.paid);
@@ -1164,8 +1188,10 @@ async function settings(m) {
   const watchBox = h('div', {class: 'links'}); const drawWatch = () => watchBox.replaceChildren(...pickable.map(t => h('button', {style: watch.has(t.id) ? 'background:var(--accent);color:var(--on-accent)' : 'color:var(--text)',
     onclick: () => { watch.has(t.id) ? watch.delete(t.id) : watch.add(t.id); drawWatch(); }}, t.name))); drawWatch();
   const f = (label, small, ctl) => h('div', {class: 'field'}, h('label', null, label, small ? h('small', null, small) : null), ctl);
-  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘', every))));
-  box.append(card('AI 조사', null, h('div', {class: 'form'}, f('하루 최대 횟수', '0이면 저절로 조사하지 않아요', perDay),
+  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘', every)),
+    scheduleNote((S.status || {}).schedule)));
+  box.append(card('AI 조사', null, h('div', {class: 'form'}, f('하루 자동 조사', '0이면 저절로 조사하지 않아요', perDay), f('하루 AI 호출', '실패하면 다른 AI를 부르는 것까지 센 요청 수', callsDay),
+    f('하루 직접 조사', '테마의 AI 조사·환승 분석 (자동 조사와 따로 세요)', userDay),
     h('div', {class: 'small'}, '무료·구독으로 쓰는 AI: ', free.length ? free.map(e => e.label + (e.web ? '' : ' (웹 검색 없음)')).join(', ') : '없음 (ChatGPT·Grok·Claude 구독, NVIDIA·Groq 무료 키를 연결하면 써요)'),
     paid.length ? [h('div', {class: 'small', style: 'margin-top:4px'}, '돈이 드는 AI (고른 것만 써요)'), ...paidBoxes.map(([id, cb]) => f((paid.find(e => e.engine === id) || {}).label || id, id === 'gemini' ? 'Gemini 무료 등급은 보낸 내용이 학습에 쓰일 수 있어요' : 'API 키 요금이 나가요', cb))] : null)));
   box.append(card('SEC 공시', null, h('div', {class: 'form'}, contact, h('div', {class: 'note'}, 'SEC는 자동 요청에 연락처를 요구해요. 비우면 공시 확인이 거절될 수 있어요. 이 값은 SEC 요청 머리글에만 쓰여요.'))));
@@ -1180,12 +1206,23 @@ async function settings(m) {
       h('div', {class: 'tiny muted'}, (t.since ? kst(t.since) + ' 보관 · ' : '') + '종목 ' + (t.members || 0) + '개')),
       h('button', {class: 'pill sm', onclick: () => status(t.id, 'active')}, '다시 감시'))))));
   box.append(h('div', {style: 'display:flex;gap:8px;justify-content:flex-end'}, h('button', {class: 'pill solid', onclick: () => {
-    const body = {enabled: enabled.checked, every: val.every, ai_per_day: +perDay.value, sec_contact: contact.value, paid_ok: paidBoxes.filter(([, cb]) => cb.checked).map(([id]) => id),
+    const body = {enabled: enabled.checked, every: val.every, ai_per_day: +perDay.value, ai_calls_per_day: +callsDay.value, ai_user_per_day: +userDay.value, sec_contact: contact.value, paid_ok: paidBoxes.filter(([, cb]) => cb.checked).map(([id]) => id),
       alerts: {enabled: aEn.checked, min_score: +minScore.value, cooldown_hours: +cool.value, quiet_from: +qf.value, quiet_to: +qt.value, watch_only: wOnly.checked, watch: [...watch]}};
     if (!app) { toast('앱 밖에서는 저장할 수 없어요'); return; }
     const r = JSON.parse(app.saveSettings(JSON.stringify(body)) || '{}');
     toast(r.error ? '저장 실패: ' + r.error : '저장했어요'); if (!r.error) show();
   }}, '저장')));
+}
+
+// Planned against actual: when the next refresh was asked of the system, when one last ran and how late, the week's missed slots
+// (Android may hold a job back: Doze, battery saving). Said as it is; nothing here claims a run that did not happen.
+function scheduleNote(sc) {
+  if (!sc) return null;
+  const lines = [];
+  if (sc.planned) lines.push('다음 예정 ' + kst(sc.planned_label) + (sc.overdue ? ' · 아직 안 돌았어요 (폰이 미뤘을 수 있어요)' : ''));
+  if (sc.last_started) lines.push('마지막 ' + kst(sc.last_label) + (sc.last_by === 'user' ? ' · 직접' : sc.last_delay_min != null ? ' · 예정보다 ' + sc.last_delay_min + '분 늦게' : ''));
+  if (sc.week_runs || sc.week_missed) lines.push('이번 주 예약 실행 ' + sc.week_runs + '번' + (sc.week_missed ? ' · 건너뛴 예약 ' + sc.week_missed + '번' : '') + (sc.week_late ? ' · 15분 넘게 늦은 것 ' + sc.week_late + '번' : ''));
+  return lines.length ? h('div', {class: 'note' + (sc.overdue || sc.week_missed ? ' warn' : '')}, lines.join(' · ')) : null;
 }
 
 // The US regular session in Korean time (23:30–06:00, 22:30–05:00 in US summer time) falls almost wholly in the default quiet hours

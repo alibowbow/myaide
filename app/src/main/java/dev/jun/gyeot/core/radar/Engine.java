@@ -428,6 +428,56 @@ public final class Engine {
         return best == Long.MAX_VALUE ? now + 3_600_000L : best;
     }
 
+    // ---- the schedule as it ran (Android may run a job late, or not at all: Doze, battery savers, a killed app) ----
+
+    /** The slots the schedule had strictly between two moments (runs that should have come and did not, when nothing ran). */
+    public static int missed(long from, long to, int every) {
+        int n = 0;
+        for (long t = nextRun(from, every); t < to && n < 500; t = nextRun(t, every)) n++;
+        return n;
+    }
+    /** The next run as it was set (the job's earliest time). */
+    public static void planned(RadarStore store, long at, long now) throws IOException {
+        JSONObject s = copy(store.read("schedule.json"));
+        Bars.put(s, "planned", at); Bars.put(s, "set_at", now);
+        store.write("schedule.json", s);
+    }
+    /**
+     * One run as it went: when it was planned, when it began and ended, how late, whether it worked, why (the job's own or the
+     * user's), and the slots it missed since the run before. jobs.jsonl keeps every one.
+     */
+    public static JSONObject ran(RadarStore store, String by, long started, long finished, boolean ok, String error, int every) throws IOException {
+        JSONObject s = copy(store.read("schedule.json"));
+        long planned = s.optLong("planned"), prev = s.optLong("last_started");
+        // a run the user started is not the job's: it has no plan to be late against
+        boolean job = by.equals("job");
+        long delay = job && planned > 0 ? Math.max(0, started - planned) : -1;
+        int miss = job && prev > 0 ? Math.max(0, missed(prev, started, every) - 1) : 0;
+        JSONObject row = ThemeMath.Jsonish.obj("key", by + "_" + started, "by", by, "planned", job ? planned : 0, "started", started, "finished", finished,
+                "delay_ms", delay, "missed", miss, "ok", ok, "error", clip(error, 200));
+        store.append("jobs.jsonl", row, "key");
+        Bars.put(s, "last_started", started); Bars.put(s, "last_finished", finished); Bars.put(s, "last_by", by);
+        if (ok) Bars.put(s, "last_ok", finished);
+        if (job) { Bars.put(s, "last_delay_ms", delay); Bars.put(s, "last_missed", miss); }
+        store.write("schedule.json", s);
+        return row;
+    }
+    /** What the screen says of the schedule: the next planned run, the last run, how late it came, what was missed lately. */
+    public static JSONObject schedule(RadarStore store, long now) {
+        JSONObject s = store.read("schedule.json");
+        int missedWeek = 0, late = 0, runs = 0;
+        for (JSONObject j : store.lines("jobs.jsonl")) {
+            if (now - j.optLong("started") > 7L * 86_400_000L || !j.optString("by").equals("job")) continue;
+            runs++; missedWeek += j.optInt("missed");
+            if (j.optLong("delay_ms") > 15 * 60_000L) late++;
+        }
+        long planned = s.optLong("planned");
+        return ThemeMath.Jsonish.obj("planned", planned, "planned_label", MarketClock.both(planned), "overdue", planned > 0 && now - planned > 20 * 60_000L && s.optLong("last_started") < planned,
+                "last_started", s.optLong("last_started"), "last_label", MarketClock.both(s.optLong("last_started")), "last_by", s.optString("last_by"),
+                "last_ok_label", MarketClock.both(s.optLong("last_ok")), "last_delay_min", s.has("last_delay_ms") && s.optLong("last_delay_ms") >= 0 ? Math.round(s.optLong("last_delay_ms") / 60_000.0) : null,
+                "week_runs", runs, "week_missed", missedWeek, "week_late", late);
+    }
+
     // ---- what an AI answer may change ----
 
     /**
@@ -437,13 +487,28 @@ public final class Engine {
      * Returns the logged row (ok, summary, what changed).
      */
     public static JSONObject absorb(RadarStore store, Events.Ask ask, String answer, JSONArray citations, String engine, String label, long now) throws IOException {
+        JSONObject row = read(store, ask, answer, citations, engine, label, now);
+        store.append("agent_runs.jsonl", row, "key");
+        return row;
+    }
+    /**
+     * One answer read as data without logging the look (look() logs it once, after the models it took): an answer that is not
+     * the JSON, or JSON without the schema's parts, is {ok: false, stage, error} and changes nothing; a JSON answer whose findings
+     * carry no source at all is ok but partial (its claims stay 미확인).
+     */
+    public static JSONObject read(RadarStore store, Events.Ask ask, String answer, JSONArray citations, String engine, String label, long now) throws IOException {
         JSONObject row = ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "themes", new JSONArray(ask.themes()), "why", ask.why(),
                 "at", now, "engine", engine, "by", label);
         JSONObject a = Agents.parse(answer);
         if (a == null) {
-            Bars.put(row, "ok", false); Bars.put(row, "error", "정해진 JSON 형식이 아닌 답이라 버렸어요.");
+            Bars.put(row, "ok", false); Bars.put(row, "stage", "parse"); Bars.put(row, "error", "정해진 JSON 형식이 아닌 답이라 버렸어요.");
             Bars.put(row, "summary", clip(answer, 300));
-            store.append("agent_runs.jsonl", row, "key");
+            return row;
+        }
+        String bad = Agents.invalid(a);
+        if (!bad.isEmpty()) {
+            Bars.put(row, "ok", false); Bars.put(row, "stage", "schema"); Bars.put(row, "error", "JSON의 형식이 달라 버렸어요: " + bad);
+            Bars.put(row, "summary", clip(answer, 300));
             return row;
         }
         synchronized (store.themesLock) { return absorbed(store, ask, a, row, citations, engine, label, now); }
@@ -493,7 +558,13 @@ public final class Engine {
         JSONArray cites = new JSONArray();
         for (String u : Agents.urls(citations, null)) if (cites.length() < 20) cites.put(u);
         Bars.put(row, "citations", cites);
-        store.append("agent_runs.jsonl", row, "key");
+        // What the answer stands on: findings with at least one URL, and whether the model's own search tool returned any page
+        // (a web role that answered with URLs its search never returned wrote them itself: the check of each source says more).
+        int sourced = 0, all = f == null ? 0 : f.length();
+        for (int i = 0; i < all; i++) { JSONObject x = f.optJSONObject(i); if (x != null && !Agents.urls(x.optJSONArray("sources"), null).isEmpty()) sourced++; }
+        Bars.put(row, "sourced", sourced);
+        Bars.put(row, "searched", cites.length() > 0);
+        if (all > 0 && sourced == 0) { Bars.put(row, "partial", true); Bars.put(row, "partial_why", "출처가 달린 발견이 없어 모두 미확인으로만 남아요"); }
         store.append("findings.jsonl", ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "by", label, "at", now, "answer", a), "key");
         return row;
     }
@@ -501,6 +572,88 @@ public final class Engine {
     public static void failed(RadarStore store, Events.Ask ask, String engine, String label, String why, long now) throws IOException {
         store.append("agent_runs.jsonl", ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "themes", new JSONArray(ask.themes()), "why", ask.why(),
                 "at", now, "engine", engine, "by", label, "ok", false, "error", clip(why, 300)), "key");
+    }
+
+    // ---- one AI look, model by model ----
+
+    /** One model's reply: its text, the pages its search tool returned, and the tokens it reported (−1: not reported). */
+    public record AiReply(String text, JSONArray citations, long tokensIn, long tokensOut) {
+        public AiReply(String text, JSONArray citations) { this(text, citations, -1, -1); }
+    }
+    /** Sends the look to one model (the app's clients); throws what the request threw. */
+    public interface Caller { AiReply call(Agents.Option by) throws Exception; }
+    /** Reads one reply as data; the row says ok, or stage and error. Nothing is logged by the reader. */
+    public interface Reader { JSONObject read(Events.Ask ask, AiReply reply, Agents.Option by, long now) throws IOException; }
+    /** Which errors end the look: a stop (no failure is logged) and a refusal another model would repeat (no next model). */
+    public interface Failures { boolean cancelled(Exception e); boolean refused(Exception e); }
+    public interface Clock { long now(); }
+
+    /**
+     * One logical AI look over its models in order (at most maxTries): each call is logged in agent_calls.jsonl (model, how long,
+     * what it came to, tokens), and an answer that is not the JSON, or not its schema, goes on to the next model as a failed call
+     * would. Before every call the day's call budget is asked (callsLeft); none left ends the look. The look itself is one row in
+     * agent_runs.jsonl (the answer's, with how many models it took, or the last failure); a stop logs no failure, so the next run
+     * may ask again. Returns that row (ok false when nothing answered; stopped true for a stop).
+     */
+    public static JSONObject look(RadarStore store, Events.Ask ask, List<Agents.Option> plan, int maxTries, java.util.function.IntSupplier callsLeft,
+                                  Caller caller, Reader reader, Failures failures, java.util.function.BooleanSupplier stopped,
+                                  java.util.function.Consumer<String> doing, Clock clock) throws IOException {
+        List<String> tried = new ArrayList<>();
+        String lastWhy = null; Agents.Option lastBy = null;
+        // A look asked again in the same cooldown (after a failure) had the failed one's key, so its answer was never logged.
+        if (store.has("agent_runs.jsonl", "key", ask.key())) ask = new Events.Ask(ask.role(), ask.themes(), ask.why(), ask.key() + "_r" + clock.now());
+        for (int i = 0; i < Math.min(maxTries, plan.size()); i++) {
+            if (stopped.getAsBoolean()) return stoppedRow(ask, tried);
+            if (callsLeft.getAsInt() <= 0) { lastWhy = "오늘 AI 호출 한도를 다 써서 더 부르지 않았어요"; break; }
+            Agents.Option by = plan.get(i); lastBy = by;
+            doing.accept(by.label());
+            long t0 = clock.now();
+            AiReply reply;
+            try {
+                reply = caller.call(by);
+            } catch (Exception e) {
+                boolean cancel = stopped.getAsBoolean() || failures.cancelled(e);
+                call(store, ask, i, by, cancel ? "stopped" : "error", message(e), null, t0, clock.now());
+                tried.add(by.label());
+                if (cancel) return stoppedRow(ask, tried);
+                lastWhy = message(e);
+                if (failures.refused(e)) break;
+                continue;
+            }
+            JSONObject row = reader.read(ask, reply, by, clock.now());
+            boolean ok = row.optBoolean("ok");
+            call(store, ask, i, by, ok ? (row.optBoolean("partial") ? "partial" : "ok") : row.optString("stage", "invalid"), ok ? "" : row.optString("error"), reply, t0, clock.now());
+            tried.add(by.label());
+            if (ok) {
+                Bars.put(row, "attempts", i + 1); Bars.put(row, "tried", new JSONArray(tried));
+                store.append("agent_runs.jsonl", row, "key");
+                return row;
+            }
+            lastWhy = row.optString("error", "읽을 수 없는 답");
+        }
+        if (lastBy == null && lastWhy == null) lastWhy = "이 역할을 맡을 AI가 없어요";
+        JSONObject row = ThemeMath.Jsonish.obj("key", ask.key(), "role", ask.role(), "themes", new JSONArray(ask.themes()), "why", ask.why(),
+                "at", clock.now(), "engine", lastBy == null ? "" : lastBy.engine(), "by", lastBy == null ? "" : lastBy.label(), "ok", false,
+                "error", clip(lastWhy, 300), "attempts", tried.size(), "tried", new JSONArray(tried));
+        store.append("agent_runs.jsonl", row, "key");
+        return row;
+    }
+    static JSONObject stoppedRow(Events.Ask ask, List<String> tried) {
+        return ThemeMath.Jsonish.obj("key", ask.key(), "ok", false, "stopped", true, "error", "멈췄어요", "attempts", tried.size(), "tried", new JSONArray(tried));
+    }
+    static String message(Exception e) { return e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage(); }
+    /** One model call of a look: which, how long, what it came to (ok, partial, parse, schema, error, stopped) and the tokens it reported. */
+    static void call(RadarStore store, Events.Ask ask, int i, Agents.Option by, String result, String error, AiReply reply, long t0, long t1) throws IOException {
+        JSONObject row = ThemeMath.Jsonish.obj("key", ask.key() + "#" + i, "ask", ask.key(), "role", ask.role(), "engine", by.engine(), "model", by.model(),
+                "by", by.label(), "paid", by.paid(), "at", t0, "ms", Math.max(0, t1 - t0), "result", result, "ok", result.equals("ok") || result.equals("partial"),
+                "error", clip(error, 200), "user", ask.key().startsWith(Events.USER_KEY));
+        if (reply != null) {
+            if (reply.tokensIn() >= 0) Bars.put(row, "tokens_in", reply.tokensIn());
+            if (reply.tokensOut() >= 0) Bars.put(row, "tokens_out", reply.tokensOut());
+            Bars.put(row, "citations", reply.citations() == null ? 0 : Agents.urls(reply.citations(), null).size());
+            Bars.put(row, "chars", reply.text() == null ? 0 : reply.text().length());
+        }
+        store.append("agent_calls.jsonl", row, "key");
     }
 
     /** The members of the themes that are moving (early flow and after), for the SEC look. */

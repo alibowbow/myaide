@@ -163,57 +163,65 @@ final class RadarAgents {
     }
 
     /**
-     * Runs the asks in order while stopped says no: each on the best AI for its role, then the next on a failure that another
-     * AI can help with (never a stop or a content refusal). Each answer, or the last failure, is logged. Returns how many answered.
+     * Runs the asks in order while stopped says no: each on the best AI for its role, then the next on a failure another AI can
+     * help with, or on an answer that is not the JSON (Engine.look: every model call logged, the day's call budget asked before
+     * each). A stop aborts the request in flight (stop.cancel). Returns how many answered.
      */
-    static int research(AppStore store, RadarStore radar, Radar.Run run, List<Events.Ask> asks, Set<String> paidOk, BooleanSupplier stopped,
+    static int research(AppStore store, RadarStore radar, Radar.Run run, List<Events.Ask> asks, Set<String> paidOk, Stop stop,
                         java.util.function.Consumer<String> doing) {
         int answered = 0;
         List<Agents.Option> options = options(store, paidOk, radar);
         List<JSONObject> runs = radar.lines("agent_runs.jsonl");
+        int callsPerDay = radar.settings().optInt("ai_calls_per_day", Events.CALLS_PER_DAY);
         for (Events.Ask ask : asks) {
-            if (stopped.getAsBoolean()) break;
+            if (stop.stopped()) break;
             Agents.Role role = Agents.role(ask.role());
             if (role == null || role.need() == Agents.Need.NONE) continue;
-            Agents.Option mine = own(store, role, paidOk, runs, System.currentTimeMillis());
-            String fb = fallback(store, role.id());
-            List<Agents.Option> ranked = Agents.plan(role, options, mine, fb, named(store, fb, paidOk, runs, System.currentTimeMillis()));
-            if (ranked.isEmpty()) continue;
             long now = System.currentTimeMillis();
+            Agents.Option mine = own(store, role, paidOk, runs, now);
+            String fb = fallback(store, role.id());
+            List<Agents.Option> ranked = Agents.plan(role, options, mine, fb, named(store, fb, paidOk, runs, now));
+            if (ranked.isEmpty()) continue;
             ThemeBook book = radar.themes(now);
             String instructions = Agents.instructions(role), input = Engine.brief(ask, role, run, book, now);
-            Exception last = null; Agents.Option lastBy = null;
-            for (int i = 0; i < Math.min(3, ranked.size()); i++) {
-                if (stopped.getAsBoolean()) return answered;
-                Agents.Option by = ranked.get(i); lastBy = by;
-                doing.accept(role.label() + " · " + by.label());
-                // The user's pick answers with its own thinking level; the others with the main chat's.
-                ScopedModels source = by == mine ? ScopedModels.radarIfSet(store, role.id()) : ScopedModels.main(store);
-                try {
-                    Answer a = ask(store, by, role, instructions, input, stopped, source == null ? ScopedModels.main(store) : source, by == mine);
-                    Engine.absorb(radar, ask, a.text, a.sources, by.engine(), by.label(), System.currentTimeMillis());
-                    answered++; last = null;
-                    break;
-                } catch (Exception e) {
-                    if (stopped.getAsBoolean() || Fallback.cancelled(e)) return answered;
-                    last = e;
-                    if (Fallback.refused(e)) break;
-                }
-            }
-            if (last != null && lastBy != null) {
-                try { Engine.failed(radar, ask, lastBy.engine(), lastBy.label(), last.getMessage() == null ? last.getClass().getSimpleName() : last.getMessage(), System.currentTimeMillis()); }
-                catch (Exception unsaved) { /* asked again next time */ }
-            }
+            boolean user = ask.key().startsWith(Events.USER_KEY);
+            try {
+                JSONObject row = Engine.look(radar, ask, ranked, 3,
+                        // the user's own looks have their own count (checked before they start); the radar's stop at the day's calls
+                        () -> user ? 1 : Events.callsLeft(callsPerDay, radar.lines("agent_calls.jsonl"), System.currentTimeMillis()),
+                        by -> {
+                            // The user's pick answers with its own thinking level; the others with the main chat's.
+                            ScopedModels source = by == mine ? ScopedModels.radarIfSet(store, role.id()) : ScopedModels.main(store);
+                            return ask(store, by, role, instructions, input, stop, source == null ? ScopedModels.main(store) : source, by == mine);
+                        },
+                        (a, reply, by, at) -> Engine.read(radar, a, reply.text(), reply.citations(), by.engine(), by.label(), at),
+                        FAILURES, stop::stopped, who -> doing.accept(role.label() + " · " + who), System::currentTimeMillis);
+                if (row.optBoolean("ok")) answered++;
+                if (row.optBoolean("stopped")) break;
+            } catch (java.io.IOException unsaved) { /* asked again next time */ }
         }
         return answered;
     }
+    /** A stop for one run of looks: the flag, and the request in flight aborted (RequestAbort) so a long answer does not run on. */
+    static final class Stop {
+        private final BooleanSupplier also;
+        private final java.util.concurrent.atomic.AtomicBoolean flag = new java.util.concurrent.atomic.AtomicBoolean();
+        final AtomicReference<Runnable> inFlight = new AtomicReference<>();
+        Stop(BooleanSupplier also) { this.also = also == null ? () -> false : also; }
+        boolean stopped() { return flag.get() || also.getAsBoolean(); }
+        void stop() { flag.set(true); dev.jun.gyeot.core.RequestAbort.cancel(inFlight); }
+    }
+    static final Engine.Failures FAILURES = new Engine.Failures() {
+        @Override public boolean cancelled(Exception e) { return Fallback.cancelled(e) || e instanceof CancellationException; }
+        @Override public boolean refused(Exception e) { return Fallback.refused(e); }
+    };
 
     /**
      * The 환승 분석's AI look (the user asked: outside the daily count): the 환승 분석 role's AI (the user's pick first, then the
      * role's order), the next one on a failure another AI can help with or an answer that is not the JSON. The answer is data only
      * (Switch.readAi); the run is logged like the others. Returns readAi's object, or {ok: false, error} saying why.
      */
-    static JSONObject switchLook(AppStore store, RadarStore radar, JSONObject result, Set<String> paidOk, BooleanSupplier stopped,
+    static JSONObject switchLook(AppStore store, RadarStore radar, JSONObject result, Set<String> paidOk, Stop stop,
                                  java.util.function.Consumer<String> doing) {
         Agents.Role role = Agents.role("switcher");
         long now = System.currentTimeMillis();
@@ -225,33 +233,25 @@ final class RadarAgents {
                 Events.USER_KEY + "switch_" + result.optString("id"));
         if (ranked.isEmpty()) return dev.jun.gyeot.core.radar.Switch.aiFailed(why(role), now);
         String instructions = dev.jun.gyeot.core.radar.Switch.instructions(), input = dev.jun.gyeot.core.radar.Switch.brief(result);
-        String lastWhy = null; Agents.Option lastBy = null;
-        for (int i = 0; i < Math.min(3, ranked.size()); i++) {
-            if (stopped.getAsBoolean()) break;
-            Agents.Option by = ranked.get(i); lastBy = by;
-            doing.accept(by.label());
-            ScopedModels source = by == mine ? ScopedModels.radarIfSet(store, role.id()) : ScopedModels.main(store);
-            try {
-                Answer a = ask(store, by, role, instructions, input, stopped, source == null ? ScopedModels.main(store) : source, by == mine);
-                JSONObject ai = dev.jun.gyeot.core.radar.Switch.readAi(a.text, a.sources, result, by.label(), System.currentTimeMillis());
-                if (ai.optBoolean("ok")) {
-                    try { radar.append("agent_runs.jsonl", dev.jun.gyeot.core.radar.Switch.runRow(ask.key(), role.id(), ask.why(), by.engine(), by.label(), ai, System.currentTimeMillis()), "key"); }
-                    catch (Exception unsaved) { /* the answer is kept with the analysis */ }
-                    return ai;
-                }
-                lastWhy = ai.optString("error");
-            } catch (Exception e) {
-                if (stopped.getAsBoolean() || Fallback.cancelled(e)) break;
-                lastWhy = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                if (Fallback.refused(e)) break;
-            }
+        JSONObject[] answer = {null};
+        try {
+            JSONObject row = Engine.look(radar, ask, ranked, 3, () -> 1,
+                    by -> {
+                        ScopedModels source = by == mine ? ScopedModels.radarIfSet(store, role.id()) : ScopedModels.main(store);
+                        return ask(store, by, role, instructions, input, stop, source == null ? ScopedModels.main(store) : source, by == mine);
+                    },
+                    (a, reply, by, at) -> {
+                        JSONObject ai = dev.jun.gyeot.core.radar.Switch.readAi(reply.text(), reply.citations(), result, by.label(), at);
+                        if (!ai.optBoolean("ok")) return new JSONObject(java.util.Map.of("ok", false, "stage", "parse", "error", ai.optString("error")));
+                        answer[0] = ai;
+                        return dev.jun.gyeot.core.radar.Switch.runRow(a.key(), role.id(), a.why(), by.engine(), by.label(), ai, at);
+                    },
+                    FAILURES, stop::stopped, doing, System::currentTimeMillis);
+            if (row.optBoolean("ok") && answer[0] != null) return answer[0];
+            return dev.jun.gyeot.core.radar.Switch.aiFailed((row.optString("by").isEmpty() ? "" : row.optString("by") + ": ") + row.optString("error", "멈췄어요"), System.currentTimeMillis());
+        } catch (java.io.IOException unsaved) {
+            return answer[0] != null ? answer[0] : dev.jun.gyeot.core.radar.Switch.aiFailed("기록하지 못했어요: " + unsaved.getMessage(), System.currentTimeMillis());
         }
-        String why = lastWhy == null ? "멈췄어요" : lastWhy;
-        if (lastBy != null) {
-            try { Engine.failed(radar, ask, lastBy.engine(), lastBy.label(), why, System.currentTimeMillis()); }
-            catch (Exception unsaved) { /* said on the page */ }
-        }
-        return dev.jun.gyeot.core.radar.Switch.aiFailed((lastBy == null ? "" : lastBy.label() + ": ") + why, System.currentTimeMillis());
     }
 
     /** Why a look the user asked for did not answer, in words: the AI and its error from the run's log, or that no AI could take it. */
@@ -266,29 +266,40 @@ final class RadarAgents {
         return "조사하지 못했어요: " + (role == null ? "모르는 역할이에요" : why(role));
     }
 
-    record Answer(String text, JSONArray sources) {}
     /** One request: Grok with web and X search for the social role, else the main chat's client with web search where it can. */
-    static Answer ask(AppStore store, Agents.Option by, Agents.Role role, String instructions, String input, BooleanSupplier stopped) throws Exception {
-        return ask(store, by, role, instructions, input, stopped, ScopedModels.main(store), false);
+    static Engine.AiReply ask(AppStore store, Agents.Option by, Agents.Role role, String instructions, String input, Stop stop) throws Exception {
+        return ask(store, by, role, instructions, input, stop, ScopedModels.main(store), false);
     }
-    /** The same with the choice the model comes from (picked: the role's own, whose thinking level is used for Grok's X search too). */
-    static Answer ask(AppStore store, Agents.Option by, Agents.Role role, String instructions, String input, BooleanSupplier stopped, ScopedModels source, boolean picked) throws Exception {
-        AtomicReference<Runnable> cancel = new AtomicReference<>();
-        Runnable guard = () -> { if (stopped.getAsBoolean()) throw new CancellationException("stopped"); };
+    /**
+     * The same with the choice the model comes from (picked: the role's own, whose thinking level is used for Grok's X search too).
+     * The request's abort is the stop's in-flight one, so a stop ends the answer being written, not only the next request.
+     */
+    static Engine.AiReply ask(AppStore store, Agents.Option by, Agents.Role role, String instructions, String input, Stop stop, ScopedModels source, boolean picked) throws Exception {
+        AtomicReference<Runnable> cancel = stop.inFlight;
+        cancel.set(null);
+        Runnable guard = () -> { if (stop.stopped()) throw new CancellationException("stopped"); };
+        guard.run();
         if (WorkBook.GROK.equals(by.engine()) && role.need() == Agents.Need.X) {
             String level = picked ? source.effectiveEffort(by.engine(), by.model()) : "";
             WorkClient.Result r = GrokWorkClient.searchWebAndX(store.grok, by.model(), instructions, input, level == null || level.isBlank() ? "low" : level, guard, cancel);
             UsageLedger.count(store, dev.jun.gyeot.core.BrainRoutes.RADAR, WorkBook.GROK, by.model(), r.usage);
             if (r.text == null || r.text.isBlank()) throw new IllegalStateException("빈 답을 보냈어요.");
-            return new Answer(r.text, r.sources == null ? new JSONArray() : r.sources);
+            return new Engine.AiReply(r.text, r.sources == null ? new JSONArray() : r.sources, tokensIn(r.usage), tokensOut(r.usage));
         }
         ScopedModels.Answer who = new ScopedModels.Answer(by.engine(), by.model(), source, false);
         boolean web = by.web() && role.need() != Agents.Need.FAST;
         dev.jun.gyeot.core.Usage[] used = {null};
         MainRequest request = MainRequest.of(instructions, input).tools(web, false).searchAlways(web).onUsage(u -> used[0] = u);
         MainAdapters.Reply r = MainAdapters.send(store, who.selection(), request, guard, cancel);
-        UsageLedger.count(store, dev.jun.gyeot.core.BrainRoutes.RADAR, by.engine(), by.model(), used[0] == null ? r.usage() : used[0]);
+        dev.jun.gyeot.core.Usage usage = used[0] == null ? r.usage() : used[0];
+        UsageLedger.count(store, dev.jun.gyeot.core.BrainRoutes.RADAR, by.engine(), by.model(), usage);
         if (r.text() == null || r.text().isBlank()) throw new IllegalStateException("빈 답을 보냈어요.");
-        return new Answer(r.text(), r.sources());
+        return new Engine.AiReply(r.text(), r.sources(), tokensIn(usage), tokensOut(usage));
     }
+    /** The prompt's tokens as the provider counted them (cached reads too), −1 when it said nothing. */
+    static long tokensIn(dev.jun.gyeot.core.Usage u) {
+        if (u == null || u.input() == null && u.cacheRead() == null) return -1;
+        return (u.input() == null ? 0 : u.input()) + (u.cacheRead() == null ? 0 : u.cacheRead()) + (u.cacheWrite() == null ? 0 : u.cacheWrite());
+    }
+    static long tokensOut(dev.jun.gyeot.core.Usage u) { return u == null || u.output() == null ? -1 : u.output(); }
 }

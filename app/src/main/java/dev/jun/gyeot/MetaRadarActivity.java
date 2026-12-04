@@ -49,7 +49,6 @@ public final class MetaRadarActivity extends Activity {
     private RadarEngine engine;
     private boolean destroyed, ready;
     private final Runnable changed = () -> main.post(this::pushStatus);
-    private final java.util.concurrent.atomic.AtomicBoolean asking = new java.util.concurrent.atomic.AtomicBoolean();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -260,34 +259,23 @@ public final class MetaRadarActivity extends Activity {
                 return "ok:" + id;
             } catch (Exception e) { return "추가하지 못했어요: " + e.getMessage(); }
         }
-        /** One AI look at a theme now (the user asked: outside the day's budget), by the best AI for the role. */
+        /**
+         * One AI look at a theme now (the user asked: outside the radar's own count, inside the user's own a day), by the best AI for
+         * the role. It goes to the front of the looks' queue and finishes if the screen closes; 'stopResearch' ends it.
+         */
         @JavascriptInterface public String research(String id, String role) {
-            if (!asking.compareAndSet(false, true)) return "다른 조사가 아직 진행 중이에요.";
             String r = role == null || role.isBlank() ? "corporate" : role;
-            if (dev.jun.gyeot.core.radar.Agents.role(r) == null) { asking.set(false); return "모르는 역할이에요."; }
+            if (dev.jun.gyeot.core.radar.Agents.role(r) == null) return "모르는 역할이에요.";
             long now = System.currentTimeMillis();
             ThemeBook.Theme t = engine.store.themes(now).theme(id);
-            if (t == null) { asking.set(false); return "테마를 찾지 못했어요."; }
-            new Thread(() -> {
-                String said = "조사하지 못했어요.";
-                try {
-                    Events.Ask ask = new Events.Ask(r, List.of(id), "직접 요청: " + t.name, Events.USER_KEY + r + "_" + id + "_" + now);
-                    Radar.Run run = engine.current();
-                    AppStore app = ((GyeotApp) getApplication()).store();
-                    // The user asked: it finishes even if the screen closes.
-                    int answered = RadarAgents.research(app, engine.store, run, List.of(ask), RadarEngine.paidOk(engine.store.settings()), () -> false, what -> {});
-                    said = answered > 0 ? "조사를 마쳤어요" : RadarAgents.failure(engine.store, ask.key(), dev.jun.gyeot.core.radar.Agents.role(r));
-                    recompute();
-                } catch (RuntimeException e) {
-                    said = "조사하지 못했어요: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-                } finally {
-                    asking.set(false);
-                    String told = said;
-                    main.post(() -> { if (web != null && !destroyed) web.evaluateJavascript("window.radarResearched&&radarResearched(" + JSONObject.quote(id) + "," + JSONObject.quote(told) + ")", null); });
-                }
-            }, "meta-radar-ask").start();
-            return "";
+            if (t == null) return "테마를 찾지 못했어요.";
+            Events.Ask ask = new Events.Ask(r, List.of(id), "직접 요청: " + t.name, Events.USER_KEY + r + "_" + id + "_" + now);
+            boolean queued = engine.ask(ask, said ->
+                    main.post(() -> { if (web != null && !destroyed) web.evaluateJavascript("window.radarResearched&&radarResearched(" + JSONObject.quote(id) + "," + JSONObject.quote(said) + ")", null); }));
+            return queued ? "" : "오늘 직접 시키는 AI 조사 횟수를 다 썼어요 (설정에서 바꿀 수 있어요).";
         }
+        /** Stops the AI look that runs (the request in flight is aborted) and the ones waiting, and the 환승 분석. */
+        @JavascriptInterface public void stopResearch() { engine.stopResearch(); RadarSwitch.stop(); }
         /**
          * 환승 분석 asked (준: "A주식 B주식 티커를 각각 입력하면 환승하는게 어떤지 평가해주고"): runs off this thread and finishes if the
          * screen closes; the page hears radarSwitched(id, words) once the numbers are saved and again when the AI answered.

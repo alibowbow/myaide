@@ -23,9 +23,21 @@ public final class RadarJob extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         stopped.set(false);
         new Thread(() -> {
-            try { RadarEngine.get(this).runHere(stopped::get, true); }
-            catch (RuntimeException quiet) { /* the next run tries again */ }
+            RadarEngine engine = RadarEngine.get(this);
+            long began = System.currentTimeMillis();
+            boolean ok = false; String why = "";
+            try {
+                ok = engine.runHere(stopped::get, true);
+                if (!ok) why = "이미 새로 고치는 중";
+                else if (!engine.lastError().isEmpty()) { ok = false; why = engine.lastError(); }
+                // The looks the refresh earned run in their own queue; the job keeps the process while they do, within its time.
+                if (!stopped.get()) engine.awaitResearch(stopped::get, 8 * 60_000L);
+            }
+            catch (RuntimeException quiet) { why = quiet.getMessage() == null ? quiet.getClass().getSimpleName() : quiet.getMessage(); }
             finally {
+                try { Engine.ran(engine.store, "job", began, System.currentTimeMillis(), ok && !stopped.get(), stopped.get() ? "시스템이 작업을 멈춤" : why,
+                        engine.store.settings().optInt("every", 30)); }
+                catch (Exception unsaved) { /* the next run is still set */ }
                 schedule(getApplicationContext());
                 new Handler(Looper.getMainLooper()).post(() -> jobFinished(params, false));
             }
@@ -45,6 +57,7 @@ public final class RadarJob extends JobService {
             JobInfo job = new JobInfo.Builder(JOB, new ComponentName(c, RadarJob.class)).setMinimumLatency(Math.max(0, at - now))
                     .setOverrideDeadline(Math.max(0, at - now) + 20 * 60_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build();
             jobs.schedule(job);
+            try { Engine.planned(RadarEngine.get(c).store, at, now); } catch (Exception unsaved) { /* the screen shows the last one */ }
         } catch (RuntimeException refused) { /* the next app start sets it */ }
     }
 }

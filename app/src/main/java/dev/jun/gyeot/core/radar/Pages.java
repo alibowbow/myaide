@@ -25,7 +25,8 @@ public final class Pages {
     /** Defaults the settings page starts from (the user's own settings.json wins key by key). */
     public static JSONObject settings(RadarStore store) {
         JSONObject s = store.settings();
-        JSONObject out = ThemeMath.Jsonish.obj("enabled", true, "every", 30, "ai_per_day", 16, "paid_ok", new JSONArray(), "sec_contact", "",
+        JSONObject out = ThemeMath.Jsonish.obj("enabled", true, "every", 30, "ai_per_day", Events.LOOKS_PER_DAY, "ai_calls_per_day", Events.CALLS_PER_DAY,
+                "ai_user_per_day", Events.USER_PER_DAY, "paid_ok", new JSONArray(), "sec_contact", "",
                 "alerts", Events.Settings.standard().toJson());
         for (String k : Bars.keys(s)) Bars.put(out, k, s.opt(k));
         JSONObject a = Events.Settings.of(s.optJSONObject("alerts")).toJson();
@@ -52,7 +53,9 @@ public final class Pages {
         JSONObject s = Engine.copy(store.settings());
         if (sent.has("enabled")) Bars.put(s, "enabled", sent.optBoolean("enabled", true));
         if (sent.has("every")) { int e = sent.optInt("every", 30); Bars.put(s, "every", e == 0 || e == 15 || e == 30 || e == 60 ? e : 30); }
-        if (sent.has("ai_per_day")) Bars.put(s, "ai_per_day", Math.max(0, Math.min(200, sent.optInt("ai_per_day", 16))));
+        if (sent.has("ai_per_day")) Bars.put(s, "ai_per_day", Math.max(0, Math.min(200, sent.optInt("ai_per_day", Events.LOOKS_PER_DAY))));
+        if (sent.has("ai_calls_per_day")) Bars.put(s, "ai_calls_per_day", Math.max(0, Math.min(600, sent.optInt("ai_calls_per_day", Events.CALLS_PER_DAY))));
+        if (sent.has("ai_user_per_day")) Bars.put(s, "ai_user_per_day", Math.max(0, Math.min(200, sent.optInt("ai_user_per_day", Events.USER_PER_DAY))));
         if (sent.has("sec_contact")) {
             String c = sent.optString("sec_contact").replaceAll("[\\r\\n\\t]", " ").trim();
             Bars.put(s, "sec_contact", c.length() > 120 ? c.substring(0, 120) : c);
@@ -268,12 +271,19 @@ public final class Pages {
 
     /** routing: what the app chose for each role now (role → label, or why none), from the connected AIs. */
     public static JSONObject desk(RadarStore store, JSONArray routing, int perDay, long now) {
-        List<JSONObject> runs = store.lines("agent_runs.jsonl");
+        List<JSONObject> runs = store.lines("agent_runs.jsonl"), calls = store.lines("agent_calls.jsonl");
+        JSONObject settings = store.settings();
+        int callsPerDay = settings.optInt("ai_calls_per_day", Events.CALLS_PER_DAY), userPerDay = settings.optInt("ai_user_per_day", Events.USER_PER_DAY);
         JSONObject o = new JSONObject();
         Bars.put(o, "routing", routing);
         Bars.put(o, "runs", newest(runs, 80));
         Bars.put(o, "per_day", perDay);
         Bars.put(o, "left_today", Events.budgetLeft(perDay, runs, now));
+        // Questions (looks) and requests (model calls) apart: one look may take up to three models.
+        Bars.put(o, "calls_per_day", callsPerDay); Bars.put(o, "calls_left", Events.callsLeft(callsPerDay, calls, now));
+        Bars.put(o, "user_per_day", userPerDay); Bars.put(o, "user_left", Events.userLeft(userPerDay, runs, now));
+        Bars.put(o, "calls", newest(calls, 60));
+        Bars.put(o, "usage_today", usageToday(calls, now));
         JSONArray cands = new JSONArray();
         Map<String, List<JSONObject>> by = new HashMap<>();
         for (JSONObject d : store.lines("discoveries.jsonl")) by.computeIfAbsent(d.optString("theme"), k -> new ArrayList<>()).add(d);
@@ -294,6 +304,23 @@ public final class Pages {
         Bars.put(o, "candidates", cands);
         Bars.put(o, "rule", "새 테마 후보는 서로 다른 AI 둘이 출처와 함께 확인하고 출처가 '검증'일 때만 감시 테마가 돼요 · 표 대결로 정하지 않아요 · 출처 없는 주장은 '미확인'으로만 남아요");
         return o;
+    }
+
+    /** Today's model calls (KST) by what they came to, the tokens the providers reported, and the calls on a paid key. */
+    static JSONObject usageToday(List<JSONObject> calls, long now) {
+        java.time.LocalDate today = Instant.ofEpochMilli(now).atZone(MarketClock.KST).toLocalDate();
+        int n = 0, ok = 0, invalid = 0, errors = 0, paid = 0; long in = 0, out = 0; boolean unknown = false;
+        for (JSONObject c : calls) {
+            if (!Instant.ofEpochMilli(c.optLong("at")).atZone(MarketClock.KST).toLocalDate().equals(today)) continue;
+            n++;
+            String r = c.optString("result");
+            if (r.equals("ok") || r.equals("partial")) ok++; else if (r.equals("parse") || r.equals("schema")) invalid++; else if (!r.equals("stopped")) errors++;
+            if (c.optBoolean("paid")) paid++;
+            if (c.has("tokens_in")) in += c.optLong("tokens_in"); else unknown = true;
+            if (c.has("tokens_out")) out += c.optLong("tokens_out");
+        }
+        return ThemeMath.Jsonish.obj("calls", n, "ok", ok, "invalid", invalid, "errors", errors, "paid_calls", paid, "tokens_in", in, "tokens_out", out,
+                "tokens_partial", unknown);
     }
 
     // ---- the forecast journal ----

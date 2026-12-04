@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import dev.jun.gyeot.core.RequestAbort;
+import dev.jun.gyeot.core.radar.Agents;
 import dev.jun.gyeot.core.radar.Engine;
 import dev.jun.gyeot.core.radar.Events;
 import dev.jun.gyeot.core.radar.Radar;
@@ -76,6 +77,9 @@ final class RadarEngine {
             JSONObject s = store.settings();
             o.put("next", Engine.nextRun(System.currentTimeMillis(), s.optInt("every", 30)));
             o.put("enabled", s.optBoolean("enabled", true));
+            o.put("research", new JSONObject().put("running", researching.get() != null).put("doing", researchDoing)
+                    .put("queued", userAsks.size() + autoAsks.size()).put("user_queued", userAsks.size()));
+            o.put("schedule", Engine.schedule(store, System.currentTimeMillis()));
         } catch (org.json.JSONException ignored) { }
         return o;
     }
@@ -92,6 +96,7 @@ final class RadarEngine {
         }
     }
     List<String> notes() { return notes; }
+    String lastError() { return error == null ? "" : error; }
     /** After the theme book or the catalysts changed (the screen, an AI look): the run again from the files, pure. */
     void recompute() {
         try { last = Radar.run(Engine.input(store, fetched, System.currentTimeMillis())); }
@@ -106,8 +111,14 @@ final class RadarEngine {
         if (!running.compareAndSet(false, true)) return false;
         stop.set(false);
         new Thread(() -> {
+            long began = System.currentTimeMillis();
             try { refresh(stop::get, research); }
-            finally { running.set(false); changed(); }
+            finally {
+                running.set(false);
+                try { Engine.ran(store, "user", began, System.currentTimeMillis(), error.isEmpty() && !stop.get(), stop.get() ? "멈춤" : error, store.settings().optInt("every", 30)); }
+                catch (Exception unsaved) { /* said on the screen */ }
+                changed();
+            }
         }, "meta-radar").start();
         changed();
         return true;
@@ -119,7 +130,86 @@ final class RadarEngine {
         try { refresh(() -> stopped.getAsBoolean() || stop.get(), research); return true; }
         finally { running.set(false); changed(); }
     }
-    void stop() { stop.set(true); RequestAbort.cancel(cancel); }
+    /** Stops the refresh and the AI looks (the screen's 멈춤; the job's stop). */
+    void stop() { stop.set(true); RequestAbort.cancel(cancel); stopResearch(); }
+
+    // ---- AI looks: their own queue, so a refresh never waits for a model ----
+
+    /** One look waiting: the ask, the run it is about, and who hears the end (a look the user asked for). */
+    private record Queued(Events.Ask ask, Radar.Run run, java.util.function.Consumer<String> told) {}
+    private final java.util.concurrent.LinkedBlockingDeque<Queued> userAsks = new java.util.concurrent.LinkedBlockingDeque<>(), autoAsks = new java.util.concurrent.LinkedBlockingDeque<>();
+    private final AtomicReference<RadarAgents.Stop> researching = new AtomicReference<>();
+    private final AtomicBoolean worker = new AtomicBoolean();
+    private volatile String researchDoing = "";
+
+    /** The radar's own looks (after a refresh): queued behind the user's; a look already queued for the same key is not added twice. */
+    void queue(List<Events.Ask> asks, Radar.Run run) {
+        for (Events.Ask a : asks) {
+            boolean dup = false;
+            for (Queued q : autoAsks) if (q.ask().key().equals(a.key())) dup = true;
+            if (!dup) autoAsks.add(new Queued(a, run, null));
+        }
+        work();
+    }
+    /** A look the user asked for: first in line; false when the day's count for the user's looks is used up. */
+    boolean ask(Events.Ask ask, java.util.function.Consumer<String> told) {
+        if (Events.userLeft(store.settings().optInt("ai_user_per_day", Events.USER_PER_DAY), store.lines("agent_runs.jsonl"), System.currentTimeMillis())
+                - userAsks.size() <= 0) return false;
+        userAsks.add(new Queued(ask, null, told));
+        work();
+        return true;
+    }
+    /** Stops the look in flight (its request aborted) and drops the queued ones; nothing is logged as a failure. */
+    void stopResearch() {
+        List<Queued> dropped = new ArrayList<>(userAsks);
+        userAsks.clear(); autoAsks.clear();
+        RadarAgents.Stop s = researching.get();
+        if (s != null) s.stop();
+        for (Queued q : dropped) if (q.told() != null) q.told().accept("멈췄어요");
+    }
+    /** Whether looks are running or waiting (the job keeps the process for them). */
+    boolean researchBusy() { return researching.get() != null || !userAsks.isEmpty() || !autoAsks.isEmpty(); }
+    /** Waits while looks run or wait, until stopped or the time is up (the job's own limit). */
+    void awaitResearch(BooleanSupplier stopped, long maxMs) {
+        long until = System.currentTimeMillis() + maxMs;
+        while (researchBusy() && System.currentTimeMillis() < until) {
+            if (stopped.getAsBoolean()) { stopResearch(); return; }
+            try { Thread.sleep(500); } catch (InterruptedException e) { stopResearch(); return; }
+        }
+    }
+    private void work() {
+        if (!worker.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                for (Queued q; (q = userAsks.isEmpty() ? autoAsks.poll() : userAsks.poll()) != null; ) one(q);
+            } finally {
+                worker.set(false);
+                researchDoing = "";
+                changed();
+                if (!userAsks.isEmpty() || !autoAsks.isEmpty()) work();
+            }
+        }, "meta-radar-research").start();
+    }
+    private void one(Queued q) {
+        RadarAgents.Stop s = new RadarAgents.Stop(null);
+        researching.set(s);
+        String said = "조사하지 못했어요.";
+        try {
+            AppStore appStore = ((GyeotApp) app).store();
+            Radar.Run run = q.run() != null ? q.run() : current();
+            int answered = RadarAgents.research(appStore, store, run, List.of(q.ask()), paidOk(store.settings()), s, what -> { researchDoing = what; changed(); });
+            Events.Ask a = q.ask();
+            Agents.Role role = Agents.role(a.role());
+            said = s.stopped() ? "멈췄어요" : answered > 0 ? "조사를 마쳤어요" : RadarAgents.failure(store, a.key(), role);
+            // What the look found counts at once: the run again from the files (tracks moved once, in after).
+            if (answered > 0) recompute();
+        } catch (RuntimeException e) {
+            said = "조사하지 못했어요: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        } finally {
+            researching.set(null);
+            if (q.told() != null) try { q.told().accept(said); } catch (RuntimeException ignored) { }
+        }
+    }
 
     private void refresh(BooleanSupplier stopped, boolean research) {
         started = System.currentTimeMillis(); error = ""; doing("시세 받는 중 (Nasdaq)");
@@ -136,8 +226,9 @@ final class RadarEngine {
             Radar.Run r = Radar.run(in);
             last = r;
             JSONObject settings = store.settings();
-            int perDay = settings.optInt("ai_per_day", 16);
-            Engine.Outcome o = Engine.after(store, in, r, perDay, now);
+            int perDay = settings.optInt("ai_per_day", Events.LOOKS_PER_DAY);
+            // Looks still waiting in the queue are not in the log yet: they count against the day's looks already.
+            Engine.Outcome o = Engine.after(store, in, r, Math.max(0, perDay - autoAsks.size() - (researching.get() != null ? 1 : 0)), now);
             notify(o.alerts, r.provisional);
             if (o.forecastsAdded > 0) said.add("새 예측 기록 " + o.forecastsAdded + "개");
             if (o.forecastsScored > 0) said.add("채점한 예측 " + o.forecastsScored + "개");
@@ -151,12 +242,10 @@ final class RadarEngine {
                     catch (IOException e) { said.add("SEC 공시를 읽지 못했어요: " + e.getMessage()); }
                 }
             }
+            // The looks it earned go to their own queue (one model at a time, the user's first): the next refresh does not wait for them.
             if (research && !o.asks.isEmpty() && !stopped.getAsBoolean() && perDay > 0) {
-                AppStore appStore = ((GyeotApp) app).store();
-                Set<String> paidOk = paidOk(settings);
-                int answered = RadarAgents.research(appStore, store, r, o.asks, paidOk, stopped, this::doing);
-                said.add("AI 조사 " + answered + "/" + o.asks.size() + "건");
-                reread |= answered > 0;
+                queue(o.asks, r);
+                said.add("AI 조사 " + o.asks.size() + "건을 차례로 맡겼어요");
             }
             // The filings' risk and the catalysts found count in the scores: the run again for the screen, at once (pure; tracks moved
             // once, in after). Before, new filings waited for the next refresh when no AI look answered. The saved files hold them, so

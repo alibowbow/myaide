@@ -82,6 +82,8 @@ public final class MetaRadarRegression {
         pages(bars);
         picks(bars);
         switches(bars);
+        looks();
+        schedule();
 
         System.out.println("MetaRadarRegression: " + pass + " passed, " + fail + " failed");
         for (String f : failures) System.out.println("  FAIL " + f);
@@ -1292,5 +1294,101 @@ public final class MetaRadarRegression {
         check("settings: a contact cannot add a header line", !saved.optString("sec_contact").contains("\n") && !saved.optString("sec_contact").contains("\r"));
         check("settings: only connected engines may be allowed to cost money", saved.optJSONArray("paid_ok").length() == 1 && saved.optJSONArray("paid_ok").optString(0).equals("claude"));
         check("settings: defaults when nothing is saved", Pages.settings(new RadarStore(Files.createTempDirectory("radar-empty"))).optInt("every") == 30);
+    }
+
+    /**
+     * One AI look over its models (V2 §9): an answer that is not the JSON, or not its schema, goes on to the next model and is not
+     * counted as answered; every call is logged apart from the look; the day's calls are their own budget; a stop logs no failure;
+     * a look asked again in the same cooldown keeps its own row.
+     */
+    static void looks() throws Exception {
+        RadarStore s = new RadarStore(Files.createTempDirectory("radar-looks"));
+        long now = et(2026, 12, 3, 21, 0);
+        long[] clock = {now};
+        Engine.Clock c = () -> clock[0] += 1000;
+        Agents.Option a = opt("chatgpt", "gpt", true), b = opt("grok", "grok", true), d = opt("claude", "claude", true);
+        Engine.Failures plain = new Engine.Failures() {
+            public boolean cancelled(Exception e) { return e instanceof java.util.concurrent.CancellationException; }
+            public boolean refused(Exception e) { return e.getMessage() != null && e.getMessage().contains("refused"); }
+        };
+        String good = new JSONObject().put("summary", "ok").put("findings", new JSONArray().put(new JSONObject().put("claim", "NIST PQC deadline")
+                .put("sources", new JSONArray().put("https://www.nist.gov/news/2026/pqc-deadline")).put("published_at", "2026-12-01").put("themes", new JSONArray().put("pqc")))).toString();
+        Map<String, String> replies = new HashMap<>(Map.of("chatgpt", "죄송해요, 지금은 JSON으로 못 드려요", "grok", "{\"answer\": \"다른 모양\"}", "claude", good));
+        List<String> called = new ArrayList<>();
+        Engine.Caller caller = by -> { called.add(by.engine()); return new Engine.AiReply(replies.get(by.engine()), new JSONArray().put("https://www.nist.gov/news/2026/pqc-deadline"), 1200, 300); };
+        Engine.Reader reader = (ask, reply, by, at) -> Engine.read(s, ask, reply.text(), reply.citations(), by.engine(), by.label(), at);
+        Events.Ask ask = new Events.Ask("policy", List.of("pqc"), "PQC", "a_policy_pqc_9");
+        JSONObject row = Engine.look(s, ask, List.of(a, b, d), 3, () -> 10, caller, reader, plain, () -> false, x -> {}, c);
+        check("look: prose and a JSON of another shape go on to the next model", called.equals(List.of("chatgpt", "grok", "claude")) && row.optBoolean("ok") && row.optInt("attempts") == 3);
+        List<JSONObject> calls = s.lines("agent_calls.jsonl");
+        check("look: each call logged with what it came to", calls.size() == 3 && calls.get(0).optString("result").equals("parse") && calls.get(1).optString("result").equals("schema")
+                && calls.get(2).optString("result").equals("ok") && calls.get(2).optLong("tokens_in") == 1200 && calls.get(2).optLong("tokens_out") == 300);
+        check("look: one row for the look, the answer's", s.lines("agent_runs.jsonl").size() == 1 && s.lines("agent_runs.jsonl").get(0).optString("engine").equals("claude"));
+        check("look: the answer's catalyst is kept", s.catalysts().stream().anyMatch(x -> x.title.equals("NIST PQC deadline")));
+
+        // all three out of form: a failed look, never counted answered
+        replies.put("claude", "```\n{not json\n```");
+        called.clear();
+        JSONObject failed = Engine.look(s, new Events.Ask("policy", List.of("pqc"), "PQC", "a_policy_pqc_10"), List.of(a, b, d), 3, () -> 10, caller, reader, plain, () -> false, x -> {}, c);
+        check("look: nothing in form is a failure, with the last reason", !failed.optBoolean("ok") && failed.optInt("attempts") == 3 && failed.optString("error").contains("JSON"));
+        // the call budget: stops calling models when the day's calls are used
+        int[] left = {1};
+        called.clear();
+        JSONObject budget = Engine.look(s, new Events.Ask("policy", List.of("pqc"), "PQC", "a_policy_pqc_11"), List.of(a, b, d), 3, () -> left[0]--, caller, reader, plain, () -> false, x -> {}, c);
+        check("look: no calls left, no more models (one called)", called.size() == 1 && !budget.optBoolean("ok") && budget.optString("error").contains("한도"));
+        // a refusal another model would repeat ends the look
+        called.clear();
+        Engine.Caller refusing = by -> { called.add(by.engine()); throw new IllegalStateException("refused by policy"); };
+        Engine.look(s, new Events.Ask("policy", List.of("pqc"), "PQC", "a_policy_pqc_12"), List.of(a, b, d), 3, () -> 10, refusing, reader, plain, () -> false, x -> {}, c);
+        check("look: a refusal does not go on", called.size() == 1);
+        // a stop: no failure row (the next run may ask again), the call says stopped
+        int runsBefore = s.lines("agent_runs.jsonl").size();
+        Engine.Caller stopping = by -> { throw new java.util.concurrent.CancellationException("stopped"); };
+        JSONObject stopped = Engine.look(s, new Events.Ask("policy", List.of("pqc"), "PQC", "a_policy_pqc_13"), List.of(a, b), 3, () -> 10, stopping, reader, plain, () -> false, x -> {}, c);
+        check("look: a stop is not a failure in the log", stopped.optBoolean("stopped") && s.lines("agent_runs.jsonl").size() == runsBefore
+                && s.lines("agent_calls.jsonl").stream().anyMatch(x -> x.optString("result").equals("stopped")));
+        // asked again in the same cooldown after a failure: its own row (before, the failure's key swallowed the answer)
+        replies.put("claude", good.replace("NIST PQC deadline", "NIST PQC deadline moved"));
+        JSONObject again = Engine.look(s, new Events.Ask("policy", List.of("pqc"), "PQC", "a_policy_pqc_10"), List.of(d), 3, () -> 10, caller, reader, plain, () -> false, x -> {}, c);
+        check("look: the retry of a failed key is logged", again.optBoolean("ok") && s.lines("agent_runs.jsonl").stream().filter(x -> x.optString("key").startsWith("a_policy_pqc_10")).count() == 2);
+        // budgets: looks, calls and the user's looks apart
+        List<JSONObject> callRows = s.lines("agent_calls.jsonl");
+        long radarCalls = callRows.stream().filter(x -> !x.optBoolean("user")).count();
+        check("budget: model calls counted apart from looks (" + radarCalls + ")", Events.callsLeft(40, callRows, clock[0]) == 40 - radarCalls && radarCalls > s.lines("agent_runs.jsonl").size());
+        List<JSONObject> runs = new ArrayList<>(s.lines("agent_runs.jsonl"));
+        runs.add(new JSONObject().put("key", Events.USER_KEY + "policy_pqc_1").put("at", clock[0]).put("ok", true));
+        check("budget: the user's looks have their own count", Events.userLeft(12, runs, clock[0]) == 11 && Events.budgetLeft(16, runs, clock[0]) == Events.budgetLeft(16, s.lines("agent_runs.jsonl"), clock[0]));
+        // the schema check
+        check("schema: summary alone is a (thin) answer", Agents.invalid(new JSONObject().put("summary", "없음")).isEmpty());
+        check("schema: findings that is not a list is not", !Agents.invalid(new JSONObject().put("findings", "x")).isEmpty());
+        check("schema: a finding without a claim is not", !Agents.invalid(new JSONObject().put("findings", new JSONArray().put(new JSONObject().put("text", "x")))).isEmpty());
+        check("schema: another shape is not", !Agents.invalid(new JSONObject().put("answer", "x")).isEmpty());
+        JSONObject unsourced = Engine.read(s, new Events.Ask("policy", List.of("pqc"), "PQC", "a_x"), new JSONObject().put("summary", "s")
+                .put("findings", new JSONArray().put(new JSONObject().put("claim", "no source here"))).toString(), new JSONArray(), "nim", "NIM", clock[0]);
+        check("read: findings with no source at all are partial, and say the search returned nothing", unsourced.optBoolean("ok") && unsourced.optBoolean("partial") && !unsourced.optBoolean("searched"));
+        JSONObject desk = Pages.desk(s, new JSONArray(), 16, clock[0]);
+        check("desk: calls, tokens and the user's looks shown", desk.has("calls_left") && desk.has("user_left") && desk.optJSONObject("usage_today").optInt("calls") == callRows.size()
+                && desk.optJSONObject("usage_today").optInt("invalid") >= 5);
+    }
+    static Agents.Option opt(String engine, String model, boolean web) {
+        return new Agents.Option(engine, model, engine, web, engine.equals("grok"), true, false, false, 1.0, Double.NaN, 0);
+    }
+
+    /** The schedule as it ran (V2 §20): planned against started, the slots missed between two runs, a user's run not late. */
+    static void schedule() throws Exception {
+        RadarStore s = new RadarStore(Files.createTempDirectory("radar-schedule"));
+        long planned = et(2026, 12, 3, 10, 20);
+        Engine.planned(s, planned, planned - 30 * 60_000L);
+        Engine.ran(s, "job", planned + 2 * 60_000L, planned + 3 * 60_000L, true, "", 30);
+        check("schedule: a job's delay against its plan", s.read("schedule.json").optLong("last_delay_ms") == 2 * 60_000L);
+        // the phone slept: the next job ran at 12:55 instead of 10:50 (10:50, 11:20, 11:50, 12:20, 12:50 were the slots)
+        Engine.planned(s, et(2026, 12, 3, 10, 50), planned + 3 * 60_000L);
+        JSONObject late = Engine.ran(s, "job", et(2026, 12, 3, 12, 55), et(2026, 12, 3, 12, 56), true, "", 30);
+        check("schedule: slots missed in between (" + late.optInt("missed") + ")", late.optInt("missed") == 4 && late.optLong("delay_ms") == 125 * 60_000L);
+        JSONObject user = Engine.ran(s, "user", et(2026, 12, 3, 13, 0), et(2026, 12, 3, 13, 1), true, "", 30);
+        check("schedule: the user's refresh is not late against a plan", user.optLong("delay_ms") == -1 && user.optInt("missed") == 0);
+        JSONObject seen = Engine.schedule(s, et(2026, 12, 3, 13, 2));
+        check("schedule: the screen's summary", seen.optInt("week_runs") == 2 && seen.optInt("week_missed") == 4 && seen.optInt("week_late") == 1 && seen.optString("last_by").equals("user"));
+        check("missed: none between two adjacent slots", Engine.missed(et(2026, 12, 3, 10, 20), et(2026, 12, 3, 10, 50), 30) == 0);
     }
 }

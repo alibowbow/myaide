@@ -202,6 +202,34 @@ public final class Agents {
         return null;
     }
 
+    /**
+     * What is wrong with an answer's shape ("" when nothing): it must have at least one of the schema's parts, each the right
+     * kind (findings, memberships, new_themes and counter arrays, summary a string), and a finding must be an object with a claim.
+     * A JSON object with none of them (a model that answered {"answer": "..."}) is not the radar's answer.
+     */
+    public static String invalid(JSONObject a) {
+        if (a == null) return "JSON이 아님";
+        boolean any = false;
+        for (String k : List.of("findings", "memberships", "new_themes", "counter")) {
+            if (!a.has(k) || a.isNull(k)) continue;
+            if (a.optJSONArray(k) == null) return k + "가 목록이 아님";
+            any = true;
+        }
+        if (a.has("summary") && !a.isNull("summary")) {
+            if (!(a.opt("summary") instanceof String)) return "summary가 글이 아님";
+            any = true;
+        }
+        if (!any) return "summary·findings·memberships·new_themes가 하나도 없음";
+        JSONArray f = a.optJSONArray("findings");
+        if (f != null) for (int i = 0; i < f.length(); i++) {
+            JSONObject x = f.optJSONObject(i);
+            if (x == null) return "findings[" + i + "]가 객체가 아님";
+            if (!(x.opt("claim") instanceof String)) return "findings[" + i + "]에 claim이 없음";
+            if (x.has("sources") && !x.isNull("sources") && x.optJSONArray("sources") == null) return "findings[" + i + "].sources가 목록이 아님";
+        }
+        return "";
+    }
+
     /** Only http(s) URLs that look like pages (no javascript:, no data:, no bare words). Inline [[n]](url) citations count. */
     public static List<String> urls(JSONArray a, String text) {
         List<String> out = new ArrayList<>();

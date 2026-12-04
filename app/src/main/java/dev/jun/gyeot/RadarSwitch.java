@@ -1,6 +1,7 @@
 package dev.jun.gyeot;
 
 import dev.jun.gyeot.core.radar.Engine;
+import dev.jun.gyeot.core.radar.Events;
 import dev.jun.gyeot.core.radar.Radar;
 import dev.jun.gyeot.core.radar.RadarStore;
 import dev.jun.gyeot.core.radar.Switch;
@@ -39,13 +40,15 @@ final class RadarSwitch {
             JSONObject r = RUNNING.get();
             return r == null ? "잠시 뒤 다시 눌러 주세요" : r.optString("a") + " → " + r.optString("b") + " 분석이 아직 진행 중이에요";
         }
+        RadarAgents.Stop stop = new RadarAgents.Stop(null);
+        STOP.set(stop);
         new Thread(() -> {
             String id = "", said;
             try {
                 long at = System.currentTimeMillis();
                 List<String> notes = new ArrayList<>();
                 Engine.Net net = net();
-                Engine.Pace pace = () -> Thread.sleep(250);
+                Engine.Pace pace = () -> { Thread.sleep(250); if (stop.stopped()) throw new InterruptedException("stopped"); };
                 Set<String> wanted = new LinkedHashSet<>(List.of(a, b, "SPY", "QQQ", "IWM"));
                 for (String sym : wanted) {
                     try { Engine.ensure(store, net, sym, at, pace, notes); }
@@ -59,12 +62,18 @@ final class RadarSwitch {
                     said = result.optString("error");
                 } else {
                     told.accept(id, "");
-                    RUNNING.set(stage(a, b, "AI가 뉴스·일정 찾는 중"));
-                    JSONObject ai = RadarAgents.switchLook(app, store, result, RadarEngine.paidOk(store.settings()), () -> false,
-                            who -> RUNNING.set(stage(a, b, "AI가 뉴스·일정 찾는 중 · " + who)));
-                    Switch.withAi(result, ai);
-                    Switch.save(store, result);
-                    said = ai.optBoolean("ok") ? "" : "AI 의견은 받지 못했어요 · " + ai.optString("error");
+                    // The user's looks have their own count a day (ai_user_per_day), apart from the radar's own.
+                    int left = Events.userLeft(store.settings().optInt("ai_user_per_day", Events.USER_PER_DAY), store.lines("agent_runs.jsonl"), System.currentTimeMillis());
+                    if (left <= 0) {
+                        said = "AI 의견은 받지 않았어요 · 오늘 직접 시키는 AI 조사 횟수를 다 썼어요 (설정에서 바꿀 수 있어요)";
+                    } else {
+                        RUNNING.set(stage(a, b, "AI가 뉴스·일정 찾는 중"));
+                        JSONObject ai = RadarAgents.switchLook(app, store, result, RadarEngine.paidOk(store.settings()), stop,
+                                who -> RUNNING.set(stage(a, b, "AI가 뉴스·일정 찾는 중 · " + who)));
+                        Switch.withAi(result, ai);
+                        Switch.save(store, result);
+                        said = ai.optBoolean("ok") ? "" : "AI 의견은 받지 못했어요 · " + ai.optString("error");
+                    }
                 }
             } catch (InterruptedException e) {
                 said = "멈췄어요";
@@ -72,11 +81,16 @@ final class RadarSwitch {
                 said = "분석하지 못했어요: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             } finally {
                 RUNNING.set(null);
+                STOP.compareAndSet(stop, null);
             }
             told.accept(id, said);
         }, "meta-radar-switch").start();
         return "";
     }
+
+    private static final AtomicReference<RadarAgents.Stop> STOP = new AtomicReference<>();
+    /** Stops the analysis that runs (its fetching between requests, its AI look in the middle of the answer). */
+    static void stop() { RadarAgents.Stop s = STOP.get(); if (s != null) s.stop(); }
 
     private static JSONObject stage(String a, String b, String stage) {
         return Switch.stage(a, b, stage, System.currentTimeMillis());

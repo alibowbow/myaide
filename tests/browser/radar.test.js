@@ -73,6 +73,7 @@ async function open(browser, width, height, answers) {
       open: u => said('open', u), back: () => said('back'),
       pickModel: (role, x, y, w, h) => said('pickModel', role, x, y, w, h),
       switchStart: (a, b) => { said('switchStart', a, b); return ''; },
+      stopResearch: () => said('stopResearch'),
     };
   });
   await page.goto(BASE);
@@ -443,6 +444,17 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     check(bar.strip && /Nasdaq/.test(bar.doing) && bar.go === '멈추기', 'running: the strip says what it does, the pill stops ' + JSON.stringify(bar));
     await page.click('#go');
     check((await asked(page)).some(x => x[0] === 'stop'), 'running: 멈추기 asks the app to stop');
+    // AI looks run in their own queue: the strip says so while no refresh runs, and its own 멈추기 stops the looks only.
+    await page.evaluate(() => window.radarStatus({ running: false, research: { running: true, doing: '기업 조사 · GPT', queued: 2, user_queued: 1 } }));
+    const look = await page.evaluate(() => ({ strip: document.querySelector('#running').classList.contains('on'), doing: document.querySelector('#doing').textContent,
+      stop: !document.querySelector('#rstop').hidden, go: document.querySelector('#go').textContent }));
+    check(look.strip && /AI 조사 중/.test(look.doing) && /기업 조사/.test(look.doing) && /대기 2/.test(look.doing) && look.stop && look.go === '새로 고침',
+      'research: the queue shows in the strip with its own stop ' + JSON.stringify(look));
+    await page.click('#rstop');
+    const after = await asked(page);
+    check(after.some(x => x[0] === 'stopResearch') && !after.some(x => x[0] === 'stop'), 'research: its 멈추기 stops the looks, not a refresh');
+    await page.evaluate(() => window.radarStatus({ running: true, doing: '테마 계산 중', research: { running: true, queued: 0 } }));
+    check(await page.evaluate(() => document.querySelector('#rstop').hidden), 'research: during a refresh the top pill stops (no second button)');
     await page.close();
   }
   // 환승 before the radar's first 시작, and before any analysis: it says how it compares and takes two tickers.
@@ -468,6 +480,7 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.click('#main .pill.solid >> text=저장');
     const a = await asked(page);
     const s = a.find(x => x[0] === 'saveSettings');
+    check(!!s && s[1].ai_calls_per_day === read('settings').ai_calls_per_day && s[1].ai_user_per_day === read('settings').ai_user_per_day, 'settings: the calls and the user\'s looks per day are saved apart ' + JSON.stringify(s && [s[1].ai_calls_per_day, s[1].ai_user_per_day]));
     check(!!s && s[1].every === 15 && Array.isArray(s[1].paid_ok) && s[1].paid_ok.length === 0 && s[1].alerts && s[1].alerts.min_score === 60, 'settings: saved through the app, no paid AI unticked ' + JSON.stringify(s && s[1]));
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_settings.png'), fullPage: true });
     await page.close();
@@ -527,7 +540,11 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
       { role: 'social', label: 'Social Narrative', need: 'X', by: 'Groq · GPT OSS 120B', author: 'Groq', model: 'GPT OSS 120B', depth: '', own: true,
         fallback: 'none', fallback_label: '넘기지 않음', then: [], note: 'X·웹 검색이 안 돼 출처 없는 답은 \'미확인\'으로만 남아요' },
       { role: 'macro', label: 'Macro Intelligence', need: 'WEB', by: '', why: '웹 검색이 되는 AI가 연결돼 있지 않아요', own: false, fallback: '', then: [] },
-    ] });
+    ], calls_per_day: 40, calls_left: 37, user_per_day: 12, user_left: 11,
+      usage_today: { calls: 3, ok: 1, invalid: 1, errors: 1, paid_calls: 0, tokens_in: 5120, tokens_out: 840, tokens_partial: true },
+      calls: [{ key: 'a#2', role: 'corporate', by: 'Grok · Grok 4.3', result: 'ok', ok: true, at_label: '2026-12-04 10:00 ET · 2026-12-05 00:00 KST', ms: 8200, tokens_in: 5120, tokens_out: 840, citations: 4, chars: 2100 },
+        { key: 'a#1', role: 'corporate', by: 'ChatGPT · GPT-5.5', result: 'schema', ok: false, error: 'JSON의 형식이 달라 버렸어요: findings가 없어요', at_label: '2026-12-04 09:59 ET · 2026-12-04 23:59 KST', ms: 5100, tokens_in: -1, tokens_out: -1, citations: 0, chars: 900 },
+        { key: 'a#0', role: 'corporate', by: 'Groq · GPT OSS 120B', result: 'error', ok: false, error: '429 Too Many Requests', at_label: '', ms: 300, tokens_in: -1, tokens_out: -1, citations: 0, chars: 0 }] });
     const { page, errors } = await open(browser, width, height, { desk });
     await page.click('#tabs .chip:text-is("AI 데스크")'); await page.waitForSelector('#main button.pick');
     const rows = await page.$$eval('#main button.pick', bs => bs.map(b => ({ label: b.getAttribute('aria-label'), model: (b.querySelector('.mline b') || {}).textContent,
@@ -540,6 +557,16 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     check(rows.every(r => r.h <= 96), name + ' 데스크: compact lines (a note in two lines at most) ' + rows.map(r => Math.round(r.h)).join(','));
     check(await page.$$eval('#main .row:not(button)', rs => rs.some(r => /엔진 \(AI 없이 계산\)/.test(r.innerText))), name + ' 데스크: quant shown as the engine');
     check(await sideways(page) <= 0, name + ' 데스크: no sideways scroll');
+    // Requests apart from questions: today's calls by what came back, the tokens the providers reported, each call's line.
+    const use = await page.evaluate(() => document.querySelector('#main').innerText);
+    check(/37 \/ 40/.test(use) && /남은 AI 호출/.test(use) && /11 \/ 12/.test(use) && /남은 직접 조사/.test(use), name + ' 데스크: the calls and the user\'s looks left, apart');
+    check(/호출 3 · 쓸 수 있는 답 1 · 형식이 틀린 답 1 · 오류 1/.test(use) && /5,120/.test(use) && /토큰을 알려 주지 않아/.test(use), name + ' 데스크: today\'s calls and tokens, unknown tokens said');
+    await page.click('#main summary >> text=호출 기록');
+    const callText = await page.evaluate(() => document.querySelector('#main details').innerText);
+    check(/형식 다름/.test(callText) && /findings가 없어요/.test(callText) && /429/.test(callText) && /8\.2초/.test(callText), name + ' 데스크: each call with its result and error ' + JSON.stringify(callText.slice(0, 160)));
+    check(await sideways(page) <= 0, name + ' 데스크: no sideways scroll with the calls open');
+    if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_desk_calls.png'), fullPage: true });
+    await page.evaluate(() => document.querySelector('#main details').open = false);
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_desk_models.png'), fullPage: false });
     // A tap asks the app for the menu at the model line (its box in CSS pixels, from the top of the screen).
     await page.evaluate(() => window.scrollTo(0, 60));
