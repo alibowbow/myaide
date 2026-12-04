@@ -160,6 +160,26 @@ public final class VoiceDecision {
         }
         return new Options(c, acts);
     }
+    /**
+     * The one tappable element on the screen in front whose words are the label said ("길 찾기" is "길찾기", spaces and marks
+     * aside), as the tap act 디시전's options make; null for none, or for several that are not one (two "확인": the model's).
+     */
+    public static JSONObject pressed(JSONObject screen, String said) {
+        String want = AppNames.key(said);
+        JSONArray elements = screen == null ? null : screen.optJSONArray("elements");
+        if (want.length() < 2 || elements == null) return null;
+        JSONObject hit = null;
+        for (int i = 0; i < elements.length(); i++) {
+            JSONObject e = elements.optJSONObject(i); if (e == null) continue;
+            String id = e.optString("id"), flags = "," + e.optString("flags") + ",";
+            String text = e.optString("text").strip(), desc = e.optString("desc").strip(), label = (text + " " + desc).strip();
+            if (!id.matches("e[0-9]{1,5}") || !flags.contains(",click,") || flags.contains(",disabled,") || flags.contains(",password,") || label.isEmpty()) continue;
+            if (!want.equals(AppNames.key(text)) && !want.equals(AppNames.key(desc)) && !want.equals(AppNames.key(label))) continue;
+            if (hit != null) return null;
+            hit = obj("act", "tap", "tool", "tap", "element", id, "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40));
+        }
+        return hit;
+    }
     private static JSONObject act(String tool, String key, String value) { return obj("act", "do", "tool", tool, key, value); }
     private static void put(Map<String, String> c, Map<String, JSONObject> acts, String name, String meaning, JSONObject act) {
         if (c.size() >= DecisionPhone.OPTIONS || c.containsKey(name)) return;

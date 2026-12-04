@@ -275,39 +275,43 @@ public final class PhoneService extends AccessibilityService {
         };
         main.postDelayed(tick[0], 400);
     }
-    /** Tests put their own here: what pressing a results page's play button came to for a player ("" pressed; null: the phone's). */
-    static java.util.function.Function<String, String> resultPlays;
+    /** Tests put their own here: what pressing a results page's play button came to for a player (null: the phone's). */
+    static java.util.function.Function<String, dev.jun.gyeot.core.ResultPlay.Press> resultPlays;
     /**
-     * Presses the play button of the results page a music app left in front (core/ResultPlay; 준 2026-12-03: YouTube Music showed
-     * 입춘 as its top result for a misheard search and played nothing). Looked for in that app's windows for withinMs, the views
-     * marked unimportant too; clicked where a click reaches, else tapped where it is. done hears "" once pressed, else why with
-     * the words seen (for the phone log), once. Main thread.
+     * Presses, on the results page a music app left in front, the row of the song asked (query) when one fits, else the top
+     * result's play button (core/ResultPlay; 준 2026-12-03: YouTube Music showed 입춘 as its top result for a misheard search
+     * and played nothing; 2026-12-05: the top card was 입춘 for "…사랑하게 될 거야", and with 입춘 playing it said 일시중지).
+     * rowOnly: only a row that fits (what plays now is another song). playingTitle, playingArtist: what plays now, never
+     * pressed again. Looked for in that app's windows for withinMs, the views marked unimportant too; clicked where a click
+     * reaches, else tapped where it is. done hears what was pressed, else why with the words seen (for the phone log), once.
+     * Main thread.
      */
-    static void pressResultPlay(String pkg, long withinMs, java.util.function.Consumer<String> done) {
+    static void pressResultPlay(String pkg, String query, String playingTitle, String playingArtist, boolean rowOnly, long withinMs,
+                                java.util.function.Consumer<dev.jun.gyeot.core.ResultPlay.Press> done) {
         if (resultPlays != null) { done.accept(resultPlays.apply(pkg)); return; }
         PhoneService first = instance;
-        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’이 꺼져 있어 누르지 못했어요"); return; }
-        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 화면을 누르지 않았어요"); return; }
+        if (first == null) { done.accept(dev.jun.gyeot.core.ResultPlay.Press.failed("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’이 꺼져 있어 누르지 못했어요")); return; }
+        if (SecurityWatch.paused(first)) { done.accept(dev.jun.gyeot.core.ResultPlay.Press.failed("긴급 보호 중이라 화면을 누르지 않았어요")); return; }
         Handler main = new Handler(Looper.getMainLooper());
         long until = SystemClock.uptimeMillis() + withinMs;
         first.includeHidden(true);
         boolean[] over = {false};
-        java.util.function.Consumer<String> finish = why -> {
+        java.util.function.Consumer<dev.jun.gyeot.core.ResultPlay.Press> finish = press -> {
             if (over[0]) return; over[0] = true;
             PhoneService s = instance; if (s != null) s.includeHidden(false);
-            done.accept(why);
+            done.accept(press);
         };
         Runnable[] tick = new Runnable[1];
         tick[0] = () -> {
-            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            PhoneService s = instance; if (s == null) { finish.accept(dev.jun.gyeot.core.ResultPlay.Press.failed("접근성 연결이 끊겼어요")); return; }
             boolean appSeen = false; java.util.List<String> words = new java.util.ArrayList<>();
-            AccessibilityNodeInfo hit = null;
+            AccessibilityNodeInfo hit = null; String row = "";
             try {
                 for (AccessibilityNodeInfo root : s.roots()) {
                     if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) continue;
                     appSeen = true;
                     Rect window = new Rect(); root.getBoundsInScreen(window);
-                    java.util.List<AccessibilityNodeInfo> nodes = new java.util.ArrayList<>();
+                    java.util.List<AccessibilityNodeInfo> nodes = new java.util.ArrayList<>(), targets = new java.util.ArrayList<>();
                     java.util.List<dev.jun.gyeot.core.ResultPlay.Seen> seen = new java.util.ArrayList<>();
                     java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
                     int looked = 0;
@@ -319,19 +323,29 @@ public final class PhoneService extends AccessibilityService {
                             Rect at = new Rect(); n.getBoundsInScreen(at);
                             AccessibilityNodeInfo target = n; while (target != null && !target.isClickable()) target = target.getParent();
                             if (!at.isEmpty()) {
+                                // The row a text belongs to: the clickable it reaches (its title and its "노래 • 한로로" line share it).
+                                int group = -1;
+                                if (target != null) { group = targets.indexOf(target); if (group < 0) { targets.add(target); group = targets.size() - 1; } }
                                 nodes.add(n);
-                                seen.add(new dev.jun.gyeot.core.ResultPlay.Seen(text.toString(), description == null ? "" : description.toString(), at.top - window.top, target != null && target.isEnabled()));
+                                seen.add(new dev.jun.gyeot.core.ResultPlay.Seen(text.toString(), description == null ? "" : description.toString(), at.top - window.top,
+                                    target != null && target.isEnabled(), group, n.isEditable()));
                             }
                         }
                         for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
                     }
-                    int pick = dev.jun.gyeot.core.ResultPlay.pick(seen, window.height());
-                    if (pick >= 0) { hit = nodes.get(pick); break; }
+                    int pick = rowOnly ? dev.jun.gyeot.core.ResultPlay.row(seen, window.height(), query, playingTitle, playingArtist)
+                        : dev.jun.gyeot.core.ResultPlay.choose(seen, window.height(), query, playingTitle, playingArtist);
+                    if (pick >= 0) {
+                        hit = nodes.get(pick);
+                        row = dev.jun.gyeot.core.ResultPlay.pick(java.util.List.of(seen.get(pick)), 0) == 0 ? "" : seen.get(pick).text().strip();
+                        break;
+                    }
                 }
             } catch (RuntimeException gone) { /* the window changed under it: looked at again */ }
-            if (hit != null) { finish.accept(s.press(hit) ? "" : "‘재생’을 눌렀지만 받지 않았어요"); return; }
+            if (hit != null) { finish.accept(s.press(hit) ? new dev.jun.gyeot.core.ResultPlay.Press(row, "") : dev.jun.gyeot.core.ResultPlay.Press.failed(row.isEmpty() ? "‘재생’을 눌렀지만 받지 않았어요" : "‘" + row + "’을 눌렀지만 받지 않았어요")); return; }
             if (SystemClock.uptimeMillis() > until) {
-                finish.accept(!appSeen ? "그 앱 화면이 앞에 없어요" : "‘재생’ 버튼을 못 찾았어요" + (words.isEmpty() ? "" : " · 보인 글자: " + String.join(" / ", words)));
+                String missing = rowOnly ? "‘" + query + "’ 줄을 못 찾았어요" : "‘재생’ 버튼을 못 찾았어요";
+                finish.accept(dev.jun.gyeot.core.ResultPlay.Press.failed(!appSeen ? "그 앱 화면이 앞에 없어요" : missing + (words.isEmpty() ? "" : " · 보인 글자: " + String.join(" / ", words))));
                 return;
             }
             main.postDelayed(tick[0], 300);

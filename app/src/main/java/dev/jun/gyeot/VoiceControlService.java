@@ -797,6 +797,7 @@ public final class VoiceControlService extends Service {
             case "ask" -> { t.how = FAST; ask(local.act(), words, "", t, playing); return; }
             default -> {}
         }
+        if (pressSaid(words, mine, t)) return;
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { failed(e.getMessage(), ""); return; }
         String engine = VoiceControl.engine(scope.engine(), ScopedModels.voiceConnections(store));
@@ -860,10 +861,11 @@ public final class VoiceControlService extends Service {
             case DO -> {
                 // With the words: the end of guidance or of the app in front on words that say nothing of what ("꺼 줘") is asked too.
                 // A key, the direction, full screen or a plain tap picked for words that do not ask for it: dropped, never asked.
+                // A phone job that reaches no one, said as an order ("길찾기 버튼 눌러줘") or in 준's enrolled voice: done, even on music.
                 boolean loud = playingNow();
                 JSONObject meant = VoiceWords.meant(d.act(), words);
                 if (VoiceControl.dropped(meant, loud, words)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); }
-                else if (VoiceControl.confirmFirst(meant, loud, words)) ask(d.act(), words, by, t, loud);
+                else if (VoiceControl.confirmFirst(meant, loud, words, ownerSure)) ask(d.act(), words, by, t, loud);
                 else act(d.act(), words, d.say(), mine, t);
             }
         }
@@ -1008,13 +1010,45 @@ public final class VoiceControlService extends Service {
     /** A tap on the screen in front, through the phone's own gate (PhoneService, AutomationGate), and its line. */
     private void tap(JSONObject tap, String words, long mine, VoiceSteps.Timing t) {
         stage(VoiceSteps.Stage.DOING, "");
-        JSONObject result = phone("phone_action", obj("action", "tap", "snapshot_id", tap.optString("snapshot_id"), "element", tap.optString("element")), words, 4_000);
+        String by = tap.optBoolean("said") ? "" : DECISION;
+        boolean armedHere = armForOne();
+        JSONObject result;
+        try { result = phone("phone_action", obj("action", "tap", "snapshot_id", tap.optString("snapshot_id"), "element", tap.optString("element")), words, 4_000); }
+        finally { if (armedHere && !store.voiceActive) main.post(PhoneService::stop); }
         t.done = clock.getAsLong(); timed(t);
         if (mine != epoch) return;
         boolean ok = result != null && result.optBoolean("ok");
         remember(words, (ok ? "한 일: 누름 " : "못 함: 누름 ") + tap.optString("label"));
-        if (ok) show("‘" + tap.optString("label") + "’ 눌렀어요", DECISION);
-        else failed("‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(result.optString("error"))), DECISION);
+        if (ok) show("‘" + tap.optString("label") + "’ 눌렀어요", by);
+        else failed("‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(result.optString("error"))), by);
+    }
+    /**
+     * "<글자> 눌러 줘" (2026-12-05 01:30 "길 찾기 눌러 줘" on Naver Maps: 디시전 ignore 37%, then 26.6 s of Nemotron Ultra and a
+     * question for a phone job): the one clickable on the screen in front whose words those are, pressed with no AI, through
+     * the same gate as 디시전's tap; one that sends, calls or pays waits for a yes. 폰 조작 is switched on for that one press when
+     * it was off, as a phone job does, and off again after. None or several such: false, and the words go on to the model.
+     */
+    private boolean pressSaid(String words, long mine, VoiceSteps.Timing t) {
+        String said = VoiceWords.pressSaid(words);
+        if (said.isEmpty() || !PhoneService.connected()) return false;
+        boolean armedHere = armForOne();
+        JSONObject tap;
+        try { tap = VoiceDecision.pressed(screen(words), said); }
+        finally { if (armedHere && !store.voiceActive) main.post(PhoneService::stop); }
+        if (tap == null) { store.phoneLog("  · 음성조작 · 화면에서 ‘" + said + "’ 버튼을 하나로 못 찾아 AI에게"); return false; }
+        dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
+        t.how = FAST;
+        boolean loud = playingNow();
+        if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, "", t, loud); return true; }
+        tap(tap, words, mine, t);
+        return true;
+    }
+    /** 폰 조작 switched on for one press when it is off (true: switched on here, to be switched off after). Not on the main thread. */
+    private boolean armForOne() {
+        if (PhoneService.gate.armed() || !PhoneService.connected()) return false;
+        java.util.concurrent.CompletableFuture<Boolean> done = new java.util.concurrent.CompletableFuture<>();
+        main.post(() -> { try { boolean was = PhoneService.gate.armed(); if (!was) PhoneService.arm(); done.complete(!was); } catch (RuntimeException off) { done.complete(false); } });
+        try { return done.get(3, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception slow) { return false; }
     }
     /** The screen in front as 폰 조작 reads it, when 폰 조작 is on; null otherwise or when it does not come in time. */
     private JSONObject screen(String words) {

@@ -919,16 +919,28 @@ final class BuddyActs {
      */
     /** An app's package name (com.google.android.apps.youtube.music), as PlayRequest gives a player. */
     private static final java.util.regex.Pattern PACKAGE = java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+");
+    /** The phone's media sessions as NowPlaying reads them (none without 알림 접근), no queue: which music app plays or waits. */
+    private static java.util.List<dev.jun.gyeot.core.NowPlaying.Snapshot> sessions(Context context) {
+        try {
+            java.util.List<android.media.session.MediaController> all = MediaNow.controllers(context);
+            if (all == null) return java.util.List.of();
+            java.util.List<dev.jun.gyeot.core.NowPlaying.Snapshot> out = new java.util.ArrayList<>();
+            for (android.media.session.MediaController c : all) out.add(MediaNow.snapshot(context, c, false));
+            return out;
+        } catch (RuntimeException unread) { return java.util.List.of(); }
+    }
     private static BuddyVoice.Outcome play(Context context, JSONObject act, boolean overlay) {
-        String q = act.optString("query").strip(), named = appKey(act.optString("app")), raw = act.optString("app").strip();
+        // A correction a model kept in the query ("아니, 한노로 사랑하게 될 거야" was searched as it was): the ask after it.
+        String q = dev.jun.gyeot.core.PlayRequest.tidy(act.optString("query")), named = appKey(act.optString("app")), raw = act.optString("app").strip();
         android.content.pm.PackageManager pm = context.getPackageManager();
         // The players by the words for them (NowPlaying.PLAYERS, the voice assistant's too), or by the package PlayRequest gives.
         String pkg = PACKAGE.matcher(raw).matches() ? raw : dev.jun.gyeot.core.NowPlaying.player(named);
         // No player in the act, but one in the words heard ("유튜브 뮤직으로 한로로 입춘 틀어 줘" while the model left app out): that
         // one, never YouTube by default over a player the user named.
         if (pkg.isEmpty() && raw.isEmpty()) { dev.jun.gyeot.core.PlayRequest said = dev.jun.gyeot.core.PlayRequest.of(HEARD.get()); if (said != null && !said.app.isEmpty()) pkg = said.app; }
-        // None named at all: a player in front now plays it (YT Music just opened), else YouTube below.
-        if (pkg.isEmpty() && raw.isEmpty()) pkg = dev.jun.gyeot.core.NowPlaying.playerFor("", PhoneService.frontApp());
+        // None named at all: a player in front now plays it (YT Music just opened), else the music app that plays or was
+        // paused on a song (YT Music behind Naver Maps), else YouTube below.
+        if (pkg.isEmpty() && raw.isEmpty()) pkg = dev.jun.gyeot.core.NowPlaying.playerFor("", PhoneService.frontApp(), sessions(context));
         if (pkg.isEmpty()) pkg = null;
         if (pkg == null && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
         if (pkg == null) pkg = dev.jun.gyeot.core.PlayRequest.YOUTUBE;

@@ -459,6 +459,47 @@ public class VoiceControlTests {
             assertFalse(store.voiceControlActive);
         } finally { GroqWork.net = real; if (job.running()) dev.jun.gyeot.core.BuddyJobs.end(job, dev.jun.gyeot.core.BuddyJobs.State.STOPPED, "", System.currentTimeMillis()); service.onDestroy(); }
     }
+    /**
+     * 준's screenshot (2026-12-04, Naver Maps in front, a song on): "네이버 지도에서 ‘길찾기 버튼 눌러줘’ 할까요? ‘응 해 줘’ 하면 할게요 ·
+     * Nemotron Ultra" ("응 해줘 이거 왜 뜨는거야 쓸데없이?"): every phone job waited for a yes while music played. A job that sends,
+     * posts, calls or deletes nothing, said as an order, is done at once now; a lyric's piece and a job that sends still ask.
+     */
+    @Test public void aPlainPhoneJobSaidAsAnOrderIsNotAskedOverMusic() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-20b").toString()).commit();
+        VoiceControlService service = startMode(app, store, ears);
+        ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GROQ); scope.model(WorkBook.GROQ, "openai/gpt-oss-20b");
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        GroqWork.Net real = GroqWork.net; String[] answer = {""};
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> new GroqWork.Reply(200, java.util.Map.of(),
+            new org.json.JSONObject().put("choices", new org.json.JSONArray().put(new org.json.JSONObject().put("message", new org.json.JSONObject().put("content", answer[0])))).toString());
+        try {
+            VoiceControlService.plays = context -> true;
+            answer[0] = "{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"네이버 지도\",\"request\":\"길찾기 버튼 눌러줘\"}";
+            for (String w : new String[]{"길찾기 버튼 눌러줘", "네이버 지도에서 길찾기 눌러 줘"}) {
+                VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, w));
+                VoiceSteps_wait();
+                assertFalse("not asked: " + w + " → " + store.status, service.asking() || store.status.contains("할까요"));
+                assertTrue("done at once: " + w + " · " + VoiceControlService.stages, VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            }
+            // A lyric's piece that does not end as an order, and a job that sends: asked as before.
+            answer[0] = "{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"\",\"request\":\"문 열어 줘\"}";
+            VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "문을 열어 줘 내 마음의 문을"));
+            VoiceSteps_wait();
+            assertTrue("a lyric's piece waits: " + store.status, service.asking() && store.status.contains("‘응 해 줘’"));
+            assertFalse(VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "아니"));
+            idle();
+            answer[0] = "{\"act\":\"do\",\"tool\":\"phone_job\",\"app\":\"카카오톡\",\"request\":\"엄마한테 늦는다고 보내 줘\"}";
+            VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "카톡으로 엄마한테 늦는다고 보내 줘"));
+            VoiceSteps_wait();
+            assertTrue("a job that sends waits: " + store.status, service.asking() && store.status.contains("할까요"));
+        } finally { GroqWork.net = real; VoiceControlService.plays = realPlays; service.onDestroy(); }
+    }
     private static void VoiceSteps_wait() throws Exception {
         for (int i = 0; i < 300 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); idle(); }
         assertNotNull("the utterance ended", VoiceControlService.lastTiming);

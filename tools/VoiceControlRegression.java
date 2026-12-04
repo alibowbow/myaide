@@ -63,8 +63,83 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129();
         System.out.println("Voice control regression checks passed: " + checked);
+    }
+
+    /**
+     * 준's screenshot (2026-12-04): "네이버 지도에서 ‘길찾기 버튼 눌러줘’ 할까요? ‘응 해 줘’ 하면 할게요 · Nemotron Ultra" over a song
+     * ("응 해줘 이거 왜 뜨는거야 쓸데없이?"). A phone job that sends, posts, calls, pays or deletes nothing, said as an order (or in 준's
+     * enrolled voice), is done at once on music; a lyric's piece, a job that reaches out or undoes, a call and a macro still ask.
+     */
+    private static void ask1204() throws Exception {
+        JSONObject find = new JSONObject().put("tool", "phone_job").put("app", "네이버 지도").put("request", "길찾기 버튼 눌러줘");
+        check(VoiceControl.confirmFirst(find, true), "(before: without the words, any phone job on music was asked)");
+        for (String w : new String[]{"길찾기 버튼 눌러줘", "길찾기 버튼 눌러줘.", "네이버 지도에서 길찾기 눌러 줘", "길찾기 눌러 주세요", "지도 좀 확대해 줘", "검색창에 스타벅스 찾아 줘", "출발 버튼 누르죠"})
+            check(!VoiceControl.confirmFirst(find, true, w), "an order on music, reaching no one: done: " + w);
+        for (String w : new String[]{"길찾기 버튼 눌러줘", "길찾기 버튼"}) check(!VoiceControl.confirmFirst(find, true, w, true), "준's enrolled voice: done: " + w);
+        // Not an order: a lyric's piece goes on past its verb (the eval's lines), asked as before.
+        for (String w : new String[]{"문을 열어 줘 내 마음의 문을", "나를 데려가 줘 저 멀리 바다로", "불을 꺼 줘 이 밤이 새도록", "종료 버튼을 눌러 주세요 지금 바로", "길찾기 버튼"}) {
+            JSONObject job = new JSONObject().put("tool", "phone_job").put("app", "").put("request", w);
+            check(VoiceControl.confirmFirst(job, true, w), "a lyric's piece on music waits: " + w);
+            check(!VoiceControl.confirmFirst(job, false, w), "(nothing playing: never asked, as before): " + w);
+        }
+        // Reaching out or undoing: asked on music whatever the words, and the reaching ones with nothing playing too.
+        String[][] reach = {{"카카오톡", "엄마한테 늦는다고 보내 줘"}, {"인스타그램", "이 사진 올려 줘"}, {"배민", "장바구니 결제해 줘"}, {"", "엄마한테 전화 걸어 줘"}, {"유튜브", "이 영상에 댓글 달아 줘"}};
+        for (String[] r : reach) {
+            JSONObject job = new JSONObject().put("tool", "phone_job").put("app", r[0]).put("request", r[1]);
+            check(VoiceControl.confirmFirst(job, true, r[1]) && VoiceControl.confirmFirst(job, true, r[1], true) && VoiceControl.confirmFirst(job, false, r[1]), "reaches out: asked: " + r[1]);
+        }
+        for (String r : new String[]{"이 사진 지워 줘", "단톡방 나가 줘", "예약 취소해 줘", "이 번호 차단해 줘", "토스로 만 원 송금해 줘"})
+            check(VoiceControl.confirmFirst(new JSONObject().put("tool", "phone_job").put("request", r), true, r), "undoes: asked on music: " + r);
+        // A job whose request is plain but whose words send: the words count too.
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "phone_job").put("app", "카카오톡").put("request", "엄마 채팅방 열어 줘"), true, "카톡 열어서 엄마한테 사랑해라고 보내 줘"), "words that send: asked");
+        // The rest as before: a call, a text, a macro on music.
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마한테 전화해 줘"), "a call on music: asked");
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "macro").put("name", "퇴근"), true, "퇴근 매크로 실행해 줘"), "a macro on music: asked");
+        check(!VoiceControl.harmless(find) && !VoiceControl.dropped(find, true, "길찾기 버튼 눌러줘"), "a phone job is never dropped as a key is");
+    }
+
+    /**
+     * 2026-12-05 01:29~01:31 폰 기록: "유튜브는 꺼 줘." went to 디시전 (close_app 57%, no app) and asked "지금 앱을 닫을까요?"; "길 찾기
+     * 눌러 줘." was ignored by 디시전 (37%), then 26.6 s of Nemotron Ultra made a phone job and asked about it.
+     */
+    private static void record0129() throws Exception {
+        for (String w : new String[]{"유튜브는 꺼 줘.", "유튜브도 꺼 줘"}) {
+            dev.jun.gyeot.core.VoiceWords.Local l = local(w, false, true, false);
+            same("close_app", l.act() == null ? "" : l.act().optString("tool"), "closed at once, its particle aside: " + w);
+            same("YouTube", l.act().optString("app"), "the app named: " + w);
+        }
+        // The app's own aliases (BuddyActs.APP_ALIASES) know 유튜브뮤직: 유튜브 뮤직 is not 유튜브.
+        java.util.Map<String, String> music = java.util.Map.of("유튜브", "youtube", "유튜브뮤직", "youtubemusic");
+        dev.jun.gyeot.core.VoiceWords.Local m = dev.jun.gyeot.core.VoiceWords.local("유튜브 뮤직은 꺼 줘", false, true, false, PLACES,
+            (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, music, exact));
+        same("YouTube Music", m.act() == null ? "" : m.act().optString("app"), "유튜브 뮤직은: YouTube Music");
+        same("네이버 지도", local("네이버 지도 꺼 줘.", false, false, false).act().optString("app"), "a name ending in 도 stays whole");
+        for (String w : new String[]{"화면은 꺼 줘", "불은 꺼 줘"}) check(local(w, false, false, false).none(), "no app: the model's: " + w);
+        // "<글자> 눌러 줘": the words on the button.
+        for (String[] c : new String[][]{{"길 찾기 눌러 줘.", "길 찾기"}, {"길찾기 버튼 눌러줘", "길찾기"}, {"안내 시작 눌러 줘", "안내 시작"}, {"‘저장’ 눌러 주세요", "저장"},
+                {"확인 버튼 좀 눌러 줘", "확인"}, {"출발 누르죠", "출발"}})
+            same(c[1], dev.jun.gyeot.core.VoiceWords.pressSaid(c[0]), "the label said: " + c[0]);
+        for (String w : new String[]{"홈 버튼 눌러 줘", "재생 눌러 줘", "다음 눌러", "그거 눌러 줘", "길 찾기", "눌러 줘", "엄마한테 전화해 줘", "문을 열어 줘 내 마음의 문을"})
+            same("", dev.jun.gyeot.core.VoiceWords.pressSaid(w), "not a label to look for: " + w);
+        JSONObject screen = new JSONObject().put("snapshot_id", "s7").put("app", "com.nhn.android.nmap").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "길찾기").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "출발").put("flags", "click"))
+            .put(new JSONObject().put("id", "e3").put("text", "도착").put("flags", "click"))
+            .put(new JSONObject().put("id", "e4").put("desc", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e5").put("text", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e6").put("text", "저장").put("flags", "click,disabled"))
+            .put(new JSONObject().put("id", "e7").put("text", "경로 보기").put("flags", "")));
+        JSONObject find = VoiceDecision.pressed(screen, "길 찾기");
+        check(find != null && "e1".equals(find.optString("element")) && "s7".equals(find.optString("snapshot_id")) && "tap".equals(find.optString("tool")), "the one 길찾기, spaces aside: " + find);
+        check(VoiceDecision.pressed(screen, "확인") == null, "two 확인: not one, the model's");
+        check(VoiceDecision.pressed(screen, "저장") == null && VoiceDecision.pressed(screen, "경로 보기") == null, "disabled, or no click: none");
+        check(VoiceDecision.pressed(screen, "검색") == null && VoiceDecision.pressed(null, "길 찾기") == null, "not on the screen, or no screen: none");
+        // The tap goes the 디시전 tap's way: asked only when it sends, calls or pays.
+        check(!VoiceControl.confirmFirst(new JSONObject(find.toString()).put("request", "길 찾기 눌러 줘"), true), "길찾기 is not asked, even on music");
+        JSONObject send = VoiceDecision.pressed(new JSONObject().put("snapshot_id", "s8").put("elements", new org.json.JSONArray().put(new JSONObject().put("id", "e1").put("text", "전송").put("flags", "click"))), "전송");
+        check(send != null && VoiceControl.confirmFirst(send.put("request", "전송 눌러 줘"), false), "전송 waits for a yes");
     }
 
     /** Switch, back and stop, read before any model; the phone's own commands are none of them. */

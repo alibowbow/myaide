@@ -87,10 +87,21 @@ public final class NowPlaying {
      * The player a play request with no player named goes to: the one named in the words, else a player that is in front now
      * (2026-12-03 기록: "유튜브 뮤직 앱으로" opened YT Music, then "…입춘 틀어 줘" played in the YouTube app), else "" (YouTube).
      */
-    public static String playerFor(String named, String front) {
+    public static String playerFor(String named, String front) { return playerFor(named, front, List.of()); }
+    /**
+     * With the phone's media sessions: a music player that plays now (or was paused on a song) when none is named or in front
+     * (2026-12-05 01:35 기록: YouTube Music played 입춘 behind Naver Maps, "안너로 사랑하게 될 거야 틀어줘" went to the YouTube app).
+     * The YouTube app's own session is no reason: a play with no player said goes there anyway.
+     */
+    public static String playerFor(String named, String front, List<Snapshot> sessions) {
         if (named != null && !named.isEmpty()) return named;
-        return front != null && isPlayer(front) ? front : "";
+        if (front != null && isPlayer(front)) return front;
+        if (sessions == null) return "";
+        for (Snapshot s : sessions) if (s != null && s.moving() && music(s.pkg())) return s.pkg();
+        for (Snapshot s : sessions) if (s != null && PAUSED.equals(s.state()) && s.titled() && music(s.pkg())) return s.pkg();
+        return "";
     }
+    private static boolean music(String pkg) { return isPlayer(pkg) && !PlayRequest.YOUTUBE.equals(pkg); }
     /** The player's own first word for a package ("유튜브뮤직" for YouTube Music), the package itself when it is no player known. */
     public static String label(String pkg) {
         for (String[] p : PLAYERS) if (p[0].equals(pkg)) return p[1];

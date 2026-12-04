@@ -30,6 +30,7 @@ final class PlayMediaRegression {
         answers();
         told();
         resultsPage();
+        record0135();
         System.out.println("Play media regression checks passed: " + checked);
     }
 
@@ -167,6 +168,10 @@ final class PlayMediaRegression {
         same("네이버 지도", played.optString("returned"), "returned");
         JSONObject beside = PlayRequest.result(new PlayRequest.Ran("YouTube", "한로로 입춘", "watch", true, false, "", true, now, true, "네이버 지도", true, false));
         check(beside.optString("say").endsWith("네이버 지도 옆에 열었어요."), "beside the map on a wide screen: " + beside.optString("say"));
+        NowPlaying.Snapshot spring = new NowPlaying.Snapshot(PlayRequest.YOUTUBE_MUSIC, "YouTube Music", "입춘", "한로로", NowPlaying.PLAYING, 1000, 230000, true, true, false, "");
+        JSONObject wrong = PlayRequest.result(new PlayRequest.Ran("YouTube Music", "사랑하게 될 거야", "search", true, false, "", true, spring, true, "", false, false, true));
+        check(!wrong.optBoolean("ok") && wrong.optBoolean("playing"), "another song plays: not ok, though something plays");
+        same("YouTube Music에서 ‘사랑하게 될 거야’ 곡을 결과에서 찾지 못했어요. 지금 한로로 ‘입춘’ 나와요.", wrong.optString("say"), "says what plays, never 틀었어요");
         JSONObject blocked = PlayRequest.result(new PlayRequest.Ran("YouTube", "한로로 입춘", "results", true, false, "유튜브가 지금은 요청이 많다고 거절했어요. 잠시 뒤에 다시 해 주세요.", true, null, false, "", false, false));
         check(!blocked.optBoolean("ok"), "not played");
         check(blocked.optString("say").contains("검색 결과를 읽지 못해서") && blocked.optString("say").contains("첫 영상은 아직 누르지 않았어요"), "what failed, and what it did instead: " + blocked.optString("say"));
@@ -216,5 +221,78 @@ final class PlayMediaRegression {
         check(!ResultPlay.meansLeft(music, 1_000, "com.nhn.android.nmap", 31_000), "the map in front: the plain key");
         check(!ResultPlay.meansLeft(music, 1_000, music, 1_000 + ResultPlay.LEFT_MS + 1), "after two minutes: the plain key");
         check(!ResultPlay.meansLeft("", 1_000, music, 2_000), "nothing left: the plain key");
+    }
+
+    /**
+     * 2026-12-05 01:34~01:36 (준's recording, YouTube Music; 폰 기록): "한로로 사랑하게 될 거야 들어줘" was ignored; "안너로 사랑하게 될
+     * 거야 틀어줘" went to the YouTube app while YouTube Music played 입춘; "아니, 유튜브 뮤직에서 한노로 사랑하게 될 거야 틀어 줘" searched
+     * "아니, 한노로 …" and pressed the top card's 재생: 입춘, called played; "입춘 말고 사랑하게 될 거야 들어줘" found no 재생 (입춘
+     * playing, its card said 일시중지) while the row "사랑하게 될 거야 · 노래 • 한로로" was right there.
+     */
+    static void record0135() {
+        // The asks as they were heard.
+        PlayRequest listen = PlayRequest.of("한로로 사랑하게 될 거야 들어줘.");
+        check(listen != null && "한로로 사랑하게 될 거야".equals(listen.query), "들어줘 with a song's words is a play: " + listen);
+        PlayRequest instead = PlayRequest.of("입춘 말고 사랑하게 될 거야 들어줘.");
+        check(instead != null && "사랑하게 될 거야".equals(instead.query), "what follows 말고 is the ask: " + instead);
+        PlayRequest no = PlayRequest.of("아니, 유튜브 뮤직에서 한노로 사랑하게 될 거야 틀어 줘.");
+        check(no != null && "한노로 사랑하게 될 거야".equals(no.query) && PlayRequest.YOUTUBE_MUSIC.equals(no.app), "the 아니 is no part of the search: " + no);
+        same("한노로 사랑하게 될 거야", PlayRequest.tidy("아니, 한노로 사랑하게 될 거야"), "a model's query tidied too");
+        same("사랑하게 될 거야", PlayRequest.tidy("입춘 말고 사랑하게 될 거야"), "말고 in a model's query");
+        same("한로로 입춘", PlayRequest.tidy("한로로 입춘"), "a plain query stays");
+        // A player named before 말고 stays; a player turned down by it goes.
+        PlayRequest kept = PlayRequest.of("유튜브 뮤직에서 입춘 말고 사랑하게 될 거야 들어줘");
+        check(kept != null && PlayRequest.YOUTUBE_MUSIC.equals(kept.app) && "사랑하게 될 거야".equals(kept.query), "the player before 말고 stays: " + kept);
+        PlayRequest turned = PlayRequest.of("유튜브 말고 유튜브 뮤직으로 입춘 틀어 줘");
+        check(turned != null && PlayRequest.YOUTUBE_MUSIC.equals(turned.app) && "입춘".equals(turned.query), "the player turned down goes: " + turned);
+        PlayRequest melon = PlayRequest.of("멜론 말고 한로로 입춘 틀어 줘");
+        check(melon != null && melon.app.isEmpty() && "한로로 입춘".equals(melon.query), "멜론 말고: not 멜론: " + melon);
+        same("유튜브 뮤직에서 사랑하게 될 거야", PlayRequest.tidy("아니, 유튜브 뮤직에서 입춘 말고 사랑하게 될 거야"), "both corrections, the player kept");
+        for (String w : new String[]{"이 짐 좀 들어 줘", "가방 들어 줘", "이거 좀 들어줘", "무거운 거 들어 줘"}) check(PlayRequest.of(w) == null, "들어 줘 that names no song: " + w);
+        for (String w : new String[]{"유튜브 뮤직에서 입춘 들어줘", "한로로 노래 들어줘"}) check(PlayRequest.of(w) != null, "들어 줘 with a player or a music word: " + w);
+        check(PlayRequest.of("한로로 입춘 틀어줘") != null && "한로로 입춘".equals(PlayRequest.of("한로로 입춘 틀어줘").query), "틀어 줘 as before");
+
+        // No player said: the music app that plays or was paused on a song, not the YouTube app.
+        NowPlaying.Snapshot ytm = new NowPlaying.Snapshot(PlayRequest.YOUTUBE_MUSIC, "YouTube Music", "입춘", "한로로", NowPlaying.PLAYING, -1, -1, true, true, false, "");
+        NowPlaying.Snapshot ytmPaused = new NowPlaying.Snapshot(PlayRequest.YOUTUBE_MUSIC, "YouTube Music", "입춘", "한로로", NowPlaying.PAUSED, -1, -1, true, true, false, "");
+        NowPlaying.Snapshot youtube = new NowPlaying.Snapshot(YT, "YouTube", "쇼츠", "", NowPlaying.PLAYING, -1, -1, true, true, false, "");
+        same(PlayRequest.YOUTUBE_MUSIC, NowPlaying.playerFor("", NMAP, List.of(ytm)), "YouTube Music playing behind the map");
+        same(PlayRequest.YOUTUBE_MUSIC, NowPlaying.playerFor("", NMAP, List.of(youtube, ytmPaused)), "paused on a song, the YouTube app's video aside");
+        same("", NowPlaying.playerFor("", NMAP, List.of(youtube)), "only the YouTube app: YouTube as before");
+        same("", NowPlaying.playerFor("", NMAP, List.of()), "nothing: YouTube as before");
+        same(MELON, NowPlaying.playerFor(MELON, NMAP, List.of(ytm)), "a player named wins");
+        same(PlayRequest.YOUTUBE_MUSIC, NowPlaying.playerFor("", PlayRequest.YOUTUBE_MUSIC, List.of(new NowPlaying.Snapshot(MELON, "Melon", "x", "", NowPlaying.PLAYING, -1, -1, true, true, false, ""))), "the player in front wins over another playing");
+
+        // The results page of the recording: the top card 입춘, rows below with their own second line, the search box above.
+        int h = 2000;
+        List<ResultPlay.Seen> page = List.of(
+            new ResultPlay.Seen("사랑하게 될 거야", "", 40, true, 0, true),
+            new ResultPlay.Seen("입춘", "", 300, true, 1, false),
+            new ResultPlay.Seen("노래 • 한로로 • 3:09 • 7167만회 재생", "", 330, true, 1, false),
+            new ResultPlay.Seen("일시중지", "", 380, true, 2, false),
+            new ResultPlay.Seen("저장", "", 380, true, 3, false),
+            new ResultPlay.Seen("사랑하게 될 거야", "", 600, true, 4, false),
+            new ResultPlay.Seen("노래 • 한로로", "", 630, true, 4, false),
+            new ResultPlay.Seen("한로로 - 사랑하게 될 거야 (가사) | Lyrics", "", 700, true, 5, false),
+            new ResultPlay.Seen("동영상 • 솔아 •", "", 730, true, 5, false),
+            new ResultPlay.Seen("한로로", "", 1100, true, 6, false),
+            new ResultPlay.Seen("아티스트 • 월간 시청자 842만명", "", 1130, true, 6, false),
+            new ResultPlay.Seen("입춘", "", 1900, true, 7, false));
+        same(5, ResultPlay.choose(page, h, "사랑하게 될 거야", "입춘", "한로로"), "입춘 playing, its card 일시중지: the song's row");
+        same(5, ResultPlay.choose(page, h, "한노로 사랑하게 될 거야", "", ""), "misheard singer: the song's row, not the top card");
+        same(5, ResultPlay.row(page, h, "한노로 사랑하게 될 거야", "입춘", "한로로"), "입춘 played instead: the row");
+        same(-1, ResultPlay.row(page, h, "한로로 노래", "", ""), "the singer's songs: no row (the artist row is no song, the long video no match)");
+        same(-1, ResultPlay.row(page, h, "아이유 좋은 날", "", ""), "a song not on the page: none");
+        same(-1, ResultPlay.row(page, h, "입춘", "입춘", "한로로"), "what already plays is not pressed again");
+        List<ResultPlay.Seen> topPlay = List.of(new ResultPlay.Seen("입춘", "", 300, true, 1, false), new ResultPlay.Seen("재생", "", 380, true, 2, false), new ResultPlay.Seen("셔플", "", 380, true, 3, false));
+        same(1, ResultPlay.choose(topPlay, h, "한로로 노래", "", ""), "no row fits: the top 재생 as before");
+        same(1, ResultPlay.choose(topPlay, h, "한노로 잊춘 노래", "", ""), "the 2026-12-03 case as before");
+        // Whether what plays is what was asked.
+        check(ResultPlay.fits("한로로 노래", "입춘", "한로로"), "the singer's song: fits");
+        check(ResultPlay.fits("한로로 입춘", "입춘", "한로로"), "the song: fits");
+        check(ResultPlay.fits("한노로 잊춘 노래", "입춘", "한로로"), "a sound misheard: fits");
+        check(!ResultPlay.fits("한노로 사랑하게 될 거야", "입춘", "한로로"), "another song: no");
+        check(!ResultPlay.fits("사랑하게 될 거야", "입춘", "한로로"), "another song: no");
+        check(ResultPlay.fits("사랑하게 될 거야", "사랑하게 될 거야", "한로로") && ResultPlay.fits("아무 노래", "", ""), "the song, or nothing known: fits");
     }
 }

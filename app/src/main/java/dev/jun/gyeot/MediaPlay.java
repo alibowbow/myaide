@@ -68,11 +68,16 @@ final class MediaPlay {
         }
         /** Whether the screen is split now (null: unknown). */
         Boolean split() { return onMain(PhoneService::screenSplit, null); }
-        /** Presses the play button of the results page the player left in front (PhoneService.pressResultPlay): "" pressed, else why. Blocking. */
-        String pressPlay(String pkg) {
-            CompletableFuture<String> done = new CompletableFuture<>();
-            MAIN.post(() -> { try { PhoneService.pressResultPlay(pkg, PRESS_MS, done::complete); } catch (RuntimeException failed) { done.complete("화면을 읽지 못했어요"); } });
-            try { return done.get(PRESS_MS + 3000, TimeUnit.MILLISECONDS); } catch (Exception gone) { return "화면이 답하지 않았어요"; }
+        /**
+         * Presses, on the results page the player left in front, the row of the song asked when one fits, else the top result's
+         * play button (PhoneService.pressResultPlay); rowOnly: only such a row (another song plays). playing: what plays now.
+         * Blocking.
+         */
+        dev.jun.gyeot.core.ResultPlay.Press pressPlay(String pkg, String query, NowPlaying.Snapshot playing, boolean rowOnly) {
+            CompletableFuture<dev.jun.gyeot.core.ResultPlay.Press> done = new CompletableFuture<>();
+            String title = playing == null ? "" : playing.title(), artist = playing == null ? "" : playing.artist();
+            MAIN.post(() -> { try { PhoneService.pressResultPlay(pkg, query, title, artist, rowOnly, PRESS_MS, done::complete); } catch (RuntimeException failed) { done.complete(dev.jun.gyeot.core.ResultPlay.Press.failed("화면을 읽지 못했어요")); } });
+            try { return done.get(PRESS_MS + 3000, TimeUnit.MILLISECONDS); } catch (Exception gone) { return dev.jun.gyeot.core.ResultPlay.Press.failed("화면이 답하지 않았어요"); }
         }
         void sleep(long millis) throws InterruptedException { Thread.sleep(millis); }
     }
@@ -169,13 +174,29 @@ final class MediaPlay {
         }
         if (after.access() && !played && !PlayRequest.YOUTUBE.equals(pkg) && !beside) {
             // A music app that took the play-from-search as a search (YouTube Music with a misheard name): its results page is in
-            // front with the top result's own 재생 button. Pressed, as the user would (준 2026-12-03), never the old song.
-            String why = parts.pressPlay(pkg);
-            if (why.isEmpty()) {
-                log(c, "  · 검색 결과만 떠서 맨 위 결과의 ‘재생’을 누름");
+            // front. The row of the song asked when one fits (its top card may be another song: 입춘 for "…사랑하게 될 거야"), else
+            // the top result's own 재생 button. Pressed, as the user would (준 2026-12-03), never the old song.
+            dev.jun.gyeot.core.ResultPlay.Press press = parts.pressPlay(pkg, r.query, after.playing(), false);
+            if (press.pressed()) {
+                log(c, press.row().isEmpty() ? "  · 검색 결과만 떠서 맨 위 결과의 ‘재생’을 누름" : "  · 검색 결과만 떠서 ‘" + press.row() + "’ 줄을 누름");
                 after = await(c, pkg, before, r.query);
                 played = PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
-            } else log(c, "  · 검색 결과의 ‘재생’을 못 누름 · " + why);
+            } else log(c, "  · 검색 결과의 ‘재생’을 못 누름 · " + press.why());
+        }
+        boolean isOther = false;
+        if (after.access() && played && !PlayRequest.YOUTUBE.equals(pkg) && !beside && after.playing() != null && pkg.equals(parts.front())
+                && !dev.jun.gyeot.core.ResultPlay.fits(r.query, after.playing().title(), after.playing().artist())) {
+            // Another song plays (YouTube Music's top result 입춘 for "아니, 한노로 사랑하게 될 거야", called played before): the row
+            // of the one asked, when the results show it; else it stays, and the answer names what plays.
+            String other = after.playing().title();
+            dev.jun.gyeot.core.ResultPlay.Press press = parts.pressPlay(pkg, r.query, after.playing(), true);
+            if (press.pressed()) {
+                log(c, "  · 다른 곡 ‘" + other + "’이 나와서 ‘" + press.row() + "’ 줄을 누름");
+                Look again = await(c, pkg, after, r.query);
+                if (again.access() && PlayRequest.playing(after.playing(), again.playing(), pkg, r.query)) after = again;
+                else log(c, "  · 눌렀지만 ‘" + other + "’ 그대로");
+            } else log(c, "  · 다른 곡 ‘" + other + "’이 나옴 · 결과에서 그 곡 줄을 못 찾음");
+            isOther = after.playing() != null && !dev.jun.gyeot.core.ResultPlay.fits(r.query, after.playing().title(), after.playing().artist());
         }
         if (after.access() && !played && pkg.equals(parts.front())) { leftPkg = pkg; leftQuery = r.query; leftAt = now(); }
         else if (played) leftPkg = "";
@@ -206,7 +227,7 @@ final class MediaPlay {
             }
         }
         if (!after.access()) DeviceActionRunner.post(c, BuddyMisses.fixIntent(c, "notices"), "탭해서 열기 · 알림 접근 허용 (틀었는지 확인)");
-        return PlayRequest.result(new PlayRequest.Ran(label, r.query, kind, true, false, searchError, after.access(), after.playing(), played, back, beside, pausedBack));
+        return PlayRequest.result(new PlayRequest.Ran(label, r.query, kind, true, false, searchError, after.access(), after.playing(), played, back, beside, pausedBack, isOther));
     }
     /**
      * "재생해 줘" (play) soon after a play that was not confirmed, with that player's page still in front (준 2026-12-03: it
@@ -223,13 +244,14 @@ final class MediaPlay {
         String label = MediaNow.label(app, pkg);
         try {
             Look before = parts.look(app, pkg);
-            String why = parts.pressPlay(pkg);
-            if (!why.isEmpty()) {
+            dev.jun.gyeot.core.ResultPlay.Press press = parts.pressPlay(pkg, query, before.playing(), false);
+            String why = press.why();
+            if (!press.pressed()) {
                 log(app, "  ✗ 재생 · " + label + " 검색 결과의 ‘재생’을 못 누름 · " + why);
                 return obj("ok", false, "tool", dev.jun.gyeot.core.DeviceActions.MEDIA, "error", why,
                     "say", label + " 검색 결과의 재생 버튼을 못 눌렀어요. 화면에서 눌러 주세요.");
             }
-            log(app, "→ 재생 · " + label + " · 남아 있던 검색 결과의 ‘재생’을 누름");
+            log(app, "→ 재생 · " + label + " · 남아 있던 검색 결과의 " + (press.row().isEmpty() ? "‘재생’" : "‘" + press.row() + "’ 줄") + "을 누름");
             Look after = await(app, pkg, before, query);
             boolean played = after.access() && PlayRequest.playing(before.playing(), after.playing(), pkg, query);
             log(app, "  · " + (!after.access() ? "재생 확인 못 함 · 알림 접근 꺼짐" : played ? "재생 확인" : "재생 확인 안 됨"));

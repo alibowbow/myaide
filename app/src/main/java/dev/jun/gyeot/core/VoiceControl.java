@@ -364,7 +364,16 @@ public final class VoiceControl {
      * and closing the app in front on such words, or with no app named while something plays. The phone's own reading asks
      * for the same words (VoiceWords.local); "내비게이션 종료해 줘" and "유튜브 닫아 줘" say what, and are done.
      */
-    public static boolean confirmFirst(JSONObject act, boolean playing, String words) {
+    public static boolean confirmFirst(JSONObject act, boolean playing, String words) { return confirmFirst(act, playing, words, false); }
+    /**
+     * ownerSure: the enrolled owner's voice said the words (내 목소리만 듣기). A phone job that sends, posts, calls, pays or
+     * deletes nothing is not asked while music plays when the words end as an order ("길찾기 버튼 눌러줘") or were the owner's
+     * voice (준: "응 해줘 이거 왜 뜨는거야 쓸데없이?": "네이버 지도에서 ‘길찾기 버튼 눌러줘’ 할까요? ‘응 해 줘’ 하면 할게요" over a
+     * song). With nothing playing it was never asked; on music, a lyric's piece rarely ends as an order ("문을 열어 줘 내 마음의
+     * 문을", "나를 데려가 줘 저 멀리 바다로") and is asked as before, as is every job that reaches out (보내 줘, 올려 줘 …).
+     */
+    public static boolean confirmFirst(JSONObject act, boolean playing, String words, boolean ownerSure) {
+        if (playing && plainJob(act, words) && (ownerSure || VoiceWords.ordered(words))) return false;
         if (confirmFirst(act, playing)) return true;
         String tool = act == null ? "" : act.optString("tool");
         if ("navigate_end".equals(tool)) return !VoiceWords.namesGuidance(words);
@@ -373,6 +382,18 @@ public final class VoiceControl {
         // "홈 화면으로 갈까요?" over YouTube Music's queue). Each is undone in a second; one picked for noise is dropped quietly (dropped).
         return false;
     }
+    /**
+     * A phone job that reaches no one and undoes nothing: neither its request, its app nor the words send, post, call, text,
+     * pay, order (REACHES) nor delete, withdraw, transfer or reset (UNDOES). What it does is a press, a scroll, a search on the
+     * screen in front ("길찾기 버튼 눌러줘"), and the phone's own gates still hold for anything else.
+     */
+    static boolean plainJob(JSONObject act, String words) {
+        if (act == null || !"phone_job".equals(act.optString("tool"))) return false;
+        String all = act.optString("request") + " " + act.optString("app") + " " + (words == null ? "" : words);
+        return !act.optString("request").isBlank() && !REACHES.matcher(all).find() && !UNDOES.matcher(all).find();
+    }
+    private static final Pattern UNDOES = Pattern.compile("삭제|지워|지우|지운|탈퇴|해지|송금|이체|입금|충전|초기화|포맷|차단|신고|나가기|방\\s*나가|로그아웃|취소");
+
     /** What is undone in a second, so never asked: a key, the screen's direction, full screen, a tap on what neither sends, calls nor pays. */
     public static boolean harmless(JSONObject act) {
         if (act == null) return false;

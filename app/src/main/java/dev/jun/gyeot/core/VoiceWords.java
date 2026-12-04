@@ -45,6 +45,21 @@ public final class VoiceWords {
         return MORE.matcher(name).find() ? "" : name;
     }
 
+    private static final Pattern PRESS = Pattern.compile("^(?:저기|좀)?\\s*(.{1,24}?)\\s*(?:버튼|아이콘|탭)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:눌러|누르자|누르죠|누릅시다|클릭해|터치해)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|라)?[.!?。]*$");
+    /** Keys and media have their own ways (VoiceFast, phone_key): "홈 버튼 눌러", "재생 눌러" are never a label to look for. */
+    private static final java.util.Set<String> PRESS_NOT = java.util.Set.of("재생", "정지", "멈춤", "일시정지", "다음", "이전", "홈", "뒤로", "뒤로가기", "전원", "볼륨", "그거", "이거", "저거", "버튼");
+    /**
+     * The words on a button said in a whole "<글자> 눌러 줘" ("길 찾기 눌러 줘" → "길 찾기"), "" otherwise. Which element that is,
+     * and whether there is exactly one, is the screen's to say (VoiceDecision.pressed).
+     */
+    public static String pressSaid(String words) {
+        if (words == null) return "";
+        Matcher m = PRESS.matcher(words.strip());
+        if (!m.matches()) return "";
+        String label = m.group(1).strip().replaceAll("[‘’'\"“”]", "").strip();
+        return label.isEmpty() || PRESS_NOT.contains(AppNames.key(label)) ? "" : label;
+    }
+
     private static final Pattern SHUT = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:앱|어플)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:꺼|닫아|종료해|종료|끄자|닫자)\\s*(?:줘|줘요|줄래|주세요|라)?[.!?。]*$");
     /**
      * The name said in a whole-utterance "<앱> 꺼 줘 / 닫아 줘 / 종료해 줘"; "" otherwise. Whether it is an app is the phone's to say,
@@ -450,8 +465,10 @@ public final class VoiceWords {
         // Not while guidance runs: "네이버 지도 꺼 줘" may mean the guidance, and the model has navigate_end then.
         String shut = navigating ? "" : shuts(words);
         if (!shut.isEmpty() && app != null) {
-            // Its exact name only: a name that only sounds like an app's ("화면 꺼 줘") is the model's to hear.
+            // Its exact name only: a name that only sounds like an app's ("화면 꺼 줘") is the model's to hear. Said with its
+            // particle ("유튜브는 꺼 줘", 2026-12-05 01:29: no app "유튜브는", 디시전 close_app with no app, "지금 앱을 닫을까요?"): the name before it.
             String label = app.apply(shut, true);
+            if ((label == null || label.isBlank()) && shut.matches(".+?(?:은|는|도)$")) label = app.apply(shut.substring(0, shut.length() - 1).strip(), true);
             if (label != null && !label.isBlank()) return of("do", label + " 껐어요", "tool", "close_app", "app", label);
         }
         // A website by its name: searched on the web (asked while a song plays: lyrics name places too).
