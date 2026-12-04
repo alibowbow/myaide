@@ -152,7 +152,14 @@ final class MainTools {
     /** The MCP connectors added in 설정 → 커넥터: their saved tools, each call sent to its own server with its own token. */
     static final class Connectors extends WorkTools {
         private final AppStore store; private final BooleanSupplier stopped; private final JSONArray declared;
-        Connectors(AppStore store, BooleanSupplier stopped) { this.store = store; this.stopped = stopped; declared = ToolSchemas.canonical(store.connectorDeclarations()); }
+        Connectors(AppStore store, BooleanSupplier stopped) { this(store, stopped, Integer.MAX_VALUE); }
+        /** At most `room` of them (reads first: AppStore.connectorDeclarations), where the surface's own functions are known up front. */
+        Connectors(AppStore store, BooleanSupplier stopped, int room) {
+            this.store = store; this.stopped = stopped;
+            JSONArray all = ToolSchemas.canonical(store.connectorDeclarations()), kept = new JSONArray();
+            for (int i = 0; i < all.length() && kept.length() < room; i++) kept.put(all.opt(i));
+            declared = kept;
+        }
         @Override JSONArray declarations() { return declared; }
         @Override String instructions() { return Mcp.CHAT_INSTRUCTIONS; }
         @Override JSONObject run(String name, Object arguments) {

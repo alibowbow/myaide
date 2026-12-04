@@ -591,6 +591,12 @@ if __name__ == '__main__':
     app_close.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', app_close, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AppCloseRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (app_close, jars[-1]))), 'dev.jun.gyeot.core.AppCloseRegression'])
+    # 커넥터 (core/Mcp, McpOAuth): every tool a connector lists is kept (TradingView's 38, not 16), a request carries at most 128
+    # functions with the app's own first, and TradingView's sign-in as its server describes it (scope from its sign-in server).
+    connectors = BUILD / 'connector-checks'
+    connectors.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', connectors, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ConnectorRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (connectors, jars[-1]))), 'dev.jun.gyeot.core.ConnectorRegression'])
     # 들린 말과 지시 (core/LiveHeard, VoiceAddress, LiveDelegations): on GPT-Live only words the voice acted on are an input, a
     # hand-off over music that nothing marks as said to the assistant is checked by its hands (two lanes, never a drop), and
     # a hands' call runs on its hand-off's words without waiting for words that never come.

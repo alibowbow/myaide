@@ -301,14 +301,22 @@ final class AppStore {
         }
         return null;
     }
-    /** Declarations of all connectors' tools for the voice assistant, up to Mcp.TOOLS_TOTAL. */
+    /**
+     * Declarations of all connectors' tools, every one (the voice and the main chat fit them beside their own: Mcp.room). Read
+     * tools first, then those that may change data, each in its connector's order, so a request that has room for only part of
+     * them keeps the reads of every connector rather than one connector's writes.
+     */
     JSONArray connectorDeclarations() {
-        JSONArray result = new JSONArray(), list = connectors();
+        JSONArray reads = new JSONArray(), writes = new JSONArray(), list = connectors();
         for (int i = 0; i < list.length(); i++) {
             JSONArray tools = list.optJSONObject(i) == null ? null : list.optJSONObject(i).optJSONArray("tools");
-            if (tools != null) for (int t = 0; t < tools.length() && result.length() < Mcp.TOOLS_TOTAL; t++) if (tools.optJSONObject(t) != null) result.put(tools.optJSONObject(t).optJSONObject("declaration"));
+            if (tools != null) for (int t = 0; t < tools.length(); t++) {
+                JSONObject tool = tools.optJSONObject(t);
+                if (tool != null && tool.optJSONObject("declaration") != null) (Mcp.readOnlyTarget(tool) ? reads : writes).put(tool.optJSONObject("declaration"));
+            }
         }
-        return result;
+        for (int i = 0; i < writes.length(); i++) reads.put(writes.opt(i));
+        return reads;
     }
     /** 마이아카이브 is connected when its address is saved; the address itself stays in SecretStore. */
     boolean archiveConnected() { return secrets.has(SecretStore.ARCHIVE); }

@@ -303,8 +303,6 @@ public final class GeminiProtocol {
         if (options.think) functions.put(Think.declaration(options.thinkAsync, options.brain));
         if (options.archive) { JSONArray archive = Archive.declarations(); for (int i = 0; i < archive.length(); i++) functions.put(archive.optJSONObject(i)); }
         if (options.memory) { JSONArray memory = Memory.declarations(options.memoryPhone); for (int i = 0; i < memory.length(); i++) functions.put(memory.optJSONObject(i)); }
-        if (options.connectorTools != null)
-            for (int i = 0; i < options.connectorTools.length() && i < Mcp.TOOLS_TOTAL; i++) if (options.connectorTools.optJSONObject(i) != null) functions.put(copy(options.connectorTools.optJSONObject(i)));
         // System actions need no phone control.
         JSONArray device = DeviceActions.declarations();
         for (int i = 0; i < device.length(); i++) functions.put(device.optJSONObject(i));
@@ -325,6 +323,10 @@ public final class GeminiProtocol {
         for (int i = 0; i < phone.length(); i++) functions.put(phone.optJSONObject(i));
         // 캘린더: one sentence per tool, no instructions paragraph.
         if (options.calendar) { JSONArray calendar = CalendarQuery.voiceDeclarations(); for (int i = 0; i < calendar.length(); i++) functions.put(calendar.optJSONObject(i)); }
+        // Connectors last, every tool that fits beside the app's own in one request (Mcp.room: no cap per connector).
+        if (options.connectorTools != null)
+            for (int i = 0, room = Mcp.room(functions.length()); i < options.connectorTools.length() && room > 0; i++)
+                if (options.connectorTools.optJSONObject(i) != null) { functions.put(copy(options.connectorTools.optJSONObject(i))); room--; }
         return functions;
     }
     /** A quota or rate-limit failure, including a feature whose free-tier limit is 0. */

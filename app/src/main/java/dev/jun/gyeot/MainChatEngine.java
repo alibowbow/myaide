@@ -599,11 +599,15 @@ final class MainChatEngine implements AutoCloseable {
         lastVideo=id;lastVideoGeneration=turn.generation();
         return block;
     }
-    /** tools with ran set once any function was run; null stays null. */
-    private static WorkTools counted(WorkTools tools,java.util.concurrent.atomic.AtomicBoolean ran){
+    /**
+     * tools with ran set once any function was run; null stays null. Its functions fit one request: connectors' every tool, but
+     * those past the ceiling left out from the end (Mcp.fit: the app's own always go, a request over 128 is refused whole).
+     */
+    private WorkTools counted(WorkTools tools,java.util.concurrent.atomic.AtomicBoolean ran){
         if(tools==null)return null;
+        java.util.Set<String> connector=dev.jun.gyeot.core.Mcp.names(app.connectorDeclarations());
         return new WorkTools(){
-            @Override JSONArray declarations(){return tools.declarations();}
+            @Override JSONArray declarations(){return dev.jun.gyeot.core.Mcp.fit(tools.declarations(),connector,dev.jun.gyeot.core.Mcp.FUNCTIONS_MAX-dev.jun.gyeot.core.Mcp.PROVIDER_TOOLS);}
             @Override JSONObject run(String name,Object arguments){ran.set(true);return tools.run(name,arguments);}
             @Override String instructions(){return tools.instructions();}
             @Override int rounds(){return tools.rounds();}

@@ -6143,22 +6143,26 @@ public final class MainActivity extends Activity {
         sheet.primary.setText("닫기"); sheet.show();
     }
     /**
-     * 커넥터 추가 in a sheet: Runpod's browser sign-in until a Runpod connector exists, or an https address with an optional
-     * name and token. A connector is saved only after its tools are listed; closing the sheet saves nothing.
+     * 커넥터 추가 in a sheet: the hosted servers that sign in through the browser (Runpod, TradingView) until each is added, or
+     * an https address with an optional name and token. A connector is saved only after its tools are listed; closing the
+     * sheet saves nothing.
      */
     private void enterConnector() {
         Ui.Sheet sheet = ui.selectionSheet("커넥터 추가", "MCP 서버를 연결해요");
-        boolean runpod = false; JSONArray added = store.connectors();
-        for (int i = 0; i < added.length(); i++) runpod |= added.optJSONObject(i) != null && Mcp.host(dev.jun.gyeot.core.McpOAuth.RUNPOD).equalsIgnoreCase(added.optJSONObject(i).optString("host"));
-        if (!runpod) {
-            // Runpod's hosted MCP server signs in through the browser ("Sign in with Runpod"): no API key is pasted.
-            LinearLayout hosted = ui.group(), runpodRow = ui.listRow(R.drawable.ic_plug, Ui.TEAL, "Runpod", "GPU Pod·서버리스 관리 · Runpod 계정으로 로그인", ui.chevron(), () -> {
-                sheet.dismiss(); signInConnector(null, dev.jun.gyeot.core.McpOAuth.RUNPOD_NAME, dev.jun.gyeot.core.McpOAuth.RUNPOD, "");
-            });
-            // Two lines, so what it manages and how it signs in stay whole in the sheet at 360dp.
-            TextView about = ((Ui.ListRow) runpodRow).parts.subtitle(); about.setSingleLine(false); about.setMaxLines(2);
-            ui.addRow(hosted, runpodRow, true); sheet.body.addView(hosted);
+        // Each hosted server signs in through the browser with its own account: no API key is pasted. TradingView's needs a paid
+        // plan and counts each tool call against the plan's calls a day (tradingview.com/mcp/docs).
+        String[][] hostedServers = {
+            {dev.jun.gyeot.core.McpOAuth.RUNPOD_NAME, dev.jun.gyeot.core.McpOAuth.RUNPOD, "GPU Pod·서버리스 관리 · Runpod 계정으로 로그인"},
+            {dev.jun.gyeot.core.McpOAuth.TRADINGVIEW_NAME, dev.jun.gyeot.core.McpOAuth.TRADINGVIEW, "시세·차트·스크리너·뉴스·관심 목록·알림 · 트레이딩뷰 계정(유료 플랜)으로 로그인"}};
+        LinearLayout hosted = ui.group(); int shown = 0;
+        for (String[] server : hostedServers) {
+            if (connectorAdded(server[1])) continue;
+            View row = ui.listRow(R.drawable.ic_plug, Ui.TEAL, server[0], server[2], ui.chevron(), () -> { sheet.dismiss(); signInConnector(null, server[0], server[1], ""); });
+            // Two lines, so what it does and how it signs in stay whole in the sheet at 360dp.
+            TextView about = ((Ui.ListRow) row).parts.subtitle(); about.setSingleLine(false); about.setMaxLines(2);
+            ui.addRow(hosted, row, true); shown++;
         }
+        if (shown > 0) sheet.body.addView(hosted);
         sheet.body.addView(ui.sectionHeader("직접 입력"));
         EditText address = ui.input("https://… (MCP 서버 주소)", 1, 500), name = ui.input("이름 (선택 · 예: 내 메모)", 1, 30), token = ui.input("인증 토큰 (선택)", 1, 2000);
         for (EditText secret : new EditText[]{address, token}) {
@@ -6167,7 +6171,7 @@ public final class MainActivity extends Activity {
         }
         for (EditText field : new EditText[]{address, name, token}) ui.add(sheet.body, field, 10);
         sheet.body.addView(ui.label("로그인이 필요한 서버는 토큰을 비워 두면 브라우저 로그인 창이 열려요. 로그인 결과는 이 폰 안(127.0.0.1)으로만 받아요.", 12, MUTED));
-        TextView kept = ui.label("주소·토큰·로그인은 이 기기에 암호화해 두고 그 서버로만 보내요. 커넥터마다 도구를 " + Mcp.TOOLS_PER_CONNECTOR + "개까지 써요.", 12, MUTED); kept.setPadding(0, ui.dp(6), 0, 0);
+        TextView kept = ui.label("주소·토큰·로그인은 이 기기에 암호화해 두고 그 서버로만 보내요. 서버의 도구를 모두 써요.", 12, MUTED); kept.setPadding(0, ui.dp(6), 0, 0);
         sheet.body.addView(kept);
         sheet.primary.setText("확인하고 추가");
         sheet.primary.setOnClickListener(v -> {
@@ -6179,6 +6183,12 @@ public final class MainActivity extends Activity {
             } catch (Exception e) { store.error(e.getMessage()); }
         });
         sheet.show();
+    }
+    /** Whether a connector at that server's host is added already (its row then leaves 커넥터 추가). */
+    private boolean connectorAdded(String address) {
+        JSONArray added = store.connectors();
+        for (int i = 0; i < added.length(); i++) if (added.optJSONObject(i) != null && Mcp.host(address).equalsIgnoreCase(added.optJSONObject(i).optString("host"))) return true;
+        return false;
     }
     private void addConnector(String existing, String name, String address, String token) { addConnector(existing, name, address, token, null); }
     /**
@@ -6203,7 +6213,7 @@ public final class MainActivity extends Activity {
                 }
                 String slug = previous.isEmpty() ? Mcp.slug(name, "c" + id) : previous;
                 for (int n = 2; slugs.contains(slug); n++) slug = Mcp.slug(name, "c" + id) + "_" + n;
-                JSONArray tools = Mcp.tools(name, slug, listed, Mcp.TOOLS_PER_CONNECTOR);
+                JSONArray tools = Mcp.tools(name, slug, listed);
                 if (tools.length() == 0) throw new IllegalStateException("‘" + name + "’ 서버에 쓸 수 있는 도구가 없어요.");
                 if (address != null) {
                     store.connectorSecret(id, "url", url); store.connectorSecret(id, "token", session != null ? "" : token);

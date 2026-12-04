@@ -28,6 +28,11 @@ public final class McpOAuth {
     public static final String CALLBACK_PATH = "/callback", RETURN_LINK = "gyeot://openai-done?page=connectors";
     /** Runpod's hosted MCP server: Pods, Serverless endpoints, templates and volumes, after "Sign in with Runpod". */
     public static final String RUNPOD = "https://mcp.runpod.io/", RUNPOD_NAME = "Runpod";
+    /**
+     * TradingView's own MCP server (준: "들퍼레앱을 트레이딩뷰 mcp 연결해줘"; tradingview.com/mcp/docs): one address for every
+     * client, OAuth 2.1 with the TradingView account (a paid plan), registration and PKCE as below, scopes mcp:read mcp:tools.
+     */
+    public static final String TRADINGVIEW = "https://mcp.tradingview.com/mcp", TRADINGVIEW_NAME = "TradingView";
     private static final Pattern METADATA = Pattern.compile("(?i)(?:^|[\\s,])resource_metadata\\s*=\\s*(?:\"([^\"]*)\"|([^\\s,]+))");
     private static final Pattern SCOPE = Pattern.compile("(?i)(?:^|[\\s,])scope\\s*=\\s*(?:\"([^\"]*)\"|([^\\s,]+))");
     private McpOAuth() {}
@@ -107,22 +112,38 @@ public final class McpOAuth {
         if (!path.isEmpty()) add(urls, origin + path + "/.well-known/openid-configuration");
         return urls;
     }
-    /** The authorization server's endpoints, checked: it names the issuer that was asked for, every endpoint is https, and it can do PKCE S256. */
+    /**
+     * The authorization server's endpoints, checked: it names the issuer that was asked for, every endpoint is https, and it can
+     * do PKCE S256. scopes: the ones it lists (asked for when the MCP server names none: TradingView's names none and its
+     * sign-in grants mcp:read mcp:tools, which a client registered with no scope may not get).
+     */
     public static JSONObject server(JSONObject metadata, String issuer) {
         if (metadata == null || !same(metadata.optString("issuer"), issuer)) throw new IllegalStateException("커넥터의 로그인 서버 정보를 확인하지 못했어요.");
         JSONArray methods = metadata.optJSONArray("code_challenge_methods_supported");
         if (methods != null && !contains(methods, "S256")) throw new IllegalStateException("커넥터의 로그인 서버가 안전한 로그인 방식(PKCE S256)을 지원하지 않아요.");
         String register = metadata.optString("registration_endpoint", "").strip();
+        JSONArray listed = metadata.optJSONArray("scopes_supported");
+        StringBuilder joined = new StringBuilder();
+        if (listed != null) for (int i = 0; i < listed.length(); i++) joined.append(' ').append(listed.optString(i));
         return obj("issuer", metadata.optString("issuer").strip(), "authorize", endpoint(metadata.optString("authorization_endpoint")),
-            "token", endpoint(metadata.optString("token_endpoint")), "register", register.isEmpty() ? "" : endpoint(register));
+            "token", endpoint(metadata.optString("token_endpoint")), "register", register.isEmpty() ? "" : endpoint(register), "scopes", scopes(joined.toString()));
+    }
+    /** The scopes to sign in with: the MCP server's (its 401, else its metadata), else those its login server lists. */
+    public static String scope(JSONObject target, JSONObject server) {
+        String named = target == null ? "" : target.optString("scope").strip();
+        return !named.isEmpty() || server == null ? named : server.optString("scopes").strip();
     }
 
     // ── Registration and sign-in ────────────────────────────────────────────
 
     /** The dynamic client registration request: a public client (no secret) with one loopback redirect. */
-    public static JSONObject registration(String redirectUri, String clientName) {
-        return obj("client_name", clientName, "redirect_uris", arr(redirectUri), "grant_types", arr("authorization_code", "refresh_token"),
+    public static JSONObject registration(String redirectUri, String clientName) { return registration(redirectUri, clientName, ""); }
+    /** The same, naming the scopes it will ask for (TradingView keeps a registration's scope: registered with none, it had none). */
+    public static JSONObject registration(String redirectUri, String clientName, String scope) {
+        JSONObject r = obj("client_name", clientName, "redirect_uris", arr(redirectUri), "grant_types", arr("authorization_code", "refresh_token"),
             "response_types", arr("code"), "token_endpoint_auth_method", "none");
+        if (scope != null && !scope.isBlank()) put(r, "scope", scope.strip());
+        return r;
     }
     /** The registered client: {clientId, clientSecret, authMethod}. A secret, when the server insists on one, goes only to the token endpoint. */
     public static JSONObject client(JSONObject reply) {
