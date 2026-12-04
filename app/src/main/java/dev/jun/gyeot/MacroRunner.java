@@ -320,6 +320,9 @@ final class MacroRunner {
                 if (!why.isEmpty()) return obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error", why);
                 boolean own = !java.util.Set.of("scroll_down", "scroll_up", "wait").contains(args.optString("action"));
                 Macros.Target target = own ? Macros.element(reading[0], args.optString("element")) : null;
+                // A look-alike name in a macro that then sends: never pressed (엄마친구 영희 is not 엄마).
+                String stranger = own ? Macros.repairStranger(m, i, step, target) : "";
+                if (!stranger.isEmpty()) { store.phoneLog("  · " + stranger); return obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error", stranger); }
                 if (own && Macros.asks(step, target == null ? "" : target.label(), unattended))
                     return obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error", "보내기·게시·전화는 사용자가 지켜볼 때만 해요.");
                 JSONObject value = act(control, own ? Macros.repairArgs(step, args) : args, Macros.goal(m, i));

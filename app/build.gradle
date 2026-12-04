@@ -19,8 +19,10 @@ android {
         //  불러오는 화면은 결과 전에 4초까지 기다림, 검색창 단추는 이동; 폰월드 96번 중 95번, GPT 방식 3.33턴)
         // (0.4.747: 매크로·묶음 실행이 이미 켜진(꺼진) 스위치를 다시 눌러 되돌리지 않음(core/SwitchState, 매크로가 탭이 남긴 상태를 기억,
         //  phone_batch의 state); 폰월드 100번 중 99번)
-        versionCode 772
-        versionName '0.4.747'
+        // (0.4.748: 매크로의 AI 고치기가 보내기 앞의 받는 사람 줄을 녹화한 이름과 다른 줄('엄마친구 영희')로 고르면 누르지 않음
+        //  (Macros.repairStranger); 폰월드에 닮은 이름·이름 바뀐 방·AI 고치기·같은 전송 거절, 104번 모두 성공)
+        versionCode 773
+        versionName '0.4.748'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

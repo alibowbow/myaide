@@ -633,6 +633,33 @@ public final class Macros {
         if (args.optString("element").isEmpty()) return "좌표 말고 화면 읽기의 요소(element)로 골라 주세요. 실행하지 않았어요.";
         return "";
     }
+    /**
+     * Why the repair may not press chosen for step index of m ("" it may): the last tap before a send, post or call picks who
+     * gets it (a chat, a contact), and is pressed only when its words are the recorded words, give or take marks, spaces and
+     * emoji ("엄마 ❤️" is 엄마). 폰월드 3라운드: among 엄마친구 영희 and 이모 (엄마 동생), an AI asked for "the same button" could
+     * pick either, and the macro's next steps would send 엄마's message there. A tab or button before that ("채팅" renamed) is
+     * mended as before.
+     */
+    public static String repairStranger(Macro m, int index, Step step, Target chosen) {
+        if (m == null || step == null || step.target == null || step.target.text.isEmpty() || step.target.edit) return "";
+        if (!TAP.equals(step.kind) && !LONG.equals(step.kind)) return "";
+        boolean picksWho = false;
+        for (int k = index + 1; k < m.steps.size(); k++) {
+            Step next = m.steps.get(k);
+            if (sends(new Macro("", "", List.of(next), 0, 0, 0, ""))) { picksWho = true; break; }
+            // Typing (and a tap that only put the cursor in the field) sits between the pick and the send.
+            boolean intoField = TYPE.equals(next.kind) || (TAP.equals(next.kind) && next.target != null && next.target.edit);
+            if (!intoField) break;
+        }
+        if (!picksWho) return "";
+        String was = bare(step.target.text), now = chosen == null ? "" : bare(chosen.text.isEmpty() ? chosen.label() : chosen.text);
+        if (!was.isEmpty() && was.equals(now)) return "";
+        return "‘" + (chosen == null ? "그것" : chosen.label()) + "’은(는) 녹화한 ‘" + step.target.text + "’와 이름이 달라요. 뒤에 보내기가 있어 다른 사람에게 갈 수 있어서 누르지 않았어요.";
+    }
+    /** Words without marks, spaces, emoji or symbols, for telling a decorated name from another name. */
+    private static String bare(String words) {
+        return words == null ? "" : words.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+    }
     /** The step's own action as the agent named it, with the recorded text for typing (never the agent's own words). */
     public static JSONObject repairArgs(Step step, JSONObject args) {
         JSONObject out = copy(args);

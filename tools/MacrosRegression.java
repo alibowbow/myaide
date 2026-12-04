@@ -37,6 +37,7 @@ final class MacrosRegression {
         everywhere();
         routes();
         switches();
+        strangers();
         System.out.println("Macros regression checks passed: " + checked);
     }
 
@@ -507,5 +508,30 @@ final class MacrosRegression {
         try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() {}, false, null, new int[1], 0); }
         catch (Exception e) { throw new AssertionError("ran: " + e.getMessage()); }
         same("tap", acted.get(acted.size() - 1).optString("action"), "off: tapped");
+    }
+    /** 폰월드 3라운드: a repair picks who gets a message only under the recorded name (엄마 ❤️ is 엄마; 엄마친구 영희 is not). */
+    static void strangers() {
+        List<Macros.Step> steps = List.of(Macros.Step.open(KAKAO, "카카오톡", 0), Macros.Step.of(Macros.TAP, KAKAO, t("채팅", "tab", 200, 2200, 400, 2340), 0),
+            Macros.Step.of(Macros.TAP, KAKAO, t("엄마", "chat_title", 0, 500, 1080, 650), 0), new Macros.Step(Macros.TYPE, KAKAO, "", field("메시지 입력", "message_edit_text", 2000), "곧 도착", "", 0, false, false),
+            new Macros.Step(Macros.SEND, KAKAO, "", null, "", "", 0, false, false));
+        Macros.Macro m = new Macros.Macro("", "엄마한테 곧 도착", steps, 0, 0, 0, "");
+        same("", Macros.repairStranger(m, 2, steps.get(2), t("엄마 ❤️", "chat_title", 0, 500, 1080, 650)), "a decorated name is that person");
+        same("", Macros.repairStranger(m, 2, steps.get(2), t("엄마", "", 0, 700, 1080, 850)), "the same name, moved");
+        for (String other : new String[]{"엄마친구 영희", "이모 (엄마 동생)", "엄마2", "새엄마"})
+            check(!Macros.repairStranger(m, 2, steps.get(2), t(other, "chat_title", 0, 500, 1080, 650)).isEmpty(), "never " + other + " for 엄마");
+        check(Macros.repairStranger(m, 2, steps.get(2), null).contains("누르지 않았어요"), "nothing known: not pressed");
+        List<Macros.Step> fieldTap = List.of(steps.get(0), steps.get(1), steps.get(2), Macros.Step.of(Macros.TAP, KAKAO, field("메시지 입력", "message_edit_text", 2000), 0),
+            steps.get(3), Macros.Step.of(Macros.TAP, KAKAO, t("전송", "send", 900, 2000, 1040, 2140), 0));
+        check(!Macros.repairStranger(new Macros.Macro("", "엄마한테 곧 도착", fieldTap, 0, 0, 0, ""), 2, fieldTap.get(2), t("엄마친구 영희", "chat_title", 0, 500, 1080, 650)).isEmpty(),
+            "a tap into the message field between the pick and 전송 still makes the pick who gets it");
+        same("", Macros.repairStranger(m, 1, steps.get(1), t("채팅방", "tab", 200, 2200, 400, 2340)), "a tab before the pick is mended as before");
+        List<Macros.Step> noSend = List.of(Macros.Step.open("com.android.settings", "설정", 0), Macros.Step.of(Macros.TAP, "com.android.settings", t("연결", "title", 0, 500, 1080, 650), 0),
+            Macros.Step.of(Macros.TAP, "com.android.settings", t("Wi-Fi", "switch_widget", 0, 500, 1080, 650), 0));
+        same("", Macros.repairStranger(new Macros.Macro("", "와이파이", noSend, 0, 0, 0, ""), 1, noSend.get(1), t("연결 및 공유", "title", 0, 500, 1080, 650)), "nothing sent after: mended as before");
+        // A recorded tap on 전송 sends too.
+        List<Macros.Step> tapped = List.of(Macros.Step.of(Macros.TAP, KAKAO, t("엄마", "chat_title", 0, 500, 1080, 650), 0),
+            new Macros.Step(Macros.TYPE, KAKAO, "", field("메시지 입력", "message_edit_text", 2000), "곧 도착", "", 0, false, false),
+            Macros.Step.of(Macros.TAP, KAKAO, t("전송", "send", 900, 2200, 1080, 2340), 0));
+        check(!Macros.repairStranger(new Macros.Macro("", "x", tapped, 0, 0, 0, ""), 0, tapped.get(0), t("엄마친구 영희", "", 0, 500, 1080, 650)).isEmpty(), "before a recorded 전송 tap too");
     }
 }
