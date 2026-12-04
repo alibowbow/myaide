@@ -93,7 +93,16 @@ public final class Pages {
         Bars.put(o, "phase_label", switch (p) { case PRE -> "프리마켓"; case REGULAR -> "정규장"; case AFTER -> "애프터마켓"; default -> "장 닫힘"; });
         JSONObject live = store.read("live.json");
         if (r.provisional && live.length() > 0) Bars.put(o, "live", ThemeMath.Jsonish.obj("at", live.optLong("at"), "at_label", MarketClock.both(live.optLong("at")),
-                "share", live.optDouble("share")));
+                "share", live.optDouble("share"), "x", live.optDouble("x", Double.NaN), "share_from", live.optJSONObject("share_from"),
+                "fresh", live.optJSONObject("fresh"), "real_time", false));
+        // a session read that was too stale to use today (the run fell back to the last close): said, with why
+        JSONObject fresh = live.optJSONObject("fresh");
+        if (!r.provisional && fresh != null && fresh.optBoolean("stale") && live.optInt("day") == (int) MarketClock.etDay(now).toEpochDay())
+            Bars.put(o, "live_stale", ThemeMath.Jsonish.obj("at_label", MarketClock.both(live.optLong("at")), "why", fresh.optString("why")));
+        List<Detections.Detection> seen = Detections.read(store.read("detections.json"));
+        Bars.put(o, "detections", Detections.view(seen, null, now - 4L * 86_400_000L, 30));
+        Bars.put(o, "detection_tally", Detections.tally(seen, now - 30L * 86_400_000L));
+        Bars.put(o, "detection_note", Detections.NOTE);
         JSONObject state = store.read("state.json");
         Bars.put(o, "refreshed_at", state.optLong("at"));
         Bars.put(o, "refreshed_label", MarketClock.both(state.optLong("at")));
@@ -108,7 +117,7 @@ public final class Pages {
         Bars.put(o, "states", states);
         Bars.put(o, "state_note", Lifecycle.GUIDE_NOTE);
         Bars.put(o, "data_note", DATA_NOTE);
-        Bars.put(o, "provisional_note", "잠정: 장중 지연 시세로 계산 · 거래량은 지금까지 거래량을 이 시각까지의 보통 비율로 나눈 추정 · 상태 전환·저널 기록은 마감 뒤에만");
+        Bars.put(o, "provisional_note", "잠정: 장중 지연 시세로 계산 · 점수의 거래량은 지금까지 실제 거래량을 이 시각까지의 장중 비율로 나눈 하루 추정 · 상태 전환·저널 기록은 마감 뒤에만 (장중에 처음 본 신호는 감지 기록에 남아요)");
         Bars.put(o, "discovery_method", Discovery.METHOD);
         int candidates = 0;
         for (ThemeBook.Theme t : store.themes(now).themes) if (t.status.equals("candidate")) candidates++;
@@ -193,6 +202,18 @@ public final class Pages {
             if (risk.optJSONObject(s) != null) Bars.put(filings, s, risk.optJSONObject(s));
         }
         Bars.put(o, "filings", filings);
+        // in a session: each member's shares so far (actual) apart from the whole day's estimate, and against its own same time
+        if (r.provisional && ms != null) {
+            JSONObject stocks = store.read("live.json").optJSONObject("stocks"), mine = new JSONObject();
+            if (stocks != null) for (int i = 0; i < ms.length(); i++) {
+                String sym = ms.optJSONObject(i).optString("symbol");
+                if (stocks.optJSONObject(sym) != null) Bars.put(mine, sym, stocks.optJSONObject(sym));
+            }
+            Bars.put(o, "intraday", mine);
+            Bars.put(o, "intraday_note", "장중 실제: 지금까지 거래된 주식 수(지연 시세) · 하루 추정: 그 수를 이 시각까지의 장중 비율로 나눈 값 · 같은 시각: 그 종목이 지난 거래일 같은 시각까지 거래한 평균의 몇 배인지 (앱이 장중 기록을 "
+                    + Intraday.SAME_DAYS + "거래일 넘게 모은 종목만)");
+        }
+        Bars.put(o, "detections", Detections.view(Detections.read(store.read("detections.json")), id, now - 60L * 86_400_000L, 20));
         List<JSONObject> moves = new ArrayList<>();
         for (JSONObject t : store.lines("transitions.jsonl")) if (t.optString("theme").equals(id)) moves.add(t);
         Bars.put(o, "transitions", newest(moves, 30));

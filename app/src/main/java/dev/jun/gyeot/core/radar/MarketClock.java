@@ -113,12 +113,17 @@ public final class MarketClock {
      * How much of a normal day's volume has usually traded by this point of the regular session (0..1), from a typical
      * U-shaped intraday profile: heavy first half hour, quiet midday, heavy last half hour. An estimate, and the screen says so.
      */
-    public static double volumeShare(Instant now) {
+    public static double volumeShare(Instant now) { return typicalShare(sessionFraction(now)); }
+    /** How much of the regular session has passed (0 at the open, 1 at the close; a 1 PM close is a shorter session). */
+    public static double sessionFraction(Instant now) {
         ZonedDateTime t = now.atZone(ET);
         LocalDate d = t.toLocalDate();
         double open = 9.5 * 60, end = close(d).getHour() * 60 + close(d).getMinute();
         double minute = t.getHour() * 60 + t.getMinute() + t.getSecond() / 60.0;
-        double f = Math.max(0, Math.min(1, (minute - open) / (end - open)));
+        return Math.max(0, Math.min(1, (minute - open) / (end - open)));
+    }
+    /** The typical U-shaped share at a fraction of the session (used until the app has measured its own: Intraday.Profile). */
+    public static double typicalShare(double f) {
         double[] xs = {0, 0.077, 0.25, 0.5, 0.75, 0.923, 1}, ys = {0, 0.12, 0.30, 0.50, 0.68, 0.84, 1};
         for (int i = 1; i < xs.length; i++) if (f <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (f - xs[i - 1]) / (xs[i] - xs[i - 1]);
         return 1;

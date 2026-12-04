@@ -42,13 +42,22 @@ public final class Discovery {
      * daily shares over the snapshots before; may be empty in the first days.
      */
     public static List<Mover> movers(List<Feeds.Listing> market, Map<String, Double> avgVolume, Set<String> themed) {
+        return movers(market, avgVolume, themed, 1);
+    }
+    /**
+     * share: how much of a day the list's volumes hold (1 for a closed session). In a session the shares so far are set against
+     * the average day's shares by now (average × share), not against a whole day: a session's mover was held to a whole day's
+     * volume before and passed only late in the day.
+     */
+    public static List<Mover> movers(List<Feeds.Listing> market, Map<String, Double> avgVolume, Set<String> themed, double share) {
+        double by = Bars.good(share) && share > 0 ? Math.min(1, share) : 1;
         List<Mover> out = new ArrayList<>();
         for (Feeds.Listing l : market) {
             if (!Bars.good(l.changePct()) || !Bars.good(l.last()) || l.volume() <= 0) continue;
             double dollars = l.last() * l.volume();
             if (l.changePct() < 0.08 || l.last() < 1 || dollars < 5e6) continue;
             Double avg = avgVolume == null ? null : avgVolume.get(l.symbol());
-            double rel = avg != null && avg > 0 ? l.volume() / avg : Double.NaN;
+            double rel = avg != null && avg > 0 ? l.volume() / (avg * by) : Double.NaN;
             if (Bars.good(rel) && rel < 2) continue;
             out.add(new Mover(l.symbol(), l.name(), l.industry(), l.changePct(), dollars, rel, l.marketCap(), themed.contains(l.symbol())));
         }

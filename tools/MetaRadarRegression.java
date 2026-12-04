@@ -9,6 +9,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -87,6 +88,8 @@ public final class MetaRadarRegression {
         switches(bars);
         looks();
         schedule();
+        intraday();
+        detections();
 
         System.out.println("MetaRadarRegression: " + pass + " passed, " + fail + " failed");
         for (String f : failures) System.out.println("  FAIL " + f);
@@ -985,11 +988,27 @@ public final class MetaRadarRegression {
     static final class FakeNet implements Engine.Net {
         final Map<String, Bars> bars; int upTo; final List<String> asked = new ArrayList<>(); final List<Map<String, String>> headers = new ArrayList<>();
         boolean screenerDown, yahooUp;
+        /** A session's screener: every volume × scale (1: the closed session's), and the benchmarks' trade time ("" keeps the fixture's). */
+        double scale = 1; String tradeAt = "";
         FakeNet(Map<String, Bars> bars, int upTo) { this.bars = bars; this.upTo = upTo; }
         @Override public Engine.Reply get(String url, Map<String, String> h) throws java.io.IOException {
             asked.add(url); headers.add(h);
             try {
-                if (url.contains("/api/screener/stocks")) return screenerDown ? new Engine.Reply(403, "") : new Engine.Reply(200, Files.readString(fx("screener.json")));
+                if (url.contains("/api/screener/stocks")) {
+                    if (screenerDown) return new Engine.Reply(403, "");
+                    String body = Files.readString(fx("screener.json"));
+                    if (scale != 1) {
+                        JSONObject o = new JSONObject(body);
+                        JSONArray rows = o.getJSONObject("data").getJSONArray("rows");
+                        for (int i = 0; i < rows.length(); i++) {
+                            JSONObject r = rows.getJSONObject(i);
+                            double v = Feeds.number(r.optString("volume"));
+                            if (Bars.good(v)) r.put("volume", String.valueOf(Math.round(v * scale)));
+                        }
+                        body = o.toString();
+                    }
+                    return new Engine.Reply(200, body);
+                }
                 if (url.contains("/historical")) {
                     String sym = url.replaceAll(".*/quote/([^/]+)/historical.*", "$1");
                     boolean etf = url.contains("assetclass=etf");
@@ -1010,7 +1029,8 @@ public final class MetaRadarRegression {
                     String sym = url.replaceAll(".*/quote/([^/]+)/info.*", "$1");
                     Bars b = bars.get(sym);
                     if (b == null) return new Engine.Reply(200, "{\"data\":null}");
-                    return new Engine.Reply(200, Files.readString(fx("info_laes.json")).replace("LAES", sym).replace("$3.579", "$" + b.close[b.size - 1] * 1.01));
+                    String body = Files.readString(fx("info_laes.json")).replace("LAES", sym).replace("$3.579", "$" + b.close[b.size - 1] * 1.01);
+                    return new Engine.Reply(200, tradeAt.isEmpty() ? body : body.replace("Dec 3, 2026 10:09 AM ET", tradeAt));
                 }
                 if (url.contains("yahoo.com")) return yahooUp ? new Engine.Reply(404, "") : new Engine.Reply(429, "Too Many Requests");
                 if (url.contains("company_tickers")) return new Engine.Reply(200, Files.readString(fx("sec_tickers.json")));
@@ -1073,6 +1093,13 @@ public final class MetaRadarRegression {
         String stateBefore = s.read("state.json").toString();
         int fBefore = s.forecasts().size();
         long session = et(2026, 12, 3, 11, 0);
+        // a session read that is the closed session's list unchanged is stale (no provisional run), and says why
+        net.tradeAt = "Dec 3, 2026 10:55 AM ET";
+        Engine.Fetch same = Engine.collect(s, net, session - 600_000, NOW);
+        check("fresh: the last close's list in a session is stale, no provisional run", !same.provisional && same.fresh != null && same.fresh.stale()
+                && same.fresh.why().contains("지난 마감") && same.notes.stream().anyMatch(n -> n.contains("장중 계산을 건너뛰었어요")));
+        check("fresh: …and keeps no sample of it", s.read("intraday/" + day(2026, 12, 3) + ".json").length() == 0);
+        net.scale = 0.42;
         Engine.Fetch live = Engine.collect(s, net, session, NOW);
         check("live: provisional in a session, the benchmarks quoted", live.provisional && live.live.containsKey("SPY") && live.live.containsKey("LAES")
                 && net.asked.stream().anyMatch(u -> u.contains("/quote/QQQ/info")));
@@ -1086,6 +1113,45 @@ public final class MetaRadarRegression {
         check("live: a provisional run moves no track and starts no forecast", s.read("state.json").toString().equals(stateBefore) && s.forecasts().size() == fBefore);
         check("live: the stored bars never keep the provisional bar", s.bars("LAES").lastDay() == day(2026, 12, 2));
         check("live: kept for the screen", s.read("live.json").optInt("day") == day(2026, 12, 3));
+        // actual apart from projected (지시서 §5): the shares so far, the day's estimate, dollars, and where the share came from
+        JSONObject liveFile = s.read("live.json"), laesNow = liveFile.optJSONObject("stocks").optJSONObject("LAES");
+        long laesShares = Math.round(f.market.stream().filter(l -> l.symbol().equals("LAES")).findFirst().get().volume() * 0.42);
+        check("live: actual volume is the shares traded so far", laesNow.optLong("actual_volume") == laesShares);
+        check("live: projected is actual over the share", Math.abs(laesNow.optLong("projected_volume") - laesShares / live.share) < 2 && laesNow.optLong("projected_volume") > laesShares);
+        check("live: dollars both ways", Math.abs(laesNow.optDouble("actual_dollar") - laesShares * laesNow.optDouble("last")) < 1 && laesNow.optDouble("projected_dollar") > laesNow.optDouble("actual_dollar"));
+        check("live: the typical share until five sessions are measured, said so", !live.shareFrom.measured() && liveFile.optJSONObject("share_from").optString("label").contains("보통"));
+        check("live: no same-time ratio without past sessions (not made up)", liveFile.optJSONObject("stocks").optJSONObject("LAES").isNull("rvol_same_time"));
+        check("live: the benchmarks' trade time and delay kept", live.fresh.quoteAt() == et(2026, 12, 3, 10, 55) && live.fresh.delayMs() == 5 * 60_000L && !live.fresh.stale());
+        check("live: the day's sample kept", Intraday.Day.fromJson(s.read("intraday/" + day(2026, 12, 3) + ".json")).x.size() == 1
+                && s.read("intraday.json").optJSONArray("days").length() == 1);
+        // the same list 15 minutes later is stale; volumes that went down are too
+        Engine.Fetch still = Engine.collect(s, net, session + 15 * 60_000L, NOW);
+        check("fresh: an unchanged list for 15 minutes is stale", !still.provisional && still.fresh.why().contains("그대로"));
+        net.scale = 0.3;
+        Engine.Fetch back = Engine.collect(s, net, session + 20 * 60_000L, NOW);
+        check("fresh: volumes that went down are an old answer", !back.provisional && back.fresh.why().contains("줄었어요"));
+        net.scale = 0.5; net.tradeAt = "Dec 3, 2026 10:20 AM ET";
+        Engine.Fetch old = Engine.collect(s, net, session + 25 * 60_000L, NOW);
+        check("fresh: a benchmark trade over 30 minutes old is stale", !old.provisional && old.fresh.why().contains("분 전 거래"));
+        net.tradeAt = "Dec 2, 2026 3:59 PM ET";
+        Engine.Fetch yday = Engine.collect(s, net, session + 26 * 60_000L, NOW);
+        check("fresh: a benchmark quote from yesterday is stale", !yday.provisional && yday.fresh.why().contains("오늘 거래가 아니에요"));
+        check("fresh: stale reads add no sample", Intraday.Day.fromJson(s.read("intraday/" + day(2026, 12, 3) + ".json")).x.size() == 1);
+        check("fresh: the overview says a stale read", Pages.overview(s, Radar.run(Engine.input(s, yday, session + 26 * 60_000L)), yday.notes, session + 26 * 60_000L)
+                .optJSONObject("live_stale") != null);
+        net.scale = 0.42; net.tradeAt = "Dec 3, 2026 10:55 AM ET";
+        // the session's signals are kept with the time they were first seen
+        List<Detections.Detection> seenRows = Detections.read(s.read("detections.json"));
+        Set<String> seenKeys = new HashSet<>();
+        for (Detections.Detection d : seenRows) seenKeys.add(d.key);
+        long closeRows = seenRows.stream().filter(d -> d.firstAt == evening).count(), sessionRows = seenRows.stream().filter(d -> d.firstAt == session).count();
+        check("detections: every event of a run has a row (" + closeRows + " at the close, " + sessionRows + " in the session)",
+                closeRows > 0 && r.events.stream().filter(Detections::counts).allMatch(e -> seenKeys.contains(e.key()))
+                && lr.events.stream().filter(Detections::counts).allMatch(e -> seenKeys.contains(e.key())));
+        check("detections: the close's own are first seen at the close, nothing to settle",
+                seenRows.stream().filter(d -> d.firstAt == evening).allMatch(d -> d.status.equals("closed") && !d.intraday && d.seen >= 3));
+        check("detections: the session's new ones are provisional, with how far into the day",
+                seenRows.stream().filter(d -> d.firstAt == session).allMatch(d -> d.status.equals("provisional") && d.intraday && d.firstShare == lin.share && !d.prices.isEmpty()));
         net.screenerDown = true;
         Engine.Fetch down = Engine.collect(s, net, et(2026, 12, 3, 11, 30), NOW);
         check("live: without a fresh screener no provisional run, and it says so", !down.provisional && down.notes.stream().anyMatch(n -> n.contains("시장 전체 목록을 못 읽어")));
@@ -1599,6 +1665,174 @@ public final class MetaRadarRegression {
     }
 
     /** The schedule as it ran (V2 §20): planned against started, the slots missed between two runs, a user's run not late. */
+    // ---- intraday: the app's own profile, same-time volume (지시서 §5) ----
+    static void intraday() throws Exception {
+        check("clock: a session's fraction", Math.abs(MarketClock.sessionFraction(java.time.Instant.ofEpochMilli(et(2026, 12, 3, 12, 45))) - 0.5) < 1e-9
+                && MarketClock.sessionFraction(java.time.Instant.ofEpochMilli(et(2026, 12, 24, 11, 15))) == 0.5);
+        check("clock: the typical share is the old curve", MarketClock.volumeShare(java.time.Instant.ofEpochMilli(et(2026, 12, 3, 12, 45))) == 0.5);
+        // ten stocks with the same shape each day: reads every 0.15 of the session, 20% of the day by 0.15, 50% by 0.45 …
+        double[] xs = {0.15, 0.3, 0.45, 0.6, 0.75, 0.9}, ys = {0.2, 0.36, 0.5, 0.62, 0.74, 0.88};
+        List<Intraday.Day> past = new ArrayList<>();
+        Map<String, Bars> bars = new HashMap<>();
+        Map<String, List<Bars.Bar>> rows = new HashMap<>();
+        for (int k = 0; k < 6; k++) {
+            int d = day(2026, 11, 20) + k;
+            Intraday.Day x = new Intraday.Day(d);
+            for (int j = 0; j < xs.length; j++) {
+                Map<String, Long> at = new LinkedHashMap<>();
+                for (int i = 0; i < 10; i++) at.put("S" + i, Math.round(1_000_000L * (i + 1) * (k + 1) * ys[j]));
+                x.add(xs[j], 0, at);
+            }
+            for (int i = 0; i < 10; i++) rows.computeIfAbsent("S" + i, z -> new ArrayList<>()).add(new Bars.Bar(d, 1, 1, 1, 10, 1_000_000L * (i + 1) * (k + 1)));
+            past.add(x);
+        }
+        for (Map.Entry<String, List<Bars.Bar>> e : rows.entrySet()) bars.put(e.getKey(), Bars.of(e.getKey(), e.getValue(), "t", 0, false));
+        Map<String, Long> daily0 = new HashMap<>();
+        for (int i = 0; i < 10; i++) daily0.put("S" + i, bars.get("S" + i).volume[0]);
+        List<double[]> m0 = Intraday.measure(past.get(0), daily0);
+        check("profile: a day is measured at its reads", m0.size() == 6 && Math.abs(m0.get(0)[1] - 0.2) < 1e-4 && Math.abs(m0.get(2)[1] - 0.5) < 1e-4 && m0.get(0)[2] == 10);
+        Map<String, Long> few = new HashMap<>(); few.put("S0", daily0.get("S0"));
+        check("profile: too few stocks measure nothing", Intraday.measure(past.get(0), few).isEmpty());
+        List<List<double[]>> measured = new ArrayList<>();
+        for (int k = 0; k < 4; k++) measured.add(m0);
+        Intraday.Share four = Intraday.share(0.45, measured);
+        check("profile: four days are not enough, the typical with how many", !four.measured() && four.value() == MarketClock.typicalShare(0.45) && four.days() == 4 && four.label().contains("4/5"));
+        measured.add(m0);
+        Intraday.Share five = Intraday.share(0.45, measured);
+        check("profile: five days measure it", five.measured() && Math.abs(five.value() - 0.5) < 1e-4 && five.label().contains("5거래일"));
+        check("profile: between the reads", Math.abs(Intraday.share(0.5, measured).value() - 0.54) < 1e-4);
+        check("profile: before the first read, from the open", Math.abs(Intraday.share(0.075, measured).value() - 0.1) < 1e-4);
+        check("profile: reads too far apart do not interpolate", !Intraday.share(0.5, List.of(List.of(new double[]{0.1, 0.12, 9}, new double[]{0.9, 0.9, 9}),
+                List.of(new double[]{0.1, 0.12, 9}, new double[]{0.9, 0.9, 9}), List.of(new double[]{0.1, 0.12, 9}, new double[]{0.9, 0.9, 9}),
+                List.of(new double[]{0.1, 0.12, 9}, new double[]{0.9, 0.9, 9}), List.of(new double[]{0.1, 0.12, 9}, new double[]{0.9, 0.9, 9}))).measured());
+        // a stock against its own same time
+        Intraday.Day d0 = past.get(0);
+        check("same time: by a read", Intraday.by(d0, "S0", 0.3, 0) == 360_000);
+        check("same time: between reads", Math.abs(Intraday.by(d0, "S0", 0.5, 0) - 540_000) < 1e-6);
+        check("same time: after the last read only with the day's volume", Double.isNaN(Intraday.by(d0, "S0", 0.95, 0)) && Math.abs(Intraday.by(d0, "S0", 0.95, 1_000_000) - 940_000) < 1e-6);
+        Intraday.SameTime st = Intraday.sameTime("S0", 1_080_000, 0.3, past.subList(0, 3), bars.get("S0"));
+        check("same time: the mean of the sessions by now, and today against it", st.days() == 3 && Math.abs(st.usual() - 720_000) < 1e-6 && Math.abs(st.ratio() - 1.5) < 1e-9);
+        check("same time: fewer than three sessions give none", Double.isNaN(Intraday.sameTime("S0", 900_000, 0.3, past.subList(0, 2), bars.get("S0")).ratio()));
+        check("same time: a stock never read gives none", Intraday.sameTime("ZZ", 900_000, 0.3, past, null).days() == 0);
+        JSONObject one = Intraday.stock(10, 300_000, five, st);
+        check("stock: actual, projected, dollars, same time", one.optLong("actual_volume") == 300_000 && one.optLong("projected_volume") == 600_000
+                && one.optDouble("actual_dollar") == 3_000_000 && one.optDouble("projected_dollar") == 6_000_000 && one.optDouble("rvol_same_time") == 1.5);
+        check("day file: round trip", Intraday.Day.fromJson(d0.toJson()).toJson().toString().equals(d0.toJson().toString()));
+        Intraday.Day gap = new Intraday.Day(1);
+        gap.add(0.1, 0, Map.of("A", 5L)); gap.add(0.2, 0, Map.of("B", 7L));
+        check("day file: a stock missing from a read is -1 there", gap.v.get("A").equals(List.of(5L, -1L)) && gap.v.get("B").equals(List.of(-1L, 7L)));
+        List<Integer> keep = new ArrayList<>();
+        for (int i = 0; i < 25; i++) keep.add(100 + i);
+        check("day files: beyond 21 the oldest go", Intraday.drop(keep).equals(List.of(100, 101, 102, 103)) && Intraday.drop(keep.subList(0, 21)).isEmpty());
+        // freshness
+        List<Feeds.Listing> list = new ArrayList<>();
+        for (int i = 0; i < 60; i++) list.add(new Feeds.Listing("T" + i, "", 10 + i, 0.01, 1000L * (i + 1), 1e9, "", "", "", "", false));
+        Intraday.Fingerprint fp = Intraday.fingerprint(list);
+        check("fingerprint: the list's shares and count", fp.volume() == 1000L * 60 * 61 / 2 && fp.n() == 60);
+        List<Feeds.Listing> moved = new ArrayList<>(list);
+        moved.set(59, new Feeds.Listing("T59", "", 69.5, 0.01, 60_000, 1e9, "", "", "", "", false));
+        check("fingerprint: a top stock's price moves it", Intraday.fingerprint(moved).top() != fp.top());
+        int today = day(2026, 12, 3);
+        long t = et(2026, 12, 3, 11, 0);
+        Feeds.Quote spy = new Feeds.Quote("SPY", 600, 0, 1, true, et(2026, 12, 3, 10, 58), "Open");
+        check("fresh: a first read today is fresh, with the trade's delay", !Intraday.fresh(fp, null, null, List.of(spy), t, today).stale()
+                && Intraday.fresh(fp, null, null, List.of(spy), t, today).delayMs() == 120_000);
+        JSONObject had = ThemeMath.Jsonish.obj("day", today, "at", t - 20 * 60_000L, "fp", fp.toJson(), "fp_since", t - 20 * 60_000L, "fp_ok", fp.toJson());
+        check("fresh: unchanged for 20 minutes is stale", Intraday.fresh(fp, had, null, List.of(spy), t, today).why().contains("그대로"));
+        check("fresh: unchanged for 5 minutes is not yet", !Intraday.fresh(fp, ThemeMath.Jsonish.obj("day", today, "fp", fp.toJson(), "fp_since", t - 5 * 60_000L), null, List.of(spy), t, today).stale());
+        check("fresh: yesterday's file says nothing", !Intraday.fresh(fp, ThemeMath.Jsonish.obj("day", today - 1, "fp", fp.toJson(), "fp_since", t - 99 * 60_000L), null, List.of(spy), t, today).stale());
+        check("fresh: the close's list again is stale", Intraday.fresh(fp, null, fp, List.of(spy), t, today).why().contains("지난 마감"));
+        check("fresh: no trade time is not stale by itself, the delay unknown", !Intraday.fresh(fp, null, null, List.of(new Feeds.Quote("SPY", 600, 0, 1, false, 0, "")), t, today).stale()
+                && Intraday.fresh(fp, null, null, List.of(new Feeds.Quote("SPY", 600, 0, 1, false, 0, "")), t, today).delayMs() == -1);
+        check("fresh: real time only when every benchmark says so", !Intraday.fresh(fp, null, null, List.of(spy, new Feeds.Quote("QQQ", 1, 0, 1, false, t, "")), t, today).realTime());
+        // the engine measures a kept day once its closed bars are in, lets go of one that cannot be, and keeps 21 day files
+        RadarStore ps = new RadarStore(Files.createTempDirectory("radar-profile"));
+        for (Bars b : bars.values()) ps.putBars(b);
+        List<Integer> kept = new ArrayList<>();
+        for (Intraday.Day x : past) { ps.write("intraday/" + x.day + ".json", x.toJson()); kept.add(x.day); }
+        int lost = day(2026, 11, 2);
+        Intraday.Day nothing = new Intraday.Day(lost); nothing.add(0.3, 0, Map.of("NOPE", 5L));
+        ps.write("intraday/" + lost + ".json", nothing.toJson()); kept.add(0, lost);
+        for (int i = 0; i < 16; i++) { int z = day(2026, 10, 1) + i; ps.write("intraday/" + z + ".json", new Intraday.Day(z).toJson()); kept.add(0, z); }
+        ps.write("intraday.json", ThemeMath.Jsonish.obj("days", new JSONArray(kept)));
+        Engine.Fetch pf = new Engine.Fetch();
+        pf.closedDay = day(2026, 11, 26);
+        Engine.profile(ps, pf);
+        JSONObject idx = ps.read("intraday.json");
+        check("profile: the kept days with bars are measured", idx.optJSONObject("measured").length() == 6
+                && Math.abs(idx.optJSONObject("measured").optJSONArray(String.valueOf(past.get(2).day)).optJSONArray(2).optDouble(1) - 0.5) < 1e-4);
+        check("profile: a day that cannot be measured a week on is let go", Engine.has(idx.optJSONArray("failed"), String.valueOf(lost)));
+        check("profile: 21 day files kept, the oldest deleted", idx.optJSONArray("days").length() == 21 && ps.read("intraday/" + day(2026, 10, 1) + ".json").length() == 0
+                && ps.read("intraday/" + past.get(0).day + ".json").length() > 0);
+        check("profile: …and now the share is the app's own", Intraday.share(0.45, Intraday.measured(idx)).measured());
+        String once = ps.read("intraday.json").toString();
+        Engine.profile(ps, pf);
+        check("profile: measured once", ps.read("intraday.json").toString().equals(once));
+        check("fresh: the JSON says the screener gives no time", Intraday.fresh(fp, null, null, List.of(spy), t, today).toJson().optString("screener_time").contains("시각을 주지 않아요"));
+    }
+
+    // ---- detections: when a signal was first seen, and the close's word (지시서 §16) ----
+    static void detections() throws Exception {
+        ThemeBook book = ThemeBook.seeds(0);
+        ThemeBook.Theme theme = book.watched().get(0);
+        List<String> syms = new ArrayList<>();
+        for (ThemeBook.Membership m : theme.active(0)) syms.add(m.symbol);
+        int d = day(2026, 12, 3);
+        Radar.Input in = new Radar.Input();
+        in.book = book; in.now = 0;
+        java.util.function.BiConsumer<Double, Double> prices = (member, spyPx) -> {
+            for (String sym : syms) in.bars.put(sym, Bars.of(sym, List.of(new Bars.Bar(d, Double.NaN, Double.NaN, Double.NaN, member, 1000)), "t", 0, true));
+            in.bars.put("SPY", Bars.of("SPY", List.of(new Bars.Bar(d, Double.NaN, Double.NaN, Double.NaN, spyPx, 1000)), "t", 0, true));
+        };
+        java.util.function.Function<List<Events.Event>, Radar.Run> run = evs -> { Radar.Run r = new Radar.Run(); r.asOf = d; r.events.addAll(evs); return r; };
+        Events.Event e1 = new Events.Event("emerging", theme.id, d, 72, theme.name + " 발화 가능성 72", "", "e_" + theme.id + "_" + d, false);
+        Events.Event e3 = new Events.Event("ignition", theme.id, d, 66, theme.name + " → 점화", "", "s_" + theme.id + "_IGNITION_" + d, false);
+        Events.Event old = new Events.Event("emerging", "other", d - 1, 61, "다른 테마", "", "e_other_" + (d - 1), false);
+        List<Detections.Detection> all = new ArrayList<>();
+        // a provisional sighting from the day before, never closed
+        prices.accept(10.0, 100.0);
+        Radar.Run yday = run.apply(List.of(old)); yday.provisional = true; yday.asOf = d - 1;
+        Detections.observe(all, in, yday, 0.4, 1_000);
+        prices.accept(10.0, 100.0);
+        Radar.Run a = run.apply(List.of(e1, e3)); a.provisional = true;
+        Detections.observe(all, in, a, 0.3, 10_000);
+        Detections.Detection first = all.stream().filter(x -> x.key.equals(e1.key())).findFirst().get();
+        check("detections: first seen with the time, the share, the score and the prices", first.status.equals("provisional") && first.intraday && first.firstAt == 10_000
+                && first.firstShare == 0.3 && first.firstScore == 72 && first.prices.size() == syms.size() && first.spy == 100);
+        Radar.Run b = run.apply(List.of(e3)); b.provisional = true;
+        Detections.observe(all, in, b, 0.4, 20_000);
+        check("detections: a later read without it marks when it went", first.goneAt == 20_000 && first.status.equals("provisional"));
+        Events.Event e1b = new Events.Event("emerging", theme.id, d, 80, "", "", e1.key(), false);
+        Radar.Run c = run.apply(List.of(e1b, e3)); c.provisional = true;
+        Detections.observe(all, in, c, 0.5, 30_000);
+        check("detections: seen again clears it and keeps the peak", first.goneAt == 0 && first.peakScore == 80 && first.seen == 2 && first.firstAt == 10_000);
+        // the close: e1 holds (confirmed), e3 does not (invalidated), a new one at the close, the day before's unresolved
+        prices.accept(11.0, 101.0);
+        Events.Event e1c = new Events.Event("emerging", theme.id, d, 75, "", "", e1.key(), false);
+        Events.Event e2 = new Events.Event("spread", theme.id, d, 70, "확산", "", "s_" + theme.id + "_SPREAD_" + d, false);
+        Radar.Run close = run.apply(List.of(e1c, e2));
+        Detections.observe(all, in, close, Double.NaN, 40_000);
+        Detections.Detection three = all.stream().filter(x -> x.key.equals(e3.key())).findFirst().get();
+        Detections.Detection two = all.stream().filter(x -> x.key.equals(e2.key())).findFirst().get();
+        Detections.Detection before = all.stream().filter(x -> x.key.equals(old.key())).findFirst().get();
+        check("detections: the close has it: confirmed, with the close's score", first.status.equals("confirmed") && first.closeScore == 75 && first.resolvedAt == 40_000);
+        check("detections: …and the move from the first sighting to the close, less SPY's", Math.abs(first.moveAfter - (0.1 - 0.01)) < 1e-9);
+        check("detections: the close lacks it: invalidated, with why", three.status.equals("invalidated") && !three.why.isEmpty() && Math.abs(three.moveAfter - 0.09) < 1e-9);
+        check("detections: first seen at the close: nothing to settle", two.status.equals("closed") && !two.intraday && Double.isNaN(two.moveAfter));
+        check("detections: a day with no close run is unresolved", before.status.equals("unresolved") && before.why.contains("확인하지 못했어요"));
+        Detections.observe(all, in, close, Double.NaN, 50_000);
+        check("detections: the close again changes nothing", first.status.equals("confirmed") && first.resolvedAt == 40_000 && three.status.equals("invalidated"));
+        List<Detections.Detection> back = Detections.read(Detections.write(all, 60_000));
+        check("detections: kept and read back", back.size() == all.size() && back.stream().anyMatch(x -> x.key.equals(e1.key()) && x.status.equals("confirmed") && x.firstAt == 10_000 && x.prices.size() == syms.size()));
+        check("detections: old rows go", Detections.read(Detections.write(all, 200L * 86_400_000L)).isEmpty());
+        JSONArray v = Detections.view(all, theme.id, 0, 10);
+        check("detections: the view is the theme's, newest first, with words", v.length() == 3 && v.getJSONObject(0).optString("status_label").equals("마감에 처음")
+                && v.getJSONObject(v.length() - 1).optString("status_label").length() > 0 && !v.getJSONObject(0).has("prices"));
+        JSONObject tally = Detections.tally(all, 0);
+        check("detections: the tally counts session sightings only", tally.optInt("confirmed") == 1 && tally.optInt("invalidated") == 1 && tally.optInt("unresolved") == 1 && tally.optInt("pending") == 0);
+        check("detections: the why is in the close's words", Detections.why(three, close).contains("마감"));
+    }
+
     static void schedule() throws Exception {
         RadarStore s = new RadarStore(Files.createTempDirectory("radar-schedule"));
         long planned = et(2026, 12, 3, 10, 20);

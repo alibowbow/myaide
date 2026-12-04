@@ -25,6 +25,13 @@ public final class MetaRadarSample {
         RadarStore s = new RadarStore(Files.createTempDirectory("radar-sample"));
         MetaRadarRegression.FakeNet net = new MetaRadarRegression.FakeNet(bars, MetaRadarRegression.day(2026, 12, 2));
         long evening = MetaRadarRegression.et(2026, 12, 2, 20, 30);
+        // The session of Dec 2 first (11:00 ET, 42% of the close's volumes traded): its sightings are kept and the close settles them.
+        long morning = MetaRadarRegression.et(2026, 12, 2, 11, 0);
+        net.scale = 0.42; net.tradeAt = "Dec 2, 2026 10:55 AM ET";
+        Engine.Fetch m = Engine.collect(s, net, morning, MetaRadarRegression.NOW);
+        Radar.Input mi = Engine.input(s, m, morning);
+        Engine.after(s, mi, Radar.run(mi), 0, morning);
+        net.scale = 1; net.tradeAt = "";
         Engine.Fetch f = Engine.collect(s, net, evening, MetaRadarRegression.NOW);
         Radar.Input in = Engine.input(s, f, evening);
         Radar.Run r = Radar.run(in);
@@ -104,10 +111,16 @@ public final class MetaRadarSample {
 
         // In the session (Dec 3, 11:00 ET): a provisional run on delayed numbers.
         long session = MetaRadarRegression.et(2026, 12, 3, 11, 0);
+        net.scale = 0.42; net.tradeAt = "Dec 3, 2026 10:55 AM ET";
         Engine.Fetch live = Engine.collect(s, net, session, MetaRadarRegression.NOW);
-        Radar.Run pr = Radar.run(Engine.input(s, live, session));
+        Radar.Input li = Engine.input(s, live, session);
+        Radar.Run pr = Radar.run(li);
+        Engine.after(s, li, pr, 0, session);
         put(out, "overview_live", Pages.overview(s, pr, live.notes, session));
-        System.out.println("MetaRadarSample: " + r.themes.size() + " themes, provisional run " + pr.provisional + " → " + out);
+        String liveTheme = pr.themes.stream().filter(v -> v.snap.has()).findFirst().map(v -> v.theme.id).orElse("");
+        put(out, "detail_live", Pages.detail(s, pr, liveTheme, session));
+        System.out.println("MetaRadarSample: " + r.themes.size() + " themes, provisional runs " + m.provisional + "/" + pr.provisional + ", detections "
+                + Detections.tally(Detections.read(s.read("detections.json")), 0) + " → " + out);
     }
     static void put(Path dir, String name, JSONObject o) throws Exception { Files.writeString(dir.resolve(name + ".json"), o.toString(1)); }
 }

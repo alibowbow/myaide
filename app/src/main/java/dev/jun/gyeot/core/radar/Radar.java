@@ -37,6 +37,8 @@ public final class Radar {
         public Scores.Weights weights = Scores.DEFAULT;
         /** True when today's bar is a delayed intraday reading, not a closed session (shown as 잠정). */
         public boolean provisional;
+        /** How much of a day's volume the market list holds: 1 for a closed session's, the share traded by now for a session read. */
+        public double share = 1;
     }
 
     public static final class ThemeView {
@@ -137,7 +139,7 @@ public final class Radar {
         }
         // the whole market's unusual movers outside the themes, and industries moving together (new-theme hints)
         if (!in.market.isEmpty()) {
-            r.movers.addAll(Discovery.movers(in.market, in.avgVolume, in.book.symbols(in.now)));
+            r.movers.addAll(Discovery.movers(in.market, in.avgVolume, in.book.symbols(in.now), in.share));
             r.clusters.addAll(Discovery.industries(in.market, r.movers));
             for (Discovery.Cluster c : r.clusters) {
                 int fresh = 0;

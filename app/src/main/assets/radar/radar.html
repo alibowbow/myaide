@@ -508,7 +508,8 @@ function themeRows(list, n) {
 const sc = (t, k) => t.scores && t.scores[k] ? t.scores[k].v : null;
 function overview(m) {
   const o = S.ov;
-  if (o.provisional) m.append(h('div', {class: 'banner warn'}, h('b', null, '잠정 '), (o.live ? kst(o.live.at_label) + ' 지연 시세 · 보통 하루 거래량의 ' + Math.round((o.live.share || 0) * 100) + '% 지난 시점 · ' : ''), o.provisional_note));
+  if (o.provisional) m.append(h('div', {class: 'banner warn'}, h('b', null, '잠정 '), liveLine(o.live), o.provisional_note));
+  if (!o.provisional && o.live_stale) m.append(h('div', {class: 'banner warn'}, h('b', null, '장중 계산 건너뜀 '), kst(o.live_stale.at_label), ' · ', o.live_stale.why, ' · 지난 마감 기준이에요'));
   const top = (o.themes || []).filter(t => good(sc(t, 'emerging'))).sort((a, b) => sc(b, 'emerging') - sc(a, 'emerging'));
   const rest = (o.themes || []).filter(t => !good(sc(t, 'emerging')));
   const n = S.all ? top.length : 12;
@@ -529,9 +530,38 @@ function overview(m) {
         h('div', {class: 'tiny muted ell'}, kst(a.at_label)))))) : empty('아직 알림이 없어요')),
     card('데이터', h('span', {class: 'tiny muted'}, '계산 ' + kst(o.refreshed_label || '') ), feeds,
       (o.notes || []).length ? h('div', {class: 'note'}, (o.notes || []).map(x => h('div', null, '· ', x))) : null)));
+  if ((o.detections || []).length) {
+    const all = o.detections, few = S.allSeen ? all : all.slice(0, 8);
+    m.append(card('장중 감지', detectionTally(o.detection_tally), detectionList(few, true),
+      all.length > 8 ? h('button', {class: 'more', onclick: () => { S.allSeen = !S.allSeen; show(); }}, S.allSeen ? '접기' : '이전 기록 ' + (all.length - 8) + '개 더 보기') : null,
+      h('div', {class: 'note'}, o.detection_note)));
+  }
   if ((o.events || []).length) m.append(card('이번 계산의 변화', null, h('div', {class: 'list'}, o.events.map(e => h('div', {class: 'row' + (known(e.theme) ? ' tap' : ''), onclick: () => known(e.theme) && openDetail(e.theme)},
     h('div', {class: 'grow'}, h('div', {class: 'ell'}, e.risk ? h('span', {class: 'tag bad'}, '위험') : null, e.risk ? ' ' : '', e.title), h('div', {class: 'tiny muted'}, e.detail)))))));
   m.append(h('div', {class: 'note'}, o.data_note));
+}
+
+// A session's read in words (지시서 §5): when, the benchmarks' trade time and delay, never "real time"; how far into a day's
+// volume and where that share came from (the app's own measured sessions, or the typical curve).
+function liveLine(l) {
+  if (!l) return '';
+  const f = l.fresh || {}, sf = l.share_from || {};
+  const delay = good(f.delay_seconds) ? ' · SPY 등 마지막 거래 ' + kst(f.quote_label) + ' (약 ' + Math.max(0, Math.round(f.delay_seconds / 60)) + '분 전)' : '';
+  return kst(l.at_label) + ' 지연 시세' + delay + ' · 실시간 아님 · 하루 거래량의 ' + Math.round((l.share || 0) * 100) + '% 지난 시점 (' + (sf.label || '보통 장중 비율 (추정)') + ') · ';
+}
+const DETECT_TAG = {provisional: 'est', confirmed: 'ok', invalidated: 'bad', unresolved: '', closed: ''};
+function detectionTally(t) {
+  if (!t) return null;
+  const n = (t.confirmed || 0) + (t.invalidated || 0) + (t.unresolved || 0);
+  return h('span', {class: 'tiny muted'}, n ? '30일 장중 감지 · 확인 ' + (t.confirmed || 0) + ' · 취소 ' + (t.invalidated || 0) + (t.unresolved ? ' · 못 함 ' + t.unresolved : '') : '아직 마감으로 가린 장중 감지가 없어요');
+}
+function detectionList(list, tap) {
+  return h('div', {class: 'list'}, list.map(x => h('div', {class: 'row' + (tap && known(x.theme) ? ' tap' : ''), onclick: () => tap && known(x.theme) && openDetail(x.theme)},
+    h('div', {class: 'grow'}, h('div', {class: 'ell'}, h('span', {class: 'tag ' + (DETECT_TAG[x.status] || '')}, x.status_label || x.status), ' ', x.title),
+      h('div', {class: 'tiny muted'}, '처음 ', kst(x.first_label), good(x.first_share) ? ' · 하루 거래량 ' + Math.round(x.first_share * 100) + '% 시점' : '',
+        good(x.first_score) ? ' · ' + Math.round(x.first_score) + '점' : '', x.gone_label ? ' · ' + kst(x.gone_label) + '부터 안 보임' : '',
+        good(x.move_after) ? ' · 감지 뒤 마감까지 SPY 대비 ' + pct(x.move_after) : ''),
+      x.why ? h('div', {class: 'tiny' + (x.status === 'invalidated' ? ' warn' : ' muted')}, x.why) : null))));
 }
 
 // The radar at a glance: a few counts, and how the themes spread over the lifecycle (one bar, every state its share and name).
@@ -1194,7 +1224,7 @@ async function settings(m) {
   const watchBox = h('div', {class: 'links'}); const drawWatch = () => watchBox.replaceChildren(...pickable.map(t => h('button', {style: watch.has(t.id) ? 'background:var(--accent);color:var(--on-accent)' : 'color:var(--text)',
     onclick: () => { watch.has(t.id) ? watch.delete(t.id) : watch.add(t.id); drawWatch(); }}, t.name))); drawWatch();
   const f = (label, small, ctl) => h('div', {class: 'field'}, h('label', null, label, small ? h('small', null, small) : null), ctl);
-  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘', every)),
+  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘 · 15분보다 짧은 간격은 실시간 시세 제공자가 있어야 해서 없어요 (지금 시세는 15분 넘게 늦은 지연 시세)', every)),
     scheduleNote((S.status || {}).schedule)));
   box.append(card('AI 조사', null, h('div', {class: 'form'}, f('하루 자동 조사', '0이면 저절로 조사하지 않아요', perDay), f('하루 AI 호출', '실패하면 다른 AI를 부르는 것까지 센 요청 수', callsDay),
     f('하루 직접 조사', '테마의 AI 조사·환승 분석 (자동 조사와 따로 세요)', userDay),
@@ -1320,6 +1350,7 @@ function detailView(d, id) {
     (d.reasons || []).length ? card('지금 상태의 근거', null, h('ul', {class: 'small', style: 'margin:0;padding-left:18px'}, d.reasons.map(r => h('li', null, r)))) : null,
     card('종목', h('span', {class: 'tiny muted'}, (d.member_list || []).length + '개'), members(d)),
     card('촉매', h('span', {class: 'tiny muted'}, '검증 ' + (d.cat_verified || 0) + ' / ' + (d.cat_n || 0)), catalysts(d)),
+    (d.detections || []).length ? card('감지 기록', null, detectionList(d.detections, false)) : null,
     (d.transitions || []).length ? card('상태가 바뀐 기록', null, h('div', {class: 'list'}, d.transitions.map(t => h('div', {class: 'cat'}, h('div', {class: 'small'}, stateLabel(t.from), ' → ', h('b', null, stateLabel(t.to)), h('span', {class: 'tiny muted'}, ' · ', day(t.day), t.estimated ? ' · 추정' : '', t.jump ? ' · 한 번에 건너뜀' : '')),
       h('div', {class: 'tiny muted'}, (t.reasons || []).join(' / ')))))) : null,
     (d.edges || []).length ? card('관계', null, h('div', {class: 'list'}, d.edges.map(e => h('div', {class: 'row tap', onclick: () => openDetail(e.other)}, h('div', {class: 'grow'},
@@ -1363,7 +1394,8 @@ function scoreBars(d) {
 function members(d) {
   const rel = d.relation_labels || {}, ver = d.verified_labels || {}, roles = d.roles || {}, fil = d.filings || {};
   const list = (d.member_list || []).slice().sort((a, b) => (b.active - a.active) || ((b.weight || 0) - (a.weight || 0)));
-  return h('div', {class: 'scroll'}, h('table', null, h('thead', null, h('tr', null, h('th', null, '종목'), h('th', null, '5일'), h('th', null, '20일 SPY대비'), h('th', null, '거래대금 z'), h('th', {style: 'text-align:left'}, '관계 · 출처 · 역할'))),
+  return h('div', null, d.intraday_note && Object.keys(d.intraday || {}).length ? h('div', {class: 'tiny muted', style: 'margin-bottom:6px'}, d.intraday_note) : null,
+    h('div', {class: 'scroll'}, h('table', null, h('thead', null, h('tr', null, h('th', null, '종목'), h('th', null, '5일'), h('th', null, '20일 SPY대비'), h('th', null, '거래대금 z'), h('th', {style: 'text-align:left'}, '관계 · 출처 · 역할'))),
     h('tbody', null, list.map(x => { const q = x.metrics || {}, f = fil[x.symbol];
       return h('tr', {style: x.active ? '' : 'opacity:.5'}, h('td', null, h('span', {class: 'sym'}, x.symbol), f && f.risk > 0 ? h('span', {class: 'tag bad', style: 'margin-left:4px', title: '최근 증자·전환사채 공시'}, '희석') : null),
         h('td', {class: pctCls(q.r5)}, pct(q.r5)), h('td', {class: pctCls(q.ex_spy20)}, pct(q.ex_spy20)), h('td', null, fix(q.dollar_z, 1)),
@@ -1371,8 +1403,16 @@ function members(d) {
           h('span', {class: 'tiny ' + (x.verified === 'official' || x.verified === 'ai_sourced' ? 'ok' : 'muted')}, ver[x.verified] || x.verified),
           (roles[x.symbol] || []).length ? h('div', {class: 'tiny muted'}, roles[x.symbol].map(r => ROLE[r] || r).join(' · ')) : null,
           f && (f.forms || []).length ? h('div', {class: 'links'}, f.forms.map(fm => h('button', {onclick: () => open(fm.url)}, fm.form + ' ' + fm.filed))) : null,
+          intradayLine((d.intraday || {})[x.symbol]),
           !x.active && x.excluded ? h('div', {class: 'tiny err'}, '제외: ', x.excluded_why || '') : null,
-          (x.sources || []).length ? links(x.sources) : null)); }))));
+          (x.sources || []).length ? links(x.sources) : null)); })))));
+}
+// In a session, a member's shares so far (actual) apart from the day's estimate, and against its own same time when known.
+const shares = n => !good(n) || n < 0 ? '–' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'K' : String(n);
+function intradayLine(q) {
+  if (!q) return null;
+  return h('div', {class: 'tiny muted'}, '장중 실제 ', shares(q.actual_volume), '주 · 하루 추정 ', shares(q.projected_volume), '주',
+    good(q.rvol_same_time) ? ' · 같은 시각 ' + fix(q.rvol_same_time, 1) + '배' : '');
 }
 function catalysts(d) {
   const st = d.stage_labels || {};

@@ -430,7 +430,33 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     const t = await page.evaluate(() => ({ banner: document.querySelector('#main .banner') && document.querySelector('#main .banner').innerText, sub: document.querySelector('#sub').textContent }));
     check(!!t.banner && /잠정/.test(t.banner) && /지연 시세/.test(t.banner) && /추정/.test(t.banner), 'session: the provisional banner ' + JSON.stringify(t.banner));
     check(/장중 잠정/.test(t.sub), 'session: the bar says 장중 잠정');
+    check(/실시간 아님/.test(t.banner) && /마지막 거래/.test(t.banner) && /분 전/.test(t.banner) && /보통 장중 비율/.test(t.banner), 'session: the trade time, the delay, never real time, where the share came from');
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_live.png') });
+    await page.close();
+  }
+
+  // When a signal was first seen in a session, and what the close said (지시서 §16); members' shares so far apart from the estimate (§5).
+  for (const [w, hgt] of [[412, 860], [841, 701]]) {
+    const live = read('detail_live');
+    const { page } = await open(browser, w, hgt, { overview: () => read('overview_live'), detail: () => live });
+    const n0 = await page.evaluate(() => [...document.querySelectorAll('#main .card')].find(x => x.querySelector('h2') && x.querySelector('h2').textContent === '장중 감지').querySelectorAll('.row').length);
+    await page.evaluate(() => [...document.querySelectorAll('#main .card')].find(x => x.querySelector('h2') && x.querySelector('h2').textContent === '장중 감지').querySelector('button.more').click());
+    const n1 = await page.evaluate(() => [...document.querySelectorAll('#main .card')].find(x => x.querySelector('h2') && x.querySelector('h2').textContent === '장중 감지').querySelectorAll('.row').length);
+    check(n0 === 8 && n1 > 8, w + ' detections: eight at first, the rest on asking (' + n0 + ' → ' + n1 + ')');
+    const d = await page.evaluate(() => {
+      const c = [...document.querySelectorAll('#main .card')].find(x => x.querySelector('h2') && x.querySelector('h2').textContent === '장중 감지');
+      return c ? { text: c.innerText, tags: [...c.querySelectorAll('.tag')].map(t => t.textContent) } : null;
+    });
+    check(!!d && d.tags.includes('마감 확인') && d.tags.includes('마감 뒤 취소') && d.tags.includes('장중 잠정'), w + ' detections: confirmed, invalidated and pending ' + JSON.stringify(d && d.tags.slice(0, 8)));
+    check(!!d && /처음 /.test(d.text) && /하루 거래량 \d+% 시점/.test(d.text) && /30일 장중 감지 · 확인 \d+ · 취소 \d+/.test(d.text), w + ' detections: when, how far into the day, the tally');
+    check(!!d && /마감 기준/.test(d.text) && /감지 뒤 마감까지 SPY 대비/.test(d.text) && /살 수 있었다는 뜻은 아니에요/.test(d.text), w + ' detections: why a sighting was dropped, the move after, and what that is not');
+    check(await sideways(page) <= 0, w + ' detections: no sideways scroll');
+    await page.evaluate(id => window.openDetail && window.openDetail(id), live.id);
+    await page.waitForTimeout(150);
+    const m = await page.evaluate(() => document.querySelector('#detail') ? document.querySelector('#detail').innerText : '');
+    check(/장중 실제 [\d.]+[MK]?주/.test(m) && /하루 추정 [\d.]+[MK]?주/.test(m) && !/같은 시각 [\d.]+배/.test(m), w + ' detail: shares so far apart from the day\'s estimate, no same-time ratio made up');
+    check(/지금까지 거래된 주식 수/.test(m) && /3거래일 넘게 모은 종목만/.test(m), w + ' detail: what each number is');
+    if (shots) await page.screenshot({ path: path.join(shots, 'radar_detections_' + w + '.png'), fullPage: false });
     await page.close();
   }
 

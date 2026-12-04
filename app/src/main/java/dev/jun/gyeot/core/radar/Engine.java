@@ -5,6 +5,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -63,7 +64,11 @@ public final class Engine {
         public boolean provisional;
         public long marketAt;
         public String phase = "";
-        public double share = Double.NaN;
+        /** In a session: how much of a day's volume has usually traded by now, where that came from, and how far into the session. */
+        public double share = Double.NaN, x = Double.NaN;
+        public Intraday.Share shareFrom;
+        /** Whether the session read was fresh enough to use (a stale one makes no provisional run). */
+        public Intraday.Fresh fresh;
     }
 
     /**
@@ -86,9 +91,10 @@ public final class Engine {
         Reply s = get(net, Feeds.nasdaqScreener(""), NASDAQ, f);
         try { if (ok(s)) f.market.addAll(Feeds.screener(parse(s.body()))); } catch (RuntimeException unreadable) { /* said below */ }
         store.feed("nasdaq_screener", !f.market.isEmpty(), now, "지연 시세 (15분 이상)", f.market.isEmpty() ? why(s) : "");
+        JSONObject before = store.read("market.json");
         if (!f.market.isEmpty()) {
             f.marketAt = now;
-            saveMarket(store, f.market, now, f.phase);
+            saveMarket(store, f.market, now, f.phase, before);
             volumes(store, f.market, phase, f.closedDay);
         } else {
             long was = market(store, f.market);
@@ -138,10 +144,15 @@ public final class Engine {
         if (!f.failed.isEmpty()) f.notes.add("일봉을 못 받은 종목 " + f.failed.size() + "개: " + String.join(", ", f.failed.subList(0, Math.min(12, f.failed.size())))
                 + (f.failed.size() > 12 ? " …" : "") + " · 그 종목은 지난 값까지만 계산해요.");
 
-        // 3. in a session: today's provisional bars from the delayed screener and the benchmarks' delayed quotes
+        // 3. the session days whose closed bars are now in measure the app's own intraday volume profile
+        profile(store, f);
+
+        // 4. in a session: today's provisional bars from the delayed screener and the benchmarks' delayed quotes
         if (phase == MarketClock.Phase.REGULAR && f.marketAt == now) {
-            f.share = MarketClock.volumeShare(at);
-            if (f.share >= MIN_SHARE) live(store, net, book, f, now, pace);
+            f.x = MarketClock.sessionFraction(at);
+            f.shareFrom = Intraday.share(f.x, Intraday.measured(store.read("intraday.json")));
+            f.share = f.shareFrom.value();
+            if (f.share >= MIN_SHARE) live(store, net, book, f, now, pace, before);
         }
         return f;
     }
@@ -175,10 +186,20 @@ public final class Engine {
         try { return Feeds.yahoo(sym, parse(r.body()), now); } catch (RuntimeException e) { return Bars.empty(sym); }
     }
 
-    static void live(RadarStore store, Net net, ThemeBook book, Fetch f, long now, Pace pace) throws IOException, InterruptedException {
+    /**
+     * Today's provisional bars: each watched stock's last sale and shares so far from the screener (the benchmarks from their
+     * own delayed quotes, which carry a trade time), the whole day's projected from the share of a day that has traded by now
+     * (the app's own measured profile once it has MIN_DAYS sessions, else the typical; said which). A read that is stale (an
+     * unchanged screener, volumes that went down, benchmarks whose trades are old or not today's) makes no provisional run and
+     * no sample; a fresh one is kept as the day's sample (intraday/<day>.json) for the profile and each stock's same-time volume.
+     */
+    static void live(RadarStore store, Net net, ThemeBook book, Fetch f, long now, Pace pace, JSONObject market) throws IOException, InterruptedException {
         Map<String, Feeds.Listing> bySymbol = new HashMap<>();
         for (Feeds.Listing l : f.market) bySymbol.put(l.symbol(), l);
         int quotes = 0;
+        List<Feeds.Quote> bench = new ArrayList<>();
+        Map<String, Long> actual = new LinkedHashMap<>();
+        Map<String, Double> lastOf = new HashMap<>();
         for (String sym : book.symbols(now)) {
             double last = Double.NaN; long vol = -1;
             Feeds.Listing l = bySymbol.get(sym);
@@ -186,18 +207,96 @@ public final class Engine {
             else if (BENCH.contains(sym)) {
                 Reply r = get(net, Feeds.nasdaqInfo(sym, true), NASDAQ, f);
                 pace.between();
-                try { Feeds.Quote q = ok(r) ? Feeds.quote(sym, parse(r.body())) : null; if (q != null) { last = q.last(); vol = q.volume(); quotes++; } }
+                try { Feeds.Quote q = ok(r) ? Feeds.quote(sym, parse(r.body())) : null; if (q != null) { last = q.last(); vol = q.volume(); quotes++; bench.add(q); } }
                 catch (RuntimeException unreadable) { /* no provisional benchmark */ }
             }
             if (!Bars.good(last) || last <= 0 || vol <= 0) continue;
+            actual.put(sym, vol); lastOf.put(sym, last);
             f.live.put(sym, new Bars.Bar(f.today, Double.NaN, Double.NaN, Double.NaN, last, Math.round(vol / f.share)));
         }
-        f.provisional = f.live.keySet().containsAll(BENCH);
-        if (quotes > 0 || !f.provisional) store.feed("nasdaq_quote", f.provisional, now, "지연 시세", f.provisional ? "" : "벤치마크 지연 시세를 못 받음");
-        if (!f.provisional) { f.live.clear(); f.notes.add("장중 SPY·QQQ·IWM 지연 시세를 못 읽어 지난 마감 기준으로 계산했어요."); }
-        JSONObject keep = new JSONObject();
-        for (Map.Entry<String, Bars.Bar> e : f.live.entrySet()) Bars.put(keep, e.getKey(), pair(e.getValue().close(), e.getValue().volume()));
-        store.write("live.json", ThemeMath.Jsonish.obj("day", f.today, "at", now, "share", Math.round(f.share * 1000) / 1000.0, "bars", keep));
+        JSONObject had = store.read("live.json");
+        Intraday.Fingerprint fp = Intraday.fingerprint(f.market);
+        f.fresh = Intraday.fresh(fp, had, Intraday.Fingerprint.of(market.optJSONObject("close_fp")), bench, now, f.today);
+        f.provisional = f.live.keySet().containsAll(BENCH) && !f.fresh.stale();
+        if (quotes > 0 || !f.live.keySet().containsAll(BENCH)) store.feed("nasdaq_quote", f.live.keySet().containsAll(BENCH), now, "지연 시세",
+                f.live.keySet().containsAll(BENCH) ? "" : "벤치마크 지연 시세를 못 받음");
+        if (f.fresh.stale()) {
+            store.feed("nasdaq_screener", false, now, "지연 시세 (15분 이상)", "장중 시세가 멈춘 것 같아요: " + f.fresh.why());
+            f.notes.add("장중 계산을 건너뛰었어요: " + f.fresh.why() + " · 지난 마감 기준으로 계산했어요.");
+        } else if (!f.provisional) f.notes.add("장중 SPY·QQQ·IWM 지연 시세를 못 읽어 지난 마감 기준으로 계산했어요.");
+        JSONObject keep = new JSONObject(), stocks = new JSONObject();
+        if (f.provisional) {
+            // the day's sample, and each stock against its own same time over the sessions kept
+            Intraday.Day day = Intraday.Day.fromJson(store.read(dayFile(f.today)));
+            if (day.day != f.today) day = new Intraday.Day(f.today);
+            day.add(f.x, now, actual);
+            store.write(dayFile(f.today), day.toJson());
+            JSONObject index = copy(store.read("intraday.json"));
+            List<Integer> days = days(index);
+            if (!days.contains(f.today)) days.add(f.today);
+            Bars.put(index, "days", new JSONArray(days));
+            store.write("intraday.json", index);
+            List<Intraday.Day> before = new ArrayList<>();
+            for (int d : days) if (d < f.today) { Intraday.Day x = Intraday.Day.fromJson(store.read(dayFile(d))); if (x.day == d) before.add(x); }
+            for (Map.Entry<String, Long> e : actual.entrySet()) {
+                Bars b = f.bars.containsKey(e.getKey()) ? f.bars.get(e.getKey()) : store.bars(e.getKey());
+                Intraday.SameTime same = Intraday.sameTime(e.getKey(), e.getValue(), f.x, before, b);
+                Bars.put(stocks, e.getKey(), Intraday.stock(lastOf.get(e.getKey()), e.getValue(), f.shareFrom, same));
+            }
+            for (Map.Entry<String, Bars.Bar> e : f.live.entrySet()) Bars.put(keep, e.getKey(), pair(e.getValue().close(), e.getValue().volume()));
+        } else f.live.clear();
+        store.write("live.json", ThemeMath.Jsonish.obj("day", f.today, "at", now, "share", Math.round(f.share * 1000) / 1000.0, "x", Math.round(f.x * 1000) / 1000.0,
+                "share_from", f.shareFrom == null ? null : f.shareFrom.toJson(), "fresh", f.fresh.toJson(), "provisional", f.provisional,
+                "fp", fp.toJson(), "fp_since", f.fresh.since(), "fp_ok", f.fresh.stale() ? (had.optInt("day") == f.today ? had.optJSONObject("fp_ok") : null) : fp.toJson(),
+                "bars", keep, "stocks", stocks));
+    }
+    static String dayFile(int day) { return "intraday/" + day + ".json"; }
+    static boolean has(JSONArray a, String v) {
+        for (int i = 0; a != null && i < a.length(); i++) if (v.equals(a.optString(i))) return true;
+        return false;
+    }
+    static List<Integer> days(JSONObject index) {
+        List<Integer> out = new ArrayList<>();
+        JSONArray a = index.optJSONArray("days");
+        if (a != null) for (int i = 0; i < a.length(); i++) out.add(a.optInt(i));
+        return out;
+    }
+    /**
+     * The app's own intraday profile (지시서 §5): each session day kept whose closed bars are now in is measured once (its reads'
+     * shares over the day's volumes; Intraday.measure) into intraday.json "measured"; a day that cannot be measured five sessions
+     * on is let go; day files beyond Intraday.KEEP_DAYS are deleted (the measured points stay, the last 60 days).
+     */
+    static void profile(RadarStore store, Fetch f) throws IOException {
+        JSONObject index = copy(store.read("intraday.json"));
+        List<Integer> days = days(index);
+        if (days.isEmpty()) return;
+        JSONObject measured = index.optJSONObject("measured") == null ? new JSONObject() : copy(index.optJSONObject("measured"));
+        JSONArray failed = index.optJSONArray("failed") == null ? new JSONArray() : index.optJSONArray("failed");
+        boolean changed = false;
+        for (int d : days) {
+            if (d > f.closedDay || measured.has(String.valueOf(d)) || has(failed, String.valueOf(d))) continue;
+            Intraday.Day day = Intraday.Day.fromJson(store.read(dayFile(d)));
+            Map<String, Long> daily = new HashMap<>();
+            for (String sym : day.v.keySet()) {
+                Bars b = f.bars.containsKey(sym) ? f.bars.get(sym) : store.bars(sym);
+                int i = b.indexOn(d);
+                if (i >= 0 && b.volume[i] > 0) daily.put(sym, b.volume[i]);
+            }
+            List<double[]> pts = Intraday.measure(day, daily);
+            if (!pts.isEmpty()) {
+                JSONArray a = new JSONArray();
+                for (double[] p : pts) a.put(new JSONArray(List.of(p[0], p[1], (int) p[2])));
+                Bars.put(measured, String.valueOf(d), a); changed = true;
+            } else if (f.closedDay - d > 7) { failed.put(String.valueOf(d)); changed = true; }
+        }
+        List<Integer> drop = Intraday.drop(days);
+        for (int d : drop) { store.delete(dayFile(d)); days.remove(Integer.valueOf(d)); changed = true; }
+        List<String> keys = new ArrayList<>(Bars.keys(measured));
+        keys.sort(Comparator.comparingInt(Integer::parseInt));
+        for (int i = 0; i + 60 < keys.size(); i++) { measured.remove(keys.get(i)); changed = true; }
+        if (!changed) return;
+        Bars.put(index, "days", new JSONArray(days)); Bars.put(index, "measured", measured); Bars.put(index, "failed", failed);
+        store.write("intraday.json", index);
     }
 
     /**
@@ -276,6 +375,7 @@ public final class Engine {
         Bars spy = in.bars.get("SPY");
         int closed = f != null ? f.closedDay : (int) MarketClock.lastClosed(Instant.ofEpochMilli(now)).toEpochDay();
         in.provisional = f != null && f.provisional;
+        in.share = f != null && f.marketAt == now && MarketClock.Phase.REGULAR.name().equals(f.phase) && Bars.good(f.share) ? Math.max(f.share, MIN_SHARE) : 1;
         in.asOf = in.provisional ? f.today : spy == null || spy.size == 0 ? closed : Math.min(closed, spy.lastDay());
         return in;
     }
@@ -345,6 +445,10 @@ public final class Engine {
             }
             store.putForecasts(all);
         }
+        // when each signal was first seen, and the close's word on the session's sightings (지시서 §16)
+        List<Detections.Detection> seen = Detections.read(store.read("detections.json"));
+        Detections.observe(seen, in, r, r.provisional ? in.share : Double.NaN, now);
+        store.write("detections.json", Detections.write(seen, now));
         List<Events.Event> events = new ArrayList<>(r.events);
         Events.Settings alerts = Events.Settings.of(settings.optJSONObject("alerts"));
         for (Events.Event e : Events.alerts(events, store.lines("alerts.jsonl"), alerts, now)) {
@@ -785,11 +889,14 @@ public final class Engine {
     static String clip(String s, int n) { return s == null ? "" : s.length() <= n ? s : s.substring(0, n) + "…"; }
 
     /** The screener as kept: compact rows (symbol, name, last, change, volume, cap, sector, industry). */
-    static void saveMarket(RadarStore store, List<Feeds.Listing> market, long now, String phase) throws IOException {
+    /** The screener kept, with its fingerprint and the last closed-session screen's (a session read that equals it is stale). */
+    static void saveMarket(RadarStore store, List<Feeds.Listing> market, long now, String phase, JSONObject before) throws IOException {
         JSONArray rows = new JSONArray();
         for (Feeds.Listing l : market) rows.put(new JSONArray().put(l.symbol()).put(l.name()).put(Bars.num(l.last())).put(Bars.num(l.changePct()))
                 .put(l.volume()).put(Bars.num(l.marketCap())).put(l.sector()).put(l.industry()));
-        store.write("market.json", ThemeMath.Jsonish.obj("at", now, "phase", phase, "rows", rows));
+        JSONObject fp = Intraday.fingerprint(market).toJson();
+        JSONObject closeFp = MarketClock.Phase.REGULAR.name().equals(phase) ? (before == null ? null : before.optJSONObject("close_fp")) : fp;
+        store.write("market.json", ThemeMath.Jsonish.obj("at", now, "phase", phase, "fp", fp, "close_fp", closeFp, "rows", rows));
     }
     /** The last kept screener into `out`; returns when it was read (0: never). */
     static long market(RadarStore store, List<Feeds.Listing> out) {
