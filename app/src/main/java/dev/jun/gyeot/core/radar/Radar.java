@@ -39,6 +39,8 @@ public final class Radar {
         public boolean provisional;
         /** How much of a day's volume the market list holds: 1 for a closed session's, the share traded by now for a session read. */
         public double share = 1;
+        /** The whole market's closed sessions as the app collected them (Panel), for early discovery; empty when none yet. */
+        public Panel panel = Panel.empty();
     }
 
     public static final class ThemeView {
@@ -72,6 +74,8 @@ public final class Radar {
         public final List<Events.Event> events = new ArrayList<>();
         public final List<Discovery.Mover> movers = new ArrayList<>();
         public final List<Discovery.Cluster> clusters = new ArrayList<>();
+        /** Early discovery over the whole market's panel (Early): stocks before their move, and the ones moving together. */
+        public Early.Result early = Early.none("");
         public ThemeView view(String id) {
             for (ThemeView v : themes) if (v.theme.id.equals(id)) return v;
             return null;
@@ -149,8 +153,29 @@ public final class Radar {
                         c.why(), "u_" + c.key() + "_" + in.asOf, false));
             }
         }
+        // early signs over the whole market: closed sessions only (a session's numbers are not in the panel)
+        r.early = early(in);
+        if (!in.provisional) for (Early.Group g : r.early.groups()) {
+            if (g.moved() || g.themed() * 2 >= g.symbols().size()) continue;
+            r.events.add(new Events.Event("early", g.key(), in.asOf, Math.min(100, g.meanScore() + 5 * g.symbols().size()), g.label() + " (테마 밖 "
+                    + (g.symbols().size() - g.themed()) + "종목, 가격 반영 전)", "잔차·거래대금 상관 " + Math.round(g.meanR() * 100) / 100.0 + " · " + g.days() + "거래일",
+                    "e_" + g.key() + "_" + in.asOf, false));
+        }
         r.themes.sort(Comparator.comparingDouble((ThemeView v) -> Bars.good(v.score("emerging")) ? -v.score("emerging") : 1));
         return r;
+    }
+    /** Early discovery for this input: the panel, SPY, which themes hold each stock, and the last week's catalysts naming it. */
+    static Early.Result early(Input in) {
+        if (in.panel == null || in.panel.size() == 0) return Early.run(in.panel, in.market, in.bars.get("SPY"), Map.of(), Map.of());
+        Map<String, List<String>> themed = new HashMap<>();
+        for (String s : in.book.symbols(in.now)) themed.put(s, in.book.themesOf(s, in.now));
+        Map<String, Integer> mentions = new HashMap<>();
+        for (Catalysts.Catalyst c : in.catalysts) {
+            long when = c.when();
+            if (when <= 0 || in.now - when > 7L * 86_400_000L || when > in.now) continue;
+            for (String co : c.companies) { String sym = co.trim().toUpperCase(java.util.Locale.ROOT); if (!sym.isEmpty() && sym.length() <= 6) mentions.merge(sym, 1, Integer::sum); }
+        }
+        return Early.run(in.panel, in.market, in.bars.get("SPY"), themed, mentions);
     }
 
     /**
@@ -318,6 +343,7 @@ public final class Radar {
         JSONArray cl = new JSONArray();
         for (Discovery.Cluster c : r.clusters) cl.put(c.toJson());
         Bars.put(o, "clusters", cl);
+        Bars.put(o, "early", r.early.toJson(40));
         Bars.put(o, "score_labels", Scores.labels());
         Bars.put(o, "rotation_note", Rotation.NOTE);
         return o;

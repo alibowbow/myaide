@@ -485,6 +485,59 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.close();
   }
 
+  // Early discovery (지시서 §1, core/radar/Early): the fixture's Dec 2 close (no early stocks: the quantum names had all run, and the
+  // panel's coverage said), then the made market's early card: groups beyond chance, candidates with the engine's reasons, a tap
+  // opens the numbers; the overview shows a few and leads to 신규; readable in light and dark, no sideways scroll.
+  for (const [w, hgt] of [[412, 860], [841, 701]]) {
+    const real = read('overview');
+    {
+      const { page } = await open(browser, w, hgt);
+      const t = await page.evaluate(() => { const c = [...document.querySelectorAll('#main .card')].find(x => /초기 신호/.test(x.querySelector('h2') ? x.querySelector('h2').textContent : '')); return c ? c.innerText : ''; });
+      check(/눈에 띄는 초기 신호가 없어요/.test(t) && t.includes(real.early.note) && /시장 전체 패널 60\/60/.test(t) === false && /지난 일봉 채울 종목 76개 남음/.test(t) && /12\/02 마감 기준/.test(t),
+        w + ' early (Dec 2 fixture): none, with what the panel covers ' + JSON.stringify(t.slice(0, 260)));
+      const folded = await page.evaluate(() => { const d = document.querySelector('#main details'); return d ? d.textContent : ''; });
+      check(/이미 많이 올라 초기 신호에서 뺀 종목 4개/.test(t) && /같이 움직였지만 이미 오른 묶음: LAES·BTQ·ARQQ/.test(folded) && /BTQ 5일 156%/.test(folded), w + ' early (Dec 2 fixture): the quantum names that ran, said apart ' + JSON.stringify(folded.slice(0, 200)));
+      await page.close();
+    }
+    const ex = read('early_example');
+    const ov = Object.assign({}, real, { early: ex });
+    const { page } = await open(browser, w, hgt, { overview: () => ov });
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.reload(); await page.waitForSelector('#main .card');
+      const r = await page.evaluate(() => {
+        const rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return /^color\(/.test(c) ? m.slice(0, 3).map(x => x * 255) : m.slice(0, 3); };
+        const lum = c => { const [r, g, b] = rgb(c).map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const c = [...document.querySelectorAll('#main .card')].find(x => /초기 신호/.test(x.querySelector('h2') ? x.querySelector('h2').textContent : ''));
+        const rows = c ? [...c.querySelectorAll('[data-early]')] : [];
+        return { syms: rows.map(x => x.dataset.early), text: c ? c.innerText : '', worst: Math.min(...rows.map(x => { const b = x.querySelector('.rk'); return ratio(getComputedStyle(b).color, getComputedStyle(b).backgroundColor); })),
+          order: [...document.querySelectorAll('#main .card h2')].map(x => x.textContent).slice(0, 4) };
+      });
+      check(r.syms.join() === ex.candidates.slice(0, 5).map(x => x.symbol).join(), w + ' early ' + scheme + ': the overview shows the first five ' + r.syms.join(','));
+      check(r.text.includes(ex.groups[0].label) && /우연 기준/.test(r.text) && r.text.includes(ex.candidates[0].why[0]), w + ' early ' + scheme + ': the group and the engine\'s reasons');
+      check(r.worst >= 4.5, w + ' early ' + scheme + ': scores readable on their color (worst ' + r.worst.toFixed(2) + ':1)');
+      check(r.order.indexOf('가격 반영 전 · 초기 신호') >= 0 && r.order.indexOf('가격 반영 전 · 초기 신호') < r.order.indexOf('발화 점수 순'), w + ' early ' + scheme + ': before the scores on the overview ' + r.order.join(' / '));
+      check(await sideways(page) <= 0, w + ' early ' + scheme + ': no sideways scroll');
+      if (shots) {
+        await page.evaluate(() => { const c = [...document.querySelectorAll('#main .card')].find(x => /초기 신호/.test(x.innerText)); c && c.scrollIntoView({ block: 'start' }); });
+        await page.screenshot({ path: path.join(shots, 'radar_early_' + w + '_' + scheme + '.png'), fullPage: false });
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.reload(); await page.waitForSelector('#main .card');
+    await page.click('#main button.more:has-text("신규 탭")'); await page.waitForTimeout(150);
+    const tab = await page.evaluate(() => ({ on: document.querySelector('#tabs .chip.on').textContent, rows: [...document.querySelectorAll('#main [data-early]')].map(x => x.dataset.early), text: document.querySelector('#main').innerText }));
+    check(tab.on === '신규' && tab.rows.length === Math.min(12, ex.candidates.length) && /백테스트로 맞추지 않음/.test(tab.text) && /매수·매도 신호가 아니에요/.test(tab.text)
+      && new RegExp('이미 많이 올라 초기 신호에서 뺀 종목 ' + ex.moved.length + '개').test(tab.text), w + ' early 신규: every candidate, the method, not advice, what was left out');
+    await page.click('#main [data-early] >> nth=0'); await page.waitForTimeout(100);
+    const open1 = await page.evaluate(() => { const x = document.querySelector('#main [data-early]'); return { exp: x.getAttribute('aria-expanded'), t: x.innerText }; });
+    check(open1.exp === 'true' && /5일 [-\d.]+σ/.test(open1.t) && /평소 하루 [\d.]+%/.test(open1.t) && /베타/.test(open1.t), w + ' early 신규: a tap opens the numbers ' + JSON.stringify(open1.t.slice(-160)));
+    if (shots) await page.screenshot({ path: path.join(shots, 'radar_early_tab_' + w + '.png'), fullPage: false });
+    await page.click('#main [data-early] >> nth=0'); await page.waitForTimeout(100);
+    check(await page.evaluate(() => document.querySelector('#main [data-early]').getAttribute('aria-expanded')) === 'false', w + ' early 신규: a second tap closes it');
+    check(await sideways(page) <= 0, w + ' early 신규: no sideways scroll');
+    await page.close();
+  }
+
   // Nothing yet: what it does and a 시작 that asks the app to refresh; the status hook shows the work.
   {
     const { page } = await open(browser, 412, 860, { overview: () => ({ empty: true }) });

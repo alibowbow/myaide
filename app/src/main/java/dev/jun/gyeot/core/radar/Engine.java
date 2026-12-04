@@ -150,6 +150,15 @@ public final class Engine {
         // 3. the session days whose closed bars are now in measure the app's own intraday volume profile
         profile(store, f);
 
+        // 3b. the whole market's panel for early discovery: the closed session's screen kept as a day (official bars win), the
+        // themes' bars filled in, and a few more stocks' histories a run (Panel, backfill). Not in a session or before the open.
+        if (phase != MarketClock.Phase.REGULAR && phase != MarketClock.Phase.PRE && f.marketAt == now) {
+            try {
+                Panel.writeDay(store.dir(), f.closedDay, f.market, f.bars, phase.name(), now);
+                backfill(store, net, f, now, pace);
+            } catch (IOException e) { f.notes.add("시장 전체 패널을 저장하지 못했어요: " + e.getMessage()); }
+        }
+
         // 4. in a session: today's provisional bars from the delayed screener and the benchmarks' delayed quotes
         if (phase == MarketClock.Phase.REGULAR && f.marketAt == now) {
             f.x = MarketClock.sessionFraction(at);
@@ -158,6 +167,63 @@ public final class Engine {
             if (f.share >= MIN_SHARE) live(store, net, book, f, now, pace, before);
         }
         return f;
+    }
+
+    /** Stocks whose past sessions are fetched for the panel per refresh (about 25 requests, paced; resumed on the next). */
+    public static final int BACKFILL = 25;
+
+    /**
+     * The panel's gaps filled (§6: built a little at a time, resumed, within the provider's limits): first the themes' members
+     * from the bars the app already has (no request), then up to BACKFILL other liquid stocks ($2M traded, $1 or more) that have
+     * fewer than Early.MIN_DAYS sessions in it, the most unusual first (volume against the app's own average, else dollars
+     * against market cap), each from its Nasdaq history once in 20 days (panel_index.json). A refusal (403, 429) stops it for
+     * this run and the feed says so. Returns how many stocks were filled from a request.
+     */
+    static int backfill(RadarStore store, Net net, Fetch f, long now, Pace pace) throws IOException, InterruptedException {
+        Panel p = Panel.read(store.dir(), f.closedDay, Panel.KEEP);
+        List<Bars> mine = new ArrayList<>();
+        for (Bars b : f.bars.values()) if (b.size > 0 && p.count(b.symbol) < Panel.KEEP - 2) mine.add(b);
+        if (!mine.isEmpty()) Panel.fill(store.dir(), mine, f.closedDay);
+        JSONObject index = copy(store.read("panel_index.json"));
+        JSONObject tried = index.optJSONObject("tried") == null ? new JSONObject() : index.optJSONObject("tried");
+        JSONObject avg = store.read("volumes.json").optJSONObject("avg");
+        List<Feeds.Listing> want = new ArrayList<>();
+        Map<String, Double> rank = new HashMap<>();
+        for (Feeds.Listing l : f.market) {
+            if (!Bars.good(l.last()) || l.last() < 1 || l.volume() <= 0 || l.last() * l.volume() < 2e6 || f.bars.containsKey(l.symbol())) continue;
+            if (p.count(l.symbol()) >= Early.MIN_DAYS) continue;
+            JSONObject t = tried.optJSONObject(l.symbol());
+            if (t != null && f.closedDay - t.optInt("day") < 20) continue;
+            JSONArray a = avg == null ? null : avg.optJSONArray(l.symbol());
+            double r = a != null && a.optInt(1) >= 5 && a.optDouble(0) > 0 ? l.volume() / a.optDouble(0)
+                    : Bars.good(l.marketCap()) && l.marketCap() > 0 ? 10 * l.last() * l.volume() / l.marketCap() : 0;
+            rank.put(l.symbol(), r);
+            want.add(l);
+        }
+        want.sort(Comparator.comparingDouble((Feeds.Listing l) -> -rank.get(l.symbol())).thenComparing(Feeds.Listing::symbol));
+        List<Bars> got = new ArrayList<>();
+        LocalDate closed = LocalDate.ofEpochDay(f.closedDay);
+        String refused = "";
+        int asked = 0;
+        for (Feeds.Listing l : want) {
+            if (asked >= BACKFILL) break;
+            asked++;
+            Reply r = get(net, Feeds.nasdaqHistory(l.symbol(), false, closed.minusDays(92), closed), NASDAQ, f);
+            pace.between();
+            if (r.status() == 403 || r.status() == 429) { refused = why(r); break; }
+            Bars b = Bars.empty(l.symbol());
+            try { if (ok(r)) b = Feeds.history(l.symbol(), parse(r.body()), now); } catch (RuntimeException unreadable) { /* counted as tried */ }
+            Bars.put(tried, l.symbol(), ThemeMath.Jsonish.obj("day", f.closedDay, "n", b.size));
+            if (b.size > 0) got.add(b);
+        }
+        if (!got.isEmpty()) Panel.fill(store.dir(), got, f.closedDay);
+        // tried entries older than the panel window go (the index stays small)
+        for (String k : Bars.keys(tried)) { JSONObject t = tried.optJSONObject(k); if (t == null || f.closedDay - t.optInt("day") > 90) tried.remove(k); }
+        Bars.put(index, "tried", tried); Bars.put(index, "at", now); Bars.put(index, "left", Math.max(0, want.size() - asked));
+        store.write("panel_index.json", index);
+        if (asked > 0) store.feed("nasdaq_backfill", refused.isEmpty(), now, "시장 전체 패널 채우기",
+                refused.isEmpty() ? "" : "Nasdaq이 거절해 이번엔 " + got.size() + "종목만 채움 · " + refused);
+        return got.size();
     }
 
     /**
@@ -458,6 +524,7 @@ public final class Engine {
         in.catalysts = store.catalysts();
         in.tracks = store.tracks();
         in.lastScores = store.lastScores();
+        in.panel = Panel.read(store.dir(), f != null && f.closedDay > 0 ? f.closedDay : (int) MarketClock.lastClosed(Instant.ofEpochMilli(now)).toEpochDay(), Panel.KEEP);
         List<Actions.Action> actions = Actions.read(store.read("actions.json"));
         for (String sym : in.book.symbols(now)) {
             Bars b = f != null && f.bars.containsKey(sym) ? f.bars.get(sym) : store.bars(sym);
@@ -610,6 +677,19 @@ public final class Engine {
             if (t != null) { themes.add(t); continue; }
             if (id.equals("market") && r != null) {
                 for (Radar.ThemeView v : r.themes) { if (themes.size() >= 8) break; if (Bars.good(v.score("emerging"))) themes.add(v.theme); }
+            } else if (id.startsWith("early:") && r != null) {
+                for (Early.Group g : r.early.groups()) {
+                    if (!g.key().equals(id)) continue;
+                    extra.append("\n가격이 크게 움직이기 전에 함께 움직이기 시작한 종목 (").append(g.label()).append(", 시장 대비 잔차수익률·거래대금의 상관 ")
+                            .append(Math.round(g.meanR() * 100) / 100.0).append(", ").append(g.days()).append("거래일). 공통된 기술·정책·투자 서사가 있는지, 없으면 우연인지 판단해 주세요:\n");
+                    for (String sym : g.symbols()) {
+                        Early.Stock st = r.early.stock(sym);
+                        if (st == null) continue;
+                        extra.append("- ").append(sym).append(" · ").append(st.name()).append(" · ").append(st.industry())
+                                .append(" · 5일 잔차 ").append(Early.r(st.z5(), 1)).append("σ · 거래대금 ").append(Early.r(st.dvRatio(), 1)).append("배")
+                                .append(st.themes().isEmpty() ? " · 테마 밖" : " · 감시 테마 " + String.join("/", st.themes())).append('\n');
+                    }
+                }
             } else if (id.startsWith("ind:") && r != null) {
                 for (Discovery.Cluster c : r.clusters) {
                     if (!c.key().equals(id)) continue;

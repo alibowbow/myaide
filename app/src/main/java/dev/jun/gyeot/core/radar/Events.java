@@ -97,7 +97,7 @@ public final class Events {
             case "ignition", "early_flow", "emerging", "reactivated" -> List.of("corporate", "policy", "technology", "social", "redteam");
             case "spread", "leading" -> List.of("corporate", "social", "redteam");
             case "overheated", "distribution", "decline" -> List.of("redteam", "corporate");
-            case "unthemed", "narrative" -> List.of("discovery", "corporate");
+            case "unthemed", "narrative", "early" -> List.of("discovery", "corporate");
             case "daily" -> List.of("macro", "strategist");
             case "weekly" -> List.of("discovery", "technology", "policy");
             default -> List.of("corporate");

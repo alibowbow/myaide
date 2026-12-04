@@ -119,6 +119,11 @@ public final class Pages {
         Bars.put(o, "data_note", DATA_NOTE);
         Bars.put(o, "provisional_note", "잠정: 장중 지연 시세로 계산 · 점수의 거래량은 지금까지 실제 거래량을 이 시각까지의 장중 비율로 나눈 하루 추정 · 상태 전환·저널 기록은 마감 뒤에만 (장중에 처음 본 신호는 감지 기록에 남아요)");
         Bars.put(o, "discovery_method", Discovery.METHOD);
+        // the whole market's panel: how many sessions it has and how far the backfill of stocks' own histories got
+        JSONObject idx = store.read("panel_index.json");
+        Bars.put(o, "panel", ThemeMath.Jsonish.obj("days", Panel.daysOn(store.dir()).size(), "keep", Panel.KEEP, "need", Early.MIN_DAYS,
+                "backfill_left", idx.has("left") ? idx.optInt("left") : null, "backfill_at_label", idx.optLong("at") > 0 ? MarketClock.both(idx.optLong("at")) : null,
+                "backfill_per_run", Engine.BACKFILL));
         int candidates = 0;
         for (ThemeBook.Theme t : store.themes(now).themes) if (t.status.equals("candidate")) candidates++;
         Bars.put(o, "candidates", candidates);

@@ -29,6 +29,8 @@ public final class MetaRadarRegression {
     static final List<String> failures = new ArrayList<>();
     static void check(String name, boolean ok) throws Exception {
         if (ok) pass++; else { fail++; failures.add(name); }
+        String show = System.getenv("RADAR_SHOW");  // e.g. RADAR_SHOW=early: print the passing checks whose name has it
+        if (ok && show != null && name.contains(show)) System.out.println("  ok " + name);
     }
     static void near(String name, double got, double want, double tol) throws Exception {
         check(name + " (got " + got + ", want " + want + ")", Bars.good(got) && Math.abs(got - want) <= tol);
@@ -91,6 +93,7 @@ public final class MetaRadarRegression {
         intraday();
         detections();
         actions(bars);
+        early(bars);
 
         System.out.println("MetaRadarRegression: " + pass + " passed, " + fail + " failed");
         for (String f : failures) System.out.println("  FAIL " + f);
@@ -993,6 +996,8 @@ public final class MetaRadarRegression {
         double scale = 1; String tradeAt = "";
         /** A ticker change in the screener (old → new), symbols it no longer lists, and SEC's list when not the fixture's. */
         final Map<String, String> renamed = new HashMap<>(); final Set<String> unlisted = new java.util.HashSet<>(); String secBody;
+        /** What Nasdaq answers for a symbol it has no bars for (200 with no data, or a refusal such as 429). */
+        int unknownStatus = 200;
         FakeNet(Map<String, Bars> bars, int upTo) { this.bars = bars; this.upTo = upTo; }
         @Override public Engine.Reply get(String url, Map<String, String> h) throws java.io.IOException {
             asked.add(url); headers.add(h);
@@ -1022,6 +1027,7 @@ public final class MetaRadarRegression {
                     boolean etf = url.contains("assetclass=etf");
                     Bars b = bars.get(sym);
                     boolean isEtf = Engine.BENCH.contains(sym) || Set.of("QTUM").contains(sym);
+                    if (b == null && unknownStatus != 200) return new Engine.Reply(unknownStatus, "");
                     if (b == null || etf != isEtf) return new Engine.Reply(200, "{\"data\":null,\"message\":null,\"status\":{\"rCode\":400}}");
                     LocalDate from = LocalDate.parse(url.replaceAll(".*fromdate=([0-9-]+).*", "$1")), to = LocalDate.parse(url.replaceAll(".*todate=([0-9-]+).*", "$1"));
                     JSONArray rows = new JSONArray();
@@ -2073,5 +2079,207 @@ public final class MetaRadarRegression {
                 && prov.notes.stream().anyMatch(x -> x.startsWith("LAESN 오늘 하루 -90%")));
         Engine.input(s, prov, et(2026, 12, 4, 11, 0));
         check("session: said once however often the input is made", prov.notes.stream().filter(x -> x.startsWith("LAESN 오늘")).count() == 1);
+    }
+
+    // ---- early discovery (§1) over the whole market's panel (§6) ----
+
+    /** A made market: n stocks over `days` sessions to Dec 2 with SPY; planted: five stocks across four industries that start moving together. */
+    static final class Market {
+        final List<Bars> bars = new ArrayList<>();
+        final List<Feeds.Listing> list = new ArrayList<>();
+        Bars spy;
+        final List<String> planted = new ArrayList<>();
+    }
+    static Market market(long seed, int stocks, int days, boolean plant) {
+        java.util.Random rnd = new java.util.Random(seed);
+        Market mk = new Market();
+        List<Integer> ds = new ArrayList<>();
+        LocalDate d = LocalDate.of(2026, 12, 2);
+        while (ds.size() < days) { if (MarketClock.tradingDay(d)) ds.add(0, (int) d.toEpochDay()); d = d.minusDays(1); }
+        double[] m = new double[days];
+        List<Bars.Bar> sb = new ArrayList<>();
+        double px = 600;
+        for (int i = 0; i < days; i++) { m[i] = i == 0 ? 0 : rnd.nextGaussian() * 0.01; px *= 1 + m[i]; sb.add(new Bars.Bar(ds.get(i), px, px, px, px, 80_000_000)); }
+        mk.spy = Bars.of("SPY", sb, "t", 0, true);
+        String[] inds = {"Semiconductors", "Computer Software: Prepackaged Software", "Telecommunications Equipment", "Aerospace", "Biotechnology",
+                "Banks", "Oil & Gas Production", "Retail", "Industrial Machinery", "EDP Services"};
+        double[] common = new double[days], vol = new double[days];
+        for (int i = 0; i < days; i++) { common[i] = 0.012 + rnd.nextGaussian() * 0.008; vol[i] = rnd.nextGaussian() * 0.25; }
+        for (int k = 0; k < stocks + (plant ? 5 : 0); k++) {
+            boolean p = k >= stocks;
+            String sym = p ? "PL" + (char) ('A' + k - stocks) : "S" + k;
+            String ind = p ? inds[(k - stocks) % 4] : inds[rnd.nextInt(inds.length)];
+            double beta = 0.5 + rnd.nextDouble(), sigma = p ? 0.02 : 0.01 + rnd.nextDouble() * 0.05, base = 5 + rnd.nextDouble() * 95;
+            long shares = 2_000_000L + rnd.nextInt(8_000_000);
+            List<Bars.Bar> out = new ArrayList<>();
+            double c = base;
+            for (int i = 0; i < days; i++) {
+                double e = rnd.nextGaussian() * sigma;
+                double v = shares * Math.exp(rnd.nextGaussian() * 0.2);
+                if (p && i >= days - 10) { e = common[i] + rnd.nextGaussian() * 0.006; v = shares * (1.5 + 1.5 * (i - (days - 10)) / 9.0) * Math.exp(vol[i] + rnd.nextGaussian() * 0.08); }
+                if (i > 0) c *= 1 + beta * m[i] + e;
+                out.add(new Bars.Bar(ds.get(i), c, c, c, c, Math.round(v)));
+            }
+            mk.bars.add(Bars.of(sym, out, "t", 0, true));
+            if (p) mk.planted.add(sym);
+            mk.list.add(new Feeds.Listing(sym, sym + " Inc.", c, 0.01, out.get(days - 1).volume(), c * shares * 20, "Technology", ind, "United States", "", false));
+        }
+        return mk;
+    }
+    static Market add(Market mk, String sym, String ind, double sigma, java.util.function.IntUnaryOperator volume, java.util.function.IntToDoubleFunction move, int days, int keep) {
+        java.util.Random rnd = new java.util.Random(sym.hashCode());
+        List<Bars.Bar> out = new ArrayList<>();
+        double c = 20;
+        int n = mk.spy.size;
+        for (int i = 0; i < n; i++) {
+            if (i < n - keep) continue;
+            double e = move.applyAsDouble(i - n);
+            if (Double.isNaN(e)) e = rnd.nextGaussian() * sigma;
+            c *= 1 + e;
+            out.add(new Bars.Bar(mk.spy.day[i], c, c, c, c, volume.applyAsInt(i - n)));
+        }
+        mk.bars.add(Bars.of(sym, out, "t", 0, true));
+        mk.list.add(new Feeds.Listing(sym, sym + " Corp", c, 0.01, out.get(out.size() - 1).volume(), c * 50_000_000, "Technology", ind, "United States", "", false));
+        return mk;
+    }
+
+    static void early(Map<String, Bars> fixture) throws Exception {
+        int days = 45;
+        Market mk = market(7, 250, days, true);
+        add(mk, "CALM", "Utilities", 0.008, i -> 3_000_000, i -> i == -1 ? 0.04 : Double.NaN, days, days);
+        add(mk, "WILD", "Biotechnology", 0.08, i -> 3_000_000, i -> i == -1 ? 0.10 : Double.NaN, days, days);
+        add(mk, "RUNR", "EDP Services", 0.02, i -> 3_000_000, i -> i >= -20 ? 0.03 : Double.NaN, days, days);
+        add(mk, "ACCU", "Industrial Machinery", 0.015, i -> i >= -5 ? 9_000_000 : 3_000_000, i -> i >= -5 ? 0.0 : Double.NaN, days, days);
+        add(mk, "FRESH", "Retail", 0.02, i -> 3_000_000, i -> Double.NaN, days, 6);
+        add(mk, "JUMP", "Banks", 0.02, i -> i >= -5 ? 9_000_000 : 3_000_000, i -> i >= -5 ? 0.09 : i >= -25 ? -0.02 : Double.NaN, days, days);
+        Panel p = Panel.of(mk.bars, day(2026, 12, 2), Panel.KEEP);
+        check("panel: " + days + " sessions, every stock", p.size() == days && p.count("CALM") == days && p.count("FRESH") == 6);
+        Early.Result r = Early.run(p, mk.list, mk.spy, Map.of("PLA", List.of("quantum_security_chips")), Map.of("ACCU", 2));
+        check("early: measured, the short one counted apart (" + r.note() + ")", r.measured() > 250 && r.tooShort() == 1 && r.stock("FRESH") == null && r.note().contains("아직 안 셈"));
+        Early.Stock calm = r.stock("CALM"), wild = r.stock("WILD");
+        check("early: a 4% day of a 0.8% stock is a bigger sign than a 10% day of an 8% one (" + calm.z1() + " vs " + wild.z1() + ")", calm.z1() >= 3 && wild.z1() < 2 && calm.z1() > 2 * wild.z1());
+        Early.Stock run = r.stock("RUNR");
+        check("early: a stock up 80% in 20 days is not early: said so", run.stage().equals("moved") && run.why().get(0).startsWith("이미 많이 오름") && !r.candidates().contains(run));
+        Early.Stock jump = r.stock("JUMP");
+        check("early: +54% in five days is not early either, even after a fall (" + jump.why().get(0) + ")", jump.stage().equals("moved") && jump.r20() < 0.6
+                && jump.why().get(0).startsWith("이미 많이 오름 (5일 "));
+        Early.Stock acc = r.stock("ACCU");
+        check("early: three times the dollars at a flat price is accumulation (" + acc.why() + ")", acc.dvRatio() > 2.5 && acc.why().stream().anyMatch(w -> w.startsWith("거래대금은 늘었는데 가격은 아직"))
+                && acc.why().stream().anyMatch(w -> w.contains("촉매 2건")) && acc.mentions() == 2);
+        Early.Group g = r.groups().stream().filter(x -> x.symbols().stream().filter(mk.planted::contains).count() >= 4).findFirst().orElse(null);
+        check("early: the planted stocks found together across industries (" + r.groups() + ")", g != null && g.crossIndustry() && g.industries().size() >= 3
+                && g.label().contains("업종 " + g.industries().size() + "곳") && g.meanR() >= g.rCrit() && !g.moved());
+        check("early: a group's members are told so", g != null && r.stock(g.symbols().get(0)).why().stream().anyMatch(w -> w.startsWith("동조화 묶음에 듦")));
+        check("early: no group of only made-up noise", r.groups().stream().noneMatch(x -> x.symbols().stream().noneMatch(mk.planted::contains)));
+        check("early: the group knows one member is in a theme", g != null && g.themed() == (g.symbols().contains("PLA") ? 1 : 0));
+        long pl = r.candidates().stream().filter(x -> mk.planted.contains(x.symbol())).count();
+        check("early: the planted stocks are early candidates before a big move (" + pl + " " + mk.planted.stream().map(x -> x + "=" + Math.round(r.stock(x).score())).toList() + ")", pl >= 4 && r.candidates().stream().filter(x -> mk.planted.contains(x.symbol())).allMatch(x -> Bars.good(x.r20()) && x.r20() < 0.6));
+        // chance: twenty markets of noise only (heavier volume noise, so more of them pass into the pool)
+        int falseGroups = 0, pooled = 0, falseEarly = 0;
+        for (int seed = 100; seed < 120; seed++) {
+            Market noise = market(seed, 300, days, false);
+            Early.Result nr = Early.run(Panel.of(noise.bars, day(2026, 12, 2), Panel.KEEP), noise.list, noise.spy, Map.of(), Map.of());
+            falseGroups += nr.groups().size();
+            pooled += (int) nr.stocks().stream().filter(x -> x.score() >= 20).count();
+            falseEarly += nr.candidates().size();
+        }
+        check("early: noise makes almost no groups (" + falseGroups + " in 20 markets of 300 stocks, " + pooled + " stocks scored 20+)", falseGroups <= 2);
+        check("early: and few early candidates (" + falseEarly + " of 6,000 noise stocks)", falseEarly <= 30);
+        check("early: too few sessions: says how many and waits", Early.run(Panel.of(mk.bars, day(2026, 12, 2), 8), mk.list, mk.spy, Map.of(), Map.of()).note().contains("8거래일뿐"));
+        JSONObject js = r.toJson(30);
+        check("early: as JSON with the method said", js.getJSONArray("candidates").length() > 0 && js.getString("method").contains("백테스트로 맞추지 않음")
+                && js.getJSONArray("groups").length() >= 1 && js.getJSONArray("moved").length() >= 1);
+
+        // the real fixture walked back a session at a time (16 stocks, Oct 27 – Dec 2; the weights were not tuned to it): LAES is an
+        // early candidate on Nov 27 at $1.37, the session before it ran to $3.01; by Dec 2 the quantum names have all moved. The
+        // quantum bounce of Nov 9–11 was flagged too and faded (a false start), which this check does not hide.
+        Bars fspy = fixture.get("SPY");
+        Map<Integer, Early.Result> walk = new HashMap<>();
+        List<Feeds.Listing> fmarket = new ArrayList<>();
+        for (Bars b : fixture.values()) fmarket.add(new Feeds.Listing(b.symbol, b.symbol, b.close[b.size - 1], 0, b.volume[b.size - 1], 1e9, "", b.symbol.startsWith("PANW") ? "Software" : "Semiconductors", "", "", false));
+        for (int back = 0; back <= 25; back++) { int d0 = fspy.day[fspy.size - 1 - back]; walk.put(d0, Early.run(Panel.of(fixture.values(), d0, Panel.KEEP), fmarket, fspy, Map.of(), Map.of())); }
+        Early.Result nov27 = walk.get(day(2026, 11, 27)), dec2 = walk.get(day(2026, 12, 2)), nov9 = walk.get(day(2026, 11, 9));
+        check("fixture: LAES is early on Nov 27 at $1.37, before its run to $3.01", nov27.stock("LAES").stage().equals("early") && Math.abs(nov27.stock("LAES").last() - 1.37) < 0.01);
+        check("fixture: on Dec 2 LAES, BTQ, ARQQ, INFQ have moved, none of them early", List.of("LAES", "BTQ", "ARQQ", "INFQ").stream().allMatch(x -> dec2.stock(x).stage().equals("moved"))
+                && dec2.candidates().isEmpty() && dec2.groups().stream().allMatch(Early.Group::moved));
+        check("fixture: the Nov 9 quantum bounce was flagged as a group (it then faded: a false start)", nov9.groups().size() == 1 && nov9.groups().get(0).symbols().containsAll(List.of("RGTI", "IONQ")));
+
+        // the run: an event for a group outside the themes, which research looks at as discovery
+        Radar.Input in = new Radar.Input();
+        in.book = ThemeBook.seeds(0); in.now = et(2026, 12, 2, 20, 30); in.asOf = day(2026, 12, 2);
+        in.bars.put("SPY", mk.spy); in.market = mk.list; in.panel = p;
+        Radar.Run rr = Radar.run(in);
+        Events.Event ev = rr.events.stream().filter(x -> x.kind().equals("early")).findFirst().orElse(null);
+        check("run: the planted group is an early event (" + (ev == null ? "none" : ev.title()) + ")", ev != null && ev.title().contains("가격 반영 전") && ev.theme().startsWith("early:"));
+        check("run: research looks at it as discovery", ev != null && Events.rolesFor(ev).equals(List.of("discovery", "corporate")));
+        String brief = Engine.brief(new Events.Ask("discovery", List.of(ev.theme()), "why", "k"), Agents.ROLES.get(0), rr, in.book, in.now);
+        check("run: the AI is told the stocks, their sigmas and that it may be chance", brief.contains("PLA") && brief.contains("σ") && brief.contains("우연인지"));
+        in.provisional = true;
+        check("run: no early events from a session run", Radar.run(in).events.stream().noneMatch(x -> x.kind().equals("early")));
+
+        // the panel's files
+        Path dir = Files.createTempDirectory("radar-panel");
+        List<Feeds.Listing> scr = List.of(new Feeds.Listing("AAA", "A", 10, 0.01, 1000, 1e9, "", "Banks", "", "", false),
+                new Feeds.Listing("BBB", "B", 20.5, 0.02, 2000, 2e9, "", "Retail", "", "", false));
+        int d2 = day(2026, 12, 2), d1 = day(2026, 12, 1);
+        check("panel: a closed session's screen is written", Panel.writeDay(dir, d1, scr, Map.of(), "CLOSED", 1));
+        check("panel: the next session's screen, unchanged (Nasdaq not updated), is not", !Panel.writeDay(dir, d2, scr, Map.of(), "CLOSED", 2) && Panel.daysOn(dir).size() == 1);
+        List<Feeds.Listing> scr2 = List.of(new Feeds.Listing("AAA", "A", 11, 0.1, 3000, 1.1e9, "", "Banks", "", "", false),
+                new Feeds.Listing("BBB", "B", 20, -0.02, 2500, 2e9, "", "Retail", "", "", false));
+        check("panel: a read at 16:30 ET is written", Panel.writeDay(dir, d2, scr2, Map.of(), "AFTER", 3));
+        Bars off = Bars.of("AAA", List.of(new Bars.Bar(d2, 11.2, 11.3, 10.9, 11.25, 3100)), "nasdaq", 0, true);
+        check("panel: a later read after 20:00 ET replaces it, the official bar wins", Panel.writeDay(dir, d2, scr2, Map.of("AAA", off), "CLOSED", 4)
+                && Panel.read(dir, d2, 60).close.get("AAA")[1] == 11.25 && Panel.read(dir, d2, 60).volume.get("AAA")[1] == 3100);
+        check("panel: and then it is final", !Panel.writeDay(dir, d2, scr, Map.of(), "CLOSED", 5));
+        Bars hist = Bars.of("CCC", List.of(new Bars.Bar(day(2026, 11, 30), 5, 5, 5, 5, 100), new Bars.Bar(d1, 6, 6, 6, 6, 110), new Bars.Bar(d2, 7, 7, 7, 7, 120)), "nasdaq", 0, true);
+        Bars aaaHist = Bars.of("AAA", List.of(new Bars.Bar(d2, 99, 99, 99, 99, 1)), "nasdaq", 0, true);
+        int added = Panel.fill(dir, List.of(hist, aaaHist), d2);
+        Panel rp = Panel.read(dir, d2, 60);
+        check("panel: a history fills the days (a day it had no file for is made), the screen's values stay (" + added + ")", added == 3 && rp.size() == 3
+                && rp.close.get("CCC")[0] == 5 && rp.close.get("CCC")[2] == 7 && rp.close.get("AAA")[2] == 11.25 && "filled".equals(rp.heads.get(day(2026, 11, 30)).get("src")));
+        check("panel: a missing value stays missing", Double.isNaN(rp.close.get("BBB")[0]) && rp.count("BBB") == 2);
+        check("panel: read again unchanged, the same panel from memory", Panel.read(dir, d2, 60) == rp);
+        Thread.sleep(5);
+        Panel.writeDay(dir, day(2026, 12, 3), scr2.stream().map(l -> new Feeds.Listing(l.symbol(), l.name(), l.last() + 1, 0.05, l.volume() + 7, l.marketCap(), "", l.industry(), "", "", false)).toList(), Map.of(), "CLOSED", 6);
+        Panel rp3 = Panel.read(dir, day(2026, 12, 3), 60);
+        check("panel: a new day's file is read", rp3 != rp && rp3.size() == 4 && rp3.close.get("AAA")[3] == 12);
+        List<Bars> many = new ArrayList<>();
+        many.add(Bars.of("DDD", java.util.stream.IntStream.range(0, 90).mapToObj(i -> new Bars.Bar(d2 - 130 + i * 1, 1 + i, 1 + i, 1 + i, 1 + i, 10)).filter(b -> MarketClock.tradingDay(LocalDate.ofEpochDay(b.day()))).toList(), "t", 0, true));
+        Panel.fill(dir, many, d2);
+        check("panel: kept to the last " + Panel.KEEP + " sessions", Panel.daysOn(dir).size() <= Panel.KEEP);
+
+        // the engine: the evening's screen becomes a day, the themes' bars fill it, a few more stocks a run
+        Path ed = Files.createTempDirectory("radar-early");
+        RadarStore st = new RadarStore(ed);
+        FakeNet net = new FakeNet(fixture, day(2026, 12, 2));
+        Engine.Fetch f = Engine.collect(st, net, et(2026, 12, 2, 20, 30), NOW);
+        ThemeBook book = st.themes(et(2026, 12, 2, 20, 30));
+        Set<String> themedSyms = book.symbols(et(2026, 12, 2, 20, 30));
+        long backfilled = net.asked.stream().filter(u -> u.contains("/historical")).map(u -> u.replaceAll(".*/quote/([^/]+)/historical.*", "$1")).filter(x -> !themedSyms.contains(x)).count();
+        Panel ep = Panel.read(ed, day(2026, 12, 2), Panel.KEEP);
+        check("engine: the screen is the day's panel file", Panel.daysOn(ed).contains(day(2026, 12, 2)) && ep.close.size() >= f.market.size() - 5);
+        check("engine: the themes' bars filled the panel without a request (LAES " + ep.count("LAES") + " sessions)", ep.count("LAES") >= Panel.KEEP - 2 && ep.size() == Panel.KEEP);
+        check("engine: and up to " + Engine.BACKFILL + " other stocks asked (" + backfilled + ")", backfilled > 0 && backfilled <= Engine.BACKFILL
+                && st.read("panel_index.json").getJSONObject("tried").length() == backfilled);
+        int before = net.asked.size();
+        Set<String> first = new java.util.HashSet<>(Bars.keys(st.read("panel_index.json").optJSONObject("tried")));
+        Engine.collect(st, net, et(2026, 12, 2, 21, 30), NOW);
+        List<String> second = net.asked.subList(before, net.asked.size()).stream().filter(u -> u.contains("/historical"))
+                .map(u -> u.replaceAll(".*/quote/([^/]+)/historical.*", "$1")).filter(x -> !themedSyms.contains(x)).toList();
+        check("engine: the next run goes on with others, not the same ones again (" + second.size() + " asked)", !second.isEmpty() && second.stream().noneMatch(first::contains)
+                && st.read("panel_index.json").optJSONObject("tried").length() == first.size() + second.size());
+        Path ed2 = Files.createTempDirectory("radar-early-refused");
+        RadarStore st2 = new RadarStore(ed2);
+        FakeNet refusing = new FakeNet(fixture, day(2026, 12, 2));
+        refusing.unknownStatus = 429;
+        Engine.collect(st2, refusing, et(2026, 12, 2, 20, 30), NOW);
+        JSONObject fb = st2.read("feeds.json").optJSONObject("nasdaq_backfill");
+        check("engine: a refusal stops the filling for this run, and the feed says so", fb != null && !fb.optBoolean("ok") && st2.read("panel_index.json").optJSONObject("tried").length() == 0);
+        Engine.Fetch sess = Engine.collect(st, net, et(2026, 12, 3, 11, 0), NOW);
+        check("engine: nothing written to the panel in a session", !Panel.daysOn(ed).contains(day(2026, 12, 3)));
+        Radar.Input ein = Engine.input(st, f, et(2026, 12, 2, 20, 30));
+        Radar.Run er = Radar.run(ein);
+        check("engine: the run measures the panel (" + er.early.note() + ")", ein.panel.size() == Panel.KEEP && er.early.measured() > 0 && er.early.stock("LAES") != null);
+        check("engine: LAES, up 200% in 20 days, is not early", er.early.stock("LAES").stage().equals("moved"));
     }
 }

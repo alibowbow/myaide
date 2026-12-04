@@ -156,6 +156,7 @@ public final class Detections {
         Radar.ThemeView v = null;
         for (Radar.ThemeView x : r.themes) if (x.theme.id.equals(d.theme)) v = x;
         if (d.kind.equals("unthemed")) return "마감 기준으로는 그 업종의 동반 급등 조건을 넘지 못했어요";
+        if (d.kind.equals("early")) return "마감 기준으로는 그 종목들의 동조화가 유의 기준을 넘지 못했어요";
         if (v == null) return "마감 계산에 그 테마가 없어요";
         double e = v.score("emerging");
         if (d.kind.equals("emerging")) return "마감 발화 점수 " + (Bars.good(e) ? Math.round(e) + (e < 60 ? " (60 아래)" : " (이어지는 조건 못 넘음)") : "없음 (자료 부족)");

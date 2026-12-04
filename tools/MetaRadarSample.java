@@ -64,6 +64,13 @@ public final class MetaRadarSample {
         r = Radar.run(Engine.input(s, f, evening));
 
         put(out, "overview", Pages.overview(s, r, f.notes, evening));
+        // The fixture's Dec 2 close has no early candidates (the quantum names had all run): the screen's early card is also drawn
+        // from the regression's made market (planted co-moving stocks, an accumulating one, ones that ran), labelled as made.
+        MetaRadarRegression.Market mk = MetaRadarRegression.market(7, 250, 45, true);
+        MetaRadarRegression.add(mk, "ACCU", "Industrial Machinery", 0.015, i -> i >= -5 ? 9_000_000 : 3_000_000, i -> i >= -5 ? 0.0 : Double.NaN, 45, 45);
+        MetaRadarRegression.add(mk, "RUNR", "EDP Services", 0.02, i -> 3_000_000, i -> i >= -20 ? 0.03 : Double.NaN, 45, 45);
+        put(out, "early_example", Early.run(Panel.of(mk.bars, MetaRadarRegression.day(2026, 12, 2), Panel.KEEP), mk.list, mk.spy,
+                Map.of("PLA", List.of("pqc")), Map.of("ACCU", 2)).toJson(40));
         put(out, "graph", Pages.graph(s, r, evening));
         put(out, "scanner", Pages.scanner(s, r, evening));
         put(out, "picks", Pages.picks(s, r, evening));

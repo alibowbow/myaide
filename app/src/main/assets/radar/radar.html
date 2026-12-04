@@ -407,7 +407,7 @@ const TABS = [['overview', '개요'], ['picks', '추천'], ['switch', '환승'],
 const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem('radar.' + k); localStorage.setItem('radar.' + k, v); } catch (e) { return null; } };
 const S = {tab: keep('tab') || 'overview', ov: null, status: null, heat: keep('heat') || 'tiles', heatBy: keep('heatBy') || 'emerging', rot: keep('rot') || '20d',
   scan: 'gainers', sort: 'emerging', all: false, pick: null, detailId: null, bt: null, pickBy: keep('pickBy') || 'all', opened: new Set(),
-  swId: keep('swId') || '', swA: '', swB: '', switching: null};
+  swId: keep('swId') || '', swA: '', swB: '', switching: null, early: new Set(), earlyAll: false};
 if (!TABS.some(t => t[0] === S.tab)) S.tab = 'overview';
 
 function drawTabs() {
@@ -517,6 +517,7 @@ function overview(m) {
   if ((o.picks || []).length) m.append(card('추천 종목', h('button', {class: 'tag up', style: 'border:0;cursor:pointer', onclick: () => { S.tab = 'picks'; keep('tab', 'picks'); drawTabs(); show(); window.scrollTo(0, 0); }}, '전체 순위 ›'),
     h('div', {class: 'list'}, o.picks.map((p, i) => pickRow(p, i + 1, false))),
     h('div', {class: 'note'}, '테마 분석으로 고른 관찰 후보 · 투자 권유 아님')));
+  m.append(earlyCard(o, false));
   m.append(card('발화 점수 순', h('span', {class: 'tiny muted'}, top.length + '개 계산 · ' + rest.length + '개 데이터 부족'),
     top.length ? themeRows(top, n) : empty('점수를 낼 만큼 시세가 모인 테마가 아직 없어요'),
     top.length > 12 ? h('button', {class: 'more', onclick: () => { S.all = !S.all; show(); }}, S.all ? '접기' : '모두 보기 (' + top.length + ')') : null,
@@ -685,9 +686,59 @@ function rotation(m) {
 }
 
 // ── emerging: candidates, clusters, unthemed movers, a theme of your own ─
+// Early discovery (core/radar/Early, 지시서 §1): stocks whose money came in before their price, measured against their own
+// volatility and the market, and stocks moving together beyond chance across industries. Closed sessions only.
+const themeName = id => (S.byId && S.byId[id] && S.byId[id].name) || id;
+function earlyCard(o, full) {
+  const e = o.early || {}, p = o.panel || {}, cands = e.candidates || [], moved = e.moved || [];
+  const groups = (e.groups || []).filter(g => !g.moved), ran = (e.groups || []).filter(g => g.moved);
+  const head = h('span', {class: 'tiny muted'}, [e.last_day ? e.last_day.slice(5).replace('-', '/') + ' 마감 기준' : '', e.panel_days ? '패널 ' + e.panel_days + '거래일' : ''].filter(Boolean).join(' · '));
+  const toTab = () => { S.tab = 'emerging'; keep('tab', 'emerging'); drawTabs(); show(); window.scrollTo(0, 0); };
+  const coverage = h('div', {class: 'note'}, e.note || '',
+    good(p.days) && p.days < (p.keep || 60) ? ' · 시장 전체 패널 ' + p.days + '/' + (p.keep || 60) + '거래일' : '',
+    good(p.backfill_left) && p.backfill_left > 0 ? ' · 지난 일봉 채울 종목 ' + p.backfill_left.toLocaleString('ko-KR') + '개 남음 (계산마다 ' + (p.backfill_per_run || 25) + '개씩)' : '');
+  const movedBox = moved.length ? h('details', {class: 'note'}, h('summary', null, '이미 많이 올라 초기 신호에서 뺀 종목 ' + moved.length + '개'),
+      h('div', null, moved.map(x => x.symbol + ' ' + String((x.why || [''])[0]).replace(/^[^(]*\((.*)\)$/, '$1')).join(' · ')),
+      ran.length ? h('div', null, '같이 움직였지만 이미 오른 묶음: ', ran.map(g => g.symbols.join('·')).join(' / ')) : null) : null;
+  if (!cands.length && !groups.length) return card('가격 반영 전 · 초기 신호', head, empty(e.panel_days ? '이번 마감엔 눈에 띄는 초기 신호가 없어요' : '시장 전체 패널을 모으는 중이에요'),
+    movedBox, coverage, full ? h('div', {class: 'note'}, e.method || '') : null);
+  const nG = full ? groups.length : Math.min(2, groups.length);
+  const n = full ? (S.earlyAll ? cands.length : Math.min(12, cands.length)) : Math.min(5, cands.length);
+  return card('가격 반영 전 · 초기 신호', head,
+    groups.length ? h('div', {class: 'list'}, groups.slice(0, nG).map(earlyGroup)) : null,
+    cands.length ? h('div', {class: 'list', style: groups.length ? 'margin-top:4px;border-top:.5px solid var(--line)' : ''}, cands.slice(0, n).map(x => earlyRow(x, full))) : null,
+    full && cands.length > 12 ? h('button', {class: 'more', onclick: () => { S.earlyAll = !S.earlyAll; show(); }}, S.earlyAll ? '접기' : (cands.length - 12) + '종목 더 보기') : null,
+    !full ? h('button', {class: 'more', onclick: toTab}, '초기 신호 전체 · 신규 탭 ›') : null,
+    full ? movedBox : null,
+    coverage, full ? h('div', {class: 'note'}, e.method || '', ' · 관찰 후보이고 매수·매도 신호가 아니에요') : null);
+}
+function earlyGroup(g) {
+  const themed = g.themed > 0 ? '테마 ' + g.themed + '종목' + (g.main_theme ? ' (' + themeName(g.main_theme) + ')' : '') : '모두 테마 밖';
+  return h('div', {class: 'row'}, h('div', {class: 'grow'},
+    h('div', {class: 'ell'}, h('b', null, g.label), ' ', h('span', {class: 'tag ' + (g.themed * 2 < g.symbols.length ? 'up' : '')}, themed)),
+    h('div', {class: 'tiny', style: 'white-space:normal'}, g.symbols.join(' · ')),
+    h('div', {class: 'tiny muted', style: 'white-space:normal'}, '잔차·거래대금 상관 ' + fix(g.mean_r, 2) + ' (우연 기준 ' + fix(g.r_crit, 2) + ', ' + g.days + '거래일) · 10일 시장 대비 '
+      + pct(g.r10) + ' · 거래대금 ' + fix(g.dv_ratio, 1) + '배', g.cross_industry ? ' · ' + (g.industries || []).join(', ') : '')));
+}
+function earlyRow(x, full) {
+  const open = full && S.early.has(x.symbol);
+  const themes = (x.themes || []).map(themeName);
+  return h('div', {class: 'row' + (full ? ' tap' : ''), 'data-early': x.symbol, role: full ? 'button' : null, tabindex: full ? '0' : null, 'aria-expanded': full ? String(open) : null,
+      onclick: () => { if (!full) return; open ? S.early.delete(x.symbol) : S.early.add(x.symbol); show(); },
+      onkeydown: full ? ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.currentTarget.click(); } } : null},
+    h('div', {class: 'grow', style: 'min-width:0'},
+      h('div', {class: 'ell'}, h('span', {class: 'sym'}, x.symbol), ' ', h('span', {class: 'tiny muted'}, x.name || ''), x.mentions ? h('span', {class: 'tag hot', style: 'margin-left:4px'}, '촉매 ' + x.mentions) : null),
+      h('div', {class: 'tiny muted ell'}, [x.industry, themes.length ? '테마: ' + themes.join(', ') : '테마 밖', usd(x.dollars)].filter(Boolean).join(' · ')),
+      h('div', {class: 'tiny' + (full ? '' : ' ell'), style: full ? 'white-space:normal' : null}, (x.why || []).slice(0, open ? 99 : 2).join(' · ')),
+      open ? h('div', {class: 'tiny muted', style: 'white-space:normal'}, '오늘 ' + fix(x.z1, 1) + 'σ · 5일 ' + fix(x.z5, 1) + 'σ · 20일 ' + fix(x.z20, 1) + 'σ · 평소 하루 '
+        + (good(x.sigma) ? (x.sigma * 100).toFixed(1) + '%' : '–') + ' · 베타 ' + fix(x.beta, 2) + ' · 20일 ' + pct(x.r20) + ' · 거래대금 ' + fix(x.dv_ratio, 1) + '배 · 기록 ' + x.days + '거래일') : null,
+      open && themes.length ? h('div', {class: 'links'}, (x.themes || []).filter(known).map(id => h('button', {class: 'tag up', style: 'border:0', onclick: ev => { ev.stopPropagation(); openDetail(id); }}, themeName(id) + ' 보기 ›'))) : null),
+    h('span', {class: 'rk ' + scoreCls(x.score), title: '초기 신호 점수 (손으로 정한 가중치)'}, fix(x.score, 0)));
+}
 async function emerging(m) {
   const o = S.ov;
   const box = h('div'); m.append(box);
+  box.append(earlyCard(o, true));
   let d = null; try { d = await api('desk'); } catch (e) { d = {candidates: []}; }
   const cands = (d.candidates || []).filter(c => c.status === 'candidate');
   box.append(card('새 테마 후보', h('span', {class: 'tiny muted'}, cands.length + '개'), cands.length ? h('div', {class: 'list'}, cands.map(c => h('div', {class: 'row'},
