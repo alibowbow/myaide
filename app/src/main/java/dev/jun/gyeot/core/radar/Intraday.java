@@ -15,9 +15,10 @@ import org.json.JSONObject;
  * radar's scores want a whole day's (projected = actual ÷ the share of a day that has usually traded by now). That share was
  * one fixed U-shaped guess; now the app measures its own from its session reads and the closed bars that come later (Profile,
  * from MIN_DAYS sessions on, said which), and for each stock what it had traded by the same point of the last sessions
- * (SameTime). Whether a read is fresh: the benchmarks' trade times (the screener gives none), a screener that has not changed
- * for SAME_MS of a session, or volumes that went down (an old cached answer). A stale read makes no provisional run. Nothing
- * here is real time: the screener is delayed, and the app has no real-time provider, so no 1–5 minute mode. Plain Java.
+ * (SameTime). Whether a read is fresh: the benchmarks' and the stocks' trade times, quotes that have not changed for SAME_MS
+ * of a session, or trades older than the last fresh read's (an old cached answer). A stale read makes no provisional run.
+ * Nothing here is real time: Nasdaq's quotes can be minutes late and the app has no real-time provider, so no 1–5 minute
+ * mode. The screener is the last finished session all day (never a session read; screenDay says which session it is). Plain Java.
  */
 public final class Intraday {
     private Intraday() {}
@@ -218,12 +219,24 @@ public final class Intraday {
         return new Fingerprint(sum, n, h);
     }
 
-    /** Whether a session read can be used, when the newest benchmark trade was, how late that was, and whether Nasdaq calls it real time. */
-    public record Fresh(long quoteAt, long receivedAt, long delayMs, boolean realTime, boolean stale, String why, long since) {
+    /**
+     * Whether a session read can be used, when the newest benchmark trade was, how late that was, and whether Nasdaq calls it real
+     * time. stocksAt: the newest trade among the watched stocks' quotes (0: read from the screener, which gives no time), stocks:
+     * how many of them traded today.
+     */
+    public record Fresh(long quoteAt, long receivedAt, long delayMs, boolean realTime, boolean stale, String why, long since, long stocksAt, int stocks) {
+        public Fresh(long quoteAt, long receivedAt, long delayMs, boolean realTime, boolean stale, String why, long since) {
+            this(quoteAt, receivedAt, delayMs, realTime, stale, why, since, 0, -1);
+        }
         public JSONObject toJson() {
-            return ThemeMath.Jsonish.obj("quote_at", quoteAt, "quote_label", quoteAt > 0 ? MarketClock.both(quoteAt) : "시각 모름", "received_at", receivedAt,
+            JSONObject o = ThemeMath.Jsonish.obj("quote_at", quoteAt, "quote_label", quoteAt > 0 ? MarketClock.both(quoteAt) : "시각 모름", "received_at", receivedAt,
                     "received_label", MarketClock.both(receivedAt), "delay_seconds", delayMs >= 0 ? delayMs / 1000 : null, "real_time", realTime,
-                    "stale", stale, "why", why, "screener_time", "모름 (Nasdaq 목록은 시각을 주지 않아요 · 15분 넘게 늦을 수 있어요)");
+                    "stale", stale, "why", why);
+            if (stocks >= 0) {
+                Bars.put(o, "source", "Nasdaq 종목 시세 (종목마다 마지막 거래 시각 · 몇 분 늦을 수 있어요)");
+                Bars.put(o, "stocks_at", stocksAt); Bars.put(o, "stocks_label", stocksAt > 0 ? MarketClock.both(stocksAt) : "시각 모름"); Bars.put(o, "stocks", stocks);
+            } else Bars.put(o, "screener_time", "모름 (Nasdaq 목록은 시각을 주지 않아요 · 15분 넘게 늦을 수 있어요)");
+            return o;
         }
     }
     /**
@@ -231,6 +244,14 @@ public final class Intraday {
      * changed, and the last fresh read's), `close` the fingerprint of the last closed-session screen, quotes the benchmarks'.
      */
     public static Fresh fresh(Fingerprint now, JSONObject before, Fingerprint close, List<Feeds.Quote> quotes, long nowMs, int today) {
+        return fresh(now, before, close, quotes, null, nowMs, today);
+    }
+    /**
+     * The same with the watched stocks' own quotes (`stocks`, every one Nasdaq answered for, traded today or not): each carries its
+     * last trade's time, so a stuck or old answer shows in the times (none today, the newest STALE_MS old, older than the last fresh
+     * read's) instead of in a screen's volumes; `now` is then the quotes' fingerprint and `close` is not asked.
+     */
+    public static Fresh fresh(Fingerprint now, JSONObject before, Fingerprint close, List<Feeds.Quote> quotes, List<Feeds.Quote> stocks, long nowMs, int today) {
         long quoteAt = Long.MAX_VALUE; boolean realTime = !quotes.isEmpty();
         String why = "";
         for (Feeds.Quote q : quotes) {
@@ -242,19 +263,60 @@ public final class Intraday {
         if (quoteAt == Long.MAX_VALUE) quoteAt = 0;
         if (why.isEmpty() && quoteAt > 0 && nowMs - quoteAt > STALE_MS)
             why = "벤치마크 시세가 " + (nowMs - quoteAt) / 60_000 + "분 전 거래에서 멈춰 있어요";
+        long stocksAt = 0; int traded = 0;
+        if (stocks != null) {
+            for (Feeds.Quote q : stocks) {
+                if (q.tradeTime() <= 0) continue;
+                stocksAt = Math.max(stocksAt, q.tradeTime());
+                if (MarketClock.etDay(q.tradeTime()).toEpochDay() == today) traded++;
+            }
+            if (why.isEmpty() && !stocks.isEmpty() && traded == 0)
+                why = "종목 시세가 오늘 거래가 아니에요" + (stocksAt > 0 ? " (가장 최근 거래 " + MarketClock.both(stocksAt) + ")" : "");
+            if (why.isEmpty() && stocksAt > 0 && nowMs - stocksAt > STALE_MS)
+                why = "종목 시세가 " + (nowMs - stocksAt) / 60_000 + "분 전 거래에서 멈춰 있어요";
+        }
         long since = nowMs;
         boolean sameDay = before != null && before.optInt("day") == today;
         Fingerprint had = sameDay ? Fingerprint.of(before.optJSONObject("fp")) : null, good = sameDay ? Fingerprint.of(before.optJSONObject("fp_ok")) : null;
         if (had != null && now != null && had.top() == now.top() && had.volume() == now.volume()) {
             since = before.optLong("fp_since", before.optLong("at", nowMs));
-            if (why.isEmpty() && nowMs - since >= SAME_MS) why = "종목 목록이 " + MarketClock.both(since) + " 이후 그대로예요 (멈춘 캐시일 수 있어요)";
+            if (why.isEmpty() && nowMs - since >= SAME_MS)
+                why = (stocks != null ? "종목 시세가 " : "종목 목록이 ") + MarketClock.both(since) + " 이후 그대로예요 (멈춘 캐시일 수 있어요)";
         }
-        // shares traded so far only grow in a session: less than the last fresh read's is an older answer
-        if (why.isEmpty() && good != null && now != null && now.volume() < good.volume() * 0.98) why = "종목 목록의 거래량 합이 전보다 줄었어요 (예전 답일 수 있어요)";
-        if (why.isEmpty() && close != null && now != null && close.top() == now.top() && close.volume() == now.volume())
-            why = "종목 목록이 지난 마감 그대로예요 (아직 오늘 시세가 아니에요)";
-        return new Fresh(quoteAt, nowMs, quoteAt > 0 ? Math.max(0, nowMs - quoteAt) : -1, realTime, !why.isEmpty(), why, since);
+        if (stocks != null) {
+            // trades only move forward in a session: a newest trade older than the last fresh read's is an older answer
+            long okAt = sameDay ? before.optLong("stocks_at_ok") : 0;
+            if (why.isEmpty() && okAt > 0 && stocksAt > 0 && stocksAt < okAt - 60_000L) why = "종목 시세가 전보다 오래된 거래예요 (예전 답일 수 있어요)";
+        } else {
+            // shares traded so far only grow in a session: less than the last fresh read's is an older answer
+            if (why.isEmpty() && good != null && now != null && now.volume() < good.volume() * 0.98) why = "종목 목록의 거래량 합이 전보다 줄었어요 (예전 답일 수 있어요)";
+            if (why.isEmpty() && close != null && now != null && close.top() == now.top() && close.volume() == now.volume())
+                why = "종목 목록이 지난 마감 그대로예요 (아직 오늘 시세가 아니에요)";
+        }
+        return new Fresh(quoteAt, nowMs, quoteAt > 0 ? Math.max(0, nowMs - quoteAt) : -1, realTime, !why.isEmpty(), why, since, stocksAt, stocks == null ? -1 : traded);
     }
+
+    /**
+     * Which session a screen of the whole market is: the closed session's, or still the one before (Nasdaq's screener is the last
+     * finished session and is renewed some time after the close, so a read right after 16:00 ET can be the day before's). Its
+     * shares are the daily history's to the hundred (12/3 NVDA: 265,504,114 against 265,504,100), so the stocks the app has bars
+     * for vote: the session whose volume each matches within 0.5%. Returns that day, or -1 when nothing tells (no bars yet).
+     */
+    public static int screenDay(List<Feeds.Listing> market, Map<String, Bars> bars, int closedDay) {
+        int on = 0, before = 0;
+        for (Feeds.Listing l : market) {
+            Bars b = bars.get(l.symbol());
+            if (b == null || l.volume() <= 0) continue;
+            int i = b.indexOn(closedDay);
+            int j = i >= 0 ? i - 1 : b.size - 1;
+            if (i >= 0 && near(l.volume(), b.volume[i])) { on++; continue; }
+            if (j >= 0 && b.day[j] < closedDay && near(l.volume(), b.volume[j])) before++;
+        }
+        if (on == 0 && before == 0) return -1;
+        if (on >= before) return closedDay;
+        return (int) MarketClock.previousTradingDay(java.time.LocalDate.ofEpochDay(closedDay)).toEpochDay();
+    }
+    static boolean near(long a, long b) { return a > 0 && b > 0 && Math.abs(a - b) <= 0.005 * b; }
 
     /** The day files to keep (the newest KEEP_DAYS trading days with reads) and the ones to drop. */
     public static List<Integer> drop(List<Integer> days) {

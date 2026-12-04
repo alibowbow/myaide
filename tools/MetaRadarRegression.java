@@ -1161,6 +1161,9 @@ public final class MetaRadarRegression {
         final Map<String, String> renamed = new HashMap<>(); final Set<String> unlisted = new java.util.HashSet<>(); String secBody;
         /** What Nasdaq answers for a symbol it has no bars for (200 with no data, or a refusal such as 429). */
         int unknownStatus = 200;
+        /** The watchlist (the stocks' session quotes): its status (200, or a refusal), and the stocks' trade time ("": tradeAt's). */
+        int watchStatus = 200; String stockAt = "";
+        Map<String, Long> screenVolumes; Map<String, Double> screenLast;
         FakeNet(Map<String, Bars> bars, int upTo) { this.bars = bars; this.upTo = upTo; }
         @Override public Engine.Reply get(String url, Map<String, String> h) throws java.io.IOException {
             asked.add(url); headers.add(h);
@@ -1202,6 +1205,28 @@ public final class MetaRadarRegression {
                     }
                     return new Engine.Reply(200, new JSONObject().put("data", new JSONObject().put("symbol", sym).put("tradesTable", new JSONObject().put("rows", rows))).toString());
                 }
+                if (url.contains("/api/quote/watchlist?")) {
+                    if (watchStatus != 200) return new Engine.Reply(watchStatus, "");
+                    if (screenVolumes == null) {
+                        screenVolumes = new HashMap<>(); screenLast = new HashMap<>();
+                        for (Feeds.Listing l : Feeds.screener(new JSONObject(Files.readString(fx("screener.json"))))) { screenVolumes.put(l.symbol(), l.volume()); screenLast.put(l.symbol(), l.last()); }
+                    }
+                    String at = !stockAt.isEmpty() ? stockAt : !tradeAt.isEmpty() ? tradeAt : "Dec 3, 2026 10:09 AM ET";
+                    JSONArray rows = new JSONArray();
+                    for (String part : url.substring(url.indexOf('?') + 1).split("&")) {
+                        String sym = part.replace("symbol=", "").replaceAll("%7c.*", "").toUpperCase(java.util.Locale.ROOT);
+                        // every listed stock is answered (the bars' last close when the app has them, else the screen's last sale)
+                        Bars b = bars.get(sym);
+                        Long v = screenVolumes.get(sym);
+                        boolean has = b != null && b.size > 0;
+                        if (!has && (v == null || v <= 0)) continue;
+                        long vol = Math.round((v == null || v <= 0 ? b.volume[b.size - 1] : v) * scale);
+                        double last = has ? b.close[b.size - 1] : screenLast.get(sym);
+                        rows.put(new JSONObject().put("symbol", sym).put("lastSalePrice", "$" + last * 1.01).put("percentageChange", "+1.00%")
+                                .put("volume", String.format(java.util.Locale.US, "%,d", vol)).put("lastTradeTimestamp", at).put("marketStatus", "Market Open"));
+                    }
+                    return new Engine.Reply(200, new JSONObject().put("data", rows).put("status", new JSONObject().put("rCode", 200)).toString());
+                }
                 if (url.contains("/info?")) {
                     String sym = url.replaceAll(".*/quote/([^/]+)/info.*", "$1");
                     Bars b = bars.get(sym);
@@ -1219,6 +1244,35 @@ public final class MetaRadarRegression {
     }
     static final Engine.Pace NOW = () -> {};
 
+    /**
+     * Nasdaq's screener is the last finished session and is renewed some time after the close: a run after the 12/3 close that
+     * still gets 12/2's screen (its shares are 12/2's daily volumes) counts nothing as 12/3's (no running volume average, no panel
+     * day) and says so; the same screen read the next morning before the open is proven 12/2's and counts.
+     */
+    static void screenDayRuns(Map<String, Bars> bars) throws Exception {
+        RadarStore s = new RadarStore(Files.createTempDirectory("radar-screen-day"));
+        FakeNet net = new FakeNet(bars, day(2026, 12, 2));
+        // the bars of 12/3 are in (a later session than the screen): give every stock a 12/3 bar with other volumes
+        Map<String, Bars> later = new HashMap<>();
+        for (Bars b : bars.values()) {
+            if (b.size == 0) { later.put(b.symbol, b); continue; }
+            List<Bars.Bar> rows = new ArrayList<>();
+            for (int i = 0; i < b.size; i++) rows.add(new Bars.Bar(b.day[i], b.open[i], b.high[i], b.low[i], b.close[i], b.volume[i]));
+            rows.add(new Bars.Bar(day(2026, 12, 3), b.close[b.size - 1], b.close[b.size - 1], b.close[b.size - 1], b.close[b.size - 1], b.volume[b.size - 1] * 3 + 7));
+            later.put(b.symbol, Bars.of(b.symbol, rows, "nasdaq", 0, true));
+        }
+        FakeNet net3 = new FakeNet(later, day(2026, 12, 3));
+        Engine.Fetch after = Engine.collect(s, net3, et(2026, 12, 3, 16, 30), NOW);
+        check("screen day: after the 12/3 close a screen of 12/2 is told", after.screenDay == day(2026, 12, 2) && after.closedDay == day(2026, 12, 3));
+        check("screen day: …it is not counted as 12/3's (no volume average, no panel day), and said",
+                s.read("volumes.json").optInt("day") != day(2026, 12, 3) && !Panel.daysOn(s.dir()).contains(day(2026, 12, 3))
+                && after.notes.stream().anyMatch(n -> n.contains("아직 2026-12-02 장이에요")));
+        RadarStore m = new RadarStore(Files.createTempDirectory("radar-screen-pre"));
+        Engine.Fetch pre = Engine.collect(m, net, et(2026, 12, 3, 8, 0), NOW);
+        check("screen day: a screen proven the closed session's counts before the open", pre.screenDay == day(2026, 12, 2) && pre.closedDay == day(2026, 12, 2)
+                && m.read("volumes.json").optInt("day") == day(2026, 12, 2) && Panel.daysOn(m.dir()).contains(day(2026, 12, 2)));
+    }
+
     static void engine(Map<String, Bars> bars) throws Exception {
         Path dir = Files.createTempDirectory("radar-engine");
         RadarStore s = new RadarStore(dir);
@@ -1232,6 +1286,8 @@ public final class MetaRadarRegression {
                 && s.read("feeds.json").optJSONObject("yahoo") != null && !s.read("feeds.json").optJSONObject("yahoo").optBoolean("ok"));
         check("collect: the failures are said, not hidden", f.notes.stream().anyMatch(n -> n.contains("일봉을 못 받은 종목")));
         check("collect: the theme book is saved on first use", s.read("themes.json").optJSONArray("themes").length() == ThemeBook.seeds(0).themes.size());
+        check("collect: the screen's session told and kept (" + f.screenDay + ")", f.screenDay == day(2026, 12, 2) && s.read("market.json").optInt("screen_day") == day(2026, 12, 2));
+        screenDayRuns(bars);
         int before = net.asked.size();
         Engine.Fetch again = Engine.collect(s, net, evening + 60_000, NOW);
         long laesAgain = net.asked.subList(before, net.asked.size()).stream().filter(u -> u.contains("/quote/LAES/")).count();
@@ -1266,20 +1322,30 @@ public final class MetaRadarRegression {
         Engine.Outcome none = Engine.after(s, in, r, 0, evening + 120_000);
         check("after: no AI budget, no AI look", none.asks.isEmpty());
 
-        // in a session: today's provisional bars from the delayed screener and the benchmarks' quotes
+        // in a session: today's provisional bars from the watched stocks' quotes and the benchmarks' (the screener is the last
+        // finished session all day: 2026-12-04 13:03 ET it still had 12/3's NVDA, so it is never read as today's)
         String stateBefore = s.read("state.json").toString();
         int fBefore = s.forecasts().size();
         long session = et(2026, 12, 3, 11, 0);
-        // a session read that is the closed session's list unchanged is stale (no provisional run), and says why
-        net.tradeAt = "Dec 3, 2026 10:55 AM ET";
+        // a session read whose stocks' last trades are yesterday's is stale (no provisional run), and says why
+        net.tradeAt = "Dec 3, 2026 10:55 AM ET"; net.stockAt = "Dec 2, 2026 3:59 PM ET";
         Engine.Fetch same = Engine.collect(s, net, session - 600_000, NOW);
-        check("fresh: the last close's list in a session is stale, no provisional run", !same.provisional && same.fresh != null && same.fresh.stale()
-                && same.fresh.why().contains("지난 마감") && same.notes.stream().anyMatch(n -> n.contains("장중 계산을 건너뛰었어요")));
+        check("fresh: stocks whose last trades are yesterday's are stale, no provisional run", !same.provisional && same.fresh != null && same.fresh.stale()
+                && same.fresh.why().contains("종목 시세가 오늘 거래가 아니에요") && same.notes.stream().anyMatch(n -> n.contains("장중 계산을 건너뛰었어요")));
         check("fresh: …and keeps no sample of it", s.read("intraday/" + day(2026, 12, 3) + ".json").length() == 0);
-        net.scale = 0.42;
+        net.scale = 0.42; net.stockAt = "";
+        int askedBefore = net.asked.size();
         Engine.Fetch live = Engine.collect(s, net, session, NOW);
+        List<String> liveAsks = net.asked.subList(askedBefore, net.asked.size());
+        int watched = (int) s.themes(session).symbols(session).stream().filter(x -> !Engine.BENCH.contains(x)).count();
         check("live: provisional in a session, the benchmarks quoted", live.provisional && live.live.containsKey("SPY") && live.live.containsKey("LAES")
-                && net.asked.stream().anyMatch(u -> u.contains("/quote/QQQ/info")));
+                && liveAsks.stream().anyMatch(u -> u.contains("/quote/QQQ/info")));
+        check("live: the stocks from the watchlist, " + Feeds.WATCH_MAX + " a request (" + watched + " watched)",
+                liveAsks.stream().filter(u -> u.contains("/quote/watchlist?")).count() == (watched + Feeds.WATCH_MAX - 1) / Feeds.WATCH_MAX
+                && liveAsks.stream().filter(u -> u.contains("/quote/watchlist?")).allMatch(u -> u.split("symbol=").length - 1 <= Feeds.WATCH_MAX)
+                && liveAsks.stream().noneMatch(u -> u.contains("/quote/LAES/info")));
+        check("live: the stocks' newest trade and how many traded kept", live.fresh.stocksAt() == et(2026, 12, 3, 10, 55) && live.traded == live.quoted && live.quoted > 0
+                && s.read("live.json").optJSONObject("fresh").optLong("stocks_at") == et(2026, 12, 3, 10, 55) && s.read("live.json").optInt("traded") == live.traded);
         Bars.Bar laesToday = live.live.get("LAES");
         check("live: today's bar has no made-up open, high or low", laesToday.day() == day(2026, 12, 3) && Double.isNaN(laesToday.open()) && Double.isNaN(laesToday.high()));
         check("live: the volume is the day's estimate (more than traded so far)", laesToday.volume() > f.market.stream().filter(l -> l.symbol().equals("LAES")).findFirst().get().volume());
@@ -1301,12 +1367,13 @@ public final class MetaRadarRegression {
         check("live: the benchmarks' trade time and delay kept", live.fresh.quoteAt() == et(2026, 12, 3, 10, 55) && live.fresh.delayMs() == 5 * 60_000L && !live.fresh.stale());
         check("live: the day's sample kept", Intraday.Day.fromJson(s.read("intraday/" + day(2026, 12, 3) + ".json")).x.size() == 1
                 && s.read("intraday.json").optJSONArray("days").length() == 1);
-        // the same list 15 minutes later is stale; volumes that went down are too
+        // the same quotes 15 minutes later are stale; trades older than the last fresh read's are too
         Engine.Fetch still = Engine.collect(s, net, session + 15 * 60_000L, NOW);
-        check("fresh: an unchanged list for 15 minutes is stale", !still.provisional && still.fresh.why().contains("그대로"));
-        net.scale = 0.3;
+        check("fresh: quotes unchanged for 15 minutes are stale", !still.provisional && still.fresh.why().contains("그대로"));
+        net.scale = 0.3; net.stockAt = "Dec 3, 2026 10:52 AM ET";
         Engine.Fetch back = Engine.collect(s, net, session + 20 * 60_000L, NOW);
-        check("fresh: volumes that went down are an old answer", !back.provisional && back.fresh.why().contains("줄었어요"));
+        check("fresh: trades older than the last fresh read's are an old answer", !back.provisional && back.fresh.why().contains("전보다 오래된 거래"));
+        net.stockAt = "";
         net.scale = 0.5; net.tradeAt = "Dec 3, 2026 10:20 AM ET";
         Engine.Fetch old = Engine.collect(s, net, session + 25 * 60_000L, NOW);
         check("fresh: a benchmark trade over 30 minutes old is stale", !old.provisional && old.fresh.why().contains("분 전 거래"));
@@ -1329,10 +1396,15 @@ public final class MetaRadarRegression {
                 seenRows.stream().filter(d -> d.firstAt == evening).allMatch(d -> d.status.equals("closed") && !d.intraday && d.seen >= 3));
         check("detections: the session's new ones are provisional, with how far into the day",
                 seenRows.stream().filter(d -> d.firstAt == session).allMatch(d -> d.status.equals("provisional") && d.intraday && d.firstShare == lin.share && !d.prices.isEmpty()));
-        net.screenerDown = true;
+        net.screenerDown = true; net.tradeAt = "Dec 3, 2026 11:29 AM ET";
         Engine.Fetch down = Engine.collect(s, net, et(2026, 12, 3, 11, 30), NOW);
-        check("live: without a fresh screener no provisional run, and it says so", !down.provisional && down.notes.stream().anyMatch(n -> n.contains("시장 전체 목록을 못 읽어")));
-        net.screenerDown = false;
+        check("live: a screener outage does not stop the session read (it is never today's)", down.provisional && down.notes.stream().anyMatch(n -> n.contains("시장 전체 목록을 못 읽어")));
+        net.screenerDown = false; net.watchStatus = 429; net.tradeAt = "Dec 3, 2026 11:44 AM ET";
+        Engine.Fetch noQuotes = Engine.collect(s, net, et(2026, 12, 3, 11, 45), NOW);
+        check("live: without the stocks' quotes no provisional run, and it says how many came", !noQuotes.provisional && noQuotes.quoted == 0
+                && noQuotes.notes.stream().anyMatch(n -> n.contains("장중 종목 시세를") && n.contains("0개만") && n.contains("429"))
+                && !s.read("feeds.json").toString().isEmpty());
+        net.watchStatus = 200; net.tradeAt = "Dec 3, 2026 10:55 AM ET";
 
         // SEC: filings read with the user's contact only when given
         int read = Engine.sec(s, net, Set.of("LAES"), "", evening, NOW);
@@ -2012,6 +2084,59 @@ public final class MetaRadarRegression {
         Engine.profile(ps, pf);
         check("profile: measured once", ps.read("intraday.json").toString().equals(once));
         check("fresh: the JSON says the screener gives no time", Intraday.fresh(fp, null, null, List.of(spy), t, today).toJson().optString("screener_time").contains("시각을 주지 않아요"));
+        quotes(fp, spy, t, today);
+    }
+
+    /**
+     * The session read from quotes (2026-12-04: Nasdaq's screener at 13:03 ET was still 12/3's whole session, NVDA $150.47 and
+     * 265,504,114 shares as the daily history has them, while the watchlist said $138.27 at 1:03 PM ET): the watchlist's request
+     * and answer as Nasdaq gave them, freshness from the stocks' own trade times, and which session a screen is.
+     */
+    static void quotes(Intraday.Fingerprint fp, Feeds.Quote spy, long t, int today) throws Exception {
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < 25; i++) many.add("S" + i);
+        many.set(0, "brk/b"); many.set(1, "QTUM");
+        String url = Feeds.nasdaqWatchlist(many, Set.of("QTUM"));
+        check("watchlist: at most 20 a request, lower case, asset class, '|' sent as %7c", url.startsWith("https://api.nasdaq.com/api/quote/watchlist?symbol=brk.b%7cstocks&symbol=qtum%7cetf&")
+                && url.split("symbol=").length - 1 == Feeds.WATCH_MAX && !url.contains("|"));
+        List<Feeds.Quote> got = Feeds.watchlist(new JSONObject(Files.readString(fx("watchlist.json"))));
+        Feeds.Quote nvda = got.stream().filter(q -> q.symbol().equals("NVDA")).findFirst().orElse(null);
+        check("watchlist: Nasdaq's answer read (" + got.size() + ")", got.size() == 4 && nvda != null && nvda.last() == 138.27 && nvda.volume() == 213_703_246L
+                && Math.abs(nvda.changePct() + 0.0817) < 1e-9 && !nvda.realTime()
+                && nvda.tradeTime() == java.time.OffsetDateTime.parse("2026-12-04T13:03:17.523014-05:00").toInstant().toEpochMilli());
+        Feeds.Quote laes = got.stream().filter(q -> q.symbol().equals("LAES")).findFirst().orElse(null);
+        check("watchlist: a plus sign and the minute when no seconds are given", laes != null && Math.abs(laes.changePct() - 0.0113) < 1e-9
+                && Feeds.watchlist(new JSONObject("{\"data\":[{\"symbol\":\"x\",\"lastSalePrice\":\"$1\",\"volume\":\"5\",\"lastTradeTimestamp\":\"Dec 4, 2026 1:03 PM ET\"}]}"))
+                        .get(0).tradeTime() == et(2026, 12, 4, 13, 3));
+        check("watchlist: no data is no quotes", Feeds.watchlist(new JSONObject("{\"data\":null}")).isEmpty() && Feeds.watchlist(null).isEmpty());
+        // freshness from the stocks' trade times
+        Feeds.Quote a = new Feeds.Quote("A", 10, 0, 100, false, t - 60_000L, ""), b = new Feeds.Quote("B", 10, 0, 100, false, t - 5 * 60_000L, "");
+        Intraday.Fresh ok = Intraday.fresh(fp, null, null, List.of(spy), List.of(a, b), t, today);
+        check("quotes: fresh with the newest stock trade and how many traded today", !ok.stale() && ok.stocksAt() == t - 60_000L && ok.stocks() == 2
+                && ok.toJson().optLong("stocks_at") == t - 60_000L && ok.toJson().optString("source").contains("거래 시각") && !ok.toJson().has("screener_time"));
+        Feeds.Quote yd = new Feeds.Quote("A", 10, 0, 100, false, et(2026, 12, 2, 15, 59), "");
+        check("quotes: none traded today is stale", Intraday.fresh(fp, null, null, List.of(spy), List.of(yd), t, today).why().contains("종목 시세가 오늘 거래가 아니에요"));
+        check("quotes: some not traded today is fine", !Intraday.fresh(fp, null, null, List.of(spy), List.of(a, yd), t, today).stale()
+                && Intraday.fresh(fp, null, null, List.of(spy), List.of(a, yd), t, today).stocks() == 1);
+        check("quotes: the newest stock trade 40 minutes old is stale", Intraday.fresh(fp, null, null, List.of(spy), List.of(new Feeds.Quote("A", 10, 0, 1, false, t - 40 * 60_000L, "")), t, today)
+                .why().contains("40분 전 거래"));
+        JSONObject okBefore = ThemeMath.Jsonish.obj("day", today, "fp", Intraday.Fingerprint.of(ThemeMath.Jsonish.obj("volume", 1, "n", 1, "top", 1)).toJson(), "stocks_at_ok", t - 60_000L);
+        check("quotes: trades older than the last fresh read's are an old answer", Intraday.fresh(fp, okBefore, null, List.of(spy), List.of(b), t, today).why().contains("전보다 오래된"));
+        check("quotes: a stock list with fewer shares is not an old answer by itself (a batch can fail)",
+                !Intraday.fresh(new Intraday.Fingerprint(5, 1, 7), ThemeMath.Jsonish.obj("day", today, "fp_ok", fp.toJson()), null, List.of(spy), List.of(a), t, today).stale());
+        check("quotes: the close's screen is not asked", !Intraday.fresh(fp, null, fp, List.of(spy), List.of(a), t, today).stale());
+        // which session a screen is: its shares are the daily history's (to the hundred)
+        int d2 = day(2026, 12, 2), d3 = day(2026, 12, 3);
+        Bars x = Bars.of("X", List.of(new Bars.Bar(d2, 1, 1, 1, 1, 1_000_000), new Bars.Bar(d3, 1, 1, 1, 1, 2_000_000)), "t", 0, false);
+        Bars y = Bars.of("Y", List.of(new Bars.Bar(d2, 1, 1, 1, 1, 500_000), new Bars.Bar(d3, 1, 1, 1, 1, 700_000)), "t", 0, false);
+        java.util.function.BiFunction<Long, Long, List<Feeds.Listing>> screen = (vx, vy) -> List.of(
+                new Feeds.Listing("X", "", 1, 0, vx, 1e9, "", "", "", "", false), new Feeds.Listing("Y", "", 1, 0, vy, 1e9, "", "", "", "", false),
+                new Feeds.Listing("Z", "", 1, 0, 9, 1e9, "", "", "", "", false));
+        Map<String, Bars> xy = Map.of("X", x, "Y", y);
+        check("screen day: the closed session's shares (to the hundred)", Intraday.screenDay(screen.apply(2_000_014L, 700_036L), xy, d3) == d3);
+        check("screen day: still the session before", Intraday.screenDay(screen.apply(1_000_014L, 500_000L), xy, d3) == d2);
+        check("screen day: still the session before, today's bars not in yet", Intraday.screenDay(screen.apply(1_000_014L, 500_000L), Map.of("X", x.asOf(d2), "Y", y.asOf(d2)), d3) == d2);
+        check("screen day: nothing tells", Intraday.screenDay(screen.apply(3_000_000L, 900_000L), xy, d3) == -1 && Intraday.screenDay(screen.apply(1L, 1L), Map.of(), d3) == -1);
     }
 
     // ---- detections: when a signal was first seen, and the close's word (지시서 §16) ----

@@ -58,6 +58,17 @@ a{color:var(--accent);text-decoration:none}
 .pill.quiet{background:var(--fill);color:var(--text)}
 .pill:disabled{opacity:.5}
 .pill.sm{height:28px;padding:0 10px;font-size:12px}
+.fresh{display:flex;align-items:center;gap:6px;width:100%;min-height:28px;border:0;background:none;padding:0 14px 4px 18px;font:inherit;font-size:12px;color:var(--muted);text-align:left;cursor:pointer}
+.fresh[hidden]{display:none}
+.fresh i{width:8px;height:8px;border-radius:4px;flex:none;background:var(--success)}
+.fresh.warn i{background:var(--warning)}
+.fresh.bad i{background:var(--error)}
+.fresh.warn,.fresh.bad{color:var(--text)}
+.fresh .grow{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fresh .chev{flex:none;opacity:.7;transition:transform .15s}
+.fresh[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.freshMore{padding:0 14px 8px 32px;font-size:12px;line-height:1.45;color:var(--text)}
+.freshMore div{margin:1px 0}
 .running{display:none;align-items:center;gap:8px;padding:6px 14px;font-size:12.5px;background:var(--accent-soft);color:var(--text)}
 .running.on{display:flex}
 .dot{width:8px;height:8px;border-radius:4px;background:var(--accent);flex:none;animation:pulse 1.2s ease-in-out infinite}
@@ -286,6 +297,8 @@ button.row.cur{box-shadow:inset 3px 0 0 var(--accent);padding-left:10px}
     <div class="titles"><div class="title">메타 레이더</div><div class="sub" id="sub">불러오는 중…</div></div>
     <button class="pill" id="go">새로 고침</button>
   </div>
+  <button class="fresh" id="fresh" aria-expanded="false" aria-controls="freshMore" hidden><i aria-hidden="true"></i><span class="grow" id="freshText"></span><span class="chev" aria-hidden="true">⌄</span></button>
+  <div class="freshMore" id="freshMore" hidden></div>
   <div class="running" id="running"><span class="dot"></span><span class="grow ell" id="doing"></span><button class="qa" id="rstop" hidden>멈추기</button></div>
   <div class="tabs" id="tabs" role="tablist"></div>
 </div>
@@ -458,9 +471,41 @@ window.radarBack = () => {
 
 function drawSub() {
   const o = S.ov;
+  drawFresh();
   if (!o || o.empty || o.error) { $('#sub').textContent = o && o.error ? '읽지 못했어요' : '아직 데이터가 없어요'; return; }
   $('#sub').textContent = '기준 ' + o.as_of_date + (o.provisional ? ' · 장중 잠정' : ' 마감') + ' · ' + o.phase_label;
 }
+
+// Whether the radar is up to date, on every tab (준: "제대로 최신으로 갱신중인지 알 수가 없어"): a dot (green: up to date; amber:
+// in a session on the last close, the latest close not in yet, refresh off; red: the last refresh failed or the planned one did not
+// come), the session quotes' newest trade, how long ago it last refreshed and when it refreshes next (Pages.freshness). A tap shows why.
+const ago = ms => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 24 * 60 ? Math.round(m / 60) + '시간 전' : kstAt(ms); };
+const kstClock = ms => {
+  const d = new Date(ms), now = new Date(), day = x => x.toLocaleDateString('ko-KR', {timeZone: 'Asia/Seoul'});
+  const t = d.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false});
+  return day(d) === day(now) ? t : d.toLocaleDateString('ko-KR', {timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric'}) + ' ' + t;
+};
+function freshWords(f) {
+  const parts = [];
+  if (f.basis === 'live' && good(f.basis_at) && f.basis_at > 0) parts.push('시세 ' + kstClock(f.basis_at));
+  parts.push(...(f.flags || []));
+  parts.push(!f.last_at ? '새로 고친 적 없음' : f.last_ok ? ago(f.last_at) + ' 새로 고침' : '새로 고침 실패 ' + ago(f.last_at));
+  parts.push(!f.auto ? '자동 꺼짐' : f.overdue ? '다음 예정 지남' : f.next_at ? '다음 ' + kstClock(f.next_at) : '');
+  return parts.filter(Boolean).join(' · ');
+}
+function drawFresh() {
+  const o = S.ov, f = o && o.freshness, b = $('#fresh'), more = $('#freshMore');
+  if (!f) { b.hidden = true; more.hidden = true; return; }
+  b.hidden = false;
+  b.className = 'fresh ' + (f.level || 'ok');
+  $('#freshText').textContent = freshWords(f);
+  b.setAttribute('aria-label', '갱신 상태: ' + ({ok: '최신', warn: '확인 필요', bad: '문제 있음'})[f.level || 'ok'] + ' · ' + freshWords(f));
+  const open = b.getAttribute('aria-expanded') === 'true';
+  more.hidden = !open;
+  more.replaceChildren(...(f.detail || []).map(x => h('div', null, x)));
+}
+$('#fresh').onclick = () => { const b = $('#fresh'); b.setAttribute('aria-expanded', b.getAttribute('aria-expanded') === 'true' ? 'false' : 'true'); drawFresh(); };
+setInterval(() => { if (!document.hidden) drawFresh(); }, 30000);
 
 // ── loading ──────────────────────────────────────────────────
 async function load(again) {
@@ -555,7 +600,8 @@ function liveLine(l) {
   if (!l) return '';
   const f = l.fresh || {}, sf = l.share_from || {};
   const delay = good(f.delay_seconds) ? ' · SPY 등 마지막 거래 ' + kst(f.quote_label) + ' (약 ' + Math.max(0, Math.round(f.delay_seconds / 60)) + '분 전)' : '';
-  return kst(l.at_label) + ' 지연 시세' + delay + ' · 실시간 아님 · 하루 거래량의 ' + Math.round((l.share || 0) * 100) + '% 지난 시점 (' + (sf.label || '보통 장중 비율 (추정)') + ') · ';
+  const stocks = f.stocks > 0 && f.stocks_label ? ' · 종목 ' + f.stocks + '개 마지막 거래 ' + kst(f.stocks_label) : '';
+  return kst(l.at_label) + ' 지연 시세' + stocks + delay + ' · 실시간 아님 · 하루 거래량의 ' + Math.round((l.share || 0) * 100) + '% 지난 시점 (' + (sf.label || '보통 장중 비율 (추정)') + ') · ';
 }
 const DETECT_TAG = {provisional: 'est', confirmed: 'ok', invalidated: 'bad', unresolved: '', closed: ''};
 function detectionTally(t) {
@@ -1347,7 +1393,7 @@ async function settings(m) {
   const watchBox = h('div', {class: 'links'}); const drawWatch = () => watchBox.replaceChildren(...pickable.map(t => h('button', {style: watch.has(t.id) ? 'background:var(--accent);color:var(--on-accent)' : 'color:var(--text)',
     onclick: () => { watch.has(t.id) ? watch.delete(t.id) : watch.add(t.id); drawWatch(); }}, t.name))); drawWatch();
   const f = (label, small, ctl) => h('div', {class: 'field'}, h('label', null, label, small ? h('small', null, small) : null), ctl);
-  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘 · 15분보다 짧은 간격은 실시간 시세 제공자가 있어야 해서 없어요 (지금 시세는 15분 넘게 늦은 지연 시세)', every)),
+  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘 · 15분보다 짧은 간격은 실시간 시세 제공자가 있어야 해서 없어요 (지금 시세는 Nasdaq의 무료 시세라 몇 분 늦을 수 있어요)', every)),
     scheduleNote((S.status || {}).schedule)));
   box.append(card('AI 조사', null, h('div', {class: 'form'}, f('하루 자동 조사', '0이면 저절로 조사하지 않아요', perDay), f('하루 AI 호출', '실패하면 다른 AI를 부르는 것까지 센 요청 수', callsDay),
     f('하루 직접 조사', '테마의 AI 조사·환승 분석 (자동 조사와 따로 세요)', userDay),

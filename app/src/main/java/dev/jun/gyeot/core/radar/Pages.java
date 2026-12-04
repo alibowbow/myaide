@@ -82,6 +82,70 @@ public final class Pages {
         return settings(store);
     }
 
+    // ---- how fresh the screen is ----
+
+    /**
+     * Whether the radar is up to date, said at the top of every tab (준: "제대로 최신으로 갱신중인지 알 수가 없어"): what the
+     * numbers are (a session's provisional quotes and their newest trade, else a closed session and whether it is the latest one),
+     * the last refresh (when, by whom, failed and why), the next one asked of the system (or that it is off, or late), and one
+     * level: ok, warn (in a session on the last close; not the latest close; refresh off) or bad (the last refresh failed; the
+     * planned one did not come). Times are epoch ms (the page counts the minutes); nothing here claims real time.
+     */
+    public static JSONObject freshness(RadarStore store, Radar.Run r, long now) {
+        JSONObject sch = store.read("schedule.json"), live = store.read("live.json"), set = store.settings();
+        Instant at = Instant.ofEpochMilli(now);
+        MarketClock.Phase p = MarketClock.phase(at);
+        LocalDate closed = MarketClock.lastClosed(at);
+        int today = (int) at.atZone(MarketClock.ET).toLocalDate().toEpochDay();
+        boolean auto = set.optBoolean("started") && set.optBoolean("enabled", true);
+        long last = Math.max(sch.optLong("last_finished"), live.optInt("day") == today ? live.optLong("at") : 0);
+        boolean lastOk = !sch.has("last_ran_ok") || sch.optBoolean("last_ran_ok");
+        long planned = sch.optLong("planned");
+        boolean overdue = auto && planned > 0 && now - planned > 20 * 60_000L && sch.optLong("last_started") < planned;
+        JSONObject fresh = live.optJSONObject("fresh");
+        List<String> detail = new ArrayList<>();
+        List<String> flags = new ArrayList<>();
+        String basis, level = "ok";
+        long basisAt;
+        boolean latest;
+        if (r.provisional) {
+            basis = "live";
+            long stocks = fresh == null ? 0 : fresh.optLong("stocks_at"), bench = fresh == null ? 0 : fresh.optLong("quote_at");
+            basisAt = stocks > 0 ? stocks : bench;
+            latest = true;
+            detail.add("장중 잠정: 감시 종목 " + live.optInt("traded") + "개의 오늘 시세 · 마지막 거래 " + (basisAt > 0 ? MarketClock.both(basisAt) : "시각 모름")
+                    + " · 실시간 아님 (Nasdaq 시세는 몇 분 늦을 수 있어요)");
+        } else {
+            basis = "close";
+            LocalDate d = LocalDate.ofEpochDay(r.asOf);
+            basisAt = d.atTime(MarketClock.close(d)).atZone(MarketClock.ET).toInstant().toEpochMilli();
+            latest = r.asOf >= closed.toEpochDay();
+            detail.add("마감 일봉 " + d + " (" + MarketClock.both(basisAt) + ")" + (latest ? " · 지금 받을 수 있는 가장 최근 마감" : " · " + closed + " 마감은 아직 못 받았어요"));
+            if (!latest) { flags.add(closed.getMonthValue() + "/" + closed.getDayOfMonth() + " 마감 아직"); level = "warn"; }
+            if (p == MarketClock.Phase.REGULAR) {
+                boolean readToday = live.optInt("day") == today;
+                String why = fresh != null && readToday && fresh.optBoolean("stale") ? fresh.optString("why")
+                        : readToday && live.has("quoted") && !live.optBoolean("provisional") ? "장중 종목 시세를 " + live.optInt("watched") + "개 중 " + live.optInt("quoted") + "개만 받았어요"
+                        : MarketClock.volumeShare(at) < Engine.MIN_SHARE ? "장 초반(하루 거래량의 10% 전)이라 아직 장중 계산을 하지 않아요"
+                        : "오늘 장중 시세를 아직 받지 않았어요";
+                flags.add("장중 반영 안 됨");
+                detail.add("정규장인데 장중 잠정 계산이 없어요: " + why);
+                level = "warn";
+            }
+        }
+        if (last > 0) detail.add("마지막 새로 고침 " + MarketClock.both(last) + ("user".equals(sch.optString("last_by")) ? " · 직접" : "job".equals(sch.optString("last_by")) ? " · 자동" : "")
+                + (lastOk ? "" : " · 실패: " + sch.optString("last_error")));
+        else detail.add("아직 새로 고친 적이 없어요");
+        if (!auto) detail.add(set.optBoolean("started") ? "저절로 새로 고침이 꺼져 있어요 (설정 › 새로 고침)" : "시작을 누르면 저절로 새로 고쳐요");
+        else if (overdue) detail.add("다음 예정 " + MarketClock.both(planned) + "이 지났는데 아직 안 돌았어요 · 폰이 배터리 절약으로 미뤘을 수 있어요 · 새로 고침을 누르면 바로 해요");
+        else if (planned > 0) detail.add("다음 자동 새로 고침 " + MarketClock.both(planned));
+        if (!lastOk || overdue) level = "bad";
+        else if (!auto && "ok".equals(level)) level = "warn";
+        return ThemeMath.Jsonish.obj("level", level, "basis", basis, "flags", new JSONArray(flags), "basis_at", basisAt, "as_of_date", LocalDate.ofEpochDay(r.asOf).toString(),
+                "latest", latest, "phase", p.name(), "last_at", last, "last_ok", lastOk, "last_error", lastOk ? "" : sch.optString("last_error"),
+                "last_by", sch.optString("last_by"), "auto", auto, "next_at", auto ? planned : 0, "overdue", overdue, "detail", new JSONArray(detail));
+    }
+
     // ---- overview ----
 
     public static JSONObject overview(RadarStore store, Radar.Run r, List<String> notes, long now) {
@@ -103,6 +167,7 @@ public final class Pages {
         Bars.put(o, "detections", Detections.view(seen, null, now - 4L * 86_400_000L, 30));
         Bars.put(o, "detection_tally", Detections.tally(seen, now - 30L * 86_400_000L));
         Bars.put(o, "detection_note", Detections.NOTE);
+        Bars.put(o, "freshness", freshness(store, r, now));
         JSONObject state = store.read("state.json");
         Bars.put(o, "refreshed_at", state.optLong("at"));
         Bars.put(o, "refreshed_label", MarketClock.both(state.optLong("at")));
@@ -307,6 +372,9 @@ public final class Pages {
         List<Feeds.Listing> market = new ArrayList<>();
         long at = Engine.market(store, market);
         Bars.put(o, "market_at", at); Bars.put(o, "market_label", MarketClock.both(at));
+        // the screen is a finished session's (Nasdaq renews it some time after the close), never the session going on
+        int screenDay = store.read("market.json").optInt("screen_day", -1);
+        if (screenDay > 0) Bars.put(o, "market_day", LocalDate.ofEpochDay(screenDay).toString());
         ThemeBook book = store.themes(now);
         List<Feeds.Listing> up = new ArrayList<>();
         for (Feeds.Listing l : market) if (Bars.good(l.changePct()) && Bars.good(l.last()) && l.last() >= 1 && l.volume() > 0 && l.last() * l.volume() >= 2e6) up.add(l);
@@ -317,7 +385,8 @@ public final class Pages {
         for (int i = 0; i < Math.min(30, up.size()); i++) lose.put(listing(up.get(i), book, now));
         Bars.put(o, "gainers", gain); Bars.put(o, "losers", lose);
         Bars.put(o, "count", market.size());
-        Bars.put(o, "note", "Nasdaq 시장 전체 목록 (지연) · 거래대금 200만 달러 이상, 1달러 이상 · 상대 거래량은 앱이 모은 마감 화면 평균(5일 이상 모인 종목만)");
+        Bars.put(o, "note", "Nasdaq 시장 전체 목록" + (screenDay > 0 ? " · " + LocalDate.ofEpochDay(screenDay) + " 장" : "") + " (끝난 장의 목록이라 장중에는 바뀌지 않아요)"
+                + " · 거래대금 200만 달러 이상, 1달러 이상 · 상대 거래량은 앱이 모은 마감 화면 평균(5일 이상 모인 종목만)");
         return o;
     }
     static JSONObject listing(Feeds.Listing l, ThemeBook book, long now) {
