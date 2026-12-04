@@ -175,8 +175,42 @@ public final class Radar {
             r.events.add(new Events.Event("narrative", n.optString("key"), in.asOf, Math.round(score), "뉴스 서사: " + n.optString("name") + " (이야기 " + docs + "개 · 사이트 " + sites + "곳)",
                     "테마북 밖에서 묶인 이야기" + (tk != null && tk.length() > 0 ? " · 공시에서 말한 회사 " + tk.length() + "곳" : " · 관련 회사 아직 모름"), "nv_" + n.optString("key"), false));
         }
-        r.themes.sort(Comparator.comparingDouble((ThemeView v) -> Bars.good(v.score("emerging")) ? -v.score("emerging") : 1));
+        r.themes.sort(order(in.weights));
         return r;
+    }
+    /**
+     * The themes' order on every list the screen draws from it (개요, 히트맵 타일, 점수표의 같은 점수): the 발화 score as the
+     * screen shows it (a whole number), then on a tie its parts by their weight (상대강도 가속·거래대금 이상·신규 촉매, 종목 확산,
+     * 관심도·돌파, 비과열; a part with no data after any number), then the score's tenth, then the name. Ties kept the theme
+     * book's order before, which looked random (준: "히트맵에서 발화가 동점일 경우 다른 가중치 높은 요소 점수에 따라 배열해야하는데
+     * 무작위로 배열되는 경향이"). A theme with no 발화 score (자료 부족) comes after every scored one, ordered the same way.
+     */
+    public static Comparator<ThemeView> order(Scores.Weights w) {
+        List<String> parts = weightiest(w);
+        return (a, b) -> {
+            double ea = a.score("emerging"), eb = b.score("emerging");
+            boolean ga = Bars.good(ea), gb = Bars.good(eb);
+            if (ga != gb) return ga ? -1 : 1;
+            int c = ga ? Long.compare(shown(eb), shown(ea)) : 0;
+            for (int i = 0; c == 0 && i < parts.size(); i++) c = Double.compare(part(b, parts.get(i)), part(a, parts.get(i)));
+            if (c == 0 && ga) c = Double.compare(Math.round(eb * 10), Math.round(ea * 10));
+            if (c == 0) c = a.theme.name.compareTo(b.theme.name);
+            return c != 0 ? c : a.theme.id.compareTo(b.theme.id);
+        };
+    }
+    /** The 발화 parts, the heaviest first; equal weights keep the order the weights list them in. */
+    public static List<String> weightiest(Scores.Weights w) {
+        List<String> parts = new ArrayList<>(w.emerging().keySet());
+        parts.sort(Comparator.comparingDouble((String k) -> -w.emerging().get(k)));
+        return parts;
+    }
+    /** A score as the screen shows it: rounded to a tenth for the page (row), then to a whole number (fix(v, 0)). */
+    static long shown(double v) { return Math.round(Math.round(v * 10) / 10.0); }
+    /** One 발화 part, 0..1, or −1 when it had no data. */
+    static double part(ThemeView v, String key) {
+        Scores.Score s = v.scores.get("emerging");
+        Double p = s == null ? null : s.parts().get(key);
+        return p == null || !Bars.good(p) ? -1 : p;
     }
     /** Early discovery for this input: the panel, SPY, which themes hold each stock, and the last week's catalysts naming it. */
     static Early.Result early(Input in) {

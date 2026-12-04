@@ -779,6 +779,89 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.close();
   }
 
+  // 정렬 (준, 2026-12-04: "테마에 없는 급등 항목 상단 리스트를 클릭해서 정렬되는 기능이 안돼"; "히트맵에서 발화가 동점일 경우 다른
+  // 가중치 높은 요소 점수에 따라 배열해야하는데 무작위로 배열되는 경향이"): a table's header sorts it (highest first, again the other
+  // way, names A→Z, no value last, ties as they came), in place (the page does not jump, the tapped heading keeps the focus), kept per
+  // table; themes that read the same 발화 keep the engine's order (core/radar/Radar.order: its parts by weight) on the overview, the
+  // heatmap and the score table: here two that read 72, the engine's pick (71.6) before 72.4.
+  const tied = read('overview');
+  tied.themes = tied.themes.map(t => t.scores && t.scores.emerging && t.scores.emerging.v != null ? JSON.parse(JSON.stringify(t)) : t);
+  const scored = tied.themes.filter(t => t.scores && t.scores.emerging && t.scores.emerging.v != null);
+  const [hi, lo] = scored.slice(1, 3);
+  check(hi && lo && hi.group === lo.group, 'sort: two scored themes of one group to tie (' + (hi && hi.name) + ', ' + (lo && lo.name) + ')');
+  hi.scores.emerging.v = 71.6; lo.scores.emerging.v = 72.4;
+  const unthemed = read('overview').movers.filter(x => !x.themed);
+  const top30 = (key, d) => unthemed.map((x, i) => [x, i]).sort((a, b) => { const va = a[0][key], vb = b[0][key];
+    if (va == null || vb == null) return (va == null) - (vb == null) || a[1] - b[1];
+    return (typeof va === 'string' ? va.localeCompare(vb, 'ko') : va - vb) * d || a[1] - b[1]; }).slice(0, 30).map(x => x[0].symbol).join();
+  for (const [width, height, name] of [[412, 860, 'phone'], [841, 701, 'fold']]) {
+    const { page, errors } = await open(browser, width, height, { overview: () => tied });
+    await page.evaluate(() => localStorage.clear());
+    const firstTwo = await page.evaluate(() => { const c = [...document.querySelectorAll('#main .card')].find(x => /발화 점수 순/.test(x.querySelector('h2') ? x.querySelector('h2').textContent : ''));
+      return [...c.querySelectorAll('tbody tr')].slice(1, 3).map(r => r.querySelector('td').textContent); });
+    check(firstTwo.join() === [hi.name, lo.name].join(), name + ' 개요: two that read 72 in the engine\'s order ' + firstTwo.join(', '));
+    await page.click('#tabs .chip:text-is("히트맵")'); await page.waitForTimeout(120);
+    await page.click('#main .sw >> nth=0 >> button >> nth=0'); await page.waitForTimeout(60);
+    await page.click('#main .sw >> nth=1 >> button >> nth=0'); await page.waitForTimeout(80);
+    const tiles = await page.evaluate(() => [...document.querySelectorAll('#main .tile .nm')].map(x => x.textContent));
+    check(tiles.indexOf(hi.name) >= 0 && tiles.indexOf(hi.name) === tiles.indexOf(lo.name) - 1, name + ' 히트맵 발화: the tie in the engine\'s order (' + tiles.slice(0, 4).join(', ') + ')');
+    check(/같은 점수는 비중 큰 요소 순/.test(await page.evaluate(() => document.querySelector('#main .legend').innerText)), name + ' 히트맵: the legend says how a tie is ordered');
+    await page.click('#main .sw >> nth=0 >> button >> nth=1'); await page.waitForTimeout(100);
+    const table = await page.evaluate(() => ({ names: [...document.querySelectorAll('#main tbody td.name')].map(x => x.textContent),
+      on: [...document.querySelectorAll('#main th[aria-sort]')].filter(x => x.getAttribute('aria-sort') !== 'none').map(x => x.innerText + ' ' + x.getAttribute('aria-sort')) }));
+    check(table.names.indexOf(hi.name) === table.names.indexOf(lo.name) - 1 && table.on.length === 1 && /^발화/.test(table.on[0]) && /descending/.test(table.on[0]),
+      name + ' 점수표: sorted by 발화, the tie in the engine\'s order ' + JSON.stringify(table.on));
+    await page.click('#main .th-sort[data-k=name]'); await page.waitForTimeout(60);
+    const byName = await page.evaluate(() => [...document.querySelectorAll('#main tbody td.name')].map(x => x.textContent));
+    check(byName.join('|') === byName.slice().sort((a, b) => a.localeCompare(b, 'ko')).join('|'), name + ' 점수표: 테마 sorts by name');
+    await page.click('#main .sw >> nth=0 >> button >> nth=0'); await page.waitForTimeout(60);
+    // 신규 · 테마에 없는 급등
+    await page.click('#tabs .chip:text-is("신규")'); await page.waitForTimeout(250);
+    const mv = () => page.evaluate(() => { const c = [...document.querySelectorAll('#main .card')].find(x => x.querySelector('h2') && x.querySelector('h2').textContent === '테마에 없는 급등');
+      const th = [...c.querySelectorAll('th')]; c.querySelector('thead').scrollIntoView({block: 'center'});
+      return { syms: [...c.querySelectorAll('tbody tr')].map(r => r.querySelector('.sym').textContent).join(), head: c.querySelector('.head').innerText,
+        sorted: th.filter(x => x.getAttribute('aria-sort') && x.getAttribute('aria-sort') !== 'none').map(x => x.innerText.replace(/\s+/g, '') + ':' + x.getAttribute('aria-sort')),
+        heights: th.map(x => Math.round(x.getBoundingClientRect().height)), y: window.scrollY, focus: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null }; });
+    let t = await mv();
+    check(t.syms === top30('dollars', -1) && t.sorted.join() === '거래대금▾:descending' && /73종목 중 30/.test(t.head),
+      name + ' 급등: by 거래대금 as it came, the first 30 of ' + unthemed.length + ' ' + t.sorted.join());
+    check(Math.max(...t.heights) <= 34 && Math.min(...t.heights) >= 30, name + ' 급등: compact headings ' + t.heights.join('/') + 'px');
+    const tap = async k => { const y = await page.evaluate(() => window.scrollY); await page.click('#main .th-sort[data-k=' + k + ']'); await page.waitForTimeout(60); const r = await mv(); return Object.assign(r, { moved: Math.abs(r.y - y) }); };
+    await mv();
+    t = await tap('chg');
+    check(t.syms === top30('chg', -1) && t.sorted.join() === '등락▾:descending' && t.focus === 'chg', name + ' 급등: 등락 tapped, the biggest gain first (of all ' + unthemed.length + ')');
+    const yBefore = await page.evaluate(() => window.scrollY);
+    await page.click('#main .th-sort[data-k=chg]'); await page.waitForTimeout(60);
+    const yAfter = await page.evaluate(() => window.scrollY);
+    t = await mv();
+    check(t.syms === top30('chg', 1) && t.sorted.join() === '등락▴:ascending' && Math.abs(yAfter - yBefore) < 2, name + ' 급등: again, the other way, the page in place (' + yBefore + ' → ' + yAfter + ')');
+    t = await tap('rel_vol');
+    check(t.syms === top30('rel_vol', -1) && t.syms === top30('dollars', -1), name + ' 급등: 상대 거래량 (none known): no value stays as it came');
+    t = await tap('symbol');
+    check(t.syms === top30('symbol', 1) && t.sorted.join() === '종목▴:ascending', name + ' 급등: 종목 A→Z');
+    t = await tap('cap');
+    check(t.syms === top30('cap', -1), name + ' 급등: 시총 biggest first');
+    check(await sideways(page) <= 0, name + ' 급등: no sideways scroll');
+    if (shots) { await page.evaluate(() => [...document.querySelectorAll('#main .card')].find(x => x.querySelector('h2') && x.querySelector('h2').textContent === '테마에 없는 급등').scrollIntoView({block: 'start'})); await page.screenshot({ path: path.join(shots, 'radar_' + name + '_movers_sorted.png') }); }
+    // kept: the same sort after leaving and coming back
+    await page.reload(); await page.waitForSelector('#main .card');
+    await page.click('#tabs .chip:text-is("신규")'); await page.waitForTimeout(250);
+    t = await mv();
+    check(t.syms === top30('cap', -1) && t.sorted.join() === '시총▾:descending', name + ' 급등: the sort kept after a reload');
+    // 스캐너: each list sorts too, from its own order (급등 ↓)
+    await page.click('#tabs .chip:text-is("스캐너")'); await page.waitForTimeout(250);
+    const gain = read('scanner').gainers;
+    const scan = () => page.evaluate(() => ({ syms: [...document.querySelectorAll('#main tbody tr')].map(r => r.querySelector('.sym').textContent).join(),
+      sorted: [...document.querySelectorAll('#main th')].filter(x => x.getAttribute('aria-sort') && x.getAttribute('aria-sort') !== 'none').map(x => x.innerText.replace(/\s+/g, '') + ':' + x.getAttribute('aria-sort')).join() }));
+    let sc = await scan();
+    check(sc.syms === gain.map(x => x.symbol).join() && sc.sorted === '등락▾:descending', name + ' 스캐너 급등: as it came, shown sorted by 등락');
+    await page.click('#main .th-sort[data-k=dollars]'); await page.waitForTimeout(60);
+    sc = await scan();
+    check(sc.syms === gain.map((x, i) => [x, i]).sort((a, b) => (b[0].dollars - a[0].dollars) || a[1] - b[1]).map(x => x[0].symbol).join(), name + ' 스캐너 급등: 거래대금 tapped');
+    check(errors.length === 0, name + ' 정렬: no page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await page.close();
+  }
+
   await browser.close();
   console.log(failures ? failures + ' failed' : 'all passed');
   process.exit(failures ? 1 : 0);

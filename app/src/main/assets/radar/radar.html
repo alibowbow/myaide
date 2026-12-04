@@ -111,6 +111,10 @@ td{padding:7px 6px;text-align:right;border-bottom:.5px solid var(--line);white-s
 th:first-child,td:first-child{text-align:left}
 td.name{max-width:180px;overflow:hidden;text-overflow:ellipsis}
 tr.tap:active td{background:var(--fill)}
+th.sort{padding:0}
+.th-sort{display:block;width:100%;min-height:32px;padding:6px;border:0;background:none;font-weight:600;font-size:11.5px;color:inherit;text-align:inherit;white-space:nowrap;cursor:pointer}
+.th-sort.on{color:var(--accent)}
+.th-sort i{font-style:normal;display:inline-block;width:.85em;text-align:center}
 .scroll{overflow-x:auto;margin:0 -12px;padding:0 12px}
 .more{display:block;width:100%;height:36px;border:0;background:none;color:var(--accent);font-weight:600;font-size:13px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
@@ -406,7 +410,7 @@ const TABS = [['overview', '개요'], ['picks', '추천'], ['switch', '환승'],
   ['desk', 'AI 데스크'], ['journal', '저널'], ['backtest', '백테스트'], ['settings', '설정']];
 const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem('radar.' + k); localStorage.setItem('radar.' + k, v); } catch (e) { return null; } };
 const S = {tab: keep('tab') || 'overview', ov: null, status: null, heat: keep('heat') || 'tiles', heatBy: keep('heatBy') || 'emerging', rot: keep('rot') || '20d',
-  scan: 'gainers', sort: 'emerging', all: false, pick: null, detailId: null, bt: null, pickBy: keep('pickBy') || 'all', opened: new Set(),
+  scan: 'gainers', all: false, pick: null, detailId: null, bt: null, pickBy: keep('pickBy') || 'all', opened: new Set(),
   swId: keep('swId') || '', swA: '', swB: '', switching: null, early: new Set(), earlyAll: false};
 if (!TABS.some(t => t[0] === S.tab)) S.tab = 'overview';
 
@@ -506,11 +510,14 @@ function themeRows(list, n) {
       h('td', null, good(t.dollar_ratio) ? fix(t.dollar_ratio, 1) + '배' : '–'))))));
 }
 const sc = (t, k) => t.scores && t.scores[k] ? t.scores[k].v : null;
+// A score as the screen shows it (fix(v, 0)), −1 for none: sorting by it keeps the engine's order on a tie (core/radar/Radar.order:
+// the same shown 발화, then its parts by weight), where sorting by the tenth reordered tiles that read the same number.
+const whole = v => good(v) ? Math.round(v) : -1;
 function overview(m) {
   const o = S.ov;
   if (o.provisional) m.append(h('div', {class: 'banner warn'}, h('b', null, '잠정 '), liveLine(o.live), o.provisional_note));
   if (!o.provisional && o.live_stale) m.append(h('div', {class: 'banner warn'}, h('b', null, '장중 계산 건너뜀 '), kst(o.live_stale.at_label), ' · ', o.live_stale.why, ' · 지난 마감 기준이에요'));
-  const top = (o.themes || []).filter(t => good(sc(t, 'emerging'))).sort((a, b) => sc(b, 'emerging') - sc(a, 'emerging'));
+  const top = (o.themes || []).filter(t => good(sc(t, 'emerging'))).sort((a, b) => whole(sc(b, 'emerging')) - whole(sc(a, 'emerging')));
   const rest = (o.themes || []).filter(t => !good(sc(t, 'emerging')));
   const n = S.all ? top.length : 12;
   overviewHead(m, o.themes || []);
@@ -587,7 +594,7 @@ function overviewHead(m, ths) {
 // the teal ramp, the return against SPY red ↑ / blue ↓, or the lifecycle state in its own color. The legend names the scale.
 function heatLegend(kind, themes) {
   if (kind === 'score') return h('div', {class: 'legend'}, '낮음', h('span', {class: 'ramp'}, [0, 1, 2, 3, 4, 5, 6, 7].map(i => h('i', {class: 'h' + i, title: i ? STEPS[i - 1] + '+' : '20 아래'}))), '높음',
-    h('span', null, '· 20·35·50·60·70·80·90에서 한 단계 · 회색은 시세 부족'), h('button', {class: 'qa', onclick: () => guide('scores', S.heat === 'table' ? null : 'emerging')}, '점수 설명'));
+    h('span', null, '· 20·35·50·60·70·80·90에서 한 단계 · 회색은 시세 부족 · 같은 점수는 비중 큰 요소 순'), h('button', {class: 'qa', onclick: () => guide('scores', S.heat === 'table' ? null : 'emerging')}, '점수 설명'));
   if (kind === 'ret') return h('div', {class: 'legend'}, 'SPY보다 약함', h('span', {class: 'ramp'}, ['d4', 'd3', 'd2', 'd1', 'r0', 'u1', 'u2', 'u3', 'u4'].map(c => h('i', {class: c}))), '강함',
     h('span', null, '· ±0.5·2·5·9%에서 한 단계'));
   const seen = LIFE.filter(id => themes.some(t => t.state === id));
@@ -624,12 +631,45 @@ function heat(m) {
 }
 function scoreTable(o) {
   const keys = (o.score_labels || []).map(x => x.id);
-  const rows = o.themes.slice().sort((a, b) => (sc(b, S.sort) ?? -1) - (sc(a, S.sort) ?? -1));
-  return h('div', {class: 'scroll'}, h('table', null,
-    h('thead', null, h('tr', null, h('th', null, '테마'), keys.map(k => h('th', {style: 'cursor:pointer', onclick: () => { S.sort = k; show(); }}, (S.sort === k ? '▾' : '') + SCORE_SHORT[k])))),
-    h('tbody', null, rows.map(t => h('tr', {class: 'tap', onclick: () => openDetail(t.id)}, h('td', {class: 'name'}, gdot(t.group), t.name),
-      keys.map(k => { const x = t.scores && t.scores[k]; const v = x ? x.v : null;
-        return h('td', {class: scoreCls(v), style: 'text-align:center;font-weight:650' + (x && x.cov < 0.6 ? ';opacity:.55' : ''), title: x ? '데이터 ' + Math.round(x.cov * 100) + '%' : ''}, fix(v, 0)); }))))));
+  const cols = [{k: 'name', label: '테마', text: true, get: t => t.name}].concat(keys.map(k => ({k, label: SCORE_SHORT[k], get: t => good(sc(t, k)) ? Math.round(sc(t, k)) : null})));
+  return sortTable('score', cols, o.themes, t => h('tr', {class: 'tap', onclick: () => openDetail(t.id)}, h('td', {class: 'name'}, gdot(t.group), t.name),
+    keys.map(k => { const x = t.scores && t.scores[k]; const v = x ? x.v : null;
+      return h('td', {class: scoreCls(v), style: 'text-align:center;font-weight:650' + (x && x.cov < 0.6 ? ';opacity:.55' : ''), title: x ? '데이터 ' + Math.round(x.cov * 100) + '%' : ''}, fix(v, 0)); })),
+    {by: {k: 'emerging', d: -1}});
+}
+// A table its header row sorts (준: "테마에 없는 급등 항목 상단 리스트를 클릭해서 정렬되는 기능이 안돼"): a tap on a column puts its
+// highest first (names A→Z), a second tap turns it around; a row with no value stays last either way, and rows that tie keep the
+// order they came in (the engine's: for themes 발화 and its weightiest parts). Redrawn in place, so the page neither jumps nor
+// loses the table's sideways scroll, and kept per table (keep 'sort.<id>'). cols: {k, label, get, text?, left?}; one without k
+// is a plain heading. opts.by: the order the rows came in, shown as sorted; opts.limit: how many rows, after sorting all.
+function sortTable(id, cols, list, row, opts = {}) {
+  const box = h('div', {class: 'scroll'});
+  let st = null;
+  try { const saved = JSON.parse(keep('sort.' + id) || 'null'); if (saved && cols.some(c => c.k && c.k === saved.k) && (saved.d === 1 || saved.d === -1)) st = saved; } catch (e) {}
+  st = st || opts.by || null;
+  const at = new Map(list.map((x, i) => [x, i]));
+  const draw = focus => {
+    const col = st && cols.find(c => c.k === st.k);
+    const val = x => { const v = col.get(x); return v == null || v === '' || (typeof v === 'number' && !isFinite(v)) ? null : v; };
+    const rows = !col ? list.slice() : list.slice().sort((a, b) => {
+      const va = val(a), vb = val(b);
+      if (va == null || vb == null) return (va == null) - (vb == null) || at.get(a) - at.get(b);
+      return (typeof va === 'string' ? String(va).localeCompare(String(vb), 'ko') : va - vb) * st.d || at.get(a) - at.get(b);
+    });
+    const left = box.scrollLeft;
+    box.replaceChildren(h('table', null, h('thead', null, h('tr', null, cols.map(c => {
+      if (!c.k) return h('th', {style: c.left ? 'text-align:left' : null}, c.label);
+      const on = col === c, way = on ? (st.d < 0 ? 'descending' : 'ascending') : 'none';
+      return h('th', {class: 'sort', 'aria-sort': way, style: c.left ? 'text-align:left' : null}, h('button', {class: 'th-sort' + (on ? ' on' : ''), 'data-k': c.k,
+        'aria-label': c.label + (on ? (st.d < 0 ? ' · 큰 것부터' : ' · 작은 것부터') : '') + ' · 눌러서 정렬',
+        onclick: () => { st = {k: c.k, d: on ? -st.d : c.text ? 1 : -1}; keep('sort.' + id, JSON.stringify(st)); draw(c.k); }},
+        c.label, h('i', {'aria-hidden': 'true'}, on ? (st.d < 0 ? '▾' : '▴') : '')));
+    }))), h('tbody', null, (opts.limit ? rows.slice(0, opts.limit) : rows).map(row))));
+    box.scrollLeft = left;
+    if (focus) { const b = box.querySelector('.th-sort[data-k="' + focus + '"]'); if (b) b.focus({preventScroll: true}); }
+  };
+  draw();
+  return box;
 }
 
 // ── rotation (RRG에서 착안) ──────────────────────────────────
@@ -653,7 +693,7 @@ function rotation(m) {
   g.append(s('line', {x1: cx, y1: P, x2: cx, y2: W - P, stroke: 'var(--line)'}), s('line', {x1: P, y1: cy, x2: W - P, y2: cy, stroke: 'var(--line)'}));
   g.append(s('text', {x: W / 2, y: W - 6, 'font-size': 10.5, fill: 'var(--muted)', 'text-anchor': 'middle'}, '상대강도 비율 → (100 = SPY와 같음)'),
     s('text', {x: 10, y: W / 2, 'font-size': 10.5, fill: 'var(--muted)', 'text-anchor': 'middle', transform: `rotate(-90 10 ${W / 2})`}, '그 비율의 모멘텀 →'));
-  const ranked = pts.slice().sort((a, b) => (sc(b.t, 'emerging') ?? -1) - (sc(a.t, 'emerging') ?? -1));
+  const ranked = pts.slice().sort((a, b) => whole(sc(b.t, 'emerging')) - whole(sc(a.t, 'emerging')));
   const labelled = new Set(ranked.slice(0, W > 480 ? 14 : 9).map(x => x.t.id));
   if (S.pick) labelled.add(S.pick);
   const sel = pts.find(x => x.t.id === S.pick);
@@ -771,8 +811,8 @@ async function emerging(m) {
   box.append(card('테마 밖에서 같이 오른 묶음', h('span', {class: 'tiny muted'}, o.discovery_method || ''), cl.length ? h('div', {class: 'list'}, cl.map(c => h('div', {class: 'row'},
     h('div', {class: 'grow'}, h('div', {class: 'ell'}, h('b', null, c.label.replace(/^ind:/, '')), ' ', h('span', {class: 'tag'}, c.kind === 'industry' ? '업종' : '말 묶음')),
       h('div', {class: 'tiny muted'}, c.why), h('div', {class: 'tiny', style: 'white-space:normal'}, (c.symbols || []).slice(0, 20).join(' · ')))))) : empty('이번엔 없어요')));
-  const mv = (o.movers || []).filter(x => !x.themed).slice(0, 30);
-  box.append(card('테마에 없는 급등', null, mv.length ? moverTable(mv) : empty('없어요')));
+  const mv = (o.movers || []).filter(x => !x.themed);
+  box.append(card('테마에 없는 급등', mv.length > 30 ? h('span', {class: 'tiny muted'}, mv.length + '종목 중 30') : null, mv.length ? moverTable(mv, 30) : empty('없어요')));
   const name = h('input', {placeholder: '이름 (예: 우주 태양광)', style: 'width:100%'}), kw = h('input', {placeholder: '키워드, 쉼표로 (선택)', style: 'width:100%'}), syms = h('input', {placeholder: '종목 기호 (예: LAES, BTQ)', style: 'width:100%', autocapitalize: 'characters'});
   box.append(card('테마 직접 추가', null, h('div', {class: 'form'}, name, kw, syms,
     h('div', null, h('button', {class: 'pill', onclick: () => {
@@ -782,11 +822,13 @@ async function emerging(m) {
     }}, '추가'))), h('div', {class: 'note'}, '종목은 출처가 확인되기 전까지 "미확인 관계"로 들어가요. 감시 테마는 지우지 않고 보관만 돼요.')));
 }
 function status(id, st) { if (!app) return; const r = app.setStatus(id, st); if (r) toast(r); else { toast(st === 'active' ? '감시 테마로 옮겼어요' : st === 'archived' ? '보관했어요 (계산에서 빠짐)' : '바꿨어요'); load(true); } }
-function moverTable(list) {
-  return h('div', {class: 'scroll'}, h('table', null, h('thead', null, h('tr', null, h('th', null, '종목'), h('th', null, '등락'), h('th', null, '거래대금'), h('th', null, '상대 거래량'), h('th', null, '시총'), h('th', null, '업종'))),
-    h('tbody', null, list.map(x => h('tr', null, h('td', null, h('span', {class: 'sym'}, x.symbol), h('div', {class: 'tiny muted ell', style: 'max-width:150px'}, x.name)),
+function moverTable(list, limit) {
+  return sortTable('movers', [{k: 'symbol', label: '종목', text: true, get: x => x.symbol}, {k: 'chg', label: '등락', get: x => x.chg}, {k: 'dollars', label: '거래대금', get: x => x.dollars},
+      {k: 'rel_vol', label: '상대 거래량', get: x => x.rel_vol}, {k: 'cap', label: '시총', get: x => x.cap}, {k: 'industry', label: '업종', text: true, left: true, get: x => x.industry}],
+    list, x => h('tr', null, h('td', null, h('span', {class: 'sym'}, x.symbol), h('div', {class: 'tiny muted ell', style: 'max-width:150px'}, x.name)),
       h('td', {class: pctCls(x.chg)}, pct(x.chg)), h('td', null, usd(x.dollars)), h('td', null, good(x.rel_vol) ? fix(x.rel_vol, 1) + '배' : '–'), h('td', null, usd(x.cap)),
-      h('td', {class: 'tiny muted', style: 'text-align:left;max-width:160px;overflow:hidden;text-overflow:ellipsis'}, x.industry || ''))))));
+      h('td', {class: 'tiny muted', style: 'text-align:left;max-width:160px;overflow:hidden;text-overflow:ellipsis'}, x.industry || '')),
+    {by: {k: 'dollars', d: -1}, limit});
 }
 
 // ── the theme graph ──────────────────────────────────────────
@@ -1135,12 +1177,15 @@ async function scanner(m) {
   if (S.scan === 'clusters') body = (d.clusters || []).length ? h('div', {class: 'list'}, d.clusters.map(c => h('div', {class: 'row'}, h('div', {class: 'grow'}, h('b', null, c.label.replace(/^ind:/, '')),
     h('div', {class: 'tiny muted'}, c.why), h('div', {class: 'tiny', style: 'white-space:normal'}, (c.symbols || []).join(' · ')))))) : empty('없어요');
   else {
-    const list = (d[S.scan] || []);
-    body = list.length ? h('div', {class: 'scroll'}, h('table', null, h('thead', null, h('tr', null, h('th', null, '종목'), h('th', null, '등락'), h('th', null, S.scan === 'movers' ? '상대 거래량' : '가격'), h('th', null, '거래대금'), h('th', null, '시총'), h('th', null, '테마'))),
-      h('tbody', null, list.map(x => h('tr', null, h('td', null, h('span', {class: 'sym'}, x.symbol), h('div', {class: 'tiny muted ell', style: 'max-width:150px'}, x.name)),
-        h('td', {class: pctCls(x.chg)}, pct(x.chg)), h('td', null, S.scan === 'movers' ? (good(x.rel_vol) ? fix(x.rel_vol, 1) + '배' : '–') : (good(x.last) ? '$' + x.last.toFixed(2) : '–')),
+    const list = (d[S.scan] || []), rv = S.scan === 'movers';
+    body = list.length ? sortTable('scan.' + S.scan, [{k: 'symbol', label: '종목', text: true, get: x => x.symbol}, {k: 'chg', label: '등락', get: x => x.chg},
+        rv ? {k: 'rel_vol', label: '상대 거래량', get: x => x.rel_vol} : {k: 'last', label: '가격', get: x => x.last}, {k: 'dollars', label: '거래대금', get: x => x.dollars},
+        {k: 'cap', label: '시총', get: x => x.cap}, {label: '테마', left: true}],
+      list, x => h('tr', null, h('td', null, h('span', {class: 'sym'}, x.symbol), h('div', {class: 'tiny muted ell', style: 'max-width:150px'}, x.name)),
+        h('td', {class: pctCls(x.chg)}, pct(x.chg)), h('td', null, rv ? (good(x.rel_vol) ? fix(x.rel_vol, 1) + '배' : '–') : (good(x.last) ? '$' + x.last.toFixed(2) : '–')),
         h('td', null, usd(x.dollars)), h('td', null, usd(x.cap)),
-        h('td', {style: 'text-align:left'}, (x.themes || []).length ? (x.themes || []).slice(0, 2).map(id => h('button', {class: 'tag up', style: 'border:0;margin-right:3px', onclick: () => openDetail(id)}, ((S.byId || {})[id] || {name: id}).name)) : h('span', {class: 'tiny muted'}, x.themed === false ? '테마 밖' : '–'))))))) : empty('없어요');
+        h('td', {style: 'text-align:left'}, (x.themes || []).length ? (x.themes || []).slice(0, 2).map(id => h('button', {class: 'tag up', style: 'border:0;margin-right:3px', onclick: () => openDetail(id)}, ((S.byId || {})[id] || {name: id}).name)) : h('span', {class: 'tiny muted'}, x.themed === false ? '테마 밖' : '–'))),
+      {by: S.scan === 'losers' ? {k: 'chg', d: 1} : S.scan === 'gainers' ? {k: 'chg', d: -1} : {k: 'dollars', d: -1}}) : empty('없어요');
   }
   box.append(card('스캐너', right, body, h('div', {class: 'note'}, '시장 전체 ', d.count, '종목 · ', d.market_label, ' · ', d.note)));
 }

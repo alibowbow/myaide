@@ -86,6 +86,7 @@ public final class MetaRadarRegression {
         run(bars);
         engine(bars);
         pages(bars);
+        heatOrder(bars);
         picks(bars);
         switches(bars);
         looks();
@@ -1697,6 +1698,72 @@ public final class MetaRadarRegression {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < r.getJSONArray("parts").length(); i++) out.add(r.getJSONArray("parts").getJSONObject(i).getString("id"));
         return out;
+    }
+
+    // ---- the themes' order (히트맵 타일, 개요, 점수표의 같은 점수) ----
+    // 준: "히트맵에서 발화가 동점일 경우 다른 가중치 높은 요소 점수에 따라 배열해야하는데 무작위로 배열되는 경향이": a tie on the
+    // shown 발화 kept the theme book's order. Now the parts decide, the weightiest first, then the tenth, then the name.
+    static Radar.ThemeView view(String id, Double emerging, Object... parts) {
+        Radar.ThemeView v = new Radar.ThemeView();
+        v.theme = new ThemeBook.Theme(); v.theme.id = id; v.theme.name = id.toUpperCase();
+        Map<String, Double> p = new LinkedHashMap<>();
+        for (String k : Scores.EMERGING_PARTS) p.put(k, null);
+        for (int i = 0; i < parts.length; i += 2) p.put((String) parts[i], (Double) parts[i + 1]);
+        v.scores.put("emerging", new Scores.Score("emerging", emerging, emerging == null ? 0.3 : 1, p));
+        return v;
+    }
+    static String ids(List<Radar.ThemeView> vs) { StringBuilder b = new StringBuilder(); for (Radar.ThemeView v : vs) b.append(b.length() > 0 ? "," : "").append(v.theme.id); return b.toString(); }
+    static String sorted(Scores.Weights w, Radar.ThemeView... vs) {
+        String first = null;
+        java.util.Random rnd = new java.util.Random(7);
+        for (int i = 0; i < 12; i++) {  // the same order whatever order they came in
+            List<Radar.ThemeView> l = new ArrayList<>(List.of(vs));
+            java.util.Collections.shuffle(l, rnd);
+            l.sort(Radar.order(w));
+            String got = ids(l);
+            if (first == null) first = got; else if (!first.equals(got)) return "unstable: " + first + " / " + got;
+        }
+        return first;
+    }
+    static void heatOrder(Map<String, Bars> bars) throws Exception {
+        Scores.Weights w = Scores.DEFAULT;
+        check("order: the weightiest parts first, equal weights in their listed order",
+                Radar.weightiest(w).equals(List.of("rs_accel", "dollar_anomaly", "catalyst", "breadth", "attention", "breakout", "not_hot")));
+        // both read 72: the part decides, not the hidden tenth (72.4 before 71.6 only by a number nobody sees)
+        check("order: a tie on the shown 72 goes by 상대강도 가속, not the tenth", sorted(w, view("a", 72.4, "rs_accel", 0.5), view("b", 71.6, "rs_accel", 0.8)).equals("b,a"));
+        check("order: a higher shown score first, whatever its parts", sorted(w, view("a", 72.4, "rs_accel", 1.0, "dollar_anomaly", 1.0), view("b", 72.6, "rs_accel", 0.0)).equals("b,a"));
+        check("order: same 상대강도 가속, then 거래대금 이상", sorted(w, view("c", 60.0, "rs_accel", 0.8, "dollar_anomaly", 0.3), view("d", 60.0, "rs_accel", 0.8, "dollar_anomaly", 0.6)).equals("d,c"));
+        check("order: 신규 촉매 (20%) before 종목 확산 (15%)", sorted(w, view("e", 55.0, "rs_accel", 0.5, "dollar_anomaly", 0.5, "catalyst", 0.2, "breadth", 0.9),
+                view("f", 55.0, "rs_accel", 0.5, "dollar_anomaly", 0.5, "catalyst", 0.9, "breadth", 0.1)).equals("f,e"));
+        check("order: a part with no data after a zero", sorted(w, view("g", 40.0), view("h", 40.0, "rs_accel", 0.0)).equals("h,g"));
+        check("order: down to 비과열 (5%)", sorted(w, view("i", 50.0, "rs_accel", 0.4, "dollar_anomaly", 0.4, "catalyst", 0.4, "breadth", 0.4, "attention", 0.4, "breakout", 0.4, "not_hot", 0.1),
+                view("j", 50.0, "rs_accel", 0.4, "dollar_anomaly", 0.4, "catalyst", 0.4, "breadth", 0.4, "attention", 0.4, "breakout", 0.4, "not_hot", 0.7)).equals("j,i"));
+        check("order: the same parts, then the tenth", sorted(w, view("k", 72.1, "rs_accel", 0.5), view("l", 72.3, "rs_accel", 0.5)).equals("l,k"));
+        check("order: all the same, then the name", sorted(w, view("n", 30.0, "rs_accel", 0.5), view("m", 30.0, "rs_accel", 0.5)).equals("m,n"));
+        check("order: 자료 부족 (no score) after every score, by its parts", sorted(w, view("p", null, "rs_accel", 0.2), view("q", 5.0), view("r", null, "rs_accel", 0.9)).equals("q,r,p"));
+        check("order: shown as the screen rounds (72.5 reads 73, beside 73.4)", sorted(w, view("s", 73.4, "rs_accel", 0.1), view("t", 72.5, "rs_accel", 0.9)).equals("t,s"));
+        Scores.Weights heavy = Scores.Weights.fromJson(new JSONObject("{\"id\":\"t\",\"emerging\":{\"catalyst\":0.4}}"));
+        check("order: the user's weights decide which part is weightiest", Radar.weightiest(heavy).get(0).equals("catalyst")
+                && sorted(heavy, view("u", 60.0, "rs_accel", 0.9, "catalyst", 0.1), view("v", 60.0, "rs_accel", 0.1, "catalyst", 0.9)).equals("v,u"));
+        // the real run (the fixtures): its themes in that order, and the overview the screen reads in the same order
+        Path dir = Files.createTempDirectory("radar-order");
+        RadarStore st = new RadarStore(dir);
+        FakeNet net = new FakeNet(bars, day(2026, 12, 2));
+        long evening = et(2026, 12, 2, 20, 30);
+        Engine.Fetch f = Engine.collect(st, net, evening, NOW);
+        Radar.Input in = Engine.input(st, f, evening);
+        Radar.Run r = Radar.run(in);
+        boolean inOrder = true; int ties = 0;
+        java.util.Comparator<Radar.ThemeView> c = Radar.order(in.weights);
+        for (int i = 1; i < r.themes.size(); i++) {
+            if (c.compare(r.themes.get(i - 1), r.themes.get(i)) > 0) inOrder = false;
+            double a = r.themes.get(i - 1).score("emerging"), b = r.themes.get(i).score("emerging");
+            if (Bars.good(a) && Bars.good(b) && Math.round(Math.round(a * 10) / 10.0) == Math.round(Math.round(b * 10) / 10.0)) ties++;
+        }
+        JSONArray rows = Radar.overview(r).optJSONArray("themes");
+        boolean same = rows.length() == r.themes.size();
+        for (int i = 0; same && i < rows.length(); i++) same = rows.optJSONObject(i).optString("id").equals(r.themes.get(i).theme.id);
+        check("order: the fixture run in that order (" + r.themes.size() + " themes, " + ties + " shown ties), the overview the same", inOrder && same && r.themes.size() > 10);
     }
 
     static void pages(Map<String, Bars> bars) throws Exception {
