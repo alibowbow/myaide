@@ -11,10 +11,9 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.740: 음성조작이 도구로 안 되는 부탁(차트 분석·뉴스·작업창 …)을 메인 대화에 맡기고 소리로 브리핑, 못 한 일은 소리로;
-        //  0.4.739의 메타 레이더 V2를 그대로 담음)
-        versionCode 765
-        versionName '0.4.740'
+        // (0.4.741: 메타 레이더 히트맵·목록에서 발화가 같으면 비중 큰 요소 순, 급등·스캐너·점수표의 머리 줄을 눌러 정렬)
+        versionCode 766
+        versionName '0.4.741'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
