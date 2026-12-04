@@ -1405,7 +1405,17 @@ function members(d) {
           f && (f.forms || []).length ? h('div', {class: 'links'}, f.forms.map(fm => h('button', {onclick: () => open(fm.url)}, fm.form + ' ' + fm.filed))) : null,
           intradayLine((d.intraday || {})[x.symbol]),
           !x.active && x.excluded ? h('div', {class: 'tiny err'}, '제외: ', x.excluded_why || '') : null,
-          (x.sources || []).length ? links(x.sources) : null)); })))));
+          !x.active && !x.excluded && x.excluded_why ? h('div', {class: 'tiny muted'}, '끝남: ', x.excluded_why) : null,
+          actionLines((d.actions || {})[x.symbol]),
+          (x.sources || []).length ? links(x.sources) : null)); })))),
+    d.price_basis ? h('div', {class: 'tiny muted', style: 'margin-top:6px'}, d.price_basis) : null);
+}
+// A member's corporate actions: a split the kept bars were rescaled for, one suspected (left out of the signals), a ticker change.
+const ACT_TAG = {pending: ['hot', '분할 추정'], applied: ['ok', '반영'], confirmed: ['ok', '반영'], real_move: ['down', '실제 움직임'], noted: ['down', '기록']};
+function actionLines(list) {
+  if (!list || !list.length) return null;
+  return h('div', null, list.slice(-3).map(a => { const t = ACT_TAG[a.status] || ['down', a.status];
+    return h('div', {class: 'tiny'}, h('span', {class: 'tag ' + t[0], style: 'margin-right:4px'}, a.kind === 'ticker_change' ? '티커' : a.kind === 'delisted' ? '상장 폐지?' : t[1]), a.label); }));
 }
 // In a session, a member's shares so far (actual) apart from the day's estimate, and against its own same time when known.
 const shares = n => !good(n) || n < 0 ? '–' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'K' : String(n);

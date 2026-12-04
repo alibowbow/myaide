@@ -460,6 +460,31 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.close();
   }
 
+  // Corporate actions (지시서 §7): a member's split rescaled, one suspected (left out of the signals), a ticker followed; the price basis.
+  for (const [w, hgt] of [[412, 860], [841, 701]]) {
+    const det = read('detail/quantum_security_chips');
+    det.actions = { LAES: read('actions_example').list };
+    det.member_list = det.member_list.map(x => x.symbol === 'LAES' ? Object.assign({}, x, { active: false, excluded: false, excluded_why: '티커 변경 → LAESN (SEC CIK 1951222)' }) : x);
+    const { page } = await open(browser, w, hgt, { detail: () => det });
+    await page.evaluate(id => window.openDetail && window.openDetail(id), det.id);
+    await page.waitForTimeout(150);
+    const r = await page.evaluate(() => {
+      const row = [...document.querySelectorAll('#detail tr')].find(t => t.querySelector('.sym') && t.querySelector('.sym').textContent === 'LAES');
+      return { row: row ? row.innerText : '', tags: row ? [...row.querySelectorAll('.tag')].map(t => t.textContent) : [], all: document.querySelector('#detail').innerText };
+    });
+    check(/10:1 분할 반영 \(2026-11-20부터/.test(r.row) && /5:1 분할 추정 · 2026-12-02 하루 -80%/.test(r.row) && /신호에서 빼요/.test(r.row) && /티커 변경 LAES → LAESN \(SEC CIK 1951222\)/.test(r.row),
+      w + ' actions: the engine\'s words on the member ' + JSON.stringify(r.row.slice(0, 300)));
+    check(r.tags.includes('반영') && r.tags.includes('분할 추정') && r.tags.includes('티커'), w + ' actions: tagged ' + JSON.stringify(r.tags));
+    check(/끝남: 티커 변경 → LAESN/.test(r.row), w + ' actions: a member that ended says why');
+    check(/가격 기준: 분할 반영·배당 미반영/.test(r.all), w + ' actions: the price basis under the members');
+    check(await sideways(page) <= 0, w + ' actions: no sideways scroll');
+    if (shots) {
+      await page.evaluate(() => { const row = [...document.querySelectorAll('#detail tr')].find(t => t.querySelector('.sym') && t.querySelector('.sym').textContent === 'LAES'); row && row.scrollIntoView({ block: 'center' }); });
+      await page.screenshot({ path: path.join(shots, 'radar_actions_' + w + '.png'), fullPage: false });
+    }
+    await page.close();
+  }
+
   // Nothing yet: what it does and a 시작 that asks the app to refresh; the status hook shows the work.
   {
     const { page } = await open(browser, 412, 860, { overview: () => ({ empty: true }) });

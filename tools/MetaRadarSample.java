@@ -82,6 +82,11 @@ public final class MetaRadarSample {
         Files.createDirectories(details);
         for (Radar.ThemeView v : r.themes) put(details, v.theme.id, Pages.detail(s, r, v.theme.id, evening));
         put(out, "backtest", Pages.backtest(s, "quantum_security_chips", 0, 0, 60, evening));
+        // Corporate actions as the engine writes them (the screen test puts them on a member): a split, one suspected, a ticker change.
+        put(out, "actions_example", Actions.write(List.of(), List.of(
+                new Actions.Action("LAES", "split", MetaRadarRegression.day(2026, 11, 20), 0.1, "applied", evening, "nasdaq", "", "", 0),
+                new Actions.Action("LAES", "split_suspected", MetaRadarRegression.day(2026, 12, 2), 0.2, "pending", evening, "nasdaq", "", "", 0),
+                new Actions.Action("LAES", "ticker_change", MetaRadarRegression.day(2026, 12, 2), Double.NaN, "applied", evening, "sec", "", "LAESN", 1951222L))));
 
         // 환승 분석: a pair that cannot be compared, one without the AI, and IONQ → LAES with the AI's answer (the newest).
         Switch.save(s, Switch.analyze(Switch.inputFrom(s, "ZZZZ", "LAES", r, evening - 120_000, new java.util.ArrayList<>())));

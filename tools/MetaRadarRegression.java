@@ -90,6 +90,7 @@ public final class MetaRadarRegression {
         schedule();
         intraday();
         detections();
+        actions(bars);
 
         System.out.println("MetaRadarRegression: " + pass + " passed, " + fail + " failed");
         for (String f : failures) System.out.println("  FAIL " + f);
@@ -990,6 +991,8 @@ public final class MetaRadarRegression {
         boolean screenerDown, yahooUp;
         /** A session's screener: every volume × scale (1: the closed session's), and the benchmarks' trade time ("" keeps the fixture's). */
         double scale = 1; String tradeAt = "";
+        /** A ticker change in the screener (old → new), symbols it no longer lists, and SEC's list when not the fixture's. */
+        final Map<String, String> renamed = new HashMap<>(); final Set<String> unlisted = new java.util.HashSet<>(); String secBody;
         FakeNet(Map<String, Bars> bars, int upTo) { this.bars = bars; this.upTo = upTo; }
         @Override public Engine.Reply get(String url, Map<String, String> h) throws java.io.IOException {
             asked.add(url); headers.add(h);
@@ -997,14 +1000,19 @@ public final class MetaRadarRegression {
                 if (url.contains("/api/screener/stocks")) {
                     if (screenerDown) return new Engine.Reply(403, "");
                     String body = Files.readString(fx("screener.json"));
-                    if (scale != 1) {
+                    if (scale != 1 || !renamed.isEmpty() || !unlisted.isEmpty()) {
                         JSONObject o = new JSONObject(body);
-                        JSONArray rows = o.getJSONObject("data").getJSONArray("rows");
+                        JSONArray rows = o.getJSONObject("data").getJSONArray("rows"), kept = new JSONArray();
                         for (int i = 0; i < rows.length(); i++) {
                             JSONObject r = rows.getJSONObject(i);
                             double v = Feeds.number(r.optString("volume"));
-                            if (Bars.good(v)) r.put("volume", String.valueOf(Math.round(v * scale)));
+                            if (scale != 1 && Bars.good(v)) r.put("volume", String.valueOf(Math.round(v * scale)));
+                            String sym = r.optString("symbol");
+                            if (renamed.containsKey(sym)) r.put("symbol", renamed.get(sym));
+                            else if (unlisted.contains(sym)) continue;
+                            kept.put(r);
                         }
+                        o.getJSONObject("data").put("rows", kept);
                         body = o.toString();
                     }
                     return new Engine.Reply(200, body);
@@ -1033,7 +1041,7 @@ public final class MetaRadarRegression {
                     return new Engine.Reply(200, tradeAt.isEmpty() ? body : body.replace("Dec 3, 2026 10:09 AM ET", tradeAt));
                 }
                 if (url.contains("yahoo.com")) return yahooUp ? new Engine.Reply(404, "") : new Engine.Reply(429, "Too Many Requests");
-                if (url.contains("company_tickers")) return new Engine.Reply(200, Files.readString(fx("sec_tickers.json")));
+                if (url.contains("company_tickers")) return new Engine.Reply(200, secBody != null ? secBody : Files.readString(fx("sec_tickers.json")));
                 if (url.contains("data.sec.gov/submissions")) return url.contains("1951222") ? new Engine.Reply(200, Files.readString(fx("sec_submissions_laes.json"))) : new Engine.Reply(404, "");
             } catch (Exception e) { throw new java.io.IOException(e); }
             return new Engine.Reply(404, "");
@@ -1848,5 +1856,222 @@ public final class MetaRadarRegression {
         JSONObject seen = Engine.schedule(s, et(2026, 12, 3, 13, 2));
         check("schedule: the screen's summary", seen.optInt("week_runs") == 2 && seen.optInt("week_missed") == 4 && seen.optInt("week_late") == 1 && seen.optString("last_by").equals("user"));
         check("missed: none between two adjacent slots", Engine.missed(et(2026, 12, 3, 10, 20), et(2026, 12, 3, 10, 50), 30) == 0);
+    }
+
+    // ---- corporate actions (§7) ----
+    static Bars daily(String sym, int from, int n, double px, long vol) {
+        List<Bars.Bar> out = new ArrayList<>();
+        LocalDate d = LocalDate.ofEpochDay(from);
+        while (out.size() < n) {
+            if (MarketClock.tradingDay(d)) { double c = px * (1 + 0.003 * Math.sin(out.size())); out.add(new Bars.Bar((int) d.toEpochDay(), c, c * 1.01, c * 0.99, c, vol)); }
+            d = d.plusDays(1);
+        }
+        return Bars.of(sym, out, "nasdaq", 0, true);
+    }
+    /** The provider's read of these bars after it rescaled the days up to `through` (prices × f, volume ÷ f). */
+    static Bars provider(Bars b, int from, int through, double f, List<Bars.Bar> extra) {
+        List<Bars.Bar> out = new ArrayList<>();
+        for (Bars.Bar x : b.list()) {
+            if (x.day() < from) continue;
+            out.add(x.day() <= through ? new Bars.Bar(x.day(), x.open() * f, x.high() * f, x.low() * f, x.close() * f, Math.round(x.volume() / f)) : x);
+        }
+        out.addAll(extra);
+        return Bars.of(b.symbol, out, "nasdaq", 1, true);
+    }
+    static Bars.Bar bar(int day, double c, long v) { return new Bars.Bar(day, c, c * 1.01, c * 0.99, c, v); }
+
+    static void actions(Map<String, Bars> fixture) throws Exception {
+        check("splitOf: 10-for-1, 1-for-10, 3-for-1, not a −55% or a +5% day", Actions.splitOf(0.1) == 10 && Actions.splitOf(10.1) == -10
+                && Actions.splitOf(0.334) == 3 && Actions.splitOf(0.45) == 0 && Actions.splitOf(1.05) == 0 && Actions.splitOf(0.5) == 2);
+        check("jumpOf: a split's day with its own move (10:1 and +3%, 1:5 and −6%), not a real −53% or −40% day", Actions.jumpOf(0.103) == 10 && Actions.splitOf(0.103) == 0
+                && Actions.jumpOf(5 * 0.94) == -5 && Actions.jumpOf(0.47) == 0 && Actions.jumpOf(0.6) == 0 && Actions.jumpOf(0.51) == 2);
+        check("labels: ratio and the day's move", Actions.ratio(0.1).equals("10:1") && Actions.ratio(10).equals("1:10") && Actions.pct(0.1).equals("-90%")
+                && Actions.pct(10).equals("+900%") && Actions.num(0.1).equals("0.1") && Actions.num(2).equals("2"));
+        int start = day(2026, 10, 1);
+        Bars have = daily("SPLT", start, 40, 100, 1_000_000);
+        int last = have.lastDay();
+        int next = (int) MarketClock.nextTradingDay(LocalDate.ofEpochDay(last)).toEpochDay();
+        int from = (int) LocalDate.ofEpochDay(last).minusDays(Actions.OVERLAP_DAYS).toEpochDay();
+        long now = et(2026, 12, 2, 20, 30);
+
+        // a 10-for-1 split the provider already applied to the days the app had
+        Bars got = provider(have, from, last, 0.1, List.of(bar(next, 10.2, 9_000_000)));
+        Actions.Overlap o = Actions.overlap(have, got);
+        check("overlap: every old day shares ×0.1 (" + o + ")", o.consistent() && Math.abs(o.factor() - 0.1) < 1e-9 && o.lastScaled() == last && o.scaledDays() == o.n() && o.n() >= 6);
+        Actions.Joined j = Actions.join(have, got, List.of(), now);
+        Actions.Action a = j.actions().isEmpty() ? null : j.actions().get(0);
+        check("join: a 10:1 split, applied from the new day", j.actions().size() == 1 && a.kind().equals("split") && a.status().equals("applied")
+                && Math.abs(a.factor() - 0.1) < 1e-12 && a.day() == next && Actions.label(a).startsWith("10:1 분할 반영"));
+        check("join: the kept bars are on the new basis, all of them (×0.1, volume ×10)", j.bars().size == have.size + 1
+                && Math.abs(j.bars().close[0] - have.close[0] * 0.1) < 1e-9 && j.bars().volume[0] == 10_000_000L && Math.abs(j.bars().close[j.bars().size - 1] - 10.2) < 1e-9);
+        double worst = 0;
+        for (int i = 1; i < j.bars().size; i++) worst = Math.min(worst, j.bars().close[i] / j.bars().close[i - 1] - 1);
+        check("join: no −90% day left (" + Math.round(worst * 1000) / 10.0 + "%)", worst > -0.05);
+        check("join: the bars as they were are given for the backup", j.before() == have);
+        Bars old = have.merge(Bars.of("SPLT", List.of(bar(next, 10.2, 9_000_000)), "nasdaq", 1, true));
+        check("before: adding only the new day made a −90% day", old.close[old.size - 1] / old.close[old.size - 2] < 0.11);
+
+        // a 1-for-10 reverse split
+        Actions.Joined rv = Actions.join(have, provider(have, from, last, 10, List.of(bar(next, 1003, 100_000))), List.of(), now);
+        check("join: a 1:10 reverse split", rv.actions().size() == 1 && rv.actions().get(0).kind().equals("reverse_split") && Math.abs(rv.bars().close[0] - have.close[0] * 10) < 1e-6
+                && rv.bars().volume[0] == 100_000L && Actions.label(rv.actions().get(0)).startsWith("1:10 병합"));
+        // an adjustment that is not a split (a special dividend): rescaled when three or more old days share it
+        Actions.Joined adj = Actions.join(have, provider(have, from, last, 0.97, List.of(bar(next, 97, 1_000_000))), List.of(), now);
+        check("join: a shared ×0.97 is an adjustment", adj.actions().size() == 1 && adj.actions().get(0).kind().equals("adjustment") && Math.abs(adj.bars().close[0] - have.close[0] * 0.97) < 1e-9);
+        // one corrected print is not a new basis: the new read wins that day, nothing else moves
+        List<Bars.Bar> fixed = new ArrayList<>();
+        for (Bars.Bar x : have.list()) if (x.day() >= from) fixed.add(x.day() == last ? bar(last, x.close() * 1.04, x.volume()) : x);
+        fixed.add(bar(next, 100, 1_000_000));
+        Actions.Joined fx = Actions.join(have, Bars.of("SPLT", fixed, "nasdaq", 1, true), List.of(), now);
+        check("join: one corrected day is a conflict noted, not a rescale", fx.before() == null && fx.actions().size() == 1 && fx.actions().get(0).kind().equals("conflict")
+                && Math.abs(fx.bars().close[0] - have.close[0]) < 1e-12 && Math.abs(fx.bars().close[fx.bars().indexOn(last)] - have.close[have.size - 1] * 1.04) < 1e-9);
+        List<Bars.Bar> tiny = new ArrayList<>();
+        for (Bars.Bar x : have.list()) if (x.day() >= from) tiny.add(x.day() == last ? bar(last, x.close() * 1.01, x.volume()) : x);
+        check("join: a 1% correction says nothing", Actions.join(have, Bars.of("SPLT", tiny, "nasdaq", 1, true), List.of(), now).actions().isEmpty());
+        Actions.Joined same = Actions.join(have, provider(have, from, last, 1, List.of(bar(next, 100.5, 1_000_000))), List.of(), now);
+        check("join: the same days and a normal new one: nothing", same.actions().isEmpty() && same.before() == null && same.bars().size == have.size + 1);
+
+        // the provider not rescaled yet: a split-sized day is suspected, computed as a split, then confirmed
+        Actions.Joined lag = Actions.join(have, provider(have, from, last, 1, List.of(bar(next, 10.05, 9_000_000))), List.of(), now);
+        Actions.Action p = lag.actions().isEmpty() ? null : lag.actions().get(0);
+        check("lag: a −90% day the provider did not rescale is a suspected 10:1 split", lag.actions().size() == 1 && p.kind().equals("split_suspected") && p.status().equals("pending")
+                && p.day() == next && Math.abs(p.factor() - 0.1) < 1e-12 && lag.before() == null && Actions.label(p).contains("신호에서 빼요"));
+        JSONObject file = Actions.write(List.of(), lag.actions());
+        List<Actions.Action> known = Actions.read(new JSONObject(file.toString()));
+        List<Actions.Action> noted = Actions.read(new JSONObject(Actions.write(List.of(), List.of(new Actions.Action("X", "conflict", 1, Double.NaN, "noted", 0, "", "", "", 0))).toString()));
+        check("lag: kept as written (round trip, a missing factor stays missing)", known.size() == 1 && known.get(0).key().equals(p.key()) && known.get(0).status().equals("pending")
+                && noted.size() == 1 && Double.isNaN(noted.get(0).factor()));
+        Bars adjusted = Actions.adjusted(lag.bars(), Actions.pending(known, "SPLT"));
+        check("lag: the radar computes it as a split (no −90% day)", Math.abs(adjusted.close[adjusted.size - 1] / adjusted.close[adjusted.size - 2] - 1) < 0.02
+                && lag.bars().close[lag.bars().size - 2] > 90);
+        int next2 = (int) MarketClock.nextTradingDay(LocalDate.ofEpochDay(next)).toEpochDay();
+        int from2 = (int) LocalDate.ofEpochDay(next).minusDays(Actions.OVERLAP_DAYS).toEpochDay();
+        Bars later = provider(lag.bars(), from2, last, 0.1, List.of(bar(next2, 10.1, 8_000_000)));
+        Actions.Joined conf = Actions.join(lag.bars(), later, known, now + 86_400_000L);
+        Actions.Action c = conf.actions().isEmpty() ? null : conf.actions().get(0);
+        check("confirm: the provider rescaled the days before: the same split, confirmed (" + conf.actions() + ")", conf.actions().size() == 1 && c.kind().equals("split")
+                && c.status().equals("confirmed") && c.day() == next && Math.abs(conf.bars().close[0] - have.close[0] * 0.1) < 1e-9);
+        List<Actions.Action> after = Actions.read(Actions.write(known, conf.actions()));
+        check("confirm: it takes the suspected one's place (nothing pending)", after.size() == 1 && Actions.pending(after, "SPLT").isEmpty() && after.get(0).status().equals("confirmed"));
+        check("confirm: and the kept bars no longer need the in-memory step", Actions.adjusted(conf.bars(), Actions.pending(after, "SPLT")) == conf.bars());
+
+        // a real −50% day: suspected, then after SETTLE_DAYS sessions without a rescale, a real move counted again
+        Actions.Joined crash = Actions.join(have, provider(have, from, last, 1, List.of(bar(next, 50.2, 30_000_000))), List.of(), now);
+        check("crash: a −50% day is suspected as a 2:1 split first", crash.actions().size() == 1 && crash.actions().get(0).kind().equals("split_suspected") && Math.abs(crash.actions().get(0).factor() - 0.5) < 1e-12);
+        List<Actions.Action> k2 = Actions.read(Actions.write(List.of(), crash.actions()));
+        Bars kept = crash.bars();
+        LocalDate d = LocalDate.ofEpochDay(next);
+        List<Actions.Action> settled = new ArrayList<>();
+        for (int i = 0; i < Actions.SETTLE_DAYS + 1 && settled.isEmpty(); i++) {
+            d = MarketClock.nextTradingDay(d);
+            int f2 = (int) LocalDate.ofEpochDay(kept.lastDay()).minusDays(Actions.OVERLAP_DAYS).toEpochDay();
+            Actions.Joined step = Actions.join(kept, provider(kept, f2, kept.lastDay(), 1, List.of(bar((int) d.toEpochDay(), 50 + i * 0.1, 5_000_000))), k2, now);
+            kept = step.bars();
+            settled.addAll(step.actions());
+        }
+        check("crash: settled as a real move after " + Actions.SETTLE_DAYS + " sessions", settled.size() == 1 && settled.get(0).status().equals("real_move") && Actions.label(settled.get(0)).contains("-50%"));
+        List<Actions.Action> k3 = Actions.read(Actions.write(k2, settled));
+        check("crash: then the −50% counts again (nothing pending)", Actions.pending(k3, "SPLT").isEmpty() && k3.size() == 1);
+
+        // tickers that leave the market
+        Map<String, Long> knownCik = Map.of("OLDX", 111L, "BRK.B", 1067983L, "GONE", 222L, "TWOC", 333L);
+        Map<String, Long> nowCiks = new HashMap<>(Map.of("NEWX", 111L, "BRK-B", 1067983L, "TWOA", 333L, "TWOB", 333L, "OTHER", 5L));
+        Set<String> listed = Set.of("NEWX", "TWOA", "TWOB", "OTHER", "BRK.B");
+        List<Actions.Action> rn = Actions.renames(List.of("OLDX", "BRK.B", "GONE", "TWOC", "NOCIK"), knownCik, nowCiks, Set.of(), listed,
+                Map.of("GONE", 2, "OLDX", 1), now, day(2026, 12, 2));
+        check("renames: OLDX → NEWX by its CIK; BRK.B still at SEC; GONE not yet; two new tickers left alone (" + rn + ")", rn.size() == 1
+                && rn.get(0).kind().equals("ticker_change") && rn.get(0).symbol().equals("OLDX") && rn.get(0).other().equals("NEWX") && rn.get(0).cik() == 111L);
+        check("renames: a ticker seen before is not the new one", Actions.renames(List.of("TWOC"), knownCik, nowCiks, Set.of("TWOB"), listed, Map.of(), now, 0).get(0).other().equals("TWOA"));
+        check("renames: a new ticker the market does not list is not followed", Actions.renames(List.of("OLDX"), knownCik, nowCiks, Set.of(), Set.of("OTHER"), Map.of(), now, 0).isEmpty());
+        List<Actions.Action> dl = Actions.renames(List.of("GONE"), knownCik, nowCiks, Set.of(), listed, Map.of("GONE", Actions.GONE_DAYS), now, 0);
+        check("renames: no ticker for its CIK after " + Actions.GONE_DAYS + " sessions: delisted", dl.size() == 1 && dl.get(0).kind().equals("delisted") && Actions.label(dl.get(0)).contains("상장 폐지"));
+
+        ThemeBook b = ThemeBook.seeds(0);
+        ThemeBook.Theme t = b.theme("quantum_security_chips");
+        ThemeBook.Membership laes = t.member("LAES");
+        laes.verified = "official"; laes.sources.add("https://www.sec.gov/x"); laes.relation = "direct";
+        int ver = t.version;
+        long when = et(2026, 12, 3, 21, 0);
+        int themes = 0;
+        for (ThemeBook.Theme x : b.themes) if (x.member("LAES") != null && x.member("LAES").activeAt(when)) themes++;
+        check("follow: every theme holding LAES carries LAESN", b.follow("LAES", "LAESN", "티커 변경 → LAESN", when) == themes && themes >= 1);
+        ThemeBook.Membership n2 = t.member("LAESN");
+        check("follow: the same link, from now", n2 != null && n2.relation.equals("direct") && n2.verified.equals("official") && n2.sources.contains("https://www.sec.gov/x") && n2.validFrom == when);
+        check("follow: LAES ends now but stays for the days before (point-in-time)", !laes.activeAt(when + 1) && laes.activeAt(when - 86_400_000L) && !laes.excluded
+                && laes.excludedWhy.contains("LAESN") && t.version == ver + 1);
+        check("follow: the symbols now and before", b.symbols(when + 1).contains("LAESN") && !b.symbols(when + 1).contains("LAES") && b.symbols(when - 86_400_000L).contains("LAES"));
+        check("end: a delisted member ends now", b.end("LAESN", "상장 폐지", when + 10) == themes && !t.member("LAESN").activeAt(when + 11) && t.member("LAESN").activeAt(when + 5));
+
+        // the engine: a split the provider applied overnight
+        Path dir = Files.createTempDirectory("radar-actions");
+        RadarStore s = new RadarStore(dir);
+        Map<String, Bars> net1 = new HashMap<>(fixture);
+        FakeNet net = new FakeNet(net1, day(2026, 12, 1));
+        Engine.collect(s, net, et(2026, 12, 1, 20, 30), NOW);
+        Bars laes1 = s.bars("LAES");
+        check("engine: LAES up to Dec 1", laes1.lastDay() == day(2026, 12, 1));
+        Bars full = fixture.get("LAES");
+        List<Bars.Bar> split = new ArrayList<>();
+        for (Bars.Bar x : full.list()) split.add(new Bars.Bar(x.day(), x.open() * 0.1, x.high() * 0.1, x.low() * 0.1, x.close() * 0.1, x.volume() * 10));
+        net1.put("LAES", Bars.of("LAES", split, "nasdaq", 0, true));
+        net.upTo = day(2026, 12, 2);
+        int asked = net.asked.size();
+        Engine.Fetch f = Engine.collect(s, net, et(2026, 12, 2, 20, 30), NOW);
+        String laesUrl = net.asked.subList(asked, net.asked.size()).stream().filter(u -> u.contains("/quote/LAES/historical")).findFirst().orElse("");
+        check("engine: the days it has are asked again (" + laesUrl.replaceAll(".*fromdate=", "from ") + ")", laesUrl.contains("fromdate=" + LocalDate.of(2026, 12, 1).minusDays(Actions.OVERLAP_DAYS)));
+        Bars laes2 = s.bars("LAES");
+        int i1 = laes2.indexOn(day(2026, 11, 3));
+        check("engine: the kept LAES bars are rescaled to the provider's (×0.1)", laes2.lastDay() == day(2026, 12, 2) && i1 >= 0
+                && Math.abs(laes2.close[i1] - full.close[full.indexOn(day(2026, 11, 3))] * 0.1) < 1e-9);
+        check("engine: the rescale is kept and said", Actions.read(s.read("actions.json")).stream().anyMatch(x -> x.symbol().equals("LAES") && x.kind().equals("split"))
+                && f.notes.stream().anyMatch(n -> n.startsWith("LAES · 10:1 분할 반영")));
+        check("engine: the bars as they were are backed up", Bars.fromJson(s.read("bars_before/LAES-" + day(2026, 12, 1) + ".json")).close[0] == laes1.close[0]);
+        Radar.Input in = Engine.input(s, f, et(2026, 12, 2, 20, 30));
+        Bars used = in.bars.get("LAES");
+        double jump = used.close[used.size - 1] / used.close[used.size - 2];
+        double real = full.close[full.indexOn(day(2026, 12, 2))] / full.close[full.indexOn(day(2026, 12, 1))];
+        check("engine: the radar sees LAES's own Dec 2 move, not a split day (" + jump + ")", Math.abs(jump / real - 1) < 1e-9);
+        check("engine: other stocks are not touched", s.read("actions.json").getJSONArray("list").length() == 1);
+        JSONObject detail = Pages.detail(s, Radar.run(in), "quantum_security_chips", et(2026, 12, 2, 20, 30));
+        check("pages: the member's action and the price basis", detail.optJSONObject("actions").optJSONArray("LAES") != null
+                && detail.optJSONObject("actions").optJSONArray("LAES").getJSONObject(0).optString("label").startsWith("10:1 분할") && detail.optString("price_basis").contains("분할 반영"));
+
+        // the engine: LAES becomes LAESN
+        Engine.identities(s, net, f, "", et(2026, 12, 2, 20, 40), NOW);
+        check("identities: SEC's list read once a month for the CIKs", net.count("company_tickers") == 1 && s.read("identities.json").getJSONObject("ciks").optLong("LAES") == 1951222L);
+        Engine.identities(s, net, f, "", et(2026, 12, 2, 20, 50), NOW);
+        check("identities: not again while nothing is gone", net.count("company_tickers") == 1);
+        net1.put("LAESN", net1.remove("LAES"));
+        net.renamed.put("LAES", "LAESN");
+        net.secBody = Files.readString(fx("sec_tickers.json")).replace("\"LAES\"", "\"LAESN\"");
+        net.upTo = day(2026, 12, 3);
+        long eve3 = et(2026, 12, 3, 21, 0);
+        Engine.Fetch f3 = Engine.collect(s, net, eve3, NOW);
+        check("rename: LAES has no bars and is not listed", f3.failed.contains("LAES"));
+        List<String> said = Engine.identities(s, net, f3, "", eve3, NOW);
+        check("rename: SEC's list again (a day later) and LAES → LAESN said (" + said + ")", net.count("company_tickers") == 2 && said.stream().anyMatch(x -> x.contains("LAES → LAESN")));
+        ThemeBook after3 = s.themes(eve3);
+        check("rename: the themes carry LAESN, LAES ended (kept before)", after3.theme("quantum_security_chips").member("LAESN") != null
+                && after3.symbols(eve3 + 1).contains("LAESN") && !after3.symbols(eve3 + 1).contains("LAES") && after3.symbols(eve3 - 86_400_000L).contains("LAES"));
+        check("rename: LAESN starts with LAES's bars", s.bars("LAESN").lastDay() == day(2026, 12, 2) && s.bars("LAESN").size == s.bars("LAES").size);
+        check("rename: kept in actions.json", Actions.read(s.read("actions.json")).stream().anyMatch(x -> x.kind().equals("ticker_change") && x.other().equals("LAESN") && x.cik() == 1951222L));
+        int a4 = net.asked.size();
+        Engine.Fetch f4 = Engine.collect(s, net, eve3 + 600_000, NOW);
+        List<String> asked4 = net.asked.subList(a4, net.asked.size());
+        check("rename: the next refresh asks for LAESN, not LAES", asked4.stream().anyMatch(u -> u.contains("/quote/LAESN/historical"))
+                && asked4.stream().noneMatch(u -> u.contains("/quote/LAES/")) && !f4.failed.contains("LAES") && !f4.failed.contains("LAESN"));
+        Engine.Fetch prov = new Engine.Fetch(); prov.provisional = true;
+        check("identities: nothing in a session", Engine.identities(s, net, prov, "", eve3, NOW).isEmpty());
+        // a split's first session, read in the session before any provider rescale: the provisional run sees it as a split
+        Bars ln = s.bars("LAESN");
+        int today = day(2026, 12, 4);
+        prov.today = today;
+        prov.live.put("LAESN", new Bars.Bar(today, Double.NaN, Double.NaN, Double.NaN, ln.close[ln.size - 1] * 0.1 * 1.03, 5_000_000));
+        Radar.Input pin = Engine.input(s, prov, et(2026, 12, 4, 11, 0));
+        Bars pb = pin.bars.get("LAESN");
+        check("session: a split-sized provisional day is computed as a split, and said (" + pb.lastDay() + " " + (pb.close[pb.size - 1] / pb.close[pb.size - 2]) + " " + prov.notes + ")", pb.lastDay() == today && Math.abs(pb.close[pb.size - 1] / pb.close[pb.size - 2] - 1.03) < 1e-9
+                && prov.notes.stream().anyMatch(x -> x.startsWith("LAESN 오늘 하루 -90%")));
+        Engine.input(s, prov, et(2026, 12, 4, 11, 0));
+        check("session: said once however often the input is made", prov.notes.stream().filter(x -> x.startsWith("LAESN 오늘")).count() == 1);
     }
 }

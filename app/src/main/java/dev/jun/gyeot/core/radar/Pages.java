@@ -202,6 +202,17 @@ public final class Pages {
             if (risk.optJSONObject(s) != null) Bars.put(filings, s, risk.optJSONObject(s));
         }
         Bars.put(o, "filings", filings);
+        // corporate actions of its members (splits rescaled, a split suspected, a ticker followed) and what the prices are
+        List<Actions.Action> acts = Actions.read(store.read("actions.json"));
+        JSONObject actions = new JSONObject();
+        if (ms != null) for (int i = 0; i < ms.length(); i++) {
+            String s = ms.optJSONObject(i).optString("symbol");
+            JSONArray mine = new JSONArray();
+            for (Actions.Action a : Actions.of(acts, s)) if (!a.kind().equals("conflict")) mine.put(a.toJson());
+            if (mine.length() > 0) Bars.put(actions, s, mine);
+        }
+        Bars.put(o, "actions", actions);
+        Bars.put(o, "price_basis", Actions.BASIS);
         // in a session: each member's shares so far (actual) apart from the whole day's estimate, and against its own same time
         if (r.provisional && ms != null) {
             JSONObject stocks = store.read("live.json").optJSONObject("stocks"), mine = new JSONObject();

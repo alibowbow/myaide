@@ -262,6 +262,38 @@ public final class ThemeBook {
         into.version++; into.changedAt = now;
         return true;
     }
+    /**
+     * A ticker change (followed by the company's SEC CIK): every theme holding `from` now also holds `to` with the same link
+     * (relation, basis, sources, how it was verified), and `from` ends now: its valid_until, not an exclusion, so a backtest of
+     * the days before still has it (point-in-time membership). Returns how many themes changed.
+     */
+    public int follow(String from, String to, String why, long now) {
+        int n = 0;
+        for (Theme t : themes) {
+            Membership old = t.member(from);
+            if (old == null || !old.activeAt(now)) continue;
+            if (t.member(to) == null) {
+                Membership m = new Membership();
+                m.symbol = to; m.relation = old.relation; m.basis = old.basis; m.verified = old.verified; m.sources.addAll(old.sources);
+                m.confidence = old.confidence; m.checkedAt = old.checkedAt; m.validFrom = now; m.validUntil = old.validUntil;
+                t.members.add(m);
+            }
+            old.validUntil = now; old.excludedWhy = why;
+            t.version++; t.changedAt = now; n++;
+        }
+        return n;
+    }
+    /** A security gone from the market (delisted or acquired): its memberships end now and stay for the days before. */
+    public int end(String symbol, String why, long now) {
+        int n = 0;
+        for (Theme t : themes) {
+            Membership m = t.member(symbol);
+            if (m == null || !m.activeAt(now)) continue;
+            m.validUntil = now; m.excludedWhy = why;
+            t.version++; t.changedAt = now; n++;
+        }
+        return n;
+    }
     public boolean rename(String id, String name, long now) {
         Theme t = theme(id);
         if (t == null || name == null || name.isBlank() || t.name.equals(name.trim())) return false;

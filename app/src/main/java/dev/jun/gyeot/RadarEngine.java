@@ -249,6 +249,13 @@ final class RadarEngine {
                     try { reread = Engine.sec(store, net, moving, settings.optString("sec_contact"), now, pace) > 0; }
                     catch (IOException e) { said.add("SEC 공시를 읽지 못했어요: " + e.getMessage()); }
                 }
+                // Watched tickers the market no longer lists: followed by their SEC CIK to a new ticker (or ended as delisted).
+                if (!stopped.getAsBoolean()) {
+                    try {
+                        List<String> ids = Engine.identities(store, net, f, settings.optString("sec_contact"), now, pace);
+                        if (!ids.isEmpty()) { said.addAll(ids); reread = true; }
+                    } catch (IOException e) { said.add("티커 변경을 확인하지 못했어요: " + e.getMessage()); }
+                }
                 // Catalysts whose pages were not read yet (a look that answered before, a page that failed): a few pages a run.
                 if (!stopped.getAsBoolean()) {
                     doing("촉매 원문 확인 중");

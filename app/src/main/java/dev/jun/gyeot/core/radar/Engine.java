@@ -116,7 +116,8 @@ public final class Engine {
             if (have.lastDay() >= f.closedDay) continue;
             JSONObject miss = misses.optJSONObject(sym);
             if (miss != null && miss.optInt("day") == f.closedDay && miss.optInt("n") >= 2) { f.failed.add(sym); continue; }
-            LocalDate from = have.size == 0 ? closed.minusDays(FIRST_DAYS) : LocalDate.ofEpochDay(have.lastDay() + 1L);
+            // The days it has are asked again (Actions.OVERLAP_DAYS): a provider that rescaled them for a split shows it there.
+            LocalDate from = have.size == 0 ? closed.minusDays(FIRST_DAYS) : LocalDate.ofEpochDay(have.lastDay()).minusDays(Actions.OVERLAP_DAYS);
             boolean etf = etfs.contains(sym) && !listed.contains(sym);
             nasdaqAsked++;
             Bars got = nasdaq(net, sym, etf, from, closed, now, f, pace);
@@ -132,9 +133,11 @@ public final class Engine {
                 continue;
             }
             misses.remove(sym);
-            Bars merged = have.merge(got).last(KEEP_BARS);
-            store.putBars(merged);
+            Bars merged = joined(store, have, got, now, f.notes);
+            if (merged != have) store.putBars(merged);
             f.bars.put(sym, merged);
+            // Only the days it had came back: the closed session is not there yet (asked again next time).
+            if (have.size > 0 && merged.lastDay() <= have.lastDay()) f.waiting++;
         }
         store.write("misses.json", misses);
         if (f.waiting > 0) f.notes.add("Nasdaq에 " + LocalDate.ofEpochDay(f.closedDay) + " 일봉이 아직 없는 종목 " + f.waiting + "개 · 다음 새로 고침에서 다시 받아요.");
@@ -347,6 +350,104 @@ public final class Engine {
         return read;
     }
 
+    /**
+     * Tickers that left the market (§7): a watched stock with no bars for the closed session and not in the market's list is
+     * "gone" (counted per session in identities.json). Its company's SEC CIK, kept from SEC's list while it was there, is
+     * looked up in SEC's list again (read at most once a day, only when something is gone): one new listed ticker on that CIK
+     * is a ticker change, and the themes carry it on with the same link (ThemeBook.follow; the old one ends, kept for the days
+     * before, and its bars go to the new symbol when it has none); no ticker for GONE_DAYS sessions is delisted or acquired
+     * (ThemeBook.end). Returns what was said; nothing in a session (provisional) or without the market's list.
+     */
+    public static List<String> identities(RadarStore store, Net net, Fetch f, String contact, long now, Pace pace) throws IOException, InterruptedException {
+        List<String> said = new ArrayList<>();
+        if (f.provisional || f.market.isEmpty()) return said;
+        ThemeBook book = store.themes(now);
+        Set<String> listed = new HashSet<>();
+        for (Feeds.Listing l : f.market) listed.add(l.symbol());
+        Set<String> etfs = new HashSet<>(BENCH);
+        for (ThemeBook.Theme t : book.watched()) if (!t.etf.isEmpty()) etfs.add(t.etf);
+        JSONObject ids = copy(store.read("identities.json"));
+        JSONObject goneAt = ids.optJSONObject("gone") == null ? new JSONObject() : ids.optJSONObject("gone");
+        JSONObject ciks = ids.optJSONObject("ciks") == null ? new JSONObject() : ids.optJSONObject("ciks");
+        List<String> gone = new ArrayList<>();
+        Map<String, Integer> days = new HashMap<>();
+        Set<String> watched = book.symbols(now);
+        for (String sym : watched) {
+            if (etfs.contains(sym)) continue;
+            if (!(f.failed.contains(sym) && !listed.contains(sym))) { goneAt.remove(sym); continue; }
+            JSONObject g = goneAt.optJSONObject(sym);
+            int n = g == null ? 1 : g.optInt("last") == f.closedDay ? g.optInt("n") : g.optInt("n") + 1;
+            Bars.put(goneAt, sym, ThemeMath.Jsonish.obj("since", g == null ? f.closedDay : g.optInt("since"), "last", f.closedDay, "n", n));
+            gone.add(sym); days.put(sym, n);
+        }
+        JSONObject tickers = store.read("sec_tickers.json");
+        // What SEC's list said while the watched tickers were there: kept per symbol, so a later list without them still leads on.
+        remember(ciks, tickers.optJSONObject("ciks"), watched);
+        Bars.put(ids, "gone", goneAt); Bars.put(ids, "ciks", ciks);
+        // SEC's list once a month (so each watched ticker's CIK is known before it is needed), once a day while one is gone.
+        boolean stale = tickers.optJSONObject("ciks") == null || now - tickers.optLong("at") > 30L * 86_400_000L;
+        if (gone.isEmpty() && !stale) { store.write("identities.json", ids); return said; }
+        if (stale || now - tickers.optLong("at") > 86_400_000L) {
+            Fetch g = new Fetch();
+            Reply r = get(net, Feeds.SEC_TICKERS, sec(contact), g);
+            pace.between();
+            JSONObject fresh = new JSONObject();
+            try { if (ok(r)) for (Feeds.Company c : Feeds.secTickers(parse(r.body()))) Bars.put(fresh, c.ticker(), c.cik()); } catch (RuntimeException e) { /* said below */ }
+            if (fresh.length() > 0) { tickers = ThemeMath.Jsonish.obj("at", now, "ciks", fresh); store.write("sec_tickers.json", tickers); }
+            else {
+                store.feed("sec", false, now, "티커 확인", (r.status() == 403 ? "SEC가 거절함 · 설정에 연락처(이메일)를 넣어 주세요 · " : "") + why(r));
+                store.write("identities.json", ids);
+                if (!gone.isEmpty()) said.add("시세가 끊긴 종목 " + gone.size() + "개의 티커 변경을 SEC에서 확인하지 못했어요");
+                return said;
+            }
+        }
+        if (gone.isEmpty()) {
+            remember(ciks, tickers.optJSONObject("ciks"), watched);
+            Bars.put(ids, "ciks", ciks);
+            store.write("identities.json", ids);
+            return said;
+        }
+        Map<String, Long> known = new HashMap<>(), nowCiks = new HashMap<>();
+        for (String k : Bars.keys(ciks)) known.put(k, ciks.optLong(k));
+        JSONObject cur = tickers.optJSONObject("ciks");
+        for (String k : Bars.keys(cur)) nowCiks.put(k, cur.optLong(k));
+        Set<String> seenTickers = new HashSet<>(known.keySet());
+        List<Actions.Action> found = Actions.renames(gone, known, nowCiks, seenTickers, listed, days, now, f.closedDay);
+        if (!found.isEmpty()) {
+            synchronized (store.themesLock) {
+                ThemeBook b = store.themes(now);
+                for (Actions.Action a : found) {
+                    if (a.kind().equals("ticker_change")) {
+                        int n = b.follow(a.symbol(), a.other(), "티커 변경 → " + a.other() + " (SEC CIK " + a.cik() + ")", now);
+                        if (store.bars(a.other()).size == 0) {
+                            Bars old = store.bars(a.symbol());
+                            if (old.size > 0) store.putBars(Bars.of(a.other(), old.list(), old.source, old.collectedAt, old.delayed));
+                        }
+                        said.add("티커 변경 " + a.symbol() + " → " + a.other() + " · 테마 " + n + "곳이 이어 받았어요 (SEC CIK " + a.cik() + ")");
+                    } else {
+                        int n = b.end(a.symbol(), "목록에서 사라짐 · SEC에 티커 없음 (상장 폐지·인수 추정)", now);
+                        said.add(a.symbol() + " · " + days.get(a.symbol()) + "거래일 동안 시세·목록에 없고 SEC에도 티커가 없어 테마 " + n + "곳에서 끝냈어요 (지난 날의 계산에는 남아요)");
+                    }
+                    goneAt.remove(a.symbol());
+                }
+                store.putThemes(b);
+            }
+            synchronized (ACTIONS) { store.write("actions.json", Actions.write(Actions.read(store.read("actions.json")), found)); }
+        }
+        remember(ciks, cur, watched);
+        Bars.put(ids, "gone", goneAt); Bars.put(ids, "ciks", ciks);
+        store.write("identities.json", ids);
+        return said;
+    }
+    /** The CIK of each watched symbol from a read of SEC's list (a symbol the list no longer has keeps the one it had). */
+    private static void remember(JSONObject ciks, JSONObject list, Set<String> watched) {
+        if (list == null) return;
+        for (String sym : watched) {
+            long cik = list.optLong(sym.replace('.', '-'), list.optLong(sym, 0));
+            if (cik > 0) Bars.put(ciks, sym, cik);
+        }
+    }
+
     // ---- one run ----
 
     /** The input of a run from what is saved (and today's provisional bars when the fetch has them). */
@@ -357,9 +458,21 @@ public final class Engine {
         in.catalysts = store.catalysts();
         in.tracks = store.tracks();
         in.lastScores = store.lastScores();
+        List<Actions.Action> actions = Actions.read(store.read("actions.json"));
         for (String sym : in.book.symbols(now)) {
             Bars b = f != null && f.bars.containsKey(sym) ? f.bars.get(sym) : store.bars(sym);
+            // A split the provider has not rescaled yet is computed as a split (never a move): Actions.adjusted, in memory.
+            b = Actions.adjusted(b, Actions.pending(actions, sym));
             Bars.Bar today = f == null || !f.provisional ? null : f.live.get(sym);
+            if (today != null && b.size > 0) {
+                // The same for today's provisional bar: a split's first session would otherwise read as a −90% (or +900%) day.
+                int split = Actions.jumpOf(today.close() / b.close[b.size - 1]);
+                if (split != 0) {
+                    b = Actions.rescale(b, b.lastDay(), split > 0 ? 1.0 / split : -split);
+                    String said = sym + " 오늘 하루 " + Actions.pct(split > 0 ? 1.0 / split : -split) + " · 분할 크기라 잠정 계산에서는 분할로 봐요";
+                    if (!f.notes.contains(said)) f.notes.add(said);
+                }
+            }
             if (today != null) b = b.merge(Bars.of(sym, List.of(today), "nasdaq_delayed", now, true));
             in.bars.put(sym, b);
         }
@@ -942,7 +1055,7 @@ public final class Engine {
         Bars have = store.bars(sym);
         if (have.lastDay() >= closed.toEpochDay()) return have;
         Fetch f = new Fetch();
-        LocalDate from = have.size == 0 ? closed.minusDays(FIRST_DAYS) : LocalDate.ofEpochDay(have.lastDay() + 1L);
+        LocalDate from = have.size == 0 ? closed.minusDays(FIRST_DAYS) : LocalDate.ofEpochDay(have.lastDay()).minusDays(Actions.OVERLAP_DAYS);
         Bars got = nasdaq(net, sym, BENCH.contains(sym), from, closed, now, f, pace);
         if (got == null) return have;
         if (got.size == 0) {
@@ -954,9 +1067,40 @@ public final class Engine {
                     : sym + " 새 일봉을 받지 못해 " + LocalDate.ofEpochDay(have.lastDay()) + "까지로 계산해요");
             return have;
         }
-        Bars merged = have.merge(got).last(KEEP_BARS);
-        store.putBars(merged);
+        Bars merged = joined(store, have, got, now, notes);
+        if (merged != have) store.putBars(merged);
         return merged;
+    }
+
+    /** Held while actions.json is read, changed and written (a refresh and a switch analysis both join bars). */
+    private static final Object ACTIONS = new Object();
+
+    /**
+     * The kept bars joined with a new read, with the corporate actions it shows (Actions.join): rescaled kept bars are backed
+     * up first (bars_before/<symbol>-<last day>.json), each action is kept in actions.json and said in notes. The same object
+     * when nothing changed.
+     */
+    static Bars joined(RadarStore store, Bars have, Bars got, long now, List<String> notes) throws IOException {
+        synchronized (ACTIONS) {
+            JSONObject file = store.read("actions.json");
+            List<Actions.Action> known = Actions.read(file);
+            Actions.Joined j = Actions.join(have, got, known, now);
+            if (j.before() != null) store.write("bars_before/" + RadarStore.safe(have.symbol) + "-" + have.lastDay() + ".json", j.before().toJson());
+            if (!j.actions().isEmpty()) {
+                store.write("actions.json", Actions.write(known, j.actions()));
+                for (Actions.Action a : j.actions()) if (!a.kind().equals("conflict")) notes.add(a.symbol() + " · " + Actions.label(a));
+            }
+            Bars out = j.bars().last(KEEP_BARS);
+            if (j.before() == null && out.size == have.size && out.lastDay() == have.lastDay() && same(have, out)) return have;
+            return out;
+        }
+    }
+    private static boolean same(Bars a, Bars b) {
+        if (a.size != b.size) return false;
+        for (int i = 0; i < a.size; i++)
+            if (a.day[i] != b.day[i] || Double.compare(a.close[i], b.close[i]) != 0 || a.volume[i] != b.volume[i]
+                    || Double.compare(a.high[i], b.high[i]) != 0 || Double.compare(a.low[i], b.low[i]) != 0 || Double.compare(a.open[i], b.open[i]) != 0) return false;
+        return true;
     }
 
     /** A map of the stored bars of these symbols (for the backtest lab). */
