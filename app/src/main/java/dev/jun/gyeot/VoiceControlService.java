@@ -17,6 +17,7 @@ import android.view.WindowManager;
 import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.GeminiProtocol;
 import dev.jun.gyeot.core.MicShare;
+import dev.jun.gyeot.core.OwnerVoice;
 import dev.jun.gyeot.core.SpeechGate;
 import dev.jun.gyeot.core.VoiceDecision;
 import dev.jun.gyeot.core.VoiceSteps;
@@ -48,6 +49,8 @@ import org.json.JSONObject;
  */
 public final class VoiceControlService extends Service {
     static final String START = "gyeot.VC_START", STOP = "gyeot.VC_STOP", MODEL = "gyeot.VC_MODEL", CHANNEL = "voiceControl";
+    /** 내 목소리만 듣기 changed in 설정 (its level, the model or the enrolled voice): read again now. */
+    static final String OWNER = "gyeot.VC_OWNER";
     /** The answer's tokens at most from a Groq model thinking little (one JSON line; core/GroqLimits.brief: more when it thinks more). */
     static final int BRIEF = 600;
 
@@ -138,6 +141,7 @@ public final class VoiceControlService extends Service {
         String action = intent == null ? STOP : intent.getAction();
         if (STOP.equals(action)) { end(intent == null ? null : intent.getStringExtra("why")); return START_NOT_STICKY; }
         if (MODEL.equals(action)) { if (running) { work.execute(this::warmWhich); relabel(); String m = modelShort(); show(m.isEmpty() ? VoiceControl.NO_AI : "다음 말부터 " + m + VoiceControl.ro(m) + " 판단해요", ""); } else stopSelf(); return START_NOT_STICKY; }
+        if (OWNER.equals(action)) { if (running) ownerAgain(); else stopSelf(); return START_NOT_STICKY; }
         try { startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); }
         catch (RuntimeException refused) { store.error("음성조작 모드를 시작하지 못했어요. 마이크 권한을 확인해 주세요."); end(null); return START_NOT_STICKY; }
         if (!running) begin();
@@ -172,6 +176,7 @@ public final class VoiceControlService extends Service {
         AskClips.prepare(this, store);
         bubble = makeBubble();
         button = makeButton(); relabel(); placeButton();
+        ownerAgain();
         store.observe(overlays);
         // 화면 녹화's veil the moment it goes up (clearThen writes frames about 120 ms later; store.changed comes after that).
         RecordControl.onVeil(veil);
@@ -197,6 +202,8 @@ public final class VoiceControlService extends Service {
                 default -> new GeminiHearing(store.secrets.workKey());
             };
             hearing.start();
+            // The phone's own recognizer hands over words, not sound: who said them cannot be checked (said once).
+            if (hearing instanceof PhoneHearing && ownerLevel != OwnerVoice.Level.OFF) ownerTell(VoiceControl.OWNER_PHONE_STT);
         }
         catch (Exception failed) { show(VoiceControl.MIC_BUSY, ""); main.postDelayed(() -> { if (epoch == mine) end(null); }, VoiceControlBubble.SHOWN_MS); }
     }
@@ -220,6 +227,7 @@ public final class VoiceControlService extends Service {
         boolean was = running; running = false; epoch++;
         main.post(this::closeAsker);
         Hearing h = hearing; hearing = null; if (h != null) h.close();
+        ownerLevel = OwnerVoice.Level.OFF; ownerClose();
         Runnable stop = cancel.getAndSet(null); if (stop != null) try { stop.run(); } catch (RuntimeException ignored) {}
         DriveWatch d = drive; drive = null; if (d != null) d.close();
         if (was) {
@@ -238,7 +246,7 @@ public final class VoiceControlService extends Service {
     }
     @Override public void onDestroy() {
         if (running) end(null);
-        work.shutdownNow();
+        work.shutdownNow(); ownerWork.shutdown();
         super.onDestroy();
     }
 
@@ -601,17 +609,20 @@ public final class VoiceControlService extends Service {
         return out;
     }
     private void heard(String words) { heard(words, null); }
-    private void heard(String words, VoiceSteps.Timing timing) {
+    private void heard(String words, VoiceSteps.Timing timing) { heard(words, timing, null); }
+    /** voice: the check of who said it (내 목소리만 듣기), running beside the recognizer; null when it is not checked. */
+    private void heard(String words, VoiceSteps.Timing timing, java.util.concurrent.Future<VoiceCheck> voice) {
         long mine = epoch;
         boolean nav = navSpeaking || SystemClock.uptimeMillis() - navSpokeAt < 1500;
         VoiceSteps.Timing t = timing;
         if (t == null) { t = new VoiceSteps.Timing(); t.closed = clock.getAsLong(); }
         t.words = clock.getAsLong();
         VoiceSteps.Timing at = t;
-        work.execute(() -> { if (mine == epoch) try { decide(words, nav, mine, at); } catch (RuntimeException broken) { show("처리하지 못했어요 · " + broken.getClass().getSimpleName(), ""); } });
+        work.execute(() -> { if (mine == epoch) try { decide(words, nav, mine, at, voice); } catch (RuntimeException broken) { show("처리하지 못했어요 · " + broken.getClass().getSimpleName(), ""); } });
     }
     private void decide(String raw, boolean nav, long mine) { decide(raw, nav, mine, new VoiceSteps.Timing()); }
-    private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t) {
+    private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t) { decide(raw, nav, mine, t, null); }
+    private void decide(String raw, boolean nav, long mine, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> voice) {
         // The question's own voice (sayAloud) is no command; an answer glued after it keeps only what follows.
         if (SystemClock.uptimeMillis() < hushUntil) { remember(raw == null ? "" : raw, "무시함(질문을 말하는 중)"); rest(); return; }
         if ((waiting != null || !modelsAsked.isEmpty()) && raw != null) raw = VoiceControl.withoutOwnQuestion(raw);
@@ -625,6 +636,9 @@ public final class VoiceControlService extends Service {
         Held asked = waiting;
         if (heardWords.isEmpty() && asked != null && raw != null && SystemClock.uptimeMillis() - asked.since() < CONFIRM_MS && VoiceWords.loneYes(raw, playingNow(), nav)) heardWords = raw.strip();
         if (heardWords.isEmpty()) { rest(); return; }
+        // 내 목소리만 듣기: someone else's voice (a passenger, the radio, a song, the question's own voice) is dropped here, quietly,
+        // before anything reads the words; a lone "응", no model or no enrolled voice goes on as before.
+        if (!ownerSpoke(voice, heardWords)) { remember(heardWords, "무시함(내 목소리 아님)"); rest(); return; }
         store.phoneLog("  · 음성조작 들림 · " + heardWords);
         // The navigation app's own sentences cut off (the microphone caught "경로 안내를 시작합니다." and the recognizer glued 준's
         // "내비게이션 종료해 줘." to it: the whole was dropped). All of it the navigation's: nothing, and a question waiting for a
@@ -1044,6 +1058,93 @@ public final class VoiceControlService extends Service {
 
     // ── hearing ──────────────────────────────────────────────────────────────────
 
+    // ── 내 목소리만 듣기 (core/OwnerVoice): who said it, checked on the phone beside the recognizer ──────────────────
+    /** The check's level now (OFF: nothing is checked); read on the main thread, used on the microphone's thread. */
+    private volatile OwnerVoice.Level ownerLevel = OwnerVoice.Level.OFF;
+    /** The speaker model runs on its own thread, one utterance at a time, so the recognizer and the judge never wait for it. */
+    private final ExecutorService ownerWork = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-owner-voice"); t.setDaemon(true); return t; });
+    /** The model, opened on ownerWork (only that thread touches it); whether why it cannot check was said this run. */
+    private OwnerVoice.Embedder ownerModel;
+    private volatile boolean ownerTold;
+    /** A verdict and how long the model took. */
+    record VoiceCheck(OwnerVoice.Verdict verdict, long ms) {}
+    /** One utterance's audio as the gate sent it (at most MOST_BYTES: the model reads only its first seconds). */
+    private static final class Voiced {
+        private static final int MOST_BYTES = 16000 * 2 * 12;
+        private final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        void reset() { out.reset(); }
+        void add(byte[] f) { if (out.size() + f.length <= MOST_BYTES) out.write(f, 0, f.length); }
+        byte[] bytes() { return out.toByteArray(); }
+    }
+    /** The level read again (the mode began, or 설정 changed it): the model opened ahead, or let go. Main thread. */
+    private void ownerAgain() {
+        ownerLevel = OwnerVoiceModel.level(store); ownerTold = false;
+        if (ownerLevel == OwnerVoice.Level.OFF) { ownerClose(); return; }
+        if (hearing instanceof PhoneHearing) ownerTell(VoiceControl.OWNER_PHONE_STT);
+        OwnerVoice.Level level = ownerLevel;
+        try { ownerWork.execute(() -> { if (!OwnerVoiceModel.profile(this).ready()) ownerTell(VoiceControl.OWNER_UNENROLLED); else if (ownerOpen()) store.phoneLog("● 음성조작 · 내 목소리만 듣기 · " + OwnerVoice.label(level)); }); }
+        catch (java.util.concurrent.RejectedExecutionException closed) {}
+    }
+    private void ownerClose() {
+        try { ownerWork.execute(() -> { OwnerVoice.Embedder m = ownerModel; ownerModel = null; if (m instanceof AutoCloseable c) try { c.close(); } catch (Exception ignored) {} }); }
+        catch (java.util.concurrent.RejectedExecutionException closed) {}
+    }
+    /** Why nothing is checked, said once a run (the bubble and the phone log). */
+    private void ownerTell(String line) { if (ownerTold) return; ownerTold = true; show(line, ""); }
+    /** Opens the model on ownerWork; false (said once) when it is not there or cannot run on this phone. */
+    private boolean ownerOpen() {
+        if (ownerModel != null) return true;
+        if (!OwnerVoiceModel.modelReady(this)) { ownerTell(VoiceControl.OWNER_NO_MODEL); return false; }
+        long at = SystemClock.uptimeMillis();
+        try {
+            ownerModel = OwnerVoiceModel.opener.open(this);
+            store.phoneLog("  · 음성조작 · 목소리 모델을 " + (SystemClock.uptimeMillis() - at) + "ms에 엶");
+            return true;
+        } catch (Throwable failed) {
+            // A phone the runtime cannot run on (its library refused to load) or a broken file: every voice is heard, as before.
+            store.phoneLog("  · 음성조작 · 목소리 모델을 열지 못함 · " + failed);
+            ownerTell(VoiceControl.OWNER_BROKEN);
+            return false;
+        }
+    }
+    /** Starts checking an utterance's audio (the microphone's thread: no settings read here); null when nothing is checked. */
+    private java.util.concurrent.Future<VoiceCheck> ownerCheck(byte[] pcm) {
+        OwnerVoice.Level level = ownerLevel;
+        if (level == OwnerVoice.Level.OFF || pcm == null || pcm.length == 0) return null;
+        long at = SystemClock.uptimeMillis();
+        try { return ownerWork.submit(() -> new VoiceCheck(ownerJudge(pcm, level), SystemClock.uptimeMillis() - at)); }
+        catch (java.util.concurrent.RejectedExecutionException closed) { return null; }
+    }
+    private OwnerVoice.Verdict ownerJudge(byte[] pcm, OwnerVoice.Level level) {
+        OwnerVoice.Profile owner = OwnerVoiceModel.profile(this);
+        if (!owner.ready()) { ownerTell(VoiceControl.OWNER_UNENROLLED); return OwnerVoice.unchecked(); }
+        if (!ownerOpen()) return OwnerVoice.unchecked();
+        try {
+            short[] samples = OwnerVoice.samples(pcm);
+            return OwnerVoice.judge(owner, OwnerVoiceModel.voice(ownerModel, samples), OwnerVoice.voicedMs(samples), level);
+        } catch (Throwable failed) { store.phoneLog("  · 음성조작 · 목소리를 확인하지 못함 · " + failed); return OwnerVoice.unchecked(); }
+    }
+    /**
+     * Whether the owner said it (the judge's thread: it waits for the check, which ran beside the recognizer and is mostly done
+     * by now). A check that takes too long, fails or was not made lets the words go on: never a command lost to the check.
+     */
+    private boolean ownerSpoke(java.util.concurrent.Future<VoiceCheck> voice, String words) {
+        if (voice == null) return true;
+        VoiceCheck c;
+        try { c = voice.get(OWNER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (java.util.concurrent.TimeoutException slow) { voice.cancel(false); store.phoneLog("  · 음성조작 · 목소리 확인이 " + OWNER_WAIT_MS / 1000.0 + "초 넘게 걸려 가리지 않음"); return true; }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return true; }
+        catch (Exception failed) { return true; }
+        String line = OwnerVoice.line(c.verdict());
+        if (!line.isEmpty()) store.phoneLog(line + " · " + c.ms() + "ms" + (c.verdict().passes() ? "" : " · " + words));
+        if (!c.verdict().passes()) lastOther = c;
+        return c.verdict().passes();
+    }
+    /** How long the judge waits for a check at most. */
+    private static final long OWNER_WAIT_MS = 2500;
+    /** The last voice dropped as someone else's (tests read it). */
+    static volatile VoiceCheck lastOther;
+
     /** One way of hearing: started once, closed once (the microphone released). */
     private interface Hearing { void start() throws Exception; void close(); }
 
@@ -1224,6 +1325,9 @@ public final class VoiceControlService extends Service {
         /** The open utterance's times, and the closed one's waiting for its words. */
         private VoiceSteps.Timing timing, closing;
         private final Runnable flush = this::flush;
+        /** The open utterance's audio (for 내 목소리만 듣기), and the check of the closed one waiting for its words. */
+        private final Voiced voiced = new Voiced();
+        private java.util.concurrent.Future<VoiceCheck> checking;
         GeminiHearing(String key) { this.key = key; }
         @Override public void start() throws Exception { mic.start(); }
         private synchronized void frame(byte[] pcm) {
@@ -1233,13 +1337,15 @@ public final class VoiceControlService extends Service {
                 interimLast = ""; interimAll.setLength(0);
                 main.removeCallbacks(flush); hearing(); warm();
                 // Voice again before the last one's words were taken: one utterance with them (its times from its start).
-                if (closing != null) { timing = closing; timing.closed = -1; closing = null; } else timing = began();
+                if (closing != null) { timing = closing; timing.closed = -1; closing = null; if (checking != null) checking.cancel(false); checking = null; }
+                else { timing = began(); voiced.reset(); }
                 // A new utterance with no connection: nothing of before is held, and a socket only when the tries allow one.
                 if (session == null) { link.forget(); if (link.mayConnect(SystemClock.uptimeMillis())) connect(); }
             }
             for (byte[] f : step.send()) {
                 if (ready && session != null) session.send(GeminiProtocol.audio(f));
                 else if (session != null) link.hold(f);
+                voiced.add(f);
             }
             if (step.closed()) closeUtterance();
             // Already one whole fast command ("다음 곡", "소리 줄여", "홈 화면 가 줘"): it ends after QUICK_MS of silence, not
@@ -1253,6 +1359,8 @@ public final class VoiceControlService extends Service {
         private synchronized void hushed() { if (!closed && gate.close()) closeUtterance(); }
         private void closeUtterance() {
             closing = ended(timing); timing = null;
+            if (checking != null) checking.cancel(false);
+            checking = ownerCheck(voiced.bytes());
             if (ready && session != null) session.send(GeminiProtocol.audioStreamEnd());
             stage(VoiceSteps.Stage.TRANSCRIBING, "");
             main.removeCallbacks(flush); main.postDelayed(flush, VoiceSteps.atClose());
@@ -1316,9 +1424,9 @@ public final class VoiceControlService extends Service {
             if (gate.open() && !closed && link.mayConnect(SystemClock.uptimeMillis())) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) { link.forget(); connect(); } } });
         }
         private void flush() {
-            String text; VoiceSteps.Timing t;
-            synchronized (this) { if (closed || gate.open()) return; text = words.toString().strip(); words.setLength(0); t = closing; closing = null; }
-            if (text.isEmpty()) rest(); else heard(text, t);
+            String text; VoiceSteps.Timing t; java.util.concurrent.Future<VoiceCheck> check;
+            synchronized (this) { if (closed || gate.open()) return; text = words.toString().strip(); words.setLength(0); t = closing; closing = null; check = checking; checking = null; }
+            if (text.isEmpty()) { if (check != null) check.cancel(false); rest(); } else heard(text, t, check);
         }
         @Override public synchronized void close() {
             closed = true; main.removeCallbacks(flush); mic.close(); link.forget();
@@ -1348,9 +1456,10 @@ public final class VoiceControlService extends Service {
             byte[] audio = utterance.toByteArray(); utterance = new ByteArrayOutputStream();
             if (audio.length < 16000 * 2 * 4 / 10) { rest(); return; }
             stage(VoiceSteps.Stage.TRANSCRIBING, "");
-            work.execute(() -> transcribe(audio, t));
+            java.util.concurrent.Future<VoiceCheck> check = ownerCheck(audio);
+            work.execute(() -> transcribe(audio, t, check));
         }
-        private void transcribe(byte[] pcm, VoiceSteps.Timing t) {
+        private void transcribe(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
             if (closed) return;
             File wav = new File(getCacheDir(), "voice-control-" + System.nanoTime() + ".wav");
             try {
@@ -1358,7 +1467,7 @@ public final class VoiceControlService extends Service {
                 String text = GroqWork.transcribe(wav, "audio/wav", cancel);
                 if (text == null) { show(VoiceControl.WHISPER_DOWN, ""); return; }
                 text = text.replaceAll("(?m)^\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\]\\s*", "").replace('\n', ' ').strip();
-                if (!closed) heard(text, t);
+                if (!closed) heard(text, t, check);
             } catch (Exception failed) { if (!closed) show("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
             finally { wav.delete(); }
         }

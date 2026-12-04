@@ -13,7 +13,8 @@ import dev.jun.gyeot.core.WorkBook;
 /**
  * 설정 → 음성조작 모드 (준: "음성조작 모드 모델 설정 가능하게 해줘"): what the mode is, on and off, its model as every chat shows
  * it (ModelLine, opening the one ModelPopover on ScopedModels.voiceControl: the same choice a spoken "Opus5.5 high로 바꿔줘"
- * changes), and its speech-to-text as one compact choice row (Gemini 3.5 Transcribe Live, Groq Whisper, the phone's own).
+ * changes), and its speech-to-text as one compact choice row (Gemini 3.5 Transcribe Live, Groq Whisper, the phone's own);
+ * then 내 목소리만 듣기 (OwnerVoiceUi).
  */
 final class VoiceControlUi {
     private final Activity activity;
@@ -71,6 +72,13 @@ final class VoiceControlUi {
             }), true);
         page.addView(models);
         page.addView(ui.footer("“음성대화 모드로 바꿔 줘”는 음성 비서로, 음성 비서에서 “음성조작 모드로 바꿔”는 다시 이 모드로 와요. 바꾼 받아쓰기는 다음에 켤 때부터 써요."));
+
+        // 내 목소리만 듣기 (core/OwnerVoice): only the owner's voice is a command; the model is downloaded once when it is turned on.
+        page.addView(ui.sectionHeader("내 목소리만 듣기"));
+        LinearLayout owner = ui.group();
+        new OwnerVoiceUi(activity, ui, store, redraw).addTo(owner);
+        page.addView(owner);
+        page.addView(ui.footer(OwnerVoiceUi.note()));
         return page;
     }
 
