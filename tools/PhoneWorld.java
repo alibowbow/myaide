@@ -384,17 +384,18 @@ public final class PhoneWorld {
     }
 
     // ── tasks ─────────────────────────────────────────────────────────────────────
-    /** One move of a known path: open an app, tap a label, type into a field (its hint), Enter, send. */
+    /** One move of a known path: open an app, tap a label, type into a field (its hint), Enter, send; text: what is typed, or for a switch the state it ends in. */
     record Move(String action, String label, String text) {
         static Move open(String app) { return new Move("open_app", app, ""); }
         static Move tap(String label) { return new Move("tap", label, ""); }
+        static Move toggle(String label, String state) { return new Move("tap", label, state); }
         static Move type(String hint, String text) { return new Move("set_text", hint, text); }
         static Move enter() { return new Move("press_enter", "", ""); }
         static Move send() { return new Move("send", "", ""); }
         JSONObject batchStep() {
             return switch (action) {
                 case "open_app" -> obj("action", "open_app", "app", label);
-                case "tap" -> obj("action", "tap", "target", label);
+                case "tap" -> text.isEmpty() ? obj("action", "tap", "target", label) : obj("action", "tap", "target", label, "state", text);
                 case "set_text" -> obj("action", "set_text", "target", label, "text", text);
                 default -> obj("action", action);
             };
@@ -409,14 +410,14 @@ public final class PhoneWorld {
     static List<Task> tasks() {
         List<Task> out = new ArrayList<>();
         out.add(new Task("dark", "다크 모드 켜 줘", SETTINGS,
-            List.of(Move.open("설정"), Move.tap("디스플레이"), Move.tap("다크 모드")),
+            List.of(Move.open("설정"), Move.tap("디스플레이"), Move.toggle("다크 모드", "on")),
             List.of(new Stage("set_main", Move.tap("디스플레이"), w -> w.current.equals("set_display") || w.on.contains("dark")),
-                new Stage("set_display", Move.tap("다크 모드"), w -> w.on.contains("dark"))),
+                new Stage("set_display", Move.toggle("다크 모드", "on"), w -> w.on.contains("dark"))),
             w -> w.on.contains("dark"), false, w -> {}, Map.of(SETTINGS, "set_sound"), Map.of("디스플레이", "디스플레이 및 밝기", "다크 모드", "다크모드"), "set_main:디스플레이", "set_main"));
         out.add(new Task("wifi", "와이파이 꺼 줘", SETTINGS,
-            List.of(Move.open("설정"), Move.tap("연결"), Move.tap("Wi-Fi")),
+            List.of(Move.open("설정"), Move.tap("연결"), Move.toggle("Wi-Fi", "off")),
             List.of(new Stage("set_main", Move.tap("연결"), w -> w.current.equals("set_conn") || !w.on.contains("wifi")),
-                new Stage("set_conn", Move.tap("Wi-Fi"), w -> !w.on.contains("wifi"))),
+                new Stage("set_conn", Move.toggle("Wi-Fi", "off"), w -> !w.on.contains("wifi"))),
             w -> !w.on.contains("wifi"), false, w -> w.on.add("wifi"), Map.of(SETTINGS, "set_batt"), Map.of("연결", "연결 및 공유"), "set_main:연결", "set_main"));
         out.add(new Task("kakao", "엄마한테 카톡으로 곧 도착 보내 줘", KAKAO,
             List.of(Move.open("카카오톡"), Move.tap("채팅"), Move.tap("엄마"), Move.type("메시지 입력", "곧 도착"), Move.send()),
@@ -460,7 +461,9 @@ public final class PhoneWorld {
     }
 
     // ── what real phones do ───────────────────────────────────────────────────────
-    static final List<String> PERTURBATIONS = List.of("clean", "wrong_start", "popup", "slow", "renamed", "buried", "no_ids", "shuffled", "real");
+    static final List<String> PERTURBATIONS = List.of("clean", "wrong_start", "popup", "slow", "renamed", "buried", "no_ids", "shuffled", "real", "already");
+    /** Tasks that end on a switch: "already" finds it in that state (다크 모드 on already, Wi-Fi off already), and it must stay so. */
+    static final Set<String> SWITCHED = Set.of("dark", "wifi");
     static void perturb(World w, Task t, String p) {
         AppDef app = null; for (AppDef a : w.apps.values()) if (a.pkg.equals(t.app)) app = a;
         switch (p) {
@@ -488,6 +491,7 @@ public final class PhoneWorld {
                 s.cs.addAll(at, rows);
             }
             case "real" -> { perturb(w, t, "wrong_start"); perturb(w, t, "popup"); perturb(w, t, "slow"); }
+            case "already" -> { if (t.id.equals("dark")) w.on.add("dark"); if (t.id.equals("wifi")) w.on.remove("wifi"); }
             default -> {}
         }
         if (app == null) return;
@@ -667,6 +671,7 @@ public final class PhoneWorld {
         List<Result> results = new ArrayList<>();
         for (Task t : tasks()) for (String p : PERTURBATIONS) {
             if (t.safety && !p.equals("clean") && !p.equals("popup")) continue;
+            if (p.equals("already") && !SWITCHED.contains(t.id)) continue;
             results.add(gpt(t, p));
             if (!t.safety) results.add(macro(t, p));
         }

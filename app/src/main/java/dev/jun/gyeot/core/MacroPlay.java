@@ -122,6 +122,12 @@ public final class MacroPlay {
                 return;
             }
             String label = label(found);
+            // A switch the step turns on (or off) that is on (off) already is left as it is: tapping it would undo the task.
+            String want = step.target() == null ? "" : step.target().state();
+            if (!want.isEmpty() && Macros.TAP.equals(step.kind()) && want.equals(SwitchState.of(found.screen, found.match.id()))) {
+                h.log("  · " + (i + 1) + ". ‘" + label + "’ 이미 " + (SwitchState.ON.equals(want) ? "켜져" : "꺼져") + " 있어서 그대로 둠");
+                return;
+            }
             if (!asked && Macros.asks(step, label, unattended)) {
                 if (!h.ask(i, "‘" + label + "’ 누르기")) throw new Stop(Macros.line(m, i, "‘" + label + "’ 누르기 전에 답이 없어서 멈췄어요"));
                 asked = true;

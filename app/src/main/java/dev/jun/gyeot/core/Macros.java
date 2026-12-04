@@ -51,15 +51,23 @@ public final class Macros {
      * siblings, bounds and the screen's size then, whether it is a field, and host: the clickable row that took the click when
      * what was recorded is the label inside it (null when the control is itself labeled).
      */
-    public record Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host, String pick) {
+    public record Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host, String pick, String state) {
         public Target {
-            vid = s(vid); text = clip(text, 120); desc = clip(desc, 120); hint = clip(hint, 120); cls = s(cls); role = s(role); pick = s(pick);
+            vid = s(vid); text = clip(text, 120); desc = clip(desc, 120); hint = clip(hint, 120); cls = s(cls); role = s(role); pick = s(pick); state = SwitchState.given(state);
             box = box == null || box.length != 4 ? new int[4] : box; screen = screen == null || screen.length != 2 ? new int[2] : screen;
             if (edit) text = "";
         }
         public Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host) {
-            this(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, "");
+            this(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, "", "");
         }
+        public Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host, String pick) {
+            this(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, pick, "");
+        }
+        /**
+         * The same control with the state a tap on it left its switch in (SwitchState: "on", "off"; "" not a switch): a run
+         * that finds the switch there already leaves it (폰월드 2라운드: a learned "다크 모드 켜 줘" turned it off when on).
+         */
+        public Target withState(String state) { return new Target(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, pick, state); }
         /** A learned route's result row: the item whose words hold its blank's (SLOT; its text is the blank, or the words that fill it). */
         public boolean slot() { return SLOT.equals(pick); }
         /** What a person calls it: its text, description or hint, else its host's ("" for an unlabeled one). */
@@ -76,12 +84,13 @@ public final class Macros {
             if (edit) put(o, "edit", true);
             if (host != null) put(o, "host", host.json());
             if (!pick.isEmpty()) put(o, "pick", pick);
+            if (!state.isEmpty()) put(o, "state", state);
             return o;
         }
         public static Target of(JSONObject o) {
             if (o == null) return null;
             return new Target(o.optString("vid"), o.optString("text"), o.optString("desc"), o.optString("hint"), o.optString("cls"), o.optString("role"),
-                o.optInt("idx", -1), ints(o.optJSONArray("box"), 4), ints(o.optJSONArray("screen"), 2), o.optBoolean("edit"), of(o.optJSONObject("host")), o.optString("pick"));
+                o.optInt("idx", -1), ints(o.optJSONArray("box"), 4), ints(o.optJSONArray("screen"), 2), o.optBoolean("edit"), of(o.optJSONObject("host")), o.optString("pick"), o.optString("state"));
         }
     }
     /**
@@ -635,7 +644,7 @@ public final class Macros {
         if (found == null || index < 0 || index >= m.steps.size()) return m;
         List<Step> steps = new ArrayList<>(m.steps);
         Step was = steps.get(index);
-        steps.set(index, new Step(was.kind, was.app, was.screen, new Target(found.vid, found.text, found.desc, found.hint, found.cls, found.role, found.idx, found.box, found.screen, was.target != null && was.target.edit, null),
+        steps.set(index, new Step(was.kind, was.app, was.screen, new Target(found.vid, found.text, found.desc, found.hint, found.cls, found.role, found.idx, found.box, found.screen, was.target != null && was.target.edit, null, "", was.target == null ? "" : was.target.state),
             was.text, was.dir, was.gap, was.secret, was.stop));
         return m.withSteps(steps);
     }
@@ -721,7 +730,12 @@ public final class Macros {
             Target t = element(before, args.optString("element"));
             switch (action) {
                 case "open_app" -> { String pkg = value == null ? "" : value.optString("opened"); if (pkg.isEmpty()) return null; out.add(Step.open(pkg, args.optString("app"), 0)); }
-                case "tap", "long_press" -> { if (t == null) return null; out.add(new Step("tap".equals(action) ? TAP : LONG, app, "", t, "", "", 0, false, blocked(t))); }
+                case "tap", "long_press" -> {
+                    if (t == null) return null;
+                    // A switch keeps the state the tap left it in, read off the screen before it.
+                    if ("tap".equals(action)) t = t.withState(SwitchState.flipped(SwitchState.of(before, args.optString("element"))));
+                    out.add(new Step("tap".equals(action) ? TAP : LONG, app, "", t, "", "", 0, false, blocked(t)));
+                }
                 case "set_text" -> { if (t == null || !t.edit) return null; boolean secret = DecisionSemanticText.sensitiveInput(t.desc + " " + t.hint, args.optString("text")); out.add(new Step(TYPE, app, "", t, args.optString("text"), "", 0, secret, false)); }
                 case "scroll_down", "scroll_up" -> out.add(new Step(SCROLL, app, "", t, "", "scroll_up".equals(action) ? "up" : "down", 0, false, false));
                 case "back" -> out.add(new Step(BACK, app, "", null, "", "", 0, false, false));
@@ -820,7 +834,7 @@ public final class Macros {
         List<Step> out = new ArrayList<>();
         for (Step step : m.steps) {
             Target t = step.target;
-            if (t != null && BLANK.equals(t.text)) t = new Target(t.vid, with, t.desc, t.hint, t.cls, t.role, t.idx, t.box, t.screen, t.edit, t.host, t.pick);
+            if (t != null && BLANK.equals(t.text)) t = new Target(t.vid, with, t.desc, t.hint, t.cls, t.role, t.idx, t.box, t.screen, t.edit, t.host, t.pick, t.state);
             out.add(new Step(step.kind, step.app, step.screen, t, step.text.replace(BLANK, with), step.dir, step.gap, step.secret, step.stop));
         }
         return m.withSteps(out);

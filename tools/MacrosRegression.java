@@ -36,6 +36,7 @@ final class MacrosRegression {
         repair();
         everywhere();
         routes();
+        switches();
         System.out.println("Macros regression checks passed: " + checked);
     }
 
@@ -454,5 +455,57 @@ final class MacrosRegression {
         same("run", Macros.local(List.of(callRoute.named("출근 체크"), sample("출근 체크")), "출근 체크 해 줘", false, false).optString("command"), "a recorded one still runs");
         same(List.of(sample("x").kind()), Macros.recorded(List.of(callRoute, sample("x"))).stream().map(Macros.Macro::kind).toList(), "recorded only");
         same("엄마한테 전화 걸어 줘", Macros.route(List.of(callRoute), "엄마한테 전화 걸어 줘", "", "").macro().name(), "the voice assistant's own phone task still finds it");
+    }
+    /**
+     * 폰월드 2라운드: a tap on a switch keeps the state it left the switch in (read off the screen before the tap, or the click
+     * event's for a recording), through keeping and a repair, and a run that finds it so already leaves it (MacroPlay; PhoneWorld's
+     * "already": a learned 다크 모드 켜기 turned dark mode off when it was on, and said it was done).
+     */
+    static void switches() {
+        JSONObject before = obj("ok", true, "snapshot_id", "s1", "app", "com.android.settings", "screen", arr(1080, 2340), "elements", arr(
+            obj("id", "e0", "role", "text", "text", "디스플레이", "bounds", arr(40, 100, 600, 200)),
+            obj("id", "e1", "role", "switch", "text", "다크 모드", "flags", "click", "vid", "com.android.settings:id/switch_widget", "bounds", arr(0, 600, 1080, 760)),
+            obj("id", "e2", "role", "item", "text", "Wi-Fi", "flags", "click", "bounds", arr(0, 800, 900, 960)),
+            obj("id", "e3", "role", "switch", "flags", "click,checked", "bounds", arr(920, 820, 1040, 940))));
+        same(SwitchState.OFF, SwitchState.of(before, "e1"), "a switch itself, off");
+        same(SwitchState.ON, SwitchState.of(before, "e2"), "a row's words: the switch in its row, on");
+        same("", SwitchState.of(before, "e0"), "a title has no switch in its row");
+        List<JSONObject[]> done = List.of(new JSONObject[]{obj("action", "open_app", "app", "설정"), null, obj("ok", true, "opened", "com.android.settings")},
+            new JSONObject[]{obj("action", "tap", "element", "e1", "snapshot_id", "s1"), before, obj("ok", true)},
+            new JSONObject[]{obj("action", "tap", "element", "e2", "snapshot_id", "s1"), before, obj("ok", true)});
+        List<Macros.Step> steps = Macros.learned(done);
+        same(SwitchState.ON, steps.get(1).target().state(), "다크 모드 was off: the tap turned it on");
+        same(SwitchState.OFF, steps.get(2).target().state(), "Wi-Fi was on: the tap turned it off");
+        same(SwitchState.ON, Macros.Target.of(steps.get(1).target().json()).state(), "kept and read back");
+        same("", Macros.Target.of(t("주차", "", 0, 0, 10, 10).json()).state(), "a plain button has none");
+        Macros.Macro m = new Macros.Macro("", "다크 모드 켜기", steps, 0, 0, 0, "");
+        same(SwitchState.ON, Macros.repaired(m, 1, t("다크모드", "", 0, 600, 1080, 760)).steps().get(1).target().state(), "a repair keeps what the step is for");
+        same("", SwitchState.given("maybe") + SwitchState.flipped(""), "nothing made up");
+        same(SwitchState.ON, SwitchState.given("켜기"), "켜기 is on");
+        // Replayed on a phone where dark mode is on already: nothing is tapped.
+        JSONObject on = new JSONObject(before.toString());
+        put(on.getJSONArray("elements").getJSONObject(1), "flags", "click,checked");
+        List<JSONObject> acted = new ArrayList<>();
+        MacroPlay.Phone phone = new MacroPlay.Phone() {
+            long clock;
+            @Override public JSONObject read() { clock += 100; return new JSONObject(on.toString()); }
+            @Override public JSONObject act(JSONObject args, String goal) { acted.add(args); return obj("ok", true, "action_executed", true); }
+            @Override public boolean locked() { return false; }
+            @Override public void check() {}
+            @Override public void sleep(long ms) { clock += ms; }
+            @Override public long now() { return clock; }
+        };
+        List<String> said = new ArrayList<>();
+        Macros.Macro dark = new Macros.Macro("", "다크 모드 켜기", steps.subList(0, 2), 0, 0, 0, "");
+        try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() { @Override public void log(String line) { said.add(line); } }, false, null, new int[1], 0); }
+        catch (Exception e) { throw new AssertionError("ran: " + e.getMessage()); }
+        same(1, acted.size(), "only the app opened, the switch left: " + acted);
+        check(String.join("\n", said).contains("‘다크 모드’ 이미 켜져 있어서 그대로 둠"), "it says so: " + said);
+        // And where it is off, it is tapped.
+        put(on.getJSONArray("elements").getJSONObject(1), "flags", "click");
+        acted.clear();
+        try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() {}, false, null, new int[1], 0); }
+        catch (Exception e) { throw new AssertionError("ran: " + e.getMessage()); }
+        same("tap", acted.get(acted.size() - 1).optString("action"), "off: tapped");
     }
 }

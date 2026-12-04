@@ -145,6 +145,7 @@ public final class PhoneTools {
             "url", nullable("string", "For open_url: the web address"),
             "seconds", nullable("number", "For wait: 1-" + WAIT_LIMIT),
             "until_change", nullable("boolean", "For wait: end as soon as the screen changes and settles"),
+            "state", obj("type", arr("string", "null"), "enum", arr("on", "off", JSONObject.NULL), "description", "For a tap on a switch: the state it should end in; one already so is left"),
             "x", nullable("number", "First step only"), "y", nullable("number", "First step only"),
             "end_x", nullable("number", "First step only, swipe"), "end_y", nullable("number", "First step only, swipe"));
         JSONArray keys = arr();

@@ -35,7 +35,7 @@ public final class PhoneBatch {
     public static final String LOOK_FIRST = "batch_look_first";
     public static final String LOOK_FIRST_MESSAGE = "처음 보는 화면의 이 단계는 묶음으로 실행하지 않았어요. 화면을 보고 phone_action으로 직접 하세요.";
     /** Keys a step may carry: phone_action's arguments, target instead of element, and no snapshot (the batch has one). */
-    private static final Set<String> STEP_KEYS = Set.of("action", "element", "target", "text", "app", "url", "seconds", "until_change", "x", "y", "end_x", "end_y");
+    private static final Set<String> STEP_KEYS = Set.of("action", "element", "target", "text", "app", "url", "seconds", "until_change", "x", "y", "end_x", "end_y", "state");
     private static final Set<String> COORDINATES = Set.of("x", "y", "end_x", "end_y");
 
     @FunctionalInterface public interface Sleeper { void sleep(long millis) throws InterruptedException; }
@@ -44,7 +44,7 @@ public final class PhoneBatch {
         + "passes the same local checks as phone_action. Use it for a known path (open an app, then tap a menu, then a tab, then type into a "
         + "search box). Name a control by element (an id from snapshot_id's screen) or by target, its exact visible text or description "
         + "(e.g. 디스플레이): a step waits up to 3 seconds for exactly one element with that label to appear, then closes an app's update or event notice over "
-        + "it and scrolls the list to find it (listed under the step's cleared). Only the first step may use x/y "
+        + "it and scrolls the list to find it (listed under the step's cleared). For a tap on a switch give state, on or off: a switch already so is left as it is (the step says already). Only the first step may use x/y "
         + "coordinates or swipe. Steps after the first may move around, scroll, type and search; sending, posting, calling, confirming or "
         + "pressing other buttons there stops the batch without running, except a switch as the last step: look at the returned screen and "
         + "do it with phone_action. The batch stops at the first step that did not run or failed. The result lists each step and has "
@@ -77,6 +77,11 @@ public final class PhoneBatch {
             if ("open_app".equals(action) && step.optString("app").isBlank()) throw new IllegalArgumentException((i + 1) + "단계에 열 앱이 필요해요.");
             if ("open_url".equals(action) && step.optString("url").isBlank()) throw new IllegalArgumentException((i + 1) + "단계에 열 주소가 필요해요.");
             if (named && point) throw new IllegalArgumentException((i + 1) + "단계는 요소와 좌표 중 하나만 써 주세요.");
+            if (step.has("state")) {
+                String state = SwitchState.given(step.opt("state"));
+                if (state.isEmpty() || !"tap".equals(action) || !named) throw new IllegalArgumentException((i + 1) + "단계의 state는 스위치를 누르는 tap에 on 또는 off로만 써 주세요.");
+                put(step, "state", state);
+            }
             if (!target.isEmpty()) put(step, "target", target);
             out.add(step);
         }
@@ -171,7 +176,7 @@ public final class PhoneBatch {
         for (int i = 0; i < steps.size(); i++) {
             guard.run();
             JSONObject step = steps.get(i), call = copy(step);
-            call.remove("target");
+            call.remove("target"); call.remove("state");
             String action = step.optString("action"), target = step.optString("target");
             boolean unseen = i > 0;
             JSONObject entry = obj("step", i + 1, "action", action);
@@ -239,6 +244,15 @@ public final class PhoneBatch {
                 put(call, "snapshot_id", seenId);
             } else if (PhoneTools.TARGETED.contains(action) && current != null) {
                 put(call, "snapshot_id", current.optString("snapshot_id"));
+            }
+            // A switch already in the state the step asks for is left: tapping it would undo the task (폰월드 2라운드).
+            String want = step.optString("state");
+            if (!want.isEmpty()) {
+                JSONObject on = call.optString("snapshot_id").equals(seenId) && seen != null ? seen : current;
+                if (on != null && want.equals(SwitchState.of(on, call.optString("element")))) {
+                    done++; put(entry, "ran", false); put(entry, "already", want); log.put(entry);
+                    continue;
+                }
             }
             if (unseen) put(call, UNSEEN, true);
             if (i == steps.size() - 1) put(call, LAST, true);

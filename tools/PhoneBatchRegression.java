@@ -226,6 +226,27 @@ public final class PhoneBatchRegression {
         for (int i = 1; i < fake.count("phone_action"); i++) { String a = fake.action(i).optString("action"); if (a.equals("scroll_down")) downs++; if (a.equals("scroll_up")) ups++; }
         check("batch_target_missing".equals(out.optString("error_code")) && downs == PhoneBatch.HUNT_SCROLLS && ups == PhoneBatch.HUNT_SCROLLS, "turned back after " + downs + " down, " + ups + " up");
 
+        // 폰월드 2라운드: a switch step says the state it wants; one already so is left (dark mode on already stays on).
+        JSONObject darkOn = screen("dis2", "설정", element("e0", "text", "디스플레이", "", 40, 100, 400, 180), element("e1", "view", "", "click", 0, 600, 1080, 700),
+            element("e2", "text", "다크 모드", "", 40, 610, 500, 660), element("e3", "switch", "", "click,checked", 900, 610, 1040, 660));
+        fake = new Fake(); slept.clear();
+        fake.actions.add(ran(SETTINGS)); fake.actions.add(ran(darkOn));
+        out = PhoneBatch.run(batch(step("action", "open_app", "app", "설정"), step("action", "tap", "target", "디스플레이"), step("action", "tap", "target", "다크 모드", "state", "on")),
+            HOME, fake, () -> {}, slept::add);
+        JSONObject last = out.getJSONArray("steps").getJSONObject(2);
+        check(out.optBoolean("ok") && fake.count("phone_action") == 2 && "on".equals(last.optString("already")) && Boolean.FALSE.equals(last.opt("ran")), "on already: left: " + out);
+        fake = new Fake(); slept.clear();
+        fake.actions.add(ran(SETTINGS)); fake.actions.add(ran(DISPLAY)); fake.actions.add(ran(darkOn));
+        out = PhoneBatch.run(batch(step("action", "open_app", "app", "설정"), step("action", "tap", "target", "디스플레이"), step("action", "tap", "target", "다크 모드", "state", "켜기")),
+            HOME, fake, () -> {}, slept::add);
+        check(out.optBoolean("ok") && fake.count("phone_action") == 3 && !fake.action(2).has("state") && "e2".equals(fake.action(2).optString("element")), "off: tapped, state not passed on: " + fake.action(2));
+        for (String bad : new String[]{"[{\"action\":\"back\",\"state\":\"on\"}]", "[{\"action\":\"tap\",\"target\":\"a\",\"state\":\"maybe\"}]"}) {
+            boolean refused = false;
+            try { PhoneBatch.steps(obj("steps", new JSONArray(bad))); } catch (IllegalArgumentException expected) { refused = true; }
+            check(refused, "state only on a tap, on or off: " + bad);
+        }
+        check(PhoneTools.openAiBatch().toString().contains("\"state\""), "the model is offered state");
+
         // Only 업데이트 and 확인 on the notice: nothing pressed, the batch stops for the model to look.
         JSONObject onlyUpdate = screen("o1", "app", element("e0", "button", "업데이트", "click", 0, 0, 10, 10), element("e1", "button", "확인", "click", 0, 20, 10, 30));
         fake = new Fake(); slept.clear();
