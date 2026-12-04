@@ -555,6 +555,7 @@ public final class BrowserActivity extends Activity {
     @Override protected void onPause() {
         // The left page shows this screen as it was in its last picture (freshShot): one taken now would be black (the page lets go).
         progressUiHandler.removeCallbacks(freshShot);
+        progressUiHandler.removeCallbacks(paintWatch); if (engine.current != null) engine.current.paint.hidden();
         if (voice != null) voice.detach();
         recoveryViewSequence++;
         navigationResumed = false; AppNavigator.browserInFront(false); stopProgressUiClock(); detailRefresh = null; progressDetails = null;
@@ -703,6 +704,60 @@ public final class BrowserActivity extends Activity {
         }
     };
 
+    // ── the page back on screen (core/PagePaint; 준: "다른데 나갔다 오거나 들퍼레 업데이트 하고 들어오면 자꾸 로드가 고장나") ──
+    /** The page was put on the screen: watched until it shows something. */
+    private void pageShown(BrowserEngine.Tab tab) {
+        tab.paint.shown(android.os.SystemClock.elapsedRealtime());
+        progressUiHandler.removeCallbacks(paintWatch); progressUiHandler.postDelayed(paintWatch, 500);
+    }
+    private final Runnable paintWatch = new Runnable() {
+        @Override public void run() {
+            if (!navigationResumed || isFinishing() || web == null) return;
+            BrowserEngine.Tab tab = engine.current; if (tab == null || web.getSession() != tab.session) return;
+            dev.jun.gyeot.core.PagePaint.Act act = tab.paint.check(android.os.SystemClock.elapsedRealtime(), tab.loading || tab.needsLoad, tab.movedAt);
+            if (act == dev.jun.gyeot.core.PagePaint.Act.LOOK) lookAtPage(tab); else paintStep(tab, act);
+            if (tab.paint.onScreen() && !tab.paint.isPainted() && tab.paint.step() < 3) progressUiHandler.postDelayed(this, 500);
+        }
+    };
+    /** One picture of the page as it is on screen: blank (one clear colour, or none could be taken) takes the next step. */
+    private void lookAtPage(BrowserEngine.Tab tab) {
+        org.mozilla.geckoview.GeckoResult<android.graphics.Bitmap> shot;
+        try { shot = web.capturePixels(); } catch (RuntimeException failed) { shot = null; }
+        java.util.function.Consumer<Boolean> seen = blank -> runOnUiThread(() -> {
+            if (engine.current != tab || web.getSession() != tab.session) return;
+            paintStep(tab, tab.paint.looked(android.os.SystemClock.elapsedRealtime(), blank));
+        });
+        if (shot == null) { seen.accept(true); return; }
+        shot.accept(bitmap -> seen.accept(blankPicture(bitmap)), failure -> seen.accept(true));
+    }
+    /** The picture sampled on a 48 × 48 grid (core/PagePaint.blank); the bitmap is let go. */
+    private static boolean blankPicture(android.graphics.Bitmap bitmap) {
+        if (bitmap == null || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0) return true;
+        try {
+            int n = 48, w = bitmap.getWidth(), h = bitmap.getHeight(); int[] samples = new int[n * n];
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) samples[y * n + x] = bitmap.getPixel(Math.min(w - 1, x * w / n), Math.min(h - 1, y * h / n));
+            return dev.jun.gyeot.core.PagePaint.blank(samples, n, n);
+        } finally { bitmap.recycle(); }
+    }
+    /** A step taken for a page that did not come back, written to the phone log with what was seen. */
+    private void paintStep(BrowserEngine.Tab tab, dev.jun.gyeot.core.PagePaint.Act act) {
+        if (act == null || act == dev.jun.gyeot.core.PagePaint.Act.NONE || act == dev.jun.gyeot.core.PagePaint.Act.LOOK) return;
+        String line = dev.jun.gyeot.core.PagePaint.line(act, host(tab.url), tab.paint.since(android.os.SystemClock.elapsedRealtime()));
+        switch (act) {
+            case REATTACH -> {
+                // The display let go and taken again: Gecko starts drawing this page into the screen anew.
+                if (web.getSession() == tab.session) {
+                    BrowserImeGuard.cancelGesture(tab.session); web.releaseSession();
+                    tab.session.setActive(true); tab.session.setSelectionActionDelegate(selection); web.setSession(tab.session);
+                }
+            }
+            case RELOAD -> { if (!engine.reloadBlank(tab)) line = dev.jun.gyeot.core.PagePaint.held(host(tab.url), tab.paint.since(android.os.SystemClock.elapsedRealtime())); }
+            case TELL -> { engine.status = dev.jun.gyeot.core.PagePaint.STUCK; engine.changed(); }
+            default -> { }
+        }
+        engine.store.phoneLog(line);
+    }
+
     /** The last picture over this screen while Gecko draws again, then faded away. */
     private void coverWithShot() {
         android.graphics.Bitmap shot = shotInMemory;
@@ -716,7 +771,14 @@ public final class BrowserActivity extends Activity {
         if (shotCover.getParent() == null) content.addView(shotCover, new FrameLayout.LayoutParams(-1, -1));
         android.widget.ImageView cover = shotCover;
         cover.postDelayed(() -> cover.animate().alpha(0f).setDuration(160).withEndAction(() -> { android.view.ViewParent parent = cover.getParent(); if (parent instanceof android.view.ViewGroup g) g.removeView(cover); }).start(), 380);
+        // Gone by 1.2 s whatever became of the fade (an animation paused while the screen was away never ends): an old picture
+        // never stands over the page.
+        progressUiHandler.removeCallbacks(dropCover); progressUiHandler.postDelayed(dropCover, 1200);
     }
+    private final Runnable dropCover = () -> {
+        android.widget.ImageView cover = shotCover; if (cover == null) return;
+        cover.animate().cancel(); android.view.ViewParent parent = cover.getParent(); if (parent instanceof android.view.ViewGroup g) g.removeView(cover);
+    };
     // ── the swipe back to 홈, under the finger (준: "Ai브라우저에서 우측 홈으로 돌아갈때 슬라이드 방식으로 전환되게해줘") ──
     private android.widget.ImageView homeCover; private View slid;
     /** When this screen's picture was last taken as a finger came down at the edge (not again within the same touch). */
@@ -940,7 +1002,7 @@ public final class BrowserActivity extends Activity {
         installInputGuards();
         // A tab moving from the side of 화면 분할 to the main page leaves the side view first (one view per page).
         if (splitView != null && splitView.getSession() == tab.session) splitView.releaseSession();
-        if (web.getSession() != tab.session && tab.session.isOpen()) { if (web.getSession() != null) { BrowserImeGuard.cancelGesture(web.getSession()); web.releaseSession(); } tab.session.setSelectionActionDelegate(selection); web.setSession(tab.session); }
+        if (web.getSession() != tab.session && tab.session.isOpen()) { if (web.getSession() != null) { BrowserImeGuard.cancelGesture(web.getSession()); web.releaseSession(); } tab.session.setSelectionActionDelegate(selection); web.setSession(tab.session); pageShown(tab); }
         refreshSplit();
         // At rest the compact address field shows the site, with a lock on secure pages; while editing it holds the full address.
         boolean editing = address.hasFocus(), secure = tab.url != null && tab.url.startsWith("https://");

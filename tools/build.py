@@ -591,6 +591,12 @@ if __name__ == '__main__':
     app_close.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', app_close, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AppCloseRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (app_close, jars[-1]))), 'dev.jun.gyeot.core.AppCloseRegression'])
+    # AI 브라우저의 하얀 페이지 (core/PagePaint): a page back on screen that paints is left alone, a white one is put on screen again,
+    # then loaded again, then told about, each once; a moving load is never touched; a black or one-colour page is drawn.
+    page_paint = BUILD / 'page-paint-checks'
+    page_paint.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', page_paint, ROOT / 'app/src/main/java/dev/jun/gyeot/core/PagePaint.java', ROOT / 'tools/PagePaintRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', str(page_paint), 'dev.jun.gyeot.core.PagePaintRegression'])
     # 커넥터 (core/Mcp, McpOAuth): every tool a connector lists is kept (TradingView's 38, not 16), a request carries at most 128
     # functions with the app's own first, and TradingView's sign-in as its server describes it (scope from its sign-in server).
     connectors = BUILD / 'connector-checks'

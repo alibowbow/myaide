@@ -541,9 +541,10 @@ public final class SchoolActivity extends Activity {
         // and words only.
         boolean groq = dev.jun.gyeot.core.WorkBook.GROQ.equals(scope.engine());
         String transcript = SchoolBook.transcript(SchoolBook.history(all, groq ? 3000 : 16000));
+        String last = ""; for (int i = all.size() - 1; i >= 0; i--) if (all.get(i).mine()) { last = all.get(i).text(); break; }
         if (groq) {
             String[] by = {""};
-            String text = MyTubeClient.askScoped(store, scope, system, transcript, cancel, b -> by[0] = b);
+            String text = MyTubeClient.askScoped(store, scope, system + SchoolBook.webGuide(false), transcript, cancel, b -> by[0] = b);
             return new String[]{text, by[0]};
         }
         // A teacher that reaches for tools when they help (준: "툴을 자유자재로 다루는 선생님이 필요"): Python, the connectors, 마이튜브,
@@ -552,8 +553,26 @@ public final class SchoolActivity extends Activity {
         java.util.function.BooleanSupplier stopped = () -> !id.equals(thinkingFor);
         Runnable guard = () -> { if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException("답을 멈췄어요."); };
         WorkTools tools = TeacherTools.build(this, store, id, stopped);
-        MainAdapters.Reply reply = MainAdapters.send(store, scope.snapshot(), dev.jun.gyeot.core.MainRequest.of(system + TeacherTools.GUIDE + dev.jun.gyeot.core.RichBlocks.FORMAT, transcript), tools, guard, cancel);
-        return new String[]{reply.text(), appParts(t)[0]};
+        dev.jun.gyeot.core.MainRequest request = request(system, transcript, scope.engine(), last);
+        MainAdapters.Reply reply = MainAdapters.send(store, scope.snapshot(), request, tools, guard, cancel);
+        return new String[]{shown(reply, request, SchoolBook.searchAsked(last)), appParts(t)[0]};
+    }
+    /**
+     * The teacher's request: the lesson's rules, tools and visuals, and the provider's web search where the connection has it
+     * (the same hosted search as 메인 대화, and page reading where it is a tool of its own), made when the student asks for it
+     * (forced where the provider can force it). An engine without it answers without it, told to say so when asked.
+     */
+    static dev.jun.gyeot.core.MainRequest request(String system, String transcript, String engine, String last) {
+        boolean search = dev.jun.gyeot.core.MainRequest.supported(engine).contains(dev.jun.gyeot.core.MainRequest.Option.SEARCH);
+        return dev.jun.gyeot.core.MainRequest.of(system + TeacherTools.GUIDE + SchoolBook.webGuide(engine) + dev.jun.gyeot.core.RichBlocks.FORMAT, transcript)
+            .tools(search, search && dev.jun.gyeot.core.MainSearch.reads(engine))
+            .searchAlways(search && SchoolBook.searchAsked(last) && dev.jun.gyeot.core.MainSearch.forces(engine));
+    }
+    /** The answer as kept in the lesson: with the pages its search used, and a line when a search asked for did not happen. */
+    static String shown(MainAdapters.Reply reply, dev.jun.gyeot.core.MainRequest request, boolean asked) {
+        String text = SchoolBook.withSources(reply.text(), dev.jun.gyeot.core.MainSearch.strip(reply.sources()));
+        if (asked && request.search() && reply.unsearched()) text += "\n\n" + SchoolBook.UNSEARCHED;
+        return text;
     }
     private boolean ticketStopped() { return thinkingFor == null; }
 
