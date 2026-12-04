@@ -850,6 +850,44 @@ public final class MetaRadarRegression {
         }
         check("§25 #9: every replayed day's truth is bought at the next open, on that day's members", truthNextOpen);
         pointInTime(bars, ms, bench, cfg);
+        keptThrough(bars);
+    }
+
+    /**
+     * 지시서 §25 #14 and #15. #14: the app killed while writing (a half-written .tmp left behind) and a network failure lose
+     * nothing already kept: a file is written whole to .tmp and moved over the old one, so a reader sees the old or the new.
+     * #15: a theme's members corrected (one refuted by a source) after a forecast: the forecast keeps the members it was made
+     * on and is scored on them; the book keeps the refuted row (not deleted), and only replays made from now leave it out.
+     */
+    static void keptThrough(Map<String, Bars> bars) throws Exception {
+        Path dir = Files.createTempDirectory("radar-kept");
+        RadarStore s = new RadarStore(dir);
+        Journal.Forecast f = new Journal.Forecast();
+        f.id = "f_keep"; f.theme = "quantum_security_chips"; f.kind = "ignition"; f.by = "엔진"; f.day = day(2026, 9, 24);
+        f.members.addAll(List.of("LAES", "ARQQ", "BTQ"));
+        s.putForecasts(List.of(f));
+        Files.writeString(dir.resolve("forecasts.json.tmp"), "{\"forecasts\": [{\"id\": \"f_hal");   // killed mid-write
+        List<Journal.Forecast> back = new RadarStore(dir).forecasts();
+        check("§25 #14: a write cut off by the app's end leaves the kept file whole", back.size() == 1 && back.get(0).members.size() == 3);
+        RadarStore again = new RadarStore(dir);
+        again.putForecasts(back);
+        check("§25 #14: …and the next write replaces the half-written one", new RadarStore(dir).forecasts().size() == 1
+                && !Files.readString(dir.resolve("forecasts.json")).contains("f_hal"));
+        // #15
+        long now = (day(2026, 11, 1) + 1L) * 86_400_000L;
+        ThemeBook book = s.themes(now);
+        String said = book.applyFinding("quantum_security_chips", "BTQ", "speculative", "회사 발표에 그런 사업이 없음",
+                List.of("https://www.sec.gov/Archives/edgar/data/1/0001.htm"), 0.8, true, now);
+        s.putThemes(book);
+        ThemeBook.Theme t = new RadarStore(dir).themes(now).theme("quantum_security_chips");
+        Journal.Forecast kept = new RadarStore(dir).forecasts().get(0);
+        Journal.score(kept, bars, bars.get("SPY"), 30);
+        check("§25 #15: the refuted row stays in the book, marked (" + said + ")", t.member("BTQ") != null && t.member("BTQ").verified.equals("refuted"));
+        check("§25 #15: the forecast keeps the members it was made on and is scored on them", kept.members.contains("BTQ")
+                && Bars.good(kept.outcome.optDouble("ex20", Double.NaN)));
+        boolean inReplay = false;
+        for (ThemeMath.Member x : Backtest.Composition.of(t, Journal.Links.NONE).on(day(2026, 6, 1))) if (x.symbol().equals("BTQ")) inReplay = true;
+        check("§25 #15: a replay made from now leaves the refuted member out", !inReplay);
     }
 
     /**
