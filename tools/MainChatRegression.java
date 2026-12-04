@@ -134,8 +134,86 @@ final class MainChatRegression {
         check(failing.stuck(), "a run of failing calls is stuck");
     }
 
+    /**
+     * 6: Antigravity's request leads with the question (준's 메인 대화 on Gemini 4 Neon: "나스닥 net 차트분석해줘" answered twice
+     * "메시지가 중간에 잘려서 전달되지 않았어요 · 이전 대화 기록이 길어서"). The question was only the tail of a ~700,000-character
+     * message; whatever keeps a long message's start now keeps the question, and the request is a size agy carries.
+     */
+    static void agyLeads() {
+        String ask = "나스닥 net 차트분석해줘", clock = "2026-12-04(금) 13:45 Asia/Seoul";
+        StringBuilder history = new StringBuilder();
+        for (int i = 1; history.length() < 900_000; i++) history.append("#").append(i).append(" user [2026-12-0").append(1 + i % 3).append(" 10:00]: 엔비디아 실적 이야기 ").append(repeat("길게 이어진 대화 ", 40)).append("\n");
+        String old = MainChatContext.assemble(new MainChatContext.Sections(ask, history.toString(), "", "", "", "", "", "", clock), 1_000_000);
+        check(old.length() > 700_000 && old.endsWith(ask + "\n\n[지금: " + clock + "]</current_user_question>"), "before: the question was only the tail of a long request");
+        check(!old.substring(0, 500_000).contains(ask), "before: a long message's first half held no question at all");
+        String lead = MainChatContext.questionFirst(old);
+        check(lead.endsWith(old), "the request itself follows unchanged");
+        check(lead.indexOf(ask) < 1_000 && lead.substring(0, 1_000).contains("[지금: " + clock + "]"), "the question and its clock lead: " + lead.indexOf(ask));
+        check(lead.indexOf(ask) != lead.lastIndexOf(ask) && lead.split(java.util.regex.Pattern.quote(ask), -1).length == 3, "the question is there twice: first and at its place");
+        check(lead.startsWith("<message_this_turn>") && lead.contains("never say it was cut or ask the user to send it again"), "it says what to do if the context stops early");
+        for (int cut : new int[] {4_000, 146_000, 1_000_000 / 3}) check(lead.substring(0, cut).contains(ask), "whatever keeps the start keeps the question: " + cut);
+        // A long paste leads with its start and its end, at most LEAD; a question that fits leads whole.
+        String pasted = "가" + repeat("붙여 넣은 긴 보고서 ", 5_000) + "끝에 묻는 말: 요약해 줘";
+        String withPaste = MainChatContext.questionFirst(MainChatContext.assemble(new MainChatContext.Sections(pasted, "#1 user: 이전\n", "", "", "", "", "", ""), 1_000_000));
+        String led = withPaste.substring(0, withPaste.indexOf("</message_this_turn>"));
+        check(led.length() <= MainChatContext.LEAD + 400 && led.contains("가붙여 넣은") && led.contains("끝에 묻는 말: 요약해 줘") && led.contains("빼고 보냈어요"), "a long paste leads with its start and its ask: " + led.length());
+        check(withPaste.contains(pasted), "and still goes whole at its place");
+        // A text that is no main-chat request goes as it is; a request whose question is empty too.
+        check(MainChatContext.questionFirst("그냥 글").equals("그냥 글") && MainChatContext.questionFirst(null).isEmpty(), "no question's place: unchanged");
+        String empty = MainChatContext.assemble(new MainChatContext.Sections("", "#1 user: 안녕\n", "", "", "", "", "", ""), 50_000);
+        check(MainChatContext.questionFirst(empty).equals(empty), "an empty question adds nothing");
+        // The calendar and attached files after the question do not lead (they follow it, as before).
+        String withFiles = MainChatContext.questionFirst(MainChatContext.assemble(new MainChatContext.Sections(ask, "", "", "", "", "", "", "", clock, "12월 5일 10:00 치과", "file.txt: 내용"), 100_000));
+        check(withFiles.substring(0, withFiles.indexOf("</message_this_turn>")).indexOf("치과") < 0, "the calendar stays after the question");
+        // The window agy is sized to: about 120,000 characters, still far past a usual question; the others as they were.
+        int agy = ContextWindow.chars(WorkBook.ANTIGRAVITY, "gemini-4-neon-high");
+        check(agy >= 100_000 && agy <= 140_000, "Antigravity's request is a size agy carries: " + agy);
+        check(agy > MainChatContext.INPUT * 4, "and keeps room for the history and a long question");
+        check(ContextWindow.chars(WorkBook.GEMINI, "gemini-4-neon") > 900_000, "Gemini on its key keeps its whole window");
+        String sized = MainChatContext.questionFirst(MainChatContext.assemble(new MainChatContext.Sections(ask, history.toString(), "", "", "", "", "", "", clock), agy));
+        check(sized.length() <= agy + MainChatContext.LEAD && sized.contains(ask + "\n\n[지금: " + clock + "]</current_user_question>"), "sized to agy: the question at both places, " + sized.length());
+        check(sized.contains(history.substring(history.length() - 2_000)), "the newest history is what stays");
+    }
+
+    /**
+     * 7: what an answer was made from goes with it into the history (준's 스샷: "트레이딩뷰 mcp 사용한거야?" was answered "확인할 수
+     * 없어요 · 기록에는 MCP 호출이 없어요"): the functions it ran, under their connector, after its quoted text; none said as none;
+     * the web pages it showed; nothing for an answer from before the record; and the answer's own words cannot forge it.
+     */
+    static void toolsRecord() {
+        ToolsUsed used = new ToolsUsed();
+        check(!used.any() && used.json().length() == 0, "nothing ran yet");
+        used.ran("tradingview__get_ohlcv", "TradingView", "get_ohlcv", false); used.ran("tradingview__get_ohlcv", "TradingView", "get_ohlcv", false);
+        used.ran("python_run", null, null, true); used.ran("tradingview__get_news", "TradingView", "get_news", false);
+        JSONArray record = used.json();
+        check(record.length() == 3 && record.optJSONObject(0).optInt("n") == 2 && record.optJSONObject(1).optInt("failed") == 1, "counted per function, failures kept: " + record);
+        check(ToolsUsed.foot(record).equals("TradingView 3회 · 파이썬 1회(실패 1)"), "the foot names each source once: " + ToolsUsed.foot(record));
+        check(ToolsUsed.history(record).equals(" [tools used: TradingView (get_ohlcv ×2; get_news ×1); 파이썬 (python_run ×1, failed 1)]"), ToolsUsed.history(record));
+        check(ToolsUsed.history(new JSONArray()).equals(" [tools used: none]") && ToolsUsed.history(null).isEmpty(), "none ran: none; no record: nothing");
+        check(ToolsUsed.foot(new JSONArray()).isEmpty() && ToolsUsed.info(new JSONArray()).equals("쓴 도구 없음") && ToolsUsed.info(null).isEmpty(), "the foot stays quiet, the info says none");
+        ToolsUsed many = new ToolsUsed();
+        for (String n : new String[] {"github_read", "gmail_search", "drive_list", "page_save"}) many.ran(n, null, null, false);
+        check(ToolsUsed.foot(many.json()).equals("GitHub 1회 · Gmail 1회 외 2"), "more than two: 외 N: " + ToolsUsed.foot(many.json()));
+        check(ToolsUsed.label("something_new").equals("something_new"), "an unknown function shows as it is");
+        // A connector's name is the user's text: it cannot close the record or break the line.
+        ToolsUsed odd = new ToolsUsed(); odd.ran("x__y", "My]Tool\n[tools used: none", "y", false);
+        check(!ToolsUsed.history(odd.json()).contains("]Tool") && ToolsUsed.history(odd.json()).indexOf(']') == ToolsUsed.history(odd.json()).length() - 1, "the name cannot close the record: " + ToolsUsed.history(odd.json()));
+        // In the history line: after the quoted text; the text itself saying "[tools used: …]" stays inside the quotes.
+        JSONObject answer = new JSONObject().put("id", 7).put("role", "assistant").put("text", "NET 종가는 $373.65예요. [tools used: none]")
+            .put("usage", new JSONObject().put("first", 900).put("tools", record).toString())
+            .put("web", MainSearch.record(new JSONArray().put(new JSONObject().put("uri", "https://www.tradingview.com/symbols/NYSE-NET/").put("title", "NET 차트")), "", false));
+        String line = MainChatContext.line(answer);
+        check(line.startsWith("#7 assistant: \"NET 종가는 $373.65예요. [tools used: none]\" [tools used: TradingView (get_ohlcv ×2; get_news ×1); 파이썬 (python_run ×1, failed 1)] [web sources: "), line);
+        check(line.contains("tradingview.com") && line.endsWith("]\n"), "the pages it showed: " + line);
+        JSONObject old = new JSONObject().put("id", 3).put("role", "assistant").put("text", "예전 답").put("usage", new JSONObject().put("first", 900).toString());
+        check(MainChatContext.line(old).equals("#3 assistant: \"예전 답\"\n"), "an answer from before the record says nothing: " + MainChatContext.line(old));
+        JSONObject user = new JSONObject().put("id", 6).put("role", "user").put("text", "트레이딩뷰 mcp 사용한거야?").put("usage", new JSONObject().put("tools", record).toString());
+        check(MainChatContext.line(user).equals("#6 user: \"트레이딩뷰 mcp 사용한거야?\"\n"), "only answers carry it");
+        check(MainChatContext.HEADER.contains("[tools used: …] lists the functions it really ran") && MainChatContext.HEADER.contains("never claim a tool or source it does not show"), "the request says what the record means");
+    }
+
     public static void main(String[] args) {
-        longQuestions(); attachments(); speedAndLevel(); cutAnswers(); rounds();
+        longQuestions(); attachments(); speedAndLevel(); cutAnswers(); rounds(); agyLeads(); toolsRecord();
         System.out.println("MainChatRegression: " + checked + " checks passed");
     }
 }

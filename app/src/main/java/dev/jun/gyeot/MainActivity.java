@@ -4477,7 +4477,8 @@ public final class MainActivity extends Activity {
     /** Rebuilds only the Claude connection block when its state changes. */
     private void refreshClaude() {
         if (claudeBox == null) return;
-        String fingerprint = store.claude.connected() + "\u0000" + store.claude.notice + "\u0000" + store.claude.models() + "\u0000" + store.claude.model() + "\u0000" + store.claude.effort(store.claude.model());
+        String fingerprint = store.claude.connected() + "\u0000" + store.claude.notice + "\u0000" + store.claude.models() + "\u0000" + store.claude.model() + "\u0000" + store.claude.effort(store.claude.model())
+            + "\u0000" + checked.get(WorkBook.CLAUDE);
         if (fingerprint.equals(lastClaude)) return;
         lastClaude = fingerprint; claudeBox.removeAllViews();
         boolean connected = store.claude.connected();
@@ -4520,6 +4521,7 @@ public final class MainActivity extends Activity {
         ui.addRow(manage, ui.listRow(0, 0, "AI 역할 정하기", "두뇌로 Claude를 쓸지 골라요", ui.chevron(), () -> openSettings("ai")), false);
         ui.addRow(manage, ui.listRow(0, 0, "키 바꾸기", "새 키를 확인한 뒤 바꿔요", ui.chevron(), this::claudeKeySheet), false);
         claudeBox.addView(manage);
+        checkedLine(claudeBox, WorkBook.CLAUDE);
         LinearLayout off = ui.group();
         ui.addRow(off, ui.dangerRow("연결 해제", "이 기기의 API 키를 지워요", () -> confirm("이 기기의 Claude API 키를 지울까요?", "해제", store.claude::disconnect)), false);
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(16); claudeBox.addView(off, gap);
@@ -4535,22 +4537,72 @@ public final class MainActivity extends Activity {
         sheet.body.addView(ui.actions(ui.chip("Claude Console에서 키 만들기", () -> open("https://platform.claude.com/settings/keys"))));
         sheet.show();
     }
-    /** One short request with the chosen model, to show that the key, model and network work. */
+    /** One short request with the chosen model, to show that the key, model and network work: its line on Claude's page only. */
     private void testClaude() {
         String model = store.claude.model();
-        if (model.isBlank()) { store.error("먼저 모델을 골라 주세요."); return; }
-        store.status("Claude 연결을 확인하는 중…");
+        if (model.isBlank()) { check(WorkBook.CLAUDE, "먼저 모델을 골라 주세요.", false); return; }
+        String name = modelName(store.claude.models(), model);
+        check(WorkBook.CLAUDE, name + " 연결을 확인하는 중…", true);
         new Thread(() -> {
-            String result;
             try {
-                OpenAiClient.Result answer = ClaudeClient.complete(store.claude, model, search -> "Reply in Korean with one short sentence.", "연결 확인이에요. 짧게 인사해 줘.", false, "low", () -> {}, new java.util.concurrent.atomic.AtomicReference<>());
-                result = "Claude 연결 성공 ✓ · " + modelName(store.claude.models(), model) + " · " + answer.text.strip();
-                String shown = result; runOnUiThread(() -> store.status(shown.length() > 120 ? shown.substring(0, 120) + "…" : shown));
+                CheckAsk fake = askClaude;
+                String answer = fake != null ? fake.ask(model, "low")
+                    : ClaudeClient.complete(store.claude, model, search -> "Reply in Korean with one short sentence.", "연결 확인이에요. 짧게 인사해 줘.", false, "low", () -> {}, new java.util.concurrent.atomic.AtomicReference<>()).text;
+                check(WorkBook.CLAUDE, checkedSays("Claude", name, answer), true);
             } catch (Exception e) {
-                result = e instanceof java.io.IOException ? dev.jun.gyeot.core.Net.explain(e) : e.getMessage() == null ? "연결을 확인하지 못했어요." : e.getMessage();
-                String shown = result; runOnUiThread(() -> store.error(shown));
+                check(WorkBook.CLAUDE, failedSays(e), false);
             }
         }, "gyeot-claude-check").start();
+    }
+    /** One short request with the voice assistant's GPT model (its effort low, Standard speed), through this connection: subscription or key. */
+    private void testOpenAi() {
+        String model = store.openai.model();
+        if (model.isBlank()) { check(WorkBook.CHATGPT, "먼저 모델을 골라 주세요.", false); return; }
+        String name = gptName(model);
+        check(WorkBook.CHATGPT, name + " 연결을 확인하는 중…", true);
+        new Thread(() -> {
+            try {
+                String effort = store.openai.reasoningProfile(model).values().length > 1 ? "low" : null;
+                CheckAsk fake = askGpt;
+                String answer = fake != null ? fake.ask(model, effort)
+                    : OpenAiClient.complete(store.openai, model, search -> "Reply in Korean with one short sentence.", "연결 확인이에요. 짧게 인사해 줘.", false, effort, "standard", () -> {}, new java.util.concurrent.atomic.AtomicReference<>()).text;
+                check(WorkBook.CHATGPT, checkedSays("ChatGPT", name, answer), true);
+            } catch (Exception e) {
+                check(WorkBook.CHATGPT, failedSays(e), false);
+            }
+        }, "gyeot-openai-check").start();
+    }
+    private String gptName(String id) {
+        JSONArray models = store.openai.models();
+        for (int i = 0; i < models.length(); i++) { JSONObject m = models.optJSONObject(i); if (m != null && id.equals(m.optString("id"))) return m.optString("name", id); }
+        return id;
+    }
+    /**
+     * The last 연결 확인 of each connection, keyed by WorkBook engine, with whether it went: shown on that connection's own page
+     * (checkedLine). It was the status line, which every page shows: Claude's "Claude 연결 성공 ✓" sat on ChatGPT's page,
+     * which had no check of its own (준: "지피티 연결확인을 할 수가 없어 지피티인데 클로드 연결확인이 떠").
+     */
+    private final java.util.Map<String, String> checked = new java.util.concurrent.ConcurrentHashMap<>();
+    /** A 연결 확인 request's answer; null uses the real client (tests/ui/ConnectionCheckTests set a fake). */
+    interface CheckAsk { String ask(String model, String effort) throws Exception; }
+    static volatile CheckAsk askGpt, askClaude;
+    private void check(String engine, String line, boolean ok) { checked.put(engine, (ok ? "✓" : "!") + line); runOnUiThread(store::changed); }
+    static String checkedSays(String connection, String model, String answer) {
+        String said = answer == null ? "" : answer.strip().replaceAll("\\s+", " ");
+        if (said.length() > 80) said = said.substring(0, 80) + "…";
+        return connection + " 연결 성공 ✓ · " + model + (said.isEmpty() ? "" : " · " + said);
+    }
+    private static String failedSays(Exception e) {
+        return e instanceof java.io.IOException ? dev.jun.gyeot.core.Net.explain(e) : e.getMessage() == null ? "연결을 확인하지 못했어요." : e.getMessage();
+    }
+    /** The connection's last check under its 연결 관리, in the error color when it failed. */
+    private void checkedLine(LinearLayout box, String engine) {
+        String c = checked.get(engine);
+        if (c == null || c.length() < 2) return;
+        boolean ok = c.charAt(0) == '✓';
+        TextView line = ui.label(c.substring(1), 13, ok ? TEXT : ERROR); line.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0);
+        line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        box.addView(line);
     }
     private static String modelName(JSONArray models, String id) { JSONObject found = dev.jun.gyeot.core.ClaudeProtocol.find(models, id); return found == null ? id : found.optString("name", id); }
     /**
@@ -5703,7 +5755,7 @@ public final class MainActivity extends Activity {
         JSONObject who = store.openai.describe();
         String fingerprint = who + "\u0000" + store.openai.notice + store.openai.signingIn + store.openai.modelsStatus() + store.openai.models() + store.openai.model() + "\u0000" + store.reasoningEffort() + "\u0000" + store.openai.speed(store.openai.model())
             + store.openai.refused("code_interpreter") + store.openai.refused("image_generation") + store.openai.refused("mcp")
-            + store.codexImages.describe() + store.codexImages.notice + store.codexImages.signingIn;
+            + store.codexImages.describe() + store.codexImages.notice + store.codexImages.signingIn + "\u0000" + checked.get(WorkBook.CHATGPT);
         if (fingerprint.equals(lastOpenAi)) return;
         lastOpenAi = fingerprint; openAiBox.removeAllViews();
         String connectionMode = who.optString("mode"), account = who.optString("label");
@@ -5791,6 +5843,7 @@ public final class MainActivity extends Activity {
         if (!connectionMode.isEmpty()) {
             openAiBox.addView(ui.sectionHeader("연결 관리"));
             LinearLayout manage = ui.group();
+            if (!signingIn && !planMissing) ui.addRow(manage, ui.listRow(0, 0, "연결 확인", "고른 모델에 짧게 물어봐요", null, this::testOpenAi), false);
             ui.addRow(manage, ui.listRow(0, 0, "모델 새로고침", "최신 모델 목록을 다시 받아요", null, store.openai::refreshModelsAsync), false);
             ui.addRow(manage, ui.listRow(0, 0, "AI 역할 정하기", "두뇌로 ChatGPT를 쓸지 골라요", ui.chevron(), () -> openSettings("ai")), false);
             // Not while a sign-in is under way, so it cannot replace a key saved meanwhile. Without the plan the button above is the fix.
@@ -5802,6 +5855,7 @@ public final class MainActivity extends Activity {
                 ui.addRow(manage, ui.listRow(0, 0, "API 키로 바꾸기", "로그인 대신 OpenAI API 키로 연결해요", ui.chevron(), this::connectOpenAiKey), false);
             }
             openAiBox.addView(manage);
+            checkedLine(openAiBox, WorkBook.CHATGPT);
             LinearLayout off = ui.group();
             ui.addRow(off, ui.dangerRow("연결 해제", "진행 중인 분석은 실패로 끝날 수 있어요",
                 () -> confirm("이 기기의 ChatGPT 연결을 해제할까요? 진행 중인 분석 작업은 실패로 끝날 수 있어요.", "해제", store.openai::disconnect)), false);

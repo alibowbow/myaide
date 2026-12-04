@@ -172,10 +172,13 @@ final class MainAdapters {
         return new Reply(result.text, result.sources, result.note.replace(GrokWorkClient.SEARCH_REFUSED, "").strip(), "", unsearched, false, result.usage, result.limits);
     }
     /** NVIDIA NIM, Chat Completions: text only; stream_options.include_usage when usage is counted. */
-    /** Antigravity (agy in the app's Linux): one answer to the whole request, text only, shown when it comes. */
+    /**
+     * Antigravity (agy in the app's Linux): one answer to the whole request, text only, shown when it comes. The question also
+     * leads the request (MainChatContext.questionFirst): at the request's end alone, it was the part a long message lost.
+     */
     private static Reply antigravity(AppStore app, String model, String effort, MainRequest request, WorkTools tools, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         guard.run();
-        String prompt = request.instructions() + (tools == null ? "" : tools.instructions()) + "\n\n" + request.input();
+        String prompt = request.instructions() + (tools == null ? "" : tools.instructions()) + "\n\n" + MainChatContext.questionFirst(request.input());
         AgyRunner.Result r = AgyRunner.run(app.antigravity.context(), app.antigravity.slug(model, effort), app.antigravity.flag(model, effort), "", prompt, tools, request.onText(), null, guard, cancel, 600_000);
         return new Reply(r.text(), new JSONArray(), "");
     }

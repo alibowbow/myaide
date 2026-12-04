@@ -40,22 +40,15 @@ public final class AskVoice {
 
     /**
      * The questions that never change, as said aloud (VoiceControl.spoken of VoiceControl.confirmQuestion), each with the quiet
-     * car's yes and the one said over music, the likeliest first (준's logs: 앱 닫기, 길안내 끄기, 홈).
+     * car's yes and the one said over music, the likeliest first (준's logs: 앱 닫기, 길안내 끄기).
      */
     public static List<String> presets() {
         Set<String> out = new LinkedHashSet<>();
         List<JSONObject> acts = new ArrayList<>();
         acts.add(act("close_app"));
         acts.add(act("navigate_end"));
-        acts.add(act("phone_key", "key", "home"));
-        acts.add(act("phone_key", "key", "back"));
-        acts.add(act("phone_key", "key", "recents"));
-        acts.add(act("phone_key", "key", "notifications"));
-        acts.add(act("video_fullscreen", "on", true));
-        acts.add(act("video_fullscreen", "on", false));
-        acts.add(act("rotation", "mode", "landscape"));
-        acts.add(act("rotation", "mode", "portrait"));
-        acts.add(act("rotation", "mode", "auto"));
+        // A key, the direction and full screen are never asked any more (VoiceControl.dropped): no clip is made for them, and
+        // those saved before are no longer fixed, so they go after 60 days unused as a named question's do.
         acts.add(act("navigate"));
         acts.add(act("call"));
         acts.add(act("message"));

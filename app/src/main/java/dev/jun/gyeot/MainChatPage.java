@@ -743,7 +743,10 @@ final class MainChatPage implements AutoCloseable {
         if (!cut && List.of("error", "interrupted", "cancelled").contains(state) && m.optLong("reply_to") > 0)
             foot.addView(ui.ghost("다시 보내기", () -> resend(m.optLong("reply_to"))));
         // Another model answered because the chosen one could not (막히면 다음 모델로): its note says who, instead of the chosen model's name.
-        String caption = stamp(m), via = done ? Usage.via(m.optString("usage")) : ""; String model = modelLabel(m);
+        // The functions it really ran ("TradingView 3회"), so where its facts came from is on the page (core/ToolsUsed): right
+        // after the time, where a phone's narrow line never cuts it (the model is on the model line too).
+        String caption = stamp(m), via = done ? Usage.via(m.optString("usage")) : "", ranTools = done ? ToolsUsed.foot(ToolsUsed.of(m.optString("usage"))) : ""; String model = modelLabel(m);
+        if (!ranTools.isEmpty()) caption += " · " + ranTools;
         if (!via.isEmpty()) caption += " · " + via; else if (!model.isBlank()) caption += " · " + model;
         if (web.unsearched()) caption += " · " + MainSearch.UNSEARCHED;
         TextView meta = ui.text(caption, 11.5f, 450, MUTED); meta.setSingleLine(true); meta.setEllipsize(TextUtils.TruncateAt.END); meta.setPadding(ui.dp(done ? 6 : 2), 0, 0, 0);
@@ -1043,9 +1046,9 @@ final class MainChatPage implements AutoCloseable {
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(12); sheet.body.addView(danger, gap);
         if (done) {
             // 이 답의 정보: when and with which model, and what the turn took where the provider counted it.
-            String model = modelLabel(m), spent = Usage.foot(m.optString("usage"));
+            String model = modelLabel(m), spent = Usage.foot(m.optString("usage")), ran = ToolsUsed.info(ToolsUsed.of(m.optString("usage")));
             sheet.body.addView(ui.sectionHeader("이 답의 정보"));
-            TextView info = ui.text(stamp(m) + (model.isBlank() ? "" : " · " + model) + (spent.isEmpty() ? "" : "\n" + spent), FOOTNOTE, 450, MUTED);
+            TextView info = ui.text(stamp(m) + (model.isBlank() ? "" : " · " + model) + (spent.isEmpty() ? "" : "\n" + spent) + (ran.isEmpty() ? "" : "\n" + ran), FOOTNOTE, 450, MUTED);
             info.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)); info.setLineSpacing(ui.dp(4), 1); info.setTextIsSelectable(true); sheet.body.addView(info);
         }
         popup(sheet);

@@ -62,6 +62,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
+        drive1204();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -575,6 +576,27 @@ final class VoiceControlRegression {
     }
 
     /** 2026-12-03 17:58–18:06, 준's drive on the Fold (0.4.717): a place word after a misheard one, a bare "안내해줘", full screen. */
+    /**
+     * 2026-12-04 14:05 폰 기록: "홈 화면으로 가죠." and "홈 화면 가죠." over YouTube Music, 디시전 go_home 95% twice, and nothing
+     * was done: …가죠 was not read as an order, so a key named over music was let go (VoiceControl.dropped).
+     */
+    private static void drive1204() throws Exception {
+        for (String w : new String[]{"홈 화면으로 가죠.", "홈 화면 가죠.", "홈 화면으로 갑시다", "바탕화면으로 가죠", "홈으로 가죠", "홈으로 갑시다", "홈 화면으로 돌아가죠"}) {
+            does(w, true, false, "do", "phone_key", "key", "home");
+            check(dev.jun.gyeot.core.VoiceWords.ordered(w), "an order: " + w);
+            check(!VoiceControl.dropped(new JSONObject().put("tool", "phone_key").put("key", "home"), true, w), "the model's go_home is done over music: " + w);
+        }
+        for (String w : new String[]{"가로로 바꾸죠", "세로로 돌립시다"}) does(w, true, false, "do", "rotation", null, null);
+        for (String w : new String[]{"집으로 가죠", "회사로 갑시다"}) does(w, false, false, "do", "navigate", null, null);
+        for (String w : new String[]{"가죠", "갑시다", "출발하죠"}) check(dev.jun.gyeot.core.VoiceWords.bareGo(w), "a bare order to go: " + w);
+        for (String w : new String[]{"소리 줄이죠", "다음 곡 넘기죠", "화면 끄죠", "유튜브 켭시다"}) check(dev.jun.gyeot.core.VoiceWords.ordered(w), "an order: " + w);
+        // Still talk: a name alone over music, a lyric's ending that is no order.
+        for (String w : new String[]{"홈 화면", "그렇죠", "좋죠", "사랑이죠", "홈으로!"}) {
+            check(!dev.jun.gyeot.core.VoiceWords.ordered(w), "not an order: " + w);
+            check(VoiceControl.dropped(new JSONObject().put("tool", "phone_key").put("key", "home"), true, w), "let go over music: " + w);
+        }
+    }
+
     private static void drive1203() throws Exception {
         // 17:58:29 "천천히 집 가자." (준 said no 천천히: the recognizer wrote it) → 디시전 ignore 79%: one short first word is let go.
         does("천천히 집 가자.", false, false, "do", "navigate", "destination", "집");
@@ -922,13 +944,22 @@ final class VoiceControlRegression {
         check(VoiceControl.confirmFirst(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마한테 전화해") && !VoiceControl.confirmFirst(new JSONObject().put("tool", "open_app").put("app", "카카오톡"), true, "카톡 열어"), "the rest as before");
 
         // A key or the screen's direction a model picks for a name with no order in it (the free model answered phone_key home to
-        // a radio's "홈으로!" and rotation to a video's "세로 화면"): asked; an order is done.
+        // a radio's "홈으로!" and rotation to a video's "세로 화면"): never asked (준: "이거 안 뜨게 해줘, 쓸데없는 경우에 물어봐":
+        // "홈 화면으로 갈까요?" over YouTube Music). While something plays a name alone is dropped; in a quiet car it is done.
         JSONObject homeKey = new JSONObject().put("tool", "phone_key").put("key", "home"), upright = new JSONObject().put("tool", "rotation").put("mode", "portrait");
-        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면", "뒤로", "알림창", "최근 앱"}) check(VoiceControl.confirmFirst(homeKey, true, w) && VoiceControl.confirmFirst(homeKey, false, w), "a key on a name alone waits for a yes: " + w);
-        for (String w : new String[]{"세로 화면", "가로 모드", "세로", "가로 방향으로"}) check(VoiceControl.confirmFirst(upright, true, w), "the direction on a name alone waits for a yes: " + w);
-        for (String w : new String[]{"홈 화면으로 좀 가 줄래", "첫 화면으로 돌아가 줘", "뒤로 한 번 가 줘", "화면 좀 세로로 돌려", "가로로 눕혀 줘요"}) check(!VoiceControl.confirmFirst(homeKey, true, w) && !VoiceControl.confirmFirst(upright, true, w), "an order: done: " + w);
-        same("홈 화면으로 갈까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(homeKey), "the key's question");
-        same("화면을 세로로 돌릴까요? ‘응 해 줘’ 하면 할게요", VoiceControl.confirmQuestion(upright, true), "the direction's question, on music");
+        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면", "뒤로", "알림창", "최근 앱", "세로 화면", "가로 모드"}) for (boolean playing : new boolean[]{false, true})
+            check(!VoiceControl.confirmFirst(homeKey, playing, w) && !VoiceControl.confirmFirst(upright, playing, w), "a key or the direction is never asked: " + w);
+        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면"}) check(VoiceControl.dropped(homeKey, true, w) && !VoiceControl.dropped(homeKey, false, w), "home named: dropped over music, done in a quiet car: " + w);
+        for (String w : new String[]{"세로 화면", "세로", "가로 방향으로"}) check(VoiceControl.dropped(upright, true, w) && !VoiceControl.dropped(upright, false, w), "the direction named: the same: " + w);
+        for (String w : new String[]{"그대 곁으로", "집에 가고 싶어", "오늘 날씨 좋다"}) for (boolean playing : new boolean[]{false, true})
+            check(VoiceControl.dropped(homeKey, playing, w) && VoiceControl.dropped(upright, playing, w), "words that name neither: dropped, music or not: " + w);
+        for (String w : new String[]{"홈 화면으로 좀 가 줄래", "첫 화면으로 돌아가 줘", "뒤로 한 번 가 줘", "화면 좀 세로로 돌려", "가로로 눕혀 줘요"}) for (boolean playing : new boolean[]{false, true})
+            check(!VoiceControl.dropped(homeKey, playing, w) && !VoiceControl.dropped(upright, playing, w) && !VoiceControl.confirmFirst(homeKey, playing, w), "an order: done: " + w);
+        JSONObject back = new JSONObject().put("tool", "phone_key").put("key", "back"), shade = new JSONObject().put("tool", "phone_key").put("key", "notifications"), full = new JSONObject().put("tool", "video_fullscreen").put("on", true);
+        check(!VoiceControl.dropped(back, false, "뒤로") && VoiceControl.dropped(back, false, "홈 화면"), "each key by its own name");
+        check(!VoiceControl.dropped(shade, false, "알림창") && !VoiceControl.dropped(full, false, "유튜브 전체 화면") && !VoiceControl.dropped(full, false, "영상 크게"), "the shade, full screen");
+        check(!VoiceControl.dropped(homeKey, false, "창 내려서 백그라운드로"), "the window put away is the home screen named");
+        check(!VoiceControl.dropped(new JSONObject().put("tool", "navigate_end"), true, "이제 끝내자") && !VoiceControl.dropped(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마"), "only the harmless are dropped; the rest still ask");
         check(VoiceControlPrompt.rules().contains("이름만 들린"), "the model is told a name alone is a fragment");
 
         // The confirm after 안내종료 ("안내를 종료할까요?" → 종료 · 확인 · 예 · 네): only a button whose whole words are the answer.
@@ -982,7 +1013,9 @@ final class VoiceControlRegression {
             // As the app asks: with the words (the end of guidance or of the app in front on words that say nothing of what waits too).
             String own = c == null ? "" : dev.jun.gyeot.core.VoiceWords.withoutPrompts(VoiceControl.clean(c.optString("words")));
             boolean waits = d.kind() == VoiceControl.Kind.DO && VoiceControl.confirmFirst(d.act(), playing, own);
-            decided.put(new JSONObject().put("kind", d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
+            // A key, the direction or full screen for words that do not ask for it is dropped quietly, as the app does: ignored.
+            boolean dropped = d.kind() == VoiceControl.Kind.DO && VoiceControl.dropped(dev.jun.gyeot.core.VoiceWords.meant(d.act(), own), playing, own);
+            decided.put(new JSONObject().put("kind", dropped ? "IGNORE" : d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
         }
         Files.writeString(out, decided.toString(1), StandardCharsets.UTF_8);
     }
@@ -1013,7 +1046,8 @@ final class VoiceControlRegression {
         same("whisper", MicShare.fallback(true), "to Groq Whisper (free)");
         same("", MicShare.fallback(false), "never to the paid Gemini key by itself");
 
-        // Gemini 디시전's tap: one that sends, calls or pays, or any while music plays, waits for a spoken yes.
+        // Gemini 디시전's tap: one that sends, calls or pays waits for a spoken yes; any other is never asked, and while music
+        // plays it is done only when the words name what it presses (VoiceControl.dropped).
         org.json.JSONObject screen = new org.json.JSONObject().put("snapshot_id", "s1").put("app", "com.kakao.talk").put("elements", new org.json.JSONArray()
             .put(new org.json.JSONObject().put("id", "e7").put("text", "전송").put("flags", "click"))
             .put(new org.json.JSONObject().put("id", "e8").put("text", "사진").put("flags", "click")));
@@ -1022,7 +1056,11 @@ final class VoiceControlRegression {
         same("tap", send.optString("tool"), "a tap is an act the checks know");
         check(VoiceControl.confirmFirst(send, false), "tap ‘전송’ waits for a yes");
         check(!VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진 눌러"), false), "tap ‘사진’ said plainly with nothing playing: at once");
-        check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진"), true), "any tap while music plays waits for a yes");
+        check(!VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진"), true), "a plain tap while music plays is not asked");
+        check(!VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "사진"), true, "사진"), "its label named over music: done");
+        check(VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "그대 곁으로"), true, "그대 곁으로"), "a lyric that names nothing on the screen: dropped");
+        check(!VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "그대 곁으로"), false, "그대 곁으로"), "with nothing playing a plain tap is done as before");
+        check(!VoiceControl.dropped(send, true, "보내") && VoiceControl.confirmFirst(send, true), "‘전송’ is never dropped: asked");
         check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "엄마한테 보내"), false), "words that send: waits");
         check(VoiceControl.confirmQuestion(send).contains("‘전송’ 누를까요?"), "the question: " + VoiceControl.confirmQuestion(send));
 

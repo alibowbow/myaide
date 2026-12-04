@@ -11,11 +11,10 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.730: Meta Radar V2: AI call logs and checked answers, one catalyst per event read at its source, intraday actual vs
-        //  projected volume, splits and ticker changes, the whole-market panel and early signals, news/policy/paper narratives first,
-        //  and a backtest bought at the next open on the members the radar had then)
-        versionCode 755
-        versionName '0.4.730'
+        // (0.4.735: both lines in one build: Meta Radar V2 (0.4.730) with 0.4.731~0.4.734 (음성조작 홈·회전·전체 화면 묻지 않음,
+        //  ChatGPT 연결 확인, 메인 대화 Antigravity 질문, 녹화 중 오른쪽 바, "…가죠"))
+        versionCode 760
+        versionName '0.4.735'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
