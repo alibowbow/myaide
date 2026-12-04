@@ -538,6 +538,73 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.close();
   }
 
+  // News, policy, papers and filings (지시서 §2, §14): the narratives found outside the themes on 신규, each source in the data card,
+  // a theme's attention with what it was made of (자료 부족 when too little).
+  for (const [w, hgt] of [[412, 860], [841, 701]]) {
+    const real = read('overview'), nx = read('narratives_example');
+    // the sample's market lists INTC but not AMKR, so its narrative was not registered (two listed companies needed): one is put in here
+    check(nx.found.length === 1 && (real.narratives || {}).registered && real.narratives.registered.length === 0 && real.narratives.found.length === 1,
+      w + ' news: the sample has a narrative outside the themes, not registered with one listed company');
+    const found = nx.found.map(f => Object.assign({}, f, { tickers: ['AMKR', 'INTC'], companies: ['AMKOR TECHNOLOGY, INC.', 'INTEL CORP'] }));
+    const registered = [{ key: 'n_x', theme: 'c_glass_core', name: 'glass core · core substrate', at: real.narratives.at }];
+    const ov = Object.assign({}, real, { narratives: Object.assign({}, real.narratives, { found, registered }) });
+    const { page, errors } = await open(browser, w, hgt, { overview: () => ov });
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme }); await page.reload(); await page.waitForSelector('#main .card');
+      await page.click('#tabs .chip:text-is("신규")'); await page.waitForTimeout(200);
+      const r = await page.evaluate(() => {
+        const rgb = c => { const m = c.match(/[\d.]+/g).map(Number); return /^color\(/.test(c) ? m.slice(0, 3).map(x => x * 255) : m.slice(0, 3); };
+        const lum = c => { const [r, g, b] = rgb(c).map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const cards = [...document.querySelectorAll('#main .card')];
+        const c = cards.find(x => /먼저 보인 서사/.test(x.querySelector('h2') ? x.querySelector('h2').textContent : ''));
+        if (!c) return null;
+        const bg = getComputedStyle(c).backgroundColor;
+        const links = [...c.querySelectorAll('.links button')];
+        const tooWide = links.filter(b => b.getBoundingClientRect().right > c.getBoundingClientRect().right + 1).length;
+        return { text: c.innerText, at: cards.indexOf(c), links: links.map(b => b.textContent), title: links.map(b => b.title), tooWide,
+          worst: Math.min(...[...c.querySelectorAll('.tiny, .note, .links button, b')].map(x => ratio(getComputedStyle(x).color, getComputedStyle(x).backgroundColor === 'rgba(0, 0, 0, 0)' ? bg : getComputedStyle(x).backgroundColor))) };
+      });
+      check(r && r.at === 1, w + ' news ' + scheme + ': on 신규 right after the early signals (' + (r && r.at) + ')');
+      check(r && r.text.includes(found[0].name) && /테마 밖/.test(r.text) && /이야기 4개 · 사이트 4곳/.test(r.text) && /공시에서 이 낱말을 쓴 회사: AMKR, INTC/.test(r.text),
+        w + ' news ' + scheme + ': the narrative, how many stories and sites, the companies ' + JSON.stringify(r && r.text.slice(0, 240)));
+      check(r && r.links.filter(t => / · /.test(t)).length >= 3 && r.links.some(t => /tomshardware\.com · Why glass core substrate/.test(t)), w + ' news ' + scheme + ': its stories as links (site · title)');
+      check(r && /후보 테마로 등록:/.test(r.text) && r.text.includes(registered[0].name), w + ' news ' + scheme + ': the one registered as a candidate is named');
+      check(r && /TF-IDF/.test(r.text) && /AI가 쓴 결과 수는 안 씀/.test(r.text) && /모은 글 15건/.test(r.text), w + ' news ' + scheme + ': how it was found, said');
+      check(r && r.tooWide === 0, w + ' news ' + scheme + ': long titles stay inside the card');
+      check(r && r.worst >= 4.5, w + ' news ' + scheme + ': text readable (worst ' + (r ? r.worst.toFixed(2) : '-') + ':1)');
+      check(await sideways(page) <= 0, w + ' news ' + scheme + ': no sideways scroll');
+      if (shots) {
+        await page.evaluate(() => { const c = [...document.querySelectorAll('#main .card')].find(x => /먼저 보인 서사/.test(x.innerText)); c && c.scrollIntoView({ block: 'start' }); });
+        await page.screenshot({ path: path.join(shots, 'radar_news_' + w + '_' + scheme + '.png'), fullPage: false });
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.reload(); await page.waitForSelector('#main .card');
+    await page.click('#tabs .chip:text-is("신규")'); await page.waitForTimeout(200);
+    await page.click('#main .card:has(h2:text("먼저 보인 서사")) .links button >> nth=0');
+    const opened = (await asked(page)).filter(x => x[0] === 'open').map(x => x[1]);
+    check(opened.length === 1 && opened[0] === found[0].stories[0].url, w + ' news: a story opens through the app ' + opened[0]);
+    // the data card: each news source with its clock and what it gave
+    await page.click('#tabs .chip:text-is("개요")'); await page.waitForTimeout(150);
+    const feeds = await page.evaluate(() => { const c = [...document.querySelectorAll('#main .card')].find(x => (x.querySelector('h2') || {}).textContent === '데이터'); return c ? c.innerText : ''; });
+    check(/연방 관보/.test(feeds) && /6시간마다 · \d+건/.test(feeds) && /arXiv/.test(feeds) && /GDELT 테마별 기사 수/.test(feeds) && /GDELT 뉴스 목록/.test(feeds) && /Hacker News/.test(feeds),
+      w + ' news: each source in the data status with its clock ' + JSON.stringify(feeds.slice(0, 300)));
+    // a theme's attention: what it was made of, or 자료 부족
+    const det = JSON.parse(fs.readFileSync(path.join(SAMPLE, 'detail', 'pqc.json'), 'utf8'));
+    await page.evaluate(id => window.openDetail && window.openDetail(id), 'pqc'); await page.waitForSelector('[data-attention]');
+    const att = await page.evaluate(() => document.querySelector('[data-attention]').innerText);
+    check(det.attention && /^관심도 /.test(att) && /글 \d+건 · 사이트 \d+곳/.test(att) && (/GDELT/.test(att)), w + ' news: pqc\'s attention and what it was made of ' + JSON.stringify(att));
+    const quiet = fs.readdirSync(path.join(SAMPLE, 'detail')).map(f => JSON.parse(fs.readFileSync(path.join(SAMPLE, 'detail', f), 'utf8'))).find(d => d.attention && d.attention.score === null && d.id);
+    if (quiet) {
+      await page.evaluate(() => window.closeDetail && window.closeDetail());
+      await page.evaluate(id => window.openDetail && window.openDetail(id), quiet.id); await page.waitForTimeout(250);
+      const qa = await page.evaluate(() => { const x = [...document.querySelectorAll('[data-attention]')].pop(); return x ? x.innerText : ''; });
+      check(/관심도 자료 부족/.test(qa) && /자료 부족 · 10일 동안/.test(qa), w + ' news: a theme with too little is 자료 부족, not zero ' + JSON.stringify(qa));
+    } else check(false, w + ' news: the sample has a theme with too little news');
+    check(errors.length === 0, w + ' news: no page errors ' + JSON.stringify(errors));
+    await page.close();
+  }
+
   // Nothing yet: what it does and a 시작 that asks the app to refresh; the status hook shows the work.
   {
     const { page } = await open(browser, 412, 860, { overview: () => ({ empty: true }) });

@@ -20,13 +20,13 @@
    · 테마 그룹: seven fixed hues in the order validated for color blindness (dataviz validate_palette, adjacent pairs, light and dark);
    · 상태 11단계: a hue per lifecycle state, always with its name; 순환 4사분면: the RRG colors made color-blind safe.
    Dark values come from the same ramps stepped for the dark card (data-theme="dark", set from the app's color-scheme). */
-:root{--up:#e0443a;--down:#3b6fe0;--up-ink:#c22c26;--down-ink:#2d5dcc;--accent:#00796b;--accent-soft:rgba(0,150,130,.12);--on-accent:#fff;--caution:#e07a00;
+:root{--up:#e0443a;--down:#3b6fe0;--up-ink:#c22c26;--down-ink:#2d5dcc;--accent:#00796b;--link-ink:#00695c;--accent-soft:rgba(0,150,130,.12);--on-accent:#fff;--caution:#e07a00;
   --g0:#8b8a85;--g1:#257de0;--g2:#f47230;--g3:#00b894;--g4:#f2a600;--g5:#ee7fac;--g6:#008a17;--g7:#6a4ce2;
   --h0:#dffbf5;--h1:#bdf1e7;--h2:#8fe4d5;--h3:#5bd2c0;--h4:#26b9a7;--h5:#009e8d;--h6:#007e70;--h7:#006156;--h-ink:#0b1f1c;--h-ink2:#fff;
   --u1:#ffdeda;--u2:#ffb9b0;--u3:#fb8276;--u4:#d93a33;--d1:#dbe9ff;--d2:#b5cffc;--d3:#81aaf7;--d4:#3b6fe0;--r0:#ecebe7;--r-ink:#1f1a18;--r-ink2:#fff;
   --s-none:#a19f97;--s-latent:#7d8a99;--s-early:#00a08c;--s-ignite:#f47230;--s-spread:#e39b00;--s-lead:#e0443a;--s-hot:#d6457f;--s-dist:#7a52d8;
   --s-decline:#3b6fe0;--s-react:#2a9a3c;--q-lead:#00a08c;--q-weak:#e39b00;--q-lag:#e0443a;--q-imp:#3b6fe0}
-:root[data-theme=dark]{--up:#ff6b5f;--down:#6f9af0;--up-ink:#ff6b5f;--down-ink:#6f9af0;--accent:#4fd1bd;--accent-soft:rgba(79,209,189,.15);--on-accent:#06201c;--caution:#f0a040;
+:root[data-theme=dark]{--up:#ff6b5f;--down:#6f9af0;--up-ink:#ff6b5f;--down-ink:#6f9af0;--accent:#4fd1bd;--link-ink:#4fd1bd;--accent-soft:rgba(79,209,189,.15);--on-accent:#06201c;--caution:#f0a040;
   --g0:#8f8d86;--g1:#338ced;--g2:#e76624;--g3:#00a888;--g4:#d28e05;--g5:#e24d8b;--g6:#0aac23;--g7:#9887ef;
   --h0:#1a3632;--h1:#164942;--h2:#0d6056;--h3:#007a6d;--h4:#009585;--h5:#18b3a1;--h6:#47d0bd;--h7:#83ead9;--h-ink:#eaf7f4;--h-ink2:#06201c;
   --u1:#502824;--u2:#7a342e;--u3:#b24039;--u4:#ec544b;--d1:#243554;--d2:#314c7e;--d3:#4069b6;--d4:#5e8fed;--r0:#34332f;--r-ink:#f6eeec;--r-ink2:#1a0b09;
@@ -196,7 +196,7 @@ tr.tap:active td{background:var(--fill)}
 .nums span{display:block;font-size:10.5px;color:var(--muted)}
 .nums b{font-weight:650;font-variant-numeric:tabular-nums}
 .links{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-.links button{border:0;background:var(--fill);border-radius:10px;font-size:11.5px;padding:3px 8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent)}
+.links button{border:0;background:var(--fill);border-radius:10px;font-size:11.5px;padding:3px 8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--link-ink,var(--accent))}
 input,select{font:inherit;color:var(--text);background:var(--fill);border:0;border-radius:10px;height:36px;padding:0 10px;min-width:0}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 .form{display:grid;gap:8px}
@@ -712,6 +712,25 @@ function earlyCard(o, full) {
     full ? movedBox : null,
     coverage, full ? h('div', {class: 'note'}, e.method || '', ' · 관찰 후보이고 매수·매도 신호가 아니에요') : null);
 }
+// 뉴스·정책·논문·공시에서 테마북 밖으로 묶인 이야기 (News): 이름, 몇 개·몇 곳, 공시에서 그 낱말을 말한 회사, 이야기 링크
+function narrativeCard(o) {
+  const n = o.narratives || null, found = n ? n.found || [] : [];
+  const head = h('span', {class: 'tiny muted'}, n ? [kst(n.at_label), '이야기 ' + (n.stories || 0) + '개', '사건 ' + (n.events || 0) + '개'].join(' · ') : '');
+  if (!n) return card('뉴스·정책에서 먼저 보인 서사', head, empty('아직 뉴스·정책을 모으지 않았어요 · 다음 계산부터 모아요'));
+  const src = Object.entries(n.by_source || {}).map(([k, v]) => ({federal_register: '관보', arxiv: 'arXiv', gdelt: '뉴스', hn: 'HN'}[k] || k) + ' ' + v).join(' · ');
+  return card('뉴스·정책에서 먼저 보인 서사', head,
+    found.length ? h('div', {class: 'list'}, found.map(f => h('div', {class: 'row'}, h('div', {class: 'grow', style: 'min-width:0'},
+      h('div', {class: 'ell'}, h('b', null, f.name || (f.terms || []).slice(0, 2).join(' · ')), ' ', f.registered ? h('span', {class: 'tag ok'}, '후보 테마') : h('span', {class: 'tag up'}, '테마 밖')),
+      h('div', {class: 'tiny muted', style: 'white-space:normal'}, '이야기 ' + f.docs + '개 · 사이트 ' + f.sources + '곳 · 새로움 ' + fix(f.novelty, 2)
+        + ((f.tickers || []).length ? ' · 공시에서 이 낱말을 쓴 회사: ' + f.tickers.join(', ') : (f.companies || []).length ? ' · 공시 회사 ' + f.companies.length + '곳 (상장 기호 없음)' : ' · 관련 회사 아직 모름')),
+      h('div', {class: 'links'}, (f.stories || []).slice(0, 3).map(x => h('button', {onclick: () => open(x.url), title: x.url, style: 'max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},
+        (x.site || host(x.url)) + ' · ' + x.title))),
+      f.registered && known(f.registered) ? h('button', {class: 'tag up', style: 'border:0;cursor:pointer', onclick: () => openDetail(f.registered)}, '후보 테마 보기 ›') : null)))) :
+      empty('이번엔 테마 밖에서 묶인 서사가 없어요'),
+    (n.registered || []).length ? h('div', {class: 'links', style: 'margin-top:6px'}, h('span', {class: 'tiny muted', style: 'align-self:center'}, '후보 테마로 등록:'),
+      n.registered.map(x => h('button', {onclick: () => known(x.theme) ? openDetail(x.theme) : toast('신규 탭의 새 테마 후보에 있어요')}, x.name))) : null,
+    h('div', {class: 'note'}, '모은 글 ' + (n.docs || 0) + '건' + (src ? ' (' + src + ')' : '') + ' · ' + (n.method || ''), ' · 출처별 상태는 개요의 데이터에')); 
+}
 function earlyGroup(g) {
   const themed = g.themed > 0 ? '테마 ' + g.themed + '종목' + (g.main_theme ? ' (' + themeName(g.main_theme) + ')' : '') : '모두 테마 밖';
   return h('div', {class: 'row'}, h('div', {class: 'grow'},
@@ -739,6 +758,7 @@ async function emerging(m) {
   const o = S.ov;
   const box = h('div'); m.append(box);
   box.append(earlyCard(o, true));
+  box.append(narrativeCard(o));
   let d = null; try { d = await api('desk'); } catch (e) { d = {candidates: []}; }
   const cands = (d.candidates || []).filter(c => c.status === 'candidate');
   box.append(card('새 테마 후보', h('span', {class: 'tiny muted'}, cands.length + '개'), cands.length ? h('div', {class: 'list'}, cands.map(c => h('div', {class: 'row'},
@@ -1397,7 +1417,7 @@ function detailView(d, id) {
       d.data_age > 0 ? h('div', {class: 'tiny warn'}, '일봉이 ', d.data_age, '거래일 늦어요') : null, d.note ? h('div', {class: 'tiny muted'}, d.note) : null),
     card('숫자', null, kp, chart(d.snapshot && d.snapshot.series)),
     card('점수', h('span', {style: 'display:flex;align-items:center;gap:8px'}, h('span', {class: 'tiny muted'}, '막대를 누르면 구성'),
-      h('button', {class: 'qa', onclick: () => guide('scores')}, '점수 설명')), scoreBars(d)),
+      h('button', {class: 'qa', onclick: () => guide('scores')}, '점수 설명')), scoreBars(d), attentionLine(d.attention)),
     (d.reasons || []).length ? card('지금 상태의 근거', null, h('ul', {class: 'small', style: 'margin:0;padding-left:18px'}, d.reasons.map(r => h('li', null, r)))) : null,
     card('종목', h('span', {class: 'tiny muted'}, (d.member_list || []).length + '개'), members(d)),
     card('촉매', h('span', {class: 'tiny muted'}, '검증 ' + (d.cat_verified || 0) + ' / ' + (d.cat_n || 0)), catalysts(d)),
@@ -1441,6 +1461,12 @@ function scoreBars(d) {
     row.onclick = () => row.classList.toggle('open');
     return row;
   }), h('div', {class: 'note'}, '청록: 높을수록 좋음 · 주황(과열·위험): 높을수록 조심 · 흐린 막대: 데이터가 60% 아래라 덜 믿을 만한 점수'));
+}
+// 관심도 (§14): 기사 수·사이트·글쓴이·새로움에서 · 자료가 모자라면 그렇게 말한다 (AI가 쓴 결과 수는 쓰지 않음)
+function attentionLine(a) {
+  if (!a) return h('div', {class: 'note'}, '관심도: 아직 뉴스·정책을 모으지 않았어요 (자료 부족)');
+  return h('div', {class: 'note', 'data-attention': '1'}, h('b', null, '관심도 ' + (good(a.score) ? Math.round(a.score * 100) : '자료 부족')), ' · ', a.note || '',
+    good(a.score) && good(a.novelty) ? ' · 새 이야기 ' + Math.round(a.novelty * 100) + '%' : '');
 }
 function members(d) {
   const rel = d.relation_labels || {}, ver = d.verified_labels || {}, roles = d.roles || {}, fil = d.filings || {};

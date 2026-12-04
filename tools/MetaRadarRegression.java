@@ -94,6 +94,7 @@ public final class MetaRadarRegression {
         detections();
         actions(bars);
         early(bars);
+        news();
 
         System.out.println("MetaRadarRegression: " + pass + " passed, " + fail + " failed");
         for (String f : failures) System.out.println("  FAIL " + f);
@@ -2281,5 +2282,297 @@ public final class MetaRadarRegression {
         Radar.Run er = Radar.run(ein);
         check("engine: the run measures the panel (" + er.early.note() + ")", ein.panel.size() == Panel.KEEP && er.early.measured() > 0 && er.early.stock("LAES") != null);
         check("engine: LAES, up 200% in 20 days, is not early", er.early.stock("LAES").stage().equals("moved"));
+    }
+
+    // ---- narrative-first: news, policy, papers and filings → stories → events → narratives → candidate themes; attention (§2, §14) ----
+
+    static String nfx(String name) throws Exception { return Files.readString(fx("news/" + name)); }
+    /** The public APIs the news collection asks, from the fixtures (each in the format its documentation gives). */
+    static final class NewsNet implements Engine.Net {
+        final List<String> asked = new ArrayList<>(); final List<Map<String, String>> headers = new ArrayList<>();
+        boolean gdelt429, frHtml;
+        @Override public Engine.Reply get(String url, Map<String, String> h) throws java.io.IOException {
+            asked.add(url); headers.add(h);
+            try {
+                if (url.startsWith("https://www.federalregister.gov/api/v1/documents.json"))
+                    return frHtml ? new Engine.Reply(200, "<html><body>Service unavailable</body></html>")
+                            : new Engine.Reply(200, url.contains("conditions%5Bterm%5D") ? "{\"count\":0,\"results\":[]}" : nfx("federal_register.json"));
+                if (url.startsWith("https://export.arxiv.org/api/query")) return new Engine.Reply(200, nfx("arxiv.xml"));
+                if (url.startsWith("https://api.gdeltproject.org/api/v2/doc/doc")) {
+                    if (gdelt429) return new Engine.Reply(429, "Please limit requests to one every 5 seconds");
+                    return new Engine.Reply(200, url.contains("mode=timelinevolraw") ? nfx("gdelt_volume.json") : nfx("gdelt_artlist.json"));
+                }
+                if (url.startsWith("https://hn.algolia.com/api/v1/search")) return new Engine.Reply(200, nfx("hn.json"));
+                if (url.startsWith("https://efts.sec.gov/LATEST/search-index")) return new Engine.Reply(200, nfx("sec_fts.json"));
+            } catch (Exception e) { throw new java.io.IOException(e); }
+            return new Engine.Reply(404, "");
+        }
+        int count(String part) { int n = 0; for (String u : asked) if (u.contains(part)) n++; return n; }
+    }
+
+    static void news() throws Exception {
+        long now = et(2026, 12, 2, 20, 30);
+        ThemeBook book = ThemeBook.seeds(0);
+        // the adapters
+        List<News.Doc> fr = News.federalRegister(new JSONObject(nfx("federal_register.json")));
+        check("news: the Federal Register's results, each with its agencies and type", fr.size() == 2 && fr.get(0).agencies().contains("Executive Office of the President")
+                && fr.get(0).type().equals("Presidential Document") && fr.get(1).agencies().size() == 2 && fr.get(0).site().equals("federalregister.gov"));
+        check("news: a Federal Register date is its 8:45 ET public inspection that day", fr.get(0).at() == et(2026, 11, 30, 8, 45));
+        String fru = News.federalRegisterUrl("presidential", "", LocalDate.of(2026, 11, 18));
+        check("news: the Federal Register is asked for presidential documents since a date, with the fields read", fru.contains("conditions%5Btype%5D%5B%5D=PRESDOCU")
+                && fru.contains("conditions%5Bpublication_date%5D%5Bgte%5D=2026-11-18") && fru.contains("fields%5B%5D=html_url") && fru.contains("fields%5B%5D=agencies"));
+        check("news: a theme's term goes in quoted", News.federalRegisterUrl("", "\"post-quantum\"", LocalDate.of(2026, 11, 18)).contains("conditions%5Bterm%5D=%22post-quantum%22")
+                && News.federalRegisterUrl("significant", "", LocalDate.of(2026, 11, 18)).contains("conditions%5Bsignificant%5D=1"));
+        List<News.Doc> ax = News.arxiv(nfx("arxiv.xml"));
+        check("news: arXiv's Atom entries: the abstract page, the title on one line, the first author, the category, the first version's time", ax.size() == 2
+                && ax.get(0).url().equals("http://arxiv.org/abs/2612.00412v1") && ax.get(0).title().equals("Below-threshold error correction on a 105-qubit quantum processor")
+                && ax.get(0).author().equals("A. Researcher") && ax.get(0).type().equals("quant-ph") && ax.get(0).at() == Instant.parse("2026-12-01T18:59:58Z").toEpochMilli()
+                && ax.get(1).at() == Instant.parse("2026-11-30T14:00:00Z").toEpochMilli() && ax.get(1).text().contains("&") && !ax.get(1).text().contains("&amp;"));
+        check("news: an answer that is not Atom gives nothing (not a crash)", News.arxiv("<html><body>Rate exceeded</body></html>").isEmpty() && News.arxiv(null).isEmpty());
+        List<News.Doc> gd = News.gdelt(new JSONObject(nfx("gdelt_artlist.json")));
+        check("news: GDELT's articles: the time seen (UTC), the site, a ticker the title names", gd.size() == 9 && gd.get(0).at() == Instant.parse("2026-12-01T13:00:00Z").toEpochMilli()
+                && gd.get(0).site().equals("globenewswire.com") && gd.get(0).tickers().equals(List.of("LAES")) && gd.get(2).site().equals("yahoo.com"));
+        check("news: GDELT is asked in English, as an article list, newest first", News.gdeltUrl("\"rare earth\"", "1d", 50).contains("mode=artlist")
+                && News.gdeltUrl("\"rare earth\"", "1d", 50).contains("sourcelang%3Aenglish") && News.gdeltUrl("x", "1d", 50).contains("sort=datedesc"));
+        Map<Integer, Integer> vol = News.gdeltVolume(new JSONObject(nfx("gdelt_volume.json")));
+        check("news: GDELT's daily article counts by day", vol.size() == 30 && vol.get(day(2026, 12, 2)) == 90 && vol.get(day(2026, 11, 29)) == 20 && vol.get(day(2026, 11, 30)) == 70);
+        check("news: an unreadable count answer is empty", News.gdeltVolume(new JSONObject("{}")).isEmpty() && News.gdelt(new JSONObject("{\"status\":\"error\"}")).isEmpty());
+        check("news: a theme's words as one query (its first phrases, quoted)", News.themeQuery(book.theme("pqc")).equals("(\"post-quantum\" OR \"pqc\" OR \"quantum-safe\" OR \"quantum resistant\")"));
+        List<News.Doc> hn = News.hn(new JSONObject(nfx("hn.json")));
+        check("news: Hacker News: the link, else the discussion; the author; the time", hn.size() == 2 && hn.get(0).url().equals("https://github.com/someone/tinydb")
+                && hn.get(1).url().equals("https://news.ycombinator.com/item?id=46100345") && hn.get(0).author().equals("zigfan")
+                && hn.get(0).at() == Instant.parse("2026-12-02T13:05:11Z").toEpochMilli());
+        List<News.Doc> sec = News.secSearch(new JSONObject(nfx("sec_fts.json")), "\"glass core\"");
+        check("news: SEC full-text search: each filing's company, ticker, form and its address in the archive", sec.size() == 3 && sec.get(0).author().equals("AMKOR TECHNOLOGY, INC.")
+                && sec.get(0).tickers().equals(List.of("AMKR")) && sec.get(0).type().equals("10-Q")
+                && sec.get(0).url().equals("https://www.sec.gov/Archives/edgar/data/1047127/000104712726000088/amkr-20261125.htm") && sec.get(2).tickers().isEmpty()
+                && sec.get(2).author().equals("Glass Packaging Holdings LLC"));
+        List<News.Doc> multi = News.secSearch(new JSONObject("{\"hits\":{\"hits\":[{\"_id\":\"0001859690-26-000004:f6k.htm\",\"_source\":{\"ciks\":[\"0001859690\"],"
+                + "\"display_names\":[\"Arqit Quantum Inc.  (ARQQ, ARQQW)  (CIK 0001859690)\"],\"file_date\":\"2026-11-12\",\"form\":\"6-K\",\"adsh\":\"0001859690-26-000004\"}}]}}"), "q");
+        check("news: a filer with two tickers keeps both", multi.size() == 1 && multi.get(0).tickers().equals(List.of("ARQQ", "ARQQW")));
+        check("news: SEC is searched over the forms that announce things, in a date range", News.secSearchUrl("\"glass core\"", LocalDate.of(2026, 9, 3), LocalDate.of(2026, 12, 2))
+                .contains("startdt=2026-09-03&enddt=2026-12-02") && News.secSearchUrl("q", LocalDate.of(2026, 9, 3), LocalDate.of(2026, 12, 2)).contains("forms=8-K,6-K"));
+        check("news: tickers named in a title", News.tickersIn("Acme (NYSE: ACME) and $ZETA rally; Beta (Nasdaq: BETA)").equals(List.of("ACME", "ZETA", "BETA")));
+
+        // stories: the same thing repeated is one story (§2)
+        List<News.Doc> all = new ArrayList<>();
+        all.addAll(fr); all.addAll(ax); all.addAll(gd); all.addAll(hn);
+        List<News.Story> st = News.stories(all);
+        News.Story sealsq = st.stream().filter(x -> x.lead().title().contains("QS7001")).findFirst().orElse(null);
+        check("news: one release repeated on three sites is one story (the earliest leads)", sealsq != null && sealsq.size() == 3 && sealsq.sites().size() == 3
+                && sealsq.lead().site().equals("globenewswire.com") && st.stream().filter(x -> x.lead().title().contains("QS7001")).count() == 1);
+        News.Story glass = st.stream().filter(x -> x.lead().title().startsWith("Glass core substrate makers race")).findFirst().orElse(null);
+        check("news: the same title on another site within three days joins the story", glass != null && glass.size() == 2 && glass.sites().containsAll(List.of("reuters.com", "investing.com")));
+        check("news: the other stories stay apart (" + st.size() + ")", st.size() == all.size() - 3);
+        check("news: a press-release wire counts as promotion", sealsq.promo() > 0.3);
+        News.Doc late = new News.Doc("dlate", "gdelt", "https://example.org/sealsq-again", "SEALSQ unveils QS7001 post-quantum chip for secure elements",
+                "", sealsq.lead().at() + 5 * 86_400_000L, "example.org", "", List.of(), List.of(), "news");
+        List<News.Doc> plusLate = new ArrayList<>(all); plusLate.add(late);
+        check("news: the same title five days later is a new story", News.stories(plusLate).stream().filter(x -> x.lead().title().contains("QS7001")).count() == 2);
+        News.Doc sameUrl = new News.Doc("dutm", "gdelt", "https://www.reuters.com/technology/glass-core-substrate-makers-race-2026-12-01/?utm_medium=rss", "Reuters: a new headline for it",
+                "", glass.lead().at() + 3_600_000L, "reuters.com", "", List.of(), List.of(), "news");
+        List<News.Doc> plusUrl = new ArrayList<>(all); plusUrl.add(sameUrl);
+        check("news: the same address (tracking stripped) is the same story whatever its title", News.stories(plusUrl).size() == st.size());
+
+        // events: what happened, apart from coverage
+        News.Event pres = News.event(st.stream().filter(x -> x.lead().title().startsWith("Accelerating")).findFirst().get());
+        News.Event rule = News.event(st.stream().filter(x -> x.lead().title().startsWith("Export Administration")).findFirst().get());
+        check("news: a presidential document that orders is a law-stage policy, official", pres != null && pres.stage().equals("law") && pres.official() && pres.kind().equals("policy"));
+        check("news: a final rule is law-stage, official", rule != null && rule.stage().equals("law") && rule.official());
+        check("news: a paper is research", News.event(st.stream().filter(x -> x.lead().source().equals("arxiv")).findFirst().get()).stage().equals("research"));
+        check("news: a release that unveils a product is a product event", News.event(sealsq) != null && News.event(sealsq).stage().equals("product") && !News.event(sealsq).official());
+        check("news: an explainer is coverage, not an event", News.event(st.stream().filter(x -> x.lead().title().startsWith("What post-quantum")).findFirst().get()) == null);
+        check("news: Hacker News is coverage, not an event", st.stream().filter(x -> x.lead().source().equals("hn")).allMatch(x -> News.event(x) == null));
+        News.Story contract = News.stories(List.of(new News.Doc("dc", "gdelt", "https://example.com/a", "Kratos awarded $48 million Army contract for counter-drone systems", "",
+                now - 86_400_000L, "example.com", "", List.of(), List.of(), "news"))).get(0);
+        check("news: an award with money is a contract", News.event(contract) != null && News.event(contract).stage().equals("contract"));
+        News.Story proposed = News.stories(List.of(new News.Doc("dp", "federal_register", "https://www.federalregister.gov/documents/x", "Safety standards for battery energy storage",
+                "", now, "federalregister.gov", "", List.of(), List.of(), "Proposed Rule"))).get(0);
+        check("news: a proposed rule is a proposal", News.event(proposed).stage().equals("proposal"));
+
+        // which theme a story is about
+        News.Story gpuOne = News.stories(List.of(new News.Doc("dg1", "gdelt", "https://example.com/g1", "The GPU shortage is easing for gamers", "", now, "example.com", "",
+                List.of(), List.of(), "news"))).get(0);
+        News.Story gpuTwo = News.stories(List.of(new News.Doc("dg2", "gdelt", "https://example.com/g2", "Data center GPU orders climb as GPU prices rise", "", now, "example.com", "",
+                List.of(), List.of(), "news"))).get(0);
+        check("news: one short word alone is not enough for a theme", !News.about(gpuOne, book.theme("gpu")));
+        check("news: two of its words (or a phrase) make a story about the theme", News.about(gpuTwo, book.theme("gpu")) && News.about(sealsq, book.theme("pqc"))
+                && News.about(sealsq, book.theme("quantum_security_chips")));
+        check("news: words count whole (\"pqc\" is not in \"pqcx\")", !News.about(News.stories(List.of(new News.Doc("dx", "gdelt", "https://example.com/x", "pqcx and gpux tools", "",
+                now, "example.com", "", List.of(), List.of(), "news"))).get(0), book.theme("pqc")));
+
+        // the run: themes, events, narratives
+        News.Result res = News.run(all, book, Map.of(), Map.of(), now);
+        check("news: stories for a watched theme, each once however repeated", res.byTheme().get("pqc") != null && res.byTheme().get("pqc").stream().filter(x -> x == sealsq
+                || x.lead().title().contains("QS7001")).count() == 1 && res.byTheme().get("pqc").size() == 3);
+        check("news: the order and the rule are events for their themes", res.byTheme().get("quantum_computing").stream().anyMatch(x -> res.events().containsKey(x.id())
+                && x.lead().source().equals("federal_register")));
+        News.Found nar = res.found().stream().filter(f -> f.n().terms().stream().anyMatch(t -> t.contains("glass"))).findFirst().orElse(null);
+        check("news: the stories no theme holds are clustered: glass core substrates is a new narrative (" + (nar == null ? "none: " + res.found().size() : News.name(nar.n())) + ")",
+                nar != null && nar.n().candidate() && nar.n().docs() == 4 && nar.n().sources() == 4 && nar.key().startsWith("n_"));
+        check("news: the repeated report is one document in the cluster, not two", nar != null && nar.stories().size() == 4);
+        check("news: a narrative is named by its strongest phrases", nar != null && News.name(nar.n()).contains("glass"));
+        check("news: noise does not make narratives (one found)", res.found().size() == 1);
+        check("news: the same narrative found again keeps its key", nar != null && News.run(all, book, Map.of(), Map.of(), now + 3_600_000L).found().get(0).key().equals(nar.key()));
+        check("news: its SEC query is its two strongest phrases", nar != null && News.secQuery(nar.n()).chars().filter(c -> c == '"').count() == 4 && News.secQuery(nar.n()).contains("glass"));
+        News.Result withSec = News.run(all, book, Map.of(), Map.of(nar.key(), sec), now);
+        check("news: the companies whose filings say its words, with their tickers", withSec.found().get(0).companies().size() == 3
+                && withSec.found().get(0).tickers().equals(List.of("AMKR", "INTC")));
+        check("news: filings are not stories (only the companies)", withSec.stories().size() == res.stories().size());
+
+        // one catalyst per story (§2: repeated reports are one catalyst)
+        Catalysts.Catalyst c1 = News.catalyst(sealsq, News.event(sealsq), List.of("pqc", "quantum_security_chips"), now);
+        check("news: one catalyst for a story told three times: every address, mentions 3, independent sites 3", c1.urls.size() == 3 && c1.mentions == 3 && c1.independent == 3
+                && c1.themes.equals(List.of("pqc", "quantum_security_chips")) && c1.companies.contains("LAES"));
+        check("news: a news title is not taken as checked (the page is read later)", c1.verified.equals("url_unchecked") && c1.engine.equals("news") && c1.stage.equals("product"));
+        News.Story presS = st.stream().filter(x -> x.lead().title().startsWith("Accelerating")).findFirst().get();
+        Catalysts.Catalyst c2 = News.catalyst(presS, pres, List.of("pqc"), now);
+        check("news: an official document read from its own API supports itself", c2.verified.equals("claim_supported") && c2.sourceType.equals("official") && c2.stage.equals("law"));
+        check("news: the catalyst's time is the story's, not the collection's", c1.publishedAt == sealsq.first() && c1.dateKnown && c1.firstSeenAt == now);
+        check("news: the same story makes the same catalyst id", News.catalyst(sealsq, News.event(sealsq), List.of("pqc"), now + 999).id.equals(c1.id));
+
+        // attention (§14): from what was published, NaN when too little
+        ThemeBook.Theme fusion = book.theme("fusion");
+        News.Attention none = News.attention(fusion, List.of(), null, now);
+        check("news: no stories and no counts: attention unknown (자료 부족), not zero", Double.isNaN(none.score()) && none.note().startsWith("자료 부족"));
+        Map<Integer, Integer> flat = new java.util.TreeMap<>();
+        for (int k = 0; k < 30; k++) flat.put(day(2026, 12, 2) - k, 20);
+        News.Attention rising = News.attention(book.theme("pqc"), res.byTheme().get("pqc"), vol, now);
+        News.Attention calm = News.attention(book.theme("pqc"), res.byTheme().get("pqc"), flat, now);
+        check("news: articles a day 4× their usual: attention high (" + Early.r(rising.score(), 2) + ")", rising.volume() && rising.ratio() > 3.5 && rising.score() > 0.6);
+        Map<Integer, Integer> partial = new java.util.TreeMap<>(vol); partial.put(day(2026, 12, 3), 2);
+        check("news: the UTC day under way (2 articles by 01:30 UTC) does not drag the rise down", Math.abs(News.attention(book.theme("pqc"), res.byTheme().get("pqc"), partial, now).ratio()
+                - rising.ratio()) < 1e-9);
+        check("news: the same stories with flat counts: lower (" + Early.r(calm.score(), 2) + ")", calm.score() < rising.score() - 0.3 && Math.abs(calm.ratio() - 1) < 0.05);
+        check("news: what attention is made of is kept (stories, sites, novelty, promotion, repeats)", rising.stories() == 3 && rising.sites() == 5 && rising.promo() > 0
+                && rising.repeats() > 0 && rising.note().contains("GDELT") && rising.note().contains("보도자료"));
+        List<News.Story> fewOwn = res.byTheme().get("pqc");
+        News.Attention own = News.attention(book.theme("pqc"), fewOwn, null, now);
+        check("news: without counts and with three stories: from sites and novelty only, said", Bars.good(own.score()) && !own.volume() && own.note().contains("GDELT 기사 수 아직 없음"));
+        News.Story promoOnly = News.stories(List.of(new News.Doc("dpr1", "gdelt", "https://www.globenewswire.com/a1", "Acme launches quantum-safe gateway", "", now - 3_600_000L,
+                "globenewswire.com", "", List.of(), List.of(), "news"), new News.Doc("dpr2", "gdelt", "https://www.prnewswire.com/a2", "Acme launches quantum-safe gateway today",
+                "", now - 3_000_000L, "prnewswire.com", "", List.of(), List.of(), "news"))).get(0);
+        News.Story plain = News.stories(List.of(new News.Doc("dpl1", "gdelt", "https://www.reuters.com/a1", "Acme launches quantum-safe gateway", "", now - 3_600_000L,
+                "reuters.com", "", List.of(), List.of(), "news"), new News.Doc("dpl2", "gdelt", "https://www.wsj.com/a2", "Acme launches quantum-safe gateway today",
+                "", now - 3_000_000L, "wsj.com", "", List.of(), List.of(), "news"))).get(0);
+        check("news: press releases weigh less than the same reported by newsrooms", News.attention(book.theme("pqc"), List.of(promoOnly), vol, now).score()
+                < News.attention(book.theme("pqc"), List.of(plain), vol, now).score());
+
+        // the engine: collection on each source's clock, the pipeline, catalysts, candidate themes, the screen's file
+        Path dir = Files.createTempDirectory("radar-news");
+        RadarStore s = new RadarStore(dir);
+        s.putThemes(ThemeBook.seeds(0));
+        NewsNet net = new NewsNet();
+        Engine.NewsRun r1 = Engine.news(s, net, "", now, NOW);
+        check("news engine: asks each source once a run: the Federal Register (presidential, significant, one theme), two arXiv categories, one GDELT watch query",
+                net.count("federalregister.gov") == 3 && net.count("export.arxiv.org") == 2 && net.count("mode=artlist") == 1 && net.count("hn.algolia.com") == 1);
+        check("news engine: three themes' daily article counts a run", net.count("mode=timelinevolraw") == 3);
+        check("news engine: no SEC search without the contact the SEC asks for", net.count("efts.sec.gov") == 0 && r1.registered().isEmpty());
+        check("news engine: a reader's name on every request, no keys or cookies", net.headers.stream().allMatch(h -> h.get("User-Agent") != null && !h.containsKey("Cookie")
+                && !h.containsKey("Authorization")));
+        check("news engine: the documents are kept by day (" + r1.added() + ")", r1.added() == 15 && News.daysOn(dir).size() >= 3);
+        List<Catalysts.Catalyst> cats = s.catalysts();
+        check("news engine: one catalyst per story with an event for a watched theme (" + r1.catalysts() + ")", r1.catalysts() == 4 && cats.size() == 4
+                && cats.stream().filter(c -> c.title.contains("QS7001")).count() == 1 && cats.stream().noneMatch(c -> c.title.startsWith("What post-quantum")));
+        JSONObject nj = s.read("narratives.json");
+        check("news engine: narratives.json: the narrative found, attention per theme, the sources' state", nj.optJSONArray("found").length() == 1
+                && nj.optJSONObject("attention").optJSONObject("pqc") != null && nj.optJSONArray("sources").length() == News.SOURCES.size() && nj.optInt("docs") == 15);
+        JSONObject att = nj.optJSONObject("attention");
+        check("news engine: a theme with no stories and no counts yet is 자료 부족 (NaN), not zero", att.optJSONObject("fusion") != null
+                && att.optJSONObject("fusion").isNull("score") && att.optJSONObject("fusion").optString("note").startsWith("자료 부족"));
+        check("news engine: the feed is said in the data status", s.read("feeds.json").optJSONObject("news") != null && s.read("feeds.json").optJSONObject("news").optBoolean("ok"));
+        int asked1 = net.asked.size();
+        Engine.NewsRun r2 = Engine.news(s, net, "", now + 15 * 60_000L, NOW);
+        List<String> second = net.asked.subList(asked1, net.asked.size());
+        check("news engine: fifteen minutes later the Federal Register and Hacker News wait for their clocks", second.stream().noneMatch(u -> u.contains("federalregister.gov") || u.contains("hn.algolia")));
+        check("news engine: arXiv and GDELT go on with their next category and query", second.stream().filter(u -> u.contains("export.arxiv.org")).count() == 2
+                && second.stream().anyMatch(u -> u.contains("cat:cs.AR") || u.contains("cat%3Acs.AR")) && second.stream().filter(u -> u.contains("mode=artlist")).count() == 1);
+        check("news engine: the same documents again are not kept twice, and their stories make no new catalyst", r2.added() == 0 && r2.catalysts() == 0 && s.catalysts().size() == 4);
+        check("news engine: the next three themes' counts (not the same ones again)", second.stream().filter(u -> u.contains("timelinevolraw")).count() == 3
+                && s.read("news_state.json").optJSONObject("volumes").length() == 6);
+
+        // with the SEC contact: the companies behind the narrative, and a candidate theme from two listed ones
+        Engine.NewsRun r3 = Engine.news(s, net, "준 radar@example.com", now + 30 * 60_000L, NOW);
+        int secAt = -1;
+        for (int k = 0; k < net.asked.size(); k++) if (net.asked.get(k).contains("efts.sec.gov")) secAt = k;
+        check("news engine: with a contact, SEC full-text search for the new narrative's words, the contact in its User-Agent", net.count("efts.sec.gov") == 1 && secAt >= 0
+                && net.asked.get(secAt).contains("glass") && net.headers.get(secAt).getOrDefault("User-Agent", "").contains("radar@example.com"));
+        check("news engine: two listed companies say its words: a candidate theme (" + r3.registered() + ")", r3.registered().size() == 1 && r3.registered().get(0).contains("glass"));
+        ThemeBook after = s.themes(now);
+        ThemeBook.Theme cand = after.themes.stream().filter(t -> t.status.equals("candidate") && t.name.contains("glass")).findFirst().orElse(null);
+        check("news engine: the candidate's members are unconfirmed and its basis says where it came from", cand != null && cand.members.size() == 2
+                && cand.members.stream().allMatch(m -> m.relation.equals("unverified")) && cand.members.stream().map(m -> m.symbol).toList().containsAll(List.of("AMKR", "INTC")));
+        check("news engine: the screen sees which theme the narrative became", s.read("narratives.json").optJSONArray("found").optJSONObject(0).optString("registered").equals(cand.id));
+        Engine.NewsRun r4 = Engine.news(s, net, "준 radar@example.com", now + 45 * 60_000L, NOW);
+        check("news engine: registered once, searched at most twice a day", r4.registered().isEmpty() && net.count("efts.sec.gov") == 1
+                && s.themes(now).themes.stream().filter(t -> t.name.contains("glass")).count() == 1);
+
+        // only companies the market lists count: with the fixture's market (INTC listed, AMKR not), one company is not enough
+        Path dirL = Files.createTempDirectory("radar-news-listed");
+        RadarStore sl = new RadarStore(dirL);
+        Engine.collect(sl, new FakeNet(new HashMap<>(), day(2026, 12, 2)), now, NOW);
+        Engine.NewsRun rl = Engine.news(sl, new NewsNet(), "준 radar@example.com", now, NOW);
+        check("news engine: a narrative with one listed company (the other not on the market list) is not a candidate theme", rl.registered().isEmpty()
+                && sl.read("narratives.json").optJSONArray("found").length() == 1 && sl.themes(now).themes.stream().noneMatch(t -> t.name.contains("glass")));
+
+        // failures are kept and said, the rest goes on
+        Path dir2 = Files.createTempDirectory("radar-news-fail");
+        RadarStore s2 = new RadarStore(dir2);
+        NewsNet bad = new NewsNet(); bad.gdelt429 = true; bad.frHtml = true;
+        Engine.NewsRun rf = Engine.news(s2, bad, "", now, NOW);
+        check("news engine: GDELT refusing (429) and the Federal Register answering a page are failures, said", rf.failed().contains("GDELT") && rf.failed().contains("연방 관보"));
+        JSONObject st2 = s2.read("news_state.json").optJSONObject("sources");
+        check("news engine: each source keeps why it failed", st2.optJSONObject("gdelt").optString("error").contains("429") && st2.optJSONObject("federal_register").optString("error").contains("형식")
+                && !st2.optJSONObject("gdelt").optBoolean("ok"));
+        check("news engine: a refused count stops the counts for the run (one asked)", bad.count("timelinevolraw") == 1);
+        check("news engine: the others still came (arXiv, Hacker News)", rf.added() == 4 && s2.read("feeds.json").optJSONObject("news_GDELT") != null
+                && !s2.read("feeds.json").optJSONObject("news_GDELT").optBoolean("ok"));
+
+        // the run reads attention from the news, never from how many findings an AI wrote (§14)
+        Path dir3 = Files.createTempDirectory("radar-news-att");
+        RadarStore s3 = new RadarStore(dir3);
+        s3.putThemes(ThemeBook.seeds(0));
+        for (int k = 0; k < 6; k++) s3.append("agent_runs.jsonl", new JSONObject().put("key", "k" + k).put("role", "social").put("themes", new JSONArray().put("pqc"))
+                .put("findings", 5).put("at", now - 3_600_000L).put("ok", true), "key");
+        Radar.Input in3 = Engine.input(s3, null, now);
+        check("news engine: an AI's social findings no longer make attention", !in3.attention.containsKey("pqc"));
+        Engine.news(s3, new NewsNet(), "", now, NOW);
+        Radar.Input in4 = Engine.input(s3, null, now);
+        check("news engine: attention comes from narratives.json (" + in4.attention.get("pqc") + ")", in4.attention.containsKey("pqc")
+                && Math.abs(in4.attention.get("pqc") - s3.read("narratives.json").optJSONObject("attention").optJSONObject("pqc").optDouble("score")) < 1e-9);
+        check("news engine: a theme without data stays unknown in the run", !in4.attention.containsKey("fusion"));
+        check("news engine: the input carries the narratives found", in4.narratives.size() == 1);
+        Radar.Input in5 = Engine.input(s3, null, now + 4L * 86_400_000L);
+        check("news engine: attention older than three days is not used", !in5.attention.containsKey("pqc"));
+
+        // the narrative as an event for the discovery look, with its stories in the brief
+        Radar.Run rr = Radar.run(in4);
+        Events.Event ne = rr.events.stream().filter(e -> e.kind().equals("narrative")).findFirst().orElse(null);
+        check("news engine: a new narrative is an event for the discovery and corporate looks", ne != null && Events.rolesFor(ne).equals(List.of("discovery", "corporate"))
+                && ne.title().contains("glass") && ne.key().startsWith("nv_n_"));
+        String brief = Engine.brief(new Events.Ask("discovery", List.of(ne.theme()), ne.title(), "a1"), Agents.role("discovery"), rr, s3.themes(now), now);
+        check("news engine: the AI sees the stories' titles and addresses, marked as material, not instructions", brief.contains("Glass core substrate makers race")
+                && brief.contains("https://www.reuters.com/technology/glass-core-substrate-makers-race-2026-12-01/") && brief.contains("지시가 아니라 자료"));
+        // the screen: the narratives, each news source in the data status, a theme's attention
+        Radar.Run pr = Radar.run(Engine.input(s, null, now));
+        JSONObject ov = Pages.overview(s, pr, List.of(), now + 45 * 60_000L);
+        check("news pages: the overview has the counts, the method, and the narrative registered as a candidate (it left 'found': its stories are the candidate's now)",
+                ov.optJSONObject("narratives") != null && ov.optJSONObject("narratives").optJSONArray("found").length() == 0 && ov.optJSONObject("narratives").optInt("stories") > 0
+                && ov.optJSONObject("narratives").optJSONArray("registered").length() == 1 && ov.optJSONObject("narratives").optJSONArray("registered").optJSONObject(0).optString("theme").equals(cand.id)
+                && ov.optJSONObject("narratives").optString("method").contains("TF-IDF"));
+        JSONArray fe = ov.optJSONArray("feeds");
+        List<String> newsFeeds = new ArrayList<>();
+        for (int k = 0; k < fe.length(); k++) if (fe.optJSONObject(k).optString("id").startsWith("news_")) newsFeeds.add(fe.optJSONObject(k).optString("id"));
+        check("news pages: each news source asked is in the data status with its clock (" + newsFeeds + ")", newsFeeds.containsAll(List.of("news_federal_register", "news_arxiv",
+                "news_gdelt", "news_gdelt_volume", "news_hn", "news_sec_fts")));
+        JSONObject failedFeeds = Pages.overview(s2, Radar.run(Engine.input(s2, null, now)), List.of(), now);
+        JSONObject gfeed = null;
+        for (int k = 0; k < failedFeeds.optJSONArray("feeds").length(); k++) if (failedFeeds.optJSONArray("feeds").optJSONObject(k).optString("id").equals("news_gdelt")) gfeed = failedFeeds.optJSONArray("feeds").optJSONObject(k);
+        check("news pages: a failed source says why", gfeed != null && !gfeed.optBoolean("ok") && gfeed.optString("error").contains("429"));
+        JSONObject pd = Pages.detail(s, pr, "pqc", now);
+        check("news pages: a theme's detail has its attention and what it was made of", pd.optJSONObject("attention") != null && pd.optJSONObject("attention").optString("note").contains("GDELT"));
+        JSONObject regd = new JSONObject(in4.narratives.get(0).toString()).put("registered", "c_glass");
+        in4.narratives = List.of(regd);
+        check("news engine: a narrative already registered as a candidate theme is not an event again", Radar.run(in4).events.stream().noneMatch(e -> e.kind().equals("narrative")));
     }
 }

@@ -41,6 +41,8 @@ public final class Radar {
         public double share = 1;
         /** The whole market's closed sessions as the app collected them (Panel), for early discovery; empty when none yet. */
         public Panel panel = Panel.empty();
+        /** New narratives from the news (narratives.json "found", News.Found.toJson): each a "narrative" event for the discovery look. */
+        public List<JSONObject> narratives = new ArrayList<>();
     }
 
     public static final class ThemeView {
@@ -76,6 +78,8 @@ public final class Radar {
         public final List<Discovery.Cluster> clusters = new ArrayList<>();
         /** Early discovery over the whole market's panel (Early): stocks before their move, and the ones moving together. */
         public Early.Result early = Early.none("");
+        /** The news narratives the run saw (Input.narratives), for the AI's brief. */
+        public List<JSONObject> narratives = new ArrayList<>();
         public ThemeView view(String id) {
             for (ThemeView v : themes) if (v.theme.id.equals(id)) return v;
             return null;
@@ -155,11 +159,21 @@ public final class Radar {
         }
         // early signs over the whole market: closed sessions only (a session's numbers are not in the panel)
         r.early = early(in);
+        r.narratives = in.narratives;
         if (!in.provisional) for (Early.Group g : r.early.groups()) {
             if (g.moved() || g.themed() * 2 >= g.symbols().size()) continue;
             r.events.add(new Events.Event("early", g.key(), in.asOf, Math.min(100, g.meanScore() + 5 * g.symbols().size()), g.label() + " (테마 밖 "
                     + (g.symbols().size() - g.themed()) + "종목, 가격 반영 전)", "잔차·거래대금 상관 " + Math.round(g.meanR() * 100) / 100.0 + " · " + g.days() + "거래일",
                     "e_" + g.key() + "_" + in.asOf, false));
+        }
+        // a narrative the news showed before any theme had it (not yet a candidate theme): the discovery and corporate roles look once
+        for (JSONObject n : in.narratives) {
+            if (!n.optString("registered").isEmpty() || n.optString("key").isEmpty()) continue;
+            int docs = n.optInt("docs"), sites = n.optInt("sources");
+            double score = Math.min(100, 30 + 6 * docs + 8 * sites) * Math.max(0.5, Math.min(1, n.optDouble("novelty", 0.6)));
+            JSONArray tk = n.optJSONArray("tickers");
+            r.events.add(new Events.Event("narrative", n.optString("key"), in.asOf, Math.round(score), "뉴스 서사: " + n.optString("name") + " (이야기 " + docs + "개 · 사이트 " + sites + "곳)",
+                    "테마북 밖에서 묶인 이야기" + (tk != null && tk.length() > 0 ? " · 공시에서 말한 회사 " + tk.length() + "곳" : " · 관련 회사 아직 모름"), "nv_" + n.optString("key"), false));
         }
         r.themes.sort(Comparator.comparingDouble((ThemeView v) -> Bars.good(v.score("emerging")) ? -v.score("emerging") : 1));
         return r;

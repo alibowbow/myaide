@@ -124,6 +124,14 @@ public final class Pages {
         Bars.put(o, "panel", ThemeMath.Jsonish.obj("days", Panel.daysOn(store.dir()).size(), "keep", Panel.KEEP, "need", Early.MIN_DAYS,
                 "backfill_left", idx.has("left") ? idx.optInt("left") : null, "backfill_at_label", idx.optLong("at") > 0 ? MarketClock.both(idx.optLong("at")) : null,
                 "backfill_per_run", Engine.BACKFILL));
+        // news, policy, papers and filings (News): the narratives found outside the themes, counts, each source's state
+        JSONObject nar = store.read("narratives.json");
+        if (nar.length() > 0) {
+            JSONArray found = nar.optJSONArray("found"), few = new JSONArray();
+            for (int i = 0; found != null && i < found.length() && few.length() < 12; i++) few.put(found.opt(i));
+            Bars.put(o, "narratives", ThemeMath.Jsonish.obj("at", nar.optLong("at"), "at_label", MarketClock.both(nar.optLong("at")), "docs", nar.optInt("docs"),
+                    "stories", nar.optInt("stories"), "events", nar.optInt("events"), "by_source", nar.optJSONObject("by_source"), "found", few, "registered", nar.optJSONArray("registered"), "method", nar.optString("method")));
+        }
         int candidates = 0;
         for (ThemeBook.Theme t : store.themes(now).themes) if (t.status.equals("candidate")) candidates++;
         Bars.put(o, "candidates", candidates);
@@ -174,6 +182,16 @@ public final class Pages {
             if (x == null) continue;
             out.put(ThemeMath.Jsonish.obj("id", k, "name", names.get(k), "ok", x.optBoolean("ok"), "at", x.optLong("at"), "at_label", MarketClock.both(x.optLong("at")),
                     "delay", x.optString("delay"), "error", x.optString("error"), "failures", x.optInt("failures"), "last_ok_label", MarketClock.both(x.optLong("last_ok"))));
+        }
+        // each news source on its own clock (asked at least once), what it gave and why it failed
+        JSONObject st = store.read("news_state.json").optJSONObject("sources");
+        for (News.Source src : News.SOURCES) {
+            JSONObject x = st == null ? null : st.optJSONObject(src.id());
+            if (x == null || x.optLong("asked_at") == 0) continue;
+            String unit = src.id().equals("gdelt_volume") ? "개 테마" : src.id().equals("sec_fts") ? "개 서사" : "건";
+            out.put(ThemeMath.Jsonish.obj("id", "news_" + src.id(), "name", src.label(), "ok", x.optBoolean("ok"), "at", x.optLong("asked_at"),
+                    "at_label", MarketClock.both(x.optLong("asked_at")), "delay", src.everyMs() / 3_600_000L + "시간마다 · " + x.optInt("n") + unit, "error", x.optString("error"),
+                    "failures", 0, "last_ok_label", x.optLong("last_ok") > 0 ? MarketClock.both(x.optLong("last_ok")) : ""));
         }
         return out;
     }
@@ -230,6 +248,9 @@ public final class Pages {
                     + Intraday.SAME_DAYS + "거래일 넘게 모은 종목만)");
         }
         Bars.put(o, "detections", Detections.view(Detections.read(store.read("detections.json")), id, now - 60L * 86_400_000L, 20));
+        // its attention and what it was made of (News.attention: articles, sites, authors, novelty; 자료 부족 when too little)
+        JSONObject att = store.read("narratives.json").optJSONObject("attention");
+        if (att != null && att.optJSONObject(id) != null) Bars.put(o, "attention", att.optJSONObject(id));
         List<JSONObject> moves = new ArrayList<>();
         for (JSONObject t : store.lines("transitions.jsonl")) if (t.optString("theme").equals(id)) moves.add(t);
         Bars.put(o, "transitions", newest(moves, 30));

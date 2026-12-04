@@ -37,6 +37,9 @@ public final class MetaRadarSample {
         Radar.Run r = Radar.run(in);
         Engine.after(s, in, r, 16, evening);
         Engine.sec(s, net, Set.of("LAES"), "", evening, MetaRadarRegression.NOW);
+        // News, policy, papers and filings from the regression's fixtures (each API's documented format): stories, catalysts, the
+        // glass-substrate narrative, its companies from SEC full-text search and the candidate theme they make.
+        Engine.news(s, new MetaRadarRegression.NewsNet(), "준 radar@example.com", evening, MetaRadarRegression.NOW);
         String answer = new JSONObject().put("summary", "NIST가 PQC 전환 일정을 발표했고, 칩 업체의 인증 소식이 이어짐")
                 .put("findings", new JSONArray().put(new JSONObject().put("claim", "NIST finalizes PQC migration timeline").put("stage", "law").put("kind", "fact")
                         .put("sources", new JSONArray().put("https://www.nist.gov/news/pqc")).put("published_at", "2026-12-01").put("themes", new JSONArray().put("pqc")))
@@ -71,6 +74,11 @@ public final class MetaRadarSample {
         MetaRadarRegression.add(mk, "RUNR", "EDP Services", 0.02, i -> 3_000_000, i -> i >= -20 ? 0.03 : Double.NaN, 45, 45);
         put(out, "early_example", Early.run(Panel.of(mk.bars, MetaRadarRegression.day(2026, 12, 2), Panel.KEEP), mk.list, mk.spy,
                 Map.of("PLA", List.of("pqc")), Map.of("ACCU", 2)).toJson(40));
+        // A narrative still outside the themes (no SEC contact, so not registered), for the card's own drawing.
+        RadarStore s0 = new RadarStore(Files.createTempDirectory("radar-sample-news"));
+        s0.putThemes(ThemeBook.seeds(0));
+        Engine.news(s0, new MetaRadarRegression.NewsNet(), "", evening, MetaRadarRegression.NOW);
+        put(out, "narratives_example", s0.read("narratives.json"));
         put(out, "graph", Pages.graph(s, r, evening));
         put(out, "scanner", Pages.scanner(s, r, evening));
         put(out, "picks", Pages.picks(s, r, evening));

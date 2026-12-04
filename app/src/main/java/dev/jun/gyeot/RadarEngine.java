@@ -265,6 +265,19 @@ final class RadarEngine {
                     } catch (IOException e) { said.add("촉매 원문을 읽지 못했어요: " + e.getMessage()); }
                 }
             }
+            // News, policy, papers and filings (each source on its own clock, in sessions and on closed days): after the prices are on
+            // the screen, so they never wait for it. Their catalysts, attention and candidate themes count in the run again below; the
+            // narratives they found are looked at by the discovery AI from the next refresh.
+            if (!stopped.getAsBoolean()) {
+                doing("뉴스·정책 수집 중");
+                try {
+                    Engine.NewsRun nr = Engine.news(store, net, settings.optString("sec_contact"), now, pace);
+                    if (nr.added() > 0 || nr.catalysts() > 0 || !nr.registered().isEmpty()) reread = true;
+                    if (nr.catalysts() > 0) said.add("뉴스·정책에서 새 촉매 " + nr.catalysts() + "개");
+                    if (!nr.registered().isEmpty()) said.add("뉴스 서사에서 후보 테마 " + nr.registered().size() + "개: " + String.join(", ", nr.registered()));
+                    if (!nr.failed().isEmpty()) said.add(String.join(", ", nr.failed()) + "에서 받지 못했어요 (데이터 상태에 까닭)");
+                } catch (IOException e) { said.add("뉴스·정책을 저장하지 못했어요: " + e.getMessage()); }
+            }
             // The looks it earned go to their own queue (one model at a time, the user's first): the next refresh does not wait for them.
             if (research && !o.asks.isEmpty() && !stopped.getAsBoolean() && perDay > 0) {
                 queue(o.asks, r);
