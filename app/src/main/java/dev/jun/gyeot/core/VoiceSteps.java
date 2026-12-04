@@ -33,6 +33,27 @@ public final class VoiceSteps {
      * it ("네이버 지도 열고 … 집으로 안내해 줘") into two commands; 800 keeps most of the speed.
      */
     public static final int HANG_MS = 800;
+    /**
+     * The silence that ends an utterance whose words so far are already one whole fast command (Gemini 4 Neon's review: "다음 곡",
+     * "소리 줄여", "홈 화면 가 줘" waited the whole HANG_MS like a sentence with a breath in it). Words with anything more, or
+     * none yet, wait HANG_MS as before.
+     */
+    public static final int QUICK_MS = 300;
+    /**
+     * Whether the open utterance ends now (quietMs since its last voiced frame): its final words (done) with one of the ways
+     * the words still coming read (heard: the latest interim, all interims) are exactly one fast command (VoiceFast.match, the
+     * same list the phone does with no AI). The utterance is then decided as any other: this only ends it sooner.
+     */
+    public static boolean quickEnd(int quietMs, String done, String... heard) {
+        if (quietMs < QUICK_MS || quietMs >= HANG_MS) return false;
+        String before = done == null ? "" : done.strip();
+        if (heard == null || heard.length == 0) return !before.isEmpty() && VoiceFast.match(before) != null;
+        for (String h : heard) {
+            String all = (before + " " + (h == null ? "" : h.strip())).strip();
+            if (!all.isEmpty() && VoiceFast.match(all) != null) return true;
+        }
+        return false;
+    }
     /** After the gate closed, the words that came are taken as whole this long after the last of them (before: 700 ms). */
     public static final int DRAIN_MS = 250;
     /** After the gate closed with no words yet, the longest wait for them (before: 900 ms, then 700 ms after each late one). */

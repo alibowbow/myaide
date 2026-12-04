@@ -39,6 +39,8 @@ public final class SpeechGate {
         margin = marginDb; quietest = quietestDb;
     }
     public boolean open() { return open; }
+    /** While open, how many frames since the last voiced one (0 while closed). */
+    public int quietFrames() { return open ? quiet : 0; }
     public double floor() { return floor; }
 
     /** A frame's level in dB below full scale (−100 for silence). */

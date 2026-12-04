@@ -157,6 +157,17 @@ public final class VoiceWords {
         }
         return kept.toString();
     }
+    /**
+     * Words that stop what the phone is doing for 준 now (a phone job, a macro): "멈춰", "잠깐", "그만", "취소", "스톱", "중지",
+     * "작업 멈춰" (Gemini 4 Neon's review: barge-in). While a phone job ran, "그만" ended the mode and the job went on, and "멈춰"
+     * went to the AI as a pause of the music. Only short whole words (a lyric "멈춰 버린 시간 속에" is more than this); stopping
+     * is always safe to do, so music playing changes nothing.
+     */
+    public static boolean stopsJob(String words) {
+        String t = VoiceControl.flat(words);
+        return !t.isEmpty() && t.length() <= 12 && (STOP_JOB.matcher(t).matches() || BuddyJobs.asksStop(words));
+    }
+    private static final Pattern STOP_JOB = Pattern.compile("^(?:아|야|자|어|잠깐|잠깐만|일단|그냥|이제)?(?:잠깐|잠깐만|잠시만|멈춰|멈춰줘|멈춰봐|멈춰요|멈추세요|그만|그만해|그만해줘|그만둬|그만해요|취소|취소해|취소해줘|스톱|stop|중지|중지해|중지해줘|중단|중단해|하지마|하지마요)(?:요)?$");
     /** Whether the words end as an order to the phone does ("…가 줘", "…바꿔", "…내려 줄래"); a name alone ("홈으로", "세로 화면") does not. */
     public static boolean ordered(String words) { return OWNER_END.matcher(VoiceControl.flat(words)).find(); }
     /**

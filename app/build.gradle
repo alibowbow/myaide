@@ -11,10 +11,10 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.735: both lines in one build: Meta Radar V2 (0.4.730) with 0.4.731~0.4.734 (음성조작 홈·회전·전체 화면 묻지 않음,
-        //  ChatGPT 연결 확인, 메인 대화 Antigravity 질문, 녹화 중 오른쪽 바, "…가죠"))
-        versionCode 760
-        versionName '0.4.735'
+        // (0.4.739: both lines in one build again: Meta Radar V2 (0.4.730) with 0.4.736~0.4.738 (음성조작이 말로 작업 멈춤·짧은 명령,
+        //  AI 브라우저 하얀 페이지 되살리기·나의학교 선생님 웹 검색, 음성조작 내 목소리만 듣기))
+        versionCode 764
+        versionName '0.4.739'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
@@ -40,6 +40,8 @@ dependencies {
     implementation 'com.caverock:androidsvg-aar:1.4'
     // 설정 → Antigravity: the Linux environment's archive (.tar.xz) unpacked on the phone. Public domain.
     implementation 'org.tukaani:xz:1.10'
+    // 음성조작의 내 목소리만 듣기: the speaker model (downloaded when turned on, not in the APK) run on the phone. MIT.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
 }
 
 

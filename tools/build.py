@@ -591,6 +591,19 @@ if __name__ == '__main__':
     app_close.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', app_close, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AppCloseRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (app_close, jars[-1]))), 'dev.jun.gyeot.core.AppCloseRegression'])
+    # AI 브라우저의 하얀 페이지 (core/PagePaint): a page back on screen that paints is left alone, a white one is put on screen again,
+    # then loaded again, then told about, each once; a moving load is never touched; a black or one-colour page is drawn.
+    page_paint = BUILD / 'page-paint-checks'
+    page_paint.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', page_paint, ROOT / 'app/src/main/java/dev/jun/gyeot/core/PagePaint.java', ROOT / 'tools/PagePaintRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', str(page_paint), 'dev.jun.gyeot.core.PagePaintRegression'])
+    # 음성조작의 내 목소리만 듣기 (core/OwnerVoice): the model's input equals kaldi_native_fbank's on the same signal, the voice in
+    # an utterance is counted without the gate's moment before and pause after, the owner's profile is kept and read back, and
+    # only someone else's long enough voice is dropped (a lone "응", no model, no profile all go through).
+    owner_voice = BUILD / 'owner-voice-checks'
+    owner_voice.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', owner_voice, '-cp', jars[-1], ROOT / 'app/src/main/java/dev/jun/gyeot/core/OwnerVoice.java', ROOT / 'tools/OwnerVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (owner_voice, jars[-1]))), 'dev.jun.gyeot.core.OwnerVoiceRegression'])
     # 커넥터 (core/Mcp, McpOAuth): every tool a connector lists is kept (TradingView's 38, not 16), a request carries at most 128
     # functions with the app's own first, and TradingView's sign-in as its server describes it (scope from its sign-in server).
     connectors = BUILD / 'connector-checks'
@@ -749,6 +762,11 @@ if __name__ == '__main__':
     meta_radar_android.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', meta_radar_android, '-cp', android_json, '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MetaRadarRegression.java', ROOT / 'tools/MetaRadarSample.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar_android, android_json))), 'dev.jun.gyeot.core.radar.MetaRadarRegression'])
+    # The owner's voice profile on Android's own org.json too (its JSONException is checked).
+    owner_voice_android = BUILD / 'owner-voice-android-json'
+    owner_voice_android.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', owner_voice_android, '-cp', android_json, ROOT / 'app/src/main/java/dev/jun/gyeot/core/OwnerVoice.java', ROOT / 'tools/OwnerVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (owner_voice_android, android_json))), 'dev.jun.gyeot.core.OwnerVoiceRegression'])
     # What the radar's screen is drawn from in tests/browser/radar.test.js (each /api/ answer for the fixtures).
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar_android, android_json))), 'dev.jun.gyeot.core.radar.MetaRadarSample', BUILD / 'radar-sample'])
     # 음성조작 모드 (core/VoiceControl, SpokenModels, SpeechGate; 준: "나의 음성 지시에 따라 폰조작만 하는 모드", "잡음은 알아서 거르기"):

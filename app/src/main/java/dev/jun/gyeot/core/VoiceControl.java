@@ -529,6 +529,11 @@ public final class VoiceControl {
     public static final String NO_AI = "쓸 AI가 없어요 · 설정 → 음성조작 모드에서 골라 주세요";
     public static final String WHISPER_DOWN = "Groq Whisper를 못 써요 · 한도나 연결을 확인해 주세요";
     public static final String MIC_BUSY = "마이크를 켜지 못했어요 · 다른 앱이 쓰는지 확인해 주세요";
+    /** 내 목소리만 듣기 is on but cannot check (core/OwnerVoice): every voice is heard as before, said once a run. */
+    public static final String OWNER_UNENROLLED = "내 목소리를 아직 등록하지 않아 모든 목소리를 들어요 · 설정 → 음성조작 모드",
+        OWNER_NO_MODEL = "목소리 모델이 없어 모든 목소리를 들어요 · 설정 → 음성조작 모드에서 받아 주세요",
+        OWNER_BROKEN = "이 폰에서 목소리 모델을 열지 못해 모든 목소리를 들어요",
+        OWNER_PHONE_STT = "휴대폰 인식기는 소리를 주지 않아 모든 목소리를 들어요 · 받아쓰기를 Gemini나 Whisper로 바꾸면 가려요";
 
     // ── the mode's AI ─────────────────────────────────────────────────────────────────
 
