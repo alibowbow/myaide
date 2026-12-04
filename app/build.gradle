@@ -13,8 +13,8 @@ android {
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
         // (0.4.742: 같은 번호로 엇갈린 두 0.4.741을 한 판으로 — 메타 레이더 히트맵·목록에서 발화가 같으면 비중 큰 요소 순, 급등·스캐너·
         //  점수표의 머리 줄을 눌러 정렬; 설정 검색이 '내 목소리만 듣기'·'내 목소리 등록'을 찾고 그 줄로 스크롤, ☰ 메뉴에 메타 레이더)
-        versionCode 767
-        versionName '0.4.742'
+        versionCode 768
+        versionName '0.4.743'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
