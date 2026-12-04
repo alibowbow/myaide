@@ -427,6 +427,38 @@ public class VoiceControlTests {
             assertTrue("a line for GPT OSS 20B: " + lines, lines.contains("GPT OSS 20B · 하루 요청 남은 99%") && lines.contains("분당 토큰 남은 57%"));
         } finally { GroqWork.net = real; service.onDestroy(); }
     }
+    /**
+     * Gemini 4 Neon's review (barge-in), as it held in the code: a phone job acting on the screen could not be stopped by voice
+     * in this mode ("그만" ended the mode and the job went on). Now "그만" stops the job first with no AI request, the mode goes
+     * on, and a second "그만" with nothing running ends the mode; words over a running job that are not a stop go on as before.
+     */
+    @Test public void aRunningPhoneJobStopsAtAWord() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>(); List<String> llm = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        GroqWork.Net real = GroqWork.net;
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+        dev.jun.gyeot.core.BuddyJobs.Job job = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "카카오톡", "엄마한테 사진 보내기", System.currentTimeMillis());
+        boolean[] stopped = {false};
+        dev.jun.gyeot.core.BuddyJobs.stopper(job, () -> { stopped[0] = true; dev.jun.gyeot.core.BuddyJobs.end(job, dev.jun.gyeot.core.BuddyJobs.State.STOPPED, "멈췄어요.", System.currentTimeMillis()); });
+        try {
+            VoiceControlService.lastTiming = null;
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "그만"));
+            VoiceSteps_wait();
+            assertTrue("the job's own stop ran", stopped[0]);
+            assertFalse("the job ended", job.running());
+            assertEquals("no AI request: the phone knows a stop", List.of(), llm);
+            assertEquals("the fast path", "빠른 길", VoiceControlService.lastTiming.how);
+            assertTrue("said: " + store.status, store.status.contains("하던 작업 멈췄어요"));
+            assertSame("the mode goes on", service, VoiceControlService.current());
+            assertTrue("in the phone log: " + store.phoneLogText(), store.phoneLogText().contains("하던 작업 멈춤 · 카카오톡"));
+            // Nothing runs now: "그만" is the mode's word as always.
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "그만"));
+            for (int i = 0; i < 300 && VoiceControlService.current() != null; i++) { Thread.sleep(10); idle(); }
+            assertNull("the second 그만 ends the mode", VoiceControlService.current());
+            assertFalse(store.voiceControlActive);
+        } finally { GroqWork.net = real; if (job.running()) dev.jun.gyeot.core.BuddyJobs.end(job, dev.jun.gyeot.core.BuddyJobs.State.STOPPED, "", System.currentTimeMillis()); service.onDestroy(); }
+    }
     private static void VoiceSteps_wait() throws Exception {
         for (int i = 0; i < 300 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); idle(); }
         assertNotNull("the utterance ended", VoiceControlService.lastTiming);

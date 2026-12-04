@@ -62,7 +62,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204();
+        drive1204(); neon1204();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -580,6 +580,41 @@ final class VoiceControlRegression {
      * 2026-12-04 14:05 폰 기록: "홈 화면으로 가죠." and "홈 화면 가죠." over YouTube Music, 디시전 go_home 95% twice, and nothing
      * was done: …가죠 was not read as an order, so a key named over music was let go (VoiceControl.dropped).
      */
+    /**
+     * Gemini 4 Neon's review of 음성조작 (2026-12-04), the parts that held in the code: a phone job running could not be stopped by
+     * voice ("그만" ended the mode, the job went on; "멈춰" went to the AI as the music's pause), and a short whole command
+     * ("다음 곡") waited the whole HANG_MS after its last word like a sentence with a breath in it.
+     */
+    private static void neon1204() {
+        for (String w : new String[]{"멈춰", "멈춰 줘", "멈춰!", "잠깐", "잠깐만", "아 잠깐", "그만", "그만해", "그만해 줘", "취소", "취소해 줘", "스톱", "stop", "중지", "중단해", "하지 마", "작업 멈춰", "그거 그만", "하던 거 취소"})
+            check(VoiceWords.stopsJob(w), "stops the running job: " + w);
+        for (String w : new String[]{"멈춰 버린 시간 속에", "노래 멈춰", "음악 꺼", "다음 곡", "취소된 주문 보여 줘", "그만큼 좋아", "이제 그만 울어요 그대", "잠깐 마트 들렀다 가자", "", "응"})
+            check(!VoiceWords.stopsJob(w), "not a job's stop: " + w);
+        // Sooner only for a whole fast command, and only after QUICK_MS of silence.
+        check(VoiceSteps.quickEnd(300, "", "다음 곡", "다음 곡"), "다음 곡: ends after 0.3 s");
+        check(VoiceSteps.quickEnd(400, "", "소리 줄여 줘", ""), "소리 줄여 줘");
+        check(VoiceSteps.quickEnd(300, "", "홈 화면 가 줘", ""), "홈 화면 가 줘");
+        check(VoiceSteps.quickEnd(300, "다음 곡", "", ""), "Gemini already finalised it");
+        check(VoiceSteps.quickEnd(300, "", "곡", "다음 곡"), "interims sent as pieces");
+        check(VoiceSteps.quickEnd(300, "", "다음 곡", "다음 다음 곡"), "interims sent as the part so far");
+        check(!VoiceSteps.quickEnd(200, "", "다음 곡", ""), "not before QUICK_MS");
+        check(!VoiceSteps.quickEnd(VoiceSteps.HANG_MS, "", "다음 곡", ""), "the gate's own close past HANG_MS");
+        for (String w : new String[]{"네이버 지도 열고", "다음 곡 틀고 집으로", "다음", "멈춰 버린 시간 속에", "집으로 가자", "카톡 열어서 엄마한테", ""})
+            check(!VoiceSteps.quickEnd(300, "", w, w), "waits HANG_MS: " + w);
+        check(!VoiceSteps.quickEnd(300, null, (String[]) null), "nothing heard yet");
+        // On one clock: a 1.2 s "다음 곡" ends 0.3 s after its last word, not 0.8 s.
+        SpeechGate g = new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52);
+        long t = 0, lastVoice = -1, closedAt = -1;
+        for (int i = 0; i < 10; i++, t += 100) g.push(tone(0.0008, i));
+        for (int i = 0; i < 12; i++, t += 100) { g.push(tone(0.3, i)); lastVoice = t + 100; }
+        for (int i = 0; i < 30 && closedAt < 0; i++, t += 100) {
+            boolean shut = g.push(tone(0.0008, i)).closed();
+            if (!shut && g.open() && VoiceSteps.quickEnd(g.quietFrames() * 100, "", "다음 곡", "다음 곡") && g.close()) shut = true;
+            if (shut) closedAt = t + 100;
+        }
+        same(300L, closedAt - lastVoice, "a whole fast command ends 0.3 s after its last word");
+        System.out.println("음성조작 짧은 명령 말끝→닫힘(가짜 시계): 전 " + VoiceSteps.HANG_MS + "ms, 후 " + (closedAt - lastVoice) + "ms");
+    }
     private static void drive1204() throws Exception {
         for (String w : new String[]{"홈 화면으로 가죠.", "홈 화면 가죠.", "홈 화면으로 갑시다", "바탕화면으로 가죠", "홈으로 가죠", "홈으로 갑시다", "홈 화면으로 돌아가죠"}) {
             does(w, true, false, "do", "phone_key", "key", "home");

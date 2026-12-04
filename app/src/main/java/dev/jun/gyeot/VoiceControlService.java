@@ -593,6 +593,13 @@ public final class VoiceControlService extends Service {
     private static VoiceSteps.Timing began() { return new VoiceSteps.Timing(clock.getAsLong()); }
     private static VoiceSteps.Timing ended(VoiceSteps.Timing t) { if (t == null) t = new VoiceSteps.Timing(); if (t.closed < 0) t.closed = clock.getAsLong(); return t; }
     /** The words of one utterance (any thread): in order, off the main thread. */
+    /** The newest phone job or macro that runs now (BuddyJobs.PHONE, WEB: what acts on the screen or a page for 준), or null. */
+    private static dev.jun.gyeot.core.BuddyJobs.Job acting() {
+        dev.jun.gyeot.core.BuddyJobs.Job out = null;
+        for (dev.jun.gyeot.core.BuddyJobs.Job j : dev.jun.gyeot.core.BuddyJobs.running())
+            if (dev.jun.gyeot.core.BuddyJobs.PHONE.equals(j.kind) || dev.jun.gyeot.core.BuddyJobs.WEB.equals(j.kind)) out = j;
+        return out;
+    }
     private void heard(String words) { heard(words, null); }
     private void heard(String words, VoiceSteps.Timing timing) {
         long mine = epoch;
@@ -646,6 +653,19 @@ public final class VoiceControlService extends Service {
         if (choices.size() > 1 && SystemClock.uptimeMillis() - modelsAskedAt < CONFIRM_MS + 3_000) {
             SpokenModels.Result picked = SpokenModels.pick(words, choices);
             if (picked.kind() == SpokenModels.Kind.CHANGED) { t.how = FAST; setModel(words, picked); return; }
+        }
+        // A phone job or a macro acting on the screen now: "멈춰", "잠깐", "그만", "취소" stop it first (Gemini 4 Neon's review:
+        // barge-in). Before, "그만" ended the mode while the job went on, and "멈춰" went to the AI as the music's pause. A second
+        // "그만" with nothing running ends the mode as always.
+        dev.jun.gyeot.core.BuddyJobs.Job acting = acting();
+        if (acting != null && VoiceWords.stopsJob(words)) {
+            t.how = FAST;
+            boolean stopped = dev.jun.gyeot.core.BuddyJobs.stop(acting.id);
+            remember(words, stopped ? "작업 멈춤: " + acting.label : "무시함(작업이 벌써 끝남)");
+            store.phoneLog("  · 음성조작 · " + (stopped ? "하던 작업 멈춤 · " + acting.label : "멈출 작업이 벌써 끝남"));
+            t.done = clock.getAsLong(); timed(t);
+            show(stopped ? "하던 작업 멈췄어요" : "작업은 벌써 끝났어요", "");
+            return;
         }
         // What the phone decides by itself, with no AI request (core/VoiceWords.local, in its order): the mode's model menu
         // ("모델 변경 메뉴 띄워줘"), the mode's own words (a bare 종료 is not the mode's while guidance or music runs), a model named,
@@ -1192,6 +1212,11 @@ public final class VoiceControlService extends Service {
         private final Mic mic = new Mic(this::frame, this::hushed);
         private final SpeechGate gate = new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52);
         private final StringBuilder words = new StringBuilder();
+        /** The words still coming in the open utterance (Gemini's interim transcription): the latest, and all together. */
+        private String interimLast = "";
+        private final StringBuilder interimAll = new StringBuilder();
+        /** The microphone's frame (ms), as the gate counts it. */
+        private static final int FRAME_MS = 100;
         /** The connection's tries and the audio held while it opens (core/VoiceControl.LiveLink). */
         private final VoiceControl.LiveLink link = new VoiceControl.LiveLink();
         private GeminiSession session;
@@ -1205,6 +1230,7 @@ public final class VoiceControlService extends Service {
             if (closed) return;
             SpeechGate.Step step = gate.push(pcm);
             if (step.opened()) {
+                interimLast = ""; interimAll.setLength(0);
                 main.removeCallbacks(flush); hearing(); warm();
                 // Voice again before the last one's words were taken: one utterance with them (its times from its start).
                 if (closing != null) { timing = closing; timing.closed = -1; closing = null; } else timing = began();
@@ -1216,6 +1242,12 @@ public final class VoiceControlService extends Service {
                 else if (session != null) link.hold(f);
             }
             if (step.closed()) closeUtterance();
+            // Already one whole fast command ("다음 곡", "소리 줄여", "홈 화면 가 줘"): it ends after QUICK_MS of silence, not
+            // HANG_MS (VoiceSteps.quickEnd); words with anything more, or none yet, wait as before.
+            else if (gate.open() && VoiceSteps.quickEnd(gate.quietFrames() * FRAME_MS, words.toString(), interimLast, interimAll.toString()) && gate.close()) {
+                store.phoneLog("  · 음성조작 · 짧은 명령이라 빨리 닫음");
+                closeUtterance();
+            }
         }
         /** The sound stopped coming (another app took the microphone): an open utterance ends here. */
         private synchronized void hushed() { if (!closed && gate.close()) closeUtterance(); }
@@ -1248,7 +1280,10 @@ public final class VoiceControlService extends Service {
         private synchronized void said(GeminiSession s, String text, boolean interim) {
             if (closed || s != session || text == null || text.isBlank()) return;
             String clean = GeminiProtocol.cleanCaption(text);
-            if (interim) { if (gate.open()) hearing(); return; }
+            // The words still coming, kept both as the latest and all together (whether Gemini sends the part so far or each
+            // new piece): VoiceSteps.quickEnd reads them as the gate waits.
+            if (interim) { interimLast = clean; if (interimAll.length() > 0) interimAll.append(' '); interimAll.append(clean); if (gate.open()) hearing(); return; }
+            interimLast = ""; interimAll.setLength(0);
             if (words.length() > 0) words.append(' ');
             words.append(clean);
             if (gate.open()) hearing();
