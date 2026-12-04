@@ -32,7 +32,14 @@ public final class MetaRadarSample {
         Radar.Input mi = Engine.input(s, m, morning);
         Engine.after(s, mi, Radar.run(mi), 0, morning);
         net.scale = 1; net.tradeAt = "";
+        // started by the user, the job planned and run as the schedule has it (the top line says when it last ran and runs next)
+        s.putSettings(new JSONObject(s.settings().toString()).put("started", true).put("enabled", true));
+        Engine.planned(s, Engine.nextRun(morning, 30), morning);
+        Engine.ran(s, "job", morning, morning + 40_000, true, "", 30);
+        Engine.planned(s, MetaRadarRegression.et(2026, 12, 2, 20, 15), evening - 3_600_000L);
         Engine.Fetch f = Engine.collect(s, net, evening, MetaRadarRegression.NOW);
+        Engine.ran(s, "job", evening - 60_000, evening, true, "", 30);
+        Engine.planned(s, Engine.nextRun(evening, 30), evening);
         Radar.Input in = Engine.input(s, f, evening);
         Radar.Run r = Radar.run(in);
         Engine.after(s, in, r, 16, evening);
@@ -133,6 +140,8 @@ public final class MetaRadarSample {
         long session = MetaRadarRegression.et(2026, 12, 3, 11, 0);
         net.scale = 0.42; net.tradeAt = "Dec 3, 2026 10:55 AM ET";
         Engine.Fetch live = Engine.collect(s, net, session, MetaRadarRegression.NOW);
+        Engine.ran(s, "job", session - 30_000, session, true, "", 30);
+        Engine.planned(s, Engine.nextRun(session, 30), session);
         Radar.Input li = Engine.input(s, live, session);
         Radar.Run pr = Radar.run(li);
         Engine.after(s, li, pr, 0, session);

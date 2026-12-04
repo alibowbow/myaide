@@ -63,6 +63,10 @@ public final class Engine {
         public int waiting;
         public boolean provisional;
         public long marketAt;
+        /** The session the whole market's screen is (Intraday.screenDay; -1: not told). */
+        public int screenDay = -1;
+        /** In a session: the watched stocks Nasdaq answered for, and how many had traded today. */
+        public int quoted, traded;
         public String phase = "";
         /** In a session: how much of a day's volume has usually traded by now, where that came from, and how far into the session. */
         public double share = Double.NaN, x = Double.NaN;
@@ -87,15 +91,13 @@ public final class Engine {
         ThemeBook book = store.themes(now);
         synchronized (store.themesLock) { if (store.read("themes.json").length() == 0) store.putThemes(book); }
 
-        // 1. the whole market (Nasdaq's screener: every listed stock, delayed)
+        // 1. the whole market (Nasdaq's screener: every listed stock, the last finished session's; never today's in a session)
         Reply s = get(net, Feeds.nasdaqScreener(""), NASDAQ, f);
         try { if (ok(s)) f.market.addAll(Feeds.screener(parse(s.body()))); } catch (RuntimeException unreadable) { /* said below */ }
-        store.feed("nasdaq_screener", !f.market.isEmpty(), now, "지연 시세 (15분 이상)", f.market.isEmpty() ? why(s) : "");
+        store.feed("nasdaq_screener", !f.market.isEmpty(), now, "지난 마감 목록 (장중엔 바뀌지 않아요)", f.market.isEmpty() ? why(s) : "");
         JSONObject before = store.read("market.json");
         if (!f.market.isEmpty()) {
             f.marketAt = now;
-            saveMarket(store, f.market, now, f.phase, before);
-            volumes(store, f.market, phase, f.closedDay);
         } else {
             long was = market(store, f.market);
             f.marketAt = was;
@@ -147,24 +149,42 @@ public final class Engine {
         if (!f.failed.isEmpty()) f.notes.add("일봉을 못 받은 종목 " + f.failed.size() + "개: " + String.join(", ", f.failed.subList(0, Math.min(12, f.failed.size())))
                 + (f.failed.size() > 12 ? " …" : "") + " · 그 종목은 지난 값까지만 계산해요.");
 
+        // 2b. which session the screen is (the screener is the last finished one, renewed some time after the close), kept with it.
+        // A screen that is still the session before is not counted as the closed one's (volumes, the panel below); one the bars
+        // prove to be the closed session's counts in any phase (Nasdaq may renew it after the evening run); one not told counts
+        // only after the close, as before.
+        boolean afterClose = phase != MarketClock.Phase.REGULAR && phase != MarketClock.Phase.PRE;
+        boolean proven = false, older = false;
+        if (f.marketAt == now) {
+            f.screenDay = Intraday.screenDay(f.market, f.bars, f.closedDay);
+            proven = f.screenDay == f.closedDay; older = f.screenDay >= 0 && !proven;
+            saveMarket(store, f.market, now, f.phase, before, f.screenDay);
+            if (older) {
+                if (afterClose)
+                    f.notes.add("Nasdaq 시장 전체 목록이 아직 " + LocalDate.ofEpochDay(f.screenDay) + " 장이에요 · " + LocalDate.ofEpochDay(f.closedDay) + " 장 목록은 다음 새로 고침에서 받아요.");
+            } else if (afterClose || proven) volumes(store, f.market, f.closedDay);
+        }
+
         // 3. the session days whose closed bars are now in measure the app's own intraday volume profile
         profile(store, f);
 
         // 3b. the whole market's panel for early discovery: the closed session's screen kept as a day (official bars win), the
-        // themes' bars filled in, and a few more stocks' histories a run (Panel, backfill). Not in a session or before the open.
-        if (phase != MarketClock.Phase.REGULAR && phase != MarketClock.Phase.PRE && f.marketAt == now) {
+        // themes' bars filled in, and a few more stocks' histories a run (Panel, backfill: after the close only). A screen that is
+        // still the session before is never the closed session's day.
+        if (f.marketAt == now && !older && (afterClose || proven)) {
             try {
                 Panel.writeDay(store.dir(), f.closedDay, f.market, f.bars, phase.name(), now);
-                backfill(store, net, f, now, pace);
+                if (afterClose) backfill(store, net, f, now, pace);
             } catch (IOException e) { f.notes.add("시장 전체 패널을 저장하지 못했어요: " + e.getMessage()); }
         }
 
-        // 4. in a session: today's provisional bars from the delayed screener and the benchmarks' delayed quotes
-        if (phase == MarketClock.Phase.REGULAR && f.marketAt == now) {
+        // 4. in a session: today's provisional bars from the watched stocks' quotes and the benchmarks' (the screener is the last
+        // finished session all day, so it is not asked for today's: a screener outage does not stop the session read)
+        if (phase == MarketClock.Phase.REGULAR) {
             f.x = MarketClock.sessionFraction(at);
             f.shareFrom = Intraday.share(f.x, Intraday.measured(store.read("intraday.json")));
             f.share = f.shareFrom.value();
-            if (f.share >= MIN_SHARE) live(store, net, book, f, now, pace, before);
+            if (f.share >= MIN_SHARE) live(store, net, book, f, now, pace, etfs, listed);
         }
         return f;
     }
@@ -505,44 +525,61 @@ public final class Engine {
     }
 
     /**
-     * Today's provisional bars: each watched stock's last sale and shares so far from the screener (the benchmarks from their
-     * own delayed quotes, which carry a trade time), the whole day's projected from the share of a day that has traded by now
-     * (the app's own measured profile once it has MIN_DAYS sessions, else the typical; said which). A read that is stale (an
-     * unchanged screener, volumes that went down, benchmarks whose trades are old or not today's) makes no provisional run and
-     * no sample; a fresh one is kept as the day's sample (intraday/<day>.json) for the profile and each stock's same-time volume.
+     * Today's provisional bars: each watched stock's last sale and shares so far from Nasdaq's watchlist quotes (WATCH_MAX a
+     * request, each with its last trade's time; a stock with no trade today keeps its last close), the benchmarks from their own
+     * quotes (which say whether they are real time), the whole day's projected from the share of a day that has traded by now (the
+     * app's own measured profile once it has MIN_DAYS sessions, else the typical; said which). A read that is stale (quotes with
+     * no trade today or none in STALE_MS, unchanged for SAME_MS, older than the last fresh read's) or that has under half the
+     * watched stocks makes no provisional run and no sample; a fresh one is kept as the day's sample (intraday/<day>.json) for
+     * the profile and each stock's same-time volume.
      */
-    static void live(RadarStore store, Net net, ThemeBook book, Fetch f, long now, Pace pace, JSONObject market) throws IOException, InterruptedException {
-        Map<String, Feeds.Listing> bySymbol = new HashMap<>();
-        for (Feeds.Listing l : f.market) bySymbol.put(l.symbol(), l);
-        int quotes = 0;
-        List<Feeds.Quote> bench = new ArrayList<>();
+    static void live(RadarStore store, Net net, ThemeBook book, Fetch f, long now, Pace pace, Set<String> etfs, Set<String> listed) throws IOException, InterruptedException {
+        List<Feeds.Quote> bench = new ArrayList<>(), stocks = new ArrayList<>();
         Map<String, Long> actual = new LinkedHashMap<>();
         Map<String, Double> lastOf = new HashMap<>();
-        for (String sym : book.symbols(now)) {
-            double last = Double.NaN; long vol = -1;
-            Feeds.Listing l = bySymbol.get(sym);
-            if (l != null) { last = l.last(); vol = l.volume(); }
-            else if (BENCH.contains(sym)) {
-                Reply r = get(net, Feeds.nasdaqInfo(sym, true), NASDAQ, f);
-                pace.between();
-                try { Feeds.Quote q = ok(r) ? Feeds.quote(sym, parse(r.body())) : null; if (q != null) { last = q.last(); vol = q.volume(); quotes++; bench.add(q); } }
-                catch (RuntimeException unreadable) { /* no provisional benchmark */ }
-            }
-            if (!Bars.good(last) || last <= 0 || vol <= 0) continue;
-            actual.put(sym, vol); lastOf.put(sym, last);
-            f.live.put(sym, new Bars.Bar(f.today, Double.NaN, Double.NaN, Double.NaN, last, Math.round(vol / f.share)));
+        List<Feeds.Listing> seen = new ArrayList<>();
+        java.util.function.Consumer<Feeds.Quote> take = q -> {
+            if (q.tradeTime() <= 0 || MarketClock.etDay(q.tradeTime()).toEpochDay() != f.today) return;
+            if (!Bars.good(q.last()) || q.last() <= 0 || q.volume() <= 0) return;
+            actual.put(q.symbol(), q.volume()); lastOf.put(q.symbol(), q.last());
+            seen.add(new Feeds.Listing(q.symbol(), "", q.last(), q.changePct(), q.volume(), Double.NaN, "", "", "", "", false));
+            f.live.put(q.symbol(), new Bars.Bar(f.today, Double.NaN, Double.NaN, Double.NaN, q.last(), Math.round(q.volume() / f.share)));
+        };
+        for (String sym : List.of("SPY", "QQQ", "IWM")) {
+            Reply r = get(net, Feeds.nasdaqInfo(sym, true), NASDAQ, f);
+            pace.between();
+            try { Feeds.Quote q = ok(r) ? Feeds.quote(sym, parse(r.body())) : null; if (q != null) { bench.add(q); take.accept(q); } }
+            catch (RuntimeException unreadable) { /* no provisional benchmark */ }
         }
+        List<String> want = new ArrayList<>();
+        for (String sym : book.symbols(now)) if (!BENCH.contains(sym)) want.add(sym);
+        Set<String> quoteEtf = new HashSet<>();
+        for (String sym : want) if (etfs.contains(sym) && !listed.contains(sym)) quoteEtf.add(sym);
+        String refused = "";
+        for (int i = 0; i < want.size(); i += Feeds.WATCH_MAX) {
+            List<String> part = want.subList(i, Math.min(want.size(), i + Feeds.WATCH_MAX));
+            Reply r = get(net, Feeds.nasdaqWatchlist(part, quoteEtf), NASDAQ, f);
+            pace.between();
+            if (r.status() == 403 || r.status() == 429) { refused = why(r); break; }
+            if (!ok(r)) { refused = why(r); continue; }
+            Set<String> asked = new HashSet<>(part);
+            try { for (Feeds.Quote q : Feeds.watchlist(parse(r.body()))) if (asked.contains(q.symbol())) { stocks.add(q); take.accept(q); } }
+            catch (RuntimeException unreadable) { refused = "읽을 수 없는 답"; }
+        }
+        f.quoted = stocks.size();
+        for (Feeds.Quote q : stocks) if (f.live.containsKey(q.symbol())) f.traded++;
         JSONObject had = store.read("live.json");
-        Intraday.Fingerprint fp = Intraday.fingerprint(f.market);
-        f.fresh = Intraday.fresh(fp, had, Intraday.Fingerprint.of(market.optJSONObject("close_fp")), bench, now, f.today);
-        f.provisional = f.live.keySet().containsAll(BENCH) && !f.fresh.stale();
-        if (quotes > 0 || !f.live.keySet().containsAll(BENCH)) store.feed("nasdaq_quote", f.live.keySet().containsAll(BENCH), now, "지연 시세",
-                f.live.keySet().containsAll(BENCH) ? "" : "벤치마크 지연 시세를 못 받음");
+        Intraday.Fingerprint fp = Intraday.fingerprint(seen);
+        f.fresh = Intraday.fresh(fp, had, null, bench, stocks, now, f.today);
+        boolean benchOk = f.live.keySet().containsAll(BENCH), enough = want.isEmpty() || f.quoted * 2 >= want.size();
+        f.provisional = benchOk && enough && !f.fresh.stale();
+        store.feed("nasdaq_quote", benchOk && enough, now, "종목 시세 (몇 분 늦을 수 있어요)",
+                !benchOk ? "벤치마크(SPY·QQQ·IWM) 시세를 못 받음" : enough ? "" : "종목 시세를 " + want.size() + "개 중 " + f.quoted + "개만 받음" + (refused.isEmpty() ? "" : " · " + refused));
         if (f.fresh.stale()) {
-            store.feed("nasdaq_screener", false, now, "지연 시세 (15분 이상)", "장중 시세가 멈춘 것 같아요: " + f.fresh.why());
             f.notes.add("장중 계산을 건너뛰었어요: " + f.fresh.why() + " · 지난 마감 기준으로 계산했어요.");
-        } else if (!f.provisional) f.notes.add("장중 SPY·QQQ·IWM 지연 시세를 못 읽어 지난 마감 기준으로 계산했어요.");
-        JSONObject keep = new JSONObject(), stocks = new JSONObject();
+        } else if (!benchOk) f.notes.add("장중 SPY·QQQ·IWM 시세를 못 읽어 지난 마감 기준으로 계산했어요.");
+        else if (!enough) f.notes.add("장중 종목 시세를 " + want.size() + "개 중 " + f.quoted + "개만 받아" + (refused.isEmpty() ? "" : " (" + refused + ")") + " 지난 마감 기준으로 계산했어요.");
+        JSONObject keep = new JSONObject(), stocksOut = new JSONObject();
         if (f.provisional) {
             // the day's sample, and each stock against its own same time over the sessions kept
             Intraday.Day day = Intraday.Day.fromJson(store.read(dayFile(f.today)));
@@ -559,14 +596,19 @@ public final class Engine {
             for (Map.Entry<String, Long> e : actual.entrySet()) {
                 Bars b = f.bars.containsKey(e.getKey()) ? f.bars.get(e.getKey()) : store.bars(e.getKey());
                 Intraday.SameTime same = Intraday.sameTime(e.getKey(), e.getValue(), f.x, before, b);
-                Bars.put(stocks, e.getKey(), Intraday.stock(lastOf.get(e.getKey()), e.getValue(), f.shareFrom, same));
+                Bars.put(stocksOut, e.getKey(), Intraday.stock(lastOf.get(e.getKey()), e.getValue(), f.shareFrom, same));
             }
             for (Map.Entry<String, Bars.Bar> e : f.live.entrySet()) Bars.put(keep, e.getKey(), pair(e.getValue().close(), e.getValue().volume()));
+            f.notes.add("장중 잠정: 감시 종목 " + want.size() + "개 중 " + f.traded + "개가 오늘 거래됨 · 마지막 거래 " + MarketClock.both(f.fresh.stocksAt())
+                    + (f.traded < f.quoted ? " · 오늘 거래가 없는 " + (f.quoted - f.traded) + "개는 지난 마감 값" : ""));
         } else f.live.clear();
+        boolean sameDay = had.optInt("day") == f.today;
         store.write("live.json", ThemeMath.Jsonish.obj("day", f.today, "at", now, "share", Math.round(f.share * 1000) / 1000.0, "x", Math.round(f.x * 1000) / 1000.0,
                 "share_from", f.shareFrom == null ? null : f.shareFrom.toJson(), "fresh", f.fresh.toJson(), "provisional", f.provisional,
-                "fp", fp.toJson(), "fp_since", f.fresh.since(), "fp_ok", f.fresh.stale() ? (had.optInt("day") == f.today ? had.optJSONObject("fp_ok") : null) : fp.toJson(),
-                "bars", keep, "stocks", stocks));
+                "fp", fp.toJson(), "fp_since", f.fresh.since(), "fp_ok", f.fresh.stale() ? (sameDay ? had.optJSONObject("fp_ok") : null) : fp.toJson(),
+                "stocks_at_ok", f.fresh.stale() ? (sameDay ? had.optLong("stocks_at_ok") : 0) : f.fresh.stocksAt(),
+                "watched", want.size(), "quoted", f.quoted, "traded", f.traded,
+                "bars", keep, "stocks", stocksOut));
     }
     static String dayFile(int day) { return "intraday/" + day + ".json"; }
     static boolean has(JSONArray a, String v) {
@@ -1030,6 +1072,7 @@ public final class Engine {
                 "delay_ms", delay, "missed", miss, "ok", ok, "error", clip(error, 200));
         store.append("jobs.jsonl", row, "key");
         Bars.put(s, "last_started", started); Bars.put(s, "last_finished", finished); Bars.put(s, "last_by", by);
+        Bars.put(s, "last_ran_ok", ok); Bars.put(s, "last_error", ok ? "" : clip(error, 200));
         if (ok) Bars.put(s, "last_ok", finished);
         if (job) { Bars.put(s, "last_delay_ms", delay); Bars.put(s, "last_missed", miss); }
         store.write("schedule.json", s);
@@ -1359,13 +1402,13 @@ public final class Engine {
 
     /** The screener as kept: compact rows (symbol, name, last, change, volume, cap, sector, industry). */
     /** The screener kept, with its fingerprint and the last closed-session screen's (a session read that equals it is stale). */
-    static void saveMarket(RadarStore store, List<Feeds.Listing> market, long now, String phase, JSONObject before) throws IOException {
+    static void saveMarket(RadarStore store, List<Feeds.Listing> market, long now, String phase, JSONObject before, int screenDay) throws IOException {
         JSONArray rows = new JSONArray();
         for (Feeds.Listing l : market) rows.put(new JSONArray().put(l.symbol()).put(l.name()).put(Bars.num(l.last())).put(Bars.num(l.changePct()))
                 .put(l.volume()).put(Bars.num(l.marketCap())).put(l.sector()).put(l.industry()));
         JSONObject fp = Intraday.fingerprint(market).toJson();
         JSONObject closeFp = MarketClock.Phase.REGULAR.name().equals(phase) ? (before == null ? null : before.optJSONObject("close_fp")) : fp;
-        store.write("market.json", ThemeMath.Jsonish.obj("at", now, "phase", phase, "fp", fp, "close_fp", closeFp, "rows", rows));
+        store.write("market.json", ThemeMath.Jsonish.obj("at", now, "phase", phase, "fp", fp, "close_fp", closeFp, "screen_day", screenDay >= 0 ? screenDay : null, "rows", rows));
     }
     /** The last kept screener into `out`; returns when it was read (0: never). */
     static long market(RadarStore store, List<Feeds.Listing> out) {
@@ -1383,10 +1426,10 @@ public final class Engine {
 
     /**
      * Each stock's average daily volume from the app's own closed-session screens (once per session, the last 20 sessions,
-     * a running average): the scanner's relative volume for stocks no theme holds. Not updated during a session.
+     * a running average): the scanner's relative volume for stocks no theme holds. The caller asks only with a screen of that
+     * session (after the close, or proven by the bars: Intraday.screenDay).
      */
-    static void volumes(RadarStore store, List<Feeds.Listing> market, MarketClock.Phase phase, int closedDay) throws IOException {
-        if (phase == MarketClock.Phase.REGULAR || phase == MarketClock.Phase.PRE) return;
+    static void volumes(RadarStore store, List<Feeds.Listing> market, int closedDay) throws IOException {
         JSONObject v = store.read("volumes.json");
         if (v.optInt("day") == closedDay) return;
         JSONObject avg = v.optJSONObject("avg") == null ? new JSONObject() : copy(v.optJSONObject("avg"));

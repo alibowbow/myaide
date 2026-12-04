@@ -36,8 +36,9 @@ const btAsked = [];
   check(/RRG에서 착안/.test(html) || /RRG/.test(read('overview').rotation_note || ''), 'rotation: said to be RRG-inspired, not a standard RRG');
 }
 
-async function open(browser, width, height, answers) {
+async function open(browser, width, height, answers, at) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1 });
+  if (at) await page.clock.install({ time: new Date(at) });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -453,6 +454,54 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     check(/실시간 아님/.test(t.banner) && /마지막 거래/.test(t.banner) && /분 전/.test(t.banner) && /보통 장중 비율/.test(t.banner), 'session: the trade time, the delay, never real time, where the share came from');
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_live.png') });
     await page.close();
+  }
+
+  // Whether it is up to date, on every tab (준: "제대로 최신으로 갱신중인지 알 수가 없어"): a dot, the session quotes' newest trade,
+  // how long ago it refreshed and when next, amber for a session on the last close, red for a failed or late refresh; a tap says why.
+  {
+    const evening = Date.parse('2026-12-03T01:30:00Z'), session = Date.parse('2026-12-03T16:00:00Z');
+    const fresh = page => page.evaluate(() => { const b = document.querySelector('#fresh'), r = b.getBoundingClientRect();
+      return { hidden: b.hidden, cls: b.className, text: document.querySelector('#freshText').textContent, h: r.height, w: r.width, more: document.querySelector('#freshMore').hidden,
+        moreText: document.querySelector('#freshMore').innerText, label: b.getAttribute('aria-label'), clipped: document.querySelector('#freshText').scrollWidth > document.querySelector('#freshText').clientWidth + 1 }; });
+    for (const [w, hgt, name] of [[412, 860, 'phone'], [841, 701, 'fold']]) {
+      const { page, errors } = await open(browser, w, hgt, null, evening + 3 * 60000);
+      let f = await fresh(page);
+      check(!f.hidden && /\bok\b/.test(f.cls) && f.text === '3분 전 새로 고침 · 다음 23:50' && f.h <= 30, name + ' freshness: after the close, up to date ' + JSON.stringify(f));
+      check(/최신/.test(f.label), name + ' freshness: TalkBack hears the level ' + f.label);
+      await page.click('#fresh');
+      f = await fresh(page);
+      check(!f.more && /마감 일봉 2026-12-02/.test(f.moreText) && /가장 최근 마감/.test(f.moreText) && /마지막 새로 고침 .* 자동/.test(f.moreText) && /다음 자동 새로 고침/.test(f.moreText),
+        name + ' freshness: a tap says why ' + JSON.stringify(f.moreText));
+      await page.clock.runFor(5 * 60000);
+      f = await fresh(page);
+      check(f.text.startsWith('8분 전 새로 고침'), name + ' freshness: the minutes count on ' + f.text);
+      for (const tab of ['히트맵', '설정']) {
+        await page.click('#tabs .chip:text-is("' + tab + '")');
+        check(!(await fresh(page)).hidden && (await sideways(page)) <= 0, name + ' freshness: shown on ' + tab + ', no sideways scroll');
+      }
+      if (shots) { await page.click('#tabs .chip:text-is("개요")'); await page.screenshot({ path: path.join(shots, 'radar_fresh_' + name + '.png') }); }
+      check(errors.length === 0, name + ' freshness: no page errors ' + JSON.stringify(errors.slice(0, 3)));
+      await page.close();
+    }
+    {
+      const { page } = await open(browser, 412, 860, { overview: () => read('overview_live') }, session + 60000);
+      const f = await fresh(page);
+      check(/\bok\b/.test(f.cls) && f.text === '시세 00:55 · 1분 전 새로 고침 · 다음 01:20', 'freshness: in a session, the quotes\' newest trade ' + JSON.stringify(f.text));
+      await page.click('#fresh');
+      check(/장중 잠정: 감시 종목 \d+개의 오늘 시세/.test((await fresh(page)).moreText) && /실시간 아님/.test((await fresh(page)).moreText), 'freshness: …said provisional, never real time');
+      await page.close();
+    }
+    const variant = change => () => { const o = read('overview'); Object.assign(o.freshness, change); return o; };
+    for (const [change, cls, words, what] of [
+      [{ level: 'warn', flags: ['장중 반영 안 됨'], phase: 'REGULAR' }, 'warn', /^장중 반영 안 됨 · 3분 전 새로 고침/, 'a session on the last close is amber'],
+      [{ level: 'bad', last_ok: false, last_error: 'HTTP 429', overdue: true }, 'bad', /^새로 고침 실패 3분 전 · 다음 예정 지남$/, 'a failed, late refresh is red'],
+      [{ level: 'warn', auto: false, next_at: 0 }, 'warn', /^3분 전 새로 고침 · 자동 꺼짐$/, 'refresh off is said'],
+      [{ level: 'warn', flags: ['12/3 마감 아직'], latest: false }, 'warn', /^12\/3 마감 아직 · /, 'the latest close not in yet is said']]) {
+      const { page } = await open(browser, 412, 860, { overview: variant(change) }, evening + 3 * 60000);
+      const f = await fresh(page);
+      check(new RegExp('\\b' + cls + '\\b').test(f.cls) && words.test(f.text) && !f.clipped, 'freshness: ' + what + ' ' + JSON.stringify(f.text));
+      await page.close();
+    }
   }
 
   // When a signal was first seen in a session, and what the close said (지시서 §16); members' shares so far apart from the estimate (§5).

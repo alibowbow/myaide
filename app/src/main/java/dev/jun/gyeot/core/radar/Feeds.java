@@ -34,6 +34,24 @@ public final class Feeds {
     public static String nasdaqInfo(String symbol, boolean etf) {
         return "https://api.nasdaq.com/api/quote/" + enc(symbol) + "/info?assetclass=" + (etf ? "etf" : "stocks");
     }
+    /**
+     * Nasdaq's watchlist quote: up to WATCH_MAX symbols in one request, each with its last trade's time and the day's shares so
+     * far. The screener is the last finished session all day (2026-12-04: at 13:03 ET it still had 12/3's NVDA $150.47 and
+     * 265,504,114 shares, the daily history's; the watchlist had $138.27 at 1:03 PM ET), so a session is read from these.
+     */
+    public static final int WATCH_MAX = 20;
+    public static String nasdaqWatchlist(List<String> symbols, java.util.Set<String> etfs) {
+        StringBuilder b = new StringBuilder("https://api.nasdaq.com/api/quote/watchlist?");
+        int n = 0;
+        for (String s : symbols) {
+            if (n == WATCH_MAX) break;
+            String e = enc(s);
+            if (e.isEmpty()) continue;
+            if (n++ > 0) b.append('&');
+            b.append("symbol=").append(e.toLowerCase(Locale.ROOT)).append("%7c").append(etfs.contains(s) ? "etf" : "stocks");
+        }
+        return b.toString();
+    }
     public static String nasdaqShortInterest(String symbol) {
         return "https://api.nasdaq.com/api/quote/" + enc(symbol) + "/short-interest?assetClass=stocks";
     }
@@ -131,6 +149,32 @@ public final class Feeds {
         double vol = number(p.optString("volume"));
         return new Quote(symbol, number(p.optString("lastSalePrice")), number(p.optString("percentageChange")) / 100, Bars.good(vol) ? (long) vol : -1,
                 p.optBoolean("isRealTime"), etTime(p.optString("lastTradeTimestamp")), data.optString("marketStatus"));
+    }
+    /**
+     * The watchlist's rows as quotes: last sale, the day's shares so far and the last trade's time (to the second when Nasdaq
+     * gives it, else the minute). Nasdaq does not say per row whether it is real time: realTime false.
+     */
+    public static List<Quote> watchlist(JSONObject json) {
+        List<Quote> out = new ArrayList<>();
+        JSONArray a = json == null ? null : json.optJSONArray("data");
+        if (a == null) return out;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            String sym = r.optString("symbol").trim().toUpperCase(Locale.ROOT);
+            if (sym.isEmpty()) continue;
+            double vol = number(r.optString("volume"));
+            long at = isoTime(r.optString("lastTradeTimestampDateTime"));
+            if (at <= 0) at = etTime(r.optString("lastTradeTimestamp"));
+            out.add(new Quote(sym, number(r.optString("lastSalePrice")), number(r.optString("percentageChange")) / 100, Bars.good(vol) && vol >= 0 ? (long) vol : -1,
+                    false, at, r.optString("marketStatus")));
+        }
+        return out;
+    }
+    /** "2026-12-04T13:03:17.523014-05:00" → epoch ms (0 when unreadable). */
+    public static long isoTime(String text) {
+        if (text == null || text.isBlank()) return 0;
+        try { return java.time.OffsetDateTime.parse(text.trim()).toInstant().toEpochMilli(); } catch (Exception e) { return 0; }
     }
     /** "Dec 3, 2026 10:09 AM ET" → epoch ms (0 when unreadable). */
     public static long etTime(String text) {
