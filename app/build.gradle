@@ -11,11 +11,10 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.727: 들퍼레 하이파이 for every AI: one hifi tool drives YouTube Music (keys, seek, the queue's rows, an artist's songs,
-        //  liked/supermix, its own shuffle/repeat/like buttons, stops kept) and answers from its session; 음성조작 defaults to
-        //  Gemini 디시전 with NVIDIA NIM next, an old automatic Groq choice moved once)
-        versionCode 752
-        versionName '0.4.727'
+        // (0.4.728: 앱 끄기 tells 유튜브 from 유튜브 뮤직, pauses only the named app's sound, closes its floating picture-in-picture
+        //  window instead of pressing home under it, and goes home only when that app is in front)
+        versionCode 753
+        versionName '0.4.728'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
