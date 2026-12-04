@@ -62,6 +62,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
+        drive1204();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -575,6 +576,27 @@ final class VoiceControlRegression {
     }
 
     /** 2026-12-03 17:58–18:06, 준's drive on the Fold (0.4.717): a place word after a misheard one, a bare "안내해줘", full screen. */
+    /**
+     * 2026-12-04 14:05 폰 기록: "홈 화면으로 가죠." and "홈 화면 가죠." over YouTube Music, 디시전 go_home 95% twice, and nothing
+     * was done: …가죠 was not read as an order, so a key named over music was let go (VoiceControl.dropped).
+     */
+    private static void drive1204() throws Exception {
+        for (String w : new String[]{"홈 화면으로 가죠.", "홈 화면 가죠.", "홈 화면으로 갑시다", "바탕화면으로 가죠", "홈으로 가죠", "홈으로 갑시다", "홈 화면으로 돌아가죠"}) {
+            does(w, true, false, "do", "phone_key", "key", "home");
+            check(dev.jun.gyeot.core.VoiceWords.ordered(w), "an order: " + w);
+            check(!VoiceControl.dropped(new JSONObject().put("tool", "phone_key").put("key", "home"), true, w), "the model's go_home is done over music: " + w);
+        }
+        for (String w : new String[]{"가로로 바꾸죠", "세로로 돌립시다"}) does(w, true, false, "do", "rotation", null, null);
+        for (String w : new String[]{"집으로 가죠", "회사로 갑시다"}) does(w, false, false, "do", "navigate", null, null);
+        for (String w : new String[]{"가죠", "갑시다", "출발하죠"}) check(dev.jun.gyeot.core.VoiceWords.bareGo(w), "a bare order to go: " + w);
+        for (String w : new String[]{"소리 줄이죠", "다음 곡 넘기죠", "화면 끄죠", "유튜브 켭시다"}) check(dev.jun.gyeot.core.VoiceWords.ordered(w), "an order: " + w);
+        // Still talk: a name alone over music, a lyric's ending that is no order.
+        for (String w : new String[]{"홈 화면", "그렇죠", "좋죠", "사랑이죠", "홈으로!"}) {
+            check(!dev.jun.gyeot.core.VoiceWords.ordered(w), "not an order: " + w);
+            check(VoiceControl.dropped(new JSONObject().put("tool", "phone_key").put("key", "home"), true, w), "let go over music: " + w);
+        }
+    }
+
     private static void drive1203() throws Exception {
         // 17:58:29 "천천히 집 가자." (준 said no 천천히: the recognizer wrote it) → 디시전 ignore 79%: one short first word is let go.
         does("천천히 집 가자.", false, false, "do", "navigate", "destination", "집");

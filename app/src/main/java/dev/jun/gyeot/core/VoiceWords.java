@@ -66,12 +66,12 @@ public final class VoiceWords {
     // Every one needs its verb (가 · 이동해 · 눌러 · 보여 · 내려 · 바꿔 · 돌려 …): the thing's name alone ("홈으로!" on baseball radio,
     // "세로 화면" · "가로 모드" in a video about Shorts, "알림창") is talk, and was done at once. A bare 홈 (no 화면) also needs
     // 가자 or the asking ending: "홈으로 가" is a third-base coach's.
-    private static final Pattern HOME = Pattern.compile(LEAD + PHONE + "(?:(?:홈화면|바탕화면|메인화면|첫화면)(?:으로|로|에)?(?:좀)?(?:가|가자|이동해|나가|돌아가|보여|열어|띄워)" + P
-        + "|홈(?:으로|에)(?:좀)?(?:가자|(?:가|이동해|나가|돌아가)" + ASKED + ")|홈버튼(?:을|좀)*눌러" + P + "|홈가" + ASKED + ")$");
+    private static final Pattern HOME = Pattern.compile(LEAD + PHONE + "(?:(?:홈화면|바탕화면|메인화면|첫화면)(?:으로|로|에)?(?:좀)?(?:(?:가|이동하|나가|돌아가)죠|(?:갑|이동합|나갑|돌아갑)시다|가|가자|이동해|나가|돌아가|보여|열어|띄워)" + P
+        + "|홈(?:으로|에)(?:좀)?(?:가자|가죠|갑시다|(?:가|이동해|나가|돌아가)" + ASKED + ")|홈버튼(?:을|좀)*눌러" + P + "|홈가" + ASKED + ")$");
     private static final Pattern BACK = Pattern.compile(LEAD + "(?:뒤로가기(?:버튼)?(?:을|를|좀)*(?:눌러|해)?" + P + "|백버튼(?:을|좀)*눌러" + P + "|(?:이전화면|전화면)(?:으로)?(?:좀)?(?:가|돌아가|이동해)" + P + ")$");
     private static final Pattern RECENTS = Pattern.compile(LEAD + PHONE + "(?:최근앱|최근실행앱|최근에쓴앱|최근화면|실행중인앱|멀티태스킹|앱전환)(?:목록|화면)?(?:을|를|좀)*(?:보여|열어|띄워|눌러|켜|해)" + P + "$");
     private static final Pattern NOTICES = Pattern.compile(LEAD + PHONE + "(?:알림창|알림패널|알림센터|상태바|상단바)(?:을|를|좀)*(?:내려|열어|보여|띄워|펼쳐)" + P + "$");
-    private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:화면)?(?:을|를|좀)*(가로|세로)(?:(?:모드|방향|화면)(?:으로|로)?|으로|로)(?:좀)?(?:바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
+    private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:화면)?(?:을|를|좀)*(가로|세로)(?:(?:모드|방향|화면)(?:으로|로)?|으로|로)(?:좀)?(?:바꾸죠|돌리죠|바꿉시다|돌립시다|바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
     private static final Pattern AUTO = Pattern.compile(LEAD + PHONE + "(?:화면)?자동회전(?:을|를|으로|로|좀)*(?:켜|해놔|해|바꿔)" + P + "$");
     /** What full screen is called: the whole screen, its whole size, filling it ("전체 화면", "전체 크기", "꽉 차게", "풀스크린"). */
     static final String FULL_WORDS = "(?:전체화면|전체크기|화면전체|풀스크린|풀화면|꽉차게|꽉찬화면|화면가득|가득차게|최대화면|최대크기)";
@@ -133,7 +133,11 @@ public final class VoiceWords {
      */
     private static final Pattern SENTENCE = Pattern.compile("(?<=[!?。！？])\\s*|(?<=\\.)(?!\\d)\\s*|(?<=니다|십시오|세요)[\\s,，·…]+(?=\\S)");
     /** How an order to the phone ends ("…종료해 줘", "…꺼", "…열어", "…가자"): the navigation's own fragments never do. */
-    private static final Pattern OWNER_END = Pattern.compile("(?:줘|줘요|주세요|줄래|줄래요|해|해요|해라|하자|가자|꺼|켜|끄자|틀어|열어|닫아|올려|내려|줄여|키워|높여|낮춰|넘겨|멈춰|바꿔|돌려|띄워|보여|눌러|끝내|그만|들어가|실행|찾아|알려)$");
+    // The suggesting endings are orders too (…가죠, …갑시다, …바꾸죠): "홈 화면으로 가죠" over YouTube Music was dropped as a mere
+    // name (2026-12-04 폰 기록, go_home 95% twice, nothing done).
+    private static final Pattern OWNER_END = Pattern.compile("(?:가죠|하죠|켜죠|끄죠|틀죠|열죠|닫죠|보죠|바꾸죠|돌리죠|넘기죠|멈추죠|내리죠|올리죠|줄이죠|키우죠|띄우죠|누르죠|끝내죠"
+        + "|갑시다|합시다|켭시다|끕시다|틉시다|엽시다|닫읍시다|봅시다|바꿉시다|돌립시다|넘깁시다|멈춥시다|내립시다|올립시다|줄입시다|키웁시다|띄웁시다|누릅시다|끝냅시다"
+        + "|줘|줘요|주세요|줄래|줄래요|해|해요|해라|하자|가자|꺼|켜|끄자|틀어|열어|닫아|올려|내려|줄여|키워|높여|낮춰|넘겨|멈춰|바꿔|돌려|띄워|보여|눌러|끝내|그만|들어가|실행|찾아|알려)$");
     /**
      * The words without the navigation app's sentences ("경로 안내를 시작합니다. 내비게이션 종료해 줘." → "내비게이션 종료해 줘."): the
      * recognizer glues the prompt the microphone caught to the command said right after it, and the whole was dropped. "" when
@@ -186,7 +190,7 @@ public final class VoiceWords {
     // An order only: 가자, 가 줘, 가 주세요, 출발하자, 안내(해 줘), 데려다 줘. Not one's own going or a question ("집에 갈래?",
     // "이제 집에 갈게", "집에 가 보자", "회사 출발해": a passenger, a hands-free call, FM radio), and never with a question mark.
     private static final Pattern GO = Pattern.compile("^(?:이제|그럼|자|우리)?\\s*(.{1,12}?)\\s*(?:으로|로|에|까지)?\\s*"
-        + "(?:가자|가\\s*줘|가\\s*주세요|출발하자|(?:길\\s*)?안내(?:\\s*해)?(?:\\s*(?:줘|주세요))?|데려다\\s*(?:줘|주세요))(?:요)?[.!。！]*$");
+        + "(?:가자|가죠|갑시다|가\\s*줘|가\\s*주세요|출발하자|출발하죠|출발합시다|(?:길\\s*)?안내(?:\\s*해)?(?:\\s*(?:줘|주세요))?|데려다\\s*(?:줘|주세요))(?:요)?[.!。！]*$");
     /**
      * The saved place (내비게이션 → 자주 가는 곳) a whole-utterance "…(으)로 가자 / 가 줘 / 안내해 줘" names by one of its own
      * words; null when it names none ("바다로 가자", "집에 가고 싶어", "집으로 가자 손잡고") or is not an order ("집에 갈래?", "집에
@@ -217,7 +221,7 @@ public final class VoiceWords {
      */
     /** A bare order to go with no place in it ("안내해 줘", "길안내 시작해", "가자", "출발", "데려다 줘"). */
     private static final Pattern BARE_GO = Pattern.compile("^(?:그럼|자|이제|빨리|얼른)?(?:길안내|경로안내|안내)(?:시작)?(?:해|해줘|해줘요|해주세요|줘|해요|시작해|시작해줘)?$"
-        + "|^(?:그럼|자|이제|빨리|얼른)?(?:가자|가줘|가줘요|출발|출발해|출발하자|출발해줘|데려다줘|데려다줘요)$");
+        + "|^(?:그럼|자|이제|빨리|얼른)?(?:가자|가죠|갑시다|가줘|가줘요|출발|출발해|출발하자|출발하죠|출발합시다|출발해줘|데려다줘|데려다줘요)$");
     public static boolean bareGo(String words) { return BARE_GO.matcher(VoiceControl.flat(words)).matches(); }
     /**
      * The saved place a bare "안내해 줘" right after means: what one of the utterances just before, that nothing was done for,

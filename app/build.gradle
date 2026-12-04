@@ -11,11 +11,10 @@ android {
         targetSdk 35
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
         // The APK workflow (.github/workflows/android.yml) runs only when this file changes: a fix with no new version needs a line here
-        // (0.4.733: 메인 대화 on Antigravity leads with the question and sends a request agy carries whole, so a long conversation
-        //  no longer loses the question: "메시지가 중간에 잘려서 전달되지 않았어요"; each answer keeps the tools it really ran, shown under
-        //  it and told to the next turn)
-        versionCode 758
-        versionName '0.4.733'
+        // (0.4.734: the edge handle stays on the screen while a screen recording runs; 음성조작 reads "…가죠" and "…갑시다" as
+        //  orders, so "홈 화면으로 가죠" over music goes home)
+        versionCode 759
+        versionName '0.4.734'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
