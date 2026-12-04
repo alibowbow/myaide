@@ -14,7 +14,11 @@ import org.json.JSONObject;
  * theme's equal-weight excess over SPY after 1–60 days, less costs) is read only to score. Reported: precision, recall,
  * false positive rate, lead time, expectancy, max drawdown, a calibration table with a Brier score, and a walk-forward run
  * that picks the threshold on earlier data and tests it on the next block. The biases it cannot remove are listed with the
- * result (members are today's list: survivorship; themes were chosen now: selection). Plain Java (tools/MetaRadarRegression).
+ * result. 지시서 §15: a signal is read from a close, so it is filled at the next session's open (Journal.fromNextOpen), and
+ * the theme on each day is the one the radar had then (Composition.then: each membership's window from the theme book, ended
+ * ones included, a delisted member sold at its last close and a renamed one followed to its new ticker), not today's list.
+ * The members a signal is measured on are the ones the day's snapshot had fresh bars for, as the live journal records them.
+ * Plain Java (tools/MetaRadarRegression).
  */
 public final class Backtest {
     private Backtest() {}
@@ -37,7 +41,9 @@ public final class Backtest {
         public final List<Day> days = new ArrayList<>();
         public final List<JSONObject> signals = new ArrayList<>();
         public final List<String> biases = new ArrayList<>();
-        public int leakChecks, leaks, surges, truePositives, falsePositives, detected, negatives;
+        /** Each recorded day's members (the snapshot's fresh ones), in step with days. */
+        public final List<List<String>> held = new ArrayList<>();
+        public int leakChecks, leaks, surges, truePositives, falsePositives, detected, negatives, emptyDays;
         public double precision = Double.NaN, recall = Double.NaN, falsePositiveRate = Double.NaN, leadTime = Double.NaN, expectancy = Double.NaN,
                 maxDrawdown = Double.NaN, brier = Double.NaN;
         public JSONArray calibration = new JSONArray();
@@ -51,6 +57,7 @@ public final class Backtest {
             Bars.put(o, "expectancy", Bars.num(round(expectancy))); Bars.put(o, "max_drawdown", Bars.num(round(maxDrawdown)));
             Bars.put(o, "brier", Bars.num(round(brier))); Bars.put(o, "calibration", calibration); Bars.put(o, "walk_forward", walkForward);
             Bars.put(o, "leak_checks", leakChecks); Bars.put(o, "leaks", leaks); Bars.put(o, "biases", new JSONArray(biases));
+            Bars.put(o, "empty_days", emptyDays); Bars.put(o, "entry", Journal.NEXT_OPEN);
             JSONArray sig = new JSONArray();
             for (JSONObject s : signals) sig.put(s);
             Bars.put(o, "signal_list", sig);
@@ -62,27 +69,76 @@ public final class Backtest {
         }
     }
     static double round(double x) { return Bars.good(x) ? Math.round(x * 10_000) / 10_000.0 : x; }
+
+    /** One membership's time in the theme as the book has it (ms; 0 = open): when it was put in, when it ended. */
+    public record Window(String symbol, String relation, long from, long until) {
+        boolean holds(long t) { return (from == 0 || from <= t) && (until == 0 || t <= until); }
+    }
+    /**
+     * Who is in the theme on a day. today(): one list for every day (today's members: survivorship, said so). then(): the
+     * memberships whose window holds the day's end, so a stock the radar found last week is not in last year's theme, and one
+     * that ended (delisted, renamed) is in the days before. A membership taken out as a mistake (excluded, refuted) has no
+     * window: the correction applies to the past too, while the journal keeps what was decided then.
+     */
+    public static final class Composition {
+        final List<Window> windows;
+        final List<ThemeMath.Member> fixed;
+        public final Journal.Links links;
+        private Composition(List<Window> windows, List<ThemeMath.Member> fixed, Journal.Links links) { this.windows = windows; this.fixed = fixed; this.links = links; }
+        public static Composition today(List<ThemeMath.Member> members) { return new Composition(List.of(), members, Journal.Links.NONE); }
+        public static Composition then(List<Window> windows, Journal.Links links) { return new Composition(windows, null, links == null ? Journal.Links.NONE : links); }
+        /** From the theme book: every membership not taken out as a mistake, with its window. */
+        public static Composition of(ThemeBook.Theme t, Journal.Links links) {
+            List<Window> w = new ArrayList<>();
+            for (ThemeBook.Membership m : t.members) {
+                if (m.excluded || m.verified.equals("refuted")) continue;
+                // an AI finding's valid_until is a re-check date ahead, not an end: only a past one ended the membership
+                w.add(new Window(m.symbol, m.relation, m.validFrom, m.validUntil));
+            }
+            return then(w, links);
+        }
+        public boolean pointInTime() { return fixed == null; }
+        /** The members on a day (one row per symbol). */
+        public List<ThemeMath.Member> on(int day) {
+            if (fixed != null) return fixed;
+            long t = (day + 1L) * 86_400_000L - 1;
+            List<ThemeMath.Member> out = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Window w : windows) if (w.holds(t) && seen.add(w.symbol())) out.add(new ThemeMath.Member(w.symbol(), w.relation(), Double.NaN));
+            return out;
+        }
+        /** Every symbol it may hold on some day (the bars a replay needs, with a renamed one's new ticker). */
+        public List<String> symbols() {
+            java.util.Set<String> out = new java.util.LinkedHashSet<>();
+            if (fixed != null) for (ThemeMath.Member m : fixed) out.add(m.symbol());
+            for (Window w : windows) { out.add(w.symbol()); String next = links.renamed().get(w.symbol()); if (next != null) out.add(next); }
+            return new ArrayList<>(out);
+        }
+    }
     /** Trading days replayed before a period without being recorded. */
     static final int WARMUP = 40;
 
-    /** The replay of one theme. members: the list used (today's, noted as a bias); catalysts may be empty. */
+    /** The replay of one theme with one list for every day (today's members, noted as a bias); catalysts may be empty. */
     public static Result run(String theme, List<ThemeMath.Member> members, Map<String, Bars> bars, ThemeMath.Bench bench, List<Catalysts.Catalyst> catalysts,
                              Config cfg) {
-        return run(theme, members, bars, bench, catalysts, cfg, false);
+        return run(theme, Composition.today(members), bars, bench, catalysts, cfg, false);
+    }
+    /** The replay with the members each day had (Composition.then). */
+    public static Result run(String theme, Composition comp, Map<String, Bars> bars, ThemeMath.Bench bench, List<Catalysts.Catalyst> catalysts, Config cfg) {
+        return run(theme, comp, bars, bench, catalysts, cfg, false);
     }
     /**
      * purge: the forward truth may not reach past the period's end (training blocks in a walk-forward, so a threshold is never
      * chosen with outcomes that fall in the block it is then tested on).
      */
-    static Result run(String theme, List<ThemeMath.Member> members, Map<String, Bars> bars, ThemeMath.Bench bench, List<Catalysts.Catalyst> catalysts,
+    static Result run(String theme, Composition comp, Map<String, Bars> bars, ThemeMath.Bench bench, List<Catalysts.Catalyst> catalysts,
                       Config cfg, boolean purge) {
         Result r = new Result();
         Bars spy = bench.spy();
         int a = spy.lastAtOrBefore(cfg.from()), b = spy.lastAtOrBefore(cfg.to());
         if (a < 0) a = 0;
         if (b < a) return r;
-        List<String> syms = new ArrayList<>();
-        for (ThemeMath.Member m : members) syms.add(m.symbol());
+        List<List<String>> held = r.held;
         Lifecycle.Track track = new Lifecycle.Track();
         Double before = null;
         int lastSignal = Integer.MIN_VALUE / 2, dwell = 0;
@@ -93,6 +149,8 @@ public final class Backtest {
         // (the first days of a period, a walk-forward's test block above all, read a theme just discovered). Nothing is recorded.
         for (int i = Math.max(0, a - WARMUP); i <= b; i++) {
             int day = spy.day[i];
+            List<ThemeMath.Member> members = comp.on(day);
+            if (i >= a && members.isEmpty()) r.emptyDays++;
             ThemeMath.Snapshot s = ThemeMath.of(theme, members, bars, bench, day);
             r.leakChecks++;
             if (s.day > day) r.leaks++;
@@ -128,14 +186,19 @@ public final class Backtest {
             if (sig) lastSignal = i;
             before = e;
             int end = purge ? b : spy.size - 1;
-            double fwd = i + cfg.horizon() <= end ? Journal.themeExcess(syms, bars, spy, i, i + cfg.horizon()) : Double.NaN;
+            // measured on the members the day's snapshot had fresh bars for (the live journal's members), bought at the next
+            // session's open: the close the signal was read from has passed
+            List<String> syms = new ArrayList<>(s.metrics.keySet());
+            java.util.Collections.sort(syms);
+            double fwd = i + cfg.horizon() <= end ? Journal.fromNextOpen(syms, bars, spy, i, i + cfg.horizon(), comp.links) : Double.NaN;
             double mfe = Double.NaN, mae = Double.NaN;
             for (int k = 1; k <= cfg.horizon() && i + k <= end; k++) {
-                double x = Journal.themeExcess(syms, bars, spy, i, i + k);
+                double x = Journal.fromNextOpen(syms, bars, spy, i, i + k, comp.links);
                 if (!Bars.good(x)) continue;
                 mfe = Bars.good(mfe) ? Math.max(mfe, x) : x; mae = Bars.good(mae) ? Math.min(mae, x) : x;
             }
             r.days.add(new Day(day, e, track.state.name(), sig, fwd, mfe, mae, false));
+            held.add(syms);
         }
         // Surge starts: the first day of a run whose forward excess reaches the surge level.
         List<Day> d = r.days;
@@ -162,7 +225,9 @@ public final class Backtest {
                 equity *= 1 + net; peak = Math.max(peak, equity); maxDd = Math.max(maxDd, 1 - equity / peak);
             }
             JSONObject s = ThemeMath.Jsonish.obj("day", x.day(), "emerging", x.emerging() == null ? null : Math.round(x.emerging() * 10) / 10.0, "state", x.state(),
-                    "fwd", Bars.num(round(x.fwd())), "mfe", Bars.num(round(x.mfe())), "mae", Bars.num(round(x.mae())), "hit", judged || surgeSoon ? (Object) hit : null);
+                    "fwd", Bars.num(round(x.fwd())), "mfe", Bars.num(round(x.mfe())), "mae", Bars.num(round(x.mae())), "hit", judged || surgeSoon ? (Object) hit : null,
+                    "members", new JSONArray(held.get(i)));
+            if (i + 1 < d.size()) Bars.put(s, "entry_day", d.get(i + 1).day());
             r.signals.add(s);
         }
         int negativesDays = 0, falseDays = 0;
@@ -198,8 +263,14 @@ public final class Backtest {
         for (int i = 0; i < 5; i++)
             r.calibration.put(ThemeMath.Jsonish.obj("bin", (i * 20) + "–" + (i * 20 + 20), "n", n[i], "beat_spy", n[i] > 0 ? Math.round((double) hit[i] / n[i] * 1000) / 1000.0 : null));
         r.brier = bn > 0 ? brier / bn : Double.NaN;
-        r.biases.add("생존 편향: 오늘의 구성 종목으로 과거를 재현 (그때 없던·사라진 종목 미반영)");
+        if (comp.pointInTime()) {
+            r.biases.add("구성 종목: 그날 레이더에 있던 것만 (시드는 처음부터 · 나중에 찾은 종목은 찾은 날부터 · 끝난 종목은 끝난 날까지, 상장 폐지는 마지막 종가로 팔고 티커 변경은 새 티커로 이어요) · 그날 일봉이 없는 종목은 빠져요");
+            r.biases.add("잘못으로 빼거나 반박된 종목은 지난 날에서도 빼요 (그때 낸 판단은 저널에 그대로) · 시드 목록 자체는 지금 고른 것이라 생존 편향이 남아요");
+            if (r.emptyDays > 0) r.biases.add("그때 레이더에 구성 종목이 없던 날 " + r.emptyDays + "거래일은 계산하지 않았어요");
+        } else r.biases.add("생존 편향: 오늘의 구성 종목으로 과거를 재현 (그때 없던·사라진 종목 미반영)");
         r.biases.add("선택 편향: 테마 목록을 지금 정함 (이미 오른 테마가 목록에 들어 있을 수 있음)");
+        r.biases.add("체결: 마감에서 읽은 신호는 다음 거래일 시가에 사서 " + cfg.horizon() + "거래일째 종가에 팔아요 (지난 종가로 사지 않음, SPY도 같은 시각) · 장중 신호는 장중 체결 자료가 없어 평가하지 않아요");
+        r.biases.add("제한된 모델: 실제 운영의 관심도·구성 종목 검증 비율·종목 위험(공시 희석)·시세 지연이 백테스트에는 없어 점수는 남은 비중으로 계산해요");
         if (!cfg.hindsightCatalysts()) r.biases.add("촉매: 그날까지 수집된 것만 (과거 촉매는 대부분 비어 있어 가격·거래량 위주의 재현)");
         else r.biases.add("주의: 나중에 수집한 과거 촉매를 포함 (사후 지식이 섞임)");
         r.biases.add("비용 " + (int) cfg.costBps() + "bp 반영 · 체결 가능성은 거래대금 $1M 미만 종목을 얇음으로만 표시");
@@ -219,6 +290,10 @@ public final class Backtest {
      * Thresholds are only reported, never applied by themselves.
      */
     public static JSONObject walkForward(String theme, List<ThemeMath.Member> members, Map<String, Bars> bars, ThemeMath.Bench bench,
+                                         List<Catalysts.Catalyst> catalysts, Config base, double[] thresholds, int folds) {
+        return walkForward(theme, Composition.today(members), bars, bench, catalysts, base, thresholds, folds);
+    }
+    public static JSONObject walkForward(String theme, Composition members, Map<String, Bars> bars, ThemeMath.Bench bench,
                                          List<Catalysts.Catalyst> catalysts, Config base, double[] thresholds, int folds) {
         Bars spy = bench.spy();
         int a = Math.max(0, spy.lastAtOrBefore(base.from())), b = spy.lastAtOrBefore(base.to());

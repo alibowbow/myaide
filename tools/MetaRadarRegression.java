@@ -732,8 +732,9 @@ public final class MetaRadarRegression {
         f.members.addAll(List.of("LAES", "ARQQ", "BTQ"));
         check("scored once the horizons pass", Journal.score(f, bars, bars.get("SPY"), 0));
         double ex20 = f.outcome.optDouble("ex20");
-        double want = Journal.themeExcess(f.members, bars, bars.get("SPY"), bars.get("SPY").indexOn(f.day), bars.get("SPY").indexOn(f.day) + 20);
-        near("20-day excess from the bars", ex20, Math.round(want * 10_000) / 10_000.0, 1e-9);
+        double want = Journal.fromNextOpen(f.members, bars, bars.get("SPY"), bars.get("SPY").indexOn(f.day), bars.get("SPY").indexOn(f.day) + 20, Journal.Links.NONE);
+        near("20-day excess from the bars (bought at the next open)", ex20, Math.round(want * 10_000) / 10_000.0, 1e-9);
+        check("a new forecast's holding starts at the next open", Journal.NEXT_OPEN.equals(f.outcome.optString("entry")));
         check("hit means it beat SPY", f.outcome.optBoolean("hit") == (ex20 > 0));
         check("an outcome is filled once", !Journal.score(f, bars, bars.get("SPY"), 0));
         Journal.Forecast warn = Journal.Forecast.fromJson(f.toJson());
@@ -751,7 +752,7 @@ public final class MetaRadarRegression {
         // by less than the cost is not the warning's hit (it was: the cost was taken off a warning's excess too).
         Bars spy = bars.get("SPY");
         int at = spy.indexOn(f.day);
-        double raw = Journal.themeExcess(f.members, bars, spy, at, at + 20);
+        double raw = Journal.fromNextOpen(f.members, bars, spy, at, at + 20, Journal.Links.NONE);
         Journal.Forecast buy = Journal.Forecast.fromJson(f.toJson()); buy.outcome = new JSONObject();
         Journal.score(buy, bars, spy, 30);
         near("a buy idea's excess has the cost taken off", buy.outcome.optDouble("ex20"), Math.round((raw - 0.003) * 10_000) / 10_000.0, 1e-9);
@@ -765,6 +766,59 @@ public final class MetaRadarRegression {
         near("an old warning's excess is put right once", slight.outcome.optDouble("ex20"), 0.005, 1e-9);
         check("…and judged again: beating SPY by 0.2% is not a decline warning's hit", !slight.outcome.optBoolean("hit") && "against".equals(slight.outcome.optString("cost_side")));
         check("…once only", !Journal.score(slight, Map.of(), spy, 30) && Math.abs(slight.outcome.optDouble("ex20") - 0.005) < 1e-9);
+        check("…and it keeps the close it was scored from (one forecast, one basis)", Journal.SIGNAL_CLOSE.equals(slight.outcome.optString("entry")));
+        entry(spy);
+    }
+
+    /**
+     * 지시서 §25 #9: a signal read at (or after) the close is not filled at that close. A theme closes at 10 on the signal day,
+     * opens the next session at 12 (the news was out) and closes there at 12: bought at the passed close it made 20% in a day,
+     * bought at the open it could be bought at, nothing. SPY flat. Also: a member that did not trade the next day is not bought,
+     * one whose bars end is sold where the links say (its new ticker, its last close when delisted), else left out.
+     */
+    static void entry(Bars spyReal) throws Exception {
+        int n = 40;
+        List<Integer> ds = new ArrayList<>();
+        for (int i = spyReal.size - n; i < spyReal.size; i++) ds.add(spyReal.day[i]);
+        int sig = 10;
+        Map<String, Bars> m = new HashMap<>();
+        List<Bars.Bar> spyL = new ArrayList<>(), gapL = new ArrayList<>(), goneL = new ArrayList<>(), oldL = new ArrayList<>(), newL = new ArrayList<>(), haltL = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            int d = ds.get(i);
+            spyL.add(new Bars.Bar(d, 100, 100, 100, 100, 1_000_000));
+            double c = i <= sig ? 10 : 12, o = i <= sig ? 10 : 12;
+            gapL.add(new Bars.Bar(d, o, Math.max(o, c), Math.min(o, c), c, 1_000_000));
+            if (i <= sig + 3) goneL.add(new Bars.Bar(d, 10, 10, 10, i <= sig + 1 ? 10 : 5, 1_000_000));   // delisted after the 3rd day, last close 5
+            if (i <= sig + 2) oldL.add(new Bars.Bar(d, 10, 10, 10, 10, 1_000_000)); else newL.add(new Bars.Bar(d, 11, 11, 11, 11, 1_000_000));
+            if (i != sig + 1) haltL.add(new Bars.Bar(d, 10, 10, 10, 10, 1_000_000));                         // halted the day after the signal
+        }
+        Bars spy = Bars.of("SPY", spyL, "t", 0, false);
+        m.put("SPY", spy); m.put("GAP", Bars.of("GAP", gapL, "t", 0, false)); m.put("GONE", Bars.of("GONE", goneL, "t", 0, false));
+        m.put("OLDT", Bars.of("OLDT", oldL, "t", 0, false)); m.put("NEWT", Bars.of("NEWT", newL, "t", 0, false)); m.put("HALT", Bars.of("HALT", haltL, "t", 0, false));
+        Journal.Forecast f = new Journal.Forecast();
+        f.id = "f_gap"; f.theme = "t"; f.kind = "ignition"; f.day = ds.get(sig); f.members.add("GAP");
+        Journal.score(f, m, spy, 0);
+        near("§25 #9: the day after a close's signal is measured from the next open (0%), not the passed close (+20%)", f.outcome.optDouble("ex1"), 0, 1e-9);
+        near("§25 #9: …and 20 days on too", f.outcome.optDouble("ex20"), 0, 1e-9);
+        near("§25 #9: the old basis would have said +20% (what was wrong)", Journal.themeExcess(List.of("GAP"), m, spy, sig, sig + 1), 0.2, 1e-9);
+        // the backtest's forward truth is the same function
+        near("§25 #9: the backtest's truth bought at the next open", Journal.fromNextOpen(List.of("GAP"), m, spy, sig, sig + 20, Journal.Links.NONE), 0, 1e-9);
+        check("a member that did not trade the next session is not bought", !Bars.good(Journal.fromNextOpen(List.of("HALT"), m, spy, sig, sig + 5, Journal.Links.NONE)));
+        Journal.Links links = new Journal.Links(Map.of("OLDT", "NEWT"), Set.of("GONE"));
+        near("a delisted member is sold at its last close (−50%), not left out", Journal.fromNextOpen(List.of("GONE"), m, spy, sig, sig + 10, links), -0.5, 1e-9);
+        check("…without the delisting it is left out (as before)", !Bars.good(Journal.fromNextOpen(List.of("GONE"), m, spy, sig, sig + 10, Journal.Links.NONE)));
+        near("a renamed member is followed to its new ticker (10 → 11)", Journal.fromNextOpen(List.of("OLDT"), m, spy, sig, sig + 10, links), 0.1, 1e-9);
+        Journal.Forecast g = new Journal.Forecast();
+        g.id = "f_gone"; g.theme = "t"; g.kind = "ignition"; g.day = ds.get(sig); g.members.addAll(List.of("GONE", "GAP"));
+        Journal.score(g, m, spy, 0, links);
+        near("the journal holds a delisted member to the end (mean of −50% and 0%)", g.outcome.optDouble("ex20"), -0.25, 1e-9);
+        check("the forecast says when it is wrong, and was (−25% is past −10%)", g.outcome.optBoolean("invalidated") && !Journal.invalidation("ignition").isEmpty());
+        Journal.Forecast keep = Journal.Forecast.fromJson(new JSONObject().put("id", "old").put("kind", "ignition").put("by", "엔진").put("day", ds.get(sig))
+                .put("members", new JSONArray().put("GAP")).put("outcome", new JSONObject().put("ex1", 0.2).put("ex3", 0.2)));
+        Journal.score(keep, m, spy, 0);
+        check("an outcome scored before the rule is not rewritten (its 1-day stays)", Math.abs(keep.outcome.optDouble("ex1") - 0.2) < 1e-9);
+        check("…it goes on from the close it began with, said so", Journal.SIGNAL_CLOSE.equals(keep.outcome.optString("entry")) && Math.abs(keep.outcome.optDouble("ex20") - 0.2) < 1e-9);
+        check("…and an engine forecast read back has its horizon and what makes it wrong", keep.horizon == 20 && keep.invalidation.contains("무효"));
     }
 
     // ---- backtest ----
@@ -783,6 +837,75 @@ public final class MetaRadarRegression {
         check("backtest: deterministic", same(again.toJson(), r.toJson()));
         JSONObject wf = Backtest.walkForward("quantum_security_chips", ms, bars, bench, List.of(), cfg, new double[]{50, 60, 70}, 3);
         check("walk-forward reports and does not apply", wf.length() > 0 && cfg.threshold() == 60);
+        check("backtest: the fill is stated (next open) and the limited model too",
+                r.biases.stream().anyMatch(x -> x.contains("다음 거래일 시가")) && r.biases.stream().anyMatch(x -> x.contains("제한된 모델")));
+        boolean truthNextOpen = true;
+        Bars spy = bars.get("SPY");
+        for (int k = 0; k < r.days.size(); k++) {
+            Backtest.Day d = r.days.get(k);
+            if (!Bars.good(d.fwd())) continue;
+            int i = spy.indexOn(d.day());
+            double want = Journal.fromNextOpen(r.held.get(k), bars, spy, i, i + cfg.horizon(), Journal.Links.NONE);
+            if (Math.abs(want - d.fwd()) > 1e-12) truthNextOpen = false;
+        }
+        check("§25 #9: every replayed day's truth is bought at the next open, on that day's members", truthNextOpen);
+        pointInTime(bars, ms, bench, cfg);
+    }
+
+    /**
+     * 지시서 §25 #10: a stock the theme did not have on a day is not in that day's theme. LAES joined (the book recorded it) on
+     * 2026-03-02, so the days before do not hold it; NEWCO listed on 2026-01-05 (no bars before), so the days before do not hold
+     * it either; GONE ended on 2025-12-01 (delisted), so the days before hold it and the days after do not. Today's list (the
+     * lab's old way) had all three on every day it had bars for, LAES included.
+     */
+    static void pointInTime(Map<String, Bars> bars, List<ThemeMath.Member> ms, ThemeMath.Bench bench, Backtest.Config cfg) throws Exception {
+        Map<String, Bars> m = new HashMap<>(bars);
+        Bars src = bars.get("ARQQ");
+        List<Bars.Bar> late = new ArrayList<>(), gone = new ArrayList<>();
+        int listed = day(2026, 1, 5), ended = day(2025, 12, 1), joined = day(2026, 3, 2);
+        for (Bars.Bar x : src.list()) { if (x.day() >= listed) late.add(x); if (x.day() <= ended) gone.add(x); }
+        m.put("NEWCO", Bars.of("NEWCO", late, "t", 0, false));
+        m.put("GONE", Bars.of("GONE", gone, "t", 0, false));
+        List<Backtest.Window> w = new ArrayList<>();
+        for (ThemeMath.Member x : ms) w.add(new Backtest.Window(x.symbol(), x.relation(), x.symbol().equals("LAES") ? (joined + 1L) * 86_400_000L - 3_600_000L : 0, 0));
+        w.add(new Backtest.Window("NEWCO", "direct", 0, 0));
+        w.add(new Backtest.Window("GONE", "direct", 0, (ended + 1L) * 86_400_000L - 1));
+        Backtest.Composition then = Backtest.Composition.then(w, new Journal.Links(Map.of(), Set.of("GONE")));
+        Backtest.Result r = Backtest.run("quantum_security_chips", then, m, bench, List.of(), cfg);
+        boolean laesBefore = false, laesAfter = false, newBefore = false, newAfter = false, goneBefore = false, goneAfter = false;
+        for (int k = 0; k < r.days.size(); k++) {
+            int d = r.days.get(k).day();
+            List<String> h = r.held.get(k);
+            if (d < joined && h.contains("LAES")) laesBefore = true;
+            if (d >= joined && h.contains("LAES")) laesAfter = true;
+            if (d < listed && h.contains("NEWCO")) newBefore = true;
+            if (d >= listed + 7 && h.contains("NEWCO")) newAfter = true;
+            if (d <= ended && h.contains("GONE")) goneBefore = true;
+            if (d > ended && h.contains("GONE")) goneAfter = true;
+        }
+        check("§25 #10: a member the radar found later is not in the days before", !laesBefore && laesAfter);
+        check("§25 #10: a stock not yet listed is not in the days before", !newBefore && newAfter);
+        check("§25 #10: a delisted member is in the days before its end, not after", goneBefore && !goneAfter);
+        check("§25 #10: the signals list the members they were measured on", r.signals.stream().allMatch(x -> x.optJSONArray("members") != null)
+                && r.signals.stream().noneMatch(x -> x.optInt("day") < joined && x.optJSONArray("members").toString().contains("LAES")));
+        check("point-in-time biases said (and today's-list survivorship is not)", r.biases.stream().anyMatch(x -> x.contains("그날 레이더에 있던 것만"))
+                && r.biases.stream().noneMatch(x -> x.startsWith("생존 편향: 오늘의")));
+        Backtest.Result today = Backtest.run("quantum_security_chips", ms, bars, bench, List.of(), cfg);
+        boolean todayLaesBefore = false;
+        for (int k = 0; k < today.days.size(); k++) if (today.days.get(k).day() < joined && today.held.get(k).contains("LAES")) todayLaesBefore = true;
+        check("…today's list (the old way) had LAES before it was found", todayLaesBefore);
+        // From the theme book: an ended membership has a window, an excluded one (a mistake) has none.
+        ThemeBook book = ThemeBook.seeds(0);
+        ThemeBook.Theme t = book.theme("quantum_security_chips");
+        String first = t.members.get(0).symbol, second = t.members.get(1).symbol;
+        book.end(first, "상장 폐지", (ended + 1L) * 86_400_000L - 1);
+        t.members.get(1).excluded = true;
+        Backtest.Composition fromBook = Backtest.Composition.of(t, Journal.Links.NONE);
+        List<String> before = new ArrayList<>(), after = new ArrayList<>();
+        for (ThemeMath.Member x : fromBook.on(ended - 30)) before.add(x.symbol());
+        for (ThemeMath.Member x : fromBook.on(ended + 30)) after.add(x.symbol());
+        check("from the book: an ended member is in before its end and not after", before.contains(first) && !after.contains(first));
+        check("from the book: a member taken out as a mistake is in no day", !before.contains(second) && !after.contains(second));
     }
 
     // ---- the review's fixes (a second model's report on the radar, each claim checked in the code first) ----

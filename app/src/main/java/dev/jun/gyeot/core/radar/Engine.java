@@ -869,11 +869,17 @@ public final class Engine {
             for (Journal.Forecast f : all) ids.add(f.id);
             for (Journal.Forecast f : Radar.forecasts(r)) if (ids.add(f.id)) { all.add(f); o.forecastsAdded++; }
             Bars spy = in.bars.get("SPY");
+            Journal.Links links;
+            synchronized (ACTIONS) { links = Journal.Links.of(Actions.read(store.read("actions.json"))); }
             for (Journal.Forecast f : all) {
                 if (f.judged() && f.outcome.has("ex60") && (f.outcome.has("cost_side") || !Journal.bearish(f.kind))) continue;
                 Map<String, Bars> mine = new HashMap<>();
-                for (String s : f.members) mine.put(s, in.bars.containsKey(s) ? in.bars.get(s) : store.bars(s));
-                if (Journal.score(f, mine, spy, COST_BPS)) o.forecastsScored++;
+                for (String s : f.members) {
+                    mine.put(s, in.bars.containsKey(s) ? in.bars.get(s) : store.bars(s));
+                    String next = links.renamed().get(s);
+                    if (next != null) mine.put(next, in.bars.containsKey(next) ? in.bars.get(next) : store.bars(next));
+                }
+                if (Journal.score(f, mine, spy, COST_BPS, links)) o.forecastsScored++;
             }
             store.putForecasts(all);
         }

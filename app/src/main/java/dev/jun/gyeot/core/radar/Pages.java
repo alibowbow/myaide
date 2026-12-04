@@ -399,30 +399,43 @@ public final class Pages {
         }
         return ThemeMath.Jsonish.obj("forecasts", list, "judged", judged, "open", all.size() - judged,
                 "by_kind", Journal.summary(all, "kind"), "by_theme", Journal.summary(all, "theme"), "by_source", Journal.summary(all, "by"),
-                "method", "신호를 낸 날의 구성 종목 동일가중 수익률 − SPY · 1·3·5·10·20·60거래일 · 왕복 비용 " + Math.round(Engine.COST_BPS) + "bp는 늘 신호에 불리하게 (상승 신호는 빼고 하락 경고는 더해서) · 20거래일에 적중 판정 · 실패한 신호도 지우지 않아요");
+                "method", "신호를 낸 날의 구성 종목을 다음 거래일 시가에 사서 1·3·5·10·20·60거래일째 종가까지의 동일가중 수익률 − SPY (같은 시각) · 마감에서 읽은 신호라 그 종가로는 살 수 없어요 (이 규칙 전에 매긴 기록은 신호일 종가 기준으로 남겨 두고 표시해요) · 확률은 보정 전이라 적지 않아요 · 왕복 비용 " + Math.round(Engine.COST_BPS) + "bp는 늘 신호에 불리하게 (상승 신호는 빼고 하락 경고는 더해서) · 20거래일에 적중 판정 · 실패한 신호도 지우지 않아요");
     }
 
     // ---- the backtest lab ----
 
     /** One theme replayed over [from, to] with the stored bars, a walk-forward check, and the biases it cannot remove. */
     public static JSONObject backtest(RadarStore store, String id, int from, int to, double threshold, long now) {
+        return backtest(store, id, from, to, threshold, "then", now);
+    }
+    /**
+     * members: "then" (default: each day the members the radar had then, 지시서 §15) or "today" (today's list for every day,
+     * survivorship said so: what the lab did before, kept for comparison).
+     */
+    public static JSONObject backtest(RadarStore store, String id, int from, int to, double threshold, String members, long now) {
         ThemeBook book = store.themes(now);
         ThemeBook.Theme t = book.theme(id);
         if (t == null) return ThemeMath.Jsonish.obj("error", "테마를 찾지 못했어요.");
+        boolean today = "today".equals(members);
         Map<String, Bars> bars = new HashMap<>();
         for (String s : List.of("SPY", "QQQ", "IWM")) bars.put(s, store.bars(s));
-        List<ThemeMath.Member> members = new ArrayList<>();
-        for (ThemeBook.Membership m : t.active(now)) { members.add(new ThemeMath.Member(m.symbol, m.relation, Double.NaN)); bars.put(m.symbol, store.bars(m.symbol)); }
+        List<ThemeMath.Member> now_ = new ArrayList<>();
+        for (ThemeBook.Membership m : t.active(now)) now_.add(new ThemeMath.Member(m.symbol, m.relation, Double.NaN));
+        Journal.Links links = Journal.Links.of(Actions.read(store.read("actions.json")));
+        Backtest.Composition comp = today ? Backtest.Composition.today(now_) : Backtest.Composition.of(t, links);
+        for (String s : comp.symbols()) bars.put(s, store.bars(s));
         Bars spy = bars.get("SPY");
         if (spy == null || spy.size < 80) return ThemeMath.Jsonish.obj("error", "SPY 일봉이 아직 부족해요 (새로 고침을 먼저 해 주세요).");
         int a = from > 0 ? from : spy.day[Math.max(0, spy.size - 260)], b = to > 0 ? to : spy.lastDay();
         ThemeMath.Bench bench = new ThemeMath.Bench(spy, bars.get("QQQ"), bars.get("IWM"));
         Backtest.Config cfg = Backtest.Config.standard(a, b).withThreshold(threshold > 0 ? threshold : 60);
         List<Catalysts.Catalyst> cats = store.catalysts();
-        Backtest.Result res = Backtest.run(id, members, bars, bench, cats, cfg);
+        Backtest.Result res = Backtest.run(id, comp, bars, bench, cats, cfg);
         JSONObject o = res.toJson();
-        Bars.put(o, "walk_forward", Backtest.walkForward(id, members, bars, bench, cats, cfg, new double[]{50, 55, 60, 65, 70, 75}, 4));
+        Bars.put(o, "walk_forward", Backtest.walkForward(id, comp, bars, bench, cats, cfg, new double[]{50, 55, 60, 65, 70, 75}, 4));
         Bars.put(o, "config", cfg.toJson());
+        Bars.put(o, "members", today ? "today" : "then");
+        Bars.put(o, "members_label", today ? "오늘의 구성 종목 (생존 편향)" : "그날의 구성 종목");
         Bars.put(o, "theme", id); Bars.put(o, "theme_name", t.name);
         Bars.put(o, "from_date", LocalDate.ofEpochDay(a).toString()); Bars.put(o, "to_date", LocalDate.ofEpochDay(b).toString());
         return o;

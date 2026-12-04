@@ -1220,9 +1220,10 @@ async function journal(m) {
   const list = d.forecasts || [];
   box.append(card('기록', h('span', {class: 'tiny muted'}, list.length + '건'), list.length ? h('div', {class: 'list'}, list.slice(0, 80).map(f => h('div', {class: 'cat'},
     h('div', {class: 'small'}, h('b', null, f.theme_name), ' ', stateTag(f.state, kindLabel(f.kind)), h('span', {class: 'tiny muted'}, ' · ', f.date, ' · ', f.by)),
-    h('div', {class: 'tiny'}, f.scenario, f.calibrated ? '' : h('span', {class: 'muted'}, ' · 확률 보정 전')),
-    h('div', {class: 'tiny muted'}, f.outcome && Object.keys(f.outcome).length ? ['ex1', 'ex3', 'ex5', 'ex10', 'ex20', 'ex60'].filter(k => k in f.outcome).map(k => k.slice(2) + '일 ' + pct(f.outcome[k])).join(' · ') +
-      (f.outcome.hit === true ? ' · 적중' : f.outcome.hit === false ? ' · 빗나감' : '') : '결과 기다림 (' + (f.members || []).join(', ') + ')')))) : empty('마감 계산에서 발화·확산 같은 신호가 나오면 여기 쌓여요.'),
+    h('div', {class: 'tiny'}, f.scenario, f.calibrated ? '' : h('span', {class: 'muted'}, ' · 확률 보정 전'), f.invalidation ? h('span', {class: 'muted'}, ' · ' + f.invalidation) : null),
+    h('div', {class: 'tiny muted'}, f.outcome && ['ex1', 'ex3', 'ex5', 'ex10', 'ex20', 'ex60'].some(k => k in f.outcome) ? ['ex1', 'ex3', 'ex5', 'ex10', 'ex20', 'ex60'].filter(k => k in f.outcome).map(k => k.slice(2) + '일 ' + pct(f.outcome[k])).join(' · ') +
+      (f.outcome.hit === true ? ' · 적중' : f.outcome.hit === false ? ' · 빗나감' : '') + (f.outcome.invalidated ? ' · 무효' : '') +
+      (f.outcome.entry === 'next_open' ? ' · 다음 날 시가부터' : ' · 신호일 종가부터 (옛 기준)') : '결과 기다림 (' + (f.members || []).join(', ') + ')')))) : empty('마감 계산에서 발화·확산 같은 신호가 나오면 여기 쌓여요.'),
     h('div', {class: 'note'}, d.method)));
 }
 
@@ -1233,14 +1234,19 @@ function backtest(m) {
   const pick = h('select', {style: 'flex:1;min-width:140px'}, themes.map(t => h('option', {value: t.id, selected: (S.bt ? S.bt.id : 'quantum_security_chips') === t.id ? true : null}, t.name)));
   const th = h('input', {type: 'number', value: S.bt ? S.bt.th : 60, min: 30, max: 95, style: 'width:72px'});
   const out = h('div');
+  // whose members each day: the radar's then (default, 지시서 §15) or today's list (survivorship, kept to compare)
+  let members = S.bt && S.bt.members || 'then';
+  const memBox = h('span', {class: 'bt-members'});
+  const drawMembers = () => memBox.replaceChildren(sw([['then', '그날 구성'], ['today', '오늘 구성']], members, v => { members = v; drawMembers(); if (S.bt) runIt(); }));
   const runIt = async () => {
-    S.bt = {id: pick.value, th: +th.value || 60};
+    S.bt = {id: pick.value, th: +th.value || 60, members};
     out.replaceChildren(empty('다시 재생하는 중…'));
-    let r; try { r = await api('backtest?id=' + encodeURIComponent(S.bt.id) + '&th=' + S.bt.th); } catch (e) { r = {error: e.message}; }
+    let r; try { r = await api('backtest?id=' + encodeURIComponent(S.bt.id) + '&th=' + S.bt.th + (members === 'today' ? '&members=today' : '')); } catch (e) { r = {error: e.message}; }
     out.replaceChildren(btResult(r));
   };
-  m.append(card('백테스트', null, h('div', {class: 'field'}, pick, h('span', {class: 'small muted'}, '발화 ≥'), th, h('button', {class: 'pill solid', onclick: runIt}, '실행')),
-    h('div', {class: 'note'}, '저장된 일봉으로 그 테마를 날마다 다시 계산해서, 발화 점수가 기준을 넘은 날 뒤 20거래일에 SPY보다 강했는지 봐요. 결과로 가중치를 바꾸지 않아요.')), out);
+  drawMembers();
+  m.append(card('백테스트', memBox, h('div', {class: 'field'}, pick, h('span', {class: 'small muted'}, '발화 ≥'), th, h('button', {class: 'pill solid', onclick: runIt}, '실행')),
+    h('div', {class: 'note'}, '저장된 일봉으로 그 테마를 날마다 다시 계산해서, 발화 점수가 기준을 넘은 신호를 다음 거래일 시가에 사서 20거래일째 종가에 판 것이 SPY보다 강했는지 봐요. 구성 종목은 그날 레이더에 있던 것(오늘 구성은 생존 편향). 결과로 가중치를 바꾸지 않아요.')), out);
   if (S.bt) runIt();
 }
 function btResult(r) {
@@ -1259,7 +1265,7 @@ function btResult(r) {
     card(r.theme_name + ' · ' + r.from_date + ' ~ ' + r.to_date, null, h('div', {class: 'kpis'}, k(r.signals, '신호'), k(pct(r.precision, 0), '정밀도'), k(pct(r.recall, 0), '재현율'),
       k(pct(r.expectancy), '신호당 기대값', pctCls(r.expectancy)), k(pct(-r.max_drawdown), '최대 낙폭', 'down'), k(fix(r.brier, 3), 'Brier'), k(fix(r.lead_time_days, 1) + '일', '급등 전 선행'),
       k(pct(r.false_positive_rate), '오탐률'), k(r.leaks + ' / ' + r.leak_checks, '미래 데이터 누수', r.leaks ? 'err' : 'ok')),
-      h('div', {style: 'margin-top:8px;overflow-x:auto'}, g), h('div', {class: 'note'}, '주황 점선: 기준 · 점: 신호 (초록 20일 뒤 SPY보다 강함, 빨강 약함)')),
+      h('div', {style: 'margin-top:8px;overflow-x:auto'}, g), h('div', {class: 'note'}, '주황 점선: 기준 · 점: 신호 (초록 다음 날 시가에 사서 20거래일 뒤 SPY보다 강함, 빨강 약함) · ' + (r.members_label || ''))),
     card('이 결과의 한계', null, h('ul', {class: 'small', style: 'margin:0;padding-left:18px'}, (r.biases || []).map(b => h('li', null, b)))),
     card('워크포워드', h('span', {class: 'tiny muted'}, '시험 구간 적중 ' + pct(wf.test_hit_rate, 0) + ' · 기대값 ' + pct(wf.test_expectancy)),
       h('div', {class: 'scroll'}, h('table', null, h('thead', null, h('tr', null, h('th', null, '시험 구간'), h('th', null, '고른 기준'), h('th', null, '신호'), h('th', null, '정밀도'), h('th', null, '기대값'))),
@@ -1267,8 +1273,9 @@ function btResult(r) {
       h('div', {class: 'note'}, wf.note || '')),
     (r.calibration || []).length ? card('점수 구간별 실제', null, h('table', null, h('thead', null, h('tr', null, h('th', null, '발화 점수'), h('th', null, '날 수'), h('th', null, '20일 뒤 SPY보다 강함'))),
       h('tbody', null, r.calibration.map(c => h('tr', null, h('td', null, c.bin), h('td', null, c.n), h('td', null, pct(c.beat_spy, 0))))))) : null,
-    (r.signal_list || []).length ? card('신호', null, h('div', {class: 'scroll'}, h('table', null, h('thead', null, h('tr', null, h('th', null, '날짜'), h('th', null, '점수'), h('th', null, '상태'), h('th', null, '20일'), h('th', null, '최대 상승'), h('th', null, '최대 하락'))),
-      h('tbody', null, r.signal_list.map(x => h('tr', null, h('td', null, day(x.day)), h('td', null, fix(x.emerging, 0)), h('td', null, x.state), h('td', {class: pctCls(x.fwd)}, pct(x.fwd)), h('td', null, pct(x.mfe)), h('td', null, pct(x.mae)))))))) : null);
+    (r.signal_list || []).length ? card('신호', null, h('div', {class: 'scroll'}, h('table', null, h('thead', null, h('tr', null, h('th', null, '날짜'), h('th', null, '점수'), h('th', null, '상태'), h('th', null, '20일'), h('th', null, '최대 상승'), h('th', null, '최대 하락'), h('th', null, '종목'))),
+      h('tbody', null, r.signal_list.map(x => h('tr', {title: (x.members || []).join(', ')}, h('td', null, day(x.day)), h('td', null, fix(x.emerging, 0)), h('td', null, x.state), h('td', {class: pctCls(x.fwd)}, pct(x.fwd)), h('td', null, pct(x.mfe)), h('td', null, pct(x.mae)), h('td', {class: 'muted'}, (x.members || []).length)))))),
+      h('div', {class: 'note'}, '사는 날: 신호 다음 거래일 시가 · 종목: 그날 일봉이 있던 구성 종목 수')) : null);
 }
 
 // ── settings ─────────────────────────────────────────────────

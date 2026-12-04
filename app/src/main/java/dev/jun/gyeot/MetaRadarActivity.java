@@ -161,7 +161,8 @@ public final class MetaRadarActivity extends Activity {
             }
             if (what.equals("backtest")) {
                 return Pages.backtest(store, u.getQueryParameter("id") == null ? "" : u.getQueryParameter("id"), number(u, "from"), number(u, "to"),
-                        u.getQueryParameter("th") == null ? 60 : Double.parseDouble(u.getQueryParameter("th")), now);
+                        u.getQueryParameter("th") == null ? 60 : Double.parseDouble(u.getQueryParameter("th")),
+                        "today".equals(u.getQueryParameter("members")) ? "today" : "then", now);
             }
             // Nothing read from the market yet (before the first 시작): the page says what the radar does and offers 시작.
             Radar.Run r = hasData(store) ? engine.current() : null;

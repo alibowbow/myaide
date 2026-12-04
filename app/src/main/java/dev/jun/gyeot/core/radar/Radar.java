@@ -324,7 +324,7 @@ public final class Radar {
             // one forecast per told signal (an emerging streak is one, however many days it lasts)
             f.id = "f_" + e.key(); f.theme = e.theme(); f.kind = e.kind(); f.state = v.track.state.name();
             f.scenario = Journal.bearish(e.kind()) ? "20거래일 동안 SPY보다 약할 것" : "20거래일 동안 SPY보다 강할 것";
-            f.by = "엔진"; f.day = r.asOf; f.createdAt = r.now;
+            f.by = "엔진"; f.day = r.asOf; f.createdAt = r.now; f.horizon = Journal.JUDGED_AT; f.invalidation = Journal.invalidation(e.kind());
             f.scores = Scores.json(v.scores);
             for (ThemeMath.Member m : membersOf(v)) f.members.add(m.symbol());
             out.add(f);

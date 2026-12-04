@@ -25,6 +25,7 @@ if (!fs.existsSync(path.join(SAMPLE, 'overview.json'))) {
   process.exit(process.env.RADAR_REQUIRED ? 1 : 0);
 }
 const read = name => JSON.parse(fs.readFileSync(path.join(SAMPLE, name + '.json'), 'utf8'));
+const btAsked = [];
 
 // The page alone: nothing it shows is put in as HTML.
 {
@@ -52,6 +53,12 @@ async function open(browser, width, height, answers) {
       else if (what === 'switch') {
         const id = u.searchParams.get('id'), f = path.join(SAMPLE, 'switch', (id || '') + '.json');
         body = id ? (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : Object.assign(read('switch'), { missing: true })) : read('switch');
+      }
+      else if (what === 'backtest') {
+        btAsked.push(u.search);
+        body = read('backtest');
+        if (u.searchParams.get('members') === 'today') Object.assign(body, { members: 'today', members_label: '오늘의 구성 종목 (생존 편향)',
+          biases: ['생존 편향: 오늘의 구성 종목으로 과거를 재현 (그때 없던·사라진 종목 미반영)'].concat(body.biases.filter(b => !/그날 레이더|잘못으로 빼거나/.test(b))) });
       }
       else if (what === 'settings') body = Object.assign(read('settings'), { engines: [{ engine: 'chatgpt', label: 'ChatGPT · GPT', web: true, x: false, paid: false },
         { engine: 'groq', label: 'Groq · GPT OSS 120B', web: false, x: false, paid: false }, { engine: 'gemini', label: 'Gemini · 3.5 Flash', web: true, x: false, paid: true }] });
@@ -353,6 +360,19 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     check(/정밀도/.test(bt) && /미래 데이터 누수/.test(bt) && /워크포워드/.test(bt), name + ' 백테스트: precision, leaks, walk-forward');
     check(read('backtest').biases.every(b => bt.includes(b.slice(0, 20))), name + ' 백테스트: every bias the engine named is shown');
     check(await sideways(page) <= 0, name + ' 백테스트: no sideways scroll');
+    // 지시서 §15: the members are the radar's then by default; today's list is a switch away, its survivorship said.
+    check(btAsked.length > 0 && !btAsked[btAsked.length - 1].includes('members='), name + ' 백테스트: the default asks for the members then');
+    check(/그날의 구성 종목/.test(bt) && /다음 거래일 시가/.test(bt) && /사는 날: 신호 다음 거래일 시가/.test(bt), name + ' 백테스트: the fill (next open) and the members are said');
+    const sigRows = await page.evaluate(() => [...document.querySelectorAll('#main table')].pop().querySelectorAll('tbody tr').length);
+    check(sigRows === read('backtest').signal_list.length && await page.evaluate(() => [...document.querySelectorAll('#main table')].pop().querySelector('tbody tr').title.length > 0),
+      name + ' 백테스트: each signal row lists its members (' + sigRows + ')');
+    const memH = await page.evaluate(() => { const b = document.querySelector('.bt-members'); const r = b.getBoundingClientRect(); return [r.height, b.innerText]; });
+    check(memH[0] > 0 && memH[0] <= 40 && /그날 구성/.test(memH[1]) && /오늘 구성/.test(memH[1]), name + ' 백테스트: the members switch is a small one (' + memH[0] + 'px)');
+    await page.click('.bt-members button:has-text("오늘 구성")'); await page.waitForSelector('text=생존 편향: 오늘의');
+    check(btAsked[btAsked.length - 1].includes('members=today') && /오늘의 구성 종목 \(생존 편향\)/.test(await page.evaluate(() => document.querySelector('#main').innerText)),
+      name + ' 백테스트: 오늘 구성 asks for today\'s list and says its survivorship');
+    await page.click('.bt-members button:has-text("그날 구성")'); await page.waitForSelector('text=그날 레이더에 있던 것만');
+    check(!btAsked[btAsked.length - 1].includes('members='), name + ' 백테스트: back to the members then');
     if (shots) await page.screenshot({ path: path.join(shots, 'radar_' + name + '_backtest.png'), fullPage: true });
     check(errors.length === 0, name + ': no page errors ' + JSON.stringify(errors.slice(0, 3)));
     await page.close();
