@@ -578,6 +578,25 @@ if __name__ == '__main__':
     ytm.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', ytm, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/YtMusicRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (ytm, jars[-1]))), 'dev.jun.gyeot.core.YtMusicRegression'])
+    # 들퍼레 하이파이 for the AIs (core/HiFi): one hifi declaration for every AI, a model's call read the ways models write it,
+    # the answer from YouTube Music's session, what a key did checked, the queue row a pick means, 찾기's artist and song rows,
+    # its own buttons by name, and the stops kept (this song, n songs more, n minutes faded and the volume put back).
+    hifi = BUILD / 'hifi-checks'
+    hifi.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', hifi, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/HiFiRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (hifi, jars[-1]))), 'dev.jun.gyeot.core.HiFiRegression'])
+    # 앱 끄기 (core/AppClose): the app named told apart (유튜브 뮤직 is not 유튜브), only its own sound paused, its picture-in-picture
+    # window closed where it floats, home only when it is in front, "팝업 꺼 줘" the window itself, and what 퍼레 says after.
+    app_close = BUILD / 'app-close-checks'
+    app_close.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', app_close, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AppCloseRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (app_close, jars[-1]))), 'dev.jun.gyeot.core.AppCloseRegression'])
+    # 커넥터 (core/Mcp, McpOAuth): every tool a connector lists is kept (TradingView's 38, not 16), a request carries at most 128
+    # functions with the app's own first, and TradingView's sign-in as its server describes it (scope from its sign-in server).
+    connectors = BUILD / 'connector-checks'
+    connectors.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', connectors, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ConnectorRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (connectors, jars[-1]))), 'dev.jun.gyeot.core.ConnectorRegression'])
     # 들린 말과 지시 (core/LiveHeard, VoiceAddress, LiveDelegations): on GPT-Live only words the voice acted on are an input, a
     # hand-off over music that nothing marks as said to the assistant is checked by its hands (two lanes, never a drop), and
     # a hands' call runs on its hand-off's words without waiting for words that never come.

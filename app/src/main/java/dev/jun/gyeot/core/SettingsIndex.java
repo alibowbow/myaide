@@ -31,7 +31,7 @@ public final class SettingsIndex {
         page("grok", "Grok", "AI 연결", "그록, xAI, 구독, 로그인, 영상, 동영상"),
         page("nim", "NVIDIA NIM", "AI 연결", "엔비디아, Nemotron, 네모트론, 무료 체험, API 키"),
         page("ai", "AI 역할", "AI 활용", "두뇌, 외부 두뇌, Gemini Flash, 생각, 코드 실행, 파일 만들기, 그림 그리기, 이미지, 자동 분류, 웹 검색, 출처, 작업 기능, 분석"),
-        page("connectors", "커넥터", "AI 활용", "연결, 서비스, MCP, 마이아카이브, 서재, 네이버 길안내, 지도, Runpod, 런팟, 커넥터 추가, 토큰"),
+        page("connectors", "커넥터", "AI 활용", "연결, 서비스, MCP, 마이아카이브, 서재, 네이버 길안내, 지도, Runpod, 런팟, TradingView, 트레이딩뷰, 커넥터 추가, 토큰"),
         page("github", "GitHub", "AI 활용 › 커넥터", "깃허브, 깃헙, 저장소, 레포, repo, 기본 저장소, 토큰, PR, 병합, 머지"),
         page("drive", "Google Drive", "AI 활용 › 커넥터", "구글 드라이브, 드라이브, Drive, 파일, 문서, 시트, Google Cloud, 등록, SHA-1"),
         page("calendar", "캘린더", "AI 활용", "구글 캘린더, 일정, 약속, 스케줄, 달력, 권한"),

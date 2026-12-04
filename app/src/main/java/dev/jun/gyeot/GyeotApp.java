@@ -57,6 +57,8 @@ public final class GyeotApp extends Application {
             WorkScheduleAlarm.refresh(this, store);
             // 조건 알림 (사건 트리거): read once and listened for as the triggers need, off the main thread.
             TriggerWatch.start(this);
+            // 들퍼레 하이파이: a stop kept for YouTube Music (this song, n songs, n minutes) goes on after the process came back (read off the main thread).
+            HiFiRunner.restore(this);
             // Pictures and videos saved by an older version were never registered with Android's media index; do it once, off the main thread.
             AppStore saved = store; Thread index = new Thread(() -> {
                 MediaIndex.registerExisting(this, saved);

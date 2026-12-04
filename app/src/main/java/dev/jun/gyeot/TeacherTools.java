@@ -33,7 +33,9 @@ final class TeacherTools extends WorkTools {
     static WorkTools build(Context context, AppStore store, String teacher, BooleanSupplier stopped) {
         WorkTools tools = new TeacherTools(context);
         tools = WorkTools.combine(tools, PythonWorkTools.offered(context, "school:" + teacher, stopped));
-        if (store.connectorDeclarations().length() > 0) tools = WorkTools.combine(tools, new MainTools.Connectors(store, stopped));
+        // Every connector tool that fits one request beside the teacher's own (Mcp.FUNCTIONS_MAX, no cap per connector).
+        if (store.connectorDeclarations().length() > 0)
+            tools = WorkTools.combine(tools, new MainTools.Connectors(store, stopped, dev.jun.gyeot.core.Mcp.room(tools.declarations().length() + dev.jun.gyeot.core.Mcp.PROVIDER_TOOLS)));
         return tools;
     }
 

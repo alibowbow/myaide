@@ -122,9 +122,10 @@ final class ScopedModels {
     }
     /**
      * 음성조작 모드's own choice (준: "음성조작 모드 모델 설정 가능하게 해줘"): set on its settings page with the model line and menu
-     * every chat has, or by voice ("Opus5.5 high로 바꿔줘", core/SpokenModels). Made once from the main chat's models with a fast
-     * free or subscription AI chosen (core/VoiceControl.defaultEngine: never a paid key nor Gemini by itself; none: the user picks),
-     * at its lowest thinking level so an instruction is done at once. Independent after.
+     * every chat has, or by voice ("Opus5.5 high로 바꿔줘", core/SpokenModels). Made once from the main chat's models with Gemini
+     * 디시전 when a Gemini key is connected, else a free or subscription AI, NVIDIA first (core/VoiceControl.defaultChoice: never
+     * another paid key by itself; none: the user picks), at its lowest thinking level so an instruction is done at once. Moved once
+     * from the old default, Groq (VoiceControl.moved). Independent after.
      */
     /** 음성조작 모드's choice when it was made already, else null (a page that only reads it never makes nor writes it). */
     static ScopedModels voiceControlIfSet(AppStore store) {
@@ -135,9 +136,14 @@ final class ScopedModels {
         synchronized (store) {
             if (!store.settings.contains(key)) {
                 JSONObject value = main(store).snapshot(); value.remove("team");
-                String engine = VoiceControl.defaultEngine(voiceConnections(store));
+                String[] first = VoiceControl.defaultChoice(voiceConnections(store));
+                String engine = first[0];
                 put(value, "engine", engine);
-                if (!engine.isEmpty()) try {
+                if (!first[1].isEmpty()) {
+                    // Gemini 디시전: the model itself, no thinking level (준: "디시전이 기본 nim이 사고")
+                    JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); }
+                    put(models, engine, first[1]);
+                } else if (!engine.isEmpty()) try {
                     TeamRoster roster = new TeamRoster(store); JSONObject models = value.optJSONObject("models");
                     String model = models == null || models.optString(engine).isBlank() ? roster.selected(engine) : ModelIds.current(engine, models.optString(engine));
                     Reasoning.Profile profile = roster.profile(engine, model);
@@ -146,11 +152,27 @@ final class ScopedModels {
                     JSONObject efforts = value.optJSONObject("efforts"); if (efforts == null) { efforts = obj(); put(value, "efforts", efforts); }
                     if (!low.isEmpty()) put(efforts, engine + ":" + model, low);
                 } catch (Exception unknown) { /* the model's own level */ }
-                if (!store.settings.edit().putString(key, value.toString()).commit()) throw new IllegalStateException("음성조작 모델 설정을 저장하지 못했어요.");
+                if (!store.settings.edit().putString(key, value.toString()).putBoolean(MOVED, true).commit()) throw new IllegalStateException("음성조작 모델 설정을 저장하지 못했어요.");
+            } else if (!store.settings.getBoolean(MOVED, false)) {
+                // Made before by itself with Groq first: moved once to Gemini 디시전 (or NVIDIA's free tier); a pick of the user's stays.
+                try {
+                    JSONObject value = new JSONObject(store.settings.getString(key, "{}"));
+                    String[] to = VoiceControl.moved(value.optString("engine"), voiceConnections(store));
+                    android.content.SharedPreferences.Editor e = store.settings.edit().putBoolean(MOVED, true);
+                    if (to != null) {
+                        put(value, "engine", to[0]);
+                        if (!to[1].isEmpty()) { JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); } put(models, to[0], to[1]); }
+                        e.putString(key, value.toString());
+                        store.phoneLog("  · 음성조작 기본 AI를 Groq에서 " + (to[1].isEmpty() ? to[0] : "Gemini 디시전") + "으로 옮김 (Groq는 분당 한도가 빠듯함)");
+                    }
+                    e.apply();
+                } catch (Exception broken) { store.settings.edit().putBoolean(MOVED, true).apply(); }
             }
         }
         return new ScopedModels(store, "", key);
     }
+    /** Whether the old default (Groq first) was looked at once (VoiceControl.moved). */
+    private static final String MOVED = "voiceControlMovedFromGroq";
     /** The app's AI connections for 음성조작 모드: connected, and whether a request costs nothing (core/Prices: a plan or a free tier). */
     static java.util.List<VoiceControl.Connection> voiceConnections(AppStore store) {
         java.util.List<VoiceControl.Connection> out = new java.util.ArrayList<>();

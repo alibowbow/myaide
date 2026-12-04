@@ -221,6 +221,32 @@ public class VoiceControlTests {
         try (FileOutputStream o = new FileOutputStream(new File(dir, "voice_control_model_menu.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
     }
 
+    /**
+     * 준: "음성조작시 자동 ai모델은 Groq보다 Nim을 쓰는게 나을듯 그록은 분당 제한이 빠듯해서", "디시전이 기본 nim이 사고": made with a
+     * Gemini key, the mode's own AI is Gemini 디시전 (its unsure words go to NVIDIA first); the old default, Groq, moves to it once;
+     * Groq picked again after that stays.
+     */
+    @Test public void decisionIsTheDefaultAndTheOldGroqMovesOnce() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        BrowserModelTests.groq(store);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        try {
+            store.settings.edit().remove("voiceControlModels").remove("voiceControlMovedFromGroq").commit();
+            ScopedModels made = ScopedModels.voiceControl(store);
+            assertEquals("made with a Gemini key: Gemini 디시전", WorkBook.GEMINI, made.engine());
+            assertEquals(dev.jun.gyeot.core.DecisionPhone.MODEL, made.model(WorkBook.GEMINI));
+            store.settings.edit().putString("voiceControlModels", new org.json.JSONObject().put("engine", WorkBook.GROQ).toString()).remove("voiceControlMovedFromGroq").commit();
+            ScopedModels moved = ScopedModels.voiceControl(store);
+            assertEquals("the old default Groq moved once", WorkBook.GEMINI, moved.engine());
+            assertEquals(dev.jun.gyeot.core.DecisionPhone.MODEL, moved.model(WorkBook.GEMINI));
+            moved.chooseEngine(WorkBook.GROQ);
+            assertEquals("Groq picked after that stays", WorkBook.GROQ, ScopedModels.voiceControl(store).engine());
+        } finally {
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+            store.settings.edit().remove("voiceControlModels").remove("voiceControlMovedFromGroq").commit();
+        }
+    }
+
     /** The tile, the taskbar, the wake word and the assist gesture start voice conversation: 음성조작 모드 ends first. */
     @Test public void voiceFromAnyEntryEndsVoiceControl() {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();

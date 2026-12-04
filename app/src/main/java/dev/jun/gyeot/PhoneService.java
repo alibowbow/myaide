@@ -396,6 +396,109 @@ public final class PhoneService extends AccessibilityService {
         };
         main.post(tick[0]);
     }
+    /** A picture-in-picture window on the screen: its app's package ("" when it does not tell), its title, where it is. */
+    record Pip(String pkg, String title, Rect bounds) {}
+    /** Tests put their own here: the window seen (null: the service's), and its close (pkg → "" closed, or why not). */
+    static java.util.function.Supplier<Pip> pips;
+    static java.util.function.Function<String, String> pipCloser;
+    /** The picture-in-picture window on screen, or null (none, or 폰 조작 not connected). Any thread. */
+    static Pip pip() {
+        if (pips != null) return pips.get();
+        PhoneService s = instance;
+        if (s == null) return null;
+        try { return s.findPip(""); } catch (RuntimeException unreadable) { return null; }
+    }
+    /** Whether the screen can be read (폰 조작 connected, or a test's screen). */
+    static boolean sees() { return instance != null || pips != null || fronts != null; }
+    /** The picture-in-picture window of this app (pkg "": any; label: its app's label for a window that tells only its title). */
+    private Pip findPip(String pkg, String label) {
+        for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+            if (!w.isInPictureInPictureMode()) continue;
+            AccessibilityNodeInfo r = w.getRoot();
+            String p = r == null ? "" : Snapshot.text(r.getPackageName()), t = w.getTitle() == null ? "" : w.getTitle().toString();
+            if (!dev.jun.gyeot.core.AppClose.isIt(p, t, pkg, label)) continue;
+            Rect b = new Rect(); w.getBoundsInScreen(b);
+            return new Pip(p, t, b);
+        }
+        return null;
+    }
+    private Pip findPip(String pkg) { return findPip(pkg, ""); }
+    /**
+     * That app's picture-in-picture window closed (준: "유튜브가 파업창으로 띄워져있는걸 인식못해 종료도 못시켜": home leaves it
+     * where it is), each way seen on the screen before the next: the window's own dismiss (Android gives a PiP window that action
+     * for TalkBack), its drag to the ✕ at the bottom of the screen, and its menu's 닫기 (a tap on it shows the menu). done hears ""
+     * (gone) or why not, with the words the menu showed, once, on the main thread.
+     */
+    static void closePip(String pkg, String label, java.util.function.Consumer<String> done) {
+        if (pipCloser != null) { done.accept(pipCloser.apply(pkg)); return; }
+        PhoneService first = instance;
+        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 닫을 수 있어요"); return; }
+        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 화면을 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        boolean[] over = {false}; int[] step = {0};
+        java.util.List<String> seen = new java.util.ArrayList<>();
+        java.util.function.Consumer<String> finish = why -> { if (over[0]) return; over[0] = true; done.accept(why); };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            Pip p;
+            try { p = s.findPip(pkg, label); } catch (RuntimeException unreadable) { p = null; }
+            if (p == null) { finish.accept(""); return; }
+            switch (step[0]) {
+                case 0 -> {
+                    boolean asked = false;
+                    try {
+                        for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                            if (!w.isInPictureInPictureMode()) continue;
+                            AccessibilityNodeInfo r = w.getRoot();
+                            if (r != null && dev.jun.gyeot.core.AppClose.isIt(Snapshot.text(r.getPackageName()), w.getTitle() == null ? "" : w.getTitle().toString(), pkg, label))
+                                asked |= r.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.getId());
+                        }
+                    } catch (RuntimeException refused) { /* the drag next */ }
+                    step[0] = 1; main.postDelayed(tick[0], asked ? 800 : 50);
+                }
+                case 1 -> {
+                    android.util.DisplayMetrics m = s.getResources().getDisplayMetrics();
+                    int width = m.widthPixels, height = m.heightPixels;
+                    try { Rect screen = s.getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds(); width = screen.width(); height = screen.height(); } catch (RuntimeException unknown) { /* the metrics */ }
+                    float[] d = dev.jun.gyeot.core.AppClose.dismissDrag(p.bounds().left, p.bounds().top, p.bounds().right, p.bounds().bottom, width, height);
+                    s.swipe(d[0], d[1], d[2], d[3], 900);
+                    step[0] = 2; main.postDelayed(tick[0], 1_600);
+                }
+                case 2 -> {
+                    s.tapFree(p.bounds().exactCenterX(), p.bounds().exactCenterY());
+                    step[0] = 3; main.postDelayed(tick[0], 700);
+                }
+                case 3 -> {
+                    // Only the menu over the window (the phone's own, com.android.systemui, or the window itself), never a 닫기
+                    // of the app in front: a button whose place is on the small window.
+                    AccessibilityNodeInfo close = null;
+                    Rect around = new Rect(p.bounds()); around.inset(-p.bounds().width() / 4, -p.bounds().height() / 4);
+                    try {
+                        for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                            AccessibilityNodeInfo root = w.getRoot(); if (root == null) continue;
+                            if (!w.isInPictureInPictureMode() && !"com.android.systemui".equals(Snapshot.text(root.getPackageName()))) continue;
+                            java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+                            int looked = 0;
+                            while (!queue.isEmpty() && looked++ < 400) {
+                                AccessibilityNodeInfo n = queue.poll();
+                                String words = Snapshot.text(n.getContentDescription()); if (words.isEmpty()) words = Snapshot.text(n.getText());
+                                if (!words.isEmpty() && seen.size() < 12 && !seen.contains(words)) seen.add(words);
+                                Rect at = new Rect(); n.getBoundsInScreen(at);
+                                if (dev.jun.gyeot.core.AppClose.closeLabel(words) && n.isVisibleToUser() && Rect.intersects(at, around)) { close = n; break; }
+                                for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+                            }
+                            if (close != null) break;
+                        }
+                    } catch (RuntimeException unreadable) { /* said below with what was seen */ }
+                    if (close != null) s.press(close);
+                    step[0] = 4; main.postDelayed(tick[0], 900);
+                }
+                default -> finish.accept("작은 창이 그대로예요 · 보인 글자: " + (seen.isEmpty() ? "없음" : String.join(" / ", seen)));
+            }
+        };
+        main.post(tick[0]);
+    }
     /** What videoFullScreen sees of the app in front: its full-screen buttons, its picture, the screen, and a few of its words. */
     private record Video(AccessibilityNodeInfo enter, AccessibilityNodeInfo exit, Rect picture, int width, int height, java.util.List<String> words) {
         boolean full() { return exit != null && exit.isVisibleToUser() || picture != null && dev.jun.gyeot.core.VideoScreen.fills(picture.left, picture.top, picture.right, picture.bottom, width, height); }
@@ -1147,8 +1250,11 @@ public final class PhoneService extends AccessibilityService {
     static boolean back() { PhoneService s = instance; return s != null && s.performGlobalAction(GLOBAL_ACTION_BACK); }
     /** A node's role as a reading names it (input, button, item …), for a macro's recorded control. */
     static String roleOf(AccessibilityNodeInfo node) { return Snapshot.role(node); }
+    /** Tests put their own here: the app in front (null: the service's). */
+    static java.util.function.Supplier<String> fronts;
     /** The app in front (its package), "" when unknown or the service is off. */
     static String frontApp() {
+        if (fronts != null) return fronts.get();
         PhoneService s = instance;
         try { AccessibilityNodeInfo root = s == null ? null : s.getRootInActiveWindow(); return root == null ? "" : Snapshot.text(root.getPackageName()); }
         catch (RuntimeException gone) { return ""; }

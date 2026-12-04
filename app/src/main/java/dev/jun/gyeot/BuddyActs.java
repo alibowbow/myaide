@@ -157,6 +157,7 @@ final class BuddyActs {
                 case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
                 case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true)); }
                 case "play" -> { return play(context, act, overlay); }
+                case "hifi" -> { return hifi(context, act, overlay); }
                 case "share" -> { return share(context, act, overlay); }
                 case "message" -> { return message(context, act, overlay); }
                 case "call" -> { return call(context, act, overlay); }
@@ -448,7 +449,6 @@ final class BuddyActs {
     // ── more of the apps' own ways (2026-11-26): the clock's timers, a day in the calendar, a memo, a recorder, an app's info,
     //    the downloads, the gallery, a person's card, a sum, a mail, a translator; each tells what is missing and how to get it ──
     private static BuddyVoice.Outcome said(String words) { return new BuddyVoice.Outcome(words == null ? "" : words, false, null); }
-    /** The app's sound stopped (and 퍼레's own music if that is what plays), then the home screen, as the home button would. */
     /**
      * A screen of this app (AppNavigator: it answers once the screen is seen, or with the tap-to-open notice when Android would
      * not start it now), waited for off the main thread; on the main thread it is only asked for.
@@ -465,18 +465,64 @@ final class BuddyActs {
         if (r.optBoolean("tap_to_open")) return fail(label + " 화면은 알림을 눌러서 열어 줘. 지금은 안드로이드가 바로 못 열게 했어.", "");
         return fail(r.optString("error", label + " 화면을 못 열었어."), "");
     }
+    /**
+     * An app closed (core/AppClose; 준: "유튜브랑 유튜브뮤직을 구분 못하고", "유튜브가 파업창으로 띄워져있는걸 인식못해 종료도
+     * 못시켜"): the app named told apart (유튜브 뮤직 is not 유튜브) and only its own sound paused, its picture-in-picture window
+     * closed where it floats, the home screen only when it is the app in front. No name: a floating window is what is closed,
+     * else what plays and home, as before. Off the main thread it waits for the window to be gone (on it, only begun).
+     */
     private static BuddyVoice.Outcome closeApp(Context context, JSONObject act, boolean overlay) {
         String name = act.optString("app").strip();
-        try {
-            DeviceActions.Action pause = DeviceActions.parse(DeviceActions.MEDIA, new JSONObject().put("command", "pause"), "", java.time.ZonedDateTime.now());
-            DeviceActionRunner.run(context, pause, overlay);
-        } catch (Exception nothingPlaying) { /* nothing to stop */ }
+        String pkg = appPackage(context, name);
+        String label = pkg.isEmpty() ? "" : MediaNow.label(context, pkg);
+        PhoneService.Pip pip = PhoneService.pip();
+        boolean sees = PhoneService.sees();
+        dev.jun.gyeot.core.AppClose.Screen screen = new dev.jun.gyeot.core.AppClose.Screen(sees ? PhoneService.frontApp() : "", pip == null ? null : pip.pkg(), pip == null ? null : pip.title(), sees);
+        dev.jun.gyeot.core.AppClose.Plan plan = dev.jun.gyeot.core.AppClose.plan(name, pkg, label, screen);
+        Boolean paused = false;   // null: its sound could not be seen (no notification access)
+        if (plan.pause() != null && plan.pause().isEmpty()) {
+            try {
+                DeviceActions.Action pause = DeviceActions.parse(DeviceActions.MEDIA, new JSONObject().put("command", "pause"), "", java.time.ZonedDateTime.now());
+                paused = DeviceActionRunner.run(context, pause, overlay).optBoolean("ok");
+            } catch (Exception nothingPlaying) { /* nothing to stop */ }
+        } else if (plan.pause() != null) paused = MediaNow.pauseOnly(context, plan.pause());
         if (name.isEmpty() || name.contains("음악") || name.contains("배경")) LyriaPlayer.stopIfPlaying();
-        if (!PhoneService.home()) {
+        String why = null;
+        if (plan.pip()) {
+            String whose = pkg.isEmpty() || dev.jun.gyeot.core.AppClose.meansPip(name) ? "" : pkg;
+            String[] got = {null};
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            Runnable go = () -> PhoneService.closePip(whose, label, w -> { got[0] = w; done.countDown(); });
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) go.run();
+            else {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(go);
+                try { if (!done.await(8, java.util.concurrent.TimeUnit.SECONDS)) got[0] = "8초 안에 끝나지 않았어요"; } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            }
+            why = got[0];   // null: begun on the main thread, not known yet (the brain's "끌게!" says it)
+        }
+        if (plan.home() && !PhoneService.home()) {
             Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             DeviceActionRunner.start(context, home, overlay);
         }
-        return said("");
+        try {
+            ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 퍼레 · 앱 끄기" + (name.isEmpty() ? "" : " ‘" + name + "’") + (pkg.isEmpty() ? "" : " (" + pkg + ")")
+                + (pip == null ? "" : " · 작은 창 " + (pip.pkg().isEmpty() ? pip.title() : pip.pkg())) + " · " + (plan.pip() ? (why == null ? "작은 창 닫는 중" : why.isEmpty() ? "작은 창 닫음" : "작은 창 못 닫음: " + why) : plan.home() ? "홈으로" : "소리만")
+                + (paused == null ? " · 소리 모름(알림 접근 없음)" : paused ? " · 소리 멈춤" : ""));
+        } catch (RuntimeException noStore) { /* tests */ }
+        String line = plan.pip() && why == null ? "" : dev.jun.gyeot.core.AppClose.said(plan, name, why, paused);
+        if (why != null && !why.isEmpty()) return fail(line, why.startsWith("접근성") ? "accessibility" : "");
+        return said(line);
+    }
+    /**
+     * The package of the app a name means: a player by its own words first (core/AppClose.player: 유튜브뮤직 is YouTube Music,
+     * 유튜브 YouTube), else the launcher's app (findApp); "" for none or for the floating window itself ("팝업 꺼 줘").
+     */
+    static String appPackage(Context context, String name) {
+        if (name == null || name.isBlank() || dev.jun.gyeot.core.AppClose.meansPip(name)) return "";
+        String player = dev.jun.gyeot.core.AppClose.player(name);
+        if (!player.isEmpty()) return player;
+        LauncherActivityInfo info = findApp(context, name);
+        return info == null ? "" : info.getApplicationInfo().packageName;
     }
     /**
      * One of the phone's own keys (홈 화면 가 줘, 뒤로 가기, 최근 앱, 알림창): pressed through 폰 조작's accessibility connection (no
@@ -905,6 +951,16 @@ final class BuddyActs {
         });
         return new BuddyVoice.Outcome("", true, null);
     }
+    /**
+     * 들퍼레 하이파이 (HiFiRunner over YouTube Music's session): done and checked before 퍼레 speaks (a few seconds at most), its
+     * own sentence said; what it could not do is said with the tap that fixes it (알림 접근, the Play Store).
+     */
+    private static BuddyVoice.Outcome hifi(Context context, JSONObject act, boolean overlay) {
+        JSONObject r = HiFiRunner.call(context, act, overlay);
+        if (r.optBoolean("ok")) return new BuddyVoice.Outcome(r.optString("did"), false, null);
+        String fix = r.optString("fix");
+        return fail(r.optString("why", "유튜브 뮤직을 조작하지 못했어요"), "store".equals(fix) ? "store:YouTube Music" : fix);
+    }
     /** How long a player is given to start playing what it was asked to find (MediaPlay waits this long for its session). */
     static final long PLAYING_MS = 6000;
     /** The media volume: up or down a few steps, a level (0–100), muted or back (the phone shows its volume bar). */
@@ -964,7 +1020,7 @@ final class BuddyActs {
 
     /** Names people say for apps whose label is in another script or a nickname. */
     private static final Map<String, String> APP_ALIASES = Map.ofEntries(Map.entry("유튜브", "youtube"), Map.entry("크롬", "chrome"), Map.entry("인스타", "instagram"),
-        Map.entry("인스타그램", "instagram"), Map.entry("넷플릭스", "netflix"), Map.entry("디스코드", "discord"), Map.entry("카톡", "카카오톡"), Map.entry("지메일", "gmail"),
+        Map.entry("인스타그램", "instagram"), Map.entry("유튜브뮤직", "youtubemusic"), Map.entry("유튜브음악", "youtubemusic"), Map.entry("와이티뮤직", "ytmusic"), Map.entry("넷플릭스", "netflix"), Map.entry("디스코드", "discord"), Map.entry("카톡", "카카오톡"), Map.entry("지메일", "gmail"),
         Map.entry("구글지도", "지도"), Map.entry("구글맵", "지도"), Map.entry("트위터", "x"), Map.entry("페이스북", "facebook"), Map.entry("스포티파이", "spotify"),
         Map.entry("테슬라", "tesla"), Map.entry("바이낸스", "binance"), Map.entry("챗지피티", "chatgpt"), Map.entry("클로드", "claude"), Map.entry("제미나이", "gemini"));
     /** The launchable app a spoken name means, among every profile's apps. */

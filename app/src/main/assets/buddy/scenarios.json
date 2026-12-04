@@ -37,6 +37,7 @@
     {"said": "다음 곡 틀어 줘", "expect": {"tool": "media", "args": {"command": "next"}}},
     {"said": "음악 잠깐 멈춰 줘", "expect": {"tool": "media", "args": {"command": "pause"}}},
     {"said": "음악 꺼 줘", "expect": {"tool": "media", "args": {"command": "pause"}}, "why": "소리만 멈추라는 말은 media pause"},
+    {"said": "유튜브 뮤직에서 이 곡 좋아요 눌러 줘", "expect": {"tool": "hifi", "args": {"do": "like"}}, "why": "유튜브 뮤직 자기 버튼은 hifi"},
     {"said": "내일 아침 7시 30분에 알람 맞춰 줘", "expect": {"tool": "alarm", "args": {"hour": 7, "minute": 30}}},
     {"said": "오후 3시에 알람 맞춰 줘", "expect": {"tool": "alarm", "args": {"hour": 15}}},
     {"said": "오전 6시에 깨워 줘", "expect": {"tool": "alarm", "args": {"hour": 6}}},

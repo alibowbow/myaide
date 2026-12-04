@@ -42,6 +42,8 @@ final class BuddyTools {
         .put(fn("play", "유튜브·유튜브 뮤직·멜론·스포티파이에서 노래나 영상을 찾아 튼다.",
             props("query", "string", "찾을 노래·영상 (예: 아이유 신곡)", "app", "string", "앱 이름, 말하지 않았으면 빼기"), "query"))
         .put(fn("media", "지금 나오는 음악·영상을 조작한다: 다음 곡, 이전 곡, 멈춤, 다시 틀기. 무엇을 틀지 묻지 말고 바로.", props("command", new String[]{"play", "pause", "next", "previous"}, "play=다시 틀기, pause=멈춤, next=다음 곡, previous=이전 곡"), "command"))
+        // 들퍼레 하이파이: YouTube Music driven and checked (core/HiFi's one declaration, the same for every AI of the app)
+        .put(dev.jun.gyeot.core.HiFi.tool())
         .put(fn("alarm", "알람을 맞춘다(깨워 줘도).", props("hour", "integer", "시 (0~23, 오후 3시=15, 오전 6시=6, 밤 11시=23)", "minute", "integer", "분"), "hour"))
         .put(fn("timer", "타이머를 시작한다.", props("seconds", "integer", "몇 초"), "seconds"))
         .put(fn("torch", "손전등을 켜거나 끈다.", props("on", "boolean", "켜기 true, 끄기 false"), "on"))
@@ -197,7 +199,7 @@ final class BuddyTools {
         java.util.Map.entry("open_app", "apps"), java.util.Map.entry("close_app", "apps"), java.util.Map.entry("app_settings", "apps"), java.util.Map.entry("home_page", "apps"),
         java.util.Map.entry("camera", "apps"), java.util.Map.entry("gallery", "apps"), java.util.Map.entry("downloads", "apps"), java.util.Map.entry("recorder", "apps"),
         java.util.Map.entry("memo", "apps"), java.util.Map.entry("contacts", "apps"),
-        java.util.Map.entry("play", "media"), java.util.Map.entry("media", "media"), java.util.Map.entry("make_music", "media"),
+        java.util.Map.entry("play", "media"), java.util.Map.entry("media", "media"), java.util.Map.entry("hifi", "media"), java.util.Map.entry("make_music", "media"),
         java.util.Map.entry("alarm", "time"), java.util.Map.entry("timer", "time"), java.util.Map.entry("show_alarms", "time"), java.util.Map.entry("show_timers", "time"),
         java.util.Map.entry("navigate", "places"), java.util.Map.entry("map_search", "places"), java.util.Map.entry("navigate_end", "places"),
         java.util.Map.entry("call", "talk"), java.util.Map.entry("message", "talk"), java.util.Map.entry("share", "talk"), java.util.Map.entry("email", "talk"), java.util.Map.entry("translate", "talk"),
@@ -211,7 +213,8 @@ final class BuddyTools {
     /** Each group's words, generous on purpose (a word too many sends a few tools more; a word too few, one more request). */
     private static final java.util.Map<String, java.util.regex.Pattern> GROUP_WORDS = java.util.Map.of(
         "apps", java.util.regex.Pattern.compile("열어|열기|열 ?래|켜 ?줘|실행|앱|어플|꺼 ?줘|닫아|종료|나가|카메라|사진|셀카|찍어|동영상|갤러리|앨범|사진첩|다운로드|받은 ?파일|녹음|메모|적어|연락처|번호|권한|알림 ?설정|앱 ?정보|홈 ?화면|페이지|넘겨|넘어가|LP|위젯|화면", java.util.regex.Pattern.CASE_INSENSITIVE),
-        "media", java.util.regex.Pattern.compile("노래|음악|곡|틀어|틀자|재생|멈춰|그만|일시 ?정지|정지|다음|이전|볼륨|소리|유튜브|멜론|스포티파이|지니|벅스|영상|뮤비|플레이|들려|bgm|만들어|연주", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "media", java.util.regex.Pattern.compile("노래|음악|곡|틀어|틀자|재생|멈춰|그만|일시 ?정지|정지|다음|이전|볼륨|소리|유튜브|멜론|스포티파이|지니|벅스|영상|뮤비|플레이|들려|bgm|만들어|연주"
+            + "|하이파이|셔플|반복|대기열|처음부터|까지만|잠들|수면|좋아요|싫어요|되감|빨리 ?감|\\d+ ?초 ?(앞|뒤)|\\d+ ?분 ?(뒤|후)에? ?.{0,6}(꺼|끄|멈)", java.util.regex.Pattern.CASE_INSENSITIVE),
         "time", java.util.regex.Pattern.compile("알람|깨워|타이머|\\d+ ?(분|초|시간) ?(뒤|후|동안|만)|스톱워치|몇 ?시|\\d+ ?시|맞춰|재 ?줘|재 ?봐|분만|초만"),
         "places", java.util.regex.Pattern.compile("길|가는|가자|갈래|갈게|내비|네비|안내|지도|어디|근처|맛집|카페|식당|병원|약국|주유소|편의점|도착|출발|경유|들렀|집으로|집에|회사로|회사에|역으로|공항|운전|걸어서|지하철|버스|자전거|택시|몇 ?분 ?걸"),
         "talk", java.util.regex.Pattern.compile("전화|통화|문자|메시지|카톡|카카오톡|보내|공유|메일|이메일|답장|번역|영어로|일본어로|중국어로"),
