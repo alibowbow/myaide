@@ -463,6 +463,30 @@ public final class HomeActivity extends Activity {
             reply -> js("launcher.bridgeReply&&launcher.bridgeReply(" + JSONObject.quote(src) + "," + JSONObject.quote(reply.toString()) + ")")));
         host.handle(m);
     }
+    /** The anchor the brain's menu fell from (tests); gone with the menu. */
+    View brainAnchor;
+    /**
+     * 퍼레 두뇌's menu (BrainPicker.popover) from 퍼레와 대화's chip: an invisible box over the page at the chip, the menu at it, the
+     * box gone with the menu. Without the chip's box (an older page), the full picker.
+     */
+    private void brainMenu(float x, float y, float w, float h) {
+        if (isFinishing() || web == null) return;
+        if (bridgeUi == null) bridgeUi = new Ui(this);
+        if (!(web.getParent() instanceof FrameLayout root) || w <= 0 || h <= 0 || x < 0 || y < 0) { BrainPicker.show(this, bridgeUi, this::pushBrain); return; }
+        float d = getResources().getDisplayMetrics().density;
+        View box = new View(this); box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.max(1, Math.round(w * d)), Math.max(1, Math.round(h * d)));
+        lp.leftMargin = web.getLeft() + Math.round(x * d); lp.topMargin = web.getTop() + Math.round(y * d);
+        if (brainAnchor != null && brainAnchor.getParent() == root) root.removeView(brainAnchor);
+        root.addView(box, lp); brainAnchor = box;
+        box.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                ModelPopover menu = isFinishing() ? null : BrainPicker.popover(HomeActivity.this, bridgeUi, v, HomeActivity.this::pushBrain);
+                if (menu != null) menu.onDismiss(() -> root.removeView(v)); else root.removeView(v);
+            }
+        });
+    }
     /** 퍼레와 대화's model chip: the brain in use now (BrainPicker.chip). */
     private void pushBrain() { if (ready && web != null) js("launcher.brain&&launcher.brain(" + JSONObject.quote(BrainPicker.chip(this)) + ")"); }
     private void goPage(String page) { if (web != null) web.evaluateJavascript("launcher.goPage(" + org.json.JSONObject.quote(page) + ")", null); }
@@ -820,7 +844,8 @@ public final class HomeActivity extends Activity {
                 case "chatGone" -> { String id = a.optString(0, ""); try { io.execute(() -> BuddyTalk.forgetSummary(HomeActivity.this, id)); } catch (RuntimeException stopped) { /* closing */ } BuddyTalks.forget(HomeActivity.this, id); }
                 case "stopChat" -> b.stopChat();
                 // 퍼레와 대화's model chip (준: "대화모델 설정가능하게 해줘", "대화창에서"): the 퍼레 두뇌 picker over the talk.
-                case "brain" -> main.post(() -> { if (isFinishing()) return; if (bridgeUi == null) bridgeUi = new Ui(HomeActivity.this); BrainPicker.show(HomeActivity.this, bridgeUi, HomeActivity.this::pushBrain); });
+                // The one model menu at the chip (its box in the page's CSS pixels; 준: "두뇌를 설정가능하게 해줘").
+                case "brain" -> { float x = (float) a.optDouble(0, -1), y = (float) a.optDouble(1, -1), w = (float) a.optDouble(2, 0), h = (float) a.optDouble(3, 0); main.post(() -> brainMenu(x, y, w, h)); }
                 case "idea" -> b.idea(a.optString(0, null), a.optBoolean(1));
                 case "weather" -> b.weather();
                 case "look" -> b.look(a.optString(0));

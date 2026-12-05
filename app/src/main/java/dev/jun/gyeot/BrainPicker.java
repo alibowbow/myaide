@@ -46,11 +46,66 @@ final class BrainPicker {
                 java.util.List<ScopedModels.Answer> ways = BuddyTalk.answerers(store);
                 if (ways.isEmpty()) yield "고른 AI가 연결 안 됨 · Qwen이 대신 답해요";
                 StringBuilder l = new StringBuilder(ways.get(0).label(store));
-                for (int i = 1; i < ways.size(); i++) l.append(i == 1 ? " · 안 되면 " : " → ").append(new TeamRoster(store).label(ways.get(i).engine(), ways.get(i).model()));
+                for (int i = 1; i < ways.size(); i++) {
+                    // The backup with its AI unless its model already says it ("Grok 4.7", "Groq GPT OSS 120B").
+                    String author = dev.jun.gyeot.core.WorkBook.author(ways.get(i).engine()), model = new TeamRoster(store).label(ways.get(i).engine(), ways.get(i).model());
+                    l.append(i == 1 ? " · 안 되면 " : " → ").append(model.toLowerCase(java.util.Locale.ROOT).startsWith(author.toLowerCase(java.util.Locale.ROOT)) ? model : author + " " + model);
+                }
                 yield l.append(ways.size() > 1 ? " → Qwen" : " · 안 되면 Qwen").toString();
             }
             default -> "Qwen · Groq (빠름) · 늦으면 NVIDIA";
         };
+    }
+    /**
+     * 퍼레 두뇌 in the app's one model menu (ModelPopover) at the chip or row that was tapped (준: "두뇌를 설정가능하게 해줘"; CLAUDE.md:
+     * 누르면 열리는 메뉴도 하나다): the AI's models with 생각 깊이 and 다른 AI as every chat input has them, then 퍼레's own rows: 빠른 두뇌
+     * (Qwen, NVIDIA, both) and 실패하면 (its backup: Grok 4.7 by default, none, or any connected AI). A model picked is 퍼레's own
+     * (the main chat's choice untouched). 모델 설정 opens the full picker (show). An AI not connected yet opens the full picker too.
+     */
+    static ModelPopover popover(Activity a, Ui ui, View anchor, Runnable changed) {
+        AppStore store = ((GyeotApp) a.getApplication()).store(); String now = BuddyTalk.brain(a);
+        ScopedModels scope; try { scope = ScopedModels.buddy(store); } catch (Exception e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return null; }
+        String engine = scope.engine();
+        if (engine == null || engine.isBlank() || !store.ready(engine)) { show(a, ui, changed); return null; }
+        if (store.groq.connected() && System.currentTimeMillis() - store.groq.modelsAt() > 24 * 3_600_000L) store.groq.check();
+        boolean custom = BuddyTalk.CUSTOM.equals(now);
+        Runnable mine = () -> { BuddyTalk.brain(a, BuddyTalk.CUSTOM); store.settings.edit().putBoolean(BuddyTalk.PICKED, true).apply(); changed.run(); };
+        TeamRoster roster = new TeamRoster(store, scope);
+        ModelPopover menu = new ModelPopover(a, ui, store, scope, new ModelPopover.Catalog() {
+            @Override public org.json.JSONArray models(String e) { return roster.catalog(e); }
+            @Override public String label(String e, String m) { return roster.label(e, m); }
+            @Override public dev.jun.gyeot.core.Reasoning.Profile profile(String e, String m) { return new TeamRoster(store).profile(e, m); }
+            @Override public String effortLabel(String e, String effort) { return MyTubeChat.effortWord(e, effort); }
+            @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
+            @Override public String team() { return ""; }
+        }, e -> {
+            try { scope.chooseEngine(e); } catch (Exception failed) { Toast.makeText(a, failed.getMessage(), Toast.LENGTH_LONG).show(); return; }
+            if (!store.ready(e)) Toast.makeText(a, dev.jun.gyeot.core.WorkBook.author(e) + "은(는) 설정 → AI 연결에서 먼저 연결해 주세요", Toast.LENGTH_LONG).show();
+            mine.run();
+        }, () -> show(a, ui, changed), null, mine).onSame(mine);
+        if (!custom) menu.unmarked();
+        java.util.List<ModelPopover.Pick> quick = new java.util.ArrayList<>();
+        String[][] fast = {{BuddyTalk.QWEN, "Qwen · Groq", "가장 빨라요 · 늦으면 NVIDIA"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 Qwen"}, {BuddyTalk.BOTH, "Qwen과 NVIDIA 함께", "먼저 온 답"}};
+        for (String[] q : fast) quick.add(new ModelPopover.Pick(q[1], q[2], q[0].equals(now), () -> { BuddyTalk.brain(a, q[0]); changed.run(); }));
+        menu.extraSide("빠른 두뇌", custom ? "안 씀" : chip(a), quick);
+        menu.extraSide("실패하면", BuddyTalk.backupLabel(store), backups(a, store, changed));
+        menu.show(anchor);
+        return menu;
+    }
+    /** 실패하면: Grok 4.7 (the default), none, then each connected AI with its model as the main chat has it. */
+    static java.util.List<ModelPopover.Pick> backups(Activity a, AppStore store, Runnable changed) {
+        String b = BuddyTalk.backup(store); java.util.List<ModelPopover.Pick> rows = new java.util.ArrayList<>();
+        rows.add(new ModelPopover.Pick("Grok 4.7 (기본)", store.ready(dev.jun.gyeot.core.WorkBook.GROK) ? "대신 답해요" : "Grok 연결 필요", b.isBlank(), () -> { BuddyTalk.backup(store, ""); changed.run(); }));
+        rows.add(new ModelPopover.Pick("넘기지 않음", "안 되면 Qwen이 답해요", BuddyTalk.NO_BACKUP.equals(b), () -> { BuddyTalk.backup(store, BuddyTalk.NO_BACKUP); changed.run(); }));
+        ScopedModels chat; try { chat = ScopedModels.main(store); } catch (RuntimeException unreadable) { return rows; }
+        TeamRoster roster = new TeamRoster(store, chat);
+        for (String e : dev.jun.gyeot.core.TeamPlan.ENGINES) {
+            if (!store.ready(e)) continue;
+            String model = chat.model(e); if (model == null || model.isBlank()) continue;
+            if (dev.jun.gyeot.core.WorkBook.GROK.equals(e) && dev.jun.gyeot.core.GrokWork.MODEL.equals(model)) continue; // the default row already
+            rows.add(new ModelPopover.Pick(dev.jun.gyeot.core.WorkBook.author(e), roster.label(e, model), e.equals(b), () -> { BuddyTalk.backup(store, e); changed.run(); }));
+        }
+        return rows;
     }
     /**
      * 퍼레 두뇌 (준: "우리앱이 수십가지 모델을 사용가능한데 세부모델 고를 수가 없어", "메뉴도 너무 허접해 그냥 텍스트 성의없이 나열"):

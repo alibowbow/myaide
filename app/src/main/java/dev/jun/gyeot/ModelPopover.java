@@ -79,6 +79,10 @@ final class ModelPopover {
     private Runnable same;
     ModelPopover onSame(Runnable then) { same = then; return this; }
 
+    /** Whether the chosen model is checked: not while the screen thinks with something this menu does not list (퍼레's quick brains). */
+    private boolean marked = true;
+    ModelPopover unmarked() { marked = false; return this; }
+
     private Runnable dismissed;
     /** Runs once the card is closed (a see-through window that holds only this menu closes with it). */
     ModelPopover onDismiss(Runnable then) { dismissed = then; return this; }
@@ -183,7 +187,7 @@ final class ModelPopover {
             String id = model.optString("id");
             if (shown == most - 1 && !currentShown && !id.equals(current) && contains(models, current)) continue;
             shown++; currentShown |= id.equals(current);
-            card.addView(choice(catalog.label(engine, id), id.equals(current), () -> {
+            card.addView(choice(catalog.label(engine, id), marked && id.equals(current), () -> {
                 dismiss();
                 if (!id.equals(selection.model(engine))) confirm.accept(() -> {
                     try { selection.model(engine, id); } catch (Exception e) { store.error(e.getMessage()); return; }
@@ -192,7 +196,7 @@ final class ModelPopover {
                 else if (same != null) same.run();
             }));
         }
-        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), true, () -> { dismiss(); if (same != null) same.run(); }));
+        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), marked, () -> { dismiss(); if (same != null) same.run(); }));
         card.addView(divider());
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
@@ -302,7 +306,7 @@ final class ModelPopover {
             String detail = store.ready(option) ? (model.isBlank() ? "" : catalog.label(option, model)) + (note.isEmpty() ? "" : (model.isBlank() ? "" : " · ") + note) : "연결 필요";
             // Picking an AI goes straight on to its models (and 생각 깊이) in the same menu, as choosing a model should;
             // only an AI still to be connected closes it (its settings open instead).
-            card.addView(row(WorkBook.author(option), detail, false, option.equals(engine), () -> {
+            card.addView(row(WorkBook.author(option), detail, false, marked && option.equals(engine), () -> {
                 if (option.equals(selection.engine())) { closeSide(); return; }
                 confirm.accept(() -> {
                     chooseEngine.accept(option);

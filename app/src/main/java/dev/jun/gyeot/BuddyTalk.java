@@ -194,7 +194,8 @@ final class BuddyTalk {
         }
     }
     /**
-     * Who answers for 퍼레 (CUSTOM), in order: its own AI while connected; Grok 4.7 as its backup (준: "백업으로 그록 4.7");
+     * Who answers for 퍼레 (CUSTOM), in order: its own AI while connected; its backup, Grok 4.7 unless the user chose another or
+     * none in the brain's menu (준: "백업으로 그록 4.7", "두뇌를 설정가능하게 해줘": backupFor);
      * with neither, the main chat's AI only when the user picked 퍼레's AI (ScopedModels.answering), else none, and Qwen or
      * NVIDIA answer as quick brains. Antigravity's Gemini 4 Hydrogen, saved by its slug before agy listed it, is taken by
      * agy's own slug once it does.
@@ -211,11 +212,35 @@ final class BuddyTalk {
                 }
                 if (!model.isBlank()) out.add(new ScopedModels.Answer(engine, model, own, false));
             }
-            if (!dev.jun.gyeot.core.WorkBook.GROK.equals(engine) && store.ready(dev.jun.gyeot.core.WorkBook.GROK))
-                out.add(new ScopedModels.Answer(dev.jun.gyeot.core.WorkBook.GROK, dev.jun.gyeot.core.GrokWork.MODEL, own, true));
+            ScopedModels.Answer backup = backupFor(store, own, engine);
+            if (backup != null) out.add(backup);
             if (out.isEmpty() && store.settings.getBoolean(PICKED, false)) { ScopedModels.Answer a = own.answering(); if (a != null) out.add(a); }
         } catch (RuntimeException unavailable) { /* none */ }
         return out;
+    }
+    // ── 퍼레 두뇌의 백업 (준: "두뇌를 설정가능하게 해줘": the backup was Grok 4.7 and nothing else) ──
+    /** store.settings: "" Grok 4.7 (the default), NO_BACKUP none, or an AI's id (its model as the main chat has it). */
+    static final String BACKUP = "buddyBackup", NO_BACKUP = "none";
+    static String backup(AppStore store) { return store.settings.getString(BACKUP, ""); }
+    static void backup(AppStore store, String which) { store.settings.edit().putString(BACKUP, which == null ? "" : which).apply(); }
+    /** The backup that answers when 퍼레's own AI (ownEngine) cannot: null for none, the same AI, or one not connected. */
+    static ScopedModels.Answer backupFor(AppStore store, ScopedModels own, String ownEngine) {
+        String b = backup(store);
+        if (NO_BACKUP.equals(b)) return null;
+        String engine = b.isBlank() ? dev.jun.gyeot.core.WorkBook.GROK : b;
+        if (engine.equals(ownEngine) || !store.ready(engine)) return null;
+        if (b.isBlank()) return new ScopedModels.Answer(engine, dev.jun.gyeot.core.GrokWork.MODEL, own, true);
+        ScopedModels chat = ScopedModels.main(store); String model = chat.model(engine);
+        return model == null || model.isBlank() ? null : new ScopedModels.Answer(engine, model, chat, true);
+    }
+    /** The backup in a few words for the menu: "Grok 4.7 (기본)", "넘기지 않음", "ChatGPT · GPT-6.1-Sol", with 연결 안 됨 when it is not. */
+    static String backupLabel(AppStore store) {
+        String b = backup(store);
+        if (NO_BACKUP.equals(b)) return "넘기지 않음";
+        if (b.isBlank()) return "Grok 4.7 (기본)" + (store.ready(dev.jun.gyeot.core.WorkBook.GROK) ? "" : " · 연결 안 됨");
+        if (!store.ready(b)) return dev.jun.gyeot.core.WorkBook.author(b) + " · 연결 안 됨";
+        try { String model = ScopedModels.main(store).model(b); return dev.jun.gyeot.core.WorkBook.author(b) + (model.isBlank() ? "" : " · " + new TeamRoster(store).label(b, model)); }
+        catch (RuntimeException unreadable) { return dev.jun.gyeot.core.WorkBook.author(b); }
     }
     /** The AI that answers for 퍼레 (CUSTOM) as "engine · model" (with "대신 답함" when it stands in), or "" when none is connected. */
     static String customLabel(AppStore store) {

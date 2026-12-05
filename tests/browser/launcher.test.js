@@ -1376,7 +1376,9 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(line.label.includes('대화 모델'), line.label);
     await p.screenshot({ path: path.join(SHOTS, 'chat-model-line.png'), clip: { x: 0, y: 900 - 160, width: 412, height: 160 } });
     await p.evaluate(() => { window._calls.length = 0; }); await p.touchscreen.tap(line.x, line.y); await settle();
-    assert(await p.evaluate(() => window._calls.some(c => c[0] === 'brain')), 'a tap asks the app for the picker');
+    const asked = await p.evaluate(() => { const c = window._calls.find(c => c[0] === 'brain'); return c ? JSON.parse(c[1]) : null; });
+    assert(Array.isArray(asked) && asked.length === 4 && asked.every(n => typeof n === 'number') && asked[2] > 0 && asked[3] > 0 && Math.abs(asked[0] + asked[2] / 2 - line.x) < 2 && Math.abs(asked[1] + asked[3] / 2 - line.y) < 2,
+      'a tap asks the app for the model menu at the chip (its box): ' + JSON.stringify(asked));
     await p.evaluate(() => launcher.brain('Qwen'));
     assert.deepStrictEqual(await p.evaluate(() => [el('chatModel').querySelector('b').textContent, !!el('chatModel').querySelector('i')]), ['Qwen', false], 'the new choice shows at once');
     await p.evaluate(() => drawList());
