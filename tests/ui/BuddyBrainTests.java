@@ -892,6 +892,40 @@ public class BuddyBrainTests {
         BuddyBoard.away();
     }
     /**
+     * Every toy is 퍼레's to have (준: "볼링이 있는데 없다고해": the brain saw fourteen of forty and "볼링" alone is the sport, so it had
+     * no tools and said there was none), and the dice asked for are thrown on the home screen, landing on the number said (준:
+     * "주사위 던져보라하면 말풍선으로 말로만 주사위 던져").
+     */
+    @Test public void hasEveryToyAndThrowsTheDice() throws Exception {
+        String all = BuddyBoard.allToys();
+        for (String t : new String[]{"볼링", "농구", "윷", "딱지", "제기", "주사위", "실로폰", "트램펄린"}) assertTrue(t + " in " + all, all.contains(t));
+        assertFalse("치우기 is not a toy", all.contains("치우기"));
+        assertTrue("the brain's tool lists them all", BuddyTools.TOOLS.toString().contains("볼링"));
+        for (String yes : new String[]{"볼링 하자", "나랑 볼링 칠래?", "퍼레야 볼링 있어?", "우리 농구 한 판 할까", "볼링 꺼내 봐", "볼링공 갖고 놀자"})
+            assertTrue(yes, BuddyTools.self(yes));
+        for (String no : new String[]{"볼링 치러 가자", "어제 볼링 쳤어", "농구 경기 봤어?", "낚시 가고 싶다"})
+            assertFalse(no, BuddyTools.self(no));
+
+        // Thrown at once while the home screen is in front, on the number said; never kept for later.
+        BuddyBoard.away();
+        assertFalse("not in front: not thrown", BuddyBoard.dice(new int[]{4}, 6));
+        java.util.List<String> calls = new java.util.ArrayList<>();
+        BuddyBoard.shown(calls::add);
+        assertTrue(calls.isEmpty());
+        assertTrue(BuddyBoard.dice(new int[]{4}, 6));
+        assertEquals(java.util.List.of("launcher.self({\"dice\":[4]})"), calls);
+        assertFalse("two dice: said only", BuddyBoard.dice(new int[]{2, 5}, 6));
+        assertFalse("a twenty-sided die: said only", BuddyBoard.dice(new int[]{17}, 20));
+        assertEquals(1, calls.size());
+        // From what the brain asked: the number said is the number thrown.
+        BuddyVoice.Outcome rolled = BuddyActs.run(org.robolectric.RuntimeEnvironment.getApplication(), new JSONObject().put("tool", "dice"), "주사위 던져 봐", false);
+        assertEquals(2, calls.size());
+        String n = calls.get(1).replaceAll("\\D", "");
+        assertTrue(calls.get(1), n.length() == 1 && n.charAt(0) >= '1' && n.charAt(0) <= '6');
+        assertTrue(rolled.say() + " says " + n, rolled.say().contains(n));
+        BuddyBoard.away();
+    }
+    /**
      * Food on its way (준, 2026-11-27: "배민에서 배달한걸 못알아채네", the status bar chip said 조리완료): a delivery app's notice read as
      * its stage and when it comes; ads, other apps and a rider at the shop are not "delivered".
      */

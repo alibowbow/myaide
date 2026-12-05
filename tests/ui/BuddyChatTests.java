@@ -107,7 +107,7 @@ public class BuddyChatTests {
 
     /** 4: Groq's free tier spent: NVIDIA answers at once, nothing is sent to Groq, and chatBy says why. */
     @Test public void choosesTheBrainBeforeSending() throws Exception {
-        String qwen = BuddyTalk.qwen(app.store());
+        String qwen = BuddyTalk.quickModel(app.store());
         // The AI picked for 퍼레 is one not connected here (Claude): it cannot stand in.
         app.store().settings.edit().putString("buddyModels", "{\"engine\":\"claude\",\"models\":{},\"efforts\":{}}").commit();
         assertFalse(BuddyTalk.costsNothing(app.store()));

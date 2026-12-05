@@ -162,6 +162,7 @@ final class BuddyTalk {
     }
 
     // ── 퍼레's brain (준: "퍼레 메세지 약간 느린거 같은데 groq qwen 3.8로 두뇌 바꿔줘", "들퍼레앱에서 설정 가능하게 해줘", "Qwen으로 바꿔줘") ──
+    // QWEN: Groq's quick model (GPT OSS 120B since 2026-12-06, quickModel; the word stored for it stays "qwen").
     static final String BRAIN = "brain", QWEN = "qwen", NIM = "nim", BOTH = "both", CUSTOM = "custom";
     /**
      * Which brain 퍼레 thinks with: one of the app's AIs (CUSTOM, ScopedModels.buddy: the default, the main chat's model until the
@@ -349,20 +350,12 @@ final class BuddyTalk {
         }
     }
     static void brain(Context c, String which) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(BRAIN, which).putBoolean(HYDROGEN_SET, true).apply(); }
-    /** The newest Qwen the user's Groq key lists (its chat models, not guards, coders or vision), else Qwen3 32B. */
-    static String qwen(AppStore store) {
-        org.json.JSONArray ids = store.groq.models(); String best = null; double newest = -1;
-        java.util.regex.Pattern version = java.util.regex.Pattern.compile("qwen-?(\\d+(?:\\.\\d+)?)");
-        for (int i = 0; i < ids.length(); i++) {
-            String id = ids.optString(i), low = id.toLowerCase(Locale.ROOT);
-            if (!low.contains("qwen") || low.matches(".*(guard|coder|vl|embed|tts|whisper).*")) continue;
-            String tail = low.substring(low.lastIndexOf('/') + 1);
-            java.util.regex.Matcher m = version.matcher(tail);
-            double v = 0; if (m.find()) try { v = Double.parseDouble(m.group(1)); } catch (NumberFormatException ignored) {}
-            if (v > newest) { newest = v; best = id; }
-        }
-        return best != null ? best : "qwen/qwen3-32b";
-    }
+    /**
+     * The quick brain's Groq model (준, 2026-12-06: "Qwen말고 groq gpt oss모델쓰자"): GPT OSS 120B, the one the voice talk already
+     * answered with in about a second; once its minute or day is full, the Groq model of its tier with the most left stands in
+     * (SpareQuotas.talk), then NVIDIA. Before, the newest Qwen the key listed. (The stored brain word is still "qwen": QWEN.)
+     */
+    static String quickModel(AppStore store) { return GroqWork.CHORES; }
     /**
      * One answer from 퍼레's brain (brain()): Groq's Qwen first with NVIDIA NIM after four seconds, NIM first with Qwen after
      * two and a half, or both at once; the first good answer wins and the other is stopped. When one is not connected or
@@ -439,7 +432,7 @@ final class BuddyTalk {
             synchronized (lock) { if (answered.get() || tried[0]) return; tried[0] = true; running[0]++; }
             new Thread(() -> {
                 // 남는 한도: Qwen, or once its day is full the Groq model of its tier with the most left (core/SpareQuota); NVIDIA races as before.
-                String model = SpareQuotas.talk(qwen(store), dev.jun.gyeot.core.ChatMemory.tokens(instructions) + dev.jun.gyeot.core.ChatMemory.tokens(input) + dev.jun.gyeot.core.ChatMemory.ANSWER, true);
+                String model = SpareQuotas.talk(quickModel(store), dev.jun.gyeot.core.ChatMemory.tokens(instructions) + dev.jun.gyeot.core.ChatMemory.tokens(input) + dev.jun.gyeot.core.ChatMemory.ANSWER, true);
                 try {
                     String text;
                     // Qwen's thinking off for speed; a model that refuses the setting is asked again without it.
@@ -764,13 +757,15 @@ final class BuddyTalk {
     // ── 두뇌 2.0: an important answer checked once more by another free model (core/AnswerCheck) ──
     /** The checker's way to Groq (GPT OSS at low effort, cool), as BuddyTalk.send reaches it. */
     static final String CHECK = "check";
+    /** The second look's model when GPT OSS 120B answered (the quick brain): its smaller sibling. */
+    static final String CHECKER = "openai/gpt-oss-20b";
     /** How long the check may take before the answer is shown as it is. */
     static final int CHECK_MS = 4_000;
     private static final java.util.concurrent.ExecutorService CHECKS = java.util.concurrent.Executors.newCachedThreadPool(r -> { Thread t = new Thread(r, "gyeot-buddy-check"); t.setDaemon(true); return t; });
     /**
      * An answer where a wrong fact hurts (AnswerCheck.important: a date or a time worked out, health, a schedule, a thing the
-     * user will act on), read once more by another free model before it is shown: Groq's GPT OSS (another model than the Qwen,
-     * NVIDIA or chosen AI that answered), else NVIDIA's quick model when NVIDIA did not answer; never Gemini (its free tier
+     * user will act on), read once more by another free model before it is shown: Groq's GPT OSS (120B, or 20B when 120B answered;
+     * never the model that answered), else NVIDIA's quick model when NVIDIA did not answer; never Gemini (its free tier
      * may use what is sent). Skipped when neither can take it now (their free tiers), for a thing to do, the web's answer and
      * 기기 안. Within CHECK_MS; when the checker doubts, what is uncertain is said after the answer. chatBy says what came of it.
      */
@@ -785,7 +780,9 @@ final class BuddyTalk {
         String input = dev.jun.gyeot.core.AnswerCheck.input(now, question, said, known);
         int need = dev.jun.gyeot.core.ChatMemory.tokens(dev.jun.gyeot.core.AnswerCheck.RULES) + dev.jun.gyeot.core.ChatMemory.tokens(input) + 200;
         String by, model;
-        if (GroqWork.ready(GroqWork.CHORES, need)) { by = CHECK; model = GroqWork.CHORES; }
+        // Another model than the one that answered: GPT OSS 20B when the quick brain's GPT OSS 120B wrote it (quickModel).
+        String checker = QWEN.equals(who) && chatBy != null && chatBy.contains(GroqWork.CHORES) ? CHECKER : GroqWork.CHORES;
+        if (GroqWork.ready(checker, need)) { by = CHECK; model = checker; }
         else if (store.nim.connected() && !NIM.equals(who)) { by = NIM; model = NIM_MODEL; }
         else { chatBy += " · 다시 확인 못 함(무료 한도)"; return said; }
         AtomicReference<Runnable> stop = new AtomicReference<>();
@@ -946,7 +943,7 @@ final class BuddyTalk {
         }
         String why = "";
         if (qwen) {
-            String home = qwen(store), in = talk.input(q, dev.jun.gyeot.core.ChatMemory.room(dev.jun.gyeot.core.ChatMemory.GROQ_MINUTE, rules, longAnswer));
+            String home = quickModel(store), in = talk.input(q, dev.jun.gyeot.core.ChatMemory.room(dev.jun.gyeot.core.ChatMemory.GROQ_MINUTE, rules, longAnswer));
             int need = dev.jun.gyeot.core.ChatMemory.tokens(rules) + dev.jun.gyeot.core.ChatMemory.tokens(in) + (longAnswer ? dev.jun.gyeot.core.ChatMemory.LONG_ANSWER : dev.jun.gyeot.core.ChatMemory.ANSWER);
             lastNeed = need;
             // 남는 한도: Qwen while it can take it, else the Groq model of its tier with the most of its day left, before NVIDIA (core/SpareQuota).
@@ -1027,7 +1024,7 @@ final class BuddyTalk {
         AppStore store = ((GyeotApp) c.getApplicationContext()).store();
         String now = new SimpleDateFormat("yyyy년 M월 d일 EEEE a h:mm", Locale.KOREA).format(new Date());
         String rules = BuddyPrompt.toolRules(persona(c), now), input = BuddyPrompt.toolInput(history, question, BuddyActs.about(act), result);
-        String model = QWEN.equals(who) ? qwen(store) : NIM.equals(who) ? store.nim.model() : "";
+        String model = QWEN.equals(who) ? quickModel(store) : NIM.equals(who) ? store.nim.model() : "";
         if (QWEN.equals(who) && !GroqWork.ready(model, dev.jun.gyeot.core.ChatMemory.tokens(rules) + dev.jun.gyeot.core.ChatMemory.tokens(input) + 200)) return null;
         AtomicReference<Runnable> stop = new AtomicReference<>();
         Send through = send;
@@ -1295,7 +1292,9 @@ final class BuddyTalk {
                 if (GroqWork.on()) {
                     ScopedModels m = ScopedModels.buddy(store);
                     boolean mine = CUSTOM.equals(brain(c)) && dev.jun.gyeot.core.WorkBook.GROQ.equals(m.engine());
-                    String model = mine ? m.model(m.engine()) : GroqWork.CHORES, effort = mine ? m.effort(m.engine(), model) : "low";
+                    // GPT OSS 120B (quickModel), its tier's roomiest Groq model when its day or minute is full (SpareQuotas.talk).
+                    int need = dev.jun.gyeot.core.ChatMemory.tokens(withTools) + dev.jun.gyeot.core.ChatMemory.tokens(input) + dev.jun.gyeot.core.ChatMemory.ANSWER;
+                    String model = mine ? m.model(m.engine()) : SpareQuotas.talk(quickModel(store), need, true), effort = mine ? m.effort(m.engine(), model) : "low";
                     ways.add(new String[]{GroqAccount.API + "chat/completions", GroqWork.key(), model, store.groqModels.profile(model).normalize(effort).isEmpty() ? null : effort, "Groq"});
                 }
                 if (nimOn) ways.add(new String[]{dev.jun.gyeot.core.NimProtocol.ENDPOINT, dev.jun.gyeot.core.NimProtocol.key(store.secrets.get(SecretStore.NIM)), NIM_MODEL, null, "NVIDIA"});
@@ -1436,8 +1435,9 @@ final class BuddyTalk {
     }
     /**
      * The voice talk's brain, quick above all (준: "음성대화 너무 느려"): the AI chosen for 퍼레 when it is Groq's (it answers in
-     * well under a second); otherwise GPT OSS 120B on Groq at its lightest thinking, then Qwen and NVIDIA as for its lines.
-     * A slow chosen AI (Antigravity, Claude …) is left to the written talk. failed gets why the last one could not answer.
+     * well under a second); otherwise GPT OSS 120B on Groq at its lightest thinking (quickModel; its tier's roomiest Groq model
+     * once its minute or day is full: SpareQuotas.talk), then NVIDIA (not Groq again: its refusal would only come again).
+     * failed gets why the last one could not answer.
      */
     static void speedy(Context c, String instructions, String input, double temperature, java.util.function.Function<String, String> clean, Consumer<String> done, Consumer<String> failed) {
         AppStore store = ((GyeotApp) c.getApplicationContext()).store();
@@ -1447,14 +1447,16 @@ final class BuddyTalk {
             if (groq) try {
                 ScopedModels m = ScopedModels.buddy(store);
                 boolean mine = CUSTOM.equals(brain(c)) && dev.jun.gyeot.core.WorkBook.GROQ.equals(m.engine());
-                String model = mine ? m.model(m.engine()) : GroqWork.CHORES;
+                int need = dev.jun.gyeot.core.ChatMemory.tokens(instructions) + dev.jun.gyeot.core.ChatMemory.tokens(input) + dev.jun.gyeot.core.ChatMemory.ANSWER;
+                String model = mine ? m.model(m.engine()) : SpareQuotas.talk(quickModel(store), need, true);
                 String effort = mine ? m.effort(m.engine(), model) : "low";
                 JSONArray messages = new JSONArray().put(new JSONObject().put("role", "user").put("content", input));
                 String line = clean.apply(GroqWork.converse(model, instructions, messages, store.groqModels.profile(model).normalize(effort).isEmpty() ? null : effort, temperature, 8_000, null));
                 UsageLedger.count(store, UsageLedger.BUDDY, dev.jun.gyeot.core.WorkBook.GROQ, model, GroqWork.USED.get());
                 if (line != null) { done.accept(line); return; }
-            } catch (Exception slow) { /* Qwen and NVIDIA next */ }
-            quick(c, store, nim, groq, QWEN, instructions, input, temperature, 8_000, clean, done, failed);
+            } catch (Exception slow) { /* NVIDIA next */ }
+            // NVIDIA when it is there (Groq just failed or is full this minute), else Groq's stand-in.
+            quick(c, store, nim, groq && !nim, nim ? NIM : QWEN, instructions, input, temperature, 8_000, clean, done, failed);
         }, "gyeot-buddy-voice").start();
     }
     /** An answer as it is spoken: no thinking, no marks, at most two lines joined, not too long (BuddyPrompt.spoken). */

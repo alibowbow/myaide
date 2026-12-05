@@ -391,8 +391,28 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.deepStrictEqual(voice, [[['user', '내일 부산 가'], ['assistant', '좋겠다! 조심히 다녀와']]], 'the two typed turns go with it');
     await p.evaluate(() => { launcher.voice("done", ""); window._calls.length = 0; boardVoice(); });
     assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === "voice").map(c => JSON.parse(c[1]))), [['[]']], '퍼레 held: nothing typed');
+    // The voice talk on the home screen is kept in the talk too (준: "퍼레와 대화 기록이 안돼"), and the talks go to the app's file.
+    await p.evaluate(() => { window._calls.length = 0; launcher.voice("listening", "지금 몇"); launcher.voice("thinking", "지금 몇 시야"); launcher.voice("speaking", "세 시야!", 800); launcher.voice("gap", "세 시야!"); launcher.voice("speaking", "간식 먹을래?", 800); launcher.voice("done", ""); });
+    const kept = await p.evaluate(() => thread.slice(-2).map(t => [t.who, t.text]));
+    assert.deepStrictEqual(kept, [['me', '지금 몇 시야'], ['ai', '세 시야! 간식 먹을래?']], 'heard and said, in the talk: ' + JSON.stringify(kept));
+    assert.strictEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('gyeotChats')).list.find(c => c.id === chats.cur).turns.slice(-1)[0].text), '세 시야! 간식 먹을래?', 'kept on the page');
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'chatsSave').length), 0, 'the file waits for the changes to stop');
+    await p.clock.runFor(900);
+    const file = await p.evaluate(() => window._calls.filter(c => c[0] === 'chatsSave').map(c => JSON.parse(JSON.parse(c[1])[0])));
+    assert(file.length === 1 && file[0].saved > 0 && file[0].list.some(c => c.turns.some(t => t.text === '세 시야! 간식 먹을래?')) && !JSON.stringify(file[0]).includes('"pending"'), 'once, whole, to the app: ' + JSON.stringify(file).slice(0, 200));
+    // 퍼레와 대화's own mic is not kept twice.
+    await p.evaluate(() => { window._calls.length = 0; el("padMic").click(); launcher.voice("thinking", "고마워"); launcher.voice("speaking", "천만에!", 500); launcher.voice("done", ""); });
+    assert.deepStrictEqual(await p.evaluate(() => thread.slice(-2).map(t => t.text)), ['고마워', '천만에!'], 'once each');
     assert.deepStrictEqual(bridged.errors, []);
   });
+  // The talks from the app's file when the page's own storage is older or gone (a WebView cleared).
+  const fromFile = await open(browser, '2026-11-26T14:00:00+09:00', true, null, 1, { chats: { list: [{ id: 'c1', title: '부산', at: 1, turns: [{ who: 'me', text: '내일 부산 가', at: 1 }, { who: 'ai', text: '좋겠다!', at: 2 }] }], cur: 'c1', saved: 5 } });
+  await check('퍼레와 대화: the talks come back from the app\'s file when the page has none', async () => {
+    const p = fromFile.page;
+    assert.deepStrictEqual(await p.evaluate(() => [chats.cur, thread.map(t => t.text), JSON.parse(localStorage.getItem('gyeotChats')).saved]), ['c1', ['내일 부산 가', '좋겠다!'], 5]);
+    assert.deepStrictEqual(fromFile.errors, []);
+  });
+  await fromFile.ctx.close();
   // 준: "퍼레대화창 이미지 첨부가 안돼" — the talk took words only. A photo picked in the app goes with the words (core/BuddyPicture).
   await check('퍼레와 대화: a photo picked goes with the words, or alone; the bubble shows it; only the app\'s JPEG thumbnail', async () => {
     const p = bridged.page;
@@ -1082,6 +1102,20 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.strictEqual(any.length, 1, 'one cute thing of its own: ' + any.join(' '));
     await p.evaluate(() => launcher.self({wear: []}));
     assert.strictEqual(await p.evaluate(() => Array.from(document.querySelector('.bot').classList).filter(c => c.startsWith('w-')).length), 0, 'plain');
+    // "주사위 던져 봐": the die the app rolled is thrown on the board and lands on that number (준: "말풍선으로 말로만 주사위 던져").
+    for (const n of [4, 1, 6]) {
+      assert.strictEqual(await p.evaluate(n => launcher.self({dice: [n]}), n), true, 'thrown');
+      let face = 0; for (let i = 0; i < 16 && face !== n; i++) { await p.clock.runFor(500); face = await p.evaluate(() => { const d = boards[0]._toys.find('dice'); return d && !d.rolling ? d.face : 0; }); }
+      const pips = await p.evaluate(() => document.querySelectorAll('.tb.dice i.on').length);
+      assert.deepStrictEqual([face, pips], [n, n], 'landed on ' + n);
+    }
+    await p.evaluate(() => { launcher.self({toy: 'away'}); });
+    for (let i = 0; i < 8; i++) await p.clock.runFor(500);
+    // Not under 퍼레와 대화 (nobody would see it; the talk says the number) and never a number that is not a die's.
+    await p.evaluate(() => boardChat()); await p.clock.runFor(600);
+    assert.strictEqual(await p.evaluate(() => launcher.self({dice: [3]})), false, 'not thrown under the talk');
+    await p.evaluate(() => closePad()); await p.clock.runFor(600);
+    assert.strictEqual(await p.evaluate(() => launcher.self({dice: [9]})), false);
     // A play asked for in the talk waits for the talk to close.
     await p.evaluate(() => { boardChat(); launcher.self({play: 'dance'}); });
     await p.clock.runFor(600);
@@ -1371,6 +1405,26 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(!(await reports()).some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(await reports()));
     assert.strictEqual(await pull(0.45), 0, 'most of the way: the left page');
     await p.evaluate(() => { toPage(1, false); pagesBox.style.scrollSnapType = ''; }); await settle();
+    // The phone's back gesture from a side turns the page (준: "왼쪽 페이지 넘기기가 잘 안돼": the phone keeps most of each side for
+    // its back gesture, so a swipe from the left edge seldom reached the page): HomeActivity hands its side and progress over.
+    const at = () => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100);
+    await p.evaluate(() => { launcher.backStart(-1); launcher.backMove(0.5); });
+    const mid2 = await at();
+    assert(mid2 > 0.6 && mid2 < 0.8, 'the pages follow the gesture toward the left page: ' + mid2);
+    await p.evaluate(() => launcher.backEnd(false)); await settle(); await p.waitForTimeout(500);
+    assert.strictEqual(await at(), 1, 'let go of: back to 홈');
+    await p.evaluate(() => { launcher.backStart(-1); launcher.backMove(0.2); launcher.backEnd(true); }); await settle(); await p.waitForTimeout(500);
+    assert.strictEqual(await at(), 0, 'a back from the left side that goes through: the left page');
+    await p.evaluate(() => { toPage(1, false); }); await settle();
+    const right = await p.evaluate(() => Math.min(2, 1 + PAGES.length));
+    await p.evaluate(() => { launcher.backStart(1); launcher.backEnd(true); }); await settle(); await p.waitForTimeout(500);
+    assert.strictEqual(await at(), right, 'from the right side: the next page');
+    await p.evaluate(() => { toPage(1, false); openPad(false); }); await settle();
+    await p.evaluate(() => { launcher.backStart(-1); launcher.backMove(0.6); launcher.backEnd(true); }); await settle(); await p.waitForTimeout(500);
+    assert.deepStrictEqual([await at(), await p.evaluate(() => el('pad').classList.contains('on'))], [1, false], 'with Launchpad open, back closes it and the page stays');
+    await p.evaluate(() => { openPad(false); launcher.backEnd(true); }); await settle();
+    assert.strictEqual(await p.evaluate(() => el('pad').classList.contains('on')), false, 'a back with no side (three buttons) is back()');
+    await p.evaluate(() => { toPage(1, false); }); await settle();
     // 퍼레와 대화's model, chosen right in the talk (준: "대화모델 설정가능하게 해줘", "대화창에서", "모델선택을 왜 거기에둬? 안하던 행동을
     // 하네"): as 메인 대화 has it, a line under the box, the model in bold and its thinking level quiet beside it.
     await p.evaluate(() => openChat()); await settle();

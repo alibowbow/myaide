@@ -127,7 +127,7 @@
         <activity android:name=".DecorActivity" android:exported="false" />
         <!-- 들퍼레 홈 화면: chosen as the home app only when the user picks it (화면 꾸미기 → 홈 화면 앱). Its own task, never in recents;
              folding or unfolding keeps the page. -->
-        <activity android:name=".HomeActivity" android:exported="true" android:launchMode="singleTask" android:stateNotNeeded="true"
+        <activity android:name=".HomeActivity" android:exported="true" android:launchMode="singleTask" android:stateNotNeeded="true" android:enableOnBackInvokedCallback="true"
             android:clearTaskOnLaunch="true" android:excludeFromRecents="true" android:taskAffinity="dev.jun.gyeot.home" android:resizeableActivity="true"
             android:theme="@style/HomeTheme" android:windowSoftInputMode="adjustNothing" android:screenOrientation="unspecified"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">

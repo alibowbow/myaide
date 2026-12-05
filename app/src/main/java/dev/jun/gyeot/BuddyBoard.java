@@ -133,6 +133,11 @@ final class BuddyBoard {
 
     private static Map<String, String> map(String... kv) { Map<String, String> m = new LinkedHashMap<>(); for (int i = 0; i + 1 < kv.length; i += 2) m.put(kv[i], kv[i + 1]); return m; }
     static List<String> words(Map<String, String> m) { return List.copyOf(m.keySet()); }
+    /**
+     * Every toy 퍼레 has, one name each (준: "볼링이 있는데 없다고해": the brain saw fourteen of the forty and said the rest were
+     * not there), for the brain's tool and its rules.
+     */
+    static String allToys() { return sample(TOYS, Integer.MAX_VALUE).replace("치우기, ", "").replace(", 치우기", ""); }
     /** A few of the names (one per thing), for the brain to see the kind of words that work. */
     static String sample(Map<String, String> m, int most) {
         java.util.LinkedHashMap<String, String> one = new java.util.LinkedHashMap<>();
@@ -178,6 +183,17 @@ final class BuddyBoard {
         len = Integer.MAX_VALUE;
         for (Map.Entry<String, String> e : m.entrySet()) { String k = e.getKey().replace(" ", ""); if (bare.length() >= 2 && k.contains(bare) && k.length() < len) { best = e.getValue(); len = k.length(); } }
         return best;
+    }
+    /**
+     * The dice 퍼레 rolled for the user, thrown on the home screen as they land (준: "주사위 던져보라하면 말풍선으로 말로만 주사위
+     * 던져"): one six-sided die only (the page has one), at once while the home screen is in front and never kept for later, the
+     * number being said now. False when it was not thrown.
+     */
+    static boolean dice(int[] rolls, int sides) {
+        java.util.function.Consumer<String> h = home;
+        if (h == null || rolls == null || rolls.length != 1 || sides != 6) return false;
+        h.accept("launcher.self({\"dice\":[" + rolls[0] + "]})");
+        return true;
     }
     /** Done now when the home screen is in front (true), else kept for when it is (false). */
     static boolean send(String call) {

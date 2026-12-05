@@ -1136,6 +1136,14 @@ function selfAct(o) {
   if (o.toy === "away") { if (b._toys) b._toys.clear(); b._toysAway = Date.now(); if (b._feel) b._feel("content", 1400); return true; }
   // Mid-talk it plays where it is (the talk goes on over it); else from its corner, where the user looks for it.
   if (o.toy) { if (!ASK_TOY[o.toy] || !b._ask) return false; if (b._home && !voiceOn) b._home(); b._ask(ASK_TOY[o.toy], 0, 0, true); return true; }
+  // The dice the app rolled (BuddyActs "dice"): the toy thrown where 퍼레 is, landing on that number (준: "주사위 던져보라하면 말풍선으로
+  // 말로만 주사위 던져"); only on the home screen in sight, the number being said at the same time.
+  if (Array.isArray(o.dice)) {
+    const n = Math.round(+o.dice[0]), T = b._toys;
+    if (!T || !(n >= 1 && n <= 6) || document.body.classList.contains("covered")) return false;
+    const d = T.out("dice"); if (b._feel) b._feel("curious", 900);
+    setTimeout(() => T.throwDice(d, n), 250); return true;
+  }
   if (o.play) { if (!b._ask) return false; b._ask(o.play); return true; }
   if (o.wear) {
     let wear = o.wear.filter(x => WEAR.includes(x)).slice(0, 4);
@@ -2216,13 +2224,15 @@ function toys(b) {
     setTimeout(() => { sl.remove(); buddy.style.opacity = ""; if (done) done(); }, 6200);
   };
   if (new Date().getMonth() === 11) setTimeout(treeOut, 2400);
-  const throwDice = it => {
+  // face: the number it lands on (the app's roll, said at the same time), else its own.
+  const throwDice = (it, face) => {
+    it.want = face >= 1 && face <= 6 ? face : 0;
     it.rolling = true; it.rested = false; it.vy = -rnd(520, 700); it.vx = rnd(-220, 220); it.va = rnd(-18, 18);
     it.el.classList.add("rolling"); wake();
   };
   const PIPS = [[4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
   const land = it => {
-    const n = 1 + Math.floor(Math.random() * 6); it.face = n; it.va = 0; it.a = 0; it.el.classList.remove("rolling");
+    const n = it.want || 1 + Math.floor(Math.random() * 6); it.want = 0; it.face = n; it.va = 0; it.a = 0; it.el.classList.remove("rolling");
     Array.from(it.el.children).forEach((p, i) => p.classList.toggle("on", PIPS[n - 1].includes(i))); draw(it);
     if (b._feel) b._feel(n === 6 ? "thrilled" : n === 1 ? "pout" : "happy", 1200);
     lived("toy", "dice", n === 6 ? 1.6 : n === 1 ? -1 : .3, n === 6 ? "6이 나와서" : n === 1 ? "1이 나와서" : "");

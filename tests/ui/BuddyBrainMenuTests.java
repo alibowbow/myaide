@@ -39,7 +39,7 @@ import org.robolectric.util.ReflectionHelpers;
 public class BuddyBrainMenuTests {
     private static void idle() { shadowOf(Looper.getMainLooper()).idle(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); }
     private static View card(PopupWindow menu) { View card = menu.getContentView(); BrowserModelTests.lay(card, menu.getWidth()); return card; }
-    private static java.util.function.Consumer<String[]> gate(HomeActivity home) throws Exception {
+    static java.util.function.Consumer<String[]> gate(HomeActivity home) throws Exception {
         idle();
         WebView web = PopupMenuTests.find(home.getWindow().getDecorView(), v -> v instanceof WebView) instanceof WebView w ? w : null;
         assertNotNull("the home page", web);
@@ -114,15 +114,15 @@ public class BuddyBrainMenuTests {
             assertTrue(BrowserModelTests.row(card(BrowserModelTests.latest()), "넘기지 않음").performClick()); idle();
             assertEquals(1, BuddyTalk.answerers(store).size());
 
-            // 빠른 두뇌: Qwen, then a model picked makes 퍼레 think with it again.
+            // 빠른 두뇌: GPT OSS (Groq; 준: "Qwen말고 groq gpt oss모델쓰자"), then a model picked makes 퍼레 think with it again.
             tap.accept(new String[]{"brain", "[200,600,140,28]"}); idle();
             menu = BrowserModelTests.latest();
             assertTrue(BrowserModelTests.row(card(menu), "빠른 두뇌").performClick()); idle();
-            assertTrue(BrowserModelTests.row(card(BrowserModelTests.latest()), "Qwen · Groq").performClick()); idle();
+            assertTrue(BrowserModelTests.row(card(BrowserModelTests.latest()), "GPT OSS · Groq").performClick()); idle();
             assertEquals(BuddyTalk.QWEN, BuddyTalk.brain(app));
             tap.accept(new String[]{"brain", "[200,600,140,28]"}); idle();
             menu = BrowserModelTests.latest(); c = card(menu);
-            assertNotNull("빠른 두뇌 says Qwen is in use", BrowserModelTests.row(c, "빠른 두뇌"));
+            assertNotNull("빠른 두뇌 says GPT OSS is in use", BrowserModelTests.row(c, "빠른 두뇌"));
             assertTrue(BrowserModelTests.row(c, "GPT-6.1-Terra").performClick()); idle();
             assertEquals("a model picked: 퍼레 thinks with it", BuddyTalk.CUSTOM, BuddyTalk.brain(app));
             assertTrue(store.settings.getBoolean(BuddyTalk.PICKED, false));

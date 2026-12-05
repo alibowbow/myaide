@@ -156,7 +156,7 @@ final class UsageUi {
         String again = resets(dev.jun.gyeot.core.GeminiQuota.resetAt(now), now, zone);
         if (store.groq.connected()) {
             List<String> models = SpareQuotas.groq(store, GroqWork.CHORES);
-            String qwen = BuddyTalk.qwen(store); if (!models.contains(qwen) && dev.jun.gyeot.core.SpareQuota.tier(qwen) != null) models.add(qwen);
+            String quick = BuddyTalk.quickModel(store); if (!models.contains(quick) && dev.jun.gyeot.core.SpareQuota.tier(quick) != null) models.add(quick);
             out.add(free("Groq 무료", models, state, now, again));
         }
         if (store.secrets.hasKey() || store.secrets.hasWorkKey()) out.add(free("Gemini 무료", java.util.Arrays.asList(geminiModels(store)), state, now, again));
@@ -493,7 +493,7 @@ final class UsageUi {
      */
     static List<String> groqShown(AppStore store, boolean all) {
         List<String> fixed = new ArrayList<>(List.of(GroqWork.CHORES));
-        String qwen = BuddyTalk.qwen(store); if (!fixed.contains(qwen)) fixed.add(qwen);
+        String quick = BuddyTalk.quickModel(store); if (!fixed.contains(quick)) fixed.add(quick);
         fixed.add(GroqWork.SEARCH); fixed.add(GroqWork.WHISPER);
         List<String> chosen = new ArrayList<>();
         try { ScopedModels v = ScopedModels.voiceControlIfSet(store); if (v != null && WorkBook.GROQ.equals(v.engine())) chosen.add(v.model(WorkBook.GROQ)); } catch (Exception unknown) {}
@@ -557,10 +557,10 @@ final class UsageUi {
     }
     /** What the app has a model do, in a word or two ("" for one only used now and then). */
     private String job(String model) {
-        if (GroqWork.CHORES.equals(model)) return "잡일";
+        if (GroqWork.CHORES.equals(model)) return GroqWork.CHORES.equals(BuddyTalk.quickModel(store)) ? "잡일 · 퍼레" : "잡일";
         if (GroqWork.SEARCH.equals(model)) return "웹 검색";
         if (GroqWork.WHISPER.equals(model) || dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE.equals(model)) return "받아쓰기";
-        if (model.startsWith("qwen/") && model.equals(BuddyTalk.qwen(store))) return "퍼레 대화";
+        if (model.equals(BuddyTalk.quickModel(store))) return "퍼레 대화";
         if (model.startsWith("gemma-4-")) return "잡일 예비";
         if (java.util.List.of(dev.jun.gyeot.core.GeminiWork.FLASH_LITE).contains(model)) return "검색 · 요약";
         return "";

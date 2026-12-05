@@ -14,12 +14,12 @@ import android.widget.Toast;
  */
 final class BrainPicker {
     private BrainPicker() {}
-    /** The brain in a few words for 퍼레와 대화's chip: "Qwen", "NVIDIA", "Qwen+NVIDIA", or the chosen model and its depth. */
+    /** The brain in a few words for 퍼레와 대화's chip: "GPT OSS", "NVIDIA", "GPT OSS+NVIDIA", or the chosen model and its depth. */
     static String chip(Activity a) {
         AppStore store = ((GyeotApp) a.getApplication()).store();
         String brain = BuddyTalk.brain(a);
         if (BuddyTalk.NIM.equals(brain)) return "NVIDIA";
-        if (BuddyTalk.BOTH.equals(brain)) return "Qwen+NVIDIA";
+        if (BuddyTalk.BOTH.equals(brain)) return "GPT OSS+NVIDIA";
         if (BuddyTalk.CUSTOM.equals(brain)) {
             try {
                 ScopedModels m = ScopedModels.buddy(store); String engine = m.engine();
@@ -32,28 +32,28 @@ final class BrainPicker {
                     for (int i = 0; i < values.length; i++) if (effort.equals(values[i]) && i < labels.length) return name + " · " + labels[i];
                     return name;
                 }
-            } catch (Exception unavailable) { /* Qwen answers then (BuddyTalk.chatText). */ }
+            } catch (Exception unavailable) { /* GPT OSS answers then (BuddyTalk.chatText). */ }
         }
-        return "Qwen";
+        return "GPT OSS";
     }
     /** What 퍼레 thinks with now, in a line. */
     static String label(Activity a) {
         AppStore store = ((GyeotApp) a.getApplication()).store();
         return switch (BuddyTalk.brain(a)) {
-            case BuddyTalk.NIM -> "NVIDIA 빠른 모델 · 늦으면 Qwen";
-            case BuddyTalk.BOTH -> "Qwen과 NVIDIA 함께 · 먼저 온 답";
+            case BuddyTalk.NIM -> "NVIDIA 빠른 모델 · 늦으면 GPT OSS";
+            case BuddyTalk.BOTH -> "GPT OSS와 NVIDIA 함께 · 먼저 온 답";
             case BuddyTalk.CUSTOM -> {
                 java.util.List<ScopedModels.Answer> ways = BuddyTalk.answerers(store);
-                if (ways.isEmpty()) yield "고른 AI가 연결 안 됨 · Qwen이 대신 답해요";
+                if (ways.isEmpty()) yield "고른 AI가 연결 안 됨 · GPT OSS가 대신 답해요";
                 StringBuilder l = new StringBuilder(ways.get(0).label(store));
                 for (int i = 1; i < ways.size(); i++) {
                     // The backup with its AI unless its model already says it ("Grok 4.7", "Groq GPT OSS 120B").
                     String author = dev.jun.gyeot.core.WorkBook.author(ways.get(i).engine()), model = new TeamRoster(store).label(ways.get(i).engine(), ways.get(i).model());
                     l.append(i == 1 ? " · 안 되면 " : " → ").append(model.toLowerCase(java.util.Locale.ROOT).startsWith(author.toLowerCase(java.util.Locale.ROOT)) ? model : author + " " + model);
                 }
-                yield l.append(ways.size() > 1 ? " → Qwen" : " · 안 되면 Qwen").toString();
+                yield l.append(ways.size() > 1 ? " → GPT OSS" : " · 안 되면 GPT OSS").toString();
             }
-            default -> "Qwen · Groq (빠름) · 늦으면 NVIDIA";
+            default -> "GPT OSS · Groq (빠름) · 늦으면 NVIDIA";
         };
     }
     /**
@@ -86,7 +86,7 @@ final class BrainPicker {
         }, () -> show(a, ui, changed), null, mine).onSame(mine).without(dev.jun.gyeot.core.WorkBook.ANTIGRAVITY);
         if (!custom) menu.unmarked();
         java.util.List<ModelPopover.Pick> quick = new java.util.ArrayList<>();
-        String[][] fast = {{BuddyTalk.QWEN, "Qwen · Groq", "가장 빨라요 · 늦으면 NVIDIA"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 Qwen"}, {BuddyTalk.BOTH, "Qwen과 NVIDIA 함께", "먼저 온 답"}};
+        String[][] fast = {{BuddyTalk.QWEN, "GPT OSS · Groq", "가장 빨라요 · 늦으면 NVIDIA"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 GPT OSS"}, {BuddyTalk.BOTH, "GPT OSS와 NVIDIA 함께", "먼저 온 답"}};
         for (String[] q : fast) quick.add(new ModelPopover.Pick(q[1], q[2], q[0].equals(now), () -> { BuddyTalk.brain(a, q[0]); changed.run(); }));
         // With 퍼레's own AI the quick brain still says the first word and does the things to do (BuddyDeep).
         menu.extraSide("빠른 두뇌", custom ? "첫마디·할 일" : chip(a), quick);
@@ -98,7 +98,7 @@ final class BrainPicker {
     static java.util.List<ModelPopover.Pick> backups(Activity a, AppStore store, Runnable changed) {
         String b = BuddyTalk.backup(store); java.util.List<ModelPopover.Pick> rows = new java.util.ArrayList<>();
         rows.add(new ModelPopover.Pick("Grok 4.7 (기본)", store.ready(dev.jun.gyeot.core.WorkBook.GROK) ? "대신 답해요" : "Grok 연결 필요", b.isBlank(), () -> { BuddyTalk.backup(store, ""); changed.run(); }));
-        rows.add(new ModelPopover.Pick("넘기지 않음", "안 되면 Qwen이 답해요", BuddyTalk.NO_BACKUP.equals(b), () -> { BuddyTalk.backup(store, BuddyTalk.NO_BACKUP); changed.run(); }));
+        rows.add(new ModelPopover.Pick("넘기지 않음", "안 되면 GPT OSS가 답해요", BuddyTalk.NO_BACKUP.equals(b), () -> { BuddyTalk.backup(store, BuddyTalk.NO_BACKUP); changed.run(); }));
         ScopedModels chat; try { chat = ScopedModels.main(store); } catch (RuntimeException unreadable) { return rows; }
         TeamRoster roster = new TeamRoster(store, chat);
         for (String e : dev.jun.gyeot.core.TeamPlan.ENGINES) {
@@ -127,7 +127,7 @@ final class BrainPicker {
         menu.primary.setVisibility(View.GONE);
         menu.body.addView(ui.sectionHeader("빠른 두뇌"));
         LinearLayout quick = ui.group();
-        String[][] fast = {{BuddyTalk.QWEN, "Qwen · Groq", "가장 빨라요 · 늦으면 NVIDIA가 답해요"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 Qwen이 답해요"}, {BuddyTalk.BOTH, "Qwen과 NVIDIA 함께", "둘에게 묻고 먼저 온 답"}};
+        String[][] fast = {{BuddyTalk.QWEN, "GPT OSS · Groq", "가장 빨라요 · 늦으면 NVIDIA가 답해요"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 GPT OSS가 답해요"}, {BuddyTalk.BOTH, "GPT OSS와 NVIDIA 함께", "둘에게 묻고 먼저 온 답"}};
         for (String[] q : fast) ui.addRow(quick, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, q[1], q[2], q[0].equals(now) ? inUse(ui) : null, () -> { menu.dismiss(); BuddyTalk.brain(a, q[0]); changed.run(); }), true);
         menu.body.addView(quick);
         menu.body.addView(ui.sectionHeader("앱의 AI · 모델 직접 고르기"));

@@ -178,12 +178,13 @@ public class BuddyMemoryTests {
         assertTrue(say, say.contains("없었어") && !say.contains("토요일 2시"));
     }
 
-    /** 5: an important answer read once more by another free model (GPT OSS for Qwen's), its doubt said; small talk never. */
+    /** 5: an important answer read once more by another free model (GPT OSS 20B for the quick brain's 120B), its doubt said; small talk never. */
     @Test public void checksImportantAnswersOnce() throws Exception {
         brains.answer = a -> BuddyTalk.CHECK.equals(a.who()) ? "의심: 타이레놀과 종합 감기약은 아세트아미노펜이 겹칠 수 있어" : "응, 같이 먹어도 괜찮아!";
         String said = chat("타이레놀이랑 종합 감기약 같이 먹어도 돼?", "[]");
         assertEquals(List.of(BuddyTalk.QWEN, BuddyTalk.CHECK), brains.who());
-        assertEquals("another free model checks", GroqWork.CHORES, brains.asked.get(1).model());
+        assertEquals("the quick brain's GPT OSS 120B answered", GroqWork.CHORES, brains.asked.get(0).model());
+        assertEquals("another free model checks: its smaller sibling", BuddyTalk.CHECKER, brains.asked.get(1).model());
         assertTrue("the checker reads the answer", brains.asked.get(1).input().contains("퍼레의 답: 응, 같이 먹어도 괜찮아!"));
         assertTrue(said, said.startsWith("응, 같이 먹어도 괜찮아!") && said.contains("확실하지 않은 데가 있어: 타이레놀과 종합 감기약은 아세트아미노펜이 겹칠 수 있어") && said.contains("약사나 의사"));
         assertTrue(BuddyTalk.chatBy, BuddyTalk.chatBy.contains("다시 확인: 의심"));
@@ -194,13 +195,13 @@ public class BuddyMemoryTests {
         brains.asked.clear(); brains.answer = a -> "나도 기분 좋아!";
         chat("오늘 기분 좋아", "[]");
         assertEquals(List.of(BuddyTalk.QWEN), brains.who());
-        // GPT OSS's free tier spent and no NVIDIA: shown as it is, said why in chatBy, nothing more sent.
-        GeminiQuotas.used(GroqWork.CHORES, 300_001);
+        // The checker's free tier spent and no NVIDIA: shown as it is, said why in chatBy, nothing more sent.
+        GeminiQuotas.used(BuddyTalk.CHECKER, 300_001);
         try {
             brains.asked.clear(); brains.answer = a -> BuddyTalk.CHECK.equals(a.who()) ? "의심: x" : "응, 같이 먹어도 괜찮아!";
             assertEquals("응, 같이 먹어도 괜찮아!", chat("타이레놀이랑 종합 감기약 같이 먹어도 돼?", "[]"));
             assertFalse(brains.who().contains(BuddyTalk.CHECK));
             assertTrue(BuddyTalk.chatBy, BuddyTalk.chatBy.contains("다시 확인 못 함"));
-        } finally { app.store().changeGeminiQuota(state -> { state.remove(GroqWork.CHORES); return null; }, false); }
+        } finally { app.store().changeGeminiQuota(state -> { state.remove(BuddyTalk.CHECKER); return null; }, false); }
     }
 }

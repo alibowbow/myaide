@@ -137,7 +137,27 @@ public final class HomeActivity extends Activity {
         try { launcher.registerCallback(changed, main); } catch (RuntimeException ignored) {}
         prefs.registerOnSharedPreferenceChangeListener(pagesChanged);
         systemBars();
+        if (android.os.Build.VERSION.SDK_INT >= 34) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, sideBack);
     }
+    /**
+     * The phone's back gesture turns the home screen's pages from its side (준: "왼쪽 페이지 넘기기가 잘 안돼"): with gesture navigation
+     * the phone keeps each side for its back gesture but for SIDE_KEPT (sides()), so most swipes from the left edge were a back
+     * that did nothing here and the left page (the AI 브라우저) was hard to reach. The gesture's side and progress go to the page
+     * (launcher.backStart · backMove · backEnd): with nothing open it moves the pages under the finger and a back that goes
+     * through turns the page toward that side; with something open, back closes it as before. A back with no side (the
+     * three-button bar) is the page's back(). Android 14 on (manifest: enableOnBackInvokedCallback); Android 13 keeps onBackPressed.
+     */
+    private final android.window.OnBackInvokedCallback sideBack = android.os.Build.VERSION.SDK_INT < 34 ? null : new android.window.OnBackAnimationCallback() {
+        @Override public void onBackStarted(android.window.BackEvent e) {
+            int edge = e.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT ? -1 : e.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT ? 1 : 0;
+            if (ready && web != null) web.evaluateJavascript("launcher.backStart&&launcher.backStart(" + edge + ")", null);
+        }
+        @Override public void onBackProgressed(android.window.BackEvent e) {
+            if (ready && web != null) web.evaluateJavascript("launcher.backMove&&launcher.backMove(" + Math.round(e.getProgress() * 1000) / 1000.0 + ")", null);
+        }
+        @Override public void onBackInvoked() { if (ready && web != null) web.evaluateJavascript("launcher.backEnd?launcher.backEnd(true):launcher.back()", null); }
+        @Override public void onBackCancelled() { if (ready && web != null) web.evaluateJavascript("launcher.backEnd&&launcher.backEnd(false)", null); }
+    };
     /** How wide a side of the home screen turns its pages (launcher.html EDGE), and how much of each side is kept from the back gesture. */
     static final int SIDE = 36, SIDE_KEPT = 200;
     /** The two sides of a w × h home screen kept from the phone's back gesture, mid-height. */
@@ -764,6 +784,8 @@ public final class HomeActivity extends Activity {
         try (InputStream in = getAssets().open("decor/launcher.html")) { html = new String(in.readAllBytes(), StandardCharsets.UTF_8); }
         String kind = HtmlWallpaper.mascotReady(this);
         JSONObject config = Jsons.obj("launcher", true, "token", secret, "pages", pagesJson(), "claude", ClaudePage.on(prefs), "brain", BrainPicker.chip(this), "dark", darkWallpaper(), "accent", accent(), "bg", prefs.getString("bg", "aurora"), "mascot", !kind.isEmpty(), "mascotKind", kind, "mascotAt", HtmlWallpaper.mascot(this).lastModified());
+        // 퍼레와 대화's talks as the app's file has them (BuddyTalks.screen): the page starts from them when its own storage is older.
+        JSONObject chats = BuddyTalks.screen(this); if (chats != null) config.put("chats", chats);
         return html.replace("/*GYEOT*/", "window.GYEOT=" + config.toString().replace("</", "<\\/") + ";");
     }
     /** The pages to the right of 홈 the user put there (화면 꾸미기 → 들퍼레 홈 화면 페이지): web pieces and their own pages. */
@@ -854,6 +876,8 @@ public final class HomeActivity extends Activity {
                 case "chatPicture" -> b.chatPicture(a.optString(0, ""), a.optString(1, "[]"), a.optString(2, ""), a.optString(3, ""));
                 // A talk deleted on the page ("*": all): its summary goes too (BuddyTalk.forgetSummary).
                 case "chatGone" -> { String id = a.optString(0, ""); try { io.execute(() -> BuddyTalk.forgetSummary(HomeActivity.this, id)); } catch (RuntimeException stopped) { /* closing */ } BuddyTalks.forget(HomeActivity.this, id); }
+                // 퍼레와 대화's talks, kept in the app's file too (준: "대체 어디에 저장하고 있어?").
+                case "chatsSave" -> BuddyTalks.screen(HomeActivity.this, a.optString(0, null));
                 case "stopChat" -> b.stopChat();
                 // 퍼레와 대화's model chip (준: "대화모델 설정가능하게 해줘", "대화창에서"): the 퍼레 두뇌 picker over the talk.
                 // The one model menu at the chip (its box in the page's CSS pixels; 준: "두뇌를 설정가능하게 해줘").

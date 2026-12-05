@@ -929,6 +929,10 @@ el("claudeOpen").addEventListener("click", () => B && B.open("claude"));
   a widget) and never turns the page. Not while an icon is carried or a folder held; 퍼레 and the care card at a side keep it too.
 */
 const EDGE = 36, TURN = 0.25, FLING = 0.45;
+/** The most a pull must cover on a wide screen (an unfolded Fold): TURN and LEFT_PULL of 841px were 210px and 336px. */
+const TURN_MOST = 140, LEFT_MOST = 170;
+/** The phone's back gesture moving the pages (launcher.backStart): {from, to, w}, {close: true} when back closes something, or null. */
+let sideBack = null;
 /** Snapping is off while the pages move under the finger and through the turn after it (#pages.swiping). */
 let swipeOn = 0;
 function swiping(on) {
@@ -967,7 +971,7 @@ function atSide(x, w) { return x <= EDGE || x >= w - EDGE; }
     let to = from;
     if (!cancelled && dx) {
       const way = dx > 0 ? -1 : 1;
-      if (Math.abs(dx) >= TURN * s.w || Math.abs(s.v) >= FLING && Math.sign(s.v) === Math.sign(dx)) to = from + way;
+      if (Math.abs(dx) >= Math.min(TURN * s.w, TURN_MOST) || Math.abs(s.v) >= FLING && Math.sign(s.v) === Math.sign(dx)) to = from + way;
       // The left page opens the AI 브라우저: only a real pull takes the pages there (leftPull), never a flick.
       const pull = leftPull(s.left0, pagesBox.scrollLeft, dx);
       if (pull != null) { to = pull; if (pull === 1) { backUntil = Date.now() + 500; setTimeout(() => tellLeft(true), 520); } }
@@ -988,7 +992,7 @@ function leftPull(from, now, dx) {
   if (!CLAUDE || dragging || holding || document.body.classList.contains("covered")) return null;
   const w = pagesBox.getBoundingClientRect().width; if (!w || Math.round(from / w) !== 1) return null;
   if (from - now <= 6 || dx <= 0) return null;
-  return dx >= LEFT_PULL * w ? 0 : 1;
+  return dx >= Math.min(LEFT_PULL * w, LEFT_MOST) ? 0 : 1;
 }
 /*
   The user's own pages to the right of 홈 (준: "들퍼레 홈 화면 우측 페이지들을 커스터마이징 할 수 있게"): a piece or one of their
@@ -1842,8 +1846,26 @@ const ICON_LIST = CI('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01
   ICON_APP = CI('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'), ICON_X = CI('<path d="M6 6l12 12M18 6L6 18"/>'), ICON_BACK = CI('<path d="M15 5l-7 7 7 7"/>');
 
 // ── the talks kept on this phone ──
+/*
+  Where they are kept (준: "퍼레와 대화 기록이 안돼", "대체 어디에 저장하고 있어?"): in this page's storage (localStorage, CHATS) and,
+  a moment after each change, in the app's own file (files/buddy/chats.json: BuddyTalks.screen; the app's backup takes it with
+  the rest). The page starts from whichever was saved last (saved), so a page whose storage was cleared gets them back.
+*/
 const CHATS = "gyeotChats";
-let chats = (() => { try { const c = JSON.parse(localStorage.getItem(CHATS) || "null"); if (c && Array.isArray(c.list)) { c.list.forEach(x => { x.turns = (x.turns || []).filter(t => t.text || t.error); }); return c; } } catch (e) {} return {list: [], cur: ""}; })();
+function readChats(c) { if (!c || !Array.isArray(c.list)) return null; c.list.forEach(x => { x.turns = (x.turns || []).filter(t => t.text || t.error || t.pic || t.photo); }); return c; }
+let chats = (() => {
+  let here = null; try { here = readChats(JSON.parse(localStorage.getItem(CHATS) || "null")); } catch (e) {}
+  const file = readChats(G.chats && typeof G.chats === "object" ? G.chats : null);
+  if (file && (!here || (file.saved || 0) > (here.saved || 0))) { try { localStorage.setItem(CHATS, JSON.stringify(file)); } catch (e) {} return file; }
+  return here || {list: [], cur: ""};
+})();
+let chatsToFile = 0;
+/** The talks to the app's file, once the changes stop for a moment (now: at once, the home screen going away). */
+function chatsFile(now) {
+  clearTimeout(chatsToFile); chatsToFile = 0;
+  const send = () => { chatsToFile = 0; if (B) B.chatsSave(JSON.stringify(chats, (k, v) => k === "pending" ? undefined : v)); };
+  if (now) send(); else chatsToFile = setTimeout(send, 800);
+}
 function curChat() {
   let c = chats.list.find(x => x.id === chats.cur);
   if (!c) { c = {id: "c" + Date.now().toString(36), title: "", at: Date.now(), turns: []}; chats.list.unshift(c); chats.cur = c.id; }
@@ -1861,8 +1883,9 @@ function saveChats() {
   if (!c.title) c.title = ((thread.find(t => t.who === "me") || {}).text || "").slice(0, 30);
   chats.list = chats.list.filter(x => x.turns.length || x.id === chats.cur).sort((a, b) => b.at - a.at).slice(0, 60);
   chats.list.forEach(x => { if (x.turns.length > 400) x.turns.splice(0, x.turns.length - 400); });
-  keepPics();
+  keepPics(); chats.saved = Date.now();
   try { localStorage.setItem(CHATS, JSON.stringify(chats, (k, v) => k === "pending" ? undefined : v)); } catch (e) {}
+  chatsFile(false);
 }
 function useChat(c) { chats.cur = c.id; thread = c.turns; shownTurns = 30; chatHello = ""; }
 function newChat() { if (thread.length) { const c = {id: "c" + Date.now().toString(36), title: "", at: Date.now(), turns: []}; chats.list.unshift(c); useChat(c); saveChats(); } drawChat(); setTimeout(() => el("q").focus(), 60); }
@@ -2030,6 +2053,27 @@ function chatVoice(state, text) {
     if (state === "error" && t) { thread.push({who: "ai", text: t, at: Date.now(), error: true}); saveChats(); drawChat(); }
     pal.done(state !== "error");
   }
+}
+/*
+  The voice talk on the home screen (퍼레 held) is kept in 퍼레와 대화 too (준: "퍼레와 대화 기록이 안돼": before, only the talk's own
+  mic kept what was said, and a talk by voice on the home screen was nowhere to be read): what was heard as the user's words,
+  what 퍼레 said as its own, in the talk now open, the way chatVoice keeps them.
+*/
+let homeTurn = null;
+function homeVoice(state, text) {
+  if (voiceChat) return;
+  const t = String(text || "").trim();
+  if (state === "thinking" && t) {
+    const last = thread[thread.length - 1];
+    if (!(last && last.who === "me" && last.text === t)) { thread.push({who: "me", text: t, at: Date.now(), voice: 1}); saveChats(); if (chatting && chatView === "talk") drawChat(); }
+    homeTurn = null; return;
+  }
+  if (state === "speaking" && t) {
+    if (homeTurn && thread[thread.length - 1] === homeTurn) homeTurn.text += " " + t;
+    else { homeTurn = {who: "ai", text: t, at: Date.now(), voice: 1}; thread.push(homeTurn); }
+    saveChats(); if (chatting && chatView === "talk") drawChat(); return;
+  }
+  if (state === "idle" || state === "done" || state === "error" || state === "off") homeTurn = null;
 }
 el("chatTop").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -2321,6 +2365,30 @@ window.launcher = {
   /** The 작업 표시줄's all-apps button (Taskbar.java): Launchpad, with its search when the button was held. */
   pad(search) { closeSat(true); closeMenu(); closeFan(); closeIdeas(); openPad(!!search); },
   /** Back: the open thing closes; true when something did. */
+  /*
+    The phone's back gesture from a side (HomeActivity's sideBack; 준: "왼쪽 페이지 넘기기가 잘 안돼": the phone keeps most of each side
+    for that gesture, so a swipe from the left edge seldom reached edgeSwipe): with nothing open, the pages follow it toward that
+    side's page (edge −1 left, 1 right, 0 none) and turn there when the back goes through (from 홈 on the left: the AI 브라우저);
+    let go of, they go back. With something open, back closes it. backEnd with no start (the three-button bar's back) is back().
+  */
+  backStart(edge) {
+    sideBack = null;
+    const w = pagesBox.getBoundingClientRect().width; if (!w) return;
+    if (satOpen() || ["menu", "ideas", "fan", "pad"].some(id => el(id).classList.contains("on")) || dragging || holding || document.body.classList.contains("covered")) { sideBack = {close: true}; return; }
+    const from = pageAt, to = from + (edge < 0 ? -1 : edge > 0 ? 1 : 0);
+    if (to === from || to < 0 || to > 1 + PAGES.length) { sideBack = {close: true}; return; }
+    sideBack = {from, to, w}; swiping(true);
+  },
+  backMove(p) {
+    const s = sideBack; if (!s || s.close) return;
+    const k = Math.max(0, Math.min(1, +p || 0));
+    pagesBox.scrollLeft = (s.from + (s.to - s.from) * k * 0.6) * s.w;
+  },
+  backEnd(done) {
+    const s = sideBack; sideBack = null;
+    if (!s || s.close) { if (done) this.back(); return; }
+    toPage(done ? s.to : s.from, true); swiping(false);
+  },
   back() {
     if (satOpen()) { closeSat(); return true; }
     if (el("menu").classList.contains("on")) { closeMenu(); return true; }
@@ -2361,6 +2429,8 @@ window.launcher = {
   self(o) {
     if (!o) return false;
     if (o.wear) { const done = selfAct(o); const pal = document.querySelector(".chatpal .bot"); if (pal && chosen) WEAR.forEach(w => pal.classList.toggle("w-" + w, chosen.wear.includes(w))); return done; }
+    // The die the app rolled is thrown now or never: its number is being said (board.js selfAct).
+    if (o.dice) return !el("pad").classList.contains("on") && selfAct(o);
     if (el("pad").classList.contains("on")) { selfLater = o; return true; }
     return selfAct(o);
   },
@@ -2368,7 +2438,7 @@ window.launcher = {
   thoughtFail() { thoughtFail(); },
   life(k) { boardLife(k); },
   /** 퍼레's voice talk as it goes; ms: how long the words being said take (the bubble types them over it); go: what a tap on them opens. */
-  voice(state, text, ms, go) { boardVoiceState(state, text, ms, go); chatVoice(state, text); },
+  voice(state, text, ms, go) { boardVoiceState(state, text, ms, go); chatVoice(state, text); homeVoice(state, text); },
   env(k) { boardEnv(k); },
   /** The LP page's media notification (or the audio focus) asks it to play, pause or stop: to its frame, wherever it is. */
   lp(cmd) { pagesBox.querySelectorAll(".page.custom iframe").forEach(f => { try { if (f.getAttribute("src") && new URL(f.src).origin === LP_ORIGIN) f.contentWindow.postMessage({gyeot: "lp", cmd: String(cmd)}, LP_ORIGIN); } catch (e) {} }); return true; },
@@ -2415,7 +2485,7 @@ window.launcher = {
   replyError(why, go) { const last = thread[thread.length - 1]; if (!last || last.who !== "ai") return; last.pending = false; last.error = true; last.text = why; last.go = go || ""; last.at = Date.now(); saveChats(); pal.done(false); if (chatting && chatView === "talk") drawChat(); },
   /** The home screen in front again, or left: 퍼레 may speak first when it comes back after a while. */
   shown() { boardSeen(true); requestAnimationFrame(() => requestAnimationFrame(settlePages)); setTimeout(settlePages, 400); },
-  hidden() { boardSeen(false); }
+  hidden() { boardSeen(false); if (chatsToFile) chatsFile(true); }
 };
 addEventListener("resize", () => launcher.resized());
 if (B) { B.ready(); } else {

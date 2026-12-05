@@ -224,7 +224,12 @@ final class BuddyActs {
                 // 퍼레's own, no app: the answer worked out here (BuddyTricks), never made up by the brain.
                 case "stopwatch" -> { return stopwatch(context, act); }
                 case "coin" -> { java.util.Random r = java.util.concurrent.ThreadLocalRandom.current(); return said(BuddyTricks.coinSay(BuddyTricks.heads(r), r)); }
-                case "dice" -> { java.util.Random r = java.util.concurrent.ThreadLocalRandom.current(); return said(BuddyTricks.diceSay(BuddyTricks.dice(act.optInt("count", 1), act.optInt("sides", 6), r))); }
+                // Thrown on the home screen too when it is in front, landing on the number said (BuddyBoard.dice).
+                case "dice" -> {
+                    java.util.Random r = java.util.concurrent.ThreadLocalRandom.current(); int sides = act.optInt("sides", 6) < 2 ? 6 : act.optInt("sides", 6);
+                    int[] rolls = BuddyTricks.dice(act.optInt("count", 1), sides, r); BuddyBoard.dice(rolls, sides);
+                    return said(BuddyTricks.diceSay(rolls));
+                }
                 case "pick" -> { return pick(act); }
                 case "world_time" -> { return worldTime(act); }
                 case "count_days" -> { return countDays(act); }
