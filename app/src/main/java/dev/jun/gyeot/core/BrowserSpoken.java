@@ -17,7 +17,7 @@ public final class BrowserSpoken {
     /** An order's ending: 줘, 주세요, 해 줘, 요, 죠, 자, 줄래, ㅂ시다 … or nothing ("새 탭"). */
     private static final String TAIL = "(해)?(줘|줘요|주세요|줄래|줄래요|봐|봐요|요|죠|자|라|ㅂ시다|줍시다|해요)?";
     /** Where it is said ("지금 화면에 보이는 브라우저에서", "AI 브라우저에서", "여기서"), dropped before reading the order. */
-    private static final Pattern WHERE = Pattern.compile("^(지금|현재|여기)?(화면에)?(보이는|떠있는|켜진|열린)?(이|이거|그)?(ai|에이아이)?(브라우저)?(에서|에|서)?");
+    private static final Pattern WHERE = Pattern.compile("^(지금|현재|여기)?(화면에)?(보이는|떠있는|켜진|열린)?(이|이거|그)?(ai|에이아이|(?:들|델|덜|딜)(?:퍼|프|파|펴)(?:레|래|러)(?:앱)?(?:의)?)?(브라우저)?(에서|에|서)?");
     private static final Pattern NEW_TAB = Pattern.compile("^(새|새로운|빈)?탭(을|를|도|하나|한개|더|새로|좀)*(열어|열|띄워|띄우|만들어|추가해|추가|켜)" + TAIL + "$|^(새|새로운|빈)탭(하나)?$");
     private static final Pattern CLOSE_TAB = Pattern.compile("^(이|지금|현재|이번)?탭(을|를|은|좀)*(닫아|닫|꺼|닫기|없애|지워)" + TAIL + "$");
     private static final Pattern RELOAD = Pattern.compile("^(페이지|화면)?(을|를|좀)?(새로고침|새로고쳐|다시불러와|다시불러)" + TAIL + "$");

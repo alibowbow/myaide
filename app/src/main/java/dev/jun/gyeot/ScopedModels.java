@@ -43,7 +43,7 @@ final class ScopedModels {
         change(s->{put(s,"engine",engine);put(s.optJSONObject("models"),engine,model);put(s.optJSONObject("efforts"),engine+":"+model,effort);});
     }
     /**
-     * A default set by the app, not by a tap (퍼레 두뇌's Antigravity · Gemini 4 Hydrogen · low): saved as is, without checking the
+     * A choice set by the app, not by a tap (퍼레 두뇌 taking the main chat's model when Antigravity left it): saved as is, without checking the
      * model against a list the AI may not have given yet (agy lists its models only after a check on the phone).
      */
     void preset(String engine, String model, String effort) {

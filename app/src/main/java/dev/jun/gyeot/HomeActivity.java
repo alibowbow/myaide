@@ -138,6 +138,14 @@ public final class HomeActivity extends Activity {
         prefs.registerOnSharedPreferenceChangeListener(pagesChanged);
         systemBars();
     }
+    /** How wide a side of the home screen turns its pages (launcher.html EDGE), and how much of each side is kept from the back gesture. */
+    static final int SIDE = 36, SIDE_KEPT = 200;
+    /** The two sides of a w × h home screen kept from the phone's back gesture, mid-height. */
+    private java.util.List<android.graphics.Rect> sides(int w, int h) {
+        float d = getResources().getDisplayMetrics().density;
+        int side = Math.round(SIDE * d), tall = Math.min(h, Math.round(SIDE_KEPT * d)), top = (h - tall) / 2;
+        return java.util.List.of(new android.graphics.Rect(0, top, side, top + tall), new android.graphics.Rect(w - side, top, w, top + tall));
+    }
     private void build(FrameLayout root) {
         web = new WebView(this);
         web.setBackgroundColor(0);
@@ -150,6 +158,10 @@ public final class HomeActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setVerticalScrollBarEnabled(false); web.setHorizontalScrollBarEnabled(false); web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Gate(), "Gyeot");
+        // The pages turn only from a side (launcher.html edgeSwipe; 준: "양 가장자리에서 드래그할 때만 페이지가 넘어가게"): with gesture
+        // navigation the phone's back gesture owns the sides, so the most Android lets an app keep (SIDE_KEPT an edge) is kept
+        // from it, mid-height, where a thumb turns a page.
+        web.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(sides(r - l, b - t)));
         web.setWebViewClient(new WebViewClient() {
             // The home screen is this one page: nothing navigates it.
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return request.isForMainFrame(); }

@@ -70,6 +70,8 @@ final class BuddyEar {
         main.removeCallbacks(flush); main.removeCallbacks(giveUp);
         if (link == null && !opening) connect();
     }
+    /** The words written so far of the utterance still being said ("" none, or once it ended). */
+    synchronized String soFar() { return waiting == null && !closed ? words.toString() : ""; }
     /** A chunk of the utterance (16 kHz mono). */
     synchronized void audio(short[] samples, int count) {
         if (closed || down || waiting != null || count <= 0) return;

@@ -64,7 +64,9 @@ public class BuddyBrainTests {
         View m = menu.getWindow().getDecorView();
         assertNotNull("quick brains", text(m, "빠른 두뇌"));
         assertNotNull("the app's AIs", text(m, "앱의 AI · 모델 직접 고르기"));
-        for (String ai : new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NVIDIA", "Antigravity", "Groq"}) assertNotNull(ai + " listed", text(m, ai));
+        for (String ai : new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NVIDIA", "Groq"}) assertNotNull(ai + " listed", text(m, ai));
+        // Too slow for a turn of talk (준, 2026-12-06: "안티그래비티 없애고 내가 선택한 모델로 바로 적용").
+        assertNull("no Antigravity", text(m, "Antigravity"));
         shot(m, "buddy_brain_menu");
         // An AI's models, one row each.
         var models = BrainPicker.class.getDeclaredMethod("models", Activity.class, Ui.class, Runnable.class, String.class); models.setAccessible(true);
@@ -186,6 +188,18 @@ public class BuddyBrainTests {
         assertFalse(DeviceActionRunner.naverStart(dev.jun.gyeot.core.DeviceActions.navigateTo(home, "car").launches.get(1)));
     }
 
+    /**
+     * 퍼레's two brains (준, 2026-12-06: "반사두뇌 아이디어 괜춘"): words that ask for thought are the chosen model's, after the quick
+     * brain's first word; chat, short lines and anything with a thing to do on the phone stay the quick brain's, with its tools.
+     */
+    @Test public void aQuestionToThinkAboutIsTheChosenModels() {
+        for (String deep : new String[]{"하늘은 왜 파란 거야?", "바다는 왜 짠 거야? 설명해 줘", "블랙홀이 뭔지 설명해 줄래", "아이폰이랑 갤럭시 차이가 뭐야",
+                "요즘 읽을 만한 책 추천해 줘", "어떻게 하면 잠을 잘 잘 수 있을까", "임진왜란 역사 좀 요약해 줘"})
+            assertTrue(deep, dev.jun.gyeot.core.BuddyDeep.wants(deep, BuddyTools.groups(deep, "")));
+        for (String quick : new String[]{"안녕", "왜?", "오늘 기분 어때?", "심심해", "노래 틀어 줘", "왜 노래가 안 나와?", "근처 맛집 추천해 줘",
+                "알람 어떻게 맞춰?", "엄마한테 전화해 줘", "내일 일정 알려 줘", "화면 밝기 어떻게 바꿔?"})
+            assertFalse(quick, dev.jun.gyeot.core.BuddyDeep.wants(quick, BuddyTools.groups(quick, "")));
+    }
     @Test public void chitchatGoesLight() {
         assertTrue("one line, not the whole list (" + BuddyPrompt.ACTS_LITE.length() + " vs " + BuddyPrompt.ACTS.length() + ")", BuddyPrompt.ACTS_LITE.length() * 10 < BuddyPrompt.ACTS.length());
         assertTrue(BuddyPrompt.wantsMore("할일: {\"tool\":\"more\"}"));
@@ -2214,6 +2228,30 @@ public class BuddyBrainTests {
             assertFalse(bad, dev.jun.gyeot.core.BuddyMind.readable(bad));
         for (String good : new String[]{"오늘도 구름 낀 사천, 충전기 앞에서 냠냠 중이야.", "이 노래 좋다, 같이 들썩이자!", "와, 유튜브 영화관 거리 다녀왔어?", "YouTube 보고 왔구나, 재밌었어?"})
             assertTrue(good, dev.jun.gyeot.core.BuddyMind.readable(good));
+    }
+
+    /**
+     * 준, 2026-12-06 ("내가 말하자 말자 대답하는"): words written so far that end a sentence end what is said after 0.3 s of quiet,
+     * not 0.8; a breath before a word that goes on, a filler, or a hint grown stale (more said after it) keeps the 0.8 s.
+     */
+    @Test public void aFinishedSentenceEndsSooner() {
+        for (String whole : new String[]{"오늘 날씨 어때?", "엄마한테 전화해 줘", "응", "그래", "왜 그런 거야", "고마워", "같이 놀자", "그만", "몰라", "재밌다."})
+            assertTrue(whole, dev.jun.gyeot.core.SpeechEnd.whole(whole));
+        for (String more : new String[]{"", "음", "그리고", "오늘 날씨가", "엄마한테", "어제 갔는데", "추우니까", "그 노래 틀고", "집으로", "음…", "있잖아,", "다음 곡"})
+            assertFalse(more, dev.jun.gyeot.core.SpeechEnd.whole(more));
+        java.util.Random r = new java.util.Random(5);
+        java.util.function.IntFunction<short[]> voice = ms -> { short[] v = new short[16 * ms]; for (int i = 0; i < v.length; i++) v[i] = (short) (r.nextGaussian() * 40 + Math.sin(i * 2 * Math.PI * 140 / 16000) * 6000); return v; };
+        java.util.function.IntFunction<short[]> quiet = ms -> { short[] q = new short[16 * ms]; for (int i = 0; i < q.length; i++) q[i] = (short) (r.nextGaussian() * 40); return q; };
+        dev.jun.gyeot.core.Utterance plain = new dev.jun.gyeot.core.Utterance(7000), hinted = new dev.jun.gyeot.core.Utterance(7000), stale = new dev.jun.gyeot.core.Utterance(7000);
+        for (dev.jun.gyeot.core.Utterance u : new dev.jun.gyeot.core.Utterance[]{plain, hinted, stale}) { short[] q = quiet.apply(500), v = voice.apply(1000); u.add(q, q.length); u.add(v, v.length); }
+        hinted.hint(true); stale.hint(true);
+        short[] more = voice.apply(400); stale.add(more, more.length);
+        short[] pause = quiet.apply(450);
+        assertEquals("a sentence written whole: done after 0.3 s", dev.jun.gyeot.core.Utterance.State.DONE, hinted.add(pause, pause.length));
+        assertEquals("no words yet: a breath is not the end", dev.jun.gyeot.core.Utterance.State.SPEAKING, plain.add(pause, pause.length));
+        assertEquals("said on past the hint: not the end", dev.jun.gyeot.core.Utterance.State.SPEAKING, stale.add(pause, pause.length));
+        short[] rest = quiet.apply(500);
+        assertEquals("0.8 s still ends it", dev.jun.gyeot.core.Utterance.State.DONE, plain.add(rest, rest.length));
     }
 
     /** 내 목소리 (준: "내 목소리를 알아볼 수 있게해줘"): three sentences to read, compact rows; a sentence cut from the microphone. */

@@ -164,32 +164,37 @@ final class BuddyTalk {
     // ── 퍼레's brain (준: "퍼레 메세지 약간 느린거 같은데 groq qwen 3.8로 두뇌 바꿔줘", "들퍼레앱에서 설정 가능하게 해줘", "Qwen으로 바꿔줘") ──
     static final String BRAIN = "brain", QWEN = "qwen", NIM = "nim", BOTH = "both", CUSTOM = "custom";
     /**
-     * Which brain 퍼레 thinks with: one of the app's AIs (CUSTOM, ScopedModels.buddy: the default, Antigravity's Gemini 4 Hydrogen
-     * at low), Groq's Qwen (quick), NVIDIA NIM, or both of those at once.
+     * Which brain 퍼레 thinks with: one of the app's AIs (CUSTOM, ScopedModels.buddy: the default, the main chat's model until the
+     * user picks one; it answers what needs thought, the quick brain the rest: BuddyDeep), Groq's Qwen (quick), NVIDIA NIM, or both.
      */
     static String brain(Context c) { settle(c); String b = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(BRAIN, CUSTOM); return NIM.equals(b) || BOTH.equals(b) || CUSTOM.equals(b) ? b : QWEN; }
 
-    // ── 퍼레 두뇌의 기본 (준, 2026-12-05: "퍼레 대화는 기본으로 안티그래비티 제미나이4 하이드로젠 낮음으로 해줘", "백업으로 그록 4.7") ──
-    /** Antigravity's model 퍼레 thinks with unless the user picks another: its name in agy's list, the slug used before agy lists it, the depth. */
-    static final String HYDROGEN_NAME = "Gemini 4 Hydrogen", HYDROGEN_SLUG = "gemini-4-hydrogen-low", HYDROGEN_EFFORT = "low";
-    /** Set once on a phone (the default was Qwen before): from then on whatever the user picks stands. */
+    // ── 퍼레 두뇌의 기본 (준, 2026-12-05: "백업으로 그록 4.7"; 2026-12-06: "안티그래비티 없애고 내가 선택한 모델로 바로 적용") ──
+    /** Set by the default of 2026-12-05 (Antigravity · Gemini 4 Hydrogen), kept so a phone that had it is not set again. */
     static final String HYDROGEN_SET = "hydrogenDefault";
     /** The user picked 퍼레's AI in 퍼레 두뇌 (store.settings): only then may the main chat's AI stand in for it (answerers). */
     static final String PICKED = "buddyBrainPicked";
     /**
-     * The default set once (brain CUSTOM, Antigravity · Gemini 4 Hydrogen · low), over what was there before; tried again the
-     * next time when it could not be saved. A brain set by a tap (brain(c, which)) counts as set.
+     * Antigravity out of 퍼레 (준, 2026-12-06: "안티그래비티 없애고 내가 선택한 모델로 바로 적용": agy started anew for every turn took
+     * 7–12 seconds, and the Gemini 4 Hydrogen default set once on 2026-12-05 made the whole voice talk slow). Set once on a phone:
+     * a 퍼레 AI that is Antigravity becomes the main chat's model (the one the user chose there), else the quick brains answer.
      */
+    static final String NO_AGY = "buddyNoAntigravity";
     static void settle(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (p.getBoolean(HYDROGEN_SET, false)) return;
+        if (p.getBoolean(NO_AGY, false)) return;
         synchronized (BuddyTalk.class) {
-            if (p.getBoolean(HYDROGEN_SET, false)) return;
+            if (p.getBoolean(NO_AGY, false)) return;
             try {
                 AppStore store = ((GyeotApp) c.getApplicationContext()).store();
-                String named = store.antigravity.named(HYDROGEN_NAME);
-                ScopedModels.buddy(store).preset(dev.jun.gyeot.core.WorkBook.ANTIGRAVITY, named == null ? HYDROGEN_SLUG : named, HYDROGEN_EFFORT);
-                if (p.edit().putString(BRAIN, CUSTOM).putBoolean(HYDROGEN_SET, true).commit()) store.settings.edit().remove(PICKED).apply();
+                ScopedModels own = ScopedModels.buddy(store);
+                SharedPreferences.Editor edit = p.edit().putBoolean(NO_AGY, true).putBoolean(HYDROGEN_SET, true);
+                if (dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(own.engine())) {
+                    ScopedModels chat = ScopedModels.main(store); String engine = chat.engine(), model = engine.isBlank() ? "" : chat.model(engine);
+                    if (!engine.isBlank() && !dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine) && !model.isBlank()) own.preset(engine, model, chat.effort(engine, model));
+                    else edit.putString(BRAIN, QWEN);
+                }
+                edit.commit();
             } catch (RuntimeException unavailable) { /* tried again the next time */ }
         }
     }
@@ -197,24 +202,19 @@ final class BuddyTalk {
      * Who answers for 퍼레 (CUSTOM), in order: its own AI while connected; its backup, Grok 4.7 unless the user chose another or
      * none in the brain's menu (준: "백업으로 그록 4.7", "두뇌를 설정가능하게 해줘": backupFor);
      * with neither, the main chat's AI only when the user picked 퍼레's AI (ScopedModels.answering), else none, and Qwen or
-     * NVIDIA answer as quick brains. Antigravity's Gemini 4 Hydrogen, saved by its slug before agy listed it, is taken by
-     * agy's own slug once it does.
+     * NVIDIA answer as quick brains. Never Antigravity (준: "안티그래비티 없애고"): too slow for a turn of talk.
      */
     static java.util.List<ScopedModels.Answer> answerers(AppStore store) {
         java.util.List<ScopedModels.Answer> out = new java.util.ArrayList<>();
         try {
             ScopedModels own = ScopedModels.buddy(store); String engine = own.engine();
-            if (engine != null && !engine.isBlank() && store.ready(engine)) {
+            if (engine != null && !engine.isBlank() && !dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine) && store.ready(engine)) {
                 String model = own.model(engine);
-                if (dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine) && HYDROGEN_SLUG.equals(model)) {
-                    String named = store.antigravity.named(HYDROGEN_NAME);
-                    if (named != null && !named.equals(model)) { own.preset(engine, named, HYDROGEN_EFFORT); model = named; }
-                }
                 if (!model.isBlank()) out.add(new ScopedModels.Answer(engine, model, own, false));
             }
             ScopedModels.Answer backup = backupFor(store, own, engine);
             if (backup != null) out.add(backup);
-            if (out.isEmpty() && store.settings.getBoolean(PICKED, false)) { ScopedModels.Answer a = own.answering(); if (a != null) out.add(a); }
+            if (out.isEmpty() && store.settings.getBoolean(PICKED, false)) { ScopedModels.Answer a = own.answering(); if (a != null && !dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(a.engine())) out.add(a); }
         } catch (RuntimeException unavailable) { /* none */ }
         return out;
     }
@@ -228,7 +228,7 @@ final class BuddyTalk {
         String b = backup(store);
         if (NO_BACKUP.equals(b)) return null;
         String engine = b.isBlank() ? dev.jun.gyeot.core.WorkBook.GROK : b;
-        if (engine.equals(ownEngine) || !store.ready(engine)) return null;
+        if (engine.equals(ownEngine) || !store.ready(engine) || dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine)) return null;
         if (b.isBlank()) return new ScopedModels.Answer(engine, dev.jun.gyeot.core.GrokWork.MODEL, own, true);
         ScopedModels chat = ScopedModels.main(store); String model = chat.model(engine);
         return model == null || model.isBlank() ? null : new ScopedModels.Answer(engine, model, chat, true);
@@ -251,25 +251,23 @@ final class BuddyTalk {
     static final ThreadLocal<String> CUSTOM_BY = ThreadLocal.withInitial(() -> "");
     /** How long 퍼레's AI may take before its backup answers: a written talk, a turn of the voice talk. */
     static final long CUSTOM_MS = 60_000, VOICE_CUSTOM_MS = 25_000;
-    /** How long the voice talk waits on 퍼레's chosen AI before the quick brains answer too (the first good answer is said). */
-    static volatile long VOICE_RACE_MS = 4_500;
-    private static final java.util.concurrent.ScheduledExecutorService RACE = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "gyeot-buddy-race"); t.setDaemon(true); return t; });
     /**
-     * A voice turn's two ways to one answer, 퍼레's chosen AI and the quick brains: the first good answer wins (win), the quick
-     * ones start once (startQuick), and the turn fails only when both are out (out), once.
+     * A deep turn's voice in order (BuddyDeep): the reflex brain's first reaction (lead) only while the chosen brain has said
+     * nothing yet, then the chosen brain's sentences (deep) as they come. A late lead is never said over the answer.
      */
-    static final class Race {
-        private final boolean quickOn; private boolean done, quickStarted, chosenOut, quickOut;
-        Race(boolean quickOn) { this.quickOn = quickOn; }
-        synchronized boolean win() { if (done) return false; done = true; return true; }
-        synchronized boolean over() { return done; }
-        synchronized boolean startQuick() { if (done || quickStarted || !quickOn) return false; quickStarted = true; return true; }
-        /** One way could not answer: true when that leaves none (the caller says why). */
-        synchronized boolean out(boolean quick) {
-            if (quick) quickOut = true; else chosenOut = true;
-            if (done || !chosenOut || quickOn && !quickOut) return false;
-            done = true; return true;
+    static final class Gate {
+        private final Consumer<String> out; private boolean leadDone; private String lead = "";
+        Gate(Consumer<String> out) { this.out = out; }
+        /** The first reaction, or null when there is none: said when the chosen brain has not begun. */
+        synchronized void lead(String line) {
+            if (leadDone) return; leadDone = true;
+            if (line == null || line.isBlank()) return;
+            lead = line.strip(); if (out != null) out.accept(lead);
         }
+        /** One of the chosen brain's sentences: said now (a lead still to come is not said after it). */
+        synchronized void deep(String sentence) { leadDone = true; if (out != null) out.accept(sentence); }
+        /** The first reaction said ("" none). */
+        synchronized String said() { return lead; }
     }
     private static final java.util.concurrent.ExecutorService CUSTOM_ASKS = java.util.concurrent.Executors.newCachedThreadPool(r -> { Thread t = new Thread(r, "gyeot-buddy-ai"); t.setDaemon(true); return t; });
     /**
@@ -282,35 +280,61 @@ final class BuddyTalk {
     }
     /** As above, the next AI asked only while wanted (a voice turn the quick brains have answered already asks no backup). */
     static String askCustom(AppStore store, String instructions, String input, AtomicReference<Runnable> cancel, long waitMs, java.util.function.BooleanSupplier wanted) throws Exception {
+        return askCustom(store, instructions, input, cancel, waitMs, wanted, null);
+    }
+    /**
+     * As above, onText hearing the answer as it comes (whole at the end from an AI that does not stream). waitMs is how long the
+     * first words may take; once some have come, the rest may take CUSTOM_MS. No backup once words were heard (they are said).
+     */
+    static String askCustom(AppStore store, String instructions, String input, AtomicReference<Runnable> cancel, long waitMs, java.util.function.BooleanSupplier wanted,
+            Consumer<String> onText) throws Exception {
         java.util.List<ScopedModels.Answer> ways = answerers(store);
         if (ways.isEmpty()) throw new IllegalStateException(ScopedModels.NO_AI);
         Exception last = null; java.util.List<String> failed = new java.util.ArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean heard = new java.util.concurrent.atomic.AtomicBoolean();
+        Consumer<String> told = onText == null ? null : piece -> { if (piece != null && !piece.isEmpty()) { heard.set(true); onText.accept(piece); } };
         for (ScopedModels.Answer by : ways) {
             if (!wanted.getAsBoolean()) throw new java.util.concurrent.CancellationException();
             try {
-                String said = customOnce(store, by, instructions, input, cancel, waitMs);
+                String said = customOnce(store, by, instructions, input, cancel, waitMs, told, heard);
                 // Counted as 퍼레's, under the AI that answered (its client tells no tokens here: 모름 in 예상 비용).
                 UsageLedger.count(store, UsageLedger.BUDDY, by.engine(), by.model(), dev.jun.gyeot.core.Usage.UNKNOWN);
                 CUSTOM_BY.set(by.label(store) + (failed.isEmpty() ? "" : " (" + String.join(", ", failed) + "라서)"));
                 return said;
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception e) {
-                if (dev.jun.gyeot.core.Fallback.refused(e) || dev.jun.gyeot.core.Fallback.cancelled(e)) throw e;
+                if (dev.jun.gyeot.core.Fallback.refused(e) || dev.jun.gyeot.core.Fallback.cancelled(e) || heard.get()) throw e;
                 last = e; failed.add(why(dev.jun.gyeot.core.WorkBook.author(by.engine()), e, (int) waitMs));
             }
         }
         throw last;
     }
-    /** Tests put their own (no network): one AI asked once. */
-    interface CustomAsk { String ask(AppStore store, ScopedModels.Answer by, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception; }
-    static volatile CustomAsk customAsk = (store, by, instructions, input, cancel) ->
-        FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, by.engine()), by.model(), by.effort(), instructions, input, () -> {}, cancel);
-    /** One AI asked, given up after waitMs (stopped then, a "시간 초과"). */
-    private static String customOnce(AppStore store, ScopedModels.Answer by, String instructions, String input, AtomicReference<Runnable> cancel, long waitMs) throws Exception {
+    /** Tests put their own (no network): one AI asked once; onText (null: not wanted) may hear the answer as it streams. */
+    interface CustomAsk { String ask(AppStore store, ScopedModels.Answer by, String instructions, String input, AtomicReference<Runnable> cancel, Consumer<String> onText) throws Exception; }
+    static volatile CustomAsk customAsk = (store, by, instructions, input, cancel, onText) ->
+        FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, by.engine()), by.model(), by.effort(), instructions, input, () -> {}, cancel, onText);
+    /**
+     * One AI asked, given up (stopped, a "시간 초과") when no words came in waitMs, or the answer is not whole in CUSTOM_MS after
+     * words came. told hears the answer, whole after it when the AI told none of it as it came.
+     */
+    private static String customOnce(AppStore store, ScopedModels.Answer by, String instructions, String input, AtomicReference<Runnable> cancel, long waitMs,
+            Consumer<String> told, java.util.concurrent.atomic.AtomicBoolean heard) throws Exception {
         AtomicReference<Runnable> stop = cancel != null ? cancel : new AtomicReference<>();
-        java.util.concurrent.Future<String> asked = CUSTOM_ASKS.submit(() -> customAsk.ask(store, by, instructions, input, stop));
-        try { return asked.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS); }
-        catch (java.util.concurrent.TimeoutException slow) {
+        java.util.concurrent.Future<String> asked = CUSTOM_ASKS.submit(() -> {
+            boolean before = heard.get();
+            String text = customAsk.ask(store, by, instructions, input, stop, told);
+            if (told != null && heard.get() == before && text != null) told.accept(text);
+            return text;
+        });
+        long begun = System.currentTimeMillis();
+        try {
+            while (true) {
+                long limit = heard.get() ? Math.max(waitMs, CUSTOM_MS) : waitMs, left = begun + limit - System.currentTimeMillis();
+                if (left <= 0) throw new java.util.concurrent.TimeoutException();
+                try { return asked.get(Math.min(left, 200), java.util.concurrent.TimeUnit.MILLISECONDS); }
+                catch (java.util.concurrent.TimeoutException tick) { /* looked at again */ }
+            }
+        } catch (java.util.concurrent.TimeoutException slow) {
             Runnable r = stop.get(); if (r != null) try { r.run(); } catch (RuntimeException ignored) {}
             asked.cancel(true);
             throw new java.io.InterruptedIOException("시간 초과");
@@ -1199,52 +1223,64 @@ final class BuddyTalk {
         };
         Consumer<String> finish = line -> finishWith.accept(line, todo.get());
         Runnable asText = () -> { answeredBy = "글 형식(도구 없이)"; speedy(c, withText, input, 0.7, clean, finish, failed); };
-        // The AI chosen for 퍼레 that is not Groq's own (Antigravity's Gemini 4 Hydrogen by default, Grok, ChatGPT …): it answers
-        // in the text form ("할일:"), its backup when it cannot (askCustom). The quick brains race it once it has been quiet for
-        // VOICE_RACE_MS (준, 2026-12-05: "대화 자체가 안돼": Antigravity took 7–12 seconds a turn, agy started anew each time, and
-        // the user, waiting, tapped 퍼레 and so ended the talk), and answer when it cannot; the first good answer is said.
+        // The AI chosen for 퍼레 that is not Groq's own (ChatGPT, Grok, Claude …; never Antigravity: answerers) answers the words
+        // that ask for thought (BuddyDeep.wants), the quick brain saying a first short reaction meanwhile (준, 2026-12-06: "말하자
+        // 말자 대답하는", "반사두뇌 아이디어 괜춘", "안티그래비티 없애고 내가 선택한 모델로 바로 적용"); the rest, and everything
+        // with a thing to do, the quick brain with its tools below. With no quick brain, the chosen AI answers every turn.
         java.util.List<ScopedModels.Answer> chosen = CUSTOM.equals(brain(c)) ? answerers(store) : java.util.List.of();
-        if (!chosen.isEmpty() && !dev.jun.gyeot.core.WorkBook.GROQ.equals(chosen.get(0).engine())) {
+        boolean quickOn = GroqWork.on() || store.nim.connected();
+        if (!chosen.isEmpty() && !dev.jun.gyeot.core.WorkBook.GROQ.equals(chosen.get(0).engine())
+                && (!quickOn || dev.jun.gyeot.core.BuddyDeep.wants(said, BuddyTools.groups(said, "")))) {
             toolsSent = 0;
-            Race race = new Race(GroqWork.on() || store.nim.connected());
-            AtomicReference<Runnable> stopChosen = new AtomicReference<>();
             long begun = System.currentTimeMillis();
-            AtomicReference<String> chosenWhy = new AtomicReference<>("");
-            Runnable quickly = () -> {
-                if (!race.startQuick()) return;
-                AtomicReference<JSONObject> mine = new AtomicReference<>();
-                String waited = String.format(Locale.ROOT, "%.1f초", (System.currentTimeMillis() - begun) / 1000.0);
-                speedy(c, withText, input, 0.7, cleaner.apply(mine), line -> {
-                    if (!race.win()) return;
-                    String why = chosenWhy.get();
-                    answeredBy = "빠른 두뇌 · 글 형식 (" + (why.isEmpty() ? customLabel(store) + "이 " + waited + " 안에 답하지 않아서" : why + "라서") + ")";
-                    Runnable r = stopChosen.get(); if (r != null) try { r.run(); } catch (RuntimeException ignored) {}
-                    finishWith.accept(line, mine.get());
-                }, why -> { if (race.out(true)) failed.accept(chosenWhy.get().isEmpty() ? why : chosenWhy.get() + " · " + why); });
-            };
+            Gate gate = new Gate(ask.part());
+            // The first reaction: a short line from the quick brain, no thing to do in it, said only before the answer begins.
+            if (quickOn) speedy(c, instructions + dev.jun.gyeot.core.BuddyDeep.LEAD, input, 0.7, text -> {
+                    String w = spoken(text); w = w == null ? "" : sayable(w, said);
+                    int end = w.replaceAll("[.!?~…](?=\\s)", "$0\u0001").indexOf('\u0001');
+                    return (end > 0 ? w.substring(0, end) : w).strip();
+                }, line -> gate.lead(System.currentTimeMillis() - begun <= dev.jun.gyeot.core.BuddyDeep.LEAD_MS ? line : null), why -> gate.lead(null));
+            else gate.lead(null);
             new Thread(() -> {
                 AtomicReference<JSONObject> mine = new AtomicReference<>();
+                Sentences sentences = new Sentences(gate::deep, said);
+                Consumer<String> words = wordsOnly(sentences::add);
+                String chosenWhy;
                 try {
                     CUSTOM_BY.set("");
-                    String text = askCustom(store, withText, input, stopChosen, VOICE_CUSTOM_MS, () -> !race.over());
+                    String text = askCustom(store, withText + (quickOn ? dev.jun.gyeot.core.BuddyDeep.AFTER_LEAD : ""), input, null, VOICE_CUSTOM_MS, () -> true, words);
+                    sentences.end();
                     String line = cleaner.apply(mine).apply(text.replaceAll("(?s)<think>.*?</think>", "").strip());
-                    if (line != null) {
-                        if (!race.win()) return;
-                        answeredBy = CUSTOM_BY.get() + " · 글 형식 · " + String.format(Locale.ROOT, "%.1f초", (System.currentTimeMillis() - begun) / 1000.0) + AgyRunner.timing(CUSTOM_BY.get());
-                        finishWith.accept(line, mine.get());
+                    if (line != null && (!line.isBlank() || mine.get() != null || !sentences.said().isEmpty())) {
+                        // Nothing came as sentences (every one left out, or only a thing to do): its words said now.
+                        String spoken = sentences.said();
+                        if (spoken.isEmpty()) { spoken = line.isBlank() && mine.get() != null ? BuddyTools.say(mine.get()) : line; if (spoken != null && !spoken.isBlank()) gate.deep(spoken); }
+                        answeredBy = (gate.said().isEmpty() ? "" : "빠른 두뇌 첫마디 + ") + CUSTOM_BY.get() + " · 깊은 답 · " + String.format(Locale.ROOT, "%.1f초", (System.currentTimeMillis() - begun) / 1000.0);
+                        finishWith.accept((gate.said().isEmpty() ? "" : gate.said() + " ") + spoken, mine.get());
                         return;
                     }
-                    chosenWhy.set("고른 AI의 빈 답");
+                    chosenWhy = "고른 AI의 빈 답";
                 } catch (Exception e) {
-                    if (race.over()) return;
-                    if (dev.jun.gyeot.core.Fallback.refused(e)) { if (race.win()) failed.accept(why("고른 AI", e, (int) VOICE_CUSTOM_MS)); return; }
-                    chosenWhy.set(why("고른 AI", e, (int) VOICE_CUSTOM_MS));
+                    sentences.end();
+                    if (!sentences.said().isEmpty()) { // the answer was cut short: what was said stands
+                        answeredBy = CUSTOM_BY.get() + " · 깊은 답(도중에 끊김: " + why("고른 AI", e, (int) VOICE_CUSTOM_MS) + ")";
+                        finishWith.accept((gate.said().isEmpty() ? "" : gate.said() + " ") + sentences.said(), null);
+                        return;
+                    }
+                    if (dev.jun.gyeot.core.Fallback.refused(e)) { failed.accept(why("고른 AI", e, (int) VOICE_CUSTOM_MS)); return; }
+                    chosenWhy = why("고른 AI", e, (int) VOICE_CUSTOM_MS);
                 }
-                // The chosen AI and its backup could not: the quick brains (already racing, or now), else why.
-                if (race.out(false)) { failed.accept(chosenWhy.get().isEmpty() ? "고른 AI와 백업 모두 답하지 못함" : chosenWhy.get()); return; }
-                quickly.run();
+                // The chosen AI and its backup could not: the quick brain answers it all, after its first reaction if that was said.
+                if (!quickOn) { failed.accept(chosenWhy); return; }
+                gate.lead(null);
+                String why0 = chosenWhy;
+                AtomicReference<JSONObject> quickAct = new AtomicReference<>();
+                speedy(c, withText, input, 0.7, cleaner.apply(quickAct), line -> {
+                    answeredBy = "빠른 두뇌 · 글 형식 (" + why0 + "라서)";
+                    if (line != null && !line.isBlank()) gate.deep(line);
+                    finishWith.accept((gate.said().isEmpty() ? "" : gate.said() + " ") + (line == null ? "" : line), quickAct.get());
+                }, why -> failed.accept(why0 + " · " + why));
             }, "gyeot-buddy-chosen").start();
-            RACE.schedule(quickly, VOICE_RACE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
             return;
         }
         boolean nimOn = store.nim.connected();

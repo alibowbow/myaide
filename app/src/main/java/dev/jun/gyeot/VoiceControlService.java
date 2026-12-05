@@ -957,6 +957,7 @@ public final class VoiceControlService extends Service {
                 FrontAgent.Entry here = front;
                 JSONObject job = here != null && (here.drives && !VoiceControl.namesApp(words) || !here.drives && !VoiceWords.screenOrder(words)) ? null : onScreen(words);
                 if (job == null && here != null) toFront(here, words, by, t, playing);
+                else if (job == null && VoiceBrief.order(words)) order(words, by, t, mine);
                 else if (job == null) hand(d, words, by, t, playing);
                 else { store.phoneLog("  · 음성조작 · 화면 조작이라 메인 대화 대신 폰 작업으로 · " + job.optString("app")); decided(job, "", words, by, t, mine); }
             }
@@ -1028,6 +1029,32 @@ public final class VoiceControlService extends Service {
         String front = PhoneService.frontApp();
         if (front == null || front.isEmpty() || front.equals(getPackageName()) || front.startsWith("com.android.systemui") || homes().contains(front)) return null;
         return obj("act", "do", "tool", "phone_job", "app", MediaNow.label(this, front), "request", words);
+    }
+    /**
+     * An order no tool took: never the main chat's (준: "퍼레 대화창으로 넘어가는거 없애줘", "Ai 브라우저 여는거 여전히 안돼": "와치리스트
+     * 들어가죠", "AI 브라우저에서 탭 하나 새로 띄우고 …", "AI 브라우저 틀어줘." were each answered in the main chat while nothing moved
+     * on the phone, the last with "여기서는 AI 브라우저를 직접 열 수 없어요"). One naming the AI 브라우저 is given to the browser's own AI,
+     * the screen opened (BrowserActivity.openSaying); any other is a phone job on the app it names, else the app in front.
+     */
+    private void order(String words, String by, VoiceSteps.Timing t, long mine) {
+        if (dev.jun.gyeot.core.AppNavigation.namesOwnBrowser(words)) {
+            stage(VoiceSteps.Stage.DOING, by);
+            boolean opened = BrowserActivity.openSaying(this, words);
+            t.done = clock.getAsLong(); timed(t);
+            if (!opened) { remember(words, "못 함: AI 브라우저"); store.phoneLog("  · 음성조작 · AI 브라우저를 열지 못함 · " + words); failed("AI 브라우저를 열지 못했어요 · 앱에서 직접 열어 주세요", ""); return; }
+            remember(words, "한 일: AI 브라우저에 보냄");
+            store.phoneLog("  · 음성조작 · AI 브라우저 명령이라 메인 대화 대신 AI 브라우저의 AI에게 · " + words);
+            rest();
+            return;
+        }
+        String app = "";
+        for (String name : VoiceWords.appsNamed(words)) { String a = BuddyActs.installedApp(this, name); if (a != null) { app = a; break; } }
+        if (app.isEmpty()) {
+            String front = PhoneService.frontApp();
+            if (front != null && !front.isEmpty() && !front.equals(getPackageName()) && !front.startsWith("com.android.systemui") && !homes().contains(front)) app = MediaNow.label(this, front);
+        }
+        store.phoneLog("  · 음성조작 · 명령이라 메인 대화 대신 폰 작업으로" + (app.isEmpty() ? "" : " · " + app));
+        decided(obj("act", "do", "tool", "phone_job", "app", app, "request", words), "", words, by, t, mine);
     }
     /** The phone's home screens (their packages). */
     private java.util.Set<String> homes() {

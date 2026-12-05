@@ -684,24 +684,28 @@ public class VoiceControlTests {
             hear(service, "트레이딩뷰 실스크 차트 분석해 줘");
             assertEquals("not handed over twice · " + store.phoneLogText(), 1, handed.size());
             assertEquals(dev.jun.gyeot.core.VoiceBrief.ALREADY, store.status);
-            // The home screen in front: no app's screen to work on, the main chat's as before.
+            // The home screen in front: an order still never goes to the main chat (준, 2026-12-06: "퍼레 대화창으로 넘어가는거
+            // 없애줘"): a phone job, with no app named.
             front[0] = launcher;
             hear(service, "왓챠리스트 켜 줘.");
-            assertEquals("handed over from the home screen · " + handed, 2, handed.size());
-            assertEquals("no phone job", 1, jobs.size());
+            for (int i = 0; i < 200 && jobs.size() < 2; i++) { Thread.sleep(10); idle(); }
+            assertEquals("not handed over from the home screen · " + handed, 1, handed.size());
+            assertEquals("a phone job · " + store.phoneLogText(), 2, jobs.size());
+            assertTrue(jobs.get(1), jobs.get(1).endsWith("| 왓챠리스트 켜 줘."));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("명령이라 메인 대화 대신 폰 작업으로"));
             // 준's screenshot: from the home screen too, an order naming an installed app is a phone job on it (트레이딩뷰 →
             // TradingView by its alias), never the main chat opening the watchlist in its own browser tab.
             BuddyActs.installed = () -> List.of("TradingView", "네이버 지도", "YouTube Music");
             dev.jun.gyeot.core.BuddyJobs.clear();
             hear(service, "트레이딩뷰 와치리스트 열어 줘.");
-            for (int i = 0; i < 200 && jobs.size() < 2; i++) { Thread.sleep(10); idle(); }
+            for (int i = 0; i < 200 && jobs.size() < 3; i++) { Thread.sleep(10); idle(); }
             assertEquals("a phone job on the app named · " + store.phoneLogText(), "TradingView | 트레이딩뷰 와치리스트 열어 줘.", jobs.get(jobs.size() - 1));
-            assertEquals("not handed over · " + handed, 2, handed.size());
+            assertEquals("not handed over · " + handed, 1, handed.size());
             dev.jun.gyeot.core.BuddyJobs.clear();
             hear(service, "트레이딩 뷰 와치 리스트 눌러 줘.");
-            for (int i = 0; i < 200 && jobs.size() < 3; i++) { Thread.sleep(10); idle(); }
+            for (int i = 0; i < 200 && jobs.size() < 4; i++) { Thread.sleep(10); idle(); }
             assertEquals("said in two words · " + store.phoneLogText(), "TradingView | 트레이딩 뷰 와치 리스트 눌러 줘.", jobs.get(jobs.size() - 1));
-            assertEquals("not handed over · " + handed, 2, handed.size());
+            assertEquals("not handed over · " + handed, 1, handed.size());
             assertTrue("no LLM was asked", llm.isEmpty());
         } finally {
             VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays; GroqWork.net = realNet;

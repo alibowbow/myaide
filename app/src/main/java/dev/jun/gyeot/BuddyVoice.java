@@ -252,6 +252,7 @@ final class BuddyVoice {
                 if (streamed.compareAndSet(false, true)) g.begin();
                 g.audio(samples, count);
             }
+            @Override public String soFar() { return g != null && streamed.get() ? g.soFar() : ""; }
             @Override public void failed(String why) {
                 if (!on || mine != generation) return;
                 capture = null; if (streamed.get()) g.cancel();
@@ -259,7 +260,12 @@ final class BuddyVoice {
                 if (VoiceCapture.SILENCED.equals(why)) { if (!waitForMicrophone(why)) end("error", micWords()); return; }
                 ownEar = false; ownBroken = true; listen();
             }
-            @Override public void began() { if (on && mine == generation) { heardNow = true; show("listening", gated() ? "♪" : "…"); } }
+            @Override public void began() {
+                if (!on || mine != generation) return;
+                heardNow = true; show("listening", gated() ? "♪" : "…");
+                // The answer's ways opened while the words are said: the quick brain's and Typecast's (no TLS handshake after them).
+                GroqWork.warm(); store.typecast.warm();
+            }
         });
     }
     /**
@@ -973,8 +979,9 @@ final class BuddyVoice {
         /** Typecast's streamed speech (WAV: a header, then 16-bit mono PCM as it is made) into the clip; the bytes that came. */
         private long stream(dev.jun.gyeot.core.SayQueue.Clip clip, String words) {
             long got = 0;
+            // kept: the next sentence's request reuses the connection (TypecastAccount.warm opened it as the user spoke).
             try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", TypecastAccount.API + "/v1/text-to-speech/stream",
-                    Map.of("X-API-KEY", t.key(), "Content-Type", "application/json", "Accept", "audio/wav"), request(voice, words, "wav", tone).toString().getBytes(StandardCharsets.UTF_8), 30_000, clip.cancel)) {
+                    Map.of("X-API-KEY", t.key(), "Content-Type", "application/json", "Accept", "audio/wav"), request(voice, words, "wav", tone).toString().getBytes(StandardCharsets.UTF_8), 30_000, clip.cancel, true)) {
                 if (response.status >= 300) { OpenAiAccount.Http.read(response.body, 64 * 1024); t.refused(response.status); return 0; }
                 // Typecast took it: its credits are spent whether or not all of the sound comes (core/TypecastUsage).
                 t.count(dev.jun.gyeot.core.TypecastUsage.credits(words));

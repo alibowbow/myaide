@@ -27,6 +27,22 @@ public final class VoiceBrief {
     private static final Pattern ASKS = Pattern.compile("분석|조사|검색|알아\\s*봐|찾아\\s*봐|요약|정리해|브리핑|설명해|비교해|뉴스|날씨|시세|주가|차트|환율|지수|실적|종목|코인|비트코인"
         + "|트레이딩\\s*뷰|트뷰|들퍼레|메인\\s*대화|작업창|연구실|브라우저|메타\\s*레이더|마이튜브|에이전트|(?i:tradingview|chatgpt|gpt|claude|gemini)");
 
+    /**
+     * Words that ask for something found out or told (분석, 브리핑, 뉴스, 어때, 얼마, 왜, a question mark …). Only these go to the main
+     * chat; an order with none of them is the phone's or the AI 브라우저's (order).
+     */
+    private static final Pattern INFO = Pattern.compile("분석|조사|검색|알아\\s*봐|찾아\\s*봐|요약|정리|브리핑|설명|비교|뉴스|날씨|시세|주가|환율|지수|실적|어때|어떻|뭐야|뭔지|뭐가|무엇|얼마|몇|언제|어디|왜|알려|말해|읽어|[?？]|(?:까|까요|니|나요|냐)$");
+    /**
+     * Whether the words are an order asking for no answer ("AI 브라우저 틀어줘.", "와치리스트 들어가죠", "탭 하나 새로 띄워 줘"): never
+     * handed to the main chat (준: "퍼레 대화창으로 넘어가는거 없애줘"), done on the phone or in the AI 브라우저 instead.
+     */
+    public static boolean order(String words) {
+        if (words == null || words.isBlank()) return false;
+        String w = words.strip().replaceAll("[.!。]+$", "").strip();
+        // "…들어가 줄래?" asks for it to be done, not for an answer.
+        if (w.matches("(?s).*(?:줄래|줄래요|줘|줘요|주세요|주실래요|줄\\s*수\\s*있어)\\s*[?？]+$")) w = w.replaceAll("[?？]+$", "").strip();
+        return VoiceWords.ordered(w) && !INFO.matcher(w).find();
+    }
     /** Whether the words name work for the AI (see ASKS). */
     public static boolean asks(String words) { return words != null && ASKS.matcher(words).find(); }
 

@@ -31,6 +31,20 @@ public final class VoiceWords {
     // ── "<app> 열어 / 들어가 / 켜 / 실행 / 띄워" ─────────────────────────────────────
 
     private static final Pattern OPEN = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:열어|열어봐|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|띄워\\s*봐)\\s*(?:줘|줘요|줄래|주세요|봐|라)?[.!?。]*$");
+    /**
+     * This app's browser opened by its name, any verb of opening it ("AI 브라우저 틀어줘.", "들퍼레브라우저 열어 줘", "AI 브라우저로 가
+     * 줘", "들퍼레 브라우저 보여 줘"), or by its name alone in a quiet car: 2026-12-06 01:13 "AI 브라우저 틀어줘." was no "…열어 줘",
+     * 디시전 handed it to the main chat, and the main chat said it could not open it.
+     */
+    private static final Pattern OWN_OPEN = Pattern.compile("^(?:저기|좀)?\\s*(.{1,24}?)\\s*(?:을|를|으로|로|에|좀)?\\s*(?:좀\\s*)?(?:열어|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|틀어|보여|가)\\s*(?:줘|줘요|줄래|줄래요|주세요|봐|라|죠|자)?[.!?。]*$");
+    /** The name of this app's browser said with a verb of opening it, or alone (not while something plays); "" otherwise. */
+    public static String opensOwnBrowser(String words, boolean playing) {
+        if (words == null || words.isBlank()) return "";
+        String w = words.strip().replaceAll("[.!?。]+$", "").strip();
+        Matcher m = OWN_OPEN.matcher(w);
+        String name = m.matches() ? m.group(1).strip() : playing ? "" : w;
+        return "browser".equals(AppNavigation.ownScreenNamed(name)) && AppNavigation.ownFirst(name) ? name : "";
+    }
     /** Words that make it more than one thing to open ("카톡 열어서 엄마한테 보내 줘"). */
     private static final Pattern MORE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게");
     /**
@@ -561,6 +575,8 @@ public final class VoiceWords {
         String to = placeSaid(words, places, playing);
         if (to.isEmpty()) to = placeBefore(words, recent, places, playing);
         if (!to.isEmpty()) return of("do", "", "tool", "navigate", "destination", to);
+        String browser = opensOwnBrowser(words, playing);
+        if (!browser.isEmpty()) return of("do", "AI 브라우저 열었어요", "tool", "open_app", "app", browser);
         String named = opens(words);
         if (!named.isEmpty() && app != null) {
             String label = app.apply(named, playing);

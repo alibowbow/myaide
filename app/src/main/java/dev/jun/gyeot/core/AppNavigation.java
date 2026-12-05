@@ -65,6 +65,12 @@ public final class AppNavigation {
         String v = compact(name).replaceAll("(?:앱|어플|화면|창)$", "");
         return !ownScreenNamed(name).isEmpty() && !v.equals("브라우저");
     }
+    /**
+     * Whether words name this app's browser anywhere in them ("AI 브라우저에서 탭 하나 새로 띄워 줘", "들퍼레브라우저 틀어 줘"): an order
+     * for it is the browser's own AI's, never the main chat's (2026-12-06 01:13, "AI 브라우저 틀어줘." went to the main chat, which
+     * answered "여기서는 AI 브라우저를 직접 열 수 없어요"). Other browsers (크롬, 삼성 인터넷, 웹 브라우저) are not it.
+     */
+    public static boolean namesOwnBrowser(String words) { return words != null && BROWSER_NAMED.matcher(compact(words)).find(); }
     /** This app's browser by its names: AI·인앱·앱·우리 브라우저, and 들퍼레 브라우저 as a recognizer writes it (델퍼레, 들프레, 들파레 …). */
     private static final Pattern BROWSER_NAMED = Pattern.compile("(?:(?:들|델|덜|딜)(?:퍼|프|파|펴)(?:레|래|러)(?:앱)?(?:의|에)?|ai|에이아이|인앱|앱|우리|이앱|내부)+(?:인터넷)?브라우저");
     private static final String[][] OWN_NAMES = {{"mytube", "마이튜브", "mytube"}, {"files", "파일탐색기"}, {"phone", "내휴대폰", "내컴퓨터"},

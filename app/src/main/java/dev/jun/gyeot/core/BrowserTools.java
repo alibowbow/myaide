@@ -63,6 +63,22 @@ public final class BrowserTools {
             return u.toASCIIString();
         } catch (Exception e) { throw new IllegalArgumentException("http 또는 https 웹 주소를 입력해 주세요."); }
     }
+    /**
+     * Whether a location a tab's session tells (location) is only the blank document a session starts with, while the tab waits
+     * for its own page: about:blank (or nothing) while the tab, at a web address, still has its page to ask for (needsLoad) or
+     * has a web page loading (loading, "" when none). Such a location never replaces the tab's address: a tab restored at
+     * claude.ai whose session opened before the browser's extension was ready (after an update) took about:blank as its
+     * address and then loaded it (준: "자꾸 블랭크로 바껴 / 특히 업데이트하고난 후").
+     */
+    public static boolean placeholder(String location, String address, boolean needsLoad, String loading) {
+        String l = location == null ? "" : location.strip().toLowerCase(java.util.Locale.ROOT);
+        if (!l.isEmpty() && !l.equals("about:blank") && !l.startsWith("about:blank#") && !l.startsWith("about:blank?")) return false;
+        return web(address) && (needsLoad || web(loading));
+    }
+    private static boolean web(String value) {
+        if (value == null || value.isBlank()) return false;
+        try { url(value); return true; } catch (IllegalArgumentException notWeb) { return false; }
+    }
     public static String origin(String value) {
         URI u = URI.create(url(value));
         int port = u.getPort();

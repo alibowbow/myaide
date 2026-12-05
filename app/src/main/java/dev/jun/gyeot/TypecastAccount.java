@@ -62,6 +62,25 @@ final class TypecastAccount {
 
     boolean connected() { return secrets.has(SecretStore.TYPECAST); }
     String key() { try { return secrets.get(SecretStore.TYPECAST); } catch (Exception e) { return ""; } }
+    /** When a connection to Typecast was last opened ahead (uptime ms), for warm(). */
+    private static volatile long warmAt;
+    /**
+     * Opens the connection to Typecast ahead (its month's usage: free) while the user speaks, so 퍼레's first sentence of the
+     * answer does not wait for a TLS handshake (the stream keeps the connection: BuddyVoice). At most once in two minutes; any
+     * thread; nothing without a key.
+     */
+    void warm() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - warmAt < 120_000 || !connected()) return;
+        warmAt = now;
+        Thread t = new Thread(() -> {
+            String k = key(); if (k == null || k.isBlank()) { warmAt = 0; return; }
+            try (OpenAiAccount.Http.Exchange r = OpenAiAccount.Http.open("GET", API + TypecastUsage.PATH, Map.of("X-API-KEY", k, "Accept", "application/json"), null, 8_000, null, true)) {
+                OpenAiAccount.Http.read(r.body, 64 * 1024);
+            } catch (Exception cold) { warmAt = 0; }
+        }, "gyeot-typecast-warm");
+        t.setDaemon(true); t.start();
+    }
     /** 퍼레's voice: {id, name, model, emotions, age, gender, preview}; empty before a key. */
     JSONObject voice() { try { return new JSONObject(settings.getString(VOICE, "{}")); } catch (Exception e) { return new JSONObject(); } }
     /** The voices kept to choose from, best first. */

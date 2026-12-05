@@ -70,6 +70,8 @@ public final class BrowserActivity extends Activity {
      * even when the screen is made again (rotation, or the process restarting) with the same intent or an older one.
      */
     static final String OPEN = "dev.jun.gyeot.browser.OPEN", OPEN_ID = "dev.jun.gyeot.browser.OPEN_ID";
+    /** An order said for this browser (음성조작, openSaying), given to its own AI once the tabs are back, once per id. */
+    static final String SAY = "dev.jun.gyeot.browser.SAY", SAY_ID = "dev.jun.gyeot.browser.SAY_ID";
     /**
      * Opened from the home screen's left page (ClaudePage): its claude.ai tab again if one is open, and ways back to 홈 (준: "뒤로가기로
      * 홈페이지 돌아가는 건 넣지마, 홈버튼이나 우측 스와이프로"): the ⌂ button and a swipe in from the right edge (HomeEdge); back stays
@@ -556,7 +558,7 @@ public final class BrowserActivity extends Activity {
      * moment after the swipe had ended (준: video 14:54, after 0.4.686).
      */
     @Override protected void onStart() { super.onStart(); slideReset(); coverWithShot(); }
-    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.screenPixels = this::tabPixels; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
+    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.screenPixels = this::tabPixels; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeSay(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
     @Override protected void onPause() {
         // The left page shows this screen as it was in its last picture (freshShot): one taken now would be black (the page lets go).
         progressUiHandler.removeCallbacks(freshShot);
@@ -625,7 +627,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent); setIntent(intent); fromHome(intent);
-        web.post(() -> { consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); });
+        web.post(() -> { consumeTaskNotification(); consumeOpen(); consumeSay(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); });
     }
     /**
      * Opens url in a new tab of the app's browser, the screen brought to the front: a source the main chat cited, or a
@@ -635,6 +637,30 @@ public final class BrowserActivity extends Activity {
         String page = BrowserTools.url(url);
         context.startActivity(new android.content.Intent(context, BrowserActivity.class).putExtra(OPEN, page).putExtra(OPEN_ID, UUID.randomUUID().toString())
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
+    /**
+     * This browser brought to the front with words said for it (음성조작: "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 들어가 줘",
+     * 준: "퍼레 대화창으로 넘어가는거 없애줘": such orders had gone to the main chat): a short order of its own done at once
+     * (core/BrowserSpoken), else the words given to its AI on the tab shown, as if typed in its panel. Started from the
+     * accessibility service when it is on (it may start a screen from behind). False when it could not start.
+     */
+    static boolean openSaying(android.content.Context context, String words) {
+        android.content.Intent intent = new android.content.Intent(context, BrowserActivity.class).putExtra(SAY, words).putExtra(SAY_ID, UUID.randomUUID().toString())
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PhoneService service = PhoneService.current();
+        try { (service != null ? service : context.getApplicationContext()).startActivity(intent); return true; }
+        catch (RuntimeException refused) { return false; }
+    }
+    /** The words openSaying brought, once the tabs are back: its short order, else its AI's task (said in a toast when not taken). */
+    private void consumeSay() {
+        android.content.Intent intent = getIntent();
+        if (!navigationResumed || engine == null || engine.historyRestorePending() || intent == null || !intent.hasExtra(SAY)) return;
+        String words = intent.getStringExtra(SAY), id = intent.getStringExtra(SAY_ID);
+        intent.removeExtra(SAY); intent.removeExtra(SAY_ID);
+        if (words == null || words.isBlank() || id == null || id.isBlank() || opened.contains(id)) return;
+        opened.add(id); while (opened.size() > OPENED_KEPT) opened.remove(opened.iterator().next());
+        if (spokenOrder(words)) return;
+        if (!spoken(words)) toast("AI 브라우저가 아직 준비 중이라 못 받았어요 · 다시 말해 주세요");
     }
     /**
      * The AI 브라우저 from the home screen's left page (ClaudePage): fading in where the left page's card stands, its claude.ai tab
@@ -996,6 +1022,7 @@ public final class BrowserActivity extends Activity {
         // Resolve notification targets only after asynchronous identity/task restoration has settled.
         consumeTaskNotification();
         consumeOpen();
+        consumeSay();
         bindDraftScope();
         if (dictation != null) dictation.validateScope();
         updatePageNavigation();

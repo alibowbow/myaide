@@ -175,5 +175,26 @@ public final class VoiceBackupRegression {
             check("browser".equals(AppNavigation.ownScreenNamed(own)) && AppNavigation.ownFirst(own), "this app's browser, first: " + own);
         check("browser".equals(AppNavigation.ownScreenNamed("브라우저")) && !AppNavigation.ownFirst("브라우저"), "a bare 브라우저: ours after an app of that exact name");
         check(VoiceWords.opens("AI 브라우저 들어가줄래?").equals("AI 브라우저") && VoiceWords.opens("델퍼레 브라우저 들어가 줘.").equals("델퍼레 브라우저"), "the fast path reads the name: " + VoiceWords.opens("AI 브라우저 들어가줄래?"));
+        // 2026-12-06 01:13: "AI 브라우저 틀어줘." was no "…열어 줘": 디시전 handed it to the main chat, which said "여기서는 AI 브라우저를
+        // 직접 열 수 없어요" (준: "Ai 브라우저 여는거 여전히 안돼", "들퍼레브라우저"). Any verb of opening it, with no AI.
+        for (String said : new String[]{"AI 브라우저 틀어줘.", "AI 브라우저 틀어 줘", "들퍼레브라우저 열어 줘", "들퍼레 브라우저 틀어줘", "들퍼레브라우저", "AI 브라우저로 가 줘",
+                "들퍼레 브라우저 보여 줘", "에이아이 브라우저 켜 줘", "AI 브라우저 들어가줄래?", "델퍼레 브라우저 띄워 줘."}) {
+            VoiceWords.Local l = VoiceWords.local(said, false, false, false, java.util.List.of(), (n, e) -> null);
+            check("open_app".equals(l.act() == null ? "" : l.act().optString("tool")) && "browser".equals(AppNavigation.ownScreenNamed(l.act().optString("app"))), "this app's browser opened at once: " + said + " → " + l.kind() + " " + l.act());
+        }
+        check(VoiceWords.opensOwnBrowser("들퍼레브라우저", true).isEmpty(), "its name alone over music is no order");
+        for (String not : new String[]{"크롬 브라우저 틀어 줘", "브라우저 틀어 줘", "노래 틀어 줘", "AI 브라우저에서 탭 하나 새로 띄워 줘", "웹 브라우저 열어 줘"})
+            check(VoiceWords.opensOwnBrowser(not, false).isEmpty(), "not an opening of this app's browser: " + not);
+        // 준: "퍼레 대화창으로 넘어가는거 없애줘": the orders the main chat got that day (nothing moved on the phone) are orders, never
+        // a hand-over; what asks for an answer still goes there.
+        for (String order : new String[]{"와치리스트 들어가죠.", "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.", "현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘.",
+                "AI 브라우저 틀어줘.", "카톡 열어서 엄마 찾아 줘", "트레이딩뷰 들어가 줄래?", "설정에서 블루투스 켜 줘"})
+            check(dev.jun.gyeot.core.VoiceBrief.order(order), "an order, never the main chat's: " + order);
+        for (String ask : new String[]{"트레이딩뷰의 실스크 차트 분석해 줘.", "오늘 나스닥 어때?", "LAES 뉴스 브리핑해 줘", "내일 날씨 알려 줘", "엔비디아 주가 얼마야", "AI 반도체 조사해 줘", "왜 떨어졌어?"})
+            check(!dev.jun.gyeot.core.VoiceBrief.order(ask), "a question for the main chat: " + ask);
+        check(AppNavigation.namesOwnBrowser("AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.") && AppNavigation.namesOwnBrowser("들퍼레브라우저에서 네이버 열어 줘")
+            && !AppNavigation.namesOwnBrowser("크롬 브라우저에서 네이버 열어 줘") && !AppNavigation.namesOwnBrowser("와치리스트 들어가죠"), "an order for this app's browser, by its name anywhere");
+        check(dev.jun.gyeot.core.BrowserSpoken.of("들퍼레 브라우저에서 새 탭 열어 줘") == dev.jun.gyeot.core.BrowserSpoken.Order.NEW_TAB
+            && dev.jun.gyeot.core.BrowserSpoken.of("AI 브라우저에서 탭 하나 새로 띄워 줘") == dev.jun.gyeot.core.BrowserSpoken.Order.NEW_TAB, "the browser's own short order, its name said first");
     }
 }

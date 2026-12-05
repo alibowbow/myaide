@@ -19,8 +19,11 @@
 :root{--top:28px;--bottom:16px;--icon:56px;--dockIcon:52px}
 html,body{background:transparent !important;overflow:hidden;touch-action:manipulation}
 .fan,.pad-body{touch-action:pan-y;overscroll-behavior:none;-webkit-overflow-scrolling:touch}
-/* the pages, side by side; a swipe moves one page (준: "홈화면에서 좌우로 페이지 넘기기가 안돼") */
-#pages{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none}
+/* the pages, side by side; a swipe from a side moves one page (준: "홈화면에서 좌우로 페이지 넘기기가 안돼", "홈화면에서 드래그는 양
+   가장자리에서 드래그할 때만 페이지가 넘어가게 해줘"): they never scroll sideways by themselves (edgeSwipe moves them), and not snapped
+   while a finger or the turn after it moves them (.swiping). */
+#pages{position:absolute;inset:0;display:flex;overflow-x:hidden;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none}
+#pages.swiping{scroll-snap-type:none}
 #pages::-webkit-scrollbar{display:none}
 .page{flex:0 0 100%;height:100%;overflow-y:auto;overflow-x:hidden;scroll-snap-align:start;scroll-snap-stop:always;overscroll-behavior-y:none;scrollbar-width:none;padding-bottom:calc(var(--bottom) + var(--dockTop, 80px) + 38px)}
 .page::-webkit-scrollbar{display:none}
@@ -81,7 +84,7 @@ body.launcher{position:fixed;inset:0}
 #home{overflow:hidden !important;touch-action:manipulation !important;padding-bottom:0 !important}
 #home>.inner{display:flex;flex-direction:column;height:100%;padding-bottom:calc(var(--bottom) + var(--dockTop, 80px) + 28px);box-sizing:border-box}
 #home>.inner>*{flex:none}
-/* A sideways swipe anywhere on 홈, App Library included, turns the page (준: "왼쪽 페이지와 우측 페이지가 안 열려"). */
+/* A sideways swipe from a side of 홈 turns the page, App Library included (edgeSwipe); anywhere else it is the page's own. */
 #home .stacks{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:none;align-content:start;touch-action:manipulation;scrollbar-width:none}
 #home .stacks::-webkit-scrollbar{display:none}
 .stack{display:flex;flex-direction:column;align-items:center;gap:7px;border:0;background:none;padding:0;font:inherit;color:var(--ink);min-width:0}
@@ -919,30 +922,60 @@ el("dots").addEventListener("click", e => {
 });
 el("claudeOpen").addEventListener("click", () => B && B.open("claude"));
 /*
-  A clear sideways swipe turns the page wherever it starts (준: "좌우페이지 넘기기가 잘안돼 아래영역에서는 넘기기가 안되고 특정영역에서
-  드래그해야만 넘겨져"): the phone's own scroll does it; when it did not (the finger started on something that kept the touch), the
-  page is turned here on lifting. Not while an icon is carried or a folder held.
+  Pages turn only from a side (준: "홈화면에서 드래그는 양 가장자리에서 드래그할 때만 페이지가 넘어가게 해줘", "퍼레랑 놀다가 자꾸
+  페이지가 넘어가서 그래"): a finger put down within EDGE of the left or right side and drawn mostly sideways moves the pages under
+  it, and on lifting they turn when drawn TURN of the way or flung (FLING px/ms that way), else go back; the left page, which opens
+  the AI 브라우저, only past LEFT_PULL and never by a fling (leftPull). Anywhere else a sideways drag is the page's own (퍼레, a toy,
+  a widget) and never turns the page. Not while an icon is carried or a folder held; 퍼레 and the care card at a side keep it too.
 */
-(function swipes() {
-  let x0 = null, y0 = 0, t0 = 0, left0 = 0, pullX = null, pullFrom = 0;
+const EDGE = 36, TURN = 0.25, FLING = 0.45;
+/** Snapping is off while the pages move under the finger and through the turn after it (#pages.swiping). */
+let swipeOn = 0;
+function swiping(on) {
+  clearTimeout(swipeOn);
+  if (on) { pagesBox.classList.add("swiping"); return; }
+  swipeOn = setTimeout(() => pagesBox.classList.remove("swiping"), 650);
+}
+/** Whether a finger put down at x (from the pages' left) is at a side, where it may turn the page. */
+function atSide(x, w) { return x <= EDGE || x >= w - EDGE; }
+(function edgeSwipe() {
+  let d = null;
   pagesBox.addEventListener("touchstart", e => {
+    d = null;
+    if (e.touches.length !== 1 || dragging || holding || document.body.classList.contains("covered")) return;
     // A satellite shortcut held keeps the finger: its drag aims, it never turns the page (satHeld).
-    if (e.target.closest("#shorts [aria-haspopup]")) { x0 = null; pullX = null; return; }
-    pullX = e.touches.length === 1 && CLAUDE ? e.touches[0].clientX : null; pullFrom = pagesBox.scrollLeft;
-    if (e.touches.length !== 1 || e.target.closest(".chips,.page.custom,.buddy,.care")) { x0 = null; return; }
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); left0 = pagesBox.scrollLeft;
+    if (e.target.closest("#shorts [aria-haspopup],.buddy,.care")) return;
+    const t = e.touches[0], r = pagesBox.getBoundingClientRect();
+    if (!r.width || !atSide(t.clientX - r.left, r.width)) return;
+    d = {x0: t.clientX, y0: t.clientY, left0: pagesBox.scrollLeft, w: r.width, on: false, x: t.clientX, at: Date.now(), v: 0};
   }, {passive: true});
-  pagesBox.addEventListener("touchend", e => {
-    const t = e.changedTouches[0];
-    if (pullX != null) { const to = leftPull(pullFrom, pagesBox.scrollLeft, t.clientX - pullX); pullX = null; if (to != null) { x0 = null; if (to === 1) { backUntil = Date.now() + 500; setTimeout(() => tellLeft(true), 520); } toPage(to, true); return; } }
-    if (x0 == null) return; const dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
-    if (dragging || holding || document.body.classList.contains("covered")) return;
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.6 || Date.now() - t0 > 900) return;
-    if (Math.abs(pagesBox.scrollLeft - left0) > 6) return; // the phone turned it already
-    const to = Math.max(0, Math.min(1 + PAGES.length, pageAt + (dx < 0 ? 1 : -1)));
-    if (to !== pageAt) toPage(to, true);
+  pagesBox.addEventListener("touchmove", e => {
+    if (!d || e.touches.length !== 1) return;
+    const t = e.touches[0], dx = t.clientX - d.x0, dy = t.clientY - d.y0;
+    if (!d.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.2 || dragging || holding) { d = null; return; } // up or down: the page's own scroll
+      d.on = true; swiping(true);
+    }
+    // Passive (the pages' own scroll is never held up): nothing scrolls sideways by itself here, so nothing needs stopping.
+    const now = Date.now(); if (now > d.at) { d.v = (t.clientX - d.x) / (now - d.at); d.x = t.clientX; d.at = now; }
+    pagesBox.scrollLeft = Math.max(0, Math.min((1 + PAGES.length) * d.w, d.left0 - dx));
   }, {passive: true});
-  pagesBox.addEventListener("touchcancel", () => { x0 = null; pullX = null; }, {passive: true});
+  const end = (t, cancelled) => {
+    const s = d; d = null; if (!s || !s.on) return;
+    const from = Math.round(s.left0 / s.w), dx = t ? t.clientX - s.x0 : 0;
+    let to = from;
+    if (!cancelled && dx) {
+      const way = dx > 0 ? -1 : 1;
+      if (Math.abs(dx) >= TURN * s.w || Math.abs(s.v) >= FLING && Math.sign(s.v) === Math.sign(dx)) to = from + way;
+      // The left page opens the AI 브라우저: only a real pull takes the pages there (leftPull), never a flick.
+      const pull = leftPull(s.left0, pagesBox.scrollLeft, dx);
+      if (pull != null) { to = pull; if (pull === 1) { backUntil = Date.now() + 500; setTimeout(() => tellLeft(true), 520); } }
+    }
+    toPage(Math.max(0, Math.min(1 + PAGES.length, to)), true); swiping(false);
+  };
+  pagesBox.addEventListener("touchend", e => end(e.changedTouches[0], false), {passive: true});
+  pagesBox.addEventListener("touchcancel", () => end(null, true), {passive: true});
 })();
 /*
   The left page opens the AI 브라우저, so a light touch must not carry the pages there (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도

@@ -58,15 +58,16 @@ final class BrainPicker {
     }
     /**
      * 퍼레 두뇌 in the app's one model menu (ModelPopover) at the chip or row that was tapped (준: "두뇌를 설정가능하게 해줘"; CLAUDE.md:
-     * 누르면 열리는 메뉴도 하나다): the AI's models with 생각 깊이 and 다른 AI as every chat input has them, then 퍼레's own rows: 빠른 두뇌
-     * (Qwen, NVIDIA, both) and 실패하면 (its backup: Grok 4.7 by default, none, or any connected AI). A model picked is 퍼레's own
+     * 누르면 열리는 메뉴도 하나다): the AI's models with 생각 깊이 and 다른 AI as every chat input has them (never Antigravity: too slow
+     * for a turn of talk), then 퍼레's own rows: 빠른 두뇌 (Qwen, NVIDIA, both; with 퍼레's own AI it says the first word and does the
+     * things to do) and 실패하면 (its backup: Grok 4.7 by default, none, or any connected AI). A model picked is 퍼레's own
      * (the main chat's choice untouched). 모델 설정 opens the full picker (show). An AI not connected yet opens the full picker too.
      */
     static ModelPopover popover(Activity a, Ui ui, View anchor, Runnable changed) {
         AppStore store = ((GyeotApp) a.getApplication()).store(); String now = BuddyTalk.brain(a);
         ScopedModels scope; try { scope = ScopedModels.buddy(store); } catch (Exception e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return null; }
         String engine = scope.engine();
-        if (engine == null || engine.isBlank() || !store.ready(engine)) { show(a, ui, changed); return null; }
+        if (engine == null || engine.isBlank() || !store.ready(engine) || dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine)) { show(a, ui, changed); return null; }
         if (store.groq.connected() && System.currentTimeMillis() - store.groq.modelsAt() > 24 * 3_600_000L) store.groq.check();
         boolean custom = BuddyTalk.CUSTOM.equals(now);
         Runnable mine = () -> { BuddyTalk.brain(a, BuddyTalk.CUSTOM); store.settings.edit().putBoolean(BuddyTalk.PICKED, true).apply(); changed.run(); };
@@ -82,12 +83,13 @@ final class BrainPicker {
             try { scope.chooseEngine(e); } catch (Exception failed) { Toast.makeText(a, failed.getMessage(), Toast.LENGTH_LONG).show(); return; }
             if (!store.ready(e)) Toast.makeText(a, dev.jun.gyeot.core.WorkBook.author(e) + "은(는) 설정 → AI 연결에서 먼저 연결해 주세요", Toast.LENGTH_LONG).show();
             mine.run();
-        }, () -> show(a, ui, changed), null, mine).onSame(mine);
+        }, () -> show(a, ui, changed), null, mine).onSame(mine).without(dev.jun.gyeot.core.WorkBook.ANTIGRAVITY);
         if (!custom) menu.unmarked();
         java.util.List<ModelPopover.Pick> quick = new java.util.ArrayList<>();
         String[][] fast = {{BuddyTalk.QWEN, "Qwen · Groq", "가장 빨라요 · 늦으면 NVIDIA"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 Qwen"}, {BuddyTalk.BOTH, "Qwen과 NVIDIA 함께", "먼저 온 답"}};
         for (String[] q : fast) quick.add(new ModelPopover.Pick(q[1], q[2], q[0].equals(now), () -> { BuddyTalk.brain(a, q[0]); changed.run(); }));
-        menu.extraSide("빠른 두뇌", custom ? "안 씀" : chip(a), quick);
+        // With 퍼레's own AI the quick brain still says the first word and does the things to do (BuddyDeep).
+        menu.extraSide("빠른 두뇌", custom ? "첫마디·할 일" : chip(a), quick);
         menu.extraSide("실패하면", BuddyTalk.backupLabel(store), backups(a, store, changed));
         menu.show(anchor);
         return menu;
@@ -103,6 +105,7 @@ final class BrainPicker {
             if (!store.ready(e)) continue;
             String model = chat.model(e); if (model == null || model.isBlank()) continue;
             if (dev.jun.gyeot.core.WorkBook.GROK.equals(e) && dev.jun.gyeot.core.GrokWork.MODEL.equals(model)) continue; // the default row already
+            if (dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(e)) continue; // too slow for a turn of talk (준: "안티그래비티 없애고")
             rows.add(new ModelPopover.Pick(dev.jun.gyeot.core.WorkBook.author(e), roster.label(e, model), e.equals(b), () -> { BuddyTalk.backup(store, e); changed.run(); }));
         }
         return rows;
@@ -130,6 +133,7 @@ final class BrainPicker {
         menu.body.addView(ui.sectionHeader("앱의 AI · 모델 직접 고르기"));
         LinearLayout engines = ui.group();
         for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES) {
+            if (dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine)) continue; // too slow for a turn of talk (준: "안티그래비티 없애고")
             boolean ready = store.ready(engine); int count = ready ? roster.catalog(engine).length() : 0;
             int[] look = engineLook(engine);
             String sub = !ready ? "연결 안 됨 · 설정 → AI 연결에서 연결해요" : engine.equals(usedEngine) ? roster.label(engine, scope.model(engine)) + " · 모델 " + count + "개" : "모델 " + count + "개";

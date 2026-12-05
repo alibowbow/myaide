@@ -33,9 +33,10 @@ import org.robolectric.util.ReflectionHelpers;
  * 조합가자", "퍼레에게도 음성조작에 있는 내목소리를 인식 기능연결하자 / 내목소리가 아니면 대화는 가능하지만 폰조작에 제약이 있는 것 /
  * 그리고 우리 대장님이 아니네라고 인지하기"), with a fake Live connection, a fake microphone and a fake speaker model: the sound
  * goes to Gemini as it is said and its words reach the brain; the owner's voice may do things, another voice only talks
- * (no phone actions, its own talk kept, 퍼레 told to notice); a refused key falls to Whisper. Also 퍼레's brain by default
- * (Antigravity · Gemini 4 Hydrogen · low, Grok 4.7 as its backup: "퍼레 대화는 기본으로 안티그래비티 제미나이4 하이드로젠 낮음으로
- * 해줘", "백업으로 그록 4.7") and the song playing now in what 퍼레 reads ("음악틀어주면 그 노래에 대해 이야기 나눌 수도 있고").
+ * (no phone actions, its own talk kept, 퍼레 told to notice); a refused key falls to Whisper. Also 퍼레's brain (never
+ * Antigravity: "안티그래비티 없애고 내가 선택한 모델로 바로 적용"; the chosen model answers what needs thought after the quick brain's
+ * first word: "반사두뇌 아이디어 괜춘"; Grok 4.7 as its backup: "백업으로 그록 4.7") and the song playing now in what 퍼레 reads
+ * ("음악틀어주면 그 노래에 대해 이야기 나눌 수도 있고").
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
@@ -204,114 +205,147 @@ public class BuddyEarTests {
         } finally { talk.stop(); }
     }
 
-    /** Antigravity · Gemini 4 Hydrogen · low by default once, Grok 4.7 when it fails or is slow; a brain the user taps stays. */
-    @Test public void hydrogenByDefaultAndGrokAsItsBackup() throws Exception {
+    /** ChatGPT connected with an API key, GPT-6.1-Sol listed (as ConnectionCheckTests: a sealed placeholder, no request made). */
+    static void connectGpt(AppStore store) throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.OPENAI, "iv:sealed").commit();
+        store.settings.edit().putString("openaiModels", new JSONArray().put(new JSONObject().put("id", "gpt-6.1-sol").put("name", "GPT-6.1-Sol")).toString())
+            .putString("openaiModel", "gpt-6.1-sol").putLong("openaiModelsAt", System.currentTimeMillis()).putString("openaiModelsEpoch", "initial").commit();
+        assertTrue(store.ready(WorkBook.CHATGPT));
+    }
+
+    /**
+     * 준, 2026-12-06 ("안티그래비티 없애고 내가 선택한 모델로 바로 적용"): a phone with the 2026-12-05 default (Antigravity · Gemini 4
+     * Hydrogen) thinks with the main chat's model once; with Antigravity in the main chat too, the quick brains. Antigravity is
+     * never asked, picked or as the backup. ChatGPT failing or slow: Grok 4.7 answers; a brain the user taps stays.
+     */
+    @Test public void antigravityLeavesTheBrainForTheMainChatsModel() throws Exception {
         GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
         AppStore store = BrowserModelTests.antigravity();
-        JSONArray agy = new JSONArray(store.settings.getString("agyModels", "[]"));
-        agy.put(new JSONObject().put("id", "gemini-4-hydrogen-high").put("name", "Gemini 4 Hydrogen (High)")).put(new JSONObject().put("id", "gemini-4-hydrogen-low").put("name", "Gemini 4 Hydrogen (Low)"));
-        store.settings.edit().putString("agyModels", agy.toString()).commit();
-        assertEquals("the default brain", BuddyTalk.CUSTOM, BuddyTalk.brain(app));
+        android.content.SharedPreferences prefs = app.getSharedPreferences("buddyTalk", 0);
+        ScopedModels.buddy(store).preset(WorkBook.ANTIGRAVITY, "gemini-4-hydrogen-low", "low");
+        prefs.edit().putBoolean(BuddyTalk.HYDROGEN_SET, true).putString(BuddyTalk.BRAIN, BuddyTalk.CUSTOM).commit();
+        connectGpt(store);
+        ScopedModels.main(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "low");
+        assertEquals(BuddyTalk.CUSTOM, BuddyTalk.brain(app));
         ScopedModels own = ScopedModels.buddy(store);
-        assertEquals(WorkBook.ANTIGRAVITY, own.engine());
-        assertTrue(own.model(WorkBook.ANTIGRAVITY), own.model(WorkBook.ANTIGRAVITY).startsWith("gemini-4-hydrogen"));
-        assertEquals("low", own.effort(WorkBook.ANTIGRAVITY, own.model(WorkBook.ANTIGRAVITY)));
+        assertEquals("the main chat's AI", WorkBook.CHATGPT, own.engine());
+        assertEquals("gpt-6.1-sol", own.model(WorkBook.CHATGPT));
+        assertEquals("low", own.effort(WorkBook.CHATGPT, "gpt-6.1-sol"));
+        assertTrue("once", prefs.getBoolean(BuddyTalk.NO_AGY, false));
 
         ReflectionHelpers.setField(store.grok, "accountId", "acct");
         List<ScopedModels.Answer> ways = BuddyTalk.answerers(store);
         assertEquals(2, ways.size());
-        assertEquals(WorkBook.ANTIGRAVITY, ways.get(0).engine());
+        assertEquals(WorkBook.CHATGPT, ways.get(0).engine());
         assertEquals(WorkBook.GROK, ways.get(1).engine()); assertEquals("grok-4.7", ways.get(1).model());
 
-        // Antigravity fails: Grok answers, and says why.
+        // ChatGPT fails: Grok answers, and says why. Slow: Grok after the wait.
         List<String> asked = new CopyOnWriteArrayList<>();
-        BuddyTalk.customAsk = (s, by, instructions, input, cancel) -> {
+        BuddyTalk.customAsk = (s, by, instructions, input, cancel, onText) -> {
             asked.add(by.engine());
-            if (WorkBook.ANTIGRAVITY.equals(by.engine())) throw new java.io.IOException("agy exited 1");
+            if (WorkBook.CHATGPT.equals(by.engine())) throw new java.io.IOException("HTTP 500");
             return "그록이 답해";
         };
         assertEquals("그록이 답해", BuddyTalk.askCustom(store, "rules", "hi", null));
-        assertEquals(List.of(WorkBook.ANTIGRAVITY, WorkBook.GROK), asked);
+        assertEquals(List.of(WorkBook.CHATGPT, WorkBook.GROK), asked);
         assertTrue(BuddyTalk.CUSTOM_BY.get(), BuddyTalk.CUSTOM_BY.get().contains("Grok"));
-        // Slow: Grok after the wait.
         asked.clear();
-        BuddyTalk.customAsk = (s, by, instructions, input, cancel) -> {
+        BuddyTalk.customAsk = (s, by, instructions, input, cancel, onText) -> {
             asked.add(by.engine());
-            if (WorkBook.ANTIGRAVITY.equals(by.engine())) { Thread.sleep(2_000); return "늦은 답"; }
+            if (WorkBook.CHATGPT.equals(by.engine())) { Thread.sleep(2_000); return "늦은 답"; }
             return "그록이 먼저";
         };
         assertEquals("그록이 먼저", BuddyTalk.askCustom(store, "rules", "hi", null, 300));
         assertTrue(BuddyTalk.CUSTOM_BY.get(), BuddyTalk.CUSTOM_BY.get().contains("시간 초과"));
 
-        // A brain the user picks stands (the default is set once).
-        BuddyTalk.brain(app, BuddyTalk.QWEN);
+        // Antigravity picked again, or as the backup: never asked.
+        ScopedModels.buddy(store).preset(WorkBook.ANTIGRAVITY, "gemini-4-neon-low", "low");
+        ways = BuddyTalk.answerers(store);
+        assertEquals(1, ways.size()); assertEquals(WorkBook.GROK, ways.get(0).engine());
+        BuddyTalk.backup(store, WorkBook.ANTIGRAVITY);
+        assertTrue("no Antigravity at all", BuddyTalk.answerers(store).stream().noneMatch(w -> WorkBook.ANTIGRAVITY.equals(w.engine())));
+
+        // Antigravity in the main chat too: the quick brains.
+        prefs.edit().remove(BuddyTalk.NO_AGY).putString(BuddyTalk.BRAIN, BuddyTalk.CUSTOM).commit();
+        ScopedModels.main(store).preset(WorkBook.ANTIGRAVITY, "gemini-4-neon-low", "low");
         assertEquals(BuddyTalk.QWEN, BuddyTalk.brain(app));
+
+        // A brain the user picks stands (the move is made once).
+        BuddyTalk.brain(app, BuddyTalk.CUSTOM);
+        assertEquals(BuddyTalk.CUSTOM, BuddyTalk.brain(app));
     }
 
     /**
-     * 준, 2026-12-05 ("완전히 망가져버렸어 대화 자체가 안돼"): Antigravity took 7–12 s a turn. The quick brain (Groq) answers too once
-     * the chosen AI has been quiet for VOICE_RACE_MS; the first good answer is said, the other stopped, and no backup asked after.
+     * 준, 2026-12-06 ("말하자 말자 대답하는", "반사두뇌 아이디어 괜춘"): a question that needs thought is the chosen model's (ChatGPT
+     * here), the quick brain (Groq) saying a first short word before it; the answer said sentence by sentence as it streams, after
+     * that word. A first word later than the answer's first sentence is not said; with ChatGPT and Grok out, the quick brain
+     * answers it all; a thing to do written by the chosen model is done, never said.
      */
-    @Test public void aSlowChosenAiIsRacedByTheQuickBrain() throws Exception {
+    @Test public void aThoughtfulQuestionIsTheChosenModelsAfterAQuickFirstWord() throws Exception {
         GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
-        AppStore store = BrowserModelTests.antigravity();
-        JSONArray agy = new JSONArray(store.settings.getString("agyModels", "[]"));
-        agy.put(new JSONObject().put("id", "gemini-4-hydrogen-low").put("name", "Gemini 4 Hydrogen (Low)"));
-        store.settings.edit().putString("agyModels", agy.toString()).commit();
-        assertEquals("the default brain, Hydrogen", BuddyTalk.CUSTOM, BuddyTalk.brain(app));
+        AppStore store = app.store();
+        connectGpt(store);
         BrowserModelTests.groq(store);
         ReflectionHelpers.setField(store.grok, "accountId", "acct");
-        assertEquals(WorkBook.ANTIGRAVITY, BuddyTalk.answerers(store).get(0).engine());
-        long was = BuddyTalk.VOICE_RACE_MS; BuddyTalk.VOICE_RACE_MS = 400;
-        List<String> groq = new CopyOnWriteArrayList<>(), asked = new CopyOnWriteArrayList<>();
+        ScopedModels.buddy(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "low");
+        assertEquals(BuddyTalk.CUSTOM, BuddyTalk.brain(app));
+        assertEquals(WorkBook.CHATGPT, BuddyTalk.answerers(store).get(0).engine());
+        List<String> groq = new CopyOnWriteArrayList<>(), asked = new CopyOnWriteArrayList<>(), rules = new CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicLong leadDelay = new java.util.concurrent.atomic.AtomicLong();
         GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
-            groq.add(new String(body, java.nio.charset.StandardCharsets.UTF_8));
-            return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("choices", new JSONArray().put(new JSONObject().put("message", new JSONObject().put("content", "빠른 답이야!")))).toString());
+            String b = new String(body, java.nio.charset.StandardCharsets.UTF_8); groq.add(b);
+            boolean lead = b.contains("첫 반응 한 문장만") || b.contains("\\uccab \\ubc18\\uc751");
+            if (lead) Thread.sleep(leadDelay.get());
+            return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("choices", new JSONArray().put(new JSONObject().put("message", new JSONObject().put("content", lead ? "오, 좋은 질문이야!" : "빠른 답이야!")))).toString());
         };
-        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
-        try {
-            // Slow: the quick brain's answer is said, Antigravity is stopped, Grok (its backup) is never asked.
-            BuddyTalk.customAsk = (st, by, instructions, input, cancel) -> {
-                asked.add(by.engine());
-                java.util.concurrent.CountDownLatch gone = new java.util.concurrent.CountDownLatch(1);
-                cancel.set(() -> { stopped.set(true); gone.countDown(); });
-                if (gone.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new java.io.IOException("agy stopped");
-                return "늦은 답";
-            };
-            java.util.concurrent.atomic.AtomicReference<String> said = new java.util.concurrent.atomic.AtomicReference<>();
-            long begun = System.currentTimeMillis();
-            BuddyTalk.reply(app, new BuddyTalk.Ask("오늘 하루 어땠어?", List.of(), false, a -> {}, null, said::set, why -> said.set("실패: " + why), false, ""));
-            settle(() -> said.get() != null && stopped.get());
-            assertEquals("빠른 답이야!", said.get());
-            assertTrue("not before the race began: " + (System.currentTimeMillis() - begun), System.currentTimeMillis() - begun >= 400);
-            assertTrue("Antigravity stopped", stopped.get());
-            Thread.sleep(300);
-            assertEquals("no backup asked after the quick brain answered", List.of(WorkBook.ANTIGRAVITY), asked);
-            assertEquals(1, groq.size());
-            assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.startsWith("빠른 두뇌"));
+        java.util.concurrent.atomic.AtomicLong deepDelay = new java.util.concurrent.atomic.AtomicLong(400);
+        BuddyTalk.customAsk = (st, by, instructions, input, cancel, onText) -> {
+            asked.add(by.engine()); rules.add(instructions);
+            Thread.sleep(deepDelay.get());
+            onText.accept("하늘이 파란 건 햇빛이 ");
+            onText.accept("공기에 부딪혀 흩어지기 때문이야. ");
+            Thread.sleep(100);
+            onText.accept("파란빛이 더 잘게 흩어지거든.");
+            return "하늘이 파란 건 햇빛이 공기에 부딪혀 흩어지기 때문이야. 파란빛이 더 잘게 흩어지거든.";
+        };
+        String deep = "하늘이 파란 건 햇빛이 공기에 부딪혀 흩어지기 때문이야. 파란빛이 더 잘게 흩어지거든.";
+        List<String> parts = new CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<String> said = new java.util.concurrent.atomic.AtomicReference<>();
+        BuddyTalk.reply(app, new BuddyTalk.Ask("하늘은 왜 파란 거야?", List.of(), false, a -> {}, parts::add, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertEquals("the quick first word, then the chosen model's answer", "오, 좋은 질문이야! " + deep, said.get());
+        assertEquals(List.of("오, 좋은 질문이야!", "하늘이 파란 건 햇빛이 공기에 부딪혀 흩어지기 때문이야.", "파란빛이 더 잘게 흩어지거든."), parts);
+        assertEquals(List.of(WorkBook.CHATGPT), asked);
+        assertTrue("told a first word went before it", rules.get(0).contains(dev.jun.gyeot.core.BuddyDeep.AFTER_LEAD.strip()));
+        assertEquals("the quick brain asked once, for the first word only", 1, groq.size());
+        assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.startsWith("빠른 두뇌 첫마디 + ChatGPT"));
 
-            // Quick: Antigravity's answer is said (its thing to do, written as a fenced block, done), Groq never asked.
-            groq.clear(); asked.clear(); said.set(null);
-            List<JSONObject> done = new CopyOnWriteArrayList<>();
-            BuddyTalk.customAsk = (st, by, instructions, input, cancel) -> { asked.add(by.engine()); return "좋아, 꺼낼게!\n```json\n{\"tool\": \"buddy_toy\", \"args\": {\"toy\": \"주사위\"}}\n```"; };
-            BuddyTalk.reply(app, new BuddyTalk.Ask("심심한데 같이 놀자", List.of(), false, done::add, null, said::set, why -> said.set("실패: " + why), false, ""));
-            settle(() -> said.get() != null);
-            assertEquals("좋아, 꺼낼게!", said.get());
-            assertEquals(1, done.size()); assertEquals("buddy_toy", done.get(0).optString("tool")); assertEquals("주사위", done.get(0).optString("toy"));
-            Thread.sleep(600);
-            assertTrue("the quick brain not asked: " + groq, groq.isEmpty());
-            assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.contains("Antigravity"));
+        // The answer's first sentence before the first word: the word is not said.
+        groq.clear(); asked.clear(); parts.clear(); said.set(null); leadDelay.set(700); deepDelay.set(0);
+        BuddyTalk.reply(app, new BuddyTalk.Ask("바다는 왜 짠 거야? 설명해 줘", List.of(), false, a -> {}, parts::add, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertEquals(deep, said.get());
+        Thread.sleep(900);
+        assertFalse("no late first word: " + parts, parts.contains("오, 좋은 질문이야!"));
 
-            // Antigravity and Grok both fail at once: the quick brain answers without waiting for the race.
-            groq.clear(); asked.clear(); said.set(null); BuddyTalk.VOICE_RACE_MS = 10_000;
-            BuddyTalk.customAsk = (st, by, instructions, input, cancel) -> { asked.add(by.engine()); throw new java.io.IOException("down"); };
-            begun = System.currentTimeMillis();
-            BuddyTalk.reply(app, new BuddyTalk.Ask("오늘 하루 어땠어?", List.of(), false, a -> {}, null, said::set, why -> said.set("실패: " + why), false, ""));
-            settle(() -> said.get() != null);
-            assertEquals("빠른 답이야!", said.get());
-            assertTrue("at once", System.currentTimeMillis() - begun < 3_000);
-            assertEquals(List.of(WorkBook.ANTIGRAVITY, WorkBook.GROK), asked);
-        } finally { BuddyTalk.VOICE_RACE_MS = was; }
+        // ChatGPT and Grok both out: the quick brain answers it all, after its first word.
+        groq.clear(); asked.clear(); parts.clear(); said.set(null); leadDelay.set(0);
+        BuddyTalk.customAsk = (st, by, instructions, input, cancel, onText) -> { asked.add(by.engine()); Thread.sleep(200); throw new java.io.IOException("down"); };
+        BuddyTalk.reply(app, new BuddyTalk.Ask("하늘은 왜 파란 거야?", List.of(), false, a -> {}, parts::add, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertEquals("오, 좋은 질문이야! 빠른 답이야!", said.get());
+        assertEquals(List.of(WorkBook.CHATGPT, WorkBook.GROK), asked);
+        assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.startsWith("빠른 두뇌 · 글 형식"));
+
+        // A thing to do the chosen model writes its own way (a fenced block): done, never said.
+        groq.clear(); asked.clear(); parts.clear(); said.set(null); leadDelay.set(800);
+        List<JSONObject> done = new CopyOnWriteArrayList<>();
+        BuddyTalk.customAsk = (st, by, instructions, input, cancel, onText) -> { asked.add(by.engine()); return "좋아, 주사위로 해 보자!\n```json\n{\"tool\": \"buddy_toy\", \"args\": {\"toy\": \"주사위\"}}\n```"; };
+        BuddyTalk.reply(app, new BuddyTalk.Ask("주사위 놀이는 어떻게 하는 거야?", List.of(), false, done::add, parts::add, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertEquals("좋아, 주사위로 해 보자!", said.get());
+        assertEquals(1, done.size()); assertEquals("buddy_toy", done.get(0).optString("tool")); assertEquals("주사위", done.get(0).optString("toy"));
+        assertTrue("nothing of the block said: " + parts, parts.stream().noneMatch(p -> p.contains("{") || p.contains("```") || p.contains("tool")));
     }
 
     /** What plays now goes with what 퍼레 reads, with how to talk of it; nothing when nothing titled plays. */

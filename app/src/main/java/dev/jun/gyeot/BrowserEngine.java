@@ -1040,6 +1040,10 @@ final class BrowserEngine {
             }
             @Override public void onLocationChange(GeckoSession session, String url, List<GeckoSession.PermissionDelegate.ContentPermission> permissions, Boolean gesture) {
                 if (!live(tab)) return;
+                // A session opened before its page is asked for (the browser's extension not ready yet, as after an update) first
+                // tells the blank document it starts with: never the tab's address (준: "자꾸 블랭크로 바껴 / 특히 업데이트하고난
+                // 후": a restored claude.ai tab then loaded about:blank under its old title, core/BrowserTools.placeholder).
+                if (BrowserTools.placeholder(url, tab.url, tab.needsLoad, tab.loading ? tab.loadingUrl : "")) return;
                 tab.url = url;
                 navigationCommitted(tab, url);
                 if (tab == current && BrowserTools.googleLogin(url)) status = "Google 로그인 · 직접 진행해 주세요";
@@ -1723,6 +1727,9 @@ final class BrowserEngine {
         JSONArray urls = arr();
         for (Tab tab : tabs) try {
             if (tab.secret) continue; // never restored
+            // A tab at no web address (a blank popup a page opened) is not restored; it no longer keeps every other tab from
+            // being saved (BrowserTools.url threw, and the whole save was given up).
+            if (!tab.url.startsWith("http://") && !tab.url.startsWith("https://")) continue;
             URI u = URI.create(BrowserTools.url(tab.url));
             boolean login = BrowserTools.googleLogin(tab.url);
             // Keep interrupted task memory, never the authentication URL, query or redirect token.

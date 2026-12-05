@@ -82,6 +82,9 @@ final class ModelPopover {
     /** Whether the chosen model is checked: not while the screen thinks with something this menu does not list (퍼레's quick brains). */
     private boolean marked = true;
     ModelPopover unmarked() { marked = false; return this; }
+    /** AIs this menu does not offer (퍼레's brain: not Antigravity, too slow for a turn of talk). */
+    private final java.util.Set<String> without = new java.util.HashSet<>();
+    ModelPopover without(String engine) { without.add(engine); return this; }
 
     private Runnable dismissed;
     /** Runs once the card is closed (a see-through window that holds only this menu closes with it). */
@@ -301,6 +304,7 @@ final class ModelPopover {
         card.addView(caption("다른 AI"));
         String engine = selection.engine();
         for (String option : ENGINES) {
+            if (without.contains(option)) continue;
             String model = selection.model(option);
             String note = catalog.note(option);
             String detail = store.ready(option) ? (model.isBlank() ? "" : catalog.label(option, model)) + (note.isEmpty() ? "" : (model.isBlank() ? "" : " · ") + note) : "연결 필요";

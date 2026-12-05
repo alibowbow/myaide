@@ -1331,37 +1331,44 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(Math.abs(back[0] - back[1]) <= 1 && back[2] === 1, 'on 홈 again, not the left page: ' + JSON.stringify(back));
     assert(!(await reports()).some(r => r[0] < 0.9), 'the app never told of the left page: ' + JSON.stringify(await reports()));
     await p.evaluate(() => { pagesBox.style.scrollSnapType = ''; });
+    // The pages turn only for a drag from a side (준: "홈화면에서 드래그는 양 가장자리에서 드래그할 때만 페이지가 넘어가게 해줘", "퍼레랑
+    // 놀다가 자꾸 페이지가 넘어가서 그래"): a finger put down within EDGE of the left or right side moves them, anywhere else not.
+    const drag = (x0, dx, steps = 6) => p.evaluate(async ([x0, dx, steps]) => {
+      toPage(1, false); pagesBox.classList.remove('swiping');
+      const touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
+      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(x0)], changedTouches: [touch(x0)], bubbles: true }));
+      for (let i = 1; i <= steps; i++) pagesBox.dispatchEvent(new TouchEvent('touchmove', { touches: [touch(x0 + dx * i / steps)], changedTouches: [touch(x0 + dx * i / steps)], bubbles: true }));
+      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(x0 + dx)], bubbles: true }));
+    }, [x0, dx, steps]).then(settle).then(() => p.waitForTimeout(500)).then(() => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100));
+    const width = await p.evaluate(() => pagesBox.getBoundingClientRect().width);
+    const mid = await p.evaluate(async (w) => {
+      toPage(1, false);
+      const touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
+      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(w / 2)], changedTouches: [touch(w / 2)], bubbles: true }));
+      pagesBox.dispatchEvent(new TouchEvent('touchmove', { touches: [touch(w / 2 - w * 0.4)], changedTouches: [touch(w / 2 - w * 0.4)], bubbles: true }));
+      const during = pagesBox.scrollLeft;
+      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(w / 2 - w * 0.4)], bubbles: true }));
+      return [during / w, getComputedStyle(pagesBox).overflowX];
+    }, width);
+    assert(Math.abs(mid[0] - 1) < 0.01 && mid[1] === 'hidden', 'a drag in the middle of 홈 (퍼레, a toy) never moves the pages, which never scroll sideways by themselves: ' + JSON.stringify(mid));
+    assert.strictEqual(await drag(width / 2, -width * 0.6), 1, 'and never turns the page');
+    const next = await p.evaluate(() => Math.min(2, 1 + PAGES.length));
+    assert.strictEqual(await drag(width - 10, -width * 0.35), next, 'a drag from the right side turns to the next page (when there is one)');
+    await p.evaluate(() => { toPage(1, false); }); await settle();
     // A light pull from 홈 toward the left page goes back to 홈 (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도 왼쪽으로 휙 넘어가져");
     // only a pull of LEFT_PULL of the width goes there.
-    const pull = (frac) => p.evaluate(async (frac) => {
-      toPage(1, false); pagesBox.style.scrollSnapType = 'none';
-      const w = pagesBox.getBoundingClientRect().width, x = 60;
-      const touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
-      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(x)], changedTouches: [touch(x)], bubbles: true }));
-      pagesBox.scrollLeft = w - frac * w;
-      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(x + frac * w + 10)], bubbles: true }));
-    }, frac).then(settle).then(() => p.waitForTimeout(500)).then(() => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100));
+    const pull = (frac) => drag(10, frac * width);
     assert.strictEqual(await pull(0.15), 1, 'a light pull: back to 홈 exactly');
     assert.strictEqual(await pull(0.3), 1, 'a third of the way: back to 홈');
     // What the app last heard is 홈, settled: told again, or already so (the same words are not sent twice, and a pull that never
     // left 홈 for the app tells it nothing new; CI failed now and then waiting for a new report).
     try { await until(async () => (await p.evaluate(() => leftSent)).startsWith('1/true/'), 'the app told: 홈, settled'); }
     catch (e) { throw new Error(e.message + ' ' + JSON.stringify((await reports()).slice(-8)) + ' ' + JSON.stringify(await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.clientWidth, pagesBox.getBoundingClientRect().width, pageAt, leftSent]))); }
-    // The phone's fling had begun anyway and carried the pages to the left page: back to 홈, the app not told of it.
+    // A quick flick from the left side, short of LEFT_PULL: back to 홈, the app never told it neared the left page.
     await p.evaluate(() => { window._calls.length = 0; toPage(1, false); window._calls.length = 0; });
-    await p.evaluate(() => {
-      const w = pagesBox.getBoundingClientRect().width, touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
-      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(60)], changedTouches: [touch(60)], bubbles: true }));
-      pagesBox.scrollLeft = w * 0.85;
-      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(60 + w * 0.15)], bubbles: true }));
-      pagesBox.scrollTo({ left: 0, behavior: 'instant' }); pagesBox.dispatchEvent(new Event('scrollend'));
-    });
-    await p.waitForTimeout(500); // the way back to 홈 runs on real time; the page's clock is held meanwhile
+    assert.strictEqual(await drag(10, width * 0.2, 2), 1, 'a flick from the left side: back to 홈');
     await settle();
-    const flung = await reports();
-    assert(!flung.some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(flung));
-    await until(async () => await p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100) === 1, 'back on 홈');
-    assert(!(await reports()).some(r => r[0] <= 0.25), 'never told it neared the left page');
+    assert(!(await reports()).some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(await reports()));
     assert.strictEqual(await pull(0.45), 0, 'most of the way: the left page');
     await p.evaluate(() => { toPage(1, false); pagesBox.style.scrollSnapType = ''; }); await settle();
     // 퍼레와 대화's model, chosen right in the talk (준: "대화모델 설정가능하게 해줘", "대화창에서", "모델선택을 왜 거기에둬? 안하던 행동을

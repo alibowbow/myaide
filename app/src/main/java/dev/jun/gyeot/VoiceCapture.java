@@ -25,6 +25,8 @@ final class VoiceCapture {
          * hears it as it is said (BuddyEar, Gemini Transcribe Live). The chunk is the caller's only for the call.
          */
         default void audio(short[] samples, int count) {}
+        /** The words written so far as it is said ("" none), on the microphone's thread: a finished sentence ends it sooner (SpeechEnd). */
+        default String soFar() { return ""; }
     }
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean stopped;
@@ -47,7 +49,7 @@ final class VoiceCapture {
         catch (SecurityException | IllegalArgumentException refused) { post(() -> heard.failed("마이크를 열지 못했어요")); return; }
         if (mic.getState() != AudioRecord.STATE_INITIALIZED) { mic.release(); post(() -> heard.failed("마이크를 열지 못했어요")); return; }
         Utterance u = new Utterance(waitMs);
-        short[] chunk = new short[800]; boolean began = false; long silencedSince = 0, checkAt = 0;
+        short[] chunk = new short[800]; boolean began = false; long silencedSince = 0, checkAt = 0; String soFar = "";
         // The last 0.4 s before speech began, for audio(): Utterance opens 30 ms into it and keeps the 0.3 s before.
         java.util.ArrayDeque<short[]> before = new java.util.ArrayDeque<>();
         try {
@@ -71,7 +73,11 @@ final class VoiceCapture {
                     for (short[] b : before) heard.audio(b, b.length);
                     before.clear();
                 }
-                if (began) heard.audio(chunk, n);
+                if (began) {
+                    heard.audio(chunk, n);
+                    String now = heard.soFar();
+                    if (now != null && !now.equals(soFar)) { soFar = now; u.hint(dev.jun.gyeot.core.SpeechEnd.whole(now)); }
+                }
                 else { before.addLast(java.util.Arrays.copyOf(chunk, n)); while (before.size() > 8) before.removeFirst(); }
                 if (s == Utterance.State.DONE) { short[] pcm = u.pcm(); post(() -> heard.speech(pcm)); return; }
                 if (s == Utterance.State.SILENT) { post(heard::silent); return; }

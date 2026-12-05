@@ -30,7 +30,8 @@ import org.robolectric.util.ReflectionHelpers;
 /**
  * 퍼레 두뇌 set where it is used (준: "두뇌를 설정가능하게 해줘", 2026-12-05): 퍼레와 대화's chip and 화면 꾸미기's row open the
  * app's one model menu (ModelPopover) at the chip, not a sheet: the AI's models, 생각 깊이, 다른 AI, then 퍼레's own 빠른 두뇌 and
- * 실패하면 (its backup: Grok 4.7 by default, none, or any connected AI, which is then what answers when 퍼레's AI cannot).
+ * 실패하면 (its backup: Grok 4.7 by default, none, or any connected AI, which is then what answers when 퍼레's AI cannot); never
+ * Antigravity, as 퍼레's AI or its backup ("안티그래비티 없애고 내가 선택한 모델로 바로 적용", 2026-12-06).
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = GyeotApp.class, qualifiers = PopupMenuTests.PHONE)
@@ -51,10 +52,12 @@ public class BuddyBrainMenuTests {
 
     @Test public void theBrainAndItsBackupAreChosenInTheModelMenu() throws Exception {
         GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        // Antigravity connected too: never offered for 퍼레 (준, 2026-12-06: "안티그래비티 없애고 내가 선택한 모델로 바로 적용").
         AppStore store = BrowserModelTests.antigravity();
-        JSONArray agy = new JSONArray(store.settings.getString("agyModels", "[]"));
-        agy.put(new JSONObject().put("id", "gemini-4-hydrogen-high").put("name", "Gemini 4 Hydrogen (High)")).put(new JSONObject().put("id", "gemini-4-hydrogen-low").put("name", "Gemini 4 Hydrogen (Low)"));
-        store.settings.edit().putString("agyModels", agy.toString()).commit();
+        BuddyEarTests.connectGpt(store);
+        store.settings.edit().putString("openaiModels", new JSONArray().put(new JSONObject().put("id", "gpt-6.1-sol").put("name", "GPT-6.1-Sol"))
+            .put(new JSONObject().put("id", "gpt-6.1-terra").put("name", "GPT-6.1-Terra")).toString()).commit();
+        ScopedModels.main(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "low");
         ReflectionHelpers.setField(store.grok, "accountId", "acct");
         BrowserModelTests.groq(store);
         assertEquals(BuddyTalk.CUSTOM, BuddyTalk.brain(app));
@@ -76,8 +79,13 @@ public class BuddyBrainMenuTests {
             assertTrue("at the chip " + at[0] + "," + at[1], Math.abs(at[0] - Math.round(200 * dp)) <= 2 && Math.abs(home.brainAnchor.getWidth() - Math.round(140 * dp)) <= 1);
             assertTrue("a small card, not a sheet " + menu.getWidth() / dp, menu.getWidth() <= Math.round(265 * dp));
             View c = card(menu);
-            for (String row : new String[]{"Gemini 4 Hydrogen", "생각 깊이", "다른 AI", "모델 설정", "빠른 두뇌", "실패하면"}) assertNotNull(row, BrowserModelTests.row(c, row));
+            for (String row : new String[]{"GPT-6.1-Sol", "다른 AI", "모델 설정", "빠른 두뇌", "실패하면"}) assertNotNull(row, BrowserModelTests.row(c, row));
             BrowserModelTests.shot(c, "buddy_brain_popover");
+            // 다른 AI: every connected AI but Antigravity.
+            assertTrue(BrowserModelTests.row(c, "다른 AI").performClick()); idle();
+            View others = card(BrowserModelTests.latest());
+            assertNotNull("Grok offered", BrowserModelTests.row(others, "Grok"));
+            assertNull("no Antigravity", BrowserModelTests.row(others, "Antigravity"));
 
             // 실패하면: Grok 4.7 by default, then none, then each connected AI with the main chat's model.
             List<ScopedModels.Answer> ways = BuddyTalk.answerers(store);
@@ -87,6 +95,7 @@ public class BuddyBrainMenuTests {
             assertTrue("a side card", side != menu && side.isShowing());
             View s = card(side);
             for (String row : new String[]{"Grok 4.7 (기본)", "넘기지 않음", "Groq"}) assertNotNull(row, BrowserModelTests.row(s, row));
+            assertNull("no Antigravity as the backup", BrowserModelTests.row(s, "Antigravity"));
             BrowserModelTests.shot(s, "buddy_brain_backup");
             assertTrue(BrowserModelTests.row(s, "Groq").performClick()); idle();
             assertFalse("a pick closes it", menu.isShowing());
@@ -114,12 +123,11 @@ public class BuddyBrainMenuTests {
             tap.accept(new String[]{"brain", "[200,600,140,28]"}); idle();
             menu = BrowserModelTests.latest(); c = card(menu);
             assertNotNull("빠른 두뇌 says Qwen is in use", BrowserModelTests.row(c, "빠른 두뇌"));
-            String mainAgy = ScopedModels.main(store).model(WorkBook.ANTIGRAVITY);
-            assertTrue(BrowserModelTests.row(c, "Gemini 4 Neon").performClick()); idle();
+            assertTrue(BrowserModelTests.row(c, "GPT-6.1-Terra").performClick()); idle();
             assertEquals("a model picked: 퍼레 thinks with it", BuddyTalk.CUSTOM, BuddyTalk.brain(app));
             assertTrue(store.settings.getBoolean(BuddyTalk.PICKED, false));
-            assertEquals(store.antigravity.named("Gemini 4 Neon"), ScopedModels.buddy(store).model(WorkBook.ANTIGRAVITY));
-            assertEquals("the main chat's choice untouched", mainAgy, ScopedModels.main(store).model(WorkBook.ANTIGRAVITY));
+            assertEquals("gpt-6.1-terra", ScopedModels.buddy(store).model(WorkBook.CHATGPT));
+            assertEquals("the main chat's choice untouched", "gpt-6.1-sol", ScopedModels.main(store).model(WorkBook.CHATGPT));
         } finally { shown.pause().stop().destroy(); BuddyTalk.backup(store, ""); }
 
         // 화면 꾸미기's 퍼레 두뇌 row: the same menu at the row.

@@ -165,6 +165,20 @@ final class FileAiOperationsUi {
             default -> throw new IOException("선택한 AI를 지원하지 않아요. 다른 AI로 자동 전송하지 않아요.");
         };
     }
+    /**
+     * As complete, onText hearing the answer: as it streams from ChatGPT and Grok (퍼레's deep turn says its first sentence while the
+     * rest comes), whole at the end from the others. Every letter of the answer reaches onText once.
+     */
+    static String complete(AppStore store, Connection connection, String model, String effort, String instructions, String input, Runnable guard, AtomicReference<Runnable> cancel,
+            java.util.function.Consumer<String> onText) throws Exception {
+        if (onText == null) return complete(store, connection, model, effort, instructions, input, guard, cancel);
+        connection.check(store); guard.run();
+        switch (connection.engine) {
+            case WorkBook.CHATGPT: return OpenAiClient.complete(store.openai, model, web -> instructions, input, false, effort, "standard", guard, cancel, onText).text;
+            case WorkBook.GROK: return GrokWorkClient.complete(store.grok, model, web -> instructions, input, false, effort, guard, cancel, onText).text;
+            default: { String text = complete(store, connection, model, effort, instructions, input, guard, cancel); if (text != null) onText.accept(text); return text; }
+        }
+    }
     static JSONObject claudeRequest(String model, JSONObject info, String instructions, String input, String effort) {
         return ClaudeProtocol.request(model, info, instructions, ClaudeProtocol.ask(input), 32000, effort, false, false, false, 0, "", false, false);
     }
