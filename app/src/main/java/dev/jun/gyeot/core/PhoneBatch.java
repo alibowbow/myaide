@@ -224,10 +224,11 @@ public final class PhoneBatch {
                 // A label: look on the newest screen, then on fresh readings while a new screen is still coming.
                 JSONObject screen = current;
                 Match match = valid(screen) ? find(target, screen) : Match.NONE;
-                long waited = 0; int hunt = 1, scrolls = 0, netMoves = 0;
+                long waited = 0; int hunt = 1, scrolls = 0, netMoves = 0, backStayed = 0; boolean strangeBack = false, reopened = false;
                 Set<String> closed = new HashSet<>(), been = new HashSet<>(); JSONArray cleared = arr();
                 while (match.id() == null && !match.ambiguous()) {
-                    if (waited >= TARGET_WAIT_MS) {
+                    // (Android's permission dialog over the app: no wait for it to go by itself)
+                    if (waited >= TARGET_WAIT_MS || ScreenClear.permissionAsk(screen)) {
                         // Not there after the wait: an app's notice over it is closed (ScreenClear.closer, once per screen and
                         // button), else the list is looked through, down to its end and then up to its top (ScreenClear.list).
                         // These are the app's own moves on a screen it read, not the model's steps: judged by the gate as seen.
@@ -235,13 +236,21 @@ public final class PhoneBatch {
                         String sign = MacroPlay.signature(screen), closer = ScreenClear.closer(screen), list = null;
                         JSONObject move = null, way = null;
                         been.add(sign);
-                        if (closer != null && closed.add(sign + "#" + closer)) {
+                        if (ScreenClear.permissionAsk(screen) && closed.add(sign + "#permission")) {
+                            // Android's permission dialog: nothing granted, nothing refused; back out of it (폰월드 5라운드).
+                            move = obj("action", "back");
+                            cleared.put("permission dialog backed out of (nothing granted)");
+                        } else if (closer != null && closed.add(sign + "#" + closer)) {
                             move = obj("action", "tap", "element", closer, "snapshot_id", screen.optString("snapshot_id"));
                             cleared.put("closed ‘" + ScreenClear.label(screen, closer) + "’");
                         } else if (net != null && "open_app".equals(lastRan) && netMoves < PhoneNet.MOVES && (way = net.next(screen, target)) != null) {
                             // The map's way back to where the label was seen: one move, then the label is looked for again.
                             move = way; put(move, UNSEEN, true); netMoves++;
                             cleared.put("그물 " + PhoneNet.said(way, screen));
+                        } else if (net != null && "open_app".equals(lastRan) && netMoves < PhoneNet.MOVES && net.strange(screen, target) && !ScreenClear.keepsWork(screen)) {
+                            // A screen of the app that leads nowhere the map knows (it came up further in): back toward known ground.
+                            way = obj("action", "back"); move = way; put(move, UNSEEN, true); netMoves++; strangeBack = true;
+                            cleared.put("그물 뒤로 (처음 보는 화면)");
                         } else if (hunt != 0 && scrolls < HUNT_SCROLLS * 2 && (list = ScreenClear.list(screen)) != null) {
                             move = obj("action", hunt > 0 ? "scroll_down" : "scroll_up", "element", list, "snapshot_id", screen.optString("snapshot_id"));
                         }
@@ -250,8 +259,29 @@ public final class PhoneBatch {
                         JSONObject read = moved == null ? null : moved.optJSONObject("screen_after");
                         if (!valid(read)) { read = tools.run("phone_screen", obj("text_only", true)); guard.run(); }
                         if (!valid(read)) { failed = read; current = null; break; }
-                        // A way that came round to a screen it already was on goes no further.
-                        if (way != null && (moved == null || !moved.optBoolean("ok") || been.contains(MacroPlay.signature(read)))) netMoves = PhoneNet.MOVES;
+                        // A way that came round to a screen it already was on goes no further, but for one back that left the
+                        // screen as it was: the keyboard was up, and Android's first back only hides it (폰월드 5라운드).
+                        boolean stayed = MacroPlay.signature(read).equals(sign);
+                        boolean keyboardBack = way != null && "back".equals(way.optString("action")) && stayed && backStayed++ == 0;
+                        if (keyboardBack) been.remove(sign);
+                        if (way != null && !keyboardBack && (moved == null || !moved.optBoolean("ok") || been.contains(MacroPlay.signature(read)))) netMoves = PhoneNet.MOVES;
+                        // Gone out of the app (back from its first screen): no more of the map's moves, but a back from a screen it
+                        // did not know is undone by opening the app again, once (it comes up at its first screen, or where it was):
+                        // from a screen not yet been on, the map's way goes on from there.
+                        if (way != null && !read.optString("app").equals(screen.optString("app")) && !ScreenClear.permissionAsk(screen)) {
+                            int left = netMoves;
+                            netMoves = PhoneNet.MOVES;
+                            if (strangeBack && !reopened) {
+                                reopened = true;
+                                JSONObject again = obj("action", "open_app", "app", screen.optString("app")); put(again, UNSEEN, true);
+                                JSONObject opened = tools.run("phone_action", again); guard.run();
+                                JSONObject back = opened == null ? null : opened.optJSONObject("screen_after");
+                                if (!valid(back)) { back = tools.run("phone_screen", obj("text_only", true)); guard.run(); }
+                                if (valid(back)) { read = back; if (!been.contains(MacroPlay.signature(back))) netMoves = left; }
+                                cleared.put("앱 다시 열기");
+                            }
+                        }
+                        strangeBack = false;
                         if (list != null) {
                             boolean down = hunt > 0, still = moved == null || !moved.optBoolean("ok") || MacroPlay.signature(read).equals(sign);
                             scrolls++;

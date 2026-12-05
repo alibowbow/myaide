@@ -1424,7 +1424,7 @@ public final class MainActivity extends Activity {
                 boolean armed = PhoneService.gate.armed();
                 phoneRow.addView(ui.label(armed ? "폰 조작 켜짐 · “카톡 열어 줘”처럼 말해 보세요. " + Brand.NAME + " 버튼 위에 뜨는 작은 멈춤 버튼으로 바로 멈출 수 있어요." : "폰 조작이 꺼져 있어요.", 13, armed ? ACCENT : MUTED));
                 // By the user's hand, so the voice assistant hears it (PhoneService.stopByUser / armByUser).
-                phoneRow.addView(ui.actions(armed ? ui.chip("폰 조작 끄기", PhoneService::stopByUser) : ui.chip("폰 조작 켜기", () -> {
+                phoneRow.addView(ui.actions(armed ? ui.chip("폰 조작 끄기", () -> PhoneService.stopByUser("앱의 ‘폰 조작 끄기’")) : ui.chip("폰 조작 켜기", () -> {
                     try { PhoneService.armByUser(); } catch (Exception e) { store.error(e.getMessage()); }
                 })));
             }
@@ -5188,7 +5188,7 @@ public final class MainActivity extends Activity {
         // Redrawn after a change, so the status card above says the new state.
         ui.addRow(steps, ui.switchRow("2단계 · 음성 비서의 폰 조작 허용", "음성 대화 중에만 켜져요 · 끄면 다른 앱 화면을 누르지 않아요", allowed, value -> {
             store.settings.edit().putBoolean("phoneControl", value).apply();
-            if (!value) PhoneService.stopByUser();
+            if (!value) PhoneService.stopByUser("설정의 2단계 허용을 끔");
             else if (store.voiceActive && ASSISTANT.equals(store.voiceMode) && PhoneService.connected()) { try { PhoneService.armByUser(); } catch (Exception e) { store.error(e.getMessage()); } }
             store.changed(); showTab(2);
         }), false);

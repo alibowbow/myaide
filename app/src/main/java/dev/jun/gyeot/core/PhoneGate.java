@@ -20,6 +20,8 @@ public final class PhoneGate {
         return () -> { synchronized (PhoneGate.this) { revocations.remove(revoked); } };
     }
     public synchronized boolean armed() { return armed; }
+    /** How many in-flight requests a revoke would cancel now (for saying why one was cancelled). */
+    public synchronized int watching() { return revocations.size(); }
     /** One delegated task can be cancelled without switching off the user's whole voice session. */
     public Task task() { return new Task(this, ticket()); }
     public static final class Task {

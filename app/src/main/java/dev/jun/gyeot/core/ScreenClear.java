@@ -31,7 +31,7 @@ public final class ScreenClear {
 
     /** The words a control shows, squashed (no case, spaces or marks), the way CLOSERS are written. */
     static String squash(String value) {
-        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·•…×✕✖]+", "");
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}’‘“”·•…×✕✖]+", "");
     }
 
     /** Whether leaving reading could lose work: a field holds typed text, or it speaks of unsaved or deleted work (WORK). */
@@ -78,6 +78,27 @@ public final class ScreenClear {
         }
         return found;
     }
+
+    /**
+     * Whether reading is Android's own permission dialog over an app ("‘카카오톡’에서 알림을 보내도록 허용하시겠습니까?", the
+     * map's location ask: 폰월드 5라운드): the permission controller's window with its allow or deny buttons. A run grants
+     * nothing nobody asked for and refuses nothing either: it backs out of the dialog (Android takes back as no answer; the app
+     * may ask again another time), and only from a dialog, never from the permission controller's settings pages.
+     */
+    public static boolean permissionAsk(JSONObject reading) {
+        if (reading == null || !PERMISSION_APP.matcher(reading.optString("app")).matches()) return false;
+        JSONArray all = reading.optJSONArray("elements");
+        for (int i = 0; all != null && i < all.length(); i++) {
+            JSONObject e = all.optJSONObject(i);
+            if (e == null) continue;
+            if (e.optString("vid").matches(".*:id/permission_(?:allow|deny)\\w*_button")) return true;
+            if (DENY.contains(squash(e.optString("text")))) return true;
+        }
+        return false;
+    }
+    private static final Pattern PERMISSION_APP = Pattern.compile("com\\.(?:google\\.)?android\\.permissioncontroller");
+    /** The dialog's refusing button (squashed), which only a permission dialog shows. */
+    private static final List<String> DENY = List.of("허용안함", "허용하지않음", "허용안하기", "dontallow", "donotallow", "deny");
 
     /** The id of the list a row below the fold is looked for in: the largest element that scrolls up and down, or null. */
     public static String list(JSONObject reading) {

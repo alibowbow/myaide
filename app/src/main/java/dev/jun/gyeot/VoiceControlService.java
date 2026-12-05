@@ -790,8 +790,11 @@ public final class VoiceControlService extends Service {
         // The navigation app's own sentences cut off (the microphone caught "경로 안내를 시작합니다." and the recognizer glued 준's
         // "내비게이션 종료해 줘." to it: the whole was dropped). All of it the navigation's: nothing, and a question waiting for a
         // yes still waits.
-        String words = VoiceWords.withoutPrompts(heardWords);
-        if (words.isEmpty()) { remember(heardWords, "무시함(길안내 음성)"); rest(); return; }
+        String unprompted = VoiceWords.withoutPrompts(heardWords);
+        if (unprompted.isEmpty()) { remember(heardWords, "무시함(길안내 음성)"); rest(); return; }
+        // A chart's words misheard (준: "일봉으로 바꿔줘를 일본으로 바꿔줘;;;", TradingView in front): read again as the chart's
+        // before anything decides (core/ChartWords; Gemini Transcribe Live takes no phrase hints).
+        String words = chartWords(unprompted);
         // An act waiting for a yes: a contact act or a phone job while a song played, or the phone's own read-back.
         Held held = waiting;
         if (held != null) {
@@ -1024,11 +1027,16 @@ public final class VoiceControlService extends Service {
         // An installed app named with the order ("트레이딩뷰 와치리스트 열어 줘" from the home screen): there, whatever is in front.
         for (String name : VoiceWords.appsNamed(words)) {
             String app = BuddyActs.installedApp(this, name);
-            if (app != null) return obj("act", "do", "tool", "phone_job", "app", app, "request", words);
+            if (app != null) return obj("act", "do", "tool", "phone_job", "app", app, "request", jobRequest(words));
         }
         String front = PhoneService.frontApp();
         if (front == null || front.isEmpty() || front.equals(getPackageName()) || front.startsWith("com.android.systemui") || homes().contains(front)) return null;
-        return obj("act", "do", "tool", "phone_job", "app", MediaNow.label(this, front), "request", words);
+        return obj("act", "do", "tool", "phone_job", "app", MediaNow.label(this, front), "request", jobRequest(words));
+    }
+    /** A phone job's request: 준's words, and a chart's candle as the chart writes it (1D, 1W, 5m …) beside them. */
+    private static String jobRequest(String words) {
+        String chart = dev.jun.gyeot.core.ChartWords.note(words);
+        return chart.isEmpty() ? words : words + " · " + chart;
     }
     /**
      * An order no tool took: never the main chat's (준: "퍼레 대화창으로 넘어가는거 없애줘", "Ai 브라우저 여는거 여전히 안돼": "와치리스트
@@ -1054,8 +1062,20 @@ public final class VoiceControlService extends Service {
             if (front != null && !front.isEmpty() && !front.equals(getPackageName()) && !front.startsWith("com.android.systemui") && !homes().contains(front)) app = MediaNow.label(this, front);
         }
         store.phoneLog("  · 음성조작 · 명령이라 메인 대화 대신 폰 작업으로" + (app.isEmpty() ? "" : " · " + app));
-        decided(obj("act", "do", "tool", "phone_job", "app", app, "request", words), "", words, by, t, mine);
+        decided(obj("act", "do", "tool", "phone_job", "app", app, "request", jobRequest(words)), "", words, by, t, mine);
     }
+    /** The words read again as a chart's when a chart or trading app is in front (core/ChartWords); as heard otherwise. */
+    private String chartWords(String words) {
+        if (!CHART_SOUNDS.matcher(words).find()) return words;
+        String front = PhoneService.frontApp();
+        if (front == null || front.isEmpty()) return words;
+        String fixed = dev.jun.gyeot.core.ChartWords.fixed(words, dev.jun.gyeot.core.ChartWords.app(front, MediaNow.label(this, front)));
+        String changed = dev.jun.gyeot.core.ChartWords.changed(words, fixed);
+        if (!changed.isEmpty()) store.phoneLog("  · 음성조작 · 차트 앱(" + MediaNow.label(this, front) + ")이라 " + changed + "로 읽음");
+        return fixed;
+    }
+    /** Only words with a sound like a candle's ask which app is in front. */
+    private static final java.util.regex.Pattern CHART_SOUNDS = java.util.regex.Pattern.compile("[일주월]\\s?(?:본|봄|뽕)|원\\s?봉|분\\s?(?:본|봄|뽕)|시간\\s?(?:본|봄|뽕)");
     /** The phone's home screens (their packages). */
     private java.util.Set<String> homes() {
         java.util.Set<String> out = new java.util.HashSet<>();
@@ -1232,7 +1252,7 @@ public final class VoiceControlService extends Service {
         boolean armedHere = armForOne();
         JSONObject result;
         try { result = phone("phone_action", obj("action", "tap", "snapshot_id", tap.optString("snapshot_id"), "element", tap.optString("element")), words, 4_000); }
-        finally { if (armedHere && !store.voiceActive) main.post(PhoneService::stop); }
+        finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 한 번 누르기가 끝나 끔")); }
         t.done = clock.getAsLong(); timed(t);
         if (mine != epoch) return;
         boolean ok = result != null && result.optBoolean("ok");
@@ -1252,7 +1272,7 @@ public final class VoiceControlService extends Service {
         boolean armedHere = armForOne();
         JSONObject tap;
         try { tap = VoiceDecision.pressed(screen(words), said); }
-        finally { if (armedHere && !store.voiceActive) main.post(PhoneService::stop); }
+        finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 한 번 누르기가 끝나 끔")); }
         if (tap == null) { store.phoneLog("  · 음성조작 · 화면에서 ‘" + said + "’ 버튼을 하나로 못 찾아 AI에게"); return false; }
         dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
         t.how = FAST;

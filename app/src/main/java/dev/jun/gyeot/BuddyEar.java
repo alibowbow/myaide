@@ -22,6 +22,12 @@ final class BuddyEar {
         void words(String text);
         /** lasting: it will fail again (the key or its quota refused, the tries ran out): Whisper from now on. */
         void failed(String why, boolean lasting);
+        /**
+         * Gemini was open, had the whole sound and wrote nothing: most likely no speech in it at all (an app's sound, a room's
+         * noise), though a short word is sometimes missed. The caller decides by whose voice it was (BuddyVoice: not the
+         * owner's is dropped, as Whisper writes words of its own into such a sound).
+         */
+        default void unheard(String why) { failed(why, false); }
     }
     /** One Live connection (tests put their own). */
     interface Link { void connect(); boolean send(JSONObject message); void close(); }
@@ -116,10 +122,13 @@ final class BuddyEar {
         main.removeCallbacks(flush); main.removeCallbacks(giveUp);
         if (ready && link != null) link.send(GeminiProtocol.audioStreamEnd());
     }
-    /** The utterance's words came another way (Whisper, asked beside it): its answer is not waited for any more. */
+    /**
+     * The utterance's words came another way (Whisper, asked beside it): its answer is not waited for any more, and its sound
+     * still held for a connection that is opening is not sent (it would be written into the next utterance's words).
+     */
     synchronized void leave() {
         if (closed) return;
-        waiting = null; words.setLength(0);
+        waiting = null; words.setLength(0); held.reset();
         main.removeCallbacks(flush); main.removeCallbacks(giveUp);
     }
     void close() {
@@ -203,9 +212,12 @@ final class BuddyEar {
             main.removeCallbacks(flush);
         }
         if (!text.isEmpty()) w.words(text);
+        else if (heardAll()) w.unheard("답 없음 " + (SystemClock.uptimeMillis() - endedAt) / 100 / 10.0 + "초");
         else w.failed(readyNow() ? "답 없음 " + (SystemClock.uptimeMillis() - endedAt) / 100 / 10.0 + "초" : "연결 " + OPEN_WAIT_MS / 1000 + "초 넘게 안 됨", false);
     }
     private synchronized boolean readyNow() { return ready; }
+    /** Open, and the sound went to Gemini: what it wrote of it (nothing) is its answer, not a connection's failure. */
+    private synchronized boolean heardAll() { return ready && sent; }
     /** The connection ended: the next voice opens another, unless it was refused for good (said to the waiting utterance). */
     private void dropped(int mine, String reason, boolean retryable) {
         Words w = null; String why = reason == null ? "" : GeminiProtocol.explain(reason); boolean lasting = false;

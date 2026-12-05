@@ -157,6 +157,56 @@ final class VoiceControlRegression {
         check(VoiceDecision.options("LPG 재생기 가져", List.of(), null, List.of()).criteria().containsKey("lp_page"), "디시전 has the LP page to pick");
     }
 
+    /**
+     * 2026-12-06 05:37 (TradingView in front): 준's "일봉으로 바꿔줘" was written "일본어로 바꿔줘." (준: "일봉으로 바꿔줘를
+     * 일본으로 바꿔줘;;;"). With a chart app in front an order's misheard candle word is the candle, and the phone job is told
+     * the chart's interval; anywhere else, or words about Japan, a language or a market, stay as heard.
+     */
+    private static void chart1206() {
+        String tv = "com.tradingview.tradingviewapp";
+        check(dev.jun.gyeot.core.ChartWords.app(tv, "TradingView"), "TradingView draws charts");
+        check(dev.jun.gyeot.core.ChartWords.app("com.example.x", "영웅문S#"), "a broker by its label");
+        check(dev.jun.gyeot.core.ChartWords.app("com.dunamu.exchange", ""), "an exchange by its package");
+        check(!dev.jun.gyeot.core.ChartWords.app("com.kakao.talk", "카카오톡"), "카카오톡 is no chart");
+        check(!dev.jun.gyeot.core.ChartWords.app("com.google.android.youtube", "YouTube"), "YouTube is no chart");
+        String[][] fixes = {
+            {"일본어로 바꿔줘.", "일봉으로 바꿔줘."},
+            {"일본으로 바꿔 줘", "일봉으로 바꿔 줘"},
+            {"일본 으로 보여 줘", "일봉으로 보여 줘"},
+            {"차트 일본어로 바꿔줘", "차트 일봉으로 바꿔줘"},
+            {"일본 차트로 바꿔 줘", "일봉 차트로 바꿔 줘"},
+            {"주본으로 바꿔 줘", "주봉으로 바꿔 줘"},
+            {"월본으로 바꿔줘", "월봉으로 바꿔줘"},
+            {"원봉으로 변경해 줘", "월봉으로 변경해 줘"},
+            {"5분본으로 바꿔줘", "5분봉으로 바꿔줘"},
+            {"오분 본으로 바꿔 줘", "오분봉으로 바꿔 줘"},
+            {"4시간 본으로 바꿔 줘", "4시간봉으로 바꿔 줘"},
+            {"일봉으로 바꿔줘", "일봉으로 바꿔줘"},
+        };
+        for (String[] f : fixes) same(f[1], dev.jun.gyeot.core.ChartWords.fixed(f[0], true), "read as the chart's: " + f[0]);
+        for (String w : new String[]{"일본어로 바꿔줘.", "주본으로 바꿔 줘", "5분본으로 바꿔줘"})
+            same(w, dev.jun.gyeot.core.ChartWords.fixed(w, false), "no chart app in front: as heard: " + w);
+        for (String w : new String[]{"언어를 일본어로 바꿔 줘", "일본어로 번역해 줘", "자막 일본어로 바꿔 줘", "일본 시장 보여 줘", "일본 지수로 바꿔 줘", "닛케이 일본으로 바꿔 줘",
+                "일본 주식 보여 줘", "일본어로 말해 줘", "일본 여행 가자", "일본", "일본 엔화 보여 줘"})
+            same(w, dev.jun.gyeot.core.ChartWords.fixed(w, true), "about Japan, a language or a market, even on a chart: " + w);
+        check(dev.jun.gyeot.core.ChartWords.fixed("일본 너무 좋아", true).equals("일본 너무 좋아"), "no order: as heard");
+        check(dev.jun.gyeot.core.ChartWords.fixed("1번으로 바꿔 줘", true).equals("1번으로 바꿔 줘"), "a number's 번 is no candle");
+        String day = dev.jun.gyeot.core.ChartWords.note("일봉으로 바꿔줘.");
+        check(day.contains("1일(1D)") && day.contains("1D · D · 1일"), "the job is told the daily candle as the chart writes it: " + day);
+        check(dev.jun.gyeot.core.ChartWords.note("주봉으로 바꿔 줘").contains("(1W)"), "weekly");
+        check(dev.jun.gyeot.core.ChartWords.note("월봉으로 바꿔 줘").contains("(1M)"), "monthly");
+        check(dev.jun.gyeot.core.ChartWords.note("5분봉으로 바꿔 줘").contains("5분(5m)"), "five minutes");
+        check(dev.jun.gyeot.core.ChartWords.note("십오분봉으로 바꿔 줘").contains("15분(15m)"), "fifteen minutes said in words");
+        check(dev.jun.gyeot.core.ChartWords.note("삼십분봉 보여 줘").contains("30분(30m)"), "thirty minutes");
+        check(dev.jun.gyeot.core.ChartWords.note("4시간봉으로 바꿔 줘").contains("4시간(4h)"), "four hours");
+        check(dev.jun.gyeot.core.ChartWords.note("연봉으로 바꿔 줘").contains("(12M)"), "yearly");
+        same("", dev.jun.gyeot.core.ChartWords.note("일봉 얘기"), "no order: no note");
+        same("", dev.jun.gyeot.core.ChartWords.note("트레이딩뷰 열어 줘"), "no candle: no note");
+        // The job's note asks for nothing VoiceControl holds for a yes (send, call, pay, delete …).
+        check(!VoiceControl.confirmFirst(obj("act", "do", "tool", "phone_job", "app", "TradingView", "request", "일봉으로 바꿔줘 · " + day), true, "일봉으로 바꿔줘"),
+            "the chart's note keeps the job a plain one (not held for a yes over music)");
+    }
+
     private static void noise1205() {
         java.util.Random r = new java.util.Random(5);
         int frames = 120, n = frames * 1600;
@@ -426,7 +476,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

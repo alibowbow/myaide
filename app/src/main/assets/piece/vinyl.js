@@ -1616,12 +1616,24 @@
     Choosing 유튜브 뮤직 with nothing playing opens the sheet on 보관함. The line and its one tap (알림 접근, the Play Store) stay.
   */
   const YVIEWS = [['queue', '대기열'], ['library', '보관함'], ['find', '찾기']];
-  let yview = 'queue', yWant = '', yLib = null, yLibIn = '', yLibT = 0, yLibTries = 0, yLibAsking = null, yFound = null, yFindQ = '', yFinding = false, yGoing = null;
+  let yview = 'queue', yWant = '', yLib = null, yLibIn = '', yLibT = 0, yLibTries = 0, yLibAsking = null, yFound = null, yFindQ = '', yFinding = false, yGoing = null, yKept = null;
+  /**
+   * The queue the sheet shows: the session's, or while YouTube Music shares none for a moment (it skips: 12/6 04:30 녹화, the
+   * sheet folded to one row and back at each step of a row on its way) the last one it shared, while a row is on its way or for
+   * 3 s; its playing row then is the one with the session's title. null: none (just the song).
+   */
+  function yQueue() {
+    if (yst.shared) { yKept = { queue: yst.queue, at: yst.at, t: Date.now() }; return { queue: yst.queue, at: yst.at, kept: false }; }
+    if (!yst.session || !yKept || !(yGoing || Date.now() - yKept.t < 3000)) return null;
+    const at = yKept.queue.findIndex(it => it.title && it.title === yst.title);
+    return { queue: yKept.queue, at: at >= 0 ? at : yKept.at, kept: true };
+  }
   function drawYt(scroll) {
     chipsEl.innerHTML = '';
     headEl.querySelectorAll('.gy-sound,.gy-ytgo,.gy-yview').forEach(b => b.remove());
     const v = yview;
-    aboutEl.textContent = v === 'queue' ? 'YouTube Music' + (yst.qtitle ? ' · ' + yst.qtitle : '') + (yst.shared ? ' · ' + yst.queue.length + '곡' : '')
+    const yq = yQueue();
+    aboutEl.textContent = v === 'queue' ? 'YouTube Music' + (yst.qtitle ? ' · ' + yst.qtitle : '') + (yq ? ' · ' + yq.queue.length + '곡' : '')
       : v === 'library' ? 'YouTube Music · 내 보관함' : 'YouTube Music · 곡 찾기';
     const sw = document.createElement('span'); sw.className = 'gy-sound gy-yview'; sw.setAttribute('role', 'tablist'); sw.setAttribute('aria-label', '유튜브 뮤직 목록');
     sw.innerHTML = YVIEWS.map(([k, w]) => '<button type="button" role="tab" data-yv="' + k + '" aria-selected="' + (k === v) + '" aria-checked="' + (k === v) + '">' + w + '</button>').join('');
@@ -1629,7 +1641,7 @@
     const fixes = { notices: '알림 접근 허용', store: 'Play 스토어에서 받기' };
     addsEl.innerHTML = fixes[yst.fix] ? '<button type="button" class="gy-add gy-ytfix" data-fix="' + yst.fix + '">' + fixes[yst.fix] + '</button>' : '';
     if (v === 'find') addsEl.insertAdjacentHTML('beforeend', '<form class="gy-ysearch"><input type="search" enterkeyhint="search" placeholder="곡·가수 이름" aria-label="곡이나 가수 이름" maxlength="80" value="' + esc(yFindQ) + '"><button type="submit">찾기</button></form>');
-    if (v === 'queue') noteEl.textContent = noteWords || yst.line || (yst.session && !yst.shared ? '유튜브 뮤직이 대기열을 알려 주지 않아 지금 곡만 보여요' : '');
+    if (v === 'queue') noteEl.textContent = noteWords || yst.line || (yst.session && !yq ? '유튜브 뮤직이 대기열을 알려 주지 않아 지금 곡만 보여요' : '');
     else if (v === 'library') noteEl.textContent = noteWords || (yst.fix && yst.fix !== 'menu' ? yst.line : '') || (yLib && yLib.line) || '';
     else noteEl.textContent = noteWords || (yFound && yFound.why) || '';
     let html = '';
@@ -1637,11 +1649,14 @@
       + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span class="gy-dur"></span></button></li>';
     if (v === 'queue') {
       // (no session: nothing to show but why, and where to pick something)
-      const rows = !yst.session ? [] : yst.shared ? yst.queue : [{ id: -1, title: YT.tracks[0].title, artist: YT.tracks[0].artist }];
+      const rows = !yst.session ? [] : yq ? yq.queue : [{ id: -1, title: YT.tracks[0].title, artist: YT.tracks[0].artist }];
       if (!yst.session) html += '<li class="gy-empty">유튜브 뮤직이 지금 아무것도 틀지 않아요 · 보관함이나 찾기에서 골라 주세요</li>';
       const n = Math.min(rows.length, shown);
+      // (the row on its way, by its id while that row is still the same song, else by its title: a queue may number its rows afresh)
+      const idHolds = !!yGoing && rows.some(r => +r.id === yGoing.id && r.title === yGoing.title);
       for (let k = 0; k < n; k++) {
-        const it = rows[k], cur = yst.shared ? k === yst.at : true, going = yGoing && yGoing.id === +it.id && !cur;
+        const it = rows[k], cur = yq ? k === yq.at : true;
+        const going = !!yGoing && !cur && (idHolds ? +it.id === yGoing.id : !!yGoing.title && it.title === yGoing.title);
         html += '<li><button type="button" class="gy-row' + (going ? ' gy-going' : '') + '" data-q="' + (+it.id) + '" aria-current="' + cur + '"' + (going ? ' aria-busy="true"' : '') + '>'
           + '<span class="gy-num">' + (going ? '…' : k + 1) + '</span><span class="gy-ttl"><b>' + esc(it.title || '제목 없는 곡') + '</b>' + (it.artist ? '<small>' + esc(it.artist) + '</small>' : '') + '</span>'
           + '<span class="gy-dur">' + (cur && yst.dur > 0 ? fmt(yst.dur) : '') + '</span></button></li>';
@@ -1697,13 +1712,15 @@
     if (id < 0) { if (!yst.playing) ysend('play'); return; }
     const at = yst.queue.findIndex(it => +it.id === id);
     if (at >= 0 && at === yst.at) { if (!yst.playing) ysend('play'); return; }
-    yGoing = { id, at: Date.now() }; drawSheet(false);
+    yGoing = { id, at: Date.now(), title: (yst.queue[at] || {}).title || '' }; drawSheet(false);
     say('\'' + clip((yst.queue[at] || {}).title || '고른 곡', 20) + '\'(으)로 넘기는 중…', 2400);
     ysend('queue', { id });
     // (marked until the session plays it, or the app says no way did (its line, saidN), or 30 s: the app tries skipToQueueItem,
     // a song at a time, its media id and a search, the last two loading from the network for up to 5 s each)
     yGoing.said = ySaidN;
-    const done = () => { if (!yGoing || yGoing.id !== id) return; if (yst.queue[yst.at] && +yst.queue[yst.at].id === id) { yGoing = null; drawSheet(false); return; }
+    const done = () => { if (!yGoing || yGoing.id !== id) return;
+      const now = yst.shared ? yst.queue[yst.at] : null;
+      if (now && +now.id === id && now.title === yGoing.title || yGoing.title && yst.title === yGoing.title) { yGoing = null; drawSheet(false); return; }
       if (Date.now() - yGoing.at > 30000 || (ySaidN !== yGoing.said && yGoing.said >= 0)) { yGoing = null; drawSheet(false); return; } setTimeout(done, 400); };
     setTimeout(done, 400);
   }

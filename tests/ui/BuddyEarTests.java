@@ -254,6 +254,121 @@ public class BuddyEarTests {
         assertFalse("nothing to tell, no line", BuddyTalk.replyInput(app, "안녕", List.of(), false, "").contains("목소리:"));
     }
 
+    /** A sound of n samples (16 kHz) of a voice. */
+    private static short[] voice(int n) { return java.util.Arrays.copyOf(voice(), n); }
+    private static int ends(FakeLink link) { return (int) link.sent.stream().filter(m -> m.optJSONObject("realtimeInput") != null && m.optJSONObject("realtimeInput").optBoolean("audioStreamEnd")).count(); }
+
+    /**
+     * 준, 2026-12-06 05:40~05:42 over an app ("앱 위에 있을때 자꾸 혼자이야기해 내가 아무 이야기도 안했는데 자꾸 인식"): a voice
+     * unlike his (0.01~0.06), Gemini open and given all of it wrote nothing ("답 없음 1.9초"), Whisper wrote words of its own
+     * into the same sound and 퍼레 answered them as a guest's, five times. Now such a sound is no speech: no Whisper request,
+     * no answer, and the verdict before it stays (his short "응" after it is still his). His own voice with no words from
+     * Gemini still goes to Whisper (a short word is sometimes missed), but Whisper's inventions there are no words. Whisper
+     * is asked beside Gemini now (whisperHearsBesideGeminiWhenNoWordCame), once the voice is told not to be another's: the
+     * app's sounds still never reach it.
+     */
+    @Test public void aSoundWithNoWordsIsNotAnsweredAsAGuest() throws Exception {
+        GyeotApp app = setUp(true);
+        BrowserModelTests.groq(app.store());
+        List<String> urls = new CopyOnWriteArrayList<>();
+        ConcurrentLinkedDeque<String> whisper = new ConcurrentLinkedDeque<>();
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
+            urls.add(url);
+            String text = whisper.poll();
+            return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("text", text == null ? "오늘 뉴스 좀 알려 줘" : text).toString());
+        };
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            // 대장님 first (said before the connection opened: Whisper, asked beside it, has the words first).
+            whisper.add("안녕");
+            say(heard.get(0), voice());
+            settle(() -> links.size() == 1 && links.get(0).connected && asks.size() == 1);
+            FakeLink link = links.get(0);
+            assertEquals(1, asks.size());
+            assertEquals("안녕", asks.get(0).said());
+            assertFalse(asks.get(0).guest());
+            // The connection opens after its words were taken: its sound is not sent late (it would be written into the next
+            // utterance's words), and Gemini's late words for it are not a second turn.
+            link.listener.ready();
+            assertEquals("the sound of an utterance already answered is not sent after it", 0, link.audio());
+            link.listener.transcript("안녕", false);
+            link.listener.utteranceComplete();
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+            assertEquals(1, asks.size());
+            asks.get(0).done().accept("");
+            long asked = urls.stream().filter(u -> u.contains("transcriptions")).count();
+
+            settle(() -> heard.size() == 2);
+            // An app's sound: a voice unlike his, and Gemini writes nothing of it. The last is under a second of it: too short
+            // to call a guest's voice (VoiceWho), yet unlike his all the same: no speech either, and not sent to Whisper.
+            for (int round = 0; round < 3; round++) {
+                int at = heard.size() - 1;
+                voices.add(OwnerVoiceTests.THEIRS.clone());
+                int ended = ends(link);
+                say(heard.get(at), round == 2 ? voice(14_400) : voice());
+                settle(() -> ends(link) == ended + 1);
+                settle(() -> heard.size() == at + 2);
+                assertEquals("listening again, nothing answered (round " + round + ")", at + 2, heard.size());
+            }
+            assertEquals("nothing answered: " + asks.size(), 1, asks.size());
+            assertEquals("Whisper never asked of them: " + urls, asked, urls.stream().filter(u -> u.contains("transcriptions")).count());
+            String log = app.store().phoneLogText();
+            assertTrue(log, log.contains("말소리 없음 · Gemini가 글을 못 찾았고"));
+            assertFalse(log, log.contains("Whisper로 다시"));
+
+            // His short "응" after it is still his (the noise's verdict did not stay).
+            int before = heard.size();
+            voices.add(OwnerVoiceTests.THEIRS.clone()); // too short to tell: the verdict before goes on
+            whisper.add(""); // Whisper, asked beside Gemini of a voice that may be his, makes nothing out: Gemini's word is the word
+            int ended = ends(link);
+            say(heard.get(before - 1), voice(8_000));
+            settle(() -> ends(link) == ended + 1);
+            link.listener.transcript("응", false);
+            link.listener.utteranceComplete();
+            settle(() -> asks.size() == 2);
+            assertEquals("응", asks.get(1).said());
+            assertFalse("the noise did not make him a guest", asks.get(1).guest());
+            asks.get(1).done().accept("");
+
+            // His voice with no words from Gemini: Whisper hears it, and its invention is no words.
+            settle(() -> heard.size() == before + 1);
+            whisper.add("감사합니다."); // GroqWork.words already drops "시청해 주셔서 …"; a lone thanks it lets through
+            int ended2 = ends(link);
+            long askedOfHis = urls.stream().filter(u -> u.contains("transcriptions")).count();
+            say(heard.get(before), voice());
+            settle(() -> ends(link) == ended2 + 1);
+            settle(() -> heard.size() == before + 2);
+            assertEquals("his voice with no words from Gemini is heard by Whisper: " + urls, askedOfHis + 1, urls.stream().filter(u -> u.contains("transcriptions")).count());
+            assertEquals("Whisper's invention was not answered", 2, asks.size());
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("Whisper가 쓴 말이 지어낸 말·되풀이라 넘김"));
+
+            // And a real word of his that Gemini missed is still heard.
+            whisper.add("불 꺼 줘");
+            int ended3 = ends(link);
+            say(heard.get(before + 1), voice());
+            settle(() -> ends(link) == ended3 + 1);
+            settle(() -> asks.size() == 3);
+            assertEquals("불 꺼 줘", asks.get(2).said());
+            assertFalse(asks.get(2).guest());
+        } finally { talk.stop(); }
+        // The rules alone.
+        assertTrue(dev.jun.gyeot.core.BuddyHearing.dropUnheard(true));
+        assertFalse(dev.jun.gyeot.core.BuddyHearing.dropUnheard(false));
+        assertEquals("", dev.jun.gyeot.core.BuddyHearing.afterUnheard("시청해 주셔서 감사합니다", "퍼레야,"));
+        assertEquals("", dev.jun.gyeot.core.BuddyHearing.afterUnheard("MBC 뉴스 이덕영입니다", "퍼레야,"));
+        assertEquals("", dev.jun.gyeot.core.BuddyHearing.afterUnheard("감사합니다.", "퍼레야,"));
+        assertEquals("written back from its prompt at any length", "", dev.jun.gyeot.core.BuddyHearing.afterUnheard("오늘 날씨가 맑대요", "퍼레야, 오늘 날씨가 맑대요. 산책 갈래?"));
+        assertEquals("", dev.jun.gyeot.core.BuddyHearing.afterUnheard(null, "퍼레야,"));
+        assertEquals("응", dev.jun.gyeot.core.BuddyHearing.afterUnheard("응", "퍼레야,"));
+        assertEquals("네.", dev.jun.gyeot.core.BuddyHearing.afterUnheard("네.", "퍼레야,"));
+        assertEquals("불 꺼 줘", dev.jun.gyeot.core.BuddyHearing.afterUnheard("불 꺼 줘", "퍼레야,"));
+        assertEquals("", dev.jun.gyeot.core.BuddyHearing.guestWords("구독과 좋아요 부탁드립니다"));
+        assertEquals("너 이름이 뭐야", dev.jun.gyeot.core.BuddyHearing.guestWords("너 이름이 뭐야"));
+    }
+
     /** A key Gemini refuses for good: this utterance and the rest of the talk are heard by Whisper (Groq), said in the log. */
     @Test public void aRefusedKeyFallsToWhisper() throws Exception {
         GyeotApp app = setUp(false);

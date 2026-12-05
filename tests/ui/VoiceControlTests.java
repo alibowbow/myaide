@@ -677,6 +677,16 @@ public class VoiceControlTests {
             assertTrue(store.phoneLogText(), store.phoneLogText().contains("화면 조작이라 메인 대화 대신 폰 작업으로 · TradingView"));
             assertFalse("not asked", service.asking());
             dev.jun.gyeot.core.BuddyJobs.clear();
+            // 2026-12-06 05:37 (준: "일봉으로 바꿔줘를 일본으로 바꿔줘;;;"): "일봉으로 바꿔줘" written "일본어로 바꿔줘." with
+            // TradingView in front is the chart's daily candle, and the job is told it as the chart writes it.
+            hear(service, "일본어로 바꿔줘.");
+            for (int i = 0; i < 200 && jobs.size() < 2; i++) { Thread.sleep(10); idle(); }
+            assertEquals("one more job · " + store.phoneLogText(), 2, jobs.size());
+            assertTrue(jobs.get(1), jobs.get(1).startsWith("TradingView | 일봉으로 바꿔줘. · 차트의 봉(캔들) 간격을 1일(1D)로"));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("차트 앱(TradingView)이라 ‘일본어로 바꿔줘.’ → ‘일봉으로 바꿔줘.’로 읽음"));
+            assertTrue("not handed to the main chat: " + handed, handed.isEmpty());
+            jobs.remove(1); // the counts below are of the jobs before this one
+            dev.jun.gyeot.core.BuddyJobs.clear();
             // A question still goes to the main chat, once; the same asked again while it is answered is not handed over twice.
             hear(service, "트레이딩뷰의 실스크 차트 분석해 줘.");
             assertEquals(List.of("트레이딩뷰의 실스크 차트 분석해 줘."), handed);

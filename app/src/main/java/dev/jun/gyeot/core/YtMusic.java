@@ -117,10 +117,69 @@ public final class YtMusic {
     public static String searchWords(Item t) { return t == null ? "" : (t.title() + " " + t.artist()).strip(); }
     /** The playing item's place in the queue now (-1 unknown): where a skip step landed. */
     public static int at(Session s) { return s == null || !s.present() ? -1 : queue(s.queue(), s.activeQueueId()).at(); }
+
+    /*
+     * The walk a song at a time (12/6 04:30 녹화: ‘ㅈㅣㅂ’, four rows down, stopped one short at ‘올라!’ with "넘어가지 않았어요"):
+     * YouTube Music's queue is a window that starts at the playing song, so after each skip the queue began at the new song and
+     * every place in it had moved up one. The walk compared the playing song's place with its place in the first queue, took
+     * the second step's landing (place 0, from place 1) for a step the wrong way and gave up. A step is now seen by the song
+     * changing, and how far the row still is by where it stands in the queue as it is now.
+     */
+    /** ahead's answer when the queue does not say (none shared, the playing item or the row not in it). */
+    public static final int UNKNOWN = Integer.MIN_VALUE;
+    /** The playing song, as a skip changes it: its title (the queue id when it has none; "" no session). */
+    public static String playingKey(Session s) {
+        if (s == null || !s.present()) return "";
+        String t = norm(s.title());
+        return !t.isEmpty() ? t : s.activeQueueId() == -1 ? "" : "#" + s.activeQueueId();
+    }
+    /**
+     * How many skips the row still is from the playing item in the session's queue now (positive: next, negative: previous,
+     * 0: it plays), or UNKNOWN. The row is looked for by its id where that row is still the same song, else by its title and
+     * artist (a queue that numbers its rows afresh), the one nearest to expect (the skips the walk still expects).
+     */
+    public static int ahead(Session s, Item target, int expect) {
+        if (s == null || !s.present() || target == null || s.queue() == null) return UNKNOWN;
+        List<Item> q = s.queue();
+        int at = queue(q, s.activeQueueId()).at();
+        if (at < 0) return UNKNOWN;
+        for (int i = 0; i < q.size(); i++) if (q.get(i).id() == target.id() && same(q.get(i).title(), target.title())) return i - at;
+        int best = UNKNOWN;
+        for (int i = 0; i < q.size(); i++) {
+            Item it = q.get(i);
+            if (!same(it.title(), target.title())) continue;
+            if (!target.artist().isEmpty() && !it.artist().isEmpty() && !same(it.artist(), target.artist())) continue;
+            int d = i - at;
+            if (best == UNKNOWN || Math.abs(d - expect) < Math.abs(best - expect)) best = d;
+        }
+        return best;
+    }
+    /** What the walk does after it looked at the session: wait for its next word, skip once more, or give this way up. */
+    public enum Walk { WAIT, STEP, GIVE_UP }
+    /**
+     * The walk's next move. moved: the playing song changed since the last skip was sent. left: ahead() now. forward: the row is
+     * after the playing song. taken: skips sent; planned: the skips the first queue showed. timeUp: the skip's wait is over.
+     * A step that moved the song on is followed by the next while the row still lies ahead the same way (a few more than
+     * planned at most, where the queue says so); with the queue silent for the moment (YouTube Music shares none while it
+     * skips) its word is waited for, and at the end of the wait the planned count decides.
+     */
+    public static Walk walk(boolean moved, int left, boolean forward, int taken, int planned, boolean timeUp) {
+        if (!moved) return timeUp ? Walk.GIVE_UP : Walk.WAIT;
+        if (left == UNKNOWN) return !timeUp ? Walk.WAIT : taken < planned ? Walk.STEP : Walk.GIVE_UP;
+        if (left == 0) return timeUp ? Walk.GIVE_UP : Walk.WAIT;
+        return (left > 0) == forward && taken < planned + 2 ? Walk.STEP : Walk.GIVE_UP;
+    }
     /** What the page is told when no way played the row (one line, said once). */
     public static String pickFailed(Item t) { return "유튜브 뮤직이 '" + (t == null ? "그 곡" : clip(t.title(), 24)) + "'(으)로 넘어가지 않았어요"; }
     private static boolean same(String a, String b) { return norm(a).equals(norm(b)) && !norm(a).isEmpty(); }
-    private static String norm(String s) { return s == null ? "" : s.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT); }
+    /**
+     * A title as compared: no case, no spaces, compatibility forms folded (NFKC: 한로로's ‘ㅈㅣㅂ’ is written in the compatibility
+     * jamo, which one side may give in another form).
+     */
+    private static String norm(String s) {
+        // (the spaces out first: jamo spaced apart only join up once nothing stands between them)
+        return s == null ? "" : java.text.Normalizer.normalize(s.replaceAll("\\s+", ""), java.text.Normalizer.Form.NFKC).replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+    }
     private static String clip(String s, int n) { return s.length() > n ? s.substring(0, n - 1) + "…" : s; }
 
     /** Where the track is now, in ms: the session's last word moved on by its speed while it plays, never past its end (-1 unknown). */

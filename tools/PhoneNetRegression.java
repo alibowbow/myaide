@@ -284,7 +284,96 @@ public final class PhoneNetRegression {
         JSONObject noOpen = PhoneBatch.run(obj("steps", arr(obj("action", "tap", "target", "다크 모드"))), SETTINGS, tools, () -> {}, ms -> {}, walk);
         check(!did.contains("tap:e2") && !did.contains("tap:e3"), "no detour unless the app was just opened (a step mid-task stays where the model put it): " + did + " " + noOpen);
 
+        round5();
         System.out.println("PhoneNetRegression: " + checks + " checks passed");
     }
     private static final JSONObject KAKAO_ROOM = room("r1", "엄마", "오늘 저녁 뭐 먹어?");
+
+    // ── 폰월드 5라운드: Android's permission dialog, a screen the map has no way through, the keyboard's first back ─────────
+    private static final String PERMS = "com.android.permissioncontroller";
+    private static JSONObject permissionAsk(boolean ids) {
+        JSONObject allow = el("e2", "button", "앱 사용 중에만 허용", "click", 100, 1100, 980, 1200), deny = el("e3", "button", "허용 안함", "click", 100, 1220, 980, 1320);
+        if (ids) { put(allow, "vid", PERMS + ":id/permission_allow_foreground_only_button"); put(deny, "vid", PERMS + ":id/permission_deny_button"); }
+        return screen("pa" + ids, PERMS, "권한 컨트롤러", el("e0", "text", "카카오톡에서 알림을 보내도록 허용하시겠습니까?", "", 100, 900, 980, 1000),
+            el("e1", "button", "허용", "click", 100, 1000, 980, 1100), allow, deny);
+    }
+    private static final JSONObject PRIVACY = screen("s5", SET, "설정", el("e0", "text", "개인정보 보호", "", 40, 100, 400, 180),
+        el("e1", "button", "권한 관리자", "click", 0, 300, 1080, 400));
+    /** A fake phone for one batch: answers to open_app (in turn), back (in turn) and taps by element, all recorded in did. */
+    private static PhoneAgent.Tools phone(JSONObject[] at, List<String> did, List<JSONObject> opens, List<JSONObject> backs, java.util.Map<String, JSONObject> taps) {
+        return (name, a) -> {
+            if (name.equals("phone_screen")) return at[0];
+            String action = a.optString("action");
+            did.add(action + ":" + a.optString("element"));
+            JSONObject to = action.equals("open_app") && !opens.isEmpty() ? opens.remove(0)
+                : action.equals("back") && !backs.isEmpty() ? backs.remove(0)
+                : action.equals("tap") ? taps.getOrDefault(at[0].optString("snapshot_id") + ":" + a.optString("element"), at[0]) : at[0];
+            at[0] = to;
+            return obj("ok", true, "screen_after", to);
+        };
+    }
+    private static java.util.Map<String, JSONObject> settingsTaps() {
+        return new java.util.HashMap<>(java.util.Map.of("s1:e2", DISPLAY, "s1:e3", DISPLAY, "s1:e4", CONNECT, "s1:e5", CONNECT));
+    }
+    static void round5() throws Exception {
+        check(ScreenClear.permissionAsk(permissionAsk(true)), "Android's permission dialog, by its buttons' ids");
+        check(ScreenClear.permissionAsk(permissionAsk(false)), "and by its 허용 안함 with no ids");
+        check(ScreenClear.permissionAsk(screen("pg", "com.google.android.permissioncontroller", "", el("e0", "button", "Allow", "click", 0, 900, 1080, 1000),
+            el("e1", "button", "Don’t allow", "click", 0, 1000, 1080, 1100))), "Google's permission controller in English");
+        check(!ScreenClear.permissionAsk(screen("ka", KAKAO, "카카오톡", el("e0", "text", "알림을 허용하시겠어요?", "", 0, 900, 1080, 1000),
+            el("e1", "button", "허용", "click", 0, 1000, 540, 1100), el("e2", "button", "허용 안함", "click", 540, 1000, 1080, 1100))), "an app's own ask is not Android's dialog");
+        check(!ScreenClear.permissionAsk(screen("pp", PERMS, "권한 컨트롤러", el("e0", "text", "앱 권한", "", 40, 100, 400, 180),
+            el("e1", "view", "카메라", "click", 0, 300, 1080, 400), el("e2", "view", "위치", "click", 0, 400, 1080, 500))), "the permission controller's settings pages are no dialog");
+        check(!ScreenClear.permissionAsk(null) && !ScreenClear.permissionAsk(SETTINGS), "nothing, or a plain screen");
+
+        PhoneNet seen = settings();
+        check(seen.strange(PRIVACY, "다크 모드"), "a 설정 page the map never saw: strange");
+        check(!seen.strange(SETTINGS, "다크 모드") && !seen.strange(DISPLAY, "블루투스") && !seen.strange(CONNECT, "다크 모드"), "places the map has ways through: not strange");
+        check(!seen.strange(FRIENDS, "엄마"), "an app the map has no way through: never strange (back would lead nowhere known either)");
+        check(!seen.strange(HOME, "설정") && !seen.strange(null, "다크 모드"), "the launcher or nothing: no");
+        seen.learn(HOME, obj("action", "open_app", "app", "설정"), "", true, PRIVACY);
+        check(seen.strange(PRIVACY, "다크 모드"), "seen only as where the app came up, no way in or out: still strange");
+        check(!seen.strange(PRIVACY, "권한 관리자"), "but not when it holds the target");
+
+        // The batch backs out of the permission dialog at once (no wait), grants nothing, and goes on.
+        JSONObject[] at = {HOME};
+        List<String> did = new java.util.ArrayList<>();
+        long[] slept = {0};
+        JSONObject ran = PhoneBatch.run(obj("steps", arr(obj("action", "open_app", "app", "카카오톡"), obj("action", "tap", "target", "엄마"))), HOME,
+            phone(at, did, new java.util.ArrayList<>(List.of(permissionAsk(true))), new java.util.ArrayList<>(List.of(FRIENDS)), new java.util.HashMap<>()),
+            () -> {}, ms -> slept[0] += ms, null);
+        check(did.equals(List.of("open_app:", "back:", "tap:e8")), "open, back out of the dialog, then 엄마: " + did);
+        check(slept[0] < PhoneBatch.TARGET_WAIT_MS && ran.toString().contains("permission dialog backed out of"), "no wait for it and it says so: " + slept[0] + " " + ran);
+
+        // Up on a 설정 page the map has no way through: back toward known ground, then the map's way.
+        at[0] = HOME; did.clear();
+        ran = PhoneBatch.run(obj("steps", arr(obj("action", "open_app", "app", "설정"), obj("action", "tap", "target", "다크 모드"))), HOME,
+            phone(at, did, new java.util.ArrayList<>(List.of(PRIVACY)), new java.util.ArrayList<>(List.of(SETTINGS)), settingsTaps()), () -> {}, ms -> {}, settings());
+        check(did.size() == 4 && did.get(1).equals("back:") && List.of("tap:e2", "tap:e3").contains(did.get(2)) && at[0] == DISPLAY, "back, 디스플레이, 다크 모드: " + did);
+        check(ran.toString().contains("그물 뒤로"), "it says it backed out of a screen it did not know: " + ran);
+
+        // That back left the app (the page was the app's first): the app is opened again, and the way goes on from there.
+        at[0] = HOME; did.clear();
+        ran = PhoneBatch.run(obj("steps", arr(obj("action", "open_app", "app", "설정"), obj("action", "tap", "target", "다크 모드"))), HOME,
+            phone(at, did, new java.util.ArrayList<>(List.of(PRIVACY, SETTINGS)), new java.util.ArrayList<>(List.of(HOME)), settingsTaps()), () -> {}, ms -> {}, settings());
+        check(did.stream().filter(d -> d.equals("open_app:")).count() == 2 && at[0] == DISPLAY, "back went home: open 설정 again, then the way: " + did);
+        check(ran.toString().contains("앱 다시 열기"), "and says so: " + ran);
+        // Opened again on the same strange page: once only, no going round between it and the home screen.
+        at[0] = HOME; did.clear();
+        PhoneBatch.run(obj("steps", arr(obj("action", "open_app", "app", "설정"), obj("action", "tap", "target", "다크 모드"))), HOME,
+            phone(at, did, new java.util.ArrayList<>(List.of(PRIVACY, PRIVACY, PRIVACY, PRIVACY)), new java.util.ArrayList<>(List.of(HOME, HOME, HOME)), settingsTaps()),
+            () -> {}, ms -> {}, settings());
+        check(did.stream().filter(d -> d.equals("open_app:")).count() == 2 && did.stream().filter(d -> d.equals("back:")).count() == 1, "reopened once: " + did);
+
+        // A back that left the screen as it was (the keyboard was up and took it): once more, then the way.
+        at[0] = HOME; did.clear();
+        ran = PhoneBatch.run(obj("steps", arr(obj("action", "open_app", "app", "설정"), obj("action", "tap", "target", "블루투스"))), HOME,
+            phone(at, did, new java.util.ArrayList<>(List.of(DISPLAY)), new java.util.ArrayList<>(List.of(DISPLAY, SETTINGS)), settingsTaps()), () -> {}, ms -> {}, settings());
+        check(did.stream().filter(d -> d.equals("back:")).count() == 2 && List.of("tap:e4", "tap:e5").contains(did.get(3)) && at[0] == CONNECT, "back, back, 연결, 블루투스: " + did);
+        // But only once: a back that never moves is not walked again and again.
+        at[0] = HOME; did.clear();
+        PhoneBatch.run(obj("steps", arr(obj("action", "open_app", "app", "설정"), obj("action", "tap", "target", "블루투스"))), HOME,
+            phone(at, did, new java.util.ArrayList<>(List.of(DISPLAY)), new java.util.ArrayList<>(List.of(DISPLAY, DISPLAY, DISPLAY, DISPLAY)), settingsTaps()), () -> {}, ms -> {}, settings());
+        check(did.stream().filter(d -> d.equals("back:")).count() == 2, "a back that goes nowhere: twice at most: " + did);
+    }
 }

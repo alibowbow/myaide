@@ -74,7 +74,7 @@ public final class MacroPlay {
             switch (step.kind()) {
                 // Looked for only when the next control is not on the screen yet (a fling is no fixed distance).
                 case Macros.SCROLL -> { scroll = step; continue; }
-                case Macros.OPEN -> open(m, i, step, p, goal);
+                case Macros.OPEN -> open(m, i, step, p, h, goal);
                 case Macros.TAP, Macros.LONG, Macros.TYPE -> targeted(m, i, step, scroll, after, p, h, unattended, quick, goal);
                 default -> {
                     if (Macros.asks(step, Macros.SEND.equals(step.kind()) ? "보내기" : "", unattended) && !h.ask(i, Macros.what(step)))
@@ -89,15 +89,22 @@ public final class MacroPlay {
         at[0] = m.steps().size();
     }
 
-    private static void open(Macros.Macro m, int i, Macros.Step step, Phone p, String goal) throws Exception {
+    private static void open(Macros.Macro m, int i, Macros.Step step, Phone p, Hooks h, String goal) throws Exception {
         JSONObject value = p.act(Macros.action(step), goal);
         if (!value.optBoolean("ok")) throw new Stop(Macros.line(m, i, AutomationGate.refused(value) ? value.optString("error") : Macros.missing(step) + " · " + value.optString("error", "")));
         long until = p.now() + 10_000;
         String seen = "";
+        int backed = 0;
         while (p.now() < until) {
             p.check();
             JSONObject screen = p.read();
             if (screen.optBoolean("ok") && step.app().equals(screen.optString("app"))) return;
+            // Android's permission dialog over the app as it opens: nothing granted, nothing refused; backed out of (twice at most).
+            if (ScreenClear.permissionAsk(screen) && backed < 2) {
+                backed++;
+                if (p.act(obj("action", "back"), goal).optBoolean("ok")) h.log("  · 권한을 묻는 창은 허용하지 않고 닫음");
+                continue;
+            }
             seen = screen.optString("app_label", screen.optString("app"));
             p.sleep(400);
         }
@@ -170,6 +177,11 @@ public final class MacroPlay {
                 held = null; p.sleep(400); continue;
             }
             String app = screen.optString("app");
+            // Android's permission dialog over the app: nothing granted, nothing refused; backed out of, once per screen.
+            if (ScreenClear.permissionAsk(screen) && closed.add(signature(screen) + "#permission")) {
+                if (p.act(obj("action", "back"), goal).optBoolean("ok")) h.log("  · 권한을 묻는 창은 허용하지 않고 닫음");
+                held = null; still = ""; calmFor = 0; continue;
+            }
             if (!step.app().isEmpty() && !step.app().equals(app)) {
                 other = screen.optString("app_label", app); held = null;
                 p.sleep(400); continue;

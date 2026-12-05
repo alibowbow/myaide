@@ -177,6 +177,26 @@ public final class PhoneNet {
         return both / (double) (a.size() + b.size() - both);
     }
 
+    /**
+     * Whether reading is a screen of a known app that leads nowhere the map knows (폰월드 5라운드: the app came up on a page
+     * further in, another room, another tab): never seen, or seen only as where the app came up, with no way in or out, and not
+     * known to hold target in its list. Back is then the way toward known ground (Android's back goes up from there). False for
+     * an app the map has no way through at all (back would lead nowhere known either).
+     */
+    public synchronized boolean strange(JSONObject reading, String target) {
+        if (!usable(reading)) return false;
+        AppNet net = apps.get(reading.optString("app"));
+        if (net == null || net.edges.isEmpty()) return false;
+        Shape s = shape(reading);
+        if (s.chrome().isEmpty() && s.sees().isEmpty()) return false;
+        Place p = match(net, s);
+        if (p == null) return true;
+        String key = squash(target);
+        if (!key.isEmpty() && holds(p, key)) return false;
+        for (Edge e : net.edges) if (e.from.equals(p.id) || e.to.equals(p.id)) return false;
+        return true;
+    }
+
     // ── learning ─────────────────────────────────────────────────────────────────
     /** The place a reading is, among those known for its app, or null. */
     private Place match(AppNet net, Shape s) {
