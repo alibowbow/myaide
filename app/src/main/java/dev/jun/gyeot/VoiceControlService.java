@@ -520,12 +520,42 @@ public final class VoiceControlService extends Service {
         if (words.isEmpty()) return;
         main.post(() -> {
             if (!running) return;
-            stopClip(); askerPending = null;
+            stopClip(); askerPending = null; live().stop();
             java.io.File clip = AskClips.saved(this, store, words);
             if (clip != null && playClip(clip, words)) return;
-            phoneVoice(words);
             AskClips.want(this, store, words);
+            // Not saved yet: Gemini 4 Live says it (VoiceControlVoice), the phone's voice only when Live cannot.
+            if (live().say(words, false, true)) { quietPhone(); return; }
+            phoneVoice(words);
         });
+    }
+    /**
+     * 음성조작's Live voice (VoiceControlVoice): made on first use (main thread). Its sound hushes the microphone as the phone's
+     * voice does; what it cannot say, the phone's voice says.
+     */
+    private VoiceControlVoice live() {
+        if (live == null) live = new VoiceControlVoice(this, store, new VoiceControlVoice.Listener() {
+            @Override public void started(String words, boolean brief) {
+                askerSaying = words; questionSaid = words; questionAt = SystemClock.uptimeMillis(); briefing = brief;
+                // Until it ends (ended): how long Live takes to say it is not known beforehand.
+                hushUntil = SystemClock.uptimeMillis() + LIVE_HUSH_MS;
+            }
+            @Override public void ended(String words) { briefing = false; hushUntil = SystemClock.uptimeMillis() + 400; }
+            @Override public void fellBack(String words, boolean brief, boolean question, String why) {
+                hushUntil = 0;
+                if (!running) return;
+                if (question) phoneVoice(words); else phoneLine(words, brief);
+            }
+        });
+        return live;
+    }
+    private VoiceControlVoice live;
+    /** The microphone is hushed this long at most while a Live line sounds (its end brings it back at once). */
+    private static final long LIVE_HUSH_MS = 180_000;
+    /** The phone's voice stops (a question goes to Live and cuts what it was saying). */
+    private void quietPhone() {
+        queued.clear(); sayings.clear(); askerPending = null;
+        if (asker != null) try { asker.stop(); } catch (RuntimeException ignored) {}
     }
     /**
      * A line said aloud that is no question (a hand-over's 알아볼게요, its briefing, why it failed: VoiceBrief), in the phone's
@@ -536,12 +566,17 @@ public final class VoiceControlService extends Service {
         if (words == null || words.isBlank()) return;
         main.post(() -> {
             if (!running) return;
-            String id = (brief ? BRIEF_ID : LINE_ID) + (++lines);
-            sayings.put(id, words);
-            if (asker != null && askerReady) { speakNow(words, id); return; }
-            queued.add(id);
-            phoneVoice(null);
+            if (live().say(words, brief, false)) return;
+            phoneLine(words, brief);
         });
+    }
+    /** A line in the phone's voice, after what it is saying (main thread). */
+    private void phoneLine(String words, boolean brief) {
+        String id = (brief ? BRIEF_ID : LINE_ID) + (++lines);
+        sayings.put(id, words);
+        if (asker != null && askerReady) { speakNow(words, id); return; }
+        queued.add(id);
+        phoneVoice(null);
     }
     private static final String QUESTION_ID = "voice-control-question", LINE_ID = "voice-control-line-", BRIEF_ID = "voice-control-brief-";
     private int lines;
@@ -555,6 +590,7 @@ public final class VoiceControlService extends Service {
     private void hush() {
         briefing = false; queued.clear(); sayings.clear();
         if (asker != null) try { asker.stop(); } catch (RuntimeException ignored) {}
+        if (live != null) live.stop();
         stopClip(); hushUntil = SystemClock.uptimeMillis() + 300; letFocusGo();
     }
     /** The phone's own voice for the question (main thread); null: only the engine started (lines are queued). */
@@ -593,6 +629,7 @@ public final class VoiceControlService extends Service {
             p.setOnPreparedListener(mp -> {
                 if (clipPlayer != mp || !running) return;
                 if (asker != null) try { asker.stop(); } catch (RuntimeException ignored) {}
+                if (live != null) live.stop();
                 focusFor();
                 askerSaying = words;
                 mp.start();
@@ -659,6 +696,8 @@ public final class VoiceControlService extends Service {
         android.speech.tts.TextToSpeech t = asker; asker = null; askerReady = false; askerPending = null; hushUntil = 0;
         briefing = false; queued.clear(); sayings.clear();
         stopClip(); letFocusGo();
+        VoiceControlVoice v = live; live = null;
+        if (v != null) v.close();
         if (t != null) try { t.stop(); t.shutdown(); } catch (RuntimeException ignored) {}
     }
     /** The mode's notification with this line (the bubble could not show it). */
@@ -896,11 +935,16 @@ public final class VoiceControlService extends Service {
         else act(chosen, words, direct ? "" : say, mine, t, direct);
     }
     /**
-     * The words as a phone job on the app in front, when they are an order on its screen (VoiceWords.screenOrder) and an app
-     * other than this one and the home screen is in front; null otherwise (the main chat's, as before).
+     * The words as a phone job, when they are an order on a screen (VoiceWords.screenOrder): on the installed app they name, else
+     * on the app in front when that is not this one or the home screen; null otherwise (the main chat's, as before).
      */
     private JSONObject onScreen(String words) {
         if (!VoiceWords.screenOrder(words)) return null;
+        // An installed app named with the order ("트레이딩뷰 와치리스트 열어 줘" from the home screen): there, whatever is in front.
+        for (String name : VoiceWords.appsNamed(words)) {
+            String app = BuddyActs.installedApp(this, name);
+            if (app != null) return obj("act", "do", "tool", "phone_job", "app", app, "request", words);
+        }
         String front = PhoneService.frontApp();
         if (front == null || front.isEmpty() || front.equals(getPackageName()) || front.startsWith("com.android.systemui") || homes().contains(front)) return null;
         return obj("act", "do", "tool", "phone_job", "app", MediaNow.label(this, front), "request", words);
@@ -1182,8 +1226,27 @@ public final class VoiceControlService extends Service {
         remember(words, (o != null && o.missed() ? "못 함: " : "한 일: ") + BuddyActs.about(act));
         String by = FAST.equals(t.how) || "응".equals(t.how) ? "" : modelShort();
         // What could not be done is said aloud too (운전 중엔 말풍선을 못 본다); what was done shows itself and stays silent.
-        if (o != null && o.missed()) failed(line.isBlank() ? "못 했어요" : line, by);
+        if (o != null && o.missed()) { failed(line.isBlank() ? "못 했어요" : line, by); clearWay(); }
         else show(line.isBlank() ? "했어요" : line, by);
+    }
+    /**
+     * What failed for want of a permission, cleared with one tap from a notification (2026-12-05 13:48, "엄마한테 전화해 줘": the
+     * 연락처 permission was off after a reinstall and the only way was the app's settings page): 연락처 opens Android's own
+     * dialog at once (TriggerActivity). The miss was kept by BuddyActs.run just now.
+     */
+    private void clearWay() {
+        List<BuddyMisses.Miss> misses = BuddyMisses.list(this);
+        BuddyMisses.Miss last = misses.isEmpty() ? null : misses.get(0);
+        if (last == null || !"contacts".equals(last.fix()) || System.currentTimeMillis() - last.at() > 10_000) return;
+        android.content.Intent allow = BuddyMisses.fixIntent(this, last.fix());
+        if (allow == null) return;
+        PendingIntent tap = PendingIntent.getActivity(this, NOTIFICATION + 3, allow, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        try {
+            getSystemService(NotificationManager.class).notify(NOTIFICATION + 3, new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("연락처 허용").setContentText(last.why() + " · 누르면 허용 창이 떠요").setStyle(new Notification.BigTextStyle().bigText(last.why() + " · 누르면 허용 창이 떠요"))
+                .setAutoCancel(true).setContentIntent(tap).build());
+            store.phoneLog("  · 음성조작 · 연락처 권한이 꺼져 있어 알림에 ‘연락처 허용’");
+        } catch (RuntimeException refused) { /* the bubble and the voice said it */ }
     }
     /**
      * What was heard in the last minute that nothing was done for, the newest first: "안내해 줘" right after an ignored "(천천히) 집

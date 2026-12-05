@@ -77,6 +77,18 @@ public final class GeminiLiveRegression {
         check(!GeminiProtocol.deep(options("gemini-3.8-live", "HIGH")) && GeminiProtocol.deep(options("gemini-3.8-live-extended-thinking", "LOW")), "3.8 Live waits, Extended Thinking is deep");
         JSONObject narrator = setup(GeminiProtocol.NARRATOR, options("gemini-4-live", "HIGH"));
         check(!narrator.getJSONObject("generationConfig").has("thinkingConfig"), "a script read aloud on 4 Live: fast mode");
+        check(narrator.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text").equals(GeminiProtocol.NARRATION), "판서's narrator keeps its teacher's instructions");
+        // 음성조작's voice (준: "꼭 음성으로 말해야되는 경우엔 gemini4 live로 … 그 말만 하고", "음성 합성기는 별로라"): 4 Live, Sulafat, fast
+        // mode, its own instructions (say the line only), no tools, no transcription, no thinking.
+        GeminiProtocol.Options announcer = options("gemini-4-live", "HIGH"); announcer.voice = "Sulafat"; announcer.narration = GeminiProtocol.ANNOUNCER;
+        JSONObject spoken = setup(GeminiProtocol.NARRATOR, announcer);
+        check(spoken.getString("model").equals("models/gemini-4-live"), "음성조작's voice is 4 Live: " + spoken.optString("model"));
+        check(spoken.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text").equals(GeminiProtocol.ANNOUNCER), "its own instructions");
+        check(GeminiProtocol.ANNOUNCER.contains("exactly as written") && GeminiProtocol.ANNOUNCER.contains("do not answer"), "the line only, never answered");
+        check(!spoken.getJSONObject("generationConfig").has("thinkingConfig") && !spoken.has("tools") && !spoken.has("outputAudioTranscription"), "fast mode, no tools, no transcription");
+        check("Sulafat".equals(spoken.getJSONObject("generationConfig").getJSONObject("speechConfig").getJSONObject("voiceConfig").getJSONObject("prebuiltVoiceConfig").getString("voiceName")), "in Sulafat");
+        JSONArray modalities = spoken.getJSONObject("generationConfig").getJSONArray("responseModalities");
+        check(modalities.length() == 1 && "AUDIO".equals(modalities.getString(0)), "audio only");
         check(setup(GeminiProtocol.ASSISTANT, options("gemini-4-live", "nonsense")).getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel").equals("MEDIUM"), "an unknown depth is MEDIUM");
         GeminiProtocol.Options refused = options("gemini-4-live", "LOW"); refused.depthRefused = true;
         check(!setup(GeminiProtocol.ASSISTANT, refused).getJSONObject("generationConfig").has("thinkingConfig"), "a refused depth goes without thinkingConfig");

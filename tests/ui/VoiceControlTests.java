@@ -339,6 +339,8 @@ public class VoiceControlTests {
         store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_WHISPER).commit();
         VoiceControlService.clock = () -> now;
         VoiceControlService.ears = source -> { FakeEar e = new FakeEar(source); ears.add(e); return e; };
+        // The phone's voice here (a test that hears Gemini 4 Live puts its own reader after this).
+        VoiceControlVoice.maker = null;
         VoiceControlService service = Robolectric.buildService(VoiceControlService.class, new Intent(app, VoiceControlService.class).setAction(VoiceControlService.START)).create().startCommand(0, 1).get();
         idle();
         return service;
@@ -569,7 +571,8 @@ public class VoiceControlTests {
      * 2026-12-05 12:43~12:45 폰 기록: "홈 홈으로 가 줘. 홈 화면" over YouTube Music was go_home 98% and dropped; TradingView in front,
      * "와치리스트 켜 줘, 트레이딩뷰에서" was ask_ai and handed to the main chat (four times, said four ways), and nothing on the screen
      * moved. Now the order with a name after it is done, an order on the screen in front is a phone job there, a question still
-     * goes to the main chat, the same question again is not handed over twice, and the home screen in front keeps the old way.
+     * goes to the main chat, the same question again is not handed over twice, the home screen in front keeps the old way, and an
+     * order naming an installed app is a phone job on it from the home screen too (준's screenshot of the main chat's answers).
      */
     @Test public void anOrderOnTheScreenIsAPhoneJobThere() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
@@ -638,10 +641,23 @@ public class VoiceControlTests {
             hear(service, "왓챠리스트 켜 줘.");
             assertEquals("handed over from the home screen · " + handed, 2, handed.size());
             assertEquals("no phone job", 1, jobs.size());
+            // 준's screenshot: from the home screen too, an order naming an installed app is a phone job on it (트레이딩뷰 →
+            // TradingView by its alias), never the main chat opening the watchlist in its own browser tab.
+            BuddyActs.installed = () -> List.of("TradingView", "네이버 지도", "YouTube Music");
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            hear(service, "트레이딩뷰 와치리스트 열어 줘.");
+            for (int i = 0; i < 200 && jobs.size() < 2; i++) { Thread.sleep(10); idle(); }
+            assertEquals("a phone job on the app named · " + store.phoneLogText(), "TradingView | 트레이딩뷰 와치리스트 열어 줘.", jobs.get(jobs.size() - 1));
+            assertEquals("not handed over · " + handed, 2, handed.size());
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            hear(service, "트레이딩 뷰 와치 리스트 눌러 줘.");
+            for (int i = 0; i < 200 && jobs.size() < 3; i++) { Thread.sleep(10); idle(); }
+            assertEquals("said in two words · " + store.phoneLogText(), "TradingView | 트레이딩 뷰 와치 리스트 눌러 줘.", jobs.get(jobs.size() - 1));
+            assertEquals("not handed over · " + handed, 2, handed.size());
             assertTrue("no LLM was asked", llm.isEmpty());
         } finally {
             VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays; GroqWork.net = realNet;
-            VoiceControlService.briefs = realBriefs; BuddyHands.engines = realEngines; PhoneService.keys = null; PhoneService.fronts = null;
+            VoiceControlService.briefs = realBriefs; BuddyHands.engines = realEngines; PhoneService.keys = null; PhoneService.fronts = null; BuddyActs.installed = null;
             dev.jun.gyeot.core.BuddyJobs.clear(); service.onDestroy();
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
         }
@@ -1632,6 +1648,103 @@ public class VoiceControlTests {
         } finally {
             guiding(false); GroqWork.net = realNet; VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; PhoneService.keys = null; service.onDestroy(); AskClips.reset();
         }
+    }
+
+    /** A Gemini 4 Live reader as the test's: what it was given, and its start and end told when the test says. */
+    static final class FakeLive implements Speech.Voice {
+        final List<String> said = new ArrayList<>(); java.util.function.Consumer<String> done; java.util.function.LongConsumer started; int stops, closes;
+        @Override public void say(String text, java.util.function.Consumer<String> done) { say(text, done, null); }
+        @Override public void say(String text, java.util.function.Consumer<String> done, java.util.function.LongConsumer started) { said.add(text); this.done = done; this.started = started; }
+        @Override public void stop() { stops++; done = null; started = null; }
+        @Override public void close() { closes++; }
+        void starts() { started.accept(android.os.SystemClock.uptimeMillis()); idle(); }
+        void ends() { java.util.function.Consumer<String> d = done; done = null; d.accept(null); idle(); }
+    }
+
+    /**
+     * 준 (2026-12-05): "음성조작 모드에서 꼭 음성으로 말해야되는 경우엔 gemini4 live로 자동전환 돼서 그 말만 하고 다시 조작 모드로
+     * 가게해줘", "음성 합성기는 별로라". A line that must be heard (a question with no saved clip, why something could not be done)
+     * is said by Gemini 4 Live in Sulafat, that line only; the phone's voice says nothing; the microphone is hushed while it sounds
+     * and hears the yes at its end, the mode never left. A line Live cannot say (no sound in 6 s) is said by the phone's voice.
+     * The same day's log (13:48:49, "엄마한테 전화해 줘"): no 연락처 permission, the dialer opened empty and the only way was the
+     * app's settings page; now a notification opens Android's own 연락처 dialog with one tap.
+     */
+    @Test public void aLineThatMustBeHeardIsSaidInGemini4Live() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        AskClips.reset(); deleteAll(AskClips.dir(app));
+        List<String> made = java.util.Collections.synchronizedList(new ArrayList<>());
+        AskClips.keys = () -> "test-gemini-key"; AskClips.online = c -> true; AskClips.spacing = 0;
+        AskClips.fetch = (key, said) -> { made.add(said); return new AskClips.Made(429, "{\"error\":{\"message\":\"Quota exceeded for metric: generate_requests_per_model_per_day\"}}", null); };
+        android.content.ComponentName dialer = new android.content.ComponentName("com.android.dialer", "com.android.dialer.Dialer");
+        shadowOf(app.getPackageManager()).addActivityIfNotPresent(dialer);
+        android.content.IntentFilter dial = new android.content.IntentFilter(Intent.ACTION_DIAL); dial.addCategory(Intent.CATEGORY_DEFAULT); dial.addDataScheme("tel");
+        shadowOf(app.getPackageManager()).addIntentFilterForActivity(dialer, dial);
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true);
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays; boolean[] music = {true};
+        VoiceControlService.plays = context -> music[0];
+        GroqWork.Net realNet = GroqWork.net; String[] answer = {"{\"act\":\"do\",\"tool\":\"call\",\"who\":\"엄마\",\"say\":\"엄마에게 전화할게요\"}"};
+        GroqWork.net = groqSays(answer);
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        FakeLive live = new FakeLive(); List<String> made2 = new ArrayList<>();
+        VoiceControlVoice.maker = (c, s) -> { made2.add("live"); return live; };
+        try {
+            assertEquals("gemini-4-live", VoiceControlVoice.MODEL);
+            assertEquals("Sulafat", VoiceControlVoice.VOICE);
+            // A question with no saved clip, over a song: Gemini 4 Live says it; the phone's voice does not.
+            hear(service, "엄마한테 전화 좀 해 줘");
+            assertEquals("엄마에게 전화 걸까요? ‘응 해 줘’ 하면 할게요", store.status);
+            idle();
+            assertEquals("Live is given the question as it is said · " + store.phoneLogText(), List.of(dev.jun.gyeot.core.VoiceControl.spoken("엄마에게 전화 걸까요? ‘응 해 줘’ 하면 할게요")), live.said);
+            assertNull("not the phone's voice", org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance());
+            assertTrue("listening while Live connects", ReflectionHelpers.<Long>getField(service, "hushUntil") <= android.os.SystemClock.uptimeMillis() + 1000);
+            live.starts();
+            assertTrue("hushed while it sounds", ReflectionHelpers.<Long>getField(service, "hushUntil") > android.os.SystemClock.uptimeMillis() + 10_000);
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("질문을 소리로 (Gemini 4 Live · Sulafat) · 엄마에게 전화 걸까요?"));
+            say(service, "응");
+            assertTrue("heard while Live speaks: no yes", service.asking());
+            live.ends();
+            assertTrue("listening again at its end", ReflectionHelpers.<Long>getField(service, "hushUntil") <= android.os.SystemClock.uptimeMillis() + 400);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(600)); idle();
+            hear(service, "아니");
+            assertFalse("answered: the mode goes on", service.asking());
+            assertSame(service, VoiceControlService.current());
+
+            // A quiet car: the call is dialed, but with no 연락처 permission no number is found. Why is said in Live's voice too, and
+            // a notification opens Android's 연락처 dialog with one tap.
+            music[0] = false;
+            hear(service, "엄마한테 전화 좀 해 줘");
+            idle();
+            assertEquals("why it failed, in Live's voice · " + store.phoneLogText(), 2, live.said.size());
+            assertTrue(live.said.get(1), live.said.get(1).contains("번호를 몰라서"));
+            assertNull("still not the phone's voice", org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance());
+            android.app.Notification allow = null;
+            for (android.app.Notification n : shadowOf(app.getSystemService(android.app.NotificationManager.class)).getAllNotifications())
+                if ("연락처 허용".contentEquals(n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))) allow = n;
+            assertNotNull("a one-tap 연락처 notification · " + store.phoneLogText(), allow);
+            Intent opens = shadowOf(allow.contentIntent).getSavedIntent();
+            assertEquals(TriggerActivity.class.getName(), opens.getComponent().getClassName());
+            assertEquals("contacts", opens.getStringExtra(TriggerActivity.ALLOW));
+            live.starts(); live.ends();
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(600)); idle();
+
+            // Live gives no sound in 6 s: the phone's voice says the question, and the reason is in the phone log.
+            music[0] = true;
+            hear(service, "엄마한테 전화 좀 해 줘");
+            idle();
+            assertEquals("asked again · " + store.status + " · " + store.phoneLogText(), 3, live.said.size());
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(VoiceControlVoice.FIRST_SOUND_MS + 100)); idle();
+            assertNotNull("the phone's voice instead", org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("Gemini 4 Live로 말하지 못해 휴대폰 음성으로 · 6초 안에 소리가 나오지 않았어요"));
+            assertTrue("one reader for the mode", made2.size() == 1);
+        } finally {
+            VoiceControlVoice.maker = null; GroqWork.net = realNet; VoiceControlService.plays = realPlays; service.onDestroy(); AskClips.reset();
+            org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false);
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+        idle();
+        assertTrue("let go with the mode", live.closes >= 1);
     }
 
     /**

@@ -75,7 +75,8 @@ final class BuddyMisses {
         if (fix.equals("writeSettings")) return new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + c.getPackageName()));
         if (fix.startsWith("place:")) return new Intent(c, NavigationActivity.class).putExtra(NavigationActivity.ADD, fix.substring(6));
         if (fix.startsWith("store:")) return new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(fix.substring(6))));
-        if (fix.equals("contacts")) return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
+        // Android's own 연락처 dialog at once (refused for good: the app's permission page, TriggerActivity).
+        if (fix.equals("contacts")) return TriggerActivity.allow(c, "contacts");
         if (fix.equals("accessibility")) return new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
         // 빠른 설정 다크 모드 not switched (QuickSwitch): the screen with 라이트 | 다크 at its top.
         if (fix.equals("display")) return new Intent(Settings.ACTION_DISPLAY_SETTINGS);

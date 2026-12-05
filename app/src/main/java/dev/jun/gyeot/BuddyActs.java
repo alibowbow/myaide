@@ -1083,7 +1083,8 @@ final class BuddyActs {
     private static final Map<String, String> APP_ALIASES = Map.ofEntries(Map.entry("유튜브", "youtube"), Map.entry("크롬", "chrome"), Map.entry("인스타", "instagram"),
         Map.entry("인스타그램", "instagram"), Map.entry("유튜브뮤직", "youtubemusic"), Map.entry("유튜브음악", "youtubemusic"), Map.entry("와이티뮤직", "ytmusic"), Map.entry("넷플릭스", "netflix"), Map.entry("디스코드", "discord"), Map.entry("카톡", "카카오톡"), Map.entry("지메일", "gmail"),
         Map.entry("구글지도", "지도"), Map.entry("구글맵", "지도"), Map.entry("트위터", "x"), Map.entry("페이스북", "facebook"), Map.entry("스포티파이", "spotify"),
-        Map.entry("테슬라", "tesla"), Map.entry("바이낸스", "binance"), Map.entry("챗지피티", "chatgpt"), Map.entry("클로드", "claude"), Map.entry("제미나이", "gemini"));
+        Map.entry("테슬라", "tesla"), Map.entry("바이낸스", "binance"), Map.entry("챗지피티", "chatgpt"), Map.entry("클로드", "claude"), Map.entry("제미나이", "gemini"),
+        Map.entry("트레이딩뷰", "tradingview"), Map.entry("트뷰", "tradingview"));
     /** The launchable app a spoken name means, among every profile's apps. */
     static LauncherActivityInfo findApp(Context context, String spoken) {
         LauncherApps launcher = context.getSystemService(LauncherApps.class); if (launcher == null) return null;
@@ -1128,6 +1129,14 @@ final class BuddyActs {
         // No installed app, but this app's own screen by its whole name ("마이튜브 켜 줘"): open_app takes it there (ownScreen).
         if (app == null && !dev.jun.gyeot.core.AppNavigation.ownScreenNamed(spoken).isEmpty()) return spoken.strip();
         return app;
+    }
+    /**
+     * The installed app whose label is the spoken name or its known alias (트레이딩뷰 → TradingView), as shown; null otherwise,
+     * never a guess by sound nor this app's own screens: 음성조작's order on a named app's screen (VoiceWords.appsNamed). Off the main thread.
+     */
+    static String installedApp(Context context, String spoken) {
+        java.util.List<String> labels = labels(context);
+        return labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, true);
     }
     /** Tests put their own installed labels here (null: the launcher's). */
     static java.util.function.Supplier<java.util.List<String>> installed;

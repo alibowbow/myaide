@@ -62,10 +62,11 @@ final class VoiceControlUi {
         String[] labels = {"Gemini 3.5 Transcribe Live · 가장 빠름", "Groq Whisper · 무료", "휴대폰 인식기"};
         ui.addRow(models, ui.choiceRow("받아쓰기", "받아쓰기", "말을 글로 바꾸는 곳 · Gemini는 목소리가 들릴 때만 보내요", labels,
             Math.max(0, VoiceControl.STTS.indexOf(chosen)), index -> store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STTS.get(index)).apply()), true);
-        // 되묻는 말의 목소리 (준: "디시전 되묻는 프리셋 음성은 Sulafat gemini-3.1-flash-tts-preview 이걸로 녹음해줘"): AskClips.
+        // 소리로 하는 말의 목소리: 정해진 되묻는 말은 저장한 Sulafat 녹음(AskClips; 준: "디시전 되묻는 프리셋 음성은 Sulafat …"), 나머지는
+        // Gemini 4 Live가 그 말만 해요(VoiceControlVoice; 준: "꼭 음성으로 말해야되는 경우엔 gemini4 live로", "음성 합성기는 별로라").
         boolean sulafat = AskClips.on(store);
         AskClips.look(activity);
-        ui.addRow(models, ui.choiceRow("질문 목소리", "질문 목소리", askVoiceAbout(), new String[]{"Sulafat · Gemini로 녹음해 저장", "휴대폰 음성"},
+        ui.addRow(models, ui.choiceRow("말하는 목소리", "말하는 목소리", askVoiceAbout(), new String[]{"Gemini · Sulafat", "휴대폰 음성"},
             sulafat ? 0 : 1, index -> {
                 store.settings.edit().putString(AskClips.CHOICE, index == 0 ? AskClips.SULAFAT : AskClips.PHONE).apply();
                 if (index == 0) AskClips.prepare(activity, store);
@@ -85,6 +86,11 @@ final class VoiceControlUi {
                     store.settings.edit().putBoolean(VoiceControlService.OWNER_REACH, index == 0).apply();
                     redraw.run();
                 }), true);
+            // A name is found as a number only with 연락처 (off after a reinstall: 2026-12-05 "엄마한테 전화해 줘" opened the dialer empty).
+            if (activity.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "연락처 허용", "꺼져 있으면 “엄마”의 번호를 못 찾아 전화 앱만 열어요", ui.chevron(), () -> {
+                    try { activity.startActivity(TriggerActivity.allow(activity, "contacts")); } catch (RuntimeException none) { store.error("연락처 허용 창을 열지 못했어요"); }
+                }), true);
             // The call button is pressed by 폰 조작 (no 전화 권한: core/DialCall); while it is off, only the number is put in.
             if (direct && !PhoneService.connected())
                 ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "폰 조작 켜기", "꺼져 있으면 번호만 눌러 놓고 통화는 직접 눌러요", ui.chevron(), () -> {
@@ -99,10 +105,11 @@ final class VoiceControlUi {
 
     /** What the question's voice does now: how many presets are saved, or why it is the phone's voice. */
     private String askVoiceAbout() {
-        if (!store.secrets.hasWorkKey()) return "되묻는 말(“…할까요? 응 하시면 할게요”)을 " + dev.jun.gyeot.core.AskVoice.VOICE + " 목소리로 한 번 녹음해 앱에 저장해요 · Gemini 키가 있어야 해요";
+        String live = store.secrets.hasKey() ? "되묻는 말·브리핑·못 한 까닭을 " + VoiceControlVoice.NAME + "가 그 말만 소리로 해요"
+            : "Gemini 음성 키가 있으면 " + VoiceControlVoice.NAME + "가 말해요 · 지금은 휴대폰 음성";
+        if (!store.secrets.hasWorkKey()) return live;
         int[] n = AskClips.count();
-        return "되묻는 말을 " + dev.jun.gyeot.core.AskVoice.VOICE + " 목소리(" + dev.jun.gyeot.core.AskVoice.MODEL + ")로 한 번 녹음해 앱에 저장해요"
-            + (n[0] < 0 ? "" : " · 정해진 말 " + n[1] + "개 중 " + n[0] + "개 저장됨") + " · 아직 없는 말은 휴대폰 음성으로 하고 녹음해 둬요";
+        return live + " · 정해진 되묻는 말은 " + dev.jun.gyeot.core.AskVoice.VOICE + " 녹음을 저장해 바로 틀어요" + (n[0] < 0 ? "" : " (" + n[1] + "개 중 " + n[0] + "개)");
     }
     private ScopedModels models() { return ScopedModels.voiceControl(store); }
     /** {name, thinking level} for the line; "AI 고르기" when no AI is chosen or connected. */

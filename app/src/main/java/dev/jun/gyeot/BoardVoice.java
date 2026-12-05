@@ -209,10 +209,19 @@ final class BoardVoice {
         };
 
         LiveVoice(Context context, AppStore store, String selectedModel, String selectedVoice) {
-            this((model, voice, events) -> {
+            this(geminiLines(store, ""), () -> { Speaker speaker = Speaker.media(context); return new Out() {
+                @Override public boolean play(byte[] pcm, LongConsumer started) { return speaker.play(pcm, started); }
+                @Override public void finish(Runnable after) { speaker.finish(after); }
+                @Override public void flush() { speaker.flush(); }
+                @Override public void close() { speaker.close(); }
+            }; }, selectedModel, selectedVoice);
+        }
+        /** Reading connections to Gemini Live with the user's Gemini key; narration: the narrator's instructions ("" 판서's). */
+        static Lines geminiLines(AppStore store, String narration) {
+            return (model, voice, events) -> {
                 String key = store.secrets.get(); if (key.isBlank()) throw new IllegalStateException("설정에서 Gemini 음성 API 키를 등록해 주세요.");
                 GeminiProtocol.Options options = new GeminiProtocol.Options();
-                options.model = model; options.voice = voice; options.thinkingLevel = store.liveThinkingLevel();
+                options.model = model; options.voice = voice; options.thinkingLevel = store.liveThinkingLevel(); options.narration = narration == null ? "" : narration;
                 boolean extended = GeminiProtocol.extended(model);
                 GeminiSession session = new GeminiSession(key, GeminiProtocol.NARRATOR, options, new GeminiSession.Listener() {
                     @Override public void ready() { events.ready(); }
@@ -230,12 +239,7 @@ final class BoardVoice {
                     }
                     @Override public void close() { session.close(); }
                 };
-            }, () -> { Speaker speaker = Speaker.media(context); return new Out() {
-                @Override public boolean play(byte[] pcm, LongConsumer started) { return speaker.play(pcm, started); }
-                @Override public void finish(Runnable after) { speaker.finish(after); }
-                @Override public void flush() { speaker.flush(); }
-                @Override public void close() { speaker.close(); }
-            }; }, selectedModel, selectedVoice);
+            };
         }
         LiveVoice(Lines lines, java.util.function.Supplier<Out> outs, String model, String voice) { this.lines = lines; this.outs = outs; this.model = model; this.voice = voice; }
 

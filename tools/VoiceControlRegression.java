@@ -59,7 +59,7 @@ final class VoiceControlRegression {
         check(VoiceWords.orderedFor(home, "홈 홈으로 가 줘. 홈 화면"), "the order is one sentence of it");
         check(VoiceControl.dropped(home, true, "홈 화면"), "a name alone over music, voice unknown: dropped as before");
         check(!VoiceControl.dropped(home, true, "홈 화면", true), "the same name in 준's checked voice: done");
-        check(VoiceControl.dropped(home, true, "집에 가고 싶어", true), "words naming no key, even in his voice: dropped");
+        check(VoiceControl.dropped(home, true, "집에 가고 싶어", true), "words naming no key, even in the owner's voice: dropped");
         check(VoiceControl.dropped(home, true, "사랑해 줘. 홈 화면"), "an order naming something else, then the key's name: still a name");
         JSONObject turn = new JSONObject().put("act", "do").put("tool", "rotation").put("mode", "portrait");
         check(VoiceControl.dropped(turn, true, "세로 화면"), "a video's \"세로 화면\": dropped");
@@ -113,6 +113,21 @@ final class VoiceControlRegression {
         check(VoiceBrief.again("트레이딩뷰의 실스크 차트 분석해 줘.", "트레이딩뷰 실스크 차트 분석해 줘"), "the same analysis");
         check(!VoiceBrief.again("트레이딩뷰의 실스크 차트 분석해 줘.", "오늘 날씨 알려 줘"), "another question goes");
         check(!VoiceBrief.again("엔비디아 실적 알려 줘", "테슬라 뉴스 알려 줘"), "another company goes");
+        // 준's screenshot: from the home screen "트레이딩뷰 와치리스트 …" went to the main chat, which opened its own browser tab.
+        check(VoiceWords.appsNamed("트레이딩뷰 와치리스트 열어 줘.").equals(java.util.List.of("트레이딩뷰")), "the app said first: " + VoiceWords.appsNamed("트레이딩뷰 와치리스트 열어 줘."));
+        check(VoiceWords.appsNamed("트레이딩 뷰 와치 리스트 눌러 줘.").equals(java.util.List.of("트레이딩 뷰", "트레이딩")), "the app said in two words: " + VoiceWords.appsNamed("트레이딩 뷰 와치 리스트 눌러 줘."));
+        check(VoiceWords.appsNamed("와치리스트 켜 줘, 트레이딩뷰에서.").equals(java.util.List.of("트레이딩뷰")), "the app said after: " + VoiceWords.appsNamed("와치리스트 켜 줘, 트레이딩뷰에서."));
+        check(VoiceWords.appsNamed("트레이딩뷰 와치리스트 켜줘 눌러줘.").contains("트레이딩뷰"), "two verbs: " + VoiceWords.appsNamed("트레이딩뷰 와치리스트 켜줘 눌러줘."));
+        check(VoiceWords.appsNamed("왓챠리스트 켜 줘.").isEmpty(), "no app named: the app in front or the main chat, as before");
+        check(VoiceWords.appsNamed("트레이딩뷰 열어 줘").isEmpty(), "the app alone is opening it (VoiceWords.local), not an order inside it");
+        check(VoiceWords.appsNamed("트레이딩뷰의 실스크 차트 분석해 줘.").isEmpty(), "an analysis is not an order on a screen");
+        java.util.Map<String, String> alias = java.util.Map.of("트레이딩뷰", "tradingview", "트뷰", "tradingview");
+        java.util.List<String> apps = java.util.List.of("TradingView", "네이버 지도", "YouTube Music", "카카오톡");
+        check("TradingView".equals(dev.jun.gyeot.core.AppNames.one("트레이딩뷰", apps, alias, true)), "트레이딩뷰 is TradingView by its alias");
+        check("TradingView".equals(dev.jun.gyeot.core.AppNames.one("트레이딩 뷰", apps, alias, true)), "said in two words too");
+        check(dev.jun.gyeot.core.AppNames.one("와치리스트", apps, alias, true) == null, "a word that is no app's name is none");
+        String note = VoiceBrief.note("", "트레이딩뷰 와치리스트 열어 줘");
+        check(note.contains("browser's tab is not the phone's screen") && note.contains("nothing on the phone's screen was changed"), "the main chat does not press in its own tab");
     }
 
     private static void dial1205() {

@@ -23,7 +23,7 @@ import org.json.JSONObject;
  * Made on one background thread, one request at a time with AskVoice.SPACING_MS between them (the free key's limit), stopping at
  * the first refusal and leaving the making for AskVoice.backoff; what is saved is known in memory (listed once on that thread), so
  * the mode looks a clip up on the main thread without touching the disk. Nothing is made without a Gemini key, and nothing when
- * 설정 → 음성조작 모드 → 질문 목소리 is the phone's voice.
+ * 설정 → 음성조작 모드 → 말하는 목소리 is the phone's voice.
  */
 final class AskClips {
     static final String DIR = "voice-control-asks";

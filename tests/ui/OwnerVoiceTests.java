@@ -89,6 +89,7 @@ public class OwnerVoiceTests {
                 : new org.json.JSONObject().put("choices", new org.json.JSONArray().put(new org.json.JSONObject().put("message", new org.json.JSONObject().put("content", aiAnswer)))).toString()); };
         VoiceControlService.clock = () -> now;
         VoiceControlService.ears = source -> { VoiceControlTests.FakeEar e = new VoiceControlTests.FakeEar(source); ears.add(e); return e; };
+        VoiceControlVoice.maker = null;
         VoiceControlService service = Robolectric.buildService(VoiceControlService.class, new Intent(app, VoiceControlService.class).setAction(VoiceControlService.START)).create().startCommand(0, 1).get();
         idle();
         return service;

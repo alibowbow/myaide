@@ -86,6 +86,8 @@ public final class VoiceBrief {
             + " Do the request now with what this conversation offers: a connector such as TradingView for charts, quotes and indicators, web search for news and facts,"
             + " the browser (browser_tasks) to open a site and read it when no connector gives the data, and the app's own jobs when they are offered (work_job for a long task, research_job, schedule_job, when_event)."
             + " Do not ask anything back and do not tell the user to tap or open anything."
+            + " The browser's tab is not the phone's screen: when the words only ask to press, open or show something in an app on the phone (a tab, a button, a list), do not do it in the browser;"
+            + " say in one sentence that nothing on the phone's screen was changed, then give what the user would see there if a connector has it (the watchlist's names, a chart's numbers)."
             + " Speech recognition may have misheard names: read them by how they sound (실스크 → SEALSQ, ticker LAES; 엔비디아 → NVDA; 트뷰 → TradingView)"
             + (same ? "" : "; the voice control read the words as \"" + reading.replace('"', '\'') + "\" (its reading, not the user's words)") + "."
             + " Write only a short spoken briefing in Korean for the ear: 3 to 6 plain sentences, the conclusion first, then the few numbers that matter (rounded) and what to watch;"

@@ -211,6 +211,30 @@ public final class VoiceWords {
         if (t.length() > 40 || ASKING.matcher(t).find()) return false;
         return SCREEN_VERB.matcher(VoiceControl.flat(PLACE_AFTER.matcher(words).replaceAll(""))).find();
     }
+    /**
+     * The names an order on a screen may give its app by ("트레이딩뷰 와치리스트 열어 줘", "트레이딩 뷰 와치 리스트 눌러 줘",
+     * "와치리스트 켜 줘, 트레이딩뷰에서"): the place said after it (one or two words before 에서), then its first two words and its
+     * first word, each only with something left to do there besides the order's verb. The caller takes one only when it is an
+     * installed app's whole name or known alias (BuddyActs.installedApp): from the home screen such words went to the main chat,
+     * which opened the watchlist in its own browser tab while the phone stayed as it was (2026-12-05, 준: "쓸데없이 퍼레대화로 들어갔네").
+     */
+    public static List<String> appsNamed(String words) {
+        List<String> out = new ArrayList<>();
+        if (words == null || !screenOrder(words)) return out;
+        Matcher place = PLACE_NAME.matcher(words.strip());
+        if (place.find()) {
+            String two = place.group(1) == null ? "" : place.group(1) + " " + place.group(2);
+            if (!two.isEmpty()) out.add(two);
+            out.add(place.group(2));
+        }
+        String[] w = VERB_TAIL.matcher(PLACE_AFTER.matcher(words).replaceAll("").replaceAll("[.,!?。，！？]", " ")).replaceAll("").strip().split("\\s+");
+        if (w.length >= 3) out.add(w[0] + " " + w[1]);
+        if (w.length >= 2) out.add(w[0]);
+        out.removeIf(String::isBlank);
+        return out;
+    }
+    private static final Pattern PLACE_NAME = Pattern.compile("(?:^|[\\s,，])(?:([가-힣A-Za-z0-9]{1,12})\\s)?([가-힣A-Za-z0-9]{1,12})에서[.!?。\\s]*$"),
+        VERB_TAIL = Pattern.compile("\\s*(?:을|를)?\\s*(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요)?\\s*$");
     /** A place said after the order ("…켜 줘, 트레이딩뷰에서."): one or two words ending in 에서. */
     private static final Pattern PLACE_AFTER = Pattern.compile("(?:^|[\\s,，])(?:[가-힣A-Za-z0-9]{1,12}\\s)?[가-힣A-Za-z0-9]{1,12}에서[.!?。\\s]*$");
     private static final Pattern SCREEN_VERB = Pattern.compile("(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)(?:줘|줘요|주세요|봐|봐요|줄래|줄래요)?$"),

@@ -28,8 +28,11 @@ android {
         // (0.4.751: 음성조작 12/5 기록 — 지도 옆 창으로 연 유튜브 뮤직도 검색 결과의 곡 줄을 누름, "홈으로 가 줘. 홈 화면"처럼 명령 뒤에
         //  이름이 붙어도·내 목소리면 음악 중에도 홈·회전, 화면 조작("와치리스트 켜 줘", "… 눌러 줘")은 메인 대화가 아니라 앞 앱의 폰 작업,
         //  한글로 말한 영어 버튼(와치리스트·Watchlist)을 찾음, 같은 맡기기는 두 번 안 함, 모드가 끝난 까닭을 폰 기록에)
-        versionCode 776
-        versionName '0.4.751'
+        // (0.4.752: 음성조작이 소리로 할 말(되묻기·브리핑·못 한 까닭)은 휴대폰 음성 합성기 대신 Gemini 4 Live(Sulafat)가 그 말만 하고 다시
+        //  듣는다, 안 되면 휴대폰 음성; 홈 화면에서도 "트레이딩뷰 와치리스트 열어 줘"는 그 앱의 폰 작업(메인 대화가 자기 브라우저 탭에서
+        //  누르지 않음); 연락처 권한이 꺼져 "엄마" 번호를 못 찾으면 알림 한 번으로 허용 창)
+        versionCode 777
+        versionName '0.4.752'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
