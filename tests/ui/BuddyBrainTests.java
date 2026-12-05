@@ -2288,6 +2288,47 @@ public class BuddyBrainTests {
         assertEquals("0.8 s still ends it", dev.jun.gyeot.core.Utterance.State.DONE, plain.add(rest, rest.length));
     }
 
+    /**
+     * 준, 2026-12-06: "내 목소리가 누구게?" played the song '나는 누구'. The words that ask whose voice 퍼레 hears (not a song, a
+     * singer or a thing said), the verdict another voice needs before 퍼레 calls it a guest's, and its answers.
+     */
+    @Test public void whoseVoiceIsAskedAndToldHonestly() {
+        for (String asks : new String[]{"내 목소리가 누구게?", "내 목소리가 누군지 맞춰 봐", "내 목소리 알아?", "내 목소리 기억해?", "내 목소리 맞춰 봐", "나 누구게?", "내가 누구게", "내가 누군지 알아?",
+            "퍼레야 나 누구게", "그럼 나 누구게?", "나는 누구?", "지금 말하는 사람 누구야?", "나 알아보겠어?", "대장님이야 아니야?", "대장님 맞아 아니야", "나 대장님 맞아?", "내가 대장님 같아?", "대장님 목소리 맞아?"})
+            assertTrue(asks, dev.jun.gyeot.core.VoiceWho.asks(asks, "대장님"));
+        for (String not : new String[]{"나는 누구 틀어 줘", "나는 누구 노래 들려줘", "이 노래 누구 목소리야?", "이 목소리 누구야", "내 목소리 들려?", "대장님 아니야", "누구야", "하나 누구 거야", "엄마한테 전화해 줘",
+            "오늘 날씨 어때", "", "누구게", "어제 친구가 나 누군지 알아보겠냐고 물어봐서 한참 웃었잖아 그때 생각나", "내일 누구 만나"})
+            assertFalse(not, dev.jun.gyeot.core.VoiceWho.asks(not, "대장님"));
+        assertTrue("the user's own title", dev.jun.gyeot.core.VoiceWho.asks("나 선장님 맞아?", "선장님"));
+        assertFalse(dev.jun.gyeot.core.VoiceWho.asks(null, "대장님"));
+        // Another voice only when the phone could really tell.
+        dev.jun.gyeot.core.OwnerVoice.Who OWNER = dev.jun.gyeot.core.OwnerVoice.Who.OWNER, OTHER = dev.jun.gyeot.core.OwnerVoice.Who.OTHER;
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.OWNER, dev.jun.gyeot.core.VoiceWho.of(OWNER, 800, true, true));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, dev.jun.gyeot.core.VoiceWho.of(OTHER, 1500, false, false));
+        assertEquals("the log's 0.9 s", dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(OTHER, 900, false, false));
+        assertEquals("over a song", dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(OTHER, 3000, true, false));
+        assertEquals("the call's microphone", dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(OTHER, 3000, false, true));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.OwnerVoice.Who.SHORT, 300, false, false));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.NONE, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.OwnerVoice.Who.UNCHECKED, 3000, false, false));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.VoicePrint.Who.STRANGER));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.VoicePrint.Who.UNSURE));
+        // Its answers: sure only when the phone was, each short enough to say, with the user's own title.
+        for (dev.jun.gyeot.core.VoiceWho.Kind k : dev.jun.gyeot.core.VoiceWho.Kind.values()) for (int n = 0; n < 3; n++) {
+            String a = dev.jun.gyeot.core.VoiceWho.answer(k, null, "선장님", n);
+            assertTrue(k + ": " + a, a.length() >= 8 && a.length() <= 70);
+            assertFalse("the title that is set, not 대장님: " + a, a.contains("대장님"));
+            boolean sure = a.contains("맞아!") || a.contains("당연히") || a.contains("모를 리 없지");
+            assertEquals(k + ": " + a, k == dev.jun.gyeot.core.VoiceWho.Kind.OWNER, sure);
+        }
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, null, "대장님", 0).contains("다르게 들려"));
+        assertEquals("방금은 잘 못 가렸는데, 아까 들은 걸로는 대장님 맞아!", dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.Kind.OWNER, "대장님", 0));
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, null, "대장님", 0).contains("못 가렸어"));
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.NONE, null, "", 0).contains("내 목소리 등록"));
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.DEAF, null, "대장님", 0).contains("휴대폰 인식기"));
+        assertEquals("목소리: 방금 말은 등록된 대장님 목소리와 달라.", dev.jun.gyeot.core.VoiceWho.line(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, "대장님"));
+        assertEquals("", dev.jun.gyeot.core.VoiceWho.line(null, "대장님"));
+    }
+
     /** 내 목소리 (준: "내 목소리를 알아볼 수 있게해줘"): three sentences to read, compact rows; a sentence cut from the microphone. */
     @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void enrollsTheVoice() throws Exception {
         shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO);

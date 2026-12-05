@@ -879,6 +879,9 @@ public final class HomeActivity extends Activity {
                 // 퍼레와 대화's talks, kept in the app's file too (준: "대체 어디에 저장하고 있어?").
                 case "chatsSave" -> BuddyTalks.screen(HomeActivity.this, a.optString(0, null));
                 case "stopChat" -> b.stopChat();
+                // 퍼레와 대화's words as they are typed (a pause in typing): what the answer will need is made ahead, the question's
+                // meaning vector and the connection to the quick brain (준: "아직도 답변 속도가 너무 느려"). Nothing is answered.
+                case "chatTyping" -> { String text = a.optString(0, ""); try { io.execute(() -> BuddyTalk.ahead(HomeActivity.this, text)); } catch (RuntimeException closing) { /* going */ } }
                 // 퍼레와 대화's model chip (준: "대화모델 설정가능하게 해줘", "대화창에서"): the 퍼레 두뇌 picker over the talk.
                 // The one model menu at the chip (its box in the page's CSS pixels; 준: "두뇌를 설정가능하게 해줘").
                 case "brain" -> { float x = (float) a.optDouble(0, -1), y = (float) a.optDouble(1, -1), w = (float) a.optDouble(2, 0), h = (float) a.optDouble(3, 0); main.post(() -> brainMenu(x, y, w, h)); }

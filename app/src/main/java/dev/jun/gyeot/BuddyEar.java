@@ -92,15 +92,35 @@ final class BuddyEar {
         waiting = answer; endedAt = SystemClock.uptimeMillis();
         if (ready && link != null) link.send(GeminiProtocol.audioStreamEnd());
         main.removeCallbacks(flush); main.removeCallbacks(giveUp);
-        if (ready) main.postDelayed(flush, VoiceSteps.atClose());
+        if (ready) main.postDelayed(flush, firstWait(words.toString()));
         main.postDelayed(giveUp, ready ? VoiceSteps.atClose() + 1_500 : OPEN_WAIT_MS);
     }
+    /**
+     * How long after the end the words written so far are taken as whole when nothing more comes (준's phone log, 2026-12-06
+     * 04:24–04:37: "글자로 1.5초" nearly every turn: the words were all there as the user stopped, and the ear still waited the
+     * whole WORDS_WAIT_MS for a turn complete Gemini never sent). A finished sentence (SpeechEnd.whole: "…줘.", "…야?") waits
+     * only for a late word (DRAIN_MS); a part ("…열고", "그리고") a while for the rest (PART_MS, after the utterance's own
+     * 0.8 s of quiet); none yet as before. Each late word still waits DRAIN_MS more (said).
+     */
+    static long firstWait(String words) {
+        String w = words == null ? "" : words.strip();
+        if (w.isEmpty()) return VoiceSteps.atClose();
+        return dev.jun.gyeot.core.SpeechEnd.whole(w) ? VoiceSteps.DRAIN_MS : PART_MS;
+    }
+    /** After the end, the wait for the rest of words that stop mid-sentence (firstWait). */
+    static final long PART_MS = 700;
     /** The utterance came to nothing (a cough, then quiet): no answer. */
     synchronized void cancel() {
         if (closed) return;
         waiting = null; words.setLength(0); held.reset();
         main.removeCallbacks(flush); main.removeCallbacks(giveUp);
         if (ready && link != null) link.send(GeminiProtocol.audioStreamEnd());
+    }
+    /** The utterance's words came another way (Whisper, asked beside it): its answer is not waited for any more. */
+    synchronized void leave() {
+        if (closed) return;
+        waiting = null; words.setLength(0);
+        main.removeCallbacks(flush); main.removeCallbacks(giveUp);
     }
     void close() {
         Link l;

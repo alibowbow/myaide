@@ -1793,7 +1793,14 @@ function drawPad() {
     + shown.map(s => { const apps = sorted(APPS.filter(a => a.stack === s.id)); return apps.length ? '<h3>' + esc(s.name) + ' · ' + apps.length + '</h3><div class="grid-apps">' + apps.map(mark).join("") + '</div>' : ""; }).join("") + '</div>';
   if (!body.querySelector(".app")) body.innerHTML = '<div class="pad-inner"><div class="empty">앱을 불러오는 중…</div></div>';
 }
-el("q").addEventListener("input", () => { if (!chatting) drawPad(); });
+el("q").addEventListener("input", () => { if (!chatting) drawPad(); else typedAhead(); });
+/* While 퍼레와 대화's words are typed, a pause hands them to the app once (BuddyTalk.ahead: the memories' search and the quick
+   brain's connection made ahead), so the answer does not wait for them after 보내기 (준: "아직도 답변 속도가 너무 느려"). */
+let typedT = 0, typedSent = "";
+function typedAhead() {
+  clearTimeout(typedT);
+  typedT = setTimeout(() => { const t = el("q").value.trim(); if (t.length < 2 || t === typedSent || !B || !B.chatTyping) return; typedSent = t; B.chatTyping(t); }, 600);
+}
 
 el("q").addEventListener("keydown", e => {
   if (e.key !== "Enter") return; e.preventDefault();
@@ -2123,12 +2130,12 @@ const pal = (() => {
   // 퍼레 is drawn at .72 (its zoom): the room in its own pixels.
   const Z = .72, room = () => Math.max(40, el("stage").clientWidth / Z - 112), roomY = () => Math.max(20, el("stage").clientHeight / Z - 136);
   const place = (ms, lift) => { p.b.style.transition = "transform " + ms + "ms " + (lift ? "cubic-bezier(.3,1.6,.5,1)" : "cubic-bezier(.45,.1,.55,.9)"); p.b.style.transform = "translate(" + p.x.toFixed(0) + "px," + p.y.toFixed(0) + "px)"; };
-  function walk(nx, done, ny) {
+  function walk(nx, done, ny, pace, how) {
     if (ny == null) ny = p.y;
     const dist = Math.hypot(nx - p.x, ny - p.y); if (dist < 4) { if (done) done(); return; }
-    const ms = Math.round(Math.max(500, dist / 70 * 1000));
-    p.buddy.style.setProperty("--face", nx < p.x ? "-1" : "1"); p.buddy.classList.add("walking"); p.x = nx; p.y = ny; place(ms);
-    setTimeout(() => { p.buddy.classList.remove("walking"); if (done) done(); }, ms);
+    const ms = Math.round(Math.max(pace ? 340 : 500, dist / (pace || 70) * 1000)), gait = how || "walking";
+    p.buddy.style.setProperty("--face", nx < p.x ? "-1" : "1"); p.buddy.classList.add(gait); p.x = nx; p.y = ny; place(ms);
+    setTimeout(() => { p.buddy.classList.remove(gait); if (done) done(); }, ms);
   }
   /* Not over the talk (준: "대화를 안 가리게 해줘"): what is said (its bubbles, the day pills, faces and names) is in the way;
      퍼레 walks and stops only where nothing is said, its bubble opens on a side with nothing said under it, and the bottom of
@@ -2176,20 +2183,93 @@ const pal = (() => {
     thinking: [["tilt", 1300], ["swaying", 3100], ["antwiggle", 1600], ["nod", 1300]],
     speaking: [["nod", 1300], ["bobbing", 2100], ["swaying", 3100], ["wiggle", 1000], ["leanin", 1700], ["tilt", 1300]]};
   const talkNow = () => p.b._talkState || (typeof voiceChat !== "undefined" && voiceChat ? "listening" : "");
-  function calm(st) {
-    if (Math.random() < (st === "thinking" ? .5 : .4)) {
-      const list = ink(), W = room(), span = st === "thinking" ? 36 : 64;
+  function calm(st, stay) {
+    if (!stay && Math.random() < (st === "thinking" ? .5 : .46)) {
+      // Anywhere on its stage (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯"): it only stepped left and right at the
+      // height it stood at. Now, about four walks in ten, a stroll to another free place not too far (thinking, it only
+      // paces), else a few steps any way, up and down too; never over what is said.
+      const list = ink(), W = room(), H = roomY(), span = st === "thinking" ? 36 : 64;
+      if (st !== "thinking" && Math.random() < .42) {
+        for (let i = 0; i < 4; i++) { const s = spot(false), d = Math.hypot(s.x - p.x, s.y - p.y); if (d >= 50 && d <= 260) { walk(s.x, null, s.y); return; } }
+      }
       for (let i = 0; i < 8; i++) {
         const nx = Math.round(Math.max(4, Math.min(W, p.x + (Math.random() < .5 ? -1 : 1) * rnd(16, span))));
-        if (clear(nx, p.y, list, false)) { walk(nx, null, p.y); return; }
+        const ny = Math.round(Math.max(0, Math.min(H, p.y + rnd(-1, 1) * (st === "thinking" ? 14 : 40))));
+        if (clear(nx, ny, list, false)) { walk(nx, null, ny); return; }
       }
     }
-    const l = CALM[st] || CALM.speaking, m = l[Math.floor(Math.random() * l.length)]; move(p.b, m[0], m[1]);
+    // Not the same small move twice running.
+    const l = (CALM[st] || CALM.speaking).filter(m => m[0] !== calmMove), m = l[Math.floor(Math.random() * l.length)]; calmMove = m[0]; move(p.b, m[0], m[1]);
+  }
+  let calmMove = "";
+  /*
+    Called with a tap (준, 2026-12-06: "터치로 이리로 와봐하면 퍼레가 오기도 하고 안 가기도 하고 이런 상호작용 필요해"; board.js
+    b._call on the home screen, the same here): a tap on an empty place of the talk calls 퍼레 there. It makes up its own mind
+    from what it wants (LIFE's needs): it comes (a skip when it is glad to) and hops, comes halfway and stops to look, or stays
+    with a shake of its head; called again at the same place it gives in more each time, the third call always brings it. It
+    stands as near the finger as what is said lets it (never over the talk). Its small words only while nobody is talking.
+  */
+  let callAt = 0, callX = 0, callY = 0, calls = 0, callId = 0;
+  // Called, it stays where the call left it a while: no stroll of its own right after (board.js: called()).
+  let calledAt = 0;
+  const CALLED_STAY_MS = 6000, called = () => Date.now() - calledAt < CALLED_STAY_MS;
+  const pickOf = l => l[Math.floor(Math.random() * l.length)];
+  /** A word of its own right where it stands, if its bubble has room there (no walk off to say it). */
+  function sayHere(w, ms) {
+    if (!w || talkNow() || $(p.b, ".bubble").classList.contains("on")) return;
+    const left = side(p.x, p.y, ink()); if (left == null) return;
+    p.buddy.classList.toggle("flip", left); speak(p.b, {text: w, sfx: true}, ms || 1700);
+  }
+  function call(vx, vy, how) {
+    if (!p || !chatting || chatView !== "talk" || p.held || document.hidden) return "";
+    const bx = boxAt(p.x, p.y);
+    if (Math.hypot(vx - (bx.left + bx.right) / 2, vy - (bx.top + bx.bottom) / 2) < 56) return "near";
+    const now = Date.now();
+    calls = now - callAt < 9000 && Math.hypot(vx - callX, vy - callY) < 96 ? calls + 1 : 0;
+    callAt = now; callX = vx; callY = vy; calledAt = now;
+    const n = typeof LIFE !== "undefined" ? LIFE.needs() : {fond: .4, playful: .4, curious: .4, bored: .3, sleepy: .2};
+    if (typeof LIFE !== "undefined") LIFE.touched();   // the call is a touch too (missing the user eases), after what it wanted was read
+    const want = Math.max(.12, Math.min(.97, .5 + n.fond * .25 + n.playful * .15 + n.curious * .1 + n.bored * .1 - n.sleepy * .35 + calls * .22));
+    const r = Math.random(), kind = how || (calls >= 2 ? "come" : r < want * .78 ? "come" : r < want ? "half" : "no");
+    const id = ++callId, mine = () => p && id === callId && !p.held && chatting && !document.hidden;
+    if (kind === "no") {
+      const sleepy = n.sleepy >= .7;
+      if (sleepy) { move(p.b, "stretch", 1300); p.b._feel("yawn", 1700); } else { move(p.b, "shake", 700); p.b._feel(pickOf(["cheeky", "pout", "smug", "playful", "meh"]), 1700); }
+      if (Math.random() < .75) sayHere(preset(sleepy ? "call:sleepy" : "call:no"));
+      return "no";
+    }
+    // Under the finger, or the free place nearest it; halfway there when it only half feels like it.
+    const s = el("stage").getBoundingClientRect(), W = room(), H = roomY(), list = ink();
+    let tx = (vx - s.left) / Z - 52, ty = (vy - s.top) / Z - 70;
+    if (kind === "half") { const part = rnd(.4, .6); tx = p.x + (tx - p.x) * part; ty = p.y + (ty - p.y) * part; }
+    let to = null;
+    for (const [dx, dy] of [[0, 0], [0, -44], [0, 44], [-56, 0], [56, 0], [-56, -44], [56, -44], [-56, 44], [56, 44], [0, -88], [0, 88], [-112, 0], [112, 0]]) {
+      const nx = Math.round(Math.max(4, Math.min(W, tx + dx))), ny = Math.round(Math.max(0, Math.min(H, ty + dy)));
+      if (clear(nx, ny, list, false)) { to = {x: nx, y: ny}; break; }
+    }
+    if (!to || Math.hypot(to.x - p.x, to.y - p.y) < 14) { move(p.b, "tilt", 1300); return "near"; }
+    const glad = kind === "come" && (calls >= 2 || n.fond >= .6 || n.playful >= .6);
+    p.b._feel(kind === "half" ? "curious" : glad ? "excited" : "happy", 1500);
+    if (calls >= 2) sayHere(preset("call:again"), 1500);
+    setTimeout(() => {
+      if (!mine()) return;
+      walk(to.x, () => {
+        if (!mine()) return;
+        calledAt = Date.now();   // there: it stays a while from now
+        if (kind === "half") { move(p.b, "tilt", 1300); p.b._feel(pickOf(["cheeky", "curious", "playful"]), 1700); sayHere(preset("call:half")); return; }
+        move(p.b, "hop", 760); p.b._feel(pickOf(["happy", "sparkly", "delighted", "lovey", "giggle"]), 1600);
+        if (Math.random() < .7) sayHere(preset("call:come"));
+        if (typeof LIFE !== "undefined") LIFE.felt("seek");
+      }, to.y, glad ? 160 : 92, glad ? "skipping" : "walking");
+    }, 240);
+    return kind;
   }
   function loop() {
-    const st = p ? talkNow() : "";
-    if (p && chatting && !document.hidden && !p.busy && !p.held && !p.finger && !p.buddy.classList.contains("walking")) {
-      if (st) calm(st);
+    const st = p ? talkNow() : "", going = !!p && ["walking", "skipping"].some(c => p.buddy.classList.contains(c));
+    if (p && chatting && !document.hidden && !p.busy && !p.held && !p.finger && !going) {
+      const stay = called();
+      if (st) calm(st, stay);
+      else if (stay) { if (typeof MOTIONS !== "undefined" && Math.random() < .5) { const m = MOTIONS[Math.floor(Math.random() * MOTIONS.length)]; move(p.b, m[0], m[1]); } }   // called a moment ago: where it is, a small move at most
       else {
         // Its own sounds ("뿌우~", "랄랄라") only while nobody is talking (준: "대화하다가 중간에 대화와 무방하게 엉뚱한 프리셋 말풍선을
         // 꺼내기도 해"): not within PAD_HUSH_MS of the last word said, nor while the user is writing something.
@@ -2200,7 +2280,8 @@ const pal = (() => {
         else if (own) sfx(preset(Math.random() < .5 ? "roam" : "solo"));
       }
     }
-    setTimeout(loop, st ? rnd(2200, 4200) : rnd(3500, 8000));
+    // In a talk every two seconds or three (it was three or four: a sentence could pass with one nod), and as soon as a walk ends.
+    setTimeout(loop, st ? (going ? 450 : rnd(1700, 3200)) : rnd(3500, 8000));
   }
   function dizzy() { if (!p) return; p.b._feel("dizzy", 2600); move(p.b, "wobble", 1700); sfx(["어질어질~ 🌀", "세상이 빙글빙글…", "으아, 별이 돌아~", "그만 돌려~ 어지러워!"][Math.floor(Math.random() * 4)], 2000); }
   function wire() {
@@ -2212,6 +2293,17 @@ const pal = (() => {
     ["pointerup", "pointercancel"].forEach(k => stage.addEventListener(k, () => { p.finger = false; }, {capture: true}));
     stage.addEventListener("pointermove", e => spin.move(e), {capture: true});
     ["pointerup", "pointercancel"].forEach(k => stage.addEventListener(k, () => spin.up(), {capture: true}));
+    // A tap on an empty place of the talk calls it there (call): not a tap on anything said or anything that does something,
+    // not a press held (a message's menu) or a drag (the talk scrolled).
+    const SOLID = ".kb, .kday, .kface, .kname, .kmore, time, button, a, input, textarea, label, .chips, .pad-top, .chat-bar, .buddy, .pic-chip, [data-m], [data-open], [data-del], [role=button]";
+    let dAt = 0, dX = 0, dY = 0, dOn = null;
+    stage.addEventListener("pointerdown", e => { dAt = Date.now(); dX = e.clientX; dY = e.clientY; dOn = e.target; }, {capture: true});
+    stage.addEventListener("click", e => {
+      if (e.defaultPrevented || !chatting || chatView !== "talk" || (!e.clientX && !e.clientY) || !e.target.closest) return;
+      if (!e.target.closest("#padBody") || e.target.closest(SOLID) || (dOn && dOn.closest && dOn.closest(SOLID))) return;
+      if (Date.now() - dAt > 450 || Math.hypot(e.clientX - dX, e.clientY - dY) > 10) return;
+      pal.call(e.clientX, e.clientY);
+    });
     buddy.addEventListener("pointerdown", e => {
       e.stopPropagation(); try { buddy.setPointerCapture(e.pointerId); } catch (x) {}
       down = {x: e.clientX, y: e.clientY, lx: e.clientX, path: 0, dir: 0, turns: 0, moved: false, pet: false, carry: false, long: false, vx: 0, t: Date.now(), minX: e.clientX, maxX: e.clientX, minY: e.clientY, maxY: e.clientY};
@@ -2261,11 +2353,13 @@ const pal = (() => {
       if (on) p.b._talkState = "listening"; else if (typeof voiceChat !== "undefined" && !voiceChat && p.b._talkState === "listening") p.b._talkState = "";
     },
     away() { if (p) away(); },
+    call(x, y, how) { return call(x, y, how); },
+    at() { return p ? {x: p.x, y: p.y, box: boxAt(p.x, p.y)} : null; },
     thinking() { if (!p) return; p.talking = false; p.b._talkState = "thinking"; p.b._mood("thinking"); },
-    talking() { if (!p) return; p.b._talkState = "speaking"; if (p.talking) return; p.talking = true; p.b._mood(""); $(p.b, ".bot").classList.add("talking"); },
+    talking() { if (!p) return; p.b._talkState = "speaking"; if (p.talking) return; p.talking = true; p.b._mood(""); lipsOn($(p.b, ".bot")); },
     // The answer's face from its words (board.js feelOf), its motion when 퍼레 is free; a hop for one that calls for none.
     done(ok, text) {
-      if (!p) return; p.talking = false; p.b._talkState = ""; $(p.b, ".bot").classList.remove("talking"); p.b._mood("");
+      if (!p) return; p.talking = false; p.b._talkState = ""; lipsOff($(p.b, ".bot")); p.b._mood("");
       if (ok === false) { p.b._feel("sorry", 1600); return; }
       const feel = typeof feelOf === "function" ? feelOf(text) : null;
       p.b._feel(feel ? feel[0] : "happy", 1600);

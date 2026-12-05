@@ -108,6 +108,9 @@ const BUDDY = '<svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><defs><
   // more mouths (준: "입모양 … 아직 부족"): small, each its own
   +       '<g class="m-haha"><path d="M44 59 H56 Q55.6 66.4 50 66.4 Q44.4 66.4 44 59Z" fill="#5a2134" stroke="#5a2134" stroke-width="1"/><path d="M44.5 58.9 H55.5 Q55.5 60.7 54.4 60.7 H45.6 Q44.5 60.7 44.5 58.9Z" fill="#fff" stroke="none"/><ellipse cx="50" cy="64.6" rx="2.9" ry="1.4" fill="#ff8597" stroke="none"/></g><g class="m-yay"><path d="M44.4 58.8 Q50 58.2 55.6 58.8 Q56.6 59 56 60.2 L51.5 66.1 Q50 67.6 48.5 66.1 L44 60.2 Q43.4 59 44.4 58.8Z" fill="#5a2134" stroke="none"/><path d="M47.9 64.4 Q50 62.9 52.1 64.4 L51.3 65.5 Q50 66.8 48.7 65.5Z" fill="#ff8597" stroke="none"/></g><g class="m-nya"><path d="M47.3 61 H52.7 Q52.5 65.6 50 65.6 Q47.5 65.6 47.3 61Z" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="64.3" rx="1.5" ry=".8" fill="#ff8597" stroke="none"/><path d="M44.4 60 q2.8 3 5.6 0 q2.8 3 5.6 0"/></g><g class="m-gasp"><ellipse cx="50" cy="62.2" rx="2.8" ry="4.1" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="64.8" rx="1.6" ry=".95" fill="#ff8597" stroke="none"/></g><g class="m-ooh"><circle cx="50" cy="61.8" r="1.9" stroke-width="1.7"/></g><g class="m-blep"><path d="M48.5 61 q0 3.2 1.5 3.2 q1.5 0 1.5 -3.2z" fill="#ff8597" stroke="none"/><path d="M50 61.6 V63" stroke="#ec6079" stroke-width=".6"/><path d="M46.2 61 H53.8"/></g><g class="m-pant"><path d="M44.5 58.8 H55.5 Q55 64.8 50 64.8 Q45 64.8 44.5 58.8Z" fill="#5a2134" stroke="none"/><path d="M47.6 62.2 Q50 61.2 52.4 62.2 V65.6 Q52.4 68 50 68 Q47.6 68 47.6 65.6Z" fill="#ff8597" stroke="none"/><path d="M50 63.2 V65.8" stroke="#ec6079" stroke-width=".8"/></g><g class="m-sob"><path d="M44.2 65.4 Q44.4 59.4 50 59.3 Q55.6 59.4 55.8 65.4 Q55 66.1 53.9 65.2 Q50 62.9 46.1 65.2 Q45 66.1 44.2 65.4Z" fill="#5a2134" stroke="none"/><path d="M47.2 64.2 Q50 61.9 52.8 64.2 Q50 63.5 47.2 64.2Z" fill="#ff8597" stroke="none"/></g><g class="m-eep"><path d="M46.2 64 Q46.4 59.4 50 59.4 Q53.6 59.4 53.8 64 Q50 63.1 46.2 64Z" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="62.8" rx="1.6" ry=".6" fill="#ff8597" stroke="none"/></g><g class="m-smooch"><path d="M50 65.2 C46.6 63.2 46 60 48.1 59.5 C49 59.3 49.7 59.9 50 60.6 C50.3 59.9 51 59.3 51.9 59.5 C54 60 53.4 63.2 50 65.2Z" fill="#ff6f91" stroke="none"/></g><g class="m-hmm"><path d="M48.4 60.2 Q48.6 61.5 49.8 61.5 H54.4"/></g><g class="m-squig"><path d="M46.4 61.6 Q48.2 59.6 50 61.2 Q51.8 62.8 53.6 60.8"/></g><g class="m-bunny"><rect x="48.1" y="61.5" width="1.9" height="2.9" rx=".6" fill="#fff" stroke-width=".8"/><rect x="50" y="61.5" width="1.9" height="2.9" rx=".6" fill="#fff" stroke-width=".8"/><path d="M45 60.2 Q50 64.6 55 60.2"/></g><g class="m-nom"><g class="nm-o"><ellipse cx="50" cy="62" rx="2.6" ry="2.4" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="63.5" rx="1.5" ry=".75" fill="#ff8597" stroke="none"/></g><path class="nm-c" d="M47 61.4 Q50 63.4 53 61.4"/></g><g class="m-wee"><path d="M47.3 60.2 H52.7 Q52.4 64 50 64 Q47.6 64 47.3 60.2Z" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="63" rx="1.4" ry=".7" fill="#ff8597" stroke="none"/></g><g class="m-fang"><path d="M51.3 62.3 L54.7 61.1 L53.5 65Z" fill="#fff" stroke-width=".8"/><path d="M45 60.2 Q50 64.6 55 60.2"/></g><g class="m-square"><rect x="46.6" y="59.2" width="6.8" height="5.4" rx="1.7" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="63.5" rx="2.2" ry=".85" fill="#ff8597" stroke="none"/></g><g class="m-lopsy"><path d="M45.4 60.2 Q50 61 55.6 58.6 Q55.4 64.8 50.6 64.6 Q46.6 64.4 45.4 60.2Z" fill="#5a2134" stroke="none"/><ellipse cx="51.6" cy="63.4" rx="2" ry=".9" fill="#ff8597" stroke="none" transform="rotate(-12 51.6 63.4)"/></g><circle class="m-whistle" cx="53" cy="61" r="1.6"/>'
   +       '<path class="m-hat" d="M46.5 62.4 L50 59 L53.5 62.4"/><path class="m-tiny" d="M47.6 60.6 Q50 62.4 52.4 60.6"/>'
+  // the mouth as it talks (준: "퍼레 말할 때 입이 어색하게 움직여", "입모양 귀엽게"): one small outline that opens to the vowel being
+  // said and closes to the smile (board.css .m-talk, the shape by data-say; lipsOn below), a tongue low in it
+  +       '<g class="m-talk"><path class="tk-in" d="M45.4 61.7 C45.4 61.48 45.85 61.3 46.4 61.3 C48.8 62 51.2 62 53.6 61.3 C54.15 61.3 54.6 61.48 54.6 61.7 C54.6 62.14 52.54 62.5 50 62.5 C47.46 62.5 45.4 62.14 45.4 61.7Z"/><ellipse class="tk-tg" cx="50" cy="62.2" rx=".1" ry=".1"/></g>'
   +       '<g class="acc shades"><rect x="29" y="41" width="20" height="13" rx="5.5" fill="#23232e"/><rect x="51" y="41" width="20" height="13" rx="5.5" fill="#23232e"/><path d="M49 45 h2" stroke="#23232e" stroke-width="2"/><path d="M32 44 l5 -1.5" stroke="#fff" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round"/></g>'
   +       '<g class="acc mask"><rect x="23" y="39" width="54" height="16" rx="8" fill="#5b6bbf"/><path d="M31 47 q4 3 8 0 M61 47 q4 3 8 0" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></g>'
   +       '<g class="acc goggles"><path d="M20 34 H80" stroke="#7a5236" stroke-width="3.5"/><circle cx="38" cy="34" r="7.5" fill="#9fd7ff" stroke="#7a5236" stroke-width="2.4"/><circle cx="62" cy="34" r="7.5" fill="#9fd7ff" stroke="#7a5236" stroke-width="2.4"/><path d="M35 31 l3 -2 M59 31 l3 -2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></g></g>'
@@ -625,6 +628,74 @@ function thinking(b) {
   giggle, and so on, with a motion that fits; a line that calls for none keeps the plain happy face. Not while it plays on
   its own, naps or sleeps: then the face only.
 */
+/*
+  퍼레's mouth as it talks (준: "퍼레 말할 때 입이 어색하게 움직여", "입모양 귀엽게 표정도 귀엽게"): it was its smile line squashed
+  and stretched at one beat, never open. Now a small mouth that opens and closes with the words (board.css .m-talk, its shape
+  by data-say on the svg): while the letters of what it says are typed over its sound (boardVoiceState), the vowel of each
+  gives the shape (아 open, 어 a little less, 에·애 wide, 이 a flat open smile, 으 nearly shut, 오 round, 우 small and round), a
+  space narrows it, a mark closes it (to its smile, or to the closed mouth of the face it wears: a frown stays a frown), each
+  shape held 80 ms at least and each syllable a small pop (data-beat); with no
+  letters to go by (the pad's pal while an answer streams, a line typed faster than anyone talks, the sound going on after
+  the last letter) it goes on at its own uneven pace, a breath every few syllables. And its face talks along (lipsGlee): at
+  an exclamation, a laugh or now and then as it takes a breath its eyes smile for a moment, only over its plain eyes.
+*/
+const SAY_JUNG = "a e a e eo e eo e o a e e o u eo e u u eu i i".split(" ");
+/** The mouth a letter is said with: "" closes it (a space, a mark, an emoji), null leaves it as it is (a consonant letter). */
+function sayOf(ch) {
+  const c = String(ch || "").codePointAt(0) || 0;
+  if (c >= 0xAC00 && c <= 0xD7A3) return SAY_JUNG[Math.floor((c - 0xAC00) % 588 / 28)];
+  if (c >= 0x314F && c <= 0x3163) return SAY_JUNG[c - 0x314F];
+  if (c >= 0x3131 && c <= 0x314E) return "e"; // ㅋㅋ, ㅎㅎ: a laugh
+  const l = String(ch).toLowerCase();
+  if (l >= "a" && l <= "z") return ({a: "a", e: "e", i: "i", o: "o", u: "u", y: "i", w: "u"})[l] || null;
+  if (l >= "0" && l <= "9") return "eo";
+  try { if (/\p{L}/u.test(ch)) return ["a", "eo", "o", "e", "i", "u"][c % 6]; } catch (e) {}
+  // Between two words the mouth only narrows (the words run on); a comma, a full stop or the end closes it to its smile.
+  return ch === " " ? "eu" : "";
+}
+function lipsOn(svg) {
+  if (!svg) return;
+  svg.classList.add("talking");
+  if (svg._lips) return;
+  const rnd = (a, z) => a + Math.random() * (z - a);
+  let at = 0, seen = 0, next = 0, run = 3, beat = 0;
+  const put = say => { at = Date.now(); if (say) { svg.dataset.say = say; svg.dataset.beat = String(beat ^= 1); } else delete svg.dataset.say; };
+  svg._lipsFed = null;
+  svg._lips = setInterval(() => {
+    const now = Date.now(), fed = svg._lipsFed;
+    if (fed && now - fed.at < 260) {
+      // The letters being typed over its sound: the mouth is theirs.
+      if (fed.n === seen || now - at < 80) return;
+      seen = fed.n; next = now + 180; run = 2;
+      if (fed.say != null) put(fed.say);
+      if (fed.glee) lipsGlee(svg, 520);
+      return;
+    }
+    if (now < next) return;
+    if (run <= 0) { put(""); run = 2 + Math.floor(Math.random() * 6); next = now + rnd(150, 300); if (Math.random() < .2) lipsGlee(svg, rnd(380, 560)); return; }
+    run--;
+    const bag = ["a", "a", "eo", "eo", "e", "e", "o", "i", "u", "eu"]; let say = bag[Math.floor(Math.random() * bag.length)];
+    if (say === svg.dataset.say) say = say === "a" ? "eo" : "a";
+    put(say); next = now + rnd(100, 185);
+  }, 40);
+}
+function lipsOff(svg) {
+  if (!svg) return;
+  svg.classList.remove("talking");
+  if (svg._lips) { clearInterval(svg._lips); svg._lips = 0; }
+  svg._lipsFed = null; delete svg.dataset.say; delete svg.dataset.beat;
+}
+let lipsFedN = 0;
+/** The letter being typed as it is said: its mouth, and a smile of the eyes at "!", "~", "♪" or a laugh (now and then at a comma or a full stop). */
+function lipsSay(svg, ch) { if (svg && svg._lips) svg._lipsFed = {say: sayOf(ch), at: Date.now(), n: ++lipsFedN, glee: /[!~♪♥♡ㅎㅋ]/.test(ch || "") || (/[,.?…]/.test(ch || "") && Math.random() < .3)}; }
+/** Its eyes smile for a moment as it talks: only its plain eyes (a face with eyes of its own keeps them), not twice in a row. */
+function lipsGlee(svg, ms) {
+  const now = Date.now();
+  if (!svg || svg.dataset.eye || now - (svg._gleeAt || 0) < 1400) return;
+  svg._gleeAt = now; svg.dataset.eye = "beam"; svg._gleeOn = true;
+  clearTimeout(svg._glee);
+  svg._glee = setTimeout(() => { if (svg._gleeOn && svg.dataset.eye === "beam") delete svg.dataset.eye; svg._gleeOn = false; }, ms || 480);
+}
 const FEEL_OF = [
   [/[\u{1F622}\u{1F972}\u{1F97A}\u{1F62D}]|[ㅠㅜ]{2,}|흐잉|훌쩍|흑흑/u, "teary", "droop"],
   [/[\u{1F62E}\u{1F632}\u{1F62F}\u{1F631}]|헉|깜짝|세상에|어머나/u, "surprised", "perk"],
@@ -633,15 +704,33 @@ const FEEL_OF = [
   [/[\u{1F633}\u{1F648}]|부끄|쑥스/u, "shy", "shrink"],
   [/[\u{1F634}\u{1F4A4}\u{1F971}]|졸려|하암|잘 ?자|굿나잇/u, "drowsy", "melt"],
   [/[\u{1F389}\u{1F973}\u{1F929}]|신나|대박|야호|우와|와아/u, "excited", "bounce"],
-  [/[\u{1F4AA}\u{1F60E}]|짜잔|해냈|성공/u, "proud", "flex"],
+  [/[\u{1F4AA}\u{1F60E}]|짜잔|해냈|성공/u, "sparkly", "flex"],
   [/[\u{1F914}]|궁금|글쎄|뭘까/u, "curious", "leanin"],
   [/미안|어쩌지/u, "sorry", "lookdown"],
   [/[\u{1F61E}\u{1F614}\u{1F61F}]|속상|아쉽|슬퍼/u, "sad", "droop"],
   [/[\u{1F60B}]|맛있|냠냠/u, "yum", "bobbing"],
   [/[\u{1F976}]|추워|춥다/u, "chilly", "shiverbig"],
-  [/[\u{1F975}]|더워|덥다/u, "overheated", "pant"]];
+  [/[\u{1F975}]|더워|덥다/u, "overheated", "pant"],
+  // cute ones for what it says most (준: "표정도 귀엽게"): thanks with big wet eyes and a bow, a hello with bright eyes and a
+  // wave, a cuddle with its eyes closed, a cheer, and bright eyes at something good (not "안 좋아", "좋지 않아")
+  [/고마워|고맙|감사해/u, "aww", "bow"],
+  [/안녕|반가워|반갑|어서 ?와|다녀왔/u, "delighted", "wavehands"],
+  [/쓰담|토닥|안아 ?줄|꼬옥/u, "cozy", "hugself"],
+  [/화이팅|파이팅|힘내/u, "gleeful", "cheer"],
+  [/(?<!안 ?)(?<!못 ?)(?:좋아|좋다|좋네|재밌|재미있|최고|멋져|멋지|귀여|예쁘|기뻐|행복|축하|잘했)/u, "sparkly", ""]];
 /** The face and the motion 퍼레's words call for, [face, motion]; null when they call for none. */
 function feelOf(text) { const t = String(text || ""); for (const [re, face, motion] of FEEL_OF) if (re.test(t)) return [face, motion]; return null; }
+/**
+ * The face a sentence is said with (준: "표정도 귀엽게"): what its words call for (feelOf), else by how it ends, some of the
+ * times: bright eyes at "!", a curious brow at "?"; else its plain happy face (its eyes smile now and then as it talks: lipsGlee).
+ */
+function faceOf(text, feel) {
+  if (feel) return feel[0];
+  const t = String(text || "").trim();
+  if (/[!！]\s*$/.test(t) && Math.random() < .55) return "sparkly";
+  if (/[?？]\s*$/.test(t) && Math.random() < .5) return "nosy";
+  return "happy";
+}
 /** How long a motion of 퍼레's lasts (its MOTIONS entry). */
 function motionMs(m) { const x = typeof MOTIONS === "undefined" ? null : MOTIONS.find(y => y[0] === m); return x ? x[1] : 1200; }
 /** Whether 퍼레 is free to move: not playing on its own, napping or asleep. */
@@ -659,13 +748,13 @@ function thought(said) {
     b._spoke = Date.now();
     const bubble = $(b, ".bubble"), svg = $(b, ".bot"); b._spoken = true;
     let i = 0; const chars = Array.from(line), feel = feelOf(line);
-    if (b._mood) b._mood(""); if (b._feel) b._feel(feel ? feel[0] : "happy", Math.max(1600, chars.length * 38 + 1200));
-    bubble.textContent = ""; bubble.classList.remove("sfx", "asking", "mine"); bubble.classList.add("on"); if (svg) svg.classList.add("talking");
+    if (b._mood) b._mood(""); if (b._feel) b._feel(faceOf(line, feel), Math.max(1600, chars.length * 38 + 1200));
+    bubble.textContent = ""; bubble.classList.remove("sfx", "asking", "mine"); bubble.classList.add("on"); lipsOn(svg);
     clearInterval(b._typing);
     b._typing = setInterval(() => {
       i++; bubble.textContent = chars.slice(0, i).join(""); fitBubble(bubble);
       if (i >= chars.length) {
-        clearInterval(b._typing); if (svg) svg.classList.remove("talking"); clearTimeout(b._bubble);
+        clearInterval(b._typing); lipsOff(svg); clearTimeout(b._bubble);
         if (feel && feel[1] && freeToMove(b)) move(b, feel[1], motionMs(feel[1]));
         if (picks.length) offer(b, line, picks); else b._bubble = setTimeout(() => bubble.classList.remove("on"), 6500);
       }
@@ -719,9 +808,22 @@ function thoughtFail() {
   The bubble kept inside the screen, 8 px from either side, wherever 퍼레 stands (준: "말풍선 배치가 엉망이야"): measured
   without its own pop-in scale (퍼레's place plus the bubble's own), moved with translate so the pop-in still plays.
 */
+/** The lowest line 퍼레 and its words may reach on the page: the top of the shortcuts, the pager or the dock, else the bottom of the screen. */
+function lowLine() {
+  let low = document.documentElement.clientHeight || innerHeight;
+  for (const sel of [".shorts", ".dock", ".pager"]) { const e = document.querySelector(sel); if (e && e.offsetParent !== null && e.offsetHeight > 0 && e.children.length) low = Math.min(low, e.getBoundingClientRect().top); }
+  return low;
+}
 function fitBubble(bubble) {
   if (!bubble || !bubble.offsetWidth || !bubble.offsetParent) return;
   bubble.style.translate = "";
+  // Where its words hang under 퍼레 (the home screen, a narrow screen) and it stands low on the page (called there, or on a
+  // stroll in a talk), they ran over the shortcuts: above its head then (b-up).
+  const host = bubble.parentElement;
+  if (host && host.classList.contains("buddy") && !host.closest(".chatpal")) {
+    host.classList.remove("b-up");
+    if (bubble.offsetTop + bubble.offsetHeight > host.offsetHeight + 8 && bubble.offsetParent.getBoundingClientRect().top + bubble.offsetTop + bubble.offsetHeight > lowLine() - 4) host.classList.add("b-up");
+  }
   const vw = document.documentElement.clientWidth || innerWidth, left = bubble.offsetParent.getBoundingClientRect().left + bubble.offsetLeft, right = left + bubble.offsetWidth;
   const shift = left < 8 ? 8 - left : right > vw - 8 ? Math.max(8 - left, vw - 8 - right) : 0;
   if (shift) bubble.style.translate = Math.round(shift) + "px 0";
@@ -1141,8 +1243,9 @@ function selfAct(o) {
   if (Array.isArray(o.dice)) {
     const n = Math.round(+o.dice[0]), T = b._toys;
     if (!T || !(n >= 1 && n <= 6) || document.body.classList.contains("covered")) return false;
-    const d = T.out("dice"); if (b._feel) b._feel("curious", 900);
-    setTimeout(() => T.throwDice(d, n), 250); return true;
+    const go = () => { const d = T.out("dice"); if (b._feel) b._feel("curious", 900); setTimeout(() => T.throwDice(d, n), 250); };
+    if (b._inFirst) b._inFirst(go); else go();
+    return true;
   }
   if (o.play) { if (!b._ask) return false; b._ask(o.play); return true; }
   if (o.wear) {
@@ -1397,33 +1500,34 @@ function boardVoiceState(state, text, ms, go) {
     const more = () => { if (!b._go) return; const m = document.createElement("b"); m.className = "more"; m.textContent = " ›"; bubble.appendChild(m); fitBubble(bubble); };
     if (state === "gap") {
       // Nothing sounding between two sentences: the words said so far stay whole, the mouth rests.
-      voiceOn = true; clearInterval(b._typing); svg.classList.remove("talking");
+      voiceOn = true; clearInterval(b._typing); lipsOff(svg);
       const said = text || b._saying || "";
       if (said) { bubble.textContent = said; more(); bubble.classList.add("on"); fitBubble(bubble); }
       return;
     }
     clearTimeout(b._bubble); clearInterval(b._typing);
     buddy.classList.toggle("listening", state === "listening");
-    if (state !== "speaking") { svg.classList.remove("talking"); b._saying = ""; }
+    if (state !== "speaking") { lipsOff(svg); b._saying = ""; }
     if (state === "listening" && !text && b._go) { voiceOn = true; return; } // the tappable words stay until something is heard
     if (state !== "speaking") b._go = "";
     if (state === "listening") {
       voiceOn = true; if (b._mood) b._mood(""); if (b._feel) b._feel("", 1);
-      bubble.classList.remove("act"); bubble.dataset.go = "";
+      bubble.classList.remove("act", "sfx", "asking", "mine"); bubble.dataset.go = ""; // not in the look of the sound word said just before
       bubble.innerHTML = text ? '<span class="heard">' + esc(text) + '</span>' : '<span class="heard muted">듣고 있어…</span>'; fitBubble(bubble);
       bubble.classList.add("on");
     } else if (state === "thinking") {
       voiceOn = true; thinking(b); clearTimeout(b._bubble);
     } else if (state === "speaking") {
-      // Each sentence with the face its words call for (feelOf), its motion as its sound starts.
+      // Each sentence with the face its words call for (faceOf), its motion as its sound starts; the face stays through the
+      // short breath to the next sentence (its plain face has no mouth: the mouth blinked away between two sentences).
       const feel = feelOf(text);
-      voiceOn = true; if (b._mood) b._mood(""); if (b._feel) b._feel(feel ? feel[0] : "happy", Math.max(1800, ms || 0));
+      voiceOn = true; if (b._mood) b._mood(""); if (b._feel) b._feel(faceOf(text, feel), Math.max(1800, (ms || 0) + 700));
       if (feel && feel[1] && freeToMove(b)) move(b, feel[1], motionMs(feel[1]));
       b._go = go || ""; bubble.dataset.go = b._go; bubble.classList.toggle("act", !!b._go);
-      bubble.textContent = ""; bubble.classList.add("on"); svg.classList.add("talking");
+      bubble.textContent = ""; bubble.classList.add("on"); lipsOn(svg);
       const chars = Array.from(text || ""); let i = 0; b._saying = text || "";
       const step = ms > 0 && chars.length ? Math.min(140, Math.max(40, ms / chars.length)) : 70;
-      b._typing = setInterval(() => { i++; bubble.textContent = chars.slice(0, i).join(""); fitBubble(bubble); if (i >= chars.length) { clearInterval(b._typing); more(); } }, step);
+      b._typing = setInterval(() => { i++; lipsSay(svg, chars[i - 1]); bubble.textContent = chars.slice(0, i).join(""); fitBubble(bubble); if (i >= chars.length) { clearInterval(b._typing); more(); } }, step);
     } else {
       voiceOn = false; if (b._mood) b._mood("");
       if (text) { speak(b, {text}, 3200); if (state === "done" && b._feel) b._feel("wink", 1400); }
@@ -1475,7 +1579,14 @@ function roam(b) {
   };
   /** How far left it may go at its height now, and how far up and down. */
   const room = () => { const hm = home(), obs = obstacles(); return {min: Math.min(0, Math.round(leftAt(hm.top + y, hm, obs) - hm.left)), up: -10, down: Math.max(0, Math.round(floorOf(hm) - hm.top))}; };
-  const busy = () => document.hidden || voiceOn || b._careOn || b._fetching || lockedNow || buddy.classList.contains("squish") || buddy.classList.contains("asleep")
+  // Out of its playground, where a call brought it (b._call below): nothing of its own starts out there, and any walk of
+  // its own (a play, a toy to fetch, its way back) ends it.
+  let out = false, outT = 0, outWalk = false;
+  // Called with a tap (b._call), it stays where the call left it a while: no stroll, play or talk-walk of its own right after
+  // (it came to the finger and wandered off the next second, or shook its head and walked away as if it had not been asked).
+  let calledAt = 0;
+  const CALLED_STAY_MS = 6000, called = () => Date.now() - calledAt < CALLED_STAY_MS;
+  const busy = () => document.hidden || voiceOn || b._careOn || b._fetching || lockedNow || out || buddy.classList.contains("squish") || buddy.classList.contains("asleep")
     || $(b, ".bubble").classList.contains("on") || $(b, ".bot").classList.contains("thinking");
   const place = ms => {
     const t = "translate(" + x.toFixed(0) + "px," + y.toFixed(0) + "px)";
@@ -1483,10 +1594,11 @@ function roam(b) {
     buddy.style.transition = "transform " + ms + "ms cubic-bezier(.45,.1,.55,.9)";
     buddy.style.transform = t;
   };
-  const walk = (nx, ny, done, how) => {
+  const walk = (nx, ny, done, how, pace) => {
+    if (out && !outWalk) { out = false; clearTimeout(outT); outT = 0; }
     const dist = Math.hypot(nx - x, ny - y);
     if (dist < 4) { if (done) done(); return; }
-    const ms = Math.round(Math.max(450, dist / 75 * 1000));
+    const ms = Math.round(Math.max(pace ? 320 : 450, dist / (pace || 75) * 1000));
     buddy.style.setProperty("--face", nx < x ? "-1" : "1");
     buddy.classList.add(how || "walking"); x = nx; y = ny; place(ms);
     setTimeout(() => { buddy.classList.remove(how || "walking"); if (done) done(); }, ms);
@@ -1797,12 +1909,12 @@ function roam(b) {
     setTimeout(() => { if (id === playId) { playId++; playing = false; inPlay = false; undress(); } }, 16000);
   };
   // A play when it feels like one (life.js: bored or playful enough); otherwise it strolls and looks about.
-  const tick = () => { if (typeof LIFE === "undefined" || LIFE.wantsPlay()) play(); setTimeout(tick, rnd(9000, 17000)); };
+  const tick = () => { if (!called() && (typeof LIFE === "undefined" || LIFE.wantsPlay())) play(); setTimeout(tick, rnd(9000, 17000)); };
   setTimeout(tick, rnd(5000, 9000));
   // Out of its corner soon after the screen opens, and now and then a stroll between plays.
   setTimeout(() => { if (!busy() && !playing) { const t = spot(); walk(t.x, t.y); } }, 2200);
   const stroll = () => {
-    if (!busy() && !playing && Math.random() < .6) {
+    if (!busy() && !playing && !called() && Math.random() < .6) {
       const t = spot(); walk(t.x, t.y);
       if (Math.random() < .3) { saidInPlay = 0; setTimeout(() => blurt("roam", 1800), 300); }
     }
@@ -1810,7 +1922,13 @@ function roam(b) {
   };
   setTimeout(stroll, rnd(12000, 20000));
   // Home: back to its place (a tap, its card, the voice talk, the screen opened again).
-  b._home = () => { if (x || y) { x = 0; y = 0; place(400); } };
+  b._home = () => { out = false; clearTimeout(outT); outT = 0; if (x || y) { x = 0; y = 0; place(400); } };
+  // Back in its playground before something that needs its floor (a toy out, a play): at once when it is there already.
+  b._inFirst = go => {
+    if (!out) { go(); return; }
+    const s = spot(), fitting = setInterval(() => fitBubble($(b, ".bubble")), 140);
+    walk(s.x, s.y, () => { clearInterval(fitting); fitBubble($(b, ".bubble")); go(); }, "skipping", 190);
+  };
   // One play by name, now (for a look at it; the home screen never calls it).
   b._play = kind => { if (PLAYS[kind] && !playing) { playing = true; PLAYS[kind](() => { playing = false; }); } };
   b._playNames = () => Object.keys(PLAYS);
@@ -1818,6 +1936,7 @@ function roam(b) {
   b._ask = (kind, tries, at, open) => {
     if (!PLAYS[kind]) return;
     at = at || Date.now();
+    if (out) { b._inFirst(() => b._ask(kind, tries, at, open)); return; }
     // Asked for a toy, then to put them away before 퍼레 got to it (it was in a play): the toy does not come out after all.
     if (TOY_OF[kind] && b._toysAway && at <= b._toysAway) return;
     if (playing && (tries || 0) < 20) { setTimeout(() => b._ask(kind, (tries || 0) + 1, at, open), 400); return; }
@@ -1857,13 +1976,40 @@ function roam(b) {
     speaking: [["nod", 1300], ["bobbing", 2100], ["swaying", 3100], ["wiggle", 1000], ["leanin", 1700], ["tilt", 1300]]};
   const GENTLE = ["ball", "beachball", "balloon", "duck", "top", "marbles", "blocks"];
   const fit = () => fitBubble($(b, ".bubble"));
-  let talkT = 0, talkWas = "";
+  let talkT = 0, talkWas = "", talkMove = "", talkAt = 0;
+  /*
+    In a talk it leaves its playground on its own too (outOwn), for a free place of the page: the playground is a hand wide on
+    a phone (the strip beside the clock), and a 퍼레 that keeps to it through a talk still looks pinned to its corner however
+    much it steps about in it (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯"). Out there it strolls on to places near
+    by, steps back into its playground now and then, and walks back when the talk ends. A place a call brought it to it keeps
+    (outOwn false) until it goes back.
+  */
+  let outOwn = false;
+  /** A free place of the page for a stroll in a talk (from its corner; out: not of its playground), near to far px from where it stands, nothing to press under it and room for its words beside it; null when there is none. */
+  const pagePlace = (near, far) => {
+    const hm = home(), obs = obstacles(), list = blocks(obs), lim = limits(hm), vw = document.documentElement.clientWidth || innerWidth;
+    // Where its words open at its left (a wide board that is not the home screen): room for them there too. (Under it they go
+    // above its head when it stands low: fitBubble.)
+    if (vw > 420 && !document.body.classList.contains("liquid")) lim.left += 306;
+    if (lim.right - lim.left < hm.w - 24 || lim.bottom - lim.top < hm.h - 22) return null;
+    for (let i = 0; i < 24; i++) {
+      const nx = Math.round(rnd(lim.left - 12, lim.right - hm.w + 12) - hm.left), ny = Math.round(rnd(lim.top - 20, lim.bottom - hm.h + 2) - hm.top), d = Math.hypot(nx - x, ny - y);
+      if (d < near || d > far) continue;
+      const own = inGround(nx, ny, hm, obs);
+      if (own || standsClear(nx, ny, hm, list, lim)) return {x: nx, y: ny, out: !own};
+    }
+    return null;
+  };
   const talkStep = () => {
     talkT = 0;
     const st = b._talkState; if (!st) return;
-    talkT = setTimeout(talkStep, rnd(2200, 4200));
-    if (document.hidden || b._careOn || b._fetching || lockedNow || inPlay || playing || ["squish", "asleep", "nap", "held", "walking"].some(c => buddy.classList.contains(c))) return;
-    const T = b._toys, r = Math.random();
+    // Every two seconds or three (it was every three or four, and one sentence could pass with a single nod: "아직도
+    // 위치고정이 적용되는듯"); still on its way somewhere, it looks again as soon as it is there.
+    const going = ["walking", "skipping"].some(c => buddy.classList.contains(c));
+    talkT = setTimeout(talkStep, going ? 450 : rnd(1700, 3200));
+    if (going || document.hidden || b._careOn || b._fetching || lockedNow || inPlay || playing || ["squish", "asleep", "nap", "held"].some(c => buddy.classList.contains(c))) return;
+    // Called out of its playground, or called a moment ago, it stays where the call left it: its small moves only, no walk of its own.
+    const T = b._toys, r = (out && !outOwn) || called() ? 1 : Math.random();
     if (st !== "thinking" && T && r < .24) {
       const hm = home(), cx = hm.left + x + hm.w / 2, cy = hm.top + y + hm.h / 2;
       const it = T.all().find(o => GENTLE.includes(o.kind) && o.tap && !o.held && !o.panel && o.rest >= .25 && Math.hypot(T.sx(o) - cx, T.sy(o) - cy) < 170);
@@ -1875,22 +2021,220 @@ function roam(b) {
         return;
       }
     }
-    if (r < (st === "thinking" ? .55 : .42)) {
-      const rm = room(), span = st === "thinking" ? 30 : 52, dir = Math.random() < .5 ? -1 : 1;
-      let nx = x + dir * rnd(14, span); if (nx > 0 || nx < rm.min) nx = x - dir * rnd(14, span);
-      walk(Math.round(Math.max(rm.min, Math.min(0, nx))), y, fit);
-      return;
+    if (r < (st === "thinking" ? .55 : .5)) {
+      // Anywhere in its playground (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯"): it only stepped a little left and
+      // right at the height the talk began at. Now, about four walks in ten, a stroll to another free place (not across the
+      // whole screen at once; thinking, it only paces), else a few steps any way, up and down too. Its bubble goes along and
+      // is kept on the screen as it walks.
+      const hm = home(), obs = obstacles();
+      // Its words go along as it walks, kept on the screen (looked at as it sets off too, then every tenth of a second).
+      const go = (nx, ny, pace) => { const fitting = setInterval(fit, 100); walk(nx, ny, () => { clearInterval(fitting); fit(); }, "walking", pace); fit(); };
+      // To a place of the page (out of its playground: a trot when it is far, and the place is its own, not a call's).
+      const stroll = to => {
+        if (to.out) { outWalk = true; out = true; outOwn = true; clearTimeout(outT); outT = 0; }
+        try { go(to.x, to.y, Math.max(95, Math.hypot(to.x - x, to.y - y) / 2.6)); } finally { outWalk = false; }
+      };
+      if (out) {
+        // Out on the page on its own: on to a place near by, back into its playground now and then, else where it is
+        // (thinking, it stays: the small moves below).
+        const q = st === "thinking" ? 1 : Math.random();
+        if (q < .5) { const to = (Math.random() < .35 && pagePlace(140, 640)) || pagePlace(50, 210) || pagePlace(50, 640); if (to) { stroll(to); return; } }
+        else if (q < .66) { const s = spot(); go(s.x, s.y, Math.max(95, Math.hypot(s.x - x, s.y - y) / 2.8)); return; }
+      } else {
+        // Out of its playground: about three walks in ten while it listens or talks, where the page has a free place a good
+        // way off; not in a talk's first seconds (it was just spoken to: it stays by the user).
+        // (b._keepIn: it keeps to its playground, for a look at its walks there alone.)
+        if (st !== "thinking" && !b._keepIn && Date.now() - talkAt > 6000 && Math.random() < .3) { const to = pagePlace(150, 640); if (to && to.out) { stroll(to); return; } }
+        if (st !== "thinking" && Math.random() < .42) {
+          let to = null;
+          for (let i = 0; i < 5 && !to; i++) { const s = spot(), d = Math.hypot(s.x - x, s.y - y); if (d >= 50 && d <= (st === "speaking" ? 170 : 240)) to = s; }
+          if (to) { go(to.x, to.y); return; }
+        }
+        const span = st === "thinking" ? 30 : 56, down = Math.max(0, Math.round(floorOf(hm) - hm.top));
+        const ny = Math.round(Math.max(-10, Math.min(down, y + rnd(-1, 1) * (st === "thinking" ? 12 : 32))));
+        const min = Math.min(0, Math.round(leftAt(hm.top + ny, hm, obs) - hm.left)), dir = Math.random() < .5 ? -1 : 1;
+        let nx = x + dir * rnd(14, span); if (nx > 0 || nx < min) nx = x - dir * rnd(14, span);
+        go(Math.round(Math.max(min, Math.min(0, nx))), ny);
+        return;
+      }
     }
-    const list = TALK_MOVES[st] || TALK_MOVES.speaking, m = list[Math.floor(Math.random() * list.length)];
-    move(b, m[0], m[1]);
+    // Not the same small move twice running.
+    const list = (TALK_MOVES[st] || TALK_MOVES.speaking).filter(m => m[0] !== talkMove), m = list[Math.floor(Math.random() * list.length)];
+    talkMove = m[0]; move(b, m[0], m[1]);
   };
   // Told by boardVoiceState: the first small move comes soon as the talk (or its next turn) starts, then every few seconds.
   b._talkLife = () => {
     const st = b._talkState;
-    if (!st) { clearTimeout(talkT); talkT = 0; talkWas = ""; return; }
+    if (!st) {
+      clearTimeout(talkT); talkT = 0; talkWas = "";
+      // The talk is over: back to its playground from where it strolled to on its own (a call's place has its own time).
+      if (out && outOwn && !outT) outT = setTimeout(comeBack, rnd(2500, 5000));
+      return;
+    }
+    if (out && outOwn && outT) { clearTimeout(outT); outT = 0; }   // talking again before it went back: it stays out
+    if (!talkWas) talkAt = Date.now();   // a talk begins
     if (!talkT || st !== talkWas) { clearTimeout(talkT); talkT = setTimeout(talkStep, rnd(600, 1300)); }
     talkWas = st;
   };
+  /*
+    Called with a tap (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯", "터치로 이리로 와봐하면 퍼레가 오기도 하고 안 가기도
+    하고 이런 상호작용 필요해"): a tap on an empty place of the home page calls it there, in a talk too. It looks, and makes up
+    its own mind from what it wants (LIFE's needs: fond, playful or curious it comes, running when it is glad to; sleepy or
+    sulking it would rather not): it comes and hops, comes halfway and stops to look at the user, or stays where it is with
+    a shake of its head; called again at the same place it gives in more each time, and the third call always brings it. In
+    the middle of a play of its own it says so and plays on.
+    Its playground is only the strip beside the clock (a hand wide on a phone), so a 퍼레 that keeps to it looks pinned to
+    its corner: called, it comes out of it, to any empty place of the page where nothing is in its way (a folder, a
+    shortcut, a widget: it never stands over something to press; under the finger when that is free, else the nearest free
+    place around it), stays a while, then walks back on its own. Out there it starts nothing of its own; a toy or a play
+    asked for brings it back first (b._inFirst), and so does App Library scrolling under it. Where there is no room near the
+    finger it comes as near as its playground lets it and leans that way.
+    Its words are small sounds of its own (talk.js call:*), none over a talk's words. Not while it sleeps, is held or
+    fetching a toy, its card is open or the screen is locked; a tap on anything that does something (an app, a card, a toy,
+    a button), a tap that closes something open, a long press (the home screen's menu) and a drag are not a call.
+  */
+  const SOLID = "button, a, input, textarea, select, label, [data-go], [data-m], [role=button], [role=dialog], .tap, .card, .mini-pill, .toy, .care, .bubble, .app, .stack, .shelf, .search, .short, .job, .menu, .sheet, .lib-head, .sat, .page-title";
+  const OPEN = ".menu.on, .ideas.on, .fan.on, .pad.on, .sat.on, .veil.on";
+  const pick = list => list[Math.floor(Math.random() * list.length)];
+  let callAt = 0, callX = 0, callY = 0, calls = 0, callId = 0;
+  const pageOf = () => b.closest(".page") || document.body;
+  /** Whether nx, ny (from its corner) is a place of its playground. */
+  const inGround = (nx, ny, hm, obs) => ny >= -10 && ny <= Math.max(0, Math.round(floorOf(hm) - hm.top)) && nx <= 0 && nx >= Math.min(0, Math.round(leftAt(hm.top + ny, hm, obs) - hm.left));
+  /** What is in its way outside its playground: everything of the page that is pressed or read. */
+  const blocks = obs => obs.concat(Array.from(pageOf().querySelectorAll(".lib-head > *, .stack, .short, .job, .search, .minis > *"))
+    .filter(el => el.offsetParent && el.offsetWidth > 0 && !buddy.contains(el)).map(el => el.getBoundingClientRect()));
+  /** The part of the screen it may stand in: the page, no higher than its playground, above the shortcuts and the dock. */
+  const limits = hm => {
+    const pr = pageOf().getBoundingClientRect(), tops = [pr.bottom];
+    for (const sel of [".shorts", ".dock", ".pager"]) { const e = document.querySelector(sel); if (e && e.offsetParent !== null && e.offsetHeight > 0 && e.children.length) tops.push(e.getBoundingClientRect().top); }
+    return {left: pr.left + 2, right: pr.right - 2, top: hm.top - 10 + 20, bottom: Math.min(...tops) - 2};
+  };
+  /** Whether it could stand at nx, ny out of its playground: its body on the screen, over nothing to press or read. */
+  const standsClear = (nx, ny, hm, list, lim) => {
+    const l = hm.left + nx + 12, r = hm.left + nx + hm.w - 12, t = hm.top + ny + 20, bt = hm.top + ny + hm.h - 2;
+    if (l < lim.left || r > lim.right || t < lim.top || bt > lim.bottom) return false;
+    return !list.some(o => l < o.right + 6 && r > o.left - 6 && t < o.bottom + 6 && bt > o.top - 6);
+  };
+  const AROUND = [[0, 0], [0, -34], [0, 34], [-40, 0], [40, 0], [-40, -34], [40, -34], [-40, 34], [40, 34], [0, -70], [0, 70], [-80, 0], [80, 0], [-80, -70], [80, -70], [-80, 70], [80, 70], [0, -108], [0, 108], [-120, 0], [120, 0]];
+  /** Where it would stand for a call at vx, vy (out: not of its playground), or null when there is no room near it. */
+  const standFor = (vx, vy) => {
+    const hm = home(), obs = obstacles(), list = blocks(obs), lim = limits(hm);
+    const cx = Math.round(vx - (hm.left + hm.w / 2)), cy = Math.round(vy - hm.top - (8 + hm.h / 2));
+    for (const [dx, dy] of AROUND) {
+      const nx = cx + dx, ny = cy + dy, own = inGround(nx, ny, hm, obs);
+      if (own || standsClear(nx, ny, hm, list, lim)) return {x: nx, y: ny, out: !own};
+    }
+    return null;
+  };
+  /** Where it would stand for a place on the screen (part: how much of the way), as near as its playground lets it. */
+  const toward = (vx, vy, part) => {
+    const hm = home(), obs = obstacles(), down = Math.max(0, Math.round(floorOf(hm) - hm.top));
+    let ny = Math.max(-10, Math.min(down, vy - hm.top - (8 + hm.h / 2))), nx = vx - (hm.left + hm.w / 2);
+    if (part < 1) { nx = x + (nx - x) * part; ny = y + (ny - y) * part; ny = Math.max(-10, Math.min(down, ny)); }
+    ny = Math.round(ny);
+    const min = Math.min(0, Math.round(leftAt(hm.top + ny, hm, obs) - hm.left));
+    return {x: Math.max(min, Math.min(0, Math.round(nx))), y: ny, out: false};
+  };
+  /** Back to its playground from where a call brought it: on its own after a while, at once when the page moves under it. */
+  const comeBack = () => {
+    clearTimeout(outT); outT = 0; if (!out) return;
+    if (document.hidden || lockedNow || !seenNow) { out = false; x = 0; y = 0; place(0); return; }   // nobody looking: it is home
+    if (b._careOn || ["held", "squish", "walking", "skipping"].some(c => buddy.classList.contains(c))) { outT = setTimeout(comeBack, 1500); return; }
+    const s = spot(), fitting = setInterval(fit, 140);
+    if (Math.random() < .3) b._sfx(preset("call:back"), 1500);
+    walk(s.x, s.y, () => { clearInterval(fitting); fit(); }, "walking", Math.max(95, Math.hypot(s.x - x, s.y - y) / 2.8));
+  };
+  const stacksEl = document.querySelector(".stacks");
+  if (stacksEl) stacksEl.addEventListener("scroll", () => { if (out) comeBack(); }, {passive: true});
+  /** Called to a place on the screen; how: an outcome to take (for a look at each). Says what it did: come, half, far, no, busy, near or "". */
+  b._call = (vx, vy, how) => {
+    if (document.hidden || lockedNow || b._careOn || b._fetching || ["asleep", "nap", "held", "squish"].some(c => buddy.classList.contains(c))) return "";
+    const hm = home(), cx = hm.left + x + hm.w / 2, cy = hm.top + y + hm.h / 2;
+    if (Math.hypot(vx - cx, vy - cy) < 64) return "near";
+    const now = Date.now();
+    calls = now - callAt < 9000 && Math.hypot(vx - callX, vy - callY) < 96 ? calls + 1 : 0;
+    callAt = now; callX = vx; callY = vy;
+    const n = typeof LIFE !== "undefined" ? LIFE.needs() : {fond: .4, playful: .4, curious: .4, bored: .3, sleepy: .2};
+    if (typeof LIFE !== "undefined") LIFE.touched();   // the call is a touch too (missing the user eases), after what it wanted was read
+    if (!inPlay && !playing) calledAt = now;
+    if (inPlay || playing) { if (calls || Math.random() < .6) b._sfx(preset("call:busy"), 1600); return "busy"; }
+    let want = .5 + n.fond * .25 + n.playful * .15 + n.curious * .1 + n.bored * .1 - n.sleepy * .35 + calls * .22;
+    if (b._env && b._env.heart != null && b._env.heart < 35) want -= .15;
+    want = Math.max(.12, Math.min(.97, want));
+    const r = Math.random(), kind = how || (calls >= 2 ? "come" : r < want * .78 ? "come" : r < want ? "half" : "no");
+    const id = ++callId, mine = () => id === callId && !document.hidden && !b._careOn && !buddy.classList.contains("held");
+    // Its eyes go to where it was called from, whatever it then does.
+    gazeTo(vx < cx - 20 ? -4 : vx > cx + 20 ? 4 : 0, vy < cy - 20 ? -3 : vy > cy + 20 ? 3 : 0); setTimeout(() => gazeTo(0, 0), 1500);
+    if (kind === "no") {
+      // It would rather stay: a shake of its head (a yawn when it is sleepy), now and then a step the other way.
+      const sleepy = n.sleepy >= .7;
+      if (sleepy) { move(b, "stretch", 1300); if (b._feel) b._feel("yawn", 1700); } else { move(b, "shake", 700); if (b._feel) b._feel(pick(["cheeky", "pout", "smug", "playful", "meh"]), 1700); }
+      if (Math.random() < .75) b._sfx(preset(sleepy ? "call:sleepy" : "call:no"), 1700);
+      if (!sleepy && !out && Math.random() < .25) { const t = toward(vx, vy, -.12); setTimeout(() => { if (mine()) walk(t.x, t.y, fit); }, 500); }
+      if (out) { clearTimeout(outT); outT = setTimeout(comeBack, rnd(7000, 12000)); }
+      return "no";
+    }
+    // Where to: the place called to when there is room there; halfway, the first free place about the middle of the way.
+    const full = standFor(vx, vy), far = !full;
+    let whole = full || toward(vx, vy, 1);
+    // No room where it was called: as near as it gets, leaning that way (where it is, when its playground is no nearer).
+    const lean = () => {
+      const h1 = home(), mx = h1.left + x + h1.w / 2, my = h1.top + y + h1.h / 2;
+      buddy.style.setProperty("--face", vx < mx ? "-1" : "1"); gazeTo(vx < mx - 20 ? -4 : vx > mx + 20 ? 4 : 0, vy < my - 20 ? -3 : vy > my + 20 ? 3 : 0); setTimeout(() => gazeTo(0, 0), 1900);
+      move(b, "leanin", 1700); if (b._feel) b._feel(pick(["puppy", "curious", "bashful"]), 1700); b._sfx(preset("call:far"), 1800);
+    };
+    if (far && Math.hypot(vx - cx, vy - cy) <= Math.hypot(vx - (hm.left + whole.x + hm.w / 2), vy - (hm.top + whole.y + hm.h / 2)) + 24) whole = {x, y, out};
+    let t = whole;
+    if (kind === "half") {
+      // About the middle of the way: on the line first, then a little beside it (a folder or App Library's name can lie right
+      // on the line: it then stopped at the edge of its playground, a quarter of the way).
+      const h0 = home(), obs = obstacles(), list = blocks(obs), lim = limits(h0), k = rnd(.4, .6), way = Math.hypot(whole.x - x, whole.y - y) || 1;
+      t = null;
+      search: for (const ring of [AROUND.slice(0, 1), AROUND.slice(1, 9), AROUND.slice(9, 17)]) for (const part of [k, k - .1, k + .1, k - .2, k + .2]) for (const [dx, dy] of ring) {
+        const nx = Math.round(x + (whole.x - x) * part) + dx, ny = Math.round(y + (whole.y - y) * part) + dy, went = Math.hypot(nx - x, ny - y) / way;
+        if (went < .3 || went > .7) continue;
+        const own = inGround(nx, ny, h0, obs);
+        if (own || standsClear(nx, ny, h0, list, lim)) { t = {x: nx, y: ny, out: !own}; break search; }
+      }
+      if (!t) t = toward(vx, vy, k);
+    }
+    if (Math.hypot(t.x - x, t.y - y) < 12) { // as near as it can be already
+      if (far) { lean(); if (out) { clearTimeout(outT); outT = setTimeout(comeBack, rnd(9000, 15000)); } return "far"; }
+      move(b, "tilt", 1300); return "near";
+    }
+    const glad = kind === "come" && (calls >= 2 || n.fond >= .6 || n.playful >= .6);
+    if (b._feel) b._feel(kind === "half" ? "curious" : glad ? "excited" : "happy", 1500);
+    if (calls >= 2) b._sfx(preset("call:again"), 1500);
+    // A moment to look, then on its way: a skip when it is glad to come.
+    setTimeout(() => {
+      if (!mine()) return;
+      const fitting = setInterval(fit, 140), stay = () => { clearTimeout(outT); outT = out ? setTimeout(comeBack, rnd(9000, 15000) + (voiceOn ? 6000 : 0) + calls * 3000) : 0; };
+      if (t.out) { outWalk = true; out = true; outOwn = false; clearTimeout(outT); outT = 0; }
+      try {
+        walk(t.x, t.y, () => {
+          clearInterval(fitting); fit(); stay(); if (!mine()) return;
+          calledAt = Date.now();   // there: it stays a while from now
+          if (kind === "half") { move(b, "tilt", 1300); if (b._feel) b._feel(pick(["cheeky", "curious", "playful"]), 1700); b._sfx(preset("call:half"), 1700); return; }
+          if (far) { lean(); return; }
+          move(b, "hop", 760); if (b._feel) b._feel(pick(["happy", "sparkly", "delighted", "lovey", "giggle"]), 1600);
+          if (Math.random() < .7) b._sfx(preset("call:come"), 1700);
+          if (typeof LIFE !== "undefined") LIFE.felt("seek");
+        }, glad ? "skipping" : "walking", Math.max(glad ? 190 : 110, Math.hypot(t.x - x, t.y - y) / (glad ? 1.7 : 2.3)));
+      } finally { outWalk = false; }
+    }, 240);
+    return far ? "far" : kind;
+  };
+  let downAt = 0, downX = 0, downY = 0, downOn = null, downOpen = false;
+  document.addEventListener("pointerdown", e => { downAt = Date.now(); downX = e.clientX; downY = e.clientY; downOn = e.target; downOpen = !!document.querySelector(OPEN); }, {capture: true, passive: true});
+  document.addEventListener("click", e => {
+    if (e.defaultPrevented || (!e.clientX && !e.clientY) || !e.target || !e.target.closest) return;
+    const page = pageOf();
+    if (!page.contains(e.target) || e.target.closest(SOLID) || (downOn && downOn.closest && downOn.closest(SOLID))) return;
+    // A press held (the home screen's menu) or dragged (a page turned, a toy flung) is not a call; nor a tap that closed something.
+    if (Date.now() - downAt > 450 || Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
+    if (downOpen || document.querySelector(OPEN) || document.body.classList.contains("covered")) return;
+    b._call(e.clientX, e.clientY);
+  });
   addEventListener("resize", () => b._home());
 }
 

@@ -178,6 +178,82 @@ public class BuddyEarTests {
         assertFalse("not for the owner", BuddyPrompt.voiceRules("너는 퍼레야.", "대장님", false).contains("목소리가 아니네"));
     }
 
+    /**
+     * 준, 2026-12-06 (a screenshot and the phone's log): "내 목소리가 누구게?" played the song '나는 누구', "대장님이야 아니야?"
+     * got a guess, and a second of the user's own voice over the song was "내 목소리가 아님 0.01 … 손님 목소리라 대화만". Asked
+     * whose voice it is, 퍼레 answers from the phone's verdict for that turn with no brain; a voice too short to tell is not
+     * called a guest's (the talk goes on as it was, and the brain is told it could not be told); another voice long enough
+     * is, and hears so.
+     */
+    @Test public void whoseVoiceItIsIsAnsweredFromThePhonesVerdict() throws Exception {
+        GyeotApp app = setUp(true);
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false);
+        org.robolectric.shadows.ShadowTextToSpeech.addLanguageAvailability(java.util.Locale.KOREAN);
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        java.lang.reflect.Field turnsField = BuddyVoice.class.getDeclaredField("turns"); turnsField.setAccessible(true);
+        @SuppressWarnings("unchecked") List<String[]> turns = (List<String[]>) turnsField.get(talk);
+        java.util.function.Predicate<String> said = words -> turns.stream().anyMatch(t -> "assistant".equals(t[0]) && t[1].contains(words));
+        java.util.function.IntSupplier ends = () -> links.isEmpty() ? 0 : (int) links.get(0).sent.stream().filter(m -> m.optJSONObject("realtimeInput") != null && m.optJSONObject("realtimeInput").optBoolean("audioStreamEnd")).count();
+        // The phone's voice comes up when 퍼레 has something to say (Robolectric never says so itself).
+        Runnable spoken = () -> { android.speech.tts.TextToSpeech tts = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance(); if (tts != null && shadowOf(tts).getOnInitListener() != null) shadowOf(tts).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); };
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+
+            // 대장님 asks whose voice it is: the verdict, in 퍼레's words; no brain, so no song is played for "누구게".
+            say(heard.get(0), voice());
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            FakeLink link = links.get(0);
+            link.listener.ready();
+            link.listener.transcript("내 목소리가 누구게?", false);
+            link.listener.utteranceComplete();
+            settle(() -> said.test("대장님"));
+            assertTrue(turns.stream().map(t -> t[0] + ":" + t[1]).collect(java.util.stream.Collectors.toList()).toString(), said.test("대장님 목소리 맞아! 딱 알아봤지~"));
+            assertTrue("no brain asked", asks.isEmpty());
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("누구 목소리인지 물어서 휴대폰의 판단으로 답함 (OWNER)"));
+            spoken.run();
+            settle(() -> heard.size() == 2);
+            assertEquals("it listens again after its answer", 2, heard.size());
+
+            // Under a second of another-sounding voice (the user's own, short): not a guest. The talk goes on as it was.
+            voices.add(OwnerVoiceTests.THEIRS.clone());
+            say(heard.get(1), java.util.Arrays.copyOf(voice(), 14_400));
+            settle(() -> ends.getAsInt() == 2);
+            link.listener.transcript("오늘 뭐 하고 놀까", false);
+            link.listener.utteranceComplete();
+            settle(() -> asks.size() == 1);
+            assertEquals(1, asks.size());
+            assertFalse("a voice too short to tell is not a guest's", asks.get(0).guest());
+            assertNotNull("so it may still do a thing", asks.get(0).doIt());
+            assertTrue("the talk before is kept: " + asks.get(0).turns().size(), asks.get(0).turns().stream().anyMatch(t -> t[1].contains("내 목소리가 누구게")));
+            assertEquals("the brain is told it could not be told", "목소리: 방금 말은 누구 목소리인지 가리지 못했어(짧거나 다른 소리가 섞임).", asks.get(0).voice());
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("짧은 말이라 가리지 않고 앞 목소리(대장님)로"));
+            assertFalse("never called a guest", app.store().phoneLogText().contains("손님 목소리라 대화만"));
+
+            // Another voice, long enough to tell, asks: it hears that it does not sound like 대장님 (no brain, nothing of the owner's).
+            asks.get(0).done().accept("");
+            settle(() -> heard.size() == 3);
+            voices.add(OwnerVoiceTests.THEIRS.clone());
+            say(heard.get(2), voice());
+            settle(() -> ends.getAsInt() == 3);
+            link.listener.transcript("대장님이야 아니야?", false);
+            link.listener.utteranceComplete();
+            settle(() -> said.test("목소리가 아닌 것 같은데"));
+            assertTrue(turns.stream().map(t -> t[0] + ":" + t[1]).collect(java.util.stream.Collectors.toList()).toString(), said.test("어라, 대장님 목소리가 아닌 것 같은데? 맞다면 한 번만 더 말해 줘."));
+            assertEquals("still no brain for the question", 1, asks.size());
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("누구 목소리인지 물어서 휴대폰의 판단으로 답함 (OTHER)"));
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("손님 목소리라 대화만"));
+        } finally { talk.stop(); }
+        // The brain's own rule and line, for the same question in other words.
+        String rules = BuddyPrompt.voiceRules("너는 퍼레야.", "대장님", false);
+        assertTrue(rules, rules.contains("'목소리:' 줄에 적힌 대로만 답해"));
+        assertTrue(rules, rules.contains("노래를 틀거나 다른 일을 하지 마"));
+        String input = BuddyTalk.replyInput(app, "누가 말하는 것 같아?", List.of(), false, "", dev.jun.gyeot.core.VoiceWho.line(dev.jun.gyeot.core.VoiceWho.Kind.OWNER, "대장님"));
+        assertTrue(input, input.contains("목소리: 방금 말은 등록된 대장님 목소리와 같아.\n"));
+        assertFalse("nothing to tell, no line", BuddyTalk.replyInput(app, "안녕", List.of(), false, "").contains("목소리:"));
+    }
+
     /** A key Gemini refuses for good: this utterance and the rest of the talk are heard by Whisper (Groq), said in the log. */
     @Test public void aRefusedKeyFallsToWhisper() throws Exception {
         GyeotApp app = setUp(false);
@@ -202,6 +278,106 @@ public class BuddyEarTests {
             say(heard.get(1), voice());
             settle(() -> asks.size() == 2);
             assertEquals("no second connection", 1, links.size());
+        } finally { talk.stop(); }
+    }
+
+    /**
+     * 준, 2026-12-06 ("아직도 답변 속도가 너무 느려"; the phone log's "글자로 1.5초" on turn after turn): a sentence Gemini wrote
+     * whole while it was said goes to the brain a moment after the voice ends, not after the whole wait for a turn complete
+     * that never comes; words that stop mid-sentence wait a little longer for the rest.
+     */
+    @Test public void aSentenceWrittenAsItWasSaidIsNotWaitedFor() throws Exception {
+        assertEquals("a finished sentence: only a late word is waited for", dev.jun.gyeot.core.VoiceSteps.DRAIN_MS, BuddyEar.firstWait("오늘 기분 어때?"));
+        assertEquals(dev.jun.gyeot.core.VoiceSteps.DRAIN_MS, BuddyEar.firstWait("음악 틀어 줘"));
+        assertEquals("a part waits for the rest", BuddyEar.PART_MS, BuddyEar.firstWait("네이버 지도 열고"));
+        assertEquals(BuddyEar.PART_MS, BuddyEar.firstWait("그리고"));
+        assertEquals("none yet: as before", dev.jun.gyeot.core.VoiceSteps.atClose(), BuddyEar.firstWait(""));
+        assertTrue(BuddyEar.PART_MS < dev.jun.gyeot.core.VoiceSteps.atClose());
+        GyeotApp app = setUp(false);
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            VoiceCapture.Heard h = heard.get(0);
+            short[] pcm = voice();
+            h.began();
+            for (int i = 0; i < pcm.length; i += 800) h.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            FakeLink link = links.get(0);
+            link.listener.ready();
+            link.listener.transcript("오늘 기분 어때?", false);
+            long from = android.os.SystemClock.uptimeMillis();
+            h.speech(pcm);
+            settle(() -> asks.size() == 1);
+            assertEquals("오늘 기분 어때?", asks.get(0).said());
+            long took = android.os.SystemClock.uptimeMillis() - from;
+            assertTrue("well before the 1.5 s wait: " + took, took < 900);
+
+            // Words that stop mid-sentence: not taken at once, taken with the rest that comes.
+            asks.get(0).done().accept("");
+            settle(() -> heard.size() == 2);
+            VoiceCapture.Heard h2 = heard.get(1);
+            h2.began();
+            for (int i = 0; i < pcm.length; i += 800) h2.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            link.listener.transcript("네이버 지도 열고", false);
+            h2.speech(pcm);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(dev.jun.gyeot.core.VoiceSteps.DRAIN_MS + 100));
+            assertEquals("the part alone is not the words", 1, asks.size());
+            link.listener.transcript("집으로 안내해 줘", false);
+            settle(() -> asks.size() == 2);
+            assertEquals("네이버 지도 열고 집으로 안내해 줘", asks.get(1).said());
+        } finally { talk.stop(); }
+    }
+
+    /**
+     * 준's phone log, 2026-12-06 04:24–04:37 ("Gemini 받아쓰기 못 함 (답 없음 1.9초) · Whisper로 다시" on 18 of 45 turns): when
+     * Gemini wrote nothing while it was said, Whisper hears the same sound at once, beside Gemini, and the first words are the
+     * words; Gemini's late ones are not a second turn.
+     */
+    @Test public void whisperHearsBesideGeminiWhenNoWordCame() throws Exception {
+        GyeotApp app = setUp(false);
+        BrowserModelTests.groq(app.store());
+        List<String> urls = new CopyOnWriteArrayList<>();
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { urls.add(url); return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("text", "응 좋아").toString()); };
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            VoiceCapture.Heard h = heard.get(0);
+            short[] pcm = voice();
+            h.began();
+            for (int i = 0; i < pcm.length; i += 800) h.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            FakeLink link = links.get(0);
+            link.listener.ready();
+            long from = android.os.SystemClock.uptimeMillis();
+            h.speech(pcm);
+            settle(() -> asks.size() == 1);
+            assertEquals("Whisper's words, with no wait for Gemini's 1.9 s", "응 좋아", asks.get(0).said());
+            assertTrue(urls.toString(), urls.stream().anyMatch(u -> u.contains("transcriptions")));
+            long took = android.os.SystemClock.uptimeMillis() - from;
+            assertTrue("before Gemini's wait ran out: " + took, took < 1_400);
+            assertFalse("no failure of Gemini's is said", app.store().phoneLogText().contains("Gemini 받아쓰기 못 함"));
+            // Gemini's words for it, late: not a second turn.
+            link.listener.transcript("응 좋아", false);
+            link.listener.utteranceComplete();
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_500));
+            assertEquals(1, asks.size());
+
+            // Gemini wrote it as it was said: Whisper is not asked.
+            asks.get(0).done().accept("");
+            settle(() -> heard.size() == 2);
+            int before = urls.size();
+            VoiceCapture.Heard h2 = heard.get(1);
+            h2.began();
+            for (int i = 0; i < pcm.length; i += 800) h2.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            link.listener.transcript("오늘 날씨 어때?", false);
+            h2.speech(pcm);
+            settle(() -> asks.size() == 2);
+            assertEquals("오늘 날씨 어때?", asks.get(1).said());
+            assertEquals("no Whisper request for it", before, urls.size());
         } finally { talk.stop(); }
     }
 
