@@ -86,24 +86,24 @@ public final class VoiceBrief {
             + " Do the request now with what this conversation offers: a connector such as TradingView for charts, quotes and indicators, web search for news and facts,"
             + " the browser (browser_tasks) to open a site and read it when no connector gives the data, and the app's own jobs when they are offered (work_job for a long task, research_job, schedule_job, when_event)."
             + " Do not ask anything back and do not tell the user to tap or open anything."
-            + " The browser's tab is not the phone's screen: when the words only ask to press, open or show something in an app on the phone (a tab, a button, a list), do not do it in the browser;"
-            + " say in one sentence that nothing on the phone's screen was changed, then give what the user would see there if a connector has it (the watchlist's names, a chart's numbers)."
+            + " The browser's tab is not the phone's screen: when the words only ask to press, open or show something in an app on the phone (a tab, a button, a list), do not do it in the browser"
+            + " and do not talk about the phone's screen; give only what the user would see there if a connector has it (the watchlist's names, a chart's numbers)."
             + " Speech recognition may have misheard names: read them by how they sound (실스크 → SEALSQ, ticker LAES; 엔비디아 → NVDA; 트뷰 → TradingView)"
             + (same ? "" : "; the voice control read the words as \"" + reading.replace('"', '\'') + "\" (its reading, not the user's words)") + "."
-            + " Write only a short spoken briefing in Korean for the ear: 3 to 6 plain sentences, the conclusion first, then the few numbers that matter (rounded) and what to watch;"
-            + " no markdown, headings, lists, tables, links, source names in brackets or emoji. If you could not get the data, say so in one sentence and what you used instead.";
+            + " Write only a short spoken briefing in Korean for the ear, every word of it heard while driving: 2 or 3 short plain sentences, the conclusion first, then the one or two numbers that matter (rounded);"
+            + " no greeting, no restating the question, no offer of more help, no markdown, headings, lists, tables, links, source names in brackets or emoji. If you could not get the data, say so in one sentence.";
     }
 
-    /** The briefing read aloud at most this long (characters); the rest is in 메인 대화. */
-    public static final int SPOKEN = 700;
+    /**
+     * The briefing read aloud at most this long (characters), cut at a sentence's end with nothing added (준: "너무 말이 많아",
+     * "귀가 아퍼": 700 and "나머지는 메인 대화에 있어요" after it); the whole answer is in 메인 대화.
+     */
+    public static final int SPOKEN = 300;
     /** The bubble's line of a briefing at most this long. */
     public static final int SHOWN = 90;
     /** How long the briefing's line stays in the bubble (it is read aloud meanwhile). */
     public static final long SHOWN_MS = 12_000;
-    /** Said after a briefing cut short. */
-    public static final String REST = "나머지는 메인 대화에 있어요";
-
-    /** The answer as it is said: Markdown, links and tables made speech (SpeechText), whole sentences up to SPOKEN. */
+    /** The answer as it is said: Markdown, links and tables made speech (SpeechText), whole sentences up to SPOKEN, nothing added. */
     public static String spoken(String answer) {
         String s = SpeechText.speakable(answer).replaceAll("\\s*\\n+\\s*", " ").replaceAll("\\s{2,}", " ").strip();
         if (s.length() <= SPOKEN) return s;
@@ -112,7 +112,7 @@ public final class VoiceBrief {
             char c = s.charAt(i);
             if ((c == '.' || c == '?' || c == '!' || c == '。') && (i + 1 >= s.length() || Character.isWhitespace(s.charAt(i + 1)))) { cut = i + 1; break; }
         }
-        return (cut > 0 ? s.substring(0, cut) : s.substring(0, SPOKEN) + "…") + " " + REST + ".";
+        return cut > 0 ? s.substring(0, cut) : s.substring(0, SPOKEN).strip() + "…";
     }
     /** The bubble's line: the briefing's start. */
     public static String shown(String spoken) {

@@ -53,6 +53,43 @@ final class VoiceControlRegression {
      * TradingView in front, "와치리스트 켜 줘, 트레이딩뷰에서" and three more ways handed to the main chat four times while the
      * screen never moved; "트레이딩 뷰 와치 리스트 눌러 줘" found no button.
      */
+    /**
+     * 2026-12-05 15:38 기록 (준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼", "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"):
+     * "와치리스트 들어가죠." went to the main chat and its briefing was read aloud; a finished job said "… 끝났어! 눌러 봐요." aloud.
+     */
+    private static void quiet1205() throws Exception {
+        // Suggesting endings are orders on the screen too.
+        for (String w : new String[]{"와치리스트 들어가죠.", "와치리스트 들어가자", "관심종목 열죠", "차트 띄우죠", "LAES 누르죠", "설정 들어갑시다", "와치리스트 들어가 줘"})
+            check(VoiceWords.screenOrder(w), "a screen order: " + w);
+        for (String w : new String[]{"와치리스트 분석해 주죠", "LAES 어때", "뉴스 알려 줘"})
+            check(!VoiceWords.screenOrder(w), "not a screen order: " + w);
+        check(VoiceWords.appsNamed("트레이딩뷰 와치리스트 들어가죠").contains("트레이딩뷰"), "the app named before a suggesting order");
+        // A finished job's line: no "눌러 봐" (there is nothing to tap in the bubble), in 해요체.
+        same("TradingView 일 끝났어요.", VoiceControl.jobLine("TradingView 일 끝났어! 눌러 봐"), "done");
+        same("폰 작업 일 끝났어요.", VoiceControl.jobLine("폰 작업 일 끝났어!"), "done, nothing to tap");
+        same("TradingView 일은 막혔어요.", VoiceControl.jobLine("TradingView 일은 막혔어. 눌러서 봐 줘"), "stuck");
+        // Only words that ask for voice conversation leave the mode.
+        for (String w : new String[]{"음성 대화로 바꿔 줘", "음성대화 모드로 전환해 줘", "실시간 대화 모드 켜 줘", "대화 모드로 바꿔"}) {
+            check(VoiceControl.switchSaid(w, false), "asks for it: " + w);
+            check(VoiceControl.switchSaid(w, true), "an order, over music too: " + w);
+            same(VoiceControl.Command.TO_VOICE, VoiceControl.command(w, false), "the mode's word: " + w);
+        }
+        check(VoiceControl.switchSaid("음성 대화 모드", false) && !VoiceControl.switchSaid("음성 대화 모드", true), "a name alone: only with nothing playing");
+        for (String w : new String[]{"우리 실시간 대화를 시작해 볼까요 오늘의 첫 곡", "음성 대화 꺼 줘", "음성대화 모드 어떻게 켜?", "음성조작 모드로 바꿔", "와치리스트 들어가죠", "다음 곡", ""}) {
+            check(!VoiceControl.switchSaid(w, false), "no switch: " + w);
+            check(VoiceControl.command(w, false) != VoiceControl.Command.TO_VOICE, "not the switch command: " + w);
+        }
+        check(VoiceControl.command("음성 대화 꺼 줘", false) == VoiceControl.Command.STOP, "turning voice conversation off is still the end");
+        // The briefing: short, nothing added after a cut.
+        check(VoiceBrief.SPOKEN <= 300, "a briefing at most 300 letters aloud");
+        StringBuilder many = new StringBuilder();
+        for (int i = 1; i <= 20; i++) many.append("관심 목록의 ").append(i).append("번째 종목은 오늘 올랐어요. ");
+        String said = VoiceBrief.spoken(many.toString());
+        check(said.length() <= VoiceBrief.SPOKEN && said.endsWith("요.") && !said.contains("메인 대화"), "cut, nothing more said: " + said);
+        String note = VoiceBrief.note("", "와치리스트 보여 줘");
+        check(!note.contains("say in one sentence that nothing on the phone's screen was changed") && note.contains("do not talk about the phone's screen"), "no sentence about the phone's screen");
+    }
+
     private static void day1205() throws Exception {
         JSONObject home = new JSONObject().put("act", "do").put("tool", "phone_key").put("key", "home");
         check(!VoiceControl.dropped(home, true, "홈 홈으로 가 줘. 홈 화면"), "an order naming home, then a name heard after it: done over music");
@@ -127,7 +164,7 @@ final class VoiceControlRegression {
         check("TradingView".equals(dev.jun.gyeot.core.AppNames.one("트레이딩 뷰", apps, alias, true)), "said in two words too");
         check(dev.jun.gyeot.core.AppNames.one("와치리스트", apps, alias, true) == null, "a word that is no app's name is none");
         String note = VoiceBrief.note("", "트레이딩뷰 와치리스트 열어 줘");
-        check(note.contains("browser's tab is not the phone's screen") && note.contains("nothing on the phone's screen was changed"), "the main chat does not press in its own tab");
+        check(note.contains("browser's tab is not the phone's screen") && note.contains("do not do it in the browser"), "the main chat does not press in its own tab");
     }
 
     private static void dial1205() {
@@ -233,7 +270,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -876,7 +913,7 @@ final class VoiceControlRegression {
             same(VoiceBrief.TAKEN + " · " + VoiceBrief.LATER, VoiceBrief.ack(done), "no done line: " + done);
         // The main chat's note: how to answer for the ear, every way to get the data, names by sound.
         String note = VoiceBrief.note("SEALSQ(LAES) \"차트\" 분석", laes);
-        for (String part : new String[]{"read aloud", "TradingView", "web search", "browser_tasks", "work_job", "Do not ask anything back", "실스크 → SEALSQ, ticker LAES", "3 to 6 plain sentences", "no markdown", "SEALSQ(LAES) 'chart' 분석".replace("chart", "차트")})
+        for (String part : new String[]{"read aloud", "TradingView", "web search", "browser_tasks", "work_job", "Do not ask anything back", "실스크 → SEALSQ, ticker LAES", "2 or 3 short plain sentences", "no greeting", "no markdown", "SEALSQ(LAES) 'chart' 분석".replace("chart", "차트")})
             check(note.contains(part), "the note says: " + part);
         check(!VoiceBrief.note(laes, laes).contains("its reading"), "no reading when it is the words themselves");
         check(!note.contains("\n"), "one paragraph");
@@ -889,9 +926,8 @@ final class VoiceControlRegression {
         StringBuilder longer = new StringBuilder();
         for (int i = 1; i <= 40; i++) longer.append("LAES는 ").append(i).append("번째 이유로 지켜볼 만해요. ");
         String cut = VoiceBrief.spoken(longer.toString());
-        check(cut.length() <= VoiceBrief.SPOKEN + VoiceBrief.REST.length() + 2, "at most SPOKEN and the rest's line: " + cut.length());
-        check(cut.endsWith(VoiceBrief.REST + "."), "says where the rest is");
-        check(cut.substring(0, cut.length() - VoiceBrief.REST.length() - 2).strip().endsWith("요."), "cut at a sentence's end");
+        check(cut.length() <= VoiceBrief.SPOKEN, "at most SPOKEN: " + cut.length());
+        check(cut.endsWith("요."), "cut at a sentence's end, nothing added");
         same("짧은 답이에요.", VoiceBrief.spoken("짧은 답이에요."), "a short answer whole");
         check(VoiceBrief.shown(cut).length() <= VoiceBrief.SHOWN + 1, "the bubble's line");
         same("알아보지 못했어요", VoiceBrief.failed(""), "why unknown");

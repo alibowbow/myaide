@@ -502,6 +502,40 @@ public class VoiceControlTests {
             assertTrue("a job that sends waits: " + store.status, service.asking() && store.status.contains("할까요"));
         } finally { GroqWork.net = real; VoiceControlService.plays = realPlays; service.onDestroy(); }
     }
+    /**
+     * 준: "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘". A model's {"act":"switch"} on words that do not ask for voice
+     * conversation (a radio host's line, a lyric, a question about it) keeps the mode; the words that ask for it still switch.
+     */
+    @Test public void aModelsSwitchOnOtherWordsKeepsTheMode() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        store.settings.edit().putString("groqModels", new org.json.JSONArray().put("openai/gpt-oss-20b").toString()).commit();
+        VoiceControlService service = startMode(app, store, ears);
+        ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GROQ); scope.model(WorkBook.GROQ, "openai/gpt-oss-20b");
+        GroqWork.Net real = GroqWork.net; List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { asked.add(url); return new GroqWork.Reply(200, java.util.Map.of(),
+            new org.json.JSONObject().put("choices", new org.json.JSONArray().put(new org.json.JSONObject().put("message", new org.json.JSONObject().put("content", "{\"act\":\"switch\"}")))).toString()); };
+        try {
+            for (String w : new String[]{"오늘 밤 실시간 대화 함께해 주셔서 감사합니다 다음 사연 볼게요", "우리 둘만의 대화가 필요해", "음성대화 모드는 어떻게 켜?"}) {
+                VoiceControlService.lastTiming = null; shadowOf(app).clearNextStartedActivities();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, w));
+                VoiceSteps_wait();
+                assertTrue("the mode goes on: " + w + " · " + store.phoneLogText(), ReflectionHelpers.<Boolean>getField(service, "running"));
+                assertNull("no voice conversation started: " + w, shadowOf(app).getNextStartedActivity());
+                assertFalse(store.status, store.status.contains("음성 대화로 바꿀게요"));
+            }
+            assertTrue("the model was asked, its switch let go: " + store.phoneLogText(), !asked.isEmpty() && store.phoneLogText().contains("음성 대화로 바꾸자고 했지만 그런 말이 아니라 그대로"));
+            // Asked for in words: the switch, on the phone with no AI.
+            int before = asked.size();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "음성 대화로 바꿔 줘"));
+            for (int i = 0; i < 300 && ReflectionHelpers.<Boolean>getField(service, "running"); i++) { Thread.sleep(10); idle(); }
+            assertFalse("asked for: the mode ends", ReflectionHelpers.<Boolean>getField(service, "running"));
+            Intent next = shadowOf(app).getNextStartedActivity();
+            assertNotNull("voice conversation starts", next);
+            assertEquals(QuickVoiceActivity.VOICE, next.getStringExtra(QuickVoiceActivity.MODE));
+            assertEquals("no AI for it", before, asked.size());
+        } finally { GroqWork.net = real; service.onDestroy(); }
+    }
     private static void VoiceSteps_wait() throws Exception {
         for (int i = 0; i < 300 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); idle(); }
         assertNotNull("the utterance ended", VoiceControlService.lastTiming);
@@ -694,21 +728,25 @@ public class VoiceControlTests {
             assertEquals("the question is the words as heard", "트레이딩뷰의 실스크 차트 분석해 줘.", handed.get(0)[0]);
             assertTrue("the note for the ear: " + handed.get(0)[1], handed.get(0)[1].contains("SEALSQ") && handed.get(0)[1].contains("read aloud") && handed.get(0)[1].contains("TradingView"));
             assertTrue("no LLM was asked", llm.isEmpty());
-            assertTrue("said at once that it was taken: " + store.status, store.status.endsWith(dev.jun.gyeot.core.VoiceBrief.LATER));
-            android.speech.tts.TextToSpeech voice = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
-            assertNotNull("said aloud", voice);
-            shadowOf(voice).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); idle();
-            assertEquals("the taking said as a sentence", "알아볼게요. 끝나면 말씀드릴게요", shadowOf(voice).getLastSpokenText());
+            assertTrue("shown at once that it was taken: " + store.status, store.status.endsWith(dev.jun.gyeot.core.VoiceBrief.LATER));
+            // 준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼": the taking is in the bubble only; the answer is what is said.
+            android.speech.tts.TextToSpeech early = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertTrue("the taking not said aloud", early == null || shadowOf(early).getLastSpokenText() == null);
+            assertFalse(store.phoneLogText(), store.phoneLogText().contains("답을 소리로"));
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(5)); idle();
             // The answer comes (on the main chat's own thread): read aloud as a briefing, the whole stays in 메인 대화.
             reply[0] = new org.json.JSONObject().put("state", "done").put("text", "## 결론\n**SEALSQ(LAES)**는 20일선 위에서 **12%** 올랐어요. [TradingView](https://www.tradingview.com/symbols/NASDAQ-LAES/)\n\n- 거래량은 평소의 3배예요.\n- 저항은 5.2달러예요.");
             Thread ender = new Thread(() -> listeners.get(0).ended()); ender.start(); ender.join();
             settle();
+            android.speech.tts.TextToSpeech voice = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertNotNull("the briefing is said aloud", voice);
+            shadowOf(voice).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); idle();
             String briefing = shadowOf(voice).getLastSpokenText();
             assertTrue("the briefing read aloud: " + briefing, briefing.contains("12%") && briefing.contains("5.2달러") && briefing.contains("SEALSQ"));
             assertFalse("no Markdown or link read: " + briefing, briefing.contains("#") || briefing.contains("**") || briefing.contains("http"));
             assertTrue("its start in the bubble: " + store.status, store.status.startsWith("결론") || store.status.contains("SEALSQ"));
             assertTrue(store.phoneLogText(), store.phoneLogText().contains("브리핑을 소리로"));
+            assertFalse("nothing added after it: " + briefing, briefing.contains("메인 대화"));
             // While it is read, a bare 그만 stops it at once; the briefing's own words heard back do not.
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1)); idle();
             shadowOf(voice).getUtteranceProgressListener().onStart("voice-control-brief-99"); idle();
@@ -1115,7 +1153,7 @@ public class VoiceControlTests {
         }
     }
 
-    /** F3: a phone job's end is said in the bubble, and one Decision stopped in is said as not done, with where and why. */
+    /** F3: a phone job's end is shown in the bubble, and one Decision stopped in is said as not done (aloud too), with where and why. */
     @Test public void aPhoneJobsEndIsSaid() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>();
@@ -1127,10 +1165,17 @@ public class VoiceControlTests {
             dev.jun.gyeot.core.BuddyJobs.end(job, dev.jun.gyeot.core.BuddyJobs.State.FAILED, dev.jun.gyeot.core.DecisionPhone.plain(back), System.currentTimeMillis());
             idle();
             assertEquals("where it stopped and why, for a person", "Chrome에서 멈췄어요 · 다음에 누를 곳을 확신하지 못했어요(49%)", store.status);
+            android.speech.tts.TextToSpeech voice = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertNotNull("what could not be done is said aloud", voice);
+            shadowOf(voice).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS); idle();
+            String stuck = shadowOf(voice).getLastSpokenText();
+            assertTrue(stuck, stuck != null && stuck.contains("Chrome"));
             dev.jun.gyeot.core.BuddyJobs.Job done = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "배민", "장바구니 담아 줘", System.currentTimeMillis());
             dev.jun.gyeot.core.BuddyJobs.end(done, dev.jun.gyeot.core.BuddyJobs.State.DONE, "담았어요", System.currentTimeMillis());
             idle();
-            assertTrue("a finished job is said too: " + store.status, store.status.contains("배민") && store.status.contains("끝났어요"));
+            assertTrue("a finished job is shown: " + store.status, store.status.contains("배민") && store.status.contains("끝났어요") && !store.status.contains("눌러"));
+            // 2026-12-05 15:38 기록: "TradingView 일 끝났어! 눌러 봐요." was said aloud (준: "너무 말이 많아"): in the bubble only now.
+            assertEquals("a finished job is not said aloud", stuck, shadowOf(voice).getLastSpokenText());
             dev.jun.gyeot.core.BuddyJobs.drop(job); dev.jun.gyeot.core.BuddyJobs.drop(done);
         } finally { service.onDestroy(); }
     }

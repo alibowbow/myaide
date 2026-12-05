@@ -31,8 +31,11 @@ android {
         // (0.4.752: 음성조작이 소리로 할 말(되묻기·브리핑·못 한 까닭)은 휴대폰 음성 합성기 대신 Gemini 4 Live(Sulafat)가 그 말만 하고 다시
         //  듣는다, 안 되면 휴대폰 음성; 홈 화면에서도 "트레이딩뷰 와치리스트 열어 줘"는 그 앱의 폰 작업(메인 대화가 자기 브라우저 탭에서
         //  누르지 않음); 연락처 권한이 꺼져 "엄마" 번호를 못 찾으면 알림 한 번으로 허용 창)
-        versionCode 777
-        versionName '0.4.752'
+        // (0.4.753: 음성조작이 말을 줄인다: 작업 끝·"알아볼게요"·"아직 알아보는 중"은 말풍선만, 브리핑은 2~3문장 300자 안에서 끝에
+        //  덧붙이는 말 없이; "와치리스트 들어가죠"처럼 …죠·…자로 끝나는 화면 명령도 그 앱의 폰 작업; 모델이 음성 대화로 바꾸자고 해도
+        //  준이 그렇게 말했을 때만 바뀐다)
+        versionCode 778
+        versionName '0.4.753'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

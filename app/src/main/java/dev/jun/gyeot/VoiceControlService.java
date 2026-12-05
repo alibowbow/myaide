@@ -432,8 +432,10 @@ public final class VoiceControlService extends Service {
         if (handed ? !jobsHanded.remove(job.id) : !dev.jun.gyeot.core.BuddyJobs.PHONE.equals(job.kind)) return;
         if (job.running() || !jobsTold.add(job.id)) return;
         switch (job.state()) {
-            case DONE -> { String line = VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)); show(line, ""); sayLine(line, false); }
-            case FAILED, WAITING -> { String why = job.result().strip(); failed(why.isEmpty() ? VoiceControl.polite(dev.jun.gyeot.core.BuddyJobs.passing(job)) : (why.length() > 70 ? why.substring(0, 70) + "…" : why), ""); }
+            // Done: in the bubble only, as every act the mode does (준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼":
+            // "TradingView 일 끝났어! 눌러 봐요." was said aloud); what could not be done is still said.
+            case DONE -> show(VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(job)), "");
+            case FAILED, WAITING -> { String why = job.result().strip(); failed(why.isEmpty() ? VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(job)) : (why.length() > 70 ? why.substring(0, 70) + "…" : why), ""); }
             default -> {}
         }
     };
@@ -908,7 +910,12 @@ public final class VoiceControlService extends Service {
         final String by = who;
         switch (d.kind()) {
             case STOP -> main.post(() -> end("음성조작을 껐어요", "말로 끔 (" + by + ")"));
-            case SWITCH -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null, "음성 대화로 바꿈"); switchTo(this, QuickVoiceActivity.VOICE); }); }
+            case SWITCH -> {
+                // Only words that ask for voice conversation leave the mode (준: "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"):
+                // a model's or 디시전's "switch" on anything else (a lyric, a host's talk, a question) is nothing.
+                if (!VoiceControl.switchSaid(words, playing || navigating)) { remember(words, "무시함 · 음성 대화로 바꾸라는 말 아님"); store.phoneLog("  · 음성조작 · " + by + "가 음성 대화로 바꾸자고 했지만 그런 말이 아니라 그대로"); timed(t); rest(); }
+                else { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null, "음성 대화로 바꿈 (" + by + ")"); switchTo(this, QuickVoiceActivity.VOICE); }); }
+            }
             case IGNORE -> { remember(words, "무시함"); timed(t); rest(); }
             case ASK -> {
                 // An order on the screen in front handed to the main chat ("와치리스트 켜 줘, 트레이딩뷰에서", "… 눌러 줘"): the phone
@@ -991,7 +998,7 @@ public final class VoiceControlService extends Service {
             if (asked != null && VoiceBrief.again(asked, words)) {
                 remember(words, "무시함 · 앞의 부탁과 같음"); t.done = clock.getAsLong(); timed(t);
                 store.phoneLog("  · 음성조작 · 앞의 부탁과 같아서 다시 맡기지 않음 · " + asked);
-                show(VoiceBrief.ALREADY, ""); sayLine(VoiceBrief.ALREADY, false);
+                show(VoiceBrief.ALREADY, "");
                 return;
             }
         }
@@ -1015,12 +1022,13 @@ public final class VoiceControlService extends Service {
         t.done = clock.getAsLong(); timed(t);
         remember(words, "한 일: 맡김 · " + (judged.isBlank() ? words : judged));
         store.phoneLog("  · 음성조작 · 메인 대화에 맡김" + (judged.isBlank() || judged.equals(words) ? "" : " · " + judged));
-        show(ack, who); sayLine(ack, false);
+        // In the bubble only: the answer itself is what is said (준: "너무 말이 많아": "알아볼게요. 끝나면 말씀드릴게요" aloud before it).
+        show(ack, who); main.post(() -> { if (running) live().warm(); });
         long reply = id[0];
         // A long answer (a browser job, a slow search): said once that it goes on, so a quiet wait is not taken for nothing heard.
         main.postDelayed(() -> {
             if (!running || !briefsDue.contains(reply)) return;
-            show(VoiceBrief.STILL, ""); sayLine(VoiceBrief.STILL, false);
+            show(VoiceBrief.STILL, "");
         }, VoiceBrief.STILL_MS);
     }
     /** A hand-over's reply ended (the work thread): its briefing read aloud, or why it could not answer. */

@@ -71,9 +71,33 @@ public final class VoiceControl {
         if (question) return Command.NONE;
         if (t.contains("모델") && !off) return Command.NONE;
         if ((control || voice) && off) return Command.STOP;
-        if (!control && voice && CHANGE.matcher(t).find()) return Command.TO_VOICE;
+        if (!control && voice && CHANGE.matcher(t).find()) return switchSaid(raw, busy) ? Command.TO_VOICE : Command.NONE;
         if (control && (CHANGE.matcher(t).find() || t.length() <= 8)) return Command.TO_CONTROL;
         return Command.NONE;
+    }
+
+    /**
+     * Whether words that name voice conversation with a changing verb are 준 asking for it, so the mode may be left (준:
+     * "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"): short (a lyric or a radio host's "우리 실시간 대화를 시작해 볼까요" is more
+     * than that), and while music or guidance runs said as an order ("…로 바꿔 줘", "…모드 켜"), never a name alone ("음성 대화
+     * 모드"). A model's or 디시전's "switch" on any other words is nothing (Kind.SWITCH is taken only through this).
+     */
+    public static boolean switchSaid(String words, boolean busy) {
+        String t = flat(words);
+        if (t.isEmpty() || t.length() > SWITCH_LONGEST || !VOICE_TALK.matcher(t).find() || CONTROL.matcher(t).find()) return false;
+        if (OFF.matcher(t).find() || QUESTION.matcher(t).find() || !CHANGE.matcher(t).find()) return false;
+        return !busy || VoiceWords.ordered(words);
+    }
+    /** The longest words (letters, no spaces) taken as asking for voice conversation ("실시간대화모드로전환해주세요" is 14). */
+    static final int SWITCH_LONGEST = 18;
+
+    /**
+     * A finished job's line in the bubble (준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼": "TradingView 일 끝났어! 눌러 봐요."
+     * was said aloud): 퍼레's notification words without their "눌러 봐" (there is nothing to tap in a bubble), in 해요체.
+     */
+    public static String jobLine(String passing) {
+        String s = passing == null ? "" : passing.strip().replaceAll("\\s*(?:눌러서 봐 줘|눌러 봐요?|눌러서 확인해 줘)[.!]?$", "").strip();
+        return polite(s);
     }
 
     // ── what speech recognizers invent on music and silence ───────────────────────────

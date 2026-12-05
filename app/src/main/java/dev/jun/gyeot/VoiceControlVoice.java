@@ -75,7 +75,11 @@ final class VoiceControlVoice {
         return true;
     }
     /** A line is coming (a hand-over's briefing): the connection opens now, so it does not wait for that. */
-    void warm() { if (usable() && open() && voice instanceof BoardVoice.Ahead ahead) ahead.warm(); }
+    void warm() {
+        if (!usable() || !open()) return;
+        if (voice instanceof BoardVoice.Ahead ahead) ahead.warm();
+        if (saying == null && queue.isEmpty()) { main.removeCallbacks(idle); main.postDelayed(idle, IDLE_MS); }
+    }
     /** Whether a line is being said or waits. */
     boolean busy() { return saying != null || !queue.isEmpty(); }
     /** Silence now: what is being said and what waits are let go (그만, a new command, the mode's end). */

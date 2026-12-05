@@ -233,11 +233,16 @@ public final class VoiceWords {
         out.removeIf(String::isBlank);
         return out;
     }
+    /**
+     * The suggesting endings of the same verbs (2026-12-05 15:38, TradingView in front: "와치리스트 들어가죠." went to the main chat,
+     * ask_ai 68%, and its briefing was read aloud while nothing on the screen moved).
+     */
+    private static final String SUGGESTED = "켜죠|열죠|띄우죠|누르죠|들어가죠|켭시다|엽시다|띄웁시다|누릅시다|들어갑시다";
     private static final Pattern PLACE_NAME = Pattern.compile("(?:^|[\\s,，])(?:([가-힣A-Za-z0-9]{1,12})\\s)?([가-힣A-Za-z0-9]{1,12})에서[.!?。\\s]*$"),
-        VERB_TAIL = Pattern.compile("\\s*(?:을|를)?\\s*(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요)?\\s*$");
+        VERB_TAIL = Pattern.compile("\\s*(?:을|를)?\\s*(?:(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|죠|자|요)?|" + SUGGESTED + ")\\s*$");
     /** A place said after the order ("…켜 줘, 트레이딩뷰에서."): one or two words ending in 에서. */
     private static final Pattern PLACE_AFTER = Pattern.compile("(?:^|[\\s,，])(?:[가-힣A-Za-z0-9]{1,12}\\s)?[가-힣A-Za-z0-9]{1,12}에서[.!?。\\s]*$");
-    private static final Pattern SCREEN_VERB = Pattern.compile("(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)(?:줘|줘요|주세요|봐|봐요|줄래|줄래요)?$"),
+    private static final Pattern SCREEN_VERB = Pattern.compile("(?:(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|죠|자|요)?|" + SUGGESTED + ")$"),
         ASKING = Pattern.compile("분석|알려|요약|정리|조사|뉴스|브리핑|설명|어때|어떤|뭐야|뭔지|무슨|얼마|왜|언제|몇|예측|전망|추천|찾아봐|검색해|말해");
     /**
      * A piece heard beside a navigation prompt is the owner's: three letters or more, not in the navigation's register, and
