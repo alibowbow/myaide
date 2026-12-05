@@ -37,8 +37,8 @@ android {
         // (0.4.754: 앞 화면에 AI가 있으면(AI 브라우저·작업창·영상 대화·선생님·연구실·프로젝트) 음성조작의 말을 그 AI가 받고, 브라우저의
         //  새 탭·탭 닫기·새로고침·뒤로·스크롤은 AI 없이 바로; 메인 대화가 앞이면 맡기기 말풍선을 띄우지 않음; 음악·도로 소음 속에서도
         //  목소리 문이 열리게 목소리 대역(300 Hz 위)으로 재고, 길안내를 막 시작한 1분 안에 장소 이름만 다시 말하면 그곳으로 다시 안내)
-        versionCode 780
-        versionName '0.4.755'
+        versionCode 781
+        versionName '0.4.756'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

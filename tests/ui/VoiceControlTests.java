@@ -539,7 +539,21 @@ public class VoiceControlTests {
     private static void VoiceSteps_wait() throws Exception {
         for (int i = 0; i < 300 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); idle(); }
         assertNotNull("the utterance ended", VoiceControlService.lastTiming);
-        idle();
+        drained(VoiceControlService.current());
+    }
+    /**
+     * The utterance is done with: the mode's line of work ran dry. The timing is set before what the words lead to (the
+     * bubble's line, the hand-over, the phone job, the question), so a wait that ended at the timing lost the race on a slow
+     * runner (CI, 0.4.754 and 0.4.755: four of these tests failed there and passed here). Waiting for the line of work while the
+     * main looper turns (the decision may wait for it: FrontAgent.now) and then turning it a few more times closes it.
+     */
+    static void drained(VoiceControlService service) throws Exception {
+        if (service == null) { idle(); return; }
+        java.util.concurrent.ExecutorService work = ReflectionHelpers.getField(service, "work");
+        java.util.concurrent.Future<?> done;
+        try { done = work.submit(() -> {}); } catch (java.util.concurrent.RejectedExecutionException closed) { idle(); return; }
+        for (int i = 0; i < 600 && !done.isDone(); i++) { Thread.sleep(5); idle(); }
+        for (int i = 0; i < 3; i++) { Thread.sleep(5); idle(); }
     }
 
     /**
@@ -1059,6 +1073,7 @@ public class VoiceControlTests {
         VoiceControlService.lastTiming = null;
         ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, words));
         for (int i = 0; i < 300 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); idle(); }
+        drained(service);
         for (int i = 0; i < 5; i++) { Thread.sleep(10); idle(); }
     }
     private static byte[] room() { byte[] room = new byte[3200]; for (int i = 0; i < room.length; i += 2) room[i] = (byte) (i % 7); return room; }
