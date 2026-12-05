@@ -811,7 +811,8 @@ function thoughtFail() {
 /** The lowest line 퍼레 and its words may reach on the page: the top of the shortcuts, the pager or the dock, else the bottom of the screen. */
 function lowLine() {
   let low = document.documentElement.clientHeight || innerHeight;
-  for (const sel of [".shorts", ".dock", ".pager"]) { const e = document.querySelector(sel); if (e && e.offsetParent !== null && e.offsetHeight > 0 && e.children.length) low = Math.min(low, e.getBoundingClientRect().top); }
+  // (Not offsetParent to tell whether one is there: the dock and the pager are fixed, and it is null for them always.)
+  for (const sel of [".shorts", ".dock", ".pager"]) { const e = document.querySelector(sel); if (e && e.offsetHeight > 0 && e.children.length) low = Math.min(low, e.getBoundingClientRect().top); }
   return low;
 }
 function fitBubble(bubble) {
@@ -2103,11 +2104,16 @@ function roam(b) {
   /** What is in its way outside its playground: everything of the page that is pressed or read. */
   const blocks = obs => obs.concat(Array.from(pageOf().querySelectorAll(".lib-head > *, .stack, .short, .job, .search, .minis > *"))
     .filter(el => el.offsetParent && el.offsetWidth > 0 && !buddy.contains(el)).map(el => el.getBoundingClientRect()));
-  /** The part of the screen it may stand in: the page, no higher than its playground, above the shortcuts and the dock. */
+  /*
+    The part of the screen it may stand in: the page, no higher than its playground, above the shortcuts and the dock. At
+    the screen's sides it keeps SIDE px: the box standsClear reckons with is 4 px narrower on each side than its drawn body,
+    and its moves go past that (a wiggle or a skip up to 15 px past the box, a lean 9, a walk 12). With 2 px it stood with
+    its side cut off by the screen's edge, and wiggled out of it.
+  */
+  const SIDE = 20;
   const limits = hm => {
-    const pr = pageOf().getBoundingClientRect(), tops = [pr.bottom];
-    for (const sel of [".shorts", ".dock", ".pager"]) { const e = document.querySelector(sel); if (e && e.offsetParent !== null && e.offsetHeight > 0 && e.children.length) tops.push(e.getBoundingClientRect().top); }
-    return {left: pr.left + 2, right: pr.right - 2, top: hm.top - 10 + 20, bottom: Math.min(...tops) - 2};
+    const pr = pageOf().getBoundingClientRect();
+    return {left: pr.left + SIDE, right: pr.right - SIDE, top: hm.top - 10 + 20, bottom: Math.min(pr.bottom, lowLine()) - 2};
   };
   /** Whether it could stand at nx, ny out of its playground: its body on the screen, over nothing to press or read. */
   const standsClear = (nx, ny, hm, list, lim) => {
@@ -2126,6 +2132,8 @@ function roam(b) {
     }
     return null;
   };
+  // A look at where it would stand, for a call or on a stroll of its own (asked many times over: chance picks one in a run).
+  b._standFor = standFor; b._pagePlace = (near, far) => pagePlace(near, far);
   /** Where it would stand for a place on the screen (part: how much of the way), as near as its playground lets it. */
   const toward = (vx, vy, part) => {
     const hm = home(), obs = obstacles(), down = Math.max(0, Math.round(floorOf(hm) - hm.top));

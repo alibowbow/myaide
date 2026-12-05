@@ -2260,7 +2260,8 @@ const pal = (() => {
         move(p.b, "hop", 760); p.b._feel(pickOf(["happy", "sparkly", "delighted", "lovey", "giggle"]), 1600);
         if (Math.random() < .7) sayHere(preset("call:come"));
         if (typeof LIFE !== "undefined") LIFE.felt("seek");
-      }, to.y, glad ? 160 : 92, glad ? "skipping" : "walking");
+        // (A long way is trotted, not strolled, as on the home screen: across its stage took five seconds at its strolling pace.)
+      }, to.y, Math.max(glad ? 160 : 92, Math.hypot(to.x - p.x, to.y - p.y) / (glad ? 1.7 : 2.3)), glad ? "skipping" : "walking");
     }, 240);
     return kind;
   }
