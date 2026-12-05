@@ -758,7 +758,21 @@ public final class PhoneService extends AccessibilityService {
         if (service == null) throw new IllegalStateException("Android 접근성 설정에서 ‘" + Brand.NAME + " 폰 조작’을 먼저 켜 주세요.");
         if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("main thread required");
         if (SecurityWatch.paused(service)) throw new IllegalStateException(SecurityWatch.PAUSE_MESSAGE);
-        service.requireUnlocked(); service.showStop(); service.invalidate(); gate.arm(); service.changed();
+        service.requireUnlocked(); service.showStop(); service.invalidate();
+        if (gate.armed()) revoking("다시 켬");
+        gate.arm(); service.changed();
+    }
+    /**
+     * Why phone control went off (or was armed again) while work ran, in the phone log: 2026-12-06 05:37:56 a phone job ended
+     * "폰 조작이 중지됐어요." three seconds after GPT took over and nothing said who had stopped it (the stop button, the app's
+     * switch, an accessibility reconnect …). Nothing running: nothing to say.
+     */
+    private static void revoking(String why) {
+        int n = gate.watching();
+        if (n == 0) return;
+        PhoneService s = instance;
+        try { if (s != null && s.getApplication() instanceof GyeotApp app && app.store() != null) app.store().phoneLog("  · 폰 조작 꺼짐 · " + why + " · 하던 작업 " + n + "개 멈춤"); }
+        catch (RuntimeException unwritable) { /* the stop goes on */ }
     }
     /** The bubble is on screen there (screen pixels), or moved there; it shows the stop while phone control is on. */
     static void dock(Anchor bubble, Rect onScreen) {
@@ -778,9 +792,11 @@ public final class PhoneService extends AccessibilityService {
         if (!wasArmed && gate.armed() && listener != null) listener.run();
     }
     /** The user tapped a stop: switch control off, then let the voice assistant know. */
-    static void stopByUser() {
+    static void stopByUser() { stopByUser("앱에서 끔"); }
+    /** where: the stop the user tapped, said in the phone log when it cancels running work. */
+    static void stopByUser(String where) {
         boolean wasArmed = gate.armed();
-        stop();
+        stop(where);
         Runnable listener = userStopped;
         if (wasArmed && listener != null) listener.run();
     }
@@ -792,7 +808,10 @@ public final class PhoneService extends AccessibilityService {
         if (service != null) service.placeStop();
     }
     /** Immediate revocation: requests already queued see the new generation and do nothing. */
-    static void stop() {
+    static void stop() { stop("폰 조작 끔"); }
+    /** why: who switched it off, said in the phone log when it cancels running work. */
+    static void stop(String why) {
+        revoking(why);
         gate.stop();
         PhoneService service = instance;
         if (service == null) return;
@@ -1172,7 +1191,7 @@ public final class PhoneService extends AccessibilityService {
     }
 
     @Override protected void onServiceConnected() {
-        instance = this; gate.stop();
+        instance = this; revoking("접근성 다시 연결"); gate.stop();
         if (!dayWatched) try { registerReceiver(dayScreen, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED); dayWatched = true; } catch (RuntimeException ignored) {}
         // The optional edge button lives here because accessibility overlays need no running service or microphone.
         // An extra must never take phone control down with it: Android stops reconnecting a service that crashed.
@@ -1228,11 +1247,20 @@ public final class PhoneService extends AccessibilityService {
         // Folded or unfolded, turned, light or dark: the taskbar lays itself out again.
         try { if (taskbar != null) taskbar.configurationChanged(); } catch (RuntimeException ignored) {}
     }
-    @Override public void onInterrupt() { stop(); }
+    /**
+     * Android asks every accessibility service to interrupt its feedback (any app may, AccessibilityManager.interrupt(); a screen
+     * reader then stops speaking). 폰 조작 speaks nothing and was switched off by it, cancelling a running phone job with no word
+     * of why. The stops are the user's own (the stop button, the app's switch, "멈춰"); this is only noted.
+     */
+    @Override public void onInterrupt() {
+        if (gate.watching() == 0) return;
+        try { if (getApplication() instanceof GyeotApp app && app.store() != null) app.store().phoneLog("  · 폰 조작 · Android가 접근성 피드백을 멈추라고 함(onInterrupt) · 하던 작업은 그대로"); }
+        catch (RuntimeException unwritable) { /* nothing to note */ }
+    }
     @Override public boolean onUnbind(Intent intent) { disconnect(); return super.onUnbind(intent); }
     @Override public void onDestroy() { disconnect(); imaging.shutdownNow(); super.onDestroy(); }
     private void disconnect() {
-        gate.stop(); invalidate(); forget(); removeStop(); if (instance == this) instance = null;
+        revoking("접근성 연결 끊김"); gate.stop(); invalidate(); forget(); removeStop(); if (instance == this) instance = null;
         // A macro recording needs this service's events: it ends with what it has (MacroRecorder).
         try { MacroRecorder.serviceGone(this); } catch (RuntimeException ignored) {}
         if (edge != null) {
@@ -2344,7 +2372,7 @@ public final class PhoneService extends AccessibilityService {
                 case MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                     float dx = event.getRawX() - start[0], dy = event.getRawY() - start[1];
                     if (Math.abs(dx) + Math.abs(dy) > dp(12)) moved[0] = true;
-                    if (event.getActionMasked() == MotionEvent.ACTION_UP && !moved[0]) { stopByUser(); return true; }
+                    if (event.getActionMasked() == MotionEvent.ACTION_UP && !moved[0]) { stopByUser("멈춤 버튼"); return true; }
                     if (!moved[0]) return true;
                     // Right-anchored window: dragging right shrinks the offset from the right edge.
                     params.x = Math.max(0, Math.round(start[2] - dx)); params.y = Math.max(0, Math.round(start[3] + dy));

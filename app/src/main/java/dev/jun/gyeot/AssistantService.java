@@ -3609,7 +3609,7 @@ public final class AssistantService extends Service {
         unwatchNetwork(); unwatchMedia(); unwatchDrive();
         // The user's own stop (the stop button, the notification, or saying so): the wake word then keeps quiet for a while.
         store.lastCallStopped = "음성을 종료했어요".equals(status);
-        PhoneService.userStopped = null; PhoneService.userArmed = null; PhoneService.stop(); JSONObject finished = store.endSession(); nameSession(finished); learnFrom(finished);
+        PhoneService.userStopped = null; PhoneService.userArmed = null; PhoneService.stop("음성 비서 대화가 끝나 끔"); JSONObject finished = store.endSession(); nameSession(finished); learnFrom(finished);
         if (phoneRun != null) phoneRun.cancel("음성 연결이 끝나 폰 조작을 취소했어요.");
         phoneRun = null; phoneAgent = null;
         // A work_start still in its window goes with the call: nothing could cancel it any more, so it is never sent.

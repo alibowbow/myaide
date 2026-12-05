@@ -467,7 +467,7 @@ final class BuddyHands {
                 BuddyJobs.end(job, stopped != null ? BuddyJobs.State.STOPPED : BuddyJobs.State.FAILED, why, System.currentTimeMillis());
             } finally {
                 // Switched on for this job only: off again, unless the voice assistant's call uses it.
-                if (armedHere && !store.voiceActive) MAIN.post(PhoneService::stop);
+                if (armedHere && !store.voiceActive) MAIN.post(() -> PhoneService.stop("퍼레 폰 작업이 끝나 끔"));
             }
         }
         private static String secret(AppStore store) { try { return store.secrets.get(); } catch (Exception unreadable) { return ""; } }

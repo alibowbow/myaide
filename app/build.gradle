@@ -48,8 +48,11 @@ android {
         //  그 줄까지 몇 곡 남았는지로 간다. 넘기는 동안 목록 창이 한 줄로 접혔다 펴지지 않게 마지막 대기열을 잠깐 둔다)
         // (0.4.763: 재귀개선 5라운드 — 폰 조작이 안드로이드 권한 창을 아무것도 허용하지 않고 뒤로로 닫고, 앱이 그물이 모르는 화면에서
         //  열리면 뒤로(나가면 다시 열기), 키보드가 먹은 뒤로는 한 번 더; 폰월드에 권한 창·키보드·가로 화면·모르는 화면, 207번 모두 성공)
-        versionCode 788
-        versionName '0.4.763'
+        // (0.4.764: 퍼레 음성 대화가 앱 위에서 아무 말도 안 했는데 혼자 대답하던 것 — 준의 목소리가 아닌 소리를 Gemini가 글로 못 찾으면
+        //  Whisper가 그 소리에 말을 지어내고 퍼레가 손님 말로 답했다; 이제 넘긴다. 음성조작이 차트 앱 앞의 '일봉'을 '일본어'로 받아쓴 것을
+        //  바로잡고 폰 작업에 1D로 알림; 폰 조작을 누가 껐는지 폰 기록에 남기고, 다른 앱의 onInterrupt로는 끄지 않음)
+        versionCode 789
+        versionName '0.4.764'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

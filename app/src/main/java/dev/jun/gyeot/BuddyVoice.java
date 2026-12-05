@@ -278,6 +278,7 @@ final class BuddyVoice {
     private void hear(short[] pcm, int mine, boolean fromOverMic, BuddyEar streamed) {
         // Over music it is not known yet whether this was said to 퍼레: the note stays until it is.
         if (!gated()) show("thinking", "");
+        boolean guestBefore = lastGuest;
         java.util.concurrent.Future<Boolean> guest = ownerCheck(pcm, fromOverMic);
         BuddyEar g = streamed != null ? streamed : gemini != null && gemini.usable() ? gemini : null;
         if (g == null) { whisperWords(pcm, mine, guest); return; }
@@ -289,16 +290,47 @@ final class BuddyVoice {
                 if (lasting && !GroqWork.on()) { ownEar = false; ownBroken = true; }
                 if (GroqWork.on()) whisperWords(pcm, mine, guest); else heardWords(null, pcm, mine, guest, "");
             }
+            // Gemini had all of the sound and wrote nothing (준, 2026-12-06 05:40~05:42 over an app: "내가 아무 이야기도 안했는데
+            // 자꾸 인식"; five times a voice 0.01~0.06 unlike his, "답 없음 1.9초", then Whisper wrote words of its own into the
+            // sound and 퍼레 answered them as a guest's). Not the owner's voice: no speech, dropped, and the verdict before it
+            // stays (a room's noise must not make 준's next short "응" a guest's). The owner's: Whisper, as a short word is
+            // sometimes missed (2026-12-05 23:28); with no Whisper, nothing was said.
+            @Override public void unheard(String why) {
+                if (!on || mine != generation) return;
+                try {
+                    io.execute(() -> {
+                        boolean other = guestOf(guest);
+                        main.post(() -> {
+                            if (!on || mine != generation) return;
+                            if (dev.jun.gyeot.core.BuddyHearing.dropUnheard(other)) {
+                                lastGuest = guestBefore;
+                                store.phoneLog("● 퍼레 음성: 말소리 없음 · Gemini가 글을 못 찾았고(" + why + ") 내 목소리도 아니라 넘김");
+                                heardSome = true; quiet(false); return;
+                            }
+                            if (!GroqWork.on()) { store.phoneLog("● 퍼레 음성: Gemini가 글을 못 찾음 (" + why + ") · 말이 없던 것으로"); heardSome = true; quiet(false); return; }
+                            store.phoneLog("● 퍼레 음성: Gemini 받아쓰기 못 함 (" + why + ") · Whisper로 다시");
+                            whisperWords(pcm, mine, guest, true);
+                        });
+                    });
+                } catch (RuntimeException stopped) { end("error", ""); }
+            }
         };
         if (streamed != null) g.end(answer); else g.whole(pcm, answer);
     }
     /** The words by Whisper in Korean (Groq). */
-    private void whisperWords(short[] pcm, int mine, java.util.concurrent.Future<Boolean> guest) {
+    private void whisperWords(short[] pcm, int mine, java.util.concurrent.Future<Boolean> guest) { whisperWords(pcm, mine, guest, false); }
+    /** unheard: Gemini had all of this sound and wrote nothing, so Whisper's inventions and prompt echoes are no words (BuddyHearing). */
+    private void whisperWords(short[] pcm, int mine, java.util.concurrent.Future<Boolean> guest, boolean unheard) {
         String prompt = dev.jun.gyeot.core.VoiceHints.prompt(lastLine, hints);
         try {
             io.execute(() -> {
                 String words;
                 try { words = GroqWork.words(dev.jun.gyeot.core.Utterance.wav(pcm, dev.jun.gyeot.core.WakeWord.RATE), prompt, whisper); } catch (Exception failed) { words = null; }
+                if (unheard) {
+                    String kept = dev.jun.gyeot.core.BuddyHearing.afterUnheard(words, prompt);
+                    if (kept.isEmpty() && words != null && !words.isBlank()) store.phoneLog("  · 퍼레 음성 · Whisper가 쓴 말이 지어낸 말·되풀이라 넘김");
+                    words = kept;
+                }
                 String w = words;
                 main.post(() -> { if (on && mine == generation) heardWords(w, pcm, mine, guest, "Whisper"); });
             });
@@ -313,6 +345,9 @@ final class BuddyVoice {
             io.execute(() -> {
                 boolean guest = guestOf(check);
                 String w = words;
+                // A guest's words that only Whisper wrote: its inventions on a sound with no speech ("시청해 주셔서 감사합니다",
+                // a news sign-off, a lone 감사합니다) are not taken as said (VoiceControl.clean, as 음성조작 does).
+                if (guest && "Whisper".equals(by) && w != null) w = dev.jun.gyeot.core.BuddyHearing.guestWords(w);
                 // The voice went up at the end: a question, though the words carry no "?" (준: "음악소리들려? 라고 말하면 음악소리들려로 알아들어").
                 if (w != null && !w.isBlank() && !w.strip().endsWith("?") && dev.jun.gyeot.core.Intonation.rising(pcm)) w = w.strip().replaceAll("[.!。]+$", "") + "?";
                 String got = w == null ? null : BuddyTalk.heard(context, w);

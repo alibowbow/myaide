@@ -168,4 +168,30 @@ public class PhoneRecoveryTests {
         assertTrue(none.optString("error"), none.optString("error").contains(words) && none.optString("error").contains("결과를 tap"));
         assertTrue("goes on from the screen at once, without asking the user: " + none.optString("next"), none.optString("next").contains("사용자에게 말하지 말고"));
     }
+    /**
+     * 2026-12-06 05:37:56: a phone job ended "폰 조작이 중지됐어요." three seconds after GPT took over, and nothing in the phone
+     * log said who had switched phone control off. Android's onInterrupt (any app may ask every accessibility service to stop
+     * its feedback) no longer stops it; a stop that cancels running work says who stopped it.
+     */
+    @Test public void aStopThatCancelsAJobSaysWhoAndAnInterruptStopsNothing() throws Exception {
+        AppStore store = ((GyeotApp) org.robolectric.RuntimeEnvironment.getApplication()).store();
+        dev.jun.gyeot.core.PhoneGate.Task job = PhoneService.gate.task();
+        try (AutoCloseable watch = PhoneService.gate.watch(job.ticket, () -> job.cancel("폰 조작이 중지됐어요."))) {
+            phone.onInterrupt();
+            assertNull("an interrupt cancels nothing", job.stopped());
+            assertTrue("phone control stays on", PhoneService.gate.armed());
+            job.check();
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("Android가 접근성 피드백을 멈추라고 함(onInterrupt) · 하던 작업은 그대로"));
+            PhoneService.stopByUser("멈춤 버튼");
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("폰 조작이 중지됐어요.", job.stopped());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("폰 조작 꺼짐 · 멈춤 버튼 · 하던 작업 1개 멈춤"));
+        }
+        // Nothing running: a stop says nothing.
+        int lines = store.phoneLogText().split("\n").length;
+        PhoneService.gate.arm();
+        PhoneService.stop("퍼레 폰 작업이 끝나 끔");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(store.phoneLogText(), lines, store.phoneLogText().split("\n").length);
+    }
 }

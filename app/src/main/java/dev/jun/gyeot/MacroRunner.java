@@ -303,7 +303,7 @@ final class MacroRunner {
             PhoneService.takeTiming(value);
             return value;
         }
-        @Override public void disarm() { MAIN.post(PhoneService::stop); }
+        @Override public void disarm() { MAIN.post(() -> PhoneService.stop("매크로가 끝나 끔")); }
         /** Thrown by the agent's tools once the one step is done: the agent stops there. */
         private static final class Mended extends RuntimeException { Mended() { super("mended", null, false, false); } }
         @Override public Repair repair(Context c, PhoneGate.Task control, Macros.Macro m, int i, Macros.Step step, boolean unattended) throws Exception {
