@@ -369,6 +369,54 @@ public class BuddyEarTests {
         assertEquals("너 이름이 뭐야", dev.jun.gyeot.core.BuddyHearing.guestWords("너 이름이 뭐야"));
     }
 
+    /**
+     * No Whisper (no Groq key): a sound Gemini had all of and wrote nothing of is nothing said, his voice or another's. 퍼레
+     * listens again with the same ear (before 0.4.764 it said "다시 말해 줄래?" and the rest of the talk went to the phone's
+     * recognizer), another's sound does not make him a guest, and the words after them are heard as before.
+     */
+    @Test public void withNoWhisperASoundWithNoWordsIsNothingSaid() throws Exception {
+        GyeotApp app = setUp(true);
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            VoiceCapture.Heard h = heard.get(0);
+            short[] pcm = voice();
+            h.began();
+            for (int i = 0; i < pcm.length; i += 800) h.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            FakeLink link = links.get(0);
+            link.listener.ready();
+            h.speech(pcm);
+            settle(() -> heard.size() == 2);
+            assertEquals("it listens again with its own ear", 2, heard.size());
+            assertTrue("nothing answered", asks.isEmpty());
+            String log = app.store().phoneLogText();
+            assertTrue(log, log.contains("Gemini가 글을 못 찾음") && log.contains("말이 없던 것으로"));
+            assertFalse(log, log.contains("말소리 없음"));
+
+            // Another's sound the same way, said as such.
+            voices.add(OwnerVoiceTests.THEIRS.clone());
+            say(heard.get(1), voice());
+            settle(() -> heard.size() == 3);
+            assertEquals(3, heard.size());
+            assertTrue("nothing answered", asks.isEmpty());
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("말소리 없음 · Gemini가 글을 못 찾았고"));
+
+            // His words after them: heard by Gemini as before, and his.
+            VoiceCapture.Heard h3 = heard.get(2);
+            h3.began();
+            for (int i = 0; i < pcm.length; i += 800) h3.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            link.listener.transcript("오늘 날씨 어때?", false);
+            h3.speech(pcm);
+            settle(() -> asks.size() == 1);
+            assertEquals(1, asks.size());
+            assertEquals("오늘 날씨 어때?", asks.get(0).said());
+            assertFalse("the sound before it did not make him a guest", asks.get(0).guest());
+        } finally { talk.stop(); }
+    }
+
     /** A key Gemini refuses for good: this utterance and the rest of the talk are heard by Whisper (Groq), said in the log. */
     @Test public void aRefusedKeyFallsToWhisper() throws Exception {
         GyeotApp app = setUp(false);
