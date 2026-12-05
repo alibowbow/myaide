@@ -43,8 +43,11 @@ android {
         // (0.4.761: 퍼레의 빠른 두뇌를 Groq GPT OSS 120B로(분당 한도가 차면 Qwen·NVIDIA·20B), "주사위 던져 봐"는 홈 화면에서
         //  말한 눈으로 굴리고, 장난감 마흔 개를 모두 알려 볼링·농구를 없다고 하지 않음; 퍼레와 대화 기록을 앱 파일(files/buddy/chats.json,
         //  앱 백업에 들어감)에도 남기고 홈 화면 음성 대화도 쌓음; 뒤로 가기 제스처로도 홈 화면 페이지를 넘김(Android 14부터))
-        versionCode 786
-        versionName '0.4.761'
+        // (0.4.762: LP의 유튜브 뮤직 대기열 줄을 누르면 한 칸 모자라게 멈추던 것 — 유튜브 뮤직이 곡을 넘길 때마다 대기열을 지금 곡부터
+        //  다시 매겨서, 넘기는 길이 처음 대기열의 칸 번호로 세다 둘째 걸음을 거꾸로 간 걸음으로 봤다; 이제 곡이 바뀐 것과 지금 대기열에서
+        //  그 줄까지 몇 곡 남았는지로 간다. 넘기는 동안 목록 창이 한 줄로 접혔다 펴지지 않게 마지막 대기열을 잠깐 둔다)
+        versionCode 787
+        versionName '0.4.762'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

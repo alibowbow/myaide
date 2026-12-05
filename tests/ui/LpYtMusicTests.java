@@ -56,6 +56,12 @@ public class LpYtMusicTests {
     List<MediaSession.QueueItem> moving; boolean takesQueueItem, takesSkips, takesMediaId; long movingActions;
     /** How late its song's words come after its playback state says the new item; how long a start by media id takes to load. */
     long wordsLagMs, mediaLoadMs;
+    /**
+     * YouTube Music's queue as 준's phone showed it (12/6 04:30 녹화): a window that starts at the playing song, its ids kept or
+     * (renumbered) counted afresh from 0 at each song, and while it skips (skipGapMs) no active item for a moment. cursor: the
+     * playing song's place in moving.
+     */
+    boolean windowed, renumbered; long skipGapMs; int cursor = -1;
     /** 찾기: what YouTube's search finds, the artist YouTube Music finds for the words (null: none; artistFails: no answer). */
     List<dev.jun.gyeot.core.MyTube.Video> searchFinds = List.of();
     dev.jun.gyeot.core.YtMusicArtist.Songs artistFinds; boolean artistFails;
@@ -79,15 +85,31 @@ public class LpYtMusicTests {
             @Override AutoCloseable watch(Context c, Handler on, Runnable changed) { if (!access) throw new SecurityException("no listener"); return () -> {}; }
             @Override boolean installed(Context c) { return installed; }
             @Override android.content.ComponentName browseService(Context c) { return null; }
-            @Override List<MediaSession.QueueItem> queue(MediaController c) { return queue; }
+            @Override List<MediaSession.QueueItem> queue(MediaController c) {
+                if (!windowed || cursor < 0) return queue;
+                List<MediaSession.QueueItem> w = new ArrayList<>();
+                for (int i = cursor; i < moving.size(); i++) w.add(renumbered ? new MediaSession.QueueItem(moving.get(i).getDescription(), i - cursor) : moving.get(i));
+                return w;
+            }
             @Override CharSequence queueTitle(MediaController c) { return "좋아요 표시한 음악"; }
             @Override void transport(MediaController c, String cmd, long ms, long id) {
                 sent.add(cmd + (cmd.equals("seek") ? " " + ms : cmd.equals("queue") ? " " + id : ""));
                 if (moving == null) return;
                 int at = -1; long active = c.getPlaybackState().getActiveQueueItemId();
                 for (int i = 0; i < moving.size(); i++) if (moving.get(i).getQueueId() == active) at = i;
+                if (windowed) at = cursor;
                 if (cmd.equals("queue") && takesQueueItem) for (int i = 0; i < moving.size(); i++) { if (moving.get(i).getQueueId() == id) move(c, i); }
-                if (cmd.equals("next") && takesSkips && at + 1 < moving.size()) move(c, at + 1);
+                if (cmd.equals("next") && takesSkips && at + 1 < moving.size()) {
+                    int to = at + 1;
+                    if (skipGapMs <= 0) move(c, to);
+                    else {
+                        // (skipping: no active item for a moment, so the session shares no queue the page can mark)
+                        shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(movingActions).setActiveQueueItemId(MediaSession.QueueItem.UNKNOWN_ID)
+                            .setState(PlaybackState.STATE_SKIPPING_TO_NEXT, 0, 1f, android.os.SystemClock.elapsedRealtime()).build());
+                        YtMusicLink.publish();
+                        new Handler(android.os.Looper.myLooper()).postDelayed(() -> move(c, to), skipGapMs);
+                    }
+                }
                 // previous past the first seconds of a song is "this song again" (Media3, as YouTube Music's player)
                 if (cmd.equals("previous") && takesSkips && at > 0) { if (c.getPlaybackState().getPosition() > 3000) place(c, active, 0); else move(c, at - 1); }
                 if (cmd.equals("seek")) place(c, active, ms);
@@ -127,11 +149,15 @@ public class LpYtMusicTests {
     /** The test's YouTube Music on the queue's item i: its active id, its words, playing. */
     void move(MediaController c, int i) {
         MediaSession.QueueItem it = moving.get(i);
-        shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(movingActions).setActiveQueueItemId(it.getQueueId())
+        cursor = i;
+        // (its queue starting afresh at the new song, told as YouTube Music tells it: onQueueChanged)
+        if (windowed) { List<MediaSession.QueueItem> w = YtMusicLink.parts.queue(c); for (MediaController.Callback cb : shadowOf(c).getCallbacks()) cb.onQueueChanged(w); }
+        shadowOf(c).setPlaybackState(new PlaybackState.Builder().setActions(movingActions).setActiveQueueItemId(windowed && renumbered ? 0 : it.getQueueId())
             .setState(PlaybackState.STATE_PLAYING, 0, 1f, android.os.SystemClock.elapsedRealtime()).build());
         Runnable words = () -> {
             shadowOf(c).setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, it.getDescription().getTitle().toString())
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, "아이유").putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000).build());
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, it.getDescription().getSubtitle() == null ? "아이유" : it.getDescription().getSubtitle().toString())
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000).build());
             YtMusicLink.publish();
         };
         if (wordsLagMs > 0) { YtMusicLink.publish(); new Handler(android.os.Looper.myLooper()).postDelayed(words, wordsLagMs); } else words.run();
@@ -508,6 +534,39 @@ public class LpYtMusicTests {
         assertEquals("Love wins all", ask("ytm/state").getString("title"));
         assertEquals(List.of("queue 13", "next"), sent);
         assertEquals("nothing started over it", List.of(), startsSent);
+    }
+    /**
+     * 12/6 04:30 녹화: ‘ㅈㅣㅂ’, the fourth row, stopped one short at ‘올라!’ with "넘어가지 않았어요". YouTube Music's queue starts
+     * at the playing song, so after each skip every row's place moved up one, and while it skips it shares no queue for a moment;
+     * the walk took the second step's landing for a step the wrong way. Now it goes by the song and the row's place as the queue
+     * is now: three songs on, with its ids kept or counted afresh, and the sheet's queue stays up while it skips.
+     */
+    @Test public void aRowFourDownInAQueueThatStartsAtThePlayingSongIsReached() throws Exception {
+        for (boolean renumber : new boolean[]{false, true}) {
+            sent.clear(); startsSent.clear(); YtMusicLink.reset();
+            movingActions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
+                | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH;
+            MediaController c = ytm(PlaybackState.STATE_PLAYING, movingActions);
+            List<MediaSession.QueueItem> q = new ArrayList<>();
+            String[][] songs = {{"流線", "Tsuredure Shokan"}, {"섬광", "전지선"}, {"올라!", "단감자"}, {"ㅈㅣㅂ", "한로로"}, {"What I've Done", "Linkin Park"}, {"청산(靑山)", "적란운"}};
+            for (int i = 0; i < songs.length; i++) q.add(new MediaSession.QueueItem(new MediaDescription.Builder().setMediaId("v" + i).setTitle(songs[i][0]).setSubtitle(songs[i][1]).build(), 40 + i));
+            moving = q; windowed = true; renumbered = renumber; skipGapMs = 300;
+            takesQueueItem = false; takesSkips = true; takesMediaId = false;
+            phone(c, true, true, q);
+            move(c, 0);
+            JSONObject s = state();
+            assertEquals("流線", s.getString("title"));
+            assertTrue("shared from the playing song", s.getBoolean("shared"));
+            long id = s.getJSONArray("queue").getJSONObject(3).getLong("id");
+            assertEquals("ㅈㅣㅂ", s.getJSONArray("queue").getJSONObject(3).getString("title"));
+            assertTrue(ask("ytm/do?c=queue&id=" + id).getBoolean("ok"));
+            waitOut(); waitOut();
+            s = ask("ytm/state");
+            assertEquals((renumber ? "ids counted afresh: " : "ids kept: ") + sent + " " + startsSent, "ㅈㅣㅂ", s.getString("title"));
+            assertEquals("its queue item first, then three songs on", List.of("queue " + id, "next", "next", "next"), sent);
+            assertEquals("no start over it", List.of(), startsSent);
+            assertEquals("nothing said", "", s.optString("said"));
+        }
     }
     /** A start by media id takes a moment to load from the network: waited for as any start, not raced by a search. */
     @Test public void aSlowMediaIdStartIsWaitedFor() throws Exception {

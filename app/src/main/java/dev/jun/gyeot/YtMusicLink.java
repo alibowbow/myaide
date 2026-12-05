@@ -408,7 +408,7 @@ final class YtMusicLink {
         if (p == null) { if (s.present() && !s.playing()) key("play"); return; }
         if (YtMusic.landed(s, p.target())) { if (!s.playing()) key("play"); return; }
         new Object() {
-            int way = 0, step = 0, stepFrom = -1; long until; boolean stepping;
+            int way = 0, step = 0; String stepFrom = ""; long until; boolean stepping;
             void next() {
                 if (seq != PICK_SEQ.get()) return;
                 if (way >= p.ways().size()) {
@@ -423,7 +423,8 @@ final class YtMusicLink {
                     switch (w) {
                         case "queue" -> parts.transport(m, "queue", -1, p.target().id());
                         case "skip" -> {
-                            stepping = true; stepFrom = YtMusic.at(now); if (stepFrom < 0) { way++; next(); return; }
+                            // (the song now, as the step changes it: YouTube Music's queue starts afresh at each new song)
+                            stepping = true; stepFrom = YtMusic.playingKey(now); if (stepFrom.isEmpty()) { way++; next(); return; }
                             // back: to the start of this song first (YouTube Music's player, as Media3's, takes previous past
                             // the first seconds of a song as "this song again", and the way back never moved)
                             if ("previous".equals(p.skip())) parts.transport(m, "seek", 0, -1);
@@ -444,13 +445,14 @@ final class YtMusicLink {
                 // its queue says it is there, its song's words not yet: waited out, never taken for a miss
                 boolean there = YtMusic.reached(n, p.target());
                 if (stepping && !there) {
-                    int at = YtMusic.at(n);
-                    boolean moved = at >= 0 && at != stepFrom;
-                    if (moved) {
-                        // one song on: the next step, while it heads for the row (a step that went past it or the wrong way stops the way)
-                        boolean toward = p.to() > p.from() ? at > stepFrom && at < p.to() : at < stepFrom && at > p.to();
-                        if (toward && step < p.steps()) { next(); return; }
-                        way++; stepping = false; next(); return;
+                    // one song on: the next step while the row still lies ahead the same way in the queue as it is now (core/YtMusic.walk)
+                    String key = YtMusic.playingKey(n);
+                    boolean moved = !key.isEmpty() && !key.equals(stepFrom), forward = p.to() > p.from();
+                    int expect = (forward ? 1 : -1) * Math.max(0, p.steps() - step);
+                    switch (YtMusic.walk(moved, YtMusic.ahead(n, p.target(), expect), forward, step, p.steps(), SystemClock.uptimeMillis() >= until)) {
+                        case STEP -> { next(); return; }
+                        case GIVE_UP -> { way++; stepping = false; next(); return; }
+                        case WAIT -> { handler().postDelayed(this::look, 200); return; }
                     }
                 }
                 if (SystemClock.uptimeMillis() < until) { handler().postDelayed(this::look, 200); return; }

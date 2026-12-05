@@ -41,6 +41,7 @@ final class YtMusicRegression {
         library();
         review();
         artist();
+        window0430();
         System.out.println("YtMusicRegression: " + checked + " checks passed");
     }
 
@@ -447,5 +448,65 @@ final class YtMusicRegression {
         check(YtMusicArtist.start("a:BBBBBBBBB00.OLAK5uy_hanroroSongs01").plays(), "it plays (not opened only)");
         check(YtMusicArtist.start("l:x&v=evil") == null && YtMusicArtist.start("a:short.LIST") == null && YtMusicArtist.start("a:BBBBBBBBB00") == null
             && YtMusicArtist.start("l:") == null && YtMusicArtist.start(null) == null && YtMusicArtist.start("v:BBBBBBBBB00") == null, "only YouTube's ids, nothing added to the address");
+    }
+
+    /**
+     * 12/6 04:30 녹화: ‘ㅈㅣㅂ’, four rows down, stopped one short at ‘올라!’. YouTube Music's queue starts at the playing song,
+     * so the row's place moved up one at each skip: the walk now goes by the song changing (playingKey) and by where the row
+     * stands in the queue as it is now (ahead), with or without the ids counted afresh, and waits out a queue it shares not
+     * while it skips (walk).
+     */
+    static void window0430() {
+        long every = ALL | YtMusic.FROM_MEDIA_ID | YtMusic.FROM_SEARCH;
+        String[][] songs = {{"流線", "Tsuredure Shokan"}, {"섬광", "전지선"}, {"올라!", "단감자"}, {"ㅈㅣㅂ", "한로로"}, {"What I've Done", "Linkin Park"}};
+        java.util.function.BiFunction<Integer, Boolean, List<YtMusic.Item>> window = (from, renumber) -> {
+            List<YtMusic.Item> w = new java.util.ArrayList<>();
+            for (int i = from; i < songs.length; i++) w.add(new YtMusic.Item(renumber ? i - from : 40 + i, songs[i][0], songs[i][1]));
+            return w;
+        };
+        java.util.function.BiFunction<Integer, Boolean, YtMusic.Session> at = (i, renumber) -> new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, every, 200_000,
+            songs[i][0], songs[i][1], "", "v" + i, "", renumber ? 0 : 40 + i, window.apply(i, renumber), "");
+        for (boolean renumber : new boolean[]{false, true}) {
+            String how = renumber ? " (ids counted afresh)" : " (ids kept)";
+            YtMusic.Session first = at.apply(0, renumber);
+            YtMusic.Pick p = YtMusic.pick(first, renumber ? 3 : 43);
+            same(3, p.steps(), "three songs on" + how);
+            YtMusic.Item t = p.target();
+            same("ㅈㅣㅂ", t.title(), "the row tapped" + how);
+            same(3, YtMusic.ahead(first, t, 3), "three ahead at first" + how);
+            YtMusic.Session one = at.apply(1, renumber), two = at.apply(2, renumber), three = at.apply(3, renumber);
+            check(!YtMusic.playingKey(one).equals(YtMusic.playingKey(first)), "a step is seen by the song changing" + how);
+            same(2, YtMusic.ahead(one, t, 2), "two ahead after one step, the queue starting at the new song" + how);
+            same(1, YtMusic.ahead(two, t, 1), "one ahead after two" + how);
+            // the old walk: the second step's landing (place 0, from place 1) was a step the wrong way
+            same(YtMusic.Walk.STEP, YtMusic.walk(true, YtMusic.ahead(two, t, 1), true, 2, 3, false), "after the second step, a third" + how);
+            check(YtMusic.landed(three, t), "there after three" + how);
+            same(0, YtMusic.ahead(three, t, 0), "nothing ahead once it plays" + how);
+        }
+        // while it skips: no active item, so no queue to read; waited for, and at the end of the wait the count decides
+        YtMusic.Session skipping = new YtMusic.Session(true, true, true, BUFFERING, 0, 0, 1, ALL, -1, "섬광", "전지선", "", "", "", -1, window.apply(0, false), "");
+        YtMusic.Item zib = new YtMusic.Item(43, "ㅈㅣㅂ", "한로로");
+        same(YtMusic.UNKNOWN, YtMusic.ahead(skipping, zib, 2), "no active item: the queue says nothing");
+        same(YtMusic.Walk.WAIT, YtMusic.walk(true, YtMusic.UNKNOWN, true, 1, 3, false), "a silent queue is waited for");
+        same(YtMusic.Walk.STEP, YtMusic.walk(true, YtMusic.UNKNOWN, true, 1, 3, true), "at the end of the wait, the count: on");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(true, YtMusic.UNKNOWN, true, 3, 3, true), "the count spent: this way is given up");
+        same(YtMusic.Walk.WAIT, YtMusic.walk(false, 2, true, 1, 3, false), "the song not changed yet: wait");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(false, 2, true, 1, 3, true), "a skip it ignored: this way is given up");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(true, -1, true, 2, 3, false), "gone past the row: no more steps");
+        same(YtMusic.Walk.STEP, YtMusic.walk(true, -2, false, 1, 3, false), "back towards a row before: on");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(true, 1, true, 5, 3, false), "never far past the planned count");
+        // the same title twice in a queue that counts afresh: the one where the walk expects it
+        List<YtMusic.Item> twice = List.of(new YtMusic.Item(0, "A", "x"), new YtMusic.Item(1, "봄", "y"), new YtMusic.Item(2, "B", "x"), new YtMusic.Item(3, "봄", "y"));
+        YtMusic.Session s2 = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "A", "x", "", "", "", 0, twice, "");
+        same(3, YtMusic.ahead(s2, new YtMusic.Item(9, "봄", "y"), 3), "the 봄 three on, as expected");
+        same(1, YtMusic.ahead(s2, new YtMusic.Item(9, "봄", "y"), 1), "the 봄 one on, as expected");
+        same(YtMusic.UNKNOWN, YtMusic.ahead(s2, new YtMusic.Item(9, "봄", "z"), 1), "another artist's 봄 is not it");
+        // titles compared without spaces and in one Unicode form (‘ㅈ ㅣ ㅂ’ as one side may give it)
+        YtMusic.Session spaced = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "ㅈ ㅣ ㅂ", "한로로", "", "", "", -1, null, "");
+        check(YtMusic.landed(spaced, zib), "‘ㅈ ㅣ ㅂ’ is ‘ㅈㅣㅂ’");
+        YtMusic.Session conjoining = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "\u110C\u1175\u1107", "한로로", "", "", "", -1, null, "");
+        check(YtMusic.landed(conjoining, zib), "the conjoining jamo ‘ㅈㅣㅂ’ is the compatibility one");
+        check(!YtMusic.landed(new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "집", "한로로", "", "", "", -1, null, ""), zib), "but ‘집’ is another title");
+        same("", YtMusic.playingKey(YtMusic.Session.NONE), "no session: no song");
     }
 }

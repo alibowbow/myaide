@@ -76,7 +76,10 @@ function fakeYtm() {
     else if (c === 'next') y.set({ at: Math.min(Q.length - 1, y.at + 1), pos: 0 });
     else if (c === 'previous') y.set({ at: Math.max(0, y.at - 1), pos: 0 });
     else if (c === 'seek') y.set({ pos: ms / 1000 });
-    else if (c === 'queue') { const k = Q.findIndex(t => t.id === id); if (k >= 0) { if (y.slowQueue) setTimeout(() => y.set({ at: k, pos: 0, playing: true }), y.slowQueue); else y.set({ at: k, pos: 0, playing: true }); } }
+    else if (c === 'queue') { const k = Q.findIndex(t => t.id === id); if (k >= 0) {
+      // (gapQueue: YouTube Music skipping a song at a time, sharing no queue while it skips: 12/6 04:30 녹화)
+      if (y.gapQueue) { const via = k < y.at ? y.at - 1 : y.at + 1; y.set({ share: false }); setTimeout(() => y.set({ at: via, pos: 0 }), y.gapQueue / 3); setTimeout(() => y.set({ at: k, pos: 0, playing: true, share: true }), y.gapQueue); }
+      else if (y.slowQueue) setTimeout(() => y.set({ at: k, pos: 0, playing: true }), y.slowQueue); else y.set({ at: k, pos: 0, playing: true }); } }
     return true;
   };
   return y;
@@ -375,6 +378,22 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert.deepStrictEqual(going, { busy: true, cur: 'false', still: 'true' }, 'on its way, not marked before it plays');
       await until(f, () => document.querySelector('#gySheet .gy-row[data-q="13"]').getAttribute('aria-current') === 'true' && !document.querySelector('#gySheet .gy-going'), null, 8000, 'marked once it plays');
       y.slowQueue = 0;
+      // 12/6 04:30 녹화: while YouTube Music skips toward the row it shares no queue for a moment, and the sheet folded to one
+      // row and back at each step; the last queue stays up, its playing row the session's song, the row on its way marked
+      y.gapQueue = 2400;
+      const h0 = await f.evaluate(() => document.getElementById('gySheet').getBoundingClientRect().height);
+      await f.locator('#gySheet .gy-row[data-q="11"]').tap();
+      await f.waitForTimeout(1300);
+      const gap = await f.evaluate(() => ({ rows: document.querySelectorAll('#gySheet .gy-row[data-q]').length, note: document.querySelector('#gySheet .gy-note').textContent,
+        going: [...document.querySelectorAll('#gySheet .gy-going b')].map(b => b.textContent), cur: [...document.querySelectorAll('#gySheet .gy-row[aria-current="true"] b')].map(b => b.textContent),
+        h: document.getElementById('gySheet').getBoundingClientRect().height, about: document.querySelector('#gySheet .gy-about') ? document.querySelector('#gySheet .gy-about').textContent : '' }));
+      assert.strictEqual(gap.rows, 4, 'the queue stays while it skips: ' + JSON.stringify(gap));
+      assert(!/대기열을 알려 주지 않아/.test(gap.note), 'no word about a queue it does not share: ' + gap.note);
+      assert.deepStrictEqual(gap.going, ['좋은 날'], 'the row on its way');
+      assert.deepStrictEqual(gap.cur, ['밤편지'], 'the song it skipped to, by its title');
+      assert(Math.abs(gap.h - h0) < 2, 'the sheet keeps its size: ' + h0 + ' → ' + gap.h);
+      await until(f, () => document.querySelector('#gySheet .gy-row[data-q="11"]').getAttribute('aria-current') === 'true' && !document.querySelector('#gySheet .gy-going'), null, 8000, 'there');
+      y.gapQueue = 0;
       await f.waitForTimeout(2700);
       await f.locator('#gySheet .gy-row[data-q="14"]').tap();
       await until(f, () => document.getElementById('lab4t').textContent === 'Shopper', null, 8000, 'back to Shopper');
