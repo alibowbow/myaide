@@ -121,6 +121,9 @@ public final class VoiceDecision {
         put(c, acts, "rotate_portrait", "Hold the screen in portrait (세로 모드, 세로로)", act("rotation", "mode", "portrait"));
         put(c, acts, "rotate_auto", "Turn auto-rotate on (자동 회전)", act("rotation", "mode", "auto"));
         put(c, acts, "close_app", "Close the app in front and go to the home screen (이 앱 꺼 줘, 닫아 줘)", obj("act", "do", "tool", "close_app"));
+        // This app's LP page (들퍼레 하이파이, a recognizer writes 들판에 하이파이, LPG 재생기): 2026-12-06 02:58 "LPG 재생기 가져." was
+        // play ‘LPG’ 64%, there being no such choice.
+        put(c, acts, "lp_page", "Show this app's LP record player page on the home screen (들퍼레 하이파이, 하이파이, LP 플레이어, LP 재생기, 엘피 페이지, 턴테이블; heard as 들판에 하이파이, LPG 재생기): never a song to play", obj("act", "do", "tool", "home_page", "page", "LP"));
         if (navigating) put(c, acts, "navigate_end", "End the road guidance that runs now (내비게이션 종료, 길안내 꺼 줘, or a bare 종료해 줘 · 꺼 줘 while it guides)", obj("act", "do", "tool", "navigate_end"));
         for (String s : settings == null ? List.<String>of() : settings) {
             put(c, acts, "set_" + s + "_on", "Turn the quick setting “" + s + "” on", obj("act", "do", "tool", "phone_setting", "setting", s, "on", true));

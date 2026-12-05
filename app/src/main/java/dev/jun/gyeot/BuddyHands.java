@@ -398,7 +398,10 @@ final class BuddyHands {
                 dev.jun.gyeot.core.PhoneAgent.Reply initial = app.isEmpty() ? null : new dev.jun.gyeot.core.PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "buddy_open_" + java.util.UUID.randomUUID(),
                     "name", "phone_action", "arguments", obj("action", "open_app", "app", app).toString())), "");
                 java.util.concurrent.atomic.AtomicBoolean firstReply = new java.util.concurrent.atomic.AtomicBoolean(true);
-                String answer = new dev.jun.gyeot.core.PhoneAgent().run(task,
+                dev.jun.gyeot.core.PhoneAgent hands = new dev.jun.gyeot.core.PhoneAgent();
+                // 그물 (PhoneNets): ways this phone went before, told to the model and walked when an app comes up elsewhere.
+                hands.net = PhoneNets.get(c);
+                String answer = hands.run(task,
                     input -> firstReply.getAndSet(false) && initial != null ? initial : controller.respond(input),
                     dev.jun.gyeot.core.PhoneAgent.observingTools((name, args) -> {
                         control.check();

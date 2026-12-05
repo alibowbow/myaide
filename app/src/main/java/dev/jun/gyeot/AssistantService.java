@@ -5550,6 +5550,8 @@ public final class AssistantService extends Service {
                     blocked = new java.util.concurrent.atomic.AtomicInteger(), forbidden = new java.util.concurrent.atomic.AtomicInteger();
                 // What the gate said of the last step it refused (what, in which app, why): told with the result.
                 String[] lastRefusal = {""};
+                // 그물 (PhoneNets): ways this phone went before, told to the model and walked when an app comes up elsewhere.
+                if (routeAnswer == null) agent.net = PhoneNets.get(this);
                 String answer = routeAnswer != null ? routeAnswer : agent.run(agentTask,
                     input -> {
                         if (firstReply.getAndSet(false) && initial != null) {

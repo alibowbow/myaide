@@ -34,6 +34,27 @@ public final class ScreenClear {
         return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·•…×✕✖]+", "");
     }
 
+    /** Whether leaving reading could lose work: a field holds typed text, or it speaks of unsaved or deleted work (WORK). */
+    /**
+     * Whether a field holds typed words: an empty field on Android reads its hint back as its text (TextView's text for
+     * accessibility is the hint when it is empty), so text that is the hint is no typing.
+     */
+    static boolean typed(JSONObject e) {
+        if (!e.optString("flags").contains("edit")) return false;
+        String text = e.optString("text").strip();
+        return !text.isEmpty() && !text.equals(e.optString("hint").strip());
+    }
+    public static boolean keepsWork(JSONObject reading) {
+        JSONArray all = reading == null ? null : reading.optJSONArray("elements");
+        for (int i = 0; all != null && i < all.length(); i++) {
+            JSONObject e = all.optJSONObject(i);
+            if (e == null) continue;
+            if (typed(e)) return true;
+            if (WORK.matcher(e.optString("text") + " " + e.optString("desc")).find()) return true;
+        }
+        return false;
+    }
+
     /**
      * The id of the control on reading that closes an app's notice and does nothing else, or null: a control that can be
      * pressed whose text (or, with no text, description) is one of CLOSERS, the earliest in CLOSERS first; none when the reading
@@ -47,7 +68,7 @@ public final class ScreenClear {
             JSONObject e = all.optJSONObject(i);
             if (e == null) continue;
             String flags = e.optString("flags");
-            if (flags.contains("edit") && !e.optString("text").isBlank()) return null;
+            if (typed(e)) return null;
             if (WORK.matcher(e.optString("text") + " " + e.optString("desc")).find()) return null;
             if (e.optString("id").isEmpty() || !(flags.contains("click") || "button".equals(e.optString("role")))) continue;
             String words = squash(e.optString("text"));

@@ -121,15 +121,42 @@ public final class PhoneBatch {
             if (text.equals(want) || desc.equals(want) || field && squash(e.optString("hint")).equals(want)) exact.add(e);
             else if (want.length() >= 2 && (text.contains(want) || desc.contains(want))) partial.add(e);
         }
-        return one(exact.isEmpty() ? partial : exact);
+        return one(exact.isEmpty() ? partial : exact, elements);
     }
-    private static Match one(List<JSONObject> found) {
+    /**
+     * Whether e is pressed by a tap: it acts itself, or (on a real phone) its words are a plain text inside a pressable box
+     * that is not a list or a whole page (a tab, a row).
+     */
+    private static boolean pressed(JSONObject e, JSONArray elements) {
+        if (acts(e)) return true;
+        JSONArray all = elements;
+        long page = 0;
+        for (int i = 0; all != null && i < all.length(); i++) { JSONObject o = all.optJSONObject(i); if (o != null) page = Math.max(page, area(o)); }
+        for (int i = 0; all != null && i < all.length(); i++) {
+            JSONObject o = all.optJSONObject(i);
+            if (o == null || o == e) continue;
+            String flags = o.optString("flags");
+            if (!(flags.contains("click") || flags.contains("long")) || flags.contains("scroll") || "list".equals(o.optString("role"))) continue;
+            if (area(o) * 5 > page * 2) continue;
+            if (inside(e, o)) return true;
+        }
+        return false;
+    }
+    private static Match one(List<JSONObject> found, JSONArray elements) {
         if (found.isEmpty()) return Match.NONE;
         if (found.size() == 1) return new Match(found.get(0).optString("id"), false);
         // One control shown by several nodes: every match lies inside the largest one. Take the one that acts, else the innermost.
         JSONObject outer = found.get(0);
         for (JSONObject e : found) if (area(e) > area(outer)) outer = e;
-        for (JSONObject e : found) if (!inside(e, outer)) return Match.AMBIGUOUS;
+        boolean apart = false;
+        for (JSONObject e : found) if (!inside(e, outer)) apart = true;
+        if (apart) {
+            // Separate ones: a page's title and its tab of the same name (카카오톡's 채팅) is one control to press, the tab.
+            // Several that can be pressed are ambiguous still.
+            List<JSONObject> pressable = new ArrayList<>();
+            for (JSONObject e : found) if (pressed(e, elements)) pressable.add(e);
+            return pressable.size() == 1 ? new Match(pressable.get(0).optString("id"), false) : Match.AMBIGUOUS;
+        }
         List<JSONObject> acting = new ArrayList<>();
         for (JSONObject e : found) if (acts(e)) acting.add(e);
         if (acting.size() == 1) return new Match(acting.get(0).optString("id"), false);
@@ -162,6 +189,14 @@ public final class PhoneBatch {
      * executor, called with phone_action for each step and phone_screen (text only) while a label is awaited.
      */
     public static JSONObject run(JSONObject args, JSONObject seen, PhoneAgent.Tools tools, Runnable guard, Sleeper sleeper) throws Exception {
+        return run(args, seen, tools, guard, sleeper, null);
+    }
+    /**
+     * As above, with the phone's map (그물, PhoneNet; null for none): a label still not there after the wait and a notice closed
+     * is first gone back to by the way the map knows (the app came up on another tab, room or player), before the list here is
+     * looked through. Those moves are the app's own, each judged by the gate as a step on an unseen screen (routine only).
+     */
+    public static JSONObject run(JSONObject args, JSONObject seen, PhoneAgent.Tools tools, Runnable guard, Sleeper sleeper, PhoneNet net) throws Exception {
         List<JSONObject> steps;
         try { steps = steps(args); }
         catch (IllegalArgumentException invalid) {
@@ -172,6 +207,9 @@ public final class PhoneBatch {
         JSONObject current = valid(seen) ? seen : null, failed = null;
         JSONArray log = arr();
         int done = 0, stoppedAt = -1;
+        // The map's ways are taken only right after the app opened (it came up on another tab, room or player): further on, a
+        // label not there means this screen is not the one expected, and going elsewhere for it could reach another person's room.
+        String lastRan = "";
         String reason = null, code = null;
         for (int i = 0; i < steps.size(); i++) {
             guard.run();
@@ -186,8 +224,8 @@ public final class PhoneBatch {
                 // A label: look on the newest screen, then on fresh readings while a new screen is still coming.
                 JSONObject screen = current;
                 Match match = valid(screen) ? find(target, screen) : Match.NONE;
-                long waited = 0; int hunt = 1, scrolls = 0;
-                Set<String> closed = new HashSet<>(); JSONArray cleared = arr();
+                long waited = 0; int hunt = 1, scrolls = 0, netMoves = 0;
+                Set<String> closed = new HashSet<>(), been = new HashSet<>(); JSONArray cleared = arr();
                 while (match.id() == null && !match.ambiguous()) {
                     if (waited >= TARGET_WAIT_MS) {
                         // Not there after the wait: an app's notice over it is closed (ScreenClear.closer, once per screen and
@@ -195,10 +233,15 @@ public final class PhoneBatch {
                         // These are the app's own moves on a screen it read, not the model's steps: judged by the gate as seen.
                         if (!valid(screen)) break;
                         String sign = MacroPlay.signature(screen), closer = ScreenClear.closer(screen), list = null;
-                        JSONObject move = null;
+                        JSONObject move = null, way = null;
+                        been.add(sign);
                         if (closer != null && closed.add(sign + "#" + closer)) {
                             move = obj("action", "tap", "element", closer, "snapshot_id", screen.optString("snapshot_id"));
                             cleared.put("closed ‘" + ScreenClear.label(screen, closer) + "’");
+                        } else if (net != null && "open_app".equals(lastRan) && netMoves < PhoneNet.MOVES && (way = net.next(screen, target)) != null) {
+                            // The map's way back to where the label was seen: one move, then the label is looked for again.
+                            move = way; put(move, UNSEEN, true); netMoves++;
+                            cleared.put("그물 " + PhoneNet.said(way, screen));
                         } else if (hunt != 0 && scrolls < HUNT_SCROLLS * 2 && (list = ScreenClear.list(screen)) != null) {
                             move = obj("action", hunt > 0 ? "scroll_down" : "scroll_up", "element", list, "snapshot_id", screen.optString("snapshot_id"));
                         }
@@ -207,6 +250,8 @@ public final class PhoneBatch {
                         JSONObject read = moved == null ? null : moved.optJSONObject("screen_after");
                         if (!valid(read)) { read = tools.run("phone_screen", obj("text_only", true)); guard.run(); }
                         if (!valid(read)) { failed = read; current = null; break; }
+                        // A way that came round to a screen it already was on goes no further.
+                        if (way != null && (moved == null || !moved.optBoolean("ok") || been.contains(MacroPlay.signature(read)))) netMoves = PhoneNet.MOVES;
                         if (list != null) {
                             boolean down = hunt > 0, still = moved == null || !moved.optBoolean("ok") || MacroPlay.signature(read).equals(sign);
                             scrolls++;
@@ -270,7 +315,7 @@ public final class PhoneBatch {
                 put(entry, "ran", mayHaveRun ? "unknown" : false); put(entry, "error", reason); log.put(entry);
                 break;
             }
-            done++;
+            done++; lastRan = action;
             put(entry, "ran", true);
             JSONObject effect = result.optJSONObject("action_effect");
             if (effect != null && !effect.optString("kind").isEmpty()) put(entry, "effect", effect.optString("kind"));

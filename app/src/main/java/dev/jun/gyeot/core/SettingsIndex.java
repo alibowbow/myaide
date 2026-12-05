@@ -45,7 +45,7 @@ public final class SettingsIndex {
         page("phone", "폰 조작", "휴대폰", "접근성, 권한, 휴대폰, 앱 실행, 디시전, 멈춤 버튼, 폰 조작 기록, 로그, 안전"),
         page("look", "화면 보기", "휴대폰", "캡처, 스크린샷, 화면 공유, 화면 봐 줘"),
         page("persona", "나에 대해", "나에게 맞추기", "호칭, 이름, 답변 스타일, 존댓말, 반말, 자기소개"),
-        page("routines", "한마디 루틴", "나에게 맞추기", "루틴, 한마디, 단축어, 명령어, 묶음, 자주 시키는 일, 매크로, 자동 반복, 그대로 다시"),
+        page("routines", "한마디 루틴", "나에게 맞추기", "루틴, 한마디, 단축어, 명령어, 묶음, 자주 시키는 일, 매크로, 자동 반복, 그대로 다시, 그물, 배운 길, 폰이 다닌 길, 폰 조작 길"),
         page("memory", "기억", "나에게 맞추기", "장기 기억, 자동 기억, 백업, 내보내기, 가져오기, 다른 AI"),
         page("memories", "기억한 것", "나에게 맞추기 › 기억", "기억 목록, 폰 사용법, 직접 추가, 지우기"),
         page("backup", "백업 · 복원", "앱", "백업, 복원, 구글 드라이브, 드라이브, Drive, 내보내기, 가져오기, JSON, 새 폰, 폰 바꿀 때, 옮기기, 저장 위치"),
@@ -88,6 +88,8 @@ public final class SettingsIndex {
         setting("phone", "2단계 · 음성 비서의 폰 조작 허용", "폰 조작 › 켜는 방법"),
         setting("phone", "Gemini 디시전으로 빠르게 조작", "폰 조작 › 더 잘하게"),
         setting("phone", "최근 폰 조작 기록", "폰 조작 › 기록"),
+        // 그물 (MacrosUi.netRow): the ways phone use has learned, on the routines page under 매크로.
+        setting("routines", "그물", "한마디 루틴 › 매크로"),
         setting("calendar", "대화에서 캘린더 쓰기", "캘린더"),
         setting("memory", "기억 내보내기", "기억 › 백업"),
         setting("memory", "백업에서 가져오기", "기억 › 백업"),

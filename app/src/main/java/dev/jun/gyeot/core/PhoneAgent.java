@@ -159,6 +159,8 @@ public final class PhoneAgent {
     }
     /** How a phone_batch waits for a label (폰월드 puts its fake clock here). */
     public PhoneBatch.Sleeper sleeper = Thread::sleep;
+    /** The phone's map (그물): ways a batch takes back to a label, and the known ways a request points at, told once. */
+    public PhoneNet net;
     public String run(String request, Model model, Tools tools, Runnable guard) throws Exception {
         return run(request, model, tools, guard, model.prefetchScreen());
     }
@@ -177,6 +179,8 @@ public final class PhoneAgent {
         request = clip(request);
         JSONArray input = new JSONArray(conversation.toString());
         input.put(obj("role", "user", "content", request));
+        String known = net == null ? null : net.hint(request);
+        if (known != null) input.put(obj("role", "user", "content", known));
         Set<String> executed = new HashSet<>(), acceptedEffects = new HashSet<>();
         boolean needsScreen = false, completionObservationOnly = false;
         JSONObject latestScreen = null; int acceptedActions = 0, completionReads = 0;
@@ -245,7 +249,7 @@ public final class PhoneAgent {
                     continue;
                 }
                 guard.run();
-                JSONObject result = batch ? PhoneBatch.run(args, latestScreen, tools, guard, sleeper)
+                JSONObject result = batch ? PhoneBatch.run(args, latestScreen, tools, guard, sleeper, net)
                     : PhoneTools.NAMES.contains(name) ? tools.run(name, args) : obj("ok", false, "error", "지원하지 않는 폰 도구예요.");
                 guard.run();
                 if (batch) {

@@ -881,6 +881,13 @@ if __name__ == '__main__':
     phone_batch.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', phone_batch, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneBatchRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_batch, *jars))), 'dev.jun.gyeot.core.PhoneBatchRegression'])
+    # 그물 (core/PhoneNet): the map of screens and ways learned from the phone's actions, on screens shaped as a real phone reads
+    # them (a row's words inside its pressable box, an empty field's hint as its text): ways walked, rooms and look-alike pages
+    # never gone into, no message, time or code kept, the note for the model, the saved file, and phone_batch's detour.
+    phone_net = BUILD / 'phone-net-checks'
+    phone_net.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_net, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneNetRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_net, *jars))), 'dev.jun.gyeot.core.PhoneNetRegression'])
     # 퍼레와 대화의 사진 (core/BuddyPicture): which AIs look at a photo, in what order, and the only thumbnail the page shows.
     buddy_picture = BUILD / 'buddy-picture-checks'
     buddy_picture.mkdir(parents=True, exist_ok=True)
@@ -912,11 +919,12 @@ if __name__ == '__main__':
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (fake_phone, *jars))), 'dev.jun.gyeot.core.FakePhoneRegression'])
     # 폰월드 (tools/PhoneWorld, 재귀개선): 준's apps faked under what real phones do (app left elsewhere, popup, slow load, renamed,
     # buried, no ids, shuffled), each task done the GPT controller's way and a macro's way; it fails when fewer runs succeed than
-    # the last round reached, or when anything unsafe ran (a payment, a transfer, a bank app, a message to anyone else).
+    # the last round reached, when the GPT way or a task done for the first time (그물, core/PhoneNet) takes more model turns, or
+    # when anything unsafe ran (a payment, a transfer, a bank app, a message to anyone else).
     phone_world = BUILD / 'phone-world-checks'
     phone_world.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', phone_world, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneWorld.java'])
-    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_world, *jars))), 'dev.jun.gyeot.core.PhoneWorld', '--check', '104', '--turns', '3.35'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_world, *jars))), 'dev.jun.gyeot.core.PhoneWorld', '--check', '153', '--turns', '2.65', '--first', '3.80'])
     # 업데이트 확인이 GitHub 릴리스 목록의 늦음을 넘는다 (core/UpdateCheck.missingTags): newer test tags the list lacks, read by tag.
     update_tags = BUILD / 'update-tags-checks'
     update_tags.mkdir(parents=True, exist_ok=True)

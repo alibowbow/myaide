@@ -1066,6 +1066,10 @@ public final class PhoneService extends AccessibilityService {
                         JSONObject combined = copy(value); put(combined, "screen_after", screen); put(combined, "action_executed", true);
                         JSONObject observedEffect=dev.jun.gyeot.core.ActionEffect.phone(parameters,decisionScreen==null?null:decisionScreen.json,screen);
                         put(combined,"action_effect",observedEffect);put(screen,"action_effect",observedEffect);
+                        // 그물 (PhoneNets): what ran is learned on its own thread, a press as a way only when the gate found it routine.
+                        JSONObject seenBefore = decisionScreen == null ? null : decisionScreen.json;
+                        PhoneNets.learn(service, seenBefore, parameters, dev.jun.gyeot.core.PhoneNet.named(seenBefore, parameters.optString("element")),
+                            verdict.tier() != AutomationGate.Tier.CONSEQUENTIAL, screen);
                         if (effect && operationKey.equals(service.lastDecisionOperation)) service.lastDecisionEffectKind = observedEffect.optString("kind");
                         put(combined, "execution_status", "accepted"); put(combined, "retryable", false); observedResult.done(combined);
                     }, SystemClock.uptimeMillis());
