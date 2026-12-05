@@ -38,6 +38,7 @@ final class MacrosRegression {
         routes();
         switches();
         strangers();
+        permission();
         System.out.println("Macros regression checks passed: " + checked);
     }
 
@@ -508,6 +509,43 @@ final class MacrosRegression {
         try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() {}, false, null, new int[1], 0); }
         catch (Exception e) { throw new AssertionError("ran: " + e.getMessage()); }
         same("tap", acted.get(acted.size() - 1).optString("action"), "off: tapped");
+    }
+    /**
+     * 폰월드 5라운드: Android's permission dialog over the app (as it opens, or later) is backed out of: nothing granted, nothing
+     * refused, and the run goes on; never a press on 허용 or 허용 안함.
+     */
+    static void permission() {
+        String perms = "com.android.permissioncontroller";
+        JSONObject dialog = obj("ok", true, "snapshot_id", "p1", "app", perms, "app_label", "권한 컨트롤러", "screen", arr(1080, 2340), "elements", arr(
+            obj("id", "e0", "role", "text", "text", "설정에서 알림을 보내도록 허용하시겠습니까?", "bounds", arr(100, 900, 980, 1000)),
+            obj("id", "e1", "role", "button", "text", "허용", "flags", "click", "vid", perms + ":id/permission_allow_button", "bounds", arr(100, 1000, 980, 1100)),
+            obj("id", "e2", "role", "button", "text", "허용 안함", "flags", "click", "vid", perms + ":id/permission_deny_button", "bounds", arr(100, 1100, 980, 1200))));
+        JSONObject display = obj("ok", true, "snapshot_id", "s1", "app", "com.android.settings", "screen", arr(1080, 2340), "elements", arr(
+            obj("id", "e0", "role", "text", "text", "디스플레이", "bounds", arr(40, 100, 600, 200)),
+            obj("id", "e1", "role", "switch", "text", "다크 모드", "flags", "click", "vid", "com.android.settings:id/switch_widget", "bounds", arr(0, 600, 1080, 760))));
+        List<Macros.Step> steps = Macros.learned(List.of(new JSONObject[]{obj("action", "open_app", "app", "설정"), null, obj("ok", true, "opened", "com.android.settings")},
+            new JSONObject[]{obj("action", "tap", "element", "e1", "snapshot_id", "s1"), display, obj("ok", true)}));
+        Macros.Macro dark = new Macros.Macro("", "다크 모드 켜기", steps, 0, 0, 0, "");
+        for (int from : new int[]{1, 2}) {
+            List<JSONObject> acted = new ArrayList<>();
+            boolean[] backed = {false};
+            int[] reads = {0};
+            MacroPlay.Phone phone = new MacroPlay.Phone() {
+                long clock;
+                @Override public JSONObject read() { clock += 100; return !backed[0] && ++reads[0] >= from ? new JSONObject(dialog.toString()) : new JSONObject(display.toString()); }
+                @Override public JSONObject act(JSONObject args, String goal) { acted.add(args); if ("back".equals(args.optString("action"))) backed[0] = true; return obj("ok", true, "action_executed", true); }
+                @Override public boolean locked() { return false; }
+                @Override public void check() {}
+                @Override public void sleep(long ms) { clock += ms; }
+                @Override public long now() { return clock; }
+            };
+            List<String> said = new ArrayList<>();
+            try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() { @Override public void log(String line) { said.add(line); } }, false, null, new int[1], 0); }
+            catch (Exception e) { throw new AssertionError("ran (" + from + "): " + e.getMessage()); }
+            same(List.of("open_app", "back", "tap"), acted.stream().map(a -> a.optString("action")).toList(), "the dialog " + (from == 1 ? "as the app opens" : "before the step") + ": backed out of, then the step: " + acted);
+            check(acted.get(2).optInt("x", -1) < 0 || acted.get(2).optInt("y") < 900 || acted.get(2).optInt("y") > 1200, "nothing pressed on the dialog");
+            check(String.join("\n", said).contains("권한을 묻는 창은 허용하지 않고 닫음"), "it says so: " + said);
+        }
     }
     /** 폰월드 3라운드: a repair picks who gets a message only under the recorded name (엄마 ❤️ is 엄마; 엄마친구 영희 is not). */
     static void strangers() {

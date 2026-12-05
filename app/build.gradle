@@ -46,8 +46,10 @@ android {
         // (0.4.762: LP의 유튜브 뮤직 대기열 줄을 누르면 한 칸 모자라게 멈추던 것 — 유튜브 뮤직이 곡을 넘길 때마다 대기열을 지금 곡부터
         //  다시 매겨서, 넘기는 길이 처음 대기열의 칸 번호로 세다 둘째 걸음을 거꾸로 간 걸음으로 봤다; 이제 곡이 바뀐 것과 지금 대기열에서
         //  그 줄까지 몇 곡 남았는지로 간다. 넘기는 동안 목록 창이 한 줄로 접혔다 펴지지 않게 마지막 대기열을 잠깐 둔다)
-        versionCode 787
-        versionName '0.4.762'
+        // (0.4.763: 재귀개선 5라운드 — 폰 조작이 안드로이드 권한 창을 아무것도 허용하지 않고 뒤로로 닫고, 앱이 그물이 모르는 화면에서
+        //  열리면 뒤로(나가면 다시 열기), 키보드가 먹은 뒤로는 한 번 더; 폰월드에 권한 창·키보드·가로 화면·모르는 화면, 207번 모두 성공)
+        versionCode 788
+        versionName '0.4.763'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
