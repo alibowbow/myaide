@@ -264,7 +264,7 @@ public final class Switch {
         Bars.put(o, "table", table(a, b, in.ranked().size()));
         Bars.put(o, "alternatives", alternatives(in, a, b));
         if (!in.radar()) notes.add("레이더를 한 번 새로 고치면 테마·추천 순위와 다른 후보도 같이 봐요");
-        if (in.radarProvisional()) notes.add("테마·추천 순위는 장중 잠정 계산이에요");
+        if (in.radarProvisional()) notes.add("테마·추천 순위는 잠정 계산이에요 (장중 시세이거나 Nasdaq 일봉 전 마감 시세)");
         Bars.put(o, "radar", in.radar());
         Bars.put(o, "notes", notes);
         return o;

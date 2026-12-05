@@ -162,4 +162,33 @@ public class MetaRadarScreenTests {
         RadarJob.schedule(c);
         assertNull("turned off: no job kept", jobs.getPendingJob(RadarJob.JOB));
     }
+
+    /**
+     * 준: "마감한지가 한참됐는데;;" — after a failed run, or while the closed session's daily bars are not in, the job comes back
+     * soon (15 minutes after a failure, within the hour while the bars are due), never later than its slot; else as before.
+     */
+    @Test public void aFailedOrWaitingRunComesBackSoon() throws Exception {
+        android.content.Context c = RuntimeEnvironment.getApplication();
+        JobScheduler jobs = c.getSystemService(JobScheduler.class);
+        RadarEngine engine = RadarEngine.get(c);
+        engine.store.putSettings(new JSONObject().put("enabled", true).put("started", true).put("every", 30));
+        long now = System.currentTimeMillis(), slot = dev.jun.gyeot.core.radar.Engine.nextRun(now, 30) - now;
+        int closed = (int) dev.jun.gyeot.core.radar.MarketClock.lastClosed(java.time.Instant.ofEpochMilli(now)).toEpochDay();
+
+        engine.store.write("schedule.json", new JSONObject().put("failures", 1));
+        RadarJob.schedule(c);
+        long wait = jobs.getPendingJob(RadarJob.JOB).getMinLatencyMillis();
+        assertTrue("a failed run: within 15 minutes (" + wait + ")", wait <= Math.min(slot, 15 * 60_000L) + 5_000);
+        assertEquals("the screen's next run is the job's", engine.store.read("schedule.json").optLong("planned"), engine.status().optLong("next"), 60_000);
+
+        engine.store.write("schedule.json", new JSONObject().put("bars_due", closed));
+        RadarJob.schedule(c);
+        wait = jobs.getPendingJob(RadarJob.JOB).getMinLatencyMillis();
+        assertTrue("the close's bars due: within the hour (" + wait + ")", wait <= Math.min(slot, 60 * 60_000L) + 5_000);
+
+        engine.store.write("schedule.json", new JSONObject().put("bars_due", closed - 3).put("failures", 0));
+        RadarJob.schedule(c);
+        wait = jobs.getPendingJob(RadarJob.JOB).getMinLatencyMillis();
+        assertEquals("an older session's wait and no failures: the slot as before", slot, wait, 10_000);
+    }
 }
