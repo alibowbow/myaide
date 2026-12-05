@@ -60,7 +60,6 @@ final class FrontAgent {
 
     private static final List<Entry> entries = new ArrayList<>();
     private static WeakReference<Activity> resumed = new WeakReference<>(null);
-    private static boolean watching;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** Tests: an entry stands in front whatever is shown (null: the real screens). */
     static volatile Entry pretend;
@@ -88,10 +87,20 @@ final class FrontAgent {
         return a != null ? a : resumed.get();
     }
     private static GyeotApp APP;
+    /**
+     * A new application (the process started; under Robolectric, every test): the screens the last one put are gone, and its
+     * resumed screen is not this one's. Before, a screen a test left resumed stood "in front" for the tests after it (0.4.754
+     * to 0.4.756 failed CI: 음성조작's words went to it instead of the phone job or the main chat).
+     */
+    static void started(GyeotApp app) {
+        synchronized (entries) { entries.clear(); }
+        APP = app; resumed = new WeakReference<>(null); watched = null;
+    }
+    private static Application watched;
     private static void watch(Application app) {
         if (app instanceof GyeotApp g) APP = g;
-        if (watching || app == null) return;
-        watching = true;
+        if (app == null || app == watched) return;
+        watched = app; resumed = new WeakReference<>(null);
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityResumed(Activity a) { resumed = new WeakReference<>(a); }
             @Override public void onActivityPaused(Activity a) { if (resumed.get() == a) resumed = new WeakReference<>(null); }

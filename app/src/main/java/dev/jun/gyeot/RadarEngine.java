@@ -38,6 +38,12 @@ final class RadarEngine {
     static final int NOTICE = 4600, DIGEST = 4640;
 
     private static RadarEngine one;
+    /**
+     * A new application (the process started; under Robolectric, every test): the engine is made again for it. Before, the
+     * first test's engine, with its files and its refresh still running, served every test after it (a run of an earlier
+     * test wrote schedule.json under MetaRadarScreenTests in a whole run).
+     */
+    static synchronized void started() { one = null; }
     static synchronized RadarEngine get(Context c) {
         if (one == null) one = new RadarEngine(c.getApplicationContext());
         return one;
