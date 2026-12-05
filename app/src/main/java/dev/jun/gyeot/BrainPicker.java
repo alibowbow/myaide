@@ -42,7 +42,13 @@ final class BrainPicker {
         return switch (BuddyTalk.brain(a)) {
             case BuddyTalk.NIM -> "NVIDIA 빠른 모델 · 늦으면 Qwen";
             case BuddyTalk.BOTH -> "Qwen과 NVIDIA 함께 · 먼저 온 답";
-            case BuddyTalk.CUSTOM -> { String l = BuddyTalk.customLabel(store); yield l.isEmpty() ? "고른 AI가 연결 안 됨 · Qwen이 대신 답해요" : l + " · 안 되면 Qwen"; }
+            case BuddyTalk.CUSTOM -> {
+                java.util.List<ScopedModels.Answer> ways = BuddyTalk.answerers(store);
+                if (ways.isEmpty()) yield "고른 AI가 연결 안 됨 · Qwen이 대신 답해요";
+                StringBuilder l = new StringBuilder(ways.get(0).label(store));
+                for (int i = 1; i < ways.size(); i++) l.append(i == 1 ? " · 안 되면 " : " → ").append(new TeamRoster(store).label(ways.get(i).engine(), ways.get(i).model()));
+                yield l.append(ways.size() > 1 ? " → Qwen" : " · 안 되면 Qwen").toString();
+            }
             default -> "Qwen · Groq (빠름) · 늦으면 NVIDIA";
         };
     }
@@ -135,6 +141,7 @@ final class BrainPicker {
         try {
             ScopedModels.buddy(store).chooseProfile(engine, model, effort);
             BuddyTalk.brain(a, BuddyTalk.CUSTOM);
+            store.settings.edit().putBoolean(BuddyTalk.PICKED, true).apply();
             Toast.makeText(a, "퍼레 두뇌 · " + dev.jun.gyeot.core.WorkBook.author(engine) + " " + new TeamRoster(store).label(engine, model), Toast.LENGTH_SHORT).show();
             changed.run();
         } catch (Exception e) { Toast.makeText(a, e.getMessage() == null ? "바꾸지 못했어요" : e.getMessage(), Toast.LENGTH_LONG).show(); }

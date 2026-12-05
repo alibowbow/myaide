@@ -20,6 +20,11 @@ final class VoiceCapture {
         void failed(String why);
         /** Speech began (to show that it hears). */
         default void began() {}
+        /**
+         * The sound as it comes once speech began (the 0.4 s before it first), on the microphone's own thread: for an ear that
+         * hears it as it is said (BuddyEar, Gemini Transcribe Live). The chunk is the caller's only for the call.
+         */
+        default void audio(short[] samples, int count) {}
     }
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean stopped;
@@ -43,6 +48,8 @@ final class VoiceCapture {
         if (mic.getState() != AudioRecord.STATE_INITIALIZED) { mic.release(); post(() -> heard.failed("마이크를 열지 못했어요")); return; }
         Utterance u = new Utterance(waitMs);
         short[] chunk = new short[800]; boolean began = false; long silencedSince = 0, checkAt = 0;
+        // The last 0.4 s before speech began, for audio(): Utterance opens 30 ms into it and keeps the 0.3 s before.
+        java.util.ArrayDeque<short[]> before = new java.util.ArrayDeque<>();
         try {
             mic.startRecording();
             if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { post(() -> heard.failed("마이크가 다른 곳에서 쓰이고 있어요")); return; }
@@ -59,7 +66,13 @@ final class VoiceCapture {
                     if (!silenced) silencedSince = 0; else if (silencedSince == 0) silencedSince = t; else if (t - silencedSince > 2000) { post(() -> heard.failed(SILENCED)); return; }
                 }
                 Utterance.State s = u.add(chunk, n);
-                if (s == Utterance.State.SPEAKING && !began) { began = true; post(heard::began); }
+                if (s == Utterance.State.SPEAKING && !began) {
+                    began = true; post(heard::began);
+                    for (short[] b : before) heard.audio(b, b.length);
+                    before.clear();
+                }
+                if (began) heard.audio(chunk, n);
+                else { before.addLast(java.util.Arrays.copyOf(chunk, n)); while (before.size() > 8) before.removeFirst(); }
                 if (s == Utterance.State.DONE) { short[] pcm = u.pcm(); post(() -> heard.speech(pcm)); return; }
                 if (s == Utterance.State.SILENT) { post(heard::silent); return; }
             }

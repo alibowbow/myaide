@@ -42,6 +42,17 @@ final class ScopedModels {
         new Reasoning.Selections("{}").set(model,effort,new TeamRoster(store).profile(engine,model));
         change(s->{put(s,"engine",engine);put(s.optJSONObject("models"),engine,model);put(s.optJSONObject("efforts"),engine+":"+model,effort);});
     }
+    /**
+     * A default set by the app, not by a tap (퍼레 두뇌's Antigravity · Gemini 4 Hydrogen · low): saved as is, without checking the
+     * model against a list the AI may not have given yet (agy lists its models only after a check on the phone).
+     */
+    void preset(String engine, String model, String effort) {
+        change(s -> {
+            put(s, "engine", engine);
+            JSONObject models = s.optJSONObject("models"); if (models == null) { models = obj(); put(s, "models", models); } put(models, engine, model);
+            JSONObject efforts = s.optJSONObject("efforts"); if (efforts == null) { efforts = obj(); put(s, "efforts", efforts); } put(efforts, engine + ":" + model, effort == null ? "" : effort);
+        });
+    }
     static ScopedModels recording(AppStore store) { return new ScopedModels(store, "", RECORDING); }
     /** 판서's own choice of the model that prepares its lessons: copied from the main chat's the first time, independent after. */
     static ScopedModels board(AppStore store) {

@@ -177,9 +177,18 @@ final class AntigravityAccount {
         }, "agy-models").start();
     }
     /** One answer from agy on the chosen model: the instructions and the input in one message, no tools. Blocking. */
-    String ask(String model, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
+    String ask(String model, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception { return ask(model, "", instructions, input, cancel); }
+    /** As above at a depth chosen where it is asked (a screen's own choice, ScopedModels), else the one in 설정. */
+    String ask(String model, String effort, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
         String prompt = (instructions == null || instructions.isBlank() ? "" : instructions.strip() + "\n\n") + (input == null ? "" : input.strip());
-        return AgyRunner.run(context, slug(model, effort(model)), flag(model, effort(model)), "", prompt, null, null, null, null, cancel, 300_000).text();
+        String depth = effort == null || effort.isBlank() ? effort(model) : effort;
+        return AgyRunner.run(context, slug(model, depth), flag(model, depth), "", prompt, null, null, null, null, cancel, 300_000).text();
+    }
+    /** The model of agy's list whose name is words ("Gemini 4 Hydrogen"), its slug; null when agy has not listed one by it. */
+    String named(String words) {
+        String want = words.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        for (Group g : groups()) if (g.name().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "").equals(want)) return g.base();
+        return null;
     }
 
     // ── a room's own agy conversation (--conversation), so a turn sends only what is new ──
