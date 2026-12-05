@@ -91,6 +91,7 @@ public final class MetaRadarRegression {
         switches(bars);
         looks();
         schedule();
+        closing(bars);
         intraday();
         detections();
         actions(bars);
@@ -2218,6 +2219,141 @@ public final class MetaRadarRegression {
         check("missed: none between two adjacent slots", Engine.missed(et(2026, 12, 3, 10, 20), et(2026, 12, 3, 10, 50), 30) == 0);
     }
 
+    /**
+     * The close read from its last quotes while Nasdaq's daily history does not have it yet (2026-12-04 20:17 ET: NVDA's and SPY's
+     * historical bars ended at 12/3, the watchlist had the close; the radar stayed on 12/3 with its next run on Monday): Closing's
+     * rules, Nasdaq's real after-close answer, the canary, the provisional run of the closed session and what it keeps, the
+     * freshness line, and the next run within the hour (or sooner after failures).
+     */
+    /** Whether one of the array's strings has this (Android's org.json writes "/" as "\\/" in toString). */
+    static boolean anyHas(JSONArray a, String part) {
+        for (int i = 0; a != null && i < a.length(); i++) if (a.optString(i).contains(part)) return true;
+        return false;
+    }
+    static void closing(Map<String, Bars> bars) throws Exception {
+        int d4 = day(2026, 12, 4), d3 = day(2026, 12, 3);
+        // which last trades are the close
+        check("closing: the day with no time is the close", Closing.isClose(et(2026, 12, 4, 0, 0), d4));
+        check("closing: a last regular trade near the bell is the close", Closing.isClose(et(2026, 12, 4, 15, 59), d4) && Closing.isClose(et(2026, 12, 4, 16, 0) + 30_000, d4)
+                && Closing.isClose(et(2026, 12, 4, 15, 31), d4));
+        check("closing: an after-hours trade is not", !Closing.isClose(et(2026, 12, 4, 16, 5), d4) && !Closing.isClose(et(2026, 12, 4, 19, 59), d4));
+        check("closing: a session answer from a cache is not", !Closing.isClose(et(2026, 12, 4, 13, 3), d4));
+        check("closing: another day's trade is not", !Closing.isClose(et(2026, 12, 3, 0, 0), d4) && !Closing.isClose(et(2026, 12, 3, 15, 59), d4) && !Closing.isClose(0, d4));
+        int early = day(2026, 11, 27);  // the day after Thanksgiving closes at 13:00
+        check("closing: an early close's bell", Closing.isClose(et(2026, 11, 27, 12, 59), early) && !Closing.isClose(et(2026, 11, 27, 13, 30), early));
+        // Nasdaq's stamps once the evening is over, and its real answer (2026-12-04 20:20 ET)
+        check("closing: the day-only stamps read as the day's ET midnight", Feeds.etDayOnly("2026-12-04T00:00:00", "") == et(2026, 12, 4, 0, 0)
+                && Feeds.etDayOnly("", "Dec 4, 2026") == et(2026, 12, 4, 0, 0) && Feeds.etDayOnly("2026-12-04T13:03:17.52-05:00", "Dec 4, 2026 1:03 PM ET") == 0);
+        List<Feeds.Quote> after = Feeds.watchlist(json("watchlist_closed.json"));
+        Feeds.Quote nv = after.stream().filter(q -> q.symbol().equals("NVDA")).findFirst().orElse(null);
+        check("closing: Nasdaq's after-close watchlist read (NVDA $138.63, 345,830,793 shares, the close)", nv != null && Math.abs(nv.last() - 138.63) < 1e-9
+                && nv.volume() == 345_830_793L && Closing.isClose(nv.tradeTime(), d4) && after.size() == 3 && after.stream().allMatch(q -> Closing.isClose(q.tradeTime(), d4)));
+        // when the daily bars are still due
+        Bars spy = bars.get("SPY");
+        check("closing: due while SPY lacks the session", Closing.barsDue(spy, d3, 0, 100) && Closing.barsDue(null, d3, 0, 100));
+        check("closing: not due once SPY has it and few wait", !Closing.barsDue(spy, spy.lastDay(), 1, 100) && Closing.barsDue(spy, spy.lastDay(), 20, 100));
+        // the next run
+        check("closing: retries after failures (15, 30, 60, 120 minutes, then 4 hours)", Closing.retryAfter(1) == 15 * 60_000L && Closing.retryAfter(2) == 30 * 60_000L
+                && Closing.retryAfter(3) == 60 * 60_000L && Closing.retryAfter(4) == 120 * 60_000L && Closing.retryAfter(5) == 240 * 60_000L && Closing.retryAfter(12) == 240 * 60_000L
+                && Closing.retryAfter(0) == Long.MAX_VALUE);
+        long fri = et(2026, 12, 4, 20, 17);
+        check("closing: before, Friday's last run waited for Monday 09:50 ET", Engine.nextRun(fri, 30) == et(2026, 12, 7, 9, 50));
+        check("closing: the bars due → within the hour", Engine.nextRun(fri, 30, true, 0) == fri + 60 * 60_000L);
+        check("closing: a failed run → 15 minutes", Engine.nextRun(fri, 30, false, 1) == fri + 15 * 60_000L && Engine.nextRun(fri, 30, true, 1) == fri + 15 * 60_000L);
+        check("closing: never later than the slot", Engine.nextRun(et(2026, 12, 7, 9, 30), 30, true, 0) == et(2026, 12, 7, 9, 50));
+        RadarStore st = new RadarStore(Files.createTempDirectory("radar-closing-schedule"));
+        Engine.ran(st, "job", fri - 60_000, fri, false, "연결 실패", 30);
+        Engine.ran(st, "job", fri + 900_000, fri + 960_000, false, "연결 실패", 30);
+        check("closing: failures counted in a row", st.read("schedule.json").optInt("failures") == 2 && Engine.nextRun(st, fri + 960_000, 30) == fri + 960_000 + 30 * 60_000L);
+        Engine.ran(st, "user", fri + 1_000_000, fri + 1_010_000, false, "멈춤", 30);
+        check("closing: the user's own stop is not a failure", st.read("schedule.json").optInt("failures") == 2);
+        Engine.ran(st, "job", fri + 2_000_000, fri + 2_060_000, true, "", 30);
+        check("closing: a good run clears them", st.read("schedule.json").optInt("failures") == 0 && Engine.nextRun(st, fri + 2_060_000, 30) == et(2026, 12, 7, 9, 50));
+
+        // a whole evening: the fixtures end on 12/2; Thursday 12/3 after 20:00 ET Nasdaq has not posted 12/3 yet
+        RadarStore s = new RadarStore(Files.createTempDirectory("radar-closing"));
+        FakeNet net = new FakeNet(bars, day(2026, 12, 2));
+        long eve2 = et(2026, 12, 2, 20, 30);
+        Engine.Fetch f2 = Engine.collect(s, net, eve2, NOW);
+        Engine.due(s, f2);
+        check("closing: a night whose bars are in is not due and reads no quotes (" + f2.notes + ")", !f2.barsDue && !f2.closing && net.count("/api/quote/watchlist") == 0
+                && s.read("schedule.json").optInt("bars_due") == 0);
+        Radar.Input in2 = Engine.input(s, f2, eve2);
+        Radar.Run r2 = Radar.run(in2);
+        Engine.after(s, in2, r2, 0, eve2);
+        int keptAsOf = s.read("state.json").optInt("as_of");
+        String detections = s.read("detections.json").toString();
+        long eve3 = et(2026, 12, 3, 21, 0);
+        net.stockAt = "Dec 3, 2026"; net.tradeAt = "Dec 3, 2026";
+        int from = net.asked.size();
+        Engine.Fetch f3 = Engine.collect(s, net, eve3, NOW);
+        // the symbols the app has bars for (one session behind) are the ones the canary speaks for; the rest (no bars at all) are asked
+        long asked3 = net.asked.subList(from, net.asked.size()).stream().filter(u -> u.contains("/historical"))
+                .map(u -> u.replaceAll(".*/quote/([^/]+)/historical.*", "$1")).filter(x -> s.bars(x).size > 0).count();
+        int had = 0;
+        for (String x : s.themes(eve3).symbols(eve3)) if (s.bars(x).size > 0) had++;
+        check("closing: the canary — " + asked3 + " of " + had + " symbols with bars asked, " + f3.skipped + " waiting unasked (" + f3.notes + ")", asked3 == Closing.CANARY
+                && f3.skipped == had - Closing.CANARY && f3.notes.stream().anyMatch(x -> x.contains("나머지 " + f3.skipped + "개는 묻지 않음") && x.contains("1시간 안에")));
+        check("closing: the close read from the quotes (" + f3.notes + ")", f3.barsDue && f3.closing && f3.provisional && f3.liveDay == d3 && f3.live.containsKey("SPY")
+                && f3.live.get("SPY").day() == d3 && Double.isNaN(f3.live.get("SPY").open()) && Math.abs(f3.live.get("SPY").close() - bars.get("SPY").close[bars.get("SPY").size - 1] * 1.01) < 1e-6
+                && f3.notes.stream().anyMatch(x -> x.startsWith("마감 시세 잠정") && x.contains("2026-12-03")));
+        Engine.due(s, f3);
+        check("closing: the bars due → the next run within the hour", s.read("schedule.json").optInt("bars_due") == d3 && Engine.nextRun(s, eve3, 30) == eve3 + 60 * 60_000L);
+        Radar.Input in3 = Engine.input(s, f3, eve3);
+        Radar.Run r3 = Radar.run(in3);
+        check("closing: the run is the closed session's, provisional (" + LocalDate.ofEpochDay(r3.asOf) + ")", r3.provisional && r3.closing && r3.asOf == d3 && in3.closing
+                && in3.bars.get("SPY").lastDay() == d3 && Radar.overview(r3).optBoolean("closing"));
+        Engine.after(s, in3, r3, 0, eve3);
+        check("closing: nothing kept from it (tracks, sightings wait for the daily bars)", s.read("state.json").optInt("as_of") == keptAsOf && s.read("detections.json").toString().equals(detections));
+        JSONObject fr = Pages.freshness(s, r3, eve3);
+        check("closing: the freshness line says the close from quotes (" + fr + ")", "closing".equals(fr.optString("basis")) && anyHas(fr.optJSONArray("flags"), "12/3 마감 시세 · 일봉 전")
+                && "warn".equals(fr.optString("level")) && anyHas(fr.optJSONArray("detail"), "1시간 안에"));
+        JSONObject ov = Pages.overview(s, r3, f3.notes, eve3);
+        check("closing: the overview's live line and note", ov.optBoolean("closing") && ov.optJSONObject("live") != null && ov.optJSONObject("live").optBoolean("closing")
+                && ov.optString("provisional_note").contains("일봉이 오면 확정") && Pages.picks(s, r3, eve3).optBoolean("closing"));
+        check("closing: the AI's brief says it", Engine.brief(new Events.Ask("daily", List.of(), "마감 정리", "k"), Agents.ROLES.get(0), r3, s.themes(eve3), eve3).contains("(마감 시세 · 잠정, 일봉 전)"));
+
+        // in the evening session (16:00–20:00 ET) the watchlist's trades after the bell are after-hours: never the close
+        RadarStore sa = new RadarStore(Files.createTempDirectory("radar-closing-ah"));
+        FakeNet na = new FakeNet(bars, day(2026, 12, 2));
+        Engine.collect(sa, na, eve2, NOW);
+        na.stockAt = "Dec 3, 2026 5:35 PM ET"; na.tradeAt = "Dec 3, 2026 5:35 PM ET";
+        Engine.Fetch fa = Engine.collect(sa, na, et(2026, 12, 3, 18, 0), NOW);
+        JSONObject liveA = sa.read("live.json");
+        check("closing: after-hours trades are not the close (" + fa.notes + ")", !fa.closing && !fa.provisional && fa.live.isEmpty() && liveA.optBoolean("closing") && !liveA.optBoolean("provisional")
+                && liveA.optJSONObject("fresh").optString("why").contains("애프터마켓") && fa.notes.stream().anyMatch(x -> x.startsWith("마감 시세 계산을 건너뛰었어요") && x.contains("2026-12-02 마감 기준")));
+        Radar.Run ra = Radar.run(Engine.input(sa, fa, et(2026, 12, 3, 18, 0)));
+        JSONObject frA = Pages.freshness(sa, ra, et(2026, 12, 3, 18, 0));
+        Engine.due(sa, fa);
+        frA = Pages.freshness(sa, ra, et(2026, 12, 3, 18, 0));
+        check("closing: the line says why not yet (" + frA.optJSONArray("detail") + ")", ra.asOf == day(2026, 12, 2) && !ra.provisional && anyHas(frA.optJSONArray("flags"), "12/3 마감 아직")
+                && anyHas(frA.optJSONArray("detail"), "1시간 안에 다시") && anyHas(frA.optJSONArray("detail"), "마감 시세로도 못 함"));
+        JSONObject ovA = Pages.overview(sa, ra, fa.notes, et(2026, 12, 3, 18, 0));
+        check("closing: the skipped read's banner is the close's", ovA.optJSONObject("live_stale") != null && ovA.optJSONObject("live_stale").optBoolean("closing"));
+        // before the next open (pre-market) nothing is read from quotes: a pre-market trade is not the close
+        Engine.Fetch fp = Engine.collect(sa, na, et(2026, 12, 4, 8, 0), NOW);
+        check("closing: never in the pre-market", !fp.closing && !fp.provisional);
+
+        // the bars come (Friday 03:00 ET): every symbol is asked, the run is the close's own, nothing due
+        Map<String, Bars> posted = new HashMap<>();
+        for (Bars b : bars.values()) {
+            if (b.size == 0) { posted.put(b.symbol, b); continue; }
+            double c = b.close[b.size - 1];
+            posted.put(b.symbol, b.merge(Bars.of(b.symbol, List.of(new Bars.Bar(d3, c, c * 1.02, c * 0.98, c * 1.01, b.volume[b.size - 1])), "nasdaq", 0, true)));
+        }
+        FakeNet np = new FakeNet(posted, d3);
+        np.stockAt = "Dec 3, 2026"; np.tradeAt = "Dec 3, 2026";
+        long night = et(2026, 12, 4, 3, 0);
+        Engine.Fetch fn = Engine.collect(s, np, night, NOW);
+        Engine.due(s, fn);
+        Radar.Input inN = Engine.input(s, fn, night);
+        Radar.Run rn = Radar.run(inN);
+        check("closing: the daily bars in — every symbol asked, the close's own run (" + fn.notes + ")", np.count("/historical") > 100 && fn.skipped == 0 && !fn.barsDue && !fn.closing && !rn.provisional
+                && rn.asOf == d3 && np.count("/api/quote/watchlist") == 0 && s.read("schedule.json").optInt("bars_due") == 0 && Engine.nextRun(s, night, 30) == Engine.nextRun(night, 30));
+        Engine.after(s, inN, rn, 0, night);
+        check("closing: the close's run keeps it", s.read("state.json").optInt("as_of") == d3);
+    }
+
     // ---- corporate actions (§7) ----
     static Bars daily(String sym, int from, int n, double px, long vol) {
         List<Bars.Bar> out = new ArrayList<>();
@@ -2405,6 +2541,8 @@ public final class MetaRadarRegression {
         net.renamed.put("LAES", "LAESN");
         net.secBody = Files.readString(fx("sec_tickers.json")).replace("\"LAES\"", "\"LAESN\"");
         net.upTo = day(2026, 12, 3);
+        // Nasdaq has posted 12/3 (the benchmarks have it: the run asks every symbol, Closing.CANARY)
+        for (String bench : Engine.BENCH) { Bars x = net1.get(bench); net1.put(bench, x.merge(Bars.of(bench, List.of(new Bars.Bar(day(2026, 12, 3), x.close[x.size - 1], x.close[x.size - 1], x.close[x.size - 1], x.close[x.size - 1], x.volume[x.size - 1])), "nasdaq", 0, true))); }
         long eve3 = et(2026, 12, 3, 21, 0);
         Engine.Fetch f3 = Engine.collect(s, net, eve3, NOW);
         check("rename: LAES has no bars and is not listed", f3.failed.contains("LAES"));

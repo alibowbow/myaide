@@ -37,6 +37,8 @@ public final class Radar {
         public Scores.Weights weights = Scores.DEFAULT;
         /** True when today's bar is a delayed intraday reading, not a closed session (shown as 잠정). */
         public boolean provisional;
+        /** A provisional run of the closed session from its last quotes (its daily bars not in yet: Closing), not of a session. */
+        public boolean closing;
         /** How much of a day's volume the market list holds: 1 for a closed session's, the share traded by now for a session read. */
         public double share = 1;
         /** The whole market's closed sessions as the app collected them (Panel), for early discovery; empty when none yet. */
@@ -72,6 +74,8 @@ public final class Radar {
         public int asOf;
         public long now;
         public boolean provisional;
+        /** provisional from the closed session's last quotes (Closing): the close known, its daily bars not in yet. */
+        public boolean closing;
         public final List<ThemeView> themes = new ArrayList<>();
         public final List<Events.Event> events = new ArrayList<>();
         public final List<Discovery.Mover> movers = new ArrayList<>();
@@ -88,7 +92,7 @@ public final class Radar {
 
     public static Run run(Input in) {
         Run r = new Run();
-        r.asOf = in.asOf; r.now = in.now; r.provisional = in.provisional;
+        r.asOf = in.asOf; r.now = in.now; r.provisional = in.provisional; r.closing = in.provisional && in.closing;
         Bars spy = in.bars.get("SPY");
         ThemeMath.Bench bench = new ThemeMath.Bench(spy, in.bars.get("QQQ"), in.bars.get("IWM"));
         int spyAt = spy == null ? -1 : spy.lastAtOrBefore(in.asOf);
@@ -377,7 +381,7 @@ public final class Radar {
     /** The run as the overview, heatmap, rotation map and scanner read it (no series). */
     public static JSONObject overview(Run r) {
         JSONObject o = new JSONObject();
-        Bars.put(o, "as_of", r.asOf); Bars.put(o, "now", r.now); Bars.put(o, "provisional", r.provisional);
+        Bars.put(o, "as_of", r.asOf); Bars.put(o, "now", r.now); Bars.put(o, "provisional", r.provisional); Bars.put(o, "closing", r.closing);
         JSONArray themes = new JSONArray();
         for (ThemeView v : r.themes) themes.put(row(v));
         Bars.put(o, "themes", themes);

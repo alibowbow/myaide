@@ -23,8 +23,10 @@ android {
         //  (Macros.repairStranger); 폰월드에 닮은 이름·이름 바뀐 방·AI 고치기·같은 전송 거절, 104번 모두 성공)
         // (0.4.749: 0.4.748이 갤럭시에서 '악성 앱으로 의심'으로 설치가 막혀 전화 권한(CALL_PHONE)을 뺌 — 내 목소리 전화는 전화 앱에
         //  번호를 넣고 폰 조작이 통화 버튼을 누름(core/DialCall); build.py check_install_block)
-        versionCode 774
-        versionName '0.4.749'
+        // (0.4.750: 메타 레이더가 마감 뒤 Nasdaq 일봉이 늦으면 종목 시세의 그날 종가로 '마감 시세 잠정' 계산(core/radar/Closing),
+        //  일봉을 기다리는 동안 1시간 안에·실패하면 15분부터 다시(전에는 월요일까지), 화면 새로 고침과 겹친 작업은 실패가 아님)
+        versionCode 775
+        versionName '0.4.750'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

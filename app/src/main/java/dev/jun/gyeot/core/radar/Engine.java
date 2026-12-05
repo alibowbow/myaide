@@ -61,7 +61,15 @@ public final class Engine {
         public int asked, closedDay, today;
         /** Symbols Nasdaq answered for with no new session yet (asked again on the next refresh). */
         public int waiting;
+        /** Of those, the ones not asked this run: Closing.CANARY symbols one session behind came back with nothing new. */
+        public int skipped;
         public boolean provisional;
+        /** A provisional run of the closed session from its last quotes (Closing: its daily bars not in yet), not of a session. */
+        public boolean closing;
+        /** The day the provisional bars are (today in a session; the closed session for a closing read). */
+        public int liveDay;
+        /** Whether the closed session's daily bars are still due after this collection (Closing.barsDue). */
+        public boolean barsDue;
         public long marketAt;
         /** The session the whole market's screen is (Intraday.screenDay; -1: not told). */
         public int screenDay = -1;
@@ -112,17 +120,29 @@ public final class Engine {
         for (ThemeBook.Theme t : book.watched()) if (!t.etf.isEmpty()) etfs.add(t.etf);
         JSONObject misses = copy(store.read("misses.json"));
         int nasdaqOk = 0, nasdaqAsked = 0;
-        for (String sym : book.symbols(now)) {
+        // Nasdaq posts a session's daily bars some hours after the close (12/4 at 20:17 ET still had none): a few symbols one
+        // session behind that Nasdaq answers for speak for the rest (Closing.CANARY); none new, and the others one session behind
+        // wait for the next run. A symbol the market's list no longer has is always asked (it may be gone: identities).
+        int behind = (int) MarketClock.previousTradingDay(closed).toEpochDay(), canaryAsked = 0;
+        boolean posted = false;  // some symbol has the closed session (kept from before, or new this run): every one is asked
+        List<String> order = new ArrayList<>(book.symbols(now));
+        order.sort(Comparator.comparing((String x) -> !BENCH.contains(x)));
+        for (String sym : order) {
             Bars have = store.bars(sym);
             f.bars.put(sym, have);
-            if (have.lastDay() >= f.closedDay) continue;
+            if (have.lastDay() >= f.closedDay) { posted = true; continue; }
             JSONObject miss = misses.optJSONObject(sym);
             if (miss != null && miss.optInt("day") == f.closedDay && miss.optInt("n") >= 2) { f.failed.add(sym); continue; }
+            boolean oneBehind = have.size > 0 && have.lastDay() == behind && (listed.isEmpty() || listed.contains(sym) || etfs.contains(sym));
+            if (oneBehind && !posted && canaryAsked >= Closing.CANARY) { f.waiting++; f.skipped++; continue; }
             // The days it has are asked again (Actions.OVERLAP_DAYS): a provider that rescaled them for a split shows it there.
             LocalDate from = have.size == 0 ? closed.minusDays(FIRST_DAYS) : LocalDate.ofEpochDay(have.lastDay()).minusDays(Actions.OVERLAP_DAYS);
             boolean etf = etfs.contains(sym) && !listed.contains(sym);
             nasdaqAsked++;
             Bars got = nasdaq(net, sym, etf, from, closed, now, f, pace);
+            // the canary counts Nasdaq's answers only (a symbol it has nothing for says nothing of the session)
+            if (oneBehind && (got == null || got.size > 0)) canaryAsked++;
+            if (got != null && got.size > 0 && got.lastDay() >= f.closedDay) posted = true;
             if (got == null) { nasdaqOk++; if (have.size > 0) { f.waiting++; continue; } got = Bars.empty(sym); }
             if (got.size > 0) nasdaqOk++;
             if (got.size == 0) {
@@ -142,7 +162,11 @@ public final class Engine {
             if (have.size > 0 && merged.lastDay() <= have.lastDay()) f.waiting++;
         }
         store.write("misses.json", misses);
-        if (f.waiting > 0) f.notes.add("Nasdaq에 " + LocalDate.ofEpochDay(f.closedDay) + " 일봉이 아직 없는 종목 " + f.waiting + "개 · 다음 새로 고침에서 다시 받아요.");
+        Bars spyBars = f.bars.get("SPY");
+        f.barsDue = Closing.barsDue(spyBars, f.closedDay, f.waiting, f.bars.size());
+        if (f.waiting > 0) f.notes.add("Nasdaq에 " + LocalDate.ofEpochDay(f.closedDay) + " 일봉이 아직 없는 종목 " + f.waiting + "개"
+                + (f.skipped > 0 ? " (먼저 물은 " + canaryAsked + "개에 없어 나머지 " + f.skipped + "개는 묻지 않음)" : "")
+                + " · " + (f.barsDue ? "1시간 안에 다시 받아요." : "다음 새로 고침에서 다시 받아요."));
         if (nasdaqAsked > 0) store.feed("nasdaq_history", nasdaqOk > 0, now, "마감 일봉", nasdaqOk == nasdaqAsked ? "" : (nasdaqAsked - nasdaqOk) + "개 종목 일봉을 못 받음");
         if (!f.fromYahoo.isEmpty() || f.asked > 0 && !f.failed.isEmpty())
             store.feed("yahoo", !f.fromYahoo.isEmpty(), now, "보조 · 마감 일봉", f.fromYahoo.isEmpty() ? "보조 소스에서도 받지 못함" : "");
@@ -186,7 +210,75 @@ public final class Engine {
             f.share = f.shareFrom.value();
             if (f.share >= MIN_SHARE) live(store, net, book, f, now, pace, etfs, listed);
         }
+        // 4b. after the close, while the closed session's daily bars are not in: its provisional bars from the last quotes (Closing)
+        if (afterClose && f.barsDue) closing(store, net, book, f, now, pace, etfs, listed);
         return f;
+    }
+
+    /** The session the run stands on without provisional bars: SPY's last daily bar (else the closed session). */
+    static LocalDate onBars(Fetch f) {
+        Bars spy = f.bars.get("SPY");
+        return LocalDate.ofEpochDay(spy == null || spy.size == 0 ? f.closedDay : Math.min(f.closedDay, spy.lastDay()));
+    }
+
+    /**
+     * The closed session's provisional bars from the watched stocks' and the benchmarks' last quotes (Nasdaq's watchlist, WATCH_MAX
+     * a request): the close and the day's shares, no open, high or low. Only quotes that are the close (Closing.isClose: the day with
+     * no time, as after the evening session, or a last regular trade near the bell; never an after-hours trade) count; the
+     * benchmarks and half the watched stocks must have one, else the run stays on the last daily bars and says why. A provisional
+     * run as in a session (nothing kept: tracks, journal and transitions wait for the daily bars), its alerts marked 잠정.
+     * live.json says what was read (closing: true) for the screen.
+     */
+    static void closing(RadarStore store, Net net, ThemeBook book, Fetch f, long now, Pace pace, Set<String> etfs, Set<String> listed) throws InterruptedException, IOException {
+        List<String> want = new ArrayList<>(BENCH);
+        for (String sym : book.symbols(now)) if (!BENCH.contains(sym)) want.add(sym);
+        Set<String> quoteEtf = new HashSet<>();
+        for (String sym : want) if (etfs.contains(sym) && !listed.contains(sym)) quoteEtf.add(sym);
+        String refused = "";
+        int quoted = 0, late = 0;
+        for (int i = 0; i < want.size(); i += Feeds.WATCH_MAX) {
+            List<String> part = want.subList(i, Math.min(want.size(), i + Feeds.WATCH_MAX));
+            Reply r = get(net, Feeds.nasdaqWatchlist(part, quoteEtf), NASDAQ, f);
+            pace.between();
+            if (r.status() == 403 || r.status() == 429) { refused = why(r); break; }
+            if (!ok(r)) { refused = why(r); continue; }
+            Set<String> asked = new HashSet<>(part);
+            try {
+                for (Feeds.Quote q : Feeds.watchlist(parse(r.body()))) {
+                    if (!asked.contains(q.symbol())) continue;
+                    quoted++;
+                    if (!Bars.good(q.last()) || q.last() <= 0 || q.volume() <= 0) continue;
+                    if (!Closing.isClose(q.tradeTime(), f.closedDay)) { if (q.tradeTime() > 0 && MarketClock.etDay(q.tradeTime()).toEpochDay() == f.closedDay) late++; continue; }
+                    // a symbol whose daily bar is in already keeps it (the close's bar is the provider's own)
+                    Bars have = f.bars.get(q.symbol());
+                    if (have != null && have.lastDay() >= f.closedDay) continue;
+                    f.live.put(q.symbol(), new Bars.Bar(f.closedDay, Double.NaN, Double.NaN, Double.NaN, q.last(), q.volume()));
+                }
+            } catch (RuntimeException unreadable) { refused = "읽을 수 없는 답"; }
+        }
+        int stocks = want.size() - BENCH.size(), got = 0;
+        for (String sym : f.live.keySet()) if (!BENCH.contains(sym)) got++;
+        boolean benchOk = true;
+        for (String b : BENCH) { Bars have = f.bars.get(b); benchOk &= f.live.containsKey(b) || have != null && have.lastDay() >= f.closedDay; }
+        boolean enough = stocks <= 0 || got * 2 >= stocks;
+        f.quoted = quoted; f.traded = got;
+        String day = LocalDate.ofEpochDay(f.closedDay).toString();
+        String why = !benchOk ? "SPY·QQQ·IWM의 " + day + " 종가를 못 받았어요" + (late > 0 ? " (애프터마켓 시세만 있음)" : "")
+                : !enough ? "감시 종목 " + stocks + "개 중 " + got + "개만 " + day + " 종가를 받았어요" + (late > 0 ? " · " + late + "개는 애프터마켓 시세라 안 씀" : "") + (refused.isEmpty() ? "" : " · " + refused)
+                : "";
+        f.provisional = why.isEmpty();
+        f.closing = f.provisional;
+        f.liveDay = f.closedDay;
+        f.share = 1;
+        store.feed("nasdaq_close_quote", why.isEmpty(), now, "마감 시세 (일봉 전)", why);
+        long bell = LocalDate.ofEpochDay(f.closedDay).atTime(MarketClock.close(LocalDate.ofEpochDay(f.closedDay))).atZone(MarketClock.ET).toInstant().toEpochMilli();
+        if (f.provisional) f.notes.add("마감 시세 잠정: Nasdaq 일봉에 " + day + "이 아직 없어 감시 종목 " + got + "개의 " + day + " 종가·거래량으로 계산했어요 · 일봉이 오면 확정 (상태 전환·저널은 그때)");
+        else { f.live.clear(); f.notes.add("마감 시세 계산을 건너뛰었어요: " + why + " · " + onBars(f) + " 마감 기준이에요."); }
+        JSONObject keep = new JSONObject();
+        for (Map.Entry<String, Bars.Bar> e : f.live.entrySet()) Bars.put(keep, e.getKey(), pair(e.getValue().close(), e.getValue().volume()));
+        store.write("live.json", ThemeMath.Jsonish.obj("day", f.today, "at", now, "closing", true, "close_day", f.closedDay, "provisional", f.provisional, "share", 1, "x", 1,
+                "fresh", ThemeMath.Jsonish.obj("stale", !f.provisional, "why", why, "stocks_at", bell, "stocks_label", MarketClock.both(bell), "quote_at", bell),
+                "watched", stocks, "quoted", quoted, "traded", got, "bars", keep));
     }
 
     /** Stocks whose past sessions are fetched for the panel per refresh (about 25 requests, paced; resumed on the next). */
@@ -567,6 +659,7 @@ public final class Engine {
             catch (RuntimeException unreadable) { refused = "읽을 수 없는 답"; }
         }
         f.quoted = stocks.size();
+        f.liveDay = f.today;
         for (Feeds.Quote q : stocks) if (f.live.containsKey(q.symbol())) f.traded++;
         JSONObject had = store.read("live.json");
         Intraday.Fingerprint fp = Intraday.fingerprint(seen);
@@ -853,8 +946,9 @@ public final class Engine {
         Bars spy = in.bars.get("SPY");
         int closed = f != null ? f.closedDay : (int) MarketClock.lastClosed(Instant.ofEpochMilli(now)).toEpochDay();
         in.provisional = f != null && f.provisional;
+        in.closing = in.provisional && f.closing;
         in.share = f != null && f.marketAt == now && MarketClock.Phase.REGULAR.name().equals(f.phase) && Bars.good(f.share) ? Math.max(f.share, MIN_SHARE) : 1;
-        in.asOf = in.provisional ? f.today : spy == null || spy.size == 0 ? closed : Math.min(closed, spy.lastDay());
+        in.asOf = in.provisional ? (f.liveDay > 0 ? f.liveDay : f.today) : spy == null || spy.size == 0 ? closed : Math.min(closed, spy.lastDay());
         return in;
     }
 
@@ -926,9 +1020,12 @@ public final class Engine {
             store.putForecasts(all);
         }
         // when each signal was first seen, and the close's word on the session's sightings (지시서 §16)
-        List<Detections.Detection> seen = Detections.read(store.read("detections.json"));
-        Detections.observe(seen, in, r, r.provisional ? in.share : Double.NaN, now);
-        store.write("detections.json", Detections.write(seen, now));
+        // (a closing read is not a session's: its signals are first seen by the run on the daily bars)
+        if (!r.closing) {
+            List<Detections.Detection> seen = Detections.read(store.read("detections.json"));
+            Detections.observe(seen, in, r, r.provisional ? in.share : Double.NaN, now);
+            store.write("detections.json", Detections.write(seen, now));
+        }
         List<Events.Event> events = new ArrayList<>(r.events);
         Events.Settings alerts = Events.Settings.of(settings.optJSONObject("alerts"));
         for (Events.Event e : Events.alerts(events, store.lines("alerts.jsonl"), alerts, now)) {
@@ -1018,7 +1115,7 @@ public final class Engine {
                 }
             }
         }
-        String today = r == null ? MarketClock.etDay(now).toString() : LocalDate.ofEpochDay(r.asOf).toString() + (r.provisional ? " (장중 · 잠정)" : "");
+        String today = r == null ? MarketClock.etDay(now).toString() : LocalDate.ofEpochDay(r.asOf).toString() + (r.closing ? " (마감 시세 · 잠정, 일봉 전)" : r.provisional ? " (장중 · 잠정)" : "");
         return Agents.input(role, ask.why(), themes, today, now) + extra;
     }
 
@@ -1041,6 +1138,27 @@ public final class Engine {
             best = Math.min(best, n.toEpochMilli());
         }
         return best == Long.MAX_VALUE ? now + 3_600_000L : best;
+    }
+    /**
+     * The next run with what the last runs left (schedule.json): while the closed session's daily bars are due (bars_due is that
+     * session) within Closing.BARS_RETRY_MS, after failed runs in a row within Closing.retryAfter; never later than the slot.
+     */
+    public static long nextRun(RadarStore store, long now, int every) {
+        JSONObject s = store.read("schedule.json");
+        int closed = (int) MarketClock.lastClosed(Instant.ofEpochMilli(now)).toEpochDay();
+        return nextRun(now, every, s.optInt("bars_due", -1) == closed, s.optInt("failures"));
+    }
+    public static long nextRun(long now, int every, boolean barsDue, int failures) {
+        long at = nextRun(now, every);
+        if (barsDue) at = Math.min(at, now + Closing.BARS_RETRY_MS);
+        if (failures > 0) at = Math.min(at, now + Closing.retryAfter(failures));
+        return at;
+    }
+    /** What a collection left for the schedule: the closed session whose daily bars are still due (0: none). */
+    public static void due(RadarStore store, Fetch f) throws IOException {
+        JSONObject s = copy(store.read("schedule.json"));
+        Bars.put(s, "bars_due", f.barsDue ? f.closedDay : 0);
+        store.write("schedule.json", s);
     }
 
     // ---- the schedule as it ran (Android may run a job late, or not at all: Doze, battery savers, a killed app) ----
@@ -1073,6 +1191,9 @@ public final class Engine {
         store.append("jobs.jsonl", row, "key");
         Bars.put(s, "last_started", started); Bars.put(s, "last_finished", finished); Bars.put(s, "last_by", by);
         Bars.put(s, "last_ran_ok", ok); Bars.put(s, "last_error", ok ? "" : clip(error, 200));
+        // failures in a row bring the next run sooner (nextRun); the user's own stop is not one
+        if (ok) Bars.put(s, "failures", 0);
+        else if (!(by.equals("user") && "멈춤".equals(error))) Bars.put(s, "failures", s.optInt("failures") + 1);
         if (ok) Bars.put(s, "last_ok", finished);
         if (job) { Bars.put(s, "last_delay_ms", delay); Bars.put(s, "last_missed", miss); }
         store.write("schedule.json", s);

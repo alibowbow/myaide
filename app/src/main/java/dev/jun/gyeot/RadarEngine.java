@@ -75,7 +75,7 @@ final class RadarEngine {
             o.put("running", running.get()).put("doing", doing).put("started", started).put("finished", finished).put("error", error);
             o.put("notes", new JSONArray(notes));
             JSONObject s = store.settings();
-            o.put("next", Engine.nextRun(System.currentTimeMillis(), s.optInt("every", 30)));
+            o.put("next", Engine.nextRun(store, System.currentTimeMillis(), s.optInt("every", 30)));
             o.put("enabled", s.optBoolean("enabled", true));
             o.put("research", new JSONObject().put("running", researching.get() != null).put("doing", researchDoing)
                     .put("queued", userAsks.size() + autoAsks.size()).put("user_queued", userAsks.size()));
@@ -117,6 +117,8 @@ final class RadarEngine {
                 running.set(false);
                 try { Engine.ran(store, "user", began, System.currentTimeMillis(), error.isEmpty() && !stop.get(), stop.get() ? "멈춤" : error, store.settings().optInt("every", 30)); }
                 catch (Exception unsaved) { /* said on the screen */ }
+                // a failed run, or the close's bars still due, brings the job's next run sooner (Engine.nextRun)
+                RadarJob.schedule(app);
                 changed();
             }
         }, "meta-radar").start();
@@ -228,6 +230,7 @@ final class RadarEngine {
             long now = System.currentTimeMillis();
             Engine.Fetch f = Engine.collect(store, net, now, pace);
             fetched = f;
+            Engine.due(store, f);
             said.addAll(f.notes);
             doing("테마 계산 중");
             Radar.Input in = Engine.input(store, f, now);
@@ -242,7 +245,8 @@ final class RadarEngine {
             if (o.forecastsScored > 0) said.add("채점한 예측 " + o.forecastsScored + "개");
             changed();
             boolean reread = false;
-            if (!r.provisional && !stopped.getAsBoolean()) {
+            // the close read from its last quotes (its daily bars not in yet) reads the filings and sources as a closed session's run does
+            if ((!r.provisional || r.closing) && !stopped.getAsBoolean()) {
                 Set<String> moving = Engine.moving(store, now);
                 if (!moving.isEmpty()) {
                     doing("SEC 공시 확인 중 (" + moving.size() + "종목)");

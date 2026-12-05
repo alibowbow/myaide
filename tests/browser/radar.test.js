@@ -456,6 +456,33 @@ const sideways = page => page.evaluate(() => document.documentElement.scrollWidt
     await page.close();
   }
 
+  // After the close, before Nasdaq posts the day's bars (준: "마감한지가 한참됐는데;;"): the run is the closed session's from its
+  // last quotes, said as that (마감 시세 · 잠정), never as a session's (장중, 지연 시세, 추정); the next run within the hour.
+  for (const [w, hgt, name] of [[412, 860, 'phone'], [841, 701, 'fold']]) {
+    const night = Date.parse('2026-12-04T02:00:00Z');
+    const { page, errors } = await open(browser, w, hgt, { overview: () => read('overview_closing'), picks: () => read('picks_closing') }, night + 2 * 60000);
+    const t = await page.evaluate(() => ({ banner: document.querySelector('#main .banner') && document.querySelector('#main .banner').innerText, sub: document.querySelector('#sub').textContent,
+      fresh: document.querySelector('#freshText').textContent, cls: document.querySelector('#fresh').className,
+      clipped: document.querySelector('#freshText').scrollWidth > document.querySelector('#freshText').clientWidth + 1 }));
+    check(/기준 2026-12-03 마감 시세 · 잠정/.test(t.sub) && !/장중/.test(t.sub), name + ' closing: the bar says the close from quotes ' + JSON.stringify(t.sub));
+    check(!!t.banner && /잠정/.test(t.banner) && /마감 시세/.test(t.banner) && /일봉이 오면 확정/.test(t.banner) && /마감 시세 · 감시 종목 \d+개 · Nasdaq 일봉이 아직 없어 종가·하루 거래량으로 계산/.test(t.banner) && (t.banner.match(/잠정/g) || []).length === 1 && !/지연 시세|추정|장중 비율/.test(t.banner),
+      name + ' closing: the banner is the close\'s, not a session\'s ' + JSON.stringify(t.banner));
+    check(/\bwarn\b/.test(t.cls) && t.fresh === '12/3 마감 시세 · 일봉 전 · 2분 전 새로 고침 · 다음 12:00' && !t.clipped, name + ' closing: the top line, the next run within the hour ' + JSON.stringify(t));
+    await page.click('#fresh');
+    const more = await page.evaluate(() => document.querySelector('#freshMore').innerText);
+    check(/마감 시세 잠정: 감시 종목 \d+개의 2026-12-03 종가·거래량/.test(more) && /1시간 안에 다시/.test(more), name + ' closing: a tap says why ' + JSON.stringify(more));
+    await page.click('#tabs .chip:text-is("순환")');
+    const periods = await page.$$eval('#main .sw button', b => b.map(x => x.textContent));
+    check(periods.join(',') === '1일,5일,20일,60일', name + ' closing: the rotation period is the daily one ' + periods.join(','));
+    await page.click('#tabs .chip:text-is("추천")'); await page.waitForSelector('#main .pk');
+    const p = await page.evaluate(() => ({ banner: document.querySelector('#main .banner') && document.querySelector('#main .banner').innerText,
+      note: [...document.querySelectorAll('#main .note')].map(n => n.innerText).join(' | ') }));
+    check(/일봉 전이라 마감 시세로 매긴 순위/.test(p.banner || '') && /마감 시세\(잠정\)/.test(p.note) && !/장중/.test(p.banner + p.note), name + ' closing: the picks say it ' + JSON.stringify(p));
+    check((await sideways(page)) <= 0 && errors.length === 0, name + ' closing: no sideways scroll, no page errors ' + JSON.stringify(errors.slice(0, 3)));
+    if (shots) { await page.click('#tabs .chip:text-is("개요")'); await page.screenshot({ path: path.join(shots, 'radar_closing_' + name + '.png') }); }
+    await page.close();
+  }
+
   // Whether it is up to date, on every tab (준: "제대로 최신으로 갱신중인지 알 수가 없어"): a dot, the session quotes' newest trade,
   // how long ago it refreshed and when next, amber for a session on the last close, red for a failed or late refresh; a tap says why.
   {

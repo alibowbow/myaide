@@ -13,7 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 메타 레이더's own schedule (not 예약 작업's): in a US session every 15, 30 or 60 minutes as set (from 09:50 ET), and twice after
- * each close (16:30 ET for the delayed day, 20:15 ET for the daily bars), on any network, once the user started the radar. Each run is one RadarEngine refresh with
+ * each close (16:30 ET for the delayed day, 20:15 ET for the daily bars), on any network, once the user started the radar. While
+ * the closed session's daily bars are not in (Nasdaq posts them hours after the close) a run comes within the hour, and after a
+ * failed run within 15 minutes, doubling (Engine.nextRun, core/radar/Closing). Each run is one RadarEngine refresh with
  * the AI looks it earned; a stop ends it between requests. Turned off in its settings, no job is kept.
  */
 public final class RadarJob extends JobService {
@@ -25,17 +27,18 @@ public final class RadarJob extends JobService {
         new Thread(() -> {
             RadarEngine engine = RadarEngine.get(this);
             long began = System.currentTimeMillis();
-            boolean ok = false; String why = "";
+            boolean ok = false, other = false; String why = "";
             try {
                 ok = engine.runHere(stopped::get, true);
-                if (!ok) why = "이미 새로 고치는 중";
+                // the screen's refresh was running: it is that run (it says how it went), not a failed one of the job's
+                if (!ok) other = true;
                 else if (!engine.lastError().isEmpty()) { ok = false; why = engine.lastError(); }
                 // The looks the refresh earned run in their own queue; the job keeps the process while they do, within its time.
                 if (!stopped.get()) engine.awaitResearch(stopped::get, 8 * 60_000L);
             }
             catch (RuntimeException quiet) { why = quiet.getMessage() == null ? quiet.getClass().getSimpleName() : quiet.getMessage(); }
             finally {
-                try { Engine.ran(engine.store, "job", began, System.currentTimeMillis(), ok && !stopped.get(), stopped.get() ? "시스템이 작업을 멈춤" : why,
+                if (!other) try { Engine.ran(engine.store, "job", began, System.currentTimeMillis(), ok && !stopped.get(), stopped.get() ? "시스템이 작업을 멈춤" : why,
                         engine.store.settings().optInt("every", 30)); }
                 catch (Exception unsaved) { /* the next run is still set */ }
                 schedule(getApplicationContext());
@@ -53,7 +56,7 @@ public final class RadarJob extends JobService {
             org.json.JSONObject s = RadarEngine.get(c).store.settings();
             // Only once the user started the radar (its screen's 시작), and while it is on.
             if (!s.optBoolean("started") || !s.optBoolean("enabled", true)) { if (jobs.getPendingJob(JOB) != null) jobs.cancel(JOB); return; }
-            long now = System.currentTimeMillis(), at = Engine.nextRun(now, s.optInt("every", 30));
+            long now = System.currentTimeMillis(), at = Engine.nextRun(RadarEngine.get(c).store, now, s.optInt("every", 30));
             JobInfo job = new JobInfo.Builder(JOB, new ComponentName(c, RadarJob.class)).setMinimumLatency(Math.max(0, at - now))
                     .setOverrideDeadline(Math.max(0, at - now) + 20 * 60_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build();
             jobs.schedule(job);

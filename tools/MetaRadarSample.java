@@ -148,7 +148,21 @@ public final class MetaRadarSample {
         put(out, "overview_live", Pages.overview(s, pr, live.notes, session));
         String liveTheme = pr.themes.stream().filter(v -> v.snap.has()).findFirst().map(v -> v.theme.id).orElse("");
         put(out, "detail_live", Pages.detail(s, pr, liveTheme, session));
-        System.out.println("MetaRadarSample: " + r.themes.size() + " themes, provisional runs " + m.provisional + "/" + pr.provisional + ", detections "
+        // After that session's evening (Dec 3, 21:00 ET): Nasdaq's daily bars for 12/3 not posted yet, the close read from the
+        // watchlist's quotes (the day with no time) as a provisional run of the closed session (core/radar/Closing).
+        long night = MetaRadarRegression.et(2026, 12, 3, 21, 0);
+        net.scale = 1; net.tradeAt = "Dec 3, 2026"; net.stockAt = "Dec 3, 2026";
+        Engine.Fetch close = Engine.collect(s, net, night, MetaRadarRegression.NOW);
+        Engine.due(s, close);
+        Engine.ran(s, "job", night - 40_000, night, true, "", 30);
+        Engine.planned(s, Engine.nextRun(s, night, 30), night);
+        Radar.Input ci = Engine.input(s, close, night);
+        Radar.Run cr = Radar.run(ci);
+        Engine.after(s, ci, cr, 0, night);
+        put(out, "overview_closing", Pages.overview(s, cr, close.notes, night));
+        put(out, "picks_closing", Pages.picks(s, cr, night));
+        put(out, "detail_closing", Pages.detail(s, cr, liveTheme, night));
+        System.out.println("MetaRadarSample: " + r.themes.size() + " themes, provisional runs " + m.provisional + "/" + pr.provisional + ", closing " + cr.closing + ", detections "
                 + Detections.tally(Detections.read(s.read("detections.json")), 0) + " → " + out);
     }
     static void put(Path dir, String name, JSONObject o) throws Exception { Files.writeString(dir.resolve(name + ".json"), o.toString(1)); }

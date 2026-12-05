@@ -473,7 +473,7 @@ function drawSub() {
   const o = S.ov;
   drawFresh();
   if (!o || o.empty || o.error) { $('#sub').textContent = o && o.error ? '읽지 못했어요' : '아직 데이터가 없어요'; return; }
-  $('#sub').textContent = '기준 ' + o.as_of_date + (o.provisional ? ' · 장중 잠정' : ' 마감') + ' · ' + o.phase_label;
+  $('#sub').textContent = '기준 ' + o.as_of_date + (o.closing ? ' 마감 시세 · 잠정' : o.provisional ? ' · 장중 잠정' : ' 마감') + ' · ' + o.phase_label;
 }
 
 // Whether the radar is up to date, on every tab (준: "제대로 최신으로 갱신중인지 알 수가 없어"): a dot (green: up to date; amber:
@@ -534,7 +534,7 @@ function start(m) {
     h('div', {class: 'small'}, '미국 주식의 테마(양자보안, 광통신, 원자력 …)가 언제 수급을 받기 시작하는지 봐요. 시세는 Nasdaq의 지연 시세와 마감 일봉, 공시는 SEC에서 읽고, 원인 조사는 연결된 무료·구독 AI가 맡아요.'),
     h('ul', {class: 'small muted', style: 'padding-left:18px;margin:8px 0'},
       h('li', null, '처음엔 종목마다 2년치 일봉을 받아서 몇 분 걸려요. 다음부터는 빠진 날만 받아요.'),
-      h('li', null, '그다음엔 장중 30분마다, 마감 뒤 두 번(ET 16:30·20:15) 저절로 새로 고쳐요. 설정에서 바꿀 수 있어요.'),
+      h('li', null, '그다음엔 장중 30분마다, 마감 뒤 두 번(ET 16:30·20:15) 저절로 새로 고쳐요. 그날 일봉이 늦으면 1시간마다, 실패하면 15분 뒤부터 다시 해요. 설정에서 바꿀 수 있어요.'),
       h('li', null, 'AI 조사는 무료·구독 AI 먼저, 설정한 횟수까지(처음엔 하루 16번) 해요. 돈이 드는 API 키는 설정에서 고른 것만 써요.'),
       h('li', null, '매수·매도·주문은 하지 않아요. 투자 권유가 아니에요.')),
     h('button', {class: 'pill solid', onclick: () => { const r = app ? app.refresh() : ''; if (r) toast(r); }}, '시작')));
@@ -561,7 +561,7 @@ const whole = v => good(v) ? Math.round(v) : -1;
 function overview(m) {
   const o = S.ov;
   if (o.provisional) m.append(h('div', {class: 'banner warn'}, h('b', null, '잠정 '), liveLine(o.live), o.provisional_note));
-  if (!o.provisional && o.live_stale) m.append(h('div', {class: 'banner warn'}, h('b', null, '장중 계산 건너뜀 '), kst(o.live_stale.at_label), ' · ', o.live_stale.why, ' · 지난 마감 기준이에요'));
+  if (!o.provisional && o.live_stale) m.append(h('div', {class: 'banner warn'}, h('b', null, o.live_stale.closing ? '마감 시세 계산 건너뜀 ' : '장중 계산 건너뜀 '), kst(o.live_stale.at_label), ' · ', o.live_stale.why, ' · 지난 마감 기준이에요'));
   const top = (o.themes || []).filter(t => good(sc(t, 'emerging'))).sort((a, b) => whole(sc(b, 'emerging')) - whole(sc(a, 'emerging')));
   const rest = (o.themes || []).filter(t => !good(sc(t, 'emerging')));
   const n = S.all ? top.length : 12;
@@ -598,6 +598,8 @@ function overview(m) {
 // volume and where that share came from (the app's own measured sessions, or the typical curve).
 function liveLine(l) {
   if (!l) return '';
+  // the closed session from its last quotes (its daily bars not in yet): the close and the day's shares, read when
+  if (l.closing) return kst(l.at_label) + '에 읽은 마감 시세 · 감시 종목 ' + (l.traded || 0) + '개 · ';
   const f = l.fresh || {}, sf = l.share_from || {};
   const delay = good(f.delay_seconds) ? ' · SPY 등 마지막 거래 ' + kst(f.quote_label) + ' (약 ' + Math.max(0, Math.round(f.delay_seconds / 60)) + '분 전)' : '';
   const stocks = f.stocks > 0 && f.stocks_label ? ' · 종목 ' + f.stocks + '개 마지막 거래 ' + kst(f.stocks_label) : '';
@@ -722,7 +724,7 @@ function sortTable(id, cols, list, row, opts = {}) {
 function rotation(m) {
   const o = S.ov, win = S.rot === 'intraday' ? '1d' : S.rot;
   const pts = o.themes.map(t => ({t, p: t.rot && t.rot[win]})).filter(x => x.p && good(x.p.x) && good(x.p.y));
-  const right = sw([['1d', o.provisional ? '장중' : '1일'], ['5d', '5일'], ['20d', '20일'], ['60d', '60일']], win, v => { S.rot = v; keep('rot', v); show(); });
+  const right = sw([['1d', o.provisional && !o.closing ? '장중' : '1일'], ['5d', '5일'], ['20d', '20일'], ['60d', '60일']], win, v => { S.rot = v; keep('rot', v); show(); });
   if (!pts.length) { m.append(card('순환 지도', right, empty('이 기간을 그릴 만큼 시세가 모이지 않았어요'))); return; }
   let span = 2;
   for (const {p} of pts) { span = Math.max(span, Math.abs(p.x - 100), Math.abs(p.y - 100)); for (const q of p.trail || []) span = Math.max(span, Math.abs(q.x - 100), Math.abs(q.y - 100)); }
@@ -975,13 +977,13 @@ async function picks(m) {
   const all = d.picks || [];
   const right = sw([['all', '종합'], ['leader', '주도주'], ['catchup', '후발·소외']], S.pickBy, v => { S.pickBy = v; keep('pickBy', v); show(); });
   const shown = all.map((p, i) => [p, i + 1]).filter(([p]) => S.pickBy === 'all' || p.kind === S.pickBy);
-  if (d.provisional) box.append(h('div', {class: 'banner warn'}, h('b', null, '잠정 '), '장중 지연 시세로 매긴 순위예요. 마감 뒤에 바뀔 수 있어요.'));
+  if (d.provisional) box.append(h('div', {class: 'banner warn'}, h('b', null, '잠정 '), d.closing ? 'Nasdaq 일봉 전이라 마감 시세로 매긴 순위예요. 일봉이 오면 조금 바뀔 수 있어요.' : '장중 지연 시세로 매긴 순위예요. 마감 뒤에 바뀔 수 있어요.'));
   box.append(card('추천 종목', right,
     h('div', {class: 'legend'}, h('span', null, '순위 색 = 점수'), h('span', {class: 'ramp', 'aria-hidden': 'true'}, [0, 2, 4, 6, 7].map(i => h('i', {style: 'background:var(--h' + i + ')'}))),
       h('span', null, '낮음 → 높음'), h('span', {class: 'grow'}), h('span', null, d.considered + '종목 중' + (d.no_quote ? ' · 시세 없음 ' + d.no_quote : ''))),
     shown.length ? h('div', {class: 'list'}, shown.map(([p, rank]) => pickRow(p, rank, true)))
       : empty(all.length ? (S.pickBy === 'leader' ? '테마를 이끄는 역할(가격·거래대금 주도, 최초 발화, 기관 대형주)인 종목이 순위에 없어요' : '후발 확산·소외 종목이 순위에 없어요') : '순위를 낼 만큼 시세가 모인 테마가 아직 없어요'),
-    h('div', {class: 'note'}, '기준 ', d.as_of_date, d.provisional ? ' 장중' : ' 마감', ' · ', d.method),
+    h('div', {class: 'note'}, '기준 ', d.as_of_date, d.closing ? ' 마감 시세(잠정)' : d.provisional ? ' 장중' : ' 마감', ' · ', d.method),
     h('div', {class: 'note'}, d.note, d.thin_themes ? ' · 데이터 부족한 테마 ' + d.thin_themes + '개는 빠졌어요' : '')));
   // Opened from the overview's card: that stock, opened, in view.
   if (S.focus) { const at = box.querySelector('.pk[data-sym="' + CSS.escape(S.focus) + '"]'); S.focus = null; if (at) at.scrollIntoView({block: 'start'}); }
@@ -1393,7 +1395,7 @@ async function settings(m) {
   const watchBox = h('div', {class: 'links'}); const drawWatch = () => watchBox.replaceChildren(...pickable.map(t => h('button', {style: watch.has(t.id) ? 'background:var(--accent);color:var(--on-accent)' : 'color:var(--text)',
     onclick: () => { watch.has(t.id) ? watch.delete(t.id) : watch.add(t.id); drawWatch(); }}, t.name))); drawWatch();
   const f = (label, small, ctl) => h('div', {class: 'field'}, h('label', null, label, small ? h('small', null, small) : null), ctl);
-  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘 · 15분보다 짧은 간격은 실시간 시세 제공자가 있어야 해서 없어요 (지금 시세는 Nasdaq의 무료 시세라 몇 분 늦을 수 있어요)', every)),
+  box.append(card('새로 고침', null, h('div', {class: 'form'}, f('저절로 새로 고침', '꺼도 이 화면의 새로 고침은 돼요', enabled), f('장중 간격', '마감 뒤 ET 16:30·20:15에는 늘 (그날 일봉이 늦으면 1시간마다, 실패하면 15분 뒤부터 다시) · 15분보다 짧은 간격은 실시간 시세 제공자가 있어야 해서 없어요 (지금 시세는 Nasdaq의 무료 시세라 몇 분 늦을 수 있어요)', every)),
     scheduleNote((S.status || {}).schedule)));
   box.append(card('AI 조사', null, h('div', {class: 'form'}, f('하루 자동 조사', '0이면 저절로 조사하지 않아요', perDay), f('하루 AI 호출', '실패하면 다른 AI를 부르는 것까지 센 요청 수', callsDay),
     f('하루 직접 조사', '테마의 AI 조사·환승 분석 (자동 조사와 따로 세요)', userDay),
@@ -1495,7 +1497,7 @@ async function openDetail(id, quiet) {
 function backIcon() { const g = s('svg', {viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}); g.append(s('path', {d: 'M15 18l-6-6 6-6'})); return g; }
 function detailView(d, id) {
   const bar = h('div', {class: 'bar', style: 'position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:.5px solid var(--line)'}, h('button', {class: 'icon', onclick: closeDetail, 'aria-label': '닫기'}, backIcon()),
-    h('div', {class: 'titles'}, h('div', {class: 'title'}, d.name || id), h('div', {class: 'sub'}, d.group ? [gdot(d.group), d.group + ' · '] : '', d.as_of_date ? '기준 ' + d.as_of_date + (d.provisional ? ' 장중 잠정' : '') : '')));
+    h('div', {class: 'titles'}, h('div', {class: 'title'}, d.name || id), h('div', {class: 'sub'}, d.group ? [gdot(d.group), d.group + ' · '] : '', d.as_of_date ? '기준 ' + d.as_of_date + (d.closing ? ' 마감 시세 잠정' : d.provisional ? ' 장중 잠정' : '') : '')));
   if (d.error || !d.id) return h('div', null, bar, h('main', null, card(null, null, empty(d.error || '이 테마는 지금 계산하지 않아요 (보관했거나 아직 시세가 없어요).'))));
   const asks = h('select', {style: 'height:32px;font-size:12.5px'}, [['corporate', '기업 조사'], ['policy', '정책 조사'], ['technology', '기술 조사'], ['social', '소셜 조사'], ['redteam', '반박(레드팀)']].map(([v, l]) => h('option', {value: v}, l)));
   const actions = [h('div', {class: 'small'}, stateTag(d.state, d.state_label, d.estimated), ' ',

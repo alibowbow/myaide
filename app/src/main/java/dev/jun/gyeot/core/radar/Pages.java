@@ -108,7 +108,17 @@ public final class Pages {
         String basis, level = "ok";
         long basisAt;
         boolean latest;
-        if (r.provisional) {
+        if (r.closing) {
+            // the closed session from its last quotes: Nasdaq's daily bars for it are not in yet
+            basis = "closing";
+            LocalDate d = LocalDate.ofEpochDay(r.asOf);
+            basisAt = d.atTime(MarketClock.close(d)).atZone(MarketClock.ET).toInstant().toEpochMilli();
+            latest = r.asOf >= closed.toEpochDay();
+            flags.add(d.getMonthValue() + "/" + d.getDayOfMonth() + " 마감 시세 · 일봉 전");
+            detail.add("마감 시세 잠정: 감시 종목 " + live.optInt("traded") + "개의 " + d + " 종가·거래량 (Nasdaq 종목 시세) · Nasdaq 일봉에 " + d
+                    + "이 아직 없어요 (마감 몇 시간 뒤에 올라와요) · 1시간 안에 다시 받아 오면 확정 · 상태 전환·저널은 그때");
+            level = "warn";
+        } else if (r.provisional) {
             basis = "live";
             long stocks = fresh == null ? 0 : fresh.optLong("stocks_at"), bench = fresh == null ? 0 : fresh.optLong("quote_at");
             basisAt = stocks > 0 ? stocks : bench;
@@ -121,7 +131,15 @@ public final class Pages {
             basisAt = d.atTime(MarketClock.close(d)).atZone(MarketClock.ET).toInstant().toEpochMilli();
             latest = r.asOf >= closed.toEpochDay();
             detail.add("마감 일봉 " + d + " (" + MarketClock.both(basisAt) + ")" + (latest ? " · 지금 받을 수 있는 가장 최근 마감" : " · " + closed + " 마감은 아직 못 받았어요"));
-            if (!latest) { flags.add(closed.getMonthValue() + "/" + closed.getDayOfMonth() + " 마감 아직"); level = "warn"; }
+            if (!latest) {
+                flags.add(closed.getMonthValue() + "/" + closed.getDayOfMonth() + " 마감 아직"); level = "warn";
+                // why not yet: the daily bars are posted hours after the close, and the close from quotes was not usable
+                boolean due = sch.optInt("bars_due", -1) == (int) closed.toEpochDay();
+                String skip = live.optBoolean("closing") && live.optInt("close_day") == (int) closed.toEpochDay() && !live.optBoolean("provisional")
+                        ? live.optJSONObject("fresh") == null ? "" : live.optJSONObject("fresh").optString("why") : "";
+                if (due) detail.add("Nasdaq 일봉에 " + closed + "이 아직 없어요 (마감 몇 시간 뒤에 올라와요) · 1시간 안에 다시 받아요"
+                        + (skip.isEmpty() ? "" : " · 마감 시세로도 못 함: " + skip));
+            }
             if (p == MarketClock.Phase.REGULAR) {
                 boolean readToday = live.optInt("day") == today;
                 String why = fresh != null && readToday && fresh.optBoolean("stale") ? fresh.optString("why")
@@ -141,6 +159,8 @@ public final class Pages {
         else if (planned > 0) detail.add("다음 자동 새로 고침 " + MarketClock.both(planned));
         if (!lastOk || overdue) level = "bad";
         else if (!auto && "ok".equals(level)) level = "warn";
+        int failures = sch.optInt("failures");
+        if (!lastOk && failures > 1) detail.add("연달아 " + failures + "번 실패했어요 · 다음은 " + Math.round(Math.min(Closing.retryAfter(failures), Math.max(0, planned - now)) / 60_000.0) + "분 안에 다시 해요");
         return ThemeMath.Jsonish.obj("level", level, "basis", basis, "flags", new JSONArray(flags), "basis_at", basisAt, "as_of_date", LocalDate.ofEpochDay(r.asOf).toString(),
                 "latest", latest, "phase", p.name(), "last_at", last, "last_ok", lastOk, "last_error", lastOk ? "" : sch.optString("last_error"),
                 "last_by", sch.optString("last_by"), "auto", auto, "next_at", auto ? planned : 0, "overdue", overdue, "detail", new JSONArray(detail));
@@ -158,11 +178,11 @@ public final class Pages {
         JSONObject live = store.read("live.json");
         if (r.provisional && live.length() > 0) Bars.put(o, "live", ThemeMath.Jsonish.obj("at", live.optLong("at"), "at_label", MarketClock.both(live.optLong("at")),
                 "share", live.optDouble("share"), "x", live.optDouble("x", Double.NaN), "share_from", live.optJSONObject("share_from"),
-                "fresh", live.optJSONObject("fresh"), "real_time", false));
+                "fresh", live.optJSONObject("fresh"), "real_time", false, "closing", r.closing, "traded", live.optInt("traded"), "watched", live.optInt("watched")));
         // a session read that was too stale to use today (the run fell back to the last close): said, with why
         JSONObject fresh = live.optJSONObject("fresh");
         if (!r.provisional && fresh != null && fresh.optBoolean("stale") && live.optInt("day") == (int) MarketClock.etDay(now).toEpochDay())
-            Bars.put(o, "live_stale", ThemeMath.Jsonish.obj("at_label", MarketClock.both(live.optLong("at")), "why", fresh.optString("why")));
+            Bars.put(o, "live_stale", ThemeMath.Jsonish.obj("at_label", MarketClock.both(live.optLong("at")), "why", fresh.optString("why"), "closing", live.optBoolean("closing")));
         List<Detections.Detection> seen = Detections.read(store.read("detections.json"));
         Bars.put(o, "detections", Detections.view(seen, null, now - 4L * 86_400_000L, 30));
         Bars.put(o, "detection_tally", Detections.tally(seen, now - 30L * 86_400_000L));
@@ -182,7 +202,8 @@ public final class Pages {
         Bars.put(o, "states", states);
         Bars.put(o, "state_note", Lifecycle.GUIDE_NOTE);
         Bars.put(o, "data_note", DATA_NOTE);
-        Bars.put(o, "provisional_note", "잠정: 장중 지연 시세로 계산 · 점수의 거래량은 지금까지 실제 거래량을 이 시각까지의 장중 비율로 나눈 하루 추정 · 상태 전환·저널 기록은 마감 뒤에만 (장중에 처음 본 신호는 감지 기록에 남아요)");
+        Bars.put(o, "provisional_note", r.closing ? "Nasdaq 일봉이 아직 없어 종가·하루 거래량으로 계산 (시가·고가·저가 없음) · 일봉이 오면 확정 · 상태 전환·저널 기록은 그때"
+                : "잠정: 장중 지연 시세로 계산 · 점수의 거래량은 지금까지 실제 거래량을 이 시각까지의 장중 비율로 나눈 하루 추정 · 상태 전환·저널 기록은 마감 뒤에만 (장중에 처음 본 신호는 감지 기록에 남아요)");
         Bars.put(o, "discovery_method", Discovery.METHOD);
         // the whole market's panel: how many sessions it has and how far the backfill of stocks' own histories got
         JSONObject idx = store.read("panel_index.json");
@@ -227,13 +248,13 @@ public final class Pages {
         JSONArray list = new JSONArray();
         for (Picks.Pick p : ranking.picks()) list.put(p.toJson(names.get(p.symbol)));
         JSONObject o = new JSONObject();
-        Bars.put(o, "as_of_date", LocalDate.ofEpochDay(r.asOf).toString()); Bars.put(o, "provisional", r.provisional);
+        Bars.put(o, "as_of_date", LocalDate.ofEpochDay(r.asOf).toString()); Bars.put(o, "provisional", r.provisional); Bars.put(o, "closing", r.closing);
         Bars.put(o, "picks", list);
         Bars.put(o, "considered", ranking.considered()); Bars.put(o, "no_quote", ranking.noQuote()); Bars.put(o, "penny", ranking.penny());
         Bars.put(o, "thin_themes", ranking.thinThemes());
         Bars.put(o, "method", Picks.METHOD);
         Bars.put(o, "note", "테마 분석으로 고른 관찰 후보예요 · 매수·매도 신호가 아니고 주문하지 않아요 · 시세는 지연"
-                + (r.provisional ? " · 장중 잠정 시세라 마감 뒤에 바뀔 수 있어요" : ""));
+                + (r.closing ? " · 마감 시세 잠정이라 일봉이 오면 조금 바뀔 수 있어요" : r.provisional ? " · 장중 잠정 시세라 마감 뒤에 바뀔 수 있어요" : ""));
         return o;
     }
     /** Each feed with its state in words (no keys or tokens are ever in it). */
@@ -275,7 +296,7 @@ public final class Pages {
     public static JSONObject detail(RadarStore store, Radar.Run r, String id, long now) {
         JSONObject o = Radar.detail(r, id, store.catalysts(), store.forecasts(), now);
         if (o.length() == 0) return o;
-        Bars.put(o, "as_of_date", LocalDate.ofEpochDay(r.asOf).toString()); Bars.put(o, "provisional", r.provisional);
+        Bars.put(o, "as_of_date", LocalDate.ofEpochDay(r.asOf).toString()); Bars.put(o, "provisional", r.provisional); Bars.put(o, "closing", r.closing);
         JSONObject rel = new JSONObject();
         for (int i = 0; i < ThemeBook.RELATIONS.size(); i++) Bars.put(rel, ThemeBook.RELATIONS.get(i), ThemeBook.RELATION_LABELS.get(i));
         Bars.put(o, "relation_labels", rel);
@@ -302,7 +323,7 @@ public final class Pages {
         Bars.put(o, "actions", actions);
         Bars.put(o, "price_basis", Actions.BASIS);
         // in a session: each member's shares so far (actual) apart from the whole day's estimate, and against its own same time
-        if (r.provisional && ms != null) {
+        if (r.provisional && !r.closing && ms != null) {
             JSONObject stocks = store.read("live.json").optJSONObject("stocks"), mine = new JSONObject();
             if (stocks != null) for (int i = 0; i < ms.length(); i++) {
                 String sym = ms.optJSONObject(i).optString("symbol");

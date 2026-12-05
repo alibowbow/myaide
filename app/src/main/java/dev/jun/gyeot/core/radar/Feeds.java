@@ -166,6 +166,8 @@ public final class Feeds {
             double vol = number(r.optString("volume"));
             long at = isoTime(r.optString("lastTradeTimestampDateTime"));
             if (at <= 0) at = etTime(r.optString("lastTradeTimestamp"));
+            // after the evening (2026-12-04 20:17 ET: "2026-12-04T00:00:00", "Dec 4, 2026"): the day only, at its ET midnight
+            if (at <= 0) at = etDayOnly(r.optString("lastTradeTimestampDateTime"), r.optString("lastTradeTimestamp"));
             out.add(new Quote(sym, number(r.optString("lastSalePrice")), number(r.optString("percentageChange")) / 100, Bars.good(vol) && vol >= 0 ? (long) vol : -1,
                     false, at, r.optString("marketStatus")));
         }
@@ -175,6 +177,19 @@ public final class Feeds {
     public static long isoTime(String text) {
         if (text == null || text.isBlank()) return 0;
         try { return java.time.OffsetDateTime.parse(text.trim()).toInstant().toEpochMilli(); } catch (Exception e) { return 0; }
+    }
+    /**
+     * A trade stamp that has the day and no time ("2026-12-04T00:00:00" with no offset, or "Dec 4, 2026"), as Nasdaq's watchlist
+     * gives once the evening session is over: that day's ET midnight (Closing.isClose reads it as the session's close). 0 otherwise.
+     */
+    public static long etDayOnly(String iso, String text) {
+        String a = iso == null ? "" : iso.trim();
+        if (a.matches("\\d{4}-\\d{2}-\\d{2}T00:00:00(\\.0+)?")) {
+            try { return java.time.LocalDate.parse(a.substring(0, 10)).atStartOfDay(ET).toInstant().toEpochMilli(); } catch (Exception ignored) { }
+        }
+        String t = text == null ? "" : text.replace(" ET", "").trim();
+        try { return java.time.LocalDate.parse(t, DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)).atStartOfDay(ET).toInstant().toEpochMilli(); }
+        catch (Exception ignored) { return 0; }
     }
     /** "Dec 3, 2026 10:09 AM ET" → epoch ms (0 when unreadable). */
     public static long etTime(String text) {
