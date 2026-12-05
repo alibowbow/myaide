@@ -40,8 +40,11 @@ android {
         // (0.4.760: 그물 — 폰 조작이 지나간 화면과 길을 폰 안에만 배워, 앱이 다른 화면에서 열려도 아는 길로 돌아가고 처음 시키는 일도
         //  아는 길을 묶음 한 번으로(폰월드 처음 하는 일 5.94 → 3.78턴); 설정 → 한마디 루틴의 '그물'에서 앱별로 보고 잊기; 음성조작의
         //  "들퍼레 하이파이 가죠"·"LP 플레이어"·"엘피 재생기"는 홈의 LP 페이지로, "다시 홈 화면으로 가죠"는 빠른 길)
-        versionCode 785
-        versionName '0.4.760'
+        // (0.4.761: 퍼레의 빠른 두뇌를 Groq GPT OSS 120B로(분당 한도가 차면 Qwen·NVIDIA·20B), "주사위 던져 봐"는 홈 화면에서
+        //  말한 눈으로 굴리고, 장난감 마흔 개를 모두 알려 볼링·농구를 없다고 하지 않음; 퍼레와 대화 기록을 앱 파일(files/buddy/chats.json,
+        //  앱 백업에 들어감)에도 남기고 홈 화면 음성 대화도 쌓음; 뒤로 가기 제스처로도 홈 화면 페이지를 넘김(Android 14부터))
+        versionCode 786
+        versionName '0.4.761'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
