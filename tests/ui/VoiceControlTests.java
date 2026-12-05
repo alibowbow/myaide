@@ -565,6 +565,88 @@ public class VoiceControlTests {
      * answer is read aloud as a briefing with no Markdown, a bare "그만" stops it, a failure is said aloud, and a lyric's
      * question on music is not handed over. A fake Decisions client, a fake main chat, Robolectric's voice engine.
      */
+    /**
+     * 2026-12-05 12:43~12:45 폰 기록: "홈 홈으로 가 줘. 홈 화면" over YouTube Music was go_home 98% and dropped; TradingView in front,
+     * "와치리스트 켜 줘, 트레이딩뷰에서" was ask_ai and handed to the main chat (four times, said four ways), and nothing on the screen
+     * moved. Now the order with a name after it is done, an order on the screen in front is a phone job there, a question still
+     * goes to the main chat, the same question again is not handed over twice, and the home screen in front keeps the old way.
+     */
+    @Test public void anOrderOnTheScreenIsAPhoneJobThere() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>(); List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        String tradingView = "com.tradingview.tradingviewapp", launcher = "com.sec.android.app.launcher";
+        android.content.pm.PackageInfo info = new android.content.pm.PackageInfo(); info.packageName = tradingView; info.applicationInfo = new android.content.pm.ApplicationInfo();
+        info.applicationInfo.packageName = tradingView; info.applicationInfo.nonLocalizedLabel = "TradingView";
+        shadowOf(app.getPackageManager()).installPackage(info);
+        android.content.ComponentName home = new android.content.ComponentName(launcher, launcher + ".Home");
+        shadowOf(app.getPackageManager()).addActivityIfNotPresent(home);
+        android.content.IntentFilter homeFilter = new android.content.IntentFilter(Intent.ACTION_MAIN); homeFilter.addCategory(Intent.CATEGORY_HOME); homeFilter.addCategory(Intent.CATEGORY_DEFAULT);
+        shadowOf(app.getPackageManager()).addIntentFilterForActivity(home, homeFilter);
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays; boolean[] music = {true};
+        VoiceControlService.Briefs realBriefs = VoiceControlService.briefs; BuddyHands.Engines realEngines = BuddyHands.engines;
+        GroqWork.Net realNet = GroqWork.net; List<String> llm = new ArrayList<>(); String[] choice = {"go_home"}; double[] sure = {0.98};
+        String[] front = {tradingView};
+        List<String> handed = java.util.Collections.synchronizedList(new ArrayList<>()), jobs = java.util.Collections.synchronizedList(new ArrayList<>());
+        PhoneService.keys = key -> { keys.add(key); return true; };
+        PhoneService.fronts = () -> front[0];
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = k -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice[0]).put("confidence", sure[0])));
+            VoiceControlService.plays = context -> music[0];
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            VoiceControlService.briefs = new VoiceControlService.Briefs() {
+                @Override public long ask(AppStore s, String words, String note, MainChatEngine.Listener listener) { handed.add(words); return 70 + handed.size(); }
+                @Override public org.json.JSONObject reply(AppStore s, long id) { return null; }
+            };
+            BuddyHands.engines = new BuddyHands.Engines() {
+                @Override public void phone(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String app1, String heard) { jobs.add(app1 + " | " + request); }
+                @Override public void web(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String url, String heard) {}
+                @Override public void work(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String heard) {}
+                @Override public org.json.JSONObject schedule(android.content.Context c, org.json.JSONObject input) { return input; }
+                @Override public void research(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String title, String question) {}
+            };
+            // The order, then a name heard after it, over YouTube Music: home pressed, not asked.
+            hear(service, "홈 홈으로 가 줘. 홈 화면");
+            assertEquals("pressed · " + store.phoneLogText(), List.of("home"), keys);
+            assertFalse(service.asking());
+            // A name alone over the song is still dropped.
+            keys.clear(); hear(service, "홈 화면");
+            assertTrue("a name alone over music: dropped", keys.isEmpty());
+            // TradingView in front, quiet car: the order on its screen is a phone job there, not a hand-over.
+            music[0] = false; choice[0] = "ask_ai"; sure[0] = 0.79;
+            hear(service, "와치리스트 켜 줘, 트레이딩뷰에서.");
+            for (int i = 0; i < 200 && jobs.isEmpty(); i++) { Thread.sleep(10); idle(); }
+            assertEquals("a phone job on TradingView · " + store.phoneLogText(), List.of("TradingView | 와치리스트 켜 줘, 트레이딩뷰에서."), jobs);
+            assertTrue("not handed to the main chat: " + handed, handed.isEmpty());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("화면 조작이라 메인 대화 대신 폰 작업으로 · TradingView"));
+            assertFalse("not asked", service.asking());
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            // A question still goes to the main chat, once; the same asked again while it is answered is not handed over twice.
+            hear(service, "트레이딩뷰의 실스크 차트 분석해 줘.");
+            assertEquals(List.of("트레이딩뷰의 실스크 차트 분석해 줘."), handed);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)); idle();
+            hear(service, "트레이딩뷰 실스크 차트 분석해 줘");
+            assertEquals("not handed over twice · " + store.phoneLogText(), 1, handed.size());
+            assertEquals(dev.jun.gyeot.core.VoiceBrief.ALREADY, store.status);
+            // The home screen in front: no app's screen to work on, the main chat's as before.
+            front[0] = launcher;
+            hear(service, "왓챠리스트 켜 줘.");
+            assertEquals("handed over from the home screen · " + handed, 2, handed.size());
+            assertEquals("no phone job", 1, jobs.size());
+            assertTrue("no LLM was asked", llm.isEmpty());
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays; GroqWork.net = realNet;
+            VoiceControlService.briefs = realBriefs; BuddyHands.engines = realEngines; PhoneService.keys = null; PhoneService.fronts = null;
+            dev.jun.gyeot.core.BuddyJobs.clear(); service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
+
     @Test public void aRequestNoToolDoesIsHandedOverAndBriefedAloud() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>();

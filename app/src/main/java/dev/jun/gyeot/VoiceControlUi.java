@@ -44,7 +44,7 @@ final class VoiceControlUi {
         boolean on = store.voiceControlActive;
         ui.addRow(mode, ui.listRow(R.drawable.ic_mic, Ui.ORANGE, on ? "켜져 있어요" : "꺼져 있어요", on ? "말풍선으로 답해요 · ‘그만’이면 꺼져요" : "가장자리 버튼을 당기면 켜져요",
             ui.chip(on ? "끄기" : "켜기", () -> {
-                if (store.voiceControlActive) VoiceControlService.stop(activity, "음성조작을 껐어요");
+                if (store.voiceControlActive) VoiceControlService.stop(activity, "음성조작을 껐어요", "설정에서 끔");
                 else activity.startActivity(new Intent(activity, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, QuickVoiceActivity.CONTROL));
                 activity.getWindow().getDecorView().postDelayed(redraw, 600);
             }), null), true);

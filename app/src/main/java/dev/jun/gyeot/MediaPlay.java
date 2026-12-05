@@ -172,10 +172,12 @@ final class MediaPlay {
             after = await(c, pkg, before, r.query);
             played = PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
         }
-        if (after.access() && !played && !PlayRequest.YOUTUBE.equals(pkg) && !beside) {
+        if (after.access() && !played && !PlayRequest.YOUTUBE.equals(pkg)) {
             // A music app that took the play-from-search as a search (YouTube Music with a misheard name): its results page is in
             // front. The row of the song asked when one fits (its top card may be another song: 입춘 for "…사랑하게 될 거야"), else
-            // the top result's own 재생 button. Pressed, as the user would (준 2026-12-03), never the old song.
+            // the top result's own 재생 button. Pressed, as the user would (준 2026-12-03), never the old song. Beside the map too
+            // (2026-12-05 12:37: opened "옆에 adjacent(홈에서)" during guidance, its results page left as it was, "재생 확인 안 됨";
+            // the same words said again opened it full and its row was pressed): pressResultPlay reads every window of that app.
             dev.jun.gyeot.core.ResultPlay.Press press = parts.pressPlay(pkg, r.query, after.playing(), false);
             if (press.pressed()) {
                 log(c, press.row().isEmpty() ? "  · 검색 결과만 떠서 맨 위 결과의 ‘재생’을 누름" : "  · 검색 결과만 떠서 ‘" + press.row() + "’ 줄을 누름");
@@ -184,7 +186,7 @@ final class MediaPlay {
             } else log(c, "  · 검색 결과의 ‘재생’을 못 누름 · " + press.why());
         }
         boolean isOther = false;
-        if (after.access() && played && !PlayRequest.YOUTUBE.equals(pkg) && !beside && after.playing() != null && pkg.equals(parts.front())
+        if (after.access() && played && !PlayRequest.YOUTUBE.equals(pkg) && after.playing() != null && (beside || pkg.equals(parts.front()))
                 && !dev.jun.gyeot.core.ResultPlay.fits(r.query, after.playing().title(), after.playing().artist())) {
             // Another song plays (YouTube Music's top result 입춘 for "아니, 한노로 사랑하게 될 거야", called played before): the row
             // of the one asked, when the results show it; else it stays, and the answer names what plays.

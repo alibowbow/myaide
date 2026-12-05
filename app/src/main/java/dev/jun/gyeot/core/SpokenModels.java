@@ -285,7 +285,7 @@ public final class SpokenModels {
         String bare = a.length() >= 4 && a.matches(".*[^aeiou][iu]$") ? a.substring(0, a.length() - 1) : a;
         return Math.min(a.length(), b.length()) >= 4 && (distance(a, b) <= 1 || distance(bare, b) <= 1);
     }
-    private static int distance(String a, String b) {
+    static int distance(String a, String b) {
         int[] row = new int[b.length() + 1];
         for (int j = 0; j <= b.length(); j++) row[j] = j;
         for (int i = 1; i <= a.length(); i++) {

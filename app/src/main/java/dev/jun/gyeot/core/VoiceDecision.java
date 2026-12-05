@@ -163,22 +163,102 @@ public final class VoiceDecision {
     /**
      * The one tappable element on the screen in front whose words are the label said ("길 찾기" is "길찾기", spaces and marks
      * aside), as the tap act 디시전's options make; null for none, or for several that are not one (two "확인": the model's).
+     * 2026-12-05 기록 (TradingView in front): "트레이딩뷰 와치리스트 켜줘 눌러줘" and "트레이딩 뷰 와치 리스트 눌러 줘" found nothing
+     * and went to the main chat, which read the watchlist through the connector and pressed nothing. Now, when the words as said
+     * find none: the order inside them is left out (켜 줘 · 열어 줘), a "…에서" place, then shorter runs of the words said
+     * (the app's own name falls away: "와치 리스트"), longest first; each matches a control's words, or one part of them
+     * ("Watchlist, Tab 1 of 5"), as said, as a word known by both names (와치리스트 · 관심종목 · Watchlist), or a Hangul word
+     * sounding like the control's Latin one (차트 · Chart, 세팅 · Settings). Exact words come first; two different controls at
+     * the same step are not one, and nothing is pressed.
      */
     public static JSONObject pressed(JSONObject screen, String said) {
-        String want = AppNames.key(said);
         JSONArray elements = screen == null ? null : screen.optJSONArray("elements");
-        if (want.length() < 2 || elements == null) return null;
-        JSONObject hit = null;
+        if (AppNames.key(said).length() < 2 || elements == null) return null;
+        List<JSONObject> taps = new ArrayList<>();
         for (int i = 0; i < elements.length(); i++) {
             JSONObject e = elements.optJSONObject(i); if (e == null) continue;
             String id = e.optString("id"), flags = "," + e.optString("flags") + ",";
-            String text = e.optString("text").strip(), desc = e.optString("desc").strip(), label = (text + " " + desc).strip();
+            String label = (e.optString("text").strip() + " " + e.optString("desc").strip()).strip();
             if (!id.matches("e[0-9]{1,5}") || !flags.contains(",click,") || flags.contains(",disabled,") || flags.contains(",password,") || label.isEmpty()) continue;
-            if (!want.equals(AppNames.key(text)) && !want.equals(AppNames.key(desc)) && !want.equals(AppNames.key(label))) continue;
-            if (hit != null) return null;
-            hit = obj("act", "tap", "tool", "tap", "element", id, "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40));
+            taps.add(e);
         }
-        return hit;
+        for (List<String> step : saidSteps(said)) {
+            for (boolean exact : new boolean[]{true, false}) {
+                JSONObject hit = null;
+                for (JSONObject e : taps) {
+                    if (!names(e, step, exact)) continue;
+                    if (hit != null && hit != e) return null;
+                    hit = e;
+                }
+                if (hit != null) {
+                    String label = (hit.optString("text").strip() + " " + hit.optString("desc").strip()).strip();
+                    return obj("act", "tap", "tool", "tap", "element", hit.optString("id"), "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40));
+                }
+            }
+        }
+        return null;
+    }
+    /** Whether a control's words are one of these (exact: as said, spaces and marks aside; else by both names or by sound). */
+    private static boolean names(JSONObject e, List<String> wants, boolean exact) {
+        String text = e.optString("text").strip(), desc = e.optString("desc").strip();
+        List<String> parts = new ArrayList<>(List.of(text, desc, (text + " " + desc).strip()));
+        for (String whole : List.of(text, desc)) for (String part : whole.split("[,\\n·|]")) if (!part.isBlank()) parts.add(part.strip());
+        for (String want : wants) for (String part : parts) {
+            String have = AppNames.key(part);
+            if (have.isEmpty()) continue;
+            if (exact ? want.equals(have) : alike(want, have)) return true;
+        }
+        return false;
+    }
+    /** The ways the words said are looked for, step by step (each step a list of keys); see pressed. */
+    static List<List<String>> saidSteps(String said) {
+        List<List<String>> out = new ArrayList<>();
+        String raw = AppNames.key(said);
+        String plain = said == null ? "" : ORDER_INSIDE.matcher(PLACE_INSIDE.matcher(said.strip()).replaceAll(" ")).replaceAll(" ").strip();
+        List<String> first = new ArrayList<>(List.of(raw));
+        if (!AppNames.key(plain).equals(raw) && AppNames.key(plain).length() >= 2) first.add(AppNames.key(plain));
+        out.add(first);
+        String[] words = plain.isEmpty() ? new String[0] : plain.split("\\s+");
+        for (int n = words.length - 1; n >= 1; n--) {
+            List<String> step = new ArrayList<>();
+            for (int at = 0; at + n <= words.length; at++) {
+                String run = AppNames.key(String.join("", java.util.Arrays.copyOfRange(words, at, at + n)));
+                if ((run.matches(".*[가-힣].*") ? run.length() >= 2 : run.length() >= 3) && !step.contains(run) && !first.contains(run)) step.add(run);
+            }
+            if (!step.isEmpty()) out.add(step);
+        }
+        return out;
+    }
+    /** An order inside the words said ("…켜 줘 눌러 줘": the label is what comes before it). */
+    private static final Pattern ORDER_INSIDE = Pattern.compile("\\s*(?:을|를)?\\s*(?:켜|열어|띄워|보여|틀어|실행해)\\s*(?:줘|줘요|주세요|봐)?\\s*[.,!?]*\\s*$");
+    /** Where it is said to be ("트레이딩뷰에서"): not the control's words. */
+    private static final Pattern PLACE_INSIDE = Pattern.compile("(?:^|[,\\s])[가-힣A-Za-z0-9]{1,12}에서(?=[,.!?\\s]|$)");
+    /** Words a control may show by either name (a Korean phone shows an app's English tab, or its Korean one). */
+    private static final List<java.util.Set<String>> BOTH_NAMES = List.of(
+        java.util.Set.of("watchlist", "watchlists", "와치리스트", "워치리스트", "왓치리스트", "왓챠리스트", "와치", "워치", "관심종목", "관심목록", "관심리스트"),
+        java.util.Set.of("settings", "setting", "설정", "세팅", "환경설정"),
+        java.util.Set.of("search", "검색", "서치"),
+        java.util.Set.of("menu", "메뉴"),
+        java.util.Set.of("chart", "charts", "차트"),
+        java.util.Set.of("alerts", "alert", "얼럿", "알러트", "알림"),
+        java.util.Set.of("notifications", "notification", "알림"),
+        java.util.Set.of("profile", "프로필"),
+        java.util.Set.of("library", "보관함", "라이브러리"));
+    /** The same word by its other name, or a Hangul word sounding like the control's Latin one. */
+    public static boolean alike(String want, String have) {
+        if (want.equals(have)) return true;
+        for (java.util.Set<String> both : BOTH_NAMES) if (both.contains(want) && both.contains(have)) return true;
+        return sounds(want, have) || sounds(have, want);
+    }
+    /**
+     * A Hangul word said for a control's Latin word: as SpokenModels hears model names, with how Korean writes English UI words
+     * (watch → 와치: tch as ch; chart → 차트: an r after a vowel unsaid; explore → 익스플로어: a last e unsaid). One letter apart for longer words.
+     */
+    public static boolean sounds(String hangul, String latin) {
+        if (!hangul.matches("[가-힣]{2,}") || !latin.matches("[a-z]{3,}")) return false;
+        String a = SpokenModels.sound(SpokenModels.romanize(hangul)), b = SpokenModels.sound(latin.replace("tch", "ch").replace("x", "ks").replaceAll("(?<=[^aeiou])e$", "").replaceAll("(?<=[aeiou])r(?=[^aeiou]|$)", ""));
+        if (a.length() < 3 || b.length() < 3) return false;
+        return a.equals(b) || Math.min(a.length(), b.length()) >= 5 && SpokenModels.distance(a, b) <= 1;
     }
     private static JSONObject act(String tool, String key, String value) { return obj("act", "do", "tool", tool, key, value); }
     private static void put(Map<String, String> c, Map<String, JSONObject> acts, String name, String meaning, JSONObject act) {

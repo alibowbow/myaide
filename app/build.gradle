@@ -25,8 +25,11 @@ android {
         //  번호를 넣고 폰 조작이 통화 버튼을 누름(core/DialCall); build.py check_install_block)
         // (0.4.750: 메타 레이더가 마감 뒤 Nasdaq 일봉이 늦으면 종목 시세의 그날 종가로 '마감 시세 잠정' 계산(core/radar/Closing),
         //  일봉을 기다리는 동안 1시간 안에·실패하면 15분부터 다시(전에는 월요일까지), 화면 새로 고침과 겹친 작업은 실패가 아님)
-        versionCode 775
-        versionName '0.4.750'
+        // (0.4.751: 음성조작 12/5 기록 — 지도 옆 창으로 연 유튜브 뮤직도 검색 결과의 곡 줄을 누름, "홈으로 가 줘. 홈 화면"처럼 명령 뒤에
+        //  이름이 붙어도·내 목소리면 음악 중에도 홈·회전, 화면 조작("와치리스트 켜 줘", "… 눌러 줘")은 메인 대화가 아니라 앞 앱의 폰 작업,
+        //  한글로 말한 영어 버튼(와치리스트·Watchlist)을 찾음, 같은 맡기기는 두 번 안 함, 모드가 끝난 까닭을 폰 기록에)
+        versionCode 776
+        versionName '0.4.751'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

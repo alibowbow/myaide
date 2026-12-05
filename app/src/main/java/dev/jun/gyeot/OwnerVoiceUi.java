@@ -122,7 +122,7 @@ final class OwnerVoiceUi {
      * The model is opened once for the sheet and let go when it closes.
      */
     private void sheet() {
-        if (store.voiceControlActive) VoiceControlService.stop(activity, "목소리를 등록하는 동안 음성조작을 껐어요");
+        if (store.voiceControlActive) VoiceControlService.stop(activity, "목소리를 등록하는 동안 음성조작을 껐어요", "목소리 등록");
         Ui.Sheet sheet = ui.selectionSheet("내 목소리 등록", "아래 문장을 하나씩, 평소 명령하듯 소리 내어 읽어 주세요");
         LinearLayout group = ui.group(); TextView[] states = new TextView[OwnerVoice.LINES.length];
         for (int i = 0; i < OwnerVoice.LINES.length; i++) {

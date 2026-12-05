@@ -409,10 +409,16 @@ public final class VoiceControl {
      * whole command "홈 화면 가 줘" is the phone's fast path and is done at once). A tap with nothing playing is done as before;
      * while something plays, only when the words name what it presses.
      */
-    public static boolean dropped(JSONObject act, boolean playing, String words) {
-        if (!harmless(act) || VoiceWords.ordered(words)) return false;
+    public static boolean dropped(JSONObject act, boolean playing, String words) { return dropped(act, playing, words, false); }
+    /**
+     * owner: the voice was checked to be 준's (내 목소리만 듣기). A key, the direction or full screen named in 준's own voice is
+     * his even while a song plays (a lyric is not sung in his enrolled voice); unnamed it is still dropped. A sentence that is
+     * an order naming the act counts, with more heard after it (VoiceWords.orderedFor: "홈 홈으로 가 줘. 홈 화면").
+     */
+    public static boolean dropped(JSONObject act, boolean playing, String words, boolean owner) {
+        if (!harmless(act) || VoiceWords.ordered(words) || VoiceWords.orderedFor(act, words)) return false;
         if ("tap".equals(act.optString("tool"))) return playing && !VoiceWords.namesAct(act, words);
-        return playing || !VoiceWords.namesAct(act, words);
+        return playing && !owner || !VoiceWords.namesAct(act, words);
     }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
     public static String confirmQuestion(JSONObject act) { return confirmQuestion(act, false); }

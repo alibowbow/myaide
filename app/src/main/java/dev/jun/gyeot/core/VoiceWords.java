@@ -186,6 +186,36 @@ public final class VoiceWords {
     /** Whether the words end as an order to the phone does ("…가 줘", "…바꿔", "…내려 줄래"); a name alone ("홈으로", "세로 화면") does not. */
     public static boolean ordered(String words) { return OWNER_END.matcher(VoiceControl.flat(words)).find(); }
     /**
+     * Whether one sentence of the words is an order naming what the act does, with more heard after it (2026-12-05 12:43 기록:
+     * "홈 홈으로 가 줘. 홈 화면" over YouTube Music, 디시전 go_home 98%, dropped as a mere name because the words end in "홈 화면";
+     * "휴대폰 홈 화면으로 가 줘." had to be said again).
+     */
+    public static boolean orderedFor(JSONObject act, String words) {
+        if (words == null) return false;
+        for (String s : CLAUSE.split(words)) if (!s.isBlank() && ordered(s) && namesAct(act, s)) return true;
+        return false;
+    }
+    private static final Pattern CLAUSE = Pattern.compile("(?<!\\d)[.!?。！？,，]+(?!\\d)\\s*");
+    /**
+     * Words 디시전 or a model handed to the main chat (ask_ai) that are an order on the screen in front, not a question
+     * (2026-12-05 12:44, TradingView in front: "와치리스트 켜 줘, 트레이딩뷰에서." ask_ai 79%, then "왓챠리스트 켜 줘.", "트레이딩뷰
+     * 와치리스트 켜줘 눌러줘.", "트레이딩 뷰 와치 리스트 눌러 줘." — four hand-overs; the main chat read the watchlist through the
+     * TradingView connector and nothing on the screen moved): a whole "<글자> 눌러 줘", or a short order ending in 켜 · 열어 ·
+     * 띄워 · 눌러 · 들어가 (a "…에서" place may follow) with nothing asked (분석, 알려, 요약, 뉴스, 어때 …). They become a phone job
+     * on the app in front (the phone agent sees it and presses), never an answer read aloud.
+     */
+    public static boolean screenOrder(String words) {
+        if (words == null || words.isBlank()) return false;
+        if (!pressSaid(words).isEmpty()) return true;
+        String t = VoiceControl.flat(words);
+        if (t.length() > 40 || ASKING.matcher(t).find()) return false;
+        return SCREEN_VERB.matcher(VoiceControl.flat(PLACE_AFTER.matcher(words).replaceAll(""))).find();
+    }
+    /** A place said after the order ("…켜 줘, 트레이딩뷰에서."): one or two words ending in 에서. */
+    private static final Pattern PLACE_AFTER = Pattern.compile("(?:^|[\\s,，])(?:[가-힣A-Za-z0-9]{1,12}\\s)?[가-힣A-Za-z0-9]{1,12}에서[.!?。\\s]*$");
+    private static final Pattern SCREEN_VERB = Pattern.compile("(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)(?:줘|줘요|주세요|봐|봐요|줄래|줄래요)?$"),
+        ASKING = Pattern.compile("분석|알려|요약|정리|조사|뉴스|브리핑|설명|어때|어떤|뭐야|뭔지|무슨|얼마|왜|언제|몇|예측|전망|추천|찾아봐|검색해|말해");
+    /**
      * A piece heard beside a navigation prompt is the owner's: three letters or more, not in the navigation's register, and
      * ending as an order does, or one of the commands that name what they act on (다음 곡, 소리 줄여), or naming the mode
      * (음성조작 종료) or its model menu.

@@ -108,8 +108,10 @@ public final class VoiceControlService extends Service {
     private static final long CONFIRM_MS = 12_000;
 
     /** Ends the mode (why: a line for the status, null none). */
-    static void stop(Context context, String why) {
-        try { context.startService(new Intent(context, VoiceControlService.class).setAction(STOP).putExtra("why", why)); } catch (RuntimeException notRunning) {}
+    static void stop(Context context, String why) { stop(context, why, ""); }
+    /** from: what ended it, for the phone log's line ("가장자리 당김", "음성 대화가 켜짐" …). */
+    static void stop(Context context, String why, String from) {
+        try { context.startService(new Intent(context, VoiceControlService.class).setAction(STOP).putExtra("why", why).putExtra("from", from)); } catch (RuntimeException notRunning) {}
     }
     /**
      * Switches to the other mode the way the edge handle starts one (QuickVoiceActivity takes the microphone while visible),
@@ -161,11 +163,11 @@ public final class VoiceControlService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? STOP : intent.getAction();
-        if (STOP.equals(action)) { end(intent == null ? null : intent.getStringExtra("why")); return START_NOT_STICKY; }
+        if (STOP.equals(action)) { end(intent == null ? null : intent.getStringExtra("why"), intent == null ? "서비스 다시 시작" : intent.getStringExtra("from")); return START_NOT_STICKY; }
         if (MODEL.equals(action)) { if (running) { work.execute(this::warmWhich); relabel(); String m = modelShort(); show(m.isEmpty() ? VoiceControl.NO_AI : "다음 말부터 " + m + VoiceControl.ro(m) + " 판단해요", ""); } else stopSelf(); return START_NOT_STICKY; }
         if (OWNER.equals(action)) { if (running) ownerAgain(); else stopSelf(); return START_NOT_STICKY; }
         try { startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); }
-        catch (RuntimeException refused) { store.error("음성조작 모드를 시작하지 못했어요. 마이크 권한을 확인해 주세요."); end(null); return START_NOT_STICKY; }
+        catch (RuntimeException refused) { store.error("음성조작 모드를 시작하지 못했어요. 마이크 권한을 확인해 주세요."); end(null, "시작 실패"); return START_NOT_STICKY; }
         if (!running) begin();
         return START_NOT_STICKY;
     }
@@ -178,7 +180,7 @@ public final class VoiceControlService extends Service {
             notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "음성조작 모드", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, NOTIFICATION, new Intent(this, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "control")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        PendingIntent off = PendingIntent.getService(this, NOTIFICATION + 1, new Intent(this, VoiceControlService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent off = PendingIntent.getService(this, NOTIFICATION + 1, new Intent(this, VoiceControlService.class).setAction(STOP).putExtra("from", "알림의 끄기"), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("음성조작 모드").setContentText(line == null || line.isBlank() ? "말로 폰을 조작해요 · 소리 없이 말풍선으로 답해요" : line)
             .setStyle(line == null || line.isBlank() ? null : new Notification.BigTextStyle().bigText(line))
@@ -211,7 +213,7 @@ public final class VoiceControlService extends Service {
         String chosen = store.settings.getString(STT, VoiceControl.STT_GEMINI);
         String used = VoiceControl.stt(chosen, this::usable);
         String note = VoiceControl.sttNote(chosen, used);
-        if (used.isEmpty()) { show(note, ""); main.postDelayed(() -> { if (epoch == mine) end(null); }, VoiceControlBubble.SHOWN_MS); return; }
+        if (used.isEmpty()) { show(note, ""); main.postDelayed(() -> { if (epoch == mine) end(null, "받아쓰기 없음"); }, VoiceControlBubble.SHOWN_MS); return; }
         if (!note.isEmpty()) show(note, "");
         hear(used, mine);
     }
@@ -227,7 +229,7 @@ public final class VoiceControlService extends Service {
             // The phone's own recognizer hands over words, not sound: who said them cannot be checked (said once).
             if (hearing instanceof PhoneHearing && ownerLevel != OwnerVoice.Level.OFF) ownerTell(VoiceControl.OWNER_PHONE_STT);
         }
-        catch (Exception failed) { show(VoiceControl.MIC_BUSY, ""); main.postDelayed(() -> { if (epoch == mine) end(null); }, VoiceControlBubble.SHOWN_MS); }
+        catch (Exception failed) { show(VoiceControl.MIC_BUSY, ""); main.postDelayed(() -> { if (epoch == mine) end(null, "마이크를 못 씀"); }, VoiceControlBubble.SHOWN_MS); }
     }
     /**
      * Gemini cannot be reached (tries ran out, or the key or its quota refused): the next recognizer that can run hears from
@@ -240,12 +242,14 @@ public final class VoiceControlService extends Service {
             Hearing h = hearing; hearing = null; if (h != null) h.close();
             String next = VoiceControl.stt(VoiceControl.STT_WHISPER, id -> !VoiceControl.STT_GEMINI.equals(id) && usable(id));
             show(VoiceControl.liveDown(reason, next), "");
-            if (next.isEmpty()) { main.postDelayed(() -> { if (epoch == mine) end(null); }, VoiceControlBubble.SHOWN_MS); return; }
+            if (next.isEmpty()) { main.postDelayed(() -> { if (epoch == mine) end(null, "받아쓰기 끊김"); }, VoiceControlBubble.SHOWN_MS); return; }
             hear(next, mine);
         });
     }
     /** Ends cleanly: the microphone released, the bubble gone, the flag reset, so the edge handle starts it again. */
-    private void end(String why) {
+    private void end(String why) { end(why, ""); }
+    /** from: what ended it, in the phone log's line (2026-12-05 12:45 the mode ended right after a briefing, and the log said nothing of why). */
+    private void end(String why, String from) {
         boolean was = running; running = false; epoch++;
         main.post(this::closeAsker);
         Hearing h = hearing; hearing = null; if (h != null) h.close();
@@ -263,11 +267,11 @@ public final class VoiceControlService extends Service {
         bubble = null;
         store.voiceControlActive = false; store.changed();
         if (running_ == this) running_ = null;
-        if (was) store.phoneLog("● 음성조작 모드 끝");
+        if (was) store.phoneLog("● 음성조작 모드 끝" + (from == null || from.isBlank() ? "" : " · " + from));
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
     }
     @Override public void onDestroy() {
-        if (running) end(null);
+        if (running) end(null, "서비스가 닫힘");
         work.shutdownNow(); ownerWork.shutdown();
         super.onDestroy();
     }
@@ -793,8 +797,8 @@ public final class VoiceControlService extends Service {
         VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), ignoredLately());
         switch (local.kind()) {
             case "menu" -> { t.how = FAST; remember(words, "모델 메뉴를 엶"); t.done = clock.getAsLong(); timed(t); main.post(this::openModelMenu); rest(); return; }
-            case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요")); return; }
-            case "command:TO_VOICE" -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null); switchTo(this, QuickVoiceActivity.VOICE); }); return; }
+            case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요", "말로 끔")); return; }
+            case "command:TO_VOICE" -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null, "음성 대화로 바꿈"); switchTo(this, QuickVoiceActivity.VOICE); }); return; }
             case "command:TO_CONTROL" -> { show("지금 음성조작 모드예요", ""); return; }
             case "model" -> { changeModel(words); return; }
             case "do" -> { t.how = FAST; act(local.act(), words, local.say(), mine, t); return; }
@@ -864,23 +868,49 @@ public final class VoiceControlService extends Service {
         }
         final String by = who;
         switch (d.kind()) {
-            case STOP -> main.post(() -> end("음성조작을 껐어요"));
-            case SWITCH -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null); switchTo(this, QuickVoiceActivity.VOICE); }); }
+            case STOP -> main.post(() -> end("음성조작을 껐어요", "말로 끔 (" + by + ")"));
+            case SWITCH -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null, "음성 대화로 바꿈"); switchTo(this, QuickVoiceActivity.VOICE); }); }
             case IGNORE -> { remember(words, "무시함"); timed(t); rest(); }
-            case ASK -> hand(d, words, by, t, playing);
-            case DO -> {
-                // With the words: the end of guidance or of the app in front on words that say nothing of what ("꺼 줘") is asked too.
-                // A key, the direction, full screen or a plain tap picked for words that do not ask for it: dropped, never asked.
-                // A phone job that reaches no one, said as an order ("길찾기 버튼 눌러줘") or in 준's enrolled voice: done, even on music.
-                boolean loud = playingNow();
-                JSONObject meant = VoiceWords.meant(d.act(), words);
-                // A call or a 카톡 to someone in 준's checked voice (바로 걸고 보내기): no question, the call placed (OwnerReach).
-                boolean direct = ownerReach() && OwnerReach.direct(meant, loud, words, ownerSure);
-                if (VoiceControl.dropped(meant, loud, words)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); }
-                else if (!direct && VoiceControl.confirmFirst(meant, loud, words, ownerSure)) ask(d.act(), words, by, t, loud);
-                else act(d.act(), words, direct ? "" : d.say(), mine, t, direct);
+            case ASK -> {
+                // An order on the screen in front handed to the main chat ("와치리스트 켜 줘, 트레이딩뷰에서", "… 눌러 줘"): the phone
+                // agent does it on that app (VoiceWords.screenOrder), never an answer read aloud while nothing moves.
+                JSONObject job = onScreen(words);
+                if (job == null) hand(d, words, by, t, playing);
+                else { store.phoneLog("  · 음성조작 · 화면 조작이라 메인 대화 대신 폰 작업으로 · " + job.optString("app")); decided(job, "", words, by, t, mine); }
             }
+            case DO -> decided(d.act(), d.say(), words, by, t, mine);
         }
+    }
+    /**
+     * An act a model or 디시전 chose. With the words: the end of guidance or of the app in front on words that say nothing of what
+     * ("꺼 줘") is asked too. A key, the direction, full screen or a plain tap picked for words that do not ask for it: dropped,
+     * never asked. A phone job that reaches no one, said as an order ("길찾기 버튼 눌러줘") or in 준's enrolled voice: done, even on music.
+     */
+    private void decided(JSONObject chosen, String say, String words, String by, VoiceSteps.Timing t, long mine) {
+        boolean loud = playingNow();
+        JSONObject meant = VoiceWords.meant(chosen, words);
+        // A call or a 카톡 to someone in 준's checked voice (바로 걸고 보내기): no question, the call placed (OwnerReach).
+        boolean direct = ownerReach() && OwnerReach.direct(meant, loud, words, ownerSure);
+        if (VoiceControl.dropped(meant, loud, words, ownerSure)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); }
+        else if (!direct && VoiceControl.confirmFirst(meant, loud, words, ownerSure)) ask(chosen, words, by, t, loud);
+        else act(chosen, words, direct ? "" : say, mine, t, direct);
+    }
+    /**
+     * The words as a phone job on the app in front, when they are an order on its screen (VoiceWords.screenOrder) and an app
+     * other than this one and the home screen is in front; null otherwise (the main chat's, as before).
+     */
+    private JSONObject onScreen(String words) {
+        if (!VoiceWords.screenOrder(words)) return null;
+        String front = PhoneService.frontApp();
+        if (front == null || front.isEmpty() || front.equals(getPackageName()) || front.startsWith("com.android.systemui") || homes().contains(front)) return null;
+        return obj("act", "do", "tool", "phone_job", "app", MediaNow.label(this, front), "request", words);
+    }
+    /** The phone's home screens (their packages). */
+    private java.util.Set<String> homes() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try { for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)) if (r.activityInfo != null) out.add(r.activityInfo.packageName); }
+        catch (RuntimeException unreadable) { /* none known */ }
+        return out;
     }
     /** How an utterance done with no AI is named in its times. */
     private static final String FAST = "빠른 길";
@@ -903,6 +933,8 @@ public final class VoiceControlService extends Service {
     // ── 맡기기: a request no tool does, handed to the main chat and told aloud (core/VoiceBrief) ──────────
     /** Hand-overs whose answer has not been told yet (reply ids). */
     private final java.util.Set<Long> briefsDue = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** What each hand-over asked (reply id → the words heard): the same asked again while it is answered is not handed over twice. */
+    private final java.util.Map<Long, String> briefWords = new java.util.concurrent.ConcurrentHashMap<>();
     /**
      * The owner's request handed to the main chat's AI (a TradingView connector, web search, the browser, the app's jobs), said
      * at once ("LAES 차트 볼게요 · 끝나면 말씀드릴게요"), the answer read aloud as a short briefing when it comes; why not, aloud,
@@ -910,6 +942,15 @@ public final class VoiceControlService extends Service {
      */
     private void hand(VoiceControl.Decision d, String words, String who, VoiceSteps.Timing t, boolean playing) {
         if (VoiceBrief.dropped(words, playing, ownerSure)) { remember(words, "무시함 · 맡길 말 아님"); timed(t); rest(); return; }
+        for (Long due : briefsDue) {
+            String asked = briefWords.get(due);
+            if (asked != null && VoiceBrief.again(asked, words)) {
+                remember(words, "무시함 · 앞의 부탁과 같음"); t.done = clock.getAsLong(); timed(t);
+                store.phoneLog("  · 음성조작 · 앞의 부탁과 같아서 다시 맡기지 않음 · " + asked);
+                show(VoiceBrief.ALREADY, ""); sayLine(VoiceBrief.ALREADY, false);
+                return;
+            }
+        }
         String judged = d.act().optString("request");
         String ack = VoiceBrief.ack(d.say());
         long[] id = {0};
@@ -920,7 +961,7 @@ public final class VoiceControlService extends Service {
         };
         try {
             stage(VoiceSteps.Stage.DOING, "");
-            synchronized (id) { id[0] = briefs.ask(store, words, VoiceBrief.note(judged, words), heard); briefsDue.add(id[0]); }
+            synchronized (id) { id[0] = briefs.ask(store, words, VoiceBrief.note(judged, words), heard); briefWords.put(id[0], words); briefsDue.add(id[0]); }
         } catch (Exception failed) {
             t.done = clock.getAsLong(); timed(t);
             String line = VoiceBrief.failed(MyTubeActivity.friendly(failed, "메인 대화의 AI를 확인해 주세요"));
@@ -940,6 +981,7 @@ public final class VoiceControlService extends Service {
     }
     /** A hand-over's reply ended (the work thread): its briefing read aloud, or why it could not answer. */
     private void briefed(long reply, String words) {
+        briefWords.remove(reply);
         if (!briefsDue.remove(reply) || !running) return;
         JSONObject m = briefs.reply(store, reply);
         String state = m == null ? "" : m.optString("state");
@@ -1014,7 +1056,7 @@ public final class VoiceControlService extends Service {
         // name what it presses (a lyric may have picked it: VoiceControl.dropped); then PhoneService's own gate.
         JSONObject tap = new JSONObject(c.act().toString()).put("tool", "tap").put("request", words);
         boolean loud = playingNow();
-        if (VoiceControl.dropped(tap, loud, words)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); return null; }
+        if (VoiceControl.dropped(tap, loud, words, ownerSure)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); return null; }
         if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, DECISION, t, loud); return null; }
         tap(tap, words, mine, t);
         return null;
@@ -1417,7 +1459,7 @@ public final class VoiceControlService extends Service {
             Ear e = ears.apply(src);
             e.start(new Microphone.Sink() {
                 @Override public void audio(byte[] pcm) { if (ear == e) frame(pcm); }
-                @Override public void error(String message) { if (ear == e && !closed) { show("마이크 입력이 끊겼어요", ""); main.post(() -> end(null)); } }
+                @Override public void error(String message) { if (ear == e && !closed) { show("마이크 입력이 끊겼어요", ""); main.post(() -> end(null, "마이크 입력 끊김")); } }
             });
             ear = e; checkAt = 0; openedAt = clock.getAsLong(); sounded = false;
         }

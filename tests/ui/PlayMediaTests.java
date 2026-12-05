@@ -323,6 +323,23 @@ public class PlayMediaTests {
         assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("‘사랑하게 될 거야’ 줄을 누름"));
     }
     /**
+     * 2026-12-05 12:37 (펼친 폴드, 길안내 중): "유튜브 뮤직으로 한노로 사랑하게 될 거야 틀어 줘" opened YouTube Music beside the map
+     * ("옆에 adjacent(홈에서)"), left its results page as it was and said "재생 확인 안 됨 · 6.2초"; the same words again opened it
+     * full and its row was pressed. Beside the map the row is pressed too, and the map stays beside it.
+     */
+    @Test public void besideTheMapTheResultsRowIsPressedToo() throws Exception {
+        installMusic();
+        parts.front = NMAP; parts.wide = true;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        parts.rows = results("재생"); parts.rowPlays = music("사랑하게 될 거야", NowPlaying.PLAYING); parts.press = "";
+        JSONObject result = play(PlayRequest.of("유튜브 뮤직으로 한노로 사랑하게 될 거야 틀어 줘"));
+        assertEquals("opened beside the map", 1, parts.besides.size());
+        assertEquals("the row pressed in YouTube Music · " + app.store().phoneLogText(), List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optString("say").contains("사랑하게 될 거야"));
+        assertEquals("the map stays beside it", "네이버 지도", result.optString("beside"));
+        assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("‘사랑하게 될 거야’ 줄을 누름") && app.store().phoneLogText().contains("재생 확인"));
+    }
+    /**
      * 01:36: "입춘 말고 사랑하게 될 거야 들어줘" with 입춘 playing: the top card said 일시중지, so "‘재생’ 버튼을 못 찾았어요". The row is
      * there, and pressed; YouTube Music, as said before 말고, stays the player.
      */

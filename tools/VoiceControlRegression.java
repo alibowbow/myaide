@@ -48,6 +48,73 @@ final class VoiceControlRegression {
      * 내 목소리 전화 without 전화 권한 (2026-12-05: 0.4.748 with CALL_PHONE was refused at install as a phishing app): the dialer's
      * call button is pressed only while it shows that very number, by its whole name, once.
      */
+    /**
+     * 2026-12-05 12:37~12:45 폰 기록 (펼친 폴드, 길안내·유튜브 뮤직 중): "홈 홈으로 가 줘. 홈 화면" go_home 98% dropped as a mere name;
+     * TradingView in front, "와치리스트 켜 줘, 트레이딩뷰에서" and three more ways handed to the main chat four times while the
+     * screen never moved; "트레이딩 뷰 와치 리스트 눌러 줘" found no button.
+     */
+    private static void day1205() throws Exception {
+        JSONObject home = new JSONObject().put("act", "do").put("tool", "phone_key").put("key", "home");
+        check(!VoiceControl.dropped(home, true, "홈 홈으로 가 줘. 홈 화면"), "an order naming home, then a name heard after it: done over music");
+        check(VoiceWords.orderedFor(home, "홈 홈으로 가 줘. 홈 화면"), "the order is one sentence of it");
+        check(VoiceControl.dropped(home, true, "홈 화면"), "a name alone over music, voice unknown: dropped as before");
+        check(!VoiceControl.dropped(home, true, "홈 화면", true), "the same name in 준's checked voice: done");
+        check(VoiceControl.dropped(home, true, "집에 가고 싶어", true), "words naming no key, even in his voice: dropped");
+        check(VoiceControl.dropped(home, true, "사랑해 줘. 홈 화면"), "an order naming something else, then the key's name: still a name");
+        JSONObject turn = new JSONObject().put("act", "do").put("tool", "rotation").put("mode", "portrait");
+        check(VoiceControl.dropped(turn, true, "세로 화면"), "a video's \"세로 화면\": dropped");
+        check(!VoiceControl.dropped(turn, true, "세로 화면", true), "in 준's voice: done");
+        check(VoiceControl.dropped(turn, false, "가 줘. 다음", true), "naming nothing: dropped, owner or not");
+
+        // An order on the screen in front, handed over: a phone job there.
+        for (String w : new String[]{"와치리스트 켜 줘, 트레이딩뷰에서.", "왓챠리스트 켜 줘.", "트레이딩뷰 와치리스트 켜줘 눌러줘.", "트레이딩 뷰 와치 리스트 눌러 줘.", "설정 열어 줘", "차트 띄워 줘"})
+            check(VoiceWords.screenOrder(w), "an order on the screen: " + w);
+        for (String w : new String[]{"트레이딩뷰의 실스크 차트 분석해 줘.", "오늘 뉴스 알려 줘", "LAES 주가 어때?", "화면 가져와.", "실스크 실스크", "엔비디아 실적 요약해 줘", "와치리스트 종목 뭐야?", ""})
+            check(!VoiceWords.screenOrder(w), "a question or no order, still the main chat's: " + w);
+
+        // The button said in Korean, shown in English (or by its Korean name), the app's name and the order inside left out.
+        JSONObject tv = new JSONObject().put("snapshot_id", "s9").put("app", "com.tradingview.tradingviewapp").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "Watchlist").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "Chart").put("flags", "click"))
+            .put(new JSONObject().put("id", "e3").put("desc", "Explore, Tab 3 of 5").put("flags", "click"))
+            .put(new JSONObject().put("id", "e4").put("text", "Menu").put("flags", "click"))
+            .put(new JSONObject().put("id", "e5").put("text", "SEALSQ Corp").put("flags", "click")));
+        for (String said : new String[]{"트레이딩뷰 와치리스트 켜줘", "트레이딩 뷰 와치 리스트", "와치리스트", "워치리스트", "왓챠리스트", "관심 종목", "Watchlist"}) {
+            JSONObject hit = VoiceDecision.pressed(tv, said);
+            same("e1", hit == null ? "" : hit.optString("element"), "Watchlist for ‘" + said + "’");
+        }
+        same("e2", String.valueOf(VoiceDecision.pressed(tv, "차트") == null ? "" : VoiceDecision.pressed(tv, "차트").optString("element")), "차트 is Chart (an r after a vowel unsaid)");
+        same("e3", String.valueOf(VoiceDecision.pressed(tv, "익스플로어") == null ? "" : VoiceDecision.pressed(tv, "익스플로어").optString("element")), "익스플로어 is the part ‘Explore’ of a tab's description");
+        same("e4", String.valueOf(VoiceDecision.pressed(tv, "메뉴 열어 줘") == null ? "" : VoiceDecision.pressed(tv, "메뉴 열어 줘").optString("element")), "메뉴, the order inside left out");
+        check(VoiceDecision.pressed(tv, "트레이딩뷰") == null, "the app's own name presses nothing");
+        check(VoiceDecision.pressed(tv, "알림") == null, "nothing like it: none");
+        check(VoiceDecision.alike("세팅", "settings") && VoiceDecision.sounds("세팅", "settings"), "세팅 sounds like settings");
+        check(!VoiceDecision.sounds("엄마", "menu") && !VoiceDecision.sounds("리스트", "chart"), "unlike words are not alike");
+        // Exact words still come first: an exact 검색 and an English Search on one screen are not two.
+        JSONObject both = new JSONObject().put("snapshot_id", "s10").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "검색").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "Search").put("flags", "click")));
+        same("e1", VoiceDecision.pressed(both, "검색").optString("element"), "the exact word wins over its other name");
+        // Two different controls at the same step are not one.
+        JSONObject two = new JSONObject().put("snapshot_id", "s11").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "Watchlist").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "관심종목").put("flags", "click")));
+        check(VoiceDecision.pressed(two, "와치리스트") == null, "Watchlist and 관심종목 both: not one");
+        // The old cases hold (record0129's screen): a run of the words never makes a second 확인 one.
+        JSONObject map = new JSONObject().put("snapshot_id", "s7").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e4").put("desc", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e5").put("text", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e1").put("text", "길찾기").put("flags", "click")));
+        check(VoiceDecision.pressed(map, "확인 버튼") == null, "two 확인 stay the model's");
+        same("e1", VoiceDecision.pressed(map, "네이버 지도 길 찾기").optString("element"), "길 찾기 inside longer words");
+
+        // The same hand-over asked again while it is answered: not handed over twice.
+        check(VoiceBrief.again("와치리스트 켜 줘, 트레이딩뷰에서.", "트레이딩뷰 와치리스트 켜줘"), "the same, said another way");
+        check(VoiceBrief.again("트레이딩뷰의 실스크 차트 분석해 줘.", "트레이딩뷰 실스크 차트 분석해 줘"), "the same analysis");
+        check(!VoiceBrief.again("트레이딩뷰의 실스크 차트 분석해 줘.", "오늘 날씨 알려 줘"), "another question goes");
+        check(!VoiceBrief.again("엔비디아 실적 알려 줘", "테슬라 뉴스 알려 줘"), "another company goes");
+    }
+
     private static void dial1205() {
         same("01012345678", DialCall.digits("010-1234-5678"), "a number's digits");
         same("01012345678", DialCall.digits("+82 10-1234-5678"), "+82 is 0");
@@ -151,7 +218,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

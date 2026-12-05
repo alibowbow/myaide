@@ -39,6 +39,26 @@ public final class VoiceBrief {
         return playing && !ownerSure && !asks(words);
     }
 
+    /**
+     * Whether the words ask again what a hand-over still being answered asks (2026-12-05 12:44: four hand-overs of "와치리스트 켜
+     * 줘" said four ways within 35 s): most of their letter pairs are the same, spaces and marks aside. Not handed over again.
+     */
+    public static boolean again(String pending, String words) {
+        java.util.List<String> a = pairs(pending), b = pairs(words);
+        if (a.isEmpty() || b.isEmpty()) return false;
+        java.util.List<String> left = new java.util.ArrayList<>(b); int same = 0;
+        for (String p : a) if (left.remove(p)) same++;
+        return 2.0 * same / (a.size() + b.size()) >= 0.6;
+    }
+    private static java.util.List<String> pairs(String words) {
+        String t = VoiceControl.flat(words).replaceAll("(?:해|해줘|줘|줘요|주세요|봐)$", "");
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = 0; i + 1 < t.length(); i++) out.add(t.substring(i, i + 2));
+        return out;
+    }
+    /** Said when the words ask what is already being looked up. */
+    public static final String ALREADY = "앞의 부탁을 알아보는 중이에요 · 끝나면 말씀드릴게요";
+
     /** Said at once when no line of the judge's fits (it never claims the work done). */
     public static final String TAKEN = "알아볼게요";
     /** Added to what is said at once: the answer will be said when it comes. */
