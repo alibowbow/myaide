@@ -37,8 +37,11 @@ android {
         // (0.4.754: 앞 화면에 AI가 있으면(AI 브라우저·작업창·영상 대화·선생님·연구실·프로젝트) 음성조작의 말을 그 AI가 받고, 브라우저의
         //  새 탭·탭 닫기·새로고침·뒤로·스크롤은 AI 없이 바로; 메인 대화가 앞이면 맡기기 말풍선을 띄우지 않음; 음악·도로 소음 속에서도
         //  목소리 문이 열리게 목소리 대역(300 Hz 위)으로 재고, 길안내를 막 시작한 1분 안에 장소 이름만 다시 말하면 그곳으로 다시 안내)
-        versionCode 784
-        versionName '0.4.759'
+        // (0.4.760: 그물 — 폰 조작이 지나간 화면과 길을 폰 안에만 배워, 앱이 다른 화면에서 열려도 아는 길로 돌아가고 처음 시키는 일도
+        //  아는 길을 묶음 한 번으로(폰월드 처음 하는 일 5.94 → 3.78턴); 설정 → 한마디 루틴의 '그물'에서 앱별로 보고 잊기; 음성조작의
+        //  "들퍼레 하이파이 가죠"·"LP 플레이어"·"엘피 재생기"는 홈의 LP 페이지로, "다시 홈 화면으로 가죠"는 빠른 길)
+        versionCode 785
+        versionName '0.4.760'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

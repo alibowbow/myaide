@@ -45,6 +45,33 @@ public final class VoiceWords {
         String name = m.matches() ? m.group(1).strip() : playing ? "" : w;
         return "browser".equals(AppNavigation.ownScreenNamed(name)) && AppNavigation.ownFirst(name) ? name : "";
     }
+    /**
+     * The LP page of the home screen (들퍼레 하이파이) by its names, as a recognizer writes them: 2026-12-06 02:58, "들판에 하이파이
+     * 가죠." ignored by 디시전 (56%), "LPG 재생기 가져." played ‘LPG’ on YouTube (play 64%), "알피지 말고 엘피 플레이어." 25 s in a
+     * model for nothing, "들판의 LP 플레이어" ignored. 들퍼레 (들판에·들판의·델퍼레 …) 하이파이, LP (엘피·LPG·알피지) 플레이어·재생기·
+     * 페이지, 턴테이블, 레코드·카세트 플레이어; a bare 하이파이 or LP only with a verb.
+     */
+    private static final Pattern LP_NAME = Pattern.compile("^(?:(?:들|델|덜|딜)(?:퍼|프|파|펴|판)(?:레|래|러|에|의|레의|레에)?)?"
+        + "(?:하이파이|hifi|(?:lp|엘피|lpg|엘피지|알피|알피지|레코드|카세트|테이프)(?:플레이어|플레이어|재생기|페이지|판)|턴테이블|lp|엘피)(?:페이지|화면|판)?$");
+    private static final Pattern LP_STRONG = Pattern.compile("플레이어|재생기|페이지|턴테이블|(?:들|델|덜|딜)(?:퍼|프|파|펴|판)");
+    /** "… 가자 / 가죠 / 가져(가자) / 갑시다 / 넘겨 / 열어 / 켜 / 띄워 / 보여 / 틀어 / 들어가 / 이동해 (줘)". */
+    private static final Pattern LP_GO = Pattern.compile("^(.{1,24}?)(?:으로|로|에|좀)*(?:가자|가죠|가져|가|갑시다|넘겨|넘어가|열어|켜|띄워|보여|틀어|들어가|이동해|이동하자|돌려)"
+        + "(?:줘|줘요|주세요|줄래|줄래요|봐|자|죠|요)?$");
+    /**
+     * Whether words go to the LP page: one of its names with a verb of going or opening, or a name that can mean nothing else
+     * (LP 플레이어, 들퍼레 하이파이) alone; "X 말고 Y" or "아니 Y" goes by Y. Never a song to play: "LPG 재생기" is the page, not ‘LPG’.
+     */
+    public static boolean lpPage(String words) {
+        if (words == null || words.isBlank()) return false;
+        String t = VoiceControl.flat(words);
+        int instead = t.lastIndexOf("말고");
+        if (instead >= 0) t = t.substring(instead + 2);
+        t = t.replaceFirst("^(?:아니|아니야|아니고|아니요|그게아니라)", "").replaceFirst("^(?:저기|좀|다시|그)+", "");
+        if (t.isEmpty() || t.length() > 30) return false;
+        Matcher go = LP_GO.matcher(t);
+        if (go.matches() && LP_NAME.matcher(go.group(1)).matches()) return true;
+        return LP_NAME.matcher(t).matches() && LP_STRONG.matcher(t).find();
+    }
     /** Words that make it more than one thing to open ("카톡 열어서 엄마한테 보내 줘"). */
     private static final Pattern MORE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게");
     /**
@@ -91,7 +118,7 @@ public final class VoiceWords {
 
     private static final String PHONE = "(?:내|우리)?(?:휴대폰|핸드폰|스마트폰|폰)?(?:의)?";
     /** Before the name: a filler. After the verb: a polite or plain ending ("…가 줘", "…내려 주세요", "…돌려 봐"). */
-    private static final String LEAD = "^(?:저기|좀)?", P = "(?:줘|줘요|주세요|줄래|줄래요|요|봐|봐요|라)?", ASKED = "(?:줘|줘요|주세요|줄래|줄래요)";
+    private static final String LEAD = "^(?:저기|좀|다시|얼른|빨리)*", P = "(?:줘|줘요|주세요|줄래|줄래요|요|봐|봐요|라)?", ASKED = "(?:줘|줘요|주세요|줄래|줄래요)";
     // Every one needs its verb (가 · 이동해 · 눌러 · 보여 · 내려 · 바꿔 · 돌려 …): the thing's name alone ("홈으로!" on baseball radio,
     // "세로 화면" · "가로 모드" in a video about Shorts, "알림창") is talk, and was done at once. A bare 홈 (no 화면) also needs
     // 가자 or the asking ending: "홈으로 가" is a third-base coach's.
@@ -577,6 +604,7 @@ public final class VoiceWords {
         if (!to.isEmpty()) return of("do", "", "tool", "navigate", "destination", to);
         String browser = opensOwnBrowser(words, playing);
         if (!browser.isEmpty()) return of("do", "AI 브라우저 열었어요", "tool", "open_app", "app", browser);
+        if (lpPage(words)) return of("do", "LP 페이지로 넘겼어요", "tool", "home_page", "page", "LP");
         String named = opens(words);
         if (!named.isEmpty() && app != null) {
             String label = app.apply(named, playing);

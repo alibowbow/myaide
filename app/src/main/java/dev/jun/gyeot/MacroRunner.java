@@ -137,6 +137,8 @@ final class MacroRunner {
         MacroPlay.Hooks h = new MacroPlay.Hooks() {
             @Override public void step(int i, Macros.Step step) { if (job != null) { BuddyJobs.progress(job, i + 1, appName(c, step.app()), Macros.what(step)); ongoing(c, m, i, job); } }
             @Override public void log(String line) { store.phoneLog(line); }
+            // 그물 (PhoneNets): a step whose control is not there because the app came up elsewhere goes back the way it was seen.
+            @Override public dev.jun.gyeot.core.PhoneNet net() { return PhoneNets.get(c); }
             @Override public boolean ask(int i, String what) throws Exception { return MacroRunner.ask(c, m, i, what, control); }
             @Override public MacroPlay.Repair repair(int i, Macros.Step step) throws Exception {
                 Repair r = phone.repair(c, control, m, i, step, unattended);

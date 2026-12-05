@@ -135,6 +135,28 @@ final class VoiceControlRegression {
         check(!"".equals(VoiceWords.rerouted("남해 휴게소", "남해고속도로 휴게소", 10_000, false, true)), "a name ending like a verb stem (남해) stays a name");
     }
 
+    /**
+     * 2026-12-06 02:57~02:58 (홈 화면, then YouTube playing ‘LPG’): "들판에 하이파이 가죠." ignored (디시전 56%), "LPG 재생기 가져." played
+     * ‘LPG’ on YouTube (play 64%), "알피지 말고 엘피 플레이어." 24.6 s in 디시전 → Nemotron Ultra for nothing, "들판의 LP 플레이어" ignored;
+     * "다시 홈 화면으로 가죠." took 디시전 (go_home 97%) instead of the quick way. The LP page (들퍼레 하이파이) by its names, no model.
+     */
+    private static void lp1206() throws Exception {
+        for (String w : new String[]{"들판에 하이파이 가죠.", "LPG 재생기 가져.", "알피지 말고 엘피 플레이어.", "들판의 LP 플레이어", "들퍼레 하이파이 가자",
+                "하이파이 가자", "LP 플레이어 열어 줘", "엘피 페이지로 넘겨 줘", "턴테이블 보여 줘", "LP 페이지로 가 줘", "아니 LP 재생기", "들퍼레 하이파이"}) {
+            for (boolean playing : new boolean[]{false, true}) {
+                dev.jun.gyeot.core.VoiceWords.Local l = local(w, false, playing, false);
+                same("do", l.kind(), "the LP page, no model" + (playing ? " (over music)" : "") + ": " + w);
+                same("home_page", l.act().optString("tool"), "its act: " + w);
+                same("LP", l.act().optString("page"), "its page: " + w);
+            }
+        }
+        for (String w : new String[]{"LPG 충전소 가자", "LPG", "하이파이", "LP", "엘피 판 샀어", "턴테이블 위에 돌아가는", "레코드 가게 가자", "카세트 테이프 어디 있지?", "LPG 틀어 줘"})
+            check(!VoiceWords.lpPage(w), "not the LP page: " + w);
+        does("다시 홈 화면으로 가죠.", false, false, "do", "phone_key", "key", "home");
+        does("다시 홈 화면으로 가죠.", true, false, "do", "phone_key", "key", "home");
+        check(VoiceDecision.options("LPG 재생기 가져", List.of(), null, List.of()).criteria().containsKey("lp_page"), "디시전 has the LP page to pick");
+    }
+
     private static void noise1205() {
         java.util.Random r = new java.util.Random(5);
         int frames = 120, n = frames * 1600;
@@ -404,7 +426,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

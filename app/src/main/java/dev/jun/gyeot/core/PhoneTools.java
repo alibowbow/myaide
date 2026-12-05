@@ -65,6 +65,8 @@ public final class PhoneTools {
         for (String[] alias : APP_ALIASES) if (compactName(wanted).equals(alias[0])) best = Math.max(best, match(label, alias[1]));
         return best;
     }
+    /** The compacted spoken names of APP_ALIASES (유튜브뮤직, 카톡 …), for finding an app a request names. */
+    public static java.util.List<String> spokenNames() { java.util.List<String> out = new java.util.ArrayList<>(); for (String[] a : APP_ALIASES) out.add(a[0]); return out; }
     /** Spoken names of common apps whose launcher label differs: {compacted spoken name, label to look for}. */
     private static final String[][] APP_ALIASES = {
         {"유튜브", "youtube"}, {"유투브", "youtube"}, {"유튜브뮤직", "youtube music"}, {"크롬", "chrome"}, {"구글크롬", "chrome"},

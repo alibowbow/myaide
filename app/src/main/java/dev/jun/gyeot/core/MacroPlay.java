@@ -41,6 +41,8 @@ public final class MacroPlay {
         default Repair repair(int i, Macros.Step step) throws Exception { return null; }
         /** The repair used this control: the macro keeps it. */
         default void repaired(int i, Macros.Target target) {}
+        /** The phone's map (그물), for a way back to a control the app came up away from; null for none. */
+        default PhoneNet net() { return null; }
     }
     /** What the phone agent made of a gone step: whether it did it, on which control (null when not known), and why not. */
     public record Repair(boolean done, Macros.Target target, String why) {}
@@ -156,8 +158,9 @@ public final class MacroPlay {
      */
     private static Found locate(Macros.Macro m, int i, Macros.Step step, Macros.Step scroll, String after, Phone p, Hooks h, long until, boolean quick, String goal) throws Exception {
         int[] held = null; String still = ""; boolean scrollEnd = scroll == null, entered = !Macros.TYPE.equals(after), restarted = quick || !Macros.OPEN.equals(after);
-        long since = p.now(); String other = "", error = ""; int calmFor = 0, hunt = 1;
-        Set<String> closed = new HashSet<>();
+        long since = p.now(); String other = "", error = ""; int calmFor = 0, hunt = 1, netMoves = 0;
+        Set<String> closed = new HashSet<>(), been = new HashSet<>();
+        PhoneNet net = h.net(); String wanted = step.target() == null ? "" : step.target().label();
         while (p.now() < until) {
             p.check();
             JSONObject screen = p.read();
@@ -201,6 +204,20 @@ public final class MacroPlay {
                     still = ""; continue;
                 }
                 if (!entered) { entered = true; p.act(obj("action", "press_enter"), goal); still = ""; calmFor = 0; continue; }
+                // The map's way back to where the control was seen, right after the app opened (it came up on another tab, room
+                // or player): before opening it afresh, and in a voice route too (going back ends no navigation the way a fresh
+                // start does). Further on, a control not there means another screen than recorded: never gone elsewhere for it.
+                if (net != null && Macros.OPEN.equals(after) && !wanted.isBlank() && netMoves < PhoneNet.MOVES && been.add(sign)) {
+                    JSONObject way = net.next(screen, wanted);
+                    if (way != null) {
+                        netMoves++; put(way, PhoneBatch.UNSEEN, true);
+                        String what = PhoneNet.said(way, screen);
+                        JSONObject value = p.act(way, goal);
+                        if (value.optBoolean("ok")) h.log("  · 그물: " + what + "(으)로 ‘" + wanted + "’ 있던 화면으로");
+                        else netMoves = PhoneNet.MOVES;
+                        still = ""; calmFor = 0; continue;
+                    }
+                }
                 if (!restarted && p.now() - since > 2500) {
                     restarted = true;
                     JSONObject fresh = Macros.action(Macros.Step.open(step.app(), "", 0)); put(fresh, "fresh", true);
