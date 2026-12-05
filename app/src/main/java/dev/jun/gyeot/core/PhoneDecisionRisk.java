@@ -31,6 +31,7 @@ public final class PhoneDecisionRisk {
         JSONObject current = evidence.optJSONObject("current");
         return "tap".equals(action) && navigationControl(target, current == null ? "" : current.optString("app"), current != null && current.optBoolean("composer"));
     }
+    private static final Pattern SEARCH_BAR = Pattern.compile(".{0,40}검색(?:하기)?|search.{0,40}");
     /** Navigation labels a tap may press without the user's words: back, close a menu, more, tabs and the like. */
     private static final Set<String> NAVIGATION = Set.of("back", "navigateup", "navigate up", "forward", "home", "menu", "moreoptions", "more options", "more", "refresh", "close",
         "뒤로", "뒤로가기", "이전화면", "앞으로", "홈", "메뉴", "새로고침", "목록", "더보기", "옵션더보기", "닫기", "메뉴닫기", "접기", "펼치기", "맨위로", "처음으로",
@@ -185,6 +186,9 @@ public final class PhoneDecisionRisk {
         if (label.isEmpty()) return false;
         String lower = label.toLowerCase(Locale.ROOT), compact = lower.replaceAll("\\s+", "");
         if (NAVIGATION.contains(lower) || NAVIGATION.contains(compact)) return true;
+        // A search bar that opens the app's search screen ("장소, 버스, 지하철, 주소 검색", "Search YouTube Music"); 폰월드 1라운드:
+        // it was a turn of its own for the model in every 네이버 지도 길안내.
+        if (SEARCH_BAR.matcher(compact).matches() && !rowAction(label) && !CONSEQUENTIAL_EN.matcher(label.replaceAll("(?i)^search\\b", "")).find()) return true;
         // A label that opens a read screen ("결제 내역", "주문 조회", "Order history", "선물하기 내역") is navigation too (L1).
         if (AutomationGate.readNavigationLabel(label) || AutomationGate.sectionReadLabel(label)) return true;
         if (forbiddenTarget(target)) return false;

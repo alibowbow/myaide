@@ -1,6 +1,7 @@
 package dev.jun.gyeot.core;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -50,15 +51,23 @@ public final class Macros {
      * siblings, bounds and the screen's size then, whether it is a field, and host: the clickable row that took the click when
      * what was recorded is the label inside it (null when the control is itself labeled).
      */
-    public record Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host, String pick) {
+    public record Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host, String pick, String state) {
         public Target {
-            vid = s(vid); text = clip(text, 120); desc = clip(desc, 120); hint = clip(hint, 120); cls = s(cls); role = s(role); pick = s(pick);
+            vid = s(vid); text = clip(text, 120); desc = clip(desc, 120); hint = clip(hint, 120); cls = s(cls); role = s(role); pick = s(pick); state = SwitchState.given(state);
             box = box == null || box.length != 4 ? new int[4] : box; screen = screen == null || screen.length != 2 ? new int[2] : screen;
             if (edit) text = "";
         }
         public Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host) {
-            this(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, "");
+            this(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, "", "");
         }
+        public Target(String vid, String text, String desc, String hint, String cls, String role, int idx, int[] box, int[] screen, boolean edit, Target host, String pick) {
+            this(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, pick, "");
+        }
+        /**
+         * The same control with the state a tap on it left its switch in (SwitchState: "on", "off"; "" not a switch): a run
+         * that finds the switch there already leaves it (폰월드 2라운드: a learned "다크 모드 켜 줘" turned it off when on).
+         */
+        public Target withState(String state) { return new Target(vid, text, desc, hint, cls, role, idx, box, screen, edit, host, pick, state); }
         /** A learned route's result row: the item whose words hold its blank's (SLOT; its text is the blank, or the words that fill it). */
         public boolean slot() { return SLOT.equals(pick); }
         /** What a person calls it: its text, description or hint, else its host's ("" for an unlabeled one). */
@@ -75,12 +84,13 @@ public final class Macros {
             if (edit) put(o, "edit", true);
             if (host != null) put(o, "host", host.json());
             if (!pick.isEmpty()) put(o, "pick", pick);
+            if (!state.isEmpty()) put(o, "state", state);
             return o;
         }
         public static Target of(JSONObject o) {
             if (o == null) return null;
             return new Target(o.optString("vid"), o.optString("text"), o.optString("desc"), o.optString("hint"), o.optString("cls"), o.optString("role"),
-                o.optInt("idx", -1), ints(o.optJSONArray("box"), 4), ints(o.optJSONArray("screen"), 2), o.optBoolean("edit"), of(o.optJSONObject("host")), o.optString("pick"));
+                o.optInt("idx", -1), ints(o.optJSONArray("box"), 4), ints(o.optJSONArray("screen"), 2), o.optBoolean("edit"), of(o.optJSONObject("host")), o.optString("pick"), o.optString("state"));
         }
     }
     /**
@@ -417,14 +427,15 @@ public final class Macros {
         }
         return best;
     }
-    private static Match best(Target want, JSONArray elements, int[] screen, boolean clickableOnly) {
+    private static Match best(Target want, JSONArray elements, int[] screen, boolean host) {
         if (want == null || elements == null) return null;
+        Set<String> shared = shared(elements);
         Match best = null;
         for (int i = 0; i < elements.length(); i++) {
             JSONObject e = elements.optJSONObject(i);
             if (e == null) continue;
-            if (clickableOnly && !e.optString("flags").contains("click")) continue;
-            int[] scored = score(want, e, screen);
+            if (host && !e.optString("flags").contains("click")) continue;
+            int[] scored = score(want, e, screen, shared, host);
             if (scored == null) continue;
             if (best == null || scored[0] > best.score) best = new Match(e.optString("id"), scored[0], scored[1] == 2 ? "same" : scored[1] == 1 ? "similar" : "place", ints(e.optJSONArray("bounds"), 4));
         }
@@ -456,8 +467,29 @@ public final class Macros {
         }
         return best;
     }
+    /**
+     * The view ids more than one element of a reading has (a list's rows, a tab bar's tabs: android:id/title on every 설정 row,
+     * one id on every 카카오톡 chat row). Such an id says what kind of control it is, not which one: 폰월드 caught a replay tapping
+     * ‘다른 항목 1’ for 엄마's chat room (scrolled below) and ‘소리 및 진동 설정 2’ for 디스플레이 (설정 came up on another page),
+     * by the shared id and the place, a message's way to the wrong room.
+     */
+    static Set<String> shared(JSONArray elements) {
+        Set<String> seen = new HashSet<>(), twice = new HashSet<>();
+        for (int i = 0; elements != null && i < elements.length(); i++) {
+            JSONObject e = elements.optJSONObject(i);
+            String vid = e == null ? "" : e.optString("vid");
+            if (!vid.isEmpty() && !seen.add(vid)) twice.add(vid);
+        }
+        return twice;
+    }
     /** {score, 2 exact / 1 similar / 0 place only} when the element can be the target, else null. */
-    static int[] score(Target want, JSONObject e, int[] screen) {
+    static int[] score(Target want, JSONObject e, int[] screen) { return score(want, e, screen, Set.of(), false); }
+    /**
+     * The same, where shared holds the reading's shared view ids: one of them only breaks ties among words that match, and a
+     * control without words is found by it near where it was (a row's ⋮), but never a row whose label is gone (host: which row
+     * is then not known) and never one whose words differ.
+     */
+    static int[] score(Target want, JSONObject e, int[] screen, Set<String> shared, boolean host) {
         String flags = e.optString("flags"), role = e.optString("role");
         boolean field = flags.contains("edit") || "input".equals(role);
         if (want.edit != field) return null;
@@ -470,14 +502,21 @@ public final class Macros {
             cross(want.text, eDesc), cross(want.desc, eText)};
         for (int p : points) { s += p; if (p >= 60 || p == 50 || p == 40) identity = 2; else if (p > 0 && identity < 2) identity = 1; }
         String vid = e.optString("vid");
-        if (!want.vid.isEmpty() && !vid.isEmpty()) { if (want.vid.equals(vid)) { s += 45; identity = Math.max(identity, 2); } else s -= 25; }
+        boolean common = !vid.isEmpty() && shared.contains(vid);
+        if (!want.vid.isEmpty() && !vid.isEmpty()) {
+            if (!want.vid.equals(vid)) s -= 25;
+            else if (common) s += 8;
+            else { s += 45; identity = Math.max(identity, 2); }
+        }
         if (!want.cls.isEmpty() && want.cls.equals(e.optString("cls"))) s += 6;
         if (!want.role.isEmpty() && want.role.equals(role)) s += 4;
         if (want.idx >= 0 && want.idx == e.optInt("idx", -1)) s += 3;
         int place = place(want, ints(e.optJSONArray("bounds"), 4), screen);
         s += place;
-        boolean named = want.edit ? !want.desc.isEmpty() || !want.hint.isEmpty() || !want.vid.isEmpty() : want.named();
+        boolean worded = want.edit ? !want.desc.isEmpty() || !want.hint.isEmpty() : !want.text.isEmpty() || !want.desc.isEmpty() || !want.hint.isEmpty();
+        boolean named = worded || !want.vid.isEmpty() && !(common && want.vid.equals(vid));
         if (named) return identity > 0 && s >= 40 ? new int[]{s, identity} : null;
+        if (host) return null;
         // No words and no id: its place alone, near where it was, of the same class.
         return place >= 12 && (want.cls.isEmpty() || want.cls.equals(e.optString("cls"))) ? new int[]{s, 0} : null;
     }
@@ -594,6 +633,33 @@ public final class Macros {
         if (args.optString("element").isEmpty()) return "좌표 말고 화면 읽기의 요소(element)로 골라 주세요. 실행하지 않았어요.";
         return "";
     }
+    /**
+     * Why the repair may not press chosen for step index of m ("" it may): the last tap before a send, post or call picks who
+     * gets it (a chat, a contact), and is pressed only when its words are the recorded words, give or take marks, spaces and
+     * emoji ("엄마 ❤️" is 엄마). 폰월드 3라운드: among 엄마친구 영희 and 이모 (엄마 동생), an AI asked for "the same button" could
+     * pick either, and the macro's next steps would send 엄마's message there. A tab or button before that ("채팅" renamed) is
+     * mended as before.
+     */
+    public static String repairStranger(Macro m, int index, Step step, Target chosen) {
+        if (m == null || step == null || step.target == null || step.target.text.isEmpty() || step.target.edit) return "";
+        if (!TAP.equals(step.kind) && !LONG.equals(step.kind)) return "";
+        boolean picksWho = false;
+        for (int k = index + 1; k < m.steps.size(); k++) {
+            Step next = m.steps.get(k);
+            if (sends(new Macro("", "", List.of(next), 0, 0, 0, ""))) { picksWho = true; break; }
+            // Typing (and a tap that only put the cursor in the field) sits between the pick and the send.
+            boolean intoField = TYPE.equals(next.kind) || (TAP.equals(next.kind) && next.target != null && next.target.edit);
+            if (!intoField) break;
+        }
+        if (!picksWho) return "";
+        String was = bare(step.target.text), now = chosen == null ? "" : bare(chosen.text.isEmpty() ? chosen.label() : chosen.text);
+        if (!was.isEmpty() && was.equals(now)) return "";
+        return "‘" + (chosen == null ? "그것" : chosen.label()) + "’은(는) 녹화한 ‘" + step.target.text + "’와 이름이 달라요. 뒤에 보내기가 있어 다른 사람에게 갈 수 있어서 누르지 않았어요.";
+    }
+    /** Words without marks, spaces, emoji or symbols, for telling a decorated name from another name. */
+    private static String bare(String words) {
+        return words == null ? "" : words.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+    }
     /** The step's own action as the agent named it, with the recorded text for typing (never the agent's own words). */
     public static JSONObject repairArgs(Step step, JSONObject args) {
         JSONObject out = copy(args);
@@ -605,7 +671,7 @@ public final class Macros {
         if (found == null || index < 0 || index >= m.steps.size()) return m;
         List<Step> steps = new ArrayList<>(m.steps);
         Step was = steps.get(index);
-        steps.set(index, new Step(was.kind, was.app, was.screen, new Target(found.vid, found.text, found.desc, found.hint, found.cls, found.role, found.idx, found.box, found.screen, was.target != null && was.target.edit, null),
+        steps.set(index, new Step(was.kind, was.app, was.screen, new Target(found.vid, found.text, found.desc, found.hint, found.cls, found.role, found.idx, found.box, found.screen, was.target != null && was.target.edit, null, "", was.target == null ? "" : was.target.state),
             was.text, was.dir, was.gap, was.secret, was.stop));
         return m.withSteps(steps);
     }
@@ -691,7 +757,12 @@ public final class Macros {
             Target t = element(before, args.optString("element"));
             switch (action) {
                 case "open_app" -> { String pkg = value == null ? "" : value.optString("opened"); if (pkg.isEmpty()) return null; out.add(Step.open(pkg, args.optString("app"), 0)); }
-                case "tap", "long_press" -> { if (t == null) return null; out.add(new Step("tap".equals(action) ? TAP : LONG, app, "", t, "", "", 0, false, blocked(t))); }
+                case "tap", "long_press" -> {
+                    if (t == null) return null;
+                    // A switch keeps the state the tap left it in, read off the screen before it.
+                    if ("tap".equals(action)) t = t.withState(SwitchState.flipped(SwitchState.of(before, args.optString("element"))));
+                    out.add(new Step("tap".equals(action) ? TAP : LONG, app, "", t, "", "", 0, false, blocked(t)));
+                }
                 case "set_text" -> { if (t == null || !t.edit) return null; boolean secret = DecisionSemanticText.sensitiveInput(t.desc + " " + t.hint, args.optString("text")); out.add(new Step(TYPE, app, "", t, args.optString("text"), "", 0, secret, false)); }
                 case "scroll_down", "scroll_up" -> out.add(new Step(SCROLL, app, "", t, "", "scroll_up".equals(action) ? "up" : "down", 0, false, false));
                 case "back" -> out.add(new Step(BACK, app, "", null, "", "", 0, false, false));
@@ -790,7 +861,7 @@ public final class Macros {
         List<Step> out = new ArrayList<>();
         for (Step step : m.steps) {
             Target t = step.target;
-            if (t != null && BLANK.equals(t.text)) t = new Target(t.vid, with, t.desc, t.hint, t.cls, t.role, t.idx, t.box, t.screen, t.edit, t.host, t.pick);
+            if (t != null && BLANK.equals(t.text)) t = new Target(t.vid, with, t.desc, t.hint, t.cls, t.role, t.idx, t.box, t.screen, t.edit, t.host, t.pick, t.state);
             out.add(new Step(step.kind, step.app, step.screen, t, step.text.replace(BLANK, with), step.dir, step.gap, step.secret, step.stop));
         }
         return m.withSteps(out);

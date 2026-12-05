@@ -42,6 +42,17 @@ final class ScopedModels {
         new Reasoning.Selections("{}").set(model,effort,new TeamRoster(store).profile(engine,model));
         change(s->{put(s,"engine",engine);put(s.optJSONObject("models"),engine,model);put(s.optJSONObject("efforts"),engine+":"+model,effort);});
     }
+    /**
+     * A choice set by the app, not by a tap (퍼레 두뇌 taking the main chat's model when Antigravity left it): saved as is, without checking the
+     * model against a list the AI may not have given yet (agy lists its models only after a check on the phone).
+     */
+    void preset(String engine, String model, String effort) {
+        change(s -> {
+            put(s, "engine", engine);
+            JSONObject models = s.optJSONObject("models"); if (models == null) { models = obj(); put(s, "models", models); } put(models, engine, model);
+            JSONObject efforts = s.optJSONObject("efforts"); if (efforts == null) { efforts = obj(); put(s, "efforts", efforts); } put(efforts, engine + ":" + model, effort == null ? "" : effort);
+        });
+    }
     static ScopedModels recording(AppStore store) { return new ScopedModels(store, "", RECORDING); }
     /** 판서's own choice of the model that prepares its lessons: copied from the main chat's the first time, independent after. */
     static ScopedModels board(AppStore store) {
@@ -122,9 +133,10 @@ final class ScopedModels {
     }
     /**
      * 음성조작 모드's own choice (준: "음성조작 모드 모델 설정 가능하게 해줘"): set on its settings page with the model line and menu
-     * every chat has, or by voice ("Opus5.5 high로 바꿔줘", core/SpokenModels). Made once from the main chat's models with a fast
-     * free or subscription AI chosen (core/VoiceControl.defaultEngine: never a paid key nor Gemini by itself; none: the user picks),
-     * at its lowest thinking level so an instruction is done at once. Independent after.
+     * every chat has, or by voice ("Opus5.5 high로 바꿔줘", core/SpokenModels). Made once from the main chat's models with Gemini
+     * 디시전 when a Gemini key is connected, else a free or subscription AI, NVIDIA first (core/VoiceControl.defaultChoice: never
+     * another paid key by itself; none: the user picks), at its lowest thinking level so an instruction is done at once. Moved once
+     * from the old default, Groq (VoiceControl.moved). Independent after.
      */
     /** 음성조작 모드's choice when it was made already, else null (a page that only reads it never makes nor writes it). */
     static ScopedModels voiceControlIfSet(AppStore store) {
@@ -135,9 +147,14 @@ final class ScopedModels {
         synchronized (store) {
             if (!store.settings.contains(key)) {
                 JSONObject value = main(store).snapshot(); value.remove("team");
-                String engine = VoiceControl.defaultEngine(voiceConnections(store));
+                String[] first = VoiceControl.defaultChoice(voiceConnections(store));
+                String engine = first[0];
                 put(value, "engine", engine);
-                if (!engine.isEmpty()) try {
+                if (!first[1].isEmpty()) {
+                    // Gemini 디시전: the model itself, no thinking level (준: "디시전이 기본 nim이 사고")
+                    JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); }
+                    put(models, engine, first[1]);
+                } else if (!engine.isEmpty()) try {
                     TeamRoster roster = new TeamRoster(store); JSONObject models = value.optJSONObject("models");
                     String model = models == null || models.optString(engine).isBlank() ? roster.selected(engine) : ModelIds.current(engine, models.optString(engine));
                     Reasoning.Profile profile = roster.profile(engine, model);
@@ -146,11 +163,27 @@ final class ScopedModels {
                     JSONObject efforts = value.optJSONObject("efforts"); if (efforts == null) { efforts = obj(); put(value, "efforts", efforts); }
                     if (!low.isEmpty()) put(efforts, engine + ":" + model, low);
                 } catch (Exception unknown) { /* the model's own level */ }
-                if (!store.settings.edit().putString(key, value.toString()).commit()) throw new IllegalStateException("음성조작 모델 설정을 저장하지 못했어요.");
+                if (!store.settings.edit().putString(key, value.toString()).putBoolean(MOVED, true).commit()) throw new IllegalStateException("음성조작 모델 설정을 저장하지 못했어요.");
+            } else if (!store.settings.getBoolean(MOVED, false)) {
+                // Made before by itself with Groq first: moved once to Gemini 디시전 (or NVIDIA's free tier); a pick of the user's stays.
+                try {
+                    JSONObject value = new JSONObject(store.settings.getString(key, "{}"));
+                    String[] to = VoiceControl.moved(value.optString("engine"), voiceConnections(store));
+                    android.content.SharedPreferences.Editor e = store.settings.edit().putBoolean(MOVED, true);
+                    if (to != null) {
+                        put(value, "engine", to[0]);
+                        if (!to[1].isEmpty()) { JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); } put(models, to[0], to[1]); }
+                        e.putString(key, value.toString());
+                        store.phoneLog("  · 음성조작 기본 AI를 Groq에서 " + (to[1].isEmpty() ? to[0] : "Gemini 디시전") + "으로 옮김 (Groq는 분당 한도가 빠듯함)");
+                    }
+                    e.apply();
+                } catch (Exception broken) { store.settings.edit().putBoolean(MOVED, true).apply(); }
             }
         }
         return new ScopedModels(store, "", key);
     }
+    /** Whether the old default (Groq first) was looked at once (VoiceControl.moved). */
+    private static final String MOVED = "voiceControlMovedFromGroq";
     /** The app's AI connections for 음성조작 모드: connected, and whether a request costs nothing (core/Prices: a plan or a free tier). */
     static java.util.List<VoiceControl.Connection> voiceConnections(AppStore store) {
         java.util.List<VoiceControl.Connection> out = new java.util.ArrayList<>();
@@ -219,6 +252,31 @@ final class ScopedModels {
             case "critic" -> java.util.List.of(WorkBook.GROK, WorkBook.GEMINI, WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.ANTIGRAVITY, WorkBook.NIM, WorkBook.GROQ);
             default -> java.util.List.of(WorkBook.GROQ, WorkBook.GEMINI, WorkBook.NIM, WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GROK, WorkBook.ANTIGRAVITY);
         };
+    }
+    /**
+     * 메타 레이더 one research role's own choice ("radarModels:<role>"; 준: "각각 내가 직접 모델을 설정가능하게 해줘(모든 리스트)"),
+     * opened from that role's line on the AI 데스크 with the menu every chat has. While the role is still 자동 (RadarAgents.own is
+     * false) it is made again each time from the main chat's choice with the AI the role goes to now, so the menu opens on that.
+     */
+    static ScopedModels radar(AppStore store, String role, String engine, String model, boolean reseed) {
+        String key = "radarModels:" + role;
+        synchronized (store) {
+            if (reseed || !store.settings.contains(key)) {
+                JSONObject value = main(store).snapshot(); value.remove("team");
+                if (engine != null && !engine.isBlank()) {
+                    put(value, "engine", engine);
+                    JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); }
+                    if (model != null && !model.isBlank()) put(models, engine, model);
+                }
+                if (!store.settings.edit().putString(key, value.toString()).commit()) throw new IllegalStateException("레이더 모델 설정을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", key);
+    }
+    /** That role's choice when one was made, else null (reading never makes one). */
+    static ScopedModels radarIfSet(AppStore store, String role) {
+        String key = "radarModels:" + role;
+        return store.settings.contains(key) ? new ScopedModels(store, "", key) : null;
     }
     /** A project's researchers' models are forgotten with it. */
     static void forgetLab(AppStore store, String project) {

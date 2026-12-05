@@ -105,6 +105,13 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
     private final GeminiProtocol.Options options;
     private final Listener listener;
     private final boolean extended, translating;
+    /**
+     * This connection thinks with a level (GeminiProtocol.deep: Extended Thinking, 4 Live with LOW · MEDIUM · HIGH): its turn
+     * ends by interaction status (IDLE). 4 Live is followed by its status once one comes (statusSeen); until then its
+     * turnComplete ends the turn, so a turn never stays open on an endpoint that sends no status.
+     */
+    private final boolean deep;
+    private volatile boolean statusSeen;
     private boolean interactionOpen, idleSeen;
     volatile boolean reasoning;
     // Ordinary Live cannot use NON_BLOCKING scheduling. Keep receipt-only audio local and silent too.
@@ -161,7 +168,10 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         this.key = key; this.mode = mode; this.options = options; this.listener = listener;
         translating = GeminiProtocol.INTERPRETER.equals(mode);
         extended = !translating && !GeminiProtocol.DICTATION.equals(mode) && GeminiProtocol.extended(options.model);
+        deep = extended || !translating && !GeminiProtocol.DICTATION.equals(mode) && !GeminiProtocol.NARRATOR.equals(mode) && GeminiProtocol.deep(options);
     }
+    /** Whether the turn ends by interaction status now (Extended Thinking always; 4 Live once it sent one). */
+    private boolean byStatus() { return extended || deep && statusSeen; }
     String endpoint() { return extended ? ENDPOINT.replace(".v1beta.", ".v1alpha.") : ENDPOINT; }
     void connect() { connect(""); }
     @Override public void connect(String resume) {
@@ -273,10 +283,12 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
             JSONObject content = GeminiProtocol.serverContent(message);
             String status = message.optString("interactionStatus", message.optString("interaction_status"));
             if (content != null) status = content.optString("interactionStatus", content.optString("interaction_status", status));
+            if (deep && !status.isBlank()) statusSeen = true;
             boolean interrupted = content != null && content.optBoolean("interrupted");
-            if (extended && interrupted) { interactionOpen = false; idleSeen = true; setReasoning(false); }
-            if (extended && "IN_PROGRESS".equals(status)) idleSeen = false;
-            if (extended && !interrupted && !idleSeen && ("IN_PROGRESS".equals(status) || call != null || content != null &&
+            boolean byStatus = byStatus();
+            if (byStatus && interrupted) { interactionOpen = false; idleSeen = true; setReasoning(false); }
+            if (byStatus && "IN_PROGRESS".equals(status)) idleSeen = false;
+            if (byStatus && !interrupted && !idleSeen && ("IN_PROGRESS".equals(status) || call != null || content != null &&
                 (GeminiProtocol.child(content, "modelTurn", "model_turn") != null || GeminiProtocol.child(content, "outputTranscription", "output_transcription") != null))) {
                 interactionOpen = true;
                 setReasoning(true);
@@ -326,7 +338,7 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
                 listener.utteranceComplete();
                 // A silent browser receipt silences the rest of its own turn only: the next turn's audio plays even when its
                 // input transcript comes after it.
-                if (!extended) { meaningfulToolReply = false; browserQuietOutput = false; listener.turnComplete(); }
+                if (!byStatus()) { meaningfulToolReply = false; browserQuietOutput = false; listener.turnComplete(); }
             }
             if (!interrupted) completeInteraction(status);
         } catch (Exception error) { fail("Gemini 응답을 처리하지 못했어요: " + Jsons.message(error, key), false); }
@@ -401,7 +413,10 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
     /** Adds context without prompting a reply. */
     @Override public void note(String text) { dropPrimer(); send(GeminiProtocol.note(text)); }
     @Override public void tool(String id, String name, JSONObject value) { dropPrimer(); long millis = opened(id); meaningfulToolReply = true; browserQuietOutput = false; send(GeminiProtocol.toolResponse(id, name, value)); listener.replied(id, name, value, millis, null); }
-    /** Only Extended Thinking declares all its functions NON_BLOCKING. */
+    /**
+     * A thinking connection declares all its functions NON_BLOCKING (deep); only Extended Thinking schedules their replies:
+     * 4 Live's deeper thinking takes no scheduling (its default is WHEN_IDLE), so a receipt stays silent here (browserQuietOutput).
+     */
     @Override public void tool(String id, String name, JSONObject value, String scheduling) {
         dropPrimer(); long millis = opened(id);
         if (!"SILENT".equals(scheduling)) { meaningfulToolReply = true; browserQuietOutput = false; }
@@ -426,7 +441,7 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         reasoning = busy; listener.interactionStatus(busy);
     }
     private void completeInteraction(String status) {
-        if (!extended || !"IDLE".equals(status)) return;
+        if (!byStatus() || !"IDLE".equals(status)) return;
         boolean complete = interactionOpen; interactionOpen = false; idleSeen = true; meaningfulToolReply = false; browserQuietOutput = false; setReasoning(false);
         if (complete) listener.turnComplete();
     }

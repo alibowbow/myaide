@@ -9,8 +9,8 @@ import org.json.JSONObject;
 /**
  * 음성조작 모드's fast path (준: "반응속도가 느리고"): a clear short command the phone does safely by itself (the next or previous
  * song, pause, play again, the sound up, down, off and on, the screen brighter or darker, the home screen, back, the recent
- * apps, the notification panel, the screen held in landscape or portrait: core/VoiceWords.key) is done at once, with no AI request at
- * all, as the same act BuddyActs runs. Only the whole utterance counts, and only one of these exact commands with at most a
+ * apps, the notification panel, the screen held in landscape or portrait, the video in front in full screen: core/VoiceWords.key)
+ * is done at once, with no AI request at all, as the same act BuddyActs runs. Only the whole utterance counts, and only one of these exact commands with at most a
  * polite ending: a song's line that has "다음" or "멈춰" in it is never one ("멈춰 버린 시간 속에", "다음 생에도 너를"), nor is
  * a command with anything else said (that goes to the AI). Plain Java (tools/VoiceControlRegression).
  */
@@ -61,7 +61,11 @@ public final class VoiceFast {
         // 준's Gemini 디시전 had no such choice (ignore 50%, navigate to ‘홈’ 71%) and a model took 6 s for the rotation.
         if (c == null) c = VoiceWords.key(words);
         if (c == null) return null;
-        try { return new Hit(new JSONObject().put("tool", c[0]).put(c[1], c[2]), c[3]); } catch (Exception never) { return null; }
+        try {
+            JSONObject act = new JSONObject().put("tool", c[0]);
+            if ("true".equals(c[2]) || "false".equals(c[2])) act.put(c[1], Boolean.parseBoolean(c[2])); else act.put(c[1], c[2]);
+            return new Hit(act, c[3]);
+        } catch (Exception never) { return null; }
     }
     /** The commands known, for the checks. */
     static java.util.Set<String> commands() { return COMMANDS.keySet(); }

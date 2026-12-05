@@ -13,7 +13,8 @@ import dev.jun.gyeot.core.WorkBook;
 /**
  * 설정 → 음성조작 모드 (준: "음성조작 모드 모델 설정 가능하게 해줘"): what the mode is, on and off, its model as every chat shows
  * it (ModelLine, opening the one ModelPopover on ScopedModels.voiceControl: the same choice a spoken "Opus5.5 high로 바꿔줘"
- * changes), and its speech-to-text as one compact choice row (Gemini 3.5 Transcribe Live, Groq Whisper, the phone's own).
+ * changes), and its speech-to-text as one compact choice row (Gemini 3.5 Transcribe Live, Groq Whisper, the phone's own);
+ * then 내 목소리만 듣기 (OwnerVoiceUi).
  */
 final class VoiceControlUi {
     private final Activity activity;
@@ -43,7 +44,7 @@ final class VoiceControlUi {
         boolean on = store.voiceControlActive;
         ui.addRow(mode, ui.listRow(R.drawable.ic_mic, Ui.ORANGE, on ? "켜져 있어요" : "꺼져 있어요", on ? "말풍선으로 답해요 · ‘그만’이면 꺼져요" : "가장자리 버튼을 당기면 켜져요",
             ui.chip(on ? "끄기" : "켜기", () -> {
-                if (store.voiceControlActive) VoiceControlService.stop(activity, "음성조작을 껐어요");
+                if (store.voiceControlActive) VoiceControlService.stop(activity, "음성조작을 껐어요", "설정에서 끔");
                 else activity.startActivity(new Intent(activity, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, QuickVoiceActivity.CONTROL));
                 activity.getWindow().getDecorView().postDelayed(redraw, 600);
             }), null), true);
@@ -52,7 +53,7 @@ final class VoiceControlUi {
                 () -> activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 41)), true);
         page.addView(mode);
 
-        page.addView(ui.sectionHeader("모델과 받아쓰기"));
+        page.addView(ui.sectionHeader("모델·받아쓰기·목소리"));
         LinearLayout models = ui.group();
         line = ModelLine.make(activity, ui, v -> chooseModel());
         ModelLine.show(line, parts(), "음성조작 모드");
@@ -61,11 +62,55 @@ final class VoiceControlUi {
         String[] labels = {"Gemini 3.5 Transcribe Live · 가장 빠름", "Groq Whisper · 무료", "휴대폰 인식기"};
         ui.addRow(models, ui.choiceRow("받아쓰기", "받아쓰기", "말을 글로 바꾸는 곳 · Gemini는 목소리가 들릴 때만 보내요", labels,
             Math.max(0, VoiceControl.STTS.indexOf(chosen)), index -> store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STTS.get(index)).apply()), true);
+        // 소리로 하는 말의 목소리: 정해진 되묻는 말은 저장한 Sulafat 녹음(AskClips; 준: "디시전 되묻는 프리셋 음성은 Sulafat …"), 나머지는
+        // Gemini 4 Live가 그 말만 해요(VoiceControlVoice; 준: "꼭 음성으로 말해야되는 경우엔 gemini4 live로", "음성 합성기는 별로라").
+        boolean sulafat = AskClips.on(store);
+        AskClips.look(activity);
+        ui.addRow(models, ui.choiceRow("말하는 목소리", "말하는 목소리", askVoiceAbout(), new String[]{"Gemini · Sulafat", "휴대폰 음성"},
+            sulafat ? 0 : 1, index -> {
+                store.settings.edit().putString(AskClips.CHOICE, index == 0 ? AskClips.SULAFAT : AskClips.PHONE).apply();
+                if (index == 0) AskClips.prepare(activity, store);
+            }), true);
         page.addView(models);
         page.addView(ui.footer("“음성대화 모드로 바꿔 줘”는 음성 비서로, 음성 비서에서 “음성조작 모드로 바꿔”는 다시 이 모드로 와요. 바꾼 받아쓰기는 다음에 켤 때부터 써요."));
+
+        // 내 목소리만 듣기 (core/OwnerVoice): only the owner's voice is a command; the model is downloaded once when it is turned on.
+        page.addView(ui.sectionHeader("내 목소리만 듣기"));
+        LinearLayout owner = ui.group();
+        new OwnerVoiceUi(activity, ui, store, redraw).addTo(owner);
+        // 내 목소리면 바로 걸고 보내기 (core/OwnerReach; 준: "전화걸기도 가능하게 해줘", "전화걸기 카톡보내기 기능").
+        if (OwnerVoiceModel.level(store) != dev.jun.gyeot.core.OwnerVoice.Level.OFF) {
+            boolean direct = store.settings.getBoolean(VoiceControlService.OWNER_REACH, true);
+            ui.addRow(owner, ui.choiceRow("내 목소리일 때 전화·카톡", "내 목소리일 때 전화·카톡", "“엄마한테 전화해 줘”, “엄마한테 카톡으로 곧 도착 보내 줘”",
+                new String[]{"바로 걸고 보내기", "‘응’ 듣고 하기"}, direct ? 0 : 1, index -> {
+                    store.settings.edit().putBoolean(VoiceControlService.OWNER_REACH, index == 0).apply();
+                    redraw.run();
+                }), true);
+            // A name is found as a number only with 연락처 (off after a reinstall: 2026-12-05 "엄마한테 전화해 줘" opened the dialer empty).
+            if (activity.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "연락처 허용", "꺼져 있으면 “엄마”의 번호를 못 찾아 전화 앱만 열어요", ui.chevron(), () -> {
+                    try { activity.startActivity(TriggerActivity.allow(activity, "contacts")); } catch (RuntimeException none) { store.error("연락처 허용 창을 열지 못했어요"); }
+                }), true);
+            // The call button is pressed by 폰 조작 (no 전화 권한: core/DialCall); while it is off, only the number is put in.
+            if (direct && !PhoneService.connected())
+                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "폰 조작 켜기", "꺼져 있으면 번호만 눌러 놓고 통화는 직접 눌러요", ui.chevron(), () -> {
+                    Intent open = BuddyMisses.fixIntent(activity, "accessibility");
+                    if (open != null) try { activity.startActivity(open); } catch (RuntimeException none) { store.error("접근성 설정을 열지 못했어요"); }
+                }), true);
+        }
+        page.addView(owner);
+        page.addView(ui.footer(OwnerVoiceUi.note()));
         return page;
     }
 
+    /** What the question's voice does now: how many presets are saved, or why it is the phone's voice. */
+    private String askVoiceAbout() {
+        String live = store.secrets.hasKey() ? "되묻는 말·브리핑·못 한 까닭을 " + VoiceControlVoice.NAME + "가 그 말만 소리로 해요"
+            : "Gemini 음성 키가 있으면 " + VoiceControlVoice.NAME + "가 말해요 · 지금은 휴대폰 음성";
+        if (!store.secrets.hasWorkKey()) return live;
+        int[] n = AskClips.count();
+        return live + " · 정해진 되묻는 말은 " + dev.jun.gyeot.core.AskVoice.VOICE + " 녹음을 저장해 바로 틀어요" + (n[0] < 0 ? "" : " (" + n[1] + "개 중 " + n[0] + "개)");
+    }
     private ScopedModels models() { return ScopedModels.voiceControl(store); }
     /** {name, thinking level} for the line; "AI 고르기" when no AI is chosen or connected. */
     private String[] parts() {

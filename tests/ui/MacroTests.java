@@ -214,7 +214,7 @@ public class MacroTests {
         assertEquals("run", local.optString("command"));
         BuddyVoice.Outcome o = BuddyActs.run(app, local, "출근 체크 해 줘", false);
         assertEquals("‘출근 체크’ 할게!", o.say()); assertFalse(o.missed());
-        await(BuddyJobs.latestRunning());
+        await(lastJob());
         assertEquals(List.of("open_app", "tap", "set_text"), actions());
         // The brain's phone_job with the name (and a 조건 알림's "… 매크로 실행", unattended) is the macro, not the AI phone agent.
         phone.acts.clear(); BuddyJobs.clear();
@@ -389,6 +389,13 @@ public class MacroTests {
         }
     }
     private List<String> actions() { List<String> out = new java.util.ArrayList<>(); for (JSONObject a : phone.acts) out.add(a.optString("action")); return out; }
+    /** The job just started: still running, or (a short macro on the fake phone ends at once) the last one. */
+    private static BuddyJobs.Job lastJob() {
+        BuddyJobs.Job running = BuddyJobs.latestRunning();
+        if (running != null) return running;
+        List<BuddyJobs.Job> all = BuddyJobs.all();
+        return all.isEmpty() ? null : all.get(all.size() - 1);
+    }
     private static BuddyJobs.Job await(BuddyJobs.Job job) throws Exception {
         assertNotNull("a job", job);
         for (long until = System.currentTimeMillis() + 10_000; job.running() && System.currentTimeMillis() < until; ) Thread.sleep(20);

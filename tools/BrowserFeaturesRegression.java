@@ -30,7 +30,23 @@ final class BrowserFeaturesRegression {
         downloads();
         keys();
         appLinks();
+        blankStart();
         System.out.println("BrowserFeaturesRegression: " + checked + " checks passed");
+    }
+
+    /**
+     * 준: "자꾸 블랭크로 바껴 / 특히 업데이트하고난 후": a restored claude.ai tab whose session opened before the browser's extension
+     * was ready took the blank document every session starts with as its address, then loaded about:blank under its old title.
+     */
+    static void blankStart() {
+        check(BrowserTools.placeholder("about:blank", "https://claude.ai/code", true, ""), "the blank start of a tab still to load its page is not its address");
+        check(BrowserTools.placeholder("about:blank", "https://claude.ai/code", false, "https://claude.ai/code"), "nor while its page loads");
+        check(BrowserTools.placeholder("", "https://claude.ai/", true, ""), "nor an empty location");
+        check(!BrowserTools.placeholder("https://claude.ai/new", "https://claude.ai/code", true, ""), "a real address is the tab's");
+        check(!BrowserTools.placeholder("about:blank", "https://example.com/", false, ""), "a page that went blank by itself (nothing loading) is shown as it is");
+        check(!BrowserTools.placeholder("about:blank", "about:blank", true, ""), "a tab that was blank stays so");
+        check(!BrowserTools.placeholder("about:blank", "https://example.com/", false, "about:blank"), "a load asked of about:blank itself");
+        check(!BrowserTools.placeholder("about:reader?url=x", "https://example.com/", true, ""), "another about: page is not the blank start");
     }
 
     /** A task opens a second tab, works there, comes back; another task's tab and the user's tabs stay theirs. */

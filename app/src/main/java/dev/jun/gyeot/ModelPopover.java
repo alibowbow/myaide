@@ -67,6 +67,25 @@ final class ModelPopover {
         card.setClipToOutline(true);
     }
 
+    /** One choice in a side card of this screen's own (extraSide): its name, a quiet detail, a check when it is the one. */
+    record Pick(String label, String detail, boolean on, Runnable action) {}
+    /** Rows of this screen's own under 모델 설정 (메타 레이더's 자동 and 실패하면): {title, value, on, action, picks or null}. */
+    private final List<Object[]> extras = new java.util.ArrayList<>();
+    /** A row that does one thing (a check when it is the one in effect); the menu closes. */
+    ModelPopover extra(String title, String value, boolean on, Runnable action) { extras.add(new Object[]{title, value, on, action, null}); return this; }
+    /** A row that opens a side card of picks, as 생각 깊이 does; a pick closes the menu. */
+    ModelPopover extraSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks}); return this; }
+    /** Runs when the model or level already chosen is chosen again (a screen where that means "this one, not the app's pick"). */
+    private Runnable same;
+    ModelPopover onSame(Runnable then) { same = then; return this; }
+
+    /** Whether the chosen model is checked: not while the screen thinks with something this menu does not list (퍼레's quick brains). */
+    private boolean marked = true;
+    ModelPopover unmarked() { marked = false; return this; }
+    /** AIs this menu does not offer (퍼레's brain: not Antigravity, too slow for a turn of talk). */
+    private final java.util.Set<String> without = new java.util.HashSet<>();
+    ModelPopover without(String engine) { without.add(engine); return this; }
+
     private Runnable dismissed;
     /** Runs once the card is closed (a see-through window that holds only this menu closes with it). */
     ModelPopover onDismiss(Runnable then) { dismissed = then; return this; }
@@ -171,15 +190,16 @@ final class ModelPopover {
             String id = model.optString("id");
             if (shown == most - 1 && !currentShown && !id.equals(current) && contains(models, current)) continue;
             shown++; currentShown |= id.equals(current);
-            card.addView(choice(catalog.label(engine, id), id.equals(current), () -> {
+            card.addView(choice(catalog.label(engine, id), marked && id.equals(current), () -> {
                 dismiss();
                 if (!id.equals(selection.model(engine))) confirm.accept(() -> {
                     try { selection.model(engine, id); } catch (Exception e) { store.error(e.getMessage()); return; }
                     changed.run();
                 });
+                else if (same != null) same.run();
             }));
         }
-        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), true, this::dismiss));
+        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), marked, () -> { dismiss(); if (same != null) same.run(); }));
         card.addView(divider());
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
@@ -191,6 +211,18 @@ final class ModelPopover {
         aiRow[0] = row("다른 AI", WorkBook.author(engine), true, () -> openSide(aiRow[0], this::engines));
         card.addView(aiRow[0]);
         card.addView(row(models.length() > most ? "더 많은 모델·설정" : "모델 설정", "", true, () -> { dismiss(); more.run(); }));
+        if (!extras.isEmpty()) card.addView(divider());
+        for (Object[] x : extras) {
+            String title = (String) x[0], value = (String) x[1];
+            @SuppressWarnings("unchecked") List<Pick> picks = (List<Pick>) x[4];
+            if (picks == null) { Runnable act = (Runnable) x[3]; card.addView(row(title, value, false, (Boolean) x[2], () -> { dismiss(); act.run(); })); continue; }
+            View[] sideRow = new View[1];
+            sideRow[0] = row(title, value, true, () -> openSide(sideRow[0], box -> {
+                box.addView(caption(title));
+                for (Pick p : picks) box.addView(row(p.label(), p.detail(), false, p.on(), () -> { dismiss(); p.action().run(); }));
+            }));
+            card.addView(sideRow[0]);
+        }
         // A screen without agent teams (마이튜브) passes no team: no row for it.
         if (team != null) { card.addView(divider()); card.addView(row("에이전트 팀", catalog.team(), true, () -> { dismiss(); team.run(); })); }
         resize();
@@ -261,7 +293,7 @@ final class ModelPopover {
     /** A level chosen: saved, and the menu closes, as a model choice does. */
     private void set(String engine, String model, String effort) {
         dismiss();
-        if (effort.equals(selection.effort(engine, model))) return;
+        if (effort.equals(selection.effort(engine, model))) { if (same != null) same.run(); return; }
         confirm.accept(() -> {
             try { selection.effort(engine, model, effort); } catch (Exception e) { store.error(e.getMessage()); return; }
             changed.run();
@@ -272,12 +304,13 @@ final class ModelPopover {
         card.addView(caption("다른 AI"));
         String engine = selection.engine();
         for (String option : ENGINES) {
+            if (without.contains(option)) continue;
             String model = selection.model(option);
             String note = catalog.note(option);
             String detail = store.ready(option) ? (model.isBlank() ? "" : catalog.label(option, model)) + (note.isEmpty() ? "" : (model.isBlank() ? "" : " · ") + note) : "연결 필요";
             // Picking an AI goes straight on to its models (and 생각 깊이) in the same menu, as choosing a model should;
             // only an AI still to be connected closes it (its settings open instead).
-            card.addView(row(WorkBook.author(option), detail, false, option.equals(engine), () -> {
+            card.addView(row(WorkBook.author(option), detail, false, marked && option.equals(engine), () -> {
                 if (option.equals(selection.engine())) { closeSide(); return; }
                 confirm.accept(() -> {
                     chooseEngine.accept(option);

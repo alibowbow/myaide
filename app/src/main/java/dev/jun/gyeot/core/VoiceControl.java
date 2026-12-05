@@ -71,9 +71,33 @@ public final class VoiceControl {
         if (question) return Command.NONE;
         if (t.contains("모델") && !off) return Command.NONE;
         if ((control || voice) && off) return Command.STOP;
-        if (!control && voice && CHANGE.matcher(t).find()) return Command.TO_VOICE;
+        if (!control && voice && CHANGE.matcher(t).find()) return switchSaid(raw, busy) ? Command.TO_VOICE : Command.NONE;
         if (control && (CHANGE.matcher(t).find() || t.length() <= 8)) return Command.TO_CONTROL;
         return Command.NONE;
+    }
+
+    /**
+     * Whether words that name voice conversation with a changing verb are 준 asking for it, so the mode may be left (준:
+     * "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"): short (a lyric or a radio host's "우리 실시간 대화를 시작해 볼까요" is more
+     * than that), and while music or guidance runs said as an order ("…로 바꿔 줘", "…모드 켜"), never a name alone ("음성 대화
+     * 모드"). A model's or 디시전's "switch" on any other words is nothing (Kind.SWITCH is taken only through this).
+     */
+    public static boolean switchSaid(String words, boolean busy) {
+        String t = flat(words);
+        if (t.isEmpty() || t.length() > SWITCH_LONGEST || !VOICE_TALK.matcher(t).find() || CONTROL.matcher(t).find()) return false;
+        if (OFF.matcher(t).find() || QUESTION.matcher(t).find() || !CHANGE.matcher(t).find()) return false;
+        return !busy || VoiceWords.ordered(words);
+    }
+    /** The longest words (letters, no spaces) taken as asking for voice conversation ("실시간대화모드로전환해주세요" is 14). */
+    static final int SWITCH_LONGEST = 18;
+
+    /**
+     * A finished job's line in the bubble (준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼": "TradingView 일 끝났어! 눌러 봐요."
+     * was said aloud): 퍼레's notification words without their "눌러 봐" (there is nothing to tap in a bubble), in 해요체.
+     */
+    public static String jobLine(String passing) {
+        String s = passing == null ? "" : passing.strip().replaceAll("\\s*(?:눌러서 봐 줘|눌러 봐요?|눌러서 확인해 줘)[.!]?$", "").strip();
+        return polite(s);
     }
 
     // ── what speech recognizers invent on music and silence ───────────────────────────
@@ -134,13 +158,13 @@ public final class VoiceControl {
 
     /**
      * The phone's tools this mode may use (BuddyTools' declarations, done by BuddyActs): opening and closing apps, directions,
-     * music and its controls, sound, brightness, quick settings, alarms and timers, the apps' own ways (a call or a text filled
+     * music and its controls (들퍼레 하이파이 too: YouTube Music driven and checked), sound, brightness, quick settings, alarms and timers, the apps' own ways (a call or a text filled
      * in for the user to send, the camera …), macros, and a multi-step phone job. No answers, no web research, no jobs elsewhere.
      */
     public static final Set<String> TOOLS = Set.of("open_app", "close_app", "navigate", "map_search", "play", "media", "volume", "brightness",
-        "phone_setting", "settings", "torch", "rotation", "phone_key", "navigate_end", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
+        "phone_setting", "settings", "torch", "rotation", "video_fullscreen", "phone_key", "navigate_end", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
         "camera", "gallery", "contacts", "calendar_add", "calendar_view", "memo", "recorder", "app_settings", "downloads", "search", "open_url",
-        "home_page", "macro", "phone_job", "translate");
+        "home_page", "macro", "phone_job", "translate", HiFi.FUNCTION);
     /** A tool's values that must be there, or the call is nothing (an empty open_app opens nothing). */
     static final Map<String, List<String>> REQUIRED = Map.ofEntries(
         Map.entry("open_app", List.of("app")), Map.entry("navigate", List.of("destination")), Map.entry("map_search", List.of("query")),
@@ -150,7 +174,7 @@ public final class VoiceControl {
         Map.entry("open_url", List.of("url")), Map.entry("share", List.of("text")), Map.entry("message", List.of("text")),
         Map.entry("app_settings", List.of("app")), Map.entry("home_page", List.of("page")), Map.entry("memo", List.of("text")),
         Map.entry("phone_job", List.of("request")), Map.entry("calendar_add", List.of("title")), Map.entry("translate", List.of("text")),
-        Map.entry("phone_key", List.of("key")));
+        Map.entry("phone_key", List.of("key")), Map.entry(HiFi.FUNCTION, List.of("do")));
     /** Tools that reach another person: while something plays they wait for a spoken yes (a lyric "엄마한테 전화해" never calls). */
     public static final Set<String> CONTACT = Set.of("call", "message", "share", "email");
 
@@ -161,27 +185,30 @@ public final class VoiceControl {
     public static String rules(String toolLines) {
         return "너는 휴대폰 '음성조작 모드'의 판단기다. 주인은 대개 운전 중이고, 마이크는 차 안의 모든 소리를 받아쓴다. "
             + "받아쓴 글에는 주인이 휴대폰에게 시키는 말뿐 아니라 길안내 음성, 노래 가사, 라디오·TV·팟캐스트·유튜브 소리, 함께 탄 사람의 말, 주인의 혼잣말과 통화가 섞여 있다.\n"
-            + "할 일: 이번에 들린 말이 주인이 휴대폰에게 직접 시키는 조작일 때만 아래 도구 하나를 고른다. 그 밖에는 모두 무시한다. 대답·잡담·설명·검색 결과 말하기는 하지 않는다.\n\n"
+            + "할 일: 이번에 들린 말이 주인이 휴대폰에게 시키는 조작이면 아래 도구 하나를, 휴대폰(AI)에게 맡기는 부탁이면 ask를 고르고, 그 밖에는 모두 무시한다.\n\n"
             + "무시한다 (act ignore):\n"
-            + "- 길안내 음성: \"300미터 앞에서 우회전입니다\", \"경로를 재탐색합니다\", \"과속 단속 구간입니다\", \"잠시 후 오른쪽 방향입니다\", \"목적지에 도착했습니다\".\n"
+            + "- 길안내 음성: \"300미터 앞에서 우회전입니다\", \"경로를 재탐색합니다\".\n"
             + "- 노래 가사. 음악이 재생 중이면 특히 조심한다: 운율이 있거나, 감정·사랑·이별을 말하거나, 너·그대·baby가 나오거나, 영어와 섞인 말은 가사다. "
             + "가사는 명령처럼 들릴 수 있다(\"엄마한테 전화해\", \"불을 꺼 줘\", \"나를 데려가 줘\", \"소리 질러\", \"볼륨을 높여\", \"노래를 불러 줘 너만을 위한 노래\"): 앱·사람·설정·곡 이름을 분명히 짚은 짧은 명령이 아니면 가사로 본다. "
             + "음악이 재생 중일 때 명령 같은 말 뒤에 노랫말이 이어지거나(…해 줘 + 감정·풍경·너), 틀어 달라는 것이 실제 곡·가수 이름이 아니라 막연한 말(우리의 노래, 그 시절 노래)이면 가사다.\n"
-            + "- 라디오·뉴스·광고·팟캐스트 말투(\"…했습니다\", \"…로 알려졌습니다\", \"지금 바로 전화 주세요\", 사연, 진행자 멘트).\n"
-            + "- 휴대폰이 아니라 사람에게 하는 말(\"너 밥 먹었어?\", \"거기서 좌회전해\", \"창문 좀 열어 봐\", \"에어컨 좀 세게 해 줘\"), 통화하며 하는 말, 질문, 혼잣말, 감탄, 문장 조각.\n"
+            + "- 라디오·뉴스·광고·팟캐스트 말투(\"…했습니다\", \"지금 바로 전화 주세요\", 사연, 진행자 멘트).\n"
+            + "- 휴대폰이 아니라 사람에게 하는 말(\"너 밥 먹었어?\", \"거기서 좌회전해\", \"창문 좀 열어 봐\", \"에어컨 좀 세게 해 줘\"), 통화하며 하는 말, 사람에게 하는 질문, 혼잣말, 감탄, 문장 조각.\n"
             + "- 휴대폰으로 할 수 없는 일(에어컨, 창문, 자동차), 무엇을 할지 분명하지 않은 말.\n"
             + "- 헷갈리면 무시한다. 무시한 말은 주인이 다시 말하면 되지만, 잘못한 조작은 되돌리기 어렵다.\n\n"
             + "조작한다 (act do): 휴대폰에게 하는 분명한 명령(…열어, 켜 줘, 꺼, 틀어 줘, 다음 곡, 소리 줄여, 집으로 안내해 줘, 카톡 열어)이고 도구 하나로 되는 일.\n"
-            + "- [상황]의 '자주 가는 곳' 이름에 가자·가 줘·안내해 줘가 붙으면(\"집으로 가자\", \"회사 가 줘\") 길안내 명령이다: navigate, destination은 그 이름 그대로. \"집에 갈래?\", \"집에 갈게\"는 사람에게 하는 말이다.\n"
+            + "- [상황]의 '자주 가는 곳' 이름에 가자·가 줘·안내해 줘가 붙으면(\"집으로 가자\", \"회사 가 줘\") 길안내 명령이다: navigate, destination은 그 이름 그대로(몇 글자만 같은 다른 곳은 들은 이름 그대로: 사천역 ≠ 사천집). \"집에 갈래?\", \"집에 갈게\"는 사람에게 하는 말이다.\n"
             + "- 홈·홈 화면·바탕화면으로 가라는 말은 길안내가 아니라 phone_key home, 뒤로·이전 화면은 phone_key back. 시키는 말(가 줘, 바꿔 줘, 내려 줘) 없이 이름만 들린 \"홈으로\", \"세로 화면\", \"알림창\"은 조각이라 무시한다.\n"
             + "- 길안내 중에 무엇인지 말하지 않은 \"종료해 줘\", \"꺼 줘\"는 navigate_end, 음악만 나오는 중이면 media pause.\n"
             + "- 최근에 들린 말과 한 일을 보고 '그거', '다시', '하나 더', '반대로'를 푼다.\n"
-            + "- say: 한 일을 해요체 한 줄로 짧게(\"카카오톡 열었어요\", \"다음 곡으로 넘겼어요\", \"다크 모드 켰어요\", \"집으로 안내할게요\").\n"
+            + "- say: 한 일을 해요체 한 줄로(\"카카오톡 열었어요\", \"집으로 안내할게요\").\n"
             + "- 노래·영상을 이름으로 틀 때는 play, 재생 중인 음악을 멈추거나 넘길 때는 media, 켜고 끄기만 하면 되는 설정은 phone_setting.\n\n"
+            + "맡긴다 (act ask): 도구로 안 되는 부탁(종목·차트 분석, 뉴스·날씨, 조사·요약, 작업창·연구실 같은 앱 기능). "
+            + "request는 주인의 말(잘못 들린 이름만 고침: 실스크 → SEALSQ).\n\n"
             + "모드 바꾸기: 음성 대화(대화 모드)로 바꾸라는 말이면 {\"act\":\"switch\"}, 음성조작·음성 대화를 짚어 끄라는 말이면 {\"act\":\"stop\"}.\n\n"
             + "답은 JSON 한 줄만 쓴다. 다른 글, 생각, 설명, 코드 블록은 쓰지 않는다:\n"
             + "{\"act\":\"ignore\"}\n"
-            + "{\"act\":\"do\",\"tool\":\"도구 이름\", 그 도구의 값들, \"say\":\"한 줄\"}\n\n"
+            + "{\"act\":\"do\",\"tool\":\"도구 이름\", 그 도구의 값들, \"say\":\"한 줄\"}\n"
+            + "{\"act\":\"ask\",\"request\":\"부탁\",\"say\":\"한 줄\"}\n\n"
             + "도구:\n" + (toolLines == null ? "" : toolLines.strip());
     }
 
@@ -191,11 +218,27 @@ public final class VoiceControl {
      * What the model is told of the moment: what plays ("" for nothing; "아이유 - 좋은 날 · 멜론"), whether navigation runs
      * ("" for none; "네이버 지도"), whether the navigation voice was speaking as these words were heard, and the recent utterances.
      */
-    public record Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent, List<String> places) {
-        public Moment { playing = playing == null ? "" : playing; navigation = navigation == null ? "" : navigation; recent = recent == null ? List.of() : recent; places = places == null ? List.of() : places; }
+    public record Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent, List<String> places, String front) {
+        public Moment { playing = playing == null ? "" : playing; navigation = navigation == null ? "" : navigation; recent = recent == null ? List.of() : recent; places = places == null ? List.of() : places; front = front == null ? "" : front; }
+        /** With no screen of the app in front that has its own AI. */
+        public Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent, List<String> places) { this(playing, playingNow, navigation, navSpeaking, recent, places, ""); }
         /** Without the saved places' words (자주 가는 곳: "집", "회사" …). */
         public Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent) { this(playing, playingNow, navigation, navSpeaking, recent, List.of()); }
         public static final Moment NONE = new Moment("", false, "", false, List.of());
+    }
+
+    private static final Pattern APP_WORD = Pattern.compile("(앱|어플|애플리케이션|어플리케이션)(을|를|에서|으로|로|에|은|는|도|이|가)?(\\s|$)|\\bapp\\b", Pattern.CASE_INSENSITIVE);
+    /** The words call what they name an app ("트레이딩뷰 앱 열어 줘", "카톡 어플에서"): the phone's app, not a site in the AI 브라우저. */
+    public static boolean namesApp(String words) { return words != null && APP_WORD.matcher(words).find(); }
+
+    /**
+     * The screen of this app in front that has its own AI, as the model reads it (FrontAgent): "" for none. drives: that AI
+     * works on the screen itself (the AI 브라우저: tabs, sites, presses, scrolling), so orders for the screen go to it as ask.
+     */
+    public static String frontLine(String name, boolean drives) {
+        if (name == null || name.isBlank()) return "";
+        return drives ? name.strip() + " (이 화면의 AI가 새 탭·사이트 열기·검색·누르기·스크롤·읽기를 한다: 이 화면에서 할 일이나 이 화면에 대한 말은 ask)"
+            : name.strip() + " (이 화면의 AI에게 하는 질문·부탁은 ask)";
     }
 
     /** The input for one utterance: the moment, the recent words (oldest first), then the words heard now. */
@@ -205,6 +248,7 @@ public final class VoiceControl {
         b.append("길안내: ").append(m.navigation().isEmpty() ? "꺼짐" : m.navigation() + " 길안내 중").append('\n');
         if (m.navSpeaking()) b.append("이 말이 들릴 때 길안내 음성이 나오고 있었다.\n");
         if (!m.places().isEmpty()) b.append("자주 가는 곳: ").append(String.join(", ", m.places())).append('\n');
+        if (!m.front().isEmpty()) b.append("앞 화면: ").append(m.front()).append('\n');
         b.append("\n[최근에 들린 말]\n");
         if (m.recent().isEmpty()) b.append("없음\n");
         for (Heard h : m.recent()) b.append("- ").append(Math.max(1, Math.round(h.agoMs() / 1000.0))).append("초 전: \"").append(h.words()).append("\" → ").append(h.outcome()).append('\n');
@@ -214,8 +258,11 @@ public final class VoiceControl {
 
     // ── the model's decision ──────────────────────────────────────────────────────────
 
-    public enum Kind { IGNORE, DO, SWITCH, STOP }
-    /** What the model decided: nothing, a tool act ({"tool": …, its values}) with its line, switch to voice talk, or the end. */
+    public enum Kind { IGNORE, DO, SWITCH, STOP, ASK }
+    /**
+     * What the model decided: nothing, a tool act ({"tool": …, its values}) with its line, switch to voice talk, the end, or a
+     * request handed to the main chat's AI (ASK: {"tool":"ask","request": the judge's reading, "" none}, core/VoiceBrief).
+     */
     public record Decision(Kind kind, JSONObject act, String say, String why) {
         static Decision ignore(String why) { return new Decision(Kind.IGNORE, null, "", why); }
     }
@@ -235,7 +282,8 @@ public final class VoiceControl {
         switch (act) {
             case "switch", "voice", "to_voice" -> { return new Decision(Kind.SWITCH, null, "", ""); }
             case "stop", "end", "off" -> { return new Decision(Kind.STOP, null, "", ""); }
-            case "do", "tool", "act" -> {}
+            case "ask", "question", "delegate", "hand", "brief" -> { return ask(o); }
+            case "do", "tool", "act" -> { if (VoiceBrief.TOOL.equals(o.optString("tool").strip())) return ask(o); }
             default -> { return Decision.ignore(act.isEmpty() ? "act 없음" : "무시"); }
         }
         // "name" is the tool only when there is no "tool" (a macro's own "name" is its value).
@@ -258,6 +306,15 @@ public final class VoiceControl {
         if (Set.of("call", "message").contains(tool) && call.optString("who").isBlank() && call.optString("number").isBlank()) return Decision.ignore(tool + "에 받는 사람 없음");
         String say = o.optString("say").strip();
         return new Decision(Kind.DO, call, say.length() > 40 ? say.substring(0, 40) : say, "");
+    }
+    /** A request handed to the main chat (VoiceBrief): the judge's reading of the words ("" when it gave none) and its line. */
+    private static Decision ask(JSONObject o) {
+        JSONObject args = o.optJSONObject("args"); if (args == null) args = o.optJSONObject("arguments"); if (args == null) args = new JSONObject();
+        String request = o.optString("request", o.optString("query", o.optString("question", args.optString("request", args.optString("query"))))).strip();
+        String say = o.optString("say").strip();
+        JSONObject call = new JSONObject();
+        try { call.put("tool", VoiceBrief.TOOL).put("request", request.length() > 400 ? request.substring(0, 400) : request); } catch (Exception impossible) { return Decision.ignore("값을 읽지 못함"); }
+        return new Decision(Kind.ASK, call, say.length() > 40 ? say.substring(0, 40) : say, "");
     }
     /** The first JSON object in text (a model may write a word before it), or null. */
     static JSONObject firstObject(String text) {
@@ -287,12 +344,58 @@ public final class VoiceControl {
      * macro while something plays (a song may say it), and a phone job that sends, posts or calls at any time (it really does
      * it, where a call or a text only fills in what the user still presses).
      */
+    // ── a question said aloud ─────────────────────────────────────────────────────
+
+    /**
+     * The question as it is said aloud (준: "운전하니까 안보이지 전방주시해야되는데", "폰화면을 못보자나": a question shown only in the
+     * bubble went unseen on a drive): the bubble's line without its marks, with how to answer said plainly.
+     */
+    public static String spoken(String question) {
+        if (question == null) return "";
+        String q = question.replaceAll("[‘’“”'\"]", "").replaceAll("\\s*·\\s*", ". ").replaceAll("\\s+", " ").strip();
+        q = q.replaceAll("응 해 줘 하면 할게요", "응 해 줘 라고 하시면 할게요").replaceAll("(?<!해 줘 라고 )응 하면 할게요", "응 하시면 할게요");
+        return q;
+    }
+    /** About how long saying it takes (ms), with room for the engine to start: the microphone is not taken as a command meanwhile. */
+    public static long speakingMs(String said) { return said == null ? 0 : 1500 + 130L * said.replace(" ", "").length(); }
+    /**
+     * The words heard without the question's own voice in front of them: the recognizer may glue "…하시면 할게요" and the "응"
+     * after it into one utterance; only what follows the question's last word stays.
+     */
+    public static String withoutOwnQuestion(String heard) {
+        if (heard == null) return "";
+        int at = -1, end = 0;
+        for (String last : new String[]{"할게요", "말해 주세요", "말해주세요", "어느 거요", "어느 거예요"}) { int i = heard.lastIndexOf(last); if (i > at) { at = i; end = i + last.length(); } }
+        return at < 0 ? heard : heard.substring(end).replaceAll("^[\\s.,!?]+", "").strip();
+    }
+    /**
+     * Whether words heard are only the question's own voice coming back through the microphone (a part of it, four letters or
+     * more, spaces and marks aside): "길안내를 끌까요 응 하시면 할 게" is, a lone "응" (the answer) is not.
+     */
+    public static boolean ownEcho(String heard, String question) {
+        if (heard == null || question == null || question.isBlank()) return false;
+        String h = heard.replaceAll("[^가-힣A-Za-z0-9]", ""), q = question.replaceAll("[^가-힣A-Za-z0-9]", "");
+        return h.length() >= 4 && q.contains(h);
+    }
+    /** What the bubble and the voice ask when a spoken model name fits several: the names, and that a name alone will do. */
+    public static String whichModel(String names) { return names + " · 이름만 말해 주세요"; }
+
+    /**
+     * Whether two acts are the same one: the same tool on the same thing (destination, app, query, who and text, key, mode …).
+     * A question waits ("집으로 안내할까요?") and the same command comes again: that is the yes (the repeat asked again before).
+     */
+    public static boolean sameAct(JSONObject a, JSONObject b) {
+        if (a == null || b == null || !a.optString("tool").equals(b.optString("tool")) || a.optString("tool").isEmpty()) return false;
+        for (String key : new String[]{"destination", "app", "query", "who", "text", "key", "mode", "setting", "request", "element", "command", "direction"})
+            if (!VoiceControl.flat(a.optString(key)).equals(VoiceControl.flat(b.optString(key)))) return false;
+        return true;
+    }
     public static boolean confirmFirst(JSONObject act, boolean playing) {
         if (act == null) return false;
         String tool = act.optString("tool");
-        // Gemini 디시전's tap on the screen in front (core/VoiceDecision): "전송", "통화", "결제" on a chat or the dialer, or anything
-        // while a song plays (a lyric "…보내" picked it), waits for a yes as a call or a phone job does.
-        if ("tap".equals(tool)) return playing || REACHES.matcher(act.optString("label") + " " + act.optString("request")).find();
+        // Gemini 디시전's tap on the screen in front (core/VoiceDecision): "전송", "통화", "결제" on a chat or the dialer (a lyric
+        // "…보내" may have picked it) waits for a yes as a call or a phone job does. Any other tap is never asked (dropped).
+        if ("tap".equals(tool)) return REACHES.matcher(act.optString("label") + " " + act.optString("request")).find();
         if ("phone_job".equals(tool) && REACHES.matcher(act.optString("request") + " " + act.optString("app")).find()) return true;
         return playing && (CONTACT.contains(tool) || "phone_job".equals(tool) || "macro".equals(tool));
     }
@@ -302,15 +405,61 @@ public final class VoiceControl {
      * and closing the app in front on such words, or with no app named while something plays. The phone's own reading asks
      * for the same words (VoiceWords.local); "내비게이션 종료해 줘" and "유튜브 닫아 줘" say what, and are done.
      */
-    public static boolean confirmFirst(JSONObject act, boolean playing, String words) {
+    public static boolean confirmFirst(JSONObject act, boolean playing, String words) { return confirmFirst(act, playing, words, false); }
+    /**
+     * ownerSure: the enrolled owner's voice said the words (내 목소리만 듣기). A phone job that sends, posts, calls, pays or
+     * deletes nothing is not asked while music plays when the words end as an order ("길찾기 버튼 눌러줘") or were the owner's
+     * voice (준: "응 해줘 이거 왜 뜨는거야 쓸데없이?": "네이버 지도에서 ‘길찾기 버튼 눌러줘’ 할까요? ‘응 해 줘’ 하면 할게요" over a
+     * song). With nothing playing it was never asked; on music, a lyric's piece rarely ends as an order ("문을 열어 줘 내 마음의
+     * 문을", "나를 데려가 줘 저 멀리 바다로") and is asked as before, as is every job that reaches out (보내 줘, 올려 줘 …).
+     */
+    public static boolean confirmFirst(JSONObject act, boolean playing, String words, boolean ownerSure) {
+        if (playing && plainJob(act, words) && (ownerSure || VoiceWords.ordered(words))) return false;
         if (confirmFirst(act, playing)) return true;
         String tool = act == null ? "" : act.optString("tool");
         if ("navigate_end".equals(tool)) return !VoiceWords.namesGuidance(words);
         if ("close_app".equals(tool)) return VoiceWords.bareOff(words) || playing && act.optString("app").isBlank();
-        // A key or the screen's direction a model picked for a name with no order in it ("홈으로!" on the radio, a video's "세로
-        // 화면": the free model pressed home and turned the screen for these): the phone's own reading leaves them, so asked.
-        if ("phone_key".equals(tool) || "rotation".equals(tool)) return !VoiceWords.ordered(words);
+        // A key, the screen's direction, full screen and a plain tap are never asked (준: "이거 안 뜨게 해줘, 쓸데없는 경우에 물어봐":
+        // "홈 화면으로 갈까요?" over YouTube Music's queue). Each is undone in a second; one picked for noise is dropped quietly (dropped).
         return false;
+    }
+    /**
+     * A phone job that reaches no one and undoes nothing: neither its request, its app nor the words send, post, call, text,
+     * pay, order (REACHES) nor delete, withdraw, transfer or reset (UNDOES). What it does is a press, a scroll, a search on the
+     * screen in front ("길찾기 버튼 눌러줘"), and the phone's own gates still hold for anything else.
+     */
+    static boolean plainJob(JSONObject act, String words) {
+        if (act == null || !"phone_job".equals(act.optString("tool"))) return false;
+        String all = act.optString("request") + " " + act.optString("app") + " " + (words == null ? "" : words);
+        return !act.optString("request").isBlank() && !REACHES.matcher(all).find() && !UNDOES.matcher(all).find();
+    }
+    private static final Pattern UNDOES = Pattern.compile("삭제|지워|지우|지운|탈퇴|해지|송금|이체|입금|충전|초기화|포맷|차단|신고|나가기|방\\s*나가|로그아웃|취소");
+
+    /** What is undone in a second, so never asked: a key, the screen's direction, full screen, a tap on what neither sends, calls nor pays. */
+    public static boolean harmless(JSONObject act) {
+        if (act == null) return false;
+        String tool = act.optString("tool");
+        if ("tap".equals(tool)) return !confirmFirst(act, false);
+        return "phone_key".equals(tool) || "rotation".equals(tool) || "video_fullscreen".equals(tool);
+    }
+    /**
+     * A harmless act a model or 디시전 picked for words that do not ask for it: dropped quietly, neither done nor asked. It was
+     * asked before ("홈 화면으로 갈까요?" while YouTube Music played, the radio's "홈으로!", a video's "세로 화면"), a question
+     * about nothing 준 said. Words that end as an order are done, as before. With nothing playing, words that name it ("홈 화면",
+     * "세로로") are 준's and done; while a song, a video or the radio plays they may be its, so a name alone is dropped (the
+     * whole command "홈 화면 가 줘" is the phone's fast path and is done at once). A tap with nothing playing is done as before;
+     * while something plays, only when the words name what it presses.
+     */
+    public static boolean dropped(JSONObject act, boolean playing, String words) { return dropped(act, playing, words, false); }
+    /**
+     * owner: the voice was checked to be 준's (내 목소리만 듣기). A key, the direction or full screen named in 준's own voice is
+     * his even while a song plays (a lyric is not sung in his enrolled voice); unnamed it is still dropped. A sentence that is
+     * an order naming the act counts, with more heard after it (VoiceWords.orderedFor: "홈 홈으로 가 줘. 홈 화면").
+     */
+    public static boolean dropped(JSONObject act, boolean playing, String words, boolean owner) {
+        if (!harmless(act) || VoiceWords.ordered(words) || VoiceWords.orderedFor(act, words)) return false;
+        if ("tap".equals(act.optString("tool"))) return playing && !VoiceWords.namesAct(act, words);
+        return playing && !owner || !VoiceWords.namesAct(act, words);
     }
     /** The bubble's question for an act that waits for a yes ("엄마에게 전화 걸까요? ‘응’ 하면 할게요"). */
     public static String confirmQuestion(JSONObject act) { return confirmQuestion(act, false); }
@@ -332,6 +481,7 @@ public final class VoiceControl {
             case "close_app" -> (app.isEmpty() ? "지금 앱을" : "‘" + cut(app, 14) + "’") + " 닫을까요?";
             case "phone_key" -> switch (act.optString("key")) { case "back" -> "뒤로 갈까요?"; case "recents" -> "최근 앱을 열까요?"; case "notifications" -> "알림창을 내릴까요?"; default -> "홈 화면으로 갈까요?"; };
             case "rotation" -> switch (act.optString("mode")) { case "landscape" -> "화면을 가로로 돌릴까요?"; case "portrait" -> "화면을 세로로 돌릴까요?"; default -> "자동 회전을 켤까요?"; };
+            case "video_fullscreen" -> act.optBoolean("on", true) ? "영상을 전체 화면으로 할까요?" : "전체 화면에서 나올까요?";
             default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";
         };
         return what + (playing ? " ‘응 해 줘’ 하면 할게요" : " ‘응’ 하면 할게요");
@@ -463,22 +613,67 @@ public final class VoiceControl {
     public static final String NO_AI = "쓸 AI가 없어요 · 설정 → 음성조작 모드에서 골라 주세요";
     public static final String WHISPER_DOWN = "Groq Whisper를 못 써요 · 한도나 연결을 확인해 주세요";
     public static final String MIC_BUSY = "마이크를 켜지 못했어요 · 다른 앱이 쓰는지 확인해 주세요";
+    /** 내 목소리만 듣기 is on but cannot check (core/OwnerVoice): every voice is heard as before, said once a run. */
+    public static final String OWNER_UNENROLLED = "내 목소리를 아직 등록하지 않아 모든 목소리를 들어요 · 설정 → 음성조작 모드",
+        OWNER_NO_MODEL = "목소리 모델이 없어 모든 목소리를 들어요 · 설정 → 음성조작 모드에서 받아 주세요",
+        OWNER_BROKEN = "이 폰에서 목소리 모델을 열지 못해 모든 목소리를 들어요",
+        OWNER_PHONE_STT = "휴대폰 인식기는 소리를 주지 않아 모든 목소리를 들어요 · 받아쓰기를 Gemini나 Whisper로 바꾸면 가려요";
 
     // ── the mode's AI ─────────────────────────────────────────────────────────────────
 
     /** One of the app's AI connections: connected, and whether a request costs nothing (a subscription or a free tier). */
     public record Connection(String engine, boolean ready, boolean costsNothing) {}
     /**
-     * The order a default is taken in (fast first): Groq's free tier, the GPT, Grok and Claude subscriptions, NVIDIA's free tier,
-     * Antigravity's subscription (a command line: slower). Gemini is never a default (its key is paid, its free tier may keep
-     * what is sent), nor any paid key (준: "저절로 넘겨받는 작업은 무료나 구독우선으로").
+     * The order a free AI is taken in: NVIDIA's free tier first (준: "음성조작시 자동 ai모델은 Groq보다 Nim을 쓰는게 나을듯 그록은
+     * 분당 제한이 빠듯해서": Groq's GPT OSS 20B takes 8,000 tokens a minute, two commands), then Groq's, the GPT, Grok and Claude
+     * subscriptions, Antigravity's subscription (a command line: slower). Gemini is never taken by itself here (its key is paid),
+     * nor any paid key (준: "저절로 넘겨받는 작업은 무료나 구독우선으로").
      */
-    public static final List<String> PREFERRED = List.of(WorkBook.GROQ, WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.NIM, WorkBook.ANTIGRAVITY);
-    /** The default AI: the first of PREFERRED that is connected and costs nothing; "" none (the user picks one). */
+    public static final List<String> PREFERRED = List.of(WorkBook.NIM, WorkBook.GROQ, WorkBook.CHATGPT, WorkBook.GROK, WorkBook.CLAUDE, WorkBook.ANTIGRAVITY);
+    /** The free AI: the first of PREFERRED that is connected and costs nothing; "" none (the user picks one). */
     public static String defaultEngine(List<Connection> connections) {
         for (String engine : PREFERRED)
             for (Connection c : connections) if (c.engine().equals(engine) && c.ready() && c.costsNothing()) return engine;
         return "";
+    }
+    /**
+     * The mode's own AI when it is first made (준: "디시전이 기본 nim이 사고"): Gemini 디시전 when a Gemini key is connected
+     * (its unsure words go to DECISION_BACKUP, NVIDIA first), else the free AI. {engine, model} ("" model: the engine's own).
+     */
+    public static String[] defaultChoice(List<Connection> connections) {
+        for (Connection c : connections) if (WorkBook.GEMINI.equals(c.engine()) && c.ready()) return new String[]{WorkBook.GEMINI, DecisionPhone.MODEL};
+        return new String[]{defaultEngine(connections), ""};
+    }
+    /**
+     * A choice made before by itself, moved once to the new default: Groq was the first default (its minute ran out); any other
+     * engine is the user's own pick and stays. null: it stays.
+     */
+    public static String[] moved(String stored, List<Connection> connections) {
+        if (!WorkBook.GROQ.equals(stored)) return null;
+        String[] now = defaultChoice(connections);
+        return now[0].isEmpty() || now[0].equals(WorkBook.GROQ) ? null : now;
+    }
+    /**
+     * Who takes the words when Gemini 디시전 was not sure of its choice (준: "음성조작에서 제미니 디시전 백업이 groq으로 되어있는데
+     * nim으로 바꿔줘": the unsure words went to Groq's GPT OSS 20B, which ran out of its minute's tokens): the free order, NVIDIA
+     * first. Free or subscription only, as PREFERRED.
+     */
+    public static final List<String> DECISION_BACKUP = PREFERRED;
+    /** The AI an unsure Gemini 디시전 hands the words to: the first of DECISION_BACKUP connected and costing nothing; "" none. */
+    public static String decisionBackup(List<Connection> connections) {
+        for (String engine : DECISION_BACKUP)
+            for (Connection c : connections) if (c.engine().equals(engine) && c.ready() && c.costsNothing()) return engine;
+        return "";
+    }
+    /**
+     * What the bubble says after a model was named: the matcher's line when the choice was kept and that model answers now;
+     * otherwise what did happen, never "바꿨어요". said: the matcher's line; chosen: the model named; answering: who answers the
+     * next words ("" none); kept: the choice read back is the one named.
+     */
+    public static String changedLine(String said, String chosen, String answering, boolean kept) {
+        if (!kept) return "모델을 바꾸지 못했어요 · 지금은 " + (answering.isEmpty() ? "쓸 AI가 없어요" : answering + VoiceControl.ro(answering) + " 판단해요");
+        if (answering.equals(chosen)) return said;
+        return chosen + VoiceControl.ro(chosen) + " 골랐지만 연결이 안 돼서 " + (answering.isEmpty() ? "쓸 AI가 없어요" : "지금은 " + answering + VoiceControl.ro(answering) + " 판단해요");
     }
     /** Who answers: the AI the mode has (the user's pick or its default) while connected, else a free or subscription one; "" none. */
     public static String engine(String chosen, List<Connection> connections) {

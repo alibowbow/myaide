@@ -23,11 +23,6 @@ public final class DecisionPhone {
     public static final String ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/decisions";
     /** Below this a move is not taken: the task goes back to the voice model. */
     public static final double CONFIDENT = 0.55;
-    /**
-     * "done" before any move of its own needs this much (준's "데스크탑 모드로 바꿔줘" on Chrome: done 49% at the first step, with
-     * nothing done, ended as "✓ 퍼레 폰 작업 끝 · 1단계"): the goal may already be on the screen, but a guess is not that.
-     */
-    public static final double SURE_DONE = 0.8;
     /** Options per question at most (the API takes 2 to 255); elements past it are left out, in screen order. */
     public static final int OPTIONS = 255, ELEMENT_OPTIONS = 240;
     /** Screen lines and characters sent at most per step. */
@@ -119,8 +114,10 @@ public final class DecisionPhone {
         if (!options.containsKey(option)) return new Move(option, confidence, null, handBack("Decision의 답을 읽지 못했어요"));
         if (confidence < CONFIDENT) return new Move(option, confidence, null, handBack("다음 동작을 확신하지 못했어요 · 가장 가까운 동작 ‘" + clip(options.get(option), 80) + "’ " + Math.round(confidence * 100) + "%"));
         String snapshot = screen == null ? "" : screen.optString("snapshot_id");
-        if (option.equals("done") && ownMoves <= 0 && confidence < SURE_DONE)
-            return new Move(option, confidence, null, handBack("아무 동작도 하기 전에 끝났다고 봤어요 " + Math.round(confidence * 100) + "% · 화면에서 확인되지 않았어요"));
+        // Before any move of its own a "done" is a guess, however sure (2026-12-03 기록: "접속해 줘" on Chrome, done 98% at the first
+        // step with nothing done, ended "Chrome 일 끝났어!"): handed back, so the GPT takeover looks, or the answer says nothing was done.
+        if (option.equals("done") && ownMoves <= 0)
+            return new Move(option, confidence, null, handBack("아무 동작도 하기 전에 이미 됐다고 봤어요 " + Math.round(confidence * 100) + "% · 아무것도 하지 않았고 화면에서 확인하지 못했어요"));
         return switch (option) {
             // The goal's own words stay out of the report: a goal that ends in a request ("…보내 주세요") would read as a question.
             case "done" -> new Move(option, confidence, null, "요청한 작업을 마쳤어요. 결과는 지금 화면에 있어요.");

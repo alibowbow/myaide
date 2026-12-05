@@ -137,6 +137,28 @@ final class MediaNow {
         }
         return key(c, command) ? new Sent(null, "key", now.access()) : null;
     }
+    /**
+     * That app's own session paused and nothing sent to any other (closing an app by its name: a key would go to the session
+     * Android picks, YouTube Music for "유튜브 꺼 줘"). Whether it was playing and was told to pause; null when the sessions
+     * cannot be seen (no notification access: nothing known, nothing sent).
+     */
+    static Boolean pauseOnly(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        List<MediaController> all = controllers(c);
+        if (all == null) return null;
+        boolean told = false;
+        for (MediaController s : all) {
+            if (!pkg.equals(s.getPackageName())) continue;
+            try {
+                PlaybackState p = s.getPlaybackState();
+                int st = p == null ? PlaybackState.STATE_NONE : p.getState();
+                if (st != PlaybackState.STATE_PLAYING && st != PlaybackState.STATE_BUFFERING) continue;
+                s.getTransportControls().pause();
+                told = true;
+            } catch (RuntimeException gone) { /* its session went */ }
+        }
+        return told;
+    }
     private static void transport(MediaController.TransportControls controls, String command) {
         switch (command) {
             case "play" -> controls.play();

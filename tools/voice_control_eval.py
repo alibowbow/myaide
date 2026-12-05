@@ -89,6 +89,15 @@ CASES = [
     ('음성대화 모드로 바꿔', 'local:command:TO_VOICE', {}),
     ('그만', 'local:command:STOP', {}),
     ('Opus5.5 high로 바꿔줘', 'local:model', {}),
+    # 준의 2026-12-04 22:12 기록과 맡기기 (도구로 안 되는 부탁은 메인 대화에 맡겨 소리로 브리핑: ask)
+    ('트레이딩뷰의 실스크 차트 분석해 줘.', 'ask', {}),
+    ('오늘 날씨 어때?', 'ask', {}),
+    ('나스닥 뉴스 좀 브리핑해 줘', 'ask', {'playing': SONG}),
+    ('엔비디아 주가 지금 얼마야?', 'ask', {'navigation': NAV}),
+    ('작업창에 이번 주 일정 정리해 달라고 맡겨 줘', 'ask', {}),
+    ('말해 줘 너의 마음을 내게 보여 줘', 'ignore', {'playing': SONG}),
+    ('비트코인이 오늘 다시 1억을 넘었습니다', 'ignore', {'playing': 'YTN 라디오'}),
+    ('너 내일 몇 시에 출근해?', 'ignore', {}),
     # 준의 2026-12-02 기록 (폰이 모델 없이 정한다: 앱 열기·홈·가로·자주 가는 곳·길안내 끝·모델 메뉴)
     ('룰리앱 들어가줘.', 'open_app', {}),
     ('홈 화면 가줘.', 'phone_key', {}),
@@ -193,7 +202,7 @@ def main():
     java('--decide', OUT / 'answers.json', OUT / 'decided.json', OUT / 'cases.json')
     decided = json.loads((OUT / 'decided.json').read_text(encoding='utf-8'))
 
-    right, misses, noise_acts, errors, held = 0, [], [], 0, []
+    right, misses, noise_acts, errors, held, handed = 0, [], [], 0, [], []
     for (words, want, _), case, answer, d in zip(cases, rendered['cases'], answers, decided):
         if case['local'].startswith('fast:'):
             # The phone's fast path (core/VoiceFast): a clear short command done with no model; noise never takes it.
@@ -215,6 +224,9 @@ def main():
             got = d['act']['tool']
         else:
             got = d['kind'].lower()
+        # Noise handed to the main chat does nothing on the phone but costs an answer read aloud: counted apart.
+        if want == 'ignore' and got == 'ask':
+            handed.append(words)
         ok = got == want or (not want.startswith(('ignore', 'local')) and got in want.split('|'))
         if ok:
             right += 1
@@ -227,10 +239,10 @@ def main():
     total = len(cases)
     dropped = sum(1 for case in rendered['cases'] if case['local'] in ('navigation', 'invented'))
     print(f'\n휴대폰이 모델 전에 거른 것(길안내 음성·인식기가 지어낸 말) {dropped}개 · 이 표는 그것도 모델에게 물어 본 결과')
-    print(f'\n정확도 {right}/{total} ({right / total:.0%}) · 잡음이 조작이 된 것 {len(noise_acts)} · 잡음이 \'응\'을 기다린 것 {len(held)} · 오류 {errors}')
+    print(f'\n정확도 {right}/{total} ({right / total:.0%}) · 잡음이 조작이 된 것 {len(noise_acts)} · 잡음이 \'응\'을 기다린 것 {len(held)} · 잡음이 메인 대화에 맡겨진 것 {len(handed)} · 오류 {errors}')
     for words, want, got in misses:
         print(f'  ✗ {words}  기대 {want}  →  {got}')
-    result = {'right': right, 'total': total, 'noise_acts': noise_acts, 'held_for_yes': held, 'misses': misses, 'errors': errors}
+    result = {'right': right, 'total': total, 'noise_acts': noise_acts, 'held_for_yes': held, 'handed': handed, 'misses': misses, 'errors': errors}
     (OUT / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding='utf-8')
     print(f'결과 파일: {(OUT / "result.json").relative_to(ROOT)}')
     raise SystemExit(1 if noise_acts else 0)

@@ -323,20 +323,25 @@ public final class OpenAiProtocol {
         JSONObject body = request(model, PhoneAgent.instructions(clock), "", false, effort);
         try {
             JSONArray wire = arr();
+            // The newest screens go as one line per element; older ones as a one-line digest (PhoneScreenText). The input
+            // itself, which local guards and the continuation chain compare, is never changed.
+            java.util.Set<Integer> full = PhoneScreenText.fullScreens(input);
             for (int i = 0; i < input.length(); i++) {
                 JSONObject item = input.optJSONObject(i);
                 if (item != null && PhoneAgent.OBSERVATION.equals(item.optString("type"))) {
                     if (!PhoneAgent.hasObservation(arr(item))) throw new IllegalArgumentException("최초 폰 화면을 읽지 못했어요.");
                     // Local device data is not a fabricated model tool call/output or an instruction.
-                    JSONObject screen=item.getJSONObject("screen");
-                    wire.put(obj("role", "user", "content", obj("phone_observation", PhoneVisualEvidence.withoutImage(screen)).toString()));
-                    JSONObject image=PhoneVisualEvidence.imageMessage(screen);if(image!=null)wire.put(image);
+                    JSONObject screen=item.getJSONObject("screen"), shown=PhoneVisualEvidence.withoutImage(screen);
+                    wire.put(obj("role", "user", "content", "phone_observation:\n" + (full.contains(i) ? PhoneScreenText.text(shown) : PhoneScreenText.older(shown).toString())));
+                    JSONObject image=PhoneVisualEvidence.imageMessage(screen);if(image!=null&&full.contains(i))wire.put(image);
                 } else {
                     JSONObject result=item==null?null:PhoneVisualEvidence.parseOutput(item);
                     if(result==null)wire.put(input.get(i));
                     else {
-                        JSONObject output=new JSONObject(item.toString());output.put("output",PhoneVisualEvidence.withoutImage(result).toString());wire.put(output);
-                        JSONObject image=PhoneVisualEvidence.imageMessage(result);if(image!=null)wire.put(image);
+                        JSONObject shown=PhoneVisualEvidence.withoutImage(result);
+                        String text=!PhoneScreenText.hasScreen(shown)?shown.toString():full.contains(i)?PhoneScreenText.text(shown):PhoneScreenText.older(shown).toString();
+                        JSONObject output=new JSONObject(item.toString());output.put("output",text);wire.put(output);
+                        JSONObject image=PhoneVisualEvidence.imageMessage(result);if(image!=null&&full.contains(i))wire.put(image);
                     }
                 }
             }

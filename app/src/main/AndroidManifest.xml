@@ -37,6 +37,8 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- 퍼레's "엄마한테 전화해 줘": the number from the contacts, put in the dialer (the user presses call). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- No CALL_PHONE: with it 0.4.748 was refused at install as a phishing app ("악성 앱으로 의심"). A call in 준's checked voice
+         opens the dialer with the number and 폰 조작 presses its call button (core/DialCall, tools/build.py check_install_block). -->
     <!-- LP 페이지 내 음악의 '휴대폰 노래': the songs in Android's media index (music only, recordings left out), asked when
          the user first opens that list; without it the file picker still adds music. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -125,7 +127,7 @@
         <activity android:name=".DecorActivity" android:exported="false" />
         <!-- 들퍼레 홈 화면: chosen as the home app only when the user picks it (화면 꾸미기 → 홈 화면 앱). Its own task, never in recents;
              folding or unfolding keeps the page. -->
-        <activity android:name=".HomeActivity" android:exported="true" android:launchMode="singleTask" android:stateNotNeeded="true"
+        <activity android:name=".HomeActivity" android:exported="true" android:launchMode="singleTask" android:stateNotNeeded="true" android:enableOnBackInvokedCallback="true"
             android:clearTaskOnLaunch="true" android:excludeFromRecents="true" android:taskAffinity="dev.jun.gyeot.home" android:resizeableActivity="true"
             android:theme="@style/HomeTheme" android:windowSoftInputMode="adjustNothing" android:screenOrientation="unspecified"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">
@@ -161,6 +163,8 @@
         <activity android:name=".SchoolActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LabActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ProjectActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- 메타 레이더: the theme radar's screen (its own web page, assets/radar/radar.html, with the app's data served to it). -->
+        <activity android:name=".MetaRadarActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".BoardActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <!-- finishOnTaskLaunch: kept behind the home screen for the left page's quick return, closed when the app is opened from its icon. -->
         <!-- Opened as a new task (from the home screen's left page, its notifications, 퍼레), the AI 브라우저 is a task of its own
@@ -227,6 +231,8 @@
         <service android:name=".BriefingJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- 남는 한도로 한 일 (SpareWork): before the free day starts again, while charging on Wi-Fi with the screen off. -->
         <service android:name=".SpareJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- 메타 레이더's own schedule (RadarJob: US sessions and after each close), kept apart from 예약 작업. -->
+        <service android:name=".RadarJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- 업데이트 뒤 이어서 (RunningWork): after an update replaced the app (a protected broadcast only Android sends, to this
              app alone), its process starts and what the update cut goes on by itself, once, hosted by Going (dataSync, its
              notice goes when they end). Again: a notice's '다시 하기'. -->

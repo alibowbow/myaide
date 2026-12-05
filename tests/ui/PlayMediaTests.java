@@ -28,6 +28,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowApplication;
 import org.robolectric.shadows.ShadowPackageManager;
 import static org.junit.Assert.*;
+import static dev.jun.gyeot.core.Jsons.obj;
 import static org.robolectric.Shadows.shadowOf;
 
 /**
@@ -92,6 +93,42 @@ public class PlayMediaTests {
         @Override String beside(Context c, Intent intent, String front) { besides.add(intent); c.startActivity(intent); return "adjacent(홈에서)"; }
         final List<Intent> besides = new ArrayList<>();
         @Override void sleep(long millis) { /* no waiting in tests */ }
+        /** The results page's 재생: press "" (pressed), else why not; once pressed the session shows pressedPlays. */
+        volatile String press = "‘재생’ 버튼을 못 찾았어요"; volatile NowPlaying.Snapshot pressedPlays; final List<String> pressedIn = new ArrayList<>();
+        /**
+         * The results page's rows, as ResultPlay chooses among them (null: only the 재생 button above): what a row press finds,
+         * and the session once a row is pressed (rowPlays). rowsAsked: the queries a row was looked for with.
+         */
+        volatile List<dev.jun.gyeot.core.ResultPlay.Seen> rows; volatile NowPlaying.Snapshot rowPlays; final List<String> rowsAsked = new ArrayList<>();
+        /** The rows the page shows once its 재생 was pressed (a page still loading its rows when first read). */
+        volatile List<dev.jun.gyeot.core.ResultPlay.Seen> rowsAfter;
+        @Override dev.jun.gyeot.core.ResultPlay.Press pressPlay(String pkg, String query, NowPlaying.Snapshot playing, boolean rowOnly) {
+            if (rows != null) {
+                int i = rowOnly ? dev.jun.gyeot.core.ResultPlay.row(rows, 2000, query, playing == null ? "" : playing.title(), playing == null ? "" : playing.artist())
+                    : dev.jun.gyeot.core.ResultPlay.choose(rows, 2000, query, playing == null ? "" : playing.title(), playing == null ? "" : playing.artist());
+                if (rowOnly) rowsAsked.add(query);
+                if (i >= 0 && dev.jun.gyeot.core.ResultPlay.pick(List.of(rows.get(i)), 0) != 0) {
+                    pressedIn.add(pkg);
+                    if (rowPlays != null) synchronized (looks) { looks.clear(); looks.add(rowPlays); looked = 0; }
+                    return new dev.jun.gyeot.core.ResultPlay.Press(rows.get(i).text(), "");
+                }
+                if (rowOnly) return dev.jun.gyeot.core.ResultPlay.Press.failed("‘" + query + "’ 줄을 못 찾았어요");
+            } else if (rowOnly) { rowsAsked.add(query); return dev.jun.gyeot.core.ResultPlay.Press.failed("‘" + query + "’ 줄을 못 찾았어요"); }
+            pressedIn.add(pkg);
+            if (press.isEmpty() && pressedPlays != null) synchronized (looks) { looks.clear(); looks.add(pressedPlays); looked = 0; }
+            if (press.isEmpty() && rowsAfter != null) rows = rowsAfter;
+            return press.isEmpty() ? new dev.jun.gyeot.core.ResultPlay.Press("", "") : dev.jun.gyeot.core.ResultPlay.Press.failed(press);
+        }
+    }
+    static NowPlaying.Snapshot music(String title, String state) { return new NowPlaying.Snapshot(PlayRequest.YOUTUBE_MUSIC, "YouTube Music", title, "", state, -1, -1, true, true, false, ""); }
+    /** YouTube Music installed, taking a play-from-search as the phone's assistant sends it. */
+    private void installMusic() {
+        ShadowPackageManager pm = shadowOf(app.getPackageManager());
+        install(pm, PlayRequest.YOUTUBE_MUSIC, "YouTube Music");
+        ComponentName music = new ComponentName(PlayRequest.YOUTUBE_MUSIC, PlayRequest.YOUTUBE_MUSIC + ".Search");
+        pm.addActivityIfNotPresent(music);
+        IntentFilter fromSearch = new IntentFilter(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH); fromSearch.addCategory(Intent.CATEGORY_DEFAULT);
+        pm.addIntentFilterForActivity(music, fromSearch);
     }
     static NowPlaying.Snapshot youtube(String title, String state) { return new NowPlaying.Snapshot(YT, "YouTube", title, "", state, -1, -1, true, true, false, ""); }
 
@@ -203,5 +240,143 @@ public class PlayMediaTests {
         assertNotNull("YouTube opened", watch);
         assertEquals("https://www.youtube.com/watch?v=hanroro001", String.valueOf(watch.getData()));
         assertTrue(app.store().phoneLogText().contains("→ 퍼레 · 재생 · YouTube · ‘한로로 입춘’"));
+    }
+
+    /**
+     * 준 2026-12-03 (screenshot): "유튜브 뮤직 실행하고 한로로 입춘 틀어달라고 했는데 재생버튼을 안 눌러". YouTube Music took the
+     * play-from-search for the misheard "한노로 잊춘 노래" as a search: its results page in front with 입춘 on top, the old song
+     * paused in its player bar. The top result's 재생 is pressed, and 입춘 playing is what is said; the old song gets no signal.
+     */
+    @Test public void aMusicAppThatOnlySearchedGetsItsTopResultPlayed() throws Exception {
+        installMusic();
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        parts.press = ""; parts.pressedPlays = music("입춘", NowPlaying.PLAYING);
+        JSONObject result = play(PlayRequest.of("유튜브 뮤직으로 한노로 잊춘 노래 틀어 줘"));
+        assertEquals("the results page's 재생, in YouTube Music", List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optBoolean("playing"));
+        assertTrue(result.optString("say"), result.optString("say").contains("입춘") && !result.optString("say").contains("잠에 들"));
+        String log = app.store().phoneLogText();
+        assertTrue(log, log.contains("맨 위 결과의 ‘재생’을 누름") && log.contains("재생 확인"));
+        assertFalse(log, log.contains("재생 신호"));
+    }
+    /**
+     * The button could not be pressed: it says so, never that it played, and the "재생해 줘" that follows (준: "재생해달라고 하니깐
+     * 다른 노래 띄워져있던걸 눌러") presses that page's 재생 instead of resuming the old song; it then says what plays. Another
+     * command, or another app in front, is the plain media key as before.
+     */
+    @Test public void playRightAfterPressesTheResultsPageNotTheOldSong() throws Exception {
+        installMusic();
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        JSONObject first = play(PlayRequest.of("유튜브 뮤직으로 한로로 입춘 틀어 줘"));
+        assertFalse(first.toString(), first.optBoolean("ok"));
+        assertFalse(first.optString("say"), first.optString("say").contains("틀었어요"));
+        assertTrue(app.store().phoneLogText().contains("검색 결과의 ‘재생’을 못 누름"));
+        assertNull("pause is a pause", MediaPlay.pressLeft(app, "pause"));
+        parts.press = ""; parts.pressedPlays = music("입춘", NowPlaying.PLAYING); parts.pressedIn.clear();
+        AtomicReference<JSONObject> got = new AtomicReference<>();
+        Thread t = new Thread(() -> got.set(MediaPlay.pressLeft(app, "play"))); t.start();
+        for (long until = System.currentTimeMillis() + 10_000; t.isAlive() && System.currentTimeMillis() < until; ) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5); }
+        assertNotNull("재생 means the page left in front", got.get());
+        assertEquals(List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(got.get().toString(), got.get().optBoolean("ok") && got.get().optString("say").contains("‘입춘’ 틀었어요"));
+        assertTrue(app.store().phoneLogText().contains("남아 있던 검색 결과의 ‘재생’을 누름"));
+        AtomicReference<JSONObject> again = new AtomicReference<>(obj());
+        Thread t2 = new Thread(() -> again.set(MediaPlay.pressLeft(app, "play"))); t2.start(); t2.join(5000);
+        assertNull("used once: the next 재생 is the plain key", again.get());
+    }
+    /**
+     * YouTube Music's results for "사랑하게 될 거야" as the 2026-12-05 recording showed them: the search box holding the query, the
+     * top card 입춘 by 한로로 with its own button (재생, or 일시중지 while it plays), the chips, then the song rows. topButton: that
+     * card's button's words.
+     */
+    static List<dev.jun.gyeot.core.ResultPlay.Seen> results(String topButton) {
+        return List.of(
+            new dev.jun.gyeot.core.ResultPlay.Seen("사랑하게 될 거야", "", 90, true, 0, true),
+            new dev.jun.gyeot.core.ResultPlay.Seen("노래", "", 170, true, 1, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("동영상", "", 170, true, 2, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("입춘", "", 300, true, 3, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("노래 • 한로로", "", 340, true, 3, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen(topButton, "", 420, true, 4, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("사랑하게 될 거야", "", 620, true, 5, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("노래 • 한로로", "", 660, true, 5, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("한로로", "", 780, true, 6, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("아티스트 • 월간 시청자 842만명", "", 820, true, 6, false),
+            new dev.jun.gyeot.core.ResultPlay.Seen("재생", "재생", 1900, true, 7, false));
+    }
+    /**
+     * 2026-12-05 01:35: "아니, 유튜브 뮤직에서 한노로 사랑하게 될 거야 틀어 줘" searched "아니, 한노로 사랑하게 될 거야" and pressed the top
+     * card's 재생, which played 입춘, and said it played. Now the query has no 아니, and the row of the song asked is pressed, not
+     * the top card: what is said is that song.
+     */
+    @Test public void theRowOfTheSongAskedIsPressedNotTheTopCard() throws Exception {
+        installMusic();
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        parts.rows = results("재생"); parts.rowPlays = music("사랑하게 될 거야", NowPlaying.PLAYING); parts.pressedPlays = music("입춘", NowPlaying.PLAYING); parts.press = "";
+        PlayRequest asked = PlayRequest.of("아니, 유튜브 뮤직에서 한노로 사랑하게 될 거야 틀어 줘");
+        assertEquals("한노로 사랑하게 될 거야", asked.query);
+        JSONObject result = play(asked);
+        assertEquals("one press, the row", List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optString("say").contains("사랑하게 될 거야") && !result.optString("say").contains("입춘"));
+        assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("‘사랑하게 될 거야’ 줄을 누름"));
+    }
+    /**
+     * 2026-12-05 12:37 (펼친 폴드, 길안내 중): "유튜브 뮤직으로 한노로 사랑하게 될 거야 틀어 줘" opened YouTube Music beside the map
+     * ("옆에 adjacent(홈에서)"), left its results page as it was and said "재생 확인 안 됨 · 6.2초"; the same words again opened it
+     * full and its row was pressed. Beside the map the row is pressed too, and the map stays beside it.
+     */
+    @Test public void besideTheMapTheResultsRowIsPressedToo() throws Exception {
+        installMusic();
+        parts.front = NMAP; parts.wide = true;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        parts.rows = results("재생"); parts.rowPlays = music("사랑하게 될 거야", NowPlaying.PLAYING); parts.press = "";
+        JSONObject result = play(PlayRequest.of("유튜브 뮤직으로 한노로 사랑하게 될 거야 틀어 줘"));
+        assertEquals("opened beside the map", 1, parts.besides.size());
+        assertEquals("the row pressed in YouTube Music · " + app.store().phoneLogText(), List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optString("say").contains("사랑하게 될 거야"));
+        assertEquals("the map stays beside it", "네이버 지도", result.optString("beside"));
+        assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("‘사랑하게 될 거야’ 줄을 누름") && app.store().phoneLogText().contains("재생 확인"));
+    }
+    /**
+     * 01:36: "입춘 말고 사랑하게 될 거야 들어줘" with 입춘 playing: the top card said 일시중지, so "‘재생’ 버튼을 못 찾았어요". The row is
+     * there, and pressed; YouTube Music, as said before 말고, stays the player.
+     */
+    @Test public void withAnotherSongPlayingTheRowAskedIsStillFound() throws Exception {
+        installMusic();
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("입춘", NowPlaying.PLAYING));
+        parts.rows = results("일시중지"); parts.rowPlays = music("사랑하게 될 거야", NowPlaying.PLAYING);
+        PlayRequest asked = PlayRequest.of("유튜브 뮤직에서 입춘 말고 사랑하게 될 거야 들어줘");
+        assertEquals(PlayRequest.YOUTUBE_MUSIC, asked.app);
+        assertEquals("사랑하게 될 거야", asked.query);
+        JSONObject result = play(asked);
+        assertEquals(List.of(PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optString("say").contains("‘사랑하게 될 거야’ 틀었어요"));
+    }
+    /**
+     * The top card's 재생 was what could be pressed (the rows not read yet) and played 입춘: it is not taken for the song asked.
+     * The row is looked for and pressed; with no row, it says what plays and that the song was not found, never "틀었어요".
+     */
+    @Test public void anotherSongPlayedIsNotCalledTheOneAsked() throws Exception {
+        installMusic();
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        parts.press = ""; parts.pressedPlays = music("입춘", NowPlaying.PLAYING);
+        parts.rowsAfter = results("일시중지"); parts.rowPlays = music("사랑하게 될 거야", NowPlaying.PLAYING);
+        JSONObject result = play(PlayRequest.of("유튜브 뮤직에서 한노로 사랑하게 될 거야 틀어 줘"));
+        assertEquals("the 재생, then the row", List.of(PlayRequest.YOUTUBE_MUSIC, PlayRequest.YOUTUBE_MUSIC), parts.pressedIn);
+        assertEquals(List.of("한노로 사랑하게 될 거야"), parts.rowsAsked);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optString("say").contains("사랑하게 될 거야"));
+        assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("다른 곡 ‘입춘’이 나와서 ‘사랑하게 될 거야’ 줄을 누름"));
+
+        parts = new Fake(); MediaPlay.parts = parts;
+        parts.front = PlayRequest.YOUTUBE_MUSIC;
+        parts.looks.add(music("오늘은 잠에 들 거예요", NowPlaying.PAUSED));
+        parts.press = ""; parts.pressedPlays = music("입춘", NowPlaying.PLAYING);
+        JSONObject wrong = play(PlayRequest.of("유튜브 뮤직에서 한노로 사랑하게 될 거야 틀어 줘"));
+        assertFalse(wrong.toString(), wrong.optBoolean("ok"));
+        assertTrue(wrong.optString("say"), wrong.optString("say").contains("찾지 못했어요") && wrong.optString("say").contains("입춘") && !wrong.optString("say").contains("틀었어요"));
     }
 }

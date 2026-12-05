@@ -178,6 +178,7 @@ final class VideoAskPanel {
         bar.addView(model, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         send = ui.sendButton("보내기", () -> { if (busy()) halt(); else submit(); });
+        FrontAgent.put(activity, "영상 대화", input, this::submit, this::busy, this::halt);
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         view.addView(composer, new LinearLayout.LayoutParams(-1, -2));

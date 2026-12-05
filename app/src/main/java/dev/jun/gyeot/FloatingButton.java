@@ -193,7 +193,7 @@ final class FloatingButton implements AutoCloseable, PhoneService.Anchor {
         GradientDrawable panel = new GradientDrawable(); panel.setColor(MENU); panel.setCornerRadius(24 * density); row.setBackground(panel); row.setElevation(12 * density);
         // Phone control's switch, first (it was the satellite's): 멈추기 at once while it is on, 다시 켜기 after a stop.
         if (phoneOn) row.addView(pill("폰 조작 멈추기", END, () -> {
-            hideMenu(); PhoneService.stopByUser();
+            hideMenu(); PhoneService.stopByUser("버블 메뉴의 ‘폰 조작 멈추기’");
             android.widget.Toast.makeText(context, "폰 조작을 멈췄어요" + (rearm != null ? " · 버블 메뉴에서 다시 켤 수 있어요" : ""), android.widget.Toast.LENGTH_SHORT).show();
         }));
         else if (rearm != null) row.addView(pill("폰 조작 다시 켜기", LIVE, () -> { hideMenu(); rearm.run(); }));

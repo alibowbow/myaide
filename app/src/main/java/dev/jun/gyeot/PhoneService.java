@@ -275,6 +275,357 @@ public final class PhoneService extends AccessibilityService {
         };
         main.postDelayed(tick[0], 400);
     }
+    /**
+     * Presses the dialer's call button for a call 준 asked for in his checked voice, with no 전화 권한 (core/DialCall: 0.4.748 with
+     * CALL_PHONE was refused at install as a phishing app). Looks at the dialer (pkg) every 300ms for withinMs: pressed only
+     * while it shows number and a call button, and only once (clicked where a click reaches, else tapped where it is); placed
+     * when the call screen comes up or the dialer gives way. done hears null once placed, else why with the words seen (for
+     * the phone log), once. Main thread.
+     */
+    static void pressCall(String pkg, String number, long withinMs, java.util.function.Consumer<String> done) {
+        PhoneService first = instance;
+        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’이 꺼져 있어요"); return; }
+        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        long until = SystemClock.uptimeMillis() + withinMs;
+        first.includeHidden(true);
+        boolean[] over = {false}, pressed = {false}, everSeen = {false}, everShown = {false}; String[] seen = {""};
+        java.util.function.Consumer<String> finish = why -> {
+            if (over[0]) return; over[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            done.accept(why);
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            boolean shown = false, callScreen = false; AccessibilityNodeInfo button = null; java.util.List<String> words = new java.util.ArrayList<>();
+            try {
+                for (AccessibilityNodeInfo root : s.roots()) {
+                    CharSequence owner = root.getPackageName();
+                    boolean dialer = owner != null && pkg.contentEquals(owner);
+                    // The call screen is its own app on a Galaxy (com.samsung.android.incallui) and the dialer's own on others.
+                    if (owner != null && owner.toString().contains("incall")) callScreen = true;
+                    if (!dialer) continue;
+                    everSeen[0] = true;
+                    java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+                    int looked = 0;
+                    while (!queue.isEmpty() && looked++ < 2000) {
+                        AccessibilityNodeInfo n = queue.poll();
+                        String text = n.getText() == null ? "" : n.getText().toString(), description = n.getContentDescription() == null ? "" : n.getContentDescription().toString();
+                        if (!text.isBlank() && text.length() <= 24 && words.size() < 14 && !words.contains(text.strip())) words.add(text.strip());
+                        if (dev.jun.gyeot.core.DialCall.shows(text, number)) shown = true;
+                        if (dev.jun.gyeot.core.DialCall.calling(text, description)) callScreen = true;
+                        if (button == null && n.isVisibleToUser() && n.isEnabled() && dev.jun.gyeot.core.DialCall.button(text, description)) button = n;
+                        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo child = n.getChild(i); if (child != null) queue.add(child); }
+                    }
+                }
+            } catch (RuntimeException gone) { main.postDelayed(tick[0], 300); return; }
+            if (!words.isEmpty()) seen[0] = String.join(" / ", words);
+            if (shown) everShown[0] = true;
+            boolean timeUp = SystemClock.uptimeMillis() > until;
+            switch (dev.jun.gyeot.core.DialCall.next(pressed[0], shown, button != null, callScreen, timeUp)) {
+                case PLACED -> finish.accept(null);
+                case FAILED -> finish.accept(dev.jun.gyeot.core.DialCall.why(pressed[0], everSeen[0], everShown[0], withinMs, seen[0]));
+                case WAIT -> main.postDelayed(tick[0], 300);
+                case PRESS -> {
+                    AccessibilityNodeInfo target = button; while (target != null && !target.isClickable()) target = target.getParent();
+                    boolean ok = target != null && target.isEnabled() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    if (!ok) { Rect at = new Rect(); button.getBoundsInScreen(at); ok = !at.isEmpty() && s.tapFree(at.exactCenterX(), at.exactCenterY()); }
+                    // Pressed once, whatever comes: a second press could place a second call.
+                    pressed[0] = ok;
+                    main.postDelayed(tick[0], ok ? 600 : 300);
+                }
+            }
+        };
+        main.postDelayed(tick[0], 400);
+    }
+    /** Tests put their own here: what pressing a results page's play button came to for a player (null: the phone's). */
+    static java.util.function.Function<String, dev.jun.gyeot.core.ResultPlay.Press> resultPlays;
+    /**
+     * Presses, on the results page a music app left in front, the row of the song asked (query) when one fits, else the top
+     * result's play button (core/ResultPlay; 준 2026-12-03: YouTube Music showed 입춘 as its top result for a misheard search
+     * and played nothing; 2026-12-05: the top card was 입춘 for "…사랑하게 될 거야", and with 입춘 playing it said 일시중지).
+     * rowOnly: only a row that fits (what plays now is another song). playingTitle, playingArtist: what plays now, never
+     * pressed again. Looked for in that app's windows for withinMs, the views marked unimportant too; clicked where a click
+     * reaches, else tapped where it is. done hears what was pressed, else why with the words seen (for the phone log), once.
+     * Main thread.
+     */
+    static void pressResultPlay(String pkg, String query, String playingTitle, String playingArtist, boolean rowOnly, long withinMs,
+                                java.util.function.Consumer<dev.jun.gyeot.core.ResultPlay.Press> done) {
+        if (resultPlays != null) { done.accept(resultPlays.apply(pkg)); return; }
+        PhoneService first = instance;
+        if (first == null) { done.accept(dev.jun.gyeot.core.ResultPlay.Press.failed("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’이 꺼져 있어 누르지 못했어요")); return; }
+        if (SecurityWatch.paused(first)) { done.accept(dev.jun.gyeot.core.ResultPlay.Press.failed("긴급 보호 중이라 화면을 누르지 않았어요")); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        long until = SystemClock.uptimeMillis() + withinMs;
+        first.includeHidden(true);
+        boolean[] over = {false};
+        java.util.function.Consumer<dev.jun.gyeot.core.ResultPlay.Press> finish = press -> {
+            if (over[0]) return; over[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            done.accept(press);
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept(dev.jun.gyeot.core.ResultPlay.Press.failed("접근성 연결이 끊겼어요")); return; }
+            boolean appSeen = false; java.util.List<String> words = new java.util.ArrayList<>();
+            AccessibilityNodeInfo hit = null; String row = "";
+            try {
+                for (AccessibilityNodeInfo root : s.roots()) {
+                    if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) continue;
+                    appSeen = true;
+                    Rect window = new Rect(); root.getBoundsInScreen(window);
+                    java.util.List<AccessibilityNodeInfo> nodes = new java.util.ArrayList<>(), targets = new java.util.ArrayList<>();
+                    java.util.List<dev.jun.gyeot.core.ResultPlay.Seen> seen = new java.util.ArrayList<>();
+                    java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+                    int looked = 0;
+                    while (!queue.isEmpty() && looked++ < 3000) {
+                        AccessibilityNodeInfo n = queue.poll();
+                        CharSequence text = n.getText(), description = n.getContentDescription();
+                        if (text != null && text.length() > 0 && text.length() <= 24 && words.size() < 14 && !words.contains(text.toString().strip())) words.add(text.toString().strip());
+                        if (text != null && text.length() > 0 && n.isVisibleToUser()) {
+                            Rect at = new Rect(); n.getBoundsInScreen(at);
+                            AccessibilityNodeInfo target = n; while (target != null && !target.isClickable()) target = target.getParent();
+                            if (!at.isEmpty()) {
+                                // The row a text belongs to: the clickable it reaches (its title and its "노래 • 한로로" line share it).
+                                int group = -1;
+                                if (target != null) { group = targets.indexOf(target); if (group < 0) { targets.add(target); group = targets.size() - 1; } }
+                                nodes.add(n);
+                                seen.add(new dev.jun.gyeot.core.ResultPlay.Seen(text.toString(), description == null ? "" : description.toString(), at.top - window.top,
+                                    target != null && target.isEnabled(), group, n.isEditable()));
+                            }
+                        }
+                        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+                    }
+                    int pick = rowOnly ? dev.jun.gyeot.core.ResultPlay.row(seen, window.height(), query, playingTitle, playingArtist)
+                        : dev.jun.gyeot.core.ResultPlay.choose(seen, window.height(), query, playingTitle, playingArtist);
+                    if (pick >= 0) {
+                        hit = nodes.get(pick);
+                        row = dev.jun.gyeot.core.ResultPlay.pick(java.util.List.of(seen.get(pick)), 0) == 0 ? "" : seen.get(pick).text().strip();
+                        break;
+                    }
+                }
+            } catch (RuntimeException gone) { /* the window changed under it: looked at again */ }
+            if (hit != null) { finish.accept(s.press(hit) ? new dev.jun.gyeot.core.ResultPlay.Press(row, "") : dev.jun.gyeot.core.ResultPlay.Press.failed(row.isEmpty() ? "‘재생’을 눌렀지만 받지 않았어요" : "‘" + row + "’을 눌렀지만 받지 않았어요")); return; }
+            if (SystemClock.uptimeMillis() > until) {
+                String missing = rowOnly ? "‘" + query + "’ 줄을 못 찾았어요" : "‘재생’ 버튼을 못 찾았어요";
+                finish.accept(dev.jun.gyeot.core.ResultPlay.Press.failed(!appSeen ? "그 앱 화면이 앞에 없어요" : missing + (words.isEmpty() ? "" : " · 보인 글자: " + String.join(" / ", words))));
+                return;
+            }
+            main.postDelayed(tick[0], 300);
+        };
+        main.post(tick[0]);
+    }
+    /** Tests put their own here: the outcome of videoFullScreen for on (null: the phone's). */
+    static java.util.function.Function<Boolean, String> videoScreens;
+    /**
+     * The video in front put in full screen (on) or out of it (core/VideoScreen; 2026-12-03 기록: "유튜브 화면 전체 크기로 해 줘"
+     * was held in landscape twice). In the app window in front: its own full-screen button, pressed (the views marked unimportant
+     * read too, so a hidden control is found and clicked). None there: one tap on the picture away from its middle shows the
+     * controls, and the button is looked for again; still none, a swipe up over the picture (YouTube's own way in) or Back (its
+     * way out). done hears "" once the picture fills the screen (or no longer does), VideoScreen.ALREADY when it already was as
+     * asked, else why not with the words seen (for the phone log), once. Main thread.
+     */
+    static void videoFullScreen(boolean on, java.util.function.Consumer<String> done) {
+        PhoneService first = instance;
+        if (videoScreens != null) { done.accept(videoScreens.apply(on)); return; }
+        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 할 수 있어요"); return; }
+        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 화면을 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        first.includeHidden(true);
+        boolean[] over = {false}; int[] step = {0};
+        java.util.function.Consumer<String> finish = why -> {
+            if (over[0]) return; over[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            done.accept(why);
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            Video v;
+            try { v = s.video(); } catch (RuntimeException unreadable) { v = null; }
+            if (v == null) { finish.accept("앞에 앱 화면이 안 보여요"); return; }
+            boolean full = v.full();
+            AccessibilityNodeInfo button = on ? v.enter : v.exit;
+            switch (step[0]) {
+                case 0 -> {
+                    if (on == full) { finish.accept(dev.jun.gyeot.core.VideoScreen.ALREADY); return; }
+                    if (button != null && s.press(button)) { step[0] = 2; main.postDelayed(tick[0], 900); return; }
+                    if (v.picture == null) { finish.accept("앞 화면에서 영상을 못 찾았어요 · 보인 글자: " + v.seen()); return; }
+                    float[] at = dev.jun.gyeot.core.VideoScreen.showSpot(v.picture.left, v.picture.top, v.picture.right, v.picture.bottom);
+                    s.tapFree(at[0], at[1]);
+                    step[0] = 1; main.postDelayed(tick[0], 650);
+                }
+                case 1 -> {
+                    if (on == full) { finish.accept(""); return; }
+                    if (button != null && s.press(button)) { step[0] = 2; main.postDelayed(tick[0], 900); return; }
+                    if (on && v.picture != null) {
+                        Rect p = v.picture;
+                        s.swipe(p.exactCenterX(), p.top + p.height() * 0.7f, p.exactCenterX(), p.top + p.height() * 0.15f, 220);
+                    } else if (!on) s.performGlobalAction(GLOBAL_ACTION_BACK);
+                    step[0] = 2; main.postDelayed(tick[0], 900);
+                }
+                default -> {
+                    if (on == full) { finish.accept(""); return; }
+                    if (step[0] >= 4) { finish.accept((on ? "눌렀지만 전체 화면이 안 됐어요" : "눌렀지만 그대로예요") + " · 보인 글자: " + v.seen()); return; }
+                    step[0]++; main.postDelayed(tick[0], 500);
+                }
+            }
+        };
+        main.post(tick[0]);
+    }
+    /** A picture-in-picture window on the screen: its app's package ("" when it does not tell), its title, where it is. */
+    record Pip(String pkg, String title, Rect bounds) {}
+    /** Tests put their own here: the window seen (null: the service's), and its close (pkg → "" closed, or why not). */
+    static java.util.function.Supplier<Pip> pips;
+    static java.util.function.Function<String, String> pipCloser;
+    /** The picture-in-picture window on screen, or null (none, or 폰 조작 not connected). Any thread. */
+    static Pip pip() {
+        if (pips != null) return pips.get();
+        PhoneService s = instance;
+        if (s == null) return null;
+        try { return s.findPip(""); } catch (RuntimeException unreadable) { return null; }
+    }
+    /** Whether the screen can be read (폰 조작 connected, or a test's screen). */
+    static boolean sees() { return instance != null || pips != null || fronts != null; }
+    /** The picture-in-picture window of this app (pkg "": any; label: its app's label for a window that tells only its title). */
+    private Pip findPip(String pkg, String label) {
+        for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+            if (!w.isInPictureInPictureMode()) continue;
+            AccessibilityNodeInfo r = w.getRoot();
+            String p = r == null ? "" : Snapshot.text(r.getPackageName()), t = w.getTitle() == null ? "" : w.getTitle().toString();
+            if (!dev.jun.gyeot.core.AppClose.isIt(p, t, pkg, label)) continue;
+            Rect b = new Rect(); w.getBoundsInScreen(b);
+            return new Pip(p, t, b);
+        }
+        return null;
+    }
+    private Pip findPip(String pkg) { return findPip(pkg, ""); }
+    /**
+     * That app's picture-in-picture window closed (준: "유튜브가 파업창으로 띄워져있는걸 인식못해 종료도 못시켜": home leaves it
+     * where it is), each way seen on the screen before the next: the window's own dismiss (Android gives a PiP window that action
+     * for TalkBack), its drag to the ✕ at the bottom of the screen, and its menu's 닫기 (a tap on it shows the menu). done hears ""
+     * (gone) or why not, with the words the menu showed, once, on the main thread.
+     */
+    static void closePip(String pkg, String label, java.util.function.Consumer<String> done) {
+        if (pipCloser != null) { done.accept(pipCloser.apply(pkg)); return; }
+        PhoneService first = instance;
+        if (first == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 닫을 수 있어요"); return; }
+        if (SecurityWatch.paused(first)) { done.accept("긴급 보호 중이라 화면을 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        boolean[] over = {false}; int[] step = {0};
+        java.util.List<String> seen = new java.util.ArrayList<>();
+        java.util.function.Consumer<String> finish = why -> { if (over[0]) return; over[0] = true; done.accept(why); };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService s = instance; if (s == null) { finish.accept("접근성 연결이 끊겼어요"); return; }
+            Pip p;
+            try { p = s.findPip(pkg, label); } catch (RuntimeException unreadable) { p = null; }
+            if (p == null) { finish.accept(""); return; }
+            switch (step[0]) {
+                case 0 -> {
+                    boolean asked = false;
+                    try {
+                        for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                            if (!w.isInPictureInPictureMode()) continue;
+                            AccessibilityNodeInfo r = w.getRoot();
+                            if (r != null && dev.jun.gyeot.core.AppClose.isIt(Snapshot.text(r.getPackageName()), w.getTitle() == null ? "" : w.getTitle().toString(), pkg, label))
+                                asked |= r.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.getId());
+                        }
+                    } catch (RuntimeException refused) { /* the drag next */ }
+                    step[0] = 1; main.postDelayed(tick[0], asked ? 800 : 50);
+                }
+                case 1 -> {
+                    android.util.DisplayMetrics m = s.getResources().getDisplayMetrics();
+                    int width = m.widthPixels, height = m.heightPixels;
+                    try { Rect screen = s.getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds(); width = screen.width(); height = screen.height(); } catch (RuntimeException unknown) { /* the metrics */ }
+                    float[] d = dev.jun.gyeot.core.AppClose.dismissDrag(p.bounds().left, p.bounds().top, p.bounds().right, p.bounds().bottom, width, height);
+                    s.swipe(d[0], d[1], d[2], d[3], 900);
+                    step[0] = 2; main.postDelayed(tick[0], 1_600);
+                }
+                case 2 -> {
+                    s.tapFree(p.bounds().exactCenterX(), p.bounds().exactCenterY());
+                    step[0] = 3; main.postDelayed(tick[0], 700);
+                }
+                case 3 -> {
+                    // Only the menu over the window (the phone's own, com.android.systemui, or the window itself), never a 닫기
+                    // of the app in front: a button whose place is on the small window.
+                    AccessibilityNodeInfo close = null;
+                    Rect around = new Rect(p.bounds()); around.inset(-p.bounds().width() / 4, -p.bounds().height() / 4);
+                    try {
+                        for (android.view.accessibility.AccessibilityWindowInfo w : s.getWindows()) {
+                            AccessibilityNodeInfo root = w.getRoot(); if (root == null) continue;
+                            if (!w.isInPictureInPictureMode() && !"com.android.systemui".equals(Snapshot.text(root.getPackageName()))) continue;
+                            java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+                            int looked = 0;
+                            while (!queue.isEmpty() && looked++ < 400) {
+                                AccessibilityNodeInfo n = queue.poll();
+                                String words = Snapshot.text(n.getContentDescription()); if (words.isEmpty()) words = Snapshot.text(n.getText());
+                                if (!words.isEmpty() && seen.size() < 12 && !seen.contains(words)) seen.add(words);
+                                Rect at = new Rect(); n.getBoundsInScreen(at);
+                                if (dev.jun.gyeot.core.AppClose.closeLabel(words) && n.isVisibleToUser() && Rect.intersects(at, around)) { close = n; break; }
+                                for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+                            }
+                            if (close != null) break;
+                        }
+                    } catch (RuntimeException unreadable) { /* said below with what was seen */ }
+                    if (close != null) s.press(close);
+                    step[0] = 4; main.postDelayed(tick[0], 900);
+                }
+                default -> finish.accept("작은 창이 그대로예요 · 보인 글자: " + (seen.isEmpty() ? "없음" : String.join(" / ", seen)));
+            }
+        };
+        main.post(tick[0]);
+    }
+    /** What videoFullScreen sees of the app in front: its full-screen buttons, its picture, the screen, and a few of its words. */
+    private record Video(AccessibilityNodeInfo enter, AccessibilityNodeInfo exit, Rect picture, int width, int height, java.util.List<String> words) {
+        boolean full() { return exit != null && exit.isVisibleToUser() || picture != null && dev.jun.gyeot.core.VideoScreen.fills(picture.left, picture.top, picture.right, picture.bottom, width, height); }
+        String seen() { return words.isEmpty() ? "없음" : String.join(" / ", words); }
+    }
+    /** The app window in front (the active or focused one, else the largest), read for videoFullScreen; null when there is none. */
+    private Video video() {
+        AccessibilityNodeInfo root = null; long most = 0;
+        for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+            if (w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            AccessibilityNodeInfo r = w.getRoot(); if (r == null) continue;
+            Rect b = new Rect(); w.getBoundsInScreen(b);
+            long area = (long) b.width() * b.height() + (w.isActive() || w.isFocused() ? 1L << 40 : 0);
+            if (area > most) { most = area; root = r; }
+        }
+        if (root == null) return null;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int width = m.widthPixels, height = m.heightPixels;
+        try { Rect screen = getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds(); width = screen.width(); height = screen.height(); } catch (RuntimeException unknown) { /* the metrics */ }
+        AccessibilityNodeInfo enter = null, exit = null; Rect picture = null; long pictureArea = (long) width * height / 6;
+        java.util.List<String> words = new java.util.ArrayList<>();
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+        int looked = 0;
+        while (!queue.isEmpty() && looked++ < 3000) {
+            AccessibilityNodeInfo n = queue.poll();
+            for (CharSequence said : new CharSequence[]{n.getContentDescription(), n.getText()}) {
+                if (said == null || said.length() == 0) continue;
+                String text = said.toString().strip();
+                if (words.size() < 12 && text.length() <= 20 && !words.contains(text)) words.add(text);
+                if (enter == null && dev.jun.gyeot.core.VideoScreen.enters(text)) enter = n;
+                if (exit == null && dev.jun.gyeot.core.VideoScreen.leaves(text)) exit = n;
+            }
+            if (n.isVisibleToUser() && dev.jun.gyeot.core.VideoScreen.player(n.getViewIdResourceName(), n.getClassName())) {
+                Rect b = new Rect(); n.getBoundsInScreen(b);
+                long area = (long) b.width() * b.height();
+                if (area > pictureArea) { pictureArea = area; picture = b; }
+            }
+            for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+        }
+        return new Video(enter, exit, picture, width, height, words);
+    }
+    /** A button pressed: its click (or what holds it that clicks), else a tap where it shows. */
+    private boolean press(AccessibilityNodeInfo node) {
+        AccessibilityNodeInfo target = node; while (target != null && !target.isClickable()) target = target.getParent();
+        if (target != null && target.isEnabled() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        if (!node.isVisibleToUser()) return false;
+        Rect b = new Rect(); node.getBoundsInScreen(b);
+        return !b.isEmpty() && tapFree(b.exactCenterX(), b.exactCenterY());
+    }
     /** A button found: its node, the label it matched, where it is on screen, and how closely (its words begin with the label: 0). */
     record StartButton(AccessibilityNodeInfo node, String label, Rect bounds, int how) {
         boolean better(StartButton other) { return how != other.how ? how < other.how : bounds.bottom > other.bounds.bottom; }
@@ -407,7 +758,21 @@ public final class PhoneService extends AccessibilityService {
         if (service == null) throw new IllegalStateException("Android 접근성 설정에서 ‘" + Brand.NAME + " 폰 조작’을 먼저 켜 주세요.");
         if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("main thread required");
         if (SecurityWatch.paused(service)) throw new IllegalStateException(SecurityWatch.PAUSE_MESSAGE);
-        service.requireUnlocked(); service.showStop(); service.invalidate(); gate.arm(); service.changed();
+        service.requireUnlocked(); service.showStop(); service.invalidate();
+        if (gate.armed()) revoking("다시 켬");
+        gate.arm(); service.changed();
+    }
+    /**
+     * Why phone control went off (or was armed again) while work ran, in the phone log: 2026-12-06 05:37:56 a phone job ended
+     * "폰 조작이 중지됐어요." three seconds after GPT took over and nothing said who had stopped it (the stop button, the app's
+     * switch, an accessibility reconnect …). Nothing running: nothing to say.
+     */
+    private static void revoking(String why) {
+        int n = gate.watching();
+        if (n == 0) return;
+        PhoneService s = instance;
+        try { if (s != null && s.getApplication() instanceof GyeotApp app && app.store() != null) app.store().phoneLog("  · 폰 조작 꺼짐 · " + why + " · 하던 작업 " + n + "개 멈춤"); }
+        catch (RuntimeException unwritable) { /* the stop goes on */ }
     }
     /** The bubble is on screen there (screen pixels), or moved there; it shows the stop while phone control is on. */
     static void dock(Anchor bubble, Rect onScreen) {
@@ -427,9 +792,11 @@ public final class PhoneService extends AccessibilityService {
         if (!wasArmed && gate.armed() && listener != null) listener.run();
     }
     /** The user tapped a stop: switch control off, then let the voice assistant know. */
-    static void stopByUser() {
+    static void stopByUser() { stopByUser("앱에서 끔"); }
+    /** where: the stop the user tapped, said in the phone log when it cancels running work. */
+    static void stopByUser(String where) {
         boolean wasArmed = gate.armed();
-        stop();
+        stop(where);
         Runnable listener = userStopped;
         if (wasArmed && listener != null) listener.run();
     }
@@ -441,7 +808,10 @@ public final class PhoneService extends AccessibilityService {
         if (service != null) service.placeStop();
     }
     /** Immediate revocation: requests already queued see the new generation and do nothing. */
-    static void stop() {
+    static void stop() { stop("폰 조작 끔"); }
+    /** why: who switched it off, said in the phone log when it cancels running work. */
+    static void stop(String why) {
+        revoking(why);
         gate.stop();
         PhoneService service = instance;
         if (service == null) return;
@@ -528,9 +898,16 @@ public final class PhoneService extends AccessibilityService {
         JSONObject parameters;
         try { gate.check(ticket); parameters = PhoneTools.arguments(args); }
         catch (RuntimeException invalid) { once.done(error(invalid.getMessage())); return; }
+        // A phone_batch step (PhoneBatch) on a screen the model has not seen, and whether it is the batch's last step. The flags
+        // never reach the operation key, the evidence or the executor: the same step outside a batch is the same operation.
+        final boolean batchUnseen = parameters.optBoolean(dev.jun.gyeot.core.PhoneBatch.UNSEEN), batchLast = parameters.optBoolean(dev.jun.gyeot.core.PhoneBatch.LAST);
+        parameters.remove(dev.jun.gyeot.core.PhoneBatch.UNSEEN); parameters.remove(dev.jun.gyeot.core.PhoneBatch.LAST);
+        // A text-only reading (a batch awaiting a label): no picture is taken for it.
+        final boolean pictures = visualEvidence && !parameters.optBoolean("text_only");
+        parameters.remove("text_only");
         // goal is the user's own words for this task: the gate below reads them only to see whether the task is just a read.
         Runnable live = () -> { if (finished.get()) throw new IllegalStateException("이 폰 요청은 이미 끝났어요."); gate.check(ticket); taskGuard.run(); };
-        Result observedResult = !visualEvidence ? once : value -> {
+        Result observedResult = !pictures ? once : value -> {
             long looked = SystemClock.uptimeMillis();
             service.supplementVisual(value, ticket, live, supplemented -> { stage(timing, "visual", looked); once.done(supplemented); });
         };
@@ -666,6 +1043,12 @@ public final class PhoneService extends AccessibilityService {
                 // only asked to read and this step came after the screen was read.
                 AutomationGate.Verdict verdict = AutomationGate.phoneVerdict(evidence, goal, service.contentRead);
                 if (!verdict.allowed()) { once.done(verdict.refusal()); return; }
+                // A batch step on a screen the model has not seen runs only when it is routine, or a switch as the batch's last
+                // step: a send, a post, a call or any other consequential step waits for the model to look (PhoneBatch).
+                if (batchUnseen && verdict.tier() == AutomationGate.Tier.CONSEQUENTIAL && !(batchLast && dev.jun.gyeot.core.PhoneBatch.toggle(evidence, verdict))) {
+                    once.done(obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false,
+                        "error_code", dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST, "automation_tier", "consequential", "error", dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST_MESSAGE)); return;
+                }
                 boolean mutation = effect && verdict.tier() == AutomationGate.Tier.CONSEQUENTIAL;
                 // A job going on after an update (ASK_SENDS): a send, post, call or submit may have happened before it. Not run
                 // here: its caller asks 준 once (OwnerAsk) and asks for this step again on 계속.
@@ -702,6 +1085,10 @@ public final class PhoneService extends AccessibilityService {
                         JSONObject combined = copy(value); put(combined, "screen_after", screen); put(combined, "action_executed", true);
                         JSONObject observedEffect=dev.jun.gyeot.core.ActionEffect.phone(parameters,decisionScreen==null?null:decisionScreen.json,screen);
                         put(combined,"action_effect",observedEffect);put(screen,"action_effect",observedEffect);
+                        // 그물 (PhoneNets): what ran is learned on its own thread, a press as a way only when the gate found it routine.
+                        JSONObject seenBefore = decisionScreen == null ? null : decisionScreen.json;
+                        PhoneNets.learn(service, seenBefore, parameters, dev.jun.gyeot.core.PhoneNet.named(seenBefore, parameters.optString("element")),
+                            verdict.tier() != AutomationGate.Tier.CONSEQUENTIAL, screen);
                         if (effect && operationKey.equals(service.lastDecisionOperation)) service.lastDecisionEffectKind = observedEffect.optString("kind");
                         put(combined, "execution_status", "accepted"); put(combined, "retryable", false); observedResult.done(combined);
                     }, SystemClock.uptimeMillis());
@@ -804,7 +1191,7 @@ public final class PhoneService extends AccessibilityService {
     }
 
     @Override protected void onServiceConnected() {
-        instance = this; gate.stop();
+        instance = this; revoking("접근성 다시 연결"); gate.stop();
         if (!dayWatched) try { registerReceiver(dayScreen, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED); dayWatched = true; } catch (RuntimeException ignored) {}
         // The optional edge button lives here because accessibility overlays need no running service or microphone.
         // An extra must never take phone control down with it: Android stops reconnecting a service that crashed.
@@ -860,11 +1247,20 @@ public final class PhoneService extends AccessibilityService {
         // Folded or unfolded, turned, light or dark: the taskbar lays itself out again.
         try { if (taskbar != null) taskbar.configurationChanged(); } catch (RuntimeException ignored) {}
     }
-    @Override public void onInterrupt() { stop(); }
+    /**
+     * Android asks every accessibility service to interrupt its feedback (any app may, AccessibilityManager.interrupt(); a screen
+     * reader then stops speaking). 폰 조작 speaks nothing and was switched off by it, cancelling a running phone job with no word
+     * of why. The stops are the user's own (the stop button, the app's switch, "멈춰"); this is only noted.
+     */
+    @Override public void onInterrupt() {
+        if (gate.watching() == 0) return;
+        try { if (getApplication() instanceof GyeotApp app && app.store() != null) app.store().phoneLog("  · 폰 조작 · Android가 접근성 피드백을 멈추라고 함(onInterrupt) · 하던 작업은 그대로"); }
+        catch (RuntimeException unwritable) { /* nothing to note */ }
+    }
     @Override public boolean onUnbind(Intent intent) { disconnect(); return super.onUnbind(intent); }
     @Override public void onDestroy() { disconnect(); imaging.shutdownNow(); super.onDestroy(); }
     private void disconnect() {
-        gate.stop(); invalidate(); forget(); removeStop(); if (instance == this) instance = null;
+        revoking("접근성 연결 끊김"); gate.stop(); invalidate(); forget(); removeStop(); if (instance == this) instance = null;
         // A macro recording needs this service's events: it ends with what it has (MacroRecorder).
         try { MacroRecorder.serviceGone(this); } catch (RuntimeException ignored) {}
         if (edge != null) {
@@ -964,8 +1360,11 @@ public final class PhoneService extends AccessibilityService {
     static boolean back() { PhoneService s = instance; return s != null && s.performGlobalAction(GLOBAL_ACTION_BACK); }
     /** A node's role as a reading names it (input, button, item …), for a macro's recorded control. */
     static String roleOf(AccessibilityNodeInfo node) { return Snapshot.role(node); }
+    /** Tests put their own here: the app in front (null: the service's). */
+    static java.util.function.Supplier<String> fronts;
     /** The app in front (its package), "" when unknown or the service is off. */
     static String frontApp() {
+        if (fronts != null) return fronts.get();
         PhoneService s = instance;
         try { AccessibilityNodeInfo root = s == null ? null : s.getRootInActiveWindow(); return root == null ? "" : Snapshot.text(root.getPackageName()); }
         catch (RuntimeException gone) { return ""; }
@@ -1164,8 +1563,12 @@ public final class PhoneService extends AccessibilityService {
         try {
             gate.check(ticket); taskGuard.run(); requireUnlocked();
             long wait = PhoneTools.screenWait(started, lastWindowChange, SystemClock.uptimeMillis());
-            if (wait > 0) main.postDelayed(() -> observeAfterAction(ticket, taskGuard, once, started), wait);
-            else once.done(observeLocal());
+            if (wait > 0) { main.postDelayed(() -> observeAfterAction(ticket, taskGuard, once, started), wait); return; }
+            JSONObject screen = observeLocal();
+            // A screen still loading is looked at again for a little (PhoneTools.loadWait), not handed back for a model's wait turn.
+            long more = PhoneTools.loadWait(screen.optBoolean("loading"), started, SystemClock.uptimeMillis());
+            if (more > 0) main.postDelayed(() -> observeAfterAction(ticket, taskGuard, once, started), more);
+            else once.done(screen);
         } catch (Exception stopped) { once.done(error(stopped.getMessage() == null ? "동작 후 화면을 확인하지 못했어요." : stopped.getMessage())); }
     }
     /** One reading of the screen. Element ids are valid only for this reading. */
@@ -1185,6 +1588,8 @@ public final class PhoneService extends AccessibilityService {
             ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>(); queue.add(root);
             ArrayDeque<Integer> places = new ArrayDeque<>(); places.add(0);
             int visited = 0; boolean composer = false;
+            // Indeterminate spinners (a progress bar with no range), for "loading" (PhoneTools.loading).
+            java.util.List<int[]> spinners = new java.util.ArrayList<>();
             while (!queue.isEmpty() && visited++ < MAX_VISITED && elements.length() < MAX_ELEMENTS) {
                 AccessibilityNodeInfo node = queue.removeFirst(); int place = places.isEmpty() ? 0 : places.removeFirst();
                 for (int i = 0; i < node.getChildCount(); i++) { AccessibilityNodeInfo child = node.getChild(i); if (child != null) { queue.addLast(child); places.addLast(i); } }
@@ -1196,6 +1601,7 @@ public final class PhoneService extends AccessibilityService {
                         ||node.getChildCount()==0 && text(node.getText()).isBlank() && text(node.getContentDescription()).isBlank())
                         && (long)box.width()*box.height()>=(long)width*height/5 && blindRegions.length()<8)
                     blindRegions.put(arr(box.left,box.top,box.right,box.bottom));
+                if (nodeClass.endsWith("progressbar") && node.getRangeInfo() == null) spinners.add(new int[]{box.left, box.top, box.right, box.bottom});
                 boolean password = node.isPassword();
                 String label = password ? "[비밀번호]" : text(node.getText()), description = password ? "" : text(node.getContentDescription());
                 boolean useful = !label.isEmpty() || !description.isEmpty() || node.isClickable() || node.isLongClickable() || node.isEditable() || node.isScrollable() || node.isCheckable();
@@ -1250,6 +1656,9 @@ public final class PhoneService extends AccessibilityService {
             put(json,"unlabeled_regions",blindRegions);put(json,"tree_quality",dev.jun.gyeot.core.PhoneTreeQuality.assess(json));
             // A message box on this screen: a reply chip beside it sends with one tap (PhoneDecisionRisk.replyChip).
             if (composer) put(json, "composer", true);
+            // Still loading: a spinner in the middle or over a screen of few words (an action's result waits for it a little).
+            int texts = 0; for (int i = 0; i < elements.length(); i++) { JSONObject e = elements.optJSONObject(i); if (e != null && (e.has("text") || e.has("desc"))) texts++; }
+            if (!spinners.isEmpty() && dev.jun.gyeot.core.PhoneTools.loading(spinners, texts, width, height)) put(json, "loading", true);
         }
         final String screenText;
         /** The one-time codes, account and card numbers this reading shows, digits only (SecretCodes). */
@@ -1963,7 +2372,7 @@ public final class PhoneService extends AccessibilityService {
                 case MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                     float dx = event.getRawX() - start[0], dy = event.getRawY() - start[1];
                     if (Math.abs(dx) + Math.abs(dy) > dp(12)) moved[0] = true;
-                    if (event.getActionMasked() == MotionEvent.ACTION_UP && !moved[0]) { stopByUser(); return true; }
+                    if (event.getActionMasked() == MotionEvent.ACTION_UP && !moved[0]) { stopByUser("멈춤 버튼"); return true; }
                     if (!moved[0]) return true;
                     // Right-anchored window: dragging right shrinks the offset from the right edge.
                     params.x = Math.max(0, Math.round(start[2] - dx)); params.y = Math.max(0, Math.round(start[3] + dy));

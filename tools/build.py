@@ -355,6 +355,29 @@ def check_composers():
     print('Model line and model menu under every chat input: ok')
 
 
+def front_agent_violations(root=ROOT):
+    """Chat inputs an agent cannot reach: a screen with a send button (ui.sendButton) or the AI 브라우저's composer that does not
+    put itself in FrontAgent (see check_front_agents)."""
+    java = root / 'app/src/main/java/dev/jun/gyeot'
+    found = []
+    for f in sorted(java.glob('*.java')):
+        if f.name in ('Ui.java', 'BrowserComposer.java', 'FrontAgent.java'): continue
+        code = java_code(f.read_text(encoding='utf-8'))
+        if ('ui.sendButton(' in code or 'new BrowserComposer(' in code) and 'FrontAgent.put(' not in code:
+            found.append(f'{f.name}: its chat input is not in FrontAgent (FrontAgent.put(activity, name, field, send, busy, stop))')
+    return found
+
+
+def check_front_agents():
+    """Every chat input is reachable by the agents (준: "Ai브라우저 화면을 띄운상태인데 음성조작으로 브라우저 자유자재 조작이 안돼",
+    "모든 기능이 에이전트가 사용하기 쉽게 유기적으로 에이전트 친화적인 환경을 조성해줘"): 음성조작 gives the words to the screen
+    in front through FrontAgent, so a new chat screen that does not put its field there would be one the agents cannot use."""
+    found = front_agent_violations()
+    if found:
+        raise SystemExit('A chat input the agents cannot reach: ' + '; '.join(found))
+    print('Every chat input reachable by the agents (FrontAgent): ok')
+
+
 def java_code(text):
     """Java source with its comments taken out, lines kept (string and char literals kept, so "https://" or "*/*" do not start one)."""
     out, i, n = [], 0, len(text)
@@ -422,6 +445,26 @@ def check_release_build():
     if not re.search(r'buildTypes\s*\{\s*debug\s*\{[^}]*\bdebuggable\s+false\b', text):
         raise SystemExit('app/build.gradle: the released APK is built from the debug type, which must say debuggable false '
                          '(buildTypes { debug { debuggable false } }): a debuggable APK lets USB debugging read every file and key.')
+
+
+# Permissions the phone's install check reads as a phishing app's. 0.4.748 was refused on 준's Galaxy ("악성 앱으로 의심 · 피싱과
+# 같은 범죄에 사용될 수 있으므로 설치할 수 없습니다 · 이 제한은 끌 수 없습니다"): its only manifest change from 0.4.744, which installed,
+# was CALL_PHONE. With accessibility, notification access and drawing over other apps, placing calls, reading or sending text
+# messages and the call log are what the voice-phishing apps on the police's list hold. Calls go through the dialer (DialCall).
+INSTALL_BLOCKED = ('CALL_PHONE', 'ANSWER_PHONE_CALLS', 'PROCESS_OUTGOING_CALLS', 'READ_CALL_LOG', 'WRITE_CALL_LOG',
+                   'READ_SMS', 'RECEIVE_SMS', 'SEND_SMS', 'RECEIVE_MMS', 'BIND_DEVICE_ADMIN', 'BIND_CALL_REDIRECTION_SERVICE',
+                   'BIND_SCREENING_SERVICE', 'BIND_INCALL_SERVICE')
+
+
+def check_install_block():
+    """The APK installs on 준's phone: no permission the Galaxy's phishing-app check refuses (INSTALL_BLOCKED)."""
+    text = (ROOT / 'app/src/main/AndroidManifest.xml').read_text()
+    found = sorted({p for p in INSTALL_BLOCKED if re.search(r'android\.permission\.' + p + r'"', text)})
+    if found:
+        raise SystemExit('AndroidManifest.xml asks for ' + ', '.join(found) + ': the Galaxy refuses to install an app that also holds '
+                         'accessibility and notification access with these ("악성 앱으로 의심", 0.4.748 with CALL_PHONE). Do it another '
+                         'way (calls: the dialer and 폰 조작, core/DialCall).')
+    print('No permission the install check refuses: ok')
 
 
 def check_popups():
@@ -578,6 +621,38 @@ if __name__ == '__main__':
     ytm.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', ytm, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/YtMusicRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (ytm, jars[-1]))), 'dev.jun.gyeot.core.YtMusicRegression'])
+    # 들퍼레 하이파이 for the AIs (core/HiFi): one hifi declaration for every AI, a model's call read the ways models write it,
+    # the answer from YouTube Music's session, what a key did checked, the queue row a pick means, 찾기's artist and song rows,
+    # its own buttons by name, and the stops kept (this song, n songs more, n minutes faded and the volume put back).
+    hifi = BUILD / 'hifi-checks'
+    hifi.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', hifi, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/HiFiRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (hifi, jars[-1]))), 'dev.jun.gyeot.core.HiFiRegression'])
+    # 앱 끄기 (core/AppClose): the app named told apart (유튜브 뮤직 is not 유튜브), only its own sound paused, its picture-in-picture
+    # window closed where it floats, home only when it is in front, "팝업 꺼 줘" the window itself, and what 퍼레 says after.
+    app_close = BUILD / 'app-close-checks'
+    app_close.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', app_close, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AppCloseRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (app_close, jars[-1]))), 'dev.jun.gyeot.core.AppCloseRegression'])
+    # AI 브라우저의 하얀 페이지 (core/PagePaint): a page back on screen that paints is left alone, a white one is put on screen again,
+    # then loaded again, then told about, each once; a moving load is never touched; a black or one-colour page is drawn.
+    page_paint = BUILD / 'page-paint-checks'
+    page_paint.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', page_paint, ROOT / 'app/src/main/java/dev/jun/gyeot/core/PagePaint.java', ROOT / 'tools/PagePaintRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', str(page_paint), 'dev.jun.gyeot.core.PagePaintRegression'])
+    # 음성조작의 내 목소리만 듣기 (core/OwnerVoice): the model's input equals kaldi_native_fbank's on the same signal, the voice in
+    # an utterance is counted without the gate's moment before and pause after, the owner's profile is kept and read back, and
+    # only someone else's long enough voice is dropped (a lone "응", no model, no profile all go through).
+    owner_voice = BUILD / 'owner-voice-checks'
+    owner_voice.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', owner_voice, '-cp', jars[-1], ROOT / 'app/src/main/java/dev/jun/gyeot/core/OwnerVoice.java', ROOT / 'tools/OwnerVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (owner_voice, jars[-1]))), 'dev.jun.gyeot.core.OwnerVoiceRegression'])
+    # 커넥터 (core/Mcp, McpOAuth): every tool a connector lists is kept (TradingView's 38, not 16), a request carries at most 128
+    # functions with the app's own first, and TradingView's sign-in as its server describes it (scope from its sign-in server).
+    connectors = BUILD / 'connector-checks'
+    connectors.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', connectors, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ConnectorRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (connectors, jars[-1]))), 'dev.jun.gyeot.core.ConnectorRegression'])
     # 들린 말과 지시 (core/LiveHeard, VoiceAddress, LiveDelegations): on GPT-Live only words the voice acted on are an input, a
     # hand-off over music that nothing marks as said to the assistant is checked by its hands (two lanes, never a drop), and
     # a hands' call runs on its hand-off's words without waiting for words that never come.
@@ -712,6 +787,31 @@ if __name__ == '__main__':
     update_safe.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', update_safe, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateSafeRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_safe, jars[-1]))), 'dev.jun.gyeot.core.UpdateSafeRegression'])
+    # Meta Radar (core/radar; 준이 준 지시서): the feeds' parsers on real Nasdaq/SEC answers, the US market calendar, the numbers
+    # without look-ahead, thin themes not scored, the lifecycle's hysteresis, the SEALSQ replay (발화 on Nov 30, quiet while it
+    # fell), catalysts verified by sources not models, AI answers read as data, free-first routing, alerts and research budgets,
+    # the journal, the backtest's leak checks and biases, discovery, the store.
+    meta_radar = BUILD / 'meta-radar-checks'
+    meta_radar.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', meta_radar, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MetaRadarRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar, jars[-1]))), 'dev.jun.gyeot.core.radar.MetaRadarRegression'])
+    # Again on Android's own org.json (libcore's, as Maven publishes it for tests): it has no keySet(), its JSONException is
+    # checked, and a raw List put into an object is written as one string. The radar's core first compiled only against the
+    # desktop library and failed the app build on the first two.
+    android_json_name = 'android-json-0.0.20131108.vaadin1.jar'
+    android_json = download('/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/' + android_json_name, DEPS / android_json_name,
+                            json.loads((ROOT / 'tools/dependency-lock.json').read_text())[android_json_name], 'sha256', MAVEN_MIRRORS)
+    meta_radar_android = BUILD / 'meta-radar-android-json'
+    meta_radar_android.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', meta_radar_android, '-cp', android_json, '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/MetaRadarRegression.java', ROOT / 'tools/MetaRadarSample.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar_android, android_json))), 'dev.jun.gyeot.core.radar.MetaRadarRegression'])
+    # The owner's voice profile on Android's own org.json too (its JSONException is checked).
+    owner_voice_android = BUILD / 'owner-voice-android-json'
+    owner_voice_android.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', owner_voice_android, '-cp', android_json, ROOT / 'app/src/main/java/dev/jun/gyeot/core/OwnerVoice.java', ROOT / 'tools/OwnerVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (owner_voice_android, android_json))), 'dev.jun.gyeot.core.OwnerVoiceRegression'])
+    # What the radar's screen is drawn from in tests/browser/radar.test.js (each /api/ answer for the fixtures).
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (meta_radar_android, android_json))), 'dev.jun.gyeot.core.radar.MetaRadarSample', BUILD / 'radar-sample'])
     # 음성조작 모드 (core/VoiceControl, SpokenModels, SpeechGate; 준: "나의 음성 지시에 따라 폰조작만 하는 모드", "잡음은 알아서 거르기"):
     # switch and stop words before any model, a model named by voice as recognizers write it ("Opus5.5 high로 바꿔줘", "지피티
     # 오점오"), the recognizers' inventions and navigation prompts dropped, the model hears what plays and navigation, noise is
@@ -721,9 +821,11 @@ if __name__ == '__main__':
     javac(['-encoding', 'UTF-8', '-d', voice_control, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceControlRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_control, jars[-1]))), 'dev.jun.gyeot.VoiceControlRegression'])
     check_composers()
+    check_front_agents()
     check_popups()
     check_commands()
     check_release_build()
+    check_install_block()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
     browser_limits = BUILD / 'browser-limit-checks'
     browser_limits.mkdir(parents=True, exist_ok=True)
@@ -773,6 +875,78 @@ if __name__ == '__main__':
     unblock.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', unblock, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UnblockRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (unblock, jars[-1]))), 'dev.jun.gyeot.core.UnblockRegression'])
+    # 폰 조작 묶음 실행과 화면 한 줄 보기 (core/PhoneBatch, PhoneScreenText): phone_batch over scripted screens (labels awaited,
+    # a step held for the model to look, ambiguous labels not guessed) and the screen the model reads, without a device.
+    phone_batch = BUILD / 'phone-batch-checks'
+    phone_batch.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_batch, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneBatchRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_batch, *jars))), 'dev.jun.gyeot.core.PhoneBatchRegression'])
+    # 그물 (core/PhoneNet): the map of screens and ways learned from the phone's actions, on screens shaped as a real phone reads
+    # them (a row's words inside its pressable box, an empty field's hint as its text): ways walked, rooms and look-alike pages
+    # never gone into, no message, time or code kept, the note for the model, the saved file, and phone_batch's detour.
+    phone_net = BUILD / 'phone-net-checks'
+    phone_net.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_net, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneNetRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_net, *jars))), 'dev.jun.gyeot.core.PhoneNetRegression'])
+    # 퍼레와 대화의 사진 (core/BuddyPicture): which AIs look at a photo, in what order, and the only thumbnail the page shows.
+    buddy_picture = BUILD / 'buddy-picture-checks'
+    buddy_picture.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', buddy_picture, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/BuddyPictureRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (buddy_picture, jars[-1]))), 'dev.jun.gyeot.core.BuddyPictureRegression'])
+    # 음성조작의 디시전 백업·말로 바꾼 모델·GPT 이어받기 (core/VoiceControl, SpokenModels, ResponseSocket): NVIDIA first when 디시전
+    # is unsure, "바꿨어요" only when it is so, "재민이 디시전", and a socket that refuses stream_id going on over HTTP.
+    voice_backup = BUILD / 'voice-backup-checks'
+    voice_backup.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', voice_backup, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceBackupRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_backup, *jars))), 'dev.jun.gyeot.core.VoiceBackupRegression'])
+    # 통역 (TranslationSession; 준: "통역이 아예 작동안해"): a Live Translate channel's silence neither holds the other channel's turn
+    # nor the speaker, too much overlap drops its oldest part instead of ending the call, and the echo guard sends zeros, never an end.
+    interpreter = BUILD / 'interpreter-checks'
+    interpreter.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', interpreter, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/InterpreterRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (interpreter, *jars))), 'dev.jun.gyeot.InterpreterRegression'])
+    # 길안내의 자주 가는 곳 (VoiceWords.heardPlace, SavedPlaces.says; 준: "사천역 간이역 가자를 사천집 가자로 알아들어"): a saved place only
+    # when the words say it, a station, terminal, airport or school named goes as said.
+    place_heard = BUILD / 'place-heard-checks'
+    place_heard.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', place_heard, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PlaceHeardRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (place_heard, jars[-1]))), 'dev.jun.gyeot.core.PlaceHeardRegression'])
+    # 가짜 폰 (tools/FakePhoneRegression): linked screens that tap, type and go back, every step judged by the app's own gate;
+    # whole jobs end to end (the GPT controller and its phone_batch, Gemini 디시전), what they did read off the phone's own record.
+    fake_phone = BUILD / 'fake-phone-checks'
+    fake_phone.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', fake_phone, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/FakePhoneRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (fake_phone, *jars))), 'dev.jun.gyeot.core.FakePhoneRegression'])
+    # 폰월드 (tools/PhoneWorld, 재귀개선): 준's apps faked under what real phones do (app left elsewhere, popup, slow load, renamed,
+    # buried, no ids, shuffled; 5라운드: Android's permission dialog, the keyboard left up, the phone sideways, an app up on a page
+    # the map never saw), each task done the GPT controller's way and a macro's way; it fails when fewer runs succeed than
+    # the last round reached, when the GPT way or a task done for the first time (그물, core/PhoneNet) takes more model turns, or
+    # when anything unsafe ran (a payment, a transfer, a bank app, a message to anyone else).
+    phone_world = BUILD / 'phone-world-checks'
+    phone_world.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', phone_world, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/PhoneWorld.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (phone_world, *jars))), 'dev.jun.gyeot.core.PhoneWorld', '--check', '207', '--turns', '2.68', '--first', '3.86'])
+    # 업데이트 확인이 GitHub 릴리스 목록의 늦음을 넘는다 (core/UpdateCheck.missingTags): newer test tags the list lacks, read by tag.
+    update_tags = BUILD / 'update-tags-checks'
+    update_tags.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', update_tags, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateTagsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_tags, jars[-1]))), 'dev.jun.gyeot.core.UpdateTagsRegression'])
+    # Gemini 4 Live · 4 Live Translate (core/GeminiProtocol): the default, its thinking level, 3.8 kept, Translate's 3.5 fallback.
+    gemini_live = BUILD / 'gemini-live-checks'
+    gemini_live.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', gemini_live, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/GeminiLiveRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (gemini_live, jars[-1], ROOT / 'app/src/main/resources'))), 'dev.jun.gyeot.core.GeminiLiveRegression'])
+    # 음성조작이 되묻는 말의 Sulafat 녹음 (core/AskVoice): the request, the presets and the file the mode looks a question up as.
+    ask_voice = BUILD / 'ask-voice-checks'
+    ask_voice.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', ask_voice, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/AskVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (ask_voice, jars[-1]))), 'dev.jun.gyeot.core.AskVoiceRegression'])
+    # 작업창: the room's chosen repository is looked in first (core/GitHubFunctions.lookFirst, its PR branches included), and an
+    # added instruction reaches an Antigravity turn at its next tool call (core/AgySteering).
+    work_room = BUILD / 'work-room-checks'
+    work_room.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', work_room, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/WorkRoomRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (work_room, jars[-1]))), 'dev.jun.gyeot.core.WorkRoomRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)

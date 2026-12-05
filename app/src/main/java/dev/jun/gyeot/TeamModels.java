@@ -25,7 +25,7 @@ final class TeamModels {
      * keeps one agy conversation (--conversation): a turn sends only the messages since agy last answered, and a changed
      * room (another model, an edited history) starts a new one with the whole conversation.
      */
-    private WorkClient.Result antigravity(String model, String effort, String day, JSONArray turns, String context, WorkTools tools, Consumer<String> pieces, Consumer<String> stage, Runnable guard, java.util.concurrent.atomic.AtomicReference<Runnable> cancel) throws Exception {
+    private WorkClient.Result antigravity(String model, String effort, String day, JSONArray turns, String context, WorkTools tools, Consumer<String> pieces, Consumer<String> stage, Runnable guard, java.util.concurrent.atomic.AtomicReference<Runnable> cancel, WorkSteering steering) throws Exception {
         int count = turns == null ? 0 : turns.length();
         String first = count == 0 ? "" : Integer.toHexString(turns.optJSONObject(0) == null ? 0 : turns.optJSONObject(0).optString("content").hashCode());
         String key = surface + ":" + first;
@@ -38,18 +38,22 @@ final class TeamModels {
             talk.append("assistant".equals(turn.optString("role")) ? "AI: " : "사용자: ").append(turn.optString("content").strip()).append("\n\n");
         }
         String prompt;
-        if (resume) prompt = "(이어지는 대화)\n" + talk.toString().strip();
+        // The room's added instructions reach agy at its next tool call (AgySteering), with this turn's own steer id.
+        boolean steers = steering != null && steering != WorkSteering.NONE && tools != null;
+        String steerId = steers ? dev.jun.gyeot.core.AgySteering.id() : "";
+        String steerNote = steers ? WorkSteering.GUIDANCE + dev.jun.gyeot.core.AgySteering.guidance(steerId) : "";
+        if (resume) prompt = "(이어지는 대화)" + (steers ? "\n" + steerNote.strip() : "") + "\n" + talk.toString().strip();
         else prompt = WorkBook.instructions(day, false, false, WorkBook.ANTIGRAVITY, false, false, WorkBook.names(tools == null ? null : tools.declarations()))
-            + (tools == null ? "" : tools.instructions()) + (context == null || context.isBlank() ? "" : "\n\n" + context)
+            + (tools == null ? "" : tools.instructions()) + steerNote + (context == null || context.isBlank() ? "" : "\n\n" + context)
             + "\n\n아래 대화에 이어 사용자의 마지막 말에 답해." + (tools == null ? " 이 방에는 앱의 도구가 없어요." : " 앱의 일(GitHub·파일·페이지 등)은 gyeot 도구로만 해.")
             + "\n\n" + talk.toString().strip();
         stage.accept("Antigravity가 답하는 중");
         guard.run();
         AgyRunner.Result r;
-        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, tools, pieces, stage, guard, cancel, 900_000); }
+        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, tools, pieces, stage, guard, cancel, 900_000, steers ? steering : null, steerId); }
         catch (Exception e) { if (resume) store.antigravity.remember(key, null); throw e; }
-        // The answer joins the room as the next turn: agy has read up to and including it.
-        if (!r.conversation().isEmpty()) store.antigravity.remember(key, new AntigravityAccount.Session(r.conversation(), count + 1, first, sent));
+        // The answer joins the room as the next turn, after the added words agy was handed: it has read up to and including it.
+        if (!r.conversation().isEmpty()) store.antigravity.remember(key, new AntigravityAccount.Session(r.conversation(), count + r.heard() + 1, first, sent));
         return new WorkClient.Result(r.text(), new JSONArray(), new JSONArray(), "", "", new JSONArray(), "", store.antigravity.label(model));
     }
     /** 작업창 on Groq: the room's newest conversation (Groq's per-minute allowance is small), answered as text, no tools. */
@@ -109,7 +113,7 @@ final class TeamModels {
                 case WorkBook.GEMINI -> GeminiWorkClient.work(geminiKey, model, day, turns, context, search, code, tools, effort, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROK -> GrokWorkClient.work(store.grok, grokAccount, model, day, turns, context, search, code, tools, effort, cacheKey, pieces, stage, guard, control.request, steering);
                 case WorkBook.NIM -> NimClient.work(store.nim, nimGeneration, model, day, turns, context, tools, pieces, stage, guard, control.request, steering);
-                case WorkBook.ANTIGRAVITY -> antigravity(model, effort, day, turns, context, tools, pieces, stage, guard, control.request);
+                case WorkBook.ANTIGRAVITY -> antigravity(model, effort, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROQ -> groq(model, effort, day, turns, context, pieces, stage, guard, control.request);
                 default -> WorkClient.run(store.openai, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, speed).noted(slower);
             };

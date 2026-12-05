@@ -107,7 +107,7 @@ public class BuddyChatTests {
 
     /** 4: Groq's free tier spent: NVIDIA answers at once, nothing is sent to Groq, and chatBy says why. */
     @Test public void choosesTheBrainBeforeSending() throws Exception {
-        String qwen = BuddyTalk.qwen(app.store());
+        String qwen = BuddyTalk.quickModel(app.store());
         // The AI picked for 퍼레 is one not connected here (Claude): it cannot stand in.
         app.store().settings.edit().putString("buddyModels", "{\"engine\":\"claude\",\"models\":{},\"efforts\":{}}").commit();
         assertFalse(BuddyTalk.costsNothing(app.store()));
@@ -200,5 +200,52 @@ public class BuddyChatTests {
         brains.asked.clear();
         chat("심심해", "[]", "");
         assertTrue(brains.asked.get(0).rules().contains("2~6문장"));
+    }
+
+    /**
+     * 준, 2026-12-05 ("주사위를 굴려보라는데 json이 출력된다", "장난감을 전혀 꺼내지 않아"): the chosen AI (Antigravity's Gemini 4
+     * Hydrogen) writes its thing to do its own way, fenced, over several lines, its arguments nested. Each is done, never shown.
+     */
+    @Test public void anActWrittenAsJsonIsDoneNotShown() throws Exception {
+        String[] written = {
+            "좋아! 주사위 꺼내 볼게!\n```json\n{\n  \"tool\": \"buddy_toy\",\n  \"args\": {\"toy\": \"주사위\"}\n}\n```",
+            "좋아! 주사위 꺼내 볼게!\n할일:\n{\n  \"tool\": \"buddy_toy\",\n  \"toy\": \"주사위\"\n}",
+            "좋아! 주사위 꺼내 볼게!\n{\"name\": \"buddy_toy\", \"arguments\": {\"toy\": \"주사위\"}}",
+            "좋아! 주사위 꺼내 볼게!\n{\"function\": {\"name\": \"buddy_toy\", \"arguments\": \"{\\\"toy\\\": \\\"주사위\\\"}\"}}",
+            "좋아! 주사위 꺼내 볼게!\n```\n할일: {\"tool\":\"buddy_toy\",\"toy\":\"주사위\"}\n```",
+            "좋아! 주사위 꺼내 볼게!\n할일: {\"tool\":\"buddy_toy\",\"toy\":\"주사위\"}",
+        };
+        for (String w : written) {
+            JSONObject a = BuddyPrompt.act(w);
+            assertNotNull(w, a);
+            assertEquals(w, "buddy_toy", a.optString("tool"));
+            assertEquals(w, "주사위", a.optString("toy"));
+            assertEquals(w, "좋아! 주사위 꺼내 볼게!", BuddyPrompt.withoutActs(w));
+            assertEquals(w, "좋아! 주사위 꺼내 볼게!", BuddyPrompt.spoken(w));
+            assertEquals(w, "좋아! 주사위 꺼내 볼게!", BuddyTalk.answerWords(w));
+            // Streamed: nothing of the block shows on the way.
+            StringBuilder shown = new StringBuilder();
+            java.util.function.Consumer<String> words = BuddyTalk.wordsOnly(shown::append);
+            for (int i = 0; i < w.length(); i += 3) words.accept(w.substring(i, Math.min(w.length(), i + 3)));
+            assertEquals(w, "좋아! 주사위 꺼내 볼게!\n", shown.toString());
+            // Said again as the act chosen: one 할일 line.
+            String again = BuddyPrompt.withAct(w, a);
+            assertEquals(w, "좋아! 주사위 꺼내 볼게!\n할일: " + a, again);
+            assertEquals(w, "주사위", BuddyPrompt.act(again).optString("toy"));
+            assertEquals(w, "좋아! 주사위 꺼내 볼게!", BuddyPrompt.withAct(w, null));
+        }
+        // Rolling the dice in words: the dice tool from a fenced block.
+        JSONObject dice = BuddyPrompt.act("굴려 볼게!\n```json\n{\"action\": \"dice\", \"parameters\": {\"count\": 2}}\n```");
+        assertEquals("dice", dice.optString("tool")); assertEquals(2, dice.optInt("count"));
+        // Not ours: kept as it was (a JSON that names no tool, a code block of words, braces in words).
+        for (String kept : new String[]{"설정은 {\"color\": \"blue\"} 이렇게 돼 있어", "```\n안녕 친구\n```", "{웃음} 반가워!"}) {
+            assertNull(kept, BuddyPrompt.ours(kept.replaceAll("^[^{]*", "").replaceAll("[^}]*$", "")));
+            assertEquals(kept, kept, BuddyPrompt.withoutActs(kept));
+        }
+        // End to end: the chat shows the words and does the toy.
+        brains.answer = a -> written[0];
+        String said = chat("주사위 꺼내 줘", "[]", "");
+        assertEquals("buddy_toy", BuddyTalk.act(said).optString("tool"));
+        assertFalse("no JSON left in what is shown: " + said, BuddyPrompt.withoutActs(said).contains("{") || BuddyPrompt.withoutActs(said).contains("`"));
     }
 }

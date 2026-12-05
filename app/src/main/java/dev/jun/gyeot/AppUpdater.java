@@ -102,8 +102,26 @@ final class AppUpdater {
             if (status == 403 || status == 429) throw new Checked("GitHub 요청이 잠시 제한됐어요. 조금 뒤 다시 확인해 주세요.");
             if (status != 200) throw new IOException("GitHub 응답 " + status);
             String body; try (InputStream input = connection.getInputStream()) { body = OpenAiAccount.Http.read(input, 2 * 1024 * 1024); }
-            return UpdateCheck.newest(new JSONArray(body), currentVersion());
+            JSONArray releases = new JSONArray(body);
+            // The list can lag behind a new release by half an hour or more (2026-12-03): newer test tags it lacks are read by tag.
+            try {
+                JSONArray tags = new JSONArray(get(UpdateCheck.TAGS_API, token));
+                for (String tag : UpdateCheck.missingTags(tags, releases, currentVersion())) {
+                    try { releases.put(new org.json.JSONObject(get(UpdateCheck.releaseByTag(tag), token))); }
+                    catch (Exception notYet) { /* a tag whose release is not published yet */ }
+                }
+            } catch (Exception tagsUnread) { /* the list alone, as before */ }
+            return UpdateCheck.newest(releases, currentVersion());
         } finally { connection.disconnect(); }
+    }
+    /** One small GitHub API answer as text (200 only), with the same token and headers as the release list. Network thread. */
+    private String get(String url, String token) throws Exception {
+        HttpURLConnection c = open(url, 15_000, token);
+        try {
+            c.setRequestProperty("Accept", "application/vnd.github+json"); c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+            if (c.getResponseCode() != 200) throw new IOException("GitHub 응답 " + c.getResponseCode());
+            try (InputStream input = c.getInputStream()) { return OpenAiAccount.Http.read(input, 1024 * 1024); }
+        } finally { c.disconnect(); }
     }
     /**
      * Downloads and verifies the available build. The verified file is kept as ready and handed to onReady (on the network

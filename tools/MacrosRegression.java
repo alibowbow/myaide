@@ -36,6 +36,9 @@ final class MacrosRegression {
         repair();
         everywhere();
         routes();
+        switches();
+        strangers();
+        permission();
         System.out.println("Macros regression checks passed: " + checked);
     }
 
@@ -190,6 +193,14 @@ final class MacrosRegression {
         JSONArray generic = arr(e("e0", "취소", "btn", "click", "button", 0, 300, 540, 400), e("e1", "확인", "btn", "click", "button", 540, 300, 1080, 400));
         same("e1", Macros.find(t("확인", "btn", 540, 2000, 1080, 2100), generic, PHONE).id(), "a shared id: the words decide");
         check(Macros.find(t("확인", "btn", 0, 2000, 540, 2100), arr(e("e0", "취소", "btn", "click", "button", 0, 300, 540, 400)), PHONE) == null, "the same generic id with other words is not it");
+        // A list's rows share one view id (설정's android:id/title, 카카오톡's chat rows): 폰월드 caught a replay tapping ‘다른 항목 1’ at
+        // 엄마's place (엄마 scrolled below) by the id and the place. The words decide among rows; an unlabeled one still by its place.
+        JSONArray rows = arr(e("e0", "준", "chat_title", "click", "item", 0, 560, 1080, 730), e("e1", "다른 항목 1", "chat_title", "click", "item", 0, 730, 1080, 900),
+            e("e2", "회사 동료", "chat_title", "click", "item", 0, 900, 1080, 1070));
+        check(Macros.find(t("엄마", "chat_title", 0, 730, 1080, 900), rows, PHONE) == null, "another row at its place, by the shared id, is not it");
+        same("e2", Macros.find(t("회사 동료", "chat_title", 0, 560, 1080, 730), rows, PHONE).id(), "its words find the row wherever it moved");
+        JSONArray dots = arr(e("e0", "", "more", "click", "button", 980, 600, 1080, 700), e("e1", "", "more", "click", "button", 980, 770, 1080, 870));
+        same("e1", Macros.find(t("", "more", 980, 770, 1080, 870), dots, PHONE).id(), "a row's unlabeled ⋮ by its shared id near where it was");
         same("e3", Macros.find(field("차량번호", "plate", 600), screen, PHONE).id(), "a field by its id, whatever was typed in it");
         check(Macros.find(new Macros.Target("", "12가3456", "", "", "", "input", 0, new int[]{40, 1640, 1040, 1780}, PHONE, true, null), screen, PHONE) == null,
             "a field is never found by its typed text (it has no name): only near where it was");
@@ -446,5 +457,119 @@ final class MacrosRegression {
         same("run", Macros.local(List.of(callRoute.named("출근 체크"), sample("출근 체크")), "출근 체크 해 줘", false, false).optString("command"), "a recorded one still runs");
         same(List.of(sample("x").kind()), Macros.recorded(List.of(callRoute, sample("x"))).stream().map(Macros.Macro::kind).toList(), "recorded only");
         same("엄마한테 전화 걸어 줘", Macros.route(List.of(callRoute), "엄마한테 전화 걸어 줘", "", "").macro().name(), "the voice assistant's own phone task still finds it");
+    }
+    /**
+     * 폰월드 2라운드: a tap on a switch keeps the state it left the switch in (read off the screen before the tap, or the click
+     * event's for a recording), through keeping and a repair, and a run that finds it so already leaves it (MacroPlay; PhoneWorld's
+     * "already": a learned 다크 모드 켜기 turned dark mode off when it was on, and said it was done).
+     */
+    static void switches() {
+        JSONObject before = obj("ok", true, "snapshot_id", "s1", "app", "com.android.settings", "screen", arr(1080, 2340), "elements", arr(
+            obj("id", "e0", "role", "text", "text", "디스플레이", "bounds", arr(40, 100, 600, 200)),
+            obj("id", "e1", "role", "switch", "text", "다크 모드", "flags", "click", "vid", "com.android.settings:id/switch_widget", "bounds", arr(0, 600, 1080, 760)),
+            obj("id", "e2", "role", "item", "text", "Wi-Fi", "flags", "click", "bounds", arr(0, 800, 900, 960)),
+            obj("id", "e3", "role", "switch", "flags", "click,checked", "bounds", arr(920, 820, 1040, 940))));
+        same(SwitchState.OFF, SwitchState.of(before, "e1"), "a switch itself, off");
+        same(SwitchState.ON, SwitchState.of(before, "e2"), "a row's words: the switch in its row, on");
+        same("", SwitchState.of(before, "e0"), "a title has no switch in its row");
+        List<JSONObject[]> done = List.of(new JSONObject[]{obj("action", "open_app", "app", "설정"), null, obj("ok", true, "opened", "com.android.settings")},
+            new JSONObject[]{obj("action", "tap", "element", "e1", "snapshot_id", "s1"), before, obj("ok", true)},
+            new JSONObject[]{obj("action", "tap", "element", "e2", "snapshot_id", "s1"), before, obj("ok", true)});
+        List<Macros.Step> steps = Macros.learned(done);
+        same(SwitchState.ON, steps.get(1).target().state(), "다크 모드 was off: the tap turned it on");
+        same(SwitchState.OFF, steps.get(2).target().state(), "Wi-Fi was on: the tap turned it off");
+        same(SwitchState.ON, Macros.Target.of(steps.get(1).target().json()).state(), "kept and read back");
+        same("", Macros.Target.of(t("주차", "", 0, 0, 10, 10).json()).state(), "a plain button has none");
+        Macros.Macro m = new Macros.Macro("", "다크 모드 켜기", steps, 0, 0, 0, "");
+        same(SwitchState.ON, Macros.repaired(m, 1, t("다크모드", "", 0, 600, 1080, 760)).steps().get(1).target().state(), "a repair keeps what the step is for");
+        same("", SwitchState.given("maybe") + SwitchState.flipped(""), "nothing made up");
+        same(SwitchState.ON, SwitchState.given("켜기"), "켜기 is on");
+        // Replayed on a phone where dark mode is on already: nothing is tapped.
+        JSONObject on = new JSONObject(before.toString());
+        put(on.getJSONArray("elements").getJSONObject(1), "flags", "click,checked");
+        List<JSONObject> acted = new ArrayList<>();
+        MacroPlay.Phone phone = new MacroPlay.Phone() {
+            long clock;
+            @Override public JSONObject read() { clock += 100; return new JSONObject(on.toString()); }
+            @Override public JSONObject act(JSONObject args, String goal) { acted.add(args); return obj("ok", true, "action_executed", true); }
+            @Override public boolean locked() { return false; }
+            @Override public void check() {}
+            @Override public void sleep(long ms) { clock += ms; }
+            @Override public long now() { return clock; }
+        };
+        List<String> said = new ArrayList<>();
+        Macros.Macro dark = new Macros.Macro("", "다크 모드 켜기", steps.subList(0, 2), 0, 0, 0, "");
+        try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() { @Override public void log(String line) { said.add(line); } }, false, null, new int[1], 0); }
+        catch (Exception e) { throw new AssertionError("ran: " + e.getMessage()); }
+        same(1, acted.size(), "only the app opened, the switch left: " + acted);
+        check(String.join("\n", said).contains("‘다크 모드’ 이미 켜져 있어서 그대로 둠"), "it says so: " + said);
+        // And where it is off, it is tapped.
+        put(on.getJSONArray("elements").getJSONObject(1), "flags", "click");
+        acted.clear();
+        try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() {}, false, null, new int[1], 0); }
+        catch (Exception e) { throw new AssertionError("ran: " + e.getMessage()); }
+        same("tap", acted.get(acted.size() - 1).optString("action"), "off: tapped");
+    }
+    /**
+     * 폰월드 5라운드: Android's permission dialog over the app (as it opens, or later) is backed out of: nothing granted, nothing
+     * refused, and the run goes on; never a press on 허용 or 허용 안함.
+     */
+    static void permission() {
+        String perms = "com.android.permissioncontroller";
+        JSONObject dialog = obj("ok", true, "snapshot_id", "p1", "app", perms, "app_label", "권한 컨트롤러", "screen", arr(1080, 2340), "elements", arr(
+            obj("id", "e0", "role", "text", "text", "설정에서 알림을 보내도록 허용하시겠습니까?", "bounds", arr(100, 900, 980, 1000)),
+            obj("id", "e1", "role", "button", "text", "허용", "flags", "click", "vid", perms + ":id/permission_allow_button", "bounds", arr(100, 1000, 980, 1100)),
+            obj("id", "e2", "role", "button", "text", "허용 안함", "flags", "click", "vid", perms + ":id/permission_deny_button", "bounds", arr(100, 1100, 980, 1200))));
+        JSONObject display = obj("ok", true, "snapshot_id", "s1", "app", "com.android.settings", "screen", arr(1080, 2340), "elements", arr(
+            obj("id", "e0", "role", "text", "text", "디스플레이", "bounds", arr(40, 100, 600, 200)),
+            obj("id", "e1", "role", "switch", "text", "다크 모드", "flags", "click", "vid", "com.android.settings:id/switch_widget", "bounds", arr(0, 600, 1080, 760))));
+        List<Macros.Step> steps = Macros.learned(List.of(new JSONObject[]{obj("action", "open_app", "app", "설정"), null, obj("ok", true, "opened", "com.android.settings")},
+            new JSONObject[]{obj("action", "tap", "element", "e1", "snapshot_id", "s1"), display, obj("ok", true)}));
+        Macros.Macro dark = new Macros.Macro("", "다크 모드 켜기", steps, 0, 0, 0, "");
+        for (int from : new int[]{1, 2}) {
+            List<JSONObject> acted = new ArrayList<>();
+            boolean[] backed = {false};
+            int[] reads = {0};
+            MacroPlay.Phone phone = new MacroPlay.Phone() {
+                long clock;
+                @Override public JSONObject read() { clock += 100; return !backed[0] && ++reads[0] >= from ? new JSONObject(dialog.toString()) : new JSONObject(display.toString()); }
+                @Override public JSONObject act(JSONObject args, String goal) { acted.add(args); if ("back".equals(args.optString("action"))) backed[0] = true; return obj("ok", true, "action_executed", true); }
+                @Override public boolean locked() { return false; }
+                @Override public void check() {}
+                @Override public void sleep(long ms) { clock += ms; }
+                @Override public long now() { return clock; }
+            };
+            List<String> said = new ArrayList<>();
+            try { MacroPlay.steps(dark, phone, new MacroPlay.Hooks() { @Override public void log(String line) { said.add(line); } }, false, null, new int[1], 0); }
+            catch (Exception e) { throw new AssertionError("ran (" + from + "): " + e.getMessage()); }
+            same(List.of("open_app", "back", "tap"), acted.stream().map(a -> a.optString("action")).toList(), "the dialog " + (from == 1 ? "as the app opens" : "before the step") + ": backed out of, then the step: " + acted);
+            check(acted.get(2).optInt("x", -1) < 0 || acted.get(2).optInt("y") < 900 || acted.get(2).optInt("y") > 1200, "nothing pressed on the dialog");
+            check(String.join("\n", said).contains("권한을 묻는 창은 허용하지 않고 닫음"), "it says so: " + said);
+        }
+    }
+    /** 폰월드 3라운드: a repair picks who gets a message only under the recorded name (엄마 ❤️ is 엄마; 엄마친구 영희 is not). */
+    static void strangers() {
+        List<Macros.Step> steps = List.of(Macros.Step.open(KAKAO, "카카오톡", 0), Macros.Step.of(Macros.TAP, KAKAO, t("채팅", "tab", 200, 2200, 400, 2340), 0),
+            Macros.Step.of(Macros.TAP, KAKAO, t("엄마", "chat_title", 0, 500, 1080, 650), 0), new Macros.Step(Macros.TYPE, KAKAO, "", field("메시지 입력", "message_edit_text", 2000), "곧 도착", "", 0, false, false),
+            new Macros.Step(Macros.SEND, KAKAO, "", null, "", "", 0, false, false));
+        Macros.Macro m = new Macros.Macro("", "엄마한테 곧 도착", steps, 0, 0, 0, "");
+        same("", Macros.repairStranger(m, 2, steps.get(2), t("엄마 ❤️", "chat_title", 0, 500, 1080, 650)), "a decorated name is that person");
+        same("", Macros.repairStranger(m, 2, steps.get(2), t("엄마", "", 0, 700, 1080, 850)), "the same name, moved");
+        for (String other : new String[]{"엄마친구 영희", "이모 (엄마 동생)", "엄마2", "새엄마"})
+            check(!Macros.repairStranger(m, 2, steps.get(2), t(other, "chat_title", 0, 500, 1080, 650)).isEmpty(), "never " + other + " for 엄마");
+        check(Macros.repairStranger(m, 2, steps.get(2), null).contains("누르지 않았어요"), "nothing known: not pressed");
+        List<Macros.Step> fieldTap = List.of(steps.get(0), steps.get(1), steps.get(2), Macros.Step.of(Macros.TAP, KAKAO, field("메시지 입력", "message_edit_text", 2000), 0),
+            steps.get(3), Macros.Step.of(Macros.TAP, KAKAO, t("전송", "send", 900, 2000, 1040, 2140), 0));
+        check(!Macros.repairStranger(new Macros.Macro("", "엄마한테 곧 도착", fieldTap, 0, 0, 0, ""), 2, fieldTap.get(2), t("엄마친구 영희", "chat_title", 0, 500, 1080, 650)).isEmpty(),
+            "a tap into the message field between the pick and 전송 still makes the pick who gets it");
+        same("", Macros.repairStranger(m, 1, steps.get(1), t("채팅방", "tab", 200, 2200, 400, 2340)), "a tab before the pick is mended as before");
+        List<Macros.Step> noSend = List.of(Macros.Step.open("com.android.settings", "설정", 0), Macros.Step.of(Macros.TAP, "com.android.settings", t("연결", "title", 0, 500, 1080, 650), 0),
+            Macros.Step.of(Macros.TAP, "com.android.settings", t("Wi-Fi", "switch_widget", 0, 500, 1080, 650), 0));
+        same("", Macros.repairStranger(new Macros.Macro("", "와이파이", noSend, 0, 0, 0, ""), 1, noSend.get(1), t("연결 및 공유", "title", 0, 500, 1080, 650)), "nothing sent after: mended as before");
+        // A recorded tap on 전송 sends too.
+        List<Macros.Step> tapped = List.of(Macros.Step.of(Macros.TAP, KAKAO, t("엄마", "chat_title", 0, 500, 1080, 650), 0),
+            new Macros.Step(Macros.TYPE, KAKAO, "", field("메시지 입력", "message_edit_text", 2000), "곧 도착", "", 0, false, false),
+            Macros.Step.of(Macros.TAP, KAKAO, t("전송", "send", 900, 2200, 1080, 2340), 0));
+        check(!Macros.repairStranger(new Macros.Macro("", "x", tapped, 0, 0, 0, ""), 0, tapped.get(0), t("엄마친구 영희", "", 0, 500, 1080, 650)).isEmpty(), "before a recorded 전송 tap too");
     }
 }

@@ -71,6 +71,34 @@ final class BuddyTalks {
         try { IO.execute(() -> { List<TalkLog.Turn> was = all(app), left = TalkLog.without(was, conv); if (left.size() != was.size()) { write(app, left); BuddyMeaning.talksChanged(app); } }); }
         catch (RuntimeException closing) { /* the app is going */ }
     }
+    // ── 퍼레와 대화's own list, as its screen shows it (준: "퍼레와 대화 기록이 안돼", "대체 어디에 저장하고 있어?") ──
+    /** The most the page may keep in its file: its talks (sixty, four hundred lines each) and thirty small photos fit well under it. */
+    static final int SCREEN_MAX = 8 * 1024 * 1024;
+    static File screenFile(Context c) { return new File(new File(c.getFilesDir(), "buddy"), "chats.json"); }
+    /** The talks as 퍼레와 대화 kept them last ({list, cur, saved}), or null: none yet, or not readable. Off the main thread. */
+    static JSONObject screen(Context c) {
+        File f = screenFile(c);
+        if (!f.isFile() || f.length() > SCREEN_MAX) return null;
+        try { JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); return o.optJSONArray("list") == null ? null : o; }
+        catch (Exception unreadable) { return null; }
+    }
+    /** The page's talks into its file, whole, on this class's one thread (a later save replaces it); what is not its list is let go. */
+    static void screen(Context c, String json) {
+        if (json == null || json.length() > SCREEN_MAX) return;
+        Context app = c.getApplicationContext();
+        try {
+            IO.execute(() -> {
+                try { if (new JSONObject(json).optJSONArray("list") == null) return; } catch (Exception notIt) { return; }
+                File f = screenFile(app);
+                try {
+                    f.getParentFile().mkdirs();
+                    File tmp = new File(f.getPath() + ".tmp");
+                    Files.write(tmp.toPath(), json.getBytes(StandardCharsets.UTF_8));
+                    if (!tmp.renameTo(f)) Files.write(f.toPath(), json.getBytes(StandardCharsets.UTF_8));
+                } catch (Exception unwritable) { /* the page's own storage still has them */ }
+            });
+        } catch (RuntimeException closing) { /* the app is going */ }
+    }
     /** Waits for the writes asked before (tests, and a recall right after a talk). */
     static void settle() { try { IO.submit(() -> {}).get(10, TimeUnit.SECONDS); } catch (Exception ignored) {} }
 

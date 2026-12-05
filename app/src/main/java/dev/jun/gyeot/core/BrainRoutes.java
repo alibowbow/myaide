@@ -21,6 +21,8 @@ public final class BrainRoutes {
     }
     /** The usage ledger's surfaces (UsageLedger keeps the same names): where a request came from. */
     public static final String MAIN = "main", WORK = "work", SCHEDULE = "schedule", BROWSER = "browser", VOICE = "voice", BUDDY = "buddy", CHORES = "chores";
+    /** 메타 레이더's research roles (RadarAgents): each role on a free or subscription AI that can do it, a paid key only when chosen. */
+    public static final String RADAR = "radar";
     /** The company the ledger names for an answer made on the phone with no model (DEVICE), and its route. */
     public static final String DEVICE = "device", LOCAL = "local";
 
@@ -40,6 +42,7 @@ public final class BrainRoutes {
         new Route(Kind.WORK, "메인 대화", List.of(MAIN, VOICE), "메인 대화에서 고른 모델", "연결된 다음 큰 모델로 한 번(Gemini 제외)"),
         new Route(Kind.WORK, "작업창", List.of(WORK, SCHEDULE), "방에서 고른 모델", "팀 설정의 자동 전환(한도)"),
         new Route(Kind.WORK, "브라우저", List.of(BROWSER), "브라우저 두뇌로 고른 모델", "GPT → Grok → NIM → Claude(한도·서버 오류, 거의 다 쓴 구독은 뒤로)"),
+        new Route(Kind.WORK, "메타 레이더", List.of(RADAR), "역할마다 무료·구독 우선 (웹 조사: 검색되는 AI, 소셜: Grok의 X 검색)", "같은 역할을 할 수 있는 다음 무료·구독 AI(유료 키는 고른 경우만)"),
         new Route(Kind.LIGHT, "잡일", List.of(CHORES), "Groq GPT OSS 120B · 밀리면 한도가 남은 Groq 모델", "Gemma 4 → Gemini Flash-Lite"),
         new Route(Kind.DEVICE, "기기 안", List.of(DEVICE), "모델 없이 휴대폰이 바로(시각·날짜·계산·타이머·손전등·앱 열기·날씨 …)", "없음"));
 
@@ -52,7 +55,7 @@ public final class BrainRoutes {
     public static String surfaceLabel(String surface) {
         return switch (surface == null ? "" : surface) {
             case MAIN -> "메인 대화"; case VOICE -> "누르고 말하기"; case WORK -> "작업창"; case SCHEDULE -> "예약";
-            case BROWSER -> "브라우저"; case BUDDY -> "퍼레"; case CHORES -> "잡일"; case DEVICE -> "기기 안";
+            case BROWSER -> "브라우저"; case BUDDY -> "퍼레"; case CHORES -> "잡일"; case RADAR -> "메타 레이더"; case DEVICE -> "기기 안";
             default -> surface == null || surface.isBlank() ? "기타" : surface;
         };
     }

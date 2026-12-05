@@ -76,7 +76,10 @@ function fakeYtm() {
     else if (c === 'next') y.set({ at: Math.min(Q.length - 1, y.at + 1), pos: 0 });
     else if (c === 'previous') y.set({ at: Math.max(0, y.at - 1), pos: 0 });
     else if (c === 'seek') y.set({ pos: ms / 1000 });
-    else if (c === 'queue') { const k = Q.findIndex(t => t.id === id); if (k >= 0) { if (y.slowQueue) setTimeout(() => y.set({ at: k, pos: 0, playing: true }), y.slowQueue); else y.set({ at: k, pos: 0, playing: true }); } }
+    else if (c === 'queue') { const k = Q.findIndex(t => t.id === id); if (k >= 0) {
+      // (gapQueue: YouTube Music skipping a song at a time, sharing no queue while it skips: 12/6 04:30 녹화)
+      if (y.gapQueue) { const via = k < y.at ? y.at - 1 : y.at + 1; y.set({ share: false }); setTimeout(() => y.set({ at: via, pos: 0 }), y.gapQueue / 3); setTimeout(() => y.set({ at: k, pos: 0, playing: true, share: true }), y.gapQueue); }
+      else if (y.slowQueue) setTimeout(() => y.set({ at: k, pos: 0, playing: true }), y.slowQueue); else y.set({ at: k, pos: 0, playing: true }); } }
     return true;
   };
   return y;
@@ -109,6 +112,10 @@ async function open(browser, html, y, o = {}) {
     if (p === '/__gyeot/deck/stats') return route.fulfill({ status: 204, body: '' });
     if (p === '/__gyeot/ytm/state') { y.state++; if (u.searchParams.get('lv') === '1') y.lv++; if (u.searchParams.has('fx')) { y.fxNow = u.searchParams.get('fx'); y.bass = +u.searchParams.get('bass'); } return json(y.json(u.searchParams.get('lv') === '1')); }
     if (p === '/__gyeot/ytm/fx') { y.fx.push(u.searchParams.get('fx') + ' ' + u.searchParams.get('src')); y.fxNow = u.searchParams.get('src') === 'ytm' ? u.searchParams.get('fx') : 'off'; return json({ ok: true }); }
+    if (p === '/__gyeot/ytm/find' && u.searchParams.get('q') === '한로로') { y.finds.push('한로로'); return json({ why: '', items: [
+      { key: 'l:OLAK5uy_hanroroSongs01', title: '한로로 노래 전체', sub: '24곡 · 한로로 노래만 이어서 틀어요', mark: '≡', artist: true },
+      ...['입춘', '사랑하게 될 거야', '0+0'].map((t, i) => ({ key: 'a:BBBBBBBBB0' + i + '.OLAK5uy_hanroroSongs01', title: t, sub: '한로로 · 이어서 한로로 노래', artist: true })),
+      ...Array.from({ length: 44 }, (_, i) => ({ key: 'v:CCCCCCCCC' + String(i).padStart(2, '0'), title: '한로로 영상 ' + i, sub: 'HANRORO' }))] }); }
     if (p === '/__gyeot/ytm/find') { y.finds.push(u.searchParams.get('q')); return json({ why: '', items: [{ key: 'v:AAAAAAAAAA1', title: '밤편지 (Through the Night)', sub: '이지금 IU Official' }, { key: 'v:AAAAAAAAAA2', title: '밤편지 Live', sub: 'KBS Kpop' }] }); }
     if (p === '/__gyeot/ytm/do') { const r = y.do(u.searchParams.get('c'), +u.searchParams.get('ms'), +u.searchParams.get('id')); return json({ ok: !!r, how: r === 'button' ? 'button' : r ? 'session' : '', session: y.app && y.access && y.session }); }
     if (p === '/__gyeot/ytm/volume') { y.vols.push(+u.searchParams.get('v')); y.vol = +u.searchParams.get('v'); return json({ vol: y.vol }); }
@@ -371,6 +378,22 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       assert.deepStrictEqual(going, { busy: true, cur: 'false', still: 'true' }, 'on its way, not marked before it plays');
       await until(f, () => document.querySelector('#gySheet .gy-row[data-q="13"]').getAttribute('aria-current') === 'true' && !document.querySelector('#gySheet .gy-going'), null, 8000, 'marked once it plays');
       y.slowQueue = 0;
+      // 12/6 04:30 녹화: while YouTube Music skips toward the row it shares no queue for a moment, and the sheet folded to one
+      // row and back at each step; the last queue stays up, its playing row the session's song, the row on its way marked
+      y.gapQueue = 2400;
+      const h0 = await f.evaluate(() => document.getElementById('gySheet').getBoundingClientRect().height);
+      await f.locator('#gySheet .gy-row[data-q="11"]').tap();
+      await f.waitForTimeout(1300);
+      const gap = await f.evaluate(() => ({ rows: document.querySelectorAll('#gySheet .gy-row[data-q]').length, note: document.querySelector('#gySheet .gy-note').textContent,
+        going: [...document.querySelectorAll('#gySheet .gy-going b')].map(b => b.textContent), cur: [...document.querySelectorAll('#gySheet .gy-row[aria-current="true"] b')].map(b => b.textContent),
+        h: document.getElementById('gySheet').getBoundingClientRect().height, about: document.querySelector('#gySheet .gy-about') ? document.querySelector('#gySheet .gy-about').textContent : '' }));
+      assert.strictEqual(gap.rows, 4, 'the queue stays while it skips: ' + JSON.stringify(gap));
+      assert(!/대기열을 알려 주지 않아/.test(gap.note), 'no word about a queue it does not share: ' + gap.note);
+      assert.deepStrictEqual(gap.going, ['좋은 날'], 'the row on its way');
+      assert.deepStrictEqual(gap.cur, ['밤편지'], 'the song it skipped to, by its title');
+      assert(Math.abs(gap.h - h0) < 2, 'the sheet keeps its size: ' + h0 + ' → ' + gap.h);
+      await until(f, () => document.querySelector('#gySheet .gy-row[data-q="11"]').getAttribute('aria-current') === 'true' && !document.querySelector('#gySheet .gy-going'), null, 8000, 'there');
+      y.gapQueue = 0;
       await f.waitForTimeout(2700);
       await f.locator('#gySheet .gy-row[data-q="14"]').tap();
       await until(f, () => document.getElementById('lab4t').textContent === 'Shopper', null, 8000, 'back to Shopper');
@@ -514,6 +537,26 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
       await g.locator('#gySheet .gy-row[data-v="v:AAAAAAAAAA2"]').tap();
       await g.waitForTimeout(600);
       assert.deepStrictEqual(y2.starts[1], { key: 'v:AAAAAAAAAA2' }, 'a found song started by its address');
+      // an artist's name (준: "한로로 노래 가져오기"): ≡ all her songs first, each of hers with her list after it, then the search's,
+      // 40 rows drawn and the rest behind 더 보기; a tap starts her list, not one song and YouTube Music's radio
+      await g.locator('#gySheet .gy-yview [data-yv="find"]').tap();
+      await until(g, () => document.querySelector('#gySheet .gy-ysearch input'), null, 3000, 'the name to find again');
+      await g.locator('#gySheet .gy-ysearch input').fill('한로로');
+      await g.locator('#gySheet .gy-ysearch button').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-artist]').length === 4, null, 6000, 'her songs found');
+      const ar = await g.evaluate(() => ({ rows: [...document.querySelectorAll('#gySheet .gy-row[data-v]')].map(b => [b.dataset.v, b.querySelector('.gy-num').textContent, b.querySelector('b').textContent]),
+        more: (document.querySelector('#gySheet .gy-more') || {}).textContent || '', h: Math.round(document.querySelector('#gySheet .gy-row[data-artist]').getBoundingClientRect().height) }));
+      assert.deepStrictEqual(ar.rows[0], ['l:OLAK5uy_hanroroSongs01', '≡', '한로로 노래 전체'], 'all her songs first');
+      assert.deepStrictEqual(ar.rows[1], ['a:BBBBBBBBB00.OLAK5uy_hanroroSongs01', '▶', '입춘'], 'then each of hers');
+      assert.strictEqual(ar.rows.length, 40, 'forty rows drawn'); assert.strictEqual(ar.more, '8곡 더 보기', 'the rest behind 더 보기');
+      assert(ar.h <= 44, 'rows as compact as the others: ' + ar.h);
+      if (SHOTS) await o2.page.screenshot({ path: path.join(SHOTS, 'menu_find_artist_phone.png') });
+      await g.locator('#gySheet .gy-more').tap();
+      await until(g, () => document.querySelectorAll('#gySheet .gy-row[data-v]').length === 48, null, 3000, 'all rows after 더 보기');
+      await g.evaluate(() => { document.querySelector('#gySheet .gy-tracks').scrollTop = 0; });
+      await g.locator('#gySheet .gy-row[data-v="l:OLAK5uy_hanroroSongs01"]').tap();
+      await g.waitForTimeout(600);
+      assert.deepStrictEqual(y2.starts[y2.starts.length - 1], { key: 'l:OLAK5uy_hanroroSongs01' }, 'her list started');
       await g.evaluate(() => __gy.kit.closeSheet());
       assert.deepStrictEqual(o2.errors, []);
     });

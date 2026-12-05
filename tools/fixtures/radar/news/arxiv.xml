@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <link href="http://arxiv.org/api/query?search_query%3Dcat%3Aquant-ph%26id_list%3D%26start%3D0%26max_results%3D25" rel="self" type="application/atom+xml"/>
+  <title type="html">ArXiv Query: search_query=cat:quant-ph&amp;id_list=&amp;start=0&amp;max_results=25</title>
+  <id>http://arxiv.org/api/7L2xY3oX0bTqk2c8JwQ1bU1JmJw</id>
+  <updated>2026-12-02T00:00:00-05:00</updated>
+  <opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">412345</opensearch:totalResults>
+  <opensearch:startIndex xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">0</opensearch:startIndex>
+  <opensearch:itemsPerPage xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">25</opensearch:itemsPerPage>
+  <entry>
+    <id>http://arxiv.org/abs/2612.00412v1</id>
+    <updated>2026-12-01T18:59:58Z</updated>
+    <published>2026-12-01T18:59:58Z</published>
+    <title>Below-threshold error correction on a 105-qubit
+  quantum processor</title>
+    <summary>  We report logical error rates that fall as the code distance grows on a superconducting
+quantum processor, the first such demonstration at this scale.</summary>
+    <author>
+      <name>A. Researcher</name>
+    </author>
+    <author>
+      <name>B. Colleague</name>
+    </author>
+    <arxiv:comment xmlns:arxiv="http://arxiv.org/schemas/atom">12 pages, 5 figures</arxiv:comment>
+    <link href="http://arxiv.org/abs/2612.00412v1" rel="alternate" type="text/html"/>
+    <link title="pdf" href="http://arxiv.org/pdf/2612.00412v1" rel="related" type="application/pdf"/>
+    <arxiv:primary_category xmlns:arxiv="http://arxiv.org/schemas/atom" term="quant-ph" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="quant-ph" scheme="http://arxiv.org/schemas/atom"/>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2612.00388v2</id>
+    <updated>2026-12-02T09:12:00Z</updated>
+    <published>2026-11-30T14:00:00Z</published>
+    <title>A survey of graph neural networks for traffic forecasting</title>
+    <summary>We review graph neural network methods for road traffic forecasting &amp; their benchmarks.</summary>
+    <author>
+      <name>C. Author</name>
+    </author>
+    <link href="http://arxiv.org/abs/2612.00388v2" rel="alternate" type="text/html"/>
+    <arxiv:primary_category xmlns:arxiv="http://arxiv.org/schemas/atom" term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+  </entry>
+</feed>

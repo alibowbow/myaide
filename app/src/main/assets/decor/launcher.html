@@ -19,8 +19,11 @@
 :root{--top:28px;--bottom:16px;--icon:56px;--dockIcon:52px}
 html,body{background:transparent !important;overflow:hidden;touch-action:manipulation}
 .fan,.pad-body{touch-action:pan-y;overscroll-behavior:none;-webkit-overflow-scrolling:touch}
-/* the pages, side by side; a swipe moves one page (준: "홈화면에서 좌우로 페이지 넘기기가 안돼") */
-#pages{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none}
+/* the pages, side by side; a swipe from a side moves one page (준: "홈화면에서 좌우로 페이지 넘기기가 안돼", "홈화면에서 드래그는 양
+   가장자리에서 드래그할 때만 페이지가 넘어가게 해줘"): they never scroll sideways by themselves (edgeSwipe moves them), and not snapped
+   while a finger or the turn after it moves them (.swiping). */
+#pages{position:absolute;inset:0;display:flex;overflow-x:hidden;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior:none;scrollbar-width:none}
+#pages.swiping{scroll-snap-type:none}
 #pages::-webkit-scrollbar{display:none}
 .page{flex:0 0 100%;height:100%;overflow-y:auto;overflow-x:hidden;scroll-snap-align:start;scroll-snap-stop:always;overscroll-behavior-y:none;scrollbar-width:none;padding-bottom:calc(var(--bottom) + var(--dockTop, 80px) + 38px)}
 .page::-webkit-scrollbar{display:none}
@@ -81,7 +84,7 @@ body.launcher{position:fixed;inset:0}
 #home{overflow:hidden !important;touch-action:manipulation !important;padding-bottom:0 !important}
 #home>.inner{display:flex;flex-direction:column;height:100%;padding-bottom:calc(var(--bottom) + var(--dockTop, 80px) + 28px);box-sizing:border-box}
 #home>.inner>*{flex:none}
-/* A sideways swipe anywhere on 홈, App Library included, turns the page (준: "왼쪽 페이지와 우측 페이지가 안 열려"). */
+/* A sideways swipe from a side of 홈 turns the page, App Library included (edgeSwipe); anywhere else it is the page's own. */
 #home .stacks{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:none;align-content:start;touch-action:manipulation;scrollbar-width:none}
 #home .stacks::-webkit-scrollbar{display:none}
 .stack{display:flex;flex-direction:column;align-items:center;gap:7px;border:0;background:none;padding:0;font:inherit;color:var(--ink);min-width:0}
@@ -103,9 +106,9 @@ body.launcher{position:fixed;inset:0}
    "앱내 아이콘처럼 축약된 것 말고 좀더 홈 아이콘처럼"): a rounded tile like an app's. */
 /* Small and without names (준: "마이튜브 아이콘이 너무 커", "둘다 이름은 적지말고 아이콘으로만"): 42 px tiles, their names only for
    the screen reader. */
-.shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;padding:6px 22px 6px}
-/* Six of them on a narrow phone (360 px): a little closer, never past the screen. */
-@media (max-width:390px){.shorts{gap:11px;padding:6px 12px 6px}}
+.shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:6px 14px 6px}
+/* Seven of them on a narrow phone (360 px): a little closer, never past the screen. */
+@media (max-width:390px){.shorts{gap:6px;padding:6px 8px 6px}}
 .shorts:empty{display:none}
 .shorts .app{width:42px}
 .shorts .app .ic{width:42px;height:42px}
@@ -133,6 +136,9 @@ body.launcher{position:fixed;inset:0}
    on green, beside the others' violet, blue, teal, coral and amber; a tap springs out the presets the user set (증시 뉴스 …). */
 .own-ic.agent{background:linear-gradient(155deg,#b4f5a8 0%,#3cc46e 50%,#13804a 100%)}
 .own-ic.agent svg{width:64%;height:64%}
+/* 메타 레이더 (준: "홈화면 바로가기도 만들어줘"): a radar's sweep with one bright blip on a dark slate screen, beside the others' colors. */
+.own-ic.radar{background:linear-gradient(155deg,#6d7a8a 0%,#2c3642 52%,#141a21 100%)}
+.own-ic.radar svg{width:66%;height:66%}
 .shorts .app .dot.live{animation:recPulse 1.6s ease-in-out infinite}
 @keyframes recPulse{50%{box-shadow:0 0 0 2px rgba(20,16,40,.55),0 0 0 5px rgba(255,77,79,.28)}}
 .shorts .app.short.open .ic{transform:scale(.92)}
@@ -439,6 +445,20 @@ body.liquid .pad-top.voicing .field,.pad-top.voicing .field{border-color:#ff6f91
 
 @keyframes micon{50%{box-shadow:0 0 0 7px rgba(255,111,145,.18)}}
 .pad.chat-mode .pad-top .send{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;border:0;background:var(--accent);color:#fff}
+/* 퍼레와 대화's photo (준: "퍼레대화창 이미지 첨부가 안돼"): a small picture button beside send, the picked photo as a thumbnail
+   on its own line above the box (✕ takes it off), and in the bubble the photo above its words. */
+.pad-top .pic,.pad-top .pic-chip{display:none}
+.pad.chat-mode .pad-top .pic{display:grid;place-items:center;flex:none;width:34px;height:38px;margin:0 -4px;border:0;background:none;color:var(--accent)}
+.pad.chat-mode .pad-top .pic-chip:not([hidden]){display:flex;order:-1;flex-basis:100%;align-items:flex-start;gap:8px;padding:0 0 4px 4px}
+.pic-chip img{width:56px;height:56px;object-fit:cover;border-radius:12px;box-shadow:0 2px 8px rgba(40,50,80,.15)}
+.pic-chip img:not([src]){display:none}
+.pic-chip .pic-x{width:24px;height:24px;margin-left:-22px;margin-top:-6px;border-radius:50%;border:0;padding:0;background:rgba(30,30,40,.6);color:#fff;font-size:12px;line-height:24px}
+.pic-chip img:not([src])+.pic-x{display:none}
+.pic-chip .pic-err{align-self:center;font-size:13px;color:#c0392b}
+.kb.me .kpic{display:block;max-width:180px;max-height:180px;border-radius:12px;margin:-2px -4px 6px}
+.kb.me.only-pic{padding:4px}
+.kb.me.only-pic .kpic{margin:0}
+.kb.me .kphoto{display:block;font-size:12px;opacity:.8}
 .chat-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px}
 .chat-bar b{font-size:16px;font-weight:800;letter-spacing:-.3px;color:var(--ink)}
 /* The talk's model, chosen right here (준: "대화모델 설정가능하게 해줘", "대화창에서", "모델선택을 왜 거기에둬? 안하던 행동을 하네"):
@@ -654,7 +674,7 @@ body.liquid .bubble{right:4px;bottom:auto;top:calc(100% - 4px);border-radius:18p
 <div class="veil" id="veil"></div>
 <div class="fan" id="fan"></div>
 <section class="pad" id="pad">
-  <div class="pad-top"><label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><input id="q" type="search" placeholder="앱 · 초성(ㅋㅋㅇ) · 퍼레에게 묻기" autocomplete="off" enterkeyhint="go"></label><button class="send" id="padSend" aria-label="보내기"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button><button class="mic" id="padMic" aria-label="음성 대화"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 10v4"/><path d="M7.5 6v12"/><path d="M12 3v18"/><path d="M16.5 6v12"/><path d="M21 10v4"/></svg></button><button class="close" id="padClose">닫기</button><span class="brk"></span><button class="chat-model" id="chatModel" hidden></button></div>
+  <div class="pad-top"><div class="pic-chip" id="picChip" hidden><img alt="보낼 사진"><button class="pic-x" aria-label="사진 빼기">✕</button><span class="pic-err"></span></div><label class="field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><input id="q" type="search" placeholder="앱 · 초성(ㅋㅋㅇ) · 퍼레에게 묻기" autocomplete="off" enterkeyhint="go"></label><button class="pic" id="padPic" aria-label="사진 붙이기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 8.5"/></svg></button><button class="send" id="padSend" aria-label="보내기"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></button><button class="mic" id="padMic" aria-label="음성 대화"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 10v4"/><path d="M7.5 6v12"/><path d="M12 3v18"/><path d="M16.5 6v12"/><path d="M21 10v4"/></svg></button><button class="close" id="padClose">닫기</button><span class="brk"></span><button class="chat-model" id="chatModel" hidden></button></div>
   <div class="chat-top" id="chatTop"><div class="chat-bar" id="chatBar"></div><div class="stage" id="stage"></div></div>
   <div class="chips" id="chips"></div>
   <div class="pad-body" id="padBody"></div>
@@ -902,30 +922,64 @@ el("dots").addEventListener("click", e => {
 });
 el("claudeOpen").addEventListener("click", () => B && B.open("claude"));
 /*
-  A clear sideways swipe turns the page wherever it starts (준: "좌우페이지 넘기기가 잘안돼 아래영역에서는 넘기기가 안되고 특정영역에서
-  드래그해야만 넘겨져"): the phone's own scroll does it; when it did not (the finger started on something that kept the touch), the
-  page is turned here on lifting. Not while an icon is carried or a folder held.
+  Pages turn only from a side (준: "홈화면에서 드래그는 양 가장자리에서 드래그할 때만 페이지가 넘어가게 해줘", "퍼레랑 놀다가 자꾸
+  페이지가 넘어가서 그래"): a finger put down within EDGE of the left or right side and drawn mostly sideways moves the pages under
+  it, and on lifting they turn when drawn TURN of the way or flung (FLING px/ms that way), else go back; the left page, which opens
+  the AI 브라우저, only past LEFT_PULL and never by a fling (leftPull). Anywhere else a sideways drag is the page's own (퍼레, a toy,
+  a widget) and never turns the page. Not while an icon is carried or a folder held; 퍼레 and the care card at a side keep it too.
 */
-(function swipes() {
-  let x0 = null, y0 = 0, t0 = 0, left0 = 0, pullX = null, pullFrom = 0;
+const EDGE = 36, TURN = 0.25, FLING = 0.45;
+/** The most a pull must cover on a wide screen (an unfolded Fold): TURN and LEFT_PULL of 841px were 210px and 336px. */
+const TURN_MOST = 140, LEFT_MOST = 170;
+/** The phone's back gesture moving the pages (launcher.backStart): {from, to, w}, {close: true} when back closes something, or null. */
+let sideBack = null;
+/** Snapping is off while the pages move under the finger and through the turn after it (#pages.swiping). */
+let swipeOn = 0;
+function swiping(on) {
+  clearTimeout(swipeOn);
+  if (on) { pagesBox.classList.add("swiping"); return; }
+  swipeOn = setTimeout(() => pagesBox.classList.remove("swiping"), 650);
+}
+/** Whether a finger put down at x (from the pages' left) is at a side, where it may turn the page. */
+function atSide(x, w) { return x <= EDGE || x >= w - EDGE; }
+(function edgeSwipe() {
+  let d = null;
   pagesBox.addEventListener("touchstart", e => {
+    d = null;
+    if (e.touches.length !== 1 || dragging || holding || document.body.classList.contains("covered")) return;
     // A satellite shortcut held keeps the finger: its drag aims, it never turns the page (satHeld).
-    if (e.target.closest("#shorts [aria-haspopup]")) { x0 = null; pullX = null; return; }
-    pullX = e.touches.length === 1 && CLAUDE ? e.touches[0].clientX : null; pullFrom = pagesBox.scrollLeft;
-    if (e.touches.length !== 1 || e.target.closest(".chips,.page.custom,.buddy,.care")) { x0 = null; return; }
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); left0 = pagesBox.scrollLeft;
+    if (e.target.closest("#shorts [aria-haspopup],.buddy,.care")) return;
+    const t = e.touches[0], r = pagesBox.getBoundingClientRect();
+    if (!r.width || !atSide(t.clientX - r.left, r.width)) return;
+    d = {x0: t.clientX, y0: t.clientY, left0: pagesBox.scrollLeft, w: r.width, on: false, x: t.clientX, at: Date.now(), v: 0};
   }, {passive: true});
-  pagesBox.addEventListener("touchend", e => {
-    const t = e.changedTouches[0];
-    if (pullX != null) { const to = leftPull(pullFrom, pagesBox.scrollLeft, t.clientX - pullX); pullX = null; if (to != null) { x0 = null; if (to === 1) { backUntil = Date.now() + 500; setTimeout(() => tellLeft(true), 520); } toPage(to, true); return; } }
-    if (x0 == null) return; const dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
-    if (dragging || holding || document.body.classList.contains("covered")) return;
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.6 || Date.now() - t0 > 900) return;
-    if (Math.abs(pagesBox.scrollLeft - left0) > 6) return; // the phone turned it already
-    const to = Math.max(0, Math.min(1 + PAGES.length, pageAt + (dx < 0 ? 1 : -1)));
-    if (to !== pageAt) toPage(to, true);
+  pagesBox.addEventListener("touchmove", e => {
+    if (!d || e.touches.length !== 1) return;
+    const t = e.touches[0], dx = t.clientX - d.x0, dy = t.clientY - d.y0;
+    if (!d.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.2 || dragging || holding) { d = null; return; } // up or down: the page's own scroll
+      d.on = true; swiping(true);
+    }
+    // Passive (the pages' own scroll is never held up): nothing scrolls sideways by itself here, so nothing needs stopping.
+    const now = Date.now(); if (now > d.at) { d.v = (t.clientX - d.x) / (now - d.at); d.x = t.clientX; d.at = now; }
+    pagesBox.scrollLeft = Math.max(0, Math.min((1 + PAGES.length) * d.w, d.left0 - dx));
   }, {passive: true});
-  pagesBox.addEventListener("touchcancel", () => { x0 = null; pullX = null; }, {passive: true});
+  const end = (t, cancelled) => {
+    const s = d; d = null; if (!s || !s.on) return;
+    const from = Math.round(s.left0 / s.w), dx = t ? t.clientX - s.x0 : 0;
+    let to = from;
+    if (!cancelled && dx) {
+      const way = dx > 0 ? -1 : 1;
+      if (Math.abs(dx) >= Math.min(TURN * s.w, TURN_MOST) || Math.abs(s.v) >= FLING && Math.sign(s.v) === Math.sign(dx)) to = from + way;
+      // The left page opens the AI 브라우저: only a real pull takes the pages there (leftPull), never a flick.
+      const pull = leftPull(s.left0, pagesBox.scrollLeft, dx);
+      if (pull != null) { to = pull; if (pull === 1) { backUntil = Date.now() + 500; setTimeout(() => tellLeft(true), 520); } }
+    }
+    toPage(Math.max(0, Math.min(1 + PAGES.length, to)), true); swiping(false);
+  };
+  pagesBox.addEventListener("touchend", e => end(e.changedTouches[0], false), {passive: true});
+  pagesBox.addEventListener("touchcancel", () => end(null, true), {passive: true});
 })();
 /*
   The left page opens the AI 브라우저, so a light touch must not carry the pages there (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도
@@ -938,7 +992,7 @@ function leftPull(from, now, dx) {
   if (!CLAUDE || dragging || holding || document.body.classList.contains("covered")) return null;
   const w = pagesBox.getBoundingClientRect().width; if (!w || Math.round(from / w) !== 1) return null;
   if (from - now <= 6 || dx <= 0) return null;
-  return dx >= LEFT_PULL * w ? 0 : 1;
+  return dx >= Math.min(LEFT_PULL * w, LEFT_MOST) ? 0 : 1;
 }
 /*
   The user's own pages to the right of 홈 (준: "들퍼레 홈 화면 우측 페이지들을 커스터마이징 할 수 있게"): a piece or one of their
@@ -1101,7 +1155,13 @@ const SHORTS = [{id: "mytube", label: "마이튜브",
   {id: "school", label: "나의학교",
   icon: '<svg viewBox="0 0 24 24"><path d="M12 4.2 2.4 8.9 12 13.6l9.6-4.7z" fill="#fff"/>'
     + '<path d="M6.3 11.6v3.9c0 .55.3 1.05.78 1.32 1.55.86 3.1 1.38 4.92 1.38s3.37-.52 4.92-1.38c.48-.27.78-.77.78-1.32v-3.9L12 14.4z" fill="#fff"/>'
-    + '<path d="M20.4 9.5v5.3" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.4" cy="15.6" r="1.15" fill="#fff"/></svg>'}];
+    + '<path d="M20.4 9.5v5.3" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.4" cy="15.6" r="1.15" fill="#fff"/></svg>'},
+  // 메타 레이더 (준: "위 시스템을 구축하고 홈화면 바로가기도 만들어줘"): US themes' flow, their rotation and the AI desk in one tap.
+  {id: "radar", label: "메타 레이더",
+  icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#fff" stroke-width="1.5" opacity=".9"/>'
+    + '<circle cx="12" cy="12" r="4.6" fill="none" stroke="#fff" stroke-width="1.2" opacity=".55"/>'
+    + '<path d="M12 12V3.4a8.6 8.6 0 0 1 7.6 4.56z" fill="#5ff2c0" opacity=".8"/><path d="M12 12l7.6-4.04" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>'
+    + '<circle cx="15.6" cy="6.4" r="1.45" fill="#fff"/><circle cx="12" cy="12" r="1.3" fill="#fff"/></svg>'}];
 let newBuild = "";
 /** 화면 녹화 and 녹음 now, as the app says them (launcher.record): "" (none), "starting", "on", "paused", "saving". */
 let REC = {screen: "", audio: ""};
@@ -1777,6 +1837,8 @@ el("padBody").addEventListener("click", e => {
   messages are drawn, with 이전 대화 더 보기 for the rest.
 */
 const SEARCH_HINT = "앱 이름 · 초성(ㅋㅋㅇ)", CHAT_HINT = "퍼레에게 말하기";
+/** How long after the last word in 퍼레와 대화 퍼레 makes none of its own sounds. */
+const PAD_HUSH_MS = 90000;
 let selfLater = null, thread = [], chatting = false, talkedAt = 0, chatView = "talk", shownTurns = 30, chatHello = "";
 const FACE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5h7A4.5 4.5 0 0 1 20 11v3.5a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 14.5V11a4.5 4.5 0 0 1 4.5-4.5zM12 6.5V4.6"/><path d="M9.4 11.6v2M14.6 11.6v2" stroke-width="2.4"/><circle cx="12" cy="3.4" r="1.1" fill="#fff" stroke="none"/></svg>';
 const CI = d => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -1784,20 +1846,46 @@ const ICON_LIST = CI('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01
   ICON_APP = CI('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'), ICON_X = CI('<path d="M6 6l12 12M18 6L6 18"/>'), ICON_BACK = CI('<path d="M15 5l-7 7 7 7"/>');
 
 // ── the talks kept on this phone ──
+/*
+  Where they are kept (준: "퍼레와 대화 기록이 안돼", "대체 어디에 저장하고 있어?"): in this page's storage (localStorage, CHATS) and,
+  a moment after each change, in the app's own file (files/buddy/chats.json: BuddyTalks.screen; the app's backup takes it with
+  the rest). The page starts from whichever was saved last (saved), so a page whose storage was cleared gets them back.
+*/
 const CHATS = "gyeotChats";
-let chats = (() => { try { const c = JSON.parse(localStorage.getItem(CHATS) || "null"); if (c && Array.isArray(c.list)) { c.list.forEach(x => { x.turns = (x.turns || []).filter(t => t.text || t.error); }); return c; } } catch (e) {} return {list: [], cur: ""}; })();
+function readChats(c) { if (!c || !Array.isArray(c.list)) return null; c.list.forEach(x => { x.turns = (x.turns || []).filter(t => t.text || t.error || t.pic || t.photo); }); return c; }
+let chats = (() => {
+  let here = null; try { here = readChats(JSON.parse(localStorage.getItem(CHATS) || "null")); } catch (e) {}
+  const file = readChats(G.chats && typeof G.chats === "object" ? G.chats : null);
+  if (file && (!here || (file.saved || 0) > (here.saved || 0))) { try { localStorage.setItem(CHATS, JSON.stringify(file)); } catch (e) {} return file; }
+  return here || {list: [], cur: ""};
+})();
+let chatsToFile = 0;
+/** The talks to the app's file, once the changes stop for a moment (now: at once, the home screen going away). */
+function chatsFile(now) {
+  clearTimeout(chatsToFile); chatsToFile = 0;
+  const send = () => { chatsToFile = 0; if (B) B.chatsSave(JSON.stringify(chats, (k, v) => k === "pending" ? undefined : v)); };
+  if (now) send(); else chatsToFile = setTimeout(send, 800);
+}
 function curChat() {
   let c = chats.list.find(x => x.id === chats.cur);
   if (!c) { c = {id: "c" + Date.now().toString(36), title: "", at: Date.now(), turns: []}; chats.list.unshift(c); chats.cur = c.id; }
   return c;
 }
 thread = curChat().turns;
+/** Thumbnails kept in the saved talks; older photos keep a 📷 mark (the page's storage is small). */
+const KEPT_PICS = 30;
+function keepPics() {
+  let n = 0;
+  for (const c of chats.list) for (let i = c.turns.length - 1; i >= 0; i--) { const t = c.turns[i]; if (t.pic && ++n > KEPT_PICS) { delete t.pic; t.photo = true; } }
+}
 function saveChats() {
   const c = curChat(); c.turns = thread; c.at = Date.now();
   if (!c.title) c.title = ((thread.find(t => t.who === "me") || {}).text || "").slice(0, 30);
   chats.list = chats.list.filter(x => x.turns.length || x.id === chats.cur).sort((a, b) => b.at - a.at).slice(0, 60);
   chats.list.forEach(x => { if (x.turns.length > 400) x.turns.splice(0, x.turns.length - 400); });
+  keepPics(); chats.saved = Date.now();
   try { localStorage.setItem(CHATS, JSON.stringify(chats, (k, v) => k === "pending" ? undefined : v)); } catch (e) {}
+  chatsFile(false);
 }
 function useChat(c) { chats.cur = c.id; thread = c.turns; shownTurns = 30; chatHello = ""; }
 function newChat() { if (thread.length) { const c = {id: "c" + Date.now().toString(36), title: "", at: Date.now(), turns: []}; chats.list.unshift(c); useChat(c); saveChats(); } drawChat(); setTimeout(() => el("q").focus(), 60); }
@@ -1827,7 +1915,7 @@ function drawBrain() {
   line.innerHTML = '<b>' + esc(model) + '</b>' + (level ? '<i>' + esc(level) + '</i>' : "") + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
   line.setAttribute("aria-label", "대화 모델과 생각 깊이 바꾸기, 지금 " + BRAIN);
 }
-el("chatModel").addEventListener("click", () => { if (B && B.brain) B.brain(); });
+el("chatModel").addEventListener("click", () => { if (!B || !B.brain) return; const r = el("chatModel").getBoundingClientRect(); B.brain(r.left, r.top, r.width, r.height); });
 function greeting() { if (!chatHello) chatHello = (typeof preset === "function" && preset("chathi")) || "뭐든 물어봐! 가볍게 알려 줄게 😊"; return chatHello; }
 function drawChatTop() {
   const busy = thread.some(t => t.pending), list = chatView === "list";
@@ -1836,6 +1924,14 @@ function drawChatTop() {
     + (list ? '<button class="ca" data-back="1" aria-label="대화로 돌아가기">' + ICON_BACK + '</button>'
       : '<button class="ca" data-list="1" aria-label="대화 목록">' + ICON_LIST + '</button><button class="ca" data-new="1" aria-label="새 대화">' + ICON_NEW + '</button><button class="ca" data-app="1" aria-label="앱에서 이어가기">' + ICON_APP + '</button>')
     + '<button class="ca" data-close="1" aria-label="닫기">' + ICON_X + '</button></span>';
+}
+// The photo picked for the next words: {id, thumb} from the app (launcher.picked), null when none; a thumbnail is only the app's JPEG.
+let picked = null;
+const THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+/** My bubble: its photo (the app's small JPEG thumbnail only), or a mark where the thumbnail was let go, above its words. */
+function meShown(t) {
+  const pic = t.pic && THUMB.test(t.pic) ? '<img class="kpic" alt="보낸 사진" src="' + t.pic + '">' : t.pic || t.photo ? '<span class="kphoto">📷 사진</span>' : "";
+  return pic + esc(t.text);
 }
 function aiRow(t, at, first, last, i) {
   const text = typeof t === "string" ? t : t.text, pending = t.pending && !text;
@@ -1853,7 +1949,7 @@ function drawChat() {
     if (!p || dayKey(p.at) !== dayKey(at)) h += '<div class="kday">' + dayLabel(at) + '</div>';
     const first = !p || p.who !== t.who || dayKey(p.at) !== dayKey(at) || minuteKey(p.at) !== minuteKey(at);
     const last = !n || n.who !== t.who || minuteKey(n.at) !== minuteKey(at) || !!n.pending;
-    h += t.who === "me" ? '<div class="krow me' + (first ? " gap" : "") + '">' + (last ? '<time>' + hm(at) + '</time>' : "") + '<div class="kb me" data-i="' + i + '">' + esc(t.text) + '</div></div>' : aiRow(t, at, first, last, i);
+    h += t.who === "me" ? '<div class="krow me' + (first ? " gap" : "") + '">' + (last ? '<time>' + hm(at) + '</time>' : "") + '<div class="kb me' + (t.pic && !t.text ? " only-pic" : "") + '" data-i="' + i + '">' + meShown(t) + '</div></div>' : aiRow(t, at, first, last, i);
   }
   body.innerHTML = h + '</div>';
   body.scrollTop = body.scrollHeight;
@@ -1869,15 +1965,27 @@ function drawList() {
     }).join("") + '<button class="call" data-delall="1">대화 모두 지우기</button>' : '<div class="empty">아직 남은 대화가 없어. 퍼레랑 얘기하면 여기 차곡차곡 남아!</div>') + '</div>';
 }
 function ask() {
-  const q = el("q").value.trim(); if (!q) return;
-  if (!B || !B.chat) { if (B) { B.ask(q); closePad(); } return; }
+  const q = el("q").value.trim(), pic = picked; if (!q && !pic) return;
+  if (!B || !B.chat) { if (B && q) { B.ask(q); closePad(); } return; }
   // The talk so far (BuddyTalk.talk keeps its last 20 turns whole and a summary of the older part, kept by this talk's id).
-  const before = thread.filter(t => !t.pending && !t.error).slice(-160).map(t => ({who: t.who, text: String(t.text).slice(0, 2000)}));
-  const now = Date.now();
-  thread.push({who: "me", text: q, at: now}, {who: "ai", text: "", pending: true, at: now});
+  const before = thread.filter(t => !t.pending && !t.error).slice(-160).map(t => ({who: t.who, text: (t.pic || t.photo ? "[사진] " : "") + String(t.text).slice(0, 2000)}));
+  const now = Date.now(), mine = {who: "me", text: q, at: now};
+  if (pic) mine.pic = pic.thumb;
+  thread.push(mine, {who: "ai", text: "", pending: true, at: now});
+  picked = null; showPicked();
   chatting = true; talkedAt = now; el("q").value = ""; el("q").placeholder = CHAT_HINT; saveChats();
-  drawChat(); pal.thinking(); B.chat(q, JSON.stringify(before), chats.cur);
+  drawChat(); pal.thinking();
+  // With a photo: the app keeps the photo itself (HomeActivity.pictures), the page sends its id (BuddyPicture).
+  if (pic) B.chatPicture(q, JSON.stringify(before), chats.cur, pic.id); else B.chat(q, JSON.stringify(before), chats.cur);
 }
+function showPicked(error) {
+  const chip = el("picChip"), img = chip.querySelector("img");
+  if (picked) img.src = picked.thumb; else img.removeAttribute("src");
+  chip.querySelector(".pic-err").textContent = error || "";
+  chip.hidden = !picked && !error;
+}
+el("padPic").addEventListener("click", e => { e.preventDefault(); if (B) B.pickPicture(); });
+el("picChip").addEventListener("click", e => { if (e.target.closest(".pic-x")) { e.preventDefault(); picked = null; showPicked(); } });
 window.boardChat = openChat;
 window.boardThink = why => { if (B) B.think(why); };
 // The routine suggestion was shown, or one of its choices tapped ("shown", "yes", "no"): the app keeps it, and a yes makes the trigger.
@@ -1945,6 +2053,27 @@ function chatVoice(state, text) {
     if (state === "error" && t) { thread.push({who: "ai", text: t, at: Date.now(), error: true}); saveChats(); drawChat(); }
     pal.done(state !== "error");
   }
+}
+/*
+  The voice talk on the home screen (퍼레 held) is kept in 퍼레와 대화 too (준: "퍼레와 대화 기록이 안돼": before, only the talk's own
+  mic kept what was said, and a talk by voice on the home screen was nowhere to be read): what was heard as the user's words,
+  what 퍼레 said as its own, in the talk now open, the way chatVoice keeps them.
+*/
+let homeTurn = null;
+function homeVoice(state, text) {
+  if (voiceChat) return;
+  const t = String(text || "").trim();
+  if (state === "thinking" && t) {
+    const last = thread[thread.length - 1];
+    if (!(last && last.who === "me" && last.text === t)) { thread.push({who: "me", text: t, at: Date.now(), voice: 1}); saveChats(); if (chatting && chatView === "talk") drawChat(); }
+    homeTurn = null; return;
+  }
+  if (state === "speaking" && t) {
+    if (homeTurn && thread[thread.length - 1] === homeTurn) homeTurn.text += " " + t;
+    else { homeTurn = {who: "ai", text: t, at: Date.now(), voice: 1}; thread.push(homeTurn); }
+    saveChats(); if (chatting && chatView === "talk") drawChat(); return;
+  }
+  if (state === "idle" || state === "done" || state === "error" || state === "off") homeTurn = null;
 }
 el("chatTop").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -2038,14 +2167,40 @@ const pal = (() => {
     const say = () => { const left = side(p.x, p.y, ink()); if (left == null) return; p.buddy.classList.toggle("flip", left); speak(p.b, {text: w, sfx: true}, ms || 1700); };
     if (side(p.x, p.y, ink()) != null && !hits(boxAt(p.x, p.y), ink())) say(); else { const s = spot(true); walk(s.x, say, s.y); }
   };
-  function loop() {
-    if (p && chatting && !document.hidden && !p.busy && !p.talking && !p.held && !p.finger) {
-      const r = Math.random();
-      if (r < .5) { const s = spot(false); walk(s.x, null, s.y); }
-      else if (r < .85 && typeof MOTIONS !== "undefined") { const m = MOTIONS[Math.floor(Math.random() * MOTIONS.length)]; move(p.b, m[0], m[1]); if (m[2] && p.b._feel) p.b._feel(m[2], m[1]); if (Math.random() < .4) sfx(preset("solo")); }
-      else sfx(preset(Math.random() < .5 ? "roam" : "solo"));
+  /*
+    While it talks (준: "퍼레가 대화할때 평소처럼 자연스럽게 움직이면서 대화하게 해줘"; it stood still from the first word of an
+    answer to its end, p.talking): small things only, more often: a few steps to a free place near by, a nod, a tilt, a sway,
+    a bob, its eyes up while it thinks; no sound bubbles (its words are in the talk) and no big motions mid-sentence.
+  */
+  const CALM = {listening: [["nod", 1300], ["tilt", 1300], ["leanin", 1700], ["perk", 800], ["antwiggle", 1600]],
+    thinking: [["tilt", 1300], ["swaying", 3100], ["antwiggle", 1600], ["nod", 1300]],
+    speaking: [["nod", 1300], ["bobbing", 2100], ["swaying", 3100], ["wiggle", 1000], ["leanin", 1700], ["tilt", 1300]]};
+  const talkNow = () => p.b._talkState || (typeof voiceChat !== "undefined" && voiceChat ? "listening" : "");
+  function calm(st) {
+    if (Math.random() < (st === "thinking" ? .5 : .4)) {
+      const list = ink(), W = room(), span = st === "thinking" ? 36 : 64;
+      for (let i = 0; i < 8; i++) {
+        const nx = Math.round(Math.max(4, Math.min(W, p.x + (Math.random() < .5 ? -1 : 1) * rnd(16, span))));
+        if (clear(nx, p.y, list, false)) { walk(nx, null, p.y); return; }
+      }
     }
-    setTimeout(loop, rnd(3500, 8000));
+    const l = CALM[st] || CALM.speaking, m = l[Math.floor(Math.random() * l.length)]; move(p.b, m[0], m[1]);
+  }
+  function loop() {
+    const st = p ? talkNow() : "";
+    if (p && chatting && !document.hidden && !p.busy && !p.held && !p.finger && !p.buddy.classList.contains("walking")) {
+      if (st) calm(st);
+      else {
+        // Its own sounds ("뿌우~", "랄랄라") only while nobody is talking (준: "대화하다가 중간에 대화와 무방하게 엉뚱한 프리셋 말풍선을
+        // 꺼내기도 해"): not within PAD_HUSH_MS of the last word said, nor while the user is writing something.
+        const own = Date.now() - talkedAt > PAD_HUSH_MS && !el("q").value;
+        const r = Math.random();
+        if (r < .5) { const s = spot(false); walk(s.x, null, s.y); }
+        else if (r < .85 && typeof MOTIONS !== "undefined") { const m = MOTIONS[Math.floor(Math.random() * MOTIONS.length)]; move(p.b, m[0], m[1]); if (m[2] && p.b._feel) p.b._feel(m[2], m[1]); if (own && Math.random() < .4) sfx(preset("solo")); }
+        else if (own) sfx(preset(Math.random() < .5 ? "roam" : "solo"));
+      }
+    }
+    setTimeout(loop, st ? rnd(2200, 4200) : rnd(3500, 8000));
   }
   function dizzy() { if (!p) return; p.b._feel("dizzy", 2600); move(p.b, "wobble", 1700); sfx(["어질어질~ 🌀", "세상이 빙글빙글…", "으아, 별이 돌아~", "그만 돌려~ 어지러워!"][Math.floor(Math.random() * 4)], 2000); }
   function wire() {
@@ -2101,13 +2256,16 @@ const pal = (() => {
   }
   return {
     show() { make(); if (p) { p.b._env = boards[0] && boards[0]._env; if (p.x === 0) { p.x = Math.round(room() * .6); p.y = Math.round(roomY() * .15); place(0); } } },
-    listening(on) { if (p) p.buddy.classList.toggle("listening", !!on); },
+    listening(on) {
+      if (!p) return; p.buddy.classList.toggle("listening", !!on);
+      if (on) p.b._talkState = "listening"; else if (typeof voiceChat !== "undefined" && !voiceChat && p.b._talkState === "listening") p.b._talkState = "";
+    },
     away() { if (p) away(); },
-    thinking() { if (!p) return; p.talking = false; p.b._mood("thinking"); },
-    talking() { if (!p || p.talking) return; p.talking = true; p.b._mood(""); $(p.b, ".bot").classList.add("talking"); },
+    thinking() { if (!p) return; p.talking = false; p.b._talkState = "thinking"; p.b._mood("thinking"); },
+    talking() { if (!p) return; p.b._talkState = "speaking"; if (p.talking) return; p.talking = true; p.b._mood(""); $(p.b, ".bot").classList.add("talking"); },
     // The answer's face from its words (board.js feelOf), its motion when 퍼레 is free; a hop for one that calls for none.
     done(ok, text) {
-      if (!p) return; p.talking = false; $(p.b, ".bot").classList.remove("talking"); p.b._mood("");
+      if (!p) return; p.talking = false; p.b._talkState = ""; $(p.b, ".bot").classList.remove("talking"); p.b._mood("");
       if (ok === false) { p.b._feel("sorry", 1600); return; }
       const feel = typeof feelOf === "function" ? feelOf(text) : null;
       p.b._feel(feel ? feel[0] : "happy", 1600);
@@ -2207,6 +2365,30 @@ window.launcher = {
   /** The 작업 표시줄's all-apps button (Taskbar.java): Launchpad, with its search when the button was held. */
   pad(search) { closeSat(true); closeMenu(); closeFan(); closeIdeas(); openPad(!!search); },
   /** Back: the open thing closes; true when something did. */
+  /*
+    The phone's back gesture from a side (HomeActivity's sideBack; 준: "왼쪽 페이지 넘기기가 잘 안돼": the phone keeps most of each side
+    for that gesture, so a swipe from the left edge seldom reached edgeSwipe): with nothing open, the pages follow it toward that
+    side's page (edge −1 left, 1 right, 0 none) and turn there when the back goes through (from 홈 on the left: the AI 브라우저);
+    let go of, they go back. With something open, back closes it. backEnd with no start (the three-button bar's back) is back().
+  */
+  backStart(edge) {
+    sideBack = null;
+    const w = pagesBox.getBoundingClientRect().width; if (!w) return;
+    if (satOpen() || ["menu", "ideas", "fan", "pad"].some(id => el(id).classList.contains("on")) || dragging || holding || document.body.classList.contains("covered")) { sideBack = {close: true}; return; }
+    const from = pageAt, to = from + (edge < 0 ? -1 : edge > 0 ? 1 : 0);
+    if (to === from || to < 0 || to > 1 + PAGES.length) { sideBack = {close: true}; return; }
+    sideBack = {from, to, w}; swiping(true);
+  },
+  backMove(p) {
+    const s = sideBack; if (!s || s.close) return;
+    const k = Math.max(0, Math.min(1, +p || 0));
+    pagesBox.scrollLeft = (s.from + (s.to - s.from) * k * 0.6) * s.w;
+  },
+  backEnd(done) {
+    const s = sideBack; sideBack = null;
+    if (!s || s.close) { if (done) this.back(); return; }
+    toPage(done ? s.to : s.from, true); swiping(false);
+  },
   back() {
     if (satOpen()) { closeSat(); return true; }
     if (el("menu").classList.contains("on")) { closeMenu(); return true; }
@@ -2247,6 +2429,8 @@ window.launcher = {
   self(o) {
     if (!o) return false;
     if (o.wear) { const done = selfAct(o); const pal = document.querySelector(".chatpal .bot"); if (pal && chosen) WEAR.forEach(w => pal.classList.toggle("w-" + w, chosen.wear.includes(w))); return done; }
+    // The die the app rolled is thrown now or never: its number is being said (board.js selfAct).
+    if (o.dice) return !el("pad").classList.contains("on") && selfAct(o);
     if (el("pad").classList.contains("on")) { selfLater = o; return true; }
     return selfAct(o);
   },
@@ -2254,7 +2438,7 @@ window.launcher = {
   thoughtFail() { thoughtFail(); },
   life(k) { boardLife(k); },
   /** 퍼레's voice talk as it goes; ms: how long the words being said take (the bubble types them over it); go: what a tap on them opens. */
-  voice(state, text, ms, go) { boardVoiceState(state, text, ms, go); chatVoice(state, text); },
+  voice(state, text, ms, go) { boardVoiceState(state, text, ms, go); chatVoice(state, text); homeVoice(state, text); },
   env(k) { boardEnv(k); },
   /** The LP page's media notification (or the audio focus) asks it to play, pause or stop: to its frame, wherever it is. */
   lp(cmd) { pagesBox.querySelectorAll(".page.custom iframe").forEach(f => { try { if (f.getAttribute("src") && new URL(f.src).origin === LP_ORIGIN) f.contentWindow.postMessage({gyeot: "lp", cmd: String(cmd)}, LP_ORIGIN); } catch (e) {} }); return true; },
@@ -2284,6 +2468,13 @@ window.launcher = {
   /** 퍼레's routine suggestion (BuddyHabits: {key, text, yes, no}): said once in passing with its two choices; false when it was said already. */
   routine(o) { return boardRoutine(o); },
   /** 퍼레's answer on the home screen: a piece as it streams, the whole when done, or why not. */
+  // The photo picker's answer (HomeActivity.picture): {id, thumb}, {error}, or null when nothing was picked.
+  picked(r) {
+    if (!r) return;
+    if (r.error) { picked = null; showPicked(String(r.error).slice(0, 80)); setTimeout(() => { if (!picked) showPicked(); }, 4000); return; }
+    if (typeof r.id !== "string" || !THUMB.test(r.thumb || "")) return;
+    picked = {id: r.id, thumb: r.thumb}; showPicked(); el("q").focus();
+  },
   stream(piece) {
     const last = thread[thread.length - 1]; if (!last || !last.pending) return;
     last.text += piece; talkedAt = Date.now(); pal.talking();
@@ -2294,7 +2485,7 @@ window.launcher = {
   replyError(why, go) { const last = thread[thread.length - 1]; if (!last || last.who !== "ai") return; last.pending = false; last.error = true; last.text = why; last.go = go || ""; last.at = Date.now(); saveChats(); pal.done(false); if (chatting && chatView === "talk") drawChat(); },
   /** The home screen in front again, or left: 퍼레 may speak first when it comes back after a while. */
   shown() { boardSeen(true); requestAnimationFrame(() => requestAnimationFrame(settlePages)); setTimeout(settlePages, 400); },
-  hidden() { boardSeen(false); }
+  hidden() { boardSeen(false); if (chatsToFile) chatsFile(true); }
 };
 addEventListener("resize", () => launcher.resized());
 if (B) { B.ready(); } else {

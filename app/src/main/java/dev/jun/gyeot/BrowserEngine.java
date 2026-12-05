@@ -216,6 +216,10 @@ final class BrowserEngine {
         String clickLabel = "";
         // The picture the last look took of this tab (BrowserLook): its page, and its size, for the point clicks read from it.
         String lookDocument = ""; int lookWidth, lookHeight;
+        /** Whether the page came back on screen after the browser came to the front (core/PagePaint), on the main thread. */
+        final dev.jun.gyeot.core.PagePaint paint = new dev.jun.gyeot.core.PagePaint();
+        /** When this tab's loading last moved (a page start, a progress change), elapsed realtime ms. */
+        long movedAt;
     }
     final Handler main = new Handler(Looper.getMainLooper());
     final List<Tab> tabs = new ArrayList<>();
@@ -938,7 +942,7 @@ final class BrowserEngine {
     }
     void loginMode(boolean enable){Lane l=selected();if(l!=null)l.paused=enable;stop(enable?"로그인은 직접 진행해 주세요":"AI를 다시 사용할 수 있어요");}
     void attach(Runnable observer, GeckoSession.PromptDelegate delegate) {
-        this.observer = observer; this.prompts = delegate; visible = true; viewEpoch++;
+        this.observer = observer; this.prompts = delegate; visible = true; viewEpoch++; comings++;
         for (Tab tab : tabs) releaseDisplay(tab);
         for (Tab tab : tabs) tab.session.setPromptDelegate(gatedPrompts);
         activate(current);
@@ -950,14 +954,37 @@ final class BrowserEngine {
         visible = false; viewEpoch++; observer = null; prompts = null; externalAppLink = null; appLink = null; screenPixels = null;
         for (Tab tab : tabs) tab.session.setPromptDelegate(backgroundPrompts);
         // GeckoView releases its display; the session and extension keep working in the foreground service.
+        // The page that was on screen stays awake for AWAKE_MS (without a display): back within a minute, it is there at once,
+        // as in Chrome (준: "크롬처럼 바로바로 안 뜨고"). Put to sleep at once, Gecko lowered its process and freed its memory
+        // ten seconds later (GeckoSession's memory pressure), and the page came back slowly or white.
+        long turn = ++comings; Tab shown = current;
         main.post(() -> {
-            if (visible) return;
+            if (visible || turn != comings) return;
             for (Tab tab : tabs) if (tab.session.isOpen()) {
                 boolean active = rendering(tab) || tab==current&&(store.voiceActive||voiceChatHere());
+                if (!active && tab == shown) { tab.session.setActive(true); releaseDisplay(tab); continue; }
                 tab.session.setActive(active);
                 if (active) backgroundDisplay(tab); else releaseDisplay(tab);
             }
         });
+        main.postDelayed(() -> {
+            if (visible || turn != comings || shown == null || !live(shown) || !shown.session.isOpen()) return;
+            if (rendering(shown) || shown == current && (store.voiceActive || voiceChatHere())) return;
+            shown.session.setActive(false); releaseDisplay(shown);
+        }, AWAKE_MS);
+    }
+    /** How long the page on screen stays awake after the browser leaves the screen. */
+    static final long AWAKE_MS = 60_000;
+    /** Counts the screen's comings and goings (attach, detach): a late sleep of the page left on screen belongs to one going. */
+    private long comings;
+    /**
+     * The page on screen did not come back (core/PagePaint) and is loaded again: unless a task works in it, whose step a reload
+     * would undo (then it is only said). False when it was not.
+     */
+    boolean reloadBlank(Tab tab) {
+        if (!live(tab) || taskUsing(tab) != null) return false;
+        if (!tab.session.isOpen()) { tab.needsLoad = true; activate(tab); changed(); return true; }
+        tab.movedAt = android.os.SystemClock.elapsedRealtime(); tab.session.reload(); changed(); return true;
     }
     void changed() {
         project();
@@ -1013,6 +1040,10 @@ final class BrowserEngine {
             }
             @Override public void onLocationChange(GeckoSession session, String url, List<GeckoSession.PermissionDelegate.ContentPermission> permissions, Boolean gesture) {
                 if (!live(tab)) return;
+                // A session opened before its page is asked for (the browser's extension not ready yet, as after an update) first
+                // tells the blank document it starts with: never the tab's address (준: "자꾸 블랭크로 바껴 / 특히 업데이트하고난
+                // 후": a restored claude.ai tab then loaded about:blank under its old title, core/BrowserTools.placeholder).
+                if (BrowserTools.placeholder(url, tab.url, tab.needsLoad, tab.loading ? tab.loadingUrl : "")) return;
                 tab.url = url;
                 navigationCommitted(tab, url);
                 if (tab == current && BrowserTools.googleLogin(url)) status = "Google 로그인 · 직접 진행해 주세요";
@@ -1063,10 +1094,10 @@ final class BrowserEngine {
             }
         });
         tab.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
-            @Override public void onPageStart(GeckoSession session, String url) { if (!live(tab)) return; tab.navigationEpoch++; tab.loading = true; tab.loadFailed = false; tab.loadingUrl = url; tab.acceptedRedirectUrls.clear(); tab.progress = 0; tab.appliedZoom = -1; tab.zoomFailed = false; tab.port = null; tab.document = "";
+            @Override public void onPageStart(GeckoSession session, String url) { if (!live(tab)) return; tab.movedAt = android.os.SystemClock.elapsedRealtime(); tab.navigationEpoch++; tab.loading = true; tab.loadFailed = false; tab.loadingUrl = url; tab.acceptedRedirectUrls.clear(); tab.progress = 0; tab.appliedZoom = -1; tab.zoomFailed = false; tab.port = null; tab.document = "";
                 Pending p = pending(tab); if (p != null && p.tab == tab && !p.navigationAction.isEmpty()) p.committedUrl = "";
                 changed(); }
-            @Override public void onProgressChange(GeckoSession session, int progress) { if (!live(tab)) return; tab.progress = Math.max(0, Math.min(100, progress)); changed(); }
+            @Override public void onProgressChange(GeckoSession session, int progress) { if (!live(tab)) return; tab.movedAt = android.os.SystemClock.elapsedRealtime(); tab.progress = Math.max(0, Math.min(100, progress)); changed(); }
             @Override public void onPageStop(GeckoSession session, boolean success) { if (!live(tab)) return; tab.loading = false; changed(); }
         });
         tab.session.setContentDelegate(new GeckoSession.ContentDelegate() {
@@ -1084,6 +1115,9 @@ final class BrowserEngine {
             // Android closed the page's process (often while the app was in the background, for memory): the screen went black
             // and stayed so. It is loaded again by itself; the work on it stops and says why.
             @Override public void onKill(GeckoSession session) { if (!live(tab)) return; recoverPage(tab, "휴대폰이 메모리를 비우느라 페이지를 닫아서 다시 불러왔어요. 하던 일은 이어서 맡겨 주세요."); }
+            // Whether the page is on the screen (core/PagePaint): content shown, or no longer shown (the screen let it go).
+            @Override public void onFirstContentfulPaint(GeckoSession session) { if (live(tab)) tab.paint.painted(); }
+            @Override public void onPaintStatusReset(GeckoSession session) { if (live(tab)) tab.paint.reset(); }
         });
         bind(tab);
         if (open) { tab.needsLoad = true; activate(tab); }
@@ -1693,6 +1727,9 @@ final class BrowserEngine {
         JSONArray urls = arr();
         for (Tab tab : tabs) try {
             if (tab.secret) continue; // never restored
+            // A tab at no web address (a blank popup a page opened) is not restored; it no longer keeps every other tab from
+            // being saved (BrowserTools.url threw, and the whole save was given up).
+            if (!tab.url.startsWith("http://") && !tab.url.startsWith("https://")) continue;
             URI u = URI.create(BrowserTools.url(tab.url));
             boolean login = BrowserTools.googleLogin(tab.url);
             // Keep interrupted task memory, never the authentication URL, query or redirect token.

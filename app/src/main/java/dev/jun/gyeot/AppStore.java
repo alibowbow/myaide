@@ -183,6 +183,14 @@ final class AppStore {
             if (!settings.contains("liveModel")) edit.putString("liveModel", GeminiProtocol.DEFAULT_LIVE);
             edit.apply();
         }
+        // Gemini 4 Live takes the place of 3.8 Live and 3.8 Extended Thinking (the step above saved Extended Thinking as the
+        // choice): move to it once; the 3.8 two stay in the list for anyone who picks them again.
+        if (!settings.getBoolean("live4Default", false)) {
+            String saved = settings.getString("liveModel", "");
+            SharedPreferences.Editor edit = settings.edit().putBoolean("live4Default", true);
+            if (saved.isEmpty() || GeminiProtocol.EXTENDED.equals(saved) || GeminiProtocol.LIVE.equals(saved)) edit.putString("liveModel", GeminiProtocol.LIVE_4);
+            edit.apply();
+        }
         openai = new OpenAiAccount(context, secrets, settings, this::changed);
         codexImages = new CodexImageAccount(context, secrets, this::changed);
         grok = new GrokAccount(context, secrets, this::changed);
@@ -293,14 +301,22 @@ final class AppStore {
         }
         return null;
     }
-    /** Declarations of all connectors' tools for the voice assistant, up to Mcp.TOOLS_TOTAL. */
+    /**
+     * Declarations of all connectors' tools, every one (the voice and the main chat fit them beside their own: Mcp.room). Read
+     * tools first, then those that may change data, each in its connector's order, so a request that has room for only part of
+     * them keeps the reads of every connector rather than one connector's writes.
+     */
     JSONArray connectorDeclarations() {
-        JSONArray result = new JSONArray(), list = connectors();
+        JSONArray reads = new JSONArray(), writes = new JSONArray(), list = connectors();
         for (int i = 0; i < list.length(); i++) {
             JSONArray tools = list.optJSONObject(i) == null ? null : list.optJSONObject(i).optJSONArray("tools");
-            if (tools != null) for (int t = 0; t < tools.length() && result.length() < Mcp.TOOLS_TOTAL; t++) if (tools.optJSONObject(t) != null) result.put(tools.optJSONObject(t).optJSONObject("declaration"));
+            if (tools != null) for (int t = 0; t < tools.length(); t++) {
+                JSONObject tool = tools.optJSONObject(t);
+                if (tool != null && tool.optJSONObject("declaration") != null) (Mcp.readOnlyTarget(tool) ? reads : writes).put(tool.optJSONObject("declaration"));
+            }
         }
-        return result;
+        for (int i = 0; i < writes.length(); i++) reads.put(writes.opt(i));
+        return reads;
     }
     /** 마이아카이브 is connected when its address is saved; the address itself stays in SecretStore. */
     boolean archiveConnected() { return secrets.has(SecretStore.ARCHIVE); }
@@ -359,7 +375,11 @@ final class AppStore {
         try { nim.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { antigravity.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
     }
-    String liveThinkingLevel() { return GeminiProtocol.thinkingLevel(settings.getString("liveThinkingLevel", "MEDIUM")); }
+    /** The saved Live thinking level: LOW · MEDIUM · HIGH, or MINIMAL (Gemini 4 Live's fast mode; Extended Thinking reads it as LOW). */
+    String liveThinkingLevel() {
+        String saved = settings.getString("liveThinkingLevel", "MEDIUM");
+        return GeminiProtocol.MINIMAL.equalsIgnoreCase(saved) ? GeminiProtocol.MINIMAL : GeminiProtocol.thinkingLevel(saved);
+    }
     /** 내비게이션 → 자주 가는 곳 (core/SavedPlaces): the words for places and where they are. */
     java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> savedPlaces() { return dev.jun.gyeot.core.SavedPlaces.load(settings.getString("savedPlaces", "[]")); }
     void savedPlaces(java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> places) { settings.edit().putString("savedPlaces", dev.jun.gyeot.core.SavedPlaces.save(places)).apply(); changed(); }
@@ -399,7 +419,8 @@ final class AppStore {
     /** "GPT 음성" (its newest voices on GPT-Live, the others realtime), "Grok 실시간 음성": the voice assistant on that engine. */
     static String realtimeLabel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? "GPT 음성" : kind.label + " 실시간 음성"; }
     static String modelLabel(String model) {
-        if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 3.5 Live Translate";
+        if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 4 Live Translate";
+        if (GeminiProtocol.TRANSLATE_35.equals(model)) return "Gemini 3.5 Live Translate";
         if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini 3.5 Transcribe Live";
         if (dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL.equals(model)) return "GPT 최신 음성 (GPT-Live)";
         for (String[] offered : GeminiProtocol.LIVE_MODELS) if (offered[0].equals(model)) return offered[1].replaceAll("\\s*\\(.*\\)$", "");

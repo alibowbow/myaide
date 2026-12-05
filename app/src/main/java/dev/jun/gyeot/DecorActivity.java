@@ -108,7 +108,9 @@ public final class DecorActivity extends Activity {
         LinearLayout buddyGroup = ui.group();
         // 퍼레's brain (준: "groq qwen으로 두뇌 바꿔줘", "퍼레두뇌 설정 메뉴에서 이 앱의 모든 ai 모델을 다 설정할 수 있게 해줘"):
         // Qwen (quick, the default), NVIDIA, both, or any of the app's AIs and models.
-        ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "퍼레 두뇌", BrainPicker.label(this), ui.chevron(), () -> BrainPicker.show(this, ui, this::draw)), true);
+        View[] brainRow = new View[1];
+        brainRow[0] = ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "퍼레 두뇌", BrainPicker.label(this), ui.chevron(), () -> BrainPicker.popover(this, ui, brainRow[0], this::draw));
+        ui.addRow(buddyGroup, brainRow[0], true);
         // What 퍼레 calls the user (준: "호칭은 내가 설정할 수 있게해줘").
         ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_sparkle, Ui.PURPLE, "부르는 호칭", "퍼레가 나를 ‘" + BuddyTalk.title(this) + "’(이)라고 불러요", ui.chevron(), this::chooseTitle), true);
         ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_book, Ui.ACCENT, "퍼레의 기억", "발견 노트 · 약속 · 추억 · 오늘 · 지문으로 열어요", ui.chevron(), () -> Fingerprint.ask(this, "퍼레의 기억", "지문으로 확인하면 열려요", this::showMemory, () -> {})), true);

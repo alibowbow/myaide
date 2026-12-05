@@ -391,6 +391,59 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.deepStrictEqual(voice, [[['user', '내일 부산 가'], ['assistant', '좋겠다! 조심히 다녀와']]], 'the two typed turns go with it');
     await p.evaluate(() => { launcher.voice("done", ""); window._calls.length = 0; boardVoice(); });
     assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === "voice").map(c => JSON.parse(c[1]))), [['[]']], '퍼레 held: nothing typed');
+    // The voice talk on the home screen is kept in the talk too (준: "퍼레와 대화 기록이 안돼"), and the talks go to the app's file.
+    await p.evaluate(() => { window._calls.length = 0; launcher.voice("listening", "지금 몇"); launcher.voice("thinking", "지금 몇 시야"); launcher.voice("speaking", "세 시야!", 800); launcher.voice("gap", "세 시야!"); launcher.voice("speaking", "간식 먹을래?", 800); launcher.voice("done", ""); });
+    const kept = await p.evaluate(() => thread.slice(-2).map(t => [t.who, t.text]));
+    assert.deepStrictEqual(kept, [['me', '지금 몇 시야'], ['ai', '세 시야! 간식 먹을래?']], 'heard and said, in the talk: ' + JSON.stringify(kept));
+    assert.strictEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('gyeotChats')).list.find(c => c.id === chats.cur).turns.slice(-1)[0].text), '세 시야! 간식 먹을래?', 'kept on the page');
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'chatsSave').length), 0, 'the file waits for the changes to stop');
+    await p.clock.runFor(900);
+    const file = await p.evaluate(() => window._calls.filter(c => c[0] === 'chatsSave').map(c => JSON.parse(JSON.parse(c[1])[0])));
+    assert(file.length === 1 && file[0].saved > 0 && file[0].list.some(c => c.turns.some(t => t.text === '세 시야! 간식 먹을래?')) && !JSON.stringify(file[0]).includes('"pending"'), 'once, whole, to the app: ' + JSON.stringify(file).slice(0, 200));
+    // 퍼레와 대화's own mic is not kept twice.
+    await p.evaluate(() => { window._calls.length = 0; el("padMic").click(); launcher.voice("thinking", "고마워"); launcher.voice("speaking", "천만에!", 500); launcher.voice("done", ""); });
+    assert.deepStrictEqual(await p.evaluate(() => thread.slice(-2).map(t => t.text)), ['고마워', '천만에!'], 'once each');
+    assert.deepStrictEqual(bridged.errors, []);
+  });
+  // The talks from the app's file when the page's own storage is older or gone (a WebView cleared).
+  const fromFile = await open(browser, '2026-11-26T14:00:00+09:00', true, null, 1, { chats: { list: [{ id: 'c1', title: '부산', at: 1, turns: [{ who: 'me', text: '내일 부산 가', at: 1 }, { who: 'ai', text: '좋겠다!', at: 2 }] }], cur: 'c1', saved: 5 } });
+  await check('퍼레와 대화: the talks come back from the app\'s file when the page has none', async () => {
+    const p = fromFile.page;
+    assert.deepStrictEqual(await p.evaluate(() => [chats.cur, thread.map(t => t.text), JSON.parse(localStorage.getItem('gyeotChats')).saved]), ['c1', ['내일 부산 가', '좋겠다!'], 5]);
+    assert.deepStrictEqual(fromFile.errors, []);
+  });
+  await fromFile.ctx.close();
+  // 준: "퍼레대화창 이미지 첨부가 안돼" — the talk took words only. A photo picked in the app goes with the words (core/BuddyPicture).
+  await check('퍼레와 대화: a photo picked goes with the words, or alone; the bubble shows it; only the app\'s JPEG thumbnail', async () => {
+    const p = bridged.page;
+    await p.evaluate(() => boardChat()); await p.clock.runFor(600);
+    const box = await p.evaluate(() => { const b = el("padPic").getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), shown: getComputedStyle(el("padPic")).display !== "none" }; });
+    assert.ok(box.shown && box.w <= 40 && box.h <= 40, 'a small button beside send: ' + JSON.stringify(box));
+    await p.evaluate(() => { window._calls.length = 0; el("padPic").click(); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.map(c => c[0])), ['pickPicture'], 'the app opens its picker');
+    const thumb = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+    await p.evaluate(t => launcher.picked({ id: 'p1', thumb: t }), thumb);
+    assert.ok(await p.evaluate(() => !el("picChip").hidden && el("picChip").querySelector("img").getAttribute("src").startsWith("data:image/jpeg")), 'the thumbnail above the box');
+    await p.evaluate(() => { window._calls.length = 0; el("q").value = "이거 뭐야?"; el("padSend").click(); });
+    const sent = await p.evaluate(() => window._calls.filter(c => c[0] === "chatPicture" || c[0] === "chat").map(c => { const a = JSON.parse(c[1]); return [c[0], a[0], a[3]]; }));
+    assert.deepStrictEqual(sent, [['chatPicture', '이거 뭐야?', 'p1']], 'the words with the photo\'s id');
+    assert.ok(await p.evaluate(() => el("picChip").hidden), 'the chip goes once sent');
+    assert.ok(await p.evaluate(() => !!document.querySelector('#padBody .kb.me .kpic')), 'the bubble shows the photo');
+    await p.evaluate(() => launcher.reply("고양이 같아!"));
+    await p.evaluate(() => launcher.picked({ id: 'p2', thumb: 'javascript:alert(1)' }));
+    assert.ok(await p.evaluate(() => el("picChip").hidden), 'anything but a JPEG thumbnail is ignored');
+    await p.evaluate(t => { launcher.picked({ id: 'p2', thumb: t }); window._calls.length = 0; el("q").value = ""; el("padSend").click(); }, thumb);
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === "chatPicture").map(c => { const a = JSON.parse(c[1]); return [a[0], a[3]]; })), [['', 'p2']], 'a photo alone goes too');
+    assert.ok(await p.evaluate(() => !!document.querySelector('#padBody .kb.me.only-pic .kpic')), 'a photo-only bubble');
+    await p.evaluate(() => launcher.reply("예쁘다"));
+    await p.evaluate(() => { window._calls.length = 0; el("q").value = "고마워"; el("padSend").click(); });
+    const told = await p.evaluate(() => JSON.parse(JSON.parse(window._calls.find(c => c[0] === "chat")[1])[1]).filter(t => t.who === "me").map(t => t.text));
+    assert.ok(told.includes("[사진] 이거 뭐야?") && told.includes("[사진] "), 'the talk so far marks the photo turns: ' + JSON.stringify(told));
+    await p.evaluate(() => launcher.reply("천만에!"));
+    await p.evaluate(() => launcher.picked({ error: "이 사진을 읽지 못했어요." }));
+    assert.strictEqual(await p.evaluate(() => el("picChip").hidden ? "" : el("picChip").querySelector(".pic-err").textContent), "이 사진을 읽지 못했어요.", 'a picker error is said by the box');
+    await p.clock.runFor(4500);
+    assert.ok(await p.evaluate(() => el("picChip").hidden), 'and then goes');
     assert.deepStrictEqual(bridged.errors, []);
   });
   // 준: "퍼레의 판단력 … 강화해줘" — an app 퍼레 opened that did not come up is said once, and those words open the way through.
@@ -402,22 +455,22 @@ async function open(browser, at, bridge, pages, scale, config) {
       const ic = b.querySelector('.ic').getBoundingClientRect(), dots = el('dots').getBoundingClientRect(), lib = el('stacks').getBoundingClientRect();
       return { id: b.dataset.short, w: ic.width, h: ic.height, text: b.textContent.trim(), name: b.getAttribute('aria-label'), bottom: b.getBoundingClientRect().bottom, dots: dots.top, below: ic.top >= lib.bottom - 1 };
     }));
-    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'agent', 'school']);
+    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'agent', 'school', 'radar']);
     for (const x of s) {
       assert(x.w <= 44 && x.h <= 44 && x.w >= 36, 'small, smaller than an app icon: ' + JSON.stringify(x));
       assert.strictEqual(x.text, '', 'no name under it');
-      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|에이전트|나의학교/.test(x.name), 'its name for the screen reader: ' + x.name);
+      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|에이전트|나의학교|메타 레이더/.test(x.name), 'its name for the screen reader: ' + x.name);
       assert(x.below && x.bottom <= x.dots, 'under App Library, above the dots: ' + JSON.stringify(x));
     }
-    // In one row, inside the screen, also on a narrow phone (six of them now).
+    // In one row, inside the screen, also on a narrow phone (seven of them now).
     const row = await p.evaluate(() => { const r = [...document.querySelectorAll('#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, left: Math.min(...r.map(x => x.left)), right: Math.max(...r.map(x => x.right)) }; });
     assert(row.tops === 1 && row.left >= 0 && row.right <= 412, 'one row on screen: ' + JSON.stringify(row));
     await p.setViewportSize({ width: 360, height: 800 });
     const narrow = await p.evaluate(() => { const r = [...document.querySelectorAll('#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, left: Math.min(...r.map(x => x.left)), right: Math.max(...r.map(x => x.right)), wide: document.documentElement.scrollWidth }; });
     assert(narrow.tops === 1 && narrow.left >= 0 && narrow.right <= 360 && narrow.wide <= 360, 'one row on a 360 px phone too: ' + JSON.stringify(narrow));
     await p.setViewportSize({ width: 412, height: 900 });
-    await p.evaluate(() => { window._calls.length = 0; ['mytube', 'update', 'decor', 'school'].forEach(id => document.querySelector('#shorts [data-short="' + id + '"]').click()); });
-    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'settings').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['open:mytube', 'open:update', 'settings:decor', 'open:school']);
+    await p.evaluate(() => { window._calls.length = 0; ['mytube', 'update', 'decor', 'school', 'radar'].forEach(id => document.querySelector('#shorts [data-short="' + id + '"]').click()); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'settings').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['open:mytube', 'open:update', 'settings:decor', 'open:school', 'open:radar']);
     // 업데이트 (준: "업데이트 바로가기 버튼"): a red dot when the app found a newer build, gone when there is none.
     assert.strictEqual(await p.evaluate(() => document.querySelectorAll('#shorts .dot').length), 0, 'no dot when up to date');
     await p.evaluate(() => launcher.board({ weather: { code: 0, temp: 15, day: false }, env: { battery: 80 }, life: { heart: 60 }, update: '0.4.700' }));
@@ -1049,6 +1102,20 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.strictEqual(any.length, 1, 'one cute thing of its own: ' + any.join(' '));
     await p.evaluate(() => launcher.self({wear: []}));
     assert.strictEqual(await p.evaluate(() => Array.from(document.querySelector('.bot').classList).filter(c => c.startsWith('w-')).length), 0, 'plain');
+    // "주사위 던져 봐": the die the app rolled is thrown on the board and lands on that number (준: "말풍선으로 말로만 주사위 던져").
+    for (const n of [4, 1, 6]) {
+      assert.strictEqual(await p.evaluate(n => launcher.self({dice: [n]}), n), true, 'thrown');
+      let face = 0; for (let i = 0; i < 16 && face !== n; i++) { await p.clock.runFor(500); face = await p.evaluate(() => { const d = boards[0]._toys.find('dice'); return d && !d.rolling ? d.face : 0; }); }
+      const pips = await p.evaluate(() => document.querySelectorAll('.tb.dice i.on').length);
+      assert.deepStrictEqual([face, pips], [n, n], 'landed on ' + n);
+    }
+    await p.evaluate(() => { launcher.self({toy: 'away'}); });
+    for (let i = 0; i < 8; i++) await p.clock.runFor(500);
+    // Not under 퍼레와 대화 (nobody would see it; the talk says the number) and never a number that is not a die's.
+    await p.evaluate(() => boardChat()); await p.clock.runFor(600);
+    assert.strictEqual(await p.evaluate(() => launcher.self({dice: [3]})), false, 'not thrown under the talk');
+    await p.evaluate(() => closePad()); await p.clock.runFor(600);
+    assert.strictEqual(await p.evaluate(() => launcher.self({dice: [9]})), false);
     // A play asked for in the talk waits for the talk to close.
     await p.evaluate(() => { boardChat(); launcher.self({play: 'dance'}); });
     await p.clock.runFor(600);
@@ -1102,6 +1169,95 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.deepStrictEqual(xmas.errors, []);
   });
   await xmas.ctx.close();
+
+  // More to play (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고").
+  const more = await open(browser, '2026-11-26T15:00:00+09:00');
+  await check('the toys that came later: each comes out on the floor; 윷 lands on 도~모; the pins stand on the free floor and fall; 농구 scores; one panel at a time (틱택토, 짝 맞추기, 그림판); the pot grows with time; each new play runs, dressed for it', async () => {
+    const p = more.page;
+    await p.evaluate(() => document.querySelector('.bubble').classList.remove('on', 'asking'));
+    const kinds = ['jegi', 'shuttle', 'yut', 'ddakji', 'bowling', 'hoop', 'robot', 'jackbox', 'gacha', 'xylo', 'dominoes', 'bubblewrap', 'ttt', 'cards', 'easel', 'fortune', 'tramp', 'pot'];
+    const out = await p.evaluate(ks => ks.filter(k => { boards[0]._toys.clear(); return !boards[0]._toys.out(k); }), kinds);
+    assert.deepStrictEqual(out, [], 'toys that did not come out');
+    await p.evaluate(() => boards[0]._toys.clear()); await p.clock.runFor(600);
+    // 윷: the sticks land and read as one of 도·개·걸·윷·모·빽도
+    const got = [];
+    for (let n = 0; n < 6; n++) {
+      await p.evaluate(() => { const T = boards[0]._toys, k = T.out('yut'); k.result = ''; T.throwYut(k); });
+      for (let i = 0; i < 12 && !(await p.evaluate(() => boards[0]._toys.find('yut').result)); i++) await p.clock.runFor(250);
+      got.push(await p.evaluate(() => boards[0]._toys.find('yut').result));
+    }
+    assert(got.every(r => ['도', '개', '걸', '윷', '모', '빽도'].includes(r)), '윷 results: ' + got.join(','));
+    // 볼링: the pins stand on the floor itself (not on the pill beside it), the ball rolls into them
+    await p.evaluate(() => { boards[0]._toys.clear(); }); await p.clock.runFor(600);
+    await p.evaluate(() => { const T = boards[0]._toys, ball = T.out('bowling'); T.setPins(ball); T.fetch(ball); });
+    await p.clock.runFor(1500);
+    const gaps = await p.evaluate(() => { const f = document.querySelector('.lib-head').getBoundingClientRect().top; return Array.from(document.querySelectorAll('.tb.pin')).map(e => Math.round(f - e.getBoundingClientRect().bottom)); });
+    assert(gaps.length === 3 && gaps.every(g => g >= 0 && g <= 4), 'the pins on the floor: ' + gaps);
+    await p.evaluate(() => { const T = boards[0]._toys; T.rollBowl(T.find('bowling')); });
+    for (let i = 0; i < 14; i++) await p.clock.runFor(250);
+    assert(await p.evaluate(() => document.querySelectorAll('.tb.pin.down').length) >= 1, 'a pin down');
+    // 농구: the hoop stands clear of the clock and the cards; 퍼레's shots go in
+    await p.evaluate(() => { boards[0]._toys.clear(); }); await p.clock.runFor(600);
+    await p.evaluate(() => boards[0]._toys.out('hoop')); await p.clock.runFor(300);
+    const clear = await p.evaluate(() => { const h = document.querySelector('.tb.hoop').getBoundingClientRect(); return Array.from(document.querySelectorAll('.when > *, .grid > .card, .mini-pill')).filter(e => e.offsetParent).map(reachRect).every(r => r.right <= h.left || r.left >= h.right || r.bottom <= h.top || r.top >= h.bottom); });
+    assert(clear, 'the hoop over a widget');
+    for (let n = 0; n < 3; n++) {
+      await p.evaluate(() => { const T = boards[0]._toys; T.fetch(T.hoopBall()); }); await p.clock.runFor(260);
+      await p.evaluate(() => { const T = boards[0]._toys; T.shoot(T.hoopBall(), false); });
+      for (let i = 0; i < 10; i++) await p.clock.runFor(200);
+    }
+    assert(await p.evaluate(() => boards[0]._toys.find('hoop').score) >= 2, 'goals: ' + await p.evaluate(() => boards[0]._toys.find('hoop').score));
+    // the games: a panel beside the toy for the user, one at a time
+    await p.evaluate(() => { boards[0]._toys.clear(); }); await p.clock.runFor(600);
+    await p.evaluate(() => { const T = boards[0]._toys; T.open(T.out('ttt')); });
+    assert.strictEqual(await p.evaluate(() => document.querySelectorAll('.tpanel .tt button').length), 9);
+    await p.evaluate(() => document.querySelectorAll('.tpanel .tt button')[4].click());
+    await p.clock.runFor(900);
+    assert.deepStrictEqual(await p.evaluate(() => Array.from(document.querySelectorAll('.tpanel .tt button')).map(x => x.textContent).filter(Boolean).sort()), ['○', '✕'], '퍼레 answers the user\'s ✕');
+    const box = await p.evaluate(() => { const r = document.querySelector('.tpanel').getBoundingClientRect(); return [r.width, r.height, r.bottom]; });
+    assert(box[0] <= 130 && box[1] <= 175, 'a small panel: ' + box);
+    await p.evaluate(() => { const T = boards[0]._toys; T.open(T.out('cards')); });
+    assert.strictEqual(await p.evaluate(() => document.querySelectorAll('.tpanel').length), 1, 'one panel at a time');
+    assert.strictEqual(await p.evaluate(() => document.querySelectorAll('.tpanel .tm button').length), 12);
+    await p.evaluate(() => { const bs = document.querySelectorAll('.tpanel .tm button'); bs[0].click(); bs[1].click(); });
+    assert(await p.evaluate(() => document.querySelectorAll('.tpanel .tm button.up').length) === 2, 'two cards turned');
+    await p.evaluate(() => { const T = boards[0]._toys; T.open(T.out('easel')); });
+    const drew = await p.evaluate(() => {
+      const cv = document.querySelector('.tpanel canvas'), r = cv.getBoundingClientRect(), at = (t, x, y) => cv.dispatchEvent(new PointerEvent(t, {clientX: r.left + x, clientY: r.top + y, pointerId: 1, bubbles: true}));
+      at('pointerdown', 20, 20); at('pointermove', 60, 50); at('pointermove', 100, 30); at('pointerup', 100, 30);
+      document.querySelector('.tpanel .tx').click();
+      return !!document.querySelector('.tb.easel b img') && !document.querySelector('.tpanel');
+    });
+    assert(drew, 'the drawing stays on the easel');
+    // the pot: a sprout at the first water, the next stage only after an hour and a half
+    await p.evaluate(() => localStorage.removeItem('gyeotPot'));
+    const stage = () => p.evaluate(() => JSON.parse(localStorage.getItem('gyeotPot') || '{}').stage);
+    await p.evaluate(() => { const T = boards[0]._toys; T.water(T.out('pot')); });
+    assert.strictEqual(await stage(), 1, 'a sprout');
+    await p.evaluate(() => { const T = boards[0]._toys; T.water(T.find('pot')); });
+    assert.strictEqual(await stage(), 1, 'not again at once');
+    await p.clock.setSystemTime(new Date('2026-11-26T16:35:00+09:00'));
+    await p.evaluate(() => { const T = boards[0]._toys; T.water(T.out('pot')); });
+    assert.strictEqual(await stage(), 2, 'leaves after an hour and a half');
+    assert(await p.evaluate(() => !!document.querySelector('.tb.pot i svg')), 'the plant shows');
+    // every new play, asked: it runs to its end without an error; the plays with things in its hands wear them
+    await p.evaluate(() => { boards[0]._toys.clear(); document.querySelectorAll('.tpanel .tx').forEach(x => x.click()); }); await p.clock.runFor(600);
+    const wears = {painting: 'brush', stargaze: 'telescope', ukulele: 'ukulele', badminton: 'racket', gardening: 'wateringcan', bugcatch: 'bugnet', fishing: 'fishingrod', recorder: 'recorder'};
+    const unworn = [];
+    for (const k of ['jegichagi', 'badminton', 'yutnori', 'ddakjichigi', 'bowling', 'basketball', 'windup', 'jackinthebox', 'gacha', 'xylophone', 'dominoes', 'bubblepop', 'tictactoe', 'memorygame', 'painting', 'fortune', 'trampoline', 'gardening', 'stargaze', 'ukulele', 'recorder', 'bugcatch', 'fishing']) {
+      for (let i = 0; i < 40 && await p.evaluate(() => boards[0]._inPlay()); i++) await p.clock.runFor(500);
+      await p.evaluate(k => boards[0]._ask(k), k); await p.clock.runFor(300);
+      // (a play 퍼레 began on its own goes first: the ask waits its turn)
+      let worn = !wears[k];
+      for (let i = 0; i < 40 && !worn; i++) { worn = await p.evaluate(w => document.querySelector('.bot').classList.contains('w-' + w), wears[k]); if (!worn) await p.clock.runFor(250); }
+      if (!worn) unworn.push(k);
+      for (let i = 0; i < 26 && await p.evaluate(() => boards[0]._inPlay()); i++) await p.clock.runFor(500);
+      await p.evaluate(() => document.querySelectorAll('.tpanel .tx').forEach(x => x.click()));
+    }
+    assert.deepStrictEqual(unworn, [], 'plays without their things');
+    assert.deepStrictEqual(more.errors, []);
+  });
+  await more.ctx.close();
 
   const evening = await open(browser, '2026-11-26T20:30:00+09:00');
   await check('in the evening 퍼레 wears nothing that looks like doing something for hours', async () => {
@@ -1209,39 +1365,66 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(Math.abs(back[0] - back[1]) <= 1 && back[2] === 1, 'on 홈 again, not the left page: ' + JSON.stringify(back));
     assert(!(await reports()).some(r => r[0] < 0.9), 'the app never told of the left page: ' + JSON.stringify(await reports()));
     await p.evaluate(() => { pagesBox.style.scrollSnapType = ''; });
+    // The pages turn only for a drag from a side (준: "홈화면에서 드래그는 양 가장자리에서 드래그할 때만 페이지가 넘어가게 해줘", "퍼레랑
+    // 놀다가 자꾸 페이지가 넘어가서 그래"): a finger put down within EDGE of the left or right side moves them, anywhere else not.
+    const drag = (x0, dx, steps = 6) => p.evaluate(async ([x0, dx, steps]) => {
+      toPage(1, false); pagesBox.classList.remove('swiping');
+      const touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
+      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(x0)], changedTouches: [touch(x0)], bubbles: true }));
+      for (let i = 1; i <= steps; i++) pagesBox.dispatchEvent(new TouchEvent('touchmove', { touches: [touch(x0 + dx * i / steps)], changedTouches: [touch(x0 + dx * i / steps)], bubbles: true }));
+      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(x0 + dx)], bubbles: true }));
+    }, [x0, dx, steps]).then(settle).then(() => p.waitForTimeout(500)).then(() => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100));
+    const width = await p.evaluate(() => pagesBox.getBoundingClientRect().width);
+    const mid = await p.evaluate(async (w) => {
+      toPage(1, false);
+      const touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
+      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(w / 2)], changedTouches: [touch(w / 2)], bubbles: true }));
+      pagesBox.dispatchEvent(new TouchEvent('touchmove', { touches: [touch(w / 2 - w * 0.4)], changedTouches: [touch(w / 2 - w * 0.4)], bubbles: true }));
+      const during = pagesBox.scrollLeft;
+      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(w / 2 - w * 0.4)], bubbles: true }));
+      return [during / w, getComputedStyle(pagesBox).overflowX];
+    }, width);
+    assert(Math.abs(mid[0] - 1) < 0.01 && mid[1] === 'hidden', 'a drag in the middle of 홈 (퍼레, a toy) never moves the pages, which never scroll sideways by themselves: ' + JSON.stringify(mid));
+    assert.strictEqual(await drag(width / 2, -width * 0.6), 1, 'and never turns the page');
+    const next = await p.evaluate(() => Math.min(2, 1 + PAGES.length));
+    assert.strictEqual(await drag(width - 10, -width * 0.35), next, 'a drag from the right side turns to the next page (when there is one)');
+    await p.evaluate(() => { toPage(1, false); }); await settle();
     // A light pull from 홈 toward the left page goes back to 홈 (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도 왼쪽으로 휙 넘어가져");
     // only a pull of LEFT_PULL of the width goes there.
-    const pull = (frac) => p.evaluate(async (frac) => {
-      toPage(1, false); pagesBox.style.scrollSnapType = 'none';
-      const w = pagesBox.getBoundingClientRect().width, x = 60;
-      const touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
-      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(x)], changedTouches: [touch(x)], bubbles: true }));
-      pagesBox.scrollLeft = w - frac * w;
-      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(x + frac * w + 10)], bubbles: true }));
-    }, frac).then(settle).then(() => p.waitForTimeout(500)).then(() => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100));
+    const pull = (frac) => drag(10, frac * width);
     assert.strictEqual(await pull(0.15), 1, 'a light pull: back to 홈 exactly');
     assert.strictEqual(await pull(0.3), 1, 'a third of the way: back to 홈');
     // What the app last heard is 홈, settled: told again, or already so (the same words are not sent twice, and a pull that never
     // left 홈 for the app tells it nothing new; CI failed now and then waiting for a new report).
     try { await until(async () => (await p.evaluate(() => leftSent)).startsWith('1/true/'), 'the app told: 홈, settled'); }
     catch (e) { throw new Error(e.message + ' ' + JSON.stringify((await reports()).slice(-8)) + ' ' + JSON.stringify(await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.clientWidth, pagesBox.getBoundingClientRect().width, pageAt, leftSent]))); }
-    // The phone's fling had begun anyway and carried the pages to the left page: back to 홈, the app not told of it.
+    // A quick flick from the left side, short of LEFT_PULL: back to 홈, the app never told it neared the left page.
     await p.evaluate(() => { window._calls.length = 0; toPage(1, false); window._calls.length = 0; });
-    await p.evaluate(() => {
-      const w = pagesBox.getBoundingClientRect().width, touch = (cx) => new Touch({ identifier: 1, target: pagesBox, clientX: cx, clientY: 400 });
-      pagesBox.dispatchEvent(new TouchEvent('touchstart', { touches: [touch(60)], changedTouches: [touch(60)], bubbles: true }));
-      pagesBox.scrollLeft = w * 0.85;
-      pagesBox.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [touch(60 + w * 0.15)], bubbles: true }));
-      pagesBox.scrollTo({ left: 0, behavior: 'instant' }); pagesBox.dispatchEvent(new Event('scrollend'));
-    });
-    await p.waitForTimeout(500); // the way back to 홈 runs on real time; the page's clock is held meanwhile
+    assert.strictEqual(await drag(10, width * 0.2, 2), 1, 'a flick from the left side: back to 홈');
     await settle();
-    const flung = await reports();
-    assert(!flung.some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(flung));
-    await until(async () => await p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100) === 1, 'back on 홈');
-    assert(!(await reports()).some(r => r[0] <= 0.25), 'never told it neared the left page');
+    assert(!(await reports()).some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(await reports()));
     assert.strictEqual(await pull(0.45), 0, 'most of the way: the left page');
     await p.evaluate(() => { toPage(1, false); pagesBox.style.scrollSnapType = ''; }); await settle();
+    // The phone's back gesture from a side turns the page (준: "왼쪽 페이지 넘기기가 잘 안돼": the phone keeps most of each side for
+    // its back gesture, so a swipe from the left edge seldom reached the page): HomeActivity hands its side and progress over.
+    const at = () => p.evaluate(() => Math.round(pagesBox.scrollLeft / pagesBox.getBoundingClientRect().width * 100) / 100);
+    await p.evaluate(() => { launcher.backStart(-1); launcher.backMove(0.5); });
+    const mid2 = await at();
+    assert(mid2 > 0.6 && mid2 < 0.8, 'the pages follow the gesture toward the left page: ' + mid2);
+    await p.evaluate(() => launcher.backEnd(false)); await settle(); await p.waitForTimeout(500);
+    assert.strictEqual(await at(), 1, 'let go of: back to 홈');
+    await p.evaluate(() => { launcher.backStart(-1); launcher.backMove(0.2); launcher.backEnd(true); }); await settle(); await p.waitForTimeout(500);
+    assert.strictEqual(await at(), 0, 'a back from the left side that goes through: the left page');
+    await p.evaluate(() => { toPage(1, false); }); await settle();
+    const right = await p.evaluate(() => Math.min(2, 1 + PAGES.length));
+    await p.evaluate(() => { launcher.backStart(1); launcher.backEnd(true); }); await settle(); await p.waitForTimeout(500);
+    assert.strictEqual(await at(), right, 'from the right side: the next page');
+    await p.evaluate(() => { toPage(1, false); openPad(false); }); await settle();
+    await p.evaluate(() => { launcher.backStart(-1); launcher.backMove(0.6); launcher.backEnd(true); }); await settle(); await p.waitForTimeout(500);
+    assert.deepStrictEqual([await at(), await p.evaluate(() => el('pad').classList.contains('on'))], [1, false], 'with Launchpad open, back closes it and the page stays');
+    await p.evaluate(() => { openPad(false); launcher.backEnd(true); }); await settle();
+    assert.strictEqual(await p.evaluate(() => el('pad').classList.contains('on')), false, 'a back with no side (three buttons) is back()');
+    await p.evaluate(() => { toPage(1, false); }); await settle();
     // 퍼레와 대화's model, chosen right in the talk (준: "대화모델 설정가능하게 해줘", "대화창에서", "모델선택을 왜 거기에둬? 안하던 행동을
     // 하네"): as 메인 대화 has it, a line under the box, the model in bold and its thinking level quiet beside it.
     await p.evaluate(() => openChat()); await settle();
@@ -1254,7 +1437,9 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(line.label.includes('대화 모델'), line.label);
     await p.screenshot({ path: path.join(SHOTS, 'chat-model-line.png'), clip: { x: 0, y: 900 - 160, width: 412, height: 160 } });
     await p.evaluate(() => { window._calls.length = 0; }); await p.touchscreen.tap(line.x, line.y); await settle();
-    assert(await p.evaluate(() => window._calls.some(c => c[0] === 'brain')), 'a tap asks the app for the picker');
+    const asked = await p.evaluate(() => { const c = window._calls.find(c => c[0] === 'brain'); return c ? JSON.parse(c[1]) : null; });
+    assert(Array.isArray(asked) && asked.length === 4 && asked.every(n => typeof n === 'number') && asked[2] > 0 && asked[3] > 0 && Math.abs(asked[0] + asked[2] / 2 - line.x) < 2 && Math.abs(asked[1] + asked[3] / 2 - line.y) < 2,
+      'a tap asks the app for the model menu at the chip (its box): ' + JSON.stringify(asked));
     await p.evaluate(() => launcher.brain('Qwen'));
     assert.deepStrictEqual(await p.evaluate(() => [el('chatModel').querySelector('b').textContent, !!el('chatModel').querySelector('i')]), ['Qwen', false], 'the new choice shows at once');
     await p.evaluate(() => drawList());
@@ -1334,6 +1519,272 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.deepStrictEqual(made.errors, []);
   });
   await made.ctx.close();
+
+  // 준: "퍼레가 대화할때 평소처럼 자연스럽게 움직이면서 대화하게 해줘" — it stood still from the long press to the end of a talk: its
+  // strolls waited on voiceOn and on its bubble (roam's busy), the long press sent it back to its corner, and its blinks and
+  // glances waited on the words' face. Now a small move every few seconds through listening, thinking and speaking.
+  const CALM = ['nod', 'tilt', 'leanin', 'perk', 'antwiggle', 'swaying', 'bobbing', 'wiggle', 'walking'];
+  /** What 퍼레 on the board shows now: where it stands, its motions, its eyes, the talk on it. */
+  const seen = p => p.evaluate(calm => {
+    const bd = document.querySelector('.buddy'), bot = document.querySelector('.bot'), bub = document.querySelector('.bubble'), br = bub.getBoundingClientRect();
+    const m = (bd.style.transform || '').match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/);
+    return {x: m ? +m[1] : 0, y: m ? +m[2] : 0, moves: calm.filter(c => bd.classList.contains(c)), all: Array.from(bd.classList), look: document.querySelector('.b-look').style.transform,
+      blink: bot.classList.contains('blink'), talking: bot.classList.contains('talking'), listening: bd.classList.contains('listening'), dots: !!bub.querySelector('.typing'),
+      text: bub.textContent, on: bub.classList.contains('on'), inPlay: boards[0]._inPlay(), bubbleIn: !bub.classList.contains('on') || (br.left >= 0 && br.right <= document.documentElement.clientWidth + 1)};
+  }, CALM);
+  const moving = await open(browser, '2026-11-26T14:10:00+09:00');
+  await check('퍼레 moves as it talks: steps, nods and sways, blinks and glances while it listens, thinks and speaks; no new play mid-talk; the long press leaves it where it stands', async () => {
+    const p = moving.page;
+    // Out of any play of its own first (one going on goes on through a talk: the next check).
+    await p.evaluate(() => { boards[0]._careOn = true; });
+    for (let i = 0; i < 40 && await p.evaluate(() => boards[0]._inPlay() || document.querySelector('.buddy').classList.contains('walking')); i++) await p.clock.runFor(500);
+    // Off its corner, then held: the voice talk starts there (it used to jump back to its corner).
+    await p.evaluate(() => { boards[0]._careOn = false; boards[0]._walk(-90, 30); }); await p.clock.runFor(1400);
+    const r = await p.evaluate(() => { const r = document.querySelector('.buddy').getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; });
+    await p.evaluate(r => document.querySelector('.buddy').dispatchEvent(new PointerEvent('pointerdown', {clientX: r.x, clientY: r.y, pointerId: 7, bubbles: true})), r);
+    await p.clock.runFor(600);
+    let now = await seen(p);
+    assert(now.x === -90 && now.y === 30 && now.all.includes('squish'), 'held where it stood, not sent to its corner: ' + JSON.stringify(now));
+    await p.evaluate(r => document.querySelector('.buddy').dispatchEvent(new PointerEvent('pointerup', {clientX: r.x, clientY: r.y, pointerId: 7, bubbles: true})), r);
+    await p.clock.runFor(1200);
+    const watch = async (ms, state) => {
+      const got = {xs: new Set(), moves: new Set(), looks: new Set(), blinks: 0, inPlay: false, offScreen: 0, shown: 0, n: 0, beyond: 0};
+      for (let t = 0; t < ms; t += 100) {
+        await p.clock.runFor(100); const s = await seen(p); got.n++;
+        got.xs.add(s.x + ',' + s.y); s.moves.forEach(m => got.moves.add(m)); got.looks.add(s.look); if (s.blink) got.blinks++; if (s.inPlay) got.inPlay = true; if (!s.bubbleIn) got.offScreen++;
+        if (s.x > 0) got.beyond++;
+        if (state === 'listening' ? s.listening && s.on : state === 'thinking' ? s.dots : s.on && s.text) got.shown++;
+      }
+      return got;
+    };
+    // Listening: what it hears in its bubble, its ear ring on, and it nods, tilts, leans or steps meanwhile.
+    await p.evaluate(() => launcher.voice('listening', '오늘 저녁에'));
+    const listen = await watch(12000, 'listening');
+    // Thinking: the dots, its eyes up to one side, a slow pace or a sway.
+    await p.evaluate(() => launcher.voice('thinking', '오늘 저녁에 뭐 먹을까'));
+    const think = await watch(10000, 'thinking');
+    const up = await p.evaluate(() => document.querySelector('.b-look').style.transform);
+    // Speaking: two sentences with a pause between them, the words typed with their sound and kept through the pause.
+    await p.evaluate(() => launcher.voice('speaking', '음, 따뜻한 국수는 어때? 오늘 좀 쌀쌀하잖아', 6000));
+    const speak1 = await watch(6200, 'speaking');
+    await p.evaluate(() => launcher.voice('gap', ''));
+    const gap = await watch(1500, 'speaking');
+    await p.evaluate(() => launcher.voice('speaking', '아니면 김밥 한 줄도 좋고! 히히', 6000));
+    const speak2 = await watch(6200, 'speaking');
+    const talk = [listen, think, speak1, gap, speak2];
+    for (const [name, g] of [['listening', listen], ['thinking', think], ['speaking', speak1], ['speaking again', speak2]]) {
+      assert(g.xs.size + g.moves.size >= 3, name + ': moving (places ' + g.xs.size + ', motions ' + [...g.moves].join(' ') + ')');
+      assert(g.looks.size >= 2, name + ': its eyes move: ' + [...g.looks].join(' | '));
+      assert(g.shown >= g.n * .9, name + ': the talk is shown the whole time (' + g.shown + ' of ' + g.n + ')');
+    }
+    const places = new Set(talk.flatMap(g => [...g.xs]));
+    assert(places.size >= 4, 'it steps about through the talk: ' + [...places].join(' '));
+    assert(talk.reduce((n, g) => n + g.blinks, 0) >= 2, 'it blinks while it talks');
+    assert(speak1.blinks + speak2.blinks + gap.blinks >= 1, 'it blinks through its own words too');
+    assert(/translate\([\d.]+px,\s*-[\d.]+px\)/.test(up), 'eyes up to one side while thinking: ' + up);
+    assert(!talk.some(g => g.inPlay), 'no play of its own starts mid-talk');
+    assert(!talk.some(g => g.beyond), 'never right of its corner');
+    assert.strictEqual(talk.reduce((n, g) => n + g.offScreen, 0), 0, 'its bubble stays on the screen as it walks');
+    const big = [...new Set(talk.flatMap(g => [...g.moves]))].filter(m => !CALM.includes(m));
+    assert.deepStrictEqual(big, [], 'calm moves only');
+    // The talk over: the words stay a moment, then its life goes on as before (strolls and plays again).
+    await p.evaluate(() => launcher.voice('done', ''));
+    assert.strictEqual(await p.evaluate(() => boards[0]._talkState), '');
+    assert.deepStrictEqual(moving.errors, []);
+  });
+  // 준: "장난감 보여달라하면 장난감 보여주고", "장난감 가지고 놀면서 대화할 수도 있고": a toy asked for mid-talk comes out where 퍼레
+  // is, and a play goes on through listening, thinking and speaking; a toy lying near gets a light touch as it talks.
+  await check('a toy asked for mid-talk comes out where 퍼레 stands, and it keeps playing through the talk; a toy near it gets a touch as it talks', async () => {
+    const p = moving.page;
+    await p.clock.runFor(4000);
+    for (let i = 0; i < 40 && await p.evaluate(() => boards[0]._inPlay() || document.querySelector('.buddy').classList.contains('walking')); i++) await p.clock.runFor(500);
+    // off its corner first (a toy asked for mid-talk used to send it back there)
+    await p.evaluate(() => { boards[0]._toys.clear(); boards[0]._walk(-70, 24); }); await p.clock.runFor(1400);
+    await p.evaluate(() => launcher.voice('speaking', '제기차기 보여 줄게!', 1800));
+    const at = await seen(p);
+    await p.evaluate(() => launcher.self({toy: 'jegi'}));
+    await p.clock.runFor(300);
+    let now = await seen(p);
+    assert(at.x === -70 && now.x === at.x && now.y === at.y, 'not sent to its corner: ' + JSON.stringify([at, now]));
+    assert(now.inPlay && await p.evaluate(() => !!document.querySelector('.tb.jegi')), 'the 제기 is out and it plays');
+    assert(now.talking && now.text.length > 0, 'the talk is still shown');
+    const kicks = [];
+    const states = [['gap', ''], ['listening', '와 잘한다'], ['thinking', '와 잘한다'], ['speaking', '히히 고마워! 몇 번 찼게?']];
+    for (const [s, t] of states) {
+      await p.evaluate(([s, t]) => launcher.voice(s, t, 2000), [s, t]);
+      await p.clock.runFor(1800);
+      kicks.push(await p.evaluate(() => ({inPlay: boards[0]._inPlay(), count: (boards[0]._toys.find('jegi') || {}).count || 0})));
+    }
+    assert(kicks.every(k => k.inPlay), 'the play goes on through the talk: ' + JSON.stringify(kicks));
+    assert(kicks[kicks.length - 1].count > kicks[0].count, '퍼레 keeps kicking the 제기 as it talks: ' + JSON.stringify(kicks));
+    // the play ends by itself; the talk goes on, and a ball lying by 퍼레 gets a light touch now and then
+    for (let i = 0; i < 30 && await p.evaluate(() => boards[0]._inPlay()); i++) await p.clock.runFor(500);
+    await p.evaluate(() => { const T = boards[0]._toys; T.clear(); const ball = T.out('ball'); T.fetch(ball); window._touched = 0; const tap = ball.tap; ball.tap = it => { window._touched++; tap(it); }; });
+    let touched = 0;
+    for (let i = 0; i < 14 && !touched; i++) {
+      await p.evaluate(i => launcher.voice('speaking', ['공 굴러간다~', '이 공 좋아', '통통 튄다!', '한 번 더 해 볼까?'][i % 4], 4000), i);
+      await p.clock.runFor(4500); touched = await p.evaluate(() => window._touched);
+    }
+    assert(touched > 0, 'a ball lying by it gets a touch as it talks');
+    await p.evaluate(() => launcher.voice('done', ''));
+    assert.deepStrictEqual(moving.errors, []);
+  });
+  await moving.ctx.close();
+
+  // 준: "예를들어 내가 장난감을 멀리 던져버리면 그런것도 반응하게하고": a toy flung away (let go fast) — 퍼레 starts and watches it fly,
+  // says so (talk.js "toy:thrown"), walks over once it lies still and brings it back by its hand ("toy:fetched"); mid-talk the
+  // look, the face and the fetch, never words over the talk's.
+  const flingPage = await open(browser, '2026-11-26T14:20:00+09:00');
+  await check('a toy flung away: 퍼레 starts, watches it fly, walks over and brings it back; mid-talk without a word over the talk', async () => {
+    const p = flingPage.page;
+    const TALK_LINES = await p.evaluate(() => ({thrown: TALK.lines('toy:thrown'), fetched: TALK.lines('toy:fetched'), far: TALK.lines('toy:far')}));
+    // (no play of its own meanwhile: in one it only looks at the toy, the play goes on)
+    await p.evaluate(() => { LIFE.wantsPlay = () => false; });
+    const settle = async () => { await p.evaluate(() => { boards[0]._careOn = true; }); for (let i = 0; i < 40 && await p.evaluate(() => boards[0]._inPlay() || boards[0]._fetching || document.querySelector('.buddy').classList.contains('walking')); i++) await p.clock.runFor(500); await p.evaluate(() => { boards[0]._careOn = false; document.querySelector('.bubble').classList.remove('on'); }); };
+    /** The user drags the ball and lets it go fast to the left, down to the floor. */
+    // (one quick stroke in the page: the toy measures the throw on performance.now, which the test's clock leaves running)
+    const fling = () => p.evaluate(() => {
+      const el = document.querySelector('.tb.ball'), r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const at = (t, dx, dy) => el.dispatchEvent(new PointerEvent(t, {clientX: x + dx, clientY: y + dy, pointerId: 9, bubbles: true}));
+      at('pointerdown', 0, 0); for (let i = 1; i <= 6; i++) at('pointermove', -i * 26, i * 6); at('pointerup', -156, 36);
+    });
+    /*
+      Where a flung ball lands (the floor under the widgets, a widget's top, the floor by 퍼레) the physics on the page's own
+      clock decides, so the test lands it on the floor below 퍼레 while it still flies: within its reach. The balloon below
+      is the one out of reach.
+    */
+    const land = () => p.evaluate(() => { const ball = boards[0]._toys.find('ball'), w = document.querySelector('.wrap').getBoundingClientRect(), b = document.querySelector('.buddy').getBoundingClientRect();
+      ball.x = b.left - w.left + b.width / 2 - 30; ball.y = document.querySelector('.lib-head').getBoundingClientRect().top - w.top - 2 - ball.r; ball.vx = ball.vy = 0; boards[0]._toys.wake(); });
+    for (const talking of [false, true]) {
+      await settle();
+      await p.evaluate(() => { boards[0]._home(); const T = boards[0]._toys; T.clear(); T.fetch(T.out('ball')); });
+      await p.clock.runFor(800);
+      const before = await seen(p);
+      if (talking) await p.evaluate(() => launcher.voice('speaking', '오늘은 바람이 시원하다, 산책 가고 싶어', 9000));
+      await p.clock.runFor(talking ? 300 : 0);
+      const said0 = await seen(p);
+      await fling();
+      const v = await p.evaluate(() => { const b = boards[0]._toys.find('ball'); return Math.hypot(b.vx, b.vy); });
+      await p.clock.runFor(120);
+      const fly = await p.evaluate(v => ({v, face: Array.from(document.querySelector('.bot').classList), perk: document.querySelector('.buddy').classList.contains('perk'), look: document.querySelector('.b-look').style.transform, text: document.querySelector('.bubble').textContent}), v);
+      assert(fly.v > 900, 'flung fast: ' + fly.v);
+      assert(fly.face.includes('surprised') || fly.face.includes('amazed'), 'it starts: ' + fly.face.join(' '));
+      assert(fly.perk, 'its antenna perks up');
+      assert(/translate\(-[\d.]+px/.test(fly.look), 'its eyes go after the ball (to the left): ' + fly.look);
+      if (talking) assert(fly.text.startsWith(said0.text.slice(0, 3)) && !TALK_LINES.thrown.includes(fly.text), 'the talk\'s words stay: ' + fly.text);
+      else assert(TALK_LINES.thrown.includes(fly.text), 'it says the ball flew: ' + fly.text);
+      await land();
+      // it walks over once the ball lies still and brings it back by its hand
+      let end = null;
+      for (let i = 0; i < 40 && !end; i++) { await p.clock.runFor(250); end = await p.evaluate(() => { const b = boards[0]._toys.find('ball'); return b && b.reached != null ? {reached: b.reached, text: document.querySelector('.bubble').textContent, talking: document.querySelector('.bot').classList.contains('talking')} : null; }); }
+      const after = await seen(p);
+      assert(end, 'it went for the ball');
+      assert(Math.hypot(after.x - before.x, after.y - before.y) > 30, 'it walked over to where the ball lay: ' + [before.x, before.y] + ' → ' + [after.x, after.y]);
+      assert.strictEqual(end.reached, true, 'the ball lay within its reach on the floor');
+      const ball = await p.evaluate(() => { const b = boards[0]._toys.find('ball'), r = document.querySelector('.buddy').getBoundingClientRect(), w = document.querySelector('.wrap').getBoundingClientRect(); return {d: Math.hypot(w.left + b.x - (r.left + r.width / 2), w.top + b.y - (r.top + r.height / 2))}; });
+      assert(ball.d < 90, 'the ball is back by its hand: ' + ball.d);
+      if (talking) assert(!TALK_LINES.fetched.includes(end.text) && end.text.length > 0, 'still its talk in the bubble: ' + end.text);
+      else assert(TALK_LINES.fetched.includes(end.text), 'it says it brought it back: ' + end.text);
+      if (talking) await p.evaluate(() => launcher.voice('done', ''));
+    }
+    // A balloon flung away floats up out of its reach: 퍼레 goes as near as it may, looks up at it and says it is too far.
+    await settle();
+    await p.evaluate(() => { const T = boards[0]._toys; T.clear(); T.fetch(T.out('balloon')); });
+    await p.clock.runFor(300);
+    await p.evaluate(() => {
+      const el = document.querySelector('.tb.balloon'), r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const at = (t, dx, dy) => el.dispatchEvent(new PointerEvent(t, {clientX: x + dx, clientY: y + dy, pointerId: 9, bubbles: true}));
+      at('pointerdown', 0, 0); for (let i = 1; i <= 6; i++) at('pointermove', -i * 22, -i * 14); at('pointerup', -132, -84);
+    });
+    let far = null;
+    for (let i = 0; i < 40 && !far; i++) { await p.clock.runFor(250); far = await p.evaluate(() => { const b = boards[0]._toys.find('balloon'); return b && b.reached != null ? {reached: b.reached, text: document.querySelector('.bubble').textContent} : null; }); }
+    assert(far && far.reached === false, 'the balloon up in the sky is beyond its reach: ' + JSON.stringify(far));
+    assert(TALK_LINES.far.includes(far.text), 'it says it is too far: ' + far.text);
+    assert.deepStrictEqual(flingPage.errors, []);
+  });
+  await flingPage.ctx.close();
+
+  // 퍼레와 대화 (its strip): it stood still from the first word of an answer to its end (pal loop: p.talking); now small moves.
+  const padTalk = await open(browser, '2026-11-26T14:30:00+09:00');
+  await check('퍼레와 대화: 퍼레 moves on its strip while it thinks and answers, calmly, with no sound bubbles over the talk', async () => {
+    const p = padTalk.page;
+    await p.evaluate(() => { boardChat(); }); await p.clock.runFor(3000);
+    const pal = () => p.evaluate(calm => { const c = document.querySelector('.chatpal'), bd = c.querySelector('.buddy'); return {t: c.style.transform, moves: calm.filter(m => bd.classList.contains(m)), bubble: c.querySelector('.bubble').classList.contains('on'), look: c.querySelector('.b-look').style.transform, talking: c.querySelector('.bot').classList.contains('talking')}; }, CALM);
+    await p.evaluate(() => { el('padMic').click(); launcher.voice('listening', ''); launcher.voice('thinking', '오늘 뭐 할까'); launcher.voice('speaking', '산책 어때? 바람이 좋대', 9000); });
+    const got = {t: new Set(), moves: new Set(), looks: new Set(), bubble: 0, talking: 0, n: 0};
+    for (let i = 0; i < 160; i++) { await p.clock.runFor(100); const s = await pal(); got.n++; got.t.add(s.t); s.moves.forEach(m => got.moves.add(m)); got.looks.add(s.look); if (s.bubble) got.bubble++; if (s.talking) got.talking++; if (i % 40 === 39) await p.evaluate(i => launcher.voice('speaking', ['그리고 저녁엔 국수!', '히히 좋지?', '바람이 시원해'][i % 3], 4000), i); }
+    assert(got.t.size + got.moves.size >= 4, 'it moves while it talks: places ' + got.t.size + ', motions ' + [...got.moves].join(' '));
+    assert(got.looks.size >= 2, 'its eyes move');
+    assert(got.talking >= got.n * .8, 'its mouth goes with the talk');
+    assert.strictEqual(got.bubble, 0, 'no sound bubble over the talk');
+    const big = [...got.moves].filter(m => !CALM.includes(m));
+    assert.deepStrictEqual(big, [], 'calm moves only');
+    await p.evaluate(() => launcher.voice('done', ''));
+    assert.deepStrictEqual(padTalk.errors, []);
+  });
+  await padTalk.ctx.close();
+
+  // 준, 2026-12-05: "더블클릭으로 대화 들어가는게 잘 안 먹혀", "대화하다가 중간에 대화와 무방하게 엉뚱한 프리셋 말풍선을 꺼내기도 해".
+  const taps = await open(browser, '2026-11-26T14:30:00+09:00');
+  await check('two taps open the talk: after a single tap a moment before, and with the second just off 퍼레', async () => {
+    const p = taps.page;
+    const box = () => p.evaluate(() => { const r = document.querySelector('.buddy').getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right}; });
+    const talking = () => p.evaluate(() => chatting && el('pad').classList.contains('on'));
+    let r = await box();
+    await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(1000);
+    assert.strictEqual(await talking(), false, 'one tap is not the talk');
+    r = await box();
+    await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(200); await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(600);
+    assert.strictEqual(await talking(), true, 'a tap a second before does not make the pair a poke');
+    await p.evaluate(() => launcher.back()); await p.clock.runFor(2500);
+    assert.strictEqual(await talking(), false, 'back closes the talk');
+    // The second tap lands just past its edge (it hopped, or walked off under the finger).
+    r = await box();
+    await p.touchscreen.tap(r.right - 6, r.y); await p.clock.runFor(180); await p.touchscreen.tap(r.right + 24, r.y); await p.clock.runFor(600);
+    assert.strictEqual(await talking(), true, 'the second tap just off 퍼레 counts');
+    await p.evaluate(() => launcher.back()); await p.clock.runFor(2500);
+    assert.strictEqual(await talking(), false, 'back closes the talk again');
+    // Three quick taps are still a poke, not the talk.
+    r = await box();
+    for (let i = 0; i < 3; i++) { await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(120); }
+    await p.clock.runFor(600);
+    assert.strictEqual(await talking(), false, 'three quick taps: poked');
+    assert.deepStrictEqual(taps.errors, []);
+  });
+  await check('no words of its own over the voice talk: a late answer to a tap and its news wait for the talk to end', async () => {
+    const p = taps.page;
+    await p.clock.runFor(60000);
+    const text = () => p.evaluate(() => document.querySelector('.bubble').textContent);
+    await p.evaluate(() => boardVoiceState('listening', ''));
+    await p.evaluate(() => { launcher.thought('그런데 말이야, 아까 그 노래 좋더라!'); launcher.thoughtFail(); });
+    await p.clock.runFor(1500);
+    assert.strictEqual(await text(), '듣고 있어…', 'a late line is not said over the talk');
+    const soon = { weather: { code: 2, temp: 12, day: false }, env: { battery: 80 }, life: { heart: 60 }, next: { title: '팀 회의', begin: Date.now() + 10 * 60000 } };
+    await p.evaluate(k => { k.next.begin = Date.now() + 10 * 60000; launcher.board(k); }, soon);
+    await p.clock.runFor(1500);
+    assert.strictEqual(await text(), '듣고 있어…', 'its news waits');
+    await p.evaluate(() => boardVoiceState('speaking', '응, 듣고 있어!', 1200)); await p.clock.runFor(2000);
+    assert.strictEqual(await text(), '응, 듣고 있어!');
+    await p.evaluate(() => boardVoiceState('idle', '')); await p.clock.runFor(500);
+    await p.evaluate(k => { k.next.begin = Date.now() + 9 * 60000; launcher.board(k); }, soon); await p.clock.runFor(1500);
+    assert((await text()).includes('팀 회의'), 'said once the talk ended: ' + await text());
+    assert.deepStrictEqual(taps.errors, []);
+  });
+  await taps.ctx.close();
+  const padHush = await open(browser, '2026-11-26T14:30:00+09:00');
+  await check('퍼레와 대화: none of its own sound bubbles for a while after a word is said, as before after that', async () => {
+    const p = padHush.page;
+    await p.evaluate(() => { boardChat(); }); await p.clock.runFor(3000);
+    const sound = () => p.evaluate(() => { const b = document.querySelector('.chatpal .bubble'); return b.classList.contains('on') && b.classList.contains('sfx'); });
+    await p.evaluate(() => { talkedAt = Date.now(); });
+    let during = 0, after = 0;
+    for (let i = 0; i < 160; i++) { await p.clock.runFor(500); if (await sound()) during++; }
+    for (let i = 0; i < 240; i++) { await p.clock.runFor(500); if (await sound()) after++; }
+    assert.strictEqual(during, 0, 'no sound bubble within 80 s of a word');
+    assert(after > 0, 'its own sounds come back after a quiet while');
+    assert.deepStrictEqual(padHush.errors, []);
+  });
+  await padHush.ctx.close();
 
   await browser.close();
   console.log(failed ? failed + ' failed' : 'all passed');
