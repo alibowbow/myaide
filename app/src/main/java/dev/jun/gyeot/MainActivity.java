@@ -3049,6 +3049,8 @@ public final class MainActivity extends Activity {
         bar.addView(composerInput, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "Gemini 음성 입력 · 초안에만 넣기", this::speakInComposer), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         composerSend = ui.sendButton("보내기", this::composerButton);
+        // An agent's words for this 작업창 room (FrontAgent: 음성조작 with the room in front).
+        FrontAgent.put(this, "작업창", composerInput, this::composerAction, this::workRunning, () -> { if (workRunning()) send(AssistantService.WORK_STOP, "thread", workId); });
         composerSend.setOnLongClickListener(v -> { if (!composerOffersVoice() || workVoice == null) return false; workVoice.settings(""); return true; });
         composerInput.addTextChangedListener(new TextWatcher() {
             private boolean blank = true;

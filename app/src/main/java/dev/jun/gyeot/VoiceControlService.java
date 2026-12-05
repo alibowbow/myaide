@@ -828,6 +828,28 @@ public final class VoiceControlService extends Service {
             show(stopped ? "하던 작업 멈췄어요" : "작업은 벌써 끝났어요", "");
             return;
         }
+        // The screen of this app in front that has its own AI (FrontAgent: the AI 브라우저, 작업창, 영상 대화, 선생님 …) takes what
+        // is for it (준: "Ai브라우저 화면을 띄운상태인데 음성조작으로 브라우저 자유자재 조작이 안돼"): "멈춰" stops its AI first, and
+        // the AI 브라우저's short orders said whole (새 탭, 탭 닫기, 새로고침, 뒤로, 아래로) are done there at once.
+        FrontAgent.Entry seen = FrontAgent.now();
+        FrontAgent.Entry front = seen == null || seen.main ? null : seen;
+        this.front = front;
+        if (front != null && VoiceWords.stopsJob(words) && FrontAgent.onMain(front::busy)) {
+            t.how = FAST;
+            FrontAgent.onMain(() -> { front.stop(); return true; });
+            remember(words, "작업 멈춤: " + front.name);
+            store.phoneLog("  · 음성조작 · " + front.name + "의 AI 작업 멈춤");
+            t.done = clock.getAsLong(); timed(t);
+            show(front.name + " 작업 멈췄어요", "");
+            return;
+        }
+        if (front != null && front.drives && (!playingNow() || ownerSure) && FrontAgent.onMain(() -> front.quick(words))) {
+            t.how = FAST; t.done = clock.getAsLong(); timed(t);
+            remember(words, "한 일: " + front.name + " · " + words);
+            store.phoneLog("  · 음성조작 · " + front.name + "에서 바로 함 · " + words);
+            rest();
+            return;
+        }
         // What the phone decides by itself, with no AI request (core/VoiceWords.local, in its order): the mode's model menu
         // ("모델 변경 메뉴 띄워줘"), the mode's own words (a bare 종료 is not the mode's while guidance or music runs), a model named,
         // the end of road guidance, the fast commands (다음 곡, 홈 화면 가 줘, 가로 모드로 …), "<자주 가는 곳>(으)로 가자", and
@@ -842,7 +864,11 @@ public final class VoiceControlService extends Service {
             case "command:TO_VOICE" -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null, "음성 대화로 바꿈"); switchTo(this, QuickVoiceActivity.VOICE); }); return; }
             case "command:TO_CONTROL" -> { show("지금 음성조작 모드예요", ""); return; }
             case "model" -> { changeModel(words); return; }
-            case "do" -> { t.how = FAST; act(local.act(), words, local.say(), mine, t); return; }
+            case "do" -> {
+                // "AI 타임스 사이트 들어가 줘" with the AI 브라우저 in front: its AI finds the site and goes in, in the tab shown.
+                if (front != null && front.drives && "search".equals(local.act().optString("tool"))) { toFront(front, words, "", t, playing); return; }
+                t.how = FAST; act(local.act(), words, local.say(), mine, t); return;
+            }
             case "ask" -> { t.how = FAST; ask(local.act(), words, "", t, playing); return; }
             default -> {}
         }
@@ -852,7 +878,15 @@ public final class VoiceControlService extends Service {
             JSONObject reach = OwnerReach.fast(words);
             if (reach != null && OwnerReach.direct(reach, playing, words, true)) { t.how = FAST; act(reach, words, "", mine, t, true); return; }
         }
-        if (pressSaid(words, mine, t)) return;
+        // A place named alone right after this mode started guidance is where to go instead (a misheard destination corrected:
+        // "충주보다 아울렛 테슬라 충전소" 10 s after guidance to "진주보다 원래 테슬라 충전소" was ignored, 디시전 58%).
+        long navAt = navigatedAt;
+        String instead = VoiceWords.rerouted(words, navigatedTo, navAt < 0 ? -1 : clock.getAsLong() - navAt, playing, ownerSure);
+        if (!instead.isEmpty()) {
+            store.phoneLog("  · 음성조작 · 방금 시작한 길안내를 고쳐 말함 · ‘" + navigatedTo + "’ → ‘" + instead + "’");
+            t.how = FAST; act(dev.jun.gyeot.core.Jsons.obj("tool", "navigate", "destination", instead), words, "", mine, t); return;
+        }
+        if ((front == null || !front.drives) && pressSaid(words, mine, t)) return;
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { failed(e.getMessage(), ""); return; }
         String engine = VoiceControl.engine(scope.engine(), ScopedModels.voiceConnections(store));
@@ -920,8 +954,10 @@ public final class VoiceControlService extends Service {
             case ASK -> {
                 // An order on the screen in front handed to the main chat ("와치리스트 켜 줘, 트레이딩뷰에서", "… 눌러 줘"): the phone
                 // agent does it on that app (VoiceWords.screenOrder), never an answer read aloud while nothing moves.
-                JSONObject job = onScreen(words);
-                if (job == null) hand(d, words, by, t, playing);
+                FrontAgent.Entry here = front;
+                JSONObject job = here != null && (here.drives && !VoiceControl.namesApp(words) || !here.drives && !VoiceWords.screenOrder(words)) ? null : onScreen(words);
+                if (job == null && here != null) toFront(here, words, by, t, playing);
+                else if (job == null) hand(d, words, by, t, playing);
                 else { store.phoneLog("  · 음성조작 · 화면 조작이라 메인 대화 대신 폰 작업으로 · " + job.optString("app")); decided(job, "", words, by, t, mine); }
             }
             case DO -> decided(d.act(), d.say(), words, by, t, mine);
@@ -935,11 +971,48 @@ public final class VoiceControlService extends Service {
     private void decided(JSONObject chosen, String say, String words, String by, VoiceSteps.Timing t, long mine) {
         boolean loud = playingNow();
         JSONObject meant = VoiceWords.meant(chosen, words);
+        FrontAgent.Entry here = front;
+        if (here != null && "phone_job".equals(meant.optString("tool")) && forFront(here, meant.optString("app"), words)) { toFront(here, words, by, t, loud); return; }
         // A call or a 카톡 to someone in 준's checked voice (바로 걸고 보내기): no question, the call placed (OwnerReach).
         boolean direct = ownerReach() && OwnerReach.direct(meant, loud, words, ownerSure);
         if (VoiceControl.dropped(meant, loud, words, ownerSure)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); }
         else if (!direct && VoiceControl.confirmFirst(meant, loud, words, ownerSure)) ask(chosen, words, by, t, loud);
         else act(chosen, words, direct ? "" : say, mine, t, direct);
+    }
+    /** The screen of this app in front with its own AI for the utterance being decided (FrontAgent; null none or the main chat). */
+    private volatile FrontAgent.Entry front;
+    /** When this mode last started guidance and where to (VoiceWords.rerouted: a place named alone soon after is where instead). */
+    private volatile long navigatedAt = -1;
+    private volatile String navigatedTo = "";
+    /**
+     * A phone job a model chose that is the screen in front's (FrontAgent): on this app, or no app named, or, with the AI 브라우저
+     * in front, any app but one the words call an app ("트레이딩뷰 앱 열어 줘" is the app; "트레이딩뷰 들어가 줘" there is the site).
+     */
+    private boolean forFront(FrontAgent.Entry here, String app, String words) {
+        String a = app == null ? "" : app.strip();
+        if (a.isEmpty() || a.equals(getPackageName()) || a.equals(MediaNow.label(this, getPackageName()))) return true;
+        return here.drives && !VoiceControl.namesApp(words);
+    }
+    /**
+     * The owner's words given to the screen of this app in front that has its own AI (FrontAgent), as if typed there and sent:
+     * the AI 브라우저 works on the tab shown, a chat answers there. The screen shows it, so the bubble goes back to 듣는 중 and
+     * nothing is said; a screen that could not take it is said aloud. While music plays, words that name no work are a lyric's
+     * unless the voice was checked to be the owner's (as a hand-over).
+     */
+    private void toFront(FrontAgent.Entry here, String words, String who, VoiceSteps.Timing t, boolean playing) {
+        if (VoiceBrief.dropped(words, playing, ownerSure)) { remember(words, "무시함 · 맡길 말 아님"); timed(t); rest(); return; }
+        stage(VoiceSteps.Stage.DOING, who);
+        boolean taken = FrontAgent.onMain(() -> here.take(words));
+        t.done = clock.getAsLong(); timed(t);
+        if (!taken) {
+            remember(words, "못 함: " + here.name);
+            store.phoneLog("  · 음성조작 · " + here.name + "에 보내지 못함 · " + words);
+            failed(here.name + "에 보내지 못했어요 · 화면에서 직접 보내 주세요", "");
+            return;
+        }
+        remember(words, "한 일: " + here.name + "에 보냄");
+        store.phoneLog("  · 음성조작 · 앞 화면(" + here.name + ")의 AI에게 보냄 · " + words);
+        rest();
     }
     /**
      * The words as a phone job, when they are an order on a screen (VoiceWords.screenOrder): on the installed app they name, else
@@ -998,7 +1071,7 @@ public final class VoiceControlService extends Service {
             if (asked != null && VoiceBrief.again(asked, words)) {
                 remember(words, "무시함 · 앞의 부탁과 같음"); t.done = clock.getAsLong(); timed(t);
                 store.phoneLog("  · 음성조작 · 앞의 부탁과 같아서 다시 맡기지 않음 · " + asked);
-                show(VoiceBrief.ALREADY, "");
+                handShow(VoiceBrief.ALREADY, "", VoiceControlBubble.SHOWN_MS);
                 return;
             }
         }
@@ -1023,13 +1096,24 @@ public final class VoiceControlService extends Service {
         remember(words, "한 일: 맡김 · " + (judged.isBlank() ? words : judged));
         store.phoneLog("  · 음성조작 · 메인 대화에 맡김" + (judged.isBlank() || judged.equals(words) ? "" : " · " + judged));
         // In the bubble only: the answer itself is what is said (준: "너무 말이 많아": "알아볼게요. 끝나면 말씀드릴게요" aloud before it).
-        show(ack, who); main.post(() -> { if (running) live().warm(); });
+        handShow(ack, who, VoiceControlBubble.SHOWN_MS); main.post(() -> { if (running) live().warm(); });
         long reply = id[0];
         // A long answer (a browser job, a slow search): said once that it goes on, so a quiet wait is not taken for nothing heard.
         main.postDelayed(() -> {
             if (!running || !briefsDue.contains(reply)) return;
-            show(VoiceBrief.STILL, "");
+            handShow(VoiceBrief.STILL, "", VoiceControlBubble.SHOWN_MS);
         }, VoiceBrief.STILL_MS);
+    }
+    /**
+     * A hand-over's own line (알아볼게요, 아직 알아보는 중, 앞의 부탁, the briefing's words) in the bubble, but not over the main chat:
+     * that screen shows the same request going on and its answer (준: "퍼레화면에 이게 안뜨게 해줘": '아직 알아보는 중이에요 · 끝나면
+     * 말씀드릴게요' lay over the chat's '이 답변 중지'). The phone log keeps the line; what is said aloud is said as before.
+     */
+    private void handShow(String line, String who, long shownMs) {
+        if (line == null || line.isBlank()) return;
+        FrontAgent.Entry here = FrontAgent.now();
+        if (here != null && here.main) { store.phoneLog("  · 음성조작 · " + line + " (메인 대화가 앞이라 말풍선 없이)"); rest(); return; }
+        show(line, who, shownMs);
     }
     /** A hand-over's reply ended (the work thread): its briefing read aloud, or why it could not answer. */
     private void briefed(long reply, String words) {
@@ -1040,12 +1124,12 @@ public final class VoiceControlService extends Service {
         if ("cancelled".equals(state)) { store.phoneLog("  · 음성조작 · 맡긴 답을 멈춤 · " + words); return; }
         if (!"done".equals(state) || m.optString("text").isBlank()) {
             String line = VoiceBrief.failed(m == null ? "" : m.optString("text"));
-            remember(words, "못 함: 맡긴 답"); show(line, ""); sayLine(line, false);
+            remember(words, "못 함: 맡긴 답"); handShow(line, "", VoiceControlBubble.SHOWN_MS); sayLine(line, false);
             return;
         }
         String spoken = VoiceBrief.spoken(m.optString("text"));
         remember(words, "답함: " + VoiceBrief.shown(spoken));
-        show(VoiceBrief.shown(spoken), "", VoiceBrief.SHOWN_MS);
+        handShow(VoiceBrief.shown(spoken), "", VoiceBrief.SHOWN_MS);
         sayLine(spoken, true);
     }
     /** Whether road guidance runs now (a navigation app's ongoing notice; false without 알림 접근). */
@@ -1087,7 +1171,8 @@ public final class VoiceControlService extends Service {
         if (apps == null) apps = launcherApps();
         JSONObject screen = screen(words);
         List<String> settings = new ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids());
-        VoiceDecision.Options options = VoiceDecision.options(words, apps, screen, settings, navigating);
+        FrontAgent.Entry here = front;
+        VoiceDecision.Options options = VoiceDecision.options(words, apps, screen, settings, navigating, here == null ? "" : here.name, here != null && here.drives);
         JSONObject response;
         try { response = decisions.apply(key, cancel).decide(VoiceDecision.request(input, options)); }
         catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
@@ -1220,6 +1305,10 @@ public final class VoiceControlService extends Service {
         stage(VoiceSteps.Stage.DOING, "");
         BuddyVoice.Outcome o = BuddyActs.run(this, act, words, true, false, (name, fix) -> show(name + " 열었는데 화면에 안 떴어요", ""), owner);
         t.done = clock.getAsLong(); timed(t);
+        String tool = act.optString("tool");
+        // Tried, opened or not: a place named again soon after is still where to go (a misheard one corrected).
+        if ("navigate".equals(tool)) { navigatedTo = act.optString("destination"); navigatedAt = clock.getAsLong(); }
+        else if ("navigate_end".equals(tool)) navigatedAt = -1;
         if (mine != epoch) return;
         String line = o == null ? VoiceControl.polite(BuddyTools.say(act))
             : VoiceControl.line(act.optString("tool"), said, o.say(), o.missed(), o.confirm() != null, BuddyTools.say(act));
@@ -1296,7 +1385,8 @@ public final class VoiceControlService extends Service {
         // 자주 가는 곳's words (집, 회사 …): "집으로 가자" is directions, not talk to a passenger.
         List<String> places = new ArrayList<>();
         try { for (dev.jun.gyeot.core.SavedPlaces.Saved one : store.savedPlaces()) if (!one.words().isEmpty() && places.size() < 8) places.add(one.words().get(0)); } catch (RuntimeException unreadable) {}
-        return new VoiceControl.Moment(playing, now, nav, navVoice, list, places);
+        FrontAgent.Entry here = front;
+        return new VoiceControl.Moment(playing, now, nav, navVoice, list, places, here == null ? "" : VoiceControl.frontLine(here.name, here.drives));
     }
     private boolean playingNow() { return plays.test(this); }
 
@@ -1646,7 +1736,7 @@ public final class VoiceControlService extends Service {
     private final class GeminiHearing implements Hearing {
         private final String key;
         private final Mic mic = new Mic(this::frame, this::hushed);
-        private final SpeechGate gate = new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52);
+        private final SpeechGate gate = SpeechGate.voice(100, VoiceSteps.HANG_MS);
         private final StringBuilder words = new StringBuilder();
         /** The words still coming in the open utterance (Gemini's interim transcription): the latest, and all together. */
         private String interimLast = "";
@@ -1772,7 +1862,7 @@ public final class VoiceControlService extends Service {
     /** Groq Whisper (free): each utterance the gate lets through, as a WAV file, written out when the gate closes. */
     private final class WhisperHearing implements Hearing {
         private final Mic mic = new Mic(this::frame, this::hushed);
-        private final SpeechGate gate = new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52);
+        private final SpeechGate gate = SpeechGate.voice(100, VoiceSteps.HANG_MS);
         private ByteArrayOutputStream utterance = new ByteArrayOutputStream();
         private VoiceSteps.Timing timing;
         private volatile boolean closed;

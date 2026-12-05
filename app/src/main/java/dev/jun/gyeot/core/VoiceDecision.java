@@ -86,7 +86,12 @@ public final class VoiceDecision {
      */
     public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings) { return options(words, apps, screen, settings, false); }
     /** navigating: road guidance runs now, so ending it is a choice too. */
-    public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings, boolean navigating) {
+    public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings, boolean navigating) { return options(words, apps, screen, settings, navigating, "", false); }
+    /**
+     * front: the screen of this app in front that has its own AI ("AI 브라우저", "영상 대화"; "" none, FrontAgent), which ask_ai
+     * then names; drives: that AI works on the screen itself, so its orders (a new tab, a site, a press, a scroll) are ask_ai.
+     */
+    public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings, boolean navigating, String front, boolean drives) {
         Map<String, String> c = new LinkedHashMap<>(); Map<String, JSONObject> acts = new LinkedHashMap<>();
         put(c, acts, "ignore", "Nothing to do: the words are not said to the phone (a navigation prompt, song lyrics, radio or TV, talk or a question to someone in the car, a fragment, or unclear)", obj("act", "ignore"));
         put(c, acts, "stop_mode", "The owner asks to turn this voice control off", obj("act", "stop"));
@@ -139,7 +144,11 @@ public final class VoiceDecision {
         if (!said.isEmpty()) put(c, acts, "phone_job", "Do a task in an app that takes several steps on the phone (more than opening an app or one of the options above), as the words say", obj("act", "do", "tool", "phone_job", "request", said));
         // 준's drive of 2026-12-04: "트레이딩뷰의 실스크 차트 분석해 줘" had no option (ignore 32%, then 19.8 s of Nemotron Ultra and
         // nothing): a request for the app's AI is handed to the main chat and its answer said (core/VoiceBrief).
-        if (!said.isEmpty()) put(c, acts, "ask_ai", "Hand the owner's request to the app's AI, which answers aloud: a question, an analysis (a stock or chart, TradingView), news, weather, prices, something to look up, sum up or brief, or work for the app (작업창, 연구실, the AI browser) that no option above does",
+        String inFront = front == null ? "" : front.strip();
+        if (!said.isEmpty()) put(c, acts, "ask_ai", inFront.isEmpty()
+            ? "Hand the owner's request to the app's AI, which answers aloud: a question, an analysis (a stock or chart, TradingView), news, weather, prices, something to look up, sum up or brief, or work for the app (작업창, 연구실, the AI browser) that no option above does"
+            : drives ? "Hand the owner's words to the AI of the screen in front (" + inFront + "), which works on that screen: open a new tab or a site, search, press a link or button, scroll, read or sum up the page, answer about it, or anything else for that screen no option above does"
+            : "Hand the owner's request to the AI of the screen in front (" + inFront + "): a question or a request for it, or anything no option above does",
             obj("act", "ask", "request", said));
         int n = 0;
         for (App app : apps == null ? List.<App>of() : apps) {

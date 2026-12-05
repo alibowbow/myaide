@@ -34,8 +34,11 @@ android {
         // (0.4.753: 음성조작이 말을 줄인다: 작업 끝·"알아볼게요"·"아직 알아보는 중"은 말풍선만, 브리핑은 2~3문장 300자 안에서 끝에
         //  덧붙이는 말 없이; "와치리스트 들어가죠"처럼 …죠·…자로 끝나는 화면 명령도 그 앱의 폰 작업; 모델이 음성 대화로 바꾸자고 해도
         //  준이 그렇게 말했을 때만 바뀐다)
-        versionCode 778
-        versionName '0.4.753'
+        // (0.4.754: 앞 화면에 AI가 있으면(AI 브라우저·작업창·영상 대화·선생님·연구실·프로젝트) 음성조작의 말을 그 AI가 받고, 브라우저의
+        //  새 탭·탭 닫기·새로고침·뒤로·스크롤은 AI 없이 바로; 메인 대화가 앞이면 맡기기 말풍선을 띄우지 않음; 음악·도로 소음 속에서도
+        //  목소리 문이 열리게 목소리 대역(300 Hz 위)으로 재고, 길안내를 막 시작한 1분 안에 장소 이름만 다시 말하면 그곳으로 다시 안내)
+        versionCode 779
+        versionName '0.4.754'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

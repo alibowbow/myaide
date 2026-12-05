@@ -1,5 +1,6 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.BrowserSpoken;
 import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.DialCall;
 import dev.jun.gyeot.core.GroqLimits;
@@ -57,6 +58,139 @@ final class VoiceControlRegression {
      * 2026-12-05 15:38 기록 (준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼", "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"):
      * "와치리스트 들어가죠." went to the main chat and its briefing was read aloud; a finished job said "… 끝났어! 눌러 봐요." aloud.
      */
+    /**
+     * 준 2026-12-05 저녁: "Ai브라우저 화면을 띄운상태인데 음성조작으로 브라우저 자유자재 조작이 안돼" ("현재 화면에 보이는 브라우저에서 탭을
+     * 하나 새로 띄워 줘" went to the main chat: "지금 보이는 브라우저에 새 탭을 직접 띄울 수는 없어요"), "모든 기능이 에이전트가 사용하기
+     * 쉽게 …": the screen in front with its own AI (FrontAgent) takes the words; the AI 브라우저's short orders are done at once.
+     */
+    private static void front1205() throws Exception {
+        java.util.Map<String, BrowserSpoken.Order> orders = new java.util.LinkedHashMap<>();
+        orders.put("새 탭 띄워 줘", BrowserSpoken.Order.NEW_TAB);
+        orders.put("현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘.", BrowserSpoken.Order.NEW_TAB);
+        orders.put("AI 브라우저에서 새 탭 열어줘", BrowserSpoken.Order.NEW_TAB);
+        orders.put("새 탭", BrowserSpoken.Order.NEW_TAB);
+        orders.put("탭 하나 더 열어 줘", BrowserSpoken.Order.NEW_TAB);
+        orders.put("새 탭 띄우죠", BrowserSpoken.Order.NEW_TAB);
+        orders.put("탭 닫아 줘", BrowserSpoken.Order.CLOSE_TAB);
+        orders.put("이 탭 닫아", BrowserSpoken.Order.CLOSE_TAB);
+        orders.put("새로고침해 줘", BrowserSpoken.Order.RELOAD);
+        orders.put("새로 고침", BrowserSpoken.Order.RELOAD);
+        orders.put("뒤로 가 줘", BrowserSpoken.Order.BACK);
+        orders.put("이전 페이지로", BrowserSpoken.Order.BACK);
+        orders.put("앞으로 가 줘", BrowserSpoken.Order.FORWARD);
+        orders.put("아래로 내려 줘", BrowserSpoken.Order.DOWN);
+        orders.put("좀 내려 줘", BrowserSpoken.Order.DOWN);
+        orders.put("스크롤 내려", BrowserSpoken.Order.DOWN);
+        orders.put("위로 올려 줘", BrowserSpoken.Order.UP);
+        orders.put("맨 위로", BrowserSpoken.Order.TOP);
+        orders.put("맨 아래로 가 줘", BrowserSpoken.Order.BOTTOM);
+        for (var e : orders.entrySet()) check(BrowserSpoken.of(e.getKey()) == e.getValue(), "the browser's own order: " + e.getKey() + " → " + BrowserSpoken.of(e.getKey()));
+        // More than one of them, or something else, is the browser AI's (it opens tabs, finds sites, presses and reads).
+        for (String w : new String[]{"AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.", "다음 페이지로 가 줘", "AI 타임스 사이트 들어가 줘", "로그인 버튼 눌러 줘",
+                "창 내려 줘", "사랑을 내려 줘 하늘에서", "탭댄스 열어 줘", "유튜브 열어 줘", "이 기사 요약해 줘", "홈 화면 가 줘", "다음 곡"})
+            check(BrowserSpoken.of(w) == null, "the browser AI's, not a short order: " + w);
+        check(!BrowserSpoken.done(BrowserSpoken.Order.NEW_TAB).isEmpty(), "what it did is said on the screen");
+        // The model and 디시전 hear the screen in front, and hand its orders to its AI.
+        String line = VoiceControl.frontLine("AI 브라우저", true);
+        String in = VoiceControl.input(new VoiceControl.Moment("", false, "", false, List.of(), List.of(), line), "새 탭 띄우고 AI 타임스 들어가 줘");
+        check(in.contains("앞 화면: AI 브라우저") && in.contains("ask"), "the model is told the AI 브라우저 is in front: " + in);
+        check(!VoiceControl.input(new VoiceControl.Moment("", false, "", false, List.of(), List.of()), "다음 곡").contains("앞 화면"), "nothing said with no such screen");
+        check(VoiceControl.frontLine("영상 대화", false).contains("질문") && VoiceControl.frontLine("", true).isEmpty(), "a chat's line, and none without a name");
+        VoiceDecision.Options browser = VoiceDecision.options("현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘", List.of(), null, List.of(), false, "AI 브라우저", true);
+        check(browser.criteria().get("ask_ai").contains("AI 브라우저") && browser.criteria().get("ask_ai").contains("new tab"), "디시전's ask_ai names the browser in front: " + browser.criteria().get("ask_ai"));
+        check(VoiceDecision.options("이 영상 요약해 줘", List.of(), null, List.of(), false, "영상 대화", false).criteria().get("ask_ai").contains("영상 대화"), "and a chat in front");
+        check(VoiceDecision.options("뉴스 알려 줘", List.of(), null, List.of()).criteria().get("ask_ai").contains("answers aloud"), "with none, the main chat's hand-over as before");
+        // "앱" says the phone's app, not a site in the browser.
+        for (String w : new String[]{"트레이딩뷰 앱 열어 줘", "카톡 어플에서 엄마 찾아 줘", "TradingView app 열어"}) check(VoiceControl.namesApp(w), "calls it an app: " + w);
+        for (String w : new String[]{"트레이딩뷰 들어가 줘", "AI 타임스 사이트 들어가 줘", "새 탭 띄워 줘"}) check(!VoiceControl.namesApp(w), "no app said: " + w);
+    }
+    /**
+     * 준: "음악나오거나 운전할때 당 주변소음 상황에서 목소리 인식을 잘 못하고 아무 반응이 없을때가 많아". The gate read the whole band's
+     * level, and road noise is mostly rumble: a voice as loud as the noise stood +3 dB over the floor where 9 was needed, so the gate
+     * never opened. 음성조작's gate (SpeechGate.voice) reads above 300 Hz with 6 dB: here, made car noise (rumble and a 90 Hz hum)
+     * and a made voice (a 130 Hz glottal buzz through three formants, in syllables); the full simulation with real speech clips is
+     * in SpeechGate's note.
+     */
+    /**
+     * 2026-12-05 18:45 (music on, 준's checked voice): "진주보다 원래 테슬라 충전소 안내해 줘" went to a misheard name; 10 s later
+     * "충주보다 아울렛 테슬라 충전소" was ignored (디시전 58%) and "진주 모다아울렛 슈퍼차저" took Nemotron Ultra 10 s. A place named
+     * alone right after this mode started guidance is where to go instead (VoiceWords.rerouted).
+     */
+    private static void reroute1205() {
+        String first = "진주보다 원래 테슬라 충전소";
+        check("충주보다 아울렛 테슬라 충전소".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 10_000, true, true)), "the log's correction 10 s on, owner over music");
+        check("진주 모다아울렛 슈퍼차저".equals(VoiceWords.rerouted("진주 모다아울렛 슈퍼차저", "충주보다 아울렛 테슬라 충전소", 12_000, true, true)), "the log's second correction (shares 아울)");
+        check("진주 모다아울렛 슈퍼차저".equals(VoiceWords.rerouted("진주 모다아울렛 슈퍼차저로.", first, 5_000, false, false)), "a particle and a stop are dropped");
+        check("사천역".equals(VoiceWords.rerouted("아니, 사천역", "사천집", 20_000, false, false)), "아니, … needs no likeness");
+        check("사천공항".equals(VoiceWords.rerouted("거기 말고 사천공항", "집", 20_000, false, false)), "거기 말고 …");
+        check("".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 61_000, false, true)), "more than a minute on: not a correction");
+        check("".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, -1, false, true)), "no guidance started by this mode");
+        check("".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 10_000, true, false)), "over music a voice not checked as the owner's");
+        check("충주보다 아울렛 테슬라 충전소".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 10_000, false, false)), "a quiet car: any voice");
+        for (String no : new String[]{"저기 주유소", "다음 휴게소", "휴게소", "주유소", "저기 휴게소 있다", "진주 휴게소 들를까?", "배고프다 휴게소 가자",
+                "진주 모다아울렛 슈퍼차저 가는 길에 커피 사 가자", "엄청 막히네", "테슬라 충전소 몇 개 남았어"})
+            check("".equals(VoiceWords.rerouted(no, first, 10_000, false, true)), "not a correction: " + no);
+        check("진주 모다아울렛".equals(VoiceWords.rerouted("진주 모다아울렛", first, 10_000, false, true)), "an outlet by its name");
+        check("".equals(VoiceWords.rerouted("사천역", "집", 10_000, false, true)), "nothing like where it went and no 아니: the model's");
+        check(!"".equals(VoiceWords.rerouted("남해 휴게소", "남해고속도로 휴게소", 10_000, false, true)), "a name ending like a verb stem (남해) stays a name");
+    }
+
+    private static void noise1205() {
+        java.util.Random r = new java.util.Random(5);
+        int frames = 120, n = frames * 1600;
+        double[] car = new double[n]; double b = 0;
+        for (int i = 0; i < n; i++) { b = 0.997 * b + r.nextGaussian(); car[i] = b + 6 * Math.sin(2 * Math.PI * 90 * i / 16000.0) + 3 * Math.sin(2 * Math.PI * 180 * i / 16000.0); }
+        double[] voice = new double[n];
+        double[] f = {700, 1200, 2500}, bw = {130, 150, 250};
+        for (int i = 0; i < n; i++) {
+            double t = i / 16000.0, v = 0;
+            for (int h = 1; h * 130 < 4000; h++) { double hz = h * 130, g = 0; for (int k = 0; k < 3; k++) g += 1 / (1 + Math.pow((hz - f[k]) / bw[k], 2)); v += g / Math.sqrt(h) * Math.sin(2 * Math.PI * hz * t + h); }
+            double syllable = Math.max(0, Math.sin(2 * Math.PI * 4 * t)); voice[i] = v * syllable;
+        }
+        int from = 40 * 1600, to = 70 * 1600; // 3 s of words after 4 s of the road
+        double nr = rms(car, 0, n), vr = rms(voice, from, to, true);
+        for (double snr : new double[]{0, 5}) {
+            byte[][] pcm = mix(car, voice, from, to, 0.03 / nr, 0.03 * Math.pow(10, snr / 20) / vr);
+            int before = openDuring(new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52), pcm, 40, 70), after = openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), pcm, 40, 70);
+            System.out.println("음성조작 목소리 문 · 자동차 소음 " + (int) snr + "dB: 말 30칸 중 연 칸 전 " + before + " → 후 " + after);
+            check(after >= 20, "the voice over road noise at " + snr + " dB opens the gate for most of it: " + after);
+            check(after > before, "more than the whole band's gate: " + before + " → " + after);
+        }
+        byte[][] road = mix(car, voice, 0, 0, 0.03 / nr, 0);
+        check(openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), road, 0, frames) == 0, "the road alone never opens it");
+        // A soft voice in a quiet room (−50 dB over a −70 dB room) is still heard; the room alone is not.
+        double[] room = new double[n]; for (int i = 0; i < n; i++) room[i] = r.nextGaussian();
+        byte[][] quiet = mix(room, voice, from, to, Math.pow(10, -70 / 20.0), Math.pow(10, -50 / 20.0) / vr);
+        check(openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), quiet, 40, 70) >= 15, "a soft voice in a quiet room");
+        check(openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), mix(room, voice, 0, 0, Math.pow(10, -70 / 20.0), 0), 0, frames) == 0, "the quiet room alone");
+        check(SpeechGate.VOICE_HZ == 300 && SpeechGate.VOICE_MARGIN == 6 && SpeechGate.VOICE_QUIETEST == -55, "the values the simulation chose");
+    }
+    private static double rms(double[] x, int from, int to) { return rms(x, from, to, false); }
+    /** RMS over [from, to); active: only the samples of frames with sound (the voice's syllables, not its gaps). */
+    private static double rms(double[] x, int from, int to, boolean active) {
+        double sum = 0; int count = 0;
+        for (int f = from; f + 1600 <= to; f += 1600) {
+            double e = 0; for (int i = f; i < f + 1600; i++) e += x[i] * x[i];
+            if (active && e / 1600 < 1e-9) continue;
+            sum += e; count += 1600;
+        }
+        return Math.sqrt(sum / Math.max(1, count));
+    }
+    private static byte[][] mix(double[] noise, double[] voice, int from, int to, double ng, double vg) {
+        int frames = noise.length / 1600; byte[][] out = new byte[frames][3200];
+        for (int i = 0; i < frames * 1600; i++) {
+            double v = noise[i] * ng + (i >= from && i < to ? voice[i] * vg : 0);
+            short s = (short) Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+            out[i / 1600][2 * (i % 1600)] = (byte) s; out[i / 1600][2 * (i % 1600) + 1] = (byte) (s >> 8);
+        }
+        return out;
+    }
+    /** Frames in [fromFrame, toFrame) the gate had open (sent). */
+    private static int openDuring(SpeechGate g, byte[][] pcm, int fromFrame, int toFrame) {
+        int open = 0;
+        for (int i = 0; i < pcm.length; i++) { SpeechGate.Step st = g.push(pcm[i]); if (i >= fromFrame && i < toFrame && (g.open() || st.closed())) open++; }
+        return open;
+    }
     private static void quiet1205() throws Exception {
         // Suggesting endings are orders on the screen too.
         for (String w : new String[]{"와치리스트 들어가죠.", "와치리스트 들어가자", "관심종목 열죠", "차트 띄우죠", "LAES 누르죠", "설정 들어갑시다", "와치리스트 들어가 줘"})
@@ -270,7 +404,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

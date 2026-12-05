@@ -424,6 +424,7 @@ public final class SchoolActivity extends Activity {
         bar.addView(model, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         send = ui.sendButton("질문 보내기", () -> { if (t.id().equals(thinkingFor)) stop(); else submit(t); });
+        FrontAgent.put(this, "선생님", input, () -> submit(t), () -> thinkingFor != null, this::stop);
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         return composer;

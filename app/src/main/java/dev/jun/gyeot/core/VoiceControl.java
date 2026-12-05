@@ -218,11 +218,27 @@ public final class VoiceControl {
      * What the model is told of the moment: what plays ("" for nothing; "아이유 - 좋은 날 · 멜론"), whether navigation runs
      * ("" for none; "네이버 지도"), whether the navigation voice was speaking as these words were heard, and the recent utterances.
      */
-    public record Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent, List<String> places) {
-        public Moment { playing = playing == null ? "" : playing; navigation = navigation == null ? "" : navigation; recent = recent == null ? List.of() : recent; places = places == null ? List.of() : places; }
+    public record Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent, List<String> places, String front) {
+        public Moment { playing = playing == null ? "" : playing; navigation = navigation == null ? "" : navigation; recent = recent == null ? List.of() : recent; places = places == null ? List.of() : places; front = front == null ? "" : front; }
+        /** With no screen of the app in front that has its own AI. */
+        public Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent, List<String> places) { this(playing, playingNow, navigation, navSpeaking, recent, places, ""); }
         /** Without the saved places' words (자주 가는 곳: "집", "회사" …). */
         public Moment(String playing, boolean playingNow, String navigation, boolean navSpeaking, List<Heard> recent) { this(playing, playingNow, navigation, navSpeaking, recent, List.of()); }
         public static final Moment NONE = new Moment("", false, "", false, List.of());
+    }
+
+    private static final Pattern APP_WORD = Pattern.compile("(앱|어플|애플리케이션|어플리케이션)(을|를|에서|으로|로|에|은|는|도|이|가)?(\\s|$)|\\bapp\\b", Pattern.CASE_INSENSITIVE);
+    /** The words call what they name an app ("트레이딩뷰 앱 열어 줘", "카톡 어플에서"): the phone's app, not a site in the AI 브라우저. */
+    public static boolean namesApp(String words) { return words != null && APP_WORD.matcher(words).find(); }
+
+    /**
+     * The screen of this app in front that has its own AI, as the model reads it (FrontAgent): "" for none. drives: that AI
+     * works on the screen itself (the AI 브라우저: tabs, sites, presses, scrolling), so orders for the screen go to it as ask.
+     */
+    public static String frontLine(String name, boolean drives) {
+        if (name == null || name.isBlank()) return "";
+        return drives ? name.strip() + " (이 화면의 AI가 새 탭·사이트 열기·검색·누르기·스크롤·읽기를 한다: 이 화면에서 할 일이나 이 화면에 대한 말은 ask)"
+            : name.strip() + " (이 화면의 AI에게 하는 질문·부탁은 ask)";
     }
 
     /** The input for one utterance: the moment, the recent words (oldest first), then the words heard now. */
@@ -232,6 +248,7 @@ public final class VoiceControl {
         b.append("길안내: ").append(m.navigation().isEmpty() ? "꺼짐" : m.navigation() + " 길안내 중").append('\n');
         if (m.navSpeaking()) b.append("이 말이 들릴 때 길안내 음성이 나오고 있었다.\n");
         if (!m.places().isEmpty()) b.append("자주 가는 곳: ").append(String.join(", ", m.places())).append('\n');
+        if (!m.front().isEmpty()) b.append("앞 화면: ").append(m.front()).append('\n');
         b.append("\n[최근에 들린 말]\n");
         if (m.recent().isEmpty()) b.append("없음\n");
         for (Heard h : m.recent()) b.append("- ").append(Math.max(1, Math.round(h.agoMs() / 1000.0))).append("초 전: \"").append(h.words()).append("\" → ").append(h.outcome()).append('\n');

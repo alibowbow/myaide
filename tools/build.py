@@ -355,6 +355,29 @@ def check_composers():
     print('Model line and model menu under every chat input: ok')
 
 
+def front_agent_violations(root=ROOT):
+    """Chat inputs an agent cannot reach: a screen with a send button (ui.sendButton) or the AI 브라우저's composer that does not
+    put itself in FrontAgent (see check_front_agents)."""
+    java = root / 'app/src/main/java/dev/jun/gyeot'
+    found = []
+    for f in sorted(java.glob('*.java')):
+        if f.name in ('Ui.java', 'BrowserComposer.java', 'FrontAgent.java'): continue
+        code = java_code(f.read_text(encoding='utf-8'))
+        if ('ui.sendButton(' in code or 'new BrowserComposer(' in code) and 'FrontAgent.put(' not in code:
+            found.append(f'{f.name}: its chat input is not in FrontAgent (FrontAgent.put(activity, name, field, send, busy, stop))')
+    return found
+
+
+def check_front_agents():
+    """Every chat input is reachable by the agents (준: "Ai브라우저 화면을 띄운상태인데 음성조작으로 브라우저 자유자재 조작이 안돼",
+    "모든 기능이 에이전트가 사용하기 쉽게 유기적으로 에이전트 친화적인 환경을 조성해줘"): 음성조작 gives the words to the screen
+    in front through FrontAgent, so a new chat screen that does not put its field there would be one the agents cannot use."""
+    found = front_agent_violations()
+    if found:
+        raise SystemExit('A chat input the agents cannot reach: ' + '; '.join(found))
+    print('Every chat input reachable by the agents (FrontAgent): ok')
+
+
 def java_code(text):
     """Java source with its comments taken out, lines kept (string and char literals kept, so "https://" or "*/*" do not start one)."""
     out, i, n = [], 0, len(text)
@@ -798,6 +821,7 @@ if __name__ == '__main__':
     javac(['-encoding', 'UTF-8', '-d', voice_control, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceControlRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_control, jars[-1]))), 'dev.jun.gyeot.VoiceControlRegression'])
     check_composers()
+    check_front_agents()
     check_popups()
     check_commands()
     check_release_build()

@@ -145,6 +145,8 @@ final class MainChatPage implements AutoCloseable {
         mic = ui.bareIcon(R.drawable.ic_mic, TEXT, MIC, this::dictate); holdToTalk(mic);
         composer.addView(mic, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         sendButton = ui.sendButton("메시지 보내기", () -> { if (offersVoice()) voice.start(); else send(); });
+        // An agent's words for the main chat (FrontAgent; 음성조작 hands over to it with its spoken briefing, see main).
+        FrontAgent.put(activity, "메인 대화", input, true, false, words -> { if (stopped) return false; input.setText(words); send(); return input.length() == 0; }, null, null, null);
         sendButton.setOnLongClickListener(v -> { if (!offersVoice()) return false; voice.settings(""); return true; });
         composer.addView(sendButton, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         // Under the field, small and quiet as in 작업창 and the other chats: the model that answers the next message (its name

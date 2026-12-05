@@ -289,6 +289,11 @@ public final class BrowserActivity extends Activity {
         deepChip.setVisibility(View.GONE); deepChip.setContentDescription("끝까지 조사 켜짐, 눌러서 끄기"); deepChip.setOnClickListener(v -> deep(false));
         LinearLayout.LayoutParams deepParams = new LinearLayout.LayoutParams(-2, -2); deepParams.bottomMargin = ui.dp(6); pane.addView(deepChip, deepParams);
         composer.addTo(pane);
+        // 음성조작 and any agent with the AI 브라우저 in front give their words here (FrontAgent): this screen's AI works on the tab
+        // shown, and its short orders (새 탭, 탭 닫기, 새로고침, 뒤로, 스크롤) are done at once (준: "Ai브라우저 화면을 띄운상태인데
+        // 음성조작으로 브라우저 자유자재 조작이 안돼").
+        FrontAgent.put(this, "AI 브라우저", getWindow().getDecorView(), false, true, this::spoken, this::spokenOrder,
+            () -> engine != null && engine.running(), () -> { if (engine != null && engine.running()) engine.stop("AI 작업을 중지했어요"); });
         modelLine = composer.modelLine;
         updateComposerLines(false);
         return pane;
@@ -1281,6 +1286,43 @@ public final class BrowserActivity extends Activity {
             followNextConversation = true;
             if (failed) toast("작업이 중단됐어요. 요청은 이 탭의 대화에 보관했어요.");
         } else if (failed) toast("작업을 시작하지 못했어요. 입력은 유지했어요.");
+    }
+    /**
+     * Words an agent gives this screen (FrontAgent: 음성조작's order with the browser in front), sent as if typed in the panel: a
+     * new task on the tab shown, or an instruction added to the one that runs. A draft in the field is kept. False when it was
+     * not taken (no connection, the tab still loading its memory).
+     */
+    private boolean spoken(String words) {
+        if (engine == null || engine.current == null || engine.historyRestorePending() || words == null || words.isBlank()) return false;
+        setPaneVisible(true);
+        String draft = request.getText().toString();
+        BrowserEngine.Tab target = engine.current; String before = target.task.snapshot(); long lease = engine.lease();
+        submit(words.strip(), words.strip(), false);
+        boolean taken = engine.current == target && (!before.equals(target.task.snapshot()) || engine.lease() != lease);
+        if (!draft.isBlank() && request.length() == 0 && !draft.strip().equals(words.strip())) { request.setText(draft); request.setSelection(request.length()); }
+        return taken;
+    }
+    /** A short order of the browser's said whole (core/BrowserSpoken): done here at once, with no AI. */
+    private boolean spokenOrder(String words) {
+        dev.jun.gyeot.core.BrowserSpoken.Order o = dev.jun.gyeot.core.BrowserSpoken.of(words);
+        BrowserEngine.Tab tab = engine == null ? null : engine.current;
+        if (o == null || tab == null || engine.historyRestorePending()) return false;
+        boolean done = true;
+        switch (o) {
+            case NEW_TAB -> { try { saveDraft(); if (dictation != null) dictation.cancel(); engine.newTab("https://www.google.com/", true); } catch (Exception refused) { toast(refused.getMessage()); return true; } }
+            case CLOSE_TAB -> { if (engine.tabs.size() <= 1) { toast("마지막 탭이라 닫지 않았어요"); return true; } hideKeyboard(); engine.close(tab); }
+            case RELOAD -> { if (!pageReady(tab)) { toast("페이지를 준비 중이에요"); return true; } engine.manual(); tab.session.reload(); }
+            case BACK -> done = goBackInPage();
+            case FORWARD -> done = goForwardInPage();
+            case DOWN, UP, TOP, BOTTOM -> {
+                org.mozilla.geckoview.PanZoomController pan = tab.session.getPanZoomController();
+                if (o == dev.jun.gyeot.core.BrowserSpoken.Order.TOP) pan.scrollToTop();
+                else if (o == dev.jun.gyeot.core.BrowserSpoken.Order.BOTTOM) pan.scrollToBottom();
+                else pan.scrollBy(org.mozilla.geckoview.ScreenLength.zero(), org.mozilla.geckoview.ScreenLength.fromVisualViewportHeight(o == dev.jun.gyeot.core.BrowserSpoken.Order.DOWN ? 0.8 : -0.8), org.mozilla.geckoview.PanZoomController.SCROLL_BEHAVIOR_SMOOTH);
+            }
+        }
+        if (done) toast(dev.jun.gyeot.core.BrowserSpoken.done(o));
+        return true;
     }
     /** Runs the newest request again exactly as it was sent, context included. */
     private void again() { if (engine.lastRequest.isBlank()) return; run(engine.lastAsk.isBlank() ? "같은 지시 다시 실행" : engine.lastAsk, engine.lastRequest); }

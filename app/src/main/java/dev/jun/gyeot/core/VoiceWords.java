@@ -339,7 +339,7 @@ public final class VoiceWords {
     /** A place anyone goes to by its name (…역, 터미널, 공항, 시청, 병원 …): never one of the user's saved places by a likeness of sound. */
     private static final Pattern PUBLIC = Pattern.compile("(?:역|기차역|간이역|터미널|정류장|정류소|공항|항|시청|군청|구청|도청|주민센터|행정복지센터|병원|의원|보건소|공원|대학교|대학|"
         + "학교|시장|마트|백화점|아울렛|해수욕장|해변|휴게소|나들목|IC|ic|톨게이트|대교|성당|교회|도서관|박물관|미술관|경찰서|지구대|소방서|우체국|은행|호텔|리조트|"
-        + "캠핑장|골프장|경기장|체육관|운동장|수목원|유원지|산|섬|항구|부두|댐|저수지|광장|타워)$");
+        + "캠핑장|골프장|경기장|체육관|운동장|수목원|유원지|산|섬|항구|부두|댐|저수지|광장|타워|충전소|슈퍼차저|충전기|주유소|주차장)$");
     /** 퍼레 called at the start ("퍼레야, …"). */
     private static final Pattern CALLED = Pattern.compile("^(?:들)?퍼레(?:야|아)?[\\s,.!~]*");
     /**
@@ -374,6 +374,51 @@ public final class VoiceWords {
             return one;
         }
         return "";
+    }
+
+    // ── a destination corrected right after guidance started ───────────────────────
+
+    /** How long after this mode started guidance a place named alone is taken as where to go instead. */
+    public static final long REROUTE_MS = 60_000;
+    /** "아니", "거기 말고": a change of where to go said outright (then the new place need not look like the old one). */
+    private static final Pattern NOT_THAT = Pattern.compile("^(?:아니|아니야|아니요|아뇨|아니고|아니라|그게\\s*아니라|(?:아니\\s*)?(?:거기|그거|그곳)\\s*말고)[,\\s]+");
+    /** A word that makes the words a sentence (a passenger, the radio: "저기 휴게소 있다"), not a place named alone. */
+    private static final Pattern SAID_AS_SENTENCE = Pattern.compile("(?:줘|줘요|주세요|해줘|해요|하자|했어|했네|가자|갈래|갈까|가요|있어|있다|있네|없어|없다|봐|봐요|네요|어요|아요|습니다|니다|이야|예요|에요|이다|거든|잖아|싶어|싶다|고파|고프다)$");
+    /** A place with no name of its own ("저기 주유소", "다음 휴게소", "휴게소"): not a destination. */
+    private static final Pattern NO_NAME = Pattern.compile("^(?:저기|여기|거기|저쪽|이쪽|그쪽|저|이|그|다음|앞|옆|근처|아까|무슨|어느|어떤|이번|저번|가까운|제일|첫|첫번째)*$");
+    /**
+     * Where to go instead when a place is named alone soon after this mode started guidance to one (sinceNav: ms since, -1 for
+     * none; before: where it went): a misheard destination corrected (2026-12-05 18:45, music on, 준's voice: "진주보다 원래
+     * 테슬라 충전소 안내해 줘" went to a misheard name, then "충주보다 아울렛 테슬라 충전소" was ignored, 디시전 58%, and "진주
+     * 모다아울렛 슈퍼차저" took Nemotron Ultra 10 s). The words must end in a place anyone goes to by its name (…충전소, …슈퍼차저,
+     * …역, …휴게소) with a name before it, and share two letters with where it went, unless they say it is not that ("아니,
+     * …", "거기 말고 …"); "" for anything else: more than five words or 25 letters, a question, a sentence (…있다, …했어), a place
+     * with no name ("저기 주유소"), over music in a voice not checked as the owner's.
+     */
+    public static String rerouted(String words, String before, long sinceNav, boolean playing, boolean owner) {
+        if (words == null || sinceNav < 0 || sinceNav > REROUTE_MS || playing && !owner) return "";
+        String t = CALLED.matcher(words.strip()).replaceFirst("").strip();
+        if (t.contains("?") || t.contains("？")) return "";
+        t = t.replaceAll("[.!。！~]+$", "").strip();
+        Matcher not = NOT_THAT.matcher(t);
+        boolean changed = not.lookingAt();
+        if (changed) t = t.substring(not.end()).strip();
+        t = t.replaceAll("(?:으로|로|에|까지|쪽으로|쪽)$", "").strip();
+        if (t.isEmpty() || t.length() > 25) return "";
+        String[] w = t.split("[\\s,]+");
+        if (w.length > 5) return "";
+        for (String one : w) if (SAID_AS_SENTENCE.matcher(one).find()) return "";
+        String flat = t.replaceAll("[\\s,]+", "");
+        Matcher end = PUBLIC.matcher(flat);
+        if (!end.find()) return "";
+        String name = flat.substring(0, end.start());
+        if (name.length() < 2 || NO_NAME.matcher(name).matches()) return "";
+        if (!changed && !sharesTwo(flat, before == null ? "" : before.replaceAll("[\\s,.]+", ""))) return "";
+        return t;
+    }
+    private static boolean sharesTwo(String a, String b) {
+        for (int i = 0; i + 2 <= a.length(); i++) if (b.contains(a.substring(i, i + 2))) return true;
+        return false;
     }
 
     // ── a waiting question's yes ──────────────────────────────────────────────────

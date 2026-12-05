@@ -788,6 +788,85 @@ public class VoiceControlTests {
         }
     }
 
+    /**
+     * 준 2026-12-05 저녁: "Ai브라우저 화면을 띄운상태인데 음성조작으로 브라우저 자유자재 조작이 안돼" ("현재 화면에 보이는 브라우저에서 탭을
+     * 하나 새로 띄워 줘" went to the main chat: "지금 보이는 브라우저에 새 탭을 직접 띄울 수는 없어요"), "모든 기능이 에이전트가 사용하기
+     * 쉽게 …", and "퍼레화면에 이게 안뜨게 해줘" ('아직 알아보는 중이에요 · 끝나면 말씀드릴게요' over the main chat). A fake screen in
+     * front (FrontAgent.pretend) and a fake 디시전: the AI 브라우저's short orders are done there with no AI, the rest goes to its AI
+     * (never the main chat), 멈춰 stops it, one it cannot take is said; with the main chat in front a hand-over lays no bubble over it.
+     */
+    @Test public void aScreenWithItsOwnAiInFrontTakesTheWords() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        VoiceControlService.Briefs realBriefs = VoiceControlService.briefs;
+        GroqWork.Net realNet = GroqWork.net;
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>()), handed = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<String> taken = java.util.Collections.synchronizedList(new ArrayList<>()), quick = java.util.Collections.synchronizedList(new ArrayList<>());
+        String[] choice = {"ask_ai"}; boolean[] busy = {false}, stopped = {false}, refuse = {false};
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = k -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> { asked.add(body.toString()); return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice[0]).put("confidence", 0.9))); };
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { throw new IllegalStateException("no LLM here"); };
+            VoiceControlService.briefs = new VoiceControlService.Briefs() {
+                @Override public long ask(AppStore s, String words, String note, MainChatEngine.Listener listener) { handed.add(words); return 70 + handed.size(); }
+                @Override public org.json.JSONObject reply(AppStore s, long id) { return null; }
+            };
+            FrontAgent.pretend = new FrontAgent.Entry(null, "AI 브라우저", null, false, true, words -> { if (refuse[0]) return false; taken.add(words); return true; },
+                words -> { if (dev.jun.gyeot.core.BrowserSpoken.of(words) == null) return false; quick.add(words); return true; }, () -> busy[0], () -> stopped[0] = true);
+            // The browser's own orders: at once, no AI.
+            hear(service, "현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘.");
+            hear(service, "아래로 내려 줘");
+            assertEquals("done by the browser itself · " + store.phoneLogText(), List.of("현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘.", "아래로 내려 줘"), quick);
+            assertTrue("no 디시전 asked for them", asked.isEmpty());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("AI 브라우저에서 바로 함"));
+            // A site, a page's button, anything else: the browser's AI, on the tab shown, never the main chat.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)); idle();
+            hear(service, "AI 타임스 사이트 들어가 줘");
+            hear(service, "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.");
+            choice[0] = "phone_job";
+            hear(service, "로그인 버튼 눌러 줘");
+            assertTrue("디시전 heard the browser in front: " + asked, !asked.isEmpty() && asked.get(asked.size() - 1).contains("screen in front (AI 브라우저)"));
+            assertEquals("all three to the browser's AI · " + store.phoneLogText(), List.of("AI 타임스 사이트 들어가 줘", "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.", "로그인 버튼 눌러 줘"), taken);
+            assertTrue("none to the main chat: " + handed, handed.isEmpty());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("앞 화면(AI 브라우저)의 AI에게 보냄"));
+            // 멈춰 stops its AI while it works, with no AI asked.
+            busy[0] = true; int before = asked.size();
+            hear(service, "멈춰");
+            assertTrue("its AI stopped", stopped[0]); assertEquals(before, asked.size());
+            assertTrue(store.status, store.status.contains("멈췄어요"));
+            // A screen that cannot take it: said, aloud as any failure.
+            busy[0] = false; refuse[0] = true; choice[0] = "ask_ai";
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)); idle();
+            hear(service, "이 기사 요약해 줘");
+            assertEquals("AI 브라우저에 보내지 못했어요 · 화면에서 직접 보내 주세요", store.status);
+            // With the main chat in front the hand-over goes there as before, and its lines lie over nothing.
+            FrontAgent.pretend = new FrontAgent.Entry(null, "메인 대화", null, true, false, words -> true, null, null, null);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)); idle();
+            String status = store.status;
+            hear(service, "나스닥 뉴스 알려 줘");
+            assertEquals("handed to the main chat", List.of("나스닥 뉴스 알려 줘"), handed);
+            assertEquals("no bubble line over the main chat", status, store.status);
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("(메인 대화가 앞이라 말풍선 없이)"));
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(dev.jun.gyeot.core.VoiceBrief.STILL_MS + 1000)); settle();
+            assertEquals("nor its '아직 알아보는 중'", status, store.status);
+            // With nothing of the app in front, the hand-over's line shows as before.
+            FrontAgent.pretend = null;
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)); idle();
+            hear(service, "비트코인 시세 알려 줘");
+            assertTrue("shown with no screen of ours in front: " + store.status, store.status.endsWith(dev.jun.gyeot.core.VoiceBrief.LATER));
+        } finally {
+            FrontAgent.pretend = null;
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient;
+            VoiceControlService.briefs = realBriefs; GroqWork.net = realNet; service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
+
     /** Gemini 디시전 as the judge: one Decisions request over the phone's options (a fake client here, never Gemini), no LLM. */
     @Test public void decisionJudgesWithoutAnLlm() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
@@ -1100,6 +1179,64 @@ public class VoiceControlTests {
         } finally {
             notices.clear(); GroqWork.net = real; BuddyActs.installed = null; PhoneService.keys = null; BuddyActs.navigationEnder = null;
             service.onDestroy(); store.settings.edit().remove("savedPlaces").commit();
+        }
+    }
+
+    /**
+     * 2026-12-05 18:45 (music on, 준's checked voice): guidance went to a misheard "진주보다 원래 테슬라 충전소"; then "충주보다 아울렛
+     * 테슬라 충전소" was ignored (디시전 58%) and "진주 모다아울렛 슈퍼차저" took Nemotron Ultra 10 s. A place named alone within a
+     * minute of the guidance this mode started is where to go instead, with no AI request; later, or a place with no name, or a
+     * sentence, is the AI's as before.
+     */
+    @Test public void aPlaceNamedRightAfterGuidanceIsWhereToGoInstead() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        GroqWork.Net realNet = GroqWork.net;
+        List<org.json.JSONObject> decisions = new ArrayList<>(); List<String> llm = new ArrayList<>();
+        String[] choice = {"navigate"}; double[] confidence = {0.78};
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = s -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> {
+                decisions.add(body);
+                return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice[0]).put("confidence", confidence[0])));
+            };
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            hear(service, "진주보다 원래 테슬라 충전소 안내해 줘.");
+            assertEquals("the first is the 디시전's", 1, decisions.size());
+            assertTrue("guidance to it: " + store.phoneLogText(), store.phoneLogText().contains("길안내 ‘진주보다 원래 테슬라 충전소’"));
+
+            choice[0] = "ignore"; confidence[0] = 0.58; now += 10_000;
+            hear(service, "충주보다 아울렛 테슬라 충전소");
+            assertEquals("no 디시전 request for the correction", 1, decisions.size());
+            assertEquals("빠른 길", VoiceControlService.lastTiming.how);
+            assertTrue("guidance to the place said instead: " + store.phoneLogText(), store.phoneLogText().contains("길안내 ‘충주보다 아울렛 테슬라 충전소’"));
+            assertTrue("and why, in the phone log", store.phoneLogText().contains("방금 시작한 길안내를 고쳐 말함 · ‘진주보다 원래 테슬라 충전소’ → ‘충주보다 아울렛 테슬라 충전소’"));
+
+            now += 12_000;
+            hear(service, "진주 모다아울렛 슈퍼차저");
+            assertEquals("the second correction too, with no AI", 1, decisions.size());
+            assertTrue(store.phoneLogText().contains("길안내 ‘진주 모다아울렛 슈퍼차저’"));
+            assertTrue("no LLM", llm.isEmpty());
+
+            // A place with no name of its own, or a sentence, is not a correction: the 디시전 judges it.
+            now += 5_000;
+            hear(service, "저기 주유소");
+            assertEquals("‘저기 주유소’ goes to the 디시전", 2, decisions.size());
+            hear(service, "저기 휴게소 있다");
+            assertEquals("a sentence goes to the 디시전", 3, decisions.size());
+
+            // More than a minute after the last guidance: the 디시전's again.
+            now += 61_000;
+            hear(service, "진주 모다아울렛 슈퍼차저");
+            assertEquals("a minute on it is not taken as a correction", 4, decisions.size());
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; GroqWork.net = realNet; service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
         }
     }
 

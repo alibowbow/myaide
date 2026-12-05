@@ -200,6 +200,7 @@ public final class ProjectActivity extends Activity implements ProjectMaker.List
         model = ModelLine.make(this, ui, v -> chooseModel()); model.setMinHeight(ui.dp(44));
         bar.addView(model, new LinearLayout.LayoutParams(0, -2, 1));
         send = ui.sendButton("보내기", () -> { if (maker.busy(id)) maker.stop(id); else submit(); });
+        FrontAgent.put(this, "프로젝트", input, this::submit, () -> maker.busy(id), () -> maker.stop(id));
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         outer.setVisibility(composerOpen ? View.VISIBLE : View.GONE);
