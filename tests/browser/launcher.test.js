@@ -1663,6 +1663,68 @@ async function open(browser, at, bridge, pages, scale, config) {
   });
   await padTalk.ctx.close();
 
+  // 준, 2026-12-05: "더블클릭으로 대화 들어가는게 잘 안 먹혀", "대화하다가 중간에 대화와 무방하게 엉뚱한 프리셋 말풍선을 꺼내기도 해".
+  const taps = await open(browser, '2026-11-26T14:30:00+09:00');
+  await check('two taps open the talk: after a single tap a moment before, and with the second just off 퍼레', async () => {
+    const p = taps.page;
+    const box = () => p.evaluate(() => { const r = document.querySelector('.buddy').getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right}; });
+    const talking = () => p.evaluate(() => chatting && el('pad').classList.contains('on'));
+    let r = await box();
+    await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(1000);
+    assert.strictEqual(await talking(), false, 'one tap is not the talk');
+    r = await box();
+    await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(200); await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(600);
+    assert.strictEqual(await talking(), true, 'a tap a second before does not make the pair a poke');
+    await p.evaluate(() => launcher.back()); await p.clock.runFor(2500);
+    assert.strictEqual(await talking(), false, 'back closes the talk');
+    // The second tap lands just past its edge (it hopped, or walked off under the finger).
+    r = await box();
+    await p.touchscreen.tap(r.right - 6, r.y); await p.clock.runFor(180); await p.touchscreen.tap(r.right + 24, r.y); await p.clock.runFor(600);
+    assert.strictEqual(await talking(), true, 'the second tap just off 퍼레 counts');
+    await p.evaluate(() => launcher.back()); await p.clock.runFor(2500);
+    assert.strictEqual(await talking(), false, 'back closes the talk again');
+    // Three quick taps are still a poke, not the talk.
+    r = await box();
+    for (let i = 0; i < 3; i++) { await p.touchscreen.tap(r.x, r.y); await p.clock.runFor(120); }
+    await p.clock.runFor(600);
+    assert.strictEqual(await talking(), false, 'three quick taps: poked');
+    assert.deepStrictEqual(taps.errors, []);
+  });
+  await check('no words of its own over the voice talk: a late answer to a tap and its news wait for the talk to end', async () => {
+    const p = taps.page;
+    await p.clock.runFor(60000);
+    const text = () => p.evaluate(() => document.querySelector('.bubble').textContent);
+    await p.evaluate(() => boardVoiceState('listening', ''));
+    await p.evaluate(() => { launcher.thought('그런데 말이야, 아까 그 노래 좋더라!'); launcher.thoughtFail(); });
+    await p.clock.runFor(1500);
+    assert.strictEqual(await text(), '듣고 있어…', 'a late line is not said over the talk');
+    const soon = { weather: { code: 2, temp: 12, day: false }, env: { battery: 80 }, life: { heart: 60 }, next: { title: '팀 회의', begin: Date.now() + 10 * 60000 } };
+    await p.evaluate(k => { k.next.begin = Date.now() + 10 * 60000; launcher.board(k); }, soon);
+    await p.clock.runFor(1500);
+    assert.strictEqual(await text(), '듣고 있어…', 'its news waits');
+    await p.evaluate(() => boardVoiceState('speaking', '응, 듣고 있어!', 1200)); await p.clock.runFor(2000);
+    assert.strictEqual(await text(), '응, 듣고 있어!');
+    await p.evaluate(() => boardVoiceState('idle', '')); await p.clock.runFor(500);
+    await p.evaluate(k => { k.next.begin = Date.now() + 9 * 60000; launcher.board(k); }, soon); await p.clock.runFor(1500);
+    assert((await text()).includes('팀 회의'), 'said once the talk ended: ' + await text());
+    assert.deepStrictEqual(taps.errors, []);
+  });
+  await taps.ctx.close();
+  const padHush = await open(browser, '2026-11-26T14:30:00+09:00');
+  await check('퍼레와 대화: none of its own sound bubbles for a while after a word is said, as before after that', async () => {
+    const p = padHush.page;
+    await p.evaluate(() => { boardChat(); }); await p.clock.runFor(3000);
+    const sound = () => p.evaluate(() => { const b = document.querySelector('.chatpal .bubble'); return b.classList.contains('on') && b.classList.contains('sfx'); });
+    await p.evaluate(() => { talkedAt = Date.now(); });
+    let during = 0, after = 0;
+    for (let i = 0; i < 160; i++) { await p.clock.runFor(500); if (await sound()) during++; }
+    for (let i = 0; i < 240; i++) { await p.clock.runFor(500); if (await sound()) after++; }
+    assert.strictEqual(during, 0, 'no sound bubble within 80 s of a word');
+    assert(after > 0, 'its own sounds come back after a quiet while');
+    assert.deepStrictEqual(padHush.errors, []);
+  });
+  await padHush.ctx.close();
+
   await browser.close();
   console.log(failed ? failed + ' failed' : 'all passed');
   process.exit(failed ? 1 : 0);

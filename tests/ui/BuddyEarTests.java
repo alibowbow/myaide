@@ -248,6 +248,72 @@ public class BuddyEarTests {
         assertEquals(BuddyTalk.QWEN, BuddyTalk.brain(app));
     }
 
+    /**
+     * 준, 2026-12-05 ("완전히 망가져버렸어 대화 자체가 안돼"): Antigravity took 7–12 s a turn. The quick brain (Groq) answers too once
+     * the chosen AI has been quiet for VOICE_RACE_MS; the first good answer is said, the other stopped, and no backup asked after.
+     */
+    @Test public void aSlowChosenAiIsRacedByTheQuickBrain() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        AppStore store = BrowserModelTests.antigravity();
+        JSONArray agy = new JSONArray(store.settings.getString("agyModels", "[]"));
+        agy.put(new JSONObject().put("id", "gemini-4-hydrogen-low").put("name", "Gemini 4 Hydrogen (Low)"));
+        store.settings.edit().putString("agyModels", agy.toString()).commit();
+        assertEquals("the default brain, Hydrogen", BuddyTalk.CUSTOM, BuddyTalk.brain(app));
+        BrowserModelTests.groq(store);
+        ReflectionHelpers.setField(store.grok, "accountId", "acct");
+        assertEquals(WorkBook.ANTIGRAVITY, BuddyTalk.answerers(store).get(0).engine());
+        long was = BuddyTalk.VOICE_RACE_MS; BuddyTalk.VOICE_RACE_MS = 400;
+        List<String> groq = new CopyOnWriteArrayList<>(), asked = new CopyOnWriteArrayList<>();
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
+            groq.add(new String(body, java.nio.charset.StandardCharsets.UTF_8));
+            return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("choices", new JSONArray().put(new JSONObject().put("message", new JSONObject().put("content", "빠른 답이야!")))).toString());
+        };
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        try {
+            // Slow: the quick brain's answer is said, Antigravity is stopped, Grok (its backup) is never asked.
+            BuddyTalk.customAsk = (st, by, instructions, input, cancel) -> {
+                asked.add(by.engine());
+                java.util.concurrent.CountDownLatch gone = new java.util.concurrent.CountDownLatch(1);
+                cancel.set(() -> { stopped.set(true); gone.countDown(); });
+                if (gone.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new java.io.IOException("agy stopped");
+                return "늦은 답";
+            };
+            java.util.concurrent.atomic.AtomicReference<String> said = new java.util.concurrent.atomic.AtomicReference<>();
+            long begun = System.currentTimeMillis();
+            BuddyTalk.reply(app, new BuddyTalk.Ask("오늘 하루 어땠어?", List.of(), false, a -> {}, null, said::set, why -> said.set("실패: " + why), false, ""));
+            settle(() -> said.get() != null && stopped.get());
+            assertEquals("빠른 답이야!", said.get());
+            assertTrue("not before the race began: " + (System.currentTimeMillis() - begun), System.currentTimeMillis() - begun >= 400);
+            assertTrue("Antigravity stopped", stopped.get());
+            Thread.sleep(300);
+            assertEquals("no backup asked after the quick brain answered", List.of(WorkBook.ANTIGRAVITY), asked);
+            assertEquals(1, groq.size());
+            assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.startsWith("빠른 두뇌"));
+
+            // Quick: Antigravity's answer is said (its thing to do, written as a fenced block, done), Groq never asked.
+            groq.clear(); asked.clear(); said.set(null);
+            List<JSONObject> done = new CopyOnWriteArrayList<>();
+            BuddyTalk.customAsk = (st, by, instructions, input, cancel) -> { asked.add(by.engine()); return "좋아, 꺼낼게!\n```json\n{\"tool\": \"buddy_toy\", \"args\": {\"toy\": \"주사위\"}}\n```"; };
+            BuddyTalk.reply(app, new BuddyTalk.Ask("심심한데 같이 놀자", List.of(), false, done::add, null, said::set, why -> said.set("실패: " + why), false, ""));
+            settle(() -> said.get() != null);
+            assertEquals("좋아, 꺼낼게!", said.get());
+            assertEquals(1, done.size()); assertEquals("buddy_toy", done.get(0).optString("tool")); assertEquals("주사위", done.get(0).optString("toy"));
+            Thread.sleep(600);
+            assertTrue("the quick brain not asked: " + groq, groq.isEmpty());
+            assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.contains("Antigravity"));
+
+            // Antigravity and Grok both fail at once: the quick brain answers without waiting for the race.
+            groq.clear(); asked.clear(); said.set(null); BuddyTalk.VOICE_RACE_MS = 10_000;
+            BuddyTalk.customAsk = (st, by, instructions, input, cancel) -> { asked.add(by.engine()); throw new java.io.IOException("down"); };
+            begun = System.currentTimeMillis();
+            BuddyTalk.reply(app, new BuddyTalk.Ask("오늘 하루 어땠어?", List.of(), false, a -> {}, null, said::set, why -> said.set("실패: " + why), false, ""));
+            settle(() -> said.get() != null);
+            assertEquals("빠른 답이야!", said.get());
+            assertTrue("at once", System.currentTimeMillis() - begun < 3_000);
+            assertEquals(List.of(WorkBook.ANTIGRAVITY, WorkBook.GROK), asked);
+        } finally { BuddyTalk.VOICE_RACE_MS = was; }
+    }
+
     /** What plays now goes with what 퍼레 reads, with how to talk of it; nothing when nothing titled plays. */
     @Test public void theSongPlayingIsTalkedAbout() {
         NowPlaying.Snapshot song = new NowPlaying.Snapshot("com.google.android.apps.youtube.music", "YouTube Music", "입춘", "한로로", NowPlaying.PLAYING, 72_000, 220_000, true, true, false, "");

@@ -238,7 +238,7 @@ final class BuddyCheckUi {
                 String text = BuddyTalk.chatText(c, s.said(), "[]", cancel, () -> !cancelled.get(), d -> { if (!d.isBlank()) first.compareAndSet(0, SystemClock.elapsedRealtime()); });
                 long end = SystemClock.elapsedRealtime();
                 JSONObject act = BuddyTalk.act(text);
-                String shown = text.replaceAll("(?m)^\\s*할\\s*일\\s*[:：].*$", "").strip();
+                String shown = BuddyPrompt.withoutActs(text);
                 return new Answer(act, shown, text.isBlank() ? "빈 답" : null, end - begun, first.get() == 0 ? 0 : first.get() - begun, BuddyTalk.chatBy);
             } catch (java.util.concurrent.CancellationException stopped) { return new Answer(null, "", "멈춤", 0, 0, ""); }
             catch (Exception failed) { return new Answer(null, "", BuddyTalk.why("글 두뇌", failed, 30_000), SystemClock.elapsedRealtime() - begun, 0, BuddyTalk.chatBy); }

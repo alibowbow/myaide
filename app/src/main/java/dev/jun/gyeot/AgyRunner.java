@@ -55,8 +55,10 @@ final class AgyRunner {
         if (!id.isEmpty() && !id.matches("[A-Za-z0-9._:-]{4,200}")) id = "";
         Bridge bridge = tools != null && tools.declarations().length() > 0 ? new Bridge(tools, onStage, guard, steering, steerId) : null;
         try {
+            long begun = System.currentTimeMillis(); long[] firstLine = {0}, firstWord = {0};
             prepare(c, bridge);
             Process p = LinuxRuntime.start(c, LinuxRuntime.rootfs(c), command(m, e, id), AntigravityCli.env());
+            long started = System.currentTimeMillis();
             if (cancel != null) cancel.set(p::destroyForcibly);
             try (OutputStream in = p.getOutputStream()) {
                 in.write(message(prompt).getBytes(StandardCharsets.UTF_8));
@@ -68,6 +70,7 @@ final class AgyRunner {
                 BufferedReader out = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
                 for (String line; (line = out.readLine()) != null; ) {
                     if (guard != null) guard.run();
+                    if (firstLine[0] == 0) firstLine[0] = System.currentTimeMillis();
                     String t = line.strip(); if (!t.startsWith("{")) { if (other.length() < 4000) other.append(t).append('\n'); continue; }
                     JSONObject ev; try { ev = new JSONObject(t); } catch (Exception notJson) { continue; }
                     String conv = ev.optString("conversation_id", ev.optString("session_id", ""));
@@ -76,7 +79,7 @@ final class AgyRunner {
                     if ("step_update".equals(kind)) {
                         JSONObject step = ev.optJSONObject("step_update"); if (step == null) continue;
                         String type = step.optString("step_type");
-                        if ("agent_response".equals(type)) { String d = step.optString("text_delta"); if (!d.isEmpty()) { text.append(d); if (onText != null) onText.accept(d); } }
+                        if ("agent_response".equals(type)) { String d = step.optString("text_delta"); if (!d.isEmpty()) { if (firstWord[0] == 0) firstWord[0] = System.currentTimeMillis(); text.append(d); if (onText != null) onText.accept(d); } }
                         else if ("tool".equals(type) && onStage != null) onStage.accept("Antigravity가 도구를 쓰는 중");
                     } else if ("result".equals(kind)) {
                         JSONObject r = ev.optJSONObject("result"); if (r == null) r = new JSONObject();
@@ -87,6 +90,9 @@ final class AgyRunner {
                     }
                 }
                 p.destroy();
+                long end = System.currentTimeMillis();
+                last = String.format(Locale.ROOT, "agy 띄우기 %.1f초 · 첫 출력 %.1f초 · 첫 글자 %.1f초 · 끝 %.1f초", (started - begun) / 1000.0,
+                    firstLine[0] == 0 ? -1 : (firstLine[0] - begun) / 1000.0, firstWord[0] == 0 ? -1 : (firstWord[0] - begun) / 1000.0, (end - begun) / 1000.0);
                 if (ok == null) {
                     if (System.currentTimeMillis() > until) throw new IllegalStateException("Antigravity가 제때 답하지 않았어요.");
                     String why = LinuxTerminal.plain(other.toString()).strip();
@@ -106,6 +112,10 @@ final class AgyRunner {
      * (message). A prompt passed as an argument stops at Linux's 128 KiB for one argument ("Argument list too long"): the AI
      * 브라우저's step (its page, the last pages and the request) passed that from its second step on a long page.
      */
+    /** Where the last turn's time went (agy started, its first line, its first words, its end), for the phone log. */
+    static volatile String last = "";
+    /** " (that)" after an answer by Antigravity (by is who answered, BuddyTalk.CUSTOM_BY), else "". */
+    static String timing(String by) { return by != null && by.contains("Antigravity") && !last.isEmpty() ? " (" + last + ")" : ""; }
     static String command(String model, String effort, String conversation) {
         return "cd " + WORK + " && exec " + AntigravityCli.BINARY + " --input-format stream-json --output-format stream-json --agent gyeot --disable-slash-commands"
             + (conversation.isEmpty() ? "" : " --conversation " + conversation) + (model.isEmpty() ? "" : " --model " + model) + (effort.isEmpty() ? "" : " --effort " + effort);

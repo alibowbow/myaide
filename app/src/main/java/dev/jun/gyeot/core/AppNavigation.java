@@ -53,8 +53,20 @@ public final class AppNavigation {
     public static String ownScreenNamed(String name) {
         String v = compact(name).replaceAll("(?:앱|어플|화면|창)$", "");
         for (String[] own : OWN_NAMES) for (int i = 1; i < own.length; i++) if (v.equals(own[i])) return own[0];
+        if (BROWSER_NAMED.matcher(v).matches() || v.equals("브라우저")) return "browser";
         return "";
     }
+    /**
+     * Whether a name is this app's own screen by a name no other app goes by (AI 브라우저, 들퍼레 브라우저, 마이튜브): it comes before
+     * any installed app of a like name (2026-12-05 음성조작 기록: "AI 브라우저 들어가줄래?" opened another app called AI 브라우저,
+     * "델퍼레 브라우저 들어가 줘" Perplexity). A bare 브라우저 is not: an installed app of exactly that name comes first.
+     */
+    public static boolean ownFirst(String name) {
+        String v = compact(name).replaceAll("(?:앱|어플|화면|창)$", "");
+        return !ownScreenNamed(name).isEmpty() && !v.equals("브라우저");
+    }
+    /** This app's browser by its names: AI·인앱·앱·우리 브라우저, and 들퍼레 브라우저 as a recognizer writes it (델퍼레, 들프레, 들파레 …). */
+    private static final Pattern BROWSER_NAMED = Pattern.compile("(?:(?:들|델|덜|딜)(?:퍼|프|파|펴)(?:레|래|러)(?:앱)?(?:의|에)?|ai|에이아이|인앱|앱|우리|이앱|내부)+(?:인터넷)?브라우저");
     private static final String[][] OWN_NAMES = {{"mytube", "마이튜브", "mytube"}, {"files", "파일탐색기"}, {"phone", "내휴대폰", "내컴퓨터"},
         {"pages", "페이지목록", "페이지메뉴", "들퍼레페이지"}, {"work", "작업창", "작업목록"}, {"records", "기록목록", "메모목록"},
         {"chat", "메인대화", "메인채팅"}, {"browser", "ai브라우저", "에이아이브라우저", "들퍼레브라우저", "인앱브라우저"}};

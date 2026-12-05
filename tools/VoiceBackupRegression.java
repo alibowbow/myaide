@@ -168,6 +168,12 @@ public final class VoiceBackupRegression {
         check(VoiceControl.withoutOwnQuestion("응 해 줘").equals("응 해 줘"), "an answer alone stays as it is");
         // "마이튜브 켜 줘" → "'마이튜브' 앱은 이 휴대폰에서 못 찾았어요": this app's own screen.
         check("mytube".equals(AppNavigation.ownScreenNamed("마이튜브")) && "mytube".equals(AppNavigation.ownScreenNamed("마이 튜브 앱")), "마이튜브 is this app's");
-        for (String not : new String[]{"갤러리", "설정", "유튜브", "브라우저", "작업", ""}) check(AppNavigation.ownScreenNamed(not).isEmpty(), "not this app's by that word alone: " + not);
+        for (String not : new String[]{"갤러리", "설정", "유튜브", "작업", "크롬", "삼성 인터넷", "웨일 브라우저", "돌핀 브라우저", "엣지 브라우저", ""}) check(AppNavigation.ownScreenNamed(not).isEmpty(), "not this app's by that word alone: " + not);
+        // 2026-12-05 음성조작: "AI 브라우저 들어가줄래?" opened another app called AI 브라우저, "델퍼레 브라우저 들어가 줘" Perplexity:
+        // this app's browser by its own names comes first; a bare 브라우저 is ours only when no installed app is named exactly that.
+        for (String own : new String[]{"AI 브라우저", "ai브라우저", "에이아이 브라우저", "들퍼레 브라우저", "델퍼레 브라우저", "들프레 브라우저", "들파레 브라우저", "들퍼레의 브라우저", "들퍼레 앱 브라우저", "인앱 브라우저", "앱 브라우저", "우리 브라우저", "들퍼레 AI 브라우저", "AI 브라우저 앱"})
+            check("browser".equals(AppNavigation.ownScreenNamed(own)) && AppNavigation.ownFirst(own), "this app's browser, first: " + own);
+        check("browser".equals(AppNavigation.ownScreenNamed("브라우저")) && !AppNavigation.ownFirst("브라우저"), "a bare 브라우저: ours after an app of that exact name");
+        check(VoiceWords.opens("AI 브라우저 들어가줄래?").equals("AI 브라우저") && VoiceWords.opens("델퍼레 브라우저 들어가 줘.").equals("델퍼레 브라우저"), "the fast path reads the name: " + VoiceWords.opens("AI 브라우저 들어가줄래?"));
     }
 }

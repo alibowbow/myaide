@@ -143,10 +143,11 @@ final class BuddyActs {
             switch (tool) {
                 case "open_app" -> {
                     String name = act.optString("app").strip();
-                    LauncherActivityInfo info = findApp(context, name);
-                    // No installed app of that name, but a screen of this app ("마이튜브 켜 줘"): that screen.
-                    String own = info == null ? dev.jun.gyeot.core.AppNavigation.ownScreenNamed(name) : "";
-                    if (!own.isEmpty()) return ownScreen(context, own, overlay);
+                    // This app's own screen by a name only it goes by ("AI 브라우저", "들퍼레 브라우저", "마이튜브"): that screen, before any
+                    // installed app of a like name; a bare 브라우저 only when no installed app is named exactly that.
+                    String own = dev.jun.gyeot.core.AppNavigation.ownScreenNamed(name);
+                    LauncherActivityInfo info = own.isEmpty() ? findApp(context, name) : dev.jun.gyeot.core.AppNavigation.ownFirst(name) ? null : exactApp(context, name);
+                    if (info == null && !own.isEmpty()) return ownScreen(context, own, overlay);
                     if (info == null) return fail("'" + name + "' 앱은 이 휴대폰에서 못 찾았어.", "store:" + name);
                     String route = open(context, info, overlay);
                     if (DeviceActionRunner.started(route)) verify(context, info.getComponentName().getPackageName(), "open_app " + name, String.valueOf(info.getLabel()));
@@ -1124,10 +1125,13 @@ final class BuddyActs {
      * while a song plays). Off the main thread.
      */
     static String oneApp(Context context, String spoken, boolean exactOnly) {
+        // This app's own screen by a name only it goes by ("AI 브라우저", "들퍼레 브라우저"): open_app takes it there (ownScreen).
+        String own = dev.jun.gyeot.core.AppNavigation.ownScreenNamed(spoken);
+        if (!own.isEmpty() && dev.jun.gyeot.core.AppNavigation.ownFirst(spoken)) return spoken.strip();
         java.util.List<String> labels = labels(context);
-        String app = labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly);
-        // No installed app, but this app's own screen by its whole name ("마이튜브 켜 줘"): open_app takes it there (ownScreen).
-        if (app == null && !dev.jun.gyeot.core.AppNavigation.ownScreenNamed(spoken).isEmpty()) return spoken.strip();
+        String app = labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly || !own.isEmpty());
+        // No installed app, but this app's own screen by its whole name ("마이튜브 켜 줘", "브라우저 열어 줘"): there.
+        if (app == null && !own.isEmpty()) return spoken.strip();
         return app;
     }
     /**

@@ -1800,6 +1800,8 @@ el("padBody").addEventListener("click", e => {
   messages are drawn, with 이전 대화 더 보기 for the rest.
 */
 const SEARCH_HINT = "앱 이름 · 초성(ㅋㅋㅇ)", CHAT_HINT = "퍼레에게 말하기";
+/** How long after the last word in 퍼레와 대화 퍼레 makes none of its own sounds. */
+const PAD_HUSH_MS = 90000;
 let selfLater = null, thread = [], chatting = false, talkedAt = 0, chatView = "talk", shownTurns = 30, chatHello = "";
 const FACE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5h7A4.5 4.5 0 0 1 20 11v3.5a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 14.5V11a4.5 4.5 0 0 1 4.5-4.5zM12 6.5V4.6"/><path d="M9.4 11.6v2M14.6 11.6v2" stroke-width="2.4"/><circle cx="12" cy="3.4" r="1.1" fill="#fff" stroke="none"/></svg>';
 const CI = d => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -2112,10 +2114,13 @@ const pal = (() => {
     if (p && chatting && !document.hidden && !p.busy && !p.held && !p.finger && !p.buddy.classList.contains("walking")) {
       if (st) calm(st);
       else {
+        // Its own sounds ("뿌우~", "랄랄라") only while nobody is talking (준: "대화하다가 중간에 대화와 무방하게 엉뚱한 프리셋 말풍선을
+        // 꺼내기도 해"): not within PAD_HUSH_MS of the last word said, nor while the user is writing something.
+        const own = Date.now() - talkedAt > PAD_HUSH_MS && !el("q").value;
         const r = Math.random();
         if (r < .5) { const s = spot(false); walk(s.x, null, s.y); }
-        else if (r < .85 && typeof MOTIONS !== "undefined") { const m = MOTIONS[Math.floor(Math.random() * MOTIONS.length)]; move(p.b, m[0], m[1]); if (m[2] && p.b._feel) p.b._feel(m[2], m[1]); if (Math.random() < .4) sfx(preset("solo")); }
-        else sfx(preset(Math.random() < .5 ? "roam" : "solo"));
+        else if (r < .85 && typeof MOTIONS !== "undefined") { const m = MOTIONS[Math.floor(Math.random() * MOTIONS.length)]; move(p.b, m[0], m[1]); if (m[2] && p.b._feel) p.b._feel(m[2], m[1]); if (own && Math.random() < .4) sfx(preset("solo")); }
+        else if (own) sfx(preset(Math.random() < .5 ? "roam" : "solo"));
       }
     }
     setTimeout(loop, st ? rnd(2200, 4200) : rnd(3500, 8000));

@@ -69,7 +69,7 @@ final class BuddyPrompt {
     /** An answer as it is spoken: no thinking, no marks, at most two lines joined, not too long. */
     static String spoken(String text) {
         if (text == null) return null;
-        String t = text.replaceAll("(?s)<think>.*?</think>", "").replaceAll("^\\s*퍼레\\s*[:：]\\s*", "").strip();
+        String t = withoutActs(text.replaceAll("(?s)<think>.*?</think>", "")).replaceAll("^\\s*퍼레\\s*[:：]\\s*", "").strip();
         StringBuilder out = new StringBuilder();
         for (String line : t.split("\\n")) {
             if (ACT_LINE.matcher(line).find() || line.strip().startsWith("할일") || line.strip().startsWith("할 일")) continue;
@@ -190,6 +190,8 @@ final class BuddyPrompt {
         if (text == null) return null;
         // The model's own quote token left in ("play{query:<|"|>아이유<|"|>}", 퍼레 자동 점검 2026-11-27) is a quote.
         String t = english(text.replaceAll("(?s)<think>.*?</think>", "").replace("<|\"|>", "\""));
+        // Whole JSON first (fenced, pretty-printed, its arguments nested), one of our tools.
+        for (int[] o : objects(t)) { JSONObject a = ours(t.substring(o[0], o[1])); if (a != null) return a; }
         java.util.regex.Matcher m = BRACES.matcher(t);
         while (m.find()) {
             JSONObject a = loose(m.group()); if (a != null) return a;
@@ -201,6 +203,87 @@ final class BuddyPrompt {
         java.util.regex.Matcher call = CALLED.matcher(t);
         while (call.find()) if (tool(call.group(1))) { JSONObject a = loose("{tool:" + call.group(1) + (call.group(2).isBlank() ? "" : "," + call.group(2)) + "}"); if (a != null) return a; }
         return written(t);
+    }
+    /**
+     * The outermost {…} written in text, nested ones inside them and quoted braces respected: each one's start and end. The AI
+     * chosen for 퍼레 (Antigravity's Gemini 4 Hydrogen, 2026-12-05: "주사위를 굴려보라는데 json이 출력된다", "장난감을 전혀 꺼내지 않아")
+     * writes the thing to do its own way: in a ```json block, over several lines, its arguments in an object of their own
+     * ("args": {"toy": "주사위"}); the flat {…} pattern (BRACES) found only the inner object, which names no tool.
+     */
+    static List<int[]> objects(String t) {
+        List<int[]> out = new java.util.ArrayList<>();
+        if (t == null) return out;
+        int depth = 0, start = -1; boolean quoted = false, escaped = false;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (quoted) { if (escaped) escaped = false; else if (c == '\\') escaped = true; else if (c == '"') quoted = false; continue; }
+            if (c == '"' && depth > 0) quoted = true;
+            else if (c == '{') { if (depth++ == 0) start = i; }
+            else if (c == '}' && depth > 0 && --depth == 0) out.add(new int[]{start, i + 1});
+        }
+        return out;
+    }
+    /** The keys a brain names its tool by, and the ones it puts the arguments under. */
+    private static final List<String> NAMING = List.of("tool", "action", "name", "function", "tool_name", "toolName", "function_name", "command_name"),
+        ARGUMENTS = List.of("args", "arguments", "parameters", "params", "input", "inputs");
+    /**
+     * One written JSON object as one of our things to do (loose), its tool under any NAMING key (or OpenAI's {"function": {"name",
+     * "arguments"}}), its arguments flat whether nested under ARGUMENTS (an object, or JSON text) or not; null when it is not
+     * JSON or names none of our tools.
+     */
+    static JSONObject ours(String braces) {
+        JSONObject o;
+        try { o = new JSONObject(braces); } catch (Exception notJson) { return null; }
+        try {
+            JSONObject inner = o.optJSONObject("function"); if (inner == null) inner = o.optJSONObject("tool_call"); if (inner == null) inner = o.optJSONObject("call");
+            List<JSONObject> from = inner == null ? List.of(o) : List.of(inner, o);
+            String tool = "", by = "";
+            for (JSONObject f : from) { for (String k : NAMING) { Object v = f.opt(k); if (v instanceof String s && !s.isBlank()) { tool = s.strip(); by = k; break; } } if (!tool.isEmpty()) break; }
+            if (tool.isEmpty() || !tool(tool) && !"more".equalsIgnoreCase(tool)) return null;
+            JSONObject flat = new JSONObject();
+            for (JSONObject f : from) for (java.util.Iterator<String> k = f.keys(); k.hasNext(); ) {
+                String key = k.next(); Object v = f.opt(key);
+                if (key.equals(by) || ARGUMENTS.contains(key) || v instanceof JSONObject && (key.equals("function") || key.equals("tool_call") || key.equals("call"))) continue;
+                if (!flat.has(key)) flat.put(key, v);
+            }
+            for (JSONObject f : from) for (String key : ARGUMENTS) {
+                Object v = f.opt(key); JSONObject args = v instanceof JSONObject j ? j : null;
+                if (args == null && v instanceof String s && s.strip().startsWith("{")) try { args = new JSONObject(s); } catch (Exception notJson) { /* words */ }
+                if (args != null) for (java.util.Iterator<String> k = args.keys(); k.hasNext(); ) { String a = k.next(); flat.put(a, args.opt(a)); }
+            }
+            flat.put("tool", tool);
+            return loose(flat.toString());
+        } catch (Exception unreadable) { return null; }
+    }
+    private static final java.util.regex.Pattern FENCE = java.util.regex.Pattern.compile("(?s)```[A-Za-z]*[ \\t]*\\n?(.*?)```");
+    /**
+     * An answer's words without the thing it names to do: its 할일 lines, a fenced block or a {…} (over several lines too) that
+     * names one of our tools, and the marks they leave (an empty fence, a lone bracket). What is shown and said of an answer
+     * (HomeActivity.chatAnswer, spoken, BuddyTalk.answerWords): before, a block like that was shown as it was written.
+     */
+    static String withoutActs(String text) {
+        if (text == null) return null;
+        String t = text; boolean took = false;
+        java.util.regex.Matcher f = FENCE.matcher(t); StringBuilder kept = new StringBuilder(); int at = 0;
+        while (f.find()) {
+            String inside = f.group(1).strip();
+            boolean acts = inside.startsWith("{") && ours(inside) != null || inside.startsWith("[") && act(inside) != null || inside.matches("(?s)할\\s*일\\s*[:：].*");
+            kept.append(t, at, f.start()); if (acts) took = true; else kept.append(f.group()); at = f.end();
+        }
+        t = kept.append(t.substring(at)).toString();
+        List<int[]> found = objects(t);
+        for (int i = found.size() - 1; i >= 0; i--) { int[] o = found.get(i); if (ours(t.substring(o[0], o[1])) != null) { t = t.substring(0, o[0]) + t.substring(o[1]); took = true; } }
+        if (!took && !t.matches("(?s)(.*\\n)?\\s*할\\s*일\\s*[:：].*")) return text.strip();
+        // What the block leaves: its 할일 label, an emptied fence or inline code, a lone bracket, a fence it never closed.
+        t = t.replaceAll("(?m)^\\s*할\\s*일\\s*[:：].*$", "")
+            .replaceAll("```[A-Za-z]*\\s*```", "")
+            .replaceAll("(?<!`)`\\s*`(?!`)", "")
+            .replaceAll("(?m)^\\s*[\\[\\]{},]+\\s*$", "");
+        if ((t.length() - t.replace("```", "").length()) / 3 % 2 == 1) {
+            String unclosed = t.replaceFirst("```[A-Za-z]*\\s*$", "");
+            t = unclosed.length() < t.length() ? unclosed : t.replaceFirst("(?m)^\\s*```[A-Za-z]*\\s*$", "");
+        }
+        return t.replaceAll("[ \\t]+\\n", "\n").replaceAll("\\n{3,}", "\n\n").strip();
     }
     /**
      * A tool written out as words with its arguments after it (퍼레 자동 점검, 2026-11-27: the quick model wrote "volume mute",
@@ -432,18 +515,13 @@ final class BuddyPrompt {
         + "사용자가 공유 창에서 골라), 웹에서 받기·올리기·신청은 web_job, 코드·앱·문서 만들기는 work_job, 앱 안에서 하는 일은 phone_job, 지난 일·앱을 "
         + "얼마나 썼는지는 day_recall. 모르는 건 그 도구가 찾아. 정말 할 수 없는 일(결제·송금 같은)만 할 수 없다고 말해.\n";
     /**
-     * The answer with its 할일 line said again as act (BuddyTools.refine), or left out when act is null (nothing to do after
-     * all); the same text when it has no 할일 line.
+     * The answer with the thing it names to do said again as act (BuddyTools.refine), or left out when act is null (nothing to do
+     * after all): its words (withoutActs) and one 할일 line; the same text when it names nothing to do.
      */
     static String withAct(String text, JSONObject act) {
-        if (text == null) return text;
-        String[] lines = text.split("\n", -1); StringBuilder out = new StringBuilder(); boolean done = false;
-        for (String line : lines) {
-            if (!done && line.strip().matches("할\\s*일\\s*[:：].*")) { if (act != null) out.append("할일: ").append(act).append('\n'); done = true; continue; }
-            out.append(line);
-            out.append('\n');
-        }
-        return done ? out.substring(0, Math.max(0, out.length() - 1)) : text;
+        if (text == null || act(text) == null) return text;
+        String words = withoutActs(text);
+        return act == null ? words : (words.isEmpty() ? "" : words + "\n") + "할일: " + act;
     }
 
     // ── a thing done, said back in 퍼레's own words (BuddyTalk.toolAnswer) ──

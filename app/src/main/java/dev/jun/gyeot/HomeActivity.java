@@ -690,7 +690,7 @@ public final class HomeActivity extends Activity {
      */
     private void chatAnswer(String question, String history, String text, java.util.function.BooleanSupplier current, AtomicReference<Runnable> cancel, String conversation) {
         JSONObject a = BuddyTalk.act(text);
-        String written = text.replaceAll("(?m)^\\s*할\\s*일\\s*[:：].*$", "").strip();
+        String written = BuddyPrompt.withoutActs(text);
         // The web's answer was asked for as it is (a price, the news): none of it is "unasked".
         String shown = BuddyTalk.WEB.equals(BuddyTalk.CHAT_BRAIN.get()) ? written : dev.jun.gyeot.core.BuddyMind.keepAsked(written, question);
         if (a == null) {

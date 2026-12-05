@@ -1214,7 +1214,8 @@ final class BuddyVoice {
     private void timing(String voice) {
         long now = android.os.SystemClock.uptimeMillis();
         if (heardAt == 0 || answeredAt == 0) return;
-        try { store.phoneLog(String.format(java.util.Locale.ROOT, "● 퍼레 음성: 글자로 %.1f초 · 대답 %.1f초 · %s 첫 소리 %.1f초 (모두 %.1f초) · 도구 %d개", (wordsAt - heardAt) / 1000.0, (answeredAt - wordsAt) / 1000.0, voice, (now - answeredAt) / 1000.0, (now - heardAt) / 1000.0, BuddyTalk.toolsSent)); }
+        try { store.phoneLog(String.format(java.util.Locale.ROOT, "● 퍼레 음성: 글자로 %.1f초 · 대답 %.1f초 · %s 첫 소리 %.1f초 (모두 %.1f초) · 도구 %d개%s", (wordsAt - heardAt) / 1000.0, (answeredAt - wordsAt) / 1000.0, voice, (now - answeredAt) / 1000.0, (now - heardAt) / 1000.0, BuddyTalk.toolsSent,
+            BuddyTalk.answeredBy.isBlank() ? "" : " · " + BuddyTalk.answeredBy)); }
         catch (RuntimeException ignored) {}
         heardAt = 0; answeredAt = 0;
     }

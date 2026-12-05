@@ -491,6 +491,7 @@ function move(b, kind, ms) {
 let thinkAt = 0;
 function askThink(b, why, fallback, asked) {
   const now = Date.now();
+  if (voiceOn) return;
   // Do not disturb: 퍼레 keeps its words for when it is asked.
   if (!asked && b._env && b._env.dnd) return;
   // Words only now and then (준: "터치할때 프리셋 문구를 너무 많이 뱉어", "상황에 맞게 적절히 꼭 필요할때 써야지"): after words
@@ -544,19 +545,32 @@ function touchBuddy(b) {
   });
   const up = () => { clearTimeout(b._longT); buddy.classList.remove("squish"); if (down && down.petted) quiet = Date.now(); down = null; };
   buddy.addEventListener("pointerup", up); buddy.addEventListener("pointercancel", up); buddy.addEventListener("pointerleave", up);
-  buddy.addEventListener("click", () => {
+  // Taps (준: "더블클릭으로 대화 들어가는게 잘 안 먹혀"): two taps each within TAP_PAIR of the one before are the talk. Before, a
+  // single tap's hop or jelly moved 퍼레 from under the finger so the second often missed, and a tap a second earlier made a
+  // quick pair count as a third tap (a poke). Now a single tap's motion waits a moment (a second tap cancels it), a tap that
+  // just misses 퍼레 right after one on it counts, and only a run of quick taps counts.
+  const TAP_PAIR = 450;
+  const tapped = e => {
     if (Date.now() - quiet < 450) return;
     if (voiceOn) { if (window.boardVoiceStop) window.boardVoiceStop(); return; }
-    const now = Date.now(); b._taps = (b._taps || []).filter(t => now - t < 1500).concat(now);
-    const n = b._taps.length;
+    const now = Date.now(); b._lastTap = {t: now, x: e && e.clientX || 0, y: e && e.clientY || 0};
+    b._taps = (b._taps || []).filter(t => now - t < 1500).concat(now);
+    let run = 1; for (let i = b._taps.length - 1; i > 0 && b._taps[i] - b._taps[i - 1] < TAP_PAIR; i--) run++;
+    clearTimeout(b._cheerT); b._cheerT = 0;
     // Two quick taps: the talk, unless a third comes at once (then it is being poked).
-    if (n === 2 && now - b._taps[0] < 400) {
-      chatTimer = setTimeout(() => { chatTimer = 0; b._taps = []; if (window.boardCare) window.boardCare("talk"); if (window.boardChat) window.boardChat(); else (window.boardGo || (w => { location.href = "/do/" + encodeURIComponent(w); }))("chat"); }, 260);
+    if (run === 2) {
+      chatTimer = setTimeout(() => { chatTimer = 0; b._taps = []; b._lastTap = null; if (window.boardCare) window.boardCare("talk"); if (window.boardChat) window.boardChat(); else (window.boardGo || (w => { location.href = "/do/" + encodeURIComponent(w); }))("chat"); }, 260);
       return;
     }
-    if (n >= 3) { clearTimeout(chatTimer); chatTimer = 0; if (n === 3) { move(b, "wobble", 900); if (b._feel) b._feel("surprised", 900); } else if (n === 4) dizzy(b); return; }
-    cheer(b);
-  });
+    if (run >= 3) { clearTimeout(chatTimer); chatTimer = 0; if (run === 3) { move(b, "wobble", 900); if (b._feel) b._feel("surprised", 900); } else if (run === 4) dizzy(b); return; }
+    b._cheerT = setTimeout(() => { b._cheerT = 0; cheer(b); }, TAP_PAIR - 120);
+  };
+  buddy.addEventListener("click", tapped);
+  document.addEventListener("click", e => {
+    const last = b._lastTap; if (!last || buddy.contains(e.target) || !e.clientX && !e.clientY) return;
+    if (Date.now() - last.t > TAP_PAIR || Math.hypot(e.clientX - last.x, e.clientY - last.y) > 64) return;
+    e.preventDefault(); e.stopPropagation(); tapped(e);
+  }, true);
 }
 /**
   A finger circling round 퍼레 (준: "터치로 주변을 빙글빙글 돌리면 어지러워 한다던가"): two whole turns within four seconds, said
@@ -635,6 +649,8 @@ function freeToMove(b) { const buddy = $(b, ".buddy"); return !(b._inPlay && b._
 /** The line the AI wrote, typed into the bubble as it is said (the mouth moves while it types); the face its words call for, its motion as the last letter is typed. */
 function thought(said) {
   window._soloAsk = 0; window._answerAsk = 0;
+  // A line asked for before the voice talk began (a tap's words), late: not over the talk.
+  if (voiceOn) { boards.forEach(b => { if (b._mood) b._mood(""); }); return; }
   // A question comes with its choices on a second line ("고르기: 응 / 아니 / 글쎄").
   const parts = String(said || "").split("\n"), line = parts[0].trim();
   const given = (parts.slice(1).find(l => /^\s*고르기\s*[:：]/.test(l)) || "").replace(/^\s*고르기\s*[:：]/, "").split(/[\/|·]/).map(x => x.trim()).filter(x => x && x.length <= 12).slice(0, 3);
@@ -694,6 +710,7 @@ function answer(b, question, picked) {
   }, 700);
 }
 function thoughtFail() {
+  if (voiceOn) { window._soloAsk = 0; window._answerAsk = 0; boards.forEach(b => { if (b._mood) b._mood(""); }); return; }
   // A line it wanted while playing alone: no line, no tap words in its place.
   if (Date.now() - (window._soloAsk || 0) < 30000) { window._soloAsk = 0; boards.forEach(b => { if (b._mood) b._mood(""); }); return; }
   if (Date.now() - (window._answerAsk || 0) < 30000) { window._answerAsk = 0; boards.forEach(b => { if (b._mood) b._mood(""); speak(b, {text: preset("answer") || "헤헤, 그렇구나!"}, 3600); }); return; }
@@ -711,6 +728,8 @@ function fitBubble(bubble) {
 }
 /** The bubble over the friend: words, and what a tap on it opens (if anything); the face its words call for (feelOf), unless it was given one. */
 function speak(b, line, ms) {
+  // Nothing of its own over the voice talk (준: "대화와 무방하게 엉뚱한 프리셋 말풍선"): the talk's words have the bubble.
+  if (voiceOn) return;
   b._spoke = Date.now();
   const feel = line.sfx || line.go || line.feel ? null : feelOf(line.text);
   if (feel) { if (b._feel) b._feel(feel[0], Math.min(ms || 6500, 2600)); if (feel[1] && freeToMove(b)) move(b, feel[1], motionMs(feel[1])); }
@@ -775,7 +794,8 @@ function nextLine(k, prev, opened) {
   return lines.find(l => !said(l.key)) || null;
 }
 function talk(opened) {
-  if (!seenNow || !info || (info.env && (info.env.dnd || info.env.hush))) return;
+  // Its news waits for the voice talk to end (not said, not kept as said).
+  if (!seenNow || !info || voiceOn || (info.env && (info.env.dnd || info.env.hush))) return;
   // Asleep at dawn: it says its news once it is awake, not in its sleep.
   if (sleepHours() && boards.some(b => !awake(b))) return;
   const now = Date.now();

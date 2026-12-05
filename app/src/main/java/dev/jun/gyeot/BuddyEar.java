@@ -157,11 +157,17 @@ final class BuddyEar {
         main.removeCallbacks(flush); main.removeCallbacks(giveUp);
         main.post(() -> w.words(text));
     }
-    /** The words so far taken as whole (a while after the end, or after the last late word); none yet: giveUp decides. */
+    /**
+     * After the end with no words at all, how much longer Gemini is waited for before Whisper hears the same sound (2026-12-05
+     * 23:28: "Gemini 받아쓰기 못 함 (답 없음 3.0초)" on short words, then Whisper: three seconds lost a turn).
+     */
+    static final long NO_WORDS_MS = 400;
+    /** The words so far taken as whole (a while after the end, or after the last late word); none yet: giveUp decides, soon. */
     private void flush() {
         Words w; String text;
         synchronized (this) {
-            if (closed || waiting == null || words.length() == 0) return;
+            if (closed || waiting == null) return;
+            if (words.length() == 0) { main.removeCallbacks(giveUp); main.postDelayed(giveUp, NO_WORDS_MS); return; }
             w = waiting; waiting = null; text = words.toString().strip(); words.setLength(0);
             main.removeCallbacks(giveUp);
         }
