@@ -51,8 +51,13 @@ android {
         // (0.4.764: 퍼레 음성 대화가 앱 위에서 아무 말도 안 했는데 혼자 대답하던 것 — 준의 목소리가 아닌 소리를 Gemini가 글로 못 찾으면
         //  Whisper가 그 소리에 말을 지어내고 퍼레가 손님 말로 답했다; 이제 넘긴다. 음성조작이 차트 앱 앞의 '일봉'을 '일본어'로 받아쓴 것을
         //  바로잡고 폰 작업에 1D로 알림; 폰 조작을 누가 껐는지 폰 기록에 남기고, 다른 앱의 onInterrupt로는 끄지 않음)
-        versionCode 789
-        versionName '0.4.764'
+        // (0.4.765: 퍼레 부르기 — 홈 페이지의 빈 곳을 톡 누르면 욕구에 따라 오거나 반쯤 오거나 싫다고 하고, 놀이터 밖 빈 자리에도 서고
+        //  스스로 돌아감; 대화 중에는 놀이터 밖으로도 다니고 아래에 서면 말풍선이 머리 위로; 말하는 입이 글자의 모음에 맞춰 열리고 표정이
+        //  같이 감; 음성 답 속도 — 끝난 문장은 늦은 글자만 250ms 기다리고 Gemini가 한 글자도 안 썼으면 Whisper에 같이 물음(남의 목소리는
+        //  안 보내고 0.4.764의 '말 없는 소리는 넘김' 그대로), 글 대화는 빠른 두뇌와 고른 AI 두 두뇌로 쓰는 대로 보임; 누구 목소리인지
+        //  물으면 폰의 판단으로 답하고 짧은 말·음악 위의 말은 손님으로 만들지 않음)
+        versionCode 790
+        versionName '0.4.765'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
