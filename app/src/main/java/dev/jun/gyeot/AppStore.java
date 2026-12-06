@@ -434,11 +434,28 @@ final class AppStore {
     void clearExhausted(String model) { if (settings.contains("exhaustedAt:" + model)) { settings.edit().remove("exhaustedAt:" + model).apply(); changed(); } }
     /** "GPT 음성" (its newest voices on GPT-Live, the others realtime), "Grok 실시간 음성": the voice assistant on that engine. */
     static String realtimeLabel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? "GPT 음성" : kind.label + " 실시간 음성"; }
+    /**
+     * GPT 실시간 음성's model (gpt-realtime-2.1, or the cheaper -mini: core/OpenAiVoice) and what it connects with: the ChatGPT
+     * plan's Codex sign-in (the default, as before) or an OpenAI API key 준 picked (준: "이런걸 해당기능에서 선택할 수는 없어?", "Api").
+     * On the key the newest voices (GPT-Live) are not offered: they open on the Codex sign-in only.
+     */
+    static final String GPT_REALTIME_MODEL = "gptRealtimeModel", GPT_VOICE_LINK = "gptVoiceLink", INTERPRETER_ENGINE = "interpreterEngine";
+    String gptRealtimeModel() { return dev.jun.gyeot.core.OpenAiVoice.realtimeModel(settings.getString(GPT_REALTIME_MODEL, "")); }
+    boolean gptVoiceOnApi() { return dev.jun.gyeot.core.OpenAiVoice.LINK_API.equals(dev.jun.gyeot.core.OpenAiVoice.link(settings.getString(GPT_VOICE_LINK, ""))); }
+    /** The model a realtime voice connects to: GPT's chosen one, Grok's own. */
+    String realtimeModel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? gptRealtimeModel() : kind.model; }
+    String realtimeUrl(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? dev.jun.gyeot.core.OpenAiVoice.realtimeUrl(gptRealtimeModel()) : kind.url(); }
+    /** Whether GPT-Live (the newest GPT voices) can open: the Codex sign-in, and the GPT voice not set to an API key. */
+    boolean gptLiveOpens() { return codexImages.connected() && !gptVoiceOnApi(); }
+    /** The interpreter's engine: Gemini Live Translate (the default) or GPT Realtime Translate on an OpenAI key (core/OpenAiVoice). */
+    String interpreterEngine() { return dev.jun.gyeot.core.OpenAiVoice.engine(settings.getString(INTERPRETER_ENGINE, "")); }
     static String modelLabel(String model) {
         if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 4 Live Translate";
         if (GeminiProtocol.TRANSLATE_35.equals(model)) return "Gemini 3.5 Live Translate";
         if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini 3.5 Transcribe Live";
         if (dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL.equals(model)) return "GPT 최신 음성 (GPT-Live)";
+        if (dev.jun.gyeot.core.OpenAiVoice.REALTIME_MINI.equals(model)) return "GPT 음성 · Realtime 2.1 mini";
+        if (dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL.equals(model)) return "GPT Realtime Translate";
         for (String[] offered : GeminiProtocol.LIVE_MODELS) if (offered[0].equals(model)) return offered[1].replaceAll("\\s*\\(.*\\)$", "");
         // A realtime voice assistant's model (never a Live model id: GeminiProtocol.liveModel would take it for the default).
         for (dev.jun.gyeot.core.RealtimeVoice.Kind kind : dev.jun.gyeot.core.RealtimeVoice.Kind.values()) if (kind.model.equals(model)) return realtimeLabel(kind);

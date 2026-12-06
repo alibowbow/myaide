@@ -285,6 +285,7 @@ public class SettingsTourTests {
      */
     private static final Set<String> NEEDS_MORE = Set.of(
         "control/내 목소리 등록", "control/내 목소리일 때 전화·카톡",                    // 내 목소리만 듣기 on, a voice model
+        "voice/GPT 음성 연결", "voice/GPT 실시간 모델",                                // the voice assistant on GPT 음성
         "github/기본 저장소", "github/저장소 바꾸기 허용", "drive/Drive 파일 수정·정리 허용",  // connected
         "chatgpt/생각 깊이",                                                          // signed in
         "openaiApi/GPT 디시전", "openaiApi/OpenAI 결제·크레딧",                         // a key

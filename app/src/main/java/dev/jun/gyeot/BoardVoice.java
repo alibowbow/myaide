@@ -56,7 +56,7 @@ final class BoardVoice {
             @Override public void finish(Runnable after) { speaker.finish(after); }
             @Override public void flush() { speaker.flush(); }
             @Override public void close() { speaker.close(); }
-        }; }, kind.model, store.pickedVoice(kind));
+        }; }, store.realtimeModel(kind), store.pickedVoice(kind));
     }
     String selected() {
         if (store.settings.getBoolean("boardDeviceVoice", false)) return DEVICE;
@@ -118,7 +118,7 @@ final class BoardVoice {
     }
     private void use(String wanted) {
         dev.jun.gyeot.core.RealtimeVoice.Kind realtime = realtimeKind(wanted) ? dev.jun.gyeot.core.RealtimeVoice.Kind.of(wanted) : null;
-        String model = LIVE.equals(wanted) ? liveModel(store) : realtime != null ? realtime.model : "", name = LIVE.equals(wanted) ? voice(store) : realtime != null ? store.pickedVoice(realtime) : "";
+        String model = LIVE.equals(wanted) ? liveModel(store) : realtime != null ? store.realtimeModel(realtime) : "", name = LIVE.equals(wanted) ? voice(store) : realtime != null ? store.pickedVoice(realtime) : "";
         if (voice != null && wanted.equals(kind) && model.equals(loadedModel) && name.equals(loadedVoice)) return;
         if (voice != null) voice.close();
         loadedModel = model; loadedVoice = name;

@@ -143,12 +143,12 @@ final class RealtimeSession implements LiveVoiceSession {
         VoiceCredentials.Credential credential; String setup;
         try {
             credential = VoiceCredentials.get(store, kind, rejected);
-            if (credential == null) { fail(VoiceCredentials.assistantMissing(kind), false); return; }
+            if (credential == null) { fail(VoiceCredentials.assistantMissing(store, kind), false); return; }
             setup = setupText();
         } catch (Exception error) { fail(kind.label + " 실시간 음성을 시작하지 못했어요: " + brief(error.getMessage(), error.getClass().getSimpleName()), false); return; }
         signedIn = credential.signIn();
         String token = credential.token();
-        WebSocketClient client = new WebSocketClient(URI.create(kind.url()), new Draft_6455(), Map.of("Authorization", "Bearer " + token), (int) CONNECT_TIMEOUT_MS) {
+        WebSocketClient client = new WebSocketClient(URI.create(store.realtimeUrl(kind)), new Draft_6455(), Map.of("Authorization", "Bearer " + token), (int) CONNECT_TIMEOUT_MS) {
             @Override public void onOpen(ServerHandshake handshake) { opened(this, setup); }
             @Override public void onMessage(String text) { receive(this, text); }
             @Override public void onMessage(ByteBuffer bytes) {}

@@ -224,8 +224,7 @@ public final class VoiceControlService extends Service {
     private void hear(String used, long mine) {
         try {
             hearing = switch (used) {
-                case VoiceControl.STT_WHISPER -> new WhisperHearing(false);
-                case VoiceControl.STT_SCRIBE -> new WhisperHearing(true);
+                case VoiceControl.STT_WHISPER, VoiceControl.STT_SCRIBE, VoiceControl.STT_GPT -> new WhisperHearing(used);
                 case VoiceControl.STT_PHONE -> new PhoneHearing();
                 default -> new GeminiHearing(store.secrets.workKey());
             };
@@ -256,7 +255,9 @@ public final class VoiceControlService extends Service {
      * once; with none the mode ends.
      */
     private long scribeDownAt = -1;
-    private void scribeDown(String line) {
+    private void scribeDown(String line) { sttDown(VoiceControl.STT_SCRIBE, line); }
+    /** The same for a per-utterance recognizer of an API key (Scribe, GPT Transcribe: OpenAI refused the key, the model or the money). */
+    private void sttDown(String down, String line) {
         main.post(() -> {
             if (!running) return;
             long mine = epoch;
@@ -264,8 +265,8 @@ public final class VoiceControlService extends Service {
             if (scribeDownAt == mine) return;
             scribeDownAt = mine;
             Hearing h = hearing; hearing = null; if (h != null) h.close();
-            String next = VoiceControl.stt(VoiceControl.STT_GEMINI, id -> !VoiceControl.STT_SCRIBE.equals(id) && usable(id));
-            String said = VoiceControl.scribeDown(line, next);
+            String next = VoiceControl.stt(VoiceControl.STT_GEMINI, id -> !down.equals(id) && usable(id));
+            String said = VoiceControl.sttDown(down, line, next);
             store.phoneLog("  · 음성조작 · " + said);
             show(said, "");
             if (next.isEmpty()) { main.postDelayed(() -> { if (epoch == mine) end(null, "받아쓰기 끊김"); }, VoiceControlBubble.SHOWN_MS); return; }
@@ -323,6 +324,7 @@ public final class VoiceControlService extends Service {
             case VoiceControl.STT_GEMINI -> store.secrets.hasWorkKey();
             case VoiceControl.STT_WHISPER -> store.groq.connected();
             case VoiceControl.STT_SCRIBE -> store.elevenlabs.connected();
+            case VoiceControl.STT_GPT -> OpenAiVoices.usable(store);
             case VoiceControl.STT_PHONE -> SpeechInput.available(this);
             default -> false;
         };
@@ -2038,12 +2040,13 @@ public final class VoiceControlService extends Service {
     }
     /** Groq Whisper (free): each utterance the gate lets through, as a WAV file, written out when the gate closes. */
     /**
-     * One utterance at a time: the voice gate closes it, and its sound goes up as a WAV to Groq Whisper, or to ElevenLabs Scribe
-     * (scribe: the user's key, core/Scribe; a refusal for good hears another way from then: scribeDown).
+     * One utterance at a time: the voice gate closes it, and its sound goes up as a WAV to Groq Whisper, to ElevenLabs Scribe
+     * (the user's key, core/Scribe) or to GPT Transcribe (the OpenAI API key, core/OpenAiVoice: the words of the moment as
+     * keywords); a refusal for good hears another way from then (sttDown).
      */
     private final class WhisperHearing implements Hearing {
-        private final boolean scribe;
-        WhisperHearing(boolean scribe) { this.scribe = scribe; }
+        private final String which;
+        WhisperHearing(String which) { this.which = which; }
         private final Mic mic = new Mic(this::frame, this::hushed);
         private final SpeechGate gate = SpeechGate.voice(100, VoiceSteps.HANG_MS);
         private ByteArrayOutputStream utterance = new ByteArrayOutputStream();
@@ -2069,7 +2072,8 @@ public final class VoiceControlService extends Service {
         }
         private void transcribe(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
             if (closed) return;
-            if (scribe) { scribe(pcm, t, check); return; }
+            if (VoiceControl.STT_SCRIBE.equals(which)) { scribe(pcm, t, check); return; }
+            if (VoiceControl.STT_GPT.equals(which)) { gpt(pcm, t, check); return; }
             try {
                 // Told the words of the moment first (the app in front, a chart app's candles, the saved places), in Korean;
                 // Whisper's words for silence and a short clip that gave its prompt back are nothing (GroqWork.words).
@@ -2093,6 +2097,20 @@ public final class VoiceControlService extends Service {
             } catch (dev.jun.gyeot.core.Scribe.Refused no) {
                 if (closed) return;
                 if (no.kind.lasting()) scribeDown(no.getMessage());
+                else { store.phoneLog("  · 음성조작 · " + no.getMessage()); failed(no.getMessage(), ""); }
+            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
+        }
+        /** The utterance by GPT Transcribe, told the app in front, a chart's candles and the saved places as keywords. */
+        private void gpt(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
+            byte[] audio = pcm.length > dev.jun.gyeot.core.OpenAiVoice.MOST_BYTES ? java.util.Arrays.copyOf(pcm, dev.jun.gyeot.core.OpenAiVoice.MOST_BYTES) : pcm;
+            try {
+                String text = OpenAiVoices.transcribe(store, wav(audio), sttHints(), cancel);
+                if (closed) return;
+                if (text.isEmpty()) { rest(); return; }
+                heard(text, t, check);
+            } catch (dev.jun.gyeot.core.OpenAiVoice.Refused no) {
+                if (closed) return;
+                if (no.kind.lasting()) sttDown(VoiceControl.STT_GPT, no.getMessage());
                 else { store.phoneLog("  · 음성조작 · " + no.getMessage()); failed(no.getMessage(), ""); }
             } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
         }

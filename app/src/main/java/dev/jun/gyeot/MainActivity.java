@@ -1028,11 +1028,14 @@ public final class MainActivity extends Activity {
             // GPT·Grok: its voices and its sign-in instead of the Live models and depth. GPT's newest (GPT-Live) come first.
             choices.addView(ui.sectionHeader(realtime.label + " 목소리"));
             String chosen = store.pickedVoice(realtime);
-            for (String[] option : RealtimeVoice.voiceChoices(realtime)) choices.addView(voiceChoice(option[1], option[0].equals(chosen), () -> {
+            // On an OpenAI API key GPT-Live does not open: its newest voices are not offered (core/OpenAiVoice).
+            boolean onApi = realtime == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi();
+            for (String[] option : RealtimeVoice.voiceChoices(realtime)) if (!onApi || !RealtimeVoice.live(option[0])) choices.addView(voiceChoice(option[1], option[0].equals(chosen), () -> {
                 if (!option[0].equals(store.pickedVoice(realtime))) { store.settings.edit().putString(AppStore.ASSISTANT_VOICE + realtime.name(), option[0]).apply(); store.changed(); }
                 voiceModelChoices(choices, sheet);
             }), new LinearLayout.LayoutParams(-1, -2));
-            if (realtime == RealtimeVoice.Kind.GPT) choices.addView(ui.label("‘최신’ 목소리는 GPT-Live로 말해요(Codex 로그인 필요). 열리지 않으면 다른 목소리로 바꾸지 않고 이유를 알려 줘요.", 12, MUTED));
+            if (realtime == RealtimeVoice.Kind.GPT) choices.addView(ui.label(onApi ? "OpenAI API 키로 " + dev.jun.gyeot.core.OpenAiVoice.realtimeName(store.gptRealtimeModel()) + "가 말해요. ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요."
+                : "‘최신’ 목소리는 GPT-Live로 말해요(Codex 로그인 필요). 열리지 않으면 다른 목소리로 바꾸지 않고 이유를 알려 줘요.", 12, MUTED));
             choices.addView(ui.sectionHeader("연결"));
             LinearLayout sign = ui.group(); realtimeSignIn(sign, realtime, sheet::dismiss); choices.addView(sign);
             choices.addView(ui.label("API 키는 설정 → 목소리와 대화에서 넣을 수 있어요. 대화 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
@@ -1302,7 +1305,7 @@ public final class MainActivity extends Activity {
             orbTitle.setText(!store.voiceActive ? "눌러서 말하기" : offline ? "오프라인" : store.muted ? "음소거됨" : connecting ? "연결하는 중…" : !store.outputDraft.isBlank() ? "말하는 중" : thinking ? store.thinkingName() + " · 생각하는 중…" : "듣고 있어요");
             RealtimeVoice.Kind realtime = store.assistantRealtime();
             String model = AppStore.modelLabel(INTERPRETER.equals(mode) ? GeminiProtocol.translateModel() : DICTATION.equals(mode) ? GeminiProtocol.TRANSCRIBE
-                : store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : realtime != null ? realtime.model : store.activeModel() == null ? store.liveModel() : store.activeModel());
+                : store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : realtime != null ? store.realtimeModel(realtime) : store.activeModel() == null ? store.liveModel() : store.activeModel());
             orbSub.setText(offline ? "인터넷이 돌아오면 이어서 연결해요" : thinking ? Math.max(0, (System.currentTimeMillis() - store.thinkingStartedAt()) / 1000) + "초째 · 그동안 말을 걸어도 돼요"
                 : store.voiceActive ? "구슬을 누르면 대화를 끝내요" : model + (ASSISTANT.equals(mode) ? " · 검색 " + (store.searchWanted() ? "켜짐" : "꺼짐") : ""));
             orb.setContentDescription(store.voiceActive ? "음성 대화 끝내기" : "음성 대화 시작");
@@ -5021,6 +5024,7 @@ public final class MainActivity extends Activity {
         }), false);
         add(engine, 0);
         add(ui.footer(realtime == null ? "기본은 Gemini Live예요. GPT·Grok 실시간 음성으로 바꿔도 폰 조작·캘린더·브라우저 같은 기능은 그대로 써요."
+            : realtime == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi() ? "GPT 음성을 OpenAI API 키로 " + dev.jun.gyeot.core.OpenAiVoice.realtimeName(store.gptRealtimeModel()) + "로 대화해요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰고, 화면과 카메라도 볼 수 있어요. ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요."
             : realtime == RealtimeVoice.Kind.GPT ? "GPT 음성으로 대화해요. 최신 목소리(한울·햇살 등)는 GPT-Live로, 그 밖의 목소리는 GPT 실시간으로 말해요. 최신 목소리가 안 열리면 이유를 알려 줘요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰고, 화면과 카메라도 볼 수 있어요."
             : "Grok 실시간 음성으로 대화해요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰지만, 화면과 카메라는 볼 수 없어요."), 0);
         if (realtime != null) pageRealtimeVoice(realtime); else pageLiveVoice();
@@ -5030,12 +5034,14 @@ public final class MainActivity extends Activity {
     private void pageRealtimeVoice(RealtimeVoice.Kind kind) {
         add(ui.sectionHeader("목소리"), 0);
         LinearLayout voices = ui.group();
-        String[][] options = RealtimeVoice.voiceChoices(kind);
+        // On an API key GPT-Live does not open (its newest voices are the Codex sign-in's): the realtime voices only.
+        boolean onApi = kind == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi();
+        String[][] options = java.util.Arrays.stream(RealtimeVoice.voiceChoices(kind)).filter(o -> !onApi || !RealtimeVoice.live(o[0])).toArray(String[][]::new);
         String[] names = new String[options.length]; int at = 0;
         for (int i = 0; i < options.length; i++) { names[i] = options[i][1]; if (options[i][0].equals(store.pickedVoice(kind))) at = i; }
         String saved = store.voiceStyle(store.styleVoice());
         LinearLayout style = ui.listRow(0, 0, "말투", saved.isBlank() ? "없음" : saved, ui.chevron(), this::voiceStyleSheet);
-        ui.addRow(voices, ui.choiceRow("목소리", kind.label + " 목소리", kind == RealtimeVoice.Kind.GPT ? "‘최신’은 GPT-Live로 말해요 · 대화 중이면 ‘지금 적용’으로 바꿔요" : "대화 중이면 ‘지금 적용’으로 바로 바꿔요", names, at, position -> {
+        ui.addRow(voices, ui.choiceRow("목소리", kind.label + " 목소리", kind == RealtimeVoice.Kind.GPT && !onApi ? "‘최신’은 GPT-Live로 말해요 · 대화 중이면 ‘지금 적용’으로 바꿔요" : "대화 중이면 ‘지금 적용’으로 바로 바꿔요", names, at, position -> {
             store.settings.edit().putString(AppStore.ASSISTANT_VOICE + kind.name(), options[position][0]).apply(); store.changed();
             String next = store.voiceStyle(store.styleVoice()); TextView shown = ((Ui.ListRow) style).parts.subtitle();
             shown.setText(next.isBlank() ? "없음" : next); style.setContentDescription("말투, " + shown.getText());
@@ -5045,16 +5051,43 @@ public final class MainActivity extends Activity {
         add(ui.footer("말투는 목소리마다 따로 저장돼요."), 0);
         add(ui.sectionHeader("연결"), 0);
         LinearLayout sign = ui.group();
+        if (kind == RealtimeVoice.Kind.GPT) gptVoiceLink(sign);
         realtimeSignIn(sign, kind, () -> {});
-        if (kind == RealtimeVoice.Kind.GPT) realtimeKeyRow(sign, SecretStore.OPENAI_VOICE, "OpenAI API 키 (선택)", "넣으면 로그인 대신 이 키로 연결해요", "sk-로 시작하는 키");
-        else realtimeKeyRow(sign, SecretStore.XAI_VOICE, "xAI API 키 (선택)", "넣으면 구독 로그인 대신 이 키로 연결해요", "xai-로 시작하는 키");
+        if (kind == RealtimeVoice.Kind.GPT && !onApi) realtimeKeyRow(sign, SecretStore.OPENAI_VOICE, "OpenAI API 키 (선택)", "넣으면 로그인 대신 이 키로 연결해요", "sk-로 시작하는 키");
+        else if (kind != RealtimeVoice.Kind.GPT) realtimeKeyRow(sign, SecretStore.XAI_VOICE, "xAI API 키 (선택)", "넣으면 구독 로그인 대신 이 키로 연결해요", "xai-로 시작하는 키");
         add(sign, 0);
-        add(ui.footer("메인 대화의 음성 대화와 같은 로그인과 키를 써요."), 0);
+        add(ui.footer(kind == RealtimeVoice.Kind.GPT && onApi
+            ? "메인 대화의 음성 대화·판서와 같은 연결을 써요. API 키로는 GPT 실시간 음성(gpt-realtime-2.1·mini)으로 말하고, ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요. 요금은 OpenAI Platform 계정으로 나가요."
+            : "메인 대화의 음성 대화와 같은 로그인과 키를 써요."), 0);
+    }
+    /**
+     * GPT 음성's 연결 and 실시간 모델 (준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"): the ChatGPT plan's Codex sign-in or an
+     * OpenAI API key (paid, so only when picked here), and gpt-realtime-2.1 or the cheaper -mini (core/OpenAiVoice).
+     */
+    private void gptVoiceLink(LinearLayout group) {
+        boolean onApi = store.gptVoiceOnApi();
+        ui.addRow(group, ui.choiceRow("GPT 음성 연결", "GPT 음성 연결", "API 키는 요금이 OpenAI Platform 계정으로 나가요 · 고를 때만 써요",
+            new String[]{"ChatGPT 구독 (Codex 로그인)", "OpenAI API 키"}, onApi ? 1 : 0, position -> {
+                store.settings.edit().putString(AppStore.GPT_VOICE_LINK, position == 1 ? dev.jun.gyeot.core.OpenAiVoice.LINK_API : dev.jun.gyeot.core.OpenAiVoice.LINK_CODEX).apply();
+                if (position == 1 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+                store.changed(); if (tab == 2) showTab(2);
+            }), false);
+        String[][] models = dev.jun.gyeot.core.OpenAiVoice.REALTIME_MODELS;
+        String[] labels = new String[models.length]; int at = 0;
+        for (int i = 0; i < models.length; i++) { labels[i] = models[i][1] + " · " + models[i][2]; if (models[i][0].equals(store.gptRealtimeModel())) at = i; }
+        ui.addRow(group, ui.choiceRow("GPT 실시간 모델", "GPT 실시간 모델", "‘· 실시간’ 목소리와 판서 낭독에 써요 · 다음 음성 대화부터", labels, at, position -> {
+            store.settings.edit().putString(AppStore.GPT_REALTIME_MODEL, models[position][0]).apply(); store.changed();
+        }), false);
     }
     /** The realtime voice's sign-in as a row: what it connects with now, or a tap to sign in (before runs first, to close a sheet). */
     private void realtimeSignIn(LinearLayout group, RealtimeVoice.Kind kind, Runnable before) {
         String title, subtitle; Runnable signIn = null;
-        if (kind == RealtimeVoice.Kind.GPT) {
+        if (kind == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi()) {
+            boolean keyed = OpenAiVoices.usable(store);
+            title = keyed ? "OpenAI API 키로 연결해요" : "OpenAI API 키 넣기";
+            subtitle = keyed ? "설정 → AI 연결 → OpenAI API의 키 · 요금은 OpenAI Platform" : "키를 넣어야 GPT 음성이 연결돼요";
+            if (!keyed) signIn = () -> OpenAiApiUi.keySheet(this, ui, store);
+        } else if (kind == RealtimeVoice.Kind.GPT) {
             if (store.secrets.has(SecretStore.OPENAI_VOICE)) { title = "OpenAI API 키로 연결해요"; subtitle = "넣어 둔 키를 먼저 써요"; }
             else if (store.codexImages.connected()) { title = "Codex 로그인 됨"; subtitle = "ChatGPT 구독으로 GPT 음성(최신·실시간)을 써요"; }
             else { title = "Codex로 로그인"; subtitle = "ChatGPT 구독 계정으로 로그인하면 API 키 없이 써요"; signIn = store.codexImages::signIn; }
@@ -5181,6 +5214,19 @@ public final class MainActivity extends Activity {
             + "켤 때 인사하기 · 연결을 기다리지 않고 바로 인사해요. 스피커·차·블루투스 스피커에서는 짧고 작은 ‘틱’ 소리만 나요. 마이크 달린 이어폰에서는 그 목소리의 인사 음성이 저장돼 있으면 “네, 말씀하세요.”라고 하고, 없으면 ‘틱’ 소리가 나요. ‘기본’ 목소리는 ‘틱’ 소리로만 인사해요. 인사하는 동안 하시는 말도 막지 않고 모두 전달해요.\n"
             + "음성으로 작업창에 일 시키기 · 저장소 수정 같은 긴 일을 작업창에 맡기고, 진행을 알려 주고, 말로 멈출 수 있어요. 웹 일은 브라우저, 폰 일은 폰 조작이 맡아요. 다음 음성 대화부터 적용돼요."), 0);
 
+        // 통역 엔진 (core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"): Gemini Live Translate, or GPT Realtime
+        // Translate on an OpenAI key (paid: only when picked here).
+        add(ui.sectionHeader("통역 엔진"), 0);
+        LinearLayout interpreterEngine = ui.group();
+        boolean gptTranslates = dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine());
+        ui.addRow(interpreterEngine, ui.choiceRow("통역 엔진", "통역 엔진", gptTranslates && !OpenAiVoices.usable(store) ? "OpenAI API 키가 없어 Gemini로 통역해요 · 눌러서 키 넣기" : "다음 통역부터 적용돼요",
+            new String[]{"Gemini 4 Live Translate · 기본", "GPT Realtime Translate · OpenAI API 키"}, gptTranslates ? 1 : 0, position -> {
+                store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, position == 1 ? dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT : dev.jun.gyeot.core.OpenAiVoice.ENGINE_GEMINI).apply();
+                if (position == 1 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+                store.changed(); if (tab == 2) showTab(2);
+            }), false);
+        add(interpreterEngine, 0);
+        if (gptTranslates) add(ui.footer("GPT 통역은 13개 언어로 옮겨요(태국어·아랍어로는 못 옮겨서 그 언어가 있으면 Gemini로 통역해요). 목소리는 GPT가 정하고, 이미 들을 사람의 언어로 한 말은 옮기지 않고 넘겨요. 요금은 OpenAI Platform 계정으로 나가요."), 0);
         add(ui.sectionHeader("통역 언어"), 0);
         LinearLayout languages = ui.card(); languages.addView(new InterpreterUi(ui, store, this::interpreterChanged).view()); add(languages, 0);
         add(ui.footer("목소리·말투·통역 언어는 대화 중에도 위에 뜨는 ‘지금 적용’으로 바로 바꿀 수 있어요. 나머지는 다음 음성 대화부터 적용돼요."), 16);

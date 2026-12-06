@@ -144,8 +144,13 @@ final class OpenAiApiUi {
         Prices.Price decision = Prices.of(OpenAiDecisions.MODEL);
         ui.addRow(group, ui.listRow(R.drawable.ic_mic, Ui.ORANGE, OpenAiDecisions.LABEL, "음성조작 모델 → OpenAI API → GPT 디시전" + (decision == null ? "" : " · 100만 토큰 입력 $" + Prices.money(decision.input())),
             ui.chevron(), () -> openPage.accept("control")), false);
+        // OpenAI's voice models, each where it belongs (core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api").
+        ui.addRow(group, ui.listRow(R.drawable.ic_wave, Ui.ORANGE, "GPT 실시간 음성", "목소리와 대화 → GPT 음성 → 연결: OpenAI API 키 · gpt-realtime-2.1 / mini",
+            ui.chevron(), () -> openPage.accept("voice")), false);
+        ui.addRow(group, ui.listRow(R.drawable.ic_wave, Ui.ORANGE, "GPT 통역", "목소리와 대화 → 통역 엔진 → GPT Realtime Translate", ui.chevron(), () -> openPage.accept("voice")), false);
+        ui.addRow(group, ui.listRow(R.drawable.ic_mic, Ui.ORANGE, "GPT Transcribe 받아쓰기", "음성조작 모드 → 받아쓰기 → GPT Transcribe", ui.chevron(), () -> openPage.accept("control")), false);
         page.addView(group);
-        page.addView(ui.footer("저절로 쓰지 않아요: 한도에 닿아 넘겨받는 작업, 자동 팀, 다른 AI 대신 답하기에는 넣지 않고 고른 곳에서만 써요."));
+        page.addView(ui.footer("저절로 쓰지 않아요: 한도에 닿아 넘겨받는 작업, 자동 팀, 다른 AI 대신 답하기에는 넣지 않고 고른 곳에서만 써요. 음성 모델은 분·초 단위로 요금이 매겨져 아래 어림에는 들지 않아요(OpenAI 사용량에서 보세요). GPT-Live(gpt-live-1.1)는 아직 ChatGPT 구독 연결에서만 써요."));
     }
 
     /** 요금: the last 30 days as the app counted them (read off the main thread), and OpenAI's own pages. */

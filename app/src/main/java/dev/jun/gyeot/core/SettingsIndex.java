@@ -52,8 +52,8 @@ public final class SettingsIndex {
         page("gmail", "Gmail", "AI 활용 › 커넥터", "지메일, 메일, 이메일, 편지, 보내기, 초안, Gmail API"),
         page("calendar", "휴대폰 캘린더", "AI 활용 › 커넥터", "캘린더, 구글 캘린더, 일정, 약속, 스케줄, 달력, 권한"),
         page("usage", "사용량 · 남은 한도", "AI 활용", "사용량, 토큰, 캐시, 한도, 요금, 비용, 예상 비용, 요금표, 원화, 달러, 두뇌 배분, 막히면 다음 모델, 대체 모델, 기기 안, 초기화, 5시간, 주간"),
-        page("voice", "목소리와 대화", "음성 비서", "음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 받아쓰기, 에코, 인사, 자동 종료, 작게 말해도, 통역, 번역, 언어, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림"),
-        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 디시전, Gemini 디시전, GPT 디시전, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성, 전화, 카톡"),
+        page("voice", "목소리와 대화", "음성 비서", "음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 받아쓰기, 에코, 인사, 자동 종료, 작게 말해도, 통역, 번역, 언어, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림, GPT 음성, GPT 실시간, gpt-realtime, 리얼타임, mini, 미니, 통역 엔진, GPT 통역, Realtime Translate, 리얼타임 번역, OpenAI API 키"),
+        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 디시전, Gemini 디시전, GPT 디시전, GPT Transcribe, gpt-transcribe, GPT 받아쓰기, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성, 전화, 카톡"),
         // 다른 앱 쓰는 동안 (the small floating button) is a section of this page now: its words find the page.
         page("quick", "바로 부르기", "음성 비서", "빅스비, Bixby, 가장자리 버튼, 엣지, 홈 버튼, 디지털 어시스턴트, 기본 앱, 알림창 타일, 바로 대화, 앱 열면 바로 대화, 아이콘, 작업 표시줄, 태스크바, 하단 바, 화면 나누기, 분할 화면, 멀티태스킹, "
             + "작은 음성 버튼, 작은 버튼, 떠 있는 버튼, 플로팅, 백그라운드, 다른 앱 위에 표시, 배터리"),
@@ -78,6 +78,10 @@ public final class SettingsIndex {
         setting("voice", "켤 때 인사하기", "목소리와 대화 › 말하기와 알림"),
         setting("voice", "음성으로 작업창에 일 시키기", "목소리와 대화 › 말하기와 알림"),
         setting("voice", "통역 언어", "목소리와 대화 › 통역 언어"),
+        // OpenAI's voice models on the API key (core/OpenAiVoice): the interpreter's engine, and on GPT 음성 its connection and model.
+        setting("voice", "통역 엔진", "목소리와 대화 › 통역 엔진"),
+        setting("voice", "GPT 음성 연결", "목소리와 대화 › 연결"),
+        setting("voice", "GPT 실시간 모델", "목소리와 대화 › 연결"),
         setting("voice", "목소리 크기", "목소리와 대화 › 말하기와 알림"),
         setting("voice", "말투", "목소리와 대화 › 목소리"),
         setting("quick", "화면 가장자리 버튼", "바로 부르기 › 누르는 곳"),

@@ -431,8 +431,10 @@ public final class AssistantService extends Service {
         // 음성 비서 엔진: on GPT or Grok the call needs that voice's sign-in or key, not the Gemini key. Interpretation and
         // dictation are always Gemini's.
         RealtimeVoice.Kind engine = ASSISTANT.equals(mode) ? store.assistantRealtime() : null;
-        if (engine != null && !VoiceCredentials.usable(store, engine)) throw new IllegalStateException(VoiceCredentials.assistantMissing(engine));
-        String key = engine == null ? key() : store.secrets.get();
+        if (engine != null && !VoiceCredentials.usable(store, engine)) throw new IllegalStateException(VoiceCredentials.assistantMissing(store, engine));
+        // 통역 on GPT Realtime Translate needs an OpenAI key, not the Gemini key (core/OpenAiVoice).
+        boolean gptInterpreter = INTERPRETER.equals(mode) && dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine()) && OpenAiVoices.usable(store);
+        String key = engine == null && !gptInterpreter ? key() : store.secrets.get();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw new IllegalStateException("음성 시작에는 마이크 권한이 필요해요.");
         if (store.recording) throw new IllegalStateException("녹음 중에는 음성 대화를 시작할 수 없어요. 녹음을 멈춘 뒤 시작해 주세요.");
         // One microphone: the main chat's spoken conversation ends first (what it said stays in the chat), however this call started.
@@ -918,11 +920,27 @@ public final class AssistantService extends Service {
         finishVoiceCaptions = commit;
         translationCaptionCommit = translating ? () -> { if (live(epoch, session)) commit.run(); } : null;
         // A realtime voice's model goes here only (AppStore.modelLabel names it), never into voiceOptions.model.
-        store.connectedVoiceModel = translating ? GeminiProtocol.translateModel() : gptLive ? dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL : realtime != null ? realtime.model : voiceOptions.model;
+        store.connectedVoiceModel = translating ? GeminiProtocol.translateModel() : gptLive ? dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL : realtime != null ? store.realtimeModel(realtime) : voiceOptions.model;
         session.connect(translating ? "" : resume);
+    }
+    /** GPT 통역 refused this call (a key, its model or its money): the rest of the call is Gemini's. */
+    private long gptInterpreterRefusedEpoch = -1;
+    /**
+     * Whether this call's interpreter is GPT Realtime Translate: 준 picked it, an OpenAI key is there, it speaks every target
+     * (not Thai or Arabic), and it did not refuse this call. Otherwise Gemini, with why in the phone log once.
+     */
+    private boolean gptInterprets(long epoch, dev.jun.gyeot.core.InterpreterConfig pair) {
+        if (!dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine()) || gptInterpreterRefusedEpoch == epoch) return false;
+        String why = !OpenAiVoices.usable(store) ? "OpenAI API 키가 없어"
+            : !dev.jun.gyeot.core.OpenAiVoice.unspoken(pair.targets()).isEmpty() ? dev.jun.gyeot.core.InterpreterConfig.label(dev.jun.gyeot.core.OpenAiVoice.unspoken(pair.targets()).get(0)) + "로는 GPT가 통역하지 못해" : "";
+        if (why.isEmpty()) return true;
+        store.phoneLog("  · 통역 · " + why + " Gemini Live Translate로 통역해요");
+        store.status(why + " Gemini로 통역해요");
+        return false;
     }
     private void connectInterpreter(long epoch) {
         dev.jun.gyeot.core.InterpreterConfig pair = voiceOptions.interpreter;
+        boolean gpt = gptInterprets(epoch, pair);
         java.util.Map<String, StringBuilder> lines = new java.util.LinkedHashMap<>();
         Runnable commit = () -> {
             for (var line : lines.entrySet()) {
@@ -932,7 +950,7 @@ public final class AssistantService extends Service {
             lines.clear(); store.interim = ""; store.outputDraft = ""; store.changed();
         };
         TranslationSession[] self = new TranslationSession[1];
-        TranslationSession session = new TranslationSession(voiceKey, pair, new TranslationSession.Listener() {
+        TranslationSession.Listener heard = new TranslationSession.Listener() {
             private String name(String language, boolean translated) {
                 String side = pair.a.equals(language) ? "A" : pair.b.equals(language) ? "B" : "";
                 return side.isEmpty() ? "원문" : side + (translated ? "에게 · " : " · ") + dev.jun.gyeot.core.InterpreterConfig.label(language);
@@ -971,21 +989,30 @@ public final class AssistantService extends Service {
             @Override public void goAway() { main.post(() -> { if (liveTranslation(epoch, self[0])) resumeVoice(epoch, true); }); }
             @Override public void failed(String reason, boolean retryable) { main.post(() -> {
                 if (!liveTranslation(epoch, self[0])) return;
+                // GPT Realtime Translate did not open (the key, its model, its money): Gemini for the rest of the call, said once.
+                if (gpt && !voiceEverReady && !retryable) {
+                    gptInterpreterRefusedEpoch = epoch;
+                    store.phoneLog("  · 통역 · GPT 통역이 열리지 않아 Gemini Live Translate로 연결 · " + reason);
+                    store.status("GPT 통역이 열리지 않아 Gemini로 연결하는 중…");
+                    main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && interpreter == self[0]) connectInterpreter(epoch); });
+                    return;
+                }
                 // 4 Live Translate not opened for this key (no such model for it, or its free-tier limit): 3.5 Live Translate, once.
-                if (!voiceEverReady && GeminiProtocol.translateRefused(reason)) {
+                if (!gpt && !voiceEverReady && GeminiProtocol.translateRefused(reason)) {
                     store.phoneLog("  · 통역 · Gemini 4 Live Translate가 이 키로 열리지 않아 3.5 Live Translate로 연결 · " + GeminiProtocol.explain(reason));
                     store.status("4 Live Translate가 열리지 않아 3.5 Live Translate로 연결하는 중…");
                     main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && interpreter == self[0]) connectInterpreter(epoch); });
                     return;
                 }
                 if (retryable && (voiceEverReady || store.voiceNetwork.offline())) resumeVoice(epoch, false);
-                else voiceError(epoch, "Live Translate 연결: " + GeminiProtocol.explain(reason));
+                else voiceError(epoch, gpt ? reason : "Live Translate 연결: " + GeminiProtocol.explain(reason));
             }); }
-        });
+        };
+        TranslationSession session = gpt ? new TranslationSession(pair, heard, GptTranslate.factory(store, pair)) : new TranslationSession(voiceKey, pair, heard);
         self[0] = session; interpreter = session;
         finishVoiceCaptions = commit;
         translationCaptionCommit = () -> { if (liveTranslation(epoch, session)) commit.run(); };
-        store.connectedVoiceModel = GeminiProtocol.translateModel();
+        store.connectedVoiceModel = gpt ? dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL : GeminiProtocol.translateModel();
         session.connect();
     }
     /**

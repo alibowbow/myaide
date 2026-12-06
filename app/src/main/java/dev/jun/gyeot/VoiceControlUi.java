@@ -59,12 +59,14 @@ final class VoiceControlUi {
         ModelLine.show(line, parts(), "음성조작 모드");
         ui.addRow(models, ui.listRow(R.drawable.ic_sparkle, Ui.INDIGO, "할 일 고르는 AI", "말로도 바꿔요", line, null), true);
         String chosen = store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI);
-        String[] labels = {"Gemini 3.5 Transcribe Live · 가장 빠름", "Groq Whisper · 무료", "ElevenLabs Scribe · 내 키", "휴대폰 인식기"};
+        String[] labels = {"Gemini 3.5 Transcribe Live · 가장 빠름", "Groq Whisper · 무료", "ElevenLabs Scribe · 내 키", "GPT Transcribe · OpenAI API 키", "휴대폰 인식기"};
         ui.addRow(models, ui.choiceRow("받아쓰기", "받아쓰기", "말을 글로 바꾸는 곳 · Gemini는 목소리가 들릴 때만 보내요", labels,
             Math.max(0, VoiceControl.STTS.indexOf(chosen)), index -> {
                 store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STTS.get(index)).apply();
                 // Scribe with no key yet: its key sheet at once (the choice is kept; the mode hears another way until a key is in).
                 if (VoiceControl.STT_SCRIBE.equals(VoiceControl.STTS.get(index)) && !store.elevenlabs.connected()) ElevenLabsUi.keySheet(activity, ui, store);
+                // GPT Transcribe the same way: OpenAI API's key sheet (설정 → AI 연결 → OpenAI API holds it).
+                if (VoiceControl.STT_GPT.equals(VoiceControl.STTS.get(index)) && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(activity, ui, store);
                 redraw.run();
             }), true);
         // Scribe's key, where its choice is (설정 → AI 연결 → ElevenLabs holds it too).
@@ -72,6 +74,11 @@ final class VoiceControlUi {
             ui.addRow(models, ui.listRow(R.drawable.ic_key, Ui.INDIGO, store.elevenlabs.connected() ? "ElevenLabs 키" : "ElevenLabs 키 넣기",
                 store.elevenlabs.connected() ? store.elevenlabs.state() : "Scribe로 들으려면 필요해요 · 없으면 다른 받아쓰기로 들어요", ui.chevron(),
                 () -> ElevenLabsUi.keySheet(activity, ui, store)), true);
+        // GPT Transcribe's key (OpenAI API's): the words of the moment go as its keywords (core/OpenAiVoice).
+        if (VoiceControl.STT_GPT.equals(chosen))
+            ui.addRow(models, ui.listRow(R.drawable.ic_key, Ui.INDIGO, OpenAiVoices.usable(store) ? "OpenAI API 키" : "OpenAI API 키 넣기",
+                OpenAiVoices.usable(store) ? "앞 화면 앱·차트 봉·자주 가는 곳을 키워드로" : "GPT Transcribe로 들으려면 필요해요 · 없으면 다른 받아쓰기로 들어요", ui.chevron(),
+                () -> OpenAiApiUi.keySheet(activity, ui, store)), true);
         // 소리로 하는 말의 목소리: 정해진 되묻는 말은 저장한 Sulafat 녹음(AskClips; 준: "디시전 되묻는 프리셋 음성은 Sulafat …"), 나머지는
         // Gemini 4 Live가 그 말만 해요(VoiceControlVoice; 준: "꼭 음성으로 말해야되는 경우엔 gemini4 live로", "음성 합성기는 별로라").
         boolean sulafat = AskClips.on(store);

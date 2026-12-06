@@ -905,6 +905,13 @@ if __name__ == '__main__':
     scribe.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', scribe, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ScribeRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (scribe, *jars))), 'dev.jun.gyeot.core.ScribeRegression'])
+    # OpenAI's voice models on the API key (core/OpenAiVoice): GPT 실시간 음성's model and link, GPT Realtime Translate's session,
+    # audio and events, GPT Transcribe's multipart request (languages[], keywords[]) and refusals, and its place among 음성조작's
+    # recognizers.
+    openai_voice = BUILD / 'openai-voice-checks'
+    openai_voice.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', openai_voice, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/OpenAiVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (openai_voice, *jars))), 'dev.jun.gyeot.core.OpenAiVoiceRegression'])
     # GPT 디시전 (core/OpenAiDecisions): the app's Gemini-shaped decisions as OpenAI Decisions API requests (gpt-6-luna, choices of
     # value and description) and its answers back (choice, confidence or the chosen value's probability; a refusal is unsure),
     # through VoiceDecision.choice and DecisionPhone.move, and spoken "지피티 디시전".
