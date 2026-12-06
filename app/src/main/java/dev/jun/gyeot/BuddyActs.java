@@ -127,11 +127,11 @@ final class BuddyActs {
             case "alarm" -> parts.add(String.format(Locale.ROOT, "%02d:%02d", a.optInt("hour"), a.optInt("minute")));
             case "timer" -> parts.add(a.optLong("seconds") + "초");
             default -> {
-                for (String key : new String[]{"query", "request", "question", "when", "destination", "text", "who", "title", "toy", "play", "thing"}) {
+                for (String key : new String[]{"query", "request", "question", "when", "destination", "text", "who", "title", "toy", "play", "thing", "screen", "tab"}) {
                     String v = a.optString(key).strip(); if (v.isEmpty()) continue;
                     parts.add("‘" + (v.length() > 40 ? v.substring(0, 40) + "…" : v) + "’"); break;
                 }
-                for (String key : new String[]{"command", "panel", "mode", "direction"}) { String v = a.optString(key).strip(); if (!v.isEmpty()) { parts.add(v); break; } }
+                for (String key : new String[]{"command", "panel", "mode", "direction", "deck"}) { String v = a.optString(key).strip(); if (!v.isEmpty()) { parts.add(v); break; } }
             }
         }
         String app = a.optString("app").strip(); if (!app.isEmpty()) parts.add(app);
@@ -171,6 +171,24 @@ final class BuddyActs {
                     String route = DeviceActionRunner.start(context, HomeActivity.lpSongIntent(context, song), overlay);
                     if (!DeviceActionRunner.started(route)) return started(context, route, "", false);
                     return said("LP에서 ‘" + song + "’ 재생을 요청했어요.");
+                }
+                case "lp_deck" -> {
+                    String deck = "tape".equals(act.optString("deck").strip()) ? "tape" : "lp";
+                    String route = DeviceActionRunner.start(context, HomeActivity.lpDeckIntent(context, deck), overlay);
+                    if (!DeviceActionRunner.started(route)) return started(context, route, "", false);
+                    return said("tape".equals(deck) ? "카세트 모드로 바꿨어요." : "LP 턴테이블 모드로 바꿨어요.");
+                }
+                case "self_open" -> { return selfOpen(context, act.optString("screen").strip(), overlay); }
+                case "browser_tab" -> {
+                    String tab = act.optString("tab").strip();
+                    if (tab.isEmpty()) return fail("어느 탭으로 갈지 말해 줘.", "");
+                    if (!BrowserActivity.openSaying(context, tab + " 탭으로 가줘")) return fail("AI 브라우저를 열지 못했어.", "");
+                    return said("AI 브라우저에서 ‘" + tab + "’ 탭으로 옮길게요.");
+                }
+                case "browser_panel" -> {
+                    boolean open = act.optBoolean("open", true);
+                    if (!BrowserActivity.openSaying(context, open ? "AI 대화창 열어줘" : "AI 대화창 닫아줘")) return fail("AI 브라우저 대화창을 조작하지 못했어.", "");
+                    return said(open ? "AI 대화창을 열었어요." : "AI 대화창을 닫았어요.");
                 }
                 case "hifi" -> { return hifi(context, act, overlay); }
                 case "share" -> { return share(context, act, overlay); }
@@ -609,6 +627,37 @@ final class BuddyActs {
      * A screen of this app (AppNavigator: it answers once the screen is seen, or with the tap-to-open notice when Android would
      * not start it now), waited for off the main thread; on the main thread it is only asked for.
      */
+    private static BuddyVoice.Outcome selfOpen(Context context, String id, boolean overlay) {
+        String key = id == null ? "" : id.strip().toLowerCase(Locale.ROOT);
+        String label = dev.jun.gyeot.core.SelfControl.label(key);
+        if (label.isEmpty()) label = key.isEmpty() ? "화면" : key;
+        Intent intent = switch (key) {
+            case "radar" -> new Intent(context, MetaRadarActivity.class);
+            case "security" -> new Intent(context, PhoneSecurityActivity.class);
+            case "board" -> new Intent(context, SchoolActivity.class);
+            case "lab" -> new Intent(context, LabActivity.class);
+            case "browser" -> new Intent(context, BrowserActivity.class);
+            case "mytube" -> new Intent(context, MyTubeActivity.class);
+            case "pages" -> new Intent(context, PagesActivity.class);
+            case "project" -> new Intent(context, PagesActivity.class).putExtra(PagesActivity.SECTION, 1);
+            case "phone" -> new Intent(context, FileExplorerActivity.class);
+            case "decor" -> new Intent(context, DecorActivity.class);
+            case "navigation" -> new Intent(context, NavigationActivity.class);
+            case "notices" -> new Intent(context, NoticeActivity.class);
+            case "search" -> new Intent(context, SearchActivity.class);
+            case "schedules" -> new Intent(context, MainActivity.class).putExtra(MainActivity.SCHEDULES, true);
+            case "work" -> new Intent(context, MainActivity.class).putExtra(MainNavigation.TARGET, "work").putExtra("tab", 3);
+            case "chat" -> new Intent(context, MainActivity.class).putExtra(MainNavigation.TARGET, "chat");
+            case "voice" -> new Intent(context, MainActivity.class).putExtra(MainNavigation.TARGET, "voice").putExtra("tab", 0);
+            case "gallery" -> new Intent(context, MainActivity.class).putExtra(MainNavigation.TARGET, "gallery").putExtra("tab", 4);
+            case "settings" -> new Intent(context, MainActivity.class).putExtra(MainNavigation.TARGET, "settings").putExtra("tab", 2);
+            default -> null;
+        };
+        if (intent == null) return fail("‘" + label + "’ 화면은 열 수 없어요.", "");
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        String route = DeviceActionRunner.start(context, intent, overlay);
+        return started(context, route, label + " 열었어요.", true);
+    }
     private static BuddyVoice.Outcome ownScreen(Context context, String screen, boolean overlay) {
         String label = dev.jun.gyeot.core.AppNavigation.label(screen);
         java.util.concurrent.CompletableFuture<JSONObject> shown = new java.util.concurrent.CompletableFuture<>();
