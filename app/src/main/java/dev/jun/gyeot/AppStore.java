@@ -518,16 +518,12 @@ final class AppStore {
     boolean workCode() { return settings.getBoolean("workCode", true); }
     final java.util.Map<String, JSONArray> workAgents = new java.util.concurrent.ConcurrentHashMap<>();
     final java.util.Map<String, JSONArray> workSwitches = new java.util.concurrent.ConcurrentHashMap<>();
-    boolean teamEnabled() { return settings.getBoolean("workTeamEnabled", false); }
-    boolean teamFallback() { return settings.getBoolean("workTeamFallback", false); }
-    boolean teamAutomatic() { return settings.getBoolean("workTeamAutomatic", false); }
-    int teamParallel() { return dev.jun.gyeot.core.TeamPlan.parallel(settings.getInt("workTeamParallel", 4)); }
+    /** Each room's team members from its earlier turns (TeamTools.export), so a tag goes on with what it read; this process only. */
+    final java.util.Map<String, JSONArray> teamMembers = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The team list from before the team was rebuilt (core/TeamCrew): read once, to seat its models on roles (TeamSeats.migrate). */
     JSONArray teamProfiles() {
         try { return dev.jun.gyeot.core.TeamPlan.profiles(new JSONArray(settings.getString("workTeamProfiles", "[]"))); }
         catch (Exception e) { return new JSONArray(); }
-    }
-    void teamProfiles(JSONArray profiles) {
-        settings.edit().putString("workTeamProfiles", dev.jun.gyeot.core.TeamPlan.profiles(profiles).toString()).apply(); changed();
     }
 
     /** 작업창 lets ChatGPT draw and edit pictures with OpenAI's image generation tool (only when asked). */

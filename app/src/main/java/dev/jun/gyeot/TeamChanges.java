@@ -6,11 +6,13 @@ import java.util.function.Supplier;
 import org.json.*;
 import static dev.jun.gyeot.core.Jsons.*;
 
-/** Turn-local file proposals. Only a completed task's reviewed IDs can be committed by the lead. */
+/** Turn-local file proposals, one per member (its tag). Only a member that reported done can have its proposal inspected or committed by the lead. */
 final class TeamChanges extends WorkTools {
     static final String SUBMIT = TeamPlan.SUBMIT_FILES, INSPECT = TeamPlan.INSPECT_FILES, APPLY = TeamPlan.APPLY_FILES;
     private final Map<String, JSONObject> proposals = new LinkedHashMap<>(), receipts = new LinkedHashMap<>();
     private final Set<String> attempted = new HashSet<>();
+    /** How many times each member submitted: a fix round that stored nothing new is told apart from one that did. */
+    private final Map<String, Integer> revisions = new HashMap<>();
     private final GitHubTools github;
     private final Supplier<JSONArray> states;
     private final GenerationPool.Control parent;
@@ -31,18 +33,19 @@ final class TeamChanges extends WorkTools {
             obj("proposal_ids", obj("type", "array", "items", str("completed proposal ID")), "message", str("commit message")), "proposal_ids", "message"));
         return tools;
     }
-    WorkTools worker(JSONObject profile, GenerationPool.Control control) {
-        String task = TeamPlan.key(profile.optString("task_id")); final String repo = repository(profile);
+    /** A member who may write: submit its proposal and read the finished members' proposals. */
+    WorkTools worker(String tag, String repository, GenerationPool.Control control) {
+        String task = TeamPlan.key(tag); final String repo = repository(repository);
         return new WorkTools() {
             JSONArray declarations() {
                 JSONObject file = obj("type", "object", "properties", obj("path", str("repository file path"), "mode", obj("type", "string", "enum", arr("create", "edit")),
                     "content", str("full UTF-8 content for a new file only"), "edits", obj("type", "array", "items", obj("type", "object", "properties", obj("old", str("exact existing text without line numbers"), "new", str("replacement")), "required", arr("old", "new")))), "required", arr("path", "mode"));
                 return arr(tool(SUBMIT, "Save a concrete file proposal in the app. For existing files use exact old/new edits copied from source; for new files use create+content. "
-                    + "The lead receives only proposal IDs and can inspect/apply without copying code. This does not modify GitHub. Submit again to replace your unfinished proposal.",
+                    + "The lead receives only the proposal ID and can inspect/apply it without copying code. This does not modify GitHub. Submit again to replace your proposal.",
                     obj("summary", str("what changed and evidence/limitations"), "files", obj("type", "array", "items", file)), "summary", "files"), inspectionTool());
             }
-            String instructions() { return " For code deliverables submit_team_files with actual content/edits, then report the proposal ID and concise evidence. Do not repeat full code in the final answer. "
-                + "Use inspect_team_files to review completed prerequisite proposals. Submitting a proposal is not a GitHub commit or test execution."; }
+            String instructions() { return " For code deliverables call submit_team_files with actual content/edits; the app tells the lead the proposal ID. Do not repeat full code in your report. "
+                + "Use inspect_team_files to read another member's finished proposal. Submitting a proposal is not a GitHub commit or test execution."; }
             JSONObject run(String name, Object arguments) {
                 control.check();
                 try { JSONObject args = arguments instanceof JSONObject a ? a : new JSONObject(String.valueOf(arguments));
@@ -54,15 +57,28 @@ final class TeamChanges extends WorkTools {
             }
         };
     }
-    private String repository(JSONObject profile) {
-        String repository = profile.optString("repository", "");
-        return repository.isBlank() && github != null ? github.repo : repository;
+    /** A member who reviews or advises: reads the finished members' proposals only. */
+    WorkTools inspector(GenerationPool.Control control) {
+        return new WorkTools() {
+            JSONArray declarations() { return arr(inspectionTool()); }
+            String instructions() { return " Use inspect_team_files with a proposal ID from the brief to read a finished member's file proposal (metadata, then each path)."; }
+            JSONObject run(String name, Object arguments) {
+                control.check();
+                try { JSONObject args = arguments instanceof JSONObject a ? a : new JSONObject(String.valueOf(arguments));
+                    return INSPECT.equals(name) ? inspect(args) : GitHubFunctions.failure("팀원이 사용할 수 없는 도구예요.");
+                } catch (java.util.concurrent.CancellationException e) { throw e; }
+                catch (Exception e) { return GitHubFunctions.failure(e.getMessage()); }
+            }
+        };
+    }
+    private String repository(String repository) {
+        return (repository == null || repository.isBlank()) && github != null ? github.repo : repository == null ? "" : repository;
     }
     /** Stores a proposal the worker wrote as JSON text (TeamPlan.proposal) through the same checks as submit_team_files; null when the text holds none. */
-    JSONObject submitText(JSONObject profile, String text) {
+    JSONObject submitText(String tag, String repository, String text) {
         JSONObject args = TeamPlan.proposal(text);
         if (args == null) return null;
-        try { return submit(TeamPlan.key(profile.optString("task_id")), repository(profile), args); }
+        try { return submit(TeamPlan.key(tag), repository(repository), args); }
         catch (Exception e) { return GitHubFunctions.failure(e.getMessage()); }
     }
     private synchronized JSONObject submit(String task, String repo, JSONObject args) throws Exception {
@@ -88,10 +104,11 @@ final class TeamChanges extends WorkTools {
         String id = "proposal_" + task; JSONObject proposal = obj("proposal_id", id, "task_id", task, "repository", repo, "summary", TeamPlan.clip(summary, 1500), "files", files);
         int total = proposal.toString().length(); for (Map.Entry<String,JSONObject> entry : proposals.entrySet()) if (!entry.getKey().equals(id)) total += entry.getValue().toString().length();
         if (total > 2_000_000 || proposals.size() >= TeamPlan.MAX_TASKS && !proposals.containsKey(id)) throw new IllegalArgumentException("한 응답의 파일 제안 보관 한도에 도달했어요.");
-        proposals.put(id, proposal); return metadata(proposal);
+        proposals.put(id, proposal); revisions.merge(task, 1, Integer::sum); return metadata(proposal);
     }
+    /** The member reported done (TeamBoard's snapshot: its tag as id). */
     private boolean completed(String task) {
-        JSONArray all = states.get(); for (int i = 0; i < all.length(); i++) { JSONObject state = all.optJSONObject(i); if (state != null && task.equals(state.optString("id"))) return "completed".equals(state.optString("state")); } return false;
+        JSONArray all = states.get(); for (int i = 0; i < all.length(); i++) { JSONObject state = all.optJSONObject(i); if (state != null && task.equals(state.optString("id"))) return TeamCrew.DONE.equals(state.optString("state")); } return false;
     }
     private static JSONObject metadata(JSONObject p) {
         JSONArray files = arr(), source = p.optJSONArray("files");
@@ -99,10 +116,10 @@ final class TeamChanges extends WorkTools {
         return obj("ok", true, "proposal_id", p.optString("proposal_id"), "task_id", p.optString("task_id"), "repository", p.optString("repository"), "summary", p.optString("summary"), "files", files, "committed", false);
     }
     synchronized JSONObject forTask(String task) { JSONObject p = proposals.get("proposal_" + task); return p == null ? null : metadata(p); }
-    synchronized void beginAttempt(String task) { proposals.remove("proposal_" + task); }
+    synchronized int revision(String task) { return revisions.getOrDefault(task, 0); }
     private synchronized JSONObject inspect(JSONObject args) throws Exception {
         JSONObject p = proposals.get(args.optString("proposal_id"));
-        if (p == null || !completed(p.optString("task_id"))) return GitHubFunctions.failure("완료된 작업의 파일 제안만 확인할 수 있어요.");
+        if (p == null || !completed(p.optString("task_id"))) return GitHubFunctions.failure("완료(done)를 보고한 팀원의 파일 제안만 확인할 수 있어요.");
         String path = args.optString("path"); if (path.isBlank()) return metadata(p);
         JSONArray files = p.optJSONArray("files"); for (int i = 0; i < files.length(); i++) {
             JSONObject file = files.optJSONObject(i); if (!path.equals(file.optString("path"))) continue;
@@ -124,10 +141,10 @@ final class TeamChanges extends WorkTools {
                 if (receipts.containsKey(key)) return copy(receipts.get(key));
                 for (String id : selected) {
                     if (attempted.contains(id)) return GitHubFunctions.failure("이미 반영을 시도한 제안이에요. 기존 브랜치와 실행 결과를 확인해 주세요.");
-                    JSONObject p = proposals.get(id); if (p == null || !completed(p.optString("task_id"))) return GitHubFunctions.failure("완료된 작업의 제안만 적용할 수 있어요.");
+                    JSONObject p = proposals.get(id); if (p == null || !completed(p.optString("task_id"))) return GitHubFunctions.failure("완료(done)를 보고한 팀원의 제안만 적용할 수 있어요.");
                     if (!repo.isBlank() && !repo.equalsIgnoreCase(p.optString("repository"))) return GitHubFunctions.failure("한 번에 한 저장소의 제안만 적용해 주세요."); repo = p.optString("repository");
                     JSONArray changes = p.optJSONArray("files"); for (int i = 0; i < changes.length(); i++) { JSONObject file = changes.optJSONObject(i);
-                        if (!paths.add(file.optString("path"))) return GitHubFunctions.failure("여러 제안이 같은 파일을 바꿔요. 검토 에이전트가 하나의 제안으로 정리해 주세요."); files.put(copy(file)); }
+                        if (!paths.add(file.optString("path"))) return GitHubFunctions.failure("여러 제안이 같은 파일을 바꿔요. 한 팀원에게 하나의 제안으로 정리하게 해 주세요."); files.put(copy(file)); }
                 }
                 receipts.put(key, obj("ok", false, "outcome", "unknown", "error", "반영 요청을 시작했지만 결과를 확인하지 못했어요. 중복 실행하지 마세요."));
                 attempted.addAll(selected);

@@ -1402,11 +1402,8 @@ public final class AssistantService extends Service {
         // Only past the pool's large safety ceiling (WorkRoomPool.WAITING): ordinary use waits its turn, never refused.
         if (directPicture == null && !works.hasRoom()) { store.error("작업창 요청이 " + dev.jun.gyeot.core.WorkRoomPool.CEILING + "개 넘게 쌓였어요. 일부가 끝난 뒤 추가해 주세요."); return ""; }
         ScopedModels submittedModels = ScopedModels.frozen(store, selectionSnapshot);
-        JSONArray teamProfiles;
-        try {
-            if (directPicture == null && WorkBook.CHATGPT.equals(engine)) submittedModels.speed(selectedModel);
-            teamProfiles = new TeamRoster(store, submittedModels).forTurn();
-        } catch (Exception e) { store.error(message(e, "GPT 속도 설정을 다시 확인해 주세요.")); idle(); return ""; }
+        try { if (directPicture == null && WorkBook.CHATGPT.equals(engine)) submittedModels.speed(selectedModel); }
+        catch (Exception e) { store.error(message(e, "GPT 속도 설정을 다시 확인해 주세요.")); idle(); return ""; }
         long now = System.currentTimeMillis(); JSONObject thread;
         try {
             // Main delegation retains the account explicitly confirmed in its journal, never a later account.
@@ -1457,13 +1454,12 @@ public final class AssistantService extends Service {
         String effort = selectedEffort;
         boolean search = store.webSearch(engine), code = store.workCode(), draw = !mainScoped && WorkBook.CHATGPT.equals(engine) && store.workImages();
         store.workOpen = id; workQueued++; holdWake(); foreground(); store.changed();
-        int teamParallel = submittedModels.teamParallel(); boolean teamEnabled = submittedModels.teamEnabled(), teamFallback = submittedModels.teamFallback(), teamAutomatic = submittedModels.teamAutomatic();
         Control control = new Control(); workRuns.put(id, control); String grokAccount = store.grok.accountId(); long nimGeneration = store.nim.generation();
         store.workProgress.begin(id, control, SystemClock.elapsedRealtime());
         store.workLive.begin(id, control, WorkBook.author(engine), model);
         store.workStages.put(id, directPicture == null ? "차례를 기다리는 중" : "이미지 생성 대기 중");
         store.workProgress.stage(id, control, store.workStages.get(id), SystemClock.elapsedRealtime());
-        try { executeRoom(id, engine, model, control, directPicture != null, () -> runWork(id, engine, model, effort, clock, search, code, draw, directPicture, control, grokAccount, nimGeneration, teamProfiles, teamParallel, teamEnabled, teamFallback, teamAutomatic)); }
+        try { executeRoom(id, engine, model, control, directPicture != null, () -> runWork(id, engine, model, effort, clock, search, code, draw, directPicture, control, grokAccount, nimGeneration)); }
         catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), new IllegalStateException("생성 요청이 가득 찼어요. 잠시 뒤 다시 요청해 주세요."), false, ""); }
         return id;
     }
@@ -1503,7 +1499,7 @@ public final class AssistantService extends Service {
             store.workProgress.stage(id, control, "차례를 기다리는 중 · " + how, SystemClock.elapsedRealtime());
             String account = store.grok.accountId(); long generation = store.nim.generation();
             try { executeRoom(id, engine, model, control, false, () -> runWork(id, engine, model, effort, GeminiProtocol.clock(ZonedDateTime.now()), checkpoint.optBoolean("search"), false, false,
-                null, control, account, generation, new JSONArray(), 1, false, false, false)); }
+                null, control, account, generation)); }
             catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), e, false, ""); }
         }
         // A room the update cut that could not go on after all (no free place, its AI connection changed, past its recoveries):
@@ -1592,7 +1588,7 @@ public final class AssistantService extends Service {
         if (picture) generations.execute(task);
         else if (!works.execute(control, task)) throw new java.util.concurrent.RejectedExecutionException("작업창 대기열이 가득 찼어요.");
     }
-    private void runWork(String id, String engine, String model, String effort, String clock, boolean search, boolean code, boolean draw, JSONObject directPicture, Control control, String grokAccount, long nimGeneration, JSONArray teamProfiles, int teamParallel, boolean teamEnabled, boolean teamFallback, boolean teamAutomatic) {
+    private void runWork(String id, String engine, String model, String effort, String clock, boolean search, boolean code, boolean draw, JSONObject directPicture, Control control, String grokAccount, long nimGeneration) {
         // The room's own repository when it chose one with the composer's picker, else 기본 저장소.
         dev.jun.gyeot.core.GitHubTools github = store.githubTools(id);
         JSONObject thread = WorkBook.find(store.works(), id);
@@ -1773,10 +1769,19 @@ public final class AssistantService extends Service {
                 // Only the run a schedule started counts as 예약 in the usage ledger (the room keeps the schedule's tag for good); the rest as 작업창.
                 boolean scheduled = thread.optJSONObject("schedule") != null && !run.isBlank() && run.equals(thread.optString("scheduleRun"));
                 TeamModels models = new TeamModels(store, scheduled ? UsageLedger.SCHEDULE : UsageLedger.WORK);
-                dev.jun.gyeot.core.ModelRouting routing = new dev.jun.gyeot.core.ModelRouting(teamProfiles, teamFallback);
-                if (teamEnabled && !dev.jun.gyeot.core.TeamPlan.enabled(teamProfiles).isEmpty())
-                    team[0] = new TeamTools(store, id, models, teamProfiles, teamParallel, routing, day, teamAutomatic, control,
-                        reports -> updateWorkTeam(id, control, reports, null));
+                // The agent team (core/TeamCrew): the room's 위임 방식 and the roles' models (TeamSeats), never for a read-only
+                // recovery. The lead's 실패하면 (the 팀장 row) only for a run on no pinned connection: a run the main chat or
+                // the voice delegated stays on the account confirmed when it was asked.
+                JSONObject chosen = checkpoint == null ? null : checkpoint.optJSONObject(ScopedModels.KEY);
+                ScopedModels roomModels = chosen == null ? null : ScopedModels.frozen(store, chosen);
+                TeamSeats seats = new TeamSeats(store);
+                seats.migrate();
+                String teamMode = roomModels == null ? dev.jun.gyeot.core.TeamCrew.SOLO : roomModels.teamMode();
+                java.util.List<TeamSeats.Seat> crew = recovering || roomModels == null || !dev.jun.gyeot.core.TeamCrew.delegates(teamMode) ? java.util.List.of() : seats.plan(roomModels);
+                JSONArray leadChain = recovering || mainDelegated || voiceDelegated || roomModels == null ? new JSONArray() : seats.leadChain(roomModels, engine);
+                dev.jun.gyeot.core.ModelRouting routing = new dev.jun.gyeot.core.ModelRouting(leadChain, leadChain.length() > 0);
+                if (!crew.isEmpty())
+                    team[0] = new TeamTools(store, id, models, teamMode, crew, day, control, reports -> updateWorkTeam(id, control, reports, null), store.teamMembers.get(id));
                 if (!recovering) browser[0] = new BrowserWorkTools(this, store, id, run, () -> {
                         control.check(); JSONObject owner = WorkBook.find(store.works(),id);
                         if (destroying || workRuns.get(id) != control || !dev.jun.gyeot.core.WorkCheckpoint.matches(owner,run)) throw new java.util.concurrent.CancellationException();
@@ -1828,9 +1833,20 @@ public final class AssistantService extends Service {
                     saveWorkCheckpoint(id, run, draft.toString(), tool, target, outcome, control));
                 JSONObject submittedModels = checkpoint == null ? null : checkpoint.optJSONObject(ScopedModels.KEY);
                 String submittedSpeed = WorkBook.CHATGPT.equals(engine) && submittedModels != null ? ScopedModels.frozen(store, submittedModels).speed(model) : "standard";
-                JSONObject lead = obj("strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", effort, "speed", submittedSpeed, "speedConsentEpoch", submittedModels == null ? "" : submittedModels.optString("speedConsentEpoch"));
+                // 생각 깊이 자동: a free model rates the request (core/EffortJudge, at most 1.5초); the level chosen by hand when it cannot.
+                String leadEffort = effort;
+                if (!recovering && roomModels != null && roomModels.autoEffort()) {
+                    onStage.accept("생각 깊이 고르는 중");
+                    EffortJudges.Verdict verdict = EffortJudges.judge(store, prompt, "작업창", new TeamRoster(store).profile(engine, model), scheduled ? UsageLedger.SCHEDULE : UsageLedger.WORK);
+                    if (verdict != null) { leadEffort = verdict.level(); notes.add(verdict.note(WorkBook.CHATGPT.equals(engine) || WorkBook.OPENAI.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptLabel(leadEffort) : dev.jun.gyeot.core.Reasoning.label(leadEffort))); }
+                    onStage.accept("생각하는 중");
+                }
+                JSONObject lead = obj("strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", leadEffort, "speed", submittedSpeed, "speedConsentEpoch", submittedModels == null ? "" : submittedModels.optString("speedConsentEpoch"));
                 JSONArray switches = new JSONArray();
-                dev.jun.gyeot.core.ModelRouting.Answer<WorkClient.Result> routed = routing.run(lead, (profile, handoff) -> {
+                // The conversation the lead answers: the room's, then (after its team's reports came) its answer and the app's notice.
+                java.util.concurrent.atomic.AtomicReference<JSONArray> talk = new java.util.concurrent.atomic.AtomicReference<>(turns);
+                String[] box = {container};
+                dev.jun.gyeot.core.ModelRouting.Attempt<WorkClient.Result> answer = (profile, handoff) -> {
                     String actual = profile.optString("engine"), selected = profile.optString("model");
                     servedEngine[0] = actual; servedModel[0] = selected;
                     if (handoff) { draft.setLength(0); shown[0] = 0; }
@@ -1839,15 +1855,36 @@ public final class AssistantService extends Service {
                     recoveryConnection.run();
                     if (!recovering && (code || draw)) saveWorkCheckpoint(id, run, draft.toString(), "provider_tools", "", "unknown", control);
                     // The background is sized for the model that answers: a handoff after a usage limit may go to a smaller window.
-                    return models.run(profile, day, turns, context + store.workBackground(asked, actual, selected) + (handoff ? ledger.handoff() : ""),
+                    return models.run(profile, day, talk.get(), context + store.workBackground(asked, actual, selected) + (handoff ? ledger.handoff() : ""),
                         recovering ? search && store.webSearch(actual) : store.webSearch(actual), code, WorkBook.CHATGPT.equals(actual) && draw, ledger,
-                        handoff ? "" : container, id, painter(control), onText, onStage, onActivity, control, steering);
-                }, control::check, event -> {
+                        handoff ? "" : box[0], id, painter(control), onText, onStage, onActivity, control, steering);
+                };
+                java.util.function.Consumer<JSONObject> switched = event -> {
                     switches.put(event); updateWorkTeam(id, control, null, dev.jun.gyeot.core.Jsons.copy(switches));
                     String next = event.optString("to");
                     onStage.accept(next.isBlank() ? event.optString("from") + " 사용 한도 도달" : event.optString("from") + " 한도 도달 → " + next + "로 이어서 진행");
-                });
+                };
+                dev.jun.gyeot.core.ModelRouting.Answer<WorkClient.Result> routed = routing.run(lead, answer, control::check, switched);
                 result = routed.value();
+                // Members still at work when the lead answered: the app waits for their reports and hands them to the lead as its
+                // notice (never the user's words: the run's authority stays the stored room's), until nothing is outstanding.
+                String said = result.text; JSONObject answering = routed.profile();
+                while (team[0] != null && team[0].outstanding()) {
+                    control.check();
+                    onStage.accept("팀원 보고를 기다리는 중");
+                    String notice = team[0].followUp();
+                    control.check();
+                    JSONArray next = dev.jun.gyeot.core.Jsons.copy(talk.get());
+                    next.put(obj("role", "assistant", "content", said == null || said.isBlank() ? "(팀원에게 맡겼어요.)" : said));
+                    next.put(obj("role", "user", "content", notice));
+                    talk.set(next);
+                    if (!result.container.isBlank()) box[0] = result.container;
+                    if (draft.length() > 0) draft.append("\n\n");
+                    onStage.accept("팀원 보고를 정리하는 중");
+                    dev.jun.gyeot.core.ModelRouting.Answer<WorkClient.Result> more = routing.run(answering, answer, control::check, switched);
+                    said = more.value().text; answering = more.profile();
+                    result = result.followedBy(more.value());
+                }
             }
             JSONObject outputOwner = WorkBook.find(store.works(), id);
             if (outputOwner != null && !outputOwner.optString("mainOrigin").isBlank() && result.images.length() > 0)
@@ -1889,7 +1926,12 @@ public final class AssistantService extends Service {
                 } catch (Exception e) { saved.put(obj("name", name == null || name.isBlank() ? "결과 파일" : name, "error", "파일을 받지 못했어요. " + (e instanceof IOException ? Net.explain(e) : message(e, "")))); }
             }
         } catch (Exception e) { failure = e; }
-        finally { interrupt.close(); main.post(() -> store.workInterrupts.remove(id, interrupt)); if (team[0] != null) team[0].close(); if (browser[0] != null) browser[0].close(); }
+        finally {
+            interrupt.close(); main.post(() -> store.workInterrupts.remove(id, interrupt));
+            // The room's members go on with what they read when its next turn sends them work again (same tags).
+            if (team[0] != null) { try { store.teamMembers.put(id, team[0].export()); } catch (RuntimeException ignored) {} team[0].close(); }
+            if (browser[0] != null) browser[0].close();
+        }
         WorkClient.Result done = result; Exception error = failure; boolean stopped = control.stopped;
         // Media already saved to the gallery and the 들퍼레 folder stays listed even if the turn failed or was stopped afterwards.
         for (JSONObject made : madeMedia) saved.put(made);

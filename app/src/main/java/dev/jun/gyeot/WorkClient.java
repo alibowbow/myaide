@@ -72,6 +72,20 @@ final class WorkClient {
         Result first(long first) { return new Result(text, sources, files, container, note, images, steps, served, suggestions, usage, limits, first); }
         /** This result with more said in its note, first (how the turn was sent: GptSpeed.STANDARD). */
         Result noted(String more) { return more == null || more.isBlank() ? this : new Result(text, sources, files, container, Usage.joinNotes(more, note), images, steps, served, suggestions, usage, limits, first); }
+        /**
+         * This answer and the one the lead gave after its team's reports came (TeamTools.followUp): one answer, its words in
+         * order, everything both found, the newest container and served model, what both used.
+         */
+        Result followedBy(Result next) {
+            if (next == null) return this;
+            JSONArray s = new JSONArray(), f = new JSONArray(), i = new JSONArray();
+            for (JSONArray[] pair : new JSONArray[][]{{sources, s}, {next.sources, s}, {files, f}, {next.files, f}, {images, i}, {next.images, i}})
+                for (int k = 0; pair[0] != null && k < pair[0].length(); k++) pair[1].put(pair[0].opt(k));
+            String words = text == null || text.isBlank() ? next.text : next.text == null || next.text.isBlank() ? text : text.strip() + "\n\n" + next.text.strip();
+            String joinedSteps = steps == null || steps.isBlank() ? next.steps : next.steps == null || next.steps.isBlank() ? steps : steps + "\n" + next.steps;
+            return new Result(words, s, f, next.container.isBlank() ? container : next.container, Usage.joinNotes(note, next.note), i, joinedSteps,
+                next.served.isBlank() ? served : next.served, next.suggestions.isBlank() ? suggestions : next.suggestions, Usage.sum(usage, next.usage), next.limits.empty() ? limits : next.limits, first);
+        }
     }
 
     /**

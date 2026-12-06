@@ -1910,7 +1910,8 @@ public final class MainActivity extends Activity {
         tools.addView(ui.switcher(new String[]{"대화", "음성·메모 기록"}, 0, index -> { if (index == 1) showTab(1); }));
         tools.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         tools.addView(ui.smallChip(schedules().chipLabel(), () -> schedules().show()));
-        android.widget.ImageView team = ui.quietIcon(R.drawable.ic_team, "에이전트 팀", () -> teamUi().show()); team.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
+        android.widget.ImageView[] teamIcon = {null};
+        android.widget.ImageView team = ui.quietIcon(R.drawable.ic_team, "에이전트 팀", () -> teamUi().show(teamIcon[0])); teamIcon[0] = team; team.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
         tools.addView(team, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
         add(tools, 8); sessions();
     }
@@ -3105,18 +3106,12 @@ public final class MainActivity extends Activity {
     private void refreshEngines() {
         if (composerEngines == null) return;
         String engine = workModels().engine();
-        String fingerprint = workModels().teamEnabled() + "|" + workModels().teamFallback() + "|" + workModels().teamAutomatic() + "|" + workModels().teamProfiles() + "|" + composerVideo + "|" + store.grok.connected() + "|" + engine + "\u0000" + store.openai.connected() + store.claude.connected() + store.gemini.connected() + store.nim.connected() + "\u0000" + (engine.isEmpty() ? "" : modelChip(engine));
+        String fingerprint = workModels().autoEffort() + "|" + composerVideo + "|" + store.grok.connected() + "|" + engine + "\u0000" + store.openai.connected() + store.claude.connected() + store.gemini.connected() + store.nim.connected() + "\u0000" + (engine.isEmpty() ? "" : modelChip(engine));
         if (fingerprint.equals(lastEngines)) return;
         lastEngines = fingerprint; composerEngines.removeAllViews();
         if (engine.isEmpty() || !store.ready(engine)) composerEngines.addView(modelText(new String[]{"AI 연결·선택", ""}, "작업 AI 연결하고 고르기", this::pickWorkProvider));
         if (!engine.isEmpty() && store.ready(engine)) {
             ScopedModels selection = workModels();
-            if (selection.teamEnabled() || selection.teamFallback()) {
-                TextView team = ui.text(selection.teamEnabled() && selection.teamAutomatic() ? "자동 팀" : selection.teamEnabled() ? "팀 " + dev.jun.gyeot.core.TeamPlan.enabled(selection.teamProfiles()).size() : "한도 전환", 13, 600, TEXT);
-                team.setGravity(android.view.Gravity.CENTER); team.setBackground(ui.shape(FILL, 99)); team.setPadding(ui.dp(10), 0, ui.dp(10), 0);
-                team.setContentDescription("에이전트 팀과 한도 자동 전환 설정"); team.setOnClickListener(v -> teamUi().show()); Ui.pressable(team, false);
-                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, ui.dp(32)); tp.rightMargin = ui.dp(4); composerEngines.addView(team, tp);
-            }
             String[] parts = chipParts(selection, engine);
             composerEngines.addView(modelText(parts, "모델과 생각 깊이 바꾸기, 지금 " + modelChip(engine), () -> modelPopover(composerEngines.getChildAt(composerEngines.getChildCount() - 1))));
         }
@@ -3177,6 +3172,8 @@ public final class MainActivity extends Activity {
         Reasoning.Profile profile = engineProfile(engine, model); String effort = selection.effort(engine, model);
         String name = modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " Fast" : "");
         if (profile.efforts.isEmpty()) return new String[]{name, ""};
+        // 생각 깊이 자동 (core/EffortJudge): a free model picks the level per request.
+        if (selection.autoEffort()) return new String[]{name, ModelPopover.AUTO_DEPTH};
         return new String[]{name, effortWord(engine, effort.isEmpty() ? profile.defaultEffort : effort)};
     }
     private static String effortWord(String engine, String effort) { return WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(effort) : effortName(effort); }
@@ -3189,10 +3186,8 @@ public final class MainActivity extends Activity {
             @Override public Reasoning.Profile profile(String engine, String model) { return engineProfile(engine, model); }
             @Override public String effortLabel(String engine, String effort) { return effortWord(engine, effort); }
             @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
-            @Override public String team() {
-                return selection.teamEnabled() ? (selection.teamAutomatic() ? "자동" : dev.jun.gyeot.core.TeamPlan.enabled(selection.teamProfiles()).size() + "명") : selection.teamFallback() ? "한도 전환" : "꺼짐";
-            }
-        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(), () -> { lastEngines = ""; updateComposer(); store.changed(); }).show(anchor);
+            @Override public String team() { return teamUi().word(); }
+        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(anchor), () -> { lastEngines = ""; updateComposer(); store.changed(); }).autoDepth().show(anchor);
     }
     private void pickWorkProvider() {
         ScopedModels selection = workModels();
@@ -3615,7 +3610,7 @@ public final class MainActivity extends Activity {
 
     /** Keep optional image controls with attachments; ordinary drawing requests use the regular send button. */
     private WorkTeamUi teamUi() {
-        return new WorkTeamUi(this, ui, store, workModels(), this::engineModels, this::modelLabel, this::engineProfile, () -> { lastEngines = ""; updateComposer(); });
+        return new WorkTeamUi(this, ui, store, workModels(), this::modelLabel, () -> { lastEngines = ""; updateComposer(); });
     }
     private void refreshTeamProgress() {
         if (workTeamView == null || workId.isEmpty()) return;
@@ -3626,7 +3621,7 @@ public final class MainActivity extends Activity {
             if (agents != null && agents.length() > 0 || switches != null && switches.length() > 0) {
                 WorkTeamUi team = teamUi();
                 Button capsule = ui.chip(agents == null || agents.length() == 0 ? "모델 전환 기록 보기" : team.summary(agents), () -> {
-                    Ui.Sheet sheet = ui.selectionSheet("팀 진행 상황", "각 작업을 누르면 결과와 모델 전환을 볼 수 있어요");
+                    Ui.Sheet sheet = ui.selectionSheet("팀 진행 상황", "팀원을 누르면 보고와 모델 전환을 볼 수 있어요");
                     String threadId = workId; String[] drawn = {""};
                     Runnable update = () -> {
                         JSONArray rows = store.workAgents.get(threadId), changes = store.workSwitches.get(threadId);
@@ -3652,7 +3647,7 @@ public final class MainActivity extends Activity {
     }
     private void composerOptions() {
         Ui.Sheet sheet = ui.selectionSheet("만들기와 첨부", "내용은 대화 입력창에 적어 주세요");
-        sheet.body.addView(ui.listRow(R.drawable.ic_team, Ui.INDIGO, "에이전트 팀", "병렬 작업과 한도 자동 전환", ui.chevron(), () -> { sheet.dismiss(); teamUi().show(); }));
+        sheet.body.addView(ui.listRow(R.drawable.ic_team, Ui.INDIGO, "에이전트 팀", "위임 방식 " + teamUi().word() + " · 역할별 모델", ui.chevron(), () -> { sheet.dismiss(); teamUi().show(null); }));
         // The repository this 작업창 works in; also the way in before GitHub is connected, when the chip over the field is hidden.
         String repo = "";
         try { repo = workModels().repo(); } catch (Exception ignored) {}

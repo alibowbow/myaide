@@ -86,6 +86,15 @@ final class ModelPopover {
     private final java.util.Set<String> without = new java.util.HashSet<>();
     ModelPopover without(String engine) { without.add(engine); return this; }
 
+    /**
+     * 생각 깊이 자동 (core/EffortJudge) heads the depth card: a free model rates each request and picks the level; choosing a
+     * level by hand turns it off. Only where the choice's autoEffort is read (작업창, its team's roles).
+     */
+    private boolean autoDepth;
+    ModelPopover autoDepth() { autoDepth = true; return this; }
+    /** What the 생각 깊이 row says when 자동 is on. */
+    static final String AUTO_DEPTH = "자동";
+
     private Runnable dismissed;
     /** Runs once the card is closed (a see-through window that holds only this menu closes with it). */
     ModelPopover onDismiss(Runnable then) { dismissed = then; return this; }
@@ -206,7 +215,8 @@ final class ModelPopover {
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
             View[] depthRow = new View[1];
-            depthRow[0] = row("생각 깊이", catalog.effortLabel(engine, shown(engine, profile, selection.effort(engine, current))), true, () -> openSide(depthRow[0], this::depth));
+            String depthWord = autoDepth && selection.autoEffort() ? AUTO_DEPTH : catalog.effortLabel(engine, shown(engine, profile, selection.effort(engine, current)));
+            depthRow[0] = row("생각 깊이", depthWord, true, () -> openSide(depthRow[0], this::depth));
             card.addView(depthRow[0]);
         }
         View[] aiRow = new View[1];
@@ -259,8 +269,16 @@ final class ModelPopover {
             TextView hint = ui.text("깊이 생각할수록 답이 철저해지지만, 시간이 더 걸리고 사용량이 늘어요.", 12, 450, MUTED);
             hint.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(6)); hint.setLineSpacing(ui.dp(1.5f), 1); card.addView(hint);
         }
+        boolean auto = autoDepth && selection.autoEffort();
+        if (autoDepth) {
+            card.addView(row(AUTO_DEPTH, "무료 AI가 요청마다 골라요", false, auto, () -> {
+                dismiss();
+                if (auto) { if (same != null) same.run(); return; }
+                confirm.accept(() -> { selection.autoEffort(true); changed.run(); });
+            }));
+        }
         for (String level : levels) {
-            boolean on = level.equals(shown);
+            boolean on = !auto && level.equals(shown);
             LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(40)); row.setPadding(ui.dp(16), 0, ui.dp(14), 0); row.setGravity(Gravity.CENTER_VERTICAL);
             String name = catalog.effortLabel(engine, level);
             row.addView(ui.text(name, 14.5f, on ? 600 : 450, TEXT), new LinearLayout.LayoutParams(-2, -2));
@@ -295,9 +313,10 @@ final class ModelPopover {
     /** A level chosen: saved, and the menu closes, as a model choice does. */
     private void set(String engine, String model, String effort) {
         dismiss();
-        if (effort.equals(selection.effort(engine, model))) { if (same != null) same.run(); return; }
+        boolean wasAuto = autoDepth && selection.autoEffort();
+        if (!wasAuto && effort.equals(selection.effort(engine, model))) { if (same != null) same.run(); return; }
         confirm.accept(() -> {
-            try { selection.effort(engine, model, effort); } catch (Exception e) { store.error(e.getMessage()); return; }
+            try { if (wasAuto) selection.autoEffort(false); selection.effort(engine, model, effort); } catch (Exception e) { store.error(e.getMessage()); return; }
             changed.run();
         });
     }
