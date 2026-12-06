@@ -94,6 +94,14 @@ final class BuddyTools {
             props("app", "string", "끌 앱 이름, 말했으면 (예: 유튜브). 말하지 않았으면 묻지 말고 빼기(지금 앞의 앱을 끈다)")))
         .put(fn("home_page", "들퍼레 홈 화면의 페이지로 넘긴다: 홈, 왼쪽 페이지(오늘 또는 Claude Code), 사용자가 넣은 페이지(LP 등)는 그 이름, 또는 오른쪽·왼쪽.",
             props("page", "string", "페이지 이름 (홈, 오늘, LP, 오른쪽, 왼쪽 …)"), "page"))
+        .put(fn("self_open", "들퍼레 앱 내부 화면을 연다(메타 레이더, 휴대폰 보안, 나의학교, 연구실, 작업창, AI 브라우저, 페이지, 마이튜브, 꾸미기, 설정 등).",
+            props("screen", "string", "화면 ID (radar, security, board, lab, work, browser, pages, project, mytube, phone, decor, schedules, settings)"), "screen"))
+        .put(fn("lp_deck", "들퍼레 LP 페이지에서 카세트(tape)와 턴테이블(lp) 모드를 전환한다.",
+            props("deck", new String[]{"tape", "lp"}, "tape(카세트) 또는 lp(턴테이블)"), "deck"))
+        .put(fn("browser_tab", "AI 브라우저에 열려 있는 탭 중 이름으로 전환한다.",
+            props("tab", "string", "탭 이름 (예: TradingView, 트레이딩뷰)"), "tab"))
+        .put(fn("browser_panel", "AI 브라우저의 AI 대화창(패널)을 열거나 닫는다.",
+            props("open", "boolean", "열기 true, 닫기 false"), "open"))
         // 문 하나 (준): 무슨 일이든 퍼레가 직접 맡는다. 여러 단계·오래 걸리는 일은 앱의 엔진에 넘긴다 (BuddyHands).
         // Short: they go with every turn (Groq's free tier counts tokens a minute); JOBS_RULE in the rule says when to use which.
         .put(fn("phone_job", "앱 화면을 보며 여러 단계로 조작하는 일(배민에서 지난번 메뉴 다시 담기, 쿠팡 장바구니에 담기, 카톡 단톡방 공지 읽기). 한 번에 끝나는 일(앱 열기·알람·길 안내·노래)은 그 도구로. 결제·송금·은행 앱은 안 하고 결제 직전에 멈춤.",
@@ -199,9 +207,10 @@ final class BuddyTools {
         java.util.Map.entry("calculator", "answer"), java.util.Map.entry("coin", "answer"), java.util.Map.entry("dice", "answer"), java.util.Map.entry("pick", "answer"),
         java.util.Map.entry("world_time", "answer"), java.util.Map.entry("count_days", "answer"), java.util.Map.entry("stopwatch", "answer"), java.util.Map.entry("day_recall", "answer"),
         java.util.Map.entry("open_app", "apps"), java.util.Map.entry("close_app", "apps"), java.util.Map.entry("app_settings", "apps"), java.util.Map.entry("home_page", "apps"),
+        java.util.Map.entry("self_open", "apps"), java.util.Map.entry("browser_tab", "apps"), java.util.Map.entry("browser_panel", "apps"),
         java.util.Map.entry("camera", "apps"), java.util.Map.entry("gallery", "apps"), java.util.Map.entry("downloads", "apps"), java.util.Map.entry("recorder", "apps"),
         java.util.Map.entry("memo", "apps"), java.util.Map.entry("contacts", "apps"),
-        java.util.Map.entry("play", "media"), java.util.Map.entry("media", "media"), java.util.Map.entry("hifi", "media"), java.util.Map.entry("make_music", "media"),
+        java.util.Map.entry("play", "media"), java.util.Map.entry("media", "media"), java.util.Map.entry("hifi", "media"), java.util.Map.entry("make_music", "media"), java.util.Map.entry("lp_deck", "media"),
         java.util.Map.entry("alarm", "time"), java.util.Map.entry("timer", "time"), java.util.Map.entry("show_alarms", "time"), java.util.Map.entry("show_timers", "time"),
         java.util.Map.entry("navigate", "places"), java.util.Map.entry("map_search", "places"), java.util.Map.entry("navigate_end", "places"),
         java.util.Map.entry("call", "talk"), java.util.Map.entry("message", "talk"), java.util.Map.entry("share", "talk"), java.util.Map.entry("email", "talk"), java.util.Map.entry("translate", "talk"),
@@ -567,6 +576,10 @@ final class BuddyTools {
             case "phone_key" -> switch (a.optString("key")) { case "back" -> "뒤로 갈게!"; case "recents" -> "최근 앱 열게!"; case "notifications" -> "알림창 내릴게!"; default -> "홈 화면으로 갈게!"; };
             case "navigate_end" -> "길안내 끌게!";
             case "home_page" -> "넘길게!";
+            case "self_open" -> { String lbl = dev.jun.gyeot.core.SelfControl.label(a.optString("screen")); yield (lbl.isEmpty() ? "화면" : lbl) + " 열게!"; }
+            case "lp_deck" -> "tape".equals(a.optString("deck")) ? "카세트 모드로 바꿀게!" : "LP 모드로 바꿀게!";
+            case "browser_tab" -> "탭 바꿀게!";
+            case "browser_panel" -> a.optBoolean("open", true) ? "대화창 열게!" : "대화창 닫을게!";
             // The jobs handed over (BuddyHands): what it will try, where ("배민에서 담아 볼게!").
             case "phone_job" -> (a.optString("app").isBlank() ? "" : a.optString("app").strip() + "에서 ") + dev.jun.gyeot.core.BuddyJobs.trying(a.optString("request"));
             case "web_job" -> (a.optString("url").isBlank() ? "브라우저에서 " : dev.jun.gyeot.core.BuddyJobs.host(a.optString("url")) + "에서 ") + dev.jun.gyeot.core.BuddyJobs.trying(a.optString("request"));
