@@ -130,6 +130,29 @@ public class SpareQuotaTests {
         assertNull("no Groq: no job", jobs.getPendingJob(SpareWork.JOB));
     }
 
+    /**
+     * The app's start leaves a job that is kept as it is: Android stops a running job whose id is scheduled again, and in the
+     * window the job's time is now, never the planned one, so the start set it again and stopped the run that had just started
+     * the process. None kept (a force stop clears an app's jobs): set. No Groq: cancelled, as before.
+     */
+    @Test public void theAppsStartLeavesTheJobThatIsKept() {
+        AppStore store = app.store();
+        JobScheduler jobs = app.getSystemService(JobScheduler.class);
+        jobs.cancel(SpareWork.JOB);
+        SpareWork.keep(app, store);
+        JobInfo first = jobs.getPendingJob(SpareWork.JOB);
+        assertNotNull("none kept: the start sets it", first);
+        // as in the open window: the plan is not the time that would be set now
+        store.settings.edit().putLong(SpareWork.PLANNED, 1).commit();
+        SpareWork.keep(app, store);
+        assertSame("kept: left as it is, whatever would be set now", first, jobs.getPendingJob(SpareWork.JOB));
+        SpareWork.schedule(app, store);
+        assertNotSame("the job's own end sets it as before", first, jobs.getPendingJob(SpareWork.JOB));
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.GROQ).commit();
+        SpareWork.keep(app, store);
+        assertNull("no Groq: the start cancels it", jobs.getPendingJob(SpareWork.JOB));
+    }
+
     private static View find(View view, Predicate<View> match) {
         if (match.test(view)) return view;
         if (view instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { View c = find(g.getChildAt(i), match); if (c != null) return c; }

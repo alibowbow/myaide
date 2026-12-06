@@ -2217,6 +2217,38 @@ public final class MetaRadarRegression {
         JSONObject seen = Engine.schedule(s, et(2026, 12, 3, 13, 2));
         check("schedule: the screen's summary", seen.optInt("week_runs") == 2 && seen.optInt("week_missed") == 4 && seen.optInt("week_late") == 1 && seen.optString("last_by").equals("user"));
         check("missed: none between two adjacent slots", Engine.missed(et(2026, 12, 3, 10, 20), et(2026, 12, 3, 10, 50), 30) == 0);
+        ownJob();
+    }
+
+    /**
+     * The job is never set again under a run (Android stops a running job when its id is scheduled again; CI, 0.4.766: the app's
+     * start set the job from what it had read before a test's own setting). At the app's start a kept job is left as it is once
+     * its time has come or is not known, set again before that only for a sooner run, and set when none is kept; and the three
+     * writers of schedule.json (the plan, a run's end, the bars still due) do not put each other's older values back.
+     */
+    static void ownJob() throws Exception {
+        long now = et(2026, 12, 4, 20, 17), min = 60_000L;
+        check("own job: none kept → set at the start", Engine.resets(false, 0, now + 30 * min, now) && Engine.resets(false, now + 90 * min, now + 30 * min, now));
+        check("own job: a kept job whose time has come may be running → left", !Engine.resets(true, now - 5_000, now + 15 * min, now) && !Engine.resets(true, now, now + 15 * min, now)
+                && !Engine.resets(true, now + 59_000, now + 15 * min, now) && !Engine.resets(true, now - 3 * 60 * min, now + min, now));
+        check("own job: a kept job with no plan known → left", !Engine.resets(true, 0, now + 15 * min, now));
+        check("own job: its time not come, a sooner run asked (a failure since, the close's bars due) → set again", Engine.resets(true, now + 61 * 60 * min, now + 15 * min, now)
+                && Engine.resets(true, now + 30 * min, now + 15 * min, now));
+        check("own job: its time not come, the same or a later run → left", !Engine.resets(true, now + 30 * min, now + 30 * min, now) && !Engine.resets(true, now + 30 * min, now + 29 * min + 30_000, now)
+                && !Engine.resets(true, now + 30 * min, now + 13 * 60 * min, now));
+        // schedule.json: a run's end and the plan written at once (the job's thread and the app's start) keep both
+        RadarStore s = new RadarStore(Files.createTempDirectory("radar-own-job"));
+        int n = 150;
+        Throwable[] thrown = new Throwable[1];
+        Thread ends = new Thread(() -> { try { for (int i = 0; i < n; i++) Engine.ran(s, "job", now + i * 1000L, now + i * 1000L + 500, false, "x", 30); } catch (Throwable t) { thrown[0] = t; } });
+        Thread plans = new Thread(() -> { try { for (int i = 0; i < n * 4; i++) Engine.planned(s, now + 30 * min + i, now + i); } catch (Throwable t) { thrown[0] = t; } });
+        Engine.Fetch due = new Engine.Fetch(); due.barsDue = true; due.closedDay = day(2026, 12, 4);
+        Thread dues = new Thread(() -> { try { for (int i = 0; i < n * 4; i++) Engine.due(s, due); } catch (Throwable t) { thrown[0] = t; } });
+        ends.start(); plans.start(); dues.start(); ends.join(); plans.join(); dues.join();
+        JSONObject left = s.read("schedule.json");
+        check("own job: " + n + " failed runs, the plan and the bars due written at once: every failure counted (" + left.optInt("failures") + "), the last plan and the bars kept"
+                + (thrown[0] == null ? "" : " " + thrown[0]), thrown[0] == null && left.optInt("failures") == n && left.optLong("planned") == now + 30 * min + n * 4 - 1
+                && left.optInt("bars_due") == day(2026, 12, 4) && s.lines("jobs.jsonl").size() == n);
     }
 
     /**
