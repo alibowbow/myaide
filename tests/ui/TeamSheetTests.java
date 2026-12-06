@@ -70,6 +70,11 @@ public class TeamSheetTests {
         View decor = d.getWindow().getDecorView();
         for (String label : new String[]{"혼자", "거들기", "협업", "스웜"}) assertNotNull("위임 방식 " + label, PopupMenuTests.text(decor, label));
         assertNotNull("what 협업 does", PopupMenuTests.text(decor, TeamCrew.modeNote(TeamCrew.TEAM)));
+        android.widget.TextView label = (android.widget.TextView) PopupMenuTests.text(decor, "위임");
+        assertNotNull(label); assertEquals("the line's name stays one line beside the four modes", 1, label.getLineCount());
+        View four = PopupMenuTests.text(decor, "스웜");
+        int[] at = new int[2], end = new int[2]; four.getLocationOnScreen(at); d.getWindow().getDecorView().getLocationOnScreen(end);
+        assertTrue("스웜 inside the card", at[0] + four.getWidth() <= end[0] + d.getWindow().getDecorView().getWidth());
         assertNotNull("the 팀장", PopupMenuTests.text(decor, "팀장"));
         for (TeamCrew.Role r : TeamCrew.ROLES) assertNotNull("a row for " + r.label(), PopupMenuTests.text(decor, r.label()));
         // 자동 seats the subscription the room uses (Antigravity), never a paid key.

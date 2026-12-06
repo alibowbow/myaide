@@ -46,7 +46,9 @@ final class WorkTeamUi {
         // 위임 방식 at the end of its own line, the note under it.
         String mode = room.teamMode();
         LinearLayout line = ui.row(); line.setGravity(Gravity.CENTER_VERTICAL); line.setPadding(ui.dp(4), ui.dp(4), 0, 0);
-        line.addView(ui.text("위임 방식", 14.5f, 600, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        // "위임" alone: on a phone the card is ~300dp and the four modes take most of it ("위임 방식" broke onto two lines).
+        TextView label = ui.text("위임", 14.5f, 600, TEXT); label.setSingleLine(true); label.setContentDescription("위임 방식");
+        line.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         String[] names = new String[TeamCrew.MODES.size()];
         for (int i = 0; i < names.length; i++) names[i] = TeamCrew.modeLabel(TeamCrew.MODES.get(i));
         line.addView(ui.switcher(names, TeamCrew.MODES.indexOf(mode), index -> {
