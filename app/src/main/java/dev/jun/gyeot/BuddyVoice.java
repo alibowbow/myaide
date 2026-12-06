@@ -224,15 +224,12 @@ final class BuddyVoice {
                 String said = gate(BuddyTalk.heard(context, words.strip()));
                 if (said == null) { passed(); return; } // a song's words over the music, not said to 퍼레
                 // Words 퍼레 answers itself (core/VoiceTurns) have no "음…" before them.
-                io.execute(() -> {
-                    boolean restricted = enrolledVoice();
-                    main.post(() -> {
-                        if (!on || mine != generation) return;
-                        heardSome = true; silences = 0; micSince = 0; whoNow = dev.jun.gyeot.core.VoiceWho.Kind.DEAF;
-                        if (restricted && playbackEcho(said)) return;
-                        think(said, restricted);
-                    });
-                });
+                // The device returned text only. ownerReady loads the profile in the background; until then, chat only.
+                dev.jun.gyeot.core.OwnerVoice.Profile profile = OwnerVoiceModel.known();
+                boolean restricted = (voice != null && voice.ready()) || profile == null || profile.ready();
+                heardSome = true; silences = 0; micSince = 0; whoNow = dev.jun.gyeot.core.VoiceWho.Kind.DEAF;
+                if (restricted && playbackEcho(said)) return;
+                think(said, restricted);
             }
             @Override public void failed(String reason) {
                 if (!on || mine != generation) return;
@@ -434,15 +431,14 @@ final class BuddyVoice {
         try {
             io.execute(() -> {
                 String first = words == null ? null : BuddyTalk.heard(context, risen(words, pcm));
-                // What the answer will need, on its way while whose voice it was is still being told (준: "아직도 답변 속도가 너무 느려").
-                if (first != null && !first.isBlank()) BuddyTalk.ahead(context, first);
                 boolean guest = guestOf(check);
+                if (!guest && first != null && !first.isBlank()) BuddyTalk.ahead(context, first);
                 // A guest's words that only Whisper wrote: its inventions on a sound with no speech ("시청해 주셔서 감사합니다",
                 // a news sign-off, a lone 감사합니다) are not taken as said (VoiceControl.clean, as 음성조작 does).
                 String kept = guest && "Whisper".equals(by) && words != null ? dev.jun.gyeot.core.BuddyHearing.guestWords(words) : words;
                 String got = kept == null || kept.equals(words) ? first : BuddyTalk.heard(context, risen(kept, pcm));
                 Told told = check == null ? null : kinds.remove(check);
-                dev.jun.gyeot.core.VoiceWho.Kind kind = told == null ? dev.jun.gyeot.core.VoiceWho.Kind.NONE : told.kind;
+                dev.jun.gyeot.core.VoiceWho.Kind kind = told != null ? told.kind : guest ? dev.jun.gyeot.core.VoiceWho.Kind.UNSURE : dev.jun.gyeot.core.VoiceWho.Kind.NONE;
                 main.post(() -> {
                     if (!on || mine != generation) return;
                     // Nothing could make it out at all: "다시 말해 줄래?", then the phone's recognizer listens from now on.
@@ -544,7 +540,7 @@ final class BuddyVoice {
         told.kind = dev.jun.gyeot.core.VoiceWho.of(who);
         return who != dev.jun.gyeot.core.VoicePrint.Who.OWNER;
     }
-    /** Called off the main thread, including when only text came back from the device recognizer. */
+    /** Called off the main thread if the check failed. */
     private boolean enrolledVoice() {
         return (voice != null && voice.ready()) || OwnerVoiceModel.profile(context).ready();
     }

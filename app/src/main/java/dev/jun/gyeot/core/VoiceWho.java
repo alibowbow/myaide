@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
  * 0.01 (기준 0.30 · 목소리 0.9초)" for the user's own short words over the song). Three things:
  *  - of(): the turn's verdict from 음성조작's 내 목소리 (OwnerVoice). Another voice is called so only when the phone could
  *    really tell: a voice long enough (OTHER_MIN_VOICED_MS), with no music playing over it and not through the call's
- *    microphone; else it is UNSURE and the talk goes on with whoever it was before (a second of the user's own voice over a
+ *    microphone; else it is UNSURE and only conversation is allowed (a second of the user's own voice over a
  *    song scored 0.01, and 퍼레 said "우리 대장님 목소리가 아니네", dropped the talk so far and would do nothing on the phone).
  *  - asks(): the user asking whose voice this is; answer(): 퍼레's own answer from the verdict, with no brain (a brain with
  *    tools took "누구게" for a song to play).
@@ -83,7 +83,7 @@ public final class VoiceWho {
             case OWNER -> new String[] {t + " 목소리 맞아! 딱 알아봤지~", "당연히 " + t + "이지! 목소리만 들어도 알아.", t + "이야! 내가 " + t + " 목소리를 모를 리 없지."}[i];
             case OTHER -> new String[] {"음, 내가 아는 " + t + " 목소리랑은 다르게 들려. " + t + " 맞으면 조금 더 길게 말해 줘!", "어라, " + t + " 목소리가 아닌 것 같은데? 맞다면 한 번만 더 말해 줘.",
                 "내 귀엔 " + t + " 목소리랑 달라. 혹시 " + t + "이면 다시 말해 줄래?"}[i];
-            case UNSURE -> before == Kind.OWNER ? "방금은 잘 못 가렸는데, 아까 들은 걸로는 " + t + " 맞아!"
+            case UNSURE -> before == Kind.OWNER ? "아까는 " + t + " 목소리를 확인했어. 방금 말은 누구 목소리인지 모르겠어."
                 : before == Kind.OTHER ? "방금은 잘 못 가렸어. 아까는 " + t + " 목소리랑 다르게 들렸어."
                 : "방금은 너무 짧거나 다른 소리가 섞여서 못 가렸어. 조금만 길게 말해 줘!";
             case DEAF -> "지금은 휴대폰 인식기로 듣고 있어서 목소리는 못 가려.";
