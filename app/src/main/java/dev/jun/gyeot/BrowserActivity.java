@@ -1331,9 +1331,14 @@ public final class BrowserActivity extends Activity {
     }
     /** A short order of the browser's said whole (core/BrowserSpoken): done here at once, with no AI. */
     private boolean spokenOrder(String words) {
-        dev.jun.gyeot.core.BrowserSpoken.Order o = dev.jun.gyeot.core.BrowserSpoken.of(words);
         BrowserEngine.Tab tab = engine == null ? null : engine.current;
-        if (o == null || tab == null || engine.historyRestorePending()) return false;
+        if (tab == null || engine.historyRestorePending()) return false;
+        dev.jun.gyeot.core.BrowserSpoken.Order o = dev.jun.gyeot.core.BrowserSpoken.of(words);
+        if (o == null) {
+            String tabName = dev.jun.gyeot.core.BrowserSpoken.switchTab(words);
+            if (tabName.isEmpty()) return false;
+            return switchTabByName(tabName);
+        }
         boolean done = true;
         switch (o) {
             case NEW_TAB -> { try { saveDraft(); if (dictation != null) dictation.cancel(); engine.newTab("https://www.google.com/", true); } catch (Exception refused) { toast(refused.getMessage()); return true; } }
@@ -1341,6 +1346,8 @@ public final class BrowserActivity extends Activity {
             case RELOAD -> { if (!pageReady(tab)) { toast("페이지를 준비 중이에요"); return true; } engine.manual(); tab.session.reload(); }
             case BACK -> done = goBackInPage();
             case FORWARD -> done = goForwardInPage();
+            case PANEL_OPEN -> setPaneVisible(true);
+            case PANEL_CLOSE -> setPaneVisible(false);
             case DOWN, UP, TOP, BOTTOM -> {
                 org.mozilla.geckoview.PanZoomController pan = tab.session.getPanZoomController();
                 if (o == dev.jun.gyeot.core.BrowserSpoken.Order.TOP) pan.scrollToTop();
@@ -1350,6 +1357,85 @@ public final class BrowserActivity extends Activity {
         }
         if (done) toast(dev.jun.gyeot.core.BrowserSpoken.done(o));
         return true;
+    }
+    /** Switches to an open tab whose title, URL, host, or Korean alias matches tabName ("TradingView", "트레이딩뷰"). */
+    private boolean switchTabByName(String tabName) {
+        if (engine == null || engine.tabs.isEmpty()) return false;
+        String want = normalizeTabKey(tabName);
+        if (want.isEmpty()) return false;
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        keys.add(want);
+        String knownUrl = dev.jun.gyeot.core.WebSites.url(tabName);
+        if (!dev.jun.gyeot.core.WebSites.searched(knownUrl)) {
+            String host = normalizeTabKey(hostOf(knownUrl));
+            if (!host.isEmpty() && !keys.contains(host)) keys.add(host);
+        }
+        String alias = tabAlias(want);
+        if (!alias.isEmpty() && !keys.contains(alias)) keys.add(alias);
+        BrowserEngine.Tab best = null;
+        int bestScore = 0;
+        for (BrowserEngine.Tab candidate : engine.tabs) {
+            String title = normalizeTabKey(candidate.title);
+            String host = normalizeTabKey(hostOf(candidate.url));
+            String url = normalizeTabKey(candidate.url);
+            int score = 0;
+            for (String k : keys) {
+                if (k.isEmpty()) continue;
+                if (title.equals(k) || host.equals(k)) score = Math.max(score, 100);
+                else if (!title.isEmpty() && (title.contains(k) || k.length() >= 3 && k.contains(title))) score = Math.max(score, 80);
+                else if (!host.isEmpty() && (host.contains(k) || k.length() >= 3 && k.contains(host))) score = Math.max(score, 75);
+                else if (!url.isEmpty() && url.contains(k)) score = Math.max(score, 60);
+            }
+            if (score > bestScore || (score > 0 && score == bestScore && candidate != engine.current && best == engine.current)) {
+                bestScore = score; best = candidate;
+            }
+        }
+        if (best == null) {
+            toast("열린 탭 중 ‘" + tabName + "’ 탭을 찾지 못했어요");
+            return true;
+        }
+        String label = best.title != null && !best.title.isBlank() ? best.title : hostOf(best.url);
+        if (label.length() > 24) label = label.substring(0, 24) + "…";
+        if (best == engine.current) { toast("이미 ‘" + label + "’ 탭이에요"); return true; }
+        saveDraft(); if (dictation != null) dictation.cancel();
+        engine.select(best);
+        toast("‘" + label + "’ 탭으로 옮겼어요");
+        return true;
+    }
+    private static String normalizeTabKey(String s) {
+        return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\s.,!?·…\"'“”‘’\\-_/]+", "");
+    }
+    private static String hostOf(String url) {
+        if (url == null || url.isBlank()) return "";
+        try {
+            String h = android.net.Uri.parse(url).getHost();
+            if (h == null) return "";
+            if (h.startsWith("www.")) h = h.substring(4);
+            if (h.startsWith("m.")) h = h.substring(2);
+            int dot = h.lastIndexOf('.');
+            return dot > 0 ? h.substring(0, dot) : h;
+        } catch (RuntimeException bad) { return ""; }
+    }
+    private static String tabAlias(String flat) {
+        return switch (flat) {
+            case "트레이딩뷰", "트레이딩" -> "tradingview";
+            case "유튜브", "유투브" -> "youtube";
+            case "클로드", "클로드코드" -> "claude";
+            case "네이버" -> "naver";
+            case "구글" -> "google";
+            case "깃허브", "기트허브", "깃헙" -> "github";
+            case "지메일" -> "mailgoogle";
+            case "챗지피티", "지피티" -> "chatgpt";
+            case "그록", "그로크" -> "grok";
+            case "제미나이", "제미니" -> "gemini";
+            case "나무위키" -> "namu";
+            case "쿠팡" -> "coupang";
+            case "루리웹" -> "ruliweb";
+            case "디시", "디시인사이드" -> "dcinside";
+            case "인스타", "인스타그램" -> "instagram";
+            case "트위터", "엑스" -> "x";
+            default -> "";
+        };
     }
     /** Runs the newest request again exactly as it was sent, context included. */
     private void again() { if (engine.lastRequest.isBlank()) return; run(engine.lastAsk.isBlank() ? "같은 지시 다시 실행" : engine.lastAsk, engine.lastRequest); }
