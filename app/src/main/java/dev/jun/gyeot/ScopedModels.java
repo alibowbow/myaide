@@ -293,6 +293,32 @@ final class ScopedModels {
         }
         return new ScopedModels(store, "", key);
     }
+    /**
+     * An agent-team role's own model (TeamSeats; 작업창's 에이전트 팀), as a radar role's: seeded from the main chat's choice with the
+     * app's pick for the role while it is 자동 (reseed), else what the user chose for it.
+     */
+    static ScopedModels team(AppStore store, String role, String engine, String model, boolean reseed) {
+        String key = "teamModels:" + role;
+        synchronized (store) {
+            if (reseed || !store.settings.contains(key)) {
+                // 생각 깊이 자동 is the role's own, kept when 자동 fills its model again.
+                boolean auto = store.settings.contains(key) && new ScopedModels(store, "", key).autoEffort();
+                // A role starts at its model's own depth (or the role's lean, TeamSeats.seat), not the main chat's levels.
+                JSONObject value = main(store).snapshot(); value.remove("team"); put(value, "autoEffort", auto); put(value, "efforts", obj());
+                if (engine != null && !engine.isBlank()) {
+                    put(value, "engine", engine);
+                    JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); }
+                    if (model != null && !model.isBlank()) put(models, engine, model);
+                }
+                if (!store.settings.edit().putString(key, value.toString()).commit()) throw new IllegalStateException("팀 모델 설정을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", key);
+    }
+    static ScopedModels teamIfSet(AppStore store, String role) {
+        String key = "teamModels:" + role;
+        return store.settings.contains(key) ? new ScopedModels(store, "", key) : null;
+    }
     /** That role's choice when one was made, else null (reading never makes one). */
     static ScopedModels radarIfSet(AppStore store, String role) {
         String key = "radarModels:" + role;
@@ -309,7 +335,7 @@ final class ScopedModels {
         try { return new JSONObject(store.settings.getString(key, "{}")); } catch (Exception e) { throw new IllegalStateException("모델 설정을 읽지 못했어요. 기존 설정은 보존했어요.", e); }
     }
     static JSONObject initial(AppStore store) {
-        JSONObject result = obj("engine", store.analystChoice(), "models", obj(), "efforts", obj(), "team", obj("enabled", store.teamEnabled(), "fallback", store.teamFallback(), "automatic", store.teamAutomatic(), "parallel", store.teamParallel(), "profiles", store.teamProfiles(), "excluded", new JSONArray(new TeamRoster(store).excluded())));
+        JSONObject result = obj("engine", store.analystChoice(), "models", obj(), "efforts", obj(), "team", obj("mode", TeamSeats.mode(store)));
         TeamRoster roster = new TeamRoster(store);
         for (String engine : TeamPlan.ENGINES) {
             String model = roster.selected(engine); put(result.optJSONObject("models"), engine, model);
@@ -456,21 +482,20 @@ final class ScopedModels {
         change(s -> put(s.optJSONObject("efforts"), engine + ":" + model, effort));
     }
     private JSONObject team() { if (store.scopedModelsUnavailable) return obj(); JSONObject value = snapshot().optJSONObject("team"); return value == null ? obj() : value; }
-    boolean teamEnabled() { return team().optBoolean("enabled"); }
-    boolean teamFallback() { return team().optBoolean("fallback"); }
-    boolean teamAutomatic() { return team().optBoolean("automatic"); }
-    int teamParallel() { return TeamPlan.parallel(team().optInt("parallel", 4)); }
-    JSONArray teamProfiles() { return TeamPlan.profiles(team().optJSONArray("profiles")); }
-    java.util.Set<String> teamExcluded() {
-        java.util.Set<String> result = new java.util.LinkedHashSet<>(); JSONArray values = team().optJSONArray("excluded");
-        for (int i = 0; values != null && i < values.length(); i++) if (TeamPlan.ENGINES.contains(values.optString(i))) result.add(values.optString(i));
-        return result;
+    /**
+     * The room's 위임 방식 (core/TeamCrew: 혼자 · 거들기 · 협업 · 스웜). A room from before the team was rebuilt keeps none and
+     * takes the one last chosen anywhere (TeamSeats.mode), 협업 at first.
+     */
+    String teamMode() { JSONObject t = team(); return t.has("mode") ? TeamCrew.mode(t.optString("mode")) : TeamSeats.mode(store); }
+    /** Chooses the room's 위임 방식; new rooms take it too. */
+    void teamMode(String mode) {
+        String value = TeamCrew.mode(mode);
+        change(s -> { JSONObject t = s.optJSONObject("team"); if (t == null) { t = obj(); put(s, "team", t); } put(t, "mode", value); });
+        TeamSeats.mode(store, value);
     }
-    void saveTeam(JSONArray profiles, boolean automatic, boolean enabled, boolean fallback, int parallel, java.util.Set<String> excluded) {
-        JSONObject value = obj("profiles", TeamPlan.profiles(profiles), "automatic", automatic, "enabled", enabled, "fallback", fallback,
-            "parallel", TeamPlan.parallel(parallel), "excluded", new JSONArray(excluded));
-        change(s -> put(s, "team", value));
-    }
+    /** 생각 깊이 자동: a free model judges each request's depth (core/EffortJudge); the level chosen by hand stays for when it cannot. */
+    boolean autoEffort() { if (store.scopedModelsUnavailable) return false; return snapshot().optBoolean("autoEffort"); }
+    void autoEffort(boolean on) { change(s -> put(s, "autoEffort", on)); }
 
     // ── 고른 AI가 끊겼을 때 대신 답하기 ─────────────────────────────────────────────
 

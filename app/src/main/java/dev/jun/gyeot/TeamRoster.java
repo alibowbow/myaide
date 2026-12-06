@@ -5,7 +5,7 @@ import java.util.*;
 import org.json.*;
 import static dev.jun.gyeot.core.Jsons.*;
 
-/** Team model identities and automatic candidates. Reads settings/catalogs only; never starts account requests. */
+/** Each connection's models, labels and 생각 깊이 profiles, for model menus and the agent team. Reads settings and catalogs only; never starts account requests. */
 final class TeamRoster {
     private final AppStore store;
     private final ScopedModels selection;
@@ -59,50 +59,6 @@ final class TeamRoster {
         if (WorkBook.OPENAI.equals(engine) && name.equals(model)) name = OpenAiApiModels.name(model);
         return WorkBook.CLAUDE.equals(engine) && name.startsWith("Claude ") ? name.substring(7)
             : WorkBook.GEMINI.equals(engine) && name.startsWith("Gemini ") ? name.substring(7) : name;
-    }
-    Set<String> excluded() {
-        if (selection != null) return selection.teamExcluded();
-        Set<String> result = new LinkedHashSet<>();
-        try { JSONArray saved = new JSONArray(store.settings.getString("workTeamAutoExcluded", "[]"));
-            for (int i = 0; i < saved.length(); i++) if (TeamPlan.ENGINES.contains(saved.optString(i))) result.add(saved.optString(i));
-        } catch (Exception ignored) {}
-        return result;
-    }
-    JSONArray automatic(Set<String> excluded) {
-        return TeamPlan.automatic(engine -> store.ready(engine) && !excluded.contains(engine), this::catalog, this::selected, this::label, this::effort);
-    }
-    JSONArray manual() {
-        JSONArray result = selection == null ? store.teamProfiles() : selection.teamProfiles();
-        for (int i = 0; i < result.length(); i++) {
-            JSONObject p = result.optJSONObject(i); String name = p.optString("name").strip();
-            // A retired model's name (core/ModelIds) is never the user's own: it follows the replacement model.
-            boolean custom = !ModelIds.retiredName(name) && (p.has("customName") ? p.optBoolean("customName") : !name.isBlank() && !modelName(name));
-            put(p, "customName", custom);
-            if (!custom) put(p, "name", label(p.optString("engine"), p.optString("model")));
-        }
-        return result;
-    }
-    private boolean modelName(String name) {
-        for (String engine : TeamPlan.ENGINES) {
-            if (name.equals(WorkBook.author(engine))) return true;
-            JSONArray models = catalog(engine);
-            for (int i = 0; i < models.length(); i++) { JSONObject item = models.optJSONObject(i); if (item == null) continue;
-                if (name.equals(item.optString("id")) || name.equals(item.optString("name")) || name.equals(label(engine, item.optString("id")))) return true;
-            }
-        }
-        return false;
-    }
-    JSONArray forTurn() {
-        JSONArray result = (selection == null ? store.teamAutomatic() : selection.teamAutomatic()) ? automatic(excluded()) : manual();
-        for (int i = 0; i < result.length(); i++) {
-            JSONObject p = result.optJSONObject(i);
-            if (!store.ready(p.optString("engine"))) put(p, "enabled", false);
-            // Only this submitted room's explicit model selection can opt a child into Fast.
-            put(p, "speed", selection != null && WorkBook.CHATGPT.equals(p.optString("engine")) ? selection.speed(p.optString("model")) : "standard");
-            if ("fast".equals(p.optString("speed"))) put(p, "speedConsentEpoch", selection.snapshot().optString("speedConsentEpoch"));
-            else p.remove("speedConsentEpoch");
-        }
-        return result;
     }
 }
 

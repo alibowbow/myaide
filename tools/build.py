@@ -918,6 +918,12 @@ if __name__ == '__main__':
     openai_api.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', openai_api, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/OpenAiApiRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (openai_api, *jars))), 'dev.jun.gyeot.core.OpenAiApiRegression'])
+    # 에이전트 팀 after mixdog (core/TeamCrew, core/TeamBoard) and 생각 깊이 자동 (core/EffortJudge): modes, roles, the brief and
+    # report contract, the route verdict, and the board on a fake runner and clock (spawn, wait once, send, 실패하면, watchdog, explore).
+    team_crew = BUILD / 'team-crew-checks'
+    team_crew.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', team_crew, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TeamCrewRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (team_crew, jars[-1]))), 'dev.jun.gyeot.core.TeamCrewRegression'])
     # 통역 (TranslationSession; 준: "통역이 아예 작동안해"): a Live Translate channel's silence neither holds the other channel's turn
     # nor the speaker, too much overlap drops its oldest part instead of ending the call, and the echo guard sends zeros, never an end.
     interpreter = BUILD / 'interpreter-checks'

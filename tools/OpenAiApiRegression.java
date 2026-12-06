@@ -78,15 +78,11 @@ public final class OpenAiApiRegression {
         check(!ModelIds.current(WorkBook.OPENAI, "gpt-5.2").equals("gpt-5.2") && ModelIds.current(WorkBook.OPENAI, "gpt-6-luna").equals("gpt-6-luna"), "moved on as under ChatGPT");
     }
 
-    /** Never on an automatic team: paid on the key, put there only by the user. */
-    private static void team() throws Exception {
-        JSONArray auto = TeamPlan.automatic(e -> true, e -> {
-            try { return ids(WorkBook.OPENAI.equals(e) ? "gpt-6-luna" : e + "-model"); } catch (Exception x) { throw new RuntimeException(x); }
-        }, e -> "", (e, m) -> m, (e, m) -> "");
-        boolean api = false, chatgpt = false;
-        for (int i = 0; i < auto.length(); i++) { String e = auto.optJSONObject(i).optString("engine"); api |= WorkBook.OPENAI.equals(e); chatgpt |= WorkBook.CHATGPT.equals(e); }
-        check(!api, "no OpenAI API on an automatic team · " + auto);
-        check(chatgpt, "ChatGPT still is");
+    /** Never on an automatic team role: paid on the key (TeamSeats.paid keeps it off 자동; tests/ui/TeamSheetTests), put there only by the user. */
+    private static void team() {
+        Prices.Billing any = Prices.billing(WorkBook.OPENAI, "key", "", false, false);
+        check(any != Prices.Billing.PLAN && any != Prices.Billing.FREE, "the key is never the plan or free, so 자동 never seats it");
+        check(TeamPlan.ENGINES.contains(WorkBook.OPENAI), "the user may still seat it on a role");
     }
 
     private static void prices() {
