@@ -81,8 +81,8 @@ public final class MainActivity extends Activity {
     private static final int[] AUTO_STOP = {0, 5, 10, 20, 30};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN);
     private AppStore store;
-    private LinearLayout grokBox, nimBox;
-    private String lastGrok = "", lastNim = "";
+    private LinearLayout grokBox, nimBox, openAiApiBox;
+    private String lastGrok = "", lastNim = "", lastOpenAiApi = "";
     /** 설정 → 사용량 · 남은 한도 while it shows, and what it last drew (UsageUi.fingerprint). */
     private LinearLayout usageBox; private String lastUsage = "";
     /** 설정 → 타입캐스트's month row (UsageUi.typecast) and 설정's 타입캐스트 row, drawn again when Typecast answers or a minute passes. */
@@ -569,7 +569,7 @@ public final class MainActivity extends Activity {
         hideMainChat();
         if(hostStarted)recoverLegacyWork();
         if (!shownPage.isEmpty()) pageScroll.put(shownPage, scroll.getScrollY());
-        grokBox = null; nimBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null;
+        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null;
         // A search box keeps its focus when the page is drawn again (searchBox looks for this tag).
         View focused = getCurrentFocus();
         searchFocus = focused != null && focused.getTag() instanceof String key && key.startsWith("search:") ? key : "";
@@ -1432,6 +1432,7 @@ public final class MainActivity extends Activity {
         if (tab == 1) refreshRecords(false);
         if (openAiBox != null) refreshOpenAi();
         if (grokBox != null) refreshGrok();
+        if (openAiApiBox != null) refreshOpenAiApi();
         if (nimBox != null) refreshNim();
         if (claudeBox != null) refreshClaude();
         if (geminiWorkBox != null) refreshGeminiWork();
@@ -1803,6 +1804,7 @@ public final class MainActivity extends Activity {
             case "groq" -> pageGroq();
             case "typecast" -> pageTypecast();
             case "elevenlabs" -> add(new ElevenLabsUi(this, ui, store, () -> showTab(2)).page(), 16);
+            case OPENAI_API_PAGE -> { openAiApiBox = ui.column(); add(openAiApiBox, 16); lastOpenAiApi = ""; refreshOpenAiApi(); }
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
             case "ai" -> pageAi();
@@ -1867,7 +1869,7 @@ public final class MainActivity extends Activity {
         return page != null && !page.isEmpty() && SETTINGS_PAGES.contains(page) ? page : null;
     }
     /** Every settings page id; anything else opens the list. */
-    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", "grok", "nim", "groq", "typecast", "elevenlabs", "antigravity", "claude", "ai", "connectors", "voice",
+    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "antigravity", "claude", "ai", "connectors", "voice",
         "quick", "control", "phone", "look", "persona", "routines", "memory", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup");
     /** The page a sub-page belongs to, "" for the pages listed on the settings home. */
     static String settingsParent(String page) {
@@ -1883,7 +1885,7 @@ public final class MainActivity extends Activity {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
             case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "antigravity" -> "Antigravity (Gemini)";
-            case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "목소리와 대화";
+            case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "목소리와 대화";
             case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
         };
@@ -2889,7 +2891,7 @@ public final class MainActivity extends Activity {
         return WorkBook.author(WorkBook.engine(message.optString("by", thread.optString("engine", WorkBook.CHATGPT))));
     }
     /** The engine behind a name WorkBook.author gave. */
-    private static String engineNamed(String name) { return "Claude".equals(name) ? WorkBook.CLAUDE : "Gemini".equals(name) ? WorkBook.GEMINI : "Grok".equals(name) ? WorkBook.GROK : "NVIDIA NIM".equals(name) ? WorkBook.NIM : "Antigravity".equals(name) ? WorkBook.ANTIGRAVITY : "Groq".equals(name) ? WorkBook.GROQ : WorkBook.CHATGPT; }
+    private static String engineNamed(String name) { return "Claude".equals(name) ? WorkBook.CLAUDE : "Gemini".equals(name) ? WorkBook.GEMINI : "Grok".equals(name) ? WorkBook.GROK : "NVIDIA NIM".equals(name) ? WorkBook.NIM : "Antigravity".equals(name) ? WorkBook.ANTIGRAVITY : "Groq".equals(name) ? WorkBook.GROQ : "OpenAI API".equals(name) ? WorkBook.OPENAI : WorkBook.CHATGPT; }
     /** One answer in the chat: who wrote it, the formatted text, notes, the files it made, cited pages, and a few actions. */
     private LinearLayout workAnswer(JSONObject thread, JSONObject message) {
         // A spoken conversation's answer (VoiceTargets.work): what the voice said, under its name; nothing to act on.
@@ -3177,7 +3179,7 @@ public final class MainActivity extends Activity {
         if (profile.efforts.isEmpty()) return new String[]{name, ""};
         return new String[]{name, effortWord(engine, effort.isEmpty() ? profile.defaultEffort : effort)};
     }
-    private static String effortWord(String engine, String effort) { return WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(effort) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(effort) : effortName(effort); }
+    private static String effortWord(String engine, String effort) { return WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(effort) : effortName(effort); }
     /** The small menu over the chip (ModelPopover); its 더 많은 모델·설정 opens the full sheet (pickWorkModel). */
     private void modelPopover(View anchor) {
         ScopedModels selection = workModels();
@@ -3195,7 +3197,7 @@ public final class MainActivity extends Activity {
     private void pickWorkProvider() {
         ScopedModels selection = workModels();
         Ui.Sheet sheet = ui.selectionSheet("이 작업창의 AI", "다른 작업창과 음성·녹음 설정은 바뀌지 않아요");
-        for (String engine : new String[]{WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ})
+        for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES)
             sheet.body.addView(ui.listRow(0, ACCENT, WorkBook.author(engine), store.ready(engine) ? modelChip(engine) : "연결 필요", ui.chevron(), () -> { sheet.dismiss(); chooseEngine(selection, engine); }));
         sheet.show();
     }
@@ -3208,17 +3210,26 @@ public final class MainActivity extends Activity {
         if (!store.ready(engine)) {
             boolean gemini = WorkBook.GEMINI.equals(engine);
             store.error(gemini ? "Gemini API 키를 먼저 넣어 주세요." : name + "를 먼저 연결해 주세요.");
-            openSettings(WorkBook.CLAUDE.equals(engine) ? "claude" : gemini ? "key" : WorkBook.GROK.equals(engine) ? "grok" : WorkBook.GROQ.equals(engine) ? "groq" : WorkBook.ANTIGRAVITY.equals(engine) ? "antigravity" : WorkBook.NIM.equals(engine) ? "nim" : "chatgpt"); return;
+            openSettings(settingsPage(engine)); return;
         }
         store.status("다음 메시지부터 답하는 모델: " + name + " · 앞의 대화도 이어서 봐요"); store.changed(); updateComposer();
     }
     // Catalogs are account-wide; selections belong only to this room or recording.
+    /** The settings page that connects engine (설정 → AI 연결). */
+    static String settingsPage(String engine) {
+        return WorkBook.CLAUDE.equals(engine) ? "claude" : WorkBook.GEMINI.equals(engine) ? "key" : WorkBook.GROK.equals(engine) ? "grok" : WorkBook.GROQ.equals(engine) ? "groq"
+            : WorkBook.ANTIGRAVITY.equals(engine) ? "antigravity" : WorkBook.NIM.equals(engine) ? "nim" : WorkBook.OPENAI.equals(engine) ? OPENAI_API_PAGE : "chatgpt";
+    }
+    /** 설정 → OpenAI API (an API key, paid on the OpenAI Platform account; ChatGPT is the plan sign-in). */
+    static final String OPENAI_API_PAGE = "openaiApi";
     private JSONArray engineModels(String engine) {
+        if (WorkBook.OPENAI.equals(engine)) return new TeamRoster(store).catalog(engine);
         return WorkBook.CLAUDE.equals(engine) ? store.claude.models() : WorkBook.GEMINI.equals(engine) ? store.gemini.models() : WorkBook.GROK.equals(engine) ? store.grok.models() : WorkBook.GROQ.equals(engine) ? store.groqModels.models() : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.models() : WorkBook.NIM.equals(engine) ? store.nim.models() : store.openai.models();
     }
     private ScopedModels workModels() { return new ScopedModels(store, workId); }
     private String workEngineName() { return WorkBook.author(workModels().engine()); }
     private Reasoning.Profile engineProfile(String engine, String model) {
+        if (WorkBook.OPENAI.equals(engine)) return new TeamRoster(store).profile(engine, model);
         return WorkBook.CLAUDE.equals(engine) ? store.claude.profile(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.profile(model) : WorkBook.GROK.equals(engine) ? store.grok.profile(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.profile(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.profile(model) : WorkBook.NIM.equals(engine) ? store.nim.profile(model) : store.openai.reasoningProfile(model);
     }
     /** "Opus 5.5 · 중간": the engine's model and its reasoning level as saved for that model. */
@@ -3228,7 +3239,7 @@ public final class MainActivity extends Activity {
         if (model.isBlank()) return "모델 고르기";
         Reasoning.Profile profile = engineProfile(engine, model);
         String effort = selection.effort(engine, model);
-        return modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
+        return modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
     }
     /**
      * A model's name from the engine's catalog, without the "Claude " or "Gemini " the capsule already says. A Gemini model
@@ -3237,7 +3248,7 @@ public final class MainActivity extends Activity {
     private String modelLabel(String engine, String id) {
         boolean claude = WorkBook.CLAUDE.equals(engine), gemini = WorkBook.GEMINI.equals(engine);
         JSONArray models = engineModels(engine);
-        String name = gemini ? GeminiWork.label(id) : id;
+        String name = gemini ? GeminiWork.label(id) : WorkBook.OPENAI.equals(engine) ? dev.jun.gyeot.core.OpenAiApiModels.name(id) : id;
         for (int i = 0; i < models.length(); i++) if (models.optJSONObject(i) != null && id.equals(models.optJSONObject(i).optString("id"))) name = models.optJSONObject(i).optString("name", name);
         return claude && name.startsWith("Claude ") ? name.substring(7) : gemini && name.startsWith("Gemini ") ? name.substring(7) : name;
     }
@@ -3259,6 +3270,12 @@ public final class MainActivity extends Activity {
             case "max", "ultra" -> "할 수 있는 만큼 오래 생각해요. 가장 느리고 사용량이 많아요.";
             default -> fallback.isEmpty() ? "모델이 알아서 깊이를 정해요." : "기본으로 두면 ‘" + effortName(fallback) + "’ 깊이로 생각해요.";
         };
+    }
+    /** OpenAI API: a model's price on the key (core/Prices), and that ChatGPT's plan has it too, where it costs nothing. */
+    static String apiModelLine(JSONObject model) {
+        dev.jun.gyeot.core.Prices.Price price = dev.jun.gyeot.core.Prices.of(model.optString("id"));
+        String paid = price == null ? "요금 모름" : "100만 토큰 " + price.pair();
+        return model.optBoolean("inPlan") ? paid + " · 구독에도 있어요" : paid;
     }
     /** One line on what a model is good at, read from its id; its id when there is nothing sure to say, "" when the name already is the id. */
     private static String modelHint(String engine, String id, String name) {
@@ -3298,9 +3315,9 @@ public final class MainActivity extends Activity {
             String engine = selection.engine();
             if (WorkBook.GEMINI.equals(engine) && !asked[0] && !store.gemini.listed()) { asked[0] = true; store.gemini.refreshModelsAsync(); }
             String current = selection.model(engine); JSONArray models = engineModels(engine);
-            shown[0] = engine + "\u0000" + models + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.openai.modelsStatus();
-            providers.removeAllViews(); String[] ids = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ};
-            providers.addView(ui.pills(new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NIM", "Antigravity", "Groq"}, java.util.Arrays.asList(ids).indexOf(engine), index -> {
+            shown[0] = engine + "\u0000" + models + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.gpt(engine).modelsStatus();
+            providers.removeAllViews(); String[] ids = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ, WorkBook.OPENAI};
+            providers.addView(ui.pills(new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NIM", "Antigravity", "Groq", "OpenAI API"}, java.util.Arrays.asList(ids).indexOf(engine), index -> {
                 if (ids[index].equals(selection.engine())) return;
                 try { selection.chooseEngine(ids[index]); } catch (Exception e) { store.error(e.getMessage()); return; }
                 search.setText(""); fill[0].run();
@@ -3314,7 +3331,7 @@ public final class MainActivity extends Activity {
             sheet.body.removeAllViews();
             if (engine.isEmpty()) { sheet.body.addView(ui.label("위에서 녹음이나 작업을 맡길 AI를 선택해 주세요.", 14, MUTED)); return; }
             if (!store.ready(engine)) sheet.body.addView(ui.button("선택한 AI 연결하기", false, () -> {
-                sheet.dismiss(); openSettings(WorkBook.CLAUDE.equals(engine) ? "claude" : WorkBook.GEMINI.equals(engine) ? "key" : WorkBook.GROK.equals(engine) ? "grok" : WorkBook.GROQ.equals(engine) ? "groq" : WorkBook.ANTIGRAVITY.equals(engine) ? "antigravity" : WorkBook.NIM.equals(engine) ? "nim" : "chatgpt");
+                sheet.dismiss(); openSettings(settingsPage(engine));
             }));
             LinearLayout selected = ui.row(); selected.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
             android.graphics.drawable.GradientDrawable selectedBg = ui.shape(ACCENT_SOFT, 16); selectedBg.setStroke(Math.max(1, ui.dp(0.5f)), ACCENT); selected.setBackground(selectedBg);
@@ -3323,9 +3340,9 @@ public final class MainActivity extends Activity {
             selected.addView(currentWords, new LinearLayout.LayoutParams(0, -2, 1)); selected.addView(ui.text("✓", 19, 700, ACCENT)); sheet.body.addView(selected);
             Reasoning.Profile profile = engineProfile(engine, current);
             if (!current.isBlank() && !profile.efforts.isEmpty()) {
-                TextView heading = ui.text(WorkBook.CHATGPT.equals(engine) ? "추론 레벨" : "생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
+                TextView heading = ui.text(WorkBook.gpt(engine) ? "추론 레벨" : "생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
                 String[] values = profile.values(), names = new String[values.length]; String saved = selection.effort(engine, current); int chosen = 0;
-                for (int i = 0; i < values.length; i++) { names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i])); if (values[i].equals(saved)) chosen = i; }
+                for (int i = 0; i < values.length; i++) { names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i])); if (values[i].equals(saved)) chosen = i; }
                 sheet.body.addView(ui.pills(names, chosen, index -> {
                     if (values[index].equals(selection.effort(engine, current))) return;
                     try { selection.effort(engine, current, values[index]); } catch (Exception e) { store.error(e.getMessage()); }
@@ -3342,6 +3359,7 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < models.length(); i++) {
                 JSONObject model = models.optJSONObject(i); if (model == null) continue;
                 String id = model.optString("id"), name = modelLabel(engine, id), hint = modelHint(engine, id, name); boolean on = id.equals(current);
+                if (WorkBook.OPENAI.equals(engine)) hint = apiModelLine(model) + (hint.isEmpty() ? "" : " · " + hint);
                 if (!(name + " " + id + " " + hint).toLowerCase(Locale.ROOT).contains(query)) continue;
                 found++;
                 LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(64)); row.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
@@ -3355,9 +3373,12 @@ public final class MainActivity extends Activity {
             if (found > 0) sheet.body.addView(list);
             else { TextView empty = ui.label(query.isEmpty() ? "모델 목록을 불러오는 중이거나 연결을 확인해야 해요." : "일치하는 모델이 없어요.", 14, MUTED); empty.setPadding(ui.dp(8), ui.dp(20), ui.dp(8), ui.dp(20)); sheet.body.addView(empty); }
             TextView note = ui.label(WorkBook.NIM.equals(engine) ? "NVIDIA 기본 생각 설정을 사용해요. 텍스트·이미지를 지원하며, 웹 검색·코드 실행·PDF 원본 전송은 제공하지 않아요." : "생각 깊이는 모델마다 기억해요. 깊을수록 느리고 사용량이 늘어요.", 12, MUTED); note.setPadding(ui.dp(2), ui.dp(14), ui.dp(2), 0); sheet.body.addView(note);
-            if (WorkBook.CHATGPT.equals(engine)) {
-                sheet.body.addView(ui.label(store.openai.modelsStatus(), 12, MUTED));
-                sheet.body.addView(ui.actions(ui.chip("목록 새로고침", store.openai::refreshModelsAsync)));
+            if (WorkBook.gpt(engine)) {
+                OpenAiAccount gpt = store.gpt(engine);
+                // OpenAI API: what the order means (the plan's models after the others, OpenAiApiModels).
+                if (WorkBook.OPENAI.equals(engine)) sheet.body.addView(ui.label(OpenAiApiUi.orderNote(store, new TeamRoster(store).catalog(WorkBook.OPENAI)), 12, MUTED));
+                sheet.body.addView(ui.label(gpt.modelsStatus(), 12, MUTED));
+                sheet.body.addView(ui.actions(ui.chip("목록 새로고침", gpt::refreshModelsAsync)));
             }
             if (WorkBook.GEMINI.equals(engine)) {
                 if (!store.gemini.notice.isBlank()) { TextView notice = ui.label(store.gemini.notice, 12, MUTED); notice.setPadding(0, ui.dp(8), 0, 0); sheet.body.addView(notice); }
@@ -3371,7 +3392,7 @@ public final class MainActivity extends Activity {
         });
         Runnable watch = () -> {
             String engine = selection.engine(), current = selection.model(engine);
-            if (sheet.isShowing() && !(engine + "\u0000" + engineModels(engine) + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.openai.modelsStatus()).equals(shown[0])) fill[0].run();
+            if (sheet.isShowing() && !(engine + "\u0000" + engineModels(engine) + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.gpt(engine).modelsStatus()).equals(shown[0])) fill[0].run();
         };
         fill[0].run(); store.observe(watch);
         sheet.setOnDismissListener(d -> { store.unobserve(watch); updateComposer(); if (recording && tab == 0 && recordingPage) showTab(0); }); sheet.show();
@@ -4185,6 +4206,8 @@ public final class MainActivity extends Activity {
         settingsRow(connect, "key", "Gemini", key ? "연결됨 · API 키" : "연결 안 됨 · 음성 비서에 필요해요", null);
         JSONObject gpt = store.openai.describe(); String gptMode = gpt.optString("mode");
         settingsRow(connect, "chatgpt", "ChatGPT", gptMode.equals("key") ? "연결됨 · API 키" : !gptMode.equals("chatgpt") ? "연결 안 됨" : gpt.optBoolean("plan") ? "연결됨 · 구독 로그인" : "확인 필요 · 플랜 사용 허용 안 됨", null);
+        // GPT on an API key is its own AI, apart from the sign-in (OpenAiApiUi).
+        settingsRow(connect, OPENAI_API_PAGE, "OpenAI API", store.openaiApi.connected() ? "연결됨 · " + store.openaiApi.keyShown() + " · 따로 과금" : "연결 안 됨 · 구독과 따로 쓰는 API 키", null);
         settingsRow(connect, "claude", "Claude", store.claude.connected() ? "연결됨 · " + modelName(store.claude.models(), store.claude.model()) : "연결 안 됨", null);
         settingsRow(connect, "grok", "Grok", store.grok.connected() ? "연결됨 · 구독 로그인" : "연결 안 됨", null);
         settingsRow(connect, "nim", "NVIDIA NIM", store.nim.connected() ? "연결됨 · " + NimProtocol.label(store.nim.model()) : "연결 안 됨", null);
@@ -4271,6 +4294,7 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "key" -> new int[]{R.drawable.ic_sparkle, Ui.BLUE};
             case "chatgpt" -> new int[]{R.drawable.ic_sparkle, Ui.MINT};
+            case OPENAI_API_PAGE -> new int[]{R.drawable.ic_key, Ui.MINT};
             case "claude" -> new int[]{R.drawable.ic_sparkle, Ui.ORANGE};
             case "grok" -> new int[]{R.drawable.ic_sparkle, Ui.GRAY};
             case "nim" -> new int[]{R.drawable.ic_sparkle, Ui.GREEN};
@@ -4642,7 +4666,7 @@ public final class MainActivity extends Activity {
      * Gemini Live stays its voice and hands, then the 작업창's switches. Models and thinking depth live in each 작업창.
      */
     private void pageAi() {
-        boolean any = false; for (String engine : new String[]{WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ}) any |= store.ready(engine);
+        boolean any = false; for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES) any |= store.ready(engine);
         if (!any) { TextView need = ui.banner("작업창과 두뇌에 쓸 AI가 아직 없어요 · 눌러서 연결 ›", WARNING); need.setOnClickListener(v -> openSettings("")); add(need, 12); }
         add(ui.text("목소리와 폰 조작(손)은 항상 Gemini Live가 해요. 어려운 생각만 두뇌에게 맡겨요.", 15, 400, MUTED), 4);
         add(ui.sectionHeader("음성 비서의 두뇌"), 0);
@@ -4963,7 +4987,6 @@ public final class MainActivity extends Activity {
         if (kind == RealtimeVoice.Kind.GPT) {
             if (store.secrets.has(SecretStore.OPENAI_VOICE)) { title = "OpenAI API 키로 연결해요"; subtitle = "넣어 둔 키를 먼저 써요"; }
             else if (store.codexImages.connected()) { title = "Codex 로그인 됨"; subtitle = "ChatGPT 구독으로 GPT 음성(최신·실시간)을 써요"; }
-            else if ("key".equals(store.openai.describe().optString("mode"))) { title = "ChatGPT 연결의 API 키로 연결해요"; subtitle = "Codex로 로그인하면 ChatGPT 구독으로 써요"; signIn = store.codexImages::signIn; }
             else { title = "Codex로 로그인"; subtitle = "ChatGPT 구독 계정으로 로그인하면 API 키 없이 써요"; signIn = store.codexImages::signIn; }
         } else {
             if (store.secrets.has(SecretStore.XAI_VOICE)) { title = "xAI API 키로 연결해요"; subtitle = "넣어 둔 키를 먼저 써요"; }
@@ -5782,13 +5805,21 @@ public final class MainActivity extends Activity {
             ? "설치를 취소했어요. 다시 하려면 ‘설치 화면 열기’를 누르세요. 삼성 ‘보안 위험 자동 차단’ 안내가 떴다면 아래 ‘설치가 안 될 때’를 봐 주세요."
             : "설치하지 못했어요 (Android 코드 " + code + "). 다시 시도하거나 릴리스 페이지에서 받아 설치해 주세요.");
     }
+    /** Draws 설정 → OpenAI API again only when what it shows changed (OpenAiApiUi.fingerprint), so a scroll or a sheet stays. */
+    private void refreshOpenAiApi() {
+        if (openAiApiBox == null) return;
+        String fingerprint = OpenAiApiUi.fingerprint(store);
+        if (fingerprint.equals(lastOpenAiApi)) return;
+        lastOpenAiApi = fingerprint; openAiApiBox.removeAllViews();
+        openAiApiBox.addView(new OpenAiApiUi(this, ui, store, () -> { lastOpenAiApi = ""; refreshOpenAiApi(); }, this::openSettings).page());
+    }
     /** Rebuilds only the ChatGPT connection block when its state changes, so other settings inputs keep their text. */
     private void refreshOpenAi() {
         JSONObject who = store.openai.describe();
         String fingerprint = who + "\u0000" + store.openai.notice + store.openai.signingIn + store.openai.modelsStatus() + store.openai.models() + store.openai.model() + "\u0000" + store.reasoningEffort() + "\u0000" + store.openai.speed(store.openai.model())
             + store.openai.refused("code_interpreter") + store.openai.refused("image_generation") + store.openai.refused("mcp")
             + store.codexImages.describe() + store.codexImages.notice + store.codexImages.signingIn + "\u0000" + checked.get(WorkBook.CHATGPT)
-            + "\u0000" + store.openai.hasSideKey() + store.openai.sideBusy + store.openai.sideNotice + store.openai.sideKeyShown();
+            + "\u0000" + store.openaiApi.connected() + store.openaiApi.keyShown();
         if (fingerprint.equals(lastOpenAi)) return;
         lastOpenAi = fingerprint; openAiBox.removeAllViews();
         String connectionMode = who.optString("mode"), account = who.optString("label");
@@ -5796,7 +5827,7 @@ public final class MainActivity extends Activity {
         boolean planMissing = connectionMode.equals("chatgpt") && !plan;
         // Where the connection stands; a sign-in under way says so whatever was connected before.
         String state = signingIn ? "로그인하는 중…" : connectionMode.isEmpty() ? "연결 안 됨" : planMissing ? "확인이 필요해요" : "연결됨";
-        String detail = signingIn ? "브라우저에서 로그인을 마쳐 주세요" : connectionMode.isEmpty() ? "구독으로 로그인하거나 API 키로 연결해요" : key ? "OpenAI " + account
+        String detail = signingIn ? "브라우저에서 로그인을 마쳐 주세요" : connectionMode.isEmpty() ? "ChatGPT 구독 계정으로 로그인해요" : key ? "OpenAI " + account
             : plan ? "구독 로그인" + (account.isBlank() ? "" : " · " + account) : "‘ChatGPT 플랜 사용’을 허용하지 않았어요";
         openAiBox.addView(ui.statusCard(R.drawable.ic_sparkle, Ui.MINT, state, detail, !signingIn && planMissing ? "확인 필요" : null));
         String notice = who.optString("error", store.openai.notice);
@@ -5806,7 +5837,7 @@ public final class MainActivity extends Activity {
         else if (connectionMode.isEmpty()) {
             openAiBox.addView(ui.button("ChatGPT로 로그인", true, store.openai::signIn), first);
             TextView plain = ui.label("구독 사용량으로 써요. 로그인 화면에서 ‘ChatGPT 플랜 사용’을 허용해 주세요.", 12, MUTED); plain.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0); openAiBox.addView(plain);
-            TextView byKey = ui.quietRow("API 키로 연결하기 · OpenAI Platform 요금 ›", this::connectOpenAiKey); byKey.setPadding(ui.dp(16), 0, ui.dp(16), 0); openAiBox.addView(byKey);
+            TextView byKey = ui.quietRow("API 키로 쓰려면 · 설정 → OpenAI API ›", () -> openSettings(OPENAI_API_PAGE)); byKey.setPadding(ui.dp(16), 0, ui.dp(16), 0); openAiBox.addView(byKey);
         } else if (planMissing) openAiBox.addView(ui.button("ChatGPT 다시 로그인", true, store.openai::signIn), first);
         if (!connectionMode.isEmpty()) {
             store.openai.refreshModelsIfDue();
@@ -5846,17 +5877,22 @@ public final class MainActivity extends Activity {
             if (noCode || noDrawing) {
                 // Only Claude's code sends files to the phone besides ChatGPT's; nobody draws without an image connection.
                 List<String> said = new ArrayList<>();
-                if (noCode) said.add(store.openai.usesPlan() ? "이 연결로는 작업창 코드 실행(파일 만들기)을 못 해요. 작업창에서 Claude를 고르거나 OpenAI API 키로 연결하면 만들어요."
-                    : "이 연결로는 작업창 코드 실행(파일 만들기)을 못 해요. 작업창에서 Claude를 고르면 만들어요.");
+                if (noCode) said.add("이 연결로는 작업창 코드 실행(파일 만들기)을 못 해요. 작업창에서 Claude나 OpenAI API를 고르면 만들어요.");
                 if (noDrawing) said.add("그림은 아래 ‘이미지용 Codex로 로그인’을 하면 그려요.");
                 if (store.openai.usesPlan() && store.codexImages.connected()) said.add("그림은 아래 ‘이미지용 Codex’ 연결로 그려요.");
                 LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(12);
                 openAiBox.addView(ui.banner(String.join(" ", said), WARNING), gap);
             }
         }
-        // An API key beside the sign-in (준: "Gpt api키 등록도 할 수 있게 해줘"): the sign-in stays; the key is GPT 디시전's only.
-        if (connectionMode.equals("chatgpt") && !signingIn) openAiBox.addView(sideKeySection());
-        else if (key) openAiBox.addView(ui.footer("음성조작 모델에서 GPT 디시전을 고르면 이 API 키로 판단해요."));
+        // The API key is its own AI (준: "구독으로 쓰는것과 api로 쓰는건 구분해줘"), as Gemini's key and Antigravity are: one row there.
+        if (!signingIn) {
+            openAiBox.addView(ui.sectionHeader("API 키로 쓰기"));
+            LinearLayout api = ui.group();
+            int[] icon = settingsIcon(OPENAI_API_PAGE);
+            ui.addRow(api, ui.listRow(icon[0], icon[1], "OpenAI API", store.openaiApi.connected() ? "연결됨 · " + store.openaiApi.keyShown() + " · 구독과 따로 과금" : "구독과 따로 · 구독에 없는 모델·코드 실행·GPT 디시전",
+                ui.chevron(), () -> openSettings(OPENAI_API_PAGE)), false);
+            openAiBox.addView(api);
+        }
         JSONObject imageAccount = store.codexImages.describe();
         boolean imageConnected = imageAccount.optBoolean("connected");
         if (!signingIn || imageConnected || store.codexImages.signingIn) {
@@ -5882,14 +5918,9 @@ public final class MainActivity extends Activity {
             if (!signingIn && !planMissing) ui.addRow(manage, ui.listRow(0, 0, "연결 확인", "고른 모델에 짧게 물어봐요", null, this::testOpenAi), false);
             ui.addRow(manage, ui.listRow(0, 0, "모델 새로고침", "최신 모델 목록을 다시 받아요", null, store.openai::refreshModelsAsync), false);
             ui.addRow(manage, ui.listRow(0, 0, "AI 역할 정하기", "두뇌로 ChatGPT를 쓸지 골라요", ui.chevron(), () -> openSettings("ai")), false);
-            // Not while a sign-in is under way, so it cannot replace a key saved meanwhile. Without the plan the button above is the fix.
-            if (!signingIn && key) {
-                ui.addRow(manage, ui.listRow(0, 0, "다른 API 키로 연결", "새 키로 바꿔요", ui.chevron(), this::connectOpenAiKey), false);
-                ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 로그인으로 바꾸기", "구독 사용량으로 써요", null, store.openai::signIn), false);
-            } else if (!signingIn) {
-                if (plan) ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 다시 로그인", "계정을 바꾸거나 플랜 사용을 다시 허용해요", null, store.openai::signIn), false);
-                ui.addRow(manage, ui.listRow(0, 0, "API 키로 바꾸기", "로그인 대신 OpenAI API 키로 연결해요", ui.chevron(), this::connectOpenAiKey), false);
-            }
+            // Not while a sign-in is under way. Without the plan the button above is the fix.
+            if (!signingIn && key) ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 로그인으로 바꾸기", "구독 사용량으로 써요", null, store.openai::signIn), false);
+            else if (!signingIn && plan) ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 다시 로그인", "계정을 바꾸거나 플랜 사용을 다시 허용해요", null, store.openai::signIn), false);
             openAiBox.addView(manage);
             checkedLine(openAiBox, WorkBook.CHATGPT);
             LinearLayout off = ui.group();
@@ -5933,56 +5964,6 @@ public final class MainActivity extends Activity {
     private boolean canDraw() {
         return store.codexImages.connected() || (!store.openai.usesPlan()
             && (!store.openai.refused("image_generation") || !store.openai.refused(dev.jun.gyeot.core.Drawing.OPENAI_REFUSAL)));
-    }
-    /**
-     * 설정 → ChatGPT's "API 키 · 구독과 따로": an OpenAI API key kept beside the ChatGPT sign-in (OpenAiAccount.saveSideKey), for GPT
-     * 디시전 only; the row opens the key sheet, or once saved a small menu (키 바꾸기 · 지우기).
-     */
-    private LinearLayout sideKeySection() {
-        LinearLayout box = ui.column();
-        box.addView(ui.sectionHeader("API 키 · 구독과 따로"));
-        LinearLayout group = ui.group();
-        boolean has = store.openai.hasSideKey(), busy = store.openai.sideBusy;
-        String sub = busy ? "OpenAI에 확인하는 중…" : has ? store.openai.sideKeyShown() + " · GPT 디시전에 써요" : "넣으면 음성조작에서 GPT 디시전을 고를 수 있어요";
-        LinearLayout[] row = new LinearLayout[1];
-        row[0] = ui.listRow(0, 0, "OpenAI API 키", sub, ui.chevron(), () -> {
-            if (store.openai.sideBusy) return;
-            if (!store.openai.hasSideKey()) { sideKeySheet(); return; }
-            ui.menu("OpenAI API 키 · " + store.openai.sideKeyShown())
-                .item(R.drawable.ic_pen, "키 바꾸기", this::sideKeySheet)
-                .danger("지우기", () -> Ui.dialog(this).setTitle("이 기기의 OpenAI API 키를 지울까요?")
-                    .setMessage("ChatGPT 구독 로그인은 그대로예요. 음성조작이 GPT 디시전이면 다음 말부터 무료 AI가 판단해요.")
-                    .setNegativeButton("취소", null).setPositiveButton("지우기", (d, w) -> store.openai.removeSideKey()).show())
-                .show(row[0]);
-        });
-        ui.addRow(group, row[0], false);
-        box.addView(group);
-        String notice = store.openai.sideNotice;
-        if (!notice.isBlank()) { TextView line = ui.label(notice, 13, notice.startsWith("저장했어요") || notice.startsWith("API 키를 지웠") || busy ? TEXT : ERROR); line.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0); box.addView(line); }
-        box.addView(ui.footer("구독 로그인은 그대로예요. 이 키는 음성조작의 GPT 디시전(OpenAI Decisions API)에만 쓰고, 사용량은 OpenAI Platform 계정으로 따로 과금돼요. 음성조작 모델에서 직접 고를 때만 써요."));
-        return box;
-    }
-    /** The side key's sheet: typed here only, checked with OpenAI, then kept beside the sign-in. Closing it saves nothing. */
-    private void sideKeySheet() {
-        Ui.Sheet sheet = ui.secretSheet(store.openai.hasSideKey() ? "OpenAI API 키 바꾸기" : "OpenAI API 키", "이 기기에 암호화해 보관해요 · 구독은 그대로", "sk-로 시작하는 OpenAI API 키", 300, "저장", (s, field) -> {
-            try { store.openai.saveSideKey(field.getText().toString()); }
-            catch (Exception e) { field.setError(e.getMessage() == null ? "API 키를 저장하지 못했어요." : e.getMessage()); return; }
-            s.dismiss();
-        });
-        sheet.body.addView(ui.label("저장하기 전에 OpenAI에 모델 목록을 한 번 읽어 키를 확인해요(요금 없음). GPT 디시전에만 쓰고 OpenAI Platform 계정으로 따로 과금돼요.", 12, MUTED));
-        sheet.show();
-    }
-    /** An OpenAI API key, typed only in this sheet; saving it replaces a ChatGPT sign-in. Closing the sheet saves nothing. */
-    private void connectOpenAiKey() {
-        boolean replaces = store.openai.describe().optString("mode").equals("chatgpt");
-        Ui.Sheet sheet = ui.secretSheet(replaces ? "OpenAI API 키로 바꾸기" : "OpenAI API 키로 연결", "키는 이 기기에 암호화해 보관해요", "sk-로 시작하는 OpenAI API 키", 300, "연결", (s, field) -> {
-            try { store.openai.saveApiKey(field.getText().toString()); }
-            catch (Exception e) { field.setError(e.getMessage() == null ? "API 키를 저장하지 못했어요." : e.getMessage()); return; }
-            s.dismiss(); store.status("OpenAI API 키를 연결했어요");
-        });
-        sheet.body.addView(ui.label("API 키 사용량은 OpenAI Platform 계정으로 별도 과금돼요.", 12, MUTED));
-        if (replaces) { TextView note = ui.label("저장하면 ChatGPT 로그인 연결은 이 키로 바뀌어요.", 12, MUTED); note.setPadding(0, ui.dp(6), 0, 0); sheet.body.addView(note); }
-        sheet.show();
     }
     /** 연결 확인 asks first, because each check opens a real Live connection on the key; never during a voice conversation. */
     private void geminiCheck(TextView probe, LinearLayout probeFix) {

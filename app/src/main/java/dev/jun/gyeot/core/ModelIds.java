@@ -51,7 +51,7 @@ public final class ModelIds {
     /** Whether engine's picker leaves this id out: a replaced or old Claude model, or GPT-5.6 and older. Engine as WorkBook or the browser ("gpt") names it. */
     public static boolean retired(String engine, String id) {
         if (WorkBook.CLAUDE.equals(engine)) return CLAUDE_REPLACED.containsKey(id) || claudeOld(id);
-        return (WorkBook.CHATGPT.equals(engine) || "gpt".equals(engine)) && gptOld(id);
+        return (WorkBook.gpt(engine) || "gpt".equals(engine)) && gptOld(id);
     }
 
     /** The id to show and send for engine's saved id: NIM keeps a model NVIDIA lists, else Nemotron Ultra; a replaced or retired Claude or GPT id becomes its successor. */
@@ -65,7 +65,7 @@ public final class ModelIds {
             for (String[] kept : CLAUDE_KEPT) if (id.contains(kept[0])) return kept[1];
             return CLAUDE_KEPT[0][1];
         }
-        if ((WorkBook.CHATGPT.equals(engine) || "gpt".equals(engine)) && gptOld(id)) {
+        if ((WorkBook.gpt(engine) || "gpt".equals(engine)) && gptOld(id)) {
             for (String[] kept : GPT_KEPT) if (id.endsWith(kept[0]) || id.contains(kept[0] + "-")) return kept[1];
             return GPT_KEPT[0][1];
         }

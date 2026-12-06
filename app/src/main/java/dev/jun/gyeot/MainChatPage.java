@@ -1345,7 +1345,7 @@ final class MainChatPage implements AutoCloseable {
         } catch (Exception ignored) {}
         ModelLine.show(modelLine, shown, level, "메인 대화");
     }
-    static String level(String engine, String value) { return WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(value) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(value) : MainActivity.effortName(value); }
+    static String level(String engine, String value) { return WorkBook.gpt(engine) ? Reasoning.gptShortLabel(value) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(value) : MainActivity.effortName(value); }
     /**
      * The reasoning level of the model in use, as capsules under the providers; each model keeps its own level (the same
      * per-model store the Work picker uses). Models without levels say so in one line; another provider's tab shows none.
@@ -1353,7 +1353,7 @@ final class MainChatPage implements AutoCloseable {
     private void reasoning(LinearLayout box, ScopedModels scoped, TeamRoster roster, String engine, String model, Runnable redraw) {
         box.removeAllViews(); if (model.isBlank()) return;
         Reasoning.Profile profile = roster.profile(engine, model);
-        String name = roster.label(engine, model), title = WorkBook.CHATGPT.equals(engine) ? "추론 레벨" : "생각 깊이";
+        String name = roster.label(engine, model), title = WorkBook.gpt(engine) ? "추론 레벨" : "생각 깊이";
         TextView heading = ui.text(title + " · " + name, FOOTNOTE, 620, MUTED); heading.setSingleLine(true); heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setPadding(ui.dp(4), ui.dp(12), ui.dp(4), ui.dp(6)); heading.setAccessibilityHeading(true); box.addView(heading);
         if (profile.efforts.isEmpty()) { TextView none = ui.text("이 모델은 레벨을 고를 수 없어 기본값으로 답해요.", FOOTNOTE, 450, MUTED); none.setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(4)); box.addView(none); return; }

@@ -33,7 +33,7 @@ public final class SpokenModels {
     /** Korean readings and spellings → the tokens model names use (longest first, so 하이쿠 is not 하이). */
     private static final String[][] READINGS = {
         {"챗지피티", " gpt "}, {"쳇지피티", " gpt "}, {"지피티", " gpt "}, {"쥐피티", " gpt "}, {"지피트", " gpt "}, {"chatgpt", " gpt "},
-        {"오픈에이아이", " openai "}, {"클로드", " claude "}, {"클라우드", " claude "}, {"클로우드", " claude "},
+        {"오픈에이아이", " openai "}, {"에이피아이", " api "}, {"에이피 아이", " api "}, {"클로드", " claude "}, {"클라우드", " claude "}, {"클로우드", " claude "},
         {"오퍼스", " opus "}, {"오푸스", " opus "}, {"오프스", " opus "}, {"소네트", " sonnet "}, {"소넷", " sonnet "}, {"하이쿠", " haiku "},
         {"재민이 디시전", " gemini 디시전 "}, {"제민이 디시전", " gemini 디시전 "}, {"재미니 디시전", " gemini 디시전 "},
         {"제미나이", " gemini "}, {"재미나이", " gemini "}, {"잼미나이", " gemini "}, {"제미니", " gemini "}, {"제미나", " gemini "},
@@ -52,13 +52,15 @@ public final class SpokenModels {
         {"맥스", " max "}, {"최대", " max "}, {"미니멀", " minimal "}, {"최소", " minimal "},
     };
     /** Names that make words a model's (a qualifier alone, "플래시 켜 줘", is the torch). */
-    private static final Set<String> FAMILIES = Set.of("gpt", "openai", "claude", "opus", "sonnet", "haiku", "gemini", "grok", "nemotron", "nvidia",
+    private static final Set<String> FAMILIES = Set.of("gpt", "openai", "api", "claude", "opus", "sonnet", "haiku", "gemini", "grok", "nemotron", "nvidia",
         "qwen", "llama", "deepseek", "kimi", "codex", "oss", "antigravity", "mistral", "groq", "gemma", "glm", "o3", "o4");
     public static final Set<String> EFFORTS = Set.of("minimal", "low", "medium", "high", "xhigh", "max");
     /** Each AI's own words, so "클로드로" or "안티그래비티 제미나이 3" picks among that AI's models. */
     private static Set<String> engineWords(String engine) {
         return switch (engine == null ? "" : engine) {
             case WorkBook.CHATGPT -> Set.of("gpt", "chatgpt", "openai");
+            // OpenAI API: GPT on the key; "API" said picks it over ChatGPT's plan for a model both have.
+            case WorkBook.OPENAI -> Set.of("gpt", "openai", "api");
             case WorkBook.CLAUDE -> Set.of("claude", "anthropic");
             case WorkBook.GEMINI -> Set.of("gemini", "google");
             case WorkBook.GROK -> Set.of("grok", "xai");
@@ -72,6 +74,7 @@ public final class SpokenModels {
     private static String home(Set<String> spoken) {
         if (spoken.contains("antigravity")) return WorkBook.ANTIGRAVITY;
         if (spoken.contains("groq")) return WorkBook.GROQ;
+        if (spoken.contains("api")) return WorkBook.OPENAI;
         if (spoken.contains("gpt") && !spoken.contains("oss")) return WorkBook.CHATGPT;
         if (spoken.contains("claude") || spoken.contains("opus") || spoken.contains("sonnet") || spoken.contains("haiku")) return WorkBook.CLAUDE;
         if (spoken.contains("gemini")) return WorkBook.GEMINI;

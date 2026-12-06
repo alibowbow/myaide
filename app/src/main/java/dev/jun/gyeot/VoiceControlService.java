@@ -197,7 +197,6 @@ public final class VoiceControlService extends Service {
         work.execute(this::warmWhich);
         // The apps' names read once now (the first read takes a second or two: 준's first "…들어가줘" spent 1.76 s on it).
         work.execute(() -> { try { BuddyActs.labels(this); if (apps == null) apps = launcherApps(); } catch (RuntimeException unreadable) {} });
-        store.phoneLog("● 음성조작 모드 · " + modelLabel());
         // The questions' Sulafat clips not saved yet are made in the background (one at a time, spaced for the free key).
         AskClips.prepare(this, store);
         bubble = makeBubble();
@@ -215,6 +214,8 @@ public final class VoiceControlService extends Service {
         String chosen = store.settings.getString(STT, VoiceControl.STT_GEMINI);
         String used = VoiceControl.stt(chosen, this::usable);
         String note = VoiceControl.sttNote(chosen, used);
+        // Which recognizer hears, in the start line (2026-12-06 16:32: the log could not say whether Scribe or Gemini heard).
+        store.phoneLog("● 음성조작 모드 · " + modelLabel() + (used.isEmpty() ? "" : " · 받아쓰기 " + VoiceControl.sttShort(used)));
         if (used.isEmpty()) { show(note, ""); main.postDelayed(() -> { if (epoch == mine) end(null, "받아쓰기 없음"); }, VoiceControlBubble.SHOWN_MS); return; }
         if (!note.isEmpty()) show(note, "");
         hear(used, mine);
@@ -254,10 +255,14 @@ public final class VoiceControlService extends Service {
      * recognizer that can run hears from now (Gemini first, as when nothing was chosen), the bubble and the phone log say why
      * once; with none the mode ends.
      */
+    private long scribeDownAt = -1;
     private void scribeDown(String line) {
         main.post(() -> {
             if (!running) return;
             long mine = epoch;
+            // Two words in flight refused together (2026-12-06 16:29:43, said twice): the first one moves the run on.
+            if (scribeDownAt == mine) return;
+            scribeDownAt = mine;
             Hearing h = hearing; hearing = null; if (h != null) h.close();
             String next = VoiceControl.stt(VoiceControl.STT_GEMINI, id -> !VoiceControl.STT_SCRIBE.equals(id) && usable(id));
             String said = VoiceControl.scribeDown(line, next);
@@ -927,7 +932,7 @@ public final class VoiceControlService extends Service {
         t.asked = clock.getAsLong(); t.how = who;
         try {
             if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(engine, model)) {
-                answer = decision(WorkBook.CHATGPT.equals(engine), words, input, mine, t, navigating);
+                answer = decision(WorkBook.gpt(engine), words, input, mine, t, navigating);
                 if (answer == null) return;
                 if (answer == UNSURE) {
                     // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
@@ -943,7 +948,7 @@ public final class VoiceControlService extends Service {
                     // GPT 디시전 is ChatGPT's choice in this mode: when the subscription takes the words, its own model writes them.
                     if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(free, freeModel)) freeModel = new TeamRoster(store).selected(free);
                     who = shortName(free, freeModel);
-                    store.phoneLog("  · 음성조작 " + (WorkBook.CHATGPT.equals(engine) ? "GPT " : "") + "디시전 확신 없음 → " + who);
+                    store.phoneLog("  · 음성조작 " + (WorkBook.gpt(engine) ? "GPT " : "") + "디시전 확신 없음 → " + who);
                     stage(VoiceSteps.Stage.THINKING, who); t.how = DECISION + "→" + who;
                     answer = llm(free, freeModel, scope.effort(free, freeModel), input, mine);
                 }
@@ -1085,7 +1090,10 @@ public final class VoiceControlService extends Service {
             return;
         }
         String app = "";
-        for (String name : VoiceWords.appsNamed(words)) { String a = BuddyActs.installedApp(this, name); if (a != null) { app = a; break; } }
+        // The app named (…에서, …켜 줘), or the one the order begins with ("트레이딩뷰 열어서 일봉으로 바꿔줘": 2026-12-06 16:32 went
+        // as a phone job of no app, "폰 작업 일 끝났어요").
+        List<String> named = new ArrayList<>(VoiceWords.appsNamed(words)); named.addAll(VoiceWords.appsLed(words));
+        for (String name : named) { String a = BuddyActs.installedApp(this, name); if (a != null) { app = a; break; } }
         if (app.isEmpty()) {
             String front = PhoneService.frontApp();
             if (front != null && !front.isEmpty() && !front.equals(getPackageName()) && !front.startsWith("com.android.systemui") && !homes().contains(front)) app = MediaNow.label(this, front);
@@ -1265,7 +1273,7 @@ public final class VoiceControlService extends Service {
         String key = gpt ? gptDecisionKey.apply(store) : decisionKey.apply(store);
         if (key == null || key.isBlank()) {
             // GPT 디시전 with its key deleted (설정 → ChatGPT's 지우기 says so): the free AI judges, the log says where the key goes.
-            if (gpt) { store.phoneLog("  · 음성조작 · OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → ChatGPT에서 키를 넣어 주세요 · 무료 AI가 판단"); return UNSURE; }
+            if (gpt) { store.phoneLog("  · 음성조작 · OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요 · 무료 AI가 판단"); return UNSURE; }
             failed("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", "");
             return null;
         }
@@ -1285,6 +1293,19 @@ public final class VoiceControlService extends Service {
             return UNSURE;
         }
         t.answered = clock.getAsLong();
+        // GPT 디시전 is paid on the key: what it used goes into OpenAI API's spending (설정 → OpenAI API, 사용량). Decisions bills
+        // the input only (its output is free), so the output is counted as none.
+        if (gpt) {
+            JSONObject told = response.optJSONObject("usage");
+            dev.jun.gyeot.core.Usage used = dev.jun.gyeot.core.Usage.responses(told);
+            long in = told == null ? -1 : told.optLong("input_tokens", -1);
+            if (in >= 0) {
+                JSONObject details = told.optJSONObject("input_tokens_details");
+                long cached = Math.min(in, details == null ? 0 : Math.max(0, details.optLong("cached_tokens", 0)));
+                used = new dev.jun.gyeot.core.Usage(in - cached, cached, null, 0L, null, in);
+            }
+            UsageLedger.count(store, UsageLedger.VOICE, WorkBook.OPENAI, dev.jun.gyeot.core.OpenAiDecisions.MODEL, used);
+        }
         VoiceDecision.Choice c = VoiceDecision.choice(response, options);
         store.phoneLog("  · 음성조작 " + which + "디시전 · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개");
         if (mine != epoch) return null;
@@ -1555,7 +1576,7 @@ public final class VoiceControlService extends Service {
                 out.add(new SpokenModels.Offer(engine, id, roster.label(engine, id), levels));
             }
             if (WorkBook.GEMINI.equals(engine) && decisionUsable(store)) out.add(new SpokenModels.Offer(engine, DecisionPhone.MODEL, "Gemini " + DECISION, List.of()));
-            if (WorkBook.CHATGPT.equals(engine) && GptDecisions.usable(store)) out.add(new SpokenModels.Offer(engine, dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID, dev.jun.gyeot.core.OpenAiDecisions.LABEL, List.of()));
+            if (WorkBook.OPENAI.equals(engine) && GptDecisions.usable(store)) out.add(new SpokenModels.Offer(engine, dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID, dev.jun.gyeot.core.OpenAiDecisions.LABEL, List.of()));
         }
         return out;
     }

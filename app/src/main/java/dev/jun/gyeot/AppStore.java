@@ -38,6 +38,10 @@ final class AppStore {
     final SharedPreferences settings;
     /** The analysis LLM connection (ChatGPT sign-in or OpenAI API key). */
     final OpenAiAccount openai;
+    /** OpenAI API (WorkBook.OPENAI): GPT on the user's API key, an AI of its own beside ChatGPT's plan sign-in. */
+    final OpenAiAccount openaiApi;
+    /** The OpenAI connection of a GPT engine: OpenAI API's for WorkBook.OPENAI, else ChatGPT's. */
+    OpenAiAccount gpt(String engine) { return WorkBook.OPENAI.equals(engine) ? openaiApi : openai; }
     /** Codex's own OAuth client for image generation with a ChatGPT plan. */
     final CodexImageAccount codexImages;
     final GrokAccount grok;
@@ -194,6 +198,14 @@ final class AppStore {
             edit.apply();
         }
         openai = new OpenAiAccount(context, secrets, settings, this::changed);
+        openaiApi = new OpenAiAccount(context, secrets, settings, this::changed, true);
+        // A ChatGPT connection made with an API key before ChatGPT and OpenAI API were two AIs: its key (and the model and levels
+        // chosen with it) goes to OpenAI API once, so ChatGPT is the plan sign-in alone. A sign-in is left as it is.
+        if (!settings.getBoolean("openaiSplit", false)) {
+            String old = openai.takeOldKey();
+            if (!old.isBlank()) openaiApi.takeOver(old, settings.getString("openaiModel", ""), settings.getString("openaiReasoning", ""));
+            settings.edit().putBoolean("openaiSplit", true).apply();
+        }
         codexImages = new CodexImageAccount(context, secrets, this::changed);
         grok = new GrokAccount(context, secrets, this::changed);
         drive = new GoogleDriveAccount(context, settings, this::changed);
@@ -372,6 +384,7 @@ final class AppStore {
      */
     void refreshModelListsIfDue() {
         try { if (openai.connected()) openai.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
+        try { if (openaiApi.connected()) openaiApi.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { if (claude.connected()) claude.models(); } catch (RuntimeException ignored) {}
         try { gemini.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { grok.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
@@ -492,15 +505,15 @@ final class AppStore {
     String analystChoice() { return settings.contains("analyst") ? WorkBook.engine(settings.getString("analyst", "chatgpt")) : analyst(); }
     /** That engine is connected for 작업창 and analysis. */
     boolean ready(String engine) {
-        return WorkBook.CLAUDE.equals(engine) ? claude.connected() : WorkBook.GEMINI.equals(engine) ? gemini.connected() : WorkBook.GROK.equals(engine) ? grok.connected() : WorkBook.NIM.equals(engine) ? nim.connected() : WorkBook.ANTIGRAVITY.equals(engine) ? antigravity.connected() : WorkBook.GROQ.equals(engine) ? groq.connected() : WorkBook.CHATGPT.equals(engine) && openai.connected();
+        return WorkBook.CLAUDE.equals(engine) ? claude.connected() : WorkBook.GEMINI.equals(engine) ? gemini.connected() : WorkBook.GROK.equals(engine) ? grok.connected() : WorkBook.NIM.equals(engine) ? nim.connected() : WorkBook.ANTIGRAVITY.equals(engine) ? antigravity.connected() : WorkBook.GROQ.equals(engine) ? groq.connected() : WorkBook.OPENAI.equals(engine) ? openaiApi.connected() : WorkBook.CHATGPT.equals(engine) && openai.connected();
     }
     /** Web search for that engine: on unless turned off, or refused by its connection during this run. */
     boolean webSearch(String engine) {
         if (WorkBook.NIM.equals(engine) || WorkBook.ANTIGRAVITY.equals(engine) || WorkBook.GROQ.equals(engine)) return false;
-        boolean refused = WorkBook.CLAUDE.equals(engine) ? claudeSearchRefused : WorkBook.GEMINI.equals(engine) ? geminiSearchRefused : WorkBook.GROK.equals(engine) ? grokSearchRefused : chatgptSearchRefused;
+        boolean refused = WorkBook.CLAUDE.equals(engine) ? claudeSearchRefused : WorkBook.GEMINI.equals(engine) ? geminiSearchRefused : WorkBook.GROK.equals(engine) ? grokSearchRefused : WorkBook.OPENAI.equals(engine) ? openaiSearchRefused : chatgptSearchRefused;
         return settings.getBoolean("chatgptSearch", true) && !refused;
     }
-    volatile boolean claudeSearchRefused, geminiSearchRefused, grokSearchRefused;
+    volatile boolean claudeSearchRefused, geminiSearchRefused, grokSearchRefused, openaiSearchRefused;
     /** 작업창 runs code in ChatGPT's, Claude's or Gemini's sandbox; ChatGPT's and Claude's files are saved to Downloads. */
     boolean workCode() { return settings.getBoolean("workCode", true); }
     final java.util.Map<String, JSONArray> workAgents = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1099,7 +1112,7 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.get(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? (antigravity.connected() ? "antigravity-cli-signed-in" : "")
             : WorkBook.GROQ.equals(engine) ? secrets.get(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.get(SecretStore.GROK) : secrets.get(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.get(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.get(SecretStore.OPENAI_API) : secrets.get(SecretStore.OPENAI);
     }
     /**
      * The connection behind engine for the usage ledger: 16 hex characters of a SHA-256 over the account or key without its
@@ -1130,13 +1143,13 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.stamp(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? "agy:" + antigravity.connected()
             : WorkBook.GROQ.equals(engine) ? secrets.stamp(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.stamp(SecretStore.GROK) : secrets.stamp(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.stamp(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.stamp(SecretStore.OPENAI_API) : secrets.stamp(SecretStore.OPENAI);
     }
     /** How engine's requests are paid: a subscription sign-in (ChatGPT plan, Grok) or an API key. */
     String usageRoute(String engine) {
         return switch (WorkBook.engine(engine)) {
             case WorkBook.GROK, WorkBook.ANTIGRAVITY -> UsageLedger.PLAN;
-            case WorkBook.GEMINI, WorkBook.CLAUDE, WorkBook.NIM, WorkBook.GROQ -> UsageLedger.KEY;
+            case WorkBook.GEMINI, WorkBook.CLAUDE, WorkBook.NIM, WorkBook.GROQ, WorkBook.OPENAI -> UsageLedger.KEY;
             default -> openai.usesPlan() ? UsageLedger.PLAN : UsageLedger.KEY;
         };
     }

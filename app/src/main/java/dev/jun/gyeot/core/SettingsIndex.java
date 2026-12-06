@@ -26,7 +26,9 @@ public final class SettingsIndex {
 
     public static final List<Entry> ENTRIES = List.of(
         page("key", "Gemini", "AI 연결", "제미나이, 제미니, 구글, Google, API 키, AI Studio, 연결 확인, 모델별 한도, 작업창용 키, 메인 대화용 키, 두 번째 키"),
-        page("chatgpt", "ChatGPT", "AI 연결", "챗GPT, 챗지피티, GPT, OpenAI, 오픈AI, 로그인, 구독, API 키, OpenAI API 키, 오픈AI 키, 구독과 따로, GPT 디시전, 디시전, Decisions, 크레딧, OAuth, Codex, 코덱스, 이미지용 Codex, 그림, 이미지, 모델, 추론 레벨, 속도, Fast, 모델 목록 진단"),
+        page("chatgpt", "ChatGPT", "AI 연결", "챗GPT, 챗지피티, GPT, OpenAI, 오픈AI, 로그인, 구독, 플랜, OAuth, Codex, 코덱스, 이미지용 Codex, 그림, 이미지, 모델, 추론 레벨, 속도, Fast, 모델 목록 진단"),
+        // OpenAI API (OpenAiApiUi): GPT on an API key, its own AI apart from the ChatGPT sign-in, as Gemini's key is from Antigravity.
+        page("openaiApi", "OpenAI API", "AI 연결", "OpenAI API 키, 오픈AI API, 오픈AI 키, GPT API, 지피티 API, API 키, 구독과 따로, GPT 디시전, 디시전, Decisions, 크레딧, 요금, 결제, 사용 한도, 코드 실행, 구독에 없는 모델"),
         page("claude", "Claude", "AI 연결", "클로드, Anthropic, 앤트로픽, API 키, 모델, 생각 깊이"),
         page("grok", "Grok", "AI 연결", "그록, xAI, 구독, 로그인, 영상, 동영상"),
         page("nim", "NVIDIA NIM", "AI 연결", "엔비디아, Nemotron, 네모트론, 무료 체험, API 키"),
@@ -86,8 +88,8 @@ public final class SettingsIndex {
         setting("drive", "Drive 파일 수정·정리 허용", "커넥터 › Google Drive"),
         setting("chatgpt", "이미지용 Codex", "ChatGPT › 그림과 사용 한도"),
         setting("chatgpt", "추론 레벨", "ChatGPT › 음성 비서가 쓸 모델"),
-        // An OpenAI API key beside the ChatGPT sign-in, for GPT 디시전 (MainActivity.sideKeySection).
-        setting("chatgpt", "OpenAI API 키", "ChatGPT › API 키 · 구독과 따로"),
+        setting("openaiApi", "GPT 디시전", "OpenAI API › 이 키로 하는 것"),
+        setting("openaiApi", "OpenAI 결제·크레딧", "OpenAI API › 요금"),
         setting("key", "작업창·메인 대화용 키", "Gemini"),
         setting("phone", "2단계 · 음성 비서의 폰 조작 허용", "폰 조작 › 켜는 방법"),
         setting("phone", "Gemini 디시전으로 빠르게 조작", "폰 조작 › 더 잘하게"),

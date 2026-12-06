@@ -30,7 +30,7 @@ import org.json.JSONObject;
  */
 final class UsageUi {
     static final long WEEK_MS = 7L * 24 * 60 * 60 * 1000;
-    static final String[] ENGINES = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ};
+    static final String[] ENGINES = dev.jun.gyeot.core.TeamPlan.ENGINES.toArray(new String[0]);
     /** The settings list's line until the last seven days are read, and when there is nothing in them. */
     static final String ABOUT = "답마다 쓴 토큰·예상 비용과 계정별 남은 한도";
     /** One reader for the page and the list's line, whose thread ends after half a minute without work. */
@@ -136,6 +136,8 @@ final class UsageUi {
             // The ChatGPT sign-in's own tokens cannot read Codex's usage page; the Codex sign-in can (the row below).
             if (WorkBook.CHATGPT.equals(engine) && UsageLedger.PLAN.equals(route) && lines.isEmpty() && !store.codexImages.connected())
                 lines.add("5시간·주간 한도는 설정 → ChatGPT의 ‘이미지용 Codex로 로그인’을 하면 여기에 보여요");
+            // OpenAI API: what the app's own requests on the key came to in 30 days (tokens × core/Prices); the bill is OpenAI's.
+            if (WorkBook.OPENAI.equals(engine)) lines.add(0, apiSpend(store.usage.tokens(now - MONTH_MS)));
             accounts.add(new Account(WorkBook.author(engine) + " · " + (UsageLedger.PLAN.equals(route) ? "구독" : "API 키"), lines, page(engine), windows, now));
             if (WorkBook.CHATGPT.equals(engine) && store.codexImages.connected()) accounts.add(codex(store, now, zone));
         }
@@ -196,9 +198,20 @@ final class UsageUi {
             return new boolean[]{GeminiKeyRing.FREE.equals(tier), GeminiKeyRing.FREE.equals(tier) || GeminiKeyRing.PAID.equals(tier)};
         } catch (Exception unreadable) { return new boolean[]{false, false}; }
     }
+    /**
+     * OpenAI API's spending as the app counted it, the last 30 days: "최근 30일 약 $1.23 · 약 1,722원 (앱이 센 토큰 × 공개 가격)"; what
+     * OpenAI bills (and the credit left) is on the OpenAI Platform account, which an API key cannot read.
+     */
+    static String apiSpend(List<dev.jun.gyeot.core.Prices.Tokens> month) {
+        List<dev.jun.gyeot.core.Prices.Tokens> api = new ArrayList<>();
+        for (dev.jun.gyeot.core.Prices.Tokens t : month) if (WorkBook.OPENAI.equals(t.company())) api.add(t);
+        if (api.isEmpty()) return "최근 30일 이 앱에서 쓴 요금 없음";
+        dev.jun.gyeot.core.Prices.Spend spend = dev.jun.gyeot.core.Prices.spend(api, true, false, false).get(0);
+        return "최근 30일 이 앱에서 " + dev.jun.gyeot.core.Prices.words(spend) + " (앱이 센 토큰 × 공개 가격)";
+    }
     /** The settings page that engine is connected on: Gemini's key is on "key", the others on their own page. */
     static String page(String engine) {
-        return switch (engine) { case WorkBook.CLAUDE -> "claude"; case WorkBook.GEMINI -> "key"; case WorkBook.GROK -> "grok"; case WorkBook.NIM -> "nim"; case WorkBook.ANTIGRAVITY -> "antigravity"; case WorkBook.GROQ -> "groq"; default -> "chatgpt"; };
+        return switch (engine) { case WorkBook.CLAUDE -> "claude"; case WorkBook.GEMINI -> "key"; case WorkBook.GROK -> "grok"; case WorkBook.NIM -> "nim"; case WorkBook.ANTIGRAVITY -> "antigravity"; case WorkBook.GROQ -> "groq"; case WorkBook.OPENAI -> MainActivity.OPENAI_API_PAGE; default -> "chatgpt"; };
     }
     /**
      * The windows the provider last reported for this account and this connection, then when it reported them ("3분 전

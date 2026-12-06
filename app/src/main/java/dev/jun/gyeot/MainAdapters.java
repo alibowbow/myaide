@@ -146,6 +146,8 @@ final class MainAdapters {
             case WorkBook.ANTIGRAVITY -> antigravity(app, model, effort, request, tools, guard, cancel);
             case WorkBook.GROQ -> { guard.run(); String said = app.groqModels.ask(model, effort, request.instructions(), request.input(), cancel); guard.run();
                 if (request.onText() != null) request.onText().accept(said); yield new Reply(said, new JSONArray(), ""); }
+            // OpenAI API: the same Responses API on the user's key, at standard speed (Fast there is OpenAI's priority tier, billed more).
+            case WorkBook.OPENAI -> chatgpt(app.openaiApi, model, effort, "standard", request, tools, guard, cancel);
             default -> chatgpt(app.openai, model, effort, s.speed(model), request, tools, guard, cancel);
         };
     }

@@ -31,7 +31,18 @@ final class PlayMediaRegression {
         told();
         resultsPage();
         record0135();
+        artist1635();
         System.out.println("Play media regression checks passed: " + checked);
+    }
+
+    /** 2026-12-06 16:35: "한로로 노래 틀어줘" played 입춘 by HANRORO and was taken for another song (the 한로로 row pressed). */
+    static void artist1635() {
+        check(ResultPlay.fits("한로로 노래", "입춘", "HANRORO"), "the singer in other letters: any song of hers");
+        check(ResultPlay.fits("한로로 노래", "입춘", "한로로"), "in the same letters");
+        check(ResultPlay.fits("한로로 입춘", "입춘", "HANRORO"), "the song named and playing");
+        check(!ResultPlay.fits("한로로 사랑하게 될 거야", "입춘", "HANRORO"), "another song of hers named");
+        check(!ResultPlay.fits("아이유 노래", "입춘", "HANRORO"), "another singer");
+        check(!ResultPlay.fits("한로로 노래", "Hype Boy", "NewJeans"), "another singer's song");
     }
 
     static void requests() {

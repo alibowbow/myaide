@@ -58,7 +58,7 @@ public final class BrowserLook {
     }
     private static int clamp(int value, int most) { return Math.max(0, Math.min(most, value)); }
     /** The AIs whose requests carry a picture (Claude, GPT, Grok, Gemini, and NVIDIA's vision models); Antigravity's reads words only. */
-    public static boolean sees(String brain) { return java.util.Set.of("claude", "gpt", "grok", "gemini", "nim").contains(brain); }
+    public static boolean sees(String brain) { return java.util.Set.of("claude", "gpt", "grok", "gemini", "nim", "openai").contains(brain); }
     /**
      * What the planner's next request carries of the last look: its picture, for an AI that takes one; null for one that reads
      * words only, which is told so (WORDS_ONLY) and never that a picture is attached (after a usage limit the step went on to

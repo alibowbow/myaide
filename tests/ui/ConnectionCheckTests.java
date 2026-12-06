@@ -74,12 +74,12 @@ public class ConnectionCheckTests {
         File dir = new File(System.getProperty("ui.output", "build/ui-verification"), "connection-check"); dir.mkdirs();
         try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
     }
-    /** ChatGPT connected with an API key (the subscription's login needs a browser), GPT-6.1-Sol chosen. */
+    /** ChatGPT signed in with the subscription (an API key is OpenAI API's now, its own AI), GPT-6.1-Sol chosen. */
     private static void connectGpt() throws Exception {
         // Robolectric has no AndroidKeyStore: a sealed placeholder (as the other screen tests), and the account's description as
         // reading it would give (describe() keeps it; the check's request is the fake, so nothing decrypts).
         RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.OPENAI, "iv:sealed").commit();
-        ReflectionHelpers.setField(store().openai, "described", new JSONObject().put("mode", "key").put("label", "API 키 sk-…0000"));
+        ReflectionHelpers.setField(store().openai, "described", new JSONObject().put("mode", "chatgpt").put("plan", true).put("label", "jun@example"));
         store().settings.edit().putString("openaiModels", new JSONArray().put(new JSONObject().put("id", "gpt-6.1-sol").put("name", "GPT-6.1-Sol")).toString())
             .putString("openaiModel", "gpt-6.1-sol").putLong("openaiModelsAt", System.currentTimeMillis()).putString("openaiModelsEpoch", "initial").commit();  // fresh: no catalog request
     }
