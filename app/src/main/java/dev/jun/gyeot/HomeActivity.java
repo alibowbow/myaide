@@ -7,6 +7,7 @@ import android.app.SearchManager;
 import android.app.WallpaperColors;
 import android.app.WallpaperManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -82,7 +83,33 @@ public final class HomeActivity extends Activity {
      */
     private static volatile java.lang.ref.WeakReference<HomeActivity> alive = new java.lang.ref.WeakReference<>(null);
     static Activity alive() { HomeActivity a = alive.get(); return a == null || a.isFinishing() || a.isDestroyed() ? null : a; }
-    private String pendingShow, pendingPage;
+    // Only requests issued by this process can start a song through the exported HOME activity.
+    private static final String SONG_EXTRA = java.util.UUID.randomUUID().toString();
+    private String pendingShow, pendingPage, pendingSong;
+    private volatile boolean lpVisible;
+    static boolean lpInFront() {
+        HomeActivity home = alive.get();
+        return resumed && home != null && home.lpVisible;
+    }
+    static Intent lpSongIntent(Context context, String query) {
+        return new Intent(context, HomeActivity.class).putExtra(SONG_EXTRA, query)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+    private String takeSong(Intent intent) {
+        if (intent == null) return null;
+        String song = intent.getStringExtra(SONG_EXTRA);
+        intent.removeExtra(SONG_EXTRA);
+        return song;
+    }
+    private void playLp(String song) {
+        web.evaluateJavascript("launcher.lpSong(" + JSONObject.quote(song) + ")", accepted -> {
+            if (!"true".equals(accepted)) lpIssue("홈 화면에서 LP 플레이어를 찾지 못했어요.");
+        });
+    }
+    private void lpIssue(String message) {
+        ((GyeotApp) getApplication()).store().phoneLog("  · 음성조작 · " + message);
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
     private static final String BASE = "https://gyeot.local/";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-home"); t.setDaemon(true); return t; });
@@ -131,6 +158,7 @@ public final class HomeActivity extends Activity {
         });
         root.requestApplyInsets();
         pendingShow = getIntent() == null ? null : getIntent().getStringExtra(SHOW);
+        pendingSong = takeSong(getIntent());
         pendingPage = getIntent() == null ? null : getIntent().getStringExtra(PAGE);
         // The LP page's media notification and the audio focus reach the page here, though the home screen is out of sight.
         LpMedia.host(this, cmd -> js(LpMedia.js(cmd)));
@@ -467,6 +495,12 @@ public final class HomeActivity extends Activity {
      */
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        pendingSong = takeSong(intent);
+        if (pendingSong != null) {
+            pendingPage = null;
+            if (ready && web != null) { playLp(pendingSong); pendingSong = null; }
+            return;
+        }
         if (rearmTalk(intent)) return;
         String show = intent == null ? null : intent.getStringExtra(SHOW);
         if (show != null) { if (ready && web != null) showPad(show); else pendingShow = show; return; }
@@ -904,6 +938,8 @@ public final class HomeActivity extends Activity {
                 case "jobStop" -> { String id = a.optString(0, ""); try { io.execute(() -> dev.jun.gyeot.core.BuddyJobs.stop(id)); } catch (RuntimeException ignored) {} }
                 case "ask" -> b.ask(a.optString(0, null));
                 // Where the launcher's first page is (Claude Code's: its scroll in pages), whether the swipe ended, whether Launchpad covers it.
+                case "lpVisible" -> lpVisible = a.optBoolean(0);
+                case "lpUnavailable" -> main.post(() -> lpIssue("LP 플레이어가 준비되지 않아 곡을 재생하지 못했어요."));
                 case "left" -> { float pages = (float) a.optDouble(0, 1); boolean settled = a.optBoolean(1, true), covered = a.optBoolean(2); main.post(() -> leftMoved(pages, settled, covered)); }
                 case "web" -> b.web(a.optString(0, null));
                 case "settings" -> b.settings(a.optString(0, ""));
@@ -941,7 +977,8 @@ public final class HomeActivity extends Activity {
                 if (shown) habits();
                 recordShown = ""; pushRecord(); pushLeftShot(); pushAgents();
                 if (pendingShow != null) { showPad(pendingShow); pendingShow = null; }
-                if (pendingPage != null) { goPage(pendingPage); pendingPage = null; }
+                if (pendingSong != null) { playLp(pendingSong); pendingSong = null; }
+                else if (pendingPage != null) { goPage(pendingPage); pendingPage = null; }
                 // 퍼레 itself, asked by voice or in the talk (BuddyBoard): now that the page can hear it.
                 if (shown) BuddyBoard.shown(selfCall);
                 // The weather needs roughly where the phone is: asked once, here where the user sees why.

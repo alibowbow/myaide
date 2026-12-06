@@ -908,7 +908,7 @@ public final class VoiceControlService extends Service {
         boolean playing = playingNow(), navigating = navigating();
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> places;
         try { places = store.savedPlaces(); } catch (RuntimeException unreadable) { places = List.of(); }
-        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), ignoredLately());
+        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), ignoredLately(), HomeActivity.lpInFront());
         switch (local.kind()) {
             case "menu" -> { t.how = FAST; remember(words, "모델 메뉴를 엶"); t.done = clock.getAsLong(); timed(t); main.post(this::openModelMenu); rest(); return; }
             case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요", "말로 끔")); return; }

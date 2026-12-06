@@ -872,7 +872,26 @@ function weather(w) {
 weather(null);
 /* ── the pages: 오늘 ← 홈 ── */
 const pagesBox = el("pages");
-let pageAt = 1;
+let pageAt = 1, lastLpVisible = false, waitingSong = null, songTimer = 0;
+function lpFrameAt(i) {
+  const f = i >= 2 && pagesBox.querySelectorAll(".page.custom iframe")[i - 2];
+  return f && f.dataset.src.startsWith("https://lp.gyeot.local/") ? f : null;
+}
+function currentLp() {
+  return document.body.classList.contains("covered") ? null : lpFrameAt(pageAt);
+}
+function cancelSong() { clearTimeout(songTimer); waitingSong = null; }
+function reportLp() {
+  const frame = currentLp(), visible = !!frame;
+  if (B && lastLpVisible !== visible) { lastLpVisible = visible; B.lpVisible(visible); }
+  if (waitingSong && waitingSong.frame !== frame) cancelSong();
+}
+function deliverSong() {
+  if (!waitingSong || !waitingSong.frame.dataset.lpReady || currentLp() !== waitingSong.frame) return;
+  const {frame, query} = waitingSong;
+  cancelSong();
+  frame.contentWindow.postMessage({gyeot: "lpSong", query}, LP_ORIGIN);
+}
 /*
   The pages rest on a page, never between two (준: "왼쪽으로 갔다 다시 홈으로 돌아오면 왼쪽에 줄이 생겨"): the swipe onto the left
   page opens the AI 브라우저 while the pages are still moving, and the home screen stops drawing under it, so they could be left a
@@ -885,7 +904,7 @@ function settlePages() {
   if (Math.abs(at - left) > 0.5) { pagesBox.scrollTo({left, behavior: "instant"}); if (i !== pageAt) { pageAt = i; dotsAt(i); } }
 }
 function toPage(i, smooth) { pageAt = i; pagesBox.scrollTo({left: i * pagesBox.getBoundingClientRect().width, behavior: smooth ? "smooth" : "instant"}); dotsAt(i); if (typeof frames === "function") frames(); if (!smooth) tellLeft(true); }
-function dotsAt(i) { Array.from(el("dots").children).forEach((d, k) => d.classList.toggle("on", k === i)); document.body.classList.toggle("on-custom", i >= 2); document.body.classList.toggle("on-claude", CLAUDE && i === 0); }
+function dotsAt(i) { Array.from(el("dots").children).forEach((d, k) => d.classList.toggle("on", k === i)); document.body.classList.toggle("on-custom", i >= 2); document.body.classList.toggle("on-claude", CLAUDE && i === 0); reportLp(); }
 /*
   왼쪽 · Claude Code (준: "홈화면 왼쪽 페이지 자체를 내 ai브라우저로 https://claude.ai/code 이페이지를 띄울 수 있어?", "왼쪽 페이지는 하단
   독 없애고", "내 들퍼레 ai 브라우저가 안 뜨고 클로드 페이지만 떠"): claude.ai cannot be put in a frame, so coming to rest on this first
@@ -914,7 +933,7 @@ pagesBox.addEventListener("scroll", () => {
 }, {passive: true});
 pagesBox.addEventListener("scrollend", () => { clearTimeout(leftTimer); tellLeft(true); }, {passive: true});
 // Launchpad (or 퍼레와 대화) over the pages: the app's page steps aside, and comes back when it closes.
-new MutationObserver(() => { if (document.body.classList.contains("covered") !== leftCovered) tellLeft(leftSettled); }).observe(document.body, {attributes: true, attributeFilter: ["class"]});
+new MutationObserver(() => { reportLp(); if (document.body.classList.contains("covered") !== leftCovered) tellLeft(leftSettled); }).observe(document.body, {attributes: true, attributeFilter: ["class"]});
 // The dots under Claude Code's page: a tap turns to that page (its own sideways swipes are the site's).
 el("dots").addEventListener("click", e => {
   const d = e.target.closest("i"); if (!d || !document.body.classList.contains("on-claude")) return;
@@ -1034,7 +1053,7 @@ function frames() {
     const f = sec.querySelector("iframe"), d = Math.abs(2 + i - pageAt);
     if (d <= 1 && !f.getAttribute("src")) f.setAttribute("src", f.dataset.src);
     // (a page playing music stays, though far: 준 "Lp가 다른창 열면 재생이 끊겨")
-    if (d >= 2 && f.getAttribute("src") && !f.dataset.playing) f.removeAttribute("src");
+    if (d >= 2 && f.getAttribute("src") && !f.dataset.playing) { delete f.dataset.lpReady; f.removeAttribute("src"); }
   });
 }
 /*
@@ -1049,7 +1068,16 @@ function lpPlaying(frame, on) {
   if (!any) frames();
 }
 addEventListener("message", e => {
-  if (e.origin !== LP_ORIGIN || !e.data || e.data.gyeot !== "playing") return;
+  if (e.origin !== LP_ORIGIN || !e.data) return;
+  if (e.data.gyeot === "lpReady") {
+    const frame = Array.from(pagesBox.querySelectorAll(".page.custom iframe")).find(f => f.contentWindow === e.source && f.getAttribute("src"));
+    if (frame) {
+      if (e.data.ready === true) { frame.dataset.lpReady = "1"; deliverSong(); }
+      else delete frame.dataset.lpReady;
+    }
+    return;
+  }
+  if (e.data.gyeot !== "playing") return;
   lpPlaying(e.source, !!e.data.on);
 });
 /*
@@ -2502,6 +2530,18 @@ window.launcher = {
     A page of the home screen by name (퍼레's home_page tool; 준: "우측 lp페이지 전환도 못알아들어"): 홈, 오늘, a page's own title
     (LP …), or 오른쪽·왼쪽 from the page now. False when there is no such page.
   */
+  lpSong(query) {
+    const pages = Array.from(pagesBox.querySelectorAll(".page.custom iframe"));
+    const frame = currentLp() || pages.find((_, i) => lpFrameAt(i + 2));
+    if (!frame || !query) return false;
+    cancelSong();
+    this.closeAll();
+    toPage(2 + pages.indexOf(frame), false);
+    waitingSong = {frame, query};
+    songTimer = setTimeout(() => { cancelSong(); if (B) B.lpUnavailable(); }, 12000);
+    deliverSong();
+    return true;
+  },
   goPage(name) {
     const n = String(name || "").replace(/\s+/g, "").toLowerCase(), last = 1 + PAGES.length;
     let to = -1;

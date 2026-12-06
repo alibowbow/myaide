@@ -96,11 +96,17 @@
   insets(window.parent !== window ? 0 : 32, window.parent !== window ? 48 : 120);
   // and whether the page is in sight, where the home screen says so (the wallpaper's board slides its pages: the browser keeps
   // running a page next to the one shown); null where nobody says (the launcher's pages: the browser stops those itself)
-  let inSight = null;
+  let inSight = null, songRequest = 0;
   addEventListener('message', e => {
     if (e.origin !== 'https://gyeot.local' || !e.data) return;
     if (e.data.gyeot === 'insets') { heard = true; insets(e.data.top, e.data.bottom); }
     else if (e.data.gyeot === 'shown') inSight = !!e.data.on;
+    else if (e.source === parent && e.data.gyeot === 'lpSong' && typeof e.data.query === 'string') {
+      const query = e.data.query.trim().slice(0, 80), request = ++songRequest;
+      if (host && !locked && query) setSource('ytm').then(() => {
+        if (request === songRequest && source === 'ytm') return ystart({q: query});
+      }).catch(() => note('LP에서 곡을 틀지 못했어요'));
+    }
     else if (e.data.gyeot === 'lp' && typeof e.data.cmd === 'string') command(e.data.cmd);   // (the media notification's buttons, via the home screen)
   });
   window.__gyInsets = (top, bottom) => { heard = true; insets(top, bottom); };
@@ -385,9 +391,14 @@
       L.applyAlbum();
     }
     sleeve(); label(); drawSheet(false); window.__gyTrack();
+    lpReady(true);
   }
   /** Locked, the app says nothing of the list: asked again when the page is shown, tapped, or every 15 s while it is seen. */
+  function lpReady(ready) {
+    if (parent !== window) parent.postMessage({gyeot: 'lpReady', ready}, 'https://gyeot.local');
+  }
   function lockedNow() {
+    lpReady(false);
     locked = true; clearTimeout(lockT);
     lockT = setTimeout(() => { if (!locked) return; if (document.hidden) lockedNow(); else refresh(); }, 15000);
   }
@@ -396,6 +407,7 @@
     let j;
     try { j = await (await fetch(q('/__gyeot/music/list.json?rev=' + rev), { cache: 'no-store' })).json(); } catch (e) { return; }
     if (j && j.locked) { lockedNow(); return; }
+    if (locked && j.rev === rev) lpReady(true);
     locked = false; clearTimeout(lockT);
     const before = MINE.all.length;
     if (j.rev !== rev) {

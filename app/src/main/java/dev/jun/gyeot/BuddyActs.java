@@ -165,6 +165,13 @@ final class BuddyActs {
                 case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
                 case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true)); }
                 case "play" -> { return play(context, act, overlay); }
+                case "lp_song" -> {
+                    String song = act.optString("query").strip();
+                    if (song.isEmpty()) return fail("LP에서 찾을 곡 이름을 말해 줘.", "");
+                    String route = DeviceActionRunner.start(context, HomeActivity.lpSongIntent(context, song), overlay);
+                    if (!DeviceActionRunner.started(route)) return started(context, route, "", false);
+                    return said("LP에서 ‘" + song + "’ 재생을 요청했어요.");
+                }
                 case "hifi" -> { return hifi(context, act, overlay); }
                 case "share" -> { return share(context, act, overlay); }
                 case "message" -> { return message(context, act, overlay); }

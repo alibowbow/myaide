@@ -17,6 +17,8 @@ const KNOB = '<html><body style="margin:0;height:100vh;background:#3a2a1a"><div 
 /* The LP page as the app frames it (https://lp.gyeot.local, PieceExtras.frameUrl): it tells the home screen when it plays (vinyl.js
    report), and keeps what the home screen asks of it (the media notification's buttons, launcher.lp). */
 const LP = '<html><body style="margin:0;height:100vh;background:#2a1a10"><script>window.asked=[];window.say=(on,title)=>parent.postMessage({gyeot:"playing",on,title},"https://gyeot.local");'
+  + 'window.songs=[];window.ready=()=>parent.postMessage({gyeot:"lpReady",ready:true},"https://gyeot.local");'
+  + 'addEventListener("message",e=>{if(e.origin==="https://gyeot.local"&&e.data?.gyeot==="lpSong")songs.push(e.data.query)});'
   + 'addEventListener("message",e=>{if(e.origin==="https://gyeot.local"&&e.data&&e.data.gyeot==="lp")asked.push(e.data.cmd)})</script></body></html>';
 let failed = 0;
 /** ONLY=<part of a name> node launcher.test.js runs the checks whose names hold it, several parts apart with | (while working on one; CI runs them all). */
@@ -1515,6 +1517,20 @@ async function open(browser, at, bridge, pages, scale, config) {
     for (let i = 0; i < 40 && !(f() && await f().evaluate(() => !!window.say).catch(() => false)); i++) { await p.clock.runFor(100); await p.waitForTimeout(50); }
     await p.evaluate(() => window.postMessage({ gyeot: 'playing', on: true }, '*')); await settle();
     assert.strictEqual((await hears()).music, false, 'only the LP page\'s own word');
+    assert.deepStrictEqual(lp.errors, []);
+  });
+  await check('voice LP song waits for the selected LP frame, once per request', async () => {
+    const p = lp.page;
+    const frame = p.frames().find(x => x.url().startsWith('https://lp.gyeot.local/'));
+    await p.evaluate(() => launcher.lpSong('첫 곡'));
+    await p.evaluate(() => launcher.lpSong('안노로 입춘'));
+    assert.deepStrictEqual(await frame.evaluate(() => songs), []);
+    await frame.evaluate(() => { ready(); ready(); });
+    await frame.waitForFunction(() => songs.length === 1);
+    assert.deepStrictEqual(await frame.evaluate(() => songs), ['안노로 입춘']);
+    await p.evaluate(() => launcher.lpSong('한로로 입춘'));
+    await frame.waitForFunction(() => songs.length === 2);
+    assert.deepStrictEqual(await frame.evaluate(() => songs), ['안노로 입춘', '한로로 입춘']);
     assert.deepStrictEqual(lp.errors, []);
   });
   await lp.ctx.close();
