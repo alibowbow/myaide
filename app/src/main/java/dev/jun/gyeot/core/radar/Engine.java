@@ -1156,9 +1156,13 @@ public final class Engine {
     }
     /** What a collection left for the schedule: the closed session whose daily bars are still due (0: none). */
     public static void due(RadarStore store, Fetch f) throws IOException {
-        JSONObject s = copy(store.read("schedule.json"));
-        Bars.put(s, "bars_due", f.barsDue ? f.closedDay : 0);
-        store.write("schedule.json", s);
+        // (Read, changed and written as one step, here and in planned and ran: the three run on different threads, and one
+        // that read before another wrote put the older failures, bars_due or plan back.)
+        synchronized (store) {
+            JSONObject s = copy(store.read("schedule.json"));
+            Bars.put(s, "bars_due", f.barsDue ? f.closedDay : 0);
+            store.write("schedule.json", s);
+        }
     }
 
     // ---- the schedule as it ran (Android may run a job late, or not at all: Doze, battery savers, a killed app) ----
@@ -1171,15 +1175,33 @@ public final class Engine {
     }
     /** The next run as it was set (the job's earliest time). */
     public static void planned(RadarStore store, long at, long now) throws IOException {
-        JSONObject s = copy(store.read("schedule.json"));
-        Bars.put(s, "planned", at); Bars.put(s, "set_at", now);
-        store.write("schedule.json", s);
+        synchronized (store) {
+            JSONObject s = copy(store.read("schedule.json"));
+            Bars.put(s, "planned", at); Bars.put(s, "set_at", now);
+            store.write("schedule.json", s);
+        }
+    }
+    /** A kept job whose planned time is this near, or past, may be running: it is not set again (that would stop it). */
+    public static final long DUE_MS = 60_000L;
+    /**
+     * At the app's start, whether the job is set again. With none kept: yes. With one kept: never once its planned time has
+     * come or is not known (it may be running, and Android stops a running job that is scheduled again), and before that only
+     * for a run sooner than the plan (a failure or the close's bars since, a new version's rule): a later one waits for the
+     * run's own end.
+     */
+    public static boolean resets(boolean kept, long planned, long at, long now) {
+        if (!kept) return true;
+        if (planned <= now + DUE_MS) return false;
+        return at < planned - DUE_MS;
     }
     /**
      * One run as it went: when it was planned, when it began and ended, how late, whether it worked, why (the job's own or the
      * user's), and the slots it missed since the run before. jobs.jsonl keeps every one.
      */
     public static JSONObject ran(RadarStore store, String by, long started, long finished, boolean ok, String error, int every) throws IOException {
+        synchronized (store) { return ranLocked(store, by, started, finished, ok, error, every); }
+    }
+    private static JSONObject ranLocked(RadarStore store, String by, long started, long finished, boolean ok, String error, int every) throws IOException {
         JSONObject s = copy(store.read("schedule.json"));
         long planned = s.optLong("planned"), prev = s.optLong("last_started");
         // a run the user started is not the job's: it has no plan to be late against

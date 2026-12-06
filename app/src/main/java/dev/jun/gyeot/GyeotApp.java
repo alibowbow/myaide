@@ -69,8 +69,9 @@ public final class GyeotApp extends Application {
                 try { PageNotices.rearm(this); } catch (RuntimeException ignored) {}
                 // 남는 한도로 한 일 (SpareWork): its job set for the hours before the free day starts again.
                 try { SpareWork.schedule(this, saved); } catch (RuntimeException ignored) {}
-                // 메타 레이더's schedule (RadarJob), once the user has started the radar.
-                try { RadarJob.schedule(this); } catch (RuntimeException ignored) {}
+                // 메타 레이더's schedule (RadarJob), once the user has started the radar: a job that is kept is left as it is
+                // (this process may have been started to run it, and setting it again would stop that run).
+                try { RadarJob.keep(this); } catch (RuntimeException ignored) {}
             }, "media-index"); index.setDaemon(true); index.start();
         }
     }

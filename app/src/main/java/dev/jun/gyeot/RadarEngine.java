@@ -43,7 +43,7 @@ final class RadarEngine {
      * first test's engine, with its files and its refresh still running, served every test after it (a run of an earlier
      * test wrote schedule.json under MetaRadarScreenTests in a whole run).
      */
-    static synchronized void started() { one = null; }
+    static synchronized void started() { one = null; netForTest = null; RadarJob.started(); }
     static synchronized RadarEngine get(Context c) {
         if (one == null) one = new RadarEngine(c.getApplicationContext());
         return one;
@@ -319,10 +319,14 @@ final class RadarEngine {
 
     /** The market's public pages over the app's HTTP (no keys, no cookies); a stop aborts the request in flight. */
     private Engine.Net net(BooleanSupplier stopped) { return net(stopped, cancel); }
+    /** The market's pages as a test answers them (null on a phone: the app's HTTP). */
+    static volatile Engine.Net netForTest;
     /** The same with its own abort (the looks' queue stops its page reads without touching a refresh's request). */
     private static Engine.Net net(BooleanSupplier stopped, AtomicReference<Runnable> abort) {
         return (url, headers) -> {
             if (stopped.getAsBoolean()) throw new IOException("stopped");
+            Engine.Net test = netForTest;
+            if (test != null) return test.get(url, headers);
             abort.set(null);
             try (OpenAiAccount.Http.Exchange ex = OpenAiAccount.Http.open("GET", url, headers, null, 25_000, abort)) {
                 return new Engine.Reply(ex.status, OpenAiAccount.Http.read(ex.body, 24 * 1024 * 1024));
