@@ -141,7 +141,7 @@ final class VoiceControlRegression {
      * "다시 홈 화면으로 가죠." took 디시전 (go_home 97%) instead of the quick way. The LP page (들퍼레 하이파이) by its names, no model.
      */
     private static void lp1206() throws Exception {
-        for (String w : new String[]{"들판에 하이파이 가죠.", "LPG 재생기 가져.", "알피지 말고 엘피 플레이어.", "들판의 LP 플레이어", "들퍼레 하이파이 가자",
+        for (String w : new String[]{"우측 LP 재생기 가족", "우측 LP 플레이어 들어가죠.", "즉, 들펄의 하이파이 가조", "들판에 하이파이 가죠.", "LPG 재생기 가져.", "알피지 말고 엘피 플레이어.", "들판의 LP 플레이어", "들퍼레 하이파이 가자",
                 "하이파이 가자", "LP 플레이어 열어 줘", "엘피 페이지로 넘겨 줘", "턴테이블 보여 줘", "LP 페이지로 가 줘", "아니 LP 재생기", "들퍼레 하이파이"}) {
             for (boolean playing : new boolean[]{false, true}) {
                 dev.jun.gyeot.core.VoiceWords.Local l = local(w, false, playing, false);
@@ -154,6 +154,32 @@ final class VoiceControlRegression {
             check(!VoiceWords.lpPage(w), "not the LP page: " + w);
         does("다시 홈 화면으로 가죠.", false, false, "do", "phone_key", "key", "home");
         does("다시 홈 화면으로 가죠.", true, false, "do", "phone_key", "key", "home");
+        for (String[] sample : new String[][]{
+                {"우측 LP 플레이어에서 안노로 입춘 틀어줘", "안노로 입춘"},
+                {"들퍼레 하이파이에서 한로로 입춘 틀어줄래?", "한로로 입춘"},
+                {"여기서 한로로 입춘 틀어줘.", "한로로 입춘"}, {"아이유 밤편지 틀어 줘", "아이유 밤편지"}}) {
+            boolean explicit = sample[0].contains("에서");
+            for (boolean visible : new boolean[]{false, true}) {
+                var l = VoiceWords.local(sample[0], false, true, false, List.of(), null, List.of(), visible);
+                if (explicit || visible) {
+                    same("lp_song", l.act().optString("tool"), "LP song without a model: " + sample[0]);
+                    same(sample[1], l.act().optString("query"), "only the heard song");
+                } else check(!"do".equals(l.kind()), "no LP context off the page");
+            }
+        }
+        for (String w : new String[]{"유튜브에서 한로로 입춘 틀어줘", "유튜브 뮤직에서 한로로 입춘 틀어줘",
+                "멜론에서 아이유 틀어줘", "다음 곡 틀어줘", "여기서 노래 틀어주고 엄마한테 문자 보내", "아이유 뮤비 틀어줘"}) {
+            var l = VoiceWords.local(w, false, true, false, List.of(), null, List.of(), true);
+            check(l.act() == null || !"lp_song".equals(l.act().optString("tool")), "not an LP song: " + w);
+        }
+        same("ask", local("내비 동료 해줘", false, false, true).kind(), "ask about misheard end during guidance");
+        check(!"ask".equals(local("내비 동료 해줘", false, false, false).kind()), "no guidance to end");
+        check(!"ask".equals(local("내비 동료 해줘", true, false, true).kind()), "not from the navigation speaker");
+        for (String w : new String[]{"세로 고정으로 바꿔줘", "화면 가로 고정으로 바꿔줘", "다시 세로 고정으로 바꾸죠."}) {
+            var r = local(w, false, false, false);
+            same("rotation", r.act().optString("tool"), "orientation lock without a model: " + w);
+            same(w.contains("가로") ? "landscape" : "portrait", r.act().optString("mode"), "direction heard");
+        }
         check(VoiceDecision.options("LPG 재생기 가져", List.of(), null, List.of()).criteria().containsKey("lp_page"), "디시전 has the LP page to pick");
     }
 

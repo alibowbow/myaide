@@ -51,11 +51,11 @@ public final class VoiceWords {
      * model for nothing, "들판의 LP 플레이어" ignored. 들퍼레 (들판에·들판의·델퍼레 …) 하이파이, LP (엘피·LPG·알피지) 플레이어·재생기·
      * 페이지, 턴테이블, 레코드·카세트 플레이어; a bare 하이파이 or LP only with a verb.
      */
-    private static final Pattern LP_NAME = Pattern.compile("^(?:(?:들|델|덜|딜)(?:퍼|프|파|펴|판)(?:레|래|러|에|의|레의|레에)?)?"
-        + "(?:하이파이|hifi|(?:lp|엘피|lpg|엘피지|알피|알피지|레코드|카세트|테이프)(?:플레이어|플레이어|재생기|페이지|판)|턴테이블|lp|엘피)(?:페이지|화면|판)?$");
+    private static final Pattern LP_NAME = Pattern.compile("^(?:(?:우측|오른쪽)(?:의|에있는)?)?(?:(?:들|델|덜|딜)(?:퍼|프|파|펴|판|펄)(?:레|래|러|에|의|레의|레에)?)?"
+        + "(?:하이파이|hifi|(?:lp|엘피|lpg|엘피지|알피|알피지|레코드|카세트|테이프)(?:플레이어|재생기|페이지|판)|턴테이블|lp|엘피)(?:페이지|화면|판)?$");
     private static final Pattern LP_STRONG = Pattern.compile("플레이어|재생기|페이지|턴테이블|(?:들|델|덜|딜)(?:퍼|프|파|펴|판)");
     /** "… 가자 / 가죠 / 가져(가자) / 갑시다 / 넘겨 / 열어 / 켜 / 띄워 / 보여 / 틀어 / 들어가 / 이동해 (줘)". */
-    private static final Pattern LP_GO = Pattern.compile("^(.{1,24}?)(?:으로|로|에|좀)*(?:가자|가죠|가져|가|갑시다|넘겨|넘어가|열어|켜|띄워|보여|틀어|들어가|이동해|이동하자|돌려)"
+    private static final Pattern LP_GO = Pattern.compile("^(.{1,24}?)(?:으로|로|에|좀)*(?:가자|가죠|가조|가져|가족|가|갑시다|넘겨|넘어가|열어|켜|띄워|보여|틀어|들어가|이동해|이동하자|돌려)"
         + "(?:줘|줘요|주세요|줄래|줄래요|봐|자|죠|요)?$");
     /**
      * Whether words go to the LP page: one of its names with a verb of going or opening, or a name that can mean nothing else
@@ -67,10 +67,24 @@ public final class VoiceWords {
         int instead = t.lastIndexOf("말고");
         if (instead >= 0) t = t.substring(instead + 2);
         t = t.replaceFirst("^(?:아니|아니야|아니고|아니요|그게아니라)", "").replaceFirst("^(?:저기|좀|다시|그)+", "");
+        if (words.strip().startsWith("즉,")) t = t.replaceFirst("^즉", "");
         if (t.isEmpty() || t.length() > 30) return false;
         Matcher go = LP_GO.matcher(t);
         if (go.matches() && LP_NAME.matcher(go.group(1)).matches()) return true;
         return LP_NAME.matcher(t).matches() && LP_STRONG.matcher(t).find();
+    }
+    // A player named as the place of playback, or a song requested on the LP page already in front.
+    private static final Pattern LP_FROM = Pattern.compile("^(.{1,26}?)(?:에서|으로|로)\\s+(.+)$");
+    static String lpSong(String words, boolean lpVisible) {
+        String request = PlayRequest.tidy(words);
+        Matcher from = LP_FROM.matcher(request);
+        boolean named = from.matches() && LP_NAME.matcher(VoiceControl.flat(from.group(1))).matches();
+        if (!named && !lpVisible) return "";
+        if (named) request = from.group(2);
+        request = request.replaceFirst("^여기서\\s+", "");
+        PlayRequest song = PlayRequest.of(request);
+        if (song == null || !song.app.isEmpty() || PlayRequest.video(song.query)) return "";
+        return song.query;
     }
     /** Words that make it more than one thing to open ("카톡 열어서 엄마한테 보내 줘"). */
     private static final Pattern MORE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게");
@@ -127,7 +141,7 @@ public final class VoiceWords {
     private static final Pattern BACK = Pattern.compile(LEAD + "(?:뒤로가기(?:버튼)?(?:을|를|좀)*(?:눌러|해)?" + P + "|백버튼(?:을|좀)*눌러" + P + "|(?:이전화면|전화면)(?:으로)?(?:좀)?(?:가|돌아가|이동해)" + P + ")$");
     private static final Pattern RECENTS = Pattern.compile(LEAD + PHONE + "(?:최근앱|최근실행앱|최근에쓴앱|최근화면|실행중인앱|멀티태스킹|앱전환)(?:목록|화면)?(?:을|를|좀)*(?:보여|열어|띄워|눌러|켜|해)" + P + "$");
     private static final Pattern NOTICES = Pattern.compile(LEAD + PHONE + "(?:알림창|알림패널|알림센터|상태바|상단바)(?:을|를|좀)*(?:내려|열어|보여|띄워|펼쳐)" + P + "$");
-    private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:화면)?(?:을|를|좀)*(가로|세로)(?:(?:모드|방향|화면)(?:으로|로)?|으로|로)(?:좀)?(?:바꾸죠|돌리죠|바꿉시다|돌립시다|바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
+    private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:화면)?(?:을|를|좀)*(가로|세로)(?:(?:모드|방향|화면|고정)(?:으로|로)?|으로|로)(?:좀)?(?:바꾸죠|돌리죠|바꿉시다|돌립시다|바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
     private static final Pattern AUTO = Pattern.compile(LEAD + PHONE + "(?:화면)?자동회전(?:을|를|으로|로|좀)*(?:켜|해놔|해|바꿔)" + P + "$");
     /** What full screen is called: the whole screen, its whole size, filling it ("전체 화면", "전체 크기", "꽉 차게", "풀스크린"). */
     static final String FULL_WORDS = "(?:전체화면|전체크기|화면전체|풀스크린|풀화면|꽉차게|꽉찬화면|화면가득|가득차게|최대화면|최대크기)";
@@ -652,6 +666,10 @@ public final class VoiceWords {
     }
     /** recent: what was heard in the last minute that nothing was done for, the newest first (placeBefore). */
     public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places, BiFunction<String, Boolean, String> app, List<String> recent) {
+        return local(words, navVoice, playing, navigating, places, app, recent, false);
+    }
+    public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places,
+                              BiFunction<String, Boolean, String> app, List<String> recent, boolean lpVisible) {
         if (words == null || words.isBlank()) return Local.NONE;
         if (modelMenu(words)) return new Local("menu", null, "");
         VoiceControl.Command command = VoiceControl.command(words, playing || navigating);
@@ -659,6 +677,8 @@ public final class VoiceWords {
         if (SpokenModels.asked(words)) return new Local("model", null, "");
         // While the navigation voice was speaking, only an order ("…종료해 줘"); its own "안내를 종료(합니다)" cut short is the model's.
         if (endsGuidance(words) && (!navVoice || ordered(words))) return of("do", "", "tool", "navigate_end");
+        if (navigating && !navVoice && VoiceControl.flat(words).matches("(?:내비|네비)동료해(?:줘|주세요)"))
+            return of("ask", "", "tool", "navigate_end");
         if (navigating && !playing && bareOff(words)) return of("ask", "", "tool", "navigate_end");
         VoiceFast.Hit fast = VoiceFast.match(words, navVoice);
         if (fast != null) return new Local("do", fast.act(), fast.say());
@@ -671,6 +691,8 @@ public final class VoiceWords {
         String browser = opensOwnBrowser(words, playing);
         if (!browser.isEmpty()) return of("do", "AI 브라우저 열었어요", "tool", "open_app", "app", browser);
         if (lpPage(words)) return of("do", "LP 페이지로 넘겼어요", "tool", "home_page", "page", "LP");
+        String song = lpSong(words, lpVisible);
+        if (!song.isEmpty()) return of("do", "", "tool", "lp_song", "query", song);
         // A site in a browser said by name ("크롬에서 특이점이 온다 갤러리 들어가죠"): that site in that browser, never the browser alone.
         Site site = siteSaid(words);
         if (site != null && !site.browser().isEmpty()) return siteAct(site);

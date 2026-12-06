@@ -98,8 +98,9 @@ android {
         //  통역 엔진 GPT Realtime Translate, 음성조작 받아쓰기 GPT Transcribe)
         // (0.4.778: 노래는 유튜브 뮤직에서 — 플레이어를 말하지 않으면 유튜브 뮤직, "유튜브에서 …"라고 하면 유튜브(전에는 유튜브가 기본);
         //  모델이 제멋대로 쓴 "유튜브"는 버리고, "…틀어줄래? · 재생해줄래?"처럼 물음으로 한 부탁도 틀기)
-        versionCode 803
-        versionName '0.4.778'
+        // (0.4.779: LP를 지정하거나 LP 화면에서 곡을 요청하면 그 재생기로 바로 전달)
+        versionCode 804
+        versionName '0.4.779'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

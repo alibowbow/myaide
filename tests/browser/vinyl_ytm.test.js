@@ -147,6 +147,22 @@ const until = async (f, fn, arg, ms = 10000, what = '') => {
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
   try {
+    await check('LP voice playback selects YouTube Music and sends the heard artist and title once', async () => {
+      const player = fakeYtm();
+      const deck = await open(browser, html, player);
+      try {
+        await until(deck.frame, () => window.__lp && __lp.ALBUMS.length === 5);
+        const started = deck.page.waitForResponse(r => new URL(r.url()).pathname === '/__gyeot/ytm/start');
+        await deck.page.evaluate(() => {
+          const frame = document.querySelector('iframe');
+          frame.contentWindow.postMessage({gyeot: 'lpSong', query: '안노로 입춘'}, 'https://lp.gyeot.local');
+        });
+        await started;
+        await until(deck.frame, () => window.__gy.ytm.on);
+        assert.deepStrictEqual(player.starts, [{q: '안노로 입춘'}]);
+        assert.deepStrictEqual(deck.errors, []);
+      } finally { await deck.ctx.close(); }
+    });
     const y = fakeYtm();
     const { page, ctx, frame: f, errors, calls } = await open(browser, html, y);
     await check('one row of choices under the title (준: "메뉴가 … 체계가 없어"): 레코드 · 유튜브 뮤직, then 턴테이블 · 카세트; the records chosen at first', async () => {
