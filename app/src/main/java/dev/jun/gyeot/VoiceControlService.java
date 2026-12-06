@@ -395,8 +395,27 @@ public final class VoiceControlService extends Service {
         else if (bubble != null && !menuOpen) { place(bubble); bubble.back(); }
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config) { super.onConfigurationChanged(config); main.postDelayed(this::screenChanged, 300); }
-    /** The handle moved (dragged, the other side, below Samsung's): the button follows it. */
-    static void handleMoved() { VoiceControlService s = running_; if (s != null) s.main.post(s::placeButton); }
+    /**
+     * The handle moved (dragged and let go, the other side, below Samsung's): the bubble and the button follow it. The bubble
+     * did not (준, 2026-12-06 over the AI 브라우저's talk: "듣는 중 버튼이 안 움직여져"): only the button was placed again, so 듣는 중
+     * stayed where the handle had been when the mode began, over what 준 moved the handle away from.
+     */
+    static void handleMoved() { VoiceControlService s = running_; if (s != null) s.main.post(s::followHandle); }
+    private void followHandle() {
+        // Away (the lock screen, the model menu) it only learns its place: back() shows it there.
+        VoiceControlBubble b = bubble; if (b != null) place(b);
+        placeButton();
+    }
+    /**
+     * While the handle is dragged (each move): the bubble and the button go along with it, as one thing in the hand. Only their
+     * place changes here; whether they may show is looked at when it is let go (handleMoved).
+     */
+    static void handleDragged() { VoiceControlService s = running_; if (s != null) s.main.post(s::dragAlong); }
+    private void dragAlong() {
+        int[] at = spot();
+        VoiceControlBubble b = bubble; if (b != null) b.beside(at[0] == 1, at[1], at[2], at[3]);
+        VoiceControlModelButton m = button; if (m != null && m.shown()) m.beside(at[0] == 1, at[1], at[2], at[3]);
+    }
     /** The button's name: the mode's model, read off the main thread. */
     private void relabel() {
         work.execute(() -> { String m = modelShort(); main.post(() -> { if (button != null) { button.label(m); placeButton(); } }); });
