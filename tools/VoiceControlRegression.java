@@ -9,6 +9,7 @@ import dev.jun.gyeot.core.MicShare;
 import dev.jun.gyeot.core.OwnerReach;
 import static dev.jun.gyeot.core.Jsons.obj;
 import dev.jun.gyeot.core.NimProtocol;
+import dev.jun.gyeot.core.SelfControl;
 import dev.jun.gyeot.core.VoiceDecision;
 import dev.jun.gyeot.core.VoiceFast;
 import dev.jun.gyeot.core.VideoScreen;
@@ -666,7 +667,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -1862,5 +1863,93 @@ final class VoiceControlRegression {
         same(600, GroqLimits.brief("qwen/qwen3-32b", "none"), "Qwen without thinking");
         same(1_500, GroqLimits.brief("qwen/qwen3-32b", ""), "Qwen thinking");
         same(600, GroqLimits.brief("llama-3.3-70b-versatile", ""), "a model that does not think");
+    }
+
+    /** 2026-12-07: self-control registry, LP/cassette deck & resume, browser panel & tab switch, STT/model fixes, and slimmed Decision options. */
+    private static void selfControl1207() throws Exception {
+        // Internal destinations opened reliably via SelfControl + VoiceWords.local.
+        does("메타레이더 들어가죠", false, false, "do", "self_open", "screen", "radar");
+        does("메타 레이더 바로 각이 들어가죠.", false, false, "do", "self_open", "screen", "radar");
+        does("바로가기로 메타레이더 들어가줘", false, false, "do", "self_open", "screen", "radar");
+        does("들퍼레앱 휴대폰 보안 메뉴로 들어가줘", false, false, "do", "self_open", "screen", "security");
+        does("휴대폰 보안 열어줘", false, false, "do", "self_open", "screen", "security");
+        does("나의학교 들어가줘", false, false, "do", "self_open", "screen", "board");
+        does("연구실 열어줘", false, false, "do", "self_open", "screen", "lab");
+        does("작업창 열어줘", false, false, "do", "self_open", "screen", "work");
+        does("들퍼레 설정 열어줘", false, false, "do", "self_open", "screen", "settings");
+        check(SelfControl.openSaid("설정 열어줘", false) == null, "bare 설정 stays external app");
+        check(SelfControl.openSaid("갤러리 열어줘", false) == null, "bare 갤러리 stays external app");
+        check(SelfControl.openSaid("아니 AI 브라우저에서 트레이딩뷰 탭 들어가줘.", false) == null, "multi-clause browser tab order is not stolen by self_open");
+
+        // LP / cassette deck switch & non-song resume vs song playback.
+        does("엘피플레이어 페이지에서 카세트모드로 전환해줘", false, false, "do", "lp_deck", "deck", "tape");
+        does("하세트 모드로 갈까?", false, false, "do", "lp_deck", "deck", "tape");
+        does("턴테이블 모드로 바꿔줘", false, false, "do", "lp_deck", "deck", "lp");
+        VoiceWords.Local resume1 = VoiceWords.local("음악이 꺼졌는데 재생해 줘.", false, false, false, PLACES,
+            (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, ALIASES, exact), List.of(), true);
+        same("do", resume1.kind(), "resume stopped music"); same("media", resume1.act().optString("tool"), "media resume"); same("play", resume1.act().optString("command"), "play");
+        VoiceWords.Local resume2 = VoiceWords.local("LP 플레이어 재생해 줘.", false, false, false, PLACES,
+            (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, ALIASES, exact), List.of(), true);
+        same("do", resume2.kind(), "resume LP player"); same("media", resume2.act().optString("tool"), "media resume, not lp_song");
+        VoiceWords.Local song = VoiceWords.local("LP 플레이어로 한로로 입춘 틀어줘", false, false, false, PLACES,
+            (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, ALIASES, exact), List.of(), true);
+        same("lp_song", song.act().optString("tool"), "named song on LP still plays song");
+        same("한로로 입춘", song.act().optString("query"), "song query preserved");
+
+        // AI browser panel open/close & tab-by-name switch.
+        check(BrowserSpoken.of("AI 대화창 열어줘.") == BrowserSpoken.Order.PANEL_OPEN, "browser panel open");
+        check(BrowserSpoken.of("AI 대화창 닫아줘") == BrowserSpoken.Order.PANEL_CLOSE, "browser panel close");
+        same("TradingView", BrowserSpoken.switchTab("TradingView 탭으로 가줘"), "switch tab English");
+        same("트레이딩뷰", BrowserSpoken.switchTab("아니 AI 브라우저에서 트레이딩뷰 탭 들어가줘."), "switch tab with uppercase AI browser prefix");
+        does("아니 AI 브라우저에서 트레이딩뷰 탭 들어가줘.", false, false, "do", "browser_tab", "tab", "트레이딩뷰");
+        does("AI 브라우저 들어가서", false, false, "do", "open_app", null, null);
+
+        // STT rotation misrecognitions & compound close-and-home.
+        does("아로고정으로 바꿔줘", false, false, "do", "rotation", "mode", "landscape");
+        does("바로 고정으로 화면 바꾸죠.", false, false, "do", "rotation", "mode", "landscape");
+        does("홈 하면 가로 고정으로 바꾸죠.", false, false, "do", "rotation", "mode", "landscape");
+        does("홈 하면 새로 고정으로 바꾸죠.", false, false, "do", "rotation", "mode", "portrait");
+        does("네이버 지도 끄고 홈 화면으로 가줘", false, false, "do", "close_app", "app", "네이버 지도");
+
+        // Broken two-part recipient fragment join.
+        same("이경훈에게 하이 보내 줘", SelfControl.joinFragment("하이 보내 줘", List.of("이경훈에게")), "joins recipient fragment");
+        same("엄마한테 전화해 줘", SelfControl.joinFragment("전화해 줘", List.of("엄마한테")), "joins call recipient fragment");
+        same("", SelfControl.joinFragment("오늘 날씨 어때", List.of("이경훈에게")), "non-send tail does not join");
+
+        // Voice-control self model commands & STT effort misrecognition.
+        same(VoiceControl.Command.NONE, VoiceControl.command("음성 조작을 Gemini Decision으로 바꾸죠.", false), "model change never hijacked as TO_CONTROL");
+        check(SpokenModels.asked("음성 조작을 Gemini Decision으로 바꾸죠."), "recognized as model change");
+        check(SpokenModels.asked("Decision Model로 바꿔줘."), "incomplete Decision Model change recognized");
+        check(SpokenModels.asked("출원 레벨을 중간으로 바꾸죠."), "출원(추론) effort change recognized");
+        List<String[]> levels = List.of(new String[]{"low", "낮음"}, new String[]{"medium", "중간"}, new String[]{"high", "높음"});
+        SpokenModels.Offer astra = new SpokenModels.Offer(WorkBook.CHATGPT, "gpt-6.2-astra", "GPT-6.2-Astra", levels);
+        SpokenModels.Offer gemDec = new SpokenModels.Offer(WorkBook.GEMINI, "gemini-decision-1", "Gemini 디시전", List.of());
+        SpokenModels.Offer gptDec = new SpokenModels.Offer(WorkBook.CHATGPT, "gpt-decision-1", "GPT 디시전", List.of());
+        SpokenModels.Result effortRes = SpokenModels.match("출원 레벨을 중간으로 바꾸죠.", List.of(astra, gemDec, gptDec), astra);
+        same(SpokenModels.Kind.EFFORT, effortRes.kind(), "effort changed via 출원");
+        same("medium", effortRes.effort(), "effort is medium");
+        SpokenModels.Result ambigDec = SpokenModels.match("Decision Model로 바꿔줘.", List.of(astra, gemDec, gptDec), astra);
+        same(SpokenModels.Kind.AMBIGUOUS, ambigDec.kind(), "ambiguous Decision Model asks between both instead of passing to AI");
+        same(2, ambigDec.close().size(), "both Decision models offered");
+
+        // Decision includes self-control choices (accepted by VoiceControl.decide) and slims 200 apps to APPS_SLIM while keeping relevant hits.
+        List<VoiceDecision.App> many = new ArrayList<>();
+        for (int i = 0; i < 199; i++) many.add(new VoiceDecision.App("앱" + i, "p" + i));
+        many.add(new VoiceDecision.App("카카오톡", "com.kakao.talk"));
+        VoiceDecision.Options o = VoiceDecision.options("카카오톡 열어줘", many, null, List.of(), false, "AI 브라우저", true);
+        int openCount = 0; boolean hasKakao = false;
+        for (var e : o.acts().entrySet()) {
+            if (e.getKey().startsWith("open_")) {
+                openCount++;
+                if ("카카오톡".equals(e.getValue().optString("app"))) hasKakao = true;
+            }
+        }
+        check(openCount <= VoiceDecision.APPS_SLIM, "slimmed open_ choices: " + openCount);
+        check(hasKakao, "relevant app kept even when ranked last");
+        for (String key : new String[]{"self_open_radar", "self_open_security", "lp_deck_tape", "lp_deck_lp", "browser_panel_open", "browser_panel_close"}) {
+            check(o.criteria().containsKey(key), "Decision includes self-control choice: " + key);
+            JSONObject act = VoiceDecision.choice(answer(key, 0.9), o).act();
+            same(VoiceControl.Kind.DO, VoiceControl.decide(act.toString()).kind(), "VoiceControl.decide accepts " + key);
+        }
     }
 }
