@@ -303,6 +303,29 @@ final class VoiceControlRegression {
      * phone's recognizer leans toward the same; while Gemini hears, Whisper hears the same utterance beside it and both go in
      * the phone's log, so which hears 준 better in the car is seen before the default changes.
      */
+    /**
+     * 2026-12-06 16:26~16:37 기록 (Scribe로 듣던 때): "진주 모다 아울렛 테슬라 충전소로, 충전소로 안내해 줘" went to
+     * ‘…충전소로, 충전소’; "트레이딩뷰 열어서 일봉으로 바꿔줘" was a phone job of no app and ended "폰 작업 일 끝났어요".
+     */
+    private static void scribe1626() {
+        same("진주 모다 아울렛 테슬라 충전소", VoiceWords.placeOnly("진주 모다 아울렛 테슬라 충전소로, 충전소"), "the place said again, once and without its 로");
+        same("진주 모다 아울렛 테슬라 충전소", VoiceWords.placeOnly("진주 모다 아울렛 테슬라 충전소로, 충전소로"), "said again with its 로");
+        same("사천역", VoiceWords.placeOnly("사천역으로, 사천역"), "a station");
+        same("세종대로", VoiceWords.placeOnly("세종대로, 세종대로"), "a road keeps its 로");
+        same("부산, 해운대", VoiceWords.placeOnly("부산, 해운대"), "two places are not one said again");
+        same("강남역", VoiceWords.placeOnly("강남역"), "nothing to take");
+        check(VoiceWords.appsLed("트레이딩뷰 열어서 일봉으로 바꿔줘").contains("트레이딩뷰"), "the app the order begins with: " + VoiceWords.appsLed("트레이딩뷰 열어서 일봉으로 바꿔줘"));
+        check(VoiceWords.appsLed("카톡에서 엄마 찾아 줘").contains("카톡"), "its 에서 taken off: " + VoiceWords.appsLed("카톡에서 엄마 찾아 줘"));
+        check(VoiceWords.appsLed("트레이딩 뷰 열어서 일봉으로 바꿔줘").contains("트레이딩 뷰"), "two words: " + VoiceWords.appsLed("트레이딩 뷰 열어서 일봉으로 바꿔줘"));
+        check(VoiceWords.appsLed("다음").isEmpty() && VoiceWords.appsLed(null).isEmpty(), "one word is no app and an order");
+        dev.jun.gyeot.core.BuddyJobs.Job none = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "", "일봉으로 바꿔 줘", 1_000);
+        dev.jun.gyeot.core.BuddyJobs.end(none, dev.jun.gyeot.core.BuddyJobs.State.DONE, "", 2_000);
+        String said = VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(none));
+        check(said.startsWith("폰 작업 끝났") && !said.contains("작업 일"), "a job of no app: " + said);
+        dev.jun.gyeot.core.BuddyJobs.Job tv = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "TradingView", "일봉으로 바꿔 줘", 1_000);
+        dev.jun.gyeot.core.BuddyJobs.end(tv, dev.jun.gyeot.core.BuddyJobs.State.DONE, "", 2_000);
+        check(VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(tv)).startsWith("TradingView 일 끝났"), "an app's job: " + VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(tv)));
+    }
     private static void hints1206() {
         List<String> tv = VoiceControl.hints("TradingView", true, List.of("집", "사천역 앞", "회사"));
         check(tv.get(0).equals("TradingView"), "the app in front first: " + tv);
@@ -617,7 +640,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

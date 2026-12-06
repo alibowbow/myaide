@@ -912,6 +912,12 @@ if __name__ == '__main__':
     decisions.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', decisions, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DecisionsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (decisions, *jars))), 'dev.jun.gyeot.core.DecisionsRegression'])
+    # OpenAI API as its own AI (WorkBook.OPENAI, core/OpenAiApiModels): the models ChatGPT's plan lacks first, the plan's marked,
+    # snapshots folded and ids named; a GPT for labels and the judge, never on an automatic team, paid on the key, said "api".
+    openai_api = BUILD / 'openai-api-checks'
+    openai_api.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', openai_api, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/OpenAiApiRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (openai_api, *jars))), 'dev.jun.gyeot.core.OpenAiApiRegression'])
     # 통역 (TranslationSession; 준: "통역이 아예 작동안해"): a Live Translate channel's silence neither holds the other channel's turn
     # nor the speaker, too much overlap drops its oldest part instead of ending the call, and the echo guard sends zeros, never an end.
     interpreter = BUILD / 'interpreter-checks'

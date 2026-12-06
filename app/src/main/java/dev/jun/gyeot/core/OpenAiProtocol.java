@@ -812,7 +812,11 @@ public final class OpenAiProtocol {
             }
         }
         ids.sort(java.util.Comparator.reverseOrder());
-        for (String id : ids) result.put(modelMetadata(obj("id", id, "name", modelName(id, entries.get(id).optString("displayName", entries.get(id).optString("display_name")))), entries.get(id)));
+        for (String id : ids) {
+            String name = modelName(id, entries.get(id).optString("displayName", entries.get(id).optString("display_name")));
+            // An API key's list names nothing: "gpt-6-luna" reads "GPT-6 Luna" (OpenAiApiModels.name).
+            result.put(modelMetadata(obj("id", id, "name", name.equals(id) ? OpenAiApiModels.name(id) : name), entries.get(id)));
+        }
         return result;
     }
     /** Account catalog remains authoritative; this only names a known ID when no useful label is supplied. */

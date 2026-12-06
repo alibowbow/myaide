@@ -180,7 +180,27 @@ final class ScopedModels {
                 } catch (Exception broken) { store.settings.edit().putBoolean(MOVED, true).apply(); }
             }
         }
+        gptDecisionMoved(store, key);
         return new ScopedModels(store, "", key);
+    }
+    /**
+     * GPT 디시전 was ChatGPT's (0.4.770) until ChatGPT and OpenAI API became two AIs: it runs on the API key, so a choice of it is
+     * OpenAI API's from then on. Once.
+     */
+    private static void gptDecisionMoved(AppStore store, String key) {
+        synchronized (store) {
+            if (store.settings.getBoolean("voiceControlGptDecisionMoved", false)) return;
+            android.content.SharedPreferences.Editor edit = store.settings.edit().putBoolean("voiceControlGptDecisionMoved", true);
+            try {
+                JSONObject value = new JSONObject(store.settings.getString(key, "{}")); JSONObject models = value.optJSONObject("models");
+                if (models != null && OpenAiDecisions.MODEL_ID.equals(models.optString(WorkBook.CHATGPT))) {
+                    models.remove(WorkBook.CHATGPT); put(models, WorkBook.OPENAI, OpenAiDecisions.MODEL_ID);
+                    if (WorkBook.CHATGPT.equals(value.optString("engine"))) put(value, "engine", WorkBook.OPENAI);
+                    edit.putString(key, value.toString());
+                }
+            } catch (Exception broken) { /* left as it is */ }
+            edit.apply();
+        }
     }
     /** Whether the old default (Groq first) was looked at once (VoiceControl.moved). */
     private static final String MOVED = "voiceControlMovedFromGroq";
@@ -300,7 +320,7 @@ final class ScopedModels {
             }
         }
         // Preserve remembered depths even for custom models not currently in the server catalog.
-        for (String[] source : new String[][]{{WorkBook.CHATGPT, "openaiReasoning"}, {WorkBook.CLAUDE, "claudeEffort"}, {WorkBook.GEMINI, "geminiWorkEffort"}}) {
+        for (String[] source : new String[][]{{WorkBook.CHATGPT, "openaiReasoning"}, {WorkBook.OPENAI, "openaiApiReasoning"}, {WorkBook.CLAUDE, "claudeEffort"}, {WorkBook.GEMINI, "geminiWorkEffort"}}) {
             JSONObject saved = saved(store, source[1]); java.util.Iterator<String> keys = saved.keys();
             while (keys.hasNext()) { String model = keys.next(); put(result.optJSONObject("efforts"), source[0] + ":" + model, saved.optString(model)); }
         }
@@ -308,7 +328,8 @@ final class ScopedModels {
     }
     private static String rawEffort(AppStore s, String e, String m) {
         return switch (e) { case WorkBook.CLAUDE -> s.claude.effort(m); case WorkBook.GEMINI -> s.gemini.effort(m);
-            case WorkBook.GROK -> s.grok.effort(m); case WorkBook.NIM -> s.nim.effort(m); case WorkBook.ANTIGRAVITY -> s.antigravity.effort(m); case WorkBook.GROQ -> s.groqModels.effort(m); default -> s.openai.reasoningEffort(m); };
+            case WorkBook.GROK -> s.grok.effort(m); case WorkBook.NIM -> s.nim.effort(m); case WorkBook.ANTIGRAVITY -> s.antigravity.effort(m); case WorkBook.GROQ -> s.groqModels.effort(m);
+            case WorkBook.OPENAI -> s.openaiApi.reasoningEffort(m); default -> s.openai.reasoningEffort(m); };
     }
     /** One-time snapshot, not a reconstruction of historical per-room choices which were never stored. */
     static void initialize(AppStore store) {
@@ -477,7 +498,8 @@ final class ScopedModels {
         ScopedModels chat = "mainChatModels".equals(setting) && frozen == null ? this : main(store);
         String chosen = chat.engine();
         if (chat != this && !chosen.isBlank() && store.ready(chosen) && !chat.model(chosen).isBlank()) return new Answer(chosen, chat.model(chosen), chat, true);
-        for (String engine : TeamPlan.ENGINES) if (store.ready(engine) && !chat.model(engine).isBlank()) return new Answer(engine, chat.model(engine), chat, true);
+        // Never OpenAI API on its own: it is paid on the user's key (the user picks it, then it is the screen's or the chat's own).
+        for (String engine : TeamPlan.ENGINES) if (!WorkBook.OPENAI.equals(engine) && store.ready(engine) && !chat.model(engine).isBlank()) return new Answer(engine, chat.model(engine), chat, true);
         return null;
     }
     static final String NO_AI = "연결된 AI가 없어요. 설정 → 연결에서 AI를 하나 연결해 주세요.";

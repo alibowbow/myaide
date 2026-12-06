@@ -721,11 +721,44 @@ public final class VoiceWords {
         for (int i = 0; i < 4; i++) {
             String next = d;
             for (Pattern p : new Pattern[]{ENDED_FIRST, NOT_THIS_PLACE, FILLER}) next = p.matcher(next).replaceFirst("").strip();
+            next = saidAgain(next);
             if (next.equals(d) || next.isEmpty()) break;
             d = next;
         }
         return d;
     }
+    /**
+     * A place said again after a comma, its end once more (2026-12-06 16:34: "진주 모다 아울렛 테슬라 충전소로, 충전소로 안내해 줘" →
+     * 디시전 navigate to ‘…충전소로, 충전소’, searched as such): the first saying, and its 로 taken off when what is left ends in a
+     * place anyone goes to by name (…충전소, …역; a road's 로 as 세종대로 stays). The destination as given otherwise.
+     */
+    static String saidAgain(String d) {
+        int comma = Math.max(d.lastIndexOf(','), d.lastIndexOf('，'));
+        if (comma <= 0 || comma >= d.length() - 1) return d;
+        String head = d.substring(0, comma).strip(), tail = d.substring(comma + 1).strip();
+        String h = TO.matcher(head).replaceFirst(""), t = TO.matcher(tail).replaceFirst("");
+        String hs = h.replaceAll("\\s+", ""), ts = t.replaceAll("\\s+", "");
+        if (ts.length() >= 2 && hs.endsWith(ts) && PUBLIC.matcher(hs).find()) return h.strip();
+        String raw = head.replaceAll("\\s+", ""), again = tail.replaceAll("\\s+", "");
+        return again.length() >= 2 && raw.endsWith(again) ? head : d;
+    }
+    private static final Pattern TO = Pattern.compile("(?:으로|로|에|까지)$");
+    /**
+     * The app an order begins with ("트레이딩뷰 열어서 일봉으로 바꿔줘", "카톡에서 엄마 찾아 줘"): its first two words, the first word
+     * as said and without its particle (에서·에·을·를·으로·로·은·는·이·가). Only names of installed apps count (BuddyActs.installedApp).
+     */
+    public static List<String> appsLed(String words) {
+        List<String> out = new ArrayList<>();
+        if (words == null) return out;
+        String[] w = words.strip().replaceAll("[.,!?。，！？]", " ").strip().split("\\s+");
+        if (w.length < 2) return out;
+        if (w.length >= 3) out.add(w[0] + " " + LED.matcher(w[1]).replaceFirst(""));
+        out.add(w[0]);
+        out.add(LED.matcher(w[0]).replaceFirst(""));
+        out.removeIf(String::isBlank);
+        return new ArrayList<>(new java.util.LinkedHashSet<>(out));
+    }
+    private static final Pattern LED = Pattern.compile("(?:에서|에|을|를|으로|로|은|는|이|가)$");
 
     /** The word said for the place in a "…로 가자" (what navigate gets as its destination). */
     public static String placeSaid(String words) {

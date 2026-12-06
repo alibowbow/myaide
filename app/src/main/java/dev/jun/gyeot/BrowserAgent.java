@@ -366,6 +366,13 @@ final class BrowserAgent {
                         attempt.speedNotice = response.speedNotice; spent[0] = response.usage;
                         yield response.text;
                     }
+                    // OpenAI API (the user's key, picked for the browser): GPT as above, at standard speed.
+                    case "openai" -> {
+                        var response = files == null ? OpenAiClient.complete(store.openaiApi, model, web -> plannerPrompt(), input, false, stepEffort, "standard", () -> checkAttempt(attempt), attempt.network)
+                            : OpenAiClient.complete(store.openaiApi, model, web -> plannerPrompt(), input, false, false, null, stepEffort, "standard", () -> checkAttempt(attempt), attempt.network, said -> {}, null, null, files);
+                        checkAttempt(attempt); spent[0] = response.usage;
+                        yield response.text;
+                    }
                     case "claude" -> { var r = ClaudeClient.complete(store.claude, model, web -> plannerPrompt(), input, false, stepEffort, () -> checkAttempt(attempt), attempt.network, files); spent[0] = r.usage; yield r.text; }
                     case "grok" -> { var r = files == null ? GrokWorkClient.complete(store.grok, model, web -> plannerPrompt(), input, false, stepEffort, () -> checkAttempt(attempt), attempt.network)
                         : GrokWorkClient.complete(store.grok, model, web -> plannerPrompt(), input, false, stepEffort, null, () -> checkAttempt(attempt), attempt.network, said -> {}, true, files); spent[0] = r.usage; yield r.text; }
@@ -1365,6 +1372,7 @@ final class BrowserAgent {
         // Android caches these preferences; this does not perform credential network work.
         String value = switch (brain) {
             case "gpt" -> store.openai.speedEpoch();
+            case "openai" -> engine.context.getSharedPreferences("secret", 0).getString(SecretStore.OPENAI_API, "");
             case "grok" -> store.grok.connectionEpoch();
             case "nim" -> Long.toString(store.nim.generation());
             case "claude" -> engine.context.getSharedPreferences("secret", 0).getString("claude", "");

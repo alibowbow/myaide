@@ -14,8 +14,8 @@ import org.json.JSONObject;
  * GPT 디시전: OpenAI's Decisions API (core/OpenAiDecisions) with the user's OpenAI API key in the Authorization header. One POST
  * per decision, blocking, off the main thread; the body goes in Gemini's shape and comes back in it, so it is a
  * DecisionPhone.Client as GeminiDecisions' is. A refusal or a slow answer is an error the caller hands on (음성조작: the free AI
- * judges); nothing here retries. The key is the ChatGPT connection's own when it is connected with a key, else the one saved
- * beside a ChatGPT sign-in (SecretStore.OPENAI_API); it is paid on the OpenAI Platform account, so 디시전 is never picked by itself.
+ * judges); nothing here retries. The key is OpenAI API's (WorkBook.OPENAI, SecretStore.OPENAI_API), paid on the OpenAI Platform
+ * account, so 디시전 is never picked by itself.
  */
 final class GptDecisions {
     /** As Gemini's: past it the free AI judges. */
@@ -44,19 +44,14 @@ final class GptDecisions {
         } finally { if (cancel != null) cancel.set(null); }
     }
 
-    /** The key GPT 디시전 goes with: the ChatGPT connection's when it is a key, else the one saved beside a sign-in; "" none. */
+    /** The key GPT 디시전 goes with: OpenAI API's; "" none. */
     static String key(AppStore store) {
-        try {
-            if ("key".equals(store.openai.describe().optString("mode"))) return store.openai.bearer();
-        } catch (Exception unreadable) { /* the side key below */ }
         try { return store.secrets.get(SecretStore.OPENAI_API); } catch (Exception unreadable) { return ""; }
     }
-    /** GPT 디시전 can be picked: an OpenAI API key is there (the connection's or the side one). Reads no secret. */
-    static boolean usable(AppStore store) {
-        return store.secrets.has(SecretStore.OPENAI_API) || "key".equals(store.openai.describe().optString("mode"));
-    }
+    /** GPT 디시전 can be picked: OpenAI API is connected (its key is saved). Reads no secret. */
+    static boolean usable(AppStore store) { return store.openaiApi.connected(); }
 
-    /** Asks OpenAI about a key before it is kept (OpenAiAccount.saveSideKey); tests put their own. */
+    /** Asks OpenAI about a key before it is kept (OpenAiAccount.saveKey); tests put their own. */
     static java.util.function.Function<String, Boolean> checker = key -> check(key, null);
     /**
      * Whether OpenAI knows a typed key, by reading its model list (no charge): TRUE it does, FALSE it said no (401, 403), null

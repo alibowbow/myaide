@@ -90,7 +90,14 @@ public final class ResultPlay {
     public static boolean fits(String query, String title, String artist) {
         String t = key(title), q = wanted(query, artist);
         if (t.isEmpty() || q.isEmpty()) return true;
-        return q.contains(t) || t.contains(q) || soundsIn(q, t);
+        if (q.contains(t) || t.contains(q) || soundsIn(q, t)) return true;
+        // The singer said in other letters (2026-12-06 16:35: "한로로 노래" with 입춘 by HANRORO was taken for another song, and the
+        // results' 한로로 row pressed): what is left once the name is aside is the song asked, none for "노래".
+        if (artist == null || artist.isBlank() || !YtMusicArtist.named(query, artist)) return false;
+        StringBuilder rest = new StringBuilder();
+        for (String w : query.strip().split("\\s+")) if (!YtMusicArtist.named(w, artist)) rest.append(w).append(' ');
+        String r = wanted(rest.toString(), "");
+        return r.isEmpty() || r.contains(t) || t.contains(r) || soundsIn(r, t);
     }
     /** The title heard inside the query a little wrong ("한노로 잊춘" holds 입춘: the recognizer's one sound): a part of it that near. */
     static boolean soundsIn(String q, String t) {

@@ -28,7 +28,7 @@ final class BrainPicker {
                     TeamRoster roster = new TeamRoster(store, m); String name = roster.label(engine, model);
                     if (effort == null || effort.isEmpty()) return name;
                     dev.jun.gyeot.core.Reasoning.Profile profile = roster.profile(engine, model);
-                    String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.CHATGPT.equals(engine) ? profile.gptLabels() : profile.labels();
+                    String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.gpt(engine) ? profile.gptLabels() : profile.labels();
                     for (int i = 0; i < values.length; i++) if (effort.equals(values[i]) && i < labels.length) return name + " · " + labels[i];
                     return name;
                 }
@@ -175,7 +175,7 @@ final class BrainPicker {
         ScopedModels scope; try { scope = ScopedModels.buddy(store); } catch (Exception e) { return; }
         TeamRoster roster = new TeamRoster(store, scope);
         dev.jun.gyeot.core.Reasoning.Profile profile = roster.profile(engine, model);
-        String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.CHATGPT.equals(engine) ? profile.gptLabels() : profile.labels();
+        String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.gpt(engine) ? profile.gptLabels() : profile.labels();
         String current = scope.effort(engine, model);
         Ui.Sheet sheet = ui.selectionSheet("생각 깊이", roster.label(engine, model) + " · 얕을수록 빨리 답해요");
         sheet.primary.setVisibility(View.GONE);
@@ -210,7 +210,7 @@ final class BrainPicker {
     /** Each AI's icon and hue, as the settings show them. */
     private static int[] engineLook(String engine) {
         return switch (engine) {
-            case dev.jun.gyeot.core.WorkBook.CHATGPT -> new int[]{R.drawable.ic_sparkle, Ui.MINT};
+            case dev.jun.gyeot.core.WorkBook.CHATGPT, dev.jun.gyeot.core.WorkBook.OPENAI -> new int[]{R.drawable.ic_sparkle, Ui.MINT};
             case dev.jun.gyeot.core.WorkBook.CLAUDE -> new int[]{R.drawable.ic_sparkle, Ui.ORANGE};
             case dev.jun.gyeot.core.WorkBook.GEMINI -> new int[]{R.drawable.ic_sparkle, Ui.BLUE};
             case dev.jun.gyeot.core.WorkBook.GROK -> new int[]{R.drawable.ic_sparkle, Ui.GRAY};

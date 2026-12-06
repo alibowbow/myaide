@@ -17,7 +17,7 @@ final class BrowserModels {
     /** Where the choice is kept (a ScopedModels selection: engine, models, efforts, speeds). */
     static final String KEY = "browserModels";
     /** The brains the browser agent decides with: every connection of the app (TeamPlan.ENGINES), one each. */
-    static final List<String> BRAINS = List.of("gpt", "claude", "gemini", "grok", "nim", "antigravity", "groq");
+    static final List<String> BRAINS = List.of("gpt", "claude", "gemini", "grok", "nim", "antigravity", "groq", "openai");
     /** Gemini Live deciding by itself (BrowserAgent.startLive): chosen as one of Gemini's models, those of GeminiProtocol.LIVE_MODELS. */
     static final String LIVE = "none";
     /** Said in the model menu for an AI whose requests take no picture (BrowserLook.sees): the browser works from the page's words with it. */
@@ -34,7 +34,7 @@ final class BrowserModels {
         return switch (name == null ? "" : name) {
             case "gpt", WorkBook.CHATGPT -> WorkBook.CHATGPT;
             case LIVE -> WorkBook.GEMINI;
-            case WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ -> name;
+            case WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ, WorkBook.OPENAI -> name;
             default -> "";
         };
     }

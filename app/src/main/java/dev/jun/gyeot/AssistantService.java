@@ -1880,7 +1880,8 @@ public final class AssistantService extends Service {
                         if (name == null) { ClaudeClient.delete(store.claude, file.optString("file")); saved.put(obj("name", made.name, "error", "설치·실행 파일은 받지 않아요.")); continue; }
                     } else {
                         if (name == null) { saved.put(obj("name", file.optString("name"), "error", "설치·실행 파일은 받지 않아요.")); continue; }
-                        bytes = WorkClient.download(store.openai, file.optString("container"), file.optString("file"), control.request);
+                        // The sandbox is the account's that ran the code: OpenAI API's key or ChatGPT's.
+                        bytes = WorkClient.download(store.gpt(servedEngine[0]), file.optString("container"), file.optString("file"), control.request);
                     }
                     saved.put(obj("name", name, "uri", saveDownload(name, bytes).toString(), "size", bytes.length));
                     // Kept on the phone now; the copy in the Anthropic account's file storage is not needed any more.
@@ -3809,16 +3810,17 @@ public final class AssistantService extends Service {
             WorkClient.Result answer = NimClient.complete(store.nim, store.nim.generation(), model, instructions.apply(false), input, onActivity, cancel);
             return new OpenAiClient.Result(answer.text, answer.sources, null);
         }
+        if (WorkBook.OPENAI.equals(engine)) return OpenAiClient.complete(store.openaiApi, model, instructions, input, search, effort, "standard", onActivity, cancel);
         return OpenAiClient.complete(store.openai, model, instructions, input, search, effort, speed, onActivity, cancel);
     }
     private String analystModel(String engine) {
-        return WorkBook.CLAUDE.equals(engine) ? store.claude.model() : WorkBook.GEMINI.equals(engine) ? store.gemini.model() : WorkBook.GROK.equals(engine) ? store.grok.model() : WorkBook.GROQ.equals(engine) ? store.groqModels.model() : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.model() : WorkBook.NIM.equals(engine) ? store.nim.model() : store.openai.model();
+        return WorkBook.CLAUDE.equals(engine) ? store.claude.model() : WorkBook.GEMINI.equals(engine) ? store.gemini.model() : WorkBook.GROK.equals(engine) ? store.grok.model() : WorkBook.GROQ.equals(engine) ? store.groqModels.model() : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.model() : WorkBook.NIM.equals(engine) ? store.nim.model() : store.gpt(engine).model();
     }
     private String analystEffort(String engine, String model) {
-        return WorkBook.CLAUDE.equals(engine) ? store.claude.effort(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.effort(model) : WorkBook.GROK.equals(engine) ? store.grok.effort(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.effort(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.effort(model) : WorkBook.NIM.equals(engine) ? store.nim.effort(model) : store.openai.effectiveReasoningEffort(model);
+        return WorkBook.CLAUDE.equals(engine) ? store.claude.effort(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.effort(model) : WorkBook.GROK.equals(engine) ? store.grok.effort(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.effort(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.effort(model) : WorkBook.NIM.equals(engine) ? store.nim.effort(model) : store.gpt(engine).effectiveReasoningEffort(model);
     }
     private Reasoning.Profile profile(String engine, String model) {
-        return WorkBook.CLAUDE.equals(engine) ? store.claude.profile(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.profile(model) : WorkBook.GROK.equals(engine) ? store.grok.profile(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.profile(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.profile(model) : WorkBook.NIM.equals(engine) ? store.nim.profile(model) : store.openai.reasoningProfile(model);
+        return WorkBook.CLAUDE.equals(engine) ? store.claude.profile(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.profile(model) : WorkBook.GROK.equals(engine) ? store.grok.profile(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.profile(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.profile(model) : WorkBook.NIM.equals(engine) ? store.nim.profile(model) : store.gpt(engine).reasoningProfile(model);
     }
     /**
      * withoutSearch is set on the retry after a quota error with search. searchRefusal is set only when that error came at setup,

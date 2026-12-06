@@ -118,7 +118,8 @@ public final class OpenAiDecisions {
     }
     /** Whether this engine and model is a decision judge (Gemini 디시전 or GPT 디시전) rather than a model that writes. */
     public static boolean isDecision(String engine, String model) {
-        return WorkBook.GEMINI.equals(engine) && DecisionPhone.MODEL.equals(model) || WorkBook.CHATGPT.equals(engine) && MODEL_ID.equals(model);
+        // GPT 디시전 is OpenAI API's (the key); ChatGPT's id is what 0.4.770 saved before the two became two AIs (ScopedModels moves it).
+        return WorkBook.GEMINI.equals(engine) && DecisionPhone.MODEL.equals(model) || WorkBook.gpt(engine) && MODEL_ID.equals(model);
     }
     /** An OpenAI API key as typed: sk-…, no spaces. */
     public static boolean keyShape(String key) {

@@ -205,7 +205,8 @@ public final class BuddyJobs {
     /** "작업창 일은", "연구실 연구는", "배민 일은". */
     private static String topic(Job j) { return Brand.josa(subject(j), "은", "는"); }
     private static String subject(Job j) {
-        return switch (j.kind) { case WORK -> "작업창 일"; case RESEARCH -> "연구실 연구"; default -> j.who + " 일"; };
+        // A phone job of no app is "폰 작업", never "폰 작업 일" (2026-12-06 16:33: "폰 작업 일 끝났어요").
+        return switch (j.kind) { case WORK -> "작업창 일"; case RESEARCH -> "연구실 연구"; default -> whoOf(j.kind).equals(j.who) ? j.who : j.who + " 일"; };
     }
     /** What 퍼레 says when asked how it goes, from the jobs' own status: never "모르겠어". */
     public static String answer(long now) {

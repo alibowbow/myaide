@@ -43,7 +43,7 @@ final class ModelPopover {
          */
         default String note(String engine) { return ""; }
     }
-    private static final String[] ENGINES = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ};
+    private static final String[] ENGINES = dev.jun.gyeot.core.TeamPlan.ENGINES.toArray(new String[0]);
     private static final int SHOWN = 5;
     private final Activity activity;
     private final Ui ui;
@@ -190,7 +190,9 @@ final class ModelPopover {
             String id = model.optString("id");
             if (shown == most - 1 && !currentShown && !id.equals(current) && contains(models, current)) continue;
             shown++; currentShown |= id.equals(current);
-            card.addView(choice(catalog.label(engine, id), marked && id.equals(current), () -> {
+            // OpenAI API: each model's price on the key, and that the plan has it too (OpenAiApiModels), quiet on the right.
+            String detail = WorkBook.OPENAI.equals(engine) ? apiDetail(model) : "";
+            card.addView(choice(catalog.label(engine, id), detail, marked && id.equals(current), () -> {
                 dismiss();
                 if (!id.equals(selection.model(engine))) confirm.accept(() -> {
                     try { selection.model(engine, id); } catch (Exception e) { store.error(e.getMessage()); return; }
@@ -199,7 +201,7 @@ final class ModelPopover {
                 else if (same != null) same.run();
             }));
         }
-        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), marked, () -> { dismiss(); if (same != null) same.run(); }));
+        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), "", marked, () -> { dismiss(); if (same != null) same.run(); }));
         card.addView(divider());
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
@@ -334,13 +336,20 @@ final class ModelPopover {
         view.setContentDescription(description); view.setOnClickListener(v -> action.run()); Ui.pressable(view, true);
         return view;
     }
-    /** A model: its name and a check when it answers now. */
-    private View choice(String name, boolean on, Runnable action) {
+    /** OpenAI API's quiet word for a model: "구독에도" when ChatGPT's plan has it (free there), else its price on the key ("$0.1/$0.5"). */
+    static String apiDetail(JSONObject model) {
+        if (model.optBoolean("inPlan")) return "구독에도";
+        dev.jun.gyeot.core.Prices.Price price = dev.jun.gyeot.core.Prices.of(model.optString("id"));
+        return price == null ? "" : price.pair();
+    }
+    /** A model: its name, a quiet detail when there is one, and a check when it answers now. */
+    private View choice(String name, String detail, boolean on, Runnable action) {
         LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(40)); row.setPadding(ui.dp(16), 0, ui.dp(14), 0);
         TextView label = ui.text(name, 14.5f, on ? 600 : 450, TEXT); label.setMaxLines(1); label.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!detail.isEmpty()) { TextView quiet = ui.text(detail, 12, 450, MUTED); quiet.setMaxLines(1); quiet.setPadding(ui.dp(8), 0, 0, 0); row.addView(quiet, new LinearLayout.LayoutParams(-2, -2)); }
         TextView check = ui.text(on ? "✓" : "", 17, 700, ACCENT); check.setGravity(Gravity.END); row.addView(check, new LinearLayout.LayoutParams(ui.dp(28), -2));
-        row.setSelected(on); row.setContentDescription(name + (on ? ", 선택됨" : "")); row.setOnClickListener(v -> action.run()); Ui.pressable(row, true);
+        row.setSelected(on); row.setContentDescription(name + (detail.isEmpty() ? "" : ", " + detail) + (on ? ", 선택됨" : "")); row.setOnClickListener(v -> action.run()); Ui.pressable(row, true);
         return row;
     }
     private View row(String title, String value, boolean arrow, Runnable action) { return row(title, value, arrow, false, action); }

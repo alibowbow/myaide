@@ -5,8 +5,8 @@ import dev.jun.gyeot.core.RealtimeVoice;
 /**
  * What a realtime voice connects with, for the main chat's 음성 대화 (VoiceChat) and the voice assistant on GPT or Grok
  * (RealtimeSession) alike. GPT (OpenAI Realtime): a saved OpenAI voice key, else the Codex sign-in's token (the ChatGPT
- * plan), else the OpenAI connection's own key when that connection is in API-key mode. Grok (xAI Voice Agent): a saved xAI
- * voice key, else the Grok sign-in's token.
+ * plan). The OpenAI API connection's key (설정 → OpenAI API) is not taken on its own: it is paid, and the voice's own key row
+ * is where 준 puts one for the voice. Grok (xAI Voice Agent): a saved xAI voice key, else the Grok sign-in's token.
  */
 final class VoiceCredentials {
     private VoiceCredentials() {}
@@ -16,7 +16,7 @@ final class VoiceCredentials {
     /** Whether this voice has a key or a sign-in to start with. Reads no token, so the main thread may ask. */
     static boolean usable(AppStore store, RealtimeVoice.Kind kind) {
         if (kind == RealtimeVoice.Kind.GPT)
-            return store.secrets.has(SecretStore.OPENAI_VOICE) || store.codexImages.connected() || "key".equals(store.openai.describe().optString("mode"));
+            return store.secrets.has(SecretStore.OPENAI_VOICE) || store.codexImages.connected();
         return store.secrets.has(SecretStore.XAI_VOICE) || store.grok.connected();
     }
     /** Whether the voice assistant can start as it is set: its realtime voice's key or sign-in, or for Gemini Live the Gemini key. */
@@ -33,7 +33,6 @@ final class VoiceCredentials {
             String key = store.secrets.get(SecretStore.OPENAI_VOICE);
             if (!key.isBlank()) return new Credential(key, false);
             if (store.codexImages.connected()) return new Credential(store.codexImages.voiceToken(rejected), true);
-            if ("key".equals(store.openai.describe().optString("mode"))) return new Credential(store.openai.bearer(), false);
             return null;
         }
         String key = store.secrets.get(SecretStore.XAI_VOICE);

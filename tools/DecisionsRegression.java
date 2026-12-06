@@ -134,7 +134,9 @@ public final class DecisionsRegression {
     }
 
     private static void names() throws Exception {
-        check(OpenAiDecisions.isDecision(WorkBook.CHATGPT, OpenAiDecisions.MODEL_ID) && OpenAiDecisions.isDecision(WorkBook.GEMINI, DecisionPhone.MODEL), "both judges");
+        check(OpenAiDecisions.isDecision(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID) && OpenAiDecisions.isDecision(WorkBook.GEMINI, DecisionPhone.MODEL), "both judges");
+        // A choice saved under ChatGPT before the two AIs were apart (0.4.770) is still the judge until it is moved.
+        check(OpenAiDecisions.isDecision(WorkBook.CHATGPT, OpenAiDecisions.MODEL_ID), "the 0.4.770 choice");
         check(!OpenAiDecisions.isDecision(WorkBook.GEMINI, OpenAiDecisions.MODEL_ID) && !OpenAiDecisions.isDecision(WorkBook.CHATGPT, "gpt-6-luna") && !OpenAiDecisions.isDecision(WorkBook.CHATGPT, DecisionPhone.MODEL), "a chat model is no judge, nor a judge under another AI");
         // The app's id is no chat model's: the GPT model lists never retire or rename it.
         check(!ModelIds.gptOld(OpenAiDecisions.MODEL_ID) && OpenAiDecisions.MODEL_ID.equals(ModelIds.current(WorkBook.CHATGPT, OpenAiDecisions.MODEL_ID)), "kept as it is");
@@ -147,10 +149,10 @@ public final class DecisionsRegression {
     /** "지피티 디시전으로 바꿔 줘": GPT 디시전, not Gemini's; a bare "디시전으로" names both and asks which. */
     private static void spoken() {
         SpokenModels.Offer gemini = new SpokenModels.Offer(WorkBook.GEMINI, DecisionPhone.MODEL, "Gemini 디시전", List.of()),
-            gpt = new SpokenModels.Offer(WorkBook.CHATGPT, OpenAiDecisions.MODEL_ID, OpenAiDecisions.LABEL, List.of()),
+            gpt = new SpokenModels.Offer(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, OpenAiDecisions.LABEL, List.of()),
             terra = new SpokenModels.Offer(WorkBook.CHATGPT, "gpt-6.1-terra", "GPT-6.1 Terra", List.of());
         List<SpokenModels.Offer> offers = List.of(terra, gemini, gpt);
-        for (String said : new String[]{"지피티 디시전으로 바꿔 줘", "GPT 디시전으로 바꿔줘", "모델을 gpt decision으로 바꿔 줘"}) {
+        for (String said : new String[]{"지피티 디시전으로 바꿔 줘", "GPT 디시전으로 바꿔줘", "모델을 gpt decision으로 바꿔 줘", "오픈에이아이 디시전으로 바꿔 줘"}) {
             SpokenModels.Result r = SpokenModels.match(said, offers, terra);
             check(r.kind() == SpokenModels.Kind.CHANGED && r.offer() == gpt, said + " → " + r.kind() + " " + (r.offer() == null ? "" : r.offer().label()));
         }

@@ -36,8 +36,12 @@ import javax.net.ssl.HttpsURLConnection;
 import static dev.jun.gyeot.core.Jsons.*;
 
 /**
- * The OpenAI connection used as 들퍼레's analysis LLM: either "Sign in with ChatGPT" (the user's plan pays, no API key) or an
- * API key. Credentials live encrypted in SecretStore; network work runs on a private thread, never the main thread.
+ * An OpenAI connection. Two of them, two AIs, as Gemini (its API key) and Antigravity (a Google sign-in) are two (준: "구독으로
+ * 쓰는것과 api로 쓰는건 구분해줘 / 제미나이 api와 안티그래비티 구분하듯이"): ChatGPT (WorkBook.CHATGPT, store.openai) is "Sign in
+ * with ChatGPT", the user's plan pays; OpenAI API (WorkBook.OPENAI, store.openaiApi, api) is an API key paid on the OpenAI Platform
+ * account (SecretStore.OPENAI_API), with its own models, levels and settings under the "openaiApi" prefix. A ChatGPT connection
+ * made with a key before the split (mode "key") still reads until AppStore moves it over once. Credentials live encrypted in
+ * SecretStore; network work runs on a private thread, never the main thread.
  */
 final class OpenAiAccount {
     private static final long LOGIN_TIMEOUT_MS = 10 * 60_000L;
@@ -49,7 +53,7 @@ final class OpenAiAccount {
     private volatile long phoneSocketRetryAt;
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService network = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-openai"); t.setDaemon(true); return t; });
+    private final ExecutorService network;
     private final Object signInLock = new Object();
     private volatile JSONObject provider;
     /** The current sign-in attempt; a cancelled attempt's cleanup must not touch a newer one. */
@@ -69,17 +73,27 @@ final class OpenAiAccount {
     /** The account's model list is read again once a day (ModelWatch.DAY); 목록 새로고침 reads it at once. */
     private static final long MODELS_TTL_MS = dev.jun.gyeot.core.ModelWatch.DAY, MODELS_RETRY_MS = 60_000L;
 
-    OpenAiAccount(Context context, SecretStore secrets, SharedPreferences settings, Runnable changed) {
+    /** OpenAI API (an API key, paid), not ChatGPT (a plan sign-in). */
+    final boolean api;
+    /** Where its credential is (SecretStore) and what its settings start with. */
+    private final String secret, prefix;
+    private String key(String name) { return prefix + name; }
+    OpenAiAccount(Context context, SecretStore secrets, SharedPreferences settings, Runnable changed) { this(context, secrets, settings, changed, false); }
+    OpenAiAccount(Context context, SecretStore secrets, SharedPreferences settings, Runnable changed, boolean api) {
         this.context = context.getApplicationContext(); this.secrets = secrets; this.settings = settings; this.changed = changed;
-        phoneFormats = new PhoneFormats(settings.getString("openaiPhoneFormats", "{}"));
-        workFormats = new PhoneFormats(settings.getString("openaiWorkFormats", "{}"));
-        if (settings.contains("reasoningEffort")) {
+        this.api = api; secret = api ? SecretStore.OPENAI_API : SecretStore.OPENAI; prefix = api ? "openaiApi" : "openai";
+        network = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, api ? "gyeot-openai-api" : "gyeot-openai"); t.setDaemon(true); return t; });
+        phoneFormats = new PhoneFormats(settings.getString(key("PhoneFormats"), "{}"));
+        workFormats = new PhoneFormats(settings.getString(key("WorkFormats"), "{}"));
+        if (!api && settings.contains("reasoningEffort")) {
             Reasoning.Selections selections = reasoningSelections();
             selections.migrate(model(), settings.getString("reasoningEffort", ""), reasoningProfile(model()));
-            settings.edit().putString("openaiReasoning", selections.serialize()).remove("reasoningEffort").apply();
+            settings.edit().putString(key("Reasoning"), selections.serialize()).remove("reasoningEffort").apply();
         }
     }
-    boolean connected() { return secrets.has(SecretStore.OPENAI); }
+    boolean connected() { return secrets.has(secret); }
+    /** Its name on screens: "ChatGPT" or "OpenAI API". */
+    String name() { return api ? "OpenAI API" : "ChatGPT"; }
     boolean phonePlans(String model) { return phoneFormats.plans(model); }
     long phoneFormatGeneration() { return phoneFormats.generation(); }
     boolean phoneSocketAllowed() { long retry = phoneSocketRetryAt; return retry == 0 || System.nanoTime() - retry >= 0; }
@@ -87,41 +101,41 @@ final class OpenAiAccount {
         if (generation == phoneFormats.generation()) phoneSocketRetryAt = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
     }
     synchronized void rememberPhonePlans(String model, long generation) {
-        if (phoneFormats.rememberPlans(model, generation)) settings.edit().putString("openaiPhoneFormats", phoneFormats.serialize()).apply();
+        if (phoneFormats.rememberPlans(model, generation)) settings.edit().putString(key("PhoneFormats"), phoneFormats.serialize()).apply();
     }
     boolean workPlans(String model) { return workFormats.plans(model); }
     long workFormatGeneration() { return workFormats.generation(); }
     synchronized void rememberWorkPlans(String model, long generation) {
-        if (workFormats.rememberPlans(model, generation)) settings.edit().putString("openaiWorkFormats", workFormats.serialize()).apply();
+        if (workFormats.rememberPlans(model, generation)) settings.edit().putString(key("WorkFormats"), workFormats.serialize()).apply();
     }
     private void resetPhoneFormats() {
         phoneFormats.reset(); workFormats.reset(); phoneSocketRetryAt = 0;
         modelsError = ""; synchronized (modelsLock) { modelsAttemptAt = 0; }
-        settings.edit().remove("openaiModels").remove("openaiModelsAt").remove("openaiModelsEpoch").remove("openaiModelsDiagnostics").remove("openaiModelsDiagnosticsEpoch").remove("openaiPhoneFormats").remove("openaiWorkFormats").putString("speedConsentEpoch", java.util.UUID.randomUUID().toString()).apply();
+        settings.edit().remove(key("Models")).remove(key("ModelsAt")).remove(key("ModelsEpoch")).remove(key("ModelsDiagnostics")).remove(key("ModelsDiagnosticsEpoch")).remove(key("PhoneFormats")).remove(key("WorkFormats")).putString(api ? key("SpeedConsentEpoch") : "speedConsentEpoch", java.util.UUID.randomUUID().toString()).apply();
     }
     /** The saved choice; a retired one (GPT-5.6 or older, core/ModelIds) reads as its successor. */
-    String model() { return dev.jun.gyeot.core.ModelIds.current(dev.jun.gyeot.core.WorkBook.CHATGPT, settings.getString("openaiModel", "")); }
-    void model(String id) { synchronized (modelSelectionLock) { settings.edit().putString("openaiModel", id).apply(); } changed.run(); }
+    String model() { return dev.jun.gyeot.core.ModelIds.current(dev.jun.gyeot.core.WorkBook.CHATGPT, settings.getString(key("Model"), "")); }
+    void model(String id) { synchronized (modelSelectionLock) { settings.edit().putString(key("Model"), id).apply(); } changed.run(); }
     /** The saved catalog, without GPT-5.6 and older, which no picker offers (core/ModelIds); a list saved by an older version may still hold them. */
     JSONArray models() {
-        JSONArray saved; try { saved = new JSONArray(settings.getString("openaiModels", "[]")); } catch (Exception e) { return new JSONArray(); }
+        JSONArray saved; try { saved = new JSONArray(settings.getString(key("Models"), "[]")); } catch (Exception e) { return new JSONArray(); }
         JSONArray result = new JSONArray();
         for (int i = 0; i < saved.length(); i++) { JSONObject item = saved.optJSONObject(i); if (item == null || !dev.jun.gyeot.core.ModelIds.gptOld(item.optString("id"))) result.put(saved.opt(i)); }
         return result;
     }
-    private Reasoning.Selections reasoningSelections() { return new Reasoning.Selections(settings.getString("openaiReasoning", "{}")); }
+    private Reasoning.Selections reasoningSelections() { return new Reasoning.Selections(settings.getString(key("Reasoning"), "{}")); }
     Reasoning.Profile reasoningProfile(String model) { return Reasoning.profile(model, models()); }
-    String speedEpoch() { return settings.getString("speedConsentEpoch", "initial"); }
+    String speedEpoch() { return settings.getString(api ? key("SpeedConsentEpoch") : "speedConsentEpoch", "initial"); }
     String speed(String model) {
-        if (!speedEpoch().equals(settings.getString("openaiSpeedEpoch." + model, ""))) return "standard";
-        return GptSpeed.normalize(settings.getString("openaiSpeed." + model, "standard"));
+        if (!speedEpoch().equals(settings.getString(key("SpeedEpoch.") + model, ""))) return "standard";
+        return GptSpeed.normalize(settings.getString(key("Speed.") + model, "standard"));
     }
     void speed(String model, String value) {
         if (!model.equals(model())) return;
         String speed = GptSpeed.normalize(value);
         if ("fast".equals(speed) && !GptSpeed.supported(describe().optString("mode"), model, models()))
             throw new IllegalArgumentException("이 연결과 모델에서 Fast 지원을 확인하지 못했어요.");
-        if (!settings.edit().putString("openaiSpeed." + model, speed).putString("openaiSpeedEpoch." + model, speedEpoch()).commit()) throw new IllegalStateException("GPT 속도를 저장하지 못했어요.");
+        if (!settings.edit().putString(key("Speed.") + model, speed).putString(key("SpeedEpoch.") + model, speedEpoch()).commit()) throw new IllegalStateException("GPT 속도를 저장하지 못했어요.");
         changed.run();
     }
     String reasoningEffort(String model) { return reasoningSelections().get(model, reasoningProfile(model)); }
@@ -130,7 +144,7 @@ final class OpenAiAccount {
         // Ignore an old spinner's callback after its model was replaced.
         if (!model.equals(model())) return;
         Reasoning.Selections selections = reasoningSelections(); selections.set(model, effort, reasoningProfile(model));
-        settings.edit().putString("openaiReasoning", selections.serialize()).apply(); changed.run();
+        settings.edit().putString(key("Reasoning"), selections.serialize()).apply(); changed.run();
     }
     /** "chatgpt", "key" or "" with the account label for settings. */
     /** Never takes the credential lock, which a token refresh can hold across a network call; safe on the main thread. */
@@ -145,17 +159,23 @@ final class OpenAiAccount {
             if (stored == null) return obj("mode", "", "label", "");
             return stored.optString("mode").equals("key") ? obj("mode", "key", "label", "API 키 " + mask(stored.optString("apiKey")))
                 : obj("mode", "chatgpt", "label", stored.optString("email", stored.optString("name")), "plan", OpenAiProtocol.hasPlanScope(stored.optString("scope")));
-        } catch (Exception e) { return obj("mode", "", "label", "", "error", "저장된 ChatGPT 연결 정보를 읽지 못했어요. 다시 연결해 주세요."); }
+        } catch (Exception e) { return obj("mode", "", "label", "", "error", "저장된 " + name() + " 연결 정보를 읽지 못했어요. 다시 연결해 주세요."); }
     }
     private static String mask(String key) { return key.length() <= 8 ? "••••" : key.substring(0, 3) + "…" + key.substring(key.length() - 4); }
-    private JSONObject load() throws Exception { String raw = secrets.get(SecretStore.OPENAI); return raw.isBlank() ? null : new JSONObject(raw); }
-    private void save(JSONObject value) throws Exception { described = null; secrets.put(SecretStore.OPENAI, value.toString()); }
+    /** OpenAI API keeps the bare key (as 0.4.770 saved it beside the sign-in); ChatGPT its sign-in (or an old key) as JSON. */
+    private JSONObject load() throws Exception {
+        String raw = secrets.get(secret);
+        if (raw.isBlank()) return null;
+        return api ? obj("mode", "key", "apiKey", raw.strip()) : new JSONObject(raw);
+    }
+    private void save(JSONObject value) throws Exception { described = null; secrets.put(secret, api ? value.optString("apiKey") : value.toString()); }
     private void notice(String value) { notice = value; changed.run(); }
 
     // ── Sign in with ChatGPT ──────────────────────────────────────────────
 
     /** Opens the browser for sign-in and finishes in the background when the loopback redirect arrives. */
     void signIn() {
+        if (api) return;
         Thread attempt;
         synchronized (signInLock) {
             cancelSignIn();
@@ -225,55 +245,65 @@ final class OpenAiAccount {
 
     // ── Credentials for requests ──────────────────────────────────────────
 
-    void saveApiKey(String key) throws Exception {
-        String value = key.strip();
-        if (!value.startsWith("sk-") || value.length() < 20 || value.contains(" ")) throw new IllegalArgumentException("OpenAI API 키 형식을 확인해 주세요 (sk-로 시작).");
-        notice("API 키를 저장하고 모델 목록을 불러오는 중이에요…");
-        network.execute(() -> {
-            try { synchronized (this) { resetPhoneFormats(); save(obj("mode", "key", "apiKey", value)); } notice(""); refreshModels(); }
-            catch (Exception error) { notice("API 키를 저장하지 못했어요."); }
-        });
-    }
-    // ── GPT 디시전's key beside a ChatGPT sign-in (SecretStore.OPENAI_API; the sign-in stays) ──────────────────────
+    // ── OpenAI API's key (SecretStore.OPENAI_API) ─────────────────────────────
 
-    /** What the settings line says of the side key's last save or removal; "" nothing. */
-    volatile String sideNotice = "";
-    /** A save is being checked with OpenAI. */
-    volatile boolean sideBusy;
-    boolean hasSideKey() { return secrets.has(SecretStore.OPENAI_API); }
-    /** The side key as settings show it ("sk-…abcd"), kept when it was saved so the screen decrypts nothing. */
-    String sideKeyShown() { return settings.getString("openaiApiShown", hasSideKey() ? "저장됨" : ""); }
+    /** A key is being checked with OpenAI before it is kept. */
+    volatile boolean keyBusy;
+    /** The key as settings show it ("sk-…abcd"), kept when it was saved so the screen decrypts nothing. */
+    String keyShown() { return settings.getString(key("Shown"), connected() ? "저장됨" : ""); }
     /**
-     * Saves a key beside the sign-in after OpenAI was asked whether it knows it (its model list, no charge): one it refuses is not
-     * kept; one that could not be asked (no network) is kept and the line says so. Never a replacement of the connection.
+     * OpenAI API: keeps a key after OpenAI was asked whether it knows it (its model list, no charge; GptDecisions.checker): one it
+     * refuses is not kept; one that could not be asked (no network) is kept and notice says so. Then its model list is read.
      */
-    void saveSideKey(String key) {
+    void saveKey(String key) {
+        if (!api) throw new IllegalStateException("ChatGPT는 구독 로그인으로 연결해요. API 키는 OpenAI API에 넣어 주세요.");
         String value = key == null ? "" : key.strip();
         if (!dev.jun.gyeot.core.OpenAiDecisions.keyShape(value)) throw new IllegalArgumentException("OpenAI API 키 형식을 확인해 주세요 (sk-로 시작).");
-        sideBusy = true; sideNotice = "OpenAI에 키를 확인하는 중이에요…"; changed.run();
+        keyBusy = true; notice = "OpenAI에 키를 확인하는 중이에요…"; changed.run();
         network.execute(() -> {
+            boolean saved = false;
             try {
                 Boolean known = GptDecisions.checker.apply(value);
-                if (Boolean.FALSE.equals(known)) { sideNotice = "OpenAI가 이 키를 받지 않았어요 · 저장하지 않았어요"; return; }
-                secrets.put(SecretStore.OPENAI_API, value);
-                settings.edit().putString("openaiApiShown", dev.jun.gyeot.core.OpenAiDecisions.masked(value)).apply();
-                sideNotice = known == null ? "저장했어요 · 지금은 OpenAI에 확인하지 못했어요" : "저장했어요 · 음성조작 모델에서 GPT 디시전을 고를 수 있어요";
-            } catch (Exception failed) { sideNotice = "키를 저장하지 못했어요"; }
-            finally { sideBusy = false; main.post(changed); }
+                if (Boolean.FALSE.equals(known)) { notice = "OpenAI가 이 키를 받지 않았어요 · 저장하지 않았어요"; return; }
+                synchronized (this) { resetPhoneFormats(); save(obj("mode", "key", "apiKey", value)); }
+                settings.edit().putString(key("Shown"), dev.jun.gyeot.core.OpenAiDecisions.masked(value)).apply();
+                notice = known == null ? "저장했어요 · 지금은 OpenAI에 확인하지 못했어요" : "저장했어요";
+                saved = true;
+            } catch (Exception failed) { notice = "키를 저장하지 못했어요"; }
+            finally { keyBusy = false; main.post(changed); }
+            if (saved) refreshModels();
         });
     }
-    /** Deletes the side key; the sign-in stays. */
-    void removeSideKey() {
-        network.execute(() -> {
-            try { secrets.put(SecretStore.OPENAI_API, ""); settings.edit().remove("openaiApiShown").apply(); sideNotice = "API 키를 지웠어요"; }
-            catch (Exception failed) { sideNotice = "API 키를 지우지 못했어요"; }
-            main.post(changed);
-        });
+    /**
+     * The key a ChatGPT connection was made with before the split, taken out of it so OpenAI API can have it (AppStore, once);
+     * "" when it is a sign-in or nothing. The model and levels chosen with it go along.
+     */
+    synchronized String takeOldKey() {
+        if (api) return "";
+        try {
+            JSONObject stored = load();
+            if (stored == null || !"key".equals(stored.optString("mode"))) return "";
+            String old = stored.optString("apiKey").strip();
+            described = null; secrets.put(secret, ""); resetPhoneFormats();
+            return old;
+        } catch (Exception unreadable) { return ""; }
+    }
+    /** OpenAI API takes a key moved from the ChatGPT connection, with the model and levels chosen there, unless it has one. */
+    synchronized void takeOver(String old, String model, String levels) {
+        if (!api || old == null || old.isBlank() || connected()) return;
+        try {
+            save(obj("mode", "key", "apiKey", old));
+            SharedPreferences.Editor edit = settings.edit().putString(key("Shown"), dev.jun.gyeot.core.OpenAiDecisions.masked(old));
+            if (model != null && !model.isBlank()) edit.putString(key("Model"), model);
+            if (levels != null && !levels.isBlank()) edit.putString(key("Reasoning"), levels);
+            edit.apply();
+            notice = "ChatGPT에 넣었던 API 키를 여기로 옮겼어요";
+        } catch (Exception failed) { notice = "ChatGPT에 넣었던 API 키를 옮기지 못했어요 · 다시 넣어 주세요"; }
     }
     /** Bearer token for one request, refreshing a ChatGPT token first when it is about to expire. Call off the main thread. */
     synchronized String bearer() throws Exception {
         JSONObject stored = load();
-        if (stored == null) throw new IllegalStateException("설정에서 ChatGPT를 먼저 연결해 주세요.");
+        if (stored == null) throw new IllegalStateException(api ? "설정 → OpenAI API에서 API 키를 먼저 넣어 주세요." : "설정에서 ChatGPT를 먼저 연결해 주세요.");
         if (stored.optString("mode").equals("key")) return stored.getString("apiKey");
         if (!OpenAiProtocol.hasPlanScope(stored.optString("scope"))) throw new IllegalStateException("ChatGPT 플랜 사용 권한이 없어요. 설정에서 다시 로그인해 허용해 주세요.");
         long now = System.currentTimeMillis();
@@ -295,7 +325,7 @@ final class OpenAiAccount {
         try { refusals.put(tool, System.currentTimeMillis()); } catch (Exception ignored) {}
         settings.edit().putString(refusalKey(), refusals.toString()).apply(); changed.run();
     }
-    private String refusalKey() { return "openaiRefusedTools:" + (usesPlan() ? "plan" : "key"); }
+    private String refusalKey() { return key("RefusedTools:") + (usesPlan() ? "plan" : "key"); }
     private static final long REFUSAL_MS = 7L * 24 * 60 * 60 * 1000;
     /** Forces the next bearer() to refresh, after the API rejected an apparently valid token. */
     synchronized void expire() throws Exception {
@@ -330,15 +360,15 @@ final class OpenAiAccount {
     String modelsStatus() {
         if (modelsRefreshing) return "모델 목록 확인 중… 저장된 목록을 표시해요.";
         if (!modelsError.isBlank()) return "목록 갱신 실패 · 저장된 목록을 표시해요. " + modelsError;
-        long at = settings.getLong("openaiModelsAt", 0);
-        if (at == 0 || System.currentTimeMillis() < at || System.currentTimeMillis() - at >= MODELS_TTL_MS || !speedEpoch().equals(settings.getString("openaiModelsEpoch", "")))
+        long at = settings.getLong(key("ModelsAt"), 0);
+        if (at == 0 || System.currentTimeMillis() < at || System.currentTimeMillis() - at >= MODELS_TTL_MS || !speedEpoch().equals(settings.getString(key("ModelsEpoch"), "")))
             return "저장된 모델 목록이에요. 새로고침해 최신 목록을 확인해 주세요.";
         return models().length() == 0 ? "이 연결의 응답에 표시할 모델이 없어요. 다시 확인해 주세요." : MODELS_FRESH;
     }
     /** Local, allowlisted catalog evidence only; never includes credentials or raw response/error text. */
     String modelsDiagnostics() {
-        String report = speedEpoch().equals(settings.getString("openaiModelsDiagnosticsEpoch", ""))
-            ? settings.getString("openaiModelsDiagnostics", "") : "";
+        String report = speedEpoch().equals(settings.getString(key("ModelsDiagnosticsEpoch"), ""))
+            ? settings.getString(key("ModelsDiagnostics"), "") : "";
         String version = "";
         try { version = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName; } catch (Exception ignored) {}
         return "GPT 모델 목록 진단 · 앱 " + version + "\n"
@@ -349,13 +379,13 @@ final class OpenAiAccount {
     private void saveModelsDiagnostics(String epoch, String mode, int status, String outcome, JSONObject body, JSONArray shown) {
         synchronized (this) {
             if (!epoch.equals(speedEpoch())) return;
-            settings.edit().putString("openaiModelsDiagnostics", dev.jun.gyeot.core.GptCatalogDiagnostics.report(mode, System.currentTimeMillis(), status, outcome, body, shown).toString())
-                .putString("openaiModelsDiagnosticsEpoch", epoch).apply();
+            settings.edit().putString(key("ModelsDiagnostics"), dev.jun.gyeot.core.GptCatalogDiagnostics.report(mode, System.currentTimeMillis(), status, outcome, body, shown).toString())
+                .putString(key("ModelsDiagnosticsEpoch"), epoch).apply();
         }
     }
     void refreshModelsIfDue() {
-        long now = System.currentTimeMillis(), at = settings.getLong("openaiModelsAt", 0);
-        if (speedEpoch().equals(settings.getString("openaiModelsEpoch", "")) && at > 0 && now >= at && now - at < MODELS_TTL_MS) return;
+        long now = System.currentTimeMillis(), at = settings.getLong(key("ModelsAt"), 0);
+        if (speedEpoch().equals(settings.getString(key("ModelsEpoch"), "")) && at > 0 && now >= at && now - at < MODELS_TTL_MS) return;
         requestModels(false);
     }
     void refreshModelsAsync() { requestModels(true); }
@@ -390,8 +420,8 @@ final class OpenAiAccount {
                 if (!epoch.equals(speedEpoch())) return;
                 synchronized (modelSelectionLock) {
                     String selected = model();
-                    settings.edit().putString("openaiModels", catalog.toString()).putLong("openaiModelsAt", System.currentTimeMillis())
-                        .putString("openaiModelsEpoch", epoch).putString("openaiModel", OpenAiProtocol.refreshedModel(selected, catalog)).apply();
+                    settings.edit().putString(key("Models"), catalog.toString()).putLong(key("ModelsAt"), System.currentTimeMillis())
+                        .putString(key("ModelsEpoch"), epoch).putString(key("Model"), OpenAiProtocol.refreshedModel(selected, catalog)).apply();
                 }
                 modelsError = "";
                 saveModelsDiagnostics(epoch, mode, httpStatus, "ok", body, catalog);
@@ -414,9 +444,9 @@ final class OpenAiAccount {
                 try { revoked = load(); } catch (Exception e) { revoked = null; }
                 described = null;
                 resetPhoneFormats();
-                try { secrets.put(SecretStore.OPENAI, ""); } catch (Exception ignored) {}
+                try { secrets.put(secret, ""); } catch (Exception ignored) {}
             }
-            settings.edit().remove("openaiModels").apply(); notice("");
+            settings.edit().remove(key("Models")).remove(key("Shown")).apply(); notice(api ? "API 키를 지웠어요" : "");
             if (revoked == null || !revoked.optString("mode").equals("chatgpt") || revoked.optString("refreshToken").isEmpty()) return;
             try {
                 String endpoint = provider().optString("revocation_endpoint");

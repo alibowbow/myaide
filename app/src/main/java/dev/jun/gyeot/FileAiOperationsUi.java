@@ -141,6 +141,7 @@ final class FileAiOperationsUi {
             String key = WorkBook.CLAUDE.equals(engine) ? store.claude.key() : WorkBook.GEMINI.equals(engine) ? store.gemini.key() : "";
             String identity = switch(engine) {
                 case WorkBook.CHATGPT -> Long.toString(store.openai.workFormatGeneration());
+                case WorkBook.OPENAI -> "api:" + store.openaiApi.workFormatGeneration();
                 case WorkBook.GROK -> store.grok.connectionEpoch();
                 case WorkBook.NIM -> Long.toString(store.nim.generation());
                 case WorkBook.ANTIGRAVITY -> "agy";
@@ -155,7 +156,7 @@ final class FileAiOperationsUi {
     static String complete(AppStore store, Connection connection, String model, String effort, String instructions, String input, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         connection.check(store); guard.run();
         return switch (connection.engine) {
-            case WorkBook.CHATGPT -> OpenAiClient.complete(store.openai, model, web -> instructions, input, false, effort, "standard", guard, cancel).text;
+            case WorkBook.CHATGPT, WorkBook.OPENAI -> OpenAiClient.complete(store.gpt(connection.engine), model, web -> instructions, input, false, effort, "standard", guard, cancel).text;
             case WorkBook.CLAUDE -> claude(connection.key, model, store.claude.info(model), instructions, input, effort, guard, cancel);
             case WorkBook.GROK -> GrokWorkClient.complete(store.grok, model, web -> instructions, input, false, effort, guard, cancel).text;
             case WorkBook.NIM -> NimClient.complete(store.nim, Long.parseLong(connection.identity), model, instructions, input, guard, cancel).text;
@@ -174,7 +175,7 @@ final class FileAiOperationsUi {
         if (onText == null) return complete(store, connection, model, effort, instructions, input, guard, cancel);
         connection.check(store); guard.run();
         switch (connection.engine) {
-            case WorkBook.CHATGPT: return OpenAiClient.complete(store.openai, model, web -> instructions, input, false, effort, "standard", guard, cancel, onText).text;
+            case WorkBook.CHATGPT, WorkBook.OPENAI: return OpenAiClient.complete(store.gpt(connection.engine), model, web -> instructions, input, false, effort, "standard", guard, cancel, onText).text;
             case WorkBook.GROK: return GrokWorkClient.complete(store.grok, model, web -> instructions, input, false, effort, guard, cancel, onText).text;
             default: { String text = complete(store, connection, model, effort, instructions, input, guard, cancel); if (text != null) onText.accept(text); return text; }
         }

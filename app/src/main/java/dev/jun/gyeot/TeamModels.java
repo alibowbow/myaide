@@ -12,10 +12,10 @@ import org.json.*;
 final class TeamModels {
     private final AppStore store;
     private final String grokAccount, claudeKey, geminiKey, surface;
-    private final long nimGeneration, gptGeneration;
+    private final long nimGeneration, gptGeneration, apiGeneration;
     TeamModels(AppStore store) throws Exception { this(store, UsageLedger.WORK); }
     TeamModels(AppStore store, String surface) throws Exception {
-        this.store = store; this.surface = surface; grokAccount = store.grok.accountId(); nimGeneration = store.nim.generation(); gptGeneration = store.openai.workFormatGeneration();
+        this.store = store; this.surface = surface; grokAccount = store.grok.accountId(); nimGeneration = store.nim.generation(); gptGeneration = store.openai.workFormatGeneration(); apiGeneration = store.openaiApi.workFormatGeneration();
         claudeKey = store.claude.connected() ? key(store.claude::key) : "";
         geminiKey = store.gemini.connected() ? key(store.gemini::key) : "";
     }
@@ -78,6 +78,7 @@ final class TeamModels {
         try {
             switch (engine) {
                 case WorkBook.CHATGPT -> { if (gptGeneration != store.openai.workFormatGeneration()) throw new CancellationException(); }
+                case WorkBook.OPENAI -> { if (apiGeneration != store.openaiApi.workFormatGeneration()) throw new CancellationException(); }
                 case WorkBook.GROK -> store.grok.check(grokAccount);
                 case WorkBook.NIM -> store.nim.check(nimGeneration);
                 case WorkBook.ANTIGRAVITY -> { if (!store.antigravity.connected()) throw new CancellationException(); }
@@ -115,6 +116,8 @@ final class TeamModels {
                 case WorkBook.NIM -> NimClient.work(store.nim, nimGeneration, model, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.ANTIGRAVITY -> antigravity(model, effort, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROQ -> groq(model, effort, day, turns, context, pieces, stage, guard, control.request);
+                // OpenAI API: the same Responses API on the key, which takes code_interpreter (ChatGPT's plan refuses it), at standard speed.
+                case WorkBook.OPENAI -> WorkClient.run(store.openaiApi, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, "standard");
                 default -> WorkClient.run(store.openai, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, speed).noted(slower);
             };
         } catch (dev.jun.gyeot.core.ModelLimit refused) {

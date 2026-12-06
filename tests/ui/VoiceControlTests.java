@@ -997,16 +997,16 @@ public class VoiceControlTests {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>();
         VoiceControlService service = startMode(app, store, ears);
-        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString(SecretStore.OPENAI, "iv:sealed").commit();
-        ReflectionHelpers.setField(store.openai, "described", new org.json.JSONObject().put("mode", "chatgpt").put("plan", true).put("label", "구독"));
+        // GPT 디시전 is OpenAI API's (the API key's AI, apart from the ChatGPT sign-in).
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString(SecretStore.OPENAI_API, "iv:sealed").commit();
         java.util.function.Function<AppStore, String> realKey = VoiceControlService.gptDecisionKey;
         java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.gptDecisions, realGemini = VoiceControlService.decisions;
         GroqWork.Net realNet = GroqWork.net;
         List<org.json.JSONObject> asked = new ArrayList<>(); List<String> llm = new ArrayList<>(), gemini = new ArrayList<>(), keys = new ArrayList<>();
         org.json.JSONObject[] answer = {null};
         try {
-            assertTrue(store.ready(WorkBook.CHATGPT));
-            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.CHATGPT); scope.model(WorkBook.CHATGPT, dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID);
+            assertTrue(store.ready(WorkBook.OPENAI));
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.OPENAI); scope.model(WorkBook.OPENAI, dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID);
             VoiceControlService.gptDecisionKey = s -> "sk-test-0000000000000000";
             VoiceControlService.gptDecisions = (key, cancel) -> body -> {
                 keys.add(key);
@@ -1015,7 +1015,8 @@ public class VoiceControlTests {
             };
             VoiceControlService.decisions = (key, cancel) -> body -> { gemini.add(key); throw new IllegalStateException("not Gemini"); };
             GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
-            answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONArray().put(new org.json.JSONObject().put("name", "next").put("type", "choice").put("choice", "navigate").put("confidence", 0.92)));
+            answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONArray().put(new org.json.JSONObject().put("name", "next").put("type", "choice").put("choice", "navigate").put("confidence", 0.92)))
+                .put("usage", new org.json.JSONObject().put("input_tokens", 1200).put("output_tokens", 40));
             VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
             ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
             VoiceSteps_wait();
@@ -1036,6 +1037,15 @@ public class VoiceControlTests {
             assertEquals("디시전", VoiceControlService.lastTiming.how);
             assertTrue("then it acted", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
             assertTrue("the log names GPT 디시전 · " + store.phoneLogText(), store.phoneLogText().contains("음성조작 GPT 디시전 · navigate 92%"));
+            // Paid on the key: counted in OpenAI API's spending, its input only (Decisions bills no output).
+            // The ledger writes on its own thread, a moment later.
+            boolean counted = false;
+            for (int i = 0; i < 300 && !counted; i++) {
+                for (dev.jun.gyeot.core.Prices.Tokens t : store.usage.tokens(0))
+                    if (WorkBook.OPENAI.equals(t.company()) && dev.jun.gyeot.core.OpenAiDecisions.MODEL.equals(t.model()) && t.input() == 1200 && t.output() == 0) counted = true;
+                if (!counted) Thread.sleep(10);
+            }
+            assertTrue("GPT 디시전's tokens counted · " + store.usage.tokens(0), counted);
             // A refusal is no choice: the free AI (Groq) takes the words, nothing done by 디시전 itself.
             answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONArray().put(new org.json.JSONObject().put("name", "next").put("type", "refusal")));
             VoiceControlService.lastTiming = null; VoiceControlService.stages.clear(); llm.clear();
@@ -1049,13 +1059,12 @@ public class VoiceControlTests {
             VoiceControlService.lastTiming = null;
             ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
             VoiceSteps_wait();
-            assertTrue("where the key goes · " + store.phoneLogText(), store.phoneLogText().contains("OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → ChatGPT에서 키를 넣어 주세요 · 무료 AI가 판단"));
+            assertTrue("where the key goes · " + store.phoneLogText(), store.phoneLogText().contains("OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요 · 무료 AI가 판단"));
             assertTrue("nothing sent to OpenAI", asked.isEmpty());
             assertFalse("the free AI judged", llm.isEmpty());
         } finally {
             VoiceControlService.gptDecisionKey = realKey; VoiceControlService.gptDecisions = realClient; VoiceControlService.decisions = realGemini; GroqWork.net = realNet; service.onDestroy();
-            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.OPENAI).commit();
-            ReflectionHelpers.setField(store.openai, "described", null);
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.OPENAI_API).commit();
         }
     }
 
