@@ -121,7 +121,7 @@ final class MediaPlay {
         long began = now();
         String front = parts.front(), own = c.getPackageName();
         Look before = parts.look(c, "");
-        String pkg = PlayRequest.app(r.app, before.playing() == null ? "" : before.playing().pkg(), p -> parts.installed(c, p));
+        String pkg = PlayRequest.app(r.app, before.playing() == null ? "" : before.playing().pkg(), r.query, p -> parts.installed(c, p));
         if (pkg.isEmpty()) return obj("ok", false, "tool", PlayRequest.FUNCTION, "error_code", "no_player", "say", "노래나 영상을 틀 앱(유튜브, 멜론 …)이 이 폰에 없어요.");
         String label = MediaNow.label(c, pkg);
         log(c, "→ " + who + "재생 · " + label + " · ‘" + r.query + "’");

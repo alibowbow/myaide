@@ -243,6 +243,78 @@ public class PlayMediaTests {
     }
 
     /**
+     * 준 2026-12-06: "서태지 난알아요 재생해줄래? / 한로로 입춘 틀어줄래? / 유튜브뮤직에서 아일릿 노래 틀어줄래? => 유튜브 뮤직에서 재생",
+     * "유튜브에서 한로로 입춘 틀어줄래? => 유튜브에서 재생", "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서
+     * 노래틀기". Both apps on the phone, the YouTube app paused on a video (it was the default, and what plays there was a reason).
+     */
+    @Test public void aSongPlaysInYouTubeMusicUnlessYouTubeIsSaid() throws Exception {
+        installMusic();
+        for (String said : new String[]{"서태지 난알아요 재생해줄래?", "한로로 입춘 틀어줄래?", "유튜브뮤직에서 아일릿 노래 틀어줄래?"}) {
+            looks(); parts.searched.clear();
+            parts.looks.add(youtube("침착맨 라이브 다시보기", NowPlaying.PAUSED));
+            parts.looks.add(music("그 곡", NowPlaying.PLAYING));
+            PlayRequest asked = PlayRequest.of(said);
+            assertNotNull("an ask said as a question is a play: " + said, asked);
+            JSONObject result = play(asked);
+            List<Intent> opened = started();
+            assertFalse(said + " opened something", opened.isEmpty());
+            assertEquals(said + " → YouTube Music: " + opened, PlayRequest.YOUTUBE_MUSIC, opened.get(0).getPackage() != null ? opened.get(0).getPackage() : opened.get(0).getComponent().getPackageName());
+            assertEquals(said + " as the app's own play-from-search", android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH, opened.get(0).getAction());
+            assertTrue("YouTube's search is not asked for a song: " + parts.searched, parts.searched.isEmpty());
+            assertTrue(result.toString(), result.optString("say").startsWith("YouTube Music에서 "));
+        }
+        looks(); parts.searched.clear();
+        parts.looks.add(music("입춘", NowPlaying.PLAYING));
+        parts.looks.add(music("입춘", NowPlaying.PLAYING));
+        parts.looks.add(youtube("한로로 (HANRORO) - 입춘 Official MV", NowPlaying.PLAYING));
+        PlayRequest tube = PlayRequest.of("유튜브에서 한로로 입춘 틀어줄래?");
+        assertNotNull(tube);
+        JSONObject result = play(tube);
+        List<Intent> opened = started();
+        assertEquals("유튜브에서 … → YouTube, whatever YouTube Music plays: " + opened, YT, opened.get(0).getPackage());
+        assertEquals("https://www.youtube.com/watch?v=hanroro001", String.valueOf(opened.get(0).getData()));
+        assertTrue(result.toString(), result.optString("say").startsWith("YouTube에서 "));
+        // A video asked for with no player said is YouTube's.
+        looks();
+        parts.looks.add(null); parts.looks.add(null);
+        parts.looks.add(youtube("한로로 (HANRORO) - 입춘 Official MV", NowPlaying.PLAYING));
+        play(PlayRequest.of("한로로 입춘 뮤비 틀어 줘"));
+        assertEquals("a video → YouTube", YT, started().get(0).getPackage());
+    }
+    /** The session's looks from the first again. */
+    private void looks() { synchronized (parts.looks) { parts.looks.clear(); parts.looked = 0; } }
+    private static int count(String text, String part) { int n = 0; for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) n++; return n; }
+    /** 퍼레's play (음성조작's too): a model's own "app":"유튜브" for words that do not say it is no player, the words' player wins. */
+    @Test public void 퍼레sPlayGoesWhereHeSaidNotWhereTheModelWrote() throws Exception {
+        installMusic();
+        parts.front = "";
+        String[][] cases = {
+            {"{\"tool\":\"play\",\"query\":\"한로로 입춘\",\"app\":\"유튜브\"}", "한로로 입춘 틀어줄래?", PlayRequest.YOUTUBE_MUSIC},
+            {"{\"tool\":\"play\",\"query\":\"서태지 난알아요\"}", "서태지 난알아요 재생해줄래?", PlayRequest.YOUTUBE_MUSIC},
+            {"{\"tool\":\"play\",\"query\":\"아일릿 노래\",\"app\":\"YouTube\"}", "유튜브뮤직에서 아일릿 노래 틀어줄래?", PlayRequest.YOUTUBE_MUSIC},
+            {"{\"tool\":\"play\",\"query\":\"한로로 입춘\"}", "유튜브에서 한로로 입춘 틀어줄래?", YT},
+            {"{\"tool\":\"play\",\"query\":\"한로로 입춘\",\"app\":\"유튜브 뮤직\"}", "유튜브에서 한로로 입춘 틀어줄래?", YT}};
+        for (String[] c : cases) {
+            looks();
+            parts.looks.add(null); parts.looks.add(null);
+            parts.looks.add(YT.equals(c[2]) ? youtube("한로로 (HANRORO) - 입춘 Official MV", NowPlaying.PLAYING) : music("그 곡", NowPlaying.PLAYING));
+            while (shadow.getNextStartedActivity() != null) { /* the one before */ }
+            int done = count(app.store().phoneLogText(), "재생 확인");
+            BuddyVoice.Outcome o = BuddyActs.run(app, BuddyTalk.loose(c[0]), c[1], false);
+            assertTrue(c[1], o.leaves());
+            Intent first = null;
+            for (long until = System.currentTimeMillis() + 10_000; first == null && System.currentTimeMillis() < until; ) { shadowOf(Looper.getMainLooper()).idle(); first = shadow.getNextStartedActivity(); Thread.sleep(5); }
+            assertNotNull(c[1] + " opened a player", first);
+            assertEquals(c[1] + " · " + c[0], c[2], first.getPackage() != null ? first.getPackage() : first.getComponent().getPackageName());
+            // The play ends before the next begins (the session's looks are this one's).
+            String label = YT.equals(c[2]) ? "YouTube" : "YouTube Music";
+            for (long until = System.currentTimeMillis() + 10_000; count(app.store().phoneLogText(), "재생 확인") == done && System.currentTimeMillis() < until; ) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5); }
+            String log = app.store().phoneLogText();
+            assertTrue(log, log.contains("→ 퍼레 · 재생 · " + label + " · ‘" + BuddyTalk.loose(c[0]).optString("query") + "’") && count(log, "재생 확인") > done);
+        }
+    }
+
+    /**
      * 준 2026-12-03 (screenshot): "유튜브 뮤직 실행하고 한로로 입춘 틀어달라고 했는데 재생버튼을 안 눌러". YouTube Music took the
      * play-from-search for the misheard "한노로 잊춘 노래" as a search: its results page in front with 입춘 on top, the old song
      * paused in its player bar. The top result's 재생 is pressed, and 입춘 playing is what is said; the old song gets no signal.

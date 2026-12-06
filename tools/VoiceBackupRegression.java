@@ -160,7 +160,12 @@ public final class VoiceBackupRegression {
         check(VoiceDecision.options("유튜브 뮤직으로 한로로 입춘 틀어줘", List.of(), null, List.of()).criteria().get("play").contains("유튜브뮤직"), "the option names the player for the judge");
         // "유튜브 뮤직 앱으로" (YT Music opened) then "…입춘 틀어 줘": the player in front, when none is named.
         check(PlayRequest.YOUTUBE_MUSIC.equals(NowPlaying.playerFor("", PlayRequest.YOUTUBE_MUSIC)), "YT Music in front plays it");
-        check(NowPlaying.playerFor("", "com.android.chrome").isEmpty() && NowPlaying.playerFor("", "").isEmpty(), "no player in front: YouTube as before");
+        check(NowPlaying.playerFor("", "com.android.chrome").isEmpty() && NowPlaying.playerFor("", "").isEmpty(), "no player in front: the default");
+        check(NowPlaying.playerFor("", PlayRequest.YOUTUBE).isEmpty(), "the YouTube app in front is no reason for a song");
+        JSONObject asked = VoiceDecision.options("한로로 입춘 틀어줄래?", List.of(), null, List.of()).acts().get("play");
+        check(asked != null && !asked.has("app") && "한로로 입춘".equals(asked.optString("query")), "an ask said as a question is a play: " + asked);
+        JSONObject tubed = VoiceDecision.options("유튜브에서 한로로 입춘 틀어줄래?", List.of(), null, List.of()).acts().get("play");
+        check(tubed != null && PlayRequest.YOUTUBE.equals(tubed.optString("app")) && "한로로 입춘".equals(tubed.optString("query")), "유튜브에서 …: " + tubed);
         check("com.iloen.melon".equals(NowPlaying.playerFor("com.iloen.melon", PlayRequest.YOUTUBE_MUSIC)), "a player named wins over the one in front");
         // 준: "운전하니까 안보이지 전방주시해야되는데", "폰화면을 못보자나": a question is said aloud, plainly.
         JSONObject send = new JSONObject().put("act", "do").put("tool", "message").put("who", "엄마").put("text", "곧 도착");

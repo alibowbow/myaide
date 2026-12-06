@@ -84,18 +84,20 @@ public final class NowPlaying {
         return false;
     }
     /**
-     * The player a play request with no player named goes to: the one named in the words, else a player that is in front now
-     * (2026-12-03 기록: "유튜브 뮤직 앱으로" opened YT Music, then "…입춘 틀어 줘" played in the YouTube app), else "" (YouTube).
+     * The player a play request with no player named goes to: the one named in the words, else a music player that is in front
+     * now (2026-12-03 기록: "유튜브 뮤직 앱으로" opened YT Music, then "…입춘 틀어 줘" played in the YouTube app), else "" (the
+     * default: YouTube Music, PlayRequest.app). The YouTube app in front is no reason (준: "기본적으로 노래는 유튜브뮤직에서 틀고 /
+     * 앞에 유튜브라고 붙이면 유튜브에서 노래틀기").
      */
     public static String playerFor(String named, String front) { return playerFor(named, front, List.of()); }
     /**
      * With the phone's media sessions: a music player that plays now (or was paused on a song) when none is named or in front
      * (2026-12-05 01:35 기록: YouTube Music played 입춘 behind Naver Maps, "안너로 사랑하게 될 거야 틀어줘" went to the YouTube app).
-     * The YouTube app's own session is no reason: a play with no player said goes there anyway.
+     * The YouTube app's own session is no reason, nor the YouTube app in front: only "유튜브에서 …" plays a song there.
      */
     public static String playerFor(String named, String front, List<Snapshot> sessions) {
         if (named != null && !named.isEmpty()) return named;
-        if (front != null && isPlayer(front)) return front;
+        if (front != null && music(front)) return front;
         if (sessions == null) return "";
         for (Snapshot s : sessions) if (s != null && s.moving() && music(s.pkg())) return s.pkg();
         for (Snapshot s : sessions) if (s != null && PAUSED.equals(s.state()) && s.titled() && music(s.pkg())) return s.pkg();

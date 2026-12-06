@@ -1061,7 +1061,8 @@ final class BuddyActs {
         return said(BuddyTricks.clock(java.time.ZonedDateTime.now().plusSeconds(ms / 1000)) + "까지는 먼저 말 안 걸게. 부르면 바로 대답할게!");
     }
     /**
-     * 유튜브·음악 앱에서 찾아 틀기 (준: "유튜브 열고 최신곡 틀게!"라고만 하고 안 틀었다): the app said (YouTube when none), and what
+     * 유튜브·음악 앱에서 찾아 틀기 (준: "유튜브 열고 최신곡 틀게!"라고만 하고 안 틀었다): the app 준 said (none: a song in YouTube
+     * Music, a video in YouTube; 준: "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서 노래틀기"), and what
      * was asked really started, the voice assistant's way (MediaPlay): on YouTube the first real video its own search finds
      * (its results page only showed the list before), in a music app its play-from-search, then checked by the player's own
      * session. One that did not play is kept in 퍼레가 못 한 일 with why, and the phone log says each step.
@@ -1083,18 +1084,20 @@ final class BuddyActs {
         String q = dev.jun.gyeot.core.PlayRequest.tidy(act.optString("query")), named = appKey(act.optString("app")), raw = act.optString("app").strip();
         android.content.pm.PackageManager pm = context.getPackageManager();
         // The players by the words for them (NowPlaying.PLAYERS, the voice assistant's too), or by the package PlayRequest gives.
-        String pkg = PACKAGE.matcher(raw).matches() ? raw : dev.jun.gyeot.core.NowPlaying.player(named);
-        // No player in the act, but one in the words heard ("유튜브 뮤직으로 한로로 입춘 틀어 줘" while the model left app out): that
-        // one, never YouTube by default over a player the user named.
-        if (pkg.isEmpty() && raw.isEmpty()) { dev.jun.gyeot.core.PlayRequest said = dev.jun.gyeot.core.PlayRequest.of(HEARD.get()); if (said != null && !said.app.isEmpty()) pkg = said.app; }
-        // None named at all: a player in front now plays it (YT Music just opened), else the music app that plays or was
-        // paused on a song (YT Music behind Naver Maps), else YouTube below.
-        if (pkg.isEmpty() && raw.isEmpty()) pkg = dev.jun.gyeot.core.NowPlaying.playerFor("", PhoneService.frontApp(), sessions(context));
-        if (pkg.isEmpty()) pkg = null;
-        if (pkg == null && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
-        if (pkg == null) pkg = dev.jun.gyeot.core.PlayRequest.YOUTUBE;
+        String model = PACKAGE.matcher(raw).matches() ? raw : dev.jun.gyeot.core.NowPlaying.player(named);
+        // The player is the one 준 said: one in the words heard wins ("유튜브 뮤직으로 한로로 입춘 틀어 줘" while the model left app
+        // out, or wrote another), and the model's own "유튜브" for words that do not say it is no player named (PlayRequest.named:
+        // "한로로 입춘 틀어줄래?" played in the YouTube app because the model filled app in).
+        String pkg = dev.jun.gyeot.core.PlayRequest.named(model, HEARD.get());
+        boolean unnamed = raw.isEmpty() || pkg.isEmpty() && !model.isEmpty();
+        // None named at all: a music app in front now plays it (Melon just opened), else the music app that plays or was paused
+        // on a song (YT Music behind Naver Maps); a video asked for is YouTube's (MediaPlay: PlayRequest.app).
+        if (pkg.isEmpty() && unnamed && !dev.jun.gyeot.core.PlayRequest.video(q)) pkg = dev.jun.gyeot.core.NowPlaying.playerFor("", PhoneService.frontApp(), sessions(context));
+        if (pkg.isEmpty() && !unnamed && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
+        // Still none: MediaPlay takes the default (PlayRequest.app: a song in YouTube Music, a video in YouTube, then what is here).
         if (q.isEmpty()) {
-            Intent launch = pm.getLaunchIntentForPackage(pkg);
+            if (pkg.isEmpty()) pkg = dev.jun.gyeot.core.PlayRequest.app("", "", "", p -> pm.getLaunchIntentForPackage(p) != null);
+            Intent launch = pkg.isEmpty() ? null : pm.getLaunchIntentForPackage(pkg);
             if (launch == null) return fail("그 앱이 이 휴대폰에 없어.", "store:" + act.optString("app"));
             return started(context, DeviceActionRunner.start(context, launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), overlay), "", true);
         }
@@ -1107,7 +1110,7 @@ final class BuddyActs {
             // It did not open after all (the screen locked meanwhile): 퍼레 says so while it listens, the tap opens the way through.
             if (!result.optBoolean("started", true) && late != null) late.notShown(result.optString("app", player), android.provider.Settings.canDrawOverlays(context) ? "" : "overlay");
             if (result.optBoolean("playing") || result.optBoolean("ok") && !result.optBoolean("checked", true)) return;
-            BuddyMisses.add(context, heard, "play " + q + " · " + player, result.optString("say", "찾아 틀라고 했는데 음악이 안 나와요"),
+            BuddyMisses.add(context, heard, "play " + q + " · " + (player.isEmpty() ? result.optString("app") : player), result.optString("say", "찾아 틀라고 했는데 음악이 안 나와요"),
                 result.optBoolean("checked", true) ? "" : "notices", BuddyMisses.NOT_PLAYING);
         });
         return new BuddyVoice.Outcome("", true, null);

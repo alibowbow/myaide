@@ -4402,7 +4402,13 @@ public final class AssistantService extends Service {
                 session.tool(id, name, notices); continue;
             }
             if (dev.jun.gyeot.core.NowPlaying.FUNCTION.equals(name)) { mediaStatus(session, id); continue; }
-            if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(name)) { playMedia(session, id, name, dev.jun.gyeot.core.PlayRequest.of(args)); continue; }
+            if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(name)) {
+                // The player is the one the user said (PlayRequest.named): the voice's own "유튜브" for words that name none is left
+                // out, so the song plays in YouTube Music. The words when they are in (a hand-off's own; else the input's).
+                dev.jun.gyeot.core.LiveDelegations.Open playHand = session.handedOff(id);
+                String playSaid = playHand != null ? playHand.heard() : currentWordsHeard() ? browserOriginal.original(browserVoiceInput) : "";
+                playMedia(session, id, name, dev.jun.gyeot.core.PlayRequest.of(args, playSaid)); continue;
+            }
             if (dev.jun.gyeot.core.HiFi.FUNCTION.equals(name)) { hifi(session, id, args); continue; }
             if (DeviceActions.NAMES.contains(name)) { deviceAction(session, id, name, args); continue; }
             if (dev.jun.gyeot.core.CalendarQuery.VOICE.contains(name)) { calendarFor(session, id, name, args); continue; }

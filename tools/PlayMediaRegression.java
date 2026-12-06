@@ -98,7 +98,9 @@ final class PlayMediaRegression {
         PlayRequest t = PlayRequest.fromTask(task, "유튜브 들어가서 한로로 노래 저 한로로 노래 틀어줘");
         check(t != null, "a phone_task that is a play"); same(YT, t.app, "its app"); same("한로로", t.query, "its text, said by the user, is the search");
         PlayRequest u = PlayRequest.fromTask(obj("request", "한로로 입춘 재생", "app", "YouTube", "text", "한로로 입춘"), "한로로 입춘 틀어줘");
-        same(YT, u.app, "the app from the task when the words name none"); same("한로로 입춘", u.query, "the search");
+        same("", u.app, "the voice's own YouTube for words that name none is no player said (the default: YouTube Music)"); same("한로로 입춘", u.query, "the search");
+        same(MELON, PlayRequest.fromTask(obj("request", "한로로 입춘 재생", "app", "멜론", "text", "한로로 입춘"), "한로로 입춘 틀어줘").app, "another app from the task when the words name none");
+        same(YT, PlayRequest.fromTask(obj("request", "한로로 입춘 재생", "app", "YouTube"), "").app, "no words yet: the task's app");
         check(PlayRequest.fromTask(obj("request", "유튜브에서 한로로 입춘 틀기", "text", "입춘"), "카톡으로 엄마한테 곧 간다고 보내줘") == null, "the user's words decide, not the voice's request");
         same("한로로 입춘", PlayRequest.fromTask(obj("request", "유튜브에서 한로로 입춘 틀기"), "").query, "no words yet: the voice's request");
         check(PlayRequest.fromTask(obj("request", "유튜브에서 한로로 검색해서 댓글 달기"), "") == null, "a task that is more stays a task");
@@ -113,12 +115,69 @@ final class PlayMediaRegression {
     static void choosing() {
         Set<String> here = Set.of(YT, MELON);
         same(MELON, PlayRequest.app(MELON, YT, here::contains), "the one named wins");
-        same(YT, PlayRequest.app("", YT, here::contains), "the one playing now");
+        same(YT, PlayRequest.app("", YT, here::contains), "no YouTube Music here: YouTube");
         same(MELON, PlayRequest.app("", MELON, here::contains), "the one paused now (Melon)");
-        same(YT, PlayRequest.app("", NMAP, here::contains), "the map is no player: YouTube");
-        same(YT, PlayRequest.app("com.spotify.music", "", here::contains), "named but not here: YouTube");
+        same(YT, PlayRequest.app("", NMAP, here::contains), "the map is no player: YouTube, with no YouTube Music here");
+        same(YT, PlayRequest.app("com.spotify.music", "", here::contains), "named but not here: YouTube, with no YouTube Music here");
         same(MELON, PlayRequest.app("", "", Set.of(MELON)::contains), "no YouTube: the player here");
         same("", PlayRequest.app("", "", p -> false), "no player at all");
+        // 준: "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서 노래틀기".
+        String YTM = PlayRequest.YOUTUBE_MUSIC;
+        Set<String> phone = Set.of(YT, YTM, MELON);
+        same(YTM, PlayRequest.app("", "", "한로로 입춘", phone::contains), "a song with no player said: YouTube Music");
+        same(YTM, PlayRequest.app("", YT, "한로로 입춘", phone::contains), "the YouTube app playing a video is no reason: YouTube Music");
+        same(YTM, PlayRequest.app("", NMAP, "서태지 난알아요", phone::contains), "over the map: YouTube Music");
+        same(YT, PlayRequest.app(YT, YTM, "한로로 입춘", phone::contains), "유튜브 said: YouTube, whatever plays");
+        same(YTM, PlayRequest.app(YTM, YT, "아일릿 노래", phone::contains), "유튜브 뮤직 said");
+        same(MELON, PlayRequest.app("", MELON, "아이유 밤편지", phone::contains), "Melon plays now: there, as before");
+        same(YTM, PlayRequest.app("com.spotify.music", "", "아이유", phone::contains), "named but not here: YouTube Music");
+        same(YTM, PlayRequest.app("", YT, phone::contains), "nothing known of the ask: YouTube Music");
+        for (String v : new String[]{"침착맨 영상", "한로로 입춘 뮤비", "뉴진스 직캠", "오늘 뉴스", "무한도전 예능", "먹방 브이로그", "KBS 뉴스 9"}) {
+            check(PlayRequest.video(v), "a video: " + v);
+            same(YT, PlayRequest.app("", MELON, v, phone::contains), "a video is YouTube's: " + v);
+        }
+        for (String v : new String[]{"한로로 입춘", "서태지 난알아요", "아일릿 노래", "드라마 OST", "영화 음악", "라디오 음악", "아이유 신곡", "잔잔한 플레이리스트", ""})
+            check(!PlayRequest.video(v), "a song: " + v);
+        same(YTM, PlayRequest.app("", "", "침착맨 영상", Set.of(YTM, MELON)::contains), "a video with no YouTube here: YouTube Music");
+
+        // His four sentences: an ask said as a question is a play, and the player is the one said.
+        PlayRequest seo = PlayRequest.of("서태지 난알아요 재생해줄래?"), spring = PlayRequest.of("한로로 입춘 틀어줄래?"),
+            illit = PlayRequest.of("유튜브뮤직에서 아일릿 노래 틀어줄래?"), tube = PlayRequest.of("유튜브에서 한로로 입춘 틀어줄래?");
+        check(seo != null && seo.app.isEmpty() && "서태지 난알아요".equals(seo.query), "재생해줄래?: " + seo);
+        check(spring != null && spring.app.isEmpty() && "한로로 입춘".equals(spring.query), "틀어줄래?: " + spring);
+        check(illit != null && YTM.equals(illit.app) && "아일릿 노래".equals(illit.query), "유튜브뮤직에서 … 틀어줄래?: " + illit);
+        check(tube != null && YT.equals(tube.app) && "한로로 입춘".equals(tube.query), "유튜브에서 … 틀어줄래?: " + tube);
+        same(YTM, PlayRequest.app(seo.app, YT, seo.query, phone::contains), "서태지 난알아요 → YouTube Music");
+        same(YTM, PlayRequest.app(spring.app, "", spring.query, phone::contains), "한로로 입춘 → YouTube Music");
+        same(YTM, PlayRequest.app(illit.app, YT, illit.query, phone::contains), "유튜브뮤직에서 아일릿 노래 → YouTube Music");
+        same(YT, PlayRequest.app(tube.app, YTM, tube.query, phone::contains), "유튜브에서 한로로 입춘 → YouTube");
+        for (String w : new String[]{"한로로 입춘 틀어 줄래요?", "한로로 입춘 좀 틀어주실래요?", "한로로 입춘 재생해 줄 수 있어?", "한로로 입춘 들려줄래?", "퍼레야 한로로 입춘 틀어줄래?", "한로로 입춘 재생시켜 줄래?", "한로로 입춘 틀어 볼래?"})
+            check(PlayRequest.of(w) != null && "한로로 입춘".equals(PlayRequest.of(w).query), "an ask as a question: " + w + " → " + PlayRequest.of(w));
+        for (String w : new String[]{"한로로 입춘 틀어줄까?", "한로로 입춘 틀었어?", "지금 뭐 재생 중이야?", "이 노래 누가 틀어줄래? 너야?", "한로로 입춘 재생돼?", "한로로? 입춘 틀어줄래?", "영화 볼래?"})
+            check(PlayRequest.of(w) == null, "a question is no request: " + w + " → " + PlayRequest.of(w));
+        same("next", PlayRequest.mediaKey("다음 곡 틀어줄래?"), "the next song asked as a question is the key");
+        check(PlayRequest.of("다음 곡 틀어줄래?") == null, "and no search for 다음 곡");
+        same("pause", PlayRequest.mediaKey("노래 멈춰 줄래?"), "pause asked so");
+        same("", PlayRequest.mediaKey("다음 곡 있어?"), "a question about it is no key, as before");
+
+        // The player is the one he said: a model's own 유튜브 for words that do not say it is none (the song played in the YouTube app).
+        same("", PlayRequest.named("유튜브", "한로로 입춘 틀어줄래?"), "the model's 유튜브, not said");
+        same("", PlayRequest.named(YT, "서태지 난알아요 재생해줄래?"), "the model's package, not said");
+        same(YT, PlayRequest.named("유튜브", "유튜브에서 한로로 입춘 틀어줄래?"), "said: YouTube");
+        same(YT, PlayRequest.named("", "유튜브에서 한로로 입춘 틀어줄래?"), "said, the model left it out");
+        same(YT, PlayRequest.named("유튜브 뮤직", "유튜브로 한로로 입춘 틀어 줘"), "said 유튜브, the model wrote another");
+        same(YTM, PlayRequest.named("유튜브", "유튜브 뮤직에서 아일릿 노래 틀어줄래?"), "유튜브 뮤직 said, the model wrote 유튜브");
+        same(YTM, PlayRequest.named("YouTube", "유튜브뮤직으로 틀어 줘 아일릿 노래"), "유튜브뮤직 in one word");
+        same(MELON, PlayRequest.named("멜론", "아이유 밤편지 틀어 줘"), "another player the model wrote stays");
+        same(YT, PlayRequest.named("유튜브", ""), "no words heard: the model's");
+        same(YT, PlayRequest.named("유튜브", "한로로 입춘"), "words that are no ask (an answer to 뭘 틀까): the model's");
+        same("", PlayRequest.named("", "한로로 입춘 틀어 줘"), "none anywhere");
+        check(PlayRequest.saysYouTube("유튜브에서 틀어") && PlayRequest.saysYouTube("유투브로") && PlayRequest.saysYouTube("YouTube에서") && !PlayRequest.saysYouTube("유튜브 뮤직에서") && !PlayRequest.saysYouTube("유튜브뮤직") && !PlayRequest.saysYouTube("YouTube Music") && !PlayRequest.saysYouTube("한로로 입춘"), "유튜브 said, never 유튜브 뮤직");
+        same(YT, PlayRequest.of(obj("query", "한로로 입춘", "app", "유튜브"), "유튜브에서 한로로 입춘 틀어줄래?").app, "play_media with the words: said");
+        same("", PlayRequest.of(obj("query", "한로로 입춘", "app", "유튜브"), "한로로 입춘 틀어줄래?").app, "play_media with the words: not said");
+        same(YT, PlayRequest.of(obj("query", "한로로 입춘", "app", "유튜브"), "").app, "play_media with no words yet: the model's");
+        PlayRequest tasked = PlayRequest.fromTask(obj("request", "유튜브에서 한로로 입춘 재생", "app", "YouTube"), "한로로 입춘 틀어줄래?");
+        check(tasked != null && tasked.app.isEmpty() && "한로로 입춘".equals(tasked.query), "a phone_task's own YouTube for words that name none: " + tasked);
         List<MyTube.Video> found = List.of(
             new MyTube.Video("live000001", "한로로 입춘 라이브", "채널", "", MyTube.LIVE, "", ""),
             new MyTube.Video("short00001", "입춘 #shorts", "채널", "", MyTube.SHORT, "", ""),
@@ -269,8 +328,11 @@ final class PlayMediaRegression {
         NowPlaying.Snapshot youtube = new NowPlaying.Snapshot(YT, "YouTube", "쇼츠", "", NowPlaying.PLAYING, -1, -1, true, true, false, "");
         same(PlayRequest.YOUTUBE_MUSIC, NowPlaying.playerFor("", NMAP, List.of(ytm)), "YouTube Music playing behind the map");
         same(PlayRequest.YOUTUBE_MUSIC, NowPlaying.playerFor("", NMAP, List.of(youtube, ytmPaused)), "paused on a song, the YouTube app's video aside");
-        same("", NowPlaying.playerFor("", NMAP, List.of(youtube)), "only the YouTube app: YouTube as before");
-        same("", NowPlaying.playerFor("", NMAP, List.of()), "nothing: YouTube as before");
+        same("", NowPlaying.playerFor("", NMAP, List.of(youtube)), "only the YouTube app: the default (YouTube Music)");
+        same("", NowPlaying.playerFor("", NMAP, List.of()), "nothing: the default");
+        same("", NowPlaying.playerFor("", YT, List.of(youtube)), "the YouTube app in front is no reason for a song");
+        same(PlayRequest.YOUTUBE_MUSIC, NowPlaying.playerFor("", YT, List.of(youtube, ytmPaused)), "YouTube in front, YouTube Music paused on a song");
+        same(MELON, NowPlaying.playerFor("", MELON, List.of()), "Melon in front");
         same(MELON, NowPlaying.playerFor(MELON, NMAP, List.of(ytm)), "a player named wins");
         same(PlayRequest.YOUTUBE_MUSIC, NowPlaying.playerFor("", PlayRequest.YOUTUBE_MUSIC, List.of(new NowPlaying.Snapshot(MELON, "Melon", "x", "", NowPlaying.PLAYING, -1, -1, true, true, false, ""))), "the player in front wins over another playing");
 

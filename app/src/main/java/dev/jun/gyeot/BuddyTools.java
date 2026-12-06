@@ -39,8 +39,10 @@ final class BuddyTools {
         .put(fn("navigate", "목적지까지 길안내를 시작한다(네이버 지도). 저장된 자주 가는 곳은 그 부르는 말 그대로 쓴다.",
             props("destination", "string", "목적지: 부르는 말(집, 회사), 장소 이름이나 주소", "mode", new String[]{"car", "public", "walk", "bicycle"}, "이동 수단(걸어서=walk, 버스·지하철=public, 자전거=bicycle, 차=car), 말하지 않았으면 빼기"), "destination"))
         .put(fn("navigate_end", "지금 하는 길안내(내비게이션)를 끝낸다. '내비게이션 종료해 줘', '길안내 꺼 줘', 길안내 중의 '종료해 줘'.", props()))
-        .put(fn("play", "유튜브·유튜브 뮤직·멜론·스포티파이에서 노래나 영상을 찾아 튼다.",
-            props("query", "string", "찾을 노래·영상 (예: 아이유 신곡)", "app", "string", "앱 이름, 말하지 않았으면 빼기"), "query"))
+        // 준: "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서 노래틀기": the default is in the first sentence
+        // (음성조작's short line keeps only that), and app is only what was said (BuddyActs.play leaves a model's own 유튜브 out).
+        .put(fn("play", "노래·영상을 찾아 튼다(앱을 말하지 않으면 유튜브 뮤직). '유튜브에서 …'라고 하면 유튜브, 멜론·스포티파이도 말하면 거기서.",
+            props("query", "string", "찾을 노래·영상 (예: 아이유 신곡)", "app", "string", "말한 앱만(유튜브에서=유튜브), 아니면 빼기"), "query"))
         .put(fn("media", "지금 나오는 음악·영상을 조작한다: 다음 곡, 이전 곡, 멈춤, 다시 틀기. 무엇을 틀지 묻지 말고 바로.", props("command", new String[]{"play", "pause", "next", "previous"}, "play=다시 틀기, pause=멈춤, next=다음 곡, previous=이전 곡"), "command"))
         // 들퍼레 하이파이: YouTube Music driven and checked (core/HiFi's one declaration, the same for every AI of the app)
         .put(dev.jun.gyeot.core.HiFi.tool())
