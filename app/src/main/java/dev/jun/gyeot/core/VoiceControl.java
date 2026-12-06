@@ -164,7 +164,7 @@ public final class VoiceControl {
     public static final Set<String> TOOLS = Set.of("open_app", "close_app", "navigate", "map_search", "play", "media", "volume", "brightness",
         "phone_setting", "settings", "torch", "rotation", "video_fullscreen", "phone_key", "navigate_end", "alarm", "timer", "show_alarms", "show_timers", "call", "message", "share", "email",
         "camera", "gallery", "contacts", "calendar_add", "calendar_view", "memo", "recorder", "app_settings", "downloads", "search", "open_url",
-        "home_page", "macro", "phone_job", "translate", HiFi.FUNCTION);
+        "home_page", "self_open", "lp_deck", "browser_tab", "browser_panel", "macro", "phone_job", "translate", HiFi.FUNCTION);
     /** A tool's values that must be there, or the call is nothing (an empty open_app opens nothing). */
     static final Map<String, List<String>> REQUIRED = Map.ofEntries(
         Map.entry("open_app", List.of("app")), Map.entry("navigate", List.of("destination")), Map.entry("map_search", List.of("query")),
@@ -174,7 +174,8 @@ public final class VoiceControl {
         Map.entry("open_url", List.of("url")), Map.entry("share", List.of("text")), Map.entry("message", List.of("text")),
         Map.entry("app_settings", List.of("app")), Map.entry("home_page", List.of("page")), Map.entry("memo", List.of("text")),
         Map.entry("phone_job", List.of("request")), Map.entry("calendar_add", List.of("title")), Map.entry("translate", List.of("text")),
-        Map.entry("phone_key", List.of("key")), Map.entry(HiFi.FUNCTION, List.of("do")));
+        Map.entry("phone_key", List.of("key")), Map.entry("self_open", List.of("screen")), Map.entry("lp_deck", List.of("deck")),
+        Map.entry("browser_tab", List.of("tab")), Map.entry("browser_panel", List.of("open")), Map.entry(HiFi.FUNCTION, List.of("do")));
     /** Tools that reach another person: while something plays they wait for a spoken yes (a lyric "엄마한테 전화해" never calls). */
     public static final Set<String> CONTACT = Set.of("call", "message", "share", "email");
 
@@ -386,7 +387,7 @@ public final class VoiceControl {
      */
     public static boolean sameAct(JSONObject a, JSONObject b) {
         if (a == null || b == null || !a.optString("tool").equals(b.optString("tool")) || a.optString("tool").isEmpty()) return false;
-        for (String key : new String[]{"destination", "app", "query", "who", "text", "key", "mode", "setting", "request", "element", "command", "direction"})
+        for (String key : new String[]{"destination", "app", "query", "who", "text", "key", "mode", "setting", "request", "element", "command", "direction", "screen", "deck", "tab"})
             if (!VoiceControl.flat(a.optString(key)).equals(VoiceControl.flat(b.optString(key)))) return false;
         return true;
     }
