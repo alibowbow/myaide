@@ -69,7 +69,7 @@ public final class VoiceControl {
         boolean question = QUESTION.matcher(t).find() || raw.endsWith("?") || raw.endsWith("？");
         if (BARE_STOP.matcher(t).matches()) return busy && BARE_END.matcher(t).matches() ? Command.NONE : Command.STOP;
         if (question) return Command.NONE;
-        if (t.contains("모델") && !off) return Command.NONE;
+        if ((t.contains("모델") || SpokenModels.asked(raw)) && !off) return Command.NONE;
         if ((control || voice) && off) return Command.STOP;
         if (!control && voice && CHANGE.matcher(t).find()) return switchSaid(raw, busy) ? Command.TO_VOICE : Command.NONE;
         if (control && (CHANGE.matcher(t).find() || t.length() <= 8)) return Command.TO_CONTROL;
