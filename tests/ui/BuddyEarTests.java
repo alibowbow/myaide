@@ -629,6 +629,8 @@ public class BuddyEarTests {
         ScopedModels.buddy(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "low");
         assertEquals(BuddyTalk.CUSTOM, BuddyTalk.brain(app));
         assertEquals(WorkBook.CHATGPT, BuddyTalk.answerers(store).get(0).engine());
+        // Tonight's digest (BuddyTalk.dream, 2 to 6 at night) counted as done: run in those hours, it asked the quick brain too.
+        app.getSharedPreferences("buddyTalk", android.content.Context.MODE_PRIVATE).edit().putString("dreamt", java.time.LocalDate.now().toString()).commit();
         List<String> groq = new CopyOnWriteArrayList<>(), asked = new CopyOnWriteArrayList<>(), rules = new CopyOnWriteArrayList<>();
         java.util.concurrent.atomic.AtomicLong leadDelay = new java.util.concurrent.atomic.AtomicLong();
         GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
