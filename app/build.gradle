@@ -100,8 +100,11 @@ android {
         //  모델이 제멋대로 쓴 "유튜브"는 버리고, "…틀어줄래? · 재생해줄래?"처럼 물음으로 한 부탁도 틀기)
         // (0.4.779: LP를 지정하거나 LP 화면에서 곡을 요청하면 그 재생기로 바로 전달)
         // (0.4.780: 유튜브 뮤직은 찾은 곡·가수 목록의 주소로 틀기, 잘못 들은 가수·곡 이름은 들은 노래로 고치기)
-        versionCode 806
-        versionName '0.4.781'
+        // (0.4.782: 음성조작 들퍼레 자기제어 — 메타 레이더·휴대폰 보안·나의학교·연구실·작업창 등 내부 화면 통합(core/SelfControl),
+        //  LP↔카세트 전환·재개, AI 브라우저 대화창 열기/닫기·탭 전환, 오인식·모델 변경 보강·디시전 앱 후보 45개 압축;
+        //  홈 화면 바로가기에 작업창·AI 브라우저 추가; 메인 화면 통역 ▾·받아쓰기 ▾에서 모델 변경 및 지금 적용)
+        versionCode 807
+        versionName '0.4.782'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
