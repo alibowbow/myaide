@@ -36,6 +36,8 @@ public final class VoiceDecision {
     public record Options(Map<String, String> criteria, Map<String, JSONObject> acts) {}
     /** The apps offered at most (the API takes 255 options in all). */
     public static final int APPS = 150;
+    /** Compact cap for app choices so Decision confidence is not diluted across 150+ unrelated apps. */
+    public static final int APPS_SLIM = 45;
     /** Screen elements offered at most. */
     public static final int TAPS = 40;
 
@@ -84,6 +86,33 @@ public final class VoiceDecision {
      * The options for these words: ignore and stop first, the fixed acts, the acts their own words give, the apps (by use, at
      * most APPS), and the screen's tappable elements (DecisionPhone's reading; at most TAPS, none when null).
      */
+    /** Picks apps relevant to the utterance first, then fills up to APPS_SLIM in recency order. */
+    static List<App> pickApps(String words, List<App> apps) {
+        if (apps == null || apps.isEmpty()) return List.of();
+        if (apps.size() <= APPS_SLIM) return apps;
+        String w = words == null ? "" : words.strip();
+        String flat = w.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}]+", "");
+        String[] parts = w.isEmpty() ? new String[0] : w.split("\\s+");
+        List<App> matched = new ArrayList<>(), rest = new ArrayList<>();
+        for (App app : apps) {
+            if (app == null || app.label() == null || app.label().isBlank()) continue;
+            String label = app.label().strip();
+            String lflat = label.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}]+", "");
+            boolean hit = !flat.isEmpty() && !lflat.isEmpty() && (flat.contains(lflat) || lflat.contains(flat));
+            if (!hit) {
+                for (String p : parts) {
+                    if (p.length() < 2) continue;
+                    if (alike(p, label) || sounds(p, label)) { hit = true; break; }
+                }
+            }
+            if (hit) matched.add(app); else rest.add(app);
+        }
+        List<App> out = new ArrayList<>(Math.min(APPS_SLIM, matched.size() + rest.size()));
+        for (App a : matched) { if (out.size() < APPS_SLIM) out.add(a); }
+        for (App a : rest) { if (out.size() < APPS_SLIM) out.add(a); }
+        return out;
+    }
+
     public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings) { return options(words, apps, screen, settings, false); }
     /** navigating: road guidance runs now, so ending it is a choice too. */
     public static Options options(String words, List<App> apps, JSONObject screen, List<String> settings, boolean navigating) { return options(words, apps, screen, settings, navigating, "", false); }
@@ -153,9 +182,15 @@ public final class VoiceDecision {
             : drives ? "Hand the owner's words to the AI of the screen in front (" + inFront + "), which works on that screen: open a new tab or a site, search, press a link or button, scroll, read or sum up the page, answer about it, or anything else for that screen no option above does"
             : "Hand the owner's request to the AI of the screen in front (" + inFront + "): a question or a request for it, or anything no option above does",
             obj("act", "ask", "request", said));
+        // Self-control destinations and front-screen UI actions (메타 레이더, 휴대폰 보안, 카세트 모드, AI 대화창 …).
+        for (SelfControl.Option self : SelfControl.decisionOptions(words, drives)) {
+            if (c.size() >= DecisionPhone.OPTIONS - 2) break;
+            put(c, acts, self.key(), self.description(), self.act());
+        }
         int n = 0;
-        for (App app : apps == null ? List.<App>of() : apps) {
-            if (n >= APPS || app == null || app.label() == null || app.label().isBlank()) continue;
+        for (App app : pickApps(words, apps)) {
+            if (n >= APPS_SLIM || c.size() >= DecisionPhone.OPTIONS) break;
+            if (app == null || app.label() == null || app.label().isBlank()) continue;
             put(c, acts, "open_" + n, "Open the app “" + clip(app.label().strip(), 40) + "”", obj("act", "do", "tool", "open_app", "app", app.label().strip()));
             n++;
         }
