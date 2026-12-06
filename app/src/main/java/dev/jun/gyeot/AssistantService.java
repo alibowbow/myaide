@@ -101,7 +101,9 @@ public final class AssistantService extends Service {
     private PowerManager.WakeLock wake;
     private volatile LiveVoiceSession voice;
     private volatile GeminiSession transcriber, worker;
+    private volatile BatchDictation batchDictation;
     private volatile TranslationSession interpreter;
+    private final ExecutorService dictationWork = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-dictation"); t.setDaemon(true); return t; });
     private final ExecutorService analysis = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-analysis"); t.setDaemon(true); return t; });
     /** search_web calls from voice and research sessions, one at a time. */
     private final ExecutorService searches = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-search"); t.setDaemon(true); return t; });
@@ -434,7 +436,10 @@ public final class AssistantService extends Service {
         if (engine != null && !VoiceCredentials.usable(store, engine)) throw new IllegalStateException(VoiceCredentials.assistantMissing(store, engine));
         // 통역 on GPT Realtime Translate needs an OpenAI key, not the Gemini key (core/OpenAiVoice).
         boolean gptInterpreter = INTERPRETER.equals(mode) && dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine()) && OpenAiVoices.usable(store);
-        String key = engine == null && !gptInterpreter ? key() : store.secrets.get();
+        String dictEngine = DICTATION.equals(mode) ? store.dictationEngine() : "";
+        boolean batchDict = DICTATION.equals(mode) && !dev.jun.gyeot.core.VoiceControl.STT_GEMINI.equals(dictEngine);
+        if (batchDict) { String missing = dictationMissing(dictEngine); if (!missing.isEmpty()) throw new IllegalStateException(missing); }
+        String key = engine == null && !gptInterpreter && !batchDict ? key() : store.secrets.get();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw new IllegalStateException("음성 시작에는 마이크 권한이 필요해요.");
         if (store.recording) throw new IllegalStateException("녹음 중에는 음성 대화를 시작할 수 없어요. 녹음을 멈춘 뒤 시작해 주세요.");
         // One microphone: the main chat's spoken conversation ends first (what it said stays in the chat), however this call started.
@@ -472,13 +477,14 @@ public final class AssistantService extends Service {
         long epoch = ++voiceEpoch;
         watchMedia(epoch); watchDrive(epoch);
         voiceStartupAt=SystemClock.elapsedRealtime();firstVoiceInputAt=0;firstVoiceAudio=false;firstVoiceProgress=false;voiceAskedAt=0;voiceDroppedAt=0;
-        callLatency = INTERPRETER.equals(mode) ? null : DiagnosticsExport.voiceLatency(this).begin(dictation ? "dictation" : "live", dictation ? GeminiProtocol.TRANSCRIBE : connectedModel());
+        callLatency = INTERPRETER.equals(mode) ? null : DiagnosticsExport.voiceLatency(this).begin(dictation ? "dictation" : "live", dictation ? store.dictationModelId() : connectedModel());
         // 켤 때 인사하기: no loading for the assistant. It listens from the first moment, since the microphone's pre-roll keeps
         // what is said until the socket is ready, and it greets once the microphone is on; offline it
         // says so instead. With the switch off, and for interpretation and dictation, the start is as it always was.
         store.voiceLink = !callGreets ? dev.jun.gyeot.core.VoiceLink.CONNECTING : store.voiceNetwork.offline() ? dev.jun.gyeot.core.VoiceLink.OFFLINE : dev.jun.gyeot.core.VoiceLink.WARMING;
         store.status(!callGreets ? "음성 연결 중…" : store.voiceNetwork.offline() ? VoiceNetwork.OFFLINE : listeningStatus());
-        if (dictation) connectTranscriber(epoch);
+        if (batchDict) startBatchDictation(epoch, dictEngine);
+        else if (dictation) { store.connectedVoiceModel = GeminiProtocol.TRANSCRIBE; connectTranscriber(epoch); }
         else { connectVoice(epoch, ""); if (captionsOn) connectTranscriber(epoch); }
         // Start capture while the initial sockets negotiate. Each connection keeps
         // only a bounded, memory-only pre-roll; optional captions cannot delay it.
@@ -941,6 +947,7 @@ public final class AssistantService extends Service {
     private void connectInterpreter(long epoch) {
         dev.jun.gyeot.core.InterpreterConfig pair = voiceOptions.interpreter;
         boolean gpt = gptInterprets(epoch, pair);
+        String geminiModel = store.interpreterGeminiModel();
         java.util.Map<String, StringBuilder> lines = new java.util.LinkedHashMap<>();
         Runnable commit = () -> {
             for (var line : lines.entrySet()) {
@@ -998,7 +1005,7 @@ public final class AssistantService extends Service {
                     return;
                 }
                 // 4 Live Translate not opened for this key (no such model for it, or its free-tier limit): 3.5 Live Translate, once.
-                if (!gpt && !voiceEverReady && GeminiProtocol.translateRefused(reason)) {
+                if (!gpt && !voiceEverReady && GeminiProtocol.TRANSLATE.equals(geminiModel) && GeminiProtocol.translateRefused(reason)) {
                     store.phoneLog("  · 통역 · Gemini 4 Live Translate가 이 키로 열리지 않아 3.5 Live Translate로 연결 · " + GeminiProtocol.explain(reason));
                     store.status("4 Live Translate가 열리지 않아 3.5 Live Translate로 연결하는 중…");
                     main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && interpreter == self[0]) connectInterpreter(epoch); });
@@ -1008,11 +1015,11 @@ public final class AssistantService extends Service {
                 else voiceError(epoch, gpt ? reason : "Live Translate 연결: " + GeminiProtocol.explain(reason));
             }); }
         };
-        TranslationSession session = gpt ? new TranslationSession(pair, heard, GptTranslate.factory(store, pair)) : new TranslationSession(voiceKey, pair, heard);
+        TranslationSession session = gpt ? new TranslationSession(pair, heard, GptTranslate.factory(store, pair)) : new TranslationSession(voiceKey, geminiModel, pair, heard);
         self[0] = session; interpreter = session;
         finishVoiceCaptions = commit;
         translationCaptionCommit = () -> { if (liveTranslation(epoch, session)) commit.run(); };
-        store.connectedVoiceModel = gpt ? dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL : GeminiProtocol.translateModel();
+        store.connectedVoiceModel = gpt ? dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL : geminiModel;
         session.connect();
     }
     /**
@@ -1082,15 +1089,34 @@ public final class AssistantService extends Service {
      * for the assistant and start a directional record for Translate. Pending phone calls must finish first.
      */
     private void applySettings() {
-        if (!store.voiceActive || DICTATION.equals(store.voiceMode)) return;
+        if (!store.voiceActive) return;
         if (phoneRun != null || phonePending > 0) { store.error("폰 조작이 끝난 뒤에 적용해 주세요. 지금 바꾸면 진행 중인 폰 요청이 끊겨요."); return; }
         long epoch = voiceEpoch;
+        if (DICTATION.equals(store.voiceMode)) {
+            String dictEngine = store.dictationEngine();
+            boolean batchDict = !dev.jun.gyeot.core.VoiceControl.STT_GEMINI.equals(dictEngine);
+            if (batchDict) { String missing = dictationMissing(dictEngine); if (!missing.isEmpty()) { store.error(missing); return; } }
+            else if (voiceKey.isBlank()) { try { voiceKey = key(); } catch (Exception missing) { store.error(message(missing, "")); return; } }
+            LiveVoiceSession oldT = transcriber; transcriber = null; if (oldT != null) oldT.close();
+            BatchDictation oldB = batchDictation; batchDictation = null; if (oldB != null) oldB.close();
+            store.appliedSettings = store.sessionSettings();
+            store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING;
+            store.status("바뀐 받아쓰기 모델로 다시 연결하는 중…");
+            store.transcript("안내", "받아쓰기 모델: " + AppStore.modelLabel(store.dictationModelId()));
+            if (batchDict) startBatchDictation(epoch, dictEngine);
+            else { store.connectedVoiceModel = GeminiProtocol.TRANSCRIBE; connectTranscriber(epoch); }
+            return;
+        }
         // 음성 비서 엔진 may have changed too: the next connection runs on the one set now, with its own sign-in or key.
         RealtimeVoice.Kind engine = ASSISTANT.equals(store.voiceMode) ? store.assistantRealtime() : null;
         if (engine != null && !VoiceCredentials.usable(store, engine)) { store.error(VoiceCredentials.assistantMissing(engine)); return; }
-        if (engine == null && ASSISTANT.equals(store.voiceMode) && voiceKey.isBlank()) {
+        boolean interpreting = INTERPRETER.equals(store.voiceMode);
+        boolean needGeminiKey = (engine == null && ASSISTANT.equals(store.voiceMode))
+            || (interpreting && !(dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine()) && OpenAiVoices.usable(store)));
+        if (needGeminiKey && voiceKey.isBlank()) {
             try { voiceKey = key(); } catch (Exception missing) { store.error(message(missing, "")); return; }
         }
+        if (interpreting) gptInterpreterRefusedEpoch = -1;
         boolean sameEngine = engine == voiceEngine;
         voiceEngine = engine;
         GeminiProtocol.Options next = store.options(!captionsOn); next.greeted = callGreets;
@@ -1098,11 +1124,10 @@ public final class AssistantService extends Service {
         realtimeOptions(next);
         closeVoiceConnection(); // Commit old-language captions before changing the target or record.
         next.recap = recap(); voiceOptions = next; store.appliedSettings = store.sessionSettings();
-        if (INTERPRETER.equals(store.voiceMode)) store.startSession(INTERPRETER, store.language());
+        if (interpreting) store.startSession(INTERPRETER, store.language());
         voiceHandle = ""; helloOnReady = ASSISTANT.equals(store.voiceMode) ? GeminiProtocol.SETTINGS_APPLIED : null;
-        boolean interpreting = INTERPRETER.equals(store.voiceMode);
-        store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status(interpreting ? "바뀐 통역 언어로 다시 연결하는 중…" : "바뀐 음성 설정으로 다시 연결하는 중…");
-        store.transcript("안내", interpreting ? "통역: " + store.translationDirection() : "바뀐 설정으로 이어서 말할게요.");
+        store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status(interpreting ? "바뀐 통역 설정으로 다시 연결하는 중…" : "바뀐 음성 설정으로 다시 연결하는 중…");
+        store.transcript("안내", interpreting ? "통역: " + store.translationDirection() + " · " + AppStore.modelLabel(store.interpreterDisplayModel()) : "바뀐 설정으로 이어서 말할게요.");
         main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
     }
     /** The last dozen caption lines, for a replacement session to pick the conversation up. */
@@ -3070,6 +3095,7 @@ public final class AssistantService extends Service {
         committedPhoneInput = -1; measuredPhoneInput = -1;
         connectionRevision++;
         LiveVoiceSession old = voice; voice = null; if (old != null) old.close();
+        BatchDictation oldBatch = batchDictation; batchDictation = null; if (oldBatch != null) oldBatch.close();
         TranslationSession oldInterpreter = interpreter; interpreter = null;
         if (oldInterpreter != null) { String unplayed = oldInterpreter.report(); if (!unplayed.isEmpty()) store.phoneLog("  · 통역 · " + unplayed); oldInterpreter.close(); }
         clearScreenLook(false);
@@ -3109,6 +3135,85 @@ public final class AssistantService extends Service {
         }, delay);
         if (oldInterpreter != null) oldInterpreter.afterClosed(reconnect);
         else if (old == null) reconnect.run(); else old.afterClosed(reconnect);
+    }
+    private String dictationMissing(String engine) {
+        return switch (engine) {
+            case dev.jun.gyeot.core.VoiceControl.STT_WHISPER -> store.groq.connected() ? "" : "Groq API 키가 없어요. 설정 → AI 연결 → Groq에서 넣어 주세요.";
+            case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> store.elevenlabs.connected() ? "" : "ElevenLabs API 키가 없어요. 설정 → 목소리와 대화에서 넣어 주세요.";
+            case dev.jun.gyeot.core.VoiceControl.STT_GPT -> OpenAiVoices.usable(store) ? "" : "OpenAI API 키가 없어요. 설정 → AI 연결 → OpenAI API에서 넣어 주세요.";
+            default -> "";
+        };
+    }
+    private boolean liveBatch(long epoch, BatchDictation session) { return epoch == voiceEpoch && session == batchDictation && store.voiceActive; }
+    private void startBatchDictation(long epoch, String dictEngine) {
+        BatchDictation next = new BatchDictation(epoch, dictEngine);
+        batchDictation = next;
+        store.connectedVoiceModel = store.dictationModelId();
+        voiceReady(epoch);
+    }
+    /** Utterance-based dictation on Groq Whisper, ElevenLabs Scribe, or GPT Transcribe when chosen on the main screen. */
+    private final class BatchDictation {
+        private static final int MAX_BYTES = 16000 * 2 * 28;
+        private final long epoch;
+        private final String engine;
+        private final dev.jun.gyeot.core.SpeechGate gate = dev.jun.gyeot.core.SpeechGate.voice(100, dev.jun.gyeot.core.VoiceSteps.HANG_MS);
+        private ByteArrayOutputStream utterance = new ByteArrayOutputStream();
+        private final AtomicReference<Runnable> cancel = new AtomicReference<>();
+        private volatile boolean closed;
+        BatchDictation(long epoch, String engine) { this.epoch = epoch; this.engine = engine; }
+        synchronized void audio(byte[] pcm) {
+            if (closed) return;
+            dev.jun.gyeot.core.SpeechGate.Step step = gate.push(pcm);
+            if (step.opened()) main.post(() -> { if (liveBatch(epoch, this)) { store.interim = "듣고 있어요…"; touch(); store.changed(); } });
+            for (byte[] f : step.send()) utterance.write(f, 0, f.length);
+            if (step.closed() || utterance.size() >= MAX_BYTES) flush();
+        }
+        private void flush() {
+            byte[] audio = utterance.toByteArray(); utterance = new ByteArrayOutputStream();
+            if (audio.length < 16000 * 2 * 3 / 10) {
+                main.post(() -> { if (liveBatch(epoch, this) && "듣고 있어요…".equals(store.interim)) { store.interim = ""; store.changed(); } });
+                return;
+            }
+            main.post(() -> { if (liveBatch(epoch, this)) { store.interim = "받아 적는 중…"; touch(); store.changed(); } });
+            dictationWork.execute(() -> transcribe(audio));
+        }
+        private void transcribe(byte[] pcm) {
+            if (closed) return;
+            try {
+                byte[] audio = pcm;
+                if (dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(engine) && audio.length > dev.jun.gyeot.core.Scribe.MOST_BYTES)
+                    audio = java.util.Arrays.copyOf(audio, dev.jun.gyeot.core.Scribe.MOST_BYTES);
+                if (dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(engine) && audio.length > dev.jun.gyeot.core.OpenAiVoice.MOST_BYTES)
+                    audio = java.util.Arrays.copyOf(audio, dev.jun.gyeot.core.OpenAiVoice.MOST_BYTES);
+                byte[] wav = new byte[44 + audio.length];
+                System.arraycopy(VoiceControlService.wavHeader(audio.length), 0, wav, 0, 44);
+                System.arraycopy(audio, 0, wav, 44, audio.length);
+                String text = switch (engine) {
+                    case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> store.elevenlabs.transcribe(wav, cancel);
+                    case dev.jun.gyeot.core.VoiceControl.STT_GPT -> OpenAiVoices.transcribe(store, wav, List.of(), cancel);
+                    default -> GroqWork.words(wav, "", cancel);
+                };
+                if (closed) return;
+                if (text == null) {
+                    main.post(() -> { if (liveBatch(epoch, this)) voiceError(epoch, "받아쓰기 연결: Groq Whisper를 사용할 수 없어요."); });
+                    return;
+                }
+                String clean = text.replace('\n', ' ').strip();
+                main.post(() -> {
+                    if (!liveBatch(epoch, this)) return;
+                    if (!clean.isEmpty()) { touch(); captionHeard(clean, false); }
+                    else store.interim = "";
+                    store.changed();
+                });
+            } catch (Exception failed) {
+                if (!closed) main.post(() -> { if (liveBatch(epoch, this)) voiceError(epoch, "받아쓰기 연결: " + message(failed, "연결을 확인해 주세요")); });
+            }
+        }
+        synchronized void close() {
+            closed = true;
+            Runnable stop = cancel.getAndSet(null);
+            if (stop != null) stop.run();
+        }
     }
     private void connectTranscriber(long epoch) {
         GeminiSession[] self = new GeminiSession[1];
@@ -3224,7 +3329,7 @@ public final class AssistantService extends Service {
         LiveVoiceSession v = voice, t = transcriber;
         if (INTERPRETER.equals(store.voiceMode)) { if (interpreter == null || !interpreter.ready) return; }
         else if (!dictation && (v == null || !v.ready())) return;
-        if (dictation && (t == null || !t.ready())) return;
+        if (dictation && batchDictation == null && (t == null || !t.ready())) return;
         startMicrophone(epoch);
         if(!store.voiceActive || epoch!=voiceEpoch)return;
         store.voiceLink = dev.jun.gyeot.core.VoiceLink.READY;
@@ -3263,6 +3368,7 @@ public final class AssistantService extends Service {
                 // yet) the words wait in the call's pre-roll instead of being dropped.
                 if (v == null || !v.audio(pcm)) { dev.jun.gyeot.core.VoiceStartupAudio held = firstWords; if (held != null) GeminiSession.hold(held, pcm); }
                 if (t != null) t.audio(pcm);
+                BatchDictation bd = batchDictation; if (bd != null) bd.audio(pcm);
             }
             @Override public void error(String message) { main.post(() -> voiceError(epoch, message)); }
         };
@@ -3673,6 +3779,7 @@ public final class AssistantService extends Service {
         LiveVoiceSession v = voice, t = transcriber; voice = null; transcriber = null;
         if (v != null) v.close();
         if (t != null) t.close();
+        BatchDictation bd = batchDictation; batchDictation = null; if (bd != null) bd.close();
         dev.jun.gyeot.core.VoiceStartupAudio held = firstWords; firstWords = null; if (held != null) held.clear();
         refusedSettings.clear();
         if (bubble != null) { bubble.close(); bubble = null; }
