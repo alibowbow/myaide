@@ -92,8 +92,10 @@ android {
         //  UI 전수조사 — 메뉴 카드가 폴드에서 레일을 덮던 자리, 두 줄에서 잘리던 메뉴 안내, 휴대폰 보안 메뉴 순서와 주석,
         //  넓은 창의 폭 전체 버튼, 음성조작 말풍선의 ✓, 사용량의 브라우저 넘겨받기 차례, 잘리던 힌트·설명들)
         // (0.4.775 덧: 퍼레를 부른 뒤에는 그 앞에 시작한 산책의 말을 하지 않음 — 첫 빌드가 이 검사에서 떨어짐)
-        versionCode 800
-        versionName '0.4.775'
+        // (0.4.776: 에이전트 팀 자동이 역할마다 맞는 모델을 여러 AI에 나눠 앉힘 — 전에는 Neon 작업창이면 조사원만 빼고 다 Neon;
+        //  ElevenLabs 남은 크레딧을 설정·사용량에 늘 보이고, 못 읽으면 까닭과 키 설정 줄을 남김)
+        versionCode 801
+        versionName '0.4.776'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

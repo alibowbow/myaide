@@ -4149,12 +4149,15 @@ public final class MainActivity extends Activity {
     private void refreshElevenLabs() {
         if (elevenLabsBox == null) return;
         ElevenLabsAccount e = store.elevenlabs;
+        // Asked first (at most once in two minutes), so the page below is drawn already asking and its answer draws it again.
+        e.refresh(false);
         String seen = e.connected() + "|" + e.version + "|" + e.busy + "|" + e.notice;
         if (seen.equals(lastElevenLabs)) return;
+        // The state the page is drawn from, taken before it is drawn: an answer that comes while it is drawn (the read is on its
+        // own thread and can be quick) differs from it and draws it again. Taken after, it hid that answer for good.
+        lastElevenLabs = seen;
         elevenLabsBox.removeAllViews();
         elevenLabsBox.addView(new ElevenLabsUi(this, ui, store, () -> showTab(2)).page());
-        // After the page asked (ElevenLabsAccount.refresh), so that ask does not draw it twice.
-        lastElevenLabs = e.connected() + "|" + e.version + "|" + e.busy + "|" + e.notice;
     }
     /** The typecast rows' minute; refreshTypecastUsage posts it again while one shows. */
     private final Runnable typecastMinute = this::refreshTypecastUsage;
