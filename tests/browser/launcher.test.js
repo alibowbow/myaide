@@ -1936,41 +1936,46 @@ async function open(browser, at, bridge, pages, scale, config) {
     for (let i = 0; i < 40 && await p.evaluate(() => boards[0]._inPlay() || document.querySelector('.buddy').classList.contains('walking')); i++) await p.clock.runFor(500);
     await p.evaluate(() => { boards[0]._careOn = false; });
   };
-  await check('through a talk 퍼레 walks about its playground, up and down too, and out of it on its own to free places of the page, never standing over a widget or a folder, its bubble on the screen; back when the talk ends; where the page is full of folders it stays above them', async () => {
+  await check('through a talk 퍼레 walks about its playground, up and down too, and beside it in its zone at the top: never down the page under App Library\'s line, never standing over a widget, its bubble on the screen; where the page is full of folders it stays above them', async () => {
     const p = calling.page;
     await calmDown(p);
     // Its playground here (the free floor right of the widgets): a hand wide on a phone, which is why it goes out of it too.
     const ground = await p.evaluate(() => { const xs = [], ys = []; for (let i = 0; i < 300; i++) { const s = boards[0]._spot(); xs.push(s.x); ys.push(s.y); } return {w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys)}; });
     assert(ground.w >= 60 && ground.h >= 20, 'a playground to walk: ' + JSON.stringify(ground));
-    // Wherever it may stand out of its playground, on a stroll of its own or called, its drawn body is on the page: room at
-    // the screen's sides for its moves (a wiggle or a skip goes 11 px past its body at rest) and above the shortcuts. Asked
-    // of every place there is, with chance of its own (the talk below runs as the page's seed has it): a talk picks a dozen,
+    // Wherever it may stand, on a stroll of its own or called, it is in its zone at the top (준, 2026-12-06: "퍼레 윗구역에만
+    // 있게 해줘 아래로 안 내려오게"): no place lies under its playground's floor, the line above App Library's name. (The
+    // build before brought it down the page among the folders, to right above the shortcuts.) And its drawn body is on
+    // the page: room at the screen's sides for its moves (a wiggle or a skip goes 11 px past its body at rest). Asked of
+    // every place there is, with chance of its own (the talk below runs as the page's seed has it): a talk picks a dozen,
     // and in the build one of them was 2 px over the screen's right edge, which no run here had come by. (Its place was
     // reckoned from a box 4 px narrower than its body on each side, 2 px off the screen's edge.)
     const room = await p.evaluate(() => {
       const b = boards[0], bd = document.querySelector('.buddy'), still = document.createElement('style'), chance = Math.random;
       still.textContent = '.buddy,.buddy *{animation:none!important}'; document.head.appendChild(still);   // its body at rest, whatever move is on
-      const m = (bd.style.transform || '').match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/), x = m ? +m[1] : 0, y = m ? +m[2] : 0, r = bd.querySelector('.body').getBoundingClientRect();
+      const m = (bd.style.transform || '').match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/), x = m ? +m[1] : 0, y = m ? +m[2] : 0, r = bd.querySelector('.body').getBoundingClientRect(), box = bd.getBoundingClientRect();
       still.remove();
       const vw = document.documentElement.clientWidth, low = Math.min(...Array.from(document.querySelectorAll('#shorts, .dock, .pager')).filter(e => e.offsetHeight > 0 && e.children.length).map(e => e.getBoundingClientRect().top).concat([document.documentElement.clientHeight]));
-      const got = {strolls: 0, calls: 0, left: 1e9, right: 1e9, above: 1e9};
-      const see = s => { got.left = Math.min(got.left, r.left - x + s.x); got.right = Math.min(got.right, vw - (r.right - x + s.x)); got.above = Math.min(got.above, low - (r.bottom - y + s.y)); };
+      const line = document.querySelector('.lib-head').getBoundingClientRect().top;
+      const got = {strolls: 0, calls: 0, beside: 0, left: 1e9, right: 1e9, above: 1e9, asked: 0};
+      // above: how far its box (as the layout has it) ends over App Library's line at that place
+      const see = s => { got.left = Math.min(got.left, r.left - x + s.x); got.right = Math.min(got.right, vw - (r.right - x + s.x)); got.above = Math.min(got.above, line - (box.bottom - y + s.y)); if (s.out) got.beside++; };
       let own = 7; Math.random = () => (own = (own * 16807) % 2147483647) / 2147483647;
       try {
-        for (let i = 0; i < 2000; i++) { const s = b._pagePlace(0, 3000); if (s && s.out) { got.strolls++; see(s); } }
-        for (let vy = 60; vy < low + 40; vy += 9) for (let vx = 0; vx <= vw; vx += 4) { const s = b._standFor(vx, vy); if (s && s.out) { got.calls++; see(s); } }
+        for (let i = 0; i < 2000; i++) { const s = b._pagePlace(0, 3000); if (s) { got.strolls++; see(s); } }
+        // called from everywhere on the page, down to under the shortcuts
+        for (let vy = 60; vy < low + 40; vy += 9) for (let vx = 0; vx <= vw; vx += 4) { got.asked++; const s = b._standFor(vx, vy); if (s) { got.calls++; see(s); } }
       } finally { Math.random = chance; }
       return got;
     });
-    assert(room.strolls >= 500 && room.calls >= 500, 'places out of its playground to look at: ' + JSON.stringify(room));
+    assert(room.strolls >= 500 && room.calls >= 200 && room.asked >= 5000, 'places to look at, asked for all over the page: ' + JSON.stringify(room));
+    assert(room.above >= 0, 'in its zone at the top, wherever it stands: never under App Library\'s line: ' + JSON.stringify(room));
     assert(room.left >= 14 && room.right >= 14, 'room at the screen\'s sides for its moves, wherever it stands: ' + JSON.stringify(room));
-    assert(room.above >= 8, 'above the shortcuts, wherever it stands: ' + JSON.stringify(room));
     const look = () => p.evaluate(() => {
       const bd = document.querySelector('.buddy'), r = bd.querySelector('.body').getBoundingClientRect(), m = (bd.style.transform || '').match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)/), bub = bd.querySelector('.bubble'), br = bub.getBoundingClientRect();
       const x = m ? +m[1] : 0, y = m ? +m[2] : 0, lib = document.querySelector('.lib-head').getBoundingClientRect(), all = bd.getBoundingClientRect(), going = bd.classList.contains('walking') || bd.classList.contains('skipping');
       const things = Array.from(document.querySelectorAll('#home .when > *, #home .grid > .card, #home .mini-pill, #home .stack, #home .short, #home .lib-head > *')).filter(el => el.offsetParent && el.offsetWidth > 0).map(reachRect);
       const low = Math.min(...Array.from(document.querySelectorAll('#shorts, .dock, .pager')).filter(e => e.offsetHeight > 0 && e.children.length).map(e => e.getBoundingClientRect().top).concat([document.documentElement.clientHeight]));
-      return {x, y, going, bottom: r.bottom, home: x <= 0 && y >= -10 && all.bottom <= lib.top + 8,
+      return {x, y, going, bottom: r.bottom, home: x <= 0 && y >= -10 && all.bottom <= lib.top + 8, low: all.bottom > lib.top + 8,
         hit: !going && things.some(o => r.left < o.right - 6 && r.right > o.left + 6 && r.top < o.bottom - 14 && r.bottom > o.top + 14),
         off: bub.classList.contains('on') && !going && (br.left < 0 || br.right > document.documentElement.clientWidth + 1 || br.top < 0 || br.bottom > low + 6),
         edge: r.left < 0 || r.right > document.documentElement.clientWidth || r.bottom > low};
@@ -1978,14 +1983,14 @@ async function open(browser, at, bridge, pages, scale, config) {
     const states = [['listening', '오늘은'], ['thinking', '오늘은 뭐 하지'], ['speaking', '음, 산책은 어때? 바람이 좋대.', 5000], ['listening', ''], ['speaking', '아니면 집에서 영화도 좋고!', 5000], ['listening', '그럼']];
     /** A talk of rounds times half a minute, looked at five times a second. */
     const talk = async rounds => {
-      const got = {places: new Set(), xs: [], ys: [], over: 0, off: 0, right: 0, edge: 0, outs: 0, trips: 0};
+      const got = {places: new Set(), xs: [], ys: [], over: 0, off: 0, right: 0, edge: 0, outs: 0, trips: 0, low: 0};
       let wasHome = true;
       for (let round = 0; round < rounds; round++) for (const [st, text, ms] of states) {
         await p.evaluate(([st, text, ms]) => launcher.voice(st, text, ms || 0), [st, text, ms]);
         for (let t = 0; t < 5200; t += 200) {
           await p.clock.runFor(200);
           const s = await look();
-          got.places.add(s.x + ',' + s.y); if (s.hit) got.over++; if (s.off) got.off++; if (s.edge) got.edge++;
+          got.places.add(s.x + ',' + s.y); if (s.hit) got.over++; if (s.off) got.off++; if (s.edge) got.edge++; if (s.low) got.low++;
           if (s.home) { got.xs.push(s.x); got.ys.push(s.y); if (s.x > 0) got.right++; } else if (!s.going) got.outs++;
           if (!s.going) { if (wasHome && !s.home) got.trips++; wasHome = s.home; }
         }
@@ -2004,21 +2009,20 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert.strictEqual(inside.over, 0, 'never standing over the clock, a card or a button');
     assert.strictEqual(inside.off, 0, 'its bubble on the screen as it goes');
     assert.strictEqual(inside.right, 0, 'never right of its corner');
-    // As it is: out of its playground too, on its own, to free places of the page.
+    assert.strictEqual(inside.low, 0, 'never under App Library\'s line');
+    // As it is (not kept in): the same walks, beside its playground too where its zone has a free place; never down the page.
     const roam = await talk(4);
-    assert(roam.trips >= 1 && roam.outs >= 10, 'out of its playground on its own, and a while there: trips ' + roam.trips + ', samples out ' + roam.outs);
+    assert(roam.places.size >= 12, 'many places through a two-minute talk, as it is: ' + roam.places.size);
+    assert.strictEqual(roam.low, 0, 'never down the page: it keeps to its zone at the top through the talk');
     assert.strictEqual(roam.over, 0, 'never standing over the clock, a card, a folder or a shortcut');
-    assert.strictEqual(roam.off, 0, 'its bubble on the screen where it stands, above the shortcuts');
+    assert.strictEqual(roam.off, 0, 'its bubble on the screen where it stands');
     assert.strictEqual(roam.edge, 0, 'itself on the page');
     assert.strictEqual(roam.right, 0, 'in its playground never right of its corner');
-    // The talk ends out on the page: it walks back on its own.
-    let far = false;
-    for (let i = 0; i < 60 && !far; i++) { await p.evaluate(i => launcher.voice(i % 2 ? 'listening' : 'speaking', i % 2 ? '' : '그래, 그러자!', 2400), i); await p.clock.runFor(2400); const s = await look(); far = !s.home && !s.going; }
-    assert(far, 'out on the page again before the talk ends');
+    // The talk ends: it is in its playground soon (at once, when it never left it).
     await p.evaluate(() => launcher.voice('done', ''));
     let back = 0;
     for (let t = 0; t < 14000 && !back; t += 500) { await p.clock.runFor(500); const s = await look(); if (s.home && !s.going) back = t + 500; }
-    assert(back > 0 && back <= 12000, 'back in its playground soon after the talk: ' + back);
+    assert(back > 0 && back <= 12000, 'in its playground soon after the talk: ' + back);
     // A page full of folders has no free place: it keeps to its playground through the talk.
     await p.evaluate(() => {
       const stacks = [], apps = [];
@@ -2064,11 +2068,22 @@ async function open(browser, at, bridge, pages, scale, config) {
     return x <= 0 && y >= -10 && r.bottom <= lib.top + 8;
   });
   const hush = async p => { await p.evaluate(() => { document.querySelector('.buddy .bubble').classList.remove('on'); }); };
-  await check('a tap on an empty place of the home page calls 퍼레 there, out of its playground too: it comes, comes halfway or stays as it feels, gives in when called again and again, and walks back on its own; never over a folder; not a tap on something, a long press or a drag', async () => {
+  /** Its box, as it is drawn now, in its zone at the top: not under App Library's line. */
+  const inZone = p => p.evaluate(() => document.querySelector('.buddy').getBoundingClientRect().bottom <= document.querySelector('.lib-head').getBoundingClientRect().top + 8);
+  /** How far down its playground goes (its y at the floor: the line above App Library's name). */
+  const floorY = p => p.evaluate(() => { const bd = document.querySelector('.buddy'), top = bd.offsetParent.getBoundingClientRect().top + bd.offsetTop; return Math.max(0, Math.round(document.querySelector('.lib-head').getBoundingClientRect().top - bd.offsetHeight - 2 - top)); });
+  /** A place to call it from where it would stand beside its playground (right of its corner: out of it, in its zone), with 퍼레 at its corner. */
+  const besidePoint = p => p.evaluate(() => {
+    const b = boards[0], bd = document.querySelector('.buddy').getBoundingClientRect(), cx = bd.left + bd.width / 2, cy = bd.top + bd.height / 2, vw = document.documentElement.clientWidth, line = document.querySelector('.lib-head').getBoundingClientRect().top;
+    let best = null;
+    for (let vy = 60; vy < line + 100; vy += 6) for (let vx = 0; vx <= vw; vx += 4) { const s = b._standFor(vx, vy); if (s && s.out && s.x > 4 && Math.hypot(vx - cx, vy - cy) >= 70 && (!best || s.x > best.sx)) best = {x: vx, y: vy, sx: s.x, sy: s.y}; }
+    return best;
+  });
+  await check('a tap on an empty place of the home page calls 퍼레: in its zone at the top it comes, comes halfway or stays as it feels, and gives in when called again and again; called from down the page it comes to the floor of its playground and leans down, never under App Library\'s line; not a tap on something, a long press or a drag', async () => {
     const p = calling.page;
     await calmDown(p);
     await p.evaluate(() => { boards[0]._home(); }); await p.clock.runFor(1500);
-    const lines = await p.evaluate(() => ({come: TALK.lines('call:come'), half: TALK.lines('call:half'), no: TALK.lines('call:no').concat(TALK.lines('call:sleepy')), busy: TALK.lines('call:busy'), again: TALK.lines('call:again'), far: TALK.lines('call:far'), back: TALK.lines('call:back')}));
+    const lines = await p.evaluate(() => ({come: TALK.lines('call:come'), half: TALK.lines('call:half'), no: TALK.lines('call:no').concat(TALK.lines('call:sleepy')), busy: TALK.lines('call:busy'), again: TALK.lines('call:again'), far: TALK.lines('call:far'), low: TALK.lines('call:low'), back: TALK.lines('call:back')}));
     for (const k in lines) assert(lines[k].length >= 4, 'words for ' + k);
     const says = (text, list) => list.some(l => text.startsWith(l));
     // Within its playground (the strip beside the clock): it comes to the place, and that is where it lives: no way back to take.
@@ -2077,40 +2092,46 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._home(); });
     let pt = await freePoint(p); assert(pt.d >= 66, 'a free place of its playground to call it to, far enough to be a call: ' + JSON.stringify(pt));
     assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), pt), 'come');
-    await p.clock.runFor(3500);
+    let gait = new Set(), hop = false, word = '';
+    for (let t = 0; t < 3500; t += 100) { await p.clock.runFor(100); const s = await at(p); s.all.filter(c => c === 'walking' || c === 'skipping').forEach(c => gait.add(c)); if (s.all.includes('hop')) hop = true; if (s.on && s.sfx) word = s.text; }
     let now = await at(p);
     assert(Math.abs(now.x - pt.sx) <= 6 && Math.abs(now.y - pt.sy) <= 6, 'it stands where it was called in its playground: ' + JSON.stringify([now.x, now.y, pt.sx, pt.sy]));
     assert(await inGround(p), 'in its playground');
-    // Out of it: an empty place far down the page. It comes under the finger with a hop, over nothing to press.
-    await hush(p); await p.clock.runFor(2500);
-    pt = await emptyPlace(p, 200); assert(pt, 'an empty place of the page to call it to');
-    await hush(p);   // a word of a stroll of its own that began a moment ago is not the call's
-    assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), pt), 'come');
-    let gait = new Set(), hop = false, word = '', took = 0;
-    for (let t = 0; t < 4000; t += 100) { await p.clock.runFor(100); const s = await at(p); s.all.filter(c => c === 'walking' || c === 'skipping').forEach(c => gait.add(c)); if (s.all.includes('hop')) { hop = true; if (!took) took = t; } if (s.on && s.sfx) word = s.text; }
-    now = await at(p);
-    const body = await p.evaluate(() => { const r = document.querySelector('.buddy .body').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; });
-    assert(Math.hypot(body.x - pt.x, body.y - pt.y) < 40, 'under the finger: ' + JSON.stringify([body, pt]));
-    assert(!(await inGround(p)), 'out of its playground');
-    assert.strictEqual(await overThings(p), 0, 'over nothing to press');
     assert(gait.size === 1 && hop, 'it walked (or skipped) over and hopped: ' + [...gait].join(' '));
-    assert(took <= 3200, 'a long way is trotted, not strolled: ' + took + ' ms');
     if (word) assert(says(word, lines.come), 'a word of arrival: ' + word);
-    // Out there it starts nothing of its own: no stroll, no play; then it walks back to its playground on its own.
+    // From down the page (준, 2026-12-06: "퍼레 윗구역에만 있게 해줘 아래로 안 내려오게"): an empty place far under App Library's
+    // name, where the build before brought it under the finger. It does not come down: it comes to the floor of its
+    // playground on the finger's side, leans down that way and says it keeps up here.
+    await hush(p); await p.clock.runFor(2500);
+    await p.evaluate(() => { boards[0]._home(); }); await hush(p);
+    pt = await emptyPlace(p, 200); assert(pt, 'an empty place down the page to call it from');
+    let before = await at(p);
+    assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), pt), 'far', 'called from under its zone');
+    let leaned = false, under = 0; word = '';
+    for (let t = 0; t < 4000; t += 100) { await p.clock.runFor(100); const s = await at(p); if (s.all.includes('leanin')) leaned = true; if (s.on && s.sfx) word = s.text; if (!(await inZone(p))) under++; }
+    now = await at(p);
+    const floor = await floorY(p);
+    assert.strictEqual(under, 0, 'it never comes down under App Library\'s line');
+    assert(await inGround(p), 'it keeps to its playground');
+    assert(Math.abs(now.y - floor) <= 1, 'down at the floor of its playground, as near as it gets: ' + JSON.stringify([now.y, floor]));
+    assert(Math.hypot(now.cx - pt.x, now.cy - pt.y) < Math.hypot(before.cx - pt.x, before.cy - pt.y) - 8, 'nearer the finger than it was: ' + JSON.stringify([before.cx, before.cy, now.cx, now.cy, pt]));
+    assert(leaned, 'it leans down toward where it was called');
+    assert.strictEqual(await overThings(p), 0, 'over nothing to press');
+    if (word) assert(says(word, lines.low), 'it says it keeps up here: ' + word);
+    // Called, it stays where the call left it a while, starting nothing of its own: no stroll, no play.
     await p.evaluate(() => { LIFE.wantsPlay = () => true; });
     const stood = await at(p); let moved = 0, played = false;
-    for (let t = 0; t < 4500; t += 300) { await p.clock.runFor(300); const s = await at(p); if (Math.abs(s.x - stood.x) > 2 || Math.abs(s.y - stood.y) > 2) moved++; if (await p.evaluate(() => boards[0]._inPlay())) played = true; }
+    for (let t = 0; t < 2100; t += 300) { await p.clock.runFor(300); const s = await at(p); if (Math.abs(s.x - stood.x) > 2 || Math.abs(s.y - stood.y) > 2) moved++; if (await p.evaluate(() => boards[0]._inPlay())) played = true; }
     assert(moved === 0 && !played, 'it stays where it was called, starting nothing: moved ' + moved + ', played ' + played);
     await p.evaluate(() => { LIFE.wantsPlay = () => false; });
-    let back = 0;
-    for (let t = 0; t < 26000 && !back; t += 500) { await p.clock.runFor(500); if (await inGround(p) && !(await at(p)).all.includes('walking')) back = t + 500; }
-    assert(back > 0 && back <= 22000, 'back in its playground on its own: ' + back);
     await calmDown(p); await hush(p);
-    // Halfway: it stops between, with a tilt.
-    pt = await emptyPlace(p, 260); let before = await at(p);
+    // Halfway: it stops between, with a tilt. (From its corner toward the far end of its playground.)
+    await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._home(); });
+    pt = await freePoint(p); before = await at(p);
+    assert(pt.d >= 66, 'a place of its playground far enough for half a way: ' + JSON.stringify(pt));
     assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'half'), pt), 'half');
     await p.clock.runFor(4000); now = await at(p);
-    const whole = Math.hypot(pt.x - before.cx, pt.y - before.cy), went = Math.hypot(now.cx - before.cx, now.cy - before.cy);
+    const whole = Math.hypot(pt.sx - before.x, pt.sy - before.y), went = Math.hypot(now.x - before.x, now.y - before.y);
     assert(went > whole * .25 && went < whole * .75, 'about half the way: ' + went.toFixed(0) + ' of ' + whole.toFixed(0));
     assert.strictEqual(await overThings(p), 0, 'halfway too, over nothing to press');
     // It would rather stay: no nearer, a shake of its head.
@@ -2125,40 +2146,58 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(Math.hypot(now.cx - pt.x, now.cy - pt.y) >= Math.hypot(before.cx - pt.x, before.cy - pt.y) - 2, 'no nearer than before');
     assert(await inGround(p), 'still in its playground');
     if (first.on && first.sfx) assert(says(first.text, lines.no), 'a word of its own: ' + first.text);
-    // What it wants decides: fond and playful it mostly comes; sleepy it mostly stays. (Two places far apart, so no call is "again".)
+    // What it wants decides: fond and playful it mostly comes; sleepy it mostly stays. Called from two places where it has
+    // somewhere to stand (in or beside its playground), far apart, so no call is "again", and neither is where it is already.
     // (Each call is a touch that eases how much it missed the user, so what it wants is set again before each.)
     // The chance each call takes its mind from (the first it draws) is spread evenly over the sixty calls, the rest its own:
     // the count is then what its wish gives, the same every run. (Drawn from the page's run, sixty calls of a wish of three
     // in four fell under 36 once in four hundred runs: the build's run is not this machine's.)
     const tally = async needs => p.evaluate(needs => {
-      const bd = document.querySelector('.buddy'), r = bd.getBoundingClientRect(), got = {come: 0, half: 0, no: 0, far: 0, near: 0};
-      const a = {x: 120, y: r.bottom + 240}, c = {x: 300, y: r.bottom + 420}, chance = Math.random;
+      const b = boards[0], bd = document.querySelector('.buddy'), r = bd.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, got = {come: 0, half: 0, no: 0, far: 0, near: 0};
+      const vw = document.documentElement.clientWidth, line = document.querySelector('.lib-head').getBoundingClientRect().top, chance = Math.random;
+      const from = [];
+      // (퍼레 is at its corner: a place to stand a good way from there, or the call is "here already".)
+      for (let vy = 40; vy < line + 110; vy += 10) for (let vx = 10; vx < vw; vx += 10) { const s = Math.hypot(vx - cx, vy - cy) >= 72 && b._standFor(vx, vy); if (s && Math.hypot(s.x, s.y) >= 45) from.push({x: vx, y: vy}); }
+      let a = null, c = null, most = 0;
+      for (const q of from) for (const w of from) { const d = Math.hypot(q.x - w.x, q.y - w.y); if (d > most) { most = d; a = q; c = w; } }
+      got.apart = Math.round(most);
+      if (most < 100) return got;
       let first = false, i = 0, own = 13;
       Math.random = () => { if (first) { first = false; return (i + .5) / 60; } return (own = (own * 16807) % 2147483647) / 2147483647; };
       try {
-        for (i = 0; i < 60; i++) { for (const k in needs) LIFE.set(k, needs[k]); first = true; const q = i % 2 ? a : c, k = boards[0]._call(q.x, q.y); got[k] = (got[k] || 0) + 1; }
+        for (i = 0; i < 60; i++) { for (const k in needs) LIFE.set(k, needs[k]); first = true; const q = i % 2 ? a : c, k = b._call(q.x, q.y); got[k] = (got[k] || 0) + 1; }
       } finally { Math.random = chance; }
       return got;
     }, needs);
     await p.evaluate(() => { boards[0]._home(); }); await hush(p); await p.clock.runFor(2000);
+    await p.evaluate(() => { boards[0]._home(); });
     const glad = await tally({fond: 1, playful: 1, curious: .6, bored: .5, sleepy: 0});
+    assert(glad.apart >= 100, 'two places to call it from, far apart: ' + JSON.stringify(glad));
     assert(glad.come >= 42 && glad.come <= 50 && glad.come + glad.half >= 56, 'fond and playful, it comes three times in four: ' + JSON.stringify(glad));
     assert(glad.half >= 8 && glad.half <= 18, 'one time in five only halfway: ' + JSON.stringify(glad));
     await p.clock.runFor(1000); await p.evaluate(() => { boards[0]._home(); }); await hush(p); await p.clock.runFor(10000);
+    await p.evaluate(() => { boards[0]._home(); });
     const tired = await tally({fond: 0, playful: 0, curious: 0, bored: 0, sleepy: 1});
     assert(tired.no >= 46, 'sleepy, it mostly stays: ' + JSON.stringify(tired));
     assert(tired.come + tired.half >= 4 && tired.come >= 1, 'but not always: ' + JSON.stringify(tired));
     await p.clock.runFor(1000); await p.evaluate(() => { boards[0]._home(); }); await hush(p); await p.clock.runFor(10000);
     // Called again and again at one place, it gives in: the third call brings it, whatever it wanted.
-    pt = await emptyPlace(p, 200);
-    const three = await p.evaluate(pt => { const real = Math.random; Math.random = () => .99; const out = [boards[0]._call(pt.x, pt.y), boards[0]._call(pt.x + 6, pt.y - 4), boards[0]._call(pt.x - 5, pt.y + 3)]; Math.random = real; return out; }, pt);
+    await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._home(); });
+    pt = await freePoint(p); assert(pt.d >= 66, 'a place of its playground to call it to: ' + JSON.stringify(pt));
+    const three = await p.evaluate(pt => { const real = Math.random; Math.random = () => .99; const out = [boards[0]._call(pt.x, pt.y), boards[0]._call(pt.x, pt.y), boards[0]._call(pt.x, pt.y)]; Math.random = real; return out; }, pt);
     assert.deepStrictEqual(three, ['no', 'no', 'come'], 'the third call brings it');
-    await p.clock.runFor(4000);
-    const there = await p.evaluate(() => { const r = document.querySelector('.buddy .body').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; });
-    assert(Math.hypot(there.x - pt.x, there.y - pt.y) < 44, 'and there it is: ' + JSON.stringify([there, pt]));
+    await p.clock.runFor(4000); now = await at(p);
+    assert(Math.abs(now.x - pt.sx) <= 6 && Math.abs(now.y - pt.sy) <= 6, 'and there it is: ' + JSON.stringify([now.x, now.y, pt.sx, pt.sy]));
     await p.evaluate(() => { for (const [k, v] of [['fond', 1], ['playful', 1], ['curious', .6], ['bored', .5], ['sleepy', 0]]) LIFE.set(k, v); });
-    // Something that needs its floor while it is out (a toy asked for): back to its playground first, the toy on its floor.
-    assert(!(await inGround(p)), 'out, where the third call brought it');
+    // Beside its playground (a free place right of its corner, in its zone): it is out of its playground there, so
+    // something that needs its floor (a toy asked for) brings it back first, the toy on its floor.
+    await hush(p); await p.clock.runFor(10000);
+    await p.evaluate(() => { boards[0]._home(); }); await hush(p);
+    const beside = await besidePoint(p); assert(beside, 'a place beside its playground to call it to');
+    assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), beside), 'come');
+    await p.clock.runFor(3000);
+    assert(!(await inGround(p)) && await inZone(p), 'out of its playground, beside it, in its zone: ' + JSON.stringify([await at(p), beside]));
+    assert.strictEqual(await overThings(p), 0, 'beside its playground too, over nothing to press');
     await p.evaluate(() => { selfAct({toy: 'ball'}); });
     let toyAt = null;
     for (let t = 0; t < 6000 && !toyAt; t += 200) { await p.clock.runFor(200); toyAt = await p.evaluate(() => { const t = document.querySelector('.tb.ball'); if (!t) return null; const r = t.getBoundingClientRect(); return {bottom: Math.round(r.bottom), floor: Math.round(document.querySelector('.lib-head').getBoundingClientRect().top), in: null}; }); if (toyAt) toyAt.in = await inGround(p); }
@@ -2166,13 +2205,16 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.clock.runFor(18000); await calmDown(p);
     await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._toysAway = 0; boards[0]._home(); }); await hush(p); await p.clock.runFor(10000);
     // A real tap on the empty page calls it; a tap on something that does something, a long press and a drag do not.
+    // (Tapped far down the page: called, it keeps to its zone.)
     const callsMade = () => p.evaluate(() => window._called || 0);
-    await p.evaluate(() => { window._called = 0; const real = boards[0]._call; boards[0]._call = (x, y, how) => { window._called++; return real(x, y, how || 'come'); }; });
+    await p.evaluate(() => { window._called = 0; const real = boards[0]._call; boards[0]._call = (x, y, how) => { window._called++; return real(x, y, how || 'come'); }; boards[0]._home(); });
     pt = await emptyPlace(p, 200);
-    await p.touchscreen.tap(pt.x, pt.y); await p.clock.runFor(4000);
-    const came = await p.evaluate(() => { const r = document.querySelector('.buddy .body').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; });
+    await p.touchscreen.tap(pt.x, pt.y);
+    under = 0;
+    for (let t = 0; t < 4000; t += 200) { await p.clock.runFor(200); if (!(await inZone(p))) under++; }
     assert.strictEqual(await callsMade(), 1, 'a tap on the empty page is a call');
-    assert(Math.hypot(came.x - pt.x, came.y - pt.y) < 40, 'it came to the tap: ' + JSON.stringify([came, pt]));
+    assert(under === 0 && await inGround(p), 'tapped down the page, it keeps to its zone: under the line ' + under);
+    assert(Math.abs((await at(p)).y - await floorY(p)) <= 1, 'and came to the floor of its playground for the tap');
     const fire = (kind, x, y) => p.evaluate(([kind, x, y]) => { const el = document.elementFromPoint(x, y); const o = {clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: 9}; el.dispatchEvent(kind === 'click' ? new MouseEvent('click', o) : new PointerEvent(kind, o)); }, [kind, x, y]);
     const pt2 = await emptyPlace(p, 150, pt); assert(pt2, 'another empty place');
     await fire('pointerdown', pt2.x, pt2.y); await p.clock.runFor(700); await fire('pointerup', pt2.x, pt2.y); await fire('click', pt2.x, pt2.y);
@@ -2189,11 +2231,14 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => { document.getElementById('menu').classList.add('on'); });
     await fire('pointerdown', pt2.x, pt2.y); await p.clock.runFor(80); await fire('pointerup', pt2.x, pt2.y); await p.evaluate(() => { document.getElementById('menu').classList.remove('on'); }); await fire('click', pt2.x, pt2.y);
     assert.strictEqual(await callsMade(), 1, 'the tap that closes a menu is not a call');
-    // App Library scrolling under it: it goes back at once.
-    assert(!(await inGround(p)), 'still out where the tap brought it');
+    // App Library scrolling while it stands beside its playground: it goes back at once.
+    await p.clock.runFor(10000); await p.evaluate(() => { boards[0]._home(); }); await hush(p);
+    const beside2 = await besidePoint(p); assert(beside2, 'a place beside its playground again');
+    await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), beside2); await p.clock.runFor(3000);
+    assert(!(await inGround(p)), 'out beside its playground, where the call brought it');
     await p.evaluate(() => { document.querySelector('.stacks').dispatchEvent(new Event('scroll')); });
     await p.clock.runFor(3500);
-    assert(await inGround(p), 'back in its playground when the folders scroll under it');
+    assert(await inGround(p), 'back in its playground when the folders scroll');
     // In the middle of a play of its own it says so and plays on; held, it is not called.
     await calmDown(p); await hush(p); await p.clock.runFor(3000);
     await p.evaluate(() => { boards[0]._play(boards[0]._playNames()[0]); });
@@ -2204,48 +2249,49 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => { document.querySelector('.buddy').classList.remove('held'); boards[0]._home(); }); await hush(p); await p.clock.runFor(4000);
     assert.deepStrictEqual(calling.errors, []);
   });
-  await check('called in a voice talk 퍼레 comes and stays there as it talks, no word of its own over the talk; where there is no room among the folders it comes as near as it can and leans that way', async () => {
+  await check('called in a voice talk 퍼레 comes and stays there as it talks, no word of its own over the talk; called from down the page it keeps to its zone at the top and leans down, its words on the screen; among the folders it is never over one', async () => {
     const p = calling.page;
     await calmDown(p); await p.evaluate(() => { boards[0]._home(); }); await hush(p); await p.clock.runFor(3000);
-    await p.evaluate(() => launcher.voice('listening', ''));
-    let pt = await emptyPlace(p, 200);
+    await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._home(); launcher.voice('listening', ''); });
+    let pt = await freePoint(p); assert(pt.d >= 66, 'a free place of its playground to call it to: ' + JSON.stringify(pt));
     assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), pt), 'come');
+    const small = ['nod', 'tilt', 'leanin', 'perk', 'antwiggle', 'swaying', 'bobbing', 'wiggle'], moves = new Set();
     let own = 0; const ownWords = new Set();
-    for (let t = 0; t < 4000; t += 100) { await p.clock.runFor(100); const s = await at(p); if (s.sfx || s.text !== '듣고 있어…') { own++; ownWords.add((s.sfx ? 'sfx:' : '') + s.text); } }
-    const came = await p.evaluate(() => { const r = document.querySelector('.buddy .body').getBoundingClientRect(); return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2}; });
-    assert(Math.hypot(came.x - pt.x, came.y - pt.y) < 40, 'it came mid-talk: ' + JSON.stringify([came, pt]));
+    for (let t = 0; t < 4000; t += 100) { await p.clock.runFor(100); const s = await at(p); if (s.sfx || s.text !== '듣고 있어…') { own++; ownWords.add((s.sfx ? 'sfx:' : '') + s.text); } s.all.filter(c => small.includes(c)).forEach(c => moves.add(c)); }
+    const stood = await at(p);
+    assert(Math.abs(stood.x - pt.sx) <= 6 && Math.abs(stood.y - pt.sy) <= 6, 'it came mid-talk: ' + JSON.stringify([stood.x, stood.y, pt.sx, pt.sy]));
     assert.strictEqual(own, 0, 'no word of its own over the talk: ' + [...ownWords].join(' / '));
-    // The talk goes on: it stays where it was called (its small moves only), its words beside it on the screen.
-    // (Looked at for nine seconds: called in a talk it walks back on its own fifteen to twenty-one seconds after it came, and
-    // a look of twelve and a half seconds, four seconds after the call, ran into the earliest of them.)
-    const stood = await at(p); let moved = 0, off = 0, moves = new Set();
-    for (const [st, text, ms] of [['thinking', '뭐 하고 놀까'], ['speaking', '음, 숨바꼭질 어때? 내가 먼저 숨을게!', 3000], ['listening', '좋아']]) {
-      await p.evaluate(([st, text, ms]) => launcher.voice(st, text, ms || 0), [st, text, ms]);
-      for (let t = 0; t < 3000; t += 200) {
-        await p.clock.runFor(200); const s = await at(p);
-        if (Math.abs(s.x - stood.x) > 2 || Math.abs(s.y - stood.y) > 2) moved++;
-        s.all.filter(c => ['nod', 'tilt', 'leanin', 'perk', 'antwiggle', 'swaying', 'bobbing', 'wiggle'].includes(c)).forEach(c => moves.add(c));
-        if (await p.evaluate(() => { const b = document.querySelector('.buddy .bubble'); if (!b.classList.contains('on')) return false; const r = b.getBoundingClientRect(); return r.left < 0 || r.right > document.documentElement.clientWidth + 1 || r.top < 0; })) off++;
-      }
+    // The talk goes on: it stays where it was called a while (its small moves only), its words beside it on the screen.
+    // (Called to a place of its playground it stays six seconds from when it got there; looked at till then.)
+    let moved = 0, off = 0;
+    await p.evaluate(() => launcher.voice('speaking', '음, 숨바꼭질 어때? 내가 먼저 숨을게!', 2000));
+    for (let t = 0; t < 2000; t += 200) {
+      await p.clock.runFor(200); const s = await at(p);
+      if (Math.abs(s.x - stood.x) > 2 || Math.abs(s.y - stood.y) > 2) moved++;
+      s.all.filter(c => small.includes(c)).forEach(c => moves.add(c));
+      if (await p.evaluate(() => { const b = document.querySelector('.buddy .bubble'); if (!b.classList.contains('on')) return false; const r = b.getBoundingClientRect(); return r.left < 0 || r.right > document.documentElement.clientWidth + 1 || r.top < 0; })) off++;
     }
     assert.strictEqual(moved, 0, 'it stays where it was called while the talk goes on');
     assert(moves.size >= 2, 'with its small moves: ' + [...moves].join(' '));
-    assert.strictEqual(off, 0, 'its words on the screen out there');
-    // Called low on the page, right above the shortcuts: its words go above its head, not over the shortcuts under it.
+    assert.strictEqual(off, 0, 'its words on the screen there');
+    // Called from down the page, right above the shortcuts (준: "퍼레 윗구역에만 있게 해줘 아래로 안 내려오게"): it keeps to
+    // its zone at the top and leans down; its words stay with it up there, on the screen.
+    await p.clock.runFor(6000);
     const low = await p.evaluate(() => Math.min(...Array.from(document.querySelectorAll('#shorts, .dock, .pager')).filter(e => e.offsetHeight > 0 && e.children.length).map(e => e.getBoundingClientRect().top)));
     const lowPt = {x: 150, y: low - 60};
     assert.strictEqual(await p.evaluate(pt => { const el = document.elementFromPoint(pt.x, pt.y); return !!el && !el.closest('.stack, .short, button, a'); }, lowPt), true, 'an empty place right above the shortcuts');
-    assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), lowPt), 'come');
-    await p.clock.runFor(4000);
-    await p.evaluate(() => launcher.voice('speaking', '여기까지 왔어! 아래엔 바로가기가 있네, 조심조심 서 있을게.', 3000)); await p.clock.runFor(2600);
-    const words = await p.evaluate(() => { const bd = document.querySelector('.buddy'), b = bd.querySelector('.bubble').getBoundingClientRect(), body = bd.querySelector('.body').getBoundingClientRect(); return {on: bd.querySelector('.bubble').classList.contains('on'), up: bd.classList.contains('b-up'), top: b.top, bottom: b.bottom, left: b.left, right: b.right, bodyTop: body.top, bodyBottom: body.bottom}; });
-    assert(words.on && words.up && words.bottom <= low + 1 && words.bottom <= words.bodyTop + 24 && words.top >= 0 && words.left >= 0 && words.right <= 413, 'its words above its head down there: ' + JSON.stringify([words, low]));
-    assert(words.bodyBottom <= low, 'itself above the shortcuts: ' + JSON.stringify([words.bodyBottom, low]));
-    await p.evaluate(() => launcher.voice('done', '')); await p.clock.runFor(1000);
-    let back = 0;
-    for (let t = 0; t < 30000 && !back; t += 500) { await p.clock.runFor(500); if (await inGround(p) && !(await at(p)).all.includes('walking')) back = t + 500; }
-    assert(back > 0, 'and walks back after the talk');
-    // A page full of folders: a tap in a gap between them has no room for 퍼레.
+    assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), lowPt), 'far', 'called from under its zone in a talk');
+    let under = 0, leaned = false;
+    for (let t = 0; t < 4000; t += 200) { await p.clock.runFor(200); if (!(await inZone(p))) under++; if ((await at(p)).all.includes('leanin')) leaned = true; }
+    await p.evaluate(() => launcher.voice('speaking', '아래에서 불렀네! 나는 위에서 볼게, 여기서도 잘 보여.', 3000)); await p.clock.runFor(2600);
+    const words = await p.evaluate(() => { const bd = document.querySelector('.buddy'), b = bd.querySelector('.bubble').getBoundingClientRect(); return {on: bd.querySelector('.bubble').classList.contains('on'), top: b.top, bottom: b.bottom, left: b.left, right: b.right, vw: document.documentElement.clientWidth}; });
+    assert.strictEqual(under, 0, 'it never comes down under App Library\'s line');
+    assert(leaned, 'it leans down toward the call');
+    assert(await inGround(p), 'itself in its playground');
+    assert(words.on && words.bottom <= low + 1 && words.top >= 0 && words.left >= 0 && words.right <= words.vw + 1, 'its words on the screen up there: ' + JSON.stringify([words, low]));
+    await p.evaluate(() => launcher.voice('done', '')); await p.clock.runFor(3000);
+    assert(await inGround(p), 'in its playground after the talk');
+    // A page full of folders: a tap in a gap between them. It keeps up in its zone and leans down.
     await calmDown(p); await hush(p);
     await p.evaluate(() => {
       const stacks = [], apps = [];
@@ -2260,20 +2306,21 @@ async function open(browser, at, bridge, pages, scale, config) {
     const before = await at(p);
     await hush(p);   // a word of a stroll of its own that began a moment ago ("새로운 자리 발견!") is not what it says to the call
     const k = await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), gap);
-    assert.strictEqual(k, 'far', 'no room among the folders: ' + JSON.stringify(gap));
-    let leaned = false, said = '';
+    assert.strictEqual(k, 'far', 'among the folders, under its zone: ' + JSON.stringify(gap));
+    let said = ''; leaned = false;
     for (let t = 0; t < 5000; t += 100) { await p.clock.runFor(100); const s = await at(p); if (s.all.includes('leanin')) leaned = true; if (s.on && s.sfx) said = s.text; }
     const now = await at(p);
     assert(leaned, 'it leans toward where it was called');
     assert(await inGround(p), 'as near as its playground lets it');
     assert(Math.hypot(now.cx - gap.x, now.cy - gap.y) <= Math.hypot(before.cx - gap.x, before.cy - gap.y) + 2, 'no farther than it was');
     assert.strictEqual(await overThings(p), 0, 'over no folder');
-    if (said) assert((await p.evaluate(() => TALK.lines('call:far'))).some(l => said.startsWith(l)), 'it says there is no room: ' + said);
-    // Any tap among the folders: wherever it ends up, never over one.
+    if (said) assert((await p.evaluate(() => TALK.lines('call:low').concat(TALK.lines('call:far')))).some(l => said.startsWith(l)), 'it says it keeps up here: ' + said);
+    // Any tap among the folders: wherever it ends up, never over one and never down among them.
     for (let i = 0; i < 12; i++) {
       await p.evaluate(i => { const vw = document.documentElement.clientWidth; boards[0]._call(40 + (i * 97) % (vw - 80), 330 + (i * 61) % 380, 'come'); }, i);
       await p.clock.runFor(3600);
       assert.strictEqual(await overThings(p), 0, 'call ' + i + ' left it over something');
+      assert(await inZone(p), 'call ' + i + ' brought it down among the folders');
     }
     await p.evaluate(() => { boards[0]._home(); launcher.apps({stacks: [{id: 'photo', name: '사진'}], apps: [{id: 'cam', label: '카메라', pkg: 'a.cam', stack: 'photo'}, {id: 'gal', label: '갤러리', pkg: 'a.gal', stack: 'photo'}], dock: ['cam', 'gal'], recent: []}); });
     await hush(p); await p.clock.runFor(2000);

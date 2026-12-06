@@ -1979,11 +1979,13 @@ function roam(b) {
   const fit = () => fitBubble($(b, ".bubble"));
   let talkT = 0, talkWas = "", talkMove = "", talkAt = 0;
   /*
-    In a talk it leaves its playground on its own too (outOwn), for a free place of the page: the playground is a hand wide on
+    In a talk it leaves its playground on its own too (outOwn), for a free place beside it: the playground is a hand wide on
     a phone (the strip beside the clock), and a 퍼레 that keeps to it through a talk still looks pinned to its corner however
-    much it steps about in it (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯"). Out there it strolls on to places near
-    by, steps back into its playground now and then, and walks back when the talk ends. A place a call brought it to it keeps
-    (outOwn false) until it goes back.
+    much it steps about in it (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯"). Only in its zone at the top though
+    (limits below; 준, the same day: "퍼레 윗구역에만 있게 해줘 아래로 안 내려오게"): it went down the page among the folders,
+    which it no longer does, so on a phone there is seldom such a place and it walks its playground. Out there it strolls on
+    to places near by, steps back into its playground now and then, and walks back when the talk ends. A place a call brought
+    it to it keeps (outOwn false) until it goes back.
   */
   let outOwn = false;
   /** A free place of the page for a stroll in a talk (from its corner; out: not of its playground), near to far px from where it stands, nothing to press under it and room for its words beside it; null when there is none. */
@@ -2085,11 +2087,15 @@ function roam(b) {
     a shake of its head; called again at the same place it gives in more each time, and the third call always brings it. In
     the middle of a play of its own it says so and plays on.
     Its playground is only the strip beside the clock (a hand wide on a phone), so a 퍼레 that keeps to it looks pinned to
-    its corner: called, it comes out of it, to any empty place of the page where nothing is in its way (a folder, a
-    shortcut, a widget: it never stands over something to press; under the finger when that is free, else the nearest free
-    place around it), stays a while, then walks back on its own. Out there it starts nothing of its own; a toy or a play
-    asked for brings it back first (b._inFirst), and so does App Library scrolling under it. Where there is no room near the
-    finger it comes as near as its playground lets it and leans that way.
+    its corner: called, it comes out of it, to an empty place where nothing is in its way (a widget, a button: it never
+    stands over something to press; under the finger when that is free, else the nearest free place around it), stays a
+    while, then walks back on its own. Out there it starts nothing of its own; a toy or a play asked for brings it back
+    first (b._inFirst), and so does App Library scrolling under it. Where there is no room near the finger it comes as near
+    as its playground lets it and leans that way.
+    It keeps to its zone at the top (준, 2026-12-06: "퍼레 윗구역에만 있게 해줘 아래로 안 내려오게"): the first build of this
+    brought it down the page among the folders, to right above the shortcuts. Called from under its zone it comes to the
+    edge of its playground nearest the finger, leans down toward it and says it keeps up here (call:low); it does not come
+    down. (limits: no place it may stand lies under its playground's floor.)
     Its words are small sounds of its own (talk.js call:*), none over a talk's words. Not while it sleeps, is held or
     fetching a toy, its card is open or the screen is locked; a tap on anything that does something (an app, a card, a toy,
     a button), a tap that closes something open, a long press (the home screen's menu) and a drag are not a call.
@@ -2105,15 +2111,20 @@ function roam(b) {
   const blocks = obs => obs.concat(Array.from(pageOf().querySelectorAll(".lib-head > *, .stack, .short, .job, .search, .minis > *"))
     .filter(el => el.offsetParent && el.offsetWidth > 0 && !buddy.contains(el)).map(el => el.getBoundingClientRect()));
   /*
-    The part of the screen it may stand in: the page, no higher than its playground, above the shortcuts and the dock. At
-    the screen's sides it keeps SIDE px: the box standsClear reckons with is 4 px narrower on each side than its drawn body,
-    and its moves go past that (a wiggle or a skip up to 15 px past the box, a lean 9, a walk 12). With 2 px it stood with
-    its side cut off by the screen's edge, and wiggled out of it.
+    The part of the screen it may stand in: its own zone at the top of the page (준, 2026-12-06: "퍼레 윗구역에만 있게 해줘
+    아래로 안 내려오게"). No higher than its playground and no lower than its playground's floor (the line above App
+    Library's name): called or on a stroll in a talk it had come down the page among the folders, to right above the
+    shortcuts. Out of its playground it still may stand, at a free place beside it in that zone; never under it.
+    At the screen's sides it keeps SIDE px: the box standsClear reckons with is 4 px narrower on each side than its drawn
+    body, and its moves go past that (a wiggle or a skip up to 15 px past the box, a lean 9, a walk 12). With 2 px it stood
+    with its side cut off by the screen's edge, and wiggled out of it.
   */
   const SIDE = 20;
+  /** The lowest its feet may come: its playground's floor, above the shortcuts and the dock on a page with no App Library. */
+  const lowest = hm => Math.min(pageOf().getBoundingClientRect().bottom, lowLine(), floorOf(hm) + hm.h);
   const limits = hm => {
     const pr = pageOf().getBoundingClientRect();
-    return {left: pr.left + SIDE, right: pr.right - SIDE, top: hm.top - 10 + 20, bottom: Math.min(pr.bottom, lowLine()) - 2};
+    return {left: pr.left + SIDE, right: pr.right - SIDE, top: hm.top - 10 + 20, bottom: lowest(hm) - 2};
   };
   /** Whether it could stand at nx, ny out of its playground: its body on the screen, over nothing to press or read. */
   const standsClear = (nx, ny, hm, list, lim) => {
@@ -2185,11 +2196,13 @@ function roam(b) {
     // Where to: the place called to when there is room there; halfway, the first free place about the middle of the way.
     const full = standFor(vx, vy), far = !full;
     let whole = full || toward(vx, vy, 1);
-    // No room where it was called: as near as it gets, leaning that way (where it is, when its playground is no nearer).
+    // No room where it was called, or called from under its zone (down the page it does not go): as near as it gets,
+    // leaning that way (where it is, when its playground is no nearer), and it says which: no room there, or it keeps up here.
+    const under = vy > lowest(hm) + 6;
     const lean = () => {
       const h1 = home(), mx = h1.left + x + h1.w / 2, my = h1.top + y + h1.h / 2;
       buddy.style.setProperty("--face", vx < mx ? "-1" : "1"); gazeTo(vx < mx - 20 ? -4 : vx > mx + 20 ? 4 : 0, vy < my - 20 ? -3 : vy > my + 20 ? 3 : 0); setTimeout(() => gazeTo(0, 0), 1900);
-      move(b, "leanin", 1700); if (b._feel) b._feel(pick(["puppy", "curious", "bashful"]), 1700); b._sfx(preset("call:far"), 1800);
+      move(b, "leanin", 1700); if (b._feel) b._feel(pick(under ? ["cheeky", "curious", "playful", "bashful"] : ["puppy", "curious", "bashful"]), 1700); b._sfx(preset(under ? "call:low" : "call:far"), 1800);
     };
     if (far && Math.hypot(vx - cx, vy - cy) <= Math.hypot(vx - (hm.left + whole.x + hm.w / 2), vy - (hm.top + whole.y + hm.h / 2)) + 24) whole = {x, y, out};
     let t = whole;
