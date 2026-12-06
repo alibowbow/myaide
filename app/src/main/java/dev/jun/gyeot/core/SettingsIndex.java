@@ -26,7 +26,7 @@ public final class SettingsIndex {
 
     public static final List<Entry> ENTRIES = List.of(
         page("key", "Gemini", "AI 연결", "제미나이, 제미니, 구글, Google, API 키, AI Studio, 연결 확인, 모델별 한도, 작업창용 키, 메인 대화용 키, 두 번째 키"),
-        page("chatgpt", "ChatGPT", "AI 연결", "챗GPT, 챗지피티, GPT, OpenAI, 오픈AI, 로그인, 구독, API 키, OAuth, Codex, 코덱스, 이미지용 Codex, 그림, 이미지, 모델, 추론 레벨, 속도, Fast, 모델 목록 진단"),
+        page("chatgpt", "ChatGPT", "AI 연결", "챗GPT, 챗지피티, GPT, OpenAI, 오픈AI, 로그인, 구독, API 키, OpenAI API 키, 오픈AI 키, 구독과 따로, GPT 디시전, 디시전, Decisions, 크레딧, OAuth, Codex, 코덱스, 이미지용 Codex, 그림, 이미지, 모델, 추론 레벨, 속도, Fast, 모델 목록 진단"),
         page("claude", "Claude", "AI 연결", "클로드, Anthropic, 앤트로픽, API 키, 모델, 생각 깊이"),
         page("grok", "Grok", "AI 연결", "그록, xAI, 구독, 로그인, 영상, 동영상"),
         page("nim", "NVIDIA NIM", "AI 연결", "엔비디아, Nemotron, 네모트론, 무료 체험, API 키"),
@@ -39,7 +39,7 @@ public final class SettingsIndex {
         page("calendar", "캘린더", "AI 활용", "구글 캘린더, 일정, 약속, 스케줄, 달력, 권한"),
         page("usage", "사용량 · 남은 한도", "AI 활용", "사용량, 토큰, 캐시, 한도, 요금, 비용, 예상 비용, 요금표, 원화, 달러, 두뇌 배분, 막히면 다음 모델, 대체 모델, 기기 안, 초기화, 5시간, 주간"),
         page("voice", "목소리와 대화", "음성 비서", "음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 받아쓰기, 에코, 인사, 자동 종료, 작게 말해도, 통역, 번역, 언어, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림"),
-        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성"),
+        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 디시전, Gemini 디시전, GPT 디시전, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성"),
         page("quick", "바로 부르기", "음성 비서", "빅스비, Bixby, 가장자리 버튼, 엣지, 홈 버튼, 디지털 어시스턴트, 기본 앱, 알림창 타일, 바로 대화, 앱 열면 바로 대화, 아이콘, 작업 표시줄, 태스크바, 하단 바, 화면 나누기, 분할 화면, 멀티태스킹"),
         page("wake", "차에서 호출어", "음성 비서 › 바로 부르기", "호출어, 차, 자동차, 블루투스, 들퍼레, 퍼레, 녹음, 반응 정도, 민감도"),
         // 작은 버튼: the word the earlier search found it by.
@@ -86,6 +86,8 @@ public final class SettingsIndex {
         setting("drive", "Drive 파일 수정·정리 허용", "커넥터 › Google Drive"),
         setting("chatgpt", "이미지용 Codex", "ChatGPT › 그림과 사용 한도"),
         setting("chatgpt", "추론 레벨", "ChatGPT › 음성 비서가 쓸 모델"),
+        // An OpenAI API key beside the ChatGPT sign-in, for GPT 디시전 (MainActivity.sideKeySection).
+        setting("chatgpt", "OpenAI API 키", "ChatGPT › API 키 · 구독과 따로"),
         setting("key", "작업창·메인 대화용 키", "Gemini"),
         setting("phone", "2단계 · 음성 비서의 폰 조작 허용", "폰 조작 › 켜는 방법"),
         setting("phone", "Gemini 디시전으로 빠르게 조작", "폰 조작 › 더 잘하게"),

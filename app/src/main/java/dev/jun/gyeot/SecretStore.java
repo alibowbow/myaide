@@ -31,6 +31,11 @@ final class SecretStore {
     static final String GEMINI = "gemini", OPENAI = "openai", CODEX_IMAGES = "codexImages", GITHUB = "github", ARCHIVE = "myarchive", CLAUDE = "claude", GITHUB_CODE = "githubCode", GEMINI_WORK = "geminiWork";
     /** The retired Decisions API key's slot: AppStore deletes it at start, and nothing reads it. */
     static final String RETIRED_DECISIONS = "openaiDecisions";
+    /**
+     * An OpenAI API key saved beside a ChatGPT sign-in (the sign-in stays): GPT 디시전 only (GptDecisions, the Decisions API), paid on
+     * the OpenAI Platform account. Sent only to api.openai.com.
+     */
+    static final String OPENAI_API = "openaiApi";
     /** API keys for the main chat's spoken conversation only (VoiceChat), used before a sign-in when one is saved. */
     static final String OPENAI_VOICE = "openaiVoice", XAI_VOICE = "xaiVoice";
     private static final String ALIAS = "gyeot.gemini.key.v1";

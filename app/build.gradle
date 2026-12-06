@@ -70,8 +70,11 @@ android {
         //  나란히(비교만, 하루 300번), 휴대폰 인식기도 같은 말 쪽으로; 재귀개선 6라운드 — 배운 폰 작업이 앞 화면에서 본 값(가격·주소)을 다음엔 그때 화면에서 다시
         //  읽어 적음; 모델에게 준의 말이 가리키는 오래된 화면을 전체로 보임; 매크로 AI 고치기는 그 단계의 버튼을 눌렀을 때만 고치고 앞에
         //  연 페이지는 새 단계로 남김(전에는 처음 누른 것을 저장하고 성공이라 함); 그물은 버튼을 마지막으로 본 화면으로 감)
-        versionCode 794
-        versionName '0.4.769'
+        // (0.4.770: OpenAI API 키를 ChatGPT 구독 로그인과 따로 등록(설정 → ChatGPT → API 키 · 구독과 따로, 저장 전에 OpenAI에 키 확인,
+        //  구독 연결은 그대로); 음성조작 모델 메뉴의 ChatGPT 목록에 GPT 디시전(OpenAI Decisions API, gpt-6-luna) — 키가 있을 때만,
+        //  저절로 고르지 않음, Gemini 디시전과 같은 선택지·같은 안전장치, 확신 없거나 거절하면 무료 AI가 판단)
+        versionCode 795
+        versionName '0.4.770'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

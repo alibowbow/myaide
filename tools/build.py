@@ -905,6 +905,13 @@ if __name__ == '__main__':
     scribe.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', scribe, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ScribeRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (scribe, *jars))), 'dev.jun.gyeot.core.ScribeRegression'])
+    # GPT 디시전 (core/OpenAiDecisions): the app's Gemini-shaped decisions as OpenAI Decisions API requests (gpt-6-luna, choices of
+    # value and description) and its answers back (choice, confidence or the chosen value's probability; a refusal is unsure),
+    # through VoiceDecision.choice and DecisionPhone.move, and spoken "지피티 디시전".
+    decisions = BUILD / 'decisions-checks'
+    decisions.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', decisions, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DecisionsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (decisions, *jars))), 'dev.jun.gyeot.core.DecisionsRegression'])
     # 통역 (TranslationSession; 준: "통역이 아예 작동안해"): a Live Translate channel's silence neither holds the other channel's turn
     # nor the speaker, too much overlap drops its oldest part instead of ending the call, and the echo guard sends zeros, never an end.
     interpreter = BUILD / 'interpreter-checks'

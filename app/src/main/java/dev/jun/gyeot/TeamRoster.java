@@ -27,6 +27,8 @@ final class TeamRoster {
         };
     }
     Reasoning.Profile profile(String engine, String model) {
+        // Gemini 디시전 and GPT 디시전 choose; they do not think at a level.
+        if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(engine, model)) return Reasoning.Profile.of(List.of(), "");
         return switch (engine) {
             case WorkBook.CHATGPT -> store.openai.reasoningProfile(model); case WorkBook.CLAUDE -> store.claude.profile(model);
             case WorkBook.GEMINI -> store.gemini.profile(model); case WorkBook.GROK -> store.grok.profile(model); case WorkBook.GROQ -> store.groqModels.profile(model); case WorkBook.ANTIGRAVITY -> store.antigravity.profile(model); case WorkBook.NIM -> store.nim.profile(model);
@@ -46,6 +48,7 @@ final class TeamRoster {
         if (WorkBook.ANTIGRAVITY.equals(engine)) return store.antigravity.label(model);
         // Gemini 디시전 (음성조작 모드's judge with no LLM: VoiceControlService.decision).
         if (WorkBook.GEMINI.equals(engine) && dev.jun.gyeot.core.DecisionPhone.MODEL.equals(model)) return "Gemini 디시전";
+        if (WorkBook.CHATGPT.equals(engine) && dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID.equals(model)) return dev.jun.gyeot.core.OpenAiDecisions.LABEL;
         JSONArray models = catalog(engine); String name = model;
         for (int i = 0; i < models.length(); i++) {
             JSONObject item = models.optJSONObject(i);

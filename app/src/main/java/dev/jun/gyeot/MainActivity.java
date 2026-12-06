@@ -5787,7 +5787,8 @@ public final class MainActivity extends Activity {
         JSONObject who = store.openai.describe();
         String fingerprint = who + "\u0000" + store.openai.notice + store.openai.signingIn + store.openai.modelsStatus() + store.openai.models() + store.openai.model() + "\u0000" + store.reasoningEffort() + "\u0000" + store.openai.speed(store.openai.model())
             + store.openai.refused("code_interpreter") + store.openai.refused("image_generation") + store.openai.refused("mcp")
-            + store.codexImages.describe() + store.codexImages.notice + store.codexImages.signingIn + "\u0000" + checked.get(WorkBook.CHATGPT);
+            + store.codexImages.describe() + store.codexImages.notice + store.codexImages.signingIn + "\u0000" + checked.get(WorkBook.CHATGPT)
+            + "\u0000" + store.openai.hasSideKey() + store.openai.sideBusy + store.openai.sideNotice + store.openai.sideKeyShown();
         if (fingerprint.equals(lastOpenAi)) return;
         lastOpenAi = fingerprint; openAiBox.removeAllViews();
         String connectionMode = who.optString("mode"), account = who.optString("label");
@@ -5853,6 +5854,9 @@ public final class MainActivity extends Activity {
                 openAiBox.addView(ui.banner(String.join(" ", said), WARNING), gap);
             }
         }
+        // An API key beside the sign-in (준: "Gpt api키 등록도 할 수 있게 해줘"): the sign-in stays; the key is GPT 디시전's only.
+        if (connectionMode.equals("chatgpt") && !signingIn) openAiBox.addView(sideKeySection());
+        else if (key) openAiBox.addView(ui.footer("음성조작 모델에서 GPT 디시전을 고르면 이 API 키로 판단해요."));
         JSONObject imageAccount = store.codexImages.describe();
         boolean imageConnected = imageAccount.optBoolean("connected");
         if (!signingIn || imageConnected || store.codexImages.signingIn) {
@@ -5929,6 +5933,44 @@ public final class MainActivity extends Activity {
     private boolean canDraw() {
         return store.codexImages.connected() || (!store.openai.usesPlan()
             && (!store.openai.refused("image_generation") || !store.openai.refused(dev.jun.gyeot.core.Drawing.OPENAI_REFUSAL)));
+    }
+    /**
+     * 설정 → ChatGPT's "API 키 · 구독과 따로": an OpenAI API key kept beside the ChatGPT sign-in (OpenAiAccount.saveSideKey), for GPT
+     * 디시전 only; the row opens the key sheet, or once saved a small menu (키 바꾸기 · 지우기).
+     */
+    private LinearLayout sideKeySection() {
+        LinearLayout box = ui.column();
+        box.addView(ui.sectionHeader("API 키 · 구독과 따로"));
+        LinearLayout group = ui.group();
+        boolean has = store.openai.hasSideKey(), busy = store.openai.sideBusy;
+        String sub = busy ? "OpenAI에 확인하는 중…" : has ? store.openai.sideKeyShown() + " · GPT 디시전에 써요" : "넣으면 음성조작에서 GPT 디시전을 고를 수 있어요";
+        LinearLayout[] row = new LinearLayout[1];
+        row[0] = ui.listRow(0, 0, "OpenAI API 키", sub, ui.chevron(), () -> {
+            if (store.openai.sideBusy) return;
+            if (!store.openai.hasSideKey()) { sideKeySheet(); return; }
+            ui.menu("OpenAI API 키 · " + store.openai.sideKeyShown())
+                .item(R.drawable.ic_pen, "키 바꾸기", this::sideKeySheet)
+                .danger("지우기", () -> Ui.dialog(this).setTitle("이 기기의 OpenAI API 키를 지울까요?")
+                    .setMessage("ChatGPT 구독 로그인은 그대로예요. 음성조작이 GPT 디시전이면 다음 말부터 무료 AI가 판단해요.")
+                    .setNegativeButton("취소", null).setPositiveButton("지우기", (d, w) -> store.openai.removeSideKey()).show())
+                .show(row[0]);
+        });
+        ui.addRow(group, row[0], false);
+        box.addView(group);
+        String notice = store.openai.sideNotice;
+        if (!notice.isBlank()) { TextView line = ui.label(notice, 13, notice.startsWith("저장했어요") || notice.startsWith("API 키를 지웠") || busy ? TEXT : ERROR); line.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0); box.addView(line); }
+        box.addView(ui.footer("구독 로그인은 그대로예요. 이 키는 음성조작의 GPT 디시전(OpenAI Decisions API)에만 쓰고, 사용량은 OpenAI Platform 계정으로 따로 과금돼요. 음성조작 모델에서 직접 고를 때만 써요."));
+        return box;
+    }
+    /** The side key's sheet: typed here only, checked with OpenAI, then kept beside the sign-in. Closing it saves nothing. */
+    private void sideKeySheet() {
+        Ui.Sheet sheet = ui.secretSheet(store.openai.hasSideKey() ? "OpenAI API 키 바꾸기" : "OpenAI API 키", "이 기기에 암호화해 보관해요 · 구독은 그대로", "sk-로 시작하는 OpenAI API 키", 300, "저장", (s, field) -> {
+            try { store.openai.saveSideKey(field.getText().toString()); }
+            catch (Exception e) { field.setError(e.getMessage() == null ? "API 키를 저장하지 못했어요." : e.getMessage()); return; }
+            s.dismiss();
+        });
+        sheet.body.addView(ui.label("저장하기 전에 OpenAI에 모델 목록을 한 번 읽어 키를 확인해요(요금 없음). GPT 디시전에만 쓰고 OpenAI Platform 계정으로 따로 과금돼요.", 12, MUTED));
+        sheet.show();
     }
     /** An OpenAI API key, typed only in this sheet; saving it replaces a ChatGPT sign-in. Closing the sheet saves nothing. */
     private void connectOpenAiKey() {

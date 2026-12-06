@@ -142,8 +142,9 @@ final class VoiceControlUi {
     }
     /**
      * The mode's model menu (설정, and the mode's own model button or "모델 변경 메뉴 띄워줘": VoiceControlModelActivity): ModelPopover on
-     * ScopedModels.voiceControl, Gemini's list with Gemini 디시전 (no LLM, core/VoiceDecision) when a Gemini key is saved; a
-     * choice is used from the next utterance and the bubble says so.
+     * ScopedModels.voiceControl, Gemini's list with Gemini 디시전 (no LLM, core/VoiceDecision) when a Gemini key is saved and
+     * ChatGPT's with GPT 디시전 (OpenAI's Decisions API, core/OpenAiDecisions) when an OpenAI API key is; a choice is used from
+     * the next utterance and the bubble says so.
      */
     static ModelPopover popover(Activity activity, Ui ui, AppStore store, ScopedModels selection, Runnable more, Runnable changed) {
         TeamRoster roster = new TeamRoster(store, selection);
@@ -151,17 +152,17 @@ final class VoiceControlUi {
         return new ModelPopover(activity, ui, store, selection, new ModelPopover.Catalog() {
             @Override public org.json.JSONArray models(String e) {
                 org.json.JSONArray list = roster.catalog(e);
-                if (!WorkBook.GEMINI.equals(e) || !VoiceControlService.decisionUsable(store)) return list;
+                // The judges with no LLM, first in their own AI's list: Gemini 디시전 with a Gemini key, GPT 디시전 with an OpenAI API key.
+                String id = WorkBook.GEMINI.equals(e) && VoiceControlService.decisionUsable(store) ? dev.jun.gyeot.core.DecisionPhone.MODEL
+                    : WorkBook.CHATGPT.equals(e) && GptDecisions.usable(store) ? dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID : null;
+                if (id == null) return list;
                 org.json.JSONArray out = new org.json.JSONArray();
-                try { out.put(new org.json.JSONObject().put("id", dev.jun.gyeot.core.DecisionPhone.MODEL).put("name", "Gemini 디시전")); } catch (Exception ignored) {}
+                try { out.put(new org.json.JSONObject().put("id", id).put("name", roster.label(e, id))); } catch (Exception ignored) {}
                 for (int i = 0; i < list.length(); i++) out.put(list.opt(i));
                 return out;
             }
             @Override public String label(String e, String m) { return roster.label(e, m); }
-            @Override public dev.jun.gyeot.core.Reasoning.Profile profile(String e, String m) {
-                if (dev.jun.gyeot.core.DecisionPhone.MODEL.equals(m)) return dev.jun.gyeot.core.Reasoning.Profile.of(java.util.List.of(), "");
-                return new TeamRoster(store).profile(e, m);
-            }
+            @Override public dev.jun.gyeot.core.Reasoning.Profile profile(String e, String m) { return new TeamRoster(store).profile(e, m); }
             @Override public String effortLabel(String e, String effort) { return MyTubeChat.effortWord(e, effort); }
             @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
             @Override public String team() { return ""; }

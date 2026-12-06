@@ -69,6 +69,10 @@ public final class VoiceControlService extends Service {
     };
     /** Gemini Decisions for 음성조작 모드's judge (DecisionPhone.Client), made from the key. */
     static java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, DecisionPhone.Client> decisions = GeminiDecisions::client;
+    /** GPT 디시전 (OpenAI's Decisions API, GptDecisions) made from the key; tests put their own. */
+    static java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, DecisionPhone.Client> gptDecisions = GptDecisions::client;
+    /** The OpenAI API key GPT 디시전 goes with ("" none). */
+    static java.util.function.Function<AppStore, String> gptDecisionKey = GptDecisions::key;
     /** The Gemini key 디시전 goes with (the saved key, else the 작업창 key; "" none). */
     static java.util.function.Function<AppStore, String> decisionKey = store -> {
         try { String k = store.secrets.get(); return k == null || k.isBlank() ? store.secrets.workKey() : k; } catch (Exception unreadable) { return ""; }
@@ -922,8 +926,8 @@ public final class VoiceControlService extends Service {
         String answer;
         t.asked = clock.getAsLong(); t.how = who;
         try {
-            if (WorkBook.GEMINI.equals(engine) && DecisionPhone.MODEL.equals(model)) {
-                answer = decision(words, input, mine, t, navigating);
+            if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(engine, model)) {
+                answer = decision(WorkBook.CHATGPT.equals(engine), words, input, mine, t, navigating);
                 if (answer == null) return;
                 if (answer == UNSURE) {
                     // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
@@ -935,8 +939,11 @@ public final class VoiceControlService extends Service {
                         if (!playing) failed("확신이 없어서 안 했어요 · 다시 말해 주세요", DECISION); else rest();
                         return;
                     }
-                    String freeModel = scope.model(free); who = shortName(free, freeModel);
-                    store.phoneLog("  · 음성조작 디시전 확신 없음 → " + who);
+                    String freeModel = scope.model(free);
+                    // GPT 디시전 is ChatGPT's choice in this mode: when the subscription takes the words, its own model writes them.
+                    if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(free, freeModel)) freeModel = new TeamRoster(store).selected(free);
+                    who = shortName(free, freeModel);
+                    store.phoneLog("  · 음성조작 " + (WorkBook.CHATGPT.equals(engine) ? "GPT " : "") + "디시전 확신 없음 → " + who);
                     stage(VoiceSteps.Stage.THINKING, who); t.how = DECISION + "→" + who;
                     answer = llm(free, freeModel, scope.effort(free, freeModel), input, mine);
                 }
@@ -1253,26 +1260,33 @@ public final class VoiceControlService extends Service {
      * One Gemini Decisions request over the options the phone made (no LLM: 준 "Llm 안 거치고 바로 조작"): the act JSON for
      * VoiceControl.decide, or null when it was done here (a tap on the screen in front) or nothing is to be done.
      */
-    private String decision(String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
-        String key = decisionKey.apply(store);
-        if (key == null || key.isBlank()) { failed("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", ""); return null; }
+    /** gpt: GPT 디시전 (OpenAI's Decisions API) rather than Gemini's; the same options, the same reading of the answer. */
+    private String decision(boolean gpt, String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
+        String key = gpt ? gptDecisionKey.apply(store) : decisionKey.apply(store);
+        if (key == null || key.isBlank()) {
+            // GPT 디시전 with its key deleted (설정 → ChatGPT's 지우기 says so): the free AI judges, the log says where the key goes.
+            if (gpt) { store.phoneLog("  · 음성조작 · OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → ChatGPT에서 키를 넣어 주세요 · 무료 AI가 판단"); return UNSURE; }
+            failed("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", "");
+            return null;
+        }
+        String which = gpt ? "GPT " : "";
         if (apps == null) apps = launcherApps();
         JSONObject screen = screen(words);
         List<String> settings = new ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids());
         FrontAgent.Entry here = front;
         VoiceDecision.Options options = VoiceDecision.options(words, apps, screen, settings, navigating, here == null ? "" : here.name, here != null && here.drives);
         JSONObject response;
-        try { response = decisions.apply(key, cancel).decide(VoiceDecision.request(input, options)); }
+        try { response = (gpt ? gptDecisions : decisions).apply(key, cancel).decide(VoiceDecision.request(input, options)); }
         catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
         catch (Exception failed) {
             // Decisions did not answer (its 8 s, the network, the key's quota): the words are not lost, the free AI judges.
             if (mine != epoch) return null;
-            store.phoneLog("  · 음성조작 디시전이 답하지 못함 · " + MyTubeActivity.friendly(failed, failed.getClass().getSimpleName()));
+            store.phoneLog("  · 음성조작 " + which + "디시전이 답하지 못함 · " + MyTubeActivity.friendly(failed, failed.getClass().getSimpleName()));
             return UNSURE;
         }
         t.answered = clock.getAsLong();
         VoiceDecision.Choice c = VoiceDecision.choice(response, options);
-        store.phoneLog("  · 음성조작 디시전 · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개");
+        store.phoneLog("  · 음성조작 " + which + "디시전 · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개");
         if (mine != epoch) return null;
         if (c.unsure()) return UNSURE;
         if (!"tap".equals(c.act().optString("act"))) return c.act().toString();
@@ -1541,6 +1555,7 @@ public final class VoiceControlService extends Service {
                 out.add(new SpokenModels.Offer(engine, id, roster.label(engine, id), levels));
             }
             if (WorkBook.GEMINI.equals(engine) && decisionUsable(store)) out.add(new SpokenModels.Offer(engine, DecisionPhone.MODEL, "Gemini " + DECISION, List.of()));
+            if (WorkBook.CHATGPT.equals(engine) && GptDecisions.usable(store)) out.add(new SpokenModels.Offer(engine, dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID, dev.jun.gyeot.core.OpenAiDecisions.LABEL, List.of()));
         }
         return out;
     }
@@ -1558,7 +1573,7 @@ public final class VoiceControlService extends Service {
         catch (Exception unknown) { return ""; }
     }
     private String shortName(String engine, String model) {
-        if (WorkBook.GEMINI.equals(engine) && DecisionPhone.MODEL.equals(model)) return DECISION;
+        if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(engine, model)) return DECISION;
         try { return new TeamRoster(store).label(engine, model); } catch (Exception unknown) { return dev.jun.gyeot.core.WorkBook.author(engine); }
     }
 

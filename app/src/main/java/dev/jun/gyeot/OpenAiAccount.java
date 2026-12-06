@@ -234,6 +234,42 @@ final class OpenAiAccount {
             catch (Exception error) { notice("API 키를 저장하지 못했어요."); }
         });
     }
+    // ── GPT 디시전's key beside a ChatGPT sign-in (SecretStore.OPENAI_API; the sign-in stays) ──────────────────────
+
+    /** What the settings line says of the side key's last save or removal; "" nothing. */
+    volatile String sideNotice = "";
+    /** A save is being checked with OpenAI. */
+    volatile boolean sideBusy;
+    boolean hasSideKey() { return secrets.has(SecretStore.OPENAI_API); }
+    /** The side key as settings show it ("sk-…abcd"), kept when it was saved so the screen decrypts nothing. */
+    String sideKeyShown() { return settings.getString("openaiApiShown", hasSideKey() ? "저장됨" : ""); }
+    /**
+     * Saves a key beside the sign-in after OpenAI was asked whether it knows it (its model list, no charge): one it refuses is not
+     * kept; one that could not be asked (no network) is kept and the line says so. Never a replacement of the connection.
+     */
+    void saveSideKey(String key) {
+        String value = key == null ? "" : key.strip();
+        if (!dev.jun.gyeot.core.OpenAiDecisions.keyShape(value)) throw new IllegalArgumentException("OpenAI API 키 형식을 확인해 주세요 (sk-로 시작).");
+        sideBusy = true; sideNotice = "OpenAI에 키를 확인하는 중이에요…"; changed.run();
+        network.execute(() -> {
+            try {
+                Boolean known = GptDecisions.checker.apply(value);
+                if (Boolean.FALSE.equals(known)) { sideNotice = "OpenAI가 이 키를 받지 않았어요 · 저장하지 않았어요"; return; }
+                secrets.put(SecretStore.OPENAI_API, value);
+                settings.edit().putString("openaiApiShown", dev.jun.gyeot.core.OpenAiDecisions.masked(value)).apply();
+                sideNotice = known == null ? "저장했어요 · 지금은 OpenAI에 확인하지 못했어요" : "저장했어요 · 음성조작 모델에서 GPT 디시전을 고를 수 있어요";
+            } catch (Exception failed) { sideNotice = "키를 저장하지 못했어요"; }
+            finally { sideBusy = false; main.post(changed); }
+        });
+    }
+    /** Deletes the side key; the sign-in stays. */
+    void removeSideKey() {
+        network.execute(() -> {
+            try { secrets.put(SecretStore.OPENAI_API, ""); settings.edit().remove("openaiApiShown").apply(); sideNotice = "API 키를 지웠어요"; }
+            catch (Exception failed) { sideNotice = "API 키를 지우지 못했어요"; }
+            main.post(changed);
+        });
+    }
     /** Bearer token for one request, refreshing a ChatGPT token first when it is about to expire. Call off the main thread. */
     synchronized String bearer() throws Exception {
         JSONObject stored = load();

@@ -987,6 +987,78 @@ public class VoiceControlTests {
         }
     }
 
+    /**
+     * GPT 디시전 (준: "디시전 모델 선택에 gemini에 openai 것도 추가해줘"): chosen in ChatGPT's list, the words go to one OpenAI Decisions
+     * request (gpt-6-luna, the same options as choices of value and description; a fake client here that converts as GptDecisions
+     * does, never OpenAI) and the answer is done with no LLM; Gemini's client is never asked. A refusal is unsure: the free AI
+     * (Groq here) takes the words. The key deleted: the free AI judges and the log says where to put one.
+     */
+    @Test public void gptDecisionJudgesWithoutAnLlm() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString(SecretStore.OPENAI, "iv:sealed").commit();
+        ReflectionHelpers.setField(store.openai, "described", new org.json.JSONObject().put("mode", "chatgpt").put("plan", true).put("label", "구독"));
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.gptDecisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.gptDecisions, realGemini = VoiceControlService.decisions;
+        GroqWork.Net realNet = GroqWork.net;
+        List<org.json.JSONObject> asked = new ArrayList<>(); List<String> llm = new ArrayList<>(), gemini = new ArrayList<>(), keys = new ArrayList<>();
+        org.json.JSONObject[] answer = {null};
+        try {
+            assertTrue(store.ready(WorkBook.CHATGPT));
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.CHATGPT); scope.model(WorkBook.CHATGPT, dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID);
+            VoiceControlService.gptDecisionKey = s -> "sk-test-0000000000000000";
+            VoiceControlService.gptDecisions = (key, cancel) -> body -> {
+                keys.add(key);
+                org.json.JSONObject request = dev.jun.gyeot.core.OpenAiDecisions.request(body); asked.add(request);
+                return dev.jun.gyeot.core.OpenAiDecisions.answers(answer[0], dev.jun.gyeot.core.OpenAiDecisions.questionNames(request));
+            };
+            VoiceControlService.decisions = (key, cancel) -> body -> { gemini.add(key); throw new IllegalStateException("not Gemini"); };
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONArray().put(new org.json.JSONObject().put("name", "next").put("type", "choice").put("choice", "navigate").put("confidence", 0.92)));
+            VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertEquals("one Decisions request, with the OpenAI key", List.of("sk-test-0000000000000000"), keys);
+            org.json.JSONObject sent = asked.get(0);
+            assertEquals("gpt-6-luna", sent.optString("model"));
+            org.json.JSONObject q = sent.getJSONArray("questions").getJSONObject(0);
+            assertEquals("next", q.optString("name")); assertEquals("choice", q.optString("type"));
+            boolean place = false, ignore = false;
+            for (int i = 0; i < q.getJSONArray("choices").length(); i++) {
+                org.json.JSONObject c = q.getJSONArray("choices").getJSONObject(i);
+                if ("ignore".equals(c.optString("value"))) ignore = true;
+                if ("navigate".equals(c.optString("value")) && c.optString("description").contains("강남역")) place = true;
+            }
+            assertTrue("ignore is a choice", ignore); assertTrue("the place cut from the words", place);
+            assertTrue("the words in the input", sent.optString("input").contains("강남역으로 안내해 줘"));
+            assertTrue("no LLM was asked", llm.isEmpty()); assertTrue("never Gemini's", gemini.isEmpty());
+            assertEquals("디시전", VoiceControlService.lastTiming.how);
+            assertTrue("then it acted", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            assertTrue("the log names GPT 디시전 · " + store.phoneLogText(), store.phoneLogText().contains("음성조작 GPT 디시전 · navigate 92%"));
+            // A refusal is no choice: the free AI (Groq) takes the words, nothing done by 디시전 itself.
+            answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONArray().put(new org.json.JSONObject().put("name", "next").put("type", "refusal")));
+            VoiceControlService.lastTiming = null; VoiceControlService.stages.clear(); llm.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertFalse("unsure: nothing done", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            assertFalse("the free AI took the words", llm.isEmpty());
+            assertTrue(store.phoneLogText().contains("음성조작 GPT 디시전 확신 없음 →"));
+            // The key deleted: the free AI judges (as the delete dialog says), and the log says where the key goes.
+            VoiceControlService.gptDecisionKey = s -> ""; asked.clear(); llm.clear(); store.status = "";
+            VoiceControlService.lastTiming = null;
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertTrue("where the key goes · " + store.phoneLogText(), store.phoneLogText().contains("OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → ChatGPT에서 키를 넣어 주세요 · 무료 AI가 판단"));
+            assertTrue("nothing sent to OpenAI", asked.isEmpty());
+            assertFalse("the free AI judged", llm.isEmpty());
+        } finally {
+            VoiceControlService.gptDecisionKey = realKey; VoiceControlService.gptDecisions = realClient; VoiceControlService.decisions = realGemini; GroqWork.net = realNet; service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.OPENAI).commit();
+            ReflectionHelpers.setField(store.openai, "described", null);
+        }
+    }
+
     // ── review of f95e4ce ───────────────────────────────────────────────────────────
 
     /** 16 kHz mono 16-bit, 100 ms of a tone at this amplitude. */
