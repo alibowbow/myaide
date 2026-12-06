@@ -83,8 +83,13 @@ android {
         //  아래를 부르면 놀이터 바닥의 손가락 쪽 끝까지만 와서 몸을 기울이고 위에 있겠다고 말함)
         // (0.4.773: 음성조작의 '듣는 중' 말풍선이 막대를 옮겨도 처음 자리에 남던 것 — 이제 말풍선과 모델 버튼이 막대를 따라다님,
         //  끄는 동안에도 같이 움직이고, 사라졌다 돌아올 때도 막대의 새 자리로)
-        versionCode 798
-        versionName '0.4.773'
+        // (0.4.775: 설정 정리 — 첫 화면 묶음 여섯(다른 앱 쓰는 동안 → 바로 부르기, 화면 보기 → 폰 조작, 캘린더 → 커넥터의 휴대폰 캘린더,
+        //  먼저 챙기기는 제 페이지), 겹치던 줄은 한 곳에만(기억 백업, 폰 조작 기록, 메인 대화 ⋯의 모델 줄), 커넥터는 두 목록,
+        //  설정 밖 화면의 설정을 모은 '화면별 설정'(누르면 그 화면·창이 열림, 검색의 안내 줄도), 같은 것은 같은 이름(생각 깊이 …);
+        //  UI 전수조사 — 메뉴 카드가 폴드에서 레일을 덮던 자리, 두 줄에서 잘리던 메뉴 안내, 휴대폰 보안 메뉴 순서와 주석,
+        //  넓은 창의 폭 전체 버튼, 음성조작 말풍선의 ✓, 사용량의 브라우저 넘겨받기 차례, 잘리던 힌트·설명들)
+        versionCode 800
+        versionName '0.4.775'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

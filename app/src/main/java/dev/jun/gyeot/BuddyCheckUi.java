@@ -167,7 +167,8 @@ final class BuddyCheckUi {
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         if (run.done) {
             head.addView(ui.smallChip("다시", again));
-            head.addView(ui.smallChip("보고서", () -> DiagnosticsExport.show(activity, List.of())));
+            LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(-2, -2); beside.leftMargin = ui.dp(8);
+            head.addView(ui.smallChip("보고서", () -> DiagnosticsExport.show(activity, List.of())), beside);
         } else head.addView(ui.smallChip("멈추기", () -> stop.set(true)));
         sheet.body.addView(head);
         List<String> parts = new ArrayList<>();

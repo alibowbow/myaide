@@ -1038,7 +1038,7 @@ public final class MainActivity extends Activity {
             choices.addView(ui.label("API 키는 설정 → 목소리와 대화에서 넣을 수 있어요. 대화 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
             return;
         }
-        choices.addView(ui.sectionHeader("음성 비서 모델"));
+        choices.addView(ui.sectionHeader("음성 모델"));
         for (String[] option : GeminiProtocol.LIVE_MODELS) {
             String id = option[0];
             choices.addView(voiceChoice(option[1], id.equals(store.liveModel()), () -> {
@@ -1050,7 +1050,7 @@ public final class MainActivity extends Activity {
         }
         choices.addView(ui.label("대화 중 모델을 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
         if (GeminiProtocol.thinks(store.liveModel())) {
-            choices.addView(ui.sectionHeader("Live 생각 깊이"));
+            choices.addView(ui.sectionHeader("생각 깊이"));
             java.util.List<String> levels = new java.util.ArrayList<>();
             for (String level : GeminiProtocol.thinkingLevels(store.liveModel())) levels.add(level.toLowerCase(Locale.ROOT));
             String shown = GeminiProtocol.thinkingLevel(store.liveThinkingLevel(), store.liveModel()).toLowerCase(Locale.ROOT);
@@ -1791,6 +1791,10 @@ public final class MainActivity extends Activity {
     private void settings() {
         // A page id this build does not know (a stale saved page, an old link) opens the list, not some other page.
         if (!SETTINGS_PAGES.contains(settingsPage)) settingsPage = "";
+        // A page that moved into another (화면 보기 → 폰 조작, 다른 앱 쓰는 동안 → 바로 부르기): its old id, from a link or a saved
+        // state, opens the page it is on now, at its section.
+        String[] moved = movedTo(settingsPage);
+        if (moved != null) { settingsPage = moved[0]; if (settingsJump.isEmpty()) settingsJump = moved[1]; }
         if (settingsPage.isEmpty()) { settingsList(); return; }
         // Back goes one level up: a sub-page to its page (차에서 호출어 → 바로 부르기, GitHub → 커넥터), a page to the list.
         String parent = settingsParent(settingsPage);
@@ -1813,11 +1817,11 @@ public final class MainActivity extends Activity {
             case "quick" -> pageQuick();
             case "control" -> pageControl();
             case "phone" -> pagePhone();
-            case "look" -> pageLook();
             case "persona" -> pagePersona();
             case "routines" -> add(new RoutinesUi(this, ui, store, () -> showTab(2)).page(), 0);
             case "memory" -> pageMemory();
-            case "background" -> pageBackground();
+            case "briefing" -> pageBriefing();
+            case "screens" -> pageScreens();
             case "update" -> pageUpdate();
             case "backup" -> pageBackup();
             case "usage" -> pageUsage();
@@ -1829,6 +1833,21 @@ public final class MainActivity extends Activity {
             case "memories" -> pageMemories();
             default -> pageAbout();
         }
+        fitButtons(body);
+    }
+    /**
+     * On a wide window (the opened fold, a tablet) a page's own button is as wide as its words, 200dp at least, not as wide
+     * as the page: API 키 넣기 was a 750dp bar. A phone keeps them as they were; buttons inside a row are not touched.
+     */
+    private void fitButtons(View v) {
+        if (getResources().getConfiguration().screenWidthDp < 600) return;
+        if (v instanceof Button b) {
+            ViewGroup.LayoutParams p = b.getLayoutParams();
+            boolean inRow = b.getParent() instanceof LinearLayout row && row.getOrientation() == LinearLayout.HORIZONTAL;
+            if (p != null && p.width == ViewGroup.LayoutParams.MATCH_PARENT && !inRow && !(b instanceof android.widget.CompoundButton)) { p.width = ViewGroup.LayoutParams.WRAP_CONTENT; b.setMinWidth(ui.dp(200)); b.setMinimumWidth(ui.dp(200)); b.setLayoutParams(p); }
+            return;
+        }
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) fitButtons(g.getChildAt(i));
     }
     /** Opens a settings page from outside (the floating bubble's 목소리 설정): its id in this extra. */
     static final String SETTINGS_PAGE = "gyeot.settings_page";
@@ -1870,12 +1889,24 @@ public final class MainActivity extends Activity {
     }
     /** Every settings page id; anything else opens the list. */
     private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "antigravity", "claude", "ai", "connectors", "voice",
-        "quick", "control", "phone", "look", "persona", "routines", "memory", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup");
+        "quick", "control", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
+    /**
+     * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
+     * moved to and the section it is there, or null. 화면 보기 was one switch on a page of its own, 다른 앱 쓰는 동안 one switch
+     * and a link; both old ids still open (links, a saved page).
+     */
+    static String[] movedTo(String page) {
+        return switch (page) {
+            case "look" -> new String[]{"phone", "화면 보기"};
+            case "background" -> new String[]{"quick", "다른 앱 쓰는 동안"};
+            default -> null;
+        };
+    }
     /** The page a sub-page belongs to, "" for the pages listed on the settings home. */
     static String settingsParent(String page) {
         return switch (page) {
             case "wake" -> "quick";
-            case "github", "drive", "gmail" -> "connectors";
+            case "github", "drive", "gmail", "calendar" -> "connectors";
             case "memories" -> "memory";
             default -> "";
         };
@@ -1886,8 +1917,8 @@ public final class MainActivity extends Activity {
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
             case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "목소리와 대화";
-            case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억";
-            case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
+            case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
+            case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
         };
     }
     /** Opens settings at one page (or the list for ""). The list opens whole: a search left there would hide the group a caller points at. */
@@ -2190,7 +2221,7 @@ public final class MainActivity extends Activity {
         JSONArray sections = Gallery.sections(store.gallery(), view, galleryQuery, System.currentTimeMillis(), ZoneId.systemDefault());
         if (sections.length() == 0) {
             TextView none = ui.text(!galleryQuery.isBlank() ? "‘" + galleryQuery.strip() + "’에 맞는 그림이 없어요."
-                : Gallery.FAVORITE.equals(view) ? "즐겨찾기한 그림이 없어요. 그림을 열어 ☆를 눌러 보세요." : "그림이 없어요.", 14, 450, MUTED);
+                : Gallery.FAVORITE.equals(view) ? "즐겨찾기한 그림이 없어요. 그림을 열어 ♡를 눌러 보세요." : "그림이 없어요.", 14, 450, MUTED);
             none.setGravity(android.view.Gravity.CENTER); none.setPadding(ui.dp(16), ui.dp(28), ui.dp(16), 0);
             ui.add(galleryBox, none, 0); return;
         }
@@ -2423,7 +2454,7 @@ public final class MainActivity extends Activity {
             animate.setOnClickListener(v -> videoOptions(entry, false));
             counter.setText((index[0] + 1) + " / " + pictures[0].size()); date.setText(entry.optLong("at") > 0 ? WHEN.format(Instant.ofEpochMilli(entry.optLong("at")).atZone(ZoneId.systemDefault())) : "");
             boolean favorite = entry.optBoolean("favorite"); star.setImageResource(favorite ? R.drawable.ic_heart_filled : R.drawable.ic_heart);
-            star.setImageTintList(android.content.res.ColorStateList.valueOf(favorite ? 0xffff647c : white)); star.setContentDescription(favorite ? "즐겨찾기 해제" : "즐겨찾기에 추가");
+            star.setImageTintList(android.content.res.ColorStateList.valueOf(favorite ? 0xffff647c : white)); star.setContentDescription(favorite ? "즐겨찾기 빼기" : "즐겨찾기");
             star.setOnClickListener(v -> { changePicture(all -> Gallery.favorite(all, id, !favorite)); render[0].run(); });
             menu.setOnClickListener(v -> {
                 ui.menu(Gallery.prompt(entry).isBlank() ? "그림" : Gallery.prompt(entry)).items(new String[]{"앨범에 넣기", "편집 기록 보기", "원본 열기", "대화로 가기", "이미지 지우기"}, which -> {
@@ -2492,7 +2523,7 @@ public final class MainActivity extends Activity {
                 TextView original = ui.text("요청 원문 보기 ›", 12, 550, coral); original.setPadding(0, ui.dp(10), 0, ui.dp(6));
                 original.setOnClickListener(v -> Ui.dialog(this).setTitle("요청 원문").setMessage(entry.optString("prompt")).setPositiveButton("닫기", null).setNeutralButton("복사", (d, w) -> copy(entry.optString("prompt"))).show()); info.addView(original);
             }
-            actions.removeAllViews(); Button share = ui.button("공유하기", false, () -> sharePicture(entry)), edit = ui.button("이어서 편집", false, () -> editPicture(entry, dialog::dismiss));
+            actions.removeAllViews(); Button share = ui.button("공유", false, () -> sharePicture(entry)), edit = ui.button("이어서 고치기", false, () -> editPicture(entry, dialog::dismiss));
             for (Button action : new Button[]{share, edit}) { action.setTextColor(white); action.setBackground(ui.shape(surface, 16)); action.setTextSize(14); }
             LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, ui.dp(48), 1); actions.addView(share, ap); LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(0, ui.dp(48), 1); ep.leftMargin = ui.dp(8); actions.addView(edit, ep);
             share.setEnabled(!entry.optString("uri").isBlank()); share.setAlpha(share.isEnabled() ? 1 : 0.4f); infoScroll.scrollTo(0, 0);
@@ -3340,7 +3371,7 @@ public final class MainActivity extends Activity {
             selected.addView(currentWords, new LinearLayout.LayoutParams(0, -2, 1)); selected.addView(ui.text("✓", 19, 700, ACCENT)); sheet.body.addView(selected);
             Reasoning.Profile profile = engineProfile(engine, current);
             if (!current.isBlank() && !profile.efforts.isEmpty()) {
-                TextView heading = ui.text(WorkBook.gpt(engine) ? "추론 레벨" : "생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
+                TextView heading = ui.text("생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
                 String[] values = profile.values(), names = new String[values.length]; String saved = selection.effort(engine, current); int chosen = 0;
                 for (int i = 0; i < values.length; i++) { names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i])); if (values[i].equals(saved)) chosen = i; }
                 sheet.body.addView(ui.pills(names, chosen, index -> {
@@ -3584,7 +3615,7 @@ public final class MainActivity extends Activity {
         if (composer == null) return;
         boolean working = tab == 3 && workRunning(), running = working && !composerCreatesMedia();
         refreshEngines(); refreshRepo();
-        composerInput.setHint(composerVideo && !running ? "원하는 장면이나 움직임을 적고 보내세요" : !composerImageAspect.isEmpty() && !running ? "원하는 그림을 적고 보내세요" : workModels().readyEngine().isEmpty() ? store.codexImages.connected() ? "원하는 그림을 적고 ‘그려줘’라고 보내세요" : "모델을 연결하고 메시지를 입력하세요"
+        composerInput.setHint(composerVideo && !running ? "원하는 장면이나 움직임을 적고 보내세요" : !composerImageAspect.isEmpty() && !running ? "원하는 그림을 적고 보내세요" : workModels().readyEngine().isEmpty() ? store.codexImages.connected() ? "원하는 그림을 적고 ‘그려줘’라고 보내세요" : "모델을 연결하면 보낼 수 있어요"
             : running ? "추가 지시 보내기 · 다음 단계에 반영" : workId.isEmpty() ? workEngineName() + "에게 새 일 맡기기" : workEngineName() + "에게 이어서 지시하기");
         composerRunning = running;
         boolean stops = composerWouldStop(), offers = !stops && composerOffersVoice();
@@ -4085,7 +4116,7 @@ public final class MainActivity extends Activity {
                     String age = switch (v.optString("age")) { case "child" -> "어린이"; case "teenager" -> "10대"; case "young_adult" -> "청년"; case "middle_age" -> "중년"; case "elder" -> "어르신"; default -> ""; };
                     String sub = (age.isEmpty() ? "" : age + " · ") + ("female".equals(v.optString("gender")) ? "여성" : "male".equals(v.optString("gender")) ? "남성" : "") + (mine ? " · 지금 퍼레 목소리" : "");
                     ui.addRow(list, ui.listRow(0, 0, (mine ? "✓ " : "") + v.optString("name"), sub.replaceAll("^ · ", ""), v.optString("preview").startsWith("https://") ? ui.smallChip("듣기", () -> BuddyVoice.preview(v.optString("preview"))) : null,
-                        () -> { t.choose(v); android.widget.Toast.makeText(this, "퍼레 목소리를 ‘" + v.optString("name") + "’(으)로 바꿨어요", android.widget.Toast.LENGTH_SHORT).show(); }), i < voices.length() - 1);
+                        () -> { t.choose(v); android.widget.Toast.makeText(this, "퍼레 목소리를 ‘" + v.optString("name") + "’" + dev.jun.gyeot.core.Brand.euro(v.optString("name")).substring(v.optString("name").length()) + " 바꿨어요", android.widget.Toast.LENGTH_SHORT).show(); }), i < voices.length() - 1);
                 }
                 add(list, 0);
             }
@@ -4201,7 +4232,17 @@ public final class MainActivity extends Activity {
             if (phoneOn && !phoneConnected) ui.addRow(fix, ui.listRow(R.drawable.ic_phone, Ui.RED, "폰 조작 다시 연결하기", "접근성 연결이 끊겼어요", ui.chevron(), () -> openSettings("phone")), true);
             ui.add(sections, fix, 0);
         }
-        ui.add(sections, ui.sectionHeader("AI 연결"), 0);
+        // The groups in one column on a phone; on a wide window (the opened fold, a tablet) in two, so the home is not three
+        // screens of rows as wide as the window: the connections and what the AIs are used for on the left, the rest on the right.
+        LinearLayout left = sections, right = sections;
+        if (getResources().getConfiguration().screenWidthDp >= 700) {
+            LinearLayout columns = ui.row(); columns.setGravity(android.view.Gravity.TOP); columns.setBaselineAligned(false);
+            left = ui.column(); right = ui.column();
+            columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(0, -2, 1); beside.leftMargin = ui.dp(16); columns.addView(right, beside);
+            ui.add(sections, columns, 0);
+        }
+        ui.add(left, ui.sectionHeader("AI 연결"), 0);
         LinearLayout connect = ui.group();
         settingsRow(connect, "key", "Gemini", key ? "연결됨 · API 키" : "연결 안 됨 · 음성 비서에 필요해요", null);
         JSONObject gpt = store.openai.describe(); String gptMode = gpt.optString("mode");
@@ -4212,6 +4253,8 @@ public final class MainActivity extends Activity {
         settingsRow(connect, "grok", "Grok", store.grok.connected() ? "연결됨 · 구독 로그인" : "연결 안 됨", null);
         settingsRow(connect, "nim", "NVIDIA NIM", store.nim.connected() ? "연결됨 · " + NimProtocol.label(store.nim.model()) : "연결 안 됨", null);
         settingsRow(connect, "groq", "Groq", store.groq.connected() ? "연결됨 · 모델 " + store.groq.models().length() + "개 · 무료 한도" : "연결 안 됨", null);
+        // The brains first; then the two services of a voice (퍼레's, 음성조작's ears).
+        settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
         if (store.typecast.connected()) {
             // Whose number it is, and Typecast asked as 설정 opens (a minute apart): the row comes to show its number.
             int[] icon = settingsIcon("typecast");
@@ -4219,9 +4262,8 @@ public final class MainActivity extends Activity {
             ui.addRow(connect, row, true); lastTypecastUsage = ""; refreshTypecastUsage(); store.typecast.refresh(false);
         } else settingsRow(connect, "typecast", "타입캐스트", "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
         settingsRow(connect, "elevenlabs", "ElevenLabs", store.elevenlabs.state(), null);
-        settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
-        ui.add(sections, connect, 0);
-        ui.add(sections, ui.sectionHeader("AI 활용"), 0);
+        ui.add(left, connect, 0);
+        ui.add(left, ui.sectionHeader("AI 활용"), 0);
         LinearLayout use = ui.group();
         settingsRow(use, "ai", "AI 역할", "none".equals(store.brain()) ? "두뇌 없음" : "두뇌 " + store.brainName() + (store.thinkWanted() ? "" : " · 연결 안 됨"), null);
         List<String> linked = new ArrayList<>();
@@ -4231,8 +4273,9 @@ public final class MainActivity extends Activity {
         JSONArray servers = store.connectors();
         for (int i = 0; i < servers.length(); i++) { JSONObject server = servers.optJSONObject(i); if (server != null) linked.add(server.optString("name").isBlank() ? server.optString("host", "MCP") : server.optString("name")); }
         if (NaverPlacesClient.connected(store)) linked.add("네이버 길안내");
-        settingsRow(use, "connectors", "커넥터", linked.isEmpty() ? "연결 안 됨 · GitHub·Drive·MCP 등" : linked.size() + "개 연결됨 · " + String.join(", ", linked), null);
-        settingsRow(use, "calendar", "캘린더", CalendarSettingsUi.summary(this, store), null);
+        // 휴대폰 캘린더 is a connector too: its page is under 커넥터 (it was a row of its own here, and a quiet link there).
+        if (PhoneCalendar.on(store)) linked.add("캘린더");
+        settingsRow(use, "connectors", "커넥터", linked.isEmpty() ? "연결 안 됨 · GitHub·Drive·캘린더·MCP 등" : linked.size() + "개 연결됨 · " + String.join(", ", linked), null);
         LinearLayout usageRow = ui.listRow(R.drawable.ic_history, Ui.TEAL, "사용량 · 남은 한도", UsageUi.ABOUT, ui.chevron(), () -> openSettings("usage"));
         ui.addRow(use, usageRow, true);
         // The last seven days are summed off the main thread, then shown in the row.
@@ -4241,8 +4284,8 @@ public final class MainActivity extends Activity {
             if (summary != null) summary.setText(line);
             usageRow.setContentDescription("사용량 · 남은 한도, " + line);
         }));
-        ui.add(sections, use, 0);
-        ui.add(sections, ui.sectionHeader("음성 비서"), 0);
+        ui.add(left, use, 0);
+        ui.add(right, ui.sectionHeader("음성 비서"), 0);
         LinearLayout voice = ui.group();
         RealtimeVoice.Kind realtime = store.assistantRealtime();
         settingsRow(voice, "voice", "목소리와 대화", (store.voiceActive ? "대화 중 · " : "") + (realtime != null ? AppStore.realtimeLabel(realtime) + " · " + RealtimeVoice.shown(realtime, store.pickedVoice(realtime)) : store.voice().isEmpty() ? "기본 목소리" : store.voice()) + (store.searchWanted() ? " · 검색 켜짐" : " · 검색 꺼짐"), null);
@@ -4251,36 +4294,44 @@ public final class MainActivity extends Activity {
         if (store.edgeButton()) ways.add("가장자리 버튼");
         if (assistantRoleHeld()) ways.add("홈 버튼");
         if (store.settings.getBoolean(WakeWordFiles.ENABLED, false)) ways.add("차에서 호출어");
+        // 다른 앱 쓰는 동안 (the small voice button) is a section of 바로 부르기 now.
+        if (store.bubble()) ways.add(Settings.canDrawOverlays(this) ? "작은 음성 버튼" : "작은 음성 버튼 · 권한 필요");
         settingsRow(voice, "control", "음성조작 모드", (store.voiceControlActive ? "켜짐 · " : "") + VoiceControlUi.summary(store), null);
         settingsRow(voice, "quick", "바로 부르기", ways.isEmpty() ? "앱 아이콘·알림창 타일" : String.join(" · ", ways), null);
-        settingsRow(voice, "background", "다른 앱 쓰는 동안", !store.bubble() ? "작은 음성 버튼 꺼짐" : Settings.canDrawOverlays(this) ? "작은 음성 버튼 켜짐" : "작은 음성 버튼 켜짐 · 권한 필요", null);
-        ui.add(sections, voice, 0);
-        ui.add(sections, ui.sectionHeader("휴대폰"), 0);
+        ui.add(right, voice, 0);
+        ui.add(right, ui.sectionHeader("휴대폰"), 0);
         LinearLayout phone = ui.group();
         LinearLayout phoneTrailing = ui.row(); if (phoneOn && !phoneConnected) phoneTrailing.addView(ui.badge("확인 필요", Ui.RED)); phoneTrailing.addView(ui.chevron());
-        settingsRow(phone, "phone", "폰 조작", phoneOn ? (phoneConnected ? "준비됨" : "접근성 연결이 끊겼어요") : phoneConnected ? "꺼짐 · 접근성은 연결됨" : "꺼짐", phoneTrailing);
-        settingsRow(phone, "look", "화면 보기", !store.screenView() ? "꺼짐" : phoneConnected ? "켜짐 · 원할 때만 한 장씩" : "켜짐 · 접근성이 필요해요", null);
-        ui.add(sections, phone, 0);
-        ui.add(sections, ui.sectionHeader("나에게 맞추기"), 0);
-        LinearLayout personal = ui.group();
-        String persona = store.persona().strip().replaceAll("\\s+", " ");
-        settingsRow(personal, "persona", "나에 대해", persona.isEmpty() ? "비어 있어요 · 호칭과 답변 스타일" : persona, null);
+        // 화면 보기 is a section of 폰 조작 now: its state follows the phone's.
+        settingsRow(phone, "phone", "폰 조작", (phoneOn ? (phoneConnected ? "준비됨" : "접근성 연결이 끊겼어요") : phoneConnected ? "꺼짐 · 접근성은 연결됨" : "꺼짐")
+            + (store.screenView() ? " · 화면 보기 켜짐" : " · 화면 보기 꺼짐"), phoneTrailing);
         String routines = dev.jun.gyeot.core.Routines.summary(store.routines());
         // 매크로 live on the same page (MacrosUi).
         int macros = MacroBook.list(this).size();
-        settingsRow(personal, "routines", "한마디 루틴", (routines.isEmpty() ? (macros == 0 ? "아직 없어요 · 한마디로 여러 일을 맡겨요 · 매크로 녹화" : "") : routines)
+        settingsRow(phone, "routines", "한마디 루틴", (routines.isEmpty() ? (macros == 0 ? "아직 없어요 · 여러 일을 한마디로 · 매크로" : "") : routines)
             + (macros == 0 ? "" : (routines.isEmpty() ? "" : " · ") + "매크로 " + macros + "개"), null);
+        ui.add(right, phone, 0);
+        ui.add(right, ui.sectionHeader("나에게 맞추기"), 0);
+        LinearLayout personal = ui.group();
+        String persona = store.persona().strip().replaceAll("\\s+", " ");
+        settingsRow(personal, "persona", "나에 대해", persona.isEmpty() ? "비어 있어요 · 호칭과 답변 스타일" : persona, null);
         int remembered = store.memories().length();
         settingsRow(personal, "memory", "기억", !store.memoryOn() ? "꺼짐" : remembered == 0 ? "켜짐 · 아직 기억한 게 없어요" : remembered + "개 기억 중" + (store.autoMemory() ? " · 자동으로 배우는 중" : ""), null);
-        ui.add(sections, personal, 0);
-        ui.add(sections, ui.sectionHeader("앱"), 0);
+        // 먼저 챙기기 (the morning's suggestions, the evening's review) had seven rows inside 기억: a page of its own.
+        boolean caring = Briefing.on(store);
+        settingsRow(personal, "briefing", "먼저 챙기기", !caring ? "꺼짐 · 아침 제안과 저녁 돌아보기"
+            : "아침 " + dev.jun.gyeot.core.Proactive.clock(Briefing.minutes(store)) + " 제안" + (Briefing.reviewOn(store) ? " · 저녁 " + dev.jun.gyeot.core.Proactive.clock(Briefing.reviewMinutes(store)) + " 돌아보기" : ""), null);
+        ui.add(right, personal, 0);
+        ui.add(right, ui.sectionHeader("앱"), 0);
         LinearLayout app = ui.group();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         LinearLayout updateTrailing = ui.row(); if (update != null) updateTrailing.addView(ui.badge("새 버전", Ui.RED)); updateTrailing.addView(ui.chevron());
+        // What is set on the screen that uses it (퍼레, 메인 대화, 브라우저, 마이튜브, 내 휴대폰 …): one page that says where, a tap away.
+        settingsRow(app, "screens", "화면별 설정", "퍼레 · 메인 대화 · 브라우저 · 마이튜브 등", null);
         settingsRow(app, "backup", "백업 · 복원", store.drive.connected() ? "Google Drive에 앱 백업 · 기억은 파일로" : "기억은 파일로 · Drive 백업은 연결 후", null);
         settingsRow(app, "update", "업데이트", update == null ? "지금 버전 " + versionName() : "새 버전 " + update.version + " · 지금 " + versionName(), updateTrailing);
         settingsRow(app, "about", "정보", "개인용 시제품 · 진단과 도움말", null);
-        ui.add(sections, app, 0);
+        ui.add(right, app, 0);
         ui.add(sections, ui.footer("API 키·로그인·연결 정보는 이 기기 안에만 암호화해 보관해요."), 0);
         showResults();
     }
@@ -4319,6 +4370,8 @@ public final class MainActivity extends Activity {
             case "persona" -> new int[]{R.drawable.ic_person, Ui.PINK};
             case "routines" -> new int[]{R.drawable.ic_bolt, Ui.MINT};
             case "memory", "memories" -> new int[]{R.drawable.ic_bulb, Ui.ORANGE};
+            case "briefing" -> new int[]{R.drawable.ic_calendar, Ui.GREEN};
+            case "screens" -> new int[]{R.drawable.ic_layers, Ui.INDIGO};
             case "update" -> new int[]{R.drawable.ic_download, Ui.BLUE};
             case "backup" -> new int[]{R.drawable.ic_folder, Ui.GREEN};
             default -> new int[]{R.drawable.ic_info, Ui.GRAY};
@@ -4337,12 +4390,12 @@ public final class MainActivity extends Activity {
         if (found.isEmpty()) { ui.add(settingsResults, ui.footer("‘" + typed + "’에 맞는 설정이 없어요. 예: 목소리, API 키, GitHub"), 0); return; }
         LinearLayout rows = ui.group();
         for (dev.jun.gyeot.core.SettingsIndex.Result result : found) {
-            dev.jun.gyeot.core.SettingsIndex.Entry entry = result.entry(); int[] icon = settingsIcon(entry.page());
-            // A guide says where the thing is, outside 설정; it opens nothing.
+            dev.jun.gyeot.core.SettingsIndex.Entry entry = result.entry();
+            // A guide is a setting kept on another screen: it says where, and a tap opens that screen or its sheet.
             boolean guide = entry.kind() == dev.jun.gyeot.core.SettingsIndex.Kind.GUIDE;
+            int[] icon = guide ? outsideIcon(entry.open()) : settingsIcon(entry.page());
             String jump = entry.kind() == dev.jun.gyeot.core.SettingsIndex.Kind.SETTING ? entry.title() + "\n" + entry.path().replaceFirst("^.*›", "").strip() : "";
-            LinearLayout row = ui.listRow(icon[0], icon[1], entry.title(), result.subtitle(), guide ? null : ui.chevron(), guide ? null : () -> { settingsJump = jump; openSettings(entry.page()); });
-            if (guide) { row.setContentDescription(entry.title() + ", " + result.subtitle()); row.setScreenReaderFocusable(true); }
+            LinearLayout row = ui.listRow(icon[0], icon[1], entry.title(), result.subtitle(), ui.chevron(), guide ? () -> openOutside(entry.open()) : () -> { settingsJump = jump; openSettings(entry.page()); });
             ui.addRow(rows, row, true);
         }
         ui.add(settingsResults, rows, 0);
@@ -4419,6 +4472,7 @@ public final class MainActivity extends Activity {
         ui.addRow(checks, check, false);
         ui.addRow(checks, ui.listRow(0, 0, "오늘 무료 한도", "앱이 쓴 Gemini 무료 요청 · 모델별로", ui.chevron(), () -> openSettings("usage")), false);
         ui.addRow(checks, ui.listRow(0, 0, "모델별 한도 보기", "aistudio.google.com", ui.chevron(), () -> open("https://aistudio.google.com/rate-limit")), false);
+        ui.addRow(checks, ui.listRow(0, 0, "요금·사용 제한", "ai.google.dev · 모델별 무료 티어와 프로젝트 할당량", ui.chevron(), () -> open("https://ai.google.dev/gemini-api/docs/pricing")), false);
         add(checks, 0); add(probe, 0); add(probeFix, 12);
 
         LinearLayout off = ui.group();
@@ -4881,13 +4935,16 @@ public final class MainActivity extends Activity {
     }
     /**
      * 커넥터: the services the AIs use for the user, grouped by where they are used. Each row shows
-     * its state and opens its page (GitHub, Google Drive) or its sheet; every key, token and address is typed in a sheet.
+     * its state and opens its page (GitHub, Google Drive, Gmail, 휴대폰 캘린더) or its sheet; every key, token and address is
+     * typed in a sheet.
      */
     private void pageConnectors() {
         add(ui.text("AI가 대신 써 줄 서비스를 연결해요. 주소·토큰은 이 기기에 암호화해 두고 그 서비스로만 보내요.", 14, 400, MUTED), 4);
         // Accounts, hosts and library names vary in length: two lines keep them and the state beside them whole at 360dp.
         java.util.function.UnaryOperator<LinearLayout> twoLines = row -> { TextView sub = ((Ui.ListRow) row).parts.subtitle(); if (sub != null) { sub.setSingleLine(false); sub.setMaxLines(2); } return row; };
-        add(ui.sectionHeader("메인 대화·작업창에서 써요"), 0);
+        // Two lists (준: "흩어진 메뉴"): the accounts and services, then the MCP connectors. There were four sections named by
+        // who uses what, two of them of one row (네이버 길안내, 휴대폰 캘린더); who uses what is said under each list now.
+        add(ui.sectionHeader("계정 · 서비스"), 0);
         LinearLayout work = ui.group();
         String user = store.settings.getString("githubUser", ""), account = store.drive.email();
         // A long account is shortened in the middle, so the state after it is never the part cut off.
@@ -4900,9 +4957,12 @@ public final class MainActivity extends Activity {
         ui.addRow(work, twoLines.apply(ui.listRow(R.drawable.ic_folder, Ui.BLUE, "Google Drive", driveState, ui.chevron(), () -> openSettings("drive"))), true);
         String gmailState = !store.gmail.connected() ? "연결 안 됨" : !store.settings.getBoolean(GmailAccount.WORK, true) ? "꺼 둠 · " + store.gmail.email() : store.gmail.email() + (store.gmail.sends() ? " · 읽기·초안·보내기" : " · 읽기·초안");
         ui.addRow(work, twoLines.apply(ui.listRow(R.drawable.ic_send, Ui.RED, "Gmail", gmailState, ui.chevron(), () -> openSettings("gmail"))), true);
+        // 휴대폰 캘린더: the phone's own calendars (it was a row on 설정's home and a quiet link here).
+        ui.addRow(work, twoLines.apply(ui.listRow(R.drawable.ic_calendar, Ui.BLUE, "휴대폰 캘린더", CalendarSettingsUi.summary(this, store), ui.chevron(), () -> openSettings("calendar"))), true);
+        ui.addRow(work, naverNavigation().row(), true);
         add(work, 0);
-        add(ui.footer("음성 비서는 저장소와 Drive를 쓰지 않아요."), 0);
-        add(ui.sectionHeader("음성 비서·메인 대화에서 써요"), 0);
+        add(ui.footer("GitHub · Drive · Gmail은 메인 대화와 작업창에서, 네이버 길안내는 음성 비서에서, 휴대폰 캘린더는 셋 모두에서 써요."), 0);
+        add(ui.sectionHeader("MCP 커넥터"), 0);
         LinearLayout voice = ui.group();
         ui.addRow(voice, twoLines.apply(ui.listRow(R.drawable.ic_book, Ui.ORANGE, "마이아카이브", archiveStatus(), ui.chevron(), () -> { if (store.archiveConnected()) archiveSheet(); else enterArchiveAddress(); })), true);
         JSONArray added = store.connectors();
@@ -4916,11 +4976,7 @@ public final class MainActivity extends Activity {
         }
         ui.addRow(voice, ui.listRow(R.drawable.ic_add, ACCENT, "커넥터 추가", "MCP 서버 주소로 연결", ui.chevron(), this::enterConnector), true);
         add(voice, 0);
-        add(ui.footer("MCP 커넥터의 데이터를 바꾸는 도구는 쓰기 전에 물어봐요. 음성 비서는 다음 음성 대화부터 바뀐 연결을 써요."), 0);
-        add(ui.sectionHeader("음성 비서에서 써요"), 0);
-        LinearLayout naver = ui.group(); ui.addRow(naver, naverNavigation().row(), true); add(naver, 0);
-        TextView calendar = ui.quietRow("휴대폰 캘린더는 ‘캘린더’에서 켜요 ›", () -> openSettings("calendar")); calendar.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0);
-        add(calendar, 16);
+        add(ui.footer("음성 비서와 메인 대화에서 써요. 데이터를 바꾸는 도구는 쓰기 전에 물어보고, 음성 비서는 다음 음성 대화부터 바뀐 연결을 써요."), 16);
     }
     private NaverNavigationUi naverUi;
     private NaverNavigationUi naverNavigation() { if (naverUi == null) naverUi = new NaverNavigationUi(this, ui, store, () -> { if (!isDestroyed() && tab == 2) showTab(2); }); return naverUi; }
@@ -5147,8 +5203,9 @@ public final class MainActivity extends Activity {
     private void pageControl() { add(new VoiceControlUi(this, ui, store, () -> showTab(2)).page(), 16); }
     /**
      * 설정 → 바로 부르기: every way to call 들퍼레 (opening the app, the edge button, the home button,
-     * the tile, the icon), each a row with its own state (edgeState and assistState follow refresh()), then the car's wake
-     * word, a page of its own.
+     * the tile, the icon), each a row with its own state (edgeState and assistState follow refresh()), then what shows while
+     * another app is in front (the small voice button and the app's battery settings: the page 다른 앱 쓰는 동안 until it was
+     * one switch and a link back here), then the car's wake word, a page of its own.
      */
     private void pageQuick() {
         TextView about = ui.text("누르거나 말해서 " + Brand.EUL + " 불러요. 버튼과 타일은 누를 때만 마이크를 켜요.", 13, 400, MUTED); about.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(about, 0);
@@ -5180,6 +5237,19 @@ public final class MainActivity extends Activity {
             + "작업 표시줄 · " + Brand.I + " 홈 화면 앱이고 화면이 클 때, 다른 앱을 쓰는 동안 맨 아래 바에 모든 앱·독의 앱·최근 앱과 최근 앱·홈·뒤로 버튼을 원래 자리에 띄워요. 앱 아이콘을 화면 위로 끌어 놓거나 길게 눌러 ‘화면 나누기로 열기’를 고르면 지금 앱 옆에 열려요(어느 쪽에 열릴지는 Android가 정해요). 안 나뉘면 바 위에 뜨는 ‘최근 앱에서 나누기’를 눌러 최근 앱 화면에서 나눌 수 있어요. 홈 화면·최근 앱 화면·잠금 화면·키보드가 떠 있을 때·전체 화면에서는 숨고, 맨 오른쪽 접근성 버튼은 가리지 않아요. 숨은 까닭은 이 줄에 나와요.\n"
             + "홈 버튼 · Android 설정 → 기본 앱 → 디지털 어시스턴트 앱에서 " + Brand.EUL + " 골라요. 제스처를 쓰면 화면 아래 모서리에서 대각선으로 쓸어 올려요. 대신 Google(Gemini) 호출은 이 동작에서 빠지고, 같은 곳에서 Google을 고르면 되돌아가요."), 0);
 
+        // 다른 앱 쓰는 동안: the small voice button over other apps (asking first before it sends the user to Android's overlay
+        // permission) and the app's battery settings.
+        add(ui.sectionHeader("다른 앱 쓰는 동안"), 0);
+        LinearLayout bubble = ui.group();
+        ui.addRow(bubble, ui.switchRow("작은 음성 버튼 표시", Settings.canDrawOverlays(this) ? "음성 대화 중 다른 앱 위에 떠요" : "음성 대화 중 다른 앱 위에 떠요 · 권한이 필요해요", store.bubble(), value -> {
+            store.settings.edit().putBoolean("bubble", value).apply();
+            if (value && !Settings.canDrawOverlays(this)) confirm("작은 음성 버튼을 다른 앱 위에 띄우려면 ‘다른 앱 위에 표시’를 허용해 주세요.", "설정 열기",
+                () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+        }), false);
+        ui.addRow(bubble, ui.listRow(R.drawable.ic_settings, Ui.GRAY, "앱 배터리·권한 설정", "뒤에서 음성이 끊기면 확인해 주세요", ui.chevron(), this::openAppSettings), true);
+        add(bubble, 0);
+        add(ui.footer("음성 대화를 켠 채 다른 앱으로 가도 계속 들어요(알림에서 음소거·종료). 작은 버튼을 누르면 메뉴(음소거·화면 보기·음성 종료·" + Brand.NAME + " 열기)가 열리고, 길게 누르면 바로 끝나요. 끌어서 옮긴 위치는 기억하고, “그만”, “이제 끊어”라고 말해도 끝나요."), 0);
+
         add(ui.sectionHeader("차에서"), 0);
         LinearLayout car = ui.group();
         LinearLayout wake = ui.listRow(R.drawable.ic_mic, Ui.ORANGE, "차에서 호출어", WakeWordUi.summary(this, store), ui.chevron(), () -> openSettings("wake"));
@@ -5189,8 +5259,9 @@ public final class MainActivity extends Activity {
     }
     /**
      * 설정 → 폰 조작 (page "phone"): the state on top, the two steps that turn it on, the rules it
-     * keeps, the switches that make it better, and the log behind one row (phoneLogSheet). refresh() redraws the page when
-     * Android connects or drops the accessibility service (phoneSeen).
+     * keeps, the switches that make it better, 화면 보기 (one switch: its own page until it moved here, both need the same
+     * first step) and the log behind one row (phoneLogSheet). refresh() redraws the page when Android connects or drops the
+     * accessibility service (phoneSeen).
      */
     private void pagePhone() {
         boolean allowed = store.phoneControl(), connected = PhoneService.connected();
@@ -5243,11 +5314,25 @@ public final class MainActivity extends Activity {
             if (value && !store.secrets.has(SecretStore.GEMINI)) { store.error("Gemini 디시전은 Gemini API 키로 써요. 설정 → Gemini에서 키를 먼저 넣어 주세요."); store.changed(); showTab(2); return; }
             store.settings.edit().putBoolean("phoneDecisions", value).apply(); store.changed();
         }), false);
-        ui.addRow(better, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "디시전 테스트 (속도·정확도)", "폰 조작 화면 10개로 디시전과 Flash-Lite를 비교해요", ui.chevron(), this::decisionBench), false);
+        ui.addRow(better, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "디시전 테스트 (속도·정확도)", "화면 10개로 디시전과 Flash-Lite를 비교해요", ui.chevron(), this::decisionBench), false);
         add(better, 0);
         add(ui.footer("무료 키는 디시전을 하루 10,000번(분당 200번)까지 쓸 수 있어요. 유료 프로젝트면 입력 100만 토큰당 약 0.1달러가 나가요. 다음 음성 대화부터 적용돼요."), 0);
         add(ui.details("자세히", "여러 단계 일도 끝까지 이어서 하고, 로딩·생성은 기다렸다가 다시 확인해요. 폰 조작은 Gemini가 해요. 두뇌를 따로 두면 두뇌가 작업 순서와 입력할 글을 쓰고, Gemini가 그대로 화면을 읽고 조작해요.\n"
             + "디시전 · 켜면 여러 단계 폰 일을 Gemini 디시전에 넘겨 단계마다 생각하는 시간을 줄여요. 확신이 낮거나 맞는 동작이 없으면 음성 비서가 이어받고, 보내기·결제·삭제·전화 같은 규칙은 그대로예요."), 0);
+
+        // 화면 보기: one switch, what it never sees in a footer, the rest folded. Without the first step above there is no other
+        // app's screen to see, and the switch says so.
+        add(ui.sectionHeader("화면 보기"), 0);
+        LinearLayout look = ui.group();
+        ui.addRow(look, ui.switchRow("화면 보기 허용", "“화면 봐 줘”라고 하면 지금 화면 한 장을 보고 이야기해요" + (connected ? "" : " · 다른 앱 화면은 위 1단계(접근성)가 필요해요"), store.screenView(), value -> {
+            store.settings.edit().putBoolean("screenView", value).apply();
+            store.status(value ? "화면 보기를 켰어요 · 다음 음성 대화부터 적용돼요" : "화면 보기를 껐어요"); store.changed();
+        }), false);
+        add(look, 0);
+        add(ui.footer("계속 보는 영상 공유는 아니에요. 잠금 화면은 보지 않고, 캡처를 막은 화면은 검게 보여요. 화면 이미지는 기기에 저장하지 않아요."), 0);
+        add(ui.details("화면 보기 자세히", "작은 음성 버튼 메뉴의 ‘화면 보기’로도 돼요. 메인 대화·작업창·AI 브라우저·판서의 음성 대화(GPT·Grok)에서도 돼요. " + Brand.NAME + " 화면은 접근성 없이도 보고, 다른 앱 화면은 접근성이 켜져 있을 때 봐요. GPT 실시간은 화면을 직접 보고, Grok과 GPT 최신 음성은 ChatGPT 연결이 화면을 글로 풀어 전해 줘요.\n"
+            + "음성 대화 중 “화면 보면서 이야기하자”라고 하면 하던 폰 조작을 멈추고 화면 보기로 바꿔요. 그다음 “아래로 내려 줘”처럼 지시하면 다시 조작해요. 폰 조작도 허용했다면 화면의 글자·버튼 정보가 부족할 때만 화면 한 장을 함께 봐요. 비밀번호·인증 화면은 보내지 않고, 이 스위치를 끄면 이것도 꺼져요. 1단계(접근성)가 필요하고, 2단계(허용)는 없어도 돼요.\n"
+            + "업데이트 뒤 ‘캡처를 허용하지 않았어요’가 나오면 접근성에서 ‘" + Brand.NAME + " 폰 조작’을 껐다가 다시 켜 주세요."), 0);
 
         add(ui.sectionHeader("기록"), 0);
         LinearLayout record = ui.group();
@@ -5284,31 +5369,9 @@ public final class MainActivity extends Activity {
         sheet.show();
     }
     /**
-     * 설정 → 화면 보기 (page "look"): one switch, what it never sees in two footers, the rest one tap away. Without 폰 조작's
-     * first step there is no screen to see, so the way there comes first.
-     */
-    private void pageLook() {
-        if (!PhoneService.connected()) { TextView need = ui.banner("다른 앱 화면까지 보려면 폰 조작 1단계(접근성)를 먼저 켜 주세요 ›", WARNING); need.setOnClickListener(v -> openSettings("phone")); Ui.pressable(need, true); add(need, 12); }
-        LinearLayout look = ui.group();
-        ui.addRow(look, ui.switchRow("화면 보기 허용", "“화면 봐 줘”라고 하면 지금 화면 한 장을 보고 이야기해요", store.screenView(), value -> {
-            store.settings.edit().putBoolean("screenView", value).apply();
-            store.status(value ? "화면 보기를 켰어요 · 다음 음성 대화부터 적용돼요" : "화면 보기를 껐어요"); store.changed();
-        }), false);
-        add(look, 0);
-        add(ui.footer("작은 음성 버튼 메뉴의 ‘화면 보기’로도 돼요. 계속 보는 영상 공유는 아니에요."), 0);
-        add(ui.footer("메인 대화·작업창·AI 브라우저·판서의 음성 대화(GPT·Grok)에서도 돼요. " + Brand.NAME + " 화면은 접근성 없이도 보고, 다른 앱 화면은 접근성이 켜져 있을 때 봐요. GPT 실시간은 화면을 직접 보고, Grok과 GPT 최신 음성은 ChatGPT 연결이 화면을 글로 풀어 전해 줘요."), 0);
-        add(ui.footer("잠금 화면은 보지 않고, 캡처를 막은 화면은 검게 보여요. 화면 이미지는 기기에 저장하지 않아요."), 0);
-        add(ui.details("자세히", "음성 대화 중 “화면 보면서 이야기하자”라고 하면 하던 폰 조작을 멈추고 화면 보기로 바꿔요. 그다음 “아래로 내려 줘”처럼 지시하면 다시 조작해요. 폰 조작도 허용했다면 화면의 글자·버튼 정보가 부족할 때만 화면 한 장을 함께 봐요. 비밀번호·인증 화면은 보내지 않고, 이 스위치를 끄면 이것도 꺼져요. 폰 조작 1단계(접근성)가 필요하고, 2단계(허용)는 없어도 돼요.\n"
-            + "업데이트 뒤 ‘캡처를 허용하지 않았어요’가 나오면 접근성에서 ‘" + Brand.NAME + " 폰 조작’을 껐다가 다시 켜 주세요."), 16);
-    }
-    /**
-     * 설정 → 기억 (page "memory"): the two switches, what is kept behind one row (기억한 것, page
-     * "memories"), the backup, and where memory goes, folded. Turning 장기 기억 off redraws the page, so the automatic
-     * switch waits, disabled, and says why.
-     */
-    /**
      * 설정 → 백업 · 복원: the app's data to Google Drive (DriveBackupUi, or the way to connect Drive first) and the memory
-     * alone as files (MemoryBackupUi), each saying where its file goes.
+     * alone as files (MemoryBackupUi), each saying where its file goes. Every backup row lives here only: 기억 and 커넥터 →
+     * Google Drive each had the same rows and now have one row that leads here.
      */
     private void pageBackup() {
         add(ui.sectionHeader("Google Drive 백업 · 폰을 바꿀 때"), 0);
@@ -5323,14 +5386,18 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("기억만 파일로"), 0);
         add(memoryBackup().section(), 0);
         add(ui.footer("저장 위치: 휴대폰 내장 저장공간 › 들퍼레 › 백업 폴더에 ‘기억-날짜-시간.json’(가져오기용)과 같은 이름의 .md(읽기용)로 저장돼요. 내 파일 앱에서도 열 수 있어요."), 0);
+        add(ui.details("기억 백업에 들어가는 것", "기억·‘나에 대해’·메인 대화 고정 기억을 JSON과 읽기 쉬운 .md로 들퍼레/백업에 저장해요. 가져올 때는 지금 기억을 지우지 않고 합치고, 비밀번호 같은 정보는 빼요."), 16);
     }
     /**
-     * 설정 → 기억 → 먼저 챙기기 (Briefing): the switch, 나에 대한 이해 (read, changed, made again), when 오늘의 제안 comes, and
-     * a try now. Gemma 4 makes both on the Gemini key; the cards wait over 메인 대화's message box.
+     * 설정 → 먼저 챙기기 (page "briefing", Briefing): the switch, 나에 대한 이해 (read, changed, made again), when 오늘의 제안
+     * comes and a try now; then 하루 돌아보기. Gemma 4 makes both on the Gemini key; the cards wait over 메인 대화's message box.
+     * Its seven rows sat in the middle of 기억 (준: "흩어진 메뉴"): they are about what the app does by itself each day, not
+     * about what it remembers.
      */
-    private void proactiveSection() {
+    private void pageBriefing() {
         boolean on = Briefing.on(store);
-        add(ui.sectionHeader("먼저 챙기기"), 0);
+        add(ui.text("기억과 최근 대화를 바탕으로 아침에 오늘의 제안을, 저녁에 하루 돌아보기를 먼저 드려요.", 15, 400, MUTED), 4);
+        add(ui.sectionHeader("아침 제안"), 0);
         LinearLayout group = ui.group();
         ui.addRow(group, ui.switchRow("나를 이해하고 먼저 챙기기", "AI가 나에 대한 노트를 정리하고, 매일 아침 제안을 드려요", on, value -> { Briefing.turn(this, store, value); showTab(2); }), true);
         String note = Briefing.note(store).strip(); long at = Briefing.noteAt(store);
@@ -5373,7 +5440,7 @@ public final class MainActivity extends Activity {
                     else startActivity(new Intent(this, PagesActivity.class).putExtra(PagesActivity.OPEN, page).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); });
             }, "review-now").start();
         }), false);
-        add(review, 0);
+        add(review, 16);
     }
     /**
      * 디시전 테스트: the ten made-up phone screens (core/DecisionBench) asked of Gemini 디시전 and of Flash-Lite with the user's
@@ -5489,6 +5556,102 @@ public final class MainActivity extends Activity {
         sheet.primary.setOnClickListener(v -> { Briefing.edit(store, field.getText().toString()); sheet.dismiss(); showTab(2); });
         sheet.show();
     }
+    /**
+     * 설정 → 화면별 설정 (page "screens"; 준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴"): the settings that are kept on the screen
+     * they belong to, as one list. Nothing is set on this page, so no setting is in two places: a row opens that screen, or
+     * the sheet itself where the setting is a sheet (openOutside, which the search's guides use too).
+     */
+    private void pageScreens() {
+        add(ui.text("그 화면에서 바꾸는 설정들이에요. 누르면 그 화면이나 창이 바로 열려요.", 15, 400, MUTED), 4);
+        add(ui.sectionHeader("홈 화면 · 메인 대화"), 0);
+        LinearLayout home = ui.group();
+        outsideRow(home, "decor", "화면 꾸미기", "퍼레 두뇌 · 부르는 호칭 · 퍼레의 기억 · 내 목소리 · 하루 기록 · 홈 화면 페이지");
+        outsideRow(home, "chat", "메인 대화 설정", "프로필 · 답변 자동 읽기 · 이미지 만들기 · 기억 · 보내는 대화 분량");
+        add(home, 0);
+        add(ui.sectionHeader("비서 · 작업창"), 0);
+        LinearLayout talk = ui.group();
+        outsideRow(talk, "record", "화면 녹화", "화질 · 소리 · 알림창 타일");
+        outsideRow(talk, "recording", "녹음 요약 모델", "녹음을 요약할 AI와 생각 깊이");
+        outsideRow(talk, "keep", "기록 자동 정리", "지난 대화 기록을 얼마나 두고 지울지");
+        outsideRow(talk, "schedules", "예약 작업 · 조건 알림", "작업창이 정해 둔 때나 조건에 하는 일");
+        add(talk, 0);
+        add(ui.sectionHeader("브라우저 · 마이튜브 · 레이더"), 0);
+        LinearLayout web = ui.group();
+        outsideRow(web, "browser", "AI 브라우저", "⋯ 메뉴: 권한 · 기억 · 비밀번호 · 데스크톱 사이트");
+        outsideRow(web, "mytube", "마이튜브", "맨 아래 ‘재생’: 유튜브 로그인 · 오디오 도구 · 화면 꺼져도 계속 재생");
+        outsideRow(web, "radar", "메타 레이더", "‘설정’ 탭: 저절로 새로 고침 · 알림 · 조용한 시간 · AI 횟수 · ‘AI 데스크’의 모델");
+        add(web, 0);
+        add(ui.sectionHeader("내 휴대폰"), 0);
+        LinearLayout phone = ui.group();
+        outsideRow(phone, "security", "휴대폰 보안", "변경 알림 · 문자 사기 경고 · Wi-Fi 경고");
+        outsideRow(phone, "navigation", "내비게이션", "자주 가는 곳 · 안내 시작 버튼 대신 누르기");
+        outsideRow(phone, "notices", "알림 비서", "알림 비서 쓰기 · 알림 접근 권한");
+        add(phone, 0);
+        add(ui.footer("대화창의 모델과 생각 깊이는 그 대화의 입력창 아래 줄에서 골라요. 찾는 설정이 안 보이면 설정 맨 위 검색에 이름을 넣어 보세요."), 16);
+    }
+    private void outsideRow(LinearLayout group, String where, String title, String subtitle) {
+        int[] icon = outsideIcon(where);
+        LinearLayout row = ui.listRow(icon[0], icon[1], title, subtitle, ui.chevron(), () -> openOutside(where));
+        // What is kept there is the row's point: up to two lines, never cut with "…" (a phone shows about 22 letters a line).
+        TextView kept = ((Ui.ListRow) row).parts.subtitle(); kept.setSingleLine(false); kept.setMaxLines(2);
+        ui.addRow(group, row, true);
+    }
+    /** The icon of a place outside 설정 (화면별 설정's rows, the search's guides). */
+    private static int[] outsideIcon(String where) {
+        return switch (where) {
+            case "decor" -> new int[]{R.drawable.ic_layers, Ui.PURPLE};
+            case "chat" -> new int[]{R.drawable.ic_chat, Ui.BLUE};
+            case "work" -> new int[]{R.drawable.ic_work, Ui.INDIGO};
+            case "schedules" -> new int[]{R.drawable.ic_calendar, Ui.ORANGE};
+            case "record" -> new int[]{R.drawable.ic_video, Ui.RED};
+            case "recording" -> new int[]{R.drawable.ic_sparkle, Ui.ACCENT};
+            case "keep" -> new int[]{R.drawable.ic_history, Ui.TEAL};
+            case "browser" -> new int[]{R.drawable.ic_browser, Ui.INDIGO};
+            case "mytube" -> new int[]{R.drawable.ic_mytube, Ui.RED};
+            case "security" -> new int[]{R.drawable.ic_lock, Ui.GREEN};
+            case "navigation" -> new int[]{R.drawable.ic_navigation, Ui.BLUE};
+            case "notices" -> new int[]{R.drawable.ic_bell, Ui.ORANGE};
+            case "radar" -> new int[]{R.drawable.ic_radar, Ui.TEAL};
+            default -> new int[]{R.drawable.ic_layers, Ui.INDIGO};
+        };
+    }
+    /** The places outside 설정 that openOutside opens (a guide of the search names one of them). */
+    static final java.util.List<String> OUTSIDE = java.util.List.of("decor", "chat", "work", "schedules", "record", "recording", "keep", "browser", "mytube", "security", "navigation", "notices", "radar");
+    /**
+     * Opens a setting that is kept outside 설정: its screen, or the sheet itself. One place for 화면별 설정's rows and the
+     * search's guides (SettingsIndex.Entry.open), so a name found in the search opens what the row would.
+     */
+    void openOutside(String where) {
+        switch (where) {
+            case "decor" -> startActivity(new Intent(this, DecorActivity.class));
+            case "chat" -> openChatMenu();
+            case "work" -> showTab(3);
+            case "schedules" -> openSchedules();
+            case "record" -> screenRecord().sheet();
+            case "recording" -> pickRecordingModel();
+            case "keep" -> chooseKeepDays();
+            case "browser", "mytube", "radar" -> MainNavigation.open(this, where);
+            case "security" -> startActivity(new Intent(this, PhoneSecurityActivity.class));
+            case "navigation" -> startActivity(new Intent(this, NavigationActivity.class));
+            case "notices" -> startActivity(new Intent(this, NoticeActivity.class));
+            default -> openSettings("screens");
+        }
+    }
+    /** 메인 대화 with its ⋯ menu (대화 설정) open. */
+    private void openChatMenu() {
+        navigateMenu("chat");
+        root.post(() -> { if (!isFinishing() && !isDestroyed() && showingMainChat && mainChat != null) mainChat.openMenu(); });
+    }
+    /** 작업창 with 예약 작업 (and 조건 알림) open. */
+    private void openSchedules() {
+        showTab(3);
+        root.post(() -> { if (!isFinishing() && !isDestroyed()) schedules().show(); });
+    }
+    /**
+     * 설정 → 기억 (page "memory"): the two switches, what is kept behind one row (기억한 것, page "memories") with its tidying,
+     * the way to the backup (백업 · 복원 keeps the rows: they were here too) and where memory goes, folded. Turning 장기 기억
+     * off redraws the page, so the automatic switch waits, disabled, and says why.
+     */
     private void pageMemory() {
         add(ui.text("대화에서 알게 된 것과 배운 폰 사용법을 기억해 두고, 다음 대화에서 써요.", 15, 400, MUTED), 4);
         boolean memoryOn = store.memoryOn();
@@ -5503,7 +5666,6 @@ public final class MainActivity extends Activity {
         add(use, 0);
         add(ui.footer("“이거 기억해 줘”, “그건 잊어 줘”라고 말해도 돼요. 비밀번호·인증번호·카드번호는 기억하지 않아요."), 0);
         add(ui.details("자동으로 기억하는 방법", "대화가 끝난 뒤 오래 쓸 만한 내용(호칭, 가족, 취향, 진행 중인 일)만 골라 기억하고, 폰 조작으로 한 일은 실제로 누른 단계를 사용법으로 정리해 둬요. 다음에 같은 앱이나 사이트를 다룰 때 그 순서대로 해요."), 0);
-        proactiveSection();
         // Counted as the 기억한 것 page lists them.
         JSONArray notes = store.memories(); int about = 0, phone = 0;
         for (int i = 0; i < notes.length(); i++) {
@@ -5514,15 +5676,19 @@ public final class MainActivity extends Activity {
         LinearLayout kept = ui.group();
         ui.addRow(kept, ui.listRow(R.drawable.ic_bulb, Ui.ORANGE, "기억한 것 보기", about + phone == 0 ? "아직 없어요" : "나에 대해 " + about + "개 · 폰 사용법 " + phone + "개", ui.chevron(), () -> openSettings("memories")), true);
         // 기억 정리: Gemma 4 tidies the notes about the user; what it would change shows first, and the last tidy can be undone.
-        ui.addRow(kept, ui.listRow(R.drawable.ic_refresh, Ui.GREEN, "기억 정리 (AI)", "겹치는 기억은 합치고, 지난 일은 지워요 · 바꾸기 전에 보여 드려요", ui.chevron(), this::tidyMemory), true);
+        ui.addRow(kept, ui.listRow(R.drawable.ic_refresh, Ui.GREEN, "기억 정리 (AI)", "겹치면 합쳐요 · 바꾸기 전에 보여 드려요", ui.chevron(), this::tidyMemory), true);
         if (!store.settings.getString("memoryUndo", "").isEmpty())
             ui.addRow(kept, ui.listRow(R.drawable.ic_back, Ui.BLUE, "마지막 정리 되돌리기", "정리하기 전 기억으로 돌아가요", ui.chevron(), this::undoTidy), true);
         add(kept, 0);
         // Two lines at 360dp, so it keeps a footer's distance from the group above.
         TextView pinned = ui.quietRow("메인 대화의 고정 기억은 메인 대화 ⋯ → 기억·제약에서 고쳐요 ›", () -> navigateMenu("chat")); pinned.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(4)); add(pinned, 0);
-        add(ui.sectionHeader("백업"), 0); add(memoryBackup().section(), 0);
+        // The three backup rows are on 백업 · 복원 (they were on both pages): one row leads there, at its section.
+        add(ui.sectionHeader("함께 보기"), 0);
+        LinearLayout related = ui.group();
+        ui.addRow(related, ui.listRow(R.drawable.ic_folder, Ui.GREEN, "기억 백업 · 가져오기", "내보내기 · 파일 · 다른 AI에서 가져오기", ui.chevron(), () -> { settingsJump = "기억만 파일로"; openSettings("backup"); }), true);
+        ui.addRow(related, ui.listRow(R.drawable.ic_calendar, Ui.GREEN, "먼저 챙기기", "기억을 바탕으로 한 아침 제안과 저녁 돌아보기", ui.chevron(), () -> openSettings("briefing")), true);
+        add(related, 0);
         add(ui.footer("앱을 지우거나 폰을 바꾸면 기억도 사라져요. 가끔 내보내 두세요."), 0);
-        add(ui.details("백업에 들어가는 것", "기억·‘나에 대해’·메인 대화 고정 기억을 JSON과 읽기 쉬운 .md로 들퍼레/백업에 저장해요. 내보낸 파일은 파일 앱에서도 열 수 있어요. 가져올 때는 지금 기억을 지우지 않고 합치고, 비밀번호 같은 정보는 빼요."), 0);
         add(ui.details("기억이 보관되는 방식", "기억은 이 기기에만 저장되고, 음성 대화를 시작할 때 Gemini에, 메인 대화에서는 선택한 메인 AI에, 작업창과 예약 작업에서는 그 대화의 AI에 함께 보내져요. 메인 대화와 작업창에는 요청과 관련된 기억부터 들어가요. 작업창은 대화 메뉴의 ‘기억 사용’으로 대화마다, 예약 작업은 예약 편집의 ‘기억 사용’으로 예약마다 끌 수 있어요. 자동 기억은 음성 대화가 끝난 뒤 그 대화를 Gemini에 한 번 더 보내 정리하고, 메인 대화는 몇 번 오갈 때마다 메인 AI로 정리해요. 메인 대화의 자동 기억은 메인 대화 메뉴 → 기억·제약에서 따로 끌 수 있어요."), 16);
     }
     /**
@@ -5613,25 +5779,6 @@ public final class MainActivity extends Activity {
         add(related, 0);
         add(ui.footer("‘나에 대해’는 기억 백업에도 들어가요. AI 브라우저에는 보내지 않아요."), 16);
     }
-    /**
-     * 설정 → 다른 앱 쓰는 동안: the small voice button over other apps (asking first before it sends the user to Android's
-     * overlay permission) and the app's battery settings.
-     */
-    private void pageBackground() {
-        TextView about = ui.text("음성 대화를 켠 채 다른 앱으로 가도 계속 들어요. 알림에서 음소거·종료할 수 있어요.", 13, 400, MUTED); about.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(about, 12);
-        LinearLayout bubble = ui.group();
-        ui.addRow(bubble, ui.switchRow("작은 음성 버튼 표시", Settings.canDrawOverlays(this) ? "대화 중 다른 앱 위에 떠요" : "대화 중 다른 앱 위에 떠요 · 권한이 필요해요", store.bubble(), value -> {
-            store.settings.edit().putBoolean("bubble", value).apply();
-            if (value && !Settings.canDrawOverlays(this)) confirm("작은 음성 버튼을 다른 앱 위에 띄우려면 ‘다른 앱 위에 표시’를 허용해 주세요.", "설정 열기",
-                () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-        }), false);
-        add(bubble, 0);
-        add(ui.footer("누르면 메뉴(음소거·화면 보기·음성 종료·" + Brand.NAME + " 열기)가 열리고, 길게 누르면 바로 끝나요. 끌어서 옮긴 위치는 기억하고, “그만”, “이제 끊어”라고 말해도 끝나요."), 16);
-        LinearLayout battery = ui.group();
-        ui.addRow(battery, ui.listRow(R.drawable.ic_settings, Ui.GRAY, "앱 배터리·권한 설정", "뒤에서 음성이 끊기면 확인해 주세요", ui.chevron(), this::openAppSettings), true);
-        add(battery, 4);
-        TextView edge = ui.quietRow("화면 가장자리 버튼은 ‘바로 부르기’에 있어요 ›", () -> openSettings("quick")); edge.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(edge, 16);
-    }
     /** The 고급 rows of 업데이트 (the update token and 토큰 지우기); refreshUpdate redraws them when the token is saved or cleared. */
     private LinearLayout updateToken;
     /**
@@ -5670,7 +5817,11 @@ public final class MainActivity extends Activity {
         try { startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); }
         catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) { store.error("설정 앱을 열지 못했어요."); } }
     }
-    /** 설정 → 정보 (page "about"): the version and models, then 문제 해결 (report, media check, phone log, clearing errors) and 도움말. */
+    /**
+     * 설정 → 정보 (page "about"): the version and models, then 문제 해결 (report, media check, 퍼레's check, clearing errors).
+     * What another page has is not repeated here (준: "중복되는 메뉴 통합"): the phone log is 폰 조작 → 기록, the release page
+     * 업데이트, Gemini's prices and limits the Gemini page; one quiet line says where the log went.
+     */
     private void pageAbout() {
         String active = store.activeModel() == null ? store.liveModel() : store.activeModel();
         LinearLayout info = ui.group();
@@ -5695,18 +5846,11 @@ public final class MainActivity extends Activity {
         // 퍼레 자동 점검: its words, its brain (a dry run, nothing done) and the phone's readiness, the failures with their fix.
         String buddyChecked = BuddyCheckUi.last(this);
         ui.addRow(fix, ui.listRow(R.drawable.ic_check, Ui.GREEN, "퍼레 자동 점검", buddyChecked.isEmpty() ? "말 · 두뇌 · 준비 상태 · 실제로 하지는 않아요" : "마지막 " + buddyChecked, ui.chevron(), () -> BuddyCheckUi.show(this)), true);
-        ui.addRow(fix, ui.listRow(R.drawable.ic_history, Ui.TEAL, "최근 폰 조작 기록", "단계별 기록 · 복사해서 보내기", ui.chevron(), this::phoneLogSheet), true);
-        add(fix, 16);
+        add(fix, 0);
+        TextView log = ui.quietRow("폰 기록(조작·음성·호출어)은 폰 조작 → 기록에 있어요 ›", () -> { settingsJump = "최근 폰 조작 기록"; openSettings("phone"); }); log.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); add(log, 12);
         LinearLayout clear = ui.group();
         ui.addRow(clear, ui.dangerRow("오류 기록 지우기", "진단용 오류 요약만 지워요", () -> confirm("진단용 오류 기록을 모두 지울까요?", "지우기", () -> DiagnosticsExport.clear(this))), false);
         add(clear, 0);
-        add(ui.sectionHeader("도움말"), 0);
-        LinearLayout links = ui.group();
-        ui.addRow(links, ui.listRow(R.drawable.ic_globe, Ui.BLUE, "Gemini 요금·사용 제한", "ai.google.dev", ui.chevron(), () -> open("https://ai.google.dev/gemini-api/docs/pricing")), true);
-        ui.addRow(links, ui.listRow(R.drawable.ic_info, Ui.INDIGO, "모델별 한도 보기", "aistudio.google.com", ui.chevron(), () -> open("https://aistudio.google.com/rate-limit")), true);
-        ui.addRow(links, ui.listRow(R.drawable.ic_download, Ui.GRAY, "릴리스 페이지", "GitHub", ui.chevron(), () -> open(dev.jun.gyeot.core.UpdateCheck.RELEASES_PAGE)), true);
-        add(links, 0);
-        add(ui.footer("모델별 무료 티어와 프로젝트 할당량이 적용돼요."), 0);
         add(ui.footer(Brand.NAME + " · 개인용 시제품"), 16);
     }
     private void refreshUpdate() {
@@ -5858,11 +6002,11 @@ public final class MainActivity extends Activity {
                 String[] efforts = profile.values(); int selected = 0;
                 String effort = store.openai.reasoningEffort(model);
                 for (int i = 0; i < efforts.length; i++) if (efforts[i].equals(effort)) selected = i;
-                if (efforts.length > 1) ui.addRow(choice, ui.choiceRow("추론 레벨", "추론 레벨", "모델마다 따로 기억해요 · 높을수록 깊게 생각하지만 느리고 사용량이 늘어요", profile.gptLabels(), selected,
+                if (efforts.length > 1) ui.addRow(choice, ui.choiceRow("생각 깊이", "생각 깊이", "모델마다 따로 기억해요 · 높을수록 깊게 생각하지만 느리고 사용량이 늘어요", profile.gptLabels(), selected,
                     position -> store.openai.reasoningEffort(model, efforts[position])), false);
                 else {
                     String fixed = profile.known ? "모델 기본값" : "모델 기본값 · 모델 새로고침으로 다시 확인해요";
-                    LinearLayout info = ui.listRow(0, 0, "추론 레벨", fixed, null, null); info.setContentDescription("추론 레벨, " + fixed); info.setScreenReaderFocusable(true);
+                    LinearLayout info = ui.listRow(0, 0, "생각 깊이", fixed, null, null); info.setContentDescription("생각 깊이, " + fixed); info.setScreenReaderFocusable(true);
                     ui.addRow(choice, info, false);
                 }
                 ui.addRow(choice, ui.valueRow("속도", "fast".equals(store.openai.speed(model)) ? "Fast" : "Standard", this::chatgptSpeedSheet), false);
@@ -5889,7 +6033,7 @@ public final class MainActivity extends Activity {
             openAiBox.addView(ui.sectionHeader("API 키로 쓰기"));
             LinearLayout api = ui.group();
             int[] icon = settingsIcon(OPENAI_API_PAGE);
-            ui.addRow(api, ui.listRow(icon[0], icon[1], "OpenAI API", store.openaiApi.connected() ? "연결됨 · " + store.openaiApi.keyShown() + " · 구독과 따로 과금" : "구독과 따로 · 구독에 없는 모델·코드 실행·GPT 디시전",
+            ui.addRow(api, ui.listRow(icon[0], icon[1], "OpenAI API", store.openaiApi.connected() ? "연결됨 · " + store.openaiApi.keyShown() + " · 구독과 따로 과금" : "구독과 따로 · 코드 실행 · GPT 디시전",
                 ui.chevron(), () -> openSettings(OPENAI_API_PAGE)), false);
             openAiBox.addView(api);
         }
@@ -5935,7 +6079,7 @@ public final class MainActivity extends Activity {
     /** 속도 of the voice assistant's GPT model: GptSpeedUi as it is, in its own sheet; a choice closes it. */
     private void chatgptSpeedSheet() {
         String model = store.openai.model(); if (model.isBlank()) return;
-        Ui.Sheet sheet = ui.selectionSheet("속도", "두뇌·분석·검색 요청에 써요 · 추론 레벨과 따로 정해요");
+        Ui.Sheet sheet = ui.selectionSheet("속도", "두뇌·분석·검색 요청에 써요 · 생각 깊이와 따로 정해요");
         GptSpeedUi.add(this, ui, sheet.body, store.openai, model, store.openai.speed(model), value -> {
             try { store.openai.speed(model, value); } catch (Exception e) { store.error(e.getMessage()); }
             sheet.dismiss();

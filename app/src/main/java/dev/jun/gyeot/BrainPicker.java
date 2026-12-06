@@ -98,7 +98,7 @@ final class BrainPicker {
     static java.util.List<ModelPopover.Pick> backups(Activity a, AppStore store, Runnable changed) {
         String b = BuddyTalk.backup(store); java.util.List<ModelPopover.Pick> rows = new java.util.ArrayList<>();
         rows.add(new ModelPopover.Pick("Grok 4.7 (기본)", store.ready(dev.jun.gyeot.core.WorkBook.GROK) ? "대신 답해요" : "Grok 연결 필요", b.isBlank(), () -> { BuddyTalk.backup(store, ""); changed.run(); }));
-        rows.add(new ModelPopover.Pick("넘기지 않음", "안 되면 GPT OSS가 답해요", BuddyTalk.NO_BACKUP.equals(b), () -> { BuddyTalk.backup(store, BuddyTalk.NO_BACKUP); changed.run(); }));
+        rows.add(new ModelPopover.Pick("넘기지 않음", "GPT OSS가 답해요", BuddyTalk.NO_BACKUP.equals(b), () -> { BuddyTalk.backup(store, BuddyTalk.NO_BACKUP); changed.run(); }));
         ScopedModels chat; try { chat = ScopedModels.main(store); } catch (RuntimeException unreadable) { return rows; }
         TeamRoster roster = new TeamRoster(store, chat);
         for (String e : dev.jun.gyeot.core.TeamPlan.ENGINES) {

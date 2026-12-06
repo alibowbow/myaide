@@ -41,7 +41,7 @@ final class BrowserPopup {
         sheet.header.setPadding(ui.dp(14),ui.dp(4),ui.dp(4),ui.dp(2));sheet.header.setOnTouchListener(null);
         sheet.heading.setTextSize(16);sheet.heading.setTypeface(weight(650));sheet.heading.setMaxLines(lines(sheet));sheet.heading.setEllipsize(TextUtils.TruncateAt.END);
         sheet.heading.setContentDescription(sheet.heading.getText());
-        if(sheet.subheading!=null) {sheet.subheading.setTextSize(11.5f);sheet.subheading.setMaxLines(2);sheet.subheading.setEllipsize(TextUtils.TruncateAt.END);}
+        if(sheet.subheading!=null) {sheet.subheading.setTextSize(11.5f);sheet.subheading.setMaxLines(4);sheet.subheading.setEllipsize(TextUtils.TruncateAt.END);}
         sheet.closeButton.setBackgroundColor(Color.TRANSPARENT);sheet.closeButton.setImageTintList(ColorStateList.valueOf(TEXT));
         sheet.closeButton.setPadding(ui.dp(10),ui.dp(10),ui.dp(10),ui.dp(10));sheet.closeButton.setContentDescription(sheet.heading.getText()+" 닫기");
         sheet.controls.setPadding(ui.dp(10),0,ui.dp(10),ui.dp(6));sheet.body.setPadding(ui.dp(6),0,ui.dp(6),ui.dp(6));
@@ -95,7 +95,10 @@ final class BrowserPopup {
     static Rect placement(Rect available,Rect anchor,int desiredWidth,int measuredHeight,boolean anchored,int gap) {
         int width=Math.max(1,Math.min(desiredWidth,available.width()-gap*2));
         int height=Math.max(1,Math.min(measuredHeight,available.height()-gap*2));
-        int x=anchored?Math.max(available.left+gap,Math.min(anchor.right-width,available.right-gap-width)):available.left+(available.width()-width)/2;
+        // The card ends where its button ends; a button too near the left for that (a chip of a row, the ＋ of a composer) has
+        // the card start where the button starts: pushed to the window's edge it lay over the fold's rail, away from the chip.
+        int from=anchor.right-width<available.left+gap?anchor.left:anchor.right-width;
+        int x=anchored?Math.max(available.left+gap,Math.min(from,available.right-gap-width)):available.left+(available.width()-width)/2;
         int y=available.bottom-gap-height;
         if(anchored) {
             int below=anchor.bottom+gap,above=anchor.top-gap-height;

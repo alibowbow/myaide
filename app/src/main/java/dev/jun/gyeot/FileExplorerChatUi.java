@@ -81,7 +81,7 @@ final class FileExplorerChatUi {
         boolean back(){if(closed)return false;if(active!=null||fileSession!=null&&!fileSession.closed){cancel("뒤로 가기로 요청을 취소했어요. 자동 재실행하지 않아요.");return true;}if(input!=null&&input.hasFocus()){input.clearFocus();layout.setFocusableInTouchMode(true);layout.requestFocus();android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)activity.getSystemService(Activity.INPUT_METHOD_SERVICE);if(keyboard!=null)keyboard.hideSoftInputFromWindow(input.getWindowToken(),0);return true;}return false;}
         void resume(){if(closed)return;suspended=false;engine=ScopedModels.explorer(store).engine();if(provider!=null)provider.setText(providerLabel());render();}
         String scope(){if(repo==null||directory==null)return "위치를 열면 여기서 파일에 지시할 수 있어요";return "범위: "+directory.replace("primary:","내장 저장공간 / ");}
-        String providerLabel(){TeamRoster roster=new TeamRoster(store,ScopedModels.explorer(store));return "AI: "+WorkBook.author(engine)+" · "+roster.label(engine,roster.selected(engine))+(store.ready(engine)?"":" · 연결 필요");}
+        String providerLabel(){TeamRoster roster=new TeamRoster(store,ScopedModels.explorer(store));String model=roster.label(engine,roster.selected(engine));return "AI: "+WorkBook.author(engine)+(model.isBlank()?"":" · "+model)+(store.ready(engine)?"":" · 연결 필요");}
         void chooseProvider(){
             if(closed||suspended||persistenceFailed||active!=null||fileSession!=null&&!fileSession.closed)return;
             long epoch=promptEpoch;
