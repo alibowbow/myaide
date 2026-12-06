@@ -100,8 +100,8 @@ android {
         //  모델이 제멋대로 쓴 "유튜브"는 버리고, "…틀어줄래? · 재생해줄래?"처럼 물음으로 한 부탁도 틀기)
         // (0.4.779: LP를 지정하거나 LP 화면에서 곡을 요청하면 그 재생기로 바로 전달)
         // (0.4.780: 유튜브 뮤직은 찾은 곡·가수 목록의 주소로 틀기, 잘못 들은 가수·곡 이름은 들은 노래로 고치기)
-        versionCode 805
-        versionName '0.4.780'
+        versionCode 806
+        versionName '0.4.781'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

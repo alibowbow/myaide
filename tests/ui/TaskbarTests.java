@@ -311,7 +311,8 @@ public class TaskbarTests {
         final int w, h;
         ActivityController<HomeActivity> home;
         Taskbar bar;
-        Phone(boolean withHome) throws Exception {
+        Phone(boolean withHome) throws Exception { this(withHome, false); }
+        Phone(boolean withHome, boolean ownIcon) throws Exception {
             RoleManager roles = service.getSystemService(RoleManager.class);
             shadowOf(roles).addAvailableRole(RoleManager.ROLE_HOME); shadowOf(roles).addHeldRole(RoleManager.ROLE_HOME); Taskbar.forgetRole();
             Rect screen = manager.getCurrentWindowMetrics().getBounds(); w = screen.width(); h = screen.height();
@@ -323,8 +324,13 @@ public class TaskbarTests {
             shadowOf(app.getPackageManager()).addActivityIfNotPresent(oneUi);
             IntentFilter homeFilter = new IntentFilter(Intent.ACTION_MAIN); homeFilter.addCategory(Intent.CATEGORY_HOME); homeFilter.addCategory(Intent.CATEGORY_DEFAULT);
             shadowOf(app.getPackageManager()).addIntentFilterForActivity(oneUi, homeFilter);
-            String kakaoId = HomeActivity.id(kakao, service.getSystemService(UserManager.class));
-            app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putString(HomeActivity.DOCK, "[\"" + kakaoId + "\"]").commit();
+            LauncherActivityInfo dockApp = kakao;
+            if (ownIcon) {
+                dockApp = app(service, service.getPackageName(), LauncherActivity.class.getName(), "들퍼레");
+                shadowOf(launcher).addActivity(Process.myUserHandle(), dockApp);
+            }
+            String dockId = HomeActivity.id(dockApp, service.getSystemService(UserManager.class));
+            app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putString(HomeActivity.DOCK, "[\"" + dockId + "\"]").commit();
             windows(normal());
             if (withHome) { home = Robolectric.buildActivity(HomeActivity.class).setup(); home.pause().stop(); }
             else ReflectionHelpers.setStaticField(HomeActivity.class, "alive", new java.lang.ref.WeakReference<HomeActivity>(null));
@@ -350,8 +356,9 @@ public class TaskbarTests {
             return null;
         }
         /** Holds KakaoTalk on the bar and picks 화면 나누기로 열기. */
-        void splitKakao() {
-            View icon = described(view(), "카카오톡"); assertNotNull("KakaoTalk on the dock", icon);
+        void splitKakao() { splitIcon("카카오톡"); }
+        void splitIcon(String label) {
+            View icon = described(view(), label); assertNotNull(label + " on the dock", icon);
             assertTrue(icon.performLongClick());
             TextView item = pill("화면 나누기로 열기"); assertNotNull("the held icon's menu", item);
             assertTrue(item.performClick());
@@ -441,6 +448,40 @@ public class TaskbarTests {
             phone.windows(phone.split("카카오톡")); phone.bar.windowsChanged(cameUp(KAKAO, KAKAO + ".Main", 4)); idle();
             log = phone.store.phoneLogText();
             assertTrue(log, log.contains("길: 나뉜 화면에 adjacent(홈에서) · 나뉨 · 오른쪽에 열림"));
+        }
+    }
+
+    @Test @Config(qualifiers="w825dp-h960dp-360dpi") public void droppedOwnIconWithoutHomePairsFromTheVisibleApp() throws Exception {
+        try (Phone phone = new Phone(false, true)) {
+            phone.splitIcon("들퍼레");
+            Intent open = shadowOf(phone.app).getNextStartedActivity();
+            assertEquals(new ComponentName(phone.service, LauncherActivity.class), open.getComponent());
+            assertEquals(0, open.getFlags() & Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
+            step(300);
+            assertNull(shadowOf(phone.app).getNextStartedActivity());
+            try (var source = Robolectric.buildActivity(android.app.Activity.class).setup()) {
+                source.windowFocusChanged(true);
+                step(300);
+                Intent pair = shadowOf(source.get()).getNextStartedActivity();
+                assertNotNull("the visible Activity launches Chrome", pair);
+                assertEquals(CHROME, pair.getComponent().getPackageName());
+                assertTrue((pair.getFlags() & Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT) != 0);
+                assertEquals(0, pair.getFlags() & Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+                phone.windows(phone.split("들퍼레")); step(400);
+                String log = phone.store.phoneLogText();
+                assertTrue(log, log.contains("이전 앱을 들퍼레 화면에서 옆에 열기 · 나뉨"));
+                assertFalse(phone.actions().contains(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN));
+            }
+        }
+    }
+    @Test @Config(qualifiers="w825dp-h960dp-360dpi") public void missingSplitSourceLeavesTheOtherAppAlone() throws Exception {
+        try (Phone phone = new Phone(false, true)) {
+            phone.splitIcon("들퍼레");
+            assertNotNull(shadowOf(phone.app).getNextStartedActivity());
+            step(5500);
+            assertNull(shadowOf(phone.app).getNextStartedActivity());
+            assertTrue(phone.store.phoneLogText(), phone.store.phoneLogText().contains("안 나뉨 · 들퍼레 화면을 확인하지 못함"));
+            assertFalse(phone.actions().contains(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN));
         }
     }
 

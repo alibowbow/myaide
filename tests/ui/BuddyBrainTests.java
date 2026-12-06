@@ -2321,7 +2321,7 @@ public class BuddyBrainTests {
             assertEquals(k + ": " + a, k == dev.jun.gyeot.core.VoiceWho.Kind.OWNER, sure);
         }
         assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, null, "대장님", 0).contains("다르게 들려"));
-        assertEquals("방금은 잘 못 가렸는데, 아까 들은 걸로는 대장님 맞아!", dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.Kind.OWNER, "대장님", 0));
+        assertEquals("아까는 대장님 목소리를 확인했어. 방금 말은 누구 목소리인지 모르겠어.", dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.Kind.OWNER, "대장님", 0));
         assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, null, "대장님", 0).contains("못 가렸어"));
         assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.NONE, null, "", 0).contains("내 목소리 등록"));
         assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.DEAF, null, "대장님", 0).contains("휴대폰 인식기"));
