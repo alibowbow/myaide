@@ -1,0 +1,207 @@
+package dev.jun.gyeot;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.Application;
+import android.app.Dialog;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import dev.jun.gyeot.core.Scribe;
+import dev.jun.gyeot.core.VoiceControl;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.Predicate;
+import org.junit.After;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowDialog;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+/**
+ * ElevenLabs Scribe (준: "일레븐랩스 스크라이브를 추가하자"): 음성조작 모드 hears by Scribe on 준's own key. With a fake ElevenLabs
+ * (ElevenLabsAccount.net): one utterance goes up as one multipart request (scribe_v2, Korean, the WAV) and its words act like
+ * any recognizer's ("다음 곡" by the fast path, no AI); a key ElevenLabs refuses ends Scribe for the run, says why and hears by
+ * the next recognizer (Whisper here); a busy answer is said and the next utterance goes to Scribe again. The settings page (its
+ * key sheet, 연결 확인 · 키 바꾸기 · 연결 해제) and the 음성조작 page's key row on a phone and an unfolded Fold. Pictures in
+ * build/ui-verification/scribe_*.png.
+ */
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = 35, application = GyeotApp.class, qualifiers = PopupMenuTests.PHONE)
+public class ScribeTests {
+    private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
+    private static long now = 7_000_000;
+    private final ElevenLabsAccount.Net realNet = ElevenLabsAccount.net;
+    private final GroqWork.Net realGroq = GroqWork.net;
+
+    @After public void restore() {
+        ElevenLabsAccount.net = realNet; GroqWork.net = realGroq;
+        RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).commit();
+    }
+    /** Robolectric has no AndroidKeyStore: a sealed placeholder, as the other screen tests keep their keys. */
+    private static void keyed() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.ELEVENLABS, "iv:sealed").commit();
+    }
+
+    private static View find(View view, Predicate<View> match) {
+        if (match.test(view)) return view;
+        if (view instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { View c = find(g.getChildAt(i), match); if (c != null) return c; }
+        return null;
+    }
+    private static View text(View root, String start) { return find(root, x -> x instanceof TextView t && x.isShown() && t.getText().toString().startsWith(start)); }
+    private static void click(View v) { while (!v.isClickable() && v.getParent() instanceof View p) v = p; assertTrue(v.performClick()); idle(); }
+    private static void settle(Activity a) {
+        View d = a.getWindow().getDecorView(); var m = d.getResources().getDisplayMetrics();
+        for (int i = 0; i < 3; i++) {
+            d.measure(View.MeasureSpec.makeMeasureSpec(m.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(m.heightPixels, View.MeasureSpec.EXACTLY));
+            d.layout(0, 0, d.getMeasuredWidth(), d.getMeasuredHeight()); idle();
+        }
+    }
+    private static void shot(View decor, String name) throws Exception {
+        Bitmap b = Bitmap.createBitmap(Math.max(1, decor.getWidth()), Math.max(1, decor.getHeight()), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b); c.drawColor(Ui.BG); decor.draw(c);
+        File dir = new File(System.getProperty("ui.output", "build/ui-verification")); dir.mkdirs();
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+    }
+    private static View sheetView(Dialog d) {
+        View decor = d.getWindow().getDecorView();
+        var m = decor.getResources().getDisplayMetrics();
+        int width = Math.min(m.widthPixels - Math.round(24 * m.density), Math.round(480 * m.density));
+        decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(Math.round(m.heightPixels * .86f), View.MeasureSpec.AT_MOST));
+        decor.layout(0, 0, decor.getMeasuredWidth(), decor.getMeasuredHeight());
+        return decor;
+    }
+
+    private void pages(String suffix) throws Exception {
+        Activity a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "elevenlabs")).setup().get();
+        settle(a);
+        View decor = a.getWindow().getDecorView();
+        assertNotNull("not connected yet", text(decor, "연결 안 됨"));
+        assertNotNull("how to make the key, said on the page", text(decor, "키는 ElevenLabs → Developers → API Keys"));
+        shot(decor, "scribe_page" + suffix);
+        click(text(decor, "API 키 넣기"));
+        Dialog sheet = ShadowDialog.getLatestDialog(); assertNotNull("the key sheet", sheet); assertTrue(sheet.isShowing());
+        View s = sheetView(sheet);
+        assertNotNull("its title", text(s, "ElevenLabs API 키"));
+        assertNotNull("where a key is made", text(s, "ElevenLabs에서 키 만들기"));
+        shot(s, "scribe_key_sheet" + suffix);
+        sheet.dismiss(); idle();
+
+        keyed();
+        a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "elevenlabs")).setup().get();
+        settle(a); decor = a.getWindow().getDecorView();
+        for (String row : new String[]{"연결 확인", "키 바꾸기", "연결 해제"}) assertNotNull(row, text(decor, row));
+        shot(decor, "scribe_page_connected" + suffix);
+
+        // 음성조작 모드 with Scribe chosen: the key's own row right there.
+        RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).commit();
+        ((GyeotApp) RuntimeEnvironment.getApplication()).store().settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_SCRIBE).commit();
+        a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "control")).setup().get();
+        settle(a); decor = a.getWindow().getDecorView();
+        View row = text(decor, "ElevenLabs 키 넣기"); assertNotNull("the key row under 받아쓰기", row);
+        row.getParent().requestChildFocus(row, row); settle(a);
+        shot(decor, "scribe_control_row" + suffix);
+        click(row);
+        View s2 = sheetView(ShadowDialog.getLatestDialog());
+        assertNotNull("the same key sheet", text(s2, "ElevenLabs API 키"));
+        ((GyeotApp) RuntimeEnvironment.getApplication()).store().settings.edit().remove(VoiceControlService.STT).commit();
+    }
+    @Test public void pagesOnAPhone() throws Exception { pages(""); }
+    @Config(qualifiers = PopupMenuTests.FOLD)
+    @Test public void pagesOnAnUnfoldedFold() throws Exception { pages("_fold"); }
+
+    private static byte[] tone(int amplitude, int seed) {
+        byte[] out = new byte[3200];
+        for (int i = 0; i < 1600; i++) { int v = (int) (amplitude * Math.sin((seed * 1600 + i) * 2 * Math.PI * 220 / 16000.0)); out[2 * i] = (byte) v; out[2 * i + 1] = (byte) (v >> 8); }
+        return out;
+    }
+    private static void say(VoiceControlTests.FakeEar e, int voiceFrames) {
+        for (int i = 0; i < 6; i++) { e.sink.audio(tone(40, i)); now += 100; }
+        for (int i = 0; i < voiceFrames; i++) { e.sink.audio(tone(9000, i)); now += 100; }
+        for (int i = 0; i < 12; i++) { e.sink.audio(tone(40, i)); now += 100; }
+        idle();
+    }
+    private static boolean waitFor(AppStore store, String words) throws InterruptedException {
+        for (int i = 0; i < 400; i++) { if (store.phoneLogText().contains(words)) return true; Thread.sleep(10); idle(); }
+        return false;
+    }
+    record Sent(String method, String url, String body) {}
+
+    @Test public void theModeHearsByScribe() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        BrowserModelTests.groq(store);
+        keyed();
+        store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_SCRIBE).commit();
+        List<Sent> sent = Collections.synchronizedList(new ArrayList<>());
+        List<ElevenLabsAccount.Reply> replies = Collections.synchronizedList(new ArrayList<>(List.of(
+            new ElevenLabsAccount.Reply(200, "{\"language_code\":\"kor\",\"language_probability\":0.99,\"text\":\"다음 곡\",\"words\":[]}"),
+            new ElevenLabsAccount.Reply(429, "{\"detail\":{\"status\":\"too_many_concurrent_requests\",\"message\":\"Too many concurrent requests\"}}"),
+            new ElevenLabsAccount.Reply(200, "{\"text\":\"(음악)\"}"),
+            new ElevenLabsAccount.Reply(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}"))));
+        ElevenLabsAccount.net = (method, url, key, headers, body, timeoutMs, cancel) -> {
+            sent.add(new Sent(method, url, new String(body, StandardCharsets.ISO_8859_1)));
+            assertTrue("multipart with its boundary: " + headers, headers.getOrDefault("Content-Type", "").startsWith("multipart/form-data; boundary="));
+            assertFalse("the key never in the headers handed over (read on the way out)", headers.containsKey("xi-api-key"));
+            return replies.remove(0);
+        };
+        List<String> groq = Collections.synchronizedList(new ArrayList<>());
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { groq.add(url); return new GroqWork.Reply(200, java.util.Map.of(),
+            url.contains("transcriptions") ? new org.json.JSONObject().put("text", "소리 줄여").toString()
+                : "{\"choices\":[{\"message\":{\"content\":\"{\\\"act\\\":\\\"ignore\\\"}\"}}]}"); };
+        List<VoiceControlTests.FakeEar> ears = new ArrayList<>();
+        VoiceControlService.clock = () -> now;
+        VoiceControlService.ears = source -> { VoiceControlTests.FakeEar e = new VoiceControlTests.FakeEar(source); ears.add(e); return e; };
+        VoiceControlVoice.maker = null;
+        VoiceControlService service = Robolectric.buildService(VoiceControlService.class, new Intent(app, VoiceControlService.class).setAction(VoiceControlService.START)).create().startCommand(0, 1).get();
+        idle();
+        try {
+            assertEquals("one microphone", 1, ears.size());
+            VoiceControlTests.FakeEar e = ears.get(0);
+            say(e, 15);
+            assertTrue("Scribe's words heard: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 다음 곡"));
+            assertEquals("one request for one utterance", 1, sent.size());
+            Sent first = sent.get(0);
+            assertEquals("POST", first.method()); assertEquals(Scribe.URL, first.url());
+            assertTrue("scribe_v2 asked: " + first.body().substring(0, 200), first.body().contains("name=\"model_id\"\r\n\r\nscribe_v2"));
+            assertTrue("Korean", first.body().contains("name=\"language_code\"\r\n\r\nko"));
+            assertTrue("the utterance as a WAV", first.body().contains("filename=\"voice.wav\"") && first.body().contains("RIFF") && first.body().contains("WAVEfmt "));
+            assertTrue("no Groq request for the words or the act (다음 곡 is the fast path): " + groq, groq.isEmpty());
+
+            // Busy: said, and the next utterance goes to Scribe again.
+            say(e, 15);
+            assertTrue("busy said: " + store.phoneLogText(), waitFor(store, "ElevenLabs가 지금 바빠요 (HTTP 429)"));
+            say(e, 15);
+            for (int i = 0; i < 300 && sent.size() < 3; i++) { Thread.sleep(10); idle(); }
+            assertEquals("Scribe asked again after busy", 3, sent.size());
+            Thread.sleep(50); idle();
+            assertFalse("an audio event alone is nothing said", store.phoneLogText().contains("음성조작 들림 · (음악)"));
+
+            // A key ElevenLabs refuses: said once, and Whisper hears from now on.
+            say(e, 15);
+            assertTrue("the refusal and the next recognizer said: " + store.phoneLogText(), waitFor(store, "ElevenLabs가 이 키를 받지 않아요 · 설정 → AI 연결 → ElevenLabs에서 키를 확인해 주세요 · Whisper로 들어요"));
+            assertEquals(4, sent.size());
+            for (int i = 0; i < 100 && ears.size() < 2; i++) { Thread.sleep(10); idle(); }
+            VoiceControlTests.FakeEar next = ears.get(ears.size() - 1);
+            say(next, 15);
+            assertTrue("Whisper heard the next one: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 소리 줄여"));
+            assertEquals("Scribe not asked again this run", 4, sent.size());
+            assertTrue("it went to Groq's transcriptions", groq.stream().anyMatch(u -> u.contains("transcriptions")));
+        } finally { service.onDestroy(); store.settings.edit().remove(VoiceControlService.STT).commit(); }
+    }
+}

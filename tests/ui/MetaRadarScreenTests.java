@@ -147,8 +147,18 @@ public class MetaRadarScreenTests {
         assertEquals("listed", id, new JSONObject(body(client.shouldInterceptRequest(web, get(MetaRadarActivity.BASE + "api/switch")))).getJSONArray("items").getJSONObject(0).getString("id"));
     }
 
+    /**
+     * GyeotApp's start sets the radar's job too (RadarJob.schedule on its "media-index" thread, after the media index): on a slow
+     * machine that came after this test's own schedule and set the job from what it read before (CI, 0.4.766: the job 35 hours
+     * off on a Saturday night). The app's start is let finish first.
+     */
+    private static void settled() throws InterruptedException {
+        for (Thread t : Thread.getAllStackTraces().keySet()) if ("media-index".equals(t.getName())) t.join(20_000);
+    }
+
     @Test public void nothingRunsBeforeTheUserStartsIt() throws Exception {
         android.content.Context c = RuntimeEnvironment.getApplication();
+        settled();
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
         RadarEngine engine = RadarEngine.get(c);
         engine.store.putSettings(new JSONObject().put("enabled", true));
@@ -169,6 +179,7 @@ public class MetaRadarScreenTests {
      */
     @Test public void aFailedOrWaitingRunComesBackSoon() throws Exception {
         android.content.Context c = RuntimeEnvironment.getApplication();
+        settled();
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
         RadarEngine engine = RadarEngine.get(c);
         engine.store.putSettings(new JSONObject().put("enabled", true).put("started", true).put("every", 30));

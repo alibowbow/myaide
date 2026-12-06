@@ -899,6 +899,12 @@ if __name__ == '__main__':
     voice_backup.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', voice_backup, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceBackupRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_backup, *jars))), 'dev.jun.gyeot.core.VoiceBackupRegression'])
+    # ElevenLabs Scribe (core/Scribe): 음성조작's recognizer on the user's own key: the multipart request, the words read back,
+    # the key / permission / credits refusals that end it for the run, the lines said, the credits, and the recognizer order.
+    scribe = BUILD / 'scribe-checks'
+    scribe.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', scribe, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ScribeRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (scribe, *jars))), 'dev.jun.gyeot.core.ScribeRegression'])
     # 통역 (TranslationSession; 준: "통역이 아예 작동안해"): a Live Translate channel's silence neither holds the other channel's turn
     # nor the speaker, too much overlap drops its oldest part instead of ending the call, and the echo guard sends zeros, never an end.
     interpreter = BUILD / 'interpreter-checks'

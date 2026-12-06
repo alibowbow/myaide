@@ -1802,6 +1802,7 @@ public final class MainActivity extends Activity {
             case "nim" -> pageNim();
             case "groq" -> pageGroq();
             case "typecast" -> pageTypecast();
+            case "elevenlabs" -> add(new ElevenLabsUi(this, ui, store, () -> showTab(2)).page(), 16);
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
             case "ai" -> pageAi();
@@ -1866,7 +1867,7 @@ public final class MainActivity extends Activity {
         return page != null && !page.isEmpty() && SETTINGS_PAGES.contains(page) ? page : null;
     }
     /** Every settings page id; anything else opens the list. */
-    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", "grok", "nim", "groq", "typecast", "antigravity", "claude", "ai", "connectors", "voice",
+    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", "grok", "nim", "groq", "typecast", "elevenlabs", "antigravity", "claude", "ai", "connectors", "voice",
         "quick", "control", "phone", "look", "persona", "routines", "memory", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup");
     /** The page a sub-page belongs to, "" for the pages listed on the settings home. */
     static String settingsParent(String page) {
@@ -1881,7 +1882,7 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
-            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "antigravity" -> "Antigravity (Gemini)";
+            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "목소리와 대화";
             case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
@@ -4194,6 +4195,7 @@ public final class MainActivity extends Activity {
             LinearLayout row = typecastListRow = ui.listRow(icon[0], icon[1], "타입캐스트", typecastListState(), ui.chevron(), () -> openSettings("typecast"));
             ui.addRow(connect, row, true); lastTypecastUsage = ""; refreshTypecastUsage(); store.typecast.refresh(false);
         } else settingsRow(connect, "typecast", "타입캐스트", "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
+        settingsRow(connect, "elevenlabs", "ElevenLabs", store.elevenlabs.state(), null);
         settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
         ui.add(sections, connect, 0);
         ui.add(sections, ui.sectionHeader("AI 활용"), 0);
@@ -4274,6 +4276,7 @@ public final class MainActivity extends Activity {
             case "nim" -> new int[]{R.drawable.ic_sparkle, Ui.GREEN};
             case "groq" -> new int[]{R.drawable.ic_bolt, Ui.ORANGE};
             case "typecast" -> new int[]{R.drawable.ic_wave, Ui.PURPLE};
+            case "elevenlabs" -> new int[]{R.drawable.ic_mic, Ui.INDIGO};
             case "antigravity" -> new int[]{R.drawable.ic_sparkle, Ui.PURPLE};
             case "ai" -> new int[]{R.drawable.ic_tune, Ui.INDIGO};
             case "connectors" -> new int[]{R.drawable.ic_plug, Ui.TEAL};

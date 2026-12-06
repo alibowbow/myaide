@@ -30,6 +30,8 @@ public final class SettingsIndex {
         page("claude", "Claude", "AI 연결", "클로드, Anthropic, 앤트로픽, API 키, 모델, 생각 깊이"),
         page("grok", "Grok", "AI 연결", "그록, xAI, 구독, 로그인, 영상, 동영상"),
         page("nim", "NVIDIA NIM", "AI 연결", "엔비디아, Nemotron, 네모트론, 무료 체험, API 키"),
+        // ElevenLabs (core/Scribe): 음성조작 모드's Scribe speech to text, its key here.
+        page("elevenlabs", "ElevenLabs", "AI 연결", "일레븐랩스, 일레븐 랩스, 스크라이브, Scribe, 받아쓰기, 음성 인식, Speech to Text, STT, API 키, 크레딧"),
         page("ai", "AI 역할", "AI 활용", "두뇌, 외부 두뇌, Gemini Flash, 생각, 코드 실행, 파일 만들기, 그림 그리기, 이미지, 자동 분류, 웹 검색, 출처, 작업 기능, 분석"),
         page("connectors", "커넥터", "AI 활용", "연결, 서비스, MCP, 마이아카이브, 서재, 네이버 길안내, 지도, Runpod, 런팟, TradingView, 트레이딩뷰, 커넥터 추가, 토큰"),
         page("github", "GitHub", "AI 활용 › 커넥터", "깃허브, 깃헙, 저장소, 레포, repo, 기본 저장소, 토큰, PR, 병합, 머지"),
@@ -37,7 +39,7 @@ public final class SettingsIndex {
         page("calendar", "캘린더", "AI 활용", "구글 캘린더, 일정, 약속, 스케줄, 달력, 권한"),
         page("usage", "사용량 · 남은 한도", "AI 활용", "사용량, 토큰, 캐시, 한도, 요금, 비용, 예상 비용, 요금표, 원화, 달러, 두뇌 배분, 막히면 다음 모델, 대체 모델, 기기 안, 초기화, 5시간, 주간"),
         page("voice", "목소리와 대화", "음성 비서", "음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 받아쓰기, 에코, 인사, 자동 종료, 작게 말해도, 통역, 번역, 언어, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림"),
-        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성"),
+        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성"),
         page("quick", "바로 부르기", "음성 비서", "빅스비, Bixby, 가장자리 버튼, 엣지, 홈 버튼, 디지털 어시스턴트, 기본 앱, 알림창 타일, 바로 대화, 앱 열면 바로 대화, 아이콘, 작업 표시줄, 태스크바, 하단 바, 화면 나누기, 분할 화면, 멀티태스킹"),
         page("wake", "차에서 호출어", "음성 비서 › 바로 부르기", "호출어, 차, 자동차, 블루투스, 들퍼레, 퍼레, 녹음, 반응 정도, 민감도"),
         // 작은 버튼: the word the earlier search found it by.

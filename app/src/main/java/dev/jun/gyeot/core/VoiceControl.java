@@ -541,14 +541,18 @@ public final class VoiceControl {
 
     // ── speech to text ────────────────────────────────────────────────────────────────
 
-    /** Gemini 3.5 Transcribe Live (streaming, the default), Groq Whisper (free, per utterance), the phone's own recognizer. */
-    public static final String STT_GEMINI = "gemini", STT_WHISPER = "whisper", STT_PHONE = "phone";
-    public static final List<String> STTS = List.of(STT_GEMINI, STT_WHISPER, STT_PHONE);
+    /**
+     * Gemini 3.5 Transcribe Live (streaming, the default), Groq Whisper (free, per utterance), ElevenLabs Scribe (the user's key,
+     * per utterance: core/Scribe; 준: "일레븐랩스 스크라이브를 추가하자"), the phone's own recognizer. In this order the next one
+     * that can run hears when the chosen one cannot (stt). The settings row lists them in this order too.
+     */
+    public static final String STT_GEMINI = "gemini", STT_WHISPER = "whisper", STT_SCRIBE = "scribe", STT_PHONE = "phone";
+    public static final List<String> STTS = List.of(STT_GEMINI, STT_WHISPER, STT_SCRIBE, STT_PHONE);
     public static String sttLabel(String id) {
-        return switch (id == null ? "" : id) { case STT_WHISPER -> "Groq Whisper"; case STT_PHONE -> "휴대폰 인식기"; default -> "Gemini 3.5 Transcribe Live"; };
+        return switch (id == null ? "" : id) { case STT_WHISPER -> "Groq Whisper"; case STT_SCRIBE -> "ElevenLabs Scribe"; case STT_PHONE -> "휴대폰 인식기"; default -> "Gemini 3.5 Transcribe Live"; };
     }
     public static String sttShort(String id) {
-        return switch (id == null ? "" : id) { case STT_WHISPER -> "Whisper"; case STT_PHONE -> "휴대폰"; default -> "Gemini"; };
+        return switch (id == null ? "" : id) { case STT_WHISPER -> "Whisper"; case STT_SCRIBE -> "Scribe"; case STT_PHONE -> "휴대폰"; default -> "Gemini"; };
     }
     /** The recognizer used: the chosen one when it can run (its key, its sign-in), else the next in STTS that can; "" none. */
     public static String stt(String chosen, Predicate<String> usable) {
@@ -561,7 +565,7 @@ public final class VoiceControl {
     public static String sttNote(String chosen, String used) {
         String first = STTS.contains(chosen) ? chosen : STT_GEMINI;
         if (used.equals(first)) return "";
-        String why = switch (first) { case STT_WHISPER -> "Groq 연결이 없어"; case STT_PHONE -> "휴대폰 인식기를 못 써"; default -> "Gemini 키가 없어"; };
+        String why = switch (first) { case STT_WHISPER -> "Groq 연결이 없어"; case STT_SCRIBE -> "ElevenLabs 키가 없어"; case STT_PHONE -> "휴대폰 인식기를 못 써"; default -> "Gemini 키가 없어"; };
         return used.isEmpty() ? why + "서 들을 방법이 없어요" : why + "서 " + sttShort(used) + "로 들어요";
     }
 
@@ -615,12 +619,17 @@ public final class VoiceControl {
     // ── what the bubble says of the mode itself ─────────────────────────────────────
     public static final String NO_AI = "쓸 AI가 없어요 · 설정 → 음성조작 모드에서 골라 주세요";
     public static final String WHISPER_DOWN = "Groq Whisper를 못 써요 · 한도나 연결을 확인해 주세요";
+    /** Scribe refused for good this run (core/Scribe.Refusal.lasting): its line, then the recognizer that hears instead. */
+    public static String scribeDown(String why, String next) {
+        String line = why == null || why.isBlank() ? "ElevenLabs Scribe를 못 써요" : why.strip();
+        return next == null || next.isEmpty() ? line + " · 음성조작을 껐어요" : line + " · " + sttShort(next) + "로 들어요";
+    }
     public static final String MIC_BUSY = "마이크를 켜지 못했어요 · 다른 앱이 쓰는지 확인해 주세요";
     /** 내 목소리만 듣기 is on but cannot check (core/OwnerVoice): every voice is heard as before, said once a run. */
     public static final String OWNER_UNENROLLED = "내 목소리를 아직 등록하지 않아 모든 목소리를 들어요 · 설정 → 음성조작 모드",
         OWNER_NO_MODEL = "목소리 모델이 없어 모든 목소리를 들어요 · 설정 → 음성조작 모드에서 받아 주세요",
         OWNER_BROKEN = "이 폰에서 목소리 모델을 열지 못해 모든 목소리를 들어요",
-        OWNER_PHONE_STT = "휴대폰 인식기는 소리를 주지 않아 모든 목소리를 들어요 · 받아쓰기를 Gemini나 Whisper로 바꾸면 가려요";
+        OWNER_PHONE_STT = "휴대폰 인식기는 소리를 주지 않아 모든 목소리를 들어요 · 받아쓰기를 Gemini·Whisper·Scribe로 바꾸면 가려요";
 
     // ── the mode's AI ─────────────────────────────────────────────────────────────────
 

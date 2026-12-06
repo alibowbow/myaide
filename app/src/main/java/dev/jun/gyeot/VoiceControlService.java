@@ -221,7 +221,8 @@ public final class VoiceControlService extends Service {
     private void hear(String used, long mine) {
         try {
             hearing = switch (used) {
-                case VoiceControl.STT_WHISPER -> new WhisperHearing();
+                case VoiceControl.STT_WHISPER -> new WhisperHearing(false);
+                case VoiceControl.STT_SCRIBE -> new WhisperHearing(true);
                 case VoiceControl.STT_PHONE -> new PhoneHearing();
                 default -> new GeminiHearing(store.secrets.workKey());
             };
@@ -242,6 +243,24 @@ public final class VoiceControlService extends Service {
             Hearing h = hearing; hearing = null; if (h != null) h.close();
             String next = VoiceControl.stt(VoiceControl.STT_WHISPER, id -> !VoiceControl.STT_GEMINI.equals(id) && usable(id));
             show(VoiceControl.liveDown(reason, next), "");
+            if (next.isEmpty()) { main.postDelayed(() -> { if (epoch == mine) end(null, "받아쓰기 끊김"); }, VoiceControlBubble.SHOWN_MS); return; }
+            hear(next, mine);
+        });
+    }
+    /**
+     * ElevenLabs refused Scribe for good this run (the key, its Speech to Text permission, its credits: core/Scribe): the next
+     * recognizer that can run hears from now (Gemini first, as when nothing was chosen), the bubble and the phone log say why
+     * once; with none the mode ends.
+     */
+    private void scribeDown(String line) {
+        main.post(() -> {
+            if (!running) return;
+            long mine = epoch;
+            Hearing h = hearing; hearing = null; if (h != null) h.close();
+            String next = VoiceControl.stt(VoiceControl.STT_GEMINI, id -> !VoiceControl.STT_SCRIBE.equals(id) && usable(id));
+            String said = VoiceControl.scribeDown(line, next);
+            store.phoneLog("  · 음성조작 · " + said);
+            show(said, "");
             if (next.isEmpty()) { main.postDelayed(() -> { if (epoch == mine) end(null, "받아쓰기 끊김"); }, VoiceControlBubble.SHOWN_MS); return; }
             hear(next, mine);
         });
@@ -296,6 +315,7 @@ public final class VoiceControlService extends Service {
         return switch (id) {
             case VoiceControl.STT_GEMINI -> store.secrets.hasWorkKey();
             case VoiceControl.STT_WHISPER -> store.groq.connected();
+            case VoiceControl.STT_SCRIBE -> store.elevenlabs.connected();
             case VoiceControl.STT_PHONE -> SpeechInput.available(this);
             default -> false;
         };
@@ -1912,7 +1932,13 @@ public final class VoiceControlService extends Service {
     }
 
     /** Groq Whisper (free): each utterance the gate lets through, as a WAV file, written out when the gate closes. */
+    /**
+     * One utterance at a time: the voice gate closes it, and its sound goes up as a WAV to Groq Whisper, or to ElevenLabs Scribe
+     * (scribe: the user's key, core/Scribe; a refusal for good hears another way from then: scribeDown).
+     */
     private final class WhisperHearing implements Hearing {
+        private final boolean scribe;
+        WhisperHearing(boolean scribe) { this.scribe = scribe; }
         private final Mic mic = new Mic(this::frame, this::hushed);
         private final SpeechGate gate = SpeechGate.voice(100, VoiceSteps.HANG_MS);
         private ByteArrayOutputStream utterance = new ByteArrayOutputStream();
@@ -1938,6 +1964,7 @@ public final class VoiceControlService extends Service {
         }
         private void transcribe(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
             if (closed) return;
+            if (scribe) { scribe(pcm, t, check); return; }
             File wav = new File(getCacheDir(), "voice-control-" + System.nanoTime() + ".wav");
             try {
                 try (FileOutputStream out = new FileOutputStream(wav)) { out.write(wavHeader(pcm.length)); out.write(pcm); }
@@ -1947,6 +1974,22 @@ public final class VoiceControlService extends Service {
                 if (!closed) heard(text, t, check);
             } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
             finally { wav.delete(); }
+        }
+        /** The utterance by Scribe: its words heard as any recognizer's; a refusal said (for good: another recognizer from now). */
+        private void scribe(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
+            byte[] audio = pcm.length > dev.jun.gyeot.core.Scribe.MOST_BYTES ? java.util.Arrays.copyOf(pcm, dev.jun.gyeot.core.Scribe.MOST_BYTES) : pcm;
+            byte[] wav = new byte[44 + audio.length];
+            System.arraycopy(wavHeader(audio.length), 0, wav, 0, 44); System.arraycopy(audio, 0, wav, 44, audio.length);
+            try {
+                String text = store.elevenlabs.transcribe(wav, cancel);
+                if (closed) return;
+                if (text.isEmpty()) { rest(); return; }
+                heard(text, t, check);
+            } catch (dev.jun.gyeot.core.Scribe.Refused no) {
+                if (closed) return;
+                if (no.kind.lasting()) scribeDown(no.getMessage());
+                else { store.phoneLog("  · 음성조작 · " + no.getMessage()); failed(no.getMessage(), ""); }
+            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
         }
         @Override public synchronized void close() { closed = true; mic.close(); }
     }
