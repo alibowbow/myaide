@@ -947,6 +947,7 @@ public final class VoiceControlService extends Service {
             t.how = FAST; act(dev.jun.gyeot.core.Jsons.obj("tool", "navigate", "destination", instead), words, "", mine, t); return;
         }
         if ((front == null || !front.drives) && pressSaid(words, mine, t)) return;
+        if ((front == null || !front.drives) && openOnScreen(words, mine, t)) return;
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { failed(e.getMessage(), ""); return; }
         String engine = VoiceControl.engine(scope.engine(), ScopedModels.voiceConnections(store));
@@ -1036,7 +1037,18 @@ public final class VoiceControlService extends Service {
         boolean loud = playingNow();
         JSONObject meant = VoiceWords.meant(chosen, words);
         FrontAgent.Entry here = front;
-        if (here != null && "phone_job".equals(meant.optString("tool")) && forFront(here, meant.optString("app"), words)) { toFront(here, words, by, t, loud); return; }
+        String meantTool = meant.optString("tool");
+        if (here != null && here.drives && "open_app".equals(meantTool) && !dev.jun.gyeot.core.BrowserSpoken.switchTab(words).isEmpty()
+                && FrontAgent.onMain(() -> here.quick(words))) {
+            t.done = clock.getAsLong(); timed(t);
+            remember(words, "한 일: " + here.name + " 탭 전환");
+            store.phoneLog("  · 음성조작 · 외부 앱 대신 " + here.name + " 탭으로 전환 · " + words);
+            rest(); return;
+        }
+        if ("phone_job".equals(meantTool) && dev.jun.gyeot.core.AppNavigation.namesOwnBrowser(words)) {
+            order(words, by, t, mine); return;
+        }
+        if (here != null && "phone_job".equals(meantTool) && forFront(here, meant.optString("app"), words)) { toFront(here, words, by, t, loud); return; }
         // A call or a 카톡 to someone in 준's checked voice (바로 걸고 보내기): no question, the call placed (OwnerReach).
         boolean direct = ownerReach() && OwnerReach.direct(meant, loud, words, ownerSure);
         if (VoiceControl.dropped(meant, loud, words, ownerSure)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); }
@@ -1377,6 +1389,27 @@ public final class VoiceControlService extends Service {
         try { tap = VoiceDecision.pressed(screen(words), said); }
         finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 한 번 누르기가 끝나 끔")); }
         if (tap == null) { store.phoneLog("  · 음성조작 · 화면에서 ‘" + said + "’ 버튼을 하나로 못 찾아 AI에게"); return false; }
+        dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
+        t.how = FAST;
+        boolean loud = playingNow();
+        if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, "", t, loud); return true; }
+        tap(tap, words, mine, t);
+        return true;
+    }
+    /**
+     * When "<name> 들어가줘/열어줘" did not match an installed app or internal screen (e.g. a web shortcut icon pinned on the home
+     * screen), looks for one matching label on the visible screen and taps it directly.
+     */
+    private boolean openOnScreen(String words, long mine, VoiceSteps.Timing t) {
+        String raw = VoiceWords.opens(words);
+        if (raw.isEmpty() || !PhoneService.connected()) return false;
+        String label = raw.replaceAll("\\s*(?:바로\\s*가기|바로\\s*각이|바로\\s*각)$", "").strip();
+        if (label.length() < 2) return false;
+        boolean armedHere = armForOne();
+        JSONObject tap;
+        try { tap = VoiceDecision.pressed(screen(words), label); }
+        finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 바로가기 누르기가 끝나 끔")); }
+        if (tap == null) return false;
         dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
         t.how = FAST;
         boolean loud = playingNow();
