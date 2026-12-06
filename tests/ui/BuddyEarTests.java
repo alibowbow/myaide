@@ -173,7 +173,7 @@ public class BuddyEarTests {
         } finally { talk.stop(); }
         // 퍼레 is told who it hears and what a guest may ask.
         String rules = BuddyPrompt.voiceRules("너는 퍼레야.", "대장님", true);
-        assertTrue(rules, rules.contains("'어? 우리 대장님 목소리가 아니네!'"));
+        assertTrue(rules, rules.contains("불확실할 때는 누구인지 단정하지 말고"));
         assertTrue(rules, rules.contains("대장님 목소리로만 할 수 있다고"));
         assertFalse("not for the owner", BuddyPrompt.voiceRules("너는 퍼레야.", "대장님", false).contains("목소리가 아니네"));
     }
@@ -216,20 +216,19 @@ public class BuddyEarTests {
             settle(() -> heard.size() == 2);
             assertEquals("it listens again after its answer", 2, heard.size());
 
-            // Under a second of another-sounding voice (the user's own, short): not a guest. The talk goes on as it was.
+            // A short, different-sounding request after an owner turn has no authority.
             voices.add(OwnerVoiceTests.THEIRS.clone());
             say(heard.get(1), java.util.Arrays.copyOf(voice(), 14_400));
             settle(() -> ends.getAsInt() == 2);
-            link.listener.transcript("오늘 뭐 하고 놀까", false);
+            link.listener.transcript("엄마한테 전화해 줘", false);
             link.listener.utteranceComplete();
             settle(() -> asks.size() == 1);
             assertEquals(1, asks.size());
-            assertFalse("a voice too short to tell is not a guest's", asks.get(0).guest());
-            assertNotNull("so it may still do a thing", asks.get(0).doIt());
-            assertTrue("the talk before is kept: " + asks.get(0).turns().size(), asks.get(0).turns().stream().anyMatch(t -> t[1].contains("내 목소리가 누구게")));
-            assertEquals("the brain is told it could not be told", "목소리: 방금 말은 누구 목소리인지 가리지 못했어(짧거나 다른 소리가 섞임).", asks.get(0).voice());
-            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("짧은 말이라 가리지 않고 앞 목소리(대장님)로"));
-            assertFalse("never called a guest", app.store().phoneLogText().contains("손님 목소리라 대화만"));
+            assertTrue("no owner permissions inherited from the preceding turn", asks.get(0).guest());
+            assertNull("no phone action callback for the disguised voice", asks.get(0).doIt());
+            assertTrue("owner history is private", asks.get(0).turns().isEmpty());
+            assertEquals("목소리: 방금 말은 누구 목소리인지 가리지 못했어(짧거나 다른 소리가 섞임).", asks.get(0).voice());
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("이번 목소리 미확인 · 대화만"));
 
             // Another voice, long enough to tell, asks: it hears that it does not sound like 대장님 (no brain, nothing of the owner's).
             asks.get(0).done().accept("");
@@ -304,11 +303,11 @@ public class BuddyEarTests {
             settle(() -> heard.size() == 2);
             // An app's sound: a voice unlike his, and Gemini writes nothing of it. The last is under a second of it: too short
             // to call a guest's voice (VoiceWho), yet unlike his all the same: no speech either, and not sent to Whisper.
-            for (int round = 0; round < 3; round++) {
+            for (int round = 0; round < 4; round++) {
                 int at = heard.size() - 1;
                 voices.add(OwnerVoiceTests.THEIRS.clone());
                 int ended = ends(link);
-                say(heard.get(at), round == 2 ? voice(14_400) : voice());
+                say(heard.get(at), round == 3 ? voice(6_400) : round == 2 ? voice(14_400) : voice());
                 settle(() -> ends(link) == ended + 1);
                 settle(() -> heard.size() == at + 2);
                 assertEquals("listening again, nothing answered (round " + round + ")", at + 2, heard.size());
@@ -319,10 +318,9 @@ public class BuddyEarTests {
             assertTrue(log, log.contains("말소리 없음 · Gemini가 글을 못 찾았고"));
             assertFalse(log, log.contains("Whisper로 다시"));
 
-            // His short "응" after it is still his (the noise's verdict did not stay).
+            // A clearly transcribed short reply still gets a conversational answer.
             int before = heard.size();
-            voices.add(OwnerVoiceTests.THEIRS.clone()); // too short to tell: the verdict before goes on
-            whisper.add(""); // Whisper, asked beside Gemini of a voice that may be his, makes nothing out: Gemini's word is the word
+            voices.add(OwnerVoiceTests.THEIRS.clone()); // too short to authenticate
             int ended = ends(link);
             say(heard.get(before - 1), voice(8_000));
             settle(() -> ends(link) == ended + 1);
@@ -330,7 +328,8 @@ public class BuddyEarTests {
             link.listener.utteranceComplete();
             settle(() -> asks.size() == 2);
             assertEquals("응", asks.get(1).said());
-            assertFalse("the noise did not make him a guest", asks.get(1).guest());
+            assertTrue("an unverified short reply can converse only", asks.get(1).guest());
+            assertNull(asks.get(1).doIt());
             asks.get(1).done().accept("");
 
             // His voice with no words from Gemini: Whisper hears it, and its invention is no words.
@@ -355,6 +354,9 @@ public class BuddyEarTests {
             assertFalse(asks.get(2).guest());
         } finally { talk.stop(); }
         // The rules alone.
+        assertTrue(dev.jun.gyeot.core.BuddyHearing.playbackEcho("오늘도 잘 다녀와!", "그래. 오늘도 잘 다녀와!"));
+        assertFalse(dev.jun.gyeot.core.BuddyHearing.playbackEcho("응", "응, 오늘도 잘 다녀와!"));
+        assertFalse(dev.jun.gyeot.core.BuddyHearing.playbackEcho("오늘 노래 틀어줘", "그래. 오늘도 잘 다녀와!"));
         assertTrue(dev.jun.gyeot.core.BuddyHearing.dropUnheard(true));
         assertFalse(dev.jun.gyeot.core.BuddyHearing.dropUnheard(false));
         assertEquals("", dev.jun.gyeot.core.BuddyHearing.afterUnheard("시청해 주셔서 감사합니다", "퍼레야,"));
@@ -414,6 +416,31 @@ public class BuddyEarTests {
             assertEquals(1, asks.size());
             assertEquals("오늘 날씨 어때?", asks.get(0).said());
             assertFalse("the sound before it did not make him a guest", asks.get(0).guest());
+        } finally { talk.stop(); }
+    }
+
+    @Test public void weakOverlayNoiseWithWhisperAloneDoesNotStartATurn() throws Exception {
+        GyeotApp app = setUp(true);
+        BrowserModelTests.groq(app.store());
+        app.getSharedPreferences("buddyTalk", 0).edit().putBoolean(BuddyVoice.GEMINI_EAR, false).commit();
+        List<String> urls = new CopyOnWriteArrayList<>();
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
+            urls.add(url);
+            return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("text", "음악 틀어 줘").toString());
+        };
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        try {
+            talk.start();
+            settle(() -> heard.size() == 1);
+            voices.add(OwnerVoiceTests.THEIRS.clone());
+            say(heard.get(0), voice(6_400));
+            settle(() -> heard.size() == 2);
+            assertTrue("no model reply to an unverified 0.4 s sound", asks.isEmpty());
+            assertFalse("no transcription request for it", urls.stream().anyMatch(u -> u.contains("transcriptions")));
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("Whisper 재시도 건너뜀"));
+            say(heard.get(1), voice());
+            settle(() -> asks.size() == 1);
+            assertNotNull("a later verified turn can use phone tools", asks.get(0).doIt());
         } finally { talk.stop(); }
     }
 

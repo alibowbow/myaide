@@ -34,6 +34,13 @@ public final class BuddyHearing {
         return kept;
     }
 
+    /** Long, literal fragments of the just-played answer. A short acknowledgement is too common to identify an echo. */
+    public static boolean playbackEcho(String heard, String answer) {
+        if (heard == null || answer == null) return false;
+        String words = VoiceControl.flat(heard);
+        return words.length() >= 6 && VoiceControl.flat(answer).contains(words);
+    }
+
     /** A guest's words that only Whisper wrote: its known inventions are not taken as said ("" when nothing is left). */
     public static String guestWords(String words) { return words == null ? null : VoiceControl.clean(words); }
 }
