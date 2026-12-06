@@ -32,8 +32,76 @@ public final class TeamCrewRegression {
         prompts();
         judge();
         board();
+        autoSpread();
         System.out.println("TeamCrewRegression: " + checks + " checks passed");
         System.exit(0);
+    }
+
+    /**
+     * 자동 spreads the roles (준: "에이전트팀에 왜 하나빼고 왜 다 네온만 쓰는거야? 자동인데", "그록 nim 하이드로젠 지피티 아스트라
+     * 테라 등등은 다 어디가고"): on 준's connections (ChatGPT plan, Grok, Antigravity, NVIDIA) with the room on Gemini 4 Neon, the
+     * roles go to several connections and to models that suit them, not six Neons.
+     */
+    private static void autoSpread() {
+        List<TeamAuto.Candidate> all = List.of(
+            new TeamAuto.Candidate("chatgpt", "gpt-6.2-sol", "GPT-6.2 Sol", true),
+            new TeamAuto.Candidate("chatgpt", "gpt-6.2-astra", "GPT-6.2 Astra", true),
+            new TeamAuto.Candidate("chatgpt", "gpt-6.1-terra", "GPT-6.1 Terra", true),
+            new TeamAuto.Candidate("chatgpt", "gpt-6-luna", "GPT-6 Luna", true),
+            new TeamAuto.Candidate("chatgpt", "gpt-decision", "GPT 디시전", true),
+            new TeamAuto.Candidate("antigravity", "M37", "Gemini 4 Neon", false),
+            new TeamAuto.Candidate("antigravity", "M41", "Gemini 4 Hydrogen", false),
+            new TeamAuto.Candidate("grok", "grok-4.7", "Grok 4.7", true),
+            new TeamAuto.Candidate("nim", "nvidia/llama-3.1-nemotron-ultra-253b-v1", "Nemotron Ultra", false));
+        List<String> roles = new ArrayList<>(TeamAuto.ORDER);
+        List<TeamAuto.Seat> lead = List.of(new TeamAuto.Seat("lead", "antigravity", "M37"));
+        Map<String, TeamAuto.Candidate> got = TeamAuto.spread(roles, all, lead);
+        check(got.size() == 7, "every role has a model: " + got);
+        int neons = 0; java.util.Set<String> engines = new java.util.HashSet<>(), models = new java.util.HashSet<>();
+        for (TeamAuto.Candidate c : got.values()) { if ("M37".equals(c.model())) neons++; engines.add(c.engine()); models.add(c.model()); }
+        check(neons <= 1, "not the lead's Neon everywhere: " + got);
+        check(engines.size() >= 4, "spread over all four connections: " + engines);
+        check(models.size() >= 6, "hardly a model twice: " + models);
+        check(got.get("heavy").model().equals("gpt-6.2-astra"), "어려운 일꾼 is the strongest: " + got.get("heavy"));
+        check(TeamAuto.tier(got.get("advisor").model(), got.get("advisor").name()) >= 2.5 && !got.get("advisor").engine().equals(got.get("heavy").engine()),
+            "조언자 strong, on another connection than 어려운 일꾼: " + got.get("advisor"));
+        check(got.get("researcher").engine().equals("grok"), "조사원 searches, Grok (web and X) first: " + got.get("researcher"));
+        check(TeamAuto.tier(got.get("explore").model(), got.get("explore").name()) <= 1.5, "탐색 is light: " + got.get("explore"));
+        check(!TeamAuto.family(got.get("reviewer")).equals(TeamAuto.family(got.get("worker"))), "검토자 from another company than 일꾼: " + got.get("reviewer") + " / " + got.get("worker"));
+        for (TeamAuto.Candidate c : got.values()) check(!c.model().equals("gpt-decision"), "a judge is never a member");
+        check(got.equals(TeamAuto.spread(roles, all, lead)), "same inputs, same seats");
+        check(got.equals(TeamAuto.spread(roles, new ArrayList<>(all), new ArrayList<>(lead))), "and with copies of the lists");
+
+        // Tiers from prices, else from the name (a name is less sure than a price).
+        check(TeamAuto.tier("gpt-6.2-astra", "") == 3 && TeamAuto.tier("gpt-6.2-sol", "") == 2 && TeamAuto.tier("gpt-6.1-terra", "") == 1.5 && TeamAuto.tier("gpt-6-luna", "") == 1, "GPT's tiers by price");
+        check(TeamAuto.tier("M37", "Gemini 4 Neon") == 3 && TeamAuto.tier("M41", "Gemini 4 Hydrogen") == 1.5, "Antigravity's by the name's price");
+        check(TeamAuto.tier("nvidia/llama-3.1-nemotron-ultra-253b-v1", "Nemotron Ultra") == 2.25, "an unpriced Ultra is strong, less surely");
+        check(TeamAuto.tier("some-model-mini", "") == 1 && TeamAuto.tier("unknown", "") == 2, "light by name, else balanced");
+        check(!TeamAuto.chat("gpt-decision", "GPT 디시전") && !TeamAuto.chat("gpt-image-2", "") && !TeamAuto.chat("gpt-realtime-2.1", "") && TeamAuto.chat("grok-4.7", "Grok 4.7"), "only chat models");
+
+        // A role the user chose keeps its model and counts as played: 어려운 일꾼 on Neon by hand, the rest move off it.
+        List<TeamAuto.Seat> chosen = List.of(lead.get(0), new TeamAuto.Seat("heavy", "antigravity", "M37"));
+        List<String> rest = new ArrayList<>(roles); rest.remove("heavy");
+        Map<String, TeamAuto.Candidate> around = TeamAuto.spread(rest, all, chosen);
+        check(!around.containsKey("heavy") && around.size() == 6, "the user's role is not seated again");
+        for (TeamAuto.Candidate c : around.values()) check(!c.model().equals("M37"), "no more Neon once two play it: " + c);
+
+        // Only Antigravity connected: its two models share the roles (strong roles Neon, 탐색 Hydrogen), and 조사원 still has one.
+        List<TeamAuto.Candidate> agy = List.of(all.get(5), all.get(6));
+        Map<String, TeamAuto.Candidate> alone = TeamAuto.spread(roles, agy, lead);
+        check(alone.size() == 7, "every role still has a model");
+        check(alone.get("heavy").model().equals("M37") && alone.get("explore").model().equals("M41"), "strong and light on the one connection: " + alone);
+        // No connection with search: 조사원 takes what there is rather than nothing.
+        check(alone.get("researcher") != null, "조사원 without search");
+        check(TeamAuto.spread(roles, List.of(), lead).isEmpty(), "nothing connected, nothing seated");
+        // Claude by subscription writes (글쓴이), when there is one.
+        List<TeamAuto.Candidate> withClaude = new ArrayList<>(all);
+        withClaude.add(new TeamAuto.Candidate("claude", "claude-sonnet-5-5", "Sonnet 5.5", true));
+        withClaude.add(new TeamAuto.Candidate("claude", "claude-opus-5-5", "Opus 5.5", true));
+        Map<String, TeamAuto.Candidate> claude = TeamAuto.spread(roles, withClaude, lead);
+        check(TeamAuto.family(claude.get("writer")).equals("claude"), "글쓴이 is Claude: " + claude.get("writer"));
+        java.util.Set<String> five = new java.util.HashSet<>(); for (TeamAuto.Candidate c : claude.values()) five.add(c.engine());
+        check(five.size() >= 5, "five connections, five used: " + five);
     }
 
     private static void modes() {

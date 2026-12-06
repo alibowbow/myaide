@@ -39,14 +39,50 @@ final class TeamSeats {
     private static boolean toolless(String engine) { return WorkBook.GROQ.equals(engine); }
 
     /**
-     * The app's pick for a role: the room's own model when it costs nothing, else the first free or subscription AI connected.
-     * A role that searches (조사원) looks first for one whose web search is on.
+     * The app's pick for a role (core/TeamAuto, 준: "에이전트팀에 왜 하나빼고 왜 다 네온만 쓰는거야? 자동인데"): a model that suits
+     * the role from every free or subscription connection, the roles spread over them (it used to be the room's own model in
+     * every role but 조사원). When no connection offers one, the room's own model or the first AI connected, as before.
      */
-    String[] auto(String role, ScopedModels room) {
+    String[] auto(String role, ScopedModels room) { return auto(role, room, spread(room)); }
+    private String[] auto(String role, ScopedModels room, java.util.Map<String, TeamAuto.Candidate> spread) {
+        TeamAuto.Candidate c = spread.get(role);
+        if (c != null) return new String[]{c.engine(), c.model()};
         TeamCrew.Role r = TeamCrew.role(role);
         boolean searches = r != null && r.search();
         String[] pick = searches ? pick(room, true) : null;
         return pick != null ? pick : pick(room, false);
+    }
+    /** The connections 자동 takes models from, in the order ties go: free and subscription only, never a paid key. */
+    static final List<String> AUTO_ENGINES = List.of(WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.ANTIGRAVITY, WorkBook.GROK, WorkBook.NIM);
+    /** Every model those connections offer now (settings and saved catalogs only; never a request). */
+    List<TeamAuto.Candidate> candidates() {
+        TeamRoster roster = new TeamRoster(store);
+        List<TeamAuto.Candidate> out = new ArrayList<>();
+        for (String e : AUTO_ENGINES) {
+            if (!store.ready(e) || paid(store, e) || toolless(e)) continue;
+            boolean searches = store.webSearch(e);
+            JSONArray models = roster.catalog(e);
+            for (int i = 0; i < models.length(); i++) {
+                JSONObject m = models.optJSONObject(i); if (m == null || m.optString("id").isBlank()) continue;
+                out.add(new TeamAuto.Candidate(e, m.optString("id"), roster.label(e, m.optString("id")), searches));
+            }
+        }
+        return out;
+    }
+    /** The models of the roles still 자동 (not turned off, not the user's own working pick), the lead and the user's picks counted as played. */
+    java.util.Map<String, TeamAuto.Candidate> spread(ScopedModels room) {
+        List<TeamAuto.Seat> played = new ArrayList<>();
+        String lead = room == null ? "" : room.engine();
+        if (!lead.isBlank()) played.add(new TeamAuto.Seat(TeamCrew.LEAD, lead, room.model(lead)));
+        List<String> roles = new ArrayList<>();
+        for (TeamCrew.Role r : TeamCrew.ROLES) {
+            if (off(r.id())) continue;
+            ScopedModels mine = own(r.id()) ? ScopedModels.teamIfSet(store, r.id()) : null;
+            String e = mine == null ? "" : mine.engine(), m = mine == null ? "" : mine.model(e);
+            if (!e.isBlank() && store.ready(e) && m != null && !m.isBlank()) played.add(new TeamAuto.Seat(r.id(), e, m));
+            else roles.add(r.id());
+        }
+        return TeamAuto.spread(roles, candidates(), played);
     }
     private String[] pick(ScopedModels room, boolean searching) {
         String lead = room == null ? "" : room.engine();
@@ -73,7 +109,8 @@ final class TeamSeats {
         String model() { return profile.optString("model"); }
     }
     /** Who plays this role now, or null (turned off, or no AI to play it). Reads settings only; never a request. */
-    Seat seat(TeamCrew.Role role, ScopedModels room) {
+    Seat seat(TeamCrew.Role role, ScopedModels room) { return seat(role, room, null); }
+    private Seat seat(TeamCrew.Role role, ScopedModels room, java.util.Map<String, TeamAuto.Candidate> spread) {
         if (off(role.id())) return null;
         TeamRoster roster = new TeamRoster(store);
         String engine = "", model = "", effort = "", note = ""; boolean auto = false, picked = own(role.id());
@@ -83,7 +120,7 @@ final class TeamSeats {
             if (engine.isBlank() || !store.ready(engine) || model == null || model.isBlank()) { note = (engine.isBlank() ? "고른 모델" : WorkBook.author(engine)) + " 연결이 없어 자동으로 골랐어요"; picked = false; engine = ""; }
         }
         if (!picked) {
-            String[] pick = auto(role.id(), room);
+            String[] pick = auto(role.id(), room, spread != null ? spread : spread(room));
             if (pick == null) return null;
             engine = pick[0]; model = pick[1];
             ScopedModels mine = ScopedModels.teamIfSet(store, role.id());
@@ -101,7 +138,8 @@ final class TeamSeats {
     /** The roles ready to play, in TeamCrew's order (the room's model leads them). */
     List<Seat> plan(ScopedModels room) {
         List<Seat> out = new ArrayList<>();
-        for (TeamCrew.Role r : TeamCrew.ROLES) { Seat s = seat(r, room); if (s != null) out.add(s); }
+        java.util.Map<String, TeamAuto.Candidate> spread = spread(room);
+        for (TeamCrew.Role r : TeamCrew.ROLES) { Seat s = seat(r, room, spread); if (s != null) out.add(s); }
         return out;
     }
     /** A role's (or the lead's, role LEAD) 실패하면 profiles after the one that failed: 자동, 넘기지 않음, or one AI. */

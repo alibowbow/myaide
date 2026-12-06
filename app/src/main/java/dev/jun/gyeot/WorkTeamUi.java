@@ -78,7 +78,7 @@ final class WorkTeamUi {
             ui.addRow(roles, row[0], true);
         }
         body.addView(roles);
-        body.addView(ui.footer("자동은 작업창 AI가 무료·구독이면 그 모델, 아니면 연결된 무료·구독 AI를 써요. API 키처럼 돈이 드는 연결은 직접 고를 때만 써요. "
+        body.addView(ui.footer("자동은 역할마다 연결된 무료·구독 AI에서 맞는 모델을 골라 여러 AI에 나눠 앉혀요: 어려운 일꾼·조언자는 가장 강한 모델, 검토자는 일꾼과 다른 회사, 조사원은 웹 검색이 되는 AI, 탐색은 빠른 모델. API 키처럼 돈이 드는 연결은 직접 고를 때만 써요. "
             + "팀원은 팀장이 쓴 짧은 지시만 보고 일하고, 사용자와 말하거나 GitHub에 쓰지 않아요."));
     }
     /** A role's line: who plays it (자동 or chosen), its depth, and its 실패하면 when not 자동. */

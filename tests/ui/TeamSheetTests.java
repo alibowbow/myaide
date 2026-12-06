@@ -80,6 +80,13 @@ public class TeamSheetTests {
         // 자동 seats the subscription the room uses (Antigravity), never a paid key.
         TeamSeats.Seat worker = new TeamSeats(store).seat(TeamCrew.WORKER, room);
         assertNotNull(worker); assertEquals(WorkBook.ANTIGRAVITY, worker.engine()); assertFalse("자동", worker.picked());
+        // 준: "에이전트팀에 왜 하나빼고 왜 다 네온만 쓰는거야? 자동인데": the roles spread over what Antigravity offers.
+        java.util.Map<String, String> byRole = new java.util.LinkedHashMap<>();
+        for (TeamSeats.Seat seated : new TeamSeats(store).plan(room)) byRole.put(seated.role().id(), seated.model());
+        assertEquals("every role seated", TeamCrew.ROLES.size(), byRole.size());
+        assertTrue("not one model everywhere: " + byRole, new java.util.HashSet<>(byRole.values()).size() >= 3);
+        assertEquals("글쓴이 is Claude when there is one: " + byRole, "claude-opus-5-5", byRole.get(TeamCrew.WRITER.id()));
+        assertNotNull("the row says so", PopupMenuTests.text(decor, "자동 · Antigravity " + new TeamRoster(store).label(WorkBook.ANTIGRAVITY, byRole.get(TeamCrew.HEAVY.id()))));
         PopupMenuTests.shot(a, d, name);
         // 스웜 at the end of the line: the room's, and new rooms'.
         View swarm = PopupMenuTests.text(decor, "스웜"); while (!swarm.isClickable() && swarm.getParent() instanceof View p) swarm = p;

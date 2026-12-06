@@ -110,18 +110,33 @@ public final class Scribe {
     }
 
     /**
-     * The month's credits as the settings page shows them ("크레딧 1,234 / 10,000 · 12월 31일 갱신"), "" when the answer has none
-     * (a key without the User permission is refused this read, and still transcribes).
+     * The month's credits as the settings page shows them (준: "일레븐랩스 남은 크레딧이 안떠"): what is left first ("남은 크레딧
+     * 28,766 / 30,000"), then when they fill again and the plan ("12월 31일에 다시 채워져요 · starter"). "" when the answer has
+     * none (a key without the User permission is refused this read, and still transcribes).
      */
     public static String credits(JSONObject subscription) {
-        if (subscription == null || !subscription.has("character_limit")) return "";
-        long used = subscription.optLong("character_count"), limit = subscription.optLong("character_limit"), reset = subscription.optLong("next_character_count_reset_unix");
-        String line = "크레딧 " + String.format(Locale.ROOT, "%,d", used) + " / " + String.format(Locale.ROOT, "%,d", limit) + " 사용";
-        if (reset > 0) {
-            java.time.LocalDate day = java.time.Instant.ofEpochSecond(reset).atZone(java.time.ZoneId.of("Asia/Seoul")).toLocalDate();
-            line += " · " + day.getMonthValue() + "월 " + day.getDayOfMonth() + "일 갱신";
-        }
-        String tier = subscription.optString("tier");
-        return tier.isBlank() ? line : line + " · " + tier;
+        Credits c = Credits.of(subscription);
+        return c == null ? "" : c.amount() + (c.detail().isEmpty() ? "" : " · " + c.detail());
     }
+    /** The subscription's credits: used and the period's limit, the day they fill again (KST; null unknown) and the plan. */
+    public record Credits(long used, long limit, java.time.LocalDate reset, String tier) {
+        public static Credits of(JSONObject subscription) {
+            if (subscription == null || !subscription.has("character_limit")) return null;
+            long reset = subscription.optLong("next_character_count_reset_unix");
+            return new Credits(Math.max(0, subscription.optLong("character_count")), Math.max(0, subscription.optLong("character_limit")),
+                reset > 0 ? java.time.Instant.ofEpochSecond(reset).atZone(java.time.ZoneId.of("Asia/Seoul")).toLocalDate() : null, subscription.optString("tier").strip());
+        }
+        public long left() { return Math.max(0, limit - used); }
+        /** "남은 크레딧 28,766 / 30,000". */
+        public String amount() { return "남은 크레딧 " + String.format(Locale.ROOT, "%,d", left()) + " / " + String.format(Locale.ROOT, "%,d", limit); }
+        /** "12월 31일에 다시 채워져요 · starter", "" when neither is known. */
+        public String detail() {
+            String when = reset == null ? "" : reset.getMonthValue() + "월 " + reset.getDayOfMonth() + "일에 다시 채워져요";
+            return tier.isEmpty() ? when : when.isEmpty() ? tier : when + " · " + tier;
+        }
+        /** Under a tenth left (or none): the row is drawn in the warning color. */
+        public boolean low() { return limit > 0 && left() * 10 < limit; }
+    }
+    /** Why the credits could not be read, for the page to keep saying (not only at the moment the key is saved). */
+    public static final String NO_USER_PERMISSION = "이 키에는 User 권한이 없어 남은 크레딧을 못 읽어요 · ElevenLabs의 키 설정에서 User를 Access(읽기)로 바꾸면 보여요";
 }

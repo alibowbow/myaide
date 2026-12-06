@@ -104,8 +104,16 @@ public final class ScribeRegression {
         // 2026-12-31 00:00 KST = 2026-12-30 15:00 UTC.
         long reset = java.time.ZonedDateTime.of(2026, 12, 31, 0, 0, 0, 0, java.time.ZoneId.of("Asia/Seoul")).toEpochSecond();
         String line = Scribe.credits(new JSONObject("{\"tier\":\"starter\",\"character_count\":1234,\"character_limit\":30000,\"next_character_count_reset_unix\":" + reset + "}"));
-        check(line.equals("크레딧 1,234 / 30,000 사용 · 12월 31일 갱신 · starter"), line);
-        check(Scribe.credits(new JSONObject("{\"character_count\":0,\"character_limit\":10000}")).equals("크레딧 0 / 10,000 사용"), "no reset, no tier");
+        check(line.equals("남은 크레딧 28,766 / 30,000 · 12월 31일에 다시 채워져요 · starter"), line);
+        check(Scribe.credits(new JSONObject("{\"character_count\":0,\"character_limit\":10000}")).equals("남은 크레딧 10,000 / 10,000"), "no reset, no tier");
+        // 준: "일레븐랩스 남은 크레딧이 안떠": what is left, low under a tenth, never below zero.
+        Scribe.Credits c = Scribe.Credits.of(new JSONObject("{\"character_count\":9500,\"character_limit\":10000,\"tier\":\"free\"}"));
+        check(c != null && c.left() == 500 && c.low() && c.detail().equals("free"), "a twentieth left is low");
+        Scribe.Credits over = Scribe.Credits.of(new JSONObject("{\"character_count\":12000,\"character_limit\":10000}"));
+        check(over != null && over.left() == 0 && over.low() && over.amount().equals("남은 크레딧 0 / 10,000"), "used past the limit is none left");
+        check(!Scribe.Credits.of(new JSONObject("{\"character_count\":100,\"character_limit\":10000}")).low(), "plenty is not low");
+        check(Scribe.Credits.of(new JSONObject("{\"detail\":{\"status\":\"missing_permissions\"}}")) == null, "no credits, no reading");
+        check(Scribe.NO_USER_PERMISSION.contains("User") && Scribe.NO_USER_PERMISSION.contains("Access"), "why there are none says how to show them");
         check(Scribe.credits(new JSONObject("{\"detail\":{\"status\":\"missing_permissions\"}}")).isEmpty(), "no credits in the answer");
         check(Scribe.credits(null).isEmpty(), "nothing");
     }

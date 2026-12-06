@@ -96,6 +96,7 @@ final class UsageUi {
         for (String engine : ENGINES) if (store.ready(engine)) seen.append(engine).append(':').append(store.usageRoute(engine)).append('|');
         seen.append(store.codexImages.connected()).append('|').append(CHECK_STATE.get()).append('|');
         seen.append(store.typecast.connected()).append(':').append(store.typecast.version).append('|');
+        seen.append(store.elevenlabs.connected()).append(':').append(store.elevenlabs.version).append('|');
         return seen.append(store.usage.version()).append('|').append(now / 60_000).toString();
     }
     /** load, on the page's reader; then hears the page there (post it to draw it). Nothing is heard when it could not be read. */
@@ -248,6 +249,8 @@ final class UsageUi {
     static void check(AppStore store, boolean force, Runnable changed) {
         // 타입캐스트's month as Typecast counts it (its own thread, a minute apart unless forced; redrawn by its version).
         store.typecast.refresh(force);
+        // ElevenLabs' credits (음성조작 받아쓰기 Scribe), two minutes apart unless forced.
+        store.elevenlabs.refresh(force);
         long now = System.currentTimeMillis();
         boolean codex = store.codexImages.connected() && due(CODEX, force, now), grok = store.grok.connected() && due(GROK_PAGE, force, now);
         Long agyLast = CHECKED.get(AGY_PAGE);
@@ -307,7 +310,7 @@ final class UsageUi {
     void fill(LinearLayout box, Page page, Consumer<String> open, Runnable recheck) {
         spare(box, page, System.currentTimeMillis(), ZoneId.systemDefault());
         box.addView(ui.sectionHeader("남은 한도"));
-        if (recheck != null && (store.codexImages.connected() || store.grok.connected() || store.antigravity.connected() || store.typecast.connected())) {
+        if (recheck != null && (store.codexImages.connected() || store.grok.connected() || store.antigravity.connected() || store.typecast.connected() || store.elevenlabs.connected())) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = ui.dp(6);
             box.addView(ui.actions(ui.chip("지금 다시 확인", recheck)), p);
         }
@@ -336,6 +339,11 @@ final class UsageUi {
             box.addView(typecast(java.time.LocalDate.now()));
             box.addView(ui.footer("타입캐스트 대시보드의 ‘월 정기 크레딧’이에요(한 글자 1크레딧). 이 화면을 열 때, 퍼레가 말하고 2분쯤 뒤에 타입캐스트에 물어요(1분에 한 번, 줄을 누르면 바로). "
                 + "그 사이 말한 건 이 폰이 더해 둬요. 묻지 못하면 이 폰에서 센 값이에요. 26일에 다시 채워지고, 다 쓰면 그때까지 휴대폰 기본 목소리로 말해요."));
+        }
+        // ElevenLabs (준: "일레븐랩스 남은 크레딧이 안떠"): what is left of the month, or why it cannot be read.
+        if (store.elevenlabs.connected() && box.getContext() instanceof android.app.Activity activity) {
+            box.addView(ui.sectionHeader("ElevenLabs · 음성조작 받아쓰기"));
+            box.addView(ElevenLabsUi.creditsRow(activity, ui, store));
         }
         box.addView(ui.sectionHeader("최근 7일"));
         LinearLayout recent = recent(page.totals());

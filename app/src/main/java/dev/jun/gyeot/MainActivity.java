@@ -569,7 +569,7 @@ public final class MainActivity extends Activity {
         hideMainChat();
         if(hostStarted)recoverLegacyWork();
         if (!shownPage.isEmpty()) pageScroll.put(shownPage, scroll.getScrollY());
-        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null;
+        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null;
         // A search box keeps its focus when the page is drawn again (searchBox looks for this tag).
         View focused = getCurrentFocus();
         searchFocus = focused != null && focused.getTag() instanceof String key && key.startsWith("search:") ? key : "";
@@ -1439,6 +1439,7 @@ public final class MainActivity extends Activity {
         if (updateBox != null) refreshUpdate();
         if (usageBox != null) refreshUsage();
         if (typecastUsageBox != null || typecastListRow != null) refreshTypecastUsage();
+        if (elevenLabsBox != null) refreshElevenLabs();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
@@ -1803,7 +1804,7 @@ public final class MainActivity extends Activity {
             case "nim" -> pageNim();
             case "groq" -> pageGroq();
             case "typecast" -> pageTypecast();
-            case "elevenlabs" -> add(new ElevenLabsUi(this, ui, store, () -> showTab(2)).page(), 16);
+            case "elevenlabs" -> { elevenLabsBox = ui.column(); add(elevenLabsBox, 16); lastElevenLabs = null; refreshElevenLabs(); }
             case OPENAI_API_PAGE -> { openAiApiBox = ui.column(); add(openAiApiBox, 16); lastOpenAiApi = ""; refreshOpenAiApi(); }
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
@@ -4108,6 +4109,21 @@ public final class MainActivity extends Activity {
         if (typecastListRow instanceof Ui.ListRow row && row.parts.subtitle() != null) {
             String state = typecastListState(); row.parts.subtitle().setText(state); row.setContentDescription("타입캐스트, " + state);
         }
+    }
+    /**
+     * 설정 → ElevenLabs, drawn again when its credits are read or a notice is said (준: "일레븐랩스 남은 크레딧이 안떠": the page
+     * was drawn once, so credits read after it opened, or after the key was saved, never showed until it was opened again).
+     */
+    private LinearLayout elevenLabsBox; private String lastElevenLabs;
+    private void refreshElevenLabs() {
+        if (elevenLabsBox == null) return;
+        ElevenLabsAccount e = store.elevenlabs;
+        String seen = e.connected() + "|" + e.version + "|" + e.busy + "|" + e.notice;
+        if (seen.equals(lastElevenLabs)) return;
+        elevenLabsBox.removeAllViews();
+        elevenLabsBox.addView(new ElevenLabsUi(this, ui, store, () -> showTab(2)).page());
+        // After the page asked (ElevenLabsAccount.refresh), so that ask does not draw it twice.
+        lastElevenLabs = e.connected() + "|" + e.version + "|" + e.busy + "|" + e.notice;
     }
     /** The typecast rows' minute; refreshTypecastUsage posts it again while one shows. */
     private final Runnable typecastMinute = this::refreshTypecastUsage;

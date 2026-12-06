@@ -11,26 +11,73 @@ import org.json.JSONObject;
 /**
  * ElevenLabs (elevenlabs.io): the user's API key for Scribe, 음성조작 모드's speech to text (core/Scribe), kept encrypted on the
  * device (SecretStore.ELEVENLABS) and sent only to api.elevenlabs.io. A pasted key is read against the account's subscription
- * (the month's credits): a key ElevenLabs does not know is not kept; a key without the User permission (Speech to Text alone,
- * as 준 was told to make it) is kept, and only the credits go unshown. Whether it transcribes shows at its first utterance.
+ * (the month's credits): a key ElevenLabs does not know is not kept; a key without the User permission (Speech to Text alone)
+ * is kept, and the page keeps saying why its credits are not there (준: "일레븐랩스 남은 크레딧이 안떠": that was said only at the
+ * moment the key was saved). The credits are read again when the settings or 사용량 page opens and after Scribe has heard
+ * something (refresh), at most once in REFRESH_MS. Whether it transcribes shows at its first utterance.
  */
 final class ElevenLabsAccount {
     private final SecretStore secrets; private final SharedPreferences settings; private final Runnable changed;
     private final ExecutorService network = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-elevenlabs"); t.setDaemon(true); return t; });
-    private static final String CREDITS = "elevenlabsCredits", CHECKED = "elevenlabsCheckedAt";
+    private static final String CREDITS = "elevenlabsCredits", CHECKED = "elevenlabsCheckedAt", WHY = "elevenlabsCreditsWhy", READ = "elevenlabsSubscription";
+    /** Credits are not asked again sooner than this (unless the user taps the row). */
+    static final long REFRESH_MS = 2 * 60_000L;
     volatile String notice = ""; volatile boolean busy;
+    /** Changes whenever the credits or why they are missing change (UsageUi.fingerprint redraws on it). */
+    volatile int version;
+    private volatile long tried;
     ElevenLabsAccount(SecretStore secrets, SharedPreferences settings, Runnable changed) { this.secrets = secrets; this.settings = settings; this.changed = changed; }
 
     boolean connected() { return secrets.has(SecretStore.ELEVENLABS); }
     String key() { try { return secrets.get(SecretStore.ELEVENLABS); } catch (Exception e) { return ""; } }
     /** The month's credits as last read ("" when the key may not read them, or never read). */
     String credits() { return settings.getString(CREDITS, ""); }
+    /** The subscription as last read (null when never read, or the key may not read it). */
+    Scribe.Credits reading() {
+        String saved = settings.getString(READ, "");
+        if (saved.isEmpty()) return null;
+        try { return Scribe.Credits.of(new JSONObject(saved)); } catch (Exception unreadable) { return null; }
+    }
+    /** Why the credits are not shown ("" when they are, or were never asked). */
+    String why() { return settings.getString(WHY, ""); }
+    /** When the credits were last read (0 never). */
+    long checkedAt() { return settings.getLong(CHECKED, 0); }
     /** The settings row's state. */
     String state() {
         if (!connected()) return "연결 안 됨 · 음성조작 받아쓰기(Scribe)";
-        String c = credits();
-        return "연결됨 · Scribe" + (c.isEmpty() ? "" : " · " + c);
+        Scribe.Credits c = reading();
+        return "연결됨 · Scribe" + (c != null ? " · " + c.amount() : !why().isEmpty() ? " · 남은 크레딧 못 읽음" : "");
     }
+    /** The credits row's first line: what is left, or that it is not known. */
+    String amount() {
+        Scribe.Credits c = reading();
+        return c != null ? c.amount() : !why().isEmpty() ? "남은 크레딧을 못 읽어요" : busy ? "남은 크레딧을 읽는 중이에요" : "남은 크레딧";
+    }
+    /** The credits row's second line: when they fill again and when they were read, or why they are not there. */
+    String detail(long now) {
+        Scribe.Credits c = reading();
+        String why = why();
+        if (c == null) return !why.isEmpty() ? why : busy ? "ElevenLabs에 묻는 중" : "누르면 ElevenLabs에 물어봐요";
+        String at = checkedAt() > 0 ? UsageUi.clock(checkedAt(), java.time.ZoneId.systemDefault()) + "에 읽음" : "";
+        String line = c.detail();
+        line = line.isEmpty() ? at : at.isEmpty() ? line : line + " · " + at;
+        return why.isEmpty() ? line : line + " · 지금은 못 읽었어요 (" + why + ")";
+    }
+    /**
+     * Reads the credits again, quietly, on the network thread: on the page's opening, after Scribe heard something, or (force)
+     * when the row is tapped. Not sooner than REFRESH_MS after the last try unless forced.
+     */
+    void refresh(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!connected() || busy || !force && now - tried < REFRESH_MS) return;
+        // No redraw here: a page that asks while it is drawn is redrawn once the answer is in.
+        tried = now; busy = true; version++;
+        network.execute(() -> {
+            try { read(key()); } catch (Exception e) { keepWhy(e.getMessage() == null ? "연결하지 못했어요" : e.getMessage()); }
+            finally { busy = false; version++; changed.run(); }
+        });
+    }
+    private void keepWhy(String why) { settings.edit().putString(WHY, why == null ? "" : why).apply(); }
 
     /** Checks a pasted key with ElevenLabs, then keeps it; says why when it does not. */
     void save(String value) {
@@ -40,7 +87,7 @@ final class ElevenLabsAccount {
         network.execute(() -> {
             try { String said = read(key); secrets.put(SecretStore.ELEVENLABS, key); notice(said); }
             catch (Exception e) { notice(e.getMessage() == null ? "키를 확인하지 못했어요." : e.getMessage()); }
-            finally { busy = false; changed.run(); }
+            finally { busy = false; tried = System.currentTimeMillis(); version++; changed.run(); }
         });
     }
     /** 연결 확인: the saved key read again. */
@@ -49,13 +96,13 @@ final class ElevenLabsAccount {
         busy = true; notice("ElevenLabs에 연결해 보는 중이에요…");
         network.execute(() -> {
             try { notice(read(key())); }
-            catch (Exception e) { notice(e.getMessage() == null ? "연결하지 못했어요." : e.getMessage()); }
-            finally { busy = false; changed.run(); }
+            catch (Exception e) { String why = e.getMessage() == null ? "연결하지 못했어요." : e.getMessage(); keepWhy(why); notice(why); }
+            finally { busy = false; tried = System.currentTimeMillis(); version++; changed.run(); }
         });
     }
     void remove() {
         try { secrets.put(SecretStore.ELEVENLABS, ""); } catch (Exception ignored) {}
-        settings.edit().remove(CREDITS).remove(CHECKED).apply(); notice("");
+        settings.edit().remove(CREDITS).remove(CHECKED).remove(WHY).remove(READ).apply(); version++; notice("");
     }
     private void notice(String value) { notice = value; changed.run(); }
 
@@ -66,14 +113,24 @@ final class ElevenLabsAccount {
     private String read(String key) throws Exception {
         Reply r = net.send("GET", Scribe.SUBSCRIPTION, () -> key, Map.of("Accept", "application/json"), null, 20_000, null);
         if (r.status / 100 == 2) {
-            String credits = Scribe.credits(new JSONObject(r.body));
-            settings.edit().putString(CREDITS, credits).putLong(CHECKED, System.currentTimeMillis()).apply();
+            JSONObject subscription = new JSONObject(r.body);
+            Scribe.Credits c = Scribe.Credits.of(subscription);
+            String credits = Scribe.credits(subscription);
+            SharedPreferences.Editor edit = settings.edit().putString(CREDITS, credits).putLong(CHECKED, System.currentTimeMillis());
+            if (c != null) edit.putString(READ, new JSONObject().put("character_count", c.used()).put("character_limit", c.limit())
+                .put("next_character_count_reset_unix", subscription.optLong("next_character_count_reset_unix")).put("tier", c.tier()).toString()).putString(WHY, "");
+            else edit.remove(READ).putString(WHY, "ElevenLabs의 답에 크레딧이 없었어요");
+            edit.apply();
             return "연결됐어요" + (credits.isEmpty() ? "" : " · " + credits);
         }
         Scribe.Refusal why = Scribe.refusal(r.status, r.body);
         if (why == Scribe.Refusal.KEY) throw new IllegalStateException("ElevenLabs가 이 키를 받지 않았어요. 키를 다시 확인해 주세요.");
-        if (why == Scribe.Refusal.PERMISSION) { settings.edit().remove(CREDITS).apply(); return "키를 저장했어요 · 남은 크레딧은 키에 User 권한이 있어야 보여요"; }
-        if (why == Scribe.Refusal.QUOTA) return Scribe.said(why, r.status, r.body);
+        if (why == Scribe.Refusal.PERMISSION) {
+            // Kept, not only said once: the page goes on saying why there are no credits and how to show them.
+            settings.edit().remove(CREDITS).remove(READ).putString(WHY, Scribe.NO_USER_PERMISSION).putLong(CHECKED, System.currentTimeMillis()).apply();
+            return "키를 저장했어요 · " + Scribe.NO_USER_PERMISSION;
+        }
+        if (why == Scribe.Refusal.QUOTA) { keepWhy(Scribe.said(why, r.status, r.body)); return Scribe.said(why, r.status, r.body); }
         throw new IllegalStateException("ElevenLabs에 연결하지 못했어요 (HTTP " + r.status + ").");
     }
 
@@ -90,7 +147,10 @@ final class ElevenLabsAccount {
             Scribe.Refusal why = Scribe.refusal(r.status, r.body);
             throw new Scribe.Refused(why, r.status, Scribe.said(why, r.status, r.body));
         }
-        return Scribe.words(new JSONObject(r.body));
+        String words = Scribe.words(new JSONObject(r.body));
+        // What it used shows on the pages a little later (at most once in REFRESH_MS).
+        refresh(false);
+        return words;
     }
 
     record Reply(int status, String body) {}

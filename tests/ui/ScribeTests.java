@@ -104,9 +104,10 @@ public class ScribeTests {
         sheet.dismiss(); idle();
 
         keyed();
+        ElevenLabsAccount.net = (method, url, key, headers, body, t, c) -> new ElevenLabsAccount.Reply(200, CREDITS);
         a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "elevenlabs")).setup().get();
-        settle(a); decor = a.getWindow().getDecorView();
-        for (String row : new String[]{"연결 확인", "키 바꾸기", "연결 해제"}) assertNotNull(row, text(decor, row));
+        decor = await(a, "남은 크레딧 28,766 / 30,000");
+        for (String row : new String[]{"남은 크레딧 28,766 / 30,000", "키 바꾸기", "연결 해제"}) assertNotNull(row, text(decor, row));
         shot(decor, "scribe_page_connected" + suffix);
 
         // 음성조작 모드 with Scribe chosen: the key's own row right there.
@@ -122,6 +123,62 @@ public class ScribeTests {
         assertNotNull("the same key sheet", text(s2, "ElevenLabs API 키"));
         ((GyeotApp) RuntimeEnvironment.getApplication()).store().settings.edit().remove(VoiceControlService.STT).commit();
     }
+    /** A subscription as ElevenLabs answers it: 1,234 of 30,000 used, filled again on 2026-12-31 (KST). */
+    static final String CREDITS = "{\"tier\":\"starter\",\"character_count\":1234,\"character_limit\":30000,\"next_character_count_reset_unix\":"
+        + java.time.ZonedDateTime.of(2026, 12, 31, 0, 0, 0, 0, java.time.ZoneId.of("Asia/Seoul")).toEpochSecond() + "}";
+    /** The page drawn again until a line starting with start shows (the credits are read on the account's own thread). */
+    private static View await(Activity a, String start) throws InterruptedException {
+        View decor = a.getWindow().getDecorView();
+        for (int i = 0; i < 200; i++) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(120)); settle(a);
+            if (text(decor, start) != null) return decor;
+            Thread.sleep(15);
+        }
+        StringBuilder seen = new StringBuilder();
+        find(decor, x -> { if (x instanceof TextView t && x.isShown()) seen.append(" | ").append(t.getText()); return false; });
+        throw new AssertionError("never shown: " + start + " · shown:" + seen);
+    }
+
+    /**
+     * 준: "일레븐랩스 남은 크레딧이 안떠". A key without the User permission keeps saying so on the page (not only the moment it
+     * was saved) with the way to the key's settings; once ElevenLabs answers, what is left shows there and in 사용량, and the
+     * row asks again when tapped. At most one read in two minutes otherwise.
+     */
+    @Test public void theCreditsLeftOrWhyNotStayOnThePages() throws Exception {
+        AppStore store = ((GyeotApp) RuntimeEnvironment.getApplication()).store();
+        keyed();
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicReference<String> answer = new java.util.concurrent.atomic.AtomicReference<>(
+            "{\"detail\":{\"status\":\"missing_permissions\",\"message\":\"The API key you used is missing the permission user_read to execute this operation.\"}}");
+        java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(401);
+        ElevenLabsAccount.net = (method, url, key, headers, body, t, c) -> {
+            assertEquals("only the subscription is read", dev.jun.gyeot.core.Scribe.SUBSCRIPTION, url);
+            asked.incrementAndGet(); return new ElevenLabsAccount.Reply(status.get(), answer.get());
+        };
+        Activity a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "elevenlabs")).setup().get();
+        View decor = await(a, "남은 크레딧을 못 읽어요");
+        assertNotNull("why, kept on the page", text(decor, "이 키에는 User 권한이 없어"));
+        assertNotNull("the way to the key's settings", text(decor, "ElevenLabs 키 설정 열기"));
+        assertEquals(1, asked.get());
+        shot(decor, "scribe_credits_no_permission");
+        // 준 gives the key the User permission and taps the row: what is left shows.
+        status.set(200); answer.set(CREDITS);
+        click(text(decor, "남은 크레딧을 못 읽어요"));
+        decor = await(a, "남은 크레딧 28,766 / 30,000");
+        assertNotNull("when it fills again and the plan", text(decor, "12월 31일에 다시 채워져요 · starter"));
+        assertNull("no permission row once it reads", text(decor, "ElevenLabs 키 설정 열기"));
+        assertEquals(2, asked.get());
+        shot(decor, "scribe_credits");
+        assertTrue("the settings row too: " + store.elevenlabs.state(), store.elevenlabs.state().contains("남은 크레딧 28,766 / 30,000"));
+        // 사용량 shows it too, without asking again within two minutes.
+        Activity usage = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "usage")).setup().get();
+        View u = await(usage, "남은 크레딧 28,766 / 30,000");
+        assertNotNull("its section", text(u, "ElevenLabs · 음성조작 받아쓰기"));
+        assertEquals("not asked again within two minutes", 2, asked.get());
+        shot(u, "scribe_credits_usage");
+        store.elevenlabs.remove();
+    }
+
     @Test public void pagesOnAPhone() throws Exception { pages(""); }
     @Config(qualifiers = PopupMenuTests.FOLD)
     @Test public void pagesOnAnUnfoldedFold() throws Exception { pages("_fold"); }
