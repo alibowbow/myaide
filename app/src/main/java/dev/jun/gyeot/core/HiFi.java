@@ -299,6 +299,40 @@ public final class HiFi {
         return null;
     }
     /**
+     * The row "X 틀어 줘" plays in YouTube Music (MediaPlay, 2026-12-06 23:29: its play-from-search opened the app's home and
+     * searched nothing): the singer's whole list when the words name the singer only (한로로, 한로로 노래, 한로로 인기곡), never
+     * one song with YouTube Music's radio after it; else the song's row (songRow: the one asked with the singer's list after it,
+     * else YouTube's first). Null when nothing was found.
+     */
+    public static JSONObject playRow(JSONArray items, String q) {
+        JSONObject artist = artistRow(items);
+        if (artist != null) {
+            String who = artist.optString("who", "");
+            if (who.isEmpty()) who = artist.optString("title").replaceAll("\\s*노래\\s*(전체|셔플)$", "");
+            if (onlySinger(q, who)) return artist;
+        }
+        return songRow(items, q);
+    }
+    private static final Pattern FILLER = Pattern.compile("노래들?|곡들?|음악|전체|모음|아무거나|아무곡|플레이리스트|인기곡|인기노래|히트곡|대표곡|명곡|의|꺼|거|님|좀|들");
+    /** Whether the words are the singer's name and nothing but words for her songs. */
+    public static boolean onlySinger(String q, String who) {
+        String w = norm(q).replace(" ", ""), n = norm(who).replace(" ", "");
+        if (n.isEmpty() || w.isEmpty()) return false;
+        String rest;
+        if (w.contains(n)) rest = w.replace(n, "");
+        else {
+            StringBuilder b = new StringBuilder();
+            boolean named = false;
+            for (String t : (q == null ? "" : q).strip().split("\\s+")) {
+                if (YtMusicArtist.named(t, who)) { named = true; continue; }
+                b.append(norm(t).replace(" ", ""));
+            }
+            if (!named) return false;
+            rest = b.toString();
+        }
+        return FILLER.matcher(rest).replaceAll("").isEmpty();
+    }
+    /**
      * 찾기's row for a song by its words: the best title match (one with the artist's list after it before a lone one), else the
      * first song found (YouTube's own order), null when none.
      */

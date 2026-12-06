@@ -6,9 +6,12 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import dev.jun.gyeot.core.HeardNames;
+import dev.jun.gyeot.core.HiFi;
 import dev.jun.gyeot.core.MyTube;
 import dev.jun.gyeot.core.NowPlaying;
 import dev.jun.gyeot.core.PlayRequest;
+import dev.jun.gyeot.core.YtMusic;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +51,10 @@ final class MediaPlay {
     static class Parts {
         /** YouTube's own results for the words (videos only). Blocking. */
         List<MyTube.Video> search(String query) throws IOException { return MyTubeClient.search(query, new java.util.concurrent.atomic.AtomicReference<>()); }
+        /** The singers and songs he listens to (HeardMusic: kept, and his music apps' sessions now). Blocking. */
+        List<String> names(Context c) { return HeardMusic.names(c); }
+        /** YouTube Music's 찾기 for the words (YouTube's search and YouTube Music's artist, no login): its rows. Blocking. */
+        JSONObject find(Context c, String query) { return YtMusicLink.find(c, query, ARTIST_MS); }
         Look look(Context c, String hint) { MediaNow.Reading r = MediaNow.read(c, hint, false); return new Look(r.access(), r.playing()); }
         String front() { return PhoneService.frontApp(); }
         boolean installed(Context c, String pkg) {
@@ -84,6 +91,8 @@ final class MediaPlay {
     static Parts parts = new Parts();
     /** How long the results page's play button is looked for. */
     static final long PRESS_MS = 2500;
+    /** How long YouTube Music's artist is waited for once YouTube's search answered (a play by voice: the singer's list or not). */
+    static final long ARTIST_MS = 4000;
     /**
      * The player and words of the last play that was not confirmed while its results page stayed in front, and when: a "재생해
      * 줘" soon after means that page's button (core/ResultPlay.meansLeft), never the old song in the player bar.
@@ -125,12 +134,28 @@ final class MediaPlay {
         if (pkg.isEmpty()) return obj("ok", false, "tool", PlayRequest.FUNCTION, "error_code", "no_player", "say", "노래나 영상을 틀 앱(유튜브, 멜론 …)이 이 폰에 없어요.");
         String label = MediaNow.label(c, pkg);
         log(c, "→ " + who + "재생 · " + label + " · ‘" + r.query + "’");
+        // A name the recognizer misheard ("한로로 노래" heard as "한으로 노래", 2026-12-06 23:29), put right by the singers and
+        // songs he listens to (core/HeardNames), unless a search for the words as heard finds things by those words.
+        List<MyTube.Video> heardFound = null;
+        HeardNames.Fix fix;
+        try { fix = HeardNames.fix(r.query, parts.names(c)); } catch (RuntimeException unread) { fix = HeardNames.fix(r.query, List.of()); }
+        if (fix.changed()) {
+            List<String> seen = new ArrayList<>();
+            try { heardFound = parts.search(r.query); for (MyTube.Video v : heardFound) { seen.add(v.title()); seen.add(v.channel()); } }
+            catch (IOException | RuntimeException unread) { heardFound = null; }
+            if (HeardNames.stands(fix, seen)) log(c, "  · ‘" + r.query + "’ 그대로 · 그 말로 찾은 결과가 있어요");
+            else {
+                log(c, "  · 들은 이름 고침 · " + fix.line() + " (전에 들은 노래에서)");
+                r = new PlayRequest(r.app, fix.words());
+                heardFound = null;
+            }
+        }
         // YouTube: the first real video its own search finds (no ads, no Shorts), so the watch page starts it.
         String id = "", searchError = "";
         if (PlayRequest.YOUTUBE.equals(pkg)) {
             long asked = now();
             try {
-                id = PlayRequest.pick(parts.search(r.query), r.query);
+                id = PlayRequest.pick(heardFound != null ? heardFound : parts.search(r.query), r.query);
                 if (id.isEmpty()) searchError = "틀 만한 영상이 없었어요";
                 log(c, "  · 유튜브 검색 " + seconds(asked) + (id.isEmpty() ? " · 틀 영상 없음" : " · 첫 영상"));
             } catch (IOException | RuntimeException unread) {
@@ -138,11 +163,24 @@ final class MediaPlay {
                 log(c, "  · 유튜브 검색 실패 " + seconds(asked) + " · " + searchError);
             }
         }
+        // YouTube Music: what it plays found first and opened by its own address (the singer's list for a singer, else the song
+        // with the singer's list after it), as the LP page's 찾기 plays it. Its play-from-search only when nothing was found:
+        // 2026-12-06 23:29 it opened the app's home and searched nothing ("재생 확인 안 됨", the old song in the player bar).
+        String address = "";
+        if (PlayRequest.YOUTUBE_MUSIC.equals(pkg)) {
+            long asked = now();
+            JSONObject row = null;
+            try { JSONObject found = parts.find(c, r.query); row = found == null ? null : HiFi.playRow(found.optJSONArray("items"), r.query); }
+            catch (RuntimeException unread) { row = null; }
+            YtMusic.Start st = row == null ? null : start(row.optString("key"));
+            if (st != null) address = st.uri();
+            log(c, "  · 유튜브 뮤직 찾기 " + seconds(asked) + (st == null ? " · 틀 곡을 못 찾아 찾아 틀기로" : row.optString("key").startsWith("l:") ? " · " + row.optString("title") : " · ‘" + row.optString("title") + "’"));
+        }
         PackageManager pm = c.getPackageManager();
         boolean wide = PlayRequest.returnTo(front, pkg, own) && parts.wide(c);
         String kind = "", route = "", how = "";
         Intent opened = null;
-        for (Intent t : intents(pkg, r.query, id)) {
+        for (Intent t : intents(pkg, r.query, id, address)) {
             if (t.resolveActivity(pm) == null) continue;
             kind = t.getStringExtra(KIND); t.removeExtra(KIND); opened = t;
             if (wide) { how = parts.beside(c, t, front); if (how != null && how.startsWith("adjacent")) { route = "beside"; break; } }
@@ -163,7 +201,7 @@ final class MediaPlay {
         // Whether it plays, from the player's own session.
         Look after = await(c, pkg, before, r.query);
         boolean played = after.access() && PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
-        if (after.access() && !played && "watch".equals(kind) && after.playing() != null && !after.playing().moving()
+        if (after.access() && !played && ("watch".equals(kind) || "address".equals(kind)) && after.playing() != null && !after.playing().moving()
                 && PlayRequest.opened(before.playing(), after.playing(), pkg, r.query)) {
             // The video's own page opened it paused: one play signal to its own session. Never to the old track left paused
             // (a results page, a search, an app that opened on its last song): that resumed it and was called "틀었어요".
@@ -172,7 +210,7 @@ final class MediaPlay {
             after = await(c, pkg, before, r.query);
             played = PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
         }
-        if (after.access() && !played && !PlayRequest.YOUTUBE.equals(pkg)) {
+        if (after.access() && !played && !PlayRequest.YOUTUBE.equals(pkg) && !"address".equals(kind)) {
             // A music app that took the play-from-search as a search (YouTube Music with a misheard name): its results page is in
             // front. The row of the song asked when one fits (its top card may be another song: 입춘 for "…사랑하게 될 거야"), else
             // the top result's own 재생 button. Pressed, as the user would (준 2026-12-03), never the old song. Beside the map too
@@ -191,7 +229,9 @@ final class MediaPlay {
             // Another song plays (YouTube Music's top result 입춘 for "아니, 한노로 사랑하게 될 거야", called played before): the row
             // of the one asked, when the results show it; else it stays, and the answer names what plays.
             String other = after.playing().title();
-            dev.jun.gyeot.core.ResultPlay.Press press = parts.pressPlay(pkg, r.query, after.playing(), true);
+            // Opened by its address, the player shows what plays and no results to choose from.
+            dev.jun.gyeot.core.ResultPlay.Press press = "address".equals(kind) ? dev.jun.gyeot.core.ResultPlay.Press.failed("곡 주소로 열어 고를 결과가 없어요")
+                : parts.pressPlay(pkg, r.query, after.playing(), true);
             if (press.pressed()) {
                 log(c, "  · 다른 곡 ‘" + other + "’이 나와서 ‘" + press.row() + "’ 줄을 누름");
                 Look again = await(c, pkg, after, r.query);
@@ -200,7 +240,7 @@ final class MediaPlay {
             } else log(c, "  · 다른 곡 ‘" + other + "’이 나옴 · 결과에서 그 곡 줄을 못 찾음");
             isOther = after.playing() != null && !dev.jun.gyeot.core.ResultPlay.fits(r.query, after.playing().title(), after.playing().artist());
         }
-        if (after.access() && !played && pkg.equals(parts.front())) { leftPkg = pkg; leftQuery = r.query; leftAt = now(); }
+        if (after.access() && !played && pkg.equals(parts.front()) && !"address".equals(kind)) { leftPkg = pkg; leftQuery = r.query; leftAt = now(); }
         else if (played) leftPkg = "";
         log(c, "  · " + (!after.access() ? "재생 확인 못 함 · 알림 접근 꺼짐" : played ? "재생 확인 " + seconds(began) : "재생 확인 안 됨 · " + seconds(began)));
         // Back to the map: beside it on a wide screen (the screen split), else the navigation app to the front again.
@@ -281,8 +321,12 @@ final class MediaPlay {
      * it), else its results page and its own search; YouTube Music and the other players their play-from-search (what the
      * phone's assistant uses), then their own search.
      */
-    static List<Intent> intents(String pkg, String query, String videoId) {
+    static List<Intent> intents(String pkg, String query, String videoId) { return intents(pkg, query, videoId, ""); }
+    /** address: a music app's own address for what was found (YouTube Music's watch page of a song or a singer's list), first. */
+    static List<Intent> intents(String pkg, String query, String videoId, String address) {
         List<Intent> out = new ArrayList<>();
+        if (address != null && !address.isEmpty() && !PlayRequest.YOUTUBE.equals(pkg))
+            out.add(mark(new Intent(Intent.ACTION_VIEW, Uri.parse(address)).setPackage(pkg), "address"));
         if (PlayRequest.YOUTUBE.equals(pkg)) {
             if (videoId != null && !videoId.isEmpty()) out.add(mark(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + Uri.encode(videoId))).setPackage(pkg), "watch"));
             out.add(mark(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))).setPackage(pkg), "results"));
@@ -293,9 +337,15 @@ final class MediaPlay {
         out.add(mark(new Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(android.app.SearchManager.QUERY, query).putExtra("query", query), "app"));
         return out;
     }
+    /** A row's key of YouTube Music's 찾기 as what opens it: a song's (v:), a song with its singer's list after it (a:), a list (l:). */
+    static YtMusic.Start start(String key) {
+        if (key == null) return null;
+        if (key.startsWith("v:")) { String uri = YtMusic.videoUri(key.substring(2)); return uri.isEmpty() ? null : new YtMusic.Start(key, "찾은 곡", "", uri, true); }
+        return dev.jun.gyeot.core.YtMusicArtist.start(key);
+    }
     private static Intent mark(Intent i, String kind) { return i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(KIND, kind); }
     private static String kindWords(String kind) {
-        return switch (kind == null ? "" : kind) { case "watch" -> "첫 영상"; case "results" -> "검색 결과"; case "search" -> "찾아 틀기"; default -> "앱 검색"; };
+        return switch (kind == null ? "" : kind) { case "watch" -> "첫 영상"; case "results" -> "검색 결과"; case "search" -> "찾아 틀기"; case "address" -> "곡 주소"; default -> "앱 검색"; };
     }
     private static String seconds(long since) { return String.format(java.util.Locale.ROOT, "%.1f초", (now() - since) / 1000.0); }
     private static long now() { return System.nanoTime() / 1_000_000; }

@@ -203,7 +203,7 @@ public final class YtMusicArtist {
             int n = artist.songs().size();
             String count = n == 0 ? "" : n + "곡" + (artist.more() ? " 넘게" : "") + " · ";
             items.put(obj("key", listKey(artist.list()), "title", who + (artist.shuffled() ? " 노래 셔플" : " 노래 전체"),
-                "sub", count + who + " 노래만 이어서 틀어요", "mark", "≡", "artist", true));
+                "sub", count + who + " 노래만 이어서 틀어요", "mark", "≡", "artist", true, "who", who));
             if (!artist.shuffled()) for (String[] s : artist.songs()) {
                 if (!ids.add(s[0])) continue;
                 items.put(obj("key", songKey(s[0], artist.list()), "title", YtMusic.clean(s[1]), "sub", YtMusic.clean(s.length > 2 && !s[2].isBlank() ? s[2] : who) + " · 이어서 " + who + " 노래", "artist", true));

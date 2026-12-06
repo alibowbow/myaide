@@ -340,7 +340,8 @@ public final class PlayRequest {
 
     /**
      * How a play went, as MediaPlay saw it. label: the player's name; route: "watch" (the video's own page), "results"
-     * (YouTube's results page), "search" (the app's play-from-search), "app" (its own search); started: Android let it start
+     * (YouTube's results page), "address" (YouTube Music's own page of what was found), "search" (the app's play-from-search),
+     * "app" (its own search); started: Android let it start
      * (else a tap-to-open notification is up, or nothing could); searchError: why YouTube's search could not be read ("" when
      * it was); access: 알림 접근 (without it nothing can be checked); after: the player's session at the end (null: none);
      * played: PlayRequest.playing; back: the navigation app's name it went back to ("" none); beside: opened beside the map on
@@ -370,7 +371,7 @@ public final class PlayRequest {
                 + (r.played ? " 지금 " + playingWhat(r.after) + " 나와요." : " 첫 영상은 아직 누르지 않았어요.");
         } else if (!r.access) {
             ok = true;
-            say = where + q + (("watch".equals(r.route)) ? " 첫 영상을 열었어요." : " 틀어 달라고 보냈어요.")
+            say = where + q + ("watch".equals(r.route) ? " 첫 영상을 열었어요." : "address".equals(r.route) ? " 곡을 열었어요." : " 틀어 달라고 보냈어요.")
                 + " 재생되는지는 " + Brand.NAME + "에 ‘알림 접근’을 허용하면 확인해 드려요.";
         } else if (r.played && r.pausedBack) {
             ok = false;
@@ -385,7 +386,7 @@ public final class PlayRequest {
         } else {
             ok = false;
             String now = r.after == null ? "재생 정보가 없어요" : r.after.pkg().isEmpty() ? "" : "지금 " + NowPlaying.say(r.after).replaceAll("[.。]$", "");
-            say = where + q + ("watch".equals(r.route) ? " 영상을 열었지만" : " 찾아 틀기를 보냈지만") + " 아직 재생되지 않았어요" + (now.isEmpty() ? "." : " (" + now + ").")
+            say = where + q + ("watch".equals(r.route) ? " 영상을 열었지만" : "address".equals(r.route) ? " 곡을 열었지만" : " 찾아 틀기를 보냈지만") + " 아직 재생되지 않았어요" + (now.isEmpty() ? "." : " (" + now + ").")
                 + (r.back.isEmpty() ? "" : " " + r.back + "로 돌아왔어요.");
         }
         JSONObject value = obj("ok", ok, "tool", FUNCTION, "app", r.label, "query", r.query, "route", r.route, "started", r.started,

@@ -76,12 +76,21 @@ public class PlayMediaTests {
         volatile String front = NMAP; volatile IOException refused; volatile boolean access = true, wide;
         final List<NowPlaying.Snapshot> looks = new ArrayList<>(); volatile int looked;
         final List<String> searched = new ArrayList<>();
+        /** YouTube's results (null: the two below). */
+        volatile List<MyTube.Video> videos;
         @Override List<MyTube.Video> search(String query) throws IOException {
             searched.add(query);
             if (refused != null) throw refused;
+            if (videos != null) return videos;
             return List.of(new MyTube.Video("live000001", "한로로 입춘 라이브", "", "", MyTube.LIVE, "", ""),
                 new MyTube.Video("hanroro001", "한로로 (HANRORO) - 입춘 Official MV", "한로로", "", "3:52", "", ""));
         }
+        /** The singers and songs he listens to. */
+        volatile List<String> names = List.of();
+        @Override List<String> names(Context c) { return names; }
+        /** YouTube Music's 찾기 answer for the words (null: nothing found); finds: the words it was asked for. */
+        volatile JSONObject found; final List<String> finds = new ArrayList<>();
+        @Override JSONObject find(Context c, String query) { finds.add(query); return found == null ? dev.jun.gyeot.core.YtMusic.found(List.of(), "") : found; }
         /** The session at each look, the last one staying. */
         @Override MediaPlay.Look look(Context c, String hint) {
             synchronized (looks) { int i = Math.min(looked++, looks.size() - 1); return new MediaPlay.Look(access, i < 0 ? null : looks.get(i)); }
@@ -120,7 +129,8 @@ public class PlayMediaTests {
             return press.isEmpty() ? new dev.jun.gyeot.core.ResultPlay.Press("", "") : dev.jun.gyeot.core.ResultPlay.Press.failed(press);
         }
     }
-    static NowPlaying.Snapshot music(String title, String state) { return new NowPlaying.Snapshot(PlayRequest.YOUTUBE_MUSIC, "YouTube Music", title, "", state, -1, -1, true, true, false, ""); }
+    static NowPlaying.Snapshot music(String title, String state) { return music(title, "", state); }
+    static NowPlaying.Snapshot music(String title, String artist, String state) { return new NowPlaying.Snapshot(PlayRequest.YOUTUBE_MUSIC, "YouTube Music", title, artist, state, -1, -1, true, true, false, ""); }
     /** YouTube Music installed, taking a play-from-search as the phone's assistant sends it. */
     private void installMusic() {
         ShadowPackageManager pm = shadowOf(app.getPackageManager());
@@ -129,6 +139,8 @@ public class PlayMediaTests {
         pm.addActivityIfNotPresent(music);
         IntentFilter fromSearch = new IntentFilter(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH); fromSearch.addCategory(Intent.CATEGORY_DEFAULT);
         pm.addIntentFilterForActivity(music, fromSearch);
+        IntentFilter view = new IntentFilter(Intent.ACTION_VIEW); view.addCategory(Intent.CATEGORY_DEFAULT); view.addDataScheme("https"); view.addDataAuthority("music.youtube.com", null);
+        pm.addIntentFilterForActivity(music, view);
     }
     static NowPlaying.Snapshot youtube(String title, String state) { return new NowPlaying.Snapshot(YT, "YouTube", title, "", state, -1, -1, true, true, false, ""); }
 
@@ -450,5 +462,70 @@ public class PlayMediaTests {
         JSONObject wrong = play(PlayRequest.of("유튜브 뮤직에서 한노로 사랑하게 될 거야 틀어 줘"));
         assertFalse(wrong.toString(), wrong.optBoolean("ok"));
         assertTrue(wrong.optString("say"), wrong.optString("say").contains("찾지 못했어요") && wrong.optString("say").contains("입춘") && !wrong.optString("say").contains("틀었어요"));
+    }
+
+    /**
+     * 2026-12-06 23:29 (폰 기록, 음성조작 · Scribe): "한로로 노래 틀어줘" came as "한으로 노래 틀어줘"; YouTube Music's
+     * play-from-search opened its home and searched nothing, "재생 확인 안 됨". Now the misheard name is put right by the singers
+     * he listens to (a search for the words as heard finds nothing called 한으로), and YouTube Music opens the singer's own list
+     * by its address; a song asked opens with her list after it; a real word with results of its own stays; nothing found is
+     * the play-from-search as before.
+     */
+    @Test public void aMisheardSingerPlaysHerListInYouTubeMusicByItsAddress() throws Exception {
+        installMusic();
+        parts.front = "";
+        parts.names = List.of("한로로", "입춘", "이찬혁", "춤");
+        parts.videos = List.of(new MyTube.Video("hanroro0001", "한로로 (HANRORO) - 입춘 Official MV", "한로로", "", "3:52", "", ""),
+            new MyTube.Video("other000001", "비 오는 날 듣기 좋은 노래", "플레이리스트", "", "1:02:00", "", ""));
+        String list = "OLAK5uy_hanroro_songs01";
+        parts.found = dev.jun.gyeot.core.YtMusicArtist.found(new dev.jun.gyeot.core.YtMusicArtist.Songs("한로로", list, false,
+            List.<String[]>of(new String[] {"hanroro0001", "입춘", "한로로"}, new String[] {"hanroro0002", "사랑하게 될 거야", "한로로"}), false),
+            List.<String[]>of(new String[] {"other000001", "비 오는 날 듣기 좋은 노래", "플레이리스트"}), "");
+        parts.looks.add(music("춤 (Vocal. 신세휘)", "이찬혁", NowPlaying.PAUSED));
+        parts.looks.add(music("춤 (Vocal. 신세휘)", "이찬혁", NowPlaying.PAUSED));
+        parts.looks.add(music("입춘", "한로로", NowPlaying.PLAYING));
+        JSONObject result = play(new PlayRequest("", "한으로 노래"));
+        List<Intent> opened = started();
+        assertFalse("something opened", opened.isEmpty());
+        assertEquals("YouTube Music", PlayRequest.YOUTUBE_MUSIC, opened.get(0).getPackage());
+        assertEquals("her list by its address", Intent.ACTION_VIEW, opened.get(0).getAction());
+        assertEquals("https://music.youtube.com/watch?list=" + list, String.valueOf(opened.get(0).getData()));
+        assertEquals("YouTube Music's 찾기 was asked for the name put right", List.of("한로로 노래"), parts.finds);
+        assertTrue(result.toString(), result.optBoolean("ok") && result.optBoolean("playing"));
+        assertTrue(result.optString("say"), result.optString("say").contains("입춘") && !result.optString("say").contains("춤"));
+        String log = app.store().phoneLogText();
+        assertTrue(log, log.contains("들은 이름 고침 · ‘한으로’ → ‘한로로’") && log.contains("한로로 노래 전체") && log.contains("곡 주소") && log.contains("재생 확인"));
+        assertFalse("no results page to press: " + log, log.contains("‘재생’을 못 누름"));
+
+        // A song of hers: the song by its address with her list after it.
+        looks(); parts.finds.clear(); started();
+        parts.looks.add(music("입춘", "한로로", NowPlaying.PAUSED));
+        parts.looks.add(music("입춘", "한로로", NowPlaying.PAUSED));
+        parts.looks.add(music("사랑하게 될 거야", "한로로", NowPlaying.PLAYING));
+        result = play(new PlayRequest("", "한로로 사랑하게 될 거야"));
+        opened = started();
+        assertEquals("https://music.youtube.com/watch?v=hanroro0002&list=" + list, String.valueOf(opened.get(0).getData()));
+        assertTrue(result.toString(), result.optBoolean("playing") && result.optString("say").contains("사랑하게 될 거야"));
+
+        // A real word with results of its own (songs called 하늘로) is not put right.
+        looks(); parts.finds.clear(); started();
+        parts.videos = List.of(new MyTube.Video("sky00000001", "하늘로 (Official Audio)", "어느 가수", "", "3:30", "", ""));
+        parts.found = dev.jun.gyeot.core.YtMusic.found(List.<String[]>of(new String[] {"sky00000001", "하늘로", "어느 가수"}), "");
+        parts.looks.add(music("입춘", "한로로", NowPlaying.PAUSED));
+        parts.looks.add(music("입춘", "한로로", NowPlaying.PAUSED));
+        parts.looks.add(music("하늘로", "어느 가수", NowPlaying.PLAYING));
+        result = play(new PlayRequest("", "하늘로 노래"));
+        assertEquals("the words as heard", List.of("하늘로 노래"), parts.finds);
+        assertEquals("https://music.youtube.com/watch?v=sky00000001", String.valueOf(started().get(0).getData()));
+        assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("‘하늘로 노래’ 그대로"));
+
+        // Nothing found: the play-from-search, as before.
+        looks(); parts.finds.clear(); started();
+        parts.found = null;
+        parts.looks.add(music("하늘로", "어느 가수", NowPlaying.PAUSED));
+        parts.looks.add(music("밤양갱", "비비", NowPlaying.PLAYING));
+        play(new PlayRequest("", "밤양갱"));
+        assertEquals(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH, started().get(0).getAction());
+        assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("틀 곡을 못 찾아 찾아 틀기로"));
     }
 }

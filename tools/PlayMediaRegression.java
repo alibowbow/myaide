@@ -32,7 +32,69 @@ final class PlayMediaRegression {
         resultsPage();
         record0135();
         artist1635();
+        heard2329();
         System.out.println("Play media regression checks passed: " + checked);
+    }
+
+    /**
+     * 2026-12-06 23:29 (음성조작 · Scribe): "한로로 노래 틀어줘" came as "한으로 노래", YouTube Music's play-from-search opened its
+     * home. A misheard name is put right by the singers and songs he listens to (HeardNames), unless a search for the words as
+     * heard finds things by them; YouTube Music plays the singer's list for a singer, the song with her list after it for a song.
+     */
+    static void heard2329() {
+        List<String> names = List.of("한로로", "입춘", "이찬혁", "춤 (Vocal. 신세휘)", "아이유", "잔나비 (JANNABI)", "볼빨간사춘기", "뉴진스",
+            "사랑하게 될 거야", "아일릿", "Hype Boy", "NewJeans");
+        String[][] fixed = {
+            {"한으로 노래", "한로로 노래"}, {"한노로 잊춘 노래", "한로로 입춘 노래"}, {"한으로의 노래", "한로로의 노래"},
+            {"아일렛 노래", "아일릿 노래"}};
+        for (String[] f : fixed) { HeardNames.Fix x = HeardNames.fix(f[0], names); same(f[1], x.words(), "put right: " + f[0]); check(x.changed(), f[0]); }
+        same("‘한으로’ → ‘한로로’", HeardNames.fix("한으로 노래", names).line(), "the change for the phone log");
+        for (String kept : new String[] {"한로로 입춘", "아이유 노래", "아이브 노래", "볼빨간 사춘기 노래", "잔잔한 노래", "신나는 노래", "새로운 노래",
+                "이찬혁 노래", "뉴진스 하입보이", "밤양갱", "한올 노래", "사랑하게 될거야", "서태지 난알아요", "그 노래", "아무거나 틀어"})
+            same(kept, HeardNames.fix(kept, names).words(), "left as said: " + kept);
+        same("한으로 노래", HeardNames.fix("한으로 노래", List.of()).words(), "no names heard yet: nothing put right");
+        // Two names as near: neither.
+        same("한으로 노래", HeardNames.fix("한으로 노래", List.of("한로로", "한노로")).words(), "two as near are none");
+        // The words stand when a search for them finds things by them (songs called 하늘로); else the fix.
+        HeardNames.Fix sky = HeardNames.fix("하늘로 노래", names);
+        check(sky.changed(), "하늘로 sounds like 한로로");
+        check(HeardNames.stands(sky, List.of("하늘로 (Official Audio)", "어느 가수")), "songs called 하늘로: the words stand");
+        HeardNames.Fix han = HeardNames.fix("한으로 노래", names);
+        check(!HeardNames.stands(han, List.of("한로로 (HANRORO) - 입춘 Official MV", "한로로")), "nothing called 한으로: put right");
+        check(!HeardNames.stands(han, List.of()), "no search answer: put right");
+        // The names an app writes, cut to the names.
+        same(List.of("잔나비"), HeardNames.split("잔나비 (JANNABI)"), "the part in brackets");
+        same(List.of("한로로", "입춘"), HeardNames.split("[MV] 한로로 (HANRORO) - 입춘 Official MV"), "a video title");
+        same(List.of("한로로"), HeardNames.split("한로로 - Topic"), "a topic channel");
+        same(List.of("아이유", "이찬혁"), HeardNames.split("아이유, 이찬혁"), "two singers");
+        same(List.of("입춘"), HeardNames.split("입춘 (Vocal. 한로로)"), "the vocal credit");
+        same(List.of(), HeardNames.split("춤 (Vocal. 신세휘)"), "a name of one syllable is never one to match");
+        // Kept and counted, the oldest dropped past MAX; the file read back; a broken file is none.
+        List<HeardNames.Name> kept = HeardNames.add(List.of(), "한로로", 1);
+        kept = HeardNames.add(kept, "한로로", 2);
+        kept = HeardNames.add(kept, "입춘", 3);
+        same(2, kept.get(0).seen(), "counted"); same(List.of("한로로", "입춘"), HeardNames.names(kept), "the most heard first");
+        same(HeardNames.names(kept), HeardNames.names(HeardNames.load(HeardNames.save(kept))), "the file read back");
+        check(HeardNames.load("{broken").isEmpty(), "a broken file is no names");
+        List<HeardNames.Name> many = List.of();
+        for (int i = 0; i < HeardNames.MAX + 5; i++) many = HeardNames.add(many, "가수" + i + "번", i);
+        same(HeardNames.MAX, many.size(), "at most MAX"); check(!HeardNames.names(many).contains("가수0번"), "the oldest go first");
+        // YouTube Music's row for a play: the singer's list for a singer, the song (her list after it) for a song.
+        JSONObject found = YtMusicArtist.found(new YtMusicArtist.Songs("한로로", "OLAK5uy_hanroro_songs01", false,
+            List.<String[]>of(new String[] {"hanroro0001", "입춘", "한로로"}, new String[] {"hanroro0002", "사랑하게 될 거야", "한로로"}), false),
+            List.<String[]>of(new String[] {"other000001", "비 오는 날 듣기 좋은 노래", "플레이리스트"}), "");
+        JSONArray items = found.optJSONArray("items");
+        for (String singer : new String[] {"한로로", "한로로 노래", "한로로 노래 전체", "한로로의 노래", "한로로 인기곡", "HANRORO 노래", "한로로 노래들 아무거나"})
+            same("l:OLAK5uy_hanroro_songs01", HiFi.playRow(items, singer).optString("key"), "the singer's list: " + singer);
+        same("a:hanroro0002.OLAK5uy_hanroro_songs01", HiFi.playRow(items, "한로로 사랑하게 될 거야").optString("key"), "her song, her list after it");
+        same("a:hanroro0001.OLAK5uy_hanroro_songs01", HiFi.playRow(items, "한로로 입춘").optString("key"), "입춘");
+        check(HiFi.onlySinger("한로로 노래", "한로로") && !HiFi.onlySinger("한로로 입춘", "한로로") && !HiFi.onlySinger("아이유 노래", "한로로"), "only the singer");
+        JSONArray songs = YtMusic.found(List.<String[]>of(new String[] {"sky00000001", "하늘로", "어느 가수"}), "").optJSONArray("items");
+        same("v:sky00000001", HiFi.playRow(songs, "하늘로 노래").optString("key"), "no singer found: the song");
+        check(HiFi.playRow(new JSONArray(), "하늘로 노래") == null, "nothing found: none (the play-from-search then)");
+        // The answer for a song opened by its address.
+        JSONObject unplayed = PlayRequest.result(new PlayRequest.Ran("YouTube Music", "한로로 노래", "address", true, false, "", true, null, false, "", false, false));
+        check(unplayed.optString("say").contains("곡을 열었지만") && !unplayed.optBoolean("ok"), "opened, not playing: said so " + unplayed);
     }
 
     /** 2026-12-06 16:35: "한로로 노래 틀어줘" played 입춘 by HANRORO and was taken for another song (the 한로로 row pressed). */

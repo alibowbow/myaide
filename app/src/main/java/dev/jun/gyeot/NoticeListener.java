@@ -361,6 +361,13 @@ public final class NoticeListener extends NotificationListenerService {
         // 문자 사기 경고 (SmishingAlert): a text or messenger message with a smishing link, read in memory and dropped, off the main thread.
         try { ACT_IO.execute(() -> { try { SmishingAlert.check(this, posted); } catch (RuntimeException unreadable) { /* not warned */ } }); } catch (RuntimeException stopped) { /* none */ }
         tell();
+        // What his music app plays (its media notification): the song and singer kept on the phone (HeardMusic), so a name a
+        // recognizer misheard in "X 틀어 줘" is put right by it.
+        try {
+            Notification media = posted == null ? null : posted.getNotification();
+            if (media != null && media.extras != null && media.extras.containsKey(Notification.EXTRA_MEDIA_SESSION))
+                HeardMusic.saw(this, posted.getPackageName(), media.extras.getCharSequence(Notification.EXTRA_TITLE), media.extras.getCharSequence(Notification.EXTRA_TEXT));
+        } catch (RuntimeException unreadable) { /* not kept */ }
         try {
             if (posted == null || !on(this) || getPackageName().equals(posted.getPackageName())) return;
             Notification n = posted.getNotification(); if (n == null) return;

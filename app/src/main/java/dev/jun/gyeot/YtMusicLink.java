@@ -666,7 +666,9 @@ final class YtMusicLink {
      * a row for all the artist's songs and each of them, played with the artist's list after it, so YouTube Music's queue is the
      * artist's songs and not its radio (준: "한로로를 찾기로 찾아서 노래 재생하면 다른게 유튜브뮤직 알고리즘으로 같이 들어가버려").
      */
-    static JSONObject find(Context c, String words) {
+    static JSONObject find(Context c, String words) { return find(c, words, 30_000); }
+    /** artistMs: how long YouTube Music's artist is waited for after YouTube's search answered (a play by voice waits less). */
+    static JSONObject find(Context c, String words, long artistMs) {
         touch(c, false);
         String q = words == null ? "" : words.strip();
         if (q.isEmpty()) return YtMusic.found(List.of(), "");
@@ -684,7 +686,7 @@ final class YtMusicLink {
         try { for (dev.jun.gyeot.core.MyTube.Video v : parts.search(q)) songs.add(new String[] {v.id(), v.title(), v.channel()}); }
         catch (Exception failed) { searched = false; }
         dev.jun.gyeot.core.YtMusicArtist.Songs a;
-        try { a = artist.get(30, java.util.concurrent.TimeUnit.SECONDS); }
+        try { a = artist.get(artistMs, java.util.concurrent.TimeUnit.MILLISECONDS); }
         catch (Exception late) { artist.cancel(true); a = null; }
         String why = !searched ? "찾지 못했어요 · 인터넷 연결을 확인해 주세요" : songs.isEmpty() ? "'" + q + "'(으)로 찾은 곡이 없어요" : "";
         return dev.jun.gyeot.core.YtMusicArtist.found(a, songs, why);
