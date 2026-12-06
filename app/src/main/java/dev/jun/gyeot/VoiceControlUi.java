@@ -49,7 +49,7 @@ final class VoiceControlUi {
                 activity.getWindow().getDecorView().postDelayed(redraw, 600);
             }), null), true);
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            ui.addRow(mode, ui.listRow(R.drawable.ic_mic, Ui.RED, "마이크 권한 허용", "음성조작 모드가 들으려면 필요해요", ui.chevron(),
+            ui.addRow(mode, ui.listRow(R.drawable.ic_mic, Ui.RED, "마이크 허용하기", "음성조작 모드가 들으려면 필요해요", ui.chevron(),
                 () -> activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 41)), true);
         page.addView(mode);
 
@@ -98,12 +98,12 @@ final class VoiceControlUi {
                 }), true);
             // A name is found as a number only with 연락처 (off after a reinstall: 2026-12-05 "엄마한테 전화해 줘" opened the dialer empty).
             if (activity.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "연락처 허용", "꺼져 있으면 “엄마”의 번호를 못 찾아 전화 앱만 열어요", ui.chevron(), () -> {
+                ui.addRow(owner, twoLines(ui.listRow(R.drawable.ic_person, Ui.RED, "연락처 허용", "꺼져 있으면 “엄마”의 번호를 못 찾아 전화 앱만 열어요", ui.chevron(), () -> {
                     try { activity.startActivity(TriggerActivity.allow(activity, "contacts")); } catch (RuntimeException none) { store.error("연락처 허용 창을 열지 못했어요"); }
-                }), true);
+                })), true);
             // The call button is pressed by 폰 조작 (no 전화 권한: core/DialCall); while it is off, only the number is put in.
             if (direct && !PhoneService.connected())
-                ui.addRow(owner, ui.listRow(R.drawable.ic_mic, Ui.RED, "폰 조작 켜기", "꺼져 있으면 번호만 눌러 놓고 통화는 직접 눌러요", ui.chevron(), () -> {
+                ui.addRow(owner, ui.listRow(R.drawable.ic_phone, Ui.RED, "폰 조작 켜기", "꺼져 있으면 번호만 눌러 놓고 통화는 직접 눌러요", ui.chevron(), () -> {
                     Intent open = BuddyMisses.fixIntent(activity, "accessibility");
                     if (open != null) try { activity.startActivity(open); } catch (RuntimeException none) { store.error("접근성 설정을 열지 못했어요"); }
                 }), true);
@@ -114,6 +114,11 @@ final class VoiceControlUi {
     }
 
     /** What the question's voice does now: how many presets are saved, or why it is the phone's voice. */
+    /** A row whose second line says why it is there: whole on a phone (it ended in … at 411dp), on two lines if it must. */
+    private static LinearLayout twoLines(LinearLayout row) {
+        android.widget.TextView sub = ((Ui.ListRow) row).parts.subtitle(); if (sub != null) { sub.setSingleLine(false); sub.setMaxLines(2); }
+        return row;
+    }
     private String askVoiceAbout() {
         String live = store.secrets.hasKey() ? "되묻는 말·브리핑·못 한 까닭을 " + VoiceControlVoice.NAME + "가 그 말만 소리로 해요"
             : "Gemini 음성 키가 있으면 " + VoiceControlVoice.NAME + "가 말해요 · 지금은 휴대폰 음성";

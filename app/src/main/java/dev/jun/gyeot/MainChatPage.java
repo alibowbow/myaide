@@ -93,7 +93,7 @@ final class MainChatPage implements AutoCloseable {
         title.addView(name);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView[] more = {null}; more[0] = ui.iconButton(R.drawable.ic_more, BG, MUTED, "대화 메뉴", () -> { menuAnchor = more[0]; menu(); });
-        header.addView(more[0], new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        header.addView(more[0], new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48))); menuButton = more[0];
         root.addView(header);
         scroll = new ScrollView(activity); scroll.setFillViewport(true); scroll.setPadding(0, ui.dp(8), 0, ui.dp(8)); scroll.setClipToPadding(false);
         messages = ui.column(); messages.setPadding(ui.dp(4), 0, ui.dp(4), 0); scroll.addView(messages);
@@ -1089,6 +1089,9 @@ final class MainChatPage implements AutoCloseable {
      */
     private View menuAnchor;
     private void popup(Ui.Sheet sheet) { ui.popup(sheet, menuAnchor); }
+    /** The ⋯ menu (대화 설정) opened from outside, as if ⋯ were pressed: 설정 → 화면별 설정 and a settings search lead here. */
+    void openMenu() { menuAnchor = menuButton; menu(); }
+    private View menuButton;
     /** One row in a group; the sheet closes first so whatever the row opens stands on its own. */
     private LinearLayout item(LinearLayout group, Dialog sheet, int icon, int tint, String title, String subtitle, boolean more, Runnable action) {
         LinearLayout row = ui.listRow(icon, tint, title, subtitle, more ? ui.chevron() : null, () -> { if (sheet != null) sheet.dismiss(); action.run(); });
@@ -1133,8 +1136,9 @@ final class MainChatPage implements AutoCloseable {
         return WorkBook.author(engine) + " · " + new TeamRoster(store, models).label(engine, model) + (level.isEmpty() ? "" : " · " + level(engine, level));
     }
     /**
-     * The ⋯ menu: the assistant's profile on top, then 대화 (model and level, search, jobs, tools), 기억·개인화 (switches and
-     * saved memory) and 기록·데이터 (how much is sent, how it is kept, clearing), each as a grouped list.
+     * The ⋯ menu: the assistant's profile on top, then 대화 (search, jobs, reading aloud), 이미지, 기억·개인화 (the three
+     * switches, which are here only, and the saved memory) and 기록·데이터 (how much is sent, how it is kept, clearing), each as
+     * a grouped list. What another control of this screen already does is not repeated (준: "중복되는 메뉴 통합").
      */
     private void menu() {
         if (stopped) return;
@@ -1152,7 +1156,7 @@ final class MainChatPage implements AutoCloseable {
 
             sheet.body.addView(ui.sectionHeader("대화"));
             LinearLayout talk = ui.group(); int jobCount = store.mainChat.jobs(false).length();
-            item(talk, sheet, R.drawable.ic_sparkle, ACCENT, "모델·추론 레벨", modelLine(), true, this::models);
+            // The model and its 생각 깊이 are chosen on the line under the composer (ModelLine → ModelPopover → 모델 설정), not here too.
             item(talk, sheet, R.drawable.ic_search, BLUE, "대화 검색", query.isBlank() ? "지난 원문에서 단어로 찾기" : "검색 중 · " + query, true, this::search);
             item(talk, sheet, R.drawable.ic_search, TEAL, "전체 검색", "작업창·페이지·기억·메모·기록까지 한 번에 찾기", true, () -> SearchActivity.open(activity, query));
             item(talk, sheet, R.drawable.ic_layers, INDIGO, "맡긴 작업", jobCount == 0 ? "아직 없어요" : jobCount + "개 · 상태 보기·작업창 열기", true, this::jobs);
@@ -1353,7 +1357,7 @@ final class MainChatPage implements AutoCloseable {
     private void reasoning(LinearLayout box, ScopedModels scoped, TeamRoster roster, String engine, String model, Runnable redraw) {
         box.removeAllViews(); if (model.isBlank()) return;
         Reasoning.Profile profile = roster.profile(engine, model);
-        String name = roster.label(engine, model), title = WorkBook.gpt(engine) ? "추론 레벨" : "생각 깊이";
+        String name = roster.label(engine, model), title = "생각 깊이";
         TextView heading = ui.text(title + " · " + name, FOOTNOTE, 620, MUTED); heading.setSingleLine(true); heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setPadding(ui.dp(4), ui.dp(12), ui.dp(4), ui.dp(6)); heading.setAccessibilityHeading(true); box.addView(heading);
         if (profile.efforts.isEmpty()) { TextView none = ui.text("이 모델은 레벨을 고를 수 없어 기본값으로 답해요.", FOOTNOTE, 450, MUTED); none.setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(4)); box.addView(none); return; }
@@ -1414,12 +1418,8 @@ final class MainChatPage implements AutoCloseable {
             }
             if (learned.getChildCount() == 0) sheet.body.addView(ui.footer(store.autoMemory() ? "아직 없어요. 대화가 몇 번 오가거나 ‘기억해’라고 하면 여기에 쌓여요." : "설정의 자동 기억이 꺼져 있어요."));
             else sheet.body.addView(learned);
-            sheet.body.addView(ui.sectionHeader("설정"));
-            LinearLayout group = ui.group();
-            switchRow(group, R.drawable.ic_book, PURPLE, "기억 사용", store.memoryOn() ? "지난 대화 검색·요약·기억을 답변에 써요" : "설정 → 기억에서 장기 기억이 꺼져 있어 쓰지 않아요", "mainMemoryOn", true);
-            switchRow(group, R.drawable.ic_history, BLUE, "자동 요약", "오래된 대화를 요약해 이어 가요", "mainSummaryOn", true);
-            switchRow(group, R.drawable.ic_bulb, ORANGE, "자동 기억", "오래 쓸 만한 사실을 스스로 기억해요", "mainAutoMemory", false);
-            sheet.body.addView(group);
+            // 기억 사용 · 자동 요약 · 자동 기억 are switched in ⋯ → 대화 설정 only (they stood under this list too, below every note).
+            sheet.body.addView(ui.footer("기억 사용 · 자동 요약 · 자동 기억은 ⋯ → 대화 설정에서 켜고 꺼요."));
             sheet.footer.addView(action("보관·전송 안내", () -> { sheet.dismiss(); privacy(); }), new LinearLayout.LayoutParams(-1, -2));
             popup(sheet);
         } catch(Exception e) {error(e);}

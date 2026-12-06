@@ -39,7 +39,7 @@ final class ElevenLabsUi {
             ui.addRow(off, ui.dangerRow("연결 해제", "이 기기의 ElevenLabs 키를 지워요", () -> Ui.dialog(activity).setTitle("이 기기의 ElevenLabs 키를 지울까요?")
                 .setMessage("음성조작 받아쓰기가 Scribe면 다음에 켤 때부터 다른 받아쓰기로 들어요.").setNegativeButton("취소", null)
                 .setPositiveButton("지우기", (d, w) -> { e.remove(); redraw.run(); }).show()), false);
-            page.addView(off);
+            LinearLayout.LayoutParams apart = new LinearLayout.LayoutParams(-1, -2); apart.topMargin = ui.dp(12); page.addView(off, apart);
         }
         page.addView(ui.footer("키는 ElevenLabs → Developers → API Keys에서 만들어요. ‘Restrict Key’를 켜고 Speech to Text와 User(남은 크레딧을 읽어요)를 Access로, 나머지는 No Access로 두면 돼요. IP 허용 목록은 비워 두세요(폰은 IP가 바뀌어요). 크레딧은 이 화면·사용량을 열 때와 Scribe가 들은 뒤에 다시 읽어요(2분에 한 번)."));
         page.addView(ui.footer("키는 이 기기에만 암호화해 두고 api.elevenlabs.io에만 보내요. 음성조작이 목소리를 들은 말 한 마디씩만 보내요(조용할 때는 보내지 않아요)."));

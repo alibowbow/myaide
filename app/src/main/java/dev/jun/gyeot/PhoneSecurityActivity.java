@@ -171,6 +171,8 @@ public final class PhoneSecurityActivity extends Activity {
         view.requestApplyInsets();
     }
     private void text(String s) { ui.add(body,ui.label(s,15,Ui.TEXT),9); }
+    /** What is said under a list of cards: apart from the card above and in the footnote's gray, not body text set against it. */
+    private void note(String s) { TextView v=ui.footer(s); v.setTextSize(13); v.setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(4)); ui.add(body,v,9); }
     private void action(String title,Runnable go) { row(body,0,title,"",go); }
     private void message(String s) { Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
     private boolean current(int token) { return token==generation && !isDestroyed() && !isFinishing(); }
@@ -389,7 +391,7 @@ public final class PhoneSecurityActivity extends Activity {
                 :info>0?"확인된 민감 권한 없음":"점검한 항목에서 이상 징후 없음";
         String detail="점검 범위 정상 "+ok+"개 · 추가 정보 확인 "+info+"개 · 인터넷 차단 "+blocked+"개";
         status(title,detail,review>0?R.drawable.ic_eye:R.drawable.ic_info,review>0?Ui.WARNING:Ui.MUTED);
-        text("앱을 누르면 점검 이유를 볼 수 있어요. 차단과 삭제는 직접 선택할 때만 진행해요.");
+        note("앱을 누르면 점검 이유를 볼 수 있어요. 차단과 삭제는 직접 선택할 때만 진행해요.");
         ArrayList<String> names=new ArrayList<>(List.of("먼저 확인","전체 앱"));
         ArrayList<String> filters=new ArrayList<>(List.of("priority","all"));
         if(info>0) { names.add("추가 정보"); filters.add("info"); }
@@ -719,7 +721,7 @@ public final class PhoneSecurityActivity extends Activity {
         row(manual,0,"접근성 · 설치된 앱","화면을 읽고 누르는 앱",()->system(SecurityPages.accessibility(),SecurityPages.path("접근성")));
         row(manual,0,"기기 관리자 앱","지우지 못하게 막는 앱",()->system(SecurityPages.admins(),SecurityPages.path("기기 관리자")));
         row(manual,0,"알림 접근","알림·인증번호를 읽는 앱",()->system(List.of(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)),SecurityPages.path("알림 접근")));
-        text("앱을 누르면 끄는 곳으로 바로 가요. 새 접근성·기기 관리자·알림 접근·원격 조종 앱·스토어 밖 앱이 생기면 ‘변경 알림’이 바로 알려요.");
+        note("앱을 누르면 끄는 곳으로 바로 가요. 새 접근성·기기 관리자·알림 접근·원격 조종 앱·스토어 밖 앱이 생기면 ‘변경 알림’이 바로 알려요.");
     }
     /** remote: only remote-control apps (true), only the others (false), or all (null). */
     private void suspects(Defence d,ZombieCheck.Level level,String title,Boolean remote) {
@@ -729,8 +731,8 @@ public final class PhoneSecurityActivity extends Activity {
         LinearLayout group=section(body,title);
         int limit=level==ZombieCheck.Level.NOTE?12:shown.size();
         for(var s:shown.subList(0,Math.min(limit,shown.size()))) suspectRow(group,s,d);
-        if(shown.size()>limit) text("그 밖에 "+(shown.size()-limit)+"개 · ‘앱 점검 → 전체 앱’에서 볼 수 있어요.");
-        if(level==ZombieCheck.Level.HIGH) text(ZombieCheck.AFTER);
+        if(shown.size()>limit) note("그 밖에 "+(shown.size()-limit)+"개 · ‘앱 점검 → 전체 앱’에서 볼 수 있어요.");
+        if(level==ZombieCheck.Level.HIGH) note(ZombieCheck.AFTER);
     }
     private void suspectRow(LinearLayout group,ZombieCheck.Suspect s,Defence d) {
         PhoneRisk.App app=s.app();
@@ -746,8 +748,9 @@ public final class PhoneSecurityActivity extends Activity {
     private void suspectMenu(ZombieCheck.Suspect s,Defence d,View anchor) {
         PhoneRisk.App app=s.app(); String id=app.id();
         Ui.Menu menu=ui.menu(app.label(),s.guide());
-        if(app.accessibility()) menu.item("접근성 끄기",()->system(SecurityPages.accessibility(),SecurityPages.path("접근성")));
+        // In the order the hint above them says: an app that is a device admin cannot be removed, or stopped, before that is undone.
         if(app.admin()) menu.item("기기 관리자 해제",()->system(SecurityPages.admins(),SecurityPages.path("기기 관리자")));
+        if(app.accessibility()) menu.item("접근성 끄기",()->system(SecurityPages.accessibility(),SecurityPages.path("접근성")));
         if(app.notifications()) menu.item("알림 접근 끄기",()->system(SecurityPages.listener(d.listeners().get(id)),SecurityPages.path("알림 접근")));
         if(app.overlay()) menu.item("다른 앱 위에 표시 끄기",()->system(SecurityPages.overlay(id),""));
         if(app.installs()) menu.item("앱 설치 허용 끄기",()->system(SecurityPages.installs(id),""));
@@ -805,7 +808,7 @@ public final class PhoneSecurityActivity extends Activity {
             });
             anchor[0]=readers.getChildAt(readers.getChildCount()-1);
         }
-        text("문자·메신저 링크로 앱을 설치하지 말고, 인증번호는 누구에게도 알려 주지 마세요. 은행 앱을 쓴 뒤 이상하면 ‘금융 피해 대응 안내’를 보세요.");
+        note("문자·메신저 링크로 앱을 설치하지 말고, 인증번호는 누구에게도 알려 주지 마세요. 은행 앱을 쓴 뒤 이상하면 ‘금융 피해 대응 안내’를 보세요.");
     }
     // ── 와이파이 해킹 방어 ─────────────────────────────────────────────
     private void wifi() {
@@ -847,7 +850,7 @@ public final class PhoneSecurityActivity extends Activity {
             if(muted) { toggleWatchNotifications(); return; }
             WifiGuard.set(this,!wanted); showPage();
         });
-        text(WifiRisk.BLIND);
+        note(WifiRisk.BLIND);
     }
     private void wifiFix(String action) {
         switch(action) {

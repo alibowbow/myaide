@@ -120,7 +120,7 @@ final class BrowserModels {
         for (int i = 0; i < list.length(); i++) { JSONObject item = list.optJSONObject(i); offered |= item != null && model.equals(item.optString("id")); }
         if (!offered && !model.equals(scope().model(engine))) throw new IllegalArgumentException("현재 연결에서 제공하는 모델을 선택해 주세요.");
         String level = effort == null ? "" : effort;
-        if (!level.isEmpty() && !profile(engine, model).efforts.contains(level)) throw new IllegalArgumentException("이 모델이 지원하는 추론 레벨을 골라 주세요.");
+        if (!level.isEmpty() && !profile(engine, model).efforts.contains(level)) throw new IllegalArgumentException("이 모델이 지원하는 생각 깊이를 골라 주세요.");
         ScopedModels scope = scope();
         scope.chooseEngine(engine); scope.model(engine, model); scope.effort(engine, model, level);
     }

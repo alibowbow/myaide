@@ -144,7 +144,7 @@ public final class Reasoning {
         }
         public String get(String model, Profile profile) { return profile.normalize(values.optString(model)); }
         public void set(String model, String effort, Profile profile) {
-            if (model == null || model.isBlank() || effort == null || (!effort.isEmpty() && !profile.efforts.contains(effort))) throw new IllegalArgumentException("이 모델이 지원하는 추론 레벨을 골라 주세요.");
+            if (model == null || model.isBlank() || effort == null || (!effort.isEmpty() && !profile.efforts.contains(effort))) throw new IllegalArgumentException("이 모델이 지원하는 생각 깊이를 골라 주세요.");
             try { values.put(model, effort); } catch (Exception e) { throw new IllegalStateException(e); }
         }
         public void migrate(String model, String legacy, Profile profile) {

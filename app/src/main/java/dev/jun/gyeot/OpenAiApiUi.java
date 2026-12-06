@@ -111,7 +111,7 @@ final class OpenAiApiUi {
                 int selected = 0; String effort = a.reasoningEffort(chosen);
                 for (int i = 0; i < efforts.length; i++) if (efforts[i].equals(effort)) selected = i;
                 LinearLayout level = ui.group();
-                ui.addRow(level, ui.choiceRow("추론 레벨", "추론 레벨", "고른 모델의 기본 · 높을수록 깊게 생각하지만 느리고 요금이 늘어요", profile.gptLabels(), selected,
+                ui.addRow(level, ui.choiceRow("생각 깊이", "생각 깊이", "고른 모델의 기본 · 높을수록 깊게 생각하지만 느리고 요금이 늘어요", profile.gptLabels(), selected,
                     position -> a.reasoningEffort(chosen, efforts[position])), false);
                 LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(10); page.addView(level, gap);
             }

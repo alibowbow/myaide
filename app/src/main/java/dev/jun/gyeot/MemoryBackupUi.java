@@ -47,7 +47,7 @@ final class MemoryBackupUi {
     View section() {
         LinearLayout group = ui.group();
         ui.addRow(group, ui.listRow(R.drawable.ic_download, Ui.ACCENT, "기억 내보내기", "들퍼레/백업 폴더에 저장해요", ui.chevron(), this::export), true);
-        ui.addRow(group, ui.listRow(R.drawable.ic_history, Ui.ACCENT, "백업에서 가져오기", "미리 보고 지금 기억에 합쳐요", ui.chevron(), this::importBackup), true);
+        ui.addRow(group, ui.listRow(R.drawable.ic_history, Ui.ACCENT, "기억 파일 가져오기", "내보낸 기억 파일을 미리 보고 지금 기억에 합쳐요", ui.chevron(), this::importBackup), true);
         ui.addRow(group, ui.listRow(R.drawable.ic_sparkle, Ui.ACCENT, "다른 AI에서 기억 가져오기", "부탁을 복사해 붙이고 골라 저장해요", ui.chevron(), this::fromOtherAi), true);
         return group;
     }
@@ -116,7 +116,7 @@ final class MemoryBackupUi {
         return files.size() > 50 ? List.copyOf(files.subList(0, 50)) : files;
     }
     private void choose(FileExplorerRepository repo, List<FileExplorerRepository.Entry> files) {
-        Ui.Sheet sheet = ui.selectionSheet("백업에서 가져오기", "고르면 무엇을 합칠지 먼저 보여 줘요");
+        Ui.Sheet sheet = ui.selectionSheet("기억 파일 가져오기", "고르면 무엇을 합칠지 먼저 보여 줘요");
         LinearLayout group = ui.group();
         for (FileExplorerRepository.Entry entry : files)
             ui.addRow(group, ui.listRow(R.drawable.ic_file, Ui.ACCENT, entry.name(), size(entry.size()), ui.chevron(), () -> { sheet.dismiss(); open(repo, entry); }), true);

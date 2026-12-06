@@ -2091,6 +2091,9 @@ async function open(browser, at, bridge, pages, scale, config) {
     // it to the middle of its playground: a hand wide, so every place of it is then under 퍼레 itself, none to call it to.)
     await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._home(); });
     let pt = await freePoint(p); assert(pt.d >= 66, 'a free place of its playground to call it to, far enough to be a call: ' + JSON.stringify(pt));
+    // What it said before the call is not a word of the call. (A stroll of its own in that second and a half says "산책 산책~"
+    // for 1.8 s: the build of 0.4.775 read it as the word of arrival.)
+    await hush(p);
     assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), pt), 'come');
     let gait = new Set(), hop = false, word = '';
     for (let t = 0; t < 3500; t += 100) { await p.clock.runFor(100); const s = await at(p); s.all.filter(c => c === 'walking' || c === 'skipping').forEach(c => gait.add(c)); if (s.all.includes('hop')) hop = true; if (s.on && s.sfx) word = s.text; }
@@ -2247,6 +2250,29 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => { document.querySelector('.buddy').classList.add('held'); });
     assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y), pt), '');
     await p.evaluate(() => { document.querySelector('.buddy').classList.remove('held'); boards[0]._home(); }); await hush(p); await p.clock.runFor(4000);
+    assert.deepStrictEqual(calling.errors, []);
+  });
+  await check('called just as a stroll of its own began, 퍼레 does not say the stroll\'s word on its way to the call', async () => {
+    const p = calling.page;
+    await calmDown(p);
+    await hush(p); await p.clock.runFor(6500);   // past the stay after the last call, when it strolls again
+    const roam = await p.evaluate(() => TALK.lines('roam'));
+    assert(roam.length >= 4, 'words of a stroll');
+    // Chance set so that the next stroll is taken and has a word to say (a stroll in 14 to 26 s, its word 0.3 s after it starts).
+    await p.evaluate(() => { window.__chance = Math.random; Math.random = () => .01; if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._home(); });
+    try {
+      let strolled = false;
+      for (let t = 0; t < 60000 && !strolled; t += 100) { await p.clock.runFor(100); strolled = (await at(p)).all.includes('walking'); }
+      assert(strolled, 'a stroll of its own');
+      await p.evaluate(() => { Math.random = () => .9; });   // its chatter is not held back by chance
+      await hush(p);
+      const pt = await freePoint(p); assert(pt.d >= 66, 'a place to call it to: ' + JSON.stringify(pt));
+      assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), pt), 'come');
+      const said = [];
+      for (let t = 0; t < 3500; t += 100) { await p.clock.runFor(100); const s = await at(p); if (s.on && s.sfx && !said.includes(s.text)) said.push(s.text); }
+      assert(!said.some(w => roam.some(l => w.startsWith(l))), 'no word of the stroll on the way to the call: ' + said.join(' | '));
+    } finally { await p.evaluate(() => { Math.random = window.__chance; }); }
+    await hush(p); await p.clock.runFor(6500);
     assert.deepStrictEqual(calling.errors, []);
   });
   await check('called in a voice talk 퍼레 comes and stays there as it talks, no word of its own over the talk; called from down the page it keeps to its zone at the top and leans down, its words on the screen; among the folders it is never over one', async () => {

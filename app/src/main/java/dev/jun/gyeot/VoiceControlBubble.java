@@ -192,14 +192,20 @@ final class VoiceControlBubble implements AutoCloseable {
     void say(String words, String who) { say(words, who, SHOWN_MS); }
     /** shownMs: how long it stays, whatever is heard meanwhile. */
     void say(String words, String who, long shownMs) { say(words, who, shownMs, false); }
+    /** Words of a line that says something was not done: its mark is ⓘ, not ✓. */
+    private static final java.util.regex.Pattern FAILED = java.util.regex.Pattern.compile("못 |못했|못해|안 돼|안 됐|없어요|실패|막혔|거절");
+    private static final int MUTED_MARK = 0xff9a938a;
     /** blocked: the line says why it cannot hear (the microphone icon in red). */
     void say(String words, String who, long shownMs, boolean blocked) {
         main.removeCallbacks(expire); main.removeCallbacks(stale);
         answering = true;
         // The answer ends this utterance: after it, 듣는 중 (unless a new one began meanwhile: stage() keeps that).
         stage = VoiceSteps.Stage.LISTENING; this.who = "";
-        icon.setImageResource(blocked ? R.drawable.ic_mic_off : R.drawable.ic_check);
-        icon.setImageTintList(ColorStateList.valueOf(blocked ? BLOCKED : HEARING));
+        // A check is a thing done: a question waits for 응 (the microphone), and what could not be done is no check either.
+        String said = words == null ? "" : words;
+        boolean asks = said.contains("까요?"), failed = FAILED.matcher(said).find();
+        icon.setImageResource(blocked ? R.drawable.ic_mic_off : asks ? R.drawable.ic_mic : failed ? R.drawable.ic_info : R.drawable.ic_check);
+        icon.setImageTintList(ColorStateList.valueOf(blocked ? BLOCKED : failed && !asks ? MUTED_MARK : HEARING));
         level.setVisibility(View.GONE);
         line.setTextColor(TEXT); line.setText(words == null ? "" : words.strip()); line.setVisibility(View.VISIBLE);
         model.setText(who == null ? "" : who); model.setVisibility(who == null || who.isBlank() ? View.GONE : View.VISIBLE);

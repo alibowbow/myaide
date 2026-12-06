@@ -1917,7 +1917,8 @@ function roam(b) {
   const stroll = () => {
     if (!busy() && !playing && !called() && Math.random() < .6) {
       const t = spot(); walk(t.x, t.y);
-      if (Math.random() < .3) { saidInPlay = 0; setTimeout(() => blurt("roam", 1800), 300); }
+      // Not once it has been called in between (b._call): on its way to the call it said its stroll's word, "산책 산책~".
+      if (Math.random() < .3) { saidInPlay = 0; setTimeout(() => { if (!called()) blurt("roam", 1800); }, 300); }
     }
     setTimeout(stroll, rnd(14000, 26000));
   };

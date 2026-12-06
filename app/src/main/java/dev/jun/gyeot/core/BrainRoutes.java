@@ -41,8 +41,8 @@ public final class BrainRoutes {
         new Route(Kind.TALK, "퍼레 말·글", List.of(BUDDY), "퍼레 두뇌로 고른 AI → Groq 빠른 모델 · NVIDIA", "한도가 남은 다른 Groq 모델 → NVIDIA"),
         new Route(Kind.WORK, "메인 대화", List.of(MAIN, VOICE), "메인 대화에서 고른 모델", "연결된 다음 큰 모델로 한 번(Gemini 제외)"),
         new Route(Kind.WORK, "작업창", List.of(WORK, SCHEDULE), "방에서 고른 모델", "팀 설정의 자동 전환(한도)"),
-        new Route(Kind.WORK, "브라우저", List.of(BROWSER), "브라우저 두뇌로 고른 모델", "GPT → Grok → NIM → Claude(한도·서버 오류, 거의 다 쓴 구독은 뒤로)"),
-        new Route(Kind.WORK, "메타 레이더", List.of(RADAR), "역할마다 무료·구독 우선 (웹 조사: 검색되는 AI, 소셜: Grok의 X 검색)", "같은 역할을 할 수 있는 다음 무료·구독 AI(유료 키는 고른 경우만)"),
+        new Route(Kind.WORK, "브라우저", List.of(BROWSER), "브라우저 두뇌로 고른 모델", "NIM → GPT → Grok → Antigravity(무료·구독만)"),
+        new Route(Kind.WORK, "메타 레이더", List.of(RADAR), "역할마다 무료·구독 먼저 (소셜은 Grok의 X 검색)", "다음 무료·구독 AI(유료 키는 고른 것만)"),
         new Route(Kind.LIGHT, "잡일", List.of(CHORES), "Groq GPT OSS 120B · 밀리면 한도가 남은 Groq 모델", "Gemma 4 → Gemini Flash-Lite"),
         new Route(Kind.DEVICE, "기기 안", List.of(DEVICE), "모델 없이 휴대폰이 바로(시각·날짜·계산·타이머·손전등·앱 열기·날씨 …)", "없음"));
 

@@ -86,8 +86,14 @@ android {
         // (0.4.774: 작업창 에이전트 팀을 mixdog식으로 다시 만듦 — 위임 방식 혼자·거들기·협업·스웜, 역할 일곱과 역할별 모델·생각 깊이·
         //  실패하면·끄기, 팀장의 team 도구(spawn·send·wait)와 Status·Result·Evidence·Open 보고, 팀원이 아직 일하면 보고를 받아 이어 답함;
         //  생각 깊이 자동은 무료 AI(Groq GPT OSS 20B, 없으면 NVIDIA)가 요청마다 판정)
-        versionCode 799
-        versionName '0.4.774'
+        // (0.4.775: 설정 정리 — 첫 화면 묶음 여섯(다른 앱 쓰는 동안 → 바로 부르기, 화면 보기 → 폰 조작, 캘린더 → 커넥터의 휴대폰 캘린더,
+        //  먼저 챙기기는 제 페이지), 겹치던 줄은 한 곳에만(기억 백업, 폰 조작 기록, 메인 대화 ⋯의 모델 줄), 커넥터는 두 목록,
+        //  설정 밖 화면의 설정을 모은 '화면별 설정'(누르면 그 화면·창이 열림, 검색의 안내 줄도), 같은 것은 같은 이름(생각 깊이 …);
+        //  UI 전수조사 — 메뉴 카드가 폴드에서 레일을 덮던 자리, 두 줄에서 잘리던 메뉴 안내, 휴대폰 보안 메뉴 순서와 주석,
+        //  넓은 창의 폭 전체 버튼, 음성조작 말풍선의 ✓, 사용량의 브라우저 넘겨받기 차례, 잘리던 힌트·설명들)
+        // (0.4.775 덧: 퍼레를 부른 뒤에는 그 앞에 시작한 산책의 말을 하지 않음 — 첫 빌드가 이 검사에서 떨어짐)
+        versionCode 800
+        versionName '0.4.775'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
