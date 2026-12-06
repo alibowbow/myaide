@@ -908,7 +908,13 @@ public final class VoiceControlService extends Service {
         boolean playing = playingNow(), navigating = navigating();
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> places;
         try { places = store.savedPlaces(); } catch (RuntimeException unreadable) { places = List.of(); }
-        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), ignoredLately(), HomeActivity.lpInFront());
+        List<String> recentIgnored = ignoredLately();
+        String joined = dev.jun.gyeot.core.SelfControl.joinFragment(words, recentIgnored);
+        if (!joined.isEmpty()) {
+            store.phoneLog("  · 음성조작 · 직전 말과 이어 붙임 · ‘" + joined + "’");
+            words = joined;
+        }
+        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), recentIgnored, HomeActivity.lpInFront());
         switch (local.kind()) {
             case "menu" -> { t.how = FAST; remember(words, "모델 메뉴를 엶"); t.done = clock.getAsLong(); timed(t); main.post(this::openModelMenu); rest(); return; }
             case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요", "말로 끔")); return; }
@@ -1575,11 +1581,10 @@ public final class VoiceControlService extends Service {
         }
         remember(words, "모델: " + said);
         warmWhich(); relabel();
-        if (r.kind() == SpokenModels.Kind.AMBIGUOUS && r.close().size() > 1) {
+        if ((r.kind() == SpokenModels.Kind.AMBIGUOUS || r.kind() == SpokenModels.Kind.UNKNOWN) && r.close().size() > 1) {
             // Asked aloud like the mode's other questions (준 drives and does not read the bubble), its answer taken by name.
             modelsAsked = List.copyOf(r.close()); modelsAskedAt = SystemClock.uptimeMillis();
-            question(VoiceControl.whichModel(said), "");
-            return;
+            if (r.kind() == SpokenModels.Kind.AMBIGUOUS) { question(VoiceControl.whichModel(said), ""); return; }
         }
         show(said, "");
     }
