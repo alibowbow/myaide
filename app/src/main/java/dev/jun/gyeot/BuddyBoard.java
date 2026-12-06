@@ -23,7 +23,15 @@ final class BuddyBoard {
         "크리스마스 트리", "tree", "썰매", "sleigh", "산타 썰매", "sleigh", "고무 오리", "duck", "오리", "duck", "오리 인형", "duck",
         "블록", "blocks", "나무 블록", "blocks", "자동차", "car", "장난감 자동차", "car", "장난감 차", "car", "로켓", "rocket",
         "장난감 로켓", "rocket", "북", "drum", "장난감 북", "drum", "오르골", "musicbox", "뮤직박스", "musicbox", "비치볼", "beachball",
-        "물놀이 공", "beachball", "구슬", "marbles", "유리구슬", "marbles");
+        "물놀이 공", "beachball", "구슬", "marbles", "유리구슬", "marbles",
+        // more (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고"); not the bare 로봇, 카드, 그림, 운세, 식물
+        "제기", "jegi", "셔틀콕", "shuttle", "배드민턴 공", "shuttle", "윷", "yut", "윷가락", "yut", "딱지", "ddakji",
+        "볼링", "bowling", "볼링 핀", "bowling", "볼링공", "bowling", "농구공", "hoop", "농구대", "hoop", "농구 골대", "hoop", "골대", "hoop",
+        "태엽 로봇", "robot", "장난감 로봇", "robot", "로봇 장난감", "robot", "깜짝 상자", "jackbox", "깜짝 박스", "jackbox", "잭인더박스", "jackbox",
+        "뽑기", "gacha", "뽑기 기계", "gacha", "캡슐 뽑기", "gacha", "가챠", "gacha", "실로폰", "xylo", "도미노", "dominoes",
+        "뽁뽁이", "bubblewrap", "에어캡", "bubblewrap", "틱택토", "ttt", "틱택토 판", "ttt", "삼목", "ttt",
+        "짝 맞추기 카드", "cards", "기억력 카드", "cards", "카드 짝 맞추기", "cards", "그림판", "easel", "이젤", "easel", "스케치북", "easel", "도화지", "easel",
+        "동서남북", "fortune", "종이 동서남북", "fortune", "트램펄린", "tramp", "방방", "tramp", "방방이", "tramp", "화분", "pot", "꽃 화분", "pot");
     /** Clothes: the words → board.js WEAR. "기본" is none; "아무거나" is the page's own pick of a cute one. */
     static final Map<String, String> CLOTHES = map(
         "기본", "", "아무거나", "any", "고양이 귀", "catears", "토끼 귀", "bunny", "리본", "bow", "왕관", "crown",
@@ -66,7 +74,10 @@ final class BuddyBoard {
         "판다 옷", "panda", "판다 후드", "panda", "판다", "panda", "개구리 옷", "froghood", "개구리 후드", "froghood", "우주인 헬멧", "astro", "우주 헬멧", "astro",
         "우주비행사", "astro", "히어로 망토", "hero", "히어로 가면", "hero", "마법사 모자", "wizard", "마법사", "wizard", "꿀벌 옷", "bee", "꿀벌", "bee",
         "딸기 모자", "berry", "딸기", "berry", "세일러 모자", "sailor", "선원 모자", "sailor", "탐정 모자", "detective", "탐정", "detective",
-        "바나나 옷", "banana", "바나나", "banana", "기사 투구", "knight", "투구", "knight", "기사", "knight");
+        "바나나 옷", "banana", "바나나", "banana", "기사 투구", "knight", "투구", "knight", "기사", "knight",
+        // things to hold while it plays (준: "다양한 소품들도 갖춰주고")
+        "붓", "brush", "그림 붓", "brush", "팔레트", "palette", "망원경", "telescope", "우쿨렐레", "ukulele", "라켓", "racket", "배드민턴 라켓", "racket",
+        "잠자리채", "bugnet", "곤충 채집망", "bugnet", "낚싯대", "fishingrod", "리코더", "recorder", "피리", "recorder", "물뿌리개", "wateringcan", "물조리개", "wateringcan");
     /** Plays: the words → board.js PLAYS. */
     static final Map<String, String> PLAYS = map(
         "춤", "dance", "점프", "jump", "빙글빙글", "spin", "옆돌기", "cartwheel", "물구나무", "handstand", "낮잠", "nap",
@@ -108,10 +119,25 @@ final class BuddyBoard {
         "트리 장식하기", "decorate", "트리 구경", "admire", "트리 불빛 보기", "admire", "썰매 타기", "sleighride", "루돌프 썰매", "sleighride", "오리 놀이", "rubberduck",
         "삑삑 오리", "rubberduck", "자동차 놀이", "toycar", "부릉부릉", "toycar", "로켓 발사", "rocket", "로켓 놀이", "rocket", "북 치기", "drumroll",
         "둥둥둥", "drumroll", "오르골 듣기", "musicbox", "오르골 틀기", "musicbox", "비치볼 놀이", "beachball", "비치볼 치기", "beachball", "구슬치기", "marbles",
-        "구슬 놀이", "marbles", "블록 쌓기", "blocks", "블록 놀이", "blocks");
+        "구슬 놀이", "marbles", "블록 쌓기", "blocks", "블록 놀이", "blocks",
+        "제기차기", "jegichagi", "제기 차기", "jegichagi", "배드민턴", "badminton", "배드민턴 치기", "badminton", "윷놀이", "yutnori", "윷 던지기", "yutnori",
+        "딱지치기", "ddakjichigi", "딱지 치기", "ddakjichigi", "볼링 치기", "bowling", "볼링 놀이", "bowling", "농구", "basketball", "농구 슛", "basketball", "슛 쏘기", "basketball",
+        "태엽 감기", "windup", "로봇 놀이", "windup", "깜짝 상자 놀이", "jackinthebox", "뽑기 놀이", "gacha", "캡슐 뽑기 놀이", "gacha",
+        "실로폰 연주", "xylophone", "실로폰 치기", "xylophone", "반짝반짝 작은 별", "xylophone", "도미노 놀이", "dominoes", "도미노 쓰러뜨리기", "dominoes",
+        "뽁뽁이 터뜨리기", "bubblepop", "뽁뽁이 놀이", "bubblepop", "틱택토 하기", "tictactoe", "삼목 두기", "tictactoe", "짝 맞추기", "memorygame",
+        "카드 뒤집기", "memorygame", "기억력 게임", "memorygame", "그림 그리기", "painting", "그림 놀이", "painting",
+        "동서남북 놀이", "fortune", "운세 보기", "fortune", "트램펄린 타기", "trampoline", "방방 타기", "trampoline", "꽃 가꾸기", "gardening",
+        "물 주기", "gardening", "화분 물 주기", "gardening", "식물 키우기", "gardening", "별 보기", "stargaze", "별똥별 보기", "meteors", "별 관측", "stargaze", "망원경 보기", "stargaze",
+        "우쿨렐레 연주", "ukulele", "우쿨렐레 치기", "ukulele", "기타 치기", "ukulele", "리코더 불기", "recorder", "피리 불기", "recorder", "리코더 연주", "recorder",
+        "잠자리 잡기", "bugcatch", "곤충 채집", "bugcatch", "나비 채집", "bugcatch", "낚시", "fishing", "낚시하기", "fishing", "물고기 잡기", "fishing");
 
     private static Map<String, String> map(String... kv) { Map<String, String> m = new LinkedHashMap<>(); for (int i = 0; i + 1 < kv.length; i += 2) m.put(kv[i], kv[i + 1]); return m; }
     static List<String> words(Map<String, String> m) { return List.copyOf(m.keySet()); }
+    /**
+     * Every toy 퍼레 has, one name each (준: "볼링이 있는데 없다고해": the brain saw fourteen of the forty and said the rest were
+     * not there), for the brain's tool and its rules.
+     */
+    static String allToys() { return sample(TOYS, Integer.MAX_VALUE).replace("치우기, ", "").replace(", 치우기", ""); }
     /** A few of the names (one per thing), for the brain to see the kind of words that work. */
     static String sample(Map<String, String> m, int most) {
         java.util.LinkedHashMap<String, String> one = new java.util.LinkedHashMap<>();
@@ -157,6 +183,17 @@ final class BuddyBoard {
         len = Integer.MAX_VALUE;
         for (Map.Entry<String, String> e : m.entrySet()) { String k = e.getKey().replace(" ", ""); if (bare.length() >= 2 && k.contains(bare) && k.length() < len) { best = e.getValue(); len = k.length(); } }
         return best;
+    }
+    /**
+     * The dice 퍼레 rolled for the user, thrown on the home screen as they land (준: "주사위 던져보라하면 말풍선으로 말로만 주사위
+     * 던져"): one six-sided die only (the page has one), at once while the home screen is in front and never kept for later, the
+     * number being said now. False when it was not thrown.
+     */
+    static boolean dice(int[] rolls, int sides) {
+        java.util.function.Consumer<String> h = home;
+        if (h == null || rolls == null || rolls.length != 1 || sides != 6) return false;
+        h.accept("launcher.self({\"dice\":[" + rolls[0] + "]})");
+        return true;
     }
     /** Done now when the home screen is in front (true), else kept for when it is (false). */
     static boolean send(String call) {

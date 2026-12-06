@@ -822,6 +822,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         bar.addView(debateLine, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         send = ui.sendButton("보내기", () -> { if (openId != null && runner.busy(openId)) runner.stop(openId); else submit(); });
+        FrontAgent.put(this, "연구실", input, this::submit, () -> openId != null && runner.busy(openId), () -> { if (openId != null) runner.stop(openId); });
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         return composer;

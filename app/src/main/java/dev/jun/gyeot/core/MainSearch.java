@@ -78,7 +78,7 @@ public final class MainSearch {
      * Whether the engine's request can force its search: ChatGPT's, whose one tool is then required (tool_choice). Claude's
      * current models refuse a forced tool_choice, Gemini's google_search has no forcing mode, and xAI documents none for Grok.
      */
-    public static boolean forces(String engine) { return WorkBook.CHATGPT.equals(WorkBook.engine(engine)); }
+    public static boolean forces(String engine) { return WorkBook.gpt(WorkBook.engine(engine)); }
     /** Whether the engine reads a linked page with a tool of its own (Claude web_fetch, Gemini url_context). */
     public static boolean reads(String engine) { return MainRequest.supported(engine).contains(MainRequest.Option.FETCH); }
     /**

@@ -29,7 +29,7 @@ public final class PlayRequest {
     public static final Set<String> NAV_APPS = Driving.NAV.keySet();
     /** The rule the voice gets (DeviceActions.PHONE_RULE adds it to every assistant's instructions). */
     public static final String RULE = " To play a song or a video by its name (X 틀어 줘, X 재생해 줘, X 들려 줘), call " + FUNCTION
-        + " with what to search and the app when named; never phone_task, phone_screen or phone_action for it. media is only for play, pause, next or previous of what already plays.";
+        + " with what to search, and the app only when the user said it (a song with no app said plays in YouTube Music; 유튜브에서 … plays in YouTube); never phone_task, phone_screen or phone_action for it. media is only for play, pause, next or previous of what already plays.";
 
     /** The player's package ("" when the words name none) and what to search for. */
     public final String app, query;
@@ -37,8 +37,43 @@ public final class PlayRequest {
     @Override public String toString() { return (app.isEmpty() ? "" : app + " · ") + query; }
 
     // The words that end a play request: 틀어 줘, 재생해 줘, 들려 줘, 틀기, 재생 (the voice's own summary often ends so).
-    private static final Pattern VERB = Pattern.compile("\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:틀어\\s*(?:줘|주세요|줄래|줄래요|봐|봐줘|줘요|주라)?|틀기|틀자|틀어줄래"
-        + "|재생\\s*(?:해|해\\s*줘|해\\s*주세요|시켜\\s*줘|시켜\\s*주세요|시켜|해\\s*줄래|하기|해봐)?|들려\\s*(?:줘|주세요|줄래)|켜\\s*(?:줘|주세요))\\s*(?:요)?[.!~…]*$");
+    // An ask said as a question is one too (준: "서태지 난알아요 재생해줄래?", "한로로 입춘 틀어줄래?": ASKING), an offer is not (틀어줄까).
+    private static final String ASKING = "줄래|주실래|주겠어|주겠니|줄\\s*수\\s*있어|줄\\s*수\\s*있을까|주면\\s*안\\s*돼|줘\\s*볼래|볼래";
+    private static final Pattern VERB = Pattern.compile("\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:틀어\\s*(?:줘|주세요|" + ASKING + "|봐|봐줘|줘요|주라)?|틀기|틀자"
+        + "|재생\\s*(?:해|해\\s*줘|해\\s*주세요|시켜\\s*줘|시켜\\s*주세요|시켜|(?:해|시켜)\\s*(?:" + ASKING + ")|하기|해봐)?|들려\\s*(?:줘|주세요|" + ASKING + ")|들어\\s*(?:줘|주세요|줄래)|켜\\s*(?:줘|주세요))\\s*(?:요)?[.!~…]*$");
+    // A question mark is no bar after such an ask ("…틀어줄래?"); after anything else the words are a question, not a request.
+    private static final Pattern ASKED = Pattern.compile("(?:" + ASKING + ")\\s*(?:요)?\\s*[?？]+$");
+    // "들어 줘" (the recognizer's "틀어 줘", or "listen to") is a play only for what names a song: a player or a music word said,
+    // or three words or more ("한로로 사랑하게 될 거야 들어줘" was ignored at 76%, 2026-12-05 01:34); "이 짐 좀 들어 줘" is not.
+    private static final Pattern LISTEN = Pattern.compile("들어\\s*(?:줘|주세요|줄래)\\s*(?:요)?[.!~…]*$");
+    private static final Pattern MUSIC_WORD = Pattern.compile("노래|음악|곡|앨범|플레이리스트|믹스|뮤비");
+    private static final Pattern THING = Pattern.compile("^(?:이|저|그|이거|저거|그거|이것|저것|그것|내|제)\\s");
+    // A correction before the ask: "아니, 유튜브 뮤직에서 …" (the 아니 went into the search, 2026-12-05 01:35), and "입춘 말고 사랑하게
+    // 될 거야 들어줘": what follows 말고 is the ask.
+    private static final Pattern NO_LEAD = Pattern.compile("^(?:아니|아니야|아니요|아냐|아뇨|그게\\s*아니라|그거\\s*아니고)\\s*[,.!]*\\s+");
+    private static final Pattern INSTEAD = Pattern.compile("^.{1,30}?\\s*말고\\s*,?\\s+(?=\\S)");
+    /**
+     * The ask without a correction said before it ("아니, …", "입춘 말고 …"), for a query a model wrote too. A player named before
+     * 말고 stays ("유튜브 뮤직에서 입춘 말고 …" is still YouTube Music), unless the player is what 말고 turns down ("유튜브 말고 …").
+     */
+    public static String tidy(String words) {
+        if (words == null) return "";
+        String w = words.strip();
+        for (int i = 0; i < 2; i++) {
+            String next = NO_LEAD.matcher(w).replaceFirst("").strip();
+            Matcher instead = INSTEAD.matcher(next);
+            if (instead.find()) {
+                String gone = instead.group(), kept = "";
+                int no = gone.lastIndexOf("말고");
+                Matcher player = APP_WORDS.matcher(gone);
+                while (player.find()) if (!gone.substring(player.end(1), no).isBlank()) { kept = player.group().strip(); break; }
+                next = (kept.isEmpty() ? "" : kept + " ") + next.substring(instead.end()).strip();
+            }
+            if (next.equals(w)) break;
+            w = next.strip();
+        }
+        return w;
+    }
     // An app named with how it is reached: "유튜브 들어가서", "유튜브에서", "멜론으로", "유튜브 뮤직 앱에서", "유튜브 켜고".
     private static final Pattern APP_WORDS = Pattern.compile("(?i)(유튜브\\s*뮤직|유튜브\\s*음악|유튜브|youtube\\s*music|youtube|yt\\s*music|멜론|melon|스포티파이|spotify|지니\\s*뮤직|지니|genie|삼성\\s*뮤직)"
         + "\\s*(?:앱|어플)?\\s*(?:에\\s*들어가서|들어가서|에서|으로|로|켜고|켜서|열고|열어서|에)?");
@@ -70,8 +105,10 @@ public final class PlayRequest {
     public static PlayRequest of(String words) {
         if (words == null) return null;
         String w = CALLED.matcher(words.strip().replaceAll("\\s+", " ")).replaceAll("");
+        boolean asked = ASKED.matcher(w).find();
         w = w.replaceAll("[?？]+$", "").strip();
-        if (w.isEmpty() || w.length() > 80 || words.contains("?") || words.contains("？")) return null;
+        w = tidy(w);
+        if (w.isEmpty() || w.length() > 80 || (asked ? w.contains("?") || w.contains("？") : words.contains("?") || words.contains("？"))) return null;
         if (OWN_SCREEN.matcher(w).find() || !mediaKey(w).isEmpty() || RESUME.matcher(w).find() || MORE.matcher(w).find()) return null;
         Matcher verb = VERB.matcher(w);
         if (!verb.find()) return null;
@@ -94,6 +131,7 @@ public final class PlayRequest {
         // "켜 줘" is a play only with the player named ("유튜브에서 아이유 켜 줘"): else it is a light, the Wi-Fi …
         if (w.matches(".*켜\\s*(?:줘|주세요)\\s*(?:요)?[.!~…]*$") && app.isEmpty()) return null;
         if (q.isEmpty() || GENERIC.contains(key(q))) return null;
+        if (LISTEN.matcher(w).find() && app.isEmpty() && !MUSIC_WORD.matcher(w).find() && (q.split("\\s+").length < 3 || THING.matcher(q).find())) return null;
         for (String word : q.split("\\s+")) if (NOT_MEDIA.contains(key(word))) return null;
         return new PlayRequest(app, q);
     }
@@ -120,6 +158,37 @@ public final class PlayRequest {
         if (q.isEmpty()) return null;
         return new PlayRequest(app.contains(".") ? app : NowPlaying.player(app), q);
     }
+    /** play_media's arguments with the user's own words: the player is the one they said (named), never one the model added. */
+    public static PlayRequest of(JSONObject args, String heard) {
+        PlayRequest r = of(args);
+        return r == null ? null : new PlayRequest(named(r.app, heard), r.query);
+    }
+    // The YouTube app said by its name: 유튜브, 유투브, 유튭, YouTube; never 유튜브 뮤직 (a player of its own).
+    private static final Pattern SAYS_YOUTUBE = Pattern.compile("(?i)(?:유튜브|유투브|유튭|youtube)(?!\\s*(?:뮤직|음악|music))");
+    private static final Pattern PLAYS = Pattern.compile("틀어|틀자|틀기|재생|들려");
+    /**
+     * The player a play is taken to name (준: "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서 노래틀기"): the one
+     * the user's words name, whatever the model wrote; else the model's (app: its words or a package), but never the YouTube
+     * app for words that ask for the play and do not say it: models write "app":"유튜브" by habit, and the song then played in
+     * the YouTube app. With no words heard (or words that are not the ask: an answer to "뭘 틀까?") the model's stays.
+     */
+    public static String named(String app, String heard) {
+        String a = app == null ? "" : app.strip();
+        String pkg = a.contains(".") ? a : NowPlaying.player(a);
+        if (heard == null || heard.isBlank()) return pkg;
+        String said = playerSaid(heard);
+        if (!said.isEmpty()) return said;
+        return YOUTUBE.equals(pkg) && PLAYS.matcher(heard).find() ? "" : pkg;
+    }
+    /** The player the words name with how it is reached or before what to play ("유튜브에서 …", "유튜브 뮤직으로 …", "멜론 앱에서"); "" for none. */
+    public static String playerSaid(String words) {
+        if (words == null) return "";
+        String w = tidy(CALLED.matcher(words.strip().replaceAll("\\s+", " ")).replaceAll(""));
+        Matcher named = APP_WORDS.matcher(w);
+        return named.find() ? NowPlaying.player(named.group(1)) : "";
+    }
+    /** Whether the words name the YouTube app itself (not YouTube Music). */
+    public static boolean saysYouTube(String words) { return words != null && SAYS_YOUTUBE.matcher(words).find(); }
     /**
      * A phone_task that is plainly a play request, as play_media takes it: the user's words decide (the delegation's own words
      * on GPT-Live, never a later line heard), and with none in yet the voice's request. Its text (the exact words to type)
@@ -136,7 +205,8 @@ public final class PlayRequest {
         String said = words == null || words.isBlank() ? asked : words;
         PlayRequest heard = of(said);
         if (heard == null) return null;
-        String app = !heard.app.isEmpty() ? heard.app : named.contains(".") ? named : NowPlaying.player(named);
+        // The task's own app is the player only as the user's words allow (named): its "YouTube" for words that name none is not.
+        String app = !heard.app.isEmpty() ? heard.app : named(named, words);
         String q = !text.isEmpty() && key(said).contains(key(text)) && !GENERIC.contains(key(text)) ? text : heard.query;
         return new PlayRequest(app, q);
     }
@@ -148,16 +218,18 @@ public final class PlayRequest {
     public static String mediaKey(String words) {
         if (words == null) return "";
         String w = words.strip();
+        // "다음 곡 틀어줄래?" asks for it; any other question does not.
+        if (ASKED.matcher(w).find()) w = w.replaceAll("[?？]+$", "").strip();
         if (w.isEmpty() || w.contains("?") || w.contains("？")) return "";
         String t = VoiceTurns.bare(CALLED.matcher(w).replaceAll(""));
         // The filler 음 is not the start of 음악 ("음악 정지" was no command).
         t = t.replaceAll("^(?:잠깐만?|아니|아냐|그게|그거|저기|음(?!악)|어|지금|그럼|그냥)+", "");
         t = t.replaceAll("(?:유튜브뮤직|유튜브|멜론|스포티파이|지니)(?:에서|도|를|을)?", "").replaceAll("(?:노래|음악|영상|곡)(?:을|를|도)?(?=멈춰|정지|일시정지|꺼|그만)", "");
         if (t.isEmpty() || t.codePointCount(0, t.length()) > 18 || t.matches(".*(?:뭐|뭔|무슨|제목|있어|있나|있니|알려|중이|나와|나오).*")) return "";
-        if (t.matches("(?:다음|다음꺼|다음거)(?:곡|노래|영상|꺼|거)?(?:으로|로)?(?:넘겨|넘어가|틀어|재생|재생해|가|가줘|해)?(?:줘|주세요|해줘|시켜줘)?(?:요)?")) return "next";
-        if (t.matches("(?:이전|앞|전)(?:곡|노래|영상|꺼|거)(?:으로|로)?(?:돌려|넘겨|틀어|재생|재생해|가)?(?:줘|주세요|해줘)?(?:요)?")) return "previous";
-        if (t.matches("(?:일시)?(?:정지|멈춰|멈춤|스톱|그만|꺼)(?:해|시켜)?(?:줘|주세요)?(?:요)?")) return "pause";
-        if (t.matches("(?:지금)?(?:정지된|멈춘|멈춰있는|일시정지된)?(?:거|것|걸)?(?:다시|계속)?(?:재생|틀어|틀기|켜)(?:해|시켜)?(?:줘|주세요)?(?:요)?(?:재생만(?:해|시켜)?(?:줘|주세요)?(?:요)?)?")
+        if (t.matches("(?:다음|다음꺼|다음거)(?:곡|노래|영상|꺼|거)?(?:으로|로)?(?:넘겨|넘어가|틀어|재생|재생해|가|가줘|해)?(?:줘|주세요|해줘|시켜줘|줄래|주실래)?(?:요)?")) return "next";
+        if (t.matches("(?:이전|앞|전)(?:곡|노래|영상|꺼|거)(?:으로|로)?(?:돌려|넘겨|틀어|재생|재생해|가)?(?:줘|주세요|해줘|줄래|주실래)?(?:요)?")) return "previous";
+        if (t.matches("(?:일시)?(?:정지|멈춰|멈춤|스톱|그만|꺼)(?:해|시켜)?(?:줘|주세요|줄래|주실래)?(?:요)?")) return "pause";
+        if (t.matches("(?:지금)?(?:정지된|멈춘|멈춰있는|일시정지된)?(?:거|것|걸)?(?:다시|계속)?(?:재생|틀어|틀기|켜)(?:해|시켜)?(?:줘|주세요|줄래|주실래)?(?:요)?(?:재생만(?:해|시켜)?(?:줘|주세요)?(?:요)?)?")
             || t.matches(".{0,8}재생만(?:해|시켜)?(?:줘|주세요)?(?:요)?") && !t.contains("다음")) return "play";
         return "";
     }
@@ -188,14 +260,30 @@ public final class PlayRequest {
         return ka.contains(kb) || kb.contains(ka) || words(a.query).stream().allMatch(kb::contains) || words(b.query).stream().allMatch(ka::contains);
     }
 
+    // What is watched, not listened to: the YouTube app's, whatever the default. The soft words (a drama's OST is a song) only
+    // without a word for music.
+    private static final Pattern VIDEO = Pattern.compile("(?i)동영상|영상|비디오|뮤비|뮤직\\s*비디오|직캠|쇼츠|shorts|브이로그|vlog|먹방|예고편|유튜버");
+    private static final Pattern VIDEO_SOFT = Pattern.compile("뉴스|예능|강의|강좌|리뷰|하이라이트|다큐|드라마|영화|애니|방송|채널|중계");
+    private static final Pattern SONG_WORD = Pattern.compile("(?i)노래|음악|곡|앨범|ost|주제가|플레이리스트|믹스|라디오");
+    /** Whether what is asked for is a video (영상, 뮤비, 뉴스, 예능 …) rather than a song. */
+    public static boolean video(String query) {
+        if (query == null || query.isBlank()) return false;
+        return VIDEO.matcher(query).find() || VIDEO_SOFT.matcher(query).find() && !SONG_WORD.matcher(query).find();
+    }
+    /** The player with nothing known of what is asked (app(named, current, "", installed)). */
+    public static String app(String named, String current, Predicate<String> installed) { return app(named, current, "", installed); }
     /**
-     * The player: the one named (when it is here), else the one playing or paused now (YouTube on the drive), else YouTube,
-     * else any player here; "" when none is.
+     * The player (준: "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서 노래틀기"): the one named (when it is
+     * here); a video asked for is YouTube's; else the music app that plays or waits now (Melon; the YouTube app's own session is
+     * no reason, a song played there before only because it was the default); else YouTube Music; else YouTube; else any player
+     * here; "" when none is. Before, YouTube was the default and a song with no player said opened as a video.
      */
-    public static String app(String named, String current, Predicate<String> installed) {
+    public static String app(String named, String current, String query, Predicate<String> installed) {
         Predicate<String> here = installed == null ? p -> true : installed;
         if (named != null && !named.isBlank() && here.test(named)) return named;
-        if (current != null && !current.isBlank() && player(current) && here.test(current)) return current;
+        if (video(query) && here.test(YOUTUBE)) return YOUTUBE;
+        if (current != null && !current.isBlank() && player(current) && !YOUTUBE.equals(current) && here.test(current)) return current;
+        if (here.test(YOUTUBE_MUSIC)) return YOUTUBE_MUSIC;
         if (here.test(YOUTUBE)) return YOUTUBE;
         for (String[] p : NowPlaying.PLAYERS) if (here.test(p[0])) return p[0];
         return "";
@@ -252,14 +340,21 @@ public final class PlayRequest {
 
     /**
      * How a play went, as MediaPlay saw it. label: the player's name; route: "watch" (the video's own page), "results"
-     * (YouTube's results page), "search" (the app's play-from-search), "app" (its own search); started: Android let it start
+     * (YouTube's results page), "address" (YouTube Music's own page of what was found), "search" (the app's play-from-search),
+     * "app" (its own search); started: Android let it start
      * (else a tap-to-open notification is up, or nothing could); searchError: why YouTube's search could not be read ("" when
      * it was); access: 알림 접근 (without it nothing can be checked); after: the player's session at the end (null: none);
      * played: PlayRequest.playing; back: the navigation app's name it went back to ("" none); beside: opened beside the map on
-     * a wide screen; pausedBack: it stopped when the map came back.
+     * a wide screen; pausedBack: it stopped when the map came back; other: a music app plays another song than the one asked
+     * (its results page's top card, 입춘 for "…사랑하게 될 거야", 2026-12-05 01:35), and that song's row was not found.
      */
     public record Ran(String label, String query, String route, boolean started, boolean notified, String searchError, boolean access,
-                      NowPlaying.Snapshot after, boolean played, String back, boolean beside, boolean pausedBack) {}
+                      NowPlaying.Snapshot after, boolean played, String back, boolean beside, boolean pausedBack, boolean other) {
+        public Ran(String label, String query, String route, boolean started, boolean notified, String searchError, boolean access,
+                   NowPlaying.Snapshot after, boolean played, String back, boolean beside, boolean pausedBack) {
+            this(label, query, route, started, notified, searchError, access, after, played, back, beside, pausedBack, false);
+        }
+    }
     /** play_media's answer: ok only when it is known to play (or, unchecked, at least started), and the one sentence to say. */
     public static JSONObject result(Ran r) {
         String q = "‘" + r.query + "’";
@@ -276,18 +371,22 @@ public final class PlayRequest {
                 + (r.played ? " 지금 " + playingWhat(r.after) + " 나와요." : " 첫 영상은 아직 누르지 않았어요.");
         } else if (!r.access) {
             ok = true;
-            say = where + q + (("watch".equals(r.route)) ? " 첫 영상을 열었어요." : " 틀어 달라고 보냈어요.")
+            say = where + q + ("watch".equals(r.route) ? " 첫 영상을 열었어요." : "address".equals(r.route) ? " 곡을 열었어요." : " 틀어 달라고 보냈어요.")
                 + " 재생되는지는 " + Brand.NAME + "에 ‘알림 접근’을 허용하면 확인해 드려요.";
         } else if (r.played && r.pausedBack) {
             ok = false;
             say = where + playingWhat(r.after) + " 틀었는데, " + r.back + "로 돌아오니 멈췄어요. 다시 틀까요?";
+        } else if (r.played && r.other) {
+            // Never "틀었어요" for a song not asked (it was called played: 입춘 for "사랑하게 될 거야").
+            ok = false;
+            say = where + q + " 곡을 결과에서 찾지 못했어요. 지금 " + playingWhat(r.after) + " 나와요." + (r.back.isEmpty() ? "" : " " + r.back + "로 돌아왔어요.");
         } else if (r.played) {
             ok = true;
             say = where + playingWhat(r.after) + " 틀었어요." + (r.beside ? " " + r.back + " 옆에 열었어요." : !r.back.isEmpty() ? " " + r.back + "로 돌아왔어요." : "");
         } else {
             ok = false;
             String now = r.after == null ? "재생 정보가 없어요" : r.after.pkg().isEmpty() ? "" : "지금 " + NowPlaying.say(r.after).replaceAll("[.。]$", "");
-            say = where + q + ("watch".equals(r.route) ? " 영상을 열었지만" : " 찾아 틀기를 보냈지만") + " 아직 재생되지 않았어요" + (now.isEmpty() ? "." : " (" + now + ").")
+            say = where + q + ("watch".equals(r.route) ? " 영상을 열었지만" : "address".equals(r.route) ? " 곡을 열었지만" : " 찾아 틀기를 보냈지만") + " 아직 재생되지 않았어요" + (now.isEmpty() ? "." : " (" + now + ").")
                 + (r.back.isEmpty() ? "" : " " + r.back + "로 돌아왔어요.");
         }
         JSONObject value = obj("ok", ok, "tool", FUNCTION, "app", r.label, "query", r.query, "route", r.route, "started", r.started,
@@ -308,11 +407,11 @@ public final class PlayRequest {
 
     /** The tool for the voice assistant (Live's form). */
     public static JSONObject declaration() {
-        return obj("name", FUNCTION, "description", "Find and play a song or a video by its name in YouTube, YouTube Music, Melon, Spotify, Genie or Samsung Music (X 틀어 줘, X 재생해 줘). "
+        return obj("name", FUNCTION, "description", "Find and play a song or a video by its name (X 틀어 줘, X 재생해 줘, X 틀어줄래?). With no app said a song plays in YouTube Music and a video in YouTube. "
             + "It opens the item itself, checks that it plays, and brings the map back when it was in front. Never phone_task for this. Say its say sentence.",
             "parameters", obj("type", "OBJECT", "properties", obj(
                 "query", obj("type", "STRING", "description", "What to search for, as the user said it (artist and title), without the app's name or the asking words"),
-                "app", obj("type", "STRING", "description", "Only when the user names the player (유튜브, 유튜브 뮤직, 멜론, 스포티파이); leave it out otherwise")), "required", arr("query")));
+                "app", obj("type", "STRING", "description", "Only when the user said the player (유튜브에서 … → 유튜브; 유튜브 뮤직, 멜론, 스포티파이). Never add one they did not say: leave it out")), "required", arr("query")));
     }
 
     static String key(String text) { return NowPlaying.key(text); }

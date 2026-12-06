@@ -42,7 +42,7 @@ final class FileExplorerModelUi {
         present.accept(models.sheet);
     }
     private static void depth(Activity a,AppStore s,Supplier<ScopedModels> scope,String apply,String engine,String model,FileAiOperationsUi.Connection connection,BooleanSupplier valid,Consumer<android.app.Dialog> present,Runnable applied){
-        ScopedModels selection=scope.get();Reasoning.Profile profile=new TeamRoster(s).profile(engine,model);String[] values=profile.values();String[] labels=WorkBook.CHATGPT.equals(engine)?profile.gptLabels():profile.labels();String[] effort={selection.effort(engine,model)};
+        ScopedModels selection=scope.get();Reasoning.Profile profile=new TeamRoster(s).profile(engine,model);String[] values=profile.values();String[] labels=WorkBook.gpt(engine)?profile.gptLabels():profile.labels();String[] effort={selection.effort(engine,model)};
         int checked=Math.max(0,Arrays.asList(values).indexOf(effort[0]));
         // A level is marked in place (the menu stays open); apply at its foot saves it.
         Ui.Menu depths=new Ui(a).menu("생각 깊이 · "+model).radios(labels,checked,index->effort[0]=values[index]);

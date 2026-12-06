@@ -50,6 +50,18 @@ final class SpareWork {
      * waiting for the charger, an unmetered network and the phone left alone (its screen off). Cancelled without Groq.
      */
     static void schedule(Context c, AppStore store) { schedule(c, store, false, 0); }
+    /**
+     * At the app's start: a job that is kept (waiting, or running: this process may have been started to run it) is left as it
+     * is, set when there is none, and cancelled without Groq. Before, the start set it again whenever the window was open (its
+     * time is now then, never the planned one), and Android stops a running job whose id is scheduled again ("If a job with the
+     * given ID is currently running, it will be stopped"): the run that had just started this process was stopped and came
+     * back 20 minutes later. A kept job that comes outside the window sets the next window itself (run answers OUTSIDE).
+     */
+    static void keep(Context c, AppStore store) {
+        JobScheduler jobs = c.getSystemService(JobScheduler.class); if (jobs == null) return;
+        try { if (store.groq.connected() && jobs.getPendingJob(JOB) != null) return; } catch (RuntimeException refused) { return; }
+        schedule(c, store);
+    }
     /** A run stopped, or the phone not as it needs: tried again in the window no sooner than this. */
     static final long RETRY = 20 * 60_000L;
     /** finished: this window's run got through, so the next window; else not before later (ms from now). */

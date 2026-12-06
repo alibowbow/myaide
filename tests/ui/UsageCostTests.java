@@ -304,7 +304,8 @@ public class UsageCostTests {
     @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void geminiAndGroqQuotasApart() throws Exception {
         GyeotApp app = (GyeotApp) org.robolectric.RuntimeEnvironment.getApplication();
         AppStore store = app.store(); long now = pastPacificMidnight(System.currentTimeMillis());
-        String qwen = BuddyTalk.qwen(store);
+        // A Groq model used today besides the app's own (퍼레's quick brain is GPT OSS 120B now, 잡일's: BuddyTalk.quickModel).
+        String qwen = "qwen/qwen3-32b";
         store.changeGeminiQuota(state -> {
             for (int i = 0; i < 13; i++) dev.jun.gyeot.core.GeminiQuota.used(state, qwen, now - 60_000L * (13 - i), 15_000);
             for (int i = 0; i < 28; i++) dev.jun.gyeot.core.GeminiQuota.used(state, GroqWork.CHORES, now - 60_000L * (28 - i), 1_800);
@@ -321,11 +322,11 @@ public class UsageCostTests {
         assertNotNull("Gemma in Gemini's card", text(google, "Gemma 4 31B")); assertNull("no Groq model in Gemini's card", text(google, "gpt-oss"));
         assertNotNull(text(google, "Gemini 3.5 Flash-Lite")); assertTrue("Gemini: when Google fills it again", shows(google, "다시 채워져요"));
         assertNotNull("GPT OSS in Groq's card", text(groq, "gpt-oss-120b")); assertNull("labels without a Groq prefix there", text(groq, "Groq gpt-oss"));
-        assertNotNull("퍼레's Qwen in Groq's card", text(groq, qwen.replaceFirst("^[^/]+/", "")));
+        assertNotNull("a Groq model used today in Groq's card", text(groq, qwen.replaceFirst("^[^/]+/", "")));
         assertNull("no Gemini model in Groq's card", text(groq, "Gemma"));
         assertTrue("who stopped it and when", shows(groq, "Groq 하루 토큰 한도가 찼어요 · 24분 뒤 다시"));
         assertTrue("its requests", shows(groq, "오늘 13 / 1000회"));
-        assertNotNull("what it is for", text(groq, qwen.replaceFirst("^[^/]+/", "") + " · 퍼레 대화")); assertNotNull(text(groq, "gpt-oss-120b · 잡일"));
+        assertNotNull("what it is for: 잡일 and 퍼레's quick brain", text(groq, "gpt-oss-120b · 잡일 · 퍼레"));
         assertFalse("no empty token counts", shows(groq, "토큰 0"));
         assertTrue("GPT OSS's tokens today", shows(groq, "토큰 50.4k / 200k"));
         assertFalse("no Pacific refill time on Groq's rows", shows(groq, "다시 채워져요"));

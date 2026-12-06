@@ -523,6 +523,8 @@ public final class HtmlWallpaper extends WallpaperService {
             case "mytube": open = new Intent(c, MyTubeActivity.class); break;
             // The home screen's 나의학교 shortcut (준: "나의 학교 바로가기 아이콘 만들어줘").
             case "school": open = new Intent(c, SchoolActivity.class); break;
+            // The home screen's 메타 레이더 shortcut (준: "홈화면 바로가기도 만들어줘"): the radar's screen, nothing refreshed until its 새로 고침 or its schedule.
+            case "radar": open = new Intent(c, MetaRadarActivity.class); break;
             // The home screen's 업데이트 shortcut: the update page, checking now, downloading a newer build at once.
             case "update": open = new Intent(c, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "update").putExtra(MainActivity.UPDATE_NOW, true); break;
             case "pages": open = new Intent(c, PagesActivity.class); break;

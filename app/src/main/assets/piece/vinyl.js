@@ -96,11 +96,17 @@
   insets(window.parent !== window ? 0 : 32, window.parent !== window ? 48 : 120);
   // and whether the page is in sight, where the home screen says so (the wallpaper's board slides its pages: the browser keeps
   // running a page next to the one shown); null where nobody says (the launcher's pages: the browser stops those itself)
-  let inSight = null;
+  let inSight = null, songRequest = 0;
   addEventListener('message', e => {
     if (e.origin !== 'https://gyeot.local' || !e.data) return;
     if (e.data.gyeot === 'insets') { heard = true; insets(e.data.top, e.data.bottom); }
     else if (e.data.gyeot === 'shown') inSight = !!e.data.on;
+    else if (e.source === parent && e.data.gyeot === 'lpSong' && typeof e.data.query === 'string') {
+      const query = e.data.query.trim().slice(0, 80), request = ++songRequest;
+      if (host && !locked && query) setSource('ytm').then(() => {
+        if (request === songRequest && source === 'ytm') return ystart({q: query});
+      }).catch(() => note('LP에서 곡을 틀지 못했어요'));
+    }
     else if (e.data.gyeot === 'lp' && typeof e.data.cmd === 'string') command(e.data.cmd);   // (the media notification's buttons, via the home screen)
   });
   window.__gyInsets = (top, bottom) => { heard = true; insets(top, bottom); };
@@ -385,9 +391,14 @@
       L.applyAlbum();
     }
     sleeve(); label(); drawSheet(false); window.__gyTrack();
+    lpReady(true);
   }
   /** Locked, the app says nothing of the list: asked again when the page is shown, tapped, or every 15 s while it is seen. */
+  function lpReady(ready) {
+    if (parent !== window) parent.postMessage({gyeot: 'lpReady', ready}, 'https://gyeot.local');
+  }
   function lockedNow() {
+    lpReady(false);
     locked = true; clearTimeout(lockT);
     lockT = setTimeout(() => { if (!locked) return; if (document.hidden) lockedNow(); else refresh(); }, 15000);
   }
@@ -396,6 +407,7 @@
     let j;
     try { j = await (await fetch(q('/__gyeot/music/list.json?rev=' + rev), { cache: 'no-store' })).json(); } catch (e) { return; }
     if (j && j.locked) { lockedNow(); return; }
+    if (locked && j.rev === rev) lpReady(true);
     locked = false; clearTimeout(lockT);
     const before = MINE.all.length;
     if (j.rev !== rev) {
@@ -1616,12 +1628,24 @@
     Choosing 유튜브 뮤직 with nothing playing opens the sheet on 보관함. The line and its one tap (알림 접근, the Play Store) stay.
   */
   const YVIEWS = [['queue', '대기열'], ['library', '보관함'], ['find', '찾기']];
-  let yview = 'queue', yWant = '', yLib = null, yLibIn = '', yLibT = 0, yLibTries = 0, yLibAsking = null, yFound = null, yFindQ = '', yFinding = false, yGoing = null;
+  let yview = 'queue', yWant = '', yLib = null, yLibIn = '', yLibT = 0, yLibTries = 0, yLibAsking = null, yFound = null, yFindQ = '', yFinding = false, yGoing = null, yKept = null;
+  /**
+   * The queue the sheet shows: the session's, or while YouTube Music shares none for a moment (it skips: 12/6 04:30 녹화, the
+   * sheet folded to one row and back at each step of a row on its way) the last one it shared, while a row is on its way or for
+   * 3 s; its playing row then is the one with the session's title. null: none (just the song).
+   */
+  function yQueue() {
+    if (yst.shared) { yKept = { queue: yst.queue, at: yst.at, t: Date.now() }; return { queue: yst.queue, at: yst.at, kept: false }; }
+    if (!yst.session || !yKept || !(yGoing || Date.now() - yKept.t < 3000)) return null;
+    const at = yKept.queue.findIndex(it => it.title && it.title === yst.title);
+    return { queue: yKept.queue, at: at >= 0 ? at : yKept.at, kept: true };
+  }
   function drawYt(scroll) {
     chipsEl.innerHTML = '';
     headEl.querySelectorAll('.gy-sound,.gy-ytgo,.gy-yview').forEach(b => b.remove());
     const v = yview;
-    aboutEl.textContent = v === 'queue' ? 'YouTube Music' + (yst.qtitle ? ' · ' + yst.qtitle : '') + (yst.shared ? ' · ' + yst.queue.length + '곡' : '')
+    const yq = yQueue();
+    aboutEl.textContent = v === 'queue' ? 'YouTube Music' + (yst.qtitle ? ' · ' + yst.qtitle : '') + (yq ? ' · ' + yq.queue.length + '곡' : '')
       : v === 'library' ? 'YouTube Music · 내 보관함' : 'YouTube Music · 곡 찾기';
     const sw = document.createElement('span'); sw.className = 'gy-sound gy-yview'; sw.setAttribute('role', 'tablist'); sw.setAttribute('aria-label', '유튜브 뮤직 목록');
     sw.innerHTML = YVIEWS.map(([k, w]) => '<button type="button" role="tab" data-yv="' + k + '" aria-selected="' + (k === v) + '" aria-checked="' + (k === v) + '">' + w + '</button>').join('');
@@ -1629,7 +1653,7 @@
     const fixes = { notices: '알림 접근 허용', store: 'Play 스토어에서 받기' };
     addsEl.innerHTML = fixes[yst.fix] ? '<button type="button" class="gy-add gy-ytfix" data-fix="' + yst.fix + '">' + fixes[yst.fix] + '</button>' : '';
     if (v === 'find') addsEl.insertAdjacentHTML('beforeend', '<form class="gy-ysearch"><input type="search" enterkeyhint="search" placeholder="곡·가수 이름" aria-label="곡이나 가수 이름" maxlength="80" value="' + esc(yFindQ) + '"><button type="submit">찾기</button></form>');
-    if (v === 'queue') noteEl.textContent = noteWords || yst.line || (yst.session && !yst.shared ? '유튜브 뮤직이 대기열을 알려 주지 않아 지금 곡만 보여요' : '');
+    if (v === 'queue') noteEl.textContent = noteWords || yst.line || (yst.session && !yq ? '유튜브 뮤직이 대기열을 알려 주지 않아 지금 곡만 보여요' : '');
     else if (v === 'library') noteEl.textContent = noteWords || (yst.fix && yst.fix !== 'menu' ? yst.line : '') || (yLib && yLib.line) || '';
     else noteEl.textContent = noteWords || (yFound && yFound.why) || '';
     let html = '';
@@ -1637,11 +1661,14 @@
       + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span class="gy-dur"></span></button></li>';
     if (v === 'queue') {
       // (no session: nothing to show but why, and where to pick something)
-      const rows = !yst.session ? [] : yst.shared ? yst.queue : [{ id: -1, title: YT.tracks[0].title, artist: YT.tracks[0].artist }];
+      const rows = !yst.session ? [] : yq ? yq.queue : [{ id: -1, title: YT.tracks[0].title, artist: YT.tracks[0].artist }];
       if (!yst.session) html += '<li class="gy-empty">유튜브 뮤직이 지금 아무것도 틀지 않아요 · 보관함이나 찾기에서 골라 주세요</li>';
       const n = Math.min(rows.length, shown);
+      // (the row on its way, by its id while that row is still the same song, else by its title: a queue may number its rows afresh)
+      const idHolds = !!yGoing && rows.some(r => +r.id === yGoing.id && r.title === yGoing.title);
       for (let k = 0; k < n; k++) {
-        const it = rows[k], cur = yst.shared ? k === yst.at : true, going = yGoing && yGoing.id === +it.id && !cur;
+        const it = rows[k], cur = yq ? k === yq.at : true;
+        const going = !!yGoing && !cur && (idHolds ? +it.id === yGoing.id : !!yGoing.title && it.title === yGoing.title);
         html += '<li><button type="button" class="gy-row' + (going ? ' gy-going' : '') + '" data-q="' + (+it.id) + '" aria-current="' + cur + '"' + (going ? ' aria-busy="true"' : '') + '>'
           + '<span class="gy-num">' + (going ? '…' : k + 1) + '</span><span class="gy-ttl"><b>' + esc(it.title || '제목 없는 곡') + '</b>' + (it.artist ? '<small>' + esc(it.artist) + '</small>' : '') + '</span>'
           + '<span class="gy-dur">' + (cur && yst.dur > 0 ? fmt(yst.dur) : '') + '</span></button></li>';
@@ -1655,8 +1682,13 @@
       if (!yLib || yLib.browse === 'trying') html += '<li class="gy-empty">유튜브 뮤직 보관함을 묻는 중…</li>';
     } else {
       if (yFinding) html += '<li class="gy-empty">찾는 중…</li>';
-      else if (yFound && yFound.items.length) for (const it of yFound.items) html += row('data-v="' + esc(it.key) + '"', '▶', it.title, it.sub, false);
-      else if (!yFound) html += '<li class="gy-empty">곡이나 가수 이름을 넣으면 찾아서 유튜브 뮤직에서 틀어요. 소리는 유튜브 뮤직 앱에서 나와요.</li>';
+      else if (yFound && yFound.items.length) {
+        // (an artist the name names first: ≡ all of its songs, then each of them with the artist's songs after it; then the search's)
+        const n = Math.min(yFound.items.length, shown);
+        for (let k = 0; k < n; k++) { const it = yFound.items[k]; html += row('data-v="' + esc(it.key) + '"' + (it.artist ? ' data-artist="1"' : ''), it.mark === '≡' ? '≡' : '▶', it.title, it.sub, false); }
+        if (yFound.items.length > n) html += '<li><button type="button" class="gy-more">' + (yFound.items.length - n) + '곡 더 보기</button></li>';
+      }
+      else if (!yFound) html += '<li class="gy-empty">곡이나 가수 이름을 넣으면 찾아서 유튜브 뮤직에서 틀어요. 가수 이름이면 그 가수 노래만 이어서 틀 수 있어요. 소리는 유튜브 뮤직 앱에서 나와요.</li>';
     }
     const key = v + '|' + html + '|' + shown;
     if (key !== yDrawn || scroll) { yDrawn = key; listEl.innerHTML = html; }
@@ -1684,7 +1716,7 @@
     yFinding = true; yFound = null; drawSheet(false);
     let j = null;
     try { j = await (await fetch(q('/__gyeot/ytm/find?q=' + encodeURIComponent(yFindQ)), { cache: 'no-store' })).json(); } catch (e) { j = null; }
-    yFinding = false; yFound = j && Array.isArray(j.items) ? j : { items: [], why: '찾지 못했어요' };
+    yFinding = false; yFound = j && Array.isArray(j.items) ? j : { items: [], why: '찾지 못했어요' }; shown = 40;
     drawSheet(true);
   }
   /** A row of the queue: played (the app's ways), marked as on its way until the session says it plays, or said why not. */
@@ -1692,13 +1724,15 @@
     if (id < 0) { if (!yst.playing) ysend('play'); return; }
     const at = yst.queue.findIndex(it => +it.id === id);
     if (at >= 0 && at === yst.at) { if (!yst.playing) ysend('play'); return; }
-    yGoing = { id, at: Date.now() }; drawSheet(false);
+    yGoing = { id, at: Date.now(), title: (yst.queue[at] || {}).title || '' }; drawSheet(false);
     say('\'' + clip((yst.queue[at] || {}).title || '고른 곡', 20) + '\'(으)로 넘기는 중…', 2400);
     ysend('queue', { id });
     // (marked until the session plays it, or the app says no way did (its line, saidN), or 30 s: the app tries skipToQueueItem,
     // a song at a time, its media id and a search, the last two loading from the network for up to 5 s each)
     yGoing.said = ySaidN;
-    const done = () => { if (!yGoing || yGoing.id !== id) return; if (yst.queue[yst.at] && +yst.queue[yst.at].id === id) { yGoing = null; drawSheet(false); return; }
+    const done = () => { if (!yGoing || yGoing.id !== id) return;
+      const now = yst.shared ? yst.queue[yst.at] : null;
+      if (now && +now.id === id && now.title === yGoing.title || yGoing.title && yst.title === yGoing.title) { yGoing = null; drawSheet(false); return; }
       if (Date.now() - yGoing.at > 30000 || (ySaidN !== yGoing.said && yGoing.said >= 0)) { yGoing = null; drawSheet(false); return; } setTimeout(done, 400); };
     setTimeout(done, 400);
   }

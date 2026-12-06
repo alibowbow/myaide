@@ -33,7 +33,7 @@ public final class VoiceToolLog {
             }
             case "phone_apps" -> { if (!a.optString("query").isBlank()) line.append(' ').append(clip(a.optString("query"), SHORT)); }
             case "browser_control" -> line.append(' ').append(clip(a.optString("action"), 12));
-            case "torch" -> line.append(a.optBoolean("on") ? " on" : " off");
+            case "torch", "video_fullscreen" -> line.append(a.optBoolean("on", !"torch".equals(tool)) ? " on" : " off");
             case "device_alarm", "device_timer" -> { if (a.optBoolean("confirmed")) line.append(" confirmed"); }
             default -> {
                 for (String key : ENUMS) if (a.has(key) && a.optString(key).matches("[a-z_]{1,20}")) { line.append(' ').append(a.optString(key)); break; }
@@ -77,10 +77,10 @@ public final class VoiceToolLog {
         if (r.optBoolean("tap_to_open")) return "알림으로 열기";
         switch (tool) {
             case "phone_screen" -> {
-                JSONArray elements = r.optJSONArray("elements");
-                if (elements == null) return "";
+                // The reading as sent to the model: elements as an array, or as its lines (PhoneScreenText.compact).
+                if (!r.has("elements")) return "";
                 String app = r.optString("app_label", r.optString("app"));
-                return (app.isBlank() ? "" : clip(app, SHORT) + " · ") + "요소 " + elements.length() + "개";
+                return (app.isBlank() ? "" : clip(app, SHORT) + " · ") + "요소 " + PhoneScreenText.count(r) + "개";
             }
             case "phone_apps" -> { JSONArray apps = r.optJSONArray("apps"); return apps == null ? "" : "앱 " + apps.length() + "개"; }
             case "phone_action" -> {
@@ -93,7 +93,7 @@ public final class VoiceToolLog {
                 if ("press_enter".equals(r.optString("as"))) out.append(out.length() > 0 ? " · " : "").append("엔터 대신 검색 버튼");
                 else if ("search_key".equals(r.optString("pressed"))) out.append(out.length() > 0 ? " · " : "").append("엔터를 안 받아 검색 버튼");
                 JSONObject after = r.optJSONObject("screen_after");
-                if (after != null && after.optBoolean("ok", after.optJSONArray("elements") != null)) {
+                if (after != null && after.optBoolean("ok", after.has("elements"))) {
                     if (out.length() > 0) out.append(" · ");
                     String app = after.optString("app_label", after.optString("app"));
                     out.append("뒤 화면 ").append(app.isBlank() ? "읽음" : clip(app, SHORT));

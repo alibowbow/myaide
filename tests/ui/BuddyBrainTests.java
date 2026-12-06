@@ -64,7 +64,9 @@ public class BuddyBrainTests {
         View m = menu.getWindow().getDecorView();
         assertNotNull("quick brains", text(m, "빠른 두뇌"));
         assertNotNull("the app's AIs", text(m, "앱의 AI · 모델 직접 고르기"));
-        for (String ai : new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NVIDIA", "Antigravity", "Groq"}) assertNotNull(ai + " listed", text(m, ai));
+        for (String ai : new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NVIDIA", "Groq"}) assertNotNull(ai + " listed", text(m, ai));
+        // Too slow for a turn of talk (준, 2026-12-06: "안티그래비티 없애고 내가 선택한 모델로 바로 적용").
+        assertNull("no Antigravity", text(m, "Antigravity"));
         shot(m, "buddy_brain_menu");
         // An AI's models, one row each.
         var models = BrainPicker.class.getDeclaredMethod("models", Activity.class, Ui.class, Runnable.class, String.class); models.setAccessible(true);
@@ -186,6 +188,18 @@ public class BuddyBrainTests {
         assertFalse(DeviceActionRunner.naverStart(dev.jun.gyeot.core.DeviceActions.navigateTo(home, "car").launches.get(1)));
     }
 
+    /**
+     * 퍼레's two brains (준, 2026-12-06: "반사두뇌 아이디어 괜춘"): words that ask for thought are the chosen model's, after the quick
+     * brain's first word; chat, short lines and anything with a thing to do on the phone stay the quick brain's, with its tools.
+     */
+    @Test public void aQuestionToThinkAboutIsTheChosenModels() {
+        for (String deep : new String[]{"하늘은 왜 파란 거야?", "바다는 왜 짠 거야? 설명해 줘", "블랙홀이 뭔지 설명해 줄래", "아이폰이랑 갤럭시 차이가 뭐야",
+                "요즘 읽을 만한 책 추천해 줘", "어떻게 하면 잠을 잘 잘 수 있을까", "임진왜란 역사 좀 요약해 줘"})
+            assertTrue(deep, dev.jun.gyeot.core.BuddyDeep.wants(deep, BuddyTools.groups(deep, "")));
+        for (String quick : new String[]{"안녕", "왜?", "오늘 기분 어때?", "심심해", "노래 틀어 줘", "왜 노래가 안 나와?", "근처 맛집 추천해 줘",
+                "알람 어떻게 맞춰?", "엄마한테 전화해 줘", "내일 일정 알려 줘", "화면 밝기 어떻게 바꿔?"})
+            assertFalse(quick, dev.jun.gyeot.core.BuddyDeep.wants(quick, BuddyTools.groups(quick, "")));
+    }
     @Test public void chitchatGoesLight() {
         assertTrue("one line, not the whole list (" + BuddyPrompt.ACTS_LITE.length() + " vs " + BuddyPrompt.ACTS.length() + ")", BuddyPrompt.ACTS_LITE.length() * 10 < BuddyPrompt.ACTS.length());
         assertTrue(BuddyPrompt.wantsMore("할일: {\"tool\":\"more\"}"));
@@ -330,7 +344,7 @@ public class BuddyBrainTests {
         assertEquals("navigate", home.optString("tool")); assertEquals("walk", home.optString("mode")); assertEquals("집으로 안내할게!", BuddyTools.say(home));
         assertEquals("show_alarms", BuddyTools.act(new org.json.JSONArray().put(new org.json.JSONObject().put("name", "show_alarms").put("arguments", "{}"))).optString("tool"));
         assertNull(BuddyTools.act(new org.json.JSONArray()));
-        assertEquals(59, BuddyTools.TOOLS.length());
+        assertEquals(61, BuddyTools.TOOLS.length());
         // Every tool once, with its Korean description (준: "시킬 수 있는 목록 … 아직 부족").
         java.util.Set<String> names = new java.util.HashSet<>();
         for (int i = 0; i < BuddyTools.TOOLS.length(); i++) {
@@ -378,7 +392,7 @@ public class BuddyBrainTests {
         for (int i = 0; i < BuddyTools.PHONE.length(); i++) phone.add(BuddyTools.PHONE.getJSONObject(i).getJSONObject("function").getString("name"));
         for (int i = 0; i < BuddyTools.SELF.length(); i++) own.add(BuddyTools.SELF.getJSONObject(i).getJSONObject("function").getString("name"));
         assertEquals(java.util.Set.of("buddy_toy", "buddy_outfit", "buddy_move", "buddy_wish", "remember", "forget", "call_me", "quiet"), own);
-        assertEquals("each tool in one set", 59, phone.size() + own.size());
+        assertEquals("each tool in one set", 61, phone.size() + own.size());
         java.util.Set<String> both = new java.util.HashSet<>(phone); both.retainAll(own); assertTrue(both.isEmpty());
         for (String answer : new String[]{"coin", "dice", "pick", "calculator", "world_time", "count_days", "stopwatch", "day_recall"}) assertTrue("an answer that needs no app goes every turn: " + answer, phone.contains(answer));
         // 도구 묶음 (퍼레 두뇌 2.0 1단계): a turn sends the groups its words are about, the answers that need no app, and MORE.
@@ -407,8 +421,8 @@ public class BuddyBrainTests {
         org.json.JSONArray nothing = new org.json.JSONArray().put(new org.json.JSONObject().put("name", "nothing").put("arguments", "{}"));
         assertNull("nothing is no act", BuddyTools.act(nothing)); assertTrue(BuddyTools.nothing(nothing)); assertFalse(BuddyTools.nothing(new org.json.JSONArray()));
         org.json.JSONArray retry = BuddyTools.orNothing();
-        assertEquals(60, retry.length()); assertEquals("nothing", retry.getJSONObject(59).getJSONObject("function").getString("name"));
-        assertEquals("the full list stays as it was", 59, BuddyTools.TOOLS.length());
+        assertEquals(62, retry.length()); assertEquals("nothing", retry.getJSONObject(61).getJSONObject("function").getString("name"));
+        assertEquals("the full list stays as it was", 61, BuddyTools.TOOLS.length());
         // 준: "3번" — each sentence said as soon as it is written; a word or two waits for the next; no act text, digits kept.
         java.util.List<String> said = new java.util.ArrayList<>();
         BuddyTalk.Sentences s = new BuddyTalk.Sentences(said::add);
@@ -878,6 +892,40 @@ public class BuddyBrainTests {
         BuddyBoard.away();
     }
     /**
+     * Every toy is 퍼레's to have (준: "볼링이 있는데 없다고해": the brain saw fourteen of forty and "볼링" alone is the sport, so it had
+     * no tools and said there was none), and the dice asked for are thrown on the home screen, landing on the number said (준:
+     * "주사위 던져보라하면 말풍선으로 말로만 주사위 던져").
+     */
+    @Test public void hasEveryToyAndThrowsTheDice() throws Exception {
+        String all = BuddyBoard.allToys();
+        for (String t : new String[]{"볼링", "농구", "윷", "딱지", "제기", "주사위", "실로폰", "트램펄린"}) assertTrue(t + " in " + all, all.contains(t));
+        assertFalse("치우기 is not a toy", all.contains("치우기"));
+        assertTrue("the brain's tool lists them all", BuddyTools.TOOLS.toString().contains("볼링"));
+        for (String yes : new String[]{"볼링 하자", "나랑 볼링 칠래?", "퍼레야 볼링 있어?", "우리 농구 한 판 할까", "볼링 꺼내 봐", "볼링공 갖고 놀자"})
+            assertTrue(yes, BuddyTools.self(yes));
+        for (String no : new String[]{"볼링 치러 가자", "어제 볼링 쳤어", "농구 경기 봤어?", "낚시 가고 싶다"})
+            assertFalse(no, BuddyTools.self(no));
+
+        // Thrown at once while the home screen is in front, on the number said; never kept for later.
+        BuddyBoard.away();
+        assertFalse("not in front: not thrown", BuddyBoard.dice(new int[]{4}, 6));
+        java.util.List<String> calls = new java.util.ArrayList<>();
+        BuddyBoard.shown(calls::add);
+        assertTrue(calls.isEmpty());
+        assertTrue(BuddyBoard.dice(new int[]{4}, 6));
+        assertEquals(java.util.List.of("launcher.self({\"dice\":[4]})"), calls);
+        assertFalse("two dice: said only", BuddyBoard.dice(new int[]{2, 5}, 6));
+        assertFalse("a twenty-sided die: said only", BuddyBoard.dice(new int[]{17}, 20));
+        assertEquals(1, calls.size());
+        // From what the brain asked: the number said is the number thrown.
+        BuddyVoice.Outcome rolled = BuddyActs.run(org.robolectric.RuntimeEnvironment.getApplication(), new JSONObject().put("tool", "dice"), "주사위 던져 봐", false);
+        assertEquals(2, calls.size());
+        String n = calls.get(1).replaceAll("\\D", "");
+        assertTrue(calls.get(1), n.length() == 1 && n.charAt(0) >= '1' && n.charAt(0) <= '6');
+        assertTrue(rolled.say() + " says " + n, rolled.say().contains(n));
+        BuddyBoard.away();
+    }
+    /**
      * Food on its way (준, 2026-11-27: "배민에서 배달한걸 못알아채네", the status bar chip said 조리완료): a delivery app's notice read as
      * its stage and when it comes; ads, other apps and a rider at the shop are not "delivered".
      */
@@ -990,12 +1038,12 @@ public class BuddyBrainTests {
         dev.jun.gyeot.core.BuddyWorld.lived(w, "play", "yoga", -1.5, "넘어져서", t);
         assertEquals("yoga", dev.jun.gyeot.core.BuddyWorld.least(w, "play", t + 1000));
         assertFalse(dev.jun.gyeot.core.BuddyWorld.wish(w, "주사위", t));
-        assertTrue(dev.jun.gyeot.core.BuddyWorld.wish(w, "트램펄린", t));
-        assertFalse("not twice", dev.jun.gyeot.core.BuddyWorld.wish(w, "트램펄린", t));
+        assertTrue(dev.jun.gyeot.core.BuddyWorld.wish(w, "킥보드", t));
+        assertFalse("not twice", dev.jun.gyeot.core.BuddyWorld.wish(w, "킥보드", t));
         String words = dev.jun.gyeot.core.BuddyWorld.words(w, t + 2 * 3_600_000L);
-        assertTrue(words, words.contains("가진 장난감") && words.contains("장난감 공") && words.contains("트램펄린") && words.contains("요가"));
+        assertTrue(words, words.contains("가진 장난감") && words.contains("장난감 공") && words.contains("킥보드") && words.contains("요가"));
         // A week later the fondness has faded: today's whims decide more.
-        assertTrue(dev.jun.gyeot.core.BuddyWorld.wishes(w).contains("트램펄린"));
+        assertTrue(dev.jun.gyeot.core.BuddyWorld.wishes(w).contains("킥보드"));
         org.json.JSONObject wish = BuddyTools.act(new org.json.JSONArray().put(new org.json.JSONObject().put("name", "buddy_wish").put("arguments", "{\"thing\":\"썰매\"}")));
         assertEquals("buddy_wish", wish.optString("tool")); assertEquals("썰매, 소원 목록에 적어 둘게!", BuddyTools.say(wish));
     }
@@ -1662,12 +1710,15 @@ public class BuddyBrainTests {
             talk.start("[[\"user\",\"내일 부산 가\"],[\"assistant\",\"좋겠다! 조심히 다녀와\"]]");
             shadowOf(Looper.getMainLooper()).idle();
             assertEquals(1, ears.size());
+            talk.cued = "";
             ears.get(0).ready(); ears.get(0).heard("뭐 챙겨 갈까");
             until[0] = () -> !asks.isEmpty(); settle.run();
             assertEquals(1, asks.size());
+            // No "음…" the moment the words end (준: "퍼레 대화가 충분히 빨라서 프리셋 말을 많이 안 써도 될듯"): only a slow brain gets one.
+            assertEquals("no sound as the words end", "", talk.cued);
             assertTrue("the typed turns go along", asks.get(0).turns().stream().anyMatch(x -> x[1].equals("내일 부산 가")));
             assertNotNull("the user's own words may do a thing", asks.get(0).doIt());
-            // A slow brain: one more "음…" once 3.5 s have gone by with no sound, and only once.
+            // A slow brain: one "음…" once 3 s have gone by with no sound, and only once.
             talk.cued = "";
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(BuddyVoice.STILL_MS + 200));
             assertEquals("think", talk.cued);
@@ -2211,6 +2262,71 @@ public class BuddyBrainTests {
             assertFalse(bad, dev.jun.gyeot.core.BuddyMind.readable(bad));
         for (String good : new String[]{"오늘도 구름 낀 사천, 충전기 앞에서 냠냠 중이야.", "이 노래 좋다, 같이 들썩이자!", "와, 유튜브 영화관 거리 다녀왔어?", "YouTube 보고 왔구나, 재밌었어?"})
             assertTrue(good, dev.jun.gyeot.core.BuddyMind.readable(good));
+    }
+
+    /**
+     * 준, 2026-12-06 ("내가 말하자 말자 대답하는"): words written so far that end a sentence end what is said after 0.3 s of quiet,
+     * not 0.8; a breath before a word that goes on, a filler, or a hint grown stale (more said after it) keeps the 0.8 s.
+     */
+    @Test public void aFinishedSentenceEndsSooner() {
+        for (String whole : new String[]{"오늘 날씨 어때?", "엄마한테 전화해 줘", "응", "그래", "왜 그런 거야", "고마워", "같이 놀자", "그만", "몰라", "재밌다."})
+            assertTrue(whole, dev.jun.gyeot.core.SpeechEnd.whole(whole));
+        for (String more : new String[]{"", "음", "그리고", "오늘 날씨가", "엄마한테", "어제 갔는데", "추우니까", "그 노래 틀고", "집으로", "음…", "있잖아,", "다음 곡"})
+            assertFalse(more, dev.jun.gyeot.core.SpeechEnd.whole(more));
+        java.util.Random r = new java.util.Random(5);
+        java.util.function.IntFunction<short[]> voice = ms -> { short[] v = new short[16 * ms]; for (int i = 0; i < v.length; i++) v[i] = (short) (r.nextGaussian() * 40 + Math.sin(i * 2 * Math.PI * 140 / 16000) * 6000); return v; };
+        java.util.function.IntFunction<short[]> quiet = ms -> { short[] q = new short[16 * ms]; for (int i = 0; i < q.length; i++) q[i] = (short) (r.nextGaussian() * 40); return q; };
+        dev.jun.gyeot.core.Utterance plain = new dev.jun.gyeot.core.Utterance(7000), hinted = new dev.jun.gyeot.core.Utterance(7000), stale = new dev.jun.gyeot.core.Utterance(7000);
+        for (dev.jun.gyeot.core.Utterance u : new dev.jun.gyeot.core.Utterance[]{plain, hinted, stale}) { short[] q = quiet.apply(500), v = voice.apply(1000); u.add(q, q.length); u.add(v, v.length); }
+        hinted.hint(true); stale.hint(true);
+        short[] more = voice.apply(400); stale.add(more, more.length);
+        short[] pause = quiet.apply(450);
+        assertEquals("a sentence written whole: done after 0.3 s", dev.jun.gyeot.core.Utterance.State.DONE, hinted.add(pause, pause.length));
+        assertEquals("no words yet: a breath is not the end", dev.jun.gyeot.core.Utterance.State.SPEAKING, plain.add(pause, pause.length));
+        assertEquals("said on past the hint: not the end", dev.jun.gyeot.core.Utterance.State.SPEAKING, stale.add(pause, pause.length));
+        short[] rest = quiet.apply(500);
+        assertEquals("0.8 s still ends it", dev.jun.gyeot.core.Utterance.State.DONE, plain.add(rest, rest.length));
+    }
+
+    /**
+     * 준, 2026-12-06: "내 목소리가 누구게?" played the song '나는 누구'. The words that ask whose voice 퍼레 hears (not a song, a
+     * singer or a thing said), the verdict another voice needs before 퍼레 calls it a guest's, and its answers.
+     */
+    @Test public void whoseVoiceIsAskedAndToldHonestly() {
+        for (String asks : new String[]{"내 목소리가 누구게?", "내 목소리가 누군지 맞춰 봐", "내 목소리 알아?", "내 목소리 기억해?", "내 목소리 맞춰 봐", "나 누구게?", "내가 누구게", "내가 누군지 알아?",
+            "퍼레야 나 누구게", "그럼 나 누구게?", "나는 누구?", "지금 말하는 사람 누구야?", "나 알아보겠어?", "대장님이야 아니야?", "대장님 맞아 아니야", "나 대장님 맞아?", "내가 대장님 같아?", "대장님 목소리 맞아?"})
+            assertTrue(asks, dev.jun.gyeot.core.VoiceWho.asks(asks, "대장님"));
+        for (String not : new String[]{"나는 누구 틀어 줘", "나는 누구 노래 들려줘", "이 노래 누구 목소리야?", "이 목소리 누구야", "내 목소리 들려?", "대장님 아니야", "누구야", "하나 누구 거야", "엄마한테 전화해 줘",
+            "오늘 날씨 어때", "", "누구게", "어제 친구가 나 누군지 알아보겠냐고 물어봐서 한참 웃었잖아 그때 생각나", "내일 누구 만나"})
+            assertFalse(not, dev.jun.gyeot.core.VoiceWho.asks(not, "대장님"));
+        assertTrue("the user's own title", dev.jun.gyeot.core.VoiceWho.asks("나 선장님 맞아?", "선장님"));
+        assertFalse(dev.jun.gyeot.core.VoiceWho.asks(null, "대장님"));
+        // Another voice only when the phone could really tell.
+        dev.jun.gyeot.core.OwnerVoice.Who OWNER = dev.jun.gyeot.core.OwnerVoice.Who.OWNER, OTHER = dev.jun.gyeot.core.OwnerVoice.Who.OTHER;
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.OWNER, dev.jun.gyeot.core.VoiceWho.of(OWNER, 800, true, true));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, dev.jun.gyeot.core.VoiceWho.of(OTHER, 1500, false, false));
+        assertEquals("the log's 0.9 s", dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(OTHER, 900, false, false));
+        assertEquals("over a song", dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(OTHER, 3000, true, false));
+        assertEquals("the call's microphone", dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(OTHER, 3000, false, true));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.OwnerVoice.Who.SHORT, 300, false, false));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.NONE, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.OwnerVoice.Who.UNCHECKED, 3000, false, false));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.VoicePrint.Who.STRANGER));
+        assertEquals(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.of(dev.jun.gyeot.core.VoicePrint.Who.UNSURE));
+        // Its answers: sure only when the phone was, each short enough to say, with the user's own title.
+        for (dev.jun.gyeot.core.VoiceWho.Kind k : dev.jun.gyeot.core.VoiceWho.Kind.values()) for (int n = 0; n < 3; n++) {
+            String a = dev.jun.gyeot.core.VoiceWho.answer(k, null, "선장님", n);
+            assertTrue(k + ": " + a, a.length() >= 8 && a.length() <= 70);
+            assertFalse("the title that is set, not 대장님: " + a, a.contains("대장님"));
+            boolean sure = a.contains("맞아!") || a.contains("당연히") || a.contains("모를 리 없지");
+            assertEquals(k + ": " + a, k == dev.jun.gyeot.core.VoiceWho.Kind.OWNER, sure);
+        }
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, null, "대장님", 0).contains("다르게 들려"));
+        assertEquals("아까는 대장님 목소리를 확인했어. 방금 말은 누구 목소리인지 모르겠어.", dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, dev.jun.gyeot.core.VoiceWho.Kind.OWNER, "대장님", 0));
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.UNSURE, null, "대장님", 0).contains("못 가렸어"));
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.NONE, null, "", 0).contains("내 목소리 등록"));
+        assertTrue(dev.jun.gyeot.core.VoiceWho.answer(dev.jun.gyeot.core.VoiceWho.Kind.DEAF, null, "대장님", 0).contains("휴대폰 인식기"));
+        assertEquals("목소리: 방금 말은 등록된 대장님 목소리와 달라.", dev.jun.gyeot.core.VoiceWho.line(dev.jun.gyeot.core.VoiceWho.Kind.OTHER, "대장님"));
+        assertEquals("", dev.jun.gyeot.core.VoiceWho.line(null, "대장님"));
     }
 
     /** 내 목소리 (준: "내 목소리를 알아볼 수 있게해줘"): three sentences to read, compact rows; a sentence cut from the microphone. */

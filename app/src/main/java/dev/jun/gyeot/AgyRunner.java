@@ -32,10 +32,20 @@ import org.json.JSONObject;
 final class AgyRunner {
     private AgyRunner() {}
     static final String WORK = "/root/gyeot-work";
-    record Result(String text, String conversation, boolean usedTools) {}
+    /** heard: the user's added words handed to agy at a tool call this turn (AgySteering): they are in the room before the answer. */
+    record Result(String text, String conversation, boolean usedTools, int heard) {}
 
     static Result run(Context c, String model, String effort, String conversation, String prompt, WorkTools tools,
             Consumer<String> onText, Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel, long timeoutMs) throws Exception {
+        return run(c, model, effort, conversation, prompt, tools, onText, onStage, guard, cancel, timeoutMs, null, "");
+    }
+    /**
+     * The same with the 작업창 room's added instructions (steering, steer id from AgySteering.id, told in the prompt): one sent while
+     * agy works reaches it at its next call of the app's tools, not after the whole turn (준: "추가메세지 보낸게 바로 반영이 안돼").
+     */
+    static Result run(Context c, String model, String effort, String conversation, String prompt, WorkTools tools,
+            Consumer<String> onText, Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel, long timeoutMs,
+            dev.jun.gyeot.core.WorkSteering steering, String steerId) throws Exception {
         if (!AntigravityCli.installed(c)) throw new IllegalStateException("Antigravity CLI가 설치되지 않았어요. 설정 → Antigravity에서 설치하고 로그인해 주세요.");
         String m = model == null || model.isBlank() || AntigravityAccount.DEFAULT.equals(model) ? "" : model;
         if (!m.isEmpty() && !m.matches("[a-z0-9][a-z0-9._-]{1,120}")) throw new IllegalArgumentException("Antigravity 모델 이름을 확인해 주세요.");
@@ -43,10 +53,12 @@ final class AgyRunner {
         if (!e.isEmpty() && !e.matches("[a-z0-9_-]{1,20}")) e = "";
         String id = conversation == null ? "" : conversation.strip();
         if (!id.isEmpty() && !id.matches("[A-Za-z0-9._:-]{4,200}")) id = "";
-        Bridge bridge = tools != null && tools.declarations().length() > 0 ? new Bridge(tools, onStage, guard) : null;
+        Bridge bridge = tools != null && tools.declarations().length() > 0 ? new Bridge(tools, onStage, guard, steering, steerId) : null;
         try {
+            long begun = System.currentTimeMillis(); long[] firstLine = {0}, firstWord = {0};
             prepare(c, bridge);
             Process p = LinuxRuntime.start(c, LinuxRuntime.rootfs(c), command(m, e, id), AntigravityCli.env());
+            long started = System.currentTimeMillis();
             if (cancel != null) cancel.set(p::destroyForcibly);
             try (OutputStream in = p.getOutputStream()) {
                 in.write(message(prompt).getBytes(StandardCharsets.UTF_8));
@@ -58,6 +70,7 @@ final class AgyRunner {
                 BufferedReader out = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
                 for (String line; (line = out.readLine()) != null; ) {
                     if (guard != null) guard.run();
+                    if (firstLine[0] == 0) firstLine[0] = System.currentTimeMillis();
                     String t = line.strip(); if (!t.startsWith("{")) { if (other.length() < 4000) other.append(t).append('\n'); continue; }
                     JSONObject ev; try { ev = new JSONObject(t); } catch (Exception notJson) { continue; }
                     String conv = ev.optString("conversation_id", ev.optString("session_id", ""));
@@ -66,7 +79,7 @@ final class AgyRunner {
                     if ("step_update".equals(kind)) {
                         JSONObject step = ev.optJSONObject("step_update"); if (step == null) continue;
                         String type = step.optString("step_type");
-                        if ("agent_response".equals(type)) { String d = step.optString("text_delta"); if (!d.isEmpty()) { text.append(d); if (onText != null) onText.accept(d); } }
+                        if ("agent_response".equals(type)) { String d = step.optString("text_delta"); if (!d.isEmpty()) { if (firstWord[0] == 0) firstWord[0] = System.currentTimeMillis(); text.append(d); if (onText != null) onText.accept(d); } }
                         else if ("tool".equals(type) && onStage != null) onStage.accept("Antigravity가 도구를 쓰는 중");
                     } else if ("result".equals(kind)) {
                         JSONObject r = ev.optJSONObject("result"); if (r == null) r = new JSONObject();
@@ -77,6 +90,9 @@ final class AgyRunner {
                     }
                 }
                 p.destroy();
+                long end = System.currentTimeMillis();
+                last = String.format(Locale.ROOT, "agy 띄우기 %.1f초 · 첫 출력 %.1f초 · 첫 글자 %.1f초 · 끝 %.1f초", (started - begun) / 1000.0,
+                    firstLine[0] == 0 ? -1 : (firstLine[0] - begun) / 1000.0, firstWord[0] == 0 ? -1 : (firstWord[0] - begun) / 1000.0, (end - begun) / 1000.0);
                 if (ok == null) {
                     if (System.currentTimeMillis() > until) throw new IllegalStateException("Antigravity가 제때 답하지 않았어요.");
                     String why = LinuxTerminal.plain(other.toString()).strip();
@@ -86,7 +102,7 @@ final class AgyRunner {
                 if (!ok) throw new IllegalStateException("Antigravity가 답하지 못했어요: " + clip(failure.isBlank() ? answer : failure));
                 String whole = text.length() > 0 ? text.toString() : answer;
                 if (text.length() == 0 && !whole.isEmpty() && onText != null) onText.accept(whole);
-                return new Result(whole.strip(), found, bridge != null && bridge.used);
+                return new Result(whole.strip(), found, bridge != null && bridge.used, bridge == null ? 0 : bridge.heard);
             } finally { p.destroyForcibly(); }
         } finally { if (bridge != null) bridge.close(); }
     }
@@ -96,6 +112,10 @@ final class AgyRunner {
      * (message). A prompt passed as an argument stops at Linux's 128 KiB for one argument ("Argument list too long"): the AI
      * 브라우저's step (its page, the last pages and the request) passed that from its second step on a long page.
      */
+    /** Where the last turn's time went (agy started, its first line, its first words, its end), for the phone log. */
+    static volatile String last = "";
+    /** " (that)" after an answer by Antigravity (by is who answered, BuddyTalk.CUSTOM_BY), else "". */
+    static String timing(String by) { return by != null && by.contains("Antigravity") && !last.isEmpty() ? " (" + last + ")" : ""; }
     static String command(String model, String effort, String conversation) {
         return "cd " + WORK + " && exec " + AntigravityCli.BINARY + " --input-format stream-json --output-format stream-json --agent gyeot --disable-slash-commands"
             + (conversation.isEmpty() ? "" : " --conversation " + conversation) + (model.isEmpty() ? "" : " --model " + model) + (effort.isEmpty() ? "" : " --effort " + effort);
@@ -138,10 +158,12 @@ final class AgyRunner {
 
     /** The app's side of the MCP server: JSON-RPC over HTTP on 127.0.0.1, answered with the turn's WorkTools. */
     static final class Bridge implements AutoCloseable {
-        final int port; final String token; volatile boolean used;
+        final int port; final String token; volatile boolean used; volatile int heard;
         private final ServerSocket server; private final WorkTools tools; private final Consumer<String> onStage; private final Runnable guard;
-        Bridge(WorkTools tools, Consumer<String> onStage, Runnable guard) throws Exception {
-            this.tools = tools; this.onStage = onStage; this.guard = guard;
+        private final dev.jun.gyeot.core.WorkSteering steering; private final String steerId;
+        Bridge(WorkTools tools, Consumer<String> onStage, Runnable guard) throws Exception { this(tools, onStage, guard, null, ""); }
+        Bridge(WorkTools tools, Consumer<String> onStage, Runnable guard, dev.jun.gyeot.core.WorkSteering steering, String steerId) throws Exception {
+            this.tools = tools; this.onStage = onStage; this.guard = guard; this.steering = steering; this.steerId = steerId == null ? "" : steerId;
             byte[] b = new byte[24]; new SecureRandom().nextBytes(b); StringBuilder t = new StringBuilder(); for (byte x : b) t.append(String.format(Locale.ROOT, "%02x", x)); token = t.toString();
             server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")); port = server.getLocalPort();
             Thread accept = new Thread(this::serve, "agy-mcp"); accept.setDaemon(true); accept.start();
@@ -184,6 +206,15 @@ final class AgyRunner {
                         JSONObject p = msg.optJSONObject("params"); String name = p == null ? "" : p.optString("name");
                         if (!tools.supports(name)) yield new JSONObject().put("content", new JSONArray().put(new JSONObject().put("type", "text").put("text", "이 도구는 없어요: " + name))).put("isError", true);
                         if (guard != null) guard.run();
+                        // The user's added words first: this call is not run, agy reads them and decides again (AgySteering).
+                        if (steering != null && !steerId.isEmpty() && steering.pending()) {
+                            JSONArray added = steering.take();
+                            if (added.length() > 0) {
+                                heard += dev.jun.gyeot.core.AgySteering.users(added);
+                                if (onStage != null) onStage.accept("추가 지시를 Antigravity에 전하는 중");
+                                yield new JSONObject().put("content", new JSONArray().put(new JSONObject().put("type", "text").put("text", dev.jun.gyeot.core.AgySteering.answer(added, steerId).toString()))).put("isError", false);
+                            }
+                        }
                         if (onStage != null) onStage.accept(WorkTools.stage(name));
                         used = true;
                         JSONObject out = tools.run(name, p.optJSONObject("arguments") == null ? new JSONObject() : p.optJSONObject("arguments"));

@@ -1,16 +1,23 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.BrowserSpoken;
 import dev.jun.gyeot.core.DecisionPhone;
+import dev.jun.gyeot.core.DialCall;
 import dev.jun.gyeot.core.GroqLimits;
 import dev.jun.gyeot.core.Limits;
 import dev.jun.gyeot.core.MicShare;
+import dev.jun.gyeot.core.OwnerReach;
+import static dev.jun.gyeot.core.Jsons.obj;
 import dev.jun.gyeot.core.NimProtocol;
 import dev.jun.gyeot.core.VoiceDecision;
 import dev.jun.gyeot.core.VoiceFast;
+import dev.jun.gyeot.core.VideoScreen;
+import dev.jun.gyeot.core.VoiceWords;
 import dev.jun.gyeot.core.VoiceSteps;
 import dev.jun.gyeot.core.SpeechGate;
 import dev.jun.gyeot.core.SpokenModels;
 import dev.jun.gyeot.core.VoiceControl;
+import dev.jun.gyeot.core.VoiceBrief;
 import dev.jun.gyeot.core.WorkBook;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,6 +40,605 @@ import org.json.JSONObject;
  */
 final class VoiceControlRegression {
     private static int checked;
+    /**
+     * 내 목소리면 바로 걸고 보내기 (준: "전화걸기도 가능하게 해줘", "이제 내목소리 화자인식기능 붙였으니", "전화걸기 카톡보내기 기능"):
+     * the words read for who and what, done with no question only in the owner's checked voice, never money, a post or an
+     * undoing, and over music only as an order.
+     */
+    /**
+     * 내 목소리 전화 without 전화 권한 (2026-12-05: 0.4.748 with CALL_PHONE was refused at install as a phishing app): the dialer's
+     * call button is pressed only while it shows that very number, by its whole name, once.
+     */
+    /**
+     * 2026-12-05 12:37~12:45 폰 기록 (펼친 폴드, 길안내·유튜브 뮤직 중): "홈 홈으로 가 줘. 홈 화면" go_home 98% dropped as a mere name;
+     * TradingView in front, "와치리스트 켜 줘, 트레이딩뷰에서" and three more ways handed to the main chat four times while the
+     * screen never moved; "트레이딩 뷰 와치 리스트 눌러 줘" found no button.
+     */
+    /**
+     * 2026-12-05 15:38 기록 (준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼", "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"):
+     * "와치리스트 들어가죠." went to the main chat and its briefing was read aloud; a finished job said "… 끝났어! 눌러 봐요." aloud.
+     */
+    /**
+     * 준 2026-12-05 저녁: "Ai브라우저 화면을 띄운상태인데 음성조작으로 브라우저 자유자재 조작이 안돼" ("현재 화면에 보이는 브라우저에서 탭을
+     * 하나 새로 띄워 줘" went to the main chat: "지금 보이는 브라우저에 새 탭을 직접 띄울 수는 없어요"), "모든 기능이 에이전트가 사용하기
+     * 쉽게 …": the screen in front with its own AI (FrontAgent) takes the words; the AI 브라우저's short orders are done at once.
+     */
+    private static void front1205() throws Exception {
+        java.util.Map<String, BrowserSpoken.Order> orders = new java.util.LinkedHashMap<>();
+        orders.put("새 탭 띄워 줘", BrowserSpoken.Order.NEW_TAB);
+        orders.put("현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘.", BrowserSpoken.Order.NEW_TAB);
+        orders.put("AI 브라우저에서 새 탭 열어줘", BrowserSpoken.Order.NEW_TAB);
+        orders.put("새 탭", BrowserSpoken.Order.NEW_TAB);
+        orders.put("탭 하나 더 열어 줘", BrowserSpoken.Order.NEW_TAB);
+        orders.put("새 탭 띄우죠", BrowserSpoken.Order.NEW_TAB);
+        orders.put("탭 닫아 줘", BrowserSpoken.Order.CLOSE_TAB);
+        orders.put("이 탭 닫아", BrowserSpoken.Order.CLOSE_TAB);
+        orders.put("새로고침해 줘", BrowserSpoken.Order.RELOAD);
+        orders.put("새로 고침", BrowserSpoken.Order.RELOAD);
+        orders.put("뒤로 가 줘", BrowserSpoken.Order.BACK);
+        orders.put("이전 페이지로", BrowserSpoken.Order.BACK);
+        orders.put("앞으로 가 줘", BrowserSpoken.Order.FORWARD);
+        orders.put("아래로 내려 줘", BrowserSpoken.Order.DOWN);
+        orders.put("좀 내려 줘", BrowserSpoken.Order.DOWN);
+        orders.put("스크롤 내려", BrowserSpoken.Order.DOWN);
+        orders.put("위로 올려 줘", BrowserSpoken.Order.UP);
+        orders.put("맨 위로", BrowserSpoken.Order.TOP);
+        orders.put("맨 아래로 가 줘", BrowserSpoken.Order.BOTTOM);
+        for (var e : orders.entrySet()) check(BrowserSpoken.of(e.getKey()) == e.getValue(), "the browser's own order: " + e.getKey() + " → " + BrowserSpoken.of(e.getKey()));
+        // More than one of them, or something else, is the browser AI's (it opens tabs, finds sites, presses and reads).
+        for (String w : new String[]{"AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.", "다음 페이지로 가 줘", "AI 타임스 사이트 들어가 줘", "로그인 버튼 눌러 줘",
+                "창 내려 줘", "사랑을 내려 줘 하늘에서", "탭댄스 열어 줘", "유튜브 열어 줘", "이 기사 요약해 줘", "홈 화면 가 줘", "다음 곡"})
+            check(BrowserSpoken.of(w) == null, "the browser AI's, not a short order: " + w);
+        check(!BrowserSpoken.done(BrowserSpoken.Order.NEW_TAB).isEmpty(), "what it did is said on the screen");
+        // The model and 디시전 hear the screen in front, and hand its orders to its AI.
+        String line = VoiceControl.frontLine("AI 브라우저", true);
+        String in = VoiceControl.input(new VoiceControl.Moment("", false, "", false, List.of(), List.of(), line), "새 탭 띄우고 AI 타임스 들어가 줘");
+        check(in.contains("앞 화면: AI 브라우저") && in.contains("ask"), "the model is told the AI 브라우저 is in front: " + in);
+        check(!VoiceControl.input(new VoiceControl.Moment("", false, "", false, List.of(), List.of()), "다음 곡").contains("앞 화면"), "nothing said with no such screen");
+        check(VoiceControl.frontLine("영상 대화", false).contains("질문") && VoiceControl.frontLine("", true).isEmpty(), "a chat's line, and none without a name");
+        VoiceDecision.Options browser = VoiceDecision.options("현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘", List.of(), null, List.of(), false, "AI 브라우저", true);
+        check(browser.criteria().get("ask_ai").contains("AI 브라우저") && browser.criteria().get("ask_ai").contains("new tab"), "디시전's ask_ai names the browser in front: " + browser.criteria().get("ask_ai"));
+        check(VoiceDecision.options("이 영상 요약해 줘", List.of(), null, List.of(), false, "영상 대화", false).criteria().get("ask_ai").contains("영상 대화"), "and a chat in front");
+        check(VoiceDecision.options("뉴스 알려 줘", List.of(), null, List.of()).criteria().get("ask_ai").contains("answers aloud"), "with none, the main chat's hand-over as before");
+        // "앱" says the phone's app, not a site in the browser.
+        for (String w : new String[]{"트레이딩뷰 앱 열어 줘", "카톡 어플에서 엄마 찾아 줘", "TradingView app 열어"}) check(VoiceControl.namesApp(w), "calls it an app: " + w);
+        for (String w : new String[]{"트레이딩뷰 들어가 줘", "AI 타임스 사이트 들어가 줘", "새 탭 띄워 줘"}) check(!VoiceControl.namesApp(w), "no app said: " + w);
+    }
+    /**
+     * 준: "음악나오거나 운전할때 당 주변소음 상황에서 목소리 인식을 잘 못하고 아무 반응이 없을때가 많아". The gate read the whole band's
+     * level, and road noise is mostly rumble: a voice as loud as the noise stood +3 dB over the floor where 9 was needed, so the gate
+     * never opened. 음성조작's gate (SpeechGate.voice) reads above 300 Hz with 6 dB: here, made car noise (rumble and a 90 Hz hum)
+     * and a made voice (a 130 Hz glottal buzz through three formants, in syllables); the full simulation with real speech clips is
+     * in SpeechGate's note.
+     */
+    /**
+     * 2026-12-05 18:45 (music on, 준's checked voice): "진주보다 원래 테슬라 충전소 안내해 줘" went to a misheard name; 10 s later
+     * "충주보다 아울렛 테슬라 충전소" was ignored (디시전 58%) and "진주 모다아울렛 슈퍼차저" took Nemotron Ultra 10 s. A place named
+     * alone right after this mode started guidance is where to go instead (VoiceWords.rerouted).
+     */
+    private static void reroute1205() {
+        String first = "진주보다 원래 테슬라 충전소";
+        check("충주보다 아울렛 테슬라 충전소".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 10_000, true, true)), "the log's correction 10 s on, owner over music");
+        check("진주 모다아울렛 슈퍼차저".equals(VoiceWords.rerouted("진주 모다아울렛 슈퍼차저", "충주보다 아울렛 테슬라 충전소", 12_000, true, true)), "the log's second correction (shares 아울)");
+        check("진주 모다아울렛 슈퍼차저".equals(VoiceWords.rerouted("진주 모다아울렛 슈퍼차저로.", first, 5_000, false, false)), "a particle and a stop are dropped");
+        check("사천역".equals(VoiceWords.rerouted("아니, 사천역", "사천집", 20_000, false, false)), "아니, … needs no likeness");
+        check("사천공항".equals(VoiceWords.rerouted("거기 말고 사천공항", "집", 20_000, false, false)), "거기 말고 …");
+        check("".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 61_000, false, true)), "more than a minute on: not a correction");
+        check("".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, -1, false, true)), "no guidance started by this mode");
+        check("".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 10_000, true, false)), "over music a voice not checked as the owner's");
+        check("충주보다 아울렛 테슬라 충전소".equals(VoiceWords.rerouted("충주보다 아울렛 테슬라 충전소", first, 10_000, false, false)), "a quiet car: any voice");
+        for (String no : new String[]{"저기 주유소", "다음 휴게소", "휴게소", "주유소", "저기 휴게소 있다", "진주 휴게소 들를까?", "배고프다 휴게소 가자",
+                "진주 모다아울렛 슈퍼차저 가는 길에 커피 사 가자", "엄청 막히네", "테슬라 충전소 몇 개 남았어"})
+            check("".equals(VoiceWords.rerouted(no, first, 10_000, false, true)), "not a correction: " + no);
+        check("진주 모다아울렛".equals(VoiceWords.rerouted("진주 모다아울렛", first, 10_000, false, true)), "an outlet by its name");
+        check("".equals(VoiceWords.rerouted("사천역", "집", 10_000, false, true)), "nothing like where it went and no 아니: the model's");
+        check(!"".equals(VoiceWords.rerouted("남해 휴게소", "남해고속도로 휴게소", 10_000, false, true)), "a name ending like a verb stem (남해) stays a name");
+    }
+
+    /**
+     * 2026-12-06 02:57~02:58 (홈 화면, then YouTube playing ‘LPG’): "들판에 하이파이 가죠." ignored (디시전 56%), "LPG 재생기 가져." played
+     * ‘LPG’ on YouTube (play 64%), "알피지 말고 엘피 플레이어." 24.6 s in 디시전 → Nemotron Ultra for nothing, "들판의 LP 플레이어" ignored;
+     * "다시 홈 화면으로 가죠." took 디시전 (go_home 97%) instead of the quick way. The LP page (들퍼레 하이파이) by its names, no model.
+     */
+    private static void lp1206() throws Exception {
+        for (String w : new String[]{"우측 LP 재생기 가족", "우측 LP 플레이어 들어가죠.", "즉, 들펄의 하이파이 가조", "들판에 하이파이 가죠.", "LPG 재생기 가져.", "알피지 말고 엘피 플레이어.", "들판의 LP 플레이어", "들퍼레 하이파이 가자",
+                "하이파이 가자", "LP 플레이어 열어 줘", "엘피 페이지로 넘겨 줘", "턴테이블 보여 줘", "LP 페이지로 가 줘", "아니 LP 재생기", "들퍼레 하이파이"}) {
+            for (boolean playing : new boolean[]{false, true}) {
+                dev.jun.gyeot.core.VoiceWords.Local l = local(w, false, playing, false);
+                same("do", l.kind(), "the LP page, no model" + (playing ? " (over music)" : "") + ": " + w);
+                same("home_page", l.act().optString("tool"), "its act: " + w);
+                same("LP", l.act().optString("page"), "its page: " + w);
+            }
+        }
+        for (String w : new String[]{"LPG 충전소 가자", "LPG", "하이파이", "LP", "엘피 판 샀어", "턴테이블 위에 돌아가는", "레코드 가게 가자", "카세트 테이프 어디 있지?", "LPG 틀어 줘"})
+            check(!VoiceWords.lpPage(w), "not the LP page: " + w);
+        does("다시 홈 화면으로 가죠.", false, false, "do", "phone_key", "key", "home");
+        does("다시 홈 화면으로 가죠.", true, false, "do", "phone_key", "key", "home");
+        for (String[] sample : new String[][]{
+                {"우측 LP 플레이어에서 안노로 입춘 틀어줘", "안노로 입춘"},
+                {"들퍼레 하이파이에서 한로로 입춘 틀어줄래?", "한로로 입춘"},
+                {"여기서 한로로 입춘 틀어줘.", "한로로 입춘"}, {"아이유 밤편지 틀어 줘", "아이유 밤편지"}}) {
+            boolean explicit = sample[0].contains("에서");
+            for (boolean visible : new boolean[]{false, true}) {
+                var l = VoiceWords.local(sample[0], false, true, false, List.of(), null, List.of(), visible);
+                if (explicit || visible) {
+                    same("lp_song", l.act().optString("tool"), "LP song without a model: " + sample[0]);
+                    same(sample[1], l.act().optString("query"), "only the heard song");
+                } else check(!"do".equals(l.kind()), "no LP context off the page");
+            }
+        }
+        for (String w : new String[]{"유튜브에서 한로로 입춘 틀어줘", "유튜브 뮤직에서 한로로 입춘 틀어줘",
+                "멜론에서 아이유 틀어줘", "다음 곡 틀어줘", "여기서 노래 틀어주고 엄마한테 문자 보내", "아이유 뮤비 틀어줘"}) {
+            var l = VoiceWords.local(w, false, true, false, List.of(), null, List.of(), true);
+            check(l.act() == null || !"lp_song".equals(l.act().optString("tool")), "not an LP song: " + w);
+        }
+        same("ask", local("내비 동료 해줘", false, false, true).kind(), "ask about misheard end during guidance");
+        check(!"ask".equals(local("내비 동료 해줘", false, false, false).kind()), "no guidance to end");
+        check(!"ask".equals(local("내비 동료 해줘", true, false, true).kind()), "not from the navigation speaker");
+        for (String w : new String[]{"세로 고정으로 바꿔줘", "화면 가로 고정으로 바꿔줘", "다시 세로 고정으로 바꾸죠."}) {
+            var r = local(w, false, false, false);
+            same("rotation", r.act().optString("tool"), "orientation lock without a model: " + w);
+            same(w.contains("가로") ? "landscape" : "portrait", r.act().optString("mode"), "direction heard");
+        }
+        check(VoiceDecision.options("LPG 재생기 가져", List.of(), null, List.of()).criteria().containsKey("lp_page"), "디시전 has the LP page to pick");
+    }
+
+    /**
+     * 2026-12-06 05:37 (TradingView in front): 준's "일봉으로 바꿔줘" was written "일본어로 바꿔줘." (준: "일봉으로 바꿔줘를
+     * 일본으로 바꿔줘;;;"). With a chart app in front an order's misheard candle word is the candle, and the phone job is told
+     * the chart's interval; anywhere else, or words about Japan, a language or a market, stay as heard.
+     */
+    /**
+     * 2026-12-06 11:27~11:38 기록 (준: "응 해줘가 안 뜨게 해줘"): a site said opened only a search or only Chrome, a channel said
+     * over YouTube was ignored, the same ask became two phone jobs, "유튜브 꺼져." was asked about, a destination kept "안내
+     * 종료하고", a place not saved only opened Naver Map's search, and a search said over 쿠팡 went to the main chat.
+     */
+    private static void web1206() {
+        // A site, and the browser said with it.
+        dev.jun.gyeot.core.VoiceWords.Site s = dev.jun.gyeot.core.VoiceWords.siteSaid("크롬에서 특이점이 온다 갤러리 들어가죠.");
+        check(s != null && s.name().equals("특이점이 온다 갤러리") && s.browser().equals("com.android.chrome"), "a site in Chrome: " + s);
+        s = dev.jun.gyeot.core.VoiceWords.siteSaid("특이점이 온다 갤러리 접속만 하지 말고 엔터 쳐서 들어가죠.");
+        check(s != null && s.name().equals("특이점이 온다 갤러리") && s.browser().isEmpty(), "go-in words are not the name: " + s);
+        s = dev.jun.gyeot.core.VoiceWords.siteSaid("크롬에서 네이버 들어가 줘");
+        check(s != null && s.name().equals("네이버"), "with a browser named any name is a site: " + s);
+        s = dev.jun.gyeot.core.VoiceWords.siteSaid("삼성 인터넷으로 AI 타임스 열어 줘");
+        check(s != null && s.browser().equals("com.sec.android.app.sbrowser"), "삼성 인터넷: " + s);
+        for (String w : new String[]{"내 갤러리 열어 줘", "네이버 들어가 줘", "크롬 열어 줘", "사진 갤러리 열어 줘", "크롬에서 그거 하고 저거 들어가 줘"})
+            check(dev.jun.gyeot.core.VoiceWords.siteSaid(w) == null, "no site: " + w + " → " + dev.jun.gyeot.core.VoiceWords.siteSaid(w));
+        String sing = "https://gall.dcinside.com/mgallery/board/lists/?id=thesingularity";
+        same(sing, dev.jun.gyeot.core.WebSites.url("특이점이 온다 갤러리"), "the gallery's own address");
+        same(sing, dev.jun.gyeot.core.WebSites.url("드립잼이 온다 갤러리"), "misheard by a sound or two");
+        same(sing, dev.jun.gyeot.core.WebSites.url("특갤"), "its short name");
+        same("https://bbs.ruliweb.com", dev.jun.gyeot.core.WebSites.url("루리웹"), "a known community");
+        check(dev.jun.gyeot.core.WebSites.searched(dev.jun.gyeot.core.WebSites.url("AI 타임스")), "an unknown site is the first result");
+        check(dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("%5CAI") && dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("kl=kr-kr"), "ducky, Korean first: " + dev.jun.gyeot.core.WebSites.url("AI 타임스"));
+        check(!dev.jun.gyeot.core.WebSites.url("루리웹 갤러리").equals(sing), "another gallery is not this one");
+        same("", dev.jun.gyeot.core.WebSites.browser("지도"), "no browser");
+        dev.jun.gyeot.core.VoiceWords.Local l = local("크롬에서 특이점이 온다 갤러리 들어가죠.", false, false, false);
+        check(l.act() != null && "open_url".equals(l.act().optString("tool")) && sing.equals(l.act().optString("url")) && "com.android.chrome".equals(l.act().optString("browser")), "the 11:27 words open the gallery in Chrome: " + l.act());
+        same("Chrome에서 ‘특이점이 온다 갤러리’ 열었어요", l.say(), "said");
+        l = local("특이점이 온다 갤러리 들어가 줘.", false, false, false);
+        check(l.act() != null && sing.equals(l.act().optString("url")) && l.act().optString("browser").isEmpty(), "no browser said: the phone's own: " + l.act());
+        l = local("AI 타임스 사이트 들어가 줘", false, false, false);
+        check(l.act() != null && l.say().endsWith("첫 검색 결과"), "an unknown site says it is the first result: " + l.say());
+        // A channel, and its newest video.
+        same("백원자", dev.jun.gyeot.core.VoiceWords.channelSaid("백원자 채널 가죠."), "11:32");
+        same("배그원자", dev.jun.gyeot.core.VoiceWords.channelSaid("배그원자 채널 들어가 줘."), "11:32 again");
+        same("백원자", dev.jun.gyeot.core.VoiceWords.channelSaid("유튜브에서 백원자 채널 들어가 줘."), "after 유튜브에서");
+        for (String w : new String[]{"채널 돌려 줘", "이 채널 들어가 줘", "구독 채널 보여 줘", "백원자 채널 어때?", "백원자 채널 구독해 줘", "다음 채널"})
+            same("", dev.jun.gyeot.core.VoiceWords.channelSaid(w), "no channel: " + w);
+        l = local("백원자 채널 가죠.", false, false, false);
+        check(l.act() != null && "youtube_channel".equals(l.act().optString("tool")) && "백원자".equals(l.act().optString("name")), "a channel is opened, not ignored: " + l.act());
+        for (String w : new String[]{"최신 영상 재생해 줘.", "여기서 최신 영상 재생해 줘.", "최근 영상 틀어 줘", "제일 최신 영상 보여 줘"}) check(dev.jun.gyeot.core.VoiceWords.latestSaid(w), "newest video: " + w);
+        for (String w : new String[]{"최신 뉴스 알려 줘", "영상 틀어 줘", "최신 영상 어때?"}) check(!dev.jun.gyeot.core.VoiceWords.latestSaid(w), "not the newest video: " + w);
+        // The same ask while it runs is one job.
+        check(dev.jun.gyeot.core.BuddyJobs.sameAsk("최신 영상 재생해 줘.", "여기서 최신 영상 재생해 줘."), "said twice, 여기서 the second time");
+        check(!dev.jun.gyeot.core.BuddyJobs.sameAsk("최신 영상 재생해 줘.", "다시 최신 영상 재생해 줘."), "다시: meant twice");
+        check(!dev.jun.gyeot.core.BuddyJobs.sameAsk("최신 영상 재생해 줘.", "구독 버튼 눌러 줘."), "another ask");
+        // "유튜브 꺼져." in 준's voice: never asked; the app said is the one closed.
+        same("유튜브", dev.jun.gyeot.core.VoiceWords.shuts("유튜브 꺼져."), "꺼져 closes");
+        org.json.JSONObject close = dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "close_app");
+        org.json.JSONObject meant = dev.jun.gyeot.core.VoiceWords.meant(close, "유튜브 꺼져.");
+        same("유튜브", meant.optString("app"), "the app said fills a close with none");
+        check(!VoiceControl.confirmFirst(close, true, "유튜브 꺼져.", true), "11:34: in 준's voice, never asked");
+        check(!VoiceControl.confirmFirst(meant, true, "유튜브 꺼져.", false), "with the app said, not asked either");
+        check(!VoiceControl.confirmFirst(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "navigate_end"), true, "이제 끝내자", true), "the end of guidance in 준's voice: not asked");
+        check(VoiceControl.confirmFirst(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "navigate_end"), true, "이제 끝내자", false), "a lyric's 끝내자 in another voice: still asked");
+        check(VoiceControl.confirmFirst(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "phone_job", "app", "카카오톡", "request", "엄마한테 보내 줘"), true, "엄마한테 보내 줘", true), "a send still waits for a yes");
+        // A destination without the words before it.
+        String[][] places = {{"안내 종료하고 부산 정관 소두방공원", "부산 정관 소두방공원"}, {"내비 끄고 진주역", "진주역"}, {"지금 안내 그만하고 사천역", "사천역"},
+            {"사천집 말고 사천역", "사천역"}, {"아니, 진주역", "진주역"}, {"부산 정관 소두방공원", "부산 정관 소두방공원"}, {"안내", "안내"}, {"길안내 꺼 버리고 집", "집"}};
+        for (String[] p : places) same(p[1], dev.jun.gyeot.core.VoiceWords.placeOnly(p[0]), "place only: " + p[0]);
+        same("부산 정관 소두방공원", VoiceDecision.parts("안내 종료하고 부산 정관 소두방공원으로 안내해 줘.").destination(), "디시전's option is the place");
+        org.json.JSONObject nav = dev.jun.gyeot.core.VoiceWords.meant(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "navigate", "destination", "안내 종료하고 부산 정관 소두방공원"), "안내 종료하고 부산 정관 소두방공원으로 안내해 줘.");
+        same("부산 정관 소두방공원", nav.optString("destination"), "a model's destination is the place");
+        // A place not saved: the geocoder's only when it is the name said.
+        same("소두방공원", dev.jun.gyeot.core.NaverPlaces.core("부산 정관 소두방공원"), "the core");
+        same("소두방공원", dev.jun.gyeot.core.NaverPlaces.core("정관 소두방 공원"), "a short last word joins the one before");
+        same("사천역", dev.jun.gyeot.core.NaverPlaces.core("사천역으로"), "one word");
+        List<dev.jun.gyeot.core.NaverPlaces.Place> geo = List.of(new dev.jun.gyeot.core.NaverPlaces.Place("부산광역시 기장군 정관읍", "", 35.3, 129.1), new dev.jun.gyeot.core.NaverPlaces.Place("소두방공원", "부산 기장군 정관읍", 35.32, 129.18));
+        same("소두방공원", dev.jun.gyeot.core.NaverPlaces.named("부산 정관 소두방공원", geo).name(), "the park, not the town");
+        check(dev.jun.gyeot.core.NaverPlaces.named("부산 정관 소두방공원", List.of(geo.get(0))) == null, "a town is never driven to for a park");
+        check(dev.jun.gyeot.core.NaverPlaces.named("선수방 공원", geo) == null, "a misheard name is not guessed");
+        // Naver Map's search: the row once, then 도착; the search bar's own words are never the row.
+        List<dev.jun.gyeot.core.MapArrive.Node> list = List.of(new dev.jun.gyeot.core.MapArrive.Node("부산 정관 소두방공원", true, false, 80),
+            new dev.jun.gyeot.core.MapArrive.Node("소두방공원", true, false, 300), new dev.jun.gyeot.core.MapArrive.Node("소두방공원 주차장", true, false, 520),
+            new dev.jun.gyeot.core.MapArrive.Node("길찾기", true, false, 900));
+        dev.jun.gyeot.core.MapArrive.Step st = dev.jun.gyeot.core.MapArrive.next(list, "소두방공원", "부산 정관 소두방공원", false);
+        check(st.kind() == dev.jun.gyeot.core.MapArrive.Kind.ROW && st.index() == 1, "the topmost row with the name, not the bar: " + st);
+        same(dev.jun.gyeot.core.MapArrive.Kind.WAIT, dev.jun.gyeot.core.MapArrive.next(list, "소두방공원", "부산 정관 소두방공원", true).kind(), "a row is tapped once");
+        List<dev.jun.gyeot.core.MapArrive.Node> card = List.of(new dev.jun.gyeot.core.MapArrive.Node("소두방공원", false, false, 300), new dev.jun.gyeot.core.MapArrive.Node("출발", true, false, 600), new dev.jun.gyeot.core.MapArrive.Node("도착", true, false, 600));
+        st = dev.jun.gyeot.core.MapArrive.next(card, "소두방공원", "부산 정관 소두방공원", false);
+        check(st.kind() == dev.jun.gyeot.core.MapArrive.Kind.ARRIVE && st.index() == 2, "the card's 도착: " + st);
+        List<dev.jun.gyeot.core.MapArrive.Node> other = List.of(new dev.jun.gyeot.core.MapArrive.Node("부산 정관 소두방공원", true, true, 80), new dev.jun.gyeot.core.MapArrive.Node("정관 체육공원", true, false, 300), new dev.jun.gyeot.core.MapArrive.Node("도착", true, false, 600));
+        same(dev.jun.gyeot.core.MapArrive.Kind.WAIT, dev.jun.gyeot.core.MapArrive.next(other, "소두방공원", "부산 정관 소두방공원", false).kind(), "a screen without the place: nothing pressed");
+        // A search said over an app.
+        same("5080 컴퓨터", dev.jun.gyeot.core.VoiceWords.searchSaid("5080 컴퓨터 검색해 줘."), "11:36 over 쿠팡");
+        same("한로로", dev.jun.gyeot.core.VoiceWords.searchSaid("한로로 찾아 줘"), "찾아 줘");
+        for (String w : new String[]{"오늘 날씨 검색해 줘", "엔비디아 주가 검색해 줘", "이게 무슨 뜻인지 검색해 줘", "5080 컴퓨터 얼마인지 검색해 줘", "쿠팡에서 5080 컴퓨터 검색해 줘"})
+            same("", dev.jun.gyeot.core.VoiceWords.searchSaid(w), "looked up, or an app named: " + w);
+    }
+    private static void chart1206() {
+        String tv = "com.tradingview.tradingviewapp";
+        check(dev.jun.gyeot.core.ChartWords.app(tv, "TradingView"), "TradingView draws charts");
+        check(dev.jun.gyeot.core.ChartWords.app("com.example.x", "영웅문S#"), "a broker by its label");
+        check(dev.jun.gyeot.core.ChartWords.app("com.dunamu.exchange", ""), "an exchange by its package");
+        check(!dev.jun.gyeot.core.ChartWords.app("com.kakao.talk", "카카오톡"), "카카오톡 is no chart");
+        check(!dev.jun.gyeot.core.ChartWords.app("com.google.android.youtube", "YouTube"), "YouTube is no chart");
+        String[][] fixes = {
+            {"일본어로 바꿔줘.", "일봉으로 바꿔줘."},
+            {"일본으로 바꿔 줘", "일봉으로 바꿔 줘"},
+            {"일본 으로 보여 줘", "일봉으로 보여 줘"},
+            {"차트 일본어로 바꿔줘", "차트 일봉으로 바꿔줘"},
+            {"일본 차트로 바꿔 줘", "일봉 차트로 바꿔 줘"},
+            {"주본으로 바꿔 줘", "주봉으로 바꿔 줘"},
+            {"월본으로 바꿔줘", "월봉으로 바꿔줘"},
+            {"원봉으로 변경해 줘", "월봉으로 변경해 줘"},
+            {"5분본으로 바꿔줘", "5분봉으로 바꿔줘"},
+            {"오분 본으로 바꿔 줘", "오분봉으로 바꿔 줘"},
+            {"4시간 본으로 바꿔 줘", "4시간봉으로 바꿔 줘"},
+            {"일봉으로 바꿔줘", "일봉으로 바꿔줘"},
+        };
+        for (String[] f : fixes) same(f[1], dev.jun.gyeot.core.ChartWords.fixed(f[0], true), "read as the chart's: " + f[0]);
+        for (String w : new String[]{"일본어로 바꿔줘.", "주본으로 바꿔 줘", "5분본으로 바꿔줘"})
+            same(w, dev.jun.gyeot.core.ChartWords.fixed(w, false), "no chart app in front: as heard: " + w);
+        for (String w : new String[]{"언어를 일본어로 바꿔 줘", "일본어로 번역해 줘", "자막 일본어로 바꿔 줘", "일본 시장 보여 줘", "일본 지수로 바꿔 줘", "닛케이 일본으로 바꿔 줘",
+                "일본 주식 보여 줘", "일본어로 말해 줘", "일본 여행 가자", "일본", "일본 엔화 보여 줘"})
+            same(w, dev.jun.gyeot.core.ChartWords.fixed(w, true), "about Japan, a language or a market, even on a chart: " + w);
+        check(dev.jun.gyeot.core.ChartWords.fixed("일본 너무 좋아", true).equals("일본 너무 좋아"), "no order: as heard");
+        check(dev.jun.gyeot.core.ChartWords.fixed("1번으로 바꿔 줘", true).equals("1번으로 바꿔 줘"), "a number's 번 is no candle");
+        String day = dev.jun.gyeot.core.ChartWords.note("일봉으로 바꿔줘.");
+        check(day.contains("1일(1D)") && day.contains("1D · D · 1일"), "the job is told the daily candle as the chart writes it: " + day);
+        check(dev.jun.gyeot.core.ChartWords.note("주봉으로 바꿔 줘").contains("(1W)"), "weekly");
+        check(dev.jun.gyeot.core.ChartWords.note("월봉으로 바꿔 줘").contains("(1M)"), "monthly");
+        check(dev.jun.gyeot.core.ChartWords.note("5분봉으로 바꿔 줘").contains("5분(5m)"), "five minutes");
+        check(dev.jun.gyeot.core.ChartWords.note("십오분봉으로 바꿔 줘").contains("15분(15m)"), "fifteen minutes said in words");
+        check(dev.jun.gyeot.core.ChartWords.note("삼십분봉 보여 줘").contains("30분(30m)"), "thirty minutes");
+        check(dev.jun.gyeot.core.ChartWords.note("4시간봉으로 바꿔 줘").contains("4시간(4h)"), "four hours");
+        check(dev.jun.gyeot.core.ChartWords.note("연봉으로 바꿔 줘").contains("(12M)"), "yearly");
+        same("", dev.jun.gyeot.core.ChartWords.note("일봉 얘기"), "no order: no note");
+        same("", dev.jun.gyeot.core.ChartWords.note("트레이딩뷰 열어 줘"), "no candle: no note");
+        // The job's note asks for nothing VoiceControl holds for a yes (send, call, pay, delete …).
+        check(!VoiceControl.confirmFirst(obj("act", "do", "tool", "phone_job", "app", "TradingView", "request", "일봉으로 바꿔줘 · " + day), true, "일봉으로 바꿔줘"),
+            "the chart's note keeps the job a plain one (not held for a yes over music)");
+    }
+
+    /**
+     * 받아쓰기 힌트와 비교 (준: "왜 최신모델이 받아쓰기를 항상틀려?", "위스퍼로 가자", 2026-12-06): Gemini Transcribe Live takes no hints,
+     * so Groq Whisper (free) is told the words of the moment (the app in front, a chart app's candles, the saved places) and the
+     * phone's recognizer leans toward the same; while Gemini hears, Whisper hears the same utterance beside it and both go in
+     * the phone's log, so which hears 준 better in the car is seen before the default changes.
+     */
+    /**
+     * 2026-12-06 16:26~16:37 기록 (Scribe로 듣던 때): "진주 모다 아울렛 테슬라 충전소로, 충전소로 안내해 줘" went to
+     * ‘…충전소로, 충전소’; "트레이딩뷰 열어서 일봉으로 바꿔줘" was a phone job of no app and ended "폰 작업 일 끝났어요".
+     */
+    private static void scribe1626() {
+        same("진주 모다 아울렛 테슬라 충전소", VoiceWords.placeOnly("진주 모다 아울렛 테슬라 충전소로, 충전소"), "the place said again, once and without its 로");
+        same("진주 모다 아울렛 테슬라 충전소", VoiceWords.placeOnly("진주 모다 아울렛 테슬라 충전소로, 충전소로"), "said again with its 로");
+        same("사천역", VoiceWords.placeOnly("사천역으로, 사천역"), "a station");
+        same("세종대로", VoiceWords.placeOnly("세종대로, 세종대로"), "a road keeps its 로");
+        same("부산, 해운대", VoiceWords.placeOnly("부산, 해운대"), "two places are not one said again");
+        same("강남역", VoiceWords.placeOnly("강남역"), "nothing to take");
+        check(VoiceWords.appsLed("트레이딩뷰 열어서 일봉으로 바꿔줘").contains("트레이딩뷰"), "the app the order begins with: " + VoiceWords.appsLed("트레이딩뷰 열어서 일봉으로 바꿔줘"));
+        check(VoiceWords.appsLed("카톡에서 엄마 찾아 줘").contains("카톡"), "its 에서 taken off: " + VoiceWords.appsLed("카톡에서 엄마 찾아 줘"));
+        check(VoiceWords.appsLed("트레이딩 뷰 열어서 일봉으로 바꿔줘").contains("트레이딩 뷰"), "two words: " + VoiceWords.appsLed("트레이딩 뷰 열어서 일봉으로 바꿔줘"));
+        check(VoiceWords.appsLed("다음").isEmpty() && VoiceWords.appsLed(null).isEmpty(), "one word is no app and an order");
+        dev.jun.gyeot.core.BuddyJobs.Job none = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "", "일봉으로 바꿔 줘", 1_000);
+        dev.jun.gyeot.core.BuddyJobs.end(none, dev.jun.gyeot.core.BuddyJobs.State.DONE, "", 2_000);
+        String said = VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(none));
+        check(said.startsWith("폰 작업 끝났") && !said.contains("작업 일"), "a job of no app: " + said);
+        dev.jun.gyeot.core.BuddyJobs.Job tv = dev.jun.gyeot.core.BuddyJobs.start(dev.jun.gyeot.core.BuddyJobs.PHONE, "TradingView", "일봉으로 바꿔 줘", 1_000);
+        dev.jun.gyeot.core.BuddyJobs.end(tv, dev.jun.gyeot.core.BuddyJobs.State.DONE, "", 2_000);
+        check(VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(tv)).startsWith("TradingView 일 끝났"), "an app's job: " + VoiceControl.jobLine(dev.jun.gyeot.core.BuddyJobs.passing(tv)));
+    }
+    private static void hints1206() {
+        List<String> tv = VoiceControl.hints("TradingView", true, List.of("집", "사천역 앞", "회사"));
+        check(tv.get(0).equals("TradingView"), "the app in front first: " + tv);
+        check(tv.containsAll(List.of("일봉", "주봉", "월봉", "5분봉", "4시간봉")), "a chart app's candles: " + tv);
+        check(tv.containsAll(List.of("집", "사천역 앞", "회사")), "the saved places: " + tv);
+        List<String> kakao = VoiceControl.hints("카카오톡", false, List.of());
+        check(kakao.equals(List.of("카카오톡")), "no chart: no candles: " + kakao);
+        check(VoiceControl.hints("", false, null).isEmpty(), "nothing known: no hints");
+        check(VoiceControl.hints("  ", true, List.of(" ")).equals(VoiceControl.CHART_HINTS), "blank names are none");
+        check(!VoiceControl.hints("아주아주아주아주아주아주아주아주 긴 앱 이름입니다", false, List.of()).contains("아주아주아주아주아주아주아주아주 긴 앱 이름입니다"), "a name too long to be a word is left out");
+        List<String> many = new java.util.ArrayList<>(); for (int i = 0; i < 40; i++) many.add("곳" + i);
+        check(VoiceControl.hints("TradingView", true, many).size() == VoiceControl.HINTS, "HINTS at most");
+        // Never a whole command: a short clip Whisper writes back from its prompt is dropped as an echo (VoiceHints.echo).
+        for (String w : VoiceControl.hints("YouTube Music", true, List.of("집", "회사"))) {
+            check(VoiceFast.match(w) == null, "no hint is a quick command: " + w);
+            check(!w.matches(".*(해\\s*줘|틀어|열어|바꿔|가자|켜|꺼)$"), "no hint is an order: " + w);
+        }
+        String p = VoiceControl.whisperPrompt(tv);
+        check(p.startsWith("TradingView, 일봉, 주봉"), "the prompt lists them in order: " + p);
+        check(p.codePointCount(0, p.length()) <= dev.jun.gyeot.core.VoiceHints.PROMPT, "PROMPT characters at most: " + p.length());
+        same("휴대폰 음성 명령", VoiceControl.whisperPrompt(List.of()), "never empty (Whisper takes a prompt)");
+        // What 준 said is not taken for Whisper's echo of its prompt, short as it is.
+        for (String said : new String[]{"일봉으로 바꿔줘", "트레이딩뷰 열어 줘", "집으로 가자", "다음 곡", "응"})
+            check(!dev.jun.gyeot.core.VoiceHints.echo(said, p, 900), "not an echo: " + said);
+        check(dev.jun.gyeot.core.VoiceHints.echo("TradingView, 일봉", p, 900), "the prompt read back from a short clip is one");
+        // One at a time, three seconds apart, twelve seconds of sound at most, 300 a day.
+        VoiceControl.Compare c = new VoiceControl.Compare();
+        check(c.take("2026-12-06", 10_000, 1_500), "the first is compared");
+        check(!c.take("2026-12-06", 20_000, 1_500), "one at a time");
+        c.done();
+        check(!c.take("2026-12-06", 12_000, 1_500), "three seconds apart");
+        check(c.take("2026-12-06", 13_000, 1_500), "then the next"); c.done();
+        check(!c.take("2026-12-06", 30_000, 13_000), "longer than twelve seconds: not sent");
+        check(!c.take("2026-12-06", 40_000, 0), "no sound: not sent");
+        long t = 50_000;
+        while (c.take("2026-12-06", t, 1_000)) { c.done(); t += 3_000; }
+        check(c.today() == VoiceControl.COMPARE_PER_DAY, "300 a day: " + c.today());
+        check(c.take("2026-12-07", t, 1_000), "the next day again");
+        String diff = VoiceControl.compareLine("일본어로 바꿔줘.", "일봉으로 바꿔줘", 820);
+        check(diff.equals("음성조작 · 받아쓰기 비교 · Gemini ‘일본어로 바꿔줘.’ · Whisper ‘일봉으로 바꿔줘’ · 다름 · 0.8초"), diff);
+        check(VoiceControl.compareLine("다음 곡.", "다음곡", 500).contains("· 같음 ·"), "spacing and marks aside: the same");
+        check(VoiceControl.compareLine("", "다음 곡", 500).contains("Gemini ‘(없음)’"), "Gemini wrote nothing");
+        check(VoiceControl.compareLine("", "", 0).endsWith("둘 다 없음"), "neither");
+    }
+
+    private static void noise1205() {
+        java.util.Random r = new java.util.Random(5);
+        int frames = 120, n = frames * 1600;
+        double[] car = new double[n]; double b = 0;
+        for (int i = 0; i < n; i++) { b = 0.997 * b + r.nextGaussian(); car[i] = b + 6 * Math.sin(2 * Math.PI * 90 * i / 16000.0) + 3 * Math.sin(2 * Math.PI * 180 * i / 16000.0); }
+        double[] voice = new double[n];
+        double[] f = {700, 1200, 2500}, bw = {130, 150, 250};
+        for (int i = 0; i < n; i++) {
+            double t = i / 16000.0, v = 0;
+            for (int h = 1; h * 130 < 4000; h++) { double hz = h * 130, g = 0; for (int k = 0; k < 3; k++) g += 1 / (1 + Math.pow((hz - f[k]) / bw[k], 2)); v += g / Math.sqrt(h) * Math.sin(2 * Math.PI * hz * t + h); }
+            double syllable = Math.max(0, Math.sin(2 * Math.PI * 4 * t)); voice[i] = v * syllable;
+        }
+        int from = 40 * 1600, to = 70 * 1600; // 3 s of words after 4 s of the road
+        double nr = rms(car, 0, n), vr = rms(voice, from, to, true);
+        for (double snr : new double[]{0, 5}) {
+            byte[][] pcm = mix(car, voice, from, to, 0.03 / nr, 0.03 * Math.pow(10, snr / 20) / vr);
+            int before = openDuring(new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52), pcm, 40, 70), after = openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), pcm, 40, 70);
+            System.out.println("음성조작 목소리 문 · 자동차 소음 " + (int) snr + "dB: 말 30칸 중 연 칸 전 " + before + " → 후 " + after);
+            check(after >= 20, "the voice over road noise at " + snr + " dB opens the gate for most of it: " + after);
+            check(after > before, "more than the whole band's gate: " + before + " → " + after);
+        }
+        byte[][] road = mix(car, voice, 0, 0, 0.03 / nr, 0);
+        check(openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), road, 0, frames) == 0, "the road alone never opens it");
+        // A soft voice in a quiet room (−50 dB over a −70 dB room) is still heard; the room alone is not.
+        double[] room = new double[n]; for (int i = 0; i < n; i++) room[i] = r.nextGaussian();
+        byte[][] quiet = mix(room, voice, from, to, Math.pow(10, -70 / 20.0), Math.pow(10, -50 / 20.0) / vr);
+        check(openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), quiet, 40, 70) >= 15, "a soft voice in a quiet room");
+        check(openDuring(SpeechGate.voice(100, VoiceSteps.HANG_MS), mix(room, voice, 0, 0, Math.pow(10, -70 / 20.0), 0), 0, frames) == 0, "the quiet room alone");
+        check(SpeechGate.VOICE_HZ == 300 && SpeechGate.VOICE_MARGIN == 6 && SpeechGate.VOICE_QUIETEST == -55, "the values the simulation chose");
+    }
+    private static double rms(double[] x, int from, int to) { return rms(x, from, to, false); }
+    /** RMS over [from, to); active: only the samples of frames with sound (the voice's syllables, not its gaps). */
+    private static double rms(double[] x, int from, int to, boolean active) {
+        double sum = 0; int count = 0;
+        for (int f = from; f + 1600 <= to; f += 1600) {
+            double e = 0; for (int i = f; i < f + 1600; i++) e += x[i] * x[i];
+            if (active && e / 1600 < 1e-9) continue;
+            sum += e; count += 1600;
+        }
+        return Math.sqrt(sum / Math.max(1, count));
+    }
+    private static byte[][] mix(double[] noise, double[] voice, int from, int to, double ng, double vg) {
+        int frames = noise.length / 1600; byte[][] out = new byte[frames][3200];
+        for (int i = 0; i < frames * 1600; i++) {
+            double v = noise[i] * ng + (i >= from && i < to ? voice[i] * vg : 0);
+            short s = (short) Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+            out[i / 1600][2 * (i % 1600)] = (byte) s; out[i / 1600][2 * (i % 1600) + 1] = (byte) (s >> 8);
+        }
+        return out;
+    }
+    /** Frames in [fromFrame, toFrame) the gate had open (sent). */
+    private static int openDuring(SpeechGate g, byte[][] pcm, int fromFrame, int toFrame) {
+        int open = 0;
+        for (int i = 0; i < pcm.length; i++) { SpeechGate.Step st = g.push(pcm[i]); if (i >= fromFrame && i < toFrame && (g.open() || st.closed())) open++; }
+        return open;
+    }
+    private static void quiet1205() throws Exception {
+        // Suggesting endings are orders on the screen too.
+        for (String w : new String[]{"와치리스트 들어가죠.", "와치리스트 들어가자", "관심종목 열죠", "차트 띄우죠", "LAES 누르죠", "설정 들어갑시다", "와치리스트 들어가 줘"})
+            check(VoiceWords.screenOrder(w), "a screen order: " + w);
+        for (String w : new String[]{"와치리스트 분석해 주죠", "LAES 어때", "뉴스 알려 줘"})
+            check(!VoiceWords.screenOrder(w), "not a screen order: " + w);
+        check(VoiceWords.appsNamed("트레이딩뷰 와치리스트 들어가죠").contains("트레이딩뷰"), "the app named before a suggesting order");
+        // A finished job's line: no "눌러 봐" (there is nothing to tap in the bubble), in 해요체.
+        same("TradingView 일 끝났어요.", VoiceControl.jobLine("TradingView 일 끝났어! 눌러 봐"), "done");
+        same("폰 작업 일 끝났어요.", VoiceControl.jobLine("폰 작업 일 끝났어!"), "done, nothing to tap");
+        same("TradingView 일은 막혔어요.", VoiceControl.jobLine("TradingView 일은 막혔어. 눌러서 봐 줘"), "stuck");
+        // Only words that ask for voice conversation leave the mode.
+        for (String w : new String[]{"음성 대화로 바꿔 줘", "음성대화 모드로 전환해 줘", "실시간 대화 모드 켜 줘", "대화 모드로 바꿔"}) {
+            check(VoiceControl.switchSaid(w, false), "asks for it: " + w);
+            check(VoiceControl.switchSaid(w, true), "an order, over music too: " + w);
+            same(VoiceControl.Command.TO_VOICE, VoiceControl.command(w, false), "the mode's word: " + w);
+        }
+        check(VoiceControl.switchSaid("음성 대화 모드", false) && !VoiceControl.switchSaid("음성 대화 모드", true), "a name alone: only with nothing playing");
+        for (String w : new String[]{"우리 실시간 대화를 시작해 볼까요 오늘의 첫 곡", "음성 대화 꺼 줘", "음성대화 모드 어떻게 켜?", "음성조작 모드로 바꿔", "와치리스트 들어가죠", "다음 곡", ""}) {
+            check(!VoiceControl.switchSaid(w, false), "no switch: " + w);
+            check(VoiceControl.command(w, false) != VoiceControl.Command.TO_VOICE, "not the switch command: " + w);
+        }
+        check(VoiceControl.command("음성 대화 꺼 줘", false) == VoiceControl.Command.STOP, "turning voice conversation off is still the end");
+        // The briefing: short, nothing added after a cut.
+        check(VoiceBrief.SPOKEN <= 300, "a briefing at most 300 letters aloud");
+        StringBuilder many = new StringBuilder();
+        for (int i = 1; i <= 20; i++) many.append("관심 목록의 ").append(i).append("번째 종목은 오늘 올랐어요. ");
+        String said = VoiceBrief.spoken(many.toString());
+        check(said.length() <= VoiceBrief.SPOKEN && said.endsWith("요.") && !said.contains("메인 대화"), "cut, nothing more said: " + said);
+        String note = VoiceBrief.note("", "와치리스트 보여 줘");
+        check(!note.contains("say in one sentence that nothing on the phone's screen was changed") && note.contains("do not talk about the phone's screen"), "no sentence about the phone's screen");
+    }
+
+    private static void day1205() throws Exception {
+        JSONObject home = new JSONObject().put("act", "do").put("tool", "phone_key").put("key", "home");
+        check(!VoiceControl.dropped(home, true, "홈 홈으로 가 줘. 홈 화면"), "an order naming home, then a name heard after it: done over music");
+        check(VoiceWords.orderedFor(home, "홈 홈으로 가 줘. 홈 화면"), "the order is one sentence of it");
+        check(VoiceControl.dropped(home, true, "홈 화면"), "a name alone over music, voice unknown: dropped as before");
+        check(!VoiceControl.dropped(home, true, "홈 화면", true), "the same name in 준's checked voice: done");
+        check(VoiceControl.dropped(home, true, "집에 가고 싶어", true), "words naming no key, even in the owner's voice: dropped");
+        check(VoiceControl.dropped(home, true, "사랑해 줘. 홈 화면"), "an order naming something else, then the key's name: still a name");
+        JSONObject turn = new JSONObject().put("act", "do").put("tool", "rotation").put("mode", "portrait");
+        check(VoiceControl.dropped(turn, true, "세로 화면"), "a video's \"세로 화면\": dropped");
+        check(!VoiceControl.dropped(turn, true, "세로 화면", true), "in 준's voice: done");
+        check(VoiceControl.dropped(turn, false, "가 줘. 다음", true), "naming nothing: dropped, owner or not");
+
+        // An order on the screen in front, handed over: a phone job there.
+        for (String w : new String[]{"와치리스트 켜 줘, 트레이딩뷰에서.", "왓챠리스트 켜 줘.", "트레이딩뷰 와치리스트 켜줘 눌러줘.", "트레이딩 뷰 와치 리스트 눌러 줘.", "설정 열어 줘", "차트 띄워 줘"})
+            check(VoiceWords.screenOrder(w), "an order on the screen: " + w);
+        for (String w : new String[]{"트레이딩뷰의 실스크 차트 분석해 줘.", "오늘 뉴스 알려 줘", "LAES 주가 어때?", "화면 가져와.", "실스크 실스크", "엔비디아 실적 요약해 줘", "와치리스트 종목 뭐야?", ""})
+            check(!VoiceWords.screenOrder(w), "a question or no order, still the main chat's: " + w);
+
+        // The button said in Korean, shown in English (or by its Korean name), the app's name and the order inside left out.
+        JSONObject tv = new JSONObject().put("snapshot_id", "s9").put("app", "com.tradingview.tradingviewapp").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "Watchlist").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "Chart").put("flags", "click"))
+            .put(new JSONObject().put("id", "e3").put("desc", "Explore, Tab 3 of 5").put("flags", "click"))
+            .put(new JSONObject().put("id", "e4").put("text", "Menu").put("flags", "click"))
+            .put(new JSONObject().put("id", "e5").put("text", "SEALSQ Corp").put("flags", "click")));
+        for (String said : new String[]{"트레이딩뷰 와치리스트 켜줘", "트레이딩 뷰 와치 리스트", "와치리스트", "워치리스트", "왓챠리스트", "관심 종목", "Watchlist"}) {
+            JSONObject hit = VoiceDecision.pressed(tv, said);
+            same("e1", hit == null ? "" : hit.optString("element"), "Watchlist for ‘" + said + "’");
+        }
+        same("e2", String.valueOf(VoiceDecision.pressed(tv, "차트") == null ? "" : VoiceDecision.pressed(tv, "차트").optString("element")), "차트 is Chart (an r after a vowel unsaid)");
+        same("e3", String.valueOf(VoiceDecision.pressed(tv, "익스플로어") == null ? "" : VoiceDecision.pressed(tv, "익스플로어").optString("element")), "익스플로어 is the part ‘Explore’ of a tab's description");
+        same("e4", String.valueOf(VoiceDecision.pressed(tv, "메뉴 열어 줘") == null ? "" : VoiceDecision.pressed(tv, "메뉴 열어 줘").optString("element")), "메뉴, the order inside left out");
+        check(VoiceDecision.pressed(tv, "트레이딩뷰") == null, "the app's own name presses nothing");
+        check(VoiceDecision.pressed(tv, "알림") == null, "nothing like it: none");
+        check(VoiceDecision.alike("세팅", "settings") && VoiceDecision.sounds("세팅", "settings"), "세팅 sounds like settings");
+        check(!VoiceDecision.sounds("엄마", "menu") && !VoiceDecision.sounds("리스트", "chart"), "unlike words are not alike");
+        // Exact words still come first: an exact 검색 and an English Search on one screen are not two.
+        JSONObject both = new JSONObject().put("snapshot_id", "s10").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "검색").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "Search").put("flags", "click")));
+        same("e1", VoiceDecision.pressed(both, "검색").optString("element"), "the exact word wins over its other name");
+        // Two different controls at the same step are not one.
+        JSONObject two = new JSONObject().put("snapshot_id", "s11").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "Watchlist").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "관심종목").put("flags", "click")));
+        check(VoiceDecision.pressed(two, "와치리스트") == null, "Watchlist and 관심종목 both: not one");
+        // The old cases hold (record0129's screen): a run of the words never makes a second 확인 one.
+        JSONObject map = new JSONObject().put("snapshot_id", "s7").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e4").put("desc", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e5").put("text", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e1").put("text", "길찾기").put("flags", "click")));
+        check(VoiceDecision.pressed(map, "확인 버튼") == null, "two 확인 stay the model's");
+        same("e1", VoiceDecision.pressed(map, "네이버 지도 길 찾기").optString("element"), "길 찾기 inside longer words");
+
+        // The same hand-over asked again while it is answered: not handed over twice.
+        check(VoiceBrief.again("와치리스트 켜 줘, 트레이딩뷰에서.", "트레이딩뷰 와치리스트 켜줘"), "the same, said another way");
+        check(VoiceBrief.again("트레이딩뷰의 실스크 차트 분석해 줘.", "트레이딩뷰 실스크 차트 분석해 줘"), "the same analysis");
+        check(!VoiceBrief.again("트레이딩뷰의 실스크 차트 분석해 줘.", "오늘 날씨 알려 줘"), "another question goes");
+        check(!VoiceBrief.again("엔비디아 실적 알려 줘", "테슬라 뉴스 알려 줘"), "another company goes");
+        // 준's screenshot: from the home screen "트레이딩뷰 와치리스트 …" went to the main chat, which opened its own browser tab.
+        check(VoiceWords.appsNamed("트레이딩뷰 와치리스트 열어 줘.").equals(java.util.List.of("트레이딩뷰")), "the app said first: " + VoiceWords.appsNamed("트레이딩뷰 와치리스트 열어 줘."));
+        check(VoiceWords.appsNamed("트레이딩 뷰 와치 리스트 눌러 줘.").equals(java.util.List.of("트레이딩 뷰", "트레이딩")), "the app said in two words: " + VoiceWords.appsNamed("트레이딩 뷰 와치 리스트 눌러 줘."));
+        check(VoiceWords.appsNamed("와치리스트 켜 줘, 트레이딩뷰에서.").equals(java.util.List.of("트레이딩뷰")), "the app said after: " + VoiceWords.appsNamed("와치리스트 켜 줘, 트레이딩뷰에서."));
+        check(VoiceWords.appsNamed("트레이딩뷰 와치리스트 켜줘 눌러줘.").contains("트레이딩뷰"), "two verbs: " + VoiceWords.appsNamed("트레이딩뷰 와치리스트 켜줘 눌러줘."));
+        check(VoiceWords.appsNamed("왓챠리스트 켜 줘.").isEmpty(), "no app named: the app in front or the main chat, as before");
+        check(VoiceWords.appsNamed("트레이딩뷰 열어 줘").isEmpty(), "the app alone is opening it (VoiceWords.local), not an order inside it");
+        check(VoiceWords.appsNamed("트레이딩뷰의 실스크 차트 분석해 줘.").isEmpty(), "an analysis is not an order on a screen");
+        java.util.Map<String, String> alias = java.util.Map.of("트레이딩뷰", "tradingview", "트뷰", "tradingview");
+        java.util.List<String> apps = java.util.List.of("TradingView", "네이버 지도", "YouTube Music", "카카오톡");
+        check("TradingView".equals(dev.jun.gyeot.core.AppNames.one("트레이딩뷰", apps, alias, true)), "트레이딩뷰 is TradingView by its alias");
+        check("TradingView".equals(dev.jun.gyeot.core.AppNames.one("트레이딩 뷰", apps, alias, true)), "said in two words too");
+        check(dev.jun.gyeot.core.AppNames.one("와치리스트", apps, alias, true) == null, "a word that is no app's name is none");
+        String note = VoiceBrief.note("", "트레이딩뷰 와치리스트 열어 줘");
+        check(note.contains("browser's tab is not the phone's screen") && note.contains("do not do it in the browser"), "the main chat does not press in its own tab");
+    }
+
+    private static void dial1205() {
+        same("01012345678", DialCall.digits("010-1234-5678"), "a number's digits");
+        same("01012345678", DialCall.digits("+82 10-1234-5678"), "+82 is 0");
+        check(DialCall.shows("010-1234-5678", "01012345678"), "the dialer's own grouping");
+        check(DialCall.shows("+82 10 1234 5678", "010-1234-5678"), "+82 on the dialer");
+        check(DialCall.shows("(010) 1234-5678", "010-1234-5678"), "brackets");
+        check(!DialCall.shows("010-1234-5679", "010-1234-5678"), "another number is not pressed for");
+        check(!DialCall.shows("엄마 010-1234-5678", "010-1234-5678"), "a recent-calls row holding the number is not the number dialed");
+        check(!DialCall.shows("0101234567", "010-1234-5678"), "one digit short");
+        check(!DialCall.shows("12", "12"), "too short to tell");
+        for (String b : new String[]{"통화", "음성 통화", "음성통화", "Call", "call", "전화 걸기", "발신"}) check(DialCall.button("", b) || DialCall.button(b, ""), "the call button: " + b);
+        for (String b : new String[]{"영상 통화", "통화 기록", "통화 종료", "통화 설정", "Video call", "최근 통화", "통화 연결음"}) check(!DialCall.button("", b) && !DialCall.button(b, ""), "never " + b);
+        check(DialCall.button("", "통화"), "a button with no text, by its description");
+        check(!DialCall.button("키패드", "통화"), "its words first: a 키패드 tab described 통화 is not it");
+        check(DialCall.calling("통화 종료", "") && DialCall.calling("", "End call"), "the call screen");
+        // Before the press: only the number and the button together; after it: never a second press.
+        same(DialCall.Step.PRESS, DialCall.next(false, true, true, false, false), "the number and its button: pressed");
+        same(DialCall.Step.WAIT, DialCall.next(false, false, true, false, false), "the button without the number: waited for");
+        same(DialCall.Step.WAIT, DialCall.next(false, true, false, false, false), "the number without the button: waited for");
+        same(DialCall.Step.FAILED, DialCall.next(false, false, true, false, true), "time up with no number: not pressed");
+        same(DialCall.Step.PLACED, DialCall.next(true, true, true, true, false), "the call screen: placed");
+        same(DialCall.Step.PLACED, DialCall.next(true, false, false, false, false), "the dialer gave way: placed");
+        same(DialCall.Step.WAIT, DialCall.next(true, true, true, false, false), "a slow phone still on the dialer: waited for, never pressed again");
+        same(DialCall.Step.FAILED, DialCall.next(true, true, true, false, true), "still the dialer at the end: said, not pressed again");
+        check(DialCall.why(false, true, false, 8000, "엄마 / 키패드").contains("번호가 안 보여서 누르지 않았어요 · 보인 글자: 엄마 / 키패드"), "why: the number not seen");
+        check(DialCall.why(false, false, false, 8000, "").contains("전화 앱이 8초 안에 안 떴어요"), "why: no dialer");
+        check(DialCall.why(true, true, true, 8000, "").contains("통화를 눌렀지만"), "why: pressed, no call screen");
+    }
+    private static void reach1204() {
+        same("엄마", OwnerReach.call("엄마한테 전화해 줘").who(), "a call to someone");
+        same("엄마", OwnerReach.call("우리 엄마한테 전화 좀 해 줘.").who(), "우리 and 좀");
+        same("엄마", OwnerReach.call("엄마 전화 걸어 줘").who(), "no particle");
+        same("김 과장", OwnerReach.call("김 과장님께 전화 걸어 줘").who(), "님께");
+        same("아빠", OwnerReach.call("아빠한테 통화해").who(), "통화해");
+        for (String no : new String[]{"전화해 줘", "나한테 전화해 줘", "엄마한테 전화해서 돈 보내 달라고 해", "엄마한테 전화했어", "엄마가 전화했어?", "전화 왔어?", "엄마한테 전화할까", "엄마한테 전화해 줘 그리고 문자도"})
+            check(OwnerReach.call(no) == null, "not a call said whole: " + no);
+        String[][] kakao = {
+            {"엄마한테 카톡으로 곧 도착 보내 줘", "엄마", "곧 도착"}, {"엄마한테 카톡 곧 도착이라고 보내 줘", "엄마", "곧 도착"},
+            {"엄마한테 곧 도착이라고 카톡 보내 줘", "엄마", "곧 도착"}, {"카톡으로 엄마한테 곧 도착 보내 줘", "엄마", "곧 도착"},
+            {"엄마한테 카톡 보내 줘 곧 도착이라고", "엄마", "곧 도착"}, {"엄마한테 카톡으로 사랑해라고 보내 줘.", "엄마", "사랑해"},
+            {"여보한테 카톡으로 10분 뒤 도착 보내", "여보", "10분 뒤 도착"}, {"김 과장님한테 카카오톡으로 지금 출발합니다라고 보내 주세요", "김 과장", "지금 출발합니다"},
+            {"엄마한테 곧 간다고 카톡 해 줘", "엄마", "곧 간다"}};
+        for (String[] k : kakao) {
+            OwnerReach.Kakao got = OwnerReach.kakao(k[0]);
+            check(got != null, "a 카톡 said whole: " + k[0]);
+            same(k[1], got.who(), "who in " + k[0]); same(k[2], got.text(), "what in " + k[0]);
+        }
+        for (String no : new String[]{"엄마한테 카톡 좀 보내 줘", "엄마한테 카톡으로 보내 줘", "카톡 보내 줘", "단톡방에 카톡으로 안녕 보내 줘", "엄마한테 카톡으로 사진 올려 줘",
+                "엄마한테 카톡으로 송금해 줘", "엄마한테 카톡으로 만원 보내 줘 계좌로", "카톡 열어 줘", "엄마한테 카톡 왔어?", "엄마한테 카톡으로 곧 도착 보냈어", "모두에게 카톡으로 안녕 보내 줘"})
+            check(OwnerReach.kakao(no) == null, "not a 카톡 to send now: " + no);
+        JSONObject call = obj("tool", "call", "who", "엄마");
+        check(OwnerReach.direct(call, false, "엄마한테 전화해 줘", true), "the owner's call is placed");
+        check(!OwnerReach.direct(call, false, "엄마한테 전화해 줘", false), "an unchecked voice: the old way");
+        check(OwnerReach.direct(call, true, "엄마한테 전화해 줘", true), "over music, said as an order");
+        check(!OwnerReach.direct(call, true, "엄마한테 전화해 줘 오늘 밤에", true), "over music, not ending as an order (a song sung along)");
+        check(!OwnerReach.direct(obj("tool", "call"), false, "전화해 줘", true), "a call to no one");
+        JSONObject job = obj("tool", "phone_job", "app", "카카오톡", "request", "엄마에게 곧 도착 보내기");
+        check(OwnerReach.direct(job, false, "엄마한테 카톡으로 곧 도착 보내 줘", true), "the owner's 카톡");
+        check(OwnerReach.direct(obj("tool", "share", "app", "카카오톡", "text", "곧 도착"), false, "엄마한테 카톡으로 곧 도착 보내 줘", true), "a share the model picked is the same 카톡");
+        check(!OwnerReach.direct(job, false, "카톡으로 뭐 좀 보내 줘", true), "who and what not said: the old way");
+        check(!OwnerReach.direct(obj("tool", "phone_job", "app", "쿠팡", "request", "장바구니 결제"), false, "쿠팡 결제해 줘", true), "money is never direct");
+        check(!OwnerReach.direct(obj("tool", "phone_job", "app", "인스타그램", "request", "사진 올리기"), false, "인스타에 사진 올려 줘", true), "a post is never direct");
+        check(!OwnerReach.direct(obj("tool", "open_app", "app", "카카오톡"), false, "카톡 열어 줘", true), "only calls and messages");
+        check(OwnerReach.direct(OwnerReach.fast("엄마한테 카톡으로 곧 도착 보내 줘"), false, "엄마한테 카톡으로 곧 도착 보내 줘", true), "our own job (its ‘단톡방에는 보내지 말고’) is direct");
+        JSONObject made = OwnerReach.act(obj("tool", "share", "app", "카카오톡", "text", "곧"), "엄마한테 카톡으로 곧 도착 보내 줘");
+        same("phone_job", made.optString("tool"), "the 카톡 is the phone job that sends it");
+        same("카카오톡", made.optString("app"), "in KakaoTalk");
+        check(made.optString("request").contains("‘곧 도착’") && made.optString("request").contains("1:1") && made.optString("request").contains("같은 이름이 여럿이면 보내지 말고"), "the request: the words as said, the 1:1 room, stop when unsure: " + made);
+        same(call, OwnerReach.act(call, "엄마한테 전화해 줘"), "a call stays a call");
+        same("call", OwnerReach.fast("엄마한테 전화해 줘").optString("tool"), "a call needs no AI");
+        same("phone_job", OwnerReach.fast("엄마한테 곧 도착이라고 카톡 보내 줘").optString("tool"), "nor a 카톡 said whole");
+        check(OwnerReach.fast("엄마 보고 싶다") == null, "anything else goes to the AI");
+        same("‘엄마’에게 카톡 보내는 중이에요 · 끝나면 알려 드려요", OwnerReach.sending(new OwnerReach.Kakao("엄마", "곧 도착")), "the line");
+        // The question a call asked over music: its yes places it (VoiceControl's question stays as it was).
+        check(VoiceControl.confirmQuestion(call).startsWith("엄마에게 전화 걸까요?"), "the question");
+    }
     private static void check(boolean condition, String why) { if (!condition) throw new AssertionError(why); checked++; }
     private static void same(Object want, Object got, String why) { check(java.util.Objects.equals(want, got), why + ": want <" + want + "> got <" + got + ">"); }
 
@@ -59,7 +665,84 @@ final class VoiceControlRegression {
         secondReview();
         drive1202();
         review1202();
+        drive1203();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626();
         System.out.println("Voice control regression checks passed: " + checked);
+    }
+
+    /**
+     * 준's screenshot (2026-12-04): "네이버 지도에서 ‘길찾기 버튼 눌러줘’ 할까요? ‘응 해 줘’ 하면 할게요 · Nemotron Ultra" over a song
+     * ("응 해줘 이거 왜 뜨는거야 쓸데없이?"). A phone job that sends, posts, calls, pays or deletes nothing, said as an order (or in 준's
+     * enrolled voice), is done at once on music; a lyric's piece, a job that reaches out or undoes, a call and a macro still ask.
+     */
+    private static void ask1204() throws Exception {
+        JSONObject find = new JSONObject().put("tool", "phone_job").put("app", "네이버 지도").put("request", "길찾기 버튼 눌러줘");
+        check(VoiceControl.confirmFirst(find, true), "(before: without the words, any phone job on music was asked)");
+        for (String w : new String[]{"길찾기 버튼 눌러줘", "길찾기 버튼 눌러줘.", "네이버 지도에서 길찾기 눌러 줘", "길찾기 눌러 주세요", "지도 좀 확대해 줘", "검색창에 스타벅스 찾아 줘", "출발 버튼 누르죠"})
+            check(!VoiceControl.confirmFirst(find, true, w), "an order on music, reaching no one: done: " + w);
+        for (String w : new String[]{"길찾기 버튼 눌러줘", "길찾기 버튼"}) check(!VoiceControl.confirmFirst(find, true, w, true), "준's enrolled voice: done: " + w);
+        // Not an order: a lyric's piece goes on past its verb (the eval's lines), asked as before.
+        for (String w : new String[]{"문을 열어 줘 내 마음의 문을", "나를 데려가 줘 저 멀리 바다로", "불을 꺼 줘 이 밤이 새도록", "종료 버튼을 눌러 주세요 지금 바로", "길찾기 버튼"}) {
+            JSONObject job = new JSONObject().put("tool", "phone_job").put("app", "").put("request", w);
+            check(VoiceControl.confirmFirst(job, true, w), "a lyric's piece on music waits: " + w);
+            check(!VoiceControl.confirmFirst(job, false, w), "(nothing playing: never asked, as before): " + w);
+        }
+        // Reaching out or undoing: asked on music whatever the words, and the reaching ones with nothing playing too.
+        String[][] reach = {{"카카오톡", "엄마한테 늦는다고 보내 줘"}, {"인스타그램", "이 사진 올려 줘"}, {"배민", "장바구니 결제해 줘"}, {"", "엄마한테 전화 걸어 줘"}, {"유튜브", "이 영상에 댓글 달아 줘"}};
+        for (String[] r : reach) {
+            JSONObject job = new JSONObject().put("tool", "phone_job").put("app", r[0]).put("request", r[1]);
+            check(VoiceControl.confirmFirst(job, true, r[1]) && VoiceControl.confirmFirst(job, true, r[1], true) && VoiceControl.confirmFirst(job, false, r[1]), "reaches out: asked: " + r[1]);
+        }
+        for (String r : new String[]{"이 사진 지워 줘", "단톡방 나가 줘", "예약 취소해 줘", "이 번호 차단해 줘", "토스로 만 원 송금해 줘"})
+            check(VoiceControl.confirmFirst(new JSONObject().put("tool", "phone_job").put("request", r), true, r), "undoes: asked on music: " + r);
+        // A job whose request is plain but whose words send: the words count too.
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "phone_job").put("app", "카카오톡").put("request", "엄마 채팅방 열어 줘"), true, "카톡 열어서 엄마한테 사랑해라고 보내 줘"), "words that send: asked");
+        // The rest as before: a call, a text, a macro on music.
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마한테 전화해 줘"), "a call on music: asked");
+        check(VoiceControl.confirmFirst(new JSONObject().put("tool", "macro").put("name", "퇴근"), true, "퇴근 매크로 실행해 줘"), "a macro on music: asked");
+        check(!VoiceControl.harmless(find) && !VoiceControl.dropped(find, true, "길찾기 버튼 눌러줘"), "a phone job is never dropped as a key is");
+    }
+
+    /**
+     * 2026-12-05 01:29~01:31 폰 기록: "유튜브는 꺼 줘." went to 디시전 (close_app 57%, no app) and asked "지금 앱을 닫을까요?"; "길 찾기
+     * 눌러 줘." was ignored by 디시전 (37%), then 26.6 s of Nemotron Ultra made a phone job and asked about it.
+     */
+    private static void record0129() throws Exception {
+        for (String w : new String[]{"유튜브는 꺼 줘.", "유튜브도 꺼 줘"}) {
+            dev.jun.gyeot.core.VoiceWords.Local l = local(w, false, true, false);
+            same("close_app", l.act() == null ? "" : l.act().optString("tool"), "closed at once, its particle aside: " + w);
+            same("YouTube", l.act().optString("app"), "the app named: " + w);
+        }
+        // The app's own aliases (BuddyActs.APP_ALIASES) know 유튜브뮤직: 유튜브 뮤직 is not 유튜브.
+        java.util.Map<String, String> music = java.util.Map.of("유튜브", "youtube", "유튜브뮤직", "youtubemusic");
+        dev.jun.gyeot.core.VoiceWords.Local m = dev.jun.gyeot.core.VoiceWords.local("유튜브 뮤직은 꺼 줘", false, true, false, PLACES,
+            (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, music, exact));
+        same("YouTube Music", m.act() == null ? "" : m.act().optString("app"), "유튜브 뮤직은: YouTube Music");
+        same("네이버 지도", local("네이버 지도 꺼 줘.", false, false, false).act().optString("app"), "a name ending in 도 stays whole");
+        for (String w : new String[]{"화면은 꺼 줘", "불은 꺼 줘"}) check(local(w, false, false, false).none(), "no app: the model's: " + w);
+        // "<글자> 눌러 줘": the words on the button.
+        for (String[] c : new String[][]{{"길 찾기 눌러 줘.", "길 찾기"}, {"길찾기 버튼 눌러줘", "길찾기"}, {"안내 시작 눌러 줘", "안내 시작"}, {"‘저장’ 눌러 주세요", "저장"},
+                {"확인 버튼 좀 눌러 줘", "확인"}, {"출발 누르죠", "출발"}})
+            same(c[1], dev.jun.gyeot.core.VoiceWords.pressSaid(c[0]), "the label said: " + c[0]);
+        for (String w : new String[]{"홈 버튼 눌러 줘", "재생 눌러 줘", "다음 눌러", "그거 눌러 줘", "길 찾기", "눌러 줘", "엄마한테 전화해 줘", "문을 열어 줘 내 마음의 문을"})
+            same("", dev.jun.gyeot.core.VoiceWords.pressSaid(w), "not a label to look for: " + w);
+        JSONObject screen = new JSONObject().put("snapshot_id", "s7").put("app", "com.nhn.android.nmap").put("elements", new org.json.JSONArray()
+            .put(new JSONObject().put("id", "e1").put("text", "길찾기").put("flags", "click"))
+            .put(new JSONObject().put("id", "e2").put("text", "출발").put("flags", "click"))
+            .put(new JSONObject().put("id", "e3").put("text", "도착").put("flags", "click"))
+            .put(new JSONObject().put("id", "e4").put("desc", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e5").put("text", "확인").put("flags", "click"))
+            .put(new JSONObject().put("id", "e6").put("text", "저장").put("flags", "click,disabled"))
+            .put(new JSONObject().put("id", "e7").put("text", "경로 보기").put("flags", "")));
+        JSONObject find = VoiceDecision.pressed(screen, "길 찾기");
+        check(find != null && "e1".equals(find.optString("element")) && "s7".equals(find.optString("snapshot_id")) && "tap".equals(find.optString("tool")), "the one 길찾기, spaces aside: " + find);
+        check(VoiceDecision.pressed(screen, "확인") == null, "two 확인: not one, the model's");
+        check(VoiceDecision.pressed(screen, "저장") == null && VoiceDecision.pressed(screen, "경로 보기") == null, "disabled, or no click: none");
+        check(VoiceDecision.pressed(screen, "검색") == null && VoiceDecision.pressed(null, "길 찾기") == null, "not on the screen, or no screen: none");
+        // The tap goes the 디시전 tap's way: asked only when it sends, calls or pays.
+        check(!VoiceControl.confirmFirst(new JSONObject(find.toString()).put("request", "길 찾기 눌러 줘"), true), "길찾기 is not asked, even on music");
+        JSONObject send = VoiceDecision.pressed(new JSONObject().put("snapshot_id", "s8").put("elements", new org.json.JSONArray().put(new JSONObject().put("id", "e1").put("text", "전송").put("flags", "click"))), "전송");
+        check(send != null && VoiceControl.confirmFirst(send.put("request", "전송 눌러 줘"), false), "전송 waits for a yes");
     }
 
     /** Switch, back and stop, read before any model; the phone's own commands are none of them. */
@@ -268,12 +951,21 @@ final class VoiceControlRegression {
     private static void defaults() {
         List<VoiceControl.Connection> c = List.of(new VoiceControl.Connection(WorkBook.CLAUDE, true, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false),
             new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true));
-        same(WorkBook.GROQ, VoiceControl.defaultEngine(c), "Groq's free tier first");
-        same(WorkBook.CHATGPT, VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GROQ, false, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true))), "the GPT subscription next");
+        // 준: "음성조작시 자동 ai모델은 Groq보다 Nim을 쓰는게 나을듯 그록은 분당 제한이 빠듯해서", "디시전이 기본 nim이 사고"
+        same(WorkBook.NIM, VoiceControl.defaultEngine(c), "NVIDIA's free tier first");
+        same(WorkBook.GROQ, VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, false, true))), "Groq next");
+        same(WorkBook.CHATGPT, VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GROQ, false, true), new VoiceControl.Connection(WorkBook.CHATGPT, true, true), new VoiceControl.Connection(WorkBook.NIM, false, true))), "the GPT subscription after");
+        same(List.of(WorkBook.GEMINI, DecisionPhone.MODEL), List.of(VoiceControl.defaultChoice(c)), "with a Gemini key the mode's own AI is Gemini 디시전");
+        same(List.of(WorkBook.NIM, ""), List.of(VoiceControl.defaultChoice(List.of(new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true)))), "without one, NVIDIA");
+        same(WorkBook.NIM, VoiceControl.decisionBackup(c), "디시전's unsure words: NVIDIA");
+        same(List.of(WorkBook.GEMINI, DecisionPhone.MODEL), List.of(VoiceControl.moved(WorkBook.GROQ, c)), "the old default Groq moves once");
+        check(VoiceControl.moved(WorkBook.CHATGPT, c) == null && VoiceControl.moved(WorkBook.NIM, c) == null, "a pick of the user's stays");
+        check(VoiceControl.moved(WorkBook.GROQ, List.of(new VoiceControl.Connection(WorkBook.GROQ, true, true))) == null, "Groq alone: it stays");
         same("", VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.CLAUDE, true, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false))), "a paid key is never a default");
         same("", VoiceControl.defaultEngine(List.of(new VoiceControl.Connection(WorkBook.GEMINI, true, true))), "Gemini is never a default");
         same(WorkBook.CLAUDE, VoiceControl.engine(WorkBook.CLAUDE, c), "the user's own pick, paid or not");
         same(WorkBook.GROQ, VoiceControl.engine(WorkBook.CLAUDE, List.of(new VoiceControl.Connection(WorkBook.CLAUDE, false, false), new VoiceControl.Connection(WorkBook.GROQ, true, true))), "a pick disconnected: a free one");
+        same(WorkBook.NIM, VoiceControl.engine(WorkBook.GEMINI, List.of(new VoiceControl.Connection(WorkBook.GEMINI, false, false), new VoiceControl.Connection(WorkBook.GROQ, true, true), new VoiceControl.Connection(WorkBook.NIM, true, true))), "디시전 disconnected: NVIDIA");
         same("", VoiceControl.engine(WorkBook.CLAUDE, List.of(new VoiceControl.Connection(WorkBook.CLAUDE, false, false), new VoiceControl.Connection(WorkBook.GEMINI, true, false))), "never a paid one instead");
         same("으로", VoiceControl.ro("높음"), "높음으로"); same("로", VoiceControl.ro("GPT-5.5"), "GPT-5.5로"); same("로", VoiceControl.ro("Opus 4.7"), "4.7로"); same("으로", VoiceControl.ro("Gemini 3"), "3으로");
     }
@@ -562,6 +1254,212 @@ final class VoiceControlRegression {
         if (l.act() != null) same(VoiceControl.Kind.DO, VoiceControl.decide(new JSONObject(l.act().toString()).put("act", "do").toString()).kind(), "an act the mode's checks take: " + words);
     }
 
+    /** 2026-12-03 17:58–18:06, 준's drive on the Fold (0.4.717): a place word after a misheard one, a bare "안내해줘", full screen. */
+    /**
+     * 2026-12-04 14:05 폰 기록: "홈 화면으로 가죠." and "홈 화면 가죠." over YouTube Music, 디시전 go_home 95% twice, and nothing
+     * was done: …가죠 was not read as an order, so a key named over music was let go (VoiceControl.dropped).
+     */
+    /**
+     * Gemini 4 Neon's review of 음성조작 (2026-12-04), the parts that held in the code: a phone job running could not be stopped by
+     * voice ("그만" ended the mode, the job went on; "멈춰" went to the AI as the music's pause), and a short whole command
+     * ("다음 곡") waited the whole HANG_MS after its last word like a sentence with a breath in it.
+     */
+    /**
+     * 맡기기 (준's drive, 2026-12-04 22:12: "트레이딩뷰의 실스크 차트 분석해 줘." was Decision ignore 32% and Nemotron Ultra ignore
+     * after 19.8 s, nothing said; 준: "트레이딩뷰 mcp로 laes 데이터 받아서 분석하던지 Ai브라우저로 트뷰를 열어서 분석하던지 한 뒤
+     * 요약해서 브리핑"): an ask act and a Decision option hand it to the main chat; what is said at once, the note, the briefing
+     * made for the ear, and the words that stop it.
+     */
+    private static void brief1204() throws Exception {
+        String laes = "트레이딩뷰의 실스크 차트 분석해 줘.";
+        // The judge: the LLM's ask act (and a tool "ask"), never ignore.
+        VoiceControl.Decision d = VoiceControl.decide("{\"act\":\"ask\",\"request\":\"트레이딩뷰에서 SEALSQ(LAES) 차트 분석\",\"say\":\"LAES 차트 볼게요\"}");
+        same(VoiceControl.Kind.ASK, d.kind(), "the ask act");
+        same(VoiceBrief.TOOL, d.act().optString("tool"), "its tool");
+        same("트레이딩뷰에서 SEALSQ(LAES) 차트 분석", d.act().optString("request"), "the judge's reading");
+        same("LAES 차트 볼게요", d.say(), "its line");
+        same(VoiceControl.Kind.ASK, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"ask\",\"request\":\"나스닥 뉴스\"}").kind(), "a do with the tool ask");
+        same(VoiceControl.Kind.ASK, VoiceControl.decide("말할게요 {\"act\":\"ask\",\"query\":\"오늘 날씨\"}").kind(), "a word before it, query for request");
+        check(VoiceControl.decide("{\"act\":\"ask\",\"request\":\"" + "가".repeat(500) + "\"}").act().optString("request").length() == 400, "a long request is cut");
+        String rules = VoiceControlPrompt.rules();
+        check(rules.contains("{\"act\":\"ask\"") && rules.contains("실스크 → SEALSQ"), "the rules hand it over");
+        check(rules.contains("사람에게 하는 질문") && rules.contains("휴대폰(AI)에게 맡기는 부탁이면 ask"), "only a question to a person is ignored; one to the phone is handed over");
+        // Decision has the option, and a confident choice is the same hand-over.
+        List<VoiceDecision.App> apps = List.of(new VoiceDecision.App("트레이딩뷰", "com.tradingview.tradingviewapp"), new VoiceDecision.App("유튜브 뮤직", "com.google.android.apps.youtube.music"));
+        VoiceDecision.Options o = VoiceDecision.options(laes, apps, null, List.of());
+        check(o.criteria().containsKey("ask_ai"), "Decision offers ask_ai: " + o.criteria().keySet());
+        check(o.criteria().size() <= DecisionPhone.OPTIONS, "within the API's options");
+        VoiceControl.Decision viaDecision = VoiceControl.decide(VoiceDecision.choice(answer("ask_ai", 0.88), o).act().toString());
+        same(VoiceControl.Kind.ASK, viaDecision.kind(), "ask_ai is the hand-over");
+        same(laes.strip(), viaDecision.act().optString("request").strip(), "with the words as said");
+        check(VoiceDecision.request("x", o).toString().contains("is ask_ai, not ignore"), "Decision is told a request to the AI is not ignore");
+        // Words that name work for the AI; a lyric's "말해 줘" does not.
+        for (String w : new String[]{laes, "오늘 날씨 어때", "나스닥 뉴스 브리핑해 줘", "엔비디아 주가 알아봐 줘", "작업창에 보고서 맡겨 줘", "연구실에 이거 연구해 달라고 해", "비트코인 시세", "트뷰로 laes 봐 줘"})
+            check(VoiceBrief.asks(w), "work for the AI: " + w);
+        for (String w : new String[]{"말해 줘 너의 마음을", "사랑한다고 말해 줘", "어디야 지금", "너는 어때", "", "응"})
+            check(!VoiceBrief.asks(w), "no work named: " + w);
+        // On music, a hand-over goes only with work named, or with the owner's voice checked.
+        check(VoiceBrief.dropped("말해 줘 너의 마음을", true, false), "a lyric on music is dropped");
+        check(!VoiceBrief.dropped("말해 줘 너의 마음을", true, true), "the owner's checked voice goes");
+        check(!VoiceBrief.dropped(laes, true, false), "a chart named goes on music");
+        check(!VoiceBrief.dropped("그거 어떻게 됐는지 알려 줘", false, false), "in a quiet car it goes");
+        // Said at once: never that it is done.
+        same("LAES 차트 볼게요 · " + VoiceBrief.LATER, VoiceBrief.ack("LAES 차트 볼게요."), "the judge's line");
+        for (String done : new String[]{"분석했어요", "차트 봤어요.", "알아봤습니다", "", null, "가".repeat(41)})
+            same(VoiceBrief.TAKEN + " · " + VoiceBrief.LATER, VoiceBrief.ack(done), "no done line: " + done);
+        // The main chat's note: how to answer for the ear, every way to get the data, names by sound.
+        String note = VoiceBrief.note("SEALSQ(LAES) \"차트\" 분석", laes);
+        for (String part : new String[]{"read aloud", "TradingView", "web search", "browser_tasks", "work_job", "Do not ask anything back", "실스크 → SEALSQ, ticker LAES", "2 or 3 short plain sentences", "no greeting", "no markdown", "SEALSQ(LAES) 'chart' 분석".replace("chart", "차트")})
+            check(note.contains(part), "the note says: " + part);
+        check(!VoiceBrief.note(laes, laes).contains("its reading"), "no reading when it is the words themselves");
+        check(!note.contains("\n"), "one paragraph");
+        // The answer made for the ear: no Markdown, links, tables; whole sentences; the rest in 메인 대화.
+        String md = "## 결론\n**LAES**는 20일선 위에서 **12%** 올랐어요. [출처](https://www.tradingview.com/symbols/NASDAQ-LAES/)\n\n| 지표 | 값 |\n|---|---|\n| RSI | 71 |\n\n- 거래량이 평소의 3배예요.\n- 저항은 5.2달러예요.";
+        String spoken = VoiceBrief.spoken(md);
+        check(!spoken.contains("#") && !spoken.contains("**") && !spoken.contains("http") && !spoken.contains("|") && !spoken.contains("\n"), "for the ear: " + spoken);
+        check(spoken.contains("12%") || spoken.contains("12퍼센트"), "the numbers stay: " + spoken);
+        check(spoken.contains("5.2달러"), "the list's lines stay: " + spoken);
+        StringBuilder longer = new StringBuilder();
+        for (int i = 1; i <= 40; i++) longer.append("LAES는 ").append(i).append("번째 이유로 지켜볼 만해요. ");
+        String cut = VoiceBrief.spoken(longer.toString());
+        check(cut.length() <= VoiceBrief.SPOKEN, "at most SPOKEN: " + cut.length());
+        check(cut.endsWith("요."), "cut at a sentence's end, nothing added");
+        same("짧은 답이에요.", VoiceBrief.spoken("짧은 답이에요."), "a short answer whole");
+        check(VoiceBrief.shown(cut).length() <= VoiceBrief.SHOWN + 1, "the bubble's line");
+        same("알아보지 못했어요", VoiceBrief.failed(""), "why unknown");
+        same("알아보지 못했어요 · 메인 대화에서 사용할 AI를 먼저 연결해 주세요.", VoiceBrief.failed("메인 대화에서 사용할 AI를 먼저 연결해 주세요."), "why");
+        check(VoiceBrief.failed("가".repeat(200)).length() < 80, "short");
+        // A bare 그만 stops the briefing; its own voice heard back, a lyric's word or a command does not.
+        String saying = "LAES는 오늘 12% 올랐어요. 상승세가 멈춰 설지는 내일 거래량을 보면 알 수 있어요.";
+        for (String w : new String[]{"그만", "그만해", "그만 해 줘", "됐어", "이제 됐어", "멈춰", "조용히 해", "스톱", "그만 읽어", "LAES는 오늘 12% 그만"})
+            check(VoiceBrief.stops(w, saying), "stops the briefing: " + w);
+        for (String w : new String[]{"상승세가 멈춰", "다음 곡", "노래 그만", "그만큼 좋아", "", null, "집으로 가자"})
+            check(!VoiceBrief.stops(w, saying), "does not stop it: " + w);
+        check(!VoiceBrief.stops("오늘은 이제 그만", "LAES는 오늘은 이제 그만 오를 거예요"), "its own 그만 heard back in its sentence");
+    }
+
+    private static void neon1204() {
+        for (String w : new String[]{"멈춰", "멈춰 줘", "멈춰!", "잠깐", "잠깐만", "아 잠깐", "그만", "그만해", "그만해 줘", "취소", "취소해 줘", "스톱", "stop", "중지", "중단해", "하지 마", "작업 멈춰", "그거 그만", "하던 거 취소"})
+            check(VoiceWords.stopsJob(w), "stops the running job: " + w);
+        for (String w : new String[]{"멈춰 버린 시간 속에", "노래 멈춰", "음악 꺼", "다음 곡", "취소된 주문 보여 줘", "그만큼 좋아", "이제 그만 울어요 그대", "잠깐 마트 들렀다 가자", "", "응"})
+            check(!VoiceWords.stopsJob(w), "not a job's stop: " + w);
+        // Sooner only for a whole fast command, and only after QUICK_MS of silence.
+        check(VoiceSteps.quickEnd(300, "", "다음 곡", "다음 곡"), "다음 곡: ends after 0.3 s");
+        check(VoiceSteps.quickEnd(400, "", "소리 줄여 줘", ""), "소리 줄여 줘");
+        check(VoiceSteps.quickEnd(300, "", "홈 화면 가 줘", ""), "홈 화면 가 줘");
+        check(VoiceSteps.quickEnd(300, "다음 곡", "", ""), "Gemini already finalised it");
+        check(VoiceSteps.quickEnd(300, "", "곡", "다음 곡"), "interims sent as pieces");
+        check(VoiceSteps.quickEnd(300, "", "다음 곡", "다음 다음 곡"), "interims sent as the part so far");
+        check(!VoiceSteps.quickEnd(200, "", "다음 곡", ""), "not before QUICK_MS");
+        check(!VoiceSteps.quickEnd(VoiceSteps.HANG_MS, "", "다음 곡", ""), "the gate's own close past HANG_MS");
+        for (String w : new String[]{"네이버 지도 열고", "다음 곡 틀고 집으로", "다음", "멈춰 버린 시간 속에", "집으로 가자", "카톡 열어서 엄마한테", ""})
+            check(!VoiceSteps.quickEnd(300, "", w, w), "waits HANG_MS: " + w);
+        check(!VoiceSteps.quickEnd(300, null, (String[]) null), "nothing heard yet");
+        // On one clock: a 1.2 s "다음 곡" ends 0.3 s after its last word, not 0.8 s.
+        SpeechGate g = new SpeechGate(100, 400, VoiceSteps.HANG_MS, 2, 9, -52);
+        long t = 0, lastVoice = -1, closedAt = -1;
+        for (int i = 0; i < 10; i++, t += 100) g.push(tone(0.0008, i));
+        for (int i = 0; i < 12; i++, t += 100) { g.push(tone(0.3, i)); lastVoice = t + 100; }
+        for (int i = 0; i < 30 && closedAt < 0; i++, t += 100) {
+            boolean shut = g.push(tone(0.0008, i)).closed();
+            if (!shut && g.open() && VoiceSteps.quickEnd(g.quietFrames() * 100, "", "다음 곡", "다음 곡") && g.close()) shut = true;
+            if (shut) closedAt = t + 100;
+        }
+        same(300L, closedAt - lastVoice, "a whole fast command ends 0.3 s after its last word");
+        System.out.println("음성조작 짧은 명령 말끝→닫힘(가짜 시계): 전 " + VoiceSteps.HANG_MS + "ms, 후 " + (closedAt - lastVoice) + "ms");
+    }
+    private static void drive1204() throws Exception {
+        for (String w : new String[]{"홈 화면으로 가죠.", "홈 화면 가죠.", "홈 화면으로 갑시다", "바탕화면으로 가죠", "홈으로 가죠", "홈으로 갑시다", "홈 화면으로 돌아가죠"}) {
+            does(w, true, false, "do", "phone_key", "key", "home");
+            check(dev.jun.gyeot.core.VoiceWords.ordered(w), "an order: " + w);
+            check(!VoiceControl.dropped(new JSONObject().put("tool", "phone_key").put("key", "home"), true, w), "the model's go_home is done over music: " + w);
+        }
+        for (String w : new String[]{"가로로 바꾸죠", "세로로 돌립시다"}) does(w, true, false, "do", "rotation", null, null);
+        for (String w : new String[]{"집으로 가죠", "회사로 갑시다"}) does(w, false, false, "do", "navigate", null, null);
+        for (String w : new String[]{"가죠", "갑시다", "출발하죠"}) check(dev.jun.gyeot.core.VoiceWords.bareGo(w), "a bare order to go: " + w);
+        for (String w : new String[]{"소리 줄이죠", "다음 곡 넘기죠", "화면 끄죠", "유튜브 켭시다"}) check(dev.jun.gyeot.core.VoiceWords.ordered(w), "an order: " + w);
+        // Still talk: a name alone over music, a lyric's ending that is no order.
+        for (String w : new String[]{"홈 화면", "그렇죠", "좋죠", "사랑이죠", "홈으로!"}) {
+            check(!dev.jun.gyeot.core.VoiceWords.ordered(w), "not an order: " + w);
+            check(VoiceControl.dropped(new JSONObject().put("tool", "phone_key").put("key", "home"), true, w), "let go over music: " + w);
+        }
+    }
+
+    private static void drive1203() throws Exception {
+        // 17:58:29 "천천히 집 가자." (준 said no 천천히: the recognizer wrote it) → 디시전 ignore 79%: one short first word is let go.
+        does("천천히 집 가자.", false, false, "do", "navigate", "destination", "집");
+        for (String w : new String[]{"빨리 집 가자", "자 집으로 가 줘", "얼른 회사로 가자", "그냥 집 가자"}) does(w, false, false, "do", "navigate", null, null);
+        same("회사", local("얼른 회사로 가자", false, false, false).act().optString("destination"), "the place itself is the destination, not ‘얼른 회사’");
+        // Whose place it is, with whom, or more than one word before it: not let go; nor while a song plays (a lyric's "…집으로 가자").
+        for (String w : new String[]{"친구 집 가자", "엄마 집으로 가자", "너랑 집 가자", "회사 말고 집 가자", "누나네 집 가자", "그녀의 집으로 가자", "바다 보러 집 가자"})
+            check(local(w, false, false, false).none(), "not the saved place: " + w + " → " + local(w, false, false, false).kind());
+        check(local("천천히 집 가자", false, true, false).none(), "while a song plays only the place word itself counts");
+        does("집 가자", true, false, "do", "navigate", "destination", "집");
+        // 17:58:55 "안내해줘." → ignore 76%: right after an utterance that named a saved place and was let go, a bare order goes there.
+        for (String w : new String[]{"안내해줘.", "안내 시작해 줘", "길안내 해 줘", "출발", "가자", "데려다 줘"}) {
+            check(dev.jun.gyeot.core.VoiceWords.bareGo(w), "a bare order to go: " + w);
+            dev.jun.gyeot.core.VoiceWords.Local l = dev.jun.gyeot.core.VoiceWords.local(w, false, false, false, PLACES, null, List.of("우리 집으로."));
+            same("navigate", l.act() == null ? "" : l.act().optString("tool"), "after an ignored place: " + w);
+        }
+        same("집", dev.jun.gyeot.core.VoiceWords.local("안내해줘.", false, false, false, PLACES, null, List.of("음…", "천천히 집 가자.")).act().optString("destination"), "the place from the words before");
+        same("회사", dev.jun.gyeot.core.VoiceWords.local("출발하자", false, false, false, PLACES, null, List.of("회사.")).act().optString("destination"), "a place said alone, then the order");
+        for (List<String> before : List.<List<String>>of(List.of(), List.of("바다 보러 가자"), List.of("친구 집 가자"), List.of("집에 가고 싶어")))
+            check(dev.jun.gyeot.core.VoiceWords.local("안내해줘.", false, false, false, PLACES, null, before).none(), "no saved place before: " + before);
+        for (String w : new String[]{"안내해 줘서 고마워", "길 좀 안내해 줄래요 손님", "가자고 했잖아", "출발했어"}) check(!dev.jun.gyeot.core.VoiceWords.bareGo(w), "not a bare order: " + w);
+
+        // 18:06:10 "유튜브 화면 전체 크기로 해 줘." and 18:06:17 "…키워 줘." → rotate_landscape 83%, 89% "가로로 고정했어요": no such act.
+        for (String w : new String[]{"유튜브 화면 전체 크기로 해 줘.", "유튜브 화면 전체 크기로 키워 줘.", "전체 화면으로 해 줘", "영상 전체화면으로 바꿔 줘", "유튜브 전체 화면 해 줘",
+                "영상 꽉 차게 해 줘", "동영상 풀스크린으로 해 줘", "영상 크게 해 줘", "화면 전체로 키워 줘"}) {
+            VoiceFast.Hit hit = VoiceFast.match(w);
+            check(hit != null && "video_fullscreen".equals(hit.act().optString("tool")) && hit.act().optBoolean("on"), "full screen, at once: " + w + " → " + (hit == null ? "none" : hit.act()));
+            does(w, true, true, "do", "video_fullscreen", null, null);
+        }
+        for (String w : new String[]{"전체 화면 꺼 줘", "전체화면 나가 줘", "전체 화면 해제해", "원래 화면으로 돌려 줘", "유튜브 전체 화면 종료해 줘"}) {
+            VoiceFast.Hit hit = VoiceFast.match(w);
+            check(hit != null && "video_fullscreen".equals(hit.act().optString("tool")) && !hit.act().optBoolean("on", true), "out of full screen: " + w + " → " + (hit == null ? "none" : hit.act()));
+        }
+        for (String w : new String[]{"전체 화면", "화면 전체", "전체 크기", "꽉 차게", "가로로 고정해 줘", "소리 크게 해 줘", "화면 밝게 해 줘", "크게 해 줘"}) {
+            VoiceFast.Hit hit = VoiceFast.match(w);
+            check(hit == null || !"video_fullscreen".equals(hit.act().optString("tool")), "not full screen by itself: " + w);
+        }
+        same("rotation", VoiceFast.match("가로로 고정해 줘").act().optString("tool"), "the direction stays the direction");
+        does("전체 화면 꺼 줘", true, true, "do", "video_fullscreen", null, null);
+        // A model's or 디시전's rotation on full-screen words is the full screen; with a direction said, the rotation stays.
+        JSONObject turned = VoiceWords.meant(new JSONObject().put("act", "do").put("tool", "rotation").put("mode", "landscape"), "유튜브 화면 전체 크기로 해 줘.");
+        same("video_fullscreen", turned.optString("tool"), "rotate_landscape on ‘전체 크기’");
+        same("rotation", VoiceWords.meant(new JSONObject().put("act", "do").put("tool", "rotation").put("mode", "landscape"), "가로로 돌려서 전체 화면으로 해 줘").optString("tool"), "a direction said: the rotation");
+        VoiceDecision.Options o = VoiceDecision.options("유튜브 화면 전체 크기로 해 줘", List.of(), null, List.of());
+        check(o.acts().containsKey("video_fullscreen") && o.acts().containsKey("video_fullscreen_exit"), "디시전 has the choice");
+        check(o.criteria().get("rotate_landscape").contains("never for making a video bigger"), "and the rotation says what it is not");
+        check(VoiceControl.TOOLS.contains("video_fullscreen") && VoiceControlPrompt.rules().contains("- video_fullscreen("), "the model has the tool");
+        same(VoiceControl.Kind.DO, VoiceControl.decide("{\"act\":\"do\",\"tool\":\"video_fullscreen\",\"on\":true}").kind(), "and may call it");
+        check(VoiceControl.confirmQuestion(new JSONObject().put("tool", "video_fullscreen").put("on", true)).startsWith("영상을 전체 화면으로 할까요?"), "its question");
+        // The buttons and the picture (core/VideoScreen): YouTube's words, in Korean and English.
+        for (String w : new String[]{"전체 화면", "전체화면", "전체 화면으로 보기", "Enter full screen", "Full screen", "Fullscreen"}) check(VideoScreen.enters(w) && !VideoScreen.leaves(w), "enters: " + w);
+        for (String w : new String[]{"전체 화면 종료", "전체화면 나가기", "Exit full screen", "전체 화면 해제"}) check(VideoScreen.leaves(w) && !VideoScreen.enters(w), "leaves: " + w);
+        for (String w : new String[]{"전체 재생", "화면 녹화", "재생", "일시중지", "자막", "설정", "전체 화면 모드에서 시청하려면 휴대전화를 가로로 돌리세요 그리고 더 보기"}) check(!VideoScreen.enters(w) && !VideoScreen.leaves(w), "neither: " + w);
+        check(VideoScreen.player("com.google.android.youtube:id/watch_player", "android.widget.FrameLayout"), "YouTube's player");
+        check(VideoScreen.player(null, "android.view.SurfaceView") && VideoScreen.player("", "androidx.media3.ui.PlayerView"), "a picture by its class");
+        check(!VideoScreen.player("com.google.android.youtube:id/results", "androidx.recyclerview.widget.RecyclerView") && !VideoScreen.player("com.x:id/playlist_title", "android.widget.TextView"), "not a player");
+        check(VideoScreen.fills(0, 0, 2160, 1856, 2160, 1856) && VideoScreen.fills(0, 40, 2160, 1820, 2160, 1856), "fills the unfolded screen");
+        check(!VideoScreen.fills(0, 120, 1300, 851, 2160, 1856), "the player beside the details: not full screen");
+        float[] spot = VideoScreen.showSpot(0, 120, 1300, 851);
+        check(spot[0] < 650 - 200 && spot[1] < 120 + 731 / 2f - 80 && spot[1] > 120, "the tap that shows the controls is away from play · pause in the middle");
+        same("이미 전체 화면이에요", VideoScreen.line(true, VideoScreen.ALREADY), "already");
+
+        // 17:59:50 "네이버 지도 꺼 줘." → 디시전 close_app 61% "끌게요.": an installed app named with 꺼 줘 is closed at once, by name.
+        dev.jun.gyeot.core.VoiceWords.Local shut = local("네이버 지도 꺼 줘.", false, false, false);
+        same("close_app", shut.act() == null ? "" : shut.act().optString("tool"), "closed at once");
+        same("네이버 지도", shut.act().optString("app"), "the app named");
+        check(shut.say().contains("네이버 지도"), "the bubble names it: " + shut.say());
+        // While guidance runs, "네이버 지도 꺼 줘" may mean the guidance: the model hears it with navigate_end there.
+        check(local("네이버 지도 꺼 줘.", false, false, true).none(), "during guidance: the model's");
+        for (String w : new String[]{"화면 꺼 줘", "불 꺼 줘", "에어컨 꺼 줘", "카톡 열어서 엄마한테 꺼 달라고 해"}) {
+            dev.jun.gyeot.core.VoiceWords.Local l = local(w, false, false, false);
+            check(l.none() || !"close_app".equals(l.act() == null ? "" : l.act().optString("tool")), "no app named exactly: " + w + " → " + l.kind());
+        }
+    }
+
     private static void drive1202() throws Exception {
         // F1 20:25:49 … every start: "소리가 0만 옴 · 다른 앱 녹음 없음 · 통화 마이크 → 통화 마이크", then "→ 음성 인식 마이크".
         // Plain zeros (no flag) are the source's, not Android's sharing: the first restart is the other source, at once.
@@ -633,7 +1531,12 @@ final class VoiceControlRegression {
         check(early.respond(new JSONArray(opened.toString())).text.startsWith(DecisionPhone.HANDED_BACK), "done 60% with nothing done: handed back");
         check(DecisionPhone.plain(early.handedBack()).contains("아무것도 하기 전"), "why: " + DecisionPhone.plain(early.handedBack()));
         check(DecisionPhone.move(answer("done", 0.6), chrome, "", DecisionPhone.options(chrome, "", false), "g", 1).report().startsWith("요청한 작업을 마쳤어요"), "done after a move of its own: finished");
-        check(DecisionPhone.move(answer("done", 0.9), chrome, "", DecisionPhone.options(chrome, "", false), "g", 0).report().startsWith("요청한 작업을 마쳤어요"), "plainly already so (90%): finished");
+        // 2026-12-03 기록: "접속해 줘" on Chrome, done 98% at the first step with nothing done, ended "Chrome 일 끝났어!". Before any
+        // move of its own a "done" is a guess however sure: handed back (the GPT takeover looks, or it says nothing was done).
+        for (double guess : new double[]{0.9, 0.98}) {
+            DecisionPhone.Move m = DecisionPhone.move(answer("done", guess), chrome, "", DecisionPhone.options(chrome, "", false), "g", 0);
+            check(m.report().startsWith(DecisionPhone.HANDED_BACK) && m.report().contains("아무것도 하지 않았"), "done " + guess + " with nothing done: handed back: " + m.report());
+        }
         // What it may choose on a screen: the app's menu is named as one (데스크톱 사이트 is behind Chrome's ⋮), the phone's keys, a long press.
         java.util.Map<String, String> options = DecisionPhone.options(chrome, "", false);
         check(options.get("tap_e2").contains("opens this app's menu"), "the ⋮ button is told as the menu: " + options.get("tap_e2"));
@@ -697,9 +1600,13 @@ final class VoiceControlRegression {
         // F6 20:35:44 "집으로 가자." · 20:35:55 "집에 가자." · 20:36:04 "집으로 가자." → nothing, three times (2 to 3 s of thinking each).
         for (String w : new String[]{"집으로 가자.", "집에 가자.", "우리 집으로 가자", "회사로 가 줘", "이제 집에 가자", "집으로 출발하자"}) does(w, false, false, "do", "navigate", null, null);
         same("집", local("집으로 가자.", false, false, false).act().optString("destination"), "the saved word, as said");
-        same("ask", local("집에 가자", false, true, false).kind(), "while a song plays: asked first");
-        same("ask", local("집으로 가자", false, false, true).kind(), "while another guidance runs: asked first");
-        check(VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()).startsWith("집으로 안내할까요?"), "the question: " + VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()));
+        // 2026-12-03 (준: "응하라고 하는게 흐름을 끊고 진행이 안돼"): over music or another guidance too, at once; no question.
+        same("do", local("집에 가자", false, true, false).kind(), "while a song plays: at once");
+        same("do", local("집으로 안내해 줘", false, false, true).kind(), "while another guidance runs: at once");
+        check(VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()).startsWith("집으로 안내할까요?"), "the question, still there for the model's own navigate: " + VoiceControl.confirmQuestion(local("집에 가자", false, true, false).act()));
+        // A question that does wait, and the same command again: the yes (sameAct), never asked once more.
+        check(VoiceControl.sameAct(local("집으로 가자", false, false, false).act(), local("집에 가자", false, false, false).act()), "the same destination is the same act");
+        check(!VoiceControl.sameAct(local("집으로 가자", false, false, false).act(), local("회사로 가 줘", false, false, false).act()), "another place is not");
         for (String w : new String[]{"집에 가고 싶어", "집에 가자고 했잖아", "집에 가지 마", "집으로 가는 길에 너를 봤어", "가자", "바다로 가자", "우리 집으로 가자 손잡고", "회사 가기 싫어", "집", "편의점으로 가자", "집에 가서 자자"})
             check(local(w, false, false, false).none(), "not directions by itself: " + w + " → " + local(w, false, false, false).kind());
         check(VoiceControlPrompt.rules().contains("자주 가는 곳") && VoiceControlPrompt.rules().contains("가자"), "the model is told too");
@@ -825,13 +1732,22 @@ final class VoiceControlRegression {
         check(VoiceControl.confirmFirst(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마한테 전화해") && !VoiceControl.confirmFirst(new JSONObject().put("tool", "open_app").put("app", "카카오톡"), true, "카톡 열어"), "the rest as before");
 
         // A key or the screen's direction a model picks for a name with no order in it (the free model answered phone_key home to
-        // a radio's "홈으로!" and rotation to a video's "세로 화면"): asked; an order is done.
+        // a radio's "홈으로!" and rotation to a video's "세로 화면"): never asked (준: "이거 안 뜨게 해줘, 쓸데없는 경우에 물어봐":
+        // "홈 화면으로 갈까요?" over YouTube Music). While something plays a name alone is dropped; in a quiet car it is done.
         JSONObject homeKey = new JSONObject().put("tool", "phone_key").put("key", "home"), upright = new JSONObject().put("tool", "rotation").put("mode", "portrait");
-        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면", "뒤로", "알림창", "최근 앱"}) check(VoiceControl.confirmFirst(homeKey, true, w) && VoiceControl.confirmFirst(homeKey, false, w), "a key on a name alone waits for a yes: " + w);
-        for (String w : new String[]{"세로 화면", "가로 모드", "세로", "가로 방향으로"}) check(VoiceControl.confirmFirst(upright, true, w), "the direction on a name alone waits for a yes: " + w);
-        for (String w : new String[]{"홈 화면으로 좀 가 줄래", "첫 화면으로 돌아가 줘", "뒤로 한 번 가 줘", "화면 좀 세로로 돌려", "가로로 눕혀 줘요"}) check(!VoiceControl.confirmFirst(homeKey, true, w) && !VoiceControl.confirmFirst(upright, true, w), "an order: done: " + w);
-        same("홈 화면으로 갈까요? ‘응’ 하면 할게요", VoiceControl.confirmQuestion(homeKey), "the key's question");
-        same("화면을 세로로 돌릴까요? ‘응 해 줘’ 하면 할게요", VoiceControl.confirmQuestion(upright, true), "the direction's question, on music");
+        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면", "뒤로", "알림창", "최근 앱", "세로 화면", "가로 모드"}) for (boolean playing : new boolean[]{false, true})
+            check(!VoiceControl.confirmFirst(homeKey, playing, w) && !VoiceControl.confirmFirst(upright, playing, w), "a key or the direction is never asked: " + w);
+        for (String w : new String[]{"홈으로!", "홈으로", "홈 화면"}) check(VoiceControl.dropped(homeKey, true, w) && !VoiceControl.dropped(homeKey, false, w), "home named: dropped over music, done in a quiet car: " + w);
+        for (String w : new String[]{"세로 화면", "세로", "가로 방향으로"}) check(VoiceControl.dropped(upright, true, w) && !VoiceControl.dropped(upright, false, w), "the direction named: the same: " + w);
+        for (String w : new String[]{"그대 곁으로", "집에 가고 싶어", "오늘 날씨 좋다"}) for (boolean playing : new boolean[]{false, true})
+            check(VoiceControl.dropped(homeKey, playing, w) && VoiceControl.dropped(upright, playing, w), "words that name neither: dropped, music or not: " + w);
+        for (String w : new String[]{"홈 화면으로 좀 가 줄래", "첫 화면으로 돌아가 줘", "뒤로 한 번 가 줘", "화면 좀 세로로 돌려", "가로로 눕혀 줘요"}) for (boolean playing : new boolean[]{false, true})
+            check(!VoiceControl.dropped(homeKey, playing, w) && !VoiceControl.dropped(upright, playing, w) && !VoiceControl.confirmFirst(homeKey, playing, w), "an order: done: " + w);
+        JSONObject back = new JSONObject().put("tool", "phone_key").put("key", "back"), shade = new JSONObject().put("tool", "phone_key").put("key", "notifications"), full = new JSONObject().put("tool", "video_fullscreen").put("on", true);
+        check(!VoiceControl.dropped(back, false, "뒤로") && VoiceControl.dropped(back, false, "홈 화면"), "each key by its own name");
+        check(!VoiceControl.dropped(shade, false, "알림창") && !VoiceControl.dropped(full, false, "유튜브 전체 화면") && !VoiceControl.dropped(full, false, "영상 크게"), "the shade, full screen");
+        check(!VoiceControl.dropped(homeKey, false, "창 내려서 백그라운드로"), "the window put away is the home screen named");
+        check(!VoiceControl.dropped(new JSONObject().put("tool", "navigate_end"), true, "이제 끝내자") && !VoiceControl.dropped(new JSONObject().put("tool", "call").put("who", "엄마"), true, "엄마"), "only the harmless are dropped; the rest still ask");
         check(VoiceControlPrompt.rules().contains("이름만 들린"), "the model is told a name alone is a fragment");
 
         // The confirm after 안내종료 ("안내를 종료할까요?" → 종료 · 확인 · 예 · 네): only a button whose whole words are the answer.
@@ -885,7 +1801,11 @@ final class VoiceControlRegression {
             // As the app asks: with the words (the end of guidance or of the app in front on words that say nothing of what waits too).
             String own = c == null ? "" : dev.jun.gyeot.core.VoiceWords.withoutPrompts(VoiceControl.clean(c.optString("words")));
             boolean waits = d.kind() == VoiceControl.Kind.DO && VoiceControl.confirmFirst(d.act(), playing, own);
-            decided.put(new JSONObject().put("kind", d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
+            // A key, the direction or full screen for words that do not ask for it is dropped quietly, as the app does: ignored.
+            boolean dropped = d.kind() == VoiceControl.Kind.DO && VoiceControl.dropped(dev.jun.gyeot.core.VoiceWords.meant(d.act(), own), playing, own)
+                // A hand-over on music whose words name no work (a lyric's "말해 줘") is dropped as the app drops it (VoiceBrief.dropped).
+                || d.kind() == VoiceControl.Kind.ASK && VoiceBrief.dropped(own, playing, false);
+            decided.put(new JSONObject().put("kind", dropped ? "IGNORE" : d.kind().name()).put("act", d.act() == null ? JSONObject.NULL : d.act()).put("say", d.say()).put("why", d.why()).put("waits", waits));
         }
         Files.writeString(out, decided.toString(1), StandardCharsets.UTF_8);
     }
@@ -916,7 +1836,8 @@ final class VoiceControlRegression {
         same("whisper", MicShare.fallback(true), "to Groq Whisper (free)");
         same("", MicShare.fallback(false), "never to the paid Gemini key by itself");
 
-        // Gemini 디시전's tap: one that sends, calls or pays, or any while music plays, waits for a spoken yes.
+        // Gemini 디시전's tap: one that sends, calls or pays waits for a spoken yes; any other is never asked, and while music
+        // plays it is done only when the words name what it presses (VoiceControl.dropped).
         org.json.JSONObject screen = new org.json.JSONObject().put("snapshot_id", "s1").put("app", "com.kakao.talk").put("elements", new org.json.JSONArray()
             .put(new org.json.JSONObject().put("id", "e7").put("text", "전송").put("flags", "click"))
             .put(new org.json.JSONObject().put("id", "e8").put("text", "사진").put("flags", "click")));
@@ -925,7 +1846,11 @@ final class VoiceControlRegression {
         same("tap", send.optString("tool"), "a tap is an act the checks know");
         check(VoiceControl.confirmFirst(send, false), "tap ‘전송’ waits for a yes");
         check(!VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진 눌러"), false), "tap ‘사진’ said plainly with nothing playing: at once");
-        check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진"), true), "any tap while music plays waits for a yes");
+        check(!VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "사진"), true), "a plain tap while music plays is not asked");
+        check(!VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "사진"), true, "사진"), "its label named over music: done");
+        check(VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "그대 곁으로"), true, "그대 곁으로"), "a lyric that names nothing on the screen: dropped");
+        check(!VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "그대 곁으로"), false, "그대 곁으로"), "with nothing playing a plain tap is done as before");
+        check(!VoiceControl.dropped(send, true, "보내") && VoiceControl.confirmFirst(send, true), "‘전송’ is never dropped: asked");
         check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "엄마한테 보내"), false), "words that send: waits");
         check(VoiceControl.confirmQuestion(send).contains("‘전송’ 누를까요?"), "the question: " + VoiceControl.confirmQuestion(send));
 

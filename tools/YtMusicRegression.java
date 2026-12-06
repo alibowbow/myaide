@@ -40,6 +40,8 @@ final class YtMusicRegression {
         texture();
         library();
         review();
+        artist();
+        window0430();
         System.out.println("YtMusicRegression: " + checked + " checks passed");
     }
 
@@ -328,5 +330,183 @@ final class YtMusicRegression {
         check(!VinylTone.stale(1_700_000_000_300L, 1_700_000_000_200L), "a later ask: taken");
         check(!VinylTone.stale(0, 1_700_000_000_200L), "an ask with no number (an older page): taken");
         check(!VinylTone.stale(1_700_000_000_200L - 3_600_000, 1_700_000_000_200L), "the phone's clock set back an hour: taken (a new start)");
+    }
+    // ── 찾기 by an artist's name (core/YtMusicArtist): YouTube Music's own artist and the list of its songs ──
+    /** A list item as YouTube Music's answers write it: title, artist runs (linking the artist's page), video id. */
+    static String item(String id, String title, String artist, boolean grey) {
+        return "{\"musicResponsiveListItemRenderer\":{" + (grey ? "\"musicItemRendererDisplayPolicy\":\"MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT\"," : "")
+            + "\"overlay\":{\"musicItemThumbnailOverlayRenderer\":{\"content\":{\"musicPlayButtonRenderer\":{\"playNavigationEndpoint\":{\"watchEndpoint\":{\"videoId\":\"" + id + "\",\"playlistId\":\"OLAK5uy_hanroroSongs01\"}}}}}},"
+            + "\"flexColumns\":[{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"" + title + "\",\"navigationEndpoint\":{\"watchEndpoint\":{\"videoId\":\"" + id + "\"}}}]}}},"
+            + "{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"" + artist + "\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"UCabcdefghijklmnopqrstuv\",\"browseEndpointContextSupportedConfigs\":{\"browseEndpointContextMusicConfig\":{\"pageType\":\"MUSIC_PAGE_TYPE_ARTIST\"}}}}},{\"text\":\" • \"},{\"text\":\"자처\"}]}}}],"
+            + (grey ? "" : "\"playlistItemData\":{\"videoId\":\"" + id + "\"}") + "}}";
+    }
+    static String artistHit(String id, String name) {
+        return "{\"musicResponsiveListItemRenderer\":{\"flexColumns\":[{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"" + name + "\"}]}}},"
+            + "{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"아티스트\"},{\"text\":\" • \"},{\"text\":\"구독자 31.2만명\"}]}}}],"
+            + "\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"" + id + "\",\"browseEndpointContextSupportedConfigs\":{\"browseEndpointContextMusicConfig\":{\"pageType\":\"MUSIC_PAGE_TYPE_ARTIST\"}}}}}}";
+    }
+    static JSONObject search(String... hits) {
+        return new JSONObject("{\"contents\":{\"tabbedSearchResultsRenderer\":{\"tabs\":[{\"tabRenderer\":{\"title\":\"YT Music\",\"selected\":true,\"content\":{\"sectionListRenderer\":{\"contents\":[{\"itemSectionRenderer\":{\"contents\":[{\"showingResultsForRenderer\":{}}]}},"
+            + "{\"musicShelfRenderer\":{\"title\":{\"runs\":[{\"text\":\"아티스트\"}]},\"contents\":[" + String.join(",", hits) + "]}}]}}}}]}}}");
+    }
+    static final String HANRORO = "UCxR7aXiPZ0ATJ0J2tJR8B1A";
+    static JSONObject artistPage(boolean withList, boolean withShuffle) {
+        String songs = String.join(",", item("AAAAAAAAAA1", "입춘", "한로로", false), item("AAAAAAAAAA2", "사랑하게 될 거야", "한로로", false),
+            item("AAAAAAAAAA3", "0+0", "한로로", false), item("AAAAAAAAAA4", "금지된 곡", "한로로", true), item("AAAAAAAAAA5", "자처", "한로로", false));
+        String title = withList ? "{\"runs\":[{\"text\":\"노래\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"VLOLAK5uy_hanroroSongs01\"}}}]}" : "{\"runs\":[{\"text\":\"노래\"}]}";
+        String buttons = "\"startRadioButton\":{\"buttonRenderer\":{\"icon\":{\"iconType\":\"MIX\"},\"navigationEndpoint\":{\"watchPlaylistEndpoint\":{\"playlistId\":\"RDEMhanroroRadio\"}}}}"
+            + (withShuffle ? ",\"playButton\":{\"buttonRenderer\":{\"icon\":{\"iconType\":\"MUSIC_SHUFFLE\"},\"navigationEndpoint\":{\"watchEndpoint\":{\"playlistId\":\"RDAOhanroroShuffle\"}}}}" : "");
+        return new JSONObject("{\"header\":{\"musicImmersiveHeaderRenderer\":{\"title\":{\"runs\":[{\"text\":\"한로로\"}]}," + buttons
+            + ",\"subscriptionButton\":{\"subscribeButtonRenderer\":{\"channelId\":\"" + HANRORO + "\"}}}},"
+            + "\"contents\":{\"singleColumnBrowseResultsRenderer\":{\"tabs\":[{\"tabRenderer\":{\"content\":{\"sectionListRenderer\":{\"contents\":["
+            + "{\"musicShelfRenderer\":{\"title\":" + title + ",\"contents\":[" + songs + "]}},"
+            + "{\"musicCarouselShelfRenderer\":{\"header\":{\"musicCarouselShelfBasicHeaderRenderer\":{\"title\":{\"runs\":[{\"text\":\"앨범\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"MPADUCxR7aXiPZ0ATJ0J2tJR8B1A\"}}}]}}},\"contents\":[]}}"
+            + "]}}}}]}}}");
+    }
+    static JSONObject listPage(int n, boolean more) {
+        List<String> items = new ArrayList<>();
+        for (int i = 0; i < n; i++) items.add(item(String.format("BBBBBBBBB%02d", i), "한로로 곡 " + i, "한로로", false));
+        return new JSONObject("{\"contents\":{\"twoColumnBrowseResultsRenderer\":{\"secondaryContents\":{\"sectionListRenderer\":{\"contents\":[{\"musicPlaylistShelfRenderer\":{\"playlistId\":\"OLAK5uy_hanroroSongs01\",\"contents\":["
+            + String.join(",", items) + (more ? ",{\"continuationItemRenderer\":{\"continuationEndpoint\":{\"continuationCommand\":{\"token\":\"x\"}}}}" : "") + "]}}]}}}}}");
+    }
+
+    static void artist() {
+        // the requests: YouTube Music's web player, artists only, in Korean, nothing but the words
+        JSONObject body = new JSONObject(new String(YtMusicArtist.searchBody(" 한로로 ", "1.20261201.01.00"), java.nio.charset.StandardCharsets.UTF_8));
+        same("한로로", body.optString("query"), "the words, trimmed");
+        same("EgWKAQIgAWoMEA4QChADEAQQCRAF", body.optString("params"), "the 아티스트 filter of its own search");
+        same("WEB_REMIX", body.getJSONObject("context").getJSONObject("client").optString("clientName"), "as its web player asks");
+        same("ko", body.getJSONObject("context").getJSONObject("client").optString("hl"), "names as shown in Korea");
+        same(2, body.getJSONObject("context").length(), "a client and an empty user: no account");
+        same(0, body.getJSONObject("context").getJSONObject("user").length(), "no account sent");
+        same("VLOLAK5uy_x", new JSONObject(new String(YtMusicArtist.browseBody("VLOLAK5uy_x", "1.2"), java.nio.charset.StandardCharsets.UTF_8)).optString("browseId"), "a page by its id");
+        same("1.20261202.01.00", YtMusicArtist.clientVersion("ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"1.20261202.01.00\",\"VISITOR_DATA\":\"CgtVaXNpdG9yMTIzKP%3D%3D\"});", 0), "the page's own version");
+        same("CgtVaXNpdG9yMTIzKP%3D%3D", YtMusicArtist.visitor("ytcfg.set({\"VISITOR_DATA\":\"CgtVaXNpdG9yMTIzKP%3D%3D\"})"), "the visitor id the page gives");
+        same("1.20261203.01.00", YtMusicArtist.clientVersion(null, 1_796_256_000_000L), "unread: today's (UTC) as it writes it");
+        same("", YtMusicArtist.visitor(null), "unread: no visitor id");
+
+        // which artist: the first one named by the words, either spelling
+        YtMusicArtist.Artist a = YtMusicArtist.artist(search(artistHit("UCzzzzzzzzzzzzzzzzzzzzzz", "로로"), artistHit(HANRORO, "한로로")), "한로로");
+        check(a != null && a.id().equals(HANRORO) && a.name().equals("한로로"), "한로로, not 로로 above it: " + a);
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "한로로")), "한로로 노래") != null, "한로로 노래 names her");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "한로로")), "한로로 입춘") != null, "한로로 입춘 names her too (her songs, 입춘 among them)");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "HANRORO")), "한로로") != null, "한로로 for HANRORO: by how it sounds");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "한로로")), "hanroro") != null, "hanroro for 한로로");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "아이유 (IU)")), "아이유") != null, "아이유 for 아이유 (IU)");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "아이유 (IU)")), "IU") != null, "IU for 아이유 (IU)");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "한로로")), "입춘") == null, "a song's name: no artist (its search still finds the song)");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "한로로")), "로로") == null, "a part of a longer name: no artist");
+        check(YtMusicArtist.artist(search(artistHit(HANRORO, "아이유")), "아이") == null, "아이 is not 아이유");
+        check(YtMusicArtist.artist(search(artistHit("PLnotachannel", "한로로")), "한로로") == null, "only an artist's page (UC…)");
+        check(YtMusicArtist.artist(new JSONObject("{}"), "한로로") == null, "an empty answer: none");
+        check(YtMusicArtist.artist(null, "한로로") == null, "no answer: none");
+
+        // her page: the 노래 shelf's list (모두 보기), its songs, greyed-out ones left out
+        YtMusicArtist.Songs s = YtMusicArtist.page(artistPage(true, true), a);
+        same("한로로", s.artist(), "the header's name");
+        same("OLAK5uy_hanroroSongs01", s.list(), "the list of her songs, without VL");
+        same(false, s.shuffled(), "her songs in their order");
+        same(4, s.songs().size(), "the shelf's songs, the greyed-out one left out");
+        same("입춘", s.songs().get(0)[1], "titles"); same("AAAAAAAAAA1", s.songs().get(0)[0], "ids"); same("한로로", s.songs().get(0)[2], "the artist's runs, not the album");
+        YtMusicArtist.Songs shuffle = YtMusicArtist.page(artistPage(false, true), a);
+        check(shuffle.list().equals("RDAOhanroroShuffle") && shuffle.shuffled(), "no list linked: her shuffle (her songs too), never the radio (MIX): " + shuffle.list());
+        YtMusicArtist.Songs bare = YtMusicArtist.page(artistPage(false, false), a);
+        same("", bare.list(), "neither: no list (never the radio of her and others)");
+        same(4, bare.songs().size(), "her shelf's songs still");
+        same(30, YtMusicArtist.listSongs(listPage(30, false)).size(), "the list's own page: all its songs");
+        check(!YtMusicArtist.hasMore(listPage(30, false)) && YtMusicArtist.hasMore(listPage(100, true)), "more when YouTube Music holds more than one answer");
+        same(0, YtMusicArtist.page(new JSONObject("{}"), null).songs().size(), "an empty page: nothing");
+
+        // the 찾기 rows: ≡ all her songs, each of hers with her list after it, then the search's not among hers
+        YtMusicArtist.Songs full = s.with(YtMusicArtist.listSongs(listPage(3, false)), false);
+        List<String[]> searched = List.of(new String[] {"BBBBBBBBB01", "한로로 곡 1 (Official MV)", "HANRORO"}, new String[] {"CCCCCCCCCC1", "입춘 라이브", "KBS"});
+        JSONObject f = YtMusicArtist.found(full, searched, "");
+        same(5, f.getJSONArray("items").length(), "the list row, three songs, one more of the search (its MV id already among hers once)");
+        JSONObject all = f.getJSONArray("items").getJSONObject(0);
+        same("l:OLAK5uy_hanroroSongs01", all.optString("key"), "≡ plays the list"); same("≡", all.optString("mark"), "marked as the whole");
+        same("한로로 노래 전체", all.optString("title"), "her songs, all of them");
+        check(all.optString("sub").startsWith("3곡 · ") && all.optString("sub").contains("한로로 노래만 이어서"), "how many and what it does: " + all.optString("sub"));
+        same("a:BBBBBBBBB00.OLAK5uy_hanroroSongs01", f.getJSONArray("items").getJSONObject(1).optString("key"), "a song of hers with her list after it");
+        same("v:CCCCCCCCCC1", f.getJSONArray("items").getJSONObject(4).optString("key"), "the search's own, one by one as before");
+        same("", f.optString("why"), "nothing to say");
+        check(YtMusicArtist.found(full.with(full.songs(), true), List.of(), "").getJSONArray("items").getJSONObject(0).optString("sub").startsWith("3곡 넘게"), "more than it read: 넘게");
+        JSONObject sh = YtMusicArtist.found(shuffle, List.of(), "");
+        same(1, sh.getJSONArray("items").length(), "her shuffle: one row (no song of it can be started at its place)");
+        same("한로로 노래 셔플", sh.getJSONArray("items").getJSONObject(0).optString("title"), "said as a shuffle");
+        JSONObject single = YtMusicArtist.found(bare, searched, "");
+        same("v:AAAAAAAAAA1", single.getJSONArray("items").getJSONObject(0).optString("key"), "no list: her shelf's songs one by one");
+        check(single.optString("why").contains("곡 목록을 주지 않아"), "and said plainly: " + single.optString("why"));
+        JSONObject none = YtMusicArtist.found(null, searched, "");
+        same(2, none.getJSONArray("items").length(), "no artist: the search's rows as before");
+        same("v:BBBBBBBBB01", none.getJSONArray("items").getJSONObject(0).optString("key"), "as before");
+        same("'x'(으)로 찾은 곡이 없어요", YtMusicArtist.found(null, List.of(), "'x'(으)로 찾은 곡이 없어요").optString("why"), "nothing found: said");
+        same("", YtMusicArtist.found(full, List.of(), "찾지 못했어요 · 인터넷 연결을 확인해 주세요").optString("why"), "the search failed but her songs came: nothing to say");
+
+        // what the keys play: the list, a song of it with the list after it; nothing else
+        same("https://music.youtube.com/watch?list=OLAK5uy_hanroroSongs01", YtMusicArtist.start("l:OLAK5uy_hanroroSongs01").uri(), "the list from its start");
+        same("https://music.youtube.com/watch?v=BBBBBBBBB00&list=OLAK5uy_hanroroSongs01", YtMusicArtist.start("a:BBBBBBBBB00.OLAK5uy_hanroroSongs01").uri(), "the song, her list after it");
+        check(YtMusicArtist.start("a:BBBBBBBBB00.OLAK5uy_hanroroSongs01").plays(), "it plays (not opened only)");
+        check(YtMusicArtist.start("l:x&v=evil") == null && YtMusicArtist.start("a:short.LIST") == null && YtMusicArtist.start("a:BBBBBBBBB00") == null
+            && YtMusicArtist.start("l:") == null && YtMusicArtist.start(null) == null && YtMusicArtist.start("v:BBBBBBBBB00") == null, "only YouTube's ids, nothing added to the address");
+    }
+
+    /**
+     * 12/6 04:30 녹화: ‘ㅈㅣㅂ’, four rows down, stopped one short at ‘올라!’. YouTube Music's queue starts at the playing song,
+     * so the row's place moved up one at each skip: the walk now goes by the song changing (playingKey) and by where the row
+     * stands in the queue as it is now (ahead), with or without the ids counted afresh, and waits out a queue it shares not
+     * while it skips (walk).
+     */
+    static void window0430() {
+        long every = ALL | YtMusic.FROM_MEDIA_ID | YtMusic.FROM_SEARCH;
+        String[][] songs = {{"流線", "Tsuredure Shokan"}, {"섬광", "전지선"}, {"올라!", "단감자"}, {"ㅈㅣㅂ", "한로로"}, {"What I've Done", "Linkin Park"}};
+        java.util.function.BiFunction<Integer, Boolean, List<YtMusic.Item>> window = (from, renumber) -> {
+            List<YtMusic.Item> w = new java.util.ArrayList<>();
+            for (int i = from; i < songs.length; i++) w.add(new YtMusic.Item(renumber ? i - from : 40 + i, songs[i][0], songs[i][1]));
+            return w;
+        };
+        java.util.function.BiFunction<Integer, Boolean, YtMusic.Session> at = (i, renumber) -> new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, every, 200_000,
+            songs[i][0], songs[i][1], "", "v" + i, "", renumber ? 0 : 40 + i, window.apply(i, renumber), "");
+        for (boolean renumber : new boolean[]{false, true}) {
+            String how = renumber ? " (ids counted afresh)" : " (ids kept)";
+            YtMusic.Session first = at.apply(0, renumber);
+            YtMusic.Pick p = YtMusic.pick(first, renumber ? 3 : 43);
+            same(3, p.steps(), "three songs on" + how);
+            YtMusic.Item t = p.target();
+            same("ㅈㅣㅂ", t.title(), "the row tapped" + how);
+            same(3, YtMusic.ahead(first, t, 3), "three ahead at first" + how);
+            YtMusic.Session one = at.apply(1, renumber), two = at.apply(2, renumber), three = at.apply(3, renumber);
+            check(!YtMusic.playingKey(one).equals(YtMusic.playingKey(first)), "a step is seen by the song changing" + how);
+            same(2, YtMusic.ahead(one, t, 2), "two ahead after one step, the queue starting at the new song" + how);
+            same(1, YtMusic.ahead(two, t, 1), "one ahead after two" + how);
+            // the old walk: the second step's landing (place 0, from place 1) was a step the wrong way
+            same(YtMusic.Walk.STEP, YtMusic.walk(true, YtMusic.ahead(two, t, 1), true, 2, 3, false), "after the second step, a third" + how);
+            check(YtMusic.landed(three, t), "there after three" + how);
+            same(0, YtMusic.ahead(three, t, 0), "nothing ahead once it plays" + how);
+        }
+        // while it skips: no active item, so no queue to read; waited for, and at the end of the wait the count decides
+        YtMusic.Session skipping = new YtMusic.Session(true, true, true, BUFFERING, 0, 0, 1, ALL, -1, "섬광", "전지선", "", "", "", -1, window.apply(0, false), "");
+        YtMusic.Item zib = new YtMusic.Item(43, "ㅈㅣㅂ", "한로로");
+        same(YtMusic.UNKNOWN, YtMusic.ahead(skipping, zib, 2), "no active item: the queue says nothing");
+        same(YtMusic.Walk.WAIT, YtMusic.walk(true, YtMusic.UNKNOWN, true, 1, 3, false), "a silent queue is waited for");
+        same(YtMusic.Walk.STEP, YtMusic.walk(true, YtMusic.UNKNOWN, true, 1, 3, true), "at the end of the wait, the count: on");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(true, YtMusic.UNKNOWN, true, 3, 3, true), "the count spent: this way is given up");
+        same(YtMusic.Walk.WAIT, YtMusic.walk(false, 2, true, 1, 3, false), "the song not changed yet: wait");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(false, 2, true, 1, 3, true), "a skip it ignored: this way is given up");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(true, -1, true, 2, 3, false), "gone past the row: no more steps");
+        same(YtMusic.Walk.STEP, YtMusic.walk(true, -2, false, 1, 3, false), "back towards a row before: on");
+        same(YtMusic.Walk.GIVE_UP, YtMusic.walk(true, 1, true, 5, 3, false), "never far past the planned count");
+        // the same title twice in a queue that counts afresh: the one where the walk expects it
+        List<YtMusic.Item> twice = List.of(new YtMusic.Item(0, "A", "x"), new YtMusic.Item(1, "봄", "y"), new YtMusic.Item(2, "B", "x"), new YtMusic.Item(3, "봄", "y"));
+        YtMusic.Session s2 = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "A", "x", "", "", "", 0, twice, "");
+        same(3, YtMusic.ahead(s2, new YtMusic.Item(9, "봄", "y"), 3), "the 봄 three on, as expected");
+        same(1, YtMusic.ahead(s2, new YtMusic.Item(9, "봄", "y"), 1), "the 봄 one on, as expected");
+        same(YtMusic.UNKNOWN, YtMusic.ahead(s2, new YtMusic.Item(9, "봄", "z"), 1), "another artist's 봄 is not it");
+        // titles compared without spaces and in one Unicode form (‘ㅈ ㅣ ㅂ’ as one side may give it)
+        YtMusic.Session spaced = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "ㅈ ㅣ ㅂ", "한로로", "", "", "", -1, null, "");
+        check(YtMusic.landed(spaced, zib), "‘ㅈ ㅣ ㅂ’ is ‘ㅈㅣㅂ’");
+        YtMusic.Session conjoining = new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "\u110C\u1175\u1107", "한로로", "", "", "", -1, null, "");
+        check(YtMusic.landed(conjoining, zib), "the conjoining jamo ‘ㅈㅣㅂ’ is the compatibility one");
+        check(!YtMusic.landed(new YtMusic.Session(true, true, true, PLAYING, 0, 0, 1, ALL, -1, "집", "한로로", "", "", "", -1, null, ""), zib), "but ‘집’ is another title");
+        same("", YtMusic.playingKey(YtMusic.Session.NONE), "no session: no song");
     }
 }

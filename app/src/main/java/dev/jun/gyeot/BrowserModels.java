@@ -17,7 +17,7 @@ final class BrowserModels {
     /** Where the choice is kept (a ScopedModels selection: engine, models, efforts, speeds). */
     static final String KEY = "browserModels";
     /** The brains the browser agent decides with: every connection of the app (TeamPlan.ENGINES), one each. */
-    static final List<String> BRAINS = List.of("gpt", "claude", "gemini", "grok", "nim", "antigravity", "groq");
+    static final List<String> BRAINS = List.of("gpt", "claude", "gemini", "grok", "nim", "antigravity", "groq", "openai");
     /** Gemini Live deciding by itself (BrowserAgent.startLive): chosen as one of Gemini's models, those of GeminiProtocol.LIVE_MODELS. */
     static final String LIVE = "none";
     /** Said in the model menu for an AI whose requests take no picture (BrowserLook.sees): the browser works from the page's words with it. */
@@ -34,7 +34,7 @@ final class BrowserModels {
         return switch (name == null ? "" : name) {
             case "gpt", WorkBook.CHATGPT -> WorkBook.CHATGPT;
             case LIVE -> WorkBook.GEMINI;
-            case WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ -> name;
+            case WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ, WorkBook.OPENAI -> name;
             default -> "";
         };
     }
@@ -77,7 +77,11 @@ final class BrowserModels {
     Reasoning.Profile profile(String name, String model) {
         String engine = engine(name);
         if (LIVE.equals(name) || WorkBook.GEMINI.equals(engine) && live(model))
-            return Reasoning.Profile.of(GeminiProtocol.extended(model) ? List.of("low", "medium", "high") : List.of(), "medium");
+        {
+            java.util.List<String> levels = new java.util.ArrayList<>();
+            for (String level : GeminiProtocol.thinkingLevels(model)) levels.add(level.toLowerCase(java.util.Locale.ROOT));
+            return Reasoning.Profile.of(levels, "medium");
+        }
         return new TeamRoster(store).profile(engine, model);
     }
     /** What the browser cannot do with this AI, said in the menu ("" when it can do all): one whose requests take no picture works from the page's words. */
@@ -116,7 +120,7 @@ final class BrowserModels {
         for (int i = 0; i < list.length(); i++) { JSONObject item = list.optJSONObject(i); offered |= item != null && model.equals(item.optString("id")); }
         if (!offered && !model.equals(scope().model(engine))) throw new IllegalArgumentException("현재 연결에서 제공하는 모델을 선택해 주세요.");
         String level = effort == null ? "" : effort;
-        if (!level.isEmpty() && !profile(engine, model).efforts.contains(level)) throw new IllegalArgumentException("이 모델이 지원하는 추론 레벨을 골라 주세요.");
+        if (!level.isEmpty() && !profile(engine, model).efforts.contains(level)) throw new IllegalArgumentException("이 모델이 지원하는 생각 깊이를 골라 주세요.");
         ScopedModels scope = scope();
         scope.chooseEngine(engine); scope.model(engine, model); scope.effort(engine, model, level);
     }

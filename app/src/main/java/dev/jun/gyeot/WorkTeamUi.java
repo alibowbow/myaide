@@ -1,240 +1,232 @@
 package dev.jun.gyeot;
 
-import android.content.Context;
-import android.text.*;
+import android.app.Activity;
 import android.view.*;
 import android.widget.*;
 import dev.jun.gyeot.core.*;
 import java.util.*;
 import java.util.function.*;
 import org.json.*;
-import static dev.jun.gyeot.core.Jsons.*;
 import static dev.jun.gyeot.Ui.*;
 
-/** Native team controls: one conversation, a compact activity group, and a bottom sheet. */
+/**
+ * 작업창's 에이전트 팀 (core/TeamCrew; 준: "mixdog 이 프로젝트를 벤치마킹해서 우리의 팀 기능을 완전히 갈아엎자"): the room's 위임
+ * 방식 at the end of one line (Ui.switcher), the 팀장's 실패하면, and one row per role whose menu is the same ModelPopover every
+ * chat has (모델 · 생각 깊이 with 자동 · 다른 AI, then 자동 (앱이 고름), 실패하면, 끄기). The team's progress in a room and under its
+ * answers (reports).
+ */
 final class WorkTeamUi {
+    private final Activity activity;
     private final Ui ui;
     private final AppStore store;
-    private final ScopedModels scoped;
-    private final Context context;
-    private final Function<String, JSONArray> catalogs;
+    private final ScopedModels room;
+    private final TeamSeats seats;
     private final BiFunction<String, String, String> labels;
-    private final BiFunction<String, String, Reasoning.Profile> reasoning;
     private final Runnable changed;
-    private static final String[] ENGINES = TeamPlan.ENGINES.toArray(new String[0]);
-    WorkTeamUi(Context context, Ui ui, AppStore store, Function<String, JSONArray> catalogs,
-            BiFunction<String, String, String> labels, BiFunction<String, String, Reasoning.Profile> reasoning, Runnable changed) {
-        this(context, ui, store, new ScopedModels(store, ""), catalogs, labels, reasoning, changed);
+    WorkTeamUi(Activity activity, Ui ui, AppStore store, ScopedModels room, BiFunction<String, String, String> labels, Runnable changed) {
+        this.activity = activity; this.ui = ui; this.store = store; this.room = room; this.labels = labels; this.changed = changed;
+        seats = new TeamSeats(store);
     }
-    WorkTeamUi(Context context, Ui ui, AppStore store, ScopedModels scoped, Function<String, JSONArray> catalogs,
-            BiFunction<String, String, String> labels, BiFunction<String, String, Reasoning.Profile> reasoning, Runnable changed) {
-        this.scoped = scoped;
-        this.context = context; this.ui = ui; this.store = store; this.catalogs = catalogs; this.labels = labels; this.reasoning = reasoning; this.changed = changed;
+
+    /** What the 에이전트 팀 row and the room's icon say: the 위임 방식. */
+    String word() { return TeamCrew.modeLabel(room.teamMode()); }
+
+    /** The team's card, at the button it was opened from (a compact card, not a sheet across the bottom). */
+    void show(View anchor) {
+        seats.migrate();
+        Ui.Sheet sheet = ui.selectionSheet("에이전트 팀", "역할의 모델은 모든 작업창에 같아요");
+        Runnable[] fill = {null};
+        fill[0] = () -> { sheet.body.removeAllViews(); draw(sheet.body, fill[0]); };
+        fill[0].run();
+        sheet.primary.setVisibility(View.GONE);
+        if (anchor != null) ui.popup(sheet, anchor); else sheet.show();
     }
-    private TextView heading(String text) { TextView v = ui.text(text, 14, 650, TEXT); v.setPadding(0, ui.dp(22), 0, ui.dp(10)); v.setAccessibilityHeading(true); return v; }
-    private LinearLayout panel() {
-        LinearLayout v = ui.column(); android.graphics.drawable.GradientDrawable background = ui.shape(CARD, 22);
-        background.setStroke(Math.max(1, ui.dp(.5f)), SEPARATOR); v.setBackground(background); v.setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4)); return v;
+    private void draw(LinearLayout body, Runnable refresh) {
+        Runnable again = () -> { refresh.run(); changed.run(); };
+        // 위임 방식 at the end of its own line, the note under it.
+        String mode = room.teamMode();
+        LinearLayout line = ui.row(); line.setGravity(Gravity.CENTER_VERTICAL); line.setPadding(ui.dp(4), ui.dp(4), 0, 0);
+        // "위임" alone: on a phone the card is ~300dp and the four modes take most of it ("위임 방식" broke onto two lines).
+        TextView label = ui.text("위임", 14.5f, 600, TEXT); label.setSingleLine(true); label.setContentDescription("위임 방식");
+        line.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        String[] names = new String[TeamCrew.MODES.size()];
+        for (int i = 0; i < names.length; i++) names[i] = TeamCrew.modeLabel(TeamCrew.MODES.get(i));
+        line.addView(ui.switcher(names, TeamCrew.MODES.indexOf(mode), index -> {
+            try { room.teamMode(TeamCrew.MODES.get(index)); } catch (Exception e) { store.error(e.getMessage()); return; }
+            again.run();
+        }));
+        body.addView(line);
+        TextView note = ui.label(TeamCrew.modeNote(mode), 13, MUTED); note.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(12)); body.addView(note);
+
+        // 팀장: the room's own model; its 실패하면 when a usage limit stops it.
+        LinearLayout leadGroup = ui.group();
+        String lead = room.engine();
+        String leadWho = lead.isBlank() || !store.ready(lead) ? "작업창에서 고른 AI" : WorkBook.author(lead) + " " + labels.apply(lead, room.model(lead));
+        LinearLayout[] leadRow = {null};
+        leadRow[0] = ui.listRow(R.drawable.ic_person, Ui.INDIGO, "팀장", leadWho + " · 한도에 닿으면 " + seats.fallbackWord(TeamCrew.LEAD), ui.chevron(),
+            () -> fallbackMenu(TeamCrew.LEAD, "팀장이 한도에 닿으면", leadRow[0], again));
+        ui.addRow(leadGroup, leadRow[0], true);
+        body.addView(leadGroup);
+
+        // The roles, each its model (자동 or chosen), depth and 실패하면.
+        TextView rolesTitle = ui.text("역할", 13, 600, MUTED); rolesTitle.setPadding(ui.dp(4), ui.dp(18), 0, ui.dp(8)); rolesTitle.setAccessibilityHeading(true);
+        body.addView(rolesTitle);
+        LinearLayout roles = ui.group();
+        for (TeamCrew.Role role : TeamCrew.ROLES) {
+            LinearLayout[] row = {null};
+            row[0] = ui.listRow(R.drawable.ic_team, Ui.INDIGO, role.label(), roleLine(role), ui.chevron(), () -> roleMenu(role, row[0], again));
+            ui.addRow(roles, row[0], true);
+        }
+        body.addView(roles);
+        body.addView(ui.footer("자동은 역할마다 연결된 무료·구독 AI에서 맞는 모델을 골라 여러 AI에 나눠 앉혀요: 어려운 일꾼·조언자는 가장 강한 모델, 검토자는 일꾼과 다른 회사, 조사원은 웹 검색이 되는 AI, 탐색은 빠른 모델. API 키처럼 돈이 드는 연결은 직접 고를 때만 써요. "
+            + "팀원은 팀장이 쓴 짧은 지시만 보고 일하고, 사용자와 말하거나 GitHub에 쓰지 않아요."));
     }
-    private View divider() { View v = new View(context); v.setBackgroundColor(SEPARATOR); v.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, ui.dp(.5f)))); return v; }
-    private Button action(String text, Runnable run) { Button b = ui.button(text, false, run); b.setMinHeight(ui.dp(48)); return b; }
-    void show() {
-        TeamRoster models = new TeamRoster(store, scoped); JSONArray draft = models.manual();
-        boolean[] enabled = {scoped.teamEnabled()}, fallback = {scoped.teamFallback()}, automatic = {scoped.teamAutomatic()}; int[] parallel = {scoped.teamParallel()};
-        Set<String> excluded = models.excluded(); JSONObject[] removed = {null}; int[] removedAt = {0};
-        Ui.Sheet sheet = ui.selectionSheet("에이전트 팀", "이 작업창에만 저장돼요 · 다음 지시부터 적용");
-        Runnable[] fill = new Runnable[1];
-        IntConsumer remove = index -> { removed[0] = copy(draft.optJSONObject(index)); removedAt[0] = index; draft.remove(index); fill[0].run(); };
-        fill[0] = () -> {
-            sheet.body.removeAllViews();
-            TextView lead = ui.text("팀장 · " + (scoped.engine().isEmpty() ? "작업창에서 선택" : WorkBook.author(scoped.engine())), 15, 650, ACCENT);
-            // 자동·직접 at the end of the lead's own line (Ui.switcher), not a 48dp bar across the sheet.
-            LinearLayout leadLine = ui.row(); leadLine.setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(4)); leadLine.addView(lead, new LinearLayout.LayoutParams(0, -2, 1));
-            leadLine.addView(ui.switcher(new String[]{"자동 구성", "직접 구성"}, automatic[0] ? 0 : 1, index -> {
-                automatic[0] = index == 0; if (automatic[0]) enabled[0] = true; fill[0].run();
-            })); sheet.body.addView(leadLine);
-            TextView modeNote = ui.label(automatic[0] ? "팀장이 필요한 모델·역할·인원을 골라 일을 나눠요. 간단한 요청은 직접 처리해요."
-                : "모델 변경·생각 깊이·삭제를 직접 설정해요. 역할 이름은 선택 사항이에요.", 13, MUTED);
-            modeNote.setPadding(0, ui.dp(12), 0, ui.dp(12)); sheet.body.addView(modeNote);
-            LinearLayout toggles = panel();
-            Switch team = ui.toggle("팀 작업", enabled[0], value -> enabled[0] = value); team.setMinHeight(ui.dp(56)); toggles.addView(team); toggles.addView(divider());
-            Switch handoff = ui.toggle("한도 도달 시 자동 전환", fallback[0], value -> fallback[0] = value); handoff.setMinHeight(ui.dp(56)); toggles.addView(handoff);
-            sheet.body.addView(toggles);
-            sheet.body.addView(heading("동시에 실행할 작업"));
-            int[] counts = {1, 2, 4, 8}; LinearLayout numbers = ui.row();
-            for (int count : counts) {
-                TextView number = ui.text(String.valueOf(count), 16, 650, count == parallel[0] ? ON_ACCENT : TEXT);
-                number.setGravity(Gravity.CENTER); number.setMinimumHeight(ui.dp(48)); number.setBackground(ui.shape(count == parallel[0] ? ACCENT : FILL, 12));
-                number.setContentDescription("동시 작업 " + count + "개"); number.setSelected(count == parallel[0]); number.setFocusable(true);
-                number.setOnClickListener(v -> { parallel[0] = count; fill[0].run(); }); Ui.pressable(number, false);
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); p.rightMargin = ui.dp(4); numbers.addView(number, p);
-            }
-            sheet.body.addView(numbers);
-            TextView countNote = ui.label("넘치는 작업은 대기해요. 같은 모델에도 여러 작업을 맡길 수 있어요.", 13, MUTED); countNote.setPadding(0, ui.dp(8), 0, 0); sheet.body.addView(countNote);
-            if (automatic[0]) {
-                sheet.body.addView(heading("자동 구성에 사용할 연결")); LinearLayout accounts = panel();
-                for (String engine : ENGINES) {
-                    boolean ready = store.ready(engine);
-                    Switch allow = ui.toggle(WorkBook.author(engine) + (ready ? "" : " · 연결 필요"), ready && !excluded.contains(engine), value -> {
-                        if (value) excluded.remove(engine); else excluded.add(engine); fill[0].run();
-                    }); allow.setEnabled(ready); allow.setMinHeight(ui.dp(48)); allow.setContentDescription(WorkBook.author(engine) + " 자동 구성 허용"); accounts.addView(allow);
-                }
-                sheet.body.addView(accounts);
-                JSONArray candidates = models.automatic(excluded);
-                sheet.body.addView(heading("팀장이 고를 후보 · " + candidates.length() + "개"));
-                LinearLayout choices = panel();
-                for (int i = 0; i < candidates.length(); i++) {
-                    JSONObject p = candidates.optJSONObject(i); if (i > 0) choices.addView(divider());
-                    TextView candidate = ui.text(models.label(p.optString("engine"), p.optString("model")) + "\n" + WorkBook.author(p.optString("engine")) + " · " + depth(p), 14, 500, TEXT);
-                    candidate.setPadding(0, ui.dp(12), 0, ui.dp(12)); choices.addView(candidate);
-                }
-                if (candidates.length() == 0) choices.addView(ui.footer("사용할 연결을 켜거나 설정에서 AI 계정을 연결해 주세요."));
-                sheet.body.addView(choices);
-                sheet.body.addView(ui.footer("연결별 현재 모델부터 " + TeamPlan.AUTO_PROFILES + "개를 고르게 후보로 준비해요(직접 구성하면 더 넣을 수 있어요). 생각 깊이는 각 모델의 저장 설정을 따르며, 실제 팀원과 결과는 작업 진행 상황에 표시돼요. 직접 구성한 목록은 보관됩니다."));
-            } else {
-            sheet.body.addView(heading("사용할 모델 · 자동 전환 우선순위"));
-            if (removed[0] != null && draft.length() < TeamPlan.MAX_PROFILES) sheet.body.addView(action("삭제 취소", () -> {
-                int at = Math.min(removedAt[0], draft.length());
-                try { for (int i = draft.length(); i > at; i--) draft.put(i, draft.opt(i - 1)); draft.put(at, removed[0]); } catch (Exception e) { throw new IllegalStateException(e); }
-                removed[0] = null; fill[0].run();
-            }));
-            LinearLayout roster = panel();
-            if (draft.length() == 0) { TextView empty = ui.text("함께 일할 모델을 추가해 주세요", 15, 450, MUTED); empty.setPadding(0, ui.dp(20), 0, ui.dp(20)); roster.addView(empty); }
-            for (int i = 0; i < draft.length(); i++) {
-                int index = i; JSONObject p = draft.optJSONObject(i); boolean ready = store.ready(p.optString("engine"));
-                if (i > 0) roster.addView(divider());
-                LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(72));
-                LinearLayout words = ui.column(); words.setPadding(0, ui.dp(12), ui.dp(8), ui.dp(12));
-                String actualName = labels.apply(p.optString("engine"), p.optString("model"));
-                words.addView(ui.text((i + 1) + ". " + actualName, 16, 600, TEXT));
-                if (p.optBoolean("customName")) words.addView(ui.label("역할 · " + p.optString("name"), 13, MUTED));
-                TextView model = ui.text(WorkBook.author(p.optString("engine")) + " · " + depth(p) + (ready ? "" : " · 연결 필요"), 13, 400, ready ? MUTED : ERROR);
-                model.setPadding(0, ui.dp(4), 0, 0); words.addView(model); words.setFocusable(true); words.setContentDescription(p.optString("name") + ", 모델·생각 깊이·이름 수정");
-                words.setOnClickListener(v -> edit(draft, index, fill[0], () -> remove.accept(index))); Ui.pressable(words, false);
-                row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-                Switch use = ui.toggle("", p.optBoolean("enabled", true), value -> put(p, "enabled", value)); use.setContentDescription(p.optString("name") + " 사용"); use.setMinWidth(ui.dp(48)); use.setMinHeight(ui.dp(48)); row.addView(use);
-                roster.addView(row);
-                LinearLayout actions = ui.row();
-                Button edit = action("모델 변경", () -> edit(draft, index, fill[0], () -> remove.accept(index))); edit.setContentDescription(actualName + " 모델 변경");
-                Button delete = action("삭제", () -> remove.accept(index)); delete.setTextColor(ERROR); delete.setContentDescription(actualName + " 팀에서 삭제");
-                actions.addView(edit, new LinearLayout.LayoutParams(0, -2, 1)); actions.addView(delete, new LinearLayout.LayoutParams(ui.dp(80), -2)); roster.addView(actions);
-                TextView depth = ui.text("생각 깊이 · " + depth(p) + "  ›", 14, 600, ACCENT); depth.setMinimumHeight(ui.dp(48)); depth.setGravity(Gravity.CENTER_VERTICAL);
-                depth.setFocusable(true); depth.setContentDescription(p.optString("name") + " 생각 깊이 변경");
-                depth.setOnClickListener(v -> { Ui.Sheet depths = ui.selectionSheet("생각 깊이", p.optString("name") + " · 다음 지시부터 적용");
-                    String[] selected = {p.optString("effort")}; depths.body.addView(ui.reasoningChoices(reasoning.apply(p.optString("engine"), p.optString("model")), selected[0], WorkBook.CHATGPT.equals(p.optString("engine")), value -> selected[0] = value));
-                    depths.primary.setText("선택 적용"); depths.primary.setOnClickListener(button -> { put(p, "effort", selected[0]); depths.dismiss(); fill[0].run(); }); depths.show();
-                }); Ui.pressable(depth, true); roster.addView(depth);
-            }
-            sheet.body.addView(roster);
-            Button add = action("모델 추가", () -> {
-                if (draft.length() >= TeamPlan.MAX_PROFILES) { store.status("모델 프로필은 " + TeamPlan.MAX_PROFILES + "개까지 만들 수 있어요."); return; }
-                pick("", "", (engine, model) -> { draft.put(obj("id", "agent_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12), "name", labels.apply(engine, model), "customName", false, "engine", engine, "model", model, "effort", "", "enabled", true)); fill[0].run(); });
-            }); sheet.body.addView(add);
-            if (TeamPlan.enabled(draft).isEmpty()) sheet.body.addView(ui.footer("사용할 모델이 없으면 저장할 때 팀 작업과 자동 전환이 꺼져요."));
-            }
-            TextView note = ui.label("선택한 모델의 계정 할당량·API 요금이 적용돼요. 자동 전환은 위 목록 순서로 진행하며, 남은 한도는 제공자가 알려줄 때만 확인할 수 있어요. 변경은 다음 지시부터 적용됩니다.", 13, MUTED);
-            note.setPadding(ui.dp(2), ui.dp(16), ui.dp(2), ui.dp(4)); sheet.body.addView(note);
+    /** A role's line: who plays it (자동 or chosen), its depth, and its 실패하면 when not 자동. */
+    private String roleLine(TeamCrew.Role role) {
+        if (seats.off(role.id())) return "꺼짐";
+        TeamSeats.Seat seat = seats.seat(role, room);
+        if (seat == null) return "쓸 AI가 없어요 · 연결이 필요해요";
+        JSONObject p = seat.profile();
+        String depth = p.optBoolean("autoEffort") ? "깊이 자동" : p.optString("effort").isBlank() ? "" : MyTubeChat.effortWord(seat.engine(), p.optString("effort"));
+        String fallback = seats.fallbackWord(role.id());
+        return (seat.picked() ? "" : "자동 · ") + WorkBook.author(seat.engine()) + " " + labels.apply(seat.engine(), seat.model())
+            + (depth.isBlank() ? "" : " · " + depth) + ("자동".equals(fallback) ? "" : " · 실패하면 " + fallback)
+            + (seat.note().isBlank() ? "" : " · " + seat.note());
+    }
+    /** The role's menu: the same ModelPopover every chat has, with 자동, 실패하면 and 끄기 under 모델 설정. */
+    private void roleMenu(TeamCrew.Role role, View anchor, Runnable again) {
+        String id = role.id();
+        ScopedModels choice;
+        try { choice = seats.choice(id, room); } catch (Exception e) { store.error(e.getMessage()); return; }
+        // A model or level chosen makes the role the user's; 생각 깊이 자동 alone keeps the app's pick.
+        Runnable settled = () -> {
+            String[] pick = seats.auto(id, room); String e = choice.engine(), m = choice.model(e);
+            boolean same = pick != null && pick[0].equals(e) && pick[1].equals(m) && choice.effort(e, m).isEmpty();
+            seats.own(id, seats.own(id) || !same); again.run();
         };
-        sheet.primary.setText("팀 설정 저장"); sheet.primary.setOnClickListener(v -> {
-            try {
-                JSONArray valid = TeamPlan.profiles(draft); boolean usable = !TeamPlan.enabled(automatic[0] ? models.automatic(excluded) : valid).isEmpty();
-                scoped.saveTeam(valid, automatic[0], enabled[0] && usable, fallback[0] && usable, parallel[0], excluded);
-                changed.run(); store.changed(); sheet.dismiss();
-            } catch (Exception e) { store.error("팀 설정을 저장하지 못했어요. 모델을 확인해 주세요."); }
-        });
-        fill[0].run(); sheet.show();
+        Runnable mine = () -> { seats.own(id, true); again.run(); };
+        Runnable all = () -> FileExplorerModelUi.show(activity, store, () -> ScopedModels.team(store, id, "", "", false), role.label(), "이 역할에 적용",
+            () -> !activity.isDestroyed(), android.app.Dialog::show, mine);
+        String engine = choice.engine();
+        if (engine == null || engine.isBlank() || !store.ready(engine)) { all.run(); return; }
+        TeamRoster roster = new TeamRoster(store, choice);
+        String[] pick = seats.auto(id, room);
+        String autoWord = pick == null ? "쓸 AI 없음" : WorkBook.author(pick[0]) + " " + labels.apply(pick[0], pick[1]);
+        List<ModelPopover.Pick> fallbacks = fallbackPicks(id, again);
+        boolean off = seats.off(id);
+        new ModelPopover(activity, ui, store, choice, new ModelPopover.Catalog() {
+            @Override public JSONArray models(String e) { return roster.catalog(e); }
+            @Override public String label(String e, String m) { return roster.label(e, m); }
+            @Override public Reasoning.Profile profile(String e, String m) { return new TeamRoster(store).profile(e, m); }
+            @Override public String effortLabel(String e, String effort) { return MyTubeChat.effortWord(e, effort); }
+            @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
+            @Override public String team() { return ""; }
+        }, e -> {
+            try { choice.chooseEngine(e); } catch (Exception failed) { Toast.makeText(activity, failed.getMessage(), Toast.LENGTH_LONG).show(); return; }
+            if (!store.ready(e)) Toast.makeText(activity, WorkBook.author(e) + "를 설정에서 먼저 연결해 주세요.", Toast.LENGTH_LONG).show();
+            mine.run();
+        }, all, null, settled)
+            .autoDepth()
+            .onSame(mine)
+            .extra("자동 (앱이 고름)", autoWord, !seats.own(id), () -> { seats.own(id, false); again.run(); })
+            .extraSide("실패하면", seats.fallbackWord(id), fallbacks)
+            .extra(off ? "이 역할 켜기" : "이 역할 끄기", off ? "팀장이 다시 맡길 수 있어요" : "팀장이 맡기지 않아요", false, () -> { seats.off(id, !off); again.run(); })
+            .show(anchor);
     }
-    private void edit(JSONArray draft, int index, Runnable refresh, Runnable remove) {
-        JSONObject original = draft.optJSONObject(index), edited = copy(original);
-        Ui.Sheet sheet = ui.selectionSheet("팀 모델 편집", "모델을 고르고 팀 설정 저장까지 눌러 주세요");
-        sheet.controls.addView(ui.label("역할 이름 · 선택 사항", 13, MUTED));
-        EditText name = ui.input("예: 코드 검토 · 비워 두면 모델명 사용", 1, 60); name.setText(edited.optBoolean("customName") ? edited.optString("name") : ""); sheet.controls.addView(name);
-        Runnable[] fill = new Runnable[1];
-        fill[0] = () -> {
-            sheet.body.removeAllViews(); String engine = edited.optString("engine"), model = edited.optString("model");
-            sheet.body.addView(action(WorkBook.author(engine) + " · " + labels.apply(engine, model), () -> pick(engine, model, (nextEngine, nextModel) -> {
-                if (!nextEngine.equals(engine) || !nextModel.equals(model)) { put(edited, "engine", nextEngine); put(edited, "model", nextModel); put(edited, "effort", ""); }
-                fill[0].run();
-            })));
-            Reasoning.Profile info = reasoning.apply(engine, model);
-            sheet.body.addView(heading("생각 깊이"));
-            sheet.body.addView(ui.reasoningChoices(info, edited.optString("effort"), WorkBook.CHATGPT.equals(engine), value -> put(edited, "effort", value)));
-            sheet.body.addView(heading("자동 전환 순서"));
-            if (index > 0) sheet.body.addView(action("한 칸 위로", () -> { move(draft, index, index - 1); sheet.dismiss(); refresh.run(); }));
-            if (index + 1 < draft.length()) sheet.body.addView(action("한 칸 아래로", () -> { move(draft, index, index + 1); sheet.dismiss(); refresh.run(); }));
-            Button delete = action("팀에서 제거", () -> { sheet.dismiss(); remove.run(); }); delete.setTextColor(ERROR); sheet.body.addView(delete);
-        };
-        sheet.primary.setText("변경 적용"); sheet.primary.setOnClickListener(v -> { put(edited, "customName", !name.getText().toString().strip().isEmpty()); put(edited, "name", name.getText().toString().strip().isEmpty() ? labels.apply(edited.optString("engine"), edited.optString("model")) : name.getText().toString().strip());
-            try { draft.put(index, TeamPlan.profile(edited)); } catch (Exception e) { store.error("모델 설정을 확인해 주세요."); return; }
-            sheet.dismiss(); refresh.run(); });
-        fill[0].run(); sheet.show();
+    /** 실패하면's choices: 자동 (free and subscription AIs in turn), 넘기지 않음, or one connected AI. */
+    private List<ModelPopover.Pick> fallbackPicks(String role, Runnable again) {
+        String now = seats.fallback(role);
+        List<ModelPopover.Pick> out = new ArrayList<>();
+        out.add(new ModelPopover.Pick("자동", "무료·구독 AI 차례로", now.isBlank(), () -> { seats.fallback(role, ""); again.run(); }));
+        out.add(new ModelPopover.Pick("넘기지 않음", "", TeamSeats.NONE.equals(now), () -> { seats.fallback(role, TeamSeats.NONE); again.run(); }));
+        for (String e : TeamPlan.ENGINES) {
+            if (!store.ready(e)) continue;
+            out.add(new ModelPopover.Pick(WorkBook.author(e), TeamSeats.paid(store, e) ? "요금이 들어요" : "", e.equals(now), () -> { seats.fallback(role, e); again.run(); }));
+        }
+        return out;
     }
-    private String depth(JSONObject p) {
-        Reasoning.Profile info = reasoning.apply(p.optString("engine"), p.optString("model"));
-        String selected = p.optString("effort"), resolved = info.resolve(selected);
-        return selected.isEmpty() ? "기본" + (resolved.isEmpty() ? "" : " (" + (WorkBook.CHATGPT.equals(p.optString("engine")) ? Reasoning.gptLabel(resolved) : Reasoning.label(resolved)) + ")") : (WorkBook.CHATGPT.equals(p.optString("engine")) ? Reasoning.gptLabel(selected) : Reasoning.label(selected));
+    /** The 팀장's 실패하면 as a small menu at its row. */
+    private void fallbackMenu(String role, String title, View anchor, Runnable again) {
+        String now = seats.fallback(role);
+        Ui.Menu menu = ui.menu(title)
+            .choice("자동 · 무료·구독 AI 차례로", now.isBlank(), () -> { seats.fallback(role, ""); again.run(); })
+            .choice("넘기지 않음", TeamSeats.NONE.equals(now), () -> { seats.fallback(role, TeamSeats.NONE); again.run(); });
+        for (String e : TeamPlan.ENGINES) {
+            if (!store.ready(e) || e.equals(room.engine())) continue;
+            menu.choice(WorkBook.author(e) + (TeamSeats.paid(store, e) ? " · 요금이 들어요" : ""), e.equals(now), () -> { seats.fallback(role, e); again.run(); });
+        }
+        menu.show(anchor);
     }
-    private static void move(JSONArray draft, int from, int to) { try { Object other = draft.opt(to); draft.put(to, draft.opt(from)); draft.put(from, other); } catch (Exception e) { throw new IllegalArgumentException(e); } }
-    private static String effort(String value) { return switch (value) { case "none" -> "끔"; case "minimal" -> "최소"; case "low" -> "낮음"; case "medium" -> "보통"; case "high" -> "높음"; case "xhigh" -> "매우 높음"; case "max" -> "Max"; case "ultra" -> "Ultra"; default -> "기본"; }; }
-    private void pick(String preferred, String current, BiConsumer<String, String> selected) {
-        String[] engine = {preferred}; if (engine[0].isBlank() || !store.ready(engine[0])) for (String e : ENGINES) if (store.ready(e)) { engine[0] = e; break; }
-        if (engine[0].isBlank()) { store.status("설정에서 사용할 AI 계정을 먼저 연결해 주세요."); return; }
-        String[] chosen = {engine[0].equals(preferred) ? current : ""};
-        Ui.Sheet sheet = ui.selectionSheet("팀에 사용할 모델", "선택 표시를 확인하고 아래에서 적용하세요"); sheet.primary.setText("모델 선택");
-        LinearLayout providers = ui.row(); HorizontalScrollView horizontal = new HorizontalScrollView(context); horizontal.setHorizontalScrollBarEnabled(false); horizontal.addView(providers); sheet.controls.addView(horizontal);
-        EditText search = ui.input("모델 검색", 1, 80); sheet.controls.addView(search);
-        Runnable[] fill = new Runnable[1];
-        fill[0] = () -> {
-            providers.removeAllViews();
-            for (String e : ENGINES) if (store.ready(e)) {
-                Button button = action(WorkBook.author(e), () -> { engine[0] = e; chosen[0] = e.equals(preferred) ? current : ""; search.setText(""); fill[0].run(); }); button.setSelected(engine[0].equals(e)); button.setTextColor(engine[0].equals(e) ? ACCENT : MUTED); button.setBackground(ui.shape(engine[0].equals(e) ? ACCENT_SOFT : FILL, 14)); providers.addView(button);
-            }
-            sheet.body.removeAllViews(); JSONArray models = catalogs.apply(engine[0]); String query = search.getText().toString().strip().toLowerCase(Locale.ROOT); int found = 0;
-            for (int i = 0; i < models.length(); i++) {
-                JSONObject p = models.optJSONObject(i); if (p == null) continue; String id = p.optString("id"), label = labels.apply(engine[0], id);
-                if (id.isBlank() || !(label + " " + id).toLowerCase(Locale.ROOT).contains(query)) continue;
-                String by = engine[0]; TextView row = ui.text(label + (label.equals(id) ? "" : "\n" + id), 15, 500, TEXT); row.setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(14)); row.setMinimumHeight(ui.dp(56)); row.setFocusable(true);
-                boolean on = id.equals(chosen[0]); row.setSelected(on); row.setContentDescription(label + ", " + id + (on ? ", 선택됨" : "")); row.setBackground(on ? ui.shape(ACCENT_SOFT, 14) : null);
-                row.setText((on ? "✓  " : "") + label + (label.equals(id) ? "" : "\n" + id));
-                row.setOnClickListener(v -> { engine[0] = by; chosen[0] = id; fill[0].run(); }); Ui.pressable(row, false); sheet.body.addView(row); sheet.body.addView(divider()); found++;
-            }
-            if (found == 0) sheet.body.addView(ui.label("일치하는 모델이 없어요. 모델 연결 설정에서 목록을 새로고침할 수 있어요.", 14, MUTED));
-            sheet.primary.setEnabled(!chosen[0].isBlank()); sheet.primary.setText(chosen[0].isBlank() ? "모델을 골라 주세요" : labels.apply(engine[0], chosen[0]) + " 선택");
-        };
-        sheet.primary.setOnClickListener(v -> { if (!chosen[0].isBlank() && store.ready(engine[0])) { selected.accept(engine[0], chosen[0]); sheet.dismiss(); } });
-        search.addTextChangedListener(new TextWatcher() { public void beforeTextChanged(CharSequence s, int a, int c, int f) {} public void onTextChanged(CharSequence s, int a, int b, int c) { fill[0].run(); } public void afterTextChanged(Editable e) {} });
-        fill[0].run(); sheet.show();
-    }
+
+    // ── 진행 ───────────────────────────────────────────────────────────────────
+
+    /** One line for the room's progress chip: how many work, wait, finished. */
     String summary(JSONArray agents) {
-        int running = 0, queued = 0, completed = 0;
-        for (int i = 0; agents != null && i < agents.length(); i++) { String state = agents.optJSONObject(i).optString("state"); if (state.equals("running")) running++; else if (state.equals("queued")) queued++; else if (state.equals("completed")) completed++; }
-        return running > 0 || queued > 0 ? "팀 작업 · " + running + "개 진행 · " + queued + "개 대기" : "팀 작업 · " + completed + "/" + (agents == null ? 0 : agents.length()) + "개 완료";
-    }
-    View reports(JSONArray agents, JSONArray switches) {
-        LinearLayout group = panel();
-        if (agents != null && agents.length() > 0) {
-            TextView title = ui.text(summary(agents), 14, 650, ACCENT); title.setPadding(0, ui.dp(12), 0, ui.dp(12)); group.addView(title);
-            for (int i = 0; i < agents.length(); i++) {
-                JSONObject task = agents.optJSONObject(i); if (task == null) continue;
-                group.addView(divider()); LinearLayout row = ui.column(); row.setMinimumHeight(ui.dp(64)); row.setPadding(0, ui.dp(12), 0, ui.dp(12));
-                row.addView(ui.text(task.optString("title"), 15, 600, TEXT));
-                String state = state(task.optString("state")); row.addView(ui.text(labels.apply(task.optString("engine"), task.optString("model")) + " · " + state, 13, 450, task.optString("error").isBlank() ? MUTED : ERROR));
-                row.setFocusable(true); row.setContentDescription(task.optString("title") + ", " + state + ", 결과 자세히 보기"); row.setOnClickListener(v -> details(task)); Ui.pressable(row, false); group.addView(row);
+        int running = 0, queued = 0, finished = 0, failed = 0, members = 0;
+        for (int i = 0; agents != null && i < agents.length(); i++) {
+            JSONObject a = agents.optJSONObject(i); if (a == null) continue; members++;
+            switch (a.optString("state")) {
+                case "running" -> running++;
+                case "queued" -> queued++;
+                case "failed", "stalled", "timed_out" -> { failed++; finished++; }
+                default -> finished++;
             }
         }
-        if (switches != null) for (int i = 0; i < switches.length(); i++) {
+        if (running > 0 || queued > 0) return "팀 · " + running + "명 일하는 중" + (queued > 0 ? " · " + queued + "명 대기" : "");
+        return "팀 · " + finished + "/" + members + "명 끝남" + (failed > 0 ? " · 실패 " + failed : "");
+    }
+    /** The members (role, model, state, time, last line) and the model changes, each member's report a tap away. */
+    View reports(JSONArray agents, JSONArray switches) {
+        LinearLayout group = ui.group();
+        if (agents != null && agents.length() > 0) {
+            TextView title = ui.text(summary(agents), 14, 650, ACCENT); title.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(8)); group.addView(title);
+            for (int i = 0; i < agents.length(); i++) {
+                JSONObject a = agents.optJSONObject(i); if (a == null) continue;
+                String state = state(a.optString("state"));
+                String who = a.optString("roleLabel", ""), name = a.optString("title");
+                String line = (who.isBlank() ? "" : who + " · ") + model(a) + " · " + state + (a.optLong("seconds") > 0 ? " · " + time(a.optLong("seconds")) : "")
+                    + (a.optBoolean("quiet") ? " · 한동안 응답 없음" : "");
+                String last = "running".equals(a.optString("state")) ? a.optString("last") : "";
+                LinearLayout row = ui.listRow(0, 0, name.isBlank() ? who : name, line + (last.isBlank() ? "" : "\n" + last), ui.chevron(), () -> details(a));
+                row.setContentDescription((name.isBlank() ? who : name) + ", " + line + ", 보고 자세히 보기");
+                ui.addRow(group, row, false);
+            }
+        }
+        for (int i = 0; switches != null && i < switches.length(); i++) {
             JSONObject event = switches.optJSONObject(i); if (event == null) continue; String next = event.optString("to");
-            TextView note = ui.text(event.optString("from") + (next.isBlank() ? " · 사용 한도 도달" : " → " + next + "로 전환"), 13, 550, ACCENT); note.setPadding(0, ui.dp(10), 0, ui.dp(10)); group.addView(note);
+            TextView note = ui.text("팀장 · " + event.optString("from") + (next.isBlank() ? " 사용 한도 도달" : " → " + next + "로 이어서"), 13, 550, ACCENT);
+            note.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10)); group.addView(note);
         }
         return group;
     }
-    private static String state(String value) { return switch (value) { case "queued" -> "대기"; case "running" -> "진행 중"; case "completed" -> "완료"; case "blocked" -> "선행 작업 확인 필요"; case "cancelled" -> "중지됨"; case "timed_out" -> "시간 초과"; default -> "오류"; }; }
-    private void details(JSONObject task) {
-        Ui.Sheet sheet = ui.selectionSheet(task.optString("title"), labels.apply(task.optString("engine"), task.optString("model")) + " · " + state(task.optString("state")));
-        String result = task.optString("result"), error = task.optString("error");
-        TextView text = ui.text(!error.isBlank() ? error + (result.isBlank() ? "" : "\n\n미완성 부분 결과\n" + result) : result.isBlank() ? "아직 결과가 없어요." : result, 15, 400, TEXT); text.setTextIsSelectable(true); text.setLineSpacing(ui.dp(4), 1); sheet.body.addView(text);
-        JSONArray events = task.optJSONArray("switches"); if (events != null && events.length() > 0) sheet.body.addView(reports(null, events));
+    private String model(JSONObject a) {
+        String engine = a.optString("engine"), model = a.optString("model");
+        if (engine.isBlank()) return "모델 고르는 중";
+        String effort = a.optString("effort");
+        return WorkBook.author(engine) + " " + labels.apply(engine, model)
+            + (effort.isBlank() ? "" : " · " + (a.optBoolean("autoEffort") ? "자동 " : "") + MyTubeChat.effortWord(engine, effort));
+    }
+    private static String time(long seconds) { return seconds < 60 ? seconds + "초" : seconds / 60 + "분 " + seconds % 60 + "초"; }
+    /** States from the team (core/TeamBoard) and from answers saved before it was rebuilt. */
+    static String state(String value) {
+        return switch (value) {
+            case "queued" -> "대기"; case "running" -> "일하는 중"; case "done", "completed" -> "완료"; case "partial" -> "일부만";
+            case "blocked" -> "막힘"; case "cancelled" -> "멈춤"; case "stalled" -> "응답 없어 멈춤"; case "timed_out" -> "시간 초과";
+            default -> "실패";
+        };
+    }
+    private void details(JSONObject a) {
+        String title = a.optString("title").isBlank() ? a.optString("roleLabel") : a.optString("title");
+        Ui.Sheet sheet = ui.selectionSheet(title, model(a) + " · " + state(a.optString("state")));
+        String result = a.optString("result"), error = a.optString("error");
+        TextView text = ui.text(!error.isBlank() ? error + (result.isBlank() ? "" : "\n\n그때까지 한 것\n" + result) : result.isBlank() ? "아직 보고가 없어요." : result, 15, 400, TEXT);
+        text.setTextIsSelectable(true); text.setLineSpacing(ui.dp(4), 1); sheet.body.addView(text);
+        JSONArray events = a.optJSONArray("switches");
+        for (int i = 0; events != null && i < events.length(); i++) {
+            JSONObject e = events.optJSONObject(i); if (e == null) continue;
+            TextView hop = ui.text(e.optString("from") + " → " + e.optString("to") + ("quota".equals(e.optString("reason")) ? " (사용 한도)" : " (실패)"), 13, 550, ACCENT);
+            hop.setPadding(0, ui.dp(10), 0, 0); sheet.body.addView(hop);
+        }
         sheet.primary.setText("닫기"); sheet.show();
     }
 }
-

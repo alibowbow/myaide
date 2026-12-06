@@ -877,7 +877,7 @@ public final class BoardActivity extends Activity {
             if (!current.isBlank() && !profile.efforts.isEmpty()) {
                 content.addView(ui.sectionHeader("생각 깊이"));
                 List<String> levels = new ArrayList<>(); levels.add(""); levels.addAll(profile.efforts); String[] words = new String[levels.size()];
-                for (int i = 0; i < words.length; i++) words[i] = levels.get(i).isEmpty() ? "기본" : WorkBook.CHATGPT.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(levels.get(i)) : levels.get(i);
+                for (int i = 0; i < words.length; i++) words[i] = levels.get(i).isEmpty() ? "기본" : WorkBook.gpt(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(levels.get(i)) : levels.get(i);
                 View depth = ui.pills(words, Math.max(0, levels.indexOf(chosen.effort(engine, current))), index -> choose(engine, current, levels.get(index), fill[0]));
                 LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, -2); dp.leftMargin = dp.rightMargin = ui.dp(16); content.addView(depth, dp);
             }

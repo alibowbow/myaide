@@ -121,8 +121,15 @@ final class MacroRecorder {
         int[] size = PhoneService.screenSize();
         switch (e.getEventType()) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> r.window(pkg, e.getClassName() == null ? "" : e.getClassName().toString(), label(c, pkg), now);
-            case AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ->
-                r.click(pkg, target(e.getSource(), size), e.getEventType() == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, now);
+            case AccessibilityEvent.TYPE_VIEW_CLICKED, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
+                AccessibilityNodeInfo source = e.getSource();
+                Macros.Target t = target(source, size);
+                // A switch clicked keeps the state the click left it in (the event is sent after the click toggled it), so a run
+                // that finds it there already leaves it (dev.jun.gyeot.core.SwitchState).
+                if (t != null && source != null && source.isCheckable() && e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED)
+                    t = t.withState(e.isChecked() ? dev.jun.gyeot.core.SwitchState.ON : dev.jun.gyeot.core.SwitchState.OFF);
+                r.click(pkg, t, e.getEventType() == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, now);
+            }
             case AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
                 AccessibilityNodeInfo node = e.getSource();
                 if (node == null || !node.isEditable()) return;

@@ -495,7 +495,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         // The app's menu at the icon (Ui.Menu), as every menu is; Android's PopupMenu looked like no other menu in the app.
         ui.menu(video.title() == null || video.title().isBlank() ? "공유" : video.title())
             .item(R.drawable.ic_copy, "유튜브 주소 복사", () -> copyLink(this, url))
-            .item(R.drawable.ic_share, "공유하기", () -> {
+            .item(R.drawable.ic_share, "다른 앱으로 공유", () -> {
                 android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url);
                 if (video.title() != null && !video.title().isBlank()) send.putExtra(android.content.Intent.EXTRA_SUBJECT, video.title());
                 try { startActivity(android.content.Intent.createChooser(send, "유튜브 주소 공유")); } catch (RuntimeException none) { copyLink(this, url); }
@@ -1450,7 +1450,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         LinearLayout sizeRow = ui.choiceRow("개수", "곡 수 · 영상 수", "새로 고를 때 AI가 이만큼 골라요 · 많을수록 오래 걸려요", sizeLabels, sizeAt, i -> size[0] = MyTube.SIZES[i]);
         EditText name = ui.input("이름 · 예: 최신 AI 뉴스", 1, 40); name.setText(editing == null ? "" : editing.name());
         EditText what = ui.input("원하는 것 · 예: AI 업계 새 소식, 원래 발표 위주", 3, 400); what.setText(editing == null ? "" : editing.about());
-        EditText channel = ui.input("기준 채널 주소 (선택) · 예: @내채널 또는 youtube.com/@내채널", 1, 200); channel.setText(editing == null ? "" : editing.channel());
+        EditText channel = ui.input("기준 채널 (선택) · @채널이름 또는 주소", 1, 200); channel.setText(editing == null ? "" : editing.channel());
         LinearLayout group = ui.group();
         String[] kindLabels = new String[kinds.length]; for (int i = 0; i < kinds.length; i++) kindLabels[i] = kinds[i].label + " · " + kinds[i].about;
         TextView channelNote = ui.footer("영상 추천에 채널 주소를 넣으면 그 채널과 비슷한 다른 사람들의 영상을 골라요. 그 채널 영상은 빼요.");
@@ -1751,7 +1751,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         }
         box.addView(keptScroll);
         LinearLayout adding = ui.row(); adding.setGravity(Gravity.CENTER_VERTICAL); adding.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), 0);
-        EditText address = ui.input("채널 추가 · @채널이름 또는 주소", 1); address.setSingleLine(true);
+        EditText address = ui.input("@채널이름 또는 주소", 1); address.setSingleLine(true);
         Button addChannel = ui.smallChip("추가", () -> {
             String path = MyTube.channelPath(address.getText().toString().strip());
             if (path.isEmpty()) { address.setError("@채널이름이나 youtube.com/@채널이름 형식으로 적어 주세요."); return; }
@@ -1783,7 +1783,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     }
     private void videoMenu(MyTube.Feed f, MyTube.Video v, int index, View anchor, Runnable refill) {
         Ui.Menu menu = ui.menu(v.title().isBlank() ? "제목 없는 영상" : v.title());
-        if (index > 0) menu.item(R.drawable.ic_chevron_down, "맨 위로", () -> change(() -> book.toTop(f.id(), v.id()), x -> refill.run()));
+        if (index > 0) menu.item(R.drawable.ic_chevron_up, "맨 위로", () -> change(() -> book.toTop(f.id(), v.id()), x -> refill.run()));
         menu.item(R.drawable.ic_folder, "다른 목록으로 옮기기", () -> moveMenu(f, v, anchor, refill))
             .line().danger(R.drawable.ic_close, "이 목록에서 빼기", () -> change(() -> { book.unpin(f.id(), v.id()); return null; }, x -> { refill.run(); toast("‘" + v.title() + "’ · ‘" + f.name() + "’에서 뺐어요"); }))
             .show(anchor);
@@ -1857,7 +1857,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
                         saveInto(v, () -> f, holding);
                     });
                     menu.line().item(R.drawable.ic_add, "새 목록…", () -> nameList("새 목록", "", holding.isEmpty() ? "만들고 저장" : "만들고 옮기기", name -> saveInto(v, () -> book.makeList(name, true), holding)));
-                    if (!holding.isEmpty()) menu.danger(R.drawable.ic_close, "저장 목록에서 빼기", () -> change(() -> { for (String id : holding) book.unpin(id, v.id()); return null; }, x -> toast("‘" + v.title() + "’ · 저장 목록에서 뺐어요")));
+                    if (!holding.isEmpty()) menu.danger(R.drawable.ic_close, "목록에서 빼기", () -> change(() -> { for (String id : holding) book.unpin(id, v.id()); return null; }, x -> toast("‘" + v.title() + "’ · 저장 목록에서 뺐어요")));
                     menu.show(anchor);
                 });
             });

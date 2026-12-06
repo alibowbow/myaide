@@ -35,7 +35,7 @@ final class SecurityWatch {
         AppStore store = ((GyeotApp)c.getApplicationContext()).store();
         if (pause) {
             if (store.voiceChat!=null) store.voiceChat.end(PAUSE_MESSAGE);
-            PhoneService.stopByUser();
+            PhoneService.stopByUser("휴대폰 보안의 긴급 멈춤");
             BrowserEngine.stopForProtection();
             WorkScheduleAlarm.cancel(c);
             c.stopService(new Intent(c, AssistantService.class));

@@ -28,7 +28,10 @@ public final class ResponseSocket implements AutoCloseable {
         public boolean previousMissing() { return code().equals("previous_response_not_found"); }
         public boolean transportUnsupported() {
             JSONObject error = body.optJSONObject("error"); String param = error == null ? "" : error.optString("param");
-            return code().startsWith("websocket_") || param.equals("stream_id") || param.equals("type");
+            // "Unsupported parameter: stream_id" came without param (음성조작's phone job, 0.4.710): every GPT takeover stopped
+            // there instead of going on over HTTP.
+            String message = error == null ? body.optString("message") : error.optString("message");
+            return code().startsWith("websocket_") || param.equals("stream_id") || param.equals("type") || message.contains("stream_id");
         }
     }
     private static final int MAX_MESSAGE = 4 * 1024 * 1024;

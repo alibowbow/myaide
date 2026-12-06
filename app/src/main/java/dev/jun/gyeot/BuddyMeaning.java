@@ -42,7 +42,9 @@ final class BuddyMeaning {
     static final long PAUSE_MS = 10 * 60_000L;
     private static volatile long pausedUntil;
     /** The time boxes: a typed answer may wait this long for the question's vector, a spoken one less. */
-    static final int CHAT_MS = 1_500, VOICE_MS = 600;
+    // A spoken answer waits less (준: "아직도 답변 속도가 너무 느려"): its vector is asked for as soon as the words come
+    // (BuddyTalk.ahead), and a slower one leaves the memories found by their words.
+    static final int CHAT_MS = 1_500, VOICE_MS = 300;
     /** At most this many of the user's newest turns are kept as vectors. */
     static final int TALK_VECTORS = 1_500;
     private static final ExecutorService INDEX = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-buddy-meaning"); t.setDaemon(true); return t; });
@@ -77,32 +79,50 @@ final class BuddyMeaning {
      * password, a key), or the main thread (never waited on there).
      */
     static float[] query(Context c, String text, int timeoutMs) {
-        String t = BuddyRecall.outgoing(text, false);
-        if (t.isEmpty() || Looper.myLooper() == Looper.getMainLooper() || !on(c)) return null;
-        long now = System.currentTimeMillis();
-        synchronized (asked) {
-            Object[] kept = asked.get(t);
-            if (kept != null && kept[0] instanceof float[] v && now - (long) kept[1] < 30 * 60_000L) return v;
-            // Still on its way from an earlier ask that gave up waiting: not waited for twice (it is kept when it comes).
-            if (kept != null && kept[0] == WAITING && now - (long) kept[1] < 60_000L) return null;
-            asked.put(t, new Object[]{WAITING, now});
-        }
-        AppStore store = ((GyeotApp) c.getApplicationContext()).store();
-        Embed by = embed;
-        Future<float[]> f = ASK.submit(() -> {
-            try {
-                List<float[]> v = by.vectors(store, List.of(t), true, Math.max(timeoutMs, 3_000));
-                float[] out = v == null || v.isEmpty() ? null : v.get(0);
-                synchronized (asked) { if (out != null) asked.put(t, new Object[]{out, System.currentTimeMillis()}); else asked.remove(t); }
-                return out;
-            } catch (Exception failed) { pausedUntil = System.currentTimeMillis() + PAUSE_MS; synchronized (asked) { asked.remove(t); } return null; }
-        });
-        try { return f.get(timeoutMs, TimeUnit.MILLISECONDS); }
-        catch (java.util.concurrent.TimeoutException slow) { return null; }
+        if (Looper.myLooper() == Looper.getMainLooper()) return null;
+        Object[] s = started(c, text);
+        if (s == null) return null;
+        if (s[0] instanceof float[] v) return v;
+        if (!(s[0] instanceof Future<?> f)) return null;
+        // Still on its way from an earlier ask that gave up waiting: not waited for twice (it is kept when it comes).
+        if (s.length > 2 && Boolean.TRUE.equals(s[2]) && !f.isDone()) return null;
+        try { Object v = f.get(timeoutMs, TimeUnit.MILLISECONDS); return v instanceof float[] out ? out : null; }
+        catch (java.util.concurrent.TimeoutException slow) { synchronized (asked) { if (s.length > 2) s[2] = Boolean.TRUE; } return null; }
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return null; }
         catch (Exception failed) { return null; }
     }
-    private static final Object WAITING = new Object();
+    /**
+     * The question's vector started now, waited for by no one (준: "아직도 답변 속도가 너무 느려"): the answer waited up to 0.6 s
+     * (a typed one 1.5 s) for it before the brain was asked at all; now it is on its way while the words are still being
+     * read, typed or checked, and the answer's own ask (query) finds it come or nearly. Any thread; nothing when it cannot be made.
+     */
+    static void ahead(Context c, String text) {
+        try { started(c, text); } catch (RuntimeException unavailable) { /* words alone */ }
+    }
+    /** {vector, at} kept, {its Future, at, given up} on its way, or null (nothing may go, no NVIDIA, paused). */
+    private static Object[] started(Context c, String text) {
+        String t = BuddyRecall.outgoing(text, false);
+        if (t.isEmpty() || !on(c)) return null;
+        long now = System.currentTimeMillis();
+        synchronized (asked) {
+            Object[] kept = asked.get(t);
+            if (kept != null && kept[0] instanceof float[] && now - (long) kept[1] < 30 * 60_000L) return kept;
+            if (kept != null && kept[0] instanceof Future<?> && now - (long) kept[1] < 60_000L) return kept;
+            AppStore store = ((GyeotApp) c.getApplicationContext()).store();
+            Embed by = embed;
+            Future<float[]> f = ASK.submit(() -> {
+                try {
+                    List<float[]> v = by.vectors(store, List.of(t), true, 3_000);
+                    float[] out = v == null || v.isEmpty() ? null : v.get(0);
+                    synchronized (asked) { if (out != null) asked.put(t, new Object[]{out, System.currentTimeMillis()}); else asked.remove(t); }
+                    return out;
+                } catch (Exception failed) { pausedUntil = System.currentTimeMillis() + PAUSE_MS; synchronized (asked) { asked.remove(t); } return null; }
+            });
+            Object[] going = {f, now, Boolean.FALSE};
+            asked.put(t, going);
+            return going;
+        }
+    }
 
     // ── the vectors kept: read once, written as they change ──
     private static Map<String, float[]> memoryVectors, talkVectors;

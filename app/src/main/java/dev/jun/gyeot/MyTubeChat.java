@@ -94,6 +94,7 @@ final class MyTubeChat {
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         voice = new VoiceBar(activity, store, ui, "mytube", () -> VoiceTargets.mytube(activity.getApplicationContext()));
         send = ui.sendButton("메시지 보내기", () -> { if (offersVoice()) voice.start(); else submit(); });
+        FrontAgent.put(activity, "마이튜브 대화", input, this::submit, () -> thinking, null);
         send.setOnLongClickListener(v -> { if (!offersVoice()) return false; voice.settings(""); return true; });
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
@@ -179,7 +180,7 @@ final class MyTubeChat {
         } catch (Exception unavailable) { return new String[]{"AI 연결·선택", ""}; }
     }
     static String effortWord(String engine, String effort) {
-        return dev.jun.gyeot.core.WorkBook.CHATGPT.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(effort)
+        return dev.jun.gyeot.core.WorkBook.gpt(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(effort)
             : dev.jun.gyeot.core.WorkBook.CLAUDE.equals(engine) ? dev.jun.gyeot.core.Reasoning.claudeLabel(effort) : MainActivity.effortName(effort);
     }
     /** The menu over the model (ModelPopover): its models, 생각 깊이, 다른 AI and 모든 모델·설정; with none connected, the AI to connect. */

@@ -78,6 +78,37 @@ public final class NowPlaying {
         {"com.ktmusic.geniemusic", "지니", "지니뮤직", "genie"},
         {"com.sec.android.app.music", "삼성뮤직", "samsungmusic"}};
     /** The player's package for the words that name it, "" for none: the name as said first (유튜브뮤직 is not 유튜브), then one inside the words (유튜브에서). */
+    /** Whether a package is one of the players known (NowPlaying.PLAYERS). */
+    public static boolean isPlayer(String pkg) {
+        for (String[] p : PLAYERS) if (p[0].equals(pkg)) return true;
+        return false;
+    }
+    /**
+     * The player a play request with no player named goes to: the one named in the words, else a music player that is in front
+     * now (2026-12-03 기록: "유튜브 뮤직 앱으로" opened YT Music, then "…입춘 틀어 줘" played in the YouTube app), else "" (the
+     * default: YouTube Music, PlayRequest.app). The YouTube app in front is no reason (준: "기본적으로 노래는 유튜브뮤직에서 틀고 /
+     * 앞에 유튜브라고 붙이면 유튜브에서 노래틀기").
+     */
+    public static String playerFor(String named, String front) { return playerFor(named, front, List.of()); }
+    /**
+     * With the phone's media sessions: a music player that plays now (or was paused on a song) when none is named or in front
+     * (2026-12-05 01:35 기록: YouTube Music played 입춘 behind Naver Maps, "안너로 사랑하게 될 거야 틀어줘" went to the YouTube app).
+     * The YouTube app's own session is no reason, nor the YouTube app in front: only "유튜브에서 …" plays a song there.
+     */
+    public static String playerFor(String named, String front, List<Snapshot> sessions) {
+        if (named != null && !named.isEmpty()) return named;
+        if (front != null && music(front)) return front;
+        if (sessions == null) return "";
+        for (Snapshot s : sessions) if (s != null && s.moving() && music(s.pkg())) return s.pkg();
+        for (Snapshot s : sessions) if (s != null && PAUSED.equals(s.state()) && s.titled() && music(s.pkg())) return s.pkg();
+        return "";
+    }
+    private static boolean music(String pkg) { return isPlayer(pkg) && !PlayRequest.YOUTUBE.equals(pkg); }
+    /** The player's own first word for a package ("유튜브뮤직" for YouTube Music), the package itself when it is no player known. */
+    public static String label(String pkg) {
+        for (String[] p : PLAYERS) if (p[0].equals(pkg)) return p[1];
+        return pkg == null ? "" : pkg;
+    }
     public static String player(String said) {
         String named = key(said);
         if (named.isEmpty()) return "";
@@ -274,6 +305,17 @@ public final class NowPlaying {
     }
 
     /** "한로로 ‘입춘’", or the title alone when the artist is in it already (YouTube titles often hold the channel's name). */
+    /**
+     * What plays now, for 퍼레 to talk about it (준: "음악틀어주면 그 노래에 대해 이야기 나눌 수도 있고"): the title and artist the
+     * player itself says, never guessed, and how to talk of it (only what is surely known of the song or the singer, nothing
+     * made up, not brought up at length unasked). "" when nothing titled is playing.
+     */
+    public static String talkLine(Snapshot s) {
+        if (s == null || !s.titled() || !s.moving()) return "";
+        String time = s.positionMs() < 0 ? "" : ", " + clock(s.positionMs()) + (s.durationMs() > 0 ? " / " + clock(s.durationMs()) : "");
+        return "지금 폰에서 나오는 것: " + what(s) + " (" + s.app() + time + "). 사용자가 '이 노래'·'지금 노래'·가수·가사 이야기를 하면 이 곡이야."
+            + " 이 곡이나 가수에 대해 확실히 아는 것만 말하고, 모르는 건(발매일·가사 뜻·뒷이야기) 지어내지 말고 모른다고 해. 묻지 않으면 먼저 길게 꺼내지 말고, 노래 이야기가 나오면 같이 즐겁게 나눠.\n";
+    }
     private static String what(Snapshot s) {
         if (!s.titled()) return "제목 없는 항목";
         boolean inTitle = !s.artist().isEmpty() && s.title().toLowerCase(Locale.ROOT).contains(s.artist().toLowerCase(Locale.ROOT));

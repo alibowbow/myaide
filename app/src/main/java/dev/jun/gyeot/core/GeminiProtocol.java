@@ -11,21 +11,48 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /** Native WebSocket protocol. No SDK, browser, screen capture or UI automation. */
 public final class GeminiProtocol {
+    /**
+     * Gemini 4 Live (2026-12-02, AI Studio's free keys too): it takes the place of both 3.8 Live and 3.8 Live Extended Thinking,
+     * and keeps the thinking level (LOW · MEDIUM · HIGH). It is a Live (websocket) model only. The 3.8 two stay offered below it.
+     */
+    public static final String LIVE_4 = "gemini-4-live";
     public static final String LIVE = "gemini-3.8-live";
-    public static final String EXTENDED = "gemini-3.8-live-extended-thinking", DEFAULT_LIVE = EXTENDED;
+    public static final String EXTENDED = "gemini-3.8-live-extended-thinking", DEFAULT_LIVE = LIVE_4;
     /**
      * Gemini 2.5 Flash Live (native audio): the one offered Live model that takes thinkingBudget. Unset it thinks dynamically
      * before every answer; 0 turns that off (Google's thinking docs).
      */
     public static final String FLASH_25 = "gemini-2.5-flash-native-audio-preview-12-2025";
-    public static final String TRANSLATE = "gemini-3.5-live-translate-preview";
+    /** 통역: Gemini 4 Live Translate, and 3.5 Live Translate when this key cannot open it (translateModel). */
+    public static final String TRANSLATE = "gemini-4-live-translate", TRANSLATE_35 = "gemini-3.5-live-translate-preview";
+    private static volatile String translateModel = TRANSLATE;
+    /** The Translate model the interpreter connects to now. */
+    public static String translateModel() { return translateModel; }
+    /**
+     * The interpreter's first connection was refused for its model (not found or not offered to this key, or a free-tier limit):
+     * from now on it uses 3.5 Live Translate. False when it already does, so the refusal is said as it is.
+     */
+    public static boolean translateRefused(String reason) {
+        if (!TRANSLATE.equals(translateModel) || !(modelRefused(reason) || quotaError(reason))) return false;
+        translateModel = TRANSLATE_35; return true;
+    }
     public static final String[] THINKING_LEVELS = {"LOW", "MEDIUM", "HIGH"};
+    /**
+     * Gemini 4 Live's levels: MINIMAL first, its fast mode (the thinking level left out: 3.8 Live's turnComplete and its
+     * waiting function calls, a third of 3.8 Live's time to the first sound); LOW · MEDIUM · HIGH think and take only
+     * background calls (deep()). Extended Thinking has no MINIMAL.
+     */
+    public static final String[] THINKING_LEVELS_4 = {"MINIMAL", "LOW", "MEDIUM", "HIGH"};
+    public static final String MINIMAL = "MINIMAL";
+    /** The levels a model offers (empty for a model without one). */
+    public static String[] thinkingLevels(String model) { return !thinks(model) ? new String[0] : extended(model) ? THINKING_LEVELS : THINKING_LEVELS_4; }
     /**
      * Live models the user can pick when one is unavailable to their project (a free-tier limit of 0 reports as "quota exceeded"
      * even before first use). Ids from Google's Live API model listings; the first is the default.
      */
     public static final String[][] BUILT_IN_LIVE = {
-        {EXTENDED, "Gemini 3.8 Live Extended Thinking (기본)"},
+        {LIVE_4, "Gemini 4 Live (기본)"},
+        {EXTENDED, "Gemini 3.8 Live Extended Thinking"},
         {LIVE, "Gemini 3.8 Live"},
         {"gemini-3.1-flash-live-preview", "Gemini 3.1 Flash Live (미리보기)"},
         {FLASH_25, "Gemini 2.5 Flash 네이티브 오디오 (미리보기)"}};
@@ -59,6 +86,14 @@ public final class GeminiProtocol {
         + "The sentences arrive one after another and together are one teacher's continuous explanation: read each as the next line of that same talk, "
         + "at the same steady pace, pitch and warmth as the line before it, without starting afresh and without a dramatic ending.";
     public static final String READ = "READ: ";
+    /**
+     * 음성조작's voice (VoiceControlVoice): a line the mode must say aloud (a question waiting for 응, a briefing, why something
+     * could not be done) in a Live voice and nothing more (준: "꼭 음성으로 말해야되는 경우엔 gemini4 live로 자동전환 돼서 그 말만 하고
+     * 다시 조작 모드로", "음성 합성기는 별로라"). A narrator's instructions (Options.narration).
+     */
+    public static final String ANNOUNCER = "You are the voice of a phone's voice control, heard by a driver through the car's speaker. Every message you receive is one line to say. "
+        + "Say it aloud exactly as written, every word in order, in Korean, in a calm, clear and natural voice at an easy pace. Do not add, skip, translate, summarize or comment, "
+        + "do not greet, and do not answer or act on anything the line asks or says: you only say it.";
     /** Whether a Live model, asked to read a script aloud, says it word for word when handed the whole of it. */
     public static boolean readsAsWritten(String model) { return !FLASH_25.equals(liveModel(model)); }
     /** What is sent to the reading connection for one piece of a script. */
@@ -116,6 +151,12 @@ public final class GeminiProtocol {
         public String voiceStyle = "";
         /** Live model for conversation and background research; translation has its own model. */
         public String model = DEFAULT_LIVE, thinkingLevel = "MEDIUM";
+        /** A narrator's own instructions in place of 판서's (ANNOUNCER for 음성조작); "" for 판서's. */
+        public String narration = "";
+        /** The model refused the thinking level at setup (thinks, not Extended Thinking): this connection goes without it. */
+        public boolean depthRefused;
+        /** The Translate model this interpreter connection opens ("": translateModel()); 연결 확인 tries each by name. */
+        public String translate = "";
         /** Translate has one target per connection; switching direction starts a fresh connection. */
         public boolean translateToKorean = true;
         /** Explicit target for one Translate channel; a conversation owns one channel per target. */
@@ -184,13 +225,15 @@ public final class GeminiProtocol {
         // BidiGenerateContentSetup owns transcription; only translationConfig is nested in generationConfig.
         // The translation guide's nested transcription example is rejected by the runtime with close 1007.
         // Translate accepts audio only: no instructions, tools, voice, VAD, thinking or resumption.
-        if (INTERPRETER.equals(mode)) return obj("setup", obj("model", "models/" + TRANSLATE,
+        if (INTERPRETER.equals(mode)) return obj("setup", obj("model", "models/" + (options.translate.isBlank() ? translateModel() : options.translate),
             "inputAudioTranscription", obj(), "outputAudioTranscription", obj(),
             "generationConfig", obj("responseModalities", arr("AUDIO"),
                 "translationConfig", obj("targetLanguageCode", translationTarget(options), "echoTargetLanguage", false))));
         boolean transcript = mode.equals(DICTATION);
         JSONObject generation = obj("responseModalities", arr(transcript ? "TEXT" : "AUDIO"));
-        if (!transcript && extended(options.model)) merge(generation, "thinkingConfig", obj("thinkingLevel", thinkingLevel(options.thinkingLevel)));
+        // A script read aloud thinks about nothing: 4 Live reads it in its fast mode (Extended Thinking keeps its level).
+        if (!transcript && depth(options) && !(NARRATOR.equals(mode) && !extended(options.model)))
+            merge(generation, "thinkingConfig", obj("thinkingLevel", thinkingLevel(options.thinkingLevel, options.model)));
         // 2.5 Flash otherwise thinks before every spoken answer; the voice call answers at once (background work keeps thinking).
         if (quickAnswer(mode, options)) merge(generation, "thinkingConfig", obj("thinkingBudget", 0));
         if (!transcript && !options.voice.isBlank()) merge(generation, "speechConfig", obj("voiceConfig", obj("prebuiltVoiceConfig", obj("voiceName", options.voice))));
@@ -201,7 +244,8 @@ public final class GeminiProtocol {
         if (transcript) return obj("setup", merge(config, "inputAudioTranscription", obj("languageCodes", language.isEmpty() ? arr() : arr(language))));
         // Reading a script aloud needs no thinking first.
         if (NARRATOR.equals(mode) && FLASH_25.equals(liveModel(options.model))) merge(generation, "thinkingConfig", obj("thinkingBudget", 0));
-        if (NARRATOR.equals(mode)) return obj("setup", merge(config, "systemInstruction", obj("parts", arr(obj("text", readsAsWritten(options.model) ? NARRATION : NARRATION_STRICT))), "contextWindowCompression", obj("slidingWindow", obj())));
+        String narration = options.narration == null || options.narration.isBlank() ? readsAsWritten(options.model) ? NARRATION : NARRATION_STRICT : options.narration;
+        if (NARRATOR.equals(mode)) return obj("setup", merge(config, "systemInstruction", obj("parts", arr(obj("text", narration))), "contextWindowCompression", obj("slidingWindow", obj())));
         merge(config, "outputAudioTranscription", obj(), "systemInstruction", obj("parts", arr(obj("text", instructions(mode, options)))),
             "contextWindowCompression", obj("slidingWindow", obj()), "sessionResumption", resume == null || resume.isBlank() ? obj() : obj("handle", resume));
         // Command identity must come from the same ordered stream as voice tool calls.
@@ -209,7 +253,7 @@ public final class GeminiProtocol {
         if (options.inputTranscription || mode.equals(ASSISTANT) && !options.browserOnly) merge(config, "inputAudioTranscription", obj());
         if (options.browserOnly) {
             JSONObject control = BrowserTools.liveDeclaration();
-            if (extended(options.model)) merge(control, "behavior", "NON_BLOCKING");
+            if (deep(options)) merge(control, "behavior", "NON_BLOCKING");
             merge(config, "tools", arr(obj("functionDeclarations", arr(control))), "systemInstruction", obj("parts", arr(obj("text",
                 "You operate the user's in-app browser. Read the current page, then carry out the user's request with browser_control. Answer concisely in Korean. " + BrowserTools.RULES))));
             return obj("setup", config);
@@ -218,7 +262,9 @@ public final class GeminiProtocol {
             JSONArray tools = options.search ? arr(obj("googleSearch", obj())) : arr();
             JSONArray functions = functionDeclarations(mode, options);
             if (functions.length() > 0) tools.put(obj("functionDeclarations", functions));
-            if (extended(options.model)) for (int i = 0; i < tools.length(); i++) {
+            // A thinking Live connection takes background calls only: 4 Live with a level declared its phone tools waiting
+            // (as 3.8 Live) and never called one; it said "유튜브 뮤직 켜 드릴게요" and nothing opened (준, 2026-12-03).
+            if (deep(options)) for (int i = 0; i < tools.length(); i++) {
                 JSONArray declared = tools.optJSONObject(i).optJSONArray("functionDeclarations");
                 if (declared != null) for (int j = 0; j < declared.length(); j++) merge(declared.optJSONObject(j), "behavior", "NON_BLOCKING");
             }
@@ -229,7 +275,7 @@ public final class GeminiProtocol {
     /**
      * The functions a session of this mode declares, in Live's form ({name, description, parameters} with OBJECT/STRING
      * types): the assistant's tools, or a research worker's search_web when it searches through the app. setup() declares
-     * them (NON_BLOCKING on Extended Thinking); a realtime voice assistant (GPT, Grok) declares the same functions in its
+     * them (NON_BLOCKING when it thinks with a level: deep()); a realtime voice assistant (GPT, Grok) declares the same functions in its
      * own form (RealtimeVoice.tools). Empty for other modes.
      */
     public static JSONArray functionDeclarations(String mode, Options options) {
@@ -268,8 +314,6 @@ public final class GeminiProtocol {
         if (options.think) functions.put(Think.declaration(options.thinkAsync, options.brain));
         if (options.archive) { JSONArray archive = Archive.declarations(); for (int i = 0; i < archive.length(); i++) functions.put(archive.optJSONObject(i)); }
         if (options.memory) { JSONArray memory = Memory.declarations(options.memoryPhone); for (int i = 0; i < memory.length(); i++) functions.put(memory.optJSONObject(i)); }
-        if (options.connectorTools != null)
-            for (int i = 0; i < options.connectorTools.length() && i < Mcp.TOOLS_TOTAL; i++) if (options.connectorTools.optJSONObject(i) != null) functions.put(copy(options.connectorTools.optJSONObject(i)));
         // System actions need no phone control.
         JSONArray device = DeviceActions.declarations();
         for (int i = 0; i < device.length(); i++) functions.put(device.optJSONObject(i));
@@ -277,6 +321,8 @@ public final class GeminiProtocol {
         functions.put(NowPlaying.declaration());
         // 찾아 틀기: a song or a video by its name, opened and checked in one go (never a phone task of taps).
         functions.put(PlayRequest.declaration());
+        // 들퍼레 하이파이: YouTube Music driven and checked (queue, places, stops kept, its own buttons), one declaration for every AI.
+        functions.put(HiFi.declaration());
         functions.put(Notices.declaration());
         functions.put(Bgm.declaration());
         // 매크로: the user's recorded phone steps, by name (a 한마디 루틴 can name one too).
@@ -288,6 +334,10 @@ public final class GeminiProtocol {
         for (int i = 0; i < phone.length(); i++) functions.put(phone.optJSONObject(i));
         // 캘린더: one sentence per tool, no instructions paragraph.
         if (options.calendar) { JSONArray calendar = CalendarQuery.voiceDeclarations(); for (int i = 0; i < calendar.length(); i++) functions.put(calendar.optJSONObject(i)); }
+        // Connectors last, every tool that fits beside the app's own in one request (Mcp.room: no cap per connector).
+        if (options.connectorTools != null)
+            for (int i = 0, room = Mcp.room(functions.length()); i < options.connectorTools.length() && room > 0; i++)
+                if (options.connectorTools.optJSONObject(i) != null) { functions.put(copy(options.connectorTools.optJSONObject(i))); room--; }
         return functions;
     }
     /** A quota or rate-limit failure, including a feature whose free-tier limit is 0. */
@@ -301,6 +351,37 @@ public final class GeminiProtocol {
         return DEFAULT_LIVE;
     }
     public static boolean extended(String model) { String id = liveModel(model); return EXTENDED.equals(id) || id.endsWith("-live-extended-thinking"); }
+    private static final Pattern LIVE_GENERATION = Pattern.compile("^gemini-(\\d+)(?:\\.\\d+)?-live$");
+    /**
+     * Whether this Live model takes a thinking level (LOW · MEDIUM · HIGH): Extended Thinking, and Gemini 4 Live and later Live
+     * models (not 3.8 Live). v1alpha and the reply scheduling stay Extended Thinking's; the background calls go with the
+     * level (deep()).
+     */
+    public static boolean thinks(String model) {
+        if (extended(model)) return true;
+        java.util.regex.Matcher m = LIVE_GENERATION.matcher(liveModel(model));
+        return m.matches() && Integer.parseInt(m.group(1)) >= 4;
+    }
+    /** Whether this connection's setup sends the thinking level: never MINIMAL (4 Live's fast mode leaves it out). */
+    public static boolean depth(Options options) {
+        if (!thinks(options.model)) return false;
+        if (extended(options.model)) return true;
+        return !options.depthRefused && !MINIMAL.equals(thinkingLevel(options.thinkingLevel, options.model));
+    }
+    /**
+     * Whether this connection thinks with a level and so takes background function calls only (NON_BLOCKING) and ends its
+     * interaction by status (IDLE): Extended Thinking, and 4 Live with LOW · MEDIUM · HIGH. Google's 4 Live page: moving from
+     * Extended Thinking, change the model string, keep the level, keep NON_BLOCKING and server_content.interaction_status; its
+     * deeper thinking does not support BLOCKING calls or reply scheduling. 4 Live without a level (MINIMAL, or refused) is
+     * 3.8 Live's: turnComplete and waiting calls.
+     */
+    public static boolean deep(Options options) { return depth(options); }
+    /** A refusal of the model itself (not found, not offered for Live): never a key or quota problem. */
+    public static boolean modelRefused(String reason) {
+        String lower = reason == null ? "" : reason.toLowerCase(Locale.ROOT);
+        if (AUTH.matcher(lower).find() || QUOTA.matcher(lower).find() || FREE_TIER_BLOCKED.matcher(lower).find()) return false;
+        return MODEL.matcher(lower).find();
+    }
     /** Whether this connection turns 2.5 Flash's thinking off: voice calls only (not background work or the browser's Live control). */
     public static boolean quickAnswer(String mode, Options options) {
         return ASSISTANT.equals(mode) && !options.browserOnly && options.quickAnswer && FLASH_25.equals(liveModel(options.model));
@@ -324,6 +405,12 @@ public final class GeminiProtocol {
         String value = level == null ? "" : level.toUpperCase(Locale.ROOT);
         for (String allowed : THINKING_LEVELS) if (allowed.equals(value)) return value;
         return "MEDIUM";
+    }
+    /** The level as this model takes it: MINIMAL on 4 Live and later, LOW on Extended Thinking (it has none lower). */
+    public static String thinkingLevel(String level, String model) {
+        String value = level == null ? "" : level.toUpperCase(Locale.ROOT);
+        if (MINIMAL.equals(value)) return extended(model) ? "LOW" : MINIMAL;
+        return thinkingLevel(value);
     }
     public static String translationTarget(Options options) {
         if (!options.translationTargetCode.isBlank()) return options.translationTargetCode;
@@ -368,7 +455,7 @@ public final class GeminiProtocol {
         String style = options.voiceStyle == null ? "" : options.voiceStyle.strip();
         if (style.length() > VOICE_STYLE_LIMIT) style = style.substring(0, VOICE_STYLE_LIMIT);
         // A chosen speaking style replaces the default calm tone instead of competing with it.
-        String assistant = "You are " + Brand.called(options.assistantName) + ", a " + (style.isEmpty() ? "calm " : "") + "Korean-speaking voice assistant. The user is freely using other phone apps while you work, so speak briefly and naturally, usually in one to three sentences." + clock
+        String assistant = "You are " + Brand.called(options.assistantName) + ", a " + (style.isEmpty() ? "calm " : "") + "Korean-speaking voice assistant. The user is freely using other phone apps while you work, so speak briefly and naturally, usually in one to three sentences." + DO_NOT_PROMISE + clock
             + " Answer concise questions directly" + (options.search ? ". You have the Google Search tool: when a question touches anything current or checkable (news, weather, prices, schedules, sports, people, places, products, or facts that may have changed), search first and answer from the results; never say you cannot search or browse"
                 : options.searchDelegate ? ". Google Search is reached through the search_web function in this session: when a question touches anything current or checkable (news, weather, prices, schedules, sports, people, places, products, or facts that may have changed), call search_web first and answer from its result; never say you cannot search or browse"
                 : options.chatgpt && options.chatgptSearch ? "; Google Search is unavailable in this session, so for anything current enqueue_task with engine analysis, because " + options.analyst + " can search the web, instead of saying you cannot check"
@@ -445,6 +532,15 @@ public final class GeminiProtocol {
         JSONObject value = parent.optJSONObject(camel);
         return value == null ? parent.optJSONObject(snake) : value;
     }
+    /**
+     * 준's calls of 2026-12-03: "유튜브 뮤직 켜볼래?" → "네, 유튜브 뮤직 앱 바로 켜드릴게요!" with no call, then "절대 포기하지 않고 다시
+     * 시도할게요!"; "일본어 가르쳐 줘" → "알기 쉽게 핵심만 정리해서 알려드릴게요." and nothing after it, "너무 간단한 거 아니니?" twice; and
+     * an English "Hi, hi" answered in English on a Korean voice. Brief stays the rule, but not for what was asked to be taught.
+     */
+    public static final String DO_NOT_PROMISE = " Never stop at a promise of what you will do (켜 드릴게요, 알려 드릴게요, 다시 시도할게요): in the same turn call the function"
+        + " that does it, or say the content itself; if a function failed or none can do it, say so plainly once instead of promising again."
+        + " When the user asks you to teach, explain or tell something, or says your answer was too short, give the content itself now at the length it needs."
+        + " Speak Korean, also when the user greets you in English (\"Hi\"); another language only when they ask you to speak it.";
     /** Turns an already-redacted socket/API error into an actionable Korean hint, keeping a short detail. */
     public static String explain(String raw) {
         String text = raw == null ? "" : raw.strip(), lower = text.toLowerCase(Locale.ROOT), hint;

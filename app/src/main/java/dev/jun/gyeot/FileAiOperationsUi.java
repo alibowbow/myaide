@@ -141,6 +141,7 @@ final class FileAiOperationsUi {
             String key = WorkBook.CLAUDE.equals(engine) ? store.claude.key() : WorkBook.GEMINI.equals(engine) ? store.gemini.key() : "";
             String identity = switch(engine) {
                 case WorkBook.CHATGPT -> Long.toString(store.openai.workFormatGeneration());
+                case WorkBook.OPENAI -> "api:" + store.openaiApi.workFormatGeneration();
                 case WorkBook.GROK -> store.grok.connectionEpoch();
                 case WorkBook.NIM -> Long.toString(store.nim.generation());
                 case WorkBook.ANTIGRAVITY -> "agy";
@@ -155,15 +156,29 @@ final class FileAiOperationsUi {
     static String complete(AppStore store, Connection connection, String model, String effort, String instructions, String input, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         connection.check(store); guard.run();
         return switch (connection.engine) {
-            case WorkBook.CHATGPT -> OpenAiClient.complete(store.openai, model, web -> instructions, input, false, effort, "standard", guard, cancel).text;
+            case WorkBook.CHATGPT, WorkBook.OPENAI -> OpenAiClient.complete(store.gpt(connection.engine), model, web -> instructions, input, false, effort, "standard", guard, cancel).text;
             case WorkBook.CLAUDE -> claude(connection.key, model, store.claude.info(model), instructions, input, effort, guard, cancel);
             case WorkBook.GROK -> GrokWorkClient.complete(store.grok, model, web -> instructions, input, false, effort, guard, cancel).text;
             case WorkBook.NIM -> NimClient.complete(store.nim, Long.parseLong(connection.identity), model, instructions, input, guard, cancel).text;
-            case WorkBook.ANTIGRAVITY -> store.antigravity.ask(model, instructions, input, cancel);
+            case WorkBook.ANTIGRAVITY -> store.antigravity.ask(model, effort, instructions, input, cancel);
             case WorkBook.GROQ -> store.groqModels.ask(model, effort, instructions, input, cancel);
             case WorkBook.GEMINI -> gemini(connection.key, model, instructions, input, effort, guard, cancel);
             default -> throw new IOException("선택한 AI를 지원하지 않아요. 다른 AI로 자동 전송하지 않아요.");
         };
+    }
+    /**
+     * As complete, onText hearing the answer: as it streams from ChatGPT and Grok (퍼레's deep turn says its first sentence while the
+     * rest comes), whole at the end from the others. Every letter of the answer reaches onText once.
+     */
+    static String complete(AppStore store, Connection connection, String model, String effort, String instructions, String input, Runnable guard, AtomicReference<Runnable> cancel,
+            java.util.function.Consumer<String> onText) throws Exception {
+        if (onText == null) return complete(store, connection, model, effort, instructions, input, guard, cancel);
+        connection.check(store); guard.run();
+        switch (connection.engine) {
+            case WorkBook.CHATGPT, WorkBook.OPENAI: return OpenAiClient.complete(store.gpt(connection.engine), model, web -> instructions, input, false, effort, "standard", guard, cancel, onText).text;
+            case WorkBook.GROK: return GrokWorkClient.complete(store.grok, model, web -> instructions, input, false, effort, guard, cancel, onText).text;
+            default: { String text = complete(store, connection, model, effort, instructions, input, guard, cancel); if (text != null) onText.accept(text); return text; }
+        }
     }
     static JSONObject claudeRequest(String model, JSONObject info, String instructions, String input, String effort) {
         return ClaudeProtocol.request(model, info, instructions, ClaudeProtocol.ask(input), 32000, effort, false, false, false, 0, "", false, false);

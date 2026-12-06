@@ -26,7 +26,12 @@ public final class BuddyWorld {
     public static final String TOY = "toy", WEAR = "wear", PLAY = "play";
     /** Its toys (its words → board.js names): the ones on the board and the ones its plays hold. */
     public static final Map<String, String> TOYS = map("공", "ball", "주사위", "dice", "큐브", "cube", "팽이", "top", "풍선", "balloon", "나비", "butterfly",
-        "별똥별", "meteors", "비눗방울", "bubbles", "연", "kite", "요요", "yoyo", "원반", "frisbee", "바람개비", "pinwheel", "종이비행기", "paperplane", "곰인형", "teddy");
+        "별똥별", "meteors", "비눗방울", "bubbles", "연", "kite", "요요", "yoyo", "원반", "frisbee", "바람개비", "pinwheel", "종이비행기", "paperplane", "곰인형", "teddy",
+        "트리", "tree", "썰매", "sleigh", "고무 오리", "duck", "자동차", "car", "로켓", "rocket", "북", "drum", "오르골", "musicbox", "비치볼", "beachball",
+        "구슬", "marbles", "블록", "blocks", "제기", "jegi", "셔틀콕", "shuttle", "윷", "yut", "딱지", "ddakji", "볼링", "bowling", "농구공", "hoop",
+        "태엽 로봇", "robot", "깜짝 상자", "jackbox", "뽑기 기계", "gacha", "실로폰", "xylo", "도미노", "dominoes", "뽁뽁이", "bubblewrap", "틱택토", "ttt",
+        "짝 맞추기 카드", "cards", "그림판", "easel", "동서남북", "fortune", "트램펄린", "tramp", "화분", "pot", "망원경", "telescope", "우쿨렐레", "ukulele",
+        "낚싯대", "fishingrod", "리코더", "recorder", "잠자리채", "bugnet");
     private static final Map<String, Map<String, String>> KINDS = new LinkedHashMap<>();
     /** Its clothes and its plays come from the voice talk's lists (BuddyBoard), given once at start. */
     public static void know(Map<String, String> clothes, Map<String, String> plays) {

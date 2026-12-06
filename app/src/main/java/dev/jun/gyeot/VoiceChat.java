@@ -184,7 +184,8 @@ final class VoiceChat {
     private VoiceCredentials.Credential credential() throws Exception {
         VoiceCredentials.Credential found = VoiceCredentials.get(store, kind, rejected);
         if (found != null) return found;
-        throw new Missing(kind == RealtimeVoice.Kind.GPT ? "GPT 음성 대화는 Codex 로그인(ChatGPT 구독)으로 해요. 음성 대화 설정에서 Codex로 로그인해 주세요."
+        throw new Missing(kind == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi() ? VoiceCredentials.assistantMissing(store, kind)
+            : kind == RealtimeVoice.Kind.GPT ? "GPT 음성 대화는 Codex 로그인(ChatGPT 구독)으로 해요. 음성 대화 설정에서 Codex로 로그인해 주세요."
             : "Grok 음성 대화는 Grok 구독 로그인이나 xAI API 키로 해요. 음성 대화 설정에서 연결해 주세요.");
     }
     private void connect() {
@@ -192,7 +193,7 @@ final class VoiceChat {
         try {
             String handOff = target.handOff();
             // GPT's newest voices: a GPT-Live call with the Codex sign-in (the ChatGPT plan); no other key opens it.
-            boolean onLive = live = kind == RealtimeVoice.Kind.GPT && RealtimeVoice.live(chosen) && store.codexImages.connected();
+            boolean onLive = live = kind == RealtimeVoice.Kind.GPT && RealtimeVoice.live(chosen) && store.gptLiveOpens();
             String instructions = target.instructions() + RealtimeVoice.screenNote(onLive);
             if (onLive) {
                 connectLive(instructions + (handOff.isEmpty() ? "" : "\n\nOn this voice, hand anything the instructions above say to give to " + handOff
@@ -202,7 +203,7 @@ final class VoiceChat {
             org.json.JSONArray tools = target.tools(); tools.put(RealtimeVoice.screenTool());
             VoiceCredentials.Credential credential = credential(); signedIn = credential.signIn();
             String token = credential.token();
-            WebSocketClient client = new WebSocketClient(URI.create(kind.url()), new Draft_6455(), Map.of("Authorization", "Bearer " + token), 15_000) {
+            WebSocketClient client = new WebSocketClient(URI.create(store.realtimeUrl(kind)), new Draft_6455(), Map.of("Authorization", "Bearer " + token), 15_000) {
                 @Override public void onOpen(ServerHandshake handshake) {
                     plainSession = RealtimeVoice.session(kind, instructions, voice, tools, false).toString(); plainSent = false;
                     send(RealtimeVoice.session(kind, instructions, voice, tools).toString());

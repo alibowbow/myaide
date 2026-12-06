@@ -203,6 +203,26 @@ final class DeviceActionRunner {
             label -> store.phoneLog("  · 네이버 지도 ‘" + label + "’ 눌렀어요"),
             why -> store.phoneLog("  · 네이버 지도 ‘안내 시작’ 못 누름: " + why)));
     }
+    /**
+     * Naver Map opened on its search for a place with no coordinates (no 지역 검색 key, the geocoder had no place of that name):
+     * its place picked as a finger would (PhoneService.pressPlace: the row once, then 도착), then 안내시작 as for any route.
+     * Only with 안내 시작 누르기 on and 폰 조작 connected; each step and a miss with the words seen go to the phone log.
+     */
+    static void arriveThenStart(Context context, String destination) {
+        if (!(context.getApplicationContext() instanceof GyeotApp app)) return;
+        AppStore store = app.store();
+        if (!store.pressNavigationStart()) return;
+        if (!PhoneService.connected()) { store.phoneLog("  · 네이버 지도 검색에서 ‘도착’ 못 누름: 접근성의 ‘" + Brand.NAME + " 폰 조작’이 꺼져 있어요"); return; }
+        String core = dev.jun.gyeot.core.NaverPlaces.core(destination);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> PhoneService.pressPlace("com.nhn.android.nmap", core, destination, 15_000,
+            label -> {
+                store.phoneLog("  · 네이버 지도 검색에서 ‘" + core + "’의 ‘" + label + "’ 눌렀어요");
+                PhoneService.pressWhenShown("com.nhn.android.nmap", PhoneService.NAVER_START, 30_000,
+                    pressed -> store.phoneLog("  · 네이버 지도 ‘" + pressed + "’ 눌렀어요"),
+                    why -> store.phoneLog("  · 네이버 지도 ‘안내 시작’ 못 누름: " + why));
+            },
+            why -> store.phoneLog("  · 네이버 지도 검색에서 고르지 못함: " + why)));
+    }
     /** How long a caller off the main thread waits for a quick setting's checked result (QuickSwitch always ends well before). */
     static final long QUICK_WAIT_MS = 30_000;
     /**
@@ -280,6 +300,9 @@ final class DeviceActionRunner {
      * (MediaNow.command), which says what plays then.
      */
     private static JSONObject media(Context context, DeviceActions.Action action) {
+        // "재생해 줘" right after a play left a music app's results page in front: that page's 재생, not the old song (MediaPlay.pressLeft).
+        JSONObject left = MediaPlay.pressLeft(context, DeviceActions.mediaCommand(action));
+        if (left != null) return left;
         MediaNow.Sent sent = MediaNow.send(context, DeviceActions.mediaCommand(action), "");
         if (sent == null) return DeviceActions.failed(action, "미디어 신호를 보낼 수 없어요.");
         JSONObject result = DeviceActions.result(action, null, sent.route());

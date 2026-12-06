@@ -77,6 +77,9 @@ final class BuddyHands {
                     dev.jun.gyeot.core.Macros.Macro macro = MacroBook.recorded(c, act.optString("macro").isBlank() ? request : act.optString("macro"));
                     if (macro == null && !words.equals(request)) macro = MacroBook.recorded(c, words);
                     if (macro != null) return MacroRunner.start(c, macro, act.optBoolean("unattended"), words, null);
+                    // The same ask again while it runs or waits (said twice, "여기서 …" the second time): not a second job.
+                    BuddyJobs.Job twin = twin(request, words);
+                    if (twin != null) return new Started(true, "‘" + twin.label + "’ 하고 있어. 같은 거라 한 번만 할게.", "", null);
                     job = BuddyJobs.start(BuddyJobs.PHONE, app, request, now); HEARD.put(job.id, words);
                     // One screen: a job while another is on it waits its turn and starts by itself when that one ends (준: "끝나면 할게" is kept).
                     BuddyJobs.Job ahead = queueBehind(c, job, request, app, words);
@@ -184,6 +187,15 @@ final class BuddyHands {
             });
             return ahead;
         }
+    }
+    /** A phone job running or waiting for the same ask (BuddyJobs.sameAsk on what was heard, or on the requests), or null. */
+    private static BuddyJobs.Job twin(String request, String heard) {
+        for (BuddyJobs.Job j : BuddyJobs.running()) {
+            if (!BuddyJobs.PHONE.equals(j.kind)) continue;
+            String said = HEARD.getOrDefault(j.id, j.request);
+            if (BuddyJobs.sameAsk(said, heard) || BuddyJobs.sameAsk(j.request, request)) return j;
+        }
+        return null;
     }
     /** The running phone job other than except that is not waiting its turn (it has the screen), or null. Under PHONE_LINE. */
     private static BuddyJobs.Job onScreen(BuddyJobs.Job except) {
@@ -398,7 +410,10 @@ final class BuddyHands {
                 dev.jun.gyeot.core.PhoneAgent.Reply initial = app.isEmpty() ? null : new dev.jun.gyeot.core.PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "buddy_open_" + java.util.UUID.randomUUID(),
                     "name", "phone_action", "arguments", obj("action", "open_app", "app", app).toString())), "");
                 java.util.concurrent.atomic.AtomicBoolean firstReply = new java.util.concurrent.atomic.AtomicBoolean(true);
-                String answer = new dev.jun.gyeot.core.PhoneAgent().run(task,
+                dev.jun.gyeot.core.PhoneAgent hands = new dev.jun.gyeot.core.PhoneAgent();
+                // 그물 (PhoneNets): ways this phone went before, told to the model and walked when an app comes up elsewhere.
+                hands.net = PhoneNets.get(c);
+                String answer = hands.run(task,
                     input -> firstReply.getAndSet(false) && initial != null ? initial : controller.respond(input),
                     dev.jun.gyeot.core.PhoneAgent.observingTools((name, args) -> {
                         control.check();
@@ -423,7 +438,9 @@ final class BuddyHands {
                         PhoneService.takeTiming(value);
                         JSONObject seen = "phone_screen".equals(name) ? value : value.optJSONObject("screen_after");
                         if ("phone_action".equals(name)) {
-                            if (value.optBoolean("ok")) { steps.incrementAndGet(); done.add(new JSONObject[]{copy(args), screen[0], value}); } else refused.incrementAndGet();
+                            // A batch step held back for the model to look first (PhoneBatch.LOOK_FIRST) is no refusal: the model does it next.
+                            if (value.optBoolean("ok")) { steps.incrementAndGet(); done.add(new JSONObject[]{copy(args), screen[0], value}); }
+                            else if (!dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) refused.incrementAndGet();
                             if (AutomationGate.refused(value)) lastRefusal[0] = value.optString("error");
                             if (AutomationGate.refused(value) && AutomationGate.FORBIDDEN.equals(value.optString("error_code"))) forbidden.incrementAndGet();
                             BuddyJobs.progress(job, steps.get(), "", stepWords(args, screen[0], value.optBoolean("ok")));
@@ -451,7 +468,7 @@ final class BuddyHands {
                 }
                 if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? dev.jun.gyeot.core.PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
                 // Once, after a job that went right: the same steps can be a macro, done next time with no AI call.
-                java.util.List<dev.jun.gyeot.core.Macros.Step> learned = refused.get() == 0 && !dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(answer) ? dev.jun.gyeot.core.Macros.learned(done) : null;
+                java.util.List<dev.jun.gyeot.core.Macros.Step> learned = refused.get() == 0 && !dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(answer) ? dev.jun.gyeot.core.Macros.learned(done, goal) : null;
                 if (learned != null) { MacroBook.offer(learned, goal, System.currentTimeMillis()); answer = answer + "\n이대로 매크로로 저장할까? ‘매크로로 저장해’라고 하면 다음엔 AI 없이 그대로 할게."; }
                 store.phoneLog("✓ 퍼레 폰 작업 끝 · " + steps.get() + "단계");
                 BuddyJobs.end(job, BuddyJobs.State.DONE, answer, System.currentTimeMillis());
@@ -462,7 +479,7 @@ final class BuddyHands {
                 BuddyJobs.end(job, stopped != null ? BuddyJobs.State.STOPPED : BuddyJobs.State.FAILED, why, System.currentTimeMillis());
             } finally {
                 // Switched on for this job only: off again, unless the voice assistant's call uses it.
-                if (armedHere && !store.voiceActive) MAIN.post(PhoneService::stop);
+                if (armedHere && !store.voiceActive) MAIN.post(() -> PhoneService.stop("퍼레 폰 작업이 끝나 끔"));
             }
         }
         private static String secret(AppStore store) { try { return store.secrets.get(); } catch (Exception unreadable) { return ""; } }

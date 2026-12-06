@@ -62,21 +62,24 @@ public class SpareQuotaTests {
     @After public void tearDown() { BuddyTalk.send = was; BuddyTalk.CHAT_BRAIN.remove(); }
     private String chat(String question) throws Exception { return BuddyTalk.chatText(app, question, "[]", "", new AtomicReference<>(), () -> true, null); }
 
-    /** Qwen's day full and NVIDIA connected: before, NVIDIA answered; now GPT OSS 120B (Groq, same tier), and chatBy says why. */
-    @Test public void talkMovesOffAFullQwenBeforeNvidia() throws Exception {
-        assertEquals(QWEN, BuddyTalk.qwen(app.store()));
+    /**
+     * The quick brain is GPT OSS 120B (준, 2026-12-06: "Qwen말고 groq gpt oss모델쓰자"); its day full and NVIDIA connected: the Groq
+     * model of its tier with the most room (Qwen) before NVIDIA, and chatBy says why; that full too, NVIDIA; no NVIDIA, GPT OSS 20B.
+     */
+    @Test public void talkMovesOffAFullGptOssBeforeNvidia() throws Exception {
+        assertEquals(OSS, BuddyTalk.quickModel(app.store()));
         chat("나 점심 맛있게 먹었어");
-        assertArrayEquals("Qwen with room: the brain the user chose", new String[]{BuddyTalk.QWEN, QWEN}, asked.get(0));
-        assertEquals("Groq · " + QWEN, BuddyTalk.chatBy);
+        assertArrayEquals("GPT OSS 120B with room: the quick brain", new String[]{BuddyTalk.QWEN, OSS}, asked.get(0));
+        assertEquals("Groq · " + OSS, BuddyTalk.chatBy);
         app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString(SecretStore.NIM, "iv:sealed").commit();
-        GeminiQuotas.used(QWEN, 200_001);
+        GeminiQuotas.used(OSS, 200_001);
         try {
             asked.clear();
             chat("나 점심 맛있게 먹었어");
-            assertArrayEquals("the Groq model of its tier with the most room, not NVIDIA", new String[]{BuddyTalk.QWEN, OSS}, asked.get(0));
-            assertTrue(BuddyTalk.chatBy, BuddyTalk.chatBy.startsWith("Groq · " + OSS) && BuddyTalk.chatBy.contains("한도라서"));
-            // GPT OSS 120B full too: NVIDIA stands in, as before (a MID one only when NVIDIA is not there).
-            GeminiQuotas.used(OSS, 200_001); asked.clear();
+            assertArrayEquals("the Groq model of its tier with the most room, not NVIDIA", new String[]{BuddyTalk.QWEN, QWEN}, asked.get(0));
+            assertTrue(BuddyTalk.chatBy, BuddyTalk.chatBy.startsWith("Groq · " + QWEN) && BuddyTalk.chatBy.contains("한도라서"));
+            // Qwen full too: NVIDIA stands in, as before (a MID one only when NVIDIA is not there).
+            GeminiQuotas.used(QWEN, 200_001); asked.clear();
             chat("나 점심 맛있게 먹었어");
             assertEquals(BuddyTalk.NIM, asked.get(0)[0]);
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.NIM).commit(); asked.clear();
@@ -86,16 +89,16 @@ public class SpareQuotaTests {
         } finally { app.store().changeGeminiQuota(state -> { state.remove(QWEN); state.remove(OSS); return null; }, false); }
     }
 
-    /** 잡일: GPT OSS 120B first; half its day behind a fresh Qwen, the Qwen; 퍼레's Qwen kept once it is low; then the MID one. */
-    @Test public void choresSpreadAndKeepQwenForBuddy() {
+    /** 잡일: GPT OSS 120B first (퍼레's quick brain too now); half its day behind a fresh Qwen, the Qwen; then the MID one. */
+    @Test public void choresSpreadOverGroq() {
         assertEquals(OSS, SpareQuotas.light(2_500));
         spend(OSS, 110_000);
         assertTrue("its minute is free again", GroqWork.ready(OSS, 2_500));
         assertEquals("well behind: the roomier of its tier", QWEN, SpareQuotas.light(2_500));
         spend(QWEN, 150_000);
-        assertEquals("퍼레's Qwen at a quarter: kept for 퍼레", OSS, SpareQuotas.light(2_500));
-        assertEquals("one hand-over within Groq leaves the refused one out (and 퍼레's Qwen)", OSS20, SpareQuotas.lightBut(2_500, OSS));
-        spend(OSS, 89_000);
+        assertEquals("the roomier again", OSS, SpareQuotas.light(2_500));
+        assertEquals("one hand-over within Groq leaves the refused one out: no model is kept for 퍼레 now", QWEN, SpareQuotas.lightBut(2_500, OSS));
+        spend(OSS, 89_000); spend(QWEN, 49_000);
         assertEquals("no HIGH room: GPT OSS 20B, before Gemini's free tier", OSS20, SpareQuotas.light(2_500));
         assertFalse("never search or speech", List.of("groq/compound", "whisper-large-v3").contains(SpareQuotas.light(1_000)));
     }
@@ -125,6 +128,29 @@ public class SpareQuotaTests {
         app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.GROQ).commit();
         SpareWork.schedule(app, store);
         assertNull("no Groq: no job", jobs.getPendingJob(SpareWork.JOB));
+    }
+
+    /**
+     * The app's start leaves a job that is kept as it is: Android stops a running job whose id is scheduled again, and in the
+     * window the job's time is now, never the planned one, so the start set it again and stopped the run that had just started
+     * the process. None kept (a force stop clears an app's jobs): set. No Groq: cancelled, as before.
+     */
+    @Test public void theAppsStartLeavesTheJobThatIsKept() {
+        AppStore store = app.store();
+        JobScheduler jobs = app.getSystemService(JobScheduler.class);
+        jobs.cancel(SpareWork.JOB);
+        SpareWork.keep(app, store);
+        JobInfo first = jobs.getPendingJob(SpareWork.JOB);
+        assertNotNull("none kept: the start sets it", first);
+        // as in the open window: the plan is not the time that would be set now
+        store.settings.edit().putLong(SpareWork.PLANNED, 1).commit();
+        SpareWork.keep(app, store);
+        assertSame("kept: left as it is, whatever would be set now", first, jobs.getPendingJob(SpareWork.JOB));
+        SpareWork.schedule(app, store);
+        assertNotSame("the job's own end sets it as before", first, jobs.getPendingJob(SpareWork.JOB));
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.GROQ).commit();
+        SpareWork.keep(app, store);
+        assertNull("no Groq: the start cancels it", jobs.getPendingJob(SpareWork.JOB));
     }
 
     private static View find(View view, Predicate<View> match) {

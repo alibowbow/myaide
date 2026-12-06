@@ -39,13 +39,19 @@ final class BuddyTools {
         .put(fn("navigate", "목적지까지 길안내를 시작한다(네이버 지도). 저장된 자주 가는 곳은 그 부르는 말 그대로 쓴다.",
             props("destination", "string", "목적지: 부르는 말(집, 회사), 장소 이름이나 주소", "mode", new String[]{"car", "public", "walk", "bicycle"}, "이동 수단(걸어서=walk, 버스·지하철=public, 자전거=bicycle, 차=car), 말하지 않았으면 빼기"), "destination"))
         .put(fn("navigate_end", "지금 하는 길안내(내비게이션)를 끝낸다. '내비게이션 종료해 줘', '길안내 꺼 줘', 길안내 중의 '종료해 줘'.", props()))
-        .put(fn("play", "유튜브·유튜브 뮤직·멜론·스포티파이에서 노래나 영상을 찾아 튼다.",
-            props("query", "string", "찾을 노래·영상 (예: 아이유 신곡)", "app", "string", "앱 이름, 말하지 않았으면 빼기"), "query"))
+        // 준: "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서 노래틀기": the default is in the first sentence
+        // (음성조작's short line keeps only that), and app is only what was said (BuddyActs.play leaves a model's own 유튜브 out).
+        .put(fn("play", "노래·영상을 찾아 튼다(앱을 말하지 않으면 유튜브 뮤직). '유튜브에서 …'라고 하면 유튜브, 멜론·스포티파이도 말하면 거기서.",
+            props("query", "string", "찾을 노래·영상 (예: 아이유 신곡)", "app", "string", "말한 앱만(유튜브에서=유튜브), 아니면 빼기"), "query"))
         .put(fn("media", "지금 나오는 음악·영상을 조작한다: 다음 곡, 이전 곡, 멈춤, 다시 틀기. 무엇을 틀지 묻지 말고 바로.", props("command", new String[]{"play", "pause", "next", "previous"}, "play=다시 틀기, pause=멈춤, next=다음 곡, previous=이전 곡"), "command"))
+        // 들퍼레 하이파이: YouTube Music driven and checked (core/HiFi's one declaration, the same for every AI of the app)
+        .put(dev.jun.gyeot.core.HiFi.tool())
         .put(fn("alarm", "알람을 맞춘다(깨워 줘도).", props("hour", "integer", "시 (0~23, 오후 3시=15, 오전 6시=6, 밤 11시=23)", "minute", "integer", "분"), "hour"))
         .put(fn("timer", "타이머를 시작한다.", props("seconds", "integer", "몇 초"), "seconds"))
         .put(fn("torch", "손전등을 켜거나 끈다.", props("on", "boolean", "켜기 true, 끄기 false"), "on"))
         .put(fn("rotation", "화면 방향: 가로 고정, 세로 고정, 자동 회전, 반대로.", props("mode", new String[]{"landscape", "portrait", "auto", "toggle"}, "방향"), "mode"))
+        .put(fn("video_fullscreen", "앞의 영상(유튜브 등)을 전체 화면으로 하거나 나온다(화면 방향 아님). '유튜브 전체 화면으로 해 줘', '영상 화면 전체 크기로 키워 줘'(on true), '전체 화면 꺼 줘'(on false).",
+            props("on", "boolean", "전체 화면으로 true, 나오기 false")))
         .put(fn("phone_key", "휴대폰의 버튼을 누른다: 홈 화면으로(home), 뒤로(back), 최근 앱(recents), 알림창 내리기(notifications). '홈 화면 가 줘', '뒤로 가기'처럼 말할 때(길안내 아님).",
             props("key", new String[]{"home", "back", "recents", "notifications"}, "누를 버튼"), "key"))
         .put(fn("volume", "미디어 소리 크기를 바꾼다.", props("direction", new String[]{"up", "down", "mute", "unmute"}, "올리기·내리기·음소거·음소거 풀기", "level", "integer", "0~100으로 정할 때")))
@@ -128,7 +134,7 @@ final class BuddyTools {
         // ── end of 사건 트리거 ──
         // 퍼레 itself (준: "음성대화로 퍼레의 상호작용이 안돼"): its toys, its clothes, its plays on the home screen
         // Hundreds of names (준: "시킬 수 있는 목록 … 아직 부족"): the brain says it in its own words, the phone finds the name (BuddyBoard.find).
-        .put(fn("buddy_toy", "너(퍼레)의 장난감을 홈 화면에 꺼내서 갖고 논다(꺼내 줘, 갖고 놀아 봐: 묻지 말고 바로). 다 치우려면 치우기.", props("toy", "string", "장난감 이름 (예: " + BuddyBoard.sample(BuddyBoard.TOYS, 14) + ")"), "toy"))
+        .put(fn("buddy_toy", "너(퍼레)의 장난감을 홈 화면에 꺼내서 갖고 논다(꺼내 줘, 갖고 놀아 봐: 묻지 말고 바로). 다 치우려면 치우기.", props("toy", "string", "장난감 이름. 이게 다 있어(없다고 하지 마): " + BuddyBoard.allToys()), "toy"))
         .put(outfit())
         .put(fn("buddy_move", "너(퍼레)가 홈 화면에서 놀이·동작을 한다(춤, 점프, 요가 …).", props("play", "string", "놀이 이름 (예: " + BuddyBoard.sample(BuddyBoard.PLAYS, 16) + ")"), "play"))
         .put(fn("buddy_wish", "너(퍼레)가 갖고 싶은데 아직 없는 것을 소원 목록에 적는다(사용자가 만들어 줄 수도 있어).", props("thing", "string", "갖고 싶은 것 (예: 트램펄린)"), "thing"))
@@ -195,12 +201,12 @@ final class BuddyTools {
         java.util.Map.entry("open_app", "apps"), java.util.Map.entry("close_app", "apps"), java.util.Map.entry("app_settings", "apps"), java.util.Map.entry("home_page", "apps"),
         java.util.Map.entry("camera", "apps"), java.util.Map.entry("gallery", "apps"), java.util.Map.entry("downloads", "apps"), java.util.Map.entry("recorder", "apps"),
         java.util.Map.entry("memo", "apps"), java.util.Map.entry("contacts", "apps"),
-        java.util.Map.entry("play", "media"), java.util.Map.entry("media", "media"), java.util.Map.entry("make_music", "media"),
+        java.util.Map.entry("play", "media"), java.util.Map.entry("media", "media"), java.util.Map.entry("hifi", "media"), java.util.Map.entry("make_music", "media"),
         java.util.Map.entry("alarm", "time"), java.util.Map.entry("timer", "time"), java.util.Map.entry("show_alarms", "time"), java.util.Map.entry("show_timers", "time"),
         java.util.Map.entry("navigate", "places"), java.util.Map.entry("map_search", "places"), java.util.Map.entry("navigate_end", "places"),
         java.util.Map.entry("call", "talk"), java.util.Map.entry("message", "talk"), java.util.Map.entry("share", "talk"), java.util.Map.entry("email", "talk"), java.util.Map.entry("translate", "talk"),
         java.util.Map.entry("calendar_add", "plan"), java.util.Map.entry("calendar_view", "plan"), java.util.Map.entry("when_event", "plan"), java.util.Map.entry("schedule_job", "plan"),
-        java.util.Map.entry("torch", "device"), java.util.Map.entry("rotation", "device"), java.util.Map.entry("phone_key", "device"), java.util.Map.entry("volume", "device"), java.util.Map.entry("brightness", "device"),
+        java.util.Map.entry("torch", "device"), java.util.Map.entry("rotation", "device"), java.util.Map.entry("video_fullscreen", "device"), java.util.Map.entry("phone_key", "device"), java.util.Map.entry("volume", "device"), java.util.Map.entry("brightness", "device"),
         java.util.Map.entry("phone_setting", "device"), java.util.Map.entry("settings", "device"),
         java.util.Map.entry("search", "jobs"), java.util.Map.entry("open_url", "jobs"), java.util.Map.entry("phone_job", "jobs"), java.util.Map.entry("web_job", "jobs"),
         java.util.Map.entry("work_job", "jobs"), java.util.Map.entry("research_job", "jobs"), java.util.Map.entry("macro", "jobs"),
@@ -209,12 +215,13 @@ final class BuddyTools {
     /** Each group's words, generous on purpose (a word too many sends a few tools more; a word too few, one more request). */
     private static final java.util.Map<String, java.util.regex.Pattern> GROUP_WORDS = java.util.Map.of(
         "apps", java.util.regex.Pattern.compile("열어|열기|열 ?래|켜 ?줘|실행|앱|어플|꺼 ?줘|닫아|종료|나가|카메라|사진|셀카|찍어|동영상|갤러리|앨범|사진첩|다운로드|받은 ?파일|녹음|메모|적어|연락처|번호|권한|알림 ?설정|앱 ?정보|홈 ?화면|페이지|넘겨|넘어가|LP|위젯|화면", java.util.regex.Pattern.CASE_INSENSITIVE),
-        "media", java.util.regex.Pattern.compile("노래|음악|곡|틀어|틀자|재생|멈춰|그만|일시 ?정지|정지|다음|이전|볼륨|소리|유튜브|멜론|스포티파이|지니|벅스|영상|뮤비|플레이|들려|bgm|만들어|연주", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "media", java.util.regex.Pattern.compile("노래|음악|곡|틀어|틀자|재생|멈춰|그만|일시 ?정지|정지|다음|이전|볼륨|소리|유튜브|멜론|스포티파이|지니|벅스|영상|뮤비|플레이|들려|bgm|만들어|연주"
+            + "|하이파이|셔플|반복|대기열|처음부터|까지만|잠들|수면|좋아요|싫어요|되감|빨리 ?감|\\d+ ?초 ?(앞|뒤)|\\d+ ?분 ?(뒤|후)에? ?.{0,6}(꺼|끄|멈)", java.util.regex.Pattern.CASE_INSENSITIVE),
         "time", java.util.regex.Pattern.compile("알람|깨워|타이머|\\d+ ?(분|초|시간) ?(뒤|후|동안|만)|스톱워치|몇 ?시|\\d+ ?시|맞춰|재 ?줘|재 ?봐|분만|초만"),
         "places", java.util.regex.Pattern.compile("길|가는|가자|갈래|갈게|내비|네비|안내|지도|어디|근처|맛집|카페|식당|병원|약국|주유소|편의점|도착|출발|경유|들렀|집으로|집에|회사로|회사에|역으로|공항|운전|걸어서|지하철|버스|자전거|택시|몇 ?분 ?걸"),
         "talk", java.util.regex.Pattern.compile("전화|통화|문자|메시지|카톡|카카오톡|보내|공유|메일|이메일|답장|번역|영어로|일본어로|중국어로"),
         "plan", java.util.regex.Pattern.compile("일정|캘린더|달력|약속|스케줄|예약|[가-힣]면(\\s|$|,)|마다|매번|매일|매주|매달|내일|모레|다음 ?주|주말|기념일|생일|회의|미팅|리마인드|잊지 ?않게|알려 ?줘|알림"),
-        "device", java.util.regex.Pattern.compile("손전등|플래시|가로|세로|회전|홈 ?화면|바탕 ?화면|홈으로|뒤로|이전 ?화면|최근 ?앱|알림 ?창|밝기|어둡|밝게|볼륨|소리|무음|진동|음소거|설정|와이파이|wifi|블루투스|다크|절전|비행기|방해 ?금지|핫스팟|nfc|데이터|위치|블루라이트|편안하게|켜|꺼|끄", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "device", java.util.regex.Pattern.compile("손전등|플래시|가로|세로|회전|전체 ?화면|전체 ?크기|꽉 ?차게|풀 ?스크린|홈 ?화면|바탕 ?화면|홈으로|뒤로|이전 ?화면|최근 ?앱|알림 ?창|밝기|어둡|밝게|볼륨|소리|무음|진동|음소거|설정|와이파이|wifi|블루투스|다크|절전|비행기|방해 ?금지|핫스팟|nfc|데이터|위치|블루라이트|편안하게|켜|꺼|끄", java.util.regex.Pattern.CASE_INSENSITIVE),
         "jobs", java.util.regex.Pattern.compile("검색|찾아|알아봐|조사|연구|분석|보고서|정리하|정리해|문서|회의록|만들어|써 ?줘|작성|코드|코딩|프로그램|사이트|홈페이지|웹|주소|링크|url|업로드|올려|받아|pdf|파일|읽어|공지|단톡|배민|쿠팡|요기요|주문|담아|장바구니|매크로|녹화|스튜디오|자동으로|대신 ?해|해 ?놔|해 ?둬|여러 ?단계|인터넷", java.util.regex.Pattern.CASE_INSENSITIVE));
     /** The groups said and the last exchange (before) are about: always the answers; 퍼레's own when the words are about 퍼레. */
     static java.util.Set<String> groups(String said, String before) {
@@ -256,10 +263,17 @@ final class BuddyTools {
     }
     /** Names of 퍼레's things that are also the phone's (손전등 켜 줘, 카메라, 노래 틀어 줘): they alone do not make the words about 퍼레. */
     private static final java.util.Set<String> SHARED = java.util.Set.of("손전등", "플래시", "카메라", "사진기", "지도", "노래", "비행기", "정리", "안녕", "바이바이", "마이크",
-        "헤드폰", "헤드셋", "커피", "운동", "축구", "수영", "간식", "우산", "도시락", "독서");
+        "헤드폰", "헤드셋", "커피", "운동", "축구", "수영", "간식", "우산", "도시락", "독서", "볼링", "농구", "낚시", "도미노", "배드민턴", "화분", "망원경",
+        "그림그리기", "물주기", "기타치기");
     /** What is asked of 퍼레 itself, without spaces: to wear, to take out or put away, to play, to remember, forget, call or be quiet. */
     private static final java.util.regex.Pattern ABOUT_SELF = java.util.regex.Pattern.compile("입어|입자|입을래|입혀|벗어|갈아입|옷|모자|안경|꺼내|치워|장난감|놀자|놀아|놀이|해봐|보여줘|춤|노래(?:해|불러)|소원"
         + "|퍼레(?:야)?(?:너|넌|네가)|기억해|기억해줘|기억해둬|잊어|잊지|지워|까먹어|틀렸|되돌려|(?:이)?라고(?:불러|부를|해줘)|부르지마|호칭|조용히|말걸지|말걸어|말시키지");
+    /**
+     * Words that play with one of the shared things, or ask whether 퍼레 has it ("볼링 하자", "볼링 치자", "농구 할래?", "볼링 있어?";
+     * 준: "볼링이 있는데 없다고해": "볼링" alone is the sport, and without its tools the brain said 퍼레 had none). Not going out to
+     * play it ("볼링 치러 가자": 치러).
+     */
+    private static final java.util.regex.Pattern PLAY_WITH = java.util.regex.Pattern.compile("^(?:(?:우리|나랑|같이|퍼레야?|너)*)?(?:%s)(?:공|핀|놀이|게임)?(?:을|를|은|는|이|도|좀|한판|한게임|한번|하나)*(?:하자|해|할래|할까|할래요|하고놀|치자|칠래|칠까|쳐|해봐|쳐봐|놀자|있어|있니|있지|있나|있는|있잖아|없어|없니|꺼내|보여|갖고|가지고)");
     /** Whether said is about 퍼레 itself: one of its things by name (two letters or more), or a thing asked of it. A wrong yes costs only a few tokens. */
     static boolean self(String said) {
         if (said == null) return false;
@@ -267,7 +281,11 @@ final class BuddyTools {
         if (bare.isEmpty()) return false;
         if (ABOUT_SELF.matcher(bare).find()) return true;
         for (java.util.Map<String, String> things : java.util.List.of(BuddyBoard.TOYS, BuddyBoard.CLOTHES, BuddyBoard.PLAYS))
-            for (String name : things.keySet()) { String k = name.replace(" ", ""); if (k.length() >= 2 && !SHARED.contains(k) && bare.contains(k)) return true; }
+            for (String name : things.keySet()) {
+                String k = name.replace(" ", ""); if (k.length() < 2 || !bare.contains(k)) continue;
+                if (!SHARED.contains(k)) return true;
+                if (java.util.regex.Pattern.compile(String.format(PLAY_WITH.pattern(), java.util.regex.Pattern.quote(k))).matcher(bare).find()) return true;
+            }
         return false;
     }
 
@@ -516,6 +534,7 @@ final class BuddyTools {
             case "play" -> a.optString("query").isBlank() ? "틀어 줄게!" : a.optString("query").strip() + " 틀어 줄게!";
             case "media" -> switch (a.optString("command")) { case "pause" -> "잠깐 멈출게!"; case "next" -> "다음 곡!"; case "previous" -> "이전 곡!"; default -> "다시 틀게!"; };
             case "torch" -> a.optBoolean("on", true) ? "손전등 켤게!" : "손전등 끌게!";
+            case "video_fullscreen" -> a.optBoolean("on", true) ? "영상 전체 화면으로 할게!" : "전체 화면에서 나올게!";
             case "volume" -> "소리 바꿀게!";
             case "brightness" -> "밝기 바꿀게!";
             case "show_alarms" -> "알람 보여 줄게!";
@@ -526,6 +545,8 @@ final class BuddyTools {
             case "message" -> "문자 써 둘게!";
             case "camera" -> "selfie".equals(a.optString("mode")) ? "셀카 모드!" : "video".equals(a.optString("mode")) ? "동영상 찍자!" : "카메라 열게!";
             case "open_url" -> "열게!";
+            case "youtube_channel" -> a.optString("name").isBlank() ? "채널 열게!" : "‘" + a.optString("name").strip() + "’ 채널 열게!";
+            case "youtube_latest" -> "최신 영상 틀게!";
             case "buddy_toy" -> "치우기".equals(a.optString("toy")) ? "다 치울게!" : a.optString("toy").isBlank() ? "장난감 꺼낼게!" : a.optString("toy").strip() + " 꺼낼게!";
             case "buddy_outfit" -> outfitSay(a);
             case "buddy_move" -> a.optString("play").isBlank() ? "볼래? 짠!" : a.optString("play").strip() + " 보여 줄게!";

@@ -31,8 +31,8 @@ import java.util.List;
  *
  * It sits just below Samsung's own Edge panel handle, on its side (준: "손잡이 위치를 기존 삼성엣지 아래로 해줘"), and follows it
  * when it moves, until the user drags this one (EdgeSpot); Samsung's is looked for among the windows the service already
- * lists, at most every few seconds. While a screen recording writes frames it is see-through, still where it was (RecordControl's
- * veil), and a touch on it pauses the recording first.
+ * lists, at most every few seconds. It stays on the screen while a screen recording writes frames, and works as always there
+ * (준: "녹화할때 우측바 없애지 말기"): it was see-through then (RecordControl's veil), and a touch on it paused the recording.
  */
 final class EdgeButton implements AutoCloseable {
     /**
@@ -57,9 +57,6 @@ final class EdgeButton implements AutoCloseable {
     private EdgeSpot.Handle samsung;
     private long lookedAt;
     private final Runnable lookForSamsung = this::lookForSamsung;
-    /** See-through while a screen recording writes frames (still touchable: a touch pauses it first). */
-    private final Runnable veil = this::veil;
-    private void veil() { boolean on = RecordControl.veiled(); view.setAlpha(on ? 0f : 1f); if (on) { hideMenu(); main.removeCallbacks(longPress); } }
     private float startX, startY;
     private int originalY;
 
@@ -84,7 +81,6 @@ final class EdgeButton implements AutoCloseable {
         if (!store.settings.getBoolean("edgeBelowSamsung", false))
             store.settings.edit().putBoolean("edgeBelowSamsung", true).putBoolean(BY_USER, false).apply();
         placeNow();
-        RecordControl.onVeil(veil); veil.run();
         main.post(lookForSamsung);
     }
     /** Set once the user dragged the handle or chose its side: from then on it stays where they put it. */
@@ -173,8 +169,6 @@ final class EdgeButton implements AutoCloseable {
         catch (RuntimeException e) { android.util.DisplayMetrics m = context.getResources().getDisplayMetrics(); return new Rect(0, 0, m.widthPixels, m.heightPixels); }
     }
     private boolean touch(MotionEvent event) {
-        // See-through while a screen recording writes frames: a touch pauses it first (then it shows again).
-        if (RecordControl.veiledTouch(view, event)) return true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
                 startX = event.getRawX(); startY = event.getRawY(); originalY = params.y; moved = false; pressed = false; swiped = false;
@@ -200,6 +194,8 @@ final class EdgeButton implements AutoCloseable {
                     Rect screen = screen();
                     params.y = Math.max(0, Math.min(originalY + Math.round(dy), screen.height() - height));
                     try { manager.updateViewLayout(view, params); } catch (RuntimeException ignored) {}
+                    // 음성조작 모드's bubble and model button come along as it is dragged.
+                    VoiceControlService.handleDragged();
                 }
             }
             case MotionEvent.ACTION_UP -> {
@@ -277,5 +273,5 @@ final class EdgeButton implements AutoCloseable {
         if (attached) try { manager.removeView(view); } catch (RuntimeException ignored) {}
         attached = false;
     }
-    @Override public void close() { RecordControl.offVeil(veil); detach(); main.removeCallbacksAndMessages(null); }
+    @Override public void close() { detach(); main.removeCallbacksAndMessages(null); }
 }

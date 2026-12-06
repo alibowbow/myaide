@@ -18,6 +18,8 @@ final class SecretStore {
     static final String GROQ = "groq";
     /** Typecast's API key (typecast.ai), sent only to api.typecast.ai for 퍼레's voice (TypecastAccount). */
     static final String TYPECAST = "typecast";
+    /** ElevenLabs' API key (elevenlabs.io), sent only to api.elevenlabs.io for 음성조작 모드's Scribe speech to text (ElevenLabsAccount). */
+    static final String ELEVENLABS = "elevenlabs";
     /** 네이버 길안내: the user's NAVER API HUB application, {"id","secret"} (NaverPlacesClient). */
     static final String NAVER_PLACES = "naverPlaces";
     /** The retired Gemini subscription sign-in's slot: AppStore deletes it at start, and nothing reads it. */
@@ -29,6 +31,11 @@ final class SecretStore {
     static final String GEMINI = "gemini", OPENAI = "openai", CODEX_IMAGES = "codexImages", GITHUB = "github", ARCHIVE = "myarchive", CLAUDE = "claude", GITHUB_CODE = "githubCode", GEMINI_WORK = "geminiWork";
     /** The retired Decisions API key's slot: AppStore deletes it at start, and nothing reads it. */
     static final String RETIRED_DECISIONS = "openaiDecisions";
+    /**
+     * An OpenAI API key saved beside a ChatGPT sign-in (the sign-in stays): GPT 디시전 only (GptDecisions, the Decisions API), paid on
+     * the OpenAI Platform account. Sent only to api.openai.com.
+     */
+    static final String OPENAI_API = "openaiApi";
     /** API keys for the main chat's spoken conversation only (VoiceChat), used before a sign-in when one is saved. */
     static final String OPENAI_VOICE = "openaiVoice", XAI_VOICE = "xaiVoice";
     private static final String ALIAS = "gyeot.gemini.key.v1";

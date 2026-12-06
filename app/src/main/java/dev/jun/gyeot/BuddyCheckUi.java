@@ -167,7 +167,8 @@ final class BuddyCheckUi {
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         if (run.done) {
             head.addView(ui.smallChip("다시", again));
-            head.addView(ui.smallChip("보고서", () -> DiagnosticsExport.show(activity, List.of())));
+            LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(-2, -2); beside.leftMargin = ui.dp(8);
+            head.addView(ui.smallChip("보고서", () -> DiagnosticsExport.show(activity, List.of())), beside);
         } else head.addView(ui.smallChip("멈추기", () -> stop.set(true)));
         sheet.body.addView(head);
         List<String> parts = new ArrayList<>();
@@ -238,7 +239,7 @@ final class BuddyCheckUi {
                 String text = BuddyTalk.chatText(c, s.said(), "[]", cancel, () -> !cancelled.get(), d -> { if (!d.isBlank()) first.compareAndSet(0, SystemClock.elapsedRealtime()); });
                 long end = SystemClock.elapsedRealtime();
                 JSONObject act = BuddyTalk.act(text);
-                String shown = text.replaceAll("(?m)^\\s*할\\s*일\\s*[:：].*$", "").strip();
+                String shown = BuddyPrompt.withoutActs(text);
                 return new Answer(act, shown, text.isBlank() ? "빈 답" : null, end - begun, first.get() == 0 ? 0 : first.get() - begun, BuddyTalk.chatBy);
             } catch (java.util.concurrent.CancellationException stopped) { return new Answer(null, "", "멈춤", 0, 0, ""); }
             catch (Exception failed) { return new Answer(null, "", BuddyTalk.why("글 두뇌", failed, 30_000), SystemClock.elapsedRealtime() - begun, 0, BuddyTalk.chatBy); }

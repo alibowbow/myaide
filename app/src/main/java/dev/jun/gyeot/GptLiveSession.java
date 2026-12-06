@@ -72,7 +72,7 @@ final class GptLiveSession implements LiveVoiceSession {
     /** Whether the voice assistant speaks with GPT-Live now: a GPT-Live voice chosen, the Codex sign-in, and GPT-Live not refused. */
     static boolean wanted(AppStore store) {
         return store.assistantRealtime() == RealtimeVoice.Kind.GPT && RealtimeVoice.live(store.pickedVoice(RealtimeVoice.Kind.GPT))
-            && store.codexImages.connected();
+            && store.gptLiveOpens();
     }
 
     // ── connection ───────────────────────────────────────────────────────────

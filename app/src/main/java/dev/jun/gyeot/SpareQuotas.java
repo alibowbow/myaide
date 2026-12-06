@@ -64,8 +64,8 @@ final class SpareQuotas {
             org.json.JSONObject state = s.geminiQuota();
             // The one that refused rests in this choice (as Groq's refusal already made it in the app's counts); the others keep their roles.
             if (without != null) dev.jun.gyeot.core.GeminiQuota.rest(state, without, now, 60_000);
-            // 퍼레's Qwen is kept for 퍼레: 잡일 and spare work take it only while it keeps RESERVE of its day.
-            return SpareQuota.pick(kind, tokens, floor, groq(s, GroqWork.CHORES), List.of(BuddyTalk.qwen(s)), state, now);
+            // 퍼레's quick brain is GPT OSS 120B now, 잡일's own home (BuddyTalk.quickModel): no other model is kept for 퍼레.
+            return SpareQuota.pick(kind, tokens, floor, groq(s, GroqWork.CHORES), List.of(), state, now);
         } catch (RuntimeException unreadable) { return kind == SpareQuota.Kind.SPARE ? null : GroqWork.CHORES; }
     }
 

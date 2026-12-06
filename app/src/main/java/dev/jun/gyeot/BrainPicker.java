@@ -14,12 +14,12 @@ import android.widget.Toast;
  */
 final class BrainPicker {
     private BrainPicker() {}
-    /** The brain in a few words for 퍼레와 대화's chip: "Qwen", "NVIDIA", "Qwen+NVIDIA", or the chosen model and its depth. */
+    /** The brain in a few words for 퍼레와 대화's chip: "GPT OSS", "NVIDIA", "GPT OSS+NVIDIA", or the chosen model and its depth. */
     static String chip(Activity a) {
         AppStore store = ((GyeotApp) a.getApplication()).store();
         String brain = BuddyTalk.brain(a);
         if (BuddyTalk.NIM.equals(brain)) return "NVIDIA";
-        if (BuddyTalk.BOTH.equals(brain)) return "Qwen+NVIDIA";
+        if (BuddyTalk.BOTH.equals(brain)) return "GPT OSS+NVIDIA";
         if (BuddyTalk.CUSTOM.equals(brain)) {
             try {
                 ScopedModels m = ScopedModels.buddy(store); String engine = m.engine();
@@ -28,23 +28,87 @@ final class BrainPicker {
                     TeamRoster roster = new TeamRoster(store, m); String name = roster.label(engine, model);
                     if (effort == null || effort.isEmpty()) return name;
                     dev.jun.gyeot.core.Reasoning.Profile profile = roster.profile(engine, model);
-                    String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.CHATGPT.equals(engine) ? profile.gptLabels() : profile.labels();
+                    String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.gpt(engine) ? profile.gptLabels() : profile.labels();
                     for (int i = 0; i < values.length; i++) if (effort.equals(values[i]) && i < labels.length) return name + " · " + labels[i];
                     return name;
                 }
-            } catch (Exception unavailable) { /* Qwen answers then (BuddyTalk.chatText). */ }
+            } catch (Exception unavailable) { /* GPT OSS answers then (BuddyTalk.chatText). */ }
         }
-        return "Qwen";
+        return "GPT OSS";
     }
     /** What 퍼레 thinks with now, in a line. */
     static String label(Activity a) {
         AppStore store = ((GyeotApp) a.getApplication()).store();
         return switch (BuddyTalk.brain(a)) {
-            case BuddyTalk.NIM -> "NVIDIA 빠른 모델 · 늦으면 Qwen";
-            case BuddyTalk.BOTH -> "Qwen과 NVIDIA 함께 · 먼저 온 답";
-            case BuddyTalk.CUSTOM -> { String l = BuddyTalk.customLabel(store); yield l.isEmpty() ? "고른 AI가 연결 안 됨 · Qwen이 대신 답해요" : l + " · 안 되면 Qwen"; }
-            default -> "Qwen · Groq (빠름) · 늦으면 NVIDIA";
+            case BuddyTalk.NIM -> "NVIDIA 빠른 모델 · 늦으면 GPT OSS";
+            case BuddyTalk.BOTH -> "GPT OSS와 NVIDIA 함께 · 먼저 온 답";
+            case BuddyTalk.CUSTOM -> {
+                java.util.List<ScopedModels.Answer> ways = BuddyTalk.answerers(store);
+                if (ways.isEmpty()) yield "고른 AI가 연결 안 됨 · GPT OSS가 대신 답해요";
+                StringBuilder l = new StringBuilder(ways.get(0).label(store));
+                for (int i = 1; i < ways.size(); i++) {
+                    // The backup with its AI unless its model already says it ("Grok 4.7", "Groq GPT OSS 120B").
+                    String author = dev.jun.gyeot.core.WorkBook.author(ways.get(i).engine()), model = new TeamRoster(store).label(ways.get(i).engine(), ways.get(i).model());
+                    l.append(i == 1 ? " · 안 되면 " : " → ").append(model.toLowerCase(java.util.Locale.ROOT).startsWith(author.toLowerCase(java.util.Locale.ROOT)) ? model : author + " " + model);
+                }
+                yield l.append(ways.size() > 1 ? " → GPT OSS" : " · 안 되면 GPT OSS").toString();
+            }
+            default -> "GPT OSS · Groq (빠름) · 늦으면 NVIDIA";
         };
+    }
+    /**
+     * 퍼레 두뇌 in the app's one model menu (ModelPopover) at the chip or row that was tapped (준: "두뇌를 설정가능하게 해줘"; CLAUDE.md:
+     * 누르면 열리는 메뉴도 하나다): the AI's models with 생각 깊이 and 다른 AI as every chat input has them (never Antigravity: too slow
+     * for a turn of talk), then 퍼레's own rows: 빠른 두뇌 (Qwen, NVIDIA, both; with 퍼레's own AI it says the first word and does the
+     * things to do) and 실패하면 (its backup: Grok 4.7 by default, none, or any connected AI). A model picked is 퍼레's own
+     * (the main chat's choice untouched). 모델 설정 opens the full picker (show). An AI not connected yet opens the full picker too.
+     */
+    static ModelPopover popover(Activity a, Ui ui, View anchor, Runnable changed) {
+        AppStore store = ((GyeotApp) a.getApplication()).store(); String now = BuddyTalk.brain(a);
+        ScopedModels scope; try { scope = ScopedModels.buddy(store); } catch (Exception e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return null; }
+        String engine = scope.engine();
+        if (engine == null || engine.isBlank() || !store.ready(engine) || dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine)) { show(a, ui, changed); return null; }
+        if (store.groq.connected() && System.currentTimeMillis() - store.groq.modelsAt() > 24 * 3_600_000L) store.groq.check();
+        boolean custom = BuddyTalk.CUSTOM.equals(now);
+        Runnable mine = () -> { BuddyTalk.brain(a, BuddyTalk.CUSTOM); store.settings.edit().putBoolean(BuddyTalk.PICKED, true).apply(); changed.run(); };
+        TeamRoster roster = new TeamRoster(store, scope);
+        ModelPopover menu = new ModelPopover(a, ui, store, scope, new ModelPopover.Catalog() {
+            @Override public org.json.JSONArray models(String e) { return roster.catalog(e); }
+            @Override public String label(String e, String m) { return roster.label(e, m); }
+            @Override public dev.jun.gyeot.core.Reasoning.Profile profile(String e, String m) { return new TeamRoster(store).profile(e, m); }
+            @Override public String effortLabel(String e, String effort) { return MyTubeChat.effortWord(e, effort); }
+            @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
+            @Override public String team() { return ""; }
+        }, e -> {
+            try { scope.chooseEngine(e); } catch (Exception failed) { Toast.makeText(a, failed.getMessage(), Toast.LENGTH_LONG).show(); return; }
+            if (!store.ready(e)) Toast.makeText(a, dev.jun.gyeot.core.WorkBook.author(e) + "은(는) 설정 → AI 연결에서 먼저 연결해 주세요", Toast.LENGTH_LONG).show();
+            mine.run();
+        }, () -> show(a, ui, changed), null, mine).onSame(mine).without(dev.jun.gyeot.core.WorkBook.ANTIGRAVITY);
+        if (!custom) menu.unmarked();
+        java.util.List<ModelPopover.Pick> quick = new java.util.ArrayList<>();
+        String[][] fast = {{BuddyTalk.QWEN, "GPT OSS · Groq", "가장 빨라요 · 늦으면 NVIDIA"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 GPT OSS"}, {BuddyTalk.BOTH, "GPT OSS와 NVIDIA 함께", "먼저 온 답"}};
+        for (String[] q : fast) quick.add(new ModelPopover.Pick(q[1], q[2], q[0].equals(now), () -> { BuddyTalk.brain(a, q[0]); changed.run(); }));
+        // With 퍼레's own AI the quick brain still says the first word and does the things to do (BuddyDeep).
+        menu.extraSide("빠른 두뇌", custom ? "첫마디·할 일" : chip(a), quick);
+        menu.extraSide("실패하면", BuddyTalk.backupLabel(store), backups(a, store, changed));
+        menu.show(anchor);
+        return menu;
+    }
+    /** 실패하면: Grok 4.7 (the default), none, then each connected AI with its model as the main chat has it. */
+    static java.util.List<ModelPopover.Pick> backups(Activity a, AppStore store, Runnable changed) {
+        String b = BuddyTalk.backup(store); java.util.List<ModelPopover.Pick> rows = new java.util.ArrayList<>();
+        rows.add(new ModelPopover.Pick("Grok 4.7 (기본)", store.ready(dev.jun.gyeot.core.WorkBook.GROK) ? "대신 답해요" : "Grok 연결 필요", b.isBlank(), () -> { BuddyTalk.backup(store, ""); changed.run(); }));
+        rows.add(new ModelPopover.Pick("넘기지 않음", "GPT OSS가 답해요", BuddyTalk.NO_BACKUP.equals(b), () -> { BuddyTalk.backup(store, BuddyTalk.NO_BACKUP); changed.run(); }));
+        ScopedModels chat; try { chat = ScopedModels.main(store); } catch (RuntimeException unreadable) { return rows; }
+        TeamRoster roster = new TeamRoster(store, chat);
+        for (String e : dev.jun.gyeot.core.TeamPlan.ENGINES) {
+            if (!store.ready(e)) continue;
+            String model = chat.model(e); if (model == null || model.isBlank()) continue;
+            if (dev.jun.gyeot.core.WorkBook.GROK.equals(e) && dev.jun.gyeot.core.GrokWork.MODEL.equals(model)) continue; // the default row already
+            if (dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(e)) continue; // too slow for a turn of talk (준: "안티그래비티 없애고")
+            rows.add(new ModelPopover.Pick(dev.jun.gyeot.core.WorkBook.author(e), roster.label(e, model), e.equals(b), () -> { BuddyTalk.backup(store, e); changed.run(); }));
+        }
+        return rows;
     }
     /**
      * 퍼레 두뇌 (준: "우리앱이 수십가지 모델을 사용가능한데 세부모델 고를 수가 없어", "메뉴도 너무 허접해 그냥 텍스트 성의없이 나열"):
@@ -63,12 +127,13 @@ final class BrainPicker {
         menu.primary.setVisibility(View.GONE);
         menu.body.addView(ui.sectionHeader("빠른 두뇌"));
         LinearLayout quick = ui.group();
-        String[][] fast = {{BuddyTalk.QWEN, "Qwen · Groq", "가장 빨라요 · 늦으면 NVIDIA가 답해요"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 Qwen이 답해요"}, {BuddyTalk.BOTH, "Qwen과 NVIDIA 함께", "둘에게 묻고 먼저 온 답"}};
+        String[][] fast = {{BuddyTalk.QWEN, "GPT OSS · Groq", "가장 빨라요 · 늦으면 NVIDIA가 답해요"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 GPT OSS가 답해요"}, {BuddyTalk.BOTH, "GPT OSS와 NVIDIA 함께", "둘에게 묻고 먼저 온 답"}};
         for (String[] q : fast) ui.addRow(quick, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, q[1], q[2], q[0].equals(now) ? inUse(ui) : null, () -> { menu.dismiss(); BuddyTalk.brain(a, q[0]); changed.run(); }), true);
         menu.body.addView(quick);
         menu.body.addView(ui.sectionHeader("앱의 AI · 모델 직접 고르기"));
         LinearLayout engines = ui.group();
         for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES) {
+            if (dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine)) continue; // too slow for a turn of talk (준: "안티그래비티 없애고")
             boolean ready = store.ready(engine); int count = ready ? roster.catalog(engine).length() : 0;
             int[] look = engineLook(engine);
             String sub = !ready ? "연결 안 됨 · 설정 → AI 연결에서 연결해요" : engine.equals(usedEngine) ? roster.label(engine, scope.model(engine)) + " · 모델 " + count + "개" : "모델 " + count + "개";
@@ -110,7 +175,7 @@ final class BrainPicker {
         ScopedModels scope; try { scope = ScopedModels.buddy(store); } catch (Exception e) { return; }
         TeamRoster roster = new TeamRoster(store, scope);
         dev.jun.gyeot.core.Reasoning.Profile profile = roster.profile(engine, model);
-        String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.CHATGPT.equals(engine) ? profile.gptLabels() : profile.labels();
+        String[] values = profile.values(), labels = dev.jun.gyeot.core.WorkBook.gpt(engine) ? profile.gptLabels() : profile.labels();
         String current = scope.effort(engine, model);
         Ui.Sheet sheet = ui.selectionSheet("생각 깊이", roster.label(engine, model) + " · 얕을수록 빨리 답해요");
         sheet.primary.setVisibility(View.GONE);
@@ -135,6 +200,7 @@ final class BrainPicker {
         try {
             ScopedModels.buddy(store).chooseProfile(engine, model, effort);
             BuddyTalk.brain(a, BuddyTalk.CUSTOM);
+            store.settings.edit().putBoolean(BuddyTalk.PICKED, true).apply();
             Toast.makeText(a, "퍼레 두뇌 · " + dev.jun.gyeot.core.WorkBook.author(engine) + " " + new TeamRoster(store).label(engine, model), Toast.LENGTH_SHORT).show();
             changed.run();
         } catch (Exception e) { Toast.makeText(a, e.getMessage() == null ? "바꾸지 못했어요" : e.getMessage(), Toast.LENGTH_LONG).show(); }
@@ -144,7 +210,7 @@ final class BrainPicker {
     /** Each AI's icon and hue, as the settings show them. */
     private static int[] engineLook(String engine) {
         return switch (engine) {
-            case dev.jun.gyeot.core.WorkBook.CHATGPT -> new int[]{R.drawable.ic_sparkle, Ui.MINT};
+            case dev.jun.gyeot.core.WorkBook.CHATGPT, dev.jun.gyeot.core.WorkBook.OPENAI -> new int[]{R.drawable.ic_sparkle, Ui.MINT};
             case dev.jun.gyeot.core.WorkBook.CLAUDE -> new int[]{R.drawable.ic_sparkle, Ui.ORANGE};
             case dev.jun.gyeot.core.WorkBook.GEMINI -> new int[]{R.drawable.ic_sparkle, Ui.BLUE};
             case dev.jun.gyeot.core.WorkBook.GROK -> new int[]{R.drawable.ic_sparkle, Ui.GRAY};

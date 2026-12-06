@@ -35,6 +35,8 @@ final class SpeechInput {
     /** Makes an Ear; tests pass their own. */
     interface Ears {
         Ear open(Context context);
+        /** A listening that leans toward these words instead of the shared ones (음성조작's: the app in front, its words). */
+        default Ear open(Context context, List<String> hints) { Ear e = open(context); if (e instanceof Device d && hints != null && !hints.isEmpty()) d.hints = List.copyOf(hints); return e; }
         /** Some recognizer can run here. */
         default boolean available(Context context) { return SpeechInput.available(context); }
         /** The next listening is known to be on-device, so the audio stays on the phone. */
@@ -96,8 +98,8 @@ final class SpeechInput {
         private SpeechRecognizer recognizer;
         private Listener listener;
         private boolean onDevice, started, finishing, done, heardSpeech;
-        /** The words this listening leans toward, as they were when it was opened. */
-        private final List<String> hints = SpeechInput.hints;
+        /** The words this listening leans toward, as they were when it was opened (or its own: Ears.open with hints). */
+        private List<String> hints = SpeechInput.hints;
         Device(Context context) { this.context = context.getApplicationContext(); }
 
         @Override public void start(Listener listener) {

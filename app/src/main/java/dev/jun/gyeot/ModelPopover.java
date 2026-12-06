@@ -43,7 +43,7 @@ final class ModelPopover {
          */
         default String note(String engine) { return ""; }
     }
-    private static final String[] ENGINES = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ};
+    private static final String[] ENGINES = dev.jun.gyeot.core.TeamPlan.ENGINES.toArray(new String[0]);
     private static final int SHOWN = 5;
     private final Activity activity;
     private final Ui ui;
@@ -66,6 +66,34 @@ final class ModelPopover {
         card = ui.column(); card.setBackground(ui.shape(CARD, 18)); card.setPadding(0, ui.dp(4), 0, ui.dp(4)); card.setElevation(ui.dp(14));
         card.setClipToOutline(true);
     }
+
+    /** One choice in a side card of this screen's own (extraSide): its name, a quiet detail, a check when it is the one. */
+    record Pick(String label, String detail, boolean on, Runnable action) {}
+    /** Rows of this screen's own under 모델 설정 (메타 레이더's 자동 and 실패하면): {title, value, on, action, picks or null}. */
+    private final List<Object[]> extras = new java.util.ArrayList<>();
+    /** A row that does one thing (a check when it is the one in effect); the menu closes. */
+    ModelPopover extra(String title, String value, boolean on, Runnable action) { extras.add(new Object[]{title, value, on, action, null}); return this; }
+    /** A row that opens a side card of picks, as 생각 깊이 does; a pick closes the menu. */
+    ModelPopover extraSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks}); return this; }
+    /** Runs when the model or level already chosen is chosen again (a screen where that means "this one, not the app's pick"). */
+    private Runnable same;
+    ModelPopover onSame(Runnable then) { same = then; return this; }
+
+    /** Whether the chosen model is checked: not while the screen thinks with something this menu does not list (퍼레's quick brains). */
+    private boolean marked = true;
+    ModelPopover unmarked() { marked = false; return this; }
+    /** AIs this menu does not offer (퍼레's brain: not Antigravity, too slow for a turn of talk). */
+    private final java.util.Set<String> without = new java.util.HashSet<>();
+    ModelPopover without(String engine) { without.add(engine); return this; }
+
+    /**
+     * 생각 깊이 자동 (core/EffortJudge) heads the depth card: a free model rates each request and picks the level; choosing a
+     * level by hand turns it off. Only where the choice's autoEffort is read (작업창, its team's roles).
+     */
+    private boolean autoDepth;
+    ModelPopover autoDepth() { autoDepth = true; return this; }
+    /** What the 생각 깊이 row says when 자동 is on. */
+    static final String AUTO_DEPTH = "자동";
 
     private Runnable dismissed;
     /** Runs once the card is closed (a see-through window that holds only this menu closes with it). */
@@ -171,26 +199,42 @@ final class ModelPopover {
             String id = model.optString("id");
             if (shown == most - 1 && !currentShown && !id.equals(current) && contains(models, current)) continue;
             shown++; currentShown |= id.equals(current);
-            card.addView(choice(catalog.label(engine, id), id.equals(current), () -> {
+            // OpenAI API: each model's price on the key, and that the plan has it too (OpenAiApiModels), quiet on the right.
+            String detail = WorkBook.OPENAI.equals(engine) ? apiDetail(model) : "";
+            card.addView(choice(catalog.label(engine, id), detail, marked && id.equals(current), () -> {
                 dismiss();
                 if (!id.equals(selection.model(engine))) confirm.accept(() -> {
                     try { selection.model(engine, id); } catch (Exception e) { store.error(e.getMessage()); return; }
                     changed.run();
                 });
+                else if (same != null) same.run();
             }));
         }
-        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), true, this::dismiss));
+        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), "", marked, () -> { dismiss(); if (same != null) same.run(); }));
         card.addView(divider());
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
             View[] depthRow = new View[1];
-            depthRow[0] = row("생각 깊이", catalog.effortLabel(engine, shown(engine, profile, selection.effort(engine, current))), true, () -> openSide(depthRow[0], this::depth));
+            String depthWord = autoDepth && selection.autoEffort() ? AUTO_DEPTH : catalog.effortLabel(engine, shown(engine, profile, selection.effort(engine, current)));
+            depthRow[0] = row("생각 깊이", depthWord, true, () -> openSide(depthRow[0], this::depth));
             card.addView(depthRow[0]);
         }
         View[] aiRow = new View[1];
         aiRow[0] = row("다른 AI", WorkBook.author(engine), true, () -> openSide(aiRow[0], this::engines));
         card.addView(aiRow[0]);
         card.addView(row(models.length() > most ? "더 많은 모델·설정" : "모델 설정", "", true, () -> { dismiss(); more.run(); }));
+        if (!extras.isEmpty()) card.addView(divider());
+        for (Object[] x : extras) {
+            String title = (String) x[0], value = (String) x[1];
+            @SuppressWarnings("unchecked") List<Pick> picks = (List<Pick>) x[4];
+            if (picks == null) { Runnable act = (Runnable) x[3]; card.addView(row(title, value, false, (Boolean) x[2], () -> { dismiss(); act.run(); })); continue; }
+            View[] sideRow = new View[1];
+            sideRow[0] = row(title, value, true, () -> openSide(sideRow[0], box -> {
+                box.addView(caption(title));
+                for (Pick p : picks) box.addView(row(p.label(), p.detail(), false, p.on(), () -> { dismiss(); p.action().run(); }));
+            }));
+            card.addView(sideRow[0]);
+        }
         // A screen without agent teams (마이튜브) passes no team: no row for it.
         if (team != null) { card.addView(divider()); card.addView(row("에이전트 팀", catalog.team(), true, () -> { dismiss(); team.run(); })); }
         resize();
@@ -225,8 +269,16 @@ final class ModelPopover {
             TextView hint = ui.text("깊이 생각할수록 답이 철저해지지만, 시간이 더 걸리고 사용량이 늘어요.", 12, 450, MUTED);
             hint.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(6)); hint.setLineSpacing(ui.dp(1.5f), 1); card.addView(hint);
         }
+        boolean auto = autoDepth && selection.autoEffort();
+        if (autoDepth) {
+            card.addView(row(AUTO_DEPTH, "무료 AI가 요청마다 골라요", false, auto, () -> {
+                dismiss();
+                if (auto) { if (same != null) same.run(); return; }
+                confirm.accept(() -> { selection.autoEffort(true); changed.run(); });
+            }));
+        }
         for (String level : levels) {
-            boolean on = level.equals(shown);
+            boolean on = !auto && level.equals(shown);
             LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(40)); row.setPadding(ui.dp(16), 0, ui.dp(14), 0); row.setGravity(Gravity.CENTER_VERTICAL);
             String name = catalog.effortLabel(engine, level);
             row.addView(ui.text(name, 14.5f, on ? 600 : 450, TEXT), new LinearLayout.LayoutParams(-2, -2));
@@ -261,9 +313,10 @@ final class ModelPopover {
     /** A level chosen: saved, and the menu closes, as a model choice does. */
     private void set(String engine, String model, String effort) {
         dismiss();
-        if (effort.equals(selection.effort(engine, model))) return;
+        boolean wasAuto = autoDepth && selection.autoEffort();
+        if (!wasAuto && effort.equals(selection.effort(engine, model))) { if (same != null) same.run(); return; }
         confirm.accept(() -> {
-            try { selection.effort(engine, model, effort); } catch (Exception e) { store.error(e.getMessage()); return; }
+            try { if (wasAuto) selection.autoEffort(false); selection.effort(engine, model, effort); } catch (Exception e) { store.error(e.getMessage()); return; }
             changed.run();
         });
     }
@@ -272,12 +325,13 @@ final class ModelPopover {
         card.addView(caption("다른 AI"));
         String engine = selection.engine();
         for (String option : ENGINES) {
+            if (without.contains(option)) continue;
             String model = selection.model(option);
             String note = catalog.note(option);
             String detail = store.ready(option) ? (model.isBlank() ? "" : catalog.label(option, model)) + (note.isEmpty() ? "" : (model.isBlank() ? "" : " · ") + note) : "연결 필요";
             // Picking an AI goes straight on to its models (and 생각 깊이) in the same menu, as choosing a model should;
             // only an AI still to be connected closes it (its settings open instead).
-            card.addView(row(WorkBook.author(option), detail, false, option.equals(engine), () -> {
+            card.addView(row(WorkBook.author(option), detail, false, marked && option.equals(engine), () -> {
                 if (option.equals(selection.engine())) { closeSide(); return; }
                 confirm.accept(() -> {
                     chooseEngine.accept(option);
@@ -301,13 +355,20 @@ final class ModelPopover {
         view.setContentDescription(description); view.setOnClickListener(v -> action.run()); Ui.pressable(view, true);
         return view;
     }
-    /** A model: its name and a check when it answers now. */
-    private View choice(String name, boolean on, Runnable action) {
+    /** OpenAI API's quiet word for a model: "구독에도" when ChatGPT's plan has it (free there), else its price on the key ("$0.1/$0.5"). */
+    static String apiDetail(JSONObject model) {
+        if (model.optBoolean("inPlan")) return "구독에도";
+        dev.jun.gyeot.core.Prices.Price price = dev.jun.gyeot.core.Prices.of(model.optString("id"));
+        return price == null ? "" : price.pair();
+    }
+    /** A model: its name, a quiet detail when there is one, and a check when it answers now. */
+    private View choice(String name, String detail, boolean on, Runnable action) {
         LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(40)); row.setPadding(ui.dp(16), 0, ui.dp(14), 0);
         TextView label = ui.text(name, 14.5f, on ? 600 : 450, TEXT); label.setMaxLines(1); label.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!detail.isEmpty()) { TextView quiet = ui.text(detail, 12, 450, MUTED); quiet.setMaxLines(1); quiet.setPadding(ui.dp(8), 0, 0, 0); row.addView(quiet, new LinearLayout.LayoutParams(-2, -2)); }
         TextView check = ui.text(on ? "✓" : "", 17, 700, ACCENT); check.setGravity(Gravity.END); row.addView(check, new LinearLayout.LayoutParams(ui.dp(28), -2));
-        row.setSelected(on); row.setContentDescription(name + (on ? ", 선택됨" : "")); row.setOnClickListener(v -> action.run()); Ui.pressable(row, true);
+        row.setSelected(on); row.setContentDescription(name + (detail.isEmpty() ? "" : ", " + detail) + (on ? ", 선택됨" : "")); row.setOnClickListener(v -> action.run()); Ui.pressable(row, true);
         return row;
     }
     private View row(String title, String value, boolean arrow, Runnable action) { return row(title, value, arrow, false, action); }

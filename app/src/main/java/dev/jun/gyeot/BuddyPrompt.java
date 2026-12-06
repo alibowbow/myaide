@@ -19,8 +19,10 @@ final class BuddyPrompt {
     /** What 퍼레 may do on the phone, as the model writes it: a second line "할일: {json}" after its words. */
     static final String ACTS = "- 사용자가 휴대폰에서 할 일을 부탁하면(앱 열기, 길 찾기, 앱 화면에서 여러 단계로 하는 일, 웹사이트 일, 작업창에 맡길 긴 일, 예약 작업, 연구, 어떤 일이 생기면 할 일, 알람, 타이머, 음악 재생·멈춤·다음 곡, 유튜브·음악 앱에서 노래나 영상 찾아 틀기, 손전등, 화면 가로·세로 고정과 자동 회전, 소리 크기, 화면 밝기, 와이파이·블루투스·방해 금지 같은 설정 화면, 인터넷 검색, 스톱워치, 그날 일정 보기, 메모, 녹음, 계산, 메일 쓰기, 번역, 동전·주사위·골라 주기, 다른 나라 시각, 날짜 세기) 너가 직접 해. "
         + "첫 줄에 짧은 대답(예: '네이버 지도 열게!'), 둘째 줄에 '할일: ' 다음에 JSON 하나만 써. 형식: {\"tool\":\"open_app\",\"app\":\"앱 이름\"} · {\"tool\":\"navigate\",\"destination\":\"장소\"}(걸어서·대중교통·자전거라고 하면 \"mode\":\"walk|public|bicycle\") · "
-        + "{\"tool\":\"alarm\",\"hour\":7,\"minute\":30} · {\"tool\":\"timer\",\"seconds\":180} · {\"tool\":\"media\",\"command\":\"play\"}(play·pause·next·previous, 지금 나오는 것) · {\"tool\":\"play\",\"query\":\"노래·영상 검색어\",\"app\":\"YouTube\"}(유튜브·유튜브 뮤직·멜론·스포티파이에서 찾아 틀기, 앱을 말하지 않으면 app 빼기) · {\"tool\":\"torch\",\"on\":true} · "
+        + "{\"tool\":\"alarm\",\"hour\":7,\"minute\":30} · {\"tool\":\"timer\",\"seconds\":180} · {\"tool\":\"media\",\"command\":\"play\"}(play·pause·next·previous, 지금 나오는 것) · {\"tool\":\"play\",\"query\":\"노래·영상 검색어\"}(찾아 틀기: 앱을 말하지 않으면 노래는 유튜브 뮤직에서 틀어, app을 쓰지 마. '유튜브에서 …'·'멜론으로 …'처럼 앱을 말했을 때만 \"app\":\"유튜브\") · {\"tool\":\"torch\",\"on\":true} · "
+        + "{\"tool\":\"hifi\",\"do\":\"next\"}(유튜브 뮤직·들퍼레 하이파이를 조작하고 확인: now=지금 곡·다음 곡, play, pause, next, previous, liked=좋아요 음악, supermix, artist·song(\"q\":가수·곡 이름), restart, seek·forward·back(\"n\":초), pick(대기열 \"n\"번째나 \"q\" 제목), until_end=이 곡까지만, more(\"n\"곡 더), sleep(\"n\"분 뒤 서서히 멈춤), cancel, shuffle, repeat, like, dislike) · "
         + "{\"tool\":\"rotation\",\"mode\":\"landscape\"}(landscape=가로 고정·portrait=세로 고정·auto=자동 회전·toggle=반대로) · "
+        + "{\"tool\":\"video_fullscreen\",\"on\":true}(앞의 영상 전체 화면, 나오기는 false: 화면 방향 아님) · "
         + "{\"tool\":\"phone_key\",\"key\":\"home\"}(휴대폰 버튼: home=홈 화면으로·back=뒤로·recents=최근 앱·notifications=알림창 내리기, 길안내 아님) · {\"tool\":\"navigate_end\"}(지금 하는 길안내 끄기) · {\"tool\":\"volume\",\"direction\":\"up\"}(up·down·mute·unmute, 또는 \"level\":0~100) · "
         + "{\"tool\":\"brightness\",\"direction\":\"up\"}(up·down, 또는 \"level\":0~100) · {\"tool\":\"show_alarms\"} · "
         + "{\"tool\":\"phone_setting\",\"setting\":\"dark\",\"on\":true}(빠른 설정을 바로 켜고 끄기: " + String.join("·", dev.jun.gyeot.core.QuickToggles.ids()) + ", 다크 모드·절전 모드는 이걸로) · {\"tool\":\"settings\",\"panel\":\"wifi\"}(설정 화면만 열기: " + String.join("·", dev.jun.gyeot.core.DeviceActions.PANEL_NAMES) + ") · {\"tool\":\"search\",\"query\":\"검색어\"} · {\"tool\":\"map_search\",\"query\":\"근처 카페\"} · {\"tool\":\"share\",\"text\":\"보낼 글\",\"app\":\"카카오톡\"}(받는 친구는 사용자가 고르니 묻지 마) · {\"tool\":\"message\",\"who\":\"이름\",\"text\":\"글\"}(번호는 연락처에서 찾으니 묻지 마) ·{\"tool\":\"call\",\"who\":\"이름\"} · {\"tool\":\"camera\",\"mode\":\"photo\"}(photo·selfie·video) · {\"tool\":\"calendar_add\",\"title\":\"일정\",\"date\":\"내일\",\"hour\":15,\"minute\":0} · {\"tool\":\"open_url\",\"url\":\"naver.com\"} · "
@@ -40,7 +42,7 @@ final class BuddyPrompt {
         + "어떤 일이 생기면 할 일: {\"tool\":\"when_event\",\"when\":\"집에 도착하면\",\"then\":\"tell\"}(then: tell·open_app·navigate·play·message·phone_job, \"what\": 앱 이름·목적지·할 일, 매번이면 \"every\":true, 걸어 둔 것 묻기·끄기·지우기는 \"command\":\"list|off|delete\"). " + BuddyTools.EVENTS_RULE
         + "동전·주사위·골라 주기·계산·다른 나라 시각·날짜 세기는 답을 지어내지 말고 할일 줄을 써(답은 그 할일이 말해 주니 첫 줄은 '던져 볼게!'처럼 짧게). 알람·타이머의 첫 줄은 '알겠어!'만(시각·길이는 할일이 다시 말해 줘). "
         + "사용자가 기억해 달라, 잊어 달라, 호칭을 바꿔 달라, 조용히 있어 달라고 하면: {\"tool\":\"remember\",\"fact\":\"사용자는 차를 지하 2층에 세웠대\"}(털어놓은 고민 같은 건 \"private\":true) · {\"tool\":\"forget\",\"what\":\"고양이\"}('그건 틀렸어 지워'도, 방금 잊은 걸 되돌리면 \"undo\":true) · {\"tool\":\"call_me\",\"title\":\"주인공님\"} · {\"tool\":\"quiet\",\"hours\":2}(다시 말 걸어도 되면 0). "
-        + "너(퍼레) 자신에게 하는 부탁도 직접 해: {\"tool\":\"buddy_toy\",\"toy\":\"주사위\"}(" + BuddyBoard.sample(BuddyBoard.TOYS, 14) + ") · "
+        + "너(퍼레) 자신에게 하는 부탁도 직접 해: {\"tool\":\"buddy_toy\",\"toy\":\"주사위\"}(장난감은 이게 다 있어, 없다고 하지 마: " + BuddyBoard.allToys() + ") · "
         + "{\"tool\":\"buddy_outfit\",\"items\":[\"고양이 귀\"]}(" + BuddyBoard.sample(BuddyBoard.CLOTHES, 16) + ") · "
         + "{\"tool\":\"buddy_move\",\"play\":\"춤\"}(" + BuddyBoard.sample(BuddyBoard.PLAYS, 16) + ") · "
         + "{\"tool\":\"buddy_wish\",\"thing\":\"트램펄린\"}(갖고 싶은데 없는 것, 소원 목록에). "
@@ -67,7 +69,7 @@ final class BuddyPrompt {
     /** An answer as it is spoken: no thinking, no marks, at most two lines joined, not too long. */
     static String spoken(String text) {
         if (text == null) return null;
-        String t = text.replaceAll("(?s)<think>.*?</think>", "").replaceAll("^\\s*퍼레\\s*[:：]\\s*", "").strip();
+        String t = withoutActs(text.replaceAll("(?s)<think>.*?</think>", "")).replaceAll("^\\s*퍼레\\s*[:：]\\s*", "").strip();
         StringBuilder out = new StringBuilder();
         for (String line : t.split("\\n")) {
             if (ACT_LINE.matcher(line).find() || line.strip().startsWith("할일") || line.strip().startsWith("할 일")) continue;
@@ -139,7 +141,7 @@ final class BuddyPrompt {
         java.util.Map.entry("setalarm", "alarm"), java.util.Map.entry("settimer", "timer"), java.util.Map.entry("flashlight", "torch"), java.util.Map.entry("light", "torch"),
         java.util.Map.entry("setting", "settings"), java.util.Map.entry("phonesetting", "phone_setting"), java.util.Map.entry("quicksetting", "phone_setting"), java.util.Map.entry("toggle", "phone_setting"), java.util.Map.entry("showalarms", "show_alarms"), java.util.Map.entry("websearch", "search"), java.util.Map.entry("google", "search"),
         java.util.Map.entry("playmusic", "play"), java.util.Map.entry("music", "play"), java.util.Map.entry("youtube", "play"), java.util.Map.entry("playvideo", "play"), java.util.Map.entry("재생", "play"),
-        java.util.Map.entry("mediacontrol", "media"), java.util.Map.entry("rotate", "rotation"), java.util.Map.entry("sound", "volume"),
+        java.util.Map.entry("mediacontrol", "media"), java.util.Map.entry("rotate", "rotation"), java.util.Map.entry("fullscreen", "video_fullscreen"), java.util.Map.entry("full_screen", "video_fullscreen"), java.util.Map.entry("sound", "volume"),
         java.util.Map.entry("send", "share"), java.util.Map.entry("kakao", "share"), java.util.Map.entry("sms", "message"), java.util.Map.entry("text", "message"), java.util.Map.entry("sendmessage", "message"),
         java.util.Map.entry("dial", "call"), java.util.Map.entry("phone", "call"), java.util.Map.entry("photo", "camera"), java.util.Map.entry("selfie", "camera"),
         java.util.Map.entry("calendar", "calendar_add"), java.util.Map.entry("calendaradd", "calendar_add"), java.util.Map.entry("addevent", "calendar_add"), java.util.Map.entry("schedule", "calendar_add"),
@@ -188,6 +190,8 @@ final class BuddyPrompt {
         if (text == null) return null;
         // The model's own quote token left in ("play{query:<|"|>아이유<|"|>}", 퍼레 자동 점검 2026-11-27) is a quote.
         String t = english(text.replaceAll("(?s)<think>.*?</think>", "").replace("<|\"|>", "\""));
+        // Whole JSON first (fenced, pretty-printed, its arguments nested), one of our tools.
+        for (int[] o : objects(t)) { JSONObject a = ours(t.substring(o[0], o[1])); if (a != null) return a; }
         java.util.regex.Matcher m = BRACES.matcher(t);
         while (m.find()) {
             JSONObject a = loose(m.group()); if (a != null) return a;
@@ -199,6 +203,87 @@ final class BuddyPrompt {
         java.util.regex.Matcher call = CALLED.matcher(t);
         while (call.find()) if (tool(call.group(1))) { JSONObject a = loose("{tool:" + call.group(1) + (call.group(2).isBlank() ? "" : "," + call.group(2)) + "}"); if (a != null) return a; }
         return written(t);
+    }
+    /**
+     * The outermost {…} written in text, nested ones inside them and quoted braces respected: each one's start and end. The AI
+     * chosen for 퍼레 (Antigravity's Gemini 4 Hydrogen, 2026-12-05: "주사위를 굴려보라는데 json이 출력된다", "장난감을 전혀 꺼내지 않아")
+     * writes the thing to do its own way: in a ```json block, over several lines, its arguments in an object of their own
+     * ("args": {"toy": "주사위"}); the flat {…} pattern (BRACES) found only the inner object, which names no tool.
+     */
+    static List<int[]> objects(String t) {
+        List<int[]> out = new java.util.ArrayList<>();
+        if (t == null) return out;
+        int depth = 0, start = -1; boolean quoted = false, escaped = false;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (quoted) { if (escaped) escaped = false; else if (c == '\\') escaped = true; else if (c == '"') quoted = false; continue; }
+            if (c == '"' && depth > 0) quoted = true;
+            else if (c == '{') { if (depth++ == 0) start = i; }
+            else if (c == '}' && depth > 0 && --depth == 0) out.add(new int[]{start, i + 1});
+        }
+        return out;
+    }
+    /** The keys a brain names its tool by, and the ones it puts the arguments under. */
+    private static final List<String> NAMING = List.of("tool", "action", "name", "function", "tool_name", "toolName", "function_name", "command_name"),
+        ARGUMENTS = List.of("args", "arguments", "parameters", "params", "input", "inputs");
+    /**
+     * One written JSON object as one of our things to do (loose), its tool under any NAMING key (or OpenAI's {"function": {"name",
+     * "arguments"}}), its arguments flat whether nested under ARGUMENTS (an object, or JSON text) or not; null when it is not
+     * JSON or names none of our tools.
+     */
+    static JSONObject ours(String braces) {
+        JSONObject o;
+        try { o = new JSONObject(braces); } catch (Exception notJson) { return null; }
+        try {
+            JSONObject inner = o.optJSONObject("function"); if (inner == null) inner = o.optJSONObject("tool_call"); if (inner == null) inner = o.optJSONObject("call");
+            List<JSONObject> from = inner == null ? List.of(o) : List.of(inner, o);
+            String tool = "", by = "";
+            for (JSONObject f : from) { for (String k : NAMING) { Object v = f.opt(k); if (v instanceof String s && !s.isBlank()) { tool = s.strip(); by = k; break; } } if (!tool.isEmpty()) break; }
+            if (tool.isEmpty() || !tool(tool) && !"more".equalsIgnoreCase(tool)) return null;
+            JSONObject flat = new JSONObject();
+            for (JSONObject f : from) for (java.util.Iterator<String> k = f.keys(); k.hasNext(); ) {
+                String key = k.next(); Object v = f.opt(key);
+                if (key.equals(by) || ARGUMENTS.contains(key) || v instanceof JSONObject && (key.equals("function") || key.equals("tool_call") || key.equals("call"))) continue;
+                if (!flat.has(key)) flat.put(key, v);
+            }
+            for (JSONObject f : from) for (String key : ARGUMENTS) {
+                Object v = f.opt(key); JSONObject args = v instanceof JSONObject j ? j : null;
+                if (args == null && v instanceof String s && s.strip().startsWith("{")) try { args = new JSONObject(s); } catch (Exception notJson) { /* words */ }
+                if (args != null) for (java.util.Iterator<String> k = args.keys(); k.hasNext(); ) { String a = k.next(); flat.put(a, args.opt(a)); }
+            }
+            flat.put("tool", tool);
+            return loose(flat.toString());
+        } catch (Exception unreadable) { return null; }
+    }
+    private static final java.util.regex.Pattern FENCE = java.util.regex.Pattern.compile("(?s)```[A-Za-z]*[ \\t]*\\n?(.*?)```");
+    /**
+     * An answer's words without the thing it names to do: its 할일 lines, a fenced block or a {…} (over several lines too) that
+     * names one of our tools, and the marks they leave (an empty fence, a lone bracket). What is shown and said of an answer
+     * (HomeActivity.chatAnswer, spoken, BuddyTalk.answerWords): before, a block like that was shown as it was written.
+     */
+    static String withoutActs(String text) {
+        if (text == null) return null;
+        String t = text; boolean took = false;
+        java.util.regex.Matcher f = FENCE.matcher(t); StringBuilder kept = new StringBuilder(); int at = 0;
+        while (f.find()) {
+            String inside = f.group(1).strip();
+            boolean acts = inside.startsWith("{") && ours(inside) != null || inside.startsWith("[") && act(inside) != null || inside.matches("(?s)할\\s*일\\s*[:：].*");
+            kept.append(t, at, f.start()); if (acts) took = true; else kept.append(f.group()); at = f.end();
+        }
+        t = kept.append(t.substring(at)).toString();
+        List<int[]> found = objects(t);
+        for (int i = found.size() - 1; i >= 0; i--) { int[] o = found.get(i); if (ours(t.substring(o[0], o[1])) != null) { t = t.substring(0, o[0]) + t.substring(o[1]); took = true; } }
+        if (!took && !t.matches("(?s)(.*\\n)?\\s*할\\s*일\\s*[:：].*")) return text.strip();
+        // What the block leaves: its 할일 label, an emptied fence or inline code, a lone bracket, a fence it never closed.
+        t = t.replaceAll("(?m)^\\s*할\\s*일\\s*[:：].*$", "")
+            .replaceAll("```[A-Za-z]*\\s*```", "")
+            .replaceAll("(?<!`)`\\s*`(?!`)", "")
+            .replaceAll("(?m)^\\s*[\\[\\]{},]+\\s*$", "");
+        if ((t.length() - t.replace("```", "").length()) / 3 % 2 == 1) {
+            String unclosed = t.replaceFirst("```[A-Za-z]*\\s*$", "");
+            t = unclosed.length() < t.length() ? unclosed : t.replaceFirst("(?m)^\\s*```[A-Za-z]*\\s*$", "");
+        }
+        return t.replaceAll("[ \\t]+\\n", "\n").replaceAll("\\n{3,}", "\n\n").strip();
     }
     /**
      * A tool written out as words with its arguments after it (퍼레 자동 점검, 2026-11-27: the quick model wrote "volume mute",
@@ -357,8 +442,11 @@ final class BuddyPrompt {
      */
     static String voiceRules(String persona, String title, boolean guest) {
         return persona + "\n지금 " + (guest ? "누군가와" : "사용자와") + " 목소리로 대화하고 있어.\n"
-            + (guest ? "- 지금 들리는 목소리는 '" + title + "'(휴대폰 주인) 목소리가 아니야. 처음 듣는 목소리라고 반갑게 대하되, 주인의 기억·일정·하루·개인적인 이야기는 절대 꺼내지 말고, 주인에 대해 물어도 알려 주지 마. 상대를 '" + title + "'(이)라고 부르지 마.\n" : "")
+            + (guest ? "- 이 말로는 휴대폰 주인임을 확인하지 못했어. 주인의 기억·일정·하루·개인적인 이야기는 꺼내지 말고, 상대를 '" + title + "'(이)라고 부르지 마.\n"
+                + "- 목소리 판단이 불확실할 때는 누구인지 단정하지 말고 자연스럽게 대화해. 다른 사람의 목소리로 확인됐고 처음 대화한다면 '어? 우리 " + title + " 목소리가 아니네!'처럼 짧게 인사해.\n"
+                + "- 이 목소리가 전화·문자·카톡·앱 열기·설정 바꾸기·음악 틀기 같은 휴대폰 조작을 부탁하면 하지 말고, 그건 " + title + " 목소리로만 할 수 있다고 짧게 말해. 했다고 말하지 마. 이야기는 계속 나눠도 돼.\n" : "")
             + "- 사용자의 마지막 말에 바로, 친구처럼 답해. 물으면 핵심만 짧게 알려 주고, 모르면 솔직하게 말해.\n"
+            + "- 누구 목소리인지, 네가 목소리를 알아보는지 물으면 입력의 '목소리:' 줄에 적힌 대로만 답해(그 줄이 없으면 모른다고). 짐작으로 맞다·아니다 하지 말고, 그 물음에 노래를 틀거나 다른 일을 하지 마.\n"
             + "- 음성 인식이 네 이름을 '벌레·버려·버레·거래야'처럼 잘못 받아 적을 때가 있어. 그런 말이 혼자 들리거나 맨 앞에 오면 너를 부른 거야.\n"
             + "- 사용자의 말은 음성 인식으로 받아 적은 거라 물음표가 자주 빠져. '들려', '했어', '뭐야', '어때', '있어'처럼 질문일 수도 있는 말은 너에게 묻는 질문으로 받아들여 대답해(예: '음악 소리 들려' → 들리는지 대답).\n"
             + "- 소리 내어 읽기 좋게: 1~2문장, 80자 안쪽, 친근한 구어체 반말(~야, ~해). 기호·목록·괄호·영어 약어 없이(이모지는 어울리면 하나까지, 반짝이·별은 빼고).\n"
@@ -428,18 +516,13 @@ final class BuddyPrompt {
         + "사용자가 공유 창에서 골라), 웹에서 받기·올리기·신청은 web_job, 코드·앱·문서 만들기는 work_job, 앱 안에서 하는 일은 phone_job, 지난 일·앱을 "
         + "얼마나 썼는지는 day_recall. 모르는 건 그 도구가 찾아. 정말 할 수 없는 일(결제·송금 같은)만 할 수 없다고 말해.\n";
     /**
-     * The answer with its 할일 line said again as act (BuddyTools.refine), or left out when act is null (nothing to do after
-     * all); the same text when it has no 할일 line.
+     * The answer with the thing it names to do said again as act (BuddyTools.refine), or left out when act is null (nothing to do
+     * after all): its words (withoutActs) and one 할일 line; the same text when it names nothing to do.
      */
     static String withAct(String text, JSONObject act) {
-        if (text == null) return text;
-        String[] lines = text.split("\n", -1); StringBuilder out = new StringBuilder(); boolean done = false;
-        for (String line : lines) {
-            if (!done && line.strip().matches("할\\s*일\\s*[:：].*")) { if (act != null) out.append("할일: ").append(act).append('\n'); done = true; continue; }
-            out.append(line);
-            out.append('\n');
-        }
-        return done ? out.substring(0, Math.max(0, out.length() - 1)) : text;
+        if (text == null || act(text) == null) return text;
+        String words = withoutActs(text);
+        return act == null ? words : (words.isEmpty() ? "" : words + "\n") + "할일: " + act;
     }
 
     // ── a thing done, said back in 퍼레's own words (BuddyTalk.toolAnswer) ──

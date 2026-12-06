@@ -41,6 +41,11 @@ final class BuddyActs {
      */
     interface Late { void notShown(String what, String fix); }
     private static final ThreadLocal<Late> LATE = new ThreadLocal<>();
+    /**
+     * The act was asked in 준's checked voice and is done with no question (core/OwnerReach.direct, decided by 음성조작 from the
+     * words and the voice, never by a field a model wrote): a call is placed, not only dialed.
+     */
+    private static final ThreadLocal<Boolean> OWNER = new ThreadLocal<>();
     /** How an opened app is seen to come up (폰 조작: PhoneService.whenShown, on the main thread); tests put their own. */
     interface Watch { boolean on(); void whenShown(String pkg, long withinMs, java.util.function.Consumer<Boolean> shown); }
     static Watch watch = new Watch() {
@@ -70,10 +75,12 @@ final class BuddyActs {
      * answers: heard answers 퍼레's own read-back ("아니 8시로" to "…7:00에 알람 맞출까?"), so an alarm whose hour it says is
      * set without a second question; late: who hears of an app that did not come up (null: no one).
      */
-    static BuddyVoice.Outcome run(Context context, JSONObject act, String heard, boolean overlay, boolean answers, Late late) {
-        MISS.remove(); HEARD.set(heard); LATE.set(late);
+    static BuddyVoice.Outcome run(Context context, JSONObject act, String heard, boolean overlay, boolean answers, Late late) { return run(context, act, heard, overlay, answers, late, false); }
+    /** owner: asked in 준's checked voice for an act done with no question (OwnerReach.direct): a call is placed. */
+    static BuddyVoice.Outcome run(Context context, JSONObject act, String heard, boolean overlay, boolean answers, Late late, boolean owner) {
+        MISS.remove(); HEARD.set(heard); LATE.set(late); OWNER.set(owner);
         BuddyVoice.Outcome o;
-        try { o = runOnce(context, act, heard, overlay, answers); } finally { LATE.remove(); }
+        try { o = runOnce(context, act, heard, overlay, answers); } finally { LATE.remove(); OWNER.remove(); }
         String[] m = MISS.get(); MISS.remove();
         if (m != null) {
             String what = act.optString("tool") + " " + (act.optString("app") + " " + act.optString("destination") + " " + act.optString("query") + " " + act.optString("panel")).strip();
@@ -136,7 +143,11 @@ final class BuddyActs {
             switch (tool) {
                 case "open_app" -> {
                     String name = act.optString("app").strip();
-                    LauncherActivityInfo info = findApp(context, name);
+                    // This app's own screen by a name only it goes by ("AI 브라우저", "들퍼레 브라우저", "마이튜브"): that screen, before any
+                    // installed app of a like name; a bare 브라우저 only when no installed app is named exactly that.
+                    String own = dev.jun.gyeot.core.AppNavigation.ownScreenNamed(name);
+                    LauncherActivityInfo info = own.isEmpty() ? findApp(context, name) : dev.jun.gyeot.core.AppNavigation.ownFirst(name) ? null : exactApp(context, name);
+                    if (info == null && !own.isEmpty()) return ownScreen(context, own, overlay);
                     if (info == null) return fail("'" + name + "' 앱은 이 휴대폰에서 못 찾았어.", "store:" + name);
                     String route = open(context, info, overlay);
                     if (DeviceActionRunner.started(route)) verify(context, info.getComponentName().getPackageName(), "open_app " + name, String.valueOf(info.getLabel()));
@@ -152,13 +163,24 @@ final class BuddyActs {
                 case "navigate" -> { return navigate(context, act, overlay); }
                 case "navigate_end" -> { return endNavigation(context, overlay); }
                 case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
+                case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true)); }
                 case "play" -> { return play(context, act, overlay); }
+                case "lp_song" -> {
+                    String song = act.optString("query").strip();
+                    if (song.isEmpty()) return fail("LP에서 찾을 곡 이름을 말해 줘.", "");
+                    String route = DeviceActionRunner.start(context, HomeActivity.lpSongIntent(context, song), overlay);
+                    if (!DeviceActionRunner.started(route)) return started(context, route, "", false);
+                    return said("LP에서 ‘" + song + "’ 재생을 요청했어요.");
+                }
+                case "hifi" -> { return hifi(context, act, overlay); }
                 case "share" -> { return share(context, act, overlay); }
                 case "message" -> { return message(context, act, overlay); }
                 case "call" -> { return call(context, act, overlay); }
                 case "camera" -> { return camera(context, act, overlay); }
                 case "calendar_add" -> { return calendarAdd(context, act, overlay); }
                 case "open_url" -> { return openUrl(context, act, overlay); }
+                case "youtube_channel" -> { return youtubeChannel(context, act.optString("name").strip(), overlay); }
+                case "youtube_latest" -> { return youtubeLatest(context, overlay); }
                 case "map_search" -> { String q = act.optString("query").strip(); if (q.isEmpty()) return fail("뭘 찾을지 알려 줘.", ""); JSONObject r = DeviceActionRunner.run(context, DeviceActions.search(q, true), overlay); return r.optBoolean("ok") ? new BuddyVoice.Outcome("", DeviceActionRunner.started(r.optString("route")), null) : fail(r.optString("say", "지도를 못 열었어."), ""); }
                 case "phone_setting" -> { return phoneSetting(context, act, overlay); }
                 case "volume" -> { return volume(context, act); }
@@ -211,7 +233,12 @@ final class BuddyActs {
                 // 퍼레's own, no app: the answer worked out here (BuddyTricks), never made up by the brain.
                 case "stopwatch" -> { return stopwatch(context, act); }
                 case "coin" -> { java.util.Random r = java.util.concurrent.ThreadLocalRandom.current(); return said(BuddyTricks.coinSay(BuddyTricks.heads(r), r)); }
-                case "dice" -> { java.util.Random r = java.util.concurrent.ThreadLocalRandom.current(); return said(BuddyTricks.diceSay(BuddyTricks.dice(act.optInt("count", 1), act.optInt("sides", 6), r))); }
+                // Thrown on the home screen too when it is in front, landing on the number said (BuddyBoard.dice).
+                case "dice" -> {
+                    java.util.Random r = java.util.concurrent.ThreadLocalRandom.current(); int sides = act.optInt("sides", 6) < 2 ? 6 : act.optInt("sides", 6);
+                    int[] rolls = BuddyTricks.dice(act.optInt("count", 1), sides, r); BuddyBoard.dice(rolls, sides);
+                    return said(BuddyTricks.diceSay(rolls));
+                }
                 case "pick" -> { return pick(act); }
                 case "world_time" -> { return worldTime(act); }
                 case "count_days" -> { return countDays(act); }
@@ -270,6 +297,17 @@ final class BuddyActs {
         } catch (IllegalArgumentException unclear) { return fail(unclear.getMessage(), ""); }
         catch (Exception failed) { return fail("잘 안 됐어. 한 번만 다시 말해 줘.", ""); }
     }
+    /** The phone's geocoder (swapped in tests). */
+    static java.util.function.BiFunction<Context, String, java.util.List<dev.jun.gyeot.core.NaverPlaces.Place>> geocoder = PlaceLocator::geocode;
+    /** How long a spoken destination waits for the geocoder: past it, Naver Map's own search finds the place (arriveThenStart). */
+    static final long GEOCODE_MS = 1_500;
+    /** The geocoder's places for the name, or null when it did not answer in GEOCODE_MS (it goes to the network: 15 s seen). */
+    private static java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> geocodeSoon(Context context, String text) {
+        java.util.concurrent.FutureTask<java.util.List<dev.jun.gyeot.core.NaverPlaces.Place>> asked = new java.util.concurrent.FutureTask<>(() -> geocoder.apply(context, text));
+        Thread worker = new Thread(asked, "geocode"); worker.setDaemon(true); worker.start();
+        try { return asked.get(GEOCODE_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (Exception slow) { asked.cancel(true); return null; }
+    }
     /**
      * 길안내 as the edge assistant does it (준: "우리앱에 네비게이션 설정해놓은것을 퍼레가 모르고 있어"): a saved place (내비게이션 →
      * 자주 가는 곳, with its own way of travel and stops) at once; an address by the phone's geocoder; a place by 네이버 지역 검색
@@ -278,10 +316,13 @@ final class BuddyActs {
      */
     private static BuddyVoice.Outcome navigate(Context context, JSONObject act, boolean overlay) throws Exception {
         AppStore store = ((GyeotApp) context.getApplicationContext()).store();
-        String destination = DeviceActions.destination(act), said = act.optString("mode").strip();
+        String destination = dev.jun.gyeot.core.VoiceWords.placeOnly(DeviceActions.destination(act)), said = act.optString("mode").strip();
         String mode = dev.jun.gyeot.core.NaverPlaces.mode(said.isEmpty() ? store.navigationMode() : said);
         DeviceActions.Action action; dev.jun.gyeot.core.NaverPlaces.Place place = null;
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> all = store.savedPlaces();
+        // A saved place the user never said (준: "사천역 간이역 가자를 사천집 가자로 알아들어"): the place they named instead.
+        String named = dev.jun.gyeot.core.VoiceWords.heardPlace(destination, HEARD.get(), all);
+        if (named != null && !named.equals(destination)) { store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ → 들은 말은 ‘" + named + "’이라 자주 가는 곳이 아님"); destination = named; }
         dev.jun.gyeot.core.SavedPlaces.Saved saved = dev.jun.gyeot.core.SavedPlaces.match(destination, all);
         // 홈 · 홈 화면 · 바탕화면 is the launcher, never a place to drive to (준's "홈으로 가 줘" started guidance to ‘홈’), unless a
         // saved place is called that.
@@ -301,8 +342,9 @@ final class BuddyActs {
             place = saved.place();
             action = DeviceActions.navigateTo(place, said.isEmpty() && !saved.mode().isEmpty() ? saved.mode() : mode, saved.via());
         } else if (dev.jun.gyeot.core.NaverPlaces.address(destination)) {
-            java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> found = PlaceLocator.geocode(context, destination);
-            if (found.isEmpty()) action = DeviceActions.search(destination, true);
+            java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> found = geocodeSoon(context, destination);
+            if (found == null) store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ · 지도 위치가 " + GEOCODE_MS / 1000.0 + "초 안에 안 옴 · 지도 검색으로");
+            if (found == null || found.isEmpty()) action = DeviceActions.search(destination, true);
             else { place = new dev.jun.gyeot.core.NaverPlaces.Place(destination, found.get(0).address(), found.get(0).lat(), found.get(0).lng()); action = DeviceActions.navigateTo(place, mode); }
         } else {
             java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> found = java.util.List.of();
@@ -312,11 +354,22 @@ final class BuddyActs {
                 for (String shorter : dev.jun.gyeot.core.NaverPlaces.shorter(destination)) { if (!found.isEmpty()) break; found = NaverPlacesClient.search(key, shorter, null); }
             } catch (Exception unreachable) { found = java.util.List.of(); }
             place = dev.jun.gyeot.core.NaverPlaces.sure(destination, found);
+            // No 지역 검색 key, or no sure place in it: the phone's geocoder, its answer taken only when its name is the one said.
+            String how = key == null ? "지역 검색 키 없음" : "지역 검색 " + found.size() + "곳" + (place == null ? "에서 못 고름" : "");
+            if (place == null) {
+                java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> located = geocodeSoon(context, destination);
+                if (located == null) how += " · 지도 위치가 " + GEOCODE_MS / 1000.0 + "초 안에 안 옴";
+                else place = dev.jun.gyeot.core.NaverPlaces.named(destination, located);
+                if (place != null) how += " · 지도 위치 ‘" + place.name() + "’";
+            }
+            store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ · " + how + (place == null ? " · 지도 검색으로" : ""));
             action = place != null ? DeviceActions.navigateTo(place, mode) : DeviceActions.search(destination, true);
         }
         DayLogs.placeHint(place);
         JSONObject r = DeviceActionRunner.run(context, action, overlay);
         if (!r.optBoolean("ok")) return fail(r.optString("say", "지도를 못 열었어."), "");
+        // Only Naver Map's search opened (no coordinates): its place for the name said, 도착, then 안내시작, as a finger would.
+        if (place == null && "네이버 지도".equals(r.optString("app")) && "search".equals(r.optString("outcome"))) DeviceActionRunner.arriveThenStart(context, destination);
         // 안내 시작 is pressed by the runner (DeviceActionRunner.pressStart); said when 폰 조작 is not on to do it.
         boolean naver = "네이버 지도".equals(r.optString("app")), guided = "navigation".equals(r.optString("outcome")) || "route".equals(r.optString("outcome")) && !"public".equals(mode);
         if (naver && guided && store.pressNavigationStart() && !PhoneService.connected() && !"notification".equals(r.optString("outcome")))
@@ -388,7 +441,36 @@ final class BuddyActs {
         BuddyVoice.Outcome o = started(context, DeviceActionRunner.start(context, sms, overlay), "", true);
         return n == null && !who.isEmpty() && o.say().isEmpty() ? new BuddyVoice.Outcome("‘" + who + "’ 번호를 몰라서 받는 사람은 비워 뒀어. 골라 줘!", o.leaves(), null) : o;
     }
-    /** The dialer with the number in (퍼레 never calls by itself: the user presses call). */
+    /**
+     * How a call asked in 준's checked voice is placed once the dialer shows the number: 폰 조작 presses its call button
+     * (PhoneService.pressCall). No 전화 권한 (CALL_PHONE): with it 0.4.748 was refused at install as a phishing app (core/DialCall).
+     * Answers null once the call is on its way, else why. Off the main thread (it waits for the press); tests put their own.
+     */
+    interface Caller { String call(Context context, String number); }
+    static Caller caller = (context, number) -> {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return "기다릴 수 없는 곳에서 불려 누르지 않았어요";
+        String pkg = dialerPackage(context);
+        if (pkg == null) return "기본 전화 앱을 찾지 못했어요";
+        java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
+        String[] why = {"전화 앱이 답하지 않았어요"};
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> PhoneService.pressCall(pkg, number, 8_000, w -> { why[0] = w; over.countDown(); }));
+        try {
+            if (!over.await(11, java.util.concurrent.TimeUnit.SECONDS)) return "전화 앱이 11초 안에 답하지 않았어요";
+        } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return "멈췄어요"; }
+        return why[0];
+    };
+    /** The phone's dialer: the default one (no permission needed to ask), else what opens a tel: number. */
+    static String dialerPackage(Context context) {
+        android.telecom.TelecomManager telecom = context.getSystemService(android.telecom.TelecomManager.class);
+        String pkg = telecom == null ? null : telecom.getDefaultDialerPackage();
+        if (pkg != null && !pkg.isEmpty()) return pkg;
+        android.content.pm.ResolveInfo r = context.getPackageManager().resolveActivity(new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:")), 0);
+        return r == null || r.activityInfo == null || "android".equals(r.activityInfo.packageName) ? null : r.activityInfo.packageName;
+    }
+    /**
+     * The dialer with the number in (퍼레 never calls by itself: the user presses call), or, asked in 준's checked voice (OWNER,
+     * 음성조작's 내 목소리만 듣기) with the number known, its call button pressed by 폰 조작 once it shows that number.
+     */
     private static BuddyVoice.Outcome call(Context context, JSONObject act, boolean overlay) {
         String who = act.optString("who").strip(), n = number(context, act);
         Intent dial = task(new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + (n == null ? "" : android.net.Uri.encode(n)))));
@@ -397,6 +479,19 @@ final class BuddyActs {
         if (n == null && !who.isEmpty()) note("‘" + who + "’ 번호를 몰라서 전화 앱만 열었어요", allowed ? "" : "contacts");
         BuddyVoice.Outcome o = started(context, DeviceActionRunner.start(context, dial, overlay), "", true);
         if (!o.say().isEmpty()) return o;
+        if (Boolean.TRUE.equals(OWNER.get()) && n != null) {
+            AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+            String why = caller.call(context, n);
+            if (why == null) {
+                store.phoneLog("  · 음성조작 · 내 목소리라 바로 전화 걸음 · " + (who.isEmpty() ? "번호" : who));
+                return new BuddyVoice.Outcome((who.isEmpty() ? n : who) + "에게 전화 걸었어.", true, null);
+            }
+            store.phoneLog("  · 음성조작 · 전화 앱의 통화를 누르지 못함 · " + why);
+            boolean off = !PhoneService.connected();
+            if (off) note("접근성에서 폰 조작이 꺼져 있어서 번호만 눌러 놨어요", "accessibility");
+            return new BuddyVoice.Outcome((who.isEmpty() ? "" : who + " ") + "번호 눌러 놨어, 통화만 눌러 줘."
+                + (off ? " 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 두면 바로 걸게!" : " 통화 버튼을 못 눌렀어."), o.leaves(), null);
+        }
         return new BuddyVoice.Outcome(n != null ? (who.isEmpty() ? "" : who + " 번호 눌러 놨어, 통화만 눌러 줘!") : who.isEmpty() ? "" : "‘" + who + "’ 번호를 몰라서 전화 앱만 열었어." + (allowed ? "" : " 연락처를 허용해 주면 바로 찾아 줄게."), o.leaves(), null);
     }
     /** The camera: a photo, a selfie (front camera) or a video. */
@@ -434,26 +529,156 @@ final class BuddyActs {
         String why = dev.jun.gyeot.core.SecurityLink.openRefusal(url);
         if (!why.isEmpty()) return fail(why + "라서 열지 않았어. 믿을 수 있는 주소면 직접 열어 줘.", "");
         Intent view = task(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        // The browser said with it ("크롬에서 …"): that one, when it is on this phone; else the phone's own.
+        String browser = act.optString("browser").strip(), note = "";
+        if (!browser.isEmpty()) {
+            Intent in = new Intent(view).setPackage(browser);
+            if (in.resolveActivity(context.getPackageManager()) != null) view = in;
+            else note = dev.jun.gyeot.core.WebSites.browserName(browser) + "이 없어서 기본 브라우저로 열었어.";
+        }
         if (view.resolveActivity(context.getPackageManager()) == null) return fail("브라우저를 못 찾았어.", "");
-        return started(context, DeviceActionRunner.start(context, view, overlay), "", true);
+        String site = act.optString("site").strip();
+        if (!site.isEmpty() && context.getApplicationContext() instanceof GyeotApp app)
+            app.store().phoneLog("  · 사이트 ‘" + site + "’ → " + (dev.jun.gyeot.core.WebSites.searched(url) ? "첫 검색 결과로" : android.net.Uri.parse(url).getHost()) + (browser.isEmpty() ? "" : " · " + dev.jun.gyeot.core.WebSites.browserName(browser)));
+        return saying(context, DeviceActionRunner.start(context, view, overlay), note);
+    }
+    /** The channel a voice opened last (youtube_channel), for "최신 영상 틀어 줘" soon after (youtube_latest), and when. */
+    record Opened(String id, String path, String title, long at) {}
+    static volatile Opened lastChannel;
+    /** How long after a channel opened "최신 영상 틀어 줘" means its newest video. */
+    static final long CHANNEL_MS = 10 * 60_000L;
+    static Opened channelLately() { Opened o = lastChannel; return o != null && System.currentTimeMillis() - o.at() < CHANNEL_MS ? o : null; }
+    private static final String YOUTUBE = "com.google.android.youtube";
+    /** YouTube's channel search (swapped in tests: no network). */
+    static java.util.function.Function<String, java.util.List<dev.jun.gyeot.core.MyTube.Channel>> channelSearch = name -> MyTubeClient.channels(name, new java.util.concurrent.atomic.AtomicReference<>());
+    /** A YouTube address in the YouTube app when it is on the phone, else wherever it opens. */
+    private static Intent youtube(Context context, String url) {
+        Intent view = task(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        Intent app = new Intent(view).setPackage(YOUTUBE);
+        return app.resolveActivity(context.getPackageManager()) != null ? app : view;
+    }
+    /**
+     * A YouTube channel by its name (2026-12-06 11:32 기록: "백원자 채널 가죠", "배그원자 채널 들어가 줘" ignored, a phone job of 23
+     * seconds for the third): YouTube's own channel search (MyTubeClient.channels, no login: only the name is sent), its first
+     * channel opened in the YouTube app; none found, YouTube's search for the name. Off the main thread only (network).
+     */
+    private static BuddyVoice.Outcome youtubeChannel(Context context, String name, boolean overlay) {
+        if (name.isEmpty()) return fail("어느 채널인지 다시 말해 줘.", "");
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            new Thread(() -> youtubeChannel(context, name, overlay), "youtube-channel").start();
+            return said("‘" + name + "’ 채널 찾을게.");
+        }
+        java.util.List<dev.jun.gyeot.core.MyTube.Channel> found = channelSearch.apply(name);
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        if (found.isEmpty()) {
+            store.phoneLog("  · 유튜브 채널 ‘" + name + "’ 못 찾음 · 유튜브 검색으로");
+            Intent search = youtube(context, "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(name));
+            return saying(context, DeviceActionRunner.start(context, search, overlay), "‘" + name + "’ 채널은 못 찾아서 유튜브 검색을 열었어.");
+        }
+        dev.jun.gyeot.core.MyTube.Channel c = found.get(0);
+        String path = c.path().startsWith("/") ? c.path() : "/channel/" + c.id();
+        store.phoneLog("  · 유튜브 채널 ‘" + name + "’ → ‘" + c.title() + "’" + (found.size() > 1 ? " (" + found.size() + "개 중 첫째)" : ""));
+        String route = DeviceActionRunner.start(context, youtube(context, "https://www.youtube.com" + path), overlay);
+        if (DeviceActionRunner.started(route)) lastChannel = new Opened(c.id(), path, c.title(), System.currentTimeMillis());
+        return saying(context, route, "‘" + c.title() + "’ 채널 열었어.");
+    }
+    /** The newest video (not a broadcast) of the channel a voice opened in the last ten minutes, played in YouTube. */
+    private static BuddyVoice.Outcome youtubeLatest(Context context, boolean overlay) {
+        Opened o = channelLately();
+        if (o == null) return fail("어느 채널인지 몰라서 못 틀었어.", "");
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            new Thread(() -> youtubeLatest(context, overlay), "youtube-latest").start();
+            return said("‘" + o.title() + "’ 최신 영상 틀게.");
+        }
+        java.util.List<dev.jun.gyeot.core.MyTube.Video> videos;
+        try { videos = MyTubeClient.channelVideos(o.path(), new java.util.concurrent.atomic.AtomicReference<>()); }
+        catch (Exception unreadable) { return fail("‘" + o.title() + "’ 채널 영상을 못 읽었어.", ""); }
+        dev.jun.gyeot.core.MyTube.Video newest = null;
+        for (dev.jun.gyeot.core.MyTube.Video v : videos) if (!v.live()) { newest = v; break; }
+        if (newest == null && !videos.isEmpty()) newest = videos.get(0);
+        if (newest == null) return fail("‘" + o.title() + "’ 채널에 영상이 없어.", "");
+        ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 유튜브 ‘" + o.title() + "’ 최신 영상 ‘" + newest.title() + "’");
+        String route = DeviceActionRunner.start(context, youtube(context, "https://www.youtube.com/watch?v=" + newest.id()), overlay);
+        return saying(context, route, "‘" + newest.title() + "’ 틀었어.");
     }
 
     // ── more of the apps' own ways (2026-11-26): the clock's timers, a day in the calendar, a memo, a recorder, an app's info,
     //    the downloads, the gallery, a person's card, a sum, a mail, a translator; each tells what is missing and how to get it ──
     private static BuddyVoice.Outcome said(String words) { return new BuddyVoice.Outcome(words == null ? "" : words, false, null); }
-    /** The app's sound stopped (and 퍼레's own music if that is what plays), then the home screen, as the home button would. */
+    /**
+     * A screen of this app (AppNavigator: it answers once the screen is seen, or with the tap-to-open notice when Android would
+     * not start it now), waited for off the main thread; on the main thread it is only asked for.
+     */
+    private static BuddyVoice.Outcome ownScreen(Context context, String screen, boolean overlay) {
+        String label = dev.jun.gyeot.core.AppNavigation.label(screen);
+        java.util.concurrent.CompletableFuture<JSONObject> shown = new java.util.concurrent.CompletableFuture<>();
+        AppNavigator.open(context, screen, overlay, () -> true, shown::complete);
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return new BuddyVoice.Outcome(label + " 열게.", true, null);
+        JSONObject r;
+        try { r = shown.get(14, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception slow) { return fail(label + " 화면이 뜨는지 확인하지 못했어.", ""); }
+        if (r.optBoolean("ok")) return new BuddyVoice.Outcome(label + " 열었어.", true, null);
+        if (r.optBoolean("tap_to_open")) return fail(label + " 화면은 알림을 눌러서 열어 줘. 지금은 안드로이드가 바로 못 열게 했어.", "");
+        return fail(r.optString("error", label + " 화면을 못 열었어."), "");
+    }
+    /**
+     * An app closed (core/AppClose; 준: "유튜브랑 유튜브뮤직을 구분 못하고", "유튜브가 파업창으로 띄워져있는걸 인식못해 종료도
+     * 못시켜"): the app named told apart (유튜브 뮤직 is not 유튜브) and only its own sound paused, its picture-in-picture window
+     * closed where it floats, the home screen only when it is the app in front. No name: a floating window is what is closed,
+     * else what plays and home, as before. Off the main thread it waits for the window to be gone (on it, only begun).
+     */
     private static BuddyVoice.Outcome closeApp(Context context, JSONObject act, boolean overlay) {
         String name = act.optString("app").strip();
-        try {
-            DeviceActions.Action pause = DeviceActions.parse(DeviceActions.MEDIA, new JSONObject().put("command", "pause"), "", java.time.ZonedDateTime.now());
-            DeviceActionRunner.run(context, pause, overlay);
-        } catch (Exception nothingPlaying) { /* nothing to stop */ }
+        String pkg = appPackage(context, name);
+        String label = pkg.isEmpty() ? "" : MediaNow.label(context, pkg);
+        PhoneService.Pip pip = PhoneService.pip();
+        boolean sees = PhoneService.sees();
+        dev.jun.gyeot.core.AppClose.Screen screen = new dev.jun.gyeot.core.AppClose.Screen(sees ? PhoneService.frontApp() : "", pip == null ? null : pip.pkg(), pip == null ? null : pip.title(), sees);
+        dev.jun.gyeot.core.AppClose.Plan plan = dev.jun.gyeot.core.AppClose.plan(name, pkg, label, screen);
+        Boolean paused = false;   // null: its sound could not be seen (no notification access)
+        if (plan.pause() != null && plan.pause().isEmpty()) {
+            try {
+                DeviceActions.Action pause = DeviceActions.parse(DeviceActions.MEDIA, new JSONObject().put("command", "pause"), "", java.time.ZonedDateTime.now());
+                paused = DeviceActionRunner.run(context, pause, overlay).optBoolean("ok");
+            } catch (Exception nothingPlaying) { /* nothing to stop */ }
+        } else if (plan.pause() != null) paused = MediaNow.pauseOnly(context, plan.pause());
         if (name.isEmpty() || name.contains("음악") || name.contains("배경")) LyriaPlayer.stopIfPlaying();
-        if (!PhoneService.home()) {
+        String why = null;
+        if (plan.pip()) {
+            String whose = pkg.isEmpty() || dev.jun.gyeot.core.AppClose.meansPip(name) ? "" : pkg;
+            String[] got = {null};
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            Runnable go = () -> PhoneService.closePip(whose, label, w -> { got[0] = w; done.countDown(); });
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) go.run();
+            else {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(go);
+                try { if (!done.await(8, java.util.concurrent.TimeUnit.SECONDS)) got[0] = "8초 안에 끝나지 않았어요"; } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            }
+            why = got[0];   // null: begun on the main thread, not known yet (the brain's "끌게!" says it)
+        }
+        if (plan.home() && !PhoneService.home()) {
             Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             DeviceActionRunner.start(context, home, overlay);
         }
-        return said("");
+        try {
+            ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 퍼레 · 앱 끄기" + (name.isEmpty() ? "" : " ‘" + name + "’") + (pkg.isEmpty() ? "" : " (" + pkg + ")")
+                + (pip == null ? "" : " · 작은 창 " + (pip.pkg().isEmpty() ? pip.title() : pip.pkg())) + " · " + (plan.pip() ? (why == null ? "작은 창 닫는 중" : why.isEmpty() ? "작은 창 닫음" : "작은 창 못 닫음: " + why) : plan.home() ? "홈으로" : "소리만")
+                + (paused == null ? " · 소리 모름(알림 접근 없음)" : paused ? " · 소리 멈춤" : ""));
+        } catch (RuntimeException noStore) { /* tests */ }
+        String line = plan.pip() && why == null ? "" : dev.jun.gyeot.core.AppClose.said(plan, name, why, paused);
+        if (why != null && !why.isEmpty()) return fail(line, why.startsWith("접근성") ? "accessibility" : "");
+        return said(line);
+    }
+    /**
+     * The package of the app a name means: a player by its own words first (core/AppClose.player: 유튜브뮤직 is YouTube Music,
+     * 유튜브 YouTube), else the launcher's app (findApp); "" for none or for the floating window itself ("팝업 꺼 줘").
+     */
+    static String appPackage(Context context, String name) {
+        if (name == null || name.isBlank() || dev.jun.gyeot.core.AppClose.meansPip(name)) return "";
+        String player = dev.jun.gyeot.core.AppClose.player(name);
+        if (!player.isEmpty()) return player;
+        LauncherActivityInfo info = findApp(context, name);
+        return info == null ? "" : info.getApplicationInfo().packageName;
     }
     /**
      * One of the phone's own keys (홈 화면 가 줘, 뒤로 가기, 최근 앱, 알림창): pressed through 폰 조작's accessibility connection (no
@@ -468,6 +693,30 @@ final class BuddyActs {
             return started(context, DeviceActionRunner.start(context, home, overlay), "", true);
         }
         return fail(PhoneService.connected() ? "버튼을 누르지 못했어." : "그건 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", PhoneService.connected() ? "" : "accessibility");
+    }
+    /**
+     * The video in front in full screen or out of it (PhoneService.videoFullScreen, core/VideoScreen; 2026-12-03 기록: "유튜브
+     * 화면 전체 크기로 해 줘" was held in landscape twice, there being no such act). Why not, with the words the screen showed, goes
+     * to the phone log; the line keeps only the why.
+     */
+    private static BuddyVoice.Outcome videoFullScreen(Context context, boolean on) {
+        if (!PhoneService.connected() && PhoneService.videoScreens == null)
+            return fail("영상 전체 화면은 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", "accessibility");
+        String[] outcome = {null};
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Runnable go = () -> PhoneService.videoFullScreen(on, why -> { outcome[0] = why; done.countDown(); });
+        // On the main thread its steps could not run while this waits: started, and said as begun.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { go.run(); return outcome[0] == null ? said("") : said(on ? "영상 전체 화면으로 할게." : "전체 화면에서 나올게."); }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(go);
+        try { done.await(6, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        String why = outcome[0];
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        if (why == null) { store.phoneLog("  · 퍼레 · 영상 전체 화면 " + (on ? "켜기" : "끄기") + " · 6초 안에 끝나지 않음"); return fail("영상 화면이 바뀌지 않았어.", ""); }
+        if (why.isEmpty()) return said(on ? "영상 전체 화면으로 했어." : "전체 화면에서 나왔어.");
+        if (dev.jun.gyeot.core.VideoScreen.ALREADY.equals(why)) return said(on ? "이미 전체 화면이야." : "지금 전체 화면이 아니야.");
+        store.phoneLog("  · 퍼레 · 영상 전체 화면 " + (on ? "켜기" : "끄기") + " 못 함 · " + why);
+        int cut = why.indexOf(" · 보인 글자");
+        return fail(cut > 0 ? why.substring(0, cut) : why, why.startsWith("접근성") ? "accessibility" : "");
     }
     /** How the navigation apps word the button that ends guidance, and the one that confirms it (its whole words: PressLabels.whole). */
     static final java.util.List<String> NAV_END = java.util.List.of("안내종료", "안내 종료", "길안내 종료", "경로 안내 종료", "경로안내 종료", "안내 끝내기", "종료"),
@@ -819,21 +1068,43 @@ final class BuddyActs {
         return said(BuddyTricks.clock(java.time.ZonedDateTime.now().plusSeconds(ms / 1000)) + "까지는 먼저 말 안 걸게. 부르면 바로 대답할게!");
     }
     /**
-     * 유튜브·음악 앱에서 찾아 틀기 (준: "유튜브 열고 최신곡 틀게!"라고만 하고 안 틀었다): the app said (YouTube when none), and what
+     * 유튜브·음악 앱에서 찾아 틀기 (준: "유튜브 열고 최신곡 틀게!"라고만 하고 안 틀었다): the app 준 said (none: a song in YouTube
+     * Music, a video in YouTube; 준: "기본적으로 노래는 유튜브뮤직에서 틀고 / 앞에 유튜브라고 붙이면 유튜브에서 노래틀기"), and what
      * was asked really started, the voice assistant's way (MediaPlay): on YouTube the first real video its own search finds
      * (its results page only showed the list before), in a music app its play-from-search, then checked by the player's own
      * session. One that did not play is kept in 퍼레가 못 한 일 with why, and the phone log says each step.
      */
+    /** An app's package name (com.google.android.apps.youtube.music), as PlayRequest gives a player. */
+    private static final java.util.regex.Pattern PACKAGE = java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+");
+    /** The phone's media sessions as NowPlaying reads them (none without 알림 접근), no queue: which music app plays or waits. */
+    private static java.util.List<dev.jun.gyeot.core.NowPlaying.Snapshot> sessions(Context context) {
+        try {
+            java.util.List<android.media.session.MediaController> all = MediaNow.controllers(context);
+            if (all == null) return java.util.List.of();
+            java.util.List<dev.jun.gyeot.core.NowPlaying.Snapshot> out = new java.util.ArrayList<>();
+            for (android.media.session.MediaController c : all) out.add(MediaNow.snapshot(context, c, false));
+            return out;
+        } catch (RuntimeException unread) { return java.util.List.of(); }
+    }
     private static BuddyVoice.Outcome play(Context context, JSONObject act, boolean overlay) {
-        String q = act.optString("query").strip(), named = appKey(act.optString("app"));
+        // A correction a model kept in the query ("아니, 한노로 사랑하게 될 거야" was searched as it was): the ask after it.
+        String q = dev.jun.gyeot.core.PlayRequest.tidy(act.optString("query")), named = appKey(act.optString("app")), raw = act.optString("app").strip();
         android.content.pm.PackageManager pm = context.getPackageManager();
-        // The players by the words for them (NowPlaying.PLAYERS, the voice assistant's too).
-        String pkg = dev.jun.gyeot.core.NowPlaying.player(named);
-        if (pkg.isEmpty()) pkg = null;
-        if (pkg == null && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
-        if (pkg == null) pkg = dev.jun.gyeot.core.PlayRequest.YOUTUBE;
+        // The players by the words for them (NowPlaying.PLAYERS, the voice assistant's too), or by the package PlayRequest gives.
+        String model = PACKAGE.matcher(raw).matches() ? raw : dev.jun.gyeot.core.NowPlaying.player(named);
+        // The player is the one 준 said: one in the words heard wins ("유튜브 뮤직으로 한로로 입춘 틀어 줘" while the model left app
+        // out, or wrote another), and the model's own "유튜브" for words that do not say it is no player named (PlayRequest.named:
+        // "한로로 입춘 틀어줄래?" played in the YouTube app because the model filled app in).
+        String pkg = dev.jun.gyeot.core.PlayRequest.named(model, HEARD.get());
+        boolean unnamed = raw.isEmpty() || pkg.isEmpty() && !model.isEmpty();
+        // None named at all: a music app in front now plays it (Melon just opened), else the music app that plays or was paused
+        // on a song (YT Music behind Naver Maps); a video asked for is YouTube's (MediaPlay: PlayRequest.app).
+        if (pkg.isEmpty() && unnamed && !dev.jun.gyeot.core.PlayRequest.video(q)) pkg = dev.jun.gyeot.core.NowPlaying.playerFor("", PhoneService.frontApp(), sessions(context));
+        if (pkg.isEmpty() && !unnamed && !named.isEmpty()) { LauncherActivityInfo info = findApp(context, act.optString("app")); if (info != null) pkg = info.getComponentName().getPackageName(); }
+        // Still none: MediaPlay takes the default (PlayRequest.app: a song in YouTube Music, a video in YouTube, then what is here).
         if (q.isEmpty()) {
-            Intent launch = pm.getLaunchIntentForPackage(pkg);
+            if (pkg.isEmpty()) pkg = dev.jun.gyeot.core.PlayRequest.app("", "", "", p -> pm.getLaunchIntentForPackage(p) != null);
+            Intent launch = pkg.isEmpty() ? null : pm.getLaunchIntentForPackage(pkg);
             if (launch == null) return fail("그 앱이 이 휴대폰에 없어.", "store:" + act.optString("app"));
             return started(context, DeviceActionRunner.start(context, launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), overlay), "", true);
         }
@@ -846,10 +1117,20 @@ final class BuddyActs {
             // It did not open after all (the screen locked meanwhile): 퍼레 says so while it listens, the tap opens the way through.
             if (!result.optBoolean("started", true) && late != null) late.notShown(result.optString("app", player), android.provider.Settings.canDrawOverlays(context) ? "" : "overlay");
             if (result.optBoolean("playing") || result.optBoolean("ok") && !result.optBoolean("checked", true)) return;
-            BuddyMisses.add(context, heard, "play " + q + " · " + player, result.optString("say", "찾아 틀라고 했는데 음악이 안 나와요"),
+            BuddyMisses.add(context, heard, "play " + q + " · " + (player.isEmpty() ? result.optString("app") : player), result.optString("say", "찾아 틀라고 했는데 음악이 안 나와요"),
                 result.optBoolean("checked", true) ? "" : "notices", BuddyMisses.NOT_PLAYING);
         });
         return new BuddyVoice.Outcome("", true, null);
+    }
+    /**
+     * 들퍼레 하이파이 (HiFiRunner over YouTube Music's session): done and checked before 퍼레 speaks (a few seconds at most), its
+     * own sentence said; what it could not do is said with the tap that fixes it (알림 접근, the Play Store).
+     */
+    private static BuddyVoice.Outcome hifi(Context context, JSONObject act, boolean overlay) {
+        JSONObject r = HiFiRunner.call(context, act, overlay);
+        if (r.optBoolean("ok")) return new BuddyVoice.Outcome(r.optString("did"), false, null);
+        String fix = r.optString("fix");
+        return fail(r.optString("why", "유튜브 뮤직을 조작하지 못했어요"), "store".equals(fix) ? "store:YouTube Music" : fix);
     }
     /** How long a player is given to start playing what it was asked to find (MediaPlay waits this long for its session). */
     static final long PLAYING_MS = 6000;
@@ -893,6 +1174,10 @@ final class BuddyActs {
         } catch (RuntimeException refused) { return fail("밝기를 못 바꿨어.", ""); }
     }
     /** After a start: nothing to add when it opened, the way to open it when Android only let a notification through. */
+    /** started, saying what was opened (said: "" for nothing) when it opened. */
+    private static BuddyVoice.Outcome saying(Context context, String route, String said) {
+        return DeviceActionRunner.started(route) ? new BuddyVoice.Outcome(said, true, null) : started(context, route, said, true);
+    }
     private static BuddyVoice.Outcome started(Context context, String route, String opened, boolean leaves) {
         if (DeviceActionRunner.started(route)) return new BuddyVoice.Outcome("", leaves, null);
         return "locked".equals(route) ? fail("화면이 잠겨 있어서 못 열었어. 잠금을 풀고 다시 말해 줘.", "") : fail("지금은 바로 열 수가 없어. 다른 앱 위에 표시 권한을 켜 주면 바로 열 수 있어.", "overlay");
@@ -910,9 +1195,10 @@ final class BuddyActs {
 
     /** Names people say for apps whose label is in another script or a nickname. */
     private static final Map<String, String> APP_ALIASES = Map.ofEntries(Map.entry("유튜브", "youtube"), Map.entry("크롬", "chrome"), Map.entry("인스타", "instagram"),
-        Map.entry("인스타그램", "instagram"), Map.entry("넷플릭스", "netflix"), Map.entry("디스코드", "discord"), Map.entry("카톡", "카카오톡"), Map.entry("지메일", "gmail"),
+        Map.entry("인스타그램", "instagram"), Map.entry("유튜브뮤직", "youtubemusic"), Map.entry("유튜브음악", "youtubemusic"), Map.entry("와이티뮤직", "ytmusic"), Map.entry("넷플릭스", "netflix"), Map.entry("디스코드", "discord"), Map.entry("카톡", "카카오톡"), Map.entry("지메일", "gmail"),
         Map.entry("구글지도", "지도"), Map.entry("구글맵", "지도"), Map.entry("트위터", "x"), Map.entry("페이스북", "facebook"), Map.entry("스포티파이", "spotify"),
-        Map.entry("테슬라", "tesla"), Map.entry("바이낸스", "binance"), Map.entry("챗지피티", "chatgpt"), Map.entry("클로드", "claude"), Map.entry("제미나이", "gemini"));
+        Map.entry("테슬라", "tesla"), Map.entry("바이낸스", "binance"), Map.entry("챗지피티", "chatgpt"), Map.entry("클로드", "claude"), Map.entry("제미나이", "gemini"),
+        Map.entry("트레이딩뷰", "tradingview"), Map.entry("트뷰", "tradingview"));
     /** The launchable app a spoken name means, among every profile's apps. */
     static LauncherActivityInfo findApp(Context context, String spoken) {
         LauncherApps launcher = context.getSystemService(LauncherApps.class); if (launcher == null) return null;
@@ -952,8 +1238,22 @@ final class BuddyActs {
      * while a song plays). Off the main thread.
      */
     static String oneApp(Context context, String spoken, boolean exactOnly) {
+        // This app's own screen by a name only it goes by ("AI 브라우저", "들퍼레 브라우저"): open_app takes it there (ownScreen).
+        String own = dev.jun.gyeot.core.AppNavigation.ownScreenNamed(spoken);
+        if (!own.isEmpty() && dev.jun.gyeot.core.AppNavigation.ownFirst(spoken)) return spoken.strip();
         java.util.List<String> labels = labels(context);
-        return labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly);
+        String app = labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly || !own.isEmpty());
+        // No installed app, but this app's own screen by its whole name ("마이튜브 켜 줘", "브라우저 열어 줘"): there.
+        if (app == null && !own.isEmpty()) return spoken.strip();
+        return app;
+    }
+    /**
+     * The installed app whose label is the spoken name or its known alias (트레이딩뷰 → TradingView), as shown; null otherwise,
+     * never a guess by sound nor this app's own screens: 음성조작's order on a named app's screen (VoiceWords.appsNamed). Off the main thread.
+     */
+    static String installedApp(Context context, String spoken) {
+        java.util.List<String> labels = labels(context);
+        return labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, true);
     }
     /** Tests put their own installed labels here (null: the launcher's). */
     static java.util.function.Supplier<java.util.List<String>> installed;

@@ -51,6 +51,56 @@ public class SchoolSetupTests {
         assertFalse(tools.run(TeacherTools.PLAY, new JSONObject().put("query", " ")).optBoolean("ok"));
     }
 
+    /**
+     * 웹 검색 (준: "검색을해봐" → "지금 이 채팅에서는 웹을 실시간으로 검색할 수 없어요"): the teacher's request carries the provider's search
+     * where the connection has it, made when the student asks; the pages come under the answer; a connection without search
+     * says so when asked, and Antigravity is never told it has none.
+     */
+    @Test public void aTeacherSearchesTheWeb() throws Exception {
+        String ask = "검색을해봐";
+        dev.jun.gyeot.core.MainRequest gpt = SchoolActivity.request("너는 선생님이야.", "학생: " + ask, dev.jun.gyeot.core.WorkBook.CHATGPT, ask);
+        assertTrue("ChatGPT searches", gpt.search());
+        assertTrue("and is made to when asked", gpt.always());
+        assertTrue(gpt.instructions(), gpt.instructions().contains("웹 검색으로 찾아보고") && gpt.instructions().contains("'검색할 수 없다'고 하지 마"));
+        assertTrue("the search stays when the request is fitted to the connection", gpt.fitting(dev.jun.gyeot.core.WorkBook.CHATGPT).search());
+        dev.jun.gyeot.core.MainRequest plain = SchoolActivity.request("s", "t", dev.jun.gyeot.core.WorkBook.CHATGPT, "피타고라스 정리 알려줘");
+        assertTrue("search offered on every question", plain.search());
+        assertFalse("but made only when asked", plain.always());
+        for (String engine : new String[]{dev.jun.gyeot.core.WorkBook.CLAUDE, dev.jun.gyeot.core.WorkBook.GEMINI}) {
+            dev.jun.gyeot.core.MainRequest r = SchoolActivity.request("s", "t", engine, ask);
+            assertTrue(engine, r.search() && r.fetch() && !r.always());
+        }
+        assertTrue(SchoolActivity.request("s", "t", dev.jun.gyeot.core.WorkBook.GROK, ask).search());
+        dev.jun.gyeot.core.MainRequest nim = SchoolActivity.request("s", "t", dev.jun.gyeot.core.WorkBook.NIM, ask);
+        assertFalse(nim.search());
+        assertTrue(nim.instructions(), nim.instructions().contains("검색하지 못한다고") && nim.instructions().contains("모델 줄"));
+        dev.jun.gyeot.core.MainRequest agy = SchoolActivity.request("s", "t", dev.jun.gyeot.core.WorkBook.ANTIGRAVITY, ask);
+        assertFalse(agy.instructions(), agy.instructions().contains("웹 검색:"));
+
+        // The pages under the answer, cited first, each once, none the answer already links; brackets in titles stay text.
+        JSONArray pages = new JSONArray()
+            .put(new JSONObject().put("uri", "https://example.org/lean(proof)").put("title", "[Lean] 증명"))
+            .put(new JSONObject().put("uri", "https://www.anthropic.com/news/proof").put("title", "Anthropic 소식").put("cited", true))
+            .put(new JSONObject().put("uri", "https://www.anthropic.com/news/proof").put("title", "Anthropic 소식"))
+            .put(new JSONObject().put("uri", "https://already.example/x").put("title", "이미 있음"));
+        String shown = SchoolActivity.shown(new MainAdapters.Reply("찾아봤어요. [원문](https://already.example/x)", pages, ""), gpt, true);
+        assertTrue(shown, shown.startsWith("찾아봤어요.") && shown.contains("\n\n출처\n- ["));
+        assertTrue(shown, shown.indexOf("anthropic.com/news/proof") < shown.indexOf("example.org"));
+        assertEquals(shown, shown.indexOf("anthropic.com/news/proof"), shown.lastIndexOf("anthropic.com/news/proof"));
+        assertTrue(shown, shown.contains("(https://example.org/lean%28proof%29)") && !shown.contains("[[") && !shown.contains("[Lean]"));
+        assertEquals(shown, shown.indexOf("already.example/x"), shown.lastIndexOf("already.example/x"));
+        assertEquals("no pages: the answer as it was", "답", SchoolActivity.shown(new MainAdapters.Reply("답", new JSONArray(), ""), gpt, true));
+        // A search asked for that did not happen says so; one not asked for does not.
+        MainAdapters.Reply refused = new MainAdapters.Reply("검색 없이 답", new JSONArray(), "").withoutSearch();
+        assertTrue(SchoolActivity.shown(refused, gpt, true).endsWith(SchoolBook.UNSEARCHED));
+        assertFalse(SchoolActivity.shown(refused, plain, false).contains(SchoolBook.UNSEARCHED));
+
+        for (String yes : new String[]{"검색을해봐", "검색해 줘", "인터넷에서 찾아봐", "찾아 줄래?", "최신 뉴스 알려줘", "출처가 어디야", "그거 사실이야?", "구글링 해봐", "search it"})
+            assertTrue(yes, SchoolBook.searchAsked(yes));
+        for (String no : new String[]{"피타고라스 정리 알려줘", "정보처리기사 공부법", "뉴스 영어 표현 알려줘", "구글 시트 사용법", "찾기 문제 풀어 볼래", "", null})
+            assertFalse(no, SchoolBook.searchAsked(no));
+    }
+
     @Test public void theFillTakesTheRequestAndAWayOfTalking() {
         String asked = SchoolBook.fillInput("세상의 모든 궁금증을 친절하게 알려 주는 선생님", "", "", "", "", true);
         assertTrue(asked, asked.contains("세상의 모든 궁금증") && asked.contains("다른 안"));

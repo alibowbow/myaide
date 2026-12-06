@@ -431,8 +431,10 @@ public final class AssistantService extends Service {
         // 음성 비서 엔진: on GPT or Grok the call needs that voice's sign-in or key, not the Gemini key. Interpretation and
         // dictation are always Gemini's.
         RealtimeVoice.Kind engine = ASSISTANT.equals(mode) ? store.assistantRealtime() : null;
-        if (engine != null && !VoiceCredentials.usable(store, engine)) throw new IllegalStateException(VoiceCredentials.assistantMissing(engine));
-        String key = engine == null ? key() : store.secrets.get();
+        if (engine != null && !VoiceCredentials.usable(store, engine)) throw new IllegalStateException(VoiceCredentials.assistantMissing(store, engine));
+        // 통역 on GPT Realtime Translate needs an OpenAI key, not the Gemini key (core/OpenAiVoice).
+        boolean gptInterpreter = INTERPRETER.equals(mode) && dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine()) && OpenAiVoices.usable(store);
+        String key = engine == null && !gptInterpreter ? key() : store.secrets.get();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw new IllegalStateException("음성 시작에는 마이크 권한이 필요해요.");
         if (store.recording) throw new IllegalStateException("녹음 중에는 음성 대화를 시작할 수 없어요. 녹음을 멈춘 뒤 시작해 주세요.");
         // One microphone: the main chat's spoken conversation ends first (what it said stays in the chat), however this call started.
@@ -876,9 +878,13 @@ public final class AssistantService extends Service {
                     // A retry refused for the very same reason shows that the setting it went without was not what was refused.
                     if (!ready[0]) refusedSettings.failed(reason);
                     // A model that does not take background function calls: connect again with blocking think_deeply and work_* tools.
-                    if (!translating && !GeminiProtocol.extended(voiceOptions.model) && !ready[0] && ASSISTANT.equals(store.voiceMode) && !voiceOptions.browserOnly && voiceOptions.thinkAsync && Think.asyncRefused(reason)) { reconnectBlockingThink(epoch, reason); return; }
+                    // 4 Live thinking with a level declares every call in the background: refused, it goes on in its fast mode (no level).
+                    if (!translating && !ready[0] && !GeminiProtocol.extended(voiceOptions.model) && GeminiProtocol.deep(voiceOptions) && Think.asyncRefused(reason)) { reconnectWithoutDepth(epoch, reason); return; }
+                    if (!translating && !GeminiProtocol.deep(voiceOptions) && !ready[0] && ASSISTANT.equals(store.voiceMode) && !voiceOptions.browserOnly && voiceOptions.thinkAsync && Think.asyncRefused(reason)) { reconnectBlockingThink(epoch, reason); return; }
                     // The chosen voice is not one this model offers: connect again with the model's own voice (the setting is kept).
                     if (!translating && !ready[0] && !voiceOptions.voice.isBlank() && GeminiProtocol.voiceRefused(reason)) { reconnectWithDefaultVoice(epoch, reason); return; }
+                    // Gemini 4 Live refused the thinking level at setup: connect again without it (its own default depth).
+                    if (!translating && !ready[0] && !GeminiProtocol.extended(voiceOptions.model) && GeminiProtocol.depth(voiceOptions) && dev.jun.gyeot.core.LiveRefusals.namesThinking(reason)) { reconnectWithoutDepth(epoch, reason); return; }
                     // 2.5 Flash refused its thinking switched off: connect again with Google's own thinking setting.
                     if (!translating && !ready[0] && GeminiProtocol.quickAnswer(store.voiceMode, voiceOptions) && GeminiProtocol.thinkingRefused(reason)) { reconnectWithThinking(epoch, reason); return; }
                     // Only a refusal at setup can be about search being unavailable; later quota errors are usage limits.
@@ -886,6 +892,8 @@ public final class AssistantService extends Service {
                     // Failing without search too means the model itself is over its limit; search is not to blame.
                     searchRefusal = null;
                     if (!translating && quota && switchModel(epoch)) return;
+                    // The chosen Live model is not open to this key (not found, not offered for Live): the next one, as for a spent limit.
+                    if (!translating && !ready[0] && GeminiProtocol.modelRefused(reason) && switchModel(epoch, "이 키로 열리지 않아")) return;
                     if (ready[0] && quota) { voiceError(epoch, GeminiProtocol.explainUsageLimit(reason)); return; }
                     // Resume dropped connections once the key and model are proven; first-connect failures are reported as is,
                     // unless the network is gone: then they wait for it.
@@ -912,11 +920,27 @@ public final class AssistantService extends Service {
         finishVoiceCaptions = commit;
         translationCaptionCommit = translating ? () -> { if (live(epoch, session)) commit.run(); } : null;
         // A realtime voice's model goes here only (AppStore.modelLabel names it), never into voiceOptions.model.
-        store.connectedVoiceModel = translating ? GeminiProtocol.TRANSLATE : gptLive ? dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL : realtime != null ? realtime.model : voiceOptions.model;
+        store.connectedVoiceModel = translating ? GeminiProtocol.translateModel() : gptLive ? dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL : realtime != null ? store.realtimeModel(realtime) : voiceOptions.model;
         session.connect(translating ? "" : resume);
+    }
+    /** GPT 통역 refused this call (a key, its model or its money): the rest of the call is Gemini's. */
+    private long gptInterpreterRefusedEpoch = -1;
+    /**
+     * Whether this call's interpreter is GPT Realtime Translate: 준 picked it, an OpenAI key is there, it speaks every target
+     * (not Thai or Arabic), and it did not refuse this call. Otherwise Gemini, with why in the phone log once.
+     */
+    private boolean gptInterprets(long epoch, dev.jun.gyeot.core.InterpreterConfig pair) {
+        if (!dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine()) || gptInterpreterRefusedEpoch == epoch) return false;
+        String why = !OpenAiVoices.usable(store) ? "OpenAI API 키가 없어"
+            : !dev.jun.gyeot.core.OpenAiVoice.unspoken(pair.targets()).isEmpty() ? dev.jun.gyeot.core.InterpreterConfig.label(dev.jun.gyeot.core.OpenAiVoice.unspoken(pair.targets()).get(0)) + "로는 GPT가 통역하지 못해" : "";
+        if (why.isEmpty()) return true;
+        store.phoneLog("  · 통역 · " + why + " Gemini Live Translate로 통역해요");
+        store.status(why + " Gemini로 통역해요");
+        return false;
     }
     private void connectInterpreter(long epoch) {
         dev.jun.gyeot.core.InterpreterConfig pair = voiceOptions.interpreter;
+        boolean gpt = gptInterprets(epoch, pair);
         java.util.Map<String, StringBuilder> lines = new java.util.LinkedHashMap<>();
         Runnable commit = () -> {
             for (var line : lines.entrySet()) {
@@ -926,7 +950,7 @@ public final class AssistantService extends Service {
             lines.clear(); store.interim = ""; store.outputDraft = ""; store.changed();
         };
         TranslationSession[] self = new TranslationSession[1];
-        TranslationSession session = new TranslationSession(voiceKey, pair, new TranslationSession.Listener() {
+        TranslationSession.Listener heard = new TranslationSession.Listener() {
             private String name(String language, boolean translated) {
                 String side = pair.a.equals(language) ? "A" : pair.b.equals(language) ? "B" : "";
                 return side.isEmpty() ? "원문" : side + (translated ? "에게 · " : " · ") + dev.jun.gyeot.core.InterpreterConfig.label(language);
@@ -965,14 +989,30 @@ public final class AssistantService extends Service {
             @Override public void goAway() { main.post(() -> { if (liveTranslation(epoch, self[0])) resumeVoice(epoch, true); }); }
             @Override public void failed(String reason, boolean retryable) { main.post(() -> {
                 if (!liveTranslation(epoch, self[0])) return;
+                // GPT Realtime Translate did not open (the key, its model, its money): Gemini for the rest of the call, said once.
+                if (gpt && !voiceEverReady && !retryable) {
+                    gptInterpreterRefusedEpoch = epoch;
+                    store.phoneLog("  · 통역 · GPT 통역이 열리지 않아 Gemini Live Translate로 연결 · " + reason);
+                    store.status("GPT 통역이 열리지 않아 Gemini로 연결하는 중…");
+                    main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && interpreter == self[0]) connectInterpreter(epoch); });
+                    return;
+                }
+                // 4 Live Translate not opened for this key (no such model for it, or its free-tier limit): 3.5 Live Translate, once.
+                if (!gpt && !voiceEverReady && GeminiProtocol.translateRefused(reason)) {
+                    store.phoneLog("  · 통역 · Gemini 4 Live Translate가 이 키로 열리지 않아 3.5 Live Translate로 연결 · " + GeminiProtocol.explain(reason));
+                    store.status("4 Live Translate가 열리지 않아 3.5 Live Translate로 연결하는 중…");
+                    main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && interpreter == self[0]) connectInterpreter(epoch); });
+                    return;
+                }
                 if (retryable && (voiceEverReady || store.voiceNetwork.offline())) resumeVoice(epoch, false);
-                else voiceError(epoch, "Live Translate 연결: " + GeminiProtocol.explain(reason));
+                else voiceError(epoch, gpt ? reason : "Live Translate 연결: " + GeminiProtocol.explain(reason));
             }); }
-        });
+        };
+        TranslationSession session = gpt ? new TranslationSession(pair, heard, GptTranslate.factory(store, pair)) : new TranslationSession(voiceKey, pair, heard);
         self[0] = session; interpreter = session;
         finishVoiceCaptions = commit;
         translationCaptionCommit = () -> { if (liveTranslation(epoch, session)) commit.run(); };
-        store.connectedVoiceModel = GeminiProtocol.TRANSLATE;
+        store.connectedVoiceModel = gpt ? dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL : GeminiProtocol.translateModel();
         session.connect();
     }
     /**
@@ -980,8 +1020,8 @@ public final class AssistantService extends Service {
      * connects is search remembered as refused (in ready); if it fails too, the usual error path explains the model's limit.
      */
     private void reconnectWithoutSearch(long epoch, String reason) {
-        searchRefusal = reason; String model = voiceOptions.model; boolean defaultVoice = voiceOptions.voice.isBlank();
-        voiceOptions = store.options(!captionsOn, model); voiceOptions.greeted = callGreets; voiceOptions.search = false; voiceOptions.searchDelegate = store.searchWanted(); store.appliedSettings = store.sessionSettings();
+        searchRefusal = reason; String model = voiceOptions.model; boolean defaultVoice = voiceOptions.voice.isBlank(), depthRefused = voiceOptions.depthRefused;
+        voiceOptions = store.options(!captionsOn, model); voiceOptions.depthRefused = depthRefused; voiceOptions.greeted = callGreets; voiceOptions.search = false; voiceOptions.searchDelegate = store.searchWanted(); store.appliedSettings = store.sessionSettings();
         // A voice this model refused moments ago stays out, as on the connection just refused: asking again would only be refused.
         if (defaultVoice) voiceOptions.voice = "";
         closeVoiceConnection();
@@ -994,6 +1034,13 @@ public final class AssistantService extends Service {
         voiceOptions.voice = "";
         closeVoiceConnection();
         voiceHandle = ""; store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status("고른 목소리를 이 모델이 받지 않아 기본 목소리로 연결하는 중…");
+        main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
+    }
+    private void reconnectWithoutDepth(long epoch, String reason) {
+        voiceOptions.depthRefused = true;
+        store.phoneLog("  · " + AppStore.modelLabel(voiceOptions.model) + "가 생각 깊이·백그라운드 도구를 거절 · 빠른 모드(생각 깊이 없이)로 다시 연결 · " + RealtimeVoice.masked(reason));
+        closeVoiceConnection();
+        voiceHandle = ""; store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status("음성 연결을 생각 깊이 없이 다시 연결하는 중…");
         main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
     }
     private void reconnectWithThinking(long epoch, String reason) {
@@ -1016,7 +1063,8 @@ public final class AssistantService extends Service {
      * The voice model is out of quota: mark it for an hour and continue on the next offered model (3.8 → 3.1 → 2.5), carrying
      * the recent conversation in its instructions. False when no other model is left.
      */
-    private boolean switchModel(long epoch) {
+    private boolean switchModel(long epoch) { return switchModel(epoch, "한도가 다 차서"); }
+    private boolean switchModel(long epoch, String why) {
         String from = voiceOptions.model;
         store.markExhausted(from);
         String next = store.activeModel();
@@ -1024,7 +1072,7 @@ public final class AssistantService extends Service {
         closeVoiceConnection();
         voiceOptions = store.options(!captionsOn); voiceOptions.greeted = callGreets; voiceOptions.recap = recap(); store.appliedSettings = store.sessionSettings();
         voiceHandle = "";
-        String notice = AppStore.modelLabel(from) + " 한도가 다 차서 " + AppStore.modelLabel(next) + "(으)로 이어갈게요";
+        String notice = AppStore.modelLabel(from) + " " + why + " " + AppStore.modelLabel(next) + "(으)로 이어갈게요";
         store.voiceLink = dev.jun.gyeot.core.VoiceLink.RECONNECTING; store.status(notice + "…"); store.transcript("안내", notice + ".");
         main.post(() -> { if (epoch == voiceEpoch && store.voiceActive && noVoiceConnection()) connectVoice(epoch, ""); });
         return true;
@@ -1374,18 +1422,15 @@ public final class AssistantService extends Service {
                 boolean idleRoom = !WorkBook.RUNNING.equals(existing.optString("state")) && !dev.jun.gyeot.core.WorkCheckpoint.PAUSED.equals(existing.optString("state"))
                     && (held == null || !held.optBoolean("readOnly"));
                 if (idleRoom) { store.status("멈춰 있던 대기 지시부터 순서대로 실행해요."); store.changed(); main.post(() -> nextWork(threadId)); return threadId; }
-                store.status(editLater ? "지금 하는 일이 끝나면 그림을 이어서 고칠게요." : "추가 지시를 저장했어요. 같은 AI의 작업은 현재 처리 뒤 다음 단계에 반영해요.");
+                store.status(editLater ? "지금 하는 일이 끝나면 그림을 이어서 고칠게요." : "추가 지시를 저장했어요. AI가 다음 단계로 넘어갈 때 바로 전해요.");
                 store.changed(); return threadId;
             } catch (Exception e) { store.error(message(e, "추가 지시를 보관하지 못했어요.")); return ""; }
         }
         // Only past the pool's large safety ceiling (WorkRoomPool.WAITING): ordinary use waits its turn, never refused.
         if (directPicture == null && !works.hasRoom()) { store.error("작업창 요청이 " + dev.jun.gyeot.core.WorkRoomPool.CEILING + "개 넘게 쌓였어요. 일부가 끝난 뒤 추가해 주세요."); return ""; }
         ScopedModels submittedModels = ScopedModels.frozen(store, selectionSnapshot);
-        JSONArray teamProfiles;
-        try {
-            if (directPicture == null && WorkBook.CHATGPT.equals(engine)) submittedModels.speed(selectedModel);
-            teamProfiles = new TeamRoster(store, submittedModels).forTurn();
-        } catch (Exception e) { store.error(message(e, "GPT 속도 설정을 다시 확인해 주세요.")); idle(); return ""; }
+        try { if (directPicture == null && WorkBook.CHATGPT.equals(engine)) submittedModels.speed(selectedModel); }
+        catch (Exception e) { store.error(message(e, "GPT 속도 설정을 다시 확인해 주세요.")); idle(); return ""; }
         long now = System.currentTimeMillis(); JSONObject thread;
         try {
             // Main delegation retains the account explicitly confirmed in its journal, never a later account.
@@ -1436,13 +1481,12 @@ public final class AssistantService extends Service {
         String effort = selectedEffort;
         boolean search = store.webSearch(engine), code = store.workCode(), draw = !mainScoped && WorkBook.CHATGPT.equals(engine) && store.workImages();
         store.workOpen = id; workQueued++; holdWake(); foreground(); store.changed();
-        int teamParallel = submittedModels.teamParallel(); boolean teamEnabled = submittedModels.teamEnabled(), teamFallback = submittedModels.teamFallback(), teamAutomatic = submittedModels.teamAutomatic();
         Control control = new Control(); workRuns.put(id, control); String grokAccount = store.grok.accountId(); long nimGeneration = store.nim.generation();
         store.workProgress.begin(id, control, SystemClock.elapsedRealtime());
         store.workLive.begin(id, control, WorkBook.author(engine), model);
         store.workStages.put(id, directPicture == null ? "차례를 기다리는 중" : "이미지 생성 대기 중");
         store.workProgress.stage(id, control, store.workStages.get(id), SystemClock.elapsedRealtime());
-        try { executeRoom(id, engine, model, control, directPicture != null, () -> runWork(id, engine, model, effort, clock, search, code, draw, directPicture, control, grokAccount, nimGeneration, teamProfiles, teamParallel, teamEnabled, teamFallback, teamAutomatic)); }
+        try { executeRoom(id, engine, model, control, directPicture != null, () -> runWork(id, engine, model, effort, clock, search, code, draw, directPicture, control, grokAccount, nimGeneration)); }
         catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), new IllegalStateException("생성 요청이 가득 찼어요. 잠시 뒤 다시 요청해 주세요."), false, ""); }
         return id;
     }
@@ -1482,7 +1526,7 @@ public final class AssistantService extends Service {
             store.workProgress.stage(id, control, "차례를 기다리는 중 · " + how, SystemClock.elapsedRealtime());
             String account = store.grok.accountId(); long generation = store.nim.generation();
             try { executeRoom(id, engine, model, control, false, () -> runWork(id, engine, model, effort, GeminiProtocol.clock(ZonedDateTime.now()), checkpoint.optBoolean("search"), false, false,
-                null, control, account, generation, new JSONArray(), 1, false, false, false)); }
+                null, control, account, generation)); }
             catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), e, false, ""); }
         }
         // A room the update cut that could not go on after all (no free place, its AI connection changed, past its recoveries):
@@ -1571,7 +1615,7 @@ public final class AssistantService extends Service {
         if (picture) generations.execute(task);
         else if (!works.execute(control, task)) throw new java.util.concurrent.RejectedExecutionException("작업창 대기열이 가득 찼어요.");
     }
-    private void runWork(String id, String engine, String model, String effort, String clock, boolean search, boolean code, boolean draw, JSONObject directPicture, Control control, String grokAccount, long nimGeneration, JSONArray teamProfiles, int teamParallel, boolean teamEnabled, boolean teamFallback, boolean teamAutomatic) {
+    private void runWork(String id, String engine, String model, String effort, String clock, boolean search, boolean code, boolean draw, JSONObject directPicture, Control control, String grokAccount, long nimGeneration) {
         // The room's own repository when it chose one with the composer's picker, else 기본 저장소.
         dev.jun.gyeot.core.GitHubTools github = store.githubTools(id);
         JSONObject thread = WorkBook.find(store.works(), id);
@@ -1736,7 +1780,7 @@ public final class AssistantService extends Service {
             String prompt = WorkBook.request(thread), title = thread.optString("title");
             // GitHub runs on the phone (GitHubRunner) for every engine, so the token never goes to an AI company.
             GitHubRunner repos = github == null ? null : new GitHubRunner(github, control.request,
-                () -> control.stopped || (recovering || mainDelegated || voiceDelegated) && !expectedConnection.equals(store.workConnectionFingerprint(engine)) || WorkBook.NIM.equals(engine) && store.nim.generation() != nimGeneration);
+                () -> control.stopped || (recovering || mainDelegated || voiceDelegated) && !expectedConnection.equals(store.workConnectionFingerprint(engine)) || WorkBook.NIM.equals(engine) && store.nim.generation() != nimGeneration).chosen();
             if (directPicture != null) {
                 if (!draw) throw new IllegalStateException("그림 그리기가 꺼져 있어요. 설정 → AI 역할에서 켜거나 입력창의 + → 이미지 옵션을 적용한 뒤 보내 주세요.");
                 onStage.accept(directPicture.optBoolean("codex") ? "Codex에서 그림 그리는 중" : "OpenAI에서 그림 그리는 중");
@@ -1752,10 +1796,19 @@ public final class AssistantService extends Service {
                 // Only the run a schedule started counts as 예약 in the usage ledger (the room keeps the schedule's tag for good); the rest as 작업창.
                 boolean scheduled = thread.optJSONObject("schedule") != null && !run.isBlank() && run.equals(thread.optString("scheduleRun"));
                 TeamModels models = new TeamModels(store, scheduled ? UsageLedger.SCHEDULE : UsageLedger.WORK);
-                dev.jun.gyeot.core.ModelRouting routing = new dev.jun.gyeot.core.ModelRouting(teamProfiles, teamFallback);
-                if (teamEnabled && !dev.jun.gyeot.core.TeamPlan.enabled(teamProfiles).isEmpty())
-                    team[0] = new TeamTools(store, id, models, teamProfiles, teamParallel, routing, day, teamAutomatic, control,
-                        reports -> updateWorkTeam(id, control, reports, null));
+                // The agent team (core/TeamCrew): the room's 위임 방식 and the roles' models (TeamSeats), never for a read-only
+                // recovery. The lead's 실패하면 (the 팀장 row) only for a run on no pinned connection: a run the main chat or
+                // the voice delegated stays on the account confirmed when it was asked.
+                JSONObject chosen = checkpoint == null ? null : checkpoint.optJSONObject(ScopedModels.KEY);
+                ScopedModels roomModels = chosen == null ? null : ScopedModels.frozen(store, chosen);
+                TeamSeats seats = new TeamSeats(store);
+                seats.migrate();
+                String teamMode = roomModels == null ? dev.jun.gyeot.core.TeamCrew.SOLO : roomModels.teamMode();
+                java.util.List<TeamSeats.Seat> crew = recovering || roomModels == null || !dev.jun.gyeot.core.TeamCrew.delegates(teamMode) ? java.util.List.of() : seats.plan(roomModels);
+                JSONArray leadChain = recovering || mainDelegated || voiceDelegated || roomModels == null ? new JSONArray() : seats.leadChain(roomModels, engine);
+                dev.jun.gyeot.core.ModelRouting routing = new dev.jun.gyeot.core.ModelRouting(leadChain, leadChain.length() > 0);
+                if (!crew.isEmpty())
+                    team[0] = new TeamTools(store, id, models, teamMode, crew, day, control, reports -> updateWorkTeam(id, control, reports, null), store.teamMembers.get(id));
                 if (!recovering) browser[0] = new BrowserWorkTools(this, store, id, run, () -> {
                         control.check(); JSONObject owner = WorkBook.find(store.works(),id);
                         if (destroying || workRuns.get(id) != control || !dev.jun.gyeot.core.WorkCheckpoint.matches(owner,run)) throw new java.util.concurrent.CancellationException();
@@ -1807,9 +1860,20 @@ public final class AssistantService extends Service {
                     saveWorkCheckpoint(id, run, draft.toString(), tool, target, outcome, control));
                 JSONObject submittedModels = checkpoint == null ? null : checkpoint.optJSONObject(ScopedModels.KEY);
                 String submittedSpeed = WorkBook.CHATGPT.equals(engine) && submittedModels != null ? ScopedModels.frozen(store, submittedModels).speed(model) : "standard";
-                JSONObject lead = obj("strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", effort, "speed", submittedSpeed, "speedConsentEpoch", submittedModels == null ? "" : submittedModels.optString("speedConsentEpoch"));
+                // 생각 깊이 자동: a free model rates the request (core/EffortJudge, at most 1.5초); the level chosen by hand when it cannot.
+                String leadEffort = effort;
+                if (!recovering && roomModels != null && roomModels.autoEffort()) {
+                    onStage.accept("생각 깊이 고르는 중");
+                    EffortJudges.Verdict verdict = EffortJudges.judge(store, prompt, "작업창", new TeamRoster(store).profile(engine, model), scheduled ? UsageLedger.SCHEDULE : UsageLedger.WORK);
+                    if (verdict != null) { leadEffort = verdict.level(); notes.add(verdict.note(WorkBook.CHATGPT.equals(engine) || WorkBook.OPENAI.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptLabel(leadEffort) : dev.jun.gyeot.core.Reasoning.label(leadEffort))); }
+                    onStage.accept("생각하는 중");
+                }
+                JSONObject lead = obj("strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", leadEffort, "speed", submittedSpeed, "speedConsentEpoch", submittedModels == null ? "" : submittedModels.optString("speedConsentEpoch"));
                 JSONArray switches = new JSONArray();
-                dev.jun.gyeot.core.ModelRouting.Answer<WorkClient.Result> routed = routing.run(lead, (profile, handoff) -> {
+                // The conversation the lead answers: the room's, then (after its team's reports came) its answer and the app's notice.
+                java.util.concurrent.atomic.AtomicReference<JSONArray> talk = new java.util.concurrent.atomic.AtomicReference<>(turns);
+                String[] box = {container};
+                dev.jun.gyeot.core.ModelRouting.Attempt<WorkClient.Result> answer = (profile, handoff) -> {
                     String actual = profile.optString("engine"), selected = profile.optString("model");
                     servedEngine[0] = actual; servedModel[0] = selected;
                     if (handoff) { draft.setLength(0); shown[0] = 0; }
@@ -1818,15 +1882,36 @@ public final class AssistantService extends Service {
                     recoveryConnection.run();
                     if (!recovering && (code || draw)) saveWorkCheckpoint(id, run, draft.toString(), "provider_tools", "", "unknown", control);
                     // The background is sized for the model that answers: a handoff after a usage limit may go to a smaller window.
-                    return models.run(profile, day, turns, context + store.workBackground(asked, actual, selected) + (handoff ? ledger.handoff() : ""),
+                    return models.run(profile, day, talk.get(), context + store.workBackground(asked, actual, selected) + (handoff ? ledger.handoff() : ""),
                         recovering ? search && store.webSearch(actual) : store.webSearch(actual), code, WorkBook.CHATGPT.equals(actual) && draw, ledger,
-                        handoff ? "" : container, id, painter(control), onText, onStage, onActivity, control, steering);
-                }, control::check, event -> {
+                        handoff ? "" : box[0], id, painter(control), onText, onStage, onActivity, control, steering);
+                };
+                java.util.function.Consumer<JSONObject> switched = event -> {
                     switches.put(event); updateWorkTeam(id, control, null, dev.jun.gyeot.core.Jsons.copy(switches));
                     String next = event.optString("to");
                     onStage.accept(next.isBlank() ? event.optString("from") + " 사용 한도 도달" : event.optString("from") + " 한도 도달 → " + next + "로 이어서 진행");
-                });
+                };
+                dev.jun.gyeot.core.ModelRouting.Answer<WorkClient.Result> routed = routing.run(lead, answer, control::check, switched);
                 result = routed.value();
+                // Members still at work when the lead answered: the app waits for their reports and hands them to the lead as its
+                // notice (never the user's words: the run's authority stays the stored room's), until nothing is outstanding.
+                String said = result.text; JSONObject answering = routed.profile();
+                while (team[0] != null && team[0].outstanding()) {
+                    control.check();
+                    onStage.accept("팀원 보고를 기다리는 중");
+                    String notice = team[0].followUp();
+                    control.check();
+                    JSONArray next = dev.jun.gyeot.core.Jsons.copy(talk.get());
+                    next.put(obj("role", "assistant", "content", said == null || said.isBlank() ? "(팀원에게 맡겼어요.)" : said));
+                    next.put(obj("role", "user", "content", notice));
+                    talk.set(next);
+                    if (!result.container.isBlank()) box[0] = result.container;
+                    if (draft.length() > 0) draft.append("\n\n");
+                    onStage.accept("팀원 보고를 정리하는 중");
+                    dev.jun.gyeot.core.ModelRouting.Answer<WorkClient.Result> more = routing.run(answering, answer, control::check, switched);
+                    said = more.value().text; answering = more.profile();
+                    result = result.followedBy(more.value());
+                }
             }
             JSONObject outputOwner = WorkBook.find(store.works(), id);
             if (outputOwner != null && !outputOwner.optString("mainOrigin").isBlank() && result.images.length() > 0)
@@ -1859,7 +1944,8 @@ public final class AssistantService extends Service {
                         if (name == null) { ClaudeClient.delete(store.claude, file.optString("file")); saved.put(obj("name", made.name, "error", "설치·실행 파일은 받지 않아요.")); continue; }
                     } else {
                         if (name == null) { saved.put(obj("name", file.optString("name"), "error", "설치·실행 파일은 받지 않아요.")); continue; }
-                        bytes = WorkClient.download(store.openai, file.optString("container"), file.optString("file"), control.request);
+                        // The sandbox is the account's that ran the code: OpenAI API's key or ChatGPT's.
+                        bytes = WorkClient.download(store.gpt(servedEngine[0]), file.optString("container"), file.optString("file"), control.request);
                     }
                     saved.put(obj("name", name, "uri", saveDownload(name, bytes).toString(), "size", bytes.length));
                     // Kept on the phone now; the copy in the Anthropic account's file storage is not needed any more.
@@ -1867,7 +1953,12 @@ public final class AssistantService extends Service {
                 } catch (Exception e) { saved.put(obj("name", name == null || name.isBlank() ? "결과 파일" : name, "error", "파일을 받지 못했어요. " + (e instanceof IOException ? Net.explain(e) : message(e, "")))); }
             }
         } catch (Exception e) { failure = e; }
-        finally { interrupt.close(); main.post(() -> store.workInterrupts.remove(id, interrupt)); if (team[0] != null) team[0].close(); if (browser[0] != null) browser[0].close(); }
+        finally {
+            interrupt.close(); main.post(() -> store.workInterrupts.remove(id, interrupt));
+            // The room's members go on with what they read when its next turn sends them work again (same tags).
+            if (team[0] != null) { try { store.teamMembers.put(id, team[0].export()); } catch (RuntimeException ignored) {} team[0].close(); }
+            if (browser[0] != null) browser[0].close();
+        }
         WorkClient.Result done = result; Exception error = failure; boolean stopped = control.stopped;
         // Media already saved to the gallery and the 들퍼레 folder stays listed even if the turn failed or was stopped afterwards.
         for (JSONObject made : madeMedia) saved.put(made);
@@ -2979,7 +3070,8 @@ public final class AssistantService extends Service {
         committedPhoneInput = -1; measuredPhoneInput = -1;
         connectionRevision++;
         LiveVoiceSession old = voice; voice = null; if (old != null) old.close();
-        TranslationSession oldInterpreter = interpreter; interpreter = null; if (oldInterpreter != null) oldInterpreter.close();
+        TranslationSession oldInterpreter = interpreter; interpreter = null;
+        if (oldInterpreter != null) { String unplayed = oldInterpreter.report(); if (!unplayed.isEmpty()) store.phoneLog("  · 통역 · " + unplayed); oldInterpreter.close(); }
         clearScreenLook(false);
         for (DirectPhone call : new ArrayList<>(directPhoneCalls.values())) cancelDirectPhone(call.id, false);
         if (translationCaptionCommit != null) main.removeCallbacks(translationCaptionCommit);
@@ -3156,7 +3248,9 @@ public final class AssistantService extends Service {
                 boolean guidance = SystemClock.uptimeMillis() < navVoiceUntil;
                 // Through the phone speaker the model would hear itself and cut its own answer short.
                 if (echoGuard && !privateOutput && (guidance || output != null && output.isAudible())) {
-                    TranslationSession current = interpreter; if (current != null) { current.send(GeminiProtocol.audioStreamEnd()); return; }
+                    // Live Translate takes one continuous stream: it hears a quiet room while the translation plays, never an end
+                    // of input (준: "통역이 아예 작동안해": 4 Live Translate heard one word, then nothing).
+                    TranslationSession current = interpreter; if (current != null) { current.audio(new byte[pcm.length]); return; }
                     // Another app's voice plays (the answer paused for it): heard, it is that voice, never a barge-in.
                     if (guidance || output == null || output.yielded()) return;
                     if (!bargedIn(epoch, output, pcm)) return;
@@ -3585,7 +3679,7 @@ public final class AssistantService extends Service {
         unwatchNetwork(); unwatchMedia(); unwatchDrive();
         // The user's own stop (the stop button, the notification, or saying so): the wake word then keeps quiet for a while.
         store.lastCallStopped = "음성을 종료했어요".equals(status);
-        PhoneService.userStopped = null; PhoneService.userArmed = null; PhoneService.stop(); JSONObject finished = store.endSession(); nameSession(finished); learnFrom(finished);
+        PhoneService.userStopped = null; PhoneService.userArmed = null; PhoneService.stop("음성 비서 대화가 끝나 끔"); JSONObject finished = store.endSession(); nameSession(finished); learnFrom(finished);
         if (phoneRun != null) phoneRun.cancel("음성 연결이 끝나 폰 조작을 취소했어요.");
         phoneRun = null; phoneAgent = null;
         // A work_start still in its window goes with the call: nothing could cancel it any more, so it is never sent.
@@ -3785,16 +3879,17 @@ public final class AssistantService extends Service {
             WorkClient.Result answer = NimClient.complete(store.nim, store.nim.generation(), model, instructions.apply(false), input, onActivity, cancel);
             return new OpenAiClient.Result(answer.text, answer.sources, null);
         }
+        if (WorkBook.OPENAI.equals(engine)) return OpenAiClient.complete(store.openaiApi, model, instructions, input, search, effort, "standard", onActivity, cancel);
         return OpenAiClient.complete(store.openai, model, instructions, input, search, effort, speed, onActivity, cancel);
     }
     private String analystModel(String engine) {
-        return WorkBook.CLAUDE.equals(engine) ? store.claude.model() : WorkBook.GEMINI.equals(engine) ? store.gemini.model() : WorkBook.GROK.equals(engine) ? store.grok.model() : WorkBook.GROQ.equals(engine) ? store.groqModels.model() : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.model() : WorkBook.NIM.equals(engine) ? store.nim.model() : store.openai.model();
+        return WorkBook.CLAUDE.equals(engine) ? store.claude.model() : WorkBook.GEMINI.equals(engine) ? store.gemini.model() : WorkBook.GROK.equals(engine) ? store.grok.model() : WorkBook.GROQ.equals(engine) ? store.groqModels.model() : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.model() : WorkBook.NIM.equals(engine) ? store.nim.model() : store.gpt(engine).model();
     }
     private String analystEffort(String engine, String model) {
-        return WorkBook.CLAUDE.equals(engine) ? store.claude.effort(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.effort(model) : WorkBook.GROK.equals(engine) ? store.grok.effort(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.effort(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.effort(model) : WorkBook.NIM.equals(engine) ? store.nim.effort(model) : store.openai.effectiveReasoningEffort(model);
+        return WorkBook.CLAUDE.equals(engine) ? store.claude.effort(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.effort(model) : WorkBook.GROK.equals(engine) ? store.grok.effort(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.effort(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.effort(model) : WorkBook.NIM.equals(engine) ? store.nim.effort(model) : store.gpt(engine).effectiveReasoningEffort(model);
     }
     private Reasoning.Profile profile(String engine, String model) {
-        return WorkBook.CLAUDE.equals(engine) ? store.claude.profile(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.profile(model) : WorkBook.GROK.equals(engine) ? store.grok.profile(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.profile(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.profile(model) : WorkBook.NIM.equals(engine) ? store.nim.profile(model) : store.openai.reasoningProfile(model);
+        return WorkBook.CLAUDE.equals(engine) ? store.claude.profile(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.profile(model) : WorkBook.GROK.equals(engine) ? store.grok.profile(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.profile(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.profile(model) : WorkBook.NIM.equals(engine) ? store.nim.profile(model) : store.gpt(engine).reasoningProfile(model);
     }
     /**
      * withoutSearch is set on the retry after a quota error with search. searchRefusal is set only when that error came at setup,
@@ -4307,7 +4402,14 @@ public final class AssistantService extends Service {
                 session.tool(id, name, notices); continue;
             }
             if (dev.jun.gyeot.core.NowPlaying.FUNCTION.equals(name)) { mediaStatus(session, id); continue; }
-            if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(name)) { playMedia(session, id, name, dev.jun.gyeot.core.PlayRequest.of(args)); continue; }
+            if (dev.jun.gyeot.core.PlayRequest.FUNCTION.equals(name)) {
+                // The player is the one the user said (PlayRequest.named): the voice's own "유튜브" for words that name none is left
+                // out, so the song plays in YouTube Music. The words when they are in (a hand-off's own; else the input's).
+                dev.jun.gyeot.core.LiveDelegations.Open playHand = session.handedOff(id);
+                String playSaid = playHand != null ? playHand.heard() : currentWordsHeard() ? browserOriginal.original(browserVoiceInput) : "";
+                playMedia(session, id, name, dev.jun.gyeot.core.PlayRequest.of(args, playSaid)); continue;
+            }
+            if (dev.jun.gyeot.core.HiFi.FUNCTION.equals(name)) { hifi(session, id, args); continue; }
             if (DeviceActions.NAMES.contains(name)) { deviceAction(session, id, name, args); continue; }
             if (dev.jun.gyeot.core.CalendarQuery.VOICE.contains(name)) { calendarFor(session, id, name, args); continue; }
             if (VoiceWork.NAMES.contains(name)) {
@@ -4476,7 +4578,8 @@ public final class AssistantService extends Service {
                             JSONArray tips = Memory.tips(store.memories(), value, System.currentTimeMillis());
                             if (tips.length() > 0) try { value.put("learned_tips", tips); } catch (Exception ignored) {}
                         }
-                        touch(); session.tool(id, name, value);
+                        // The model reads each element as one line (PhoneScreenText); lastScreen and the logs above keep the full reading.
+                        touch(); session.tool(id, name, dev.jun.gyeot.core.PhoneScreenText.compact(value));
                     }));
                 };
                 if ("phone_action".equals(name) && PhoneTools.mayChange(stepArgs) && goalWords.get().isBlank())
@@ -4775,6 +4878,8 @@ public final class AssistantService extends Service {
         return "[" + Brand.NAME + "] (자동 안내) 방금 취소된 " + name + " 요청은 앱이 이미 처리했어요. 같은 요청으로 " + name
             + "를 다시 부르지 말고, 이 결과를 사용자에게 짧게 전하고 이어 가세요: " + obj("ok", result.optBoolean("ok"), "say", result.optString("say", result.optString("error")));
     }
+    /** Where a "재생" waits on a results page's button (MediaPlay.pressLeft blocks): one at a time, off the main thread. */
+    private final java.util.concurrent.ExecutorService pressing = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-press-play"); t.setDaemon(true); return t; });
     /** The media command itself, for a call and for GPT-Live's own hand-off alike (direct): answer gets it once, on the main thread. */
     private void media(JSONObject args, java.util.function.Consumer<JSONObject> answer) {
         String command;
@@ -4784,10 +4889,18 @@ public final class AssistantService extends Service {
         long epoch = voiceEpoch;
         mediaOut++; mediaNote = null;
         String app = args.isNull("app") ? "" : args.optString("app").strip();
-        MediaNow.command(this, command, app, MediaNow.handler(), MediaNow.WAIT_MS, result -> main.post(() -> {
-            mediaAnswered(epoch, result);
-            answer.accept(result);
-        }));
+        java.util.function.Consumer<JSONObject> answered = result -> main.post(() -> { mediaAnswered(epoch, result); answer.accept(result); });
+        if ("play".equals(command) && app.isEmpty()) {
+            // Right after a play left a music app's results page in front: that page's 재생, not the old song (MediaPlay.pressLeft).
+            android.content.Context c = this; String asked = command;
+            pressing.execute(() -> {
+                JSONObject left = MediaPlay.pressLeft(c, asked);
+                if (left != null) answered.accept(left);
+                else MediaNow.command(c, asked, app, MediaNow.handler(), MediaNow.WAIT_MS, answered);
+            });
+            return;
+        }
+        MediaNow.command(this, command, app, MediaNow.handler(), MediaNow.WAIT_MS, answered);
     }
     /**
      * play_media, and a phone_task that is plainly a play request (name: the call's own): the item opened, its playing
@@ -4831,6 +4944,24 @@ public final class AssistantService extends Service {
             mediaAnswered(epoch, result);
             answer.accept(result);
         }));
+    }
+    /**
+     * 들퍼레 하이파이 (HiFiRunner over YouTube Music's own session): done and checked off the main thread, answered once on it. What it
+     * left playing is this call's own change (no 방금 바뀌었어요 note after it).
+     */
+    private void hifi(LiveVoiceSession session, String id, JSONObject args) {
+        if (SecurityWatch.paused(this)) { touch(); session.tool(id, dev.jun.gyeot.core.HiFi.FUNCTION, obj("ok", false, "why", SecurityWatch.PAUSE_MESSAGE, "say", SecurityWatch.PAUSE_MESSAGE)); return; }
+        long epoch = voiceEpoch;
+        mediaOut++; mediaNote = null;
+        HiFiRunner.run(this, args, bubble != null && bubble.visible(), result -> {
+            JSONObject at = result.optJSONObject("now");
+            JSONObject told = at == null ? null : obj("app", MediaNow.label(this, dev.jun.gyeot.core.YtMusic.PACKAGE), "title", at.optString("title"), "playing", at.optBoolean("playing"));
+            main.post(() -> {
+                mediaAnswered(epoch, told);
+                if (!live(epoch, session) || cancelledAppCalls.contains(id)) return;
+                touch(); session.tool(id, dev.jun.gyeot.core.HiFi.FUNCTION, result);
+            });
+        });
     }
     /** This call's media command or play answered: what it said is what a change soon after must match to be its own. */
     private void mediaAnswered(long epoch, JSONObject result) {
@@ -5496,6 +5627,8 @@ public final class AssistantService extends Service {
                     blocked = new java.util.concurrent.atomic.AtomicInteger(), forbidden = new java.util.concurrent.atomic.AtomicInteger();
                 // What the gate said of the last step it refused (what, in which app, why): told with the result.
                 String[] lastRefusal = {""};
+                // 그물 (PhoneNets): ways this phone went before, told to the model and walked when an app comes up elsewhere.
+                if (routeAnswer == null) agent.net = PhoneNets.get(this);
                 String answer = routeAnswer != null ? routeAnswer : agent.run(agentTask,
                     input -> {
                         if (firstReply.getAndSet(false) && initial != null) {
@@ -5535,7 +5668,8 @@ public final class AssistantService extends Service {
                             String steps = dev.jun.gyeot.core.VoiceToolLog.steps(PhoneService.takeTiming(value));
                             if (!steps.isEmpty()) store.phoneLog("  · 폰 단계 · " + steps);
                             if (action && value.optBoolean("ok")) latency.markFirstActionAccepted();
-                            if ("phone_action".equals(name) && !value.optBoolean("ok")) refused.incrementAndGet();
+                            // A batch step held back for the model to look first (PhoneBatch) is not a refusal: the model does it next.
+                            if ("phone_action".equals(name) && !value.optBoolean("ok") && !dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) refused.incrementAndGet();
                             if (dev.jun.gyeot.core.AutomationGate.refused(value)) {
                                 blocked.incrementAndGet(); lastRefusal[0] = value.optString("error");
                                 if (dev.jun.gyeot.core.AutomationGate.FORBIDDEN.equals(value.optString("error_code"))) forbidden.incrementAndGet();
@@ -5618,7 +5752,7 @@ public final class AssistantService extends Service {
      */
     private void learnRoute(java.util.List<dev.jun.gyeot.core.Macros.Step> before, java.util.List<JSONObject[]> done, String words, String typing) {
         try {
-            java.util.List<dev.jun.gyeot.core.Macros.Step> steps = dev.jun.gyeot.core.Macros.learned(before, done);
+            java.util.List<dev.jun.gyeot.core.Macros.Step> steps = dev.jun.gyeot.core.Macros.learned(before, done, words);
             if (steps == null) return;
             String pkg = "";
             for (dev.jun.gyeot.core.Macros.Step step : steps) if (dev.jun.gyeot.core.Macros.OPEN.equals(step.kind())) { pkg = step.app(); break; }
