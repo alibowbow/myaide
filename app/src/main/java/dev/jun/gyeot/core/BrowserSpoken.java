@@ -29,7 +29,7 @@ public final class BrowserSpoken {
     private static final Pattern BOTTOM = Pattern.compile("^(페이지)?맨(아래|밑|끝)(으로|로|까지)?(가|내려|내려가|스크롤)?" + TAIL + "$");
     private static final Pattern PANEL_OPEN = Pattern.compile("^(ai|에이아이|브라우저)?(대화창|채팅창|채팅|대화|패널|사이드바|사이드패널)(을|를|좀)*(열어|열|띄워|보여|켜)" + TAIL + "$");
     private static final Pattern PANEL_CLOSE = Pattern.compile("^(ai|에이아이|브라우저)?(대화창|채팅창|채팅|대화|패널|사이드바|사이드패널)(을|를|좀)*(닫아|닫|꺼|숨겨|접어)" + TAIL + "$");
-    private static final Pattern SWITCH_TAB = Pattern.compile("^(?:아니|아니야|그럼)?\\s*(?:(?:지금|현재|여기)\\s*)?(?:(?:ai|에이아이|들퍼레|들프레|들판|앱|인앱)\\s*브라우저\\s*(?:에서|에)\\s*)?(.{1,26}?)\\s*탭\\s*(?:으로|로|에|을|를)?\\s*(?:좀\\s*)?(?:가|가자|가죠|갈게|이동해|이동|들어가|들어가자|들어가죠|바꿔|바꾸|바꾸죠|전환해|전환|열어|켜|보여|띄워|눌러)\\s*(?:줘|줘요|주세요|줄래|줄래요|봐|라|죠|자|요|서)?[.!?。！？~]*$");
+    private static final Pattern SWITCH_TAB = Pattern.compile("^(?:아니|아니야|그럼)?\\s*(?:(?:지금|현재|여기)\\s*)?(?:(?:ai|에이아이|들퍼레|들프레|들판|앱|인앱)\\s*브라우저\\s*(?:에서|에)\\s*)?(.{1,26}?)\\s*탭\\s*(?:으로|로|에|을|를)?\\s*(?:좀\\s*)?(?:가|가자|가죠|갈게|이동해|이동|들어가|들어가자|들어가죠|바꿔|바꾸|바꾸죠|전환해|전환|열어|켜|보여|띄워|눌러)\\s*(?:줘|줘요|주세요|줄래|줄래요|봐|라|죠|자|요|서)?[.!?。！？~]*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern SWITCH_TAB_NOT = Pattern.compile("^(?:새|새로운|빈|이|지금|현재|이번|다른|옆|이전|다음)$");
 
     /** The order these words are as a whole, null for anything else (then the browser AI takes them). */
