@@ -517,6 +517,8 @@ public final class HtmlWallpaper extends WallpaperService {
         }
         switch (what) {
             case "chat": open = new Intent(c, MainActivity.class).putExtra(MainNavigation.TARGET, "chat"); break;
+            case "work": open = new Intent(c, MainActivity.class).putExtra(MainNavigation.TARGET, "work").putExtra("tab", 3); break;
+            case "browser": open = new Intent(c, BrowserActivity.class); break;
             case "home", "ideas": open = new Intent(c, MainActivity.class); break;
             case "settings": open = new Intent(c, MainActivity.class).putExtra(MainNavigation.TARGET, "settings"); break;
             case "lab": open = new Intent(c, LabActivity.class); break;
