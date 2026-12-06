@@ -1883,6 +1883,108 @@ public class VoiceControlTests {
     @Config(qualifiers = PopupMenuTests.FOLD)
     @Test public void aModelButtonOfItsOwnOnAnUnfoldedFold() throws Exception { modelButton("_fold"); }
 
+    /**
+     * The bubble goes where the handle goes (준, 2026-12-06 17:34 over the AI 브라우저's talk: "듣는 중 버튼이 안 움직여져"): 준 dragged
+     * the handle up the edge three times; the model button followed each time and 듣는 중 stayed where the handle had been when
+     * the mode began, over the text 준 was reading. Now both follow, while the handle is dragged and when it is let go, and a
+     * bubble that is away (the model menu, the lock screen) comes back at the handle. Pictures: build/vc-phone/bubble_follows_*.
+     */
+    private void follows(String suffix) throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        store.settings.edit().putBoolean("edgeButton", true).putBoolean("edgeRight", true).commit();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone);
+        EdgeButton edge = new EdgeButton(phone, store); edge.refresh(); idle();
+        // The service's own handle, as on the phone: PhoneService.edgeSpot reads where it is while it is dragged.
+        ReflectionHelpers.setField(phone, "edge", edge);
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        try {
+            for (int i = 0; i < 50; i++) { Thread.sleep(10); idle(); }
+            VoiceControlBubble bubble = service.bubble(); VoiceControlModelButton button = service.modelButton();
+            assertNotNull("the mode's bubble", bubble); assertNotNull("its model button", button);
+            assertTrue("both shown", bubble.shown() && button.shown());
+            float d = app.getResources().getDisplayMetrics().density;
+            int screenW = app.getResources().getDisplayMetrics().widthPixels, screenH = app.getResources().getDisplayMetrics().heightPixels;
+            View pill = bubble.view(), h = edge.handle();
+            // Where each is on the screen now: the handle's strip, the bubble's pill, the button's window.
+            java.util.function.Supplier<Rect[]> where = () -> {
+                int[] at = edge.spot();
+                pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+                WindowManager.LayoutParams bp = bubble.params();
+                return new Rect[]{new Rect(screenW - at[2], at[1], screenW, at[1] + at[3]),
+                    new Rect(screenW - bp.x - pill.getMeasuredWidth(), bp.y, screenW - bp.x, bp.y + pill.getMeasuredHeight()), button.onScreen(screenW)};
+            };
+            java.util.function.BiConsumer<String, Rect[]> together = (when, r) -> {
+                assertEquals("the bubble's middle on the handle's (" + when + "): " + r[1] + " vs " + r[0], r[0].centerY(), r[1].centerY(), 1.5f);
+                assertTrue("the button right by the handle (" + when + "): " + r[2] + " vs " + r[0], r[2].top == r[0].bottom + Math.round(2 * d) || r[2].bottom == r[0].top - Math.round(2 * d));
+                assertFalse("the bubble never on the handle (" + when + ")", Rect.intersects(r[1], r[0]));
+                assertFalse("nor on the button (" + when + "): " + r[1] + " vs " + r[2], Rect.intersects(r[1], r[2]));
+                assertTrue("on the screen (" + when + ")", r[1].top >= 0 && r[1].bottom <= screenH && r[2].top >= 0 && r[2].bottom <= screenH);
+            };
+            Rect[] start = where.get();
+            together.accept("as the mode begins", start);
+
+            // Dragged up the edge, as in the recording: the finger moves the handle; the bubble and the button come along.
+            long t = SystemClock.uptimeMillis(); float x = 12, y = 40;
+            send(h, MotionEvent.ACTION_DOWN, x, y, t);
+            send(h, MotionEvent.ACTION_MOVE, x, y - 90 * d, t + 30);
+            Rect[] dragging = where.get();
+            assertEquals("the handle goes with the finger", start[0].top - Math.round(90 * d), dragging[0].top, 2);
+            together.accept("while it is dragged", dragging);
+            assertNotEquals("the bubble left where the mode began", start[1].top, dragging[1].top);
+            send(h, MotionEvent.ACTION_MOVE, x, y - 160 * d, t + 60);
+            send(h, MotionEvent.ACTION_UP, x, y - 160 * d, t + 90);
+            Rect[] up = where.get();
+            assertEquals("let go 160dp higher", start[0].top - Math.round(160 * d), up[0].top, 2);
+            assertEquals("where it was let go is kept", up[0].top, store.settings.getInt("edgeY", -1));
+            together.accept("let go higher", up);
+            assertTrue("both still shown", bubble.shown() && button.shown());
+
+            // Down again, past where it began; whatever the bubble says (an answer, a two-line question) it is at the handle.
+            send(h, MotionEvent.ACTION_DOWN, x, y, t + 400);
+            send(h, MotionEvent.ACTION_MOVE, x, y + 280 * d, t + 430);
+            bubble.say(VoiceControl.confirmQuestion(new org.json.JSONObject().put("tool", "phone_job").put("app", "카카오톡").put("request", "엄마한테 오늘 저녁 늦는다고 보내 줘"), true), "");
+            send(h, MotionEvent.ACTION_MOVE, x, y + 300 * d, t + 460);
+            send(h, MotionEvent.ACTION_UP, x, y + 300 * d, t + 490);
+            Rect[] down = where.get();
+            assertEquals("let go 300dp lower", up[0].top + Math.round(300 * d), down[0].top, 2);
+            together.accept("let go lower, with a two-line question", down);
+            bubble.rest();
+
+            // Away (the model menu, the lock screen), it learns the handle's new place and comes back there.
+            bubble.close(); assertFalse(bubble.shown());
+            send(h, MotionEvent.ACTION_DOWN, x, y, t + 900);
+            send(h, MotionEvent.ACTION_MOVE, x, y - 120 * d, t + 930);
+            send(h, MotionEvent.ACTION_UP, x, y - 120 * d, t + 960);
+            assertFalse("not shown by the move itself", bubble.shown());
+            assertTrue(bubble.back());
+            Rect[] back = where.get();
+            assertEquals("the handle 120dp higher", down[0].top - Math.round(120 * d), back[0].top, 2);
+            together.accept("back from being away", back);
+
+            // The picture: the right side of the screen as the mode began, and after the first drag.
+            h.measure(View.MeasureSpec.makeMeasureSpec(start[0].width(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(start[0].height(), View.MeasureSpec.EXACTLY)); h.layout(0, 0, start[0].width(), start[0].height());
+            WindowManager.LayoutParams p = button.params(); View b = button.view();
+            b.measure(View.MeasureSpec.makeMeasureSpec(p.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(p.height, View.MeasureSpec.EXACTLY)); b.layout(0, 0, p.width, p.height);
+            pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); pill.layout(0, 0, pill.getMeasuredWidth(), pill.getMeasuredHeight());
+            int col = Math.round(220 * d), top = Math.max(0, up[0].top - Math.round(40 * d)), bottom = Math.min(screenH, start[2].bottom + Math.round(40 * d));
+            Bitmap picture = Bitmap.createBitmap(col * 2 + Math.round(12 * d), bottom - top, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(picture); c.drawColor(Color.WHITE);
+            Rect[][] shown = {start, up};
+            for (int i = 0; i < shown.length; i++) {
+                int left = i * (col + Math.round(12 * d));
+                android.graphics.Paint paper = new android.graphics.Paint(); paper.setColor(0xffe9e6df); c.drawRect(left, 0, left + col, bottom - top, paper);
+                Rect[] r = shown[i]; View[] views = {h, pill, b};
+                for (int k = 0; k < 3; k++) { c.save(); c.translate(left + col - (screenW - r[k].left), r[k].top - top); views[k].draw(c); c.restore(); }
+            }
+            try (FileOutputStream o = new FileOutputStream(shot("bubble_follows" + suffix + ".png"))) { picture.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        } finally { try { service.onDestroy(); } catch (RuntimeException alreadyOver) {} ReflectionHelpers.setField(phone, "edge", null); edge.close(); phoneService(null); }
+    }
+    @Test public void theBubbleFollowsTheHandleOnAPhone() throws Exception { follows("_phone"); }
+    @Config(qualifiers = PopupMenuTests.FOLD)
+    @Test public void theBubbleFollowsTheHandleOnAnUnfoldedFold() throws Exception { follows("_fold"); }
+
     // ── 되묻는 말의 Sulafat 녹음 (준: "디시전 되묻는 프리셋 음성은 Sulafat gemini-3.1-flash-tts-preview 이걸로 녹음해줘. 들퍼레 앱에서
     // 자동 저장되게") ─────────────────────────────────────────────────────────────────────────────────────────────────
 

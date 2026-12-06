@@ -194,6 +194,8 @@ final class EdgeButton implements AutoCloseable {
                     Rect screen = screen();
                     params.y = Math.max(0, Math.min(originalY + Math.round(dy), screen.height() - height));
                     try { manager.updateViewLayout(view, params); } catch (RuntimeException ignored) {}
+                    // 음성조작 모드's bubble and model button come along as it is dragged.
+                    VoiceControlService.handleDragged();
                 }
             }
             case MotionEvent.ACTION_UP -> {

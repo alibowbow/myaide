@@ -81,8 +81,10 @@ android {
         //  "폰 작업 일" 말투, 가수 이름이 영어로 오는 곡(HANRORO)도 "한로로 노래"에 맞는 곡)
         // (0.4.772: 퍼레는 윗구역(App Library 줄 위)에만 있음 — 0.4.765가 부르거나 대화하는 동안 폴더 사이·바로가기 줄 위까지 내려보내던 것;
         //  아래를 부르면 놀이터 바닥의 손가락 쪽 끝까지만 와서 몸을 기울이고 위에 있겠다고 말함)
-        versionCode 797
-        versionName '0.4.772'
+        // (0.4.773: 음성조작의 '듣는 중' 말풍선이 막대를 옮겨도 처음 자리에 남던 것 — 이제 말풍선과 모델 버튼이 막대를 따라다님,
+        //  끄는 동안에도 같이 움직이고, 사라졌다 돌아올 때도 막대의 새 자리로)
+        versionCode 798
+        versionName '0.4.773'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
