@@ -158,6 +158,34 @@ public class MacroTests {
         assertEquals(BuddyJobs.State.DONE, next.state());
         assertTrue("no AI this time", phone.repaired.isEmpty());
     }
+    /**
+     * 재귀개선 6라운드 (실패 뒤 회복): an update moved the button a page further in (behind a 주차 tab). The AI opened that page and
+     * pressed it; the macro keeps both (the tab as a step of its own before it), so the next run goes there with no AI.
+     */
+    @Test public void aControlMovedAPageInIsMendedWithTheWayThereAndKept() throws Exception {
+        Macros.Macro m = parking();
+        MacroBook.change(app, all -> Macros.save(all, m));
+        phone.moved = true;
+        Macros.Target tab = new Macros.Target("tab_parking", "주차", "", "", "android.widget.Button", "button", 1, new int[]{200, 2200, 400, 2340}, PHONE, false, null);
+        phone.mend = new Macros.Target("parking", "주차정산", "", "", "android.widget.Button", "button", 1, new int[]{0, 1520, 1080, 1670}, PHONE, false, null);
+        phone.way = List.of(new Macros.Step(Macros.TAP, KAKAO_T, "", tab, "", "", 0, false, false));
+        BuddyJobs.Job mended = await(MacroRunner.start(app, MacroBook.list(app).get(0), false, "", null).job());
+        assertEquals(mended.result(), BuddyJobs.State.DONE, mended.state());
+        assertEquals(1, phone.repaired.size());
+        List<Macros.Step> kept = MacroBook.list(app).get(0).steps();
+        assertEquals("the tab goes in before the step", 4, kept.size());
+        assertEquals("tab_parking", kept.get(1).target().vid());
+        assertEquals("parking", kept.get(2).target().vid());
+        assertEquals(Macros.TYPE, kept.get(3).kind());
+        // The next run: the tab, then the button, then the plate, with no AI.
+        phone.acts.clear(); phone.repaired.clear(); BuddyJobs.clear();
+        BuddyJobs.Job next = await(MacroRunner.start(app, MacroBook.list(app).get(0), false, "", null).job());
+        assertEquals(next.result(), BuddyJobs.State.DONE, next.state());
+        assertTrue("no AI this time", phone.repaired.isEmpty());
+        assertEquals(List.of("open_app", "tap", "tap", "set_text"), actions());
+        assertEquals("e4", phone.acts.get(1).optString("element"));
+        assertEquals("e1", phone.acts.get(2).optString("element"));
+    }
     @Test public void aRunStopsBeforeAPaymentButtonForTheUser() throws Exception {
         Macros.Macro m = new Macros.Macro("", "배달 주문", List.of(Macros.Step.open(KAKAO_T, "카카오T", 0),
             Macros.Step.of(Macros.TAP, KAKAO_T, button("주차 정산", "parking", 0, 1500, 1080, 1650), 0),
@@ -355,8 +383,11 @@ public class MacroTests {
     static final class Fake implements MacroRunner.Phone {
         final List<JSONObject> acts = new CopyOnWriteArrayList<>(); final List<String> goals = new CopyOnWriteArrayList<>();
         volatile boolean locked, field = true, send, opened, renamed;
-        /** What the phone agent finds for a gone control (null: no phone AI). */
+        /** moved: the parking button is behind a 주차 tab (inPage once it is pressed). */
+        volatile boolean moved, inPage;
+        /** What the phone agent finds for a gone control (null: no phone AI), and the moves it made on the way there. */
         volatile Macros.Target mend;
+        volatile List<Macros.Step> way = List.of();
         final List<String> repaired = new CopyOnWriteArrayList<>();
         final PhoneGate gate = new PhoneGate();
         @Override public boolean ready() { return true; }
@@ -368,7 +399,8 @@ public class MacroTests {
             control.check();
             if (!opened) return obj("ok", true, "snapshot_id", "s0", "app", "com.sec.android.app.launcher", "screen", arr(1080, 2340), "elements", arr());
             JSONArray elements = arr(obj("id", "e0", "role", "button", "text", "홈", "vid", "tab_home", "cls", "android.widget.Button", "flags", "click", "bounds", arr(0, 2200, 200, 2340)),
-                renamed ? obj("id", "e1", "role", "button", "text", "주차요금 내기", "vid", "pay_parking", "cls", "android.widget.Button", "flags", "click", "bounds", arr(0, 1720, 1080, 1870))
+                moved && !inPage ? obj("id", "e4", "role", "button", "text", "주차", "vid", "tab_parking", "cls", "android.widget.Button", "flags", "click", "bounds", arr(200, 2200, 400, 2340))
+                : renamed ? obj("id", "e1", "role", "button", "text", "주차요금 내기", "vid", "pay_parking", "cls", "android.widget.Button", "flags", "click", "bounds", arr(0, 1720, 1080, 1870))
                     : obj("id", "e1", "role", "button", "text", "주차정산", "vid", "parking", "cls", "android.widget.Button", "flags", "click", "bounds", arr(0, 1520, 1080, 1670)));
             if (field) elements.put(obj("id", "e2", "role", "input", "hint", "차량번호", "vid", "plate", "cls", "android.widget.EditText", "flags", "edit,click", "bounds", arr(40, 600, 1040, 740)));
             if (send) elements.put(obj("id", "e3", "role", "button", "text", "전송", "vid", "send", "cls", "android.widget.Button", "flags", "click", "bounds", arr(900, 2200, 1080, 2340)));
@@ -377,15 +409,17 @@ public class MacroTests {
         @Override public JSONObject act(PhoneGate.Task control, JSONObject args, String goal) {
             control.check();
             acts.add(args); goals.add(goal);
-            if ("open_app".equals(args.optString("action"))) { opened = true; return obj("ok", true, "action", "open_app", "opened", args.optString("app")); }
+            if ("open_app".equals(args.optString("action"))) { opened = true; inPage = false; return obj("ok", true, "action", "open_app", "opened", args.optString("app")); }
+            if ("e4".equals(args.optString("element"))) inPage = true;
             return obj("ok", true, "action", args.optString("action"), "action_executed", true);
         }
         @Override public void disarm() { gate.stop(); }
         @Override public MacroRunner.Repair repair(Context c, PhoneGate.Task control, Macros.Macro m, int index, Macros.Step step, boolean unattended) {
             if (mend == null) return null;
             repaired.add(Macros.repairTask(m, index, step));
+            if (moved) { acts.add(obj("action", "tap", "element", "e4", "by", "agent")); goals.add(Macros.goal(m, index)); inPage = true; }
             acts.add(obj("action", "tap", "element", "e1", "by", "agent")); goals.add(Macros.goal(m, index));
-            return new MacroRunner.Repair(true, mend, "");
+            return new MacroRunner.Repair(true, mend, "", way);
         }
     }
     private List<String> actions() { List<String> out = new java.util.ArrayList<>(); for (JSONObject a : phone.acts) out.add(a.optString("action")); return out; }

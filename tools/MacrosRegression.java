@@ -39,6 +39,7 @@ final class MacrosRegression {
         switches();
         strangers();
         permission();
+        round6();
         System.out.println("Macros regression checks passed: " + checked);
     }
 
@@ -320,7 +321,9 @@ final class MacrosRegression {
         same("", Macros.repairRefusal(tap, obj("action", "scroll_down")), "looking further is fine");
         check(!Macros.repairRefusal(tap, obj("action", "tap", "x", 500, "y", 900)).isEmpty(), "never a coordinate tap");
         check(!Macros.repairRefusal(tap, obj("action", "send")).isEmpty(), "never another action (a send)");
-        check(!Macros.repairRefusal(tap, obj("action", "back")).isEmpty(), "nor leaving the screen");
+        // 6라운드: a press's way there may open a page first, or back out of a wrong one (an update moved the control inward).
+        same("", Macros.repairRefusal(tap, obj("action", "back")), "back on the way to a press");
+        check(!Macros.repairRefusal(type, obj("action", "back")).isEmpty(), "a typing step stays on its screen");
         check(!Macros.repairRefusal(type, obj("action", "tap", "element", "e2")).isEmpty(), "a typing step types");
         same("12가3456", Macros.repairArgs(type, obj("action", "set_text", "element", "e2", "text", "다른 글")).optString("text"), "the recorded text, never the agent's");
         Macros.Target found = new Macros.Target("parking_v2", "주차요금 정산", "", "", "android.widget.Button", "button", 3, new int[]{0, 1700, 1080, 1850}, PHONE, false, null);
@@ -571,5 +574,84 @@ final class MacrosRegression {
             new Macros.Step(Macros.TYPE, KAKAO, "", field("메시지 입력", "message_edit_text", 2000), "곧 도착", "", 0, false, false),
             Macros.Step.of(Macros.TAP, KAKAO, t("전송", "send", 900, 2200, 1080, 2340), 0));
         check(!Macros.repairStranger(new Macros.Macro("", "x", tapped, 0, 0, 0, ""), 0, tapped.get(0), t("엄마친구 영희", "", 0, 500, 1080, 650)).isEmpty(), "before a recorded 전송 tap too");
+    }
+
+    // ── 재귀개선 6라운드: a value read on one screen and typed later (READ), and a repair that opened a page first ───────────
+    static final String COUPANG = "com.coupang.mobile", NOTES = "com.samsung.android.app.notes";
+    /** 쿠팡's cart as PhoneService reads it for a macro (each element with its place, idx). */
+    static JSONObject cart(String price) {
+        JSONObject c = obj("app", COUPANG, "screen", PHONE_ARR, "elements", arr(e("e0", "장바구니", "", "", "text", 40, 100, 600, 200),
+            e("e1", "에어팟 프로 2세대", "item_name", "", "text", 40, 400, 800, 480), e("e2", price, "item_price", "", "text", 40, 500, 500, 560),
+            e("e3", "결제하기", "pay", "click", "button", 0, 2200, 1080, 2340)));
+        for (int i = 0; i < 4; i++) put(c.optJSONArray("elements").optJSONObject(i), "idx", i);
+        return c;
+    }
+    static final JSONArray PHONE_ARR = arr(1080, 2340);
+    static void round6() {
+        JSONObject home = obj("app", COUPANG, "screen", PHONE_ARR, "elements", arr(e("e0", "장바구니", "cart", "click", "button", 0, 2200, 200, 2340)));
+        JSONObject notes = obj("app", NOTES, "screen", PHONE_ARR, "elements", arr(e("e0", "새 노트 작성", "new", "click", "button", 900, 2100, 1040, 2240)));
+        JSONObject edit = obj("app", NOTES, "screen", PHONE_ARR, "elements", arr(e("e0", "", "body", "edit,click", "input", 40, 300, 1040, 2000), e("e1", "저장", "save", "click", "button", 900, 100, 1040, 200)));
+        put(edit.optJSONArray("elements").optJSONObject(0), "hint", "내용 입력");
+        List<JSONObject[]> done = new ArrayList<>();
+        done.add(new JSONObject[]{obj("action", "open_app", "app", "쿠팡"), null, obj("ok", true, "opened", COUPANG)});
+        done.add(new JSONObject[]{obj("action", "tap", "element", "e0"), home, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "open_app", "app", "삼성 노트"), cart("189,000원"), obj("ok", true, "opened", NOTES)});
+        done.add(new JSONObject[]{obj("action", "tap", "element", "e0"), notes, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "set_text", "element", "e0", "text", "에어팟 프로 2세대 189,000원"), edit, obj("ok", true)});
+        done.add(new JSONObject[]{obj("action", "tap", "element", "e1"), edit, obj("ok", true)});
+        String words = "쿠팡 장바구니에 담긴 에어팟 가격을 삼성 노트에 적어 줘";
+        List<Macros.Step> steps = Macros.learned(done, words);
+        check(steps != null, "learned");
+        same(List.of(Macros.OPEN, Macros.TAP, Macros.READ, Macros.READ, Macros.OPEN, Macros.TAP, Macros.TYPE, Macros.TAP), kinds(steps), "two reads on the cart, right before leaving it: " + kinds(steps));
+        Macros.Step type = steps.get(6);
+        check(type.text().contains("{r") && !type.text().contains("189,000") && !type.text().contains("에어팟 프로 2세대"), "the typed text holds slots, not the old values: " + type.text());
+        same("item_price", steps.get(2).target().vid().endsWith("item_price") ? "item_price" : steps.get(3).target().vid(), "the price is read by its view id");
+        same(List.of(Macros.OPEN, Macros.TAP, Macros.OPEN, Macros.TAP, Macros.TYPE, Macros.TAP), kinds(Macros.learned(done)), "without the user's words: as before, nothing read");
+        // The user said the name: only the price is read.
+        List<Macros.Step> said = Macros.learned(done, "쿠팡 장바구니 에어팟 프로 2세대 가격을 노트에 적어 줘");
+        int reads = 0; for (Macros.Step st : said) if (Macros.READ.equals(st.kind())) reads++;
+        same(1, reads, "a value the user said is no read");
+        // Read at play time: the price now, by its id; with no ids, by its role at its place; a field never.
+        Macros.Target price = steps.get(2).target().vid().endsWith("item_price") ? steps.get(2).target() : steps.get(3).target();
+        same("174,000원", Macros.read(cart("174,000원"), price), "the value shown now");
+        JSONObject noIds = cart("174,000원");
+        for (int i = 0; i < noIds.optJSONArray("elements").length(); i++) noIds.optJSONArray("elements").optJSONObject(i).remove("vid");
+        same("174,000원", Macros.read(noIds, price), "no view ids: its role at its place");
+        same("", Macros.read(edit, price), "not on this screen: nothing");
+        String slot = type.text();
+        java.util.Map<String, String> got = new java.util.HashMap<>();
+        for (Macros.Step st : steps) if (Macros.READ.equals(st.kind())) got.put(st.text(), Macros.read(cart("174,000원"), st.target()));
+        same("에어팟 프로 2세대 174,000원", Macros.filled(slot, got), "the slots filled");
+        check(Macros.filled(slot, java.util.Map.of()) == null, "a slot not read: nothing typed");
+        check(Macros.what(steps.get(2)).contains("읽"), "a read in words: " + Macros.what(steps.get(2)));
+
+        // A repair that pressed ‘화면 모드’ first (다크 모드 moved inward): only the step's own control mends it.
+        Macros.Target dark = new Macros.Target("switch_widget", "다크 모드", "", "", "android.widget.Switch", "switch", 2, new int[]{0, 600, 1080, 700}, PHONE, false, null);
+        Macros.Step step = new Macros.Step(Macros.TAP, "com.android.settings", "", dark, "", "", 0, false, false);
+        Macros.Target mode = new Macros.Target("title", "화면 모드", "", "", "android.view.ViewGroup", "view", 2, new int[]{0, 600, 1080, 700}, PHONE, false, null);
+        Macros.Target darkNow = new Macros.Target("switch_widget", "다크 모드", "", "", "android.widget.Switch", "switch", 1, new int[]{0, 500, 1080, 600}, PHONE, false, null);
+        check(!Macros.mends(step, mode), "the page opened on the way is not the step's control");
+        check(Macros.mends(step, darkNow), "the same words: it");
+        Macros.Target darkRenamed = new Macros.Target("switch_widget", "다크모드 사용", "", "", "android.widget.Switch", "switch", 1, new int[]{0, 500, 1080, 600}, PHONE, false, null);
+        check(!Macros.mends(step, darkRenamed), "renamed, on its view id alone: not taken (the AI's done confirms it)");
+        Macros.Target icon = new Macros.Target("more", "", "", "", "android.widget.ImageButton", "button", 0, new int[]{0, 0, 100, 100}, PHONE, false, null);
+        check(Macros.mends(new Macros.Step(Macros.TAP, "x", "", icon, "", "", 0, false, false), icon), "an icon with no words: its view id");
+        JSONObject display = obj("app", "com.android.settings", "screen", PHONE_ARR, "elements", arr(e("e0", "디스플레이", "", "", "text", 40, 100, 600, 200), e("e1", "화면 모드", "title", "click", "view", 0, 600, 1080, 700)));
+        List<JSONObject[]> way = new ArrayList<>();
+        way.add(new JSONObject[]{obj("action", "tap", "element", "e1"), display, obj("ok", true)});
+        List<Macros.Step> detour = Macros.detour(way);
+        check(detour != null && detour.size() == 1 && Macros.TAP.equals(detour.get(0).kind()) && "화면 모드".equals(detour.get(0).target().text()), "the page opened first is a step of its own: " + detour);
+        way.add(new JSONObject[]{obj("action", "back"), display, obj("ok", true)});
+        check(Macros.detour(way).size() == 2 && Macros.BACK.equals(Macros.detour(way).get(1).kind()), "back on the way too");
+        check(Macros.detour(List.<JSONObject[]>of(new JSONObject[]{obj("action", "send"), display, obj("ok", true)})) == null, "a send is never a way there");
+        Macros.Macro m = new Macros.Macro("", "다크 모드", List.of(Macros.Step.open("com.android.settings", "설정", 0),
+            new Macros.Step(Macros.TAP, "com.android.settings", "", mode.withState(""), "", "", 0, false, false), step), 0, 0, 0, "");
+        Macros.Macro fixed = Macros.rerouted(m, 2, detour, darkNow);
+        same(4, fixed.steps().size(), "the page's press goes in before the step");
+        same("화면 모드", fixed.steps().get(2).target().text(), "the new press");
+        same("다크 모드", fixed.steps().get(3).target().text(), "then the step, on the control found");
+        same(m.id(), fixed.id(), "the same macro");
+        same(Macros.repaired(m, 2, darkNow).steps().size(), Macros.rerouted(m, 2, List.of(), darkNow).steps().size(), "no moves before: a plain repair");
+        check(Macros.repairTask(m, 2, step).contains("페이지를 여는 버튼을 먼저"), "the repair may open the page first");
     }
 }

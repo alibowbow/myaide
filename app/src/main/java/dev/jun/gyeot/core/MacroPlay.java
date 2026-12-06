@@ -1,7 +1,9 @@
 package dev.jun.gyeot.core;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -41,11 +43,19 @@ public final class MacroPlay {
         default Repair repair(int i, Macros.Step step) throws Exception { return null; }
         /** The repair used this control: the macro keeps it. */
         default void repaired(int i, Macros.Target target) {}
+        /** A step mended with moves before it (Macros.rerouted): kept so the next run goes that way with no AI. */
+        default void rerouted(int i, java.util.List<Macros.Step> before, Macros.Target target) { if (target != null) repaired(i, target); }
         /** The phone's map (그물), for a way back to a control the app came up away from; null for none. */
         default PhoneNet net() { return null; }
     }
-    /** What the phone agent made of a gone step: whether it did it, on which control (null when not known), and why not. */
-    public record Repair(boolean done, Macros.Target target, String why) {}
+    /**
+     * What the phone agent made of a gone step: whether it did it, on which control (null when not known), and why not; before:
+     * the moves it made on the way to the step's control (another page first), as steps, empty when none.
+     */
+    public record Repair(boolean done, Macros.Target target, String why, java.util.List<Macros.Step> before) {
+        public Repair(boolean done, Macros.Target target, String why) { this(done, target, why, java.util.List.of()); }
+        public Repair { before = before == null ? java.util.List.of() : java.util.List.copyOf(before); }
+    }
 
     /**
      * Why a run stopped where it did: before a step the user does themselves (waiting), or not done (else). missing: the step's
@@ -64,6 +74,8 @@ public final class MacroPlay {
     public static void steps(Macros.Macro m, Phone p, Hooks h, boolean unattended, String words, int[] at, int from) throws Exception {
         String after = ""; Macros.Step scroll = null;
         boolean quick = words != null;
+        // The values READ steps read this run, by slot.
+        Map<String, String> read = new HashMap<>();
         for (int i = from; i < m.steps().size(); i++) {
             at[0] = i;
             Macros.Step step = m.steps().get(i);
@@ -75,7 +87,13 @@ public final class MacroPlay {
                 // Looked for only when the next control is not on the screen yet (a fling is no fixed distance).
                 case Macros.SCROLL -> { scroll = step; continue; }
                 case Macros.OPEN -> open(m, i, step, p, h, goal);
-                case Macros.TAP, Macros.LONG, Macros.TYPE -> targeted(m, i, step, scroll, after, p, h, unattended, quick, goal);
+                case Macros.READ -> { read(m, i, step, p, h, read, goal); continue; }
+                case Macros.TYPE -> {
+                    String text = Macros.filled(step.text(), read);
+                    if (text == null) throw new Stop(Macros.line(m, i, "앞 화면에서 읽을 값을 읽지 못해서 ‘" + Macros.what(step) + "’ 전에 멈췄어요"));
+                    targeted(m, i, step.with(text, step.gap()), scroll, after, p, h, unattended, quick, goal);
+                }
+                case Macros.TAP, Macros.LONG -> targeted(m, i, step, scroll, after, p, h, unattended, quick, goal);
                 default -> {
                     if (Macros.asks(step, Macros.SEND.equals(step.kind()) ? "보내기" : "", unattended) && !h.ask(i, Macros.what(step)))
                         throw new Stop(Macros.line(m, i, "‘" + Macros.what(step) + "’ 전에 답이 없어서 멈췄어요"));
@@ -89,6 +107,33 @@ public final class MacroPlay {
         at[0] = m.steps().size();
     }
 
+    /**
+     * A READ step: what its place shows now, into its slot (the screen may still be coming: looked at until the step's patience
+     * runs out). Never the text it showed when learned: a place that shows nothing stops the run before anything is typed.
+     */
+    private static void read(Macros.Macro m, int i, Macros.Step step, Phone p, Hooks h, Map<String, String> read, String goal) throws Exception {
+        long until = p.now() + Macros.patience(step);
+        int scrolled = 0;
+        while (true) {
+            p.check();
+            JSONObject screen = p.read();
+            String now = screen.optBoolean("ok", true) && step.app().equals(screen.optString("app")) ? Macros.read(screen, step.target()) : "";
+            if (!now.isEmpty()) {
+                read.put(step.text(), now);
+                h.log("  · " + (i + 1) + ". 값 읽음 · ‘" + Macros.cut(now, 24) + "’" + (now.equals(step.target().text()) ? "" : " (배울 때는 ‘" + Macros.cut(step.target().text(), 24) + "’)"));
+                return;
+            }
+            if (p.now() > until) throw new Stop(Macros.line(m, i, "‘" + Macros.cut(step.target().label(), 20) + "’ 자리의 값을 화면에서 찾지 못했어요"));
+            // Below the fold (a sideways screen shows fewer rows): down the screen's list, twice at most.
+            String list = step.app().equals(screen.optString("app")) ? ScreenClear.list(screen) : null;
+            if (scrolled < 2 && list != null && !list.isEmpty()) {
+                scrolled++;
+                p.act(obj("action", "scroll_down", "snapshot_id", screen.optString("snapshot_id"), "element", list), goal);
+                continue;
+            }
+            p.sleep(300);
+        }
+    }
     private static void open(Macros.Macro m, int i, Macros.Step step, Phone p, Hooks h, String goal) throws Exception {
         JSONObject value = p.act(Macros.action(step), goal);
         if (!value.optBoolean("ok")) throw new Stop(Macros.line(m, i, AutomationGate.refused(value) ? value.optString("error") : Macros.missing(step) + " · " + value.optString("error", "")));
@@ -126,8 +171,11 @@ public final class MacroPlay {
                 Repair r = h.repair(i, step);
                 if (r == null) throw gone;
                 if (!r.done()) throw new Stop(gone.getMessage() + " · AI로 찾아봐도 없었어요");
-                if (r.target() != null) h.repaired(i, r.target());
-                h.log("  · " + (i + 1) + "단계를 AI가 찾아서 했어요" + (r.target() == null ? "" : " · ‘" + r.target().label() + "’로 고쳐 둠"));
+                // The moves before it are kept only with the control they led to (without it the gone step would stay as it was).
+                if (r.target() != null && !r.before().isEmpty()) h.rerouted(i, r.before(), r.target());
+                else if (r.target() != null) h.repaired(i, r.target());
+                h.log("  · " + (i + 1) + "단계를 AI가 찾아서 했어요" + (r.target() == null ? "" : " · ‘" + r.target().label() + "’로 고쳐 둠")
+                    + (r.before().isEmpty() ? "" : " · 앞에 " + r.before().size() + "단계를 더함(" + Macros.what(r.before().get(0)) + (r.before().size() > 1 ? " …" : "") + ")"));
                 return;
             }
             String label = label(found);

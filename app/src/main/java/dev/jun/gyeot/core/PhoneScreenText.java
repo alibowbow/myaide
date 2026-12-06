@@ -174,9 +174,60 @@ public final class PhoneScreenText {
     }
     /** How many of the newest screens a model sees in full; older ones become digests. Two, so it can compare before and after. */
     public static final int FULL_SCREENS = 2;
-    /** The input positions whose screens a model sees in full: the newest FULL_SCREENS of them. */
+    /**
+     * How many older screens stay in full besides those, when the request speaks of what is on them (재귀개선 6라운드: a value
+     * read on one screen and used several screens later, in another app or the same one, was lost to the digest's first eight
+     * labels: the address 엄마 sent passed on to 가족방, the cart's price written into a note).
+     */
+    public static final int KEPT_SCREENS = 2;
+    /**
+     * The input positions whose screens a model sees in full: the newest FULL_SCREENS of them, and the newest KEPT_SCREENS older
+     * ones whose words hold a word of the request (the same page read again counts once).
+     */
     public static Set<Integer> fullScreens(JSONArray input) {
-        List<Integer> all = screenItems(input, null);
-        return new java.util.HashSet<>(all.subList(Math.max(0, all.size() - FULL_SCREENS), all.size()));
+        java.util.Map<Integer, JSONObject> parsed = new java.util.HashMap<>();
+        List<Integer> all = screenItems(input, parsed);
+        Set<Integer> out = new java.util.HashSet<>(all.subList(Math.max(0, all.size() - FULL_SCREENS), all.size()));
+        Set<String> words = requestWords(input);
+        if (words.isEmpty()) return out;
+        Set<String> pages = new java.util.HashSet<>();
+        for (int k = all.size() - FULL_SCREENS - 1, kept = 0; k >= 0 && kept < KEPT_SCREENS; k--) {
+            int i = all.get(k);
+            List<JSONObject> shown = screens(parsed.get(i));
+            JSONObject screen = shown.isEmpty() ? null : shown.get(shown.size() - 1);
+            String said = screenWords(screen);
+            if (said.isEmpty() || !pages.add(screen.optString("app") + "|" + digest(screen))) continue;
+            for (String w : words) if (said.contains(w)) { out.add(i); kept++; break; }
+        }
+        return out;
+    }
+    /** Particles and endings a request's word carries ("가격을", "가족방에"), and words every request has. */
+    private static final java.util.regex.Pattern PARTICLE = java.util.regex.Pattern.compile("(으로|에서|한테|에게|까지|부터|이랑|하고|처럼|보다|은|는|이|가|을|를|에|의|로|도|만|과|와)$");
+    private static final Set<String> COMMON = Set.of("해줘", "해 줘", "줘", "주세요", "지금", "그거", "이거", "저거", "좀", "다시", "같이", "보내", "열어", "켜", "꺼", "적어", "틀어", "찾아", "해서", "하고");
+    /** The words of the user's request (the run's first user message): two letters or more, particles off, lower case. */
+    static Set<String> requestWords(JSONArray input) {
+        String request = "";
+        for (int i = 0; input != null && i < input.length(); i++) {
+            JSONObject item = input.optJSONObject(i);
+            if (item != null && "user".equals(item.optString("role")) && item.opt("content") instanceof String said) { request = said; break; }
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (String raw : request.split("[\\s,.!?·'\"‘’“”()\\[\\]]+")) {
+            String w = raw.strip();
+            for (int n = 0; n < 2 && w.length() > 2; n++) { String less = PARTICLE.matcher(w).replaceFirst(""); if (less.equals(w)) break; w = less; }
+            if (w.length() >= 2 && !COMMON.contains(w) && !w.endsWith("줘")) out.add(w.toLowerCase(java.util.Locale.ROOT));
+        }
+        return out;
+    }
+    /** A screen's words (text, description, hint of its elements) in one lower-case line. */
+    private static String screenWords(JSONObject screen) {
+        JSONArray elements = screen == null ? null : screen.optJSONArray("elements");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; elements != null && i < elements.length(); i++) {
+            JSONObject e = elements.optJSONObject(i);
+            if (e == null) continue;
+            for (String f : new String[]{"text", "desc", "hint"}) { String v = e.optString(f); if (!v.isEmpty() && !"[비밀번호]".equals(v)) out.append(v).append('\n'); }
+        }
+        return out.toString().toLowerCase(java.util.Locale.ROOT);
     }
 }

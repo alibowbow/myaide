@@ -97,6 +97,19 @@ public final class PhoneBatchRegression {
             obj("type", "function_call_output", "call_id", "a", "output", ran(SETTINGS).toString()), obj("type", "function_call_output", "call_id", "b", "output", obj("ok", true).toString()),
             obj("type", "function_call_output", "call_id", "c", "output", ran(DISPLAY).toString()));
         check(PhoneScreenText.fullScreens(input).equals(java.util.Set.of(2, 4)), "newest two screens stay full");
+        // 6라운드: an older screen the request speaks of (a price read on 쿠팡's cart, used three screens on in 삼성 노트) stays in full.
+        JSONObject cart = screen("cart", "쿠팡", element("e0", "text", "장바구니", "", 40, 100, 600, 200), element("e1", "text", "에어팟 프로 2세대", "", 40, 400, 800, 480),
+            element("e2", "text", "189,000원", "", 40, 500, 500, 560));
+        JSONObject notes = screen("notes", "삼성 노트", element("e0", "button", "새 노트 작성", "click", 900, 2100, 1040, 2240));
+        JSONObject edit = screen("edit", "삼성 노트", element("e0", "input", "", "click,edit", 40, 300, 1040, 2000));
+        java.util.function.BiFunction<String, JSONObject, JSONObject> out = (id, screen) -> obj("type", "function_call_output", "call_id", id, "output", obj("ok", true, "screen_after", screen).toString());
+        JSONArray memo = arr(obj("role", "user", "content", "쿠팡 장바구니에 담긴 에어팟 가격을 삼성 노트에 적어 줘"),
+            out.apply("a", HOME), out.apply("b", cart), out.apply("c", HOME), out.apply("d", notes), out.apply("e", edit));
+        check(PhoneScreenText.fullScreens(memo).equals(java.util.Set.of(2, 4, 5)), "the cart the request names stays full beside the newest two: " + PhoneScreenText.fullScreens(memo));
+        JSONArray other = new JSONArray(memo.toString()); other.put(0, obj("role", "user", "content", "새 노트 하나 만들어 줘"));
+        check(PhoneScreenText.fullScreens(other).equals(java.util.Set.of(4, 5)), "a request that names nothing on it: only the newest two");
+        JSONArray twice = arr(memo.get(0), out.apply("a", cart), out.apply("b", cart), out.apply("c", cart), out.apply("d", notes), out.apply("e", edit));
+        check(PhoneScreenText.fullScreens(twice).size() == 3, "the same page read again counts once");
 
         // A realistic list screen: the model's text is well under half the JSON it replaces.
         JSONObject[] rows = new JSONObject[60];

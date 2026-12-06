@@ -66,7 +66,10 @@ final class MacroRunner {
         Repair repair(Context c, PhoneGate.Task control, Macros.Macro m, int index, Macros.Step step, boolean unattended) throws Exception;
     }
     /** What the phone agent made of a gone step: whether it did it, on which control (null when not known), and why not. */
-    record Repair(boolean done, Macros.Target target, String why) {}
+    /** before: the moves the AI made on the way to the step's control (a page opened first), kept as steps before it. */
+    record Repair(boolean done, Macros.Target target, String why, java.util.List<Macros.Step> before) {
+        Repair(boolean done, Macros.Target target, String why) { this(done, target, why, java.util.List.of()); }
+    }
     static Phone phone = new Real();
 
     /**
@@ -142,7 +145,10 @@ final class MacroRunner {
             @Override public boolean ask(int i, String what) throws Exception { return MacroRunner.ask(c, m, i, what, control); }
             @Override public MacroPlay.Repair repair(int i, Macros.Step step) throws Exception {
                 Repair r = phone.repair(c, control, m, i, step, unattended);
-                return r == null ? null : new MacroPlay.Repair(r.done(), r.target(), r.why());
+                return r == null ? null : new MacroPlay.Repair(r.done(), r.target(), r.why(), r.before() == null ? java.util.List.of() : r.before());
+            }
+            @Override public void rerouted(int i, java.util.List<Macros.Step> before, Macros.Target t) {
+                MacroBook.change(c, all -> { Macros.Macro now = Macros.byId(all, m.id()); return now == null ? all : Macros.save(all, Macros.rerouted(now, i, before, t)); });
             }
             @Override public void repaired(int i, Macros.Target t) {
                 MacroBook.change(c, all -> { Macros.Macro now = Macros.byId(all, m.id()); return now == null ? all : Macros.save(all, Macros.repaired(now, i, t)); });
@@ -314,6 +320,8 @@ final class MacroRunner {
             if (model == null) return null;
             store.phoneLog("  · " + (i + 1) + "단계를 못 찾아서 AI에게 한 번 물어요");
             JSONObject[] reading = {null}; Macros.Target[] used = {null}; boolean[] done = {false};
+            // What the AI pressed on the way (재귀개선 6라운드): not the step's own control (Macros.mends), kept as moves before it.
+            java.util.List<JSONObject[]> way = new java.util.ArrayList<>();
             dev.jun.gyeot.core.PhoneAgent.Tools tools = (name, args) -> {
                 control.check();
                 if ("phone_screen".equals(name)) { JSONObject s = read(control); if (s.optBoolean("ok")) reading[0] = s; return s; }
@@ -327,16 +335,30 @@ final class MacroRunner {
                 if (!stranger.isEmpty()) { store.phoneLog("  · " + stranger); return obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error", stranger); }
                 if (own && Macros.asks(step, target == null ? "" : target.label(), unattended))
                     return obj("ok", false, "action_executed", false, "execution_status", "not_dispatched", "retryable", false, "error", "보내기·게시·전화는 사용자가 지켜볼 때만 해요.");
-                JSONObject value = act(control, own ? Macros.repairArgs(step, args) : args, Macros.goal(m, i));
-                if (own && value.optBoolean("ok")) { used[0] = target; done[0] = true; throw new Mended(); }
+                boolean field = Macros.TYPE.equals(step.kind());
+                // Typing goes into the step's field as it is; a press that is not the step's own is a page on the way.
+                JSONObject value = act(control, own && (field || Macros.mends(step, target)) ? Macros.repairArgs(step, args) : args, Macros.goal(m, i));
+                if (own && value.optBoolean("ok")) {
+                    if (field ? "set_text".equals(args.optString("action")) : Macros.mends(step, target)) { used[0] = target; done[0] = true; throw new Mended(); }
+                    way.add(new JSONObject[]{args, reading[0], value}); used[0] = target;
+                    // The next press is named on the screen this one led to.
+                    JSONObject after = value.optJSONObject("screen_after");
+                    if (after != null && after.optJSONArray("elements") != null) reading[0] = after;
+                }
                 return value;
             };
+            String answer = "";
             try (dev.jun.gyeot.core.PhoneAgent.Model brain = model;
                  AutoCloseable watch = PhoneService.gate.watch(control.ticket, () -> { Runnable a = abort.getAndSet(null); if (a != null) a.run(); })) {
-                new dev.jun.gyeot.core.PhoneAgent().run(task, brain, tools, control::check, true);
+                answer = new dev.jun.gyeot.core.PhoneAgent().run(task, brain, tools, control::check, true);
             } catch (Mended mended) { /* the one step is done */ }
             catch (Exception failed) { if (!done[0]) return new Repair(false, null, message(failed)); }
-            return new Repair(done[0], used[0], "");
+            if (done[0]) return new Repair(true, used[0], "", way.isEmpty() ? java.util.List.of() : Macros.detour(way));
+            // The AI ended on its own after presses that were not the step's control by its words: the last one did the step (a
+            // renamed control) unless it says it could not; the ones before it are the way there.
+            if (way.isEmpty() || dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(answer)) return new Repair(false, null, answer == null ? "" : answer);
+            java.util.List<Macros.Step> before = Macros.detour(way.subList(0, way.size() - 1));
+            return new Repair(true, used[0], "", before == null ? java.util.List.of() : before);
         }
         /** The phone agent's brain as 퍼레's phone job picks it (BuddyHands): Gemini Decision or GPT; null when neither is connected. */
         private static dev.jun.gyeot.core.PhoneAgent.Model brain(AppStore store, String task, java.util.concurrent.atomic.AtomicReference<Runnable> abort, PhoneGate.Task control) throws Exception {

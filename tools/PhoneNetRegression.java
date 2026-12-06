@@ -285,6 +285,7 @@ public final class PhoneNetRegression {
         check(!did.contains("tap:e2") && !did.contains("tap:e3"), "no detour unless the app was just opened (a step mid-task stays where the model put it): " + did + " " + noOpen);
 
         round5();
+        round6();
         System.out.println("PhoneNetRegression: " + checks + " checks passed");
     }
     private static final JSONObject KAKAO_ROOM = room("r1", "엄마", "오늘 저녁 뭐 먹어?");
@@ -375,5 +376,59 @@ public final class PhoneNetRegression {
         PhoneBatch.run(obj("steps", arr(obj("action", "open_app", "app", "설정"), obj("action", "tap", "target", "블루투스"))), HOME,
             phone(at, did, new java.util.ArrayList<>(List.of(DISPLAY)), new java.util.ArrayList<>(List.of(DISPLAY, DISPLAY, DISPLAY, DISPLAY)), settingsTaps()), () -> {}, ms -> {}, settings());
         check(did.stream().filter(d -> d.equals("back:")).count() == 2, "a back that goes nowhere: twice at most: " + did);
+    }
+
+    // ── 6라운드 (실패 뒤 회복): an update moved 다크 모드 from 디스플레이's list into 화면 모드 ───────────────────────────────
+    private static final JSONObject DISPLAY_NOW = screen("s6", SET, "설정",
+        el("e0", "text", "디스플레이", "", 40, 100, 400, 180),
+        el("e1", "button", "", "click", 0, 100, 40, 180),
+        el("e2", "list", "", "scroll", 0, 200, 1080, 2300),
+        el("e3", "view", "", "click", 0, 600, 1080, 700),
+        el("e4", "text", "화면 모드", "", 40, 610, 500, 660),
+        el("e6", "view", "", "click", 0, 700, 1080, 800),
+        el("e7", "text", "밝기", "", 40, 710, 500, 760));
+    private static final JSONObject MODE = screen("s7", SET, "설정",
+        el("e0", "text", "화면 모드", "", 40, 100, 400, 180),
+        el("e1", "button", "", "click", 0, 100, 40, 180),
+        el("e2", "list", "", "scroll", 0, 200, 1080, 2300),
+        el("e3", "view", "", "click", 0, 600, 1080, 700),
+        el("e4", "text", "라이트", "", 40, 610, 500, 660),
+        el("e5", "view", "", "click", 0, 700, 1080, 800),
+        el("e6", "text", "다크 모드", "", 40, 710, 500, 760),
+        el("e7", "switch", "", "click", 900, 710, 1040, 760));
+    static void round6() throws Exception {
+        PhoneNet net = settings();
+        // After the update: 설정 → 디스플레이 (no 다크 모드 in its list now) → 화면 모드, where it is.
+        net.learn(CONNECT, obj("action", "back"), "", true, SETTINGS);
+        press(net, SETTINGS, "e2", true, DISPLAY_NOW);
+        press(net, DISPLAY_NOW, "e3", true, MODE);
+        List<PhoneNet.Move> way = net.way(SETTINGS, "다크 모드");
+        check(way != null && way.size() == 2 && way.get(0).label().equals("디스플레이") && way.get(1).label().equals("화면 모드"),
+            "from 설정: 디스플레이, then 화면 모드 (where it was seen last), not 디스플레이's list from before: " + way);
+        way = net.way(DISPLAY_NOW, "다크 모드");
+        check(way != null && way.size() == 1 && way.get(0).label().equals("화면 모드"), "on 디스플레이 it is no longer scrolled to: 화면 모드: " + way);
+        check(net.way(MODE, "다크 모드") == null, "on 화면 모드 it is here");
+        JSONObject next = net.next(DISPLAY_NOW, "다크 모드");
+        check(next != null && List.of("e3", "e4").contains(next.optString("element")), "next: 화면 모드's row: " + next);
+        String hint = net.hint("다크 모드 켜 줘");
+        check(hint != null && hint.contains("\"화면 모드\"") && hint.indexOf("디스플레이") < hint.indexOf("화면 모드"), "the note goes the new way: " + hint);
+        // Kept in the saved map, and read back.
+        PhoneNet again = PhoneNet.from(net.json(), () -> now += 1_000);
+        way = again.way(DISPLAY_NOW, "다크 모드");
+        check(way != null && way.size() == 1 && way.get(0).label().equals("화면 모드"), "the times are saved with the map: " + way);
+        check(net.json().toString().contains("seen_at"), "saved as seen_at");
+        // A map saved before 6라운드 (no times): each row as seen on its page's last visit; it loads and still goes somewhere.
+        JSONObject old = net.json();
+        JSONArray apps = old.optJSONArray("apps");
+        for (int i = 0; i < apps.length(); i++) { JSONArray places = apps.optJSONObject(i).optJSONArray("places"); for (int k = 0; k < places.length(); k++) places.optJSONObject(k).remove("seen_at"); }
+        PhoneNet before = PhoneNet.from(old, () -> now += 1_000);
+        check(before.places() == net.places() && before.way(SETTINGS, "다크 모드") != null, "an old map loads with its ways");
+        // A control on two pages at once (엄마 on 친구 and on 채팅): the page it was last seen on; both stay known.
+        PhoneNet kakao = fresh();
+        kakao.learn(HOME, obj("action", "open_app", "app", "카카오톡", "fresh", true), "", true, FRIENDS);
+        press(kakao, FRIENDS, "e5", true, CHATS);
+        check(kakao.way(FRIENDS, "엄마") != null && kakao.way(FRIENDS, "엄마").get(0).label().equals("채팅"), "seen last on 채팅: " + kakao.way(FRIENDS, "엄마"));
+        check(kakao.way(CHATS, "엄마") == null, "on 채팅: here");
+        check(kakao.way(FRIENDS, "회사 동료") != null, "the same for each row");
     }
 }

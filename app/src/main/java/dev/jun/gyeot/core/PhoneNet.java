@@ -47,6 +47,8 @@ public final class PhoneNet {
         String id = "", title = "", sel = "", search = "";
         final LinkedHashMap<String, String> chrome = new LinkedHashMap<>();
         final LinkedHashMap<String, String> sees = new LinkedHashMap<>();
+        /** When each word of sees was last seen here (6라운드: an update moved it, and the old page still names it). */
+        final HashMap<String, Long> seenAt = new HashMap<>();
         int visits, entered; long last; boolean room;
     }
     static final class Edge {
@@ -220,9 +222,10 @@ public final class PhoneNet {
         p.chrome.clear(); p.chrome.putAll(s.chrome());
         p.title = s.title(); p.room = s.room();
         if (p.room) p.sees.clear();
-        else for (Map.Entry<String, String> e : s.sees().entrySet()) { p.sees.remove(e.getKey()); p.sees.put(e.getKey(), e.getValue()); }
+        else for (Map.Entry<String, String> e : s.sees().entrySet()) { p.sees.remove(e.getKey()); p.sees.put(e.getKey(), e.getValue()); p.seenAt.put(e.getKey(), now); }
         while (p.sees.size() > SEES) { Iterator<String> it = p.sees.keySet().iterator(); it.next(); it.remove(); }
         for (String w : s.chrome().keySet()) p.sees.remove(w);
+        p.seenAt.keySet().retainAll(p.sees.keySet());
         p.visits++; p.last = now;
         return p;
     }
@@ -254,7 +257,8 @@ public final class PhoneNet {
         // Where the app comes up: its first screen most often (afresh always), where it was left now and then.
         if ("open_app".equals(action)) { to.entered += args.optBoolean("fresh") ? 3 : 1; trim(); return; }
         if (!usable(before) || !app.equals(before.optString("app"))) { trim(); return; }
-        Place from = place(net, before, now);
+        // The screen before was seen before the one after (6라운드: which of two pages showed a control last).
+        Place from = place(net, before, now - 1);
         if (from == null || from == to) {
             // Typed into a field and Enter showed the same place (results in place): the field is a search all the same.
             if (from != null && "press_enter".equals(action) && keepable(label)) from.search = label.strip();
@@ -309,6 +313,26 @@ public final class PhoneNet {
     private static boolean holds(Place p, String key) {
         return p.chrome.containsKey(key) || p.sees.containsKey(key) || squash(p.search).equals(key);
     }
+    /** When key was last seen at p (around its lists: its last visit; in a list: when that row last showed), or -1. */
+    private static long seen(Place p, String key) {
+        if (p.chrome.containsKey(key) || squash(p.search).equals(key)) return p.last;
+        return p.sees.containsKey(key) ? p.seenAt.getOrDefault(key, p.last) : -1;
+    }
+    /**
+     * The place of net that showed key last (6라운드: an update moved 다크 모드 from 디스플레이 into 화면 모드; 디스플레이's list
+     * still names it from before, as a list is never all seen at once, but the page it showed on since is where it is now).
+     */
+    private static Place freshest(AppNet net, String key) {
+        Place best = null; long when = -1;
+        for (Place p : net.places) { long t = seen(p, key); if (t > when) { when = t; best = p; } }
+        return best;
+    }
+    /** Whether p is where key is now, as far as the map knows: it holds key, and no other place showed it since. */
+    private static boolean holdsNow(AppNet net, Place p, String key) {
+        if (!holds(p, key)) return false;
+        Place f = freshest(net, key);
+        return f == null || f == p || seen(f, key) <= seen(p, key);
+    }
     /**
      * The way from reading's screen to a place where target was seen, shortest first, its first move one that can be made on
      * this reading (the press's label there exactly once): presses seen from a place, back seen from it, and back from a place
@@ -322,7 +346,7 @@ public final class PhoneNet {
         Shape s = shape(reading);
         Place here = match(net, s);
         String key = squash(target);
-        if (here == null || key.isEmpty() || holds(here, key)) return null;
+        if (here == null || key.isEmpty() || holdsNow(net, here, key)) return null;
         Map<String, Place> byId = new HashMap<>();
         for (Place p : net.places) byId.put(p.id, p);
         Map<String, List<Move>> paths = new HashMap<>();
@@ -349,7 +373,7 @@ public final class PhoneNet {
                 if (sofar.isEmpty() && "tap".equals(m.how()) && PhoneBatch.find(m.label(), reading).id() == null) continue;
                 List<Move> next = new ArrayList<>(sofar); next.add(m);
                 paths.put(m.to(), next);
-                if (holds(byId.get(m.to()), key)) return next;
+                if (holdsNow(net, byId.get(m.to()), key)) return next;
                 queue.add(m.to());
             }
         }
@@ -453,7 +477,9 @@ public final class PhoneNet {
         if (bestNet != null) {
             Place start = entry(bestNet);
             String key = bestKey;
-            List<Move> way = start == null ? null : forward(bestNet, start, p -> holds(p, key));
+            AppNet in = bestNet;
+            List<Move> way = start == null ? null : forward(bestNet, start, p -> holdsNow(in, p, key));
+            if (way == null && start != null) way = forward(bestNet, start, p -> holds(p, key));
             if (way != null) {
                 JSONArray steps = arr(obj("action", "open_app", "app", appName(bestNet)));
                 for (Move m : way) steps.put(obj("action", "tap", "target", m.label()));
@@ -516,10 +542,10 @@ public final class PhoneNet {
         for (AppNet n : apps.values()) {
             JSONArray places = arr(), edges = arr();
             for (Place p : n.places) {
-                JSONArray chrome = arr(), sees = arr();
+                JSONArray chrome = arr(), sees = arr(), seenAt = arr();
                 for (String c : p.chrome.values()) chrome.put(c);
-                for (Map.Entry<String, String> e : p.sees.entrySet()) sees.put(e.getValue());
-                places.put(obj("id", p.id, "title", p.title, "sel", p.sel, "search", p.search, "chrome", chrome, "sees", sees,
+                for (Map.Entry<String, String> e : p.sees.entrySet()) { sees.put(e.getValue()); seenAt.put(p.seenAt.getOrDefault(e.getKey(), p.last)); }
+                places.put(obj("id", p.id, "title", p.title, "sel", p.sel, "search", p.search, "chrome", chrome, "sees", sees, "seen_at", seenAt,
                     "visits", p.visits, "entered", p.entered, "last", p.last, "room", p.room));
             }
             for (Edge e : n.edges) edges.put(obj("from", e.from, "to", e.to, "how", e.how, "label", e.label, "count", e.count, "last", e.last, "row", e.row, "routine", e.routine));
@@ -538,10 +564,14 @@ public final class PhoneNet {
             for (int k = 0; places != null && k < places.length(); k++) {
                 JSONObject o = places.optJSONObject(k); if (o == null) continue;
                 Place p = new Place(); p.id = o.optString("id"); p.title = o.optString("title"); p.sel = o.optString("sel"); p.search = o.optString("search");
-                JSONArray chrome = o.optJSONArray("chrome"), sees = o.optJSONArray("sees");
-                for (int c = 0; chrome != null && c < chrome.length(); c++) { String w = chrome.optString(c); if (!w.isBlank()) p.chrome.put(squash(w), w); }
-                for (int c = 0; sees != null && c < sees.length(); c++) { String w = sees.optString(c); if (!w.isBlank()) p.sees.put(squash(w), w); }
+                JSONArray chrome = o.optJSONArray("chrome"), sees = o.optJSONArray("sees"), seenAt = o.optJSONArray("seen_at");
                 p.visits = o.optInt("visits"); p.entered = o.optInt("entered"); p.last = o.optLong("last"); p.room = o.optBoolean("room");
+                for (int c = 0; chrome != null && c < chrome.length(); c++) { String w = chrome.optString(c); if (!w.isBlank()) p.chrome.put(squash(w), w); }
+                // A map saved before 6라운드 has no times: each row as seen on the place's last visit.
+                for (int c = 0; sees != null && c < sees.length(); c++) {
+                    String w = sees.optString(c); if (w.isBlank()) continue;
+                    p.sees.put(squash(w), w); p.seenAt.put(squash(w), seenAt != null && c < seenAt.length() ? seenAt.optLong(c, p.last) : p.last);
+                }
                 n.places.add(p);
             }
             for (int k = 0; edges != null && k < edges.length(); k++) {

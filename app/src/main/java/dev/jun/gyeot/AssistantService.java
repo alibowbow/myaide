@@ -5675,7 +5675,7 @@ public final class AssistantService extends Service {
      */
     private void learnRoute(java.util.List<dev.jun.gyeot.core.Macros.Step> before, java.util.List<JSONObject[]> done, String words, String typing) {
         try {
-            java.util.List<dev.jun.gyeot.core.Macros.Step> steps = dev.jun.gyeot.core.Macros.learned(before, done);
+            java.util.List<dev.jun.gyeot.core.Macros.Step> steps = dev.jun.gyeot.core.Macros.learned(before, done, words);
             if (steps == null) return;
             String pkg = "";
             for (dev.jun.gyeot.core.Macros.Step step : steps) if (dev.jun.gyeot.core.Macros.OPEN.equals(step.kind())) { pkg = step.app(); break; }

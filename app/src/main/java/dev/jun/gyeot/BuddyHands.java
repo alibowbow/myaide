@@ -468,7 +468,7 @@ final class BuddyHands {
                 }
                 if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? dev.jun.gyeot.core.PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
                 // Once, after a job that went right: the same steps can be a macro, done next time with no AI call.
-                java.util.List<dev.jun.gyeot.core.Macros.Step> learned = refused.get() == 0 && !dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(answer) ? dev.jun.gyeot.core.Macros.learned(done) : null;
+                java.util.List<dev.jun.gyeot.core.Macros.Step> learned = refused.get() == 0 && !dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(answer) ? dev.jun.gyeot.core.Macros.learned(done, goal) : null;
                 if (learned != null) { MacroBook.offer(learned, goal, System.currentTimeMillis()); answer = answer + "\n이대로 매크로로 저장할까? ‘매크로로 저장해’라고 하면 다음엔 AI 없이 그대로 할게."; }
                 store.phoneLog("✓ 퍼레 폰 작업 끝 · " + steps.get() + "단계");
                 BuddyJobs.end(job, BuddyJobs.State.DONE, answer, System.currentTimeMillis());
