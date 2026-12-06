@@ -52,6 +52,8 @@ import static dev.jun.gyeot.Ui.*;
 public final class PagesActivity extends Activity {
     /** Opens one page (PageSaveSheet's 페이지에서 보기). */
     static final String OPEN = "gyeot.page_id";
+    /** Opens directly on 문서(0) or 프로젝트(1) tab (voice self-control). */
+    static final String SECTION = "gyeot.pages_section";
     /** Markdown longer than FORMATTED is shown as plain text, and only its first SHOWN characters are drawn at all. */
     static final int FORMATTED = 150_000, SHOWN = 200_000;
     /** Markdown pages share their text; HTML and longer ones are shared as a file. */
@@ -83,7 +85,9 @@ public final class PagesActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); noTransition();
         ui = new Ui(this); book = PageStore.book(this); store = ((GyeotApp) getApplication()).store(); maker = ProjectMaker.get(this);
-        section = state != null ? state.getInt("section") : getIntent().hasExtra(OPEN) ? 0 : store.settings.getInt("pagesSection", 0);
+        section = state != null ? state.getInt("section") : getIntent().hasExtra(OPEN) ? 0
+            : getIntent().hasExtra(SECTION) ? Math.max(0, Math.min(1, getIntent().getIntExtra(SECTION, 0)))
+            : store.settings.getInt("pagesSection", 0);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (state != null) { category = state.getString("category"); query = state.getString("query", ""); openId = state.getString("open"); }
         else openId = getIntent().getStringExtra(OPEN);
@@ -103,6 +107,12 @@ public final class PagesActivity extends Activity {
         super.onNewIntent(intent); setIntent(intent);
         String id = intent.getStringExtra(OPEN);
         if (id != null) { closeDialogs(); showPage(id); }
+        else if (intent.hasExtra(SECTION)) {
+            int next = Math.max(0, Math.min(1, intent.getIntExtra(SECTION, 0)));
+            closeDialogs(); openId = null; section = next;
+            store.settings.edit().putInt("pagesSection", section).apply();
+            showList();
+        }
         confirmShown();
     }
     /** A voice request to open 페이지 (app_open_screen pages) is answered once this screen is really in front. */
