@@ -94,7 +94,7 @@ public final class SpokenModels {
     /** A thinking level is also set with "낮게 해 줘", "깊게 해". */
     private static final Pattern LEVEL_CHANGE = Pattern.compile("게\\s*해");
     private static final Pattern THINKING = Pattern.compile("생각\\s*깊이|생각|추론|출원|리즈닝|reasoning|effort|사고");
-    private static final Pattern MODEL_WORD = Pattern.compile("모델|model|버전");
+    private static final Pattern MODEL_WORD = Pattern.compile("모델|model|버전", Pattern.CASE_INSENSITIVE);
     private static final Pattern NUMERALS = Pattern.compile("^[영공일이삼사오육륙칠팔구점]+$");
 
     /**
