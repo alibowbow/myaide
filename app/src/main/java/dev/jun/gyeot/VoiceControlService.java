@@ -27,8 +27,6 @@ import dev.jun.gyeot.core.WorkBook;
 import dev.jun.gyeot.core.SpokenModels;
 import dev.jun.gyeot.core.VoiceControl;
 import dev.jun.gyeot.core.VoiceBrief;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -291,7 +289,7 @@ public final class VoiceControlService extends Service {
     }
     @Override public void onDestroy() {
         if (running) end(null, "서비스가 닫힘");
-        work.shutdownNow(); ownerWork.shutdown();
+        work.shutdownNow(); ownerWork.shutdown(); beside.shutdownNow();
         super.onDestroy();
     }
 
@@ -1100,6 +1098,25 @@ public final class VoiceControlService extends Service {
     }
     /** Only words with a sound like a candle's ask which app is in front. */
     private static final java.util.regex.Pattern CHART_SOUNDS = java.util.regex.Pattern.compile("[일주월]\\s?(?:본|봄|뽕)|원\\s?봉|분\\s?(?:본|봄|뽕)|시간\\s?(?:본|봄|뽕)");
+    /**
+     * What the recognizers lean toward now (core/VoiceControl.hints): the app in front by its name (not a home screen, this
+     * app or the system's bars), a chart app's candle words, the saved places.
+     */
+    private List<String> sttHints() {
+        String front = PhoneService.frontApp(), label = "";
+        boolean chart = false;
+        if (front != null && !front.isEmpty() && !front.equals(getPackageName()) && !front.equals("com.android.systemui") && !homeApps().contains(front)) {
+            label = MediaNow.label(this, front);
+            chart = dev.jun.gyeot.core.ChartWords.app(front, label);
+            if (label.equals(front)) label = "";
+        }
+        List<String> places = new ArrayList<>();
+        try { for (dev.jun.gyeot.core.SavedPlaces.Saved one : store.savedPlaces()) if (!one.words().isEmpty()) places.add(one.words().get(0)); } catch (RuntimeException unreadable) {}
+        return VoiceControl.hints(label, chart, places);
+    }
+    /** The home screens, read once a run. */
+    private volatile java.util.Set<String> homeApps;
+    private java.util.Set<String> homeApps() { java.util.Set<String> h = homeApps; if (h == null) homeApps = h = homes(); return h; }
     /** The phone's home screens (their packages). */
     private java.util.Set<String> homes() {
         java.util.Set<String> out = new java.util.HashSet<>();
@@ -1825,6 +1842,8 @@ public final class VoiceControlService extends Service {
         /** The open utterance's audio (for 내 목소리만 듣기), and the check of the closed one waiting for its words. */
         private final Voiced voiced = new Voiced();
         private java.util.concurrent.Future<VoiceCheck> checking;
+        /** The closed utterance's sound, for Whisper beside it (compare). */
+        private byte[] closingSound;
         GeminiHearing(String key) { this.key = key; }
         @Override public void start() throws Exception { mic.start(); }
         private synchronized void frame(byte[] pcm) {
@@ -1857,7 +1876,8 @@ public final class VoiceControlService extends Service {
         private void closeUtterance() {
             closing = ended(timing); timing = null;
             if (checking != null) checking.cancel(false);
-            checking = ownerCheck(voiced.bytes());
+            byte[] sound = voiced.bytes();
+            checking = ownerCheck(sound); closingSound = sound;
             if (ready && session != null) session.send(GeminiProtocol.audioStreamEnd());
             stage(VoiceSteps.Stage.TRANSCRIBING, "");
             main.removeCallbacks(flush); main.postDelayed(flush, VoiceSteps.atClose());
@@ -1921,9 +1941,10 @@ public final class VoiceControlService extends Service {
             if (gate.open() && !closed && link.mayConnect(SystemClock.uptimeMillis())) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) { link.forget(); connect(); } } });
         }
         private void flush() {
-            String text; VoiceSteps.Timing t; java.util.concurrent.Future<VoiceCheck> check;
-            synchronized (this) { if (closed || gate.open()) return; text = words.toString().strip(); words.setLength(0); t = closing; closing = null; check = checking; checking = null; }
+            String text; VoiceSteps.Timing t; java.util.concurrent.Future<VoiceCheck> check; byte[] sound;
+            synchronized (this) { if (closed || gate.open()) return; text = words.toString().strip(); words.setLength(0); t = closing; closing = null; check = checking; checking = null; sound = closingSound; closingSound = null; }
             if (text.isEmpty()) { if (check != null) check.cancel(false); rest(); } else heard(text, t, check);
+            compare(text, sound);
         }
         @Override public synchronized void close() {
             closed = true; main.removeCallbacks(flush); mic.close(); link.forget();
@@ -1931,6 +1952,35 @@ public final class VoiceControlService extends Service {
         }
     }
 
+    /** 받아쓰기 비교 (core/VoiceControl.Compare): Whisper beside Gemini, its own thread, never acted on. */
+    private final VoiceControl.Compare compared = new VoiceControl.Compare();
+    private final ExecutorService beside = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gyeot-voice-compare"); t.setDaemon(true); return t; });
+    /**
+     * The utterance Gemini just wrote (or did not: gemini "") sent to Groq Whisper too, with the same hints Whisper hears with
+     * when chosen, and both written side by side in the phone's log ("받아쓰기 비교 · Gemini ‘일본어로 바꿔줘.’ · Whisper
+     * ‘일봉으로 바꿔줘’ · 다름"): how to tell which hears 준 better in the car. Only with Groq connected, within its free limits.
+     */
+    private void compare(String gemini, byte[] pcm) {
+        if (pcm == null || pcm.length == 0 || !store.groq.connected()) return;
+        long ms = pcm.length * 1000L / (16000 * 2);
+        if (!compared.take(java.time.LocalDate.now().toString(), SystemClock.uptimeMillis(), ms)) return;
+        try {
+            beside.execute(() -> {
+                try {
+                    long began = SystemClock.uptimeMillis();
+                    String whisper = GroqWork.words(wav(pcm), VoiceControl.whisperPrompt(sttHints()), new java.util.concurrent.atomic.AtomicReference<>());
+                    if (whisper != null && !(whisper.isBlank() && gemini.isBlank())) store.phoneLog("  · " + VoiceControl.compareLine(gemini, whisper, SystemClock.uptimeMillis() - began));
+                } catch (Exception failed) { /* the comparison is only for the log */ }
+                finally { compared.done(); }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ended) { compared.done(); }
+    }
+    /** 16 kHz 16-bit mono sound as a WAV. */
+    static byte[] wav(byte[] pcm) {
+        byte[] out = new byte[44 + pcm.length];
+        System.arraycopy(wavHeader(pcm.length), 0, out, 0, 44); System.arraycopy(pcm, 0, out, 44, pcm.length);
+        return out;
+    }
     /** Groq Whisper (free): each utterance the gate lets through, as a WAV file, written out when the gate closes. */
     /**
      * One utterance at a time: the voice gate closes it, and its sound goes up as a WAV to Groq Whisper, or to ElevenLabs Scribe
@@ -1965,15 +2015,15 @@ public final class VoiceControlService extends Service {
         private void transcribe(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
             if (closed) return;
             if (scribe) { scribe(pcm, t, check); return; }
-            File wav = new File(getCacheDir(), "voice-control-" + System.nanoTime() + ".wav");
             try {
-                try (FileOutputStream out = new FileOutputStream(wav)) { out.write(wavHeader(pcm.length)); out.write(pcm); }
-                String text = GroqWork.transcribe(wav, "audio/wav", cancel);
+                // Told the words of the moment first (the app in front, a chart app's candles, the saved places), in Korean;
+                // Whisper's words for silence and a short clip that gave its prompt back are nothing (GroqWork.words).
+                String text = GroqWork.words(wav(pcm), VoiceControl.whisperPrompt(sttHints()), cancel);
                 if (text == null) { failed(VoiceControl.WHISPER_DOWN, ""); return; }
-                text = text.replaceAll("(?m)^\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\]\\s*", "").replace('\n', ' ').strip();
-                if (!closed) heard(text, t, check);
+                if (closed) return;
+                if (text.isBlank()) { rest(); return; }
+                heard(text.replace('\n', ' ').strip(), t, check);
             } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
-            finally { wav.delete(); }
         }
         /** The utterance by Scribe: its words heard as any recognizer's; a refusal said (for good: another recognizer from now). */
         private void scribe(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
@@ -2011,7 +2061,7 @@ public final class VoiceControlService extends Service {
         @Override public void start() { main.post(this::listen); }
         private void listen() {
             if (closed) return;
-            SpeechInput.Ear e = SpeechInput.DEVICE.open(VoiceControlService.this); ear = e; began = false; mutedSeen = false; timing = null;
+            SpeechInput.Ear e = SpeechInput.DEVICE.open(VoiceControlService.this, sttHints()); ear = e; began = false; mutedSeen = false; timing = null;
             e.start(new SpeechInput.Listener() {
                 @Override public void ready() { main.removeCallbacks(look); main.postDelayed(look, 700); main.postDelayed(look, 1_600); }
                 @Override public void partial(String words) { if (!began) { began = true; timing = began(); } hearing(); }

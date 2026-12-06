@@ -616,6 +616,68 @@ public final class VoiceControl {
         return next.isEmpty() ? "Gemini 받아쓰기에 연결이 안 돼요" + why + " · 음성조작을 껐어요" : "Gemini 받아쓰기에 연결이 안 돼요" + why + " · " + sttShort(next) + "로 들어요";
     }
 
+    // ── what the recognizers lean toward, and Whisper beside Gemini ─────────────────
+    /**
+     * The words 음성조작's recognizers lean toward (Whisper's prompt, the phone recognizer's biasing strings): the app in front
+     * by its name, a chart app's candle words (Gemini Transcribe Live takes no hints: "일봉으로 바꿔줘" came as "일본어로 바꿔줘."
+     * in front of TradingView, 2026-12-06), and the saved places. Never whole commands: a short clip Whisper writes back from its
+     * prompt is dropped as an echo (core/VoiceHints.echo), so "다음 곡" in the prompt would drop the real "다음 곡".
+     */
+    public static List<String> hints(String frontLabel, boolean chart, List<String> places) {
+        List<String> out = new ArrayList<>();
+        String front = frontLabel == null ? "" : frontLabel.strip();
+        if (!front.isEmpty() && front.length() <= 24) out.add(front);
+        if (chart) for (String w : CHART_HINTS) if (!out.contains(w)) out.add(w);
+        for (String place : places == null ? List.<String>of() : places) {
+            String w = place == null ? "" : place.strip();
+            if (!w.isEmpty() && w.length() <= 16 && !out.contains(w) && out.size() < HINTS) out.add(w);
+        }
+        return out.size() > HINTS ? new ArrayList<>(out.subList(0, HINTS)) : out;
+    }
+    public static final List<String> CHART_HINTS = List.of("일봉", "주봉", "월봉", "1분봉", "5분봉", "15분봉", "1시간봉", "4시간봉", "캔들", "차트");
+    public static final int HINTS = 20;
+    /** Whisper's prompt from the hints: the words in a row, VoiceHints.PROMPT characters at most; never empty (Whisper's prompt). */
+    public static String whisperPrompt(List<String> hints) {
+        StringBuilder p = new StringBuilder();
+        for (String h : hints == null ? List.<String>of() : hints) {
+            String more = (p.length() == 0 ? "" : ", ") + h;
+            if (p.codePointCount(0, p.length()) + more.codePointCount(0, more.length()) > VoiceHints.PROMPT) break;
+            p.append(more);
+        }
+        return p.length() == 0 ? "휴대폰 음성 명령" : p.toString();
+    }
+
+    /**
+     * 받아쓰기 비교: while Gemini hears, the same utterance also goes to Groq Whisper (free, with the hints) and both texts are
+     * written side by side in the phone's log, never acted on; it is how to tell whether Gemini stays the default. One at a
+     * time, COMPARE_GAP_MS apart, COMPARE_PER_DAY a day, clips of COMPARE_MOST_MS at most (Groq's free Whisper: 20 a minute,
+     * 2,000 a day).
+     */
+    public static final long COMPARE_GAP_MS = 3_000, COMPARE_MOST_MS = 12_000;
+    public static final int COMPARE_PER_DAY = 300;
+    public static final class Compare {
+        private long last = Long.MIN_VALUE / 2; private String day = ""; private int count; private boolean busy;
+        /** Whether this utterance is compared (and if so, one is now taken): today's date, now in ms, the clip's length. */
+        public synchronized boolean take(String today, long now, long clipMs) {
+            if (busy || clipMs <= 0 || clipMs > COMPARE_MOST_MS || now - last < COMPARE_GAP_MS) return false;
+            if (!today.equals(day)) { day = today; count = 0; }
+            if (count >= COMPARE_PER_DAY) return false;
+            count++; last = now; busy = true;
+            return true;
+        }
+        /** The comparison taken has ended (its answer, or none). */
+        public synchronized void done() { busy = false; }
+        public synchronized int today() { return count; }
+    }
+    /** The log line: both texts (none: "(없음)"), whether they say the same (spacing and marks aside), Whisper's time. */
+    public static String compareLine(String gemini, String whisper, long ms) {
+        String g = gemini == null ? "" : gemini.strip(), w = whisper == null ? "" : whisper.strip();
+        String same = g.isEmpty() && w.isEmpty() ? "둘 다 없음" : bare(g).equals(bare(w)) ? "같음" : "다름";
+        return "음성조작 · 받아쓰기 비교 · Gemini ‘" + (g.isEmpty() ? "(없음)" : cut(g, 40)) + "’ · Whisper ‘" + (w.isEmpty() ? "(없음)" : cut(w, 40)) + "’ · " + same
+            + (ms > 0 ? " · " + String.format(Locale.ROOT, "%.1f초", ms / 1000.0) : "");
+    }
+    private static String bare(String words) { return words.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", ""); }
+
     // ── what the bubble says of the mode itself ─────────────────────────────────────
     public static final String NO_AI = "쓸 AI가 없어요 · 설정 → 음성조작 모드에서 골라 주세요";
     public static final String WHISPER_DOWN = "Groq Whisper를 못 써요 · 한도나 연결을 확인해 주세요";

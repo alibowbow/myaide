@@ -29,6 +29,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.util.ReflectionHelpers;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -203,5 +204,78 @@ public class ScribeTests {
             assertEquals("Scribe not asked again this run", 4, sent.size());
             assertTrue("it went to Groq's transcriptions", groq.stream().anyMatch(u -> u.contains("transcriptions")));
         } finally { service.onDestroy(); store.settings.edit().remove(VoiceControlService.STT).commit(); }
+    }
+    /**
+     * 받아쓰기 힌트와 비교 (준: "왜 최신모델이 받아쓰기를 항상틀려?", "위스퍼로 가자", 2026-12-06: in front of TradingView Gemini wrote
+     * "일봉으로 바꿔줘" as "일본어로 바꿔줘."): Whisper is told the app in front and a chart app's candles, Gemini's utterance is
+     * heard by Whisper beside it and both are written in the phone's log (never acted on), and the phone's recognizer leans
+     * toward the same words.
+     */
+    @Test public void whisperIsToldTheScreenInFrontAndHearsBesideGemini() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        BrowserModelTests.groq(store);
+        store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_WHISPER).commit();
+        String tv = "com.tradingview.tradingviewapp";
+        android.content.pm.PackageInfo info = new android.content.pm.PackageInfo(); info.packageName = tv; info.applicationInfo = new android.content.pm.ApplicationInfo();
+        info.applicationInfo.packageName = tv; info.applicationInfo.nonLocalizedLabel = "TradingView";
+        shadowOf(app.getPackageManager()).installPackage(info);
+        PhoneService.fronts = () -> tv;
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>()), llm = Collections.synchronizedList(new ArrayList<>());
+        String[] whisperSays = {"일봉으로 바꿔줘"};
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> {
+            if (!url.contains("transcriptions")) { llm.add(url); return new GroqWork.Reply(200, java.util.Map.of(), "{\"choices\":[{\"message\":{\"content\":\"{\\\"act\\\":\\\"ignore\\\"}\"}}]}"); }
+            String form = new String(body, StandardCharsets.UTF_8);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("name=\"prompt\"\\r\\n\\r\\n([^\\r]*)\\r\\n").matcher(form);
+            prompts.add(m.find() ? m.group(1) : "(no prompt)");
+            assertTrue("Korean asked", form.contains("name=\"language\"\r\n\r\nko"));
+            return new GroqWork.Reply(200, java.util.Map.of(), new org.json.JSONObject().put("text", whisperSays[0]).toString());
+        };
+        List<VoiceControlTests.FakeEar> ears = new ArrayList<>();
+        VoiceControlService.clock = () -> now;
+        VoiceControlService.ears = source -> { VoiceControlTests.FakeEar e = new VoiceControlTests.FakeEar(source); ears.add(e); return e; };
+        VoiceControlVoice.maker = null;
+        VoiceControlService service = Robolectric.buildService(VoiceControlService.class, new Intent(app, VoiceControlService.class).setAction(VoiceControlService.START)).create().startCommand(0, 1).get();
+        idle();
+        try {
+            // Whisper chosen: told TradingView and its candles, so "일봉" is written as the chart's word.
+            say(ears.get(0), 15);
+            assertTrue("Whisper's words heard: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 일봉으로 바꿔줘"));
+            assertEquals(1, prompts.size());
+            assertTrue("the app in front and its candles told: " + prompts.get(0), prompts.get(0).startsWith("TradingView, 일봉, 주봉, 월봉"));
+            assertFalse("never a whole command in the prompt: " + prompts.get(0), prompts.get(0).contains("줘"));
+
+            // Gemini heard (its words, its sound): Whisper hears the same beside it, both in the log, nothing done twice.
+            assertTrue("the first utterance is done with: " + store.phoneLogText(), waitFor(store, "음성조작 ⏱"));
+            Thread.sleep(50); idle();
+            int before = prompts.size(), asked = llm.size();
+            byte[] pcm = new byte[16000 * 2 * 2];
+            for (int i = 0; i < pcm.length / 2; i++) { short v = (short) (9000 * Math.sin(i * 2 * Math.PI * 220 / 16000.0)); pcm[2 * i] = (byte) v; pcm[2 * i + 1] = (byte) (v >> 8); }
+            ReflectionHelpers.callInstanceMethod(service, "compare", ReflectionHelpers.ClassParameter.from(String.class, "일본어로 바꿔줘."), ReflectionHelpers.ClassParameter.from(byte[].class, pcm));
+            assertTrue("both side by side: " + store.phoneLogText(), waitFor(store, "음성조작 · 받아쓰기 비교 · Gemini ‘일본어로 바꿔줘.’ · Whisper ‘일봉으로 바꿔줘’ · 다름"));
+            assertEquals("Whisper told the same words", before + 1, prompts.size());
+            assertTrue(prompts.get(before).startsWith("TradingView, 일봉"));
+            Thread.sleep(50); idle();
+            assertEquals("the comparison is never acted on", asked, llm.size());
+            assertFalse("Whisper's words beside Gemini's are not heard as said", store.phoneLogText().split("음성조작 들림 · 일봉으로 바꿔줘", -1).length > 2);
+            // Three seconds apart: the next utterance right away is not sent again.
+            ReflectionHelpers.callInstanceMethod(service, "compare", ReflectionHelpers.ClassParameter.from(String.class, "다음 곡"), ReflectionHelpers.ClassParameter.from(byte[].class, pcm));
+            Thread.sleep(50); idle();
+            assertEquals("not again within three seconds", before + 1, prompts.size());
+            // Nothing written by either: no line.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4)); whisperSays[0] = "";
+            ReflectionHelpers.callInstanceMethod(service, "compare", ReflectionHelpers.ClassParameter.from(String.class, ""), ReflectionHelpers.ClassParameter.from(byte[].class, pcm));
+            for (int i = 0; i < 100 && prompts.size() < before + 2; i++) { Thread.sleep(10); idle(); }
+            assertEquals("three seconds later: sent", before + 2, prompts.size());
+            Thread.sleep(50); idle();
+            assertFalse("silence by both is no line", store.phoneLogText().contains("둘 다 없음"));
+
+            // The phone's recognizer leans toward the same words (EXTRA_BIASING_STRINGS).
+            SpeechInput.Ear ear = SpeechInput.DEVICE.open(app, VoiceControl.hints("TradingView", true, List.of()));
+            List<String> leaned = ReflectionHelpers.getField(ear, "hints");
+            assertEquals("TradingView", leaned.get(0));
+            assertTrue(leaned.contains("일봉"));
+            assertEquals(leaned, SpeechInput.intent(leaned).getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_BIASING_STRINGS));
+        } finally { service.onDestroy(); PhoneService.fronts = null; store.settings.edit().remove(VoiceControlService.STT).commit(); }
     }
 }

@@ -297,6 +297,57 @@ final class VoiceControlRegression {
             "the chart's note keeps the job a plain one (not held for a yes over music)");
     }
 
+    /**
+     * 받아쓰기 힌트와 비교 (준: "왜 최신모델이 받아쓰기를 항상틀려?", "위스퍼로 가자", 2026-12-06): Gemini Transcribe Live takes no hints,
+     * so Groq Whisper (free) is told the words of the moment (the app in front, a chart app's candles, the saved places) and the
+     * phone's recognizer leans toward the same; while Gemini hears, Whisper hears the same utterance beside it and both go in
+     * the phone's log, so which hears 준 better in the car is seen before the default changes.
+     */
+    private static void hints1206() {
+        List<String> tv = VoiceControl.hints("TradingView", true, List.of("집", "사천역 앞", "회사"));
+        check(tv.get(0).equals("TradingView"), "the app in front first: " + tv);
+        check(tv.containsAll(List.of("일봉", "주봉", "월봉", "5분봉", "4시간봉")), "a chart app's candles: " + tv);
+        check(tv.containsAll(List.of("집", "사천역 앞", "회사")), "the saved places: " + tv);
+        List<String> kakao = VoiceControl.hints("카카오톡", false, List.of());
+        check(kakao.equals(List.of("카카오톡")), "no chart: no candles: " + kakao);
+        check(VoiceControl.hints("", false, null).isEmpty(), "nothing known: no hints");
+        check(VoiceControl.hints("  ", true, List.of(" ")).equals(VoiceControl.CHART_HINTS), "blank names are none");
+        check(!VoiceControl.hints("아주아주아주아주아주아주아주아주 긴 앱 이름입니다", false, List.of()).contains("아주아주아주아주아주아주아주아주 긴 앱 이름입니다"), "a name too long to be a word is left out");
+        List<String> many = new java.util.ArrayList<>(); for (int i = 0; i < 40; i++) many.add("곳" + i);
+        check(VoiceControl.hints("TradingView", true, many).size() == VoiceControl.HINTS, "HINTS at most");
+        // Never a whole command: a short clip Whisper writes back from its prompt is dropped as an echo (VoiceHints.echo).
+        for (String w : VoiceControl.hints("YouTube Music", true, List.of("집", "회사"))) {
+            check(VoiceFast.match(w) == null, "no hint is a quick command: " + w);
+            check(!w.matches(".*(해\\s*줘|틀어|열어|바꿔|가자|켜|꺼)$"), "no hint is an order: " + w);
+        }
+        String p = VoiceControl.whisperPrompt(tv);
+        check(p.startsWith("TradingView, 일봉, 주봉"), "the prompt lists them in order: " + p);
+        check(p.codePointCount(0, p.length()) <= dev.jun.gyeot.core.VoiceHints.PROMPT, "PROMPT characters at most: " + p.length());
+        same("휴대폰 음성 명령", VoiceControl.whisperPrompt(List.of()), "never empty (Whisper takes a prompt)");
+        // What 준 said is not taken for Whisper's echo of its prompt, short as it is.
+        for (String said : new String[]{"일봉으로 바꿔줘", "트레이딩뷰 열어 줘", "집으로 가자", "다음 곡", "응"})
+            check(!dev.jun.gyeot.core.VoiceHints.echo(said, p, 900), "not an echo: " + said);
+        check(dev.jun.gyeot.core.VoiceHints.echo("TradingView, 일봉", p, 900), "the prompt read back from a short clip is one");
+        // One at a time, three seconds apart, twelve seconds of sound at most, 300 a day.
+        VoiceControl.Compare c = new VoiceControl.Compare();
+        check(c.take("2026-12-06", 10_000, 1_500), "the first is compared");
+        check(!c.take("2026-12-06", 20_000, 1_500), "one at a time");
+        c.done();
+        check(!c.take("2026-12-06", 12_000, 1_500), "three seconds apart");
+        check(c.take("2026-12-06", 13_000, 1_500), "then the next"); c.done();
+        check(!c.take("2026-12-06", 30_000, 13_000), "longer than twelve seconds: not sent");
+        check(!c.take("2026-12-06", 40_000, 0), "no sound: not sent");
+        long t = 50_000;
+        while (c.take("2026-12-06", t, 1_000)) { c.done(); t += 3_000; }
+        check(c.today() == VoiceControl.COMPARE_PER_DAY, "300 a day: " + c.today());
+        check(c.take("2026-12-07", t, 1_000), "the next day again");
+        String diff = VoiceControl.compareLine("일본어로 바꿔줘.", "일봉으로 바꿔줘", 820);
+        check(diff.equals("음성조작 · 받아쓰기 비교 · Gemini ‘일본어로 바꿔줘.’ · Whisper ‘일봉으로 바꿔줘’ · 다름 · 0.8초"), diff);
+        check(VoiceControl.compareLine("다음 곡.", "다음곡", 500).contains("· 같음 ·"), "spacing and marks aside: the same");
+        check(VoiceControl.compareLine("", "다음 곡", 500).contains("Gemini ‘(없음)’"), "Gemini wrote nothing");
+        check(VoiceControl.compareLine("", "", 0).endsWith("둘 다 없음"), "neither");
+    }
+
     private static void noise1205() {
         java.util.Random r = new java.util.Random(5);
         int frames = 120, n = frames * 1600;
@@ -566,7 +617,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
