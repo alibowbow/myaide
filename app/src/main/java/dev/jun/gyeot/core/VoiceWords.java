@@ -101,7 +101,7 @@ public final class VoiceWords {
         return label.isEmpty() || PRESS_NOT.contains(AppNames.key(label)) ? "" : label;
     }
 
-    private static final Pattern SHUT = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:앱|어플)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:꺼|닫아|종료해|종료|끄자|닫자)\\s*(?:줘|줘요|줄래|주세요|라)?[.!?。]*$");
+    private static final Pattern SHUT = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:앱|어플)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:꺼\\s*버려|꺼져|꺼|닫아\\s*버려|닫아|닫어|종료시켜|종료해|종료|끄자|닫자)\\s*(?:줘|줘요|줄래|주세요|라)?[.!?。]*$");
     /**
      * The name said in a whole-utterance "<앱> 꺼 줘 / 닫아 줘 / 종료해 줘"; "" otherwise. Whether it is an app is the phone's to say,
      * as for opens (2026-12-03 기록: "네이버 지도 꺼 줘" waited for 디시전, close_app 61%, and the bubble said only "끌게요").
@@ -512,14 +512,71 @@ public final class VoiceWords {
      * 열어 줘"); "" when the words name no website. 2026-12-03's 기록: those went to the phone's 갤러리 app ("갤러리 열게요") or were
      * ignored. Asked after the installed apps (local): an app with that name opens instead.
      */
-    public static String site(String words) {
-        if (words == null) return "";
-        Matcher m = SITE_GO.matcher(words.strip());
-        if (!m.matches()) return "";
+    public static String site(String words) { Site s = siteSaid(words); return s == null ? "" : s.name(); }
+    /** A website said: its name, and the browser said with it (its package, "" for the phone's own). */
+    public record Site(String name, String browser) {}
+    /** A browser named first: "크롬에서 …", "삼성 인터넷으로 …", "크롬 열고 …", "크롬 켜서 …". */
+    private static final Pattern IN_BROWSER = Pattern.compile("^(구글\\s*크롬|크롬|chrome|삼성\\s*인터넷|인터넷|네이버\\s*웨일|웨일|파이어폭스|firefox|엣지|edge|오페라)\\s*(?:에서|으로|로|\\s열고|\\s켜고|\\s켜서|\\s열어서)\\s+(.+)$", Pattern.CASE_INSENSITIVE);
+    /** What 준 added to say it should really be gone into (11:28 "… 접속만 하지 말고 엔터 쳐서 들어가죠"): not part of the name. */
+    private static final Pattern GO_IN = Pattern.compile("\\s*(?:(?:접속|검색)만\\s*하지\\s*말고|엔터\\s*(?:를\\s*)?(?:쳐서|치고|눌러서|누르고)|바로|직접)\\s*");
+    /**
+     * The website a whole "<site> 들어가 줘" names ("특이점이 온다 갤러리 들어가죠", "루리웹 들어가 줘", "특갤 사이트 열어 줘"), and the
+     * browser said before it ("크롬에서 특이점이 온다 갤러리 들어가죠": 2026-12-06 11:27, 디시전 opened only Chrome); null when the
+     * words name no website. With a browser named, any name is a site; else it needs a site's word (SITE). 2026-12-03's 기록:
+     * such words went to the phone's 갤러리 app or were ignored. Asked after the installed apps (local): an app opens instead.
+     */
+    public static Site siteSaid(String words) {
+        if (words == null) return null;
+        String w = GO_IN.matcher(words.strip()).replaceAll(" ").strip();
+        String browser = "";
+        Matcher b = IN_BROWSER.matcher(w);
+        if (b.matches()) { browser = WebSites.browser(b.group(1)); w = b.group(2).strip(); }
+        Matcher m = SITE_GO.matcher(w);
+        if (!m.matches()) return null;
         String name = m.group(1).strip();
-        if (name.isEmpty() || MORE.matcher(name).find() || OWN_GALLERY.matcher(name).find() || !SITE.matcher(name).find()) return "";
+        if (name.isEmpty() || MORE.matcher(name).find() || OWN_GALLERY.matcher(name).find() || browser.isEmpty() && !SITE.matcher(name).find()) return null;
         String query = SITE_WORD.matcher(name).replaceFirst("").strip();
-        return query.isEmpty() ? "" : query;
+        return query.isEmpty() ? null : new Site(query, browser);
+    }
+
+    // ── a YouTube channel, and its newest video ──────────────────────────────────
+
+    /** "<이름> 채널 가죠 · 들어가 줘 · 열어 줘 · 보여 줘 · 틀어 줘", maybe after "유튜브에서". */
+    private static final Pattern CHANNEL = Pattern.compile("^(?:유튜브\\s*(?:에서|으로|로)?\\s+)?(.{1,24}?)\\s*(?:유튜브\\s*)?채널\\s*(?:에|으로|로|을|를)?\\s*(?:좀\\s*)?"
+        + "(?:가죠|가자|갑시다|가\\s*줘|가\\s*주세요|들어가\\s*(?:줘|줘요|주세요|죠|자)?|들어갑시다|열어\\s*(?:줘|줘요|주세요)?|보여\\s*(?:줘|줘요|주세요)?|틀어\\s*(?:줘|줘요|주세요)?|띄워\\s*(?:줘|줘요|주세요)?)[.!。]*$");
+    /**
+     * The channel a whole "<이름> 채널 가죠" names (2026-12-06 11:32 기록, YouTube in front: "백원자 채널 가죠." and "배그원자 채널
+     * 들어가 줘." were both ignored by 디시전, "유튜브에서 백원자 채널 들어가 줘." took a phone job of 23 seconds); "" for none.
+     */
+    public static String channelSaid(String words) {
+        Matcher m = words == null ? null : CHANNEL.matcher(words.strip());
+        if (m == null || !m.matches()) return "";
+        String name = m.group(1).strip();
+        return name.length() < 2 || MORE.matcher(name).find() || VAGUE_CHANNEL.matcher(name).matches() ? "" : name;
+    }
+    private static final Pattern VAGUE_CHANNEL = Pattern.compile("(?:이|그|저|내|우리|구독|구독한|다른|다음|이전)\\s*(?:거|것)?");
+    /** "최신 영상 재생해 줘", "여기서 최신 영상 틀어 줘", "새 영상 보여 줘", "제일 최근 영상 틀어 줘". */
+    private static final Pattern LATEST = Pattern.compile("^(?:여기서|거기서|이\\s*채널에서|그\\s*채널\\s*(?:에서|의)?)?\\s*(?:제일|가장)?\\s*(?:최신|최근|새|마지막)\\s*(?:영상|동영상|거|업로드)\\s*(?:을|를|좀)?\\s*"
+        + "(?:재생해|틀어|보여|켜|열어)\\s*(?:줘|줘요|주세요|봐|줄래)?[.!。]*$");
+    /** Whether the words ask for the newest video of the channel just opened. */
+    public static boolean latestSaid(String words) { return words != null && LATEST.matcher(words.strip()).matches(); }
+
+    // ── a search in the app in front ──────────────────────────────────────────────
+
+    /** "<무엇> 검색해 줘 · 찾아 줘", short. */
+    private static final Pattern SEARCH_ORDER = Pattern.compile("^(.{1,30}?)\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:검색해|검색|찾아)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|죠|자)?[.!。]*$");
+    /** What is looked up rather than looked for in an app (날씨, 뉴스, 주가 …): the main chat's, as before. */
+    private static final Pattern INFO = Pattern.compile("날씨|뉴스|주가|시세|환율|뜻|의미|몇\\s*시|결과|점수|소식|어때|얼마|왜|방법|하는\\s*법|누구|뭐|언제|어디");
+    /**
+     * The thing to search for in the app in front ("5080 컴퓨터 검색해 줘." with 쿠팡 in front, 2026-12-06 11:36: 디시전 ask_ai 68%,
+     * the main chat searched the web and briefed shop prices a minute later; then "쿠팡에서 5080 컴퓨터 검색해 줘." did it); ""
+     * when the words are not such an order or ask for news, weather or a meaning (looked up, not searched in an app).
+     */
+    public static String searchSaid(String words) {
+        Matcher m = words == null ? null : SEARCH_ORDER.matcher(words.strip());
+        if (m == null || !m.matches()) return "";
+        String what = m.group(1).strip();
+        return what.length() < 2 || INFO.matcher(what).find() || MORE.matcher(what).find() ? "" : what;
     }
 
     // ── an app to close, not to open ─────────────────────────────────────────────
@@ -540,6 +597,15 @@ public final class VoiceWords {
         // An app closed on words that only put its window away (2026-12-03 01:37 기록: "창을 최소화해 줘" 92%, "창을 내려서
         // 백그라운드로 …" 64%, "유튜브 뮤직 창을 내려줘" → close_app, which stops the music): the home screen, the sound left playing.
         if (act != null && "close_app".equals(act.optString("tool")) && awayOnly(words)) return Jsons.obj("act", "do", "tool", "phone_key", "key", "home");
+        // A destination with the words before it (placeOnly): the place alone, said back and searched for as that.
+        if (act != null && "navigate".equals(act.optString("tool"))) {
+            String to = act.optString("destination"), place = placeOnly(to);
+            if (!place.equals(to)) { JSONObject fixed = Jsons.copy(act); Jsons.put(fixed, "destination", place); return fixed; }
+        }
+        // Closing with no app on words that name it (2026-12-06 11:34 기록: "유튜브 꺼져." → 디시전 close_app 87% with no app → "지금
+        // 앱을 닫을까요? ‘응 해 줘’ 하면 할게요", 준: "응 해줘가 안 뜨게 해줘"): the app said.
+        if (act != null && "close_app".equals(act.optString("tool")) && act.optString("app").isBlank() && !shuts(words).isEmpty())
+            return Jsons.obj("act", "do", "tool", "close_app", "app", shuts(words));
         if (act == null || !"open_app".equals(act.optString("tool")) || !closes(words)) return act;
         return Jsons.obj("act", "do", "tool", "close_app", "app", act.optString("app"));
     }
@@ -605,6 +671,12 @@ public final class VoiceWords {
         String browser = opensOwnBrowser(words, playing);
         if (!browser.isEmpty()) return of("do", "AI 브라우저 열었어요", "tool", "open_app", "app", browser);
         if (lpPage(words)) return of("do", "LP 페이지로 넘겼어요", "tool", "home_page", "page", "LP");
+        // A site in a browser said by name ("크롬에서 특이점이 온다 갤러리 들어가죠"): that site in that browser, never the browser alone.
+        Site site = siteSaid(words);
+        if (site != null && !site.browser().isEmpty()) return siteAct(site);
+        // A YouTube channel by its name: opened in YouTube (BuddyActs finds it), not ignored as talk.
+        String channel = channelSaid(words);
+        if (!channel.isEmpty()) return of("do", "", "tool", "youtube_channel", "name", channel);
         String named = opens(words);
         if (!named.isEmpty() && app != null) {
             String label = app.apply(named, playing);
@@ -619,10 +691,40 @@ public final class VoiceWords {
             if ((label == null || label.isBlank()) && shut.matches(".+?(?:은|는|도)$")) label = app.apply(shut.substring(0, shut.length() - 1).strip(), true);
             if (label != null && !label.isBlank()) return of("do", label + " 껐어요", "tool", "close_app", "app", label);
         }
-        // A website by its name: searched on the web (asked while a song plays: lyrics name places too).
-        String web = site(words);
-        if (!web.isEmpty()) return of("do", "‘" + web + "’ 웹에서 찾았어요", "tool", "search", "query", web);
+        // A website by its name: the site itself (WebSites: a known address, else the first result for the name).
+        if (site != null) return siteAct(site);
         return Local.NONE;
+    }
+    /** The act that opens a site said (open_url with its name and browser), and what is said of it. */
+    private static Local siteAct(Site site) {
+        String url = WebSites.url(site.name()), in = WebSites.browserName(site.browser());
+        String say = (in.isEmpty() ? "" : in + "에서 ") + "‘" + site.name() + "’ 열었어요" + (WebSites.searched(url) ? " · 첫 검색 결과" : "");
+        return of("do", say, "tool", "open_url", "url", url, "site", site.name(), "browser", site.browser());
+    }
+
+    // ── a destination without what came before it ──────────────────────────────────
+
+    /** The guidance ended first ("안내 종료하고 …", "내비 끄고 …", "지금 안내 그만하고 …"): an order about the guidance, not the place. */
+    private static final Pattern ENDED_FIRST = Pattern.compile("^(?:지금|현재|그)?\\s*(?:길\\s*)?(?:안내|내비게이션|네비게이션|내비|네비|경로|길찾기)\\s*(?:를|을|는|은)?\\s*"
+        + "(?:종료|끄|꺼|그만|중지|취소|멈추|멈춰|끝내|끝)[가-힣]*(?:\\s+(?:버리|두|놓)[가-힣]*)?\\s+");
+    /** "X 말고 Y" (the place before 말고 is not it), and fillers that lead a correction (아니, 그럼, 다시, 이번엔). */
+    private static final Pattern NOT_THIS_PLACE = Pattern.compile("^.{1,30}?\\s*(?:말고|대신에|대신|아니고|아니라)\\s*,?\\s+"),
+        FILLER = Pattern.compile("^(?:아니|아니야|아냐|그럼|그러면|다시|이번엔|이번에는|자)\\s*,?\\s+");
+    /**
+     * The place in a destination a model or 디시전 cut out with what was said before it (2026-12-06 11:30 기록: "안내 종료하고 부산
+     * 정관 소두방공원으로 안내해 줘" → 디시전 navigate to ‘안내 종료하고 부산 정관 소두방공원’, said back as such and searched for): the
+     * guidance ended first, "X 말고 Y" and a leading 아니·다시 taken off. The destination as given when nothing would be left.
+     */
+    public static String placeOnly(String destination) {
+        if (destination == null) return "";
+        String d = destination.strip();
+        for (int i = 0; i < 4; i++) {
+            String next = d;
+            for (Pattern p : new Pattern[]{ENDED_FIRST, NOT_THIS_PLACE, FILLER}) next = p.matcher(next).replaceFirst("").strip();
+            if (next.equals(d) || next.isEmpty()) break;
+            d = next;
+        }
+        return d;
     }
 
     /** The word said for the place in a "…로 가자" (what navigate gets as its destination). */

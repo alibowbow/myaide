@@ -276,6 +276,72 @@ public final class PhoneService extends AccessibilityService {
         main.postDelayed(tick[0], 400);
     }
     /**
+     * The place said, picked on a maps app's own search (core/MapArrive: its row once, then its 도착), every 400ms for withinMs.
+     * arrived hears the button's words once 도착 was pressed; missed hears why with the words seen (for the phone log), once.
+     * Main thread.
+     */
+    static void pressPlace(String pkg, String core, String query, long withinMs, java.util.function.Consumer<String> arrived, java.util.function.Consumer<String> missed) {
+        PhoneService first = instance;
+        if (first == null) { missed.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’이 꺼져 있어요"); return; }
+        if (SecurityWatch.paused(first)) { missed.accept("긴급 보호 중이라 누르지 않았어요"); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        long until = SystemClock.uptimeMillis() + withinMs;
+        first.includeHidden(true);
+        boolean[] rowTapped = {false}, done = {false}; String[] seen = {""};
+        java.util.function.BiConsumer<String, Boolean> finish = (what, ok) -> {
+            if (done[0]) return; done[0] = true;
+            PhoneService s = instance; if (s != null) s.includeHidden(false);
+            if (ok) arrived.accept(what); else missed.accept(what);
+        };
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            PhoneService service = instance;
+            if (service == null) { finish.accept("접근성 연결이 끊겼어요", false); return; }
+            java.util.List<dev.jun.gyeot.core.MapArrive.Node> nodes = new java.util.ArrayList<>();
+            java.util.List<AccessibilityNodeInfo> refs = new java.util.ArrayList<>();
+            java.util.List<Rect> places = new java.util.ArrayList<>();
+            java.util.List<String> words = new java.util.ArrayList<>();
+            try {
+                for (AccessibilityNodeInfo root : service.roots()) {
+                    if (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) continue;
+                    java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>(); queue.add(root);
+                    int looked = 0;
+                    while (!queue.isEmpty() && looked++ < 3000) {
+                        AccessibilityNodeInfo n = queue.poll();
+                        CharSequence said = n.getText() != null && n.getText().length() > 0 ? n.getText() : n.getContentDescription();
+                        if (said != null && said.length() > 0 && n.isVisibleToUser()) {
+                            Rect at = new Rect(); n.getBoundsInScreen(at);
+                            if (!at.isEmpty()) {
+                                AccessibilityNodeInfo target = n; while (target != null && !target.isClickable()) target = target.getParent();
+                                boolean editable = n.isEditable() || n.getClassName() != null && n.getClassName().toString().endsWith("EditText");
+                                String text = said.toString().strip();
+                                nodes.add(new dev.jun.gyeot.core.MapArrive.Node(text, target != null && target.isEnabled(), editable, at.top));
+                                refs.add(target); places.add(at);
+                                if (words.size() < 14 && text.length() <= 24 && !words.contains(text)) words.add(text);
+                            }
+                        }
+                        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.add(c); }
+                    }
+                }
+            } catch (RuntimeException gone) { /* the window changed under it: looked at again */ }
+            if (!words.isEmpty()) seen[0] = String.join(" / ", words);
+            dev.jun.gyeot.core.MapArrive.Step step = dev.jun.gyeot.core.MapArrive.next(nodes, core, query, rowTapped[0]);
+            if (step.kind() != dev.jun.gyeot.core.MapArrive.Kind.WAIT) {
+                AccessibilityNodeInfo target = refs.get(step.index()); Rect at = places.get(step.index());
+                boolean ok = target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                if (!ok) ok = service.tapFree(at.exactCenterX(), at.exactCenterY());
+                if (step.kind() == dev.jun.gyeot.core.MapArrive.Kind.ARRIVE && ok) { finish.accept(nodes.get(step.index()).text(), true); return; }
+                if (step.kind() == dev.jun.gyeot.core.MapArrive.Kind.ROW && ok) { rowTapped[0] = true; main.postDelayed(tick[0], 900); return; }
+            }
+            if (SystemClock.uptimeMillis() > until) {
+                finish.accept((rowTapped[0] ? "‘" + core + "’ 줄을 눌렀지만 ‘도착’이 안 보였어요" : "‘" + core + "’ 장소의 ‘도착’을 못 찾았어요") + " · 보인 글자: " + (seen[0].isEmpty() ? "없음" : seen[0]), false);
+                return;
+            }
+            main.postDelayed(tick[0], 400);
+        };
+        main.postDelayed(tick[0], 600);
+    }
+    /**
      * Presses the dialer's call button for a call 준 asked for in his checked voice, with no 전화 권한 (core/DialCall: 0.4.748 with
      * CALL_PHONE was refused at install as a phishing app). Looks at the dialer (pkg) every 300ms for withinMs: pressed only
      * while it shows number and a call button, and only once (clicked where a click reaches, else tapped where it is); placed

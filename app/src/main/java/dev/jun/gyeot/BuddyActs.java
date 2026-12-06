@@ -172,6 +172,8 @@ final class BuddyActs {
                 case "camera" -> { return camera(context, act, overlay); }
                 case "calendar_add" -> { return calendarAdd(context, act, overlay); }
                 case "open_url" -> { return openUrl(context, act, overlay); }
+                case "youtube_channel" -> { return youtubeChannel(context, act.optString("name").strip(), overlay); }
+                case "youtube_latest" -> { return youtubeLatest(context, overlay); }
                 case "map_search" -> { String q = act.optString("query").strip(); if (q.isEmpty()) return fail("뭘 찾을지 알려 줘.", ""); JSONObject r = DeviceActionRunner.run(context, DeviceActions.search(q, true), overlay); return r.optBoolean("ok") ? new BuddyVoice.Outcome("", DeviceActionRunner.started(r.optString("route")), null) : fail(r.optString("say", "지도를 못 열었어."), ""); }
                 case "phone_setting" -> { return phoneSetting(context, act, overlay); }
                 case "volume" -> { return volume(context, act); }
@@ -288,6 +290,17 @@ final class BuddyActs {
         } catch (IllegalArgumentException unclear) { return fail(unclear.getMessage(), ""); }
         catch (Exception failed) { return fail("잘 안 됐어. 한 번만 다시 말해 줘.", ""); }
     }
+    /** The phone's geocoder (swapped in tests). */
+    static java.util.function.BiFunction<Context, String, java.util.List<dev.jun.gyeot.core.NaverPlaces.Place>> geocoder = PlaceLocator::geocode;
+    /** How long a spoken destination waits for the geocoder: past it, Naver Map's own search finds the place (arriveThenStart). */
+    static final long GEOCODE_MS = 1_500;
+    /** The geocoder's places for the name, or null when it did not answer in GEOCODE_MS (it goes to the network: 15 s seen). */
+    private static java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> geocodeSoon(Context context, String text) {
+        java.util.concurrent.FutureTask<java.util.List<dev.jun.gyeot.core.NaverPlaces.Place>> asked = new java.util.concurrent.FutureTask<>(() -> geocoder.apply(context, text));
+        Thread worker = new Thread(asked, "geocode"); worker.setDaemon(true); worker.start();
+        try { return asked.get(GEOCODE_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (Exception slow) { asked.cancel(true); return null; }
+    }
     /**
      * 길안내 as the edge assistant does it (준: "우리앱에 네비게이션 설정해놓은것을 퍼레가 모르고 있어"): a saved place (내비게이션 →
      * 자주 가는 곳, with its own way of travel and stops) at once; an address by the phone's geocoder; a place by 네이버 지역 검색
@@ -296,7 +309,7 @@ final class BuddyActs {
      */
     private static BuddyVoice.Outcome navigate(Context context, JSONObject act, boolean overlay) throws Exception {
         AppStore store = ((GyeotApp) context.getApplicationContext()).store();
-        String destination = DeviceActions.destination(act), said = act.optString("mode").strip();
+        String destination = dev.jun.gyeot.core.VoiceWords.placeOnly(DeviceActions.destination(act)), said = act.optString("mode").strip();
         String mode = dev.jun.gyeot.core.NaverPlaces.mode(said.isEmpty() ? store.navigationMode() : said);
         DeviceActions.Action action; dev.jun.gyeot.core.NaverPlaces.Place place = null;
         java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> all = store.savedPlaces();
@@ -322,8 +335,9 @@ final class BuddyActs {
             place = saved.place();
             action = DeviceActions.navigateTo(place, said.isEmpty() && !saved.mode().isEmpty() ? saved.mode() : mode, saved.via());
         } else if (dev.jun.gyeot.core.NaverPlaces.address(destination)) {
-            java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> found = PlaceLocator.geocode(context, destination);
-            if (found.isEmpty()) action = DeviceActions.search(destination, true);
+            java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> found = geocodeSoon(context, destination);
+            if (found == null) store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ · 지도 위치가 " + GEOCODE_MS / 1000.0 + "초 안에 안 옴 · 지도 검색으로");
+            if (found == null || found.isEmpty()) action = DeviceActions.search(destination, true);
             else { place = new dev.jun.gyeot.core.NaverPlaces.Place(destination, found.get(0).address(), found.get(0).lat(), found.get(0).lng()); action = DeviceActions.navigateTo(place, mode); }
         } else {
             java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> found = java.util.List.of();
@@ -333,11 +347,22 @@ final class BuddyActs {
                 for (String shorter : dev.jun.gyeot.core.NaverPlaces.shorter(destination)) { if (!found.isEmpty()) break; found = NaverPlacesClient.search(key, shorter, null); }
             } catch (Exception unreachable) { found = java.util.List.of(); }
             place = dev.jun.gyeot.core.NaverPlaces.sure(destination, found);
+            // No 지역 검색 key, or no sure place in it: the phone's geocoder, its answer taken only when its name is the one said.
+            String how = key == null ? "지역 검색 키 없음" : "지역 검색 " + found.size() + "곳" + (place == null ? "에서 못 고름" : "");
+            if (place == null) {
+                java.util.List<dev.jun.gyeot.core.NaverPlaces.Place> located = geocodeSoon(context, destination);
+                if (located == null) how += " · 지도 위치가 " + GEOCODE_MS / 1000.0 + "초 안에 안 옴";
+                else place = dev.jun.gyeot.core.NaverPlaces.named(destination, located);
+                if (place != null) how += " · 지도 위치 ‘" + place.name() + "’";
+            }
+            store.phoneLog("  · 퍼레 · 길안내 ‘" + destination + "’ · " + how + (place == null ? " · 지도 검색으로" : ""));
             action = place != null ? DeviceActions.navigateTo(place, mode) : DeviceActions.search(destination, true);
         }
         DayLogs.placeHint(place);
         JSONObject r = DeviceActionRunner.run(context, action, overlay);
         if (!r.optBoolean("ok")) return fail(r.optString("say", "지도를 못 열었어."), "");
+        // Only Naver Map's search opened (no coordinates): its place for the name said, 도착, then 안내시작, as a finger would.
+        if (place == null && "네이버 지도".equals(r.optString("app")) && "search".equals(r.optString("outcome"))) DeviceActionRunner.arriveThenStart(context, destination);
         // 안내 시작 is pressed by the runner (DeviceActionRunner.pressStart); said when 폰 조작 is not on to do it.
         boolean naver = "네이버 지도".equals(r.optString("app")), guided = "navigation".equals(r.optString("outcome")) || "route".equals(r.optString("outcome")) && !"public".equals(mode);
         if (naver && guided && store.pressNavigationStart() && !PhoneService.connected() && !"notification".equals(r.optString("outcome")))
@@ -497,8 +522,77 @@ final class BuddyActs {
         String why = dev.jun.gyeot.core.SecurityLink.openRefusal(url);
         if (!why.isEmpty()) return fail(why + "라서 열지 않았어. 믿을 수 있는 주소면 직접 열어 줘.", "");
         Intent view = task(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        // The browser said with it ("크롬에서 …"): that one, when it is on this phone; else the phone's own.
+        String browser = act.optString("browser").strip(), note = "";
+        if (!browser.isEmpty()) {
+            Intent in = new Intent(view).setPackage(browser);
+            if (in.resolveActivity(context.getPackageManager()) != null) view = in;
+            else note = dev.jun.gyeot.core.WebSites.browserName(browser) + "이 없어서 기본 브라우저로 열었어.";
+        }
         if (view.resolveActivity(context.getPackageManager()) == null) return fail("브라우저를 못 찾았어.", "");
-        return started(context, DeviceActionRunner.start(context, view, overlay), "", true);
+        String site = act.optString("site").strip();
+        if (!site.isEmpty() && context.getApplicationContext() instanceof GyeotApp app)
+            app.store().phoneLog("  · 사이트 ‘" + site + "’ → " + (dev.jun.gyeot.core.WebSites.searched(url) ? "첫 검색 결과로" : android.net.Uri.parse(url).getHost()) + (browser.isEmpty() ? "" : " · " + dev.jun.gyeot.core.WebSites.browserName(browser)));
+        return saying(context, DeviceActionRunner.start(context, view, overlay), note);
+    }
+    /** The channel a voice opened last (youtube_channel), for "최신 영상 틀어 줘" soon after (youtube_latest), and when. */
+    record Opened(String id, String path, String title, long at) {}
+    static volatile Opened lastChannel;
+    /** How long after a channel opened "최신 영상 틀어 줘" means its newest video. */
+    static final long CHANNEL_MS = 10 * 60_000L;
+    static Opened channelLately() { Opened o = lastChannel; return o != null && System.currentTimeMillis() - o.at() < CHANNEL_MS ? o : null; }
+    private static final String YOUTUBE = "com.google.android.youtube";
+    /** YouTube's channel search (swapped in tests: no network). */
+    static java.util.function.Function<String, java.util.List<dev.jun.gyeot.core.MyTube.Channel>> channelSearch = name -> MyTubeClient.channels(name, new java.util.concurrent.atomic.AtomicReference<>());
+    /** A YouTube address in the YouTube app when it is on the phone, else wherever it opens. */
+    private static Intent youtube(Context context, String url) {
+        Intent view = task(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        Intent app = new Intent(view).setPackage(YOUTUBE);
+        return app.resolveActivity(context.getPackageManager()) != null ? app : view;
+    }
+    /**
+     * A YouTube channel by its name (2026-12-06 11:32 기록: "백원자 채널 가죠", "배그원자 채널 들어가 줘" ignored, a phone job of 23
+     * seconds for the third): YouTube's own channel search (MyTubeClient.channels, no login: only the name is sent), its first
+     * channel opened in the YouTube app; none found, YouTube's search for the name. Off the main thread only (network).
+     */
+    private static BuddyVoice.Outcome youtubeChannel(Context context, String name, boolean overlay) {
+        if (name.isEmpty()) return fail("어느 채널인지 다시 말해 줘.", "");
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            new Thread(() -> youtubeChannel(context, name, overlay), "youtube-channel").start();
+            return said("‘" + name + "’ 채널 찾을게.");
+        }
+        java.util.List<dev.jun.gyeot.core.MyTube.Channel> found = channelSearch.apply(name);
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        if (found.isEmpty()) {
+            store.phoneLog("  · 유튜브 채널 ‘" + name + "’ 못 찾음 · 유튜브 검색으로");
+            Intent search = youtube(context, "https://www.youtube.com/results?search_query=" + android.net.Uri.encode(name));
+            return saying(context, DeviceActionRunner.start(context, search, overlay), "‘" + name + "’ 채널은 못 찾아서 유튜브 검색을 열었어.");
+        }
+        dev.jun.gyeot.core.MyTube.Channel c = found.get(0);
+        String path = c.path().startsWith("/") ? c.path() : "/channel/" + c.id();
+        store.phoneLog("  · 유튜브 채널 ‘" + name + "’ → ‘" + c.title() + "’" + (found.size() > 1 ? " (" + found.size() + "개 중 첫째)" : ""));
+        String route = DeviceActionRunner.start(context, youtube(context, "https://www.youtube.com" + path), overlay);
+        if (DeviceActionRunner.started(route)) lastChannel = new Opened(c.id(), path, c.title(), System.currentTimeMillis());
+        return saying(context, route, "‘" + c.title() + "’ 채널 열었어.");
+    }
+    /** The newest video (not a broadcast) of the channel a voice opened in the last ten minutes, played in YouTube. */
+    private static BuddyVoice.Outcome youtubeLatest(Context context, boolean overlay) {
+        Opened o = channelLately();
+        if (o == null) return fail("어느 채널인지 몰라서 못 틀었어.", "");
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            new Thread(() -> youtubeLatest(context, overlay), "youtube-latest").start();
+            return said("‘" + o.title() + "’ 최신 영상 틀게.");
+        }
+        java.util.List<dev.jun.gyeot.core.MyTube.Video> videos;
+        try { videos = MyTubeClient.channelVideos(o.path(), new java.util.concurrent.atomic.AtomicReference<>()); }
+        catch (Exception unreadable) { return fail("‘" + o.title() + "’ 채널 영상을 못 읽었어.", ""); }
+        dev.jun.gyeot.core.MyTube.Video newest = null;
+        for (dev.jun.gyeot.core.MyTube.Video v : videos) if (!v.live()) { newest = v; break; }
+        if (newest == null && !videos.isEmpty()) newest = videos.get(0);
+        if (newest == null) return fail("‘" + o.title() + "’ 채널에 영상이 없어.", "");
+        ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 유튜브 ‘" + o.title() + "’ 최신 영상 ‘" + newest.title() + "’");
+        String route = DeviceActionRunner.start(context, youtube(context, "https://www.youtube.com/watch?v=" + newest.id()), overlay);
+        return saying(context, route, "‘" + newest.title() + "’ 틀었어.");
     }
 
     // ── more of the apps' own ways (2026-11-26): the clock's timers, a day in the calendar, a memo, a recorder, an app's info,
@@ -1070,6 +1164,10 @@ final class BuddyActs {
         } catch (RuntimeException refused) { return fail("밝기를 못 바꿨어.", ""); }
     }
     /** After a start: nothing to add when it opened, the way to open it when Android only let a notification through. */
+    /** started, saying what was opened (said: "" for nothing) when it opened. */
+    private static BuddyVoice.Outcome saying(Context context, String route, String said) {
+        return DeviceActionRunner.started(route) ? new BuddyVoice.Outcome(said, true, null) : started(context, route, said, true);
+    }
     private static BuddyVoice.Outcome started(Context context, String route, String opened, boolean leaves) {
         if (DeviceActionRunner.started(route)) return new BuddyVoice.Outcome("", leaves, null);
         return "locked".equals(route) ? fail("화면이 잠겨 있어서 못 열었어. 잠금을 풀고 다시 말해 줘.", "") : fail("지금은 바로 열 수가 없어. 다른 앱 위에 표시 권한을 켜 주면 바로 열 수 있어.", "overlay");

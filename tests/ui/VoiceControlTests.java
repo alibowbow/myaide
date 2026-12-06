@@ -561,6 +561,57 @@ public class VoiceControlTests {
      * 경우에 물어봐"). 디시전's go_home for words that are not an order: while a song plays, dropped with no question; with
      * nothing playing, words that name it ("홈 화면") are done at once; words that name nothing are dropped. Never asked.
      */
+    /**
+     * 2026-12-06 11:32~11:34 기록 (준: "응 해줘가 안 뜨게 해줘"): "유튜브 꺼져." over a video was 디시전's close_app with no app and
+     * asked "지금 앱을 닫을까요? ‘응 해 줘’ 하면 할게요"; "백원자 채널 가죠." was ignored. Now the app said is closed with no question,
+     * and a channel said is opened in YouTube with no AI.
+     */
+    @Test public void aCloseSaidIsNotAskedAndAChannelIsOpened() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        GroqWork.Net realNet = GroqWork.net; List<String> llm = new ArrayList<>(), decided = new ArrayList<>(), searched = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.function.Function<String, List<dev.jun.gyeot.core.MyTube.Channel>> realSearch = BuddyActs.channelSearch;
+        BuddyActs.channelSearch = name -> { searched.add(name); return List.of(new dev.jun.gyeot.core.MyTube.Channel("UCabcdefghijklmnopqrstuv", "백원자", "/@baekwonja", "@baekwonja", "", "")); };
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = s -> "test-key";
+            String[] choice = {"close_app"};
+            VoiceControlService.decisions = (key, cancel) -> body -> { decided.add(choice[0]); return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", choice[0]).put("confidence", 0.87))); };
+            VoiceControlService.plays = context -> true;
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "유튜브 꺼져."));
+            VoiceSteps_wait();
+            assertFalse("not asked · " + store.status, service.asking() || store.status.contains("닫을까요"));
+            assertTrue("the app said is the one closed · " + store.phoneLogText(), store.phoneLogText().contains("‘유튜브’"));
+            decided.clear(); store.status = "";
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "백원자 채널 가죠."));
+            VoiceSteps_wait();
+            assertTrue("a channel is the phone's, no 디시전", decided.isEmpty());
+            for (int i = 0; i < 50 && !store.phoneLogText().contains("유튜브 채널 ‘백원자’"); i++) { Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper(); }
+            assertEquals("looked for in YouTube by the name said", List.of("백원자"), searched);
+            assertTrue("opened · " + store.phoneLogText(), store.phoneLogText().contains("유튜브 채널 ‘백원자’ → ‘백원자’"));
+            assertFalse("not asked", service.asking());
+            assertTrue("no LLM was asked", llm.isEmpty());
+            // A place not saved: a geocoder that hangs (the network; 15 s seen) does not hold the words: past 1.5 s the map's search.
+            BuddyActs.geocoder = (context, text) -> { try { Thread.sleep(10_000); } catch (InterruptedException stopped) {} return List.of(); };
+            VoiceControlService.plays = context -> false; choice[0] = "navigate";
+            long at = System.currentTimeMillis();
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "안내 종료하고 부산 정관 소두방공원으로 안내해 줘."));
+            VoiceSteps_wait();
+            assertTrue("not held by the geocoder: " + (System.currentTimeMillis() - at) + " ms", System.currentTimeMillis() - at < 2_900);
+            assertTrue("the place said, without the words before it · " + store.phoneLogText(), store.phoneLogText().contains("길안내 ‘부산 정관 소두방공원’"));
+            assertTrue("and why the map's search", store.phoneLogText().contains("지도 위치가 1.5초 안에 안 옴"));
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays; GroqWork.net = realNet;
+            BuddyActs.channelSearch = realSearch; BuddyActs.geocoder = PlaceLocator::geocode; service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
     @Test public void aKeyIsNeverAskedAbout() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>(); List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());

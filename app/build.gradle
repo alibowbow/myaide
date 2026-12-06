@@ -58,8 +58,12 @@ android {
         //  물으면 폰의 판단으로 답하고 짧은 말·음악 위의 말은 손님으로 만들지 않음. 첫 빌드가 브라우저 검사에서 떨어져 다시 냄:
         //  퍼레가 놀이터 밖에 설 때 화면 양옆 20px 안쪽에만 섬(화면 끝에서 몸이 2px 잘리고 흔들 때 더 나가던 것), 퍼레와 대화에서
         //  멀리 불러도 2초 남짓에 옴)
-        versionCode 790
-        versionName '0.4.765'
+        // (0.4.766: 음성조작 12/6 11:15~11:38 기록 — 내 목소리의 "유튜브 꺼져"는 묻지 않고 말한 앱만 끔; "특이점이 온다 갤러리 들어가 줘"는
+        //  그 사이트로, "크롬에서 …"는 크롬으로, "접속만 하지 말고 엔터 쳐서"도 사이트; 길안내 목적지에서 "안내 종료하고"·"X 말고"를 떼고,
+        //  저장 안 한 곳은 네이버 지도 검색에서 그곳의 '도착'을 눌러 안내시작까지; "백원자 채널 가죠"는 유튜브의 그 채널, 이어서 "최신 영상
+        //  재생해 줘"는 그 채널의 최신 영상 한 번(같은 폰 작업 두 번 안 함); 쿠팡 앞의 "5080 컴퓨터 검색해 줘"는 메인 대화 대신 쿠팡에서)
+        versionCode 791
+        versionName '0.4.766'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

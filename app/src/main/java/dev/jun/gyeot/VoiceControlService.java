@@ -869,12 +869,15 @@ public final class VoiceControlService extends Service {
             case "model" -> { changeModel(words); return; }
             case "do" -> {
                 // "AI 타임스 사이트 들어가 줘" with the AI 브라우저 in front: its AI finds the site and goes in, in the tab shown.
-                if (front != null && front.drives && "search".equals(local.act().optString("tool"))) { toFront(front, words, "", t, playing); return; }
+                if (front != null && front.drives && (("search".equals(local.act().optString("tool"))) || "open_url".equals(local.act().optString("tool")) && !local.act().optString("site").isEmpty() && local.act().optString("browser").isEmpty())) { toFront(front, words, "", t, playing); return; }
                 t.how = FAST; act(local.act(), words, local.say(), mine, t); return;
             }
             case "ask" -> { t.how = FAST; ask(local.act(), words, "", t, playing); return; }
             default -> {}
         }
+        // "최신 영상 틀어 줘" soon after a channel was opened by voice (2026-12-06 11:33: two phone jobs, the second the same ask):
+        // that channel's newest video, with no AI.
+        if (VoiceWords.latestSaid(words) && BuddyActs.channelLately() != null) { t.how = FAST; act(obj("act", "do", "tool", "youtube_latest"), words, "", mine, t); return; }
         // 내 목소리면 바로 (core/OwnerReach): "엄마한테 전화해 줘", "엄마한테 카톡으로 곧 도착 보내 줘" said whole in 준's checked voice are
         // done with no AI and no question: the call placed, the 카톡 sent in 엄마's room by the phone agent.
         if (ownerReach() && ownerSure) {
@@ -1023,7 +1026,8 @@ public final class VoiceControlService extends Service {
      * on the app in front when that is not this one or the home screen; null otherwise (the main chat's, as before).
      */
     private JSONObject onScreen(String words) {
-        if (!VoiceWords.screenOrder(words)) return null;
+        // "5080 컴퓨터 검색해 줘" with 쿠팡 in front (VoiceWords.searchSaid): a search in that app, not the web's read aloud.
+        if (!VoiceWords.screenOrder(words) && VoiceWords.searchSaid(words).isEmpty()) return null;
         // An installed app named with the order ("트레이딩뷰 와치리스트 열어 줘" from the home screen): there, whatever is in front.
         for (String name : VoiceWords.appsNamed(words)) {
             String app = BuddyActs.installedApp(this, name);
@@ -1345,7 +1349,8 @@ public final class VoiceControlService extends Service {
             store.phoneLog(switch (meant.optString("tool")) {
                 case "video_fullscreen" -> "  · 음성조작 · 전체 화면이라는 말이라 화면을 돌리지 않고 영상을 전체 화면으로";
                 case "phone_key" -> "  · 음성조작 · 창을 내리라는 말이라 앱을 닫지 않고 홈으로 (소리는 그대로)";
-                default -> "  · 음성조작 · 끄라는 말이라 열지 않고 끔";
+                case "navigate" -> "  · 음성조작 · 목적지 앞말을 떼고 ‘" + meant.optString("destination") + "’(으)로";
+                default -> "close_app".equals(act.optString("tool")) ? "  · 음성조작 · 끌 앱은 말한 ‘" + meant.optString("app") + "’" : "  · 음성조작 · 끄라는 말이라 열지 않고 끔";
             });
             act = meant; said = "";
         }

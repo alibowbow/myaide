@@ -79,6 +79,19 @@ public final class BuddyJobs {
     /** Every job kept, oldest first. */
     public static List<Job> all() { synchronized (JOBS) { return new ArrayList<>(JOBS.values()); } }
     /** The jobs that run now. */
+    /** Where-words that add nothing to what is asked ("여기서", "지금", "이 화면에서"); "다시" is kept: then it is asked again on purpose. */
+    private static final Pattern HERE = Pattern.compile("^(?:여기서|거기서|지금|이\\s*화면에서|이\\s*앱에서|여기에서|거기에서)\\s*");
+    /**
+     * Whether two asks are the same job (2026-12-06 11:33 기록: "최신 영상 재생해 줘." then, while that phone job ran, "여기서 최신 영상
+     * 재생해 줘." was queued behind it and done again, five more steps): the same words but for where-words, by VoiceBrief.again's
+     * letter pairs. An ask with 다시 in it is never the same: it was meant twice.
+     */
+    public static boolean sameAsk(String running, String asked) {
+        if (running == null || asked == null || running.isBlank() || asked.isBlank()) return false;
+        if (asked.contains("다시") && !running.contains("다시")) return false;
+        String a = HERE.matcher(running.strip()).replaceAll(""), b = HERE.matcher(asked.strip()).replaceAll("");
+        return !a.isBlank() && !b.isBlank() && VoiceBrief.again(a, b);
+    }
     public static List<Job> running() { List<Job> out = new ArrayList<>(); for (Job j : all()) if (j.running()) out.add(j); return out; }
     /** The jobs on the line now: running or waiting, or ended in the last SHOWN_MS. */
     public static List<Job> shown(long now) {

@@ -53,7 +53,7 @@ public final class VoiceDecision {
     /** The parts the words give, cut out of them as said (trimmed, never reworded). */
     public static Parts parts(String words) {
         String w = words == null ? "" : words.strip().replaceAll("[.!?。！？]+$", "");
-        String destination = cut(NAV, w, 1), query = cut(PLAY, w, 1), who = "", text = "";
+        String destination = VoiceWords.placeOnly(cut(NAV, w, 1)), query = cut(PLAY, w, 1), who = "", text = "";
         Matcher t = TEXT.matcher(w);
         if (t.find()) { who = t.group(1).strip(); text = t.group(2).strip(); }
         else who = cut(CALL, w, 1);

@@ -77,6 +77,9 @@ final class BuddyHands {
                     dev.jun.gyeot.core.Macros.Macro macro = MacroBook.recorded(c, act.optString("macro").isBlank() ? request : act.optString("macro"));
                     if (macro == null && !words.equals(request)) macro = MacroBook.recorded(c, words);
                     if (macro != null) return MacroRunner.start(c, macro, act.optBoolean("unattended"), words, null);
+                    // The same ask again while it runs or waits (said twice, "여기서 …" the second time): not a second job.
+                    BuddyJobs.Job twin = twin(request, words);
+                    if (twin != null) return new Started(true, "‘" + twin.label + "’ 하고 있어. 같은 거라 한 번만 할게.", "", null);
                     job = BuddyJobs.start(BuddyJobs.PHONE, app, request, now); HEARD.put(job.id, words);
                     // One screen: a job while another is on it waits its turn and starts by itself when that one ends (준: "끝나면 할게" is kept).
                     BuddyJobs.Job ahead = queueBehind(c, job, request, app, words);
@@ -184,6 +187,15 @@ final class BuddyHands {
             });
             return ahead;
         }
+    }
+    /** A phone job running or waiting for the same ask (BuddyJobs.sameAsk on what was heard, or on the requests), or null. */
+    private static BuddyJobs.Job twin(String request, String heard) {
+        for (BuddyJobs.Job j : BuddyJobs.running()) {
+            if (!BuddyJobs.PHONE.equals(j.kind)) continue;
+            String said = HEARD.getOrDefault(j.id, j.request);
+            if (BuddyJobs.sameAsk(said, heard) || BuddyJobs.sameAsk(j.request, request)) return j;
+        }
+        return null;
     }
     /** The running phone job other than except that is not waiting its turn (it has the screen), or null. Under PHONE_LINE. */
     private static BuddyJobs.Job onScreen(BuddyJobs.Job except) {

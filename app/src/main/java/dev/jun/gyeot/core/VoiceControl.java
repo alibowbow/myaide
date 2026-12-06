@@ -417,6 +417,9 @@ public final class VoiceControl {
         if (playing && plainJob(act, words) && (ownerSure || VoiceWords.ordered(words))) return false;
         if (confirmFirst(act, playing)) return true;
         String tool = act == null ? "" : act.optString("tool");
+        // In 준's checked voice the end of guidance or of an app is never asked (준: "응 해줘가 안 뜨게 해줘", 2026-12-06 11:34
+        // "유튜브 꺼져." in his voice 0.45 → "지금 앱을 닫을까요?"): a lyric or a passenger is not heard in it, and both are undone at once.
+        if (ownerSure && ("navigate_end".equals(tool) || "close_app".equals(tool))) return false;
         if ("navigate_end".equals(tool)) return !VoiceWords.namesGuidance(words);
         if ("close_app".equals(tool)) return VoiceWords.bareOff(words) || playing && act.optString("app").isBlank();
         // A key, the screen's direction, full screen and a plain tap are never asked (준: "이거 안 뜨게 해줘, 쓸데없는 경우에 물어봐":

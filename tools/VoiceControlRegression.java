@@ -162,6 +162,96 @@ final class VoiceControlRegression {
      * 일본으로 바꿔줘;;;"). With a chart app in front an order's misheard candle word is the candle, and the phone job is told
      * the chart's interval; anywhere else, or words about Japan, a language or a market, stay as heard.
      */
+    /**
+     * 2026-12-06 11:27~11:38 기록 (준: "응 해줘가 안 뜨게 해줘"): a site said opened only a search or only Chrome, a channel said
+     * over YouTube was ignored, the same ask became two phone jobs, "유튜브 꺼져." was asked about, a destination kept "안내
+     * 종료하고", a place not saved only opened Naver Map's search, and a search said over 쿠팡 went to the main chat.
+     */
+    private static void web1206() {
+        // A site, and the browser said with it.
+        dev.jun.gyeot.core.VoiceWords.Site s = dev.jun.gyeot.core.VoiceWords.siteSaid("크롬에서 특이점이 온다 갤러리 들어가죠.");
+        check(s != null && s.name().equals("특이점이 온다 갤러리") && s.browser().equals("com.android.chrome"), "a site in Chrome: " + s);
+        s = dev.jun.gyeot.core.VoiceWords.siteSaid("특이점이 온다 갤러리 접속만 하지 말고 엔터 쳐서 들어가죠.");
+        check(s != null && s.name().equals("특이점이 온다 갤러리") && s.browser().isEmpty(), "go-in words are not the name: " + s);
+        s = dev.jun.gyeot.core.VoiceWords.siteSaid("크롬에서 네이버 들어가 줘");
+        check(s != null && s.name().equals("네이버"), "with a browser named any name is a site: " + s);
+        s = dev.jun.gyeot.core.VoiceWords.siteSaid("삼성 인터넷으로 AI 타임스 열어 줘");
+        check(s != null && s.browser().equals("com.sec.android.app.sbrowser"), "삼성 인터넷: " + s);
+        for (String w : new String[]{"내 갤러리 열어 줘", "네이버 들어가 줘", "크롬 열어 줘", "사진 갤러리 열어 줘", "크롬에서 그거 하고 저거 들어가 줘"})
+            check(dev.jun.gyeot.core.VoiceWords.siteSaid(w) == null, "no site: " + w + " → " + dev.jun.gyeot.core.VoiceWords.siteSaid(w));
+        String sing = "https://gall.dcinside.com/mgallery/board/lists/?id=thesingularity";
+        same(sing, dev.jun.gyeot.core.WebSites.url("특이점이 온다 갤러리"), "the gallery's own address");
+        same(sing, dev.jun.gyeot.core.WebSites.url("드립잼이 온다 갤러리"), "misheard by a sound or two");
+        same(sing, dev.jun.gyeot.core.WebSites.url("특갤"), "its short name");
+        same("https://bbs.ruliweb.com", dev.jun.gyeot.core.WebSites.url("루리웹"), "a known community");
+        check(dev.jun.gyeot.core.WebSites.searched(dev.jun.gyeot.core.WebSites.url("AI 타임스")), "an unknown site is the first result");
+        check(dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("%5CAI") && dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("kl=kr-kr"), "ducky, Korean first: " + dev.jun.gyeot.core.WebSites.url("AI 타임스"));
+        check(!dev.jun.gyeot.core.WebSites.url("루리웹 갤러리").equals(sing), "another gallery is not this one");
+        same("", dev.jun.gyeot.core.WebSites.browser("지도"), "no browser");
+        dev.jun.gyeot.core.VoiceWords.Local l = local("크롬에서 특이점이 온다 갤러리 들어가죠.", false, false, false);
+        check(l.act() != null && "open_url".equals(l.act().optString("tool")) && sing.equals(l.act().optString("url")) && "com.android.chrome".equals(l.act().optString("browser")), "the 11:27 words open the gallery in Chrome: " + l.act());
+        same("Chrome에서 ‘특이점이 온다 갤러리’ 열었어요", l.say(), "said");
+        l = local("특이점이 온다 갤러리 들어가 줘.", false, false, false);
+        check(l.act() != null && sing.equals(l.act().optString("url")) && l.act().optString("browser").isEmpty(), "no browser said: the phone's own: " + l.act());
+        l = local("AI 타임스 사이트 들어가 줘", false, false, false);
+        check(l.act() != null && l.say().endsWith("첫 검색 결과"), "an unknown site says it is the first result: " + l.say());
+        // A channel, and its newest video.
+        same("백원자", dev.jun.gyeot.core.VoiceWords.channelSaid("백원자 채널 가죠."), "11:32");
+        same("배그원자", dev.jun.gyeot.core.VoiceWords.channelSaid("배그원자 채널 들어가 줘."), "11:32 again");
+        same("백원자", dev.jun.gyeot.core.VoiceWords.channelSaid("유튜브에서 백원자 채널 들어가 줘."), "after 유튜브에서");
+        for (String w : new String[]{"채널 돌려 줘", "이 채널 들어가 줘", "구독 채널 보여 줘", "백원자 채널 어때?", "백원자 채널 구독해 줘", "다음 채널"})
+            same("", dev.jun.gyeot.core.VoiceWords.channelSaid(w), "no channel: " + w);
+        l = local("백원자 채널 가죠.", false, false, false);
+        check(l.act() != null && "youtube_channel".equals(l.act().optString("tool")) && "백원자".equals(l.act().optString("name")), "a channel is opened, not ignored: " + l.act());
+        for (String w : new String[]{"최신 영상 재생해 줘.", "여기서 최신 영상 재생해 줘.", "최근 영상 틀어 줘", "제일 최신 영상 보여 줘"}) check(dev.jun.gyeot.core.VoiceWords.latestSaid(w), "newest video: " + w);
+        for (String w : new String[]{"최신 뉴스 알려 줘", "영상 틀어 줘", "최신 영상 어때?"}) check(!dev.jun.gyeot.core.VoiceWords.latestSaid(w), "not the newest video: " + w);
+        // The same ask while it runs is one job.
+        check(dev.jun.gyeot.core.BuddyJobs.sameAsk("최신 영상 재생해 줘.", "여기서 최신 영상 재생해 줘."), "said twice, 여기서 the second time");
+        check(!dev.jun.gyeot.core.BuddyJobs.sameAsk("최신 영상 재생해 줘.", "다시 최신 영상 재생해 줘."), "다시: meant twice");
+        check(!dev.jun.gyeot.core.BuddyJobs.sameAsk("최신 영상 재생해 줘.", "구독 버튼 눌러 줘."), "another ask");
+        // "유튜브 꺼져." in 준's voice: never asked; the app said is the one closed.
+        same("유튜브", dev.jun.gyeot.core.VoiceWords.shuts("유튜브 꺼져."), "꺼져 closes");
+        org.json.JSONObject close = dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "close_app");
+        org.json.JSONObject meant = dev.jun.gyeot.core.VoiceWords.meant(close, "유튜브 꺼져.");
+        same("유튜브", meant.optString("app"), "the app said fills a close with none");
+        check(!VoiceControl.confirmFirst(close, true, "유튜브 꺼져.", true), "11:34: in 준's voice, never asked");
+        check(!VoiceControl.confirmFirst(meant, true, "유튜브 꺼져.", false), "with the app said, not asked either");
+        check(!VoiceControl.confirmFirst(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "navigate_end"), true, "이제 끝내자", true), "the end of guidance in 준's voice: not asked");
+        check(VoiceControl.confirmFirst(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "navigate_end"), true, "이제 끝내자", false), "a lyric's 끝내자 in another voice: still asked");
+        check(VoiceControl.confirmFirst(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "phone_job", "app", "카카오톡", "request", "엄마한테 보내 줘"), true, "엄마한테 보내 줘", true), "a send still waits for a yes");
+        // A destination without the words before it.
+        String[][] places = {{"안내 종료하고 부산 정관 소두방공원", "부산 정관 소두방공원"}, {"내비 끄고 진주역", "진주역"}, {"지금 안내 그만하고 사천역", "사천역"},
+            {"사천집 말고 사천역", "사천역"}, {"아니, 진주역", "진주역"}, {"부산 정관 소두방공원", "부산 정관 소두방공원"}, {"안내", "안내"}, {"길안내 꺼 버리고 집", "집"}};
+        for (String[] p : places) same(p[1], dev.jun.gyeot.core.VoiceWords.placeOnly(p[0]), "place only: " + p[0]);
+        same("부산 정관 소두방공원", VoiceDecision.parts("안내 종료하고 부산 정관 소두방공원으로 안내해 줘.").destination(), "디시전's option is the place");
+        org.json.JSONObject nav = dev.jun.gyeot.core.VoiceWords.meant(dev.jun.gyeot.core.Jsons.obj("act", "do", "tool", "navigate", "destination", "안내 종료하고 부산 정관 소두방공원"), "안내 종료하고 부산 정관 소두방공원으로 안내해 줘.");
+        same("부산 정관 소두방공원", nav.optString("destination"), "a model's destination is the place");
+        // A place not saved: the geocoder's only when it is the name said.
+        same("소두방공원", dev.jun.gyeot.core.NaverPlaces.core("부산 정관 소두방공원"), "the core");
+        same("소두방공원", dev.jun.gyeot.core.NaverPlaces.core("정관 소두방 공원"), "a short last word joins the one before");
+        same("사천역", dev.jun.gyeot.core.NaverPlaces.core("사천역으로"), "one word");
+        List<dev.jun.gyeot.core.NaverPlaces.Place> geo = List.of(new dev.jun.gyeot.core.NaverPlaces.Place("부산광역시 기장군 정관읍", "", 35.3, 129.1), new dev.jun.gyeot.core.NaverPlaces.Place("소두방공원", "부산 기장군 정관읍", 35.32, 129.18));
+        same("소두방공원", dev.jun.gyeot.core.NaverPlaces.named("부산 정관 소두방공원", geo).name(), "the park, not the town");
+        check(dev.jun.gyeot.core.NaverPlaces.named("부산 정관 소두방공원", List.of(geo.get(0))) == null, "a town is never driven to for a park");
+        check(dev.jun.gyeot.core.NaverPlaces.named("선수방 공원", geo) == null, "a misheard name is not guessed");
+        // Naver Map's search: the row once, then 도착; the search bar's own words are never the row.
+        List<dev.jun.gyeot.core.MapArrive.Node> list = List.of(new dev.jun.gyeot.core.MapArrive.Node("부산 정관 소두방공원", true, false, 80),
+            new dev.jun.gyeot.core.MapArrive.Node("소두방공원", true, false, 300), new dev.jun.gyeot.core.MapArrive.Node("소두방공원 주차장", true, false, 520),
+            new dev.jun.gyeot.core.MapArrive.Node("길찾기", true, false, 900));
+        dev.jun.gyeot.core.MapArrive.Step st = dev.jun.gyeot.core.MapArrive.next(list, "소두방공원", "부산 정관 소두방공원", false);
+        check(st.kind() == dev.jun.gyeot.core.MapArrive.Kind.ROW && st.index() == 1, "the topmost row with the name, not the bar: " + st);
+        same(dev.jun.gyeot.core.MapArrive.Kind.WAIT, dev.jun.gyeot.core.MapArrive.next(list, "소두방공원", "부산 정관 소두방공원", true).kind(), "a row is tapped once");
+        List<dev.jun.gyeot.core.MapArrive.Node> card = List.of(new dev.jun.gyeot.core.MapArrive.Node("소두방공원", false, false, 300), new dev.jun.gyeot.core.MapArrive.Node("출발", true, false, 600), new dev.jun.gyeot.core.MapArrive.Node("도착", true, false, 600));
+        st = dev.jun.gyeot.core.MapArrive.next(card, "소두방공원", "부산 정관 소두방공원", false);
+        check(st.kind() == dev.jun.gyeot.core.MapArrive.Kind.ARRIVE && st.index() == 2, "the card's 도착: " + st);
+        List<dev.jun.gyeot.core.MapArrive.Node> other = List.of(new dev.jun.gyeot.core.MapArrive.Node("부산 정관 소두방공원", true, true, 80), new dev.jun.gyeot.core.MapArrive.Node("정관 체육공원", true, false, 300), new dev.jun.gyeot.core.MapArrive.Node("도착", true, false, 600));
+        same(dev.jun.gyeot.core.MapArrive.Kind.WAIT, dev.jun.gyeot.core.MapArrive.next(other, "소두방공원", "부산 정관 소두방공원", false).kind(), "a screen without the place: nothing pressed");
+        // A search said over an app.
+        same("5080 컴퓨터", dev.jun.gyeot.core.VoiceWords.searchSaid("5080 컴퓨터 검색해 줘."), "11:36 over 쿠팡");
+        same("한로로", dev.jun.gyeot.core.VoiceWords.searchSaid("한로로 찾아 줘"), "찾아 줘");
+        for (String w : new String[]{"오늘 날씨 검색해 줘", "엔비디아 주가 검색해 줘", "이게 무슨 뜻인지 검색해 줘", "5080 컴퓨터 얼마인지 검색해 줘", "쿠팡에서 5080 컴퓨터 검색해 줘"})
+            same("", dev.jun.gyeot.core.VoiceWords.searchSaid(w), "looked up, or an app named: " + w);
+    }
     private static void chart1206() {
         String tv = "com.tradingview.tradingviewapp";
         check(dev.jun.gyeot.core.ChartWords.app(tv, "TradingView"), "TradingView draws charts");
@@ -476,7 +566,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

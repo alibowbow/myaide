@@ -117,7 +117,9 @@ public final class VoiceBackupRegression {
             check(!VoiceControl.confirmFirst(VoiceWords.meant(close, w), true, w) || !VoiceWords.ordered(w), "an order is done over music too: " + w);
         }
         for (String w : new String[]{"유튜브 뮤직 꺼 줘", "앱 닫아 줘", "창 닫고 백그라운드 꺼 줘", "알림창 내려 줘", "종료해 줘", "유튜브 뮤직 그만"})
-            check(VoiceWords.meant(close, w) == close, "a closing stays: " + w);
+            check("close_app".equals(VoiceWords.meant(close, w).optString("tool")) && VoiceWords.meant(closeYtm, w) == closeYtm, "a closing stays: " + w);
+        // The app said fills a close that had none (2026-12-06 "유튜브 꺼져."): "유튜브 뮤직 꺼 줘" closes 유튜브 뮤직.
+        check("유튜브 뮤직".equals(VoiceWords.meant(close, "유튜브 뮤직 꺼 줘").optString("app")), "the app said: " + VoiceWords.meant(close, "유튜브 뮤직 꺼 줘"));
         JSONObject open = new JSONObject().put("act", "do").put("tool", "open_app").put("app", "유튜브 뮤직");
         check(VoiceWords.meant(open, "창을 최소화해 줘") == open, "only a closing is turned into the home screen");
     }
@@ -133,7 +135,9 @@ public final class VoiceBackupRegression {
         for (String app : new String[]{"갤러리 열어 줘", "내 사진 갤러리 열어 줘", "삼성 갤러리 열어 줘", "크롬 브라우저 열어 줘", "카톡 열어서 엄마한테 보내 줘", "특겔 들어가죠.", "커튼 켜서"})
             check(VoiceWords.site(app).isEmpty(), "not a website: " + app + " → " + VoiceWords.site(app));
         VoiceWords.Local web = VoiceWords.local("특이점이 온다 갤러리 들어가죠.", false, false, false, List.of(), (name, exact) -> null);
-        check("do".equals(web.kind()) && "search".equals(web.act().optString("tool")) && "특이점이 온다 갤러리".equals(web.act().optString("query")), "searched at once: " + web.kind() + " " + web.act());
+        // 2026-12-06: the site itself, not a search for it (WebSites; VoiceControlRegression.web1206).
+        check("do".equals(web.kind()) && "open_url".equals(web.act().optString("tool")) && "특이점이 온다 갤러리".equals(web.act().optString("site"))
+            && web.act().optString("url").contains("id=thesingularity"), "opened at once: " + web.kind() + " " + web.act());
         check("do".equals(VoiceWords.local("루리웹 들어가 줘", false, true, false, List.of(), (name, exact) -> null).kind()), "at once while a song plays too (only a search opens)");
         VoiceWords.Local app = VoiceWords.local("루리웹 들어가 줘", false, false, false, List.of(), (name, exact) -> "루리웹");
         check("open_app".equals(app.act().optString("tool")), "an installed app of that name opens first");

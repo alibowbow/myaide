@@ -543,6 +543,8 @@ final class BuddyTools {
             case "message" -> "문자 써 둘게!";
             case "camera" -> "selfie".equals(a.optString("mode")) ? "셀카 모드!" : "video".equals(a.optString("mode")) ? "동영상 찍자!" : "카메라 열게!";
             case "open_url" -> "열게!";
+            case "youtube_channel" -> a.optString("name").isBlank() ? "채널 열게!" : "‘" + a.optString("name").strip() + "’ 채널 열게!";
+            case "youtube_latest" -> "최신 영상 틀게!";
             case "buddy_toy" -> "치우기".equals(a.optString("toy")) ? "다 치울게!" : a.optString("toy").isBlank() ? "장난감 꺼낼게!" : a.optString("toy").strip() + " 꺼낼게!";
             case "buddy_outfit" -> outfitSay(a);
             case "buddy_move" -> a.optString("play").isBlank() ? "볼래? 짠!" : a.optString("play").strip() + " 보여 줄게!";
