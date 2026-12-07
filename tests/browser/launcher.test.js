@@ -2083,7 +2083,7 @@ async function open(browser, at, bridge, pages, scale, config) {
     for (let vy = 60; vy < line + 100; vy += 6) for (let vx = 0; vx <= vw; vx += 4) { const s = b._standFor(vx, vy); if (s && s.out && s.x > 4 && Math.hypot(vx - cx, vy - cy) >= 70 && (!best || s.x > best.sx)) best = {x: vx, y: vy, sx: s.x, sy: s.y}; }
     return best;
   });
-  await check('a tap on an empty place of the home page calls 퍼레: in its zone at the top it comes, comes halfway or stays as it feels, and gives in when called again and again; called from down the page it comes to the floor of its playground and leans down, never under App Library\'s line; not a tap on something, a long press or a drag', async () => {
+  await check('a tap in the upper Home area calls 퍼레, a lower tap stays quiet: in its zone at the top it comes, comes halfway or stays as it feels, and gives in when called again and again; an explicit call points it toward its playground floor, never below App Library\'s line; not a tap on something, a long press or a drag', async () => {
     const p = calling.page;
     await calmDown(p);
     await p.evaluate(() => { boards[0]._home(); }); await p.clock.runFor(1500);
@@ -2211,19 +2211,20 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(toyAt && toyAt.in && toyAt.bottom <= toyAt.floor + 6, 'it was back in its playground when the toy came out, the toy on its floor: ' + JSON.stringify(toyAt));
     await p.clock.runFor(18000); await calmDown(p);
     await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._toysAway = 0; boards[0]._home(); }); await hush(p); await p.clock.runFor(10000);
-    // A real tap on the empty page calls it; a tap on something that does something, a long press and a drag do not.
-    // (Tapped far down the page: called, it keeps to its zone.)
+    // A physical tap above App Library can call it; a tap in the lower area cannot.
     const callsMade = () => p.evaluate(() => window._called || 0);
     await p.evaluate(() => { window._called = 0; const real = boards[0]._call; boards[0]._call = (x, y, how) => { window._called++; return real(x, y, how || 'come'); }; boards[0]._home(); });
-    pt = await emptyPlace(p, 200);
-    await p.touchscreen.tap(pt.x, pt.y);
-    under = 0;
-    for (let t = 0; t < 4000; t += 200) { await p.clock.runFor(200); if (!(await inZone(p))) under++; }
-    assert.strictEqual(await callsMade(), 1, 'a tap on the empty page is a call');
-    assert(under === 0 && await inGround(p), 'tapped down the page, it keeps to its zone: under the line ' + under);
-    assert(Math.abs((await at(p)).y - await floorY(p)) <= 1, 'and came to the floor of its playground for the tap');
+    const lower = await emptyPlace(p, 200); assert(lower, 'a blank spot under App Library');
+    await p.touchscreen.tap(lower.x, lower.y);
+    assert.strictEqual(await callsMade(), 0, 'a lower Home tap is not a call');
+    pt = await freePoint(p); assert(pt.d >= 66, 'an empty upper point');
+    await p.touchscreen.tap(Math.round(pt.x), Math.round(pt.y));
+    assert.strictEqual(await callsMade(), 1, 'an empty upper Home tap is a call');
+    await p.clock.runFor(4000);
+    assert(await inZone(p), 'the physical upper call stays above App Library');
+    await p.evaluate(() => boards[0]._home()); await p.clock.runFor(500);
     const fire = (kind, x, y) => p.evaluate(([kind, x, y]) => { const el = document.elementFromPoint(x, y); const o = {clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: 9}; el.dispatchEvent(kind === 'click' ? new MouseEvent('click', o) : new PointerEvent(kind, o)); }, [kind, x, y]);
-    const pt2 = await emptyPlace(p, 150, pt); assert(pt2, 'another empty place');
+    const pt2 = await freePoint(p); assert(pt2.d >= 66, 'an upper point for long-press and drag checks');
     await fire('pointerdown', pt2.x, pt2.y); await p.clock.runFor(700); await fire('pointerup', pt2.x, pt2.y); await fire('click', pt2.x, pt2.y);
     assert.strictEqual(await callsMade(), 1, 'a long press is the home screen\'s menu, not a call');
     await p.evaluate(() => launcher.back()); await p.clock.runFor(600);
