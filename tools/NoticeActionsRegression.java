@@ -28,6 +28,7 @@ final class NoticeActionsRegression {
 
     public static void main(String[] args) {
         parcels();
+        kakaoDesk();
         tiktokRecommendations();
         bookings();
         plans();
@@ -45,6 +46,32 @@ final class NoticeActionsRegression {
         if (name != null) same(name, a.name(), "name of " + text);
         return a;
     }
+    static void kakaoDesk() {
+        String pkg = KakaoDeskCore.PKG;
+        var room = "진주 모임";
+        List<Notices.Notice> rows = List.of(
+            new Notices.Notice(pkg, "카카오톡", room, "토요일 3시에 만나요", AT - 30_000),
+            new Notices.Notice(pkg, "카카오톡", room, "가능한가요?", AT - 20_000),
+            new Notices.Notice(pkg, "카카오톡", room, "장소는 카페로 확정", AT - 10_000),
+            new Notices.Notice(pkg, "카카오톡", room, "인증 번호 123456", AT - 5_000),
+            new Notices.Notice("com.example", "다른 앱", room, "곧 도착", AT - 5_000),
+            new Notices.Notice(pkg, "카카오톡", "다른 방", "오늘 일정 없습니다", AT - 5_000),
+            new Notices.Notice(pkg, "카카오톡", room, "가능한가요?", AT - 25_000),
+            new Notices.Notice(pkg, "카카오톡", room, "지난주 알림", AT - Notices.KEEP_MS - 1));
+        var all = KakaoDeskCore.archive(rows, AT);
+        same(2, all.size(), "by Kakao notification title");
+        var one = all.stream().filter(r -> room.equals(r.name())).findFirst().orElseThrow();
+        same(3, one.lines().size(), "no duplicate, code, non-Kakao, or old lines");
+        var highlights = KakaoDeskCore.highlights(one.lines());
+        check(highlights.stream().anyMatch(l -> l.contains("결정") && l.contains("카페로 확정")), "quote the latest decision");
+        check(highlights.stream().anyMatch(l -> l.contains("일정") && l.contains("토요일 3시")), "quote a scheduled time exactly");
+        check(highlights.stream().anyMatch(l -> l.contains("질문") && l.contains("가능한가요")), "quote the request");
+        check(!KakaoDeskCore.draft(one.lines()).contains("카페"), "no promise or invented details in a draft");
+        check(!KakaoDeskCore.worth(room, "인증 번호 123456") && !KakaoDeskCore.worth(room, "새 메시지"), "never use codes or blank teasers");
+        check(KakaoDeskCore.archive(List.of(new Notices.Notice(pkg, "카카오톡", "카카오톡", "메시지", AT)), AT).isEmpty(),
+            "no guesses from an app-wide title");
+    }
+
     static void parcels() {
         NoticeActions.Act cj = parcel(SMS, "메시지", "1588-1255", "[Web발신]\n[CJ대한통운] 고객님의 상품이 배송출발 하였습니다.\n상품명: 무선 이어폰\n배송예정시간: 14~16시\n배송기사: 김기사 010-1234-5678", NoticeActions.OUT, "CJ대한통운");
         same("무선 이어폰", cj.what(), "the item");

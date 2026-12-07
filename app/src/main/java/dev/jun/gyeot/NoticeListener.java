@@ -82,6 +82,21 @@ public final class NoticeListener extends NotificationListenerService {
         return out;
     }
 
+    /** Read only the currently showing KakaoTalk notices, on an explicit workspace action. */
+    static List<StatusBarNotification> kakaoShowing(Context context) {
+        NoticeListener listener = live;
+        if (listener == null || !on(context) || !allowed(context)) return List.of();
+        try {
+            StatusBarNotification[] all = listener.getActiveNotifications();
+            if (all == null) return List.of();
+            return java.util.Arrays.stream(all)
+                .filter(n -> n != null && dev.jun.gyeot.core.KakaoDeskCore.PKG.equals(n.getPackageName())
+                    && n.getNotification() != null && !n.isOngoing()
+                    && (n.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) == 0)
+                .sorted(java.util.Comparator.comparingLong(StatusBarNotification::getPostTime).reversed()).limit(20).toList();
+        } catch (RuntimeException unavailable) { return List.of(); }
+    }
+
     // ── navigation running (core/Driving): the voice assistant knows the user drives ──
     // Only which app keeps which kind of notice up (no words are read), by the notice's key; the assistant's DriveWatch is
     // told when a navigation notice comes or goes.

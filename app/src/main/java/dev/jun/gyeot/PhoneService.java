@@ -141,12 +141,15 @@ public final class PhoneService extends AccessibilityService {
     /** The store changed (only its switch and phone control matter to the bar); the home screen came or went. */
     private final Runnable taskbarRefresh = () -> { try { if (taskbar != null) taskbar.storeChanged(); } catch (RuntimeException ignored) {} };
     private final Runnable taskbarLater = () -> { try { if (taskbar != null) taskbar.later(); } catch (RuntimeException ignored) {} };
+    private KakaoDesk kakaoDesk;
+    private final Runnable kakaoDeskRefresh = () -> { if (kakaoDesk != null) kakaoDesk.later(); };
     private boolean screenWatched;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
             try { if (edge != null) { if (off) edge.screenOff(); else edge.refresh(); } } catch (RuntimeException ignored) {}
             try { if (taskbar != null) { if (off) taskbar.screenOff(); else taskbar.later(); } } catch (RuntimeException ignored) {}
+            if (kakaoDesk != null) { if (off) kakaoDesk.screenOff(); else kakaoDesk.later(); }
         }
     };
     /** The home screen came or went (HomeActivity): the taskbar looks again. */
@@ -1275,7 +1278,12 @@ public final class PhoneService extends AccessibilityService {
                 app.store().unobserve(taskbarRefresh); if (taskbar != null) taskbar.close(); taskbar = null;
                 DiagnosticsExport.record(this, "phone", failure);
             }
-            if ((edge != null || taskbar != null) && !screenWatched) try {
+            if (kakaoDesk == null) try {
+                kakaoDesk = new KakaoDesk(this, app.store()); app.store().observe(kakaoDeskRefresh); kakaoDesk.later();
+            } catch (RuntimeException ignored) {
+                app.store().unobserve(kakaoDeskRefresh); if (kakaoDesk != null) kakaoDesk.close(); kakaoDesk = null;
+            }
+            if ((edge != null || taskbar != null || kakaoDesk != null) && !screenWatched) try {
                 IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF); filter.addAction(Intent.ACTION_SCREEN_ON); filter.addAction(Intent.ACTION_USER_PRESENT);
                 registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED); screenWatched = true;
             } catch (RuntimeException ignored) {}
@@ -1300,6 +1308,8 @@ public final class PhoneService extends AccessibilityService {
         // The taskbar follows windows coming and going, and which app came to the front (its package only, in memory).
         if (taskbar != null && (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED))
             try { taskbar.windowsChanged(event); } catch (RuntimeException ignored) {}
+        if (kakaoDesk != null && (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            kakaoDesk.later();
         // The edge handle sits below Samsung's Edge handle and follows it (looked for at most every few seconds).
         if (edge != null && type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) try { edge.windowsChanged(); } catch (RuntimeException ignored) {}
         // 하루 기록: which app came to the front (its package and class only), for "네이버 지도 12분" (DayLogs.front).
@@ -1312,6 +1322,7 @@ public final class PhoneService extends AccessibilityService {
         super.onConfigurationChanged(config);
         // Folded or unfolded, turned, light or dark: the taskbar lays itself out again.
         try { if (taskbar != null) taskbar.configurationChanged(); } catch (RuntimeException ignored) {}
+        if (kakaoDesk != null) kakaoDesk.configurationChanged();
     }
     /**
      * Android asks every accessibility service to interrupt its feedback (any app may, AccessibilityManager.interrupt(); a screen
@@ -1337,6 +1348,10 @@ public final class PhoneService extends AccessibilityService {
             if (getApplication() instanceof GyeotApp app && app.store() != null) app.store().unobserve(taskbarRefresh);
             try { taskbar.close(); } catch (RuntimeException ignored) {}
             taskbar = null;
+        }
+        if (kakaoDesk != null) {
+            if (getApplication() instanceof GyeotApp app && app.store() != null) app.store().unobserve(kakaoDeskRefresh);
+            kakaoDesk.close(); kakaoDesk = null;
         }
         if (screenWatched) { try { unregisterReceiver(screen); } catch (IllegalArgumentException ignored) {} screenWatched = false; }
         if (dayWatched) { try { unregisterReceiver(dayScreen); } catch (IllegalArgumentException ignored) {} dayWatched = false; }
