@@ -90,11 +90,15 @@ public final class SelfControl {
             + "(?:열어봐|열어|들어가봐|들어가|넘어가|이동해|이동하|실행해|실행|보여|띄워|틀어|켜|가)(?:줘요|줘|주세요|줄래요|줄래|봐요|봐|라|죠|자|요|서|갑시다|합시다)?$");
     /** Clauses that indicate a multi-step request rather than a simple screen open. */
     private static final Pattern MULTI_CLAUSE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게|이용해|분석");
-    /** Polite/filler lead words stripped before matching. */
-    private static final Pattern LEAD_FILLER = Pattern.compile("^(?:저기|좀|다시|그럼|자|어|음)+");
+    /** Fillers said before the order ("저기 …", "음, …", "자 …"), only as words of their own: 음악·음성·자주 stay whole. */
+    private static final Pattern LEAD_FILLER = Pattern.compile("^(?:(?:저기|좀|다시|그럼|자|어|음)(?:\\s+|\\s*[,.!?~…]+\\s*))+");
 
     private static String flat(String words) {
         return VoiceControl.flat(words);
+    }
+    /** The words flat, the fillers said before them taken off first (before the spaces go: "음악" is no 음 + 악). */
+    private static String flatLead(String words) {
+        return flat(LEAD_FILLER.matcher(words.strip()).replaceFirst(""));
     }
 
     /**
@@ -108,7 +112,7 @@ public final class SelfControl {
         if (raw.isEmpty() || raw.length() > 42) return null;
         String f = flat(raw);
         if (f.isEmpty() || f.length() > 36) return null;
-        String t = LEAD_FILLER.matcher(f).replaceFirst("");
+        String t = flatLead(raw);
         boolean ownMentioned = false;
         for (int i = 0; i < 3; i++) {
             String before = t;
@@ -181,7 +185,7 @@ public final class SelfControl {
      */
     public static String lpDeck(String words) {
         if (words == null || words.isBlank()) return "";
-        String t = LEAD_FILLER.matcher(flat(words)).replaceFirst("");
+        String t = flatLead(words);
         if (t.isEmpty() || t.length() > 36) return "";
         // The words as said first ("턴테이블 모드로 바꿔줘": 턴테이블 is the deck itself), then without where they are said.
         String deck = deckOf(t);
@@ -219,7 +223,7 @@ public final class SelfControl {
      */
     public static boolean lpResume(String words, boolean lpVisible) {
         if (words == null || words.isBlank()) return false;
-        String t = LEAD_FILLER.matcher(flat(words)).replaceFirst("");
+        String t = flatLead(words);
         if (t.isEmpty() || t.length() > 28) return false;
         if (RESUME_STOPPED.matcher(t).matches()) return true;
         if (RESUME_LP_ONLY.matcher(t).matches()) return true;
