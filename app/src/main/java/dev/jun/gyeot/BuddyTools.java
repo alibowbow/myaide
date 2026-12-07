@@ -94,13 +94,13 @@ final class BuddyTools {
             props("app", "string", "끌 앱 이름, 말했으면 (예: 유튜브). 말하지 않았으면 묻지 말고 빼기(지금 앞의 앱을 끈다)")))
         .put(fn("home_page", "들퍼레 홈 화면의 페이지로 넘긴다: 홈, 왼쪽 페이지(오늘 또는 Claude Code), 사용자가 넣은 페이지(LP 등)는 그 이름, 또는 오른쪽·왼쪽.",
             props("page", "string", "페이지 이름 (홈, 오늘, LP, 오른쪽, 왼쪽 …)"), "page"))
-        .put(fn("self_open", "들퍼레 앱 내부 화면을 연다(메타 레이더, 휴대폰 보안, 나의학교, 연구실, 작업창, AI 브라우저, 페이지, 마이튜브, 꾸미기, 설정 등).",
-            props("screen", "string", "화면 ID (radar, security, board, lab, work, browser, pages, project, mytube, phone, decor, schedules, settings)"), "screen"))
-        .put(fn("lp_deck", "들퍼레 LP 페이지에서 카세트(tape)와 턴테이블(lp) 모드를 전환한다.",
-            props("deck", new String[]{"tape", "lp"}, "tape(카세트) 또는 lp(턴테이블)"), "deck"))
-        .put(fn("browser_tab", "AI 브라우저에 열려 있는 탭 중 이름으로 전환한다.",
-            props("tab", "string", "탭 이름 (예: TradingView, 트레이딩뷰)"), "tab"))
-        .put(fn("browser_panel", "AI 브라우저의 AI 대화창(패널)을 열거나 닫는다.",
+        .put(fn("self_open", "들퍼레 앱 안의 화면을 연다. 메타 레이더, 휴대폰 보안, 나의학교, 연구실, 작업창, AI 브라우저, 페이지, 마이튜브, 꾸미기, 설정 등.",
+            props("screen", "string", "화면 이름. ID도 된다: radar, security, board, lab, work, browser, pages, project, mytube, phone, decor, schedules, settings"), "screen"))
+        .put(fn("lp_deck", "카세트·턴테이블 전환. 들퍼레 LP 페이지에서 카세트(tape)와 턴테이블(lp) 모드를 바꾼다.",
+            props("deck", new String[]{"tape", "lp"}, "tape=카세트, lp=턴테이블"), "deck"))
+        .put(fn("browser_tab", "AI 브라우저 탭 전환. 열려 있는 탭 중 이름이 맞는 탭으로 바꾼다.",
+            props("tab", "string", "탭 이름. 예: TradingView, 트레이딩뷰"), "tab"))
+        .put(fn("browser_panel", "AI 대화창 열기·닫기. AI 브라우저의 AI 대화창(패널)을 열거나 닫는다.",
             props("open", "boolean", "열기 true, 닫기 false"), "open"))
         // 문 하나 (준): 무슨 일이든 퍼레가 직접 맡는다. 여러 단계·오래 걸리는 일은 앱의 엔진에 넘긴다 (BuddyHands).
         // Short: they go with every turn (Groq's free tier counts tokens a minute); JOBS_RULE in the rule says when to use which.
