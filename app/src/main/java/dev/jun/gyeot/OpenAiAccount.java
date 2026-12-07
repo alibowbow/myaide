@@ -114,13 +114,18 @@ final class OpenAiAccount {
         settings.edit().remove(key("Models")).remove(key("ModelsAt")).remove(key("ModelsEpoch")).remove(key("ModelsDiagnostics")).remove(key("ModelsDiagnosticsEpoch")).remove(key("PhoneFormats")).remove(key("WorkFormats")).putString(api ? key("SpeedConsentEpoch") : "speedConsentEpoch", java.util.UUID.randomUUID().toString()).apply();
     }
     /** The saved choice; a retired one (GPT-5.6 or older, core/ModelIds) reads as its successor. */
-    String model() { return dev.jun.gyeot.core.ModelIds.current(dev.jun.gyeot.core.WorkBook.CHATGPT, settings.getString(key("Model"), "")); }
+    String model() {
+        String saved = settings.getString(key("Model"), ""), id = dev.jun.gyeot.core.ModelIds.current(dev.jun.gyeot.core.WorkBook.CHATGPT, saved);
+        // A voice model saved here (gpt-live-1.1, which a list once offered) answers no text: the first text model of the list does.
+        if (id.isEmpty() && !saved.isEmpty()) { JSONArray listed = models(); JSONObject first = listed.length() == 0 ? null : listed.optJSONObject(0); return first == null ? "" : first.optString("id"); }
+        return id;
+    }
     void model(String id) { synchronized (modelSelectionLock) { settings.edit().putString(key("Model"), id).apply(); } changed.run(); }
     /** The saved catalog, without GPT-5.6 and older, which no picker offers (core/ModelIds); a list saved by an older version may still hold them. */
     JSONArray models() {
         JSONArray saved; try { saved = new JSONArray(settings.getString(key("Models"), "[]")); } catch (Exception e) { return new JSONArray(); }
         JSONArray result = new JSONArray();
-        for (int i = 0; i < saved.length(); i++) { JSONObject item = saved.optJSONObject(i); if (item == null || !dev.jun.gyeot.core.ModelIds.gptOld(item.optString("id"))) result.put(saved.opt(i)); }
+        for (int i = 0; i < saved.length(); i++) { JSONObject item = saved.optJSONObject(i); if (item == null || !dev.jun.gyeot.core.ModelIds.gptUnlisted(item.optString("id"))) result.put(saved.opt(i)); }
         return result;
     }
     private Reasoning.Selections reasoningSelections() { return new Reasoning.Selections(settings.getString(key("Reasoning"), "{}")); }

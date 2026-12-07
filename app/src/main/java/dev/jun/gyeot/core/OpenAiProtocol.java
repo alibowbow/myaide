@@ -795,7 +795,7 @@ public final class OpenAiProtocol {
             for (int i = 0; i < plan.length(); i++) {
                 JSONObject model = plan.optJSONObject(i);
                 // GPT-5.6 and older models are not offered in any picker (core/ModelIds).
-                if (model == null || !"list".equals(model.optString("visibility")) || model.optString("slug").isBlank() || ModelIds.gptOld(model.optString("slug"))) continue;
+                if (model == null || !"list".equals(model.optString("visibility")) || model.optString("slug").isBlank() || ModelIds.gptUnlisted(model.optString("slug"))) continue;
                 result.put(modelMetadata(obj("id", model.optString("slug"), "name", modelName(model.optString("slug"), model.optString("display_name"))), model));
             }
             return result;
@@ -807,7 +807,7 @@ public final class OpenAiProtocol {
             JSONObject entry = data.optJSONObject(i);
             String id = entry == null ? "" : entry.optString("model", entry.optString("id"));
             // Keep general text models; audio, image, embedding and moderation endpoints cannot answer a Responses text request.
-            if ((id.startsWith("gpt-") || id.matches("o\\d.*")) && !id.matches(".*(audio|realtime|tts|transcribe|image|embedding|moderation|search|instruct).*") && !entry.optBoolean("hidden") && !ModelIds.gptOld(id) && !entries.containsKey(id)) {
+            if ((id.startsWith("gpt-") || id.matches("o\\d.*")) && !id.matches(".*(audio|realtime|tts|transcribe|image|embedding|moderation|search|instruct).*") && !entry.optBoolean("hidden") && !ModelIds.gptUnlisted(id) && !entries.containsKey(id)) {
                 ids.add(id); entries.put(id, entry);
             }
         }

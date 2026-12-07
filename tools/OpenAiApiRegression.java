@@ -76,6 +76,20 @@ public final class OpenAiApiRegression {
         check(OpenAiDecisions.isDecision(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID) && !OpenAiDecisions.isDecision(WorkBook.OPENAI, "gpt-6-luna"), "its judge");
         check(ModelIds.retired(WorkBook.OPENAI, "gpt-5.4") && !ModelIds.retired(WorkBook.OPENAI, "gpt-6-luna"), "old GPTs retired under it too");
         check(!ModelIds.current(WorkBook.OPENAI, "gpt-5.2").equals("gpt-5.2") && ModelIds.current(WorkBook.OPENAI, "gpt-6-luna").equals("gpt-6-luna"), "moved on as under ChatGPT");
+        // 준의 폰 기록: 음성조작의 판단 모델이 gpt-live-1.1이 되자 모든 명령이 "gpt-live-1.1가 답하지 못했어요". Voice models are no text choice.
+        for (String voice : new String[] {"gpt-live-1.1", "gpt-live-1.1-codex", "gpt-realtime-2.1", "gpt-realtime-2.1-mini", "gpt-transcribe", "gpt-realtime-translate", "gpt-6-mini-tts", "gpt-audio-2"}) {
+            check(ModelIds.voiceOnly(voice) && ModelIds.retired(WorkBook.CHATGPT, voice) && ModelIds.retired(WorkBook.OPENAI, voice), "voice model left out · " + voice);
+            check(ModelIds.current(WorkBook.CHATGPT, voice).isEmpty(), "a saved voice model is no choice · " + voice);
+        }
+        for (String text : new String[] {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-codex-mini", "gpt-decision", "o4-mini", "gpt-oss-120b"})
+            check(!ModelIds.voiceOnly(text) && !ModelIds.retired(WorkBook.CHATGPT, text), "text model kept · " + text);
+        {
+            JSONObject plan = new JSONObject().put("models", new JSONArray()
+                .put(new JSONObject().put("slug", "gpt-6.2-sol").put("visibility", "list"))
+                .put(new JSONObject().put("slug", "gpt-live-1.1").put("visibility", "list")));
+            String listed = OpenAiProtocol.models(plan).toString();
+            check(listed.contains("gpt-6.2-sol") && !listed.contains("gpt-live"), "the plan's list without its voice model · " + listed);
+        }
     }
 
     /** Never on an automatic team role: paid on the key (TeamSeats.paid keeps it off 자동; tests/ui/TeamSheetTests), put there only by the user. */
