@@ -12,7 +12,7 @@ final class KakaoDeskLog {
     enum Action {
         DESK("톡 작업대"), HISTORY("최근 20개 가져오기"), TEXT("문장 분석 · Groq"), PHOTO("사진 미리보기"),
         VISION("사진 분석 · Gemini"), LINKS("링크 가져오기"), CHROME("Chrome 열기"), APP("연결 앱 열기"),
-        BROWSER("카톡 브라우저 메뉴"), PHONE("폰유즈"), UP("위로 스크롤"), DOWN("아래로 스크롤"), BACK("뒤로"),
+        CARD_OPEN("원본 링크 카드 열기"), CARD_COPY("카드 실제 주소 가져오기"), BROWSER("카톡 브라우저 메뉴"), PHONE("폰유즈"), UP("위로 스크롤"), DOWN("아래로 스크롤"), BACK("뒤로"),
         COPY_TEXT("최근 문장 복사"), RECENT_LINKS("최근 링크 모아 열기"), RECENT_PHOTOS("최근 사진 골라 분석"),
         CALENDAR("카톡 달력 열기"), DATE_SEARCH("기간 본문 검색"), FILE_SEARCH("대화 TXT 검색"), SEARCH("본문 검색"), WEB("선택한 표현 웹 검색"), COPY_LINK("주소 복사"), MACRO_SAVE("매크로 저장"),
         STEP("매크로 단계"), MACROS("매크로 목록"), MACRO("매크로 실행"), NOTICES("최근 알림"), ROOM("알림 대화"), OPEN_ROOM("알림 방 열기"),

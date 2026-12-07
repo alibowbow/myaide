@@ -117,8 +117,8 @@ android {
         // Rebuild with the existing native page-list assertion aligned to Today.
         // Keep the explicit pet-motion contract independent of the lower tap guard.
         // Rebuild the same version after fixing Kakao analysis input assembly.
-        versionCode 814
-        versionName '0.4.789'
+        versionCode 815
+        versionName '0.4.790'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

@@ -281,16 +281,18 @@ final class KakaoDesk {
     private void showLinks() {
         if (content == null || !canShow()) { hide(); return; }
         panelSize(false); clearContent(); action("← 작업대", this::drawMenu);
-        long started = log.start(Action.LINKS);
-        List<String> urls = List.of();
-        if (store.screenView()) {
-            var scan = new KakaoChatScreen.Scan(); var chat = KakaoChatScreen.page(service, scan);
-            urls = chat == null ? KakaoBrowserHandoff.addresses(service) : chat.links();
-            if (urls.isEmpty()) log.screen(scan);
+        if (!store.screenView()) {
+            log.add(Action.LINKS, State.DISABLED); info("메시지의 링크를 읽으려면 들퍼레 설정에서 ‘화면 보기’를 켜 주세요."); return;
         }
-        log.record(Action.LINKS, !store.screenView() ? State.DISABLED : urls.isEmpty() ? State.EMPTY : State.DONE, urls.size(), -1, started);
-        if (urls.isEmpty()) {
-            info(store.screenView() ? "화면에서 열 수 있는 주소를 찾지 못했어요." : "메시지의 링크를 읽으려면 들퍼레 설정에서 ‘화면 보기’를 켜 주세요.");
+        long started = log.start(Action.LINKS);
+        var scan = new KakaoChatScreen.Scan();
+        var snapshot = KakaoLinkScreen.read(service, scan);
+        List<String> urls = snapshot.urls();
+        if (urls.isEmpty() && snapshot.cards().isEmpty()) urls = KakaoBrowserHandoff.addresses(service);
+        int count = urls.size() + snapshot.cards().size();
+        log.record(Action.LINKS, count == 0 ? State.EMPTY : State.DONE, count, -1, started);
+        if (count == 0) {
+            log.screen(scan); info("화면에서 읽을 수 있는 주소가 없어요. 카톡에서 말풍선이나 카드의 링크를 복사해 붙여넣을 수 있어요.");
             if (KakaoBrowserHandoff.isBrowser(service)) action("카톡 메뉴로 외부 브라우저 열기", () -> {
                 long began = log.start(Action.BROWSER); hide();
                 KakaoBrowserHandoff.open(service, status -> {
@@ -298,9 +300,70 @@ final class KakaoDesk {
                     toast(status); later();
                 });
             });
-            return;
         }
         linkRows(urls);
+        cardRows(snapshot.cards(), snapshot.page());
+        action("복사한 글에서 링크 찾기", () -> pasteLinks(""));
+    }
+    private void cardRows(List<KakaoLinkScreen.Card> cards, KakaoChatScreen.Page origin) {
+        for (var card : cards) {
+            info(card.title() + " · " + card.host());
+            action("원본 카드 열기", () -> chooseCard(card, origin, false));
+            action("실제 주소 가져오기", () -> chooseCard(card, origin, true));
+        }
+    }
+    private void chooseCard(KakaoLinkScreen.Card card, KakaoChatScreen.Page origin, boolean copy) {
+        if (!canShow() || !store.screenView()) { hide(); return; }
+        if (!store.phoneControl()) {
+            toast("카드 조작은 폰 조작을 켜 주세요. 카톡에서 직접 복사한 링크도 붙여넣을 수 있어요.");
+            return;
+        }
+        startStep(copy ? Action.CARD_COPY : Action.CARD_OPEN);
+        int lease=previewLease;
+        BooleanSupplier active=() -> lease==previewLease && content!=null && canShow() && store.screenView() && store.phoneControl();
+        var snapshot=KakaoLinkScreen.read(service,null);
+        Runnable run=() -> {
+            if (!active.getAsBoolean()) return;
+            var current=KakaoLinkScreen.match(card,KakaoLinkScreen.read(service,null).cards());
+            if (current==null) {
+                finishStep(State.MOVED,0,-1); toast("원본 카드를 다시 확인할 수 없어요. 카드를 화면에 보이게 한 뒤 다시 선택해 주세요."); return;
+            }
+            if (copy) {
+                KakaoCardActions.copy(service,current,active,() -> keyboard(true),url -> {
+                    if (!active.getAsBoolean()) return;
+                    finishStep(url.isEmpty()?State.EMPTY:State.DONE,url.isEmpty()?0:1,-1);
+                    if (url.isEmpty()) { pasteLinks(card.host()); return; }
+                    clearContent(); action("← 링크 목록",this::showLinks); linkRows(List.of(url));
+                });
+            } else {
+                boolean opened=KakaoCardActions.perform(current.click(),android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                finishStep(opened?State.REQUEST:State.FAILED,opened?1:0,-1);
+                if (opened) { collapse(); return; }
+                toast("카톡이 이 카드의 열기 동작을 제공하지 않아요. 원본 카드를 직접 눌러 주세요.");
+            }
+        };
+        if (KakaoLinkScreen.match(card,snapshot.cards())==null && origin!=null && origin.sameRoom(snapshot.page())
+                && snapshot.page().position(card.message().row())) main.postDelayed(run,360);
+        else run.run();
+    }
+    private void pasteLinks(String host) {
+        if (!canShow() || !store.screenView()) { hide(); return; }
+        invalidatePreview(); clearContent(); action("← 링크 목록",this::showLinks);
+        info(host.isEmpty() ? "카톡에서 복사한 주소나 말풍선을 붙여넣으세요." :
+            "카톡 카드의 메뉴에서 링크를 복사한 뒤 아래에 붙여넣으세요. " + host + "의 원본 주소를 확인해요.");
+        keyboard(true);
+        EditText field=ui.input("주소 또는 메시지 붙여넣기",2,16000); ui.add(content,field,5);
+        action("링크 찾기",() -> {
+            if (!canShow() || !store.screenView()) { hide(); return; }
+            List<String> urls=KakaoDeskLinks.links(field.getText());
+            if (!host.isEmpty()) {
+                String url=KakaoCardActions.destination(field.getText(),host);
+                urls=url.isEmpty()?List.of():List.of(url);
+            }
+            if (urls.isEmpty()) { toast("원본 주소를 찾지 못했어요."); return; }
+            clearContent(); action("← 링크 목록",this::showLinks); linkRows(urls);
+        });
+
     }
     private void linkRows(List<String> urls) {
         for (String url : urls) {
@@ -346,12 +409,21 @@ final class KakaoDesk {
         info("현재 채팅방에서 최근 메시지 20개를 가져오고 있어요…");
         BooleanSupplier active = () -> lease == previewLease && content != null && store.screenView() && canShow();
         var scan = new KakaoChatScreen.Scan();
-        KakaoChatScreen.recent(() -> KakaoChatScreen.page(service, scan), active, result -> {
+        var byMessage = new java.util.HashMap<Message,List<KakaoLinkScreen.Card>>();
+        KakaoChatScreen.recent(() -> {
+            if (task != Action.RECENT_LINKS) return KakaoChatScreen.page(service,scan);
+            var snapshot=KakaoLinkScreen.read(service,scan);
+            byMessage.putAll(snapshot.cards().stream().collect(java.util.stream.Collectors.groupingBy(KakaoLinkScreen.Card::message)));
+            return snapshot.page();
+        }, active, result -> {
             if (!active.getAsBoolean()) return;
             int size = result.entries().size();
             if (result.state() != State.DONE) log.screen(scan);
             finishStep(result.state(), size, (int) result.entries().stream().filter(Message::photo).count());
-            if (size == 0) { clearContent(); action("← 작업대", this::drawMenu); info(result.source()); return; }
+            if (size == 0) {
+                if (task==Action.RECENT_LINKS && result.state()==State.NO_ROOM) { showLinks(); return; }
+                clearContent(); action("← 작업대", this::drawMenu); info(result.source()); return;
+            }
             if (task == Action.HISTORY) { select(result); return; }
             clearContent(); action("← 매크로", this::macros);
             info(result.source() + " " + size + "개");
@@ -361,8 +433,11 @@ final class KakaoDesk {
                 else if (copyChat("최근 대화 문장", String.join("\n", words), task, words.size())) { info("문장 " + words.size() + "개를 시간순으로 복사했어요."); }
             } else if (task == Action.RECENT_LINKS) {
                 var urls = result.entries().stream().flatMap(m -> m.links().stream()).distinct().toList();
-                if (urls.isEmpty()) info("가져온 메시지에 읽을 수 있는 링크가 없어요.");
-                log.record(Action.LINKS, urls.isEmpty() ? State.EMPTY : State.DONE, urls.size(), -1, -1); linkRows(urls);
+                var cards=result.entries().stream().distinct().flatMap(m -> byMessage.getOrDefault(m,List.of()).stream()).toList();
+                int count=urls.size()+cards.size();
+                if (count==0) info("가져온 메시지에 읽을 수 있는 링크가 없어요.");
+                log.record(Action.LINKS,count==0?State.EMPTY:State.DONE,count,-1,-1);
+                linkRows(urls); cardRows(cards,result.origin()); action("복사한 글에서 링크 찾기", () -> pasteLinks(""));
             } else {
                 var photos = result.entries().stream().filter(Message::photo).toList();
                 if (photos.isEmpty()) { info("가져온 메시지에 읽을 수 있는 사진이 없어요."); log.add(task, State.EMPTY); }
