@@ -52,6 +52,9 @@ public class LpYtMusicTests {
     /** Starts sent through the session, and whether the session takes them (the test's YouTube Music then plays). */
     final List<String> startsSent = new ArrayList<>();
     boolean sessionTakesStarts;
+    final List<String> namedSearches = new ArrayList<>();
+    java.util.function.Consumer<JSONObject> namedResult;
+    int returnedToDeck;
     /** The test's YouTube Music moving: its queue (by index), whether it takes skipToQueueItem, skips, a media id. */
     List<MediaSession.QueueItem> moving; boolean takesQueueItem, takesSkips, takesMediaId; long movingActions;
     /** How late its song's words come after its playback state says the new item; how long a start by media id takes to load. */
@@ -130,6 +133,10 @@ public class LpYtMusicTests {
             }
             @Override void mediaButton(Context c, int code) { sent.add("button " + code); super.mediaButton(c, code); }
             @Override List<dev.jun.gyeot.core.MyTube.Video> search(String words) { return searchFinds; }
+            @Override void search(Context c, String words, java.util.function.Consumer<JSONObject> done) {
+                namedSearches.add(words); namedResult = done;
+            }
+            @Override String comeBack(Context c) { returnedToDeck++; return "app"; }
             @Override dev.jun.gyeot.core.YtMusicArtist.Songs artist(String words) throws java.io.IOException {
                 artistAsked.add(words);
                 if (artistFails) throw new java.io.IOException("유튜브 뮤직이 search에 HTTP 400로 답함");
@@ -296,6 +303,31 @@ public class LpYtMusicTests {
             assertEquals(android.view.KeyEvent.KEYCODE_MEDIA_PLAY, ((android.view.KeyEvent) i.getParcelableExtra(Intent.EXTRA_KEY_EVENT)).getKeyCode());
         }
         assertFalse("no other key goes to an app with no session", ask("ytm/do?c=next").getBoolean("ok"));
+    }
+
+    @Test public void namedLpStartsImmediatelyAndOnlyReturnsAfterTheRequestedTrack() throws Exception {
+        phone(ytm(PlaybackState.STATE_PAUSED, PlaybackState.ACTION_PLAY_FROM_SEARCH), true, true, null);
+        int said0 = state().getInt("saidN");
+        assertEquals("app", ask("ytm/start?q=" + Uri.encode("한로로의 입춘")).getString("how"));
+        assertEquals(List.of("한로로의 입춘"), namedSearches);
+        YtMusicLink.settle();
+        assertTrue("skip the advertised but ignored session search", startsSent.isEmpty());
+        java.util.function.Consumer<JSONObject> older = namedResult;
+        ask("ytm/start?q=" + Uri.encode("한로로 입춘"));
+        JSONObject success = new JSONObject().put("ok", true).put("checked", true).put("started", true)
+            .put("playing", true).put("title", "입춘");
+        older.accept(success);
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals("a newer choice invalidates the old result", 0, returnedToDeck);
+        namedResult.accept(new JSONObject().put("ok", false).put("checked", true).put("started", true)
+            .put("playing", true).put("title", "다른 곡").put("say", "요청한 곡은 확인되지 않았어요"));
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals("a different track playing is not success", 0, returnedToDeck);
+        assertEquals(said0 + 1, ask("ytm/state").getInt("saidN"));
+        ask("ytm/start?q=" + Uri.encode("한로로 입춘"));
+        namedResult.accept(success);
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(1, returnedToDeck);
     }
 
     /**
