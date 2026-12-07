@@ -894,7 +894,9 @@ public final class VoiceControlService extends Service {
             show(front.name + " 작업 멈췄어요", "");
             return;
         }
-        if (front != null && front.drives && (!playingNow() || ownerSure) && FrontAgent.onMain(() -> front.quick(words))) {
+        // The words as heard for the browser's short orders; a fragment joined below (SelfControl.joinFragment) is the phone's own reading.
+        final String quickWords = words;
+        if (front != null && front.drives && (!playingNow() || ownerSure) && FrontAgent.onMain(() -> front.quick(quickWords))) {
             t.how = FAST; t.done = clock.getAsLong(); timed(t);
             remember(words, "한 일: " + front.name + " · " + words);
             store.phoneLog("  · 음성조작 · " + front.name + "에서 바로 함 · " + words);
