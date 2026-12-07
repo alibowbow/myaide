@@ -70,6 +70,7 @@ public final class BrowserActivity extends Activity {
      * even when the screen is made again (rotation, or the process restarting) with the same intent or an older one.
      */
     static final String OPEN = "dev.jun.gyeot.browser.OPEN", OPEN_ID = "dev.jun.gyeot.browser.OPEN_ID";
+    private static final String OPEN_APP_ONLY = "dev.jun.gyeot.browser.OPEN_APP_ONLY";
     /** An order said for this browser (음성조작, openSaying), given to its own AI once the tabs are back, once per id. */
     static final String SAY = "dev.jun.gyeot.browser.SAY", SAY_ID = "dev.jun.gyeot.browser.SAY_ID";
     /**
@@ -633,10 +634,13 @@ public final class BrowserActivity extends Activity {
      * Opens url in a new tab of the app's browser, the screen brought to the front: a source the main chat cited, or a
      * Google search suggestion. Only an http or https address (BrowserTools.url); anything else throws and nothing starts.
      */
-    static void open(android.content.Context context, String url) {
+    static void open(android.content.Context context, String url) { open(context, url, false); }
+    /** The sharing sheet offers an external-app choice separately; do not switch apps for this choice. */
+    static void openSharedWeb(android.content.Context context, String url) { open(context, url, true); }
+    private static void open(android.content.Context context, String url, boolean appOnly) {
         String page = BrowserTools.url(url);
         context.startActivity(new android.content.Intent(context, BrowserActivity.class).putExtra(OPEN, page).putExtra(OPEN_ID, UUID.randomUUID().toString())
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            .putExtra(OPEN_APP_ONLY, appOnly).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
     /**
      * This browser brought to the front with words said for it (음성조작: "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 들어가 줘",
@@ -911,7 +915,8 @@ public final class BrowserActivity extends Activity {
         android.content.Intent intent = getIntent();
         if (!navigationResumed || engine == null || engine.historyRestorePending() || intent == null || !intent.hasExtra(OPEN)) return;
         String url = intent.getStringExtra(OPEN), id = intent.getStringExtra(OPEN_ID);
-        intent.removeExtra(OPEN); intent.removeExtra(OPEN_ID);
+        boolean appOnly = intent.getBooleanExtra(OPEN_APP_ONLY, false);
+        intent.removeExtra(OPEN); intent.removeExtra(OPEN_ID); intent.removeExtra(OPEN_APP_ONLY);
         if (id == null || id.isBlank() || opened.contains(id)) return;
         opened.add(id); while (opened.size() > OPENED_KEPT) opened.remove(opened.iterator().next());
         String page;
@@ -925,7 +930,7 @@ public final class BrowserActivity extends Activity {
         try { saveDraft(); if (dictation != null) dictation.cancel(); engine.newTab(page, true); }
         catch (Exception refused) {
             // Never another app from the home screen (준: "Ai브라우저의 한 탭으로 열려야지": claude.ai had opened in the Claude app).
-            if (homeSide) { toast(refused.getMessage()); return; }
+            if (homeSide || appOnly) { toast(refused.getMessage()); return; }
             try { startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(page)).addCategory(android.content.Intent.CATEGORY_BROWSABLE)); }
             catch (Exception none) { toast(refused.getMessage()); }
         }
