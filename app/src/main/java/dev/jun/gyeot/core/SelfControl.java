@@ -124,6 +124,8 @@ public final class SelfControl {
         boolean hasVerb = v.matches();
         String target = hasVerb ? v.group(1) : t;
         if (target.isEmpty()) return null;
+        // The name as said, before its 창·메뉴·화면 word is taken off: "작업창" is the work list's own name, not 작업 + 창.
+        String whole = target;
         for (int i = 0; i < 2; i++) {
             String next = SHORTCUT_TAIL.matcher(target).replaceFirst("");
             if (next.equals(target) || next.isEmpty()) break;
@@ -131,6 +133,7 @@ public final class SelfControl {
         }
         Matcher ownInside = OWN_PREFIX.matcher(target);
         if (ownInside.find()) { ownMentioned = true; target = ownInside.replaceFirst(""); }
+        whole = OWN_PREFIX.matcher(whole).replaceFirst("");
         if (target.isEmpty()) return null;
 
         if (ownMentioned && ("홈".equals(target) || "메인".equals(target))) return BY_ID.get("voice");
@@ -140,11 +143,11 @@ public final class SelfControl {
         if (ownMentioned && "대화".equals(target)) return BY_ID.get("chat");
         if (ownMentioned && "보안".equals(target)) return BY_ID.get("security");
 
-        for (Destination d : DESTINATIONS) {
-            if (d.ownOnly() && !ownMentioned && !matchesExactOwnAlias(f, d)) continue;
-            if (!hasVerb && (playing || !d.uniqueAlone())) continue;
-            for (String alias : d.aliases()) {
-                if (target.equals(alias)) return d;
+        for (String name : new String[]{whole, target}) {
+            for (Destination d : DESTINATIONS) {
+                if (d.ownOnly() && !ownMentioned && !matchesExactOwnAlias(f, d)) continue;
+                if (!hasVerb && (playing || !d.uniqueAlone())) continue;
+                if (d.aliases().contains(name)) return d;
             }
         }
         return null;
@@ -160,10 +163,15 @@ public final class SelfControl {
 
     private static final Pattern TAPE_WORDS = Pattern.compile("(?:카세트|카셋트|하세트|까세트|테이프|테잎)(?:모드|데크|플레이어|화면|탭)?");
     private static final Pattern LP_DECK_WORDS = Pattern.compile("(?:턴테이블|lp|엘피|바이닐|레코드)(?:모드|데크|플레이어|화면|탭)?");
+    /** An order's ending after the verb, in one or two pieces ("바꿔줘", "전환해줘", "갈까"). */
+    private static final String DECK_END = "(?:해줘요|해주세요|해줄래|해줘|해요|하자|해|줘요|주세요|줄래|줘|봐|죠|자|요|까)?";
     private static final Pattern DECK_VERB = Pattern.compile(
-        "(?:으로|로|에)?(?:좀)?(?:전환|바꿔|바꾸|변경|돌려|돌아가|가|넘어가|켜|갈까|바꿀까|전환할까)(?:해|줘|줘요|주세요|줄래|봐|죠|자|요|까)?$");
+        "(?:으로|로|에)?(?:좀)?(?:전환|바꿔|바꾸|변경|돌려|돌아가|가|넘어가|켜|갈까|바꿀까|전환할까)" + DECK_END + "$");
+    /** A bare 턴테이블 is also the LP page's name ("턴테이블 보여 줘", "턴테이블로 가 줘"): the deck only with a verb of changing. */
+    private static final Pattern DECK_SWITCH = Pattern.compile("(?:으로|로)(?:좀)?(?:전환|바꿔|바꾸|변경)" + DECK_END + "$");
+    /** Where it is said ("엘피플레이어 페이지에서", "LP 플레이어에서"): the page's name, any of its words, and its particle. */
     private static final Pattern LP_CONTEXT = Pattern.compile(
-        "^(?:(?:들|델|덜|딜)(?:퍼|프|파|펴|판|펄)(?:레|래|러|에|의)?)?(?:lp|엘피|하이파이|턴테이블)(?:플레이어|재생기|페이지|화면)?(?:에서|에)?");
+        "^(?:(?:들|델|덜|딜)(?:퍼|프|파|펴|판|펄)(?:레|래|러|에|의)?)?(?:lp|엘피|하이파이|턴테이블)(?:플레이어|재생기|페이지|화면)*(?:에서|에|의)?");
 
     /**
      * Switches between the cassette deck ("tape") and turntable ("lp") on 들퍼레's LP page.
@@ -175,8 +183,13 @@ public final class SelfControl {
         if (words == null || words.isBlank()) return "";
         String t = LEAD_FILLER.matcher(flat(words)).replaceFirst("");
         if (t.isEmpty() || t.length() > 36) return "";
-        t = LP_CONTEXT.matcher(t).replaceFirst("");
-        if (t.isEmpty()) return "";
+        // The words as said first ("턴테이블 모드로 바꿔줘": 턴테이블 is the deck itself), then without where they are said.
+        String deck = deckOf(t);
+        if (!deck.isEmpty()) return deck;
+        String rest = LP_CONTEXT.matcher(t).replaceFirst("");
+        return rest.isEmpty() || rest.equals(t) ? "" : deckOf(rest);
+    }
+    private static String deckOf(String t) {
         Matcher tm = TAPE_WORDS.matcher(t);
         if (tm.lookingAt()) {
             String rest = t.substring(tm.end());
@@ -187,8 +200,9 @@ public final class SelfControl {
         if (lm.lookingAt()) {
             String matched = lm.group();
             String rest = t.substring(lm.end());
-            boolean explicitMode = matched.endsWith("모드") || matched.endsWith("데크") || matched.startsWith("턴테이블");
+            boolean explicitMode = matched.endsWith("모드") || matched.endsWith("데크");
             if (explicitMode && !rest.isEmpty() && DECK_VERB.matcher(rest).matches()) return "lp";
+            if ("턴테이블".equals(matched) && !rest.isEmpty() && DECK_SWITCH.matcher(rest).matches()) return "lp";
         }
         return "";
     }
