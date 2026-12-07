@@ -1885,6 +1885,8 @@ final class VoiceControlRegression {
         does("엘피플레이어 페이지에서 카세트모드로 전환해줘", false, false, "do", "lp_deck", "deck", "tape");
         does("하세트 모드로 갈까?", false, false, "do", "lp_deck", "deck", "tape");
         does("턴테이블 모드로 바꿔줘", false, false, "do", "lp_deck", "deck", "lp");
+        same("", SelfControl.lpDeck("턴테이블 보여 줘"), "a bare 턴테이블 shown is the LP page, not the deck");
+        same("", SelfControl.lpDeck("턴테이블로 가 줘"), "a bare 턴테이블 gone to is the LP page too");
         VoiceWords.Local resume1 = VoiceWords.local("음악이 꺼졌는데 재생해 줘.", false, false, false, PLACES,
             (name, exact) -> dev.jun.gyeot.core.AppNames.one(name, PHONE_APPS, ALIASES, exact), List.of(), true);
         same("do", resume1.kind(), "resume stopped music"); same("media", resume1.act().optString("tool"), "media resume"); same("play", resume1.act().optString("command"), "play");
