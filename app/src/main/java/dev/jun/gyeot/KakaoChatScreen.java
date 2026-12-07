@@ -5,8 +5,6 @@ import dev.jun.gyeot.KakaoDeskLog.State;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.Spanned;
-import android.text.style.URLSpan;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import dev.jun.gyeot.core.KakaoChatPreview;
@@ -118,10 +116,6 @@ final class KakaoChatScreen {
                     messages = list;
                     if (scan != null) scan.texts++;
                     Set<String> localLinks = new LinkedHashSet<>();
-                    if (text instanceof Spanned spans) {
-                        for (URLSpan span : spans.getSpans(0, spans.length(), URLSpan.class))
-                            KakaoDeskLinks.add(localLinks, span.getURL());
-                    }
                     KakaoDeskLinks.inText(text, localLinks);
                     links.addAll(localLinks);
                     bubbles.add(new Bubble(at.top, new Message(row, text.toString().strip(), "", List.copyOf(localLinks))));
