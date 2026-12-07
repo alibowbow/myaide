@@ -629,6 +629,11 @@ final class BuddyActs {
      */
     private static BuddyVoice.Outcome selfOpen(Context context, String id, boolean overlay) {
         String key = id == null ? "" : id.strip().toLowerCase(Locale.ROOT);
+        if (!key.isEmpty() && dev.jun.gyeot.core.SelfControl.byId(key) == null) {
+            // 음성조작's short tool line names no IDs: a model may send the screen's name (메타 레이더), read as a spoken open.
+            dev.jun.gyeot.core.SelfControl.Destination named = dev.jun.gyeot.core.SelfControl.openSaid("들퍼레 " + id.strip() + " 열어줘", false);
+            if (named != null) key = named.id();
+        }
         String label = dev.jun.gyeot.core.SelfControl.label(key);
         if (label.isEmpty()) label = key.isEmpty() ? "화면" : key;
         Intent intent = switch (key) {
