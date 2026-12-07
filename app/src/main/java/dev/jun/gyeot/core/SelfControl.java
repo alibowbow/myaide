@@ -91,7 +91,8 @@ public final class SelfControl {
     /** Clauses that indicate a multi-step request rather than a simple screen open. */
     private static final Pattern MULTI_CLAUSE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게|이용해|분석");
     /** Polite/filler lead words stripped before matching. */
-    private static final Pattern LEAD_FILLER = Pattern.compile("^(?:저기|좀|다시|그럼|자|어|음)+");
+    // 공백을 없앤 뒤에도 ‘음악’의 ‘음’은 추임새가 아니다. ‘음, 음악이 …’에서는 첫 ‘음’만 지운다.
+    private static final Pattern LEAD_FILLER = Pattern.compile("^(?:저기|좀|다시|그럼|자|어|음(?!악))+");
 
     private static String flat(String words) {
         return VoiceControl.flat(words);
