@@ -1755,7 +1755,8 @@ function openPad(typing, into) {
 function closePad() {
   const pad = el("pad"); if (!pad.classList.contains("on")) return; el("q").blur();
   // A toy or a play asked for in the talk: on the home screen, now that it is seen.
-  if (selfLater) { const o = selfLater; selfLater = null; setTimeout(() => selfAct(o), 450); }
+  // Each thing asked meanwhile, in turn (the hat and the die: BuddyReact), the first as before.
+  if (selfLater.length) { const all = selfLater; selfLater = []; all.forEach((o, i) => setTimeout(() => selfAct(o), 450 + i * 1400)); }
   pad.classList.remove("shown"); document.body.classList.remove("covered"); if (B) B.bars(false); setTimeout(() => pad.classList.remove("on"), 230);
   // Back from picking: the folder again, still in its edit.
   if (pickInto) { const back = pickInto; pickInto = ""; pad.classList.remove("picking"); setTimeout(() => { openFan(back, null); fanEdit = true; fillFan(false); placeFan(); }, 240); }
@@ -1855,7 +1856,7 @@ el("padBody").addEventListener("click", e => {
 const SEARCH_HINT = "앱 이름 · 초성(ㅋㅋㅇ)", CHAT_HINT = "퍼레에게 말하기";
 /** How long after the last word in 퍼레와 대화 퍼레 makes none of its own sounds. */
 const PAD_HUSH_MS = 90000;
-let selfLater = null, thread = [], chatting = false, talkedAt = 0, chatView = "talk", shownTurns = 30, chatHello = "";
+let selfLater = [], thread = [], chatting = false, talkedAt = 0, chatView = "talk", shownTurns = 30, chatHello = "";
 const FACE = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5h7A4.5 4.5 0 0 1 20 11v3.5a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 14.5V11a4.5 4.5 0 0 1 4.5-4.5zM12 6.5V4.6"/><path d="M9.4 11.6v2M14.6 11.6v2" stroke-width="2.4"/><circle cx="12" cy="3.4" r="1.1" fill="#fff" stroke="none"/></svg>';
 const CI = d => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
 const ICON_LIST = CI('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'), ICON_NEW = CI('<path d="M12 5v14M5 12h14"/>'),
@@ -2558,9 +2559,9 @@ window.launcher = {
   self(o) {
     if (!o) return false;
     if (o.wear) { const done = selfAct(o); const pal = document.querySelector(".chatpal .bot"); if (pal && chosen) WEAR.forEach(w => pal.classList.toggle("w-" + w, chosen.wear.includes(w))); return done; }
-    // The die the app rolled is thrown now or never: its number is being said (board.js selfAct).
-    if (o.dice) return !el("pad").classList.contains("on") && selfAct(o);
-    if (el("pad").classList.contains("on")) { selfLater = o; return true; }
+    // The die the app rolled lands on the number said; in 퍼레와 대화 (the number written there) it is thrown when the talk closes.
+    if (el("pad").classList.contains("on")) { if (selfLater.length < 6) selfLater.push(o); return true; }
+    if (o.dice) return selfAct(o);
     return selfAct(o);
   },
   thought(line) { thought(line); },

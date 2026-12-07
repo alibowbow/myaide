@@ -148,8 +148,8 @@ final class BuddyBoard {
 
     /** The home screen's page while it is in front (HomeActivity: its launcher calls), else null. */
     static volatile java.util.function.Consumer<String> home;
-    /** Asked while the home screen was away: done when it is shown again. */
-    private static volatile String pending;
+    /** Asked while the home screen was away: done when it is shown again (each, in turn: the hat and the toy). */
+    private static final java.util.List<String> pending = new java.util.ArrayList<>();
 
     /** The page's call for an act (buddy_toy, buddy_outfit, buddy_move), or null when it names nothing the page knows. */
     static String call(JSONObject act) {
@@ -199,12 +199,20 @@ final class BuddyBoard {
     static boolean send(String call) {
         java.util.function.Consumer<String> h = home;
         if (h != null) { h.accept(call); return true; }
-        pending = call; return false;
+        synchronized (pending) {
+            // One of a kind (the newest clothes, toy or play), at most four in all.
+            String kind = kindOf(call); pending.removeIf(p -> kindOf(p).equals(kind));
+            if (pending.size() >= 4) pending.remove(0);
+            pending.add(call);
+        }
+        return false;
     }
+    private static String kindOf(String call) { return call.contains("\"wear\"") ? "wear" : call.contains("\"toy\"") ? "toy" : call.contains("\"play\"") ? "play" : call; }
     /** The home screen is in front again: what was asked meanwhile. */
     static void shown(java.util.function.Consumer<String> h) {
-        home = h; String p = pending; pending = null;
-        if (p != null && h != null) h.accept(p);
+        home = h; java.util.List<String> p;
+        synchronized (pending) { p = new java.util.ArrayList<>(pending); pending.clear(); }
+        if (h != null) for (String one : p) h.accept(one);
     }
     static void away() { home = null; }
 }

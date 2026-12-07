@@ -745,6 +745,9 @@ public final class HomeActivity extends Activity {
      */
     private void chatAnswer(String question, String history, String text, java.util.function.BooleanSupplier current, AtomicReference<Runnable> cancel, String conversation) {
         JSONObject a = BuddyTalk.act(text);
+        // A second thing written (the hat and the die): 퍼레's own ones done too; the first goes on as before.
+        java.util.List<JSONObject> all = BuddyPrompt.allActs(text);
+        for (int i = 1; i < all.size(); i++) if (!BuddyReact.kind(all.get(i)).isEmpty()) { try { BuddyReact.runner.apply(this, BuddyTools.refine(question, all.get(i))); } catch (RuntimeException skip) { /* the rest stands */ } }
         String written = BuddyPrompt.withoutActs(text);
         // The web's answer was asked for as it is (a price, the news): none of it is "unasked".
         String shown = BuddyTalk.WEB.equals(BuddyTalk.CHAT_BRAIN.get()) ? written : dev.jun.gyeot.core.BuddyMind.keepAsked(written, question);

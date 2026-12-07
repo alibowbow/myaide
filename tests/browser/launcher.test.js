@@ -1186,10 +1186,19 @@ async function open(browser, at, bridge, pages, scale, config) {
     }
     await p.evaluate(() => { launcher.self({toy: 'away'}); });
     for (let i = 0; i < 8; i++) await p.clock.runFor(500);
-    // Not under 퍼레와 대화 (nobody would see it; the talk says the number) and never a number that is not a die's.
+    // Not under 퍼레와 대화 (nobody would see it; the talk writes the number): kept, and thrown on that number when the talk
+    // closes, after a hat asked in the same words (BuddyReact: "마녀 모자 쓰고 주사위 던져봐"). Never a number that is not a die's.
+    await p.evaluate(() => launcher.self({toy: 'away'})); for (let i = 0; i < 4; i++) await p.clock.runFor(500);
     await p.evaluate(() => boardChat()); await p.clock.runFor(600);
-    assert.strictEqual(await p.evaluate(() => launcher.self({dice: [3]})), false, 'not thrown under the talk');
-    await p.evaluate(() => closePad()); await p.clock.runFor(600);
+    assert.strictEqual(await p.evaluate(() => launcher.self({dice: [3]})), true, 'kept under the talk');
+    assert.strictEqual(await p.evaluate(() => launcher.self({toy: 'ball'})), true, 'a toy kept too');
+    await p.clock.runFor(1200);
+    assert.ok(await p.evaluate(() => !boards[0]._toys.find('dice')), 'not thrown under the talk');
+    await p.evaluate(() => closePad());
+    { let face = 0; for (let i = 0; i < 20 && face !== 3; i++) { await p.clock.runFor(500); face = await p.evaluate(() => { const d = boards[0]._toys.find('dice'); return d && !d.rolling ? d.face : 0; }); }
+      assert.strictEqual(face, 3, 'thrown on its number once the talk closed'); }
+    assert.ok(await p.evaluate(() => !!boards[0]._toys.find('ball')), 'and the other thing asked meanwhile, too');
+    await p.evaluate(() => { launcher.self({toy: 'away'}); }); for (let i = 0; i < 4; i++) await p.clock.runFor(500);
     assert.strictEqual(await p.evaluate(() => launcher.self({dice: [9]})), false);
     // A play asked for in the talk waits for the talk to close.
     await p.evaluate(() => { boardChat(); launcher.self({play: 'dance'}); });

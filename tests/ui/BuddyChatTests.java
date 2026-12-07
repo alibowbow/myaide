@@ -242,10 +242,16 @@ public class BuddyChatTests {
             assertNull(kept, BuddyPrompt.ours(kept.replaceAll("^[^{]*", "").replaceAll("[^}]*$", "")));
             assertEquals(kept, kept, BuddyPrompt.withoutActs(kept));
         }
-        // End to end: the chat shows the words and does the toy.
+        // End to end: the chat shows the words and does the toy, once: taken out by the app before the answer (BuddyReact),
+        // the AI's own line for it not done again.
         brains.answer = a -> written[0];
-        String said = chat("주사위 꺼내 줘", "[]", "");
-        assertEquals("buddy_toy", BuddyTalk.act(said).optString("tool"));
+        java.util.List<JSONObject> ran = new java.util.concurrent.CopyOnWriteArrayList<>();
+        var realRunner = BuddyReact.runner; var realDeciders = BuddyReact.deciders;
+        BuddyReact.runner = (c, x) -> { ran.add(x); return ""; }; BuddyReact.deciders = st -> null;
+        String said;
+        try { said = chat("주사위 꺼내 줘", "[]", ""); } finally { BuddyReact.runner = realRunner; BuddyReact.deciders = realDeciders; }
+        assertEquals(1, ran.size()); assertEquals("주사위", ran.get(0).optString("toy"));
+        assertNull("not twice: " + said, BuddyTalk.act(said));
         assertFalse("no JSON left in what is shown: " + said, BuddyPrompt.withoutActs(said).contains("{") || BuddyPrompt.withoutActs(said).contains("`"));
     }
 }

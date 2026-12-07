@@ -600,16 +600,20 @@ final class BuddyTalk {
         // 기억 2.0: a correction taken in before the answer (the memory changed now, a lesson kept), and for a question about what
         // was said before, the turns found in every talk kept (BuddyTalks), as data for the answer.
         if (!DRY.get()) correctNow(c, question, lastAnswered(history));
-        CHAT_EXTRA.set(talkWords(c, question));
+        // 퍼레's own reactions picked by a Decisions model and done first, told to the AI as facts (BuddyReact).
+        BuddyReact.Done reacted = DRY.get() ? BuddyReact.Done.NONE : BuddyReact.now(c, store, question, lastAsked(history));
+        CHAT_EXTRA.set(talkWords(c, question) + reacted.line()); REACTED.set(reacted.any());
         try {
-            String answer = chatAnswered(c, store, question, history, conversation, cancel, current, dev.jun.gyeot.core.AnswerCheck.asks(question) ? null : onDelta, custom, qwen);
+            String answer = BuddyReact.withoutDone(chatAnswered(c, store, question, history, conversation, cancel, current, dev.jun.gyeot.core.AnswerCheck.asks(question) ? null : onDelta, custom, qwen), reacted);
             // 상황판: the user's words (퍼레's question, if any, now answered), then 퍼레's (a new question waits) — after the answer
             // was written, so it still saw the question the user may have been answering.
             if (!DRY.get()) { BuddyBlackboard.heard(c, question); String words = answerWords(answer); if (!words.isEmpty()) BuddyBlackboard.said(c, words); }
             return answer;
         }
-        finally { CHAT_EXTRA.remove(); }
+        finally { CHAT_EXTRA.remove(); REACTED.remove(); }
     }
+    /** 퍼레's own reactions were done before this written answer (BuddyReact): a promise of them is not asked again. */
+    static final ThreadLocal<Boolean> REACTED = ThreadLocal.withInitial(() -> false);
     /** Words the chosen AI answers in 퍼레와 대화 (the rest is the quick brain's): they ask for thought, or for a long answer. */
     static boolean thoughtful(String question) {
         return dev.jun.gyeot.core.BuddyDeep.wants(question, BuddyTools.groups(question, "")) || dev.jun.gyeot.core.BuddyChat.wantsLong(question);
@@ -744,7 +748,7 @@ final class BuddyTalk {
         // promising; otherwise the first one is shown.
         // Or it asked back / said it can't, for a thing a tool does (BuddyChat.asksBack): asked once more, told not to ask.
         boolean asksBack = act(said) == null && dev.jun.gyeot.core.BuddyChat.asksBack(question, said);
-        if (act(said) == null && (dev.jun.gyeot.core.BuddyChat.promised(said) || asksBack)) {
+        if (act(said) == null && (dev.jun.gyeot.core.BuddyChat.promised(said) && !Boolean.TRUE.equals(REACTED.get()) || asksBack)) {
             if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
             String first = said, by = chatBy, who = CHAT_BRAIN.get();
             try {
@@ -1320,10 +1324,25 @@ final class BuddyTalk {
                 String chosenWhy;
                 try {
                     CUSTOM_BY.set("");
-                    String text = askCustom(store, withText, input, null, VOICE_CUSTOM_MS, () -> true, words);
+                    // 퍼레's own reactions (to wear, a toy, the dice, a play) picked by a Decisions model and done first, then
+                    // told to the AI as facts (BuddyReact, 준: "도구 및 리액션은 디시전 모델이 판별해서 수행해도 되지 않을까?").
+                    BuddyReact.Done reacted = doIt == null || ask.dry() ? BuddyReact.Done.NONE : BuddyReact.now(c, store, said, before);
+                    String text = askCustom(store, withText + reacted.line(), input, null, VOICE_CUSTOM_MS, () -> true, words);
                     // A thing to do not among this turn's groups: asked once more with all of them (nothing was said: "할일: more" alone).
                     if (doIt != null && BuddyPrompt.wantsMore(text) && sentences.said().isEmpty())
-                        text = askCustom(store, withAll, input, null, VOICE_CUSTOM_MS, () -> true, words);
+                        text = askCustom(store, withAll + reacted.line(), input, null, VOICE_CUSTOM_MS, () -> true, words);
+                    text = BuddyReact.withoutDone(text, reacted);
+                    // Said it would (or did) and wrote no 할일 line ("마녀 모자 눌러쓰고 주사위를 던졌어!", GPT-6-Luna 2026-12-07): asked
+                    // once more, quietly, for the line alone (the voice already said its words).
+                    if (doIt != null && !reacted.any() && act(text) == null && BuddyTools.promised(said, text)) {
+                        try {
+                            String again = BuddyReact.withoutDone(askCustom(store, withAll + BuddyPrompt.DO_IT_NOW, input, null, VOICE_CUSTOM_MS, () -> true, null), reacted);
+                            JSONObject a2 = act(again); if (a2 != null && !"more".equals(a2.optString("tool"))) text = text + "\n할일: " + a2;
+                        } catch (Exception keep) { /* the first answer stands */ }
+                    }
+                    // A second thing written (the hat and the die): 퍼레's own ones done now; the first goes as before.
+                    java.util.List<JSONObject> all = doIt == null ? java.util.List.of() : BuddyPrompt.allActs(text);
+                    for (int i = 1; i < all.size(); i++) if (!BuddyReact.kind(all.get(i)).isEmpty()) { try { BuddyReact.runner.apply(c, BuddyTools.refine(said, all.get(i))); } catch (RuntimeException skip) { /* the rest stands */ } }
                     sentences.end();
                     String line = cleaner.apply(mine).apply(text.replaceAll("(?s)<think>.*?</think>", "").strip());
                     if (line != null && (!line.isBlank() || mine.get() != null || !sentences.said().isEmpty())) {

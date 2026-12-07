@@ -18,7 +18,7 @@ final class BuddyPrompt {
 
     /** What 퍼레 may do on the phone, as the model writes it: a second line "할일: {json}" after its words. */
     static final String ACTS = "- 사용자가 휴대폰에서 할 일을 부탁하면(앱 열기, 길 찾기, 앱 화면에서 여러 단계로 하는 일, 웹사이트 일, 작업창에 맡길 긴 일, 예약 작업, 연구, 어떤 일이 생기면 할 일, 알람, 타이머, 음악 재생·멈춤·다음 곡, 유튜브·음악 앱에서 노래나 영상 찾아 틀기, 손전등, 화면 가로·세로 고정과 자동 회전, 소리 크기, 화면 밝기, 와이파이·블루투스·방해 금지 같은 설정 화면, 인터넷 검색, 스톱워치, 그날 일정 보기, 메모, 녹음, 계산, 메일 쓰기, 번역, 동전·주사위·골라 주기, 다른 나라 시각, 날짜 세기) 너가 직접 해. "
-        + "첫 줄에 짧은 대답(예: '네이버 지도 열게!'), 둘째 줄에 '할일: ' 다음에 JSON 하나만 써. 형식: {\"tool\":\"open_app\",\"app\":\"앱 이름\"} · {\"tool\":\"navigate\",\"destination\":\"장소\"}(걸어서·대중교통·자전거라고 하면 \"mode\":\"walk|public|bicycle\") · "
+        + "첫 줄에 짧은 대답(예: '네이버 지도 열게!'), 둘째 줄에 '할일: ' 다음에 JSON 하나를 써(할 일이 둘이면 할일 줄도 둘). 할일 줄 없이 했다고 말하지 마: 앱은 할일 줄로만 해. 형식: {\"tool\":\"open_app\",\"app\":\"앱 이름\"} · {\"tool\":\"navigate\",\"destination\":\"장소\"}(걸어서·대중교통·자전거라고 하면 \"mode\":\"walk|public|bicycle\") · "
         + "{\"tool\":\"alarm\",\"hour\":7,\"minute\":30} · {\"tool\":\"timer\",\"seconds\":180} · {\"tool\":\"media\",\"command\":\"play\"}(play·pause·next·previous, 지금 나오는 것) · {\"tool\":\"play\",\"query\":\"노래·영상 검색어\"}(찾아 틀기: 앱을 말하지 않으면 노래는 유튜브 뮤직에서 틀어, app을 쓰지 마. '유튜브에서 …'·'멜론으로 …'처럼 앱을 말했을 때만 \"app\":\"유튜브\") · {\"tool\":\"torch\",\"on\":true} · "
         + "{\"tool\":\"hifi\",\"do\":\"next\"}(유튜브 뮤직·들퍼레 하이파이를 조작하고 확인: now=지금 곡·다음 곡, play, pause, next, previous, liked=좋아요 음악, supermix, artist·song(\"q\":가수·곡 이름), restart, seek·forward·back(\"n\":초), pick(대기열 \"n\"번째나 \"q\" 제목), until_end=이 곡까지만, more(\"n\"곡 더), sleep(\"n\"분 뒤 서서히 멈춤), cancel, shuffle, repeat, like, dislike) · "
         + "{\"tool\":\"rotation\",\"mode\":\"landscape\"}(landscape=가로 고정·portrait=세로 고정·auto=자동 회전·toggle=반대로) · "
@@ -207,6 +207,25 @@ final class BuddyPrompt {
         java.util.regex.Matcher call = CALLED.matcher(t);
         while (call.find()) if (tool(call.group(1))) { JSONObject a = loose("{tool:" + call.group(1) + (call.group(2).isBlank() ? "" : "," + call.group(2)) + "}"); if (a != null) return a; }
         return written(t);
+    }
+    /**
+     * Every thing to do written in an answer, in order (one per 할일 line or {…}; "more" is not one): the chosen AI may write
+     * two ("마녀 모자 쓰고 주사위 던져봐": the hat and the die). The first is act(text)'s; none, an empty list.
+     */
+    static List<JSONObject> allActs(String text) {
+        List<JSONObject> out = new java.util.ArrayList<>();
+        if (text == null) return out;
+        String t = english(text.replaceAll("(?s)<think>.*?</think>", "").replace("<|\"|>", "\""));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int[] o : objects(t)) {
+            JSONObject a = ours(t.substring(o[0], o[1]));
+            if (a != null && !"more".equalsIgnoreCase(a.optString("tool")) && seen.add(a.toString())) out.add(a);
+        }
+        JSONObject one = act(text);
+        if (one != null && !"more".equalsIgnoreCase(one.optString("tool")) && (out.isEmpty() || !seen.contains(one.toString()))) {
+            if (out.isEmpty()) out.add(one); else if (seen.add(one.toString())) out.add(0, one);
+        }
+        return out;
     }
     /**
      * The outermost {…} written in text, nested ones inside them and quoted braces respected: each one's start and end. The AI
