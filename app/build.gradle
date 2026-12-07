@@ -105,6 +105,7 @@ android {
         //  홈 화면 바로가기에 작업창·AI 브라우저 추가; 메인 화면 통역 ▾·받아쓰기 ▾에서 모델 변경 및 지금 적용)
         // (0.4.782 덧: 홈 바로가기 9개를 412px·360px 한 줄에 맞추고 launcher.test.js 9개 계약 갱신)
         // (0.4.782 덧2: VoiceControlPrompt 짧은 줄 한도(42/18)로 4,000토큰 안에 맞추고 BuddyBrainTests 65개·OpenAiVoiceTests 라벨 정합성 맞춤)
+        // (0.4.782 덧3: 아직 4,041토큰 → 새 도구 4개 설명을 짧은 첫 문장으로, rules()는 3,200토큰 상한에 맞게 스스로 줄임, self_open은 화면 이름도 받음)
         versionCode 807
         versionName '0.4.782'
     }
