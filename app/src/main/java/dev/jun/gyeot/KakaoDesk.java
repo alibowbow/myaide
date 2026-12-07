@@ -223,8 +223,7 @@ final class KakaoDesk {
         int lease = ++previewLease;
         content.removeAllViews(); action("← 작업대", this::drawMenu);
         info("결론·일정·답할 일을 정리하고 있어요…");
-        String input = String.join("
-", chosen);
+        String input = String.join("\n", chosen);
         new Thread(() -> {
             String result;
             try { result = Chores.run(store, KakaoChatPreview.ANALYZE, input, true, false); }

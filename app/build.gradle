@@ -116,6 +116,7 @@ android {
         // Rebuild after updating the old lower-tap assertion to the new Home behavior.
         // Rebuild with the existing native page-list assertion aligned to Today.
         // Keep the explicit pet-motion contract independent of the lower tap guard.
+        // Rebuild the same version after fixing Kakao analysis input assembly.
         versionCode 812
         versionName '0.4.787'
     }
