@@ -37,6 +37,9 @@ html,body{background:transparent !important;overflow:hidden;touch-action:manipul
 .page-title span{font-size:12.5px;font-weight:600;color:var(--ink3)}
 .today{display:flex;flex-direction:column;gap:12px;padding:14px 18px}
 .today .card{position:relative}
+.today .schedule-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.today .calendar-link{min-height:44px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;background:none;border:0;border-radius:8px;color:var(--ink2);font:inherit;font-size:12.5px;font-weight:650;white-space:nowrap;cursor:pointer}
+.today .calendar-link:active{background:var(--glass)}
 .today .row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--glass-line)}
 .today .row:first-of-type{border-top:0}
 .today .row .t{font-size:14.5px;font-weight:650;color:var(--ink)}.today .row .s{font-size:12.5px;color:var(--ink2);margin-top:1px}
@@ -1083,7 +1086,7 @@ function drawToday(k) {
   const notes = (k.notices || []).map(x => '<div class="row tap-row" data-go="notices">' + appMark(x) + '<div class="words"><div class="t">' + esc(x.title || x.app) + '</div><div class="s">' + esc(x.text || "") + '</div></div><span class="ago">' + ago(x.at) + '</span></div>').join("") || '<div class="empty-line">새 알림이 없어요</div>';
   const ideas = (k.suggestions || []).map(x => '<div class="row tap-row" data-go="ideas"><div class="words"><div class="t">' + esc(x.title) + '</div><div class="s">' + esc(x.body || "") + '</div></div></div>').join("") || '<div class="empty-line">오늘은 제안이 없어요</div>';
   box.innerHTML = '<button class="search" data-ask-today="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>퍼레에게 묻기</button>'
-    + '<div class="card"><div class="eyebrow">오늘 일정</div>' + events + '</div>'
+    + '<div class="card"><div class="schedule-head"><div class="eyebrow">오늘 일정</div><button type="button" class="calendar-link tap-row" data-go="gcalendar">캘린더 열기 <span aria-hidden="true">›</span></button></div>' + events + '</div>'
     + '<div class="card"><div class="eyebrow">알림' + (k.noticeCount ? ' · ' + k.noticeCount : "") + '</div>' + notes + '</div>'
     + '<div class="card"><div class="eyebrow">이건 어때요?</div>' + ideas + '</div>';
 }

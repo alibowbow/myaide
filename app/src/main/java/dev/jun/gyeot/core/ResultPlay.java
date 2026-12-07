@@ -91,6 +91,16 @@ public final class ResultPlay {
         String t = key(title), q = wanted(query, artist);
         if (t.isEmpty() || q.isEmpty()) return true;
         if (q.contains(t) || t.contains(q) || soundsIn(q, t)) return true;
+        // A lyrics video may report its channel as artist, but carry "artist - song [album]" in the title.
+        // Match the same artist prefix and then the song, not the uploader or a generic word in the title.
+        String[] by = title.split("\\s+[-–—]\\s+", 2);
+        if (by.length == 2) {
+            String performer = key(by[0]), asked = wanted(query, "");
+            if (performer.length() >= 2 && asked.startsWith(performer)) {
+                String song = asked.substring(performer.length()).replaceFirst("^의", "");
+                if (song.length() >= 2 && key(by[1]).contains(song)) return true;
+            }
+        }
         // The singer said in other letters (2026-12-06 16:35: "한로로 노래" with 입춘 by HANRORO was taken for another song, and the
         // results' 한로로 row pressed): what is left once the name is aside is the song asked, none for "노래".
         if (artist == null || artist.isBlank() || !YtMusicArtist.named(query, artist)) return false;

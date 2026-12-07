@@ -607,6 +607,7 @@ final class YtMusicLink {
      */
     static JSONObject start(Context c, String key, String words, Consumer<Intent> opener, boolean page) {
         PICK_SEQ.incrementAndGet();   // (a newer choice: a queue row still on its way stops where it is, never skipping past this one)
+        int seq = STARTS_SEQ.incrementAndGet();  // Invalidate older start callbacks, even when this start needs no session retry.
         touch(c, false);
         fresh();
         YtMusic.Session s = now;
@@ -628,13 +629,28 @@ final class YtMusicLink {
             String q = words.strip();
             if (q.length() > 80) q = q.substring(0, 80);
             String fq = q;
+            // LP named requests use the same search/open/verification as direct voice playback. Some
+            // YouTube Music sessions advertise FROM_SEARCH but ignore it, costing five seconds.
+            if (page) {
+                parts.search(c, fq, result -> {
+                    if (seq != STARTS_SEQ.get()) return;
+                    if (!confirmedSearch(result)) {
+                        String unconfirmed = "요청한 곡이 재생됐는지 확인하지 못했어요";
+                        tell(result == null ? unconfirmed : result.optString("say", unconfirmed));
+                        return;
+                    }
+                    MAIN.post(() -> {
+                        if (seq == STARTS_SEQ.get()) returnToDeck(c);
+                    });
+                });
+                return Jsons.obj("ok", true, "how", "app");
+            }
             if (s.present() && s.can(YtMusic.FROM_SEARCH)) {
                 handler().post(() -> { MediaController m = ctl; if (m != null) try { parts.playFrom(m, "search", fq); } catch (RuntimeException failed) { /* below */ } });
-                confirm(before, s.playing(), YtMusic.position(s, SystemClock.elapsedRealtime()), "'" + fq + "'", () -> { parts.search(app, fq, r -> { /* MediaPlay's answer goes to the phone log */ }); if (page) comeBack(before); }, page);
+                confirm(before, s.playing(), YtMusic.position(s, SystemClock.elapsedRealtime()), "'" + fq + "'", () -> parts.search(app, fq, r -> { /* MediaPlay logs the result. */ }), false);
                 return Jsons.obj("ok", true, "how", "session");
             }
             parts.search(c, q, r -> { /* MediaPlay's answer goes to the phone log */ });
-            if (page) comeBack(before);
             return Jsons.obj("ok", true, "how", "app");
         }
         YtMusic.Start st = key != null && key.startsWith("v:") ? found(key.substring(2))
@@ -713,23 +729,31 @@ final class YtMusicLink {
         } };
         handler().postDelayed(look, 400);
     }
+    /** A new or moving unrelated track is not confirmation of the named request. */
+    static boolean confirmedSearch(JSONObject result) {
+        return result != null && result.optBoolean("ok") && result.optBoolean("checked")
+            && result.optBoolean("started") && result.optBoolean("playing") && !result.optString("title").isBlank();
+    }
+    private static void returnToDeck(Context c) {
+        String route;
+        try { route = parts.comeBack(c); } catch (RuntimeException refused) { route = "refused"; }
+        log("LP · 유튜브 뮤직 재생 확인 · LP 페이지로 " + (DeviceActionRunner.started(route) ? "돌아옴" : "돌아오지 못함 (" + route + ")"));
+    }
     /** A word for the page about a start (said once there: saidN counts them). */
     private static volatile String said = "";
     private static final AtomicInteger saidN = new AtomicInteger();
     private static void tell(String words) { said = words; saidN.incrementAndGet(); }
     /** Once his app plays something new (15 s at most), the home screen's LP page again, where Android lets it come. */
     private static void comeBack(String before) {
+        int seq = STARTS_SEQ.get();
         long until = SystemClock.uptimeMillis() + 15_000;
         Runnable look = new Runnable() { @Override public void run() {
+            if (seq != STARTS_SEQ.get()) return;
             touch(app, false);
             YtMusic.Session s = now;
             if (s.playing() && !YtMusic.trackKey(s).equals(before)) {
                 Context c = app;
-                MAIN.post(() -> {
-                    String route;
-                    try { route = parts.comeBack(c); } catch (RuntimeException refused) { route = "refused"; }
-                    log("LP · 유튜브 뮤직 재생 확인 · LP 페이지로 " + (DeviceActionRunner.started(route) ? "돌아옴" : "돌아오지 못함 (" + route + ")"));
-                });
+                MAIN.post(() -> { if (seq == STARTS_SEQ.get()) returnToDeck(c); });
                 return;
             }
             if (SystemClock.uptimeMillis() < until) handler().postDelayed(this, 500);

@@ -133,6 +133,7 @@ final class MediaPlay {
         String pkg = PlayRequest.app(r.app, before.playing() == null ? "" : before.playing().pkg(), r.query, p -> parts.installed(c, p));
         if (pkg.isEmpty()) return obj("ok", false, "tool", PlayRequest.FUNCTION, "error_code", "no_player", "say", "노래나 영상을 틀 앱(유튜브, 멜론 …)이 이 폰에 없어요.");
         String label = MediaNow.label(c, pkg);
+        boolean lpNamed = "LP · ".equals(who) && PlayRequest.YOUTUBE_MUSIC.equals(pkg);
         log(c, "→ " + who + "재생 · " + label + " · ‘" + r.query + "’");
         // A name the recognizer misheard ("한로로 노래" heard as "한으로 노래", 2026-12-06 23:29), put right by the singers and
         // songs he listens to (core/HeardNames), unless a search for the words as heard finds things by those words.
@@ -172,6 +173,10 @@ final class MediaPlay {
             JSONObject row = null;
             try { JSONObject found = parts.find(c, r.query); row = found == null ? null : HiFi.playRow(found.optJSONArray("items"), r.query); }
             catch (RuntimeException unread) { row = null; }
+            if (lpNamed && row != null && !row.optString("key").startsWith("l:")) {
+                String artist = row.optString("sub").split("·", 2)[0].strip();
+                if (!dev.jun.gyeot.core.ResultPlay.fits(r.query, row.optString("title"), artist)) row = null;
+            }
             YtMusic.Start st = row == null ? null : start(row.optString("key"));
             if (st != null) address = st.uri();
             log(c, "  · 유튜브 뮤직 찾기 " + seconds(asked) + (st == null ? " · 틀 곡을 못 찾아 찾아 틀기로" : row.optString("key").startsWith("l:") ? " · " + row.optString("title") : " · ‘" + row.optString("title") + "’"));
@@ -202,7 +207,8 @@ final class MediaPlay {
         Look after = await(c, pkg, before, r.query);
         boolean played = after.access() && PlayRequest.playing(before.playing(), after.playing(), pkg, r.query);
         if (after.access() && !played && ("watch".equals(kind) || "address".equals(kind)) && after.playing() != null && !after.playing().moving()
-                && PlayRequest.opened(before.playing(), after.playing(), pkg, r.query)) {
+                && PlayRequest.opened(before.playing(), after.playing(), pkg, r.query)
+                && (!lpNamed || dev.jun.gyeot.core.ResultPlay.fits(r.query, after.playing().title(), after.playing().artist()))) {
             // The video's own page opened it paused: one play signal to its own session. Never to the old track left paused
             // (a results page, a search, an app that opened on its last song): that resumed it and was called "틀었어요".
             MediaNow.send(c, "play", pkg);
@@ -216,7 +222,7 @@ final class MediaPlay {
             // the top result's own 재생 button. Pressed, as the user would (준 2026-12-03), never the old song. Beside the map too
             // (2026-12-05 12:37: opened "옆에 adjacent(홈에서)" during guidance, its results page left as it was, "재생 확인 안 됨";
             // the same words said again opened it full and its row was pressed): pressResultPlay reads every window of that app.
-            dev.jun.gyeot.core.ResultPlay.Press press = parts.pressPlay(pkg, r.query, after.playing(), false);
+            dev.jun.gyeot.core.ResultPlay.Press press = parts.pressPlay(pkg, r.query, after.playing(), lpNamed);
             if (press.pressed()) {
                 log(c, press.row().isEmpty() ? "  · 검색 결과만 떠서 맨 위 결과의 ‘재생’을 누름" : "  · 검색 결과만 떠서 ‘" + press.row() + "’ 줄을 누름");
                 after = await(c, pkg, before, r.query);
@@ -224,7 +230,7 @@ final class MediaPlay {
             } else log(c, "  · 검색 결과의 ‘재생’을 못 누름 · " + press.why());
         }
         boolean isOther = false;
-        if (after.access() && played && !PlayRequest.YOUTUBE.equals(pkg) && after.playing() != null && (beside || pkg.equals(parts.front()))
+        if (after.access() && played && !PlayRequest.YOUTUBE.equals(pkg) && after.playing() != null && (lpNamed || beside || pkg.equals(parts.front()))
                 && !dev.jun.gyeot.core.ResultPlay.fits(r.query, after.playing().title(), after.playing().artist())) {
             // Another song plays (YouTube Music's top result 입춘 for "아니, 한노로 사랑하게 될 거야", called played before): the row
             // of the one asked, when the results show it; else it stays, and the answer names what plays.
@@ -242,7 +248,7 @@ final class MediaPlay {
         }
         if (after.access() && !played && pkg.equals(parts.front()) && !"address".equals(kind)) { leftPkg = pkg; leftQuery = r.query; leftAt = now(); }
         else if (played) leftPkg = "";
-        log(c, "  · " + (!after.access() ? "재생 확인 못 함 · 알림 접근 꺼짐" : played ? "재생 확인 " + seconds(began) : "재생 확인 안 됨 · " + seconds(began)));
+        log(c, "  · " + (!after.access() ? "재생 확인 못 함 · 알림 접근 꺼짐" : isOther ? "요청한 곡 재생 확인 안 됨 · 다른 곡 재생 중 · " + seconds(began) : played ? "재생 확인 " + seconds(began) : "재생 확인 안 됨 · " + seconds(began)));
         // Back to the map: beside it on a wide screen (the screen split), else the navigation app to the front again.
         String back = ""; boolean pausedBack = false;
         if (beside && Boolean.FALSE.equals(parts.split())) { beside = false; log(c, "  · 화면이 나뉘지 않았어요"); }

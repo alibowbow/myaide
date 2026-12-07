@@ -102,6 +102,11 @@ final class PlayMediaRegression {
         check(ResultPlay.fits("한로로 노래", "입춘", "HANRORO"), "the singer in other letters: any song of hers");
         check(ResultPlay.fits("한로로 노래", "입춘", "한로로"), "in the same letters");
         check(ResultPlay.fits("한로로 입춘", "입춘", "HANRORO"), "the song named and playing");
+        String lyrics = "한로로 - 입춘 [입춘] / 가사 Audio Lyrics";
+        check(ResultPlay.fits("한로로 입춘", lyrics, "가사 채널"), "lyrics video with uploader in artist metadata");
+        check(ResultPlay.fits("한로로의 입춘", lyrics, "가사 채널"), "artist with a possessive particle");
+        check(!ResultPlay.fits("한로로 사랑하게 될 거야", lyrics, "가사 채널"), "not another song by that artist");
+        check(!ResultPlay.fits("아이유 입춘", lyrics, "가사 채널"), "not another artist with the same song title");
         check(!ResultPlay.fits("한로로 사랑하게 될 거야", "입춘", "HANRORO"), "another song of hers named");
         check(!ResultPlay.fits("아이유 노래", "입춘", "HANRORO"), "another singer");
         check(!ResultPlay.fits("한로로 노래", "Hype Boy", "NewJeans"), "another singer's song");
