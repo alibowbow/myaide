@@ -2289,6 +2289,38 @@ public class BuddyBrainTests {
     }
 
     /**
+     * 준, 2026-12-07 ("퍼레가 왜이러지?", "왜 이렇게 지능이 저하된거야?"): "주사위 다시 넣어", "집어넣어" rolled the die or "주사위 꺼낼게!".
+     */
+    @Test public void toysPutBackAreNotTakenOut() throws Exception {
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.of(2026, 12, 7, 0, 35, 0, 0, java.time.ZoneId.of("Asia/Seoul"));
+        for (String away : new String[]{"주사위 다시 넣어", "주사위 다시 넣어 집어넣어", "주사위 집어넣어 줘", "장난감 치워 줘", "장난감 다 치워", "공 넣어 줘", "그거 다시 넣어", "퍼레야 주사위 정리해 줘", "고무 오리 도로 넣어", "주사위 넣어 줄래?"}) {
+            dev.jun.gyeot.core.LocalAnswers.Answer a = dev.jun.gyeot.core.LocalAnswers.of(away, now, null);
+            assertNotNull(away, a);
+            assertEquals(away, "toy_away", a.rule());
+            assertEquals(away, "buddy_toy", a.act().optString("tool"));
+            assertEquals(away, "치우기", a.act().optString("toy"));
+            assertTrue(away, dev.jun.gyeot.core.LocalAnswers.putsAway(away));
+        }
+        for (String not : new String[]{"주사위 꺼내 줘", "주사위 굴려 줘", "주사위 넣어서 굴려 줘", "일정에 넣어 줘", "메모 넣어 줘", "치워", "넣어 줘", "장난감 꺼내 줘", "공 갖고 놀아"}) {
+            dev.jun.gyeot.core.LocalAnswers.Answer a = dev.jun.gyeot.core.LocalAnswers.of(not, now, null);
+            assertFalse(not, a != null && "toy_away".equals(a.rule()));
+            assertFalse(not, dev.jun.gyeot.core.LocalAnswers.putsAway(not));
+        }
+        assertEquals("dice", dev.jun.gyeot.core.LocalAnswers.of("주사위 굴려 줘", now, null).rule());
+        // The brain's choice settled by the words: a toy taken out, or the die rolled, on a put-away is put away.
+        for (String tool : new String[]{"{\"tool\":\"buddy_toy\",\"toy\":\"주사위\"}", "{\"tool\":\"dice\"}"}) {
+            org.json.JSONObject got = BuddyTools.refine("주사위 다시 넣어 집어넣어", new org.json.JSONObject(tool));
+            assertEquals(tool, "buddy_toy", got.optString("tool"));
+            assertEquals(tool, "치우기", got.optString("toy"));
+            assertEquals("다 치울게!", BuddyTools.say(got));
+        }
+        org.json.JSONObject out = new org.json.JSONObject("{\"tool\":\"buddy_toy\",\"toy\":\"주사위\"}");
+        assertSame("taken out when asked", out, BuddyTools.refine("주사위 꺼내 줘", out));
+        org.json.JSONObject roll = new org.json.JSONObject("{\"tool\":\"dice\"}");
+        assertSame(roll, BuddyTools.refine("주사위 던져 봐", roll));
+    }
+
+    /**
      * 준, 2026-12-06: "내 목소리가 누구게?" played the song '나는 누구'. The words that ask whose voice 퍼레 hears (not a song, a
      * singer or a thing said), the verdict another voice needs before 퍼레 calls it a guest's, and its answers.
      */

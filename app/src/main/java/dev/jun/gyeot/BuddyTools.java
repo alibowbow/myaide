@@ -122,7 +122,7 @@ final class BuddyTools {
         // 앱 없이 퍼레가 직접 (답은 도구가 정한다: 지어내지 않게)
         .put(fn("stopwatch", "너(퍼레)의 스톱워치: 시작, 지금 몇 초째인지, 멈추기.", props("command", new String[]{"start", "check", "stop"}, "시작·지금 몇 초째·멈추기"), "command"))
         .put(fn("coin", "동전을 던져 앞면·뒷면을 정한다(결과는 도구가 정한다).", null))
-        .put(fn("dice", "말로 주사위를 굴려 숫자를 정한다(결과는 도구가 정한다). 홈 화면에 주사위 장난감을 꺼내 달라면 buddy_toy.",
+        .put(fn("dice", "말로 주사위를 굴려 숫자를 정한다(결과는 도구가 정한다). 홈 화면에 주사위 장난감을 꺼내 달라면 buddy_toy, 넣어·치워는 buddy_toy 치우기.",
             props("count", "integer", "주사위 개수(1~5), 말하지 않았으면 빼기", "sides", "integer", "면 수, 말하지 않았으면 빼기")))
         .put(options())
         .put(fn("world_time", "다른 도시·나라의 지금 시각과 시차를 알려 준다.", props("place", "string", "도시나 나라 (예: 뉴욕, 파리)", "zone", "string", "IANA 시간대를 알면 (예: America/New_York)"), "place"))
@@ -142,7 +142,7 @@ final class BuddyTools {
         // ── end of 사건 트리거 ──
         // 퍼레 itself (준: "음성대화로 퍼레의 상호작용이 안돼"): its toys, its clothes, its plays on the home screen
         // Hundreds of names (준: "시킬 수 있는 목록 … 아직 부족"): the brain says it in its own words, the phone finds the name (BuddyBoard.find).
-        .put(fn("buddy_toy", "너(퍼레)의 장난감을 홈 화면에 꺼내서 갖고 논다(꺼내 줘, 갖고 놀아 봐: 묻지 말고 바로). 다 치우려면 치우기.", props("toy", "string", "장난감 이름. 이게 다 있어(없다고 하지 마): " + BuddyBoard.allToys()), "toy"))
+        .put(fn("buddy_toy", "너(퍼레)의 장난감을 홈 화면에 꺼내서 갖고 논다(꺼내 줘, 갖고 놀아 봐: 묻지 말고 바로). 넣어·집어넣어·치워·정리해는 꺼내기가 아니라 toy \"치우기\".", props("toy", "string", "장난감 이름. 이게 다 있어(없다고 하지 마): " + BuddyBoard.allToys()), "toy"))
         .put(outfit())
         .put(fn("buddy_move", "너(퍼레)가 홈 화면에서 놀이·동작을 한다(춤, 점프, 요가 …).", props("play", "string", "놀이 이름 (예: " + BuddyBoard.sample(BuddyBoard.PLAYS, 16) + ")"), "play"))
         .put(fn("buddy_wish", "너(퍼레)가 갖고 싶은데 아직 없는 것을 소원 목록에 적는다(사용자가 만들어 줄 수도 있어).", props("thing", "string", "갖고 싶은 것 (예: 트램펄린)"), "thing"))
@@ -422,6 +422,9 @@ final class BuddyTools {
     static JSONObject refine(String said, JSONObject act) {
         if (act == null || said == null || said.isBlank()) return act;
         String tool = act.optString("tool"), words = said.strip();
+        // Toys put back ("주사위 다시 넣어"): the brain took out the die or rolled it (준, 2026-12-07, "퍼레가 왜이러지?").
+        if ((tool.equals("buddy_toy") && !"치우기".equals(act.optString("toy").strip()) || tool.equals("dice")) && dev.jun.gyeot.core.LocalAnswers.putsAway(words))
+            return dev.jun.gyeot.core.Jsons.obj("tool", "buddy_toy", "toy", "치우기");
         // Asked whether a sound is heard ("음악 소리 들려", 퍼레 자동 점검 with Gemini, 2026-11-28: the voice brain played music):
         // a question, nothing to do, unless the words also ask it played.
         if (tool.equals("media") && HEARS.matcher(words).find() && !PLAYS.matcher(words).find() && !AGAIN.matcher(words).find()) return null;

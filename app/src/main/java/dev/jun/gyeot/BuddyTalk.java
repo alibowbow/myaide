@@ -576,7 +576,8 @@ final class BuddyTalk {
         // The written talk's two brains, as the voice talk's (BuddyDeep; 준: "아직도 답변 속도가 너무 느려"): the AI chosen for 퍼레
         // answered every line, chat and things to do too, and its whole answer was waited for. Now the quick brain (Groq · NVIDIA,
         // under a second) answers chat and what is to be done, and the chosen AI what asks for thought or a long answer.
-        if (custom && (qwen || store.nim.connected()) && !thoughtful(question)) custom = false;
+        // The written talk as the voice talk: the AI chosen for 퍼레 answers every line and does what is asked; the quick brain
+        // (Groq · NVIDIA) only where none is chosen (준, 2026-12-07: "빠른 두뇌는 추임새 넣는 용도지 답변 하는 용도가 아냐").
         if (!DRY.get()) ahead(c, question);
         // 기기 안 first (두뇌 배분's DEVICE kind): the time, a sum, a timer … answered with no model; a thing to do goes as the
         // brain's own "할일:" line, so HomeActivity.chatAnswer does it exactly as it would the brain's.
@@ -761,7 +762,12 @@ final class BuddyTalk {
             if (direct != null) said = BuddyTools.fromWordsSay(direct) + "\n할일: " + direct;
         }
         // What the user's words settle (a condition said, the way of going, a thing to do in an app): BuddyTools.refine.
-        { JSONObject chosen = act(said), refined = BuddyTools.refine(question, chosen); if (chosen != null && refined != chosen) said = BuddyPrompt.withAct(said, refined); }
+        {
+            JSONObject chosen = act(said), refined = BuddyTools.refine(question, chosen);
+            // Toys put back where the brain took one out ("주사위 꺼낼게!"): its words go with the thing it named.
+            if (chosen != null && refined != null && refined != chosen && "치우기".equals(refined.optString("toy"))) said = BuddyTools.say(refined) + "\n할일: " + refined;
+            else if (chosen != null && refined != chosen) said = BuddyPrompt.withAct(said, refined);
+        }
         said = backed(question, said, java.time.ZonedDateTime.now());
         if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
         return checked(c, store, question, history, said);
@@ -986,8 +992,8 @@ final class BuddyTalk {
             catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception unavailable) {
                 if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
-                // A content refusal is not asked of the quick brains instead (core/Fallback); anything else goes to them.
-                if (!qwen && !nim || dev.jun.gyeot.core.Fallback.refused(unavailable) || shown.get()) throw unavailable;
+                // The chosen AI and its backup could not: no quick brain answers in their place (it only says 추임새).
+                throw unavailable;
             }
         }
         String why = "";
@@ -1269,7 +1275,11 @@ final class BuddyTalk {
         String before = BuddyPrompt.before(turns);
         boolean self = BuddyTools.groups(said, before).contains("self");
         JSONArray tools = doIt == null ? null : BuddyTools.forTurn(said, before);
-        String withText = instructions + (doIt == null ? "" : ACTS + places(store)), withTools = doIt == null ? instructions : instructions + BuddyTools.rule(self) + places(store);
+        // The text form of the things to do, only this turn's groups (BuddyPrompt.acts: ~7,000 characters of every example down to
+        // the groups the words are about, 준: "도구 전달을 최대한 최적화 압축"); the rest when the brain asks for more (wantsMore).
+        String withAll = instructions + (doIt == null ? "" : ACTS + places(store));
+        String withText = doIt == null ? instructions : instructions + BuddyPrompt.acts(BuddyTools.groups(said, before)) + places(store);
+        String withTools = doIt == null ? instructions : instructions + BuddyTools.rule(self) + places(store);
         String input = replyInput(c, said, turns, guest, ask.recent(), ask.voice());
         prepMs = System.currentTimeMillis() - prepFrom;
         AtomicReference<JSONObject> todo = new AtomicReference<>();
@@ -1280,32 +1290,29 @@ final class BuddyTalk {
             return words == null ? null : sayable(words, said);
         };
         java.util.function.Function<String, String> clean = cleaner.apply(todo);
-        java.util.function.BiConsumer<String, JSONObject> finishWith = (line, a) -> {
-            String l = line.isBlank() && a != null ? BuddyTools.say(a) : line;
+        java.util.function.BiConsumer<String, JSONObject> finishWith = (line, chose) -> {
+            // The text form's thing, settled by the words as the tools' is ("주사위 다시 넣어": put back, not taken out).
+            JSONObject a = chose == null ? null : BuddyTools.refine(said, chose);
+            boolean putBack = a != null && a != chose && "치우기".equals(a.optString("toy"));
+            String l = (line.isBlank() || putBack) && a != null ? BuddyTools.say(a) : line;
             if (learn && a == null && !l.isBlank()) learnLater(c, said, l);
             if (doIt != null && a != null) doIt.accept(a);
             done.accept(l);
         };
         Consumer<String> finish = line -> finishWith.accept(line, todo.get());
-        Runnable asText = () -> { answeredBy = "글 형식(도구 없이)"; speedy(c, withText, input, 0.7, clean, finish, failed); };
-        // The AI chosen for 퍼레 that is not Groq's own (ChatGPT, Grok, Claude …; never Antigravity: answerers) answers the words
-        // that ask for thought (BuddyDeep.wants), the quick brain saying a first short reaction meanwhile (준, 2026-12-06: "말하자
-        // 말자 대답하는", "반사두뇌 아이디어 괜춘", "안티그래비티 없애고 내가 선택한 모델로 바로 적용"); the rest, and everything
-        // with a thing to do, the quick brain with its tools below. With no quick brain, the chosen AI answers every turn.
+        Runnable asText = () -> { answeredBy = "글 형식(도구 없이)"; speedy(c, withAll, input, 0.7, clean, finish, failed); };
+        // The AI chosen for 퍼레 that is not Groq's own (ChatGPT, Grok, Claude …; never Antigravity: answerers) answers every turn.
         java.util.List<ScopedModels.Answer> chosen = CUSTOM.equals(brain(c)) ? answerers(store) : java.util.List.of();
-        boolean quickOn = GroqWork.on() || store.nim.connected();
-        if (!chosen.isEmpty() && !dev.jun.gyeot.core.WorkBook.GROQ.equals(chosen.get(0).engine())
-                && (!quickOn || dev.jun.gyeot.core.BuddyDeep.wants(said, BuddyTools.groups(said, "")))) {
+        // With an AI chosen for 퍼레, that AI answers every turn and does what is asked; the quick brain is not asked at all, not
+        // for tools, not for the answer, not for a first reaction (준, 2026-12-07: "빠른 두뇌는 도구 보내지마", "빠른 두뇌는 추임새
+        // 넣는 용도지 답변 하는 용도가 아냐", "빠른 두뇌는 굳이 안써도 될 것 같기도"; that night every turn was the quick brain's, two
+        // of them smaller models when GPT OSS's minute was full, and "주사위 다시 넣어" rolled the die).
+        if (!chosen.isEmpty() && !dev.jun.gyeot.core.WorkBook.GROQ.equals(chosen.get(0).engine())) {
             toolsSent = 0;
             long begun = System.currentTimeMillis();
             Gate gate = new Gate(ask.part());
-            // The first reaction: a short line from the quick brain, no thing to do in it, said only before the answer begins.
-            if (quickOn) speedy(c, instructions + dev.jun.gyeot.core.BuddyDeep.LEAD, input, 0.7, text -> {
-                    String w = spoken(text); w = w == null ? "" : sayable(w, said);
-                    int end = w.replaceAll("[.!?~…](?=\\s)", "$0\u0001").indexOf('\u0001');
-                    return (end > 0 ? w.substring(0, end) : w).strip();
-                }, line -> gate.lead(System.currentTimeMillis() - begun <= dev.jun.gyeot.core.BuddyDeep.LEAD_MS ? line : null), why -> gate.lead(null));
-            else gate.lead(null);
+            // No first reaction from the quick brain either (준, 2026-12-07: "빠른 두뇌는 굳이 안써도 될 것 같기도"): the chosen AI speaks first.
+            gate.lead(null);
             new Thread(() -> {
                 AtomicReference<JSONObject> mine = new AtomicReference<>();
                 Sentences sentences = new Sentences(gate::deep, said);
@@ -1313,14 +1320,17 @@ final class BuddyTalk {
                 String chosenWhy;
                 try {
                     CUSTOM_BY.set("");
-                    String text = askCustom(store, withText + (quickOn ? dev.jun.gyeot.core.BuddyDeep.AFTER_LEAD : ""), input, null, VOICE_CUSTOM_MS, () -> true, words);
+                    String text = askCustom(store, withText, input, null, VOICE_CUSTOM_MS, () -> true, words);
+                    // A thing to do not among this turn's groups: asked once more with all of them (nothing was said: "할일: more" alone).
+                    if (doIt != null && BuddyPrompt.wantsMore(text) && sentences.said().isEmpty())
+                        text = askCustom(store, withAll, input, null, VOICE_CUSTOM_MS, () -> true, words);
                     sentences.end();
                     String line = cleaner.apply(mine).apply(text.replaceAll("(?s)<think>.*?</think>", "").strip());
                     if (line != null && (!line.isBlank() || mine.get() != null || !sentences.said().isEmpty())) {
                         // Nothing came as sentences (every one left out, or only a thing to do): its words said now.
                         String spoken = sentences.said();
                         if (spoken.isEmpty()) { spoken = line.isBlank() && mine.get() != null ? BuddyTools.say(mine.get()) : line; if (spoken != null && !spoken.isBlank()) gate.deep(spoken); }
-                        answeredBy = (gate.said().isEmpty() ? "" : "빠른 두뇌 첫마디 + ") + CUSTOM_BY.get() + " · 깊은 답 · " + String.format(Locale.ROOT, "%.1f초", (System.currentTimeMillis() - begun) / 1000.0);
+                        answeredBy = CUSTOM_BY.get() + " · " + String.format(Locale.ROOT, "%.1f초", (System.currentTimeMillis() - begun) / 1000.0);
                         finishWith.accept((gate.said().isEmpty() ? "" : gate.said() + " ") + spoken, mine.get());
                         return;
                     }
@@ -1335,16 +1345,8 @@ final class BuddyTalk {
                     if (dev.jun.gyeot.core.Fallback.refused(e)) { failed.accept(why("고른 AI", e, (int) VOICE_CUSTOM_MS)); return; }
                     chosenWhy = why("고른 AI", e, (int) VOICE_CUSTOM_MS);
                 }
-                // The chosen AI and its backup could not: the quick brain answers it all, after its first reaction if that was said.
-                if (!quickOn) { failed.accept(chosenWhy); return; }
-                gate.lead(null);
-                String why0 = chosenWhy;
-                AtomicReference<JSONObject> quickAct = new AtomicReference<>();
-                speedy(c, withText, input, 0.7, cleaner.apply(quickAct), line -> {
-                    answeredBy = "빠른 두뇌 · 글 형식 (" + why0 + "라서)";
-                    if (line != null && !line.isBlank()) gate.deep(line);
-                    finishWith.accept((gate.said().isEmpty() ? "" : gate.said() + " ") + (line == null ? "" : line), quickAct.get());
-                }, why -> failed.accept(why0 + " · " + why));
+                // The chosen AI and its backup could not: no quick brain answers in their place.
+                failed.accept(chosenWhy);
             }, "gyeot-buddy-chosen").start();
             return;
         }
@@ -1405,7 +1407,9 @@ final class BuddyTalk {
                     if (a == null && !none && !ask.dry()) BuddyMisses.add(c, said, "할 일 도구", "말로만 하겠다고 하고 도구를 부르지 않았어요", "", BuddyMisses.PROMISED);
                 }
                 // What the user's words settle (a condition said, the way of going, a thing to do in an app): BuddyTools.refine.
-                a = BuddyTools.refine(said, a);
+                JSONObject chose = a; a = BuddyTools.refine(said, a);
+                // The toys put back where the brain took one out or rolled it: its "주사위 꺼낼게!" is not said either.
+                boolean putBack = a != null && a != chose && "치우기".equals(a.optString("toy"));
                 // 기억 2.0: "내일 아침에 알려 줄게" said aloud, asked for and still nothing set: kept by a 예약 or a 조건 알림 made
                 // from the user's own words (BuddyPromises.backing), so the spoken promise is real.
                 if (doIt != null && a == null && !ask.dry()) {
@@ -1419,7 +1423,7 @@ final class BuddyTalk {
                 String words = spoken(t.text());
                 if ((words == null || words.isBlank()) && a == null) { why = "빈 답"; throw new IllegalStateException(why); }
                 // What was said aloud (the same sentences Sentences gave), or the thing's own words when every sentence was left out.
-                String line = words == null ? "" : sayable(words, said);
+                String line = words == null || putBack ? "" : sayable(words, said);
                 if (line.isBlank() && a != null) line = BuddyTools.say(a);
                 if (a == null) { if (learn && !line.isBlank()) learnLater(c, said, line); }
                 else doIt.accept(a);

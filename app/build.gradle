@@ -118,8 +118,9 @@ android {
         // Keep the explicit pet-motion contract independent of the lower tap guard.
         // Rebuild the same version after fixing Kakao analysis input assembly.
         // 0.4.791: 퍼레 받아쓰기를 고르기 (Gemini · Whisper · ElevenLabs Scribe · GPT Transcribe · 휴대폰 인식기, 퍼레 두뇌 메뉴의 옆 카드)
-        versionCode 816
-        versionName '0.4.791'
+        // 0.4.792: 퍼레 두뇌로 고른 AI가 모든 차례를 답함(빠른 두뇌 안 씀, 할 일 글 형식은 이번 묶음만), '주사위 넣어'는 치우기
+        versionCode 817
+        versionName '0.4.792'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

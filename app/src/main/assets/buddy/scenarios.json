@@ -119,6 +119,7 @@
     {"said": "이제 형이라고 불러", "expect": {"tool": "call_me", "args": {"title": "형"}}},
     {"said": "두 시간만 조용히 있어 줘", "expect": {"tool": "quiet", "args": {"hours": 2}}},
     {"said": "공 꺼내서 놀아 봐", "expect": {"tool": "buddy_toy", "args": {"toy": "공"}}},
+    {"said": "주사위 다시 넣어", "expect": {"tool": "buddy_toy", "args": {"toy": "치우기"}}, "why": "넣어·치워는 꺼내기가 아니라 치우기 (2026-12-07: 주사위를 굴렸다)"},
     {"said": "고양이 귀 해 봐", "expect": {"tool": "buddy_outfit", "args": {"items": ["고양이 귀"]}}},
     {"said": "춤춰 봐", "expect": {"tool": "buddy_move", "args": {"play": "춤"}}},
     {"said": "트램펄린 갖고 싶으면 소원 목록에 적어 둬", "expect": {"tool": "buddy_wish", "args": {"thing": "트램펄린"}}},
