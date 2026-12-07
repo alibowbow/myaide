@@ -91,6 +91,17 @@ final class VoiceControlRegression {
                 "창 내려 줘", "사랑을 내려 줘 하늘에서", "탭댄스 열어 줘", "유튜브 열어 줘", "이 기사 요약해 줘", "홈 화면 가 줘", "다음 곡"})
             check(BrowserSpoken.of(w) == null, "the browser AI's, not a short order: " + w);
         check(!BrowserSpoken.done(BrowserSpoken.Order.NEW_TAB).isEmpty(), "what it did is said on the screen");
+        String aiTimes = "https://www.aitimes.com/";
+        for (String w : new String[]{"새탭으로 ai times 가줘", "새 탭에서 AI타임즈 열어 줘",
+                "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.", "AI타임스 새 탭으로 열어줘",
+                "새 탭 열고, 에이아이 타임스에 접속해 줘"})
+            same(new BrowserSpoken.Visit(aiTimes, true), BrowserSpoken.visit(w), "same resolved new tab: " + w);
+        same(new BrowserSpoken.Visit(aiTimes, false), BrowserSpoken.visit("AI 타임스 사이트 들어가 줘"), "plain visit uses current tab");
+        same(new BrowserSpoken.Visit("https://example.com/news?id=5", true), BrowserSpoken.visit("새 탭으로 example.com/news?id=5 열어 줘"), "explicit address is not searched");
+        for (String w : new String[]{"트레이딩뷰 탭으로 가줘", "새 탭", "새 탭으로 AI타임스 가서 최신 기사 요약해 줘",
+                "AI타임스 말고 네이버 가줘", "새 탭에서 아직 모르는 사이트 가줘", "새 탭으로 file:///test 열어 줘",
+                "새 탭으로 https://user@example.com 열어 줘", "크롬에서 AI타임스 가줘", "이 사이트에서 AI타임스 검색해 줘"})
+            check(BrowserSpoken.visit(w) == null, "no unambiguous short visit: " + w);
         // The model and 디시전 hear the screen in front, and hand its orders to its AI.
         String line = VoiceControl.frontLine("AI 브라우저", true);
         String in = VoiceControl.input(new VoiceControl.Moment("", false, "", false, List.of(), List.of(), line), "새 탭 띄우고 AI 타임스 들어가 줘");
@@ -211,8 +222,9 @@ final class VoiceControlRegression {
         same(sing, dev.jun.gyeot.core.WebSites.url("드립잼이 온다 갤러리"), "misheard by a sound or two");
         same(sing, dev.jun.gyeot.core.WebSites.url("특갤"), "its short name");
         same("https://bbs.ruliweb.com", dev.jun.gyeot.core.WebSites.url("루리웹"), "a known community");
-        check(dev.jun.gyeot.core.WebSites.searched(dev.jun.gyeot.core.WebSites.url("AI 타임스")), "an unknown site is the first result");
-        check(dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("%5CAI") && dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("kl=kr-kr"), "ducky, Korean first: " + dev.jun.gyeot.core.WebSites.url("AI 타임스"));
+        String unknown = dev.jun.gyeot.core.WebSites.url("처음보는웹사이트XYZ");
+        check(dev.jun.gyeot.core.WebSites.searched(unknown) && unknown.contains("kl=kr-kr"), "unknown site falls back to Korean search: " + unknown);
+        same("https://www.aitimes.com/", dev.jun.gyeot.core.WebSites.url("AI 타임스"), "AI Times is a known site");
         check(!dev.jun.gyeot.core.WebSites.url("루리웹 갤러리").equals(sing), "another gallery is not this one");
         same("", dev.jun.gyeot.core.WebSites.browser("지도"), "no browser");
         dev.jun.gyeot.core.VoiceWords.Local l = local("크롬에서 특이점이 온다 갤러리 들어가죠.", false, false, false);
@@ -221,7 +233,7 @@ final class VoiceControlRegression {
         l = local("특이점이 온다 갤러리 들어가 줘.", false, false, false);
         check(l.act() != null && sing.equals(l.act().optString("url")) && l.act().optString("browser").isEmpty(), "no browser said: the phone's own: " + l.act());
         l = local("AI 타임스 사이트 들어가 줘", false, false, false);
-        check(l.act() != null && l.say().endsWith("첫 검색 결과"), "an unknown site says it is the first result: " + l.say());
+        check(l.act() != null && l.act().optString("url").equals("https://www.aitimes.com/"), "AI Times opens the official site: " + l.act());
         // A channel, and its newest video.
         same("백원자", dev.jun.gyeot.core.VoiceWords.channelSaid("백원자 채널 가죠."), "11:32");
         same("배그원자", dev.jun.gyeot.core.VoiceWords.channelSaid("배그원자 채널 들어가 줘."), "11:32 again");

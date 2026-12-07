@@ -896,21 +896,25 @@ public class VoiceControlTests {
                 @Override public org.json.JSONObject reply(AppStore s, long id) { return null; }
             };
             FrontAgent.pretend = new FrontAgent.Entry(null, "AI 브라우저", null, false, true, words -> { if (refuse[0]) return false; taken.add(words); return true; },
-                words -> { if (dev.jun.gyeot.core.BrowserSpoken.of(words) == null) return false; quick.add(words); return true; }, () -> busy[0], () -> stopped[0] = true);
+                words -> { if (dev.jun.gyeot.core.BrowserSpoken.of(words) == null && dev.jun.gyeot.core.BrowserSpoken.visit(words) == null) return false; quick.add(words); return true; }, () -> busy[0], () -> stopped[0] = true);
             // The browser's own orders: at once, no AI.
             hear(service, "현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘.");
             hear(service, "아래로 내려 줘");
             assertEquals("done by the browser itself · " + store.phoneLogText(), List.of("현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘.", "아래로 내려 줘"), quick);
             assertTrue("no 디시전 asked for them", asked.isEmpty());
             assertTrue(store.phoneLogText(), store.phoneLogText().contains("AI 브라우저에서 바로 함"));
-            // A site, a page's button, anything else: the browser's AI, on the tab shown, never the main chat.
+            // Direct visits are local even with a new tab and its destination in one utterance.
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)); idle();
             hear(service, "AI 타임스 사이트 들어가 줘");
+            hear(service, "새탭으로 ai times 가줘");
             hear(service, "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.");
+            assertEquals(List.of("AI 타임스 사이트 들어가 줘", "새탭으로 ai times 가줘", "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘."), quick.subList(2, 5));
+            assertTrue("direct visits do not become AI messages", taken.isEmpty() && asked.isEmpty());
+            // Page actions are still handled in the browser.
             choice[0] = "phone_job";
             hear(service, "로그인 버튼 눌러 줘");
             assertTrue("디시전 heard the browser in front: " + asked, !asked.isEmpty() && asked.get(asked.size() - 1).contains("screen in front (AI 브라우저)"));
-            assertEquals("all three to the browser's AI · " + store.phoneLogText(), List.of("AI 타임스 사이트 들어가 줘", "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 사이트 들어가 줘.", "로그인 버튼 눌러 줘"), taken);
+            assertEquals("only the page action goes to the browser's AI · " + store.phoneLogText(), List.of("로그인 버튼 눌러 줘"), taken);
             assertTrue("none to the main chat: " + handed, handed.isEmpty());
             assertTrue(store.phoneLogText(), store.phoneLogText().contains("앞 화면(AI 브라우저)의 AI에게 보냄"));
             // 멈춰 stops its AI while it works, with no AI asked.
