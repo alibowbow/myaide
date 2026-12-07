@@ -114,6 +114,7 @@ android {
         // 0.4.783: restore Today on Home’s left side without changing browser entry points.
         // 0.4.784: ignore lower Home touches in Buddy’s pet interactions.
         // Rebuild after updating the old lower-tap assertion to the new Home behavior.
+        // Rebuild with the existing native page-list assertion aligned to Today.
         versionCode 809
         versionName '0.4.784'
     }
