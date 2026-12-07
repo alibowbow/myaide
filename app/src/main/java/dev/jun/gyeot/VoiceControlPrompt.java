@@ -28,7 +28,7 @@ final class VoiceControlPrompt {
     static String fullRules() { return VoiceControl.rules(toolLines(false)); }
     static String toolLines() { return toolLines(false); }
     /** A tool's description this long at most in the short lines, a value's this long (choices are always all there). */
-    static final int SAID = 56, VALUE = 26;
+    static final int SAID = 42, VALUE = 18;
     /**
      * This mode's tools (VoiceControl.TOOLS) as lines, in BuddyTools' order; short: each description to its first sentence
      * (SAID at most) and each value's to VALUE, the choices whole.
