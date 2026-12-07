@@ -8,14 +8,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -34,12 +32,6 @@ import org.robolectric.annotation.GraphicsMode;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
-/**
- * 들퍼레 홈 화면's left page as Claude Code (준: "내 들퍼레 ai 브라우저가 안 뜨고 클로드 페이지만 떠", "일단 1번으로 가자", "뒤로가기로
- * 홈페이지 돌아가는 건 넣지마, 홈버튼이나 우측 스와이프로"): a swipe come to rest on the left page opens the AI 브라우저 itself at
- * claude.ai/code (once, not when the home screen merely starts there or Launchpad covers it, not when turned off); in the browser
- * a swipe in from the right edge goes 홈 and nothing else there is taken; 화면 꾸미기 turns it off and on in one compact row.
- */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35, application=GyeotApp.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -81,85 +73,19 @@ public class ClaudePageTests {
     /** The browser the home screen started last (null when none), and its extras. */
     private static android.content.Intent started(HomeActivity a) { return shadowOf(a).getNextStartedActivity(); }
 
-    /**
-     * The pages turn back to 홈 under the browser only once it covers them (the home screen stopped), not at a set time after
-     * asking for it: in 0.4.677's video the browser took longer and the pages were seen going back to 홈 first.
-     */
-    @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void thePagesTurnBackOnlyOnceTheBrowserCovers() throws Exception {
+    @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void theLeftPageNeverOpensTheBrowserEvenWithAnOldPreference() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
-        app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(ClaudePage.ON, true).commit();
-        org.robolectric.android.controller.ActivityController<HomeActivity> c = Robolectric.buildActivity(HomeActivity.class).setup();
-        HomeActivity a = c.get(); idle(); layout(a);
-        while (started(a) != null) { /* what the home screen started on its own */ }
-        page(a, "left", "[0.5,false,false]"); page(a, "left", "[0,true,false]");
-        assertNotNull("the browser asked for", started(a));
-        android.webkit.WebView web = (android.webkit.WebView) findView(a.getWindow().getDecorView(), android.webkit.WebView.class);
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2));
-        assertFalse("not while the home screen still shows", String.valueOf(shadowOf(web).getLastEvaluatedJavascript()).contains("toHome"));
-        c.pause().stop(); idle();
-        assertTrue("covered: 홈 under it", String.valueOf(shadowOf(web).getLastEvaluatedJavascript()).contains("launcher.toHome"));
-    }
-    private static View findView(View v, Class<?> type) {
-        if (type.isInstance(v)) return v;
-        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { View f = findView(g.getChildAt(i), type); if (f != null) return f; }
-        return null;
-    }
-
-    @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void restingOnTheLeftPageOpensTheBrowser() throws Exception {
-        Application app = RuntimeEnvironment.getApplication();
-        app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(ClaudePage.ON, true).commit();
+        app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean("claudeLeft", true).commit();
         HomeActivity a = Robolectric.buildActivity(HomeActivity.class).setup().get(); idle(); layout(a);
-        while (started(a) != null) { /* what the home screen started on its own while coming up */ }
-        // On 홈, and a home screen that merely starts on the left page (drawn again): nothing opens.
+        while (started(a) != null) { /* clear unrelated startup launches */ }
         page(a, "left", "[1,true,false]");
-        page(a, "left", "[0,true,false]");
-        assertNull("no swipe came before: nothing opens", started(a));
-        // A swipe that comes to rest on it: the AI 브라우저 at claude.ai/code, from the home screen.
         page(a, "left", "[0.5,false,false]");
-        assertNull("mid-swipe: not yet", started(a));
+        page(a, "left", "[0.2,false,false]");
         page(a, "left", "[0,true,false]");
-        android.content.Intent open = started(a);
-        assertNotNull("rested on the left page: the browser", open);
-        assertEquals(BrowserActivity.class.getName(), open.getComponent().getClassName());
-        assertEquals("https://claude.ai/code", open.getStringExtra(BrowserActivity.OPEN));
-        assertTrue("from the home screen (its ways back to 홈)", open.getBooleanExtra(BrowserActivity.HOME_SIDE, false));
-        // A bounce right after: not twice.
-        page(a, "left", "[0.4,false,false]"); page(a, "left", "[0,true,false]");
-        assertNull("not twice in a moment", started(a));
-        // Later, Launchpad over it: nothing; uncovered after a swipe: again.
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2));
-        page(a, "left", "[0.5,false,true]"); page(a, "left", "[0,true,true]");
-        assertNull("covered: nothing", started(a));
-        page(a, "left", "[0.5,false,false]"); page(a, "left", "[0,true,false]");
-        assertNotNull("again later", started(a));
-        // Most of the way there: it opens before the page comes to rest (its picture shows meanwhile), and not again when it does.
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2));
-        page(a, "left", "[0.6,false,false]"); assertNull(started(a));
-        page(a, "left", "[0.2,false,false]"); assertNotNull("opened early", started(a));
-        page(a, "left", "[0,true,false]"); assertNull("not twice", started(a));
-        // Turned off in 화면 꾸미기: 오늘 is there, nothing opens.
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2));
-        app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(ClaudePage.ON, false).commit(); idle();
-        page(a, "left", "[0.5,false,false]"); page(a, "left", "[0,true,false]");
-        assertNull("off: nothing opens", started(a));
-        app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean(ClaudePage.ON, true).commit(); idle();
-    }
-
-    @Test public void onlyASwipeComeToRestOpensIt() {
-        ClaudePage.Swipe s = new ClaudePage.Swipe();
-        assertFalse("starting there", s.opens(0, true, false));
-        assertFalse(s.opens(0.7f, false, false)); assertFalse("not yet most of the way", s.opens(0.4f, false, false));
-        assertTrue("most of the way there: it opens now, not when the page comes to rest", s.opens(0.2f, false, false));
-        assertFalse("once a swipe", s.opens(0.1f, false, false)); assertFalse("not again when it rests", s.opens(0, true, false));
-        assertFalse(s.opens(0.6f, false, false));
-        assertTrue("came to rest on it (a quick swipe told only its end)", s.opens(0, true, false));
-        assertFalse("once", s.opens(0, true, false));
-        assertFalse(s.opens(0.5f, false, false)); assertFalse("rested on 홈", s.opens(1, true, false));
-        assertFalse("then starting there again", s.opens(0, true, false));
-        assertFalse(s.opens(0.5f, false, true)); assertFalse("covered", s.opens(0, true, true));
-        assertFalse("a swipe toward the right pages", s.opens(1.5f, false, false) || s.opens(2, true, false));
-        assertTrue(ClaudePage.inside("https://claude.ai/code/session_01abc")); assertFalse(ClaudePage.inside("http://claude.ai/code"));
-        assertFalse("not claude.ai by its name alone", ClaudePage.inside("https://claude.ai.example.com/"));
+        page(a, "open", "[\"claude\"]");
+        assertNull("neither swiping nor the old page button may open a browser", started(a));
+        page(a, "open", "[\"browser\"]");
+        assertEquals(BrowserActivity.class.getName(), started(a).getComponent().getClassName());
     }
 
     /** A screen's touch, in its own window. */
@@ -251,26 +177,15 @@ public class ClaudePageTests {
         assertEquals("the old jump never ran while following", 0, homes[0]);
     }
 
-    /** 화면 꾸미기: one row for the left page, its switch at the end, as small as the other rows. */
-    @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void decorSwitchIsCompact() throws Exception {
+    @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void decorShowsTodayWithoutABrowserToggle() throws Exception {
         Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean("claudeLeft", true).commit();
         android.app.role.RoleManager roles = app.getSystemService(android.app.role.RoleManager.class);
         ((org.robolectric.shadows.ShadowRoleManager) org.robolectric.shadow.api.Shadow.extract(roles)).addHeldRole(android.app.role.RoleManager.ROLE_HOME);
         Activity a = Robolectric.buildActivity(DecorActivity.class).setup().get();
         for (int i = 0; i < 20; i++) { Thread.sleep(30); idle(); }
         layout(a); View decor = a.getWindow().getDecorView();
-        View title = find(decor, v -> v instanceof TextView t && "왼쪽 · Claude Code".equals(t.getText().toString()));
-        assertNotNull("on by default: 왼쪽 · Claude Code", title);
-        View row = (View) title.getParent().getParent();
-        Switch toggle = (Switch) find(row, v -> v instanceof Switch);
-        assertNotNull("its switch at the end of the row", toggle); assertTrue(toggle.isChecked());
-        assertTrue("compact row (" + dp(a, row.getHeight()) + "dp)", dp(a, row.getHeight()) <= 72);
-        assertTrue("small switch (" + dp(a, toggle.getHeight()) + "dp)", dp(a, toggle.getHeight()) <= 40);
-        assertTrue("the switch is at the row's end", toggle.getRight() > row.getWidth() * 0.8f);
-        shot(a, "claude-decor-switch");
-        toggle.performClick(); idle(); layout(a);
-        assertFalse(ClaudePage.on(app.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE)));
-        decor = a.getWindow().getDecorView();
-        assertNotNull("off: 오늘 again", find(decor, v -> v instanceof TextView t && "왼쪽 · 오늘".equals(t.getText().toString())));
+        assertNotNull(find(decor, v -> v instanceof TextView t && "왼쪽 · 오늘".equals(t.getText().toString())));
+        assertNull(find(decor, v -> v instanceof TextView t && "왼쪽 · Claude Code".equals(t.getText().toString())));
     }
 }

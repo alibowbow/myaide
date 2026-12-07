@@ -64,7 +64,7 @@ import org.json.JSONObject;
  * The page is assets/decor/launcher.html, served from https://gyeot.local/ and never navigated away; its bridge (Gyeot) is
  * only on that page (no frames, no other site). Apps come from LauncherApps (work profile included) and change live; icons
  * are drawn once and kept. Folding or unfolding keeps the page (configChanges): it only lays itself out again. The left page
- * may be Claude Code: a swipe onto it opens the AI 브라우저 at claude.ai/code and the pages go back to 홈 under it (ClaudePage).
+ * shows the Today brief.
  */
 public final class HomeActivity extends Activity {
     static final String PREFS = "launcher", DOCK = "dock", RECENT = "recent", MOVED = "moved", ORDER = "order";
@@ -132,11 +132,8 @@ public final class HomeActivity extends Activity {
     private final Map<String, LauncherActivityInfo> known = new ConcurrentHashMap<>();
     private static final LruCache<String, byte[]> ICONS = new LruCache<>(6 * 1024 * 1024) { @Override protected int sizeOf(String k, byte[] v) { return v.length; } };
     private WebView web; private LauncherApps launcher; private SharedPreferences prefs;
-    /** The left page as Claude Code (ClaudePage): a swipe come to rest there opens the AI 브라우저. */
-    private final ClaudePage.Swipe leftSwipe = new ClaudePage.Swipe();
     /** The date's tap: the month in a card (MonthCard: 일요일·공휴일 red, the phone's calendar's events). */
     private MonthCard month;
-    private long leftOpened = Long.MIN_VALUE / 4;
     private boolean ready, shown; private int top, bottom, keyboard;
     private final Runnable refresh = new Runnable() { @Override public void run() { pushBoard(); main.postDelayed(this, 60_000); } };
     private final Runnable pushBadges = this::pushBadges;
@@ -245,12 +242,6 @@ public final class HomeActivity extends Activity {
                 String path = u.getPath() == null ? "/" : u.getPath();
                 // The home screen page (and its secret) only as the page itself, never inside a frame.
                 if ((path.equals("/") || path.equals("/launcher.html")) && !request.isForMainFrame()) return HtmlWallpaper.missing();
-                // The AI 브라우저 as last left from the left page (BrowserActivity.leftShot): what the left page shows while swiped in.
-                if (path.equals("/left.jpg")) {
-                    java.io.File shot = BrowserActivity.leftShot(HomeActivity.this);
-                    try { WebResourceResponse r = new WebResourceResponse("image/jpeg", null, new java.io.FileInputStream(shot)); r.setResponseHeaders(java.util.Map.of("Cache-Control", "no-store")); return r; }
-                    catch (Exception none) { return HtmlWallpaper.missing(); }
-                }
                 return own(path);
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
@@ -290,12 +281,6 @@ public final class HomeActivity extends Activity {
     };
     /** 홈 at rest in front: its picture a moment later (once the page settled). */
     private void homeShotSoon() { main.removeCallbacks(takeHomeShot); main.postDelayed(takeHomeShot, 600); }
-    /** The left page's picture of the AI 브라우저: its time, read off the main thread, told to the page (launcher.leftShot). */
-    private void pushLeftShot() {
-        if (!ClaudePage.on(prefs)) return;
-        try { io.execute(() -> { long at = BrowserActivity.leftShot(HomeActivity.this).lastModified(); main.post(() -> { if (ready && web != null) js("launcher.leftShot&&launcher.leftShot(" + at + ")"); }); }); }
-        catch (java.util.concurrent.RejectedExecutionException closed) { /* the home screen is going */ }
-    }
     /** The home screen is dark glass (the aurora, or the wallpaper under a dark veil): the bars' icons are light on it. */
     private void systemBars() {
         WindowInsetsController c = getWindow().getInsetsController(); if (c == null) return;
@@ -383,8 +368,6 @@ public final class HomeActivity extends Activity {
         HomeCurtain.homeShown();
         // The brain may have been changed in 화면 꾸미기 meanwhile: the talk's chip says the one in use.
         pushBrain();
-        // Back from the AI 브라우저: the left page shows it as it was left (the picture is written a moment after).
-        main.postDelayed(this::pushLeftShot, 500);
         homeShotSoon();
         NoticeListener.changed = badgesChanged; NoticeListener.deliveryChanged = deliveryChanged;
         main.removeCallbacks(refresh); if (ready) { refresh.run(); pushBadges(); if (web != null) web.evaluateJavascript("launcher.shown&&launcher.shown()", null); }
@@ -494,7 +477,6 @@ public final class HomeActivity extends Activity {
         super.onPause();
     }
     @Override protected void onStop() {
-        if (toHomeWhenCovered) { toHomeWhenCovered = false; if (web != null) web.evaluateJavascript("launcher.toHome&&launcher.toHome()", null); }
         // 이번만 on a page here lasts while the home screen is in front.
         for (PageBridgeHost h : bridges.values()) h.forgetOnce();
         // Left late in the evening: the night's digest now if it was not done today (BuddyTalk.dream), off the main thread.
@@ -579,26 +561,10 @@ public final class HomeActivity extends Activity {
     /** 퍼레와 대화's model chip: the brain in use now (BrainPicker.chip). */
     private void pushBrain() { if (ready && web != null) js("launcher.brain&&launcher.brain(" + JSONObject.quote(BrainPicker.chip(this)) + ")"); }
     private void goPage(String page) { if (web != null) web.evaluateJavascript("launcher.goPage(" + org.json.JSONObject.quote(page) + ")", null); }
-    /**
-     * The launcher's word on its left page (ClaudePage.Swipe): a swipe come to rest on Claude Code's page opens the AI 브라우저
-     * there, the home screen in front; once in a while at most, so a bounce does not open it twice.
-     */
+    /** Only save a transition preview when the launcher is settled on Home and not covered. */
     private void leftMoved(float pages, boolean settled, boolean covered) {
         if (settled && !covered && Math.abs(pages - 1) < .02f) homeShotSoon(); else main.removeCallbacks(takeHomeShot);
-        if (!leftSwipe.opens(pages, settled, covered) || !resumed || !ClaudePage.on(prefs)) return;
-        long now = android.os.SystemClock.uptimeMillis(); if (now - leftOpened < 1500) return;
-        openLeft();
     }
-    /** The AI 브라우저 at claude.ai/code over the home screen, and the pages back to 홈 under it once it covers them. */
-    private void openLeft() {
-        leftOpened = android.os.SystemClock.uptimeMillis();
-        try { BrowserActivity.openFromHome(this, ClaudePage.HOME); }
-        catch (RuntimeException none) { Toast.makeText(this, "AI 브라우저를 열지 못했어요.", Toast.LENGTH_SHORT).show(); return; }
-        // The pages go back to 홈 once the browser covers them (onStop), not at a set time: it sometimes takes longer than that
-        // to come up, and the pages were seen turning back to 홈 before it did (0.4.677's video).
-        toHomeWhenCovered = true;
-    }
-    private boolean toHomeWhenCovered;
     /** The 작업 표시줄's all-apps button: Launchpad over whatever was open, with its search when the button was held. */
     private void showPad(String show) {
         if (web != null) web.evaluateJavascript("launcher.pad&&launcher.pad(" + "search".equals(show) + ")", null);
@@ -840,7 +806,7 @@ public final class HomeActivity extends Activity {
         String html;
         try (InputStream in = getAssets().open("decor/launcher.html")) { html = new String(in.readAllBytes(), StandardCharsets.UTF_8); }
         String kind = HtmlWallpaper.mascotReady(this);
-        JSONObject config = Jsons.obj("launcher", true, "token", secret, "pages", pagesJson(), "claude", ClaudePage.on(prefs), "brain", BrainPicker.chip(this), "dark", darkWallpaper(), "accent", accent(), "bg", prefs.getString("bg", "aurora"), "mascot", !kind.isEmpty(), "mascotKind", kind, "mascotAt", HtmlWallpaper.mascot(this).lastModified());
+        JSONObject config = Jsons.obj("launcher", true, "token", secret, "pages", pagesJson(), "brain", BrainPicker.chip(this), "dark", darkWallpaper(), "accent", accent(), "bg", prefs.getString("bg", "aurora"), "mascot", !kind.isEmpty(), "mascotKind", kind, "mascotAt", HtmlWallpaper.mascot(this).lastModified());
         // 퍼레와 대화's talks as the app's file has them (BuddyTalks.screen): the page starts from them when its own storage is older.
         JSONObject chats = BuddyTalks.screen(this); if (chats != null) config.put("chats", chats);
         return html.replace("/*GYEOT*/", "window.GYEOT=" + config.toString().replace("</", "<\\/") + ";");
@@ -855,8 +821,6 @@ public final class HomeActivity extends Activity {
     }
     private final SharedPreferences.OnSharedPreferenceChangeListener pagesChanged = (p, key) -> {
         if (PAGES.equals(key)) js("launcher.pages(" + pagesJson() + ")");
-        // 화면 꾸미기's 왼쪽 페이지 switch: Claude Code, or 오늘 again.
-        if (ClaudePage.ON.equals(key)) { boolean on = ClaudePage.on(p); js("launcher.claude&&launcher.claude(" + on + ")"); }
     };
     /** An app's icon as the phone draws it (its shape, a work badge), once: kept in memory and in the cache folder. */
     /**
@@ -998,7 +962,7 @@ public final class HomeActivity extends Activity {
                 pushApps(); main.removeCallbacks(refresh); if (shown) refresh.run(); else pushBoard();
                 if (shown) pushJobs(true);
                 if (shown) habits();
-                recordShown = ""; pushRecord(); pushLeftShot(); pushAgents();
+                recordShown = ""; pushRecord(); pushAgents();
                 if (pendingShow != null) { showPad(pendingShow); pendingShow = null; }
                 if (pendingSong != null) { playLp(pendingSong); pendingSong = null; }
                 else if (pendingDeck != null) { switchLpDeck(pendingDeck); pendingDeck = null; }
@@ -1176,8 +1140,6 @@ public final class HomeActivity extends Activity {
         }
         /** 퍼레 홈's cards: the app's own screens. */
         public void open(String what) {
-            // The left page's card (when the browser did not come by itself): the AI 브라우저 at claude.ai/code.
-            if ("claude".equals(what)) { main.post(() -> openLeft()); return; }
             // The date (준: "가벼운 구글캘린더", "갤럭시 폰에서 위젯으로 있는 구글캘린더 같이"): Google Calendar's widget over the home screen.
             if ("gcalendar".equals(what)) { main.post(() -> { if (!isFinishing()) month().show(); }); return; }
             // The way through for something 퍼레 could not do (its words in the voice talk's bubble): one tap (BuddyMisses).

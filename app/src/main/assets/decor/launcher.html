@@ -259,20 +259,6 @@ body.covered .dock *,body.on-custom .dock *{pointer-events:none!important}
 .dock{transition:opacity .2s ease}
 body.on-custom .dock{opacity:0;pointer-events:none}
 body.on-custom .pager{bottom:calc(var(--bottom) + 10px)}
-/* 왼쪽 · Claude Code (준: "왼쪽 페이지는 하단 독 없애고"): coming to rest here opens the AI 브라우저 (HomeActivity, ClaudePage); this
-   card shows meanwhile, with no dock, and the dots low, a tap on one turning to it. */
-.page.claude{position:relative;overflow:hidden;padding:0;background:#f4f3ee center top/100% 100% no-repeat}
-/* The AI 브라우저 as last left (준: "검은 화면 안 뜨게 해줘"): its picture fills the page while it is swiped in (launcher.leftShot). */
-.page.claude.shot .claude-ph{display:none}
-.claude-ph{position:absolute;left:0;right:0;top:40%;display:flex;flex-direction:column;align-items:center;gap:10px}
-.claude-ph b{font-size:15px;font-weight:700;letter-spacing:-.02em;color:#3d3929}
-.claude-ph small{font-size:12px;color:#8a8475}
-.claude-open{border:1px solid rgba(0,0,0,.12);background:#fff;color:#3d3929;font:inherit;font-size:12.5px;font-weight:650;padding:6px 13px;border-radius:999px}
-body.on-claude .dock{opacity:0;pointer-events:none}
-body.on-claude .dock *{pointer-events:none!important}
-body.on-claude .pager{bottom:calc(var(--bottom) + 9px)}
-body.on-claude .pager i{position:relative;pointer-events:auto}
-body.on-claude .pager i::after{content:"";position:absolute;inset:-9px -4px}
 #pages,.dock{transition:opacity .25s ease}
 .field{min-width:0}.close{flex:none}
 .pad-body{flex:1;overflow-y:auto;padding:4px 18px calc(var(--bottom) + 30px);scrollbar-width:none}
@@ -659,8 +645,6 @@ body.liquid .bubble{right:4px;bottom:auto;top:calc(100% - 4px);border-radius:18p
 <script src="/talk.js"></script>
 <script src="/board.js"></script>
 <div id="pages">
-<!-- The left page as Claude Code (G.claude): resting here opens the AI 브라우저 at claude.ai/code; this card shows meanwhile. -->
-<section class="page claude" id="claudePage" aria-label="Claude Code" hidden><div class="claude-ph"><b>Claude Code</b><small>AI 브라우저로 여는 중</small><button class="claude-open" id="claudeOpen">AI 브라우저에서 열기</button></div></section>
 <section class="page" id="todayPage"><div class="inner">
   <div class="page-title"><h2>Today <em>Brief</em></h2><span id="todayDate"></span></div>
   <div class="today" id="today"></div>
@@ -919,27 +903,17 @@ function settlePages() {
   if (Math.abs(at - left) > 0.5) { pagesBox.scrollTo({left, behavior: "instant"}); if (i !== pageAt) { pageAt = i; dotsAt(i); } }
 }
 function toPage(i, smooth) { pageAt = i; pagesBox.scrollTo({left: i * pagesBox.getBoundingClientRect().width, behavior: smooth ? "smooth" : "instant"}); dotsAt(i); if (typeof frames === "function") frames(); if (!smooth) tellLeft(true); }
-function dotsAt(i) { Array.from(el("dots").children).forEach((d, k) => d.classList.toggle("on", k === i)); document.body.classList.toggle("on-custom", i >= 2); document.body.classList.toggle("on-claude", CLAUDE && i === 0); reportLp(); }
-/*
-  왼쪽 · Claude Code (준: "홈화면 왼쪽 페이지 자체를 내 ai브라우저로 https://claude.ai/code 이페이지를 띄울 수 있어?", "왼쪽 페이지는 하단
-  독 없애고", "내 들퍼레 ai 브라우저가 안 뜨고 클로드 페이지만 떠"): claude.ai cannot be put in a frame, so coming to rest on this first
-  page opens the AI 브라우저 itself there (HomeActivity's ClaudePage), and the pages go back to 홈 under it (toHome). The app is
-  told where the first page is (the scroll in pages: 0 shown, 1 a page away), whether the swipe has ended and whether Launchpad
-  covers the pages; only while the left page is in reach, and once on settling. 오늘 is not shown meanwhile (화면 꾸미기 brings it back).
-*/
-let CLAUDE = !!G.claude, leftSent = "", leftAt = 1, leftSettled = true, leftCovered = false, leftTimer = 0, leftShotAt = 0, backUntil = 0;
-function leftPage() { el("claudePage").hidden = !CLAUDE; el("todayPage").hidden = CLAUDE; }
+function dotsAt(i) { Array.from(el("dots").children).forEach((d, k) => d.classList.toggle("on", k === i)); document.body.classList.toggle("on-custom", i >= 2); reportLp(); }
+// Tell the app when Home is stable enough to refresh the Home transition preview.
+let leftSent = "", leftAt = 1, leftSettled = true, leftCovered = false, leftTimer = 0;
 function tellLeft(settled) {
-  if (!B || !CLAUDE || pagesBox.clientWidth < 50) return;
-  // Just sent back to 홈 from a light pull (leftPull): a fling the phone had already begun is not a way to the left page.
-  if (Date.now() < backUntil) { if (settled && pagesBox.scrollLeft < pagesBox.getBoundingClientRect().width * 0.9) toPage(1, true); return; }
+  if (!B || pagesBox.clientWidth < 50) return;
   const f = Math.round(pagesBox.scrollLeft / Math.max(1, pagesBox.clientWidth) * 1000) / 1000, covered = document.body.classList.contains("covered");
   if (!settled && f >= 1 && leftAt >= 1) return; // far from it, and staying so
   const key = f + "/" + !!settled + "/" + covered; if (key === leftSent) return;
   leftSent = key; leftAt = f; leftSettled = !!settled; leftCovered = covered;
   B.left(f, !!settled, covered);
 }
-leftPage();
 pagesBox.addEventListener("scroll", () => {
   // Shrunk to nothing while hidden: its scroll says nothing about the page it is on.
   if (pagesBox.clientWidth < 50) return;
@@ -949,22 +923,15 @@ pagesBox.addEventListener("scroll", () => {
 pagesBox.addEventListener("scrollend", () => { clearTimeout(leftTimer); tellLeft(true); }, {passive: true});
 // Launchpad (or 퍼레와 대화) over the pages: the app's page steps aside, and comes back when it closes.
 new MutationObserver(() => { reportLp(); if (document.body.classList.contains("covered") !== leftCovered) tellLeft(leftSettled); }).observe(document.body, {attributes: true, attributeFilter: ["class"]});
-// The dots under Claude Code's page: a tap turns to that page (its own sideways swipes are the site's).
-el("dots").addEventListener("click", e => {
-  const d = e.target.closest("i"); if (!d || !document.body.classList.contains("on-claude")) return;
-  const k = Array.from(el("dots").children).indexOf(d); if (k >= 0 && k !== pageAt) toPage(k, true);
-});
-el("claudeOpen").addEventListener("click", () => B && B.open("claude"));
 /*
   Pages turn only from a side (준: "홈화면에서 드래그는 양 가장자리에서 드래그할 때만 페이지가 넘어가게 해줘", "퍼레랑 놀다가 자꾸
   페이지가 넘어가서 그래"): a finger put down within EDGE of the left or right side and drawn mostly sideways moves the pages under
-  it, and on lifting they turn when drawn TURN of the way or flung (FLING px/ms that way), else go back; the left page, which opens
-  the AI 브라우저, only past LEFT_PULL and never by a fling (leftPull). Anywhere else a sideways drag is the page's own (퍼레, a toy,
+  it, and on lifting they turn when drawn TURN of the way or flung (FLING px/ms that way), else go back. Anywhere else a sideways drag is the page's own (퍼레, a toy,
   a widget) and never turns the page. Not while an icon is carried or a folder held; 퍼레 and the care card at a side keep it too.
 */
 const EDGE = 36, TURN = 0.25, FLING = 0.45;
-/** The most a pull must cover on a wide screen (an unfolded Fold): TURN and LEFT_PULL of 841px were 210px and 336px. */
-const TURN_MOST = 140, LEFT_MOST = 170;
+/** The most a pull must cover on a wide screen (an unfolded Fold). */
+const TURN_MOST = 140;
 /** The phone's back gesture moving the pages (launcher.backStart): {from, to, w}, {close: true} when back closes something, or null. */
 let sideBack = null;
 /** Snapping is off while the pages move under the finger and through the turn after it (#pages.swiping). */
@@ -1006,28 +973,12 @@ function atSide(x, w) { return x <= EDGE || x >= w - EDGE; }
     if (!cancelled && dx) {
       const way = dx > 0 ? -1 : 1;
       if (Math.abs(dx) >= Math.min(TURN * s.w, TURN_MOST) || Math.abs(s.v) >= FLING && Math.sign(s.v) === Math.sign(dx)) to = from + way;
-      // The left page opens the AI 브라우저: only a real pull takes the pages there (leftPull), never a flick.
-      const pull = leftPull(s.left0, pagesBox.scrollLeft, dx);
-      if (pull != null) { to = pull; if (pull === 1) { backUntil = Date.now() + 500; setTimeout(() => tellLeft(true), 520); } }
     }
     toPage(Math.max(0, Math.min(1 + PAGES.length, to)), true); swiping(false);
   };
   pagesBox.addEventListener("touchend", e => end(e.changedTouches[0], false), {passive: true});
   pagesBox.addEventListener("touchcancel", () => end(null, true), {passive: true});
 })();
-/*
-  The left page opens the AI 브라우저, so a light touch must not carry the pages there (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도
-  왼쪽으로 휙 넘어가져"): the phone's snap flings a short flick a whole page. From 홈, toward the left page: the page goes there only when
-  the finger has pulled it LEFT_PULL of the way, else back to 홈 at once (before the fling reaches EARLY, where the browser opens). The
-  page to turn to, or null when it is not such a pull (another page, the other way, the pages did not move).
-*/
-const LEFT_PULL = 0.4;
-function leftPull(from, now, dx) {
-  if (!CLAUDE || dragging || holding || document.body.classList.contains("covered")) return null;
-  const w = pagesBox.getBoundingClientRect().width; if (!w || Math.round(from / w) !== 1) return null;
-  if (from - now <= 6 || dx <= 0) return null;
-  return dx >= Math.min(LEFT_PULL * w, LEFT_MOST) ? 0 : 1;
-}
 /*
   The user's own pages to the right of 홈 (준: "들퍼레 홈 화면 우측 페이지들을 커스터마이징 할 수 있게"): a piece or one of their
   pages in a sandboxed frame, full screen under the dock. A thin strip at each edge always swipes the pages (a page that takes
@@ -2587,7 +2538,7 @@ window.launcher = {
     let to = -1;
     if (/^(홈|홈화면|처음|메인|home)$/.test(n)) to = 1;
     // The left page, 오늘 or Claude Code (whichever it is now).
-    else if (/^(오늘|투데이|today|맨왼쪽|왼쪽끝|클로드|클로드코드|claude|claudecode|claude코드)(페이지|화면)?$/.test(n)) to = 0;
+    else if (/^(오늘|투데이|today|맨왼쪽|왼쪽끝)(페이지|화면)?$/.test(n)) to = 0;
     else if (/^(맨오른쪽|오른쪽끝|마지막)/.test(n)) to = last;
     else if (/^(오른쪽|다음|옆|right|next)/.test(n)) to = Math.min(last, pageAt + 1);
     else if (/^(왼쪽|이전|left|prev)/.test(n)) to = Math.max(0, pageAt - 1);
@@ -2619,18 +2570,8 @@ window.launcher = {
   lp(cmd) { pagesBox.querySelectorAll(".page.custom iframe").forEach(f => { try { if (f.getAttribute("src") && new URL(f.src).origin === LP_ORIGIN) f.contentWindow.postMessage({gyeot: "lp", cmd: String(cmd)}, LP_ORIGIN); } catch (e) {} }); return true; },
   /** The pages to the right changed (화면 꾸미기). */
   pages(list) { drawPages(list); },
-  /** 화면 꾸미기's 왼쪽 페이지 switch: Claude Code (on) or 오늘 again; the app is told where the page is now. */
-  claude(on) { CLAUDE = !!on; leftPage(); dotsAt(pageAt); leftSent = ""; leftAt = 0; tellLeft(true); return true; },
   /** 퍼레와 대화's model chip: the brain chosen now. */
   brain(name) { BRAIN = String(name || ""); drawBrain(); return true; },
-  /** The AI 브라우저's picture as last left (its time; 0: none): loaded first, then shown on the left page, never a blank between. */
-  leftShot(at) {
-    if (!at || at === leftShotAt) return true; leftShotAt = at;
-    const img = new Image(); img.onload = () => { const p = el("claudePage"); p.style.backgroundImage = "url('" + img.src + "')"; p.classList.add("shot"); };
-    img.src = "/left.jpg?t=" + at; return true;
-  },
-  /** The AI 브라우저 came over the left page: 홈 under it at once, so coming back lands there. */
-  toHome() { if (el("pad").classList.contains("on")) closePad(); toPage(1, false); setTimeout(settlePages, 700); return true; },
   /** window.gyeot's answer for one of the user's own pages (its src): to that page's frame alone, at its own origin. */
   bridgeReply(src, message) {
     const i = PAGES.findIndex(p => p.src === src), f = i < 0 ? null : pagesBox.querySelectorAll(".page.custom iframe")[i];

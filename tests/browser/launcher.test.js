@@ -1306,55 +1306,27 @@ async function open(browser, at, bridge, pages, scale, config) {
   });
   await own.ctx.close();
 
-  // 준, 2026-11-28: "홈화면 왼쪽 페이지 자체를 내 ai브라우저로 https://claude.ai/code 이페이지를 띄울 수 있어?", "왼쪽 페이지는 하단 독
-  // 없애고", "내 들퍼레 ai 브라우저가 안 뜨고 클로드 페이지만 떠"): the page reports where it is; resting on the left page the app
-  // opens the AI 브라우저 there and the pages go back to 홈 under it.
+  // Old launcher config must not resurrect a browser page; Today remains beside Home.
   const SHOTS = process.env.LAUNCHER_SHOTS || path.join(require('os').tmpdir(), 'leftpage');
   const left = await open(browser, '2026-11-28T11:00:00+09:00', true, null, 2, { claude: true, brain: 'GPT-6 Luna · Light' });
-  await check('왼쪽 · Claude Code: the first page is its place (오늘 not shown); the page tells the app where it is mid-swipe and settled, and when Launchpad covers it; no dock there; the dots stay low and a tap on one turns the page', async () => {
+  await check('the left page stays Today and the browser shortcut is still present', async () => {
+    const p = left.page;
+    const initial = await p.evaluate(() => ({ browserPage: !!el('claudePage'), first: el('pages').firstElementChild.id, dots: el('dots').children.length }));
+    assert.deepStrictEqual(initial, { browserPage: false, first: 'todayPage', dots: 3 });
+    await p.evaluate(() => { window._calls.length = 0; toPage(0, false); });
+    assert.strictEqual(await p.evaluate(() => pageAt), 0);
+    assert(!(await p.evaluate(() => window._calls)).some(([name]) => name === 'open'), 'the left page does not open an activity');
+    assert.strictEqual(await p.evaluate(() => launcher.goPage('Claude Code')), false);
+    await p.evaluate(() => launcher.goPage('홈'));
+    const shortcut = p.locator('#shorts [data-short=browser]');
+    assert(await shortcut.isVisible(), 'the browser shortcut remains on Home');
+    await shortcut.evaluate(button => button.click());
+    assert((await p.evaluate(() => window._calls)).some(([name, args]) => name === 'open' && JSON.parse(args)[0] === 'browser'), 'the shortcut still asks the app to open its browser');
+  });
+  await check('Today and Home stay aligned, edge swipes and custom pages still work', async () => {
     const p = left.page; fs.mkdirSync(SHOTS, { recursive: true });
     const reports = () => p.evaluate(() => window._calls.filter(c => c[0] === 'left').map(c => JSON.parse(c[1])));
-    const last = async () => (await reports()).pop();
     const settle = async () => { for (let i = 0; i < 6; i++) { await p.waitForTimeout(40); await p.clock.runFor(100); } };
-    const until = async (test, why) => { for (let i = 0; i < 60; i++) { if (await test()) return; await p.waitForTimeout(50); await p.clock.runFor(100); } assert.fail(why); };
-    const s = await p.evaluate(() => ({ claude: !el('claudePage').hidden, today: !el('todayPage').hidden, first: el('pages').firstElementChild.id, dots: el('dots').children.length }));
-    assert.deepStrictEqual(s, { claude: true, today: false, first: 'claudePage', dots: 3 }, 'Claude Code in 오늘\'s place');
-    await settle();
-    assert.deepStrictEqual(await last(), [1, true, false], 'on 홈 at first, settled (the app makes nothing yet)');
-    // Halfway: told as it moves.
-    await p.evaluate(() => { window._calls.length = 0; pagesBox.style.scrollSnapType = 'none'; pagesBox.scrollLeft = pagesBox.clientWidth / 2; });
-    await settle();
-    const half = await reports();
-    assert(half.some(r => r[0] === 0.5 && r[1] === false && r[2] === false), 'its place mid-swipe: ' + JSON.stringify(half));
-    await p.screenshot({ path: path.join(SHOTS, 'home-left-half.png') });
-    // Settled on it: no dock (its touches too), the dots low in the strip under the app's page.
-    await p.evaluate(() => { pagesBox.style.scrollSnapType = ''; toPage(0, false); });
-    await settle();
-    assert.deepStrictEqual(await last(), [0, true, false], 'settled on the left page');
-    const there = await p.evaluate(() => {
-      const r = el('shelf').getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), dots = el('dots').getBoundingClientRect();
-      return { dock: getComputedStyle(document.querySelector('.dock')).opacity, hit: !!(at && at.closest && at.closest('.dk')), onClaude: document.body.classList.contains('on-claude'),
-        dots: getComputedStyle(el('dots')).opacity, fromBottom: innerHeight - dots.bottom, height: dots.height, at: [...el('dots').children].map(i => { const b = i.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }) };
-    });
-    assert(there.onClaude && there.dock === '0' && !there.hit, 'no dock on the left page: ' + JSON.stringify(there));
-    assert(there.dots === '1' && there.fromBottom >= 16 && there.fromBottom + there.height <= 16 + 24, 'the dots in the strip over the system bar: ' + JSON.stringify(there));
-    await p.screenshot({ path: path.join(SHOTS, 'left-page-no-dock.png') });
-    // A tap on 홈's dot turns to it; the dock is back there.
-    await p.touchscreen.tap(there.at[1][0], there.at[1][1]);
-    await until(async () => { const l = await last(); return await p.evaluate(() => pageAt) === 1 && l[0] === 1 && l[1]; }, 'the dot\'s tap turns to 홈');
-    const home = await p.evaluate(() => { const r = el('shelf').getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return { dock: getComputedStyle(document.querySelector('.dock')).opacity, hit: !!(at && at.closest && at.closest('.dk')), onClaude: document.body.classList.contains('on-claude') }; });
-    assert.deepStrictEqual(home, { dock: '1', hit: true, onClaude: false }, 'the dock again on 홈');
-    // Launchpad over the left page: the app is told (its page steps aside), and again when it closes.
-    await p.evaluate(() => toPage(0, false)); await settle();
-    await p.evaluate(() => launcher.pad(false)); await settle();
-    assert.deepStrictEqual(await last(), [0, true, true], 'covered');
-    await p.evaluate(() => launcher.back()); await settle();
-    assert.deepStrictEqual(await last(), [0, true, false], 'uncovered');
-    // The AI 브라우저 came over it (준: "내 들퍼레 ai 브라우저가 안 뜨고 클로드 페이지만 떠"): 홈 under it at once, so coming back lands there.
-    await p.evaluate(() => toPage(0, false)); await settle();
-    assert.strictEqual(await p.evaluate(() => launcher.toHome() && pageAt), 1, '홈 under the browser');
-    await settle(); assert.deepStrictEqual(await last(), [1, true, false], 'told: 홈');
     // Left a few pixels short of 홈 (the pages still moving when the browser came over and the home screen stopped drawing; 준:
     // "왼쪽으로 갔다 다시 홈으로 돌아오면 왼쪽에 줄이 생겨"): put right when the home screen is in front again.
     await p.evaluate(() => { pagesBox.style.scrollSnapType = 'none'; pagesBox.scrollLeft = pagesBox.getBoundingClientRect().width - 6; launcher.shown(); });
@@ -1365,19 +1337,19 @@ async function open(browser, at, bridge, pages, scale, config) {
     // The pages' own width changing (the window a little narrower while the AI 브라우저 was in front; 준: "전환할때 애니메는 없는데
     // 한번 덜컹거리는건 왜지?"): at 홈 exactly again in the next frame, with no window resize event to wait for.
     await p.evaluate(() => { toPage(1, false); pagesBox.style.scrollSnapType = 'none'; pagesBox.style.width = (innerWidth - 24) + 'px'; });
-    await p.waitForTimeout(120);
+    await p.screenshot();
     const narrow = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width]);
     assert(Math.abs(narrow[0] - narrow[1]) <= 1, 'at 홈 exactly in the narrower pages: ' + JSON.stringify(narrow));
     await p.evaluate(() => { pagesBox.style.width = ''; });
-    await p.waitForTimeout(120);
+    await p.screenshot();
     const wide = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width]);
     assert(Math.abs(wide[0] - wide[1]) <= 1, 'and again at the full width: ' + JSON.stringify(wide));
     // Shrunk to nothing while hidden, its scroll falling to 0 (the left page), then its width again (준: "심각한데": 0.4.685 came
     // back on the left page and turned to 홈 in sight): on 홈 at once, the app never told of the left page.
     await p.evaluate(() => { toPage(1, false); window._calls.length = 0; pagesBox.style.width = '0px'; });
-    await p.waitForTimeout(120);
+    await p.screenshot();
     await p.evaluate(() => { pagesBox.style.width = ''; });
-    await p.waitForTimeout(120);
+    await settle();
     const back = await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.getBoundingClientRect().width, pageAt]);
     assert(Math.abs(back[0] - back[1]) <= 1 && back[2] === 1, 'on 홈 again, not the left page: ' + JSON.stringify(back));
     assert(!(await reports()).some(r => r[0] < 0.9), 'the app never told of the left page: ' + JSON.stringify(await reports()));
@@ -1406,21 +1378,9 @@ async function open(browser, at, bridge, pages, scale, config) {
     const next = await p.evaluate(() => Math.min(2, 1 + PAGES.length));
     assert.strictEqual(await drag(width - 10, -width * 0.35), next, 'a drag from the right side turns to the next page (when there is one)');
     await p.evaluate(() => { toPage(1, false); }); await settle();
-    // A light pull from 홈 toward the left page goes back to 홈 (준: "왼쪽으로 넘어가는게 너무민감해 살짝건드려도 왼쪽으로 휙 넘어가져");
-    // only a pull of LEFT_PULL of the width goes there.
-    const pull = (frac) => drag(10, frac * width);
-    assert.strictEqual(await pull(0.15), 1, 'a light pull: back to 홈 exactly');
-    assert.strictEqual(await pull(0.3), 1, 'a third of the way: back to 홈');
-    // What the app last heard is 홈, settled: told again, or already so (the same words are not sent twice, and a pull that never
-    // left 홈 for the app tells it nothing new; CI failed now and then waiting for a new report).
-    try { await until(async () => (await p.evaluate(() => leftSent)).startsWith('1/true/'), 'the app told: 홈, settled'); }
-    catch (e) { throw new Error(e.message + ' ' + JSON.stringify((await reports()).slice(-8)) + ' ' + JSON.stringify(await p.evaluate(() => [pagesBox.scrollLeft, pagesBox.clientWidth, pagesBox.getBoundingClientRect().width, pageAt, leftSent]))); }
-    // A quick flick from the left side, short of LEFT_PULL: back to 홈, the app never told it neared the left page.
-    await p.evaluate(() => { window._calls.length = 0; toPage(1, false); window._calls.length = 0; });
-    assert.strictEqual(await drag(10, width * 0.2, 2), 1, 'a flick from the left side: back to 홈');
-    await settle();
-    assert(!(await reports()).some(r => r[0] <= 0.25), 'never told it neared the left page: ' + JSON.stringify(await reports()));
-    assert.strictEqual(await pull(0.45), 0, 'most of the way: the left page');
+    assert.strictEqual(await drag(10, width * 0.45), 0, 'from Home to Today');
+    assert.strictEqual(await p.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 3)?.closest('.page')?.id), 'todayPage');
+    assert(!(await p.evaluate(() => window._calls)).some(([name, args]) => name === 'open' && /claude/i.test(args)), 'a swipe never requests the old browser page');
     await p.evaluate(() => { toPage(1, false); pagesBox.style.scrollSnapType = ''; }); await settle();
     // The phone's back gesture from a side turns the page (준: "왼쪽 페이지 넘기기가 잘 안돼": the phone keeps most of each side for
     // its back gesture, so a swipe from the left edge seldom reached the page): HomeActivity hands its side and progress over.
@@ -1462,17 +1422,11 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => drawList());
     assert(await p.evaluate(() => el('chatModel').hidden), 'not on the list of talks');
     await p.evaluate(() => closePad()); await settle();
-    // 퍼레's home_page tool knows it by name.
     await p.evaluate(() => launcher.goPage('홈')); assert.strictEqual(await p.evaluate(() => pageAt), 1);
-    assert.strictEqual(await p.evaluate(() => launcher.goPage('Claude Code')), true); assert.strictEqual(await p.evaluate(() => pageAt), 0);
-    // 화면 꾸미기 turns it off: 오늘 again, with the dock, and the app is told nothing more.
-    await p.evaluate(() => { toPage(0, false); launcher.claude(false); window._calls.length = 0; }); await settle();
-    const off = await p.evaluate(() => ({ claude: !el('claudePage').hidden, today: !el('todayPage').hidden, onClaude: document.body.classList.contains('on-claude'), dock: getComputedStyle(document.querySelector('.dock')).opacity }));
-    assert.deepStrictEqual(off, { claude: false, today: true, onClaude: false, dock: '1' }, '오늘 back on the left');
-    await p.evaluate(() => { toPage(1, false); toPage(0, false); }); await settle();
-    assert.deepStrictEqual(await reports(), [], 'no reports while it is 오늘');
-    await p.evaluate(() => launcher.claude(true)); await settle();
-    assert.deepStrictEqual(await last(), [0, true, false], 'on again: told where it is at once');
+    assert.strictEqual(await p.evaluate(() => launcher.goPage('Claude Code')), false);
+    assert.strictEqual(await p.evaluate(() => launcher.goPage('오늘')), true);
+    assert.strictEqual(await p.evaluate(() => pageAt), 0);
+    await p.evaluate(() => launcher.goPage('홈')); await settle();
     assert.deepStrictEqual(left.errors, []);
   });
   await left.ctx.close();
