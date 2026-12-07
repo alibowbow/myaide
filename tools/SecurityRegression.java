@@ -37,7 +37,22 @@ public final class SecurityRegression {
         bankingApps();
         links();
         koreanDomains();
+        sharedLinks();
         System.out.println("Phone security regression checks passed");
+    }
+
+    private static void sharedLinks() {
+        String x = "https://x.com/example/status/123/video/1";
+        var found = SharedWebLinks.from("링크 · " + x + "\n" + x + "\nhttps://example.org/?one=2&two=3");
+        check(found.size() == 2, "duplicate shared links are one choice");
+        check(found.get(0).canOpen() && found.get(0).url().equals(x) && found.get(0).host().equals("x.com"), "exact X URL including the video path");
+        check(found.get(1).url().equals("https://example.org/?one=2&two=3"), "query remains intact");
+        check(SharedWebLinks.from("다른 앱으로 열기").isEmpty(), "plain chat is not a link");
+        check(SharedWebLinks.from("file:///tmp/a").isEmpty(), "non-web scheme stays nonlaunchable");
+        check(SharedWebLinks.from("https://upbit.com@offer.example").stream().noneMatch(SharedWebLinks.Link::canOpen), "misleading authority not launchable");
+        check(SharedWebLinks.from("https://example.org/app.apk").stream().noneMatch(SharedWebLinks.Link::canOpen), "installer downloads not launchable");
+        check(!SharedWebLinks.from("https://t.co/abc").get(0).warning().isEmpty(), "short-link caution is visible");
+        check(SharedWebLinks.from("HTTPS://example.org/path.").get(0).url().equals("https://example.org/path"), "scheme and pasted punctuation normalized");
     }
 
     /**

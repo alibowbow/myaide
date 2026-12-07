@@ -1,18 +1,23 @@
 package dev.jun.gyeot;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 import dev.jun.gyeot.core.Brand;
+import dev.jun.gyeot.core.SharedWebLinks;
+import java.util.List;
 import static dev.jun.gyeot.Ui.*;
 
 /**
  * 공유로 받기: another app's 공유 hands text or an address to this app. A see-through screen shows one sheet over that
- * app: send it to the main chat asking for a summary, or put it in the message box to add words first. Either way the
- * main chat opens; nothing is sent until one of the two is tapped, and closing the sheet does nothing.
+ * app. A shared URL can open directly, or the user can explicitly send shared text to their chat or draft it.
+ * Nothing opens or goes to an AI just because another app sent this activity an intent.
  */
 public final class ShareActivity extends Activity {
     /** The most of a shared text that is taken; the rest is cut with a note. */
@@ -38,6 +43,8 @@ public final class ShareActivity extends Activity {
         String preview = text.replace('\n', ' '); if (preview.length() > 120) preview = preview.substring(0, 120) + "…";
         Ui.Sheet sheet = ui.selectionSheet(Brand.NAME + "에 보내기", preview);
         sheet.primary.setVisibility(View.GONE);
+        List<SharedWebLinks.Link> links = SharedWebLinks.from(text);
+        if (!links.isEmpty()) addLinkActions(ui, sheet, links);
         LinearLayout group = ui.group();
         ui.addRow(group, ui.listRow(R.drawable.ic_sparkle, INDIGO, "정리해 달라고 보내기", "메인 대화에 보내고 바로 답을 받아요", null, () -> {
             try { store.mainAssistant.enqueue(text + "\n\n" + ASK); }
@@ -57,6 +64,42 @@ public final class ShareActivity extends Activity {
         sheet.setOnDismissListener(d -> finish());
         sheet.show();
     }
+    private void addLinkActions(Ui ui, Ui.Sheet sheet, List<SharedWebLinks.Link> links) {
+        LinearLayout group = ui.group();
+        SharedWebLinks.Link one = links.get(0);
+        boolean single = links.size() == 1;
+        if (single && !one.canOpen()) {
+            ui.addRow(group, ui.listRow(R.drawable.ic_lock, MUTED, "바로 열 수 없는 링크", one.refusal(), null, null), true);
+        } else {
+            String hint = single ? (one.warning().isEmpty() ? one.host() : one.warning()) : links.size() + "개 링크 중 선택";
+            ui.addRow(group, ui.listRow(R.drawable.ic_browser, BLUE, "들퍼레 새 탭에서 열기", hint, null,
+                () -> chooseLink(sheet, links, true)), true);
+            ui.addRow(group, ui.listRow(R.drawable.ic_globe, INDIGO, "다른 앱에서 열기", "브라우저 또는 링크를 지원하는 앱 선택", null,
+                () -> chooseLink(sheet, links, false)), true);
+        }
+        sheet.body.addView(group);
+    }
+
+    private void chooseLink(Ui.Sheet sheet, List<SharedWebLinks.Link> links, boolean inside) {
+        if (links.size() == 1) { openLink(sheet, links.get(0), inside); return; }
+        String[] labels = links.stream().map(link -> (link.canOpen() ? "" : "열 수 없음 · ") + link.url()
+            + (link.warning().isEmpty() ? "" : "\n" + link.warning())).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("열 링크 선택").setItems(labels,
+            (dialog, i) -> openLink(sheet, links.get(i), inside)).setNegativeButton("취소", null).show();
+    }
+
+    private void openLink(Ui.Sheet sheet, SharedWebLinks.Link link, boolean inside) {
+        if (!link.canOpen()) { Toast.makeText(this, link.refusal(), Toast.LENGTH_SHORT).show(); return; }
+        try {
+            if (inside) BrowserActivity.openSharedWeb(this, link.url());
+            else startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(link.url()))
+                .addCategory(Intent.CATEGORY_BROWSABLE), "링크를 열 앱 선택"));
+            sheet.dismiss();
+        } catch (ActivityNotFoundException | IllegalArgumentException | SecurityException failed) {
+            Toast.makeText(this, "링크를 열 수 없어요.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void open(Ui.Sheet sheet) {
         startActivity(new Intent(this, MainActivity.class).putExtra(MainNavigation.TARGET, "chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         sheet.dismiss();
