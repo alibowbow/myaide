@@ -102,7 +102,7 @@ public final class NoticeActions {
         String t = flat(title), x = flat(text);
         if (t.matches("[\\d\\s+\\-()#*]*")) t = ""; // a text message's sender number is not its title
         String all = (t + "\n" + x).strip();
-        if (all.isBlank() || Deliveries.app(pkg, label)) return null;
+        if (all.isBlank() || Notices.feedRecommendation(pkg, label, all) || Deliveries.app(pkg, label)) return null;
         if (Notices.secret(TICKET_CODE.matcher(all).replaceAll(" "))) return null;
         if (MONEY_APP.matcher((pkg == null ? "" : pkg) + " " + (label == null ? "" : label)).find()) return null;
         // A card's approval, a transfer, a balance: money, whatever shop it names.
@@ -119,7 +119,7 @@ public final class NoticeActions {
      */
     public static String unread(String pkg, String label, String title, String text) {
         String all = flat(title) + " " + flat(text);
-        if (Deliveries.app(pkg, label) || Notices.secret(TICKET_CODE.matcher(all).replaceAll(" ")) || Notices.ad(all) || PROMO.matcher(all).find()) return "";
+        if (Notices.feedRecommendation(pkg, label, all) || Deliveries.app(pkg, label) || Notices.secret(TICKET_CODE.matcher(all).replaceAll(" ")) || Notices.ad(all) || PROMO.matcher(all).find()) return "";
         boolean chat = messenger(pkg, label);
         if (PARCEL_WORD.matcher(all).find() && (SHOP.matcher(all + " " + pkg + " " + label).find()) && (!chat || formal(all))) return "택배";
         if (BOOK_WORD.matcher(all).find() && CONFIRM.matcher(all).find() && (!chat || formal(all))) return "예약";
@@ -575,7 +575,8 @@ public final class NoticeActions {
     private static String cut(String s, int most) { s = s == null ? "" : s.strip(); return s.length() > most ? s.substring(0, most) + "…" : s; }
     /** The act still worth having, or null: a parcel out today until the day ends, one come for six hours; a booking or plan until an hour after it begins. */
     public static Act current(Act a, long now, ZoneId zone) {
-        if (a == null || now < a.at() - 60_000L) return a;
+        if (a == null || Notices.feedRecommendation(a.app(), a.name(), a.text())) return null;
+        if (now < a.at() - 60_000L) return a;
         long since = now - a.at();
         switch (a.kind()) {
             case PARCEL -> {

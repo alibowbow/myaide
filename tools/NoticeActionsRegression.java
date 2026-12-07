@@ -28,6 +28,7 @@ final class NoticeActionsRegression {
 
     public static void main(String[] args) {
         parcels();
+        tiktokRecommendations();
         bookings();
         plans();
         neverRead();
@@ -80,6 +81,23 @@ final class NoticeActionsRegression {
         check(read("com.sampleapp", "배달의민족", "", "배달이 완료되었어요. 맛있게 드세요!") == null, "food is Deliveries'");
         check(read("com.coupang.mobile.eats", "쿠팡이츠", "", "배달 파트너가 음식을 픽업했습니다") == null, "쿠팡이츠 is Deliveries'");
         check(read("com.coupang.mobile", "쿠팡", "", "반품 회수가 완료되었습니다") == null, "a return");
+    }
+
+    static void tiktokRecommendations() {
+        String pkg = "com.ss.android.ugc.trill", title = "사용자 님을 위한 추천";
+        String text = "피겨 팔이 부러졌는데 택배사에서 어떻게 책임 질지 난감해요";
+        same("", NoticeActions.unread(pkg, "TikTok", "", title + " " + text + " click_push_re"), "a feed push is not a failed parcel");
+        check(read(pkg, "TikTok", title, "택배 배송 완료됐다니 놀라운 이야기") == null, "parcel stage words in a suggested video are not an actual parcel");
+        check(read("com.zhiliaoapp.musically", "TikTok", "Recommended for you", "네이버 예약 확정 12월 1일 18:30") == null, "a recommendation cannot become a booking");
+        Notices.Notice feed = new Notices.Notice(pkg, "TikTok", title, text, AT);
+        check(!Notices.keep(feed), "do not keep the feed push in the assistant's notice stream");
+        check(Notices.worth(List.of(feed)).isEmpty(), "the feed push is not surfaced");
+        check(Notices.load(Notices.save(List.of(feed)), AT).isEmpty(), "ignore the feed push in existing stored notices too");
+        Notices.Notice order = new Notices.Notice(pkg, "TikTok", "TikTok Shop", "주문하신 택배가 배송 완료되었습니다.", AT);
+        check(Notices.keep(order), "do not filter genuine Shop notices");
+        parcel(pkg, "TikTok", order.title(), order.text(), NoticeActions.DONE, "TikTok");
+        parcel(SMS, "메시지", "[CJ대한통운]", "고객님의 택배가 배송 출발했습니다.", NoticeActions.OUT, "CJ대한통운");
+        check(!Notices.feedRecommendation(SMS, "메시지", title + " " + text), "the rule is scoped to TikTok");
     }
 
     private static NoticeActions.Act booked(String pkg, String label, String title, String text, String sort) {
