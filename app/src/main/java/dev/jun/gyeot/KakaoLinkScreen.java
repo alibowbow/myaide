@@ -28,7 +28,7 @@ final class KakaoLinkScreen {
     private KakaoLinkScreen() {}
 
     static Snapshot read(PhoneService service, KakaoChatScreen.Scan scan) {
-        if (scan != null) { scan.nodes=0; scan.lists=0; scan.texts=0; scan.fields=0; scan.photos=0; }
+        if (scan!=null) scan.clear();
         try { return read(KakaoChatScreen.root(service), scan); } catch (RuntimeException changed) { return EMPTY; }
     }
     static boolean kakao(AccessibilityNodeInfo n) {
@@ -45,7 +45,14 @@ final class KakaoLinkScreen {
     }
     private static boolean preview(String id) {
         return id.contains("scrap") || id.contains("opengraph") || id.contains("open_graph")
-            || id.contains("link_preview") || id.startsWith("og_");
+            || id.startsWith("og_") || id.matches(".*(?:link|url|web)_?(?:preview|card|scrap|container|bubble|attachment|thumbnail|title|domain)(?:_.*)?")
+            || id.matches("(?:preview|attachment)_(?:link|url|web)(?:_.*)?");
+    }
+    private static boolean cardRole(AccessibilityNodeInfo n) {
+        String role=String.valueOf(n.getExtras().getCharSequence("AccessibilityNodeInfo.roleDescription"));
+        String label=String.valueOf(n.getContentDescription()).strip();
+        return role.matches("(?i)link|링크") || label.matches("(?i)(?:웹 ?)?링크(?: 미리보기| 카드| 열기)?|link preview|open link")
+            || String.valueOf(n.getClassName()).matches("(?i).*(?:scrapview|linkpreview|opengraph).*");
     }
     private static boolean blocked(String id) {
         return id.matches(".*(?:profile|avatar|toolbar|composer|chat_input|edit_text|notice|banner|search_bar|share_button|forward_button).*");
@@ -72,11 +79,12 @@ final class KakaoLinkScreen {
         final Map<String,Domain> domains = new LinkedHashMap<>();
         final Set<String> captions = new LinkedHashSet<>();
         final int top; int index = -1; boolean cardView, messageView, photoView;
+        AccessibilityNodeInfo anchor;
         String previous = "";
         Row(AccessibilityNodeInfo n, AccessibilityNodeInfo list, int top) { root=n; this.list=list; this.top=top; }
         void text(AccessibilityNodeInfo node, CharSequence raw) {
             if (raw==null || raw.length()==0) return;
-            String text=raw.toString().strip();
+            String text=KakaoChatPreview.body(raw.toString());
             if (text.isEmpty()) return;
             var links=KakaoDeskLinks.links(raw);
             // Some virtual layouts publish the wrapped query on the immediately following text node.
@@ -108,36 +116,39 @@ final class KakaoLinkScreen {
         for (int visits=0; !queue.isEmpty() && visits<900; visits++) {
             Item frame=queue.removeFirst(); var n=frame.node(); if (!kakao(n) || n.isPassword()) continue;
             String key=id(n), type=String.valueOf(n.getClassName());
-            if (type.contains("WebView")) continue;
+            if (type.contains("WebView")) { if (scan!=null) scan.web=true; continue; }
             if (scan!=null) scan.nodes++;
             if (n.isEditable() || type.endsWith("EditText") || key.matches("(?:message|chat)_edit(_text)?")) {
                 if (n.isVisibleToUser() && frame.list()==null) { composer=true; if (scan!=null) scan.fields++; }
                 continue;
             }
-            if (key.matches("(?:toolbar_title|action_?bar_title|room_title|chat_?room_(?:name|title)|chat_title|title)") && frame.list()==null && n.getText()!=null) {
-                room=n.getText().toString().strip(); roomMarker=!room.isEmpty();
-            }
+            String heading=KakaoTimeline.roomName(n,window,frame.list()!=null);
+            if (!heading.isBlank()) { room=heading; roomMarker=true; }
             // Inspect toolbar/composer descendants only for structural markers. Their text is never a link candidate.
             boolean controls=frame.controls() || (frame.list()==null && (key.contains("toolbar") || key.contains("composer") || key.contains("chat_input")));
             if (!controls && blocked(key)) continue;
             var list=frame.list(); Row row=frame.row();
             Rect box=new Rect(); n.getBoundsInScreen(box);
             boolean visible=n.isVisibleToUser() && !box.isEmpty() && Rect.intersects(window,box);
-            if (!controls && list==null && isList(n)) {
-                list=n; row=null; if (scan!=null) scan.lists++;
+            var container=controls?list:KakaoTimeline.container(n,list);
+            if (container!=null && KakaoTimeline.auxiliary(container)) { if (scan!=null && container==n) scan.lists++; continue; }
+            if (!controls && container!=list) {
+                list=container; row=null; if (scan!=null) scan.lists++;
             } else if (!controls) {
                 boolean message=KakaoChatPreview.messageId(n.getViewIdResourceName());
-                if (row==null && (list!=null || preview(key) || message || (visible && !n.equals(root) &&
+                boolean preview=preview(key) || cardRole(n);
+                if (row==null && (list!=null || preview || message || (visible && !n.equals(root) &&
                     (n.isClickable() || n.isLongClickable() || n.getText()!=null || n.getContentDescription()!=null)))) {
                     row=new Row(n,list,box.top); rows.add(row);
                 }
                 if (row!=null) {
-                    row.cardView |= preview(key); row.messageView |= message;
+                    row.cardView |= preview && visible; row.messageView |= message && visible;
+                    if (visible && preview && row.anchor==null) row.anchor=n;
                     if (visible && KakaoDeskPhoto.attachment(type,n.getViewIdResourceName(),n.getContentDescription())) row.photoView=true;
                     if (n.getCollectionItemInfo()!=null) row.index=n.getCollectionItemInfo().getRowIndex();
                     if (visible) {
                         row.text(n,n.getText()); row.text(n,n.getContentDescription());
-                        if (preview(key) || message) {
+                        if (row.cardView || message) {
                             for (String name : URL_KEYS) {
                                 Object value=n.getExtras().get(name);
                                 if (value instanceof String || value instanceof Uri) {
@@ -155,26 +166,34 @@ final class KakaoLinkScreen {
         }
         var urls=new LinkedHashSet<String>(); var cards=new ArrayList<Card>(); var messages=new ArrayList<Message>();
         rows.sort(Comparator.comparingInt(r -> r.top));
-        AccessibilityNodeInfo timeline=null; boolean multiple=false;
+        var evidence=new java.util.LinkedHashMap<AccessibilityNodeInfo,Integer>();
+        for (Row r:rows) if (r.list!=null && (r.messageView || r.cardView || r.photoView || !r.urls.isEmpty() || !r.domains.isEmpty()))
+            evidence.merge(r.list,r.messageView||r.cardView?3:1,Integer::sum);
+        var timeline=KakaoTimeline.best(evidence);
+        if (scan!=null) { scan.timeline(timeline,room); scan.ambiguous=timeline==null && evidence.size()>1; }
         for (Row r : rows) {
-            if (!composer && !r.cardView && !(roomMarker && r.list!=null) && !r.messageView) continue;
+            if (timeline!=null && r.list!=null && !timeline.equals(r.list)) continue;
+            boolean chatList=r.list!=null && KakaoTimeline.named(r.list);
+            boolean clickablePreview=r.list!=null && !r.captions.isEmpty() && r.domains.values().stream().anyMatch(d ->
+                target(d.label(),r.root,false)!=null || target(d.label(),r.root,true)!=null);
+            if (!composer && !r.cardView && !clickablePreview && !(roomMarker && r.list!=null) && !r.messageView && !chatList) continue;
             if (r.list==null && !r.messageView && !r.cardView && (!composer || !roomMarker)) continue;
-            if (r.urls.isEmpty() && r.domains.isEmpty() && (r.list==null || (r.captions.isEmpty() && !r.photoView))) continue;
+            if (r.urls.isEmpty() && r.domains.isEmpty() && !r.cardView && (r.list==null || (r.captions.isEmpty() && !r.photoView))) continue;
             String title=r.photoView && r.captions.isEmpty() ? "사진" : r.title();
-            var message=new Message(r.index, title + "\n" + String.join(" ",r.domains.keySet()), "", List.copyOf(r.urls));
-            if (r.list!=null) {
-                if (timeline!=null && !timeline.equals(r.list)) multiple=true;
-                timeline=r.list; messages.add(message);
-            }
+            var message=new Message(r.index,title+"\n"+String.join(" ",r.domains.keySet()),"",List.copyOf(r.urls));
+            if (timeline!=null && timeline.equals(r.list)) messages.add(message);
             urls.addAll(r.urls);
-            for (Domain d : r.domains.values()) {
+            if (r.urls.isEmpty() && r.domains.isEmpty() && r.cardView && r.anchor!=null)
+                r.domains.put("",new Domain("",r.anchor));
+            for (Domain d:r.domains.values()) {
                 if (r.urls.stream().anyMatch(url -> d.host().equalsIgnoreCase(Uri.parse(url).getHost()))) continue;
-                cards.add(new Card(root.getWindowId(),room,message,d.host(),KakaoDeskCore.clean(title,90),
-                    target(d.label(),r.root,false),target(d.label(),r.root,true)));
+                var press=target(d.label(),r.root,true); var click=target(d.label(),r.root,false);
+                cards.add(new Card(root.getWindowId(),room,message,d.host(),KakaoDeskCore.clean(title,90),click,press));
             }
+            if (r.photoView && scan!=null) scan.photos++;
         }
-        if (scan!=null) scan.texts=messages.size();
-        var page = timeline==null || multiple || messages.isEmpty() ? null : new KakaoChatScreen.Page(root.getWindowId(),room,timeline,messages,List.copyOf(urls),List.of());
+        if (scan!=null) { scan.texts=messages.size()-Math.min(scan.photos,messages.size()); scan.cards=cards.size(); scan.addresses=urls.size(); }
+        var page = timeline==null || messages.isEmpty() ? null : new KakaoChatScreen.Page(root.getWindowId(),room,timeline,messages,List.copyOf(urls),List.of());
         return new Snapshot(page,List.copyOf(urls),List.copyOf(cards));
     }
     /** Rebind the action to a single, still-visible source card before sending a native tap. */

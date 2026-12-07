@@ -31,6 +31,22 @@ final class KakaoDeskLinks {
         inText(text, result);
         return List.copyOf(result);
     }
+    static List<String> clipLinks(android.content.ClipData.Item item) {
+        var targets = new LinkedHashSet<String>();
+        if (item.getUri() != null) add(targets, item.getUri().toString());
+        Intent nested = item.getIntent();
+        if (nested != null && Intent.ACTION_VIEW.equals(nested.getAction())) add(targets, nested.getDataString());
+        String html = item.getHtmlText();
+        if (html != null && html.length() <= 128_000)
+            inText(android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT), targets);
+        var plain = links(item.getText());
+        for (String address : plain) {
+            boolean label = KakaoLinkScreen.homeOnly(address) && targets.stream().anyMatch(full ->
+                !KakaoLinkScreen.homeOnly(full) && Uri.parse(address).getHost().equalsIgnoreCase(Uri.parse(full).getHost()));
+            if (!label) targets.add(address);
+        }
+        return List.copyOf(targets);
+    }
     static void inText(CharSequence text, Set<String> urls) {
         if (text == null || text.length() == 0) return;
         if (text instanceof Spanned spans) {

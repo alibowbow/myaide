@@ -131,6 +131,17 @@ public class KakaoRecentTests {
         assertEquals(List.of("네", "네"), out.get(0).lines().subList(6, 8));
         assertEquals(3, start.get());
     }
+    @Test public void positionOnlyListFetchesTwentyAndReturnsToTheSameViewport() {
+        var start=new AtomicInteger(3); var list=list(start);
+        list.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        list.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        var out=new ArrayList<KakaoChatScreen.Result>();
+        KakaoChatScreen.recent(()->page(list,start.get(),"모임"),()->true,out::add);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
+        assertEquals(1,out.size()); assertEquals(20,out.get(0).entries().size());
+        assertEquals(10,out.get(0).entries().get(0).row()); assertEquals(29,out.get(0).entries().get(19).row());
+        assertEquals(3,start.get());
+    }
     @Test public void switchRoomDuringReadDiscardsPreviousMessages() {
         AtomicInteger start = new AtomicInteger(22), reads = new AtomicInteger();
         var list = list(start); List<KakaoChatScreen.Result> out = new ArrayList<>();

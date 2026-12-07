@@ -63,9 +63,15 @@ public class KakaoDeskTests {
             assertNotEquals("outside touches still reach KakaoTalk", 0, attrs.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
             assertNotEquals("notification previews aren't included in screen sharing", 0, attrs.flags & WindowManager.LayoutParams.FLAG_SECURE);
             button(panel, "매크로").performClick();
-            for (String label : List.of("최근 대화 문장 복사", "최근 링크 모아 열기", "최근 사진 골라 분석", "내 매크로 만들기"))
+            for (String label : List.of("약속을 캘린더에", "질문 모아 답장 초안", "공감한 뒤 인용 답장", "내 매크로 만들기"))
                 assertNotNull(label, button(panel, label));
             button(panel, "← 작업대").performClick();
+            button(panel,"폰유즈").performClick();
+            assertNull(button(panel,"위로 스크롤")); assertNull(button(panel,"아래로 스크롤"));
+            assertNotNull(button(panel,"카톡에서 실행"));
+            button(panel,"GPT 디시전").performClick(); assertNotNull(button(panel,"✓ GPT 디시전"));
+            button(panel,"AI 모델").performClick(); assertNotNull(button(panel,"✓ AI 모델"));
+            button(panel,"← 작업대").performClick();
             assertNotNull(button(panel, "본문 검색"));
             var fifty = new KakaoTextSearch("a").fromLines(java.util.stream.IntStream.rangeClosed(1, 50).mapToObj(i -> i + " a").toList());
             ReflectionHelpers.callInstanceMethod(desk, "searchResults",

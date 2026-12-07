@@ -74,6 +74,37 @@ public class KakaoLinkTests {
         assertEquals(List.of(URL),s.urls()); assertTrue(s.cards().isEmpty());
         assertEquals(2,s.page().messages().size());
     }
+    @Test public void hiddenComposerWithThreeListsFindsOnlyTheNativeCardAndTheActualMessageText() {
+        var card=node("scrap_card",null,node("scrap_title","X에서 예시 님")); card.setLongClickable(true);
+        var quoted=node("reply_header",null,node("message_text","장식 문구"));
+        var msg=node("message_text",null); msg.setContentDescription("지민에게 답장\n답장\n회의 장소 알려줘\n답장 부탁해");
+        var list=node("chat_list",null,card,quoted,msg); list.setClassName("androidx.recyclerview.widget.RecyclerView");
+        var friends=node("friend_list",null,node("friend_profile",URL)); friends.setClassName("android.widget.ListView");
+        var side=node("drawer",null,node("scrap_card","다른 카드")); side.setClassName("androidx.recyclerview.widget.RecyclerView");
+        var root=node("root",null,friends,list,side); root.setPaneTitle("테스트 방");
+        var scan=new KakaoChatScreen.Scan(); var snapshot=KakaoLinkScreen.read(root,scan);
+        assertEquals(0,scan.fields); assertEquals(3,scan.lists); assertEquals(1,scan.cards);
+        assertTrue(scan.transcript && scan.roomNamed); assertTrue(snapshot.urls().isEmpty());
+        assertEquals("",snapshot.cards().get(0).host()); assertEquals(card,snapshot.cards().get(0).hold());
+        var page=KakaoChatScreen.read(root);
+        assertNotNull(page); assertEquals(List.of("회의 장소 알려줘\n답장 부탁해"),page.messages().stream().map(m->m.text()).toList());
+    }
+    @Test public void ordinaryCopyRequiresContextMenuSiblingsAndResolvesSharedHtmlOrViewUri() {
+        var copy=node("label","복사"); copy.setClickable(true);
+        assertNull(KakaoCardActions.copyItem(room(copy),false));
+        var menu=node("surface",null,copy,node("label","답장"),node("label","전달"));
+        assertEquals(copy,KakaoCardActions.copyItem(node("window",null,menu),false));
+        var rich=new android.content.ClipData.Item("x.com","<a href='"+URL.replace("&","&amp;")+"'>x.com</a>",null,
+            android.net.Uri.parse("content://media/1"));
+        assertEquals(List.of(URL),KakaoDeskLinks.clipLinks(rich));
+        var view=new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(URL));
+        assertEquals(List.of(URL),KakaoDeskLinks.clipLinks(new android.content.ClipData.Item(view)));
+        var send=new android.content.Intent(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_TEXT,"x.com");
+        send.setClipData(new android.content.ClipData("링크",new String[]{"text/html"},rich));
+        assertEquals(List.of(URL),ShareActivity.sharedLinks(send));
+        assertEquals(URL,KakaoCardActions.destination(URL,""));
+        assertEquals("",KakaoCardActions.destination("x.com",""));
+    }
     @Test public void copyMenuExcludesChatTextAndKeepsOnlyOneActualDestination() {
         var command=node("menu_item","링크 복사"); command.setClickable(true);
         var fake=node("message_text","주소 복사"); fake.setClickable(true);
