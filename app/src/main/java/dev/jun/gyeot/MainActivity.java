@@ -75,7 +75,7 @@ public final class MainActivity extends Activity {
     static final String START_VOICE = "startVoice";
     /** Words for 퍼레 from the home screen's search (HomeActivity's "퍼레에게 묻기"): put in 메인 대화's message box, never sent. */
     static final String ASK = "gyeot.ask";
-    private static final String[] HOME_MODE_NAMES = {"음성 비서 ▾", "통역", "받아쓰기", "녹음"}, MODE_IDS = {ASSISTANT, INTERPRETER, DICTATION};
+    private static final String[] HOME_MODE_NAMES = {"음성 비서 ▾", "통역 ▾", "받아쓰기 ▾", "녹음"}, MODE_IDS = {ASSISTANT, INTERPRETER, DICTATION};
     /** GeminiProtocol.VOICES as the picker shows them: Google's one-word characteristic of each, in Korean. */
     private static final String[] VOICE_LABELS = {"기본 (모델 선택)", "Aoede · 산뜻한 여성", "Leda · 젊고 밝은 여성", "Zephyr · 밝은 여성", "Kore · 단단한 여성", "Sulafat · 따뜻한 여성", "Achernar · 부드러운 여성", "Vindemiatrix · 다정한 여성", "Despina · 매끄러운 여성", "Callirrhoe · 느긋한 여성", "Autonoe · 밝은 여성", "Erinome · 맑은 여성", "Laomedeia · 경쾌한 여성", "Gacrux · 성숙한 여성", "Pulcherrima · 당찬 여성", "Puck · 경쾌한 남성", "Charon · 또렷한 남성", "Fenrir · 들뜬 남성", "Orus · 단단한 남성", "Enceladus · 숨결 섞인 남성", "Iapetus · 맑은 남성", "Umbriel · 느긋한 남성", "Algieba · 매끄러운 남성", "Algenib · 걸걸한 남성", "Rasalgethi · 또렷한 남성", "Alnilam · 단단한 남성", "Schedar · 차분한 남성", "Achird · 친근한 남성", "Zubenelgenubi · 편한 남성", "Sadachbia · 활기찬 남성", "Sadaltager · 박식한 남성"};
     private static final int[] AUTO_STOP = {0, 5, 10, 20, 30};
@@ -741,7 +741,10 @@ public final class MainActivity extends Activity {
         homeGreeting.setLineSpacing(ui.dp(3), 1); add(homeGreeting, 16); homeIntro = homeGreeting;
         int selectedMode = recordingPage ? 3 : Math.max(0, java.util.Arrays.asList(MODE_IDS).indexOf(mode));
         View homeModes = ui.pills(HOME_MODE_NAMES, selectedMode, this::selectHomeMode);
-        assistantArrow((TextView) ((ViewGroup) ((ViewGroup) homeModes).getChildAt(0)).getChildAt(0));
+        ViewGroup modeStrip = (ViewGroup) ((ViewGroup) homeModes).getChildAt(0);
+        modeArrow((TextView) modeStrip.getChildAt(0), "음성 비서");
+        modeArrow((TextView) modeStrip.getChildAt(1), "통역");
+        modeArrow((TextView) modeStrip.getChildAt(2), "받아쓰기");
         // Keep the selected tab reachable on narrow phones, large text and folded screens.
         homeModes.post(() -> {
             View selected = ((ViewGroup) ((ViewGroup) homeModes).getChildAt(0)).getChildAt(selectedMode);
@@ -954,17 +957,17 @@ public final class MainActivity extends Activity {
         add(ui.listRow(R.drawable.ic_sparkle, ACCENT, "녹음 요약 모델 · 생각 깊이",
             WorkBook.author(models.engine()) + " · " + modelChip(models, models.engine()), ui.chevron(), this::pickRecordingModel), 8);
     }
-    /** Whether the touch on 음성 비서 landed on its ▾ (the voice settings) rather than its name (just the mode). */
+    /** Whether the touch on a home mode pill landed on its ▾ (model settings) rather than its name (just the mode). */
     private boolean arrowTapped;
     /**
-     * 음성 비서's ▾ as a touch area of its own: the name selects the mode, the larger ▾ a little apart from it opens the voice
-     * settings (a long press opens them too).
+     * A mode pill's ▾ as a touch area of its own: the name selects the mode, the larger ▾ a little apart from it opens that
+     * mode's model sheet (a long press opens it too).
      */
-    private void assistantArrow(TextView pill) {
+    private void modeArrow(TextView pill, String label) {
         android.graphics.drawable.Drawable arrow = getDrawable(R.drawable.ic_chevron_down); if (arrow == null) return;
         int size = ui.dp(20), gap = ui.dp(8);
         arrow = arrow.mutate(); arrow.setBounds(0, 0, size, size);
-        pill.setText("음성 비서"); pill.setCompoundDrawablesRelative(null, null, arrow, null); pill.setCompoundDrawablePadding(gap);
+        pill.setText(label); pill.setCompoundDrawablesRelative(null, null, arrow, null); pill.setCompoundDrawablePadding(gap);
         pill.setCompoundDrawableTintList(new android.content.res.ColorStateList(new int[][] {{android.R.attr.state_selected}, {}}, new int[] {Ui.BG, Ui.TEXT}));
         pill.setPaddingRelative(pill.getPaddingStart(), pill.getPaddingTop(), ui.dp(13), pill.getPaddingBottom());
         View.OnTouchListener press = Ui.press(false);
@@ -982,13 +985,94 @@ public final class MainActivity extends Activity {
         boolean unchanged = chosen.equals(mode) && (!store.voiceActive || chosen.equals(store.voiceMode));
         selectMode(chosen);
         if (unchanged) showTab(0);
-        if (ASSISTANT.equals(chosen) && settings) voiceModeSheet();
+        if (!settings) return;
+        if (ASSISTANT.equals(chosen)) voiceModeSheet();
+        else if (INTERPRETER.equals(chosen)) interpreterModeSheet();
+        else if (DICTATION.equals(chosen)) dictationModeSheet();
     }
     private void voiceModeSheet() {
         Ui.Sheet sheet = ui.selectionSheet("음성 비서", "음성 엔진 · 모델 · 생각 깊이");
         LinearLayout choices = ui.column(); sheet.body.addView(choices);
         voiceModelChoices(choices, sheet);
         sheet.primary.setText("완료"); sheet.setOnDismissListener(d -> { if (tab == 0) showTab(0); }); sheet.show();
+    }
+    private void interpreterModeSheet() {
+        Ui.Sheet sheet = ui.selectionSheet("통역", "통역 엔진 · 모델");
+        LinearLayout choices = ui.column(); sheet.body.addView(choices);
+        interpreterModelChoices(choices, sheet);
+        sheet.primary.setText("완료"); sheet.setOnDismissListener(d -> { if (tab == 0) showTab(0); }); sheet.show();
+    }
+    private void interpreterModelChoices(LinearLayout choices, Ui.Sheet sheet) {
+        choices.removeAllViews();
+        boolean gpt = dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine());
+        choices.addView(ui.label("선택한 모델 · " + AppStore.modelLabel(store.interpreterDisplayModel()), 13, MUTED));
+        choices.addView(ui.sectionHeader("통역 엔진"));
+        choices.addView(voiceChoice("Gemini Live Translate (기본)", !gpt, () -> {
+            if (gpt) { store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, dev.jun.gyeot.core.OpenAiVoice.ENGINE_GEMINI).apply(); store.changed(); }
+            interpreterModelChoices(choices, sheet);
+        }), new LinearLayout.LayoutParams(-1, -2));
+        choices.addView(voiceChoice("GPT Realtime Translate" + (OpenAiVoices.usable(store) ? "" : " · OpenAI API 키 필요"), gpt, () -> {
+            if (!gpt) { store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT).apply(); store.changed(); }
+            if (!OpenAiVoices.usable(store)) { sheet.dismiss(); OpenAiApiUi.keySheet(this, ui, store); return; }
+            interpreterModelChoices(choices, sheet);
+        }), new LinearLayout.LayoutParams(-1, -2));
+        if (!gpt) {
+            choices.addView(ui.sectionHeader("Gemini 통역 모델"));
+            String picked = store.interpreterGeminiModel();
+            String[][] models = {{GeminiProtocol.TRANSLATE, "Gemini 4 Live Translate (기본)"}, {GeminiProtocol.TRANSLATE_35, "Gemini 3.5 Live Translate"}};
+            for (String[] m : models) {
+                choices.addView(voiceChoice(m[1], m[0].equals(picked), () -> {
+                    if (!m[0].equals(store.interpreterGeminiModel())) {
+                        store.settings.edit().putString(AppStore.INTERPRETER_MODEL, m[0]).apply(); store.changed();
+                    }
+                    interpreterModelChoices(choices, sheet);
+                }), new LinearLayout.LayoutParams(-1, -2));
+            }
+            choices.addView(ui.label("통역 중 모델을 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
+        } else {
+            choices.addView(ui.label("OpenAI API 키로 GPT Realtime Translate가 통역해요(13개 언어 지원 · 태국어·아랍어는 Gemini로 전환). 통역 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
+        }
+    }
+    private void dictationModeSheet() {
+        Ui.Sheet sheet = ui.selectionSheet("받아쓰기", "받아쓰기 모델");
+        LinearLayout choices = ui.column(); sheet.body.addView(choices);
+        dictationModelChoices(choices, sheet);
+        sheet.primary.setText("완료"); sheet.setOnDismissListener(d -> { if (tab == 0) showTab(0); }); sheet.show();
+    }
+    private void dictationModelChoices(LinearLayout choices, Ui.Sheet sheet) {
+        choices.removeAllViews();
+        String picked = store.dictationEngine();
+        choices.addView(ui.label("선택한 모델 · " + AppStore.modelLabel(store.dictationModelId()), 13, MUTED));
+        choices.addView(ui.sectionHeader("받아쓰기 모델"));
+        String[][] models = {
+            {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, "Gemini 3.5 Transcribe Live (기본 · 실시간)"},
+            {dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, "ElevenLabs Scribe" + (store.elevenlabs.connected() ? "" : " · API 키 필요")},
+            {dev.jun.gyeot.core.VoiceControl.STT_WHISPER, "Groq Whisper" + (store.groq.connected() ? "" : " · API 키 필요")},
+            {dev.jun.gyeot.core.VoiceControl.STT_GPT, "GPT Transcribe" + (OpenAiVoices.usable(store) ? "" : " · OpenAI API 키 필요")}
+        };
+        for (String[] m : models) {
+            choices.addView(voiceChoice(m[1], m[0].equals(picked), () -> {
+                if (!m[0].equals(store.dictationEngine())) {
+                    store.settings.edit().putString(AppStore.DICTATION_ENGINE, m[0]).apply(); store.changed();
+                }
+                dictationModelChoices(choices, sheet);
+            }), new LinearLayout.LayoutParams(-1, -2));
+        }
+        boolean missingKey = (dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) && !store.elevenlabs.connected())
+            || (dev.jun.gyeot.core.VoiceControl.STT_WHISPER.equals(picked) && !store.groq.connected())
+            || (dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(picked) && !OpenAiVoices.usable(store));
+        if (missingKey) {
+            LinearLayout go = ui.group();
+            ui.addRow(go, ui.listRow(0, 0, "API 키 넣으러 가기", dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "설정 → 목소리와 대화" : "설정 → AI 연결", ui.chevron(), () -> {
+                sheet.dismiss();
+                if (dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(picked)) OpenAiApiUi.keySheet(this, ui, store);
+                else openSettings(dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "voice" : "ai");
+            }), false);
+            choices.addView(go);
+        }
+        choices.addView(ui.label(dev.jun.gyeot.core.VoiceControl.STT_GEMINI.equals(picked)
+            ? "말하는 동안 실시간으로 글자가 올라와요. 받아쓰기 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요."
+            : "문장 단위로 받아 적어요. 받아쓰기 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
     }
     /** 음성 비서 엔진 (AppStore.assistantRealtime): the stored value and its name, Gemini Live first, as the default. */
     private static final String[] ENGINE_IDS = {AppStore.GEMINI_ENGINE, RealtimeVoice.Kind.GPT.name(), RealtimeVoice.Kind.GROK.name()};
@@ -1232,8 +1316,29 @@ public final class MainActivity extends Activity {
         if (store.secrets.hasKey()) return true;
         store.error("설정에서 Gemini API 키를 입력해 주세요."); openSettings("key"); return false;
     }
-    /** What this voice call needs: the assistant on GPT or Grok its sign-in or key, anything else (Gemini Live) the Gemini key. */
+    /** What this voice call needs: the assistant, interpreter or dictation engine's chosen credentials. */
     private boolean voiceUsable() {
+        if (INTERPRETER.equals(mode) && dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine())) {
+            if (OpenAiVoices.usable(store)) return true;
+            return hasKey();
+        }
+        if (DICTATION.equals(mode)) {
+            return switch (store.dictationEngine()) {
+                case dev.jun.gyeot.core.VoiceControl.STT_WHISPER -> {
+                    if (store.groq.connected()) yield true;
+                    store.error("Groq API 키가 없어요. 설정 → AI 연결에서 넣어 주세요."); openSettings("ai"); yield false;
+                }
+                case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> {
+                    if (store.elevenlabs.connected()) yield true;
+                    store.error("ElevenLabs API 키가 없어요. 설정 → 목소리와 대화에서 넣어 주세요."); openSettings("voice"); yield false;
+                }
+                case dev.jun.gyeot.core.VoiceControl.STT_GPT -> {
+                    if (OpenAiVoices.usable(store)) yield true;
+                    store.error("OpenAI API 키가 없어요. 설정 → AI 연결에서 넣어 주세요."); openSettings("ai"); yield false;
+                }
+                default -> hasKey();
+            };
+        }
         RealtimeVoice.Kind realtime = ASSISTANT.equals(mode) ? store.assistantRealtime() : null;
         if (realtime == null) return hasKey();
         if (VoiceCredentials.usable(store, realtime)) return true;
@@ -1304,7 +1409,8 @@ public final class MainActivity extends Activity {
             orb.state(VoiceOrb.of(store));
             orbTitle.setText(!store.voiceActive ? "눌러서 말하기" : offline ? "오프라인" : store.muted ? "음소거됨" : connecting ? "연결하는 중…" : !store.outputDraft.isBlank() ? "말하는 중" : thinking ? store.thinkingName() + " · 생각하는 중…" : "듣고 있어요");
             RealtimeVoice.Kind realtime = store.assistantRealtime();
-            String model = AppStore.modelLabel(INTERPRETER.equals(mode) ? GeminiProtocol.translateModel() : DICTATION.equals(mode) ? GeminiProtocol.TRANSCRIBE
+            String model = AppStore.modelLabel(INTERPRETER.equals(mode) ? (store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : store.interpreterDisplayModel())
+                : DICTATION.equals(mode) ? (store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : store.dictationModelId())
                 : store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : realtime != null ? store.realtimeModel(realtime) : store.activeModel() == null ? store.liveModel() : store.activeModel());
             orbSub.setText(offline ? "인터넷이 돌아오면 이어서 연결해요" : thinking ? Math.max(0, (System.currentTimeMillis() - store.thinkingStartedAt()) / 1000) + "초째 · 그동안 말을 걸어도 돼요"
                 : store.voiceActive ? "구슬을 누르면 대화를 끝내요" : model + (ASSISTANT.equals(mode) ? " · 검색 " + (store.searchWanted() ? "켜짐" : "꺼짐") : ""));
@@ -5019,7 +5125,7 @@ public final class MainActivity extends Activity {
         RealtimeVoice.Kind realtime = store.assistantRealtime();
         add(ui.sectionHeader("음성 비서 엔진"), 0);
         LinearLayout engine = ui.group();
-        ui.addRow(engine, ui.choiceRow("음성 엔진", "음성 비서 엔진", "통역과 받아쓰기는 늘 Gemini Live로 해요", engineLabels(), Math.max(0, java.util.Arrays.asList(ENGINE_IDS).indexOf(store.assistantEngine())), position -> {
+        ui.addRow(engine, ui.choiceRow("음성 엔진", "음성 비서 엔진", "통역·받아쓰기 모델은 메인 화면 ▾ 또는 아래에서 따로 바꿀 수 있어요", engineLabels(), Math.max(0, java.util.Arrays.asList(ENGINE_IDS).indexOf(store.assistantEngine())), position -> {
             store.settings.edit().putString(AppStore.ASSISTANT_ENGINE, ENGINE_IDS[position]).apply(); store.changed(); showTab(2);
         }), false);
         add(engine, 0);
@@ -5224,9 +5330,28 @@ public final class MainActivity extends Activity {
                 store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, position == 1 ? dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT : dev.jun.gyeot.core.OpenAiVoice.ENGINE_GEMINI).apply();
                 if (position == 1 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
                 store.changed(); if (tab == 2) showTab(2);
-            }), false);
+            }), !gptTranslates);
+        if (!gptTranslates) {
+            int gIdx = GeminiProtocol.TRANSLATE_35.equals(store.interpreterGeminiModel()) ? 1 : 0;
+            ui.addRow(interpreterEngine, ui.choiceRow("Gemini 통역 모델", "Gemini 통역 모델", "메인 화면 ‘통역 ▾’에서도 바로 바꿀 수 있어요",
+                new String[]{"Gemini 4 Live Translate · 기본", "Gemini 3.5 Live Translate"}, gIdx, position -> {
+                    store.settings.edit().putString(AppStore.INTERPRETER_MODEL, position == 1 ? GeminiProtocol.TRANSLATE_35 : GeminiProtocol.TRANSLATE).apply();
+                    store.changed(); if (tab == 2) showTab(2);
+                }), false);
+        }
         add(interpreterEngine, 0);
-        if (gptTranslates) add(ui.footer("GPT 통역은 13개 언어로 옮겨요(태국어·아랍어로는 못 옮겨서 그 언어가 있으면 Gemini로 통역해요). 목소리는 GPT가 정하고, 이미 들을 사람의 언어로 한 말은 옮기지 않고 넘겨요. 요금은 OpenAI Platform 계정으로 나가요."), 0);
+        if (gptTranslates) add(ui.footer("GPT 통역은 13개 언어로 옮겨요(태국어·아랍어로는 못 옮겨서 그 언어가 있으면 Gemini로 통역해요). 목소리는 GPT가 정하고, 이미 들을 사람의 언어로 한 말은 옮겨지지 않고 넘겨요. 요금은 OpenAI Platform 계정으로 나가요."), 0);
+        add(ui.sectionHeader("받아쓰기 모델"), 0);
+        LinearLayout dictGroup = ui.group();
+        String[] dictIds = {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, dev.jun.gyeot.core.VoiceControl.STT_WHISPER, dev.jun.gyeot.core.VoiceControl.STT_GPT};
+        String[] dictLabels = {"Gemini 3.5 Transcribe Live · 기본", "ElevenLabs Scribe", "Groq Whisper", "GPT Transcribe · OpenAI API 키"};
+        int dictIdx = Math.max(0, java.util.Arrays.asList(dictIds).indexOf(store.dictationEngine()));
+        ui.addRow(dictGroup, ui.choiceRow("받아쓰기 모델", "받아쓰기 모델", "메인 화면 ‘받아쓰기 ▾’에서도 바로 바꿀 수 있어요", dictLabels, dictIdx, position -> {
+            store.settings.edit().putString(AppStore.DICTATION_ENGINE, dictIds[position]).apply();
+            if (position == 3 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+            store.changed(); if (tab == 2) showTab(2);
+        }), false);
+        add(dictGroup, 0);
         add(ui.sectionHeader("통역 언어"), 0);
         LinearLayout languages = ui.card(); languages.addView(new InterpreterUi(ui, store, this::interpreterChanged).view()); add(languages, 0);
         add(ui.footer("목소리·말투·통역 언어는 대화 중에도 위에 뜨는 ‘지금 적용’으로 바로 바꿀 수 있어요. 나머지는 다음 음성 대화부터 적용돼요."), 16);

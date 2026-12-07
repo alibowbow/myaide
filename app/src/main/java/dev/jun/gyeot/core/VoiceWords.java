@@ -30,13 +30,12 @@ public final class VoiceWords {
 
     // ── "<app> 열어 / 들어가 / 켜 / 실행 / 띄워" ─────────────────────────────────────
 
-    private static final Pattern OPEN = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:열어|열어봐|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|띄워\\s*봐)\\s*(?:줘|줘요|줄래|주세요|봐|라)?[.!?。]*$");
+    private static final Pattern OPEN = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:열어|열어봐|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|띄워\\s*봐)\\s*(?:줘|줘요|줄래|주세요|봐|라|죠|자|요)?[.!?。]*$");
     /**
      * This app's browser opened by its name, any verb of opening it ("AI 브라우저 틀어줘.", "들퍼레브라우저 열어 줘", "AI 브라우저로 가
-     * 줘", "들퍼레 브라우저 보여 줘"), or by its name alone in a quiet car: 2026-12-06 01:13 "AI 브라우저 틀어줘." was no "…열어 줘",
-     * 디시전 handed it to the main chat, and the main chat said it could not open it.
+     * 줘", "들퍼레 브라우저 보여 줘", "AI 브라우저 들어가서"), or by its name alone in a quiet car.
      */
-    private static final Pattern OWN_OPEN = Pattern.compile("^(?:저기|좀)?\\s*(.{1,24}?)\\s*(?:을|를|으로|로|에|좀)?\\s*(?:좀\\s*)?(?:열어|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|틀어|보여|가)\\s*(?:줘|줘요|줄래|줄래요|주세요|봐|라|죠|자)?[.!?。]*$");
+    private static final Pattern OWN_OPEN = Pattern.compile("^(?:저기|좀)?\\s*(.{1,24}?)\\s*(?:을|를|으로|로|에|좀)?\\s*(?:좀\\s*)?(?:열어|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|틀어|보여|가)\\s*(?:줘|줘요|줄래|줄래요|주세요|봐|라|죠|자|요|서)?[.!?。]*$");
     /** The name of this app's browser said with a verb of opening it, or alone (not while something plays); "" otherwise. */
     public static String opensOwnBrowser(String words, boolean playing) {
         if (words == null || words.isBlank()) return "";
@@ -76,6 +75,7 @@ public final class VoiceWords {
     // A player named as the place of playback, or a song requested on the LP page already in front.
     private static final Pattern LP_FROM = Pattern.compile("^(.{1,26}?)(?:에서|으로|로)\\s+(.+)$");
     static String lpSong(String words, boolean lpVisible) {
+        if (SelfControl.lpResume(words, lpVisible) || !SelfControl.lpDeck(words).isEmpty()) return "";
         String request = PlayRequest.tidy(words);
         Matcher from = LP_FROM.matcher(request);
         boolean named = from.matches() && LP_NAME.matcher(VoiceControl.flat(from.group(1))).matches();
@@ -84,6 +84,7 @@ public final class VoiceWords {
         request = request.replaceFirst("^여기서\\s+", "");
         PlayRequest song = PlayRequest.of(request);
         if (song == null || !song.app.isEmpty() || PlayRequest.video(song.query)) return "";
+        if (LP_NAME.matcher(VoiceControl.flat(song.query)).matches()) return "";
         return song.query;
     }
     /** Words that make it more than one thing to open ("카톡 열어서 엄마한테 보내 줘"). */
@@ -141,7 +142,8 @@ public final class VoiceWords {
     private static final Pattern BACK = Pattern.compile(LEAD + "(?:뒤로가기(?:버튼)?(?:을|를|좀)*(?:눌러|해)?" + P + "|백버튼(?:을|좀)*눌러" + P + "|(?:이전화면|전화면)(?:으로)?(?:좀)?(?:가|돌아가|이동해)" + P + ")$");
     private static final Pattern RECENTS = Pattern.compile(LEAD + PHONE + "(?:최근앱|최근실행앱|최근에쓴앱|최근화면|실행중인앱|멀티태스킹|앱전환)(?:목록|화면)?(?:을|를|좀)*(?:보여|열어|띄워|눌러|켜|해)" + P + "$");
     private static final Pattern NOTICES = Pattern.compile(LEAD + PHONE + "(?:알림창|알림패널|알림센터|상태바|상단바)(?:을|를|좀)*(?:내려|열어|보여|띄워|펼쳐)" + P + "$");
-    private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:화면)?(?:을|를|좀)*(가로|세로)(?:(?:모드|방향|화면|고정)(?:으로|로)?|으로|로)(?:좀)?(?:바꾸죠|돌리죠|바꿉시다|돌립시다|바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
+    private static final Pattern SHUT_AND_HOME = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:앱|어플)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:끄고|닫고|종료하고)\\s*(?:홈\\s*화면|바탕\\s*화면|홈)(?:으로|로|에)?\\s*(?:가|가자|가죠|이동해|돌아가|나가)\\s*(?:줘|줘요|주세요|줄래|봐|라|죠|자|요)?[.!?。]*$");
+    private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:홈하면|홈화면|화면)?(?:을|를|좀)*(가로|세로|(?:아로|바로|새로)(?=모드|방향|화면|고정))(?:(?:모드|방향|화면|고정)(?:으로|로)?|으로|로)(?:화면(?:을|를)?)?(?:좀)?(?:바꾸죠|돌리죠|바꿉시다|돌립시다|바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
     private static final Pattern AUTO = Pattern.compile(LEAD + PHONE + "(?:화면)?자동회전(?:을|를|으로|로|좀)*(?:켜|해놔|해|바꿔)" + P + "$");
     /** What full screen is called: the whole screen, its whole size, filling it ("전체 화면", "전체 크기", "꽉 차게", "풀스크린"). */
     static final String FULL_WORDS = "(?:전체화면|전체크기|화면전체|풀스크린|풀화면|꽉차게|꽉찬화면|화면가득|가득차게|최대화면|최대크기)";
@@ -168,7 +170,11 @@ public final class VoiceWords {
         if (RECENTS.matcher(t).matches()) return new String[]{"phone_key", "key", "recents", "최근 앱을 열었어요"};
         if (NOTICES.matcher(t).matches()) return new String[]{"phone_key", "key", "notifications", "알림창을 내렸어요"};
         Matcher m = TURN.matcher(t);
-        if (m.matches()) return new String[]{"rotation", "mode", "가로".equals(m.group(1)) ? "landscape" : "portrait", ""};
+        if (m.matches()) {
+            String dir = m.group(1);
+            boolean landscape = "가로".equals(dir) || "아로".equals(dir) || "바로".equals(dir);
+            return new String[]{"rotation", "mode", landscape ? "landscape" : "portrait", ""};
+        }
         if (AUTO.matcher(t).matches()) return new String[]{"rotation", "mode", "auto", ""};
         if (FULL.matcher(t).matches()) return new String[]{"video_fullscreen", "on", "true", ""};
         if (UNFULL.matcher(t).matches()) return new String[]{"video_fullscreen", "on", "false", ""};
@@ -690,9 +696,26 @@ public final class VoiceWords {
         if (!to.isEmpty()) return of("do", "", "tool", "navigate", "destination", to);
         String browser = opensOwnBrowser(words, playing);
         if (!browser.isEmpty()) return of("do", "AI 브라우저 열었어요", "tool", "open_app", "app", browser);
+        String deck = SelfControl.lpDeck(words);
+        if (!deck.isEmpty()) return of("do", "tape".equals(deck) ? "카세트 모드로 바꿨어요" : "LP 턴테이블 모드로 바꿨어요", "tool", "lp_deck", "deck", deck);
+        if (SelfControl.lpResume(words, lpVisible)) return of("do", "다시 틀었어요", "tool", "media", "command", "play");
         if (lpPage(words)) return of("do", "LP 페이지로 넘겼어요", "tool", "home_page", "page", "LP");
         String song = lpSong(words, lpVisible);
         if (!song.isEmpty()) return of("do", "", "tool", "lp_song", "query", song);
+        if (AppNavigation.namesOwnBrowser(words)) {
+            String tabName = BrowserSpoken.switchTab(words);
+            if (!tabName.isEmpty()) return of("do", "AI 브라우저에서 ‘" + tabName + "’ 탭을 열게요", "tool", "browser_tab", "tab", tabName);
+        }
+        SelfControl.Destination own = SelfControl.openSaid(words, playing);
+        if (own != null) return of("do", own.label() + " 열었어요", "tool", "self_open", "screen", own.id());
+        // "<앱> 끄고 홈 화면으로 가줘": closeApp already stops the app's sound and returns to home.
+        Matcher shutHome = SHUT_AND_HOME.matcher(words.strip());
+        if (shutHome.matches() && app != null) {
+            String target = shutHome.group(1).strip();
+            String label = app.apply(target, false);
+            if (label != null && !label.isBlank()) return of("do", label + " 끄고 홈으로 갔어요", "tool", "close_app", "app", label);
+            return of("do", "홈 화면으로 갔어요", "tool", "phone_key", "key", "home");
+        }
         // A site in a browser said by name ("크롬에서 특이점이 온다 갤러리 들어가죠"): that site in that browser, never the browser alone.
         Site site = siteSaid(words);
         if (site != null && !site.browser().isEmpty()) return siteAct(site);

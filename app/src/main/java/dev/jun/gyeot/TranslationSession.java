@@ -43,8 +43,13 @@ final class TranslationSession {
     volatile boolean ready;
 
     TranslationSession(String key, InterpreterConfig config, Listener listener) {
+        this(key, "", config, listener);
+    }
+    TranslationSession(String key, String translateModel, InterpreterConfig config, Listener listener) {
         this(config, listener, (target, callbacks) -> {
-            GeminiProtocol.Options options = new GeminiProtocol.Options(); options.translationTargetCode = target;
+            GeminiProtocol.Options options = new GeminiProtocol.Options();
+            options.translationTargetCode = target;
+            options.translate = translateModel == null ? "" : translateModel;
             GeminiSession session = new GeminiSession(key, GeminiProtocol.INTERPRETER, options, callbacks);
             return new Channel() {
                 public void connect() { session.connect(); }

@@ -83,9 +83,10 @@ public final class HomeActivity extends Activity {
      */
     private static volatile java.lang.ref.WeakReference<HomeActivity> alive = new java.lang.ref.WeakReference<>(null);
     static Activity alive() { HomeActivity a = alive.get(); return a == null || a.isFinishing() || a.isDestroyed() ? null : a; }
-    // Only requests issued by this process can start a song through the exported HOME activity.
+    // Only requests issued by this process can start a song or switch the LP/cassette deck through the exported HOME activity.
     private static final String SONG_EXTRA = java.util.UUID.randomUUID().toString();
-    private String pendingShow, pendingPage, pendingSong;
+    private static final String DECK_EXTRA = java.util.UUID.randomUUID().toString();
+    private String pendingShow, pendingPage, pendingSong, pendingDeck;
     private volatile boolean lpVisible;
     static boolean lpInFront() {
         HomeActivity home = alive.get();
@@ -95,14 +96,29 @@ public final class HomeActivity extends Activity {
         return new Intent(context, HomeActivity.class).putExtra(SONG_EXTRA, query)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     }
+    static Intent lpDeckIntent(Context context, String deck) {
+        return new Intent(context, HomeActivity.class).putExtra(DECK_EXTRA, "tape".equals(deck) ? "tape" : "lp")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
     private String takeSong(Intent intent) {
         if (intent == null) return null;
         String song = intent.getStringExtra(SONG_EXTRA);
         intent.removeExtra(SONG_EXTRA);
         return song;
     }
+    private String takeDeck(Intent intent) {
+        if (intent == null) return null;
+        String deck = intent.getStringExtra(DECK_EXTRA);
+        intent.removeExtra(DECK_EXTRA);
+        return deck;
+    }
     private void playLp(String song) {
         web.evaluateJavascript("launcher.lpSong(" + JSONObject.quote(song) + ")", accepted -> {
+            if (!"true".equals(accepted)) lpIssue("홈 화면에서 LP 플레이어를 찾지 못했어요.");
+        });
+    }
+    private void switchLpDeck(String deck) {
+        web.evaluateJavascript("launcher.lpDeck(" + JSONObject.quote(deck) + ")", accepted -> {
             if (!"true".equals(accepted)) lpIssue("홈 화면에서 LP 플레이어를 찾지 못했어요.");
         });
     }
@@ -159,6 +175,7 @@ public final class HomeActivity extends Activity {
         root.requestApplyInsets();
         pendingShow = getIntent() == null ? null : getIntent().getStringExtra(SHOW);
         pendingSong = takeSong(getIntent());
+        pendingDeck = takeDeck(getIntent());
         pendingPage = getIntent() == null ? null : getIntent().getStringExtra(PAGE);
         // The LP page's media notification and the audio focus reach the page here, though the home screen is out of sight.
         LpMedia.host(this, cmd -> js(LpMedia.js(cmd)));
@@ -497,8 +514,14 @@ public final class HomeActivity extends Activity {
         super.onNewIntent(intent);
         pendingSong = takeSong(intent);
         if (pendingSong != null) {
-            pendingPage = null;
+            pendingPage = null; pendingDeck = null;
             if (ready && web != null) { playLp(pendingSong); pendingSong = null; }
+            return;
+        }
+        pendingDeck = takeDeck(intent);
+        if (pendingDeck != null) {
+            pendingPage = null;
+            if (ready && web != null) { switchLpDeck(pendingDeck); pendingDeck = null; }
             return;
         }
         if (rearmTalk(intent)) return;
@@ -978,6 +1001,7 @@ public final class HomeActivity extends Activity {
                 recordShown = ""; pushRecord(); pushLeftShot(); pushAgents();
                 if (pendingShow != null) { showPad(pendingShow); pendingShow = null; }
                 if (pendingSong != null) { playLp(pendingSong); pendingSong = null; }
+                else if (pendingDeck != null) { switchLpDeck(pendingDeck); pendingDeck = null; }
                 else if (pendingPage != null) { goPage(pendingPage); pendingPage = null; }
                 // 퍼레 itself, asked by voice or in the talk (BuddyBoard): now that the page can hear it.
                 if (shown) BuddyBoard.shown(selfCall);

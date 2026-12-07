@@ -439,7 +439,8 @@ final class AppStore {
      * plan's Codex sign-in (the default, as before) or an OpenAI API key 준 picked (준: "이런걸 해당기능에서 선택할 수는 없어?", "Api").
      * On the key the newest voices (GPT-Live) are not offered: they open on the Codex sign-in only.
      */
-    static final String GPT_REALTIME_MODEL = "gptRealtimeModel", GPT_VOICE_LINK = "gptVoiceLink", INTERPRETER_ENGINE = "interpreterEngine";
+    static final String GPT_REALTIME_MODEL = "gptRealtimeModel", GPT_VOICE_LINK = "gptVoiceLink",
+        INTERPRETER_ENGINE = "interpreterEngine", INTERPRETER_MODEL = "interpreterModel", DICTATION_ENGINE = "dictationEngine";
     String gptRealtimeModel() { return dev.jun.gyeot.core.OpenAiVoice.realtimeModel(settings.getString(GPT_REALTIME_MODEL, "")); }
     boolean gptVoiceOnApi() { return dev.jun.gyeot.core.OpenAiVoice.LINK_API.equals(dev.jun.gyeot.core.OpenAiVoice.link(settings.getString(GPT_VOICE_LINK, ""))); }
     /** The model a realtime voice connects to: GPT's chosen one, Grok's own. */
@@ -449,10 +450,40 @@ final class AppStore {
     boolean gptLiveOpens() { return codexImages.connected() && !gptVoiceOnApi(); }
     /** The interpreter's engine: Gemini Live Translate (the default) or GPT Realtime Translate on an OpenAI key (core/OpenAiVoice). */
     String interpreterEngine() { return dev.jun.gyeot.core.OpenAiVoice.engine(settings.getString(INTERPRETER_ENGINE, "")); }
+    /** The Gemini Live Translate model chosen by the user (4 Live Translate by default, or 3.5 Live Translate). */
+    String interpreterGeminiModel() {
+        String saved = settings.getString(INTERPRETER_MODEL, "");
+        return GeminiProtocol.TRANSLATE_35.equals(saved) ? GeminiProtocol.TRANSLATE_35 : GeminiProtocol.translateModel();
+    }
+    /** The interpreter model shown on the main screen (respects both engine and chosen Gemini version). */
+    String interpreterDisplayModel() {
+        return dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(interpreterEngine())
+            ? dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL : interpreterGeminiModel();
+    }
+    /** The dictation engine chosen on the main screen (Gemini Transcribe Live by default, or Whisper / Scribe / GPT Transcribe). */
+    String dictationEngine() {
+        String saved = settings.getString(DICTATION_ENGINE, dev.jun.gyeot.core.VoiceControl.STT_GEMINI);
+        if (dev.jun.gyeot.core.VoiceControl.STT_WHISPER.equals(saved)
+            || dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(saved)
+            || dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(saved)) return saved;
+        return dev.jun.gyeot.core.VoiceControl.STT_GEMINI;
+    }
+    /** Model identifier for the chosen main-screen dictation engine (used by modelLabel and latency logs). */
+    String dictationModelId() {
+        return switch (dictationEngine()) {
+            case dev.jun.gyeot.core.VoiceControl.STT_WHISPER -> "groq-whisper";
+            case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> "elevenlabs-scribe";
+            case dev.jun.gyeot.core.VoiceControl.STT_GPT -> dev.jun.gyeot.core.OpenAiVoice.TRANSCRIBE_MODEL;
+            default -> GeminiProtocol.TRANSCRIBE;
+        };
+    }
     static String modelLabel(String model) {
         if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 4 Live Translate";
         if (GeminiProtocol.TRANSLATE_35.equals(model)) return "Gemini 3.5 Live Translate";
         if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini 3.5 Transcribe Live";
+        if ("groq-whisper".equals(model)) return "Groq Whisper";
+        if ("elevenlabs-scribe".equals(model)) return "ElevenLabs Scribe";
+        if (dev.jun.gyeot.core.OpenAiVoice.TRANSCRIBE_MODEL.equals(model)) return "GPT Transcribe";
         if (dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL.equals(model)) return "GPT 최신 음성 (GPT-Live)";
         if (dev.jun.gyeot.core.OpenAiVoice.REALTIME_MINI.equals(model)) return "GPT 음성 · Realtime 2.1 mini";
         if (dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL.equals(model)) return "GPT Realtime Translate";
@@ -627,15 +658,16 @@ final class AppStore {
     String assistantName() { return AssistantProfile.readName(diagnosticsContext); }
     /** The settings a live call is shaped by (voice, its style, persona, interpreter language), to tell when a call is behind them. */
     String sessionSettings() {
-        if (GeminiProtocol.INTERPRETER.equals(voiceMode)) return interpreterConfig().fingerprint();
+        if (GeminiProtocol.INTERPRETER.equals(voiceMode)) return interpreterConfig().fingerprint() + "\u0000" + interpreterEngine() + "\u0000" + interpreterGeminiModel();
+        if (GeminiProtocol.DICTATION.equals(voiceMode)) return dictationEngine();
         dev.jun.gyeot.core.RealtimeVoice.Kind realtime = assistantRealtime();
         return brain() + "\u0000" + liveModel() + "\u0000" + liveThinkingLevel() + "\u0000" + voice() + "\u0000" + voiceStyle(styleVoice()) + "\u0000" + persona() + "\u0000" + settings.getString("routines", "") + "\u0000" + phoneDecisions()
             + "\u0000" + assistantEngine() + "\u0000" + (realtime == null ? "" : pickedVoice(realtime));
     }
     /** sessionSettings() as the current call was connected with; set by the voice service. */
     volatile String appliedSettings = "";
-    /** A call is on and was connected before the latest change to its voice, style, persona or language. */
-    boolean settingsBehind() { return voiceActive && !GeminiProtocol.DICTATION.equals(voiceMode) && !sessionSettings().equals(appliedSettings); }
+    /** A call is on and was connected before the latest change to its model, voice, style, persona or language. */
+    boolean settingsBehind() { return voiceActive && !sessionSettings().equals(appliedSettings); }
     /** Opening the app from its icon or by Bixby ("들퍼레 열어 줘") starts the voice assistant at once; off by default. */
     boolean voiceOnOpen() { return settings.getBoolean("voiceOnOpen", false); }
     /** Make quiet speech easier to catch (sensitive microphone and voice detection); on by default. */

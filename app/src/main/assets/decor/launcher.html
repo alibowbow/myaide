@@ -106,12 +106,13 @@ body.launcher{position:fixed;inset:0}
    "앱내 아이콘처럼 축약된 것 말고 좀더 홈 아이콘처럼"): a rounded tile like an app's. */
 /* Small and without names (준: "마이튜브 아이콘이 너무 커", "둘다 이름은 적지말고 아이콘으로만"): 42 px tiles, their names only for
    the screen reader. */
-.shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:6px 14px 6px}
-/* Seven of them on a narrow phone (360 px): a little closer, never past the screen. */
-@media (max-width:390px){.shorts{gap:6px;padding:6px 8px 6px}}
+.shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:6px 8px 6px}
 .shorts:empty{display:none}
-.shorts .app{width:42px}
-.shorts .app .ic{width:42px;height:42px}
+.shorts .app{width:38px}
+.shorts .app .ic{width:38px;height:38px}
+/* Nine of them on a wide screen (520 px+): roomier 42 px tiles; on a narrow phone (360 px): 36 px, one row, never past the screen. */
+@media (min-width:520px){.shorts{gap:12px;padding:6px 14px 6px}.shorts .app{width:42px}.shorts .app .ic{width:42px;height:42px}}
+@media (max-width:390px){.shorts{gap:3px;padding:6px 4px 6px}.shorts .app{width:36px}.shorts .app .ic{width:36px;height:36px}}
 .own-ic{display:grid;place-items:center;width:100%;height:100%;border-radius:23%;box-shadow:0 3px 8px rgba(20,24,50,.28),inset 0 1px 0 rgba(255,255,255,.35)}
 .own-ic svg{width:58%;height:58%;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
 /* 마이튜브: not YouTube's red and white play button (준: "마이튜브가 너무 유튜브 같다"): a little TV with two antennae, no feet and no
@@ -139,6 +140,12 @@ body.launcher{position:fixed;inset:0}
 /* 메타 레이더 (준: "홈화면 바로가기도 만들어줘"): a radar's sweep with one bright blip on a dark slate screen, beside the others' colors. */
 .own-ic.radar{background:linear-gradient(155deg,#6d7a8a 0%,#2c3642 52%,#141a21 100%)}
 .own-ic.radar svg{width:66%;height:66%}
+/* 작업창 바로가기: warm terracotta-orange card with a crisp sparkle/task glyph. */
+.own-ic.work{background:linear-gradient(155deg,#ffbe98 0%,#ef6c44 50%,#c0392b 100%)}
+.own-ic.work svg{width:62%;height:62%}
+/* AI 브라우저 바로가기: deep indigo-cyan globe with a small AI spark. */
+.own-ic.browser{background:linear-gradient(155deg,#7dd3fc 0%,#3b82f6 48%,#4338ca 100%)}
+.own-ic.browser svg{width:62%;height:62%}
 .shorts .app .dot.live{animation:recPulse 1.6s ease-in-out infinite}
 @keyframes recPulse{50%{box-shadow:0 0 0 2px rgba(20,16,40,.55),0 0 0 5px rgba(255,77,79,.28)}}
 .shorts .app.short.open .ic{transform:scale(.92)}
@@ -872,7 +879,7 @@ function weather(w) {
 weather(null);
 /* ── the pages: 오늘 ← 홈 ── */
 const pagesBox = el("pages");
-let pageAt = 1, lastLpVisible = false, waitingSong = null, songTimer = 0;
+let pageAt = 1, lastLpVisible = false, waitingSong = null, songTimer = 0, waitingDeck = null, deckTimer = 0;
 function lpFrameAt(i) {
   const f = i >= 2 && pagesBox.querySelectorAll(".page.custom iframe")[i - 2];
   return f && f.dataset.src.startsWith("https://lp.gyeot.local/") ? f : null;
@@ -881,16 +888,24 @@ function currentLp() {
   return document.body.classList.contains("covered") ? null : lpFrameAt(pageAt);
 }
 function cancelSong() { clearTimeout(songTimer); waitingSong = null; }
+function cancelDeck() { clearTimeout(deckTimer); waitingDeck = null; }
 function reportLp() {
   const frame = currentLp(), visible = !!frame;
   if (B && lastLpVisible !== visible) { lastLpVisible = visible; B.lpVisible(visible); }
   if (waitingSong && waitingSong.frame !== frame) cancelSong();
+  if (waitingDeck && waitingDeck.frame !== frame) cancelDeck();
 }
 function deliverSong() {
   if (!waitingSong || !waitingSong.frame.dataset.lpReady || currentLp() !== waitingSong.frame) return;
   const {frame, query} = waitingSong;
   cancelSong();
   frame.contentWindow.postMessage({gyeot: "lpSong", query}, LP_ORIGIN);
+}
+function deliverDeck() {
+  if (!waitingDeck || !waitingDeck.frame.dataset.lpReady || currentLp() !== waitingDeck.frame) return;
+  const {frame, deck} = waitingDeck;
+  cancelDeck();
+  frame.contentWindow.postMessage({gyeot: "lpDeck", deck}, LP_ORIGIN);
 }
 /*
   The pages rest on a page, never between two (준: "왼쪽으로 갔다 다시 홈으로 돌아오면 왼쪽에 줄이 생겨"): the swipe onto the left
@@ -1072,7 +1087,7 @@ addEventListener("message", e => {
   if (e.data.gyeot === "lpReady") {
     const frame = Array.from(pagesBox.querySelectorAll(".page.custom iframe")).find(f => f.contentWindow === e.source && f.getAttribute("src"));
     if (frame) {
-      if (e.data.ready === true) { frame.dataset.lpReady = "1"; deliverSong(); }
+      if (e.data.ready === true) { frame.dataset.lpReady = "1"; deliverSong(); deliverDeck(); }
       else delete frame.dataset.lpReady;
     }
     return;
@@ -1189,7 +1204,19 @@ const SHORTS = [{id: "mytube", label: "마이튜브",
   icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#fff" stroke-width="1.5" opacity=".9"/>'
     + '<circle cx="12" cy="12" r="4.6" fill="none" stroke="#fff" stroke-width="1.2" opacity=".55"/>'
     + '<path d="M12 12V3.4a8.6 8.6 0 0 1 7.6 4.56z" fill="#5ff2c0" opacity=".8"/><path d="M12 12l7.6-4.04" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>'
-    + '<circle cx="15.6" cy="6.4" r="1.45" fill="#fff"/><circle cx="12" cy="12" r="1.3" fill="#fff"/></svg>'}];
+    + '<circle cx="15.6" cy="6.4" r="1.45" fill="#fff"/><circle cx="12" cy="12" r="1.3" fill="#fff"/></svg>'},
+  // 작업창 바로가기: opens 들퍼레's work rooms directly from home.
+  {id: "work", label: "작업창",
+  icon: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    + '<rect x="3.4" y="6.8" width="17.2" height="12.6" rx="3" fill="rgba(255,255,255,.18)"/>'
+    + '<path d="M8.6 6.8V5.4c0-.9.7-1.6 1.6-1.6h3.6c.9 0 1.6.7 1.6 1.6v1.4"/>'
+    + '<path d="M8.2 13.2l2.4 2.4 5.2-5.2" stroke-width="2.1"/></svg>'},
+  // AI 브라우저 바로가기: opens 들퍼레's in-app AI browser in one tap.
+  {id: "browser", label: "AI 브라우저",
+  icon: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+    + '<circle cx="11.5" cy="12.5" r="7.5"/>'
+    + '<path d="M4.3 12.5h14.4M11.5 5c2.2 2 3.3 4.6 3.3 7.5S13.7 18 11.5 20c-2.2-2-3.3-4.6-3.3-7.5S9.3 7 11.5 5z"/>'
+    + '<path d="M18.6 3.2c.3 1.7 1.3 2.7 3 3-1.7.3-2.7 1.3-3 3-.3-1.7-1.3-2.7-3-3 1.7-.3 2.7-1.3 3-3z" fill="#fff" stroke="none"/></svg>'}];
 let newBuild = "";
 /** 화면 녹화 and 녹음 now, as the app says them (launcher.record): "" (none), "starting", "on", "paused", "saving". */
 let REC = {screen: "", audio: ""};
@@ -2540,6 +2567,19 @@ window.launcher = {
     waitingSong = {frame, query};
     songTimer = setTimeout(() => { cancelSong(); if (B) B.lpUnavailable(); }, 12000);
     deliverSong();
+    return true;
+  },
+  lpDeck(deck) {
+    const pages = Array.from(pagesBox.querySelectorAll(".page.custom iframe"));
+    const frame = currentLp() || pages.find((_, i) => lpFrameAt(i + 2));
+    const mode = deck === "tape" ? "tape" : "lp";
+    if (!frame) return false;
+    cancelDeck();
+    this.closeAll();
+    toPage(2 + pages.indexOf(frame), false);
+    waitingDeck = {frame, deck: mode};
+    deckTimer = setTimeout(() => { cancelDeck(); if (B) B.lpUnavailable(); }, 12000);
+    deliverDeck();
     return true;
   },
   goPage(name) {

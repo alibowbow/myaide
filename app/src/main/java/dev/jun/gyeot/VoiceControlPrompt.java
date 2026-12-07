@@ -1,5 +1,6 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GroqLimits;
 import dev.jun.gyeot.core.VoiceControl;
 import java.util.Iterator;
 import org.json.JSONArray;
@@ -21,19 +22,36 @@ final class VoiceControlPrompt {
      */
     static String rules() {
         String r = rules;
-        if (r == null) rules = r = VoiceControl.rules(toolLines(true));
+        if (r == null) rules = r = fitted();
+        return r;
+    }
+    /**
+     * The rules' tokens at most (GroqLimits.tokens, as the minute is counted): with an utterance (about 100) and the answer
+     * (600) two commands still fit Groq's free minute of 8,000. 0.4.782's four 자기제어 tools went over it twice (4,185, then
+     * 4,041 a request): now a new tool shortens the lines' values, then their descriptions, instead of breaking the minute.
+     */
+    static final int RULES_MOST = 3_200;
+    /** The short lines at SAID and VALUE, made shorter two characters at a time (values first) until the rules fit RULES_MOST. */
+    static String fitted() {
+        int said = SAID, value = VALUE;
+        String r = VoiceControl.rules(toolLines(true, said, value));
+        while (GroqLimits.tokens(r) > RULES_MOST && (value > 10 || said > 26)) {
+            if (value > 10) value -= 2; else said -= 2;
+            r = VoiceControl.rules(toolLines(true, said, value));
+        }
         return r;
     }
     /** The rules with the tools' full lines, as before (for the checks' comparison). */
     static String fullRules() { return VoiceControl.rules(toolLines(false)); }
     static String toolLines() { return toolLines(false); }
     /** A tool's description this long at most in the short lines, a value's this long (choices are always all there). */
-    static final int SAID = 56, VALUE = 26;
+    static final int SAID = 42, VALUE = 18;
     /**
      * This mode's tools (VoiceControl.TOOLS) as lines, in BuddyTools' order; short: each description to its first sentence
      * (SAID at most) and each value's to VALUE, the choices whole.
      */
-    static String toolLines(boolean shortLines) {
+    static String toolLines(boolean shortLines) { return toolLines(shortLines, SAID, VALUE); }
+    static String toolLines(boolean shortLines, int said, int value) {
         StringBuilder out = new StringBuilder();
         JSONArray all = BuddyTools.TOOLS;
         for (int i = 0; i < all.length(); i++) {
@@ -53,9 +71,9 @@ final class VoiceControlPrompt {
                     StringBuilder c = new StringBuilder(); for (int j = 0; j < choices.length(); j++) { if (j > 0) c.append('|'); c.append(choices.optString(j)); }
                     args.append(c).append(' ');
                 } else if (!"string".equals(p.optString("type"))) args.append(p.optString("type")).append(' ');
-                args.append(shortLines ? shorten(p.optString("description"), VALUE) : p.optString("description"));
+                args.append(shortLines ? shorten(p.optString("description"), value) : p.optString("description"));
             }
-            out.append("- ").append(name).append('(').append(args).append("): ").append(shortLines ? shorten(f.optString("description"), SAID) : f.optString("description")).append('\n');
+            out.append("- ").append(name).append('(').append(args).append("): ").append(shortLines ? shorten(f.optString("description"), said) : f.optString("description")).append('\n');
         }
         return out.append("(* 표시는 꼭 넣는 값)").toString();
     }

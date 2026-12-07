@@ -107,6 +107,9 @@
         if (request === songRequest && source === 'ytm') return ystart({q: query});
       }).catch(() => note('LP에서 곡을 틀지 못했어요'));
     }
+    else if (e.source === parent && e.data.gyeot === 'lpDeck' && typeof e.data.deck === 'string') {
+      useDeck(e.data.deck === 'tape' ? 'tape' : 'lp');
+    }
     else if (e.data.gyeot === 'lp' && typeof e.data.cmd === 'string') command(e.data.cmd);   // (the media notification's buttons, via the home screen)
   });
   window.__gyInsets = (top, bottom) => { heard = true; insets(top, bottom); };

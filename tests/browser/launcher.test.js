@@ -472,22 +472,22 @@ async function open(browser, at, bridge, pages, scale, config) {
       const ic = b.querySelector('.ic').getBoundingClientRect(), dots = el('dots').getBoundingClientRect(), lib = el('stacks').getBoundingClientRect();
       return { id: b.dataset.short, w: ic.width, h: ic.height, text: b.textContent.trim(), name: b.getAttribute('aria-label'), bottom: b.getBoundingClientRect().bottom, dots: dots.top, below: ic.top >= lib.bottom - 1 };
     }));
-    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'agent', 'school', 'radar']);
+    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'agent', 'school', 'radar', 'work', 'browser']);
     for (const x of s) {
       assert(x.w <= 44 && x.h <= 44 && x.w >= 36, 'small, smaller than an app icon: ' + JSON.stringify(x));
       assert.strictEqual(x.text, '', 'no name under it');
-      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|에이전트|나의학교|메타 레이더/.test(x.name), 'its name for the screen reader: ' + x.name);
+      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|에이전트|나의학교|메타 레이더|작업창|AI 브라우저/.test(x.name), 'its name for the screen reader: ' + x.name);
       assert(x.below && x.bottom <= x.dots, 'under App Library, above the dots: ' + JSON.stringify(x));
     }
-    // In one row, inside the screen, also on a narrow phone (seven of them now).
+    // In one row, inside the screen, also on a narrow phone (nine of them now).
     const row = await p.evaluate(() => { const r = [...document.querySelectorAll('#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, left: Math.min(...r.map(x => x.left)), right: Math.max(...r.map(x => x.right)) }; });
     assert(row.tops === 1 && row.left >= 0 && row.right <= 412, 'one row on screen: ' + JSON.stringify(row));
     await p.setViewportSize({ width: 360, height: 800 });
     const narrow = await p.evaluate(() => { const r = [...document.querySelectorAll('#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, left: Math.min(...r.map(x => x.left)), right: Math.max(...r.map(x => x.right)), wide: document.documentElement.scrollWidth }; });
     assert(narrow.tops === 1 && narrow.left >= 0 && narrow.right <= 360 && narrow.wide <= 360, 'one row on a 360 px phone too: ' + JSON.stringify(narrow));
     await p.setViewportSize({ width: 412, height: 900 });
-    await p.evaluate(() => { window._calls.length = 0; ['mytube', 'update', 'decor', 'school', 'radar'].forEach(id => document.querySelector('#shorts [data-short="' + id + '"]').click()); });
-    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'settings').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['open:mytube', 'open:update', 'settings:decor', 'open:school', 'open:radar']);
+    await p.evaluate(() => { window._calls.length = 0; ['mytube', 'update', 'decor', 'school', 'radar', 'work', 'browser'].forEach(id => document.querySelector('#shorts [data-short="' + id + '"]').click()); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'settings').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['open:mytube', 'open:update', 'settings:decor', 'open:school', 'open:radar', 'open:work', 'open:browser']);
     // 업데이트 (준: "업데이트 바로가기 버튼"): a red dot when the app found a newer build, gone when there is none.
     assert.strictEqual(await p.evaluate(() => document.querySelectorAll('#shorts .dot').length), 0, 'no dot when up to date');
     await p.evaluate(() => launcher.board({ weather: { code: 0, temp: 15, day: false }, env: { battery: 80 }, life: { heart: 60 }, update: '0.4.700' }));
