@@ -17,6 +17,7 @@ public final class KakaoDeskCore {
     private static final int MAX_ROOMS = 20, MAX_LINES = 16;
     private static final Pattern SCHEDULE = Pattern.compile("오늘|내일|모레|주말|[월화수목금토일]요일|오[전후]|[0-9]{1,2}[:시]|[0-9]{1,2}월|일정|장소|시간");
     private static final Pattern DECISION = Pattern.compile("확정|결정|합의|하기로|로 하자|로 할게|마감");
+    private static final Pattern UNDECIDED = Pattern.compile("미(?:확정|결정)|(?:확정|결정|합의)\\s*(?:안|전|아니|아님|못|여부|보류|(?:되지|하지|된 게|된 건)\\s*(?:않|안|못|아니))");
     private static final Pattern QUESTION = Pattern.compile("\\?|할까요|인가요|가능해|알려\\s*줘|확인\\s*부탁|어때|되나요");
     private KakaoDeskCore() {}
     public record Line(long at, String text) {}
@@ -50,7 +51,7 @@ public final class KakaoDeskCore {
         List<Line> latest = messages.stream().sorted(Comparator.comparingLong(Line::at).reversed()).toList();
         var used = new LinkedHashSet<String>();
         List<String> lines = new ArrayList<>();
-        extract(latest, DECISION, "결정", used, lines);
+        extract(latest.stream().filter(l -> !UNDECIDED.matcher(l.text()).find() && !QUESTION.matcher(l.text()).find()).toList(), DECISION, "결정", used, lines);
         extract(latest, SCHEDULE, "시간·일정", used, lines);
         extract(latest, QUESTION, "질문·요청", used, lines);
         for (Line l : latest) {

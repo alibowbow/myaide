@@ -40,6 +40,21 @@ final class KakaoDeskTools {
             && !steps.get(0).secret() && !steps.get(0).stop() ? steps.subList(1, steps.size()) : steps;
     }
 
+    static Macros.Step step(String label) {
+        String app = KakaoDeskCore.PKG;
+        return switch (label) {
+            case "채팅", "검색", "친구" -> Macros.Step.of(Macros.TAP, app, new Macros.Target("", label, "", "", "", "", 0, null, null, false, null), 0);
+            case "위로", "아래로" -> new Macros.Step(Macros.SCROLL, app, "", null, "", label.equals("위로") ? "up" : "down", 0, false, false);
+            case "뒤로" -> Macros.Step.of(Macros.BACK, app, null, 0);
+            default -> throw new IllegalArgumentException("지원하지 않는 동작이에요.");
+        };
+    }
+    static void save(android.content.Context context, String name, List<Macros.Step> steps) {
+        var macro = new Macros.Macro("", name.strip(), steps, System.currentTimeMillis(), 0, 0, "", Macros.EXPLICIT_STEPS, "", KakaoDeskCore.PKG);
+        if (!eligible(macro)) throw new IllegalArgumentException("카톡에서 실행할 동작을 1~24개 골라 주세요.");
+        MacroBook.change(context, all -> Macros.save(all, macro));
+    }
+
     static boolean eligible(Macros.Macro macro) {
         if (macro == null || macro.learned() || macro.slotted()) return false;
         List<Macros.Step> steps = controls(macro);
@@ -92,7 +107,7 @@ final class KakaoDeskTools {
     }
 
     /** Call after the user confirms this exact macro by name in the still-visible Kakao workspace. */
-    static void runMacro(PhoneService service, AppStore store, String id, Consumer<String> feedback) {
+    static void runMacro(PhoneService service, AppStore store, String id, java.util.function.IntConsumer progress, Consumer<String> feedback) {
         Macros.Macro original = MacroBook.byId(service, id);
         if (!eligible(original)) { feedback.accept("카톡 안에서만 실행하는 매크로를 찾지 못했어요."); return; }
         Macros.Macro macro = original.withSteps(controls(original));
@@ -127,10 +142,12 @@ final class KakaoDeskTools {
                     public void sleep(long ms) throws InterruptedException { Thread.sleep(ms); }
                     public long now() { return android.os.SystemClock.uptimeMillis(); }
                 };
-                MacroPlay.steps(macro, phone, new MacroPlay.Hooks() {}, true, "카톡 안에서 저장한 매크로를 실행", new int[]{0}, 0);
+                MacroPlay.steps(macro, phone, new MacroPlay.Hooks() {
+                    @Override public void step(int i, Macros.Step step) { progress.accept(i + 1); }
+                }, true, "카톡 안에서 저장한 매크로를 실행", new int[]{0}, 0);
                 // MacroPlay treats scrolling as a hint when looking for a following control. Replay a final explicit scroll.
                 Macros.Step last = macro.steps().get(macro.steps().size() - 1);
-                if (Macros.SCROLL.equals(last.kind())) {
+                if (!Macros.EXPLICIT_STEPS.equals(macro.kind()) && Macros.SCROLL.equals(last.kind())) {
                     var result = phone.act(Macros.action(last), "카카오톡에서 저장한 스크롤을 실행");
                     if (!result.optBoolean("ok")) throw new IllegalStateException(result.optString("error", "스크롤되지 않았어요."));
                 }

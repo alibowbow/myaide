@@ -120,6 +120,8 @@
         <activity android:name=".NavigationActivity" android:windowSoftInputMode="adjustResize" android:exported="false" />
         <activity android:name=".NoticeActivity" android:exported="false" />
         <!-- 알림을 행동으로: one tap from a home screen pill or 퍼레's bubble (open the notice, fill the calendar, the reply sheet), over what shows. -->
+        <activity android:name=".KakaoTextFileActivity" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".NoticeActActivity" android:exported="false" android:theme="@style/QuickTheme" android:taskAffinity=""
             android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
