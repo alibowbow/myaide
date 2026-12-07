@@ -2211,20 +2211,21 @@ async function open(browser, at, bridge, pages, scale, config) {
     assert(toyAt && toyAt.in && toyAt.bottom <= toyAt.floor + 6, 'it was back in its playground when the toy came out, the toy on its floor: ' + JSON.stringify(toyAt));
     await p.clock.runFor(18000); await calmDown(p);
     await p.evaluate(() => { if (boards[0]._toys) boards[0]._toys.clear(); boards[0]._toysAway = 0; boards[0]._home(); }); await hush(p); await p.clock.runFor(10000);
-    // A physical tap above App Library can call it; a tap in the lower area cannot.
+    // A lower touch is quiet. An explicit call to the same spot still tests the movement
+    // boundary; the actual upper-touch route is covered by the lower Home touch test above.
     const callsMade = () => p.evaluate(() => window._called || 0);
     await p.evaluate(() => { window._called = 0; const real = boards[0]._call; boards[0]._call = (x, y, how) => { window._called++; return real(x, y, how || 'come'); }; boards[0]._home(); });
-    const lower = await emptyPlace(p, 200); assert(lower, 'a blank spot under App Library');
-    await p.touchscreen.tap(lower.x, lower.y);
+    pt = await emptyPlace(p, 200); assert(pt, 'a blank spot under App Library');
+    await p.touchscreen.tap(pt.x, pt.y);
     assert.strictEqual(await callsMade(), 0, 'a lower Home tap is not a call');
-    pt = await freePoint(p); assert(pt.d >= 66, 'an empty upper point');
-    await p.touchscreen.tap(Math.round(pt.x), Math.round(pt.y));
-    assert.strictEqual(await callsMade(), 1, 'an empty upper Home tap is a call');
-    await p.clock.runFor(4000);
-    assert(await inZone(p), 'the physical upper call stays above App Library');
-    await p.evaluate(() => boards[0]._home()); await p.clock.runFor(500);
+    assert.strictEqual(await p.evaluate(pt => boards[0]._call(pt.x, pt.y, 'come'), pt), 'far');
+    under = 0;
+    for (let t = 0; t < 4000; t += 200) { await p.clock.runFor(200); if (!(await inZone(p))) under++; }
+    assert.strictEqual(await callsMade(), 1, 'the explicit call ran once');
+    assert(under === 0 && await inGround(p), 'an explicit lower call keeps it in its zone: under the line ' + under);
+    assert(Math.abs((await at(p)).y - await floorY(p)) <= 1, 'and it came to its playground floor for the call');
     const fire = (kind, x, y) => p.evaluate(([kind, x, y]) => { const el = document.elementFromPoint(x, y); const o = {clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: 9}; el.dispatchEvent(kind === 'click' ? new MouseEvent('click', o) : new PointerEvent(kind, o)); }, [kind, x, y]);
-    const pt2 = await freePoint(p); assert(pt2.d >= 66, 'an upper point for long-press and drag checks');
+    const pt2 = await emptyPlace(p, 150, pt); assert(pt2, 'another empty place');
     await fire('pointerdown', pt2.x, pt2.y); await p.clock.runFor(700); await fire('pointerup', pt2.x, pt2.y); await fire('click', pt2.x, pt2.y);
     assert.strictEqual(await callsMade(), 1, 'a long press is the home screen\'s menu, not a call');
     await p.evaluate(() => launcher.back()); await p.clock.runFor(600);
