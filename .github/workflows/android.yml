@@ -143,7 +143,7 @@ jobs:
       - name: Keep only the newest 10 test releases
         # 준: "최근 10개 제외하고 다 삭제", "빌드 작업에 자동 정리 넣어도 돼". Only published test prereleases (v…-test) go, with
         # their tags; the signing-key draft (gyeot-signing-key) and anything else stay. A delete that fails is a warning only.
-        if: github.ref != 'refs/heads/claude/dot-home-left-page-783' && success() && steps.release-gate.outputs.publish == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/claude/'))
+        if: github.ref != 'refs/heads/claude/dot-home-left-page-783' && github.ref != 'refs/heads/claude/dot-home-bottom-touch-784' && success() && steps.release-gate.outputs.publish == 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/claude/'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

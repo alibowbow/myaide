@@ -509,6 +509,19 @@ function askThink(b, why, fallback, asked) {
   boards.forEach(thinking); window.boardThink(why);
 }
 
+/**
+ * Launcher controls are not pet input. Use the actual App Library boundary so
+ * the blank lower area is quiet on both folded and unfolded screens.
+ */
+function quietHomeTouch(e) {
+  const target = e.target;
+  if (!document.body.classList.contains("launcher") || !target?.closest) return false;
+  if (target.closest(".dock,.pager,.sat,#shorts,#stacks")) return true;
+  const home = target.closest("#home");
+  const library = home?.querySelector(".lib-head");
+  return !!(library && library.getClientRects().length && e.clientY >= library.getBoundingClientRect().top);
+}
+
 /*
   Touching 퍼레 (준: "퍼레 캐릭터 다양한 모션 애니메이션 표정 인터랙티브한 반응 등도 세세하게 구현 고도화"): a tap, it hops and thinks
   of something to say; two taps, the talk with it (준: "퍼레대화는 퍼레를 더블터치하면 열리는걸로"); more taps in a row, it gets
@@ -522,6 +535,7 @@ function touchBuddy(b) {
   // Circled round twice with the finger that touched it: dizzy (the finger may leave it, the touch stays its own).
   const spin = circler(() => { const r = buddy.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; }, () => { if (down) { down.petted = true; quiet = Date.now(); clearTimeout(b._longT); } dizzy(b); });
   buddy.addEventListener("pointerdown", e => {
+    if (quietHomeTouch(e)) return;
     if (typeof LIFE !== "undefined") LIFE.touched();
     try { buddy.setPointerCapture(e.pointerId); } catch (x) {}
     spin.down(e);
@@ -554,7 +568,7 @@ function touchBuddy(b) {
   // just misses 퍼레 right after one on it counts, and only a run of quick taps counts.
   const TAP_PAIR = 450;
   const tapped = e => {
-    if (Date.now() - quiet < 450) return;
+    if (quietHomeTouch(e) || Date.now() - quiet < 450) return;
     if (voiceOn) { if (window.boardVoiceStop) window.boardVoiceStop(); return; }
     const now = Date.now(); b._lastTap = {t: now, x: e && e.clientX || 0, y: e && e.clientY || 0};
     b._taps = (b._taps || []).filter(t => now - t < 1500).concat(now);
@@ -570,7 +584,7 @@ function touchBuddy(b) {
   };
   buddy.addEventListener("click", tapped);
   document.addEventListener("click", e => {
-    const last = b._lastTap; if (!last || buddy.contains(e.target) || !e.clientX && !e.clientY) return;
+    const last = b._lastTap; if (!last || quietHomeTouch(e) || buddy.contains(e.target) || !e.clientX && !e.clientY) return;
     if (Date.now() - last.t > TAP_PAIR || Math.hypot(e.clientX - last.x, e.clientY - last.y) > 64) return;
     e.preventDefault(); e.stopPropagation(); tapped(e);
   }, true);
@@ -1193,9 +1207,9 @@ function alive(b) {
     setTimeout(act, rnd(7000, 13000));
   };
   setTimeout(act, rnd(5000, 9000));
-  // Touch anywhere on the screen: it looks there for a moment.
+  // Touch the scene: it looks there for a moment, but not toward launcher controls.
   addEventListener("pointerdown", e => {
-    if (document.hidden || mood === "sleepy" || e.target.closest(".buddy")) return;
+    if (document.hidden || mood === "sleepy" || quietHomeTouch(e) || e.target.closest(".buddy")) return;
     const r = svg.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1;
     b._following = true; gaze(dx / d * 6.5, Math.max(-4.5, Math.min(3.5, dy / d * 4.5)), 220);
     clearTimeout(b._follow); b._follow = setTimeout(() => { b._following = false; gaze(0, 0, 600); }, 1700);
@@ -1221,7 +1235,7 @@ function wake(b, soon) {
 function doze(b) { if (!b._mood) return; b._awakeAt = 0; if (b._feel) b._feel("drowsy", 1800); setTimeout(() => { if (!awake(b) && sleepHours()) b._mood("sleepy"); }, 1800); }
 setInterval(() => { if (sleepHours() && seenNow && !voiceOn) boards.forEach(b => { if (b._awakeAt && !awake(b) && !b._careOn) doze(b); }); }, 15000);
 // A touch: a sleeping 퍼레 wakes soon; an awake one stays awake a while longer.
-addEventListener("pointerdown", () => { if (!sleepHours()) return; boards.forEach(b => { if (awake(b)) b._awakeAt = Date.now(); else wake(b, true); }); }, {passive: true, capture: true});
+addEventListener("pointerdown", e => { if (!sleepHours() || quietHomeTouch(e)) return; boards.forEach(b => { if (awake(b)) b._awakeAt = Date.now(); else wake(b, true); }); }, {passive: true, capture: true});
 /*
   What the user asks 퍼레 to do with itself, by voice or in 퍼레와 대화 (준: "음성 대화로 주사위 꺼내봐 해도 안된다고해", "의상바꿔도
   안되고", "음성대화로 퍼레의 상호작용이 안돼"): a toy out (a play with it), clothes (kept two hours; none: plain; any: a cute
@@ -2246,10 +2260,10 @@ function roam(b) {
     }, 240);
     return far ? "far" : kind;
   };
-  let downAt = 0, downX = 0, downY = 0, downOn = null, downOpen = false;
-  document.addEventListener("pointerdown", e => { downAt = Date.now(); downX = e.clientX; downY = e.clientY; downOn = e.target; downOpen = !!document.querySelector(OPEN); }, {capture: true, passive: true});
+  let downAt = 0, downX = 0, downY = 0, downOn = null, downOpen = false, downQuiet = false;
+  document.addEventListener("pointerdown", e => { downAt = Date.now(); downX = e.clientX; downY = e.clientY; downOn = e.target; downOpen = !!document.querySelector(OPEN); downQuiet = quietHomeTouch(e); }, {capture: true, passive: true});
   document.addEventListener("click", e => {
-    if (e.defaultPrevented || (!e.clientX && !e.clientY) || !e.target || !e.target.closest) return;
+    if (e.defaultPrevented || downQuiet || quietHomeTouch(e) || (!e.clientX && !e.clientY) || !e.target || !e.target.closest) return;
     const page = pageOf();
     if (!page.contains(e.target) || e.target.closest(SOLID) || (downOn && downOn.closest && downOn.closest(SOLID))) return;
     // A press held (the home screen's menu) or dragged (a page turned, a toy flung) is not a call; nor a tap that closed something.

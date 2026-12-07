@@ -508,6 +508,40 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.screenshot({ path: '/tmp/claude-0/-home-user/138b3987-18a5-5339-9471-114de8ffce30/scratchpad/shorts_home.png' });
     await shortsPage.ctx.close();
   });
+  const quietHome = await open(browser, '2026-12-07T04:50:00+09:00', true);
+  await check('lower Home touches leave 퍼레 quiet without swallowing shortcuts or upper-scene taps', async () => {
+    const p = quietHome.page;
+    const result = await p.evaluate(() => {
+      const b = boards[0], home = el('home'), library = home.querySelector('.lib-head');
+      toPage(1, false); b._mood(''); b._following = false; b._awakeAt = Date.now() - 1000;
+      const before = b._awakeAt;
+      let called = 0; b._call = () => { called++; };
+      function touch(target, x, y) {
+        const args = {bubbles: true, cancelable: true, clientX: x, clientY: y};
+        target.dispatchEvent(new PointerEvent('pointerdown', args));
+        return target.dispatchEvent(new MouseEvent('click', args));
+      }
+      const shortcut = home.querySelector('[data-short=browser]');
+      const s = shortcut.getBoundingClientRect(), x = Math.round(s.left + s.width / 2), y = Math.round(s.top + s.height / 2);
+      b._lastTap = {t: Date.now(), x, y}; b._taps = [Date.now()];
+      window._calls.length = 0;
+      const accepted = touch(shortcut, x, y);
+      const retained = window._calls.some(([name, args]) => name === 'open' && JSON.parse(args)[0] === 'browser');
+      // Empty space beside controls is quiet too, not a call or a wake-up.
+      const threshold = library.getBoundingClientRect().top;
+      touch(home, 6, Math.round(threshold + 25));
+      const dock = el('shelf').getBoundingClientRect();
+      touch(document.querySelector('.dock'), Math.round(dock.left + 4), Math.round(dock.top + 5));
+      const lower = [b._following, b._awakeAt === before, called, accepted, retained];
+      b._lastTap = null; b._taps = [];
+      touch(home, 6, Math.round(threshold - 18));
+      return {lower, upper: [b._following, b._awakeAt > before, called]};
+    });
+    assert.deepStrictEqual(result, {lower: [false, true, 0, true, true], upper: [true, true, 1]});
+    assert.deepStrictEqual(quietHome.errors, []);
+  });
+  await quietHome.ctx.close();
+
   // 준, 2026-11-28: "녹화하기가 너무 번거로워. 홈에 바로가기를 만들자 그걸 누르면 위성처럼 여러가지 팝업아이콘이 뜨고 그중 하나가
   // 녹화하기야", "팝업아이콘 구성은 녹화하기 녹음하기 …", then "화면캡쳐는 굳이 안 만들어도 되겠다".
   // At a phone's pixel density, so the preview for 준 is sharp.
