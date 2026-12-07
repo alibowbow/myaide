@@ -13,21 +13,27 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.service.notification.StatusBarNotification;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
+import android.widget.CheckBox;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import dev.jun.gyeot.core.KakaoDeskCore;
+import dev.jun.gyeot.core.KakaoChatPreview;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** An opt-in, non-modal side panel for KakaoTalk. No screen scraping, background collection, or model requests. */
+/** An opt-in, non-modal side panel for KakaoTalk. Reads selected visible chat text only on demand; no recording or background collection. */
 final class KakaoDesk {
     static final String KEY = "kakaoDeskOn";
+    private static final String HANDLE_Y = "kakaoDeskHandleYdp";
+    private int previewLease;
     private final PhoneService service;
     private final AppStore store;
     private final WindowManager wm;
@@ -79,7 +85,8 @@ final class KakaoDesk {
             chip.setBackground(ui.shape(Ui.INDIGO, 18)); chip.setElevation(ui.dp(5));
             chip.setOnClickListener(v -> showPanel());
             WindowManager.LayoutParams p = params(ui.dp(44), ui.dp(44), false);
-            p.y = ui.dp(76); handle = chip; wm.addView(chip, p);
+            p.y = ui.dp(handleY()); handle = chip; wm.addView(chip, p);
+            makeDraggable(chip, p);
         } catch (RuntimeException unavailable) { hide(); }
     }
 
@@ -88,10 +95,40 @@ final class KakaoDesk {
         if (secure) flags |= WindowManager.LayoutParams.FLAG_SECURE;
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             flags, PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.END | Gravity.CENTER_VERTICAL; p.x = ui.dp(8); return p;
+        p.gravity = Gravity.START | Gravity.BOTTOM; p.x = ui.dp(8); return p;
+    }
+    private int handleY() {
+        return Math.max(76, Math.min(maxHandleY(), store.settings.getInt(HANDLE_Y, 108)));
+    }
+    private int maxHandleY() {
+        return Math.max(76, service.getResources().getConfiguration().screenHeightDp - 86);
+    }
+    private void makeDraggable(TextView chip, WindowManager.LayoutParams p) {
+        float[] down = {0}; int[] start = {0}; boolean[] drag = {false};
+        chip.setOnLongClickListener(v -> { drag[0] = true; return true; });
+        chip.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> { down[0] = e.getRawY(); start[0] = p.y; drag[0] = false; }
+                case MotionEvent.ACTION_MOVE -> {
+                    if (drag[0]) {
+                        p.y = Math.max(ui.dp(76), Math.min(ui.dp(maxHandleY()), start[0] + Math.round(down[0] - e.getRawY())));
+                        try { wm.updateViewLayout(chip, p); } catch (RuntimeException detached) { return true; }
+                        return true;
+                    }
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (drag[0]) {
+                        drag[0] = false; chip.setPressed(false);
+                        store.settings.edit().putInt(HANDLE_Y, Math.round(p.y / service.getResources().getDisplayMetrics().density)).apply();
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
     }
     private void remove(View v) { if (v != null && wm != null) try { wm.removeViewImmediate(v); } catch (RuntimeException gone) { /* detached */ } }
-    private void hide() { remove(panel); remove(handle); panel = null; handle = null; content = null; }
+    private void hide() { previewLease++; remove(panel); remove(handle); panel = null; handle = null; content = null; }
     private void collapse() { hide(); refresh(); }
 
     private void showPanel() {
@@ -111,13 +148,126 @@ final class KakaoDesk {
         int width = Math.min(ui.dp(328), Math.max(ui.dp(220), screen[0] - ui.dp(38)));
         int height = Math.min(ui.dp(400), Math.max(ui.dp(220), screen[1] / 2));
         panel = box;
-        try { wm.addView(box, params(width, height, true)); drawList(); }
+        WindowManager.LayoutParams layout = params(width, Math.min(height, ui.dp(224)), true);
+        layout.y = ui.dp(Math.min(82, handleY()));
+        try { wm.addView(box, layout); drawMenu(); }
         catch (RuntimeException refused) { collapse(); }
+    }
+
+    private void panelSize(boolean compact) {
+        if (panel == null || !(panel.getLayoutParams() instanceof WindowManager.LayoutParams p)) return;
+        int available = service.getResources().getConfiguration().screenHeightDp;
+        int height = compact ? 224 : Math.max(224, Math.min(410, available / 2));
+        if (p.height == ui.dp(height)) return;
+        p.height = ui.dp(height);
+        try { wm.updateViewLayout(panel, p); } catch (RuntimeException gone) { /* detached */ }
+    }
+    private void menuTile(LinearLayout row, int icon, String label, Runnable what) {
+        LinearLayout cell = ui.column(); cell.setGravity(Gravity.CENTER);
+        cell.setPadding(ui.dp(4), ui.dp(5), ui.dp(4), ui.dp(5)); cell.setBackground(ui.shape(Ui.CARD, 12));
+        ImageView mark = new ImageView(service); mark.setImageResource(icon); mark.setColorFilter(Ui.INDIGO);
+        cell.addView(mark, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
+        TextView caption = ui.text(label, 11, 650, Ui.TEXT); caption.setGravity(Gravity.CENTER); cell.addView(caption);
+        cell.setContentDescription(label); cell.setOnClickListener(v -> { if (canShow()) what.run(); else hide(); });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(49), 1); p.setMargins(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2)); row.addView(cell, p);
+    }
+    private void drawMenu() {
+        if (content == null || !canShow()) { hide(); return; }
+        previewLease++;
+        panelSize(true); content.removeAllViews();
+        LinearLayout top = ui.row(), next = ui.row();
+        menuTile(top, R.drawable.ic_sparkle, "대화 분석", this::previewChat);
+        menuTile(top, R.drawable.ic_browser, "외부로 열기", () -> {
+            hide();
+            KakaoBrowserHandoff.open(service, status -> { toast(status); later(); });
+        });
+        menuTile(next, R.drawable.ic_chat, "폰유즈", this::phoneTools);
+        menuTile(next, R.drawable.ic_record, "매크로", this::macros);
+        content.addView(top); content.addView(next);
+        action("최근 카톡 알림", this::drawList);
+    }
+    private void previewChat() {
+        if (content == null || !canShow()) { hide(); return; }
+        panelSize(false); content.removeAllViews();
+        action("← 작업대", this::drawMenu);
+        if (!store.screenView()) { info("들퍼레 설정에서 ‘화면 보기’를 켜면 지금 보이는 대화만 읽을 수 있어요."); return; }
+        List<String> lines = KakaoChatScreen.preview(service);
+        if (lines.isEmpty()) { info("현재 화면에서 읽을 수 있는 대화 문장을 찾지 못했어요. 카톡 채팅방을 열고 다시 눌러 주세요."); return; }
+        showSelection(lines, "지금 화면에서 찾은 문장");
+    }
+    private void showSelection(List<String> lines, String source) {
+        if (content == null || !canShow()) { hide(); return; }
+        panelSize(false); content.removeAllViews(); action("← 작업대", this::drawMenu);
+        info(source + " · 분석할 것만 골라 주세요.");
+        List<CheckBox> selection = new ArrayList<>();
+        for (String line : lines) {
+            CheckBox v = new CheckBox(service); v.setText(line); v.setTextColor(Ui.TEXT); v.setChecked(true);
+            selection.add(v); ui.add(content, v, 3);
+        }
+        action("선택 문장으로 AI 분석", () -> {
+            List<String> chosen = selection.stream().filter(CheckBox::isChecked).map(v -> v.getText().toString()).toList();
+            if (chosen.isEmpty()) { toast("분석할 문장을 선택해 주세요."); return; }
+            approveAnalysis(chosen);
+        });
+    }
+    private void approveAnalysis(List<String> chosen) {
+        if (content == null || !canShow()) { hide(); return; }
+        content.removeAllViews();
+        action("← 취소", this::drawMenu);
+        info("아래 " + chosen.size() + "개 문장만 외부 Groq 모델에 보냅니다. 동의하지 않으면 보내지 않아요.");
+        for (String line : chosen) ui.add(content, ui.label(line, 13, Ui.TEXT), 4);
+        action("Groq로 보내 분석", () -> analyze(chosen));
+    }
+    private void analyze(List<String> chosen) {
+        if (content == null || !canShow()) { hide(); return; }
+        int lease = ++previewLease;
+        content.removeAllViews(); action("← 작업대", this::drawMenu);
+        info("결론·일정·답할 일을 정리하고 있어요…");
+        String input = String.join("
+", chosen);
+        new Thread(() -> {
+            String result;
+            try { result = Chores.run(store, KakaoChatPreview.ANALYZE, input, true, false); }
+            catch (Exception unavailable) { result = "분석을 마치지 못했어요. Groq 연결이나 사용량을 확인해 주세요."; }
+            final String answer = result;
+            main.post(() -> {
+                if (lease != previewLease || content == null || !canShow()) return;
+                content.removeAllViews(); action("← 작업대", this::drawMenu);
+                ui.add(content, ui.label(answer == null || answer.isBlank() ? "분석 응답이 없어요." : answer, 14, Ui.TEXT), 6);
+            });
+        }, "kakao-analysis").start();
+    }
+
+    private void phoneTools() {
+        if (content == null || !canShow()) { hide(); return; }
+        panelSize(false); content.removeAllViews(); action("← 작업대", this::drawMenu);
+        info("카톡 화면 안에서만 실행 · AI 없이 바로 조작");
+        action("위로 스크롤", () -> KakaoDeskTools.phone(service, store, "up", this::toast));
+        action("아래로 스크롤", () -> KakaoDeskTools.phone(service, store, "down", this::toast));
+        action("카톡에서 뒤로", () -> { collapse(); KakaoDeskTools.phone(service, store, "back", this::toast); });
+    }
+    private void macros() {
+        if (content == null || !canShow()) { hide(); return; }
+        panelSize(false); content.removeAllViews(); action("← 작업대", this::drawMenu);
+        info("저장된 카톡 매크로만 표시 · 링크 열기에는 녹화가 필요 없어요.");
+        var list = KakaoDeskTools.macros(service);
+        if (list.isEmpty()) info("실행할 카톡 전용 매크로가 없어요.");
+        for (var m : list) action(KakaoDeskCore.clean(m.name(), 54), () -> confirmMacro(m));
+    }
+    private void confirmMacro(dev.jun.gyeot.core.Macros.Macro macro) {
+        if (content == null || !canShow()) { hide(); return; }
+        content.removeAllViews(); action("← 취소", this::macros);
+        ui.add(content, ui.label("지금 카톡 화면에서 ‘" + KakaoDeskCore.clean(macro.name(), 70) + "’ 매크로를 실행할까요?", 14, Ui.TEXT), 8);
+        info("저장된 단계 " + macro.steps().size() + "개");
+        action("카톡에서 실행", () -> {
+            if (!canShow()) { hide(); return; }
+            hide(); KakaoDeskTools.runMacro(service, store, macro.id(), this::toast);
+        });
     }
 
     private void drawList() {
         if (content == null || !canShow()) { hide(); return; }
-        content.removeAllViews();
+        panelSize(false); content.removeAllViews(); action("← 작업대", this::drawMenu);
         info("알림에 보인 대화만 · 폰 안에서 정리");
         if (!NoticeListener.on(service) || !NoticeListener.allowed(service)) {
             info("알림 비서와 알림 접근을 켜면 여기에 표시돼요.");
@@ -157,7 +307,11 @@ final class KakaoDesk {
         info(c.live() ? "이 알림에 담긴 메시지 " + c.lines().size() + "개" : "알림 제목 기준 · 같은 이름의 방은 구분하지 못해요");
         for (String line : KakaoDeskCore.highlights(c.lines())) ui.add(content, ui.label(line, 14, Ui.TEXT), 5);
         action("답장 초안", () -> drawDraft(c));
-        if (c.live()) action("카톡에서 이 방 열기", () -> openRoom(c));
+        if (c.live()) {
+            action("이 알림으로 AI 분석", () -> showSelection(
+                KakaoChatPreview.safeLines(c.lines().stream().map(KakaoDeskCore.Line::text).toList()), "카톡 알림 한 건에서 찾은 문장"));
+            action("카톡에서 이 방 열기", () -> openRoom(c));
+        }
     }
 
     private void openRoom(Choice c) {

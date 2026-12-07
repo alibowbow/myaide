@@ -21,6 +21,13 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk=35, application=GyeotApp.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class KakaoDeskTests {
+    private static boolean hasDescription(View v, String label) {
+        if (label.equals(v.getContentDescription())) return true;
+        if (v instanceof android.view.ViewGroup group) for (int i = 0; i < group.getChildCount(); i++)
+            if (hasDescription(group.getChildAt(i), label)) return true;
+        return false;
+    }
+
     @Test public void panelIsOptInAndOnlyOverKakaoTalk() {
         var controller = Robolectric.buildService(PhoneService.class).create();
         PhoneService service = controller.get();
@@ -42,6 +49,8 @@ public class KakaoDeskTests {
             assertTrue(chip.performClick());
             View panel = ReflectionHelpers.getField(desk, "panel");
             assertNotNull(panel);
+            for (String label : List.of("대화 분석", "외부로 열기", "폰유즈", "매크로"))
+                assertTrue("quick menu entry: " + label, hasDescription(panel, label));
             WindowManager.LayoutParams attrs = (WindowManager.LayoutParams) panel.getLayoutParams();
             assertNotEquals("outside touches still reach KakaoTalk", 0, attrs.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
             assertNotEquals("notification previews aren't included in screen sharing", 0, attrs.flags & WindowManager.LayoutParams.FLAG_SECURE);
