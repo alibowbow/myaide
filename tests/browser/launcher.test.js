@@ -508,6 +508,30 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.screenshot({ path: '/tmp/claude-0/-home-user/138b3987-18a5-5339-9471-114de8ffce30/scratchpad/shorts_home.png' });
     await shortsPage.ctx.close();
   });
+  await check('Today Brief opens the Home calendar even when no events are shown', async () => {
+    const brief = await open(browser, '2026-12-07T09:00:00+09:00', true);
+    const p = brief.page;
+    const data = { weather: { code: 0, temp: 15, day: true }, env: { battery: 80 }, life: { heart: 60 } };
+    const opens = () => p.evaluate(() => window._calls.filter(c => c[0] === 'open').map(c => JSON.parse(c[1])[0]));
+    try {
+      await p.setViewportSize({ width: 360, height: 800 });
+      await p.evaluate(k => { launcher.board({ ...k, calendarOn: false }); launcher.goPage('오늘'); }, data);
+      await p.clock.runFor(400);
+      const link = p.getByRole('button', { name: '캘린더 열기', exact: true });
+      await link.tap();
+      assert.deepStrictEqual(await opens(), ['gcalendar'], 'the visible shortcut opens the same calendar as the Home date');
+      await p.evaluate(k => {
+        window._calls.length = 0;
+        launcher.board({ ...k, next: { title: '테스트 일정', allDay: true }, eventsLeft: 1 });
+      }, data);
+      await p.locator('#today [data-go="calendar"]').tap();
+      await link.tap();
+      assert.deepStrictEqual(await opens(), ['calendar', 'gcalendar'], 'the event and the calendar shortcut keep their own destinations');
+      await p.evaluate(k => launcher.board({ ...k, locked: true }), data);
+      assert.strictEqual(await link.count(), 0, 'no Today Brief shortcut while locked');
+      assert.deepStrictEqual(brief.errors, []);
+    } finally { await brief.ctx.close(); }
+  });
   const quietHome = await open(browser, '2026-12-07T04:50:00+09:00', true);
   await check('lower Home touches leave 퍼레 quiet without swallowing shortcuts or upper-scene taps', async () => {
     const p = quietHome.page;
