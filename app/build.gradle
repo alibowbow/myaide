@@ -113,6 +113,7 @@ android {
         //  BuddyCheckTests 둘이 떨어져 빌드가 안 나왔고, "LP를 카세트로 바꿔 줘"에 lp_deck이 두뇌에 가지 않았다)
         // 0.4.783: restore Today on Home’s left side without changing browser entry points.
         // 0.4.784: ignore lower Home touches in Buddy’s pet interactions.
+        // Rebuild after updating the old lower-tap assertion to the new Home behavior.
         versionCode 809
         versionName '0.4.784'
     }
