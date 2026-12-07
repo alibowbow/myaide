@@ -48,11 +48,15 @@ public class BuddyEarTests {
     private final OwnerVoiceModel.Opener realModel = OwnerVoiceModel.opener;
     private final GroqWork.Net realNet = GroqWork.net;
     private final BuddyTalk.CustomAsk realAsk = BuddyTalk.customAsk;
+    private final ElevenLabsAccount.Net realEleven = ElevenLabsAccount.net;
+    private final OpenAiVoices.Net realOpenAi = OpenAiVoices.net;
 
     @After public void putBack() {
         BuddyEar.opener = realOpener; BuddyVoice.mic = realMic; BuddyVoice.geminiKey = realKey; BuddyVoice.brain = realBrain;
         OwnerVoiceModel.opener = realModel; GroqWork.net = realNet; BuddyTalk.customAsk = realAsk; BuddyTalk.songs = null;
+        ElevenLabsAccount.net = realEleven; OpenAiVoices.net = realOpenAi;
         android.app.Application app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).remove(SecretStore.OPENAI_API).commit();
         OwnerVoiceModel.forget(app); OwnerVoiceModel.deleteModel(app);
     }
 
@@ -469,6 +473,98 @@ public class BuddyEarTests {
             settle(() -> asks.size() == 2);
             assertEquals("no second connection", 1, links.size());
         } finally { talk.stop(); }
+    }
+
+    /**
+     * 퍼레's ear is the user's to choose (준: "Gpt transcribe도 있고 일레븐도 있는데" 퍼레만 바꿀 수 없었다): with ElevenLabs
+     * Scribe chosen, no Live connection opens and Scribe writes each utterance; a key ElevenLabs refuses for good turns the rest
+     * of the talk to Whisper (said in the log); GPT Transcribe and Whisper the same way; the phone's recognizer when chosen.
+     */
+    @Test public void theChosenEarHearsTheTalk() throws Exception {
+        GyeotApp app = setUp(false);
+        AppStore store = app.store();
+        BrowserModelTests.groq(store);
+        app.getSharedPreferences("secret", 0).edit().putString(SecretStore.ELEVENLABS, "iv:sealed").putString(SecretStore.OPENAI_API, "iv:sealed").commit();
+        List<String> groq = new CopyOnWriteArrayList<>();
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { groq.add(url); return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("text", "위스퍼가 들었어").toString()); };
+        List<String> eleven = new CopyOnWriteArrayList<>();
+        List<ElevenLabsAccount.Reply> elevenReplies = new CopyOnWriteArrayList<>(List.of(
+            new ElevenLabsAccount.Reply(200, "{\"text\":\"스크라이브가 들었어\"}"),
+            new ElevenLabsAccount.Reply(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}")));
+        ElevenLabsAccount.net = (method, url, key, headers, body, t, c) -> {
+            if (!url.contains("speech-to-text")) return new ElevenLabsAccount.Reply(200, "{}");
+            eleven.add(url); return elevenReplies.remove(0);
+        };
+        List<String> openai = new CopyOnWriteArrayList<>();
+        OpenAiVoices.net = (url, key, headers, body, timeoutMs, cancel) -> { openai.add(url); return new OpenAiVoices.Reply(200, "{\"text\":\"지피티가 들었어\"}"); };
+
+        // Scribe: no Live connection, Scribe's words; then a refused key: Whisper for the rest of the talk.
+        BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_SCRIBE);
+        assertEquals("ElevenLabs Scribe", BuddyTalk.earLabel(app, store));
+        BuddyVoice talk = new BuddyVoice(app, store);
+        try {
+            talk.start();
+            settle(() -> heard.size() == 1);
+            say(heard.get(0), voice());
+            settle(() -> asks.size() == 1);
+            assertEquals("스크라이브가 들었어", asks.get(0).said());
+            assertTrue("no Gemini connection with Scribe chosen", links.isEmpty());
+            assertEquals(1, eleven.size());
+            assertTrue("Whisper not asked: " + groq, groq.stream().noneMatch(u -> u.contains("transcriptions")));
+            asks.get(0).done().accept("");
+            settle(() -> heard.size() == 2);
+            say(heard.get(1), voice());
+            settle(() -> asks.size() == 2);
+            assertEquals("Whisper heard it after Scribe refused the key", "위스퍼가 들었어", asks.get(1).said());
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("Scribe 받아쓰기 못 함"));
+            asks.get(1).done().accept("");
+            settle(() -> heard.size() == 3);
+            say(heard.get(2), voice());
+            settle(() -> asks.size() == 3);
+            assertEquals("Scribe is not asked again in this talk", 2, eleven.size());
+        } finally { talk.stop(); }
+
+        // GPT Transcribe.
+        asks.clear(); heard.clear();
+        BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_GPT);
+        talk = new BuddyVoice(app, store);
+        try {
+            talk.start();
+            settle(() -> heard.size() == 1);
+            say(heard.get(0), voice());
+            settle(() -> asks.size() == 1);
+            assertEquals("지피티가 들었어", asks.get(0).said());
+            assertEquals(1, openai.size());
+            assertTrue(links.isEmpty());
+        } finally { talk.stop(); }
+
+        // Whisper.
+        asks.clear(); heard.clear(); groq.clear();
+        BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_WHISPER);
+        talk = new BuddyVoice(app, store);
+        try {
+            talk.start();
+            settle(() -> heard.size() == 1);
+            say(heard.get(0), voice());
+            settle(() -> asks.size() == 1);
+            assertEquals("위스퍼가 들었어", asks.get(0).said());
+            assertTrue(links.isEmpty());
+        } finally { talk.stop(); }
+
+        // A paid ear with no key is never taken by itself: the talk hears as before (Gemini here).
+        app.getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).commit();
+        BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_SCRIBE);
+        assertTrue(BuddyTalk.earLabel(app, store), BuddyTalk.earLabel(app, store).contains("ElevenLabs 키가 없어"));
+        asks.clear(); heard.clear(); int scribed = eleven.size();
+        talk = new BuddyVoice(app, store);
+        try {
+            talk.start();
+            settle(() -> heard.size() == 1);
+            say(heard.get(0), voice());
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            assertEquals("Scribe not asked without its key", scribed, eleven.size());
+        } finally { talk.stop(); }
+        BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_GEMINI);
     }
 
     /**

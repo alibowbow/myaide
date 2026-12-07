@@ -2,6 +2,7 @@ package dev.jun.gyeot;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import dev.jun.gyeot.core.VoiceControl;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashSet;
@@ -233,6 +234,35 @@ final class BuddyTalk {
         if (b.isBlank()) return new ScopedModels.Answer(engine, dev.jun.gyeot.core.GrokWork.MODEL, own, true);
         ScopedModels chat = ScopedModels.main(store); String model = chat.model(engine);
         return model == null || model.isBlank() ? null : new ScopedModels.Answer(engine, model, chat, true);
+    }
+    // ── 퍼레's ear (준: "Gpt transcribe도 있고 일레븐도 있는데" 퍼레만 바꿀 수 없었다): the same recognizers as 음성조작 ──
+    /** Which recognizer 퍼레's voice talk hears with (VoiceControl.STTS ids); Gemini 3.5 Transcribe Live by default. */
+    static final String EAR = "buddyEar";
+    static String ear(AppStore store) {
+        String e = store.settings.getString(EAR, VoiceControl.STT_GEMINI);
+        return VoiceControl.STTS.contains(e) ? e : VoiceControl.STT_GEMINI;
+    }
+    static void ear(AppStore store, String which) { store.settings.edit().putString(EAR, VoiceControl.STTS.contains(which) ? which : VoiceControl.STT_GEMINI).apply(); }
+    /** Whether a recognizer can hear now (its key, its sign-in), as 음성조작 tells it (VoiceControlService.usable). */
+    static boolean earUsable(Context c, AppStore store, String id) {
+        return switch (id) {
+            case VoiceControl.STT_GEMINI -> store.secrets.hasWorkKey();
+            case VoiceControl.STT_WHISPER -> store.groq.connected();
+            case VoiceControl.STT_SCRIBE -> store.elevenlabs.connected();
+            case VoiceControl.STT_GPT -> OpenAiVoices.usable(store);
+            case VoiceControl.STT_PHONE -> SpeechInput.available(c);
+            default -> false;
+        };
+    }
+    /**
+     * The ear in a few words for the menu: "Gemini 3.5 Transcribe Live", or why it cannot hear now (then the talk hears as before
+     * the choice: Whisper when the user's voice is known and Groq is there, else the phone's recognizer; a paid key never by itself).
+     */
+    static String earLabel(Context c, AppStore store) {
+        String chosen = ear(store);
+        if (earUsable(c, store, chosen)) return VoiceControl.sttLabel(chosen);
+        String why = switch (chosen) { case VoiceControl.STT_WHISPER -> "Groq 연결이 없어"; case VoiceControl.STT_SCRIBE -> "ElevenLabs 키가 없어"; case VoiceControl.STT_GPT -> "OpenAI API 키가 없어"; case VoiceControl.STT_PHONE -> "휴대폰 인식기를 못 써"; default -> "Gemini 키가 없어"; };
+        return VoiceControl.sttShort(chosen) + " · " + why + " 다른 받아쓰기로 들어요";
     }
     /** The backup in a few words for the menu: "Grok 4.7 (기본)", "넘기지 않음", "ChatGPT · GPT-6.1-Sol", with 연결 안 됨 when it is not. */
     static String backupLabel(AppStore store) {

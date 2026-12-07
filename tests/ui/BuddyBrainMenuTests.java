@@ -128,7 +128,19 @@ public class BuddyBrainMenuTests {
             assertTrue(store.settings.getBoolean(BuddyTalk.PICKED, false));
             assertEquals("gpt-6.1-terra", ScopedModels.buddy(store).model(WorkBook.CHATGPT));
             assertEquals("the main chat's choice untouched", "gpt-6.1-sol", ScopedModels.main(store).model(WorkBook.CHATGPT));
-        } finally { shown.pause().stop().destroy(); BuddyTalk.backup(store, ""); }
+
+            // 받아쓰기 (준: "Gpt transcribe도 있고 일레븐도 있는데"): the ears of the voice talk in a side card; Whisper picked.
+            tap.accept(new String[]{"brain", "[200,600,140,28]"}); idle();
+            menu = BrowserModelTests.latest();
+            assertTrue(BrowserModelTests.row(card(menu), "받아쓰기").performClick()); idle();
+            View ears = card(BrowserModelTests.latest());
+            for (String row : new String[]{"Gemini 3.5 Transcribe Live", "Groq Whisper", "ElevenLabs Scribe", "GPT Transcribe", "휴대폰 인식기"}) assertNotNull(row, BrowserModelTests.row(ears, row));
+            BrowserModelTests.shot(ears, "buddy_brain_ear");
+            assertTrue(BrowserModelTests.row(ears, "Groq Whisper").performClick()); idle();
+            assertFalse("a pick closes it", menu.isShowing());
+            assertEquals(dev.jun.gyeot.core.VoiceControl.STT_WHISPER, BuddyTalk.ear(store));
+            assertEquals("Groq Whisper", BuddyTalk.earLabel(app, store));
+        } finally { shown.pause().stop().destroy(); BuddyTalk.backup(store, ""); BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_GEMINI); }
 
         // 화면 꾸미기's 퍼레 두뇌 row: the same menu at the row.
         DecorActivity decor = Robolectric.buildActivity(DecorActivity.class).setup().get(); idle();

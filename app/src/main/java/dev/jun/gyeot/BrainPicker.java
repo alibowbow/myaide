@@ -1,5 +1,6 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.VoiceControl;
 import android.app.Activity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -91,8 +92,32 @@ final class BrainPicker {
         // With 퍼레's own AI the quick brain still says the first word and does the things to do (BuddyDeep).
         menu.extraSide("빠른 두뇌", custom ? "첫마디·할 일" : chip(a), quick);
         menu.extraSide("실패하면", BuddyTalk.backupLabel(store), backups(a, store, changed));
+        // 받아쓰기: the ear of 퍼레's voice talk, as 음성조작 has it (준: "Gpt transcribe도 있고 일레븐도 있는데").
+        menu.extraSide("받아쓰기", VoiceControl.sttShort(BuddyTalk.ear(store)), ears(a, ui, store, changed));
         menu.show(anchor);
         return menu;
+    }
+    /** The ears 퍼레's voice talk can hear with (VoiceControl.STTS); one with no key yet opens its key sheet as it is chosen. */
+    static java.util.List<ModelPopover.Pick> ears(Activity a, Ui ui, AppStore store, Runnable changed) {
+        String now = BuddyTalk.ear(store); java.util.List<ModelPopover.Pick> rows = new java.util.ArrayList<>();
+        for (String id : VoiceControl.STTS) {
+            boolean can = BuddyTalk.earUsable(a, store, id);
+            String detail = switch (id) {
+                case VoiceControl.STT_WHISPER -> can ? "무료" : "Groq 필요";
+                case VoiceControl.STT_SCRIBE -> can ? "내 키" : "키 넣기";
+                case VoiceControl.STT_GPT -> can ? "API 키" : "키 넣기";
+                case VoiceControl.STT_PHONE -> can ? "목소리 확인 없음" : "못 써요";
+                default -> can ? "가장 빠름" : "키 필요";
+            };
+            rows.add(new ModelPopover.Pick(VoiceControl.sttLabel(id), detail, id.equals(now), () -> {
+                BuddyTalk.ear(store, id);
+                if (!can && VoiceControl.STT_SCRIBE.equals(id)) ElevenLabsUi.keySheet(a, ui, store);
+                else if (!can && VoiceControl.STT_GPT.equals(id)) OpenAiApiUi.keySheet(a, ui, store);
+                else if (!can) Toast.makeText(a, VoiceControl.sttLabel(id) + "은(는) 지금 못 써서 다른 받아쓰기로 들어요", Toast.LENGTH_LONG).show();
+                changed.run();
+            }));
+        }
+        return rows;
     }
     /** 실패하면: Grok 4.7 (the default), none, then each connected AI with its model as the main chat has it. */
     static java.util.List<ModelPopover.Pick> backups(Activity a, AppStore store, Runnable changed) {
@@ -130,6 +155,16 @@ final class BrainPicker {
         String[][] fast = {{BuddyTalk.QWEN, "GPT OSS · Groq", "가장 빨라요 · 늦으면 NVIDIA가 답해요"}, {BuddyTalk.NIM, "NVIDIA 빠른 모델", "늦으면 GPT OSS가 답해요"}, {BuddyTalk.BOTH, "GPT OSS와 NVIDIA 함께", "둘에게 묻고 먼저 온 답"}};
         for (String[] q : fast) ui.addRow(quick, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, q[1], q[2], q[0].equals(now) ? inUse(ui) : null, () -> { menu.dismiss(); BuddyTalk.brain(a, q[0]); changed.run(); }), true);
         menu.body.addView(quick);
+        // 받아쓰기 (음성 대화의 귀): one row that opens the same choices as the popover's side card.
+        menu.body.addView(ui.sectionHeader("받아쓰기"));
+        LinearLayout earGroup = ui.group(); View[] earRow = new View[1];
+        earRow[0] = ui.listRow(R.drawable.ic_mic, Ui.TEAL, "음성 대화 받아쓰기", BuddyTalk.earLabel(a, store), ui.chevron(), () -> {
+            Ui.Menu m = ui.menu("받아쓰기");
+            for (ModelPopover.Pick p : ears(a, ui, store, () -> { menu.dismiss(); changed.run(); })) m.choice(p.label(), p.on(), p.action());
+            m.show(earRow[0]);
+        });
+        ui.addRow(earGroup, earRow[0], true);
+        menu.body.addView(earGroup);
         menu.body.addView(ui.sectionHeader("앱의 AI · 모델 직접 고르기"));
         LinearLayout engines = ui.group();
         for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES) {

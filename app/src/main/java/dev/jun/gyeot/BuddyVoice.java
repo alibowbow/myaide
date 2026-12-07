@@ -144,10 +144,22 @@ final class BuddyVoice {
         whoNow = dev.jun.gyeot.core.VoiceWho.Kind.NONE; whoSure = null; kinds.clear();
         // Gemini 3.5 Transcribe Live hears 퍼레's talk when there is a Gemini key (준: "트랜스크라이브라이브랑 타입캐스트 조합가자"):
         // the words as they are said, and the sound for whose voice it is. Whisper (Groq) when there is none, or it fails.
+        // The ear the user chose (퍼레 두뇌 menu → 받아쓰기; 준: "Gpt transcribe도 있고 일레븐도 있는데"): Gemini as it is said,
+        // Whisper · Scribe · GPT Transcribe on each utterance, or the phone's recognizer. One that cannot hear now (no key):
+        // the talk hears as before the choice, and a paid key is never taken by itself.
         if (gemini != null) gemini.close();
-        gemini = earOn(context) && store.secrets.hasWorkKey() ? new BuddyEar(() -> geminiKey.apply(store), io) : null;
+        String chosen = BuddyTalk.ear(store);
+        String ear = BuddyTalk.earUsable(context, store, chosen) ? chosen : "";
+        boolean geminiEar = ear.isEmpty() || dev.jun.gyeot.core.VoiceControl.STT_GEMINI.equals(ear);
+        gemini = geminiEar && earOn(context) && store.secrets.hasWorkKey() ? new BuddyEar(() -> geminiKey.apply(store), io) : null;
+        batch = dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(ear) || dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(ear) ? ear
+            : GroqWork.on() ? dev.jun.gyeot.core.VoiceControl.STT_WHISPER : "";
         dev.jun.gyeot.core.OwnerVoice.Profile enrolled = OwnerVoiceModel.known();
-        ownEar = gemini != null || (voice.ready() || enrolled != null && enrolled.ready()) && GroqWork.on();
+        ownEar = !dev.jun.gyeot.core.VoiceControl.STT_PHONE.equals(ear)
+            && (gemini != null || !ear.isEmpty() && !geminiEar || (voice.ready() || enrolled != null && enrolled.ready()) && GroqWork.on());
+        if (!dev.jun.gyeot.core.VoiceControl.STT_GEMINI.equals(chosen))
+            store.phoneLog("● 퍼레 음성: 받아쓰기 " + dev.jun.gyeot.core.VoiceControl.sttShort(chosen)
+                + (ear.isEmpty() ? " · 쓸 수 없어 " + (gemini != null ? "Gemini" : ownEar ? "Whisper" : "휴대폰 인식기") + "로" : ""));
         ownerReady();
         if (!ownEar && !ears.available(context)) { end("error", "이 휴대폰에서는 음성 인식을 쓸 수 없어요"); return; }
         listen();
@@ -407,15 +419,15 @@ final class BuddyVoice {
                         return;
                     }
                 }
-                String words;
-                try { words = GroqWork.words(dev.jun.gyeot.core.Utterance.wav(pcm, dev.jun.gyeot.core.WakeWord.RATE), prompt, whisper); } catch (Exception failed) { words = null; }
+                String[] got = earWords(pcm, prompt);
+                String words = got[0], by = got[1];
                 if (unheard) {
                     String kept = dev.jun.gyeot.core.BuddyHearing.afterUnheard(words, prompt);
                     if (kept.isEmpty() && words != null && !words.isBlank()) store.phoneLog("  · 퍼레 음성 · Whisper가 쓴 말이 지어낸 말·되풀이라 넘김");
                     words = kept;
                 }
                 String w = words;
-                main.post(() -> { if (on && mine == generation) heardWords(w, pcm, mine, guest, "Whisper"); });
+                main.post(() -> { if (on && mine == generation) heardWords(w, pcm, mine, guest, by); });
             });
         } catch (RuntimeException stopped) { end("error", ""); }
     }
@@ -468,6 +480,41 @@ final class BuddyVoice {
     /** The longest wait for a speaker check after the words came. */
     static final long OWNER_WAIT_MS = 2_500;
     private BuddyEar gemini;
+    /**
+     * The recognizer 퍼레's own ear writes a whole utterance with (VoiceControl.STT_WHISPER, STT_SCRIBE, STT_GPT; "" none): the
+     * chosen Scribe or GPT Transcribe, else Whisper when Groq is there. A refusal for good (key, quota) turns it to Whisper.
+     */
+    private volatile String batch = "";
+    /**
+     * One utterance written by the ear's recognizer (io thread): {words or null, who wrote them}. Scribe or GPT Transcribe when
+     * chosen; when it cannot (refused, network) Whisper hears that utterance when Groq is there, and a lasting refusal
+     * (key, quota) leaves Whisper for the rest of the talk.
+     */
+    private String[] earWords(short[] pcm, String prompt) {
+        String which = batch;
+        if (dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(which) || dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(which)) {
+            boolean scribe = dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(which);
+            String name = scribe ? "Scribe" : "GPT";
+            int most = (scribe ? dev.jun.gyeot.core.Scribe.MOST_BYTES : dev.jun.gyeot.core.OpenAiVoice.MOST_BYTES) / 2;
+            short[] cut = pcm.length > most ? java.util.Arrays.copyOf(pcm, most) : pcm;
+            byte[] wav = dev.jun.gyeot.core.Utterance.wav(cut, dev.jun.gyeot.core.WakeWord.RATE);
+            String why; boolean lasting = false;
+            try {
+                String w = scribe ? store.elevenlabs.transcribe(wav, whisper) : OpenAiVoices.transcribe(store, wav, hints, whisper);
+                return new String[]{w == null ? "" : w.replace('\n', ' ').strip(), name};
+            } catch (dev.jun.gyeot.core.Scribe.Refused no) { why = no.getMessage(); lasting = no.kind.lasting(); }
+            catch (dev.jun.gyeot.core.OpenAiVoice.Refused no) { why = no.getMessage(); lasting = no.kind.lasting(); }
+            catch (Exception failed) { why = MyTubeActivity.friendly(failed, "연결을 확인해 주세요"); }
+            boolean groq = GroqWork.on();
+            if (lasting) batch = groq ? dev.jun.gyeot.core.VoiceControl.STT_WHISPER : "";
+            store.phoneLog("● 퍼레 음성: " + name + " 받아쓰기 못 함 (" + why + ")"
+                + (lasting ? " · 이번 대화는 " + (groq ? "Whisper로" : "휴대폰 인식기로") : groq ? " · Whisper로 다시" : ""));
+            if (!groq) return new String[]{null, name};
+        }
+        String words;
+        try { words = GroqWork.words(dev.jun.gyeot.core.Utterance.wav(pcm, dev.jun.gyeot.core.WakeWord.RATE), prompt, whisper); } catch (Exception failed) { words = null; }
+        return new String[]{words, "Whisper"};
+    }
     /**
      * Whose voice each check heard, as far as the phone could tell (core/VoiceWho), kept by its check until its words are
      * taken; whoNow: the turn being answered; whoSure: the last turn the phone was sure of in this talk (null: none yet).
@@ -1425,7 +1472,7 @@ final class BuddyVoice {
     /** While 퍼레 speaks, the microphone waits for the user's voice over it. */
     private void listenOver() {
         if (over != null || !on) return;
-        Over o = new Over(GroqWork.on() && !ownBroken); over = o;
+        Over o = new Over(!batch.isEmpty() && !ownBroken); over = o;
         dev.jun.gyeot.core.BargeIn b = barge;
         o.thread = new Thread(() -> overMic(o, b), "gyeot-buddy-over");
         o.thread.setDaemon(true); o.thread.start();

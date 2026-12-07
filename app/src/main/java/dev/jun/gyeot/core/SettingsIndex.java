@@ -137,6 +137,7 @@ public final class SettingsIndex {
 
         // Settings kept on another screen: a tap opens that screen, or the sheet itself (MainActivity.openOutside).
         guide("decor", "퍼레 두뇌", "화면 꾸미기 › 퍼레 두뇌", "퍼레 모델, 퍼레 AI, 빠른 두뇌, 실패하면, 백업 두뇌"),
+        guide("decor", "퍼레 받아쓰기", "화면 꾸미기 › 퍼레 두뇌 › 받아쓰기", "퍼레 음성 인식, 퍼레 트랜스크라이브, 퍼레 위스퍼, 퍼레 스크라이브, 퍼레 GPT Transcribe, 음성 대화 받아쓰기"),
         guide("decor", "퍼레가 내 목소리 알아보기", "홈 화면의 ‘화면 꾸미기’ › 퍼레 › ‘내 목소리’에서 등록해요", "내 목소리, 목소리 등록, 퍼레, 음성 대화"),
         guide("decor", "퍼레의 기억 · 하루 기록", "화면 꾸미기 › 퍼레", "퍼레 기억, 하루 기록 쓰기, 일기, 부르는 호칭"),
         guide("decor", "홈 화면 페이지", "화면 꾸미기 › 홈 화면", "퍼레 홈, 배경화면, 왼쪽 페이지, 오른쪽 페이지, 내 페이지, 런처"),
