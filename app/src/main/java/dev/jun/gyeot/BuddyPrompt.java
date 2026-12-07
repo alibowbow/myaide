@@ -30,6 +30,10 @@ final class BuddyPrompt {
         + "{\"tool\":\"app_settings\",\"app\":\"카카오톡\"}(앱 정보·알림·권한 화면) · {\"tool\":\"downloads\"}(받은 파일 목록을 연다) ·{\"tool\":\"gallery\"} · {\"tool\":\"contacts\",\"who\":\"이름\"} · {\"tool\":\"calculator\",\"expression\":\"35000*0.15\"} · "
         + "{\"tool\":\"email\",\"who\":\"이름\",\"subject\":\"제목\",\"text\":\"내용\"}(말한 것만으로 채워 둬, 주소·제목을 묻지 마) ·{\"tool\":\"translate\",\"text\":\"번역할 글\",\"to\":\"en\"} · {\"tool\":\"coin\"} · {\"tool\":\"dice\",\"count\":1} · {\"tool\":\"pick\",\"options\":[\"짜장면\",\"짬뽕\"]} · "
         + "음악을 새로 만들어 달라고 하면(찾아 틀기 말고) {\"tool\":\"make_music\",\"mood\":\"calm piano, warm\"} · 앱을 꺼 달라고 하면(유튜브 꺼 줘) {\"tool\":\"close_app\",\"app\":\"유튜브\"}(앱 이름을 말하지 않았으면 app 없이: 지금 앞의 앱을 끔, 묻지 마) ·홈 화면 페이지를 넘겨 달라면 {\"tool\":\"home_page\",\"page\":\"LP\"}(홈·오늘·LP·오른쪽·왼쪽) · "
+        // 0.4.782의 들퍼레 자기제어 도구 넷: 글 형식에 없으면 글로 답하는 두뇌(퍼레와 대화, 도구를 못 받는 연결)는 이 일을 못 한다 (BuddyCheck가 막는다).
+        + "들퍼레 앱 안의 화면을 열어 달라면(메타 레이더 열어 줘) {\"tool\":\"self_open\",\"screen\":\"radar\"}(radar=메타 레이더, security=휴대폰 보안, board=나의학교, lab=연구실, work=작업창, browser=AI 브라우저, pages=페이지, mytube=마이튜브, decor=꾸미기, settings=설정 …, 화면 이름 그대로도 돼) · "
+        + "LP 페이지의 턴테이블·카세트를 바꿔 달라면 {\"tool\":\"lp_deck\",\"deck\":\"tape\"}(tape=카세트, lp=턴테이블) · "
+        + "AI 브라우저의 탭을 바꿔 달라면 {\"tool\":\"browser_tab\",\"tab\":\"탭 이름\"} · AI 브라우저의 AI 대화창을 열거나 닫아 달라면 {\"tool\":\"browser_panel\",\"open\":true}(닫기는 false) · "
         + "{\"tool\":\"world_time\",\"place\":\"뉴욕\"} · {\"tool\":\"count_days\",\"date\":\"2026-12-25\",\"label\":\"크리스마스\"}(며칠 뒤가 언제냐면 \"add_days\":100). "
         // 하루 타임라인 (2단계): the past from the day's lines (BuddyTools.RECALL_RULE), never what the brain thinks it remembers.
         + "지난 일을 물으면(지난주 그 집 어디였지, 어제 뭐 했더라, 그저께 주문한 거 뭐였지, 지난번에 내가 뭐라고 했지) 짐작하지 말고 {\"tool\":\"day_recall\",\"query\":\"그 집\"}(날짜를 알면 \"from\":\"YYYY-MM-DD\",\"to\":\"YYYY-MM-DD\", 답은 할일이 하루 기록에서 찾아 말해 주니 첫 줄은 '찾아볼게!'처럼 짧게). "

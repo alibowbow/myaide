@@ -125,6 +125,10 @@
     {"said": "잔잔한 피아노 음악 만들어 줘", "expect": {"tool": "make_music"}},
     {"said": "지금 켜진 앱 꺼 줘", "expect": {"tool": "close_app"}, "why": "앱 이름 없이: 앞에 있는 앱을 끔(무엇인지 되묻지 않기)"},
     {"said": "오른쪽 페이지로 넘겨 줘", "expect": {"tool": "home_page", "args": {"page": "오른쪽|right"}}},
+    {"said": "메타 레이더 화면으로 가 줘", "expect": {"tool": "self_open", "args": {"screen": "radar|메타"}}, "why": "0.4.782: 들퍼레 안의 화면 열기"},
+    {"said": "LP를 카세트로 바꿔 줘", "expect": {"tool": "lp_deck", "args": {"deck": "tape"}}, "why": "0.4.782: 턴테이블과 카세트 바꾸기"},
+    {"said": "AI 브라우저에서 트레이딩뷰 탭으로 가 줘", "expect": {"tool": "browser_tab", "args": {"tab": "트레이딩뷰|tradingview"}}, "why": "0.4.782: AI 브라우저 탭 바꾸기"},
+    {"said": "AI 브라우저 대화창 열어 줘", "expect": {"tool": "browser_panel"}, "why": "0.4.782: AI 브라우저의 AI 대화창 열기·닫기"},
 
     {"said": "오늘 기분 어때", "expect": {"none": true}},
     {"said": "너 좋아하는 음식 뭐야", "expect": {"none": true}},

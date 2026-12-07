@@ -223,9 +223,11 @@ final class BuddyTools {
         java.util.Map.entry("remember", "self"), java.util.Map.entry("forget", "self"), java.util.Map.entry("call_me", "self"), java.util.Map.entry("quiet", "self"));
     /** Each group's words, generous on purpose (a word too many sends a few tools more; a word too few, one more request). */
     private static final java.util.Map<String, java.util.regex.Pattern> GROUP_WORDS = java.util.Map.of(
-        "apps", java.util.regex.Pattern.compile("열어|열기|열 ?래|켜 ?줘|실행|앱|어플|꺼 ?줘|닫아|종료|나가|카메라|사진|셀카|찍어|동영상|갤러리|앨범|사진첩|다운로드|받은 ?파일|녹음|메모|적어|연락처|번호|권한|알림 ?설정|앱 ?정보|홈 ?화면|페이지|넘겨|넘어가|LP|위젯|화면", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "apps", java.util.regex.Pattern.compile("열어|열기|열 ?래|켜 ?줘|실행|앱|어플|꺼 ?줘|닫아|종료|나가|카메라|사진|셀카|찍어|동영상|갤러리|앨범|사진첩|다운로드|받은 ?파일|녹음|메모|적어|연락처|번호|권한|알림 ?설정|앱 ?정보|홈 ?화면|페이지|넘겨|넘어가|LP|위젯|화면"
+            // 들퍼레 자기제어 (self_open·browser_tab·browser_panel): 이 낱말이 없으면 그 도구가 두뇌에 가지 않는다.
+            + "|브라우저|탭|대화창|레이더|연구실|작업창|마이튜브|나의 ?학교|휴대폰 ?보안|꾸미기", java.util.regex.Pattern.CASE_INSENSITIVE),
         "media", java.util.regex.Pattern.compile("노래|음악|곡|틀어|틀자|재생|멈춰|그만|일시 ?정지|정지|다음|이전|볼륨|소리|유튜브|멜론|스포티파이|지니|벅스|영상|뮤비|플레이|들려|bgm|만들어|연주"
-            + "|하이파이|셔플|반복|대기열|처음부터|까지만|잠들|수면|좋아요|싫어요|되감|빨리 ?감|\\d+ ?초 ?(앞|뒤)|\\d+ ?분 ?(뒤|후)에? ?.{0,6}(꺼|끄|멈)", java.util.regex.Pattern.CASE_INSENSITIVE),
+            + "|하이파이|LP|엘피|카세트|턴테이블|테이프|셔플|반복|대기열|처음부터|까지만|잠들|수면|좋아요|싫어요|되감|빨리 ?감|\\d+ ?초 ?(앞|뒤)|\\d+ ?분 ?(뒤|후)에? ?.{0,6}(꺼|끄|멈)", java.util.regex.Pattern.CASE_INSENSITIVE),
         "time", java.util.regex.Pattern.compile("알람|깨워|타이머|\\d+ ?(분|초|시간) ?(뒤|후|동안|만)|스톱워치|몇 ?시|\\d+ ?시|맞춰|재 ?줘|재 ?봐|분만|초만"),
         "places", java.util.regex.Pattern.compile("길|가는|가자|갈래|갈게|내비|네비|안내|지도|어디|근처|맛집|카페|식당|병원|약국|주유소|편의점|도착|출발|경유|들렀|집으로|집에|회사로|회사에|역으로|공항|운전|걸어서|지하철|버스|자전거|택시|몇 ?분 ?걸"),
         "talk", java.util.regex.Pattern.compile("전화|통화|문자|메시지|카톡|카카오톡|보내|공유|메일|이메일|답장|번역|영어로|일본어로|중국어로"),
