@@ -1,7 +1,6 @@
 package dev.jun.gyeot;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -15,11 +14,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.io.PushbackInputStream;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -34,12 +28,13 @@ public final class KakaoTextFileActivity extends Activity {
     private List<KakaoTextSearch.Hit> hits = List.of();
     private int generation;
     private Ui ui;
-    private EditText term;
+    private EditText term, range;
+    private KakaoExportIndex index;
     private TextView status;
     private BaseAdapter adapter;
     private KakaoDeskLog log;
     private Uri source;
-    private boolean ready, streaming;
+    private boolean ready, streaming, showingDates;
     private static final int CACHE_CHARS = 4_000_000;
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -55,7 +50,15 @@ public final class KakaoTextFileActivity extends Activity {
         header.addView(ui.chip("닫기", this::finish)); box.addView(header);
         term = ui.input("파일 전체에서 찾을 단어", 1, 200); term.setSingleLine(true);
         term.setText(state == null ? getIntent().getStringExtra("query") : state.getString("query"));
-        ui.add(box, term, 4); status = ui.label("텍스트 파일을 선택해 주세요.", 13, Ui.MUTED); ui.add(box, status, 4);
+        ui.add(box, term, 4);
+        range = ui.input("기간 · 2024 / 2024-05 / 2024-05-18", 1, 10); range.setSingleLine(true);
+        range.setText(state == null ? getIntent().getStringExtra("period") : state.getString("period"));
+        ui.add(box, range, 3);
+        var periods = ui.row();
+        periods.addView(ui.chip("연도 선택", () -> choosePeriod(0, null)), new LinearLayout.LayoutParams(0,-2,1));
+        periods.addView(ui.chip("전체 기간", () -> range.setText("")), new LinearLayout.LayoutParams(0,-2,1));
+        box.addView(periods);
+        status = ui.label("텍스트 파일을 선택해 주세요.", 13, Ui.MUTED); ui.add(box, status, 4);
         var results = new ListView(this); results.setFastScrollEnabled(true);
         adapter = new BaseAdapter() {
             public int getCount() { return hits.size(); }
@@ -64,19 +67,23 @@ public final class KakaoTextFileActivity extends Activity {
             public View getView(int i, View convert, ViewGroup parent) {
                 TextView row = convert instanceof TextView t ? t : ui.label("", 15, Ui.TEXT);
                 int pad = ui.dp(9); row.setPadding(pad, pad, pad, pad);
-                row.setText((hits.size() - i) + ". " + getItem(i).excerpt()); return row;
+                var day = index.at(getItem(i).message().row());
+                row.setText(showingDates && day != null ? day.toString() : (hits.size() - i) + ". " + (day == null ? "" : day + " · ") + getItem(i).excerpt()); return row;
             }
         };
         results.setAdapter(adapter); results.setOnItemClickListener((parent, v, i, id) -> {
             var hit = hits.get(i); int at = hit.message().row();
+            if (showingDates) { range.setText(index.at(at).toString()); return; }
             if (!streaming) showContext(i, hit, lines.subList(Math.max(0, at - 2), Math.min(lines.size(), at + 3)));
             else {
                 int ticket = generation;
                 worker.submit(() -> {
                     List<String> nearby = new ArrayList<>();
-                    try (var reader = openText(source)) {
-                        int n = 0;
-                        for (String line; n < at + 3 && (line = reader.readLine()) != null; n++) {
+                    int first = Math.max(0,at-2);
+                    var point = index.checkpoints.floorEntry(first).getValue();
+                    try (var reader = openAt(source, index.encoding, point.offset())) {
+                        int n = point.row();
+                        for (String line; n < at + 3 && (line = reader.next()) != null; n++) {
                             if (Thread.currentThread().isInterrupted()) return;
                             if (n >= at - 2) nearby.add(line);
                         }
@@ -87,11 +94,12 @@ public final class KakaoTextFileActivity extends Activity {
         });
         box.addView(results, new LinearLayout.LayoutParams(-1,0,1));
         setContentView(box);
-        term.addTextChangedListener(new TextWatcher() {
+        TextWatcher watch = new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) { if (ready) search(); }
             public void afterTextChanged(Editable s) {}
-        });
+        };
+        term.addTextChangedListener(watch); range.addTextChangedListener(watch);
         if (state == null) {
             try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 7); }
             catch (android.content.ActivityNotFoundException unavailable) { status.setText("텍스트 파일을 고를 수 있는 앱이 없어요."); }
@@ -102,21 +110,29 @@ public final class KakaoTextFileActivity extends Activity {
         TextView context = ui.label(String.join("\n\n", nearby), 15, Ui.TEXT);
         int pad = ui.dp(15); context.setPadding(pad,pad,pad,pad); context.setTextIsSelectable(true);
         var scroll = new android.widget.ScrollView(this); scroll.addView(context);
-        new AlertDialog.Builder(this).setTitle((hits.size() - index) + "번째 · " + (hit.message().row() + 1) + "줄")
+        Ui.dialog(this).setTitle((hits.size() - index) + "번째 · " + (hit.message().row() + 1) + "줄")
             .setView(scroll).setPositiveButton("닫기", null).show();
     }
-    private BufferedReader openText(Uri uri) throws java.io.IOException {
-        var input = getContentResolver().openInputStream(uri);
-        if (input == null) throw new java.io.IOException();
-        var stream = new PushbackInputStream(input, 3);
-        try {
-            byte[] bom = stream.readNBytes(3); int skip = 0; Charset encoding = StandardCharsets.UTF_8;
-            if (bom.length >= 2 && bom[0] == (byte)0xff && bom[1] == (byte)0xfe) { encoding = StandardCharsets.UTF_16LE; skip = 2; }
-            else if (bom.length >= 2 && bom[0] == (byte)0xfe && bom[1] == (byte)0xff) { encoding = StandardCharsets.UTF_16BE; skip = 2; }
-            else if (bom.length == 3 && bom[0] == (byte)0xef && bom[1] == (byte)0xbb && bom[2] == (byte)0xbf) skip = 3;
-            stream.unread(bom, skip, bom.length - skip);
-            return new BufferedReader(new InputStreamReader(stream, encoding));
-        } catch (java.io.IOException error) { stream.close(); throw error; }
+    private KakaoExportIndex.Reader openAt(Uri uri, java.nio.charset.Charset encoding, long offset) throws java.io.IOException {
+        return new KakaoExportIndex.Reader(getContentResolver().openInputStream(uri), encoding, offset);
+    }
+    private void choosePeriod(int depth, String prefix) {
+        if (!ready) return;
+        var dates = new java.util.TreeSet<String>(java.util.Comparator.reverseOrder());
+        for (var span : index.sections) {
+            String day = span.date().toString();
+            if (prefix == null || day.startsWith(prefix + "-")) dates.add(day.substring(0,depth == 0 ? 4 : depth == 1 ? 7 : 10));
+        }
+        if (dates.isEmpty()) { status.setText("이 파일에서 카톡 날짜 표시를 찾지 못했어요."); return; }
+        var options = new ArrayList<String>();
+        if (prefix != null) options.add(prefix + " 전체");
+        options.addAll(dates);
+        ui.menu(depth == 0 ? "연도 선택" : depth == 1 ? "연도 전체 또는 월" : "월 전체 또는 날짜")
+            .items(options.toArray(new String[0]), i -> {
+                if (prefix != null && i == 0) range.setText(prefix);
+                else if (depth == 2) range.setText(options.get(i));
+                else choosePeriod(depth + 1, options.get(i));
+            }).show(range);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data); if (code != 7) return;
@@ -124,58 +140,85 @@ public final class KakaoTextFileActivity extends Activity {
         load(data.getData());
     }
     @Override protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state); state.putString("query", term.getText().toString());
+        super.onSaveInstanceState(state); state.putString("query", term.getText().toString()); state.putString("period", range.getText().toString());
         if (source != null) state.putString("uri", source.toString());
     }
     private void load(Uri uri) {
         source = uri; status.setText("선택한 대화를 읽고 있어요…");
         worker.submit(() -> {
             List<String> read = new ArrayList<>();
-            boolean large = false;
-            try (var reader = openText(uri)) {
-                int chars = 0;
-                for (String line; (line = reader.readLine()) != null;) {
+            boolean large = false; var dates = new KakaoExportIndex();
+            try (var reader = openAt(uri,null,0)) {
+                int chars = 0, row = 0; dates.encoding = reader.encoding;
+                for (;;) {
                     if (Thread.currentThread().isInterrupted()) return;
-                    chars += line.length() + 1;
-                    if (chars > CACHE_CHARS || read.size() >= 100_000) { large = true; read.clear(); break; }
-                    read.add(line);
+                    long offset = reader.offset; String line = reader.next(); if (line == null) break;
+                    dates.row(row++,offset,line);
+                    if (!large) {
+                        chars += line.length()+1;
+                        if (chars > CACHE_CHARS || row > 100_000) { large = true; read.clear(); }
+                        else read.add(line);
+                    }
                 }
+                dates.finish(row,reader.offset);
             } catch (Exception error) {
                 runOnUiThread(() -> { if (!isDestroyed()) status.setText("선택한 파일을 읽지 못했어요."); }); return;
             }
             boolean useStream = large;
-            runOnUiThread(() -> { if (!isDestroyed()) { streaming = useStream; lines = read; ready = true; search(); } });
+            runOnUiThread(() -> { if (!isDestroyed()) { index = dates; streaming = useStream; lines = read; ready = true; search(); } });
         });
     }
     private void search() {
         int ticket = ++generation; String query = term.getText().toString().strip();
         if (pending != null) pending.cancel(true);
-        hits = List.of(); adapter.notifyDataSetChanged();
-        if (query.isEmpty()) { status.setText(streaming ? "파일 전체에서 찾을 검색어를 입력해 주세요." : "대화 " + lines.size() + "줄 · 검색어를 입력해 주세요."); return; }
-        status.setText("파일 전체에서 찾고 있어요…");
+        hits = List.of(); showingDates=false; adapter.notifyDataSetChanged();
+        KakaoPeriod period;
+        try { period = KakaoPeriod.parse(range.getText().toString()); }
+        catch (IllegalArgumentException invalid) { status.setText(invalid.getMessage()); return; }
+        var spans = index.range(period);
+        int lineCount = spans.stream().mapToInt(s -> s.end().row()-s.first().row()).sum();
+        String scope = period == null ? "전체" : period.label();
+        if (period != null && index.sections.isEmpty()) { status.setText("이 파일에서 카톡 날짜 표시를 찾지 못했어요."); return; }
+        if (spans.isEmpty()) { status.setText(scope + " · 대화가 없어요."); return; }
+        if (query.isBlank() && period == null) { status.setText("대화 " + lineCount + "줄 · 검색어나 기간을 선택해 주세요."); return; }
+        if (query.isEmpty() && period != null && !period.first().equals(period.last())) {
+            var days = new java.util.TreeMap<java.time.LocalDate,Integer>(java.util.Comparator.reverseOrder());
+            for (var section : index.sections) if (period.contains(section.date())) days.putIfAbsent(section.date(),section.first().row());
+            showingDates = true;
+            hits = days.entrySet().stream().map(e -> new KakaoTextSearch.Hit(
+                new dev.jun.gyeot.core.KakaoChatPreview.Message(e.getValue(),e.getKey().toString()),0,0)).toList();
+            adapter.notifyDataSetChanged(); status.setText(scope + " · 대화가 있는 날짜 " + hits.size()+"일"); return;
+        }
+        status.setText(scope + " 대화에서 찾고 있어요…");
         long began = android.os.SystemClock.elapsedRealtime();
         pending = worker.submit(() -> {
-            var matcher = new KakaoTextSearch(query);
-            List<KakaoTextSearch.Hit> found;
-            int total = 0;
-            if (streaming) {
-                found = new ArrayList<>();
-                try (var reader = openText(source)) {
-                    for (String line; (line = reader.readLine()) != null; total++) {
-                        if (Thread.currentThread().isInterrupted()) return;
-                        int start = found.size();
-                        matcher.appendNewestFirst(new dev.jun.gyeot.core.KakaoChatPreview.Message(total, line), found);
-                        java.util.Collections.reverse(found.subList(start, found.size()));
+            var matcher = query.isEmpty() ? null : new KakaoTextSearch(query);
+            List<KakaoTextSearch.Hit> found = new ArrayList<>();
+            try {
+                for (var segment : spans) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    try (var reader = streaming ? openAt(source,index.encoding,segment.first().offset()) : null) {
+                        for (int row = segment.first().row(); row < segment.end().row(); row++) {
+                            if (Thread.currentThread().isInterrupted()) return;
+                            String line = reader == null ? lines.get(row) : reader.next();
+                            if (line == null) throw new java.io.IOException();
+                            if (line.isBlank()) continue;
+                            var msg = new dev.jun.gyeot.core.KakaoChatPreview.Message(row,line);
+                            if (matcher == null) found.add(new KakaoTextSearch.Hit(msg,0,0));
+                            else {
+                                int start = found.size(); matcher.appendNewestFirst(msg,found);
+                                java.util.Collections.reverse(found.subList(start,found.size()));
+                            }
+                        }
                     }
-                } catch (Exception error) {
-                    runOnUiThread(() -> { if (generation == ticket && !isDestroyed()) status.setText("텍스트 파일을 다시 읽지 못했어요."); }); return;
                 }
-                java.util.Collections.reverse(found);
-            } else { found = matcher.fromLines(lines); total = lines.size(); }
-            int lineCount = total;
+            } catch (Exception error) {
+                runOnUiThread(() -> { if (generation == ticket && !isDestroyed()) status.setText("선택한 기간을 읽지 못했어요."); }); return;
+            }
+            java.util.Collections.reverse(found);
             runOnUiThread(() -> {
                 if (ticket != generation || isDestroyed()) return;
-                hits = found; adapter.notifyDataSetChanged(); status.setText("전체 " + lineCount + "줄 · 일치 " + hits.size() + "곳");
+                hits = found; adapter.notifyDataSetChanged(); status.setText(scope + " " + lineCount + "줄 · " + (query.isEmpty() ? "표시 " : "일치 ") + hits.size() + "곳");
                 log.record(KakaoDeskLog.Action.FILE_SEARCH, KakaoDeskLog.State.DONE, hits.size(), -1, began);
             });
         });
