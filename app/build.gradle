@@ -104,6 +104,7 @@ android {
         //  LP↔카세트 전환·재개, AI 브라우저 대화창 열기/닫기·탭 전환, 오인식·모델 변경 보강·디시전 앱 후보 45개 압축;
         //  홈 화면 바로가기에 작업창·AI 브라우저 추가; 메인 화면 통역 ▾·받아쓰기 ▾에서 모델 변경 및 지금 적용)
         // (0.4.782 덧: 홈 바로가기 9개를 412px·360px 한 줄에 맞추고 launcher.test.js 9개 계약 갱신)
+        // (0.4.782 덧2: VoiceControlPrompt 짧은 줄 한도(42/18)로 4,000토큰 안에 맞추고 BuddyBrainTests 65개·OpenAiVoiceTests 라벨 정합성 맞춤)
         versionCode 807
         versionName '0.4.782'
     }
