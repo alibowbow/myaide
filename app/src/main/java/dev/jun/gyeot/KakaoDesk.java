@@ -76,6 +76,17 @@ final class KakaoDesk {
     private ScrollView scroll;
     private android.widget.ListView resultList;
     private boolean closed, editing;
+    // Only the search controls survive a trip to Kakao's calendar, tied to the original room.
+    private String calendarQuery = "", calendarPeriod = "";
+    private record CalendarRoom(int window, String title) {
+        boolean matches(KakaoChatScreen.Page page) { return page != null && window == page.window() && !title.isBlank() && title.equals(page.room()); }
+    }
+    private CalendarRoom calendarRoom;
+    private void rememberPeriod(String query,String period) {
+        var page = store.screenView() ? KakaoChatScreen.layout(service) : null;
+        calendarRoom = page == null ? null : new CalendarRoom(page.window(),page.room());
+        calendarQuery=query; calendarPeriod=period;
+    }
     private record Choice(String title, List<KakaoDeskCore.Line> lines, String key, long posted, boolean reply) {
         boolean live() { return !key.isEmpty(); }
     }
@@ -112,7 +123,7 @@ final class KakaoDesk {
     }
 
     void later() { if (!closed && !main.hasCallbacks(recheck)) main.postDelayed(recheck, 100); }
-    void screenOff() { main.removeCallbacks(recheck); hide(); }
+    void screenOff() { calendarRoom = null; calendarQuery = ""; calendarPeriod = ""; main.removeCallbacks(recheck); hide(); }
     void configurationChanged() { hide(); later(); }
     void close() { closed = true; screenOff(); }
     void refresh() {
@@ -497,25 +508,77 @@ final class KakaoDesk {
         if (!canShow()) { hide(); return; }
         invalidatePreview(); panelSize(false); clearContent(); action("← 작업대", this::drawMenu); keyboard(true);
         EditText term = ui.input("대화에서 찾을 단어", 1, 200); term.setSingleLine(true); ui.add(content, term, 5);
-        Runnable go = () -> {
-            String query = term.getText().toString().strip();
-            if (query.isEmpty()) { term.setError("검색어를 입력해 주세요."); return; }
-            startSearch(query);
-        };
+        EditText range = ui.input("기간 · 2024 / 2024-05 / 2024-05-18", 1, 10); range.setSingleLine(true); ui.add(content, range, 4);
+        if (store.screenView() && calendarRoom != null && calendarRoom.matches(KakaoChatScreen.layout(service))) {
+            term.setText(calendarQuery); range.setText(calendarPeriod);
+        } else { calendarRoom = null; calendarQuery = ""; calendarPeriod = ""; }
+        LinearLayout years=ui.row(); int year=java.time.LocalDate.now().getYear();
+        years.addView(ui.chip("올해", () -> range.setText(String.valueOf(year))), new LinearLayout.LayoutParams(0,-2,1));
+        years.addView(ui.chip("지난해", () -> range.setText(String.valueOf(year-1))), new LinearLayout.LayoutParams(0,-2,1));
+        years.addView(ui.chip("전체", () -> range.setText("")), new LinearLayout.LayoutParams(0,-2,1));
+        ui.add(content,years,4);
+        Runnable go = () -> submitSearch(term, range, false);
         term.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         term.setOnEditorActionListener((v, id, event) -> {
             if (id != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
             go.run(); return true;
         });
-        action("열린 채팅방에서 모두 찾기", go);
+        action("기간 검색 · 날짜만 입력하면 이동", go);
+        action("카톡 달력으로 날짜 이동", () -> {
+            rememberPeriod(term.getText().toString().strip(),range.getText().toString().strip());
+            if (!store.phoneControl() || !store.screenView()) {
+                toast("카톡 돋보기 → 달력에서 연도·월·날짜를 고르세요."); return;
+            }
+            collapse(); long start=log.start(Action.CALENDAR);
+            KakaoCalendar.open(service, () -> canShow() && store.phoneControl() && store.screenView(), ok -> {
+                log.record(Action.CALENDAR, ok ? State.REQUEST : State.FAILED, -1,-1,start);
+                toast(ok ? "달력 위의 연도·월을 눌러 이동할 수 있어요." : "카톡 돋보기 → 달력에서 날짜를 골라 주세요.");
+            });
+        });
+        action("현재 위치부터 입력한 기간 찾기", () -> submitSearch(term, range, true));
         action("내보낸 대화 TXT에서 찾기", () -> {
             String query = term.getText().toString().strip();
             try {
                 service.startActivity(new android.content.Intent(service, KakaoTextFileActivity.class)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("query", query)); hide();
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("query", query).putExtra("period", range.getText().toString().strip())); hide();
             } catch (RuntimeException refused) { toast("텍스트 파일 검색을 열지 못했어요."); }
         });
         info("긴 대화를 카톡에서 텍스트로 내보냈다면 파일 전체를 한 번에 검색할 수 있어요.");
+    }
+    private void submitSearch(EditText term, EditText range, boolean fromHere) {
+        var query = term.getText().toString().strip();
+        KakaoPeriod period;
+        try { period = KakaoPeriod.parse(range.getText().toString()); }
+        catch (IllegalArgumentException invalid) { range.setError(invalid.getMessage()); return; }
+        if (query.isEmpty() && period == null) { term.setError("검색어나 이동할 기간을 입력해 주세요."); return; }
+        if (period == null && fromHere) { range.setError("찾을 연도·월·날짜를 입력해 주세요."); return; }
+        rememberPeriod(query, range.getText().toString().strip());
+        if (period == null) { startSearch(query); return; }
+        clearContent(); startStep(Action.DATE_SEARCH); int lease = previewLease;
+        if (!store.screenView()) { finishStep(State.DISABLED,0,-1); action("← 검색",this::searchForm); info("열린 방을 검색하려면 화면 보기를 켜 주세요."); return; }
+        action("← 검색",this::searchForm);
+        var status=ui.label(period.label()+" 위치를 찾고 있어요…",13,Ui.MUTED); ui.add(content,status,5);
+        boolean[] stopped = {false}; ui.add(footer,ui.chip("중지",() -> stopped[0]=true),0);
+        BooleanSupplier active = () -> previewLease==lease && content!=null && canShow() && store.screenView();
+        var room = KakaoChatScreen.layout(service);
+        main.postDelayed(() -> {
+            if (!active.getAsBoolean()) return;
+            if (room != null && !room.room().isBlank() && !room.sameRoom(KakaoChatScreen.layout(service))) {
+                finishStep(State.MOVED,0,-1); searchForm(); toast("채팅방이 바뀌었어요."); return;
+            }
+            var runner = new KakaoDateSearch(() -> KakaoChatScreen.layout(service), () -> KakaoChatScreen.page(service), active, () -> stopped[0], period, query,
+                new KakaoDateSearch.Listener() {
+                    public void progress(int read, int matches) { status.setText(period.label()+" · 메시지 "+read+"개 확인 · 일치 "+matches+"곳"); }
+                    public void done(KakaoChatScreen.Result result, List<KakaoTextSearch.Hit> matches) {
+                        finishStep(result.state(),matches.size(),-1);
+                        if (query.isEmpty()) {
+                            if (result.state() == State.JUMPED) { collapse(); toast(result.source()); }
+                            else { clearContent(); action("← 기간 선택", KakaoDesk.this::searchForm); info(result.source()); }
+                        } else searchResults(query,result,matches,0);
+                    }
+                });
+            runner.start(fromHere);
+        },240);
     }
     private void startSearch(String query) {
         clearContent(); startStep(Action.SEARCH); int lease = previewLease;

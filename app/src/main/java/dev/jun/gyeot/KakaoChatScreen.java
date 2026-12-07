@@ -27,8 +27,12 @@ final class KakaoChatScreen {
     private KakaoChatScreen() {}
     private record Node(AccessibilityNodeInfo value, AccessibilityNodeInfo list, int row) {}
     private record Bubble(int top, Message message) {}
+    private record Stamp(int top, java.time.LocalDate date) {}
     record Photo(Message message, Rect bounds) {}
-    record Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos) {
+    record Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos, List<java.time.LocalDate> dates) {
+        Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos) {
+            this(window, room, list, messages, links, photos, java.util.Collections.nCopies(messages.size(), null));
+        }
         boolean sameRoom(Page other) {
             return other != null && !room.isEmpty() && room.equals(other.room) && window == other.window && list.equals(other.list);
         }
@@ -46,7 +50,7 @@ final class KakaoChatScreen {
         }
     }
 
-    private static AccessibilityNodeInfo root(PhoneService service) {
+    static AccessibilityNodeInfo root(PhoneService service) {
         AccessibilityWindowInfo top = null;
         for (var w : service.getWindows()) {
             if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
@@ -57,15 +61,19 @@ final class KakaoChatScreen {
     }
     static final class Scan { int nodes, lists, fields, texts, photos; }
     static Page page(PhoneService service) { return page(service, null); }
+    static Page layout(PhoneService service) {
+        try { return read(root(service), null, true); } catch (RuntimeException unavailable) { return null; }
+    }
     static Page page(PhoneService service, Scan scan) {
         if (scan != null) { scan.nodes = 0; scan.lists = 0; scan.fields = 0; scan.texts = 0; scan.photos = 0; }
-        try { return read(root(service), scan); } catch (RuntimeException unavailable) { return null; }
+        try { return read(root(service), scan, false); } catch (RuntimeException unavailable) { return null; }
     }
-    static Page read(AccessibilityNodeInfo root) { return read(root, null); }
-    private static Page read(AccessibilityNodeInfo root, Scan scan) {
+    static Page read(AccessibilityNodeInfo root) { return read(root, null, false); }
+    static Page read(AccessibilityNodeInfo root, Scan scan, boolean layoutOnly) {
         if (root == null || !KakaoDeskCore.PKG.contentEquals(String.valueOf(root.getPackageName()))) return null;
         ArrayDeque<Node> queue = new ArrayDeque<>(); queue.add(new Node(root, null, -1));
         List<Bubble> bubbles = new ArrayList<>(); List<Photo> photos = new ArrayList<>(); Set<String> links = new LinkedHashSet<>();
+        List<Stamp> stamps = new ArrayList<>();
         AccessibilityNodeInfo messages = null;
         String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); boolean composer = false;
         Rect window = new Rect(); root.getBoundsInScreen(window);
@@ -81,6 +89,10 @@ final class KakaoChatScreen {
             int row = item.row();
             if (list != null && n.getCollectionItemInfo() != null) row = n.getCollectionItemInfo().getRowIndex();
             String id = n.getViewIdResourceName();
+            if ((list != null && n.isHeading() && !KakaoChatPreview.messageId(id)) || (id != null && id.matches(".*/(?:chat_?|message_?|talk_?|item_?|tv_?|sticky_?|floating_?)?(?:date|date_text|date_divider|date_header|date_indicator|date_view|date_label|date_separator|day_header|date_indicator_text|date_indicator_text_view)"))) {
+                var tag = KakaoPeriod.date(n.getText() != null ? n.getText().toString() : String.valueOf(n.getContentDescription()));
+                if (tag != null && Rect.intersects(at, window)) stamps.add(new Stamp(at.top, tag));
+            }
             if (list == null && (n.isEditable() || type.endsWith("EditText")) && !at.isEmpty() && at.centerY() >= window.centerY()) { composer = true; if (scan != null) scan.fields++; }
             if (list == null && id != null && id.matches(".*/(?:title|toolbar_title|action_bar_title|actionbar_title|chat_title|chatroom_title|chat_room_title|room_title|chat_room_name|chatroom_name)")
                     && at.centerY() < window.centerY() && n.getText() != null) room = n.getText().toString().strip();
@@ -97,8 +109,11 @@ final class KakaoChatScreen {
                 photos.add(new Photo(photo, local)); if (scan != null) scan.photos++;
                 bubbles.add(new Bubble(at.top, photo));
             } else if (list != null && !n.isEditable() && !at.isEmpty() && Rect.intersects(at, window) && KakaoChatPreview.messageId(id)) {
-                CharSequence text = n.getText();
-                if (text != null && KakaoDeskCore.worth("", text.toString())) {
+                CharSequence text = layoutOnly ? null : n.getText();
+                if (layoutOnly) {
+                    if (messages != null && !messages.equals(list)) return null;
+                    messages = list; bubbles.add(new Bubble(at.top, new Message(row, "")));
+                } else if (text != null && KakaoDeskCore.worth("", text.toString())) {
                     if (messages != null && !messages.equals(list)) return null;
                     messages = list;
                     if (scan != null) scan.texts++;
@@ -118,7 +133,13 @@ final class KakaoChatScreen {
         }
         if (!composer || messages == null) return null;
         bubbles.sort(Comparator.comparingInt(Bubble::top));
-        return new Page(root.getWindowId(), room, messages, bubbles.stream().map(Bubble::message).toList(), List.copyOf(links), List.copyOf(photos));
+        stamps.sort(Comparator.comparingInt(Stamp::top));
+        List<java.time.LocalDate> dates = new ArrayList<>(); int next = 0; java.time.LocalDate day = null;
+        for (Bubble bubble : bubbles) {
+            while (next < stamps.size() && stamps.get(next).top() <= bubble.top()) day = stamps.get(next++).date();
+            dates.add(day);
+        }
+        return new Page(root.getWindowId(), room, messages, bubbles.stream().map(Bubble::message).toList(), List.copyOf(links), List.copyOf(photos), dates);
     }
 
     record Result(List<Message> entries, String source, Page origin, State state) {

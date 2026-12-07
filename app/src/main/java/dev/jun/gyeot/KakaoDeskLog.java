@@ -14,14 +14,14 @@ final class KakaoDeskLog {
         VISION("사진 분석 · Gemini"), LINKS("링크 가져오기"), CHROME("Chrome 열기"), APP("연결 앱 열기"),
         BROWSER("카톡 브라우저 메뉴"), PHONE("폰유즈"), UP("위로 스크롤"), DOWN("아래로 스크롤"), BACK("뒤로"),
         COPY_TEXT("최근 문장 복사"), RECENT_LINKS("최근 링크 모아 열기"), RECENT_PHOTOS("최근 사진 골라 분석"),
-        FILE_SEARCH("대화 TXT 검색"), SEARCH("본문 검색"), WEB("선택한 표현 웹 검색"), COPY_LINK("주소 복사"), MACRO_SAVE("매크로 저장"),
+        CALENDAR("카톡 달력 열기"), DATE_SEARCH("기간 본문 검색"), FILE_SEARCH("대화 TXT 검색"), SEARCH("본문 검색"), WEB("선택한 표현 웹 검색"), COPY_LINK("주소 복사"), MACRO_SAVE("매크로 저장"),
         STEP("매크로 단계"), MACROS("매크로 목록"), MACRO("매크로 실행"), NOTICES("최근 알림"), ROOM("알림 대화"), OPEN_ROOM("알림 방 열기"),
         DRAFT("답장 초안"), COPY_DRAFT("초안 복사"), REPLY("답장 요청"), MARK("문제 표시");
         final String label;
         Action(String label) { this.label = label; }
     }
     enum State {
-        START("시작"), OPEN("열림"), REQUEST("열기 요청"), SENT("요청 전달"), DONE("완료"), EMPTY("찾은 항목 없음"),
+        START("시작"), OPEN("열림"), REQUEST("열기 요청"), JUMPED("날짜 위치 확인"), SENT("요청 전달"), DONE("완료"), EMPTY("찾은 항목 없음"),
         PARTIAL("일부만 확인"), NO_ROOM("채팅방 확인 불가"), MOVED("채팅 화면 바뀜"), DISABLED("화면 보기 꺼짐"),
         OFF("알림 접근 꺼짐"), MISSING("실행할 앱 없음"), NO_KEY("AI 연결 필요"), NO_ANSWER("AI 응답 없음"),
         UNSUPPORTED("지원하지 않는 OS"), NOT_VISIBLE("사진 위치 확인 불가"), BLOCKED("창 캡처 제한"), PHONE_OFF("폰 조작 꺼짐"), BUSY("다른 작업 실행 중"),
