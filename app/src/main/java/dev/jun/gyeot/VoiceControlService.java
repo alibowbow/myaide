@@ -924,7 +924,7 @@ public final class VoiceControlService extends Service {
             case "command:TO_CONTROL" -> { show("지금 음성조작 모드예요", ""); return; }
             case "model" -> { changeModel(words); return; }
             case "do" -> {
-                // "AI 타임스 사이트 들어가 줘" with the AI 브라우저 in front: its AI finds the site and goes in, in the tab shown.
+                // An unresolved site or a search may need the browser AI; short exact visits were already handled by front.quick.
                 if (front != null && front.drives && (("search".equals(local.act().optString("tool"))) || "open_url".equals(local.act().optString("tool")) && !local.act().optString("site").isEmpty() && local.act().optString("browser").isEmpty())) { toFront(front, words, "", t, playing); return; }
                 t.how = FAST; act(local.act(), words, local.say(), mine, t); return;
             }

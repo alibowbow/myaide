@@ -1335,6 +1335,16 @@ public final class BrowserActivity extends Activity {
         if (tab == null || engine.historyRestorePending()) return false;
         dev.jun.gyeot.core.BrowserSpoken.Order o = dev.jun.gyeot.core.BrowserSpoken.of(words);
         if (o == null) {
+            var visit = dev.jun.gyeot.core.BrowserSpoken.visit(words);
+            if (visit != null) {
+                try {
+                    if (dictation != null) dictation.cancel();
+                    if (visit.newTab()) { saveDraft(); engine.newTab(visit.url(), true, tab.secret); }
+                    else engine.navigate(visit.url());
+                    hideKeyboard();
+                } catch (RuntimeException refused) { toast(refused.getMessage()); }
+                return true;
+            }
             String tabName = dev.jun.gyeot.core.BrowserSpoken.switchTab(words);
             if (tabName.isEmpty()) return false;
             return switchTabByName(tabName);

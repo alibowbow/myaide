@@ -6,8 +6,8 @@ import java.util.regex.Pattern;
  * The AI 브라우저's own short orders said whole (음성조작 with the browser in front: "새 탭 띄워 줘", "탭 닫아 줘", "새로고침해 줘",
  * "뒤로 가 줘", "아래로 내려 줘", "맨 위로"), done by the screen at once with no AI (준: "Ai브라우저 화면을 띄운상태인데 음성조작으로
  * 브라우저 자유자재 조작이 안돼": "현재 화면에 보이는 브라우저에서 탭을 하나 새로 띄워 줘" went to the main chat, which answered "지금
- * 보이는 브라우저에 새 탭을 직접 띄울 수는 없어요"). Only the whole utterance as one of these: anything more ("새 탭 띄우고 AI 타임스
- * 들어가 줘") is the browser AI's, which opens tabs, goes to sites, presses and reads. Plain Java (tools/VoiceControlRegression front1205).
+ * 보이는 브라우저에 새 탭을 직접 띄울 수는 없어요"). Short, unambiguous requests to open one website also go directly to it, even
+ * in a new tab. Requests to work on the page remain separate. Plain Java (tools/VoiceControlRegression front1205).
  */
 public final class BrowserSpoken {
     private BrowserSpoken() {}
@@ -32,7 +32,48 @@ public final class BrowserSpoken {
     private static final Pattern SWITCH_TAB = Pattern.compile("^(?:아니|아니야|그럼)?\\s*(?:(?:지금|현재|여기)\\s*)?(?:(?:ai|에이아이|들퍼레|들프레|들판|앱|인앱)\\s*브라우저\\s*(?:에서|에)\\s*)?(.{1,26}?)\\s*탭\\s*(?:으로|로|에|을|를)?\\s*(?:좀\\s*)?(?:가|가자|가죠|갈게|이동해|이동|들어가|들어가자|들어가죠|바꿔|바꾸|바꾸죠|전환해|전환|열어|켜|보여|띄워|눌러)\\s*(?:줘|줘요|주세요|줄래|줄래요|봐|라|죠|자|요|서)?[.!?。！？~]*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern SWITCH_TAB_NOT = Pattern.compile("^(?:새|새로운|빈|이|지금|현재|이번|다른|옆|이전|다음)$");
 
-    /** The order these words are as a whole, null for anything else (then the browser AI takes them). */
+    private static final int IC = Pattern.CASE_INSENSITIVE;
+    private static final Pattern SITE_BROWSER = Pattern.compile("^(?:(?:ai|에이아이)\\s*)?브라우저\\s*(?:에서|에)\\s*", IC);
+    private static final String TAB_FIRST = "(?:(?:새|새로운)\\s*탭\\s*(?:으로|로|에서|에|을|를)?|탭\\s*(?:을\\s*)?(?:하나|한\\s*개)\\s*새로)(?:\\s*(?:띄우고|열고|만들고))?\\s*[,，]?\\s*";
+    private static final String SITE_GO = "\\s*(?:들어가|접속\\s*해|이동\\s*해|열어|띄워|가)\\s*(?:줘요|주세요|줄래요|줄래|줘|죠|요|자|봐)?\\s*[.!?。！？~]*$";
+    private static final Pattern NEW_SITE = Pattern.compile("^" + TAB_FIRST + "(.{1,220}?)" + SITE_GO, IC);
+    private static final Pattern SITE_NEW = Pattern.compile("^(.{1,220}?)\\s*(?:새|새로운)\\s*탭\\s*(?:으로|로|에서|에)" + SITE_GO, IC);
+    private static final Pattern SAME_SITE = Pattern.compile("^(.{1,220}?)" + SITE_GO, IC);
+    private static final Pattern DOMAIN = Pattern.compile("(?i)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z][a-z0-9-]{1,62}(?::[0-9]{1,5})?(?:[/#?][^\\s]*)?");
+
+    public record Visit(String url, boolean newTab) {}
+
+    /** A named public site or explicit web address, never a search or an inferred multi-step job. */
+    public static Visit visit(String words) {
+        if (words == null || words.isBlank() || words.length() > 260) return null;
+        if (of(words) != null) return null;
+        String said = SITE_BROWSER.matcher(words.strip()).replaceFirst("");
+        for (Pattern p : new Pattern[]{NEW_SITE, SITE_NEW, SAME_SITE}) {
+            var m = p.matcher(said);
+            if (!m.matches()) continue;
+            String destination = m.group(1).strip().replaceFirst("\\s+사이트(?:로|에|를)?$", "");
+            String url = WebSites.exact(destination);
+            if (url.isEmpty()) url = WebSites.exact(destination.replaceFirst("(?:으로|로|에|을|를)$", ""));
+            if (url.isEmpty()) url = address(destination);
+            if (!url.isEmpty()) return new Visit(url, p != SAME_SITE);
+        }
+        return null;
+    }
+
+    private static String address(String target) {
+        boolean scheme = target.matches("(?i)^https?://\\S+$");
+        if (!scheme && !DOMAIN.matcher(target).matches()) return "";
+        try {
+            String value = scheme ? target.substring(0, target.indexOf(':')).toLowerCase(java.util.Locale.ROOT) + target.substring(target.indexOf(':')) : "https://" + target;
+            java.net.URI u = new java.net.URI(value);
+            String host = u.getHost();
+            if (host == null || !DOMAIN.matcher(host).matches() || u.getUserInfo() != null) return "";
+            if (u.getPort() > 65535) return "";
+            return u.toASCIIString();
+        } catch (java.net.URISyntaxException bad) { return ""; }
+    }
+
+    /** The order these words are as a whole, null for anything else (check visit or switchTab next). */
     public static Order of(String words) {
         if (words == null) return null;
         String t = words.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\s.,!?~·…\"'“”‘’]+", "");

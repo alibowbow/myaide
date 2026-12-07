@@ -35,6 +35,7 @@ public final class WebSites {
         known("https://arca.live", "아카라이브", "아카 라이브");
         known("https://www.82cook.com", "82쿡", "팔이쿡");
         known("https://www.naver.com", "네이버");
+        known("https://www.aitimes.com/", "AI타임스", "AI타임즈", "AI Times", "에이아이 타임스", "에이아이 타임즈");
         known("https://www.daum.net", "다음");
         known("https://www.google.com", "구글");
         known("https://m.youtube.com", "유튜브");
@@ -51,6 +52,8 @@ public final class WebSites {
         String known = known(name);
         return known.isEmpty() ? ducky(name) : known;
     }
+    /** Only an exact named destination, for browser commands that must not guess. */
+    static String exact(String name) { return KNOWN.getOrDefault(key(name), ""); }
     /** The known address for a name, "" when none. */
     public static String known(String name) {
         String k = key(name);
