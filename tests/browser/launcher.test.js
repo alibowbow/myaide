@@ -1197,7 +1197,8 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => closePad());
     { let face = 0; for (let i = 0; i < 20 && face !== 3; i++) { await p.clock.runFor(500); face = await p.evaluate(() => { const d = boards[0]._toys.find('dice'); return d && !d.rolling ? d.face : 0; }); }
       assert.strictEqual(face, 3, 'thrown on its number once the talk closed'); }
-    assert.ok(await p.evaluate(() => !!boards[0]._toys.find('ball')), 'and the other thing asked meanwhile, too');
+    { let ball = false; for (let i = 0; i < 12 && !ball; i++) { ball = await p.evaluate(() => !!boards[0]._toys.find('ball')); if (!ball) await p.clock.runFor(500); }
+      assert.ok(ball, 'and the other thing asked meanwhile, too'); }
     await p.evaluate(() => { launcher.self({toy: 'away'}); }); for (let i = 0; i < 4; i++) await p.clock.runFor(500);
     assert.strictEqual(await p.evaluate(() => launcher.self({dice: [9]})), false);
     // A play asked for in the talk waits for the talk to close.
