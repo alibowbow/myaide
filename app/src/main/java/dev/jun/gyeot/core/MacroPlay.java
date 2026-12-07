@@ -82,10 +82,17 @@ public final class MacroPlay {
             p.check();
             h.step(i, step);
             if (step.stop() || step.secret()) throw new Stop(true, Macros.line(m, i, Macros.stopped(step)), false);
+            if (Macros.EXPLICIT_STEPS.equals(m.kind()) && !step.app().equals(p.read().optString("app")))
+                throw new Stop(Macros.line(m, i, "매크로를 만든 앱이 앞에 없어 멈췄어요"));
             String goal = quick ? Macros.goal(m, i, words) : Macros.goal(m, i);
             switch (step.kind()) {
                 // Looked for only when the next control is not on the screen yet (a fling is no fixed distance).
-                case Macros.SCROLL -> { scroll = step; continue; }
+                case Macros.SCROLL -> {
+                    if (!Macros.EXPLICIT_STEPS.equals(m.kind())) { scroll = step; continue; }
+                    JSONObject result = p.act(Macros.action(step), goal);
+                    if (!result.optBoolean("ok")) throw new Stop(Macros.line(m, i, result.optString("error", "스크롤을 실행하지 못했어요.")));
+                    p.sleep(250);
+                }
                 case Macros.OPEN -> open(m, i, step, p, h, goal);
                 case Macros.READ -> { read(m, i, step, p, h, read, goal); continue; }
                 case Macros.TYPE -> {

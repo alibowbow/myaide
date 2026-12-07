@@ -23,6 +23,23 @@ public class KakaoDeskToolsTests {
         return new Macros.Macro("kakao-test", "카톡 이동", List.of(steps), 1, 0, 0, "");
     }
 
+    @Test public void manuallyChosenStepsSaveAndReplayEveryScrollInOrder() throws Exception {
+        var app = org.robolectric.RuntimeEnvironment.getApplication();
+        var steps = List.of(KakaoDeskTools.step("위로"), KakaoDeskTools.step("아래로"), KakaoDeskTools.step("뒤로"));
+        KakaoDeskTools.save(app, "직접 만든 이동", steps);
+        var made = MacroBook.named(app, "직접 만든 이동"); assertNotNull(made);
+        assertEquals(steps, made.steps());
+        java.util.ArrayList<String> actions = new java.util.ArrayList<>();
+        dev.jun.gyeot.core.MacroPlay.Phone phone = new dev.jun.gyeot.core.MacroPlay.Phone() {
+            public org.json.JSONObject read() throws Exception { return new org.json.JSONObject().put("ok", true).put("app", PKG); }
+            public org.json.JSONObject act(org.json.JSONObject args, String goal) throws Exception {
+                actions.add(args.getString("action")); return new org.json.JSONObject().put("ok", true);
+            }
+            public boolean locked() { return false; } public void check() {} public void sleep(long ms) {} public long now() { return 0; }
+        };
+        dev.jun.gyeot.core.MacroPlay.steps(made, phone, new dev.jun.gyeot.core.MacroPlay.Hooks(){}, true, "직접 만든 이동", new int[1], 0);
+        assertEquals(List.of("scroll_up", "scroll_down", "back"), actions);
+    }
     @Test public void stripsTheLeadOpenButNeverReplaysOtherApps() {
         var open = Macros.Step.open(PKG, "카카오톡", 0);
         var step = tap(PKG, "채팅");

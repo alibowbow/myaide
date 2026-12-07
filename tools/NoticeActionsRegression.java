@@ -52,10 +52,12 @@ final class NoticeActionsRegression {
         check(KakaoChatPreview.messageId("com.kakao.talk:id/bubble_text"), "known bubble text ID");
         for (String id : List.of("toolbar_title", "message_input", "message_preview", "chat_sender_name", "profile"))
             check(!KakaoChatPreview.messageId("com.kakao.talk:id/" + id), "ignore non-message IDs " + id);
-        same(List.of("토요일 3시요", "그때 봐요"), KakaoChatPreview.safeLines(List.of("토요일 3시요", "인증 번호 123456", "토요일 3시요", "그때 봐요")), "preview filters secrets and duplicates");
+        same(List.of("토요일 3시요", "토요일 3시요", "그때 봐요"), KakaoChatPreview.safeLines(List.of("토요일 3시요", "인증 번호 123456", "토요일 3시요", "그때 봐요")), "preview filters secrets and preserves separate replies");
     }
 
     static void kakaoDesk() {
+        var undecided = KakaoDeskCore.highlights(List.of(new KakaoDeskCore.Line(1, "장소는 아직 확정 안 됐어요.")));
+        check(undecided.stream().noneMatch(s -> s.startsWith("결정")), "a pending venue is not a confirmed decision");
         String pkg = KakaoDeskCore.PKG;
         var room = "진주 모임";
         List<Notices.Notice> rows = List.of(

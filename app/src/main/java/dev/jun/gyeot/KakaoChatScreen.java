@@ -1,53 +1,260 @@
 package dev.jun.gyeot;
 
 import android.graphics.Rect;
+import dev.jun.gyeot.KakaoDeskLog.State;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Spanned;
+import android.text.style.URLSpan;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import dev.jun.gyeot.core.KakaoChatPreview;
+import dev.jun.gyeot.core.KakaoChatPreview.Message;
 import dev.jun.gyeot.core.KakaoDeskCore;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
-/** Reads the current KakaoTalk conversation only after a user tap, with no screenshot or OCR. */
+/** Reads the open Kakao conversation on a user tap. Each page belongs to the same room and message list. */
 final class KakaoChatScreen {
     private KakaoChatScreen() {}
-    private record Node(AccessibilityNodeInfo value, boolean chatList) {}
-    private record Found(int top, String words) {}
-    static List<String> preview(PhoneService service) {
-        try {
-            for (var w : service.getWindows()) {
-                if (!w.isFocused() || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                return read(w.getRoot());
-            }
-            return read(service.getRootInActiveWindow());
-        } catch (RuntimeException unavailable) { return List.of(); }
+    private record Node(AccessibilityNodeInfo value, AccessibilityNodeInfo list, int row) {}
+    private record Bubble(int top, Message message) {}
+    record Photo(Message message, Rect bounds) {}
+    record Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos) {
+        boolean sameRoom(Page other) {
+            return other != null && !room.isEmpty() && room.equals(other.room) && window == other.window && list.equals(other.list);
+        }
+        boolean can(int action) { return list.getActionList().stream().anyMatch(a -> a.getId() == action); }
+        boolean scroll(int action) {
+            Bundle args = new Bundle();
+            if (android.os.Build.VERSION.SDK_INT >= 35)
+                args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_SCROLL_AMOUNT_FLOAT, 0.7f);
+            return list.performAction(action, args);
+        }
+        boolean position(int row) {
+            if (row < 0 || !can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION.getId())) return false;
+            Bundle args = new Bundle(); args.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_ROW_INT, row);
+            return list.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION.getId(), args);
+        }
     }
-    static List<String> read(AccessibilityNodeInfo root) {
-        if (root == null || !KakaoDeskCore.PKG.contentEquals(root.getPackageName() == null ? "" : root.getPackageName())) return List.of();
-        ArrayDeque<Node> queue = new ArrayDeque<>(); queue.add(new Node(root, false));
-        List<Found> visible = new ArrayList<>();
-        boolean composer = false;
+
+    private static AccessibilityNodeInfo root(PhoneService service) {
+        AccessibilityWindowInfo top = null;
+        for (var w : service.getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            if (w.isFocused()) return w.getRoot();
+            if (top == null) top = w;
+        }
+        return top == null ? service.getRootInActiveWindow() : top.getRoot();
+    }
+    static final class Scan { int nodes, lists, fields, texts, photos; }
+    static Page page(PhoneService service) { return page(service, null); }
+    static Page page(PhoneService service, Scan scan) {
+        if (scan != null) { scan.nodes = 0; scan.lists = 0; scan.fields = 0; scan.texts = 0; scan.photos = 0; }
+        try { return read(root(service), scan); } catch (RuntimeException unavailable) { return null; }
+    }
+    static Page read(AccessibilityNodeInfo root) { return read(root, null); }
+    private static Page read(AccessibilityNodeInfo root, Scan scan) {
+        if (root == null || !KakaoDeskCore.PKG.contentEquals(String.valueOf(root.getPackageName()))) return null;
+        ArrayDeque<Node> queue = new ArrayDeque<>(); queue.add(new Node(root, null, -1));
+        List<Bubble> bubbles = new ArrayList<>(); List<Photo> photos = new ArrayList<>(); Set<String> links = new LinkedHashSet<>();
+        AccessibilityNodeInfo messages = null;
+        String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); boolean composer = false;
         Rect window = new Rect(); root.getBoundsInScreen(window);
         for (int scans = 0; !queue.isEmpty() && scans < 600; scans++) {
             Node item = queue.removeFirst(); AccessibilityNodeInfo n = item.value();
+            if (!n.isVisibleToUser() || !KakaoDeskCore.PKG.contentEquals(String.valueOf(n.getPackageName()))) continue;
+            if (scan != null) scan.nodes++;
             String type = String.valueOf(n.getClassName());
-            if (type.contains("WebView") || n.isPassword()) return List.of();
-            if (!n.isVisibleToUser()) continue;
+            if (type.contains("WebView") || n.isPassword()) return null;
             Rect at = new Rect(); n.getBoundsInScreen(at);
-            boolean list = item.chatList() || type.endsWith("RecyclerView") || type.endsWith("ListView");
-            if (!list && (n.isEditable() || type.endsWith("EditText")) && !at.isEmpty() && at.centerY() >= window.centerY()) composer = true;
+            AccessibilityNodeInfo list = item.list();
+            if (list == null && (type.endsWith("RecyclerView") || type.endsWith("ListView"))) { list = n; if (scan != null) scan.lists++; }
+            int row = item.row();
+            if (list != null && n.getCollectionItemInfo() != null) row = n.getCollectionItemInfo().getRowIndex();
             String id = n.getViewIdResourceName();
-            if (list && !n.isEditable() && n.getText() != null && !at.isEmpty() && Rect.intersects(at, window) && KakaoChatPreview.messageId(id))
-                visible.add(new Found(at.top, n.getText().toString()));
+            if (list == null && (n.isEditable() || type.endsWith("EditText")) && !at.isEmpty() && at.centerY() >= window.centerY()) { composer = true; if (scan != null) scan.fields++; }
+            if (list == null && id != null && id.matches(".*/(?:title|toolbar_title|action_bar_title|actionbar_title|chat_title|chatroom_title|chat_room_title|room_title|chat_room_name|chatroom_name)")
+                    && at.centerY() < window.centerY() && n.getText() != null) room = n.getText().toString().strip();
+            if (list != null && !at.isEmpty() && Rect.intersects(at, window)
+                    && KakaoDeskPhoto.attachment(type, id, n.getContentDescription())) {
+                if (messages != null && !messages.equals(list)) return null;
+                messages = list;
+                String desc = n.getContentDescription() == null ? "" : n.getContentDescription().toString().strip();
+                String identity = n.getUniqueId();
+                Message photo = new Message(row, "사진", identity != null && !identity.isBlank() ? identity : "visible:" + id + ":" + desc);
+                // The attachment's local bounds, never the whole message row (which may also contain a sender or caption).
+                Rect local = new Rect();
+                if (android.os.Build.VERSION.SDK_INT >= 34) n.getBoundsInWindow(local);
+                photos.add(new Photo(photo, local)); if (scan != null) scan.photos++;
+                bubbles.add(new Bubble(at.top, photo));
+            } else if (list != null && !n.isEditable() && !at.isEmpty() && Rect.intersects(at, window) && KakaoChatPreview.messageId(id)) {
+                CharSequence text = n.getText();
+                if (text != null && KakaoDeskCore.worth("", text.toString())) {
+                    if (messages != null && !messages.equals(list)) return null;
+                    messages = list;
+                    if (scan != null) scan.texts++;
+                    Set<String> localLinks = new LinkedHashSet<>();
+                    if (text instanceof Spanned spans) {
+                        for (URLSpan span : spans.getSpans(0, spans.length(), URLSpan.class))
+                            KakaoDeskLinks.add(localLinks, span.getURL());
+                    }
+                    KakaoDeskLinks.inText(text, localLinks);
+                    links.addAll(localLinks);
+                    bubbles.add(new Bubble(at.top, new Message(row, text.toString().strip(), "", List.copyOf(localLinks))));
+                }
+            }
             for (int i = 0; i < n.getChildCount() && queue.size() < 600; i++) {
-                AccessibilityNodeInfo c = n.getChild(i); if (c != null) queue.addLast(new Node(c, list));
+                var child = n.getChild(i); if (child != null) queue.addLast(new Node(child, list, row));
             }
         }
-        if (!composer) return List.of();
-        visible.sort(Comparator.comparingInt(Found::top));
-        // Keep the latest visible portion, while preserving top-to-bottom order.
-        return KakaoChatPreview.safeLines(visible.subList(Math.max(0, visible.size() - 14), visible.size()).stream().map(Found::words).toList());
+        if (!composer || messages == null) return null;
+        bubbles.sort(Comparator.comparingInt(Bubble::top));
+        return new Page(root.getWindowId(), room, messages, bubbles.stream().map(Bubble::message).toList(), List.copyOf(links), List.copyOf(photos));
+    }
+
+    record Result(List<Message> entries, String source, Page origin, State state) {
+        Result(List<Message> entries, String source) { this(entries, source, null, State.DONE); }
+        List<String> lines() { return entries.stream().map(Message::text).toList(); }
+    }
+    static void recent(Supplier<Page> visible, BooleanSupplier active, Consumer<Result> done) {
+        Page first = visible.get();
+        if (first == null) { done.accept(new Result(List.of(), "열린 채팅방에서 메시지를 읽을 수 없어요.", null, State.NO_ROOM)); return; }
+        try { new History(visible, first, active, done, null).latest(first); }
+        catch (RuntimeException gone) { done.accept(new Result(List.of(), "채팅 화면을 다시 열어 주세요.", null, State.NO_ROOM)); }
+    }
+
+    /** Search retains matches and one page of overlap. It publishes matches while moving toward older messages. */
+    static final class Search {
+        final KakaoTextSearch query; final BooleanSupplier stop; final java.util.function.IntConsumer progress;
+        final List<KakaoTextSearch.Hit> matches = new ArrayList<>(); int read;
+        Search(String query, BooleanSupplier stop, java.util.function.IntConsumer progress) {
+            this.query = new KakaoTextSearch(query); this.stop = stop; this.progress = progress;
+        }
+        void visit(List<Message> fresh) {
+            read += fresh.size();
+            for (int i = fresh.size() - 1; i >= 0; i--) {
+                Message m = fresh.get(i);
+                query.appendNewestFirst(m, matches);
+            }
+            progress.accept(read);
+        }
+    }
+    static void search(Supplier<Page> visible, BooleanSupplier active, Search search, Consumer<Result> done) {
+        Page first = visible.get();
+        if (first == null) { done.accept(new Result(List.of(), "열린 채팅방에서 메시지를 읽을 수 없어요.", null, State.NO_ROOM)); return; }
+        try { new History(visible, first, active, done, search).latest(first); }
+        catch (RuntimeException gone) { done.accept(new Result(List.of(), "채팅 화면을 다시 열어 주세요.", null, State.NO_ROOM)); }
+    }
+
+    /** Uses collection indices when Kakao exposes them, otherwise joins overlapping pages. Never reads a different room. */
+    private static final class History {
+        final Supplier<Page> visible; final Page first; final BooleanSupplier active; final Consumer<Result> done;
+        final Handler main = new Handler(Looper.getMainLooper());
+        final List<Message> found = new ArrayList<>();
+        int down, up; final Search search;
+        History(Supplier<Page> visible, Page first, BooleanSupplier active, Consumer<Result> done, Search search) {
+            this.search = search;
+            this.visible = visible; this.first = first; this.active = active; this.done = done;
+        }
+        void after(Consumer<Page> next) {
+            main.postDelayed(() -> {
+                if (!active.getAsBoolean()) return;
+                Page p = visible.get();
+                if (!first.sameRoom(p)) { done.accept(new Result(List.of(), "채팅 화면이 바뀌어 가져오기를 중단했어요.", null, State.MOVED)); return; }
+                try { next.accept(p); } catch (RuntimeException gone) { done.accept(new Result(List.of(), "채팅 화면을 다시 열어 주세요.", null, State.NO_ROOM)); }
+            }, 320);
+        }
+        void settled(Page before, int retries, Consumer<Page> next) {
+            after(p -> {
+                if (retries > 0 && p.messages.equals(before.messages)) settled(before, retries - 1, next);
+                else next.accept(p);
+            });
+        }
+        void latest(Page p) {
+            if (!active.getAsBoolean()) return;
+            if (search != null && search.stop.getAsBoolean()) { finish(p, "중지"); return; }
+            if (p.room.isEmpty()) { found.addAll(p.messages); finish(p, "현재 보이는 메시지 · 방 이름 확인 불가"); return; }
+            var collection = p.list.getCollectionInfo();
+            int last = collection == null ? -1 : collection.getRowCount() - 1;
+            boolean atEnd = last >= 0 && p.messages.get(p.messages.size() - 1).row() == last;
+            if (!atEnd && p.can(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                if (search == null && down >= 8) { found.addAll(p.messages); finish(p, "읽은 메시지 · 최신 위치 미확인"); return; }
+                if ((down == 0 && first.messages.get(0).row() >= 0 && p.position(last)) || p.scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                    down++;
+                    settled(p, 2, n -> {
+                        if (n.messages.equals(p.messages)) {
+                            found.addAll(n.messages);
+                            if (search == null) finish(n, "현재 보이는 메시지 · 최신 위치 미확인"); else older(n);
+                        } else latest(n);
+                    });
+                    return;
+                }
+                found.addAll(p.messages); if (search == null) finish(p, "읽은 메시지 · 최신 위치 미확인"); else older(p); return;
+            }
+            found.addAll(p.messages);
+            if (!atEnd && down == 0 && !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                finish(p, "현재 보이는 메시지"); return;
+            }
+            older(p);
+        }
+        void older(Page p) {
+            if (search != null && search.read == 0) search.visit(found);
+            if (search != null && search.stop.getAsBoolean()) {
+                finish(p, "중지"); return;
+            }
+            if ((search == null && found.size() >= KakaoChatPreview.LIMIT) || p.messages.get(0).row() == 0 || !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                finish(p, "최근 메시지"); return;
+            }
+            if (search == null && up >= 8) { finish(p, "최근부터 확인한 메시지"); return; }
+            int firstRow = p.messages.get(0).row();
+            int previous = Math.max(0, firstRow - Math.max(1, p.messages.size() - 2));
+            if (!(firstRow > 0 && p.position(previous)) && !p.scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                finish(p, "최근부터 확인한 메시지"); return;
+            }
+            up++;
+            settled(p, 2, n -> {
+                int before = found.size();
+                if (!KakaoChatPreview.prepend(found, n.messages)) { finish(n, "최근부터 연속으로 확인한 메시지"); return; }
+                if (search != null) {
+                    search.visit(found.subList(0, found.size() - before));
+                    found.clear(); found.addAll(n.messages);
+                }
+                older(n);
+            });
+        }
+        void finish(Page p, String label) {
+            if (search != null) {
+                if (search.read == 0 && !found.isEmpty()) search.visit(found);
+                if ((up > 0 || down > 0) && first.sameRoom(p)) p.position(first.messages.get(0).row());
+                State state = label.equals("중지") ? State.CANCEL : label.equals("최근 메시지") ? State.DONE : State.PARTIAL;
+                String note = state == State.CANCEL ? "중지" : state == State.PARTIAL ? "확인한 범위" : "검색 마침";
+                done.accept(new Result(List.of(), note + " · 메시지 " + search.read + "개 확인", first, state));
+                return;
+            }
+            List<Message> lines = found.stream().skip(Math.max(0, found.size() - KakaoChatPreview.LIMIT)).toList();
+            Result result = new Result(lines, (first.room.isEmpty() ? "" : first.room + " · ") + label, first, label.equals("최근 메시지") ? State.DONE : State.PARTIAL);
+            if ((up != 0 || down != 0) && first.sameRoom(p)) {
+                if (!p.position(first.messages.get(0).row()) && up != down) {
+                    int action = up > down ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+                    restore(p, action, Math.abs(up - down), result); return;
+                }
+            }
+            done.accept(result);
+        }
+        void restore(Page p, int action, int left, Result result) {
+            if (left > 0 && p.can(action) && p.scroll(action)) {
+                after(n -> restore(n, action, left - 1, result)); return;
+            }
+            done.accept(result);
+        }
     }
 }

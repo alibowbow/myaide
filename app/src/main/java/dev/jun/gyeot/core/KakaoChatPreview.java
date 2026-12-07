@@ -8,6 +8,29 @@ import java.util.regex.Pattern;
 /** Conservative selection of visible message text, not contact lists, HTML, or drafts. */
 public final class KakaoChatPreview {
     private KakaoChatPreview() {}
+    public static final int LIMIT = 20;
+    public record Message(int row, String text, String photoId, List<String> links) {
+        public Message { links = List.copyOf(links); }
+        public Message(int row, String text) { this(row, text, "", List.of()); }
+        public Message(int row, String text, String id) { this(row, text, id, List.of()); }
+        public boolean photo() { return !photoId.isEmpty(); }
+    }
+
+    /** Identical replies within one page are separate messages. Only a shared page boundary can be removed. */
+    public static boolean prepend(List<Message> current, List<Message> earlier) {
+        if (earlier.isEmpty() || current.isEmpty()) return false;
+        int max = Math.min(current.size(), earlier.size());
+        for (int shared = max; shared > 0; shared--) {
+            int fresh = earlier.size() - shared;
+            if (!earlier.subList(fresh, earlier.size()).equals(current.subList(0, shared))) continue;
+            if (fresh == 0) return false;
+            current.addAll(0, earlier.subList(0, fresh));
+            return true;
+        }
+        int last = earlier.get(earlier.size() - 1).row();
+        if (last < 0 || last + 1 != current.get(0).row()) return false;
+        current.addAll(0, earlier); return true;
+    }
     private static final Pattern CHAT = Pattern.compile("(?:^|_)(?:chat|message|bubble|talk)(?:_|$)");
     private static final Pattern EXCLUDE = Pattern.compile("(?:toolbar|search|composer|input|edit|notice|banner|tab|button|name|sender|profile|title|time|date|count|unread|attachment|preview)");
     public static boolean messageId(String id) {
@@ -19,10 +42,10 @@ public final class KakaoChatPreview {
     public static List<String> safeLines(List<String> values) {
         var out = new ArrayList<String>();
         for (String raw : values) {
-            if (out.size() >= 14) break;
+            if (out.size() >= LIMIT) break;
             if (raw == null || !KakaoDeskCore.worth("", raw)) continue;
             String line = KakaoDeskCore.clean(raw, 280);
-            if (!line.isBlank() && !out.contains(line)) out.add(line);
+            if (!line.isBlank()) out.add(line);
         }
         return List.copyOf(out);
     }

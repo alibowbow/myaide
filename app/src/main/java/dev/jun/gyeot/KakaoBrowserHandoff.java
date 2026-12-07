@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
-/** A bounded, user-started Kakao WebView menu action. No URL extraction, taps by position, or recording. */
+/** Native Kakao browser address lookup and a user-started handoff to its browser menu. */
 final class KakaoBrowserHandoff {
     private static final String KAKAO = "com.kakao.talk";
     private static final long WAIT_MS = 950L, POLL_MS = 70L;
@@ -36,6 +36,29 @@ final class KakaoBrowserHandoff {
             Scan base = scan(s.browser());
             return base.web && (base.menu() != null || base.open() != null);
         } catch (RuntimeException stale) { return false; }
+    }
+
+    /** Only a full address exposed by the native browser controls identifies the current page. */
+    static List<String> addresses(PhoneService service) {
+        try {
+            Screen s = screen(service, -1);
+            if (s == null) return List.of();
+            Set<String> urls = new java.util.LinkedHashSet<>();
+            ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>(); queue.add(s.browser());
+            for (int i = 0; i < MAX_NODES && !queue.isEmpty(); i++) {
+                AccessibilityNodeInfo n = queue.removeFirst();
+                if (!kakao(n) || web(n) || !n.isVisibleToUser() || n.isPassword()) continue;
+                String id = n.getViewIdResourceName();
+                if (id != null && id.matches(".*/(?:url|url_bar|url_text|address_bar|address_text|toolbar_url)")) {
+                    if (n.getText() != null) KakaoDeskLinks.add(urls, n.getText().toString().strip());
+                    if (n.getContentDescription() != null) KakaoDeskLinks.add(urls, n.getContentDescription().toString().strip());
+                }
+                for (int k = 0; k < n.getChildCount() && queue.size() < MAX_NODES; k++) {
+                    var child = n.getChild(k); if (child != null) queue.add(child);
+                }
+            }
+            return List.copyOf(urls);
+        } catch (RuntimeException gone) { return List.of(); }
     }
 
     static void open(PhoneService service, Consumer<String> feedback) {

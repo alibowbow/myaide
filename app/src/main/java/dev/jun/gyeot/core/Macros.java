@@ -49,6 +49,7 @@ public final class Macros {
     /** The voice assistant's function, and 퍼레's tool. */
     public static final String FUNCTION = "run_macro", TOOL = "macro";
     /** A learned route's kind; the blank its words fill (in a step's text, a phrase, a slot target's text); a slot target's pick. */
+    public static final String EXPLICIT_STEPS = "explicit_steps";
     public static final String LEARNED = "learned", BLANK = "{q}", SLOT = "slot";
     /** A name as shown (longer ones are cut). */
     public static final int NAME = 30;
