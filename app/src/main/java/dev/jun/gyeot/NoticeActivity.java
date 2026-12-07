@@ -57,12 +57,12 @@ public final class NoticeActivity extends Activity {
         body.addView(ui.sectionHeader("카톡 작업대"));
         LinearLayout kakao = ui.group();
         ui.addRow(kakao, ui.switchRow("카톡 옆에 작업대 표시",
-            "카톡에만 ‘톡’ 버튼 · 알림 요약과 답장 초안은 기기 안에서", store.settings.getBoolean(KakaoDesk.KEY, false), value -> {
+            "카톡에만 ‘톡’ 버튼 · 분석·폰유즈·매크로 바로가기", store.settings.getBoolean(KakaoDesk.KEY, false), value -> {
                 store.settings.edit().putBoolean(KakaoDesk.KEY, value).apply();
                 store.changed(); draw();
             }), true);
         body.addView(kakao);
-        body.addView(ui.footer("폰 접근성 서비스와 알림 비서를 켜면 쓸 수 있어요. 카톡 화면이나 전체 대화 기록은 읽지 않아요."));
+        body.addView(ui.footer("폰 접근성 서비스가 필요해요. 대화 분석은 화면 보기 설정과 사용자 선택이 필요하고, 알림 보기는 알림 비서를 사용해요."));
 
         List<Notices.Notice> list = NoticeListener.list(this);
         body.addView(ui.sectionHeader("오늘 온 알림 · " + list.size() + "개"));
