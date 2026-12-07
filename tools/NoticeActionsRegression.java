@@ -29,6 +29,7 @@ final class NoticeActionsRegression {
     public static void main(String[] args) {
         parcels();
         kakaoDesk();
+        kakaoChatPreview();
         tiktokRecommendations();
         bookings();
         plans();
@@ -46,6 +47,14 @@ final class NoticeActionsRegression {
         if (name != null) same(name, a.name(), "name of " + text);
         return a;
     }
+    static void kakaoChatPreview() {
+        check(KakaoChatPreview.messageId("com.kakao.talk:id/chat_message_text"), "visible chat message ID");
+        check(KakaoChatPreview.messageId("com.kakao.talk:id/bubble_text"), "known bubble text ID");
+        for (String id : List.of("toolbar_title", "message_input", "message_preview", "chat_sender_name", "profile"))
+            check(!KakaoChatPreview.messageId("com.kakao.talk:id/" + id), "ignore non-message IDs " + id);
+        same(List.of("토요일 3시요", "그때 봐요"), KakaoChatPreview.safeLines(List.of("토요일 3시요", "인증 번호 123456", "토요일 3시요", "그때 봐요")), "preview filters secrets and duplicates");
+    }
+
     static void kakaoDesk() {
         String pkg = KakaoDeskCore.PKG;
         var room = "진주 모임";
