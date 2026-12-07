@@ -39,12 +39,23 @@ public final class KakaoChatPreview {
         return CHAT.matcher(key).find() && !EXCLUDE.matcher(key).find()
             && (key.contains("message") || key.contains("bubble") || key.contains("chat_text") || key.contains("talk_text") || key.contains("chat_content"));
     }
+    // A native reply header may be flattened into the same text as a bubble. Preserve actual sentences about replies.
+    private static final Pattern REPLY_HEADER = Pattern.compile("^(?:.{1,64}?(?:에게|한테|님께)\\s*답장(?:하기)?|답장(?:하기)?)$");
+    public static String body(String raw) {
+        if (raw == null) return "";
+        if (raw.strip().equals("답장")) return "답장"; // A complete authored message. Native action labels are excluded by their view id.
+        return raw.lines().filter(line -> !REPLY_HEADER.matcher(line.strip()).matches())
+            .collect(java.util.stream.Collectors.joining("\n")).strip();
+    }
+    public static boolean replyDecoration(String id) {
+        return id != null && id.matches("(?i)(?:.*/)?(?:reply|quote|quoted)_(?:to|header|label|sender|name|author|title|origin|original|button|action)(?:_.*)?");
+    }
     public static List<String> safeLines(List<String> values) {
         var out = new ArrayList<String>();
         for (String raw : values) {
             if (out.size() >= LIMIT) break;
             if (raw == null || !KakaoDeskCore.worth("", raw)) continue;
-            String line = KakaoDeskCore.clean(raw, 280);
+            String line = KakaoDeskCore.clean(body(raw), 280);
             if (!line.isBlank()) out.add(line);
         }
         return List.copyOf(out);

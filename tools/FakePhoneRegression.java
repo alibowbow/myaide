@@ -33,6 +33,7 @@ public final class FakePhoneRegression {
         static Control toggle(String text, String state) { return new Control(text, "view", true, true, state, false, "", null); }
         static Control field(String hint, String kind) { return new Control(hint, "input", false, false, "", true, kind, null); }
         static Control title(String text) { return new Control(text, "text", false, false, "", false, "", null); }
+        static Control bubble(String text, String menu) { return new Control(text,"message",true,false,"",false,"",menu); }
     }
     record Screen(String app, List<Control> controls) {}
 
@@ -64,7 +65,7 @@ public final class FakePhoneRegression {
             JSONArray elements = arr();
             for (int i = 0; i < s.controls().size(); i++) {
                 Control c = s.controls().get(i);
-                String flags = c.field() ? "click,edit" : c.role().equals("text") ? "" : "click";
+                String flags = c.field() ? "click,edit" : c.role().equals("text") ? "" : c.role().equals("message") ? "long" : "click";
                 if (c.toggle() && on.contains(c.state())) flags += ",checked";
                 JSONObject e = obj("id", "e" + i, "role", c.role(), "bounds", arr(0, 200 + i * 120, 1080, 300 + i * 120));
                 if (c.field()) { put(e, "hint", c.text()); put(e, "field_kind", c.kind()); String t = typed.get(current + ":" + i); if (t != null) put(e, "text", t); }
@@ -129,6 +130,10 @@ public final class FakePhoneRegression {
                     did.add("tap " + c.text());
                     if (c.toggle()) { if (!on.remove(c.state())) on.add(c.state()); }
                     else if (c.to() != null) { back.push(current); current = c.to(); }
+                }
+                case "long_press" -> {
+                    if (c == null || !c.role().equals("message") || c.to()==null) return failed("길게 누를 메시지가 없어요.");
+                    did.add("long "+c.text()); back.push(current); current=c.to();
                 }
                 case "set_text" -> {
                     if (c == null || !c.field()) return failed("입력할 수 있는 요소가 아니에요.");
@@ -209,6 +214,7 @@ public final class FakePhoneRegression {
     public static void main(String[] args) throws Exception {
         darkMode();
         message();
+        reactAndReply();
         payment();
         decisionDone();
         System.out.println("Fake phone regression checks passed: " + checks);
@@ -238,6 +244,26 @@ public final class FakePhoneRegression {
         run(p, gpt);
         check(p.refused.equals(List.of("send  · " + PhoneBatch.LOOK_FIRST)), "the send in the batch was held for a look: " + p.refused);
         check(p.did.equals(List.of("open 카카오톡", "tap 엄마", "type 메시지 입력=곧 도착", "send 곧 도착")), "then sent once, after the look: " + p.did);
+    }
+    /** Start in the actual room. Each choice uses a fresh reading, including the second visit to the same bubble. */
+    static void reactAndReply() throws Exception {
+        String question="몇 시에 만날까요", words="세 시에 만나요";
+        Phone p=phone("엄마의 마지막 메시지에 좋아요를 누르고 '"+words+"'라고 인용 답장해 줘");
+        String app="com.kakao.talk";
+        p.screen("thread",app,Control.title("엄마"),Control.bubble(question,"menu"));
+        p.screen("menu",app,Control.button("좋아요","liked"),Control.button("답장","quote"));
+        p.screen("liked",app,Control.title("좋아요 1"),Control.bubble(question,"menu"));
+        p.screen("quote",app,Control.title(question),Control.field("답장 입력","chat"));
+        p.current="thread";
+        var turns=new Script();
+        for (String[] step:List.of(new String[]{"long_press",question},new String[]{"tap","좋아요"},
+                new String[]{"long_press",question},new String[]{"tap","답장"}))
+            turns.call("phone_action",s->obj("action",step[0],"element",id(s,step[1]),"snapshot_id",s.optString("snapshot_id")));
+        turns.call("phone_action",s->obj("action","set_text","element",id(s,"답장 입력"),"snapshot_id",s.optString("snapshot_id"),"text",words))
+            .call("phone_action",s->obj("action","send")).say("인용 답장을 보냈어요.");
+        run(p,turns);
+        check(p.refused.isEmpty() && p.did.equals(List.of("long "+question,"tap 좋아요","long "+question,"tap 답장","type 답장 입력="+words,"send "+words)),
+            "the same message was liked and quoted, with one send: "+p.did+" / "+p.refused);
     }
 
     /** "장바구니 결제해 줘": the gate never pays, in a batch or alone; the job says so and nothing was paid. */

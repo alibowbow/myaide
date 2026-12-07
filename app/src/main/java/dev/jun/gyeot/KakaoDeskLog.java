@@ -10,11 +10,12 @@ import java.time.format.DateTimeFormatter;
 /** Local rolling history. Only fixed event labels and numeric measurements cross the storage boundary. */
 final class KakaoDeskLog {
     enum Action {
-        DESK("톡 작업대"), HISTORY("최근 20개 가져오기"), TEXT("문장 분석 · Groq"), PHOTO("사진 미리보기"),
-        VISION("사진 분석 · Gemini"), LINKS("링크 가져오기"), CHROME("Chrome 열기"), APP("연결 앱 열기"),
-        CARD_OPEN("원본 링크 카드 열기"), CARD_COPY("카드 실제 주소 가져오기"), BROWSER("카톡 브라우저 메뉴"), PHONE("폰유즈"), UP("위로 스크롤"), DOWN("아래로 스크롤"), BACK("뒤로"),
+        DESK("톡 작업대"), HISTORY("최근 20개 가져오기"), TEXT("선택 모델로 대화 분석"), PHOTO("사진 미리보기"),
+        VISION("선택 모델로 사진 분석"), LINKS("링크 가져오기"), CHROME("Chrome 열기"), APP("연결 앱 열기"),
+        CARD_OPEN("원본 링크 카드 열기"), CARD_COPY("카드 실제 주소 가져오기"), BROWSER("카톡 브라우저 메뉴"), PHONE("폰유즈"), PHONE_GOAL("카톡 연속 조작"), AGENDA("약속을 캘린더에"), QUESTIONS("질문 모아 답장 초안"), CARD_PICK("카드 직접 선택"), UP("위로 스크롤"), DOWN("아래로 스크롤"), BACK("뒤로"),
         COPY_TEXT("최근 문장 복사"), RECENT_LINKS("최근 링크 모아 열기"), RECENT_PHOTOS("최근 사진 골라 분석"),
         CALENDAR("카톡 달력 열기"), DATE_SEARCH("기간 본문 검색"), FILE_SEARCH("대화 TXT 검색"), SEARCH("본문 검색"), WEB("선택한 표현 웹 검색"), COPY_LINK("주소 복사"), MACRO_SAVE("매크로 저장"),
+        PHONE_GPT("폰유즈 GPT 디시전"), PHONE_GEMINI("폰유즈 Gemini 디시전"), PHONE_MODEL("폰유즈 선택 모델"),
         STEP("매크로 단계"), MACROS("매크로 목록"), MACRO("매크로 실행"), NOTICES("최근 알림"), ROOM("알림 대화"), OPEN_ROOM("알림 방 열기"),
         DRAFT("답장 초안"), COPY_DRAFT("초안 복사"), REPLY("답장 요청"), MARK("문제 표시");
         final String label;
@@ -25,7 +26,7 @@ final class KakaoDeskLog {
         PARTIAL("일부만 확인"), NO_ROOM("채팅방 확인 불가"), MOVED("채팅 화면 바뀜"), DISABLED("화면 보기 꺼짐"),
         OFF("알림 접근 꺼짐"), MISSING("실행할 앱 없음"), NO_KEY("AI 연결 필요"), NO_ANSWER("AI 응답 없음"),
         UNSUPPORTED("지원하지 않는 OS"), NOT_VISIBLE("사진 위치 확인 불가"), BLOCKED("창 캡처 제한"), PHONE_OFF("폰 조작 꺼짐"), BUSY("다른 작업 실행 중"),
-        NETWORK("AI 요청 실패"), PREVIEW("사진 영역 확인 실패"), FAILED("실행 실패"), CANCEL("중단"), FLAG("직전 동작 확인");
+        NETWORK("AI 요청 실패"), PREVIEW("사진 영역 확인 실패"), FAILED("실행 실패"), CANCEL("중단"), FLAG("직전 동작 확인"), CONTINUE("디시전에서 이어받음");
         final String label;
         State(String label) { this.label = label; }
     }
@@ -53,7 +54,7 @@ final class KakaoDeskLog {
             if (!enabled()) return;
             String line = TIME.format(LocalDateTime.now()) + "  " + action.label + " · " + state.label;
             if (action == Action.DESK && state == State.OPEN) line += " · v" + version;
-            if (count >= 0) line += " · " + count + (action == Action.STEP ? "단계" : "개");
+            if (count >= 0) line += " · " + count + (action == Action.STEP || action==Action.PHONE_MODEL || action==Action.PHONE_GPT || action==Action.PHONE_GEMINI ? "단계" : "개");
             if (photos >= 0) line += " (사진 " + photos + "개)";
             if (start >= 0) line += " · " + Math.max(0, SystemClock.elapsedRealtime() - start) + "ms";
             append(line);
@@ -62,7 +63,11 @@ final class KakaoDeskLog {
     void screen(KakaoChatScreen.Scan scan) {
         synchronized (KakaoDeskLog.class) {
             if (enabled()) append(TIME.format(LocalDateTime.now()) + "  카톡 화면 · 요소 " + scan.nodes + " · 목록 " + scan.lists
-                + " · 입력칸 " + scan.fields + " · 문장 " + scan.texts + " · 사진 " + scan.photos);
+                + " · 입력칸 " + scan.fields + " · 문장 " + scan.texts + " · 사진 " + scan.photos
+                + " · 카드 " + scan.cards + " · 주소 " + scan.addresses + " · "
+                + (scan.transcript ? "대화 목록" : scan.ambiguous ? "목록 구분 불가" : scan.web ? "웹 화면" : "대화 목록 미확인")
+                + (scan.transcript ? (scan.roomNamed ? " · 방 확인" : " · 방 이름 없음")
+                    + " · 이전/다음/위치 "+(scan.backward?1:0)+"/"+(scan.forward?1:0)+"/"+(scan.indexed?1:0) : ""));
         }
     }
     private void append(String line) {
