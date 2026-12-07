@@ -29,16 +29,46 @@ public final class ShareActivity extends Activity {
         return text.length() > LIMIT ? text.substring(0, LIMIT) + "\n…(글이 길어 뒷부분은 줄였어요)" : text;
     }
 
+    static java.util.List<String> sharedLinks(Intent intent) {
+        if (intent==null || !Intent.ACTION_SEND.equals(intent.getAction())) return java.util.List.of();
+        var links=new java.util.LinkedHashSet<String>();
+        var clip=intent.getClipData();
+        for (int i=0;clip!=null && i<clip.getItemCount();i++) {
+            links.addAll(KakaoDeskLinks.clipLinks(clip.getItemAt(i)));
+        }
+        if (intent.getData()!=null) KakaoDeskLinks.add(links,intent.getDataString());
+        var body=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        var html=intent.getStringExtra(Intent.EXTRA_HTML_TEXT);
+        for (String url:KakaoDeskLinks.clipLinks(new android.content.ClipData.Item(body==null?"":body,html,null,null))) {
+            if (!KakaoLinkScreen.homeOnly(url) || links.stream().noneMatch(full -> !KakaoLinkScreen.homeOnly(full)
+                    && android.net.Uri.parse(url).getHost().equalsIgnoreCase(android.net.Uri.parse(full).getHost()))) links.add(url);
+        }
+        return java.util.List.copyOf(links);
+    }
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         AppStore store = ((GyeotApp) getApplication()).store();
         String text = shared(getIntent());
-        if (text.isEmpty()) { Toast.makeText(this, "공유된 글이나 주소가 없어요.", Toast.LENGTH_SHORT).show(); finish(); return; }
+        var links=sharedLinks(getIntent());
+        if (text.isEmpty() && links.isEmpty()) { Toast.makeText(this, "공유된 글이나 주소가 없어요.", Toast.LENGTH_SHORT).show(); finish(); return; }
         Ui ui = new Ui(this);
         String preview = text.replace('\n', ' '); if (preview.length() > 120) preview = preview.substring(0, 120) + "…";
         Ui.Sheet sheet = ui.selectionSheet(Brand.NAME + "에 보내기", preview);
         sheet.primary.setVisibility(View.GONE);
         LinearLayout group = ui.group();
+        for (String url:links) {
+            ui.add(group,ui.label(url,14,TEXT),4);
+            var row=ui.row();
+            for (boolean chrome:new boolean[]{true,false}) {
+                row.addView(ui.chip(chrome?"Chrome":"연결 앱",()-> {
+                    try { startActivity(KakaoDeskLinks.intent(url,chrome)); sheet.dismiss(); }
+                    catch (android.content.ActivityNotFoundException absent) {
+                        Toast.makeText(this,chrome?"Chrome이 설치되어 있지 않아요.":"연결된 앱이 없어요. Chrome에서 열 수 있어요.",Toast.LENGTH_SHORT).show();
+                    }
+                }),new LinearLayout.LayoutParams(0,-2,1));
+            }
+            ui.add(group,row,5);
+        }
         ui.addRow(group, ui.listRow(R.drawable.ic_sparkle, INDIGO, "정리해 달라고 보내기", "메인 대화에 보내고 바로 답을 받아요", null, () -> {
             try { store.mainAssistant.enqueue(text + "\n\n" + ASK); }
             catch (Exception failed) {

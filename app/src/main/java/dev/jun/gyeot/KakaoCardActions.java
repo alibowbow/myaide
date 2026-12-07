@@ -23,26 +23,58 @@ final class KakaoCardActions {
     private static String norm(CharSequence s) {
         return s == null ? "" : s.toString().strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
+    private static final Set<String> SIBLING=Set.of("답장","전달","공유","나에게","삭제","공지","답장하기","전달하기","reply","forward","share","delete");
+    private record Entry(AccessibilityNodeInfo node,boolean menu) {}
+    private static boolean menuId(AccessibilityNodeInfo n) {
+        return KakaoLinkScreen.id(n).matches(".*(?:context_menu|contextmenu|popup|bottom_sheet|action_sheet|message_menu|menu_list|menu_item|action_menu).*")
+            || String.valueOf(n.getClassName()).matches(".*(?:PopupWindow|Dialog|MenuView)$");
+    }
+    /** A menu is frequently an ordinary RecyclerView in the existing chat window. Never treat message text as a command. */
+    private static boolean menuItems(AccessibilityNodeInfo root) {
+        var nodes=new ArrayDeque<AccessibilityNodeInfo>(); nodes.add(root);
+        var siblings=new LinkedHashSet<String>(); boolean copy=false;
+        for (int i=0; !nodes.isEmpty() && i<90;i++) {
+            var n=nodes.removeFirst();
+            if (!KakaoLinkScreen.kakao(n) || n.isEditable() || n.isPassword() || KakaoTimeline.named(n)
+                || dev.jun.gyeot.core.KakaoChatPreview.messageId(n.getViewIdResourceName()) || String.valueOf(n.getClassName()).contains("WebView")) continue;
+            if (n.isVisibleToUser()) for (String label:List.of(norm(n.getText()),norm(n.getContentDescription()))) {
+                if (COPY.contains(label) || label.equals("복사") || label.equals("copy")) copy=true;
+                if (SIBLING.contains(label)) siblings.add(label);
+            }
+            for (int j=0;j<n.getChildCount() && nodes.size()<90;j++) { var child=n.getChild(j); if (child!=null) nodes.add(child); }
+        }
+        return copy && siblings.size()>=2;
+    }
     static AccessibilityNodeInfo copyItem(AccessibilityNodeInfo root, boolean popupWindow) {
         if (!KakaoLinkScreen.kakao(root)) return null;
-        var pending=new ArrayDeque<AccessibilityNodeInfo>(); pending.add(root);
-        var hits=new LinkedHashSet<AccessibilityNodeInfo>();
+        var pending=new ArrayDeque<Entry>(); pending.add(new Entry(root,false));
+        var explicit=new LinkedHashSet<AccessibilityNodeInfo>(); var plain=new LinkedHashSet<AccessibilityNodeInfo>();
         for (int i=0; !pending.isEmpty() && i<480; i++) {
-            var n=pending.removeFirst();
-            if (!KakaoLinkScreen.kakao(n) || n.isPassword() || n.isEditable()
-                || String.valueOf(n.getClassName()).contains("WebView")) continue;
-            if (!popupWindow && KakaoLinkScreen.isList(n)) continue;
-            if (n.isVisibleToUser() && (COPY.contains(norm(n.getText())) || COPY.contains(norm(n.getContentDescription())))) {
-                for (var button=n; button!=null && !button.equals(root) && KakaoLinkScreen.kakao(button)
-                    && !KakaoLinkScreen.isList(button); button=button.getParent()) {
-                    if (button.isVisibleToUser() && button.isEnabled() && button.isClickable()) { hits.add(button); break; }
+            var entry=pending.removeFirst(); var n=entry.node();
+            if (!KakaoLinkScreen.kakao(n) || n.isPassword() || n.isEditable() || KakaoTimeline.named(n)
+                || String.valueOf(n.getClassName()).contains("WebView") || dev.jun.gyeot.core.KakaoChatPreview.messageId(n.getViewIdResourceName())) continue;
+            boolean menu=entry.menu() || menuId(n);
+            if (!menu && (KakaoLinkScreen.isList(n) || (popupWindow && n.equals(root)))) menu=menuItems(n);
+            if (KakaoLinkScreen.isList(n) && !menu && !popupWindow) continue;
+            String value=norm(n.getText()), desc=norm(n.getContentDescription());
+            boolean specific=COPY.contains(value) || COPY.contains(desc);
+            boolean generic=Set.of("복사","copy").contains(value) || Set.of("복사","copy").contains(desc);
+            if (generic && !menu) {
+                var parent=n.getParent();
+                for (int levels=0; parent!=null && !parent.equals(root) && levels<4; levels++,parent=parent.getParent()) {
+                    if (KakaoTimeline.named(parent) || dev.jun.gyeot.core.KakaoChatPreview.messageId(parent.getViewIdResourceName())) break;
+                    if (menuItems(parent)) { menu=true; break; }
                 }
             }
-            for (int j=0; j<n.getChildCount() && pending.size()<480; j++) {
-                var child=n.getChild(j); if (child!=null) pending.add(child);
+            if (n.isVisibleToUser() && (specific || (generic && menu))) {
+                for (var button=n; button!=null && !button.equals(root) && KakaoLinkScreen.kakao(button) && !KakaoLinkScreen.isList(button);button=button.getParent()) {
+                    if (button.isVisibleToUser() && button.isEnabled() && button.isClickable()) { (specific?explicit:plain).add(button); break; }
+                }
             }
+            for (int j=0;j<n.getChildCount() && pending.size()<480;j++) { var child=n.getChild(j); if (child!=null) pending.add(new Entry(child,menu)); }
         }
-        return hits.size()==1 ? hits.iterator().next() : null;
+        var hits=explicit.isEmpty()?plain:explicit;
+        return hits.size()==1?hits.iterator().next():null;
     }
     static boolean perform(AccessibilityNodeInfo node, int action) {
         try { return node!=null && node.isVisibleToUser() && node.performAction(action); }
@@ -54,30 +86,39 @@ final class KakaoCardActions {
         try {
             if (copyItem(KakaoChatScreen.root(service),false)!=null ||
                 !perform(card.hold(),AccessibilityNodeInfo.ACTION_LONG_CLICK)) { done.accept(""); return; }
-            waitMenu(service,card,allowed,focus,done,8);
+            waitMenu(service,card.window(),card.room(),card.host(),allowed,focus,done,14);
         } catch (RuntimeException stale) { done.accept(""); }
     }
-    private static void waitMenu(PhoneService service, KakaoLinkScreen.Card card, BooleanSupplier allowed,
+    static void pick(PhoneService service,BooleanSupplier allowed,Runnable focus,Consumer<String> done) {
+        if (!allowed.getAsBoolean()) return;
+        try {
+            var root=KakaoChatScreen.root(service);
+            if (!KakaoLinkScreen.kakao(root) || copyItem(root,false)!=null) { done.accept(""); return; }
+            var page=KakaoLinkScreen.read(root,null).page();
+            waitMenu(service,root.getWindowId(),page==null?"":page.room(),"",allowed,focus,done,100);
+        } catch (RuntimeException gone) { done.accept(""); }
+    }
+    private static void waitMenu(PhoneService service,int window,String room,String host,BooleanSupplier allowed,
                                  Runnable focus, Consumer<String> done, int remaining) {
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             if (!allowed.getAsBoolean()) return;
             try {
                 var root=KakaoChatScreen.root(service);
                 if (!KakaoLinkScreen.kakao(root)) { done.accept(""); return; }
-                boolean newWindow=root.getWindowId()!=card.window();
+                boolean newWindow=root.getWindowId()!=window;
                 var item=copyItem(root,newWindow);
                 if (item!=null) {
                     var scan=new KakaoChatScreen.Scan();
                     var page=KakaoLinkScreen.read(root,scan).page();
-                    if ((newWindow && scan.fields>0) || (page!=null && !card.room().isBlank() && !page.room().isBlank()
-                        && !card.room().equals(page.room()))) { done.accept(""); return; }
+                    if ((newWindow && scan.fields>0) || (page!=null && !room.isBlank() && !page.room().isBlank()
+                        && !room.equals(page.room()))) { done.accept(""); return; }
                     long started=System.currentTimeMillis();
                     if (!perform(item,AccessibilityNodeInfo.ACTION_CLICK)) { done.accept(""); return; }
-                    focus.run(); waitClip(service,card.host(),started,allowed,done,7);
-                } else if (remaining>1) waitMenu(service,card,allowed,focus,done,remaining-1);
+                    focus.run(); waitClip(service,host,started,allowed,done,10);
+                } else if (remaining>1) waitMenu(service,window,room,host,allowed,focus,done,remaining-1);
                 else done.accept("");
             } catch (RuntimeException stale) { done.accept(""); }
-        },150);
+        },240);
     }
     private static void waitClip(PhoneService service,String host,long started,BooleanSupplier allowed,
                                  Consumer<String> done,int remaining) {
@@ -91,7 +132,7 @@ final class KakaoCardActions {
                     ClipData clip=clipboard.getPrimaryClip();
                     if (clip!=null && clip.getDescription().getTimestamp()>=started && clip.getItemCount()==1) {
                         var item=clip.getItemAt(0);
-                        url=destination(item.getUri()!=null ? item.getUri().toString() : item.getText(),host);
+                        url=destination(KakaoDeskLinks.clipLinks(item),host);
                     }
                 }
             } catch (RuntimeException unavailable) { /* Native paste stays available when clipboard access is restricted. */ }
@@ -100,12 +141,14 @@ final class KakaoCardActions {
         },120);
     }
     static String destination(CharSequence text,String host) {
-        List<String> candidates=KakaoDeskLinks.links(text);
+        return destination(KakaoDeskLinks.links(text),host);
+    }
+    private static String destination(List<String> candidates,String host) {
         if (candidates.size()!=1 || KakaoLinkScreen.homeOnly(candidates.get(0))) return "";
         String target=Uri.parse(candidates.get(0)).getHost();
         if (target==null) return "";
         String actual=canonicalHost(target), expected=canonicalHost(host);
-        return actual.equals(expected) || actual.endsWith("."+expected) ? candidates.get(0) : "";
+        return expected.isBlank() || actual.equals(expected) || actual.endsWith("."+expected) ? candidates.get(0) : "";
     }
     private static String canonicalHost(String host) {
         String h=host.toLowerCase(Locale.ROOT).replaceFirst("^www\\.","");

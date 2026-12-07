@@ -53,6 +53,17 @@ final class ScopedModels {
             JSONObject efforts = s.optJSONObject("efforts"); if (efforts == null) { efforts = obj(); put(s, "efforts", efforts); } put(efforts, engine + ":" + model, effort == null ? "" : effort);
         });
     }
+    static ScopedModels kakao(AppStore store) {
+        synchronized (store) {
+            if (!store.settings.contains("kakaoDeskModels")) {
+                JSONObject value = main(store).snapshot();
+                value.remove("team");
+                if (!store.settings.edit().putString("kakaoDeskModels", value.toString()).commit())
+                    throw new IllegalStateException("톡 모델 설정을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", "kakaoDeskModels");
+    }
     static ScopedModels recording(AppStore store) { return new ScopedModels(store, "", RECORDING); }
     /** 판서's own choice of the model that prepares its lessons: copied from the main chat's the first time, independent after. */
     static ScopedModels board(AppStore store) {

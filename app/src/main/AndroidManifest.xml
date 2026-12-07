@@ -220,6 +220,8 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="text/uri-list" />
             </intent-filter>
         </activity>
         <service android:name=".BoardJobService" android:exported="false" android:foregroundServiceType="dataSync" />

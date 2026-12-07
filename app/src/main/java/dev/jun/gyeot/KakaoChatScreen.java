@@ -24,8 +24,8 @@ import java.util.function.Supplier;
 final class KakaoChatScreen {
     private KakaoChatScreen() {}
     private record Node(AccessibilityNodeInfo value, AccessibilityNodeInfo list, int row) {}
-    private record Bubble(int top, Message message) {}
-    private record Stamp(int top, java.time.LocalDate date) {}
+    private record Bubble(AccessibilityNodeInfo list, int top, Message message) {}
+    private record Stamp(AccessibilityNodeInfo list,int top, java.time.LocalDate date) {}
     record Photo(Message message, Rect bounds) {}
     record Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos, List<java.time.LocalDate> dates) {
         Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos) {
@@ -34,12 +34,17 @@ final class KakaoChatScreen {
         boolean sameRoom(Page other) {
             return other != null && !room.isEmpty() && room.equals(other.room) && window == other.window && list.equals(other.list);
         }
-        boolean can(int action) { return list.getActionList().stream().anyMatch(a -> a.getId() == action); }
+        boolean can(int action) {
+            if (action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                return KakaoTimeline.scrollAction(list,action)!=0;
+            return KakaoTimeline.hasScroll(list,action);
+        }
         boolean scroll(int action) {
             Bundle args = new Bundle();
             if (android.os.Build.VERSION.SDK_INT >= 35)
                 args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_SCROLL_AMOUNT_FLOAT, 0.7f);
-            return list.performAction(action, args);
+            int supported=KakaoTimeline.scrollAction(list,action);
+            return supported!=0 && list.performAction(supported,args);
         }
         boolean position(int row) {
             if (row < 0 || !can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION.getId())) return false;
@@ -49,21 +54,34 @@ final class KakaoChatScreen {
     }
 
     static AccessibilityNodeInfo root(PhoneService service) {
-        AccessibilityWindowInfo top = null;
+        AccessibilityWindowInfo top = null, focused = null;
         for (var w : service.getWindows()) {
             if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-            if (w.isFocused()) return w.getRoot();
+            if (w.isActive() && w.getRoot()!=null) return w.getRoot();
+            if (w.isFocused()) focused=w;
             if (top == null) top = w;
         }
+        if (focused!=null) return focused.getRoot();
         return top == null ? service.getRootInActiveWindow() : top.getRoot();
     }
-    static final class Scan { int nodes, lists, fields, texts, photos; }
+    static final class Scan {
+        int nodes,lists,fields,texts,photos,cards,addresses; boolean transcript,roomNamed,web,ambiguous,forward,backward,indexed;
+        void clear() { nodes=lists=fields=texts=photos=cards=addresses=0; transcript=roomNamed=web=ambiguous=forward=backward=indexed=false; }
+        void timeline(AccessibilityNodeInfo list,String room) {
+            roomNamed=!room.isBlank(); transcript=list!=null;
+            if (list!=null) {
+                forward=KakaoTimeline.scrollAction(list,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)!=0;
+                backward=KakaoTimeline.scrollAction(list,AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)!=0;
+                indexed=KakaoTimeline.hasScroll(list,AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION.getId());
+            }
+        }
+    }
     static Page page(PhoneService service) { return page(service, null); }
     static Page layout(PhoneService service) {
         try { return read(root(service), null, true); } catch (RuntimeException unavailable) { return null; }
     }
     static Page page(PhoneService service, Scan scan) {
-        if (scan != null) { scan.nodes = 0; scan.lists = 0; scan.fields = 0; scan.texts = 0; scan.photos = 0; }
+        if (scan!=null) scan.clear();
         try { return read(root(service), scan, false); } catch (RuntimeException unavailable) { return null; }
     }
     static Page read(AccessibilityNodeInfo root) { return read(root, null, false); }
@@ -72,7 +90,8 @@ final class KakaoChatScreen {
         ArrayDeque<Node> queue = new ArrayDeque<>(); queue.add(new Node(root, null, -1));
         List<Bubble> bubbles = new ArrayList<>(); List<Photo> photos = new ArrayList<>(); Set<String> links = new LinkedHashSet<>();
         List<Stamp> stamps = new ArrayList<>();
-        AccessibilityNodeInfo messages = null;
+        var evidence=new java.util.HashMap<AccessibilityNodeInfo,Integer>();
+        var photoLists=new java.util.IdentityHashMap<Photo,AccessibilityNodeInfo>();
         String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); boolean composer = false;
         Rect window = new Rect(); root.getBoundsInScreen(window);
         for (int scans = 0; !queue.isEmpty() && scans < 600; scans++) {
@@ -80,52 +99,59 @@ final class KakaoChatScreen {
             if (!n.isVisibleToUser() || !KakaoDeskCore.PKG.contentEquals(String.valueOf(n.getPackageName()))) continue;
             if (scan != null) scan.nodes++;
             String type = String.valueOf(n.getClassName());
-            if (type.contains("WebView") || n.isPassword()) return null;
+            if (n.isPassword()) continue;
+            if (type.contains("WebView")) { if (scan!=null) scan.web=true; continue; }
             Rect at = new Rect(); n.getBoundsInScreen(at);
-            AccessibilityNodeInfo list = item.list();
-            if (list == null && (type.endsWith("RecyclerView") || type.endsWith("ListView"))) { list = n; if (scan != null) scan.lists++; }
+            AccessibilityNodeInfo list=KakaoTimeline.container(n,item.list());
+            if (list!=item.list() && scan!=null) scan.lists++;
+            if (list!=null && KakaoTimeline.auxiliary(list)) continue;
+            if (KakaoChatPreview.replyDecoration(n.getViewIdResourceName())) continue;
             int row = item.row();
             if (list != null && n.getCollectionItemInfo() != null) row = n.getCollectionItemInfo().getRowIndex();
             String id = n.getViewIdResourceName();
             if ((list != null && n.isHeading() && !KakaoChatPreview.messageId(id)) || (id != null && id.matches(".*/(?:chat_?|message_?|talk_?|item_?|tv_?|sticky_?|floating_?)?(?:date|date_text|date_divider|date_header|date_indicator|date_view|date_label|date_separator|day_header|date_indicator_text|date_indicator_text_view)"))) {
                 var tag = KakaoPeriod.date(n.getText() != null ? n.getText().toString() : String.valueOf(n.getContentDescription()));
-                if (tag != null && Rect.intersects(at, window)) stamps.add(new Stamp(at.top, tag));
+                if (tag != null && Rect.intersects(at, window)) stamps.add(new Stamp(list,at.top,tag));
             }
             if (list == null && (n.isEditable() || type.endsWith("EditText")) && !at.isEmpty() && at.centerY() >= window.centerY()) { composer = true; if (scan != null) scan.fields++; }
-            if (list == null && id != null && id.matches(".*/(?:title|toolbar_title|action_bar_title|actionbar_title|chat_title|chatroom_title|chat_room_title|room_title|chat_room_name|chatroom_name)")
-                    && at.centerY() < window.centerY() && n.getText() != null) room = n.getText().toString().strip();
+            String name=KakaoTimeline.roomName(n,window,list!=null);
+            if (!name.isBlank()) room=name;
             if (list != null && !at.isEmpty() && Rect.intersects(at, window)
                     && KakaoDeskPhoto.attachment(type, id, n.getContentDescription())) {
-                if (messages != null && !messages.equals(list)) return null;
-                messages = list;
+                evidence.merge(list,1,Integer::sum);
                 String desc = n.getContentDescription() == null ? "" : n.getContentDescription().toString().strip();
                 String identity = n.getUniqueId();
                 Message photo = new Message(row, "사진", identity != null && !identity.isBlank() ? identity : "visible:" + id + ":" + desc);
                 // The attachment's local bounds, never the whole message row (which may also contain a sender or caption).
                 Rect local = new Rect();
                 if (android.os.Build.VERSION.SDK_INT >= 34) n.getBoundsInWindow(local);
-                photos.add(new Photo(photo, local)); if (scan != null) scan.photos++;
-                bubbles.add(new Bubble(at.top, photo));
+                var attachment=new Photo(photo,local); photos.add(attachment); photoLists.put(attachment,list); if (scan != null) scan.photos++;
+                bubbles.add(new Bubble(list,at.top, photo));
             } else if (list != null && !n.isEditable() && !at.isEmpty() && Rect.intersects(at, window) && KakaoChatPreview.messageId(id)) {
-                CharSequence text = layoutOnly ? null : n.getText();
+                CharSequence text=layoutOnly?null:n.getText();
+                if (!layoutOnly && (text==null || text.length()==0)) text=n.getContentDescription();
+                String body=text==null?"":KakaoChatPreview.body(text.toString());
                 if (layoutOnly) {
-                    if (messages != null && !messages.equals(list)) return null;
-                    messages = list; bubbles.add(new Bubble(at.top, new Message(row, "")));
-                } else if (text != null && KakaoDeskCore.worth("", text.toString())) {
-                    if (messages != null && !messages.equals(list)) return null;
-                    messages = list;
+                    evidence.merge(list,1,Integer::sum); bubbles.add(new Bubble(list,at.top, new Message(row, "")));
+                } else if (!body.isBlank() && KakaoDeskCore.worth("",text.toString())) {
+                    evidence.merge(list,1,Integer::sum);
                     if (scan != null) scan.texts++;
                     Set<String> localLinks = new LinkedHashSet<>();
                     KakaoDeskLinks.inText(text, localLinks);
                     links.addAll(localLinks);
-                    bubbles.add(new Bubble(at.top, new Message(row, text.toString().strip(), "", List.copyOf(localLinks))));
+                    bubbles.add(new Bubble(list,at.top, new Message(row, body, "", List.copyOf(localLinks))));
                 }
             }
             for (int i = 0; i < n.getChildCount() && queue.size() < 600; i++) {
                 var child = n.getChild(i); if (child != null) queue.addLast(new Node(child, list, row));
             }
         }
-        if (!composer || messages == null) return null;
+        AccessibilityNodeInfo messages=KakaoTimeline.best(evidence);
+        if (scan!=null) { scan.timeline(messages,room); scan.ambiguous=messages==null && evidence.size()>1; }
+        if (messages==null || (!composer && room.isBlank() && !KakaoTimeline.named(messages))) return null;
+        bubbles.removeIf(b -> !messages.equals(b.list())); stamps.removeIf(stamp -> !messages.equals(stamp.list()));
+        photos.removeIf(photo -> !messages.equals(photoLists.get(photo)));
+        links.clear(); for (var bubble:bubbles) links.addAll(bubble.message().links());
         bubbles.sort(Comparator.comparingInt(Bubble::top));
         stamps.sort(Comparator.comparingInt(Stamp::top));
         List<java.time.LocalDate> dates = new ArrayList<>(); int next = 0; java.time.LocalDate day = null;
@@ -201,7 +227,8 @@ final class KakaoChatScreen {
             var collection = p.list.getCollectionInfo();
             int last = collection == null ? -1 : collection.getRowCount() - 1;
             boolean atEnd = last >= 0 && p.messages.get(p.messages.size() - 1).row() == last;
-            if (!atEnd && p.can(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+            boolean positionLatest=last>=0 && p.can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION.getId()) && first.messages.get(0).row()>=0;
+            if (!atEnd && (p.can(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) || (down==0 && positionLatest))) {
                 if (search == null && down >= 8) { found.addAll(p.messages); finish(p, "읽은 메시지 · 최신 위치 미확인"); return; }
                 if ((down == 0 && first.messages.get(0).row() >= 0 && p.position(last)) || p.scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
                     down++;
@@ -216,18 +243,24 @@ final class KakaoChatScreen {
                 found.addAll(p.messages); if (search == null) finish(p, "읽은 메시지 · 최신 위치 미확인"); else older(p); return;
             }
             found.addAll(p.messages);
-            if (!atEnd && down == 0 && !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+            if (!atEnd && down == 0 && !olderPosition(p) && !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
                 finish(p, "현재 보이는 메시지"); return;
             }
             older(p);
+        }
+        boolean olderPosition(Page p) {
+            return p.messages.get(0).row()>0 && p.can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION.getId());
         }
         void older(Page p) {
             if (search != null && search.read == 0) search.visit(found);
             if (search != null && search.stop.getAsBoolean()) {
                 finish(p, "중지"); return;
             }
-            if ((search == null && found.size() >= KakaoChatPreview.LIMIT) || p.messages.get(0).row() == 0 || !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+            if ((search == null && found.size() >= KakaoChatPreview.LIMIT) || p.messages.get(0).row() == 0) {
                 finish(p, "최근 메시지"); return;
+            }
+            if (!olderPosition(p) && !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                finish(p, "현재 확인한 메시지"); return;
             }
             if (search == null && up >= 8) { finish(p, "최근부터 확인한 메시지"); return; }
             int firstRow = p.messages.get(0).row();
