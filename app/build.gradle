@@ -111,8 +111,9 @@ android {
         // LP 재개와 VoiceControlService의 람다 캡처 수정을 함께 반영한 782 빌드.
         // (0.4.782 덧5: 새 퍼레 도구 넷(self_open·lp_deck·browser_tab·browser_panel)을 글 형식(BuddyPrompt.ACTS)·묶음 낱말·점검 문장에 넣음 —
         //  BuddyCheckTests 둘이 떨어져 빌드가 안 나왔고, "LP를 카세트로 바꿔 줘"에 lp_deck이 두뇌에 가지 않았다)
-        versionCode 807
-        versionName '0.4.782'
+        // 0.4.783: restore Today on Home’s left side without changing browser entry points.
+        versionCode 808
+        versionName '0.4.783'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
