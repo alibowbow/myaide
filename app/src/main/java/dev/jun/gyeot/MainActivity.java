@@ -5326,7 +5326,7 @@ public final class MainActivity extends Activity {
         LinearLayout interpreterEngine = ui.group();
         boolean gptTranslates = dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine());
         ui.addRow(interpreterEngine, ui.choiceRow("통역 엔진", "통역 엔진", gptTranslates && !OpenAiVoices.usable(store) ? "OpenAI API 키가 없어 Gemini로 통역해요 · 눌러서 키 넣기" : "다음 통역부터 적용돼요",
-            new String[]{"Gemini Live Translate · 기본", "GPT Realtime Translate · OpenAI API 키"}, gptTranslates ? 1 : 0, position -> {
+            new String[]{"Gemini 4 Live Translate · 기본", "GPT Realtime Translate · OpenAI API 키"}, gptTranslates ? 1 : 0, position -> {
                 store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, position == 1 ? dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT : dev.jun.gyeot.core.OpenAiVoice.ENGINE_GEMINI).apply();
                 if (position == 1 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
                 store.changed(); if (tab == 2) showTab(2);
