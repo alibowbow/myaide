@@ -19,6 +19,23 @@ jobs:
             echo "::error::Set MYAIDE_LIVE_OPENROUTER_KEY in repository Actions secrets and rerun this job."
             exit 1
           fi
+      - name: Verify the key with OpenRouter (no inference)
+        env:
+          MYAIDE_LIVE_OPENROUTER_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY }}
+        run: |
+          python3 - <<'PYKEY'
+          import http.client, json, os
+          conn = http.client.HTTPSConnection('openrouter.ai', timeout=15)
+          conn.request('GET', '/api/v1/key', headers={'Authorization': 'Bearer ' + os.environ['MYAIDE_LIVE_OPENROUTER_KEY'].strip()})
+          response = conn.getresponse()
+          status = response.status
+          data = json.load(response).get('data') if status == 200 else None
+          conn.close()
+          print('OpenRouter account check HTTP', status)
+          assert status == 200 and isinstance(data, dict), 'API key authentication failed'
+          if data.get('is_management_key') or data.get('is_provisioning_key'):
+              raise SystemExit('This is an OpenRouter management key. Inference requires an ordinary API key.')
+          PYKEY
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -38,23 +55,6 @@ jobs:
           build.sdk()
           browser_build.gradle_command(build.CACHE)
           PY
-      - name: Verify the key with OpenRouter (no inference)
-        env:
-          MYAIDE_LIVE_OPENROUTER_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY }}
-        run: |
-          python3 - <<'PYKEY'
-          import http.client, json, os
-          conn = http.client.HTTPSConnection('openrouter.ai', timeout=15)
-          conn.request('GET', '/api/v1/key', headers={'Authorization': 'Bearer ' + os.environ['MYAIDE_LIVE_OPENROUTER_KEY'].strip()})
-          response = conn.getresponse()
-          status = response.status
-          data = json.load(response).get('data') if status == 200 else None
-          conn.close()
-          print('OpenRouter account check HTTP', status)
-          assert status == 200 and isinstance(data, dict), 'API key authentication failed'
-          if data.get('is_management_key') or data.get('is_provisioning_key'):
-              raise SystemExit('This is an OpenRouter management key. Inference requires an ordinary API key.')
-          PYKEY
       - name: Run the authenticated free-model browser decision
         id: live
         env:
