@@ -172,6 +172,13 @@ public final class OpenRouterDecisionsRegression {
         JSONObject noLink = new JSONObject("{\"data\":[" + chat + "," + decider + "],\"total_count\":5}");
         OpenRouterCatalog.Page p2 = OpenRouterCatalog.page(noLink, a1);
         check(OpenRouterCatalog.after(p2, a1, 0, new java.util.HashSet<>()).endsWith("offset=2"), "no link but more by the total: the next offset");
+        // Only the model list's own next page is followed: another host or another OpenRouter API is not (OpenRouter: decisions only).
+        for (String elsewhere : List.of("https://example.com/api/v1/models?offset=1", "/api/v1/chat/completions?x=1", "https://openrouter.ai/api/alpha/extractions?offset=1", "https://openrouter.ai.evil.com/api/v1/models?offset=1")) {
+            JSONObject away = new JSONObject().put("data", new JSONArray().put(chat)).put("total_count", 3).put("links", new JSONObject().put("next", elsewhere));
+            OpenRouterCatalog.Page pa = OpenRouterCatalog.page(away, a1);
+            check(pa.next().isEmpty(), "not followed: " + elsewhere);
+            same(OpenRouterCatalog.MODELS + "?output_modalities=all&limit=1000&offset=1", OpenRouterCatalog.after(pa, a1, 0, new java.util.HashSet<>()), "the list's own next offset instead");
+        }
         JSONObject empty = new JSONObject("{\"data\":[],\"total_count\":5,\"links\":{\"next\":\"/api/v1/models?offset=9\"}}");
         check(OpenRouterCatalog.after(OpenRouterCatalog.page(empty, a1), a1, 0, new java.util.HashSet<>()).isEmpty(), "an empty page ends it");
         // An alias.

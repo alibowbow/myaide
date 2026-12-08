@@ -55,7 +55,7 @@ public class DecisionCenterTests {
     private final java.util.function.BiFunction<String, JSONObject, OpenRouterModels.Read> realPoster = OpenRouterModels.poster;
     private static AppStore store() { return ((GyeotApp) RuntimeEnvironment.getApplication()).store(); }
     private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
-    private final List<String> read = new ArrayList<>();
+    private final List<String> read = new ArrayList<>(), keysSent = new ArrayList<>();
     private boolean down;
 
     @Before public void fake() throws Exception {
@@ -69,6 +69,7 @@ public class DecisionCenterTests {
         JSONObject every = new JSONObject().put("data", all).put("total_count", all.length());
         OpenRouterModels.reader = (url, key) -> {
             read.add(url);
+            if (key != null && !key.isEmpty()) keysSent.add(url);
             if (down) return new OpenRouterModels.Read(503, unavailable);
             if (url.contains("endpoints=/api/alpha/decisions")) return new OpenRouterModels.Read(200, decisions);
             if (url.contains("endpoints=")) return new OpenRouterModels.Read(200, none);
@@ -81,7 +82,12 @@ public class DecisionCenterTests {
         if (!Files.exists(p)) p = Path.of("tools/fixtures/openrouter/models_decisions_image.json");
         return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
     }
-    @After public void restore() {
+    /** A sync a page started on its own thread (net) has ended: a test's syncNow is never turned away by the one before. */
+    private static void settled() throws InterruptedException {
+        for (int i = 0; i < 500 && store().openrouterModels.syncing(); i++) Thread.sleep(10);
+    }
+    @After public void restore() throws Exception {
+        settled();
         OpenRouterModels.reader = realReader; OpenRouterModels.poster = realPoster;
         RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().remove(SecretStore.OPENROUTER).commit();
         store().settings.edit().remove(VoiceControlService.JUDGE).remove(DecisionChoice.KEY).remove(OpenRouterModels.MODE).remove(OpenRouterModels.MODEL).remove(OpenRouterModels.SYNC_HOURS).commit();
@@ -134,6 +140,7 @@ public class DecisionCenterTests {
         assertTrue("a good sync", store.openrouterModels.syncNow("시험"));
         assertTrue("every model, the decision models and the extraction models read · " + read, read.stream().anyMatch(u -> u.contains("output_modalities=all&limit=1000"))
             && read.stream().anyMatch(u -> u.contains("endpoints=/api/alpha/decisions")) && read.stream().anyMatch(u -> u.contains("endpoints=/api/alpha/extractions")));
+        assertTrue("the public list is read without the key (OpenRouter: decisions only) · " + keysSent, keysSent.isEmpty());
         assertEquals("seven models kept", 7, store.openrouterModels.kept.models().size());
         assertEquals("six of them decision models", 6, store.openrouterModels.kept.decisions().size());
         assertTrue("kept on the phone", new File(RuntimeEnvironment.getApplication().getFilesDir(), "openrouter/catalog.json").exists());
@@ -206,6 +213,7 @@ public class DecisionCenterTests {
     /** A failed read keeps the last good list (with why); the job comes every 6 hours with the key, goes with 끔 or without it. */
     @Test public void theListIsKeptAndSynced() throws Exception {
         AppStore store = store(); android.content.Context c = RuntimeEnvironment.getApplication();
+        settled();
         keyed();
         assertTrue(store.openrouterModels.syncNow("시험"));
         long good = store.openrouterModels.kept.syncedAt();

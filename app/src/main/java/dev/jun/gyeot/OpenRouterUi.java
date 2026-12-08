@@ -58,7 +58,7 @@ final class OpenRouterUi {
             LinearLayout.LayoutParams apart = new LinearLayout.LayoutParams(-1, -2); apart.topMargin = ui.dp(12); page.addView(off, apart);
         }
         if (on) models(page);
-        page.addView(ui.footer("디시전 모델은 음성조작·폰 조작의 OpenRouter 디시전으로 써요(설정 → 음성 대화 · 조작 → 디시전). 대화 모델은 목록에서 볼 수 있지만 대화창의 모델 줄에서 고르는 건 아직 연결하지 않았어요."));
+        page.addView(ui.footer("OpenRouter는 디시전에만 써요: 크레딧이 드는 건 OpenRouter 디시전의 판단(설정 → 음성 대화 · 조작 → 디시전에서 골랐을 때)과 누른 유료 모델 테스트뿐이에요. 대화·추출 모델은 목록에서 보기만 하고 부르지 않아요. 목록은 키 없이 받아요."));
         page.addView(ui.footer("키는 이 기기에만 암호화해 두고 openrouter.ai에만 보내요. 앱이 저절로 쓰지 않아요. 크레딧 잔액과 결제는 OpenRouter에서 봐요."));
         return page;
     }

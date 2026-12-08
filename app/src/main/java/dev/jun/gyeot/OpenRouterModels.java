@@ -206,7 +206,8 @@ final class OpenRouterModels {
         String url = OpenRouterCatalog.url(query, 0); int offset = 0;
         while (!url.isEmpty()) {
             seen.add(url);
-            Read r = reader.apply(url, key);
+            // The list is public: read without the key (no charge can come of it, the key goes only with decisions).
+            Read r = reader.apply(url, "");
             if (r == null || r.status() != 200 || r.body() == null) {
                 int status = r == null ? 0 : r.status();
                 throw new java.io.IOException(status == 0 ? "OpenRouter에 닿지 못했어요" : "OpenRouter 모델 목록 HTTP " + status + " " + OpenRouterDecisions.error(r.body()));

@@ -101,7 +101,8 @@ public class OpenRouterTests {
         View decor = a.getWindow().getDecorView();
         assertEquals("OpenRouter", ((TextView) PopupMenuTests.find(decor, v -> v instanceof TextView t && "OpenRouter".equals(t.getText().toString()) && v.isShown())).getText().toString());
         assertNotNull("not connected", starts(decor, "연결 안 됨"));
-        assertNotNull("it says the models are not in the chats yet", has(decor, "아직 연결하지 않았어요"));
+        assertNotNull("it says OpenRouter is for decisions only (준: no credits spent on anything else)", has(decor, "OpenRouter는 디시전에만 써요"));
+        assertNotNull("and that chat models are only listed", has(decor, "보기만 하고 부르지 않아요"));
         assertNotNull("where the key is sent", has(decor, "openrouter.ai에만"));
         View put = PopupMenuTests.text(decor, "API 키 넣기");
         assertNotNull(put);

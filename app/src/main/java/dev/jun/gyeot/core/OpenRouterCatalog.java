@@ -75,11 +75,13 @@ public final class OpenRouterCatalog {
         int total = answer == null || !answer.has("total_count") ? -1 : answer.optInt("total_count", -1);
         return new Page(out, next, total);
     }
+    /** A next link as an address, only ever the model list's own (another path or host is not followed: OpenRouter is read for decisions only). */
     private static String absolute(String next, String asked) {
-        if (next.isEmpty() || next.startsWith("https://")) return next;
-        if (next.startsWith("/")) return "https://openrouter.ai" + next;
-        if (next.startsWith("?")) { int q = asked.indexOf('?'); return (q < 0 ? asked : asked.substring(0, q)) + next; }
-        return "";
+        String url = "";
+        if (next.startsWith("https://")) url = next;
+        else if (next.startsWith("/")) url = "https://openrouter.ai" + next;
+        else if (next.startsWith("?")) { int q = asked.indexOf('?'); url = (q < 0 ? asked : asked.substring(0, q)) + next; }
+        return url.startsWith(MODELS + "?") ? url : "";
     }
     /**
      * Where to read next after a page: its next link, else (no link given) the next offset while OpenRouter's total says there
@@ -91,7 +93,7 @@ public final class OpenRouterCatalog {
             int q = asked.indexOf("offset=");
             next = q < 0 ? asked + "&offset=" + (offset + page.models().size()) : asked.substring(0, q) + "offset=" + (offset + page.models().size());
         }
-        return next.isEmpty() || seen.contains(next) || page.models().isEmpty() ? "" : next;
+        return next.isEmpty() || !next.startsWith(MODELS + "?") || seen.contains(next) || page.models().isEmpty() ? "" : next;
     }
 
     /** One catalog entry, or null when it has no id. */

@@ -467,6 +467,32 @@ def check_install_block():
     print('No permission the install check refuses: ok')
 
 
+# OpenRouter is for decisions only (준, 2026-12-09: "오픈라우터는 디시전 모델만 쓰는거 맞지", "다른거 써서 크레딧 소비하면안돼").
+# The app calls three OpenRouter addresses: the public model list (GET, no key), the key's own answer (GET, no charge) and
+# decisions (POST, the one that can cost credits). Chat, extractions or any other OpenRouter API would spend 준's credits.
+OPENROUTER_CALLS = ('https://openrouter.ai/api/v1/models', 'https://openrouter.ai/api/v1/key', 'https://openrouter.ai/api/alpha/decisions')
+
+
+def check_openrouter_calls():
+    """No OpenRouter API but the model list, the key check and decisions (OPENROUTER_CALLS); POST only to decisions."""
+    found = []
+    for path in sorted((ROOT / 'app/src/main/java').rglob('*.java')):
+        text = path.read_text(encoding='utf-8')
+        rel = path.relative_to(ROOT)
+        for url in re.findall(r'"(https://openrouter\.ai/api/[^"]*)"', text):
+            if url not in OPENROUTER_CALLS:
+                found.append(f'{rel}: calls {url}')
+        if re.search(r'Http\.open\([^;]*(CHAT_PATH|EXTRACTIONS_PATH|/api/v1/chat|/api/alpha/extractions)', text):
+            found.append(f'{rel}: opens OpenRouter chat or extractions')
+        if path.name.startswith('OpenRouter'):
+            for call in re.findall(r'Http\.open\(\s*"POST"\s*,\s*([^,]+),', text):
+                if call.strip() != 'OpenRouterDecisions.ENDPOINT':
+                    found.append(f'{rel}: POSTs to {call.strip()}')
+    if found:
+        raise SystemExit('OpenRouter is for decisions only (준: "다른거 써서 크레딧 소비하면안돼"):\n  ' + '\n  '.join(found))
+    print('OpenRouter is called for decisions only: ok')
+
+
 def check_popups():
     """The app's menus are one kind (준: "오류나는 팝업메뉴", "컴팩트하지 않은 팝업메뉴 및 버튼 여전히 존재"): a small card dropping from
     its button (Ui.Menu, Ui.popup on BrowserPopup: rows 42dp, about 300dp wide). On an unfolded Fold the 작업창 ⋯ menu, an
@@ -826,6 +852,7 @@ if __name__ == '__main__':
     check_commands()
     check_release_build()
     check_install_block()
+    check_openrouter_calls()
     # AI 브라우저의 숫자 제한 (core/BrowserJournal …): no step cap, but an endless scroll stops at the checkpoint; lifted sizes stay lifted.
     browser_limits = BUILD / 'browser-limit-checks'
     browser_limits.mkdir(parents=True, exist_ok=True)
