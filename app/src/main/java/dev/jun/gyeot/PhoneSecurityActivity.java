@@ -81,8 +81,28 @@ public final class PhoneSecurityActivity extends Activity {
             else if(to!=null && List.of("zombie","data","wifi","recovery","settings").contains(to)) path.add(to);
         }
         showPage();
+        // Its pages by name, from 음성조작 and any agent (2026-12-09 02:37 "보안 설정 점검해 줘" over this screen went to a phone job,
+        // which does not press this screen, and failed): FrontAgent.places, core/ScreenPlaces. Opening a page changes nothing.
+        FrontAgent.places(this,"휴대폰 보안",()->new ArrayList<>(PLACES.keySet()),place->{
+            String to=PLACES.get(place);
+            if(to==null || isFinishing()) return false;
+            if(to.equals("all")) PhoneCheckUi.show(this,()->startActivity(new Intent(this,FileExplorerActivity.class).putExtra(FileExplorerActivity.EXPLORER,true)),null);
+            else go(to);
+            return true;
+        });
         // 개인 DNS 켜기 from a Wi-Fi warning: the hostname copied and the page where it goes opened, in the one tap.
         if(state==null && "dns".equals(getIntent().getStringExtra("fix"))) dnsFix();
+    }
+    /** The pages as the screen names them (and a few other words for them) → their ids; 전체 검사 is its report sheet. */
+    static final java.util.Map<String,String> PLACES=places();
+    private static java.util.Map<String,String> places() {
+        java.util.Map<String,String> m=new java.util.LinkedHashMap<>();
+        m.put("보안 설정 점검","settings"); m.put("보안 설정","settings"); m.put("설정 점검","settings"); m.put("보안 점검","settings");
+        m.put("좀비폰 점검","zombie"); m.put("좀비폰","zombie"); m.put("데이터 탈취 점검","data"); m.put("데이터 탈취","data");
+        m.put("Wi-Fi 점검","wifi"); m.put("와이파이 점검","wifi"); m.put("와이파이","wifi");
+        m.put("링크 검사","link"); m.put("APK 파일 확인","files"); m.put("APK 파일","files"); m.put("앱 점검","apps"); m.put("최근 변경","history");
+        m.put("금융 피해 대응 안내","recovery"); m.put("금융 피해 대응","recovery"); m.put("전체 검사","all");
+        return java.util.Collections.unmodifiableMap(m);
     }
     private void rememberList() {
         if(listView==null) return;

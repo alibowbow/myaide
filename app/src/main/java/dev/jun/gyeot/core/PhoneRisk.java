@@ -152,12 +152,14 @@ public final class PhoneRisk {
     /**
      * The apps allowed to install other apps (출처를 알 수 없는 앱 설치): the door a link in a text uses, a browser or a messenger
      * downloading the installer and opening it. One finding per app, its action "install:<package>" that app's own switch. Not
-     * this app (it installs its own updates) and not the stores.
+     * this app (it installs its own updates), not the stores, and not a system app with nothing to open (2026-12-09 02:39: Samsung's
+     * IMS 서비스, the phone's calling service, stood here as a door, and 준 asked whether it came from outside: it has no screen to
+     * open a link or a file from; Chrome, Samsung Internet and 내 파일 are system apps too and stay).
      */
     public static List<Finding> installSources(List<App> apps) {
         List<Finding> out = new ArrayList<>();
         for (App app : apps) {
-            if (!app.installs() || app.self() || STORES.contains(app.id())) continue;
+            if (!app.installs() || app.self() || STORES.contains(app.id()) || (app.system() && !app.launcher())) continue;
             out.add(new Finding(Level.CAUTION, "다른 앱 설치 허용 · " + app.label(), "문자·메신저 링크로 받은 악성 앱이 이 경로로 설치돼요. 지금 설치할 앱이 없으면 꺼 두세요.", "install:" + app.id()));
         }
         return out;

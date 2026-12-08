@@ -27,6 +27,22 @@ public class SelfGuardTests {
     @After public void tearDown() { SelfGuard.clearForTest(); }
     private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
 
+    /**
+     * 2026-12-09 02:37: "보안 설정 점검해 줘" over 휴대폰 보안 went to a phone job, which this screen does not let press, and failed
+     * aloud. Its pages open by name for 음성조작 and any agent (FrontAgent.places): no press, nothing changed, the guard held.
+     */
+    @Test public void securitysPagesOpenByNameWithNoPress() throws Exception {
+        ActivityController<PhoneSecurityActivity> security = Robolectric.buildActivity(PhoneSecurityActivity.class).setup(); idle();
+        assertEquals("휴대폰 보안 · 보안 설정 점검", FrontAgent.openPlace("보안 설정 점검해 줘.")); idle();
+        android.view.View page = security.get().getWindow().getDecorView();
+        assertNotNull("the page is open", BuddyGuideTests.withText(page, "보안 설정 점검"));
+        assertTrue("the guard still holds", SelfGuard.held());
+        assertEquals("휴대폰 보안 · 좀비폰 점검", FrontAgent.openPlace("좀비폰 점검 열어 줘")); idle();
+        assertNotNull(BuddyGuideTests.withText(security.get().getWindow().getDecorView(), "좀비폰 점검"));
+        assertEquals("a question is not", "", FrontAgent.openPlace("보안 점검이 뭐야?"));
+        security.pause(); security.destroy();
+    }
+
     @Test public void onlyTheOwnersScreensHoldTheGuard() throws Exception {
         assertFalse("nothing shown: this app is pressed like any app", SelfGuard.held());
 

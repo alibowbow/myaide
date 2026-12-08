@@ -60,6 +60,13 @@ public final class GyeotApp extends Application {
             TriggerWatch.start(this);
             // 들퍼레 하이파이: a stop kept for YouTube Music (this song, n songs, n minutes) goes on after the process came back (read off the main thread).
             HiFiRunner.restore(this);
+            // The home screen's pages by name for the words ("트레이딩 들어가죠": core/VoiceWords.homePage): read when asked (prefs in memory).
+            dev.jun.gyeot.core.VoiceWords.homePages = () -> {
+                java.util.List<String> titles = new java.util.ArrayList<>();
+                for (dev.jun.gyeot.core.HomeBoard.Slot slot : dev.jun.gyeot.core.HomeBoard.slots(getSharedPreferences(HomeActivity.PREFS, MODE_PRIVATE).getString(HomeActivity.PAGES, ""), "", ""))
+                    if (slot.web() && !slot.title().isBlank()) titles.add(slot.title());
+                return titles;
+            };
             // Pictures and videos saved by an older version were never registered with Android's media index; do it once, off the main thread.
             AppStore saved = store; Thread index = new Thread(() -> {
                 MediaIndex.registerExisting(this, saved);

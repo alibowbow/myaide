@@ -368,6 +368,9 @@ final class GptLiveSession implements LiveVoiceSession {
         if (stopped || id == null || id.isBlank()) return;
         LiveHeard.Taken taken = turns.handedOff(request);
         String heard = taken.words();
+        // 음성조작 모드로 (2026-12-09 02:41: "음성 저장 모드로 바꿔줘" went to the hands to be checked over the music, and the talk
+        // went on): read on the phone first, never left to the hands.
+        if (listener.modeSwitch(heard.isEmpty() ? request : heard)) return;
         VoiceAddress.Scene scene = handsDead ? VoiceAddress.Scene.QUIET : listener.scene();
         if (!scene.media()) strict = false;
         else if (!strict && (VoiceAddress.complaint(heard) || VoiceAddress.complaint(request))) {
@@ -378,7 +381,7 @@ final class GptLiveSession implements LiveVoiceSession {
         if (checking) turns.hold(); else if (!heard.isEmpty()) take(heard, taken.interim());
         // The answer to the voice's own question ("다음 걸 읽어 드릴까요?" → "다음") is the talk's, never a media key at once.
         if (!checking && !taken.afterQuestion() && direct(id, heard, request, scene)) return;
-        if (!checking && !taken.afterQuestion() && !handsDead && quickly(id, heard, request, lane, scene)) return;
+        if (!taken.afterQuestion() && !handsDead && quickly(id, heard, request, lane, scene)) return;
         toHands(id, heard, request, lane, scene);
     }
     /** The rest of a hand-off: to the hands (main thread). */
@@ -426,20 +429,26 @@ final class GptLiveSession implements LiveVoiceSession {
      */
     private boolean quickly(String id, String heard, String request, VoiceAddress.Lane lane, VoiceAddress.Scene scene) {
         String words = heard.isEmpty() ? request : heard;
+        boolean checking = lane == VoiceAddress.Lane.CHECK;
+        // Over a song, only the words heard (the voice's own request could make an order of a line of it).
+        if (checking && heard.isBlank()) return false;
         boolean[] answered = {false};
-        boolean taken = listener.quick(words, result -> main.post(() -> {
+        java.util.function.Consumer<JSONObject> then = result -> main.post(() -> {
             if (answered[0]) return;
             answered[0] = true;
             if (stopped) return;
             if (result == null) { toHands(id, heard, request, lane, scene); return; }
+            if (checking) store.phoneLog("→ GPT 최신 음성이 맡긴 일 · 소리 나는 중이지만 분명한 명령이라 앱이 바로 함 · " + clip(request, 80));
             String say = result.optString("done");
             if (say.isBlank()) say = result.optBoolean("ok") ? "했어요." : "하지 못했어요.";
             turns.appSpeaks();
             for (JSONObject piece : RealtimeVoice.liveResult(id, say)) send(piece);
             String done = say;
             withHands(() -> { RealtimeSession h = hands; if (h != null) h.note("[앱이 바로 함] 사용자: " + words + "\n결과: " + done); });
-        }));
-        if (taken) store.phoneLog("→ GPT 최신 음성이 맡긴 일 · 앱이 먼저 봄 · " + clip(request, 80));
+        });
+        // Over a song or a video, only an order by 음성조작's rules for music, and no decision (words of the song stay the hands').
+        boolean taken = checking ? listener.quickOverSound(words, then) : listener.quick(words, then);
+        if (taken && !checking) store.phoneLog("→ GPT 최신 음성이 맡긴 일 · 앱이 먼저 봄 · " + clip(request, 80));
         return taken;
     }
     /**

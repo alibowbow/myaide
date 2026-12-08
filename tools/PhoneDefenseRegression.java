@@ -279,7 +279,10 @@ public final class PhoneDefenseRegression {
         var files = new PhoneRisk.App("com.sec.android.app.myfiles", "내 파일", true, "", true, false, false, false, Set.of(), false, true, false, true, 0, 0);
         var self = new PhoneRisk.App("dev.jun.gyeot", "들퍼레", false, "", true, true, false, true, Set.of(), true, true, true, true, NOW, NOW);
         var store = new PhoneRisk.App("com.sec.android.app.samsungapps", "Galaxy Store", true, "", true, false, false, false, Set.of(), false, true, false, true, 0, 0);
-        var sources = PhoneRisk.installSources(List.of(chrome, files, self, store));
+        // Samsung's IMS 서비스 (2026-12-09 02:39): a system app with no screen is no door for a link.
+        var ims = new PhoneRisk.App("com.sec.imsservice", "IMS 서비스", true, "", false, false, false, false, Set.of(), false, true, false, true, 0, 0);
+        var sources = PhoneRisk.installSources(List.of(chrome, files, self, store, ims));
+        check(sources.stream().noneMatch(f -> f.title().contains("IMS")), "a system app with nothing to open is not a door: " + sources);
         check(sources.size() == 2 && sources.stream().allMatch(f -> f.level() == PhoneRisk.Level.CAUTION), "Chrome and My Files may install apps: " + sources);
         check(sources.stream().anyMatch(f -> f.action().equals("install:com.android.chrome") && f.title().contains("Chrome")), "one tap to that app's switch: " + sources);
     }

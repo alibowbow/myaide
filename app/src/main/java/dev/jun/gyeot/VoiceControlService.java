@@ -918,7 +918,7 @@ public final class VoiceControlService extends Service {
         if (heardWords.isEmpty()) { rest(); return; }
         // 내 목소리만 듣기: someone else's voice (a passenger, the radio, a song, the question's own voice) is dropped here, quietly,
         // before anything reads the words; a lone "응", no model or no enrolled voice goes on as before.
-        if (!ownerSpoke(voice, heardWords)) { remember(heardWords, "무시함(내 목소리 아님)"); rest(); return; }
+        if (!ownerSpoke(voice, heardWords, nav)) { remember(heardWords, "무시함(내 목소리 아님)"); rest(); return; }
         store.phoneLog("  · 음성조작 들림 · " + heardWords);
         // The navigation app's own sentences cut off (the microphone caught "경로 안내를 시작합니다." and the recognizer glued 준's
         // "내비게이션 종료해 줘." to it: the whole was dropped). All of it the navigation's: nothing, and a question waiting for a
@@ -1940,14 +1940,34 @@ public final class VoiceControlService extends Service {
         if (!ownerOpen()) return OwnerVoice.unchecked();
         try {
             short[] samples = OwnerVoice.samples(pcm);
-            return OwnerVoice.judge(owner, OwnerVoiceModel.voice(ownerModel, samples), OwnerVoice.voicedMs(samples), level);
+            OwnerVoice.Verdict whole = OwnerVoice.judge(owner, OwnerVoiceModel.voice(ownerModel, samples), OwnerVoice.voicedMs(samples), level);
+            if (whole.who() != OwnerVoice.Who.OTHER) return whole;
+            // A long utterance that is not the owner's whole: its end, where an order is, scored again (the navigation's sentence or a
+            // song before 준's words pulled the whole away).
+            for (int[] part : OwnerVoice.parts(samples.length, whole.voicedMs())) {
+                short[] piece = java.util.Arrays.copyOfRange(samples, part[0], part[1]);
+                int voiced = OwnerVoice.voicedMs(piece);
+                if (voiced < OwnerVoice.MIN_VOICED_MS) continue;
+                OwnerVoice.Verdict v = OwnerVoice.judge(owner, OwnerVoiceModel.voice(ownerModel, piece), voiced, level);
+                if (v.who() == OwnerVoice.Who.OWNER) {
+                    store.phoneLog(String.format(java.util.Locale.ROOT, "  · 음성조작 · 전체는 %.2f지만 끝 %.1f초가 내 목소리", whole.score(), (part[1] - part[0]) / (double) OwnerVoice.RATE));
+                    return v;
+                }
+            }
+            return whole;
         } catch (Throwable failed) { store.phoneLog("  · 음성조작 · 목소리를 확인하지 못함 · " + failed); return OwnerVoice.unchecked(); }
     }
     /**
      * Whether the owner said it (the judge's thread: it waits for the check, which ran beside the recognizer and is mostly done
      * by now). A check that takes too long, fails or was not made lets the words go on: never a command lost to the check.
      */
-    private boolean ownerSpoke(java.util.concurrent.Future<VoiceCheck> voice, String words) {
+    private boolean ownerSpoke(java.util.concurrent.Future<VoiceCheck> voice, String words) { return ownerSpoke(voice, words, false); }
+    /**
+     * navVoice: the navigation app's voice was speaking in this utterance; then a voice that is not the owner's is not dropped
+     * (2026-12-09 02:34:51: "네비 동료해줘." scored 0.02 over the navigation's own sentence, and 준 said it three times): the words
+     * go on to the rules, which know the navigation's sentences (VoiceControl.navigationPrompt).
+     */
+    private boolean ownerSpoke(java.util.concurrent.Future<VoiceCheck> voice, String words, boolean navVoice) {
         ownerSure = false;
         if (voice == null) return true;
         VoiceCheck c;
@@ -1956,6 +1976,10 @@ public final class VoiceControlService extends Service {
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); return true; }
         catch (Exception failed) { return true; }
         String line = OwnerVoice.line(c.verdict());
+        if (!c.verdict().passes() && navVoice) {
+            store.phoneLog(String.format(java.util.Locale.ROOT, "  · 음성조작 · 길안내 음성과 겹쳐 목소리를 가리지 않음 %.2f · %dms", c.verdict().score(), c.ms()));
+            return true;
+        }
         if (!line.isEmpty()) store.phoneLog(line + " · " + c.ms() + "ms" + (c.verdict().passes() ? "" : " · " + words));
         if (!c.verdict().passes()) lastOther = c;
         ownerSure = c.verdict().who() == OwnerVoice.Who.OWNER;

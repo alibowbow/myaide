@@ -73,6 +73,29 @@ public final class VoiceWords {
         if (go.matches() && LP_NAME.matcher(go.group(1)).matches()) return true;
         return LP_NAME.matcher(t).matches() && LP_STRONG.matcher(t).find();
     }
+    /** The names of the pages 준 put on the home screen (화면 꾸미기: LP, 트레이딩 …), read by the app (GyeotApp); none in tests. */
+    public static volatile java.util.function.Supplier<List<String>> homePages = List::of;
+    /** 들퍼레 as it is written down before a page's name: 들퍼레, 들펄에, 들펄의, 델퍼레 …, with 의·에·앱·홈 화면 after it. */
+    private static final Pattern OURS = Pattern.compile("^(?:(?:들|델|덜|딜)(?:퍼|프|파|펴|판|펄)(?:레|래|러)?(?:의|에|에서)?)(?:앱|홈|홈화면)?(?:의|에|에서)?");
+    /**
+     * A page of the home screen 준 put there, by its name with a verb of going or opening (2026-12-09 02:36: "트레이딩 들어가죠." and
+     * "들펄에 트레이딩 들어가죠." were judged for nothing by a model): that page's name as saved, "" otherwise. The name said is
+     * the page's whole name or its start (two letters at least), never longer: "트레이딩뷰 열어 줘" is the app, not a page 트레이딩.
+     */
+    public static String homePage(String words, List<String> titles) {
+        if (words == null || words.isBlank() || titles == null || titles.isEmpty()) return "";
+        String t = VoiceControl.flat(words).replaceFirst("^(?:아니|어|아|자|음|그럼|이제|일단|저기|좀|다시|그)+", "");
+        t = OURS.matcher(t).replaceFirst("");
+        Matcher go = LP_GO.matcher(t);
+        // 틀어 is a song's or a video's ("뉴스 틀어 줘"), never a page's.
+        if (!go.matches() || t.contains("틀어")) return "";
+        String name = go.group(1).replaceFirst("(?:페이지|화면|판)$", "");
+        if (name.length() < 2) return "";
+        for (String title : titles) if (VoiceControl.flat(title).equals(name)) return title;
+        if (name.length() < 3) return "";
+        for (String title : titles) { String f = VoiceControl.flat(title); if (f.startsWith(name)) return title; }
+        return "";
+    }
     // A player named as the place of playback, or a song requested on the LP page already in front.
     private static final Pattern LP_FROM = Pattern.compile("^(.{1,26}?)(?:에서|으로|로)\\s+(.+)$");
     static String lpSong(String words, boolean lpVisible) {
@@ -89,7 +112,8 @@ public final class VoiceWords {
         return song.query;
     }
     /** A sound or word said before the order ("아, 개념 글 들어가보자", "어 이제 …", "자, …"): not part of what is named. */
-    private static final Pattern LEAD_SOUND = Pattern.compile("^(?:(?:아|어|자|음|흠|오|그럼|그러면|이제|그래|좋아|오케이|일단|우선)(?:\\s*[,.!~]\\s*|\\s+))+");
+    // "여, 홈 화면으로 가자" (2026-12-09 02:41, 어 heard 여) and "어..." too.
+    private static final Pattern LEAD_SOUND = Pattern.compile("^(?:(?:아|어|여|야|자|음|흠|오|그럼|그러면|이제|그래|좋아|오케이|일단|우선)(?:\\s*[,.!~…]+\\s*|\\s+))+");
     static String withoutFiller(String words) { return words == null ? "" : LEAD_SOUND.matcher(words.strip()).replaceFirst("").strip(); }
     /** Words that make it more than one thing to open ("카톡 열어서 엄마한테 보내 줘"). */
     private static final Pattern MORE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게");
@@ -141,7 +165,7 @@ public final class VoiceWords {
 
     private static final String PHONE = "(?:내|우리)?(?:휴대폰|핸드폰|스마트폰|폰)?(?:의)?";
     /** Before the name: a filler. After the verb: a polite or plain ending ("…가 줘", "…내려 주세요", "…돌려 봐"). */
-    private static final String LEAD = "^(?:저기|좀|다시|얼른|빨리|어|아|자|이제|그럼|일단|먼저)*", P = "(?:줘|줘요|주세요|줄래|줄래요|요|봐|봐요|라|라니까|라니깐|라고|야지|야돼|야해)?", ASKED = "(?:줘|줘요|주세요|줄래|줄래요|라니까|라니깐|라고|야지|야돼|야해)";
+    private static final String LEAD = "^(?:저기|좀|다시|얼른|빨리|어|아|여|자|이제|그럼|일단|먼저)*", P = "(?:줘|줘요|주세요|줄래|줄래요|요|봐|봐요|라|라니까|라니깐|라고|야지|야돼|야해)?", ASKED = "(?:줘|줘요|주세요|줄래|줄래요|라니까|라니깐|라고|야지|야돼|야해)";
     // Every one needs its verb (가 · 이동해 · 눌러 · 보여 · 내려 · 바꿔 · 돌려 …): the thing's name alone ("홈으로!" on baseball radio,
     // "세로 화면" · "가로 모드" in a video about Shorts, "알림창") is talk, and was done at once. A bare 홈 (no 화면) also needs
     // 가자 or the asking ending: "홈으로 가" is a third-base coach's.
@@ -727,6 +751,8 @@ public final class VoiceWords {
         if (!deck.isEmpty()) return of("do", "tape".equals(deck) ? "카세트 모드로 바꿨어요" : "LP 턴테이블 모드로 바꿨어요", "tool", "lp_deck", "deck", deck);
         if (SelfControl.lpResume(words, lpVisible)) return of("do", "다시 틀었어요", "tool", "media", "command", "play");
         if (lpPage(words)) return of("do", "LP 페이지로 넘겼어요", "tool", "home_page", "page", "LP");
+        String page = homePage(words, homePages.get());
+        if (!page.isEmpty()) return of("do", "‘" + page + "’ 페이지로 넘겼어요", "tool", "home_page", "page", page);
         String song = lpSong(words, lpVisible);
         if (!song.isEmpty()) return of("do", "", "tool", "lp_song", "query", song);
         if (AppNavigation.namesOwnBrowser(words)) {

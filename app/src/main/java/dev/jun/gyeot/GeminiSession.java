@@ -69,6 +69,17 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
          */
         default boolean quick(String words, java.util.function.Consumer<JSONObject> done) { return false; }
         /**
+         * The talk's words asking for 음성조작 모드 ("음성조작 모드로 바꿔 줘"): read on the phone, the talk ended and the mode
+         * started, as Gemini Live's words are (AssistantService.commitHeard). True: switched, the hand-off is not for the hands.
+         * Main thread.
+         */
+        default boolean modeSwitch(String words) { return false; }
+        /**
+         * As quick, for words handed off while a song or a video plays (to be checked as background sound): only what is an order
+         * over music by 음성조작's rules, done with no decision. Main thread; false when the app does not look at all.
+         */
+        default boolean quickOverSound(String words, java.util.function.Consumer<JSONObject> done) { return false; }
+        /**
          * An answer of GPT-Live's hands, before the voice says anything of it (GPT-Live speaks in real time, so its sound is
          * never held for a check: the answer is). said.result gets what the voice is to say, once; said.meanwhile a short word
          * while a check takes a while. Nothing at all when the hands are to go on (a progress line): their next answer comes

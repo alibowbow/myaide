@@ -15,7 +15,9 @@ public final class ScreenPlaces {
     private ScreenPlaces() {}
 
     /** An order to show, open or go to something: 보여·열어·켜·띄워·가·들어가·눌러·바꿔 with 줘, 주세요, 줄래, 봐 … at its end. */
-    private static final Pattern ORDER = Pattern.compile("\\s*(?:(?:으로|로)\\s*)?(?:좀\\s*)?(?:보여|열어|켜|띄워|가|들어가|눌러|바꿔|넘어가|이동해|옮겨)\\s*(?:줘|주세요|줄래|주라|봐|볼래|요)?\\s*[.!?~]*$");
+    // A place whose name ends in 점검·검사·확인 ("보안 설정 점검해 줘", 2026-12-09 02:37 over 휴대폰 보안) is ordered by its 해: the
+    // name stays whole before it.
+    private static final Pattern ORDER = Pattern.compile("\\s*(?:(?:으로|로)\\s*)?(?:좀\\s*)?(?:보여|열어|켜|띄워|가|들어가|눌러|바꿔|넘어가|이동해|옮겨|(?<=점검|검사|확인)\\s*(?:해|하자|해봐|해볼래))\\s*(?:줘|주세요|줄래|주라|봐|볼래|요|죠)?\\s*[.!?~]*$");
     /** Words around a place's name that are not its name: the screen's own name, 탭·화면·페이지·메뉴, 에서, 좀. */
     private static final Pattern AROUND = Pattern.compile("(?:\\s*(?:탭|화면|페이지|메뉴|창)\\s*)+$");
 

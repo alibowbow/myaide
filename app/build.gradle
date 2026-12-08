@@ -130,8 +130,9 @@ android {
         // 0.4.810: 음성조작 메뉴에서 OpenRouter 디시전 모델을 하나씩 고르기, GPT·Gemini·Liquid 디시전은 직접 연결만
         // 0.4.811: 톡 작업대 결과(폰유즈·분석)가 작업대가 저절로 닫혀도 남고, 폰유즈의 사진 질문은 카톡 화면 사진으로 답함
         // 0.4.812: 퍼레 공략집(화면 꾸미기 → 퍼레), OpenRouter '모든 모델 보기'를 회사 카드로, 거절된 OpenRouter 키는 다시 묻지 않고 말함
-        versionCode 837
-        versionName '0.4.812'
+        // 0.4.814: 12/9 02:33 기록 — 최소 너비·트레이딩 페이지·모드 바꾸는 말(음성 대화에서도)·보안 점검 페이지·길안내와 겹친 내 목소리·IMS 서비스 (0.4.813은 galileo 몫)
+        versionCode 839
+        versionName '0.4.814'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

@@ -29,8 +29,10 @@ public final class VoiceControl {
     public enum Command { NONE, TO_VOICE, TO_CONTROL, STOP }
 
     private static final Pattern CHANGE = Pattern.compile("바꿔|바꾸|바꿀|전환|켜|변경|돌려|돌아가|시작|가자|하자|해줘|해주세요|해봐|으로$|로$|모드$|열어");
-    private static final Pattern VOICE_TALK = Pattern.compile("음성대화|보이스대화|목소리대화|음성으로대화|대화모드|음성모드|라이브대화|실시간대화");
-    private static final Pattern CONTROL = Pattern.compile("음성조작|음성으로조작|조작모드|명령모드|음성명령모드");
+    // Heard wrong too (2026-12-09 02:38–02:41): "음성 대하모드로 가자" (대화), "음성 저장 모드로 바꿔줘" (조작): only with 모드, so
+    // "음성 저장해 줘" (a recording) is not the mode.
+    private static final Pattern VOICE_TALK = Pattern.compile("음성대화|보이스대화|목소리대화|음성으로대화|대화모드|음성모드|라이브대화|실시간대화|음성(?:대하|대와|대아)모드");
+    private static final Pattern CONTROL = Pattern.compile("음성조작|음성으로조작|조작모드|명령모드|음성명령모드|음성(?:저장|조장|조각|좌작|자작)모드");
     private static final Pattern OFF = Pattern.compile("꺼|끄|끈|종료|그만|끝|멈춰|멈추|중지|해제|닫아");
     /** The whole utterance only one of these: the mode ends (a lyric "이제 그만 울어요" is more than this). */
     private static final Pattern BARE_STOP = Pattern.compile("^(?:이제|됐어|자|그냥)?(?:그만|그만해|그만해줘|그만해요|그만할게|그만하자|종료|종료해|종료해줘|끝|끝내|끝내줘|끝내자|끝났어)(?:요)?$");

@@ -674,7 +674,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -2120,6 +2120,43 @@ final class VoiceControlRegression {
         same("최소 너비 창 열었어요 · 지금 1089dp", SmallestWidth.line(open, 1089, 1089, 673), "said as opened");
     }
     /** The phone log (준: "시간간격 두고 일어난 기록이면 줄 띄우기", "전체복사하기랑 최근 로그 복사하기를 따로"). */
+    /**
+     * 준's phone log of 2026-12-09 02:33–02:42: the words that did nothing or went the long way. 최소 너비 heard 최선업; 트레이딩 is a
+     * page 준 put on the home screen (said with 들퍼레 heard 들펄에); 음성 대화 heard 대하, 음성조작 heard 저장; "보안 설정 점검해 줘"
+     * over 휴대폰 보안 is its page; "여, 홈 화면으로 가자" over music; 내 목소리's check scored again at the end of a long utterance.
+     */
+    private static void record0233() throws Exception {
+        SmallestWidth.Ask w = SmallestWidth.read("화면 최선업이 조금만 더 키워줄래?");
+        check(w != null && SmallestWidth.Ask.UP.equals(w.how()), "최선업 is 최소 너비: " + w);
+        check(SmallestWidth.read("최선을 다해 줄래?") == null, "최선을 다해 is no setting");
+        same(VoiceControl.Command.TO_VOICE, VoiceControl.command("음성 대하모드로 가자.", false), "대하모드 is 대화 모드");
+        same(VoiceControl.Command.TO_CONTROL, VoiceControl.command("음, 음성 저장 모드로 바꿔줘"), "음성 저장 모드 is 음성조작 모드");
+        same(VoiceControl.Command.TO_CONTROL, VoiceControl.command("음성 조작 모드로 바꿔줘"), "음성 조작 모드");
+        same(VoiceControl.Command.NONE, VoiceControl.command("음성 저장해 줘"), "a recording saved is not the mode");
+        same(VoiceControl.Command.NONE, VoiceControl.command("음성 메모 저장 모드 뭐야?"), "a question is not");
+        java.util.List<String> pages = java.util.List.of("LP", "트레이딩", "뉴스 모아보기");
+        same("트레이딩", dev.jun.gyeot.core.VoiceWords.homePage("트레이딩 들어가죠.", pages), "a page by its name");
+        same("트레이딩", dev.jun.gyeot.core.VoiceWords.homePage("들펄에 트레이딩 들어가죠.", pages), "들퍼레 heard 들펄에 before it");
+        same("트레이딩", dev.jun.gyeot.core.VoiceWords.homePage("들퍼레 트레이딩 페이지 열어 줘", pages), "with 페이지");
+        same("뉴스 모아보기", dev.jun.gyeot.core.VoiceWords.homePage("뉴스 모아보기로 가자", pages), "a name of two words");
+        for (String x : new String[]{"트레이딩뷰 열어 줘", "트레이딩 분석해 줘", "트레이딩", "뉴스 틀어 줘", "유튜브 들어가 줘"})
+            same("", dev.jun.gyeot.core.VoiceWords.homePage(x, pages), "not a page: " + x);
+        same("", dev.jun.gyeot.core.VoiceWords.homePage("트레이딩 들어가죠", java.util.List.of()), "no pages: nothing");
+        java.util.List<String> security = java.util.List.of("보안 설정 점검", "좀비폰 점검", "Wi-Fi 점검", "전체 검사", "앱 점검");
+        same("보안 설정 점검", ScreenPlaces.named("보안 설정 점검해 줘.", "휴대폰 보안", security), "보안 설정 점검해 줘");
+        same("좀비폰 점검", ScreenPlaces.named("좀비폰 점검 열어 줘", "휴대폰 보안", security), "opened by its name");
+        same("전체 검사", ScreenPlaces.named("휴대폰 보안에서 전체 검사 해 줘", "휴대폰 보안", security), "검사 해 줘");
+        same("", ScreenPlaces.named("보안 점검이 뭐야?", "휴대폰 보안", security), "a question is not");
+        same("", ScreenPlaces.named("이거 확인해 줘", "휴대폰 보안", security), "확인해 with no place's name");
+        dev.jun.gyeot.core.VoiceWords.Local home = local("여, 홈 화면으로 가자", false, true, false);
+        check("do".equals(home.kind()) && home.act() != null && home.act().toString().contains("home"), "여, 홈 화면으로 가자 over music: home at once · " + home.kind() + " " + home.act());
+        // 내 목소리: an utterance that does not pass whole is scored again at its end, three pieces at most, only when long.
+        check(dev.jun.gyeot.core.OwnerVoice.parts(16000 * 8, 7700).size() == 3, "a long one: three pieces");
+        int[] last = dev.jun.gyeot.core.OwnerVoice.parts(16000 * 8, 7700).get(0);
+        check(last[1] == 16000 * 8 && last[1] - last[0] == 32000, "the first is the last two seconds");
+        check(dev.jun.gyeot.core.OwnerVoice.parts(16000 * 2, 1600).isEmpty(), "a short one: none");
+        check(dev.jun.gyeot.core.OwnerVoice.parts(16000 * 3, 3000).size() == 2, "three seconds: two pieces");
+    }
     private static void log2139() {
         dev.jun.gyeot.core.PhoneLogBook book = new dev.jun.gyeot.core.PhoneLogBook();
         for (String l : new String[]{"21:47:24 ● 음성조작 모드 끝", "21:50:10 ● 음성조작 모드", "21:50:13   · 들림 · 개발자 모드 열어줘.", "21:50:16   · ⏱ …",

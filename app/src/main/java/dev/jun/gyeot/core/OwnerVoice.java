@@ -249,6 +249,19 @@ public final class OwnerVoice {
         if (voicedMs < MIN_VOICED_MS) return new Verdict(Who.SHORT, score, voicedMs, t);
         return new Verdict(Who.OTHER, score, voicedMs, t);
     }
+    /**
+     * Where an utterance that did not pass whole is scored again (2026-12-09 02:34:40: "내비게이션 종료해줘." scored 0.03 over 7.7 s
+     * of voice, most of it the navigation's own sentence before 준's words): the last PART_MS, then each PART_MS one HOP_MS earlier,
+     * PARTS at most, as sample ranges [from, to). None for an utterance with less than PART_FROM_MS of voice.
+     */
+    public static List<int[]> parts(int samples, int voicedMs) {
+        List<int[]> out = new ArrayList<>();
+        if (voicedMs < PART_FROM_MS) return out;
+        int size = PART_MS * RATE / 1000, hop = HOP_MS * RATE / 1000;
+        for (int end = samples; end - size >= 0 && out.size() < PARTS; end -= hop) out.add(new int[]{end - size, end});
+        return out;
+    }
+    public static final int PART_MS = 2000, HOP_MS = 1000, PARTS = 3, PART_FROM_MS = 3000;
     /** The phone log's line for a verdict: "  · 음성조작 · 내 목소리 0.62 (기준 0.30 · 목소리 1.4초)". */
     public static String line(Verdict v) {
         String s = String.format(Locale.ROOT, "%.2f", v.score()), t = String.format(Locale.ROOT, "%.2f", v.threshold()), sec = String.format(Locale.ROOT, "%.1f", v.voicedMs() / 1000.0);

@@ -24,8 +24,9 @@ public final class SmallestWidth {
     }
 
     /** The setting named: 최소 너비 (also heard 최소 넓이 · 최소 폭 · 최소너비), Smallest width. */
-    // Heard wrong too (2026-12-08 21:40–21:46, GPT 받아쓰기): "최소노비", "최소 높이" (no such setting), "최소한업이".
-    private static final Pattern NAME = Pattern.compile("(?:최소|최저|가장작은)(?:화면)?(?:너비|넓이|넓비|너피|노비|너미|높이|폭)|최소한업|최소한의(?=창)|smallestwidth|스몰리스트위드스?");
+    // Heard wrong too (2026-12-08 21:40–21:46, GPT 받아쓰기): "최소노비", "최소 높이" (no such setting), "최소한업이"; 2026-12-09
+    // 02:35: "화면 최선업이 조금만 더 키워줄래?" (and 12-08's "화면 채선업이").
+    private static final Pattern NAME = Pattern.compile("(?:최소|최저|가장작은)(?:화면)?(?:너비|넓이|넓비|너피|노비|너미|높이|폭)|최소한업|최소한의(?=창)|최선업|채선업|최소선업|smallestwidth|스몰리스트위드스?");
     /** "최소 너비 창 열어 줘": the setting's box opened for the user, nothing typed ("개발자 모드 최소한의 창 열어줘", 21:50:28). */
     private static final Pattern OPEN = Pattern.compile("^(?:창|설정|화면|메뉴|칸)?(?:을|를|좀)?(?:열어|띄워|보여|들어가)");
     private static final Pattern UP = Pattern.compile("키워|키우|늘려|늘리|넓혀|넓히|올려|올리|크게|높여|높이|더해|증가");
