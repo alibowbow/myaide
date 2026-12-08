@@ -444,7 +444,7 @@ final class BuddyHands {
                 // 그물 (PhoneNets): ways this phone went before, told to the model and walked when an app comes up elsewhere.
                 hands.net = PhoneNets.get(c);
                 String answer = hands.run(task,
-                    input -> firstReply.getAndSet(false) && initial != null ? initial : controller.respond(input),
+                    dev.jun.gyeot.core.PhoneAgent.withOutcomes(controller, input -> firstReply.getAndSet(false) && initial != null ? initial : controller.respond(input)),
                     dev.jun.gyeot.core.PhoneAgent.observingTools((name, args) -> {
                         control.check();
                         CompletableFuture<JSONObject> response = new CompletableFuture<>();

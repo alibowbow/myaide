@@ -26,6 +26,14 @@ public final class PhoneAgent {
         default void completion(boolean verified) {}
         @Override default void close() {}
     }
+    /** Preserve executor receipts when a caller wraps a controller to add a native opening step or timing. */
+    public static Model withOutcomes(Model controller, Model responder) {
+        return new Model() {
+            @Override public Reply respond(JSONArray input) throws Exception { return responder.respond(input); }
+            @Override public void receipt(String id, JSONObject result) { controller.receipt(id, result); }
+            @Override public void completion(boolean verified) { controller.completion(verified); }
+        };
+    }
     /** Internal data item from an actual guarded screen read, translated to a user data message before transmission. */
     public static final String OBSERVATION = "local_phone_observation";
     public static boolean hasObservation(JSONArray input) {

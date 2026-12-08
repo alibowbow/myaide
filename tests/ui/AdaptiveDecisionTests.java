@@ -170,6 +170,33 @@ public class AdaptiveDecisionTests {
     }
 
     @Test
+    public void unsureDecisionHandsOffToGptWithoutAFalseTap() throws Exception {
+        String goal = "크롬에서 AI 타임스 사이트 가서 최신 뉴스 페이지 틀어줘.";
+        JSONObject screen = obj("ok", true, "snapshot_id", "s1", "app", "com.android.chrome",
+                "elements", arr(obj("id", "e25", "flags", "click", "text", "알림")));
+        var decision = new DecisionPhone.Model(request -> obj("answers", obj("next",
+                obj("choice", "tap_e25", "confidence", 0.32))), goal, "", line -> {});
+        List<String> rounds = new ArrayList<>();
+        List<String> reports = new ArrayList<>();
+        PhoneAgent.Model gpt = input -> {
+            assertTrue(input.toString().contains(goal));
+            if (rounds.isEmpty()) return PhonePlans.reply(obj("tool", "phone_action", "args",
+                    VoiceWords.initialSiteAction(goal)).toString(), null);
+            return PhonePlans.reply(obj("tool", "finish", "args", obj(), "message", "사이트에 들어왔어요.").toString(), null);
+        };
+        try (var both = new DecisionPhone.Takeover(decision, () -> gpt, reports::add)) {
+            new PhoneAgent().run(goal, PhoneAgent.withOutcomes(both, both), (name, args) -> {
+                if ("phone_screen".equals(name)) return screen;
+                rounds.add(args.getString("action"));
+                return obj("ok", true, "action_executed", true, "screen_after", screen);
+            }, () -> {}, true);
+            assertTrue(both.taken());
+        }
+        assertEquals(List.of("open_url"), rounds);
+        assertTrue(reports.stream().anyMatch(line -> line.contains("32%")));
+    }
+
+    @Test
     public void galleryReadsFiveDistinctArticlesSkippingNoticeAndRejectsOtherActions() throws Exception {
         String root = "https://m.dcinside.com/board/thesingularity";
         String goal = "최신 뉴스 다섯 개만 내용 정리해줘.";
