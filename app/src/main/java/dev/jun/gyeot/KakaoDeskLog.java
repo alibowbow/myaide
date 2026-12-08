@@ -7,7 +7,10 @@ import android.os.SystemClock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-/** Local rolling history. Only fixed event labels and numeric measurements cross the storage boundary. */
+/**
+ * Local rolling history. Only fixed event labels, numeric measurements and KakaoTalk's own view id names (its screen
+ * structure, never a message, name or address) cross the storage boundary.
+ */
 final class KakaoDeskLog {
     enum Action {
         DESK("톡 작업대"), HISTORY("최근 20개 가져오기"), TEXT("선택 모델로 대화 분석"), PHOTO("사진 미리보기"),
@@ -49,7 +52,9 @@ final class KakaoDeskLog {
     String export() { return "들퍼레 톡 사용 기록 · " + version + " · Android API " + Build.VERSION.SDK_INT + "\n" + lines(); }
     long start(Action action) { add(action, State.START); return SystemClock.elapsedRealtime(); }
     void add(Action action, State state) { record(action, state, -1, -1, -1); }
-    void record(Action action, State state, int count, int photos, long start) {
+    void record(Action action, State state, int count, int photos, long start) { record(action, state, count, photos, start, ""); }
+    /** {@code why} is one of this app's fixed reasons ("검색 버튼 없음"), optionally with view id names. */
+    void record(Action action, State state, int count, int photos, long start, String why) {
         synchronized (KakaoDeskLog.class) {
             if (!enabled()) return;
             String line = TIME.format(LocalDateTime.now()) + "  " + action.label + " · " + state.label;
@@ -57,6 +62,7 @@ final class KakaoDeskLog {
             if (count >= 0) line += " · " + count + (action == Action.STEP || action==Action.PHONE_MODEL || action==Action.PHONE_GPT || action==Action.PHONE_GEMINI ? "단계" : "개");
             if (photos >= 0) line += " (사진 " + photos + "개)";
             if (start >= 0) line += " · " + Math.max(0, SystemClock.elapsedRealtime() - start) + "ms";
+            if (why != null && !why.isBlank()) line += " · " + why;
             append(line);
         }
     }
@@ -66,9 +72,15 @@ final class KakaoDeskLog {
                 + " · 입력칸 " + scan.fields + " · 문장 " + scan.texts + " · 사진 " + scan.photos
                 + " · 카드 " + scan.cards + " · 주소 " + scan.addresses + " · "
                 + (scan.transcript ? "대화 목록" : scan.ambiguous ? "목록 구분 불가" : scan.web ? "웹 화면" : "대화 목록 미확인")
-                + (scan.transcript ? (scan.roomNamed ? " · 방 확인" : " · 방 이름 없음")
-                    + " · 이전/다음/위치 "+(scan.backward?1:0)+"/"+(scan.forward?1:0)+"/"+(scan.indexed?1:0) : ""));
+                + (scan.transcript ? (scan.roomNamed ? " · 방 확인" : scan.roomGuessed ? " · 방 이름 추정" : " · 방 이름 없음")
+                    + " · 이전/다음/위치 "+(scan.backward?1:0)+"/"+(scan.forward?1:0)+"/"+(scan.indexed?1:0) : "")
+                + ids(" · 머리 id ", scan.roomNamed ? java.util.Set.of() : scan.headIds)
+                + ids(" · 목록 id ", scan.transcript && scan.roomNamed ? java.util.Set.of() : scan.listIds)
+                + ids(" · 누름 id ", scan.cards + scan.addresses > 0 ? java.util.Set.of() : scan.tapIds));
         }
+    }
+    private static String ids(String label, java.util.Set<String> names) {
+        return names.isEmpty() ? "" : label + String.join(",", names);
     }
     private void append(String line) {
         String[] old = lines().split("\n");

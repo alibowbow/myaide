@@ -68,8 +68,9 @@ final class KakaoDesk {
         invalidatePreview();
         pendingAction = action; pendingStart = log.start(action);
     }
-    private void finishStep(State state, int count, int photos) {
-        if (pendingAction != null) log.record(pendingAction, state, count, photos, pendingStart);
+    private void finishStep(State state, int count, int photos) { finishStep(state, count, photos, ""); }
+    private void finishStep(State state, int count, int photos, String why) {
+        if (pendingAction != null) log.record(pendingAction, state, count, photos, pendingStart, why);
         pendingAction = null;
     }
     private final PhoneService service;
@@ -712,7 +713,7 @@ final class KakaoDesk {
                     status.setText(route.label()+" · 이어서 실행");
                 },(ok,outcome)-> {
                     if (!active.getAsBoolean() || content==null) return;
-                    modelRequest=null; finishStep(ok?State.DONE:State.PARTIAL,-1,-1);
+                    modelRequest=null; finishStep(ok?State.DONE:State.PARTIAL,-1,-1,KakaoDeskTools.why(ok,outcome));
                     remove(handle); handle=null;
                     if (!canShow()) { hide(); return; }
                     try { wm.addView(panel,layout); } catch (RuntimeException gone) { hide(); return; }
@@ -773,9 +774,11 @@ final class KakaoDesk {
                 toast("카톡 돋보기 → 달력에서 연도·월·날짜를 고르세요."); return;
             }
             collapse(); long start=log.start(Action.CALENDAR);
-            KakaoCalendar.open(service, () -> canShow() && store.phoneControl() && store.screenView(), ok -> {
-                log.record(Action.CALENDAR, ok ? State.REQUEST : State.FAILED, -1,-1,start);
-                toast(ok ? "달력 위의 연도·월을 눌러 이동할 수 있어요." : "카톡 돋보기 → 달력에서 날짜를 골라 주세요.");
+            KakaoCalendar.open(service, () -> canShow() && store.phoneControl() && store.screenView(), out -> {
+                log.record(Action.CALENDAR, out.ok() ? State.REQUEST : State.FAILED, -1,-1,start,out.why());
+                toast(out.ok() ? "달력 위의 연도·월을 눌러 이동할 수 있어요."
+                    : out.why().startsWith(KakaoCalendar.NOT_ROOM) ? "채팅방을 연 뒤 다시 눌러 주세요."
+                    : "카톡 돋보기 → 달력에서 날짜를 골라 주세요.");
             });
         });
         action("현재 위치부터 입력한 기간 찾기", () -> submitSearch(term, range, true));
@@ -806,12 +809,15 @@ final class KakaoDesk {
         var room = KakaoChatScreen.layout(service);
         main.postDelayed(() -> {
             if (!active.getAsBoolean()) return;
-            if (room != null && !room.room().isBlank() && !room.sameRoom(KakaoChatScreen.layout(service))) {
+            if (room != null && !room.sameRoom(KakaoChatScreen.layout(service))) {
                 finishStep(State.MOVED,0,-1); searchForm(); toast("채팅방이 바뀌었어요."); return;
             }
             var runner = new KakaoDateSearch(() -> KakaoChatScreen.layout(service), () -> KakaoChatScreen.page(service), active, () -> stopped[0], period, query,
                 new KakaoDateSearch.Listener() {
                     public void progress(int read, int matches) { status.setText(period.label()+" · 메시지 "+read+"개 확인 · 일치 "+matches+"곳"); }
+                    public void walking(java.time.LocalDate seen, int pages) {
+                        status.setText(period.label()+"까지 위로 넘기는 중 · "+(seen==null?"날짜 확인 중":seen+"까지 봄")+" · "+pages+"쪽");
+                    }
                     public void done(KakaoChatScreen.Result result, List<KakaoTextSearch.Hit> matches) {
                         finishStep(result.state(),matches.size(),-1);
                         if (query.isEmpty()) {
@@ -848,7 +854,7 @@ final class KakaoDesk {
         main.postDelayed(() -> {
             if (!active.getAsBoolean()) return;
             var current = KakaoChatScreen.page(service);
-            if (origin != null && !origin.room().isEmpty() && !origin.sameRoom(current)) {
+            if (origin != null && !origin.sameRoom(current)) {
                 finishStep(State.MOVED, 0, -1); searchForm(); toast("채팅방이 바뀌었어요. 다시 검색해 주세요."); return;
             }
             var scan = new KakaoChatScreen.Scan();

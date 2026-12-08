@@ -113,6 +113,7 @@ final class KakaoLinkScreen {
         List<Row> rows=new ArrayList<>(); var queue=new ArrayDeque<Item>(); queue.add(new Item(root,null,null,false));
         String room=root.getPaneTitle()==null?"":root.getPaneTitle().toString().strip();
         boolean composer=false, roomMarker=!room.isEmpty();
+        var heads=new ArrayList<dev.jun.gyeot.core.KakaoRoomGuess.Text>();
         for (int visits=0; !queue.isEmpty() && visits<900; visits++) {
             Item frame=queue.removeFirst(); var n=frame.node(); if (!kakao(n) || n.isPassword()) continue;
             String key=id(n), type=String.valueOf(n.getClassName());
@@ -124,6 +125,14 @@ final class KakaoLinkScreen {
             }
             String heading=KakaoTimeline.roomName(n,window,frame.list()!=null);
             if (!heading.isBlank()) { room=heading; roomMarker=true; }
+            if (frame.list()==null && n.isVisibleToUser()) {
+                Rect top=new Rect(); n.getBoundsInScreen(top);
+                if (!top.isEmpty() && Rect.intersects(window,top) && top.centerY()<window.top+window.height()*2/5) {
+                    CharSequence words=n.getText();
+                    if (words!=null && words.length()>0) heads.add(new dev.jun.gyeot.core.KakaoRoomGuess.Text(words.toString(),top.left,top.top,top.right,top.bottom));
+                    if (scan!=null && (words!=null || n.isClickable())) scan.head(n);
+                }
+            }
             // Inspect toolbar/composer descendants only for structural markers. Their text is never a link candidate.
             boolean controls=frame.controls() || (frame.list()==null && (key.contains("toolbar") || key.contains("composer") || key.contains("chat_input")));
             if (!controls && blocked(key)) continue;
@@ -131,9 +140,9 @@ final class KakaoLinkScreen {
             Rect box=new Rect(); n.getBoundsInScreen(box);
             boolean visible=n.isVisibleToUser() && !box.isEmpty() && Rect.intersects(window,box);
             var container=controls?list:KakaoTimeline.container(n,list);
-            if (container!=null && KakaoTimeline.auxiliary(container)) { if (scan!=null && container==n) scan.lists++; continue; }
+            if (container!=null && KakaoTimeline.auxiliary(container)) { if (scan!=null && container==n) { scan.lists++; scan.list(n); } continue; }
             if (!controls && container!=list) {
-                list=container; row=null; if (scan!=null) scan.lists++;
+                list=container; row=null; if (scan!=null) { scan.lists++; scan.list(container); }
             } else if (!controls) {
                 boolean message=KakaoChatPreview.messageId(n.getViewIdResourceName());
                 boolean preview=preview(key) || cardRole(n);
@@ -145,6 +154,7 @@ final class KakaoLinkScreen {
                     row.cardView |= preview && visible; row.messageView |= message && visible;
                     if (visible && preview && row.anchor==null) row.anchor=n;
                     if (visible && KakaoDeskPhoto.attachment(type,n.getViewIdResourceName(),n.getContentDescription())) row.photoView=true;
+                    if (visible && scan!=null && list!=null && !message && (n.isClickable() || n.isLongClickable())) scan.tap(n);
                     if (n.getCollectionItemInfo()!=null) row.index=n.getCollectionItemInfo().getRowIndex();
                     if (visible) {
                         row.text(n,n.getText()); row.text(n,n.getContentDescription());
@@ -171,6 +181,12 @@ final class KakaoLinkScreen {
             evidence.merge(r.list,r.messageView||r.cardView?3:1,Integer::sum);
         var timeline=KakaoTimeline.best(evidence);
         if (scan!=null) { scan.timeline(timeline,room); scan.ambiguous=timeline==null && evidence.size()>1; }
+        if (room.isBlank() && timeline!=null) {
+            // An identity for this read only. Whether rows are messages still rests on the composer or a known title.
+            var box=new Rect(); timeline.getBoundsInScreen(box);
+            room=dev.jun.gyeot.core.KakaoRoomGuess.pick(heads,box.left,box.top,box.right);
+            if (scan!=null) scan.roomGuessed=!room.isEmpty();
+        }
         for (Row r : rows) {
             if (timeline!=null && r.list!=null && !timeline.equals(r.list)) continue;
             boolean chatList=r.list!=null && KakaoTimeline.named(r.list);
