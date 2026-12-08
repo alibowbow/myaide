@@ -1198,7 +1198,7 @@ public final class AssistantService extends Service {
             }
             // What a search is not (2026-12-08 21:36: "야후 파이낸스에서 ETH 가격 차트 바로 볼 수 있게 띄워뒀어" after one): words to
             // tell, nothing opened or shown on the phone.
-            if (!reply.has("error")) put(reply, "on_phone", "Nothing was opened or shown on the phone: this is only what the search found. Never say you opened, showed or put it on the screen.");
+            if (!reply.has("error")) put(reply, "on_phone", "nothing shown");
             JSONObject result = reply; JSONArray pages = found;
             main.post(() -> {
                 if (!current.getAsBoolean()) return;
@@ -4423,7 +4423,7 @@ public final class AssistantService extends Service {
         if (!receipt.optBoolean("finished")) store.phoneLog(BrowserTools.resultLog(BrowserTools.TASK, receipt, SystemClock.uptimeMillis() - started));
         // Where it runs (2026-12-08 21:36: "트레이딩뷰에서 ETH 차트로 전환해서 띄워놓고 있어" for a hidden tab while the phone's
         // TradingView never moved): the app's own AI 브라우저, not an app or the screen of the phone.
-        if (receipt.optBoolean("accepted")) put(receipt, "where", "In this app's own AI 브라우저 tab, not in an app of the phone and not on its screen unless the AI 브라우저 is in front. Never say a phone app was opened or changed by it.");
+        if (receipt.optBoolean("accepted")) put(receipt, "where", "app's hidden AI 브라우저 tab, not a phone app");
         browserReply(session, id, BrowserTools.TASK, receipt, !receipt.optBoolean("accepted") || receipt.optBoolean("finished"));
         acknowledged[0] = true;
     }
