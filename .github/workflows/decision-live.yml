@@ -38,11 +38,28 @@ jobs:
           build.sdk()
           browser_build.gradle_command(build.CACHE)
           PY
+      - name: Verify the key with OpenRouter (no inference)
+        env:
+          MYAIDE_LIVE_OPENROUTER_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY }}
+        run: |
+          python3 - <<'PYKEY'
+          import http.client, os
+          conn = http.client.HTTPSConnection('openrouter.ai', timeout=15)
+          conn.request('GET', '/api/v1/key', headers={'Authorization': 'Bearer ' + os.environ['MYAIDE_LIVE_OPENROUTER_KEY'].strip()})
+          status = conn.getresponse().status
+          conn.close()
+          print('OpenRouter account check HTTP', status)
+          raise SystemExit(0 if status == 200 else 1)
+          PYKEY
       - name: Run the authenticated free-model browser decision
+        id: live
         env:
           MYAIDE_LIVE_OPENROUTER_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY }}
         run: |
           python3 tools/ui_verify.py --tests dev.jun.gyeot.AdaptiveDecisionTests.liveFreeDecisionWhenCredentialIsProvided
+      - name: Report only the allowlisted test result
+        if: always() && steps.live.outcome != 'skipped'
+        run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -51,6 +68,9 @@ jobs:
           suite = parse(result).getroot()
           assert suite.get('tests') == '1' and suite.get('skipped') == '0', 'Live test did not execute'
           evidence = re.search(r'LIVE_DECISION verified [a-z0-9._:/-]+ openrouter click book-hours cost_usd=(?:unknown|[0-9.eE+-]+)', suite.findtext('system-out', ''))
+          if not evidence:
+              failure = re.search(r'LIVE_DECISION refused HTTP [0-9]{1,3} (?:privacy_policy|rate_limit|invalid_key|endpoint|provider_refusal)', suite.findtext('system-out',''))
+              if failure: print(failure.group(0))
           assert evidence, 'Live result missing'
           print(evidence.group(0))
           PY

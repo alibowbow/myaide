@@ -412,11 +412,11 @@ public class AdaptiveDecisionTests {
                                                 && m.free()
                                                 && m.prices().containsKey("prompt")
                                                 && m.prices().containsKey("completion"))
-                        .findFirst()
-                        .orElseThrow();
+                        .toList();
+        assertFalse("Free, explicitly priced endpoint required", free.isEmpty());
         store.openrouterModels.kept =
                 OpenRouterCatalog.synced(
-                        store.openrouterModels.kept, List.of(free), System.currentTimeMillis());
+                        store.openrouterModels.kept, free, System.currentTimeMillis());
         store.settings.edit().putBoolean(DecisionIntelligence.FREE, true).commit();
         var document =
                 obj(
@@ -458,17 +458,36 @@ public class AdaptiveDecisionTests {
         assertTrue(
                 "The native gate must offer the requested control", choices.containsKey("click_0"));
         var request = DecisionBrowser.request(goal, List.of(), document, choices);
-        var answer = BrowserAgent.browserDecision(store, request, null, "live-free-smoke");
+        JSONObject answer;
+        try {
+            answer = BrowserAgent.browserDecision(store, request, null, "live-free-smoke");
+        } catch (DecisionPicture.Refused refused) {
+            String detail = String.valueOf(refused.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            String reason =
+                    detail.contains("data policy") || detail.contains("privacy")
+                            ? "privacy_policy"
+                            : detail.contains("rate limit")
+                                    ? "rate_limit"
+                                    : detail.contains("user not found")
+                                            ? "invalid_key"
+                                            : detail.contains("endpoint")
+                                                    ? "endpoint"
+                                                    : "provider_refusal";
+            System.out.println("LIVE_DECISION refused HTTP " + refused.status + " " + reason);
+            throw new AssertionError("Decision HTTP " + refused.status + " " + reason);
+        }
+        String selected = answer.getString("_model");
+        assertTrue(free.stream().anyMatch(m -> m.id().equals(selected)));
         var picked = DecisionBrowser.pick(answer, document, choices);
         assertNotNull("Live response must produce a confident browser action", picked.action());
         assertEquals("click", picked.action().getString("action"));
         assertEquals("book-hours", picked.action().getString("ref"));
         assertEquals("library-test", picked.action().getString("document"));
         var usage = OpenRouterDecisions.cost(answer);
-        if (free.id().matches("[a-z0-9._:/-]{1,120}"))
+        if (selected.matches("[a-z0-9._:/-]{1,120}"))
             System.out.println(
                     "LIVE_DECISION verified "
-                            + free.id()
+                            + selected
                             + " openrouter click book-hours cost_usd="
                             + (Double.isFinite(usage) ? Double.toString(usage) : "unknown"));
         assertTrue(
