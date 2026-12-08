@@ -126,8 +126,9 @@ android {
         // 0.4.802: 0.4.801과 같음 · 0.4.801은 APK를 묶다 Maven Central이 geckoview 파일에 429(요청이 너무 많음)를 돌려줘 나가지 않음
         // 0.4.806: OpenRouter 디시전(넷째 디시전, 고르는 방식 여섯·이 폰 기록으로), OpenRouter 모델 목록 자동 갱신(6시간마다·실패하면 지난 목록), 설정 → 음성 대화 · 조작 → 디시전 페이지;
         // 실제 OpenRouter 목록으로 맞춤: 디시전은 디시전 API를 서비스하는 모델만(clairic 빼기), 요청당 가격도 가격, 0.4.805 빌드의 같은 ms 실패 줄
-        versionCode 831
-        versionName '0.4.806'
+        // 0.4.808: OpenRouter는 디시전에만 (모델 목록은 키 없이, 다음 페이지는 목록 주소만, check_openrouter_calls)
+        versionCode 833
+        versionName '0.4.808'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
