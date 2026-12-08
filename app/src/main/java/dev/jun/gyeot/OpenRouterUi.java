@@ -24,8 +24,17 @@ final class OpenRouterUi {
         boolean on = o.connected();
         OpenRouterKey.Info info = o.info;
         String label = info == null || info.label().isBlank() || info.label().startsWith("sk-or-") ? "" : " · " + info.label();
-        page.addView(ui.statusCard(R.drawable.ic_key, Ui.INDIGO, on ? "연결됨" : "연결 안 됨",
+        // Which it is when OpenRouter 디시전 cannot be asked (2026-12-09, 준: "키 잘 작동하는데 왜 안된다그래?"): the key OpenRouter does
+        // not know, a management key, or a key it knows that only the 디시전 refused; the key's last four to find it on OpenRouter.
+        String title = !on ? "연결 안 됨" : o.rejected() ? (OpenRouterKey.MANAGEMENT.equals(o.rejectedWhy()) ? "관리용 키" : "키 거절됨") : o.decisionsDown() ? "연결됨 · 디시전 거절 중" : "연결됨";
+        page.addView(ui.statusCard(R.drawable.ic_key, Ui.INDIGO, title,
             on ? OpenRouterKey.masked(o.key()) + label : "키 하나로 여러 회사의 모델을 쓰는 OpenRouter의 API 키를 넣어 둬요", null));
+        if (on && !o.downWhy().isBlank()) {
+            TextView down = ui.label(o.downWhy(), 13, Ui.TEXT); down.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); page.addView(down);
+            String mine = OpenRouterKey.masked(o.key());
+            TextView find = ui.quietRow("OpenRouter의 API Keys에서 " + (mine.isEmpty() ? "이" : mine) + " 키 찾아보기 ›", () -> open(activity, OpenRouterKey.KEYS));
+            find.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); page.addView(find);
+        }
         if (!o.notice.isBlank()) { TextView notice = ui.label(o.notice, 13, Ui.TEXT); notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); page.addView(notice); }
         page.addView(ui.sectionHeader("API 키"));
         if (!on) {
@@ -40,7 +49,7 @@ final class OpenRouterUi {
             LinearLayout spent = ui.group();
             // A short title and its note under it (the cap, the free models' reset); the row reads the key again (the refresh mark).
             String money = OpenRouterKey.spendTitle(info), free = OpenRouterKey.freeTitle(info);
-            String said = o.reading ? "읽는 중…" : !o.why.isBlank() ? o.why : money.isEmpty() ? "눌러서 읽어요" : OpenRouterKey.spendNote(info);
+            String said = o.reading ? "읽는 중…" : !o.why.isBlank() && !o.why.equals(o.downWhy()) ? o.why : money.isEmpty() ? "눌러서 읽어요" : OpenRouterKey.spendNote(info);
             android.widget.ImageView again = new android.widget.ImageView(activity); again.setImageResource(R.drawable.ic_refresh);
             again.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.MUTED)); again.setAlpha(0.7f); again.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             again.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));

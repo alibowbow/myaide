@@ -150,7 +150,7 @@ final class DecisionIntelligence {
     private List<ModelIntelligenceProfile> profiles(boolean connectedOnly) {
         Map<String, List<Endpoint>> groups = new LinkedHashMap<>();
         Map<String, OpenRouterCatalog.Model> metadata = new HashMap<>();
-        boolean router = store.openrouter.connected() && !store.openrouter.rejected();
+        boolean router = store.openrouter.connected() && store.openrouter.downWhy().isEmpty();
         var info = store.openrouter.info;
         for (var m : store.openrouterModels.kept.models()) {
             if (!m.decision() || m.gone()) continue;
@@ -509,7 +509,7 @@ final class DecisionIntelligence {
                         || !current.decision()
                         || !matchesCatalog(e, current)
                         || !current.prices().equals(e.prices())
-                        || store.openrouter.rejected()) continue;
+                        || !store.openrouter.downWhy().isEmpty()) continue;
             }
             double reserve = route.estimate();
             if (reserve > remaining) continue;
@@ -878,7 +878,7 @@ final class DecisionIntelligence {
                         ? !store.openrouterModels.autoBench()
                         : limit(EVAL, 0) <= 0 || freeOnly()) continue;
                 if (e.provider().equals(OR)
-                        && (store.openrouter.rejected()
+                        && (!store.openrouter.downWhy().isEmpty()
                                 || VoiceControlService.openrouterDecisionKey
                                         .apply(store)
                                         .isBlank())) continue;

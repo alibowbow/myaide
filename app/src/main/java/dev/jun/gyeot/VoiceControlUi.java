@@ -11,6 +11,7 @@ import dev.jun.gyeot.core.VoiceControl;
 import dev.jun.gyeot.core.DecisionModels;
 import dev.jun.gyeot.core.DecisionRegistry;
 import dev.jun.gyeot.core.OpenRouterCatalog;
+import dev.jun.gyeot.core.OpenRouterKey;
 import dev.jun.gyeot.core.WorkBook;
 
 /**
@@ -235,7 +236,7 @@ final class VoiceControlUi {
         OpenRouterModels models = store.openrouterModels;
         if (!store.openrouter.connected()) return new ModelPopover.Pick("OpenRouter", "키 필요", false, () -> openKey(activity, store, j), java.util.List.of());
         // A key OpenRouter refused ("User not found.": deleted or pasted wrong): the row says so and opens the key sheet.
-        if (store.openrouter.rejected()) return new ModelPopover.Pick("OpenRouter", "키 거절됨 · 다시 넣기", false, () -> OpenRouterUi.keySheet(activity, new Ui(activity), store), java.util.List.of());
+        if (store.openrouter.rejected()) return new ModelPopover.Pick("OpenRouter", OpenRouterKey.MANAGEMENT.equals(store.openrouter.rejectedWhy()) ? "관리용 키 · 일반 키 넣기" : "키 거절됨 · 다시 넣기", false, () -> OpenRouterUi.keySheet(activity, new Ui(activity), store), java.util.List.of());
         java.util.List<OpenRouterCatalog.Model> list = models.choices();
         java.util.List<ModelPopover.Pick> side = new java.util.ArrayList<>();
         if (list.isEmpty()) {

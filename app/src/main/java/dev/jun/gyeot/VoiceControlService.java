@@ -108,6 +108,11 @@ public final class VoiceControlService extends Service {
     static boolean liquidJudging(AppStore store) { return dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(judging(store)); }
     static boolean aiAuto(AppStore store) { judgeChosen(store); return store.settings.getBoolean(AI_AUTO, true); }
     static void aiAuto(AppStore store, boolean on) { store.settings.edit().putBoolean(AI_AUTO, on).apply(); }
+    /** The bubble's note under the AI when OpenRouter 디시전 cannot be asked: the key refused, or only the 디시전 refusing it for now. */
+    static String openRouterNote(AppStore store) {
+        if (store.openrouter.rejected()) return dev.jun.gyeot.core.OpenRouterKey.MANAGEMENT.equals(store.openrouter.rejectedWhy()) ? " · OpenRouter 관리용 키" : " · OpenRouter 키 거절됨";
+        return store.openrouter.decisionsDown() ? " · OpenRouter 디시전 거절 중" : "";
+    }
     /** Whether a judge can be used now: its key is saved. */
     static boolean judgeUsable(AppStore store, dev.jun.gyeot.core.DecisionModels.Judge judge) {
         return switch (judge.engine()) {
@@ -1090,7 +1095,7 @@ public final class VoiceControlService extends Service {
             dev.jun.gyeot.core.DecisionModels.Judge gone = dev.jun.gyeot.core.DecisionModels.byKey(judgeChosen(store));
             if (gone != null) store.phoneLog("  · 음성조작 · " + (WorkBook.OPENAI.equals(gone.engine()) ? "OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요"
                 : dev.jun.gyeot.core.DecisionModels.LIQUID.equals(gone.engine()) ? "Liquid 키가 없어서 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI"
-                : dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(gone.engine()) ? "OpenRouter 디시전을 못 써요 · " + (store.openrouter.rejected() ? store.openrouter.rejectedWhy() + " · 설정 → AI 연결 → OpenRouter에서 키를 다시 넣어 주세요" : store.openrouter.connected() ? store.openrouterModels.pick().why() : "설정 → AI 연결 → OpenRouter에서 키를 넣어 주세요") : "Gemini 키가 없어서 Gemini 디시전을 못 써요 · 설정 → AI 연결 → Gemini")
+                : dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(gone.engine()) ? "OpenRouter 디시전을 못 써요 · " + (store.openrouter.rejected() ? store.openrouter.rejectedWhy() + " · 설정 → AI 연결 → OpenRouter에서 키를 다시 넣어 주세요" : store.openrouter.decisionsDown() ? store.openrouter.downWhy() : store.openrouter.connected() ? store.openrouterModels.pick().why() : "설정 → AI 연결 → OpenRouter에서 키를 넣어 주세요") : "Gemini 키가 없어서 Gemini 디시전을 못 써요 · 설정 → AI 연결 → Gemini")
                 + (engine.isEmpty() ? "" : " · " + (aiAuto(store) ? "무료 AI가 판단" : shortName(engine, model) + "가 판단")));
         }
         if (engine.isEmpty() && judge == null) { failed(VoiceControl.NO_AI, ""); return; }
@@ -1099,7 +1104,7 @@ public final class VoiceControlService extends Service {
         boolean openrouter = judge != null && dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(judge.engine());
         // OpenRouter 디시전 chosen with a key OpenRouter refused: the AI judges, and the bubble says why under its name each time
         // (2026-12-09: "User not found." on every utterance, the bubble showing only GPT-6.1 Terra).
-        String keyNote = judge == null && dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(judgeChosen(store)) && store.openrouter.rejected() ? " · OpenRouter 키 거절됨" : "";
+        String keyNote = judge == null && dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(judgeChosen(store)) ? openRouterNote(store) : "";
         String who = judge == null ? shortName(engine, model) + keyNote : liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : openrouter ? dev.jun.gyeot.core.OpenRouterDecisions.LABEL : DECISION;
         stage(VoiceSteps.Stage.THINKING, who);
         String input = VoiceControl.input(moment(nav), words);
@@ -1121,7 +1126,7 @@ public final class VoiceControlService extends Service {
                     who = shortName(engine, model);
                     store.phoneLog("  · 음성조작 " + (liquid ? "Liquid " : openrouter ? "OpenRouter " : WorkBook.OPENAI.equals(judge.engine()) ? "GPT " : "") + "디시전 확신 없음 → " + who);
                     t.how = DECISION + "→" + who;
-                    if (openrouter && store.openrouter.rejected()) who += " · OpenRouter 키 거절됨";
+                    if (openrouter) who += openRouterNote(store);
                     stage(VoiceSteps.Stage.THINKING, who);
                     answer = llm(engine, model, effort, input, mine);
                 }
@@ -1470,8 +1475,8 @@ public final class VoiceControlService extends Service {
             store.phoneLog("  · 음성조작 · OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요 · 무료 AI가 판단");
             return UNSURE;
         }
-        if (openrouter && (store.openrouter.rejected() || openrouterDecisionKey.apply(store).isBlank())) {
-            String why=store.openrouter.rejected() ? "OpenRouter가 이 키를 모른대요 · 키를 다시 넣어 주세요" : "OpenRouter 키가 없어요";
+        if (openrouter && (!store.openrouter.downWhy().isEmpty() || openrouterDecisionKey.apply(store).isBlank())) {
+            String why=store.openrouter.downWhy().isEmpty() ? "OpenRouter 키가 없어요" : store.openrouter.downWhy();
             store.phoneLog("  · 음성조작 · OpenRouter 디시전을 못 써요 · " + why + " · 무료 AI가 판단");
             return UNSURE;
         }

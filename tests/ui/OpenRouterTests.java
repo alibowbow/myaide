@@ -127,6 +127,14 @@ public class OpenRouterTests {
         assertEquals("nothing asked for what is no OpenRouter key", 1, asked[0]);
         assertTrue(store().openrouter.notice.contains("sk-or-"));
         store().openrouter.notice = "";
+        // A management key (OpenRouter's key answer knows it, its model endpoints and so the 디시전 refuse it): not kept, said so.
+        int[] manage = {0};
+        OpenRouterAccount.reader = k -> { manage[0]++; try { return new OpenRouterAccount.Read(200, new JSONObject("{\"data\":{\"label\":\"sk-or-v1-aaa...aaaa\",\"usage\":0,\"is_management_key\":true}}")); } catch (Exception e) { throw new RuntimeException(e); } };
+        store().openrouter.save("sk-or-v1-" + "a".repeat(64));
+        assertTrue("asked once", waitFor(() -> manage[0] == 1 && !store().openrouter.busy));
+        assertFalse("a management key is not kept", store().openrouter.connected());
+        assertTrue(store().openrouter.notice, store().openrouter.notice.contains("관리용(Management) 키") && store().openrouter.notice.contains("저장하지 않았어요"));
+        store().openrouter.notice = "";
 
         // With a key: read as the page opens, what OpenRouter says of it shown.
         keyed();
@@ -157,6 +165,17 @@ public class OpenRouterTests {
         assertTrue(waitFor(() -> asked[0] == 4 && !store().openrouter.reading));
         assertTrue("why kept · " + store().openrouter.why, store().openrouter.why.contains("닿지 못했어요"));
         assertNotNull("what was read stays", store().openrouter.info);
+        // Only the 디시전 refusing a key OpenRouter knows (준, 2026-12-09: "키 잘 작동하는데 왜 안된다그래?"): the page says which,
+        // with the key's last four to find it on OpenRouter's keys page.
+        OpenRouterAccount.reader = k -> { asked[0]++; try { return new OpenRouterAccount.Read(200, new JSONObject(ANSWER)); } catch (Exception e) { throw new RuntimeException(e); } };
+        store().openrouter.decisionRefused("sk-or-v1-" + "0".repeat(60) + "1c96", "User not found.", null);
+        assertTrue("the key's answer asked", waitFor(() -> !store().openrouter.checking));
+        assertFalse(store().openrouter.rejected()); assertTrue(store().openrouter.decisionsDown());
+        a = page("openrouter"); settle(a); decor = a.getWindow().getDecorView();
+        assertNotNull("the title says the 디시전 refuses", starts(decor, "연결됨 · 디시전 거절 중"));
+        assertNotNull("and that the key is known", has(decor, "키는 OpenRouter가 알아요"));
+        assertNotNull("where to find the key", has(decor, "API Keys에서"));
+        tall(a, "openrouter_decision_refused" + suffix);
 
         // 연결 해제 asks once, then the key is gone.
         a = page("openrouter");

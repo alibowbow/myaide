@@ -33,7 +33,7 @@ public final class OpenRouterKey {
 
     /** What OpenRouter said of the key; NaN for a number it did not give, -1 for a count it did not give. */
     public record Info(String label, double usage, double limit, double remaining, String reset, boolean freeTier,
-                       long freeUsed, long freeLimit, long freeRemaining) {
+                       long freeUsed, long freeLimit, long freeRemaining, boolean management, String expires) {
         public boolean capped() { return !Double.isNaN(limit); }
         public boolean freeCounted() { return freeLimit >= 0; }
     }
@@ -52,8 +52,39 @@ public final class OpenRouterKey {
         }
         double limit = number(d, "limit"), remaining = number(d, "limit_remaining");
         if (Double.isNaN(remaining) && !Double.isNaN(limit) && !Double.isNaN(number(d, "usage"))) remaining = Math.max(0, limit - number(d, "usage"));
+        // is_management_key (is_provisioning_key, its old name): a key for managing the account, which OpenRouter does not take on its
+        // model endpoints ("Management keys cannot be used to make API calls to OpenRouter's completion endpoints"), the 디시전 one too.
+        boolean management = d.optBoolean("is_management_key", false) || d.optBoolean("is_provisioning_key", false);
         return new Info(d.optString("label", "").strip(), number(d, "usage"), limit, remaining, d.isNull("limit_reset") ? "" : d.optString("limit_reset", "").strip(),
-            d.optBoolean("is_free_tier", false), used, cap, left);
+            d.optBoolean("is_free_tier", false), used, cap, left, management, d.isNull("expires_at") ? "" : d.optString("expires_at", "").strip());
+    }
+
+    /** A management key: kept from the 디시전, said so where the key is put and on its page. */
+    public static final String MANAGEMENT = "관리용(Management) 키예요 · 디시전 같은 모델 호출에는 못 써요 · OpenRouter의 API Keys에서 만든 일반 키를 넣어 주세요";
+
+    /**
+     * What a 디시전's 401 meant, read with the key's own answer (GET /api/v1/key, no charge) asked right after it (2026-12-09: "User
+     * not found." on every utterance while 준 said "키 잘 작동하는데"): OpenRouter does not know the key either (KEY_UNKNOWN: the
+     * key was deleted, disabled or pasted wrong), it knows it as a management key (MANAGEMENT: its page reads, models refuse it), it
+     * knows it as a key for models (KEY_FINE: only the 디시전 refused it, so the key is not called wrong), or it could not be asked.
+     */
+    public enum After401 { KEY_UNKNOWN, MANAGEMENT, KEY_FINE, UNCHECKED }
+    public static After401 after401(int keyStatus, Info info) {
+        if (refused(keyStatus)) return After401.KEY_UNKNOWN;
+        if (keyStatus == 200 && info != null) return info.management() ? After401.MANAGEMENT : After401.KEY_FINE;
+        return After401.UNCHECKED;
+    }
+    /** The phone log's line for it: what OpenRouter said of the key and which key the app holds (its start and last four). */
+    public static String after401Line(After401 v, String masked, Info info, String said) {
+        String key = masked == null || masked.isBlank() ? "" : " · 앱의 키 " + masked;
+        String named = info == null || info.label().isBlank() ? "" : " (OpenRouter의 이름 " + info.label() + ")";
+        String d = said == null || said.isBlank() ? "" : " · 디시전이 받은 말: " + said;
+        return switch (v) {
+            case KEY_UNKNOWN -> "OpenRouter 디시전 401 뒤 키 확인 · 키 확인도 거절됐어요: OpenRouter가 이 키를 몰라요(지웠거나 꺼졌거나 잘못 붙여 넣은 키)" + key + d;
+            case MANAGEMENT -> "OpenRouter 디시전 401 뒤 키 확인 · " + MANAGEMENT + key + named;
+            case KEY_FINE -> "OpenRouter 디시전 401 뒤 키 확인 · 키는 OpenRouter가 알아요 · 디시전만 이 키를 거절했어요" + key + named + d;
+            case UNCHECKED -> "OpenRouter 디시전 401 뒤 키 확인 · OpenRouter에 묻지 못했어요" + key + d;
+        };
     }
     private static double number(JSONObject o, String key) {
         if (o == null || !o.has(key) || o.isNull(key)) return Double.NaN;

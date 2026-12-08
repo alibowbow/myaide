@@ -116,7 +116,17 @@ public final class OpenRouterDecisions {
         JSONObject e = response.optJSONObject("error");
         String text = e != null ? e.optString("message") : response.optString("error");
         if (text.isBlank()) text = response.optString("message");
-        return text == null ? "" : text.strip();
+        text = text == null ? "" : text.strip();
+        // Which provider said it, when OpenRouter passes a provider's refusal on (error.metadata.provider_name, raw): a 401 from
+        // the provider behind a model is not OpenRouter refusing the key.
+        JSONObject meta = e == null ? null : e.optJSONObject("metadata");
+        if (meta != null) {
+            String provider = meta.optString("provider_name", "").strip(), raw = meta.optString("raw", "").strip().replaceAll("\\s+", " ");
+            if (raw.length() > 80) raw = raw.substring(0, 80) + "…";
+            if (!provider.isEmpty()) text += (text.isEmpty() ? "" : " · ") + "제공자 " + provider;
+            if (!raw.isEmpty()) text += (text.isEmpty() ? "" : " · ") + raw;
+        }
+        return text;
     }
     /** What a failed answer means, said briefly (the key, credits, the model, the shape). */
     public static String refusal(int status, String said) {
