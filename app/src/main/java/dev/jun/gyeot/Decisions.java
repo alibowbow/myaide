@@ -45,7 +45,9 @@ final class Decisions {
     }
     /** Whether 음성조작 judges with GPT 디시전 (read from its saved selection without making one). */
     static boolean controlGpt(AppStore store) {
+        if (dev.jun.gyeot.core.DecisionChoice.GPT.equals(store.settings.getString(VoiceControlService.JUDGE, ""))) return true;
         try {
+            // A choice kept as it was before 음성조작's judge had a place of its own (VoiceControlService.JUDGE).
             JSONObject saved = new JSONObject(store.settings.getString("voiceControlModels", "{}"));
             JSONObject models = saved.optJSONObject("models");
             return WorkBook.OPENAI.equals(saved.optString("engine")) && models != null && dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID.equals(models.optString(WorkBook.OPENAI));

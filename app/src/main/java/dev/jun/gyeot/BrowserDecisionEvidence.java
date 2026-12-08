@@ -239,6 +239,10 @@ final class BrowserDecisionEvidence {
             if(!java.util.Set.of("scripted","fragment").contains(target.optString("navigation_kind")))return false;
         }
         if("tab".equals(role))return true;
+        // A button that only opens a page to read, as a link does ("목록보기" on a post, "댓글 보기", "결제 내역"): a read-only task
+        // goes on through it (2026-12-08 18:40: dcinside's 「목록보기」 was refused "읽기만 요청하셔서", and the task went back and
+        // forth by 뒤로 instead). A form's submit button stays fenced.
+        if(!"submit".equalsIgnoreCase(type) && AutomationGate.readNavigationLabel(label))return true;
         // A control named for a file ("국어영역_문제지.pdf"), or a download control when the user asked for files, fetches a
         // file: a read of the page's own documents, as a link to one is.
         if(fileControl(label) || downloadControl(label) && asksFiles(words))return true;
@@ -285,7 +289,7 @@ final class BrowserDecisionEvidence {
         return target != null && "a".equalsIgnoreCase(target.optString("tag")) && url.equals(target.optString("href"))
             && AutomationGate.readNavigationLabel(target.optString("label")) && !AutomationGate.forbiddenUrl(url);
     }
-    private static final java.util.regex.Pattern MENU_LABEL = java.util.regex.Pattern.compile("(?:canvas|캔버스|tools?|도구|menu|메뉴|more|더보기|더\\s*보기|close|닫기|뒤로|back|forward|다음|advanced|고급|개념\\s*글|최신순|전체|공지|베스트|인기\\s*글?|추천\\s*글?|최신\\s*글?|펼치기|접기|이전\\s*페이지|다음\\s*페이지|show more|load more|see more)");
+    private static final java.util.regex.Pattern MENU_LABEL = java.util.regex.Pattern.compile("(?:canvas|캔버스|tools?|도구|menu|메뉴|more|더보기|더\\s*보기|close|닫기|뒤로|back|forward|다음|advanced|고급|개념\\s*글|최신순|전체|공지|베스트|인기\\s*글?|추천\\s*글?|최신\\s*글?|펼치기|접기|이전\\s*페이지|다음\\s*페이지|이전\\s*글|다음\\s*글|윗\\s*글|아랫\\s*글|목록|목록\\s*보기|글\\s*목록|전체\\s*글|원문\\s*보기|본문\\s*보기|댓글\\s*보기|댓글|맨\\s*위로|top|show more|load more|see more|previous|next|list)");
     /**
      * A routine step that changes nothing when repeated, so the engine keeps no fence for it: a click on a link, a tab, a
      * menu or a file control, or Tab/Escape. A generation submit, Enter and typing stay fenced even when routine.

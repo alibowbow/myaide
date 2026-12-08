@@ -262,6 +262,30 @@ public final class PhoneTools {
             + "‘확인하지 못했지만’으로 시작해서, 실제로 실행한 동작" + (actions > 0 ? "(" + actions + "개)" : "") + "과 확인하지 못한 점만 한두 문장으로 말하세요. 끝났다고 단정하지 마세요. "
             + quoted(proposed);
     }
+    /**
+     * An error of a phone step as 준 hears or reads it: the sentences that tell a model which tool to call next
+     * ("phone_screen으로 다시 읽어 주세요", "app_open_screen을 사용하세요") taken out (2026-12-08 18:37: "개념글 못 눌렀어요. 화면이
+     * 바뀌었거나 읽은 지 오래됐어요. phone_screen으로 다시 읽어 주세요." was said aloud). What is left is the reason; with none left,
+     * a plain one.
+     */
+    public static String forOwner(String error) {
+        if (error == null || error.isBlank()) return "";
+        String s = TOOL_SENTENCE.matcher(error).replaceAll(" ").replaceAll("\\s{2,}", " ").strip();
+        s = s.replaceAll("^[·,\\s]+|[·,\\s]+$", "");
+        return s.isEmpty() ? "그 단계를 하지 못했어요." : s;
+    }
+    private static final java.util.regex.Pattern TOOL_SENTENCE = java.util.regex.Pattern.compile("[^.!?。\\n]*(?<![A-Za-z])(?:phone|app|browser|web)_[a-z_]+[^.!?。\\n]*[.!?。]?");
+    /** Whether a step's error says the screen changed under it (it ran nothing: read again and press the same thing). */
+    public static boolean staleScreen(String error) {
+        return error != null && (error.contains("화면이 바뀌었") || error.contains("읽은 지 오래") || error.contains("다른 화면으로 바뀌었") || error.contains("더 이상 화면에 없어요"));
+    }
+    /** What a job says it did not do: the gate's refusal, else the last step's own error (never the money-and-deletion line for a
+     * step that only failed: 2026-12-08 18:31, "추천 보여줘" on 메타 레이더 ended "결제·송금 … 자동으로 하지 않아요"). */
+    public static String notDone(String refusal, String lastError) {
+        if (refusal != null && !refusal.isBlank()) return forOwner(refusal);
+        if (lastError != null && !lastError.isBlank()) return forOwner(lastError);
+        return NOT_RUN;
+    }
     /** A phone_action did not run: the local gate refused it, or it failed before running (user-facing, also the GPT task's note). */
     public static final String NOT_RUN = "폰 동작 중 실행하지 않은 것이 있어요. 결제·송금, 말하지 않은 삭제·전체 삭제 같은 일은 자동으로 하지 않아요.";
     /** A later report for the same words after a step that did not run: one short spoken line, never the held claim. */

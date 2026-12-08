@@ -1484,6 +1484,15 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#guide'
 // ── one theme ────────────────────────────────────────────────
 function closeDetail() { $('#detail').classList.remove('on'); S.detailId = null; document.body.style.overflow = ''; if (location.hash) history.replaceState(null, '', location.pathname); }
 window.radarOpen = id => openDetail(id);
+// A tab by its name or id (음성조작's "추천 보여줘": MetaRadarActivity.TABS); the theme sheet closes first. true when there is one.
+window.radarTab = name => {
+  const alias = {'추천 종목': 'picks'};
+  const t = TABS.find(x => x[0] === name || x[1] === name || x[0] === alias[name]);
+  if (!t) return false;
+  if (S.detailId) closeDetail();
+  S.tab = t[0]; keep('tab', t[0]); drawTabs(); show(); window.scrollTo(0, 0);
+  return true;
+};
 // How the look went, said (it said '조사를 마쳤어요' after a failure too): done, or why not.
 window.radarResearched = (id, said) => { S.asking = null; drawRunning(); toast(said || '조사를 마쳤어요'); load(true); };
 async function openDetail(id, quiet) {

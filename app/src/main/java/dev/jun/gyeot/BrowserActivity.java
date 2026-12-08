@@ -1336,8 +1336,18 @@ public final class BrowserActivity extends Activity {
         dev.jun.gyeot.core.BrowserSpoken.Order o = dev.jun.gyeot.core.BrowserSpoken.of(words);
         if (o == null) {
             String tabName = dev.jun.gyeot.core.BrowserSpoken.switchTab(words);
-            if (tabName.isEmpty()) return false;
-            return switchTabByName(tabName);
+            if (!tabName.isEmpty()) return switchTabByName(tabName);
+            // A site said whole ("새 탭에서 특이점이 온다 갤러리 들어가죠", "루리웹 들어가 줘"): gone to here, with no AI (준: "새탭 띄우는
+            // 것 사이트 들어가는 것은 직접할 수 있는 것임에도 … ai대화탭을 열어서 명령내림").
+            dev.jun.gyeot.core.BrowserSpoken.Go go = dev.jun.gyeot.core.BrowserSpoken.go(words);
+            if (go == null) return false;
+            String url = dev.jun.gyeot.core.BrowserSpoken.address(go);
+            try {
+                saveDraft(); if (dictation != null) dictation.cancel(); hideKeyboard();
+                if (go.newTab()) engine.newTab(url, true); else engine.navigate(url);
+            } catch (Exception refused) { toast(refused.getMessage()); return true; }
+            toast((go.newTab() ? "새 탭에서 ‘" : "‘") + go.name() + "’ 열었어요");
+            return true;
         }
         boolean done = true;
         switch (o) {

@@ -73,14 +73,18 @@ final class ModelPopover {
     /** Rows of this screen's own under 모델 설정 (메타 레이더's 자동 and 실패하면): {title, value, on, action, picks or null}. */
     private final List<Object[]> extras = new java.util.ArrayList<>();
     /** A row that does one thing (a check when it is the one in effect); the menu closes. */
-    ModelPopover extra(String title, String value, boolean on, Runnable action) { extras.add(new Object[]{title, value, on, action, null, false}); return this; }
+    ModelPopover extra(String title, String value, boolean on, Runnable action) { extras.add(new Object[]{title, value, on, action, null}); return this; }
     /** A row that opens a side card of picks, as 생각 깊이 does; a pick closes the menu. */
-    ModelPopover extraSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks, false}); return this; }
+    ModelPopover extraSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks}); return this; }
     /**
-     * A side card of picks that heads the menu's rows, above 생각 깊이 and 다른 AI: 음성조작's 디시전 (core/DecisionModels), the
-     * judges of several AIs gathered in one card.
+     * A first page before the AI's own (음성조작: its judge first, its AI apart; 준: "음성조작은 디시전을 메인으로 하고 디시전은
+     * 다른 모델이랑 같이 두지마"): a caption, the picks with a check on the one in use, and one row that turns the card to the
+     * AI's page, whose head is ‹ that row's title and whose first row is the 자동 pick (null: none), above its models.
      */
-    ModelPopover leadSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks, true}); return this; }
+    record Front(String title, List<Pick> picks, String aiTitle, String aiValue, Pick auto) {}
+    private Front front;
+    private boolean onAi;
+    ModelPopover front(Front page) { front = page; return this; }
     /** Runs when the model or level already chosen is chosen again (a screen where that means "this one, not the app's pick"). */
     private Runnable same;
     ModelPopover onSame(Runnable then) { same = then; return this; }
@@ -153,14 +157,16 @@ final class ModelPopover {
     private void place(View anchor, int width) {
         int[] at = new int[2]; anchor.getLocationOnScreen(at);
         chipRight = at[0] + anchor.getWidth(); chipTop = at[1]; chipBottom = at[1] + anchor.getHeight(); host = anchor.getRootView();
-        int height = measure(width);
+        int height = measure(width), tallest = height;
+        // A menu of two pages (Front) is placed for the taller one, so turning to the AI's page never lays the card over its chip.
+        if (front != null) { onAi = !onAi; main(); tallest = Math.max(tallest, measure(width)); onAi = !onAi; main(); height = measure(width); }
         // Above unless the tallest page (the models) would not fit there; fitting on neither side (a chip in the middle of a short
         // window: 음성조작 모드's model button on a Fold held sideways), on the roomier side, cut to it (its rows scroll): the card
         // never lies over its chip.
         android.graphics.Rect s = screen();
         int roomAbove = chipTop - ui.dp(8) - (s.top + ui.dp(48)), roomBelow = s.bottom - ui.dp(12) - (chipBottom + ui.dp(8));
-        below = height > roomAbove && roomBelow > roomAbove;
-        if (height > roomAbove && height > roomBelow) { room = Math.max(ui.dp(160), Math.max(roomAbove, roomBelow)); height = Math.min(height, room); }
+        below = tallest > roomAbove && roomBelow > roomAbove;
+        if (tallest > roomAbove && tallest > roomBelow) { room = Math.max(ui.dp(160), Math.max(roomAbove, roomBelow)); height = Math.min(height, room); }
         window.setHeight(height);
         int[] xy = position(width, height);
         window.showAtLocation(host, Gravity.NO_GRAVITY, xy[0], xy[1]);
@@ -191,23 +197,31 @@ final class ModelPopover {
 
     /** The AI's models (all of them), then depth, other AIs, everything, team. */
     private void main() {
+        if (front != null && !onAi) { frontPage(); return; }
         card.removeAllViews();
+        if (front != null) card.addView(back(front.aiTitle()));
         String engine = selection.engine(), current = selection.model(engine);
-        // The chosen model's rough price beside its AI's name (core/Prices: "Claude · 100만 토큰 $4/$20", "ChatGPT · 구독", "NVIDIA NIM · 무료").
+        // The chosen model's rough price beside its AI's name (core/Prices: "Claude · 100만 토큰 $4/$20", "ChatGPT · 구독", "NVIDIA NIM · 무료");
+        // nothing where the table has no price (it said "요금 모름" there).
         String price = current.isBlank() ? "" : WorkBook.GEMINI.equals(engine) ? dev.jun.gyeot.core.Prices.geminiTag(current) : dev.jun.gyeot.core.Prices.tag(engine, store.usageRoute(engine), current, false, true);
+        if (price.equals("요금 모름")) price = "";
         card.addView(caption(WorkBook.author(engine) + (price.isEmpty() ? "" : " · " + price)));
         String note = catalog.note(engine);
         if (!note.isEmpty()) { TextView said = ui.text(note, 12, 450, MUTED); said.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(4)); said.setMaxLines(2); card.addView(said); }
+        if (front != null && front.auto() != null) { Pick auto = front.auto(); card.addView(choice(auto.label(), auto.detail(), auto.on(), () -> { dismiss(); auto.action().run(); })); }
+        boolean api = WorkBook.OPENAI.equals(engine); String group = null;
         JSONArray models = catalog.models(engine); boolean currentShown = false;
+        if (api) models = dev.jun.gyeot.core.OpenAiApiModels.grouped(models);
         LinearLayout list = ui.column();
         // Every model the AI offers, the card scrolling when they are many (준: "항상 모델 고르는 메뉴들을 보면 모델들이 다
-        // 누락되고 있어": the card showed five and kept the rest behind 더 많은 모델·설정; Antigravity twelve).
+        // 누락되고 있어": the card showed five and kept the rest behind 더 많은 모델·설정; Antigravity twelve). OpenAI API's in
+        // its groups, each under its name (core/OpenAiApiModels.group: GPT, 전문 모델, o 시리즈 …), its price quiet on the right.
         for (int i = 0; i < models.length(); i++) {
             JSONObject model = models.optJSONObject(i); if (model == null) continue;
             String id = model.optString("id");
             currentShown |= id.equals(current);
-            // OpenAI API: each model's price on the key, and that the plan has it too (OpenAiApiModels), quiet on the right.
-            String detail = WorkBook.OPENAI.equals(engine) ? apiDetail(model) : "";
+            String detail = api ? apiDetail(model) : "";
+            if (api) { String g = dev.jun.gyeot.core.OpenAiApiModels.group(id); if (!g.equals(group)) { group = g; list.addView(subhead(g)); } }
             list.addView(choice(catalog.label(engine, id), detail, marked && id.equals(current), () -> {
                 dismiss();
                 if (!id.equals(selection.model(engine))) confirm.accept(() -> {
@@ -222,7 +236,6 @@ final class ModelPopover {
         // past every model; a short one above them, as before.
         boolean longList = list.getChildCount() > LONG;
         if (!longList) { card.addView(list); card.addView(divider()); }
-        for (Object[] x : extras) if ((Boolean) x[5]) card.addView(extraRow(x));
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
             View[] depthRow = new View[1];
@@ -235,11 +248,33 @@ final class ModelPopover {
         card.addView(aiRow[0]);
         card.addView(row("모델 설정", "", true, () -> { dismiss(); more.run(); }));
         boolean under = false;
-        for (Object[] x : extras) if (!(Boolean) x[5]) { if (!under) { card.addView(divider()); under = true; } card.addView(extraRow(x)); }
+        for (Object[] x : extras) { if (!under) { card.addView(divider()); under = true; } card.addView(extraRow(x)); }
         // A screen without agent teams (마이튜브) passes no team: no row for it.
         if (team != null) { card.addView(divider()); card.addView(row("에이전트 팀", catalog.team(), true, () -> { dismiss(); team.run(); })); }
         if (longList) { card.addView(divider()); card.addView(list); }
         resize();
+    }
+    /** The first page (Front): its caption, its picks, and the row that turns the card to the AI's page. */
+    private void frontPage() {
+        card.removeAllViews();
+        card.addView(caption(front.title()));
+        for (Pick p : front.picks()) card.addView(choice(p.label(), p.detail(), p.on(), () -> { dismiss(); p.action().run(); }));
+        card.addView(divider());
+        card.addView(row(front.aiTitle(), front.aiValue(), true, () -> { closeSide(); onAi = true; main(); }));
+        resize();
+    }
+    /** ‹ and the AI page's name at its head: back to the first page. */
+    private View back(String title) {
+        LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(40)); row.setPadding(ui.dp(12), 0, ui.dp(14), 0); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(ui.text("‹", 20, 500, MUTED), new LinearLayout.LayoutParams(ui.dp(20), -2));
+        row.addView(ui.text(title, 14.5f, 600, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        row.setContentDescription("뒤로, " + title);
+        row.setOnClickListener(v -> { closeSide(); onAi = false; main(); }); Ui.pressable(row, true);
+        return row;
+    }
+    /** A group's name over its models (OpenAI API's GPT, 전문 모델 …): small and quiet, not a row to press. */
+    private TextView subhead(String value) {
+        TextView view = ui.text(value, 11.5f, 600, MUTED); view.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(2)); return view;
     }
     /** One of the screen's own rows: a single action, or a side card of picks. */
     private View extraRow(Object[] x) {
@@ -369,9 +404,11 @@ final class ModelPopover {
         view.setContentDescription(description); view.setOnClickListener(v -> action.run()); Ui.pressable(view, true);
         return view;
     }
-    /** OpenAI API's quiet word for a model: "구독에도" when ChatGPT's plan has it (free there), else its price on the key ("$0.1/$0.5"). */
+    /**
+     * OpenAI API's quiet word for a model: its price on the key, 100만 토큰 input/output ("$1.75/$14"), nothing when the table has
+     * none (준: "구독에도가 뭐야", "너무 이상한 표기법": it said "구독에도" on every model ChatGPT's plan has too).
+     */
     static String apiDetail(JSONObject model) {
-        if (model.optBoolean("inPlan")) return "구독에도";
         dev.jun.gyeot.core.Prices.Price price = dev.jun.gyeot.core.Prices.of(model.optString("id"));
         return price == null ? "" : price.pair();
     }

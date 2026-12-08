@@ -696,7 +696,8 @@ final class BuddyActs {
                 paused = DeviceActionRunner.run(context, pause, overlay).optBoolean("ok");
             } catch (Exception nothingPlaying) { /* nothing to stop */ }
         } else if (plan.pause() != null) paused = MediaNow.pauseOnly(context, plan.pause());
-        if (name.isEmpty() || name.contains("음악") || name.contains("배경")) LyriaPlayer.stopIfPlaying();
+        // The app's own background music only when it is named: "닫아 줘" closes the app in front, nothing else that plays.
+        if (name.contains("음악") || name.contains("배경")) LyriaPlayer.stopIfPlaying();
         String why = null;
         if (plan.pip()) {
             String whose = pkg.isEmpty() || dev.jun.gyeot.core.AppClose.meansPip(name) ? "" : pkg;
@@ -1299,6 +1300,13 @@ final class BuddyActs {
         String app = labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, exactOnly || !own.isEmpty());
         // No installed app, but this app's own screen by its whole name ("마이튜브 켜 줘", "브라우저 열어 줘"): there.
         if (app == null && !own.isEmpty()) return spoken.strip();
+        // "크롬 브라우저 열어줄래?" (2026-12-08 18:39: no app by that whole name, so 디시전 and a model took 13.8 s): the name
+        // without its kind word ("브라우저", "앱", "어플") is the app's.
+        if (app == null && !labels.isEmpty()) {
+            String bare = spoken == null ? "" : spoken.strip().replaceFirst("\\s*(?:웹\\s*)?(?:브라우저|앱|어플|어플리케이션|애플리케이션)$", "").strip();
+            if (!bare.isEmpty() && bare.length() < spoken.strip().length() && dev.jun.gyeot.core.AppNavigation.ownScreenNamed(bare).isEmpty())
+                app = dev.jun.gyeot.core.AppNames.one(bare, labels, APP_ALIASES, exactOnly);
+        }
         return app;
     }
     /**

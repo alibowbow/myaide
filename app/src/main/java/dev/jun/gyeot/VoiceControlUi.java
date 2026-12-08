@@ -30,8 +30,10 @@ final class VoiceControlUi {
     static String summary(AppStore store) {
         String stt = VoiceControl.sttShort(store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI));
         try {
-            ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store));
-            return (e.isEmpty() ? "AI 고르기" : new TeamRoster(store, s).label(e, s.model(e))) + " · 받아쓰기 " + stt;
+            DecisionModels.Judge judge = VoiceControlService.judgeNow(store);
+            if (judge != null) return judge.name() + " · 받아쓰기 " + stt;
+            ScopedModels s = ScopedModels.voiceControl(store); String[] ai = VoiceControlService.ai(store, s);
+            return (ai[0].isEmpty() ? "AI 고르기" : new TeamRoster(store, s).label(ai[0], ai[1])) + " · 받아쓰기 " + stt;
         } catch (Exception unavailable) { return "받아쓰기 " + stt; }
     }
 
@@ -135,13 +137,14 @@ final class VoiceControlUi {
         return live + " · 정해진 되묻는 말은 " + dev.jun.gyeot.core.AskVoice.VOICE + " 녹음을 저장해 바로 틀어요" + (n[0] < 0 ? "" : " (" + n[1] + "개 중 " + n[0] + "개)");
     }
     private ScopedModels models() { return ScopedModels.voiceControl(store); }
-    /** {name, thinking level} for the line; "AI 고르기" when no AI is chosen or connected. */
+    /** {name, thinking level} for the line: the judge, else the AI; "AI 고르기" when none is chosen or connected. */
     private String[] parts() {
         try {
-            if (VoiceControlService.liquidJudging(store)) return new String[]{dev.jun.gyeot.core.LiquidDecisions.LABEL, ""};
-            ScopedModels s = models(); String engine = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store));
+            DecisionModels.Judge judge = VoiceControlService.judgeNow(store);
+            if (judge != null) return new String[]{judge.name(), ""};
+            ScopedModels s = models(); String[] ai = VoiceControlService.ai(store, s); String engine = ai[0];
             if (engine.isEmpty()) return new String[]{"AI 고르기", ""};
-            String id = s.model(engine); TeamRoster roster = new TeamRoster(store, s);
+            String id = ai[1]; TeamRoster roster = new TeamRoster(store, s);
             dev.jun.gyeot.core.Reasoning.Profile profile = roster.profile(engine, id); String effort = s.effort(engine, id);
             return new String[]{roster.label(engine, id), profile.efforts.isEmpty() ? "" : MyTubeChat.effortWord(engine, effort.isEmpty() ? profile.defaultEffort : effort)};
         } catch (Exception unavailable) { return new String[]{"AI 고르기", ""}; }
@@ -150,24 +153,28 @@ final class VoiceControlUi {
     /** The one model menu (ModelPopover) on this mode's choice; with no AI chosen, the full list. */
     private void chooseModel() {
         ScopedModels selection; try { selection = models(); } catch (Exception e) { store.error(e.getMessage()); return; }
-        String engine = selection.engine();
-        if (engine == null || engine.isBlank() || !store.ready(engine)) { allModels(); return; }
         popover(activity, ui, store, selection, this::allModels, this::render).show(line);
     }
     /**
-     * The mode's model menu (설정, and the mode's own model button or "모델 변경 메뉴 띄워줘": VoiceControlModelActivity): ModelPopover on
-     * ScopedModels.voiceControl, with the judges that use no LLM together in one 디시전 card at the head of its rows
-     * (core/DecisionModels: Gemini 디시전 with a Gemini key, GPT 디시전 with the OpenAI API key; 준: "디시전끼리 모아줘"), not
-     * in their AIs' lists; a choice is used from the next utterance and the bubble says so.
+     * The mode's model menu (설정, and the mode's own model button or "모델 변경 메뉴 띄워줘": VoiceControlModelActivity): the
+     * judge first, its own page (준: "음성조작은 디시전을 메인으로 하고 디시전은 다른 모델이랑 같이 두지마"): Gemini 디시전, GPT
+     * 디시전, Liquid 디시전 (core/DecisionModels; a judge whose key is missing says so and opens where the key goes) and 디시전
+     * 쓰지 않기; under them one row, the AI (확신 없을 때, or 판단하는 AI with no judge), whose page is the one ModelPopover every
+     * chat has on ScopedModels.voiceControl with 자동 (the free order, NVIDIA first) above its models. A choice is used from the
+     * next utterance and the bubble says so.
      */
     static ModelPopover popover(Activity activity, Ui ui, AppStore store, ScopedModels selection, Runnable more, Runnable changed) {
         TeamRoster roster = new TeamRoster(store, selection);
         Runnable told = () -> { if (changed != null) changed.run(); if (store.voiceControlActive) try { activity.startService(new Intent(activity, VoiceControlService.class).setAction(VoiceControlService.MODEL)); } catch (RuntimeException notRunning) {} };
-        // A model (or another AI) picked in the menu is the judge from then on: Liquid 디시전, kept apart, is cleared.
-        Runnable picked = () -> { VoiceControlService.judge(store, ""); told.run(); };
+        // A model or another AI picked on the AI's page is the AI from then on (자동 off); the judge stays.
+        Runnable picked = () -> { VoiceControlService.aiAuto(store, false); told.run(); };
+        boolean auto = VoiceControlService.aiAuto(store);
+        // 자동's AI shown on its page: its models, none checked (자동 is).
+        String[] now = VoiceControlService.ai(store, selection);
+        if (auto && !now[0].isEmpty() && !now[0].equals(selection.engine())) try { selection.chooseEngine(now[0]); } catch (Exception unreadable) { /* its own page */ }
         ModelPopover menu = new ModelPopover(activity, ui, store, selection, new ModelPopover.Catalog() {
             @Override public org.json.JSONArray models(String e) {
-                // The judges are in 디시전, not among an AI's models (a list that names one leaves it out).
+                // The judges are on the first page, never among an AI's models.
                 org.json.JSONArray list = roster.catalog(e), out = new org.json.JSONArray();
                 for (int i = 0; i < list.length(); i++) { org.json.JSONObject m = list.optJSONObject(i); if (m == null || !DecisionModels.judge(m.optString("id"))) out.put(list.opt(i)); }
                 return out;
@@ -182,41 +189,39 @@ final class VoiceControlUi {
             if (!store.ready(e)) android.widget.Toast.makeText(activity, WorkBook.author(e) + "를 설정에서 먼저 연결해 주세요.", android.widget.Toast.LENGTH_LONG).show();
             picked.run();
         }, more, null, picked);
-        if (VoiceControlService.liquidJudging(store)) menu.unmarked();
-        return judges(activity, ui, store, selection, menu, told);
+        if (auto) menu.unmarked();
+        return menu.front(front(activity, store, now, auto, told));
     }
-    /** Whether a judge can be used now: its AI's key is saved. */
-    static boolean usable(AppStore store, DecisionModels.Judge judge) {
-        return switch (judge.engine()) {
-            case WorkBook.GEMINI -> VoiceControlService.decisionUsable(store);
-            case WorkBook.OPENAI -> GptDecisions.usable(store);
-            case DecisionModels.LIQUID -> store.liquid.connected();
-            default -> false;
-        };
-    }
-    /**
-     * The 디시전 card: every judge (core/DecisionModels), the one in use checked; one whose key is missing says so and opens where
-     * the key goes instead of changing the mode's choice.
-     */
-    private static ModelPopover judges(Activity activity, Ui ui, AppStore store, ScopedModels selection, ModelPopover menu, Runnable told) {
-        String engine = selection.engine(), model = engine == null || engine.isEmpty() ? "" : selection.model(engine);
-        boolean liquidOn = VoiceControlService.liquidJudging(store);
+    /** The first page: the judges and 디시전 쓰지 않기, then the AI's row; 자동 for the AI's page. */
+    private static ModelPopover.Front front(Activity activity, AppStore store, String[] ai, boolean auto, Runnable told) {
+        String chosen = VoiceControlService.judgeChosen(store), inEffect = VoiceControlService.judging(store);
         java.util.List<ModelPopover.Pick> picks = new java.util.ArrayList<>();
         for (DecisionModels.Judge j : DecisionModels.ALL) {
-            boolean liquid = DecisionModels.LIQUID.equals(j.engine());
-            boolean ok = usable(store, j), on = liquid ? liquidOn : !liquidOn && j.engine().equals(engine) && j.id().equals(model);
-            String detail = !ok ? "키 필요" : liquid ? "Liquid AI" : WorkBook.author(j.engine());
-            picks.add(new ModelPopover.Pick(j.name(), detail, on, () -> {
-                if (!usable(store, j)) { store.error(j.need()); openKey(activity, store, j); return; }
-                if (on) return;
-                if (liquid) { VoiceControlService.judge(store, dev.jun.gyeot.core.DecisionChoice.LIQUID); told.run(); return; }
-                try { selection.chooseEngine(j.engine()); selection.model(j.engine(), j.id()); } catch (Exception failed) { store.error(failed.getMessage()); return; }
-                VoiceControlService.judge(store, "");
-                told.run();
+            boolean ok = VoiceControlService.judgeUsable(store, j), on = j.key().equals(inEffect);
+            picks.add(new ModelPopover.Pick(j.name(), ok ? "" : "키 필요", on, () -> {
+                if (!VoiceControlService.judgeUsable(store, j)) { store.error(j.need()); openKey(activity, store, j); return; }
+                if (j.key().equals(VoiceControlService.judging(store))) return;
+                VoiceControlService.judge(store, j.key()); told.run();
             }));
         }
-        return menu.leadSide("디시전", DecisionModels.value(engine, model, DecisionModels.usable(j -> usable(store, j)), liquidOn), picks);
+        boolean none = DecisionModels.NONE.equals(inEffect);
+        picks.add(new ModelPopover.Pick("디시전 쓰지 않기", "AI가 판단", none, () -> {
+            if (DecisionModels.NONE.equals(VoiceControlService.judging(store))) return;
+            VoiceControlService.judge(store, DecisionModels.NONE); told.run();
+        }));
+        String name = ai[0].isEmpty() ? "없음" : new TeamRoster(store).label(ai[0], ai[1]);
+        String value = auto ? (ai[0].isEmpty() ? "자동 · 무료 AI 없음" : "자동 · " + name) : name;
+        // A judge chosen whose key is gone says so here: the AI judges until it is back.
+        String title = none ? "판단하는 AI" : "확신 없을 때 AI";
+        String head = !chosen.equals(inEffect) && DecisionModels.byKey(chosen) != null ? "디시전 · " + DecisionModels.byKey(chosen).name() + " 키 없음" : "디시전";
+        ModelPopover.Pick autoPick = new ModelPopover.Pick("자동", ai[0].isEmpty() ? "무료 AI 없음" : "무료 AI 먼저 · " + WorkBook.author(ai[0]), auto, () -> {
+            if (VoiceControlService.aiAuto(store)) return;
+            VoiceControlService.aiAuto(store, true); told.run();
+        });
+        return new ModelPopover.Front(head, picks, title, value, autoPick);
     }
+    /** Whether a judge can be used now: its AI's key is saved. */
+    static boolean usable(AppStore store, DecisionModels.Judge judge) { return VoiceControlService.judgeUsable(store, judge); }
     /** Where a judge's key goes: Gemini's key page, or the OpenAI API key sheet. */
     private static void openKey(Activity activity, AppStore store, DecisionModels.Judge judge) {
         try {

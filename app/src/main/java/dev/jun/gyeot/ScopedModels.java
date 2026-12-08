@@ -158,14 +158,13 @@ final class ScopedModels {
         synchronized (store) {
             if (!store.settings.contains(key)) {
                 JSONObject value = main(store).snapshot(); value.remove("team");
-                String[] first = VoiceControl.defaultChoice(voiceConnections(store));
-                String engine = first[0];
+                java.util.List<VoiceControl.Connection> connections = voiceConnections(store);
+                String[] first = VoiceControl.defaultChoice(connections);
+                // Gemini 디시전 with a Gemini key (준: "디시전이 기본 nim이 사고"), the judge apart; the AI 자동: the free one, NVIDIA first.
+                boolean geminiJudge = dev.jun.gyeot.core.DecisionPhone.MODEL.equals(first[1]);
+                String engine = geminiJudge ? VoiceControl.defaultEngine(connections) : first[0];
                 put(value, "engine", engine);
-                if (!first[1].isEmpty()) {
-                    // Gemini 디시전: the model itself, no thinking level (준: "디시전이 기본 nim이 사고")
-                    JSONObject models = value.optJSONObject("models"); if (models == null) { models = obj(); put(value, "models", models); }
-                    put(models, engine, first[1]);
-                } else if (!engine.isEmpty()) try {
+                if (!engine.isEmpty()) try {
                     TeamRoster roster = new TeamRoster(store); JSONObject models = value.optJSONObject("models");
                     String model = models == null || models.optString(engine).isBlank() ? roster.selected(engine) : ModelIds.current(engine, models.optString(engine));
                     Reasoning.Profile profile = roster.profile(engine, model);
@@ -174,7 +173,9 @@ final class ScopedModels {
                     JSONObject efforts = value.optJSONObject("efforts"); if (efforts == null) { efforts = obj(); put(value, "efforts", efforts); }
                     if (!low.isEmpty()) put(efforts, engine + ":" + model, low);
                 } catch (Exception unknown) { /* the model's own level */ }
-                if (!store.settings.edit().putString(key, value.toString()).putBoolean(MOVED, true).commit()) throw new IllegalStateException("음성조작 모델 설정을 저장하지 못했어요.");
+                if (!store.settings.edit().putString(key, value.toString()).putBoolean(MOVED, true).putBoolean(SPLIT, true)
+                    .putString(VoiceControlService.JUDGE, geminiJudge ? dev.jun.gyeot.core.DecisionChoice.GEMINI : dev.jun.gyeot.core.DecisionModels.NONE)
+                    .putBoolean(VoiceControlService.AI_AUTO, true).commit()) throw new IllegalStateException("음성조작 모델 설정을 저장하지 못했어요.");
             } else if (!store.settings.getBoolean(MOVED, false)) {
                 // Made before by itself with Groq first: moved once to Gemini 디시전 (or NVIDIA's free tier); a pick of the user's stays.
                 try {
@@ -192,7 +193,40 @@ final class ScopedModels {
             }
         }
         gptDecisionMoved(store, key);
+        judgeSplit(store, key);
         return new ScopedModels(store, "", key);
+    }
+    /** Whether 음성조작's judge was moved to its own place once (judgeSplit). */
+    private static final String SPLIT = "voiceControlJudgeSplit";
+    /**
+     * 음성조작's judge in its own place (VoiceControlService.JUDGE), apart from its AI (준: "디시전은 다른 모델이랑 같이 두지마"):
+     * once for a choice kept before (a judge was a model of its AI, Liquid a word beside it: core/DecisionModels.split), and
+     * whenever a judge's id is found among the AI's models since (a choice written that way): the judge chosen, the AI 자동 (what
+     * an unsure judge's words went to), the id taken out, the AI's engine the free one. An LLM chosen stays the AI that judges.
+     */
+    private static void judgeSplit(AppStore store, String key) {
+        synchronized (store) {
+            boolean once = !store.settings.getBoolean(SPLIT, false);
+            JSONObject value; try { value = new JSONObject(store.settings.getString(key, "{}")); } catch (Exception broken) { if (once) store.settings.edit().putBoolean(SPLIT, true).apply(); return; }
+            JSONObject models = value.optJSONObject("models");
+            String engine = value.optString("engine"), model = models == null ? "" : models.optString(engine);
+            boolean found = dev.jun.gyeot.core.DecisionModels.of(engine, model) != null, stray = false;
+            if (models != null) for (java.util.Iterator<String> it = models.keys(); it.hasNext(); ) if (dev.jun.gyeot.core.DecisionModels.judge(models.optString(it.next()))) stray = true;
+            if (!once && !stray) return;
+            android.content.SharedPreferences.Editor edit = store.settings.edit().putBoolean(SPLIT, true);
+            if (once || found) {
+                dev.jun.gyeot.core.DecisionModels.Split split = dev.jun.gyeot.core.DecisionModels.split(engine, model, store.settings.getString(VoiceControlService.JUDGE, ""));
+                edit.putString(VoiceControlService.JUDGE, split.judge()).putBoolean(VoiceControlService.AI_AUTO, split.auto());
+            }
+            if (stray) {
+                java.util.List<String> drop = new java.util.ArrayList<>();
+                for (java.util.Iterator<String> it = models.keys(); it.hasNext(); ) { String k = it.next(); if (dev.jun.gyeot.core.DecisionModels.judge(models.optString(k))) drop.add(k); }
+                for (String k : drop) models.remove(k);
+                if (found) { String free = VoiceControl.decisionBackup(voiceConnections(store)); if (!free.isEmpty()) put(value, "engine", free); }
+                edit.putString(key, value.toString());
+            }
+            edit.apply();
+        }
     }
     /**
      * GPT 디시전 was ChatGPT's (0.4.770) until ChatGPT and OpenAI API became two AIs: it runs on the API key, so a choice of it is

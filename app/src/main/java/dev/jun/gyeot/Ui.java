@@ -536,6 +536,11 @@ final class Ui {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); sheet.body.addView(field, p);
         sheet.primary.setText(action);
         sheet.primary.setOnClickListener(v -> save.accept(sheet, field));
+        // Phone control never types or presses in a key's sheet while it is shown (SelfGuard).
+        field.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { SelfGuard.hold(sheet); }
+            @Override public void onViewDetachedFromWindow(View v) { SelfGuard.release(sheet); }
+        });
         return sheet;
     }
     /** A choice as one row of a group: its name, the current value quiet at the end and a chevron; a tap opens the choices. */

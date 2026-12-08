@@ -84,6 +84,32 @@ public final class ChartWords {
         return "차트의 봉(캔들) 간격을 " + said + "(" + code + ")로 바꾸기 · 차트 위 간격 버튼(" + shown + " 같은 글자)을 눌러 고르기";
     }
 
+    /** Names said for what a chart shows, and its symbol as the chart's search takes it. */
+    private static final String[][] SYMBOLS = {
+        {"이더리움|이더", "ETHUSD", "이더리움"}, {"비트코인|비트", "BTCUSD", "비트코인"}, {"리플", "XRPUSD", "리플"}, {"솔라나", "SOLUSD", "솔라나"},
+        {"도지\\s*코인|도지", "DOGEUSD", "도지코인"}, {"에이다|카르다노", "ADAUSD", "에이다"}, {"테슬라", "TSLA", "테슬라"}, {"엔비디아", "NVDA", "엔비디아"},
+        {"애플", "AAPL", "애플"}, {"마이크로소프트|마소", "MSFT", "마이크로소프트"}, {"아마존", "AMZN", "아마존"}, {"구글|알파벳", "GOOGL", "알파벳"},
+        {"메타", "META", "메타"}, {"팔란티어", "PLTR", "팔란티어"}, {"삼성\\s*전자", "005930", "삼성전자"}, {"나스닥\\s*100|나스닥", "NDX", "나스닥 100"},
+        {"에스\\s*앤\\s*피\\s*500|s\\s*&\\s*p\\s*500|에센피|S&P", "SPX", "S&P 500"}, {"금\\s*시세|금값|골드", "XAUUSD", "금"}};
+    private static final Pattern CHART_WORD = Pattern.compile("차트|캔들|그래프|시세|봉");
+    /**
+     * What a chart's order asks to show (2026-12-08 19:00, TradingView in front: "트레이딩 뷰 이더리움 차트 띄워줘" and "이더리움 차트
+     * 띄워줘" each became a phone job whose model looked about for half a minute and was stopped): "차트의 종목을 이더리움(ETHUSD)으로
+     * 바꾸기 · 위쪽 종목 이름(심볼 검색)을 눌러 ETHUSD를 쓰고 맞는 첫 결과를 누르기"; "" when no known name or no chart word.
+     */
+    public static String symbolNote(String words) {
+        if (words == null || !ORDER.matcher(words).find() || !CHART_WORD.matcher(words).find()) return "";
+        for (String[] s : SYMBOLS) {
+            if (Pattern.compile("(?i)(?<![가-힣A-Za-z])(?:" + s[0] + ")(?![가-힣])").matcher(words).find())
+                return "차트의 종목을 " + s[2] + "(" + s[1] + ")" + (endsInBatchim(s[2]) ? "으로" : "로") + " 바꾸기 · 위쪽 종목 이름(심볼 검색)을 눌러 " + s[1] + "를 쓰고 맞는 첫 결과를 누르기";
+        }
+        return "";
+    }
+    private static boolean endsInBatchim(String word) {
+        char c = word.isEmpty() ? 'a' : word.charAt(word.length() - 1);
+        return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 != 0 && (c - 0xAC00) % 28 != 8;
+    }
+
     /** A number said in digits or in Sino-Korean ("오" 5, "십오" 15, "삼십" 30, "육십" 60); 0 when it is not one. */
     static int number(String s) {
         if (s == null || s.isEmpty()) return 0;

@@ -125,9 +125,12 @@ public final class VoiceWords {
         if (words == null) return "";
         Matcher m = SHUT.matcher(words.strip());
         if (!m.matches()) return "";
-        String name = m.group(1).strip();
-        return MORE.matcher(name).find() ? "" : name;
+        // Words around the name are no app (2026-12-08 18:35 "다시 닫아줘." closed an app named ‘다시’, the music playing too).
+        String name = NOT_NAME.matcher(" " + m.group(1).strip() + " ").replaceAll(" ").strip();
+        return name.isEmpty() || MORE.matcher(name).find() ? "" : name;
     }
+    /** Words that say when or how, not what: 다시, 이제, 그냥, 얼른, 빨리, 지금, 그거·이거·저거, 이 앱 … */
+    private static final Pattern NOT_NAME = Pattern.compile("(?<=\\s)(?:다시|이제|그냥|얼른|빨리|지금|바로|일단|그럼|그거|이거|저거|그것|이것|저것|그|이|저|이\\s*앱|그\\s*앱|앱|어플|화면|창)(?=\\s)");
 
     // ── the phone's keys and the screen's direction ──────────────────────────────
 
@@ -272,6 +275,18 @@ public final class VoiceWords {
         if (t.length() > 40 || ASKING.matcher(t).find()) return false;
         return SCREEN_VERB.matcher(VoiceControl.flat(PLACE_AFTER.matcher(words).replaceAll(""))).find();
     }
+    /**
+     * "<무엇> 보여 줘" on the screen in front ("이더리움 차트 보여줘" over TradingView: 2026-12-08 18:31, 디시전 phone_job 51%, then
+     * 10 s of Nemotron Ultra before the same phone job), short, asking nothing (분석, 뉴스, 어때 …) and looking nothing up (날씨, 시세,
+     * 뜻 …): an order on that screen, as screenOrder's.
+     */
+    public static boolean screenShow(String words) {
+        if (words == null || words.isBlank()) return false;
+        String t = VoiceControl.flat(words);
+        if (t.length() > 30 || ASKING.matcher(t).find() || INFO.matcher(words).find()) return false;
+        return SHOW_VERB.matcher(VoiceControl.flat(PLACE_AFTER.matcher(words).replaceAll(""))).find() && t.length() > 5;
+    }
+    private static final Pattern SHOW_VERB = Pattern.compile("보여(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|줘라)$|보여주(?:죠|세요)$|봅시다$|보자$");
     /**
      * The names an order on a screen may give its app by ("트레이딩뷰 와치리스트 열어 줘", "트레이딩 뷰 와치 리스트 눌러 줘",
      * "와치리스트 켜 줘, 트레이딩뷰에서"): the place said after it (one or two words before 에서), then its first two words and its

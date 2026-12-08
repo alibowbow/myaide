@@ -69,6 +69,43 @@ public final class BrowserSpoken {
         return name;
     }
 
+    /**
+     * A site to go to, said whole with the AI 브라우저 in front ("새 탭에서 특이점이 온다 갤러리 들어가죠", "세트로 AI 타임스 들어가죠" —
+     * 새 탭으로 as heard —, "루리웹 들어가 줘", "github.com 열어 줘"): its name, and whether a new tab was said (준: "Ai브라우저에서
+     * 새탭 띄우는 것 사이트 들어가는 것은 직접할 수 있는 것임에도 물구하고 굳이 ai대화탭을 열어서 명령내림"). Without a new tab, only a
+     * site the name surely is (a known one, its 사이트·홈페이지·갤러리 word, an address): "개념글 들어가죠" is a link of the page, the
+     * browser AI's.
+     */
+    public record Go(String name, boolean newTab) {}
+    private static final Pattern NEW_TAB_FIRST = Pattern.compile("^(?:(?:새|새로운|빈)\\s*탭\\s*(?:에서|으로|로|에|을\\s*열고|을\\s*열어서|열고|열어서|띄우고|띄워서|하나\\s*열고)|세트로|새트로|세탭으로|세\\s*탭으로|새탭에)\\s*(.+)$");
+    private static final Pattern GO = Pattern.compile("^(?:저기|좀|그럼)?\\s*(.{1,32}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:들어가|열어|접속해|접속|띄워|가|이동해)\\s*(?:줘|줘요|주세요|줄래|줄래요|죠|자|봐|볼래|요|라)?[.!。~]*$");
+    private static final Pattern GO_SITE_WORD = Pattern.compile("(?:웹\\s*사이트|사이트|홈페이지|커뮤니티|커뮤)$");
+    private static final Pattern GO_SITE = Pattern.compile("(?:사이트|홈페이지|커뮤니티|커뮤)$|\\S\\s+갤러리$|\\S갤$|닷컴$|^[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|net|org|kr|co\\.kr|io|ai|dev|app|tv|me|jp)(?:/\\S*)?$", Pattern.CASE_INSENSITIVE);
+    /** Words in a name that make it a step of a page or more than one order: a post, a link, 그리고 … */
+    private static final Pattern GO_NOT = Pattern.compile("하고|해서|그리고|다음에|말고|한테|에게|에서|(?:^|\\s)(?:첫\\s*번째|두\\s*번째|세\\s*번째|마지막|아래|위|뒤|앞|처음|여기|거기|저기|그거|이거|저거|그|이|저)(?:\\s|$)|(?:글|게시글|게시물|댓글|링크|버튼|목록|페이지|탭|로그인|메뉴|창)$");
+    public static Go go(String words) {
+        if (words == null || words.isBlank() || of(words) != null) return null;
+        String w = words.strip().replaceAll("^(?:아니|아니야|그럼)[,\\s]+", "");
+        boolean newTab = false;
+        java.util.regex.Matcher first = NEW_TAB_FIRST.matcher(w);
+        if (first.matches()) { newTab = true; w = first.group(1).strip(); }
+        java.util.regex.Matcher m = GO.matcher(w);
+        if (!m.matches()) return null;
+        String name = m.group(1).strip();
+        String bare = GO_SITE_WORD.matcher(name).replaceFirst("").strip();
+        if (bare.isEmpty() || GO_NOT.matcher(bare).find()) return null;
+        boolean surely = !WebSites.known(bare).isEmpty() || GO_SITE.matcher(name).find();
+        if (!newTab && !surely) return null;
+        return new Go(bare, newTab);
+    }
+    /** The address of a site said: the known one, an address as said, else the first result for the name (WebSites.ducky). */
+    public static String address(Go g) {
+        if (g == null) return "";
+        String n = g.name().strip();
+        if (n.matches("(?i)^[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}(?:/\\S*)?$")) return "https://" + n.toLowerCase(java.util.Locale.ROOT);
+        return WebSites.url(n);
+    }
+
     /** What the screen says it did (its toast; the bubble stays quiet over the screen that shows it). */
     public static String done(Order o) {
         if (o == null) return "";

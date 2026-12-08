@@ -98,6 +98,9 @@ public final class PhoneSecurityActivity extends Activity {
         state.putBoolean("manage",manageOpen); state.putString("link",linkDraft); state.putBoolean("linkChecked",linkChecked); state.putString("warned",warned);
         if(apkUri!=null) state.putString("apk",apkUri.toString());
     }
+    // 휴대폰 보안 is the owner's alone: phone control does not press it while it is in front (SelfGuard).
+    @Override protected void onResume() { super.onResume(); SelfGuard.hold(this); }
+    @Override protected void onPause() { SelfGuard.release(this); super.onPause(); }
     @Override protected void onDestroy() {
         generation++; worker.shutdownNow(); unregisterReceiver(firewallState);
         if(android.os.Build.VERSION.SDK_INT>=33 && backRegistered) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(systemBack);

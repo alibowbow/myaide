@@ -10,6 +10,7 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import dev.jun.gyeot.core.DecisionModels;
 import dev.jun.gyeot.core.OpenAiDecisions;
 import dev.jun.gyeot.core.SpokenModels;
 import dev.jun.gyeot.core.WorkBook;
@@ -165,7 +166,7 @@ public class OpenAiApiTests {
         assertNotNull("priced · per million tokens", starts(decor, "100만 토큰 $"));
         assertNull("the plan's are folded", PopupMenuTests.text(decor, "GPT-6.1 Sol"));
         assertNull("no dated snapshot", has(decor, "2026-09-15"));
-        View shared = PopupMenuTests.text(decor, "구독에도 있는 모델 2개");
+        View shared = PopupMenuTests.text(decor, "ChatGPT 구독에 있는 모델 2개");
         assertNotNull("one row for the plan's two", shared);
         top(pro, shared, "the API's own above the plan's");
         assertNotNull("the order said", has(decor, "ChatGPT 구독에 없는 모델 2개가 먼저예요"));
@@ -182,7 +183,8 @@ public class OpenAiApiTests {
         click(shared); settle(a); decor = a.getWindow().getDecorView();
         assertNotNull(PopupMenuTests.text(decor, "GPT-6.1 Sol"));
         assertNotNull(PopupMenuTests.text(decor, "GPT-6.1 Terra"));
-        assertNotNull("said: the plan has it", has(decor, "구독에도 있어요"));
+        assertNotNull("said: the plan has it, free there", has(decor, "ChatGPT 구독으로 쓰면 무료"));
+        assertNull("no 구독에도", has(decor, "구독에도"));
         tall(a, "openai_api_shared" + suffix);
 
         // A tap makes a model the default; the subscription's choice is not touched.
@@ -217,14 +219,16 @@ public class OpenAiApiTests {
     }
 
     /**
-     * 음성조작's model menu: the judges together in one 디시전 card at the head of its rows (준: "음성조작 버블에서 디시전 모델
-     * 바꿀때 불편해 / 디시전끼리 모아줘", "제미나이 디시전 지피티 디시전"), not in their AIs' lists. Without the OpenAI API key GPT
-     * 디시전 says 키 필요 and picking it changes nothing; with it, picked from the card, it is the mode's.
+     * 음성조작's model menu: the judges are its first page, apart from any AI's models (준: "음성조작은 디시전을 메인으로 하고 디시전은
+     * 다른 모델이랑 같이 두지마"; before, "디시전끼리 모아줘"). Without the OpenAI API key GPT 디시전 says 키 필요 and picking it
+     * changes nothing; with it, picked there, it judges and the mode's AI stays. The AI is one row, its own page: OpenAI API's
+     * models grouped (GPT, 전문 모델, o 시리즈 …), priced, never "구독에도" or "요금 모름".
      */
     private void menu(String suffix) throws Exception {
         subscribed();
         AppStore store = store();
         ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.CHATGPT); scope.model(WorkBook.CHATGPT, "gpt-6.1-sol");
+        VoiceControlService.aiAuto(store, false);
         assertFalse("no key, no GPT 디시전", GptDecisions.usable(store));
         assertTrue("no key: not offered by voice", VoiceControlService.offers(store, scope).stream().noneMatch(o -> OpenAiDecisions.MODEL_ID.equals(o.id())));
         MainActivity a = page("control");
@@ -232,26 +236,25 @@ public class OpenAiApiTests {
         click(line);
         PopupWindow none = BrowserModelTests.latest();
         View noneCard = laidOut(none);
-        assertNull("not among ChatGPT's models", PopupMenuTests.text(noneCard, "GPT 디시전"));
-        View judges = PopupMenuTests.text(noneCard, "디시전");
-        assertNotNull("the 디시전 row", judges);
-        assertNotNull("no key for any judge yet", PopupMenuTests.text(noneCard, "키 필요"));
-        click(row(judges));
-        View noKeyCard = laidOut(BrowserModelTests.latest());
-        View noKey = PopupMenuTests.text(noKeyCard, "GPT 디시전");
-        assertNotNull("GPT 디시전 is there, saying what it needs", noKey);
+        View noKey = PopupMenuTests.text(noneCard, "GPT 디시전");
+        assertNotNull("GPT 디시전 on the judges' page, saying what it needs", noKey);
+        assertNotNull("키 필요", PopupMenuTests.find(noneCard, v -> "GPT 디시전, 키 필요".equals(String.valueOf(v.getContentDescription()))));
+        assertNull("no AI's models on the judges' page", VoiceControlTests.besideTheAiRow(noneCard, v -> v instanceof TextView t && v.isShown() && "GPT-6.1-Sol".contentEquals(t.getText())));
+        assertNotNull("the AI's row names its model", PopupMenuTests.text(noneCard, "GPT-6.1-Sol"));
         click(row(noKey));
-        assertEquals("picking it without its key changes nothing", "gpt-6.1-sol", ScopedModels.voiceControl(store).model(WorkBook.CHATGPT));
+        assertEquals("picking it without its key changes nothing", DecisionModels.NONE, VoiceControlService.judging(store));
+        assertEquals("gpt-6.1-sol", ScopedModels.voiceControl(store).model(WorkBook.CHATGPT));
         assertEquals(WorkBook.CHATGPT, ScopedModels.voiceControl(store).engine());
-        for (PopupWindow w : new PopupWindow[]{BrowserModelTests.latest(), none}) if (w.isShowing()) w.dismiss();
+        for (Dialog d : org.robolectric.shadows.ShadowDialog.getShownDialogs()) if (d.isShowing()) d.dismiss();
+        if (none.isShowing()) none.dismiss();
         idle();
 
         keyed();
         assertTrue(GptDecisions.usable(store));
-        // OpenAI API chosen: its list is the card's, with no judge in it; the judges are in 디시전.
+        // OpenAI API chosen as the AI: its page lists its models grouped, priced, with no judge among them.
         scope.chooseEngine(WorkBook.OPENAI); scope.model(WorkBook.OPENAI, "gpt-6-luna");
         List<SpokenModels.Offer> offers = VoiceControlService.offers(store, scope);
-        assertTrue("offered by voice too, as OpenAI API's", offers.stream().anyMatch(o -> WorkBook.OPENAI.equals(o.engine()) && OpenAiDecisions.MODEL_ID.equals(o.id()) && "GPT 디시전".equals(o.label())));
+        assertTrue("offered by voice, as OpenAI API's", offers.stream().anyMatch(o -> WorkBook.OPENAI.equals(o.engine()) && OpenAiDecisions.MODEL_ID.equals(o.id()) && "GPT 디시전".equals(o.label())));
         assertTrue("never ChatGPT's", offers.stream().noneMatch(o -> WorkBook.CHATGPT.equals(o.engine()) && OpenAiDecisions.MODEL_ID.equals(o.id())));
         a = page("control");
         line = PopupMenuTests.find(a.getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown());
@@ -259,36 +262,36 @@ public class OpenAiApiTests {
         PopupWindow menu = BrowserModelTests.latest();
         assertTrue(menu.isShowing());
         View card = laidOut(menu);
-        assertNull("not among OpenAI API's models", PopupMenuTests.text(card, "GPT 디시전"));
-        View luna = PopupMenuTests.text(card, "GPT-6 Luna");
-        assertNotNull("the API's models listed", luna);
-        judges = PopupMenuTests.text(card, "디시전");
-        assertNotNull(judges);
-        View depth = PopupMenuTests.text(card, "다른 AI");
-        top(judges, depth, "디시전 heads the menu's rows");
-        assertNotNull("a price beside an API model", PopupMenuTests.find(card, v -> v instanceof TextView t && t.getText().toString().startsWith("$")));
-        shot(card, "openai_api_voice_menu" + suffix);
-        click(row(judges));
-        PopupWindow side = BrowserModelTests.latest();
-        View sideCard = laidOut(side);
-        View gemini = PopupMenuTests.text(sideCard, "Gemini 디시전"), gpt = PopupMenuTests.text(sideCard, "GPT 디시전");
-        assertNotNull("Gemini 디시전 in the same card", gemini);
-        assertNotNull("GPT 디시전 in the same card", gpt);
+        View gemini = PopupMenuTests.text(card, "Gemini 디시전"), gpt = PopupMenuTests.text(card, "GPT 디시전");
+        assertNotNull(gemini); assertNotNull(gpt);
         top(gemini, gpt, "Gemini 디시전, then GPT 디시전");
-        shot(sideCard, "openai_api_voice_judges" + suffix);
-        click(row(gpt));
+        View aiRow = PopupMenuTests.text(card, "판단하는 AI");
+        assertNotNull("no judge yet: the AI judges, one row", aiRow);
+        top(gpt, aiRow, "the judges first");
+        shot(card, "openai_api_voice_judges" + suffix);
+        click(row(aiRow));
+        card = laidOut(menu);
+        assertNull("no judge among OpenAI API's models", PopupMenuTests.text(card, "GPT 디시전"));
+        assertNotNull("the API's models listed", PopupMenuTests.text(card, "GPT-6 Luna"));
+        assertNotNull("grouped", PopupMenuTests.text(card, "GPT"));
+        assertNull("no 구독에도", has(card, "구독에도"));
+        assertNull("no 요금 모름", has(card, "요금 모름"));
+        assertNotNull("a price beside an API model", PopupMenuTests.find(card, v -> v instanceof TextView t && t.getText().toString().startsWith("$")));
+        assertNotNull("‹ back", PopupMenuTests.find(card, v -> "뒤로, 판단하는 AI".equals(String.valueOf(v.getContentDescription()))));
+        shot(card, "openai_api_voice_menu" + suffix);
+        click(PopupMenuTests.find(card, v -> "뒤로, 판단하는 AI".equals(String.valueOf(v.getContentDescription()))));
+        card = laidOut(menu);
+        click(row(PopupMenuTests.text(card, "GPT 디시전")));
+        assertEquals("GPT 디시전 judges", dev.jun.gyeot.core.DecisionChoice.GPT, VoiceControlService.judging(store));
         ScopedModels now = ScopedModels.voiceControl(store);
-        assertEquals("OpenAI API now", WorkBook.OPENAI, now.engine());
-        assertEquals("the mode's choice now", OpenAiDecisions.MODEL_ID, now.model(WorkBook.OPENAI));
-        assertEquals("its name on the line", "GPT 디시전", new TeamRoster(store).label(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID));
-        assertTrue("no thinking level", new TeamRoster(store).profile(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID).efforts.isEmpty());
-        if (side.isShowing()) side.dismiss();
+        assertEquals("the AI stays OpenAI API's model", "gpt-6-luna", now.model(WorkBook.OPENAI));
         if (menu.isShowing()) menu.dismiss();
         idle();
-        // Opened again: the row says the judge in use, checked in its card.
+        // Opened again: the judge in use checked; the AI's row is now the one for unsure words.
         click(PopupMenuTests.find(page("control").getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown()));
         View again = laidOut(BrowserModelTests.latest());
-        assertNotNull("the row names the judge in use", PopupMenuTests.find(again, v -> v.isSelected() == false && "디시전, GPT 디시전".equals(String.valueOf(v.getContentDescription()))));
+        assertNotNull("checked", PopupMenuTests.find(again, v -> "GPT 디시전, 선택됨".equals(String.valueOf(v.getContentDescription()))));
+        assertNotNull(PopupMenuTests.text(again, "확신 없을 때 AI"));
     }
     private View laidOut(PopupWindow window) {
         View card = window.getContentView();
@@ -311,8 +314,11 @@ public class OpenAiApiTests {
         store.settings.edit().remove("voiceControlGptDecisionMoved")
             .putString("voiceControlModels", new JSONObject().put("engine", WorkBook.CHATGPT).put("models", new JSONObject().put(WorkBook.CHATGPT, OpenAiDecisions.MODEL_ID)).toString()).commit();
         ScopedModels moved = ScopedModels.voiceControl(store);
-        assertEquals(WorkBook.OPENAI, moved.engine());
-        assertEquals(OpenAiDecisions.MODEL_ID, moved.model(WorkBook.OPENAI));
+        // Moved to OpenAI API, then (0.4.798) out of the AI's models into the judge's own place: GPT 디시전 judges, the AI is 자동.
+        assertEquals(dev.jun.gyeot.core.DecisionChoice.GPT, VoiceControlService.judgeChosen(store));
+        assertTrue(VoiceControlService.aiAuto(store));
+        assertNotEquals("no judge among the AI's models", OpenAiDecisions.MODEL_ID, moved.model(WorkBook.OPENAI));
+        assertNotEquals(OpenAiDecisions.MODEL_ID, moved.model(WorkBook.CHATGPT));
         moved.chooseEngine(WorkBook.CHATGPT); moved.model(WorkBook.CHATGPT, "gpt-6.1-sol");
         assertEquals("once: a ChatGPT choice later is left", WorkBook.CHATGPT, ScopedModels.voiceControl(store).engine());
     }

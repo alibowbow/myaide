@@ -34,11 +34,20 @@ public final class AppClose {
         if (s == null) s = Screen.UNSEEN;
         String n = named == null ? "" : named.strip();
         boolean any = n.isEmpty() || meansPip(n);
-        if (any) return s.pipShown() ? new Plan(nz(s.pipPkg()), true, false) : new Plan("", false, true);
-        if (pkg == null || pkg.isEmpty()) return new Plan("", false, true);
+        if (any) return s.pipShown() ? new Plan(nz(s.pipPkg()), true, false) : front(s);
+        if (pkg == null || pkg.isEmpty()) return front(s);
         if (s.pipShown() && isIt(s.pipPkg(), s.pipTitle(), pkg, label)) return new Plan(pkg, true, false);
         if (!s.sees()) return new Plan(pkg, false, true);
         return new Plan(pkg, false, pkg.equals(s.front()));
+    }
+    /**
+     * No app named (or none known by the name): the app in front, its own sound only, and the home screen; with the screen unread,
+     * no sound at all (2026-12-08 18:35 "다시 닫아줘." after TradingView was opened: the session playing, 유튜브 뮤직 on the LP
+     * page, was paused; 준: "트레이딩뷰 열었다가 닫아줘 했는데 음악까지 꺼버림").
+     */
+    private static Plan front(Screen s) {
+        String f = s.sees() ? nz(s.front()) : "";
+        return new Plan(f.isEmpty() ? null : f, false, true);
     }
     /** Whether a picture-in-picture window (its package, else its title) is this app's. pkg "": any window. */
     public static boolean isIt(String pipPkg, String pipTitle, String pkg, String label) {

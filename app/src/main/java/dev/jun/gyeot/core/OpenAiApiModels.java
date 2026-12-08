@@ -38,6 +38,36 @@ public final class OpenAiApiModels {
         for (int i = 0; i < shared.length(); i++) only.put(shared.opt(i));
         return only;
     }
+    /**
+     * The groups a menu shows OpenAI API's models under, in this order (준: "분류가 너무 이상해": the menu listed the API-only
+     * Healthcare models and o3 first, then every model the plan has too, each marked "구독에도"): the GPT models, the ones made
+     * for one kind of work, the o models, anything else.
+     */
+    public static final java.util.List<String> GROUPS = java.util.List.of("GPT", "전문 모델", "o 시리즈", "그 밖");
+    private static final Pattern SPECIAL = Pattern.compile("(?:^|-)(healthcare|medical|codex|search|research|computer|chat|image|audio|realtime|transcribe|tts|embedding|moderation)(?:-|$)");
+    /** The group of a model's id: "gpt-6.2-sol" GPT, "gpt-6.2-sol-healthcare" 전문 모델, "o3" o 시리즈, "chatgpt-4o-latest" 그 밖. */
+    public static String group(String id) {
+        String lower = base(id);
+        if (lower.matches("o\\d.*")) return GROUPS.get(2);
+        if (lower.startsWith("gpt-") && lower.length() > 4 && Character.isDigit(lower.charAt(4))) return SPECIAL.matcher(lower.substring(4)).find() ? GROUPS.get(1) : GROUPS.get(0);
+        return GROUPS.get(3);
+    }
+    /** The version a model's id names (gpt-6.2-sol 6.2, o4-mini 4), 0 with none. */
+    static double version(String id) {
+        java.util.regex.Matcher m = Pattern.compile("^(?:gpt-|o)(\\d+(?:\\.\\d+)?)").matcher(base(id));
+        return m.find() ? Double.parseDouble(m.group(1)) : 0;
+    }
+    /** A list in GROUPS' order, the newest version first within a group, else in the order given; entries are not copied. */
+    public static JSONArray grouped(JSONArray list) {
+        java.util.List<JSONObject> all = new java.util.ArrayList<>();
+        for (int i = 0; list != null && i < list.length(); i++) { JSONObject m = list.optJSONObject(i); if (m != null) all.add(m); }
+        java.util.List<JSONObject> sorted = new java.util.ArrayList<>(all);
+        sorted.sort(java.util.Comparator.<JSONObject>comparingInt(m -> GROUPS.indexOf(group(m.optString("id"))))
+            .thenComparing(m -> -version(m.optString("id"))).thenComparingInt(all::indexOf));
+        JSONArray out = new JSONArray();
+        for (JSONObject m : sorted) out.put(m);
+        return out;
+    }
     /** How many of an ordered list the plan does not have. */
     public static int apiOnly(JSONArray ordered) {
         int n = 0;

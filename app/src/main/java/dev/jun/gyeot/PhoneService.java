@@ -2156,7 +2156,9 @@ public final class PhoneService extends AccessibilityService {
     /** Screens the assistant must never operate, whatever it was told. */
     private void guard(Snapshot current) {
         String app = current.packageName;
-        if (app.equals(getPackageName())) throw new IllegalStateException(Brand.NAME + " 화면은 접근성으로 입력하지 않아요. 내부 화면 이동은 app_open_screen, 새 이미지 생성은 음성 비서의 app_generate_image를 사용하세요.");
+        // This app is pressed like any app (준: "들퍼레 앱 내부 메뉴 세부 기능에 대한 지시 거부"), except while one of its screens
+        // that are the owner's alone is shown: a question it asks, a key's sheet, 휴대폰 보안, the 폰 조작 settings (SelfGuard).
+        if (app.equals(getPackageName()) && SelfGuard.held()) throw new IllegalStateException(SelfGuard.REFUSAL);
         // The status bar, the lock screen and system dialogs belong to the user alone (a notification tap is let through by systemUiTap).
         if (SYSTEM_UI.equals(app)) throw new IllegalStateException(SYSTEM_UI_REFUSAL);
         guardProtected(current);

@@ -67,7 +67,15 @@ public final class MetaRadarActivity extends Activity {
         }
         String theme = getIntent().getStringExtra(THEME);
         web.loadUrl(BASE + (theme == null || theme.isBlank() ? "" : "#theme=" + Uri.encode(theme)));
+        // Its tabs by name, from 음성조작 and any agent ("추천 보여줘": FrontAgent.places, core/ScreenPlaces).
+        FrontAgent.places(this, "메타 레이더", () -> TABS, tab -> {
+            if (web == null || destroyed) return false;
+            web.evaluateJavascript("window.radarTab&&radarTab(" + JSONObject.quote(tab) + ")", null);
+            return true;
+        });
     }
+    /** The page's tabs as it names them (radar.html TABS), and a few other words for them. */
+    static final java.util.List<String> TABS = java.util.List.of("개요", "추천", "추천 종목", "환승", "히트맵", "순환", "신규", "그래프", "스캐너", "AI 데스크", "저널", "백테스트", "설정");
     @Override protected void onResume() { super.onResume(); engine.listen(changed); pushStatus(); }
     @Override protected void onPause() { engine.unlisten(changed); super.onPause(); }
     @Override protected void onDestroy() { destroyed = true; engine.unlisten(changed); if (web != null) { web.destroy(); web = null; } super.onDestroy(); }

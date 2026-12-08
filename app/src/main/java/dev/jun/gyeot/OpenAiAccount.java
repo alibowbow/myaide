@@ -145,6 +145,11 @@ final class OpenAiAccount {
     }
     String reasoningEffort(String model) { return reasoningSelections().get(model, reasoningProfile(model)); }
     String effectiveReasoningEffort(String model) { return reasoningProfile(model).resolve(reasoningEffort(model)); }
+    /**
+     * The thinking level of a phone step: the chosen one, at most 낮음 (a phone step waits on it with the screen still; 2026-12-08
+     * 19:00, "이더리움 차트 띄워줘" over TradingView: the job's GPT thought 25–35 s on one step and 준 stopped it twice).
+     */
+    String phoneEffort(String model) { return dev.jun.gyeot.core.Reasoning.atMostLow(effectiveReasoningEffort(model), reasoningProfile(model).efforts); }
     void reasoningEffort(String model, String effort) {
         // Ignore an old spinner's callback after its model was replaced.
         if (!model.equals(model())) return;

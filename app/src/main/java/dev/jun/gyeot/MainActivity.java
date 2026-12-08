@@ -341,8 +341,8 @@ public final class MainActivity extends Activity {
             send(AssistantService.WORK_RECOVER, "", ""); break;
         }
     }
-    @Override protected void onPause() { hostResumed=false;if(mainChat!=null)mainChat.pause(); if (composerDictation != null) composerDictation.pause(); if (videoDialog != null) videoDialog.background(); super.onPause(); }
-    @Override protected void onResume() { super.onResume();hostResumed=true;AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
+    @Override protected void onPause() { SelfGuard.release(this); hostResumed=false;if(mainChat!=null)mainChat.pause(); if (composerDictation != null) composerDictation.pause(); if (videoDialog != null) videoDialog.background(); super.onPause(); }
+    @Override protected void onResume() { super.onResume();hostResumed=true;SelfGuard.hold(this, () -> tab == 2 && !showingMainChat && "phone".equals(settingsPage));AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
         if(isLauncher(getIntent())&&StorageSetupActivity.maybeOffer(this))return;
         if(pendingLaunchVoice){pendingLaunchVoice=false;if(store.voiceOnOpen()&&!store.voiceActive){mode=ASSISTANT;recordingPage=false;showTab(0);startVoice();}}
     }
@@ -3397,8 +3397,9 @@ public final class MainActivity extends Activity {
     /** OpenAI API: a model's price on the key (core/Prices), and that ChatGPT's plan has it too, where it costs nothing. */
     static String apiModelLine(JSONObject model) {
         dev.jun.gyeot.core.Prices.Price price = dev.jun.gyeot.core.Prices.of(model.optString("id"));
-        String paid = price == null ? "요금 모름" : "100만 토큰 " + price.pair();
-        return model.optBoolean("inPlan") ? paid + " · 구독에도 있어요" : paid;
+        String paid = price == null ? "" : "100만 토큰 " + price.pair();
+        // What "the plan has it too" means, said whole (준: "구독에도가 뭐야", "너무 이상한 표기법").
+        return model.optBoolean("inPlan") ? (paid.isEmpty() ? "" : paid + " · ") + "ChatGPT 구독으로 쓰면 무료" : paid;
     }
     /** One line on what a model is good at, read from its id; its id when there is nothing sure to say, "" when the name already is the id. */
     private static String modelHint(String engine, String id, String name) {

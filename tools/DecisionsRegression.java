@@ -240,10 +240,20 @@ public final class DecisionsRegression {
         check(DecisionModels.ALL.get(0).name().equals("Gemini 디시전") && DecisionModels.ALL.get(1).name().equals("GPT 디시전") && DecisionModels.ALL.get(2).name().equals("Liquid 디시전"), "Gemini, GPT, Liquid");
         check(DecisionModels.judge(DecisionPhone.MODEL) && DecisionModels.judge(OpenAiDecisions.MODEL_ID) && DecisionModels.judge(LiquidDecisions.MODEL_ID) && !DecisionModels.judge("gpt-6-luna"), "judges are known by id");
         check(DecisionModels.of(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID).name().equals("GPT 디시전") && DecisionModels.of(WorkBook.CHATGPT, "gpt-6.1-sol") == null, "of");
-        List<DecisionModels.Judge> two = DecisionModels.ALL.subList(0, 2);
-        check("GPT 디시전".equals(DecisionModels.value(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, two, false)), "the row names the one in use");
-        check("2개".equals(DecisionModels.value(WorkBook.CHATGPT, "gpt-6.1-sol", two, false)), "else how many can be used");
-        check("키 필요".equals(DecisionModels.value(WorkBook.CHATGPT, "gpt-6.1-sol", List.of(), false)), "else a key is needed");
-        check("Liquid 디시전".equals(DecisionModels.value(WorkBook.CHATGPT, "gpt-6.1-sol", two, true)), "Liquid in use");
+        // The judge is kept apart from the AI (준: "음성조작은 디시전을 메인으로 하고 디시전은 다른 모델이랑 같이 두지마").
+        check(DecisionModels.byKey(DecisionChoice.GPT).name().equals("GPT 디시전") && DecisionModels.byKey("x") == null, "by key");
+        check(DecisionModels.NONE.equals(DecisionModels.key("")) && DecisionModels.NONE.equals(DecisionModels.key("gpt-6.1-sol")) && DecisionChoice.LIQUID.equals(DecisionModels.key(DecisionChoice.LIQUID)), "a stored key or none");
+        check(DecisionChoice.GPT.equals(DecisionModels.inEffect(DecisionChoice.GPT, j -> true)), "the judge chosen, with its key");
+        check(DecisionModels.NONE.equals(DecisionModels.inEffect(DecisionChoice.GPT, j -> false)), "its key gone: the AI judges");
+        check(DecisionModels.NONE.equals(DecisionModels.inEffect(DecisionModels.NONE, j -> true)), "no judge chosen");
+        // 0.4.797's selections, moved once: a judge as the model, Liquid beside it, an LLM as the model.
+        DecisionModels.Split gem = DecisionModels.split(WorkBook.GEMINI, DecisionPhone.MODEL, "");
+        check(DecisionChoice.GEMINI.equals(gem.judge()) && gem.auto(), "Gemini 디시전 as the model: the judge, AI 자동");
+        DecisionModels.Split gpt = DecisionModels.split(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, "");
+        check(DecisionChoice.GPT.equals(gpt.judge()) && gpt.auto(), "GPT 디시전 as the model");
+        DecisionModels.Split liq = DecisionModels.split(WorkBook.NIM, "nvidia/nemotron-ultra", DecisionChoice.LIQUID);
+        check(DecisionChoice.LIQUID.equals(liq.judge()) && liq.auto(), "Liquid beside the model");
+        DecisionModels.Split llm = DecisionModels.split(WorkBook.GROQ, "openai/gpt-oss-20b", "");
+        check(DecisionModels.NONE.equals(llm.judge()) && !llm.auto(), "an LLM chosen stays the AI that judges");
     }
 }

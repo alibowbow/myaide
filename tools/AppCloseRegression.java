@@ -88,10 +88,13 @@ public final class AppCloseRegression {
         plan(AppClose.plan("유튜브 팝업창", "", "", ytPip), YT, true, false, "유튜브 팝업창 꺼 줘");
         plan(AppClose.plan("파업창", "", "", new AppClose.Screen(MAP, "", "", true)), "", true, false, "아무것도 안 알려 주는 작은 창");
         // No name and no window: as before (what plays, home).
-        plan(AppClose.plan("", "", "", mapFront), "", false, true, "이름 없음, 작은 창 없음");
-        plan(AppClose.plan("팝업", "", "", mapFront), "", false, true, "팝업 꺼 줘, 작은 창 없음");
+        // No app named and no small window: the app in front and its own sound only, never another's (2026-12-08 "다시 닫아줘."
+        // after TradingView paused 유튜브 뮤직 playing behind it).
+        plan(AppClose.plan("", "", "", mapFront), MAP, false, true, "이름 없음, 작은 창 없음: 앞의 앱");
+        plan(AppClose.plan("팝업", "", "", mapFront), MAP, false, true, "팝업 꺼 줘, 작은 창 없음");
+        plan(AppClose.plan("", "", "", AppClose.Screen.UNSEEN), null, false, true, "이름 없음, 화면을 못 읽음: 소리는 그대로");
         // An app not found: as before.
-        plan(AppClose.plan("없는 앱", "", "", mapFront), "", false, true, "모르는 앱");
+        plan(AppClose.plan("없는 앱", "", "", mapFront), MAP, false, true, "모르는 앱: 앞의 앱");
         // The screen unread (폰 조작 off): its sound, home (as before, but never another app's sound).
         plan(AppClose.plan("유튜브", YT, "YouTube", AppClose.Screen.UNSEEN), YT, false, true, "화면을 못 읽음");
         plan(AppClose.plan("유튜브", YT, "YouTube", null), YT, false, true, "화면 null");

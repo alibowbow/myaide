@@ -171,6 +171,13 @@ final class BrowserAgent {
      */
     private final JSONObject materials = new JSONObject();
     /**
+     * The pages this job read, by address (its title, the start of its words, the planner's own notes on what it saw there,
+     * pictures included), kept to the end of the job while the browser history drops observations after three steps (준: "Ai
+     * 브라우저에서 ai 작업탭이 웹사이트내 이미지 인식못함 같은 동작 반복, 제대로 된 요약 못하고 마무리": a summary of dcinside posts
+     * took 44 steps, opened the same posts again and again and ended with a thin summary of what it no longer had).
+     */
+    private final dev.jun.gyeot.core.BrowserPagesRead pagesRead = new dev.jun.gyeot.core.BrowserPagesRead();
+    /**
      * 데이터 탈취 방어 (core/LeakGuard): what this task read that the user did not give it (every page and tab it read, Drive
      * documents, what a main chat that started it had read) and the links it saw. A step that would carry a piece of it to a site
      * the user did not choose is asked about once, or refused when the user only asked to read (leakVerdict).
@@ -317,6 +324,7 @@ final class BrowserAgent {
         JSONObject task = obj("user_request", latestRequest, "user_messages", userMessages, "browser_history", history, "task_context", taskContext,
             "steering_rule","Apply all additional user messages now; newest corrections supersede unexecuted plans. Keep observed actions; never replay an uncertain/completed mutation. Prior history is not permission.");
         if (materials.length() > 0) { put(task, "kept_for_this_task", materials); put(task, "kept_rule", "What app actions already brought in this job (documents read, files downloaded and their uri/size/sha256): use them as they are. Never read or download them again."); }
+        if (!pagesRead.isEmpty()) { put(task, "pages_read", pagesRead.json()); put(task, "pages_read_rule", dev.jun.gyeot.core.BrowserPagesRead.RULE); }
         // The picture the last look took goes with this request (and only this one): the planner reads the drawn page from it.
         // An AI that reads words only (Antigravity, after a usage limit moved the step to it) gets none, and is told so.
         if (picture != null && !dev.jun.gyeot.core.BrowserLook.sees(brain)) { picture = null; withheld.heldBack(brain); history.put(obj("note", dev.jun.gyeot.core.BrowserLook.WORDS_ONLY)); }
@@ -487,6 +495,8 @@ final class BrowserAgent {
             completionPlan = action; complete(BrowserTools.taskResult(action, steps - 1)); return;
         }
         repairs = 0;
+        // What the planner noted on the page it decided on (what it read there, what its pictures showed): kept for the answer.
+        if (latestObservation != null) pagesRead.note(latestObservation.optString("url"), action.optString("note"));
         // Named before it runs: afterwards the page and its refs are the new ones.
         final String what = describe(action), signature = signature(action);
         engine.setTaskStatus(lease, who + " · " + BrowserTools.actionLabel(action.optString("action")) + quoted(what) + " · " + journal.line(System.currentTimeMillis()));
@@ -1206,6 +1216,7 @@ final class BrowserAgent {
                 if (!tab.isEmpty()) pageObservations.entrySet().removeIf(entry -> tab.equals(entry.getValue().optString("tab")));
                 pageObservations.put(value.optString("document"), value);
                 latestObservation = value;
+                pagesRead.read(value.optString("url"), value.optString("title"), value.optString("text"), steps);
                 if(!stale && !java.util.Set.of("read","look","tabs","scroll").contains(action.optString("action"))) {
                     lastReadNavigation=BrowserNavigationCompletion.arrival(beforeAction,action,value);
                     lastRoutineClick=routineClick && !value.optBoolean("action_may_have_run")

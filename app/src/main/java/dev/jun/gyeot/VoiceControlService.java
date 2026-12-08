@@ -78,17 +78,49 @@ public final class VoiceControlService extends Service {
     /** The Liquid key Liquid 디시전 goes with ("" none). */
     static java.util.function.Function<AppStore, String> liquidDecisionKey = store -> store.liquid.key();
     /**
-     * Liquid 디시전 as the mode's judge: kept apart from the mode's AI (ScopedModels keeps an AI and its model; Liquid is no AI of
-     * the app's), which stays the one the unsure words go to. Picking any model or judge in the menu clears it (VoiceControlUi).
+     * The mode's judge, apart from its AI (준: "음성조작은 디시전을 메인으로 하고 디시전은 다른 모델이랑 같이 두지마"): a Decisions
+     * judge (core/DecisionModels: gemini, gpt, liquid) picks what to do from the phone's options with no LLM, or NONE and the AI
+     * judges. The AI (ScopedModels.voiceControl) takes the words a judge is not sure of; 자동 (AI_AUTO) is the free order, NVIDIA
+     * first. Until 0.4.797 a judge was kept as a model of its AI (ScopedModels.judgeSplit moves it here, once and whenever a
+     * judge's id is found there).
      */
     static final String JUDGE = "voiceControlJudge";
-    static boolean liquidChosen(AppStore store) { return dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(store.settings.getString(JUDGE, "")); }
-    static void judge(AppStore store, String id) {
-        if (id == null || id.isEmpty()) { if (store.settings.contains(JUDGE)) store.settings.edit().remove(JUDGE).apply(); }
-        else store.settings.edit().putString(JUDGE, id).apply();
+    /** Whether the mode's AI is 자동: the free or subscription order (VoiceControl.DECISION_BACKUP), never a paid key by itself. */
+    static final String AI_AUTO = "voiceControlAiAuto";
+    /** The judge chosen (a key of DecisionModels, or NONE), its old place moved first. */
+    static String judgeChosen(AppStore store) {
+        try { ScopedModels.voiceControl(store); } catch (Exception unreadable) { /* read as it is */ }
+        return dev.jun.gyeot.core.DecisionModels.key(store.settings.getString(JUDGE, dev.jun.gyeot.core.DecisionModels.NONE));
     }
-    /** Liquid 디시전 judges now: chosen and its key is there (a key deleted leaves the mode's AI judging). */
-    static boolean liquidJudging(AppStore store) { return liquidChosen(store) && store.liquid.connected(); }
+    /** The judge in effect: the one chosen while its key is there, else NONE (a key deleted leaves the mode's AI judging). */
+    static String judging(AppStore store) { return dev.jun.gyeot.core.DecisionModels.inEffect(judgeChosen(store), j -> judgeUsable(store, j)); }
+    /** The judge in effect, or null. */
+    static dev.jun.gyeot.core.DecisionModels.Judge judgeNow(AppStore store) { return dev.jun.gyeot.core.DecisionModels.byKey(judging(store)); }
+    static void judge(AppStore store, String key) { store.settings.edit().putString(JUDGE, dev.jun.gyeot.core.DecisionModels.key(key)).apply(); }
+    static boolean liquidJudging(AppStore store) { return dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(judging(store)); }
+    static boolean aiAuto(AppStore store) { judgeChosen(store); return store.settings.getBoolean(AI_AUTO, true); }
+    static void aiAuto(AppStore store, boolean on) { store.settings.edit().putBoolean(AI_AUTO, on).apply(); }
+    /** Whether a judge can be used now: its key is saved. */
+    static boolean judgeUsable(AppStore store, dev.jun.gyeot.core.DecisionModels.Judge judge) {
+        return switch (judge.engine()) {
+            case WorkBook.GEMINI -> decisionUsable(store);
+            case WorkBook.OPENAI -> GptDecisions.usable(store);
+            case dev.jun.gyeot.core.DecisionModels.LIQUID -> store.liquid.connected();
+            default -> false;
+        };
+    }
+    /**
+     * {engine, model} the mode's AI answers with: 자동, the free order (NVIDIA first); else the one picked, or a free one while it
+     * is not connected. {"", ""}: none.
+     */
+    static String[] ai(AppStore store, ScopedModels scope) {
+        java.util.List<VoiceControl.Connection> connections = ScopedModels.voiceConnections(store);
+        String engine = aiAuto(store) ? VoiceControl.decisionBackup(connections) : VoiceControl.engine(scope.engine(), connections);
+        if (engine.isEmpty()) return new String[]{"", ""};
+        String model = scope.model(engine);
+        if (dev.jun.gyeot.core.DecisionModels.judge(model)) model = new TeamRoster(store).selected(engine);
+        return new String[]{engine, model};
+    }
     /** The Gemini key 디시전 goes with (the saved key, else the 작업창 key; "" none). */
     static java.util.function.Function<AppStore, String> decisionKey = store -> {
         try { String k = store.secrets.get(); return k == null || k.isBlank() ? store.secrets.workKey() : k; } catch (Exception unreadable) { return ""; }
@@ -338,7 +370,7 @@ public final class VoiceControlService extends Service {
     private void warmWhich() {
         try {
             ScopedModels s = ScopedModels.voiceControl(store);
-            warmGroq = WorkBook.GROQ.equals(VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)));
+            warmGroq = WorkBook.GROQ.equals(ai(store, s)[0]);
             if (warmGroq) GroqWork.warm();
         } catch (Exception unknown) { warmGroq = false; }
     }
@@ -933,6 +965,18 @@ public final class VoiceControlService extends Service {
             rest();
             return;
         }
+        // A place of the screen of this app in front, named whole (core/ScreenPlaces, FrontAgent.places): "추천 보여줘", "추천 탭
+        //보여 줘" over 메타 레이더 (2026-12-08 18:33: both went to a phone job, refused on this app, and the refusal was said aloud).
+        if (!playingNow() || ownerSure) {
+            String place = FrontAgent.openPlace(words);
+            if (!place.isEmpty()) {
+                t.how = FAST; t.done = clock.getAsLong(); timed(t);
+                remember(words, "한 일: " + place);
+                store.phoneLog("  · 음성조작 · 화면에서 바로 엶 · " + place);
+                show(place + " 열었어요", "");
+                return;
+            }
+        }
         // What the phone decides by itself, with no AI request (core/VoiceWords.local, in its order): the mode's model menu
         // ("모델 변경 메뉴 띄워줘"), the mode's own words (a bare 종료 is not the mode's while guidance or music runs), a model named,
         // the end of road guidance, the fast commands (다음 곡, 홈 화면 가 줘, 가로 모드로 …), "<자주 가는 곳>(으)로 가자", and
@@ -955,7 +999,17 @@ public final class VoiceControlService extends Service {
             case "model" -> { changeModel(words); return; }
             case "do" -> {
                 // "AI 타임스 사이트 들어가 줘" with the AI 브라우저 in front: its AI finds the site and goes in, in the tab shown.
-                if (front != null && front.drives && (("search".equals(local.act().optString("tool"))) || "open_url".equals(local.act().optString("tool")) && !local.act().optString("site").isEmpty() && local.act().optString("browser").isEmpty())) { toFront(front, words, "", t, playing); return; }
+                if (front != null && front.drives && (("search".equals(local.act().optString("tool"))) || "open_url".equals(local.act().optString("tool")) && !local.act().optString("site").isEmpty() && local.act().optString("browser").isEmpty())) {
+                    // A site the browser goes to by itself (BrowserSpoken.go) is gone to at once; the rest is its AI's.
+                    final String said = words;
+                    if (FrontAgent.onMain(() -> front.quick(said))) {
+                        t.how = FAST; t.done = clock.getAsLong(); timed(t);
+                        remember(words, "한 일: " + front.name + " · " + words);
+                        store.phoneLog("  · 음성조작 · " + front.name + "에서 바로 함 · " + words);
+                        rest(); return;
+                    }
+                    toFront(front, words, "", t, playing); return;
+                }
                 t.how = FAST; act(local.act(), words, local.say(), mine, t); return;
             }
             case "ask" -> { t.how = FAST; ask(local.act(), words, "", t, playing); return; }
@@ -980,38 +1034,56 @@ public final class VoiceControlService extends Service {
         }
         if ((front == null || !front.drives) && pressSaid(words, mine, t)) return;
         if ((front == null || !front.drives) && openOnScreen(words, mine, t)) return;
+        // An order on the screen of the app in front, or of an installed app the words name ("이더리움 차트 보여줘" over TradingView,
+        // "트레이딩뷰 차트 켜줘"): a phone job there at once (2026-12-08 18:31–18:32: 디시전 phone_job 51% and 48%, then 10 s of
+        // Nemotron Ultra each, and the second only opened the app again). Over music only in 준's checked voice (a lyric's order).
+        if (seen == null && (!playing || ownerSure) && (VoiceWords.screenOrder(words) || VoiceWords.screenShow(words)) && VoiceWords.pressSaid(words).isEmpty()) {
+            JSONObject job = onScreen(words);
+            if (job != null) {
+                t.how = FAST;
+                store.phoneLog("  · 음성조작 · 화면 조작이라 AI 없이 폰 작업으로 · " + (job.optString("app").isEmpty() ? dev.jun.gyeot.core.Brand.NAME : job.optString("app")));
+                decided(job, "", words, "", t, mine);
+                return;
+            }
+        }
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { failed(e.getMessage(), ""); return; }
-        String engine = VoiceControl.engine(scope.engine(), ScopedModels.voiceConnections(store));
-        boolean liquid = liquidJudging(store);
-        if (engine.isEmpty() && !liquid) { failed(VoiceControl.NO_AI, ""); return; }
-        String model = liquid ? dev.jun.gyeot.core.LiquidDecisions.MODEL_ID : scope.model(engine), effort = liquid ? "" : scope.effort(engine, model);
-        String who = liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : shortName(engine, model);
+        // The judge first (a Decisions judge, no LLM), the AI for the words it is not sure of; with no judge, the AI judges.
+        dev.jun.gyeot.core.DecisionModels.Judge judge = judgeNow(store);
+        String[] ai = ai(store, scope);
+        String engine = ai[0], model = ai[1];
+        if (judge == null) {
+            // A judge chosen whose key is gone: the AI judges, and the log says where the key goes.
+            dev.jun.gyeot.core.DecisionModels.Judge gone = dev.jun.gyeot.core.DecisionModels.byKey(judgeChosen(store));
+            if (gone != null) store.phoneLog("  · 음성조작 · " + (WorkBook.OPENAI.equals(gone.engine()) ? "OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요"
+                : dev.jun.gyeot.core.DecisionModels.LIQUID.equals(gone.engine()) ? "Liquid 키가 없어서 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI" : "Gemini 키가 없어서 Gemini 디시전을 못 써요 · 설정 → AI 연결 → Gemini")
+                + (engine.isEmpty() ? "" : " · " + (aiAuto(store) ? "무료 AI가 판단" : shortName(engine, model) + "가 판단")));
+        }
+        if (engine.isEmpty() && judge == null) { failed(VoiceControl.NO_AI, ""); return; }
+        String effort = engine.isEmpty() ? "" : scope.effort(engine, model);
+        boolean liquid = judge != null && dev.jun.gyeot.core.DecisionModels.LIQUID.equals(judge.engine());
+        String who = judge == null ? shortName(engine, model) : liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : DECISION;
         stage(VoiceSteps.Stage.THINKING, who);
         String input = VoiceControl.input(moment(nav), words);
         String answer;
         t.asked = clock.getAsLong(); t.how = who;
         try {
-            if (liquid || dev.jun.gyeot.core.OpenAiDecisions.isDecision(engine, model)) {
-                answer = decision(liquid ? JUDGE_LIQUID : WorkBook.gpt(engine) ? JUDGE_GPT : JUDGE_GEMINI, words, input, mine, t, navigating);
+            if (judge != null) {
+                answer = decision(liquid ? JUDGE_LIQUID : WorkBook.OPENAI.equals(judge.engine()) ? JUDGE_GPT : JUDGE_GEMINI, words, input, mine, t, navigating);
                 if (answer == null) return;
                 if (answer == UNSURE) {
                     // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
-                    // 가줘" navigate 48%): the words go to a free or subscription AI, NVIDIA first (VoiceControl.DECISION_BACKUP:
-                    // NIM → Groq → GPT → Grok → Claude 구독 → Antigravity; never Gemini or a paid key by itself), through the same checks.
-                    String free = VoiceControl.decisionBackup(ScopedModels.voiceConnections(store));
-                    if (free.isEmpty()) {
+                    // 가줘" navigate 48%): the words go to the mode's AI (자동: a free or subscription one, NVIDIA first:
+                    // VoiceControl.DECISION_BACKUP; never Gemini or a paid key by itself), through the same checks.
+                    if (engine.isEmpty()) {
                         remember(words, "무시함(디시전 확신 없음)"); timed(t);
                         if (!playing) failed("확신이 없어서 안 했어요 · 다시 말해 주세요", DECISION); else rest();
                         return;
                     }
-                    String freeModel = scope.model(free);
-                    // GPT 디시전 is ChatGPT's choice in this mode: when the subscription takes the words, its own model writes them.
-                    if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(free, freeModel)) freeModel = new TeamRoster(store).selected(free);
-                    who = shortName(free, freeModel);
-                    store.phoneLog("  · 음성조작 " + (liquid ? "Liquid " : WorkBook.gpt(engine) ? "GPT " : "") + "디시전 확신 없음 → " + who);
+                    who = shortName(engine, model);
+                    store.phoneLog("  · 음성조작 " + (liquid ? "Liquid " : WorkBook.OPENAI.equals(judge.engine()) ? "GPT " : "") + "디시전 확신 없음 → " + who);
                     stage(VoiceSteps.Stage.THINKING, who); t.how = DECISION + "→" + who;
-                    answer = llm(free, freeModel, scope.effort(free, freeModel), input, mine);
+                    answer = llm(engine, model, effort, input, mine);
                 }
             } else answer = llm(engine, model, effort, input, mine);
             t.answered = clock.getAsLong();
@@ -1026,7 +1098,7 @@ public final class VoiceControlService extends Service {
         catch (Exception failed) {
             if (mine != epoch) return;
             t.answered = clock.getAsLong(); timed(t);
-            failed(who + "가 답하지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), "");
+            failed(who + "가 답하지 못했어요 · " + friendly(failed, "연결을 확인해 주세요"), "");
             remember(words, "모델 오류");
             return;
         }
@@ -1129,20 +1201,25 @@ public final class VoiceControlService extends Service {
      */
     private JSONObject onScreen(String words) {
         // "5080 컴퓨터 검색해 줘" with 쿠팡 in front (VoiceWords.searchSaid): a search in that app, not the web's read aloud.
-        if (!VoiceWords.screenOrder(words) && VoiceWords.searchSaid(words).isEmpty()) return null;
+        if (!VoiceWords.screenOrder(words) && !VoiceWords.screenShow(words) && VoiceWords.searchSaid(words).isEmpty()) return null;
         // An installed app named with the order ("트레이딩뷰 와치리스트 열어 줘" from the home screen): there, whatever is in front.
         for (String name : VoiceWords.appsNamed(words)) {
             String app = BuddyActs.installedApp(this, name);
             if (app != null) return obj("act", "do", "tool", "phone_job", "app", app, "request", jobRequest(words));
         }
         String front = PhoneService.frontApp();
+        // A screen of this app in front (not its home screen): the job goes on there, with no app to open first (opening this app
+        // is refused, and it is already in front). Its own questions, keys' sheets and 폰 조작·보안 are still never pressed (SelfGuard).
+        if (front != null && front.equals(getPackageName()) && !HomeActivity.resumed)
+            return obj("act", "do", "tool", "phone_job", "app", "", "request", dev.jun.gyeot.core.Brand.NAME + " 지금 화면에서 | " + jobRequest(words));
         if (front == null || front.isEmpty() || front.equals(getPackageName()) || front.startsWith("com.android.systemui") || homes().contains(front)) return null;
         return obj("act", "do", "tool", "phone_job", "app", MediaNow.label(this, front), "request", jobRequest(words));
     }
     /** A phone job's request: 준's words, and a chart's candle as the chart writes it (1D, 1W, 5m …) beside them. */
     private static String jobRequest(String words) {
-        String chart = dev.jun.gyeot.core.ChartWords.note(words);
-        return chart.isEmpty() ? words : words + " · " + chart;
+        String chart = dev.jun.gyeot.core.ChartWords.note(words), symbol = dev.jun.gyeot.core.ChartWords.symbolNote(words);
+        String out = symbol.isEmpty() ? words : words + " · " + symbol;
+        return chart.isEmpty() ? out : out + " · " + chart;
     }
     /**
      * An order no tool took: never the main chat's (준: "퍼레 대화창으로 넘어가는거 없애줘", "Ai 브라우저 여는거 여전히 안돼": "와치리스트
@@ -1263,7 +1340,7 @@ public final class VoiceControlService extends Service {
             synchronized (id) { id[0] = briefs.ask(store, words, VoiceBrief.note(judged, words), heard); briefWords.put(id[0], words); briefsDue.add(id[0]); }
         } catch (Exception failed) {
             t.done = clock.getAsLong(); timed(t);
-            String line = VoiceBrief.failed(MyTubeActivity.friendly(failed, "메인 대화의 AI를 확인해 주세요"));
+            String line = VoiceBrief.failed(friendly(failed, "메인 대화의 AI를 확인해 주세요"));
             remember(words, "못 함: 맡기기"); show(line, ""); sayLine(line, false);
             return;
         }
@@ -1365,7 +1442,7 @@ public final class VoiceControlService extends Service {
         catch (Exception failed) {
             // Decisions did not answer (its 8 s, the network, the key's quota): the words are not lost, the free AI judges.
             if (mine != epoch) return null;
-            store.phoneLog("  · 음성조작 " + which + "디시전이 답하지 못함 · " + MyTubeActivity.friendly(failed, failed.getClass().getSimpleName()));
+            store.phoneLog("  · 음성조작 " + which + "디시전이 답하지 못함 · " + friendly(failed, failed.getClass().getSimpleName()));
             return UNSURE;
         }
         t.answered = clock.getAsLong();
@@ -1402,15 +1479,28 @@ public final class VoiceControlService extends Service {
         stage(VoiceSteps.Stage.DOING, "");
         String by = tap.optBoolean("said") ? "" : DECISION;
         boolean armedHere = armForOne();
-        JSONObject result;
-        try { result = phone("phone_action", obj("action", "tap", "snapshot_id", tap.optString("snapshot_id"), "element", tap.optString("element")), words, 4_000); }
+        JSONObject result = null;
+        try {
+            // A page still drawing (a site just opened: 2026-12-08 18:37 "개념글 들어가죠" six seconds after 특이점이 온다 갤러리 opened)
+            // changes under the reading: the press ran nothing, so the screen is read again and the same words pressed, twice at most.
+            String snapshot = tap.optString("snapshot_id"), element = tap.optString("element");
+            for (int attempt = 0; attempt < 3; attempt++) {
+                result = phone("phone_action", obj("action", "tap", "snapshot_id", snapshot, "element", element), words, 4_000);
+                if (result == null || result.optBoolean("ok") || !dev.jun.gyeot.core.PhoneTools.staleScreen(result.optString("error")) || attempt == 2 || mine != epoch) break;
+                SystemClock.sleep(350);
+                JSONObject again = VoiceDecision.pressed(screen(words), tap.optString("label"));
+                if (again == null) break;
+                snapshot = again.optString("snapshot_id"); element = again.optString("element");
+                store.phoneLog("  · 음성조작 · 화면이 바뀌어 다시 읽고 ‘" + tap.optString("label") + "’ 다시 누름");
+            }
+        }
         finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 한 번 누르기가 끝나 끔")); }
         t.done = clock.getAsLong(); timed(t);
         if (mine != epoch) return;
         boolean ok = result != null && result.optBoolean("ok");
         remember(words, (ok ? "한 일: 누름 " : "못 함: 누름 ") + tap.optString("label"));
         if (ok) show("‘" + tap.optString("label") + "’ 눌렀어요", by);
-        else failed("‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(result.optString("error"))), by);
+        else failed("‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(dev.jun.gyeot.core.PhoneTools.forOwner(result.optString("error")))), by);
     }
     /**
      * "<글자> 눌러 줘" (2026-12-05 01:30 "길 찾기 눌러 줘" on Naver Maps: 디시전 ignore 37%, then 26.6 s of Nemotron Ultra and a
@@ -1453,6 +1543,18 @@ public final class VoiceControlService extends Service {
         if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, "", t, loud); return true; }
         tap(tap, words, mine, t);
         return true;
+    }
+    /**
+     * The words for a failure of this mode: its own Korean words, else a network error as one ("연결이 끊겼어요"), never another
+     * screen's (MyTubeActivity.friendly said "유튜브에 연결하지 못했어요" for a decision's timeout: 2026-12-08 18:38).
+     */
+    static String friendly(Exception e, String fallback) {
+        String said = e == null ? null : e.getMessage();
+        if (said != null && said.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HANGUL)) return dev.jun.gyeot.core.PhoneTools.forOwner(said);
+        if (e instanceof java.net.SocketTimeoutException) return "답이 늦어 기다리지 않았어요";
+        if (e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException) return "인터넷에 연결하지 못했어요";
+        if (e instanceof java.io.IOException) return "연결이 끊겼어요";
+        return fallback;
     }
     /** 폰 조작 switched on for one press when it is off (true: switched on here, to be switched off after). Not on the main thread. */
     private boolean armForOne() {
@@ -1615,15 +1717,20 @@ public final class VoiceControlService extends Service {
 
     // ── the model by voice ──────────────────────────────────────────────────────────
 
-    /** "Opus5.5 high로 바꿔줘": matched on the phone against the models the connections offer (core/SpokenModels), set at once. */
+    /**
+     * "Opus5.5 high로 바꿔줘": matched on the phone against the models the connections offer (core/SpokenModels), set at once. A
+     * judge named ("리퀴드 디시전으로") is the judge; an LLM named is the mode's AI (what judges with no judge, or takes the words
+     * a judge is not sure of), the judge kept: the bubble says which.
+     */
     private void changeModel(String words) {
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { show(e.getMessage(), ""); return; }
         List<SpokenModels.Offer> offers = offers(store, scope);
         SpokenModels.Offer current = null;
-        String engine = scope.engine();
-        if (liquidJudging(store)) { for (SpokenModels.Offer o : offers) if (dev.jun.gyeot.core.DecisionModels.LIQUID.equals(o.engine())) current = o; }
-        else if (!engine.isBlank()) for (SpokenModels.Offer o : offers) if (o.engine().equals(engine) && o.id().equals(scope.model(engine))) current = o;
+        dev.jun.gyeot.core.DecisionModels.Judge judge = judgeNow(store);
+        String[] ai = ai(store, scope);
+        if (judge != null) { for (SpokenModels.Offer o : offers) if (judge.id().equals(o.id())) current = o; }
+        else if (!ai[0].isEmpty()) for (SpokenModels.Offer o : offers) if (o.engine().equals(ai[0]) && o.id().equals(ai[1])) current = o;
         setModel(words, SpokenModels.match(words, offers, current));
     }
     /** The model (or level) matched, set, read back and said; a question of several names asked aloud, its names kept for the answer. */
@@ -1631,17 +1738,18 @@ public final class VoiceControlService extends Service {
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { show(e.getMessage(), ""); return; }
         modelsAsked = List.of();
+        dev.jun.gyeot.core.DecisionModels.Judge named = r.offer() == null ? null : dev.jun.gyeot.core.DecisionModels.of(r.offer().engine(), r.offer().id());
         try {
             switch (r.kind()) {
                 case CHANGED -> {
-                    if (dev.jun.gyeot.core.DecisionModels.LIQUID.equals(r.offer().engine())) judge(store, dev.jun.gyeot.core.DecisionChoice.LIQUID);
+                    if (named != null) judge(store, named.key());
                     else {
                         scope.chooseEngine(r.offer().engine()); scope.model(r.offer().engine(), r.offer().id());
                         if (!r.effort().isEmpty()) scope.effort(r.offer().engine(), r.offer().id(), r.effort());
-                        judge(store, "");
+                        aiAuto(store, false);
                     }
                 }
-                case EFFORT -> scope.effort(r.offer().engine(), r.offer().id(), r.effort());
+                case EFFORT -> { if (named == null) scope.effort(r.offer().engine(), r.offer().id(), r.effort()); }
                 default -> {}
             }
         } catch (Exception failed) { show("모델을 바꾸지 못했어요 · " + failed.getMessage(), ""); return; }
@@ -1649,13 +1757,19 @@ public final class VoiceControlService extends Service {
         // "바꿨어요" from the name heard while the button kept the old model): the choice read back, and who answers the next words.
         String said = r.say();
         if (r.kind() == SpokenModels.Kind.CHANGED) {
-            boolean liquid = dev.jun.gyeot.core.DecisionModels.LIQUID.equals(r.offer().engine());
-            String chosen = liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : shortName(r.offer().engine(), r.offer().id());
             boolean kept;
-            try { ScopedModels now = ScopedModels.voiceControl(store); kept = liquid ? liquidJudging(store) : !liquidChosen(store) && r.offer().engine().equals(now.engine()) && r.offer().id().equals(now.model(r.offer().engine())); }
-            catch (Exception unreadable) { kept = false; }
-            String answering = modelShort();
+            String chosen;
+            dev.jun.gyeot.core.DecisionModels.Judge now = judgeNow(store);
+            if (named != null) { chosen = named.name(); kept = now != null && now.key().equals(named.key()); }
+            else {
+                chosen = shortName(r.offer().engine(), r.offer().id());
+                try { String[] ai = ai(store, ScopedModels.voiceControl(store)); kept = r.offer().engine().equals(ai[0]) && r.offer().id().equals(ai[1]); }
+                catch (Exception unreadable) { kept = false; }
+            }
+            String answering = named != null ? modelShort() : kept ? chosen : modelShort();
             said = VoiceControl.changedLine(said, chosen, answering, kept);
+            // An AI named while a judge decides: it is the one the judge's unsure words go to (the judge stays: 디시전이 메인).
+            if (named == null && kept && now != null) said = chosen + VoiceControl.ro(chosen) + " 바꿨어요 · " + now.name() + "가 확신 없는 말을 맡겨요";
         }
         remember(words, "모델: " + said);
         warmWhich(); relabel();
@@ -1690,15 +1804,12 @@ public final class VoiceControlService extends Service {
     static final String DECISION = "디시전";
     /** Gemini 디시전 can be picked: a Gemini key is saved (its requests are paid: never picked by the mode itself). */
     static boolean decisionUsable(AppStore store) { return store.secrets.hasKey() || store.secrets.hasWorkKey(); }
-    private String modelLabel() {
-        if (liquidJudging(store)) return dev.jun.gyeot.core.LiquidDecisions.LABEL;
-        try { ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)); return e.isEmpty() ? "AI 없음" : shortName(e, s.model(e)); }
-        catch (Exception unknown) { return "AI 없음"; }
-    }
-    /** The model's name, tiny in the bubble. */
+    private String modelLabel() { String m = modelShort(); return m.isEmpty() ? "AI 없음" : m; }
+    /** Who judges, as the button and the bubble name it: the judge ("Liquid 디시전"), else the AI's model; "" none. */
     private String modelShort() {
-        if (liquidJudging(store)) return dev.jun.gyeot.core.LiquidDecisions.LABEL;
-        try { ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)); return e.isEmpty() ? "" : shortName(e, s.model(e)); }
+        dev.jun.gyeot.core.DecisionModels.Judge judge = judgeNow(store);
+        if (judge != null) return judge.name();
+        try { String[] ai = ai(store, ScopedModels.voiceControl(store)); return ai[0].isEmpty() ? "" : shortName(ai[0], ai[1]); }
         catch (Exception unknown) { return ""; }
     }
     private String shortName(String engine, String model) {
@@ -2169,7 +2280,7 @@ public final class VoiceControlService extends Service {
                 if (closed) return;
                 if (text.isBlank()) { rest(); return; }
                 heard(text.replace('\n', ' ').strip(), t, check);
-            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
+            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + friendly(failed, "연결을 확인해 주세요"), ""); }
         }
         /** The utterance by Scribe: its words heard as any recognizer's; a refusal said (for good: another recognizer from now). */
         private void scribe(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
@@ -2185,7 +2296,7 @@ public final class VoiceControlService extends Service {
                 if (closed) return;
                 if (no.kind.lasting()) scribeDown(no.getMessage());
                 else { store.phoneLog("  · 음성조작 · " + no.getMessage()); failed(no.getMessage(), ""); }
-            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
+            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + friendly(failed, "연결을 확인해 주세요"), ""); }
         }
         /** The utterance by GPT Transcribe, told the app in front, a chart's candles and the saved places as keywords. */
         private void gpt(byte[] pcm, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
@@ -2199,7 +2310,7 @@ public final class VoiceControlService extends Service {
                 if (closed) return;
                 if (no.kind.lasting()) sttDown(VoiceControl.STT_GPT, no.getMessage());
                 else { store.phoneLog("  · 음성조작 · " + no.getMessage()); failed(no.getMessage(), ""); }
-            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + MyTubeActivity.friendly(failed, "연결을 확인해 주세요"), ""); }
+            } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + friendly(failed, "연결을 확인해 주세요"), ""); }
         }
         @Override public synchronized void close() { closed = true; mic.close(); }
     }

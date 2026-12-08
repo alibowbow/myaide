@@ -1,6 +1,10 @@
 package dev.jun.gyeot;
 
 import dev.jun.gyeot.core.BrowserSpoken;
+import dev.jun.gyeot.core.BrowserPagesRead;
+import dev.jun.gyeot.core.PhoneTools;
+import dev.jun.gyeot.core.ScreenPlaces;
+import dev.jun.gyeot.core.WebSites;
 import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.DialCall;
 import dev.jun.gyeot.core.GroqLimits;
@@ -211,8 +215,9 @@ final class VoiceControlRegression {
         same(sing, dev.jun.gyeot.core.WebSites.url("드립잼이 온다 갤러리"), "misheard by a sound or two");
         same(sing, dev.jun.gyeot.core.WebSites.url("특갤"), "its short name");
         same("https://bbs.ruliweb.com", dev.jun.gyeot.core.WebSites.url("루리웹"), "a known community");
-        check(dev.jun.gyeot.core.WebSites.searched(dev.jun.gyeot.core.WebSites.url("AI 타임스")), "an unknown site is the first result");
-        check(dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("%5CAI") && dev.jun.gyeot.core.WebSites.url("AI 타임스").contains("kl=kr-kr"), "ducky, Korean first: " + dev.jun.gyeot.core.WebSites.url("AI 타임스"));
+        check(dev.jun.gyeot.core.WebSites.searched(dev.jun.gyeot.core.WebSites.url("GX 타임스")), "an unknown site is the first result");
+        check(dev.jun.gyeot.core.WebSites.url("GX 타임스").contains("%5CGX") && dev.jun.gyeot.core.WebSites.url("GX 타임스").contains("kl=kr-kr"), "ducky, Korean first: " + dev.jun.gyeot.core.WebSites.url("GX 타임스"));
+        same("https://www.aitimes.com", dev.jun.gyeot.core.WebSites.url("AI 타임스"), "AI 타임스 is known now (2026-12-08)");
         check(!dev.jun.gyeot.core.WebSites.url("루리웹 갤러리").equals(sing), "another gallery is not this one");
         same("", dev.jun.gyeot.core.WebSites.browser("지도"), "no browser");
         dev.jun.gyeot.core.VoiceWords.Local l = local("크롬에서 특이점이 온다 갤러리 들어가죠.", false, false, false);
@@ -220,7 +225,7 @@ final class VoiceControlRegression {
         same("Chrome에서 ‘특이점이 온다 갤러리’ 열었어요", l.say(), "said");
         l = local("특이점이 온다 갤러리 들어가 줘.", false, false, false);
         check(l.act() != null && sing.equals(l.act().optString("url")) && l.act().optString("browser").isEmpty(), "no browser said: the phone's own: " + l.act());
-        l = local("AI 타임스 사이트 들어가 줘", false, false, false);
+        l = local("GX 타임스 사이트 들어가 줘", false, false, false);
         check(l.act() != null && l.say().endsWith("첫 검색 결과"), "an unknown site says it is the first result: " + l.say());
         // A channel, and its newest video.
         same("백원자", dev.jun.gyeot.core.VoiceWords.channelSaid("백원자 채널 가죠."), "11:32");
@@ -667,7 +672,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -1953,5 +1958,81 @@ final class VoiceControlRegression {
             JSONObject act = VoiceDecision.choice(answer(key, 0.9), o).act();
             same(VoiceControl.Kind.DO, VoiceControl.decide(act.toString()).kind(), "VoiceControl.decide accepts " + key);
         }
+    }
+
+    /**
+     * 2026-12-08 18:31–18:42 (준: "수행못한 요청 모두 가능하게 개선", "들퍼레 앱 내부 메뉴 세부 기능에 대한 지시 거부"): a place of
+     * this app's screen named whole, a site gone to in the AI 브라우저 with no AI, an order on the app in front as a phone job
+     * at once, "다시 닫아줘" no app named ‘다시’, "크롬 브라우저", and errors said without a tool's name.
+     */
+    private static void record1208() throws Exception {
+        java.util.List<String> tabs = java.util.List.of("개요", "추천", "추천 종목", "환승", "히트맵", "AI 데스크", "설정");
+        for (String[] w : new String[][]{{"추천 보여줘.", "추천"}, {"추천 탭 보여 줘", "추천"}, {"메타 레이더에서 환승 열어 줘", "환승"}, {"히트맵으로 가 줘", "히트맵"},
+            {"AI 데스크 탭 열어줘", "AI 데스크"}, {"추천 종목 보여 줘", "추천 종목"}, {"메타 레이더의 설정 화면 보여줘", "설정"}, {"좀 히트맵 보여 줘", "히트맵"}})
+            check(w[1].equals(ScreenPlaces.named(w[0], "메타 레이더", tabs)), "a place named: " + w[0]);
+        for (String w : new String[]{"추천해 줘", "추천 종목 분석해 줘", "보여줘", "유튜브 보여줘", "추천 뭐야?", "나스닥 보여줘"})
+            check(ScreenPlaces.named(w, "메타 레이더", tabs).isEmpty(), "no place: " + w);
+
+        // The AI 브라우저 goes to a site said whole by itself: a new tab when said ("세트로" is 새 탭으로 as heard).
+        BrowserSpoken.Go g = BrowserSpoken.go("세트로 AI 타임스 들어가죠.");
+        check(g != null && g.newTab() && "AI 타임스".equals(g.name()) && BrowserSpoken.address(g).contains("aitimes.com"), "세트로 AI 타임스");
+        g = BrowserSpoken.go("새 탭에서 특이점이 온다 갤러리 들어가죠");
+        check(g != null && g.newTab() && BrowserSpoken.address(g).contains("thesingularity"), "새 탭에서 특갤");
+        g = BrowserSpoken.go("루리웹 들어가 줘");
+        check(g != null && !g.newTab() && BrowserSpoken.address(g).contains("ruliweb"), "a known site in this tab");
+        g = BrowserSpoken.go("github.com 열어 줘");
+        check(g != null && "https://github.com".equals(BrowserSpoken.address(g)), "an address");
+        g = BrowserSpoken.go("새 탭에서 모르는회사 홈페이지 들어가 줘");
+        check(g != null && g.newTab() && WebSites.searched(BrowserSpoken.address(g)), "an unknown site: its first result");
+        for (String w : new String[]{"개념글 들어가죠", "첫 번째 글 들어가 줘", "댓글 열어 줘", "새 탭 열어 줘", "다음 페이지로 가 줘", "로그인 들어가 줘", "위키백과 들어가서 요약해 줘", "뒤로 가 줘", "목록 들어가 줘", "트레이딩뷰 탭으로 가 줘"})
+            check(BrowserSpoken.go(w) == null, "not a site to go to by itself: " + w);
+        check(BrowserSpoken.go("위키백과 들어가 줘") != null, "위 inside a name is no position word");
+
+        // An order on the screen in front shown: "이더리움 차트 보여줘" (a phone job there at once, no 10 s of a model).
+        for (String w : new String[]{"이더리움 차트 보여줘.", "비트코인 일봉 보여 줘", "와치리스트 보여주세요"}) check(VoiceWords.screenShow(w), "shown on the screen: " + w);
+        for (String w : new String[]{"보여줘", "날씨 보여줘", "뉴스 보여 줘", "추천 보여줘", "이 차트 분석해서 보여줘", "시세 보여줘", "오늘 일정이 어떤지 좀 자세하게 알기 쉽게 보여줄래"})
+            check(!VoiceWords.screenShow(w), "no order on the screen: " + w);
+        check(VoiceWords.screenOrder("트레이딩뷰 차트 켜줘.") && VoiceWords.appsNamed("트레이딩뷰 차트 켜줘.").contains("트레이딩뷰"), "트레이딩뷰 차트 켜줘: an order on TradingView");
+
+        // 19:00: "트레이딩 뷰 이더리움 차트 띄워줘" (GPT 디시전 ask_ai 39%, then 18.7 s of Nemotron Ultra) and "이더리움 차트 띄워줘"
+        // over TradingView: an order on TradingView at once, told what symbol to search; its GPT steps think at most 낮음.
+        check(VoiceWords.screenOrder("트레이딩 뷰 이더리움 차트 띄워줘.") && VoiceWords.appsNamed("트레이딩 뷰 이더리움 차트 띄워줘.").contains("트레이딩 뷰"), "TradingView named: its phone job");
+        check(VoiceWords.screenOrder("이더리움 차트 띄워줘."), "over TradingView: the app in front's");
+        check(dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 띄워줘.").contains("이더리움(ETHUSD)으로") && dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 띄워줘.").contains("심볼 검색"), "the symbol to search: " + dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 띄워줘."));
+        check(dev.jun.gyeot.core.ChartWords.symbolNote("비트코인 일봉 보여 줘").contains("BTCUSD"), "비트코인");
+        check(dev.jun.gyeot.core.ChartWords.symbolNote("테슬라 차트로 바꿔 줘").contains("테슬라(TSLA)로"), "테슬라, its particle");
+        for (String w : new String[]{"이더리움 시세 알려 줘?", "이더리움 뉴스", "유튜브 틀어 줘", "차트 띄워 줘"}) check(dev.jun.gyeot.core.ChartWords.symbolNote(w).isEmpty() || w.contains("시세"), "no symbol: " + w);
+        check("low".equals(dev.jun.gyeot.core.Reasoning.atMostLow("high", List.of("low", "medium", "high"))) && "low".equals(dev.jun.gyeot.core.Reasoning.atMostLow("xhigh", List.of("none", "low", "medium", "high", "xhigh"))), "a phone step thinks at most 낮음");
+        check("minimal".equals(dev.jun.gyeot.core.Reasoning.atMostLow("minimal", List.of("minimal", "low", "high"))) && "none".equals(dev.jun.gyeot.core.Reasoning.atMostLow("none", List.of("none", "low"))), "a lighter level as it is");
+        check("high".equals(dev.jun.gyeot.core.Reasoning.atMostLow("high", List.of("medium", "high"))) && "".equals(dev.jun.gyeot.core.Reasoning.atMostLow("", List.of("low"))), "no low level: as it is");
+
+        // "다시 닫아줘": no app named ‘다시’ (it closed one and paused the music).
+        for (String w : new String[]{"다시 닫아줘.", "이제 닫아 줘", "그냥 꺼 줘", "이 앱 닫아 줘", "화면 꺼 줘"}) check(VoiceWords.shuts(w).isEmpty(), "no app named: " + w);
+        check("트레이딩뷰".equals(VoiceWords.shuts("트레이딩뷰 꺼 줘")), "an app named");
+        check("트레이딩뷰".equals(VoiceWords.shuts("트레이딩뷰 다시 닫아 줘")), "an app named, 다시 after it");
+
+        // Errors as 준 hears them: never a tool's name, never the money line for a step that only failed.
+        String stale = "화면이 바뀌었거나 읽은 지 오래됐어요. phone_screen으로 다시 읽어 주세요.";
+        check("화면이 바뀌었거나 읽은 지 오래됐어요.".equals(PhoneTools.forOwner(stale)) && PhoneTools.staleScreen(stale), "stale: the reason only");
+        check(!PhoneTools.forOwner("들퍼레 화면은 접근성으로 입력하지 않아요. 내부 화면 이동은 app_open_screen, 새 이미지 생성은 음성 비서의 app_generate_image를 사용하세요.").contains("app_"), "no tool names");
+        check("그 단계를 하지 못했어요.".equals(PhoneTools.forOwner("phone_screen으로 다시 읽어 주세요.")), "nothing left: a plain reason");
+        check(PhoneTools.notDone("", "그 요소가 더 이상 화면에 없어요. phone_screen으로 다시 읽어 주세요.").equals("그 요소가 더 이상 화면에 없어요."), "the step's own error, not the money line");
+        check(PhoneTools.NOT_RUN.equals(PhoneTools.notDone("", "")), "nothing known: the old line");
+        check(PhoneTools.notDone("결제는 하지 않아요.", "x").equals("결제는 하지 않아요."), "a refusal first");
+
+        // The pages a browser job read, kept to its end.
+        BrowserPagesRead read = new BrowserPagesRead();
+        read.read("https://gall.dcinside.com/board/view/?id=a&no=1#top", "글 하나", "본문 ".repeat(1000), 3);
+        read.read("https://gall.dcinside.com/board/view/?id=a&no=1", "글 하나", "본문", 7);
+        read.note("https://gall.dcinside.com/board/view/?id=a&no=1", "그림은 GPU 사진 두 장");
+        read.note("https://gall.dcinside.com/board/view/?id=a&no=1", "그림은 GPU 사진 두 장");
+        read.read("about:blank", "", "", 8);
+        org.json.JSONArray pages = read.json();
+        check(pages.length() == 1 && pages.getJSONObject(0).getInt("times_read") == 2 && pages.getJSONObject(0).getInt("first_read_at_step") == 3, "one page by its address, read twice");
+        check(pages.getJSONObject(0).getJSONArray("notes").length() == 1, "a note once");
+        for (int i = 0; i < 60; i++) read.read("https://example.com/p/" + i, "p" + i, "글 ".repeat(800), 10 + i);
+        pages = read.json();
+        check(pages.length() == BrowserPagesRead.PAGES, "the newest 40");
+        check(pages.getJSONObject(0).getString("start").length() <= BrowserPagesRead.OLD_WORDS + 1 && pages.getJSONObject(pages.length() - 1).getString("start").length() > BrowserPagesRead.OLD_WORDS + 1, "older pages shorter");
     }
 }

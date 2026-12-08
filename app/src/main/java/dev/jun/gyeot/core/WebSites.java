@@ -40,6 +40,11 @@ public final class WebSites {
         known("https://m.youtube.com", "유튜브");
         known("https://namu.wiki", "나무위키");
         known("https://ko.wikipedia.org", "위키백과", "위키피디아");
+        known("https://www.aitimes.com", "ai타임스", "에이아이타임스", "ai 타임즈", "에이아이 타임즈", "인공지능신문");
+        known("https://www.coupang.com", "쿠팡");
+        known("https://www.tradingview.com", "트레이딩뷰", "tradingview", "트뷰");
+        known("https://x.com", "트위터", "엑스");
+        known("https://github.com", "깃허브", "깃헙", "github");
     }
     static String key(String name) { return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·]+", ""); }
 

@@ -13,8 +13,13 @@ import java.util.List;
 public final class DecisionModels {
     private DecisionModels() {}
 
-    /** One judge: the AI it is chosen under, the model id ScopedModels keeps, its name, and what it needs when it cannot be used. */
-    public record Judge(String engine, String id, String name, String need) {}
+    /**
+     * One judge: its key (what 음성조작 keeps: VoiceControlService.JUDGE, the same words as DecisionChoice's), the AI whose key it
+     * goes with, its model id, its name, and what it needs when it cannot be used.
+     */
+    public record Judge(String key, String engine, String id, String name, String need) {}
+    /** No judge: the mode's AI judges every utterance itself. */
+    public static final String NONE = "none";
 
     /**
      * Liquid 디시전's place where an AI would be: Liquid AI is no AI of the app's (it only judges), so its judge is kept apart from
@@ -23,9 +28,34 @@ public final class DecisionModels {
     public static final String LIQUID = "liquid";
     /** Every judge, in the menu's order. */
     public static final List<Judge> ALL = List.of(
-        new Judge(WorkBook.GEMINI, DecisionPhone.MODEL, "Gemini 디시전", "Gemini API 키가 필요해요"),
-        new Judge(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, OpenAiDecisions.LABEL, "OpenAI API 키가 필요해요"),
-        new Judge(LIQUID, LiquidDecisions.MODEL_ID, LiquidDecisions.LABEL, "Liquid API 키가 필요해요 · 설정 → AI 연결 → Liquid AI"));
+        new Judge(DecisionChoice.GEMINI, WorkBook.GEMINI, DecisionPhone.MODEL, "Gemini 디시전", "Gemini API 키가 필요해요"),
+        new Judge(DecisionChoice.GPT, WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, OpenAiDecisions.LABEL, "OpenAI API 키가 필요해요"),
+        new Judge(DecisionChoice.LIQUID, LIQUID, LiquidDecisions.MODEL_ID, LiquidDecisions.LABEL, "Liquid API 키가 필요해요 · 설정 → AI 연결 → Liquid AI"));
+
+    /** The judge of a key ("gemini", "gpt", "liquid"), or null (NONE, or a word it does not know). */
+    public static Judge byKey(String key) {
+        for (Judge j : ALL) if (j.key().equals(key)) return j;
+        return null;
+    }
+    /** A stored key as one of the judges' or NONE. */
+    public static String key(String stored) { return byKey(stored) == null ? NONE : stored; }
+    /** The judge in effect: the one chosen while its key is there, else NONE (the mode's AI judges, and says why once). */
+    public static String inEffect(String chosen, java.util.function.Predicate<Judge> usable) {
+        Judge j = byKey(chosen);
+        return j != null && usable.test(j) ? j.key() : NONE;
+    }
+    /**
+     * 음성조작's choice as it was kept before the judge had a place of its own (0.4.797 and before: a judge was "a model" of its AI
+     * in ScopedModels, and Liquid 디시전 a word beside it): the judge, and whether the mode's AI is 자동 (the free order, NVIDIA
+     * first: what an unsure judge's words went to). An LLM chosen as the model stays the AI that judges (no judge, not 자동).
+     */
+    public record Split(String judge, boolean auto) {}
+    public static Split split(String engine, String model, String stored) {
+        if (DecisionChoice.LIQUID.equals(stored)) return new Split(DecisionChoice.LIQUID, true);
+        Judge j = of(engine, model);
+        if (j != null) return new Split(j.key(), true);
+        return new Split(NONE, false);
+    }
 
     /** The judge this engine and model are, or null (an LLM). */
     public static Judge of(String engine, String model) {
@@ -36,13 +66,6 @@ public final class DecisionModels {
     public static boolean judge(String model) {
         for (Judge j : ALL) if (j.id().equals(model)) return true;
         return false;
-    }
-    /** The menu row's value: the judge in use, else how many can be used now ("2개"), else "키 필요". liquid: Liquid 디시전 judges. */
-    public static String value(String engine, String model, List<Judge> usable, boolean liquid) {
-        if (liquid) return LiquidDecisions.LABEL;
-        Judge now = of(engine, model);
-        if (now != null) return now.name();
-        return usable == null || usable.isEmpty() ? "키 필요" : usable.size() + "개";
     }
     /** The judges among ALL that can be used now (usable answers per judge). */
     public static List<Judge> usable(java.util.function.Predicate<Judge> usable) {

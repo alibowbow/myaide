@@ -371,7 +371,7 @@ final class MacroRunner {
             return decisions
                 ? new dev.jun.gyeot.core.DecisionPhone.Model(client, task, "", line -> store.phoneLog("  · " + line))
                 : OpenAiClient.phoneModel(store.openai, store.openai.model(), dev.jun.gyeot.core.GeminiProtocol.clock(java.time.ZonedDateTime.now()),
-                    store.openai.effectiveReasoningEffort(store.openai.model()), () -> {}, abort, control::check, false, store::phoneLog);
+                    store.openai.phoneEffort(store.openai.model()), () -> {}, abort, control::check, false, store::phoneLog);
         }
     }
 }

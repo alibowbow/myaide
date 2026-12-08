@@ -5752,7 +5752,7 @@ public final class AssistantService extends Service {
             java.util.function.Supplier<PhoneAgent.Model> takeover = () -> {
                 if (!gptVoice || !store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;
                 String gpt = store.openai.model();
-                return OpenAiClient.phoneModel(store.openai, gpt, clock, store.openai.effectiveReasoningEffort(gpt), this::touch, run.request, run::check, false, store::phoneLog);
+                return OpenAiClient.phoneModel(store.openai, gpt, clock, store.openai.phoneEffort(gpt), this::touch, run.request, run::check, false, store::phoneLog);
             };
             try (AutoCloseable watch = PhoneService.gate.watch(run.ticket, () -> run.cancel("폰 조작이 중지되어 이전 요청을 취소했어요."));
                     dev.jun.gyeot.core.DecisionPhone.Model decision = new dev.jun.gyeot.core.DecisionPhone.Model(decisionClient(choice, run.request), task, typing, line -> store.phoneLog("  · " + line));

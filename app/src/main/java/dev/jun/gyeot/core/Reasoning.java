@@ -166,4 +166,9 @@ public final class Reasoning {
         return param.equals("reasoning.effort") || param.equals("reasoning_effort") || param.equals("reasoning")
             || message.contains("reasoning_effort") || message.contains("reasoning.effort") || (message.contains("reasoning") && message.contains("effort"));
     }
+    /** A level at most 낮음 (low) when the model takes low; a lighter one (none, minimal, low) as it is. Plain Java. */
+    public static String atMostLow(String chosen, List<String> levels) {
+        if (chosen == null || chosen.isEmpty() || levels == null || !levels.contains("low")) return chosen;
+        return List.of("none", "minimal", "low").contains(chosen) ? chosen : "low";
+    }
 }

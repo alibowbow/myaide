@@ -156,22 +156,23 @@ public class LiquidDecisionTests {
         subscribed();
         AppStore store = store();
         ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.CHATGPT); scope.model(WorkBook.CHATGPT, "gpt-6.1-sol");
-        // No Liquid key: in the 디시전 card, 키 필요; picked, nothing changes.
+        VoiceControlService.aiAuto(store, false);
+        // The menu's first page is the judges (준: "음성조작은 디시전을 메인으로 하고 디시전은 다른 모델이랑 같이 두지마"): no Liquid
+        // key, 키 필요 beside it; picked, nothing changes.
         MainActivity a = page("control");
         View line = PopupMenuTests.find(a.getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown());
         click(line);
         PopupWindow menu = BrowserModelTests.latest();
         View card = laidOut(menu);
-        View judges = PopupMenuTests.text(card, "디시전");
-        assertNotNull("one 디시전 row", judges);
-        click(judges);
-        View side = laidOut(BrowserModelTests.latest());
-        View liquid = PopupMenuTests.text(side, "Liquid 디시전");
-        assertNotNull("Liquid 디시전 among the judges", liquid);
-        assertNotNull("Gemini 디시전 there too", PopupMenuTests.text(side, "Gemini 디시전"));
-        assertNotNull("GPT 디시전 there too", PopupMenuTests.text(side, "GPT 디시전"));
+        View liquid = PopupMenuTests.text(card, "Liquid 디시전");
+        assertNotNull("Liquid 디시전 on the first page", liquid);
+        assertNotNull("Gemini 디시전 there too", PopupMenuTests.text(card, "Gemini 디시전"));
+        assertNotNull("GPT 디시전 there too", PopupMenuTests.text(card, "GPT 디시전"));
+        assertNotNull("디시전 쓰지 않기", PopupMenuTests.text(card, "디시전 쓰지 않기"));
+        assertNotNull("no key: 키 필요", PopupMenuTests.find(card, v -> "Liquid 디시전, 키 필요".equals(String.valueOf(v.getContentDescription()))));
+        assertNull("no model of an AI on the judges' page", PopupMenuTests.text(card, "GPT-6.1-Terra"));
         click(liquid);
-        assertFalse("no key: not the judge", VoiceControlService.liquidChosen(store));
+        assertFalse("no key: not the judge", VoiceControlService.liquidJudging(store));
         assertEquals("the mode's AI as it was", WorkBook.CHATGPT, ScopedModels.voiceControl(store).engine());
         for (Dialog d : ShadowDialog.getShownDialogs()) if (d.isShowing()) d.dismiss();
         if (menu.isShowing()) menu.dismiss();
@@ -183,24 +184,29 @@ public class LiquidDecisionTests {
         line = PopupMenuTests.find(a.getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown());
         click(line);
         menu = BrowserModelTests.latest(); card = laidOut(menu);
-        click(PopupMenuTests.text(card, "디시전"));
-        PopupWindow sideWindow = BrowserModelTests.latest(); side = laidOut(sideWindow);
-        shot(side, "liquid_judges" + suffix);
-        click(PopupMenuTests.text(side, "Liquid 디시전"));
+        shot(card, "liquid_judges" + suffix);
+        click(PopupMenuTests.text(card, "Liquid 디시전"));
         assertTrue("Liquid 디시전 judges", VoiceControlService.liquidJudging(store));
         assertEquals("the mode's AI kept", WorkBook.CHATGPT, ScopedModels.voiceControl(store).engine());
-        if (sideWindow.isShowing()) sideWindow.dismiss(); if (menu.isShowing()) menu.dismiss(); idle();
+        if (menu.isShowing()) menu.dismiss(); idle();
         a = page("control");
         line = PopupMenuTests.find(a.getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown());
         assertTrue("the line names it · " + ((TextView) PopupMenuTests.find(line, v -> v instanceof TextView)).getText(), has(line, "Liquid 디시전") != null || String.valueOf(line.getContentDescription()).contains("Liquid 디시전"));
         click(line);
         menu = BrowserModelTests.latest(); card = laidOut(menu);
-        assertNotNull("the row names the judge in use", PopupMenuTests.find(card, v -> "디시전, Liquid 디시전".equals(String.valueOf(v.getContentDescription()))));
+        assertNotNull("the judge in use is checked", PopupMenuTests.find(card, v -> "Liquid 디시전, 선택됨".equals(String.valueOf(v.getContentDescription()))));
+        View aiRow = PopupMenuTests.text(card, "확신 없을 때 AI");
+        assertNotNull("one row for the AI the judge hands its unsure words to", aiRow);
         shot(card, "liquid_menu" + suffix);
-        // A model picked in the menu ends it.
+        // The AI's page: its models; a model picked is the AI, and the judge stays.
+        click(aiRow);
+        card = laidOut(menu);
+        assertNotNull("‹ back to the judges", PopupMenuTests.find(card, v -> "뒤로, 확신 없을 때 AI".equals(String.valueOf(v.getContentDescription()))));
+        shot(card, "liquid_ai_page" + suffix);
         click(PopupMenuTests.text(card, "GPT-6.1-Terra"));
-        assertFalse("a model picked: Liquid 디시전 no longer judges", VoiceControlService.liquidChosen(store));
+        assertTrue("a model picked: Liquid 디시전 still judges", VoiceControlService.liquidJudging(store));
         assertEquals("gpt-6.1-terra", ScopedModels.voiceControl(store).model(WorkBook.CHATGPT));
+        assertFalse("the AI chosen, not 자동", VoiceControlService.aiAuto(store));
     }
     @Test public void theJudgesOnAPhone() throws Exception { judges(""); }
     @Config(qualifiers = PopupMenuTests.FOLD)

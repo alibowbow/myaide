@@ -96,8 +96,8 @@ final class OpenAiApiUi {
                 if (m.optBoolean("inPlan") && !sharedOpen) continue;
                 ui.addRow(group, modelRow(a, m, m.optString("id").equals(chosen)), false);
             }
-            if (shared > 0) ui.addRow(group, ui.listRow(0, 0, sharedOpen ? "구독에도 있는 모델 접기" : "구독에도 있는 모델 " + shared + "개",
-                sharedOpen ? "" : "ChatGPT 구독으로 쓰면 요금이 없어요 · 이 키로는 코드 실행이 돼요", null, () -> { sharedOpen = !sharedOpen; redraw.run(); }), false);
+            if (shared > 0) ui.addRow(group, ui.listRow(0, 0, sharedOpen ? "ChatGPT 구독에 있는 모델 접기" : "ChatGPT 구독에 있는 모델 " + shared + "개",
+                sharedOpen ? "" : "ChatGPT 구독으로 쓰면 무료 · 이 키로는 코드 실행이 돼요", null, () -> { sharedOpen = !sharedOpen; redraw.run(); }), false);
             page.addView(group);
         }
         String status = a.modelsStatus();

@@ -188,6 +188,31 @@ public class VoiceControlTests {
         try (FileOutputStream o = new FileOutputStream(out)) { Bitmap.createBitmap(shot, 0, 0, screenW, Math.min(shot.getHeight(), row * Math.round(80 * d) + Math.round(40 * d))).compress(Bitmap.CompressFormat.PNG, 100, o); }
         return out;
     }
+    /** The mode's model menu turned to its AI's page (the row under the judges), laid out. */
+    /**
+     * A view on the judges' page that matches, outside the AI's one row (whose value names the AI's model: "자동 · GPT OSS
+     * 120B", "GPT-6.1-Sol"), or null: an AI's model never stands among the judges.
+     */
+    static View besideTheAiRow(View card, java.util.function.Predicate<View> p) {
+        View ai = PopupMenuTests.find(card, v -> v instanceof TextView t && ("판단하는 AI".contentEquals(t.getText()) || "확신 없을 때 AI".contentEquals(t.getText())));
+        View row = ai; while (row != null && !row.hasOnClickListeners()) row = row.getParent() instanceof View parent ? parent : null;
+        final View aiRow = row;
+        return PopupMenuTests.find(card, v -> {
+            if (!p.test(v)) return false;
+            for (View up = v; up != null; up = up.getParent() instanceof View parent ? parent : null) if (up == aiRow) return false;
+            return true;
+        });
+    }
+    static View aiPage(PopupWindow menu) {
+        View card = menu.getContentView();
+        View ai = PopupMenuTests.find(card, v -> v instanceof TextView t && ("판단하는 AI".contentEquals(t.getText()) || "확신 없을 때 AI".contentEquals(t.getText())));
+        assertNotNull("the AI's row under the judges", ai);
+        View row = ai; while (row != null && !row.hasOnClickListeners()) row = (View) row.getParent();
+        assertNotNull(row); row.performClick(); idle();
+        card = menu.getContentView();
+        card.measure(View.MeasureSpec.makeMeasureSpec(menu.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
+        return card;
+    }
     /** The models the connections offer (as tools/VoiceControlRegression), for the real lines of a model said by voice. */
     static final List<dev.jun.gyeot.core.SpokenModels.Offer> MODELS = List.of(
         new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.CHATGPT, "m01", "GPT-5.5", List.of()), new dev.jun.gyeot.core.SpokenModels.Offer(WorkBook.CHATGPT, "m02", "GPT-5.5 mini", List.of()),
@@ -214,8 +239,11 @@ public class VoiceControlTests {
         line.performClick(); idle();
         PopupWindow menu = BrowserModelTests.latest();
         assertNotNull("the line opens ModelPopover", menu); assertTrue(menu.isShowing());
-        assertNotNull("its models are the mode's AI's", PopupMenuTests.text(menu.getContentView(), "GPT OSS 120B") != null ? menu : PopupMenuTests.find(menu.getContentView(), v -> v instanceof TextView t && t.getText().toString().toLowerCase().contains("oss")));
-        View card = menu.getContentView(); card.measure(View.MeasureSpec.makeMeasureSpec(menu.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
+        // The judges first (준: "음성조작은 디시전을 메인으로 하고 디시전은 다른 모델이랑 같이 두지마"), the AI one row under them.
+        assertNotNull("the judges' page first", PopupMenuTests.text(menu.getContentView(), "Gemini 디시전"));
+        assertNull("no AI's model among the judges", besideTheAiRow(menu.getContentView(), v -> v instanceof TextView t && t.getText().toString().toLowerCase().contains("oss") && v.isShown()));
+        View card = aiPage(menu);
+        assertNotNull("its models are the mode's AI's", PopupMenuTests.find(card, v -> v instanceof TextView t && t.getText().toString().toLowerCase().contains("oss")));
         Bitmap b = Bitmap.createBitmap(Math.max(1, card.getWidth()), Math.max(1, card.getHeight()), Bitmap.Config.ARGB_8888); new Canvas(b).drawColor(Color.TRANSPARENT); card.draw(new Canvas(b));
         File dir = new File(System.getProperty("ui.output", "build/ui-verification")); dir.mkdirs();
         try (FileOutputStream o = new FileOutputStream(new File(dir, "voice_control_model_menu.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
@@ -233,17 +261,18 @@ public class VoiceControlTests {
         try {
             store.settings.edit().remove("voiceControlModels").remove("voiceControlMovedFromGroq").commit();
             ScopedModels made = ScopedModels.voiceControl(store);
-            assertEquals("made with a Gemini key: Gemini 디시전", WorkBook.GEMINI, made.engine());
-            assertEquals(dev.jun.gyeot.core.DecisionPhone.MODEL, made.model(WorkBook.GEMINI));
-            store.settings.edit().putString("voiceControlModels", new org.json.JSONObject().put("engine", WorkBook.GROQ).toString()).remove("voiceControlMovedFromGroq").commit();
+            assertEquals("made with a Gemini key: Gemini 디시전 judges", dev.jun.gyeot.core.DecisionChoice.GEMINI, VoiceControlService.judgeChosen(store));
+            assertTrue("its AI 자동 (the free order)", VoiceControlService.aiAuto(store));
+            assertNotEquals("the judge is no model of the AI", dev.jun.gyeot.core.DecisionPhone.MODEL, made.model(made.engine()));
+            store.settings.edit().putString("voiceControlModels", new org.json.JSONObject().put("engine", WorkBook.GROQ).toString()).remove("voiceControlMovedFromGroq").remove(VoiceControlService.JUDGE).commit();
             ScopedModels moved = ScopedModels.voiceControl(store);
-            assertEquals("the old default Groq moved once", WorkBook.GEMINI, moved.engine());
-            assertEquals(dev.jun.gyeot.core.DecisionPhone.MODEL, moved.model(WorkBook.GEMINI));
+            assertEquals("the old default Groq moved once: Gemini 디시전 judges", dev.jun.gyeot.core.DecisionChoice.GEMINI, VoiceControlService.judgeChosen(store));
+            assertNotEquals(dev.jun.gyeot.core.DecisionPhone.MODEL, moved.model(moved.engine()));
             moved.chooseEngine(WorkBook.GROQ);
             assertEquals("Groq picked after that stays", WorkBook.GROQ, ScopedModels.voiceControl(store).engine());
         } finally {
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
-            store.settings.edit().remove("voiceControlModels").remove("voiceControlMovedFromGroq").commit();
+            store.settings.edit().remove("voiceControlModels").remove("voiceControlMovedFromGroq").remove(VoiceControlService.JUDGE).remove(VoiceControlService.AI_AUTO).commit();
         }
     }
 
@@ -725,7 +754,8 @@ public class VoiceControlTests {
             for (int i = 0; i < 200 && jobs.isEmpty(); i++) { Thread.sleep(10); idle(); }
             assertEquals("a phone job on TradingView · " + store.phoneLogText(), List.of("TradingView | 와치리스트 켜 줘, 트레이딩뷰에서."), jobs);
             assertTrue("not handed to the main chat: " + handed, handed.isEmpty());
-            assertTrue(store.phoneLogText(), store.phoneLogText().contains("화면 조작이라 메인 대화 대신 폰 작업으로 · TradingView"));
+            // 0.4.798: a screen order goes there at once, before any judge or model (no 디시전 ask_ai to turn back).
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("화면 조작이라 AI 없이 폰 작업으로 · TradingView"));
             assertFalse("not asked", service.asking());
             dev.jun.gyeot.core.BuddyJobs.clear();
             // 2026-12-06 05:37 (준: "일봉으로 바꿔줘를 일본으로 바꿔줘;;;"): "일봉으로 바꿔줘" written "일본어로 바꿔줘." with
@@ -1923,6 +1953,7 @@ public class VoiceControlTests {
             assertTrue("the card is on the screen", cardAt.top >= 0 && cardAt.bottom <= screenH && cardAt.left >= 0 && cardAt.right <= screenW);
             Bitmap b = Bitmap.createBitmap(Math.max(1, card.getWidth()), Math.max(1, card.getHeight()), Bitmap.Config.ARGB_8888); card.draw(new Canvas(b));
             try (FileOutputStream o = new FileOutputStream(shot("model_menu_from_button" + suffix + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            card = aiPage(menu);
             View twenty = PopupMenuTests.find(card, x -> x instanceof TextView tv && tv.getText().toString().equals("GPT OSS 20B") && x.isShown());
             assertNotNull("GPT OSS 20B listed", twenty);
             View row = twenty; while (row != null && !row.hasOnClickListeners()) row = (View) row.getParent();

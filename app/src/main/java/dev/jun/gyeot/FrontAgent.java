@@ -79,7 +79,55 @@ final class FrontAgent {
         return e;
     }
     /** The screen's inputs are gone (it was destroyed). */
-    static void drop(Activity activity) { synchronized (entries) { entries.removeIf(e -> e.of(activity) || e.activity.get() == null); } }
+    static void drop(Activity activity) {
+        synchronized (entries) { entries.removeIf(e -> e.of(activity) || e.activity.get() == null); }
+        synchronized (places) { places.removeIf(p -> p.activity.get() == null || p.activity.get() == activity); }
+    }
+
+    // ── Places of a screen with no AI of its own (메타 레이더's tabs) ─────────────────────────────────
+
+    /**
+     * A screen of this app whose places words name (core/ScreenPlaces: "추천 보여줘" over 메타 레이더; 2026-12-08 it went to a phone
+     * job, which never presses this app's own screens, and failed): its name, the places' names, and how it opens one (true when
+     * it did). Main thread for go.
+     */
+    static final class Places {
+        final String name; private final WeakReference<Activity> activity;
+        private final java.util.function.Supplier<List<String>> names; private final Predicate<String> go;
+        Places(Activity activity, String name, java.util.function.Supplier<List<String>> names, Predicate<String> go) { this.activity = new WeakReference<>(activity); this.name = name; this.names = names; this.go = go; }
+        /** The place the words name opened: its name, "" when they name none (main thread). */
+        String open(String words) {
+            String place;
+            try { place = dev.jun.gyeot.core.ScreenPlaces.named(words, name, names.get()); } catch (RuntimeException unreadable) { return ""; }
+            if (place.isEmpty()) return "";
+            try { return go.test(place) ? place : ""; } catch (RuntimeException failed) { return ""; }
+        }
+    }
+    private static final List<Places> places = new ArrayList<>();
+    /** Tests: a screen's places stand in front whatever is shown. */
+    static volatile Places pretendPlaces;
+    static Places places(Activity activity, String name, java.util.function.Supplier<List<String>> names, Predicate<String> go) {
+        watch(activity.getApplication());
+        Places p = new Places(activity, name, names, go);
+        synchronized (places) { places.removeIf(old -> old.activity.get() == null || old.activity.get() == activity); places.add(p); }
+        return p;
+    }
+    /**
+     * The place of the screen in front that the words name, opened there: "메타 레이더 · 추천", "" when no screen of places is in
+     * front or the words name none of them. Any thread (waits for the main thread, at most 2 s).
+     */
+    static String openPlace(String words) {
+        String[] out = {""};
+        onMain(() -> {
+            Places p = pretendPlaces;
+            if (p == null) { Activity a = resumed(); synchronized (places) { for (Places one : places) if (a != null && one.activity.get() == a && !a.isFinishing()) p = one; } }
+            if (p == null) return false;
+            String place = p.open(words);
+            if (!place.isEmpty()) out[0] = p.name + " · " + place;
+            return !place.isEmpty();
+        });
+        return out[0];
+    }
 
     /** The resumed screen: the app's own watch (GyeotApp), else this one's (an input put before the app's watch ran). */
     private static Activity resumed() {
@@ -94,6 +142,8 @@ final class FrontAgent {
      */
     static void started(GyeotApp app) {
         synchronized (entries) { entries.clear(); }
+        synchronized (places) { places.clear(); }
+        pretendPlaces = null;
         APP = app; resumed = new WeakReference<>(null); watched = null;
     }
     private static Application watched;
