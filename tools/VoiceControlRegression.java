@@ -2171,6 +2171,8 @@ final class VoiceControlRegression {
         check(dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 띄워줘.").contains("이더리움(ETHUSD)으로") && dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 띄워줘.").contains("심볼 검색"), "the symbol to search: " + dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 띄워줘."));
         check(dev.jun.gyeot.core.ChartWords.symbolNote("비트코인 일봉 보여 줘").contains("BTCUSD"), "비트코인");
         check(dev.jun.gyeot.core.ChartWords.symbolNote("테슬라 차트로 바꿔 줘").contains("테슬라(TSLA)로"), "테슬라, its particle");
+        // 21:35 "이더리움 차트 켜줄래": 켜줄래 is an order too (the job got no symbol and searched about).
+        check(dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 켜줄래").contains("ETHUSD"), "켜줄래 is an order: " + dev.jun.gyeot.core.ChartWords.symbolNote("이더리움 차트 켜줄래"));
         for (String w : new String[]{"이더리움 시세 알려 줘?", "이더리움 뉴스", "유튜브 틀어 줘", "차트 띄워 줘"}) check(dev.jun.gyeot.core.ChartWords.symbolNote(w).isEmpty() || w.contains("시세"), "no symbol: " + w);
         check("low".equals(dev.jun.gyeot.core.Reasoning.atMostLow("high", List.of("low", "medium", "high"))) && "low".equals(dev.jun.gyeot.core.Reasoning.atMostLow("xhigh", List.of("none", "low", "medium", "high", "xhigh"))), "a phone step thinks at most 낮음");
         check("minimal".equals(dev.jun.gyeot.core.Reasoning.atMostLow("minimal", List.of("minimal", "low", "high"))) && "none".equals(dev.jun.gyeot.core.Reasoning.atMostLow("none", List.of("none", "low"))), "a lighter level as it is");

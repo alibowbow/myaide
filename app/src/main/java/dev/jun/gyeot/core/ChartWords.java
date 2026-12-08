@@ -30,7 +30,7 @@ public final class ChartWords {
     }
 
     /** An order: what one says to a chart (바꿔 줘, 보여 줘, 띄워 줘, …로 해 줘, 설정, 전환). */
-    private static final Pattern ORDER = Pattern.compile("바꿔|바꾸|변경|전환|보여|띄워|설정|맞춰|돌려|해\\s*줘|해줘|해\\s*봐|해\\s*주|볼래|봐\\s*줘|켜\\s*줘|켜줘|로\\s*가|으로\\s*가");
+    private static final Pattern ORDER = Pattern.compile("바꿔|바꾸|변경|전환|보여|띄워|설정|맞춰|돌려|해\\s*줘|해줘|해\\s*봐|해\\s*주|볼래|봐\\s*줘|켜\\s*(?:줘|줄|주|봐)|켜줘|로\\s*가|으로\\s*가");
     /** Words that really are about Japan, a language or a market: then 일본 is 일본. */
     private static final Pattern REALLY = Pattern.compile("언어|번역|자막|일본\\s*말|말로|글로|통역|어로\\s*(?:말|대답|답해|얘기|이야기|읽|써|불러)|시장|증시|지수|닛케이|니케이|도쿄|토픽스|엔화|엔\\s*(?:환율|달러)|일본\\s*(?:주식|종목|뉴스|기업|경제|여행|돈)");
 

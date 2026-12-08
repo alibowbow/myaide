@@ -122,8 +122,9 @@ android {
         // 0.4.794: 퍼레 반응(옷·소품·장난감·주사위·놀이)은 디시전이 골라 먼저 하고 고른 AI에게 사실로 알림, '알아서'는 랜덤, 할 일 여러 줄
         // 0.4.797: 음성 대화 모델 고르기(API·구독), 모델 메뉴에 모든 모델, 음성조작 디시전 묶음 + Liquid 디시전(d1.3-ultra, 설정 → Liquid AI), 카톡 작업대 캡처 허용
         // 0.4.800: 0.4.799와 같음(음성 대화도 음성조작처럼 앱이 먼저, 휴대폰 홈은 들퍼레 화면이 아님, 개발자 옵션 '최소 너비'를 말로, 잘못 들린 카톡 방 이름) · 0.4.799는 GitHub에서 시간에 민감한 퍼레 음성 테스트 하나로 떨어져 나가지 않음
-        versionCode 825
-        versionName '0.4.800'
+        // 0.4.801: 디시전(Gemini·GPT·Liquid)이 앞 화면 그림도 받고 두 질문(무엇을·폰에 하는 말인지)으로 판단, 잘못 들린 이름은 소리로, 앱 150·컨트롤 60, 음성조작 규칙은 자르지 않고 짧게(5,022자), 최소 너비 확인은 설정의 숫자로, 차트 '켜줄래'도 명령
+        versionCode 826
+        versionName '0.4.801'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
