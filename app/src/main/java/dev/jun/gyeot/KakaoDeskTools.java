@@ -226,13 +226,14 @@ final class KakaoDeskTools {
             String goal,String text,Runnable guard,AtomicReference<Runnable> cancel,Runnable transferred) throws Exception {
         PhoneAgent.Model model=planner(route.model(),request->KakaoModels.send(store,route,request,guard,cancel));
         if (brain==Brain.MODEL) return model;
-        String key=brain==Brain.GPT?GptDecisions.key(store):store.secrets.workKey();
-        if (key.isBlank()) throw new IllegalStateException(brain.label+" API 키를 연결해 주세요.");
-        DecisionPhone.Client provider=brain==Brain.GPT?GptDecisions.client(key,cancel):GeminiDecisions.client(key,cancel);
+        var choice = new dev.jun.gyeot.core.DecisionChoice.Resolved(brain==Brain.GPT ? "gpt" : "gemini","");
+        DecisionPhone.Client provider=Decisions.client(store,choice,UsageLedger.BUDDY,cancel);
         return decision(provider,goal,typing(goal,text),handoff?model:null,guard,transferred);
     }
     static PhoneAgent.Model decision(DecisionPhone.Client provider,String goal,String text,PhoneAgent.Model next,Runnable guard,Runnable transferred) {
-        var decision=new DecisionPhone.Model(body-> {
+        var decision=new DecisionPhone.Model(new DecisionPhone.Client() {
+          public void outcome(String id,JSONObject receipt){provider.outcome(id,receipt);}
+          public JSONObject decide(JSONObject body) throws Exception {
             var criteria=body.getJSONObject("questions").getJSONObject("next").getJSONObject("criteria");
             for (String outside:List.of("home","recents","notifications")) criteria.remove(outside);
             try { return provider.decide(body); }
@@ -242,7 +243,7 @@ final class KakaoDeskTools {
                 // The provider failed before dispatching a move. Continue at the same observation.
                 return obj("answers",obj("next",obj("choice","stuck","confidence",0)));
             }
-        },goal,text,ignored->{});
+        } },goal,text,ignored->{});
         return next==null?decision:new DecisionPhone.Takeover(decision,()-> { transferred.run(); return next; },null,guard);
     }
     @FunctionalInterface interface PlannerRequest { String send(MainRequest request) throws Exception; }

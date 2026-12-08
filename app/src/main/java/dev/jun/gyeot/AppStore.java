@@ -60,6 +60,7 @@ final class AppStore {
     final OpenRouterAccount openrouter;
     /** Every decision call counted (DecisionLog), and OpenRouter's model list with OpenRouter 디시전 (OpenRouterModels). */
     final DecisionLog decisionLog;
+    final DecisionIntelligence intelligence;
     final OpenRouterModels openrouterModels;
     /** 퍼레's voice talk on the home screen is on (BuddyVoice): the edge handle hides meanwhile, so a touch near 퍼레 never starts the assistant. */
     volatile boolean buddyTalking;
@@ -223,6 +224,7 @@ final class AppStore {
         openrouter = new OpenRouterAccount(secrets, this::changed);
         decisionLog = new DecisionLog(root, this::changed);
         openrouterModels = new OpenRouterModels(this, root, this::changed);
+        intelligence = new DecisionIntelligence(this, context.getApplicationContext());
         // A key saved: the sync job set and the list read now; a key removed: the job goes (the list kept: it is OpenRouter's public catalog).
         Context app = context.getApplicationContext();
         openrouter.afterSave = () -> { openrouterModels.schedule(app); openrouterModels.sync("키를 넣어서"); };
@@ -679,7 +681,7 @@ final class AppStore {
      */
     /** 유튜브 대본을 Gemini 홈페이지에서 받아 오기: on unless the user turned it off (YouTubeGeminiWeb). */
     boolean youtubeGeminiWeb() { return settings.getBoolean("youtubeGeminiWeb", true); }
-    boolean browserDecisions() { return settings.getBoolean("browserDecisions", false) && secrets.has(SecretStore.GEMINI); }
+    boolean browserDecisions() { return settings.getBoolean("browserDecisions", false); }
     String persona() { return settings.getString("persona", ""); }
     /** 한마디 루틴 (설정 → 한마디 루틴), in the order they were made. */
     JSONArray routines() { return dev.jun.gyeot.core.Routines.parse(settings.getString("routines", "")); }

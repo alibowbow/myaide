@@ -56,6 +56,7 @@ public final class WebSites {
         String known = known(name);
         return known.isEmpty() ? ducky(name) : known;
     }
+    public static String exact(String name) { return KNOWN.getOrDefault(key(name), ""); }
     /** The known address for a name, "" when none. */
     public static String known(String name) {
         String k = key(name);

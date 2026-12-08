@@ -29,6 +29,28 @@ import static dev.jun.gyeot.core.Jsons.*;
  */
 final class BuddyHands {
     private BuddyHands() {}
+    static final class SendReceipt {
+        private String typedIn = "";
+        private boolean sent;
+
+        void observe(String goal, JSONObject args, JSONObject screen, JSONObject result) {
+            if (screen == null || !result.optBoolean("ok") || !result.optBoolean("action_executed", true)) return;
+            String pkg = screen.optString("app");
+            if (!pkg.equals(typedIn)) typedIn = "";
+            String action = args.optString("action");
+            if ("set_text".equals(action)) {
+                typedIn = args.optString("text").isBlank() ? "" : pkg;
+                sent = false;
+            } else if (!typedIn.isEmpty() && AutomationGate.phoneKind(
+                    dev.jun.gyeot.core.PhoneDecisionEvidence.action(goal, "phone_action", args, screen)) == AutomationGate.Kind.SEND) {
+                sent = true;
+                typedIn = "";
+            } else if ("back".equals(action) || "home".equals(action) || "open_app".equals(action)) {
+                typedIn = "";
+            }
+        }
+        boolean sent() { return sent; }
+    }
     /** The tools that hand a job over. */
     static final java.util.Set<String> TOOLS = java.util.Set.of("phone_job", "web_job", "work_job", "schedule_job", "research_job");
 
@@ -356,7 +378,8 @@ final class BuddyHands {
             boolean gpt = store.openai.connected() && !store.openai.model().isBlank();
             // 폰 조작 디시전 (설정 → 음성 대화·조작, Decisions): Gemini 디시전 or GPT 디시전 as 준 chose, AUTO with a Gemini key.
             dev.jun.gyeot.core.DecisionChoice.Resolved choice = Decisions.resolveQuiet(store);
-            boolean decisions = choice.on();
+            boolean composing = AutomationGate.phoneMessageRequested(heard) || dev.jun.gyeot.core.VoiceBrief.replyAsked(heard);
+            boolean decisions = choice.on() && !(composing && gpt && store.openai.usesPlan());
             if (!decisions && !gpt) throw new Refused("화면을 보고 조작할 AI가 아직 없어. ChatGPT를 연결하거나, 설정 → 음성 대화·조작에서 ‘폰 조작 디시전’을 골라 줘.", "settings:voice");
             boolean[] armedHere = {false};
             try { onMain(() -> { if (!PhoneService.gate.armed()) { PhoneService.arm(); armedHere[0] = true; } return null; }); }
@@ -387,6 +410,9 @@ final class BuddyHands {
             store.phoneLog("● 퍼레 폰 작업 · " + who + (app.isEmpty() ? "" : " · " + app));
             java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger(), refused = new java.util.concurrent.atomic.AtomicInteger(), forbidden = new java.util.concurrent.atomic.AtomicInteger();
             JSONObject[] screen = {null};
+            boolean needsSend = AutomationGate.phoneMessageRequested(goal);
+            SendReceipt receipt = new SendReceipt();
+            boolean[] lastStepFailed = {false};
             // What the gate said of the last step it refused (what, in which app, why): told with the result, not a bare "did not run".
             String[] lastRefusal = {""}, lastError = {""};
             // 매크로로 저장: each step done, with the reading it named its element in, so a job that went right can be one (Macros.learned).
@@ -395,8 +421,7 @@ final class BuddyHands {
             // goes on in the same run when 준's ChatGPT subscription is connected (never an API key), as on a voice call
             // (DecisionPhone.Takeover). With none, the hand-back ends the job as not done, with why.
             dev.jun.gyeot.core.DecisionPhone.Model decision = decisions
-                ? new dev.jun.gyeot.core.DecisionPhone.Model(choice.gpt() || choice.liquid() || choice.openrouter() ? Decisions.client(store, choice, UsageLedger.BUDDY, abort)
-                    : DecisionLog.watched(store, dev.jun.gyeot.core.DecisionStats.PHONE, dev.jun.gyeot.core.DecisionChoice.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL, decisionClient.apply(Decisions.geminiSecret(store), abort)), decisionGoal, "", line -> store.phoneLog("  · " + line)) : null;
+                ? new dev.jun.gyeot.core.DecisionPhone.Model(Decisions.client(store, choice, UsageLedger.BUDDY, abort), decisionGoal, "", line -> store.phoneLog("  · " + line)) : null;
             java.util.function.Supplier<dev.jun.gyeot.core.PhoneAgent.Model> next = () -> {
                 try {
                     if (!store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;
@@ -410,14 +435,16 @@ final class BuddyHands {
                      : OpenAiClient.phoneModel(store.openai, store.openai.model(), dev.jun.gyeot.core.GeminiProtocol.clock(java.time.ZonedDateTime.now()),
                          store.openai.phoneEffort(store.openai.model()), () -> {}, abort, control::check, false, store::phoneLog)) {
                 // The app named opens first, as the voice assistant's step picker does; then the model goes on from its screen.
-                dev.jun.gyeot.core.PhoneAgent.Reply initial = app.isEmpty() ? null : new dev.jun.gyeot.core.PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "buddy_open_" + java.util.UUID.randomUUID(),
-                    "name", "phone_action", "arguments", obj("action", "open_app", "app", app).toString())), "");
+                JSONObject start = dev.jun.gyeot.core.VoiceWords.initialSiteAction(goal);
+                if (start == null && !app.isEmpty() && !PhoneService.alreadyInApp(app)) start = obj("action", "open_app", "app", app);
+                dev.jun.gyeot.core.PhoneAgent.Reply initial = start == null ? null : new dev.jun.gyeot.core.PhoneAgent.Reply(arr(obj(
+                    "type", "function_call", "call_id", "buddy_open_" + java.util.UUID.randomUUID(), "name", "phone_action", "arguments", start.toString())), "");
                 java.util.concurrent.atomic.AtomicBoolean firstReply = new java.util.concurrent.atomic.AtomicBoolean(true);
                 dev.jun.gyeot.core.PhoneAgent hands = new dev.jun.gyeot.core.PhoneAgent();
                 // 그물 (PhoneNets): ways this phone went before, told to the model and walked when an app comes up elsewhere.
                 hands.net = PhoneNets.get(c);
                 String answer = hands.run(task,
-                    input -> firstReply.getAndSet(false) && initial != null ? initial : controller.respond(input),
+                    dev.jun.gyeot.core.PhoneAgent.withOutcomes(controller, input -> firstReply.getAndSet(false) && initial != null ? initial : controller.respond(input)),
                     dev.jun.gyeot.core.PhoneAgent.observingTools((name, args) -> {
                         control.check();
                         CompletableFuture<JSONObject> response = new CompletableFuture<>();
@@ -442,8 +469,14 @@ final class BuddyHands {
                         JSONObject seen = "phone_screen".equals(name) ? value : value.optJSONObject("screen_after");
                         if ("phone_action".equals(name)) {
                             // A batch step held back for the model to look first (PhoneBatch.LOOK_FIRST) is no refusal: the model does it next.
-                            if (value.optBoolean("ok")) { steps.incrementAndGet(); done.add(new JSONObject[]{copy(args), screen[0], value}); }
+                            if (!dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) lastStepFailed[0] = !value.optBoolean("ok");
+                            if (value.optBoolean("ok")) {
+                                steps.incrementAndGet(); done.add(new JSONObject[]{copy(args), screen[0], value});
+                                if (needsSend) receipt.observe(goal, args, screen[0], value);
+                            }
                             else if (!dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) refused.incrementAndGet();
+                            if (!value.optBoolean("ok") && !dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code")))
+                                store.phoneLog("  · 폰 동작 실패 · " + args.optString("action") + " · " + value.optString("error_code", "실행 실패"));
                             if (AutomationGate.refused(value)) lastRefusal[0] = value.optString("error");
                             else if (!value.optBoolean("ok") && !dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code")) && !value.optString("error").isBlank()) lastError[0] = value.optString("error");
                             if (AutomationGate.refused(value) && AutomationGate.FORBIDDEN.equals(value.optString("error_code"))) forbidden.incrementAndGet();
@@ -458,6 +491,8 @@ final class BuddyHands {
                     }, control::check), control::check, initial == null && controller.prefetchScreen(),
                     (g, text, observed, actions) -> {
                         control.check();
+                        if (needsSend && !receipt.sent() && !dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(text))
+                            throw new dev.jun.gyeot.core.PhoneAgent.CompletionPending("답장의 입력·전송 성공 기록을 확인할 수 없어요. 이미 실행한 단계는 반복하지 말고 현재 상태를 보고해요.");
                         if (actions == 0) { if (refused.get() > 0) throw new IllegalStateException(dev.jun.gyeot.core.PhoneTools.notDone(lastRefusal[0], lastError[0])); return; }
                         AutomationGate.phoneCompletion(g, text, observed, actions);
                     });
@@ -468,6 +503,16 @@ final class BuddyHands {
                     dev.jun.gyeot.core.DecisionPhone.HandBack back = decision.handedBack();
                     store.phoneLog("↩ 퍼레 폰 작업 · 디시전 멈춤 · " + (back == null || back.option().isEmpty() ? "?" : back.option()) + " " + (back == null ? 0 : Math.round(back.confidence() * 100)) + "% · " + steps.get() + "단계");
                     BuddyJobs.end(job, BuddyJobs.State.FAILED, stoppedAt + (store.openai.connected() && store.openai.usesPlan() ? "" : " · ChatGPT 구독을 연결하면 GPT가 이어서 해요"), System.currentTimeMillis());
+                    return;
+                }
+                boolean question = dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(answer);
+                if (question || needsSend && !receipt.sent() || lastStepFailed[0]) {
+                    boolean waiting = question && dev.jun.gyeot.core.VoiceAddress.asks(answer);
+                    if (needsSend && !receipt.sent() && !question) answer = "입력과 전송을 확인하지 못했어요.";
+                    String why = lastRefusal[0].isBlank() ? lastError[0] : lastRefusal[0];
+                    if (!why.isBlank()) answer += "\n" + dev.jun.gyeot.core.PhoneTools.forOwner(why);
+                    store.phoneLog(waiting ? "↩ 퍼레 폰 작업 · 사용자 확인" : "✗ 퍼레 폰 작업 · 완료 확인 실패");
+                    BuddyJobs.end(job, waiting ? BuddyJobs.State.WAITING : BuddyJobs.State.FAILED, answer, System.currentTimeMillis());
                     return;
                 }
                 if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? (lastError[0].isBlank() ? dev.jun.gyeot.core.PhoneTools.NOT_RUN : "못 한 것: " + dev.jun.gyeot.core.PhoneTools.forOwner(lastError[0])) : "하지 않은 것: " + dev.jun.gyeot.core.PhoneTools.forOwner(lastRefusal[0]));

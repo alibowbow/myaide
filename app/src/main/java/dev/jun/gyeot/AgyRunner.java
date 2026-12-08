@@ -46,6 +46,49 @@ final class AgyRunner {
     static Result run(Context c, String model, String effort, String conversation, String prompt, WorkTools tools,
             Consumer<String> onText, Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel, long timeoutMs,
             dev.jun.gyeot.core.WorkSteering steering, String steerId) throws Exception {
+        String resume = conversation;
+        String nextPrompt = prompt;
+        int heard = 0;
+        boolean usedTools = false;
+        for (int attempt = 0; ; attempt++) {
+            if (guard != null) guard.run();
+            TurnProgress progress = new TurnProgress();
+            try {
+                Result result = runOnce(c, model, effort, resume, nextPrompt, tools, onText, onStage, guard, cancel, timeoutMs, steering, steerId, progress);
+                return new Result(result.text(), result.conversation(), usedTools || result.usedTools(), heard + result.heard());
+            } catch (Exception failure) {
+                if (guard != null) guard.run();
+                if (!retryWorkStream(failure, attempt, progress.unsafe, tools != null)
+                    || Thread.currentThread().isInterrupted()
+                    || cancel != null && cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED) throw failure;
+                if (progress.heard > 0 && progress.conversation.isBlank()) throw failure;
+                usedTools |= progress.used; heard += progress.heard;
+                if (!progress.conversation.isBlank()) {
+                    resume = progress.conversation;
+                    nextPrompt = "연결이 끊긴 작업을 이어서 수행하세요. 이전 요청과 이미 받은 GitHub 조회 결과를 사용하세요.";
+                }
+                if (onStage != null) onStage.accept(dev.jun.gyeot.core.StreamDrop.stage(attempt + 1));
+                if (steering != null && progress.streamed) steering.interrupted("");
+                try { Thread.sleep(dev.jun.gyeot.core.StreamDrop.pauseMs(attempt + 1)); }
+                catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException(); }
+            }
+        }
+    }
+
+    private static final class TurnProgress {
+        String conversation = ""; boolean unsafe, used, streamed; int heard;
+    }
+
+    static boolean retryWorkStream(Throwable error, int attempt, boolean sideEffects, boolean work) {
+        if (!work || sideEffects || attempt >= dev.jun.gyeot.core.StreamDrop.RETRIES || error instanceof java.util.concurrent.CancellationException) return false;
+        String message = String.valueOf(error.getMessage()).toLowerCase(Locale.ROOT);
+        return message.contains("read interrupted by close") || message.contains("connection reset")
+            || message.contains("unexpected end of stream") || error instanceof java.io.EOFException;
+    }
+
+    private static Result runOnce(Context c, String model, String effort, String conversation, String prompt, WorkTools tools,
+            Consumer<String> onText, Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel, long timeoutMs,
+            dev.jun.gyeot.core.WorkSteering steering, String steerId, TurnProgress progress) throws Exception {
         if (!AntigravityCli.installed(c)) throw new IllegalStateException("Antigravity CLI가 설치되지 않았어요. 설정 → Antigravity에서 설치하고 로그인해 주세요.");
         String m = model == null || model.isBlank() || AntigravityAccount.DEFAULT.equals(model) ? "" : model;
         if (!m.isEmpty() && !m.matches("[a-z0-9][a-z0-9._-]{1,120}")) throw new IllegalArgumentException("Antigravity 모델 이름을 확인해 주세요.");
@@ -59,8 +102,10 @@ final class AgyRunner {
             prepare(c, bridge);
             Process p = LinuxRuntime.start(c, LinuxRuntime.rootfs(c), command(m, e, id), AntigravityCli.env());
             long started = System.currentTimeMillis();
-            if (cancel != null) cancel.set(p::destroyForcibly);
-            try (OutputStream in = p.getOutputStream()) {
+            Runnable stop = p::destroyForcibly;
+            if (!dev.jun.gyeot.core.RequestAbort.register(cancel, stop)) { p.destroyForcibly(); throw new java.util.concurrent.CancellationException(); }
+            OutputStream in = p.getOutputStream();
+            try {
                 in.write(message(prompt).getBytes(StandardCharsets.UTF_8));
                 in.flush();
                 StringBuilder text = new StringBuilder(), other = new StringBuilder(); String found = id; Boolean ok = null; String failure = "", answer = "";
@@ -74,12 +119,12 @@ final class AgyRunner {
                     String t = line.strip(); if (!t.startsWith("{")) { if (other.length() < 4000) other.append(t).append('\n'); continue; }
                     JSONObject ev; try { ev = new JSONObject(t); } catch (Exception notJson) { continue; }
                     String conv = ev.optString("conversation_id", ev.optString("session_id", ""));
-                    if (!conv.isEmpty()) found = conv;
+                    if (!conv.isEmpty()) { found = conv; progress.conversation = conv; }
                     String kind = ev.optString("event");
                     if ("step_update".equals(kind)) {
                         JSONObject step = ev.optJSONObject("step_update"); if (step == null) continue;
                         String type = step.optString("step_type");
-                        if ("agent_response".equals(type)) { String d = step.optString("text_delta"); if (!d.isEmpty()) { if (firstWord[0] == 0) firstWord[0] = System.currentTimeMillis(); text.append(d); if (onText != null) onText.accept(d); } }
+                        if ("agent_response".equals(type)) { String d = step.optString("text_delta"); if (!d.isEmpty()) { if (firstWord[0] == 0) firstWord[0] = System.currentTimeMillis(); text.append(d); progress.streamed = true; if (onText != null) onText.accept(d); } }
                         else if ("tool".equals(type) && onStage != null) onStage.accept("Antigravity가 도구를 쓰는 중");
                     } else if ("result".equals(kind)) {
                         JSONObject r = ev.optJSONObject("result"); if (r == null) r = new JSONObject();
@@ -89,12 +134,13 @@ final class AgyRunner {
                         break;
                     }
                 }
-                p.destroy();
                 long end = System.currentTimeMillis();
                 last = String.format(Locale.ROOT, "agy 띄우기 %.1f초 · 첫 출력 %.1f초 · 첫 글자 %.1f초 · 끝 %.1f초", (started - begun) / 1000.0,
                     firstLine[0] == 0 ? -1 : (firstLine[0] - begun) / 1000.0, firstWord[0] == 0 ? -1 : (firstWord[0] - begun) / 1000.0, (end - begun) / 1000.0);
                 if (ok == null) {
-                    if (System.currentTimeMillis() > until) throw new IllegalStateException("Antigravity가 제때 답하지 않았어요.");
+                    if (other.toString().isBlank() && System.currentTimeMillis() < until)
+                        throw new java.io.EOFException("Antigravity 응답 스트림이 결과 전에 끊겼어요.");
+                    if (System.currentTimeMillis() >= until) throw new IllegalStateException("Antigravity가 제때 답하지 않았어요.");
                     String why = LinuxTerminal.plain(other.toString()).strip();
                     if (why.matches("(?is).*(authentication required|not (?:logged|signed)[- ]?in|login required|unauthenticated).*")) throw new IllegalStateException("Antigravity에 로그인해 주세요 (설정 → Antigravity → 로그인).");
                     throw new IllegalStateException("Antigravity가 답하지 못했어요" + (why.isEmpty() ? "." : ": " + clip(why)));
@@ -103,8 +149,14 @@ final class AgyRunner {
                 String whole = text.length() > 0 ? text.toString() : answer;
                 if (text.length() == 0 && !whole.isEmpty() && onText != null) onText.accept(whole);
                 return new Result(whole.strip(), found, bridge != null && bridge.used, bridge == null ? 0 : bridge.heard);
-            } finally { p.destroyForcibly(); }
-        } finally { if (bridge != null) bridge.close(); }
+            } finally {
+                if (cancel != null) cancel.compareAndSet(stop, null);
+                p.destroyForcibly();
+                try { in.close(); } catch (java.io.IOException alreadyClosed) { }
+            }
+        } finally {
+            if (bridge != null) { bridge.close(); progress.unsafe = bridge.unsafe; progress.used = bridge.used; progress.heard = bridge.heard; }
+        }
     }
 
     /**
@@ -158,7 +210,8 @@ final class AgyRunner {
 
     /** The app's side of the MCP server: JSON-RPC over HTTP on 127.0.0.1, answered with the turn's WorkTools. */
     static final class Bridge implements AutoCloseable {
-        final int port; final String token; volatile boolean used; volatile int heard;
+        private boolean closing;
+        final int port; final String token; volatile boolean unsafe, used; volatile int heard;
         private final ServerSocket server; private final WorkTools tools; private final Consumer<String> onStage; private final Runnable guard;
         private final dev.jun.gyeot.core.WorkSteering steering; private final String steerId;
         Bridge(WorkTools tools, Consumer<String> onStage, Runnable guard) throws Exception { this(tools, onStage, guard, null, ""); }
@@ -216,7 +269,11 @@ final class AgyRunner {
                             }
                         }
                         if (onStage != null) onStage.accept(WorkTools.stage(name));
-                        used = true;
+                        synchronized (this) {
+                            if (closing) throw new java.util.concurrent.CancellationException();
+                            used = true;
+                            if (!java.util.Set.of("github_list", "github_read", "github_search", "github_get").contains(name)) unsafe = true;
+                        }
                         JSONObject out = tools.run(name, p.optJSONObject("arguments") == null ? new JSONObject() : p.optJSONObject("arguments"));
                         yield new JSONObject().put("content", new JSONArray().put(new JSONObject().put("type", "text").put("text", out == null ? "{}" : out.toString())))
                             .put("isError", out != null && out.has("error"));
@@ -242,6 +299,6 @@ final class AgyRunner {
             out.write(("HTTP/1.1 " + status + (status == 200 ? " OK" : " Forbidden") + "\r\nContent-Type: application/json\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             out.write(b); out.flush();
         }
-        @Override public void close() { try { server.close(); } catch (Exception ignored) {} }
+        @Override public synchronized void close() { closing = true; try { server.close(); } catch (Exception ignored) {} }
     }
 }

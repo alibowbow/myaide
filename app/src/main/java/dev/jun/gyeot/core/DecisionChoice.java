@@ -6,23 +6,19 @@ package dev.jun.gyeot.core;
  * "음성대화 모드에서 폰유즈를 할때 대화모델과 디시전 모델늘 각각 선택할 수 있게하고 Gpt live모델은 gpt디시전 모델과 연동되게",
  * "제미나이 목소리 gpt디시전 모델을 선택했을 때는 같은회사가 아니니깐 우리가 억지로 연동시켜야겠지?".
  *
- * AUTO matches the voice: GPT's voice (GPT-Live, GPT Realtime) goes with GPT 디시전 when the OpenAI API key is there — the pairing
- * 준 asked for, on his key — else Gemini 디시전 with a Gemini key (음성조작's own default), else GPT 디시전 when 음성조작 already
- * judges with it, else none (the talk model drives the steps itself). A choice whose key is missing says so: GPT 디시전 without
- * its key goes to Gemini 디시전 when there is a Gemini key; Gemini 디시전 never goes to the paid OpenAI key by itself. Any voice
- * with any decision model works: the app carries the voice's phone_task to the decision model it chose (no company's native link).
+ * AUTO delegates to the measured task router. MATCH_VOICE retains the explicit convenience setting.
  */
 public final class DecisionChoice {
     public static final String KEY = "phoneDecision";
     public static final String AUTO = "auto", GEMINI = "gemini", GPT = "gpt", LIQUID = "liquid", OPENROUTER = "openrouter", OFF = "off";
-    /** LIQUID: Liquid AI's d1.3-ultra on 준's Liquid key (core/LiquidDecisions); like GPT, only when picked, never AUTO's. */
-    /** OPENROUTER: OpenRouter 디시전 on 준's OpenRouter key, its model by its mode (DecisionRegistry); only when picked, never AUTO's. */
-    public static final String[] IDS = {AUTO, GEMINI, GPT, LIQUID, OPENROUTER, OFF};
+    public static final String MATCH_VOICE = "match_voice";
+    public static final String[] IDS = {AUTO, MATCH_VOICE, GEMINI, GPT, LIQUID, OPENROUTER, OFF};
     /** The voice a talk speaks with, for AUTO: "gemini" (Gemini Live), "gpt" (GPT-Live or GPT Realtime), "grok", "" (no voice: 퍼레, 음성조작). */
     public static final String VOICE_GEMINI = "gemini", VOICE_GPT = "gpt", VOICE_GROK = "grok";
 
     /** What a choice comes to: id GEMINI, GPT or OFF; why a short line when it is not what was chosen (or what AUTO matched). */
-    public record Resolved(String id, String why) {
+    public record Resolved(String id, String why, String preference) {
+        public Resolved(String id, String why) { this(id, why, ""); }
         public boolean on() { return !OFF.equals(id); }
         public boolean gpt() { return GPT.equals(id); }
         public boolean liquid() { return LIQUID.equals(id); }
@@ -55,6 +51,10 @@ public final class DecisionChoice {
     /** openrouter: the OpenRouter key is saved and OpenRouter 디시전 has a model; without, as Liquid's: Gemini 디시전 with a Gemini key, else off. */
     public static Resolved resolve(String chosen, String voice, boolean geminiKey, boolean gptKey, boolean controlGpt, boolean liquidKey, boolean openrouter) {
         switch (id(chosen)) {
+            case MATCH_VOICE:
+                if (VOICE_GPT.equals(voice) && gptKey) return new Resolved(GPT,"GPT 음성에 맞춤");
+                if (geminiKey) return new Resolved(GEMINI,"Gemini 디시전");
+                return new Resolved(OFF,"음성에 맞는 디시전 연결이 없어요");
             case OPENROUTER:
                 if (openrouter) return new Resolved(OPENROUTER, "");
                 return geminiKey ? new Resolved(GEMINI, "OpenRouter 디시전을 못 써서 Gemini 디시전으로 해요") : new Resolved(OFF, "OpenRouter 디시전을 못 써서 디시전 없이 해요");
@@ -69,16 +69,16 @@ public final class DecisionChoice {
             case OFF:
                 return new Resolved(OFF, "");
             default:
-                if (VOICE_GPT.equals(voice) && gptKey) return new Resolved(GPT, "GPT 음성에 맞춤");
-                if (geminiKey) return new Resolved(GEMINI, VOICE_GPT.equals(voice) ? "OpenAI API 키가 없어 Gemini 디시전" : VOICE_GEMINI.equals(voice) ? "Gemini 음성에 맞춤" : "");
-                if (controlGpt && gptKey) return new Resolved(GPT, "음성조작과 같게");
-                return new Resolved(OFF, "디시전 키가 없어 대화 AI가 직접 해요");
+                return geminiKey || gptKey || liquidKey || openrouter
+                    ? new Resolved(AUTO, "작업별 자동 배정", voice == null ? "" : voice)
+                    : new Resolved(OFF, "연결된 디시전 모델이 없어요");
         }
     }
 
     /** The menu's names. */
     public static String label(String id) {
         return switch (id(id)) {
+            case MATCH_VOICE -> "음성에 맞춤";
             case GEMINI -> "Gemini 디시전";
             case GPT -> OpenAiDecisions.LABEL;
             case LIQUID -> LiquidDecisions.LABEL;
@@ -90,18 +90,20 @@ public final class DecisionChoice {
     /** One line under each choice. */
     public static String about(String id) {
         return switch (id(id)) {
+            case MATCH_VOICE -> "GPT 음성은 GPT 디시전, Gemini 음성은 Gemini 디시전";
             case GEMINI -> "Gemini 키로 · 무료 키는 하루 1만 번";
             case GPT -> "OpenAI API 키로 · 100만 토큰 입력 $0.10";
             case LIQUID -> "Liquid API 키로 · d1.3-ultra · 100만 토큰 입력 $0.042";
             case OPENROUTER -> "OpenRouter 키로 · 모델은 설정 → 디시전에서";
             case OFF -> "대화 AI가 화면을 읽고 직접 눌러요 · 느려요";
-            default -> "음성에 맞춰요 · GPT 음성은 GPT 디시전, 그 밖은 Gemini 디시전";
+            default -> "작업별 평가·비용·지연시간으로 선택";
         };
     }
     /** What a row shows: the choice, and for AUTO what it came to ("자동 · Gemini 디시전"). */
     public static String shown(String chosen, Resolved now) {
         String c = id(chosen);
         if (!AUTO.equals(c)) return now != null && !now.id().equals(c) ? label(c) + " → " + label(now.id()) : label(c);
+        if (now != null && AUTO.equals(now.id())) return "작업별 자동";
         return "자동 · " + (now == null ? "" : OFF.equals(now.id()) ? "꺼짐" : label(now.id()));
     }
 }

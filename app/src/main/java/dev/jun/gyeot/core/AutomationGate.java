@@ -447,7 +447,7 @@ public final class AutomationGate {
         + "(?:알려(?!\\s*(?:줬|준|드렸|드린))|말해|말씀|전해(?!\\s*(?:들|온))|물어(?!\\s*(?:봤|본))|여쭤(?!\\s*(?:봤|본))|카톡\\s*해|문자\\s*해|연락\\s*해|답\\s*해|답장\\s*해)";
     // Words that change something. Opening an app, a page or a screen is no change (routine) and is not here. A noun of the same
     // stem is no change: 게시글, 재생목록, 팔로워, 작성자, 켜져 있어, 변경 내역, 구매 내역.
-    private static final Pattern ACTION = Regex.unicode("(?i)보내|전송(?!된|\\s*(?:내역|기록))|부쳐|부치|답장" + PARTICLE + "(?:해|하|보내|써|쓰|남겨|달아)|답해|회신|올려|올리|게시(?!\\s*(?:글|물|판))|업로드(?!된|한)"
+    private static final Pattern ACTION = Regex.unicode("(?i)보내|전송(?!된|\\s*(?:내역|기록))|부쳐|부치|답(?:장|변)" + PARTICLE + "(?:해|하|보내|써|쓰|남겨|달아)|답해|회신|올려|올리|게시(?!\\s*(?:글|물|판))|업로드(?!된|한)"
         + "|포스팅" + PARTICLE + "(?:해|하)|공유" + PARTICLE + "(?:해|하)"
         + "|댓글" + PARTICLE + "(?:달|남겨|남기|써|쓰|작성|등록)|남겨\\s*(?:줘|주)|써\\s*(?:줘|주|줄|서|라)|쓰자|작성(?!자|된|한|했)|적어|입력(?!된|한|했|창|란)|채워|넣어|담아(?!\\s*(?:둔|놓은|놨|뒀|있))"
         + "|제출|신청" + PARTICLE + "(?:해|하)"
@@ -519,6 +519,11 @@ public final class AutomationGate {
     }
     /** Whether the user's words ask for a change beyond reading or opening ("보내 줘", "눌러 줘", "켜 줘"), outside a "don't". */
     public static boolean asksForAction(String userWords) { return asks(ACTION, userWords); }
+    private static final Pattern PHONE_MESSAGE = Regex.unicode("(?i)답(?:장|변|글)" + PARTICLE + "(?:해|하|써|쓰|작성|남겨|달아|보내)|회신" + PARTICLE + "(?:해|하|보내)|(?:메시지|메세지|문자|카톡|답장|답변|답글|메일).{0,40}(?:보내|전송)|(?:보내|전송)\\s*(?:줘|주|해)|\\b(?:send|reply)\\b");
+    private static final Pattern DRAFT_ONLY = Regex.unicode("(?i)(?:초안|draft)\\s*(?:만|only)|(?:보내|전송하)지\\s*(?:마|말)|(?:don't|do not) send");
+    public static boolean phoneMessageRequested(String goal) {
+        return goal != null && !DRAFT_ONLY.matcher(goal).find() && asks(PHONE_MESSAGE, goal);
+    }
     /** Whether the user's own goal was a forbidden step ("결제해 줘", "이 메일 삭제해 줘"); mentioning one ("결제 내역 보여 줘") is not. */
     public static boolean requestsForbidden(String userWords) { return asks(FORBIDDEN_ASK, userWords); }
 

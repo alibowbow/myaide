@@ -111,7 +111,7 @@ public final class Agents {
             case DEEP, FAST, NONE -> true;
         };
     }
-    static double merit(Role role, Option o) {
+    public static double merit(Role role, Option o) {
         double m = 0;
         if (role.need() == Need.X && o.x()) m += 4;
         if (role.need() == Need.DEEP && o.deep()) m += 3;

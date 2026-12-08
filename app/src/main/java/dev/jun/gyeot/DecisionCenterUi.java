@@ -36,6 +36,9 @@ final class DecisionCenterUi {
     /** The filter chosen in this process (the page is drawn again often). */
     private static int filter;
     private static int shownModels = 40;
+    private static int rankTask;
+    private static final String[] TASKS={"voice_intent","phone_ui_action","browser_action","financial_classification","security_classification","news_classification","information_extraction","task_verification"};
+    private static final String[] TASK_NAMES={"음성 명령","폰유즈","브라우저유즈","금융 판단","보안 판단","뉴스 분류","정보 추출","검증"};
 
     private final Activity activity; private final Ui ui; private final AppStore store; private final Runnable redraw;
     DecisionCenterUi(Activity activity, Ui ui, AppStore store, Runnable redraw) { this.activity = activity; this.ui = ui; this.store = store; this.redraw = redraw; }
@@ -71,7 +74,7 @@ final class DecisionCenterUi {
             String[] modes = DecisionRegistry.MODES;
             DecisionRegistry.Pick pick = models.pick();
             // The row says what OpenRouter 디시전 uses now and why (the mode's name in the title); a tap opens the modes at it.
-            String now = pick.none() ? pick.why() : models.pickName() + " · " + pick.why().replaceFirst("^[^·]+ · ", "");
+            String now = pick.none() ? pick.why() : models.pickName() + " · " + pick.why();
             LinearLayout modeRow = ui.listRow(0, 0, "고르는 방식 · " + DecisionRegistry.label(models.mode()), now, ui.chevron(), null);
             twoLines(modeRow);
             modeRow.setOnClickListener(v -> {
@@ -85,10 +88,28 @@ final class DecisionCenterUi {
             });
             Ui.pressable(modeRow, true);
             ui.addRow(or, modeRow, true);
-            ui.addRow(or, ui.switchRow("검증 완료 모델만", "이 폰 디시전 테스트를 통과한 모델(" + Math.round(DecisionRegistry.VERIFIED * 10) + "/10 이상)이 있으면 그중에서만 골라요",
-                models.verifiedOnly(), on -> { models.verifiedOnly(on); redraw.run(); }), false);
         }
         page.addView(or);
+        LinearLayout routing=ui.group();
+        ui.addRow(routing,ui.switchRow("검증 완료 모델만","해당 작업의 자체 평가를 통과한 후보가 없으면 기존 AI로 넘겨요",
+            models.verifiedOnly(),on->{models.verifiedOnly(on);redraw.run();}),true);
+        ui.addRow(routing,ui.switchRow("무료 전용","모든 디시전 실행·평가에 적용",store.intelligence.freeOnly(),on->{
+            if(!on && DecisionRegistry.FREE_ONLY.equals(models.mode()))models.choose(DecisionRegistry.AUTO,null);
+            store.settings.edit().putBoolean(DecisionIntelligence.FREE,on).apply();redraw.run();
+        }),true);
+        ui.addRow(routing,ui.switchRow("평가 전 자동 배정","꺼두면 기초 평가와 해당 작업 평가를 통과한 OpenRouter 모델만 자동 배정",
+            store.settings.getBoolean("decisionAllowUntested",false),on->{store.settings.edit().putBoolean("decisionAllowUntested",on).apply();redraw.run();}),true);
+        ui.addRow(routing,ui.switchRow("자동 유료 호출","설정한 작업 한도 안에서만 사용",
+            store.settings.getBoolean(DecisionIntelligence.PAID,false),on->{store.settings.edit().putBoolean(DecisionIntelligence.PAID,on).apply();redraw.run();}),true);
+        ui.addRow(routing,ui.listRow(0,0,"비용 한도","작업 · 일 · 월 · 자동 평가 (USD)",ui.chevron(),this::budgetDialog),true);
+        var ranked=store.intelligence.preview(TASKS[rankTask]);
+        java.util.LinkedHashSet<String> best=new java.util.LinkedHashSet<>();
+        for(var r:ranked) if(best.size()<3)best.add(r.model().canonicalId());
+        var rank=twoLines(ui.listRow(0,0,"작업별 순위 · "+TASK_NAMES[rankTask],best.isEmpty()?"현재 조건을 충족하는 모델 없음":String.join(" › ",best),ui.chevron(),null));
+        rank.setOnClickListener(v->{Ui.Menu menu=ui.menu("작업별 모델 순위"); for(int i=0;i<TASKS.length;i++){int j=i;menu.choice(TASK_NAMES[i],i==rankTask,()->{rankTask=j;redraw.run();});}menu.show(rank);});
+        ui.addRow(routing,rank,true);
+        ui.addRow(routing,ui.listRow(0,0,"평가 대기 "+store.intelligence.pending()+"개","저장된 지점에서 평가 계속",null,models::evaluateNow),false);
+        page.addView(routing);
 
         // ── 모델 ──
         List<DecisionRegistry.Row> rows = DecisionRegistry.rows(models.kept.models());
@@ -122,6 +143,19 @@ final class DecisionCenterUi {
         // ── 최근 판단 ──
         page.addView(ui.sectionHeader("최근 판단"));
         LinearLayout recent = ui.group();
+        var details=store.intelligence.recent();
+        for(int i=details.size()-1;i>=Math.max(0,details.size()-4);i--){
+            var t=details.get(i);
+            String titleLine=t.optString("taskType")+" · "+t.optString("selectedModel");
+            String sub=t.optString("provider")+" · "+t.optString("reason")+" · "+t.optString("verificationResult","미확인")+" · "+t.optLong("latency")+"ms";
+            var row=twoLines(ui.listRow(0,0,titleLine,sub,ui.chevron(),null));
+            row.setOnClickListener(v->Ui.dialog(activity).setTitle(titleLine).setMessage(sub+"\n실제 모델 "+t.optString("actualServedModel","—")+
+                "\n후보 "+t.optJSONArray("alternatives")+"\n판단 "+t.optString("selectedAction","—")+" · 실행 "+t.optString("actionExecutionResult","미확인")+
+                "\n비용 "+(t.has("cost")?OpenRouterCatalog.dollars(t.optDouble("cost",0)):"미확인")).setNeutralButton("잘못된 판단으로 표시",(dialog,button) ->
+                    store.intelligence.recordOutcome(t.optString("decisionId"),dev.jun.gyeot.core.Jsons.obj("userCorrection",true)))
+                .setPositiveButton("닫기",null).show());
+            ui.addRow(recent,row,true);
+        }
         List<DecisionStats.Call> last = new ArrayList<>();
         for (int i = calls.size() - 1; i >= 0 && last.size() < 8; i--) last.add(calls.get(i));
         if (last.isEmpty()) ui.addRow(recent, ui.listRow(0, 0, store.decisionLog.loaded() ? "아직 없어요" : "읽는 중…", "음성조작·폰 조작에서 디시전이 판단하면 여기 남아요", null, null), false);
@@ -178,6 +212,7 @@ final class DecisionCenterUi {
             parts.add((DecisionChoice.GEMINI.equals(r.direct()) ? "Gemini 키" : DecisionChoice.GPT.equals(r.direct()) ? "OpenAI API 키" : "Liquid 키") + (usable ? "" : "(없음)") + " · 직접 연결");
         } else parts.add(maker(r.maker()) + " · OpenRouter");
         if (m != null) {
+            if(!r.direct().isEmpty())parts.add("OpenRouter도 연결 가능");
             parts.add(OpenRouterCatalog.price(m));
             if (!Double.isNaN(m.decisionIndex())) parts.add("외부 지수 " + trim(m.decisionIndex()));
             if (!m.takes("image")) parts.add("글만");
@@ -258,6 +293,27 @@ final class DecisionCenterUi {
             case DecisionRegistry.FAST -> " · 이 폰에서 잰 시간"; case DecisionRegistry.PINNED -> " · 앱이 안 바꿈"; default -> " · 비슷하면 싼 것";
         };
     }
+    private void budgetDialog() {
+        String[] keys={DecisionIntelligence.TASK, DecisionIntelligence.DAY, DecisionIntelligence.MONTH, DecisionIntelligence.EVAL};
+        String[] names={"작업","하루","한 달","평가 하루"};
+        var box=ui.column(); var fields=new android.widget.EditText[keys.length];
+        for(int i=0;i<keys.length;i++){
+            var field=new android.widget.EditText(activity);fields[i]=field;
+            field.setSingleLine();field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            field.setHint(names[i]+" USD");field.setText(store.settings.getString(keys[i],""));box.addView(field);
+        }
+        Ui.dialog(activity).setTitle("비용 한도 (USD)").setMessage("작업·평가 예산을 비워 두면 자동 유료 호출은 0회입니다. 일·월 한도의 빈칸은 별도 제한 없음입니다.")
+            .setView(box).setNegativeButton("취소",null).setPositiveButton("저장",(d,w)->{
+                var edit=store.settings.edit();
+                try { for(int i=0;i<keys.length;i++){
+                    String value=fields[i].getText().toString().strip();
+                    if(value.isEmpty())edit.remove(keys[i]); else {
+                        double n=Double.parseDouble(value); if(!Double.isFinite(n)||n<0)throw new NumberFormatException();edit.putString(keys[i],value);
+                    }
+                } } catch(NumberFormatException invalid){store.error("0 이상의 금액을 입력해 주세요.");return;}
+                edit.apply();redraw.run();
+            }).show();
+    }
     private void controlMenu(LinearLayout anchor) {
         Ui.Menu card = ui.menu("음성조작 디시전", "확신 없는 말은 음성조작의 AI가 판단해요");
         String inEffect = VoiceControlService.judging(store);
@@ -333,17 +389,9 @@ final class DecisionCenterUi {
     }
     /** The client a test asks: the direct judge on its key, or the OpenRouter model on 준's OpenRouter key; null when there is no key. */
     private DecisionPhone.Client testClient(DecisionRegistry.Row r) {
-        if (!r.direct().isEmpty()) {
-            if (!directUsable(r.direct())) return null;
-            return switch (r.direct()) {
-                case DecisionChoice.GPT -> { String key = GptDecisions.key(store); yield key.isBlank() ? null : body -> GptDecisions.decide(key, body, null); }
-                case DecisionChoice.LIQUID -> { String key = store.liquid.key(); yield key.isBlank() ? null : LiquidAccount.client(key, null); }
-                default -> { String key = Decisions.geminiSecret(store); yield key.isBlank() ? null : GeminiDecisions.client(key, null); }
-            };
-        }
-        OpenRouterCatalog.Model m = r.openrouter();
-        if (m == null || m.gone() || !store.openrouter.connected()) return null;
-        return store.openrouterModels.client(store.openrouter.key(), m.id());
+        String provider=r.direct().isEmpty()?DecisionRegistry.OPENROUTER:r.direct();
+        String model=r.direct().isEmpty()?r.key():directModel(provider);
+        return store.intelligence.testClient(provider,model);
     }
     private void openPage(String page) {
         try { activity.startActivity(new Intent(activity, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, page).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); }

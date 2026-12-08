@@ -1445,6 +1445,12 @@ public final class PhoneService extends AccessibilityService {
     /** Tests put their own here: the app in front (null: the service's). */
     static java.util.function.Supplier<String> fronts;
     /** The app in front (its package), "" when unknown or the service is off. */
+    static boolean alreadyInApp(String wanted) {
+        PhoneService service = instance;
+        if (service == null || wanted == null || wanted.isBlank()) return false;
+        String[] found = service.resolveApp(wanted);
+        return found != null && found[0].equals(frontApp());
+    }
     static String frontApp() {
         if (fronts != null) return fronts.get();
         PhoneService s = instance;

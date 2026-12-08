@@ -230,7 +230,7 @@ final class BuddyReact {
         // 폰 조작 디시전 (Decisions), the one choice: Gemini 디시전 with a Gemini key; GPT 디시전 only when 준 chose it (its key is
         // paid: it was picked by itself here before, against "저절로 쓰지 않아요").
         dev.jun.gyeot.core.DecisionChoice.Resolved choice = Decisions.resolveQuiet(store);
-        dev.jun.gyeot.core.DecisionPhone.Client client = Decisions.client(store, choice, UsageLedger.BUDDY, null);
+        dev.jun.gyeot.core.DecisionPhone.Client client = Decisions.client(store, choice, UsageLedger.BUDDY, null, "native_action");
         if (client == null) return null;
         return Map.entry(Decisions.name(choice), client::decide);
     }

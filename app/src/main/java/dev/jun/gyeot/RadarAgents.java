@@ -177,6 +177,8 @@ final class RadarAgents {
             String fb = fallback(store, role.id());
             List<Agents.Option> ranked = Agents.plan(role, options, mine, fb, named(store, fb, paidOk, runs, now));
             if (ranked.isEmpty()) continue;
+            if (mine==null && fb.isEmpty() && ask.key().startsWith(Events.USER_KEY))
+                ranked=breakTie(store,role,ranked,stop);
             ThemeBook book = radar.themes(now);
             String instructions = Agents.instructions(role), input = Engine.brief(ask, role, run, book, now);
             boolean user = ask.key().startsWith(Events.USER_KEY);
@@ -197,6 +199,33 @@ final class RadarAgents {
         }
         return answered;
     }
+    /** Consult a judge only for equally ranked research candidates in a user-started job. */
+    private static List<Agents.Option> breakTie(AppStore store,Agents.Role role,List<Agents.Option> ranked,Stop stop) {
+        var config=Decisions.resolveQuiet(store);
+        if(stop.stopped() || ranked.size()<2 || !config.on())return ranked;
+        double highest=Agents.merit(role,ranked.get(0));
+        var choices=dev.jun.gyeot.core.Jsons.obj();
+        var tied=new java.util.LinkedHashMap<String,Agents.Option>();
+        for(var option:ranked) {
+            if(Double.compare(highest,Agents.merit(role,option))!=0)break;
+            String id="m"+tied.size();
+            tied.put(id,option);dev.jun.gyeot.core.Jsons.put(choices,id,option.model()+" web="+option.web()+" deep="+option.deep()+" fast="+option.fast());
+        }
+        if(tied.size()<2)return ranked;
+        try {
+            var body=dev.jun.gyeot.core.Jsons.obj("model",dev.jun.gyeot.core.DecisionPhone.MODEL,
+                "input",role.task(),"questions",dev.jun.gyeot.core.Jsons.obj("next",dev.jun.gyeot.core.Jsons.obj("type","choice","criteria",choices)));
+            var task=dev.jun.gyeot.core.DecisionTaskContext.from("model_selection",body,0,config.preference());
+            var response=store.intelligence.dispatch(task,config.id(),body,UsageLedger.WORK,"테마 레이더",stop.inFlight,java.util.UUID.randomUUID().toString());
+            var move=response.getJSONObject("answers").getJSONObject("next");
+            var selected=tied.get(move.optString("choice"));
+            if(selected!=null && move.optDouble("confidence",0)>=dev.jun.gyeot.core.DecisionPhone.CONFIDENT) {
+                var order=new java.util.ArrayList<>(ranked);order.remove(selected);order.add(0,selected);return order;
+            }
+        } catch(Exception unavailable) { /* The original role-aware plan remains available. */ }
+        return ranked;
+    }
+
     /** A stop for one run of looks: the flag, and the request in flight aborted (RequestAbort) so a long answer does not run on. */
     static final class Stop {
         private final BooleanSupplier also;
@@ -227,6 +256,7 @@ final class RadarAgents {
         Events.Ask ask = new Events.Ask(role.id(), List.of(), "환승 분석: " + result.optString("a") + " → " + result.optString("b"),
                 Events.USER_KEY + "switch_" + result.optString("id"));
         if (ranked.isEmpty()) return dev.jun.gyeot.core.radar.Switch.aiFailed(why(role), now);
+        if(mine==null && fb.isEmpty())ranked=breakTie(store,role,ranked,stop);
         String instructions = dev.jun.gyeot.core.radar.Switch.instructions(), input = dev.jun.gyeot.core.radar.Switch.brief(result);
         JSONObject[] answer = {null};
         try {

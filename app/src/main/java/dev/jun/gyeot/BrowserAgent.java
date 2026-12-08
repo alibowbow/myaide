@@ -60,9 +60,10 @@ final class BrowserAgent {
     private boolean looked, blindSentBack, choiceSentBack;
     /** The AI a look's picture was withheld from (one that reads words only), until a later look's reaches one that sees: the answer says so once (BrowserLook.wordsOnly). */
     private final dev.jun.gyeot.core.BrowserLook.Withheld withheld = new dev.jun.gyeot.core.BrowserLook.Withheld();
-    // Gemini Decision picks clicks, scrolls and backs before the selected AI: the user's choice,
+    // The decision router picks clicks, scrolls and backs before the selected AI: the user's choice,
     // read once per task. quickOff: it failed in this task, so the rest goes to the selected AI alone. quickRun: steps it
     // picked in a row; quickBefore: the page it last picked on, so a step that changed nothing goes to the selected AI.
+    private final String decisionTaskId = java.util.UUID.randomUUID().toString();
     private final boolean quick;
     private volatile boolean quickOff;
     private int quickRun, quickSteps;
@@ -74,6 +75,7 @@ final class BrowserAgent {
     private String latestRequest, latestVisibleRequest;
     private final JSONArray userMessages = arr();
     private static final class ModelAttempt {
+        String decisionId = "";
         final int revision;
         final long operationId;
         // The task tab the plan was made for; a plan never runs against another tab.
@@ -98,7 +100,7 @@ final class BrowserAgent {
         try { checkSpeedAccount(); } catch (CancellationException changed) { return false; }
         if (!engine.acceptSteering(lease, visible, actual)) return false;
         latestRequest = actual; latestVisibleRequest = visible; revision++;
-        // A correction supersedes the done candidate too: kept, it held Gemini Decision off for the rest of the task.
+        // A correction supersedes the done candidate too: kept, it disabled the quick decision for the rest of the task.
         clearCompletionWait(); completionRejections=0; verificationProposals=0; completionReadOnly=false; completionCandidateResult=null; completionPlan=null; lastReadNavigation=null; lastRoutineClick=null;
         completionChecks=0; completionIdleReads=0; actionRefusals=0; consecutiveRefusals=0; refusedProposals.clear(); forbiddenRefused=false;
         looked=false; blindSentBack=false; choiceSentBack=false;
@@ -315,14 +317,28 @@ final class BrowserAgent {
         if (brain.equals("none")) startLive(); else step();
     }
 
+    private final dev.jun.gyeot.core.BrowserArticleSummary articleSummary = new dev.jun.gyeot.core.BrowserArticleSummary();
+
     private void step() {
         if (finished || !engine.valid(lease) || activeModel != null || activePage != null) return;
         // Count for reporting only; completion, cancellation and error/timeout guards end the task.
         steps++;
         JSONObject last = history.length() == 0 ? obj() : history.optJSONObject(history.length() - 1).optJSONObject("observation");
         if (last != null && !BrowserTools.observationError(last).isEmpty()) { complete(BrowserTools.observationFailure(last)); return; }
+        JSONObject article = articleSummary.next(guardWords(), revision, last);
+        if (article != null) {
+            engine.setTaskStatus(lease, "목록에서 요청한 글의 본문을 읽는 중");
+            execute(article, seen -> {
+                if (!seen.optBoolean("ok") || seen.optBoolean("requires_user")) articleSummary.stop();
+                history.put(obj("action", article, "observation", seen));
+                step();
+            });
+            return;
+        }
         JSONObject task = obj("user_request", latestRequest, "user_messages", userMessages, "browser_history", history, "task_context", taskContext,
             "steering_rule","Apply all additional user messages now; newest corrections supersede unexecuted plans. Keep observed actions; never replay an uncertain/completed mutation. Prior history is not permission.");
+        if (last != null && last.optInt("article_images") > 0 && last.optString("article_text").isBlank())
+            put(task, "article_reading", "This post contains images and no visible body text. Use the attached look, scroll to inspect the post when needed, and note what you actually saw before continuing the original request.");
         if (materials.length() > 0) { put(task, "kept_for_this_task", materials); put(task, "kept_rule", "What app actions already brought in this job (documents read, files downloaded and their uri/size/sha256): use them as they are. Never read or download them again."); }
         if (!pagesRead.isEmpty()) { put(task, "pages_read", pagesRead.json()); put(task, "pages_read_rule", dev.jun.gyeot.core.BrowserPagesRead.RULE); }
         // The picture the last look took goes with this request (and only this one): the planner reads the drawn page from it.
@@ -331,7 +347,7 @@ final class BrowserAgent {
         final JSONArray files = dev.jun.gyeot.core.BrowserLook.files(picture, brain);
         if (files != null) put(task, "picture", dev.jun.gyeot.core.BrowserLook.ATTACHED);
         String input = task.toString();
-        // Gemini Decision may pick this step first; its request is made here, on the main thread, from this page.
+        // The decision router may pick this step first; its request is made here, on the main thread, from this page.
         final JSONObject quickPage = quickPage(last);
         final String words = quickPage == null ? "" : guardWords();
         final java.util.Map<String, String> quickOptions = quickPage == null ? null : DecisionBrowser.options(quickPage,
@@ -501,6 +517,7 @@ final class BrowserAgent {
         final String what = describe(action), signature = signature(action);
         engine.setTaskStatus(lease, who + " · " + BrowserTools.actionLabel(action.optString("action")) + quoted(what) + " · " + journal.line(System.currentTimeMillis()));
         execute(action, observation -> {
+            if (!attempt.decisionId.isEmpty()) store.intelligence.recordOutcome(attempt.decisionId, observation);
             if (finished) return;
             history.put(obj("action", observation.optBoolean("automation_refused") ? obj("action", "read") : action, "observation", observation));
             // Keep a bounded transcript; older steps retain actions but not full page contents.
@@ -559,17 +576,26 @@ final class BrowserAgent {
      * off for the rest of this task, so a slow or refused request is waited for at most once. */
     private JSONObject quickPick(ModelAttempt attempt, JSONObject request, JSONObject page, java.util.Map<String, String> options) {
         try {
-            JSONObject response = GeminiDecisions.decide(store.secrets.get(), request, attempt.network);
+            JSONObject response = browserDecision(store,request,attempt.network,decisionTaskId);
+            attempt.decisionId = response.optString("_decisionId");
             checkAttempt(attempt);
-            return DecisionBrowser.pick(response, page, options).action();
+            JSONObject action = DecisionBrowser.pick(response, page, options).action();
+            if (action == null) attempt.decisionId = "";
+            return action;
         } catch (CancellationException stopped) { throw stopped; }
         catch (Exception failed) {
             checkAttempt(attempt);
             quickOff = true;
             String why = dev.jun.gyeot.core.Jsons.message(failed, "");
-            engine.main.post(() -> engine.record(lease, "Gemini 디시전을 쓰지 못해 이 작업은 " + brain + "로 이어가요" + (why.isBlank() ? "" : " · " + why)));
+            engine.main.post(() -> engine.record(lease, "디시전을 쓰지 못해 이 작업은 " + brain + "로 이어가요" + (why.isBlank() ? "" : " · " + why)));
             return null;
         }
+    }
+    static JSONObject browserDecision(AppStore store,JSONObject request,AtomicReference<Runnable> cancel,String taskId) throws Exception {
+        String choice = Decisions.chosen(store);
+        if (dev.jun.gyeot.core.DecisionChoice.OFF.equals(choice)) choice = "auto";
+        if (dev.jun.gyeot.core.DecisionChoice.MATCH_VOICE.equals(choice)) choice = Decisions.resolveQuiet(store).id();
+        return store.intelligence.client(choice,"","browser_action",UsageLedger.BROWSER,"브라우저",cancel,taskId).decide(request);
     }
     private void startLive() {
         beginLiveWait();
@@ -1216,7 +1242,8 @@ final class BrowserAgent {
                 if (!tab.isEmpty()) pageObservations.entrySet().removeIf(entry -> tab.equals(entry.getValue().optString("tab")));
                 pageObservations.put(value.optString("document"), value);
                 latestObservation = value;
-                pagesRead.read(value.optString("url"), value.optString("title"), value.optString("text"), steps);
+                String body = value.optString("article_text", value.optInt("article_images") > 0 ? "" : value.optString("text"));
+                pagesRead.read(value.optString("url"), value.optString("title"), body, steps);
                 if(!stale && !java.util.Set.of("read","look","tabs","scroll").contains(action.optString("action"))) {
                     lastReadNavigation=BrowserNavigationCompletion.arrival(beforeAction,action,value);
                     lastRoutineClick=routineClick && !value.optBoolean("action_may_have_run")
@@ -1496,7 +1523,7 @@ final class BrowserAgent {
                 "router_ms", routeNanos / 1_000_000, "llm_ms", modelNanos / 1_000_000,
                 "page_read_ms", readNanos / 1_000_000, "action_and_observation_ms", actionNanos / 1_000_000));
             put(value, "route_wait_ms", routeNanos / 1_000_000); put(value, "model_calls", modelCalls); put(value, "model_wait_ms", modelNanos / 1_000_000); put(value, "page_wait_ms", pageNanos / 1_000_000);
-            // Steps Gemini Decision picked; model_calls counts its requests too.
+            // Steps the decision router picked; model_calls counts its requests too.
             if (quick) put(value, "quick_steps", quickSteps);
         }
         if (!speedNotices.isEmpty()) {

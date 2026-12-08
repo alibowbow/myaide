@@ -142,7 +142,7 @@ public class BrowserModelTests {
         assertTrue("모델 설정 is the app's small card (Ui.Menu)", settings instanceof Ui.Sheet); assertTrue(settings.isShowing());
         View body = settings.getWindow().getDecorView();
         assertNotNull(PopupMenuTests.text(body, "Claude Opus 5.5"));
-        for (String title : new String[]{"Gemini 디시전 (실험)", "유튜브 대본은 Gemini에서"}) assertNotNull(title, PopupMenuTests.text(body, title));
+        for (String title : new String[]{"브라우저 디시전", "유튜브 대본은 Gemini에서"}) assertNotNull(title, PopupMenuTests.text(body, title));
         oneLineRows(body, WorkBook.author(WorkBook.ANTIGRAVITY));
         assertNotNull(PopupMenuTests.text(body, "AI 연결 설정"));
         assertNull("no apply button: a pick is kept", PopupMenuTests.text(body, "브라우저에 적용"));

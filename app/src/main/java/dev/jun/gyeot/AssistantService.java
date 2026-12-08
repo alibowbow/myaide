@@ -5752,7 +5752,7 @@ public final class AssistantService extends Service {
         }
         phoneRun = run; voicePhoneAsk = request; voicePhoneHeard = userWords == null ? "" : userWords;
         PhoneAgent agent = phoneAgent;
-        String model = choice.gpt() ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : choice.liquid() ? dev.jun.gyeot.core.LiquidDecisions.MODEL : choice.openrouter() ? store.openrouterModels.pick().id() : dev.jun.gyeot.core.DecisionPhone.MODEL, clock = GeminiProtocol.clock(ZonedDateTime.now());
+        String model = "auto".equals(choice.id()) ? "작업별 자동" : choice.gpt() ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : choice.liquid() ? dev.jun.gyeot.core.LiquidDecisions.MODEL : choice.openrouter() ? store.openrouterModels.pick().id() : dev.jun.gyeot.core.DecisionPhone.MODEL, clock = GeminiProtocol.clock(ZonedDateTime.now());
         // Decision's goal is the user's own words, with the voice model's summary of them; the text to type and the app come from its call.
         String phoneGoal = request + (voiceCall == null || voiceCall.optString("request").isBlank() ? "" : "\n(정리: " + voiceCall.optString("request").strip() + ")");
         phoneGoal = PhoneAgent.clip(phoneGoal);
@@ -5789,7 +5789,7 @@ public final class AssistantService extends Service {
                 store.phoneLog((quick.ok() ? "✓ " : "✗ ") + "음성 대화 · 바로 함 (" + quick.by() + ") · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
             } else {
             java.util.function.Supplier<PhoneAgent.Model> takeover = () -> {
-                if (!gptVoice || !store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;
+                if (!store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;
                 String gpt = store.openai.model();
                 return OpenAiClient.phoneModel(store.openai, gpt, clock, store.openai.phoneEffort(gpt), this::touch, run.request, run::check, false, store::phoneLog);
             };
@@ -5825,9 +5825,14 @@ public final class AssistantService extends Service {
                         }
                         if (routeAnswer == null) agentTask = PhoneAgent.clip(task + "\n" + dev.jun.gyeot.core.Macros.handOff(routeMacro, ran.at(), unconfirmed != null ? unconfirmed : ran.line()));
                     }
-                    if (routeMacro == null) opening = localOpenApp(request, run.ticket, run::check);
+                    if (routeMacro == null) {
+                        JSONObject site = dev.jun.gyeot.core.VoiceWords.initialSiteAction(userWords);
+                        if (site != null) opening = new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "decision_open_" + java.util.UUID.randomUUID(),
+                            "name", "phone_action", "arguments", site.toString())), "");
+                        else opening = localOpenApp(request, run.ticket, run::check);
+                    }
                     // The app the voice model named opens first, unless the user's words already named one exactly.
-                    if (routeMacro == null && opening == null && !app.isEmpty()) opening = new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "decision_open_" + java.util.UUID.randomUUID(),
+                    if (routeMacro == null && opening == null && !app.isEmpty() && !PhoneService.alreadyInApp(app)) opening = new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "decision_open_" + java.util.UUID.randomUUID(),
                         "name", "phone_action", "arguments", obj("action", "open_app", "app", app).toString())), "");
                 }
                 finally { latency.finish(PhoneLatency.Stage.ROUTER, routed); }
@@ -5845,10 +5850,10 @@ public final class AssistantService extends Service {
                 // 그물 (PhoneNets): ways this phone went before, told to the model and walked when an app comes up elsewhere.
                 if (routeAnswer == null) agent.net = PhoneNets.get(this);
                 String answer = routeAnswer != null ? routeAnswer : agent.run(agentTask,
-                    input -> {
+                    PhoneAgent.withOutcomes(controller, input -> {
                         if (firstReply.getAndSet(false) && initial != null) {
                             run.check();
-                            store.phoneLog("→ 빠른 경로 · 설치된 앱 이름과 정확히 같아 바로 열기 · 실행 후 화면 확인");
+                            store.phoneLog("→ 빠른 경로 · 지정한 앱 또는 사이트 열기 · 실행 후 화면 확인");
                             return initial;
                         }
                         boolean gptOn = controller instanceof dev.jun.gyeot.core.DecisionPhone.Takeover going && going.taken();
@@ -5861,7 +5866,7 @@ public final class AssistantService extends Service {
                             return reply;
                         }
                         finally { latency.finish(PhoneLatency.Stage.MODEL, asked); }
-                    },
+                    }),
                     PhoneAgent.observingTools((name, args) -> {
                         run.check();
                         // After a takeover the steps are GPT's: the log and an error say so, never Decision's.
@@ -5909,7 +5914,7 @@ public final class AssistantService extends Service {
                     && answer.startsWith(dev.jun.gyeot.core.DecisionPhone.HANDED_BACK) ? decision.handedBack() : null;
                 if (handedBack != null) {
                     result = dev.jun.gyeot.core.DecisionPhone.handedBackResult(handedBack);
-                    put(result, "provider", decisions ? (choice.gpt() ? "gpt_decision" : choice.liquid() ? "liquid_decision" : choice.openrouter() ? "openrouter_decision" : choice.openrouter() ? "openrouter_decision" : "gemini_decision") : "none");
+                    put(result, "provider", decisions ? (choice.id() + "_decision") : "none");
                     if (refused.get() > 0) put(result, "not_done", lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : lastRefusal[0]);
                     store.phoneLog("↩ " + who + " 멈춤 · 이어 할 화면과 함께 돌려줌 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
                 } else {
@@ -5917,7 +5922,7 @@ public final class AssistantService extends Service {
                     if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
                     // Seen to work (the agent's answer passed the completion check), every step done as asked: kept as a route.
                     else if (routeAnswer == null && !learning.isEmpty() && !PhoneTools.claimsNoSuccess(answer)) learnRoute(routeDone, new java.util.ArrayList<>(learning), userWords, typing);
-                    result = obj("ok", true, "provider", routeAnswer != null ? "macro" : !decisions ? PhoneTools.CHATGPT : choice.gpt() ? "gpt_decision" : choice.liquid() ? "liquid_decision" : "gemini_decision", "result", answer);
+                    result = obj("ok", true, "provider", routeAnswer != null ? "macro" : !decisions ? PhoneTools.CHATGPT : choice.id() + "_decision", "result", answer);
                     if (tookOver) put(result, "continued_by", PhoneTools.CHATGPT);
                     store.phoneLog("✓ " + (tookOver ? "GPT" : who) + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
                     // Done over the map while driving (no step left undone): the map back in front, and the answer says so.

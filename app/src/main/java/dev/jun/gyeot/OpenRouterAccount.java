@@ -22,6 +22,7 @@ final class OpenRouterAccount {
     /** A line for the page (checked, refused, saved unchecked); busy while a pasted key is checked; reading while the key is read. */
     volatile String notice = ""; volatile boolean busy, reading;
     /** The key's information as last read, why the last read failed, and a number that goes up whenever either changes. */
+    volatile long lastSnapshot;
     volatile OpenRouterKey.Info info; volatile String why = ""; volatile int version; private volatile long readAt;
     /** What follows a key saved (the model list read, its job set) and a key removed (the job gone): AppStore puts them. */
     volatile Runnable afterSave, afterRemove;
@@ -74,7 +75,7 @@ final class OpenRouterAccount {
                 int status = r == null ? 0 : r.status();
                 OpenRouterKey.Info got = status == 200 ? OpenRouterKey.read(r == null ? null : r.body()) : null;
                 OpenRouterKey.After401 v = OpenRouterKey.after401(status, got);
-                if (got != null) { info = got; readAt = SystemClock.elapsedRealtime(); }
+                if (got != null) { lastSnapshot = System.currentTimeMillis(); info = got; readAt = SystemClock.elapsedRealtime(); }
                 switch (v) {
                     case KEY_UNKNOWN -> { decisionsRefused = ""; rejected(OpenRouterKey.refusal(status, r == null ? null : r.body())); }
                     case MANAGEMENT -> { decisionsRefused = ""; rejected(OpenRouterKey.MANAGEMENT); }
@@ -115,7 +116,7 @@ final class OpenRouterAccount {
                 if (got != null && got.management()) { notice(OpenRouterKey.MANAGEMENT + " · 저장하지 않았어요"); return; }
                 secrets.put(SecretStore.OPENROUTER, key);
                 rejected = ""; decisionsRefused = "";
-                info = got; why = got != null ? "" : OpenRouterKey.refusal(status, r == null ? null : r.body()); readAt = SystemClock.elapsedRealtime(); version++;
+                lastSnapshot = System.currentTimeMillis(); info = got; why = got != null ? "" : OpenRouterKey.refusal(status, r == null ? null : r.body()); readAt = SystemClock.elapsedRealtime(); version++;
                 notice(got != null ? "연결됐어요 · 키를 확인했어요" : "키를 저장했어요 · 지금은 OpenRouter에 물어보지 못해서 다음에 이 페이지를 열 때 다시 확인해요");
                 Runnable then = afterSave; if (then != null) then.run();
             } catch (Exception e) { notice(e.getMessage() == null ? "키를 저장하지 못했어요." : e.getMessage()); }
@@ -135,6 +136,7 @@ final class OpenRouterAccount {
                 Read r = reader.apply(key);
                 int status = r == null ? 0 : r.status();
                 OpenRouterKey.Info got = status == 200 ? OpenRouterKey.read(r.body()) : null;
+                if (got != null) lastSnapshot = System.currentTimeMillis();
                 if (got != null && got.management()) { info = got; why = OpenRouterKey.MANAGEMENT; rejected = why; }
                 else if (got != null) { info = got; why = ""; rejected = ""; }
                 else why = status == 200 ? "OpenRouter의 답을 읽지 못했어요" : OpenRouterKey.refusal(status, r == null ? null : r.body());

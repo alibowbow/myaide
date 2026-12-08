@@ -28,15 +28,12 @@ public final class TalkVoiceRegression {
     // ── 폰 조작 디시전 ──────────────────────────────────────────────────────────────
 
     static void choice() {
-        // AUTO goes with the voice: GPT's voice with GPT 디시전 on the OpenAI API key, Gemini's with Gemini 디시전.
-        same(DecisionChoice.GPT, DecisionChoice.resolve("", DecisionChoice.VOICE_GPT, true, true, false).id(), "GPT voice, both keys: GPT 디시전");
-        same(DecisionChoice.GEMINI, DecisionChoice.resolve("", DecisionChoice.VOICE_GEMINI, true, true, false).id(), "Gemini voice, both keys: Gemini 디시전");
-        same(DecisionChoice.GEMINI, DecisionChoice.resolve("", DecisionChoice.VOICE_GPT, true, false, false).id(), "GPT voice without the OpenAI key: Gemini 디시전, bridged");
-        check(DecisionChoice.resolve("", DecisionChoice.VOICE_GPT, true, false, false).why().contains("OpenAI API 키가 없어"), "and why");
-        same(DecisionChoice.GPT, DecisionChoice.resolve("", DecisionChoice.VOICE_GEMINI, false, true, true).id(), "no Gemini key, 음성조작 on GPT 디시전: GPT 디시전");
-        // The paid key is never taken by itself: a Gemini voice with no Gemini key and 음성조작 not on GPT 디시전 is off.
-        same(DecisionChoice.OFF, DecisionChoice.resolve("", DecisionChoice.VOICE_GEMINI, false, true, false).id(), "AUTO never takes the OpenAI key by itself");
-        same(DecisionChoice.OFF, DecisionChoice.resolve("", DecisionChoice.VOICE_GROK, false, false, false).id(), "no key: the talk model drives");
+        for (String voice : List.of("gpt","gemini","grok")) {
+            same(DecisionChoice.AUTO,DecisionChoice.resolve("auto",voice,true,true,false).id(),"selection deferred until the task");
+            same(voice,DecisionChoice.resolve("auto",voice,true,true,false).preference(),"voice only breaks ties");
+        }
+        same(DecisionChoice.GPT,DecisionChoice.resolve(DecisionChoice.MATCH_VOICE,"gpt",true,true,false).id(),"explicit voice pairing");
+        same(DecisionChoice.OFF,DecisionChoice.resolve("auto","gpt",false,false,false).id(),"no connection");
         // Any voice with any decision model: 준's own choice, across companies.
         same(DecisionChoice.GPT, DecisionChoice.resolve(DecisionChoice.GPT, DecisionChoice.VOICE_GEMINI, true, true, false).id(), "Gemini voice with GPT 디시전 as chosen");
         same(DecisionChoice.GEMINI, DecisionChoice.resolve(DecisionChoice.GEMINI, DecisionChoice.VOICE_GPT, true, true, false).id(), "GPT voice with Gemini 디시전 as chosen");

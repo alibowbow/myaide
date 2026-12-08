@@ -604,6 +604,18 @@ public final class VoiceWords {
         return query.isEmpty() ? null : new Site(query, browser);
     }
 
+    private static final Pattern SITE_THEN = Pattern.compile("^(.{1,40}?)\\s*(?:사이트|홈페이지)(?:에|로)?\\s*(?:가서|들어가서|열고|접속해서)\\s+(.+)$");
+    /** A named browser and a known site before a further instruction. The remaining goal stays in the phone agent. */
+    public static JSONObject initialSiteAction(String words) {
+        if (words == null) return null;
+        Matcher browser = IN_BROWSER.matcher(words.strip());
+        if (!browser.matches()) return null;
+        Matcher visit = SITE_THEN.matcher(browser.group(2));
+        if (!visit.matches()) return null;
+        String url = WebSites.exact(visit.group(1));
+        return url.isEmpty() ? null : Jsons.obj("action", "open_url", "url", url, "app", WebSites.browser(browser.group(1)));
+    }
+
     // ── a YouTube channel, and its newest video ──────────────────────────────────
 
     /** "<이름> 채널 가죠 · 들어가 줘 · 열어 줘 · 보여 줘 · 틀어 줘", maybe after "유튜브에서". */

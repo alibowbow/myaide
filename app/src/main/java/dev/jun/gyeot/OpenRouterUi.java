@@ -270,7 +270,7 @@ final class OpenRouterUi {
         if (x.alias()) parts.add("별칭" + (x.aliasOf().isEmpty() ? "" : " → " + x.aliasOf()));
         if (!x.expires().isEmpty()) parts.add("종료 예정 " + x.expires());
         if (gone) parts.add("제공 종료");
-        if (x.decision() && !dev.jun.gyeot.core.DecisionRegistry.directOf(x.id()).isEmpty()) parts.add("직접 연결로 써요");
+        if (x.decision() && !dev.jun.gyeot.core.DecisionRegistry.directOf(x.id()).isEmpty()) parts.add("직접 연결 · OpenRouter");
         return String.join(" · ", parts);
     }
 

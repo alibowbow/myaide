@@ -238,6 +238,9 @@ public final class PhoneDecisionRisk {
         if (!collects(address, host)) for (String site : KNOWN_SITES) if (host.equals(site) || host.endsWith("." + site)) return true;
         String words = ownerWords == null ? "" : ownerWords.toLowerCase(Locale.ROOT);
         if (words.isBlank()) return false;
+        JSONObject visit = VoiceWords.initialSiteAction(ownerWords);
+        if (visit != null && !collects(address, host) && BrowserReadNavigation.safeHref(address)
+                && host.equals(java.net.URI.create(visit.optString("url")).getHost())) return true;
         String bare = host.startsWith("www.") ? host.substring(4) : host;
         if (words.contains(bare)) return true;
         String[] parts = bare.split("\\.");
@@ -267,6 +270,9 @@ public final class PhoneDecisionRisk {
             String value = address.strip(); if (!value.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) value = "https://" + value;
             java.net.URI uri = new java.net.URI(value);
             String host = uri.getHost(), path = uri.getRawPath();
+            if ("/news/articleList.html".equals(path) && "view_type=sm".equals(uri.getRawQuery())
+                    || "/news/articleView.html".equals(path) && uri.getRawQuery() != null && uri.getRawQuery().matches("idxno=[0-9]{1,12}"))
+                return BrowserReadNavigation.safeHref(value);
             if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null || uri.getRawUserInfo() != null
                 || uri.getRawQuery() != null || uri.getRawFragment() != null || (uri.getPort() != -1 && uri.getPort() != 443)) return false;
             if (path != null && !path.equals(uri.normalize().getRawPath())) return false;

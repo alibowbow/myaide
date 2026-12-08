@@ -1881,7 +1881,9 @@ function roam(b) {
   const MORE_TOYS = ["jegichagi", "badminton", "yutnori", "ddakjichigi", "bowling", "basketball", "windup", "jackinthebox", "gacha", "xylophone", "dominoes", "bubblepop", "tictactoe", "memorygame", "painting", "fortune", "trampoline", "gardening"];
   const play = () => {
     if (playing || busy()) return;
-    const h = new Date().getHours(), e = b._env || {}, kinds = Object.keys(PLAYS).filter(k => k !== "nap");
+    const h = new Date().getHours(), e = b._env || {};
+    const toysPutAway = () => b._toysAway && Date.now() - b._toysAway < 180000;
+    const kinds = Object.keys(PLAYS).filter(k => k !== "nap" && !(toysPutAway() && TOY_OF[k]));
     if (h >= 21 || h < 1 || e.save) kinds.push("nap", "nap");
     if (typeof LIFE !== "undefined" && LIFE.needs().sleepy >= .75) kinds.push("nap", "nap", "nap");
     const drop = k => { const i = kinds.indexOf(k); if (i >= 0) kinds.splice(i, 1); };
@@ -1891,7 +1893,7 @@ function roam(b) {
     if (dark) drop("bugcatch"); else drop("stargaze");
     // Its own toys come out often (준: "심심하지 않게"); the shower now and then on a dark evening. Not for three minutes after the
     // user had them put away.
-    if (b._toys && !(b._toysAway && Date.now() - b._toysAway < 180000)) {
+    if (b._toys && !toysPutAway()) {
       ["kickball", "rolldice", "puzzlecube", "spintop", "balloonbat"].concat(dark ? [] : ["flutter"]).forEach(k => { if (kinds.includes(k)) kinds.push(k, k, k); });
       ["rubberduck", "toycar", "rocket", "drumroll", "musicbox", "beachball", "marbles", "blocks"].forEach(k => { if (kinds.includes(k)) kinds.push(k); });
       MORE_TOYS.forEach(k => { if (kinds.includes(k)) kinds.push(k); });
@@ -1904,6 +1906,7 @@ function roam(b) {
     const id = ++playId;
     const here = () => {
       if (id !== playId) return;   // a play the user asked for took its turn while it walked
+      if (TOY_OF[kind] && toysPutAway()) { playing = false; return; }
       saidInPlay = 0; inPlay = true; dress(kind);
       const ended = () => {
         if (id !== playId) return; playId++;

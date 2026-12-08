@@ -55,6 +55,7 @@ public final class LiquidDecisions {
         if (raw instanceof JSONObject map) for (Iterator<String> it = map.keys(); it.hasNext(); ) { String name = it.next(); answer(into, name, map.optJSONObject(name)); }
         else if (raw instanceof JSONArray list) for (int i = 0; i < list.length(); i++) { JSONObject a = list.optJSONObject(i); if (a != null) answer(into, a.optString("name"), a); }
         if (response.optJSONObject("usage") != null) put(out, "usage", response.optJSONObject("usage"));
+        if (!response.optString("model").isBlank()) put(out,"model",response.optString("model"));
         return out;
     }
     private static void answer(JSONObject into, String name, JSONObject a) {

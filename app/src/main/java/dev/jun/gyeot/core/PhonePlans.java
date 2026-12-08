@@ -1,6 +1,5 @@
 package dev.jun.gyeot.core;
 
-import java.util.Set;
 import java.util.UUID;
 import java.util.HashMap;
 import java.util.Map;
@@ -11,8 +10,14 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /** An explicitly requested JSON command, validated locally before it enters the same guarded device executor. */
 public final class PhonePlans {
-    private static final Set<String> STRINGS = Set.of("action", "snapshot_id", "element", "text", "app", "query");
-    private static final Set<String> NUMBERS = Set.of("seconds", "x", "y", "end_x", "end_y");
+    private static final Map<String, JSONObject> PARAMETERS = new HashMap<>();
+    static {
+        JSONArray declarations = PhoneTools.openAiDeclarations();
+        for (int i = 0; i < declarations.length(); i++) {
+            JSONObject tool = declarations.optJSONObject(i);
+            PARAMETERS.put(tool.optString("name"), tool.optJSONObject("parameters").optJSONObject("properties"));
+        }
+    }
     private PhonePlans() {}
     public static JSONObject request(String model, String clock, JSONArray input, String effort, String required) {
         String format = "\nPhone command format: output ONLY one JSON object with exactly three keys: "
@@ -95,8 +100,7 @@ public final class PhonePlans {
         }
         try { return strict(object(said), required); }
         catch (RuntimeException invalid) {
-            String seen = said.length() > 80 ? said.substring(0, 80) + "…" : said;
-            throw new IllegalStateException("GPT가 유효한 폰 동작 계획을 보내지 않았어요. 이 응답의 동작은 실행하지 않았어요." + (seen.isEmpty() ? " (빈 답)" : " GPT의 답: " + seen.replace('\n', ' ')));
+            throw new IllegalStateException("GPT가 유효한 폰 동작 계획을 보내지 않았어요. 이 응답의 동작은 실행하지 않았어요.");
         }
     }
     /** The one object in a reply: the whole of it, or the first {…} in it (a fence or a word around it). */
@@ -128,14 +132,7 @@ public final class PhonePlans {
                 return new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", "plan_" + UUID.randomUUID(), "name", tool, "arguments", batch(rawArgs).toString())), "");
             }
             if (!PhoneTools.NAMES.contains(tool) || !message.isEmpty()) throw new IllegalArgumentException();
-            java.util.Iterator<String> keys = rawArgs.keys();
-            while (keys.hasNext()) {
-                String key = keys.next(); Object arg = rawArgs.opt(key);
-                boolean allowed = tool.equals("phone_action") ? !key.equals("query") && (STRINGS.contains(key) || NUMBERS.contains(key))
-                    : tool.equals("phone_apps") && key.equals("query");
-                if (!allowed || (!rawArgs.isNull(key) && ((STRINGS.contains(key) && !(arg instanceof String))
-                    || (NUMBERS.contains(key) && (!(arg instanceof Number) || !Double.isFinite(((Number) arg).doubleValue())))))) throw new IllegalArgumentException();
-            }
+            validateFields(rawArgs, PARAMETERS.get(tool));
             JSONObject args = PhoneTools.arguments(rawArgs);
             if (tool.equals("phone_action")) validateAction(args);
             String id = "plan_" + UUID.randomUUID();
@@ -146,32 +143,51 @@ public final class PhonePlans {
     }
     /** A phone_batch command: snapshot_id and one or more steps of typed phone_action arguments (target instead of element allowed). */
     private static JSONObject batch(JSONObject raw) {
-        java.util.Iterator<String> keys = raw.keys();
-        while (keys.hasNext()) { String key = keys.next(); if (!Set.of("snapshot_id", "steps").contains(key)) throw new IllegalArgumentException(); }
-        if (!raw.isNull("snapshot_id") && raw.has("snapshot_id") && !(raw.opt("snapshot_id") instanceof String)) throw new IllegalArgumentException();
+        JSONObject schema = PARAMETERS.get(PhoneBatch.NAME);
+        validateFields(raw, schema);
         JSONArray steps = raw.optJSONArray("steps");
         if (steps == null) throw new IllegalArgumentException();
+        JSONObject fields = schema.optJSONObject("steps").optJSONObject("items").optJSONObject("properties");
         for (int i = 0; i < steps.length(); i++) {
             JSONObject step = steps.optJSONObject(i);
             if (step == null) throw new IllegalArgumentException();
-            java.util.Iterator<String> names = step.keys();
-            while (names.hasNext()) {
-                String key = names.next(); Object arg = step.opt(key);
-                boolean text = key.equals("target") || STRINGS.contains(key) && !key.equals("snapshot_id") && !key.equals("query");
-                if (!text && !NUMBERS.contains(key)) throw new IllegalArgumentException();
-                if (!step.isNull(key) && (text && !(arg instanceof String) || NUMBERS.contains(key) && (!(arg instanceof Number) || !Double.isFinite(((Number) arg).doubleValue()))))
-                    throw new IllegalArgumentException();
-            }
+            validateFields(step, fields);
         }
         JSONObject args = PhoneTools.arguments(raw);
         PhoneBatch.steps(args);
         return args;
+    }
+    /** Validate both native and JSON-format tool arguments against the declaration GPT received. */
+    private static void validateFields(JSONObject args, JSONObject properties) {
+        for (java.util.Iterator<String> it = args.keys(); it.hasNext();) {
+            String key = it.next();
+            JSONObject field = properties.optJSONObject(key);
+            if (field == null) throw new IllegalArgumentException();
+            Object value = args.opt(key);
+            JSONArray types = field.optJSONArray("type");
+            if (args.isNull(key) && types != null && "null".equals(types.optString(1))) continue;
+            String type = types == null ? field.optString("type") : types.optString(0);
+            boolean valid = switch (type) {
+                case "string" -> value instanceof String;
+                case "number" -> value instanceof Number n && Double.isFinite(n.doubleValue());
+                case "boolean" -> value instanceof Boolean;
+                case "array" -> value instanceof JSONArray;
+                default -> false;
+            };
+            JSONArray choices = field.optJSONArray("enum");
+            if (choices != null && valid) {
+                valid = false;
+                for (int i = 0; i < choices.length(); i++) if (value.equals(choices.opt(i))) { valid = true; break; }
+            }
+            if (!valid) throw new IllegalArgumentException();
+        }
     }
     private static void validateAction(JSONObject args) {
         String action = args.optString("action");
         if (!PhoneTools.ACTIONS.contains(action)) throw new IllegalArgumentException();
         if (PhoneTools.TARGETED.contains(action) && args.optString("snapshot_id").isBlank()) throw new IllegalArgumentException();
         if (action.equals("set_text") && (args.optString("element").isBlank() || !args.has("text"))) throw new IllegalArgumentException();
+        if (action.equals("open_url") && args.optString("url").isBlank()) throw new IllegalArgumentException();
         if (action.equals("open_app") && args.optString("app").isBlank()) throw new IllegalArgumentException();
         if ((action.equals("tap") || action.equals("long_press")) && args.optString("element").isBlank() && !(args.has("x") && args.has("y"))) throw new IllegalArgumentException();
         if (action.equals("swipe") && !(args.has("x") && args.has("y") && args.has("end_x") && args.has("end_y"))) throw new IllegalArgumentException();
