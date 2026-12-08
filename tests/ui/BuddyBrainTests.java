@@ -1704,6 +1704,9 @@ public class BuddyBrainTests {
         java.util.List<String> shown = new java.util.ArrayList<>();
         java.util.function.BooleanSupplier[] until = new java.util.function.BooleanSupplier[1];
         Runnable settle = () -> { for (int i = 0; i < 200 && !until[0].getAsBoolean(); i++) { try { Thread.sleep(10); } catch (InterruptedException e) { return; } shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)); } };
+        // Waits for a worker thread with the clock still: on a slow machine settle's 20 ms a turn ran 3 s of the clock before
+        // the brain was asked, and the slow brain's "음…" came before the brain was even asked (GitHub, 0.4.799).
+        Runnable still = () -> { for (int i = 0; i < 1000 && !until[0].getAsBoolean(); i++) { try { Thread.sleep(10); } catch (InterruptedException e) { return; } shadowOf(Looper.getMainLooper()).idle(); } };
         try {
             talk.attach((state, text) -> shown.add(state + ":" + text), then -> then.run());
             // What was typed goes on by voice.
@@ -1712,7 +1715,7 @@ public class BuddyBrainTests {
             assertEquals(1, ears.size());
             talk.cued = "";
             ears.get(0).ready(); ears.get(0).heard("뭐 챙겨 갈까");
-            until[0] = () -> !asks.isEmpty(); settle.run();
+            until[0] = () -> !asks.isEmpty(); still.run();
             assertEquals(1, asks.size());
             // No "음…" the moment the words end (준: "퍼레 대화가 충분히 빨라서 프리셋 말을 많이 안 써도 될듯"): only a slow brain gets one.
             assertEquals("no sound as the words end", "", talk.cued);
