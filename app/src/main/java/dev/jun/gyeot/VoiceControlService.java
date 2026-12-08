@@ -1089,14 +1089,17 @@ public final class VoiceControlService extends Service {
             dev.jun.gyeot.core.DecisionModels.Judge gone = dev.jun.gyeot.core.DecisionModels.byKey(judgeChosen(store));
             if (gone != null) store.phoneLog("  · 음성조작 · " + (WorkBook.OPENAI.equals(gone.engine()) ? "OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요"
                 : dev.jun.gyeot.core.DecisionModels.LIQUID.equals(gone.engine()) ? "Liquid 키가 없어서 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI"
-                : dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(gone.engine()) ? "OpenRouter 디시전을 못 써요 · " + (store.openrouter.connected() ? store.openrouterModels.pick().why() : "설정 → AI 연결 → OpenRouter에서 키를 넣어 주세요") : "Gemini 키가 없어서 Gemini 디시전을 못 써요 · 설정 → AI 연결 → Gemini")
+                : dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(gone.engine()) ? "OpenRouter 디시전을 못 써요 · " + (store.openrouter.rejected() ? store.openrouter.rejectedWhy() + " · 설정 → AI 연결 → OpenRouter에서 키를 다시 넣어 주세요" : store.openrouter.connected() ? store.openrouterModels.pick().why() : "설정 → AI 연결 → OpenRouter에서 키를 넣어 주세요") : "Gemini 키가 없어서 Gemini 디시전을 못 써요 · 설정 → AI 연결 → Gemini")
                 + (engine.isEmpty() ? "" : " · " + (aiAuto(store) ? "무료 AI가 판단" : shortName(engine, model) + "가 판단")));
         }
         if (engine.isEmpty() && judge == null) { failed(VoiceControl.NO_AI, ""); return; }
         String effort = engine.isEmpty() ? "" : scope.effort(engine, model);
         boolean liquid = judge != null && dev.jun.gyeot.core.DecisionModels.LIQUID.equals(judge.engine());
         boolean openrouter = judge != null && dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(judge.engine());
-        String who = judge == null ? shortName(engine, model) : liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : openrouter ? dev.jun.gyeot.core.OpenRouterDecisions.LABEL : DECISION;
+        // OpenRouter 디시전 chosen with a key OpenRouter refused: the AI judges, and the bubble says why under its name each time
+        // (2026-12-09: "User not found." on every utterance, the bubble showing only GPT-6.1 Terra).
+        String keyNote = judge == null && dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(judgeChosen(store)) && store.openrouter.rejected() ? " · OpenRouter 키 거절됨" : "";
+        String who = judge == null ? shortName(engine, model) + keyNote : liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : openrouter ? dev.jun.gyeot.core.OpenRouterDecisions.LABEL : DECISION;
         stage(VoiceSteps.Stage.THINKING, who);
         String input = VoiceControl.input(moment(nav), words);
         String answer;
@@ -1116,7 +1119,9 @@ public final class VoiceControlService extends Service {
                     }
                     who = shortName(engine, model);
                     store.phoneLog("  · 음성조작 " + (liquid ? "Liquid " : openrouter ? "OpenRouter " : WorkBook.OPENAI.equals(judge.engine()) ? "GPT " : "") + "디시전 확신 없음 → " + who);
-                    stage(VoiceSteps.Stage.THINKING, who); t.how = DECISION + "→" + who;
+                    t.how = DECISION + "→" + who;
+                    if (openrouter && store.openrouter.rejected()) who += " · OpenRouter 키 거절됨";
+                    stage(VoiceSteps.Stage.THINKING, who);
                     answer = llm(engine, model, effort, input, mine);
                 }
             } else answer = llm(engine, model, effort, input, mine);

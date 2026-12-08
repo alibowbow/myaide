@@ -280,6 +280,17 @@ public final class OpenRouterCatalog {
         int colon = n.indexOf(": ");
         return colon > 0 && colon < 30 ? n.substring(colon + 2) : n;
     }
+    /**
+     * The company as the model's name says it ("Google: Gemini 4" → "Google"), else the maker id with its first letter in upper
+     * case ("baseten" → "Baseten"): the card a model sits in on 모든 모델 보기.
+     */
+    public static String makerLabel(Model m) {
+        String n = m.name();
+        int colon = n.indexOf(": ");
+        if (colon > 0 && colon < 30) return n.substring(0, colon).strip();
+        String id = maker(m.id());
+        return id.isEmpty() ? "기타" : Character.toUpperCase(id.charAt(0)) + id.substring(1);
+    }
     /** The maker: the id's first part ("google"). */
     public static String maker(String id) {
         String s = id == null ? "" : id.startsWith("~") ? id.substring(1) : id;

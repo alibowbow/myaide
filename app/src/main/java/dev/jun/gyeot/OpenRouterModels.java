@@ -112,7 +112,8 @@ final class OpenRouterModels {
         return p.model() == null ? p.id() : OpenRouterCatalog.shortName(p.model());
     }
     /** Whether OpenRouter 디시전 can judge: the key is there and a model is picked. */
-    boolean ready() { return store.openrouter.connected() && !pick().none(); }
+    /** Whether OpenRouter 디시전 can judge now: a key OpenRouter has not refused, and a model its mode picks. */
+    boolean ready() { return store.openrouter.connected() && !store.openrouter.rejected() && !pick().none(); }
 
     /** OpenRouter's answer: its status (0 not reached) and body. */
     record Read(int status, JSONObject body) {}
@@ -145,7 +146,15 @@ final class OpenRouterModels {
     DecisionPhone.Client client(String key, String model) {
         OpenRouterCatalog.Model m = kept.byId(model);
         boolean images = m == null || m.takes("image");
-        return body -> decide(key, model, images ? body : DecisionPicture.without(body));
+        return body -> {
+            try { return decide(key, model, images ? body : DecisionPicture.without(body)); }
+            catch (DecisionPicture.Refused refused) {
+                // 401 ("User not found."): the key itself, not this request; remembered so no one asks with it again until a
+                // key is saved (OpenRouterAccount.rejected: the page, the menus and 음성조작 say so).
+                if (refused.status == 401) store.openrouter.rejected(refused.getMessage());
+                throw refused;
+            }
+        };
     }
     static JSONObject decide(String key, String model, JSONObject body) throws Exception {
         if (key == null || key.isBlank()) throw new IllegalStateException("OpenRouter API 키가 없어요");
@@ -163,7 +172,7 @@ final class OpenRouterModels {
     DecisionPhone.Client judge(String where) {
         String key = store.openrouter.key();
         DecisionRegistry.Pick p = pick();
-        if (key.isBlank() || p.none()) return null;
+        if (key.isBlank() || p.none() || store.openrouter.rejected()) return null;
         return DecisionLog.watched(store, where, DecisionRegistry.OPENROUTER, p.id(), client(key, p.id()));
     }
 

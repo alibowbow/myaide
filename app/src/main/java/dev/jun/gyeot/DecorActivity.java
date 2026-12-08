@@ -114,6 +114,8 @@ public final class DecorActivity extends Activity {
         // What 퍼레 calls the user (준: "호칭은 내가 설정할 수 있게해줘").
         ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_sparkle, Ui.PURPLE, "부르는 호칭", "퍼레가 나를 ‘" + BuddyTalk.title(this) + "’" + dev.jun.gyeot.core.Brand.josa(BuddyTalk.title(this), "이라고", "라고").substring(BuddyTalk.title(this).length()) + " 불러요", ui.chevron(), this::chooseTitle), true);
         ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_book, Ui.ACCENT, "퍼레의 기억", "발견 노트 · 약속 · 추억 · 오늘 · 지문으로 열어요", ui.chevron(), () -> Fingerprint.ask(this, "퍼레의 기억", "지문으로 확인하면 열려요", this::showMemory, () -> {})), true);
+        // 퍼레 공략집 (준: "퍼레의 모든 패턴 소품 의상 등을 정리해줘", "마치공략집같이"): everything it has, drawn, with the words to ask.
+        ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_sparkle, Ui.ORANGE, "퍼레 공략집", BuddyGuideActivity.summary(), ui.chevron(), () -> startActivity(new android.content.Intent(this, BuddyGuideActivity.class))), true);
         // 하루 기록 (하루 타임라인, 준이 승인한 계획 2단계): one row, its switch at the end; a tap opens how long it keeps and 모두 지우기.
         ui.addRow(buddyGroup, dayLogRow(), true);
         // The user's voice (준: "내 목소리를 알아볼 수 있게해줘"): read three sentences once; in the voice talk 퍼레 then knows it.

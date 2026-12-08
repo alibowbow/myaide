@@ -103,79 +103,166 @@ final class OpenRouterUi {
         card.show(anchor);
     }
 
-    private static final String[] KINDS = {"전체", "대화", "디시전", "추출", "그림 읽기", "무료", "신규"};
-    private static final String[] SORTS = {"새로운 순", "싼 순", "이름 순"};
-    /** Every model in the kept catalog: a search line, a filter and an order, 40 at a time (each row says what is known of it). */
+    /** 모든 모델 보기's kinds (the switcher), its extra filters and its orders (the 보기 card). */
+    static final String[] KINDS = {"전체", "디시전", "대화", "추출"};
+    static final String[] FILTERS = {"모두", "무료", "그림 읽기", "신규"};
+    static final String[] SORTS = {"새로운 순", "싼 순", "이름 순"};
+    /** Up to this many models in a view, every company's card is open at first (the 디시전 view, about 47, and most searches). */
+    static final int OPEN_UP_TO = 60;
+    /** Rows an open card draws before its "N개 더 보기". */
+    static final int PER_CARD = 40;
+    /** The card of the models OpenRouter no longer lists (제공 종료): last, closed at first. */
+    private static final String GONE = "\u0000gone";
+
+    /**
+     * Every model in the kept catalog (준, 2026-12-09: "모두보기를 일렬로 나열하지 말고 체계적으로 볼 수 있게 정리": 762 models in one
+     * list, 40 at a time): a search line, the kind at the end of the count's line (전체 · 디시전 · 대화 · 추출), more filters and the
+     * order in the 보기 card, and the models in one card per company (OpenRouterCatalog.makerLabel), the companies with the most
+     * models first. A card's header opens and closes it; up to OPEN_UP_TO models every card starts open, more and they start
+     * closed. Models OpenRouter no longer lists sit in one last card. Only open cards draw their rows, PER_CARD at a time.
+     */
     static void browse(Activity activity, Ui ui, AppStore store) {
         OpenRouterCatalog.Kept k = store.openrouterModels.kept;
         Ui.Sheet sheet = ui.selectionSheet("OpenRouter 모델", k.models().size() + "개 · 저장된 목록");
         android.widget.EditText search = ui.input("이름·회사로 찾기", 1); search.setSingleLine(true);
         sheet.controls.addView(search);
-        int[] kind = {0}, sort = {0}, shown = {40};
-        LinearLayout pickRow = ui.listRow(0, 0, "보기 · 전체 · 새로운 순", null, ui.chevron(), null);
-        LinearLayout list = ui.group();
+        int[] kind = {0}, filter = {0}, sort = {0};
+        java.util.Map<String, Boolean> toggled = new java.util.HashMap<>();
+        java.util.Map<String, Integer> shown = new java.util.HashMap<>();
         Runnable[] draw = {null};
+        // The count, with the kind at the end of its line.
+        LinearLayout head = ui.row();
+        android.widget.TextView count = ui.text("", Ui.FOOTNOTE, 550, Ui.MUTED);
+        count.setPadding(ui.dp(4), 0, ui.dp(8), 0); count.setMaxLines(1); count.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        head.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(ui.switcher(KINDS, 0, i -> { kind[0] = i; shown.clear(); draw[0].run(); }), new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2); hp.topMargin = ui.dp(8);
+        sheet.controls.addView(head, hp);
+        LinearLayout pickRow = ui.listRow(0, 0, "보기 · 모두 · 새로운 순", null, ui.chevron(), null);
+        LinearLayout cards = ui.column();
         draw[0] = () -> {
-            list.removeAllViews();
+            cards.removeAllViews();
             String q = search.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
             long now = System.currentTimeMillis();
-            java.util.List<OpenRouterCatalog.Model> out = new java.util.ArrayList<>();
+            java.util.Map<String, java.util.List<OpenRouterCatalog.Model>> byMaker = new java.util.LinkedHashMap<>();
+            java.util.List<OpenRouterCatalog.Model> gone = new java.util.ArrayList<>();
             for (OpenRouterCatalog.Model x : k.models()) {
-                if (!q.isEmpty() && !(x.id().toLowerCase(java.util.Locale.ROOT).contains(q) || x.name().toLowerCase(java.util.Locale.ROOT).contains(q))) continue;
-                boolean ok = switch (kind[0]) {
-                    case 1 -> x.chat(); case 2 -> x.decision(); case 3 -> x.extraction(); case 4 -> x.takes("image"); case 5 -> x.free();
-                    case 6 -> OpenRouterCatalog.fresh(x, k.firstAt(), now);
+                if (!q.isEmpty() && !(x.id().toLowerCase(java.util.Locale.ROOT).contains(q) || x.name().toLowerCase(java.util.Locale.ROOT).contains(q)
+                    || OpenRouterCatalog.makerLabel(x).toLowerCase(java.util.Locale.ROOT).contains(q))) continue;
+                boolean ok = switch (kind[0]) { case 1 -> x.decision(); case 2 -> x.chat(); case 3 -> x.extraction(); default -> true; };
+                if (ok) ok = switch (filter[0]) {
+                    case 1 -> x.free(); case 2 -> x.takes("image"); case 3 -> OpenRouterCatalog.fresh(x, k.firstAt(), now);
                     default -> true;
                 };
-                if (ok) out.add(x);
+                if (!ok) continue;
+                if (x.gone()) { gone.add(x); continue; }
+                String key = OpenRouterCatalog.maker(x.id()); if (key.isEmpty()) key = OpenRouterCatalog.makerLabel(x);
+                byMaker.computeIfAbsent(key, z -> new java.util.ArrayList<>()).add(x);
             }
             java.util.Comparator<OpenRouterCatalog.Model> order = switch (sort[0]) {
                 case 1 -> java.util.Comparator.comparingDouble((OpenRouterCatalog.Model x) -> { double v = OpenRouterCatalog.perCall(x, OpenRouterCatalog.CALL_TOKENS); return Double.isNaN(v) ? Double.MAX_VALUE : v; });
                 case 2 -> java.util.Comparator.comparing((OpenRouterCatalog.Model x) -> x.name().toLowerCase(java.util.Locale.ROOT));
                 default -> java.util.Comparator.comparingLong((OpenRouterCatalog.Model x) -> -x.created());
             };
-            out.sort(java.util.Comparator.comparing(OpenRouterCatalog.Model::gone).thenComparing(order));
-            ((Ui.ListRow) pickRow).parts.title().setText("보기 · " + KINDS[kind[0]] + " · " + SORTS[sort[0]] + " · " + out.size() + "개");
-            int n = 0;
-            for (OpenRouterCatalog.Model x : out) {
-                if (n >= shown[0]) break;
-                java.util.List<String> parts = new java.util.ArrayList<>();
-                parts.add(OpenRouterCatalog.maker(x.id()));
-                java.util.List<String> what = new java.util.ArrayList<>();
-                if (x.chat()) what.add("대화"); if (x.decision()) what.add("디시전"); if (x.extraction()) what.add("추출");
-                if (!what.isEmpty()) parts.add(String.join("·", what));
-                parts.add(OpenRouterCatalog.price(x));
-                if (x.context() > 0) parts.add(OpenRouterCatalog.tokens(x.context()));
-                if (x.takes("image")) parts.add("그림");
-                if (!Double.isNaN(x.decisionIndex())) parts.add("외부 지수 " + Math.round(x.decisionIndex() * 10) / 10.0);
-                if (x.alias()) parts.add("별칭" + (x.aliasOf().isEmpty() ? "" : " → " + x.aliasOf()));
-                if (!x.expires().isEmpty()) parts.add("종료 예정 " + x.expires());
-                if (x.gone()) parts.add("제공 종료");
-                ui.addRow(list, ui.listRow(0, 0, OpenRouterCatalog.shortName(x), String.join(" · ", parts), null, null), true);
-                n++;
+            java.util.List<Card> list = new java.util.ArrayList<>();
+            int total = 0;
+            for (java.util.Map.Entry<String, java.util.List<OpenRouterCatalog.Model>> e : byMaker.entrySet()) {
+                e.getValue().sort(order); total += e.getValue().size();
+                list.add(new Card(e.getKey(), label(e.getValue()), e.getValue()));
             }
-            if (out.size() > shown[0]) ui.addRow(list, ui.listRow(0, 0, (out.size() - shown[0]) + "개 더 보기", null, ui.chevron(), () -> { shown[0] += 40; draw[0].run(); }), false);
+            list.sort(java.util.Comparator.comparingInt((Card c) -> -c.models().size()).thenComparing(c -> c.label().toLowerCase(java.util.Locale.ROOT)));
+            boolean openAll = total + gone.size() <= OPEN_UP_TO;
+            count.setText(total + "개 · 회사 " + list.size() + "곳");
+            ((Ui.ListRow) pickRow).parts.title().setText("보기 · " + FILTERS[filter[0]] + " · " + SORTS[sort[0]]);
+            if (list.isEmpty() && gone.isEmpty()) {
+                android.widget.TextView none = ui.text("이 보기에 맞는 모델이 없어요", Ui.SUBHEAD, 450, Ui.MUTED);
+                none.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
+                cards.addView(none);
+                return;
+            }
+            for (Card c : list) card(ui, cards, c, kind[0], filter[0], openAll, toggled, shown, draw[0]);
+            if (!gone.isEmpty()) { gone.sort(order); card(ui, cards, new Card(GONE, "제공 종료 · 목록에서 빠진 모델", gone), kind[0], filter[0], false, toggled, shown, draw[0]); }
         };
         pickRow.setOnClickListener(v -> {
-            Ui.Menu card = ui.menu("보기");
-            card.section("종류");
-            for (int i = 0; i < KINDS.length; i++) { int at = i; card.choice(KINDS[i], kind[0] == i, () -> { kind[0] = at; shown[0] = 40; draw[0].run(); }); }
-            card.section("순서");
-            for (int i = 0; i < SORTS.length; i++) { int at = i; card.choice(SORTS[i], sort[0] == i, () -> { sort[0] = at; draw[0].run(); }); }
-            card.show(pickRow);
+            Ui.Menu menu = ui.menu("보기");
+            menu.section("거르기");
+            for (int i = 0; i < FILTERS.length; i++) { int at = i; menu.choice(FILTERS[i], filter[0] == i, () -> { filter[0] = at; shown.clear(); draw[0].run(); }); }
+            menu.section("순서");
+            for (int i = 0; i < SORTS.length; i++) { int at = i; menu.choice(SORTS[i], sort[0] == i, () -> { sort[0] = at; draw[0].run(); }); }
+            menu.show(pickRow);
         });
         Ui.pressable(pickRow, true);
         LinearLayout top = ui.group(); ui.addRow(top, pickRow, false);
         ui.add(sheet.body, top, 8);
-        ui.add(sheet.body, list, 8);
+        ui.add(sheet.body, cards, 8);
         search.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(android.text.Editable e) { shown[0] = 40; draw[0].run(); }
+            @Override public void afterTextChanged(android.text.Editable e) { shown.clear(); draw[0].run(); }
         });
         sheet.primary.setText("닫기"); sheet.primary.setOnClickListener(v -> sheet.dismiss());
         draw[0].run();
         sheet.show();
+    }
+    /** One company's card on 모든 모델 보기: its key (the maker id, or GONE), the name shown and its models in order. */
+    private record Card(String key, String label, java.util.List<OpenRouterCatalog.Model> models) {}
+    /** The name most of a company's models give it ("Google: …"). */
+    private static String label(java.util.List<OpenRouterCatalog.Model> models) {
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        String best = ""; int most = 0;
+        for (OpenRouterCatalog.Model m : models) {
+            String l = OpenRouterCatalog.makerLabel(m); int n = seen.merge(l, 1, Integer::sum);
+            if (n > most) { most = n; best = l; }
+        }
+        return best;
+    }
+    /** A company's card: the header (open or closed) and, open, its rows. */
+    private static void card(Ui ui, LinearLayout cards, Card c, int kind, int filter, boolean openAll, java.util.Map<String, Boolean> toggled,
+                             java.util.Map<String, Integer> shown, Runnable redraw) {
+        boolean gone = GONE.equals(c.key());
+        boolean open = toggled.getOrDefault(c.key(), openAll && !gone);
+        int free = 0, image = 0, decision = 0;
+        for (OpenRouterCatalog.Model m : c.models()) { if (m.free()) free++; if (m.takes("image")) image++; if (m.decision()) decision++; }
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        parts.add(c.models().size() + "개");
+        if (kind == 0 && decision > 0) parts.add("디시전 " + decision);
+        if (filter != 1 && free > 0) parts.add("무료 " + free);
+        if (filter != 2 && image > 0) parts.add("그림 " + image);
+        String detail = String.join(" · ", parts);
+        LinearLayout group = ui.group();
+        android.widget.TextView chevron = ui.chevron();
+        chevron.setRotation(open ? 90 : 0);
+        LinearLayout header = ui.listRow(0, 0, c.label(), detail, chevron, () -> { toggled.put(c.key(), !open); redraw.run(); });
+        header.setContentDescription(c.label() + ", " + c.models().size() + "개, " + (open ? "펼침" : "접힘"));
+        ui.addRow(group, header, false);
+        if (open) {
+            int limit = shown.getOrDefault(c.key(), PER_CARD), n = 0;
+            for (OpenRouterCatalog.Model x : c.models()) {
+                if (n >= limit) break;
+                ui.addRow(group, ui.listRow(0, 0, OpenRouterCatalog.shortName(x), modelLine(x, gone), null, null), false);
+                n++;
+            }
+            if (c.models().size() > limit)
+                ui.addRow(group, ui.listRow(0, 0, (c.models().size() - limit) + "개 더 보기", null, ui.chevron(), () -> { shown.put(c.key(), limit + PER_CARD); redraw.run(); }), false);
+        }
+        ui.add(cards, group, 8);
+    }
+    /** What is known of one model, its company left out (its card says it; the 제공 종료 card says whose). */
+    private static String modelLine(OpenRouterCatalog.Model x, boolean gone) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (gone) parts.add(OpenRouterCatalog.makerLabel(x));
+        java.util.List<String> what = new java.util.ArrayList<>();
+        if (x.chat()) what.add("대화"); if (x.decision()) what.add("디시전"); if (x.extraction()) what.add("추출");
+        if (!what.isEmpty()) parts.add(String.join("·", what));
+        parts.add(OpenRouterCatalog.price(x));
+        if (x.context() > 0) parts.add(OpenRouterCatalog.tokens(x.context()));
+        if (x.takes("image")) parts.add("그림");
+        if (!Double.isNaN(x.decisionIndex())) parts.add("외부 지수 " + Math.round(x.decisionIndex() * 10) / 10.0);
+        if (x.alias()) parts.add("별칭" + (x.aliasOf().isEmpty() ? "" : " → " + x.aliasOf()));
+        if (!x.expires().isEmpty()) parts.add("종료 예정 " + x.expires());
+        if (gone) parts.add("제공 종료");
+        if (x.decision() && !dev.jun.gyeot.core.DecisionRegistry.directOf(x.id()).isEmpty()) parts.add("직접 연결로 써요");
+        return String.join(" · ", parts);
     }
 
     /** The key's sheet: pasted, checked with OpenRouter (the current key's answer, no charge), then kept (OpenRouterAccount.save). */

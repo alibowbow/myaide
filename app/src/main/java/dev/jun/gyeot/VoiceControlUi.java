@@ -234,6 +234,8 @@ final class VoiceControlUi {
     private static ModelPopover.Pick openRouter(Activity activity, AppStore store, DecisionModels.Judge j, boolean on, Runnable told) {
         OpenRouterModels models = store.openrouterModels;
         if (!store.openrouter.connected()) return new ModelPopover.Pick("OpenRouter", "키 필요", false, () -> openKey(activity, store, j), java.util.List.of());
+        // A key OpenRouter refused ("User not found.": deleted or pasted wrong): the row says so and opens the key sheet.
+        if (store.openrouter.rejected()) return new ModelPopover.Pick("OpenRouter", "키 거절됨 · 다시 넣기", false, () -> OpenRouterUi.keySheet(activity, new Ui(activity), store), java.util.List.of());
         java.util.List<OpenRouterCatalog.Model> list = models.choices();
         java.util.List<ModelPopover.Pick> side = new java.util.ArrayList<>();
         if (list.isEmpty()) {

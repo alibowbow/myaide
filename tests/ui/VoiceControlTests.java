@@ -1221,6 +1221,35 @@ public class VoiceControlTests {
             ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
             VoiceSteps_wait();
             assertEquals("the pinned model asked", "baseten/bison-1", asked.get(0).optString("model"));
+            // OpenRouter does not know the key (2026-12-09 02:33: "User not found." on every utterance, each waiting for it): asked
+            // once, then not again with that key; the log, the bubble's name and the menu row say so; a key saved again is asked.
+            status[0] = 401; answer[0] = new org.json.JSONObject().put("error", new org.json.JSONObject().put("message", "User not found.").put("code", 401));
+            asked.clear(); llm.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertEquals("asked once", 1, asked.size()); assertFalse("the free AI took the words", llm.isEmpty());
+            assertTrue("the key is known refused", store.openrouter.rejected());
+            assertTrue(store.openrouter.state(), store.openrouter.state().startsWith("키 거절됨"));
+            asked.clear(); llm.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertTrue("not asked again with that key", asked.isEmpty()); assertFalse("the free AI judged", llm.isEmpty());
+            assertTrue("said where the key goes · " + store.phoneLogText(), store.phoneLogText().contains("OpenRouter가 이 키를 모른대요") && store.phoneLogText().contains("키를 다시 넣어 주세요"));
+            assertTrue("the bubble names it with the AI · " + VoiceControlService.lastTiming.how, store.phoneLogText().contains("OpenRouter 디시전을 못 써요"));
+            java.util.function.Function<String, OpenRouterAccount.Read> realReader = OpenRouterAccount.reader;
+            try {
+                OpenRouterAccount.reader = k -> { try { return new OpenRouterAccount.Read(200, new org.json.JSONObject("{\"data\":{\"label\":\"sk-or-v1-abc...def\",\"usage\":0.1}}")); } catch (Exception e) { throw new RuntimeException(e); } };
+                // (A key saved again clears it too, after SecretStore keeps it: the Android key store is not here, so the read.)
+                store.openrouter.refresh(true);
+                long until = System.currentTimeMillis() + 5000;
+                while (store.openrouter.reading && System.currentTimeMillis() < until) { Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper(); }
+                assertFalse("a key OpenRouter knows again is not refused", store.openrouter.rejected());
+            } finally { OpenRouterAccount.reader = realReader; }
+            status[0] = 200; answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("type", "choice").put("choice", "navigate").put("confidence", 0.9)));
+            asked.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertEquals("asked again once it is known", 1, asked.size());
             // The key gone: nothing goes to OpenRouter; the mode's own AI judges.
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.OPENROUTER).commit();
             assertNotEquals(dev.jun.gyeot.core.DecisionChoice.OPENROUTER, VoiceControlService.judging(store));

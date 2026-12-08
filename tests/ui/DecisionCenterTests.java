@@ -96,7 +96,15 @@ public class DecisionCenterTests {
         store().openrouterModels.kept = OpenRouterCatalog.Kept.none();
         DecisionPicture.forget();
     }
-    private static void keyed() { RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.OPENROUTER, "iv:sealed").commit(); }
+    /**
+     * The key in. The app's start thread (GyeotApp's "media-index": OpenRouterModels.started syncs at once when a key is there and
+     * the list is old) is waited for first: it ran late under a loaded build machine, saw this key and synced beside the test's own
+     * syncNow, which then said no (one sync at a time).
+     */
+    private static void keyed() {
+        for (Thread t : Thread.getAllStackTraces().keySet()) if ("media-index".equals(t.getName())) { try { t.join(30_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
+        RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.OPENROUTER, "iv:sealed").commit();
+    }
 
     private static void settle(Activity a) {
         View d = a.getWindow().getDecorView(); var m = d.getResources().getDisplayMetrics();
@@ -211,6 +219,128 @@ public class DecisionCenterTests {
     @Test public void thePageOnAPhone() throws Exception { center(""); }
     @Config(qualifiers = PopupMenuTests.FOLD)
     @Test public void thePageOnAnUnfoldedFold() throws Exception { center("_fold"); }
+
+    /** A chat model of a company ("Mistral: Mistral Chat 3"), free every fifth. */
+    private static JSONObject chatModel(String maker, String label, int i) throws Exception {
+        return new JSONObject().put("id", maker + "/chat-" + i).put("name", label + ": " + label + " Chat " + i).put("created", 1790000000L + i).put("context_length", 32768)
+            .put("architecture", new JSONObject().put("input_modalities", new JSONArray().put("text")).put("output_modalities", new JSONArray().put("text")))
+            .put("pricing", new JSONObject().put("prompt", i % 5 == 0 ? "0" : "0.000001").put("completion", i % 5 == 0 ? "0" : "0.000002"))
+            .put("endpoints", new JSONArray().put("/api/v1/chat/completions"));
+    }
+    /** Every text shown under root, in the order it is laid out (a card's header before its rows, card after card). */
+    private static List<String> shownTexts(View root) { List<String> out = new ArrayList<>(); for (TextView t : PopupMenuTests.texts(root)) out.add(t.getText().toString()); return out; }
+
+    /**
+     * 모든 모델 보기 (준, 2026-12-09: "모두보기를 일렬로 나열하지 말고 체계적으로 볼 수 있게 정리"): the models in one card per company,
+     * the companies with the most first; with more than 60 the cards start closed and a header opens its own; the kind switch
+     * (디시전) shows only decision models with every card open; a search narrows and opens; Gemini Decision 1 (a direct twin)
+     * says it is used directly; a model OpenRouter no longer lists sits in the last card, 제공 종료, closed.
+     */
+    private void grouped(String suffix) throws Exception {
+        AppStore store = store();
+        JSONObject decisions = new JSONObject(fixture());
+        JSONArray first = new JSONArray();
+        for (int i = 0; i < 30; i++) first.put(chatModel("mistralai", "Mistral", i));
+        for (int i = 0; i < 25; i++) first.put(chatModel("qwen", "Qwen", i));
+        for (int i = 0; i < 12; i++) first.put(chatModel("meta-llama", "Meta", i));
+        for (int i = 0; i < decisions.getJSONArray("data").length(); i++) first.put(decisions.getJSONArray("data").get(i));
+        JSONArray second = new JSONArray(first.toString());
+        first.put(new JSONObject(chatModel("oldco", "OldCo", 1).toString()));
+        JSONObject none = new JSONObject().put("data", new JSONArray()).put("total_count", 0);
+        boolean[] later = {false};
+        OpenRouterModels.reader = (url, key) -> {
+            try {
+                if (url.contains("endpoints=/api/alpha/decisions")) return new OpenRouterModels.Read(200, decisions);
+                if (url.contains("endpoints=")) return new OpenRouterModels.Read(200, none);
+                JSONArray all = later[0] ? second : first;
+                return new OpenRouterModels.Read(200, new JSONObject().put("data", all).put("total_count", all.length()));
+            } catch (Exception e) { throw new RuntimeException(e); }
+        };
+        keyed();
+        assertTrue(store.openrouterModels.syncNow("시험"));
+        later[0] = true;
+        assertTrue(store.openrouterModels.syncNow("시험 2"));
+        assertTrue("OldCo's model kept as no longer listed", store.openrouterModels.kept.models().stream().anyMatch(m -> m.id().equals("oldco/chat-1") && m.gone()));
+
+        MainActivity a = page("openrouter");
+        click(starts(a.getWindow().getDecorView(), "모든 모델 보기"));
+        Dialog sheet = ShadowDialog.getLatestDialog(); assertTrue(sheet.isShowing());
+        View s = sheet.getWindow().getDecorView();
+        // 전체: 73 models, 8 companies (+ the no longer listed one): closed cards, the most models first, 제공 종료 last.
+        assertNotNull("the count · " + shownTexts(s), PopupMenuTests.text(s, "73개 · 회사 8곳"));
+        assertNotNull("the kind at the end of its line", PopupMenuTests.text(s, "디시전"));
+        assertNotNull("the 보기 row", starts(s, "보기 · 모두 · 새로운 순"));
+        List<String> texts = shownTexts(s);
+        int mistral = texts.indexOf("Mistral"), qwen = texts.indexOf("Qwen"), meta = texts.indexOf("Meta"), baseten = texts.indexOf("Baseten"), gone = texts.indexOf("제공 종료 · 목록에서 빠진 모델");
+        assertTrue("company cards, most models first, 제공 종료 last · " + texts, mistral >= 0 && mistral < qwen && qwen < meta && meta < baseten && baseten < gone);
+        assertNotNull("a card's header counts · " + texts, PopupMenuTests.text(s, "30개 · 무료 6"));
+        assertNull("closed at first: no model rows", starts(s, "Mistral Chat"));
+        assertNull("제공 종료 closed", starts(s, "OldCo Chat"));
+        sheetShots(sheet, "openrouter_models_grouped_closed" + suffix);
+        View header = PopupMenuTests.text(s, "Mistral");
+        while (!header.isClickable() && header.getParent() instanceof View p) header = p;
+        assertEquals("said by a screen reader", "Mistral, 30개, 접힘", String.valueOf(header.getContentDescription()));
+        click(header);
+        assertNotNull("opened: its rows", starts(s, "Mistral Chat 29"));
+        assertNull("the others stay closed", starts(s, "Qwen Chat"));
+        header = PopupMenuTests.text(s, "Mistral"); while (!header.isClickable() && header.getParent() instanceof View p) header = p;
+        assertEquals("Mistral, 30개, 펼침", String.valueOf(header.getContentDescription()));
+        assertNotNull("a row says what it is, its company left out", has(s, "대화 · $1.00 / 100만 입력"));
+        click(PopupMenuTests.text(s, "제공 종료 · 목록에서 빠진 모델"));
+        assertNotNull("제공 종료 opened", starts(s, "OldCo Chat 1"));
+        assertNotNull(has(s, "OldCo · 대화"));
+        sheetShots(sheet, "openrouter_models_grouped" + suffix);
+
+        // 디시전: the six decision models in their companies' cards, all open; Gemini Decision 1 is used directly.
+        click(PopupMenuTests.text(s, "디시전"));
+        assertNotNull(PopupMenuTests.text(s, "6개 · 회사 5곳"));
+        assertNotNull("open at once", starts(s, "Bison 1"));
+        assertNotNull(starts(s, "Microsoft-Decision-1.1"));
+        assertNull("no chat model", starts(s, "Mistral Chat"));
+        assertNull(PopupMenuTests.text(s, "Mistral"));
+        assertNotNull("the direct twin said · " + shownTexts(s), has(s, "직접 연결로 써요"));
+        sheetShots(sheet, "openrouter_models_grouped_decisions" + suffix);
+
+        // A search narrows and opens what it finds.
+        click(PopupMenuTests.text(s, "전체"));
+        EditText search = (EditText) PopupMenuTests.find(s, v -> v instanceof EditText);
+        search.setText("qwen"); idle();
+        assertNotNull(PopupMenuTests.text(s, "25개 · 회사 1곳"));
+        assertNotNull("found and open", starts(s, "Qwen Chat 24"));
+        assertNull(PopupMenuTests.text(s, "Mistral"));
+        // A filter: 무료 in the 보기 card.
+        search.setText(""); idle();
+        click(starts(s, "보기 · 모두"));
+        android.widget.PopupWindow card = BrowserModelTests.latest();
+        View menu = card != null ? card.getContentView() : ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        click(PopupMenuTests.text(menu, "무료"));
+        assertNotNull("free only · " + shownTexts(s), PopupMenuTests.text(s, "14개 · 회사 3곳"));
+        assertNotNull(starts(s, "보기 · 무료 · 새로운 순"));
+        sheet.dismiss(); idle();
+    }
+    /** The sheet laid out as a phone shows it (the screen's width less its gutters, 580dp at most; 86% high). */
+    private static void settle(Dialog d) {
+        View v = d.getWindow().getDecorView(); var m = v.getResources().getDisplayMetrics();
+        int width = Math.min(m.widthPixels - Math.round(24 * m.density), Math.round(580 * m.density));
+        v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(Math.round(m.heightPixels * .86f), View.MeasureSpec.AT_MOST));
+        v.layout(0, 0, v.getMeasuredWidth(), v.getMeasuredHeight());
+    }
+    /** The sheet as it opens, and all of what scrolls in it. */
+    private static void sheetShots(Dialog d, String name) throws Exception {
+        settle(d);
+        View s = d.getWindow().getDecorView();
+        shot(s, name);
+        List<View> scrolls = new ArrayList<>();
+        PopupMenuTests.find(s, v -> { if (v instanceof android.widget.ScrollView && v.isShown()) scrolls.add(v); return false; });
+        if (scrolls.isEmpty()) return;
+        View inner = ((android.view.ViewGroup) scrolls.get(0)).getChildAt(0);
+        inner.measure(View.MeasureSpec.makeMeasureSpec(scrolls.get(0).getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        inner.layout(0, 0, inner.getMeasuredWidth(), inner.getMeasuredHeight());
+        shot(inner, name + "_all");
+    }
+    @Test public void allModelsAreGroupedOnAPhone() throws Exception { grouped(""); }
+    @Config(qualifiers = PopupMenuTests.FOLD)
+    @Test public void allModelsAreGroupedOnAnUnfoldedFold() throws Exception { grouped("_fold"); }
 
     private static View laidOut(android.widget.PopupWindow window) {
         View card = window.getContentView();

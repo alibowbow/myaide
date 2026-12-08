@@ -32,8 +32,23 @@ final class OpenRouterAccount {
     /** The settings home's row. */
     String state() {
         if (!connected()) return "연결 안 됨 · 여러 회사 모델을 한 키로";
+        if (rejected()) return "키 거절됨 · 키를 다시 넣어 주세요";
         String shown = OpenRouterKey.shortState(info);
         return "연결됨 · " + (shown.isEmpty() ? OpenRouterKey.masked(key()) : shown);
+    }
+
+    /**
+     * Why OpenRouter refused the saved key on its last call ("" when it did not): a 401 from a 디시전 ("User not found.": the
+     * key was deleted at OpenRouter or pasted wrong; 2026-12-09 02:33 every 음성조작 utterance asked again with it and waited) or
+     * from the page's own read. Kept until a key is saved again or a read of it answers; the page and the menus say so.
+     */
+    private volatile String rejected = "";
+    boolean rejected() { return connected() && !rejected.isEmpty(); }
+    String rejectedWhy() { return rejected; }
+    void rejected(String why) {
+        String now = why == null || why.isBlank() ? "OpenRouter가 이 키를 모른대요" : why;
+        if (now.equals(rejected)) return;
+        rejected = now; this.why = now; version++; changed.run();
     }
 
     /** OpenRouter's answer: its HTTP status (0 when not reached) and body. */
@@ -61,6 +76,7 @@ final class OpenRouterAccount {
                 int status = r == null ? 0 : r.status();
                 if (OpenRouterKey.refused(status)) { notice(OpenRouterKey.refusal(status, r.body()) + " · 저장하지 않았어요"); return; }
                 secrets.put(SecretStore.OPENROUTER, key);
+                rejected = "";
                 OpenRouterKey.Info got = status == 200 ? OpenRouterKey.read(r.body()) : null;
                 info = got; why = got != null ? "" : OpenRouterKey.refusal(status, r == null ? null : r.body()); readAt = SystemClock.elapsedRealtime(); version++;
                 notice(got != null ? "연결됐어요 · 키를 확인했어요" : "키를 저장했어요 · 지금은 OpenRouter에 물어보지 못해서 다음에 이 페이지를 열 때 다시 확인해요");
@@ -82,8 +98,9 @@ final class OpenRouterAccount {
                 Read r = reader.apply(key);
                 int status = r == null ? 0 : r.status();
                 OpenRouterKey.Info got = status == 200 ? OpenRouterKey.read(r.body()) : null;
-                if (got != null) { info = got; why = ""; }
+                if (got != null) { info = got; why = ""; rejected = ""; }
                 else why = status == 200 ? "OpenRouter의 답을 읽지 못했어요" : OpenRouterKey.refusal(status, r == null ? null : r.body());
+                if (OpenRouterKey.refused(status)) rejected = why;
                 version++;
             } finally { reading = false; changed.run(); }
         });
@@ -91,7 +108,7 @@ final class OpenRouterAccount {
 
     void remove() {
         try { secrets.put(SecretStore.OPENROUTER, ""); } catch (Exception ignored) {}
-        info = null; why = ""; readAt = 0; version++;
+        info = null; why = ""; rejected = ""; readAt = 0; version++;
         notice("");
         Runnable then = afterRemove; if (then != null) then.run();
     }
