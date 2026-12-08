@@ -1140,6 +1140,103 @@ public class VoiceControlTests {
      * the words go to Liquid's System One once (a fake client, never Liquid): d1.3-ultra, the moment as the state, the same choice
      * question; a sure answer is done with no LLM; an unsure one goes to the mode's free AI; the key gone, the mode's AI judges.
      */
+    /**
+     * OpenRouter 디시전 (준, 2026-12-08: "OpenRouter API Key 하나만 등록하면 사용 가능한 모든 Decision Model을 연결"): picked as
+     * 음성조작's judge with its key and OpenRouter's list (the six decision models of OpenRouter's own docs), the words go to the
+     * model its mode picks (자동: Microsoft-Decision-1.1) as OpenRouter's request — state the words, the same questions, no Gemini
+     * input, no top-level images — with no LLM; the answer read by the app's own reader acts; the call is counted (DecisionLog:
+     * the model that served it, the cost OpenRouter said); a refusal leaves the words to the mode's free AI; 준's pinned model
+     * is the one asked; without the key nothing goes to OpenRouter. A fake OpenRouter: openrouter.ai is never reached.
+     */
+    @Test public void openRouterDecisionJudgesWhenPicked() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString(SecretStore.OPENROUTER, "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.openrouterDecisionKey;
+        java.util.function.BiFunction<String, org.json.JSONObject, OpenRouterModels.Read> realPoster = OpenRouterModels.poster;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realGemini = VoiceControlService.decisions, realGpt = VoiceControlService.gptDecisions, realLiquid = VoiceControlService.liquidDecisions;
+        GroqWork.Net realNet = GroqWork.net;
+        dev.jun.gyeot.core.OpenRouterCatalog.Kept realList = store.openrouterModels.kept;
+        List<org.json.JSONObject> asked = new ArrayList<>(); List<String> llm = new ArrayList<>(), others = new ArrayList<>(), keys = new ArrayList<>();
+        int[] status = {200}; org.json.JSONObject[] answer = {null};
+        try {
+            org.json.JSONObject page = new org.json.JSONObject(DecisionCenterTests.fixture());
+            store.openrouterModels.kept = dev.jun.gyeot.core.OpenRouterCatalog.synced(dev.jun.gyeot.core.OpenRouterCatalog.Kept.none(), dev.jun.gyeot.core.OpenRouterCatalog.page(page, "").models(), System.currentTimeMillis());
+            store.openrouterModels.choose(dev.jun.gyeot.core.DecisionRegistry.AUTO, "");
+            VoiceControlService.judge(store, dev.jun.gyeot.core.DecisionChoice.OPENROUTER);
+            assertEquals("OpenRouter 디시전 judges", dev.jun.gyeot.core.DecisionChoice.OPENROUTER, VoiceControlService.judging(store));
+            VoiceControlService.openrouterDecisionKey = s -> "sk-or-v1-test";
+            OpenRouterModels.poster = (key, request) -> { keys.add(key); asked.add(request); return new OpenRouterModels.Read(status[0], answer[0]); };
+            VoiceControlService.decisions = (key, cancel) -> body -> { others.add("gemini"); throw new IllegalStateException("not Gemini"); };
+            VoiceControlService.gptDecisions = (key, cancel) -> body -> { others.add("gpt"); throw new IllegalStateException("not GPT"); };
+            VoiceControlService.liquidDecisions = (key, cancel) -> body -> { others.add("liquid"); throw new IllegalStateException("not Liquid"); };
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            answer[0] = new org.json.JSONObject().put("id", "gen-dec-1").put("model", "microsoft/microsoft-decision-1.1-20261117").put("provider", "Microsoft")
+                .put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("type", "choice").put("choice", "navigate").put("probabilities", new org.json.JSONObject().put("navigate", 0.93).put("ignore", 0.07)))
+                    .put("heard", new org.json.JSONObject().put("type", "choice").put("choice", "order").put("confidence", 0.96)))
+                .put("usage", new org.json.JSONObject().put("input_tokens", 1400).put("output_tokens", 0).put("cost", 0.0000588));
+            int counted = store.decisionLog.calls().size();
+            VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertEquals("one OpenRouter request, with the OpenRouter key", List.of("sk-or-v1-test"), keys);
+            org.json.JSONObject sent = asked.get(0);
+            assertEquals("자동 picked Microsoft-Decision-1.1 (outside index 67.8, the cheaper)", "microsoft/microsoft-decision-1.1", sent.optString("model"));
+            Object state = sent.opt("state");
+            String text = state instanceof org.json.JSONArray a ? a.optString(0) : String.valueOf(state);
+            assertTrue("the words in the state", text.contains("강남역으로 안내해 줘"));
+            assertFalse("no Gemini input, no top-level images", sent.has("input") || sent.has("images"));
+            org.json.JSONObject q = sent.getJSONObject("questions");
+            assertTrue("both questions", q.has("next") && q.has("heard"));
+            assertTrue("the place cut from the words", q.getJSONObject("next").getJSONObject("criteria").optString("navigate").contains("강남역"));
+            assertTrue("no LLM was asked", llm.isEmpty()); assertTrue("no other judge", others.isEmpty());
+            assertEquals("OpenRouter 디시전", VoiceControlService.lastTiming.how);
+            assertTrue("then it acted", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            assertTrue("the log names the build that served it · " + store.phoneLogText(), store.phoneLogText().contains("음성조작 OpenRouter 디시전 (microsoft/microsoft-decision-1.1-20261117) · navigate 93%"));
+            store.decisionLog.flush();
+            List<dev.jun.gyeot.core.DecisionStats.Call> calls = store.decisionLog.calls();
+            assertEquals("the call counted", counted + 1, calls.size());
+            dev.jun.gyeot.core.DecisionStats.Call call = calls.get(calls.size() - 1);
+            assertEquals(dev.jun.gyeot.core.DecisionStats.VOICE_CONTROL, call.where());
+            assertEquals(dev.jun.gyeot.core.DecisionChoice.OPENROUTER, call.judge());
+            assertEquals("microsoft/microsoft-decision-1.1", call.model());
+            assertEquals("microsoft/microsoft-decision-1.1-20261117", call.served());
+            assertEquals(0.0000588, call.cost(), 1e-12);
+            assertTrue(call.ok());
+            // OpenRouter refuses (no credits): the words go to the mode's free AI; the failure is counted with why.
+            status[0] = 402; answer[0] = new org.json.JSONObject().put("error", new org.json.JSONObject().put("message", "Insufficient credits").put("code", 402));
+            llm.clear(); VoiceControlService.stages.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertFalse("refused: the free AI took the words", llm.isEmpty());
+            assertTrue("said why · " + store.phoneLogText(), store.phoneLogText().contains("OpenRouter 크레딧이 모자라요"));
+            store.decisionLog.flush();
+            dev.jun.gyeot.core.DecisionStats.Call failed = store.decisionLog.calls().get(store.decisionLog.calls().size() - 1);
+            assertFalse(failed.ok()); assertTrue(failed.error().contains("402"));
+            // 준's model pinned: that one is asked.
+            status[0] = 200; answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("type", "choice").put("choice", "navigate").put("confidence", 0.9)));
+            store.openrouterModels.choose(dev.jun.gyeot.core.DecisionRegistry.PINNED, "baseten/bison-1");
+            asked.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertEquals("the pinned model asked", "baseten/bison-1", asked.get(0).optString("model"));
+            // The key gone: nothing goes to OpenRouter; the mode's own AI judges.
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.OPENROUTER).commit();
+            assertNotEquals(dev.jun.gyeot.core.DecisionChoice.OPENROUTER, VoiceControlService.judging(store));
+            asked.clear(); keys.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertTrue("nothing sent to OpenRouter", keys.isEmpty());
+        } finally {
+            VoiceControlService.openrouterDecisionKey = realKey; OpenRouterModels.poster = realPoster; VoiceControlService.decisions = realGemini; VoiceControlService.gptDecisions = realGpt; VoiceControlService.liquidDecisions = realLiquid;
+            GroqWork.net = realNet; store.openrouterModels.kept = realList; service.onDestroy();
+            VoiceControlService.judge(store, "");
+            store.openrouterModels.choose(dev.jun.gyeot.core.DecisionRegistry.AUTO, "");
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.OPENROUTER).commit();
+        }
+    }
+
     @Test public void liquidDecisionJudgesWhenPicked() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>();

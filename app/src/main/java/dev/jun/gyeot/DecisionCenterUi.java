@@ -1,0 +1,352 @@
+package dev.jun.gyeot;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import dev.jun.gyeot.core.DecisionChoice;
+import dev.jun.gyeot.core.DecisionModels;
+import dev.jun.gyeot.core.DecisionPhone;
+import dev.jun.gyeot.core.DecisionRegistry;
+import dev.jun.gyeot.core.DecisionStats;
+import dev.jun.gyeot.core.OpenRouterCatalog;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 설정 → 음성 대화 · 조작 → 디시전 (준, 2026-12-08: Decision Intelligence Layer의 "Decision Control Center", "모델 선택권을
+ * 제한하지 않는다", "외부 벤치마크와 자체 벤치마크를 명확히 구분"): every decision model the app reaches in one compact page.
+ * 쓰는 곳 — 음성조작's judge and 폰 조작 디시전, chosen right there; OpenRouter 디시전 — how its model is picked (DecisionRegistry
+ * modes) and the model it is on now; 모델 — one row a model (DecisionRegistry.rows: the direct judges with their OpenRouter twin,
+ * then OpenRouter's decision models), filtered by a switcher at the header's end, each saying only what is known: the paths, the
+ * price OpenRouter lists, OpenRouter's published decision index said as outside, this phone's own counts and 디시전 테스트; a
+ * row opens a small menu (use it here or there, pin it, test it, see it on OpenRouter); 최근 판단 — the last calls; 이 폰 결과 —
+ * each judge and model's own counts and the cost said, by where it was used. Nothing is shown that the app did not read or
+ * count. Drawn again when the log or the list changes (MainActivity.refreshDecisions).
+ */
+final class DecisionCenterUi {
+    static final String PAGE = "decisions";
+    private static final String[] FILTERS = {"전체", "그림", "무료", "신규"};
+    /** The filter chosen in this process (the page is drawn again often). */
+    private static int filter;
+    private static int shownModels = 40;
+
+    private final Activity activity; private final Ui ui; private final AppStore store; private final Runnable redraw;
+    DecisionCenterUi(Activity activity, Ui ui, AppStore store, Runnable redraw) { this.activity = activity; this.ui = ui; this.store = store; this.redraw = redraw; }
+
+    LinearLayout page() {
+        LinearLayout page = ui.column();
+        OpenRouterModels models = store.openrouterModels;
+        List<DecisionStats.Call> calls = store.decisionLog.calls();
+        List<DecisionStats.Stat> stats = DecisionStats.stats(calls, 0);
+
+        // ── 쓰는 곳 ──
+        page.addView(ui.sectionHeader("쓰는 곳"));
+        LinearLayout where = ui.group();
+        DecisionModels.Judge judge = VoiceControlService.judgeNow(store);
+        String judgeLine = judge == null ? "디시전 쓰지 않기 · AI가 판단" : judge.name() + (DecisionModels.OPENROUTER.equals(judge.engine()) ? " · " + models.pickName() : "");
+        LinearLayout control = twoLines(ui.listRow(R.drawable.ic_mic, Ui.INDIGO, "음성조작", judgeLine, ui.chevron(), null));
+        control.setOnClickListener(v -> controlMenu(control)); Ui.pressable(control, true);
+        ui.addRow(where, control, true);
+        DecisionChoice.Resolved phone = Decisions.resolveQuiet(store);
+        String phoneLine = DecisionChoice.shown(Decisions.chosen(store), phone) + (phone.openrouter() ? " · " + models.pickName() : "") + (phone.why().isEmpty() ? "" : " · " + phone.why());
+        LinearLayout phoneRow = twoLines(ui.listRow(R.drawable.ic_phone, Ui.TEAL, "폰 조작 · 퍼레 반응", phoneLine, ui.chevron(), null));
+        phoneRow.setOnClickListener(v -> phoneMenu(phoneRow)); Ui.pressable(phoneRow, true);
+        ui.addRow(where, phoneRow, false);
+        page.addView(where);
+
+        // ── OpenRouter 디시전 ──
+        page.addView(ui.sectionHeader("OpenRouter 디시전"));
+        LinearLayout or = ui.group();
+        if (!store.openrouter.connected()) {
+            ui.addRow(or, twoLines(ui.listRow(R.drawable.ic_key, Ui.INDIGO, "OpenRouter 키 넣기", "키 하나로 OpenRouter의 모든 디시전 모델 · 목록은 저절로 새로 받아요", ui.chevron(),
+                () -> OpenRouterUi.keySheet(activity, ui, store))), false);
+        } else {
+            String[] modes = DecisionRegistry.MODES;
+            DecisionRegistry.Pick pick = models.pick();
+            // The row says what OpenRouter 디시전 uses now and why (the mode's name in the title); a tap opens the modes at it.
+            String now = pick.none() ? pick.why() : models.pickName() + " · " + pick.why().replaceFirst("^[^·]+ · ", "");
+            LinearLayout modeRow = ui.listRow(0, 0, "고르는 방식 · " + DecisionRegistry.label(models.mode()), now, ui.chevron(), null);
+            twoLines(modeRow);
+            modeRow.setOnClickListener(v -> {
+                Ui.Menu card = ui.menu("OpenRouter 디시전 모델 고르는 방식", now);
+                for (String m : modes) card.choice(DecisionRegistry.label(m) + hint(m), m.equals(models.mode()), () -> {
+                    // 직접 고름 with nothing pinned yet keeps the model in use now (then any model's row pins another).
+                    String pin = DecisionRegistry.PINNED.equals(m) && models.pinned().isEmpty() && !pick.none() ? pick.id() : null;
+                    models.choose(m, pin); redraw.run();
+                });
+                card.show(modeRow);
+            });
+            Ui.pressable(modeRow, true);
+            ui.addRow(or, modeRow, true);
+            ui.addRow(or, ui.switchRow("검증 완료 모델만", "이 폰 디시전 테스트를 통과한 모델(" + Math.round(DecisionRegistry.VERIFIED * 10) + "/10 이상)이 있으면 그중에서만 골라요",
+                models.verifiedOnly(), on -> { models.verifiedOnly(on); redraw.run(); }), false);
+        }
+        page.addView(or);
+
+        // ── 모델 ──
+        List<DecisionRegistry.Row> rows = DecisionRegistry.rows(models.kept.models());
+        List<DecisionRegistry.Row> shown = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (DecisionRegistry.Row r : rows) if (passes(r, filter, now)) shown.add(r);
+        LinearLayout head = ui.row(); head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = ui.sectionHeader("모델 " + shown.size() + "개");
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout pickFilter = ui.switcher(FILTERS, filter, i -> { filter = i; shownModels = 40; redraw.run(); });
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-2, -2); fp.topMargin = ui.dp(16); fp.rightMargin = ui.dp(4);
+        head.addView(pickFilter, fp);
+        page.addView(head);
+        LinearLayout list = ui.group();
+        int n = 0;
+        for (DecisionRegistry.Row r : shown) {
+            if (n >= shownModels) break;
+            LinearLayout row = twoLines(ui.listRow(0, 0, rowTitle(r), rowLine(r, stats, models.bench), ui.chevron(), null));
+            row.setOnClickListener(v -> modelMenu(r, row)); Ui.pressable(row, true);
+            ui.addRow(list, row, ++n < Math.min(shown.size(), shownModels));
+        }
+        if (shown.size() > shownModels) {
+            int more = shown.size() - shownModels;
+            ui.addRow(list, ui.listRow(0, 0, "모델 " + more + "개 더 보기", null, ui.chevron(), () -> { shownModels += 40; redraw.run(); }), false);
+        }
+        if (shown.isEmpty()) ui.addRow(list, ui.listRow(0, 0, filter == 0 ? "모델이 없어요" : "이 보기에 맞는 모델이 없어요",
+            store.openrouter.connected() ? "OpenRouter 목록을 새로 받으면 나와요" : "OpenRouter 키를 넣으면 OpenRouter의 디시전 모델이 나와요", null, null), false);
+        page.addView(list);
+        page.addView(ui.footer("외부 지수는 OpenRouter가 알리는 Artificial Analysis의 decision index예요(이 앱이 잰 값이 아님). 테스트는 이 폰에서 화면 10개로 잰 결과, 횟수·시간은 실제로 쓴 판단만 세요."));
+
+        // ── 최근 판단 ──
+        page.addView(ui.sectionHeader("최근 판단"));
+        LinearLayout recent = ui.group();
+        List<DecisionStats.Call> last = new ArrayList<>();
+        for (int i = calls.size() - 1; i >= 0 && last.size() < 8; i--) last.add(calls.get(i));
+        if (last.isEmpty()) ui.addRow(recent, ui.listRow(0, 0, store.decisionLog.loaded() ? "아직 없어요" : "읽는 중…", "음성조작·폰 조작에서 디시전이 판단하면 여기 남아요", null, null), false);
+        for (int i = 0; i < last.size(); i++) ui.addRow(recent, twoLines(ui.listRow(0, 0, callTitle(last.get(i)), callLine(last.get(i)), null, null)), i < last.size() - 1);
+        page.addView(recent);
+
+        // ── 이 폰 결과 ──
+        page.addView(ui.sectionHeader("이 폰 결과 · 30일"));
+        LinearLayout mine = ui.group();
+        List<DecisionStats.Stat> month = DecisionStats.stats(calls, now - 30L * 86_400_000L);
+        if (month.isEmpty()) ui.addRow(mine, ui.listRow(0, 0, "아직 쓴 적 없어요", "실제로 쓴 판단만 세요 · 지어낸 숫자는 없어요", null, null), false);
+        for (int i = 0; i < month.size(); i++) {
+            DecisionStats.Stat s = month.get(i);
+            ui.addRow(mine, twoLines(ui.listRow(0, 0, judgeName(s.judge(), s.model()), DecisionStats.line(s) + (s.lastError().isEmpty() ? "" : " · 마지막 오류: " + clip(s.lastError(), 60)), null, null)), i < month.size() - 1);
+        }
+        page.addView(mine);
+        Map<String, Double> cost = DecisionStats.costByWhere(calls, now - 30L * 86_400_000L);
+        if (!cost.isEmpty()) {
+            List<String> parts = new ArrayList<>();
+            for (Map.Entry<String, Double> e : cost.entrySet()) parts.add(e.getKey() + " " + OpenRouterCatalog.dollars(e.getValue()));
+            page.addView(ui.footer("모델이 알려 준 비용 · " + String.join(" · ", parts) + " (OpenRouter만 알려 줘요: Gemini·OpenAI·Liquid는 각 콘솔에서)"));
+        }
+
+        // ── 목록 ──
+        page.addView(ui.sectionHeader("OpenRouter 목록"));
+        LinearLayout sync = ui.group();
+        ui.addRow(sync, twoLines(ui.listRow(R.drawable.ic_refresh, Ui.INDIGO, "모델 목록", syncLine(models), null, store.openrouter.connected() ? () -> { models.sync("직접"); redraw.run(); } : null)), false);
+        page.addView(sync);
+        TextView more = ui.quietRow("자동 업데이트 · 바뀐 기록 · 전체 모델 › OpenRouter 페이지", () -> openPage("openrouter"));
+        more.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), 0); page.addView(more);
+        return page;
+    }
+
+    // ── rows ──
+    private static boolean passes(DecisionRegistry.Row r, int filter, long now) {
+        OpenRouterCatalog.Model m = r.openrouter();
+        return switch (filter) {
+            case 1 -> r.image();
+            case 2 -> r.free();
+            case 3 -> m != null && OpenRouterCatalog.fresh(m, 0, now) && m.firstSeen() > 0;
+            default -> true;
+        };
+    }
+    private String rowTitle(DecisionRegistry.Row r) {
+        OpenRouterCatalog.Model m = r.openrouter();
+        String mark = m != null && m.gone() ? " · 제공 종료" : m != null && m.alias() ? " · 별칭" : "";
+        return r.name() + mark;
+    }
+    private String rowLine(DecisionRegistry.Row r, List<DecisionStats.Stat> stats, Map<String, DecisionRegistry.Bench> bench) {
+        List<String> parts = new ArrayList<>();
+        OpenRouterCatalog.Model m = r.openrouter();
+        if (!r.direct().isEmpty()) {
+            boolean usable = directUsable(r.direct());
+            parts.add((DecisionChoice.GEMINI.equals(r.direct()) ? "Gemini 키" : DecisionChoice.GPT.equals(r.direct()) ? "OpenAI API 키" : "Liquid 키") + (usable ? "" : "(없음)") + (m != null ? " · OpenRouter도" : ""));
+        } else parts.add(maker(r.maker()) + " · OpenRouter");
+        if (m != null) {
+            parts.add(OpenRouterCatalog.price(m));
+            if (!Double.isNaN(m.decisionIndex())) parts.add("외부 지수 " + trim(m.decisionIndex()));
+            if (!m.takes("image")) parts.add("글만");
+            if (m.alias() && !m.aliasOf().isEmpty()) parts.add("→ " + m.aliasOf());
+        }
+        String key = !r.direct().isEmpty() ? r.direct() : DecisionRegistry.OPENROUTER;
+        String model = !r.direct().isEmpty() ? directModel(r.direct()) : r.key();
+        String own = DecisionStats.line(DecisionStats.of(stats, key, model));
+        if (!own.isEmpty()) parts.add("이 폰 " + own);
+        DecisionRegistry.Bench b = bench.get(model);
+        if (b != null && b.total() > 0) parts.add("테스트 " + b.right() + "/" + b.total() + (b.verified() ? " 검증" : ""));
+        if (store.openrouterModels.benching.equals(model)) parts.add("테스트 중…");
+        return String.join(" · ", parts);
+    }
+    private static String maker(String maker) { return maker.isEmpty() ? "" : Character.toUpperCase(maker.charAt(0)) + maker.substring(1); }
+    private boolean directUsable(String judge) {
+        return switch (judge) {
+            case DecisionChoice.GEMINI -> Decisions.geminiKey(store);
+            case DecisionChoice.GPT -> GptDecisions.usable(store);
+            case DecisionChoice.LIQUID -> store.liquid.connected();
+            default -> false;
+        };
+    }
+    private static String directModel(String judge) {
+        return switch (judge) {
+            case DecisionChoice.GPT -> dev.jun.gyeot.core.OpenAiDecisions.MODEL;
+            case DecisionChoice.LIQUID -> dev.jun.gyeot.core.LiquidDecisions.MODEL;
+            default -> DecisionPhone.MODEL;
+        };
+    }
+    private String judgeName(String judge, String model) {
+        if (DecisionRegistry.OPENROUTER.equals(judge)) {
+            OpenRouterCatalog.Model m = store.openrouterModels.kept.byId(model);
+            return "OpenRouter · " + (m == null ? model : OpenRouterCatalog.shortName(m));
+        }
+        return DecisionChoice.label(judge);
+    }
+    private static final DateTimeFormatter TODAY = DateTimeFormatter.ofPattern("HH:mm:ss"), EARLIER = DateTimeFormatter.ofPattern("M/d HH:mm");
+    private String callTitle(DecisionStats.Call c) {
+        java.time.ZonedDateTime at = Instant.ofEpochMilli(c.at()).atZone(ZoneId.systemDefault());
+        boolean today = at.toLocalDate().equals(java.time.LocalDate.now(ZoneId.systemDefault()));
+        return (today ? TODAY : EARLIER).format(at) + " · " + c.where() + " · " + judgeName(c.judge(), c.model());
+    }
+    private static String callLine(DecisionStats.Call c) {
+        List<String> parts = new ArrayList<>();
+        parts.add(c.ok() ? "답 " + DecisionStats.seconds(c.ms()) : "실패 " + DecisionStats.seconds(c.ms()));
+        if (c.ok() && !Double.isNaN(c.confidence())) parts.add("확신 " + Math.round(c.confidence() * 100) + "%");
+        if (c.picture()) parts.add("화면 그림");
+        if (!c.served().isEmpty() && !c.served().equals(c.model())) parts.add(c.served());
+        if (!Double.isNaN(c.cost())) parts.add(OpenRouterCatalog.dollars(c.cost()));
+        if (!c.ok() && !c.error().isEmpty()) parts.add(clip(c.error(), 80));
+        return String.join(" · ", parts);
+    }
+    private static String clip(String s, int most) { return s.length() > most ? s.substring(0, most) + "…" : s; }
+    private static String trim(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(Math.round(v * 10) / 10.0); }
+    static String syncLine(OpenRouterModels models) {
+        OpenRouterCatalog.Kept k = models.kept;
+        if (models.syncing()) return "받는 중…";
+        if (k.syncedAt() <= 0) return k.error().isEmpty() ? (models.loaded ? "아직 받지 않았어요 · 눌러서 받기" : "읽는 중…") : "받지 못했어요 · " + clip(k.error(), 80);
+        long free = 0; for (OpenRouterCatalog.Model m : k.models()) if (!m.gone() && m.free()) free++;
+        String when = DateTimeFormatter.ofPattern("M/d HH:mm").format(Instant.ofEpochMilli(k.syncedAt()).atZone(ZoneId.systemDefault()));
+        String line = k.models().size() + "개 · 디시전 " + k.decisions().size() + " · 무료 " + free + " · " + when + " 받음";
+        if (!k.error().isEmpty() && k.errorAt() > k.syncedAt()) line += " · 다음 받기 실패(지난 목록 그대로): " + clip(k.error(), 60);
+        return line;
+    }
+
+    // ── menus ──
+    /** A row whose line may take two lines (model names, prices and why stay whole at 360dp). */
+    static LinearLayout twoLines(LinearLayout row) {
+        if (row instanceof Ui.ListRow r && r.parts.subtitle() != null) { r.parts.subtitle().setSingleLine(false); r.parts.subtitle().setMaxLines(2); }
+        return row;
+    }
+    /** A mode's few words for its one-line menu row (DecisionRegistry.about is the long one). */
+    private static String hint(String mode) {
+        return switch (DecisionRegistry.mode(mode)) {
+            case DecisionRegistry.FREE_FIRST -> " · 무료 먼저"; case DecisionRegistry.FREE_ONLY -> " · 없으면 안 씀"; case DecisionRegistry.BEST -> " · 테스트·외부 지수";
+            case DecisionRegistry.FAST -> " · 이 폰에서 잰 시간"; case DecisionRegistry.PINNED -> " · 앱이 안 바꿈"; default -> " · 비슷하면 싼 것";
+        };
+    }
+    private void controlMenu(LinearLayout anchor) {
+        Ui.Menu card = ui.menu("음성조작 디시전", "확신 없는 말은 음성조작의 AI가 판단해요");
+        String inEffect = VoiceControlService.judging(store);
+        for (DecisionModels.Judge j : DecisionModels.ALL) {
+            boolean ok = VoiceControlService.judgeUsable(store, j);
+            String note = DecisionModels.OPENROUTER.equals(j.engine()) && ok ? " · " + store.openrouterModels.pickName() : ok ? "" : " · " + (DecisionModels.OPENROUTER.equals(j.engine()) && store.openrouter.connected() ? "모델 없음" : "키 필요");
+            card.choice(j.name() + note, j.key().equals(inEffect), () -> {
+                if (!VoiceControlService.judgeUsable(store, j)) { store.error(j.need()); keyFor(j.key()); return; }
+                VoiceControlService.judge(store, j.key()); redraw.run();
+            });
+        }
+        card.choice("디시전 쓰지 않기 · AI가 판단", DecisionModels.NONE.equals(inEffect), () -> { VoiceControlService.judge(store, DecisionModels.NONE); redraw.run(); });
+        card.show(anchor);
+    }
+    private void phoneMenu(LinearLayout anchor) {
+        Ui.Menu card = ui.menu("폰 조작 디시전", "음성 대화·퍼레·음성조작의 폰 작업, 매크로 고치기, 퍼레 반응이 같이 써요");
+        String chosen = Decisions.chosen(store);
+        for (String id : DecisionChoice.IDS) card.choice(DecisionChoice.label(id) + " · " + DecisionChoice.about(id), id.equals(chosen), () -> {
+            Decisions.choose(store, id);
+            if (DecisionChoice.GPT.equals(id) && !GptDecisions.usable(store)) keyFor(id);
+            if (DecisionChoice.LIQUID.equals(id) && !store.liquid.connected()) keyFor(id);
+            if (DecisionChoice.OPENROUTER.equals(id) && !store.openrouter.connected()) keyFor(id);
+            redraw.run();
+        });
+        card.show(anchor);
+    }
+    private void keyFor(String judge) {
+        switch (judge) {
+            case DecisionChoice.GPT -> OpenAiApiUi.keySheet(activity, ui, store);
+            case DecisionChoice.LIQUID -> LiquidUi.keySheet(activity, ui, store);
+            case DecisionChoice.OPENROUTER -> { if (!store.openrouter.connected()) OpenRouterUi.keySheet(activity, ui, store); }
+            default -> openPage("key");
+        }
+    }
+    /** A model's menu: use it for 음성조작 or 폰 조작, pin it as OpenRouter 디시전's model, test it, see it on OpenRouter. */
+    private void modelMenu(DecisionRegistry.Row r, LinearLayout anchor) {
+        OpenRouterCatalog.Model m = r.openrouter();
+        String about = m == null ? (DecisionChoice.GEMINI.equals(r.direct()) ? "Gemini API 키로 바로" : DecisionChoice.GPT.equals(r.direct()) ? "OpenAI API 키로 바로" : "Liquid API 키로 바로")
+            : clip(m.description().isEmpty() ? m.id() : m.description(), 200);
+        Ui.Menu card = ui.menu(r.name(), about);
+        OpenRouterModels models = store.openrouterModels;
+        if (!r.direct().isEmpty()) {
+            String judge = r.direct();
+            card.item("음성조작 디시전으로", () -> {
+                DecisionModels.Judge j = DecisionModels.byKey(judge);
+                if (j == null || !VoiceControlService.judgeUsable(store, j)) { if (j != null) store.error(j.need()); keyFor(judge); return; }
+                VoiceControlService.judge(store, judge); redraw.run();
+            });
+            card.item("폰 조작 디시전으로", () -> { Decisions.choose(store, judge); if (!directUsable(judge)) keyFor(judge); redraw.run(); });
+        }
+        if (m != null && !m.gone()) {
+            boolean pinnedHere = DecisionRegistry.PINNED.equals(models.mode()) && m.id().equals(models.pinned());
+            card.choice(r.direct().isEmpty() ? "OpenRouter 디시전으로 고정" : "OpenRouter로 이 모델 고정", pinnedHere, () -> {
+                if (!store.openrouter.connected()) { OpenRouterUi.keySheet(activity, ui, store); return; }
+                models.choose(DecisionRegistry.PINNED, m.id()); redraw.run();
+            });
+            if (r.direct().isEmpty()) {
+                card.item("음성조작에 OpenRouter 디시전", () -> {
+                    if (!store.openrouter.connected()) { OpenRouterUi.keySheet(activity, ui, store); return; }
+                    models.choose(DecisionRegistry.PINNED, m.id()); VoiceControlService.judge(store, DecisionModels.OPENROUTER); redraw.run();
+                });
+            }
+        }
+        // 디시전 테스트: the ten screens on this phone, with 준's key (a paid model is charged on it: said with its price).
+        String model = !r.direct().isEmpty() ? directModel(r.direct()) : r.key();
+        DecisionPhone.Client client = testClient(r);
+        if (client != null && models.benching.isEmpty()) {
+            String price = m == null || !r.direct().isEmpty() ? "" : " · " + OpenRouterCatalog.price(m);
+            card.item("테스트 · 화면 10개" + price, () -> { models.bench(r.direct().isEmpty() ? DecisionRegistry.OPENROUTER : r.direct(), model, client, () -> activity.runOnUiThread(redraw)); redraw.run(); });
+        }
+        if (m != null) card.item("OpenRouter에서 보기", () -> open("https://openrouter.ai/" + m.id()));
+        card.show(anchor);
+    }
+    /** The client a test asks: the direct judge on its key, or the OpenRouter model on 준's OpenRouter key; null when there is no key. */
+    private DecisionPhone.Client testClient(DecisionRegistry.Row r) {
+        if (!r.direct().isEmpty()) {
+            if (!directUsable(r.direct())) return null;
+            return switch (r.direct()) {
+                case DecisionChoice.GPT -> { String key = GptDecisions.key(store); yield key.isBlank() ? null : body -> GptDecisions.decide(key, body, null); }
+                case DecisionChoice.LIQUID -> { String key = store.liquid.key(); yield key.isBlank() ? null : LiquidAccount.client(key, null); }
+                default -> { String key = Decisions.geminiSecret(store); yield key.isBlank() ? null : GeminiDecisions.client(key, null); }
+            };
+        }
+        OpenRouterCatalog.Model m = r.openrouter();
+        if (m == null || m.gone() || !store.openrouter.connected()) return null;
+        return store.openrouterModels.client(store.openrouter.key(), m.id());
+    }
+    private void openPage(String page) {
+        try { activity.startActivity(new Intent(activity, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, page).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); }
+        catch (RuntimeException ignored) {}
+    }
+    private void open(String url) { try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception none) { /* no browser */ } }
+}

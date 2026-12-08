@@ -58,6 +58,9 @@ final class AppStore {
     final ElevenLabsAccount elevenlabs;
     final LiquidAccount liquid;
     final OpenRouterAccount openrouter;
+    /** Every decision call counted (DecisionLog), and OpenRouter's model list with OpenRouter 디시전 (OpenRouterModels). */
+    final DecisionLog decisionLog;
+    final OpenRouterModels openrouterModels;
     /** 퍼레's voice talk on the home screen is on (BuddyVoice): the edge handle hides meanwhile, so a touch near 퍼레 never starts the assistant. */
     volatile boolean buddyTalking;
     final GeminiKeyRing geminiKeys;
@@ -218,6 +221,12 @@ final class AppStore {
         elevenlabs = new ElevenLabsAccount(secrets, settings, this::changed);
         liquid = new LiquidAccount(secrets, this::changed);
         openrouter = new OpenRouterAccount(secrets, this::changed);
+        decisionLog = new DecisionLog(root, this::changed);
+        openrouterModels = new OpenRouterModels(this, root, this::changed);
+        // A key saved: the sync job set and the list read now; a key removed: the job goes (the list kept: it is OpenRouter's public catalog).
+        Context app = context.getApplicationContext();
+        openrouter.afterSave = () -> { openrouterModels.schedule(app); openrouterModels.sync("키를 넣어서"); };
+        openrouter.afterRemove = () -> openrouterModels.schedule(app);
         // The files the browser's AI may attach (fetched by the app for the user): kept across restarts and updates.
         dev.jun.gyeot.core.BrowserUploads.persistWith(settings.getString("browserUploads", ""), json -> settings.edit().putString("browserUploads", json).apply(), System.currentTimeMillis());
         geminiKeys = new GeminiKeyRing(secrets);

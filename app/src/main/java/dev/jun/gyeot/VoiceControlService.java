@@ -77,6 +77,9 @@ public final class VoiceControlService extends Service {
     static java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, DecisionPhone.Client> liquidDecisions = LiquidAccount::client;
     /** The Liquid key Liquid 디시전 goes with ("" none). */
     static java.util.function.Function<AppStore, String> liquidDecisionKey = store -> store.liquid.key();
+    /** OpenRouter 디시전's client for a model (OpenRouterModels: the key, a picture left out for a model that reads none); tests put their own. */
+    static java.util.function.Function<AppStore, String> openrouterDecisionKey = store -> store.openrouter.key();
+    static java.util.function.BiFunction<AppStore, String, DecisionPhone.Client> openrouterDecisions = (store, model) -> store.openrouterModels.client(openrouterDecisionKey.apply(store), model);
     /**
      * The mode's judge, apart from its AI (준: "음성조작은 디시전을 메인으로 하고 디시전은 다른 모델이랑 같이 두지마"): a Decisions
      * judge (core/DecisionModels: gemini, gpt, liquid) picks what to do from the phone's options with no LLM, or NONE and the AI
@@ -106,6 +109,7 @@ public final class VoiceControlService extends Service {
             case WorkBook.GEMINI -> decisionUsable(store);
             case WorkBook.OPENAI -> GptDecisions.usable(store);
             case dev.jun.gyeot.core.DecisionModels.LIQUID -> store.liquid.connected();
+            case dev.jun.gyeot.core.DecisionModels.OPENROUTER -> store.openrouterModels.ready();
             default -> false;
         };
     }
@@ -1079,20 +1083,22 @@ public final class VoiceControlService extends Service {
             // A judge chosen whose key is gone: the AI judges, and the log says where the key goes.
             dev.jun.gyeot.core.DecisionModels.Judge gone = dev.jun.gyeot.core.DecisionModels.byKey(judgeChosen(store));
             if (gone != null) store.phoneLog("  · 음성조작 · " + (WorkBook.OPENAI.equals(gone.engine()) ? "OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요"
-                : dev.jun.gyeot.core.DecisionModels.LIQUID.equals(gone.engine()) ? "Liquid 키가 없어서 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI" : "Gemini 키가 없어서 Gemini 디시전을 못 써요 · 설정 → AI 연결 → Gemini")
+                : dev.jun.gyeot.core.DecisionModels.LIQUID.equals(gone.engine()) ? "Liquid 키가 없어서 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI"
+                : dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(gone.engine()) ? "OpenRouter 디시전을 못 써요 · " + (store.openrouter.connected() ? store.openrouterModels.pick().why() : "설정 → AI 연결 → OpenRouter에서 키를 넣어 주세요") : "Gemini 키가 없어서 Gemini 디시전을 못 써요 · 설정 → AI 연결 → Gemini")
                 + (engine.isEmpty() ? "" : " · " + (aiAuto(store) ? "무료 AI가 판단" : shortName(engine, model) + "가 판단")));
         }
         if (engine.isEmpty() && judge == null) { failed(VoiceControl.NO_AI, ""); return; }
         String effort = engine.isEmpty() ? "" : scope.effort(engine, model);
         boolean liquid = judge != null && dev.jun.gyeot.core.DecisionModels.LIQUID.equals(judge.engine());
-        String who = judge == null ? shortName(engine, model) : liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : DECISION;
+        boolean openrouter = judge != null && dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(judge.engine());
+        String who = judge == null ? shortName(engine, model) : liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : openrouter ? dev.jun.gyeot.core.OpenRouterDecisions.LABEL : DECISION;
         stage(VoiceSteps.Stage.THINKING, who);
         String input = VoiceControl.input(moment(nav), words);
         String answer;
         t.asked = clock.getAsLong(); t.how = who;
         try {
             if (judge != null) {
-                answer = decision(liquid ? JUDGE_LIQUID : WorkBook.OPENAI.equals(judge.engine()) ? JUDGE_GPT : JUDGE_GEMINI, words, input, mine, t, navigating);
+                answer = decision(liquid ? JUDGE_LIQUID : openrouter ? JUDGE_OPENROUTER : WorkBook.OPENAI.equals(judge.engine()) ? JUDGE_GPT : JUDGE_GEMINI, words, input, mine, t, navigating);
                 if (answer == null) return;
                 if (answer == UNSURE) {
                     // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
@@ -1104,7 +1110,7 @@ public final class VoiceControlService extends Service {
                         return;
                     }
                     who = shortName(engine, model);
-                    store.phoneLog("  · 음성조작 " + (liquid ? "Liquid " : WorkBook.OPENAI.equals(judge.engine()) ? "GPT " : "") + "디시전 확신 없음 → " + who);
+                    store.phoneLog("  · 음성조작 " + (liquid ? "Liquid " : openrouter ? "OpenRouter " : WorkBook.OPENAI.equals(judge.engine()) ? "GPT " : "") + "디시전 확신 없음 → " + who);
                     stage(VoiceSteps.Stage.THINKING, who); t.how = DECISION + "→" + who;
                     answer = llm(engine, model, effort, input, mine);
                 }
@@ -1446,10 +1452,13 @@ public final class VoiceControlService extends Service {
      */
     /** gpt: GPT 디시전 (OpenAI's Decisions API) rather than Gemini's; the same options, the same reading of the answer. */
     /** Which judge decides: Gemini 디시전, GPT 디시전 (OpenAI API's key) or Liquid 디시전 (Liquid's key). */
-    static final int JUDGE_GEMINI = 0, JUDGE_GPT = 1, JUDGE_LIQUID = 2;
+    static final int JUDGE_GEMINI = 0, JUDGE_GPT = 1, JUDGE_LIQUID = 2, JUDGE_OPENROUTER = 3;
     private String decision(int judge, String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
-        boolean gpt = judge == JUDGE_GPT, liquid = judge == JUDGE_LIQUID;
-        String key = liquid ? liquidDecisionKey.apply(store) : gpt ? gptDecisionKey.apply(store) : decisionKey.apply(store);
+        boolean gpt = judge == JUDGE_GPT, liquid = judge == JUDGE_LIQUID, openrouter = judge == JUDGE_OPENROUTER;
+        String key = openrouter ? openrouterDecisionKey.apply(store) : liquid ? liquidDecisionKey.apply(store) : gpt ? gptDecisionKey.apply(store) : decisionKey.apply(store);
+        // OpenRouter 디시전: the model its mode picks now (OpenRouterModels); none (no list yet, 무료만 with none free): the free AI judges.
+        dev.jun.gyeot.core.DecisionRegistry.Pick picked = openrouter ? store.openrouterModels.pick() : null;
+        if (openrouter && (key == null || key.isBlank() || picked.none())) { store.phoneLog("  · 음성조작 · OpenRouter 디시전을 못 써요 · " + (key == null || key.isBlank() ? "OpenRouter 키가 없어요" : picked.why()) + " · 무료 AI가 판단"); return UNSURE; }
         if (liquid && (key == null || key.isBlank())) { store.phoneLog("  · 음성조작 · Liquid 키를 읽지 못해 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI · 무료 AI가 판단"); return UNSURE; }
         if (key == null || key.isBlank()) {
             // GPT 디시전 with its key deleted (설정 → ChatGPT's 지우기 says so): the free AI judges, the log says where the key goes.
@@ -1457,7 +1466,7 @@ public final class VoiceControlService extends Service {
             failed("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", "");
             return null;
         }
-        String which = liquid ? "Liquid " : gpt ? "GPT " : "";
+        String which = openrouter ? "OpenRouter " : liquid ? "Liquid " : gpt ? "GPT " : "";
         if (apps == null) apps = launcherApps();
         // The screen in front as a picture too (core/DecisionPicture: 준 "능력을 제한할 필요 없을듯"), taken while the screen is read.
         java.util.concurrent.CompletableFuture<String> shot = java.util.concurrent.CompletableFuture.supplyAsync(() -> dev.jun.gyeot.core.DecisionPicture.camera.get());
@@ -1467,7 +1476,11 @@ public final class VoiceControlService extends Service {
         VoiceDecision.Options options = VoiceDecision.options(words, apps, screen, settings, navigating, here == null ? "" : here.name, here != null && here.drives);
         String picture; try { picture = shot.get(dev.jun.gyeot.core.DecisionPicture.WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception none) { picture = null; }
         JSONObject response;
-        try { response = (liquid ? liquidDecisions : gpt ? gptDecisions : decisions).apply(key, cancel).decide(VoiceDecision.request(input, options, picture)); }
+        // Every call counted (DecisionLog): the 디시전 page's 최근 판단 and this phone's own numbers for each judge and model.
+        String judgeKey = openrouter ? dev.jun.gyeot.core.DecisionChoice.OPENROUTER : liquid ? dev.jun.gyeot.core.DecisionChoice.LIQUID : gpt ? dev.jun.gyeot.core.DecisionChoice.GPT : dev.jun.gyeot.core.DecisionChoice.GEMINI;
+        String judgeModel = openrouter ? picked.id() : liquid ? dev.jun.gyeot.core.LiquidDecisions.MODEL : gpt ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : DecisionPhone.MODEL;
+        DecisionPhone.Client client = openrouter ? openrouterDecisions.apply(store, picked.id()) : (liquid ? liquidDecisions : gpt ? gptDecisions : decisions).apply(key, cancel);
+        try { response = DecisionLog.watched(store, dev.jun.gyeot.core.DecisionStats.VOICE_CONTROL, judgeKey, judgeModel, client).decide(VoiceDecision.request(input, options, picture)); }
         catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
         catch (Exception failed) {
             // Decisions did not answer (its 8 s, the network, the key's quota): the words are not lost, the free AI judges.
@@ -1490,7 +1503,7 @@ public final class VoiceControlService extends Service {
             UsageLedger.count(store, UsageLedger.VOICE, WorkBook.OPENAI, dev.jun.gyeot.core.OpenAiDecisions.MODEL, used);
         }
         VoiceDecision.Choice c = VoiceDecision.choice(response, options);
-        store.phoneLog("  · 음성조작 " + which + "디시전 · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개"
+        store.phoneLog("  · 음성조작 " + which + "디시전" + (openrouter ? " (" + (response.optString("model").isBlank() ? picked.id() : response.optString("model")) + ")" : "") + " · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개"
             + (picture == null ? "" : response.has(dev.jun.gyeot.core.DecisionPicture.REFUSED_KEY) ? " · 그림은 거절돼 글만 (" + response.optString(dev.jun.gyeot.core.DecisionPicture.REFUSED_KEY) + ")" : " · 화면 그림"));
         if (mine != epoch) return null;
         if (c.unsure()) return UNSURE;
@@ -1831,6 +1844,8 @@ public final class VoiceControlService extends Service {
         }
         // Liquid 디시전 on its own key (no AI of the app's: kept apart, VoiceControlService.JUDGE).
         if (store.liquid.connected()) out.add(new SpokenModels.Offer(dev.jun.gyeot.core.DecisionModels.LIQUID, dev.jun.gyeot.core.LiquidDecisions.MODEL_ID, dev.jun.gyeot.core.LiquidDecisions.LABEL, List.of()));
+        // OpenRouter 디시전 once its key and a model are there ("오픈라우터 디시전으로 바꿔 줘").
+        if (store.openrouterModels.ready()) out.add(new SpokenModels.Offer(dev.jun.gyeot.core.DecisionModels.OPENROUTER, dev.jun.gyeot.core.OpenRouterDecisions.MODEL_ID, dev.jun.gyeot.core.OpenRouterDecisions.LABEL, List.of()));
         return out;
     }
     /** Gemini 디시전's short name (the bubble says it while it judges). */

@@ -100,6 +100,7 @@ public final class TalkQuickActivity extends Activity {
             Decisions.choose(store, id);
             if (DecisionChoice.GPT.equals(id) && !GptDecisions.usable(store)) store.error("GPT 디시전은 OpenAI API 키로 써요 · 설정 → OpenAI API에서 넣어 주세요");
             if (DecisionChoice.LIQUID.equals(id) && !store.liquid.connected()) store.error("Liquid 디시전은 Liquid API 키로 써요 · 설정 → AI 연결 → Liquid AI에서 넣어 주세요");
+            if (DecisionChoice.OPENROUTER.equals(id) && !store.openrouterModels.ready()) store.error(store.openrouter.connected() ? "OpenRouter 디시전 모델은 설정 → 디시전에서 골라요 · " + store.openrouterModels.pick().why() : "OpenRouter 디시전은 OpenRouter API 키로 써요 · 설정 → AI 연결 → OpenRouter에서 넣어 주세요");
             Ui.Menu.value(row, null, decisionLabel());
         });
         card.show(row);

@@ -239,9 +239,17 @@ public final class DecisionsRegression {
         check(DecisionChoice.about(DecisionChoice.LIQUID).contains("d1.3-ultra"), "what it is");
     }
 
-    /** 음성조작's 디시전 card (core/DecisionModels; 준: "디시전끼리 모아줘"): the three judges together, in order, by id. */
+    /** 음성조작's 디시전 card (core/DecisionModels; 준: "디시전끼리 모아줘"): the judges together, in order, by id (OpenRouter 디시전 the fourth, 2026-12-08). */
     private static void judges() {
-        check(DecisionModels.ALL.size() == 3, "three judges");
+        check(DecisionModels.ALL.size() == 4, "four judges");
+        check(DecisionModels.ALL.get(3).name().equals("OpenRouter 디시전") && DecisionModels.judge(OpenRouterDecisions.MODEL_ID), "OpenRouter 디시전 last, known by id");
+        check(DecisionModels.of(DecisionModels.OPENROUTER, OpenRouterDecisions.MODEL_ID).key().equals(DecisionChoice.OPENROUTER), "said \"오픈라우터 디시전\": its key");
+        // 폰 조작 디시전: OpenRouter only when picked, never AUTO's; without its key and model, Gemini's with a Gemini key, else off.
+        check(DecisionChoice.resolve(DecisionChoice.OPENROUTER, "", true, false, false, false, true).openrouter(), "picked with its model: OpenRouter");
+        check(DecisionChoice.GEMINI.equals(DecisionChoice.resolve(DecisionChoice.OPENROUTER, "", true, false, false, false, false).id()), "no model: Gemini with a Gemini key");
+        check(!DecisionChoice.resolve(DecisionChoice.OPENROUTER, "", false, false, false, false, false).on(), "nothing: off");
+        check(!DecisionChoice.resolve(DecisionChoice.AUTO, "", false, false, false, false, true).openrouter(), "AUTO never picks OpenRouter (a paid key)");
+        check(java.util.Arrays.asList(DecisionChoice.IDS).contains(DecisionChoice.OPENROUTER), "in 폰 조작 디시전's list");
         check(DecisionModels.ALL.get(0).name().equals("Gemini 디시전") && DecisionModels.ALL.get(1).name().equals("GPT 디시전") && DecisionModels.ALL.get(2).name().equals("Liquid 디시전"), "Gemini, GPT, Liquid");
         check(DecisionModels.judge(DecisionPhone.MODEL) && DecisionModels.judge(OpenAiDecisions.MODEL_ID) && DecisionModels.judge(LiquidDecisions.MODEL_ID) && !DecisionModels.judge("gpt-6-luna"), "judges are known by id");
         check(DecisionModels.of(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID).name().equals("GPT 디시전") && DecisionModels.of(WorkBook.CHATGPT, "gpt-6.1-sol") == null, "of");

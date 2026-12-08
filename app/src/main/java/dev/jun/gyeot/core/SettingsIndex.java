@@ -47,6 +47,11 @@ public final class SettingsIndex {
         page("elevenlabs", "ElevenLabs", "AI 연결", "일레븐랩스, 일레븐 랩스, 스크라이브, Scribe, 받아쓰기, 음성 인식, Speech to Text, STT, API 키, 크레딧"),
         // OpenRouter (OpenRouterUi): one key for many companies' models; its key, the dollars used and what is left.
         page("openrouter", "OpenRouter", "AI 연결", "오픈라우터, 오픈 라우터, 오픈루터, OpenRouter, Open Router, API 키, 키, 크레딧, 잔액, 한도, 남은 한도, 무료 모델, free, 여러 모델"),
+        page("decisions", "디시전", "음성 비서 › 음성 대화 · 조작", "디시전 모델, 판단 모델, Decision, Decisions, OpenRouter 디시전, 오픈라우터 디시전, 고르는 방식, 무료 우선, 무료만, 성능 우선, 속도 우선, 직접 고름, 검증 완료, 디시전 테스트, 벤치마크, 성공률, 응답 시간, 비용, 최근 판단, 이 폰 결과, Jev, Clef, Mercury, Microsoft 디시전, Bison, HeyGen, d1.2-ultra"),
+        setting("decisions", "고르는 방식", "음성 대화 · 조작 › 디시전 › OpenRouter 디시전"),
+        setting("decisions", "모델 목록", "음성 대화 · 조작 › 디시전 › OpenRouter 목록"),
+        setting("openrouter", "자동 업데이트", "AI 연결 › OpenRouter › 모델 목록"),
+        setting("openrouter", "새 무료 디시전 모델 자동 평가", "AI 연결 › OpenRouter › 모델 목록"),
         page("liquid", "Liquid AI", "AI 연결", "리퀴드, 리퀴드 AI, Liquid, Liquid 디시전, 리퀴드 디시전, d1.3-ultra, 디시전, 디시전 모델, Decisions, API 키"),
         page("ai", "AI 역할", "AI 활용", "두뇌, 외부 두뇌, Gemini Flash, 생각, 코드 실행, 파일 만들기, 그림 그리기, 이미지, 자동 분류, 웹 검색, 출처, 작업 기능, 분석"),
         page("connectors", "커넥터", "AI 활용", "연결, 서비스, MCP, 마이아카이브, 서재, 네이버 길안내, 지도, Runpod, 런팟, TradingView, 트레이딩뷰, 커넥터 추가, 토큰"),

@@ -291,7 +291,8 @@ public class SettingsTourTests {
         "chatgpt/생각 깊이",                                                          // signed in
         "openaiApi/GPT 디시전", "openaiApi/OpenAI 결제·크레딧",                         // a key
         "key/작업창·메인 대화에 쓰기", "key/모델별 한도 보기",                            // a key
-        "backup/지금 백업하기", "backup/백업 가져오기");                                 // Drive connected
+        "backup/지금 백업하기", "backup/백업 가져오기",                                  // Drive connected
+        "decisions/고르는 방식", "openrouter/자동 업데이트", "openrouter/새 무료 디시전 모델 자동 평가"); // an OpenRouter key
     /**
      * What 설정's search knows is there: a page entry carries the page's own name and the home's section (or its parent's);
      * a setting's name is a row of its page and its path ends in a section of that page (where a tap scrolls to); a guide's

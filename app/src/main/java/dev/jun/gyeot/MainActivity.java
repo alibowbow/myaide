@@ -568,7 +568,7 @@ public final class MainActivity extends Activity {
         hideMainChat();
         if(hostStarted)recoverLegacyWork();
         if (!shownPage.isEmpty()) pageScroll.put(shownPage, scroll.getScrollY());
-        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null; liquidBox = null; openRouterBox = null;
+        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null; liquidBox = null; decisionsBox = null; openRouterBox = null;
         // A search box keeps its focus when the page is drawn again (searchBox looks for this tag).
         View focused = getCurrentFocus();
         searchFocus = focused != null && focused.getTag() instanceof String key && key.startsWith("search:") ? key : "";
@@ -1533,6 +1533,7 @@ public final class MainActivity extends Activity {
         if (elevenLabsBox != null) refreshElevenLabs();
         if (liquidBox != null) refreshLiquid();
         if (openRouterBox != null) refreshOpenRouter();
+        if (decisionsBox != null) refreshDecisions();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
@@ -1904,6 +1905,7 @@ public final class MainActivity extends Activity {
             case "elevenlabs" -> { elevenLabsBox = ui.column(); add(elevenLabsBox, 16); lastElevenLabs = null; refreshElevenLabs(); }
             case "liquid" -> { liquidBox = ui.column(); add(liquidBox, 16); lastLiquid = null; refreshLiquid(); }
             case "openrouter" -> { openRouterBox = ui.column(); add(openRouterBox, 16); lastOpenRouter = null; refreshOpenRouter(); }
+            case DecisionCenterUi.PAGE -> { decisionsBox = ui.column(); add(decisionsBox, 16); lastDecisions = null; refreshDecisions(); }
             case OPENAI_API_PAGE -> { openAiApiBox = ui.column(); add(openAiApiBox, 16); lastOpenAiApi = ""; refreshOpenAiApi(); }
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
@@ -1985,7 +1987,7 @@ public final class MainActivity extends Activity {
         return page != null && !page.isEmpty() && SETTINGS_PAGES.contains(page) ? page : null;
     }
     /** Every settings page id; anything else opens the list. */
-    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "openrouter", "antigravity", "claude", "ai", "connectors", "voice",
+    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "openrouter", DecisionCenterUi.PAGE, "antigravity", "claude", "ai", "connectors", "voice",
         "quick", "control", "interpret", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
     /**
      * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
@@ -2007,6 +2009,8 @@ public final class MainActivity extends Activity {
             case "wake" -> "quick";
             case "github", "drive", "gmail", "calendar" -> "connectors";
             case "memories" -> "memory";
+            // 디시전 (every decision model, OpenRouter 디시전, this phone's own numbers): under 음성 대화 · 조작, where its judges are chosen.
+            case DecisionCenterUi.PAGE -> "voice";
             default -> "";
         };
     }
@@ -2014,7 +2018,7 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
-            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "openrouter" -> "OpenRouter"; case "antigravity" -> "Antigravity (Gemini)";
+            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "openrouter" -> "OpenRouter"; case DecisionCenterUi.PAGE -> "디시전"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "음성 대화 · 조작"; case "interpret" -> "통역 · 받아쓰기";
             case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
@@ -4256,6 +4260,20 @@ public final class MainActivity extends Activity {
         openRouterBox.removeAllViews();
         openRouterBox.addView(new OpenRouterUi(this, ui, store, this::refreshOpenRouter).page());
     }
+    /** 설정 → 디시전, drawn again when a decision is counted, OpenRouter's list changes or a choice moves (DecisionCenterUi). */
+    private LinearLayout decisionsBox; private String lastDecisions;
+    private void refreshDecisions() {
+        if (decisionsBox == null) return;
+        OpenRouterModels m = store.openrouterModels;
+        String seen = store.decisionLog.version + "|" + m.version + "|" + m.syncing() + "|" + store.openrouter.connected() + "|" + Decisions.chosen(store) + "|" + VoiceControlService.judgeChosen(store)
+            + "|" + store.liquid.connected() + "|" + GptDecisions.usable(store) + "|" + Decisions.geminiKey(store);
+        if (seen.equals(lastDecisions)) return;
+        lastDecisions = seen;
+        int y = scroll == null ? 0 : scroll.getScrollY();
+        decisionsBox.removeAllViews();
+        decisionsBox.addView(new DecisionCenterUi(this, ui, store, () -> { lastDecisions = null; refreshDecisions(); }).page());
+        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
+    }
     /** 설정 → Liquid AI, drawn again when its key is checked or a notice is said. */
     private LinearLayout liquidBox; private String lastLiquid;
     private void refreshLiquid() {
@@ -5185,10 +5203,16 @@ public final class MainActivity extends Activity {
             Decisions.choose(store, ids[position]);
             if (dev.jun.gyeot.core.DecisionChoice.GPT.equals(ids[position]) && !GptDecisions.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
             if (dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(ids[position]) && !store.liquid.connected()) LiquidUi.keySheet(this, ui, store);
+            // OpenRouter 디시전: the key first, then its model on the 디시전 page.
+            if (dev.jun.gyeot.core.DecisionChoice.OPENROUTER.equals(ids[position]) && !store.openrouter.connected()) OpenRouterUi.keySheet(this, ui, store);
+            else if (dev.jun.gyeot.core.DecisionChoice.OPENROUTER.equals(ids[position]) && !store.openrouterModels.ready()) { openSettings(DecisionCenterUi.PAGE); return; }
             if (tab == 2) showTab(2);
         }), false);
         add(group, 0);
         add(ui.footer("음성 대화가 폰을 다룰 때, 앱 열기·끄기·홈·뒤로·소리·밝기 같은 말은 음성조작처럼 폰에서 바로 하고, 나머지는 디시전이 화면에서 누를 곳을 골라요. 음성과 다른 회사의 디시전도 앱이 이어 줘요. 퍼레·음성조작의 폰 작업도 같은 디시전을 써요."), 0);
+        // Every decision model (OpenRouter's too), OpenRouter 디시전's model and this phone's own numbers: one page under this one.
+        TextView center = ui.quietRow("디시전 모델 · 최근 판단 · 이 폰 결과 ›", () -> openSettings(DecisionCenterUi.PAGE));
+        center.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), 0); add(center, 0);
     }
     /** 통역 · 받아쓰기: the summary on the settings home. */
     private String interpretSummary() {
