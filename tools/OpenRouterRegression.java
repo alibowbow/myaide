@@ -107,7 +107,52 @@ public final class OpenRouterRegression {
         same("OpenRouter 서버 오류 (HTTP 503)", OpenRouterKey.refusal(503, null), "server");
         check(OpenRouterKey.refusal(400, new JSONObject().put("message", "x".repeat(300))).length() < 170, "a long message is cut");
         check(OpenRouterKey.KEY_URL.equals("https://openrouter.ai/api/v1/key"), "the documented address");
+        after401();
 
         System.out.println("OpenRouterRegression: " + checks + " checks passed");
+    }
+
+    /**
+     * A 디시전's 401 read with the key's own answer (2026-12-09, 준: "키 잘 작동하는데 왜 안된다그래?"): "User not found." is what
+     * OpenRouter answers a key it does not know (asked from here 2026-12-08 with a made-up key, on /api/v1/key, the 디시전 and chat
+     * alike), but a management key is one /api/v1/key answers (is_management_key) and the model endpoints refuse; and a key the key
+     * answer knows is not called wrong when only the 디시전 refused it.
+     */
+    static void after401() throws Exception {
+        JSONObject notFound = new JSONObject("{\"error\":{\"message\":\"User not found.\",\"code\":401}}");
+        JSONObject normal = new JSONObject("{\"data\":{\"label\":\"sk-or-v1-0e6...1c96\",\"usage\":0.02,\"limit\":null,\"is_free_tier\":false,\"is_management_key\":false,\"is_provisioning_key\":false,\"expires_at\":null}}");
+        JSONObject manage = new JSONObject("{\"data\":{\"label\":\"sk-or-v1-a1b...9f00\",\"usage\":0,\"limit\":null,\"is_management_key\":true,\"is_provisioning_key\":true,\"expires_at\":\"2027-12-31T23:59:59Z\"}}");
+        JSONObject oldName = new JSONObject("{\"data\":{\"label\":\"x\",\"usage\":0,\"is_provisioning_key\":true}}");
+        OpenRouterKey.Info n = OpenRouterKey.read(normal), m = OpenRouterKey.read(manage), o = OpenRouterKey.read(oldName);
+        check(n != null && !n.management(), "a key for models is not a management key");
+        check(m != null && m.management(), "is_management_key read");
+        check(o != null && o.management(), "is_provisioning_key, its old name, read too");
+        same("2027-12-31T23:59:59Z", m.expires(), "when it ends");
+        same("", n.expires(), "no end");
+        same(OpenRouterKey.After401.KEY_UNKNOWN, OpenRouterKey.after401(401, null), "the key answer refuses it too: the key");
+        same(OpenRouterKey.After401.KEY_UNKNOWN, OpenRouterKey.after401(403, null), "403 the same");
+        same(OpenRouterKey.After401.MANAGEMENT, OpenRouterKey.after401(200, m), "a management key: models refuse it");
+        same(OpenRouterKey.After401.KEY_FINE, OpenRouterKey.after401(200, n), "a key OpenRouter knows: not the key");
+        same(OpenRouterKey.After401.UNCHECKED, OpenRouterKey.after401(0, null), "not reached");
+        same(OpenRouterKey.After401.UNCHECKED, OpenRouterKey.after401(429, null), "busy");
+        same(OpenRouterKey.After401.UNCHECKED, OpenRouterKey.after401(200, null), "an answer that is not a key's");
+        String said = dev.jun.gyeot.core.OpenRouterDecisions.error(notFound);
+        same("User not found.", said, "the 디시전's words");
+        String unknown = OpenRouterKey.after401Line(OpenRouterKey.After401.KEY_UNKNOWN, OpenRouterKey.masked("sk-or-v1-" + "0".repeat(60) + "dead"), null, said);
+        check(unknown.contains("키 확인도 거절") && unknown.contains("sk-or-v1-…dead") && unknown.contains("User not found."), unknown);
+        String fine = OpenRouterKey.after401Line(OpenRouterKey.After401.KEY_FINE, "sk-or-v1-…1c96", n, said);
+        check(fine.contains("키는 OpenRouter가 알아요") && fine.contains("디시전만") && fine.contains("sk-or-v1-0e6...1c96") && !fine.contains("모른"), fine);
+        String mg = OpenRouterKey.after401Line(OpenRouterKey.After401.MANAGEMENT, "sk-or-v1-…9f00", m, said);
+        check(mg.contains("관리용(Management) 키") && mg.contains("일반 키"), mg);
+        check(!OpenRouterKey.after401Line(OpenRouterKey.After401.UNCHECKED, "", null, "").contains("모른"), "not asked: the key is not called wrong");
+        for (OpenRouterKey.After401 v : OpenRouterKey.After401.values()) {
+            String line = OpenRouterKey.after401Line(v, "sk-or-v1-…1c96", n, said);
+            check(!line.matches(".*[0-9a-f]{20,}.*"), "never the whole key: " + line);
+        }
+        // A provider's refusal passed on says which provider; OpenRouter's own says only its words.
+        JSONObject passed = new JSONObject("{\"error\":{\"message\":\"Provider returned error\",\"code\":401,\"metadata\":{\"provider_name\":\"TypeSafe\",\"raw\":\"{\\\"detail\\\":\\\"bad upstream key\\\"}\"}}}");
+        String p = dev.jun.gyeot.core.OpenRouterDecisions.error(passed);
+        check(p.startsWith("Provider returned error · 제공자 TypeSafe · ") && p.contains("bad upstream key"), p);
+        same("User not found.", dev.jun.gyeot.core.OpenRouterDecisions.error(notFound), "no metadata, no more");
     }
 }

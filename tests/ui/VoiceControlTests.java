@@ -1140,6 +1140,18 @@ public class VoiceControlTests {
      * the words go to Liquid's System One once (a fake client, never Liquid): d1.3-ultra, the moment as the state, the same choice
      * question; a sure answer is done with no LLM; an unsure one goes to the mode's free AI; the key gone, the mode's AI judges.
      */
+    /** Waits for the key's own answer asked after a 디시전's 401. */
+    private static void keyChecked(AppStore store) throws Exception {
+        long until = System.currentTimeMillis() + 5000;
+        while (store.openrouter.checking && System.currentTimeMillis() < until) { Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper(); }
+        assertFalse("the key check ended", store.openrouter.checking);
+    }
+    /** The OpenRouter page's read, now. */
+    private static void refreshed(AppStore store) throws Exception {
+        store.openrouter.refresh(true);
+        long until = System.currentTimeMillis() + 5000;
+        while (store.openrouter.reading && System.currentTimeMillis() < until) { Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper(); }
+    }
     /**
      * OpenRouter 디시전 (준, 2026-12-08: "OpenRouter API Key 하나만 등록하면 사용 가능한 모든 Decision Model을 연결"): picked as
      * 음성조작's judge with its key and OpenRouter's list (the six decision models of OpenRouter's own docs), the words go to the
@@ -1222,34 +1234,68 @@ public class VoiceControlTests {
             VoiceSteps_wait();
             assertEquals("the pinned model asked", "baseten/bison-1", asked.get(0).optString("model"));
             // OpenRouter does not know the key (2026-12-09 02:33: "User not found." on every utterance, each waiting for it): asked
-            // once, then not again with that key; the log, the bubble's name and the menu row say so; a key saved again is asked.
-            status[0] = 401; answer[0] = new org.json.JSONObject().put("error", new org.json.JSONObject().put("message", "User not found.").put("code", 401));
-            asked.clear(); llm.clear();
-            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
-            VoiceSteps_wait();
-            assertEquals("asked once", 1, asked.size()); assertFalse("the free AI took the words", llm.isEmpty());
-            assertTrue("the key is known refused", store.openrouter.rejected());
-            assertTrue(store.openrouter.state(), store.openrouter.state().startsWith("키 거절됨"));
-            asked.clear(); llm.clear();
-            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
-            VoiceSteps_wait();
-            assertTrue("not asked again with that key", asked.isEmpty()); assertFalse("the free AI judged", llm.isEmpty());
-            assertTrue("said where the key goes · " + store.phoneLogText(), store.phoneLogText().contains("OpenRouter가 이 키를 모른대요") && store.phoneLogText().contains("키를 다시 넣어 주세요"));
-            assertTrue("the bubble names it with the AI · " + VoiceControlService.lastTiming.how, store.phoneLogText().contains("OpenRouter 디시전을 못 써요"));
+            // once; the key's own answer (free) is asked then, and refuses it too: not asked again with that key; the log, the bubble's
+            // name and the menu row say so; a key OpenRouter knows again is asked.
             java.util.function.Function<String, OpenRouterAccount.Read> realReader = OpenRouterAccount.reader;
+            List<String> keyReads = new ArrayList<>(); org.json.JSONObject[] keyAnswer = {null}; int[] keyStatus = {401};
             try {
-                OpenRouterAccount.reader = k -> { try { return new OpenRouterAccount.Read(200, new org.json.JSONObject("{\"data\":{\"label\":\"sk-or-v1-abc...def\",\"usage\":0.1}}")); } catch (Exception e) { throw new RuntimeException(e); } };
+                OpenRouterAccount.reader = k -> { keyReads.add(k); return new OpenRouterAccount.Read(keyStatus[0], keyAnswer[0]); };
+                keyAnswer[0] = new org.json.JSONObject().put("error", new org.json.JSONObject().put("message", "User not found.").put("code", 401));
+                status[0] = 401; answer[0] = new org.json.JSONObject().put("error", new org.json.JSONObject().put("message", "User not found.").put("code", 401));
+                asked.clear(); llm.clear();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+                VoiceSteps_wait(); keyChecked(store);
+                assertEquals("asked once", 1, asked.size()); assertFalse("the free AI took the words", llm.isEmpty());
+                assertEquals("the key's own answer asked once, with the same key", List.of("sk-or-v1-test"), keyReads);
+                assertTrue("the key is known refused", store.openrouter.rejected());
+                assertTrue(store.openrouter.state(), store.openrouter.state().startsWith("키 거절됨"));
+                assertTrue("the log says the key answer refused it too · " + store.phoneLogText(), store.phoneLogText().contains("키 확인도 거절됐어요"));
+                asked.clear(); llm.clear();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+                VoiceSteps_wait();
+                assertTrue("not asked again with that key", asked.isEmpty()); assertFalse("the free AI judged", llm.isEmpty());
+                assertTrue("said where the key goes · " + store.phoneLogText(), store.phoneLogText().contains("OpenRouter가 이 키를 모른대요") && store.phoneLogText().contains("키를 다시 넣어 주세요"));
+                assertTrue("the bubble names it with the AI · " + VoiceControlService.lastTiming.how, store.phoneLogText().contains("OpenRouter 디시전을 못 써요"));
                 // (A key saved again clears it too, after SecretStore keeps it: the Android key store is not here, so the read.)
-                store.openrouter.refresh(true);
-                long until = System.currentTimeMillis() + 5000;
-                while (store.openrouter.reading && System.currentTimeMillis() < until) { Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper(); }
+                keyStatus[0] = 200; keyAnswer[0] = new org.json.JSONObject("{\"data\":{\"label\":\"sk-or-v1-abc...test\",\"usage\":0.1,\"is_management_key\":false}}");
+                refreshed(store);
                 assertFalse("a key OpenRouter knows again is not refused", store.openrouter.rejected());
+                status[0] = 200; answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("type", "choice").put("choice", "navigate").put("confidence", 0.9)));
+                asked.clear();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+                VoiceSteps_wait();
+                assertEquals("asked again once it is known", 1, asked.size());
+                // A management key: its own answer reads (is_management_key), the 디시전 refuses it; said so, not "the key is unknown".
+                keyAnswer[0] = new org.json.JSONObject("{\"data\":{\"label\":\"sk-or-v1-abc...test\",\"usage\":0,\"is_management_key\":true}}");
+                status[0] = 401; answer[0] = new org.json.JSONObject().put("error", new org.json.JSONObject().put("message", "User not found.").put("code", 401));
+                asked.clear(); keyReads.clear();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+                VoiceSteps_wait(); keyChecked(store);
+                assertEquals(1, keyReads.size());
+                assertTrue("a management key is refused", store.openrouter.rejected());
+                assertEquals("관리용 키 · 일반 API 키를 넣어 주세요", store.openrouter.state());
+                assertTrue("the log says management · " + store.phoneLogText(), store.phoneLogText().contains("관리용(Management) 키예요"));
+                refreshed(store);
+                assertTrue("its page read keeps it refused", store.openrouter.rejected());
+                // A key OpenRouter knows, only the 디시전 refusing it (준: "키 잘 작동하는데 왜 안된다그래?"): the key is not called
+                // wrong; the 디시전 waits ten minutes and the log says so, with the key's last four.
+                keyAnswer[0] = new org.json.JSONObject("{\"data\":{\"label\":\"sk-or-v1-abc...test\",\"usage\":0.1,\"is_management_key\":false}}");
+                refreshed(store);
+                assertFalse(store.openrouter.rejected());
+                asked.clear(); keyReads.clear(); llm.clear();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+                VoiceSteps_wait(); keyChecked(store);
+                assertEquals(1, asked.size()); assertEquals(1, keyReads.size()); assertFalse("the free AI took the words", llm.isEmpty());
+                assertFalse("a key OpenRouter knows is not called refused", store.openrouter.rejected());
+                assertTrue("the 디시전 waits", store.openrouter.decisionsDown());
+                assertEquals("연결됨 · 디시전이 이 키를 거절 중", store.openrouter.state());
+                assertTrue("the log says the key is known · " + store.phoneLogText(), store.phoneLogText().contains("키는 OpenRouter가 알아요 · 디시전만 이 키를 거절했어요") && store.phoneLogText().contains("sk-or-v1-…test"));
+                asked.clear(); llm.clear();
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+                VoiceSteps_wait();
+                assertTrue("not asked again while it waits", asked.isEmpty()); assertFalse("the free AI judged", llm.isEmpty());
+                assertTrue("the bubble says the 디시전 refuses for now · " + VoiceControlService.lastTiming.how, VoiceControlService.openRouterNote(store).contains("디시전 거절 중"));
             } finally { OpenRouterAccount.reader = realReader; }
-            status[0] = 200; answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("type", "choice").put("choice", "navigate").put("confidence", 0.9)));
-            asked.clear();
-            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
-            VoiceSteps_wait();
-            assertEquals("asked again once it is known", 1, asked.size());
             // The key gone: nothing goes to OpenRouter; the mode's own AI judges.
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.OPENROUTER).commit();
             assertNotEquals(dev.jun.gyeot.core.DecisionChoice.OPENROUTER, VoiceControlService.judging(store));

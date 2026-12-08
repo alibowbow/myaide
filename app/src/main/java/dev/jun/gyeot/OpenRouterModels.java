@@ -113,7 +113,7 @@ final class OpenRouterModels {
     }
     /** Whether OpenRouter 디시전 can judge: the key is there and a model is picked. */
     /** Whether OpenRouter 디시전 can judge now: a key OpenRouter has not refused, and a model its mode picks. */
-    boolean ready() { return store.openrouter.connected() && !store.openrouter.rejected() && !pick().none(); }
+    boolean ready() { return store.openrouter.connected() && !store.openrouter.rejected() && !store.openrouter.decisionsDown() && !pick().none(); }
 
     /** OpenRouter's answer: its status (0 not reached) and body. */
     record Read(int status, JSONObject body) {}
@@ -149,9 +149,10 @@ final class OpenRouterModels {
         return body -> {
             try { return decide(key, model, images ? body : DecisionPicture.without(body)); }
             catch (DecisionPicture.Refused refused) {
-                // 401 ("User not found."): the key itself, not this request; remembered so no one asks with it again until a
-                // key is saved (OpenRouterAccount.rejected: the page, the menus and 음성조작 say so).
-                if (refused.status == 401) store.openrouter.rejected(refused.getMessage());
+                // 401 ("User not found."): the 디시전 waits, and the key's own answer (free) tells whether OpenRouter does not know the
+                // key, knows it as a management key, or knows it and only the 디시전 refused it (OpenRouterAccount.decisionRefused:
+                // one phone log line with the key's last four; the page, the menus and 음성조작 say which).
+                if (refused.status == 401) store.openrouter.decisionRefused(key, refused.getMessage(), store::phoneLog);
                 throw refused;
             }
         };
@@ -172,7 +173,7 @@ final class OpenRouterModels {
     DecisionPhone.Client judge(String where) {
         String key = store.openrouter.key();
         DecisionRegistry.Pick p = pick();
-        if (key.isBlank() || p.none() || store.openrouter.rejected()) return null;
+        if (key.isBlank() || p.none() || store.openrouter.rejected() || store.openrouter.decisionsDown()) return null;
         return DecisionLog.watched(store, where, DecisionRegistry.OPENROUTER, p.id(), client(key, p.id()));
     }
 
