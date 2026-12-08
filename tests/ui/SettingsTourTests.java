@@ -212,10 +212,11 @@ public class SettingsTourTests {
         });
         whole.finish();
         // It does not grow: on a fresh phone (the two 확인이 필요해요 rows included) it was 2.99 screens and is 2.90 now, a row
-        // shorter and no more (ten of its rows are the AI connections, each with its state); the fold's two columns fit 2.2.
+        // shorter and no more (eleven of its rows are the AI connections, each with its state: Liquid AI's key, 2026-12-08, is
+        // the one row added since, 2.98); the fold's two columns fit 2.2.
         MainActivity a = open(""); ScrollView scroll = ReflectionHelpers.getField(a, "scroll");
         float screens = scroll.getChildAt(0).getHeight() / (float) scroll.getHeight();
-        assertTrue("the home is " + screens + " screens tall (" + size + ")", screens <= (size.equals("fold") ? 2.2f : 2.95f));
+        assertTrue("the home is " + screens + " screens tall (" + size + ")", screens <= (size.equals("fold") ? 2.2f : 3.0f));
         a.finish();
     }
     @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") public void theHomeListsEveryPageOnceOnThePhone() throws Exception { homeRows("phone"); }
@@ -285,7 +286,6 @@ public class SettingsTourTests {
      */
     private static final Set<String> NEEDS_MORE = Set.of(
         "voice/내 목소리 등록", "voice/내 목소리일 때 전화·카톡",                        // 내 목소리만 듣기 on, a voice model
-        "voice/GPT 음성 연결", "voice/GPT 실시간 모델",                                // the voice assistant on GPT 음성
         "github/기본 저장소", "github/저장소 바꾸기 허용", "drive/Drive 파일 수정·정리 허용",  // connected
         "chatgpt/생각 깊이",                                                          // signed in
         "openaiApi/GPT 디시전", "openaiApi/OpenAI 결제·크레딧",                         // a key

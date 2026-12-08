@@ -58,11 +58,19 @@ public final class GeminiProtocol {
         {FLASH_25, "Gemini 2.5 Flash 네이티브 오디오 (미리보기)"}};
     /** The choices: newer Live models the key's list has shown (ModelWatch.geminiLive, "(새 모델)") first, then BUILT_IN_LIVE. */
     public static volatile String[][] LIVE_MODELS = BUILT_IN_LIVE;
-    /** Sets the newer Live models found in the key's model list (none puts the choices back to BUILT_IN_LIVE). */
+    /**
+     * Sets the Live models found in the key's model list (ModelWatch.geminiLive): the ones newer than 4 Live first, then
+     * BUILT_IN_LIVE, then every other Live model the key offers (none puts the choices back to BUILT_IN_LIVE).
+     */
     public static void detectedLive(java.util.List<String[]> found) {
-        java.util.List<String[]> all = new java.util.ArrayList<>();
-        if (found != null) for (String[] model : found) if (model != null && model.length == 2 && !model[0].isBlank()) all.add(model);
+        java.util.List<String[]> newer = new java.util.ArrayList<>(), rest = new java.util.ArrayList<>(), all = new java.util.ArrayList<>();
+        if (found != null) for (String[] model : found) {
+            if (model == null || model.length != 2 || model[0].isBlank()) continue;
+            (ModelWatch.newerLive(model[0], LIVE_4) ? newer : rest).add(model);
+        }
+        all.addAll(newer);
         for (String[] model : BUILT_IN_LIVE) if (all.stream().noneMatch(m -> m[0].equals(model[0]))) all.add(model);
+        for (String[] model : rest) if (all.stream().noneMatch(m -> m[0].equals(model[0]))) all.add(model);
         LIVE_MODELS = all.toArray(new String[0][]);
     }
     public static final String TRANSCRIBE = "gemini-3.5-transcribe-live";

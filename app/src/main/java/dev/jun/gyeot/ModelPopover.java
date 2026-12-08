@@ -44,7 +44,8 @@ final class ModelPopover {
         default String note(String engine) { return ""; }
     }
     private static final String[] ENGINES = dev.jun.gyeot.core.TeamPlan.ENGINES.toArray(new String[0]);
-    private static final int SHOWN = 5;
+    /** More models than this put the list under the menu's own rows. */
+    static final int LONG = 8;
     private final Activity activity;
     private final Ui ui;
     private final AppStore store;
@@ -72,9 +73,14 @@ final class ModelPopover {
     /** Rows of this screen's own under 모델 설정 (메타 레이더's 자동 and 실패하면): {title, value, on, action, picks or null}. */
     private final List<Object[]> extras = new java.util.ArrayList<>();
     /** A row that does one thing (a check when it is the one in effect); the menu closes. */
-    ModelPopover extra(String title, String value, boolean on, Runnable action) { extras.add(new Object[]{title, value, on, action, null}); return this; }
+    ModelPopover extra(String title, String value, boolean on, Runnable action) { extras.add(new Object[]{title, value, on, action, null, false}); return this; }
     /** A row that opens a side card of picks, as 생각 깊이 does; a pick closes the menu. */
-    ModelPopover extraSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks}); return this; }
+    ModelPopover extraSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks, false}); return this; }
+    /**
+     * A side card of picks that heads the menu's rows, above 생각 깊이 and 다른 AI: 음성조작's 디시전 (core/DecisionModels), the
+     * judges of several AIs gathered in one card.
+     */
+    ModelPopover leadSide(String title, String value, List<Pick> picks) { extras.add(new Object[]{title, value, false, null, picks, true}); return this; }
     /** Runs when the model or level already chosen is chosen again (a screen where that means "this one, not the app's pick"). */
     private Runnable same;
     ModelPopover onSame(Runnable then) { same = then; return this; }
@@ -102,6 +108,8 @@ final class ModelPopover {
     /** Changes go through confirm (it runs them, at once or after asking). */
     ModelPopover guarded(Consumer<Runnable> confirm) { this.confirm = confirm == null ? Runnable::run : confirm; return this; }
     void show(View anchor) {
+        // A list a day old is read again (any screen's menu, not only 설정's): the next opening has the newer models.
+        try { store.refreshModelListsIfDue(); } catch (RuntimeException ignored) {}
         main();
         ScrollView scroll = new ScrollView(activity); scroll.setVerticalScrollBarEnabled(false); scroll.addView(card);
         int width = Math.min(ui.dp(264), activity.getResources().getDisplayMetrics().widthPixels - ui.dp(24));
@@ -181,7 +189,7 @@ final class ModelPopover {
 
     // ── Pages ───────────────────────────────────────────────────────────────
 
-    /** The AI's models (a few, the chosen one always among them), then depth, other AIs, everything, team. */
+    /** The AI's models (all of them), then depth, other AIs, everything, team. */
     private void main() {
         card.removeAllViews();
         String engine = selection.engine(), current = selection.model(engine);
@@ -190,18 +198,17 @@ final class ModelPopover {
         card.addView(caption(WorkBook.author(engine) + (price.isEmpty() ? "" : " · " + price)));
         String note = catalog.note(engine);
         if (!note.isEmpty()) { TextView said = ui.text(note, 12, 450, MUTED); said.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(4)); said.setMaxLines(2); card.addView(said); }
-        JSONArray models = catalog.models(engine); int shown = 0; boolean currentShown = false;
-        // Antigravity lists several companies' models (Gemini, Claude, GPT): all of them here, so Claude and GPT are not cut off
-        // after the first few Geminis (준: "안티그래비티에서 제공하는 클로드와 지피티를 선택할 수가 없어").
-        int most = WorkBook.ANTIGRAVITY.equals(engine) ? 12 : SHOWN;
-        for (int i = 0; i < models.length() && shown < most; i++) {
+        JSONArray models = catalog.models(engine); boolean currentShown = false;
+        LinearLayout list = ui.column();
+        // Every model the AI offers, the card scrolling when they are many (준: "항상 모델 고르는 메뉴들을 보면 모델들이 다
+        // 누락되고 있어": the card showed five and kept the rest behind 더 많은 모델·설정; Antigravity twelve).
+        for (int i = 0; i < models.length(); i++) {
             JSONObject model = models.optJSONObject(i); if (model == null) continue;
             String id = model.optString("id");
-            if (shown == most - 1 && !currentShown && !id.equals(current) && contains(models, current)) continue;
-            shown++; currentShown |= id.equals(current);
+            currentShown |= id.equals(current);
             // OpenAI API: each model's price on the key, and that the plan has it too (OpenAiApiModels), quiet on the right.
             String detail = WorkBook.OPENAI.equals(engine) ? apiDetail(model) : "";
-            card.addView(choice(catalog.label(engine, id), detail, marked && id.equals(current), () -> {
+            list.addView(choice(catalog.label(engine, id), detail, marked && id.equals(current), () -> {
                 dismiss();
                 if (!id.equals(selection.model(engine))) confirm.accept(() -> {
                     try { selection.model(engine, id); } catch (Exception e) { store.error(e.getMessage()); return; }
@@ -210,8 +217,12 @@ final class ModelPopover {
                 else if (same != null) same.run();
             }));
         }
-        if (!currentShown && !current.isBlank()) card.addView(choice(catalog.label(engine, current), "", marked, () -> { dismiss(); if (same != null) same.run(); }));
-        card.addView(divider());
+        if (!currentShown && !current.isBlank()) list.addView(choice(catalog.label(engine, current), "", marked, () -> { dismiss(); if (same != null) same.run(); }));
+        // A long list (NVIDIA's, an API key's) goes under 생각 깊이 · 다른 AI · 모델 설정, so they are there without scrolling
+        // past every model; a short one above them, as before.
+        boolean longList = list.getChildCount() > LONG;
+        if (!longList) { card.addView(list); card.addView(divider()); }
+        for (Object[] x : extras) if ((Boolean) x[5]) card.addView(extraRow(x));
         Reasoning.Profile profile = catalog.profile(engine, current);
         if (!current.isBlank() && !profile.efforts.isEmpty()) {
             View[] depthRow = new View[1];
@@ -222,22 +233,25 @@ final class ModelPopover {
         View[] aiRow = new View[1];
         aiRow[0] = row("다른 AI", WorkBook.author(engine), true, () -> openSide(aiRow[0], this::engines));
         card.addView(aiRow[0]);
-        card.addView(row(models.length() > most ? "더 많은 모델·설정" : "모델 설정", "", true, () -> { dismiss(); more.run(); }));
-        if (!extras.isEmpty()) card.addView(divider());
-        for (Object[] x : extras) {
-            String title = (String) x[0], value = (String) x[1];
-            @SuppressWarnings("unchecked") List<Pick> picks = (List<Pick>) x[4];
-            if (picks == null) { Runnable act = (Runnable) x[3]; card.addView(row(title, value, false, (Boolean) x[2], () -> { dismiss(); act.run(); })); continue; }
-            View[] sideRow = new View[1];
-            sideRow[0] = row(title, value, true, () -> openSide(sideRow[0], box -> {
-                box.addView(caption(title));
-                for (Pick p : picks) box.addView(row(p.label(), p.detail(), false, p.on(), () -> { dismiss(); p.action().run(); }));
-            }));
-            card.addView(sideRow[0]);
-        }
+        card.addView(row("모델 설정", "", true, () -> { dismiss(); more.run(); }));
+        boolean under = false;
+        for (Object[] x : extras) if (!(Boolean) x[5]) { if (!under) { card.addView(divider()); under = true; } card.addView(extraRow(x)); }
         // A screen without agent teams (마이튜브) passes no team: no row for it.
         if (team != null) { card.addView(divider()); card.addView(row("에이전트 팀", catalog.team(), true, () -> { dismiss(); team.run(); })); }
+        if (longList) { card.addView(divider()); card.addView(list); }
         resize();
+    }
+    /** One of the screen's own rows: a single action, or a side card of picks. */
+    private View extraRow(Object[] x) {
+        String title = (String) x[0], value = (String) x[1];
+        @SuppressWarnings("unchecked") List<Pick> picks = (List<Pick>) x[4];
+        if (picks == null) { Runnable act = (Runnable) x[3]; return row(title, value, false, (Boolean) x[2], () -> { dismiss(); act.run(); }); }
+        View[] sideRow = new View[1];
+        sideRow[0] = row(title, value, true, () -> openSide(sideRow[0], box -> {
+            box.addView(caption(title));
+            for (Pick p : picks) box.addView(row(p.label(), p.detail(), false, p.on(), () -> { dismiss(); p.action().run(); }));
+        }));
+        return sideRow[0];
     }
     /** The level in effect: the saved one, else the model's default (Claude, which advertises none, thinks at 높음 by default). */
     static String shown(String engine, Reasoning.Profile profile, String saved) {

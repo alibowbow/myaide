@@ -40,16 +40,35 @@ public final class OpenAiVoice {
     public static final String[][] REALTIME_MODELS = {
         {REALTIME, "GPT Realtime 2.1", "추론·도구 결합 · 기본"},
         {REALTIME_MINI, "GPT Realtime 2.1 mini", "더 싸고 빠름"}};
-    /** The saved model when it is one of these, else the default. */
-    public static String realtimeModel(String saved) {
-        for (String[] m : REALTIME_MODELS) if (m[0].equals(saved)) return m[0];
-        return REALTIME;
-    }
+    /**
+     * A realtime talk model's id as the realtime socket takes it (gpt-realtime-2.1, gpt-realtime-mini, gpt-4o-realtime-preview …,
+     * any the account's model list offered: VoiceModels), not one that translates or writes down; the default otherwise.
+     */
+    private static final java.util.regex.Pattern TALK = java.util.regex.Pattern.compile("^gpt-[a-z0-9.-]*realtime[a-z0-9.-]*$");
+    private static final java.util.regex.Pattern NOT_TALK = java.util.regex.Pattern.compile("translate|transcribe|whisper|tts");
+    public static boolean talkModel(String id) { return id != null && TALK.matcher(id).matches() && !NOT_TALK.matcher(id).find(); }
+    /** The saved model when it is a realtime talk model (talkModel), else the default. */
+    public static String realtimeModel(String saved) { return talkModel(saved) ? saved : REALTIME; }
+    /** How a picker names a realtime model: its known name, else the id in words (gpt-realtime-2.1-mini → GPT Realtime 2.1 mini). */
     public static String realtimeName(String model) {
         for (String[] m : REALTIME_MODELS) if (m[0].equals(model)) return m[1];
-        return model == null ? "" : model;
+        return model == null ? "" : modelWords(model);
     }
-    public static boolean realtime(String model) { for (String[] m : REALTIME_MODELS) if (m[0].equals(model)) return true; return false; }
+    /** gpt-realtime-mini-2025-10-06 → GPT Realtime mini 2025-10-06; gpt-4o-realtime-preview → GPT-4o Realtime preview. */
+    public static String modelWords(String id) {
+        java.util.regex.Matcher dated = java.util.regex.Pattern.compile("^(.*?)-(\\d{4}-\\d{2}-\\d{2})$").matcher(id);
+        String base = dated.matches() ? dated.group(1) : id, date = dated.matches() ? " " + dated.group(2) : "";
+        StringBuilder out = new StringBuilder();
+        String[] parts = base.split("-");
+        for (int i = 0; i < parts.length; i++) {
+            String w = parts[i];
+            if (i == 0 && w.equals("gpt") && i + 1 < parts.length && parts[i + 1].matches("\\d.*")) { out.append("GPT-").append(parts[++i]); continue; }
+            if (out.length() > 0) out.append(' ');
+            out.append(w.equals("gpt") ? "GPT" : w.equals("realtime") || w.equals("live") ? Character.toUpperCase(w.charAt(0)) + w.substring(1) : w);
+        }
+        return out + date;
+    }
+    public static boolean realtime(String model) { return talkModel(model); }
     public static String realtimeUrl(String model) { return "wss://api.openai.com/v1/realtime?model=" + realtimeModel(model); }
     /** What the GPT voice connects with: the ChatGPT plan's Codex sign-in (as before), or an OpenAI API key that 준 picked. */
     public static final String LINK_CODEX = "codex", LINK_API = "api";

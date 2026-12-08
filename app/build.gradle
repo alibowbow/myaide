@@ -120,8 +120,9 @@ android {
         // 0.4.791: 퍼레 받아쓰기를 고르기 (Gemini · Whisper · ElevenLabs Scribe · GPT Transcribe · 휴대폰 인식기, 퍼레 두뇌 메뉴의 옆 카드)
         // 0.4.793: 퍼레 두뇌로 고른 AI가 모든 차례를 답함(빠른 두뇌 안 씀, 할 일 글 형식은 이번 묶음만), '주사위 넣어'는 치우기
         // 0.4.794: 퍼레 반응(옷·소품·장난감·주사위·놀이)은 디시전이 골라 먼저 하고 고른 AI에게 사실로 알림, '알아서'는 랜덤, 할 일 여러 줄
-        versionCode 821
-        versionName '0.4.796'
+        // 0.4.797: 음성 대화 모델 고르기(API·구독), 모델 메뉴에 모든 모델, 음성조작 디시전 묶음 + Liquid 디시전(d1.3-ultra, 설정 → Liquid AI), 카톡 작업대 캡처 허용
+        versionCode 822
+        versionName '0.4.797'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

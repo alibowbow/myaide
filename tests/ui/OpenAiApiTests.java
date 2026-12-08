@@ -216,7 +216,11 @@ public class OpenAiApiTests {
         assertNotNull(has(decor, "sk-…wxyz · 따로 과금"));
     }
 
-    /** 음성조작's model menu: GPT 디시전 first under OpenAI API with a key; picked, it is the mode's; none without a key. */
+    /**
+     * 음성조작's model menu: the judges together in one 디시전 card at the head of its rows (준: "음성조작 버블에서 디시전 모델
+     * 바꿀때 불편해 / 디시전끼리 모아줘", "제미나이 디시전 지피티 디시전"), not in their AIs' lists. Without the OpenAI API key GPT
+     * 디시전 says 키 필요 and picking it changes nothing; with it, picked from the card, it is the mode's.
+     */
     private void menu(String suffix) throws Exception {
         subscribed();
         AppStore store = store();
@@ -227,12 +231,24 @@ public class OpenAiApiTests {
         View line = PopupMenuTests.find(a.getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown());
         click(line);
         PopupWindow none = BrowserModelTests.latest();
-        assertNull("not listed without a key", PopupMenuTests.text(none.getContentView(), "GPT 디시전"));
-        none.dismiss(); idle();
+        View noneCard = laidOut(none);
+        assertNull("not among ChatGPT's models", PopupMenuTests.text(noneCard, "GPT 디시전"));
+        View judges = PopupMenuTests.text(noneCard, "디시전");
+        assertNotNull("the 디시전 row", judges);
+        assertNotNull("no key for any judge yet", PopupMenuTests.text(noneCard, "키 필요"));
+        click(row(judges));
+        View noKeyCard = laidOut(BrowserModelTests.latest());
+        View noKey = PopupMenuTests.text(noKeyCard, "GPT 디시전");
+        assertNotNull("GPT 디시전 is there, saying what it needs", noKey);
+        click(row(noKey));
+        assertEquals("picking it without its key changes nothing", "gpt-6.1-sol", ScopedModels.voiceControl(store).model(WorkBook.CHATGPT));
+        assertEquals(WorkBook.CHATGPT, ScopedModels.voiceControl(store).engine());
+        for (PopupWindow w : new PopupWindow[]{BrowserModelTests.latest(), none}) if (w.isShowing()) w.dismiss();
+        idle();
 
         keyed();
         assertTrue(GptDecisions.usable(store));
-        // OpenAI API chosen: its list is the card's (another AI's is in the side card).
+        // OpenAI API chosen: its list is the card's, with no judge in it; the judges are in 디시전.
         scope.chooseEngine(WorkBook.OPENAI); scope.model(WorkBook.OPENAI, "gpt-6-luna");
         List<SpokenModels.Offer> offers = VoiceControlService.offers(store, scope);
         assertTrue("offered by voice too, as OpenAI API's", offers.stream().anyMatch(o -> WorkBook.OPENAI.equals(o.engine()) && OpenAiDecisions.MODEL_ID.equals(o.id()) && "GPT 디시전".equals(o.label())));
@@ -242,21 +258,48 @@ public class OpenAiApiTests {
         click(line);
         PopupWindow menu = BrowserModelTests.latest();
         assertTrue(menu.isShowing());
-        View card = menu.getContentView();
-        card.measure(View.MeasureSpec.makeMeasureSpec(menu.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
-        View gpt = PopupMenuTests.text(card, "GPT 디시전");
-        assertNotNull("listed under OpenAI API", gpt);
+        View card = laidOut(menu);
+        assertNull("not among OpenAI API's models", PopupMenuTests.text(card, "GPT 디시전"));
         View luna = PopupMenuTests.text(card, "GPT-6 Luna");
         assertNotNull("the API's models listed", luna);
-        top(gpt, luna, "first, above the chat models");
+        judges = PopupMenuTests.text(card, "디시전");
+        assertNotNull(judges);
+        View depth = PopupMenuTests.text(card, "다른 AI");
+        top(judges, depth, "디시전 heads the menu's rows");
         assertNotNull("a price beside an API model", PopupMenuTests.find(card, v -> v instanceof TextView t && t.getText().toString().startsWith("$")));
         shot(card, "openai_api_voice_menu" + suffix);
-        click(gpt);
+        click(row(judges));
+        PopupWindow side = BrowserModelTests.latest();
+        View sideCard = laidOut(side);
+        View gemini = PopupMenuTests.text(sideCard, "Gemini 디시전"), gpt = PopupMenuTests.text(sideCard, "GPT 디시전");
+        assertNotNull("Gemini 디시전 in the same card", gemini);
+        assertNotNull("GPT 디시전 in the same card", gpt);
+        top(gemini, gpt, "Gemini 디시전, then GPT 디시전");
+        shot(sideCard, "openai_api_voice_judges" + suffix);
+        click(row(gpt));
         ScopedModels now = ScopedModels.voiceControl(store);
         assertEquals("OpenAI API now", WorkBook.OPENAI, now.engine());
         assertEquals("the mode's choice now", OpenAiDecisions.MODEL_ID, now.model(WorkBook.OPENAI));
         assertEquals("its name on the line", "GPT 디시전", new TeamRoster(store).label(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID));
         assertTrue("no thinking level", new TeamRoster(store).profile(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID).efforts.isEmpty());
+        if (side.isShowing()) side.dismiss();
+        if (menu.isShowing()) menu.dismiss();
+        idle();
+        // Opened again: the row says the judge in use, checked in its card.
+        click(PopupMenuTests.find(page("control").getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown()));
+        View again = laidOut(BrowserModelTests.latest());
+        assertNotNull("the row names the judge in use", PopupMenuTests.find(again, v -> v.isSelected() == false && "디시전, GPT 디시전".equals(String.valueOf(v.getContentDescription()))));
+    }
+    private View laidOut(PopupWindow window) {
+        View card = window.getContentView();
+        card.measure(View.MeasureSpec.makeMeasureSpec(window.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
+        return card;
+    }
+    /** The pressable row a text is in. */
+    private static View row(View text) {
+        View v = text;
+        while (v != null && !v.hasOnClickListeners()) v = v.getParent() instanceof View p ? p : null;
+        return v == null ? text : v;
     }
     @Test public void theVoiceMenuOnAPhone() throws Exception { menu(""); }
     @Config(qualifiers = PopupMenuTests.FOLD)

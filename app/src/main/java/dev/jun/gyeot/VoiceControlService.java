@@ -73,6 +73,22 @@ public final class VoiceControlService extends Service {
     static java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, DecisionPhone.Client> gptDecisions = GptDecisions::client;
     /** The OpenAI API key GPT 디시전 goes with ("" none). */
     static java.util.function.Function<AppStore, String> gptDecisionKey = GptDecisions::key;
+    /** Liquid 디시전 (Liquid AI's d1.3-ultra, LiquidAccount) made from the key; tests put their own. */
+    static java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, DecisionPhone.Client> liquidDecisions = LiquidAccount::client;
+    /** The Liquid key Liquid 디시전 goes with ("" none). */
+    static java.util.function.Function<AppStore, String> liquidDecisionKey = store -> store.liquid.key();
+    /**
+     * Liquid 디시전 as the mode's judge: kept apart from the mode's AI (ScopedModels keeps an AI and its model; Liquid is no AI of
+     * the app's), which stays the one the unsure words go to. Picking any model or judge in the menu clears it (VoiceControlUi).
+     */
+    static final String JUDGE = "voiceControlJudge";
+    static boolean liquidChosen(AppStore store) { return dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(store.settings.getString(JUDGE, "")); }
+    static void judge(AppStore store, String id) {
+        if (id == null || id.isEmpty()) { if (store.settings.contains(JUDGE)) store.settings.edit().remove(JUDGE).apply(); }
+        else store.settings.edit().putString(JUDGE, id).apply();
+    }
+    /** Liquid 디시전 judges now: chosen and its key is there (a key deleted leaves the mode's AI judging). */
+    static boolean liquidJudging(AppStore store) { return liquidChosen(store) && store.liquid.connected(); }
     /** The Gemini key 디시전 goes with (the saved key, else the 작업창 key; "" none). */
     static java.util.function.Function<AppStore, String> decisionKey = store -> {
         try { String k = store.secrets.get(); return k == null || k.isBlank() ? store.secrets.workKey() : k; } catch (Exception unreadable) { return ""; }
@@ -967,16 +983,17 @@ public final class VoiceControlService extends Service {
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { failed(e.getMessage(), ""); return; }
         String engine = VoiceControl.engine(scope.engine(), ScopedModels.voiceConnections(store));
-        if (engine.isEmpty()) { failed(VoiceControl.NO_AI, ""); return; }
-        String model = scope.model(engine), effort = scope.effort(engine, model);
-        String who = shortName(engine, model);
+        boolean liquid = liquidJudging(store);
+        if (engine.isEmpty() && !liquid) { failed(VoiceControl.NO_AI, ""); return; }
+        String model = liquid ? dev.jun.gyeot.core.LiquidDecisions.MODEL_ID : scope.model(engine), effort = liquid ? "" : scope.effort(engine, model);
+        String who = liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : shortName(engine, model);
         stage(VoiceSteps.Stage.THINKING, who);
         String input = VoiceControl.input(moment(nav), words);
         String answer;
         t.asked = clock.getAsLong(); t.how = who;
         try {
-            if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(engine, model)) {
-                answer = decision(WorkBook.gpt(engine), words, input, mine, t, navigating);
+            if (liquid || dev.jun.gyeot.core.OpenAiDecisions.isDecision(engine, model)) {
+                answer = decision(liquid ? JUDGE_LIQUID : WorkBook.gpt(engine) ? JUDGE_GPT : JUDGE_GEMINI, words, input, mine, t, navigating);
                 if (answer == null) return;
                 if (answer == UNSURE) {
                     // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
@@ -992,7 +1009,7 @@ public final class VoiceControlService extends Service {
                     // GPT 디시전 is ChatGPT's choice in this mode: when the subscription takes the words, its own model writes them.
                     if (dev.jun.gyeot.core.OpenAiDecisions.isDecision(free, freeModel)) freeModel = new TeamRoster(store).selected(free);
                     who = shortName(free, freeModel);
-                    store.phoneLog("  · 음성조작 " + (WorkBook.gpt(engine) ? "GPT " : "") + "디시전 확신 없음 → " + who);
+                    store.phoneLog("  · 음성조작 " + (liquid ? "Liquid " : WorkBook.gpt(engine) ? "GPT " : "") + "디시전 확신 없음 → " + who);
                     stage(VoiceSteps.Stage.THINKING, who); t.how = DECISION + "→" + who;
                     answer = llm(free, freeModel, scope.effort(free, freeModel), input, mine);
                 }
@@ -1324,22 +1341,26 @@ public final class VoiceControlService extends Service {
      * VoiceControl.decide, or null when it was done here (a tap on the screen in front) or nothing is to be done.
      */
     /** gpt: GPT 디시전 (OpenAI's Decisions API) rather than Gemini's; the same options, the same reading of the answer. */
-    private String decision(boolean gpt, String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
-        String key = gpt ? gptDecisionKey.apply(store) : decisionKey.apply(store);
+    /** Which judge decides: Gemini 디시전, GPT 디시전 (OpenAI API's key) or Liquid 디시전 (Liquid's key). */
+    static final int JUDGE_GEMINI = 0, JUDGE_GPT = 1, JUDGE_LIQUID = 2;
+    private String decision(int judge, String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
+        boolean gpt = judge == JUDGE_GPT, liquid = judge == JUDGE_LIQUID;
+        String key = liquid ? liquidDecisionKey.apply(store) : gpt ? gptDecisionKey.apply(store) : decisionKey.apply(store);
+        if (liquid && (key == null || key.isBlank())) { store.phoneLog("  · 음성조작 · Liquid 키를 읽지 못해 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI · 무료 AI가 판단"); return UNSURE; }
         if (key == null || key.isBlank()) {
             // GPT 디시전 with its key deleted (설정 → ChatGPT's 지우기 says so): the free AI judges, the log says where the key goes.
             if (gpt) { store.phoneLog("  · 음성조작 · OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요 · 무료 AI가 판단"); return UNSURE; }
             failed("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", "");
             return null;
         }
-        String which = gpt ? "GPT " : "";
+        String which = liquid ? "Liquid " : gpt ? "GPT " : "";
         if (apps == null) apps = launcherApps();
         JSONObject screen = screen(words);
         List<String> settings = new ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids());
         FrontAgent.Entry here = front;
         VoiceDecision.Options options = VoiceDecision.options(words, apps, screen, settings, navigating, here == null ? "" : here.name, here != null && here.drives);
         JSONObject response;
-        try { response = (gpt ? gptDecisions : decisions).apply(key, cancel).decide(VoiceDecision.request(input, options)); }
+        try { response = (liquid ? liquidDecisions : gpt ? gptDecisions : decisions).apply(key, cancel).decide(VoiceDecision.request(input, options)); }
         catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
         catch (Exception failed) {
             // Decisions did not answer (its 8 s, the network, the key's quota): the words are not lost, the free AI judges.
@@ -1601,7 +1622,8 @@ public final class VoiceControlService extends Service {
         List<SpokenModels.Offer> offers = offers(store, scope);
         SpokenModels.Offer current = null;
         String engine = scope.engine();
-        if (!engine.isBlank()) for (SpokenModels.Offer o : offers) if (o.engine().equals(engine) && o.id().equals(scope.model(engine))) current = o;
+        if (liquidJudging(store)) { for (SpokenModels.Offer o : offers) if (dev.jun.gyeot.core.DecisionModels.LIQUID.equals(o.engine())) current = o; }
+        else if (!engine.isBlank()) for (SpokenModels.Offer o : offers) if (o.engine().equals(engine) && o.id().equals(scope.model(engine))) current = o;
         setModel(words, SpokenModels.match(words, offers, current));
     }
     /** The model (or level) matched, set, read back and said; a question of several names asked aloud, its names kept for the answer. */
@@ -1612,8 +1634,12 @@ public final class VoiceControlService extends Service {
         try {
             switch (r.kind()) {
                 case CHANGED -> {
-                    scope.chooseEngine(r.offer().engine()); scope.model(r.offer().engine(), r.offer().id());
-                    if (!r.effort().isEmpty()) scope.effort(r.offer().engine(), r.offer().id(), r.effort());
+                    if (dev.jun.gyeot.core.DecisionModels.LIQUID.equals(r.offer().engine())) judge(store, dev.jun.gyeot.core.DecisionChoice.LIQUID);
+                    else {
+                        scope.chooseEngine(r.offer().engine()); scope.model(r.offer().engine(), r.offer().id());
+                        if (!r.effort().isEmpty()) scope.effort(r.offer().engine(), r.offer().id(), r.effort());
+                        judge(store, "");
+                    }
                 }
                 case EFFORT -> scope.effort(r.offer().engine(), r.offer().id(), r.effort());
                 default -> {}
@@ -1623,9 +1649,10 @@ public final class VoiceControlService extends Service {
         // "바꿨어요" from the name heard while the button kept the old model): the choice read back, and who answers the next words.
         String said = r.say();
         if (r.kind() == SpokenModels.Kind.CHANGED) {
-            String chosen = shortName(r.offer().engine(), r.offer().id());
+            boolean liquid = dev.jun.gyeot.core.DecisionModels.LIQUID.equals(r.offer().engine());
+            String chosen = liquid ? dev.jun.gyeot.core.LiquidDecisions.LABEL : shortName(r.offer().engine(), r.offer().id());
             boolean kept;
-            try { ScopedModels now = ScopedModels.voiceControl(store); kept = r.offer().engine().equals(now.engine()) && r.offer().id().equals(now.model(r.offer().engine())); }
+            try { ScopedModels now = ScopedModels.voiceControl(store); kept = liquid ? liquidJudging(store) : !liquidChosen(store) && r.offer().engine().equals(now.engine()) && r.offer().id().equals(now.model(r.offer().engine())); }
             catch (Exception unreadable) { kept = false; }
             String answering = modelShort();
             said = VoiceControl.changedLine(said, chosen, answering, kept);
@@ -1655,6 +1682,8 @@ public final class VoiceControlService extends Service {
             if (WorkBook.GEMINI.equals(engine) && decisionUsable(store)) out.add(new SpokenModels.Offer(engine, DecisionPhone.MODEL, "Gemini " + DECISION, List.of()));
             if (WorkBook.OPENAI.equals(engine) && GptDecisions.usable(store)) out.add(new SpokenModels.Offer(engine, dev.jun.gyeot.core.OpenAiDecisions.MODEL_ID, dev.jun.gyeot.core.OpenAiDecisions.LABEL, List.of()));
         }
+        // Liquid 디시전 on its own key (no AI of the app's: kept apart, VoiceControlService.JUDGE).
+        if (store.liquid.connected()) out.add(new SpokenModels.Offer(dev.jun.gyeot.core.DecisionModels.LIQUID, dev.jun.gyeot.core.LiquidDecisions.MODEL_ID, dev.jun.gyeot.core.LiquidDecisions.LABEL, List.of()));
         return out;
     }
     /** Gemini 디시전's short name (the bubble says it while it judges). */
@@ -1662,11 +1691,13 @@ public final class VoiceControlService extends Service {
     /** Gemini 디시전 can be picked: a Gemini key is saved (its requests are paid: never picked by the mode itself). */
     static boolean decisionUsable(AppStore store) { return store.secrets.hasKey() || store.secrets.hasWorkKey(); }
     private String modelLabel() {
+        if (liquidJudging(store)) return dev.jun.gyeot.core.LiquidDecisions.LABEL;
         try { ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)); return e.isEmpty() ? "AI 없음" : shortName(e, s.model(e)); }
         catch (Exception unknown) { return "AI 없음"; }
     }
     /** The model's name, tiny in the bubble. */
     private String modelShort() {
+        if (liquidJudging(store)) return dev.jun.gyeot.core.LiquidDecisions.LABEL;
         try { ScopedModels s = ScopedModels.voiceControl(store); String e = VoiceControl.engine(s.engine(), ScopedModels.voiceConnections(store)); return e.isEmpty() ? "" : shortName(e, s.model(e)); }
         catch (Exception unknown) { return ""; }
     }

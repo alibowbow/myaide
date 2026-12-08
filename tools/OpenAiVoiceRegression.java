@@ -30,7 +30,12 @@ public final class OpenAiVoiceRegression {
     private static void realtime() {
         check(OpenAiVoice.realtimeModel("").equals("gpt-realtime-2.1"), "the default");
         check(OpenAiVoice.realtimeModel("gpt-realtime-2.1-mini").equals("gpt-realtime-2.1-mini"), "mini kept");
-        check(OpenAiVoice.realtimeModel("gpt-4o-realtime").equals("gpt-realtime-2.1"), "an unknown one is the default");
+        // Any realtime model a list offered is kept (준: "저 모델들이 엄청 많을텐데 다 누락"); what is no realtime model is the default.
+        check(OpenAiVoice.realtimeModel("gpt-4o-realtime-preview").equals("gpt-4o-realtime-preview"), "an older realtime model kept");
+        check(OpenAiVoice.realtimeModel("gpt-4o-transcribe").equals("gpt-realtime-2.1"), "a transcriber is no talk: the default");
+        check(OpenAiVoice.realtimeModel("gpt-realtime-translate").equals("gpt-realtime-2.1"), "the translator is no talk: the default");
+        check(OpenAiVoice.realtimeModel("gpt-live-1.1-codex").equals("gpt-realtime-2.1"), "GPT-Live is its own protocol: the default");
+        check(OpenAiVoice.realtimeName("gpt-4o-realtime-preview").equals("GPT-4o Realtime preview"), "a listed one's name · " + OpenAiVoice.realtimeName("gpt-4o-realtime-preview"));
         check(OpenAiVoice.realtimeUrl("gpt-realtime-2.1-mini").equals("wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini"), "the socket of mini");
         check(OpenAiVoice.realtimeUrl(null).equals(RealtimeVoice.Kind.GPT.url()), "the default socket is the one GPT always used");
         check(RealtimeVoice.Kind.GPT.model.equals(OpenAiVoice.REALTIME), "the voice's own model is the default");

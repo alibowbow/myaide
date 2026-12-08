@@ -919,6 +919,12 @@ if __name__ == '__main__':
     decisions.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', decisions, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DecisionsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (decisions, *jars))), 'dev.jun.gyeot.core.DecisionsRegression'])
+    # 음성 대화's models (core/VoiceModels) by how they are paid for, every model a list offers (OpenAI's voice models, Grok's
+    # chat and voice models, Gemini's Live models, NVIDIA's without a cap).
+    voice_models = BUILD / 'voice-models-checks'
+    voice_models.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', voice_models, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/VoiceModelsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (voice_models, *jars))), 'dev.jun.gyeot.core.VoiceModelsRegression'])
     # 음성 대화 · 조작 as one (core/DecisionChoice, core/TalkSpoken): 폰 조작 디시전 with each voice and key (AUTO pairs GPT's voice
     # with GPT 디시전, never the paid key by itself), and the words said in a talk that change its model, level, voice or decision.
     talk_voice = BUILD / 'talk-voice-checks'

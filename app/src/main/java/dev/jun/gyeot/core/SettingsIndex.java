@@ -45,6 +45,7 @@ public final class SettingsIndex {
         page("typecast", "타입캐스트", "AI 연결", "Typecast, 퍼레 목소리, 음성 합성, TTS, 캐릭터 목소리, API 키"),
         // ElevenLabs (core/Scribe): 음성조작 모드's Scribe speech to text, its key here.
         page("elevenlabs", "ElevenLabs", "AI 연결", "일레븐랩스, 일레븐 랩스, 스크라이브, Scribe, 받아쓰기, 음성 인식, Speech to Text, STT, API 키, 크레딧"),
+        page("liquid", "Liquid AI", "AI 연결", "리퀴드, 리퀴드 AI, Liquid, Liquid 디시전, 리퀴드 디시전, d1.3-ultra, 디시전, 디시전 모델, Decisions, API 키"),
         page("ai", "AI 역할", "AI 활용", "두뇌, 외부 두뇌, Gemini Flash, 생각, 코드 실행, 파일 만들기, 그림 그리기, 이미지, 자동 분류, 웹 검색, 출처, 작업 기능, 분석"),
         page("connectors", "커넥터", "AI 활용", "연결, 서비스, MCP, 마이아카이브, 서재, 네이버 길안내, 지도, Runpod, 런팟, TradingView, 트레이딩뷰, 커넥터 추가, 토큰"),
         page("github", "GitHub", "AI 활용 › 커넥터", "깃허브, 깃헙, 저장소, 레포, repo, 기본 저장소, 토큰, PR, 병합, 머지"),
@@ -54,7 +55,7 @@ public final class SettingsIndex {
         page("usage", "사용량 · 남은 한도", "AI 활용", "사용량, 토큰, 캐시, 한도, 요금, 비용, 예상 비용, 요금표, 원화, 달러, 두뇌 배분, 막히면 다음 모델, 대체 모델, 기기 안, 초기화, 5시간, 주간"),
         // 음성 대화 · 조작 (준: "설정메뉴도 음성조작과 음성대화가 한군데서 일괄적으로 정리할 수 있게"): the talk, 폰 조작 디시전 and
         // 음성조작 모드 on one page; 통역 · 받아쓰기 apart ("통역과 받아쓰기 등은 따로"). The old names find them still.
-        page("voice", "음성 대화 · 조작", "음성 비서", "목소리와 대화, 음성조작 모드, 음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 에코, 인사, 자동 종료, 작게 말해도, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림, GPT 음성, GPT 실시간, gpt-realtime, 리얼타임, mini, 미니, GPT-Live, OpenAI API 키, "
+        page("voice", "음성 대화 · 조작", "음성 비서", "목소리와 대화, 음성조작 모드, 음성, 목소리, 보이스, 말투, 음성 모델, 음성 엔진, GPT 음성 연결, GPT 실시간 모델, GPT Realtime, GPT-Live, Grok 음성, Grok Voice, 음성 API, 음성 구독, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 에코, 인사, 자동 종료, 작게 말해도, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림, GPT 음성, GPT 실시간, gpt-realtime, 리얼타임, mini, 미니, GPT-Live, OpenAI API 키, "
             + "폰 조작 디시전, 디시전, Gemini 디시전, GPT 디시전, Gemini 디시전으로 빠르게 조작, 빠르게 조작, 폰유즈, "
             + "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, GPT Transcribe, gpt-transcribe, GPT 받아쓰기, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성, 전화, 카톡"),
         page("interpret", "통역 · 받아쓰기", "음성 비서", "통역, 번역, 언어, 통역 언어, 통역 엔진, GPT 통역, Realtime Translate, 리얼타임 번역, Live Translate, 라이브 번역, 받아쓰기, 받아쓰기 모델, 녹음 받아쓰기, 회의 받아쓰기, 음성 인식, Transcribe, Whisper, 위스퍼, Scribe, 스크라이브, GPT Transcribe"),
@@ -75,7 +76,7 @@ public final class SettingsIndex {
         page("update", "업데이트", "앱", "새 버전, 설치, 버전, 릴리스, 릴리스 페이지, 삼성, 보안 위험 자동 차단, 설치가 안 될 때, 업데이트 확인용 토큰"),
         page("about", "정보", "앱", "버전, 오류, 진단 보고서, 미디어 연결 점검, 퍼레 자동 점검, 문제 해결, 개인용 시제품"),
 
-        setting("voice", "음성 모델", "음성 대화 · 조작 › 음성 모델"),
+        setting("voice", "음성 모델", "음성 대화 · 조작 › 음성 대화"),
         setting("voice", "검색 담당", "음성 대화 · 조작 › 검색"),
         setting("voice", "정밀 자막 함께 사용", "음성 대화 · 조작 › 듣기"),
         setting("voice", "말이 없으면 자동 종료", "음성 대화 · 조작 › 듣기"),
@@ -85,8 +86,6 @@ public final class SettingsIndex {
         // OpenAI's voice models on the API key (core/OpenAiVoice): the interpreter's engine, and on GPT 음성 its connection and model.
         setting("interpret", "통역 엔진", "통역 · 받아쓰기 › 통역 엔진"),
         setting("interpret", "받아쓰기 모델", "통역 · 받아쓰기 › 받아쓰기 모델"),
-        setting("voice", "GPT 음성 연결", "음성 대화 · 조작 › 연결"),
-        setting("voice", "GPT 실시간 모델", "음성 대화 · 조작 › 연결"),
         setting("voice", "목소리 크기", "음성 대화 · 조작 › 말하기와 알림"),
         setting("voice", "말투", "음성 대화 · 조작 › 목소리"),
         setting("voice", "폰 조작 디시전", "음성 대화 · 조작 › 폰 조작"),

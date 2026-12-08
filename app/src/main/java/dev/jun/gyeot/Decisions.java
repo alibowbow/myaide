@@ -27,7 +27,7 @@ final class Decisions {
     }
     /** What the choice comes to for a talk with this voice (null: no voice — 퍼레, 음성조작, a macro). */
     static DecisionChoice.Resolved resolve(AppStore store, RealtimeVoice.Kind voice) {
-        return DecisionChoice.resolve(chosen(store), voiceName(voice), geminiKey(store), GptDecisions.usable(store), controlGpt(store));
+        return DecisionChoice.resolve(chosen(store), voiceName(voice), geminiKey(store), GptDecisions.usable(store), controlGpt(store), store.liquid.connected());
     }
     /** The talk's voice as DecisionChoice names it: null is Gemini Live in a talk; for no talk use resolve(store, null) with talk false. */
     static String voiceName(RealtimeVoice.Kind voice) {
@@ -35,7 +35,7 @@ final class Decisions {
     }
     /** For work with no voice (퍼레's phone jobs, a macro): AUTO matches nothing but the keys. */
     static DecisionChoice.Resolved resolveQuiet(AppStore store) {
-        return DecisionChoice.resolve(chosen(store), "", geminiKey(store), GptDecisions.usable(store), controlGpt(store));
+        return DecisionChoice.resolve(chosen(store), "", geminiKey(store), GptDecisions.usable(store), controlGpt(store), store.liquid.connected());
     }
 
     static boolean geminiKey(AppStore store) { return store.secrets.hasKey() || store.secrets.hasWorkKey(); }
@@ -55,6 +55,11 @@ final class Decisions {
     /** The client for a resolved choice (null when it is off or its key cannot be read). surface: UsageLedger's, for GPT's bill. */
     static DecisionPhone.Client client(AppStore store, DecisionChoice.Resolved resolved, String surface, AtomicReference<Runnable> cancel) {
         if (resolved == null || !resolved.on()) return null;
+        if (resolved.liquid()) {
+            // Liquid 디시전 on 준's Liquid key (its spending is on Liquid's console: the app does not count it).
+            String key = store.liquid.key();
+            return key.isBlank() ? null : LiquidAccount.client(key, cancel);
+        }
         if (resolved.gpt()) {
             String key = GptDecisions.key(store);
             if (key.isBlank()) return null;

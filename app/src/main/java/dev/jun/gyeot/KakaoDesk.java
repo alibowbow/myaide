@@ -141,15 +141,18 @@ final class KakaoDesk {
             chip.setGravity(Gravity.CENTER); chip.setContentDescription("카톡 작업대 열기");
             chip.setBackground(ui.shape(Ui.INDIGO, 18)); chip.setElevation(ui.dp(5));
             chip.setOnClickListener(v -> showPanel());
-            WindowManager.LayoutParams p = params(ui.dp(44), ui.dp(44), false);
+            WindowManager.LayoutParams p = params(ui.dp(44), ui.dp(44));
             p.y = ui.dp(handleY()); handle = chip; wm.addView(chip, p);
             makeDraggable(chip, p);
         } catch (RuntimeException unavailable) { hide(); }
     }
 
-    private WindowManager.LayoutParams params(int width, int height, boolean secure) {
+    /**
+     * The handle, the panel and the status strip: never FLAG_SECURE (준: "카카오 팝업톡기능 캡쳐나 녹화 막지 말아줘"): a
+     * secure window left a black box in his screenshots and screen recordings (this app's and the phone's own) over KakaoTalk.
+     */
+    private WindowManager.LayoutParams params(int width, int height) {
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
-        if (secure) flags |= WindowManager.LayoutParams.FLAG_SECURE;
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             flags, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.START | Gravity.BOTTOM; p.x = ui.dp(8); return p;
@@ -206,7 +209,7 @@ final class KakaoDesk {
         int width = Math.min(ui.dp(328), Math.max(ui.dp(220), screen[0] - ui.dp(38)));
         int height = Math.min(ui.dp(400), Math.max(ui.dp(220), screen[1] / 2));
         panel = box;
-        WindowManager.LayoutParams layout = params(width, Math.min(height, ui.dp(224)), true);
+        WindowManager.LayoutParams layout = params(width, Math.min(height, ui.dp(224)));
         layout.y = ui.dp(panelBottom(224));
         try { wm.addView(box, layout); log.add(Action.DESK, State.OPEN); drawMenu(); }
         catch (RuntimeException refused) { collapse(); }
@@ -689,7 +692,7 @@ final class KakaoDesk {
             // Release input focus to Kakao. A non-interactive strip cannot capture a tap meant for a chat control.
             var status=ui.text(name+" · 카톡 화면 확인 중",12,650,Color.WHITE);
             status.setGravity(Gravity.CENTER); status.setBackground(ui.shape(Ui.INDIGO,12));
-            var strip=params(ui.dp(175),ui.dp(28),true); strip.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            var strip=params(ui.dp(175),ui.dp(28)); strip.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             strip.gravity=Gravity.TOP|Gravity.START; strip.y=ui.dp(6);
             handle=status;
             try { wm.addView(status,strip); } catch (RuntimeException detached) { hide(); return; }

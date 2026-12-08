@@ -69,20 +69,10 @@ public final class TalkQuickActivity extends Activity {
     private String decisionLabel() {
         return DecisionChoice.shown(Decisions.chosen(store), Decisions.resolve(store, store.assistantRealtime()));
     }
-    /** The models: Gemini Live's, then GPT 음성 and Grok 음성 (with what they need when they cannot open). */
+    /** The models, by how they are paid for (VoiceModelMenu, the same as 설정's): API and 구독, each group's models beside it. */
     private void models(Ui ui, LinearLayout row) {
         Ui.Menu card = ui.menu("음성 모델");
-        SpokenModels.Offer now = TalkChoices.current(store);
-        for (SpokenModels.Offer o : TalkChoices.models(store)) {
-            RealtimeVoice.Kind kind = TalkChoices.GPT_OFFER.equals(o.id()) ? RealtimeVoice.Kind.GPT : TalkChoices.GROK_OFFER.equals(o.id()) ? RealtimeVoice.Kind.GROK : null;
-            String label = o.label() + (kind != null && !VoiceCredentials.usable(store, kind) ? " · 로그인 필요" : "");
-            card.choice(label, now != null && now.id().equals(o.id()), () -> {
-                String failed = TalkChoices.pickModel(store, o, "");
-                if (!failed.isEmpty()) { store.error(failed); return; }
-                Ui.Menu.value(row, null, TalkChoices.modelLabel(store));
-                refresh();
-            });
-        }
+        VoiceModelMenu.groups(ui, this, store, card, () -> { Ui.Menu.value(row, null, TalkChoices.modelLabel(store)); refresh(); });
         card.show(row);
     }
     private void depths(Ui ui, LinearLayout row) {
@@ -109,6 +99,7 @@ public final class TalkQuickActivity extends Activity {
         for (String id : DecisionChoice.IDS) card.choice(DecisionChoice.label(id) + " · " + DecisionChoice.about(id), id.equals(chosen), () -> {
             Decisions.choose(store, id);
             if (DecisionChoice.GPT.equals(id) && !GptDecisions.usable(store)) store.error("GPT 디시전은 OpenAI API 키로 써요 · 설정 → OpenAI API에서 넣어 주세요");
+            if (DecisionChoice.LIQUID.equals(id) && !store.liquid.connected()) store.error("Liquid 디시전은 Liquid API 키로 써요 · 설정 → AI 연결 → Liquid AI에서 넣어 주세요");
             Ui.Menu.value(row, null, decisionLabel());
         });
         card.show(row);

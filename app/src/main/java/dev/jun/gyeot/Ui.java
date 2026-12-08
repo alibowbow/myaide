@@ -910,6 +910,11 @@ final class Ui {
         }
         /** Closed without a pick (outside, back, ✕): the sheet's OnCancelListener. */
         Menu onCancel(Runnable act) { sheet.setOnCancelListener(d -> act.run()); return this; }
+        /** A small name over a group of rows (음성 모델's "API" and "구독"): not a row, nothing to press. */
+        Menu section(String name) {
+            TextView label = text(name, 12, 600, MUTED); label.setSingleLine(true); label.setPadding(dp(16), dp(8), dp(16), dp(2));
+            label.setAccessibilityHeading(true); rows.addView(label, new LinearLayout.LayoutParams(-1, -2)); return this;
+        }
         /** A thin line between groups of rows (e.g. before 지우기). */
         Menu line() {
             View line = new View(context); line.setBackgroundColor(SEPARATOR);

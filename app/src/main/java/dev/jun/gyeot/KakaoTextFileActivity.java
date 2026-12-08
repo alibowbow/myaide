@@ -8,7 +8,6 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -38,7 +37,6 @@ public final class KakaoTextFileActivity extends Activity {
     private static final int CACHE_CHARS = 4_000_000;
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ui = new Ui(this); log = new KakaoDeskLog(this);
         var box = ui.column(); box.setBackgroundColor(Ui.BG);
         box.setOnApplyWindowInsetsListener((v, insets) -> {

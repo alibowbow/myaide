@@ -395,7 +395,7 @@ final class BuddyHands {
             // goes on in the same run when 준's ChatGPT subscription is connected (never an API key), as on a voice call
             // (DecisionPhone.Takeover). With none, the hand-back ends the job as not done, with why.
             dev.jun.gyeot.core.DecisionPhone.Model decision = decisions
-                ? new dev.jun.gyeot.core.DecisionPhone.Model(choice.gpt() ? Decisions.client(store, choice, UsageLedger.BUDDY, abort) : decisionClient.apply(Decisions.geminiSecret(store), abort), decisionGoal, "", line -> store.phoneLog("  · " + line)) : null;
+                ? new dev.jun.gyeot.core.DecisionPhone.Model(choice.gpt() || choice.liquid() ? Decisions.client(store, choice, UsageLedger.BUDDY, abort) : decisionClient.apply(Decisions.geminiSecret(store), abort), decisionGoal, "", line -> store.phoneLog("  · " + line)) : null;
             java.util.function.Supplier<dev.jun.gyeot.core.PhoneAgent.Model> next = () -> {
                 try {
                     if (!store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;

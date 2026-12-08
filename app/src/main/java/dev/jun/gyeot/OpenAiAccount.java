@@ -393,6 +393,13 @@ final class OpenAiAccount {
         if (speedEpoch().equals(settings.getString(key("ModelsEpoch"), "")) && at > 0 && now >= at && now - at < MODELS_TTL_MS) return;
         requestModels(false);
     }
+    /**
+     * The voice models this account's list offered ({id, name}: GPT-Live and the realtime talk models, OpenAiProtocol.voiceModels),
+     * for the voice pickers; empty before the list was read (the pickers then show their built-in names).
+     */
+    JSONArray voiceModels() {
+        try { return new JSONArray(settings.getString(key("VoiceModels"), "[]")); } catch (Exception broken) { return new JSONArray(); }
+    }
     void refreshModelsAsync() { requestModels(true); }
     private void requestModels(boolean force) {
         if (!connected()) return;
@@ -425,7 +432,8 @@ final class OpenAiAccount {
                 if (!epoch.equals(speedEpoch())) return;
                 synchronized (modelSelectionLock) {
                     String selected = model();
-                    settings.edit().putString(key("Models"), catalog.toString()).putLong(key("ModelsAt"), System.currentTimeMillis())
+                    settings.edit().putString(key("Models"), catalog.toString()).putString(key("VoiceModels"), OpenAiProtocol.voiceModels(body).toString())
+                        .putLong(key("ModelsAt"), System.currentTimeMillis())
                         .putString(key("ModelsEpoch"), epoch).putString(key("Model"), OpenAiProtocol.refreshedModel(selected, catalog)).apply();
                 }
                 modelsError = "";

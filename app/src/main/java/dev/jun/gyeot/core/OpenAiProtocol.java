@@ -807,11 +807,14 @@ public final class OpenAiProtocol {
             JSONObject entry = data.optJSONObject(i);
             String id = entry == null ? "" : entry.optString("model", entry.optString("id"));
             // Keep general text models; audio, image, embedding and moderation endpoints cannot answer a Responses text request.
-            if ((id.startsWith("gpt-") || id.matches("o\\d.*")) && !id.matches(".*(audio|realtime|tts|transcribe|image|embedding|moderation|search|instruct).*") && !entry.optBoolean("hidden") && !ModelIds.gptUnlisted(id) && !entries.containsKey(id)) {
+            // chatgpt-… and codex-… answer Responses too (준: "항상 모델 고르는 메뉴들을 보면 모델들이 다 누락되고 있어").
+            if ((id.startsWith("gpt-") || id.matches("o\\d.*") || id.startsWith("chatgpt-") || id.startsWith("codex-")) && !id.matches(".*(audio|realtime|tts|transcribe|image|embedding|moderation|search|instruct).*") && !entry.optBoolean("hidden") && !ModelIds.gptUnlisted(id) && !entries.containsKey(id)) {
                 ids.add(id); entries.put(id, entry);
             }
         }
-        ids.sort(java.util.Comparator.reverseOrder());
+        // Newest first by the number in the name (gpt-6.2 before gpt-6.1 before o5), not backwards by letters: that put every
+        // o-model before every GPT.
+        ids.sort(java.util.Comparator.comparingDouble((String id) -> -apiVersion(id)).thenComparing(java.util.Comparator.reverseOrder()));
         for (String id : ids) {
             String name = modelName(id, entries.get(id).optString("displayName", entries.get(id).optString("display_name")));
             // An API key's list names nothing: "gpt-6-luna" reads "GPT-6 Luna" (OpenAiApiModels.name).
@@ -819,10 +822,57 @@ public final class OpenAiProtocol {
         }
         return result;
     }
+    /** gpt-6.2-sol → 6.2, o5-pro → 0.5 (after the GPTs), chatgpt-… / codex-… → 0. */
+    static double apiVersion(String id) {
+        java.util.regex.Matcher gpt = java.util.regex.Pattern.compile("^gpt-(\\d+(?:\\.\\d+)?)").matcher(id == null ? "" : id);
+        if (gpt.find()) return Double.parseDouble(gpt.group(1));
+        java.util.regex.Matcher o = java.util.regex.Pattern.compile("^o(\\d+)").matcher(id == null ? "" : id);
+        return o.find() ? Integer.parseInt(o.group(1)) / 10.0 : 0;
+    }
     /** Account catalog remains authoritative; this only names a known ID when no useful label is supplied. */
     private static String modelName(String id, String advertised) {
         if (advertised != null && !advertised.isBlank() && !advertised.equals(id)) return advertised;
         return switch (id == null ? "" : id) { case "gpt-6.1-terra" -> "GPT-6.1 Terra"; case "gpt-6.2-sol" -> "GPT-6.2 Sol"; case "gpt-6.2-astra" -> "GPT-6.2 Astra"; default -> id; };
+    }
+    /**
+     * The voice models either catalog offers, newest first ({id, name}), kept beside the text list for the voice pickers (준:
+     * "API모델들은 다 어디가고", "항상 모델 고르는 메뉴들을 보면 모델들이 다 누락되고 있어": models() leaves them out of the text
+     * pickers, and nothing kept them, so the voice menu only had two built-in names). GPT-Live (gpt-live-*) and the realtime
+     * talk models (OpenAiVoice.talkModel); a dated snapshot is folded into its model when that is listed too. Translate,
+     * transcribe and speech models have pickers of their own.
+     */
+    public static JSONArray voiceModels(JSONObject body) {
+        List<String[]> found = new ArrayList<>();
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        JSONArray plan = body == null ? null : body.optJSONArray("models");
+        if (plan != null) for (int i = 0; i < plan.length(); i++) {
+            JSONObject model = plan.optJSONObject(i); if (model == null) continue;
+            String id = model.optString("slug");
+            if ("hide".equals(model.optString("visibility")) || !voiceTalk(id) || !ids.add(id)) continue;
+            found.add(new String[]{id, modelName(id, model.optString("display_name"))});
+        }
+        JSONArray data = body == null ? null : body.optJSONArray("data");
+        if (data != null) for (int i = 0; i < data.length(); i++) {
+            JSONObject entry = data.optJSONObject(i); if (entry == null) continue;
+            String id = entry.optString("id");
+            if (!voiceTalk(id) || !ids.add(id)) continue;
+            found.add(new String[]{id, OpenAiVoice.realtimeName(id)});
+        }
+        found.removeIf(m -> { java.util.regex.Matcher d = DATED.matcher(m[0]); return d.matches() && ids.contains(d.group(1)); });
+        found.sort(java.util.Comparator.comparing((String[] m) -> m[0].startsWith("gpt-live") ? 0 : 1).thenComparing(m -> -voiceVersion(m[0]))
+            .thenComparing(m -> m[0].contains("mini") ? 1 : 0).thenComparing(m -> m[0]));
+        JSONArray out = new JSONArray();
+        for (String[] m : found) out.put(obj("id", m[0], "name", m[1]));
+        return out;
+    }
+    private static final java.util.regex.Pattern DATED = java.util.regex.Pattern.compile("^(.*?)-\\d{4}-\\d{2}-\\d{2}$");
+    /** GPT-Live or a realtime talk model. */
+    static boolean voiceTalk(String id) { return id != null && (id.matches("^gpt-live[a-z0-9.-]*$") || OpenAiVoice.talkModel(id)); }
+    /** 2.1 → 2.1, gpt-realtime → 1, gpt-4o-realtime → 0.4: newer first. */
+    private static double voiceVersion(String id) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("-(\\d+(?:\\.\\d+)?)(?:-|$)").matcher(id.replaceFirst("^gpt-4o", "gpt"));
+        if (id.startsWith("gpt-4o")) return 0.4;
+        return m.find() ? Double.parseDouble(m.group(1)) : 1;
     }
     /** A catalog refresh must not silently move an existing selection to a new or available model. */
     public static String refreshedModel(String selected, JSONArray catalog) {

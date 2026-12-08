@@ -5713,7 +5713,7 @@ public final class AssistantService extends Service {
         }
         phoneRun = run; voicePhoneAsk = request; voicePhoneHeard = userWords == null ? "" : userWords;
         PhoneAgent agent = phoneAgent;
-        String model = choice.gpt() ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : dev.jun.gyeot.core.DecisionPhone.MODEL, clock = GeminiProtocol.clock(ZonedDateTime.now());
+        String model = choice.gpt() ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : choice.liquid() ? dev.jun.gyeot.core.LiquidDecisions.MODEL : dev.jun.gyeot.core.DecisionPhone.MODEL, clock = GeminiProtocol.clock(ZonedDateTime.now());
         // Decision's goal is the user's own words, with the voice model's summary of them; the text to type and the app come from its call.
         String phoneGoal = request + (voiceCall == null || voiceCall.optString("request").isBlank() ? "" : "\n(정리: " + voiceCall.optString("request").strip() + ")");
         phoneGoal = PhoneAgent.clip(phoneGoal);
@@ -5870,7 +5870,7 @@ public final class AssistantService extends Service {
                     && answer.startsWith(dev.jun.gyeot.core.DecisionPhone.HANDED_BACK) ? decision.handedBack() : null;
                 if (handedBack != null) {
                     result = dev.jun.gyeot.core.DecisionPhone.handedBackResult(handedBack);
-                    put(result, "provider", decisions ? (choice.gpt() ? "gpt_decision" : "gemini_decision") : "none");
+                    put(result, "provider", decisions ? (choice.gpt() ? "gpt_decision" : choice.liquid() ? "liquid_decision" : "gemini_decision") : "none");
                     if (refused.get() > 0) put(result, "not_done", lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : lastRefusal[0]);
                     store.phoneLog("↩ " + who + " 멈춤 · 이어 할 화면과 함께 돌려줌 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
                 } else {
@@ -5878,7 +5878,7 @@ public final class AssistantService extends Service {
                     if (refused.get() > 0) answer = answer + "\n" + (lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : "하지 않은 것: " + lastRefusal[0]);
                     // Seen to work (the agent's answer passed the completion check), every step done as asked: kept as a route.
                     else if (routeAnswer == null && !learning.isEmpty() && !PhoneTools.claimsNoSuccess(answer)) learnRoute(routeDone, new java.util.ArrayList<>(learning), userWords, typing);
-                    result = obj("ok", true, "provider", routeAnswer != null ? "macro" : !decisions ? PhoneTools.CHATGPT : choice.gpt() ? "gpt_decision" : "gemini_decision", "result", answer);
+                    result = obj("ok", true, "provider", routeAnswer != null ? "macro" : !decisions ? PhoneTools.CHATGPT : choice.gpt() ? "gpt_decision" : choice.liquid() ? "liquid_decision" : "gemini_decision", "result", answer);
                     if (tookOver) put(result, "continued_by", PhoneTools.CHATGPT);
                     store.phoneLog("✓ " + (tookOver ? "GPT" : who) + " 작업 응답 완료 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
                     // Done over the map while driving (no step left undone): the map back in front, and the answer says so.

@@ -62,12 +62,15 @@ final class GrokAccount implements GrokWorkClient.Session {
                     body = new JSONObject(OpenAiAccount.Http.read(response.body, 4 * 1024 * 1024));
                 }
                 org.json.JSONArray found = dev.jun.gyeot.core.ModelWatch.grok(body, GrokWork.MODEL, GrokWork.NAME);
-                prefs().edit().putString("models", found.toString()).putLong("modelsAt", System.currentTimeMillis()).apply();
+                prefs().edit().putString("models", found.toString()).putString("voiceModels", dev.jun.gyeot.core.ModelWatch.grokVoice(body, dev.jun.gyeot.core.RealtimeVoice.Kind.GROK.model).toString())
+                    .putLong("modelsAt", System.currentTimeMillis()).apply();
                 GrokWork.detected(found); main.post(changed);
             } catch (Exception quiet) { /* the saved list stays */ }
         }, "gyeot-grok-models");
         read.setDaemon(true); read.start();
     }
+    /** xAI's voice models as its list showed them ({id, name}, ModelWatch.grokVoice), for the voice pickers; empty before a read. */
+    org.json.JSONArray voiceModels() { try { return new org.json.JSONArray(prefs().getString("voiceModels", "[]")); } catch (Exception e) { return new org.json.JSONArray(); } }
     Reasoning.Profile profile(String model) { GrokWork.model(model); return GrokWork.profile(); }
     String effort(String model) { return profile(model).normalize(context.getSharedPreferences("grok-work", Context.MODE_PRIVATE).getString("effort", "")); }
     void effort(String model, String value) {

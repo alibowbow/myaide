@@ -56,6 +56,7 @@ final class AppStore {
     final TypecastAccount typecast;
     /** ElevenLabs: Scribe speech to text for 음성조작 모드 (core/Scribe). */
     final ElevenLabsAccount elevenlabs;
+    final LiquidAccount liquid;
     /** 퍼레's voice talk on the home screen is on (BuddyVoice): the edge handle hides meanwhile, so a touch near 퍼레 never starts the assistant. */
     volatile boolean buddyTalking;
     final GeminiKeyRing geminiKeys;
@@ -214,6 +215,7 @@ final class AppStore {
         groq = new GroqAccount(secrets, settings, this::changed);
         typecast = new TypecastAccount(secrets, settings, this::changed);
         elevenlabs = new ElevenLabsAccount(secrets, settings, this::changed);
+        liquid = new LiquidAccount(secrets, this::changed);
         // The files the browser's AI may attach (fetched by the app for the user): kept across restarts and updates.
         dev.jun.gyeot.core.BrowserUploads.persistWith(settings.getString("browserUploads", ""), json -> settings.edit().putString("browserUploads", json).apply(), System.currentTimeMillis());
         geminiKeys = new GeminiKeyRing(secrets);
@@ -383,6 +385,13 @@ final class AppStore {
      * its own date first, so this is a few settings reads, and at most one small request per AI a day on its own thread.
      */
     void refreshModelListsIfDue() {
+        // The lists kept before 0.4.797 were cut (five, eight or six models, known names only) and their voice models thrown
+        // away: read every one again once, at once (준: "항상 모델 고르는 메뉴들을 보면 모델들이 다 누락되고 있어").
+        if (settings.getInt("modelListsVersion", 0) < MODEL_LISTS) {
+            settings.edit().putInt("modelListsVersion", MODEL_LISTS).putLong("openaiModelsAt", 0).putLong("openaiApiModelsAt", 0).putLong("geminiWorkModelsAt", 0)
+                .putLong("nimModelsAt", 0).putLong("groqModelsAt", 0).apply();
+            diagnosticsContext.getSharedPreferences("grok-work", Context.MODE_PRIVATE).edit().putLong("modelsAt", 0).apply();
+        }
         try { if (openai.connected()) openai.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { if (openaiApi.connected()) openaiApi.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { if (claude.connected()) claude.models(); } catch (RuntimeException ignored) {}
@@ -390,7 +399,10 @@ final class AppStore {
         try { grok.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { nim.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { antigravity.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
+        try { groq.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
     }
+    /** The model lists' shape: read again once when it changes (refreshModelListsIfDue). */
+    static final int MODEL_LISTS = 2;
     /** The saved Live thinking level: LOW · MEDIUM · HIGH, or MINIMAL (Gemini 4 Live's fast mode; Extended Thinking reads it as LOW). */
     String liveThinkingLevel() {
         String saved = settings.getString("liveThinkingLevel", "MEDIUM");
@@ -444,8 +456,14 @@ final class AppStore {
     String gptRealtimeModel() { return dev.jun.gyeot.core.OpenAiVoice.realtimeModel(settings.getString(GPT_REALTIME_MODEL, "")); }
     boolean gptVoiceOnApi() { return dev.jun.gyeot.core.OpenAiVoice.LINK_API.equals(dev.jun.gyeot.core.OpenAiVoice.link(settings.getString(GPT_VOICE_LINK, ""))); }
     /** The model a realtime voice connects to: GPT's chosen one, Grok's own. */
-    String realtimeModel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? gptRealtimeModel() : kind.model; }
-    String realtimeUrl(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? dev.jun.gyeot.core.OpenAiVoice.realtimeUrl(gptRealtimeModel()) : kind.url(); }
+    String realtimeModel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? gptRealtimeModel() : grokVoiceModel(); }
+    String realtimeUrl(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? dev.jun.gyeot.core.OpenAiVoice.realtimeUrl(gptRealtimeModel()) : kind.url(grokVoiceModel()); }
+    /** Grok's voice model (one xAI's list offered: 음성 대화 · 조작 → 음성 모델), else grok-voice-latest. */
+    static final String GROK_VOICE_MODEL = "grokVoiceModel";
+    String grokVoiceModel() {
+        String saved = settings.getString(GROK_VOICE_MODEL, "");
+        return saved.matches("grok-[a-z0-9.-]{1,80}") ? saved : dev.jun.gyeot.core.RealtimeVoice.Kind.GROK.model;
+    }
     /** Whether GPT-Live (the newest GPT voices) can open: the Codex sign-in, and the GPT voice not set to an API key. */
     boolean gptLiveOpens() { return codexImages.connected() && !gptVoiceOnApi(); }
     /** The interpreter's engine: Gemini Live Translate (the default) or GPT Realtime Translate on an OpenAI key (core/OpenAiVoice). */

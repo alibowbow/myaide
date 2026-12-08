@@ -1068,6 +1068,74 @@ public class VoiceControlTests {
         }
     }
 
+    /**
+     * Liquid 디시전 (준: "Liquid ai의 디시전 모델 d1.3-ultra를 추가해줘"): picked as the mode's judge (kept apart from the mode's AI),
+     * the words go to Liquid's System One once (a fake client, never Liquid): d1.3-ultra, the moment as the state, the same choice
+     * question; a sure answer is done with no LLM; an unsure one goes to the mode's free AI; the key gone, the mode's AI judges.
+     */
+    @Test public void liquidDecisionJudgesWhenPicked() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString(SecretStore.LIQUID, "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.liquidDecisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.liquidDecisions,
+            realGemini = VoiceControlService.decisions, realGpt = VoiceControlService.gptDecisions;
+        GroqWork.Net realNet = GroqWork.net;
+        List<org.json.JSONObject> asked = new ArrayList<>(); List<String> llm = new ArrayList<>(), others = new ArrayList<>(), keys = new ArrayList<>();
+        org.json.JSONObject[] answer = {null};
+        try {
+            String before = ScopedModels.voiceControl(store).engine();
+            VoiceControlService.judge(store, dev.jun.gyeot.core.DecisionChoice.LIQUID);
+            assertTrue(VoiceControlService.liquidJudging(store));
+            VoiceControlService.liquidDecisionKey = s -> "liquid_test_000000000000";
+            VoiceControlService.liquidDecisions = (key, cancel) -> body -> {
+                keys.add(key);
+                org.json.JSONObject request = dev.jun.gyeot.core.LiquidDecisions.request(body); asked.add(request);
+                return dev.jun.gyeot.core.LiquidDecisions.answers(answer[0]);
+            };
+            VoiceControlService.decisions = (key, cancel) -> body -> { others.add("gemini"); throw new IllegalStateException("not Gemini"); };
+            VoiceControlService.gptDecisions = (key, cancel) -> body -> { others.add("gpt"); throw new IllegalStateException("not GPT"); };
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("type", "choice").put("choice", "navigate").put("confidence", 0.94)
+                .put("probabilities", new org.json.JSONObject().put("navigate", 0.94).put("ignore", 0.06))));
+            VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertEquals("one Liquid request, with the Liquid key", List.of("liquid_test_000000000000"), keys);
+            org.json.JSONObject sent = asked.get(0);
+            assertEquals("d1.3-ultra", sent.optString("model"));
+            assertTrue("the words in the state", sent.optString("state").contains("강남역으로 안내해 줘"));
+            org.json.JSONObject q = sent.getJSONObject("questions").getJSONObject("next");
+            assertEquals("choice", q.optString("type"));
+            assertTrue("the place cut from the words", q.getJSONObject("criteria").optString("navigate").contains("강남역"));
+            assertTrue("no LLM was asked", llm.isEmpty()); assertTrue("no other judge", others.isEmpty());
+            assertEquals("Liquid 디시전", VoiceControlService.lastTiming.how);
+            assertTrue("then it acted", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            assertTrue("the log names Liquid 디시전 · " + store.phoneLogText(), store.phoneLogText().contains("음성조작 Liquid 디시전 · navigate 94%"));
+            assertEquals("the mode's AI kept for the unsure words", before, ScopedModels.voiceControl(store).engine());
+            // Unsure: the free AI takes the words.
+            answer[0] = new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", "navigate").put("confidence", 0.3)));
+            VoiceControlService.lastTiming = null; VoiceControlService.stages.clear(); llm.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertFalse("unsure: nothing done", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            assertFalse("the free AI took the words", llm.isEmpty());
+            assertTrue(store.phoneLogText().contains("음성조작 Liquid 디시전 확신 없음 →"));
+            // The key gone: Liquid is not asked; the mode's own AI judges.
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.LIQUID).commit();
+            assertFalse(VoiceControlService.liquidJudging(store));
+            asked.clear(); keys.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertTrue("nothing sent to Liquid", keys.isEmpty());
+        } finally {
+            VoiceControlService.liquidDecisionKey = realKey; VoiceControlService.liquidDecisions = realClient; VoiceControlService.decisions = realGemini; VoiceControlService.gptDecisions = realGpt; GroqWork.net = realNet; service.onDestroy();
+            VoiceControlService.judge(store, "");
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove(SecretStore.LIQUID).commit();
+        }
+    }
+
     // ── review of f95e4ce ───────────────────────────────────────────────────────────
 
     /** 16 kHz mono 16-bit, 100 ms of a tone at this amplitude. */

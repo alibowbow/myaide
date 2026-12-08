@@ -55,7 +55,7 @@ final class TalkChoices {
     /** The model as a menu's row shows it: "Gemini 4 Live · 보통", "GPT 음성". */
     static String modelLabel(AppStore store) {
         RealtimeVoice.Kind kind = store.assistantRealtime();
-        if (kind != null) return AppStore.realtimeLabel(kind);
+        if (kind != null) return VoiceModelMenu.current(store).name();
         String model = store.liveModel(), name = AppStore.modelLabel(model);
         return GeminiProtocol.thinks(model) ? name + " · " + depthName(GeminiProtocol.thinkingLevel(store.liveThinkingLevel(), model)) : name;
     }

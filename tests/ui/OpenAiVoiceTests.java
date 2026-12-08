@@ -97,10 +97,12 @@ public class OpenAiVoiceTests {
         codex();
         store.settings.edit().putString(AppStore.ASSISTANT_ENGINE, RealtimeVoice.Kind.GPT.name()).commit();
         View decor = page("voice");
-        assertNotNull("연결 row", text(decor, "GPT 음성 연결"));
-        assertNotNull("the sign-in shown", text(decor, "ChatGPT 구독 (Codex 로그인)"));
-        assertNotNull("실시간 모델 row", text(decor, "GPT 실시간 모델"));
-        assertNotNull("the default model", text(decor, "GPT Realtime 2.1 · 추론·도구 결합 · 기본"));
+        // One 음성 모델 row (VoiceModelMenu) says the model and how it is paid for; the link and the realtime model are picked in it.
+        assertNotNull("음성 모델 row", text(decor, "음성 모델"));
+        // The default GPT voice (한울) is one of GPT-Live's: on the sign-in that is what speaks.
+        assertNotNull("GPT-Live with the default voice on the sign-in", text(decor, "GPT-Live · 최신 목소리 · 구독"));
+        assertNull("no separate 연결 row", text(decor, "GPT 음성 연결"));
+        assertNull("no separate 실시간 모델 row", text(decor, "GPT 실시간 모델"));
         // 통역 · 받아쓰기 is a page of its own (준: "통역과 받아쓰기 등은 따로").
         assertNull("no 통역 엔진 on 음성 대화 · 조작", text(decor, "통역 엔진"));
         View interpret = page("interpret");
@@ -121,10 +123,10 @@ public class OpenAiVoiceTests {
         assertEquals("GPT 음성 · Realtime 2.1 mini", AppStore.modelLabel(OpenAiVoice.REALTIME_MINI));
         decor = page("voice");
         assertNotNull("the key shown", text(decor, "OpenAI API 키로 연결해요"));
-        assertNotNull("mini shown", text(decor, "GPT Realtime 2.1 mini · 더 싸고 빠름"));
+        assertNotNull("mini on the key shown", text(decor, "GPT Realtime 2.1 mini · 유료 API 키"));
         assertNull("the voice's own key row is the sign-in's, not the key's", text(decor, "OpenAI API 키 (선택)"));
         assertNull("no ‘최신’ voice on the key", find(decor, x -> x instanceof TextView t && x.isShown() && t.getText().toString().contains("· 최신")));
-        View link = text(decor, "GPT 음성 연결"); showRow(decor, link); settle(shown);
+        View link = text(decor, "음성 모델"); showRow(decor, link); settle(shown);
         shot(decor, "openai_voice_gpt" + suffix);
         assertNotNull("the engine's footer names the key and the model", text(decor, "GPT 음성을 OpenAI API 키로 GPT Realtime 2.1 mini로 대화해요"));
         decor = page("interpret");

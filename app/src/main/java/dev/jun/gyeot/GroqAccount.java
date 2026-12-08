@@ -45,6 +45,14 @@ final class GroqAccount {
             finally { busy = false; changed.run(); }
         });
     }
+    private volatile long tried;
+    /** The list read again once a day, quietly (a failed read keeps the one there was; ten minutes between tries). */
+    void refreshModelsIfDue() {
+        long now = System.currentTimeMillis();
+        if (!connected() || !dev.jun.gyeot.core.ModelWatch.due(modelsAt(), now) || now - tried < 10 * 60_000L) return;
+        tried = now;
+        network.execute(() -> { try { keep(list(secrets.get(SecretStore.GROQ))); changed.run(); } catch (Exception quiet) { /* kept */ } });
+    }
     void remove() {
         try { secrets.put(SecretStore.GROQ, ""); } catch (Exception ignored) {}
         settings.edit().remove("groqModels").remove("groqModelsAt").apply(); notice("");

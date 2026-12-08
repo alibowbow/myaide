@@ -61,7 +61,9 @@ public class KakaoDeskTests {
                 assertTrue("quick menu entry: " + label, hasDescription(panel, label));
             WindowManager.LayoutParams attrs = (WindowManager.LayoutParams) panel.getLayoutParams();
             assertNotEquals("outside touches still reach KakaoTalk", 0, attrs.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
-            assertNotEquals("notification previews aren't included in screen sharing", 0, attrs.flags & WindowManager.LayoutParams.FLAG_SECURE);
+            // 준: "카카오 팝업톡기능 캡쳐나 녹화 막지 말아줘": screenshots and screen recordings show the desk as it is.
+            assertEquals("the desk is not kept out of screenshots or recordings", 0, attrs.flags & WindowManager.LayoutParams.FLAG_SECURE);
+            assertEquals("nor its handle", 0, ((WindowManager.LayoutParams) chip.getLayoutParams()).flags & WindowManager.LayoutParams.FLAG_SECURE);
             button(panel, "매크로").performClick();
             for (String label : List.of("약속을 캘린더에", "질문 모아 답장 초안", "공감한 뒤 인용 답장", "내 매크로 만들기"))
                 assertNotNull(label, button(panel, label));

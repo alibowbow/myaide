@@ -568,7 +568,7 @@ public final class MainActivity extends Activity {
         hideMainChat();
         if(hostStarted)recoverLegacyWork();
         if (!shownPage.isEmpty()) pageScroll.put(shownPage, scroll.getScrollY());
-        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null;
+        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null; liquidBox = null;
         // A search box keeps its focus when the page is drawn again (searchBox looks for this tag).
         View focused = getCurrentFocus();
         searchFocus = focused != null && focused.getTag() instanceof String key && key.startsWith("search:") ? key : "";
@@ -1073,16 +1073,6 @@ public final class MainActivity extends Activity {
             ? "말하는 동안 실시간으로 글자가 올라와요. 받아쓰기 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요."
             : "문장 단위로 받아 적어요. 받아쓰기 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
     }
-    /** 음성 비서 엔진 (AppStore.assistantRealtime): the stored value and its name, Gemini Live first, as the default. */
-    private static final String[] ENGINE_IDS = {AppStore.GEMINI_ENGINE, RealtimeVoice.Kind.GPT.name(), RealtimeVoice.Kind.GROK.name()};
-    private String[] engineLabels() {
-        String[] labels = new String[ENGINE_IDS.length];
-        for (int i = 0; i < labels.length; i++) {
-            RealtimeVoice.Kind kind = RealtimeVoice.Kind.of(ENGINE_IDS[i]);
-            labels[i] = kind == null ? "Gemini Live" : AppStore.realtimeLabel(kind) + (VoiceCredentials.usable(store, kind) ? "" : " · 로그인 필요");
-        }
-        return labels;
-    }
     /** One choice of the voice mode sheet. */
     private android.widget.RadioButton voiceChoice(String label, boolean selected, Runnable pick) {
         android.widget.RadioButton choice = new android.widget.RadioButton(this);
@@ -1098,12 +1088,15 @@ public final class MainActivity extends Activity {
         choices.removeAllViews();
         RealtimeVoice.Kind realtime = store.assistantRealtime();
         choices.addView(ui.label(realtime == null ? "선택한 모델 · " + AppStore.modelLabel(store.liveModel()) : "선택한 음성 · " + AppStore.realtimeLabel(realtime) + " · " + RealtimeVoice.shown(realtime, store.pickedVoice(realtime)), 13, MUTED));
-        choices.addView(ui.sectionHeader("음성 엔진"));
-        String[] engines = engineLabels(); String engine = store.assistantEngine();
-        for (int i = 0; i < ENGINE_IDS.length; i++) {
-            String id = ENGINE_IDS[i];
-            choices.addView(voiceChoice(engines[i], id.equals(engine), () -> {
-                if (!id.equals(store.assistantEngine())) { store.settings.edit().putString(AppStore.ASSISTANT_ENGINE, id).apply(); store.changed(); }
+        // Every voice model, by how it is paid for (VoiceModelMenu): API (Gemini's free key, GPT's paid key) and 구독 (GPT, Grok).
+        java.util.List<dev.jun.gyeot.core.VoiceModels.Pick> picks = VoiceModelMenu.all(store);
+        dev.jun.gyeot.core.VoiceModels.Pick now = VoiceModelMenu.current(store);
+        for (dev.jun.gyeot.core.VoiceModels.Group group : dev.jun.gyeot.core.VoiceModels.Group.values()) {
+            String need = VoiceModelMenu.missing(store, group);
+            choices.addView(ui.sectionHeader((group.api ? "API · " : "구독 · ") + group.label + (need.isEmpty() ? "" : " · " + (group.api ? "키 필요" : "로그인 필요"))));
+            for (dev.jun.gyeot.core.VoiceModels.Pick p : picks) if (p.group() == group) choices.addView(voiceChoice(p.name(), now.group() == group && now.id().equals(p.id()), () -> {
+                String failed = VoiceModelMenu.pick(store, p);
+                if (!failed.isEmpty()) store.error(failed);
                 voiceModelChoices(choices, sheet);
             }), new LinearLayout.LayoutParams(-1, -2));
         }
@@ -1123,16 +1116,6 @@ public final class MainActivity extends Activity {
             LinearLayout sign = ui.group(); realtimeSignIn(sign, realtime, sheet::dismiss); choices.addView(sign);
             choices.addView(ui.label("API 키는 설정 → 음성 대화 · 조작에서 넣을 수 있어요. 대화 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
             return;
-        }
-        choices.addView(ui.sectionHeader("음성 모델"));
-        for (String[] option : GeminiProtocol.LIVE_MODELS) {
-            String id = option[0];
-            choices.addView(voiceChoice(option[1], id.equals(store.liveModel()), () -> {
-                if (!id.equals(store.liveModel())) {
-                    store.settings.edit().putString("liveModel", id).apply(); store.changed();
-                }
-                voiceModelChoices(choices, sheet);
-            }), new LinearLayout.LayoutParams(-1, -2));
         }
         choices.addView(ui.label("대화 중 모델을 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
         if (GeminiProtocol.thinks(store.liveModel())) {
@@ -1548,6 +1531,7 @@ public final class MainActivity extends Activity {
         if (usageBox != null) refreshUsage();
         if (typecastUsageBox != null || typecastListRow != null) refreshTypecastUsage();
         if (elevenLabsBox != null) refreshElevenLabs();
+        if (liquidBox != null) refreshLiquid();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
@@ -1917,6 +1901,7 @@ public final class MainActivity extends Activity {
             case "groq" -> pageGroq();
             case "typecast" -> pageTypecast();
             case "elevenlabs" -> { elevenLabsBox = ui.column(); add(elevenLabsBox, 16); lastElevenLabs = null; refreshElevenLabs(); }
+            case "liquid" -> { liquidBox = ui.column(); add(liquidBox, 16); lastLiquid = null; refreshLiquid(); }
             case OPENAI_API_PAGE -> { openAiApiBox = ui.column(); add(openAiApiBox, 16); lastOpenAiApi = ""; refreshOpenAiApi(); }
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
@@ -1998,7 +1983,7 @@ public final class MainActivity extends Activity {
         return page != null && !page.isEmpty() && SETTINGS_PAGES.contains(page) ? page : null;
     }
     /** Every settings page id; anything else opens the list. */
-    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "antigravity", "claude", "ai", "connectors", "voice",
+    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "antigravity", "claude", "ai", "connectors", "voice",
         "quick", "control", "interpret", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
     /**
      * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
@@ -2027,7 +2012,7 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
-            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "antigravity" -> "Antigravity (Gemini)";
+            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "음성 대화 · 조작"; case "interpret" -> "통역 · 받아쓰기";
             case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
@@ -4256,6 +4241,17 @@ public final class MainActivity extends Activity {
      * 설정 → ElevenLabs, drawn again when its credits are read or a notice is said (준: "일레븐랩스 남은 크레딧이 안떠": the page
      * was drawn once, so credits read after it opened, or after the key was saved, never showed until it was opened again).
      */
+    /** 설정 → Liquid AI, drawn again when its key is checked or a notice is said. */
+    private LinearLayout liquidBox; private String lastLiquid;
+    private void refreshLiquid() {
+        if (liquidBox == null) return;
+        LiquidAccount l = store.liquid;
+        String seen = l.connected() + "|" + l.busy + "|" + l.notice;
+        if (seen.equals(lastLiquid)) return;
+        lastLiquid = seen;
+        liquidBox.removeAllViews();
+        liquidBox.addView(new LiquidUi(this, ui, store, () -> showTab(2)).page());
+    }
     private LinearLayout elevenLabsBox; private String lastElevenLabs;
     private void refreshElevenLabs() {
         if (elevenLabsBox == null) return;
@@ -4387,6 +4383,8 @@ public final class MainActivity extends Activity {
             ui.addRow(connect, row, true); lastTypecastUsage = ""; refreshTypecastUsage(); store.typecast.refresh(false);
         } else settingsRow(connect, "typecast", "타입캐스트", "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
         settingsRow(connect, "elevenlabs", "ElevenLabs", store.elevenlabs.state(), null);
+        // A decision model's key (Liquid 디시전): with the voices' services, apart from the brains.
+        settingsRow(connect, "liquid", "Liquid AI", store.liquid.state(), null);
         ui.add(left, connect, 0);
         ui.add(left, ui.sectionHeader("AI 활용"), 0);
         LinearLayout use = ui.group();
@@ -4478,6 +4476,7 @@ public final class MainActivity extends Activity {
             case "groq" -> new int[]{R.drawable.ic_bolt, Ui.ORANGE};
             case "typecast" -> new int[]{R.drawable.ic_wave, Ui.PURPLE};
             case "elevenlabs" -> new int[]{R.drawable.ic_mic, Ui.INDIGO};
+            case "liquid" -> new int[]{R.drawable.ic_key, Ui.TEAL};
             case "antigravity" -> new int[]{R.drawable.ic_sparkle, Ui.PURPLE};
             case "ai" -> new int[]{R.drawable.ic_tune, Ui.INDIGO};
             case "connectors" -> new int[]{R.drawable.ic_plug, Ui.TEAL};
@@ -4584,7 +4583,7 @@ public final class MainActivity extends Activity {
 
         add(ui.sectionHeader("모델"), 0);
         LinearLayout models = ui.group();
-        LinearLayout voice = ui.listRow(0, 0, "음성 모델", AppStore.modelLabel(store.liveModel()) + " · 음성 대화 · 조작에서 바꿔요", ui.chevron(), () -> openSettings("voice"));
+        LinearLayout voice = ui.listRow(0, 0, "음성 모델", VoiceModelMenu.label(store) + " · 음성 대화 · 조작에서 바꿔요", ui.chevron(), () -> openSettings("voice"));
         ((Ui.ListRow) voice).parts.subtitle().setSingleLine(false); ((Ui.ListRow) voice).parts.subtitle().setMaxLines(2);
         ui.addRow(models, voice, false);
         add(models, 0);
@@ -5129,9 +5128,16 @@ public final class MainActivity extends Activity {
         RealtimeVoice.Kind realtime = store.assistantRealtime();
         add(ui.sectionHeader("음성 대화"), 0);
         LinearLayout engine = ui.group();
-        ui.addRow(engine, ui.choiceRow("음성 엔진", "음성 비서 엔진", "통역·받아쓰기는 설정 → 통역 · 받아쓰기에서 따로 골라요", engineLabels(), Math.max(0, java.util.Arrays.asList(ENGINE_IDS).indexOf(store.assistantEngine())), position -> {
-            store.settings.edit().putString(AppStore.ASSISTANT_ENGINE, ENGINE_IDS[position]).apply(); store.changed(); showTab(2);
-        }), false);
+        // One row for the model, whatever its company and how it is paid for: API (Gemini's free key, GPT's paid key) and 구독 (GPT,
+        // Grok), each with every model its list offers (VoiceModelMenu; 준: "음성대화 모댈 선택을 할 수가 없어", "왜 모델이 저거
+        // 밖에 없어?", "APi모델들은 다 어디가고": the row was the three engines, and each engine's models were elsewhere or two).
+        LinearLayout[] modelRow = {null};
+        modelRow[0] = ui.listRow(0, 0, "음성 모델", VoiceModelMenu.label(store), ui.chevron(), () -> {
+            Ui.Menu menu = ui.menu("음성 모델", "통역·받아쓰기는 설정 → 통역 · 받아쓰기에서 따로 골라요");
+            VoiceModelMenu.groups(ui, this, store, menu, () -> { if (tab == 2) showTab(2); });
+            menu.show(modelRow[0]);
+        });
+        ui.addRow(engine, modelRow[0], false);
         add(engine, 0);
         add(ui.footer(realtime == null ? "기본은 Gemini Live예요. GPT·Grok 실시간 음성으로 바꿔도 폰 조작·캘린더·브라우저 같은 기능은 그대로 써요."
             : realtime == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi() ? "GPT 음성을 OpenAI API 키로 " + dev.jun.gyeot.core.OpenAiVoice.realtimeName(store.gptRealtimeModel()) + "로 대화해요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰고, 화면과 카메라도 볼 수 있어요. ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요."
@@ -5160,6 +5166,7 @@ public final class MainActivity extends Activity {
         ui.addRow(group, ui.choiceRow("폰 조작 디시전", "폰 조작 디시전", sub, labels, Math.max(0, java.util.Arrays.asList(ids).indexOf(chosen)), position -> {
             Decisions.choose(store, ids[position]);
             if (dev.jun.gyeot.core.DecisionChoice.GPT.equals(ids[position]) && !GptDecisions.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+            if (dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(ids[position]) && !store.liquid.connected()) LiquidUi.keySheet(this, ui, store);
             if (tab == 2) showTab(2);
         }), false);
         add(group, 0);
@@ -5193,7 +5200,6 @@ public final class MainActivity extends Activity {
         add(ui.footer("말투는 목소리마다 따로 저장돼요."), 0);
         add(ui.sectionHeader("연결"), 0);
         LinearLayout sign = ui.group();
-        if (kind == RealtimeVoice.Kind.GPT) gptVoiceLink(sign);
         realtimeSignIn(sign, kind, () -> {});
         if (kind == RealtimeVoice.Kind.GPT && !onApi) realtimeKeyRow(sign, SecretStore.OPENAI_VOICE, "OpenAI API 키 (선택)", "넣으면 로그인 대신 이 키로 연결해요", "sk-로 시작하는 키");
         else if (kind != RealtimeVoice.Kind.GPT) realtimeKeyRow(sign, SecretStore.XAI_VOICE, "xAI API 키 (선택)", "넣으면 구독 로그인 대신 이 키로 연결해요", "xai-로 시작하는 키");
@@ -5201,25 +5207,6 @@ public final class MainActivity extends Activity {
         add(ui.footer(kind == RealtimeVoice.Kind.GPT && onApi
             ? "메인 대화의 음성 대화·판서와 같은 연결을 써요. API 키로는 GPT 실시간 음성(gpt-realtime-2.1·mini)으로 말하고, ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요. 요금은 OpenAI Platform 계정으로 나가요."
             : "메인 대화의 음성 대화와 같은 로그인과 키를 써요."), 0);
-    }
-    /**
-     * GPT 음성's 연결 and 실시간 모델 (준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"): the ChatGPT plan's Codex sign-in or an
-     * OpenAI API key (paid, so only when picked here), and gpt-realtime-2.1 or the cheaper -mini (core/OpenAiVoice).
-     */
-    private void gptVoiceLink(LinearLayout group) {
-        boolean onApi = store.gptVoiceOnApi();
-        ui.addRow(group, ui.choiceRow("GPT 음성 연결", "GPT 음성 연결", "API 키는 요금이 OpenAI Platform 계정으로 나가요 · 고를 때만 써요",
-            new String[]{"ChatGPT 구독 (Codex 로그인)", "OpenAI API 키"}, onApi ? 1 : 0, position -> {
-                store.settings.edit().putString(AppStore.GPT_VOICE_LINK, position == 1 ? dev.jun.gyeot.core.OpenAiVoice.LINK_API : dev.jun.gyeot.core.OpenAiVoice.LINK_CODEX).apply();
-                if (position == 1 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
-                store.changed(); if (tab == 2) showTab(2);
-            }), false);
-        String[][] models = dev.jun.gyeot.core.OpenAiVoice.REALTIME_MODELS;
-        String[] labels = new String[models.length]; int at = 0;
-        for (int i = 0; i < models.length; i++) { labels[i] = models[i][1] + " · " + models[i][2]; if (models[i][0].equals(store.gptRealtimeModel())) at = i; }
-        ui.addRow(group, ui.choiceRow("GPT 실시간 모델", "GPT 실시간 모델", "‘· 실시간’ 목소리와 판서 낭독에 써요 · 다음 음성 대화부터", labels, at, position -> {
-            store.settings.edit().putString(AppStore.GPT_REALTIME_MODEL, models[position][0]).apply(); store.changed();
-        }), false);
     }
     /** The realtime voice's sign-in as a row: what it connects with now, or a tap to sign in (before runs first, to close a sheet). */
     private void realtimeSignIn(LinearLayout group, RealtimeVoice.Kind kind, Runnable before) {
@@ -5272,14 +5259,10 @@ public final class MainActivity extends Activity {
         add(voices, 0);
         add(ui.footer("말투는 음성 비서에만 써요. 통역은 말투 없이 그대로 번역해요."), 0);
 
-        add(ui.sectionHeader("음성 모델"), 0);
+        // The Live model is the 음성 모델 row at the top of the page (VoiceModelMenu); its thinking level here.
         LinearLayout model = ui.group();
-        String[] modelLabels = new String[GeminiProtocol.LIVE_MODELS.length]; int modelIndex = 0;
-        for (int i = 0; i < modelLabels.length; i++) { modelLabels[i] = GeminiProtocol.LIVE_MODELS[i][1]; if (GeminiProtocol.LIVE_MODELS[i][0].equals(store.liveModel())) modelIndex = i; }
-        ui.addRow(model, ui.choiceRow("음성 모델", "음성 모델", "통역·받아쓰기는 전용 모델을 써요", modelLabels, modelIndex, position -> {
-            store.settings.edit().putString("liveModel", GeminiProtocol.LIVE_MODELS[position][0]).apply(); store.changed(); showTab(2);
-        }), false);
         if (GeminiProtocol.thinks(store.liveModel())) {
+            add(ui.sectionHeader("생각 깊이"), 0);
             String[] levels = GeminiProtocol.thinkingLevels(store.liveModel());
             int depth = java.util.Arrays.asList(levels).indexOf(GeminiProtocol.thinkingLevel(store.liveThinkingLevel(), store.liveModel()));
             String[] labels = new String[levels.length];
@@ -5293,7 +5276,7 @@ public final class MainActivity extends Activity {
                 store.settings.edit().putString("liveThinkingLevel", levels[index]).apply(); store.changed();
             }), false);
         }
-        add(model, 0);
+        if (model.getChildCount() > 0) add(model, 0);
         // Out of quota: which model stands in for the chosen one, and the way back to it.
         String active = store.activeModel();
         if (active == null) {

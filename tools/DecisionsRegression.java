@@ -26,6 +26,8 @@ public final class DecisionsRegression {
         throughTheReaders();
         names();
         spoken();
+        liquid();
+        judges();
         System.out.println("DecisionsRegression: " + checks + " checks passed");
     }
 
@@ -162,5 +164,86 @@ public final class DecisionsRegression {
         }
         SpokenModels.Result both = SpokenModels.match("디시전으로 바꿔 줘", offers, terra);
         check(both.kind() != SpokenModels.Kind.CHANGED, "디시전 alone names two: not changed by itself → " + both.kind());
+        // Liquid 디시전 by name (리퀴드 is read as liquid), never by 디시전 alone.
+        SpokenModels.Offer liquid = new SpokenModels.Offer(DecisionModels.LIQUID, LiquidDecisions.MODEL_ID, LiquidDecisions.LABEL, List.of());
+        List<SpokenModels.Offer> three = List.of(terra, gemini, gpt, liquid);
+        for (String said : new String[]{"리퀴드 디시전으로 바꿔 줘", "Liquid 디시전으로 바꿔줘", "모델 리퀴드로 바꿔 줘"}) {
+            SpokenModels.Result r = SpokenModels.match(said, three, terra);
+            check(r.kind() == SpokenModels.Kind.CHANGED && r.offer() == liquid, said + " → " + r.kind() + " " + (r.offer() == null ? "" : r.offer().label()));
+        }
+        check(SpokenModels.match("지피티 디시전으로 바꿔 줘", three, liquid).offer() == gpt, "from Liquid back to GPT 디시전");
+        check(SpokenModels.match("디시전으로 바꿔 줘", three, terra).kind() != SpokenModels.Kind.CHANGED, "디시전 alone names three");
+    }
+
+    /**
+     * Liquid 디시전 (core/LiquidDecisions; 준: "Liquid ai의 디시전 모델 d1.3-ultra를 추가해줘"): the app's Gemini-shaped body is
+     * Liquid's System One body (model d1.3-ultra, the input as the state, the same questions with their criteria), and Liquid's
+     * answers keyed by name (a choice, its confidence or its probability) are read by the same readers. Shapes as Liquid's docs
+     * give them by search (this cloud cannot reach docs.liquid.ai or api.liquid.ai).
+     */
+    private static void liquid() throws Exception {
+        JSONObject gemini = VoiceDecision.request("지금 재생: 한로로 · 입춘\n들은 말: 다음 곡", options());
+        JSONObject body = LiquidDecisions.request(gemini);
+        check(LiquidDecisions.MODEL.equals(body.optString("model")) && "d1.3-ultra".equals(body.optString("model")), "the model is d1.3-ultra");
+        check(LiquidDecisions.ENDPOINT.equals("https://api.liquid.ai/decisions/v1/systemone"), "Liquid's System One endpoint");
+        check(body.optString("state").contains("들은 말: 다음 곡") && !body.has("input"), "the input is the state: " + body);
+        JSONObject next = body.optJSONObject("questions").optJSONObject("next");
+        check(next != null && "choice".equals(next.optString("type")) && next.optJSONObject("criteria").has("media_next") && next.optJSONObject("criteria").has("ignore"), "the same choice question with its criteria");
+        check(!next.optString("instructions").isEmpty(), "its instructions kept");
+        check(LiquidDecisions.request(null).optString("state").isEmpty() && LiquidDecisions.request(null).optJSONObject("questions").length() == 0, "nothing asked, an empty body");
+
+        VoiceDecision.Options o = options();
+        // Keyed by name with a confidence, as Liquid's docs show (a score answer: score, confidence, probabilities map).
+        JSONObject keyed = new JSONObject().put("answers", new JSONObject().put("next", new JSONObject().put("type", "choice").put("choice", "media_next").put("confidence", 0.97)
+            .put("probabilities", new JSONObject().put("media_next", 0.97).put("ignore", 0.02).put("go_home", 0.01))));
+        VoiceDecision.Choice sure = VoiceDecision.choice(LiquidDecisions.answers(keyed), o);
+        check(!sure.unsure() && "media".equals(sure.act().optString("tool")) && "next".equals(sure.act().optString("action")), "a sure Liquid choice is its act: " + sure);
+        // No confidence: the chosen value's probability (a map, or a list of {value, probability}).
+        JSONObject mapOnly = new JSONObject().put("answers", new JSONObject().put("next", new JSONObject().put("choice", "go_home").put("probabilities", new JSONObject().put("go_home", 0.81))));
+        check(Math.abs(LiquidDecisions.answers(mapOnly).optJSONObject("answers").optJSONObject("next").optDouble("confidence") - 0.81) < 1e-9, "the chosen value's probability (map)");
+        JSONObject listOnly = new JSONObject().put("answers", new JSONArray().put(new JSONObject().put("name", "next").put("choice", "go_home")
+            .put("probabilities", new JSONArray().put(new JSONObject().put("value", "go_home").put("probability", 0.6)))));
+        check(Math.abs(LiquidDecisions.answers(listOnly).optJSONObject("answers").optJSONObject("next").optDouble("confidence") - 0.6) < 1e-9, "the chosen value's probability (list)");
+        JSONObject low = new JSONObject().put("answers", new JSONObject().put("next", new JSONObject().put("choice", "go_home").put("confidence", 0.3)));
+        check(VoiceDecision.choice(LiquidDecisions.answers(low), o).unsure(), "below 0.55 nothing is done");
+        JSONObject none = new JSONObject().put("answers", new JSONObject().put("next", new JSONObject().put("type", "choice")));
+        check(VoiceDecision.choice(LiquidDecisions.answers(none), o).unsure(), "no choice is unsure, never a guess");
+        check(VoiceDecision.choice(LiquidDecisions.answers(new JSONObject().put("answers", new JSONObject().put("next", new JSONObject().put("choice", "call_mom").put("confidence", 0.99)))), o).unsure(), "a value not offered is never done");
+        check(LiquidDecisions.answers(null).optJSONObject("answers").length() == 0, "no answer, nothing");
+        // The phone steps read it as Gemini's too.
+        JSONObject screen = new JSONObject().put("app", "설정").put("snapshot_id", "s1").put("elements", new JSONArray()
+            .put(new JSONObject().put("id", "e1").put("role", "button").put("text", "디스플레이").put("flags", "click")));
+        Map<String, String> phone = DecisionPhone.options(screen, "", false);
+        DecisionPhone.Move m = DecisionPhone.move(LiquidDecisions.answers(new JSONObject().put("answers", new JSONObject().put("next", new JSONObject().put("choice", "tap_e1").put("confidence", 0.9)))), screen, "", phone, "다크 모드");
+        check(!m.finished() && "tap".equals(m.action().optString("action")) && "e1".equals(m.action().optString("element")), "a Liquid tap move: " + m);
+
+        check("Invalid API key".equals(LiquidDecisions.error(new JSONObject().put("error", new JSONObject().put("message", " Invalid API key ")))), "error message");
+        check("Not authenticated".equals(LiquidDecisions.error(new JSONObject().put("detail", "Not authenticated"))), "a detail");
+        check("".equals(LiquidDecisions.error(null)) && "".equals(LiquidDecisions.error(new JSONObject())), "no error");
+        check(LiquidDecisions.keyShape("liquid_abcdefghijklmnop") && !LiquidDecisions.keyShape("liquid_ab cd efghijklmnop") && !LiquidDecisions.keyShape("short"), "a key's shape");
+        check("liquid_…mnop".equals(LiquidDecisions.masked("liquid_abcdefghijklmnop")) && !LiquidDecisions.masked("liquid_abcdefghijklmnop").contains("abcdefgh"), "masked");
+
+        // 폰 조작 디시전: Liquid only when picked, never AUTO's; without its key, Gemini 디시전 with a Gemini key, else off.
+        check(DecisionChoice.resolve(DecisionChoice.LIQUID, "", true, true, false, true).liquid(), "picked with its key");
+        DecisionChoice.Resolved noKey = DecisionChoice.resolve(DecisionChoice.LIQUID, "", true, false, false, false);
+        check(DecisionChoice.GEMINI.equals(noKey.id()) && noKey.why().contains("Liquid"), "no Liquid key: Gemini 디시전, said");
+        check(!DecisionChoice.resolve(DecisionChoice.LIQUID, "", false, false, false, false).on(), "no key at all: off");
+        for (String voice : new String[]{"", DecisionChoice.VOICE_GEMINI, DecisionChoice.VOICE_GPT, DecisionChoice.VOICE_GROK})
+            check(!DecisionChoice.resolve(DecisionChoice.AUTO, voice, true, true, true, true).liquid(), "AUTO never takes the paid Liquid key · " + voice);
+        check(java.util.Arrays.asList(DecisionChoice.IDS).contains(DecisionChoice.LIQUID) && "Liquid 디시전".equals(DecisionChoice.label(DecisionChoice.LIQUID)), "in the 폰 조작 디시전 list");
+        check(DecisionChoice.about(DecisionChoice.LIQUID).contains("d1.3-ultra"), "what it is");
+    }
+
+    /** 음성조작's 디시전 card (core/DecisionModels; 준: "디시전끼리 모아줘"): the three judges together, in order, by id. */
+    private static void judges() {
+        check(DecisionModels.ALL.size() == 3, "three judges");
+        check(DecisionModels.ALL.get(0).name().equals("Gemini 디시전") && DecisionModels.ALL.get(1).name().equals("GPT 디시전") && DecisionModels.ALL.get(2).name().equals("Liquid 디시전"), "Gemini, GPT, Liquid");
+        check(DecisionModels.judge(DecisionPhone.MODEL) && DecisionModels.judge(OpenAiDecisions.MODEL_ID) && DecisionModels.judge(LiquidDecisions.MODEL_ID) && !DecisionModels.judge("gpt-6-luna"), "judges are known by id");
+        check(DecisionModels.of(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID).name().equals("GPT 디시전") && DecisionModels.of(WorkBook.CHATGPT, "gpt-6.1-sol") == null, "of");
+        List<DecisionModels.Judge> two = DecisionModels.ALL.subList(0, 2);
+        check("GPT 디시전".equals(DecisionModels.value(WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, two, false)), "the row names the one in use");
+        check("2개".equals(DecisionModels.value(WorkBook.CHATGPT, "gpt-6.1-sol", two, false)), "else how many can be used");
+        check("키 필요".equals(DecisionModels.value(WorkBook.CHATGPT, "gpt-6.1-sol", List.of(), false)), "else a key is needed");
+        check("Liquid 디시전".equals(DecisionModels.value(WorkBook.CHATGPT, "gpt-6.1-sol", two, true)), "Liquid in use");
     }
 }
