@@ -418,23 +418,59 @@ public class AdaptiveDecisionTests {
                 OpenRouterCatalog.synced(
                         store.openrouterModels.kept, List.of(free), System.currentTimeMillis());
         store.settings.edit().putBoolean(DecisionIntelligence.FREE, true).commit();
-        var body =
+        var document =
                 obj(
-                        "model",
-                        DecisionPhone.MODEL,
-                        "input",
-                        "Choose the label for the integer 2.",
-                        "questions",
-                        obj(
-                                "next",
+                        "document",
+                        "library-test",
+                        "tab",
+                        "test",
+                        "title",
+                        "도서관",
+                        "url",
+                        "https://example.org/library",
+                        "elements",
+                        arr(
                                 obj(
-                                        "type",
-                                        "choice",
-                                        "criteria",
-                                        obj("even", "even integer", "odd", "odd integer"))));
-        var answer = BrowserAgent.browserDecision(store, body, null, "live-free-smoke");
-        assertEquals(
-                "even", answer.getJSONObject("answers").getJSONObject("next").getString("choice"));
+                                        "tag",
+                                        "a",
+                                        "ref",
+                                        "book-hours",
+                                        "label",
+                                        "운영시간",
+                                        "href",
+                                        "https://example.org/library/hours"),
+                                obj(
+                                        "tag",
+                                        "a",
+                                        "ref",
+                                        "book-events",
+                                        "label",
+                                        "문화 행사",
+                                        "href",
+                                        "https://example.org/library/events")));
+        String goal = "도서관 페이지의 운영시간 링크를 눌러 줘.";
+        var choices =
+                DecisionBrowser.options(
+                        document,
+                        click ->
+                                BrowserDecisionEvidence.tier(click, document, goal)
+                                        == AutomationGate.Tier.ROUTINE);
+        assertTrue(
+                "The native gate must offer the requested control", choices.containsKey("click_0"));
+        var request = DecisionBrowser.request(goal, List.of(), document, choices);
+        var answer = BrowserAgent.browserDecision(store, request, null, "live-free-smoke");
+        var picked = DecisionBrowser.pick(answer, document, choices);
+        assertNotNull("Live response must produce a confident browser action", picked.action());
+        assertEquals("click", picked.action().getString("action"));
+        assertEquals("book-hours", picked.action().getString("ref"));
+        assertEquals("library-test", picked.action().getString("document"));
+        var usage = OpenRouterDecisions.cost(answer);
+        if (free.id().matches("[a-z0-9._:/-]{1,120}"))
+            System.out.println(
+                    "LIVE_DECISION verified "
+                            + free.id()
+                            + " openrouter click book-hours cost_usd="
+                            + (Double.isFinite(usage) ? Double.toString(usage) : "unknown"));
         assertTrue(
                 !answer.has("usage")
                         || !Double.isFinite(OpenRouterDecisions.cost(answer))

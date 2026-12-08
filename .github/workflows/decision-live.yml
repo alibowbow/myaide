@@ -44,9 +44,13 @@ jobs:
         run: |
           python3 tools/ui_verify.py --tests dev.jun.gyeot.AdaptiveDecisionTests.liveFreeDecisionWhenCredentialIsProvided
           python3 - <<'PY'
+          import re
           from pathlib import Path
           from xml.etree.ElementTree import parse
           result = Path('build/ui-verification/results/TEST-dev.jun.gyeot.AdaptiveDecisionTests.xml')
           suite = parse(result).getroot()
           assert suite.get('tests') == '1' and suite.get('skipped') == '0', 'Live test did not execute'
+          evidence = re.search(r'LIVE_DECISION verified [a-z0-9._:/-]+ openrouter click book-hours cost_usd=(?:unknown|[0-9.eE+-]+)', suite.findtext('system-out', ''))
+          assert evidence, 'Live result missing'
+          print(evidence.group(0))
           PY
