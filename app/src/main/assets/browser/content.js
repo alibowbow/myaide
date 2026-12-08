@@ -587,9 +587,10 @@
     // Preserve independently validated public read parameters (article id/filter/page).
     // Unknown queries, credentials and fragments still never enter observations.
     // How much of the screen the biggest drawing covers: past a quarter, the page's content is a picture the text does not hold.
+    const articleImages = story ? [...story.querySelectorAll('img')].filter(e=>visible(e) && !protectedComment(e,regions)).length : 0;
     const share=drawn.reduce((most,c)=>{ const r=c.getBoundingClientRect(); return Math.max(most, Math.min(1, r.width*r.height/(innerWidth*innerHeight))); }, 0);
     return {ok:true, document:documentId, title:tidy(document.title), url:publicReadUrl(location.href) || location.origin+location.pathname,
-      text:chunks.join('\n').slice(0,12000), ...(bodyChunks.length ? {article_text:bodyChunks.join('\n').slice(0,6000)} : {}), elements, frames:document.querySelectorAll('iframe').length, activity:pageActivity(),
+      text:chunks.join('\n').slice(0,12000), ...(bodyChunks.length ? {article_text:bodyChunks.join('\n').slice(0,6000)} : {}), ...(articleImages ? {article_images:articleImages} : {}), elements, frames:document.querySelectorAll('iframe').length, activity:pageActivity(),
       viewport:{width:innerWidth, height:innerHeight},
       ...(share>=0.25 ? {drawn:{share:Math.round(share*100)/100, note:'Much of this page is a picture its script draws (a canvas: a chart, a map, a game). Its candles, lines, shapes and colors are not in the text or the elements: use look to see the page as a picture, then read them from it. To press a point on the drawing (a chart tool, a line\'s two ends), click the drawing element with x and y in that picture\'s pixels.'}} : {}),
       ...(hidden.count ? {hidden_text:{count:hidden.count, chars:hidden.chars, kinds:hidden.kinds,

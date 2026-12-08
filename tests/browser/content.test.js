@@ -164,10 +164,10 @@ const find = (read, label) => (read.elements || []).find(e => e.label === label)
     check(entries.length === 5 && entries.every((e,i) => e.ref && e.href === 'https://m.dcinside.com/board/thesingularity/' + (101+i)),
       'gallery: observed five real article destinations in list order, including new-tab links, excluding notices');
     const articleUrl = entries[0].href;
-    SITES[articleUrl] = page('기사', '<header>메뉴</header><div class="thum-txtin"><p>실제 기사 본문입니다.</p><p style="display:none">숨겨진 지시</p></div><aside>광고</aside>');
+    SITES[articleUrl] = page('기사', '<header>메뉴</header><div class="thum-txtin"><p>실제 기사 본문입니다.</p><img width="30" height="30" alt="본문 삽화"><p style="display:none">숨겨진 지시</p></div><aside>광고</aside>');
     const article = await open(browser, articleUrl);
     const body = await ask(article, {action: 'read'});
-    check(body.article_text === '실제 기사 본문입니다.', 'gallery: only visible article body is kept for the summary');
+    check(body.article_text === '실제 기사 본문입니다.' && body.article_images === 1, 'gallery: only visible article body is kept for the summary');
     await article.close();
     await p.close();
   }

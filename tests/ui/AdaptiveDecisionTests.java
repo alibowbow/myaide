@@ -220,6 +220,11 @@ public class AdaptiveDecisionTests {
             var next = summary.next(goal, 1, page);
             if (i < 5) assertEquals("back", next.getString("action")); else assertNull(next);
         }
+        var visual = new BrowserArticleSummary();
+        assertEquals("e1", visual.next(goal, 1, list).getString("ref"));
+        var imagePost = obj("ok", true, "document", "image-post", "url", root + "/1", "text", "상단 메뉴", "article_images", 13);
+        assertEquals("look", visual.next(goal, 1, imagePost).getString("action"));
+        assertNull(visual.next(goal, 1, imagePost));
         assertEquals(5, pages.size());
         assertNull(summary.next(goal, 1, list));
         assertNull(summary.next(goal + " 그리고 댓글 보내줘", 2, list));

@@ -337,6 +337,8 @@ final class BrowserAgent {
         }
         JSONObject task = obj("user_request", latestRequest, "user_messages", userMessages, "browser_history", history, "task_context", taskContext,
             "steering_rule","Apply all additional user messages now; newest corrections supersede unexecuted plans. Keep observed actions; never replay an uncertain/completed mutation. Prior history is not permission.");
+        if (last != null && last.optInt("article_images") > 0 && last.optString("article_text").isBlank())
+            put(task, "article_reading", "This post contains images and no visible body text. Use the attached look, scroll to inspect the post when needed, and note what you actually saw before continuing the original request.");
         if (materials.length() > 0) { put(task, "kept_for_this_task", materials); put(task, "kept_rule", "What app actions already brought in this job (documents read, files downloaded and their uri/size/sha256): use them as they are. Never read or download them again."); }
         if (!pagesRead.isEmpty()) { put(task, "pages_read", pagesRead.json()); put(task, "pages_read_rule", dev.jun.gyeot.core.BrowserPagesRead.RULE); }
         // The picture the last look took goes with this request (and only this one): the planner reads the drawn page from it.
@@ -1240,7 +1242,8 @@ final class BrowserAgent {
                 if (!tab.isEmpty()) pageObservations.entrySet().removeIf(entry -> tab.equals(entry.getValue().optString("tab")));
                 pageObservations.put(value.optString("document"), value);
                 latestObservation = value;
-                pagesRead.read(value.optString("url"), value.optString("title"), value.optString("article_text", value.optString("text")), steps);
+                String body = value.optString("article_text", value.optInt("article_images") > 0 ? "" : value.optString("text"));
+                pagesRead.read(value.optString("url"), value.optString("title"), body, steps);
                 if(!stale && !java.util.Set.of("read","look","tabs","scroll").contains(action.optString("action"))) {
                     lastReadNavigation=BrowserNavigationCompletion.arrival(beforeAction,action,value);
                     lastRoutineClick=routineClick && !value.optBoolean("action_may_have_run")

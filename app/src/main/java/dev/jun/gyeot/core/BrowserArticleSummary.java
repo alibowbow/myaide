@@ -27,7 +27,12 @@ public final class BrowserArticleSummary {
         int count = Character.isDigit(number.charAt(0)) ? Integer.parseInt(number) : java.util.List.of("한","두","세","네","다섯","여섯","일곱","여덟","아홉","열").indexOf(number) + 1;
         String url = page.optString("url");
         if (!pending.isEmpty()) {
-            if (!pending.equals(url) || page.optString("article_text").isBlank()) { stop(); return null; }
+            if (!pending.equals(url)) { stop(); return null; }
+            if (page.optString("article_text").isBlank()) {
+                stop();
+                // The planner must see this post before writing its note or moving to the next one.
+                return page.optInt("article_images") > 0 ? obj("action", "look") : null;
+            }
             pending = "";
             if (opened.size() >= count) { stop(); return null; }
             return obj("action", "back");
