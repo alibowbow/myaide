@@ -139,6 +139,11 @@ public class AdaptiveDecisionTests {
         assertEquals("com.android.chrome", start.getString("app"));
         assertEquals("https://www.aitimes.com", start.getString("url"));
         assertTrue(PhoneDecisionRisk.knownAddress(start.getString("url"), goal));
+        String latestNews = "https://www.aitimes.com/news/articleList.html?view_type=sm";
+        assertTrue(PhoneDecisionRisk.publicReadUrl(latestNews));
+        assertTrue(PhoneDecisionRisk.knownAddress(latestNews, goal));
+        assertTrue(PhoneDecisionRisk.publicReadUrl("https://www.aitimes.com/news/articleView.html?idxno=218211"));
+        assertFalse(PhoneDecisionRisk.publicReadUrl(latestNews + "&action=delete"));
         assertFalse(PhoneDecisionRisk.knownAddress("https://other.example.org/", goal));
         assertNull(VoiceWords.initialSiteAction("크롬에서 모르는 사이트 가서 최신 뉴스 열어줘"));
         List<String> ran = new ArrayList<>();
@@ -218,6 +223,16 @@ public class AdaptiveDecisionTests {
         assertEquals(5, pages.size());
         assertNull(summary.next(goal, 1, list));
         assertNull(summary.next(goal + " 그리고 댓글 보내줘", 2, list));
+    }
+
+    @Test
+    public void newsCardsSortByPublicationAndStayOnTheOwnersSite() {
+        String base = "https://press.example.org", goal = "최근 기사 두 건 요약해줘";
+        var list = obj("ok", true, "url", base + "/news", "document", "list", "elements", arr(
+            obj("tag","a","ref","foreign","article_entry",true,"article_published",4,"href","https://sponsor.example.org/news"),
+            obj("tag","a","ref","older","article_entry",true,"article_published",1,"href",base + "/story/1"),
+            obj("tag","a","ref","newest","article_entry",true,"article_published",2,"href",base + "/story/2")));
+        assertEquals("newest", new BrowserArticleSummary().next(goal, 1, list).optString("ref"));
     }
 
     @Test

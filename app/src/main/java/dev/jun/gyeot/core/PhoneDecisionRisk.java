@@ -270,6 +270,9 @@ public final class PhoneDecisionRisk {
             String value = address.strip(); if (!value.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) value = "https://" + value;
             java.net.URI uri = new java.net.URI(value);
             String host = uri.getHost(), path = uri.getRawPath();
+            if ("/news/articleList.html".equals(path) && "view_type=sm".equals(uri.getRawQuery())
+                    || "/news/articleView.html".equals(path) && uri.getRawQuery() != null && uri.getRawQuery().matches("idxno=[0-9]{1,12}"))
+                return BrowserReadNavigation.safeHref(value);
             if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null || uri.getRawUserInfo() != null
                 || uri.getRawQuery() != null || uri.getRawFragment() != null || (uri.getPort() != -1 && uri.getPort() != 443)) return false;
             if (path != null && !path.equals(uri.normalize().getRawPath())) return false;

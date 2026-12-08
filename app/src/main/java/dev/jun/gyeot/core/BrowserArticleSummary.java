@@ -33,6 +33,10 @@ public final class BrowserArticleSummary {
             return obj("action", "back");
         }
         if (!list.isEmpty() && !list.equals(url)) { stop(); return null; }
+        if (!BrowserReadNavigation.safeHref(url)) return null;
+        URI current = URI.create(url);
+        JSONObject selected = null;
+        long newest = -1;
         JSONArray links = page.optJSONArray("elements");
         for (int i = 0; links != null && i < links.length(); i++) {
             JSONObject link = links.optJSONObject(i);
@@ -40,10 +44,19 @@ public final class BrowserArticleSummary {
             String href = link.optString("href"), ref = link.optString("ref");
             if (ref.isBlank() || opened.contains(href) || !BrowserReadNavigation.allowed(page, page.optString("document"), href)) continue;
             URI dest = URI.create(href);
-            if (!"m.dcinside.com".equals(dest.getHost()) || !dest.getPath().matches("/board/[A-Za-z0-9_]+/[0-9]+")
-                    || !url.split("[?#]",2)[0].equals("https://m.dcinside.com" + dest.getPath().substring(0,dest.getPath().lastIndexOf('/')))) continue;
-            list = url; pending = href; opened.add(href);
-            return obj("action","click","ref",ref,"document",page.optString("document"));
+            if (!current.getHost().equalsIgnoreCase(dest.getHost()) || href.equals(url)) continue;
+            long published = link.optLong("article_published", 0);
+            boolean galleryPost = "m.dcinside.com".equals(dest.getHost())
+                    && dest.getPath().matches("/board/[A-Za-z0-9_]+/[0-9]+")
+                    && current.getPath().equals(dest.getPath().substring(0, dest.getPath().lastIndexOf('/')));
+            if (!galleryPost && published <= 0) continue;
+            if (published > newest) { selected = link; newest = published; }
+        }
+        if (selected != null) {
+            list = url;
+            pending = selected.optString("href");
+            opened.add(pending);
+            return obj("action", "click", "ref", selected.optString("ref"), "document", page.optString("document"));
         }
         if (!list.isEmpty()) stop();
         return null;

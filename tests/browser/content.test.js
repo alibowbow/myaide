@@ -172,6 +172,18 @@ const find = (read, label) => (read.elements || []).find(e => e.label === label)
     await p.close();
   }
 
+  {
+    const url = 'https://press.example.org/news';
+    const item = (day,name) => '<article><h2><a href="/story/' + day + '">' + name +
+      '</a></h2><time datetime="2026-12-' + day + '">12월 ' + day + '일</time></article>';
+    SITES[url] = page('최신 기사', '<main>' + item('07','일곱째 날') + item('08','여덟째 날') + '</main>');
+    const p = await open(browser, url);
+    const read = await ask(p, {action:'read'});
+    const entries = read.elements.filter(e => e.article_entry);
+    check(entries.length === 2 && entries[1].article_published > entries[0].article_published, 'dated news cards retain their actual publication order');
+    await p.close();
+  }
+
   // A small login box in the sidebar: the article stays readable and usable; the login form is hidden and refused.
   {
     const p = await open(browser, 'https://news.example.com/article/1');
