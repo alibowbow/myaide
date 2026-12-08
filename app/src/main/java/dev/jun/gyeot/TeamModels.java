@@ -51,7 +51,11 @@ final class TeamModels {
         guard.run();
         AgyRunner.Result r;
         try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, tools, pieces, stage, guard, cancel, 900_000, steers ? steering : null, steerId); }
-        catch (Exception e) { if (resume) store.antigravity.remember(key, null); throw e; }
+        catch (Exception failure) {
+            String why = String.valueOf(failure.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (resume && why.matches("(?s).*(conversation|session)[^\\n]{0,80}(not found|does not exist|invalid id).*")) store.antigravity.remember(key, null);
+            throw failure;
+        }
         // The answer joins the room as the next turn, after the added words agy was handed: it has read up to and including it.
         if (!r.conversation().isEmpty()) store.antigravity.remember(key, new AntigravityAccount.Session(r.conversation(), count + r.heard() + 1, first, sent));
         return new WorkClient.Result(r.text(), new JSONArray(), new JSONArray(), "", "", new JSONArray(), "", store.antigravity.label(model));

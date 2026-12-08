@@ -376,9 +376,24 @@ final class GitHubRunner extends WorkTools {
         if (sha != null && !sha.isBlank()) body.put("sha", sha);
         return (JSONObject) call("PUT", GitHubFunctions.contents(repo, path, null), body.toString(), "application/json").json;
     }
+    private <T> T readWithReconnect(java.util.concurrent.Callable<T> operation) throws Exception {
+        for (int attempt = 0; ; attempt++) {
+            if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+            try { return operation.call(); }
+            catch (java.io.IOException error) {
+                if (!dev.jun.gyeot.core.StreamDrop.again(error, attempt, false, stopped.getAsBoolean())) throw error;
+                try { Thread.sleep(dev.jun.gyeot.core.StreamDrop.pauseMs(attempt + 1)); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException(); }
+            }
+        }
+    }
+
     /** A file's text at a ref, any size up to 10 MB (the raw media type). */
     private String raw(String repo, String path, String ref) throws Exception {
         if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
+        return readWithReconnect(() -> rawOnce(repo, path, ref));
+    }
+    private String rawOnce(String repo, String path, String ref) throws Exception {
         Map<String, String> headers = headers("application/vnd.github.raw+json");
         try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("GET", GitHubFunctions.contents(repo, path, ref), headers, null, 60_000, cancel)) {
             String text = OpenAiAccount.Http.read(response.body, 10 * 1024 * 1024);
@@ -392,6 +407,10 @@ final class GitHubRunner extends WorkTools {
     /** A REST call; a failed one throws unless soft, when its status and error come back instead. */
     private Reply call(String method, String url, String body, String type, boolean soft) throws Exception {
         if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
+        if ("GET".equals(method)) return readWithReconnect(() -> callOnce(method, url, body, type, soft));
+        return callOnce(method, url, body, type, soft);
+    }
+    private Reply callOnce(String method, String url, String body, String type, boolean soft) throws Exception {
         Map<String, String> headers = headers("application/vnd.github+json");
         if (type != null) headers.put("Content-Type", type);
         try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open(method, url, headers, body == null ? null : body.getBytes(StandardCharsets.UTF_8), 60_000, cancel)) {

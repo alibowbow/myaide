@@ -220,6 +220,14 @@ final class WorkFiles {
         write(store.attachmentFile(id), small);
         return obj("id", id, "mime", "image/png", "size", small.length, "w", Math.max(0, bounds.outWidth), "h", Math.max(0, bounds.outHeight));
     }
+    /** A JPEG the app took itself (the phone's screen for a spoken hand-over), kept as a main-chat photo attachment as it is. */
+    static JSONObject attachJpeg(AppStore store, byte[] jpeg, String name) throws Exception {
+        if (jpeg == null || jpeg.length == 0) throw new IllegalArgumentException("사진이 비었어요.");
+        String id = "a" + UUID.randomUUID().toString().replace("-", "");
+        write(store.attachmentFile(id), jpeg);
+        String clean = WorkBook.fileName(name);
+        return obj("id", id, "name", clean == null ? "화면.jpg" : clean, "mime", "image/jpeg", "kind", WorkBook.IMAGE, "size", jpeg.length);
+    }
     /** A new attachment made from a private picture (a drawing from the gallery), so taking it off the message leaves the original. */
     static JSONObject attachCopy(AppStore store, String id, String name) throws Exception {
         File source = store.attachmentFile(id);

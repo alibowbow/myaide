@@ -813,6 +813,116 @@ public class VoiceControlTests {
         }
     }
 
+    /**
+     * 2026-12-09 23:3x, 카톡 '응사마 오동혁' 방 (a friend's photo of a laptop listing, "이거 어때보여? 램 32기가 …"): the hand-over went
+     * to the main chat with no picture, and its AI answered "응사마 오동혁 방의 질문과 이미지를 이 대화에서 볼 수 없어". Now the screen
+     * goes along as a picture; asked to leave the answer, the main chat writes the message, it is asked about aloud, and a yes sends
+     * it in the room open now (a phone job there); a screen the phone keeps (a bank app) is not taken and the AI is told why.
+     */
+    @Test public void aHandOverAboutTheScreenTakesItsPictureAndAsksBeforeSending() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        java.util.function.Supplier<PhoneService.Shot> realCamera = VoiceControlService.screenCamera;
+        VoiceControlService.Briefs realBriefs = VoiceControlService.briefs; BuddyHands.Engines realEngines = BuddyHands.engines;
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        GroqWork.Net realNet = GroqWork.net; List<String> llm = new ArrayList<>();
+        List<Object[]> handed = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<MainChatEngine.Listener> listeners = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<String> jobs = java.util.Collections.synchronizedList(new ArrayList<>());
+        org.json.JSONObject[] reply = {null};
+        android.graphics.Bitmap picture = android.graphics.Bitmap.createBitmap(40, 80, android.graphics.Bitmap.Config.ARGB_8888);
+        java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream(); picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, jpeg);
+        PhoneService.Shot[] shot = {new PhoneService.Shot(java.util.Base64.getEncoder().encodeToString(jpeg.toByteArray()), "com.kakao.talk", "")};
+        int[] shots = {0};
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = k -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", "ask_ai").put("confidence", 0.9)));
+            VoiceControlService.plays = context -> false;
+            VoiceControlService.screenCamera = () -> { shots[0]++; return shot[0]; };
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            VoiceControlService.briefs = new VoiceControlService.Briefs() {
+                @Override public long ask(AppStore s, String words, String note, MainChatEngine.Listener listener) { return ask(s, words, null, note, listener); }
+                @Override public long ask(AppStore s, String words, org.json.JSONArray files, String note, MainChatEngine.Listener listener) {
+                    handed.add(new Object[]{words, files, note}); listeners.add(listener); return 90 + handed.size();
+                }
+                @Override public org.json.JSONObject reply(AppStore s, long id) { return reply[0]; }
+            };
+            BuddyHands.engines = new BuddyHands.Engines() {
+                @Override public void phone(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String app1, String heard) { jobs.add(app1 + " | " + request + " | " + heard); }
+                @Override public void web(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String url, String heard) {}
+                @Override public void work(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String heard) {}
+                @Override public org.json.JSONObject schedule(android.content.Context c, org.json.JSONObject input) { return input; }
+                @Override public void research(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String title, String question) {}
+            };
+            hear(service, "오동혁 질문 분석해서 답변 남겨 줘");
+            assertEquals("handed over once · " + store.phoneLogText(), 1, handed.size());
+            assertEquals("the screen taken once", 1, shots[0]);
+            assertEquals("the question is the words as heard", "오동혁 질문 분석해서 답변 남겨 줘", handed.get(0)[0]);
+            org.json.JSONArray files = (org.json.JSONArray) handed.get(0)[1];
+            assertNotNull("the screen goes along · " + store.phoneLogText(), files);
+            assertEquals(1, files.length());
+            org.json.JSONObject file = files.getJSONObject(0);
+            assertEquals(WorkBook.IMAGE, file.optString("kind")); assertEquals("image/jpeg", file.optString("mime"));
+            assertTrue("kept as the chat's own attachment", store.attachmentFile(file.optString("id")).isFile());
+            assertEquals("the picture as it was taken", jpeg.size(), store.attachmentFile(file.optString("id")).length());
+            String note = (String) handed.get(0)[2];
+            assertTrue("the AI is told it is the screen: " + note, note.contains("picture of the phone's screen") && note.contains("do not say you cannot see"));
+            assertTrue("and that its answer is the message to send: " + note, note.contains("message to send"));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("화면 사진을 붙여 맡김") && store.phoneLogText().contains("답장은 묻고 보냄"));
+            assertTrue("no LLM was asked", llm.isEmpty());
+            // The message comes: asked about, nothing sent yet.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)); idle();
+            reply[0] = new org.json.JSONObject().put("state", "done").put("text", "램 32기가에 1테라면 79만 원은 괜찮은 가격 같아. 배터리 상태만 확인해 봐!");
+            Thread ender = new Thread(() -> listeners.get(0).ended()); ender.start(); ender.join();
+            settle();
+            assertTrue("asked before sending: " + store.status, store.status.contains("보낼까요?") && store.status.startsWith("‘램 32기가에"));
+            assertTrue("waits for a yes", service.asking());
+            assertTrue("nothing sent yet", jobs.isEmpty());
+            say(service, "응 해 줘");
+            settle();
+            assertEquals("a yes sends it, in the room open now · " + store.phoneLogText(), 1, jobs.size());
+            assertTrue(jobs.get(0), jobs.get(0).contains("지금 열린 방에서만") && jobs.get(0).contains("보낼 글: 램 32기가에 1테라면 79만 원은 괜찮은 가격 같아. 배터리 상태만 확인해 봐!"));
+            // Asked only for an answer: no message to send, the briefing is said.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(8)); idle();
+            hear(service, "이 노트북 어때 보여?");
+            assertEquals(2, handed.size());
+            assertNotNull("the screen again", handed.get(1)[1]);
+            assertFalse("no message to send asked", ((String) handed.get(1)[2]).contains("message to send"));
+            reply[0] = new org.json.JSONObject().put("state", "done").put("text", "16인치에 32기가면 2년 쓴 것치고 괜찮아요.");
+            Thread second = new Thread(() -> listeners.get(1).ended()); second.start(); second.join();
+            settle();
+            assertFalse("not asked to send", service.asking());
+            assertTrue("the briefing shown: " + store.status, store.status.startsWith("16인치에 32기가면"));
+            // A screen the phone keeps (a bank app): no picture, and the AI says it could not see it and why.
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(8)); idle();
+            shot[0] = PhoneService.Shot.none("은행 앱이라 찍지 않아요");
+            hear(service, "이 사진 분석해 줘");
+            assertEquals(3, handed.size());
+            assertNull("no picture", handed.get(2)[1]);
+            assertTrue("told why: " + handed.get(2)[2], ((String) handed.get(2)[2]).contains("could not be attached") && ((String) handed.get(2)[2]).contains("은행 앱이라 찍지 않아요"));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("화면을 가리키는 말인데 사진을 못 붙임 · 은행 앱이라 찍지 않아요"));
+            // Words that point at nothing on the screen take no picture.
+            int before = shots[0];
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(8)); idle();
+            hear(service, "엔비디아 주가 알아봐 줘");
+            assertEquals(4, handed.size());
+            assertEquals("no screen taken", before, shots[0]);
+            assertNull(handed.get(3)[1]);
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays; VoiceControlService.screenCamera = realCamera;
+            VoiceControlService.briefs = realBriefs; BuddyHands.engines = realEngines; GroqWork.net = realNet; service.onDestroy();
+            // The send's phone job never ends in a fake engine: it must not hold the next test's jobs in line.
+            for (dev.jun.gyeot.core.BuddyJobs.Job j : dev.jun.gyeot.core.BuddyJobs.running()) dev.jun.gyeot.core.BuddyJobs.stop(j.id);
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
+
     @Test public void aRequestNoToolDoesIsHandedOverAndBriefedAloud() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>();

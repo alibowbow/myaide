@@ -238,6 +238,9 @@ public final class PhoneDecisionRisk {
         if (!collects(address, host)) for (String site : KNOWN_SITES) if (host.equals(site) || host.endsWith("." + site)) return true;
         String words = ownerWords == null ? "" : ownerWords.toLowerCase(Locale.ROOT);
         if (words.isBlank()) return false;
+        JSONObject visit = VoiceWords.initialSiteAction(ownerWords);
+        if (visit != null && !collects(address, host) && BrowserReadNavigation.safeHref(address)
+                && host.equals(java.net.URI.create(visit.optString("url")).getHost())) return true;
         String bare = host.startsWith("www.") ? host.substring(4) : host;
         if (words.contains(bare)) return true;
         String[] parts = bare.split("\\.");

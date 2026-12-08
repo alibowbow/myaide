@@ -133,6 +133,97 @@ public class AdaptiveDecisionTests {
     }
 
     @Test
+    public void chromeNewsJobOpensTheNamedSiteThenUsesTheNewScreen() throws Exception {
+        String goal = "크롬에서 AI 타임스 사이트 가서 최신 뉴스 페이지 틀어줘.";
+        JSONObject start = VoiceWords.initialSiteAction(goal);
+        assertEquals("com.android.chrome", start.getString("app"));
+        assertEquals("https://www.aitimes.com", start.getString("url"));
+        assertTrue(PhoneDecisionRisk.knownAddress(start.getString("url"), goal));
+        assertFalse(PhoneDecisionRisk.knownAddress("https://other.example.org/", goal));
+        assertNull(VoiceWords.initialSiteAction("크롬에서 모르는 사이트 가서 최신 뉴스 열어줘"));
+        List<String> ran = new ArrayList<>();
+        JSONObject home = obj("ok", true, "snapshot_id", "site-home", "app", "com.android.chrome",
+                "elements", arr(obj("id", "e25", "text", "최신 뉴스", "clickable", true)));
+        JSONObject latest = obj("ok", true, "snapshot_id", "latest", "app", "com.android.chrome", "text", "최신 뉴스 목록");
+        int[] turn = {0};
+        String answer = new PhoneAgent().run(goal, input -> {
+            assertTrue(input.toString().contains(goal));
+            return switch (turn[0]++) {
+                case 0 -> PhonePlans.reply(obj("tool", "phone_action", "args", start).toString(), null);
+                case 1 -> {
+                    assertTrue(input.toString().contains("site-home"));
+                    yield PhonePlans.reply(obj("tool", "phone_action", "args", obj("action", "tap",
+                            "element", "e25", "snapshot_id", "site-home")).toString(), null);
+                }
+                default -> PhonePlans.reply(obj("tool", "finish", "args", obj(), "message", "최신 뉴스 목록을 열었어요.").toString(), null);
+            };
+        }, (name, args) -> {
+            assertEquals("phone_action", name);
+            ran.add(args.getString("action"));
+            return obj("ok", true, "action_executed", true, "screen_after", ran.size() == 1 ? home : latest);
+        }, () -> {});
+        assertEquals(List.of("open_url", "tap"), ran);
+        assertEquals("최신 뉴스 목록을 열었어요.", answer);
+        PhonePlans.reply(obj("tool", "phone_action", "args", obj("action", "wait", "until_change", true)).toString(), null);
+        assertThrows(IllegalStateException.class, () -> PhonePlans.reply(obj("tool", "phone_action", "args",
+                obj("action", "open_url", "url", 7)).toString(), null));
+    }
+
+    @Test
+    public void galleryReadsFiveDistinctArticlesSkippingNoticeAndRejectsOtherActions() throws Exception {
+        String root = "https://m.dcinside.com/board/thesingularity";
+        String goal = "최신 뉴스 다섯 개만 내용 정리해줘.";
+        assertTrue(AutomationGate.pureRead(goal));
+        var elements = arr(obj("tag", "a", "article_entry", false, "ref", "notice", "href", root + "/999"));
+        for (int i = 1; i <= 5; i++) elements.put(obj("tag", "a", "article_entry", true, "ref", "e" + i, "href", root + "/" + i));
+        var list = obj("ok", true, "url", root + "?headid=10", "document", "list", "elements", elements);
+        assertTrue(BrowserReadNavigation.safeHref(list.getString("url")));
+        assertFalse(BrowserReadNavigation.safeHref(root + "?headid=submit"));
+        var summary = new BrowserArticleSummary();
+        var pages = new BrowserPagesRead();
+        for (int i = 1; i <= 5; i++) {
+            assertEquals("e" + i, summary.next(goal, 1, list).getString("ref"));
+            var page = obj("ok", true, "document", "doc" + i, "url", root + "/" + i, "text", "사이트 메뉴", "article_text", "기사 본문 " + i);
+            pages.read(page.getString("url"), "기사", page.getString("article_text"), i);
+            var next = summary.next(goal, 1, page);
+            if (i < 5) assertEquals("back", next.getString("action")); else assertNull(next);
+        }
+        assertEquals(5, pages.size());
+        assertNull(summary.next(goal, 1, list));
+        assertNull(summary.next(goal + " 그리고 댓글 보내줘", 2, list));
+    }
+
+    @Test
+    public void sendClaimRequiresTypingAndAnAcceptedSendInTheSameApp() {
+        var receipt = new BuddyHands.SendReceipt();
+        var type = obj("action", "set_text", "text", "테스트");
+        var send = obj("action", "send");
+        var chat = obj("app", "com.kakao.talk");
+        var accepted = obj("ok", true, "action_executed", true);
+        receipt.observe("답장해 줘", send, chat, accepted);
+        assertFalse(receipt.sent());
+        receipt.observe("답장해 줘", type, chat, accepted);
+        receipt.observe("답장해 줘", send, chat, obj("ok", false));
+        assertFalse(receipt.sent());
+        receipt.observe("답장해 줘", send, obj("app", "another.app"), accepted);
+        assertFalse(receipt.sent());
+        receipt.observe("답장해 줘", type, chat, accepted);
+        receipt.observe("답장해 줘", send, chat, accepted);
+        assertTrue(receipt.sent());
+    }
+
+    @Test
+    public void disconnectedReadCanResumeButUnknownWritesAndExplicitStopCannot() {
+        var drop = new java.io.IOException("read interrupted by close() on another thread");
+        assertTrue(AgyRunner.retryWorkStream(drop, 0, false, true));
+        assertFalse(AgyRunner.retryWorkStream(drop, StreamDrop.RETRIES, false, true));
+        assertFalse(AgyRunner.retryWorkStream(drop, 0, true, true));
+        assertFalse(AgyRunner.retryWorkStream(new java.util.concurrent.CancellationException(), 0, false, true));
+        assertTrue(AutomationGate.phoneMessageRequested("질문 확인하고 답변해 줘"));
+        assertFalse(AutomationGate.phoneMessageRequested("답장 초안만 써 줘. 보내지 마"));
+    }
+
+    @Test
     public void browserDispatchesWithoutGeminiAndUsesExecutorReceipt() throws Exception {
         listed(model("test/browser", "test/browser-v1", 0));
         assertFalse(Decisions.geminiKey(store));

@@ -132,8 +132,10 @@ android {
         // 0.4.812: 퍼레 공략집(화면 꾸미기 → 퍼레), OpenRouter '모든 모델 보기'를 회사 카드로, 거절된 OpenRouter 키는 다시 묻지 않고 말함
         // 0.4.814: 12/9 02:33 기록 — 최소 너비·트레이딩 페이지·모드 바꾸는 말(음성 대화에서도)·보안 점검 페이지·길안내와 겹친 내 목소리·IMS 서비스 (0.4.813은 galileo 몫)
         // 0.4.816: OpenRouter 디시전 401 뒤 키 확인을 한 번 더 해서 키 문제·관리용 키·디시전만 거절을 가려 말함 (0.4.815는 galileo 몫)
-        versionCode 841
-        versionName '0.4.816'
+        // 0.4.818: 음성조작 맡기기에서 화면을 가리키는 말이면 앞 화면 사진을 메인 대화에 붙이고, 답장을 남겨 달라면 쓴 답을 묻고 그 방에 보냄 (0.4.817은 galileo 몫)
+        // 0.4.820: 작업별 디시전 모델·실행 경로 선택, 영속 평가 대기열과 행동 결과 검증.
+        versionCode 845
+        versionName '0.4.820'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

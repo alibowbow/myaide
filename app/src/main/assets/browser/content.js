@@ -302,7 +302,7 @@
         try { const u = new URL(raw, document.baseURI || location.href);
           const readKeys = new Set(['id','no','page','p','pg','article','article_id','articleid','board','board_id','bid','bo_table','wr_id','news_id','nid','idx','index','category','cat','section','type','recommend','exception_mode','q','query','search','keyword','s','s_type','s_keyword','sort','order','list_num','offset','limit','date','from','to','lang','hl','gl','utm_source','utm_medium','utm_campaign','utm_content','utm_term',
             // Korean public sites' board, menu, search and paging keys (boardID, nttId, m, searchStr, pageIndex …).
-            'boardid','boardseq','bbsid','bbs_id','bbsno','nttid','ntt_id','nttsn','articleseq','seq','menuid','menu_id','menuno','menu_no','mid','m','searchstr','searchtype','searchcnd','searchwrd','searchkeyword','searchcondition','pageindex','pageunit','currpage','cpage','curpage','pageno','page_no','lev','year','statusyn']);
+            'headid','boardid','boardseq','bbsid','bbs_id','bbsno','nttid','ntt_id','nttsn','articleseq','seq','menuid','menu_id','menuno','menu_no','mid','m','searchstr','searchtype','searchcnd','searchwrd','searchkeyword','searchcondition','pageindex','pageunit','currpage','cpage','curpage','pageno','page_no','lev','year','statusyn']);
           const path = decodeURIComponent(u.pathname);
           const types=new Set(['best','all','list','view','read','article','news','search','title','subject','content','latest','new','recommend','recommendation','popular','gallery','1','0']);
           const host=u.hostname.toLowerCase();
@@ -310,7 +310,7 @@
               /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$/.test(host) &&
               !/(?:^|\.)(local|localhost|internal|invalid|test|onion|nip\.io|sslip\.io|localtest\.me)$/.test(host) && u.protocol === 'https:' && !u.username && !u.password && !u.hash &&
               !/(^|[\/_.-])(login|signin|signout|logout|oauth|auth|authorize|callback|password|passwd|reset|verify|confirm|captcha|delete|remove|destroy|erase|purge|withdraw|unsubscribe|purchase|buy|checkout|pay|payment|order|submit|send|write|post|edit|update|upload|save|create|execute|trigger|action|redirect|revoke|approve|accept|cancel|vote|like|dislike|react|reaction|follow|unfollow|join|leave|subscribe|register|enroll|invite|share|report|block|unblock|connect|disconnect|install|run|redeem|claim|transfer|donate)([\/_.-]|$)/i.test(path) &&
-              !/%|;|\\|[\x00-\x1f\x7f]/.test(path) && !path.includes('..') && !u.search.slice(1).split('&').some(p=>u.search && !p) && [...u.searchParams].every(([k,v])=>readKeys.has(k.toLowerCase()) && !/[%\x00-\x1f\x7f]/.test(v) && (!['type','s_type'].includes(k.toLowerCase()) || types.has(v.toLowerCase())) && (k.toLowerCase()!=='recommend' || ['0','1'].includes(v)) && (k.toLowerCase()!=='exception_mode' || ['', 'recommend'].includes(v)) && v.length<=400 && !/https?:|javascript:|bearer\s|sk[-_]|access_token|password=/i.test(v))) return u.href;
+              !/%|;|\\|[\x00-\x1f\x7f]/.test(path) && !path.includes('..') && !u.search.slice(1).split('&').some(p=>u.search && !p) && [...u.searchParams].every(([k,v])=>readKeys.has(k.toLowerCase()) && (k.toLowerCase()!=='headid' || /^[0-9]{1,9}$/.test(v)) && !/[%\x00-\x1f\x7f]/.test(v) && (!['type','s_type'].includes(k.toLowerCase()) || types.has(v.toLowerCase())) && (k.toLowerCase()!=='recommend' || ['0','1'].includes(v)) && (k.toLowerCase()!=='exception_mode' || ['', 'recommend'].includes(v)) && v.length<=400 && !/https?:|javascript:|bearer\s|sk[-_]|access_token|password=/i.test(v))) return u.href;
         } catch (_) { }
     return '';
   }
@@ -535,9 +535,10 @@
           if (!squash(shown).startsWith(squash(label))) { hide('label', label); label=shown || '(숨은 이름)'; concealedAs='name'; }
         }
       }
-      const publicHref = e.tagName === 'A' && !e.hasAttribute('download') && sameTab(e) ? anchorReadUrl(e) : '';
+      const publicHref = e.tagName === 'A' && !e.hasAttribute('download') && (sameTab(e) || e.target.toLowerCase()==='_blank') ? anchorReadUrl(e) : '';
       const navigationKind=e.tagName!=='A' ? '' : publicHref ? 'public_get' : /^javascript:/i.test(e.getAttribute('href') || '') ? 'scripted' : (e.getAttribute('href') || '').startsWith('#') ? 'fragment' : 'other';
-      elements.push({...(publicHref ? {href:publicHref} : {}), ...(navigationKind ? {navigation_kind:navigationKind} : {}), ...(inViewport(e) ? {} : {offscreen:true}), ...(dialog && composedContains(dialog,e) ? {in_dialog:true} : {}),
+      elements.push({...(publicHref ? {href:publicHref} : {}),
+        ...(publicHref && e.matches('.gall-detail-lst .gall-detail-lnktb a.lt') && e.querySelector('.subjectin') && !e.closest('.notice,[aria-label="공지"]') ? {article_entry:true} : {}), ...(navigationKind ? {navigation_kind:navigationKind} : {}), ...(inViewport(e) ? {} : {offscreen:true}), ...(dialog && composedContains(dialog,e) ? {in_dialog:true} : {}),
         ref, tag:e.tagName.toLowerCase(), type:e.type || '', label, disabled:!!e.disabled, role:e.getAttribute('role') || '',
         ...(concealedAs ? {hidden_name:concealedAs} : {}),
         // Drawn by the page's script (a chart, a map): look at it, and click it with x and y to press a point on it.
@@ -555,7 +556,8 @@
         ...(formAction(e) ? {form_action:formAction(e)} : {}),
         ...(e.tagName === 'SELECT' ? {options:[...e.options].slice(0,30).map(o=>({value:o.value,label:tidy(o.text)}))}: {})});
     }
-    const chunks = []; let size = 0;
+    const chunks = [], bodyChunks = []; let size = 0;
+    const articleBody = location.hostname === 'm.dcinside.com' ? document.querySelector('.thum-txtin') : null;
     for(const root of roots()) {
     const walker = document.createTreeWalker(root===document ? document.body || document.documentElement : root, NodeFilter.SHOW_TEXT);
     while(walker.nextNode() && size < 12000) {
@@ -565,6 +567,7 @@
       const why = concealed(walker.currentNode);
       if (why) { hide(why, t); continue; }
       chunks.push(t);size+=t.length;
+      if (articleBody && articleBody.contains(e)) bodyChunks.push(t);
     }
     }
     // Preserve independently validated public read parameters (article id/filter/page).
@@ -572,7 +575,7 @@
     // How much of the screen the biggest drawing covers: past a quarter, the page's content is a picture the text does not hold.
     const share=drawn.reduce((most,c)=>{ const r=c.getBoundingClientRect(); return Math.max(most, Math.min(1, r.width*r.height/(innerWidth*innerHeight))); }, 0);
     return {ok:true, document:documentId, title:tidy(document.title), url:publicReadUrl(location.href) || location.origin+location.pathname,
-      text:chunks.join('\n').slice(0,12000), elements, frames:document.querySelectorAll('iframe').length, activity:pageActivity(),
+      text:chunks.join('\n').slice(0,12000), ...(bodyChunks.length ? {article_text:bodyChunks.join('\n').slice(0,6000)} : {}), elements, frames:document.querySelectorAll('iframe').length, activity:pageActivity(),
       viewport:{width:innerWidth, height:innerHeight},
       ...(share>=0.25 ? {drawn:{share:Math.round(share*100)/100, note:'Much of this page is a picture its script draws (a canvas: a chart, a map, a game). Its candles, lines, shapes and colors are not in the text or the elements: use look to see the page as a picture, then read them from it. To press a point on the drawing (a chart tool, a line\'s two ends), click the drawing element with x and y in that picture\'s pixels.'}} : {}),
       ...(hidden.count ? {hidden_text:{count:hidden.count, chars:hidden.chars, kinds:hidden.kinds,

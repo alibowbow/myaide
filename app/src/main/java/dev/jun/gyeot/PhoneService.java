@@ -1445,6 +1445,12 @@ public final class PhoneService extends AccessibilityService {
     /** Tests put their own here: the app in front (null: the service's). */
     static java.util.function.Supplier<String> fronts;
     /** The app in front (its package), "" when unknown or the service is off. */
+    static boolean alreadyInApp(String wanted) {
+        PhoneService service = instance;
+        if (service == null || wanted == null || wanted.isBlank()) return false;
+        String[] found = service.resolveApp(wanted);
+        return found != null && found[0].equals(frontApp());
+    }
     static String frontApp() {
         if (fronts != null) return fronts.get();
         PhoneService s = instance;
@@ -1552,19 +1558,38 @@ public final class PhoneService extends AccessibilityService {
      * screen, or a capture less than a second after the last (Android refuses those). Waits DecisionPicture.WAIT_MS at most,
      * never on the main thread. It only reads: nothing on the screen is touched.
      */
-    static String decisionShot() {
-        PhoneService s = instance;
-        if (s == null || Looper.myLooper() == Looper.getMainLooper() || !gate.armed() || SecurityWatch.paused(s)) return null;
-        java.util.concurrent.CompletableFuture<String> shot = new java.util.concurrent.CompletableFuture<>();
-        s.main.post(() -> s.shootForDecision(shot));
-        try { return shot.get(dev.jun.gyeot.core.DecisionPicture.WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
-        catch (Exception late) { shot.complete(null); return null; }
+    static String decisionShot() { Shot s = shot(dev.jun.gyeot.core.DecisionPicture.MAX_SIDE, false); return s.ok() ? s.jpeg() : null; }
+    /** The screen in front as a picture: the JPEG in base64 and the app's package, or why there is none. */
+    record Shot(String jpeg, String pkg, String why) {
+        boolean ok() { return jpeg != null && !jpeg.isEmpty(); }
+        static Shot none(String why) { return new Shot(null, "", why); }
     }
-    private void shootForDecision(java.util.concurrent.CompletableFuture<String> shot) {
+    /**
+     * asked: 준 asked about what is on the screen in so many words (음성조작's hand-over, 2026-12-09: "이거 어때보여?" in a 카톡 room
+     * went to the main chat with no picture): taken with 화면 보기 on as well as with 폰 조작 armed, after the last capture's second
+     * when a 디시전 has just taken one (it would be refused, not waited for), the longer side longest; every other rule the same.
+     */
+    static Shot shot(int longest, boolean asked) {
+        PhoneService s = instance;
+        if (s == null) return Shot.none("폰 조작(접근성)이 연결되지 않았어요");
+        if (Looper.myLooper() == Looper.getMainLooper()) return Shot.none("찍지 못했어요");
+        AppStore store = s.getApplication() instanceof GyeotApp app ? app.store() : null;
+        if (!gate.armed() && !(asked && store != null && store.screenView())) return Shot.none("폰 조작과 화면 보기가 꺼져 있어요");
+        if (SecurityWatch.paused(s)) return Shot.none("휴대폰 보안의 긴급 멈춤 중이에요");
+        java.util.concurrent.CompletableFuture<Shot> shot = new java.util.concurrent.CompletableFuture<>();
+        s.main.post(() -> s.shootFront(shot, longest, asked));
+        try { return shot.get(asked ? 3_000 : dev.jun.gyeot.core.DecisionPicture.WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (Exception late) { shot.complete(null); return Shot.none("화면이 제때 찍히지 않았어요"); }
+    }
+    private void shootFront(java.util.concurrent.CompletableFuture<Shot> shot, int longest, boolean asked) {
         try {
-            try { requireUnlocked(); } catch (RuntimeException locked) { shot.complete(null); return; }
+            if (shot.isDone()) return;
+            try { requireUnlocked(); } catch (RuntimeException locked) { shot.complete(Shot.none("잠금 화면이에요")); return; }
             long now = SystemClock.uptimeMillis();
-            if (now - lastLook < 1_050) { shot.complete(null); return; }
+            if (now - lastLook < 1_050) {
+                if (asked) { main.postDelayed(() -> shootFront(shot, longest, true), 1_060 - (now - lastLook)); return; }
+                shot.complete(Shot.none("방금 찍었어요")); return;
+            }
             AccessibilityNodeInfo root = getRootInActiveWindow();
             int windowId = -1;
             if (android.os.Build.VERSION.SDK_INT >= 34) {
@@ -1576,19 +1601,21 @@ public final class PhoneService extends AccessibilityService {
                 }
             }
             String pkg = root == null || root.getPackageName() == null ? "" : root.getPackageName().toString();
-            if (pkg.isEmpty() || pkg.equals(getPackageName()) || pkg.equals("com.android.systemui") || VoiceControlService.homes(this).contains(pkg)
-                || dev.jun.gyeot.core.AutomationGate.bankingApp(pkg) || sensitiveVisual(root)) { shot.complete(null); return; }
+            String why = pkg.isEmpty() ? "앞 화면을 읽지 못했어요" : pkg.equals(getPackageName()) ? "들퍼레 화면이에요" : pkg.equals("com.android.systemui") ? "시스템 화면이에요"
+                : VoiceControlService.homes(this).contains(pkg) ? "홈 화면이에요" : dev.jun.gyeot.core.AutomationGate.bankingApp(pkg) ? "은행 앱이라 찍지 않아요"
+                : sensitiveVisual(root) ? "비밀번호나 인증번호가 보이는 화면이라 찍지 않아요" : "";
+            if (!why.isEmpty()) { shot.complete(Shot.none(why)); return; }
             lastLook = now;
             TakeScreenshotCallback callback = new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult result) {
                     if (shot.isDone()) { result.getHardwareBuffer().close(); return; }
-                    try { shot.complete(encode(result, dev.jun.gyeot.core.DecisionPicture.MAX_SIDE)); } catch (Exception unmade) { shot.complete(null); }
+                    try { shot.complete(new Shot(encode(result, longest), pkg, "")); } catch (Exception unmade) { shot.complete(Shot.none("사진을 만들지 못했어요")); }
                 }
-                @Override public void onFailure(int code) { shot.complete(null); }
+                @Override public void onFailure(int code) { shot.complete(Shot.none("안드로이드가 캡처를 거절했어요 (" + code + ")")); }
             };
             if (android.os.Build.VERSION.SDK_INT >= 34 && windowId >= 0) takeScreenshotOfWindow(windowId, imaging, callback);
             else takeScreenshot(Display.DEFAULT_DISPLAY, imaging, callback);
-        } catch (RuntimeException unavailable) { shot.complete(null); }
+        } catch (RuntimeException unavailable) { shot.complete(Shot.none("찍지 못했어요")); }
     }
 
     // ── Reading ───────────────────────────────────────────────────────────

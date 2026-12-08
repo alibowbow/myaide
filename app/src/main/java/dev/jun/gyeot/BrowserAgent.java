@@ -317,12 +317,24 @@ final class BrowserAgent {
         if (brain.equals("none")) startLive(); else step();
     }
 
+    private final dev.jun.gyeot.core.BrowserArticleSummary articleSummary = new dev.jun.gyeot.core.BrowserArticleSummary();
+
     private void step() {
         if (finished || !engine.valid(lease) || activeModel != null || activePage != null) return;
         // Count for reporting only; completion, cancellation and error/timeout guards end the task.
         steps++;
         JSONObject last = history.length() == 0 ? obj() : history.optJSONObject(history.length() - 1).optJSONObject("observation");
         if (last != null && !BrowserTools.observationError(last).isEmpty()) { complete(BrowserTools.observationFailure(last)); return; }
+        JSONObject article = articleSummary.next(guardWords(), revision, last);
+        if (article != null) {
+            engine.setTaskStatus(lease, "목록에서 요청한 글의 본문을 읽는 중");
+            execute(article, seen -> {
+                if (!seen.optBoolean("ok") || seen.optBoolean("requires_user")) articleSummary.stop();
+                history.put(obj("action", article, "observation", seen));
+                step();
+            });
+            return;
+        }
         JSONObject task = obj("user_request", latestRequest, "user_messages", userMessages, "browser_history", history, "task_context", taskContext,
             "steering_rule","Apply all additional user messages now; newest corrections supersede unexecuted plans. Keep observed actions; never replay an uncertain/completed mutation. Prior history is not permission.");
         if (materials.length() > 0) { put(task, "kept_for_this_task", materials); put(task, "kept_rule", "What app actions already brought in this job (documents read, files downloaded and their uri/size/sha256): use them as they are. Never read or download them again."); }
@@ -1228,7 +1240,7 @@ final class BrowserAgent {
                 if (!tab.isEmpty()) pageObservations.entrySet().removeIf(entry -> tab.equals(entry.getValue().optString("tab")));
                 pageObservations.put(value.optString("document"), value);
                 latestObservation = value;
-                pagesRead.read(value.optString("url"), value.optString("title"), value.optString("text"), steps);
+                pagesRead.read(value.optString("url"), value.optString("title"), value.optString("article_text", value.optString("text")), steps);
                 if(!stale && !java.util.Set.of("read","look","tabs","scroll").contains(action.optString("action"))) {
                     lastReadNavigation=BrowserNavigationCompletion.arrival(beforeAction,action,value);
                     lastRoutineClick=routineClick && !value.optBoolean("action_may_have_run")
