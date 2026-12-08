@@ -764,22 +764,22 @@ final class BuddyActs {
         dev.jun.gyeot.core.SmallestWidth.Ask ask = new dev.jun.gyeot.core.SmallestWidth.Ask(act.optString("how"), act.optInt("value"));
         int[] widths;
         try { widths = SmallestWidthSwitch.widths.apply(context); } catch (RuntimeException unread) { return fail("지금 최소 너비를 읽지 못했어.", ""); }
-        int now = widths[0], stock = widths[1], target = dev.jun.gyeot.core.SmallestWidth.target(ask, now, stock);
-        if (dev.jun.gyeot.core.SmallestWidth.reached(now, target)) return said(dev.jun.gyeot.core.SmallestWidth.line(ask, now, now, stock));
+        int stock = widths[1];
         if (!PhoneService.connected() && SmallestWidthSwitch.runner == SmallestWidthSwitch.PHONE)
             return fail("최소 너비는 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 바꿀게.", "accessibility");
-        String[] outcome = {null};
+        // The width now is the setting's own number, read by the switch in developer options (the app's reading may be off).
+        SmallestWidthSwitch.Result[] outcome = {null};
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-        Runnable go = () -> SmallestWidthSwitch.runner.run(context, target, why -> { outcome[0] = why; done.countDown(); });
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { go.run(); return said("최소 너비를 " + target + "dp로 바꿀게."); }
+        Runnable go = () -> SmallestWidthSwitch.runner.run(context, ask, widths, r -> { outcome[0] = r; done.countDown(); });
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { go.run(); return said("최소 너비 바꿀게."); }
         new android.os.Handler(android.os.Looper.getMainLooper()).post(go);
-        try { done.await(30, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
-        String why = outcome[0];
+        try { done.await(40, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        SmallestWidthSwitch.Result r = outcome[0];
         AppStore store = ((GyeotApp) context.getApplicationContext()).store();
-        if (why == null) { store.phoneLog("  · 최소 너비 " + target + "dp · 30초 안에 끝나지 않음"); return fail("최소 너비가 바뀌지 않았어.", ""); }
-        if (!why.isEmpty()) return fail(why, why.startsWith("접근성") ? "accessibility" : "");
-        store.phoneLog("  · 최소 너비 " + now + "dp → " + target + "dp");
-        return said(dev.jun.gyeot.core.SmallestWidth.line(ask, now, target, stock));
+        if (r == null) { store.phoneLog("  · 최소 너비 · 40초 안에 끝나지 않음"); return fail("최소 너비를 다 바꾸지 못했어.", ""); }
+        if (!r.why().isEmpty()) return fail(r.why(), r.why().startsWith("접근성") ? "accessibility" : "");
+        if (!r.seen()) return said(dev.jun.gyeot.core.SmallestWidth.unseen(r.before(), r.after()));
+        return said(dev.jun.gyeot.core.SmallestWidth.line(ask, r.before(), r.after(), stock));
     }
     private static BuddyVoice.Outcome videoFullScreen(Context context, boolean on) {
         if (!PhoneService.connected() && PhoneService.videoScreens == null)

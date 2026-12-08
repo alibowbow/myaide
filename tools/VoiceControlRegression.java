@@ -674,7 +674,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -1859,7 +1859,12 @@ final class VoiceControlRegression {
         check(VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "그대 곁으로"), true, "그대 곁으로"), "a lyric that names nothing on the screen: dropped");
         check(!VoiceControl.dropped(new org.json.JSONObject(photo.toString()).put("request", "그대 곁으로"), false, "그대 곁으로"), "with nothing playing a plain tap is done as before");
         check(!VoiceControl.dropped(send, true, "보내") && VoiceControl.confirmFirst(send, true), "‘전송’ is never dropped: asked");
-        check(VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "엄마한테 보내"), false), "words that send: waits");
+        // The tap itself is asked only when its button sends, calls or pays (2026-12-08 21:52:05: a 카카오톡 room's row with
+        // "새로운 메시지 2개" in it was asked "누를까요? ‘응’ 하면 할게요"): a plain tap on words that send is not, the send is.
+        check(!VoiceControl.confirmFirst(new org.json.JSONObject(photo.toString()).put("request", "엄마한테 보내"), false), "words that send, a plain button: at once");
+        check(!VoiceControl.confirmFirst(new org.json.JSONObject().put("tool", "tap").put("label", "응사마, 오동혁, 3명, 새로운 메시지 2개, 근데 결국 시간문제여").put("request", "카카오 응사마 오동역 대화창 열어줘"), false), "a chat room's row: at once");
+        check(!VoiceControl.confirmFirst(new org.json.JSONObject().put("tool", "tap").put("label", "메시지 입력"), false), "the box to type in: at once");
+        for (String b : new String[]{"보내기", "전송", "음성 통화", "결제하기"}) check(VoiceControl.reachingButton(b), "a button that reaches out: " + b);
         check(VoiceControl.confirmQuestion(send).contains("‘전송’ 누를까요?"), "the question: " + VoiceControl.confirmQuestion(send));
 
         // A short answer's tokens follow how much the model thinks (a flat 600 cut GPT OSS medium/high off mid-thought).
@@ -2050,6 +2055,70 @@ final class VoiceControlRegression {
         check(SmallestWidth.line(SmallestWidth.read("최소 너비 줄여 줘"), 320, 320, 411).contains("320dp보다 줄이지"), "at the floor: said why");
         VoiceWords.Local l = VoiceWords.local("최소 너비 키워 줘", false, false, false, java.util.List.of(), (n, e) -> "");
         check("do".equals(l.kind()) && "screen_width".equals(l.act().optString("tool")) && "up".equals(l.act().optString("how")), "done by the phone with no AI: " + l.act());
+    }
+    /**
+     * 2026-12-08 21:39–21:52 기록 (준: "최소너비 잘 바꾸고 안 바꿔졌다고 말을해"): the app's own reading was steadily 1.6 times off
+     * (1717 for 1062, 1129 for 700, 1757 for 1089, 1084 for 670), so every change was "바뀌지 않았어요" and "줄여 줘" from 700
+     * set 1089. The width now is the setting's own number ("‎1,089 dp"), and a change is seen by it, the display's density or
+     * the readings moving as the setting did. Then: names heard wrong, a bare follow-up, 개발자 옵션 by name, the box itself.
+     */
+    private static void width2139() {
+        same(1089, SmallestWidth.number("\u200e1,089 dp"), "the row's number, a mark and a comma in it");
+        same(700, SmallestWidth.number("700"), "the box's number");
+        same(-1, SmallestWidth.number("최소 너비"), "no number");
+        same(-1, SmallestWidth.number("12"), "not a width");
+        SmallestWidth.Look then = new SmallestWidth.Look(1129, -1), now = new SmallestWidth.Look(1757, -1);
+        check(SmallestWidth.seen(1089, 700, then, now, -1), "the reading moved just as the setting did: 1129 → 1757 is 700 → 1089");
+        check(SmallestWidth.seen(670, 1089, new SmallestWidth.Look(1757, -1), new SmallestWidth.Look(1084, -1), -1), "1757 → 1084 is 1089 → 670");
+        check(!SmallestWidth.seen(1089, 700, then, then, -1), "a reading that did not move: not seen");
+        check(!SmallestWidth.seen(1089, 700, then, new SmallestWidth.Look(1300, -1), -1), "a reading that moved elsewhere: not seen");
+        check(SmallestWidth.seen(1089, 700, then, now, 1089), "the row says it");
+        check(SmallestWidth.seen(1089, -1, null, new SmallestWidth.Look(1757, 1090), -1), "the display's density says it");
+        check(!SmallestWidth.seen(1089, -1, then, now, -1), "no number before, the readings alone cannot say it");
+        same(1049, SmallestWidth.target(SmallestWidth.read("개발자 옵션에서 최소 너비 줄여줘."), 1089, 673), "a step from the setting's own number (it set 1089 from a reading of 1129)");
+        check(SmallestWidth.unseen(1089, 670).contains("확인하지 못했어요") && !SmallestWidth.unseen(1089, 670).contains("바뀌지 않았"), "pressed, not seen: never said to have failed");
+        // Names heard wrong.
+        for (String w : new String[]{"휴대폰 하면 최소노비 줄여줘.", "휴대폰 화면 최소 높이 줄여줘.", "최소한업이 줄여줘."}) {
+            SmallestWidth.Ask a = SmallestWidth.read(w);
+            check(a != null && "down".equals(a.how()), "heard wrong, still 최소 너비: " + w + " → " + a);
+        }
+        // A bare follow-up, 최소 너비's only right after it was changed (VoiceControlService keeps when).
+        for (Object[] w : new Object[][]{{"어 조금 더 줄여줘.", "down", 20}, {"화면 채선업이 조금 줄여.", "down", 20}, {"밑에서 너비 조금 더 키워줄래?", "up", 20}, {"더 줄여 줘", "down", 40}, {"50 더 키워 줘", "up", 50}}) {
+            SmallestWidth.Ask a = SmallestWidth.again((String) w[0]);
+            check(a != null && w[1].equals(a.how()) && (int) w[2] == a.value(), "a follow-up: " + w[0] + " → " + a);
+        }
+        for (String w : new String[]{"소리 좀 줄여 줘", "화면 밝기 줄여 줘", "글씨 키워 줘", "노래 소리 키워 줘", "엄마한테 보낼 사진 줄여 줘", "오늘 날씨 알려 줘"})
+            check(SmallestWidth.again(w) == null, "not a follow-up: " + w);
+        // 개발자 옵션 by name, and the box itself.
+        for (String w : new String[]{"개발자 옵션 열어줘.", "휴대폰 개발자 옵션 열어줘.", "개발자 모드 열어줘.", "개발자 옵션 들어가 줘"}) {
+            VoiceWords.Local l = VoiceWords.local(w, false, false, false, java.util.List.of(), (n, e) -> "");
+            check("do".equals(l.kind()) && "settings".equals(l.act().optString("tool")) && "developer".equals(l.act().optString("panel")), "opened by name: " + w + " → " + l.act());
+        }
+        same("display", VoiceWords.settingsPage("디스플레이 설정 열어 줘"), "a screen with 설정 said");
+        same("bluetooth", VoiceWords.settingsPage("블루투스 설정 들어가 줘"), "블루투스 설정");
+        for (String w : new String[]{"블루투스 켜 줘", "개발자 옵션 어떻게 켜?", "개발자 옵션이 뭔가", "설정 열어 줘"}) same("", VoiceWords.settingsPage(w), "not a screen to open: " + w);
+        check(dev.jun.gyeot.core.DeviceActions.PANEL_NAMES.contains("developer"), "the settings tool opens it");
+        SmallestWidth.Ask open = SmallestWidth.read("개발자 모드 최소한의 창 열어줘.");
+        check(open != null && SmallestWidth.Ask.OPEN.equals(open.how()), "the box opened: " + open);
+        check(SmallestWidth.read("최소 너비 창 열어 줘") != null && SmallestWidth.Ask.OPEN.equals(SmallestWidth.read("최소 너비 창 열어 줘").how()), "최소 너비 창 열어 줘");
+        same(1089, SmallestWidth.target(open, 1089, 673), "opening sets nothing");
+        same("최소 너비 창 열었어요 · 지금 1089dp", SmallestWidth.line(open, 1089, 1089, 673), "said as opened");
+    }
+    /** The phone log (준: "시간간격 두고 일어난 기록이면 줄 띄우기", "전체복사하기랑 최근 로그 복사하기를 따로"). */
+    private static void log2139() {
+        dev.jun.gyeot.core.PhoneLogBook book = new dev.jun.gyeot.core.PhoneLogBook();
+        for (String l : new String[]{"21:47:24 ● 음성조작 모드 끝", "21:50:10 ● 음성조작 모드", "21:50:13   · 들림 · 개발자 모드 열어줘.", "21:50:16   · ⏱ …",
+            "21:50:28   · 들림 · 개발자 모드 최소한의 창 열어줘.", "21:50:29   · ⏱ …", "21:42   · 초 없는 옛 줄", "23:59:58   · 자정 전", "00:00:01   · 자정 뒤"}) book.add(l);
+        String t = book.text();
+        check(t.contains("21:47:24 ● 음성조작 모드 끝\n\n21:50:10"), "three minutes apart: an empty line\n" + t);
+        check(t.contains("21:50:13   · 들림 · 개발자 모드 열어줘.\n21:50:16"), "three seconds apart: none");
+        check(t.contains("21:50:16   · ⏱ …\n\n21:50:28"), "twelve seconds apart: an empty line");
+        check(t.contains("23:59:58   · 자정 전\n00:00:01"), "over midnight, three seconds: none");
+        same(9, book.count(), "the empty lines are not counted");
+        dev.jun.gyeot.core.PhoneLogBook recent = new dev.jun.gyeot.core.PhoneLogBook();
+        for (String l : new String[]{"21:47:23   · 못 함", "21:47:24 ● 음성조작 모드 끝", "21:50:10 ● 음성조작 모드", "21:50:13   · 들림", "21:50:28   · 들림 둘"}) recent.add(l);
+        same("21:50:10 ● 음성조작 모드\n21:50:13   · 들림\n\n21:50:28   · 들림 둘", recent.recentText(), "only the latest burst, since a pause of two minutes");
+        same(3, recent.recentCount(), "its lines");
     }
     private static void record1208() throws Exception {
         java.util.List<String> tabs = java.util.List.of("개요", "추천", "추천 종목", "환승", "히트맵", "AI 데스크", "설정");

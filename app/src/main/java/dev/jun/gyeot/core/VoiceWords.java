@@ -713,6 +713,9 @@ public final class VoiceWords {
         // 개발자 옵션의 '최소 너비' (준: "그걸 음성조작으로 키우고 줄이게 할 수 있나?"): "최소 너비 키워 줘", "600으로 해 줘", "원래대로".
         SmallestWidth.Ask width = SmallestWidth.read(words);
         if (width != null) return of("do", "", "tool", "screen_width", "how", width.how(), "value", width.value());
+        // A settings screen of the phone named ("개발자 옵션 열어줘", "디스플레이 설정 들어가 줘"): opened (2026-12-08 21:50, ignored).
+        String panel = settingsPage(words);
+        if (!panel.isEmpty()) return of("do", "", "tool", "settings", "panel", panel);
         // A saved place to go to: at once, over music or another guidance too (준: "응하라고 하는게 흐름을 끊고 진행이 안돼": "집으로
         // 안내할까요? ‘응’ 하면 할게요" on a drive, where the navigation voice kept a lone 응 from being heard). Said wrongly, "길안내 꺼 줘".
         String to = placeSaid(words, places, playing);
@@ -828,6 +831,30 @@ public final class VoiceWords {
         return new ArrayList<>(new java.util.LinkedHashSet<>(out));
     }
     private static final Pattern LED = Pattern.compile("(?:에서|에|을|를|으로|로|은|는|이|가)$");
+
+    /**
+     * The phone's settings screen the words open (DeviceActions' panel names): 개발자 옵션 · 개발자 모드 by its name alone, the
+     * others with 설정 said ("디스플레이 설정 열어 줘", "블루투스 설정 들어가 줘": a bare "블루투스 켜 줘" is a switch, not a screen).
+     * Only an order to open, go in or show; "" otherwise.
+     */
+    public static String settingsPage(String words) {
+        if (words == null || words.isBlank()) return "";
+        String f = VoiceControl.flat(words).replaceAll("[?？]+$", "");
+        if (!SETTINGS_VERB.matcher(f).find() || SETTINGS_ASKED.matcher(f).find()) return "";
+        if (f.matches(".*개발자(?:옵션|모드|설정|메뉴|화면).*")) return "developer";
+        java.util.regex.Matcher m = SETTINGS_NAMED.matcher(f);
+        if (!m.find()) return "";
+        String name = m.group(1);
+        for (String[] p : SETTINGS_PANELS) if (name.matches(p[0])) return p[1];
+        return "";
+    }
+    private static final Pattern SETTINGS_VERB = Pattern.compile("(?:열어|들어가|띄워|보여)(?:봐|볼래|보자)?(?:줘|줘요|주세요|줄래|줄래요|죠|자|라|요)?$|가(?:줘|줘요|주세요|줄래|죠|자)$");
+    private static final Pattern SETTINGS_ASKED = Pattern.compile("어떻게|어디|뭐야|있어$|돼$|되나");
+    private static final Pattern SETTINGS_NAMED = Pattern.compile("(디스플레이|화면|블루투스|와이파이|wifi|와이파이|소리|사운드|알림|배터리|절전|위치|gps|날짜|시간|언어|키보드|애플리케이션|앱|데이터|비행기모드|방해금지|nfc)(?:설정|세팅)");
+    private static final String[][] SETTINGS_PANELS = {{"디스플레이|화면", "display"}, {"블루투스", "bluetooth"}, {"와이파이|wifi", "wifi"},
+        {"소리|사운드", "sound"}, {"알림", "notifications"}, {"배터리|절전", "battery"}, {"위치|gps", "location"}, {"날짜|시간", "date"},
+        {"언어", "language"}, {"키보드", "keyboard"}, {"애플리케이션|앱", "apps"}, {"데이터", "data"}, {"비행기모드", "airplane"},
+        {"방해금지", "dnd"}, {"nfc", "nfc"}};
 
     /** The word said for the place in a "…로 가자" (what navigate gets as its destination). */
     public static String placeSaid(String words) {

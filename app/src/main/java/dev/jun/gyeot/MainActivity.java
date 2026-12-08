@@ -5542,7 +5542,7 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("기록"), 0);
         LinearLayout record = ui.group();
         String log = store.phoneLogText();
-        LinearLayout logRow = ui.listRow(R.drawable.ic_history, Ui.GRAY, "최근 폰 조작 기록", log.isBlank() ? "아직 기록이 없어요 · 앱을 끄면 지워져요" : log.split("\n").length + "줄 · 이상하면 복사해서 보내 주세요",
+        LinearLayout logRow = ui.listRow(R.drawable.ic_history, Ui.GRAY, "최근 폰 조작 기록", log.isBlank() ? "아직 기록이 없어요 · 앱을 끄면 지워져요" : store.phoneLogs.count() + "줄 · 이상하면 복사해서 보내 주세요",
             ui.chevron(), this::phoneLogSheet);
         TextView lines = ((Ui.ListRow) logRow).parts.subtitle(); lines.setSingleLine(false); lines.setMaxLines(2); ui.addRow(record, logRow, true);
         add(record, 16);
@@ -5563,7 +5563,13 @@ public final class MainActivity extends Activity {
             TextView logText = ui.text(log.isBlank() ? "아직 기록이 없어요. 음성 비서에게 폰 일을 시키면 여기에 단계별로 남아요(앱을 끄면 지워져요)." : log, 12, 400, log.isBlank() ? MUTED : TEXT);
             logText.setTypeface(android.graphics.Typeface.MONOSPACE); logText.setTextIsSelectable(true); card.addView(logText);
             sheet.body.addView(card);
-            if (!log.isBlank()) tools.addView(ui.actions(ui.chip("복사", () -> copy(log)), ui.chip("새로 보기", fill[0]), ui.chip("지우기", () -> { store.clearPhoneLog(); fill[0].run(); })));
+            // Two copies (준: "폰조작 로그 전체복사하기랑 최근 로그 복사하기를 따로 만들어줘"): all of it, or the latest burst (since a
+            // pause of two minutes: PhoneLogBook.recentText).
+            if (!log.isBlank()) {
+                String recent = store.recentPhoneLogText();
+                tools.addView(ui.actions(ui.chip("전체 복사", () -> copy(log)), ui.chip("최근만 복사 · " + store.phoneLogs.recentCount() + "줄", () -> copy(recent))));
+                tools.addView(ui.actions(ui.chip("새로 보기", fill[0]), ui.chip("지우기", () -> { store.clearPhoneLog(); fill[0].run(); })));
+            }
             if (store.canUndoPhoneLog()) tools.addView(ui.actions(ui.chip("최근 정리 되돌리기 · 5분", () -> { store.undoPhoneLog(); fill[0].run(); })));
             TextView hint = ui.label("폰 조작이 이상하면 이 기록을 복사해서 보내 주세요. 어느 단계에서 멈췄는지 바로 알 수 있어요.", 12, MUTED); hint.setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(12));
             tools.addView(hint);

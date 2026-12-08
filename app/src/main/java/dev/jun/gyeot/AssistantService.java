@@ -1196,6 +1196,9 @@ public final class AssistantService extends Service {
                 Exception error = failure == null ? new IllegalStateException("검색할 곳이 없어요.") : failure;
                 reply = obj("error", "검색하지 못했어요. " + (error instanceof IOException ? Net.explain(error) : message(error, "")));
             }
+            // What a search is not (2026-12-08 21:36: "야후 파이낸스에서 ETH 가격 차트 바로 볼 수 있게 띄워뒀어" after one): words to
+            // tell, nothing opened or shown on the phone.
+            if (!reply.has("error")) put(reply, "on_phone", "Nothing was opened or shown on the phone: this is only what the search found. Never say you opened, showed or put it on the screen.");
             JSONObject result = reply; JSONArray pages = found;
             main.post(() -> {
                 if (!current.getAsBoolean()) return;
@@ -4418,6 +4421,9 @@ public final class AssistantService extends Service {
             }
         }
         if (!receipt.optBoolean("finished")) store.phoneLog(BrowserTools.resultLog(BrowserTools.TASK, receipt, SystemClock.uptimeMillis() - started));
+        // Where it runs (2026-12-08 21:36: "트레이딩뷰에서 ETH 차트로 전환해서 띄워놓고 있어" for a hidden tab while the phone's
+        // TradingView never moved): the app's own AI 브라우저, not an app or the screen of the phone.
+        if (receipt.optBoolean("accepted")) put(receipt, "where", "In this app's own AI 브라우저 tab, not in an app of the phone and not on its screen unless the AI 브라우저 is in front. Never say a phone app was opened or changed by it.");
         browserReply(session, id, BrowserTools.TASK, receipt, !receipt.optBoolean("accepted") || receipt.optBoolean("finished"));
         acknowledged[0] = true;
     }
@@ -4542,6 +4548,19 @@ public final class AssistantService extends Service {
                 session.tool(id, name, obj("ok", false, "view_only", true,
                     "error", "화면을 보며 대화하는 요청이에요. 전달된 화면 이미지를 설명하고, 이전 폰 조작은 이어서 실행하지 마세요. 새 조작 지시가 오면 다시 조작할 수 있어요."), "SILENT");
                 continue;
+            }
+            // An order on an app's screen handed to the AI 브라우저 or a web search by the talk's hands: the phone task in that app
+            // (TalkHands.appTask: 2026-12-08 21:35–21:37, "트레이딩뷰에서 이더리움 차트 띄워줘" ran in a hidden browser tab and
+            // "이더리움 차트 켜줄래" became a search, both then said to be on the screen while TradingView never moved). The hand-off's
+            // own words decide, never the voice's paraphrase; a search only for words that open or show (not "…검색해 줘").
+            if ((BrowserTools.TASK.equals(name) || GeminiSearch.FUNCTION.equals(name)) && phoneRun == null) {
+                String heard = handedHeard(session, id);
+                TalkHands.AppTask onApp = heard == null || GeminiSearch.FUNCTION.equals(name) && !dev.jun.gyeot.core.VoiceWords.screenOrder(heard) && !dev.jun.gyeot.core.VoiceWords.screenShow(heard) ? null : TalkHands.appTask(this, heard);
+                if (onApp != null) {
+                    store.phoneLog("  · 음성 대화 · 앱 화면 일이라 " + (BrowserTools.TASK.equals(name) ? "AI 브라우저" : "웹 검색") + " 대신 폰 작업으로 · " + onApp.app());
+                    phoneTask(session, id, false, onApp.args(), handedWords(session, id), heard);
+                    continue;
+                }
             }
             if (BrowserTools.TASK.equals(name) && !currentWordsIn()) {
                 // Live often sends the transcript after the call: the task (and the screen-open fallback) takes the words that come.

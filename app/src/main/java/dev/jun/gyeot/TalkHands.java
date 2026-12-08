@@ -110,6 +110,35 @@ final class TalkHands {
         return act(c, store, act, said, playing, overlay, Decisions.name(decision));
     }
 
+    /** A phone task on an app: its label and the request (the words, with a chart's symbol and candle beside them). */
+    record AppTask(String app, String request) {
+        JSONObject args() { return dev.jun.gyeot.core.Jsons.obj("request", request, "app", app); }
+    }
+    /** Seam: the app in front (its package), "" when unknown (tests put their own). */
+    static volatile java.util.function.Supplier<String> front = () -> { String p = PhoneService.frontApp(); return p == null ? "" : p; };
+    /** Seam: the installed app the words name by its label or alias, null when none (tests put their own). */
+    static volatile java.util.function.BiFunction<Context, String, String> installed = BuddyActs::installedApp;
+    /**
+     * The words as a phone task on an app, as 음성조작 does it (VoiceControlService.onScreen): an order on a screen ("트레이딩뷰에서
+     * 이더리움 차트 띄워줘", "이더리움 차트 켜줄래" over TradingView, "5080 컴퓨터 검색해 줘" over 쿠팡) on the installed app it names,
+     * else on the app in front when that is a real app (not this one, the system UI or the home screen). Null otherwise, and
+     * for words naming the AI 브라우저 (its own task). 2026-12-08 21:35–21:37: the talk's hands sent the first to search_web
+     * ("야후 파이낸스에서 … 띄워뒀어") and the second to a hidden AI 브라우저 tab ("트레이딩뷰에서 ETH 차트로 전환해서 띄워놓고
+     * 있어"), and TradingView on the phone never moved.
+     */
+    static AppTask appTask(Context c, String words) {
+        if (words == null || words.isBlank() || dev.jun.gyeot.core.AppNavigation.namesOwnBrowser(words)) return null;
+        if (!VoiceWords.screenOrder(words) && !VoiceWords.screenShow(words) && VoiceWords.searchSaid(words).isEmpty()) return null;
+        java.util.List<String> named = new java.util.ArrayList<>(VoiceWords.appsNamed(words)); named.addAll(VoiceWords.appsLed(words));
+        for (String name : named) {
+            String app = installed.apply(c, name);
+            if (app != null) return new AppTask(app, VoiceControlService.jobRequest(words));
+        }
+        String pkg = front.get();
+        if (pkg == null || pkg.isEmpty() || pkg.equals(c.getPackageName()) || pkg.startsWith("com.android.systemui") || VoiceControlService.homes(c).contains(pkg)) return null;
+        return new AppTask(MediaNow.label(c, pkg), VoiceControlService.jobRequest(words));
+    }
+
     /** The last sentence of words said in more than one ("…갔잖아. 빨리 …가야지" → "빨리 …가야지"), else the words. */
     static String lastSentence(String words) {
         String[] parts = words.strip().replaceAll("[.!?。！？]+$", "").split("[.!?。！？]+\\s+");

@@ -20,11 +20,14 @@ public final class SmallestWidth {
 
     /** What was asked: up or down by value dp, set to value dp, or back to the phone's own. */
     public record Ask(String how, int value) {
-        public static final String UP = "up", DOWN = "down", SET = "set", RESET = "reset";
+        public static final String UP = "up", DOWN = "down", SET = "set", RESET = "reset", OPEN = "open";
     }
 
     /** The setting named: 최소 너비 (also heard 최소 넓이 · 최소 폭 · 최소너비), Smallest width. */
-    private static final Pattern NAME = Pattern.compile("(?:최소|최저|가장작은)(?:화면)?(?:너비|넓이|넓비|너피|폭)|smallestwidth|스몰리스트위드스?");
+    // Heard wrong too (2026-12-08 21:40–21:46, GPT 받아쓰기): "최소노비", "최소 높이" (no such setting), "최소한업이".
+    private static final Pattern NAME = Pattern.compile("(?:최소|최저|가장작은)(?:화면)?(?:너비|넓이|넓비|너피|노비|너미|높이|폭)|최소한업|최소한의(?=창)|smallestwidth|스몰리스트위드스?");
+    /** "최소 너비 창 열어 줘": the setting's box opened for the user, nothing typed ("개발자 모드 최소한의 창 열어줘", 21:50:28). */
+    private static final Pattern OPEN = Pattern.compile("^(?:창|설정|화면|메뉴|칸)?(?:을|를|좀)?(?:열어|띄워|보여|들어가)");
     private static final Pattern UP = Pattern.compile("키워|키우|늘려|늘리|넓혀|넓히|올려|올리|크게|높여|높이|더해|증가");
     private static final Pattern DOWN = Pattern.compile("줄여|줄이|좁혀|좁히|내려|내리|작게|낮춰|낮추|빼|감소");
     private static final Pattern RESET = Pattern.compile("원래|기본|처음|초기|되돌려|돌려놔|원상");
@@ -49,6 +52,7 @@ public final class SmallestWidth {
         Matcher to = TO.matcher(digits);
         if (to.find()) return new Ask(Ask.SET, Integer.parseInt(to.group(1)));
         boolean up = UP.matcher(after).find(), down = DOWN.matcher(after).find();
+        if (!up && !down && OPEN.matcher(after).find()) return new Ask(Ask.OPEN, 0);
         if (up == down) return null;
         int step = STEP;
         Matcher by = BY.matcher(digits);
@@ -95,6 +99,7 @@ public final class SmallestWidth {
             case Ask.UP -> now + ask.value();
             case Ask.DOWN -> now - ask.value();
             case Ask.SET -> ask.value();
+            case Ask.OPEN -> now;
             default -> stock;
         };
         return Math.max(MIN, Math.min(most, want));
@@ -108,6 +113,58 @@ public final class SmallestWidth {
     /** Whether the screen shows what was set: Android rounds the density, so a few dp either way. */
     public static boolean reached(int now, int target) { return Math.abs(now - target) <= 3; }
 
+    /**
+     * A bare "조금 더 줄여 줘" · "더 키워 줄래?" said right after 최소 너비 was changed (VoiceControlService keeps when), read as
+     * 최소 너비's, a setting heard wrong in it too ("화면 채선업이 조금 줄여", "밑에서 너비 조금 더 키워줄래?": 2026-12-08 21:40–21:42
+     * went to 소리 줄이기, 밝기 or a phone job). Null when it names something else (소리, 밝기, 글씨 …) or says more than one
+     * other word.
+     */
+    public static Ask again(String words) {
+        if (words == null || words.isBlank() || OTHER.matcher(words).find()) return null;
+        int others = 0;
+        for (String w : words.strip().replaceAll("[?？.!。,，~…]+", " ").split("\\s+")) {
+            if (w.isBlank() || FILLER.matcher(w).matches() || UP.matcher(w).find() || DOWN.matcher(w).find()) continue;
+            if (++others > 1) return null;
+        }
+        Ask ask = read("최소너비 " + words);
+        return ask == null || Ask.SET.equals(ask.how()) && !TO.matcher(digits(words.replaceAll("\\s+", ""))).find() ? null : ask;
+    }
+    /** What a follow-up may name instead: then it is that thing's. */
+    private static final Pattern OTHER = Pattern.compile("소리|볼륨|음량|밝기|밝게|어둡|글씨|글자|폰트|노래|음악|영상|속도|온도|에어컨|확대|축소|줌|베이스|저음|창문|불|라이트|진동");
+    private static final Pattern FILLER = Pattern.compile("어|아|음|응|그|저|좀|조금|살짝|약간|쪼금|많이|훨씬|더|좀더|조금더|한번|다시|화면|휴대폰|폰|너비|넓이|폭|최소|그거|이거|거|것|[0-9]+(?:dp|디피)?(?:만큼|씩)?|줘|줘요|주세요|줄래|줄래요|봐|볼래|볼래요|해|해줘");
+
+    /** The width a setting shows ("‎1,089 dp" on the row, "1089" in its box), -1 when it shows none. */
+    public static int number(String text) {
+        if (text == null) return -1;
+        Matcher m = NUMBER.matcher(text);
+        if (!m.find()) return -1;
+        int v = Integer.parseInt(m.group(1).replace(",", ""));
+        return v >= 200 && v <= 5000 ? v : -1;
+    }
+    private static final Pattern NUMBER = Pattern.compile("(?<![0-9,])([0-9],[0-9]{3}|[0-9]{3,4})(?![0-9])");
+
+    /**
+     * What the phone read of its width: from the app's (system) resources and from the display's own density, -1 when unread.
+     * The first was steadily 1.6 times off on 준's fold (2026-12-08 21:39–21:47: 1717 for 1062, 1129 for 700, 1757 for 1089,
+     * 1084 for 670), so it was told the setting failed each time, and "줄여 줘" from 700 set 1089.
+     */
+    public record Look(int system, int display) {}
+    /**
+     * Whether the screen is at target: the setting's own row says so, or the display's density, or the system reading; or a
+     * reading moved just as the setting did (before: the setting's own number before; a reading off by a steady factor still
+     * moves by the same ratio).
+     */
+    public static boolean seen(int target, int before, Look then, Look now, int row) {
+        if (reached(row, target) || now != null && (reached(now.display(), target) || reached(now.system(), target))) return true;
+        if (before <= 0 || then == null || now == null || reached(before, target)) return false;
+        return scaled(target, before, then.system(), now.system()) || scaled(target, before, then.display(), now.display());
+    }
+    private static boolean scaled(int target, int before, int then, int now) {
+        if (then <= 0 || now <= 0 || then == now) return false;
+        double was = (double) now * before / then;
+        return Math.abs(was - target) <= Math.max(3, target * 0.01);
+    }
+
     /** The setting's row in developer options: its whole title, Korean or English. */
     public static boolean row(String text) {
         String t = text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
@@ -119,7 +176,12 @@ public final class SmallestWidth {
         return t.equals("확인") || t.equals("ok") || t.equals("저장") || t.equals("완료") || t.equals("설정");
     }
     /** What is said: "최소 너비 411dp → 451dp로 바꿨어요"; at an end, why it stopped there. */
+    /** Said when 확인 was pressed but no reading showed the width (it is not said to have failed). */
+    public static String unseen(int before, int after) {
+        return "최소 너비를 " + (before > 0 ? before + "dp에서 " : "") + after + "dp로 넣고 확인을 눌렀어요 · 화면이 바뀐 건 확인하지 못했어요";
+    }
     public static String line(Ask ask, int before, int after, int stock) {
+        if (Ask.OPEN.equals(ask.how())) return "최소 너비 창 열었어요" + (before > 0 ? " · 지금 " + before + "dp" : "");
         if (before == after) return "최소 너비는 이미 " + after + "dp예요" + (after == MIN && Ask.DOWN.equals(ask.how()) ? " · 안드로이드는 " + MIN + "dp보다 줄이지 않아요" : "");
         String end = after == MIN && (Ask.DOWN.equals(ask.how()) || ask.value() < MIN) ? " · " + MIN + "dp가 가장 작아요"
             : after == most(stock) && (Ask.UP.equals(ask.how()) || ask.value() > after) ? " · 더 넓히면 글씨가 너무 작아져 여기까지예요" : "";

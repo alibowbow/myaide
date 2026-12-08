@@ -582,17 +582,31 @@ public final class VoiceControlService extends Service {
     private void question(String line, String who) {
         main.post(this::closeMenu); show(line, who, CONFIRM_MS);
         questionSaid = VoiceControl.spoken(line); questionAt = SystemClock.uptimeMillis();
-        sayAloud(line);
+        if (eyesAway()) sayAloud(line);
+        else store.phoneLog("  · 음성조작 · 질문은 말풍선만 (길안내 중이 아니라)");
     }
+    /**
+     * Whether a line must be heard, not only seen: road guidance runs (준 watches the road: "운전하니까 안보이지 전방주시해야되는데")
+     * or the screen is locked (no bubble). Otherwise the bubble says it, silent (준, 2026-12-08 21:5x: "음성조작 모드에서 음성으로
+     * 답하는게 너무 잦아": six failures in eight minutes were said aloud in 4 Live, none on a drive).
+     */
+    private boolean eyesAway() { return mustHear.test(this); }
+    /** Tests put their own: whether a line must be heard (MUST_HEAR: road guidance runs or the screen is locked). */
+    static final java.util.function.Predicate<VoiceControlService> MUST_HEAR = s -> s.navigating() || s.locked();
+    static volatile java.util.function.Predicate<VoiceControlService> mustHear = MUST_HEAR;
 
     /**
-     * A line of what could not be done, shown and said aloud (준: "운전할때 요청을 해도 아예 반응이 없는 경우들이 많아": a failure in
-     * the bubble alone is no answer to someone watching the road). What was done stays silent, as the mode is meant.
+     * A line of what could not be done, shown, and said aloud only when it must be heard (eyesAway: 준: "운전할때 요청을 해도 아예
+     * 반응이 없는 경우들이 많아"). What was done stays silent, as the mode is meant.
      */
     private void failed(String line, String who) { show(line, who); aloud(line); }
-    /** Said aloud, the same line at most once a minute (a lyric heard again and again must not repeat an error each time). */
+    /**
+     * Said aloud when it must be heard (eyesAway), the same line at most once a minute (a lyric heard again and again must not
+     * repeat an error each time).
+     */
     private void aloud(String line) {
         if (line == null || line.isBlank()) return;
+        if (!eyesAway()) return;
         long now = SystemClock.uptimeMillis();
         synchronized (saidLately) {
             Long at = saidLately.get(line);
@@ -991,6 +1005,15 @@ public final class VoiceControlService extends Service {
             words = joined;
         }
         VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), recentIgnored, HomeActivity.lpInFront());
+        // Right after 최소 너비 was changed, "어 조금 더 줄여줘" or a name heard wrong ("화면 채선업이 조금 줄여") is its, not the volume's
+        // (2026-12-08 21:40: 소리 줄이기 32%, 밝기, then phone jobs that stopped in 설정).
+        if (!"do".equals(local.kind()) && widthAt > 0 && clock.getAsLong() - widthAt < WIDTH_AGAIN_MS) {
+            dev.jun.gyeot.core.SmallestWidth.Ask again = dev.jun.gyeot.core.SmallestWidth.again(words);
+            if (again != null) {
+                store.phoneLog("  · 음성조작 · 방금 최소 너비를 바꿔서 최소 너비로 읽음 · " + words);
+                local = new VoiceWords.Local("do", dev.jun.gyeot.core.Jsons.obj("tool", "screen_width", "how", again.how(), "value", again.value()), "");
+            }
+        }
         switch (local.kind()) {
             case "menu" -> { t.how = FAST; remember(words, "모델 메뉴를 엶"); t.done = clock.getAsLong(); timed(t); main.post(this::openModelMenu); rest(); return; }
             case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요", "말로 끔")); return; }
@@ -1195,6 +1218,9 @@ public final class VoiceControlService extends Service {
         store.phoneLog("  · 음성조작 · 앞 화면(" + here.name + ")의 AI에게 보냄 · " + words);
         rest();
     }
+    /** When 최소 너비 was last tried (clock), -1 never; a follow-up within WIDTH_AGAIN_MS is its. */
+    private volatile long widthAt = -1;
+    static final long WIDTH_AGAIN_MS = 120_000;
     /**
      * The words as a phone job, when they are an order on a screen (VoiceWords.screenOrder): on the installed app they name, else
      * on the app in front when that is not this one or the home screen; null otherwise (the main chat's, as before).
@@ -1216,7 +1242,7 @@ public final class VoiceControlService extends Service {
         return obj("act", "do", "tool", "phone_job", "app", MediaNow.label(this, front), "request", jobRequest(words));
     }
     /** A phone job's request: 준's words, and a chart's candle as the chart writes it (1D, 1W, 5m …) beside them. */
-    private static String jobRequest(String words) {
+    static String jobRequest(String words) {
         String chart = dev.jun.gyeot.core.ChartWords.note(words), symbol = dev.jun.gyeot.core.ChartWords.symbolNote(words);
         String out = symbol.isEmpty() ? words : words + " · " + symbol;
         return chart.isEmpty() ? out : out + " · " + chart;
@@ -1282,9 +1308,10 @@ public final class VoiceControlService extends Service {
     private volatile java.util.Set<String> homeApps;
     private java.util.Set<String> homeApps() { java.util.Set<String> h = homeApps; if (h == null) homeApps = h = homes(); return h; }
     /** The phone's home screens (their packages). */
-    private java.util.Set<String> homes() {
+    private java.util.Set<String> homes() { return homes(this); }
+    static java.util.Set<String> homes(android.content.Context c) {
         java.util.Set<String> out = new java.util.HashSet<>();
-        try { for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)) if (r.activityInfo != null) out.add(r.activityInfo.packageName); }
+        try { for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)) if (r.activityInfo != null) out.add(r.activityInfo.packageName); }
         catch (RuntimeException unreadable) { /* none known */ }
         return out;
     }
@@ -1341,7 +1368,7 @@ public final class VoiceControlService extends Service {
         } catch (Exception failed) {
             t.done = clock.getAsLong(); timed(t);
             String line = VoiceBrief.failed(friendly(failed, "메인 대화의 AI를 확인해 주세요"));
-            remember(words, "못 함: 맡기기"); show(line, ""); sayLine(line, false);
+            remember(words, "못 함: 맡기기"); show(line, ""); aloud(line);
             return;
         }
         t.done = clock.getAsLong(); timed(t);
@@ -1376,7 +1403,7 @@ public final class VoiceControlService extends Service {
         if ("cancelled".equals(state)) { store.phoneLog("  · 음성조작 · 맡긴 답을 멈춤 · " + words); return; }
         if (!"done".equals(state) || m.optString("text").isBlank()) {
             String line = VoiceBrief.failed(m == null ? "" : m.optString("text"));
-            remember(words, "못 함: 맡긴 답"); handShow(line, "", VoiceControlBubble.SHOWN_MS); sayLine(line, false);
+            remember(words, "못 함: 맡긴 답"); handShow(line, "", VoiceControlBubble.SHOWN_MS); aloud(line);
             return;
         }
         String spoken = VoiceBrief.spoken(m.optString("text"));
@@ -1634,6 +1661,8 @@ public final class VoiceControlService extends Service {
         // Tried, opened or not: a place named again soon after is still where to go (a misheard one corrected).
         if ("navigate".equals(tool)) { navigatedTo = act.optString("destination"); navigatedAt = clock.getAsLong(); }
         else if ("navigate_end".equals(tool)) navigatedAt = -1;
+        // 최소 너비 tried: a bare "조금 더 줄여 줘" soon after is its (SmallestWidth.again).
+        if ("screen_width".equals(tool)) widthAt = clock.getAsLong();
         if (mine != epoch) return;
         String line = o == null ? VoiceControl.polite(BuddyTools.say(act))
             : VoiceControl.line(act.optString("tool"), said, o.say(), o.missed(), o.confirm() != null, BuddyTools.say(act));

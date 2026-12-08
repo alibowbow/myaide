@@ -47,6 +47,13 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk = 35, application = GyeotApp.class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class VoiceControlTests {
+    /**
+     * The tests below hear what the mode says as on a drive (VoiceControlService.mustHear): off a drive a failure and a question
+     * stay in the bubble, silent (준: "음성조작 모드에서 음성으로 답하는게 너무 잦아"), as aLineIsSaidAloudOnlyOnADrive checks.
+     */
+    @org.junit.Before public void heardAsOnADrive() { VoiceControlService.mustHear = s -> true; }
+    @org.junit.After public void heardAsItIs() { VoiceControlService.mustHear = VoiceControlService.MUST_HEAR; }
+
     private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
     private static void send(View v, int action, float x, float y, long at) {
         MotionEvent e = MotionEvent.obtain(0, at, action, x, y, 0); v.dispatchTouchEvent(e); e.recycle(); idle();
@@ -872,6 +879,17 @@ public class VoiceControlTests {
             settle();
             assertEquals("알아보지 못했어요 · 메인 대화에서 사용할 AI를 먼저 연결해 주세요.", store.status);
             assertEquals("said aloud too", "알아보지 못했어요. 메인 대화에서 사용할 AI를 먼저 연결해 주세요.", shadowOf(voice).getLastSpokenText());
+            // Off a drive (no guidance, unlocked), the same failure stays in the bubble, silent (준: "음성조작 모드에서 음성으로
+            // 답하는게 너무 잦아").
+            VoiceControlService.mustHear = VoiceControlService.MUST_HEAR;
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(61)); idle();
+            String spokenBefore = shadowOf(voice).getLastSpokenText(); int lines = store.phoneLogText().split("답을 소리로", -1).length;
+            hear(service, "코스피 뉴스 브리핑해 줘");
+            settle();
+            assertTrue(store.status, store.status.startsWith("알아보지 못했어요"));
+            assertEquals("not said aloud off a drive", spokenBefore, shadowOf(voice).getLastSpokenText());
+            assertEquals("no line said · " + store.phoneLogText(), lines, store.phoneLogText().split("답을 소리로", -1).length);
+            VoiceControlService.mustHear = s -> true;
             // A reply that failed: why, aloud.
             refuse[0] = null; org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(8)); idle();
             hear(service, "엔비디아 주가 알아봐 줘");

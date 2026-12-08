@@ -973,9 +973,12 @@ final class AppStore {
     /** The last phone-control steps (calls, results, nudges), in memory only, so a failure can be read in settings. */
     final dev.jun.gyeot.core.PhoneLogBook phoneLogs = new dev.jun.gyeot.core.PhoneLogBook();
     synchronized void phoneLog(String line) {
-        phoneLogs.add(java.time.LocalTime.now().withNano(0) + " " + (line.length() > 160 ? line.substring(0, 160) + "…" : line));
+        // HH:mm:ss always: LocalTime's own text drops ":00" ("21:42 · …" in 준's 21:42:00 log).
+        phoneLogs.add(java.time.LocalTime.now().format(LOG_TIME) + " " + (line.length() > 160 ? line.substring(0, 160) + "…" : line));
     }
+    private static final java.time.format.DateTimeFormatter LOG_TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
     synchronized String phoneLogText() { return phoneLogs.text(); }
+    synchronized String recentPhoneLogText() { return phoneLogs.recentText(); }
     synchronized void clearPhoneLog() {
         phoneLogs.clear("manual:" + java.util.UUID.randomUUID(),phoneLogs.snapshot(),android.os.SystemClock.elapsedRealtime());
     }

@@ -80,11 +80,39 @@ public final class PhonePlans {
     private static JSONObject arguments(String raw) {
         try { return new JSONObject(raw); } catch (Exception e) { throw new IllegalArgumentException("이전 폰 명령을 읽지 못했어요."); }
     }
+    /**
+     * A plan as GPT wrote it, read leniently (2026-12-08 21:40:19 and 21:52:39: "어 조금 더 줄여줘" in 설정 and "현재 대화창에 답을
+     * 남겨줘" in 카카오톡 each ended "GPT가 유효한 폰 동작 계획을 보내지 않았어요"): the object inside a ```json fence or after a
+     * word, a missing message read as ""; plain words with no object at all are GPT speaking to the user (what to write, what it
+     * cannot) and end the task with them, nothing done. Still nothing runs unless it is one of the phone tools, as before.
+     */
     public static PhoneAgent.Reply reply(String raw, String required) {
+        String said = raw == null ? "" : raw.strip();
+        boolean mayTalk = required == null || "none".equals(required) || "phone_screen".equals(required);
+        if (mayTalk && !said.isEmpty() && said.length() <= 600 && said.indexOf('{') < 0) {
+            String words = said.replaceAll("(?s)^```\\w*\\s*|\\s*```$", "").strip();
+            if (!words.isEmpty()) return new PhoneAgent.Reply(arr(obj("type", "message", "role", "assistant", "content", arr(obj("type", "output_text", "text", words)))), words);
+        }
+        try { return strict(object(said), required); }
+        catch (RuntimeException invalid) {
+            String seen = said.length() > 80 ? said.substring(0, 80) + "…" : said;
+            throw new IllegalStateException("GPT가 유효한 폰 동작 계획을 보내지 않았어요. 이 응답의 동작은 실행하지 않았어요." + (seen.isEmpty() ? " (빈 답)" : " GPT의 답: " + seen.replace('\n', ' ')));
+        }
+    }
+    /** The one object in a reply: the whole of it, or the first {…} in it (a fence or a word around it). */
+    static String object(String raw) {
+        if (raw == null) return "";
+        String t = raw.strip();
+        if (t.startsWith("{") && t.endsWith("}")) return t;
+        int open = t.indexOf('{'), close = t.lastIndexOf('}');
+        return open >= 0 && close > open ? t.substring(open, close + 1) : t;
+    }
+    private static PhoneAgent.Reply strict(String raw, String required) {
         try {
             if (raw == null || raw.length() > 50_000) throw new IllegalArgumentException();
             JSONTokener parser = new JSONTokener(raw);
             Object value = parser.nextValue();
+            if (value instanceof JSONObject loose && loose.length() == 2 && loose.has("tool") && loose.has("args") && !loose.has("message")) loose.put("message", "");
             if (!(value instanceof JSONObject plan) || parser.nextClean() != 0 || plan.length() != 3
                     || !(plan.opt("tool") instanceof String) || !(plan.opt("args") instanceof JSONObject)
                     || !(plan.opt("message") instanceof String)) throw new IllegalArgumentException();
@@ -113,7 +141,7 @@ public final class PhonePlans {
             String id = "plan_" + UUID.randomUUID();
             return new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", id, "name", tool, "arguments", args.toString())), "");
         } catch (Exception invalid) {
-            throw new IllegalStateException("GPT가 유효한 폰 동작 계획을 보내지 않았어요. 이 응답의 동작은 실행하지 않았어요. GPT 연결 검사 결과와 최근 폰 조작 기록을 확인해 주세요.");
+            throw new IllegalArgumentException(invalid);
         }
     }
     /** A phone_batch command: snapshot_id and one or more steps of typed phone_action arguments (target instead of element allowed). */

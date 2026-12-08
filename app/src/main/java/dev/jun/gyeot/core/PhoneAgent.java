@@ -111,7 +111,9 @@ public final class PhoneAgent {
         // Later prose can be an ordinary verified result. A later text-encoded
         // command is not execution and must stop, never become a format retry.
         boolean command = false;
-        try {
+        // Prose with no object is a finish now (PhonePlans.reply): a command written as words in it still stops, as before.
+        if (reply.text != null && reply.text.indexOf('{') < 0) command = TEXT_COMMAND.matcher(reply.text).find();
+        else try {
             Reply parsed = PhonePlans.reply(reply.text, null);
             for (int i = 0; i < parsed.output.length(); i++) {
                 JSONObject item = parsed.output.optJSONObject(i);

@@ -29,9 +29,12 @@ public class TalkHandsTests {
     private final java.util.function.BiFunction<Context, JSONObject, JSONObject> realTaps = TalkHands.taps;
     private final TalkHands.Runner realRunner = TalkHands.runner;
     private final java.util.function.Function<String, String> realPlaces = TalkHands.screenPlaces;
+    private final java.util.function.Supplier<String> realFront = TalkHands.front;
+    private final java.util.function.BiFunction<Context, String, String> realInstalled = TalkHands.installed;
 
     @After public void restore() {
         TalkHands.screens = realScreens; TalkHands.taps = realTaps; TalkHands.runner = realRunner; TalkHands.screenPlaces = realPlaces;
+        TalkHands.front = realFront; TalkHands.installed = realInstalled;
         SmallestWidthSwitch.runner = SmallestWidthSwitch.PHONE; SmallestWidthSwitch.widths = SmallestWidthSwitch::phoneWidths;
     }
     private void fakes() throws Exception {
@@ -83,11 +86,15 @@ public class TalkHandsTests {
         assertEquals("screen_width", width.act().optString("tool"));
         assertEquals("up", width.act().optString("how"));
 
-        // BuddyActs: the width asked from the width now, set by the switch, said once seen.
+        // BuddyActs: the width asked from the setting's own number (the switch reads it), said once seen.
         int[] now = {411};
         List<Integer> asked = new ArrayList<>();
         SmallestWidthSwitch.widths = c -> new int[]{now[0], 411};
-        SmallestWidthSwitch.runner = (c, target, done) -> { asked.add(target); now[0] = target; done.accept(""); };
+        SmallestWidthSwitch.runner = (c, ask, widths, done) -> {
+            int before = now[0], target = dev.jun.gyeot.core.SmallestWidth.target(ask, before, widths[1]);
+            if (dev.jun.gyeot.core.SmallestWidth.reached(before, target)) { done.accept(new SmallestWidthSwitch.Result("", before, before, true)); return; }
+            asked.add(target); now[0] = target; done.accept(new SmallestWidthSwitch.Result("", before, target, true));
+        };
         BuddyVoice.Outcome o = offMain(new JSONObject().put("tool", "screen_width").put("how", "up").put("value", 40));
         assertEquals(List.of(451), asked);
         assertFalse(o.missed());
@@ -96,11 +103,39 @@ public class TalkHandsTests {
         o = offMain(new JSONObject().put("tool", "screen_width").put("how", "set").put("value", 451));
         assertEquals(1, asked.size());
         assertTrue(o.say(), o.say().contains("이미 451dp"));
-        // Under 320 stops at 320; a failure says why.
-        SmallestWidthSwitch.runner = (c, target, done) -> { asked.add(target); done.accept("개발자 옵션이 꺼져 있어요"); };
+        // Pressed but not seen (2026-12-08 21:39: the app's reading was 1.6 times off): never said to have failed.
+        SmallestWidthSwitch.runner = (c, ask, widths, done) -> done.accept(new SmallestWidthSwitch.Result("", 1089, 670, false));
+        o = offMain(new JSONObject().put("tool", "screen_width").put("how", "set").put("value", 670));
+        assertFalse(o.missed());
+        assertTrue(o.say(), o.say().contains("670dp로 넣고 확인을 눌렀어요") && !o.say().contains("바뀌지 않았"));
+        // A failure says why.
+        SmallestWidthSwitch.runner = (c, ask, widths, done) -> done.accept(SmallestWidthSwitch.Result.failed("개발자 옵션이 꺼져 있어요", 411));
         o = offMain(new JSONObject().put("tool", "screen_width").put("how", "set").put("value", 100));
-        assertEquals(Integer.valueOf(320), asked.get(asked.size() - 1));
         assertTrue(o.missed()); assertTrue(o.say(), o.say().contains("개발자 옵션이 꺼져"));
+    }
+
+    /**
+     * 2026-12-08 21:35–21:37 (준: "트레이딩뷰 앱을 조작 안하고 엉뚱한 짓을 하고 열었다고 거짓말을 해"): "이더리움 차트 켜줄래" over
+     * TradingView became a web search and "트레이딩뷰에서 이더리움 차트 띄워줘" a hidden AI 브라우저 tab. Both are a phone task on
+     * TradingView, as 음성조작 does it (TalkHands.appTask, used by the talk's tool calls).
+     */
+    @Test public void anOrderOnAnAppIsAPhoneTaskThere() {
+        Context c = RuntimeEnvironment.getApplication();
+        TalkHands.installed = (ctx, name) -> name.replace(" ", "").startsWith("트레이딩뷰") ? "TradingView" : null;
+        TalkHands.front = () -> "com.tradingview.tradingviewapp";
+        TalkHands.AppTask named = TalkHands.appTask(c, "트레이딩뷰에서 이더리움 차트 띄워줘");
+        assertNotNull("the app named", named);
+        assertEquals("TradingView", named.app());
+        assertTrue(named.request(), named.request().startsWith("트레이딩뷰에서 이더리움 차트 띄워줘") && named.request().contains("ETH"));
+        TalkHands.AppTask front = TalkHands.appTask(c, "이더리움 차트 켜줄래");
+        assertNotNull("the app in front", front);
+        assertFalse("phone task with that app: " + front.args(), front.args().optString("app").isEmpty());
+        assertTrue(front.request(), front.request().contains("ETH"));
+        assertNull("a question is the talk's", TalkHands.appTask(c, "이더리움 시세 얼마야?"));
+        assertNull("the AI 브라우저 is its own", TalkHands.appTask(c, "AI 브라우저에서 이더리움 차트 띄워줘"));
+        TalkHands.front = () -> c.getPackageName();
+        assertNull("this app in front, nothing named: not an app's", TalkHands.appTask(c, "이더리움 차트 켜줄래"));
+        assertNotNull("named, whatever is in front", TalkHands.appTask(c, "트레이딩뷰에서 이더리움 차트 띄워줘"));
     }
     /** BuddyActs.run as the voice runs it: off the main thread, the main looper turning meanwhile. */
     private BuddyVoice.Outcome offMain(JSONObject act) throws Exception {
