@@ -66,8 +66,12 @@ final class LiquidAccount {
     static final int TIMEOUT_MS = GeminiDecisions.TIMEOUT_MS;
     static DecisionPhone.Client client(String key, AtomicReference<Runnable> cancel) { return body -> decide(key, body, cancel); }
     /** One decision: the body in Gemini's shape to Liquid's (LiquidDecisions.request), its answers back in Gemini's. */
+    /** The screen's picture is sent (core/DecisionPicture); a body refused with one is asked again at once without it. */
     static JSONObject decide(String key, JSONObject body, AtomicReference<Runnable> cancel) throws Exception {
         if (key == null || key.isBlank()) throw new IllegalStateException("Liquid API 키가 없어요");
+        return dev.jun.gyeot.core.DecisionPicture.send("liquid", body, sent -> ask(key, sent, cancel));
+    }
+    private static JSONObject ask(String key, JSONObject body, AtomicReference<Runnable> cancel) throws Exception {
         JSONObject request = LiquidDecisions.request(body);
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Authorization", "Bearer " + key.strip());
@@ -78,7 +82,7 @@ final class LiquidAccount {
             JSONObject json; try { json = new JSONObject(text); } catch (Exception notJson) { json = new JSONObject(); }
             if (response.status != 200) {
                 String why = LiquidDecisions.error(json);
-                throw new IOException("Liquid 디시전 오류 HTTP " + response.status + (why.isBlank() ? "" : " (" + (why.length() > 160 ? why.substring(0, 160) + "…" : why) + ")"));
+                throw new dev.jun.gyeot.core.DecisionPicture.Refused(response.status, "Liquid 디시전 오류 HTTP " + response.status + (why.isBlank() ? "" : " (" + (why.length() > 160 ? why.substring(0, 160) + "…" : why) + ")"));
             }
             return LiquidDecisions.answers(json);
         } finally { if (cancel != null) cancel.set(null); }

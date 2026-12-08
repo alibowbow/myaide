@@ -1261,6 +1261,7 @@ public final class PhoneService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         instance = this; revoking("접근성 다시 연결"); gate.stop();
+        dev.jun.gyeot.core.DecisionPicture.camera = PhoneService::decisionShot;
         if (!dayWatched) try { registerReceiver(dayScreen, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED); dayWatched = true; } catch (RuntimeException ignored) {}
         // The optional edge button lives here because accessibility overlays need no running service or microphone.
         // An extra must never take phone control down with it: Android stops reconnecting a service that crashed.
@@ -1525,13 +1526,16 @@ public final class PhoneService extends AccessibilityService {
         else takeScreenshot(Display.DEFAULT_DISPLAY, imaging, callback);
     }
     /** The screenshot as a JPEG, scaled so its longer side is at most ScreenView.MAX_SIDE. Runs on the imaging thread. */
-    private static String encode(ScreenshotResult shot) {
+    private static String encode(ScreenshotResult shot) { return encode(shot, ScreenView.MAX_SIDE); }
+    /** As above, the longer side at most longest. */
+    private static String encode(ScreenshotResult shot, int longest) {
         HardwareBuffer buffer = shot.getHardwareBuffer();
         try {
             Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, shot.getColorSpace());
             if (hardware == null) throw new IllegalStateException("no bitmap");
             Bitmap pixels = hardware.copy(Bitmap.Config.ARGB_8888, false); hardware.recycle();
-            int[] fit = ScreenView.fit(pixels.getWidth(), pixels.getHeight());
+            int w = pixels.getWidth(), h = pixels.getHeight(), side = Math.max(w, h);
+            int[] fit = side <= longest ? new int[]{w, h} : new int[]{Math.max(1, Math.round(w * (float) longest / side)), Math.max(1, Math.round(h * (float) longest / side))};
             Bitmap scaled = fit[0] == pixels.getWidth() && fit[1] == pixels.getHeight() ? pixels : Bitmap.createScaledBitmap(pixels, fit[0], fit[1], true);
             ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
             scaled.compress(Bitmap.CompressFormat.JPEG, ScreenView.QUALITY, jpeg);
@@ -1539,6 +1543,52 @@ public final class PhoneService extends AccessibilityService {
             pixels.recycle();
             return Base64.getEncoder().encodeToString(jpeg.toByteArray());
         } finally { buffer.close(); }
+    }
+
+    /**
+     * The screen in front as a picture for the 디시전 judges (core/DecisionPicture; 준: "능력을 제한할 필요 없을듯"): a JPEG in
+     * base64, its longer side DecisionPicture.MAX_SIDE, or null when none may go — the service off, 폰 조작 not armed, a security
+     * pause, the lock screen or a dark screen, the launcher, this app, the system UI, a bank app, a password or a code on the
+     * screen, or a capture less than a second after the last (Android refuses those). Waits DecisionPicture.WAIT_MS at most,
+     * never on the main thread. It only reads: nothing on the screen is touched.
+     */
+    static String decisionShot() {
+        PhoneService s = instance;
+        if (s == null || Looper.myLooper() == Looper.getMainLooper() || !gate.armed() || SecurityWatch.paused(s)) return null;
+        java.util.concurrent.CompletableFuture<String> shot = new java.util.concurrent.CompletableFuture<>();
+        s.main.post(() -> s.shootForDecision(shot));
+        try { return shot.get(dev.jun.gyeot.core.DecisionPicture.WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (Exception late) { shot.complete(null); return null; }
+    }
+    private void shootForDecision(java.util.concurrent.CompletableFuture<String> shot) {
+        try {
+            try { requireUnlocked(); } catch (RuntimeException locked) { shot.complete(null); return; }
+            long now = SystemClock.uptimeMillis();
+            if (now - lastLook < 1_050) { shot.complete(null); return; }
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            int windowId = -1;
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                // The app underneath our own bubble and buttons, as 화면 보기 takes it.
+                for (android.view.accessibility.AccessibilityWindowInfo window : getWindows()) {
+                    if (window.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION || !(window.isActive() || window.isFocused())) continue;
+                    AccessibilityNodeInfo candidate = window.getRoot();
+                    if (candidate != null) { root = candidate; windowId = window.getId(); break; }
+                }
+            }
+            String pkg = root == null || root.getPackageName() == null ? "" : root.getPackageName().toString();
+            if (pkg.isEmpty() || pkg.equals(getPackageName()) || pkg.equals("com.android.systemui") || VoiceControlService.homes(this).contains(pkg)
+                || dev.jun.gyeot.core.AutomationGate.bankingApp(pkg) || sensitiveVisual(root)) { shot.complete(null); return; }
+            lastLook = now;
+            TakeScreenshotCallback callback = new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult result) {
+                    if (shot.isDone()) { result.getHardwareBuffer().close(); return; }
+                    try { shot.complete(encode(result, dev.jun.gyeot.core.DecisionPicture.MAX_SIDE)); } catch (Exception unmade) { shot.complete(null); }
+                }
+                @Override public void onFailure(int code) { shot.complete(null); }
+            };
+            if (android.os.Build.VERSION.SDK_INT >= 34 && windowId >= 0) takeScreenshotOfWindow(windowId, imaging, callback);
+            else takeScreenshot(Display.DEFAULT_DISPLAY, imaging, callback);
+        } catch (RuntimeException unavailable) { shot.complete(null); }
     }
 
     // ── Reading ───────────────────────────────────────────────────────────

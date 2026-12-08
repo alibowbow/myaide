@@ -1459,12 +1459,15 @@ public final class VoiceControlService extends Service {
         }
         String which = liquid ? "Liquid " : gpt ? "GPT " : "";
         if (apps == null) apps = launcherApps();
+        // The screen in front as a picture too (core/DecisionPicture: 준 "능력을 제한할 필요 없을듯"), taken while the screen is read.
+        java.util.concurrent.CompletableFuture<String> shot = java.util.concurrent.CompletableFuture.supplyAsync(() -> dev.jun.gyeot.core.DecisionPicture.camera.get());
         JSONObject screen = screen(words);
         List<String> settings = new ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids());
         FrontAgent.Entry here = front;
         VoiceDecision.Options options = VoiceDecision.options(words, apps, screen, settings, navigating, here == null ? "" : here.name, here != null && here.drives);
+        String picture; try { picture = shot.get(dev.jun.gyeot.core.DecisionPicture.WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception none) { picture = null; }
         JSONObject response;
-        try { response = (liquid ? liquidDecisions : gpt ? gptDecisions : decisions).apply(key, cancel).decide(VoiceDecision.request(input, options)); }
+        try { response = (liquid ? liquidDecisions : gpt ? gptDecisions : decisions).apply(key, cancel).decide(VoiceDecision.request(input, options, picture)); }
         catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
         catch (Exception failed) {
             // Decisions did not answer (its 8 s, the network, the key's quota): the words are not lost, the free AI judges.
@@ -1487,7 +1490,8 @@ public final class VoiceControlService extends Service {
             UsageLedger.count(store, UsageLedger.VOICE, WorkBook.OPENAI, dev.jun.gyeot.core.OpenAiDecisions.MODEL, used);
         }
         VoiceDecision.Choice c = VoiceDecision.choice(response, options);
-        store.phoneLog("  · 음성조작 " + which + "디시전 · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개");
+        store.phoneLog("  · 음성조작 " + which + "디시전 · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개"
+            + (picture == null ? "" : response.has(dev.jun.gyeot.core.DecisionPicture.REFUSED_KEY) ? " · 그림은 거절돼 글만 (" + response.optString(dev.jun.gyeot.core.DecisionPicture.REFUSED_KEY) + ")" : " · 화면 그림"));
         if (mine != epoch) return null;
         if (c.unsure()) return UNSURE;
         if (!"tap".equals(c.act().optString("act"))) return c.act().toString();

@@ -32,6 +32,10 @@ public final class LiquidDecisions {
     /** Liquid's request for a body written in Gemini's shape: the same questions, the input as the state. */
     public static JSONObject request(JSONObject gemini) {
         JSONObject body = obj("model", MODEL, "state", OpenAiDecisions.input(gemini == null ? null : gemini.opt("input")));
+        // A picture of the screen (DecisionPicture) goes in Liquid's top-level images list as a data: URL (its docs: up to eight).
+        JSONArray images = new JSONArray();
+        for (String jpeg : DecisionPicture.pictures(gemini)) if (images.length() < 8) images.put(DecisionPicture.dataUrl(jpeg));
+        if (images.length() > 0) put(body, "images", images);
         JSONObject asked = gemini == null ? null : gemini.optJSONObject("questions");
         JSONObject questions = obj();
         if (asked != null) for (Iterator<String> it = asked.keys(); it.hasNext(); ) { String name = it.next(); JSONObject q = asked.optJSONObject(name); if (q != null) put(questions, name, q); }

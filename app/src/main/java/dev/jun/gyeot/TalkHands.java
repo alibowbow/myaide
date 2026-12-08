@@ -83,6 +83,8 @@ final class TalkHands {
         // 2. One pick of the 폰 조작 디시전 among what the phone offers (VoiceDecision), the screen in front included.
         DecisionPhone.Client client = Decisions.client(store, decision, UsageLedger.VOICE, cancel);
         if (client == null) return null;
+        // The screen in front as a picture too (core/DecisionPicture), taken while the screen is read.
+        java.util.concurrent.CompletableFuture<String> shot = java.util.concurrent.CompletableFuture.supplyAsync(() -> dev.jun.gyeot.core.DecisionPicture.camera.get());
         JSONObject screen = PhoneService.connected() && PhoneService.gate.armed() ? screens.apply(c, said) : null;
         List<VoiceDecision.App> launcher;
         try { launcher = apps.apply(c); } catch (RuntimeException unreadable) { launcher = List.of(); }
@@ -90,13 +92,15 @@ final class TalkHands {
         String input = "음성 대화 중에 주인이 폰에 시킨 말: “" + said + "”" + (playing ? "\n지금 음악이나 영상이 나오고 있어요." : "") + (navigating ? "\n지금 길안내 중이에요." : "");
         long started = System.nanoTime();
         JSONObject response;
-        try { response = client.decide(VoiceDecision.request(input, options)); }
+        String picture; try { picture = shot.get(dev.jun.gyeot.core.DecisionPicture.WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception none) { picture = null; }
+        try { response = client.decide(VoiceDecision.request(input, options, picture)); }
         catch (Exception failed) {
             store.phoneLog("  · 음성 대화 · " + Decisions.name(decision) + "가 답하지 못함 · " + MyTubeActivity.friendly(failed, failed.getClass().getSimpleName()));
             return null;
         }
         VoiceDecision.Choice choice = VoiceDecision.choice(response, options);
-        store.phoneLog("  · 음성 대화 · " + Decisions.name(decision) + " · " + VoiceDecision.log(choice) + " · " + (System.nanoTime() - started) / 1_000_000 + "ms");
+        store.phoneLog("  · 음성 대화 · " + Decisions.name(decision) + " · " + VoiceDecision.log(choice) + " · " + (System.nanoTime() - started) / 1_000_000 + "ms"
+            + (picture == null ? "" : response.has(dev.jun.gyeot.core.DecisionPicture.REFUSED_KEY) ? " · 그림은 거절돼 글만" : " · 화면 그림"));
         if (choice.unsure() || choice.act() == null) return null;
         JSONObject act = choice.act();
         if ("tap".equals(act.optString("act"))) {

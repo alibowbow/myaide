@@ -143,7 +143,7 @@ final class SmallestWidthSwitch {
                 AccessibilityNodeInfo box = find(root, AccessibilityNodeInfo::isEditable);
                 if (box == null) continue;
                 int fromBox = SmallestWidth.number(text(box));
-                then = look(widths.apply(context));
+                then = look(SmallestWidthSwitch.widths.apply(context));
                 before = fromRow > 0 ? fromRow : fromBox > 0 ? fromBox : widths[0];
                 target = SmallestWidth.target(ask, before, widths[1]);
                 // "최소 너비 창 열어 줘": the box stays open for the user.
@@ -175,7 +175,7 @@ final class SmallestWidthSwitch {
         private void seeIt() {
             if (finished) return;
             PhoneService service = PhoneService.current();
-            SmallestWidth.Look now = look(widths.apply(context));
+            SmallestWidth.Look now = look(SmallestWidthSwitch.widths.apply(context));
             int row = service == null ? -1 : rowNow(service);
             if (SmallestWidth.seen(target, before, then, now, row)) {
                 log("  · 최소 너비 " + before + "dp → " + target + "dp · 확인함" + readings(row, now));

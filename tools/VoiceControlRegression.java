@@ -1229,15 +1229,30 @@ final class VoiceControlRegression {
         same(List.of("openai/gpt-oss-120b", "whisper-large-v3", "openai/gpt-oss-20b"), shown, "the chosen model shown, once");
     }
 
-    /** The rules sent with each utterance fit Groq's free minute at least twice over (one command a minute before). */
+    /**
+     * The rules sent with each utterance: their size printed, every tool in them. No cap on it (준, 2026-12-08: "상한을 없애"):
+     * it was made for Groq's free minute, and the mode's judge on 준's phone is a decision and GPT, not Groq.
+     */
     private static void promptSize() {
         String rules = VoiceControlPrompt.rules(), full = VoiceControlPrompt.fullRules();
         String input = VoiceControl.input(new VoiceControl.Moment("아이유 - 좋은 날 · 멜론", true, "네이버 지도", false, List.of(new VoiceControl.Heard(8_000, "다음 곡", "한 일: media next"))), "카톡 열어 줘");
         int before = GroqLimits.tokens(full) + GroqLimits.tokens(input) + 2_000, after = GroqLimits.tokens(rules) + GroqLimits.tokens(input) + VoiceControlService_BRIEF;
         System.out.println("음성조작 Groq 요청 토큰(앱 추정): 전 " + before + " (분당 8,000에 " + 8_000 / before + "번), 후 " + after + " (" + 8_000 / after + "번) · 규칙 " + full.length() + "자 → " + rules.length() + "자");
-        check(8_000 / after >= 2, "two commands a minute on GPT OSS's free tier: " + after);
         check(rules.length() < full.length(), "the short tool lines are shorter");
         for (String tool : VoiceControl.TOOLS) if (!tool.equals("translate") || full.contains("- translate(")) check(rules.contains("- " + tool + "("), "every tool is still there: " + tool);
+        // Optimized, never cut (준: "상한을 없애고 최적화는 빡세게 해"): no description ends in "…", every op of hifi and every
+        // screen id of self_open is told, and TERSE names only tools of this mode and values those tools have.
+        check(!java.util.regex.Pattern.compile("\\S…").matcher(VoiceControlPrompt.toolLines(true)).find(), "no line is cut (a word ending in …; \" …\" is an et cetera)");
+        for (String op : dev.jun.gyeot.core.HiFi.OPS) check(rules.contains(op + "=") || rules.contains(op + "·") || rules.contains("·" + op + "=") || op.equals("play") || op.equals("pause") || op.equals("next") || op.equals("previous"), "hifi's " + op + " is told");
+        for (String id : new String[]{"radar", "security", "board", "lab", "work", "browser", "mytube", "decor", "settings"}) check(rules.contains(id), "self_open's " + id + " is told");
+        org.json.JSONArray declared = BuddyTools.TOOLS;
+        for (String[] row : VoiceControlPrompt.TERSE) {
+            check(VoiceControl.TOOLS.contains(row[0]), "TERSE names a tool of this mode: " + row[0]);
+            org.json.JSONObject props = null;
+            for (int i = 0; i < declared.length(); i++) { org.json.JSONObject f = declared.optJSONObject(i).optJSONObject("function"); if (row[0].equals(f.optString("name"))) props = f.optJSONObject("parameters") == null ? null : f.optJSONObject("parameters").optJSONObject("properties"); }
+            for (int i = 2; i + 1 < row.length; i += 2) check(props != null && props.has(row[i]), row[0] + " has the value " + row[i]);
+        }
+        check(rules.contains("소리가 가까운 이름으로 읽는다"), "a misheard name is read by its sound");
     }
 
     // ── 준's drive of 2026-12-02 on a Galaxy Z Fold (the phone's own log, line by line) ──────────────────────

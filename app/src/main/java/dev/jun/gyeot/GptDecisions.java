@@ -25,8 +25,12 @@ final class GptDecisions {
     static DecisionPhone.Client client(String key, AtomicReference<Runnable> cancel) {
         return body -> decide(key, body, cancel);
     }
+    /** The screen's picture is sent (core/DecisionPicture); a body refused with one is asked again at once without it. */
     static JSONObject decide(String key, JSONObject body, AtomicReference<Runnable> cancel) throws Exception {
         if (key == null || key.isBlank()) throw new IllegalStateException("OpenAI API 키가 없어요");
+        return dev.jun.gyeot.core.DecisionPicture.send("gpt", body, sent -> ask(key, sent, cancel));
+    }
+    private static JSONObject ask(String key, JSONObject body, AtomicReference<Runnable> cancel) throws Exception {
         JSONObject request = OpenAiDecisions.request(body);
         List<String> names = OpenAiDecisions.questionNames(request);
         Map<String, String> headers = new LinkedHashMap<>();
@@ -38,7 +42,7 @@ final class GptDecisions {
             JSONObject json; try { json = new JSONObject(text); } catch (Exception notJson) { json = new JSONObject(); }
             if (response.status != 200) {
                 String why = OpenAiDecisions.error(json);
-                throw new IOException("GPT 디시전 오류 HTTP " + response.status + (why.isBlank() ? "" : " (" + (why.length() > 160 ? why.substring(0, 160) + "…" : why) + ")"));
+                throw new dev.jun.gyeot.core.DecisionPicture.Refused(response.status, "GPT 디시전 오류 HTTP " + response.status + (why.isBlank() ? "" : " (" + (why.length() > 160 ? why.substring(0, 160) + "…" : why) + ")"));
             }
             return OpenAiDecisions.answers(json, names);
         } finally { if (cancel != null) cancel.set(null); }

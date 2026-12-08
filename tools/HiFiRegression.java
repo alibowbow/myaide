@@ -64,7 +64,7 @@ final class HiFiRegression {
         same("integer", f.getJSONObject("parameters").getJSONObject("properties").getJSONObject("n").optString("type"), "n a whole number");
         same(HiFi.OPS.size(), f.getJSONObject("parameters").getJSONObject("properties").getJSONObject("do").getJSONArray("enum").length(), "the same ops");
         check(d.optString("description").matches(".*[가-힣].*"), "a Korean description");
-        // 음성조작 sends each description's first sentence only (VoiceControlPrompt.shorten): each says what it is
+        // Each description's first sentence says what it is (음성조작 now writes its own short words: VoiceControlPrompt.TERSE)
         check(HiFi.DESCRIPTION.indexOf(". ") > 0 && HiFi.DESCRIPTION.indexOf(". ") < 24, "a short first sentence: " + HiFi.DESCRIPTION);
         for (String s : new String[]{HiFi.DO, HiFi.Q, HiFi.N}) check(s.indexOf(". ") > 0 && s.indexOf(". ") <= 26, "a short first sentence: " + s);
         for (String op : HiFi.OPS) check(HiFi.DO.contains(op), "each op told: " + op);

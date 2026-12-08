@@ -1004,12 +1004,20 @@ public class VoiceControlTests {
         java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
         GroqWork.Net realNet = GroqWork.net;
         List<org.json.JSONObject> asked = new ArrayList<>(); List<String> llm = new ArrayList<>();
-        double[] confidence = {0.92};
+        double[] confidence = {0.92}, order = {0};
+        java.util.function.Supplier<String> realCamera = dev.jun.gyeot.core.DecisionPicture.camera;
         try {
             assertTrue(store.ready(WorkBook.GEMINI));
             ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
             VoiceControlService.decisionKey = s -> "test-key";
-            VoiceControlService.decisions = (key, cancel) -> body -> { asked.add(body); return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", "navigate").put("confidence", confidence[0]))); };
+            // The screen in front as a picture (core/DecisionPicture): a fake camera's JPEG goes with the words.
+            dev.jun.gyeot.core.DecisionPicture.camera = () -> "QUJD";
+            VoiceControlService.decisions = (key, cancel) -> body -> {
+                asked.add(body);
+                org.json.JSONObject answers = new org.json.JSONObject().put("next", new org.json.JSONObject().put("choice", "navigate").put("confidence", confidence[0]));
+                if (order[0] > 0) answers.put("heard", new org.json.JSONObject().put("choice", "order").put("confidence", order[0]));
+                return new org.json.JSONObject().put("answers", answers);
+            };
             GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
             VoiceControlService.lastTiming = null; VoiceControlService.stages.clear();
             ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
@@ -1020,6 +1028,9 @@ public class VoiceControlTests {
             assertTrue("ignore is a choice", criteria.has("ignore"));
             assertTrue("the place cut from the words", criteria.optString("navigate").contains("강남역"));
             assertFalse("nothing the words do not give", criteria.has("call") || criteria.has("message"));
+            assertTrue("the heard question is asked too", asked.get(0).getJSONObject("questions").getJSONObject("heard").getJSONObject("criteria").has("order"));
+            assertEquals("the picture went with the words", java.util.List.of("QUJD"), dev.jun.gyeot.core.DecisionPicture.pictures(asked.get(0)));
+            assertTrue("the log says so · " + store.phoneLogText(), store.phoneLogText().contains("· 화면 그림"));
             assertTrue("no LLM was asked", llm.isEmpty());
             assertEquals("디시전", VoiceControlService.lastTiming.how);
             assertTrue("생각 중 shown", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.THINKING));
@@ -1029,7 +1040,15 @@ public class VoiceControlTests {
             ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
             VoiceSteps_wait();
             assertFalse("unsure: nothing done", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            // 45% for the place, but heard says an order for sure: done (two choices may share what was said), no LLM.
+            confidence[0] = 0.45; order[0] = 0.9; VoiceControlService.lastTiming = null; VoiceControlService.stages.clear(); llm.clear();
+            ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "강남역으로 안내해 줘"));
+            VoiceSteps_wait();
+            assertTrue("an order for sure takes 45%", VoiceControlService.stages.contains(dev.jun.gyeot.core.VoiceSteps.Stage.DOING));
+            assertTrue("no LLM for it", llm.isEmpty());
+            assertTrue("the log names both · " + store.phoneLogText(), store.phoneLogText().contains("navigate 45% · 명령 90%"));
         } finally {
+            dev.jun.gyeot.core.DecisionPicture.camera = realCamera;
             VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; GroqWork.net = realNet; service.onDestroy();
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
         }

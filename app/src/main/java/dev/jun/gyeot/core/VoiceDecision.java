@@ -34,12 +34,22 @@ public final class VoiceDecision {
     }
     /** The options and what each becomes: the act JSON {"act":"do","tool":…} (or {"act":"ignore"} / {"act":"stop"}). */
     public record Options(Map<String, String> criteria, Map<String, JSONObject> acts) {}
-    /** The apps offered at most (the API takes 255 options in all). */
+    /**
+     * The apps offered at most (the API takes 255 options in all; the apps the words name come first). It was 45 (APPS_SLIM, so
+     * the confidence would not spread over unrelated apps): an app past the 45th was no choice at all ("베사르 민족 앱 들어줘"), and
+     * a share spread over choices no longer throws the answer away (the heard question, choice()).
+     */
     public static final int APPS = 150;
-    /** Compact cap for app choices so Decision confidence is not diluted across 150+ unrelated apps. */
-    public static final int APPS_SLIM = 45;
-    /** Screen elements offered at most. */
-    public static final int TAPS = 40;
+    /** As APPS (kept for its callers). */
+    public static final int APPS_SLIM = APPS;
+    /** Screen elements offered at most (was 40). */
+    public static final int TAPS = 60;
+    /**
+     * A choice below DecisionPhone.CONFIDENT is still taken at this share or more when the heard question says, at
+     * CONFIDENT or more, that the words were an order to the phone (2026-12-08: "이더리움 차트 보여줘" was 51% and 48% for two
+     * choices that both do it, and thrown away to an LLM's 10 to 20 s).
+     */
+    public static final double SPLIT = 0.35;
 
     // ── the words' parts, by rules ──────────────────────────────────────────────────
 
@@ -86,10 +96,9 @@ public final class VoiceDecision {
      * The options for these words: ignore and stop first, the fixed acts, the acts their own words give, the apps (by use, at
      * most APPS), and the screen's tappable elements (DecisionPhone's reading; at most TAPS, none when null).
      */
-    /** Picks apps relevant to the utterance first, then fills up to APPS_SLIM in recency order. */
+    /** Picks apps relevant to the utterance first, then fills up to APPS in use order. */
     static List<App> pickApps(String words, List<App> apps) {
         if (apps == null || apps.isEmpty()) return List.of();
-        if (apps.size() <= APPS_SLIM) return apps;
         String w = words == null ? "" : words.strip();
         String flat = w.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}]+", "");
         String[] parts = w.isEmpty() ? new String[0] : w.split("\\s+");
@@ -107,9 +116,9 @@ public final class VoiceDecision {
             }
             if (hit) matched.add(app); else rest.add(app);
         }
-        List<App> out = new ArrayList<>(Math.min(APPS_SLIM, matched.size() + rest.size()));
-        for (App a : matched) { if (out.size() < APPS_SLIM) out.add(a); }
-        for (App a : rest) { if (out.size() < APPS_SLIM) out.add(a); }
+        List<App> out = new ArrayList<>(Math.min(APPS, matched.size() + rest.size()));
+        for (App a : matched) { if (out.size() < APPS) out.add(a); }
+        for (App a : rest) { if (out.size() < APPS) out.add(a); }
         return out;
     }
 
@@ -187,23 +196,29 @@ public final class VoiceDecision {
             if (c.size() >= DecisionPhone.OPTIONS - 2) break;
             put(c, acts, self.key(), self.description(), self.act());
         }
-        int n = 0;
-        for (App app : pickApps(words, apps)) {
-            if (n >= APPS_SLIM || c.size() >= DecisionPhone.OPTIONS) break;
-            if (app == null || app.label() == null || app.label().isBlank()) continue;
-            put(c, acts, "open_" + n, "Open the app “" + clip(app.label().strip(), 40) + "”", obj("act", "do", "tool", "open_app", "app", app.label().strip()));
-            n++;
-        }
+        // The screen's own buttons keep their room: the apps fill what is left of the API's 255 (they used to come first and
+        // could leave the taps none).
         JSONArray elements = screen == null ? null : screen.optJSONArray("elements");
-        int taps = 0;
-        for (int i = 0; elements != null && i < elements.length() && taps < TAPS && c.size() < DecisionPhone.OPTIONS; i++) {
+        List<JSONObject> taps = new ArrayList<>();
+        for (int i = 0; elements != null && i < elements.length() && taps.size() < TAPS; i++) {
             JSONObject e = elements.optJSONObject(i); if (e == null) continue;
             String id = e.optString("id"), flags = "," + e.optString("flags") + ",";
             String label = (e.optString("text") + " " + e.optString("desc")).strip();
             if (!id.matches("e[0-9]{1,5}") || !flags.contains(",click,") || flags.contains(",disabled,") || flags.contains(",password,") || label.isEmpty()) continue;
+            taps.add(e);
+        }
+        int n = 0, room = DecisionPhone.OPTIONS - taps.size();
+        for (App app : pickApps(words, apps)) {
+            if (n >= APPS || c.size() >= room) break;
+            if (app == null || app.label() == null || app.label().isBlank()) continue;
+            put(c, acts, "open_" + n, "Open the app “" + clip(app.label().strip(), 40) + "”", obj("act", "do", "tool", "open_app", "app", app.label().strip()));
+            n++;
+        }
+        for (JSONObject e : taps) {
+            if (c.size() >= DecisionPhone.OPTIONS) break;
+            String id = e.optString("id"), label = (e.optString("text") + " " + e.optString("desc")).strip();
             put(c, acts, "tap_" + id, "Tap “" + clip(label, 60) + "” on the screen in front (" + screen.optString("app_label", screen.optString("app", "")) + ")",
                 obj("act", "tap", "tool", "tap", "element", id, "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40)));
-            taps++;
         }
         return new Options(c, acts);
     }
@@ -339,16 +354,29 @@ public final class VoiceDecision {
     }
     static String clip(String s, int most) { return s.length() <= most ? s : s.substring(0, most) + "…"; }
 
-    /** The Decisions request: the moment and the words (VoiceControl.input), one choice question over the options. */
-    public static JSONObject request(String input, Options options) {
-        String instructions = "You judge a phone's voice control while its owner usually drives. The microphone hears everything in the car: "
-            + "navigation prompts, song lyrics, radio, people talking, the owner's own talk. Choose an act only when the words just heard are the owner "
-            + "plainly telling the phone to do that one thing; otherwise choose ignore. Lyrics while music plays often sound like commands (call mom, turn it up): "
-            + "ignore them unless the words are a short, plain command naming an app, a person, a setting or a song. "
-            + "Choose ignore for noise; a short plain command to the phone (go to the home screen, go back, landscape, open an app, end the guidance) has its own option: choose that one. "
-            + "The owner asking the phone's AI something (analyze a chart, what's the news, look this up, brief me) is ask_ai, not ignore; a question in a song or on the radio is ignore.";
-        return obj("model", DecisionPhone.MODEL, "input", arr(obj("type", "text", "text", input == null ? "" : clip(input, 8000))),
-            "questions", obj("next", obj("type", "choice", "instructions", instructions, "criteria", new JSONObject(options.criteria()))));
+    /** The Decisions request: the moment and the words (VoiceControl.input), the heard question and the choice over the options. */
+    public static JSONObject request(String input, Options options) { return request(input, options, null); }
+    /**
+     * As above with the screen in front as a picture (core/DecisionPicture; null none). Two questions in one request: heard
+     * (is it the owner telling the phone something, or noise) and next (which option). heard keeps noise out by itself, so next
+     * need not be sure between two choices that both do what was said (choice()).
+     */
+    public static JSONObject request(String input, Options options, String picture) {
+        String heard = "A phone's voice control hears everything in the owner's car: navigation prompts, song lyrics, radio, people talking, the owner's own talk. "
+            + "Is this the owner telling the phone, or asking its AI, to do something? The words come from speech recognition, which often mishears "
+            + "names of apps, places, songs and people as similar-sounding words: a misheard order is still an order. "
+            + "Lyrics and a navigation prompt read like orders too: what plays and the words heard before tell them apart.";
+        String instructions = "Choose what to do for the words just heard. A short plain command to the phone (go to the home screen, go back, landscape, open an app, end the guidance) has its own option: choose that one. "
+            + "Read misheard words by their sound (a name close to an app, place or song offered is that one). "
+            + "The owner asking the phone's AI something (analyze a chart, what's the news, look this up, brief me) is ask_ai, not ignore; a question in a song or on the radio is ignore. "
+            + "Lyrics while music plays often sound like commands (call mom, turn it up): ignore them unless they are a short, plain command. "
+            + "When a picture of the screen is given, it shows what is in front: use it for which control is meant.";
+        JSONObject body = obj("model", DecisionPhone.MODEL, "input", arr(obj("type", "text", "text", input == null ? "" : clip(input, 8000))),
+            "questions", obj("next", obj("type", "choice", "instructions", instructions, "criteria", new JSONObject(options.criteria())),
+                "heard", obj("type", "choice", "instructions", heard, "criteria", obj(
+                    "order", "The owner is telling the phone, or asking its AI, to do something now (also when some words were misheard)",
+                    "noise", "Not said to the phone: a navigation prompt, song lyrics, radio or TV, someone else talking, talk to a person, or a fragment"))));
+        return DecisionPicture.with(body, picture);
     }
     /**
      * What came of an answer: the act JSON (a model's answer, for VoiceControl.decide; ignore when unsure or unknown), the choice
@@ -356,19 +384,41 @@ public final class VoiceDecision {
      * it is not a judgment of noise either ("휴대폰 홈 화면 가줘" navigate 48%, "홈 화면 가줘" ignore 50%): the words go to the
      * mode's free AI instead of being dropped without a word. A confident ignore stays ignore.
      */
-    public record Choice(String option, double confidence, JSONObject act, boolean unsure) {
-        public Choice(String option, double confidence, JSONObject act) { this(option, confidence, act, false); }
+    public record Choice(String option, double confidence, JSONObject act, boolean unsure, String heard, double heardShare) {
+        public Choice(String option, double confidence, JSONObject act) { this(option, confidence, act, false, "", 0); }
+        public Choice(String option, double confidence, JSONObject act, boolean unsure) { this(option, confidence, act, unsure, "", 0); }
     }
+    /**
+     * The answer read with its heard question (an answer without one reads as before): a choice at CONFIDENT is taken unless
+     * heard says noise at CONFIDENT (the two disagree: unsure); a heard noise at CONFIDENT is a confident ignore, whatever next
+     * was; a heard order at CONFIDENT takes next's act at SPLIT or more (two choices that both do it share the rest); anything
+     * else is unsure (the free AI judges).
+     */
     public static Choice choice(JSONObject response, Options options) {
-        JSONObject answer = response == null || response.optJSONObject("answers") == null ? null : response.optJSONObject("answers").optJSONObject("next");
+        JSONObject answers = response == null ? null : response.optJSONObject("answers");
+        JSONObject answer = answers == null ? null : answers.optJSONObject("next"), told = answers == null ? null : answers.optJSONObject("heard");
         String option = answer == null ? "" : answer.optString("choice");
         double confidence = answer == null ? 0 : answer.optDouble("confidence", 0);
+        String heard = told == null ? "" : told.optString("choice");
+        double share = told == null ? 0 : told.optDouble("confidence", 0);
+        boolean order = "order".equals(heard) && share >= DecisionPhone.CONFIDENT, noise = "noise".equals(heard) && share >= DecisionPhone.CONFIDENT;
         JSONObject act = options.acts().get(option);
-        if (act == null || confidence < DecisionPhone.CONFIDENT) return new Choice(option, confidence, obj("act", "ignore"), true);
-        return new Choice(option, confidence, act, false);
+        boolean ignoring = act != null && "ignore".equals(act.optString("act"));
+        JSONObject nothing = obj("act", "ignore");
+        if (act != null && confidence >= DecisionPhone.CONFIDENT) {
+            if (noise && !ignoring || order && ignoring) return new Choice(option, confidence, nothing, true, heard, share);
+            return new Choice(option, confidence, act, false, heard, share);
+        }
+        if (noise) return new Choice(option, confidence, nothing, false, heard, share);
+        if (order && act != null && !ignoring && confidence >= SPLIT) return new Choice(option, confidence, act, false, heard, share);
+        return new Choice(option, confidence, nothing, true, heard, share);
     }
-    /** The choices as a line for the phone log ("media_next 92%"). */
-    public static String log(Choice c) { return (c.option().isEmpty() ? "답 없음" : c.option()) + " " + Math.round(c.confidence() * 100) + "%"; }
+    /** The choices as a line for the phone log ("media_next 92%", and " · 명령 88%" / " · 잡음 90%" with the heard answer). */
+    public static String log(Choice c) {
+        String line = (c.option().isEmpty() ? "답 없음" : c.option()) + " " + Math.round(c.confidence() * 100) + "%";
+        if (!c.heard().isEmpty()) line += " · " + ("order".equals(c.heard()) ? "명령" : "noise".equals(c.heard()) ? "잡음" : c.heard()) + " " + Math.round(c.heardShare() * 100) + "%";
+        return line;
+    }
     /** The apps, most used first then by name, without duplicates by name. */
     public static List<App> rank(List<App> apps, Map<String, Long> used) {
         List<App> out = new ArrayList<>(); java.util.Set<String> names = new java.util.HashSet<>();

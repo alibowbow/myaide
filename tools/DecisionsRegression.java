@@ -1,5 +1,6 @@
 package dev.jun.gyeot.core;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,8 @@ public final class DecisionsRegression {
         spoken();
         liquid();
         judges();
+        pictures();
+        heard();
         System.out.println("DecisionsRegression: " + checks + " checks passed");
     }
 
@@ -47,10 +50,12 @@ public final class DecisionsRegression {
         check(OpenAiDecisions.MODEL.equals(openai.optString("model")) && "gpt-6-luna".equals(openai.optString("model")), "gpt-6-luna, never Gemini's model: " + openai.optString("model"));
         check("지금: 음악 재생 중\n들은 말: 다음 곡".equals(openai.optString("input")), "the input as one text: " + openai.opt("input"));
         JSONArray qs = openai.optJSONArray("questions");
-        check(qs != null && qs.length() == 1, "one question, as an array");
-        JSONObject q = qs.getJSONObject(0);
-        check("next".equals(q.optString("name")) && "choice".equals(q.optString("type")), "named next, a choice");
-        check(q.optString("instructions").startsWith("You judge a phone's voice control"), "the judge's instructions carried");
+        check(qs != null && qs.length() == 2, "two questions (next and heard), as an array");
+        JSONObject q = null, h = null;
+        for (int i = 0; i < qs.length(); i++) { JSONObject one = qs.getJSONObject(i); if ("next".equals(one.optString("name"))) q = one; if ("heard".equals(one.optString("name"))) h = one; }
+        check(q != null && "choice".equals(q.optString("type")), "named next, a choice");
+        check(q.optString("instructions").startsWith("Choose what to do"), "the judge's instructions carried");
+        check(h != null && h.optJSONArray("choices").length() == 2 && h.optString("instructions").contains("misheard"), "heard: order or noise, misheard words told");
         JSONArray choices = q.optJSONArray("choices");
         check(choices != null && choices.length() == 3, "every option a choice");
         Set<String> values = new HashSet<>();
@@ -62,7 +67,7 @@ public final class DecisionsRegression {
         }
         check(values.equals(o.criteria().keySet()), "the same option names: " + values);
         check(!openai.has("criteria") && !q.has("criteria"), "no Gemini field left");
-        check(OpenAiDecisions.questionNames(openai).equals(List.of("next")), "names in order");
+        check(new HashSet<>(OpenAiDecisions.questionNames(openai)).equals(Set.of("next", "heard")), "names of both");
 
         // DecisionPhone's request (the phone controller) converts as well.
         JSONObject screen = new JSONObject().put("app", "설정").put("snapshot_id", "s1").put("elements", new JSONArray()
@@ -255,5 +260,109 @@ public final class DecisionsRegression {
         check(DecisionChoice.LIQUID.equals(liq.judge()) && liq.auto(), "Liquid beside the model");
         DecisionModels.Split llm = DecisionModels.split(WorkBook.GROQ, "openai/gpt-oss-20b", "");
         check(DecisionModels.NONE.equals(llm.judge()) && !llm.auto(), "an LLM chosen stays the AI that judges");
+    }
+
+    /**
+     * The screen as a picture for the judges (core/DecisionPicture; 준, 2026-12-08: "Gpt나 제미나이 디시전은 멀티모달이 가능하지
+     * 않나 / 능력을 제한할 필요 없을듯"): one more part of the app's Gemini-shaped input, written each judge's way (OpenAI: a user
+     * message of input_text and input_image with a data: URL; Liquid: its images list); a body refused with a picture is asked
+     * again at once without it and that judge gets none again.
+     */
+    private static void pictures() throws Exception {
+        DecisionPicture.forget();
+        VoiceDecision.Options o = options();
+        JSONObject gemini = VoiceDecision.request("들은 말: 저거 눌러 줘", o, "QUJD");
+        JSONArray input = gemini.getJSONArray("input");
+        check(input.length() == 2 && "text".equals(input.getJSONObject(0).optString("type")), "the words first");
+        JSONObject image = input.getJSONObject(1);
+        check("image".equals(image.optString("type")) && "QUJD".equals(image.optString("data")) && "image/jpeg".equals(image.optString("mime_type")), "Gemini's image part: " + image);
+        check(DecisionPicture.has(gemini) && !DecisionPicture.has(VoiceDecision.request("x", o)) && !DecisionPicture.has(VoiceDecision.request("x", o, "")), "a picture only when there is one");
+        JSONObject openai = OpenAiDecisions.request(gemini);
+        JSONArray messages = openai.getJSONArray("input");
+        JSONObject message = messages.getJSONObject(0);
+        check(messages.length() == 1 && "user".equals(message.optString("role")), "one user message");
+        JSONArray content = message.getJSONArray("content");
+        check("input_text".equals(content.getJSONObject(0).optString("type")) && content.getJSONObject(0).optString("text").equals("들은 말: 저거 눌러 줘"), "its text part: " + content);
+        check("input_image".equals(content.getJSONObject(1).optString("type")) && "data:image/jpeg;base64,QUJD".equals(content.getJSONObject(1).optString("image_url")), "its image part, a data URL: " + content);
+        check(OpenAiDecisions.request(VoiceDecision.request("x", o)).opt("input") instanceof String, "no picture: the input stays one string");
+        JSONObject liquid = LiquidDecisions.request(gemini);
+        check("들은 말: 저거 눌러 줘".equals(liquid.optString("state")), "Liquid's state is the words only: " + liquid.optString("state"));
+        check(liquid.getJSONArray("images").length() == 1 && "data:image/jpeg;base64,QUJD".equals(liquid.getJSONArray("images").getString(0)), "Liquid's images list");
+        check(!LiquidDecisions.request(VoiceDecision.request("x", o)).has("images"), "no picture, no images list");
+        // The phone steps carry it too.
+        JSONObject screen = new JSONObject().put("app", "설정").put("snapshot_id", "s1").put("elements", new JSONArray()
+            .put(new JSONObject().put("id", "e1").put("role", "button").put("text", "디스플레이").put("flags", "click")));
+        JSONObject step = DecisionPhone.request("다크 모드 켜기", "", List.of(), screen, DecisionPhone.options(screen, "", false), "QUJD");
+        check(DecisionPicture.has(step) && DecisionPicture.pictures(step).equals(List.of("QUJD")), "a phone step's picture");
+        check(!DecisionPicture.has(DecisionPicture.without(step)) && DecisionPicture.has(step), "without: a copy, the body kept");
+        // A body refused with a picture: once more without it, the answer says so, and that judge gets none again.
+        List<JSONObject> sent = new ArrayList<>();
+        JSONObject answer = DecisionPicture.send("t1", gemini, body -> {
+            sent.add(body);
+            if (DecisionPicture.has(body)) throw new DecisionPicture.Refused(400, "HTTP 400 (bad image)");
+            return new JSONObject().put("answers", new JSONObject());
+        });
+        check(sent.size() == 2 && DecisionPicture.has(sent.get(0)) && !DecisionPicture.has(sent.get(1)), "refused with a picture: asked again without");
+        check(answer.optString(DecisionPicture.REFUSED_KEY).contains("bad image") && DecisionPicture.refusedBy("t1"), "the refusal noted");
+        sent.clear();
+        DecisionPicture.send("t1", gemini, body -> { sent.add(body); return new JSONObject(); });
+        check(sent.size() == 1 && !DecisionPicture.has(sent.get(0)), "that judge gets no picture again");
+        sent.clear();
+        DecisionPicture.send("t2", gemini, body -> { sent.add(body); return new JSONObject(); });
+        check(sent.size() == 1 && DecisionPicture.has(sent.get(0)), "another judge still gets it");
+        boolean thrown = false;
+        try { DecisionPicture.send("t3", gemini, body -> { throw new DecisionPicture.Refused(401, "HTTP 401"); }); } catch (DecisionPicture.Refused key) { thrown = key.status == 401; }
+        check(thrown && !DecisionPicture.refusedBy("t3"), "a key's refusal is not the picture's: thrown, no retry");
+        thrown = false;
+        try { DecisionPicture.send("t4", VoiceDecision.request("x", o), body -> { throw new DecisionPicture.Refused(400, "HTTP 400"); }); } catch (DecisionPicture.Refused bad) { thrown = true; }
+        check(thrown && !DecisionPicture.refusedBy("t4"), "a body with no picture refused: thrown");
+        check(DecisionPicture.refusedShape(413) && DecisionPicture.refusedShape(422) && !DecisionPicture.refusedShape(429) && !DecisionPicture.refusedShape(500), "the statuses that may be the picture");
+        DecisionPicture.forget();
+    }
+
+    /**
+     * The heard question (VoiceDecision.choice; 2026-12-08: "이더리움 차트 보여줘" 51% and 48% for two choices that both do it, thrown
+     * away to an LLM): an order heard for sure takes a choice from SPLIT, a noise heard for sure is a sure ignore, the two
+     * disagreeing is unsure, and an answer without it reads as before.
+     */
+    private static void heard() throws Exception {
+        VoiceDecision.Options o = options();
+        java.util.function.BiFunction<Object[], Object[], JSONObject> two = (next, heard) -> {
+            try {
+                JSONObject a = new JSONObject().put("next", new JSONObject().put("choice", next[0]).put("confidence", next[1]));
+                if (heard != null) a.put("heard", new JSONObject().put("choice", heard[0]).put("confidence", heard[1]));
+                return new JSONObject().put("answers", a);
+            } catch (Exception never) { throw new IllegalStateException(never); }
+        };
+        VoiceDecision.Choice split = VoiceDecision.choice(two.apply(new Object[]{"go_home", 0.48}, new Object[]{"order", 0.9}), o);
+        check(!split.unsure() && "home".equals(split.act().optString("key")), "an order for sure takes a 48% choice: " + split);
+        check("go_home 48% · 명령 90%".equals(VoiceDecision.log(split)), "the log says both: " + VoiceDecision.log(split));
+        check(VoiceDecision.choice(two.apply(new Object[]{"go_home", 0.30}, new Object[]{"order", 0.9}), o).unsure(), "below SPLIT: unsure");
+        check(VoiceDecision.choice(two.apply(new Object[]{"go_home", 0.48}, new Object[]{"order", 0.5}), o).unsure(), "an order not sure: unsure");
+        check(VoiceDecision.choice(two.apply(new Object[]{"go_home", 0.9}, new Object[]{"noise", 0.8}), o).unsure(), "a sure act heard as noise: the two disagree, unsure");
+        VoiceDecision.Choice noise = VoiceDecision.choice(two.apply(new Object[]{"ignore", 0.4}, new Object[]{"noise", 0.9}), o);
+        check(!noise.unsure() && "ignore".equals(noise.act().optString("act")), "noise for sure is a sure ignore: " + noise);
+        VoiceDecision.Choice noiseAct = VoiceDecision.choice(two.apply(new Object[]{"media_next", 0.4}, new Object[]{"noise", 0.9}), o);
+        check(!noiseAct.unsure() && "ignore".equals(noiseAct.act().optString("act")), "noise for sure over a doubtful act: nothing done");
+        check(VoiceDecision.choice(two.apply(new Object[]{"ignore", 0.8}, new Object[]{"order", 0.9}), o).unsure(), "ignore against a sure order: unsure");
+        check(VoiceDecision.choice(two.apply(new Object[]{"ignore", 0.45}, new Object[]{"order", 0.9}), o).unsure(), "an order with ignore on top: unsure, never done");
+        check(VoiceDecision.choice(two.apply(new Object[]{"call_mom", 0.9}, new Object[]{"order", 0.9}), o).unsure(), "a value not offered is never done");
+        check(VoiceDecision.choice(two.apply(new Object[]{"go_home", 0.48}, null), o).unsure() && !VoiceDecision.choice(two.apply(new Object[]{"go_home", 0.7}, null), o).unsure(), "no heard answer: as before");
+        // OpenAI's answers list and Liquid's keyed answers carry both.
+        JSONObject listed = new JSONObject().put("answers", new JSONArray()
+            .put(new JSONObject().put("name", "next").put("choice", "go_home").put("confidence", 0.5))
+            .put(new JSONObject().put("name", "heard").put("choice", "order").put("confidence", 0.92)));
+        check(!VoiceDecision.choice(OpenAiDecisions.answers(listed, List.of("next", "heard")), o).unsure(), "OpenAI's two answers read");
+        JSONObject keyed = new JSONObject().put("answers", new JSONObject().put("next", new JSONObject().put("choice", "go_home").put("confidence", 0.5))
+            .put("heard", new JSONObject().put("choice", "order").put("confidence", 0.92)));
+        check(!VoiceDecision.choice(LiquidDecisions.answers(keyed), o).unsure(), "Liquid's two answers read");
+        // The screen's buttons keep their room under many apps.
+        List<VoiceDecision.App> many = new ArrayList<>();
+        for (int i = 0; i < 300; i++) many.add(new VoiceDecision.App("앱" + i, "p" + i));
+        JSONArray elements = new JSONArray();
+        for (int i = 0; i < 80; i++) elements.put(new JSONObject().put("id", "e" + i).put("text", "버튼" + i).put("flags", "click"));
+        VoiceDecision.Options wide = VoiceDecision.options("버튼3 눌러 줘", many, new JSONObject().put("snapshot_id", "s").put("elements", elements), List.of());
+        long taps = wide.criteria().keySet().stream().filter(k -> k.startsWith("tap_")).count(), apps = wide.criteria().keySet().stream().filter(k -> k.startsWith("open_")).count();
+        check(taps == VoiceDecision.TAPS && apps > 45 && wide.criteria().size() <= DecisionPhone.OPTIONS, "taps " + taps + ", apps " + apps + ", all " + wide.criteria().size());
     }
 }

@@ -32,7 +32,17 @@ public final class OpenAiDecisions {
 
     /** OpenAI's request for a body written in Gemini's shape (VoiceDecision.request, DecisionPhone.request). */
     public static JSONObject request(JSONObject gemini) {
-        JSONObject body = obj("model", MODEL, "input", input(gemini == null ? null : gemini.opt("input")));
+        // A picture of the screen (DecisionPicture) goes as OpenAI's guide shows: one user message of an input_text part and an
+        // input_image part with a data: URL. With none the input stays one string, as it always was.
+        String text = input(gemini == null ? null : gemini.opt("input"));
+        java.util.List<String> pictures = DecisionPicture.pictures(gemini);
+        Object input = text;
+        if (!pictures.isEmpty()) {
+            JSONArray content = arr(obj("type", "input_text", "text", text));
+            for (String jpeg : pictures) content.put(obj("type", "input_image", "image_url", DecisionPicture.dataUrl(jpeg)));
+            input = arr(obj("role", "user", "content", content));
+        }
+        JSONObject body = obj("model", MODEL, "input", input);
         JSONArray questions = new JSONArray();
         JSONObject asked = gemini == null ? null : gemini.optJSONObject("questions");
         for (String name : names(asked)) {
@@ -50,13 +60,14 @@ public final class OpenAiDecisions {
         put(body, "questions", questions);
         return body;
     }
-    /** The input as one text: Gemini's text parts joined (the app sends text only); a string stays as it is. */
+    /** The input as one text: Gemini's text parts joined (a picture part is not text); a string stays as it is. */
     static String input(Object input) {
         if (input instanceof String s) return s;
         if (!(input instanceof JSONArray parts)) return "";
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < parts.length(); i++) {
             JSONObject part = parts.optJSONObject(i);
+            if (part != null && !"text".equals(part.optString("type", "text"))) continue;
             String text = part == null ? parts.optString(i) : part.optString("text");
             if (text.isEmpty()) continue;
             if (b.length() > 0) b.append('\n');
