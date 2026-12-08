@@ -30,7 +30,8 @@ public final class VoiceWords {
 
     // ── "<app> 열어 / 들어가 / 켜 / 실행 / 띄워" ─────────────────────────────────────
 
-    private static final Pattern OPEN = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:열어|열어봐|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|띄워\\s*봐)\\s*(?:줘|줘요|줄래|주세요|봐|라|죠|자|요)?[.!?。]*$");
+    private static final Pattern OPEN = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:을|를|으로|로|에)?\\s*(?:좀\\s*)?(?:열어|열어봐|열어\\s*봐|들어가|들어가\\s*봐|실행해|실행|켜|띄워|띄워\\s*봐)\\s*(?:볼래요|볼래|보자|봅시다|봐요|줘|줘요|줄래|주세요|봐|라|죠|자|요)?[.!?。]*$");
+    private static final Pattern OPEN_HEARD = Pattern.compile("^([가-힣a-zA-Z0-9 ._+&-]{1,24}?\\s*(?:앱|어플))\\s*(?:을|를)?\\s*(?:좀\\s*)?들어\\s*(?:줘|줘요|줄래|주세요)[.!?。]*$");
     /**
      * This app's browser opened by its name, any verb of opening it ("AI 브라우저 틀어줘.", "들퍼레브라우저 열어 줘", "AI 브라우저로 가
      * 줘", "들퍼레 브라우저 보여 줘", "AI 브라우저 들어가서"), or by its name alone in a quiet car.
@@ -55,7 +56,7 @@ public final class VoiceWords {
     private static final Pattern LP_STRONG = Pattern.compile("플레이어|재생기|페이지|턴테이블|(?:들|델|덜|딜)(?:퍼|프|파|펴|판)");
     /** "… 가자 / 가죠 / 가져(가자) / 갑시다 / 넘겨 / 열어 / 켜 / 띄워 / 보여 / 틀어 / 들어가 / 이동해 (줘)". */
     private static final Pattern LP_GO = Pattern.compile("^(.{1,24}?)(?:으로|로|에|좀)*(?:가자|가죠|가조|가져|가족|가|갑시다|넘겨|넘어가|열어|켜|띄워|보여|틀어|들어가|이동해|이동하자|돌려)"
-        + "(?:줘|줘요|주세요|줄래|줄래요|봐|자|죠|요)?$");
+        + "(?:볼래요|볼래|보자|봅시다|볼까|줘|줘요|주세요|줄래|줄래요|봐|자|죠|요)?$");
     /**
      * Whether words go to the LP page: one of its names with a verb of going or opening, or a name that can mean nothing else
      * (LP 플레이어, 들퍼레 하이파이) alone; "X 말고 Y" or "아니 Y" goes by Y. Never a song to play: "LPG 재생기" is the page, not ‘LPG’.
@@ -65,7 +66,7 @@ public final class VoiceWords {
         String t = VoiceControl.flat(words);
         int instead = t.lastIndexOf("말고");
         if (instead >= 0) t = t.substring(instead + 2);
-        t = t.replaceFirst("^(?:아니|아니야|아니고|아니요|그게아니라)", "").replaceFirst("^(?:저기|좀|다시|그)+", "");
+        t = t.replaceFirst("^(?:아니|아니야|아니고|아니요|그게아니라)", "").replaceFirst("^(?:어|아|자|음|그럼|이제|일단|저기|좀|다시|그)+", "");
         if (words.strip().startsWith("즉,")) t = t.replaceFirst("^즉", "");
         if (t.isEmpty() || t.length() > 30) return false;
         Matcher go = LP_GO.matcher(t);
@@ -87,6 +88,9 @@ public final class VoiceWords {
         if (LP_NAME.matcher(VoiceControl.flat(song.query)).matches()) return "";
         return song.query;
     }
+    /** A sound or word said before the order ("아, 개념 글 들어가보자", "어 이제 …", "자, …"): not part of what is named. */
+    private static final Pattern LEAD_SOUND = Pattern.compile("^(?:(?:아|어|자|음|흠|오|그럼|그러면|이제|그래|좋아|오케이|일단|우선)(?:\\s*[,.!~]\\s*|\\s+))+");
+    static String withoutFiller(String words) { return words == null ? "" : LEAD_SOUND.matcher(words.strip()).replaceFirst("").strip(); }
     /** Words that make it more than one thing to open ("카톡 열어서 엄마한테 보내 줘"). */
     private static final Pattern MORE = Pattern.compile("하고|해서|그리고|다음에|말고|에서|한테|에게");
     /**
@@ -95,8 +99,9 @@ public final class VoiceWords {
      */
     public static String opens(String words) {
         if (words == null) return "";
-        Matcher m = OPEN.matcher(words.strip());
-        if (!m.matches()) return "";
+        Matcher m = OPEN.matcher(withoutFiller(words));
+        // "<이름> 앱 들어줘" (열어 줘 heard 들어줘, 2026-12-08 19:32): with 앱 said, an opening; the name keeps 앱 (BuddyActs.oneApp).
+        if (!m.matches()) { m = OPEN_HEARD.matcher(withoutFiller(words)); if (!m.matches()) return ""; }
         String name = m.group(1).strip();
         return MORE.matcher(name).find() ? "" : name;
     }
@@ -136,12 +141,12 @@ public final class VoiceWords {
 
     private static final String PHONE = "(?:내|우리)?(?:휴대폰|핸드폰|스마트폰|폰)?(?:의)?";
     /** Before the name: a filler. After the verb: a polite or plain ending ("…가 줘", "…내려 주세요", "…돌려 봐"). */
-    private static final String LEAD = "^(?:저기|좀|다시|얼른|빨리)*", P = "(?:줘|줘요|주세요|줄래|줄래요|요|봐|봐요|라)?", ASKED = "(?:줘|줘요|주세요|줄래|줄래요)";
+    private static final String LEAD = "^(?:저기|좀|다시|얼른|빨리|어|아|자|이제|그럼|일단|먼저)*", P = "(?:줘|줘요|주세요|줄래|줄래요|요|봐|봐요|라|라니까|라니깐|라고|야지|야돼|야해)?", ASKED = "(?:줘|줘요|주세요|줄래|줄래요|라니까|라니깐|라고|야지|야돼|야해)";
     // Every one needs its verb (가 · 이동해 · 눌러 · 보여 · 내려 · 바꿔 · 돌려 …): the thing's name alone ("홈으로!" on baseball radio,
     // "세로 화면" · "가로 모드" in a video about Shorts, "알림창") is talk, and was done at once. A bare 홈 (no 화면) also needs
     // 가자 or the asking ending: "홈으로 가" is a third-base coach's.
-    private static final Pattern HOME = Pattern.compile(LEAD + PHONE + "(?:(?:홈화면|바탕화면|메인화면|첫화면)(?:으로|로|에)?(?:좀)?(?:(?:가|이동하|나가|돌아가)죠|(?:갑|이동합|나갑|돌아갑)시다|가|가자|이동해|나가|돌아가|보여|열어|띄워)" + P
-        + "|홈(?:으로|에)(?:좀)?(?:가자|가죠|갑시다|(?:가|이동해|나가|돌아가)" + ASKED + ")|홈버튼(?:을|좀)*눌러" + P + "|홈가" + ASKED + ")$");
+    private static final Pattern HOME = Pattern.compile(LEAD + PHONE + "(?:(?:홈화면|바탕화면|메인화면|첫화면)(?:으로|로|에|을|를)?(?:좀|먼저|빨리|얼른)*(?:(?:가|이동하|나가|돌아가)죠|(?:갑|이동합|나갑|돌아갑)시다|가|가자|이동해|나가|돌아가|보여|열어|띄워)" + P
+        + "|홈(?:으로|에)(?:좀|먼저|빨리|얼른)*(?:가자|가죠|갑시다|(?:가|이동해|나가|돌아가)" + ASKED + ")|홈버튼(?:을|좀)*눌러" + P + "|홈가" + ASKED + ")$");
     private static final Pattern BACK = Pattern.compile(LEAD + "(?:뒤로가기(?:버튼)?(?:을|를|좀)*(?:눌러|해)?" + P + "|백버튼(?:을|좀)*눌러" + P + "|(?:이전화면|전화면)(?:으로)?(?:좀)?(?:가|돌아가|이동해)" + P + ")$");
     private static final Pattern RECENTS = Pattern.compile(LEAD + PHONE + "(?:최근앱|최근실행앱|최근에쓴앱|최근화면|실행중인앱|멀티태스킹|앱전환)(?:목록|화면)?(?:을|를|좀)*(?:보여|열어|띄워|눌러|켜|해)" + P + "$");
     private static final Pattern NOTICES = Pattern.compile(LEAD + PHONE + "(?:알림창|알림패널|알림센터|상태바|상단바)(?:을|를|좀)*(?:내려|열어|보여|띄워|펼쳐)" + P + "$");
@@ -216,7 +221,8 @@ public final class VoiceWords {
     // name (2026-12-04 폰 기록, go_home 95% twice, nothing done).
     private static final Pattern OWNER_END = Pattern.compile("(?:가죠|하죠|켜죠|끄죠|틀죠|열죠|닫죠|보죠|바꾸죠|돌리죠|넘기죠|멈추죠|내리죠|올리죠|줄이죠|키우죠|띄우죠|누르죠|끝내죠"
         + "|갑시다|합시다|켭시다|끕시다|틉시다|엽시다|닫읍시다|봅시다|바꿉시다|돌립시다|넘깁시다|멈춥시다|내립시다|올립시다|줄입시다|키웁시다|띄웁시다|누릅시다|끝냅시다"
-        + "|줘|줘요|주세요|줄래|줄래요|해|해요|해라|하자|가자|꺼|켜|끄자|틀어|열어|닫아|올려|내려|줄여|키워|높여|낮춰|넘겨|멈춰|바꿔|돌려|띄워|보여|눌러|끝내|그만|들어가|실행|찾아|알려)$");
+        + "|줘|줘요|주세요|줄래|줄래요|해|해요|해라|하자|가자|꺼|켜|끄자|틀어|열어|닫아|올려|내려|줄여|키워|높여|낮춰|넘겨|멈춰|바꿔|돌려|띄워|보여|눌러|끝내|그만|들어가|실행|찾아|알려"
+        + "|(?:가|들어가|열어|켜|띄워|눌러|틀어|바꿔|넘겨|꺼|닫아)(?:보자|볼래|볼래요))$");
     /**
      * The words without the navigation app's sentences ("경로 안내를 시작합니다. 내비게이션 종료해 줘." → "내비게이션 종료해 줘."): the
      * recognizer glues the prompt the microphone caught to the command said right after it, and the whole was dropped. "" when
@@ -704,6 +710,9 @@ public final class VoiceWords {
         VoiceFast.Hit fast = VoiceFast.match(words, navVoice);
         if (fast != null) return new Local("do", fast.act(), fast.say());
         if (navVoice) return Local.NONE;
+        // 개발자 옵션의 '최소 너비' (준: "그걸 음성조작으로 키우고 줄이게 할 수 있나?"): "최소 너비 키워 줘", "600으로 해 줘", "원래대로".
+        SmallestWidth.Ask width = SmallestWidth.read(words);
+        if (width != null) return of("do", "", "tool", "screen_width", "how", width.how(), "value", width.value());
         // A saved place to go to: at once, over music or another guidance too (준: "응하라고 하는게 흐름을 끊고 진행이 안돼": "집으로
         // 안내할까요? ‘응’ 하면 할게요" on a drive, where the navigation voice kept a lone 응 from being heard). Said wrongly, "길안내 꺼 줘".
         String to = placeSaid(words, places, playing);

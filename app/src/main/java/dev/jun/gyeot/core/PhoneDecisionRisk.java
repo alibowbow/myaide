@@ -32,12 +32,18 @@ public final class PhoneDecisionRisk {
         return "tap".equals(action) && navigationControl(target, current == null ? "" : current.optString("app"), current != null && current.optBoolean("composer"));
     }
     private static final Pattern SEARCH_BAR = Pattern.compile(".{0,40}검색(?:하기)?|search.{0,40}");
+    /** One picture of a set ("사진 3", "이미지 2/30", "Photo 4 of 12"): opening it to look presses nothing. */
+    private static final Pattern PICTURE_ITEM = Pattern.compile("(?:사진|이미지|photo|image)\\d{1,3}(?:/\\d{1,4}|of\\d{1,4})?");
     /** Navigation labels a tap may press without the user's words: back, close a menu, more, tabs and the like. */
     private static final Set<String> NAVIGATION = Set.of("back", "navigateup", "navigate up", "forward", "home", "menu", "moreoptions", "more options", "more", "refresh", "close",
         "뒤로", "뒤로가기", "이전화면", "앞으로", "홈", "메뉴", "새로고침", "목록", "더보기", "옵션더보기", "닫기", "메뉴닫기", "접기", "펼치기", "맨위로", "처음으로",
         "검색", "탐색", "피드", "쇼츠", "보관함", "라이브러리", "알림", "채팅", "채팅방", "친구", "프로필", "내정보", "인기", "최신", "전체", "뉴스", "지도", "오픈채팅", "홈화면", "설정",
         "재생", "일시정지", "전체화면", "search", "explore", "library", "notifications", "chats", "friends", "profile", "shorts", "subscriptions", "feed", "trending",
-        "latest", "popular", "all", "news", "maps", "settings", "play", "pause", "fullscreen", "full screen");
+        "latest", "popular", "all", "news", "maps", "settings", "play", "pause", "fullscreen", "full screen",
+        // A place's or a post's sections (2026-12-08 19:36, 네이버 지도: "사진 좀 둘러봐줘" was stopped as "읽기만 요청하셔서"):
+        // looking through them presses nothing.
+        "사진", "사진전체", "전체사진", "리뷰", "방문자리뷰", "블로그리뷰", "후기", "정보", "주변", "소식", "이미지", "동영상", "영상", "다음사진", "이전사진",
+        "photos", "photo", "reviews", "review", "info", "about", "nearby", "images", "videos");
     // Labels that can submit, pay, delete, change state, contact someone or confirm a dialog stay strict.
     private static final Pattern CONSEQUENTIAL_EN = Regex.unicode(
         "(?i)\\b(?:send|submit|post|publish|share|buy|purchase|order|checkout|pay|payment|donat\\w*|transfer|withdraw|deposit|delete|remove|erase|clear|reset|wipe|"
@@ -186,6 +192,7 @@ public final class PhoneDecisionRisk {
         if (label.isEmpty()) return false;
         String lower = label.toLowerCase(Locale.ROOT), compact = lower.replaceAll("\\s+", "");
         if (NAVIGATION.contains(lower) || NAVIGATION.contains(compact)) return true;
+        if (PICTURE_ITEM.matcher(compact).matches()) return true;
         // A search bar that opens the app's search screen ("장소, 버스, 지하철, 주소 검색", "Search YouTube Music"); 폰월드 1라운드:
         // it was a turn of its own for the model in every 네이버 지도 길안내.
         if (SEARCH_BAR.matcher(compact).matches() && !rowAction(label) && !CONSEQUENTIAL_EN.matcher(label.replaceAll("(?i)^search\\b", "")).find()) return true;

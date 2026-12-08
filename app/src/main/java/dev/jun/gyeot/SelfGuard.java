@@ -25,13 +25,15 @@ final class SelfGuard {
     /** Whether a screen of this app that phone control must not press is shown now. */
     static boolean held() {
         if (OwnerAsk.asking()) return true;
-        java.util.List<BooleanSupplier> now;
-        synchronized (HELD) { now = new java.util.ArrayList<>(HELD.values()); }
-        for (BooleanSupplier s : now) {
-            try { if (s.getAsBoolean()) return true; } catch (RuntimeException e) { return true; }
+        java.util.List<Map.Entry<Object, BooleanSupplier>> now;
+        synchronized (HELD) { now = new java.util.ArrayList<>(HELD.entrySet()); }
+        for (Map.Entry<Object, BooleanSupplier> e : now) {
+            // A screen already closing or closed holds nothing (it went away without its onPause: a crash, a test).
+            if (e.getKey() instanceof android.app.Activity a && (a.isFinishing() || a.isDestroyed())) continue;
+            try { if (e.getValue().getAsBoolean()) return true; } catch (RuntimeException x) { return true; }
         }
         return false;
     }
     static final String REFUSAL = NAME + "의 묻는 창(보내기·허락), 키 넣는 창, 폰 조작·휴대폰 보안 설정은 폰 조작으로 누르지 않아요 · 직접 눌러 주세요.";
-    static void clearForTest() { HELD.clear(); }
+    static void clearForTest() { HELD.clear(); OwnerAsk.clearForTest(); }
 }

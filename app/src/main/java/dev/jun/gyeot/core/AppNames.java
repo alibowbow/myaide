@@ -88,6 +88,26 @@ public final class AppNames {
         }
         return null;
     }
+    /** How far a name said with "앱" may sound from its app, and how clearly it must beat the next (heardApp). */
+    public static final double SAID_APP = 0.3, SAID_CLEAR = 0.12;
+    /**
+     * The one app a name said as an app ("베사르 민족 앱 들어줘" for 배달의민족: 2026-12-08 19:32, the model took 16.7 s and found no
+     * such app) sounds like, a little looser than closest: within SAID_APP of its whole label and SAID_CLEAR closer than any
+     * other. Only for a name the owner called an app; null otherwise.
+     */
+    public static String heardApp(String spoken, Collection<String> labels) {
+        List<String> forms = forms(spoken);
+        forms.removeIf(f -> !f.matches("[가-힣]{3,10}"));
+        if (forms.isEmpty() || labels == null) return null;
+        String best = null; double bestFar = 9, second = 9;
+        for (String label : labels) {
+            String l = key(label); if (!l.matches("[가-힣]{2,12}")) continue;
+            double f = 9;
+            for (String w : forms) f = Math.min(f, far(w, l));
+            if (f < bestFar) { second = bestFar; bestFar = f; best = label; } else if (f < second) second = f;
+        }
+        return best != null && bestFar <= SAID_APP && second - bestFar >= SAID_CLEAR ? best : null;
+    }
     /**
      * The one installed app a spoken name means with no model asked: a label that is the name (or its known alias: 유튜브 for
      * YouTube); else the only label beginning with a name of three syllables or more that is most of it (네이버 지 … is not);

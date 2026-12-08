@@ -22,6 +22,8 @@ import static org.robolectric.Shadows.shadowOf;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = GyeotApp.class)
 public class SelfGuardTests {
+    // Tests before this one in the same run may leave a screen resumed or a question unanswered: start clean.
+    @org.junit.Before public void clean() { SelfGuard.clearForTest(); }
     @After public void tearDown() { SelfGuard.clearForTest(); }
     private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
 

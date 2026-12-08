@@ -164,6 +164,7 @@ final class BuddyActs {
                 case "navigate_end" -> { return endNavigation(context, overlay); }
                 case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
                 case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true)); }
+                case "screen_width" -> { return screenWidth(context, act); }
                 case "play" -> { return play(context, act, overlay); }
                 case "lp_song" -> {
                     String song = act.optString("query").strip();
@@ -754,6 +755,32 @@ final class BuddyActs {
      * 화면 전체 크기로 해 줘" was held in landscape twice, there being no such act). Why not, with the words the screen showed, goes
      * to the phone log; the line keeps only the why.
      */
+    /**
+     * 개발자 옵션의 '최소 너비' (준: "화면 최소 너비 조절하는게 있거든 그걸 음성조작으로 키우고 줄이게"): the width asked (core/SmallestWidth:
+     * now ± a step, a width said, or the phone's own), set through developer options with 폰 조작 (SmallestWidthSwitch) and said
+     * only once the screen shows it.
+     */
+    private static BuddyVoice.Outcome screenWidth(Context context, JSONObject act) {
+        dev.jun.gyeot.core.SmallestWidth.Ask ask = new dev.jun.gyeot.core.SmallestWidth.Ask(act.optString("how"), act.optInt("value"));
+        int[] widths;
+        try { widths = SmallestWidthSwitch.widths.apply(context); } catch (RuntimeException unread) { return fail("지금 최소 너비를 읽지 못했어.", ""); }
+        int now = widths[0], stock = widths[1], target = dev.jun.gyeot.core.SmallestWidth.target(ask, now, stock);
+        if (dev.jun.gyeot.core.SmallestWidth.reached(now, target)) return said(dev.jun.gyeot.core.SmallestWidth.line(ask, now, now, stock));
+        if (!PhoneService.connected() && SmallestWidthSwitch.runner == SmallestWidthSwitch.PHONE)
+            return fail("최소 너비는 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 바꿀게.", "accessibility");
+        String[] outcome = {null};
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Runnable go = () -> SmallestWidthSwitch.runner.run(context, target, why -> { outcome[0] = why; done.countDown(); });
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { go.run(); return said("최소 너비를 " + target + "dp로 바꿀게."); }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(go);
+        try { done.await(30, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        String why = outcome[0];
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        if (why == null) { store.phoneLog("  · 최소 너비 " + target + "dp · 30초 안에 끝나지 않음"); return fail("최소 너비가 바뀌지 않았어.", ""); }
+        if (!why.isEmpty()) return fail(why, why.startsWith("접근성") ? "accessibility" : "");
+        store.phoneLog("  · 최소 너비 " + now + "dp → " + target + "dp");
+        return said(dev.jun.gyeot.core.SmallestWidth.line(ask, now, target, stock));
+    }
     private static BuddyVoice.Outcome videoFullScreen(Context context, boolean on) {
         if (!PhoneService.connected() && PhoneService.videoScreens == null)
             return fail("영상 전체 화면은 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", "accessibility");
@@ -1306,6 +1333,8 @@ final class BuddyActs {
             String bare = spoken == null ? "" : spoken.strip().replaceFirst("\\s*(?:웹\\s*)?(?:브라우저|앱|어플|어플리케이션|애플리케이션)$", "").strip();
             if (!bare.isEmpty() && bare.length() < spoken.strip().length() && dev.jun.gyeot.core.AppNavigation.ownScreenNamed(bare).isEmpty())
                 app = dev.jun.gyeot.core.AppNames.one(bare, labels, APP_ALIASES, exactOnly);
+            // Called an app ("베사르 민족 앱" for 배달의민족): the one app it sounds like, a little looser.
+            if (app == null && !exactOnly && spoken.strip().matches(".*(?:앱|어플)$") && !bare.isEmpty()) app = dev.jun.gyeot.core.AppNames.heardApp(bare, labels);
         }
         return app;
     }

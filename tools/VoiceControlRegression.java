@@ -4,6 +4,8 @@ import dev.jun.gyeot.core.BrowserSpoken;
 import dev.jun.gyeot.core.BrowserPagesRead;
 import dev.jun.gyeot.core.PhoneTools;
 import dev.jun.gyeot.core.ScreenPlaces;
+import dev.jun.gyeot.core.SmallestWidth;
+import dev.jun.gyeot.core.AppNavigation;
 import dev.jun.gyeot.core.WebSites;
 import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.DialCall;
@@ -672,7 +674,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -1965,6 +1967,90 @@ final class VoiceControlRegression {
      * this app's screen named whole, a site gone to in the AI 브라우저 with no AI, an order on the app in front as a phone job
      * at once, "다시 닫아줘" no app named ‘다시’, "크롬 브라우저", and errors said without a tool's name.
      */
+    /**
+     * 2026-12-08 19:09–19:15, 음성 대화 (준: "음성조작모드에서는 잘 되던 것들이 음성대화모드에서는 잘 안돼"): "어, 이제 LP 플레이어
+     * 들어가볼래" went to a hidden AI 브라우저 task, "빨리 홈 화면을 먼저 가야지" opened this app's 비서, "내 휴대폰 홈으로 가라니까"
+     * this app's 내 휴대폰, and "아, 개념 글 들어가보자" over a site in Chrome ran 15.7 s out of sight.
+     */
+    private static void talk1909() {
+        check(VoiceWords.lpPage("어, 이제 LP 플레이어 들어가볼래"), "LP 플레이어 들어가볼래");
+        check(VoiceWords.lpPage("LP 플레이어 가보자"), "LP 플레이어 가보자");
+        for (String w : new String[]{"빨리 홈 화면을 먼저 가야지", "내 휴대폰 홈으로 가라니까", "홈 화면으로 가야지", "폰 홈 화면으로 가 줘", "어 홈 화면 가 줘"}) {
+            String[] k = VoiceWords.key(w);
+            check(k != null && "home".equals(k[2]), "the phone's home: " + w);
+        }
+        for (String w : new String[]{"홈으로 가라", "홈 화면", "홈으로", "홈런이야"}) check(VoiceWords.key(w) == null, "no home key: " + w);
+        same("개념 글", VoiceWords.opens("아, 개념 글 들어가보자"), "a button's words with a filler before");
+        same("개념글", VoiceWords.opens("개념글 열어볼래"), "열어볼래");
+        same("유튜브", VoiceWords.opens("어, 유튜브 열어 줘"), "an app after a filler");
+        check(VoiceWords.ordered("개념 글 들어가보자") && VoiceWords.ordered("LP 플레이어 들어가볼래"), "…보자 · …볼래 after a verb are orders");
+        check(!VoiceWords.ordered("나중에 보자") && !VoiceWords.ordered("내일 또 볼래"), "a plain 보자 · 볼래 is talk");
+        // This app's own screens are not the phone's home, nor the LP page.
+        for (String w : new String[]{"야, 홈이 아니야 이거는. 내 휴대폰 홈으로 가라니까", "휴대폰 바탕화면으로 가 줘", "들퍼레 앱 홈 화면 옆 LP 플레이어 열어 줘", "LP 플레이어 들어가 줘"}) {
+            AppNavigation.Conversation c = new AppNavigation.Conversation(); c.heard(w);
+            same("", c.pending(), "no screen of this app: " + w);
+        }
+        AppNavigation.Conversation own = new AppNavigation.Conversation(); own.heard("내 휴대폰 열어 줘");
+        same("phone", own.pending(), "내 휴대폰 alone is this app's screen");
+        own = new AppNavigation.Conversation(); own.heard("내 휴대폰 화면 보여 줘");
+        same("phone", own.pending(), "내 휴대폰 화면 is this app's screen");
+        check(AppNavigation.INSTRUCTIONS.contains("never say it cannot be done") && AppNavigation.INSTRUCTIONS.contains("LP 플레이어"), "the voice is told the phone's home and the LP page");
+    }
+    /**
+     * 2026-12-08 19:32–19:36: "베사르 민족 앱 들어줘" (배달의민족 앱 열어줘, heard) went to 디시전 and 16.7 s of Nemotron Ultra and
+     * found no app; in 음성 대화 "사진 좀 둘러봐줘" on 네이버 지도 was stopped at a tap as "읽기만 요청하셔서".
+     */
+    private static void record1932() throws Exception {
+        same("베사르 민족 앱", VoiceWords.opens("베사르 민족 앱 들어줘."), "an app said with 들어줘");
+        same("", VoiceWords.opens("이 노래 들어줘"), "a song to hear is no app to open");
+        java.util.List<String> labels = java.util.List.of("배달의민족", "배민1", "카카오톡", "네이버 지도", "쿠팡이츠", "요기요", "배스킨라빈스", "당근", "토스");
+        same("배달의민족", dev.jun.gyeot.core.AppNames.heardApp("베사르 민족", labels), "the app it sounds like");
+        same("쿠팡이츠", dev.jun.gyeot.core.AppNames.heardApp("코팡이츠", labels), "the app it sounds like");
+        same(null, dev.jun.gyeot.core.AppNames.heardApp("사과", labels), "no app like it");
+        same(null, dev.jun.gyeot.core.AppNames.closest("베사르 민족", labels), "the strict match stays strict");
+        for (String label : new String[]{"사진", "리뷰", "정보", "주변", "사진 3", "이미지 2/30", "방문자 리뷰"})
+            check(dev.jun.gyeot.core.PhoneDecisionRisk.navigationControl(new org.json.JSONObject().put("label", label)), "a section or a picture to look at: " + label);
+        for (String label : new String[]{"예약", "리뷰 쓰기", "저장", "공유", "다음"})
+            check(!dev.jun.gyeot.core.PhoneDecisionRisk.navigationControl(new org.json.JSONObject().put("label", label)), "not a plain look: " + label);
+    }
+    /** 2026-12-08 19:30, 카톡's chat list: a name heard a little wrong ("이 경운창", "이 경문과 대화") is the room that sounds like it. */
+    private static void room1930() throws Exception {
+        org.json.JSONArray rows = new org.json.JSONArray()
+            .put(new org.json.JSONObject().put("id", "e4").put("text", "이경훈, https://youtube.com/shorts/smQ4UjXM").put("flags", "click"))
+            .put(new org.json.JSONObject().put("id", "e5").put("text", "이경희, 내일 봐").put("flags", "click"))
+            .put(new org.json.JSONObject().put("id", "e6").put("text", "엄마, 사진").put("flags", "click"))
+            .put(new org.json.JSONObject().put("id", "e7").put("text", "친구").put("flags", "click"));
+        org.json.JSONObject screen = new org.json.JSONObject().put("snapshot_id", "s9").put("elements", rows);
+        for (String[] w : new String[][]{{"이 경운창 들어가죠.", "e4"}, {"이 경문과 대화 들어가죠.", "e4"}, {"이경훈 대화창 들어가죠.", "e4"}, {"이경희 대화창 열어 줘", "e5"}}) {
+            org.json.JSONObject tap = VoiceDecision.pressed(screen, VoiceWords.opens(w[0]));
+            check(tap != null && w[1].equals(tap.optString("element")), "the room that sounds like it: " + w[0] + " → " + tap);
+        }
+        for (String w : new String[]{"박민수 대화창 들어가죠", "설정 들어가죠", "이경 들어가죠"}) check(VoiceDecision.pressed(screen, VoiceWords.opens(w)) == null, "no room like it: " + w);
+    }
+    /** 개발자 옵션의 '최소 너비' by voice (준: "그걸 음성조작으로 키우고 줄이게 할 수 있나?"). */
+    private static void width1909() {
+        Object[][] asks = {{"최소 너비 키워 줘", "up", 40}, {"최소너비 줄여 줘", "down", 40}, {"최소 너비 조금 키워 줘", "up", 20}, {"최소 너비 50 줄여 줘", "down", 50},
+            {"최소 너비 600으로 해 줘", "set", 600}, {"최소 너비 육백으로 바꿔 줘", "set", 600}, {"최소 너비 원래대로 돌려 줘", "reset", 0}, {"최소 넓이 많이 늘려 줄래?", "up", 80},
+            {"최소 너비 오십만큼 키워줘", "up", 50}, {"개발자 옵션 최소 너비 키워", "up", 40}, {"최소 너비 기본으로", "reset", 0}};
+        for (Object[] a : asks) {
+            SmallestWidth.Ask got = SmallestWidth.read((String) a[0]);
+            check(got != null && a[1].equals(got.how()) && (int) a[2] == got.value(), "최소 너비: " + a[0] + " → " + got);
+        }
+        for (String w : new String[]{"최소 너비가 뭐야?", "최소 너비", "화면 크게 해 줘", "최소 너비 어디 있어", "글씨 줄여 줘"}) check(SmallestWidth.read(w) == null, "not an order: " + w);
+        same(451, SmallestWidth.target(SmallestWidth.read("최소 너비 키워 줘"), 411, 411), "a step up");
+        same(SmallestWidth.MIN, SmallestWidth.target(SmallestWidth.read("최소 너비 많이 줄여 줘"), 340, 411), "never under 320");
+        same(SmallestWidth.MIN, SmallestWidth.target(SmallestWidth.read("최소 너비 100으로 해 줘"), 411, 411), "a width said under 320 stops at 320");
+        same(822, SmallestWidth.target(SmallestWidth.read("최소 너비 2000으로 해 줘"), 411, 411), "never over twice the phone's own");
+        same(411, SmallestWidth.target(SmallestWidth.read("최소 너비 원래대로"), 500, 411), "the phone's own");
+        same(411, SmallestWidth.stock(1080, 420), "the phone's own from its pixels and density");
+        check(SmallestWidth.reached(450, 451) && !SmallestWidth.reached(440, 451), "a few dp either way");
+        check(SmallestWidth.row("최소 너비") && SmallestWidth.row("Smallest width") && !SmallestWidth.row("최소 너비 411dp"), "the row");
+        check(SmallestWidth.ok("확인") && SmallestWidth.ok("OK") && !SmallestWidth.ok("취소"), "the button");
+        check(SmallestWidth.line(SmallestWidth.read("최소 너비 키워 줘"), 411, 451, 411).equals("최소 너비 411dp → 451dp로 바꿨어요"), "the line");
+        check(SmallestWidth.line(SmallestWidth.read("최소 너비 줄여 줘"), 320, 320, 411).contains("320dp보다 줄이지"), "at the floor: said why");
+        VoiceWords.Local l = VoiceWords.local("최소 너비 키워 줘", false, false, false, java.util.List.of(), (n, e) -> "");
+        check("do".equals(l.kind()) && "screen_width".equals(l.act().optString("tool")) && "up".equals(l.act().optString("how")), "done by the phone with no AI: " + l.act());
+    }
     private static void record1208() throws Exception {
         java.util.List<String> tabs = java.util.List.of("개요", "추천", "추천 종목", "환승", "히트맵", "AI 데스크", "설정");
         for (String[] w : new String[][]{{"추천 보여줘.", "추천"}, {"추천 탭 보여 줘", "추천"}, {"메타 레이더에서 환승 열어 줘", "환승"}, {"히트맵으로 가 줘", "히트맵"},

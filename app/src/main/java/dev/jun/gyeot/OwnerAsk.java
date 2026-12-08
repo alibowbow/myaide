@@ -45,7 +45,12 @@ final class OwnerAsk {
     private static final ArrayDeque<Question> waiting = new ArrayDeque<>();
     private static volatile Question showing;
     /** Whether a question is on screen now (SelfGuard: phone control never presses its 보내기/막기). */
-    static boolean asking() { return showing != null; }
+    static boolean asking() {
+        Question q = showing;
+        return q != null && (q.on == null || !(q.on.isFinishing() || q.on.isDestroyed()));
+    }
+    /** Tests: no question left from a test before. */
+    static void clearForTest() { showing = null; waiting.clear(); }
     private static Context app;
 
     /** Asks; answer hears true for 보내기, false for 막기, on the main thread. The returned question can be withdrawn (cancel). */

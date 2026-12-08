@@ -28,7 +28,7 @@ final class TalkHands {
 
     /** What is done here: quick and undone in a moment, nothing that sends, calls, pays or writes. */
     static final Set<String> TOOLS = Set.of("open_app", "close_app", "phone_key", "volume", "brightness", "torch", "rotation", "video_fullscreen",
-        "media", "phone_setting", "home_page", "open_url", "youtube_channel", "navigate_end", "browser_tab", "self_open", "tap");
+        "media", "phone_setting", "home_page", "open_url", "youtube_channel", "navigate_end", "browser_tab", "self_open", "tap", "screen_width");
 
     /** What was done: act (with "tool"), the line BuddyActs said, ok when it did it, by "말에서 바로" or the decision's name. */
     record Done(JSONObject act, String line, boolean ok, String by) {
@@ -41,7 +41,8 @@ final class TalkHands {
     /** Seams: what runs an act and what reads the screen in front (tests put their own). */
     interface Runner { BuddyVoice.Outcome run(Context c, JSONObject act, String words, boolean overlay); }
     static volatile Runner runner = (c, act, words, overlay) -> BuddyActs.run(c, act, words, overlay, false, null, false);
-    static volatile java.util.function.BiFunction<Context, String, JSONObject> screens = TalkHands::screen;
+    static final java.util.function.BiFunction<Context, String, JSONObject> DEFAULT_SCREENS = TalkHands::screen;
+    static volatile java.util.function.BiFunction<Context, String, JSONObject> screens = DEFAULT_SCREENS;
     static volatile java.util.function.BiFunction<Context, JSONObject, JSONObject> taps = TalkHands::tap;
     static volatile java.util.function.Function<Context, List<VoiceDecision.App>> apps = VoiceControlService::launcherApps;
 
@@ -57,10 +58,28 @@ final class TalkHands {
         List<dev.jun.gyeot.core.SavedPlaces.Saved> places;
         try { places = store.savedPlaces(); } catch (RuntimeException unreadable) { places = List.of(); }
         VoiceWords.Local local = VoiceWords.local(said, false, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(c, name, exact), List.of(), HomeActivity.lpInFront());
+        // Words said in two sentences ("홈 화면을 안 갔잖아. 빨리 홈 화면을 먼저 가야지"): the last one, when it alone is the order.
+        String last = lastSentence(said);
+        if (!"do".equals(local.kind()) && !last.equals(said)) {
+            VoiceWords.Local alone = VoiceWords.local(last, false, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(c, name, exact), List.of(), HomeActivity.lpInFront());
+            if ("do".equals(alone.kind()) && alone.act() != null) { local = alone; said = last; }
+        }
         if ("do".equals(local.kind()) && local.act() != null) {
             Done d = act(c, store, local.act(), said, playing, overlay, "말에서 바로");
             if (d != null) return d;
         }
+        // A place of this app's screen in front, named whole ("추천 보여줘" over 메타 레이더), as 음성조작 does.
+        if (!playing) {
+            String place = screenPlaces.apply(said);
+            if (!place.isEmpty()) {
+                store.phoneLog("  · 음성 대화 · 화면에서 바로 엶 · " + place);
+                return new Done(dev.jun.gyeot.core.Jsons.obj("tool", "self_open", "screen", place), place + " 열었어요", true, "말에서 바로");
+            }
+        }
+        // The words on a control of the screen in front ("아, 개념 글 들어가보자" over a site in Chrome, "길 찾기 눌러 줘"): pressed with
+        // no AI when exactly one control says them (2026-12-08 19:11: a hidden AI 브라우저 task ran 15.7 s and the screen stayed).
+        Done pressed = pressSaid(c, said, playing);
+        if (pressed != null) return pressed;
         // 2. One pick of the 폰 조작 디시전 among what the phone offers (VoiceDecision), the screen in front included.
         DecisionPhone.Client client = Decisions.client(store, decision, UsageLedger.VOICE, cancel);
         if (client == null) return null;
@@ -91,6 +110,33 @@ final class TalkHands {
         return act(c, store, act, said, playing, overlay, Decisions.name(decision));
     }
 
+    /** The last sentence of words said in more than one ("…갔잖아. 빨리 …가야지" → "빨리 …가야지"), else the words. */
+    static String lastSentence(String words) {
+        String[] parts = words.strip().replaceAll("[.!?。！？]+$", "").split("[.!?。！？]+\\s+");
+        String last = parts[parts.length - 1].strip();
+        return parts.length > 1 && last.length() >= 2 ? last : words.strip();
+    }
+    /** Seam: opens a place of this app's screen in front by its name (FrontAgent.openPlace), "" when none (tests put their own). */
+    static volatile java.util.function.Function<String, String> screenPlaces = FrontAgent::openPlace;
+    /**
+     * "<글자> 눌러 줘" or "<글자> 들어가 줘 · 들어가보자 · 열어 줘" (no app of that name: the local reading came first): the one
+     * clickable control on the screen in front that says those words, pressed through the gate as the decision's tap. Only with
+     * 폰 조작 on; a control that sends, calls or pays is the talk's to ask about first (null).
+     */
+    private static Done pressSaid(Context c, String words, boolean playing) {
+        String label = VoiceWords.pressSaid(words);
+        if (label.isEmpty()) label = VoiceWords.opens(words).replaceAll("\\s*(?:바로\\s*가기)$", "").strip();
+        if (label.length() < 2) return null;
+        if (screens == DEFAULT_SCREENS && !(PhoneService.connected() && PhoneService.gate.armed())) return null;
+        JSONObject screen = screens.apply(c, words);
+        JSONObject tap = screen == null ? null : VoiceDecision.pressed(screen, label);
+        if (tap == null) return null;
+        dev.jun.gyeot.core.Jsons.put(tap, "request", words);
+        if (VoiceControl.confirmFirst(tap, playing)) return null;
+        JSONObject done = taps.apply(c, tap);
+        boolean ok = done != null && done.optBoolean("ok");
+        return new Done(tap, "‘" + tap.optString("label") + (ok ? "’ 눌렀어요" : "’ 못 눌렀어요"), ok, "말에서 바로");
+    }
     /** One act through BuddyActs when it is one done here and needs no yes first; null otherwise. */
     private static Done act(Context c, AppStore store, JSONObject chosen, String words, boolean playing, boolean overlay, String by) {
         JSONObject meant = VoiceWords.meant(chosen, words);

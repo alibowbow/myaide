@@ -243,7 +243,32 @@ public final class VoiceDecision {
                 }
             }
         }
-        return null;
+        JSONObject heard = heardName(taps, said);
+        if (heard == null) return null;
+        String label = (heard.optString("text").strip() + " " + heard.optString("desc").strip()).strip();
+        return obj("act", "tap", "tool", "tap", "element", heard.optString("id"), "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40), "heard", true);
+    }
+    /** Room words after a name said ("이경훈 대화창", "이경훈과 대화", "엄마 채팅방"), and the particle before them. */
+    private static final Pattern ROOM_WORDS = Pattern.compile("(?:과|와|이랑|랑|하고|의)?(?:대화창|대화방|채팅방|채팅창|톡방|단톡방|채팅|대화|방|창)$");
+    /**
+     * A name heard a little wrong (2026-12-08 19:30, 카톡's chat list: "이 경운창 들어가죠", "이 경문과 대화 들어가죠" for 이경훈's
+     * room; 디시전 ignored both, once after 13 s of Nemotron Ultra): the one control whose first words, Hangul, sound closest to the
+     * name said, room words aside; 3 to 8 letters, within a quarter of their sounds (AppNames.far) and clearly closer than any
+     * other control. Only when nothing matched as said; a control that sends, calls or pays is still asked about by the caller.
+     */
+    static JSONObject heardName(List<JSONObject> taps, String said) {
+        String name = AppNames.key(said);
+        for (int i = 0; i < 3; i++) { String less = ROOM_WORDS.matcher(name).replaceFirst(""); if (less.equals(name)) break; name = less; }
+        if (!name.matches("[가-힣]{3,8}")) return null;
+        JSONObject best = null; double bestFar = 2, second = 2;
+        for (JSONObject e : taps) {
+            String first = AppNames.key((e.optString("text").isBlank() ? e.optString("desc") : e.optString("text")).split("[,\\n·|(]")[0]);
+            if (!first.matches("[가-힣]{2,10}")) continue;
+            double far = AppNames.far(name, first);
+            if (far < bestFar) { if (best == null || !AppNames.key(best.optString("text")).equals(AppNames.key(e.optString("text")))) second = bestFar; bestFar = far; best = e; }
+            else if (far < second) second = far;
+        }
+        return best != null && bestFar <= 0.25 && second - bestFar >= 0.1 ? best : null;
     }
     /** Whether a control's words are one of these (exact: as said, spaces and marks aside; else by both names or by sound). */
     private static boolean names(JSONObject e, List<String> wants, boolean exact) {
