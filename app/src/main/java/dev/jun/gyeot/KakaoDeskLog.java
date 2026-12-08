@@ -29,7 +29,7 @@ final class KakaoDeskLog {
         PARTIAL("일부만 확인"), NO_ROOM("채팅방 확인 불가"), MOVED("채팅 화면 바뀜"), DISABLED("화면 보기 꺼짐"),
         OFF("알림 접근 꺼짐"), MISSING("실행할 앱 없음"), NO_KEY("AI 연결 필요"), NO_ANSWER("AI 응답 없음"),
         UNSUPPORTED("지원하지 않는 OS"), NOT_VISIBLE("사진 위치 확인 불가"), BLOCKED("캡처 안 됨"), PHONE_OFF("폰 조작 꺼짐"), BUSY("다른 작업 실행 중"),
-        NETWORK("AI 요청 실패"), PREVIEW("사진 영역 확인 실패"), FAILED("실행 실패"), CANCEL("중단"), FLAG("직전 동작 확인"), CONTINUE("디시전에서 이어받음");
+        NETWORK("AI 요청 실패"), PREVIEW("사진 영역 확인 실패"), FAILED("실행 실패"), CANCEL("중단"), FLAG("직전 동작 확인"), CONTINUE("디시전에서 이어받음"), SCREEN_LOOK("사진 질문이라 화면으로 분석");
         final String label;
         State(String label) { this.label = label; }
     }
