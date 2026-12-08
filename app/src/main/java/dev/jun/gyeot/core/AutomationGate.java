@@ -257,7 +257,7 @@ public final class AutomationGate {
     // Passing words on to someone: a quoted ending ("늦는다고", "언제 오냐고", "확인했다고") right before a telling or asking verb.
     // What comes before the ending is the message, not the request (reported).
     private static final String TELL = "해\\s*(?:줘|주|줄|드려|달라)|알려\\s*(?:줘|주|줄|드려|라)|말해\\s*(?:줘|주|줄|드려|라)|말씀\\s*(?:해|드려)|전해|물어\\s*(?:봐|줘|주|볼래)"
-        + "|여쭤|카톡\\s*(?:해|보내)|문자\\s*(?:해|보내)|연락\\s*해|답(?:장)?\\s*(?:해|보내)|보내|써\\s*(?:줘|주|줄|라)|남겨\\s*(?:줘|주)";
+
     private static final Pattern QUOTE_TELL = Regex.unicode("(?:다|냐|라|자)고(?:만|는|도|요)?\\s*(?:좀\\s*)?(" + TELL + ")");
     // A person the words go to ("엄마한테", "팀장님께", "동료에게"), not the user ("나한테", "저에게") nor a sender ("엄마한테 온",
     // "엄마께서"), then a verb that tells, asks or messages them.
