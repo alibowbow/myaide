@@ -18,8 +18,8 @@ import static dev.jun.gyeot.core.Jsons.*;
  * output_modalities}, pricing {prompt, completion, request, image, …: US dollars per token or per unit, as strings},
  * expiration_date, alias_target?, endpoints [paths], benchmarks {artificial_analysis {decision_index}}}], total_count, links
  * {next}}; by default only text models, output_modalities=all for every one, =decisions for the decision models; endpoints=
- * /api/alpha/extractions for the models that serve extractions; offset and limit (up to 1000) page it. A model is a decision
- * model by what it outputs and serves, never by its name; free only when every price it lists is 0 (or its id is ":free"); a
+ * /api/alpha/extractions (or /api/alpha/decisions) for the models that serve them; offset and limit (up to 1000) page it. A model
+ * is a decision model by the endpoint it serves (what it outputs only when it lists none), never by its name; free only when every price it lists is 0 (or its id is ":free"); a
  * price of -1 (a router) is not free. What it does not say stays unknown (NaN, ""), never filled in.
  *
  * A sync keeps the last good list when it fails, is the same whenever it is run again (idempotent), and records what changed
@@ -29,8 +29,12 @@ public final class OpenRouterCatalog {
     private OpenRouterCatalog() {}
     public static final String MODELS = "https://openrouter.ai/api/v1/models";
     public static final String DECISIONS_PATH = "/api/alpha/decisions", EXTRACTIONS_PATH = "/api/alpha/extractions", CHAT_PATH = "/api/v1/chat/completions";
-    /** The three reads of a sync: every model, the decision models, the models that serve extractions. */
-    public static final String ALL = "output_modalities=all", DECISIONS = "output_modalities=decisions", EXTRACTIONS = "output_modalities=all&endpoints=" + EXTRACTIONS_PATH;
+    /**
+     * The three reads of a sync: every model, the models that serve /api/alpha/decisions, the ones that serve extractions. The
+     * decisions read is by what a model serves, not what it outputs: on 2026-12-08 OpenRouter listed 48 models that output
+     * decisions and 47 that serve the decisions API (cloudflare/clairic outputs decisions but serves only extractions).
+     */
+    public static final String ALL = "output_modalities=all", DECISIONS = "output_modalities=all&endpoints=" + DECISIONS_PATH, EXTRACTIONS = "output_modalities=all&endpoints=" + EXTRACTIONS_PATH;
     /** A page as large as OpenRouter gives. */
     public static final int PAGE = 1000;
     /** How long a model that left the catalog is kept (shown as 제공 종료), and how long a new one is called new. */
@@ -104,6 +108,18 @@ public final class OpenRouterCatalog {
             String k = it.next(); double v = number(pricing.opt(k));
             if (!Double.isNaN(v)) prices.put(k, v);
         }
+        // A price that changes past a size ("overrides": [{min_prompt_tokens, prompt, …}]) is a price too: kept as its highest.
+        JSONArray overrides = pricing == null ? null : pricing.optJSONArray("overrides");
+        double over = Double.NaN;
+        for (int i = 0; overrides != null && i < overrides.length(); i++) {
+            JSONObject o = overrides.optJSONObject(i);
+            if (o != null) for (Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String k = it.next(); if (k.startsWith("min_") || k.startsWith("max_")) continue;
+                double v = number(o.opt(k));
+                if (!Double.isNaN(v) && (Double.isNaN(over) || v > over)) over = v;
+            }
+        }
+        if (!Double.isNaN(over)) prices.put("overrides", over);
         String alias = "";
         Object target = m.opt("alias_target");
         if (target instanceof JSONObject t) alias = t.optString("slug", t.optString("id", "")).strip();
@@ -113,7 +129,8 @@ public final class OpenRouterCatalog {
         if (aa != null && !aa.isNull("decision_index")) index = aa.optDouble("decision_index", Double.NaN);
         String description = m.optString("description", "").strip();
         if (description.length() > 280) description = description.substring(0, 280) + "…";
-        boolean decision = output.contains("decisions") || endpoints.contains(DECISIONS_PATH);
+        // What it serves decides; only a model that lists no endpoints is taken by what it outputs.
+        boolean decision = endpoints.isEmpty() ? output.contains("decisions") : endpoints.contains(DECISIONS_PATH);
         boolean extraction = endpoints.contains(EXTRACTIONS_PATH);
         long context = m.optLong("context_length", 0);
         return new Model(id, m.optString("canonical_slug", "").strip(), m.optString("name", id).strip(), m.optLong("created", 0), description, context,
@@ -215,16 +232,30 @@ public final class OpenRouterCatalog {
         return k.isEmpty() ? "" : " (" + String.join("·", k) + ")";
     }
 
-    /** "$0.10 / 100만 입력" from the input price; "무료"; "가격 모름" when not given; a router's -1 as "가격 바뀜(라우터)". */
+    /**
+     * "$0.10 / 100만 입력" from the input price, with a price a request ("+ 요청당 $0.001": parallel/decisions-fast lists 0 for its
+     * tokens and $0.001 a request); "무료"; "가격 모름" when not given; a router's -1 as "가격 바뀜(라우터)".
+     */
     public static String price(Model m) {
         if (m.free()) return "무료";
         double p = m.prompt();
-        if (Double.isNaN(p)) {
-            Double r = m.prices().get("request");
-            return r == null ? "가격 모름" : "요청당 " + dollars(r);
-        }
+        Double r = m.prices().get("request");
+        String request = r == null || r <= 0 ? "" : "요청당 " + dollars(r);
+        if (Double.isNaN(p)) return request.isEmpty() ? "가격 모름" : request;
         if (p < 0) return "가격 바뀜(라우터)";
-        return dollars(p * 1_000_000) + " / 100만 입력";
+        if (p == 0 && !request.isEmpty()) return request;
+        return dollars(p * 1_000_000) + " / 100만 입력" + (request.isEmpty() ? "" : " + " + request);
+    }
+    /** About how many input tokens one decision call sends (rules, choices and the words; a picture adds the same to every model). */
+    public static final long CALL_TOKENS = 2000;
+    /** What one call of about tokens input costs, in US dollars: its input tokens and any price a request; 0 free, NaN unknown. */
+    public static double perCall(Model m, long tokens) {
+        if (m.free()) return 0;
+        double p = m.prompt();
+        Double r = m.prices().get("request");
+        double request = r == null || r <= 0 ? 0 : r;
+        if (Double.isNaN(p) || p < 0) return request > 0 && !(p < 0) ? request : Double.NaN;
+        return p * Math.max(0, tokens) + request;
     }
     public static String dollars(double v) {
         if (Double.isNaN(v)) return "";

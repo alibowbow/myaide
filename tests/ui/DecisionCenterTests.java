@@ -70,7 +70,7 @@ public class DecisionCenterTests {
         OpenRouterModels.reader = (url, key) -> {
             read.add(url);
             if (down) return new OpenRouterModels.Read(503, unavailable);
-            if (url.contains("output_modalities=decisions")) return new OpenRouterModels.Read(200, decisions);
+            if (url.contains("endpoints=/api/alpha/decisions")) return new OpenRouterModels.Read(200, decisions);
             if (url.contains("endpoints=")) return new OpenRouterModels.Read(200, none);
             return new OpenRouterModels.Read(200, every);
         };
@@ -133,7 +133,7 @@ public class DecisionCenterTests {
         keyed();
         assertTrue("a good sync", store.openrouterModels.syncNow("시험"));
         assertTrue("every model, the decision models and the extraction models read · " + read, read.stream().anyMatch(u -> u.contains("output_modalities=all&limit=1000"))
-            && read.stream().anyMatch(u -> u.contains("output_modalities=decisions")) && read.stream().anyMatch(u -> u.contains("endpoints=/api/alpha/extractions")));
+            && read.stream().anyMatch(u -> u.contains("endpoints=/api/alpha/decisions")) && read.stream().anyMatch(u -> u.contains("endpoints=/api/alpha/extractions")));
         assertEquals("seven models kept", 7, store.openrouterModels.kept.models().size());
         assertEquals("six of them decision models", 6, store.openrouterModels.kept.decisions().size());
         assertTrue("kept on the phone", new File(RuntimeEnvironment.getApplication().getFilesDir(), "openrouter/catalog.json").exists());

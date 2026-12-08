@@ -135,7 +135,8 @@ public final class DecisionRegistry {
         } else {
             order = order.thenComparingDouble(c -> -Math.floor(quality(c, bench) * 20)).thenComparingDouble(c -> price(c));
         }
-        order = order.thenComparing(OpenRouterCatalog.Model::id);
+        // The same band and price: the better known one (d1.3-ultra's 76 before d1.2-ultra's 75), then by id.
+        order = order.thenComparingDouble(c -> -quality(c, bench)).thenComparing(OpenRouterCatalog.Model::id);
         pool.sort(order);
         OpenRouterCatalog.Model chosen = pool.get(0);
         return new Pick(chosen, chosen.id(), label(m) + " · " + reason(chosen, bench, stats, m));
@@ -146,10 +147,10 @@ public final class DecisionRegistry {
         if (b != null && b.total() >= BENCH_MIN) return b.accuracy();
         return Double.isNaN(c.decisionIndex()) ? -1 : c.decisionIndex() / 100.0;
     }
+    /** What a call costs for the order: its input tokens and any price a request (OpenRouterCatalog.perCall); unknown last. */
     private static double price(OpenRouterCatalog.Model c) {
-        if (c.free()) return 0;
-        double p = c.prompt();
-        return Double.isNaN(p) || p < 0 ? Double.MAX_VALUE : p;
+        double v = OpenRouterCatalog.perCall(c, OpenRouterCatalog.CALL_TOKENS);
+        return Double.isNaN(v) ? Double.MAX_VALUE : v;
     }
     private static boolean slipped(List<DecisionStats.Stat> stats, String id) {
         DecisionStats.Stat s = stats == null ? null : DecisionStats.of(stats, OPENROUTER, id);

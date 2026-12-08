@@ -130,7 +130,7 @@ final class OpenRouterUi {
                 if (ok) out.add(x);
             }
             java.util.Comparator<OpenRouterCatalog.Model> order = switch (sort[0]) {
-                case 1 -> java.util.Comparator.comparingDouble((OpenRouterCatalog.Model x) -> x.free() ? 0 : Double.isNaN(x.prompt()) || x.prompt() < 0 ? Double.MAX_VALUE : x.prompt());
+                case 1 -> java.util.Comparator.comparingDouble((OpenRouterCatalog.Model x) -> { double v = OpenRouterCatalog.perCall(x, OpenRouterCatalog.CALL_TOKENS); return Double.isNaN(v) ? Double.MAX_VALUE : v; });
                 case 2 -> java.util.Comparator.comparing((OpenRouterCatalog.Model x) -> x.name().toLowerCase(java.util.Locale.ROOT));
                 default -> java.util.Comparator.comparingLong((OpenRouterCatalog.Model x) -> -x.created());
             };

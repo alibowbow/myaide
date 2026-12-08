@@ -240,7 +240,8 @@ final class DecisionCenterUi {
         long free = 0; for (OpenRouterCatalog.Model m : k.models()) if (!m.gone() && m.free()) free++;
         String when = DateTimeFormatter.ofPattern("M/d HH:mm").format(Instant.ofEpochMilli(k.syncedAt()).atZone(ZoneId.systemDefault()));
         String line = k.models().size() + "개 · 디시전 " + k.decisions().size() + " · 무료 " + free + " · " + when + " 받음";
-        if (!k.error().isEmpty() && k.errorAt() > k.syncedAt()) line += " · 다음 받기 실패(지난 목록 그대로): " + clip(k.error(), 60);
+        // A good sync clears the error, so any error came after the list (both can land in the same ms on a fast phone).
+        if (!k.error().isEmpty()) line += " · 다음 받기 실패(지난 목록 그대로): " + clip(k.error(), 60);
         return line;
     }
 

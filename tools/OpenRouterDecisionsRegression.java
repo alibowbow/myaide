@@ -33,6 +33,7 @@ public final class OpenRouterDecisionsRegression {
         catalog();
         syncs();
         registry();
+        live();
         stats();
         System.out.println("OpenRouterDecisionsRegression: " + checks + " checks passed");
     }
@@ -120,7 +121,7 @@ public final class OpenRouterDecisionsRegression {
     static JSONObject fixture() throws Exception { return new JSONObject(Files.readString(Path.of("tools/fixtures/openrouter/models_decisions_image.json"))); }
     static void catalog() throws Exception {
         String asked = OpenRouterCatalog.url(OpenRouterCatalog.DECISIONS, 0);
-        same("https://openrouter.ai/api/v1/models?output_modalities=decisions&limit=1000&offset=0", asked, "the decisions read");
+        same("https://openrouter.ai/api/v1/models?output_modalities=all&endpoints=/api/alpha/decisions&limit=1000&offset=0", asked, "the decisions read: by what a model serves");
         check(OpenRouterCatalog.url(OpenRouterCatalog.EXTRACTIONS, 0).contains("endpoints=/api/alpha/extractions"), "the extractions read");
         OpenRouterCatalog.Page page = OpenRouterCatalog.page(fixture(), asked);
         same(6, page.models().size(), "six models from OpenRouter's docs");
@@ -177,6 +178,84 @@ public final class OpenRouterDecisionsRegression {
         OpenRouterCatalog.Model alias = OpenRouterCatalog.model(new JSONObject("{\"id\":\"~typesafe/jev-latest\",\"name\":\"TypeSafe: Jev (latest)\",\"alias_target\":{\"slug\":\"typesafe/jev-1.14\"},"
             + "\"architecture\":{\"input_modalities\":[\"text\",\"image\"],\"output_modalities\":[\"decisions\"]},\"pricing\":{\"prompt\":\"0.0000003\",\"completion\":\"0\"}}"));
         check(alias.alias() && "typesafe/jev-1.14".equals(alias.aliasOf()), "an alias and its target");
+    }
+    // ── OpenRouter's real answer (2026-12-08, public, no key) ──────────────────────────────────────────────────────────────────
+    static void live() throws Exception {
+        JSONObject snap = new JSONObject(Files.readString(Path.of("tools/fixtures/openrouter/live_20261208.json")));
+        List<OpenRouterCatalog.Model> all = OpenRouterCatalog.page(snap.getJSONObject("all"), OpenRouterCatalog.url(OpenRouterCatalog.ALL, 0)).models();
+        OpenRouterCatalog.Page decPage = OpenRouterCatalog.page(snap.getJSONObject("decisions"), OpenRouterCatalog.url(OpenRouterCatalog.DECISIONS, 0));
+        List<OpenRouterCatalog.Model> dec = decPage.models(), ext = OpenRouterCatalog.page(snap.getJSONObject("extractions"), "").models();
+        same(58, all.size(), "the trimmed every-model read");
+        same(47, dec.size(), "47 models serve /api/alpha/decisions");
+        same(47, decPage.total(), "OpenRouter's total said");
+        same("", decPage.next(), "one page (links.next null)");
+        same(12, ext.size(), "12 serve extractions");
+        List<OpenRouterCatalog.Model> kept = OpenRouterCatalog.together(all, dec, ext);
+        same(58, kept.size(), "put together: no model twice");
+        same(47L, kept.stream().filter(OpenRouterCatalog.Model::decision).count(), "the decision models are the ones that serve decisions");
+        // cloudflare/clairic outputs decisions but serves only extractions: never sent to /api/alpha/decisions.
+        OpenRouterCatalog.Model clairic = byId(kept, "cloudflare/clairic");
+        check(clairic.output().contains("decisions"), "clairic outputs decisions");
+        check(!clairic.decision(), "but is no decision model (it serves only /api/alpha/extractions)");
+        check(clairic.extraction(), "it is an extraction model");
+        check(!OpenRouterCatalog.model(snap.getJSONObject("all").getJSONArray("data").getJSONObject(indexOf(snap, "cloudflare/clairic"))).decision(), "read alone too");
+        for (OpenRouterCatalog.Model m : dec) check(byId(kept, m.id()).decision() && !byId(kept, m.id()).chat(), m.id() + " decision, no chat");
+        // Both: the Liquid d1.2 family, Perplexity's free deciders.
+        for (String both : List.of("liquid/d1.2-ultra", "liquid/d1.2", "perplexity/pplx-decider-v1.3:free", "antdigital/lingdt-decision-fast-1.0:free"))
+            check(byId(kept, both).decision() && byId(kept, both).extraction(), both + " serves both");
+        // Aliases point at a build.
+        same("liquid/d1.3-ultra", byId(kept, "~liquid/d1-ultra-latest").aliasOf(), "~liquid/d1-ultra-latest → d1.3-ultra");
+        same("liquid/d1.2", byId(kept, "~liquid/d1-latest").aliasOf(), "~liquid/d1-latest → d1.2");
+        check(byId(kept, "~typesafe/jev-latest").alias(), "an alias");
+        // Free: every price 0 or ":free"; parallel/decisions-fast lists 0 for tokens and $0.001 a request: not free.
+        List<String> free = new ArrayList<>();
+        for (OpenRouterCatalog.Model m : kept) if (m.decision() && m.free()) free.add(m.id());
+        same(List.of("antdigital/lingdt-decision-fast-1.0:free", "perplexity/pplx-decider-flash-v1.3:free", "perplexity/pplx-decider-v1.3:free",
+            "~perplexity/pplx-decider-flash-latest:free", "~perplexity/pplx-decider-latest:free", "respan/span-01-lite", "respan/span-01-lite:free"), free, "the free decision models");
+        OpenRouterCatalog.Model parallel = byId(kept, "parallel/decisions-fast");
+        check(!parallel.free(), "a price a request is a price");
+        same("요청당 $0.001", OpenRouterCatalog.price(parallel), "said as a request's price, not $0");
+        same(0.001, OpenRouterCatalog.perCall(parallel, OpenRouterCatalog.CALL_TOKENS), "a call: the request's price");
+        same("$0.042 / 100만 입력", OpenRouterCatalog.price(byId(kept, "liquid/d1.3-ultra")), "d1.3-ultra's price");
+        check(Math.abs(OpenRouterCatalog.perCall(byId(kept, "liquid/d1.3-ultra"), 2000) - 0.000084) < 1e-12, "2,000 input tokens of d1.3-ultra");
+        same("무료", OpenRouterCatalog.price(byId(kept, "respan/span-01-lite")), "0 and 0 and nothing else: free");
+        // A price past a size (overrides) is a price; routers (-1) are neither free nor decision models.
+        OpenRouterCatalog.Model astra = byId(kept, "openai/gpt-6.2-astra-pro");
+        check(astra.prices().containsKey("overrides") && astra.prices().get("overrides") > astra.prompt(), "the override price kept as its highest");
+        for (String r : List.of("openrouter/auto", "typesafe/jev-router")) { check(!byId(kept, r).free() && !byId(kept, r).decision(), r + ": a router"); same("가격 바뀜(라우터)", OpenRouterCatalog.price(byId(kept, r)), r + " said"); }
+        same(76.0, byId(kept, "liquid/d1.3-ultra").decisionIndex(), "d1.3-ultra's decision index");
+        check(Double.isNaN(byId(kept, "baseten/bison-1").decisionIndex()), "none said: unknown");
+        // The direct twins on OpenRouter.
+        same(DecisionChoice.GEMINI, DecisionRegistry.directOf("google/gemini-decision-1"), "Gemini's twin is listed");
+        same(DecisionChoice.GPT, DecisionRegistry.directOf("openai/gpt-6-luna-decisions"), "GPT's twin is listed");
+        same(DecisionChoice.LIQUID, DecisionRegistry.directOf("liquid/d1.3-ultra"), "Liquid's twin is listed");
+        // Candidates: no alias, no direct twin with its key there.
+        List<OpenRouterCatalog.Model> none = DecisionRegistry.candidates(kept, Set.of());
+        same(40, none.size(), "47 less the 7 aliases");
+        List<OpenRouterCatalog.Model> keys = DecisionRegistry.candidates(kept, Set.of(DecisionChoice.GEMINI, DecisionChoice.GPT, DecisionChoice.LIQUID));
+        same(37, keys.size(), "and less the three twins with their keys");
+        // The modes on the real list (pictures go with the calls).
+        same("liquid/d1.3-ultra", DecisionRegistry.pick(DecisionRegistry.AUTO, "", none, List.of(), Map.of(), true, false).id(), "자동: d1.3-ultra (76) before d1.2-ultra (75) at the same price");
+        same("liquid/d1.2-ultra", DecisionRegistry.pick(DecisionRegistry.AUTO, "", keys, List.of(), Map.of(), true, false).id(), "자동 with the Liquid key: d1.2-ultra (d1.3 goes direct)");
+        same("liquid/d1.3-ultra", DecisionRegistry.pick(DecisionRegistry.BEST, "", none, List.of(), Map.of(), true, false).id(), "성능 우선");
+        same("perplexity/pplx-decider-v1.3:free", DecisionRegistry.pick(DecisionRegistry.FREE_ONLY, "", keys, List.of(), Map.of(), true, false).id(), "무료만: Perplexity's free decider (70, reads images)");
+        same("perplexity/pplx-decider-v1.3:free", DecisionRegistry.pick(DecisionRegistry.FREE_FIRST, "", keys, List.of(), Map.of(), true, false).id(), "무료 우선");
+        check(!DecisionRegistry.pick(DecisionRegistry.FREE_ONLY, "", keys, List.of(), Map.of(), true, false).id().equals("parallel/decisions-fast"), "a request's price is never 무료만");
+        same("perplexity/pplx-decider-v1.3:free", DecisionRegistry.pick(DecisionRegistry.FREE_ONLY, "", keys, List.of(), Map.of(), false, false).id(), "무료만 without a picture: still the best known free one");
+        // A sync of it: the first one line, with its counts; the same again adds nothing.
+        OpenRouterCatalog.Kept k1 = OpenRouterCatalog.synced(OpenRouterCatalog.Kept.none(), kept, 1_796_000_000_000L);
+        check(k1.changes().get(0).said().contains("모델 58개 (디시전 47개)"), "the first sync's line · " + k1.changes().get(0).said());
+        same(1, OpenRouterCatalog.synced(k1, kept, 1_796_000_100_000L).changes().size(), "idempotent on the real list");
+        // Round trip as kept on the phone.
+        for (OpenRouterCatalog.Model m : kept) {
+            OpenRouterCatalog.Model back = OpenRouterCatalog.kept(OpenRouterCatalog.json(m));
+            check(back.decision() == m.decision() && back.extraction() == m.extraction() && back.free() == m.free() && back.prices().equals(m.prices()), m.id() + " kept as read");
+        }
+    }
+    private static int indexOf(JSONObject snap, String id) {
+        JSONArray a = snap.getJSONObject("all").getJSONArray("data");
+        for (int i = 0; i < a.length(); i++) if (a.getJSONObject(i).getString("id").equals(id)) return i;
+        throw new AssertionError("no " + id);
     }
     static OpenRouterCatalog.Model byId(List<OpenRouterCatalog.Model> list, String id) {
         for (OpenRouterCatalog.Model m : list) if (m.id().equals(id)) return m;
