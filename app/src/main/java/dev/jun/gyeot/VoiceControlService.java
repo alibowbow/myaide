@@ -147,15 +147,25 @@ public final class VoiceControlService extends Service {
     interface Briefs {
         /** The words handed over; the reply's id. listener.ended() comes once, however it ends. */
         long ask(AppStore store, String words, String note, MainChatEngine.Listener listener) throws Exception;
+        /** As above, with files attached to the question (the phone's screen as a picture), null none. */
+        default long ask(AppStore store, String words, org.json.JSONArray files, String note, MainChatEngine.Listener listener) throws Exception { return ask(store, words, note, listener); }
         /** The reply as it ended ({"state":"done", "text":…}, or failed/cancelled with why); null when it is gone. */
         JSONObject reply(AppStore store, long id);
     }
     static Briefs briefs = new Briefs() {
         @Override public long ask(AppStore store, String words, String note, MainChatEngine.Listener listener) throws Exception {
-            return store.mainAssistant.enqueue(words, null, UsageLedger.VOICE, listener, note);
+            return ask(store, words, null, note, listener);
+        }
+        @Override public long ask(AppStore store, String words, org.json.JSONArray files, String note, MainChatEngine.Listener listener) throws Exception {
+            return store.mainAssistant.enqueue(words, files, UsageLedger.VOICE, listener, note);
         }
         @Override public JSONObject reply(AppStore store, long id) { return store.mainChat.message(id); }
     };
+    /**
+     * The screen in front as a picture for a hand-over that points at it (VoiceBrief.onScreen; PhoneService.shot, asked: with 화면
+     * 보기 or 폰 조작 on, never a bank app, a password or a code on the screen). Tests put their own.
+     */
+    static java.util.function.Supplier<PhoneService.Shot> screenCamera = () -> PhoneService.shot(WorkFiles.IMAGE_SIDE, true);
     /** Whether a song or a video plays now (the media sessions, read by 알림 접근; false when it cannot be read). */
     static java.util.function.Predicate<Context> plays = context -> {
         try { dev.jun.gyeot.core.NowPlaying.Snapshot s = MediaNow.read(context, "", false).playing(); return s != null && dev.jun.gyeot.core.NowPlaying.PLAYING.equals(s.state()); }
@@ -1168,9 +1178,12 @@ public final class VoiceControlService extends Service {
                 // An order on the screen in front handed to the main chat ("와치리스트 켜 줘, 트레이딩뷰에서", "… 눌러 줘"): the phone
                 // agent does it on that app (VoiceWords.screenOrder), never an answer read aloud while nothing moves.
                 FrontAgent.Entry here = front;
-                JSONObject job = here != null && (here.drives && !VoiceControl.namesApp(words) || !here.drives && !VoiceWords.screenOrder(words)) ? null : onScreen(words);
+                // An answer to leave in the chat on the screen ("이거 답장 남겨 줘"): the main chat reads the screen's picture and writes
+                // it, and it is sent after a spoken yes (hand, briefed); the phone agent alone would type a reply to a photo it cannot see.
+                boolean reply = here == null && VoiceBrief.replyAsked(words);
+                JSONObject job = reply || here != null && (here.drives && !VoiceControl.namesApp(words) || !here.drives && !VoiceWords.screenOrder(words)) ? null : onScreen(words);
                 if (job == null && here != null) toFront(here, words, by, t, playing);
-                else if (job == null && VoiceBrief.order(words)) order(words, by, t, mine);
+                else if (job == null && !reply && VoiceBrief.order(words)) order(words, by, t, mine);
                 else if (job == null) hand(d, words, by, t, playing);
                 else { store.phoneLog("  · 음성조작 · 화면 조작이라 메인 대화 대신 폰 작업으로 · " + job.optString("app")); decided(job, "", words, by, t, mine); }
             }
@@ -1357,6 +1370,8 @@ public final class VoiceControlService extends Service {
     // ── 맡기기: a request no tool does, handed to the main chat and told aloud (core/VoiceBrief) ──────────
     /** Hand-overs whose answer has not been told yet (reply ids). */
     private final java.util.Set<Long> briefsDue = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Hand-overs asked to leave their answer in the chat on the screen (reply id → the app's name): sent after a spoken yes. */
+    private final java.util.Map<Long, String> replyTo = new java.util.concurrent.ConcurrentHashMap<>();
     /** What each hand-over asked (reply id → the words heard): the same asked again while it is answered is not handed over twice. */
     private final java.util.Map<Long, String> briefWords = new java.util.concurrent.ConcurrentHashMap<>();
     /**
@@ -1377,6 +1392,31 @@ public final class VoiceControlService extends Service {
         }
         String judged = d.act().optString("request");
         String ack = VoiceBrief.ack(d.say());
+        // Words that point at the screen ("이거 어때?", "오동혁 질문 분석해서 답변 남겨 줘"): its picture goes along (2026-12-09 23:3x:
+        // the main chat's AI answered "응사마 오동혁 방의 질문과 이미지를 이 대화에서 볼 수 없어"); when it cannot, the AI is told why
+        // and says so. One asked to leave the answer in that chat gets the message to send, sent only after a spoken yes (briefed).
+        org.json.JSONArray files = null; String screenNote = "", screenApp = "";
+        if (VoiceBrief.onScreen(words)) {
+            PhoneService.Shot shot = null;
+            try { shot = screenCamera.get(); } catch (RuntimeException unavailable) {}
+            String why = shot == null ? "찍지 못했어요" : shot.why();
+            screenApp = shot == null || shot.pkg().isEmpty() ? "" : MediaNow.label(this, shot.pkg());
+            if (shot != null && shot.ok()) {
+                try {
+                    JSONObject file = WorkFiles.attachJpeg(store, java.util.Base64.getDecoder().decode(shot.jpeg()), "화면" + (screenApp.isEmpty() ? "" : " " + screenApp) + ".jpg");
+                    org.json.JSONArray one = new org.json.JSONArray().put(file);
+                    String refused = dev.jun.gyeot.core.MainAttachments.refusedBy(ScopedModels.main(store).engine(), one);
+                    if (refused.isEmpty()) files = one;
+                    else { why = "메인 대화의 AI가 사진을 읽지 못해요 · 메인 대화의 모델 줄에서 사진을 읽는 AI로 바꿔 주세요"; store.releaseMainAttachments(List.of(file.optString("id"))); }
+                } catch (Exception unkept) { why = "사진을 붙이지 못했어요"; }
+            }
+            boolean reply = files != null && VoiceBrief.replyAsked(words);
+            screenNote = VoiceBrief.screenNote(files != null, screenApp, why, reply);
+            store.phoneLog("  · 음성조작 · " + (files != null ? "화면 사진을 붙여 맡김" + (screenApp.isEmpty() ? "" : " · " + screenApp) + (reply ? " · 답장은 묻고 보냄" : "") : "화면을 가리키는 말인데 사진을 못 붙임 · " + why));
+            if (!reply) screenApp = null;
+        } else screenApp = null;
+        String replyIn = screenApp;
+        org.json.JSONArray attached = files;
         long[] id = {0};
         MainChatEngine.Listener heard = new MainChatEngine.Listener() {
             @Override public void text(String delta) {}
@@ -1385,7 +1425,11 @@ public final class VoiceControlService extends Service {
         };
         try {
             stage(VoiceSteps.Stage.DOING, "");
-            synchronized (id) { id[0] = briefs.ask(store, words, VoiceBrief.note(judged, words), heard); briefWords.put(id[0], words); briefsDue.add(id[0]); }
+            synchronized (id) {
+                id[0] = attached == null ? briefs.ask(store, words, VoiceBrief.note(judged, words) + screenNote, heard) : briefs.ask(store, words, attached, VoiceBrief.note(judged, words) + screenNote, heard);
+                briefWords.put(id[0], words); briefsDue.add(id[0]);
+                if (replyIn != null) replyTo.put(id[0], replyIn);
+            }
         } catch (Exception failed) {
             t.done = clock.getAsLong(); timed(t);
             String line = VoiceBrief.failed(friendly(failed, "메인 대화의 AI를 확인해 주세요"));
@@ -1418,6 +1462,7 @@ public final class VoiceControlService extends Service {
     /** A hand-over's reply ended (the work thread): its briefing read aloud, or why it could not answer. */
     private void briefed(long reply, String words) {
         briefWords.remove(reply);
+        String app = replyTo.remove(reply);
         if (!briefsDue.remove(reply) || !running) return;
         JSONObject m = briefs.reply(store, reply);
         String state = m == null ? "" : m.optString("state");
@@ -1425,6 +1470,18 @@ public final class VoiceControlService extends Service {
         if (!"done".equals(state) || m.optString("text").isBlank()) {
             String line = VoiceBrief.failed(m == null ? "" : m.optString("text"));
             remember(words, "못 함: 맡긴 답"); handShow(line, "", VoiceControlBubble.SHOWN_MS); aloud(line);
+            return;
+        }
+        if (app != null) {
+            // The message to leave in the chat: sent by a phone job in the room open now, after a spoken yes (a friend's chat gets
+            // nothing the owner did not hear first). Its whole text stays in 메인 대화.
+            String message = m.optString("text").strip();
+            JSONObject act = obj("act", "do", "tool", "phone_job", "app", app, "request", VoiceBrief.replyJob(app, message));
+            waiting = new Held(act, words, false, SystemClock.uptimeMillis()); lastAsked = waiting;
+            String q = VoiceBrief.replyQuestion(app, message);
+            remember(words, "물어봄: " + q);
+            store.phoneLog("  · 음성조작 · 맡긴 답을 " + app + " 방에 보낼지 물어봄 · " + VoiceBrief.shown(message));
+            question(q, "");
             return;
         }
         String spoken = VoiceBrief.spoken(m.optString("text"));

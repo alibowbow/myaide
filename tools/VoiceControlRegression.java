@@ -674,7 +674,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
@@ -2125,6 +2125,38 @@ final class VoiceControlRegression {
      * page 준 put on the home screen (said with 들퍼레 heard 들펄에); 음성 대화 heard 대하, 음성조작 heard 저장; "보안 설정 점검해 줘"
      * over 휴대폰 보안 is its page; "여, 홈 화면으로 가자" over music; 내 목소리's check scored again at the end of a long utterance.
      */
+    /**
+     * 2026-12-09 23:3x, 카톡 '응사마 오동혁' 방 (a friend's photo of a laptop listing, "이거 어때보여? 램 32기가 …"): the hand-over went
+     * to the main chat with no picture and its AI said "질문과 이미지를 이 대화에서 볼 수 없어". Words that point at the screen take
+     * its picture along; an answer to leave in the chat is written by the main chat and sent after a spoken yes.
+     */
+    private static void screen1209() {
+        for (String w : new String[]{"오동혁 질문 분석해서 답변 남겨 줘", "이거 어때 보여?", "이 사진 분석해 줘", "화면에 보이는 거 읽어 줘", "카톡에 온 사진 뭐야",
+                "단톡방 질문에 답장 달아 줘", "이거 괜찮은 매물이야?", "이건 뭐야", "이 노트북 어때", "방금 온 메시지 요약해 줘", "이 차트 분석해 줘", "올라온 사진 설명해 줘", "질문에 답 좀 써 줘"})
+            check(VoiceBrief.onScreen(w), "points at the screen: " + w);
+        for (String w : new String[]{"엔비디아 주가 어때", "오늘 날씨 알려 줘", "트레이딩뷰의 실스크 차트 분석해 줘.", "나스닥 뉴스 브리핑해 줘", "엔비디아 주가 알아봐 줘",
+                "비트코인 시세 알려 줘", "LAES 실적 정리해 줘", "그거든 말이야", "같이가자", "질문 있어"})
+            check(!VoiceBrief.onScreen(w), "names no screen: " + w);
+        for (String w : new String[]{"오동혁 질문 분석해서 답변 남겨 줘", "답장 달아 줘", "이거 답장해 줘", "댓글 써 줘", "답 좀 남겨 줘", "답변 보내 줘"})
+            check(VoiceBrief.replyAsked(w), "asks for a reply in the chat: " + w);
+        for (String w : new String[]{"이거 어때 보여?", "질문에 답변해 줘", "답해 줘", "엔비디아 분석해 줘", "답변이 뭐야"})
+            check(!VoiceBrief.replyAsked(w), "asks for no reply in the chat: " + w);
+        String seen = VoiceBrief.screenNote(true, "카카오톡", "", false);
+        check(seen.contains("attached") && seen.contains("카카오톡") && seen.contains("do not say you cannot see"), seen);
+        check(!seen.contains("message to send"), "no reply asked, no message to send: " + seen);
+        String reply = VoiceBrief.screenNote(true, "카카오톡", "", true);
+        check(reply.contains("message to send") && reply.contains("Korean"), reply);
+        String not = VoiceBrief.screenNote(false, "", "은행 앱이라 찍지 않아요", true);
+        check(not.contains("could not be attached") && not.contains("은행 앱이라 찍지 않아요") && not.contains("do not guess") && !not.contains("message to send"), "not seen: why said, no reply: " + not);
+        String q = VoiceBrief.replyQuestion("카카오톡", "램 32기가에 1테라면 79만 원은 괜찮은 가격 같아. 배터리 상태만 확인해 봐!");
+        check(q.startsWith("‘램 32기가에") && q.contains("카카오톡의 지금 방에 보낼까요?") && q.endsWith("‘응 해 줘’ 하면 보낼게요"), q);
+        check(q.length() < 90, "the question stays short: " + q);
+        String job = VoiceBrief.replyJob("카카오톡", "괜찮아 보여!");
+        check(job.startsWith("카카오톡 지금 열린 방에서만 | ") && job.contains("고치지 말고 그대로") && job.contains("다른 방") && job.endsWith("보낼 글: 괜찮아 보여!"), job);
+        // The job sends: its spoken yes is still asked when it is not ours (VoiceControl.confirmFirst on a sending phone job).
+        check(VoiceControl.confirmFirst(obj("act", "do", "tool", "phone_job", "app", "카카오톡", "request", job), false), "a sending job waits for a yes");
+    }
+
     private static void record0233() throws Exception {
         SmallestWidth.Ask w = SmallestWidth.read("화면 최선업이 조금만 더 키워줄래?");
         check(w != null && SmallestWidth.Ask.UP.equals(w.how()), "최선업 is 최소 너비: " + w);

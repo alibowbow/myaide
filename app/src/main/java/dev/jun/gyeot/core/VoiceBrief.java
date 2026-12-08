@@ -92,6 +92,57 @@ public final class VoiceBrief {
     }
 
     /**
+     * Words that point at what is on the phone's screen (2026-12-09 23:3x, 카톡 '응사마 오동혁' 방, a friend's photo of a laptop
+     * listing and "이거 어때보여?": the hand-over went to the main chat with no picture, and its AI said it could not see the
+     * question or the image): 이거 · 이 사진 · 이 질문 · 화면 · 올라온 · 보이는 · 방금 온, or a question named with what to do with it.
+     * Then the screen in front goes along as a picture (VoiceControlService.hand).
+     */
+    private static final Pattern THIS = Pattern.compile("(?:^|\\s|[,.])(?:이|저|요)\\s?(?:거|것|건|게|걸)(?:를|는|도|좀)?(?![가-힣])"
+        + "|(?:^|\\s)(?:이|저|요)\\s?(?:사진|이미지|그림|글|질문|내용|메시지|문자|톡|차트|화면|상품|매물|물건|링크|기사|댓글|표|그래프|캡처|스샷)"
+        + "|(?:^|\\s)이\\s+(?!정도|시간|때|날|번|중|와중|상|후|전)[가-힣]{2,}"
+        + "|화면|스크린샷|스샷|캡처|올라온|올린\\s?(?:거|것|사진|글)|보이는|방금\\s?온|카톡에\\s?온|톡방|단톡|방에\\s?온|방의\\s?(?:질문|사진|글|메시지)");
+    private static final Pattern QUESTION = Pattern.compile("질문|물어\\s?본|물어\\s?봤");
+    private static final Pattern TO_DO = Pattern.compile("분석|답|어때|어떤지|봐|읽어|설명|요약|번역|알려|확인|평가|괜찮");
+    public static boolean onScreen(String words) {
+        if (words == null || words.isBlank()) return false;
+        String w = words.strip();
+        return THIS.matcher(w).find() || QUESTION.matcher(w).find() && TO_DO.matcher(w).find() || replyAsked(w);
+    }
+    /**
+     * Words that ask for the answer to be left in the chat on the screen ("답변 남겨 줘", "답장 달아 줘", "댓글 써 줘"): the main
+     * chat writes the message to send, and it is sent only after a spoken yes (VoiceControlService.briefed).
+     */
+    private static final Pattern REPLY = Pattern.compile("답장\\s?(?:을|를|좀)?\\s?(?:남겨|달아|보내|써|올려|해|작성)|(?:답변|답글|댓글|회신|답)\\s?(?:을|를|도|좀)?\\s?(?:좀\\s?)?(?:남겨|달아|보내|써|올려|작성)");
+    public static boolean replyAsked(String words) { return words != null && REPLY.matcher(words).find(); }
+
+    /**
+     * The note's part about the screen: its picture attached (app: the app in front, as the phone names it), or why it could not
+     * be (then the AI says so in a sentence, and guesses nothing). reply: the answer is the message to send in that chat.
+     */
+    public static String screenNote(boolean seen, String app, String why, boolean reply) {
+        String a = app == null || app.isBlank() ? "" : " (the app in front: " + app.replace('"', '\'') + ")";
+        String s = seen
+            ? " A picture of the phone's screen as the user sees it now" + a + " is attached to this message: 'this', '이거', the photo, the question or the message they mean is what it shows."
+                + " Read it, and any photo in it, and answer from it; it is the user's own screen, so do not say you cannot see it."
+            : " The user points at what is on the phone's screen, but its picture could not be attached (" + (why == null || why.isBlank() ? "the phone did not give it" : why) + ")."
+                + " Say in one sentence that you could not see the screen and why; do not guess what it shows.";
+        if (reply && seen) s += " The user asks you to answer in that chat: your answer is the message to send there, as the user would write it to the person who asked,"
+            + " in Korean, one to three short sentences with your view; no preface such as '답장:', nothing about yourself. It is also what is read aloud before the user says whether to send it.";
+        return s;
+    }
+    /** The question before a reply is sent: the message's start, and how to send it. */
+    public static String replyQuestion(String app, String message) {
+        String m = shown(message == null ? "" : message.strip().replaceAll("\\s+", " "));
+        if (m.length() > 40) m = m.substring(0, 40).strip() + "…";
+        return "‘" + m + "’ " + (app == null || app.isBlank() ? "이" : app + "의 지금") + " 방에 보낼까요? ‘응 해 줘’ 하면 보낼게요";
+    }
+    /** The phone job that sends it: in the chat open now only, the words as they are. */
+    public static String replyJob(String app, String message) {
+        String m = message == null ? "" : message.strip();
+        return (app == null || app.isBlank() ? "지금 앱" : app) + " 지금 열린 방에서만 | 입력칸에 아래 글을 고치지 말고 그대로 쓴 뒤 보내기를 한 번 누르기. 다른 방·다른 앱으로 가지 말 것. 보낼 글: " + m;
+    }
+
+    /**
      * The main chat's note for a spoken hand-over (with its instructions only: the question stays the owner's words as heard).
      * judged: the judge's reading of them, names fixed by sound ("" none), a hint and never the user's words.
      */
