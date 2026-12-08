@@ -16,7 +16,7 @@ final class KakaoDeskLog {
         DESK("톡 작업대"), HISTORY("최근 20개 가져오기"), TEXT("선택 모델로 대화 분석"), PHOTO("사진 미리보기"),
         VISION("선택 모델로 사진 분석"), LINKS("링크 가져오기"), CHROME("Chrome 열기"), APP("연결 앱 열기"),
         CARD_OPEN("원본 링크 카드 열기"), CARD_COPY("카드 실제 주소 가져오기"), BROWSER("카톡 브라우저 메뉴"), PHONE("폰유즈"), PHONE_GOAL("카톡 연속 조작"), AGENDA("약속을 캘린더에"), QUESTIONS("질문 모아 답장 초안"), CARD_PICK("카드 직접 선택"), UP("위로 스크롤"), DOWN("아래로 스크롤"), BACK("뒤로"),
-        COPY_TEXT("최근 문장 복사"), RECENT_LINKS("최근 링크 모아 열기"), RECENT_PHOTOS("최근 사진 골라 분석"),
+        COPY_TEXT("최근 문장 복사"), RECENT_LINKS("최근 링크 모아 열기"), RECENT_PHOTOS("최근 사진 골라 분석"), SCREEN("보이는 사진·화면 분석"),
         CALENDAR("카톡 달력 열기"), DATE_SEARCH("기간 본문 검색"), FILE_SEARCH("대화 TXT 검색"), SEARCH("본문 검색"), WEB("선택한 표현 웹 검색"), COPY_LINK("주소 복사"), MACRO_SAVE("매크로 저장"),
         PHONE_GPT("폰유즈 GPT 디시전"), PHONE_GEMINI("폰유즈 Gemini 디시전"), PHONE_MODEL("폰유즈 선택 모델"),
         STEP("매크로 단계"), MACROS("매크로 목록"), MACRO("매크로 실행"), NOTICES("최근 알림"), ROOM("알림 대화"), OPEN_ROOM("알림 방 열기"),
@@ -28,7 +28,7 @@ final class KakaoDeskLog {
         START("시작"), OPEN("열림"), REQUEST("열기 요청"), JUMPED("날짜 위치 확인"), SENT("요청 전달"), DONE("완료"), EMPTY("찾은 항목 없음"),
         PARTIAL("일부만 확인"), NO_ROOM("채팅방 확인 불가"), MOVED("채팅 화면 바뀜"), DISABLED("화면 보기 꺼짐"),
         OFF("알림 접근 꺼짐"), MISSING("실행할 앱 없음"), NO_KEY("AI 연결 필요"), NO_ANSWER("AI 응답 없음"),
-        UNSUPPORTED("지원하지 않는 OS"), NOT_VISIBLE("사진 위치 확인 불가"), BLOCKED("창 캡처 제한"), PHONE_OFF("폰 조작 꺼짐"), BUSY("다른 작업 실행 중"),
+        UNSUPPORTED("지원하지 않는 OS"), NOT_VISIBLE("사진 위치 확인 불가"), BLOCKED("캡처 안 됨"), PHONE_OFF("폰 조작 꺼짐"), BUSY("다른 작업 실행 중"),
         NETWORK("AI 요청 실패"), PREVIEW("사진 영역 확인 실패"), FAILED("실행 실패"), CANCEL("중단"), FLAG("직전 동작 확인"), CONTINUE("디시전에서 이어받음");
         final String label;
         State(String label) { this.label = label; }
@@ -76,7 +76,10 @@ final class KakaoDeskLog {
                     + " · 이전/다음/위치 "+(scan.backward?1:0)+"/"+(scan.forward?1:0)+"/"+(scan.indexed?1:0) : "")
                 + ids(" · 머리 id ", scan.roomNamed ? java.util.Set.of() : scan.headIds)
                 + ids(" · 목록 id ", scan.transcript && scan.roomNamed ? java.util.Set.of() : scan.listIds)
-                + ids(" · 누름 id ", scan.cards + scan.addresses > 0 ? java.util.Set.of() : scan.tapIds));
+                + ids(" · 누름 id ", scan.cards + scan.addresses > 0 ? java.util.Set.of() : scan.tapIds)
+                + (scan.photosAdopted > 0 ? " · 대화 안 다른 목록의 사진 " + scan.photosAdopted : "")
+                + (scan.photosAway > 0 ? " · 대화 밖 사진 " + scan.photosAway : "")
+                + ids(" · 사진 id ", scan.photosAdopted + scan.photosAway > 0 ? scan.photoIds : java.util.Set.of()));
         }
     }
     private static String ids(String label, java.util.Set<String> names) {

@@ -49,6 +49,31 @@ final class KakaoModels {
         String label=model.isBlank() ? "모델 선택" : WorkBook.author(engine)+" · "+new TeamRoster(store,frozen).label(engine,model);
         return new Route(engine,model,label,new ScopedModels.Answer(engine,model,frozen,false).selection());
     }
+    /** Whether this connection's client sends a JPEG photo (MainAttachments: Antigravity and Groq take words only). */
+    static boolean sees(String engine) {
+        return dev.jun.gyeot.core.BuddyPicture.sees(engine) && dev.jun.gyeot.core.MainAttachments.refusedBy(engine, dev.jun.gyeot.core.Jsons.arr(
+            dev.jun.gyeot.core.Jsons.obj("kind", WorkBook.IMAGE, "mime", "image/jpeg"))).isEmpty();
+    }
+    /**
+     * Who looks at a Kakao photo: the desk's model when it sees pictures; else, as 퍼레's photos (BuddyPicture.order), the main
+     * chat's AI when it sees, then the free and subscription ones that see (ChatGPT, Grok) that are connected. A paid key only
+     * when the user chose it for the desk or the main chat. null: no connected AI sees pictures.
+     */
+    static Route seeing(AppStore store) {
+        Route chosen = selected(store);
+        if (!chosen.model().isBlank() && store.ready(chosen.engine()) && sees(chosen.engine())) return chosen;
+        var desk = ScopedModels.frozen(store, ScopedModels.kakao(store).snapshot()); var main = ScopedModels.main(store);
+        for (String engine : dev.jun.gyeot.core.BuddyPicture.order(chosen.engine(), main.engine())) {
+            if (!store.ready(engine) || !sees(engine)) continue;
+            for (ScopedModels from : List.of(desk, main)) {
+                String model = from.model(engine);
+                if (model.isBlank()) continue;
+                return new Route(engine, model, WorkBook.author(engine) + " · " + new TeamRoster(store, from).label(engine, model),
+                    new ScopedModels.Answer(engine, model, from, false).selection());
+            }
+        }
+        return null;
+    }
     @FunctionalInterface interface Transport {
         String send(JSONObject selection, MainRequest request, Runnable guard, AtomicReference<Runnable> cancel) throws Exception;
     }

@@ -23,10 +23,16 @@ import java.util.function.Supplier;
 /** Reads the open Kakao conversation on a user tap. Each page belongs to the same room and message list. */
 final class KakaoChatScreen {
     private KakaoChatScreen() {}
-    private record Node(AccessibilityNodeInfo value, AccessibilityNodeInfo list, int row) {}
+    /** list: the transcript-like container a node belongs to; nearest: the closest list above it, which may be a grid inside a row. */
+    private record Node(AccessibilityNodeInfo value, AccessibilityNodeInfo list, int row, AccessibilityNodeInfo nearest) {}
     private record Bubble(AccessibilityNodeInfo list, int top, Message message) {}
     private record Stamp(AccessibilityNodeInfo list,int top, java.time.LocalDate date) {}
-    record Photo(Message message, Rect bounds) {}
+    /** bounds: inside the Kakao window (its own capture); screen: on the display (화면 보기's capture, the desk hidden). */
+    record Photo(Message message, Rect bounds, Rect screen) {
+        Photo(Message message, Rect bounds) { this(message, bounds, new Rect(bounds)); }
+    }
+    /** A photo seen in some list, before it is known which list is the transcript. */
+    private record Seen(Photo photo, AccessibilityNodeInfo list, int top) {}
     record Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos, List<java.time.LocalDate> dates) {
         Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos) {
             this(window, room, list, messages, links, photos, java.util.Collections.nCopies(messages.size(), null));
@@ -69,12 +75,12 @@ final class KakaoChatScreen {
         return top == null ? service.getRootInActiveWindow() : top.getRoot();
     }
     static final class Scan {
-        int nodes,lists,fields,texts,photos,cards,addresses; boolean transcript,roomNamed,roomGuessed,web,ambiguous,forward,backward,indexed;
+        int nodes,lists,fields,texts,photos,cards,addresses,photosAdopted,photosAway; boolean transcript,roomNamed,roomGuessed,web,ambiguous,forward,backward,indexed;
         /** KakaoTalk's own view id names (never text): the header, the lists and the controls in rows, for the next fix. */
-        final Set<String> headIds=new LinkedHashSet<>(), listIds=new LinkedHashSet<>(), tapIds=new LinkedHashSet<>();
+        final Set<String> headIds=new LinkedHashSet<>(), listIds=new LinkedHashSet<>(), tapIds=new LinkedHashSet<>(), photoIds=new LinkedHashSet<>();
         void clear() {
-            nodes=lists=fields=texts=photos=cards=addresses=0; transcript=roomNamed=roomGuessed=web=ambiguous=forward=backward=indexed=false;
-            headIds.clear(); listIds.clear(); tapIds.clear();
+            nodes=lists=fields=texts=photos=cards=addresses=photosAdopted=photosAway=0; transcript=roomNamed=roomGuessed=web=ambiguous=forward=backward=indexed=false;
+            headIds.clear(); listIds.clear(); tapIds.clear(); photoIds.clear();
         }
         void head(AccessibilityNodeInfo n) { add(headIds,n.getViewIdResourceName(),10); }
         void list(AccessibilityNodeInfo n) {
@@ -82,6 +88,7 @@ final class KakaoChatScreen {
             add(listIds,id!=null?id:String.valueOf(n.getClassName()).replaceAll(".*[.$]","").toLowerCase(java.util.Locale.ROOT),6);
         }
         void tap(AccessibilityNodeInfo n) { add(tapIds,n.getViewIdResourceName(),10); }
+        void photo(AccessibilityNodeInfo n) { add(photoIds,n.getViewIdResourceName(),6); }
         private static void add(Set<String> into,String id,int most) {
             String name=dev.jun.gyeot.core.KakaoRoomGuess.idName(id);
             if (!name.isEmpty() && into.size()<most) into.add(name);
@@ -106,11 +113,11 @@ final class KakaoChatScreen {
     static Page read(AccessibilityNodeInfo root) { return read(root, null, false); }
     static Page read(AccessibilityNodeInfo root, Scan scan, boolean layoutOnly) {
         if (root == null || !KakaoDeskCore.PKG.contentEquals(String.valueOf(root.getPackageName()))) return null;
-        ArrayDeque<Node> queue = new ArrayDeque<>(); queue.add(new Node(root, null, -1));
+        ArrayDeque<Node> queue = new ArrayDeque<>(); queue.add(new Node(root, null, -1, null));
         List<Bubble> bubbles = new ArrayList<>(); List<Photo> photos = new ArrayList<>(); Set<String> links = new LinkedHashSet<>();
         List<Stamp> stamps = new ArrayList<>();
         var evidence=new java.util.HashMap<AccessibilityNodeInfo,Integer>();
-        var photoLists=new java.util.IdentityHashMap<Photo,AccessibilityNodeInfo>();
+        List<Seen> seen = new ArrayList<>();
         var heads=new ArrayList<dev.jun.gyeot.core.KakaoRoomGuess.Text>();
         String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); boolean composer = false;
         Rect window = new Rect(); root.getBoundsInScreen(window);
@@ -127,7 +134,10 @@ final class KakaoChatScreen {
             if (list!=null && KakaoTimeline.auxiliary(list)) continue;
             if (KakaoChatPreview.replyDecoration(n.getViewIdResourceName())) continue;
             int row = item.row();
-            if (list != null && n.getCollectionItemInfo() != null) row = n.getCollectionItemInfo().getRowIndex();
+            // A row of the transcript itself, never of a grid inside one (several photos sent at once are a grid of their own:
+            // its 0, 1, 2 … would have named every photo after the first rows of the room).
+            if (list != null && n.getCollectionItemInfo() != null && (item.nearest() == null || item.nearest().equals(list)))
+                row = n.getCollectionItemInfo().getRowIndex();
             String id = n.getViewIdResourceName();
             // A date divider by its id or heading, or any other row text that is a whole date line ("2024년 5월 17일 금요일"):
             // KakaoPeriod.date never reads a date out of a sentence, and a message bubble is never a divider.
@@ -153,8 +163,9 @@ final class KakaoChatScreen {
                 // The attachment's local bounds, never the whole message row (which may also contain a sender or caption).
                 Rect local = new Rect();
                 if (android.os.Build.VERSION.SDK_INT >= 34) n.getBoundsInWindow(local);
-                var attachment=new Photo(photo,local); photos.add(attachment); photoLists.put(attachment,list); if (scan != null) scan.photos++;
-                bubbles.add(new Bubble(list,at.top, photo));
+                if (local.isEmpty()) { local.set(at); local.offset(-window.left, -window.top); }
+                seen.add(new Seen(new Photo(photo, local, new Rect(at)), list, at.top));
+                if (scan != null) { scan.photos++; scan.photo(n); }
             } else if (list != null && !n.isEditable() && !at.isEmpty() && Rect.intersects(at, window) && KakaoChatPreview.messageId(id)) {
                 CharSequence text=layoutOnly?null:n.getText();
                 if (!layoutOnly && (text==null || text.length()==0)) text=n.getContentDescription();
@@ -170,8 +181,9 @@ final class KakaoChatScreen {
                     bubbles.add(new Bubble(list,at.top, new Message(row, body, "", List.copyOf(localLinks))));
                 }
             }
+            AccessibilityNodeInfo nearest = KakaoLinkScreen.isList(n) ? n : item.nearest();
             for (int i = 0; i < n.getChildCount() && queue.size() < 600; i++) {
-                var child = n.getChild(i); if (child != null) queue.addLast(new Node(child, list, row));
+                var child = n.getChild(i); if (child != null) queue.addLast(new Node(child, list, row, nearest));
             }
         }
         AccessibilityNodeInfo messages=KakaoTimeline.best(evidence);
@@ -183,7 +195,20 @@ final class KakaoChatScreen {
             if (scan!=null) scan.roomGuessed=!room.isEmpty();
         }
         bubbles.removeIf(b -> !messages.equals(b.list())); stamps.removeIf(stamp -> !messages.equals(stamp.list()));
-        photos.removeIf(photo -> !messages.equals(photoLists.get(photo)));
+        // A photo in the transcript; or one Kakao put in a list of its own that lies inside the transcript (준의 기록: "사진 2"
+        // on the screen, "(사진 0개)" in the twenty read). Such a one has no row of the room, so it is found again by sight only.
+        // A photo outside the transcript (an album strip under it, a banner above) is not a message.
+        Rect box = new Rect(); messages.getBoundsInScreen(box);
+        for (Seen s : seen) {
+            Photo photo = s.photo();
+            if (!messages.equals(s.list())) {
+                if (!box.contains(photo.screen().centerX(), photo.screen().centerY())) { if (scan != null) scan.photosAway++; continue; }
+                var m = photo.message();
+                photo = new Photo(new Message(-1, m.text(), m.photoId().startsWith("visible:") ? m.photoId() : "visible:" + m.photoId()), photo.bounds(), photo.screen());
+                if (scan != null) scan.photosAdopted++;
+            }
+            photos.add(photo); bubbles.add(new Bubble(messages, s.top(), photo.message()));
+        }
         links.clear(); for (var bubble:bubbles) links.addAll(bubble.message().links());
         bubbles.sort(Comparator.comparingInt(Bubble::top));
         stamps.sort(Comparator.comparingInt(Stamp::top));
