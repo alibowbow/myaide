@@ -101,8 +101,11 @@ public class OpenAiVoiceTests {
         assertNotNull("the sign-in shown", text(decor, "ChatGPT 구독 (Codex 로그인)"));
         assertNotNull("실시간 모델 row", text(decor, "GPT 실시간 모델"));
         assertNotNull("the default model", text(decor, "GPT Realtime 2.1 · 추론·도구 결합 · 기본"));
-        assertNotNull("통역 엔진 row", text(decor, "통역 엔진"));
-        assertNotNull("Gemini by default", text(decor, "Gemini 4 Live Translate · 기본"));
+        // 통역 · 받아쓰기 is a page of its own (준: "통역과 받아쓰기 등은 따로").
+        assertNull("no 통역 엔진 on 음성 대화 · 조작", text(decor, "통역 엔진"));
+        View interpret = page("interpret");
+        assertNotNull("통역 엔진 row", text(interpret, "통역 엔진"));
+        assertNotNull("Gemini by default", text(interpret, "Gemini 4 Live Translate · 기본"));
         assertTrue("GPT-Live opens on the sign-in", store.gptLiveOpens());
 
         // 준 picks the API key and mini: the socket names mini, GPT-Live does not open, the newest voices are not offered.
@@ -119,13 +122,14 @@ public class OpenAiVoiceTests {
         decor = page("voice");
         assertNotNull("the key shown", text(decor, "OpenAI API 키로 연결해요"));
         assertNotNull("mini shown", text(decor, "GPT Realtime 2.1 mini · 더 싸고 빠름"));
-        assertNotNull("GPT 통역 shown", text(decor, "GPT Realtime Translate · OpenAI API 키"));
-        assertNotNull("what GPT 통역 does not do, said", text(decor, "GPT 통역은 13개 언어로 옮겨요"));
         assertNull("the voice's own key row is the sign-in's, not the key's", text(decor, "OpenAI API 키 (선택)"));
         assertNull("no ‘최신’ voice on the key", find(decor, x -> x instanceof TextView t && x.isShown() && t.getText().toString().contains("· 최신")));
         View link = text(decor, "GPT 음성 연결"); showRow(decor, link); settle(shown);
         shot(decor, "openai_voice_gpt" + suffix);
         assertNotNull("the engine's footer names the key and the model", text(decor, "GPT 음성을 OpenAI API 키로 GPT Realtime 2.1 mini로 대화해요"));
+        decor = page("interpret");
+        assertNotNull("GPT 통역 shown", text(decor, "GPT Realtime Translate · OpenAI API 키"));
+        assertNotNull("what GPT 통역 does not do, said", text(decor, "GPT 통역은 13개 언어로 옮겨요"));
         View engine = text(decor, "GPT 통역은 13개 언어로 옮겨요"); showRow(decor, engine); settle(shown);
         shot(decor, "openai_voice_interpreter" + suffix);
 
@@ -140,7 +144,7 @@ public class OpenAiVoiceTests {
         store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_GPT).commit();
         decor = page("control");
         View chosen = text(decor, "GPT Transcribe · OpenAI API 키"); assertNotNull("GPT Transcribe chosen", chosen);
-        View key = text(decor, "OpenAI API 키"); assertNotNull("its key row", key);
+        View key = find(decor, x -> x instanceof TextView t && x.isShown() && t.getText().toString().equals("OpenAI API 키")); assertNotNull("its key row", key);
         assertNotNull("what it is told", text(decor, "앞 화면 앱·차트 봉·자주 가는 곳을 키워드로"));
         showRow(decor, key); settle(shown);
         shot(decor, "openai_voice_control" + suffix);

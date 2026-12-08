@@ -919,6 +919,12 @@ if __name__ == '__main__':
     decisions.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', decisions, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DecisionsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (decisions, *jars))), 'dev.jun.gyeot.core.DecisionsRegression'])
+    # 음성 대화 · 조작 as one (core/DecisionChoice, core/TalkSpoken): 폰 조작 디시전 with each voice and key (AUTO pairs GPT's voice
+    # with GPT 디시전, never the paid key by itself), and the words said in a talk that change its model, level, voice or decision.
+    talk_voice = BUILD / 'talk-voice-checks'
+    talk_voice.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', talk_voice, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TalkVoiceRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (talk_voice, *jars))), 'dev.jun.gyeot.core.TalkVoiceRegression'])
     # OpenAI API as its own AI (WorkBook.OPENAI, core/OpenAiApiModels): the models ChatGPT's plan lacks first, the plan's marked,
     # snapshots folded and ids named; a GPT for labels and the judge, never on an automatic team, paid on the key, said "api".
     openai_api = BUILD / 'openai-api-checks'

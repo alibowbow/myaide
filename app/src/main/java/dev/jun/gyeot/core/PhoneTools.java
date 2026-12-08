@@ -94,11 +94,12 @@ public final class PhoneTools {
     public static JSONArray declarations(String provider, boolean decisions) {
         if (CHATGPT.equals(provider(provider)) || !decisions) return declarations(provider);
         JSONArray result = declarations();
-        result.put(function(TASK, "Hand a phone task of several steps (open an app, find something, type and send) to the fast on-device controller. "
-            + "Pass the user's goal; the app to use when you know it; and the exact text to type when the task needs typing, written in full (a message, a search). "
-            + "It returns what it did. A result with outcome handed_back (ok false, finished false) means it stopped there, unfinished: blocked says why, done what ran, screen_after is the current screen. "
+        result.put(function(TASK, "Do something on the phone: open or close an app, go home or back, change the volume or the brightness, tap something on the screen, send a message, search inside an app, or a task of several steps. "
+            + "Call it at once, with no phone_status or phone_screen first: pass the user's own words as request, the app when you know it, and the exact text to type when there is typing (a message, a search), written in full. "
+            + "Plain commands are done at once on the phone; a task of several steps runs on the fast on-device controller. It returns what it did. "
+            + "A result with outcome handed_back (ok false, finished false) means it stopped there, unfinished: blocked says why, done what ran, screen_after is the current screen. "
             + "Go on yourself at once with phone_action on screen_after's snapshot_id (no phone_screen first), without repeating its moves, and never say the task is done.",
-            obj("request", obj("type", "STRING", "description", "The user's phone goal in one sentence"),
+            obj("request", obj("type", "STRING", "description", "The user's own words for the phone goal, in one sentence"),
                 "app", obj("type", "STRING", "description", "App label or package to open first, when known"),
                 "text", obj("type", "STRING", "description", "The exact text to type, when the task needs typing")), "request"));
         return result;
@@ -164,8 +165,9 @@ public final class PhoneTools {
     /** As below; decisions tells Gemini to hand tasks of several steps to phone_task first. */
     public static String instructions(String provider, boolean decisions) {
         if (CHATGPT.equals(provider(provider)) || !decisions) return instructions(provider);
-        return instructions(provider) + " Fast phone control is on: for a phone task of several steps (not playing a song or a video: that is " + PlayRequest.FUNCTION + ") call phone_status, then phone_task with the goal, the app and any text to type, "
-            + "instead of reading and tapping yourself; use phone_screen and phone_action yourself for a single obvious step, or to go on from screen_after when phone_task's outcome is handed_back."
+        return instructions(provider) + " Fast phone control is on: for anything to do on the phone (not playing a song or a video: that is " + PlayRequest.FUNCTION + "; not a quick setting, an alarm or navigation, which have their own tools) "
+            + "call phone_task at once, with no phone_status or phone_screen first, passing the user's own words, the app and any text to type: plain commands (open or close an app, home, back, volume, brightness, a tap) are done in a moment, a task of several steps runs by itself. "
+            + "Use phone_screen and phone_action yourself only to go on from screen_after when phone_task's outcome is handed_back."
             + MACROS;
     }
     /** The user's saved macros and the routes learned from earlier tasks run inside phone_task with no AI turn: it needs the app and the text. */

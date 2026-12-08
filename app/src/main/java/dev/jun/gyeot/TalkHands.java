@@ -1,0 +1,124 @@
+package dev.jun.gyeot;
+
+import android.content.Context;
+import dev.jun.gyeot.core.DecisionChoice;
+import dev.jun.gyeot.core.DecisionPhone;
+import dev.jun.gyeot.core.VoiceControl;
+import dev.jun.gyeot.core.VoiceDecision;
+import dev.jun.gyeot.core.VoiceWords;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.json.JSONObject;
+
+/**
+ * 음성 대화's phone use the way 음성조작 does it (준, 2026-12-07: "지금 음성대화에선 폰유즈가 느리거든 그게 음성조작모드의 방법을
+ * 제대로 활용을 안 한 것 같아"). Before, the talk model drove every phone step itself — phone_status, phone_screen, phone_action,
+ * phone_screen again — one model turn each, so "카톡 열어 줘" took three or four turns before a word. Now the talk model hands the
+ * user's words to phone_task once, and the phone decides as 음성조작 does: first on the phone with no AI (VoiceWords.local: open or
+ * close an app by its name, home, back, recent apps, the volume, the brightness, the flashlight, the screen's direction, a quick
+ * setting, the LP page, a website, the end of road guidance), then one pick of the 폰 조작 디시전 chosen for this voice
+ * (Decisions: Gemini 디시전 or GPT 디시전, whichever company the voice is) among the same choices plus what the screen in front
+ * shows, and BuddyActs does it — the runner 음성조작 and 퍼레 share, with its gates. A task of several steps, a send, a call, a
+ * message, an alarm or anything the decision is not sure of is not done here: phone_task goes on as before (macros, then the
+ * decision step by step), and the talk model asks before a send.
+ */
+final class TalkHands {
+    private TalkHands() {}
+
+    /** What is done here: quick and undone in a moment, nothing that sends, calls, pays or writes. */
+    static final Set<String> TOOLS = Set.of("open_app", "close_app", "phone_key", "volume", "brightness", "torch", "rotation", "video_fullscreen",
+        "media", "phone_setting", "home_page", "open_url", "youtube_channel", "navigate_end", "browser_tab", "self_open", "tap");
+
+    /** What was done: act (with "tool"), the line BuddyActs said, ok when it did it, by "말에서 바로" or the decision's name. */
+    record Done(JSONObject act, String line, boolean ok, String by) {
+        JSONObject result() {
+            return dev.jun.gyeot.core.Jsons.obj("ok", ok, "finished", ok, "outcome", ok ? "done_on_phone" : "not_done", "done", line, "by", by,
+                "say", ok ? "The app already did it on the phone. Say it in a few words; do not call a phone tool for it again." : "It could not be done: say why in one sentence.");
+        }
+    }
+
+    /** Seams: what runs an act and what reads the screen in front (tests put their own). */
+    interface Runner { BuddyVoice.Outcome run(Context c, JSONObject act, String words, boolean overlay); }
+    static volatile Runner runner = (c, act, words, overlay) -> BuddyActs.run(c, act, words, overlay, false, null, false);
+    static volatile java.util.function.BiFunction<Context, String, JSONObject> screens = TalkHands::screen;
+    static volatile java.util.function.BiFunction<Context, JSONObject, JSONObject> taps = TalkHands::tap;
+    static volatile java.util.function.Function<Context, List<VoiceDecision.App>> apps = VoiceControlService::launcherApps;
+
+    /**
+     * The words done at once, or null when they are not for here (phone_task then goes on as before). Not on the main thread.
+     * playing: something plays (a bare 멈춰 is the music's then). navigating: road guidance runs. overlay: an activity may be started.
+     */
+    static Done quick(Context c, AppStore store, String words, DecisionChoice.Resolved decision, boolean playing, boolean navigating, boolean overlay,
+                      AtomicReference<Runnable> cancel) {
+        String said = words == null ? "" : words.strip();
+        if (said.length() < 2) return null;
+        // 1. On the phone, with no AI: 음성조작's own reading of the words.
+        List<dev.jun.gyeot.core.SavedPlaces.Saved> places;
+        try { places = store.savedPlaces(); } catch (RuntimeException unreadable) { places = List.of(); }
+        VoiceWords.Local local = VoiceWords.local(said, false, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(c, name, exact), List.of(), HomeActivity.lpInFront());
+        if ("do".equals(local.kind()) && local.act() != null) {
+            Done d = act(c, store, local.act(), said, playing, overlay, "말에서 바로");
+            if (d != null) return d;
+        }
+        // 2. One pick of the 폰 조작 디시전 among what the phone offers (VoiceDecision), the screen in front included.
+        DecisionPhone.Client client = Decisions.client(store, decision, UsageLedger.VOICE, cancel);
+        if (client == null) return null;
+        JSONObject screen = PhoneService.connected() && PhoneService.gate.armed() ? screens.apply(c, said) : null;
+        List<VoiceDecision.App> launcher;
+        try { launcher = apps.apply(c); } catch (RuntimeException unreadable) { launcher = List.of(); }
+        VoiceDecision.Options options = VoiceDecision.options(said, launcher, screen, new java.util.ArrayList<>(dev.jun.gyeot.core.QuickToggles.ids()), navigating, "", false);
+        String input = "음성 대화 중에 주인이 폰에 시킨 말: “" + said + "”" + (playing ? "\n지금 음악이나 영상이 나오고 있어요." : "") + (navigating ? "\n지금 길안내 중이에요." : "");
+        long started = System.nanoTime();
+        JSONObject response;
+        try { response = client.decide(VoiceDecision.request(input, options)); }
+        catch (Exception failed) {
+            store.phoneLog("  · 음성 대화 · " + Decisions.name(decision) + "가 답하지 못함 · " + MyTubeActivity.friendly(failed, failed.getClass().getSimpleName()));
+            return null;
+        }
+        VoiceDecision.Choice choice = VoiceDecision.choice(response, options);
+        store.phoneLog("  · 음성 대화 · " + Decisions.name(decision) + " · " + VoiceDecision.log(choice) + " · " + (System.nanoTime() - started) / 1_000_000 + "ms");
+        if (choice.unsure() || choice.act() == null) return null;
+        JSONObject act = choice.act();
+        if ("tap".equals(act.optString("act"))) {
+            JSONObject tap = dev.jun.gyeot.core.Jsons.copy(act); dev.jun.gyeot.core.Jsons.put(tap, "tool", "tap"); dev.jun.gyeot.core.Jsons.put(tap, "request", said);
+            if (VoiceControl.confirmFirst(tap, playing)) return null;
+            JSONObject done = taps.apply(c, tap);
+            boolean ok = done != null && done.optBoolean("ok");
+            return new Done(tap, "‘" + tap.optString("label") + (ok ? "’ 눌렀어요" : "’ 못 눌렀어요"), ok, Decisions.name(decision));
+        }
+        if (!"do".equals(act.optString("act"))) return null;
+        return act(c, store, act, said, playing, overlay, Decisions.name(decision));
+    }
+
+    /** One act through BuddyActs when it is one done here and needs no yes first; null otherwise. */
+    private static Done act(Context c, AppStore store, JSONObject chosen, String words, boolean playing, boolean overlay, String by) {
+        JSONObject meant = VoiceWords.meant(chosen, words);
+        String tool = meant.optString("tool");
+        if (!TOOLS.contains(tool)) return null;
+        if (VoiceControl.confirmFirst(meant, playing, words, false)) return null;
+        BuddyVoice.Outcome o;
+        try { o = runner.run(c, meant, words, overlay); }
+        catch (RuntimeException failed) { store.phoneLog("  · 음성 대화 · 바로 하기 실패 · " + tool + " · " + failed); return null; }
+        if (o == null) return null;
+        // A question back ("…맞출까?"): the talk asks it, not this.
+        if (o.confirm() != null) return null;
+        String line = o.say() == null ? "" : o.say().strip();
+        store.phoneLog("  · 음성 대화 · " + by + " · " + tool + (o.missed() ? " 못 함" : " 함") + (line.isEmpty() ? "" : " · " + line));
+        return new Done(meant, line, !o.missed(), by);
+    }
+
+    private static JSONObject screen(Context c, String words) { return phone("phone_screen", new JSONObject(), words, 1_500); }
+    private static JSONObject tap(Context c, JSONObject tap) {
+        return phone("phone_action", dev.jun.gyeot.core.Jsons.obj("action", "tap", "snapshot_id", tap.optString("snapshot_id"), "element", tap.optString("element")), tap.optString("request"), 4_000);
+    }
+    private static JSONObject phone(String tool, JSONObject args, String words, long waitMs) {
+        try {
+            long ticket = PhoneService.gate.ticket();
+            java.util.concurrent.CompletableFuture<JSONObject> done = new java.util.concurrent.CompletableFuture<>();
+            PhoneService.run(tool, args, ticket, () -> {}, words, false, done::complete);
+            JSONObject got = done.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return got != null && got.optBoolean("ok") ? got : null;
+        } catch (Exception unread) { return null; }
+    }
+}

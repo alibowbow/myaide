@@ -67,11 +67,13 @@ public class SettingsFindTests {
         for (String q : new String[] {"내 목소리", "내목소리"})
             assertTrue(q + ": " + titles(q), titles(q).contains("내 목소리만 듣기") && titles(q).contains("내 목소리 등록"));
         assertEquals("목소리 등록", "내 목소리 등록", titles("목소리 등록").get(0));
-        // '목소리' alone still lists 목소리와 대화 first, and 내 목소리만 듣기 inside the shown results.
-        assertEquals("목소리와 대화", titles("목소리").get(0));
-        assertTrue(titles("목소리").toString(), titles("목소리").contains("내 목소리만 듣기"));
-        // Other words for it: the page.
-        for (String q : new String[] {"화자", "목소리 인식", "옆 사람"}) assertTrue(q + ": " + titles(q), titles(q).contains("음성조작 모드"));
+        // '목소리' alone lists the voice's rows and 음성 대화 · 조작 (목소리와 대화 and 음성조작 모드 in one page now).
+        assertTrue(titles("목소리").toString(), titles("목소리").contains("음성 대화 · 조작") && titles("목소리").contains("내 목소리만 듣기"));
+        // Other words for it, and the old pages' names: the page.
+        for (String q : new String[] {"화자", "목소리 인식", "옆 사람", "목소리와 대화", "음성조작 모드", "디시전"}) assertTrue(q + ": " + titles(q), titles(q).contains("음성 대화 · 조작"));
+        // 통역 · 받아쓰기 apart (준: "통역과 받아쓰기 등은 따로").
+        assertEquals("통역 · 받아쓰기", titles("통역").get(0));
+        assertEquals("폰 조작 디시전", titles("디시전").get(0));
         // 퍼레's own 내 목소리 is outside 설정: a guide says where.
         SettingsIndex.Result buddy = SettingsIndex.find("내 목소리").stream().filter(r -> r.entry().kind() == SettingsIndex.Kind.GUIDE).findFirst().orElse(null);
         assertNotNull("퍼레's voice: " + titles("내 목소리"), buddy);

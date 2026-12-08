@@ -63,6 +63,12 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
          */
         default boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) { return false; }
         /**
+         * A hand-off the app looks at first, the 음성조작 way (TalkHands: the words on the phone, then one pick of the 폰 조작
+         * 디시전): done gets the result once (any thread), or null when it is not for here (the hands do it then). Main thread;
+         * false when the app does not look at all.
+         */
+        default boolean quick(String words, java.util.function.Consumer<JSONObject> done) { return false; }
+        /**
          * An answer of GPT-Live's hands, before the voice says anything of it (GPT-Live speaks in real time, so its sound is
          * never held for a check: the answer is). said.result gets what the voice is to say, once; said.meanwhile a short word
          * while a check takes a while. Nothing at all when the hands are to go on (a progress line): their next answer comes

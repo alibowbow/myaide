@@ -227,20 +227,12 @@ final class BuddyReact {
     interface Decider { JSONObject decide(JSONObject body) throws Exception; }
     static volatile java.util.function.Function<AppStore, Map.Entry<String, Decider>> deciders = BuddyReact::decider;
     private static Map.Entry<String, Decider> decider(AppStore store) {
-        String gemini = "";
-        try { String k = store.secrets.get(); gemini = k == null || k.isBlank() ? store.secrets.workKey() : k; } catch (Exception unreadable) { /* none */ }
-        if (gemini != null && !gemini.isBlank()) { String key = gemini; return Map.entry("Gemini 디시전", body -> GeminiDecisions.decide(key, body, null)); }
-        if (GptDecisions.usable(store)) {
-            String key = GptDecisions.key(store);
-            if (!key.isBlank()) return Map.entry("GPT 디시전", body -> {
-                JSONObject response = GptDecisions.decide(key, body, null);
-                // Its input tokens go on OpenAI API's bill (VoiceControlService the same way; the output is free).
-                JSONObject told = response.optJSONObject("usage"); long in = told == null ? -1 : told.optLong("input_tokens", -1);
-                if (in >= 0) UsageLedger.count(store, UsageLedger.BUDDY, dev.jun.gyeot.core.WorkBook.OPENAI, dev.jun.gyeot.core.OpenAiDecisions.MODEL, new dev.jun.gyeot.core.Usage(in, 0L, null, 0L, null, in));
-                return response;
-            });
-        }
-        return null;
+        // 폰 조작 디시전 (Decisions), the one choice: Gemini 디시전 with a Gemini key; GPT 디시전 only when 준 chose it (its key is
+        // paid: it was picked by itself here before, against "저절로 쓰지 않아요").
+        dev.jun.gyeot.core.DecisionChoice.Resolved choice = Decisions.resolveQuiet(store);
+        dev.jun.gyeot.core.DecisionPhone.Client client = Decisions.client(store, choice, UsageLedger.BUDDY, null);
+        if (client == null) return null;
+        return Map.entry(Decisions.name(choice), client::decide);
     }
     /** Runs an act (tests count them). */
     static volatile java.util.function.BiFunction<Context, JSONObject, String> runner = (c, a) -> {

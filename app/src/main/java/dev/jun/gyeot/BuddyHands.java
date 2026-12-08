@@ -354,9 +354,10 @@ final class BuddyHands {
             if (!PhoneService.connected()) throw new Refused("앱 화면을 대신 조작하려면 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 줘. 켜고 다시 말해 주면 바로 할게.", "accessibility");
             if (!store.phoneControl()) throw new Refused("‘음성 비서의 폰 조작 허용’이 꺼져 있어. 켜 주면 바로 할게.", "settings:phone");
             boolean gpt = store.openai.connected() && !store.openai.model().isBlank();
-            // Gemini 디시전 only when 준 turned it on (its key is paid): never picked because GPT is not connected.
-            boolean decisions = store.phoneDecisions();
-            if (!decisions && !gpt) throw new Refused("화면을 보고 조작할 AI가 아직 없어. ChatGPT를 연결하거나, 설정에서 ‘Gemini 디시전으로 빠르게 조작’을 켜 줘.", "settings:chatgpt");
+            // 폰 조작 디시전 (설정 → 음성 대화·조작, Decisions): Gemini 디시전 or GPT 디시전 as 준 chose, AUTO with a Gemini key.
+            dev.jun.gyeot.core.DecisionChoice.Resolved choice = Decisions.resolveQuiet(store);
+            boolean decisions = choice.on();
+            if (!decisions && !gpt) throw new Refused("화면을 보고 조작할 AI가 아직 없어. ChatGPT를 연결하거나, 설정 → 음성 대화·조작에서 ‘폰 조작 디시전’을 골라 줘.", "settings:voice");
             boolean[] armedHere = {false};
             try { onMain(() -> { if (!PhoneService.gate.armed()) { PhoneService.arm(); armedHere[0] = true; } return null; }); }
             catch (Exception off) { throw new Refused("폰 조작을 켜지 못했어. " + message(off, ""), "settings:phone"); }
@@ -374,13 +375,14 @@ final class BuddyHands {
             // Decision's goal is the owner's words (and the tidied request) only: the boundary sentence is for a model that reads
             // instructions, and as part of the goal it read as something to look for on the screen. PhoneService's gate enforces it.
             String plain = heard + (request.equals(heard) ? "" : "\n(정리: " + request + ")");
-            Thread t = new Thread(() -> runPhone(c, store, job, control, abort, dev.jun.gyeot.core.PhoneAgent.clip(task), heard, app, decisions, armedHere[0], dev.jun.gyeot.core.PhoneAgent.clip(plain)), "gyeot-buddy-phone");
+            Thread t = new Thread(() -> runPhone(c, store, job, control, abort, dev.jun.gyeot.core.PhoneAgent.clip(task), heard, app, decisions ? choice : null, armedHere[0], dev.jun.gyeot.core.PhoneAgent.clip(plain)), "gyeot-buddy-phone");
             t.setDaemon(true); t.start();
         }
         /** Gemini Decisions for a phone job (tests put their own: never Gemini there). */
         static java.util.function.BiFunction<String, AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> decisionClient = GeminiDecisions::client;
         private static void runPhone(Context c, AppStore store, BuddyJobs.Job job, dev.jun.gyeot.core.PhoneGate.Task control, AtomicReference<Runnable> abort,
-                                     String task, String goal, String app, boolean decisions, boolean armedHere, String decisionGoal) {
+                                     String task, String goal, String app, dev.jun.gyeot.core.DecisionChoice.Resolved choice, boolean armedHere, String decisionGoal) {
+            boolean decisions = choice != null && choice.on();
             String who = decisions ? "디시전" : "GPT";
             store.phoneLog("● 퍼레 폰 작업 · " + who + (app.isEmpty() ? "" : " · " + app));
             java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger(), refused = new java.util.concurrent.atomic.AtomicInteger(), forbidden = new java.util.concurrent.atomic.AtomicInteger();
@@ -393,7 +395,7 @@ final class BuddyHands {
             // goes on in the same run when 준's ChatGPT subscription is connected (never an API key), as on a voice call
             // (DecisionPhone.Takeover). With none, the hand-back ends the job as not done, with why.
             dev.jun.gyeot.core.DecisionPhone.Model decision = decisions
-                ? new dev.jun.gyeot.core.DecisionPhone.Model(decisionClient.apply(decisions ? secret(store) : "", abort), decisionGoal, "", line -> store.phoneLog("  · " + line)) : null;
+                ? new dev.jun.gyeot.core.DecisionPhone.Model(choice.gpt() ? Decisions.client(store, choice, UsageLedger.BUDDY, abort) : decisionClient.apply(Decisions.geminiSecret(store), abort), decisionGoal, "", line -> store.phoneLog("  · " + line)) : null;
             java.util.function.Supplier<dev.jun.gyeot.core.PhoneAgent.Model> next = () -> {
                 try {
                     if (!store.openai.connected() || !store.openai.usesPlan() || store.openai.model().isBlank()) return null;

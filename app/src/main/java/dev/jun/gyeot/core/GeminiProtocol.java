@@ -107,7 +107,7 @@ public final class GeminiProtocol {
     /** Prebuilt Live voices. The empty entry keeps the model's default voice and sends no speechConfig. */
     /**
      * The Live API's 30 prebuilt voices (its voice_name), female-sounding ones first; "" lets the model choose. Labels with
-     * Google's own one-word characteristics are MainActivity.VOICE_LABELS, in this order.
+     * Google's own one-word characteristics are TalkChoices.VOICE_LABELS, in this order.
      */
     public static final String[] VOICES = {"", "Aoede", "Leda", "Zephyr", "Kore", "Sulafat", "Achernar", "Vindemiatrix", "Despina", "Callirrhoe", "Autonoe", "Erinome", "Laomedeia", "Gacrux", "Pulcherrima", "Puck", "Charon", "Fenrir", "Orus", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Algenib", "Rasalgethi", "Alnilam", "Schedar", "Achird", "Zubenelgenubi", "Sadachbia", "Sadaltager"};
     public static final int PERSONA_LIMIT = 1000, VOICE_STYLE_LIMIT = 300;
@@ -455,7 +455,7 @@ public final class GeminiProtocol {
         String style = options.voiceStyle == null ? "" : options.voiceStyle.strip();
         if (style.length() > VOICE_STYLE_LIMIT) style = style.substring(0, VOICE_STYLE_LIMIT);
         // A chosen speaking style replaces the default calm tone instead of competing with it.
-        String assistant = "You are " + Brand.called(options.assistantName) + ", a " + (style.isEmpty() ? "calm " : "") + "Korean-speaking voice assistant. The user is freely using other phone apps while you work, so speak briefly and naturally, usually in one to three sentences." + DO_NOT_PROMISE + clock
+        String assistant = "You are " + Brand.called(options.assistantName) + ", a " + (style.isEmpty() ? "calm " : "") + "Korean-speaking voice assistant. The user is freely using other phone apps while you work, so speak briefly and naturally, usually in one to three sentences." + DO_NOT_PROMISE + TALK_SETTINGS + clock
             + " Answer concise questions directly" + (options.search ? ". You have the Google Search tool: when a question touches anything current or checkable (news, weather, prices, schedules, sports, people, places, products, or facts that may have changed), search first and answer from the results; never say you cannot search or browse"
                 : options.searchDelegate ? ". Google Search is reached through the search_web function in this session: when a question touches anything current or checkable (news, weather, prices, schedules, sports, people, places, products, or facts that may have changed), call search_web first and answer from its result; never say you cannot search or browse"
                 : options.chatgpt && options.chatgptSearch ? "; Google Search is unavailable in this session, so for anything current enqueue_task with engine analysis, because " + options.analyst + " can search the web, instead of saying you cannot check"
@@ -541,6 +541,13 @@ public final class GeminiProtocol {
         + " that does it, or say the content itself; if a function failed or none can do it, say so plainly once instead of promising again."
         + " When the user asks you to teach, explain or tell something, or says your answer was too short, give the content itself now at the length it needs."
         + " Speak Korean, also when the user greets you in English (\"Hi\"); another language only when they ask you to speak it.";
+    /**
+     * Words that change this talk's own settings (core/TalkSpoken: its voice model or thinking level, its voice, 폰 조작 디시전) are
+     * done by the app itself before the voice answers (준: "내가 음성지시를 내려도 모댈 변경을 해줘야하고"): a model or voice
+     * change reconnects with the new one, which then says one short line (SETTINGS_APPLIED).
+     */
+    public static final String TALK_SETTINGS = " When the user asks to change your voice, your voice model (Gemini Live, GPT 음성, Grok 음성), your thinking level or the phone decision model (폰 조작 디시전, 디시전),"
+        + " the app changes it by itself at once: answer with only a few words such as 네, 바꿀게요, and never say you cannot. If the app could not, a note that begins with [" + Brand.NAME + "] (자동 안내) tells you why; say that briefly.";
     /** Turns an already-redacted socket/API error into an actionable Korean hint, keeping a short detail. */
     public static String explain(String raw) {
         String text = raw == null ? "" : raw.strip(), lower = text.toLowerCase(Locale.ROOT), hint;

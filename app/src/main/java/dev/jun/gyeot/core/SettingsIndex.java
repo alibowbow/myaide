@@ -52,8 +52,12 @@ public final class SettingsIndex {
         page("gmail", "Gmail", "AI 활용 › 커넥터", "지메일, 메일, 이메일, 편지, 보내기, 초안, Gmail API"),
         page("calendar", "휴대폰 캘린더", "AI 활용 › 커넥터", "캘린더, 구글 캘린더, 일정, 약속, 스케줄, 달력, 권한"),
         page("usage", "사용량 · 남은 한도", "AI 활용", "사용량, 토큰, 캐시, 한도, 요금, 비용, 예상 비용, 요금표, 원화, 달러, 두뇌 배분, 막히면 다음 모델, 대체 모델, 기기 안, 초기화, 5시간, 주간"),
-        page("voice", "목소리와 대화", "음성 비서", "음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 받아쓰기, 에코, 인사, 자동 종료, 작게 말해도, 통역, 번역, 언어, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림, GPT 음성, GPT 실시간, gpt-realtime, 리얼타임, mini, 미니, 통역 엔진, GPT 통역, Realtime Translate, 리얼타임 번역, OpenAI API 키"),
-        page("control", "음성조작 모드", "음성 비서", "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, 디시전, Gemini 디시전, GPT 디시전, GPT Transcribe, gpt-transcribe, GPT 받아쓰기, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성, 전화, 카톡"),
+        // 음성 대화 · 조작 (준: "설정메뉴도 음성조작과 음성대화가 한군데서 일괄적으로 정리할 수 있게"): the talk, 폰 조작 디시전 and
+        // 음성조작 모드 on one page; 통역 · 받아쓰기 apart ("통역과 받아쓰기 등은 따로"). The old names find them still.
+        page("voice", "음성 대화 · 조작", "음성 비서", "목소리와 대화, 음성조작 모드, 음성, 목소리, 보이스, 말투, 음성 모델, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 에코, 인사, 자동 종료, 작게 말해도, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림, GPT 음성, GPT 실시간, gpt-realtime, 리얼타임, mini, 미니, GPT-Live, OpenAI API 키, "
+            + "폰 조작 디시전, 디시전, Gemini 디시전, GPT 디시전, Gemini 디시전으로 빠르게 조작, 빠르게 조작, 폰유즈, "
+            + "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, GPT Transcribe, gpt-transcribe, GPT 받아쓰기, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성, 전화, 카톡"),
+        page("interpret", "통역 · 받아쓰기", "음성 비서", "통역, 번역, 언어, 통역 언어, 통역 엔진, GPT 통역, Realtime Translate, 리얼타임 번역, Live Translate, 라이브 번역, 받아쓰기, 받아쓰기 모델, 녹음 받아쓰기, 회의 받아쓰기, 음성 인식, Transcribe, Whisper, 위스퍼, Scribe, 스크라이브, GPT Transcribe"),
         // 다른 앱 쓰는 동안 (the small floating button) is a section of this page now: its words find the page.
         page("quick", "바로 부르기", "음성 비서", "빅스비, Bixby, 가장자리 버튼, 엣지, 홈 버튼, 디지털 어시스턴트, 기본 앱, 알림창 타일, 바로 대화, 앱 열면 바로 대화, 아이콘, 작업 표시줄, 태스크바, 하단 바, 화면 나누기, 분할 화면, 멀티태스킹, "
             + "작은 음성 버튼, 작은 버튼, 떠 있는 버튼, 플로팅, 백그라운드, 다른 앱 위에 표시, 배터리"),
@@ -71,32 +75,35 @@ public final class SettingsIndex {
         page("update", "업데이트", "앱", "새 버전, 설치, 버전, 릴리스, 릴리스 페이지, 삼성, 보안 위험 자동 차단, 설치가 안 될 때, 업데이트 확인용 토큰"),
         page("about", "정보", "앱", "버전, 오류, 진단 보고서, 미디어 연결 점검, 퍼레 자동 점검, 문제 해결, 개인용 시제품"),
 
-        setting("voice", "음성 모델", "목소리와 대화 › 음성 모델"),
-        setting("voice", "검색 담당", "목소리와 대화 › 검색"),
-        setting("voice", "정밀 자막 함께 사용", "목소리와 대화 › 듣기"),
-        setting("voice", "말이 없으면 자동 종료", "목소리와 대화 › 듣기"),
-        setting("voice", "켤 때 인사하기", "목소리와 대화 › 말하기와 알림"),
-        setting("voice", "음성으로 작업창에 일 시키기", "목소리와 대화 › 말하기와 알림"),
-        setting("voice", "통역 언어", "목소리와 대화 › 통역 언어"),
+        setting("voice", "음성 모델", "음성 대화 · 조작 › 음성 모델"),
+        setting("voice", "검색 담당", "음성 대화 · 조작 › 검색"),
+        setting("voice", "정밀 자막 함께 사용", "음성 대화 · 조작 › 듣기"),
+        setting("voice", "말이 없으면 자동 종료", "음성 대화 · 조작 › 듣기"),
+        setting("voice", "켤 때 인사하기", "음성 대화 · 조작 › 말하기와 알림"),
+        setting("voice", "음성으로 작업창에 일 시키기", "음성 대화 · 조작 › 말하기와 알림"),
+        setting("interpret", "통역 언어", "통역 · 받아쓰기 › 통역 언어"),
         // OpenAI's voice models on the API key (core/OpenAiVoice): the interpreter's engine, and on GPT 음성 its connection and model.
-        setting("voice", "통역 엔진", "목소리와 대화 › 통역 엔진"),
-        setting("voice", "GPT 음성 연결", "목소리와 대화 › 연결"),
-        setting("voice", "GPT 실시간 모델", "목소리와 대화 › 연결"),
-        setting("voice", "목소리 크기", "목소리와 대화 › 말하기와 알림"),
-        setting("voice", "말투", "목소리와 대화 › 목소리"),
+        setting("interpret", "통역 엔진", "통역 · 받아쓰기 › 통역 엔진"),
+        setting("interpret", "받아쓰기 모델", "통역 · 받아쓰기 › 받아쓰기 모델"),
+        setting("voice", "GPT 음성 연결", "음성 대화 · 조작 › 연결"),
+        setting("voice", "GPT 실시간 모델", "음성 대화 · 조작 › 연결"),
+        setting("voice", "목소리 크기", "음성 대화 · 조작 › 말하기와 알림"),
+        setting("voice", "말투", "음성 대화 · 조작 › 목소리"),
+        setting("voice", "폰 조작 디시전", "음성 대화 · 조작 › 폰 조작"),
         setting("quick", "화면 가장자리 버튼", "바로 부르기 › 누르는 곳"),
         setting("quick", "작업 표시줄", "바로 부르기 › 누르는 곳"),
         setting("quick", "홈 버튼 길게 누르기", "바로 부르기 › 누르는 곳"),
         setting("quick", "알림창 타일 추가", "바로 부르기 › 누르는 곳"),
         setting("quick", "앱을 열면 바로 음성 대화", "바로 부르기 › 앱을 열 때"),
         setting("quick", "작은 음성 버튼 표시", "바로 부르기 › 다른 앱 쓰는 동안"),
-        // 내 목소리만 듣기 (준: "내목소리 인식하는 모델 어디갔어", "그걸 찾을 수가 없네"): at the foot of 음성조작 모드, found by name.
-        setting("control", "내 목소리만 듣기", "음성조작 모드 › 내 목소리만 듣기"),
-        setting("control", "내 목소리 등록", "음성조작 모드 › 내 목소리만 듣기"),
+        // 내 목소리만 듣기 (준: "내목소리 인식하는 모델 어디갔어", "그걸 찾을 수가 없네"): under 음성조작 모드, found by name.
+        setting("voice", "내 목소리만 듣기", "음성 대화 · 조작 › 내 목소리만 듣기"),
+        setting("voice", "내 목소리 등록", "음성 대화 · 조작 › 내 목소리만 듣기"),
         // 내 목소리면 바로 걸고 보내기 (core/OwnerReach): shown while 내 목소리만 듣기 is on.
-        setting("control", "내 목소리일 때 전화·카톡", "음성조작 모드 › 내 목소리만 듣기"),
-        setting("control", "받아쓰기", "음성조작 모드 › 모델·받아쓰기·목소리"),
-        setting("control", "말하는 목소리", "음성조작 모드 › 모델·받아쓰기·목소리"),
+        setting("voice", "내 목소리일 때 전화·카톡", "음성 대화 · 조작 › 내 목소리만 듣기"),
+        setting("voice", "할 일 고르는 AI", "음성 대화 · 조작 › 모델·받아쓰기·목소리"),
+        setting("voice", "받아쓰기", "음성 대화 · 조작 › 모델·받아쓰기·목소리"),
+        setting("voice", "말하는 목소리", "음성 대화 · 조작 › 모델·받아쓰기·목소리"),
         setting("ai", "두뇌", "AI 역할 › 음성 비서의 두뇌"),
         setting("ai", "작업창에서 코드 실행", "AI 역할 › 작업 기능"),
         setting("ai", "작업창에서 그림 그리기", "AI 역할 › 작업 기능"),
@@ -113,7 +120,6 @@ public final class SettingsIndex {
         setting("key", "작업창·메인 대화에 쓰기", "Gemini › API 키"),
         setting("key", "모델별 한도 보기", "Gemini › 한도 · 점검"),
         setting("phone", "2단계 · 음성 비서의 폰 조작 허용", "폰 조작 › 켜는 방법"),
-        setting("phone", "Gemini 디시전으로 빠르게 조작", "폰 조작 › 더 잘하게"),
         setting("phone", "화면 보기 허용", "폰 조작 › 화면 보기"),
         setting("phone", "최근 폰 조작 기록", "폰 조작 › 기록"),
         // 그물 (MacrosUi.netRow): the ways phone use has learned, on the routines page under 매크로.

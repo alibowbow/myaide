@@ -182,7 +182,7 @@ final class FloatingButton implements AutoCloseable, PhoneService.Anchor {
         this.muted = muted;
         orb.muted(muted);
         orb.setContentDescription((muted ? Brand.NAME + " 마이크 음소거됨" : Brand.NAME + " 음성") + (thinkingBy.isEmpty() ? "" : ", " + thinkingBy + " 생각하는 중") + (phoneOn ? ", 폰 조작 중. 누르면 메뉴 맨 위에서 바로 멈출 수 있어요" : "")
-            + ". 누르면 메뉴(" + (phoneOn ? "폰 조작 멈추기·" : rearm != null ? "폰 조작 다시 켜기·" : "") + "음소거·" + (look != null ? "화면 보기·" : "") + "목소리 설정·음성 종료·" + Brand.NAME + " 열기), 길게 누르면 음성 종료. 위의 작은 버튼은 화면 녹화");
+            + ". 누르면 메뉴(" + (phoneOn ? "폰 조작 멈추기·" : rearm != null ? "폰 조작 다시 켜기·" : "") + "음소거·" + (look != null ? "화면 보기·" : "") + "모델 · 목소리 · 디시전·음성 종료·" + Brand.NAME + " 열기), 길게 누르면 음성 종료. 위의 작은 버튼은 화면 녹화");
         if (menu != null) { hideMenu(); showMenu(); }
     }
     /** A short column of pills beside the bubble; it closes on a choice, an outside touch, or after a few seconds. */
@@ -199,11 +199,9 @@ final class FloatingButton implements AutoCloseable, PhoneService.Anchor {
         else if (rearm != null) row.addView(pill("폰 조작 다시 켜기", LIVE, () -> { hideMenu(); rearm.run(); }));
         row.addView(pill(muted ? "다시 듣기" : "음소거", MENU_TEXT, () -> { hideMenu(); mute.run(); }));
         if (look != null) row.addView(pill("화면 보기", LIVE, () -> { hideMenu(); look.run(); }));
-        // 목소리 설정: the voice, its speaking style, loudness and speed (설정 → 목소리와 대화), over whatever is open.
-        row.addView(pill("목소리 설정", LIVE, () -> {
-            hideMenu();
-            try { context.startActivity(new Intent(context, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "voice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); } catch (Exception ignored) {}
-        }));
+        // 모델 · 목소리 · 디시전 (준: "홈화면의 대화 버블에서 이런게 설정 가능해야돼"): the talk's quick menu at the button, over
+        // whatever is open (TalkQuickActivity; its 설정 열기 is 설정 → 음성 대화 · 조작).
+        row.addView(pill("모델 · 목소리 · 디시전", LIVE, () -> { hideMenu(); quickMenu(); }));
         row.addView(pill("음성 종료", END, () -> { hideMenu(); stop.run(); }));
         row.addView(pill(Brand.NAME + " 열기", LIVE, () -> {
             hideMenu();
@@ -215,6 +213,16 @@ final class FloatingButton implements AutoCloseable, PhoneService.Anchor {
         menuParams.gravity = Gravity.TOP | Gravity.END; menuParams.x = orbX + size + Math.round(8 * density); menuParams.y = orbY;
         row.setOnTouchListener((v, event) -> { if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { hideMenu(); return true; } return false; });
         try { manager.addView(row, menuParams); menu = row; main.postDelayed(this::hideMenu, 6000); } catch (Exception ignored) {}
+    }
+    /** The talk's quick menu (TalkQuickActivity) at the orb: started from phone control's service where it can (no background start limit). */
+    private void quickMenu() {
+        int[] at = new int[2]; orb.getLocationOnScreen(at);
+        Intent open = new Intent(context, TalkQuickActivity.class).putExtra(TalkQuickActivity.AT, new int[]{at[0], at[1], orb.getWidth(), orb.getHeight()})
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.content.Context starter = PhoneService.current() != null ? PhoneService.current() : context;
+        try { starter.startActivity(open); } catch (RuntimeException e) {
+            try { context.startActivity(new Intent(context, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "voice").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); } catch (RuntimeException ignored) {}
+        }
     }
     private TextView pill(String text, int color, Runnable action) {
         TextView pill = new TextView(context); pill.setText(text); pill.setTextSize(14); pill.setTextColor(color); pill.setTypeface(Ui.weight(650));

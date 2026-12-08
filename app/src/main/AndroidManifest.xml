@@ -213,6 +213,9 @@
         <!-- 음성조작 모드's model menu, from its own model button or by voice: a see-through window holding only the model menu. -->
         <activity android:name=".VoiceControlModelActivity" android:exported="false" android:theme="@style/QuickTheme"
             android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />
+        <!-- The voice talk's quick menu (모델 · 목소리 · 디시전) from its small voice button: a see-through window holding only that menu. -->
+        <activity android:name=".TalkQuickActivity" android:exported="false" android:theme="@style/QuickTheme"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />
         <!-- 공유로 받기: text or an address another app shares. It shows one sheet over that app and sends nothing by itself. -->
         <activity android:name=".ShareActivity" android:exported="true" android:label="@string/app_name" android:theme="@style/QuickTheme"
             android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true">

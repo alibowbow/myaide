@@ -201,8 +201,8 @@ final class RealtimeSession implements LiveVoiceSession {
     /** What the voice assistant says when the server turned the connection down. */
     static String refusal(RealtimeVoice.Kind kind, int status, boolean signedIn) {
         if (status == 401 || status == 403) {
-            if (kind == RealtimeVoice.Kind.GROK && signedIn) return "Grok 구독 로그인으로는 실시간 음성이 허용되지 않았어요. 설정 → 목소리와 대화에서 xAI API 키를 넣으면 쓸 수 있어요.";
-            if (signedIn) return "Codex 로그인으로 GPT 실시간 음성에 연결하지 못했어요. 설정 → 목소리와 대화에서 다시 로그인하거나 OpenAI API 키를 넣어 주세요.";
+            if (kind == RealtimeVoice.Kind.GROK && signedIn) return "Grok 구독 로그인으로는 실시간 음성이 허용되지 않았어요. 설정 → 음성 대화 · 조작에서 xAI API 키를 넣으면 쓸 수 있어요.";
+            if (signedIn) return "Codex 로그인으로 GPT 실시간 음성에 연결하지 못했어요. 설정 → 음성 대화 · 조작에서 다시 로그인하거나 OpenAI API 키를 넣어 주세요.";
             return kind.label + " API 키가 실시간 음성을 허용하지 않았어요. 키와 결제 상태를 확인해 주세요.";
         }
         if (status == 429) return kind.label + " 실시간 음성 사용 한도에 닿았어요. 잠시 뒤에 다시 해 주세요.";

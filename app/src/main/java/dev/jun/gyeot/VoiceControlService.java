@@ -216,9 +216,23 @@ public final class VoiceControlService extends Service {
         String note = VoiceControl.sttNote(chosen, used);
         // Which recognizer hears, in the start line (2026-12-06 16:32: the log could not say whether Scribe or Gemini heard).
         store.phoneLog("● 음성조작 모드 · " + modelLabel() + (used.isEmpty() ? "" : " · 받아쓰기 " + VoiceControl.sttShort(used)));
+        // A voice-only model saved as the judge (2026-12-07 02:1x: gpt-live-1.1, and every command "답하지 못했어요"): it is no
+        // text model, so the connection's first one judges now (ModelIds.current); said once, so the switch is not a surprise.
+        String spoken = voiceOnlyJudge(store);
+        if (!spoken.isEmpty() && note.isEmpty()) note = spoken + "은 음성 전용이라 " + modelLabel() + "로 판단해요";
+        if (!spoken.isEmpty()) store.phoneLog("  · 판단 모델 " + spoken + "은 음성 전용 · 대신 " + modelLabel());
         if (used.isEmpty()) { show(note, ""); main.postDelayed(() -> { if (epoch == mine) end(null, "받아쓰기 없음"); }, VoiceControlBubble.SHOWN_MS); return; }
         if (!note.isEmpty()) show(note, "");
         hear(used, mine);
+    }
+    /** The judge model saved for this mode when it is a voice-only one (ModelIds.voiceOnly), "" otherwise. */
+    static String voiceOnlyJudge(AppStore store) {
+        try {
+            org.json.JSONObject saved = new org.json.JSONObject(store.settings.getString("voiceControlModels", "{}"));
+            org.json.JSONObject models = saved.optJSONObject("models");
+            String id = models == null ? "" : models.optString(saved.optString("engine"), "");
+            return dev.jun.gyeot.core.ModelIds.voiceOnly(id) ? id : "";
+        } catch (Exception unreadable) { return ""; }
     }
     /** Starts hearing with this recognizer (main thread). */
     private void hear(String used, long mine) {
@@ -1442,21 +1456,23 @@ public final class VoiceControlService extends Service {
     }
     private static JSONObject obj(Object... kv) { return dev.jun.gyeot.core.Jsons.obj(kv); }
     /** The phone's launcher apps (their names as shown), most used in the last weeks first when Android lets it say. */
-    private List<VoiceDecision.App> launcherApps() {
+    private List<VoiceDecision.App> launcherApps() { return launcherApps(this); }
+    /** As above, for any caller (음성 대화's phone_task: TalkHands). Not on the main thread. */
+    static List<VoiceDecision.App> launcherApps(Context context) {
         List<VoiceDecision.App> out = new ArrayList<>();
         try {
-            android.content.pm.PackageManager pm = getPackageManager();
+            android.content.pm.PackageManager pm = context.getPackageManager();
             Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
             for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(launcher, 0)) {
                 String pkg = r.activityInfo == null ? "" : r.activityInfo.packageName;
-                if (pkg.isEmpty() || pkg.equals(getPackageName())) continue;
+                if (pkg.isEmpty() || pkg.equals(context.getPackageName())) continue;
                 CharSequence label = r.loadLabel(pm);
                 if (label != null && label.length() > 0) out.add(new VoiceDecision.App(label.toString(), pkg));
             }
         } catch (RuntimeException unreadable) {}
         java.util.Map<String, Long> used = new java.util.HashMap<>();
         try {
-            android.app.usage.UsageStatsManager u = getSystemService(android.app.usage.UsageStatsManager.class);
+            android.app.usage.UsageStatsManager u = context.getSystemService(android.app.usage.UsageStatsManager.class);
             long now = System.currentTimeMillis();
             if (u != null) for (java.util.Map.Entry<String, android.app.usage.UsageStats> e : u.queryAndAggregateUsageStats(now - 28L * 86_400_000, now).entrySet())
                 used.put(e.getKey(), e.getValue().getTotalTimeInForeground());

@@ -131,7 +131,7 @@ public final class DecisionPhone {
         };
     }
     /** A report that hands the task back; it says what did not happen, so it is never taken for a claim of success. */
-    static String handBack(String why) {
+    public static String handBack(String why) {
         return HANDED_BACK + " " + why + ". 여기서부터는 phone_screen과 phone_action으로 직접 이어가 주세요. 지금까지 한 동작은 반복하지 마세요.";
     }
 
@@ -140,6 +140,10 @@ public final class DecisionPhone {
      * screen it was looking at (a reading PhoneService still holds, so its snapshot_id serves the next phone_action).
      */
     public record HandBack(String why, String option, double confidence, JSONObject screen, List<String> done) {}
+    /** What a Client throws when there is no decision model to ask: the task is handed back with this reason, not an error. */
+    public static final class Off extends Exception { public Off(String why) { super(why); } }
+    /** A Client with no model behind it: every step is handed back at once (the voice, or a takeover, goes on). */
+    public static Client off(String why) { return body -> { throw new Off(why); }; }
     /**
      * A hand-back in words for a person (퍼레's job line, 음성조작 모드's bubble): where it stopped and why, without the option's
      * English or the instruction written for a voice model ("phone_screen과 phone_action으로 직접 이어가 주세요").
@@ -285,7 +289,25 @@ public final class DecisionPhone {
                 steps.add("done → not confirmed by the screen: the goal is not achieved yet");
             } else doneRefused = false;
             long started = System.nanoTime();
-            JSONObject response = client.decide(request(goal, text, steps, screen, options));
+            JSONObject response;
+            try { response = client.decide(request(goal, text, steps, screen, options)); }
+            catch (InterruptedException stop) { throw stop; }
+            catch (Off off) {
+                // No decision model for this task (폰 조작 디시전 off, or its key gone): handed back at once with the screen.
+                String report = handBack(off.getMessage());
+                handedBack = new HandBack(report, "", 0, screen, ran(steps));
+                return new PhoneAgent.Reply(arr(), report);
+            }
+            catch (Exception failed) {
+                // Decisions did not answer (its 8 s, the network, the key's limit): the task is handed back at this screen like an
+                // unsure step, so the takeover (or the voice) goes on from it. It used to end the whole phone_task as an error.
+                if (Thread.currentThread().isInterrupted()) throw failed;
+                String why = failed.getMessage() == null || failed.getMessage().isBlank() ? failed.getClass().getSimpleName() : failed.getMessage();
+                log.accept("디시전 · 답 없음 · " + (why.length() > 80 ? why.substring(0, 80) + "…" : why));
+                String report = handBack("디시전이 답하지 못했어요");
+                handedBack = new HandBack(report, "", 0, screen, ran(steps));
+                return new PhoneAgent.Reply(arr(), report);
+            }
             Move move = move(response, screen, text, options, goal, own(steps));
             log.accept("디시전 · " + (move.option().isEmpty() ? "?" : move.option()) + " · " + Math.round(move.confidence() * 100) + "% · " + (System.nanoTime() - started) / 1_000_000 + "ms");
             if (move.finished()) {

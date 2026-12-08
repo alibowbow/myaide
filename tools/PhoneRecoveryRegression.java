@@ -29,6 +29,7 @@ final class PhoneRecoveryRegression {
         guardAtDispatch();
         enterAsMeant();
         handedBack();
+        decisionDown();
         takeover();
         said();
         System.out.println("Phone recovery regression checks passed: " + checked);
@@ -214,6 +215,22 @@ final class PhoneRecoveryRegression {
         };
     }
 
+    /**
+     * 폰 조작 디시전 off (DecisionPhone.off) or not answering (its 8 s, the network, the key's limit): the task is handed back at
+     * the screen, so the talk model (or the takeover) goes on. A failed decision used to end the whole phone_task as an error.
+     */
+    static void decisionDown() throws Exception {
+        DecisionPhone.Model off = new DecisionPhone.Model(DecisionPhone.off("폰 조작 디시전이 꺼져 있어요"), "유튜브에서 한로로 입춘 틀어 줘", "한로로 입춘", line -> {});
+        String text = new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(off), phone(new ArrayList<>()), () -> {}, false);
+        check(text.startsWith(DecisionPhone.HANDED_BACK) && text.contains("폰 조작 디시전이 꺼져 있어요"), "off: handed back with why: " + text);
+        check(off.handedBack() != null && off.handedBack().screen() != null, "off: with the screen to go on from");
+        List<String> logged = new ArrayList<>();
+        DecisionPhone.Model silent = new DecisionPhone.Model(body -> { throw new java.io.IOException("timeout after 8000 ms"); }, "유튜브에서 한로로 입춘 틀어 줘", "한로로 입춘", logged::add);
+        text = new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(silent), phone(new ArrayList<>()), () -> {}, false);
+        check(text.startsWith(DecisionPhone.HANDED_BACK) && text.contains("디시전이 답하지 못했어요"), "no answer: handed back, not an error: " + text);
+        check(logged.stream().anyMatch(l -> l.startsWith("디시전 · 답 없음 · timeout")), "and the phone log says why: " + logged);
+        check(silent.handedBack() != null, "kept for the takeover");
+    }
     static void handedBack() throws Exception {
         List<JSONObject> asked = new ArrayList<>();
         DecisionPhone.Model stuck = new DecisionPhone.Model(body -> { asked.add(body); return answer("stuck", 0.52); }, "유튜브에서 한로로 입춘 틀어 줘", "한로로 입춘", line -> {});

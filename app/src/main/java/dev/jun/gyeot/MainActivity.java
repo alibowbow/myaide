@@ -77,7 +77,6 @@ public final class MainActivity extends Activity {
     static final String ASK = "gyeot.ask";
     private static final String[] HOME_MODE_NAMES = {"음성 비서 ▾", "통역 ▾", "받아쓰기 ▾", "녹음"}, MODE_IDS = {ASSISTANT, INTERPRETER, DICTATION};
     /** GeminiProtocol.VOICES as the picker shows them: Google's one-word characteristic of each, in Korean. */
-    private static final String[] VOICE_LABELS = {"기본 (모델 선택)", "Aoede · 산뜻한 여성", "Leda · 젊고 밝은 여성", "Zephyr · 밝은 여성", "Kore · 단단한 여성", "Sulafat · 따뜻한 여성", "Achernar · 부드러운 여성", "Vindemiatrix · 다정한 여성", "Despina · 매끄러운 여성", "Callirrhoe · 느긋한 여성", "Autonoe · 밝은 여성", "Erinome · 맑은 여성", "Laomedeia · 경쾌한 여성", "Gacrux · 성숙한 여성", "Pulcherrima · 당찬 여성", "Puck · 경쾌한 남성", "Charon · 또렷한 남성", "Fenrir · 들뜬 남성", "Orus · 단단한 남성", "Enceladus · 숨결 섞인 남성", "Iapetus · 맑은 남성", "Umbriel · 느긋한 남성", "Algieba · 매끄러운 남성", "Algenib · 걸걸한 남성", "Rasalgethi · 또렷한 남성", "Alnilam · 단단한 남성", "Schedar · 차분한 남성", "Achird · 친근한 남성", "Zubenelgenubi · 편한 남성", "Sadachbia · 활기찬 남성", "Sadaltager · 박식한 남성"};
     private static final int[] AUTO_STOP = {0, 5, 10, 20, 30};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN);
     private AppStore store;
@@ -1063,10 +1062,10 @@ public final class MainActivity extends Activity {
             || (dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(picked) && !OpenAiVoices.usable(store));
         if (missingKey) {
             LinearLayout go = ui.group();
-            ui.addRow(go, ui.listRow(0, 0, "API 키 넣으러 가기", dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "설정 → 목소리와 대화" : "설정 → AI 연결", ui.chevron(), () -> {
+            ui.addRow(go, ui.listRow(0, 0, "API 키 넣으러 가기", dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "설정 → AI 연결 → ElevenLabs" : "설정 → AI 연결", ui.chevron(), () -> {
                 sheet.dismiss();
                 if (dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(picked)) OpenAiApiUi.keySheet(this, ui, store);
-                else openSettings(dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "voice" : "ai");
+                else openSettings(dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "elevenlabs" : "ai");
             }), false);
             choices.addView(go);
         }
@@ -1122,7 +1121,7 @@ public final class MainActivity extends Activity {
                 : "‘최신’ 목소리는 GPT-Live로 말해요(Codex 로그인 필요). 열리지 않으면 다른 목소리로 바꾸지 않고 이유를 알려 줘요.", 12, MUTED));
             choices.addView(ui.sectionHeader("연결"));
             LinearLayout sign = ui.group(); realtimeSignIn(sign, realtime, sheet::dismiss); choices.addView(sign);
-            choices.addView(ui.label("API 키는 설정 → 목소리와 대화에서 넣을 수 있어요. 대화 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
+            choices.addView(ui.label("API 키는 설정 → 음성 대화 · 조작에서 넣을 수 있어요. 대화 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
             return;
         }
         choices.addView(ui.sectionHeader("음성 모델"));
@@ -1330,7 +1329,7 @@ public final class MainActivity extends Activity {
                 }
                 case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> {
                     if (store.elevenlabs.connected()) yield true;
-                    store.error("ElevenLabs API 키가 없어요. 설정 → 목소리와 대화에서 넣어 주세요."); openSettings("voice"); yield false;
+                    store.error("ElevenLabs API 키가 없어요. 설정 → AI 연결 → ElevenLabs에서 넣어 주세요."); openSettings("elevenlabs"); yield false;
                 }
                 case dev.jun.gyeot.core.VoiceControl.STT_GPT -> {
                     if (OpenAiVoices.usable(store)) yield true;
@@ -1925,7 +1924,8 @@ public final class MainActivity extends Activity {
             case "connectors" -> pageConnectors();
             case "voice" -> pageVoice();
             case "quick" -> pageQuick();
-            case "control" -> pageControl();
+            case "control" -> pageVoice();
+            case "interpret" -> pageInterpret();
             case "phone" -> pagePhone();
             case "persona" -> pagePersona();
             case "routines" -> add(new RoutinesUi(this, ui, store, () -> showTab(2)).page(), 0);
@@ -1999,7 +1999,7 @@ public final class MainActivity extends Activity {
     }
     /** Every settings page id; anything else opens the list. */
     private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "antigravity", "claude", "ai", "connectors", "voice",
-        "quick", "control", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
+        "quick", "control", "interpret", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
     /**
      * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
      * moved to and the section it is there, or null. 화면 보기 was one switch on a page of its own, 다른 앱 쓰는 동안 one switch
@@ -2009,6 +2009,8 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "look" -> new String[]{"phone", "화면 보기"};
             case "background" -> new String[]{"quick", "다른 앱 쓰는 동안"};
+            // 음성조작 모드 is a part of 음성 대화 · 조작 now (준: "설정메뉴도 음성조작과 음성대화가 한군데서 일괄적으로 정리할 수 있게").
+            case "control" -> new String[]{"voice", "음성조작 모드"};
             default -> null;
         };
     }
@@ -2026,7 +2028,7 @@ public final class MainActivity extends Activity {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
             case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "antigravity" -> "Antigravity (Gemini)";
-            case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "목소리와 대화";
+            case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "음성 대화 · 조작"; case "interpret" -> "통역 · 받아쓰기";
             case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
         };
@@ -4411,7 +4413,8 @@ public final class MainActivity extends Activity {
         ui.add(right, ui.sectionHeader("음성 비서"), 0);
         LinearLayout voice = ui.group();
         RealtimeVoice.Kind realtime = store.assistantRealtime();
-        settingsRow(voice, "voice", "목소리와 대화", (store.voiceActive ? "대화 중 · " : "") + (realtime != null ? AppStore.realtimeLabel(realtime) + " · " + RealtimeVoice.shown(realtime, store.pickedVoice(realtime)) : store.voice().isEmpty() ? "기본 목소리" : store.voice()) + (store.searchWanted() ? " · 검색 켜짐" : " · 검색 꺼짐"), null);
+        settingsRow(voice, "voice", "음성 대화 · 조작", (store.voiceActive ? "대화 중 · " : store.voiceControlActive ? "음성조작 켜짐 · " : "") + (realtime != null ? AppStore.realtimeLabel(realtime) + " · " + RealtimeVoice.shown(realtime, store.pickedVoice(realtime)) : AppStore.modelLabel(store.liveModel()))
+            + " · " + dev.jun.gyeot.core.DecisionChoice.shown(Decisions.chosen(store), Decisions.resolve(store, realtime)), null);
         List<String> ways = new ArrayList<>();
         if (store.voiceOnOpen()) ways.add("앱 열면 바로 대화");
         if (store.edgeButton()) ways.add("가장자리 버튼");
@@ -4419,7 +4422,7 @@ public final class MainActivity extends Activity {
         if (store.settings.getBoolean(WakeWordFiles.ENABLED, false)) ways.add("차에서 호출어");
         // 다른 앱 쓰는 동안 (the small voice button) is a section of 바로 부르기 now.
         if (store.bubble()) ways.add(Settings.canDrawOverlays(this) ? "작은 음성 버튼" : "작은 음성 버튼 · 권한 필요");
-        settingsRow(voice, "control", "음성조작 모드", (store.voiceControlActive ? "켜짐 · " : "") + VoiceControlUi.summary(store), null);
+        settingsRow(voice, "interpret", "통역 · 받아쓰기", interpretSummary(), null);
         settingsRow(voice, "quick", "바로 부르기", ways.isEmpty() ? "앱 아이콘·알림창 타일" : String.join(" · ", ways), null);
         ui.add(right, voice, 0);
         ui.add(right, ui.sectionHeader("휴대폰"), 0);
@@ -4486,6 +4489,7 @@ public final class MainActivity extends Activity {
             case "voice" -> new int[]{R.drawable.ic_wave, Ui.PURPLE};
             case "quick" -> new int[]{R.drawable.ic_bolt, Ui.BLUE};
             case "control" -> new int[]{R.drawable.ic_mic, Ui.ORANGE};
+            case "interpret" -> new int[]{R.drawable.ic_mic, Ui.TEAL};
             case "wake" -> new int[]{R.drawable.ic_mic, Ui.ORANGE};
             case "background" -> new int[]{R.drawable.ic_layers, Ui.TEAL};
             case "phone" -> new int[]{R.drawable.ic_phone, Ui.GREEN};
@@ -4580,7 +4584,7 @@ public final class MainActivity extends Activity {
 
         add(ui.sectionHeader("모델"), 0);
         LinearLayout models = ui.group();
-        LinearLayout voice = ui.listRow(0, 0, "음성 모델", AppStore.modelLabel(store.liveModel()) + " · 목소리와 대화에서 바꿔요", ui.chevron(), () -> openSettings("voice"));
+        LinearLayout voice = ui.listRow(0, 0, "음성 모델", AppStore.modelLabel(store.liveModel()) + " · 음성 대화 · 조작에서 바꿔요", ui.chevron(), () -> openSettings("voice"));
         ((Ui.ListRow) voice).parts.subtitle().setSingleLine(false); ((Ui.ListRow) voice).parts.subtitle().setMaxLines(2);
         ui.addRow(models, voice, false);
         add(models, 0);
@@ -4874,7 +4878,7 @@ public final class MainActivity extends Activity {
         }
         if (chosen.equals("nim") && ready) { TextView nim = ui.quietRow("NVIDIA NIM 설정 열기 ›", () -> openSettings("nim")); nim.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(nim, 0); }
         add(ui.footer("두뇌에는 요청과 최근 대화 몇 줄(폰 작업이면 배운 폰 사용법도)만 글로 보내고, 화면은 보내지 않아요. 다음 음성 대화부터 적용돼요."), 0);
-        if (chosen.equals("none")) add(ui.footer("두뇌가 없어도 작업창과 연결된 그림·영상 만들기는 그대로 돼요. Live 생각 깊이는 목소리와 대화 → 음성 모델에서 골라요."), 0);
+        if (chosen.equals("none")) add(ui.footer("두뇌가 없어도 작업창과 연결된 그림·영상 만들기는 그대로 돼요. Live 생각 깊이는 음성 대화 · 조작 → 음성 모델에서 골라요."), 0);
         add(ui.sectionHeader("작업 기능"), 0);
         LinearLayout work = ui.group();
         ui.addRow(work, ui.switchRow("작업창에서 코드 실행 (파일 만들기)", "계산하고 엑셀·그래프·문서를 들퍼레 폴더로 보내요", store.workCode(), value -> store.settings.edit().putBoolean("workCode", value).apply()), false);
@@ -4901,7 +4905,7 @@ public final class MainActivity extends Activity {
         add(ui.details("자세히", "코드 · ChatGPT·Claude는 각자의 격리된 공간에서 코드를 돌려 계산하고 엑셀·그래프·문서 파일을 휴대폰 다운로드 → 들퍼레 폴더로 보내요. Gemini·Grok은 코드로 계산·확인만 하고 파일은 보내지 못해요. 휴대폰에서 코드를 실행하지는 않고, 쓸 수 없는 연결이면 코드 없이 답해요.\n"
             + "그림 · “고양이 일러스트 그려 줘”, “이 사진 배경을 바다로 바꿔 줘”처럼 말하면 OpenAI 이미지 생성으로 그려 사진 → 들퍼레 폴더에 저장하고 대화에 보여 줘요. Claude·Gemini·Grok·NIM도 같은 이미지 연결로 그리고 앞에서 만든 그림을 고쳐요. “더 밝게”처럼 이어서 고치거나 Claude로 바꿔 평가받을 수 있고, 연결 방식에 따라 거부될 수 있어요.\n"
             + "분류 · 그 작업창에서 고른 모델과 생각 깊이로 대화를 읽어요. 대화가 길어지면 한 번 더 정리하고, 직접 지은 이름과 분류는 바꾸지 않아요. 끄면 키워드로만 추정해요.\n"
-            + "다른 곳 · 메인 대화의 검색은 입력창 위 ‘검색’에서, 그림은 메인 대화의 대화 설정에서, 음성 비서의 검색은 목소리와 대화 → 검색에서 따로 정해요."), 0);
+            + "다른 곳 · 메인 대화의 검색은 입력창 위 ‘검색’에서, 그림은 메인 대화의 대화 설정에서, 음성 비서의 검색은 음성 대화 · 조작 → 검색에서 따로 정해요."), 0);
         TextView where = ui.label("모델과 생각 깊이는 각 작업창에서, 녹음 요약 모델은 음성 비서 화면의 ‘녹음’에서 골라요.", 12, MUTED); where.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); add(where, 16);
     }
     /** Where a GitHub token is made: a fine-grained token, given only the repositories it needs. */
@@ -5116,16 +5120,16 @@ public final class MainActivity extends Activity {
     private MemoryBackupUi memoryBackupUi;
     private MemoryBackupUi memoryBackup() { if (memoryBackupUi == null) memoryBackupUi = new MemoryBackupUi(this, ui, store, () -> { if (!isDestroyed() && tab == 2) showTab(2); }); return memoryBackupUi; }
     /**
-     * 설정 → 목소리와 대화: the voice and its 말투, the Live model, search, listening and speaking,
+     * 설정 → 음성 대화 · 조작: the voice and its 말투, the Live model, search, listening and speaking,
      * then the interpreter's languages. Voice, 말투 and languages change during a conversation through the header's 지금 적용;
      * the rest from the next voice conversation.
      */
     private void pageVoice() {
         // 음성 비서 엔진: Gemini Live (its model, voices and depth below), or GPT·Grok on a realtime voice (their voices and sign-in).
         RealtimeVoice.Kind realtime = store.assistantRealtime();
-        add(ui.sectionHeader("음성 비서 엔진"), 0);
+        add(ui.sectionHeader("음성 대화"), 0);
         LinearLayout engine = ui.group();
-        ui.addRow(engine, ui.choiceRow("음성 엔진", "음성 비서 엔진", "통역·받아쓰기 모델은 메인 화면 ▾ 또는 아래에서 따로 바꿀 수 있어요", engineLabels(), Math.max(0, java.util.Arrays.asList(ENGINE_IDS).indexOf(store.assistantEngine())), position -> {
+        ui.addRow(engine, ui.choiceRow("음성 엔진", "음성 비서 엔진", "통역·받아쓰기는 설정 → 통역 · 받아쓰기에서 따로 골라요", engineLabels(), Math.max(0, java.util.Arrays.asList(ENGINE_IDS).indexOf(store.assistantEngine())), position -> {
             store.settings.edit().putString(AppStore.ASSISTANT_ENGINE, ENGINE_IDS[position]).apply(); store.changed(); showTab(2);
         }), false);
         add(engine, 0);
@@ -5135,6 +5139,38 @@ public final class MainActivity extends Activity {
             : "Grok 실시간 음성으로 대화해요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰지만, 화면과 카메라는 볼 수 없어요."), 0);
         if (realtime != null) pageRealtimeVoice(realtime); else pageLiveVoice();
         pageVoiceRest(realtime);
+        // Then what the talk and 음성조작 share (폰 조작 디시전), then 음성조작 모드 (VoiceControlUi: its model, its 받아쓰기, its
+        // voice and 내 목소리만 듣기) — one page for both, in that order.
+        pagePhoneDecision(realtime);
+        add(new VoiceControlUi(this, ui, store, () -> showTab(2)).page(), 16);
+    }
+    /**
+     * 폰 조작 디시전 (core/DecisionChoice): what picks the phone steps when the talk uses the phone, and 퍼레's and 음성조작's phone
+     * jobs — one row for all (준: "음성대화 모드에서 폰유즈를 할때 대화모델과 디시전 모델늘 각각 선택할 수 있게하고 Gpt live모델은
+     * gpt디시전 모델과 연동되게"). It counts from the next phone task, with no new connection.
+     */
+    private void pagePhoneDecision(RealtimeVoice.Kind realtime) {
+        add(ui.sectionHeader("폰 조작"), 0);
+        LinearLayout group = ui.group();
+        String chosen = Decisions.chosen(store);
+        dev.jun.gyeot.core.DecisionChoice.Resolved now = Decisions.resolve(store, realtime);
+        String[] ids = dev.jun.gyeot.core.DecisionChoice.IDS, labels = new String[ids.length];
+        for (int i = 0; i < ids.length; i++) labels[i] = dev.jun.gyeot.core.DecisionChoice.label(ids[i]) + " · " + dev.jun.gyeot.core.DecisionChoice.about(ids[i]);
+        String sub = dev.jun.gyeot.core.DecisionChoice.shown(chosen, now) + (now.why().isEmpty() ? "" : " · " + now.why());
+        ui.addRow(group, ui.choiceRow("폰 조작 디시전", "폰 조작 디시전", sub, labels, Math.max(0, java.util.Arrays.asList(ids).indexOf(chosen)), position -> {
+            Decisions.choose(store, ids[position]);
+            if (dev.jun.gyeot.core.DecisionChoice.GPT.equals(ids[position]) && !GptDecisions.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+            if (tab == 2) showTab(2);
+        }), false);
+        add(group, 0);
+        add(ui.footer("음성 대화가 폰을 다룰 때, 앱 열기·끄기·홈·뒤로·소리·밝기 같은 말은 음성조작처럼 폰에서 바로 하고, 나머지는 디시전이 화면에서 누를 곳을 골라요. 음성과 다른 회사의 디시전도 앱이 이어 줘요. 퍼레·음성조작의 폰 작업도 같은 디시전을 써요."), 0);
+    }
+    /** 통역 · 받아쓰기: the summary on the settings home. */
+    private String interpretSummary() {
+        boolean gpt = dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine());
+        String dict = store.dictationEngine();
+        String dictName = dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(dict) ? "Scribe" : dev.jun.gyeot.core.VoiceControl.STT_WHISPER.equals(dict) ? "Whisper" : dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(dict) ? "GPT Transcribe" : "Gemini";
+        return "통역 " + (gpt ? "GPT" : "Gemini") + " · 받아쓰기 " + dictName;
     }
     /** GPT·Grok: the voice and its 말투, and what it connects with (a sign-in, or an API key of its own). */
     private void pageRealtimeVoice(RealtimeVoice.Kind kind) {
@@ -5226,7 +5262,7 @@ public final class MainActivity extends Activity {
         // The 말투 row shows the chosen voice's own style; picking another voice swaps it in place.
         String saved = store.voiceStyle(store.voice());
         LinearLayout style = ui.listRow(0, 0, "말투", saved.isBlank() ? "없음" : saved, ui.chevron(), this::voiceStyleSheet);
-        ui.addRow(voices, ui.choiceRow("목소리", "목소리 고르기", "이 모델이 받지 않는 목소리면 기본 목소리로 연결해요", VOICE_LABELS, voiceIndex, position -> {
+        ui.addRow(voices, ui.choiceRow("목소리", "목소리 고르기", "이 모델이 받지 않는 목소리면 기본 목소리로 연결해요", TalkChoices.VOICE_LABELS, voiceIndex, position -> {
             if (GeminiProtocol.VOICES[position].equals(store.voice())) return;
             store.settings.edit().putString("voice", GeminiProtocol.VOICES[position]).apply(); store.forgetVoiceRefusals(GeminiProtocol.VOICES[position]); store.changed();
             String next = store.voiceStyle(store.voice()); TextView shown = ((Ui.ListRow) style).parts.subtitle();
@@ -5320,6 +5356,10 @@ public final class MainActivity extends Activity {
             + "켤 때 인사하기 · 연결을 기다리지 않고 바로 인사해요. 스피커·차·블루투스 스피커에서는 짧고 작은 ‘틱’ 소리만 나요. 마이크 달린 이어폰에서는 그 목소리의 인사 음성이 저장돼 있으면 “네, 말씀하세요.”라고 하고, 없으면 ‘틱’ 소리가 나요. ‘기본’ 목소리는 ‘틱’ 소리로만 인사해요. 인사하는 동안 하시는 말도 막지 않고 모두 전달해요.\n"
             + "음성으로 작업창에 일 시키기 · 저장소 수정 같은 긴 일을 작업창에 맡기고, 진행을 알려 주고, 말로 멈출 수 있어요. 웹 일은 브라우저, 폰 일은 폰 조작이 맡아요. 다음 음성 대화부터 적용돼요."), 0);
 
+        add(ui.footer("음성 모델·목소리·말투는 대화 중에 말로(“목소리 Kore로 바꿔 줘”)나 작은 음성 버튼 메뉴로도 바로 바꿔요. 여기서 바꾸면 위에 뜨는 ‘지금 적용’으로 바로 적용돼요."), 0);
+    }
+    /** 통역 · 받아쓰기 (준: "통역과 받아쓰기 등은 따로"): the interpreter's engine and languages, and the 받아쓰기 mode's model. */
+    private void pageInterpret() {
         // 통역 엔진 (core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"): Gemini Live Translate, or GPT Realtime
         // Translate on an OpenAI key (paid: only when picked here).
         add(ui.sectionHeader("통역 엔진"), 0);
@@ -5354,10 +5394,10 @@ public final class MainActivity extends Activity {
         add(dictGroup, 0);
         add(ui.sectionHeader("통역 언어"), 0);
         LinearLayout languages = ui.card(); languages.addView(new InterpreterUi(ui, store, this::interpreterChanged).view()); add(languages, 0);
-        add(ui.footer("목소리·말투·통역 언어는 대화 중에도 위에 뜨는 ‘지금 적용’으로 바로 바꿀 수 있어요. 나머지는 다음 음성 대화부터 적용돼요."), 16);
+        add(ui.footer("통역 언어는 통역 중에도 위에 뜨는 ‘지금 적용’으로 바로 바꿀 수 있어요. 나머지는 다음 통역·받아쓰기부터 적용돼요."), 16);
     }
     /**
-     * The chosen voice's 말투 (목소리와 대화 → 말투): saved as it is typed, for that voice only, and the presets add to it.
+     * The chosen voice's 말투 (음성 대화 · 조작 → 말투): saved as it is typed, for that voice only, and the presets add to it.
      * Closing the sheet redraws the page, so the 말투 row shows what was kept.
      */
     private void voiceStyleSheet() {
@@ -5385,7 +5425,7 @@ public final class MainActivity extends Activity {
         sheet.show();
     }
     /** 설정 → 음성조작 모드 (VoiceControlUi): what it is, its model line and menu, its speech-to-text, on and off. */
-    private void pageControl() { add(new VoiceControlUi(this, ui, store, () -> showTab(2)).page(), 16); }
+
     /**
      * 설정 → 바로 부르기: every way to call 들퍼레 (opening the app, the edge button, the home button,
      * the tile, the icon), each a row with its own state (edgeState and assistState follow refresh()), then what shows while
@@ -5492,18 +5532,14 @@ public final class MainActivity extends Activity {
         LinearLayout better = ui.group();
         ui.addRow(better, ui.switchRow("끝까지 이어서 하기", "말만 하고 멈추면 이어서 하라고 알려요 · 엉키면 꺼 보세요", store.settings.getBoolean("phoneContinue", true),
             value -> store.settings.edit().putBoolean("phoneContinue", value).apply()), false);
-        // Gemini Decision runs voice phone tasks of several steps: the user's choice, off until turned on.
-        boolean hasKey = store.secrets.has(SecretStore.GEMINI);
-        ui.addRow(better, ui.switchRow("Gemini 디시전으로 빠르게 조작 (실험)", "다음 누를 곳을 0.2초쯤에 골라요 · Gemini API 키로 요청해요", hasKey && store.settings.getBoolean("phoneDecisions", false), value -> {
-            // Without a Gemini key it would never run (AppStore.phoneDecisions): say so, and keep it off (redrawn, the switch shows off too).
-            if (value && !store.secrets.has(SecretStore.GEMINI)) { store.error("Gemini 디시전은 Gemini API 키로 써요. 설정 → Gemini에서 키를 먼저 넣어 주세요."); store.changed(); showTab(2); return; }
-            store.settings.edit().putBoolean("phoneDecisions", value).apply(); store.changed();
-        }), false);
+        // 폰 조작 디시전 lives on 음성 대화 · 조작 (one row for the talk, 퍼레 and 음성조작): a link here, landing on its section.
+        ui.addRow(better, ui.listRow(R.drawable.ic_wave, Ui.PURPLE, "음성 대화 · 조작", "폰 조작 디시전 · " + dev.jun.gyeot.core.DecisionChoice.shown(Decisions.chosen(store), Decisions.resolveQuiet(store)), ui.chevron(),
+            () -> { settingsJump = "폰 조작 디시전"; openSettings("voice"); }), false);
         ui.addRow(better, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "디시전 테스트 (속도·정확도)", "화면 10개로 디시전과 Flash-Lite를 비교해요", ui.chevron(), this::decisionBench), false);
         add(better, 0);
-        add(ui.footer("무료 키는 디시전을 하루 10,000번(분당 200번)까지 쓸 수 있어요. 유료 프로젝트면 입력 100만 토큰당 약 0.1달러가 나가요. 다음 음성 대화부터 적용돼요."), 0);
+        add(ui.footer("Gemini 무료 키는 디시전을 하루 10,000번(분당 200번)까지 쓸 수 있어요. 유료 프로젝트면 입력 100만 토큰당 약 0.1달러가 나가요. GPT 디시전은 OpenAI API 키로 같은 값이 나가요."), 0);
         add(ui.details("자세히", "여러 단계 일도 끝까지 이어서 하고, 로딩·생성은 기다렸다가 다시 확인해요. 폰 조작은 Gemini가 해요. 두뇌를 따로 두면 두뇌가 작업 순서와 입력할 글을 쓰고, Gemini가 그대로 화면을 읽고 조작해요.\n"
-            + "디시전 · 켜면 여러 단계 폰 일을 Gemini 디시전에 넘겨 단계마다 생각하는 시간을 줄여요. 확신이 낮거나 맞는 동작이 없으면 음성 비서가 이어받고, 보내기·결제·삭제·전화 같은 규칙은 그대로예요."), 0);
+            + "디시전 · 여러 단계 폰 일을 고른 디시전(Gemini 또는 GPT)에 넘겨 단계마다 생각하는 시간을 줄여요. 확신이 낮거나 맞는 동작이 없으면 음성 비서가 이어받고, 보내기·결제·삭제·전화 같은 규칙은 그대로예요."), 0);
 
         // 화면 보기: one switch, what it never sees in a footer, the rest folded. Without the first step above there is no other
         // app's screen to see, and the switch says so.

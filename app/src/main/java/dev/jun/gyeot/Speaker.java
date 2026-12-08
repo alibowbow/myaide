@@ -50,7 +50,7 @@ final class Speaker implements AutoCloseable {
     private final AtomicLong queuedBytes = new AtomicLong();
     private final AtomicInteger epoch = new AtomicInteger();
     /**
-     * 목소리 크기 (목소리와 대화 → 말하기와 알림): each chunk is brought up to the chosen level just before it is written
+     * 목소리 크기 (음성 대화 · 조작 → 말하기와 알림): each chunk is brought up to the chosen level just before it is written
      * (core/VoiceLevel), higher while a car or a Bluetooth speaker is connected. The writer thread alone uses these.
      */
     private final dev.jun.gyeot.core.VoiceLevel leveler = new dev.jun.gyeot.core.VoiceLevel();

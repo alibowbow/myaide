@@ -29,7 +29,7 @@ public final class VoiceWork {
     public static final long CANCELLED_MEMORY_MS = 15_000;
     public static final String CANCEL_NOTICE = "5초 안에 '취소'라고 하면 멈춰요";
     /** The reply to a work_* call while the setting is off (the tools are not offered then). */
-    public static final String OFF = "설정 → 목소리와 대화에서 ‘음성으로 작업창에 일 시키기’를 켜야 음성으로 작업창에 일을 맡길 수 있어요.";
+    public static final String OFF = "설정 → 음성 대화 · 조작에서 ‘음성으로 작업창에 일 시키기’를 켜야 음성으로 작업창에 일을 맡길 수 있어요.";
     /** Room fields: the start that made it, the run that reports, and that run once reported. */
     public static final String ORIGIN = "voiceOrigin", ORIGIN_RUN = "voiceOriginRun", REPORTED = "voiceOriginReported";
     /** How much of a finished answer work_status hands the voice model. */

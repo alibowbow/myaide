@@ -36,10 +36,10 @@ final class VoiceControlUi {
 
     LinearLayout page() {
         LinearLayout page = ui.column();
+        // Its header first: this is a part of 음성 대화 · 조작 now, under the talk's own sections.
+        page.addView(ui.sectionHeader("음성조작 모드"));
         TextView about = ui.text("말로 폰을 조작만 해요. 오른쪽 가장자리 버튼을 화면 쪽으로 당기면 켜지고, 다시 당기면 꺼져요. 답은 소리 없이 버튼 옆 말풍선 한 줄로 하고, 길안내 음성·노래·라디오·옆 사람 말은 AI가 걸러요.", 13, 400, Ui.MUTED);
         about.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)); page.addView(about);
-
-        page.addView(ui.sectionHeader("모드"));
         LinearLayout mode = ui.group();
         boolean on = store.voiceControlActive;
         ui.addRow(mode, ui.listRow(R.drawable.ic_mic, Ui.ORANGE, on ? "켜져 있어요" : "꺼져 있어요", on ? "말풍선으로 답해요 · ‘그만’이면 꺼져요" : "가장자리 버튼을 당기면 켜져요",

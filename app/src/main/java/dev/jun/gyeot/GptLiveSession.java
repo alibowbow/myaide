@@ -378,6 +378,13 @@ final class GptLiveSession implements LiveVoiceSession {
         if (checking) turns.hold(); else if (!heard.isEmpty()) take(heard, taken.interim());
         // The answer to the voice's own question ("다음 걸 읽어 드릴까요?" → "다음") is the talk's, never a media key at once.
         if (!checking && !taken.afterQuestion() && direct(id, heard, request, scene)) return;
+        if (!checking && !taken.afterQuestion() && !handsDead && quickly(id, heard, request, lane, scene)) return;
+        toHands(id, heard, request, lane, scene);
+    }
+    /** The rest of a hand-off: to the hands (main thread). */
+    private void toHands(String id, String heard, String request, VoiceAddress.Lane lane, VoiceAddress.Scene scene) {
+        boolean checking = lane == VoiceAddress.Lane.CHECK;
+        if (stopped) return;
         if (handsDead) { turns.appSpeaks(); for (JSONObject piece : RealtimeVoice.liveResult(id, "지금은 앱 기능을 쓸 수 없어요.")) send(piece); return; }
         // A new request for the hands takes the place of what is still open, and of the phone job behind it.
         if (!checking) { closeOpen(); listener.handsJob(); }
@@ -411,6 +418,29 @@ final class GptLiveSession implements LiveVoiceSession {
         if (!taken) return false;
         store.phoneLog("→ GPT 최신 음성이 맡긴 일 · 앱이 바로 함 · " + (DeviceActions.MEDIA.equals(function) ? DeviceActions.mediaLabel(args.optString("command")) : "틀기") + " · " + clip(request, 80));
         return true;
+    }
+    /**
+     * A plain phone command ("홈 화면 가 줘", "유튜브 꺼 줘", "소리 좀 줄여") done the 음성조작 way with no turn of the hands
+     * (TalkHands: the words read on the phone, then one pick of the 폰 조작 디시전 — GPT 디시전 with GPT's voice when its key is
+     * there: 준, "Gpt live모델은 gpt디시전 모델과 연동되게"). Not for here: the hands get it as before. True: the app answers it.
+     */
+    private boolean quickly(String id, String heard, String request, VoiceAddress.Lane lane, VoiceAddress.Scene scene) {
+        String words = heard.isEmpty() ? request : heard;
+        boolean[] answered = {false};
+        boolean taken = listener.quick(words, result -> main.post(() -> {
+            if (answered[0]) return;
+            answered[0] = true;
+            if (stopped) return;
+            if (result == null) { toHands(id, heard, request, lane, scene); return; }
+            String say = result.optString("done");
+            if (say.isBlank()) say = result.optBoolean("ok") ? "했어요." : "하지 못했어요.";
+            turns.appSpeaks();
+            for (JSONObject piece : RealtimeVoice.liveResult(id, say)) send(piece);
+            String done = say;
+            withHands(() -> { RealtimeSession h = hands; if (h != null) h.note("[앱이 바로 함] 사용자: " + words + "\n결과: " + done); });
+        }));
+        if (taken) store.phoneLog("→ GPT 최신 음성이 맡긴 일 · 앱이 먼저 봄 · " + clip(request, 80));
+        return taken;
     }
     /**
      * Closes every hand-off still open as a new request goes to the hands, each with a word (LIVE_SUPERSEDED: said in a few

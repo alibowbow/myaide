@@ -342,7 +342,7 @@ final class AppStore {
     }
     String voice() { return settings.getString("voice", ""); }
     /**
-     * 음성 비서 엔진 (설정 → 목소리와 대화): the realtime voice the assistant's calls run on, GPT (OpenAI Realtime) or Grok
+     * 음성 비서 엔진 (설정 → 음성 대화 · 조작): the realtime voice the assistant's calls run on, GPT (OpenAI Realtime) or Grok
      * (xAI Voice Agent), or null for Gemini Live, the default. Interpretation and dictation always run on Gemini.
      */
     dev.jun.gyeot.core.RealtimeVoice.Kind assistantRealtime() { return dev.jun.gyeot.core.RealtimeVoice.Kind.of(settings.getString(ASSISTANT_ENGINE, GEMINI_ENGINE)); }
@@ -639,10 +639,11 @@ final class AppStore {
     /** Gemini always operates the phone (the voice and the hands); GPT, when it is the brain, only plans and writes. */
     String phoneProvider() { return PhoneTools.GEMINI; }
     /**
-     * Gemini Decision runs voice phone tasks of several steps: off until the user turns it on in
-     * 설정 → 폰 조작, and only with a Gemini API key, which it uses.
+     * A Decisions model picks the phone steps of work with no voice (퍼레's and 음성조작's phone jobs, a macro's repair): 폰 조작
+     * 디시전 (설정 → 음성 대화·조작, core/DecisionChoice) as it comes out with the keys there. A talk reads it with its voice
+     * (Decisions.resolve) when its phone_task runs.
      */
-    boolean phoneDecisions() { return settings.getBoolean("phoneDecisions", false) && secrets.has(SecretStore.GEMINI); }
+    boolean phoneDecisions() { return Decisions.resolveQuiet(this).on(); }
     /**
      * Gemini Decision picks the AI browser's clicks, scrolls and backs before its selected AI:
      * off until the user turns it on in the browser's model sheet, and only with a Gemini API key, which it uses.
@@ -661,7 +662,7 @@ final class AppStore {
         if (GeminiProtocol.INTERPRETER.equals(voiceMode)) return interpreterConfig().fingerprint() + "\u0000" + interpreterEngine() + "\u0000" + interpreterGeminiModel();
         if (GeminiProtocol.DICTATION.equals(voiceMode)) return dictationEngine();
         dev.jun.gyeot.core.RealtimeVoice.Kind realtime = assistantRealtime();
-        return brain() + "\u0000" + liveModel() + "\u0000" + liveThinkingLevel() + "\u0000" + voice() + "\u0000" + voiceStyle(styleVoice()) + "\u0000" + persona() + "\u0000" + settings.getString("routines", "") + "\u0000" + phoneDecisions()
+        return brain() + "\u0000" + liveModel() + "\u0000" + liveThinkingLevel() + "\u0000" + voice() + "\u0000" + voiceStyle(styleVoice()) + "\u0000" + persona() + "\u0000" + settings.getString("routines", "")
             + "\u0000" + assistantEngine() + "\u0000" + (realtime == null ? "" : pickedVoice(realtime));
     }
     /** sessionSettings() as the current call was connected with; set by the voice service. */
@@ -710,7 +711,9 @@ final class AppStore {
         options.clock = GeminiProtocol.clock(ZonedDateTime.now()); options.inputTranscription = inputTranscription; options.chatgpt = !analyst().isEmpty(); options.chatgptSearch = webSearch(analyst()); options.analyst = analystName(); options.think = thinkWanted(); options.brain = brainName(); options.thinkAsync = !thinkAsyncRefused; options.quickAnswer = !quickAnswerRefused;
         options.searchDelegate = searchWanted() && !options.search;
         options.browserDelegate = !BrowserModels.LIVE.equals(BrowserModels.brain(this));
-        options.phoneProvider = phoneProvider(); options.phoneDecisions = phoneDecisions();
+        // phone_task is always offered: plain commands are done at once on the phone (TalkHands), steps go to the 폰 조작 디시전
+        // chosen for this voice (Decisions, read when the task runs, so a change needs no new connection).
+        options.phoneProvider = phoneProvider(); options.phoneDecisions = true;
         options.screenView = screenView();
         options.archive = archiveConnected(); options.connectorTools = connectorDeclarations();
         options.memory = memoryOn(); options.memoryPhone = phoneControl(); options.memoryNotes = memoryOn() ? dev.jun.gyeot.core.Memory.prompt(memories(), phoneControl()) : "";
