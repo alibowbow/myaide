@@ -261,7 +261,8 @@ public class AdaptiveDecisionTests {
     @Test
     public void accountQuotaAndPaidBudgetsApplyToDispatchAndEvaluation() throws Exception {
         listed(model("test/free", "free-r1", 0));
-        store.openrouter.info = new OpenRouterKey.Info("test", 0, 1, 1, "", true, 0, 1, 1);
+        store.openrouter.info = OpenRouterKey.read(obj("usage", 0, "limit", 1, "is_free_tier", true,
+                "free_model_daily_requests", obj("used", 0, "limit", 1, "remaining", 1)));
         BrowserAgent.browserDecision(store, request(), null, "first");
         try {
             BrowserAgent.browserDecision(store, request(), null, "last");
