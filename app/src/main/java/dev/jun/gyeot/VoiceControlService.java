@@ -111,6 +111,7 @@ public final class VoiceControlService extends Service {
     /** Whether a judge can be used now: its key is saved. */
     static boolean judgeUsable(AppStore store, dev.jun.gyeot.core.DecisionModels.Judge judge) {
         return switch (judge.engine()) {
+            case "adaptive" -> decisionUsable(store) || GptDecisions.usable(store) || store.liquid.connected() || store.openrouterModels.ready();
             case WorkBook.GEMINI -> decisionUsable(store);
             case WorkBook.OPENAI -> GptDecisions.usable(store);
             case dev.jun.gyeot.core.DecisionModels.LIQUID -> store.liquid.connected();
@@ -1106,7 +1107,7 @@ public final class VoiceControlService extends Service {
         t.asked = clock.getAsLong(); t.how = who;
         try {
             if (judge != null) {
-                answer = decision(liquid ? JUDGE_LIQUID : openrouter ? JUDGE_OPENROUTER : WorkBook.OPENAI.equals(judge.engine()) ? JUDGE_GPT : JUDGE_GEMINI, words, input, mine, t, navigating);
+                answer = decision("adaptive".equals(judge.engine()) ? JUDGE_AUTO : liquid ? JUDGE_LIQUID : openrouter ? JUDGE_OPENROUTER : WorkBook.OPENAI.equals(judge.engine()) ? JUDGE_GPT : JUDGE_GEMINI, words, input, mine, t, navigating);
                 if (answer == null) return;
                 if (answer == UNSURE) {
                     // Decision was not sure (or did not answer): not silently nothing ("홈 화면 가줘" ignore 50%, "휴대폰 홈 화면
@@ -1462,19 +1463,17 @@ public final class VoiceControlService extends Service {
      */
     /** gpt: GPT 디시전 (OpenAI's Decisions API) rather than Gemini's; the same options, the same reading of the answer. */
     /** Which judge decides: Gemini 디시전, GPT 디시전 (OpenAI API's key) or Liquid 디시전 (Liquid's key). */
-    static final int JUDGE_GEMINI = 0, JUDGE_GPT = 1, JUDGE_LIQUID = 2, JUDGE_OPENROUTER = 3;
+    static final int JUDGE_GEMINI = 0, JUDGE_GPT = 1, JUDGE_LIQUID = 2, JUDGE_OPENROUTER = 3, JUDGE_AUTO = 4;
     private String decision(int judge, String words, String input, long mine, VoiceSteps.Timing t, boolean navigating) throws Exception {
         boolean gpt = judge == JUDGE_GPT, liquid = judge == JUDGE_LIQUID, openrouter = judge == JUDGE_OPENROUTER;
-        String key = openrouter ? openrouterDecisionKey.apply(store) : liquid ? liquidDecisionKey.apply(store) : gpt ? gptDecisionKey.apply(store) : decisionKey.apply(store);
-        // OpenRouter 디시전: the model its mode picks now (OpenRouterModels); none (no list yet, 무료만 with none free): the free AI judges.
-        dev.jun.gyeot.core.DecisionRegistry.Pick picked = openrouter ? store.openrouterModels.pick() : null;
-        if (openrouter && (key == null || key.isBlank() || picked.none())) { store.phoneLog("  · 음성조작 · OpenRouter 디시전을 못 써요 · " + (key == null || key.isBlank() ? "OpenRouter 키가 없어요" : picked.why()) + " · 무료 AI가 판단"); return UNSURE; }
-        if (liquid && (key == null || key.isBlank())) { store.phoneLog("  · 음성조작 · Liquid 키를 읽지 못해 Liquid 디시전을 못 써요 · 설정 → AI 연결 → Liquid AI · 무료 AI가 판단"); return UNSURE; }
-        if (key == null || key.isBlank()) {
-            // GPT 디시전 with its key deleted (설정 → ChatGPT's 지우기 says so): the free AI judges, the log says where the key goes.
-            if (gpt) { store.phoneLog("  · 음성조작 · OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요 · 무료 AI가 판단"); return UNSURE; }
-            failed("Gemini 키가 없어서 디시전을 못 써요 · 설정에서 키를 넣어 주세요", "");
-            return null;
+        if (gpt && gptDecisionKey.apply(store).isBlank()) {
+            store.phoneLog("  · 음성조작 · OpenAI API 키가 없어서 GPT 디시전을 못 써요 · 설정 → OpenAI API에서 키를 넣어 주세요 · 무료 AI가 판단");
+            return UNSURE;
+        }
+        if (openrouter && (store.openrouter.rejected() || openrouterDecisionKey.apply(store).isBlank())) {
+            String why=store.openrouter.rejected() ? "OpenRouter가 이 키를 모른대요 · 키를 다시 넣어 주세요" : "OpenRouter 키가 없어요";
+            store.phoneLog("  · 음성조작 · OpenRouter 디시전을 못 써요 · " + why + " · 무료 AI가 판단");
+            return UNSURE;
         }
         String which = openrouter ? "OpenRouter " : liquid ? "Liquid " : gpt ? "GPT " : "";
         if (apps == null) apps = launcherApps();
@@ -1487,10 +1486,10 @@ public final class VoiceControlService extends Service {
         String picture; try { picture = shot.get(dev.jun.gyeot.core.DecisionPicture.WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception none) { picture = null; }
         JSONObject response;
         // Every call counted (DecisionLog): the 디시전 page's 최근 판단 and this phone's own numbers for each judge and model.
-        String judgeKey = openrouter ? dev.jun.gyeot.core.DecisionChoice.OPENROUTER : liquid ? dev.jun.gyeot.core.DecisionChoice.LIQUID : gpt ? dev.jun.gyeot.core.DecisionChoice.GPT : dev.jun.gyeot.core.DecisionChoice.GEMINI;
-        String judgeModel = openrouter ? picked.id() : liquid ? dev.jun.gyeot.core.LiquidDecisions.MODEL : gpt ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : DecisionPhone.MODEL;
-        DecisionPhone.Client client = openrouter ? openrouterDecisions.apply(store, picked.id()) : (liquid ? liquidDecisions : gpt ? gptDecisions : decisions).apply(key, cancel);
-        try { response = DecisionLog.watched(store, dev.jun.gyeot.core.DecisionStats.VOICE_CONTROL, judgeKey, judgeModel, client).decide(VoiceDecision.request(input, options, picture)); }
+        String judgeKey = judge == JUDGE_AUTO ? "auto" : openrouter ? "openrouter" : liquid ? "liquid" : gpt ? "gpt" : "gemini";
+        var client = store.intelligence.client(judgeKey,"","voice_intent",UsageLedger.VOICE,
+            dev.jun.gyeot.core.DecisionStats.VOICE_CONTROL,cancel,java.util.UUID.randomUUID().toString());
+        try { response = client.decide(VoiceDecision.request(input, options, picture)); }
         catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
         catch (Exception failed) {
             // Decisions did not answer (its 8 s, the network, the key's quota): the words are not lost, the free AI judges.
@@ -1499,21 +1498,8 @@ public final class VoiceControlService extends Service {
             return UNSURE;
         }
         t.answered = clock.getAsLong();
-        // GPT 디시전 is paid on the key: what it used goes into OpenAI API's spending (설정 → OpenAI API, 사용량). Decisions bills
-        // the input only (its output is free), so the output is counted as none.
-        if (gpt) {
-            JSONObject told = response.optJSONObject("usage");
-            dev.jun.gyeot.core.Usage used = dev.jun.gyeot.core.Usage.responses(told);
-            long in = told == null ? -1 : told.optLong("input_tokens", -1);
-            if (in >= 0) {
-                JSONObject details = told.optJSONObject("input_tokens_details");
-                long cached = Math.min(in, details == null ? 0 : Math.max(0, details.optLong("cached_tokens", 0)));
-                used = new dev.jun.gyeot.core.Usage(in - cached, cached, null, 0L, null, in);
-            }
-            UsageLedger.count(store, UsageLedger.VOICE, WorkBook.OPENAI, dev.jun.gyeot.core.OpenAiDecisions.MODEL, used);
-        }
         VoiceDecision.Choice c = VoiceDecision.choice(response, options);
-        store.phoneLog("  · 음성조작 " + which + "디시전" + (openrouter ? " (" + (response.optString("model").isBlank() ? picked.id() : response.optString("model")) + ")" : "") + " · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개"
+        store.phoneLog("  · 음성조작 " + which + "디시전" + (openrouter ? " (" + (response.optString("model").isBlank() ? response.optString("_model") : response.optString("model")) + ")" : "") + " · " + VoiceDecision.log(c) + " · 고를 것 " + options.criteria().size() + "개"
             + (picture == null ? "" : response.has(dev.jun.gyeot.core.DecisionPicture.REFUSED_KEY) ? " · 그림은 거절돼 글만 (" + response.optString(dev.jun.gyeot.core.DecisionPicture.REFUSED_KEY) + ")" : " · 화면 그림"));
         if (mine != epoch) return null;
         if (c.unsure()) return UNSURE;
@@ -1521,7 +1507,7 @@ public final class VoiceControlService extends Service {
         // A tap on what the screen in front shows: one that sends, calls or pays waits for a spoken yes as a call does
         // (VoiceControl.confirmFirst "tap"); any other is never asked, and while something plays it is done only when the words
         // name what it presses (a lyric may have picked it: VoiceControl.dropped); then PhoneService's own gate.
-        JSONObject tap = new JSONObject(c.act().toString()).put("tool", "tap").put("request", words);
+        JSONObject tap = new JSONObject(c.act().toString()).put("tool", "tap").put("request", words).put("_decisionId",response.optString("_decisionId"));
         boolean loud = playingNow();
         if (VoiceControl.dropped(tap, loud, words, ownerSure)) { remember(words, "무시함 · 시키는 말 없음"); timed(t); rest(); return null; }
         if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, DECISION, t, loud); return null; }
@@ -1552,6 +1538,7 @@ public final class VoiceControlService extends Service {
         t.done = clock.getAsLong(); timed(t);
         if (mine != epoch) return;
         boolean ok = result != null && result.optBoolean("ok");
+        store.intelligence.recordOutcome(tap.optString("_decisionId"),result);
         remember(words, (ok ? "한 일: 누름 " : "못 함: 누름 ") + tap.optString("label"));
         if (ok) show("‘" + tap.optString("label") + "’ 눌렀어요", by);
         else failed("‘" + tap.optString("label") + "’ 못 눌렀어요" + (result == null ? "" : " · " + VoiceControl.polite(dev.jun.gyeot.core.PhoneTools.forOwner(result.optString("error")))), by);

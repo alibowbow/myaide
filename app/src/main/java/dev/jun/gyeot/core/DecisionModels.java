@@ -33,6 +33,7 @@ public final class DecisionModels {
     public static final String OPENROUTER = DecisionRegistry.OPENROUTER;
     /** Every judge, in the menu's order. */
     public static final List<Judge> ALL = List.of(
+        new Judge(DecisionChoice.AUTO, "adaptive", "adaptive-decision", "작업별 자동", "연결된 디시전 모델이 필요해요"),
         new Judge(DecisionChoice.GEMINI, WorkBook.GEMINI, DecisionPhone.MODEL, "Gemini 디시전", "Gemini API 키가 필요해요"),
         new Judge(DecisionChoice.GPT, WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, OpenAiDecisions.LABEL, "OpenAI API 키가 필요해요"),
         new Judge(DecisionChoice.LIQUID, LIQUID, LiquidDecisions.MODEL_ID, LiquidDecisions.LABEL, "Liquid API 키가 필요해요 · 설정 → AI 연결 → Liquid AI"),

@@ -112,14 +112,9 @@ final class BrowserComposer {
             applied();
         });
         LinearLayout switches = ui.group();
-        // Gemini Decision picks routine steps before the chosen AI (off by default); Live deciding by itself has no use for it.
+        // The decision router picks routine steps before the chosen AI (off by default); Live deciding by itself has no use for it.
         if (!BrowserModels.LIVE.equals(BrowserModels.brain(store))) {
-            boolean hasKey = store.secrets.has(SecretStore.GEMINI);
-            ui.addRow(switches, toggle("Gemini 디시전 (실험)", "누르기·스크롤을 0.2초에 · Gemini 키 요금", hasKey && store.settings.getBoolean("browserDecisions", false), on -> {
-                if (on && !store.secrets.has(SecretStore.GEMINI)) {
-                    android.widget.Toast.makeText(activity, "Gemini 디시전은 Gemini API 키로 써요. 설정 → Gemini에서 키를 먼저 넣어 주세요.", android.widget.Toast.LENGTH_LONG).show();
-                    return false;
-                }
+            ui.addRow(switches, toggle("브라우저 디시전", "작업별 모델이 클릭·스크롤을 판단", store.browserDecisions(), on -> {
                 store.settings.edit().putBoolean("browserDecisions", on).apply(); return true;
             }), false);
         }

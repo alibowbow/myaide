@@ -5550,7 +5550,7 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("안전하게"), 0);
         LinearLayout safe = ui.card();
         safe.addView(ui.label("· 메시지 보내기·결제·삭제·전화 전에는 무엇을 할지 말하고 ‘응’이라는 대답을 기다려요.\n· 잠금 해제, 비밀번호 입력, 보안·권한 설정, 앱 설치 화면은 건드리지 않아요.\n"
-            + "· 화면 내용은 Gemini에만 보내요(디시전을 켜면 Gemini 디시전에도). 두뇌(ChatGPT·Claude·Gemini Flash·NIM)는 작업 지시서와 입력할 글만 쓰고 화면은 받지 않아요. 화면 정보는 기기에 저장하지 않아요.", 12, MUTED));
+            + "· 화면 내용은 폰유즈를 담당하는 모델과, 디시전을 켰다면 선택된 디시전 제공자에게 보내요. 두뇌(ChatGPT·Claude·Gemini Flash·NIM)는 작업 지시서와 입력할 글만 쓰고 화면은 받지 않아요. 화면 정보는 기기에 저장하지 않아요.", 12, MUTED));
         add(safe, 0);
 
         add(ui.sectionHeader("더 잘하게"), 0);
@@ -5699,6 +5699,9 @@ public final class MainActivity extends Activity {
      * Gemini key, one after the other; how many each got right and how fast, then each screen's answers.
      */
     private void decisionBench() {
+        if (!store.intelligence.hasFreeGemini() && (store.intelligence.freeOnly() || store.intelligence.limit(DecisionIntelligence.EVAL,0)<=0)) {
+            store.error("디시전 페이지에서 평가 예산을 설정해 주세요."); return;
+        }
         String key;
         try { key = store.secrets.get(); } catch (Exception e) { key = ""; }
         if (key.isBlank()) { android.widget.Toast.makeText(this, "설정 → Gemini에서 API 키를 먼저 넣어 주세요.", android.widget.Toast.LENGTH_LONG).show(); return; }
@@ -5717,14 +5720,16 @@ public final class MainActivity extends Activity {
                 int at = i + 1; runOnUiThread(() -> { if (!closed[0]) out.setText("테스트 중 " + at + "/" + all.size() + " · " + one.name() + "\n\n" + lines); });
                 long started = System.nanoTime(); dev.jun.gyeot.core.DecisionBench.Result d;
                 try {
-                    JSONObject answer = GeminiDecisions.decide(gemini, one.request(), null);
+                    var provider = store.intelligence.testClient("gemini",dev.jun.gyeot.core.DecisionPhone.MODEL);
+                    if(provider==null)throw new IllegalStateException("평가 조건을 만족하는 Gemini 연결 없음");
+                    JSONObject answer = provider.decide(one.request());
                     JSONObject next = answer.optJSONObject("answers") == null ? null : answer.optJSONObject("answers").optJSONObject("next");
                     d = dev.jun.gyeot.core.DecisionBench.score(one, next == null ? "" : next.optString("choice"), next == null ? 0 : next.optDouble("confidence", 0), (System.nanoTime() - started) / 1_000_000, null);
                 } catch (Exception e) { d = dev.jun.gyeot.core.DecisionBench.score(one, "", 0, (System.nanoTime() - started) / 1_000_000, e.getMessage() == null ? "오류" : e.getMessage()); }
                 decision.add(d);
                 started = System.nanoTime(); dev.jun.gyeot.core.DecisionBench.Result f;
                 try {
-                    JSONObject answer = dev.jun.gyeot.core.DecisionBench.plainAnswer(GeminiAudioClient.summarize(gemini, dev.jun.gyeot.core.DecisionBench.plainInstructions(), dev.jun.gyeot.core.DecisionBench.plainInput(one)));
+                    JSONObject answer = dev.jun.gyeot.core.DecisionBench.plainAnswer(store.intelligence.flashBaseline(gemini,one));
                     f = dev.jun.gyeot.core.DecisionBench.score(one, answer.optString("choice"), answer.optDouble("confidence", Double.NaN), (System.nanoTime() - started) / 1_000_000, null);
                 } catch (Exception e) { f = dev.jun.gyeot.core.DecisionBench.score(one, "", Double.NaN, (System.nanoTime() - started) / 1_000_000, e.getMessage() == null ? "오류" : e.getMessage()); }
                 lite.add(f);

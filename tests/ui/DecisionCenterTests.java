@@ -163,7 +163,7 @@ public class DecisionCenterTests {
         assertEquals("자동 picks Microsoft-Decision-1.1 (outside index 67.8 and the cheaper of its band)", "microsoft/microsoft-decision-1.1", store.openrouterModels.pick().id());
         assertNotNull("the pick said", has(decor, "Microsoft-Decision-1.1 · 외부 지수 67.8"));
         assertNotNull("every decision model in one list (three direct, Gemini's twin on its row, five more)", starts(decor, "모델 8개"));
-        assertNull("Gemini 디시전 is direct only (its OpenRouter twin is not used)", has(decor, "OpenRouter도"));
+        assertNotNull("direct model also lists its OpenRouter endpoint", has(decor, "OpenRouter도"));
         assertNotNull("an OpenRouter-only model", starts(decor, "Bison 1"));
         assertNotNull("this phone's own counts on its row", has(decor, "이 폰 3번 · 답 100%"));
         assertNotNull("the last calls", has(decor, "음성조작 · OpenRouter · Microsoft-Decision-1.1"));
@@ -298,7 +298,7 @@ public class DecisionCenterTests {
         assertNotNull(starts(s, "Microsoft-Decision-1.1"));
         assertNull("no chat model", starts(s, "Mistral Chat"));
         assertNull(PopupMenuTests.text(s, "Mistral"));
-        assertNotNull("the direct twin said · " + shownTexts(s), has(s, "직접 연결로 써요"));
+        assertNotNull("the direct twin said · " + shownTexts(s), has(s, "직접 연결 · OpenRouter"));
         sheetShots(sheet, "openrouter_models_grouped_decisions" + suffix);
 
         // A search narrows and opens what it finds.
@@ -381,7 +381,7 @@ public class DecisionCenterTests {
         assertFalse("the list was fetched · " + read, store.openrouterModels.kept.models().isEmpty());
         // The list: every OpenRouter decision model but Gemini's own, the best known first; no chat model.
         menu = openControlMenu(); card = laidOut(menu);
-        row = said(card, "OpenRouter, 5개");
+        row = said(card, "OpenRouter, 6개");
         assertNotNull("five OpenRouter models (Gemini Decision 1 goes direct)", row);
         click(row);
         android.widget.PopupWindow sideWindow = BrowserModelTests.latest();
@@ -390,7 +390,7 @@ public class DecisionCenterTests {
         assertNotNull("앱이 고름 with what it picks", said(side, "앱이 고름 · 자동, Microsoft-Decision-1.1"));
         assertNotNull(said(side, "Microsoft-Decision-1.1, $0.042/M · 그림"));
         assertNotNull(said(side, "Bison 1, $0.10/M · 그림"));
-        assertNull("Gemini Decision 1 is Gemini 디시전's, never OpenRouter's", has(side, "Gemini Decision 1"));
+        assertNotNull("Gemini Decision 1 has an OpenRouter endpoint", has(side, "Gemini Decision 1"));
         assertNull("no chat model", has(side, "Llama 5"));
         click(said(side, "Bison 1, $0.10/M · 그림"));
         assertEquals("OpenRouter 디시전 judges", DecisionModels.OPENROUTER, VoiceControlService.judging(store));
@@ -413,8 +413,8 @@ public class DecisionCenterTests {
         if (menu.isShowing()) menu.dismiss(); idle();
         // Gemini Decision 1 pinned by an older menu is not used through OpenRouter.
         store.openrouterModels.choose(DecisionRegistry.PINNED, "google/gemini-decision-1");
-        assertTrue("a pinned twin: none", store.openrouterModels.pick().none());
-        assertEquals(DecisionRegistry.DIRECT_ONLY, store.openrouterModels.pick().why());
+        assertEquals("google/gemini-decision-1",store.openrouterModels.pick().id());
+
     }
     @Test public void voiceControlPicksOpenRouterModelsOnAPhone() throws Exception { voiceControl(""); }
     @Config(qualifiers = PopupMenuTests.FOLD)

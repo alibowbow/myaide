@@ -63,12 +63,12 @@ public final class DecisionRegistry {
 
     /** The direct judge this OpenRouter model is (DecisionModels' key), or "" when it is none of them. */
     public static String directOf(String openrouterId) {
-        String base = base(openrouterId);
-        if (base.isEmpty()) return "";
-        if (base.equals(DecisionPhone.MODEL)) return DecisionChoice.GEMINI;
-        if (base.equals(OpenAiDecisions.MODEL)) return DecisionChoice.GPT;
-        if (base.equals(LiquidDecisions.MODEL)) return DecisionChoice.LIQUID;
-        return "";
+        return switch (openrouterId == null ? "" : openrouterId) {
+            case "google/gemini-decision-1" -> DecisionChoice.GEMINI;
+            case "openai/gpt-6-luna-decisions" -> DecisionChoice.GPT;
+            case "liquid/d1.3-ultra" -> DecisionChoice.LIQUID;
+            default -> "";
+        };
     }
     /** An OpenRouter id's model part without its maker, a date stamp or "-decisions" ("openai/gpt-6-luna-decisions" → "gpt-6-luna"). */
     public static String base(String id) {
@@ -83,15 +83,11 @@ public final class DecisionRegistry {
         return s;
     }
 
-    /**
-     * The models OpenRouter 디시전 may use: decision models still listed, not an alias (a pinned build keeps its thresholds:
-     * OpenRouter's advice), and never one the app has its own judge for (준, 2026-12-09: "기존에 우리가 쓰는 지피티 제미나이 리퀴드는
-     * 그걸 쓰고 나머지는 오픈라우터꺼 쓰기": Gemini Decision 1, GPT-6 Luna Decisions and Liquid d1.3-ultra go only direct).
-     */
+    /** All currently listed Decisions endpoints, including aliases and models with a direct adapter. */
     public static List<OpenRouterCatalog.Model> candidates(List<OpenRouterCatalog.Model> catalog) {
         List<OpenRouterCatalog.Model> out = new ArrayList<>();
         for (OpenRouterCatalog.Model m : catalog) {
-            if (!m.decision() || m.gone() || m.alias() || !directOf(m.id()).isEmpty()) continue;
+            if (!m.decision() || m.gone()) continue;
             out.add(m);
         }
         return out;
@@ -128,16 +124,19 @@ public final class DecisionRegistry {
         String m = mode(mode);
         if (PINNED.equals(m)) {
             if (pinned == null || pinned.isBlank()) return new Pick(null, "", "고른 모델이 없어요 · 모델을 골라 주세요");
-            if (!directOf(pinned).isEmpty()) return new Pick(null, "", DIRECT_ONLY);
-            for (OpenRouterCatalog.Model c : candidates) if (c.id().equals(pinned)) return new Pick(c, pinned, "직접 고름");
-            return new Pick(null, pinned, "직접 고름");
+
+            for (OpenRouterCatalog.Model c : candidates) if (c.id().equals(pinned)) {
+                Bench b = bench == null ? null : bench.get(pinned);
+                return verifiedOnly && (b == null || !b.verified()) ? new Pick(null,"","검증 대기") : new Pick(c,pinned,"직접 고름");
+            }
+            return new Pick(null, "", "카탈로그에서 모델을 확인할 수 없어요");
         }
         List<OpenRouterCatalog.Model> pool = new ArrayList<>();
         for (OpenRouterCatalog.Model c : candidates) if (!FREE_ONLY.equals(m) || c.free()) pool.add(c);
         if (verifiedOnly) {
             List<OpenRouterCatalog.Model> passed = new ArrayList<>();
             for (OpenRouterCatalog.Model c : pool) { Bench b = bench == null ? null : bench.get(c.id()); if (b != null && b.verified()) passed.add(c); }
-            if (!passed.isEmpty()) pool = passed;
+            pool = passed;
         }
         if (pool.isEmpty()) return new Pick(null, "", FREE_ONLY.equals(m) ? "무료 디시전 모델이 없어요" : "OpenRouter 디시전 모델 목록이 아직 없어요 · 동기화해 주세요");
         Comparator<OpenRouterCatalog.Model> order = Comparator.comparing((OpenRouterCatalog.Model c) -> slipped(stats, c.id()));
@@ -204,10 +203,10 @@ public final class DecisionRegistry {
             OpenRouterCatalog.Model twin = null;
             for (OpenRouterCatalog.Model m : catalog) if (m.decision() && !m.gone() && !m.alias() && d[0].equals(directOf(m.id()))) { twin = m; break; }
             if (twin != null) twins.add(twin.id());
-            out.add(new Row(d[0], d[1], d[2], d[0], null));
+            out.add(new Row(d[0], d[1], d[2], d[0], twin));
         }
         List<OpenRouterCatalog.Model> rest = new ArrayList<>();
-        for (OpenRouterCatalog.Model m : catalog) if (m.decision() && !twins.contains(m.id()) && directOf(m.id()).isEmpty()) rest.add(m);
+        for (OpenRouterCatalog.Model m : catalog) if (m.decision() && !twins.contains(m.id())) rest.add(m);
         rest.sort(Comparator.comparing((OpenRouterCatalog.Model m) -> m.gone()).thenComparingLong(m -> -m.created()).thenComparing(OpenRouterCatalog.Model::id));
         for (OpenRouterCatalog.Model m : rest) out.add(new Row(m.id(), OpenRouterCatalog.shortName(m), OpenRouterCatalog.maker(m.id()), "", m));
         return out;

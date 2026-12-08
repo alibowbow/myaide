@@ -1,0 +1,443 @@
+package dev.jun.gyeot;
+
+import static dev.jun.gyeot.core.Jsons.*;
+
+import static org.junit.Assert.*;
+
+import android.app.Application;
+import android.content.SharedPreferences;
+
+import dev.jun.gyeot.core.*;
+
+import org.json.JSONObject;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, application = GyeotApp.class)
+public class AdaptiveDecisionTests {
+    private final Application app = RuntimeEnvironment.getApplication();
+    private AppStore store;
+    private SharedPreferences journal;
+    private final List<String> calls = new ArrayList<>();
+    private final List<String> refuse = new ArrayList<>();
+    private final TransportBackup old = new TransportBackup();
+
+    private static class TransportBackup {
+        final java.util.function.Function<AppStore, String> key =
+                VoiceControlService.openrouterDecisionKey;
+        final java.util.function.BiFunction<String, JSONObject, OpenRouterModels.Read> poster =
+                OpenRouterModels.poster;
+    }
+
+    static JSONObject model(String id, String version, double price) {
+        return obj(
+                "id",
+                id,
+                "canonical_slug",
+                version,
+                "context_length",
+                131072,
+                "endpoints",
+                arr("/api/alpha/decisions"),
+                "architecture",
+                obj(
+                        "input_modalities",
+                        arr("text", "image"),
+                        "output_modalities",
+                        arr("decisions")),
+                "pricing",
+                obj("prompt", price, "completion", 0));
+    }
+
+    void listed(JSONObject... entries) {
+        store.openrouterModels.kept =
+                OpenRouterCatalog.synced(
+                        store.openrouterModels.kept,
+                        OpenRouterCatalog.page(
+                                        obj("data", new org.json.JSONArray(Arrays.asList(entries))),
+                                        "")
+                                .models(),
+                        System.currentTimeMillis());
+        store.intelligence.discover();
+    }
+
+    @Before
+    public void start() throws Exception {
+        store = ((GyeotApp) app).store();
+        for (Thread t : Thread.getAllStackTraces().keySet())
+            if (t.getName().equals("media-index")) t.join(30000);
+        journal = app.getSharedPreferences("decisionIntelligence1", 0);
+        app.getSharedPreferences("secret", 0)
+                .edit()
+                .putString(SecretStore.OPENROUTER, "iv:sealed")
+                .commit();
+        store.settings
+                .edit()
+                .putBoolean("decisionAllowUntested", true)
+                .putString(DecisionChoice.KEY, DecisionChoice.AUTO)
+                .commit();
+        VoiceControlService.openrouterDecisionKey = s -> "test-token";
+        OpenRouterModels.poster =
+                (key, request) -> {
+                    String id = request.optString("model");
+                    calls.add(id);
+                    if (refuse.contains(id))
+                        return new OpenRouterModels.Read(503, obj("error", "offline"));
+                    var criteria =
+                            request.optJSONObject("questions")
+                                    .optJSONObject("next")
+                                    .optJSONObject("criteria");
+                    String choice =
+                            criteria.has("scroll_down") ? "scroll_down" : criteria.keys().next();
+                    return new OpenRouterModels.Read(
+                            200,
+                            obj(
+                                    "model",
+                                    id,
+                                    "provider",
+                                    "fixture",
+                                    "answers",
+                                    obj("next", obj("choice", choice, "confidence", 0.93)),
+                                    "usage",
+                                    obj("cost", 0)));
+                };
+    }
+
+    @After
+    public void reset() {
+        VoiceControlService.openrouterDecisionKey = old.key;
+        OpenRouterModels.poster = old.poster;
+    }
+
+    private JSONObject request() {
+        return obj(
+                "model",
+                DecisionPhone.MODEL,
+                "input",
+                arr(obj("type", "text", "text", "private user text")),
+                "questions",
+                obj(
+                        "next",
+                        obj(
+                                "type",
+                                "choice",
+                                "criteria",
+                                obj("scroll_down", "scroll down", "planner", "ask planner"))));
+    }
+
+    @Test
+    public void browserDispatchesWithoutGeminiAndUsesExecutorReceipt() throws Exception {
+        listed(model("test/browser", "test/browser-v1", 0));
+        assertFalse(Decisions.geminiKey(store));
+        store.settings.edit().putBoolean("browserDecisions", true).commit();
+        assertTrue(store.browserDecisions());
+        var response =
+                BrowserAgent.browserDecision(
+                        store, request(), new AtomicReference<>(), "browser-task");
+        assertEquals(List.of("test/browser"), calls);
+        assertEquals(
+                "scroll",
+                DecisionBrowser.pick(response, obj(), Map.of("scroll_down", "scroll down"))
+                        .action()
+                        .optString("action"));
+        var id = response.getString("_decisionId");
+        assertFalse(store.intelligence.recent().get(0).has("verified"));
+        store.intelligence.recordOutcome(id, obj("ok", false, "action_executed", false));
+        var trace = new DecisionIntelligence(store, app).recent().get(0);
+        assertEquals("answered", trace.getString("response"));
+        assertFalse(trace.getBoolean("verified"));
+        assertEquals("failed", trace.getString("verificationResult"));
+        assertFalse(trace.toString().contains("private user text"));
+    }
+
+    @Test
+    public void firstSyncFiveCandidatesResumeAtTheirSavedCursor() throws Exception {
+        JSONObject[] models = new JSONObject[5];
+        for (int i = 0; i < 5; i++) models[i] = model("test/m" + i, "build-" + i, 0);
+        listed(models);
+        assertEquals(5, store.intelligence.pending());
+        store.intelligence.evaluate();
+        assertTrue(
+                calls.containsAll(List.of("test/m0", "test/m1", "test/m2", "test/m3", "test/m4")));
+        var saved = new DecisionEvaluationQueue(journal.getString("queue", "{}"));
+        int cursor = saved.row("openrouter/test/m4").getInt("cursor");
+        assertTrue(cursor > 0);
+        var restarted = new DecisionIntelligence(store, app);
+        restarted.discover();
+        restarted.evaluate();
+        var after = new DecisionEvaluationQueue(journal.getString("queue", "{}"));
+        assertTrue(after.row("openrouter/test/m4").optInt("cursor") > cursor);
+        models[4] = model("test/m4", "build-5", .01);
+        listed(models);
+        assertEquals(
+                0,
+                new DecisionEvaluationQueue(journal.getString("queue", "{}"))
+                        .row("openrouter/test/m4")
+                        .getInt("cursor"));
+        assertTrue(
+                store.intelligence.preview("browser_action").stream()
+                        .noneMatch(r -> r.endpoint().id().equals("test/m4")));
+    }
+
+    @Test
+    public void samePoolSwitchesModelsByTaskAndKeepsVoice() throws Exception {
+        app.getSharedPreferences("secret", 0)
+                .edit()
+                .putString(SecretStore.LIQUID, "iv:sealed")
+                .commit();
+        listed(
+                model("liquid/d1.3-ultra", "liquid/build-1", 0),
+                model("test/speech", "speech-build", 0));
+        var before = store.assistantRealtime();
+        var labels = new DecisionEvaluationQueue(journal.getString("queue", "{}"));
+        for (int i = 0; i < 8; i++)
+            for (String type : List.of("voice_intent", "browser_action")) {
+                labels.sample(
+                        "openrouter/liquid/d1.3-ultra",
+                        type,
+                        type.equals("browser_action"),
+                        .9,
+                        100,
+                        1000);
+                labels.sample(
+                        "openrouter/test/speech", type, type.equals("voice_intent"), .9, 100, 1000);
+            }
+        journal.edit().putString("queue", labels.snapshot()).commit();
+        var router = new DecisionIntelligence(store, app);
+        var task = DecisionTaskContext.from("browser_action", request(), 1, "");
+        var pool = router.routes(task, DecisionChoice.AUTO);
+        assertTrue(pool.stream().anyMatch(r -> r.endpoint().provider().equals("liquid")));
+        assertEquals(
+                2,
+                pool.stream()
+                        .filter(r -> r.model().canonicalId().equals("liquid/build-1"))
+                        .count());
+        for (String type : List.of("voice_intent", "browser_action"))
+            router.client("auto", "gpt", type, UsageLedger.VOICE, DecisionStats.TALK, null, "v")
+                    .decide(request());
+        assertEquals(List.of("test/speech", "liquid/d1.3-ultra"), calls);
+        assertEquals(before, store.assistantRealtime());
+    }
+
+    @Test
+    public void failedRouteIsCooledAndPriceChangeClosesFreePath() throws Exception {
+        listed(model("test/a", "a", 0), model("test/b", "b", 0), model("test/z:free", "z", 1));
+        store.settings.edit().putBoolean(DecisionIntelligence.FREE, true).commit();
+        refuse.add("test/a");
+        var answer = BrowserAgent.browserDecision(store, request(), null, "recovery");
+        assertEquals(List.of("test/a", "test/b"), calls);
+        assertEquals("test/b", answer.getString("model"));
+        calls.clear();
+        BrowserAgent.browserDecision(store, request(), null, "next");
+        assertEquals(List.of("test/b"), calls);
+        listed(model("test/a", "a", 1), model("test/b", "b", 1), model("test/z:free", "z", 1));
+        try {
+            BrowserAgent.browserDecision(store, request(), null, "blocked");
+            fail("no paid POST");
+        } catch (DecisionPhone.Off expected) {
+        }
+        assertEquals(List.of("test/b"), calls);
+    }
+
+    @Test
+    public void strictModeWithNoTaskEvidenceDoesNotDispatch() throws Exception {
+        listed(model("test/a", "a", 0));
+        store.openrouterModels.verifiedOnly(true);
+        try {
+            BrowserAgent.browserDecision(store, request(), null, "strict");
+            fail("expected handoff");
+        } catch (DecisionPhone.Off expected) {
+        }
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    public void accountQuotaAndPaidBudgetsApplyToDispatchAndEvaluation() throws Exception {
+        listed(model("test/free", "free-r1", 0));
+        store.openrouter.info = new OpenRouterKey.Info("test", 0, 1, 1, "", true, 0, 1, 1);
+        BrowserAgent.browserDecision(store, request(), null, "first");
+        try {
+            BrowserAgent.browserDecision(store, request(), null, "last");
+            fail("one free request");
+        } catch (DecisionPhone.Off expected) {
+        }
+        assertEquals(1, calls.size());
+        listed(model("test/paid", "paid-r1", .000001));
+        store.settings
+                .edit()
+                .putBoolean(DecisionIntelligence.PAID, true)
+                .putString(DecisionIntelligence.TASK, "1")
+                .putString(DecisionIntelligence.DAY, "0.000001")
+                .commit();
+        try {
+            BrowserAgent.browserDecision(store, request(), null, "blocked");
+            fail("daily budget");
+        } catch (DecisionPhone.Off expected) {
+        }
+        store.intelligence.evaluate();
+        assertEquals(1, calls.size());
+        store.settings
+                .edit()
+                .putString(DecisionIntelligence.DAY, "1")
+                .putString(DecisionIntelligence.EVAL, "0.000001")
+                .commit();
+        store.intelligence.evaluate();
+        assertEquals(1, calls.size());
+        BrowserAgent.browserDecision(store, request(), null, "allowed");
+        assertEquals("test/paid", calls.get(1));
+    }
+
+    @Test
+    public void priceOnlyRefreshPreservesEvidenceAndVersionChangeInvalidatesIt() throws Exception {
+        listed(model("test/a", "build-1", 0));
+        store.intelligence.evaluate();
+        var before = new DecisionEvaluationQueue(journal.getString("queue", "{}"));
+        assertTrue(before.row("openrouter/test/a").optInt("cursor") > 0);
+        listed(model("test/a", "build-1", .1));
+        assertEquals(
+                before.row("openrouter/test/a").optInt("cursor"),
+                new DecisionEvaluationQueue(journal.getString("queue", "{}"))
+                        .row("openrouter/test/a")
+                        .optInt("cursor"));
+        listed(model("test/a", "build-2", .1));
+        assertEquals(
+                0,
+                new DecisionEvaluationQueue(journal.getString("queue", "{}"))
+                        .row("openrouter/test/a")
+                        .optInt("cursor"));
+    }
+
+    @Test
+    public void securityTriageNeverIncludesPackageOrFindingText() {
+        var categories =
+                PhoneCheckUi.priorityOptions(
+                        List.of(
+                                new PhoneRisk.Finding(
+                                        PhoneRisk.Level.DANGER,
+                                        "Patient A",
+                                        "private text",
+                                        "app:private.medical"),
+                                new PhoneRisk.Finding(
+                                        PhoneRisk.Level.DANGER,
+                                        "personal",
+                                        "secret",
+                                        "install:account.id"),
+                                new PhoneRisk.Finding(
+                                        PhoneRisk.Level.CAUTION,
+                                        "download",
+                                        "private.pdf",
+                                        "files")));
+        assertEquals(Set.of("앱 권한", "외부 앱 설치 권한"), new HashSet<>(categories.values()));
+    }
+
+    @Test
+    public void exactModelCanFailOverFromDirectToBroker() throws Exception {
+        app.getSharedPreferences("secret", 0)
+                .edit()
+                .putString(SecretStore.LIQUID, "iv:sealed")
+                .commit();
+        store.settings
+                .edit()
+                .putBoolean(DecisionIntelligence.PAID, true)
+                .putString(DecisionIntelligence.TASK, "1")
+                .commit();
+        listed(model("liquid/d1.3-ultra", "liquid/one", .000001));
+        var oldKey = VoiceControlService.liquidDecisionKey;
+        var oldClient = VoiceControlService.liquidDecisions;
+        try {
+            VoiceControlService.liquidDecisionKey = s -> "fixture";
+            VoiceControlService.liquidDecisions =
+                    (key, cancel) ->
+                            body -> {
+                                calls.add("direct-liquid");
+                                throw new DecisionPicture.Refused(503, "unavailable");
+                            };
+            var result = BrowserAgent.browserDecision(store, request(), null, "provider-recovery");
+            assertEquals(List.of("direct-liquid", "liquid/d1.3-ultra"), calls);
+            assertEquals("liquid/d1.3-ultra", result.getString("model"));
+            var trace = store.intelligence.recent();
+            assertEquals(trace.get(0).getString("canonical"), trace.get(1).getString("canonical"));
+            assertEquals("answered", trace.get(1).getString("recoveryResult"));
+        } finally {
+            VoiceControlService.liquidDecisionKey = oldKey;
+            VoiceControlService.liquidDecisions = oldClient;
+        }
+    }
+
+    @Test
+    public void automaticAdmissionRequiresTaskEvidenceAndRespectsUserCorrection() throws Exception {
+        listed(model("test/a", "a", 0));
+        store.settings.edit().putBoolean("decisionAllowUntested", false).commit();
+        var labels = new DecisionEvaluationQueue(journal.getString("queue", "{}"));
+        for (int i = 0; i < 10; i++)
+            labels.sample("openrouter/test/a", "phone_ui_action", true, .9, 10, 1000);
+        journal.edit().putString("queue", labels.snapshot()).commit();
+        assertTrue(new DecisionIntelligence(store, app).preview("browser_action").isEmpty());
+        for (int i = 0; i < 3; i++)
+            labels.sample("openrouter/test/a", "browser_action", true, .9, 10, 1000);
+        journal.edit().putString("queue", labels.snapshot()).commit();
+        var router = new DecisionIntelligence(store, app);
+        double prior = router.preview("browser_action").get(0).quality();
+        var answer =
+                router.client("auto", "", "browser_action", UsageLedger.BROWSER, "브라우저", null, "id")
+                        .decide(request());
+        assertEquals(prior, router.preview("browser_action").get(0).quality(), 0);
+        router.recordOutcome(answer.getString("_decisionId"), obj("userCorrection", true));
+        assertTrue(router.preview("browser_action").get(0).quality() < prior);
+    }
+
+    @Test
+    public void liveFreeDecisionWhenCredentialIsProvided() throws Exception {
+        String key = System.getenv("MYAIDE_LIVE_OPENROUTER_KEY");
+        Assume.assumeTrue(
+                "Authenticated provider test requires a free-eligible key",
+                key != null && !key.isBlank());
+        VoiceControlService.openrouterDecisionKey = s -> key;
+        OpenRouterModels.poster = old.poster;
+        var url = OpenRouterCatalog.url(OpenRouterCatalog.DECISIONS, 0);
+        var page = OpenRouterModels.reader.apply(url, "");
+        assertEquals(200, page.status());
+        var free =
+                OpenRouterCatalog.page(page.body(), url).models().stream()
+                        .filter(
+                                m ->
+                                        m.id().endsWith(":free")
+                                                && m.free()
+                                                && m.prices().containsKey("prompt")
+                                                && m.prices().containsKey("completion"))
+                        .findFirst()
+                        .orElseThrow();
+        store.openrouterModels.kept =
+                OpenRouterCatalog.synced(
+                        store.openrouterModels.kept, List.of(free), System.currentTimeMillis());
+        store.settings.edit().putBoolean(DecisionIntelligence.FREE, true).commit();
+        var body =
+                obj(
+                        "model",
+                        DecisionPhone.MODEL,
+                        "input",
+                        "Choose the label for the integer 2.",
+                        "questions",
+                        obj(
+                                "next",
+                                obj(
+                                        "type",
+                                        "choice",
+                                        "criteria",
+                                        obj("even", "even integer", "odd", "odd integer"))));
+        var answer = BrowserAgent.browserDecision(store, body, null, "live-free-smoke");
+        assertEquals(
+                "even", answer.getJSONObject("answers").getJSONObject("next").getString("choice"));
+        assertTrue(
+                !answer.has("usage")
+                        || !Double.isFinite(OpenRouterDecisions.cost(answer))
+                        || OpenRouterDecisions.cost(answer) == 0);
+    }
+}

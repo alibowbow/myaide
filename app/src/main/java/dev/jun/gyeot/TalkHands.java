@@ -81,7 +81,7 @@ final class TalkHands {
         Done pressed = pressSaid(c, said, playing);
         if (pressed != null) return pressed;
         // 2. One pick of the 폰 조작 디시전 among what the phone offers (VoiceDecision), the screen in front included.
-        DecisionPhone.Client client = Decisions.client(store, decision, UsageLedger.VOICE, cancel);
+        DecisionPhone.Client client = Decisions.client(store, decision, UsageLedger.VOICE, cancel, "voice_intent");
         if (client == null) return null;
         // The screen in front as a picture too (core/DecisionPicture), taken while the screen is read.
         java.util.concurrent.CompletableFuture<String> shot = java.util.concurrent.CompletableFuture.supplyAsync(() -> dev.jun.gyeot.core.DecisionPicture.camera.get());
@@ -107,11 +107,14 @@ final class TalkHands {
             JSONObject tap = dev.jun.gyeot.core.Jsons.copy(act); dev.jun.gyeot.core.Jsons.put(tap, "tool", "tap"); dev.jun.gyeot.core.Jsons.put(tap, "request", said);
             if (VoiceControl.confirmFirst(tap, playing)) return null;
             JSONObject done = taps.apply(c, tap);
+            client.outcome(response.optString("_decisionId"),done);
             boolean ok = done != null && done.optBoolean("ok");
             return new Done(tap, "‘" + tap.optString("label") + (ok ? "’ 눌렀어요" : "’ 못 눌렀어요"), ok, Decisions.name(decision));
         }
         if (!"do".equals(act.optString("act"))) return null;
-        return act(c, store, act, said, playing, overlay, Decisions.name(decision));
+        var result=act(c,store,act,said,playing,overlay,Decisions.name(decision));
+        if(result!=null)client.outcome(response.optString("_decisionId"),dev.jun.gyeot.core.Jsons.obj("ok",result.ok()));
+        return result;
     }
 
     /** A phone task on an app: its label and the request (the words, with a chart's symbol and candle beside them). */

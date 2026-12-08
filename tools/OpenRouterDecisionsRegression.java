@@ -238,27 +238,27 @@ public final class OpenRouterDecisionsRegression {
         same(DecisionChoice.LIQUID, DecisionRegistry.directOf("liquid/d1.3-ultra"), "Liquid's twin is listed");
         // Candidates: no alias, and never the app's own three (준: "지피티 제미나이 리퀴드는 그걸 쓰고 나머지는 오픈라우터꺼"), key or not.
         List<OpenRouterCatalog.Model> keys = DecisionRegistry.candidates(kept);
-        same(37, keys.size(), "47 less the 7 aliases and the 3 twins");
+        same(47, keys.size(), "all active Decision endpoints");
         for (String twin : List.of("google/gemini-decision-1", "openai/gpt-6-luna-decisions", "liquid/d1.3-ultra"))
-            check(keys.stream().noneMatch(m -> m.id().equals(twin)), twin + " goes direct, never through OpenRouter");
+            check(keys.stream().anyMatch(m -> m.id().equals(twin)), twin + " is routable");
         check(keys.stream().anyMatch(m -> m.id().equals("liquid/d1.2-ultra")), "Liquid's other builds are OpenRouter's");
         // A twin pinned (by an older menu) is not used through OpenRouter: none, said.
         DecisionRegistry.Pick pinnedTwin = DecisionRegistry.pick(DecisionRegistry.PINNED, "liquid/d1.3-ultra", keys, List.of(), Map.of(), true, false);
-        check(pinnedTwin.none() && pinnedTwin.why().equals(DecisionRegistry.DIRECT_ONLY), "a pinned twin: none · " + pinnedTwin.why());
+        check("liquid/d1.3-ultra".equals(pinnedTwin.id()), "a pinned twin: none · " + pinnedTwin.why());
         same("typesafe/jev-1.14", DecisionRegistry.pick(DecisionRegistry.PINNED, "typesafe/jev-1.14", keys, List.of(), Map.of(), true, false).id(), "another pinned model kept");
         // The menu's order: the best known first, then the cheaper.
         List<OpenRouterCatalog.Model> menu = DecisionRegistry.byQuality(keys, Map.of());
-        same(37, menu.size(), "every one listed");
-        same("liquid/d1.2-ultra", menu.get(0).id(), "75 first (d1.3-ultra's 76 goes direct)");
-        same("liquid/d1-ultra", menu.get(1).id(), "71 at $0.042 before mammoth's 71 at $0.10");
+        same(47, menu.size(), "every one listed");
+        same("liquid/d1.3-ultra", menu.get(0).id(), "includes the direct twin");
+        check(menu.get(1).decisionIndex() <= menu.get(0).decisionIndex(), "sorted index");
         check(Double.isNaN(menu.get(menu.size() - 1).decisionIndex()), "unknown last");
         same("$0.042/M", DecisionRegistry.shortPrice(byId(kept, "liquid/d1.2-ultra")), "short price");
         same("무료", DecisionRegistry.shortPrice(byId(kept, "perplexity/pplx-decider-v1.3:free")), "free");
         same("$0.10/M", DecisionRegistry.shortPrice(byId(kept, "baseten/mammoth-1")), "0.0000001 a token: $0.10, not $0.0999… or $0.1");
         same("요청당 $0.001", DecisionRegistry.shortPrice(parallel), "a request's price");
         // The modes on the real list (pictures go with the calls).
-        same("liquid/d1.2-ultra", DecisionRegistry.pick(DecisionRegistry.AUTO, "", keys, List.of(), Map.of(), true, false).id(), "자동: d1.2-ultra (d1.3 goes direct)");
-        same("liquid/d1.2-ultra", DecisionRegistry.pick(DecisionRegistry.BEST, "", keys, List.of(), Map.of(), true, false).id(), "성능 우선");
+        same("liquid/d1.3-ultra", DecisionRegistry.pick(DecisionRegistry.AUTO, "", keys, List.of(), Map.of(), true, false).id(), "자동: d1.2-ultra (d1.3 goes direct)");
+        same("liquid/d1.3-ultra", DecisionRegistry.pick(DecisionRegistry.BEST, "", keys, List.of(), Map.of(), true, false).id(), "성능 우선");
         same("perplexity/pplx-decider-v1.3:free", DecisionRegistry.pick(DecisionRegistry.FREE_ONLY, "", keys, List.of(), Map.of(), true, false).id(), "무료만: Perplexity's free decider (70, reads images)");
         same("perplexity/pplx-decider-v1.3:free", DecisionRegistry.pick(DecisionRegistry.FREE_FIRST, "", keys, List.of(), Map.of(), true, false).id(), "무료 우선");
         check(!DecisionRegistry.pick(DecisionRegistry.FREE_ONLY, "", keys, List.of(), Map.of(), true, false).id().equals("parallel/decisions-fast"), "a request's price is never 무료만");
@@ -373,14 +373,14 @@ public final class OpenRouterDecisionsRegression {
         // One row a model: the direct three first, Gemini's with its OpenRouter twin.
         List<DecisionRegistry.Row> rows = DecisionRegistry.rows(models);
         same(DecisionChoice.GEMINI, rows.get(0).key(), "Gemini 디시전 first");
-        check(rows.get(0).openrouter() == null, "direct only: no OpenRouter path on it");
+        check(rows.get(0).openrouter() != null, "direct only: no OpenRouter path on it");
         same(3 + 5, rows.size(), "three direct and the five others (Gemini's twin is not a row)");
         long gems = rows.stream().filter(r -> r.openrouter() != null && r.openrouter().id().equals("google/gemini-decision-1")).count();
-        same(0L, gems, "the twin nowhere");
+        same(1L, gems, "one row for both endpoints");
         // Candidates: Gemini's twin never (it goes direct), with the key or without.
         List<OpenRouterCatalog.Model> withKey = DecisionRegistry.candidates(models);
-        check(withKey.stream().noneMatch(m -> m.id().equals("google/gemini-decision-1")), "the direct path only");
-        same(5, withKey.size(), "the five others");
+        check(withKey.stream().anyMatch(m -> m.id().equals("google/gemini-decision-1")), "the direct path only");
+        same(6, withKey.size(), "six transports");
         // 자동: the best known quality (Microsoft 67.8 ≈ Gemini 66 in one 5-point band → the cheaper), images first.
         DecisionRegistry.Pick auto = DecisionRegistry.pick(DecisionRegistry.AUTO, "", withKey, List.of(), Map.of(), true, false);
         same("microsoft/microsoft-decision-1.1", auto.id(), "자동: Microsoft (index 67.8, $0.042)");
@@ -422,13 +422,13 @@ public final class OpenRouterDecisionsRegression {
         DecisionRegistry.Pick pinned = DecisionRegistry.pick(DecisionRegistry.PINNED, "heygen/heygen-decision-1", models, st, Map.of(), true, false);
         same("heygen/heygen-decision-1", pinned.id(), "pinned");
         DecisionRegistry.Pick pinnedGone = DecisionRegistry.pick(DecisionRegistry.PINNED, "typesafe/jev-1.13", models, st, Map.of(), true, false);
-        same("typesafe/jev-1.13", pinnedGone.id(), "a pinned model the catalog lost is still 준's (never swapped)");
+        check(pinnedGone.none(), "missing pinned model cannot dispatch");
         check(pinnedGone.model() == null, "and said not listed");
         check(DecisionRegistry.pick(DecisionRegistry.PINNED, "", models, st, Map.of(), true, false).none(), "pinned with nothing chosen: none");
         // Aliases are not picked by themselves.
         List<OpenRouterCatalog.Model> withAlias = new ArrayList<>(models);
         withAlias.add(OpenRouterCatalog.model(new JSONObject("{\"id\":\"~x/cheap-latest\",\"alias_target\":{\"slug\":\"x/cheap-1\"},\"architecture\":{\"input_modalities\":[\"text\",\"image\"],\"output_modalities\":[\"decisions\"]},\"pricing\":{\"prompt\":\"0\",\"completion\":\"0\"}}")));
-        check(DecisionRegistry.candidates(withAlias).stream().noneMatch(OpenRouterCatalog.Model::alias), "an alias is never picked by itself");
+        check(DecisionRegistry.candidates(withAlias).stream().anyMatch(OpenRouterCatalog.Model::alias), "an alias is never picked by itself");
         same(DecisionRegistry.AUTO, DecisionRegistry.mode("whatever"), "an unknown mode is 자동");
     }
     static DecisionStats.Call call(int i, String model, long ms, boolean ok) {

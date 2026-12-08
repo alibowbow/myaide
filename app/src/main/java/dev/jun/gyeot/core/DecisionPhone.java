@@ -34,7 +34,10 @@ public final class DecisionPhone {
     private DecisionPhone() {}
 
     /** Answers one Decisions request: the parsed response body ({answers, usage}). */
-    @FunctionalInterface public interface Client { JSONObject decide(JSONObject body) throws Exception; }
+    @FunctionalInterface public interface Client {
+        JSONObject decide(JSONObject body) throws Exception;
+        default void outcome(String decisionId, JSONObject receipt) {}
+    }
 
     /** One move: the phone_action arguments, or the final report (done or handed back), with the option and its confidence. */
     public record Move(String option, double confidence, JSONObject action, String report) {
@@ -215,6 +218,8 @@ public final class DecisionPhone {
         }
         /** Whether the other controller runs the task now. */
         public boolean taken() { return taken != null; }
+        @Override public void receipt(String id, JSONObject receipt) { if (taken == null) decision.receipt(id,receipt); }
+        @Override public void completion(boolean verified) { if (taken == null) decision.completion(verified); }
         @Override public boolean prefetchScreen() { return decision.prefetchScreen(); }
         @Override public PhoneAgent.Reply respond(JSONArray input) throws Exception {
             if (taken != null) return taken.respond(input);
@@ -268,6 +273,15 @@ public final class DecisionPhone {
         private final Map<String, String> asked = new HashMap<>();
         private String last = ""; private int repeats;
         private boolean typed;
+        private String decisionId = "", actionId = "";
+        @Override public void receipt(String callId, JSONObject receipt) {
+            if (callId.equals(actionId) && !decisionId.isBlank()) client.outcome(decisionId,receipt);
+        }
+        @Override public void completion(boolean verified) {
+            if ("done".equals(lastChoice) && handedBack == null && !decisionId.isBlank())
+                client.outcome(decisionId,obj("goalAchieved",verified));
+        }
+        private String lastChoice = "";
         private HandBack handedBack;
         public Model(Client client, String goal, String text, java.util.function.Consumer<String> log) {
             this.client = client; this.goal = goal == null ? "" : goal.strip(); this.text = text == null ? "" : text; this.log = log == null ? line -> {} : log;
@@ -313,7 +327,9 @@ public final class DecisionPhone {
                 handedBack = new HandBack(report, "", 0, screen, ran(steps));
                 return new PhoneAgent.Reply(arr(), report);
             }
+            decisionId = response == null ? "" : response.optString("_decisionId");
             Move move = move(response, screen, text, options, goal, own(steps));
+            lastChoice = move.option();
             log.accept("디시전 · " + (move.option().isEmpty() ? "?" : move.option()) + " · " + Math.round(move.confidence() * 100) + "% · " + (System.nanoTime() - started) / 1_000_000 + "ms"
                 + (picture == null ? "" : response != null && response.has(DecisionPicture.REFUSED_KEY) ? " · 그림은 거절돼 글만" : " · 화면 그림"));
             if (move.finished()) {
@@ -353,6 +369,7 @@ public final class DecisionPhone {
         private PhoneAgent.Reply call(JSONObject named, String what, JSONObject args) {
             String id = "decision_" + UUID.randomUUID();
             asked.put(id, what);
+            if ("phone_action".equals(named.optString("name"))) actionId = id;
             return new PhoneAgent.Reply(arr(obj("type", "function_call", "call_id", id, "name", named.optString("name"), "arguments", args.toString())), "");
         }
         /**

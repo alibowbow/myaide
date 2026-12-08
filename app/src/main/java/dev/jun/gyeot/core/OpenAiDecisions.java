@@ -102,6 +102,7 @@ public final class OpenAiDecisions {
             for (String name : names(map)) { JSONObject a = map.optJSONObject(name); if (a != null) answer(out.optJSONObject("answers"), name, a); }
         }
         if (response.optJSONObject("usage") != null) put(out, "usage", response.optJSONObject("usage"));
+        if (!response.optString("model").isBlank()) put(out,"model",response.optString("model"));
         return out;
     }
     private static void answer(JSONObject into, String name, JSONObject a) {

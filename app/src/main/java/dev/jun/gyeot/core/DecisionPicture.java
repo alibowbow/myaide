@@ -95,7 +95,15 @@ public final class DecisionPicture {
      * A body sent to a judge: without its picture when that judge refused one before; when it is refused now with a picture,
      * once more at once without it (the answer then says so under REFUSED_KEY), and that judge is not shown pictures again.
      */
+    // The router owns retries and budget reservations. A required image must reach every attempted model.
+    private static final ThreadLocal<Boolean> ONCE = new ThreadLocal<>();
+    public static JSONObject singleAttempt(java.util.concurrent.Callable<JSONObject> call) throws Exception {
+        Boolean before = ONCE.get();
+        ONCE.set(true);
+        try { return call.call(); } finally { if (before == null) ONCE.remove(); else ONCE.set(before); }
+    }
     public static JSONObject send(String judge, JSONObject body, Ask ask) throws Exception {
+        if (Boolean.TRUE.equals(ONCE.get())) return ask.send(body);
         JSONObject sent = forJudge(judge, body);
         try { return ask.send(sent); }
         catch (Refused refusal) {

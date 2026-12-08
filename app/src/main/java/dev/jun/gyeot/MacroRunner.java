@@ -365,7 +365,7 @@ final class MacroRunner {
             boolean gpt = store.openai.connected() && !store.openai.model().isBlank();
             // 폰 조작 디시전 (Decisions), as 퍼레's phone jobs: Gemini 디시전 or GPT 디시전 as 준 chose.
             dev.jun.gyeot.core.DecisionChoice.Resolved choice = Decisions.resolveQuiet(store);
-            dev.jun.gyeot.core.DecisionPhone.Client client = Decisions.client(store, choice, UsageLedger.BUDDY, abort);
+            dev.jun.gyeot.core.DecisionPhone.Client client = Decisions.client(store, choice, UsageLedger.BUDDY, abort, "error_recovery");
             boolean decisions = client != null;
             if (!decisions && !gpt) return null;
             return decisions

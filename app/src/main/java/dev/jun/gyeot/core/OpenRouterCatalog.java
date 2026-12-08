@@ -151,8 +151,7 @@ public final class OpenRouterCatalog {
 
     /** Free: an id ":free", or every price it lists is 0 (a -1 router, an unknown price or none at all is not). */
     public static boolean free(Map<String, Double> prices, String id) {
-        if (id != null && id.endsWith(":free")) return true;
-        if (prices == null || prices.isEmpty()) return false;
+        if (prices == null || prices.isEmpty()) return id != null && id.endsWith(":free");
         for (double v : prices.values()) if (v != 0) return false;
         return true;
     }

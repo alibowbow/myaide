@@ -22,6 +22,8 @@ public final class PhoneAgent {
     @FunctionalInterface public interface Model extends AutoCloseable {
         Reply respond(JSONArray input) throws Exception;
         default boolean prefetchScreen() { return false; }
+        default void receipt(String callId, JSONObject receipt) {}
+        default void completion(boolean verified) {}
         @Override default void close() {}
     }
     /** Internal data item from an actual guarded screen read, translated to a user data message before transmission. */
@@ -174,7 +176,7 @@ public final class PhoneAgent {
         void verify(String goal, String answer, JSONObject observedScreen, int acceptedActions) throws Exception;
     }
     public String run(String request, Model model, Tools tools, Runnable guard, boolean observeFirst) throws Exception {
-        return run(request, model, tools, guard, observeFirst, (goal, answer, screen, actions) -> {});
+        return run(request, model, tools, guard, observeFirst, null);
     }
     public String run(String request, Model model, Tools tools, Runnable guard, boolean observeFirst, Completion completion) throws Exception {
         if (request == null || request.isBlank()) throw new IllegalArgumentException("폰 조작 요청이 비어 있어요. 할 일을 말해 주세요.");
@@ -215,8 +217,9 @@ public final class PhoneAgent {
                     String text = reply.text == null ? "" : reply.text.strip();
                     if (text.isEmpty()) throw new IllegalStateException("GPT가 폰 조작 결과를 보내지 않았어요.");
                     guard.run();
-                    try { completion.verify(request, text, latestScreen, acceptedActions); }
+                    try { if (completion != null) { completion.verify(request, text, latestScreen, acceptedActions); model.completion(true); } }
                     catch (CompletionPending pending) {
+                        model.completion(false);
                         if (completionReads++ >= 2) throw pending;
                         completionObservationOnly = true;
                         guard.run(); JSONObject fresh = tools.run("phone_screen", obj("after_action", true)); guard.run();
@@ -281,6 +284,7 @@ public final class PhoneAgent {
                     }
                 }
                 JSONObject screenAfter = result.optJSONObject("screen_after");
+                if ("phone_action".equals(name)) model.receipt(id, result);
                 if (("phone_action".equals(name) || batch) && validScreen(screenAfter)) { needsScreen = false; latestScreen = screenAfter; }
                 if ("phone_screen".equals(name) && validScreen(result)) { needsScreen = false; latestScreen = result; }
                 input.put(obj("type", "function_call_output", "call_id", id, "output", result.toString()));

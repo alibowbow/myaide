@@ -87,6 +87,9 @@ final class GeminiAudioClient {
     static String summarize(String key, String instructions, String transcript) throws Exception {
         return generate(key, GeminiSearch.MODELS, GeminiAudio.text(instructions, transcript), GeminiAudio::answer, () -> {}, null);
     }
+    static String bench(String key,String model,JSONObject request) throws Exception {
+        return generate(key,new String[]{model},request,GeminiAudio::answer,()->{},null);
+    }
     /** As above, bound to a run's guard and its stop. */
     static String summarize(String key, String instructions, String transcript, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         return generate(key, GeminiSearch.MODELS, GeminiAudio.text(instructions, transcript), GeminiAudio::answer, guard, cancel);

@@ -32,9 +32,7 @@ import org.json.JSONObject;
  * when the key is saved, at the app's start when the last sync is older than its interval, every 6 hours by default (a
  * JobScheduler job that waits for a network, so a sync missed offline runs when the network is back), and when 준 asks;
  * OpenRouter 디시전 — the model its mode picks (DecisionRegistry), its client (core/OpenRouterDecisions) — and 디시전 테스트
- * runs of any judge (DecisionBench's ten phone screens) kept by model (files/openrouter/bench.json). A new free decision model
- * is tested once by itself when 준 left 신규 무료 모델 자동 평가 on (free: no charge; at most one a sync); a paid one only when
- * 준 presses 테스트. Nothing here moves a judge 준 chose, and nothing pays without his key and his choice.
+ * runs of any judge (DecisionBench's ten phone screens) kept by model (files/openrouter/bench.json). Discovered endpoints enter a persistent, budgeted evaluation queue.
  */
 final class OpenRouterModels {
     static final int JOB = 4701;
@@ -96,13 +94,10 @@ final class OpenRouterModels {
     // ── OpenRouter 디시전 ─────────────────────────────────────────────────────────────────────────────────────────────────────
     /** The model OpenRouter 디시전 uses now (a picture goes with its calls: models that read images first). */
     DecisionRegistry.Pick pick() {
-        List<OpenRouterCatalog.Model> candidates = DecisionRegistry.candidates(kept.models());
-        return DecisionRegistry.pick(mode(), pinned(), candidates, DecisionStats.stats(store.decisionLog.calls(), 0), bench, true, verifiedOnly());
+        return pick("voice_intent");
     }
-    /** What a mode (not PINNED) would pick now: 음성조작's menu shows it beside "앱이 고름". */
-    DecisionRegistry.Pick pickFor(String mode) {
-        return DecisionRegistry.pick(mode, "", DecisionRegistry.candidates(kept.models()), DecisionStats.stats(store.decisionLog.calls(), 0), bench, true, verifiedOnly());
-    }
+    DecisionRegistry.Pick pick(String taskType) { return store.intelligence.openRouterPick(mode(),taskType); }
+    DecisionRegistry.Pick pickFor(String mode) { return store.intelligence.openRouterPick(mode,"voice_intent"); }
     /** The models OpenRouter 디시전 can use (never Gemini's, GPT's or Liquid's own: they go direct), the best known first. */
     List<OpenRouterCatalog.Model> choices() { return DecisionRegistry.byQuality(DecisionRegistry.candidates(kept.models()), bench); }
     /** The picked model's short name for a row ("Microsoft-Decision-1.1"), "" none. */
@@ -113,7 +108,7 @@ final class OpenRouterModels {
     }
     /** Whether OpenRouter 디시전 can judge: the key is there and a model is picked. */
     /** Whether OpenRouter 디시전 can judge now: a key OpenRouter has not refused, and a model its mode picks. */
-    boolean ready() { return store.openrouter.connected() && !store.openrouter.rejected() && !pick().none(); }
+    boolean ready() { return store.openrouter.connected() && !store.openrouter.rejected() && !kept.decisions().isEmpty(); }
 
     /** OpenRouter's answer: its status (0 not reached) and body. */
     record Read(int status, JSONObject body) {}
@@ -130,12 +125,13 @@ final class OpenRouterModels {
         } catch (Exception unreachable) { return new Read(0, null); }
     }
     /** One decision POST; tests put their own: (key, request) → status and body. */
-    static volatile java.util.function.BiFunction<String, JSONObject, Read> poster = OpenRouterModels::post;
-    private static Read post(String key, JSONObject request) {
+    private static final java.util.function.BiFunction<String,JSONObject,Read> NETWORK = (key,body) -> post(key,body,null);
+    static volatile java.util.function.BiFunction<String, JSONObject, Read> poster = NETWORK;
+    private static Read post(String key, JSONObject request, AtomicReference<Runnable> cancel) {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Authorization", "Bearer " + key.strip());
         headers.put("Content-Type", "application/json"); headers.put("Accept", "application/json");
-        try (OpenAiAccount.Http.Exchange r = OpenAiAccount.Http.open("POST", OpenRouterDecisions.ENDPOINT, headers, request.toString().getBytes(StandardCharsets.UTF_8), GeminiDecisions.TIMEOUT_MS, null, true)) {
+        try (OpenAiAccount.Http.Exchange r = OpenAiAccount.Http.open("POST", OpenRouterDecisions.ENDPOINT, headers, request.toString().getBytes(StandardCharsets.UTF_8), GeminiDecisions.TIMEOUT_MS, cancel, true)) {
             String text = OpenAiAccount.Http.read(r.body, 2 * 1024 * 1024);
             JSONObject json; try { json = new JSONObject(text); } catch (Exception notJson) { json = new JSONObject(); }
             return new Read(r.status, json);
@@ -143,11 +139,12 @@ final class OpenRouterModels {
     }
 
     /** OpenRouter 디시전's client for a model (a picture left out for a model that reads none; one refused is asked without). */
-    DecisionPhone.Client client(String key, String model) {
+    DecisionPhone.Client client(String key, String model) { return client(key,model,null); }
+    DecisionPhone.Client client(String key, String model, AtomicReference<Runnable> cancel) {
         OpenRouterCatalog.Model m = kept.byId(model);
         boolean images = m == null || m.takes("image");
         return body -> {
-            try { return decide(key, model, images ? body : DecisionPicture.without(body)); }
+            try { return decide(key, model, images ? body : DecisionPicture.without(body), cancel); }
             catch (DecisionPicture.Refused refused) {
                 // 401 ("User not found."): the key itself, not this request; remembered so no one asks with it again until a
                 // key is saved (OpenRouterAccount.rejected: the page, the menus and 음성조작 say so).
@@ -157,10 +154,14 @@ final class OpenRouterModels {
         };
     }
     static JSONObject decide(String key, String model, JSONObject body) throws Exception {
+        return decide(key,model,body,null);
+    }
+    static JSONObject decide(String key, String model, JSONObject body, AtomicReference<Runnable> cancel) throws Exception {
         if (key == null || key.isBlank()) throw new IllegalStateException("OpenRouter API 키가 없어요");
         if (model == null || model.isBlank()) throw new IllegalStateException("OpenRouter 디시전 모델을 고르지 않았어요");
         return DecisionPicture.send("openrouter:" + model, body, sent -> {
-            Read r = poster.apply(key, OpenRouterDecisions.request(sent, model));
+            JSONObject request = OpenRouterDecisions.request(sent, model);
+            Read r = poster == NETWORK ? post(key,request,cancel) : poster.apply(key, request);
             if (r == null || r.status() != 200) {
                 int status = r == null ? 0 : r.status();
                 throw new DecisionPicture.Refused(status, OpenRouterDecisions.refusal(status, OpenRouterDecisions.error(r == null ? null : r.body())));
@@ -198,7 +199,7 @@ final class OpenRouterModels {
             kept = after; ok = true;
             int added = 0; for (OpenRouterCatalog.Change c : after.changes()) if (c.at() == now && !"first".equals(c.kind())) added++;
             store.phoneLog("● OpenRouter 모델 목록 · " + why + " · " + after.models().size() + "개 (디시전 " + after.decisions().size() + "개)" + (added > 0 ? " · 바뀐 것 " + added + "개" : ""));
-            if (autoBench()) benchNewFree(before, after, key);
+            updateEvaluations();
         } catch (Exception failed) {
             String said = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
             kept = OpenRouterCatalog.failed(kept, said, now);
@@ -228,14 +229,10 @@ final class OpenRouterModels {
         return out;
     }
 
-    /** At most one new free decision model a sync is tested by itself (free: no charge), when 준 left it on. */
-    private void benchNewFree(OpenRouterCatalog.Kept before, OpenRouterCatalog.Kept after, String key) {
-        if (key.isBlank() || before.models().isEmpty()) return;
-        for (OpenRouterCatalog.Model m : after.decisions()) {
-            if (!m.free() || m.gone() || m.alias() || before.byId(m.id()) != null || bench.containsKey(m.id())) continue;
-            runBench(DecisionRegistry.OPENROUTER, m.id(), client(key, m.id()), null);
-            return;
-        }
+    void evaluateNow() { net.execute(() -> { updateEvaluations(); version++; changed.run(); }); }
+    void updateEvaluations() {
+        try { store.intelligence.discover(); store.intelligence.evaluate(); }
+        catch (Exception failed) { store.phoneLog("평가 대기열 · " + failed.getClass().getSimpleName()); }
     }
 
     // ── 디시전 테스트 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -246,6 +243,8 @@ final class OpenRouterModels {
         net.execute(() -> { try { runBench(judge, model, client, null); } finally { benching = ""; version++; changed.run(); if (done != null) done.run(); } });
     }
     private DecisionRegistry.Bench runBench(String judge, String model, DecisionPhone.Client client, java.util.function.BooleanSupplier stop) {
+        store.intelligence.discover();
+        String revision=store.intelligence.benchRevision(judge,model);
         List<DecisionBench.Scenario> all = DecisionBench.scenarios();
         List<DecisionBench.Result> results = new ArrayList<>();
         List<Long> times = new ArrayList<>(); double cost = 0; boolean costed = false;
@@ -262,6 +261,7 @@ final class OpenRouterModels {
             results.add(r);
             if (r.error().isEmpty()) times.add(r.ms());
         }
+        store.intelligence.manualBaseline(judge,model,revision,results);
         int right = 0; for (DecisionBench.Result r : results) if (r.right()) right++;
         java.util.Collections.sort(times);
         DecisionRegistry.Bench b = new DecisionRegistry.Bench(right, results.size(), DecisionStats.percentile(times, 50), costed ? cost : Double.NaN, System.currentTimeMillis());
@@ -282,7 +282,8 @@ final class OpenRouterModels {
         JobScheduler jobs = c.getSystemService(JobScheduler.class); if (jobs == null) return;
         try {
             int h = hours();
-            if (!store.openrouter.connected() || h <= 0) { if (jobs.getPendingJob(JOB) != null) jobs.cancel(JOB); return; }
+            boolean directEvaluation=(autoBench() && store.intelligence.hasFreeGemini()) || store.intelligence.limit(DecisionIntelligence.EVAL,0)>0;
+            if ((!store.openrouter.connected() && !directEvaluation) || h <= 0) { if (jobs.getPendingJob(JOB) != null) jobs.cancel(JOB); return; }
             JobInfo pending = jobs.getPendingJob(JOB);
             long every = h * 3_600_000L;
             if (pending != null && pending.isPeriodic() && pending.getIntervalMillis() == every) return;
@@ -296,5 +297,6 @@ final class OpenRouterModels {
         read();
         schedule(c);
         if (store.openrouter.connected() && OpenRouterCatalog.due(kept, hours() * 3_600_000L, System.currentTimeMillis())) syncNow("앱 시작 · 목록이 오래됨");
+        else updateEvaluations();
     }
 }

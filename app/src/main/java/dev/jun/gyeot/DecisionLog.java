@@ -95,8 +95,7 @@ final class DecisionLog {
             catch (Exception failed) {
                 if (Thread.currentThread().isInterrupted()) throw failed;
                 long ms = (System.nanoTime() - started) / 1_000_000;
-                String why = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
-                if (why.length() > 160) why = why.substring(0, 160) + "…";
+                String why = failed instanceof DecisionPicture.Refused refusal ? "HTTP " + refusal.status : failed.getClass().getSimpleName();
                 store.decisionLog.record(new DecisionStats.Call(at, where, judge, model, "", "", ms, false, why, Double.NaN, picture, Double.NaN));
                 throw failed;
             }

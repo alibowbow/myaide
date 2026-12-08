@@ -13,7 +13,7 @@ public final class OpenRouterJob extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         AppStore store = ((GyeotApp) getApplication()).store();
         new Thread(() -> {
-            try { if (store.openrouter.connected()) store.openrouterModels.syncNow("자동 동기화"); }
+            try { if (store.openrouter.connected()) store.openrouterModels.syncNow("자동 동기화"); else store.openrouterModels.updateEvaluations(); }
             catch (RuntimeException quiet) { /* the next run */ }
             finally { new Handler(Looper.getMainLooper()).post(() -> jobFinished(params, false)); }
         }, "openrouter-sync").start();
